@@ -26,6 +26,23 @@ it("DOM 順が正しくても、主操作が同じ行の左に描画されたら
   expect(misplaced()).toBe(false);
 });
 
+it("確認ボタンはダイアログの色と照合し、ボタンだけの上書きを検出する", () => {
+  document.body.innerHTML = '<div role="alertdialog"><button></button><button></button></div>';
+  const dialog = document.querySelector('[role="alertdialog"]');
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+  let backgroundColor = "red";
+  vi.stubGlobal("getComputedStyle", (el: HTMLElement) => ({
+    backgroundColor,
+    color: el.tagName === "SPAN" ? el.style.color : "red",
+    getPropertyValue: () => el.parentElement === dialog ? "red" : "blue",
+  }));
+  const backgrounds = () => inspectButtonContract(true).filter((issue) => issue.includes("background"));
+  expect(backgrounds()).toEqual([]);
+  backgroundColor = "blue";
+  expect(backgrounds()).toHaveLength(2);
+  expect(dialog?.querySelector("span")).toBeNull();
+});
+
 it("テーマの選択肢が Tab 順から外れた場合と、Tab で移動できない場合を検出する", async () => {
   document.body.innerHTML = '<div data-testid="appearance-theme-toggle" role="group" aria-label="テーマ">' +
     '<button type="button" aria-pressed="true">明</button><button type="button" aria-pressed="false">暗</button></div>';

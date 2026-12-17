@@ -42,17 +42,20 @@
   --color-canvas:           light-dark(var(--neutral-50),  var(--neutral-950));
   --color-surface:          light-dark(var(--neutral-0),   var(--neutral-900));
   --color-surface-raised:   light-dark(var(--neutral-0),   var(--neutral-850));  /* popover, dropdown, toast */
-  --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-800));  /* dialog, command palette */
-  --color-surface-sunken:   light-dark(var(--neutral-50),  var(--neutral-950));  /* 表頭, 入力の窪み, 処理中の枠 */
-  --color-surface-hover:    light-dark(var(--neutral-100), var(--neutral-850));
-  --color-surface-disabled: light-dark(var(--neutral-100), var(--neutral-825));
+  --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-855));  /* dialog, command palette */
+  --color-surface-sunken:   light-dark(var(--neutral-50),  var(--neutral-930));  /* 表頭, 入力の窪み, 処理中の枠 */
+  --color-surface-hover:    light-dark(var(--neutral-100), var(--neutral-790));
+  --color-surface-disabled: light-dark(var(--neutral-100), var(--neutral-845));
 
   /* ── 文字 (foreground) ────────────────────────────────────────────────
      旧 --muted は「面」に見える名前で文字色だった。fg- 接頭辞で解消。 */
-  --color-fg:          light-dark(var(--neutral-875), var(--neutral-100));
-  --color-fg-muted:    light-dark(var(--neutral-600), var(--neutral-350)); /* 副次テキスト・プレースホルダ。4.5:1 以上 */
-  --color-fg-subtle:   light-dark(var(--neutral-400), var(--neutral-550)); /* 装飾グリフのみ。文章に使わない */
-  --color-fg-disabled: light-dark(var(--neutral-500), var(--neutral-550)); /* 3:1 以上を維持（旧 #9ca3af は 2.5:1 で不可） */
+  --color-fg:          light-dark(var(--neutral-875), var(--neutral-65));
+  --color-fg-muted:    light-dark(var(--neutral-600), var(--neutral-240)); /* 副次テキスト。4.5:1 以上 */
+  --color-fg-subtle:   light-dark(var(--neutral-400), var(--neutral-520)); /* 装飾グリフのみ。文章に使わない */
+  --color-fg-disabled: light-dark(var(--neutral-500), var(--neutral-450)); /* 3:1 以上を維持（旧 #9ca3af は 2.5:1 で不可） */
+  --color-fg-heading:     light-dark(var(--neutral-875), var(--neutral-0));
+  --color-fg-placeholder: light-dark(var(--neutral-600), var(--neutral-315));
+  --color-fg-secondary:   light-dark(var(--neutral-400), var(--neutral-240));
   --color-fg-on-accent:   var(--neutral-0);
   --color-fg-on-emphasis: var(--neutral-0);
 
@@ -61,29 +64,29 @@
         --color-border          コントラスト要件なし（カード縁・表の罫線）
         --color-border-control  WCAG 1.4.11 で 3:1 必須（入力・secondary ボタン）
      旧 --control-border は --border のエイリアスで 1.25:1 ＝不適合だった。 */
-  --color-border:         light-dark(var(--neutral-200), var(--neutral-750));
-  --color-border-strong:  light-dark(var(--neutral-300), var(--neutral-700));
-  --color-border-control: light-dark(var(--neutral-500), var(--neutral-650)); /* 3.10:1 / 3.04:1 */
+  --color-border:         light-dark(var(--neutral-200), var(--neutral-685));
+  --color-border-strong:  light-dark(var(--neutral-300), var(--neutral-675));
+  --color-border-control: light-dark(var(--neutral-500), var(--neutral-530)); /* 通常の地と面で 3:1 以上 */
 
   /* ── アクセント ───────────────────────────────────────────────────────
         -fg        canvas 上の文字・アイコン
         -emphasis  塗り背景
-        -muted     12/20% トーン（押下・選択中）
-        -subtle    8/14% トーン（hover・候補行） */
+        -muted     選択色（押下・選択中）
+        -subtle    淡い色（hover・候補行） */
   /* アクセントの文字を淡青面に載せるときは -fg-strong（深い同系色）を使う。 */
-  --color-accent-fg:             light-dark(var(--blue-500), var(--blue-400));
-  --color-accent-fg-strong:      light-dark(var(--blue-650), var(--blue-300));
-  --color-accent-emphasis:       light-dark(var(--blue-500), var(--blue-600));
-  --color-accent-emphasis-hover: color-mix(in srgb, var(--color-accent-emphasis) 88%, #000);
-  --color-accent-emphasis-active:color-mix(in srgb, var(--color-accent-emphasis) 76%, #000);
+  --color-accent-fg:             light-dark(var(--blue-500), var(--blue-235));
+  --color-accent-fg-strong:      light-dark(var(--blue-650), var(--blue-235));
+  --color-accent-emphasis:       light-dark(var(--blue-500), var(--blue-610));
+  --color-accent-emphasis-hover: light-dark(color-mix(in srgb, var(--color-accent-emphasis) 88%, #000), var(--blue-550));
+  --color-accent-emphasis-active:light-dark(color-mix(in srgb, var(--color-accent-emphasis) 76%, #000), var(--blue-675));
   /* light-dark() は色しか受け付けないため、混合率ではなく混合結果の色を渡す。 */
   --color-accent-muted: light-dark(
     color-mix(in srgb, var(--color-accent-emphasis) 12%, var(--color-surface)),
-    color-mix(in srgb, var(--color-accent-emphasis) 22%, var(--color-surface))
+    var(--blue-735)
   );
   --color-accent-subtle: light-dark(
     color-mix(in srgb, var(--color-accent-emphasis) 8%, var(--color-surface)),
-    color-mix(in srgb, var(--color-accent-emphasis) 16%, var(--color-surface))
+    var(--blue-775)
   );
 
   /* ── 状態色 — 4 系統すべてが同じ 4 役割を持つ（今まで役割が系統ごとに欠けていた） */
@@ -92,14 +95,14 @@
   --color-success-subtle:   light-dark(var(--green-200), var(--green-900));
   --color-success-border:   color-mix(in srgb, var(--color-success-fg) 30%, transparent);
   /* 他の系統の淡い面（[data-surface-tint]）に載せる success の文字。自分の淡い面の上は -fg のまま 4.84:1 */
-  --color-success-fg-strong: light-dark(var(--green-800), var(--green-300));
+  --color-success-fg-strong: light-dark(var(--green-800), var(--green-250));
 
-  --color-warning-fg:       light-dark(var(--amber-700), var(--amber-300));
+  --color-warning-fg:       light-dark(var(--amber-700), var(--amber-275));
   --color-warning-emphasis: light-dark(var(--amber-700), var(--amber-700));
-  --color-warning-subtle:   light-dark(var(--amber-200), var(--amber-900));
+  --color-warning-subtle:   light-dark(var(--amber-200), var(--amber-875));
   --color-warning-border:   color-mix(in srgb, var(--color-warning-fg) 30%, transparent);
   /* 他の系統の淡い面（[data-surface-tint]）に載せる warning の文字。自分の淡い面の上は -fg のまま 4.51:1 */
-  --color-warning-fg-strong: light-dark(var(--amber-800), var(--amber-300));
+  --color-warning-fg-strong: light-dark(var(--amber-800), var(--amber-240));
 
   --color-danger-fg:        light-dark(var(--red-700), var(--red-300));
   --color-danger-emphasis:  light-dark(var(--red-700), var(--red-600));
@@ -111,19 +114,19 @@
   /* info はアクセントと同一色相。管理コンソールで「情報」と「主要操作」は
      同じ中立的シグナルなので、別の青を使うとユーザーには単なるブレに見えます。
      文字は淡青面上で 4.5:1 を満たす深い同系色（--blue-650）を使います。 */
-  --color-info-fg:          light-dark(var(--blue-650), var(--blue-450));
+  --color-info-fg:          light-dark(var(--blue-650), var(--blue-400));
   --color-info-emphasis:    light-dark(var(--blue-500), var(--blue-600));
-  --color-info-subtle:      light-dark(var(--blue-100), var(--blue-800));
+  --color-info-subtle:      light-dark(var(--blue-100), var(--blue-775));
   --color-info-border:      color-mix(in srgb, var(--color-info-fg) 30%, transparent);
 
   /* ── フォーカス ───────────────────────────────────────────────────────
      暗い面の上では [data-surface] 側で明るいリングに差し替わります。 */
-  --color-focus-ring: light-dark(var(--blue-500), var(--blue-300));
+  --color-focus-ring: light-dark(var(--blue-500), var(--blue-260));
 
   /* ── スピナーのトラック（#395）───────────────────────────────────────
      アークと同じ色（currentColor）を透かす。置かれた面・文字色（accent-fg / fg-muted / 白）に追従する。
      濃さは「アーク対トラックの境目が 3:1 以上」を保つ上限: ライト 30%（surface-hover 上で 3.00:1）、
-     ダーク 35%（surface-overlay 上で 3.05:1）。トラック対地はライト 1.45〜1.52:1 / ダーク 1.95〜2.15:1。
+     ダーク 35%。
      currentColor はこのトークンを使う要素（Spinner の circle）で解決される。 */
   --color-spinner-track: light-dark(
     color-mix(in srgb, currentColor 30%, transparent),
@@ -131,14 +134,68 @@
   );
 }
 
-/* ── 常時暗いスラブの地の色（テーマで濃さだけ変わる）
-   使うのはサイドバー（狭い画面の上端のバーを含む）・ツールチップ・コードの面（#6239）。
-   [data-surface="inverted"]（color-scheme: dark）の内側で参照されるため light-dark() では書けない
-   （常にダーク値になる）。外側のテーマで確定値にし、スコープで宣言し直さないよう :root 系だけに置く。 */
-:root { --color-sidebar: var(--blue-850); --color-code-canvas: var(--blue-900); }
-[data-theme="dark"], :root.dark { --color-sidebar: var(--neutral-1000); }
+/* ダイアログ内では浮いた面と操作の輪郭を一段明るくする。
+   強制カラーと高コントラストのときは a11y.css の継承値を使う。 */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :where([role="dialog"], [role="alertdialog"]) {
+    --color-surface:         light-dark(var(--neutral-0), var(--neutral-795));
+    --color-surface-raised:  light-dark(var(--neutral-0), var(--neutral-775));
+    --color-surface-sunken:  light-dark(var(--neutral-50), var(--neutral-895));
+    --color-border:          light-dark(var(--neutral-200), var(--neutral-680));
+    --color-border-control:  light-dark(var(--neutral-500), var(--neutral-505));
+    --color-fg-muted:        light-dark(var(--neutral-600), var(--neutral-240));
+  }
+  :where([role="alertdialog"]) {
+    --color-danger-emphasis: light-dark(var(--red-700), var(--red-640));
+  }
+}
+
+/* 常時暗い面の配色は、内側で color-scheme が dark に固定される前に
+   外側のテーマから決める。OS の切り替えには auto だけが追従する。 */
+:root, [data-theme] {
+  --color-sidebar: var(--blue-850);
+  --color-code-canvas: var(--blue-900);
+  --sidebar-fg: var(--slab-fg);
+  --sidebar-muted: var(--slab-fg-muted);
+  --sidebar-secondary: color-mix(in srgb, var(--slab-fg-muted) 70%, transparent);
+  --sidebar-hover: rgb(255 255 255 / 0.10);
+  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-accent: var(--blue-600);
+  --sidebar-indicator: var(--blue-600);
+  --sidebar-on-accent: var(--neutral-0);
+  --sidebar-current: var(--neutral-0);
+  --sidebar-warning: var(--amber-300);
+  --sidebar-warning-subtle: var(--amber-900);
+}
+[data-theme="dark"], :root.dark {
+  --color-sidebar: var(--blue-880);
+  --sidebar-fg: var(--neutral-65);
+  --sidebar-muted: var(--neutral-225);
+  --sidebar-secondary: var(--neutral-310);
+  --sidebar-hover: var(--blue-765);
+  --sidebar-border: var(--neutral-720);
+  --sidebar-accent: var(--blue-690);
+  --sidebar-indicator: var(--blue-260);
+  --sidebar-on-accent: var(--neutral-110);
+  --sidebar-current: var(--blue-85);
+  --sidebar-warning: var(--amber-275);
+  --sidebar-warning-subtle: var(--amber-875);
+}
 @media (prefers-color-scheme: dark) {
-  [data-theme="auto"] { --color-sidebar: var(--neutral-1000); }
+  [data-theme="auto"] {
+    --color-sidebar: var(--blue-880);
+    --sidebar-fg: var(--neutral-65);
+    --sidebar-muted: var(--neutral-225);
+    --sidebar-secondary: var(--neutral-310);
+    --sidebar-hover: var(--blue-765);
+    --sidebar-border: var(--neutral-720);
+    --sidebar-accent: var(--blue-690);
+    --sidebar-indicator: var(--blue-260);
+    --sidebar-on-accent: var(--neutral-110);
+    --sidebar-current: var(--blue-85);
+    --sidebar-warning: var(--amber-275);
+    --sidebar-warning-subtle: var(--amber-875);
+  }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -158,15 +215,25 @@
   color-scheme: dark;
   --color-canvas:  var(--color-sidebar);
   --color-surface: var(--color-sidebar);
-  --color-surface-hover: rgb(255 255 255 / 0.10);
-  --color-fg:        var(--slab-fg);
-  --color-fg-muted:  var(--slab-fg-muted);
-  --color-fg-subtle: color-mix(in srgb, var(--slab-fg-muted) 70%, transparent);
-  --color-border:         rgb(255 255 255 / 0.12);
+  --color-surface-hover: var(--sidebar-hover);
+  --color-fg:           var(--sidebar-fg);
+  --color-fg-muted:     var(--sidebar-muted);
+  --color-fg-subtle:    var(--sidebar-secondary);
+  --color-fg-secondary: var(--sidebar-secondary);
+  --color-fg-on-accent: var(--sidebar-on-accent);
+  --color-border:         var(--sidebar-border);
   --color-border-strong:  rgb(255 255 255 / 0.20);
   --color-border-control: rgb(255 255 255 / 0.28);
-  --color-accent-emphasis: light-dark(var(--blue-500), var(--blue-600));
-  --color-focus-ring: var(--blue-300); /* 暗紺地の上で #1a73c1 は 1.9:1 ＝不可視だった */
+  --color-accent-emphasis: var(--sidebar-accent);
+  --color-focus-ring: var(--blue-300);
+  --color-warning-fg: var(--sidebar-warning);
+  --color-warning-subtle: var(--sidebar-warning-subtle);
+  --color-warning-border: color-mix(in srgb, var(--color-warning-fg) 30%, transparent);
+}
+@media (forced-colors: none) {
+  :where([data-surface="inverted"] [aria-current="page"]) {
+    --color-fg-on-accent: var(--sidebar-current);
+  }
 }
 
 [data-surface="code"] {
@@ -187,9 +254,9 @@
    ライトの --color-fg-muted（#6b7280）は canvas / surface 上で 4.5:1 を満たすが、淡い面の上では
    accent 4.36 / info 3.96 / success 4.26 / warning 4.34 / danger 3.96:1 に下がる（WCAG 1.4.3 不適合）。
    --color-accent-fg（4.03〜4.43:1）と、他の系統の淡い面の上の success / warning の文字（4.11〜4.49:1）も同じ。
-   内側の文字だけを 1 段深くする（ライトの値。ダークは据え置きで、すべて 5.5:1 以上）:
-       fg-muted    --neutral-650                 4.63〜5.09:1（ダーク 6.58〜7.58:1）
-       accent-fg   --color-accent-fg-strong      5.84〜6.43:1（ダーク 6.39〜7.33:1）
+   内側の文字だけを 1 段深くする（下記はライトでの値。両テーマの比は tokens-css.test.ts で検査）:
+       fg-muted    --neutral-650                 4.63〜5.09:1
+       accent-fg   --color-accent-fg-strong      5.84〜6.43:1
        success-fg  --color-success-fg-strong     6.29〜6.92:1（success の面の上は -fg のまま 4.84:1）
        warning-fg  --color-warning-fg-strong     5.80〜6.39:1（warning の面の上は -fg のまま 4.51:1）
    info-fg（5.84:1 以上）と danger-fg（5.30:1 以上）は深くしなくても満たす。
@@ -200,7 +267,7 @@
    書くときは、同じ要素に data-surface-tint を付ける（adherence の lint が付け忘れを検出する）。
    ───────────────────────────────────────────────────────────────────────── */
 [data-surface-tint] {
-  --color-fg-muted:  light-dark(var(--neutral-650), var(--neutral-350));
+  --color-fg-muted:  light-dark(var(--neutral-650), var(--neutral-240));
   --color-accent-fg: var(--color-accent-fg-strong);
 }
 [data-surface-tint]:not([data-surface-tint="success"]) { --color-success-fg: var(--color-success-fg-strong); }
@@ -208,7 +275,7 @@
 /* ホバー中だけ灰色の地（bg-surface-hover）を塗る要素（DataTable の押せる行。#4639）。塗る間だけ上と同じ値にする
    （fg-muted は neutral-100 の上で 4.39:1 → 4.63:1 以上）。a11y.css の forced-colors / prefers-contrast も対象にしている。 */
 [data-surface-tint-hover]:hover {
-  --color-fg-muted:   light-dark(var(--neutral-650), var(--neutral-350));
+  --color-fg-muted:   light-dark(var(--neutral-650), var(--neutral-240));
   --color-accent-fg:  var(--color-accent-fg-strong);
   --color-success-fg: var(--color-success-fg-strong);
   --color-warning-fg: var(--color-warning-fg-strong);

@@ -707,7 +707,7 @@ function candidateOption(candidate: RequirementCandidate): ClarificationOption {
         <>
           {refs ? <span className="block break-all font-mono">{refs}</span> : null}
           {candidate.evidence_ja ? (
-            <span className="block text-fg-subtle">
+            <span className="block text-fg-secondary">
               {t("nl2sql.clarification.evidence", { evidence: candidate.evidence_ja })}
             </span>
           ) : null}

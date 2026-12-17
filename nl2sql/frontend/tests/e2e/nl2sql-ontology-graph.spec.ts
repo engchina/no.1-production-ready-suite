@@ -828,22 +828,22 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
   await expect(customer).toBeVisible();
   await expect(customer).toContainText("APP.CUSTOMERS");
   const entity = playground.getByTestId("ontology-node-card-e1");
-  await expect(entity.locator(".graph-overview-node")).toHaveCSS("background-color", "rgb(23, 58, 94)");
+  await expect(entity.locator(".graph-overview-node")).toHaveCSS("background-color", "rgb(35, 63, 96)");
   await customer.focus();
   await customer.press("Enter");
   await closeInspector(page);
   await playground.getByRole("button", { name: "選択を中心に表示" }).click();
   await expect(entity).toHaveCSS(
     "background-color",
-    "rgb(23, 58, 94)"
+    "rgb(35, 63, 96)"
   );
   await expect(playground.getByTestId("ontology-node-card-e1")).toHaveCSS(
     "color",
-    "rgb(239, 243, 247)"
+    "rgb(244, 247, 251)"
   );
   await expect(playground.getByTestId("ontology-node-card-m1")).toHaveCSS(
     "background-color",
-    "rgb(54, 42, 89)"
+    "rgb(64, 54, 95)"
   );
 
   // 既定では列・列挙値ノード(2 件)は畳まれる
@@ -854,19 +854,21 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
   await expect(playground.getByTestId("ontology-graph-lane-detail")).toContainText("物理列・列挙値");
   await expect(playground.getByTestId("ontology-node-card-c1")).toHaveCSS(
     "background-color",
-    "rgb(36, 43, 53)"
+    "rgb(48, 59, 75)"
   );
-  await expect(playground.getByTestId("ontology-node-card-c1").locator("[data-icon-align-skip]").first()).toHaveCSS("background-color", "rgb(23, 71, 63)");
+  await expect(playground.getByTestId("ontology-node-card-c1").locator("[data-icon-align-skip]").first()).toHaveCSS("background-color", "rgb(25, 74, 80)");
   await playground.getByTestId("ontology-graph-details-toggle").uncheck();
 
-  // 検索は一致ノードを強調し、非一致を減光する(opacity)
+  // 暗い面で検索範囲外の文字は透過せず、同じ太さの破線で区別する。
   await playground.getByTestId("ontology-graph-search").fill("顧客");
   const orderCard = playground
     .locator(".react-flow__node", { hasText: "売上合計" })
     .locator("div")
     .first();
-  await expect(orderCard).toHaveCSS("opacity", "0.35");
+  await expect(orderCard).toHaveCSS("border-top-style", "dashed");
+  await expect(orderCard).toHaveCSS("opacity", "1");
   await playground.getByTestId("ontology-graph-search").fill("");
+  await expect(orderCard).toHaveCSS("border-top-style", "solid");
   await expect(orderCard).toHaveCSS("opacity", "1");
 
   const modeButtons = ontologyViewTabs(playground).getByRole("tab");

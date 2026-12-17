@@ -439,17 +439,17 @@ export function GraphNodeCard({
     <GraphNodeFrame
       {...props}
       data-graph-card=""
+      data-graph-dimmed={dimmed || undefined}
       data-show-overview-label={selected || matched || undefined}
       selected={selected}
       className={cn("grid h-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2", className)}
       style={{
         width: GRAPH_NODE_CARD_SIZE.width,
         minHeight: GRAPH_NODE_CARD_SIZE.height,
-        border: `${emphasized || selected ? 2 : 1}px solid ${selected ? "var(--color-accent-fg)" : stroke}`,
+        border: `${emphasized || selected ? 2 : 1}px var(--graph-frame, solid) ${selected ? "var(--color-accent-fg)" : stroke}`,
         borderRadius: radius,
         background: fill,
         color: "var(--color-graph-fg)",
-        opacity: dimmed ? 0.35 : 1,
         // 検索一致は枠と区別できるリングで示す
         boxShadow: matched
           ? // グラフ座標系のリング幅（ズームに追従する幾何値）なので px で指定する。
@@ -475,10 +475,10 @@ export function GraphNodeCard({
           <StatusBadge variant="info" icon={false} label={kindLabel} className="max-w-full whitespace-normal text-left" />
         </span>
         <span className="block truncate text-sm font-semibold leading-5">{primary}</span>
-        {secondary ? <span className="block truncate text-xs leading-4 opacity-70" title={secondary}>{secondary}</span> : null}
+        {secondary ? <span className="block truncate text-xs leading-4 graph-card-secondary" title={secondary}>{secondary}</span> : null}
         {stats.length ? (
           <span className="mt-0.5 flex min-w-0 flex-wrap gap-1 text-xs leading-3">
-            {stats.map((stat) => <span key={stat} className="rounded-sm border border-current/15 px-1 py-0.5 opacity-75">{stat}</span>)}
+            {stats.map((stat) => <span key={stat} className="rounded-sm border border-current/15 px-1 py-0.5 graph-card-stat">{stat}</span>)}
           </span>
         ) : null}
       </span>

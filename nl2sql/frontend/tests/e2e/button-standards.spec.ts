@@ -106,11 +106,10 @@ for (const theme of ["light", "dark"]) {
     if (!mobile) {
       const initial = await primary.evaluate(el => getComputedStyle(el).backgroundColor);
       await primary.hover();
+      await expect(primary).not.toHaveCSS("background-color", initial);
       const hover = await primary.evaluate(el => getComputedStyle(el).backgroundColor);
-      expect(hover).not.toBe(initial);
       await page.mouse.down();
-      const active = await primary.evaluate(el => getComputedStyle(el).backgroundColor);
-      expect(active).not.toBe(hover);
+      await expect(primary).not.toHaveCSS("background-color", hover);
       await page.mouse.move(0, 0);
       await page.mouse.up();
     }
@@ -136,11 +135,20 @@ for (const theme of ["light", "dark"]) {
     await page.getByTestId("danger-trigger").click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
-    // 共有 Button の danger variant（bg-danger-emphasis）。実際の塗りも fixture の danger ボタンと一致する
+    // ダイアログの面では危険操作の色が変わるため、同じ面でボタンから独立して期待色を解決する。
     const dialogDelete = dialog.getByRole("button", { name: "削除する" });
     await expect(dialogDelete).toHaveClass(/(^|\s)bg-danger-emphasis(\s|$)/);
-    await expect(dialogDelete).toHaveCSS("background-color",
-      await page.getByTestId("sm-danger").evaluate(el => getComputedStyle(el).backgroundColor));
+    const dangerFill = await dialog.evaluate(surface => {
+      const probe = document.createElement("span");
+      probe.hidden = true;
+      probe.style.backgroundColor = "var(--color-danger-emphasis)";
+      surface.appendChild(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    expect(dangerFill).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(dialogDelete).toHaveCSS("background-color", dangerFill);
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();
     const overflow = page.getByRole("button", { name: "対象の操作", exact: true });

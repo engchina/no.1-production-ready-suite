@@ -243,8 +243,8 @@ export function labeledFieldWidthClasses(
  */
 export const fieldControlClass = cn(
   "w-full min-h-[var(--control-height-md)] rounded-control border bg-surface px-3 text-sm text-fg outline-none transition-colors",
-  // プレースホルダも「文字」。透過で薄めると 3:1 を割るので fg-muted のまま使う
-  "placeholder:text-fg-muted placeholder:opacity-100",
+  // 透過によるコントラストの低下を避け、入力値とは別の文字色を使う。
+  "pr-field-control placeholder:text-fg-placeholder placeholder:opacity-100",
   "focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring",
   "disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-fg-disabled",
   "read-only:bg-surface-sunken",

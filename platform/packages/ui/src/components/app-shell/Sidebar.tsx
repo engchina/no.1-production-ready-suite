@@ -183,7 +183,7 @@ export function Sidebar({
                     <span className="truncate">{section.title}</span>
                     {collapsedWithActive ? (
                       <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-emphasis"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-sidebar-indicator forced-colors:bg-[Highlight]"
                         aria-hidden
                         title={labels.sectionContainsActive}
                       />
@@ -587,7 +587,7 @@ function SidebarAccountIdentity({
         {roles ? (
           <div
             // 強制カラーの現在地は Highlight の地（forced-color-adjust: none が子に継がれる）。文字は HighlightText にする。
-            className={cn("truncate whitespace-nowrap text-xs leading-5", active ? "text-fg-on-accent forced-colors:text-[HighlightText]" : "text-fg-subtle")}
+            className={cn("truncate whitespace-nowrap text-xs leading-5", active ? "text-fg-on-accent forced-colors:text-[HighlightText]" : "text-fg-secondary")}
             title={rolesLabel ?? roles}
           >
             {rolesLabel ? (
