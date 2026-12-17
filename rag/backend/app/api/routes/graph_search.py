@@ -236,6 +236,8 @@ async def kb_alias_documents(knowledge_base_id: str) -> ApiResponse[AliasDocumen
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphDisplayResult]:
+    if request.prefer_new_evidence and operation != "neighbors":
+        raise HTTPException(422, "別の原文を優先できるのは近傍探索だけです。")
     if (request.select_ai_start_id is None) != (request.select_ai_start_token is None):
         raise HTTPException(422, "表示した候補から起点を選び直してください。")
     if request.select_ai_start_id is not None and (

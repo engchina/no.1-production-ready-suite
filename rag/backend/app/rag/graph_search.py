@@ -507,6 +507,18 @@ class _Selection:
         return True
 
 
+def _step_sources(index: _Index, path: GraphPath) -> set[tuple[str, str, str]]:
+    # 近傍探索では直前までの経路は採用済み。同じ原文の別 KB での公開は
+    # 順位の計算でのみ一つに数え、表示する根拠の所属はそのままにする。
+    refs = set(index.nodes[path.nodes[-1]].evidence_ids)
+    if path.edges:
+        refs.update(index.edges[path.edges[-1]].evidence_ids)
+    return {
+        (ref.document_id, ref.chunk_set_id, ref.chunk_id)
+        for ref in (index.evidence[key] for key in refs)
+    }
+
+
 def search_graph(
     graph: AuthorizedGraph,
     request: GraphSearchRequest,
@@ -575,21 +587,31 @@ def search_graph(
         direct = sum("entity" in index.nodes[key].ranks for key in seeds[:limit])
         while len(queue) > max(1, direct, limit // (1 + request.max_hops)):
             deferred.appendleft(queue.pop())
+    prefer = operation == "neighbors" and request.prefer_new_evidence
+    seen_sources: set[tuple[str, str, str]] = set()
     visits = 0
     while queue or deferred:
-        if not queue:
-            queue.append(deferred.popleft())
         expired = monotonic() >= deadline
         if expired or visits >= limits.visits:
             result._timed_out = expired
             result._stops.add("time" if expired else "visits")
             break
+        pending = bool(queue)
+        path = queue.popleft() if pending else deferred.popleft()
+        if prefer:
+            sources = _step_sources(index, path)
+            # 既出の原文だけの候補は一度だけ保留する。新しい原文に進めない
+            # ときは先に保留した順に戻り、その先の関係も通常どおり探索する。
+            if pending and path.edges and sources <= seen_sources:
+                deferred.append(path)
+                continue
         visits += 1
-        path = queue.popleft()
         here = path.nodes[-1]
         if operation != "paths" or here == request.target_id:
             if not selected.add(index, path, limit, limits, result._stops):
                 continue
+            if prefer:
+                seen_sources.update(sources)
             if path.edges:
                 result.paths.append(path)
                 if len(result.paths) >= limit:
@@ -610,7 +632,7 @@ def search_graph(
         for target, link in links[: limits.fanout]:
             if target in path.nodes:
                 continue
-            if len(queue) + visits >= limits.visits:
+            if len(queue) + visits + (len(deferred) if prefer else 0) >= limits.visits:
                 result._stops.add("visits")
                 break
             queue.append(GraphPath(nodes=path.nodes + [target], edges=path.edges + [link]))
