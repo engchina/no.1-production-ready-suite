@@ -30,7 +30,7 @@ def run(*command, data=None):
 
 
 # 主 Compute（platform/deploy/suite-tls.sh の SUITE_TLS_PUBLIC_IP_URLS）と同じ照会先。
-PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/",)
+PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/", "https://api.ipify.org", "https://ifconfig.me/ip")
 
 
 def public_ip():

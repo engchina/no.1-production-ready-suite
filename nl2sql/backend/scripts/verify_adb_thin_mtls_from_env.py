@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import os
 import re
 import socket
@@ -27,6 +28,7 @@ MASKED = "<present>"
 EMPTY = "<empty>"
 WALLET_REQUIRED_FILES = ("tnsnames.ora", "ewallet.pem")
 PUBLIC_IP_ENDPOINTS = (
+    "http://whatismyip.akamai.com/",
     "https://api.ipify.org",
     "https://ifconfig.me/ip",
 )
@@ -374,10 +376,12 @@ def print_public_ip(timeout: float) -> None:
             request = urllib.request.Request(endpoint, headers={"User-Agent": "nl2sql-adb-check/1"})
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 body = response.read(128).decode("utf-8", errors="replace").strip()
-            if body:
-                print(f"public_egress_ip={body}")
-                print(f"public_egress_ip_source={endpoint}")
-                return
+            address = ipaddress.IPv4Address(body)
+            print(f"public_egress_ip={address}")
+            print(f"public_egress_ip_source={endpoint}")
+            return
+        except ipaddress.AddressValueError:
+            print(f"public_egress_ip_source_failed={endpoint} (invalid IPv4)")
         except (OSError, urllib.error.URLError) as exc:
             print(f"public_egress_ip_source_failed={endpoint} ({exc})")
     print("public_egress_ip=<not-detected>")

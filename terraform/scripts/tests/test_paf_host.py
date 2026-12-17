@@ -160,19 +160,13 @@ class PafHostTests(unittest.TestCase):
 
     def test_public_ip_is_looked_up_like_main_compute(self):
         """#6403: 公開 IP は主 Compute と同じ照会先から得る。壊れた応答は使わない。"""
-        self.assertEqual(self.host.PUBLIC_IP_URLS, ("http://whatismyip.akamai.com/",))
-
-        class Response(io.BytesIO):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        with patch.object(self.host, "urlopen", return_value=Response(b"not-an-ip")):
-            self.assertIsNone(self.host.public_ip())
-        with patch.object(self.host, "urlopen", return_value=Response(b"203.0.113.7\n")):
-            self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
+        urls = ("http://whatismyip.akamai.com/", "https://api.ipify.org", "https://ifconfig.me/ip")
+        for failures in ([], [OSError()], [OSError(), io.BytesIO(b"not-an-ip")]):
+            with self.subTest(failures=len(failures)), patch.object(
+                self.host, "urlopen", side_effect=[*failures, io.BytesIO(b"203.0.113.7\n")]
+            ) as get:
+                self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
+                self.assertEqual([call.args[0] for call in get.call_args_list], list(urls[: len(failures) + 1]))
         # 照会が失敗したら前回の値を使い、前回も無ければ None。
         with patch.object(self.host, "urlopen", side_effect=OSError):
             self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
