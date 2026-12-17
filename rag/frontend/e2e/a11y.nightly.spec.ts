@@ -1,4 +1,5 @@
 import { inspectButtonContract } from "../../../platform/packages/ui/e2e/button-contract";
+import { checkPageContract } from "../../../platform/packages/ui/e2e/page-contract";
 import { checkKeyboard, inspectInteraction } from "../../../platform/packages/ui/e2e/interaction-contract";
 import { visualCases, visualOptions, visualViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import { mockPreprocessSettings } from "./fixtures/preprocess";
@@ -565,6 +566,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
           await expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([]);
           expect(await page.evaluate(inspectInteraction, name)).toEqual([]);
           await expect(page).toHaveScreenshot(file, visualOptions);
+          await checkPageContract(page, name, "RAG", isMobile);
           await checkKeyboard(page, name);
           if (name === "dialog") {
             await expect(page.getByRole("alertdialog")).toHaveCount(0);
