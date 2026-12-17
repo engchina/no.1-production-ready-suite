@@ -19,6 +19,7 @@ export default {
   rules: {
     appearance: {
       meta: { type: "problem", schema: [], messages: {
+        label: "アイコンのみのボタンに空でない aria-label を指定してください。",
         override: "ボタンの外観（{{value}}）を上書きせず、共有部品の variant・tone・size を使ってください。",
       } },
       create(context) {
@@ -32,6 +33,18 @@ export default {
           },
           JSXOpeningElement(node) {
             if (!names.has(node.name.name ?? node.name.property?.name)) return;
+            const attrs = new Map(node.attributes.filter((attr) => attr.type === "JSXAttribute").map((attr) => [attr.name.name, attr]));
+            const iconOnly = attrs.get("iconOnly");
+            // 展開した props の値は推測しない。明示した空の名前は検出する。
+            if (iconOnly && (!iconOnly.value || iconOnly.value.expression?.value === true)) {
+              const label = attrs.get("aria-label");
+              const value = label?.value?.expression ?? label?.value;
+              const spread = node.attributes.some((attr) => attr.type === "JSXSpreadAttribute");
+              const empty = !value || (value.type === "Literal" && (typeof value.value !== "string" || !value.value.trim())) ||
+                (value.type === "Identifier" && value.name === "undefined") ||
+                (value.type === "TemplateLiteral" && !value.expressions.length && !value.quasis[0].value.raw.trim());
+              if ((!label && !spread) || (label && empty)) context.report({ node: label ?? iconOnly, messageId: "label" });
+            }
             for (const attr of node.attributes) {
               const report = (value) => context.report({ node: attr, messageId: "override", data: { value } });
               if (attr.name?.name === "className") {

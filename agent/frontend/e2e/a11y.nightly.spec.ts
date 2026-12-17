@@ -1,4 +1,5 @@
 import { inspectButtonContract } from "../../../platform/packages/ui/e2e/button-contract";
+import { checkKeyboard, inspectInteraction } from "../../../platform/packages/ui/e2e/interaction-contract";
 import { visualCases, visualOptions, visualViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 import AxeBuilder from "@axe-core/playwright";
@@ -283,7 +284,13 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
           }
           await page.mouse.move(0, 0);
           await expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([]);
+          expect(await page.evaluate(inspectInteraction, name)).toEqual([]);
           await expect(page).toHaveScreenshot(file, visualOptions);
+          await checkKeyboard(page, name);
+          if (name === "dialog") {
+            await expect(page.getByRole("alertdialog")).toHaveCount(0);
+            await expect(page.getByTestId(/^api-key-row-actions-.+-trigger$/).first()).toBeVisible();
+          }
         });
       }
     }

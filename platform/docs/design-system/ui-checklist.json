@@ -157,6 +157,10 @@
       [
         "platform/packages/ui/tests/action-components.test.tsx",
         "loading でもラベルを変えない"
+      ],
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "処理中もラベル"
       ]
     ]
   },
@@ -168,6 +172,10 @@
       [
         "platform/packages/ui/tests/button-loading-focus.test.tsx",
         "loading 中のクリック"
+      ],
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "document.activeElement).toBe(save)"
       ]
     ]
   },
@@ -202,8 +210,13 @@
   {
     "id": "UI-025",
     "requirement": "表ヘッダのソートがセル全体で押せる",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "表の並べ替え"
+      ]
+    ]
   },
   {
     "id": "UI-026",
@@ -301,6 +314,10 @@
       [
         "platform/packages/ui/tests/required-field.test.tsx",
         "required が無い欄"
+      ],
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "必須欄のエラー"
       ]
     ]
   },
@@ -381,8 +398,13 @@
   {
     "id": "UI-049",
     "requirement": "Icon-only に `aria-label`。見える名前は共通 `Button` の Tooltip（`iconOnly` の既定で `aria-label` と同じ文言）が出す。HTML の `title` 属性で説明しない（キーボード・タッチで出ない）。文言を変えるときは `tooltip`（[デザインシステム README §4「`Tooltip`」](../design-system/README.md)）。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/docs/design-system/button-contract.mjs",
+        "messageId: \"label\""
+      ]
+    ]
   },
   {
     "id": "UI-050",
@@ -409,6 +431,10 @@
       [
         "platform/packages/ui/e2e/button-contract.ts",
         "fg-disabled"
+      ],
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "back.disabled"
       ]
     ]
   },
@@ -420,20 +446,38 @@
       [
         "platform/packages/ui/tests/button-loading-focus.test.tsx",
         "aria-busy"
+      ],
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "run).toHaveBeenCalledTimes"
       ]
     ]
   },
   {
     "id": "UI-054",
     "requirement": "`loading`（`aria-busy=\"true\"`）になるのは押したボタンだけ。同じ処理で使えない他のボタンは `disabled` だけ（§8。#819）。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "別の操作は無効化"
+      ]
+    ]
   },
   {
     "id": "UI-055",
     "requirement": "トグルは `aria-pressed`、色だけで状態を伝えない。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "トグルは選択"
+      ],
+      [
+        "platform/packages/ui/e2e/interaction-contract.ts",
+        "aria-pressed"
+      ]
+    ]
   },
   {
     "id": "UI-056",
@@ -443,6 +487,10 @@
       [
         "platform/packages/ui/e2e/button-contract.ts",
         "requireDeleteDialog"
+      ],
+      [
+        "platform/packages/ui/e2e/interaction-contract.ts",
+        "aria-modal"
       ]
     ]
   },
@@ -460,26 +508,54 @@
   {
     "id": "UI-058",
     "requirement": "トーンに**アイコンを並べる**（色だけで意味を伝えない）。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "svg[aria-hidden=\"true\"]"
+      ]
+    ]
   },
   {
     "id": "UI-059",
     "requirement": "`danger` = `role=\"alert\"`、他 = `role=\"status\"` / `aria-live=\"polite\"`。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "tone === \"danger\" ? \"alert\""
+      ]
+    ]
   },
   {
     "id": "UI-060",
     "requirement": "Toast はフォーカスを奪わない。ConfirmDialog はフォーカストラップ + `Esc` で閉じる。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "document.activeElement).toBe(field)"
+      ],
+      [
+        "platform/packages/ui/e2e/interaction-contract.ts",
+        "Shift+Tab"
+      ],
+      [
+        "platform/packages/ui/e2e/interaction-contract.ts",
+        "keyboard.press(\"Escape\")"
+      ]
+    ]
   },
   {
     "id": "UI-061",
     "requirement": "フォーム送信のエラーで最初の不正な欄へフォーカス。`aria-invalid` / `aria-describedby` を付ける。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/interaction-contract.test.tsx",
+        "aria-describedby"
+      ]
+    ]
   },
   {
     "id": "UI-062",
