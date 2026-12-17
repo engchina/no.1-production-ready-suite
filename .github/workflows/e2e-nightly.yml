@@ -166,5 +166,5 @@ jobs:
       - name: Verify all menus and screenshots
         run: |
           for product in rag nl2sql agent; do
-            node platform/scripts/check-layout-report.mjs --merge "$product" "$RUNNER_TEMP/layout"/layout-"$product"-*/"$product"-*.json
+            node platform/scripts/check-layout-report.mjs --merge "$product" "$RUNNER_TEMP/layout/layout-$product-"*/*.json
           done
