@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.api.routes import graph_search as api
 from app.clients import graph_limits
 from app.clients.graph_authorized import AuthorizedGraph
+from app.rag import graph_citation_plan
 from app.rag import graph_recommend as rec
 from app.rag.graph_search import _id
 from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
@@ -225,3 +226,44 @@ def test_too_large_or_untrusted_input(case: Mock) -> None:
     case.rows[0].metadata["xml_tree_citation_label"] = "節" * 10001
     assert case.client.post(PREVIEW, json=case.data).status_code == 422
     case.generate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["none", "scope", "quota", "graph", "chat", "disabled", "key", "credential", "model", "cost"],
+)
+def test_scope_offers_only_available_recommendation(
+    case: Mock, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    async def transaction(fn: Callable[..., Any]) -> Any:
+        return fn(Mock())
+
+    monkeypatch.setattr(api, "OracleClient", lambda: Mock(_run_transaction=transaction))
+    monkeypatch.setattr(api, "get_profile_scope", case.scope)
+    monkeypatch.setattr(api, "capable", lambda *args: False)
+    monkeypatch.setattr(graph_citation_plan, "capable_scope", lambda *args: set())
+    case.settings.graph_vector_enabled = False
+    case.settings.rag_search_top_k_default = 5
+    match missing:
+        case "scope":
+            case.scope.return_value = {}
+        case "quota":
+            case.settings.graph_recommend_hourly_calls = 0
+        case "graph" | "chat":
+            allowed = MENU_CHAT if missing == "graph" else MENU_GRAPH_SEARCH
+            case.user.has_permission.side_effect = lambda permission: permission == allowed
+        case "disabled":
+            case.settings.rag_chat_enabled = False
+        case "key":
+            case.settings.app_service_token_secret = ""
+        case "credential":
+            case.settings.graph_credential_name = ""
+        case "model":
+            case.policy.generation_model = ""
+        case "cost":
+            case.policy.permits_unknown = False
+    response = case.client.get("/graph/profiles/p/scope")
+    assert response.status_code == 200
+    assert response.json()["data"]["source_recommendation"] is (missing == "none")
+    case.generate.assert_not_called()
+    case.reserve.assert_not_called()
