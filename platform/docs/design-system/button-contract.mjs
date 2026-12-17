@@ -1,5 +1,5 @@
 // ボタンの色・線・高さは共有部品の variant / tone / size が決める。配置の指定は許す。
-const forbiddenClass = /^(?:bg-|border(?:-|$)|rounded(?:-|$)|(?:min-|max-)?h-|outline(?:-|$)|ring(?:-|$)|shadow(?:-|$)|(?:p|px|py|pt|pb|ps|pe|pr|pl)-|text-(?!left$|right$|center$|start$|end$|justify$|ellipsis$|clip$|wrap$|nowrap$|balance$|pretty$)|\[(?:background|border|color|height|padding|font|--(?:button|color|control)))/;
+const forbiddenClass = /^(?:bg-|border(?:-|$)|rounded(?:-|$)|(?:min-|max-)?h-|size-|outline(?:-|$)|ring(?:-|$)|shadow(?:-|$)|(?:p|px|py|pt|pb|ps|pe|pr|pl)-|text-(?!left$|right$|center$|start$|end$|justify$|ellipsis$|clip$|wrap$|nowrap$|balance$|pretty$)|\[(?:background|border|color|height|padding|font|--(?:button|color|control)))/;
 const forbiddenStyle = /^(?:background|border|color$|outline|boxShadow|height$|minHeight|maxHeight|padding|font|--(?:button|color|control))/;
 function tokens(node) {
   if (!node) return [];
@@ -8,6 +8,7 @@ function tokens(node) {
     case "TemplateLiteral": return [...node.quasis.map((q) => q.value.raw), ...node.expressions.flatMap(tokens)];
     case "JSXExpressionContainer": return tokens(node.expression);
     case "ConditionalExpression": return [...tokens(node.consequent), ...tokens(node.alternate)];
+    case "BinaryExpression": return node.operator === "+" ? [...tokens(node.left), ...tokens(node.right)] : [];
     case "LogicalExpression": return [...tokens(node.left), ...tokens(node.right)];
     case "CallExpression": return node.arguments.flatMap(tokens);
     case "ArrayExpression": return node.elements.flatMap(tokens);

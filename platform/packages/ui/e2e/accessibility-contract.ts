@@ -131,6 +131,7 @@ export async function checkAccountTabs(page: MediaPage) {
         while (performance.now() - start < 3000) {
           await new Promise(requestAnimationFrame);
           const tabs = Array.from(document.querySelectorAll<HTMLElement>('[data-page-header] [role="tab"]'));
+          if (new URLSearchParams(location.search).get("tab") !== (expected === 0 ? "api-keys" : "password")) continue;
           if (tabs.length !== 2 || tabs[expected].getAttribute("aria-selected") !== "true") continue;
           if (document.activeElement !== tabs[expected] || tabs[expected].tabIndex !== 0 ||
               tabs[1 - expected].tabIndex !== -1 || tabs[1 - expected].getAttribute("aria-selected") !== "false") continue;
@@ -147,7 +148,7 @@ export async function checkAccountTabs(page: MediaPage) {
             probe.remove();
           }
         }
-        throw new Error("タブの選択・フォーカス・強制カラーの下線が一致しません " + expected);
+        throw new Error("タブの URL・選択・フォーカス・強制カラーの下線が一致しません " + expected);
       }, index);
     }
   } finally {

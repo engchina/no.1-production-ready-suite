@@ -1,13 +1,82 @@
 // D-6852 共通規則の適用範囲と検出・許容の例。
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import stylelint from "stylelint";
+import { additions, exceptions } from "./check-frontend-exceptions.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const cwd = resolve(root, "platform");
+
+test("製品の直下の設定とサブディレクトリもコミット時に検査する", () => {
+  const hooks = readFileSync(resolve(root, ".pre-commit-config.yaml"), "utf8");
+  const pattern = new RegExp(hooks.match(/- id: frontend-lint\n(?:[^\n]+\n)*? +files: (.+)/)[1]);
+  test("除外の適用範囲・否定パターン・入れ子の条件を照合する", () => {
+  const read = (input) => exceptions("agent/frontend/eslint.config.js", input);
+  const local = '{ ignores: ["**/*.js"], files: ["test/**"] }';
+  const global = '{ ignores: ["**/*.js"] }';
+  assert.equal(additions(read(local), read(global)).length, 1);
+  const keep = 'globalIgnores(["src/**/*", "!src/index.js"])';
+  assert.equal(additions(read(keep), read('globalIgnores(["src/**/*"])')).length, 1);
+  assert.equal(additions(read(keep), read('globalIgnores(["!src/index.js", "src/**/*"])')).length, 1);
+  const rule = '{ files: [["src/**", "**/*.ts"]], rules: { example: "off" } }';
+  assert.equal(additions(read(rule), read(rule.replace("]]", '], "lib/**"]'))).length, 1);
+});
+
+for (const product of ["rag", "agent", "nl2sql"]) {
+    for (const file of ["vite.config.ts", "eslint.config.mjs", "lint/plugin.mjs", "src/a.css"]) {
+      assert.match(product + "/frontend/" + file, pattern);
+    }
+  }
+  assert.match("platform/packages/ui/src/Button.tsx", pattern);
+  assert.doesNotMatch("rag/backend/server.ts", pattern);
+});
+
+test("行内のルール上書きと除外の移動を検知し、行番号の変更は許す", () => {
+  const path = "rag/frontend/src/example.ts";
+  const directive = "// eslint-disable-next-line no-debugger\n";
+  const expectedError = "// @ts-expect-error 型の互換性を確認\n";
+  const ignored = exceptions(path, expectedError + "const value: number = false;");
+  assert.equal(ignored.length, 1);
+  assert.equal(additions(ignored, exceptions(path, expectedError + "const value: number = null;")).length, 1);
+  const original = exceptions(path, directive + "debugger;");
+  assert.deepEqual(exceptions(path, "\n" + directive + "debugger;"), original);
+  assert.equal(additions(original, exceptions(path, directive + "if (ready) debugger;")).length, 1);
+  for (const comment of ['/* eslint no-debugger: "off" */', "/* eslint\n no-debugger: 0\n*/"]) {
+    assert.equal(exceptions(path, comment + "\ndebugger;").length, 1);
+  }
+});
+
+test("無効化した規則の適用先の変更だけを検出する", () => {
+  const read = (config) => exceptions("rag/frontend/eslint.config.mjs", config);
+  const rules = 'rules: { "no-debugger": "off" }';
+  const before = read('[{ files: ["test/**"], ' + rules + ' }]');
+  for (const config of [
+    '[{ files: ["src/**"], ' + rules + ' }]',
+    '[{ ' + rules + ', files: ["test/**", "src/**/*.{ts,tsx}"] }]',
+    '[{ ' + rules + ' }]',
+  ]) assert.equal(additions(before, read(config)).length, 1);
+  const after = read('[{ files: ["src/**"], rules: { "no-debugger": "error" } }, { ' + rules + ', files: ["test/**"] }]');
+  assert.deepEqual(after, before);
+});
+
+test("設定の無効化と除外パターンの追加を検知する", () => {
+  for (const [path, value] of [
+    ["rag/frontend/eslint.config.mjs", '{ "no-debugger": "off" }'],
+    ["platform/docs/design-system/eslint.mjs", '{ "no-eval": [0] }'],
+    ["platform/stylelint.config.mjs", '{ "color-no-hex": null }'],
+    ["platform/stylelint.config.mjs", '{ ignoreFiles: ["**/*.{css,scss}"] }'],
+    ["platform/stylelint.config.mjs", '{ ignoreFiles: "src/**" }'],
+    ["agent/frontend/eslint.config.js", 'globalIgnores(["src/[ab]/**"])'],
+    ["nl2sql/frontend/.oxlintrc.json", '{ "ignorePatterns": ["src/**"] }'],
+  ]) assert.equal(exceptions(path, value).length, 1, path);
+  const read = (list) => exceptions("agent/frontend/eslint.config.js", "{ ignores: " + JSON.stringify(list) + " }");
+  assert.equal(additions(read(["dist"]), read(["dist", "src"])).length, 1);
+  assert.deepEqual(additions(read(["dist", "src"]), read(["dist"])), []);
+});
 
 for (const product of ["rag", "agent", "nl2sql"]) {
   test(`${product} CSS の共通変数は参照だけ許す`, async () => {
@@ -28,6 +97,8 @@ for (const product of ["rag", "agent", "nl2sql"]) {
       [".x { color: rgb(1 2 3); }", "function-disallowed-list"],
       [".x { --color-fg: red; }", "property-disallowed-list"],
       [".dark .x { opacity: 1; }", "selector-disallowed-list"],
+      [".x { border-radius: var(--radius-sm) 123px; }", "declaration-property-value-allowed-list"],
+      [".x { border-radius: var(--radius-sm, 123px); }", "declaration-property-value-allowed-list"],
       [".x { font-size: 18px; }", "declaration-property-value-allowed-list"],
       [".x { margin: 0 !important; }", "declaration-no-important"],
     ]) assert.ok((await lint(code)).includes(rule), code);

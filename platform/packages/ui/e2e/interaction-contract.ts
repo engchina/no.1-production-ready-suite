@@ -24,9 +24,9 @@ export function inspectInteraction(name: string) {
     const group = document.querySelector('[data-testid="appearance-theme-toggle"]');
     const buttons = group?.querySelectorAll("button") ?? [];
     if (group?.getAttribute("role") !== "group" || !group.getAttribute("aria-label")?.trim()) issues.push("テーマのグループ名がありません");
-    if (buttons.length !== 2 || group?.querySelectorAll('[aria-pressed="true"]').length !== 1 ||
-        group?.querySelectorAll('[aria-pressed="false"]').length !== 1 ||
-        Array.from(buttons).some((el) => !el.textContent?.trim() || el.disabled || el.type !== "button")) {
+    if (buttons.length !== 2 || group?.querySelectorAll('button[aria-pressed="true"]').length !== 1 ||
+        group?.querySelectorAll('button[aria-pressed="false"]').length !== 1 ||
+        Array.from(buttons).some((el) => !el.textContent?.trim() || el.disabled || el.tabIndex !== 0 || el.type !== "button")) {
       issues.push("テーマの選択状態が不正です");
     }
   }
@@ -60,11 +60,17 @@ export async function checkKeyboard(page: KeyboardPage, name: string) {
     });
     const start = await current();
     for (const key of ["Space", "Enter"]) {
-      await page.evaluate(() => {
-        const choice = document.querySelector<HTMLButtonElement>('[data-testid="appearance-theme-toggle"] button[aria-pressed="false"]');
-        if (!choice) throw new Error("切り替え先がありません");
-        choice.focus();
+      const index = await page.evaluate(() => {
+        const choices = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="appearance-theme-toggle"] button'));
+        const selected = choices.findIndex((el) => el.getAttribute("aria-pressed") === "true");
+        if (choices.length !== 2 || selected < 0) throw new Error("切り替え先がありません");
+        choices[selected].focus();
+        return selected;
       });
+      await page.keyboard.press(index === 0 ? "Tab" : "Shift+Tab");
+      if (!await page.evaluate(() => document.activeElement?.matches(
+        '[data-testid="appearance-theme-toggle"] button[aria-pressed="false"]'
+      ))) throw new Error("Tab でテーマを選択できません");
       await page.keyboard.press(key);
       const expected = key === "Space" ? 1 - start : start;
       if (await current() !== expected) throw new Error(key + " でテーマが切り替わりません");

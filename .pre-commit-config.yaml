@@ -45,7 +45,7 @@ repos:
         entry: bash .github/scripts/pre-commit-frontend.sh
         language: system
         require_serial: true
-        files: ^((rag|nl2sql|agent)/frontend/(src|e2e|tests|scripts)/|platform/packages/(ui|system-settings)/src/).+\.(css|[cm]?[jt]sx?)$
+        files: ^((rag|nl2sql|agent)/frontend/|platform/packages/(ui|system-settings)/src/).+\.(css|[cm]?[jt]sx?)$
 
       - id: check-docs
         name: check-docs (文書の先頭の項目・リンク・大きさ・目次)

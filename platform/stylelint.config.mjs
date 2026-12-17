@@ -22,7 +22,7 @@ export default {
       excludedFiles: ["../*/frontend/src/fonts*.css"],
       rules: {
         "declaration-property-value-allowed-list": {
-          "/^(?:font|font-family|font-size|box-shadow|border-radius|z-index)$/": ["/^(?:var\\(|none$|0$|auto$|inherit$|initial$|unset$)/"],
+          "/^(?:font|font-family|font-size|box-shadow|border-radius|z-index)$/": ["/^(?:var\\(\\s*--[\\w-]+\\s*\\)|none|0|auto|inherit|initial|unset)$/"],
         },
       },
     },

@@ -53,8 +53,15 @@ export function inspectButtonContract(requireDeleteDialog: boolean) {
       let primary = false;
       for (const el of buttons) {
         const kind = el.dataset.headerAction;
-        if (kind === "primary") primary = true;
-        else if (primary) issues.push("主操作はヘッダーの右端に置いてください");
+        if (primary) issues.push("主操作はヘッダーの右端に置いてください");
+        if (kind === "primary") {
+          primary = true;
+          const box = el.getBoundingClientRect();
+          if (buttons.some((other) => {
+            const rect = other.getBoundingClientRect();
+            return other !== el && rect.top < box.bottom && box.top < rect.bottom && rect.right > box.left;
+          })) issues.push("主操作はヘッダーの右端に置いてください");
+        }
         if (kind === "utility") verify(el, "secondary", 36);
         else if (kind === "primary" || kind === "secondary" || kind === "danger") verify(el, kind, 36);
         else issues.push("ヘッダーの操作種別が不明です");

@@ -34,6 +34,7 @@ export function retainChecks(before, after) {
   for (const item of before) {
     const current = next.get(item.id);
     assert.ok(current, item.id + " が削除されました");
+    assert.equal(current.requirement, item.requirement, item.id + " の規約と検査の対応が変わりました");
     assert.ok(priority.indexOf(current.status) >= priority.indexOf(item.status), item.id + " の検査範囲が減っています");
     for (const [file, marker] of item.checks) {
       assert.ok(current.checks.some(([path, name]) => path === file && name === marker), item.id + " の検査が外れました");
