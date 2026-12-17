@@ -56,6 +56,9 @@ test("設定の無効化と除外パターンの追加を検知する", () => {
     ["rag/frontend/eslint.config.mjs", '{ "no-debugger": "off" }'],
     ["platform/docs/design-system/eslint.mjs", '{ "no-eval": [0] }'],
     ["platform/stylelint.config.mjs", '{ "color-no-hex": null }'],
+    ["platform/stylelint.config.mjs", '{ ignoreFiles: ["**/*.{css,scss}"] }'],
+    ["platform/stylelint.config.mjs", '{ ignoreFiles: "src/**" }'],
+    ["agent/frontend/eslint.config.js", 'globalIgnores(["src/[ab]/**"])'],
     ["nl2sql/frontend/.oxlintrc.json", '{ "ignorePatterns": ["src/**"] }'],
   ]) assert.equal(exceptions(path, value).length, 1, path);
   const read = (list) => exceptions("agent/frontend/eslint.config.js", "{ ignores: " + JSON.stringify(list) + " }");

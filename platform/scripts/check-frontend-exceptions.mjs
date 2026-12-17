@@ -20,7 +20,7 @@ const lintConfig = /(?:^|\/)(?:(?:eslint|stylelint)\.config\.[cm]?[jt]s|(?:adher
 
 // CI の依存インストール前に実行するため、変更された設定を import しない。
 // 静的な設定の入れ子をたどる。files が rules の後にあっても、同じ設定内の無効化にだけ結び付ける。
-function disabledRules(input, record) {
+function configExceptions(input, record) {
   const scopes = [{}];
   const disabled = [];
   const tokens = input.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\w@/.-]+|[^\s]/g)
@@ -28,9 +28,19 @@ function disabledRules(input, record) {
   for (const [index, token] of tokens.entries()) {
     if (token === "{") scopes.push({});
     if (token === "}" && scopes.length > 1) scopes.pop();
-    if (tokens[index + 1] !== ":") continue;
+    const global = token === "globalIgnores" && tokens[index + 1] === "(";
+    if (!global && tokens[index + 1] !== ":") continue;
     const key = token.replace(/^["']|["']$/g, "");
     const start = index + 2;
+    // 文字列内の角括弧やカンマも glob の一部として扱う。
+    if (global || ["ignores", "ignorePatterns", "excludedFiles", "ignoreFiles"].includes(key)) {
+      if (tokens[start] === "[") {
+        for (let i = start + 1; i < tokens.length && tokens[i] !== "]"; i++) {
+          if (tokens[i] !== ",") record(key, tokens[i]);
+        }
+      } else if (tokens[start]) record(key, tokens[start]);
+      continue;
+    }
     if (key === "files") {
       const end = tokens[start] === "[" ? tokens.indexOf("]", start) : start;
       scopes.at(-1).files = tokens.slice(start, end + 1);
@@ -57,12 +67,7 @@ export function exceptions(path, input) {
   }
   // 複数行のルール上書きもコメント単位で記録する。
   for (const [comment] of input.matchAll(/\/\*\s*eslint\s+[\s\S]*?\*\//g)) record(comment);
-  if (lintConfig.test(path)) {
-    disabledRules(input, record);
-    for (const [, key, list] of input.matchAll(/["']?(ignores|ignorePatterns|excludedFiles)["']?\s*:\s*\[([^\]]*)\]/g)) {
-      for (const item of list.split(",")) if (item.trim()) record(key, item.trim());
-    }
-  }
+  if (lintConfig.test(path)) configExceptions(input, record);
   return result;
 }
 
