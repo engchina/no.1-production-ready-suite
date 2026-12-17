@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from rag_parser_core.extraction import DOCUMENT_SUMMARY_CONTENT_KIND
+from rag_parser_core.xml_tree_json import paragraph_location_alias
 
 
 def source_context(record: Any) -> dict[str, Any]:
@@ -14,6 +15,10 @@ def source_context(record: Any) -> dict[str, Any]:
     if isinstance(path, str):
         path = [part.strip() for part in path.split(" > ") if part.strip()]
     context: dict[str, Any] = {"document_name": str(getattr(record, "source", "") or "")}
+    # 解析器で照合した同じ位置の別表記。本文や引用の表示には足さない。
+    position = metadata.get("xml_tree_position")
+    if isinstance(position, dict) and (alias := paragraph_location_alias(metadata.get("location_label"), position)):
+        context["paragraph_location_alias"] = alias
     # 目録の文書の版の属性（Wiki の経路。#5044）。解析器が抽出に残した値の写しで、引用の対象にしない。
     identities = metadata.get("source_identities")
     if isinstance(identities, list) and identities and all(isinstance(identity, dict) for identity in identities):
