@@ -1,6 +1,6 @@
 import { request, type GraphExecutedStrategy, type GraphRequestedStrategy, type GraphFallbackReason } from "@/lib/api";
 
-export type Scope = { answerLimit?: number; name: string; selectAi?: boolean; vector?: boolean; profileId?: string; kbId?: string };
+export type Scope = { answerLimit?: number; name: string; selectAi?: boolean; planKbId?: string; vector?: boolean; profileId?: string; kbId?: string };
 type Item = {
   id: string; kb_id: string; kb_name: string; build_id: string;
   type_id: string | null; type_name: string | null; evidence_ids: string[];
@@ -58,14 +58,18 @@ export type Search = { cursor?: string } & (
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 
-export function searchGraph(scope: Scope, { op, ...input }: Search) {
+export type Start = { select_ai_start_id: string; select_ai_start_token: string };
+type Response = Result & { select_ai_start_ids?: string[]; select_ai_start_token?: string | null };
+
+export function searchGraph(scope: Scope, { op, ...input }: Search, start?: Start) {
   const base = scope.profileId ? "/api/graph" : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph`;
-  const profile = scope.profileId ? { profile_id: scope.profileId, kb_ids: scope.kbId ? [scope.kbId] : undefined } : {};
+  const kb = "strategy" in input && input.strategy === "select_ai" ? scope.planKbId : scope.kbId;
+  const profile = scope.profileId ? { profile_id: scope.profileId, kb_ids: kb ? [kb] : undefined } : {};
   const limits = { search: [2, 50], neighbors: [1, 20], paths: [4, 50] };
   const [max_hops, limit] = limits[op];
-  return request<Result>(`${base}/${op}`, {
+  return request<Response>(`${base}/${op}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...profile, ...input, max_hops, limit }),
+    body: JSON.stringify({ ...profile, ...input, ...start, max_hops, limit }),
   }, "strategy" in input && ["vector", "hybrid", "select_ai"].includes(input.strategy) ? { timeoutMs: 270_000 } : {});
 }
 
@@ -205,4 +209,22 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
   const next = { base, additions: new Map(additions).set(id, branch) };
   if (combine(next).nodes.length > 300) return { base, additions, limitReached: true };
   return next;
+}
+
+// Select AI のたどった経路には途中までの区間も含まれる。同じ長さなら返却順を保つ。
+export function layoutPath(strategy: Result["strategy"], paths: Result["paths"], edges: Edge[]) {
+  if (strategy === "traversal") return paths[0]?.nodes;
+  if (strategy !== "select_ai") return undefined;
+  const visible = new Map(edges.map((edge) => [edge.id, edge]));
+  let longest: string[] | undefined;
+  for (const { nodes, edges: ids } of paths) {
+    if (nodes.length <= (longest?.length ?? 1) || ids.length !== nodes.length - 1 ||
+      new Set(nodes).size !== nodes.length) continue;
+    if (ids.every((id, i) => {
+      const edge = visible.get(id);
+      return edge && ((edge.source === nodes[i] && edge.target === nodes[i + 1]) ||
+        (edge.target === nodes[i] && edge.source === nodes[i + 1]));
+    })) longest = nodes;
+  }
+  return longest;
 }

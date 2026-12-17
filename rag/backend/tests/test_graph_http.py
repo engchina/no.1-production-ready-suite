@@ -685,7 +685,10 @@ def test_history_rechecks_graph_paths_and_evidence(
 
 
 @pytest.mark.parametrize("admin", [False, True])
-def test_graph_details_hide_admin_metrics(monkeypatch: pytest.MonkeyPatch, admin: bool) -> None:
+@pytest.mark.parametrize("reason", [None, "start", "changed", "start_invalid", "start_mismatch"])
+def test_graph_details_hide_admin_metrics(
+    monkeypatch: pytest.MonkeyPatch, admin: bool, reason: str | None
+) -> None:
     from tests.security_support import enable_production_auth, login
     from tests.test_run_history import _capture, _row, client
 
@@ -711,6 +714,7 @@ def test_graph_details_hide_admin_metrics(monkeypatch: pytest.MonkeyPatch, admin
         "truncated": True,
         "partial": False,
         "diagnostics": diag,
+        **({"fallback_reason": reason} if reason else {}),
     }
     row = {
         **_row("run-graph", surface="graph"),
@@ -724,5 +728,6 @@ def test_graph_details_hide_admin_metrics(monkeypatch: pytest.MonkeyPatch, admin
     assert detail.status_code == 200, detail.text
     data = detail.json()["data"]
     assert data["graph_diagnostics"] == (diag if admin else None)
+    assert data["graph_search"]["fallback_reason"] == reason
     assert "diagnostics" not in data["graph_search"]
     assert admin or "duplicate_refs" not in detail.text

@@ -34,6 +34,8 @@ export const historyJa = {
   "history.graph.transition": "{requested} → {executed}",
   "history.graph.executed": "実際の検索方法",
   "history.graph.auto": "自動",
+  "history.graph.start": "経路の起点を確認できませんでした。",
+  "history.graph.changed": "検索時の条件を確認できなかったため、現在の範囲で検索し直しました。",
   "history.graph.reason": "切り替えた理由",
   "history.graph.range": "検索結果",
   "history.graph.paths": "経路",

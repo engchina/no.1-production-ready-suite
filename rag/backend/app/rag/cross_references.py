@@ -47,6 +47,7 @@ from rag_parser_core.language import current_pack
 from rag_parser_core.language.text import parse_number
 
 from app.rag.chunking_small_to_big import ENGINE_SEARCH_TEXT_KEY
+from app.rag.reference_declarations import declarations
 from app.rag.reference_grammar import NEXT_KEY, PREVIOUS_KEY, SAME_KEY, current_grammar
 
 # chunk の metadata に参照先を載せる key(JSON の文字列。ChunkMetadata は scalar だけを持つ)。
@@ -55,7 +56,8 @@ REFERENCE_RESOLUTION_VERSION_KEY = "reference_resolution_version"
 # 参照先を決める規則の版。規則を変えたら上げる(古い印は回答のときに本文から解決し直す)。
 # unique-v2: 番号の無い単位の語だけの別紙の参照を、同じ名前の見出しがあるときだけ残す(#5251)。
 # unique-v3: 参照元の名前の末尾の括弧書きを、略称の展開と同じ文書かの種類の語の判定から除く(#5527)。
-REFERENCE_RESOLUTION_VERSION = "unique-v3"
+# unique-v4: 明示した略称の直後の番号を、同じ文書の節として扱わない（#6770）。
+REFERENCE_RESOLUTION_VERSION = "unique-v4"
 # 回答で参照先として足した chunk に付ける印(起点の chunk_id と参照の表記)。
 REFERENCE_FROM_KEY = "reference_from_chunk_id"
 REFERENCE_LABEL_KEY = "reference_label"
@@ -140,6 +142,7 @@ class ReferenceSpec:
     key: str
     # 他の文書への参照の文書名。None は同じ文書。
     document_title: str | None = None
+    declared_alias: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +155,7 @@ class ReferenceTarget:
     document_title: str | None = None
     # 参照先の節の見出しの列(「 > 」でつないだ形)。この列とその下の節が参照先。
     section_path: str | None = None
+    declared_alias: str | None = None
 
     @property
     def resolved(self) -> bool:
@@ -159,7 +163,9 @@ class ReferenceTarget:
 
     @property
     def spec(self) -> ReferenceSpec:
-        return ReferenceSpec(self.label, self.kind, self.key, self.document_title)
+        return ReferenceSpec(
+            self.label, self.kind, self.key, self.document_title, self.declared_alias
+        )
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -169,6 +175,7 @@ class ReferenceTarget:
             "document_title": self.document_title,
             "section_path": self.section_path,
             "resolved": self.resolved,
+            **({"declared_alias": self.declared_alias} if self.declared_alias else {}),
         }
 
     @classmethod
@@ -179,6 +186,11 @@ class ReferenceTarget:
             return None
         document_title = value.get("document_title")
         section_path = value.get("section_path")
+        if "declared_alias" in value:
+            alias = value["declared_alias"]
+            if not isinstance(alias, str) or not alias or kind != "article":
+                return None
+            return cls(label, kind, str(value.get("key") or ""), declared_alias=alias)
         return cls(
             label=label,
             kind=kind,
@@ -194,7 +206,13 @@ _KINDS = {"chapter", "section", "jsection", "article", "appendix", "title", "doc
 # ---- 抽出 ----
 
 
-def extract_references(text: str, *, keep_paragraphs: bool = False) -> list[ReferenceSpec]:
+def extract_references(
+    text: str,
+    *,
+    keep_paragraphs: bool = False,
+    aliases: frozenset[str] = frozenset(),
+    partial: bool = False,
+) -> list[ReferenceSpec]:
     """本文から参照の表記を抜き出す(重複は除き、最大 ``MAX_REFERENCES_PER_CHUNK`` 件)。
 
     日本語は「参照」「に定める」「のとおり」などの手がかりの語の直前に並んだ表記だけを拾う
@@ -203,55 +221,88 @@ def extract_references(text: str, *, keep_paragraphs: bool = False) -> list[Refe
     """
     normalized = normalize_text(text)
     found: list[ReferenceSpec] = []
-    found.extend(_extract_japanese(normalized))
+    found.extend(_extract_japanese(normalized, aliases, partial))
     found.extend(_extract_english(normalized))
     found.extend(_extract_document_names(normalized))
-    # 「同条」は直前に出た条の参照にする(無ければ拾わない。#2153)。
-    same = _same_article_spec(normalized)
-    resolved: list[ReferenceSpec] = []
+    unique: dict[tuple[str, str, str, str], ReferenceSpec] = {}
     for spec in found:
-        if spec.kind == "article" and spec.key == SAME_KEY:
-            if same is not None:
-                resolved.append(replace(same, label=spec.label))
-        else:
-            resolved.append(spec)
-    unique: dict[tuple[str, str, str], ReferenceSpec] = {}
-    for spec in resolved:
         key = spec.key
-        if keep_paragraphs and spec.kind == "article":
+        if spec.declared_alias or (keep_paragraphs and spec.kind == "article"):
             key += ":" + spec.label
-        unique.setdefault((spec.kind, key, spec.document_title or ""), spec)
+        unique.setdefault(
+            (spec.kind, key, spec.document_title or "", spec.declared_alias or ""), spec
+        )
     return list(unique.values())[:MAX_REFERENCES_PER_CHUNK]
 
 
-def _same_article_spec(text: str) -> ReferenceSpec | None:
-    """「同条」が指す条(同じ本文の中で、最初の「同条」の直前に出た条の参照)。無ければ None。"""
-    previous: ReferenceSpec | None = None
+def may_have_article_alias(text: str) -> bool:
+    """旧版で略称の確認が要るのは、条番号の前に文字がある場合だけ。"""
+    text = normalize_text(text)
+    grammar = current_grammar()
+    for match in grammar.label.finditer(text):
+        if match.group("article") and _possible_prefix(text, match.start()):
+            return True
+    return False
+
+
+def _possible_prefix(text: str, end: int) -> bool:
+    if not end or text[end - 1].isspace():
+        return False
+    grammar = current_grammar()
+    prefix = text[max(0, end - _LOOKBACK_CHARS) : end]
+    vocabulary = grammar.vocabulary
+    return not prefix.endswith(
+        vocabulary.clause_separator_chars + vocabulary.sentence_end_chars
+    ) and not grammar.same_document_before.search(prefix)
+
+
+def _declared_before(prefix: str, aliases: frozenset[str]) -> str | None:
+    if not aliases or current_grammar().same_document_before.search(prefix):
+        return None
+    # 本文の長さや宣言の件数にかかわらず、番号直前の解析範囲だけで照合する。
+    tail = prefix[-_LOOKBACK_CHARS:]
+    return next((tail[i:] for i in range(len(tail)) if tail[i:] in aliases), None)
+
+
+def _same_articles(text: str, aliases: frozenset[str], partial: bool) -> dict[int, ReferenceSpec]:
+    """「同条」の出現位置ごとに、列挙で引き継いだ文書名・略称も含めて直前の条を特定する。"""
+    result: dict[int, ReferenceSpec] = {}
+    previous_end = 0
     for match in current_grammar().label.finditer(text):
         if not match.group("article"):
             continue
         spec = _label_spec(match)
         if spec is None:
             continue
-        if spec.key == SAME_KEY:
-            return previous
-        previous = replace(spec, document_title=_document_before(text[: match.start()]) or None)
-    return None
+        if spec.key != SAME_KEY:
+            previous_end = match.end()
+        elif previous_end:
+            before = _specs_before(text, previous_end, aliases, {}, partial)
+            if before and before[-1].kind == "article":
+                result[match.start()] = before[-1]
+    return result
 
 
-def _extract_japanese(text: str) -> list[ReferenceSpec]:
+def _extract_japanese(text: str, aliases: frozenset[str], partial: bool) -> list[ReferenceSpec]:
     specs: list[ReferenceSpec] = []
     grammar = current_grammar()
+    same = _same_articles(text, aliases, partial)
     for cue in grammar.cue.finditer(text):
-        specs.extend(_specs_before(text, cue.start()))
+        specs.extend(_specs_before(text, cue.start(), aliases, same, partial))
     for label in grammar.label.finditer(text):
         # 「第2章の共通の保守枠で」: 手がかりの語の代わりに、直後の「の」+ 名詞を手がかりにする。
         if _possessive_label(label) and grammar.possessive_tail.match(text, label.end()):
-            specs.extend(_specs_before(text, label.end()))
+            specs.extend(_specs_before(text, label.end(), aliases, same, partial))
     return specs
 
 
-def _specs_before(text: str, cue_start: int) -> list[ReferenceSpec]:
+def _specs_before(
+    text: str,
+    cue_start: int,
+    aliases: frozenset[str],
+    same: dict[int, ReferenceSpec],
+    partial: bool,
+) -> list[ReferenceSpec]:
     """手がかりの位置(``cue_start``)の直前に並んだ参照の表記(同じ文の中だけ)。"""
     start = max(0, cue_start - _LOOKBACK_CHARS)
     boundary = max(
@@ -266,7 +317,7 @@ def _specs_before(text: str, cue_start: int) -> list[ReferenceSpec]:
     cursor = len(segment)
     for match in reversed(labels):
         gap = segment[match.end() : cursor]
-        title = "" if _connector_only(gap) else _enumerated_title(gap)
+        title = "" if _connector_only(gap) else _enumerated_title(gap, aliases)
         if title is None:
             break
         accepted.insert(0, match)
@@ -276,12 +327,29 @@ def _specs_before(text: str, cue_start: int) -> list[ReferenceSpec]:
         return []
     specs: list[ReferenceSpec] = []
     document_title = _document_before(segment[:cursor])
+    alias = _declared_before(segment[:cursor], aliases)
+    if document_title and document_title != alias:
+        alias = None
+    if alias:
+        document_title = ""
+    # 旧索引で宣言を全件確認できなければ、接頭辞がある列だけを保留する。
+    uncertain = partial and not (document_title or alias) and _possible_prefix(segment, cursor)
     for index, match in enumerate(accepted):
         if index > 0 and gap_titles[index - 1]:
             # 列の途中で文書名が変わる。以降の表記はこの文書名(無ければ前の文書名を引き継ぐ)。
+            uncertain = False
             document_title = gap_titles[index - 1]
+            alias = document_title if document_title in aliases else None
+            if alias:
+                document_title = ""
         spec = _label_spec(match)
         if spec is None:
+            continue
+        if spec.kind == "article" and spec.key == SAME_KEY:
+            previous = same.get(boundary + match.start())
+            if previous is not None:
+                specs.append(replace(previous, label=spec.label))
+                document_title, alias = previous.document_title or "", previous.declared_alias
             continue
         following = accepted[index + 1] if index + 1 < len(accepted) else None
         if spec.kind == "title" and _document_like(match):
@@ -291,11 +359,19 @@ def _specs_before(text: str, cue_start: int) -> list[ReferenceSpec]:
             ):
                 # 『経費精算マニュアル』の「権限」: 前の『』は後ろの表記の文書名。
                 document_title = match.group("title").strip()
+                alias = None
                 continue
             specs.append(
                 ReferenceSpec(match.group(0), "document", "", match.group("title").strip())
             )
             continue
+        # 宣言のある略称を番号ごとに照合する。同じ番号の無修飾の参照まで置き換えない。
+        if uncertain and spec.kind == "article":
+            continue
+        if alias and spec.kind == "article":
+            # 列挙で省略された略称は、引用表記には補わない。
+            label = alias + spec.label if segment[: match.start()].endswith(alias) else spec.label
+            spec = replace(spec, label=label, declared_alias=alias)
         specs.append(replace(spec, document_title=document_title or None))
     return specs
 
@@ -312,7 +388,7 @@ def _connector_only(gap: str) -> bool:
     return current_grammar().connector.fullmatch(_without_items(gap)) is not None
 
 
-def _enumerated_title(gap: str) -> str | None:
+def _enumerated_title(gap: str, aliases: frozenset[str]) -> str | None:
     """表記の間が「つなぎの語 + 文書名」(「及び令」)なら文書名(違えば None)。
 
     つなぎの語が 1 つ以上あり、残りの全体が 1 つの文書名のときだけ列を続ける(「及び」の無い
@@ -324,7 +400,7 @@ def _enumerated_title(gap: str) -> str | None:
         if not connector.fullmatch(stripped[:end]):
             continue
         name = stripped[end:].strip()
-        if name and _document_before(name) == name:
+        if name and (_document_before(name) == name or name in aliases):
             return name
     return None
 
@@ -947,12 +1023,19 @@ def annotate_cross_references(chunks: Sequence[Any], *, document_title: str = ""
     """
     index = SectionIndex(chunk.metadata.get("section_path") for chunk in chunks)
     citing_title = citing_document_title(chunks, document_title)
+    aliases = frozenset(
+        declarations(
+            chunk.text
+            for chunk in chunks
+            if not is_derived_content(chunk.metadata.get("content_kind"), chunk.metadata)
+        )
+    )
     annotated = 0
     for chunk in chunks:
         metadata = chunk.metadata
         if is_derived_content(metadata.get("content_kind"), metadata):
             continue
-        specs = extract_references(chunk.text)
+        specs = extract_references(chunk.text, aliases=aliases)
         if not specs:
             continue
         targets = resolve_reference_specs(
@@ -1087,6 +1170,11 @@ def resolve_reference_specs(
     citing = tuple(citing_path)
     targets: list[ReferenceTarget] = []
     for spec in specs:
+        if spec.declared_alias:
+            targets.append(
+                ReferenceTarget(spec.label, spec.kind, spec.key, declared_alias=spec.declared_alias)
+            )
+            continue
         if (
             spec.document_title
             and document_title

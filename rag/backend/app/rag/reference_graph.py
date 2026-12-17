@@ -6,27 +6,16 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from rag_parser_core.language import current_pack
 from rag_parser_core.language.text import parse_number
 
 from app.rag.cross_references import ReferenceTarget
 from app.rag.derived_evidence import is_derived_chunk
 from app.rag.element_locator import chunk_element_ids
+from app.rag.reference_declarations import MAX_DECLARATIONS as MAX_DECLARATIONS
+from app.rag.reference_declarations import declaration_patterns as declaration_patterns
+from app.rag.reference_declarations import declarations
 from app.rag.reference_grammar import current_grammar
 from app.schemas.search import RetrievedChunk
-
-MAX_DECLARATIONS = 64
-
-
-def declaration_patterns() -> list[tuple[str, str]]:
-    """実体索引と同じ言語資源を SQL の絞り込みと宣言の照合で共有する。"""
-    pack = current_pack()
-    return [
-        (opening + word + quotes[0], quotes[1])
-        for opening in ("(", "（")
-        for word in pack.words("entity_cues", "paren_alias_words")
-        for quotes in pack.words("symbols", "quote_brackets")
-    ]
 
 
 def paragraph_targets(
@@ -37,13 +26,18 @@ def paragraph_targets(
 
     if not any(link.kind == "article" for link in links):
         return links
-    specs = extract_references(source.text, keep_paragraphs=True)
+    aliases = frozenset(link.declared_alias for link in links if link.declared_alias)
+    specs = extract_references(source.text, keep_paragraphs=True, aliases=aliases)
     result = list(links)
     for spec in specs:
-        if spec.kind != "article" or not current_grammar().paragraph_label.search(spec.label):
+        if (
+            spec.declared_alias
+            or spec.kind != "article"
+            or not current_grammar().paragraph_label.search(spec.label)
+        ):
             continue
         for link in links:
-            if (link.kind, link.key, link.document_title) == (
+            if not link.declared_alias and (link.kind, link.key, link.document_title) == (
                 spec.kind,
                 spec.key,
                 spec.document_title,
@@ -52,36 +46,36 @@ def paragraph_targets(
     return list(dict.fromkeys(result))
 
 
+def visible_declarations(
+    source: RetrievedChunk, rows: Sequence[RetrievedChunk]
+) -> dict[str, set[str]]:
+    return declarations(
+        row.text
+        for row in rows
+        if not is_derived_chunk(row)
+        and row.document_id == source.document_id
+        and row.metadata.get("chunk_set_id") == source.metadata.get("chunk_set_id")
+    )
+
+
 def bind_declarations(
     source: RetrievedChunk, links: list[ReferenceTarget], rows: Sequence[RetrievedChunk]
 ) -> list[ReferenceTarget]:
     """原文で参照番号の直前に現れる、同版の略称だけを展開する。"""
     links = paragraph_targets(source, links)
-    if not rows:
-        return links
-    patterns = declaration_patterns()
-    definitions: dict[str, set[str]] = {}
-    # SQL の打ち切りは派生の行を除く前の件数で判定する。
+    definitions = visible_declarations(source, rows)
     truncated = len(rows) > MAX_DECLARATIONS
-    for row in rows:
-        if is_derived_chunk(row):
-            continue
-        if row.document_id != source.document_id or row.metadata.get(
-            "chunk_set_id"
-        ) != source.metadata.get("chunk_set_id"):
-            continue
-        for prefix, suffix in patterns:
-            for line in row.text.splitlines():
-                name, sep, rest = line.partition(prefix)
-                alias, end, tail = rest.partition(suffix)
-                if sep and end and name.strip() and alias and any(c in tail for c in (")", "）")):
-                    definitions.setdefault(alias, set()).add(name.strip())
+    marked = {link.declared_alias for link in links if link.declared_alias}
     result = []
-    for link in links:
+    for link in _bind_marked(source, links, definitions, truncated):
+        if link.declared_alias:
+            result.append(link)
+            continue
         aliases = [
             a
             for a in definitions
-            if a + link.label in source.text
+            if a not in marked
+            and a + link.label in source.text
             and (not link.document_title or link.document_title == a)
         ]
         if truncated and (aliases or not link.section_path):
@@ -92,6 +86,42 @@ def bind_declarations(
                 link = replace(link, document_title=None, section_path=None)
             else:
                 link = replace(link, document_title=names.pop(), section_path=None)
+        result.append(link)
+    return result
+
+
+def bind_marked(
+    source: RetrievedChunk, links: list[ReferenceTarget], rows: Sequence[RetrievedChunk]
+) -> list[ReferenceTarget]:
+    return _bind_marked(
+        source, links, visible_declarations(source, rows), len(rows) > MAX_DECLARATIONS
+    )
+
+
+def _bind_marked(
+    source: RetrievedChunk,
+    links: list[ReferenceTarget],
+    definitions: dict[str, set[str]],
+    truncated: bool,
+) -> list[ReferenceTarget]:
+    # 取込で見た宣言を信用せず、今回読める原文で正式名を一つに確定できた場合だけ使う。
+    from app.rag.cross_references import extract_references
+
+    if not any(link.declared_alias for link in links):
+        return links
+    specs = set(extract_references(source.text, aliases=frozenset(definitions)))
+    result = []
+    for link in links:
+        if link.declared_alias:
+            names = definitions.get(link.declared_alias, set())
+            verified = (
+                not truncated
+                and len(names) == 1
+                and replace(link.spec, document_title=None) in specs
+            )
+            link = replace(
+                link, document_title=next(iter(names)) if verified else None, section_path=None
+            )
         result.append(link)
     return result
 

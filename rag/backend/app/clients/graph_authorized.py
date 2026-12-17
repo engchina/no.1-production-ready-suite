@@ -73,6 +73,7 @@ class AuthorizedNode(_Item):
 class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
+    requires_proof: bool = field(default=False, kw_only=True)
     manual: bool = False
     directed: bool = True
     mapping: bool = False
@@ -238,7 +239,9 @@ def _rows(
     document = f"g.{kind}_json"
     if edge and review:
         document = (
-            "CASE WHEN JSON_EXISTS(g.edge_json,'$.review') THEN "
+            "CASE WHEN JSON_EXISTS(g.edge_json,'$.pending_access') THEN "
+            "JSON_QUERY(g.edge_json,'$.pending_access' RETURNING JSON) "
+            "WHEN JSON_EXISTS(g.edge_json,'$.review') THEN "
             "JSON_QUERY(g.edge_json,'$.review' RETURNING JSON) ELSE g.edge_json END"
         )
     if edge:
@@ -260,7 +263,8 @@ def _rows(
             + " END"
         )
     extra = (
-        "g.source_id,g.target_id,JSON_VALUE(g.edge_json,'$.origin') AS edge_origin"
+        "g.source_id,g.target_id,JSON_VALUE(g.edge_json,'$.origin') AS edge_origin,"
+        "CASE WHEN JSON_EXISTS(g.edge_json,'$.pending_access') THEN 1 ELSE 0 END AS pending_access"
         if edge
         else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
     )
@@ -507,6 +511,9 @@ def _projection(
                     )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
+                pending = bool(row.get("pending_access"))
+                if pending and (not original or row.get("edge_origin") != "manual"):
+                    continue
                 if src in nodes and tgt in nodes:
                     edges.append(
                         AuthorizedEdge(
@@ -516,11 +523,12 @@ def _projection(
                             key,
                             type_id,
                             type_name,
-                            refs,
+                            () if pending else refs,
                             src,
                             tgt,
                             row.get("edge_origin") == "manual",
                             directed=directions.get(type_id, True) if type_id else True,
+                            requires_proof=pending,
                             mapping=row.get("edge_origin") == "mapping",
                         )
                     )

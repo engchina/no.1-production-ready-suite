@@ -1,6 +1,6 @@
 import {
   Banner, Button, DataTable, DEFAULT_PAGE_SIZE, Disclosure, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
-  ListSkeleton, MetricTile, OffsetPagination, SideSheet, TimedLoadingState, useMediaQuery,
+  ListSkeleton, MetricTile, resolveContentLang, OffsetPagination, SideSheet, TimedLoadingState, useMediaQuery,
 } from "@production-ready/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ListChecks, RefreshCw } from "lucide-react";
@@ -17,9 +17,9 @@ import { paginationLabels } from "@/lib/pagination-labels";
 import { GraphReviewConflicts } from "./GraphReviewConflicts";
 import { graphPath } from "./kb-graph";
 
-type Category = "nodes" | "edges" | "duplicates" | "unclassified_nodes" | "unclassified_edges" | "missing_evidence" | "isolated" | "pending";
+type Category = "nodes" | "edges" | "duplicates" | "similar_names" | "unclassified_nodes" | "unclassified_edges" | "missing_evidence" | "isolated" | "pending";
 type Metric = { category: Category; count: number | null; reason: "NO_PUBLICATION" | "LIMIT" | "UNVERIFIABLE" | null };
-type Row = GovernanceItem & { directed?: boolean; type_name: string | null; evidence_count: number };
+type Row = GovernanceItem & { similar_to?: { item_id: string; label: string; type_name: string | null } | null; directed?: boolean; type_name: string | null; evidence_count: number };
 type Quality = { build_id: string | null; category: Category; metrics: Metric[]; items: Row[]; offset: number; limit: number };
 type Sources = { build_id: string; items: Result["evidence"]; total: number; offset: number; limit: number };
 type Props = { id: string; onPublish: () => void };
@@ -111,16 +111,23 @@ function Records({ id, editing, setEditing, url, build, items, label, refresh, o
   url: string; build: string; items: Row[]; label: string; refresh: () => void;
 }) {
   const [selected, setSelected] = useState<string>();
-  const row = items.find((item) => item.item_id === selected);
+  const peer = items.find((item) => item.similar_to?.item_id === selected)?.similar_to;
+  const row = items.find((item) => item.item_id === selected) ?? (peer && { ...peer, kind: "node" as const });
   function close() { setSelected(undefined); setEditing(false); }
   return <>
     <DataTable<Row> stickyHeader visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} rows={items} getRowKey={(r) => r.item_id}
       ariaLabel={label} rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
       columns={[
         { key: "label", header: t("graph.quality.name"), rowHeader: true, render: (r) =>
+          <div className="min-w-0">
           <Button type="button" wrap variant="ghost" className="w-full justify-start break-all text-left" onClick={() => setSelected(r.item_id)}>
-            {r.label}
-          </Button> },
+            <span lang={resolveContentLang(undefined, r.label)}>{r.label}</span>
+          </Button>
+          {r.similar_to && <Button type="button" size="sm" wrap variant="secondary" className="break-all text-left"
+            onClick={() => setSelected(r.similar_to?.item_id)}>
+            <span>{t("graph.quality.compare")} · <span lang={resolveContentLang(undefined, r.similar_to.label)}>{r.similar_to.label}</span></span>
+          </Button>}
+          </div> },
         { key: "type", header: t("graph.kind"), className: "break-all", render: (r) => qualityType(r) },
         { key: "count", header: t("graph.evidence"), className: "tnum", render: (r) => formatNumber(r.evidence_count) },
       ]} />

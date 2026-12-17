@@ -8,7 +8,7 @@ from app.clients.graph_assessment import context, prepare, sanitized
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
-from app.clients.graph_manual_edge import allowed_types, release_edge, stage_edge
+from app.clients.graph_manual_edge import allowed_types, attach_proof, release_edge, stage_edge
 from app.clients.oracle import (
     _execute,
     _fetch_all,
@@ -158,6 +158,7 @@ def create_edge(jobs: GraphJobs, request: CreateEdge) -> Governance:
             expected_publication=request.expected_publication,
             edit=GraphEdit(type_id=request.type_id),
         ),
+        creating_pending=request.defer_proof,
     )
 
 
@@ -175,6 +176,7 @@ def governance(
     key: str,
     request: PublishEdit | None = None,
     *,
+    creating_pending: bool = False,
     paging: OffsetParams | None = None,
     expected_revision: int | None = None,
 ) -> Governance:
@@ -256,6 +258,7 @@ def governance(
         edge = None
         assessment_context = None
         endpoints: dict[int, str] = {}
+        proof_sources = []
         sources = []
         if kind == "e":
             edge = next(e for e in graph.edges if e.item_id == target)
@@ -266,8 +269,19 @@ def governance(
             endpoints = {n.item_id: n.title for n in current.nodes}
             if current.partial or not {edge.source_id, edge.target_id} <= endpoints.keys():
                 raise BuildConflict
-            sanitized(edge, current, reviewed)
-            assessment_context = context(edge, current)
+            if edge.requires_proof:
+                parent = next(n for n in current.nodes if n.item_id == edge.source_id)
+                proof_sources = [
+                    IdentifierSource(
+                        document_id=r.document_id,
+                        source_id=_id(parent, "s", r.document_id, r.chunk_set_id, r.chunk_id),
+                        text=r.text,
+                    )
+                    for r in parent.evidence
+                ]
+            else:
+                sanitized(edge, current, reviewed)
+                assessment_context = context(edge, current)
             sources = [
                 IdentifierSource(
                     document_id=r.document_id,
@@ -333,6 +347,8 @@ def governance(
             entities_only=config.entities_only,
             merge_choices=choices,
             identifier_sources=sources,
+            proof_sources=proof_sources,
+            requires_proof=bool(edge and edge.requires_proof),
             choices_partial=budget.remaining <= 0,
             build_id=build,
             revision=revision,
@@ -365,6 +381,23 @@ def governance(
     if isinstance(request, SaveEdit) and (
         request.assess != bool(edit.assessment) or edit.assessment_stamp is not None
     ):
+        raise BuildConflict
+    pending = next(
+        (e for e in graph.edges if kind == "e" and e.item_id == target and e.requires_proof), None
+    )
+    proof = request.proof_source_id if isinstance(request, SaveEdit) else None
+    if pending:
+        if published or not isinstance(request, SaveEdit) or graph.partial or budget.remaining <= 0:
+            raise BuildConflict
+        if creating_pending:
+            if revision or proof or edit != GraphEdit(type_id=pending.type_id):
+                raise BuildConflict
+        elif proof and draft and edit == GraphEdit():
+            attach_proof(jobs, pending, config, proof)
+            edit = draft
+        else:
+            raise BuildConflict
+    elif proof or creating_pending:
         raise BuildConflict
     if edit.assessment:
         if kind != "e" or edit.hidden or graph.partial or budget.remaining <= 0:
@@ -403,7 +436,8 @@ def governance(
         "REVIEW"
         if isinstance(request, SaveEdit)
         and (
-            latest.publication == "manual"
+            pending is not None
+            or latest.publication == "manual"
             or GRAPH_PUBLISH not in current_audit_request_context().graph_actions
         )
         else "PUBLISHED"

@@ -388,3 +388,60 @@ def test_history_pages_keep_current_draft_and_require_current_revision(db: Mock)
     with pytest.raises(KeyError):
         store.governance(db.jobs, db.key, paging=page, expected_revision=51)
     db.insert.assert_not_called()
+
+
+@pytest.mark.parametrize("policy", ["automatic", "manual"])
+def test_missing_proof_never_publishes(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    from dataclasses import replace
+
+    from app.clients.graph_authorized import AuthorizedEdge
+
+    a = _node()
+    b = replace(a, item_id=2, title="合成 B")
+    edge = AuthorizedEdge(
+        "kb", "合成 KB", "b", -1, None, "関係", (), 1, 2, manual=True, requires_proof=True
+    )
+    graph = AuthorizedGraph((a, b), (edge,), False)
+    db.key = _id(edge, "e", -1)
+    monkeypatch.setattr(store, "_read", Mock(return_value=graph))
+    monkeypatch.setattr(
+        store,
+        "current_audit_request_context",
+        Mock(return_value=Mock(graph_actions={GRAPH_PUBLISH})),
+    )
+    cfg = GraphBuildConfig(schema_version=1, mode="automatic").model_copy(
+        update={"publication": policy}
+    )
+    monkeypatch.setattr(store, "_settings", Mock(return_value=Mock(config=cfg)))
+    attach = Mock()
+    monkeypatch.setattr(store, "attach_proof", attach)
+    req = SaveEdit.model_validate(
+        dict(
+            build_id="b", item_id=db.key, expected_revision=0, expected_publication=policy, edit={}
+        )
+    )
+    result = store.governance(db.jobs, db.key, req, creating_pending=True)
+    assert db.insert.call_args.args[2]["state"] == "REVIEW"
+    assert (
+        result.requires_proof and not result.identifier_sources and len(result.proof_sources) == 1
+    )
+    assert not search_graph(graph, GraphSearchRequest(question="別名", mode="entity")).edges
+    db.revisions.return_value = [
+        dict(revision=1, created_at=datetime.now(UTC), actor_uuid="a", state="REVIEW", edit_json={})
+    ]
+    proof = result.proof_sources[0].source_id
+    ready = req.model_copy(update={"expected_revision": 1, "proof_source_id": proof})
+    for invalid in [
+        PublishEdit(build_id="b", item_id=db.key, expected_revision=1),
+        req.model_copy(update={"expected_revision": 1}),
+        ready.model_copy(update={"expected_revision": 0}),
+        ready.model_copy(update={"edit": GraphEdit(hidden=True)}),
+    ]:
+        with pytest.raises(BuildConflict):
+            store.governance(db.jobs, db.key, invalid)
+    attach.assert_not_called()
+    store.governance(db.jobs, db.key, ready)
+    attach.assert_called_once_with(db.jobs, edge, cfg, proof)
+    assert db.insert.call_args.args[2]["state"] == "REVIEW"

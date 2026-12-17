@@ -155,6 +155,7 @@ export function Disclosure({
       )}
     >
       <summary
+        data-surface-tint-hover={toned ? undefined : "neutral"}
         {...summaryProps}
         onClick={handleSummaryClick}
         className={cn(
