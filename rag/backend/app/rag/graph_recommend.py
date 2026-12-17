@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 from contextlib import closing
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from typing import Annotated
 
 from fastapi import HTTPException
 from pr_backend_core.oci_genai_regions import genai_endpoint
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.clients import graph_limits
@@ -39,6 +41,7 @@ from app.schemas.graph_search import GraphSearchResult
 
 _Key = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[^,]+$")]
 _Source = Annotated[str, StringConstraints(pattern=r"^s_[0-9a-f]{64}$")]
+_log = logging.getLogger(__name__)
 _PROMPT = (
     Path(__file__)
     .with_name("templates")
@@ -107,7 +110,9 @@ def enabled(conn: OracleConnectionProtocol) -> bool:
         return False
 
 
-def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Candidate]:
+def _candidates(
+    conn: OracleConnectionProtocol, request: Selection
+) -> tuple[list[Candidate], list[list[int]]]:
     keys = request.kb_ids
     if len(set(keys)) != len(keys) or len(set(request.source_ids)) != len(request.source_ids):
         raise HTTPException(422, "同じ対象を複数回指定できません。")
@@ -123,7 +128,9 @@ def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Cand
         for c in _originals(conn, GraphSearchResult(strategy="browse", evidence=refs), filters)
     }
     titles = {(n.knowledge_base_id, n.build_id, n.item_id): n.title for n in graph.nodes}
-    candidates = []
+    candidates: list[Candidate] = []
+    # 送信範囲に限った連番で所属だけを示し、文書 ID は送らない。
+    documents: dict[tuple[str, str], list[int]] = {}
     for ref in refs:
         chunk = chunks[ref.chunk_id]
         if (
@@ -153,6 +160,7 @@ def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Cand
                 and any(e.chunk_id == ref.chunk_id for e in r.evidence)
             }
         )
+        documents.setdefault((kb, ref.document_id), []).append(len(candidates) + 1)
         candidates.append(
             Candidate(
                 source_id=ref.id,
@@ -163,7 +171,7 @@ def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Cand
                 relations=relations,
             )
         )
-    return candidates
+    return candidates, list(documents.values())
 
 
 @dataclass(frozen=True)
@@ -173,8 +181,32 @@ class _Plan:
     credential: str
     limit: int
     candidates: list[Candidate]
+    groups: list[list[int]]
     prompt: str
     scope: str
+    input_numbers: list[int]
+    low_effort: bool = False
+
+
+def _model_order(
+    candidates: list[Candidate], groups: list[list[int]]
+) -> tuple[list[int], list[list[int]]]:
+    """選択順によらない文書別の連番と、確認画面の番号との対応を作る。"""
+
+    def key(number: int) -> tuple[int, str, str, str]:
+        item = candidates[number - 1]
+        return -len(item.text), item.heading, item.text, item.source_id
+
+    # 候補が少ない文書から並べ、各文書では長い原文を先に置く。候補は削らない。
+    ordered = [sorted(group, key=key) for group in groups]
+    ordered.sort(key=lambda group: (len(group), [key(i) for i in group]))
+    input_numbers: list[int] = []
+    model_groups = []
+    for group in ordered:
+        start = len(input_numbers) + 1
+        input_numbers.extend(group)
+        model_groups.append(list(range(start, start + len(group))))
+    return input_numbers, model_groups
 
 
 def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
@@ -192,18 +224,23 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
     ):
         raise HTTPException(403, _DISABLED)
     try:
-        candidates = _candidates(conn, request)
+        candidates, groups = _candidates(conn, request)
     except (KeyError, GraphSourcesChanged, ValueError) as exc:
         raise HTTPException(409, _CHANGED) from exc
-    data = [
-        dict(number=i, **c.model_dump(exclude={"kb_id", "source_id"}))
-        for i, c in enumerate(candidates, 1)
+    input_numbers, groups = _model_order(candidates, groups)
+    ordered = [candidates[i - 1] for i in input_numbers]
+    documents = [
+        [dict(number=i, **ordered[i - 1].model_dump(exclude={"kb_id", "source_id"})) for i in group]
+        for group in groups
     ]
     prompt = _PROMPT + json.dumps(
-        dict(question=request.question, candidates=data), ensure_ascii=False
+        dict(documents=documents, question=request.question, allowed_numbers=groups),
+        separators=(",", ":"),
+        ensure_ascii=False,
     )
     if len(prompt.encode()) > 30000:
         raise HTTPException(422, "送信量が上限を超えています。原文を減らしてください。")
+    low_effort = settings.graph_recommend_low_effort_model.strip() == policy.generation_model
     bound = json.dumps(
         [
             context.user_uuid,
@@ -211,11 +248,13 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
             request.profile_id,
             request.kb_ids,
             request.source_ids,
+            input_numbers,
             revision,
             policy.model_dump(),
             credential,
             settings.graph_recommend_hourly_calls,
             prompt,
+            low_effort,
         ],
         sort_keys=True,
     )
@@ -226,8 +265,11 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         credential,
         settings.graph_recommend_hourly_calls,
         candidates,
+        groups,
         prompt,
         scope,
+        input_numbers,
+        low_effort,
     )
 
 
@@ -251,17 +293,29 @@ async def preview(request: Selection) -> Preview:
     )
 
 
-def _choices(raw: str, count: int) -> list[int]:
-    pairs = json.loads(raw, object_pairs_hook=tuple)
-    if not raw.lstrip().startswith("{") or len(pairs) != 1 or pairs[0][0] != "choices":
-        raise ValueError
-    numbers = pairs[0][1]
-    if (
-        not isinstance(numbers, list)
-        or not all(type(n) is int and 1 <= n <= count for n in numbers)
-        or len(set(numbers)) != len(numbers)
-    ):
-        raise ValueError
+class _InvalidProposal(ValueError):
+    """診断には固定の分類だけを渡し、モデルの出力を残さない。"""
+
+
+def _choices(raw: str, groups: list[list[int]]) -> list[int]:
+    try:
+        pairs = json.loads(raw, object_pairs_hook=tuple)
+    except (ValueError, RecursionError):
+        raise _InvalidProposal("invalid_json") from None
+    if not isinstance(pairs, tuple) or len(pairs) != 1 or pairs[0][0] != "choices":
+        raise _InvalidProposal("invalid_object")
+    selections = pairs[0][1]
+    if not isinstance(selections, list) or len(selections) != len(groups):
+        raise _InvalidProposal("document_count")
+    numbers: list[int] = []
+    for selected, group in zip(selections, groups, strict=True):
+        if not isinstance(selected, list) or not all(type(n) is int for n in selected):
+            raise _InvalidProposal("invalid_numbers")
+        if not all(n in group for n in selected):
+            raise _InvalidProposal("outside_document")
+        if len(set(selected)) != len(selected):
+            raise _InvalidProposal("duplicate_number")
+        numbers.extend(selected)
     return sorted(numbers)
 
 
@@ -270,7 +324,10 @@ def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
         "provider": "ocigenai",
         "credential_name": plan.credential,
         "model": plan.model,
-        "chatRequest": {"maxTokens": 1400},
+        "chatRequest": {
+            "maxTokens": 1400,
+            **({"reasoningEffort": "LOW"} if plan.low_effort else {}),
+        },
         "url": genai_endpoint(plan.region) + "/20231130/actions/chat",
     }
     row = _fetch_one(
@@ -278,9 +335,10 @@ def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
         "SELECT dbms_vector_chain.utl_to_generate_text(:prompt,json(:params)) proposal FROM dual",
         {"prompt": plan.prompt, "params": json.dumps(params)},
     )
-    if not row or not isinstance(row["proposal"], str):
-        raise ValueError
-    return _choices(row["proposal"], len(plan.candidates))
+    proposal = row.get("proposal") if row else None
+    if not isinstance(proposal, str) or not proposal.strip():
+        raise _InvalidProposal("missing_output")
+    return _choices(proposal, plan.groups)
 
 
 async def recommend(request: Confirmation) -> Recommendation:
@@ -316,7 +374,10 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
         raise HTTPException(422, "質問の内容を確認してください。")
     cancelled = Event()
 
+    stage = "connection"
+
     def once() -> Recommendation:
+        nonlocal stage
         with (
             closing(OracleClient().open_dedicated_connection()) as conn,
             db_call_timeout(max(0.001, deadline - monotonic())),
@@ -335,6 +396,7 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
                 current()
                 return verify() == scope
 
+            stage = "reservation"
             if not reserve_recommend_call(
                 conn,
                 plan.limit,
@@ -346,15 +408,30 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
             if cancelled.is_set() or monotonic() >= deadline or verify() != scope:
                 raise HTTPException(409, _CHANGED)
             with db_call_timeout(max(0.001, deadline - monotonic())), applied_call_timeout(conn):
+                stage = "generation"
                 choices = _generate(conn, plan)
+            stage = "revalidation"
             current()
-            return Recommendation(source_ids=[request.source_ids[i - 1] for i in choices])
+            selected = sorted(plan.input_numbers[i - 1] for i in choices)
+            return Recommendation(source_ids=[request.source_ids[i - 1] for i in selected])
 
     try:
         return await asyncio.to_thread(once)
     except HTTPException:
         raise
     except Exception as exc:
+        # 質問、原文、生成内容や DB の例外メッセージはログに含めない。
+        reason = str(exc) if isinstance(exc, _InvalidProposal) else stage
+        _log.warning(
+            "Graph の原文推薦に失敗しました。%s",
+            reason,
+            extra={
+                "event": "graph_recommend_failed",
+                "oracle_error_codes": []
+                if isinstance(exc, _InvalidProposal)
+                else oracle_error_codes(exc),
+            },
+        )
         raise HTTPException(
             503, "推薦を取得できませんでした。料金が発生した可能性があります。"
         ) from exc
