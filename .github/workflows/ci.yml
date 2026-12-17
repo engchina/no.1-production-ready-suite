@@ -459,6 +459,8 @@ jobs:
               - "rag/backend/tests/test_trace_body_persistence_oracle.py"
               - "rag/backend/tests/test_rag_flow.py"
               - "rag/backend/tests/test_ingestion_attempt_receipts_oracle.py"
+              - "rag/backend/app/clients/graph_recommend_quota.py"
+              - "rag/backend/app/rag/graph_recommend.py"
               - "rag/backend/app/clients/evaluation_testset_store.py"
               - "rag/backend/tests/test_evaluation_testsets_oracle.py"
               - "rag/backend/tests/test_approved_faq_5107_migration.py"

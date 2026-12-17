@@ -1,0 +1,227 @@
+"""原文の推薦は、本人が確認した送信内容と費用枠を一度だけ使用する。"""
+
+import json
+from collections.abc import Callable
+from contextlib import nullcontext
+from dataclasses import replace
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.routes import graph_search as api
+from app.clients import graph_limits
+from app.clients.graph_authorized import AuthorizedGraph
+from app.rag import graph_recommend as rec
+from app.rag.graph_search import _id
+from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
+from tests.test_graph_citation_scope import node
+from tests.test_reference_expansion_plan import chunk
+
+URL = "/graph/citations/recommend"
+PREVIEW = URL + "/preview"
+
+
+@pytest.fixture
+def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    rows = [chunk("a", "第一章"), chunk("b", "第二章"), chunk("c", "第三章")]
+    nodes = []
+    for i, row in enumerate(rows):
+        row.text = f"本文 {i}"
+        row.metadata["chunk_set_id"] = "version-a"
+        nodes.append(node("A" if i == 0 else "B", row, i))
+    ids = [
+        _id(n, "s", r.document_id, "version-a", r.chunk_id)
+        for n, r in zip(nodes, rows, strict=True)
+    ]
+    settings = Mock(
+        rag_chat_enabled=True,
+        graph_recommend_hourly_calls=2,
+        graph_credential_name="test_cred",
+        app_service_token_secret="k" * 64,
+        db_read_timeout_seconds=30,
+    )
+    policy = Mock(generation_model="test", generation_region="us-chicago-1", permits_unknown=True)
+    policy.model_dump.side_effect = lambda: dict(model=policy.generation_model)
+    state = Mock(
+        settings=settings,
+        policy=policy,
+        context=Mock(user_uuid="u", tenant_id_hash="a"),
+        user=Mock(),
+        guard=AsyncMock(
+            return_value=Mock(allowed=True, backend_degraded=False, sanitized_text="質問")
+        ),
+        data=dict(profile_id="p", kb_ids=["A", "B"], source_ids=ids[:2], question="質問"),
+        scope=Mock(return_value={"A": "甲", "B": "乙"}),
+        load=Mock(return_value=AuthorizedGraph(tuple(nodes), (), False)),
+        rows=rows,
+        generate=Mock(return_value={"proposal": '{"choices":[2,1]}'}),
+        reserve=Mock(side_effect=lambda *a, **kw: kw["validate"]()),
+    )
+    state.user.has_permission.return_value = True
+
+    async def transaction(fn: Callable[..., Any]) -> Any:
+        return fn(Mock())
+
+    monkeypatch.setattr(rec, "OracleClient", lambda: Mock(_run_transaction=transaction))
+    monkeypatch.setattr(rec, "applied_call_timeout", lambda conn: nullcontext())
+    monkeypatch.setattr(rec, "current_audit_request_context", lambda: state.context)
+    monkeypatch.setattr(rec, "check_question_text", state.guard)
+    monkeypatch.setattr(rec, "get_profile_scope", state.scope)
+    monkeypatch.setattr(rec, "load_authorized_graph", state.load)
+    monkeypatch.setattr(rec, "_originals", lambda *args: rows[:2])
+    monkeypatch.setattr(graph_limits, "policy", lambda *args: (1, policy))
+    monkeypatch.setattr(rec, "reserve_recommend_call", state.reserve)
+    monkeypatch.setattr(rec, "_fetch_one", state.generate)
+    monkeypatch.setattr(api, "current_principal", lambda req: state.user)
+    monkeypatch.setattr(api, "enforce_rate_limit", Mock())
+    for module in (rec, api):
+        monkeypatch.setattr(module, "get_settings", lambda: settings)
+    app = FastAPI()
+    app.include_router(api.router)
+    state.client = TestClient(app)
+    return state
+
+
+def confirmed(case: Mock) -> dict[str, Any]:
+    response = case.client.post(PREVIEW, json=case.data)
+    assert response.status_code == 200, response.text
+    preview = response.json()["data"]
+    assert [row["text"] for row in preview["candidates"]] == ["本文 0", "本文 1"]
+    assert "test_cred" not in response.text
+    case.guard.assert_not_called()
+    case.generate.assert_not_called()
+    case.reserve.assert_not_called()
+    return dict(**case.data, confirm_cost=True, token=preview["token"])
+
+
+@pytest.mark.parametrize("choices", [[2, 1], [1], []])
+def test_only_selected_sources(case: Mock, choices: list[int]) -> None:
+    for url in (URL, PREVIEW):
+        assert ("POST", url) in ROUTE_PERMISSIONS
+    case.generate.return_value = {"proposal": json.dumps({"choices": choices})}
+    response = case.client.post(URL, json=confirmed(case))
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "source_ids": [case.data["source_ids"][i - 1] for i in sorted(choices)]
+    }
+    case.generate.assert_called_once()
+    prompt = case.generate.call_args.args[2]["prompt"]
+    assert "本文 0" in prompt and "本文 1" in prompt and "本文 2" not in prompt
+    assert all(key not in prompt for key in case.data["source_ids"])
+    assert "test_cred" not in prompt
+    case.reserve.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "cost",
+        "token",
+        "user",
+        "tenant",
+        "scope",
+        "partial",
+        "model",
+        "question",
+        "order",
+        "source",
+        "policy",
+        "disabled",
+        "guard",
+        "budget",
+        "chat",
+        "graph",
+    ],
+)
+def test_no_generation_after_change(case: Mock, change: str) -> None:
+    body = confirmed(case)
+    match change:
+        case "cost":
+            body["confirm_cost"] = False
+        case "token":
+            body["token"] += "x"
+        case "user":
+            case.context.user_uuid = "v"
+        case "tenant":
+            case.context.tenant_id_hash = "b"
+        case "scope":
+            case.scope.return_value = {"A": "甲"}
+        case "partial":
+            case.load.return_value = replace(case.load.return_value, partial=True)
+        case "model":
+            case.policy.generation_model = "other"
+        case "question":
+            body["question"] = "別の質問"
+        case "order":
+            body["source_ids"] = body["source_ids"][::-1]
+        case "source":
+            case.rows[0].text = "変更"
+        case "policy":
+            case.policy.permits_unknown = False
+        case "disabled":
+            case.settings.graph_recommend_hourly_calls = 0
+        case "guard":
+            case.guard.return_value.sanitized_text = "別の文"
+        case "budget":
+            case.reserve.side_effect = None
+            case.reserve.return_value = False
+        case "chat" | "graph":
+            allowed = MENU_CHAT if change == "graph" else MENU_GRAPH_SEARCH
+            case.user.has_permission.side_effect = lambda permission: permission == allowed
+    assert case.client.post(URL, json=body).status_code in (403, 404, 409, 422)
+    case.generate.assert_not_called()
+    if change != "budget":
+        case.reserve.assert_not_called()
+
+
+def test_change_during_generation(case: Mock) -> None:
+    def revoke(*args: Any) -> dict[str, str]:
+        case.scope.return_value = {}
+        return {"proposal": '{"choices":[1]}'}
+
+    case.generate.side_effect = revoke
+    response = case.client.post(URL, json=confirmed(case))
+    assert response.status_code == 409
+    assert case.data["source_ids"][0] not in response.text
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"choices":{}}',
+        '{"choices":[true]}',
+        '{"choices":[1,1]}',
+        '{"choices":[0]}',
+        '{"choices":[3]}',
+        '{"choices":[1.0]}',
+        '{"choices":[],"choices":[1]}',
+        '{"choices":[],"extra":1}',
+        "[]",
+        "説明",
+    ],
+)
+def test_invalid_output(raw: str) -> None:
+    with pytest.raises(ValueError):
+        rec._choices(raw, 2)
+
+
+def test_malformed_model_result_is_not_an_empty_answer(case: Mock) -> None:
+    case.generate.return_value = {"proposal": '{"choices":[4]}'}
+    assert case.client.post(URL, json=confirmed(case)).status_code == 503
+    case.generate.assert_called_once()
+
+
+def test_too_large_or_untrusted_input(case: Mock) -> None:
+    assert case.client.post(PREVIEW, json={**case.data, "text": "別の文"}).status_code == 422
+    assert (
+        case.client.post(
+            PREVIEW, json={**case.data, "source_ids": case.data["source_ids"] * 2}
+        ).status_code
+        == 422
+    )
+    case.rows[0].metadata["xml_tree_citation_label"] = "節" * 10001
+    assert case.client.post(PREVIEW, json=case.data).status_code == 422
+    case.generate.assert_not_called()
