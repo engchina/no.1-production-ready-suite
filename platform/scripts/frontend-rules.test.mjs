@@ -19,7 +19,9 @@ for (const product of ["rag", "agent", "nl2sql"]) {
       return result.results[0].warnings.map((warning) => warning.rule);
     };
     assert.deepEqual(await lint(".x { color: var(--color-fg); font-size: var(--font-size-sm); }"), []);
+    assert.deepEqual(await lint(".x { font: var(--text-body); }"), []);
     for (const [code, rule] of [
+      [".x { font: 11px sans-serif; }", "declaration-property-value-allowed-list"],
       [".panel button:hover { border: 3px dashed; }", "selector-disallowed-list"],
       [".x { --button-height-md: 10px; }", "property-disallowed-list"],
       [".x { color: #fff; }", "color-no-hex"],

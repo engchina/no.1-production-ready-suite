@@ -35,8 +35,13 @@
   {
     "id": "UI-004",
     "requirement": "入力欄・secondary ボタン・チップの枠線コントラストが **3:1 以上**（light / dark 両方）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "枠線"
+      ]
+    ]
   },
   {
     "id": "UI-005",
@@ -76,6 +81,10 @@
       [
         "platform/packages/ui/tests/tokens-css.test.ts",
         "文字は px"
+      ],
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "[data-data-table] table"
       ]
     ]
   },
@@ -87,6 +96,10 @@
       [
         "platform/packages/ui/tests/tokens-css.test.ts",
         "ルートは 14px"
+      ],
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "ルート"
       ]
     ]
   },
@@ -105,20 +118,39 @@
   {
     "id": "UI-013",
     "requirement": "**1920px で PageHeader のタイトル左端と本文カードの左端が一致する**（ずれ 0px）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "見出しと本文の左端"
+      ],
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "1920, 1200"
+      ]
+    ]
   },
   {
     "id": "UI-014",
     "requirement": "全画面が `PageHeader` → `PageBody` の構成（手書きの padding div が0件）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "[data-page-body] > [data-card]"
+      ]
+    ]
   },
   {
     "id": "UI-015",
     "requirement": "`PageHeader` と `PageBody` の `wide` が常に同値",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "幅制限"
+      ]
+    ]
   },
   {
     "id": "UI-016",
@@ -244,26 +276,46 @@
   {
     "id": "UI-029",
     "requirement": "フォーカスの表示が outline 1 つ（ring との二重表示が 0 件。adherence の lint の違反 0 件）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "outlineStyle"
+      ]
+    ]
   },
   {
     "id": "UI-030",
     "requirement": "Tab キーで最初に「本文へスキップ」に到達する",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "最初の Tab"
+      ]
+    ]
   },
   {
     "id": "UI-031",
     "requirement": "Tab・Shift+Tab でフォーカスした部品が、貼り付いた `PageHeader`・表頭・通知の下に入らない（WCAG 2.2 の 2.4.11。e2e の `findObscuredFocus`。#6303）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "findObscuredFocus(page"
+      ]
+    ]
   },
   {
     "id": "UI-032",
     "requirement": "document の `<title>` が「画面の見出し - 製品の名前」で、画面ごとに違う（2.4.2。e2e の `readDocumentTitle`。#6303）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "document.title"
+      ]
+    ]
   },
   {
     "id": "UI-033",
@@ -324,8 +376,17 @@
   {
     "id": "UI-040",
     "requirement": "タブが ← → / Home / End で操作できる",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/page-contract.test.tsx",
+        "ArrowRight"
+      ],
+      [
+        "platform/packages/ui/tests/page-contract.test.tsx",
+        "End"
+      ]
+    ]
   },
   {
     "id": "UI-041",
@@ -369,8 +430,13 @@
   {
     "id": "UI-045",
     "requirement": "375px でタブが入りきらないとき、スクロールできる方向の端だけがフェードし、キーボードで選んだタブがフェードに隠れない",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/touch-target-tabs.test.tsx",
+        "revealTabScrollLeft"
+      ]
+    ]
   },
   {
     "id": "UI-046",
@@ -560,8 +626,17 @@
   {
     "id": "UI-062",
     "requirement": "テキストのコントラスト 4.5:1 以上（semantic token は準拠済み）。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "minimum: 4.5"
+      ],
+      [
+        "platform/packages/ui/tests/page-contract.test.tsx",
+        "コントラストの境界"
+      ]
+    ]
   },
   {
     "id": "UI-063",
