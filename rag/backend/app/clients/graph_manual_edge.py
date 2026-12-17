@@ -93,7 +93,9 @@ def _check(
     return label
 
 
-def _payload(ref: Evidence, type_id: str | None, label: str, *, draft: bool) -> str | None:
+def _payload(
+    ref: Evidence, type_id: str | None, label: str, *, draft: bool, pending: bool = False
+) -> str | None:
     evidence = {
         "evidence": [
             {
@@ -107,12 +109,16 @@ def _payload(ref: Evidence, type_id: str | None, label: str, *, draft: bool) -> 
             }
         ]
     }
+    # 確認待ちでは端点へのアクセスを検査する。関係自体の根拠にはしない。
+    if pending and not draft:
+        raise BuildConflict
+    field = "pending_access" if pending else "review"
     return _json_bind(
         {
             "origin": "manual",
             "type_id": type_id,
             "type_name": label,
-            **({"review": evidence} if draft else evidence),
+            **({field: evidence} if draft else evidence),
         }
     )
 
@@ -138,6 +144,8 @@ def stage_edge(jobs: GraphJobs, request: CreateEdge) -> str:
         ),
         None,
     )
+    if request.defer_proof and request.source_id is None and a.evidence:
+        ref = a.evidence[0]
     if not ref:
         raise BuildConflict
     original = _snapshot(jobs, request.build_id, original=True)
@@ -163,11 +171,50 @@ def stage_edge(jobs: GraphJobs, request: CreateEdge) -> str:
             "item": key,
             "src": a.item_id,
             "tgt": b.item_id,
-            "payload": _payload(ref, request.type_id, label, draft=True),
+            "payload": _payload(
+                ref, request.type_id, label, draft=True, pending=request.defer_proof
+            ),
         },
         input_sizes=_json_input_sizes("payload"),
     )
     return _id(a, "e", key)
+
+
+def attach_proof(
+    jobs: GraphJobs, edge: AuthorizedEdge, config: GraphBuildConfig, source_id: str
+) -> None:
+    graph = _snapshot(jobs, edge.build_id)
+    nodes = {n.item_id: n for n in graph.nodes}
+    a, b = nodes.get(edge.source_id), nodes.get(edge.target_id)
+    if not edge.manual or not edge.requires_proof or not a or not b or not edge.type_name:
+        raise BuildConflict
+    ref = next(
+        (
+            r
+            for r in a.evidence
+            if _id(a, "s", r.document_id, r.chunk_set_id, r.chunk_id) == source_id
+        ),
+        None,
+    )
+    if not ref:
+        raise BuildConflict
+    _check(
+        config, a, b, edge.type_id, None if config.relation_types else edge.type_name, graph.edges
+    )
+    _execute(
+        jobs.conn,
+        """UPDATE rag_kb_graph_edges SET edge_json=:payload
+        WHERE knowledge_base_id=:kb AND build_id=:job AND edge_id=:item
+          AND JSON_VALUE(edge_json,'$.origin')='manual'
+          AND JSON_EXISTS(edge_json,'$.pending_access')""",
+        {
+            "kb": jobs.kb_id,
+            "job": edge.build_id,
+            "item": edge.item_id,
+            "payload": _payload(ref, edge.type_id, edge.type_name, draft=True),
+        },
+        input_sizes=_json_input_sizes("payload"),
+    )
 
 
 def release_edge(

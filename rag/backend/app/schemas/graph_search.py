@@ -19,6 +19,8 @@ FallbackReason = Literal[
     "generation",
     "plan",
     "start",
+    "start_invalid",
+    "start_mismatch",
     "changed",
     "embedding",
     "vector_read",
@@ -44,6 +46,18 @@ class GraphSearchRequest(BaseModel):
     max_hops: int = Field(default=2, ge=0, le=4, strict=True)
     limit: int = Field(default=30, ge=1, le=100, strict=True)
     direction: Literal["both", "out", "in"] = "both"
+    # 起点を再指定しても、サーバーで同じ質問から閲覧可能な候補を求め直す。
+    select_ai_start_id: str | None = Field(
+        default=None, pattern=r"^n_[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
+    select_ai_start_token: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        pattern=r"^[A-Za-z0-9._-]+$",
+        repr=False,
+        exclude_if=lambda value: value is None,
+    )
     node_id: _Key | None = None
     source_id: _Key | None = None
     target_id: _Key | None = None
@@ -119,6 +133,8 @@ class SourceLabel(BaseModel):
 class GraphSearchResult(BaseModel):
     # 画面の応答に変換するまでは署名・履歴・ツールに含めない。
     _source_labels: dict[str, SourceLabel] = {}
+    _select_ai_start_ids: list[str] = []
+    _select_ai_start_token: str | None = None
 
     assessments: dict[str, AssessmentDetail] = Field(default_factory=dict)
     description_ranges: dict[str, DescriptionRange] = Field(default_factory=dict)
@@ -144,4 +160,8 @@ class GraphSearchResult(BaseModel):
 
 
 class GraphDisplayResult(GraphSearchResult):
+    select_ai_start_token: str | None = Field(
+        default=None, repr=False, exclude_if=lambda value: value is None
+    )
+    select_ai_start_ids: list[str] = Field(default_factory=list, exclude_if=lambda ids: not ids)
     source_labels: dict[str, SourceLabel] = Field(default_factory=dict)

@@ -363,3 +363,33 @@ def test_change_list_uses_latest_relation_type(
         db.jobs, AuthorizedGraph((A, B), (LINK,), False), partial=False
     )
     assert out.items[0].label == f"{A.title} {symbol} {B.title}"
+
+
+def test_pending_proof_must_be_explicit(db: Mock) -> None:
+    for patch in (
+        {"source_id": None},
+        {"defer_proof": True},
+        {"source_id": None, "defer_proof": 1},
+    ):
+        with pytest.raises(ValidationError):
+            CreateEdge.model_validate({**REQUEST.model_dump(), **patch})
+    req = CreateEdge.model_validate(
+        {**REQUEST.model_dump(), "source_id": None, "defer_proof": True}
+    )
+    store.stage_edge(db.jobs, req)
+    payload = json.loads(db.execute.call_args.args[2]["payload"])
+    assert "pending_access" in payload and "review" not in payload and "evidence" not in payload
+    edge = replace(LINK, requires_proof=True, evidence=())
+    with pytest.raises(BuildConflict):
+        store.release_edge(db.jobs, edge, CONFIG, GraphEdit(), initial=True)
+    with pytest.raises(BuildConflict):
+        store.attach_proof(db.jobs, edge, CONFIG, _id(A, "s", "d", "v", "other"))
+    assert REQUEST.source_id
+    store.attach_proof(db.jobs, edge, CONFIG, REQUEST.source_id)
+    draft = json.loads(db.execute.call_args.args[2]["payload"])
+    assert "pending_access" not in draft and "evidence" not in draft
+    assert draft["review"]["evidence"][0]["chunk_id"] == "c"
+    db.read.return_value = AuthorizedGraph((A,), (), False)
+    with pytest.raises(BuildConflict):
+        store.attach_proof(db.jobs, edge, CONFIG, REQUEST.source_id)
+    assert db.execute.call_count == 2

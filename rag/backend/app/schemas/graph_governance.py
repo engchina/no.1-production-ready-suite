@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from pr_backend_core.timezones import UtcDatetime
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 MAPPING_ACTOR = "graph-relation-map"
 ItemKey = Annotated[str, StringConstraints(pattern=r"^[ne]_[0-9a-f]{64}$")]
@@ -61,7 +61,15 @@ class CreateEdge(BaseModel):
     build_id: str = Field(min_length=1, max_length=64)
     source: str = Field(strict=True, pattern=r"^n_[0-9a-f]{64}$")
     target: str = Field(strict=True, pattern=r"^n_[0-9a-f]{64}$")
-    source_id: str = Field(strict=True, pattern=r"^s_[0-9a-f]{64}$")
+    source_id: str | None = Field(strict=True, pattern=r"^s_[0-9a-f]{64}$")
+    defer_proof: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def proof_choice(self) -> "CreateEdge":
+        if self.defer_proof != (self.source_id is None):
+            raise ValueError("原文を指定するか、確認待ちを選んでください。")
+        return self
+
     type_id: Label | None = None
     label: Label | None = None
     expected_publication: Literal["automatic", "manual"]
@@ -76,6 +84,7 @@ class PublishEdit(BaseModel):
 
 
 class SaveEdit(PublishEdit):
+    proof_source_id: str | None = Field(default=None, strict=True, pattern=r"^s_[0-9a-f]{64}$")
     assessment_context: str | None = Field(default=None, strict=True, pattern=r"^[a-f0-9]{64}$")
     assess: bool = Field(default=False, strict=True)
     expected_publication: Literal["automatic", "manual"]
@@ -114,6 +123,8 @@ class IdentifierSource(BaseModel):
 
 
 class Governance(BaseModel):
+    requires_proof: bool = False
+    proof_sources: list[IdentifierSource] = Field(default_factory=list)
     assessment_context: str | None = None
     build_id: str
     revision: int

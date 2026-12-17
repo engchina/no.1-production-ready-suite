@@ -12,6 +12,7 @@ Category = Literal[
     "nodes",
     "edges",
     "duplicates",
+    "similar_names",
     "unclassified_nodes",
     "unclassified_edges",
     "missing_evidence",
@@ -27,7 +28,14 @@ class Metric(BaseModel):
     reason: Unavailable | None
 
 
+class SimilarName(BaseModel):
+    item_id: ItemKey
+    label: str
+    type_name: str | None
+
+
 class QualityItem(BaseModel):
+    similar_to: SimilarName | None = None
     directed: bool = True
     item_id: ItemKey
     kind: Literal["node", "edge"]
