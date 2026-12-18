@@ -51,7 +51,7 @@ def test_no_source_provenance_is_not_a_duplicate() -> None:
     assert len(selected) == 2
 
 
-def test_context_is_read_after_the_ranked_anchor_choice():
+def test_context_is_read_after_the_ranked_anchor_choice() -> None:
     ranked = [child("last", text="精排の最上位"), child("first", text="融合の最上位")]
     calls, stages = [], []
 

@@ -133,7 +133,7 @@ class VisionConcurrencyTests(unittest.TestCase):
         self.assertEqual(failed.raw["vision_status"], "failed")
         self.assertIn("VLM の失敗", failed.raw["vision_error"])
 
-    def test_error_marked_stops_batch_stops_the_whole_stage(self):
+    def test_error_marked_stops_batch_stops_the_whole_stage(self) -> None:
         class Aborted(Exception):
             stops_batch = True
 
@@ -157,7 +157,7 @@ class VisionConcurrencyTests(unittest.TestCase):
         self.assertEqual(stats.succeeded, 8)
         self.assertEqual(again.prompts, {})
 
-    def test_concurrent_calls_pages_at_the_same_time(self):
+    def test_concurrent_calls_pages_at_the_same_time(self) -> None:
         # 4 ページ(各 2 件)・並行 4 → 4 ページの 1 つ目の図を同時に呼ぶ(順番なら 1 件ずつ)。経過時間を順番の実行と
         # 比べると CI の負荷で逆転した(#3398)ため、4 件が同時に呼ばれたことを Barrier で確かめる(同時でなければ timeout)。
         describer = _ConcurrentDescriber(max_concurrency=4)

@@ -151,7 +151,7 @@ def test_nested_form_image_coordinates_and_scanned_table_are_detected() -> None:
         assert missing_table_image_regions([table], pages, path)[table.id] == [table.bbox]
 
 
-def test_picture_finishes_before_table_fallback_detection():
+def test_picture_finishes_before_table_fallback_detection() -> None:
     for fail_picture in (False, True):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,6 +1,7 @@
 """外部 taxonomy を読まず、保存済み分類と汎用のファイル名処理を保つ。"""
 
 import json
+from pathlib import Path
 
 from rag_engine.knowledge.classification import (
     classification_filter_from_values,
@@ -61,7 +62,7 @@ def test_nested_normalization_keeps_saved_categories_and_is_idempotent() -> None
     assert normalize_classification_payload(payload) == 0
 
 
-def test_share_options_only_collect_topics(tmp_path):
+def test_share_options_only_collect_topics(tmp_path: Path) -> None:
     root = tmp_path / "share"
     target = root / "10_分類A" / "20_分類B"
     target.mkdir(parents=True)
@@ -72,7 +73,7 @@ def test_share_options_only_collect_topics(tmp_path):
     assert value.small_categories == ("項目A",)
 
 
-def test_saved_metadata_topics_are_collected(tmp_path):
+def test_saved_metadata_topics_are_collected(tmp_path: Path) -> None:
     root = tmp_path / "runs"
     target = root / "abcdef"
     target.mkdir(parents=True)

@@ -4,10 +4,12 @@ import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from typing import TypedDict, Unpack
 from unittest.mock import patch
 
 import rag_engine.generation.answering as generation
 from rag_engine.config import get_settings
+from rag_engine.generation.answer_models import AnswerQuestionResult
 from tests.grounded_stub import echo_model
 from tests.test_answer_generation import (
     _answer_context,
@@ -16,6 +18,10 @@ from tests.test_answer_generation import (
     _rerank_ready_settings,
     heading,
 )
+
+
+class _RunOptions(TypedDict, total=False):
+    generate_answer: bool
 
 
 class AnswerExecutionTests(unittest.TestCase):
@@ -29,9 +35,9 @@ class AnswerExecutionTests(unittest.TestCase):
         self.search = self.enterContext(patch.object(generation, "build_adb_hybrid_answer_context", return_value=self.context))
         self.parse = self.enterContext(patch.object(generation, "parse_text_response", side_effect=echo_model))
 
-    def run_answer(self, question="質問", **kwargs):
+    def run_answer(self, question: str = "質問", **kwargs: Unpack[_RunOptions]) -> AnswerQuestionResult:
         """実環境に接続せず、通常 RAG を既定として回答を作る。"""
-        options = {}
+        options: _RunOptions = {}
         options.update(kwargs)
         return generation.answer_question_result(question, "abcdef", ["docling"], self.settings, chunk_top_k=20, **options)
 
@@ -414,7 +420,7 @@ class AnswerExecutionTests(unittest.TestCase):
                 self.assertNotIn("以前の記録", result.question_display)
                 self.assertEqual(result.question_display.count(generation.QUESTION_DISPLAY_METADATA_SEPARATOR), 1)
 
-    def test_concurrent_requests_keep_separate_records(self):
+    def test_concurrent_requests_keep_separate_records(self) -> None:
         barrier = Barrier(2)
 
         def search(*args, **kwargs):

@@ -1,6 +1,7 @@
 """用語の検索拡張と回答補助を個別に制御する。"""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -31,7 +32,7 @@ def test_both_defaults_are_off() -> None:
     assert settings.runtime_terms_answer_enabled is False
 
 
-def test_unpinned_rules_left_in_the_payload_are_never_used(tmp_path):
+def test_unpinned_rules_left_in_the_payload_are_never_used(tmp_path: Path) -> None:
     path = tmp_path / "runtime.json"
     rule = {
         "id": "rule-a",
@@ -50,7 +51,7 @@ def test_unpinned_rules_left_in_the_payload_are_never_used(tmp_path):
     assert not ctx.matched_rules and not ctx.rule_applications
 
 
-def test_unpinned_rules_do_not_call_matcher(tmp_path, monkeypatch):
+def test_unpinned_rules_do_not_call_matcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.knowledge import runtime_knowledge as rk
 
     path = tmp_path / "runtime.json"
@@ -59,7 +60,7 @@ def test_unpinned_rules_do_not_call_matcher(tmp_path, monkeypatch):
     assert not build_runtime_knowledge_context("設定", tmp_path, path).matched_rules
 
 
-def test_injected_context_cannot_bypass_disabled_term_policy(tmp_path):
+def test_injected_context_cannot_bypass_disabled_term_policy(tmp_path: Path) -> None:
     path = tmp_path / "runtime.json"
     path.write_text(json.dumps({"schema_version": 1, "terms": [{"term": "用語A", "aliases": ["別名B"], "description": "説明C"}]}))
     ctx = build_runtime_knowledge_context("用語A", tmp_path, path, terms_search_enabled=True, terms_answer_enabled=True)

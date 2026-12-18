@@ -1,6 +1,7 @@
 """拡張語の関連性と明示別名の維持を、業務固有の例外なしで検証する。"""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -30,7 +31,7 @@ def test_shared_word_does_not_import_other_business(tmp_path, question, title, i
     assert all(d["reason"] == "shared_words_only" and not d["accepted"] for d in result.expansion_decisions)
 
 
-def test_explicit_glossary_alias_remains_supported(tmp_path):
+def test_explicit_glossary_alias_remains_supported(tmp_path: Path) -> None:
     (tmp_path / "runtime_knowledge.json").write_text(
         json.dumps(
             {

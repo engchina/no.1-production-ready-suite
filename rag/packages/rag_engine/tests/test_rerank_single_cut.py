@@ -66,7 +66,7 @@ def test_rerank_does_not_cut_by_count(monkeypatch, mode):
         assert requests == [4]  # OCI へは全候補の採点を依頼する。
 
 
-def test_top_k_is_the_only_cut_after_rerank(monkeypatch):
+def test_top_k_is_the_only_cut_after_rerank(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [context_child(str(i), i + 1, f"合成本文 {i}", f"sample-{i}.txt", f"p{i}") for i in range(6)]
     parents = [parent(f"p{i}", i + 1, f"合成本文 {i}", f"sample-{i}.txt") for i in range(6)]
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.3)
@@ -84,7 +84,7 @@ def test_top_k_is_the_only_cut_after_rerank(monkeypatch):
     assert [r.id for r in wide.records] == ["p4", "p3", "p2", "p1", "p0"]
 
 
-def test_candidate_ranked_beyond_twelve_reaches_the_context_within_top_k(monkeypatch):
+def test_candidate_ranked_beyond_twelve_reaches_the_context_within_top_k(monkeypatch: pytest.MonkeyPatch) -> None:
     """下限を通った rerank 34 位の候補も、top_k の中なら回答の文脈に入る（#5816。親の数の枠 12 は無い）。"""
     count = 40
     records = [context_child(str(i), i + 1, f"合成本文 {i}", f"sample-{i}.txt", f"p{i}") for i in range(count)]
@@ -103,7 +103,7 @@ def test_candidate_ranked_beyond_twelve_reaches_the_context_within_top_k(monkeyp
     assert [r.id for r in bundle.records] == [f"p{i}" for i in range(36)]
 
 
-def test_attachment_below_the_minimum_is_kept(monkeypatch):
+def test_attachment_below_the_minimum_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [child(0), child(1, attachment=True), child(2)]
     settings = SimpleNamespace(rerank_model="test", rerank_min_relevance_score=0.5)
     _scores(monkeypatch, [0.9, 0.1, 0.2])

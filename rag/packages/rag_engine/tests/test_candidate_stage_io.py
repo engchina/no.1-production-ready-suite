@@ -17,7 +17,7 @@ def settings(**values):
     return replace(get_settings(environ={}, dotenv_path=None), **values)
 
 
-def test_rerank_io_records_real_calls_threshold_and_order(monkeypatch):
+def test_rerank_io_records_real_calls_threshold_and_order(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [child(str(i), i, f"合成本文 {i}", f"合成{i}.txt", f"p{i}") for i in range(3)]
     calls = []
 
@@ -69,14 +69,14 @@ def _context_after_rerank(monkeypatch, scores, **values):
     )
 
 
-def test_candidate_count_is_taken_before_the_relevance_threshold(monkeypatch):
+def test_candidate_count_is_taken_before_the_relevance_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _context_after_rerank(monkeypatch, [0.9, 0.1, 0.2], rerank_min_relevance_score=0.4)
     counts = a._retrieval_counts(result, ())
     assert (counts["candidate_count"], counts["found"], counts["passed_to_model"]) == (3, 1, 0)
     assert result.candidate_count == 3
 
 
-def test_candidate_count_survives_when_the_threshold_removes_everything(monkeypatch):
+def test_candidate_count_survives_when_the_threshold_removes_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _context_after_rerank(monkeypatch, [0.01, 0.01], rerank_min_relevance_score=0.9)
     counts = a._retrieval_counts(result, ())
     assert (counts["candidate_count"], counts["found"], counts["passed_to_model"]) == (2, 0, 0)

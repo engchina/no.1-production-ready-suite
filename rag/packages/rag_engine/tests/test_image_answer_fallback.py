@@ -56,7 +56,7 @@ def setup_images(tmp_path, *, exists=True, provider="enterprise-ai-vision"):
     return settings, AnswerContext(records=[record], text=record.text), crop
 
 
-def test_vision_off_keeps_image_through_parsing_chunking_and_embedding(tmp_path):
+def test_vision_off_keeps_image_through_parsing_chunking_and_embedding(tmp_path: Path) -> None:
     from rag_engine.adapters.oracle.store import EMBEDDING_MODALITY_IMAGE, save_chunk_run_embeddings
     from rag_engine.chunking import create_chunk_run, load_chunk_run_by_id
     from rag_engine.models.layout import LayoutRecord, PageImage

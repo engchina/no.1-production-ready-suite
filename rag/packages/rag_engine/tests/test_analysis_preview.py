@@ -17,7 +17,7 @@ from rag_engine.parsing.parse_inputs import file_sha256, save_parse_input
 
 
 class PreviewPdfTests(unittest.TestCase):
-    def test_preview_renders_all_pages_without_records_or_engines(self):
+    def test_preview_renders_all_pages_without_records_or_engines(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             pdf_path = temp_path / "manual.pdf"
@@ -75,7 +75,7 @@ class PreviewPdfTests(unittest.TestCase):
             self.assertEqual(len(run.warnings), 1)
             self.assertIn("2 フレーム", run.warnings[0])
 
-    def test_preview_restores_matching_engine_without_building_adapters(self):
+    def test_preview_restores_matching_engine_without_building_adapters(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             pdf_path = temp_path / "manual.pdf"
@@ -129,7 +129,7 @@ class PreviewPdfTests(unittest.TestCase):
             self.assertTrue(viewer["engines"][0]["use_docling_vision"])
             self.assertIn("cached", Path(run.jsonl_path).read_text(encoding="utf-8"))
 
-    def test_preview_restores_saved_classification_metadata(self):
+    def test_preview_restores_saved_classification_metadata(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             pdf_path = temp_path / "manual.pdf"
@@ -170,7 +170,7 @@ class PreviewPdfTests(unittest.TestCase):
         self.assertEqual(run.classification["middle_category"], "操作説明書")
         self.assertEqual(run.classification["small_category"], "倉庫連携")
 
-    def test_preview_recreates_native_table_crop_for_current_run(self):
+    def test_preview_recreates_native_table_crop_for_current_run(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             pdf_path = temp_path / "manual.pdf"
@@ -221,7 +221,7 @@ class PreviewPdfTests(unittest.TestCase):
             self.assertEqual(crop_path, "docling/visuals/docling-p1-1.png")
             self.assertTrue((Path(run.output_dir) / crop_path).is_file())
 
-    def test_preview_exposes_cache_mismatch_warning_without_records(self):
+    def test_preview_exposes_cache_mismatch_warning_without_records(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             pdf_path = temp_path / "manual.pdf"

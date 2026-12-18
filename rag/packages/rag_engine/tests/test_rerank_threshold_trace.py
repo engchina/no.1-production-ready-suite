@@ -3,6 +3,8 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
+
 from rag_engine.config import get_settings
 from rag_engine.generation import answering
 from rag_engine.generation.answer_records import _records_by_rerank_ranks
@@ -22,7 +24,7 @@ class Step:
         self.lines.append(line)
 
 
-def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_attachment(monkeypatch):
+def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_attachment(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [child(str(i), i, f"合成本文 {i}", f"合成{i}.txt", f"p{i}") for i in range(5)]
     records[2].metadata[ATTACHMENT_EVIDENCE_KEY] = True
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.4)
@@ -57,7 +59,7 @@ def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_att
     assert any("未採点" in line for line in step.lines)
 
 
-def test_missing_original_score_is_not_replaced_by_supplement_score(monkeypatch):
+def test_missing_original_score_is_not_replaced_by_supplement_score(monkeypatch: pytest.MonkeyPatch) -> None:
     record = child("a", 1, "合成本文", "合成.txt", "p")
     monkeypatch.setattr(
         answering, "rerank_text_with_scores", lambda question, *args, **kwargs: [RerankTextRank(0, None if question == "原質問" else 0.8)]

@@ -49,7 +49,7 @@ def test_evidence_within_half_of_the_limit_is_one_generation_without_reading() -
     assert len(selected) == len(spans)
 
 
-def test_evidence_over_half_of_the_limit_is_split_into_batches_of_at_most_half():
+def test_evidence_over_half_of_the_limit_is_split_into_batches_of_at_most_half() -> None:
     spans = [span(index, "合成の本文。" * 400) for index in range(5)]
     calls: list[str] = []
 

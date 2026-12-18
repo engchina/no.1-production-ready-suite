@@ -1,13 +1,14 @@
 """rag_engine の数・単位・元号・文末の書き方は言語資源から作る(#2181 段 1b-2)。"""
 
 import unittest
+from collections.abc import Mapping
 
-from rag_parser_core.language import bind_pack, builtin_pack, resolve
+from rag_parser_core.language import LanguagePack, bind_pack, builtin_pack, resolve
 
 from rag_engine.chunking.headings import _heading_patterns
 
 
-def _custom(**sections):
+def _custom(**sections: Mapping[str, object]) -> LanguagePack:
     return resolve(builtin_pack(), sections)
 
 
@@ -22,7 +23,7 @@ class LanguagePackEngineTest(unittest.TestCase):
             self.assertEqual(custom.ingest_hash, builtin_pack().ingest_hash)
         self.assertEqual(answer_labels().guide_acquisition_incomplete_template, original)
 
-    def test_heading_levels_follow_units(self):
+    def test_heading_levels_follow_units(self) -> None:
         def levels(text):
             return [level for pattern, level in _heading_patterns().levels if pattern.match(text)]
 

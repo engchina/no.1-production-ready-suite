@@ -212,7 +212,7 @@ def test_catalog_uses_presented_snapshot_after_input_dictionary_mutation() -> No
     assert SentUnitCatalog([selected]).bind(selected.unit_labels[:1])[0].text in before["text"]
 
 
-def test_repair_prompt_decodes_each_snapshot_once(monkeypatch):
+def test_repair_prompt_decodes_each_snapshot_once(monkeypatch: pytest.MonkeyPatch) -> None:
     original = snapshot()
     calls = []
     method = EvidenceUnitSnapshot.span

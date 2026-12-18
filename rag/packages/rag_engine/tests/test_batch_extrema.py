@@ -166,7 +166,7 @@ def test_answer_entry_returns_computed_rows_with_citations_and_separate_explanat
         assert "確認できませんでした" in response.answer_text
 
 
-def test_stated_reason_selection_keeps_only_original_units():
+def test_stated_reason_selection_keeps_only_original_units() -> None:
     from rag_engine.generation.grounded import tag_spans
     from tests.test_batched_evidence import finding, reading
 

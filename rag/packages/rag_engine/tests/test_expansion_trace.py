@@ -1,12 +1,13 @@
 """拡張の読取と文脈への採用を、合成の原文で別々に検証する。"""
 
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerRecord
@@ -20,29 +21,31 @@ class Observation:
     name: str
     inputs: Any = None
     outputs: Any = None
-    params: dict = field(default_factory=dict)
-    details: dict = field(default_factory=dict)
+    params: dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
 
-    def request(self, value, **kwargs):
+    def request(self, value: object, **kwargs: object) -> None:
         self.inputs = value
 
-    def response(self, value):
+    def response(self, value: object) -> None:
         self.outputs = value
 
-    def usage(self, value):
+    def usage(self, value: object) -> None:
         pass
 
-    def display(self, kind=None, params=None, details=None):
+    def display(
+        self, kind: str | None = None, params: Mapping[str, object] | None = None, details: Mapping[str, object] | None = None
+    ) -> None:
         self.params.update(params or {})
         self.details.update(details or {})
 
 
 @contextmanager
-def recorded():
-    observations = []
+def recorded() -> Iterator[list[Observation]]:
+    observations: list[Observation] = []
 
     @contextmanager
-    def observer(operation, name):
+    def observer(operation: str, name: str) -> Iterator[Observation]:
         entry = Observation(name)
         observations.append(entry)
         yield entry
@@ -110,7 +113,9 @@ def test_neighbors_separate_read_and_adoption(count, expected):
     assert step.outputs["実行状態"] == "実行済み"
 
 
-def run_sections(ctx, stub, settings=None, state=None):
+def run_sections(
+    ctx: answering.AnswerContext, stub: SectionStub, settings: Settings | None = None, state: dict[str, Any] | None = None
+) -> tuple[tuple[answering.AnswerContext, Any], Observation]:
     settings = settings or replace(get_settings(environ={}, dotenv_path=None), section_expansion_max_levels=1)
     with (
         bind_dependencies(
@@ -220,7 +225,7 @@ def test_sections_that_push_the_evidence_into_batched_reading_are_not_read() -> 
     assert kept.applied and kept.stop_reason == "scope_read"
 
 
-def test_document_first_chunks_count_toward_the_whole_evidence():
+def test_document_first_chunks_count_toward_the_whole_evidence() -> None:
     """生成の前に文書ごとに足す先頭の chunk も根拠の全体に数え、その分で予算を超える章節は読まない（#5820）。"""
     from rag_engine.retrieval.metadata_context import document_context_key
     from tests.test_section_expansion import _child

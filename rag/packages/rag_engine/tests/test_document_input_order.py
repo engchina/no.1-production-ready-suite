@@ -60,7 +60,7 @@ def test_short_normal_generation_uses_document_order_without_additional_call() -
     assert diagnostic["batch_count"] == 0
 
 
-def test_whole_document_fits_next_batch_so_it_is_not_split_to_fill_previous_batch():
+def test_whole_document_fits_next_batch_so_it_is_not_split_to_fill_previous_batch() -> None:
     values = [
         source(1, "a", 1, "甲" * 1200),
         source(3, "b", 2, "丙" * 1200),
@@ -84,7 +84,7 @@ def test_whole_document_fits_next_batch_so_it_is_not_split_to_fill_previous_batc
     assert [group[0]["document_scope"][0] for group in document_groups(selected)] == ["a", "b", "c"]
 
 
-def test_oversized_document_is_read_completely_in_order_before_the_next_document():
+def test_oversized_document_is_read_completely_in_order_before_the_next_document() -> None:
     text = "前提。" + "補足。" * 1700 + "結末。"
     values = [source(1, "a", 1, text), source(2, "b", 1, "別の条件。")]
     seen = []
@@ -110,7 +110,7 @@ def test_missing_source_order_retains_actual_order_without_inferring_from_page()
     assert order_document_spans(values) == values
 
 
-def test_oversized_multi_chunk_document_keeps_chunk_sequence_across_batches():
+def test_oversized_multi_chunk_document_keeps_chunk_sequence_across_batches() -> None:
     values = [source(3, "a", 3, "丙" * 1600), source(4, "b", 1, "別。"), source(1, "a", 1, "甲" * 1600), source(2, "a", 2, "乙" * 1600)]
     seen = []
 

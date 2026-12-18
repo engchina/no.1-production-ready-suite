@@ -112,7 +112,7 @@ def test_crag_merge_cuts_by_rerank_score_not_by_lexical_overlap() -> None:
     assert [r.id for r in merged.records] == ["p0", "q0"]
 
 
-def test_evidence_items_without_a_tree_are_ordered_by_rerank_score_before_rrf():
+def test_evidence_items_without_a_tree_are_ordered_by_rerank_score_before_rrf() -> None:
     """根拠の木の無い根拠の一覧は、回答に使った順の次に rerank の点数の順。RRF は同点の順だけ。"""
     from rag_engine.generation.answer_payload import answer_evidence_items
 
