@@ -48,7 +48,6 @@ def _run(
         provider_id=None,
         parse_text=model,
         parse_images=model,
-        audit_mode=mode,
         guide_steps=[("step-a", "対象を送信", [spans[0]["source_id"]])],
         guide_step_contracts=[{"step_id": "step-a", "requirements": [{"id": "step-a:0", "kind": "completion", "text": "対象を送信"}]}]
         if complete_guide

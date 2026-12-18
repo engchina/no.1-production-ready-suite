@@ -65,7 +65,7 @@ def test_body_without_a_label_adopts_no_evidence() -> None:
     )
     draft = canonical_full_answer(wire, units)
     assert draft.items == []
-    assert render_full_answer(draft, []).text == wire.answer_body
+    assert render_full_answer(draft, []).text == wire.model_dump()["answer_body"]
 
 
 def test_citation_list_outside_the_body_is_not_part_of_the_contract() -> None:

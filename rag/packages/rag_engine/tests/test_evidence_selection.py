@@ -7,7 +7,7 @@ from typing import Any, TypedDict, Unpack
 
 import pytest
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.batched_evidence import BatchReading
 from rag_engine.generation.evidence_selection import select_evidence
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
@@ -194,20 +194,25 @@ def test_input_over_the_lower_bound_goes_to_batched_reading_without_a_whole_rend
     """下限で文字予算を超える原文は、1 回の生成の全体を描画せずに分割読取へ渡す（#4993）。"""
     import rag_engine.generation.evidence_selection as module
 
-    passed = {}
+    passed: dict[str, Any] = {}
 
-    def batched(spans, settings, **kwargs):
+    def batched(spans: Sequence[dict[str, Any]], settings: Settings, **kwargs: object) -> tuple[list[dict[str, Any]], str, dict[str, bool]]:
         passed.update(kwargs, spans=spans)
         return list(spans), "", {"fits": True}
 
     monkeypatch.setattr(module, "prepare_batched_evidence", batched)
     inputs = [span(i, "合成の本文です。" * 50) for i in range(4)]
     rendered = []
+
+    def render(values: Sequence[dict[str, Any]]) -> str:
+        rendered.append(len(values))
+        return json.dumps(values, ensure_ascii=False)
+
     _, _, diagnostic = select_evidence(
         inputs,
         get_settings(environ={}, dotenv_path=None),
         question="合成の質問",
-        render=lambda values: rendered.append(len(values)) or json.dumps(values, ensure_ascii=False),
+        render=render,
         evidence_text=lambda values: "".join(value["text"] for value in values),
         tag=list,
         system="合成の指示",
@@ -291,7 +296,7 @@ def test_without_wiki_relations_the_result_is_identical_to_document_and_source_u
     """#5512: wiki_relations が無い入力（Wiki を使わないプロファイル）は、文書ごと・原文ごとの単位と同じ組・同じ結果になる。"""
     import rag_engine.generation.batched_evidence as module
 
-    def run():
+    def run() -> tuple[list[list[str]], tuple[list[dict[str, Any]], str, dict[str, Any]]]:
         calls: list[list[str]] = []
         result = select(related_inputs(related=False), source_scores=RELATED_SCORES, read=recording_reader(calls))
         return calls, result

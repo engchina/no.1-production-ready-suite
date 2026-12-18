@@ -7,6 +7,7 @@
 import unittest
 from contextvars import copy_context
 from types import SimpleNamespace
+from typing import Never
 from unittest.mock import patch
 
 from rag_engine.adapters import oci
@@ -139,7 +140,7 @@ class SynthesizeRoundBudgetTest(unittest.TestCase):
         outer = Deadline(100.0)
         outer.cancel()
 
-        def cancelled_draft(prompt):
+        def cancelled_draft(prompt: str) -> Never:
             check_deadline()
             raise AssertionError("取り消されているはず")
 

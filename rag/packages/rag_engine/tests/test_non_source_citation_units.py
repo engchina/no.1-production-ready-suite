@@ -10,11 +10,13 @@ from typing import Any
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY
 
 from rag_engine.generation import grounded
-from rag_engine.generation.batched_evidence import _slice, reading_units
+from rag_engine.generation.batched_evidence import reading_units
+from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot
 from rag_engine.generation.citation_wire import (
     canonical_generation_draft,
     generation_draft_wire_model,
 )
+from rag_engine.generation.document_inputs import slice_span as _slice
 from rag_engine.models.llm import GroundedItem
 from rag_engine.retrieval.evidence_selection import evidence_spans, record_non_source_ranges
 from tests.test_rag_evidence_recovery import rec
@@ -128,7 +130,7 @@ def test_broken_ranges_fall_back_to_the_current_units() -> None:
 
 
 def test_snapshot_identity_includes_the_declared_ranges() -> None:
-    snapshots = []
+    snapshots: list[EvidenceUnitSnapshot] = []
     for value in (span(XML_TEXT), xml_span()):
         grounded.format_functions([value])
         snapshots.extend(grounded.generation_unit_catalog([value]).snapshots)

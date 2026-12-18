@@ -45,7 +45,7 @@ def test_counts_use_the_retrieved_child_units_of_the_parents_passed_to_the_model
         ContextChildEvidence(record=_record(f"c{i}", "child", "p1"), role="retrieved_anchor", reason="retrieved", retrieval_rank=i)
         for i in range(2)
     )
-    neighbor = ContextChildEvidence(record=_record("n1", "child", "p1"), role="neighbor", reason="neighbor", retrieval_rank=0)
+    neighbor = ContextChildEvidence(record=_record("n1", "child", "p1"), role="neighbor_context", reason="neighbor", retrieval_rank=0)
     tree = (
         ContextParentEvidence(record=parent, role="synthesis_parent", reason="retrieved", children=(*anchors, neighbor)),
         ContextParentEvidence(record=other, role="synthesis_parent", reason="retrieved"),

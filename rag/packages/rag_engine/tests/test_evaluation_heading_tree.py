@@ -13,6 +13,7 @@ import re
 import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -27,7 +28,7 @@ from rag_engine.chunking.headings import layout_section_paths
 RAG_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).parent / "fixtures" / "evaluation_layout_headings.json"
 EVALUATION_SETS = ("multi-hop", "business-support")
-DOCUMENTS: dict[str, list[dict]] = {
+DOCUMENTS: dict[str, list[dict[str, Any]]] = {
     name: document["records"] for name, document in json.loads(FIXTURE.read_text(encoding="utf-8"))["documents"].items()
 }
 
@@ -74,7 +75,7 @@ def _expected_paths(name: str) -> list[tuple[str, ...]]:
     return paths
 
 
-def _navigation_paths(records: list[dict]) -> list[tuple[str, ...]]:
+def _navigation_paths(records: list[dict[str, Any]]) -> list[tuple[str, ...]]:
     """要素の section_path から章節ナビゲーションと同じく、全 prefix を初出の順に並べる。"""
     section_paths = layout_section_paths(records)
     paths: list[tuple[str, ...]] = []

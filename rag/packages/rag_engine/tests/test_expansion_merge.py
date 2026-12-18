@@ -7,12 +7,13 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TypedDict, Unpack
 
 import pytest
 
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
-from rag_engine.generation.answer_models import AnswerRecord
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.retrieval.context_builder import ContextBuildRequest, ContextBundle, build_chunk_context_bundle
 from rag_engine.retrieval.expansion_merge import (
@@ -243,11 +244,19 @@ def test_independent_roots_join_the_expansion_anchors_only_for_the_chat_main_sea
         "search_adb_hybrid_chunks",
         lambda **_: SimpleNamespace(child_chunks=records, all_chunks=[*records, *parents]),
     )
-    monkeypatch.setattr(a, "injected_search_expansions", lambda *, anchors, **_: anchors_seen.append(list(anchors)) or [])
+
+    def expansions(*, anchors: Sequence[str], **_: object) -> list[object]:
+        anchors_seen.append(list(anchors))
+        return []
+
+    monkeypatch.setattr(a, "injected_search_expansions", expansions)
     monkeypatch.setattr(dependencies, "injected_additional_sources", sources)
     monkeypatch.setattr(a, "_stored_chunk_answer_record", lambda record: record)
 
-    def search(**options):
+    class SearchOptions(TypedDict, total=False):
+        independent_anchors: bool
+
+    def search(**options: Unpack[SearchOptions]) -> AnswerContext:
         return a.build_adb_hybrid_answer_context(
             "合成の質問",
             "synthetic-run",

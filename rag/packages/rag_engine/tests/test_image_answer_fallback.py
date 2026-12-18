@@ -7,11 +7,11 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 
 
-def response(*, missing=True, addressed=(), used_image=False):
+def response(*, missing: bool = True, addressed: tuple[str, ...] = (), used_image: bool = False) -> AnswerResponse:
     return AnswerResponse(
         answer_text="図で確認できる内容" if not missing else "本文で支持された部分回答",
         confidence="low" if missing else "high",
@@ -30,7 +30,7 @@ def response(*, missing=True, addressed=(), used_image=False):
     )
 
 
-def setup_images(tmp_path, *, exists=True, provider="enterprise-ai-vision"):
+def setup_images(tmp_path: Path, *, exists: bool = True, provider: str = "enterprise-ai-vision") -> tuple[Settings, AnswerContext, Path]:
     settings = replace(get_settings(environ={}, dotenv_path=None), output_dir=tmp_path, default_answer_llm=provider)
     crop = tmp_path / "abcdef" / "docling" / "visuals" / "picture-1.png"
     if exists:
@@ -43,7 +43,7 @@ def setup_images(tmp_path, *, exists=True, provider="enterprise-ai-vision"):
         source_run_id="abcdef",
         engine="docling",
         engine_label="Docling",
-        page="1",
+        page=1,
         seq_no=1,
         category="Picture",
         text="Image evidence: 詳細は原図を参照",

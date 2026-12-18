@@ -81,6 +81,7 @@ def test_neighbors_separate_read_and_adoption(count: int, expected: int) -> None
 
     def load(**kwargs: object) -> list[AnswerRecord]:
         receipt = context_read_receipt()
+        assert receipt is not None
         receipt.reads.append(
             {
                 "state": "read",

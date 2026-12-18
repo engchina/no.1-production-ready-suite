@@ -9,7 +9,6 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -18,13 +17,15 @@ from pr_backend_core.llm_request_params import reset_dropped_parameters
 from pydantic import ValidationError
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import LlmProviderSettings, get_settings
 from rag_engine.generation.answering import _invalid_structured_output
 from rag_engine.generation.grounded import generation_failure_detail
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import Deadline, bind_deadline
 
-PROVIDER = SimpleNamespace(model="synthetic-model", label="synthetic", reasoning_effort="", base_url="https://stub")
+PROVIDER = LlmProviderSettings(
+    provider_id="stub", region="", project_id="", api_key="", model="synthetic-model", label="synthetic", endpoint="https://stub"
+)
 OUTPUT = TextOutput(text="合成の本文").model_dump_json()
 USAGE = {
     "input_tokens": 7,
