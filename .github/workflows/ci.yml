@@ -802,7 +802,7 @@ jobs:
           lockfile: platform/packages/backend_core/uv.lock
 
       - name: Type check
-        run: uv run mypy src tests
+        run: uv run --locked mypy src tests
 
       # main の push だけが保存する（PR は復元だけ。#1589）。
       - name: Save mypy cache
@@ -870,7 +870,7 @@ jobs:
           lockfile: platform/packages/system_settings_backend/uv.lock
 
       - name: Type check
-        run: uv run mypy src tests
+        run: uv run --locked mypy src tests
 
       # main の push だけが保存する（PR は復元だけ。#1589）。
       - name: Save mypy cache

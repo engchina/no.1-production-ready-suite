@@ -37,6 +37,7 @@ updated: 2026-12-06
 - 共有基盤の `platform/packages/backend_core` と `platform/packages/system_settings_backend` は、各パッケージで `uv run --locked mypy src tests` を実行する。テストも実装と同じ設定で検査する（#6935）。
 - 専用 mypy が一部だけを検査する場所や独立したスクリプトは、変更した Python の配備単位で補助検査も行う（#6893）。`bash .github/scripts/mypy-changes.sh --base origin/main`（全対象は `--all`）。同じ軽量環境で比較元と変更後を strict で検査し、ファイル・該当行の内容・規則・診断文の組ごとに増加を防ぐ。mypy と pytest は rag/backend/uv.lock と同じ版を使い、テストのデコレータを解決する。全サービスの依存は入れないので import-not-found / import-untyped の増加は報告に限る。専用 job の依存環境・判定とは分ける。
 - 検査の版を決める `rag/backend/uv.lock` または補助検査の実装を変更したときは全対象を検査する。軽量環境で必須違反を解消した `CLEAN_PROJECTS` の各領域は毎回検査し、比較元にもあった必須違反を `blocking_existing` として新規の `blocking_added` と別に数える。いずれかが 1 件以上なら失敗する。追加する領域は事前に同じ依存で 2 回、必須違反がないことを確認する（#6928）。
+- `rag/services/preprocess/` の `excel_to_jsonl`、`office_to_pdf`、`word_to_jsonl` も既存の必須違反まで毎回検査する（#6935）。
 - `terraform/scripts/tests` は親の `verify_stack_contract` を直接読み込む。検査用に両方を `terraform/scripts` にまとめ、スクリプトとテストを同じ import 経路で毎回確認する（#6933）。
 - 型診断の一括検証では上記に `--all --report tmp/mypy-report.json` を付ける（#6917、保存先の親は先に作り、毎回新しいファイル名を指定する）。比較元のコミット、Python・mypy・pytest の版、配備単位・規則ごとの変更前、解消、新規、変更後を記録する。診断の本文やソースは保存しない。新規のうち失敗に数えるのは `blocking_added`。依存を揃えた専用環境の診断数とは合算しない。
 - root の `scripts/` と `.github/` は `Suite / Scripts` が検査する（shellcheck・`scripts/tests/`・workflow の actionlint・zizmor。zizmor の設定と除外の理由は `.github/zizmor.yml`）。
