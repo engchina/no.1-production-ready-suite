@@ -50,6 +50,7 @@ export const AUTH_MESSAGES = {
   sidebarRoles: "ロール: {roles}",
   /** 複数のロールの表示名の区切り。 */
   sidebarRoleSeparator: "、",
+  /** @deprecated 既存のメッセージ設定との互換用。サイドバーには表示しない（#6901）。 */
   sidebarDebugMode: "ログイン省略",
 };
 

@@ -732,7 +732,7 @@ async function mockDeepSecTargetObjects(page: Page) {
   );
 }
 
-test("ローカル DEBUG はログインせず SYSTEM_ADMIN として入り、状態を明示する", async ({ page }) => {
+test("ローカル DEBUG はログインせず SYSTEM_ADMIN として入り、アカウント欄には利用者名とロールを表示する（#6901）", { tag: "@responsive" }, async ({ page }) => {
   await mockDatabaseGateReady(page);
   await page.unroute("**/api/auth/me");
   await page.route("**/api/auth/me", (route) =>
@@ -751,25 +751,14 @@ test("ローカル DEBUG はログインせず SYSTEM_ADMIN として入り、�
   const sidebar = await openSidebarNav(page);
   await expect(page).toHaveURL(/\/settings\/appearance$/);
   await expect(page.getByRole("heading", { name: "システムにログイン" })).toHaveCount(0);
-  await expect(
-    sidebar.getByRole("status", {
-      name: "ログイン省略",
-    })
-  ).toBeVisible();
-  const debugColors = await sidebar
-    .getByRole("status", { name: "ログイン省略" })
-    .evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { backgroundColor: style.backgroundColor, color: style.color };
-    });
-  // 共有 Sidebar は常時暗い面(data-surface="inverted" → color-scheme: dark。#6239)なので、
-  // warning トークンはダーク値に解決される。
-  // --color-warning-subtle = light-dark(amber-200, amber-900 #3a2e13)
-  // --color-warning-fg     = light-dark(amber-700, amber-300 #f4c95d)
-  // (packages/ui/src/styles/tokens/colors.css, palette.css)
-  expect(debugColors).toEqual({ backgroundColor: "rgb(58, 46, 19)", color: "rgb(244, 201, 93)" });
+  await expect(sidebar.getByTestId("sidebar-account").getByText("ローカル DEBUG 管理者")).toBeVisible();
+  await expect(sidebar.getByTestId("sidebar-account").getByText("システム管理者", { exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("status", { name: "ログイン省略" })).toHaveCount(0);
+  await expect(sidebar.getByText("ログイン省略")).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "パスワード変更" })).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "ログアウト" })).toHaveCount(0);
+  await sidebar.getByTestId("sidebar-account").click();
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["アカウント"]);
   const viewport = await page.evaluate(() => ({
     clientWidth: document.documentElement.clientWidth,
     scrollWidth: document.documentElement.scrollWidth,
@@ -915,6 +904,7 @@ test("構成管理者はアカウントの欄のメニューからログアウ�
   await expect(sidebar.getByRole("button", { name: "ログアウト" })).toHaveCount(0);
   const accountMenuButton = sidebar.getByTestId("sidebar-account");
   await expect(accountMenuButton).toHaveAttribute("aria-haspopup", "menu");
+  await expect(sidebar.getByRole("status", { name: "ログイン省略" })).toHaveCount(0);
   expect((await accountMenuButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await accountMenuButton.click();
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["アカウント", "ログアウト"]);

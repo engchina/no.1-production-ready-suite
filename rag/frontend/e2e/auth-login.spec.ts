@@ -497,6 +497,7 @@ for (const theme of ["light", "dark"] as const) {
     const sidebar = await openSidebarNav(page);
     await expect(sidebar.getByText("system_admin", { exact: true })).toBeVisible();
     await expect(sidebar.getByText("システム管理者", { exact: true })).toBeVisible();
+    await expect(sidebar.getByRole("status", { name: "ログイン省略" })).toHaveCount(0);
     // ロールの code（SYSTEM_ADMIN）は出さない。
     await expect(sidebar.getByText(/SYSTEM_ADMIN/)).toHaveCount(0);
     const short = await measureAccountFooter(page);
@@ -553,7 +554,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("ローカル DEBUG はログインせずに全画面を使え、アカウント欄にログイン省略を示す（#307）", async ({ page }) => {
+test("ローカル DEBUG はログインせずに全画面を使え、アカウント欄には利用者名とロールを表示する（#6901）", { tag: "@responsive" }, async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       json: apiEnvelope({
@@ -578,9 +579,10 @@ test("ローカル DEBUG はログインせずに全画面を使え、アカウ�
   await page.goto("/");
   await expect(page).toHaveURL(/\/chat$/);
   const sidebar = await openSidebarNav(page);
-  // NL2SQL と同じく、利用者名とログイン省略の表示を出し、パスワード変更・ログアウトは出さない。
   await expect(sidebar.getByText("ローカル利用者")).toBeVisible();
-  await expect(sidebar.getByRole("status", { name: "ログイン省略" })).toBeVisible();
+  await expect(sidebar.getByTestId("sidebar-account").getByText("システム管理者", { exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("status", { name: "ログイン省略" })).toHaveCount(0);
+  await expect(sidebar.getByText("ログイン省略")).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "ログアウト" })).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "パスワード変更" })).toHaveCount(0);
   // メニューは「アカウント」だけ（#4724）。
