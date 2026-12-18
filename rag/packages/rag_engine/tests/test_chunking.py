@@ -2633,7 +2633,7 @@ def test_metadata_coordinates_are_rounded_without_touching_other_numbers() -> No
     """座標だけを小数1桁にする。ページ番号や順序、入力の辞書は変えない。"""
     from rag_engine.chunking.metadata import _rounded_coordinates
 
-    source = [
+    source: list[dict[str, Any]] = [
         {
             "page": 3,
             "boxes": [

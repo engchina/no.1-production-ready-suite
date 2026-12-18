@@ -1,7 +1,7 @@
 """直接記載を送達原文から構成し、導出の公開門とは役割を分ける。"""
 
 from copy import deepcopy
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -17,7 +17,7 @@ class _Payload(TypedDict):
     confidence: str
 
 
-def case(text: str = "項目Aは12です。"):
+def case(text: str = "項目Aは12です。") -> tuple[dict[str, Any], type[BaseModel], SentUnitCatalog, EvidenceUnitSnapshot]:
     span = {"label": "E1", "evidence_id": "source-a", "source_id": "s-a", "source": "synthetic.txt", "text": text}
     snapshot = EvidenceUnitSnapshot.create(span, [(0, len(text))], "explicit_units_v5")
     catalog = SentUnitCatalog([snapshot])

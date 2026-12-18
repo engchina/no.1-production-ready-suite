@@ -5,7 +5,9 @@
 
 from typing import Never, TypedDict, Unpack
 
-from rag_engine.config import get_settings
+from pydantic import BaseModel
+
+from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, GroundedAnswer
@@ -81,9 +83,11 @@ class _Model:
     def __init__(self, draft: dict[str, object], audit: dict[str, object]):
         self.draft, self.audit = draft, audit
 
-    def __call__(self, system, prompt, settings, schema, **options):
+    def __call__(self, system: str, prompt: str, settings: Settings, schema: type[BaseModel], **options: object) -> BaseModel:
         if getattr(schema, "_uses_full_answer", False) or issubclass(schema, generation_draft_wire_model()):
-            return generated_fixture(schema, prompt, self.draft)
+            draft = generated_fixture(schema, prompt, self.draft)
+            assert isinstance(draft, BaseModel)
+            return draft
         return schema.model_validate(self.audit)
 
 

@@ -3,9 +3,10 @@
 import importlib.util
 import os
 import unittest
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 from unittest.mock import patch
 
 from rag_engine.adapters.parsers.base import AnalysisContext
@@ -711,7 +712,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual(docling_table_cells({"data": {"table_cells": []}}), None)
 
 
-def _item(text: str, label: str, page: int, bbox: list[int]) -> dict:
+def _item(text: str, label: str, page: int, bbox: Sequence[float]) -> dict[str, Any]:
     left, top, right, bottom = bbox
     return {
         "text": text,
@@ -725,11 +726,11 @@ def _item(text: str, label: str, page: int, bbox: list[int]) -> dict:
     }
 
 
-def _body_text(index: int, text: str, bbox: list[int]) -> dict:
+def _body_text(index: int, text: str, bbox: list[int]) -> dict[str, Any]:
     return {**_item(text, "text", 1, bbox), "self_ref": f"#/texts/{index}", "parent": {"$ref": "#/body"}}
 
 
-def _linked_item(text: str, self_ref: str, parent_ref: str, bbox: list[int]) -> dict:
+def _linked_item(text: str, self_ref: str, parent_ref: str, bbox: Sequence[float]) -> dict[str, Any]:
     return {
         **_item(text, "text", 1, bbox),
         "self_ref": self_ref,
@@ -738,7 +739,7 @@ def _linked_item(text: str, self_ref: str, parent_ref: str, bbox: list[int]) -> 
     }
 
 
-def _picture(self_ref: str, bbox: list[int], child_refs: list[str]) -> dict:
+def _picture(self_ref: str, bbox: list[int], child_refs: list[str]) -> dict[str, Any]:
     return {
         **_linked_item("", self_ref, "#/body", bbox),
         "label": "picture",
@@ -869,7 +870,7 @@ def _pdf_with_image(path: Path, image_box: tuple[float, float, float, float]) ->
     return path
 
 
-def _picture_page_payload(picture_box: list[int], texts: list[tuple[str, str, list[int]]]) -> dict:
+def _picture_page_payload(picture_box: list[int], texts: list[tuple[str, str, list[int]]]) -> dict[str, Any]:
     return {
         "texts": [
             {**_item(text, label, 1, bbox), "self_ref": f"#/texts/{index}", "parent": {"$ref": "#/body"}, "children": []}

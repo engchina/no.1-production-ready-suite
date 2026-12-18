@@ -11,7 +11,7 @@ from rag_engine.generation.citation_wire import (
     canonical_generation_draft,
     generation_draft_wire_model,
 )
-from rag_engine.models.llm import GroundedCitation, GroundedItem
+from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
 from tests.citation_unit_support import selected_answer_payload
 
 LONG = "対象を選択します。" * 30 + "\n" + "結果を保存します。" * 30
@@ -73,7 +73,6 @@ def run_round(spans: list[dict[str, Any]], prompt: str, parse: Any = None) -> gr
         provider_id=None,
         parse_text=parse or fake,
         parse_images=lambda *_a, **_kw: pytest.fail("画像は不要"),
-        audit_mode="none",
     )
 
 
@@ -82,9 +81,9 @@ def test_one_frozen_view_supplies_the_numbered_prompt_and_original_extraction(mo
     actual_units = grounded.citation_units
     calls = []
 
-    def units(text: str, **kwargs: bool) -> list[tuple[int, int]]:
+    def units(text: str, *, contract_version: str = grounded.CITATION_UNIT_CONTRACT, image_text: bool = False) -> list[tuple[int, int]]:
         calls.append(text)
-        return actual_units(text, **kwargs)
+        return actual_units(text, contract_version=contract_version, image_text=image_text)
 
     monkeypatch.setattr(grounded, "citation_units", units)
     prompt = grounded.format_functions([evidence])
@@ -107,9 +106,11 @@ def test_one_frozen_view_supplies_the_numbered_prompt_and_original_extraction(mo
 def test_wire_conversion_preserves_private_raw_but_does_not_invent_missing_raw() -> None:
     value = generation_draft_wire_model().model_validate(wire_value())
     assert canonical_generation_draft(value)._provider_output_text is None
-    value._provider_output_text = "{  合成の原始応答  }"
+    raw = "{  合成の原始応答  }"
+    assert isinstance(value, GroundedDraft)
+    value._provider_output_text = raw
     canonical = canonical_generation_draft(value)
-    assert canonical._provider_output_text == value._provider_output_text
+    assert canonical._provider_output_text == raw
     assert "合成の原始応答" not in canonical.model_dump_json()
 
 
@@ -125,7 +126,7 @@ def test_wire_conversion_preserves_private_raw_but_does_not_invent_missing_raw()
     ],
     ids=["long", "short", "width", "marker", "non_source", "background"],
 )
-def test_evidence_text_lower_bound_never_exceeds_the_rendered_block(fields):
+def test_evidence_text_lower_bound_never_exceeds_the_rendered_block(fields: dict[str, Any]) -> None:
     """字数の下限は実際の根拠ブロックより大きくならない（#4993。超過の確定にだけ使う）。"""
     values = grounded.tag_spans([{**span(1), **fields}, span(2, "結果を確認します。")])
     rendered = len(grounded.evidence_block_text(values))
@@ -135,7 +136,12 @@ def test_evidence_text_lower_bound_never_exceeds_the_rendered_block(fields):
 def test_evidence_text_lower_bound_stops_once_the_limit_is_exceeded(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     original = grounded.span_citation_units
-    monkeypatch.setattr(grounded, "span_citation_units", lambda value: calls.append(value) or original(value))
+
+    def track(value: dict[str, Any]) -> list[tuple[int, int]]:
+        calls.append(value)
+        return original(value)
+
+    monkeypatch.setattr(grounded, "span_citation_units", track)
     values = [span(index) for index in range(50)]
     assert grounded.evidence_text_lower_bound(values, 100) > 100
     assert len(calls) == 1

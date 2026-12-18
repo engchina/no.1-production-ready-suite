@@ -1,7 +1,7 @@
 """整数行範囲の生成契約と、文字列範囲の履歴を分離する合成回帰。"""
 
 from copy import deepcopy
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
@@ -79,7 +79,7 @@ def test_factory_preserves_other_fields_and_constraints() -> None:
             "answer_parts",
         }:
             assert wire.model_fields[key].asdict() == field.asdict()
-    item_model = wire.model_fields["items"].annotation.__args__[0]
+    item_model = get_args(wire.model_fields["items"].annotation)[0]
     for key, field in GroundedItem.model_fields.items():
         if key not in {"citations", "text"}:
             assert item_model.model_fields[key].asdict() == field.asdict()
@@ -163,7 +163,11 @@ def test_bad_ranges_do_not_discard_other_citations_or_body() -> None:
     draft = canonical_generation_draft(generation_draft_wire_model().model_validate(raw))
     item = draft.items[0]
     assert item.text == raw["items"][0]["text"] and len(item.citations) == 3
-    results = [bind_wire_range(*citation._wire_range, unit_count=3, numbered=True) for citation in item.citations]
+    ranges = [citation._wire_range for citation in item.citations]
+    results = []
+    for bounds in ranges:
+        assert bounds is not None
+        results.append(bind_wire_range(*bounds, unit_count=3, numbered=True))
     assert [result.reason_code for result in results] == ["citation_range_out_of_bounds", None, "citation_range_invalid"]
     assert item.citations[1].evidence_id == "E2" and item.citations[1].lines == "1"
 
@@ -291,7 +295,11 @@ def test_out_of_bounds_ranges_on_an_unnumbered_block_keep_other_citations_and_bo
     item = draft.items[0]
     assert item.text == raw["items"][0]["text"] and draft.summary == raw["summary"]
     assert [citation.lines for citation in item.citations] == ["3", "3-5", ""]
-    results = [bind_wire_range(*citation._wire_range, unit_count=1, numbered=False) for citation in item.citations]
+    ranges = [citation._wire_range for citation in item.citations]
+    results = []
+    for bounds in ranges:
+        assert bounds is not None
+        results.append(bind_wire_range(*bounds, unit_count=1, numbered=False))
     assert [(result.reason_code, result.whole_text) for result in results] == [
         ("citation_range_out_of_bounds", False),
         ("citation_range_out_of_bounds", False),

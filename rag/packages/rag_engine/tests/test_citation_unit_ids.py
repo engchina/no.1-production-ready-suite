@@ -58,7 +58,9 @@ def test_schema_has_only_units_that_were_sent_and_rejects_free_ranges() -> None:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     model = catalog.selection_model()
-    assert model.model_validate({"unit_ids": [original.unit_labels[0]]}).unit_ids == [original.unit_labels[0]]
+    selection = model.model_validate({"unit_ids": [original.unit_labels[0]]})
+    assert hasattr(selection, "unit_ids")
+    assert selection.unit_ids == [original.unit_labels[0]]
     value: Mapping[str, object]
     for value in (
         {"unit_ids": ["unknown"]},

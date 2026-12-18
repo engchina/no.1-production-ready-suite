@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -141,10 +141,18 @@ def _ids(context: AnswerContext) -> list[str]:
     return [record.chunk_uid for record in context.records]
 
 
-def _build(stub: Sections, ranked, active, *, expansions=(), section_fill=True, neighbors=1):
+def _build(
+    stub: Sections,
+    ranked: Sequence[AnswerRecord],
+    active: Sequence[AnswerRecord],
+    *,
+    expansions: Sequence[AnswerRecord] = (),
+    section_fill: bool = True,
+    neighbors: int = 1,
+) -> tuple[AnswerContext, Observation, list[dict[str, Any]]]:
     calls: list[dict[str, Any]] = []
 
-    def load(**kwargs):
+    def load(**kwargs: Any) -> list[StoredChunk]:
         calls.append(kwargs)
         return []
 
@@ -466,7 +474,7 @@ def test_context_references_start_from_section_and_context_read_chunks() -> None
     calls: list[dict[str, Any]] = []
     target = _stored("R1", 1, "R")
 
-    def references(*, seeds, present, **_):
+    def references(*, seeds: Mapping[str, str], present: Sequence[str], **_: object) -> list[StoredChunk]:
         calls.append({"seeds": dict(seeds), "present": list(present)})
         return [target]
 
