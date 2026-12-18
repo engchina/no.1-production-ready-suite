@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,12 +49,12 @@ class VisionCheckpoints:
         self.discovery_complete = False
         self.current: dict[str, str | int] | None = None
 
-    def register(self, records, state="pending") -> None:
+    def register(self, records: Iterable[LayoutRecord], state: str = "pending") -> None:
         """検出済み対象を登録する。TableはPicture処理後に追加検出される。"""
         for record in records:
             self.entries[record.id] = {"page": record.page, "kind": record.category, "state": state, "reused": False}
 
-    def update(self, record=None, state=None, *, reused=False) -> None:
+    def update(self, record: LayoutRecord | None = None, state: str | None = None, *, reused: bool = False) -> None:
         """状態をatomic保存する。完了は応答・結果の永続化後にのみ通知する。"""
         if record is not None:
             self.current = {"record_id": record.id, "page": record.page, "kind": record.category}

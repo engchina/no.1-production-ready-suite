@@ -15,7 +15,7 @@ import re
 import shutil
 import unicodedata
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -360,7 +360,7 @@ def _delete_approved_faq_records_locked(
 
 
 @contextlib.contextmanager
-def _approved_faq_write_lock(path: str | Path):
+def _approved_faq_write_lock(path: str | Path) -> Iterator[None]:
     """FAQ JSON の「読込 → 変更 → 保存」を、スレッド間・プロセス間で直列化します。
 
     ロックなしでは、同時操作が同じ内容を読み込み、後から保存した側が先の更新を消します。

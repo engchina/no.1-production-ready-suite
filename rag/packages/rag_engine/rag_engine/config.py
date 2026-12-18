@@ -383,7 +383,7 @@ class Settings:
         return get_llm_provider(self, self.default_vision_llm).model
 
 
-def get_settings(*, environ: Mapping[str, str] | None = None, dotenv_path: str | Path | None = ".env", **overrides) -> Settings:
+def get_settings(*, environ: Mapping[str, str] | None = None, dotenv_path: str | Path | None = ".env", **overrides: Any) -> Settings:
     """設定 snapshot を構築する。明示値 > 環境変数 > .env の順。
 
     environ と dotenv_path=None で外部環境を読み込まずに利用できる。

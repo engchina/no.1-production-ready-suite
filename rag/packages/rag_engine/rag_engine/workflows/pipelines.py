@@ -1,5 +1,6 @@
 """個別サービスを同期で組み合わせる ingestion / query pipeline。"""
 
+from collections.abc import Callable
 from dataclasses import replace
 from time import monotonic
 
@@ -22,7 +23,7 @@ from rag_engine.ports import Chunker, Generator, Indexer, Parser, QueryPlanner, 
 from rag_engine.retrieval.service import RetrievalService
 
 
-def _stage(name, trace, operation):
+def _stage[T](name: str, trace: list[TraceStep], operation: Callable[[], T]) -> T:
     start = monotonic()
     try:
         result = operation()
@@ -44,7 +45,7 @@ class IngestionPipeline:
         if not collection.strip():
             raise ValueError("collection must not be empty")
         checked_config = (config or ChunkingConfig()).validate()
-        trace = []
+        trace: list[TraceStep] = []
         document = _stage("parse", trace, lambda: self.parser.parse(request))
         batch = _stage("chunk", trace, lambda: self.chunker.chunk(ChunkRequest(document, checked_config)))
         return _stage("index", trace, lambda: self.indexer.index(IndexRequest(batch, collection)))
@@ -63,8 +64,9 @@ class QueryPipeline:
     def run(self, request: SearchRequest) -> AnswerResult:
         """工程付きの回答を返す。空検索時は生成を skipped として記録する。"""
         request.validate()
-        trace = []
-        planned = _stage("plan", trace, lambda: self.planner.plan(request)) if self.planner else request
+        trace: list[TraceStep] = []
+        planner = self.planner
+        planned = _stage("plan", trace, lambda: planner.plan(request)) if planner else request
         found = _stage("retrieve", trace, lambda: self.retriever.retrieve(planned))
         trace.extend(found.trace)
         answer = _stage("generate", trace, lambda: self.generator.generate(GenerationRequest(request.question, found.evidence)))

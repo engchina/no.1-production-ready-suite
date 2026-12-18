@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from typing import Self, overload
 
 from rag_engine.config import Settings
 from rag_engine.dependencies import AnswerDependencies
@@ -69,10 +70,10 @@ class OracleApplication:
         """このインスタンスのモデル資源を解放する。"""
         self.runtime.close()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
 
@@ -97,7 +98,13 @@ def create_oracle_application(
     workspace = Path(workspace).resolve()
     settings = settings or get_settings(environ={}, dotenv_path=None, domain_keywords_override=())
 
-    def path(value):
+    @overload
+    def path(value: Path) -> Path: ...
+
+    @overload
+    def path(value: None) -> None: ...
+
+    def path(value: Path | None) -> Path | None:
         if value is None:
             return None
         value = Path(value)

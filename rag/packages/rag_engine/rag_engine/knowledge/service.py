@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from rag_engine.knowledge import approved_faq as faq
-from rag_engine.knowledge.domain_keywords import load_domain_keywords, save_domain_keywords
+from rag_engine.knowledge.domain_keywords import DomainKeywordSaveResult, load_domain_keywords, save_domain_keywords
 from rag_engine.resources.runtime import Runtime
 
 
@@ -34,7 +34,7 @@ class KnowledgeService:
         with self.runtime.activate():
             return faq.delete_approved_faq_records(self._faq_path(), selectors)
 
-    def suggest(self, question: str, **options) -> list[faq.ApprovedFaqSuggestion]:
+    def suggest(self, question: str, **options: Any) -> list[faq.ApprovedFaqSuggestion]:
         """このアプリの FAQ のみを候補にし、任意の分類・semantic index を適用する。"""
         with self.runtime.activate():
             return faq.suggest_approved_faq_questions(question, self.list_faq(), **options)
@@ -48,6 +48,6 @@ class KnowledgeService:
         """このアプリの作業領域にある用語を読む。"""
         return load_domain_keywords(self.runtime.paths.output)
 
-    def save_keywords(self, values):
+    def save_keywords(self, values: Sequence[str]) -> DomainKeywordSaveResult:
         """このアプリの用語を保存する。"""
         return save_domain_keywords(self.runtime.paths.output, values)

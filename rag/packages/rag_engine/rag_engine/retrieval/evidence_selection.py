@@ -888,7 +888,7 @@ def _local_child_path(child: Any, preceding: str) -> tuple[str, ...]:
 
     path = tuple((getattr(child, "metadata", {}) or {}).get("section_path", []))
 
-    def compact(value):
+    def compact(value: str) -> str:
         return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
 
     selected = None

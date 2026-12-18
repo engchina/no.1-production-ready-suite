@@ -509,7 +509,7 @@ def _wait_before_retry(exc: Exception, retry: int, *, initial_wait_seconds: floa
 
 
 def _parse_with_retry[StructuredOutputT: BaseModel](
-    operation,
+    operation: Callable[[], StructuredOutputT],
     label: str,
     settings: Settings,
 ) -> StructuredOutputT:
@@ -1908,7 +1908,7 @@ def _response_output_text(response: Any) -> str:
     )
 
 
-def _iter_response_content(response: Any):
+def _iter_response_content(response: Any) -> Iterator[Any]:
     for output in _value(response, "output", []) or []:
         yield from _value(output, "content", []) or []
 

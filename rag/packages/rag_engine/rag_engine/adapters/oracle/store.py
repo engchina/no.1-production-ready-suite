@@ -13,7 +13,10 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from rag_engine.adapters.oracle.connection import AdbSettings
 
 from rag_engine.adapters.oci import (
     EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,
@@ -2948,11 +2951,11 @@ def _short_error(exc: Exception) -> str:
     return text[0] if text else exc.__class__.__name__
 
 
-def _connection_settings(settings: Settings):
+def _connection_settings(settings: Settings) -> AdbSettings:
     """SDK は明示した接続設定だけを使い、互換直接呼び出しは旧設定読込を維持する。"""
     from rag_engine.resources.runtime import current_runtime
 
-    configured = getattr(settings, "adb_settings", None)
+    configured: AdbSettings | None = getattr(settings, "adb_settings", None)
     if configured is not None:
         return configured
     if current_runtime() is not None:
