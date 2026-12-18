@@ -6,6 +6,8 @@ No.1 Production Ready Suite（`platform/`・`rag/`・`nl2sql/`・`agent/`）が�
 
 3 製品は 1 台の Compute にまとめて配備し、platform の共通基盤と多くの依存を共有するため、通知は製品ごとに分けずにこの 1 つのファイルに置き、表の「場所」の列で製品・lockfile を示します。
 
+補助型検査（#6917）では既存の開発依存である mypy と pytest を rag/backend/uv.lock の版で使用します。製品の実行時依存には追加しません。
+
 共有グラフ画布（#4018）は、RAG／NL2SQL が既に使用している `@xyflow/react` 12.12.0（MIT）を、platform UI の任意の peer dependency として使用します。図を使う製品は `@production-ready/ui/graph` を読み込み、配布物のライセンス原文と React Flow の帰属表示を保持します。グラフを使わない製品への必須依存にはしません。
 
 図の探索の画布（#5922）は、`cytoscape` 3.34.4（MIT）と、力の配置の拡張 `cytoscape-fcose` 2.2.0（MIT）・その依存 `cose-base` 2.2.0 / `layout-base` 2.0.1（MIT）を、platform UI の任意の peer dependency として使用します（npm の配布 metadata と各 package の LICENSE で確認）。探索の図を使う製品は `@production-ready/ui/graph-explorer` を読み込み、成果物の `licenses/javascript.md` にライセンス原文を出します。新たな copyleft の部品は追加していません。

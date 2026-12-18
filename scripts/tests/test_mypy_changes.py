@@ -105,3 +105,16 @@ class TypeChanges(unittest.TestCase):
                 result["projects"]["pkg"]["rules"]["added"],
                 {"assignment": 2, "import-untyped": 1},
             )
+
+    def test_clean_project_accepts_only_blank_output_without_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run") as run:
+            folder = Path(tmp)
+            files = {Path("sample.py")}
+            run.return_value = subprocess.CompletedProcess([], 0, b"\n")
+            self.assertEqual(check(folder, files), Counter())
+            run.return_value = subprocess.CompletedProcess([], 1, b"\n")
+            with self.assertRaises(RuntimeError):
+                check(folder, files)
+            run.return_value = subprocess.CompletedProcess([], 0, b"not-json\n")
+            with self.assertRaises(json.JSONDecodeError):
+                check(folder, files)

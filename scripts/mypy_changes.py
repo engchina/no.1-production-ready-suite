@@ -64,6 +64,8 @@ def check(folder: Path, files: set[Path]) -> Counter[Diagnostic]:
     )
     sources: dict[Path, list[bytes]] = {}
     for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
         entry = json.loads(line)
         if entry["severity"] != "error":
             continue
@@ -159,6 +161,7 @@ def inspect(base: str, full: bool, report: Path | None = None) -> int:
             "base": base,
             "python": sys.version.split()[0],
             "mypy": version("mypy"),
+            "pytest": version("pytest"),
             "all": full,
             "blocking_added": failed,
             "projects": summaries,
