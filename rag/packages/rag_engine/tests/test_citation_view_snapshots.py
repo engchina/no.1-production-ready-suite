@@ -89,7 +89,9 @@ def test_one_frozen_view_supplies_the_numbered_prompt_and_original_extraction(mo
     monkeypatch.setattr(grounded, "citation_units", units)
     prompt = grounded.format_functions([evidence])
     assert calls == [LONG]
-    view = grounded._CITATION_VIEWS.get()[id(evidence)][1]
+    snapshots = grounded._CITATION_VIEWS.get()
+    assert snapshots is not None
+    view = snapshots[id(evidence)][1]
     assert view.rendered in prompt
     with pytest.raises(FrozenInstanceError):
         view.text = "別の版"  # type: ignore[misc]

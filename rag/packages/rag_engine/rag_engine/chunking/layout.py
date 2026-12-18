@@ -34,7 +34,9 @@ from rag_engine.chunking.records import (
     _record_visual_role,
     _relative_position,
     _table_structure,
-    _visual_group_key,
+)
+from rag_engine.chunking.records import (
+    _visual_group_key as _visual_group_key,
 )
 from rag_engine.parsing.decorative_pictures import DECORATIVE_VISUAL_ROLE, INLINE_ICON_VISUAL_ROLE
 from rag_engine.parsing.picture_text import picture_ocr_text_label

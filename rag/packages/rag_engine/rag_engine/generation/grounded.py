@@ -25,7 +25,7 @@ from time import monotonic
 from types import SimpleNamespace
 from typing import Any
 
-from pr_backend_core.observability.model_purpose import call_with_model_purpose
+from pr_backend_core.observability.model_purpose import call_with_model_purpose as call_with_model_purpose
 from pydantic import BaseModel, ValidationError
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY, TextRanges, load_ranges, source_pieces
 
@@ -36,7 +36,8 @@ from rag_engine.generation.answer_envelope import (
     SettledConfirmations,
     settle_confirmation_items,
 )
-from rag_engine.generation.answer_labels import LEGACY_UNVERIFIED_SECTION, answer_labels
+from rag_engine.generation.answer_labels import LEGACY_UNVERIFIED_SECTION
+from rag_engine.generation.answer_labels import answer_labels as answer_labels
 from rag_engine.generation.answer_models import (
     ANSWER_USE_CONFIRMED,
     ANSWER_USE_REFERENCE,
@@ -253,11 +254,11 @@ def final_answer_model(question: str, *, guided: bool, unit_catalog: SentUnitCat
 # ---- 原文へのタグ付け -------------------------------------------------------
 
 
-def _image_generated(span: dict) -> bool:
+def _image_generated(span: dict[str, Any]) -> bool:
     return bool(span.get("origin") == "image_extraction" or content_labels().generated.search(span["text"]))
 
 
-def function_key(span: dict) -> tuple[str, ...]:
+def function_key(span: dict[str, Any]) -> tuple[str, ...]:
     """文書・版と機能見出しで根拠を分ける。
 
     機能は、`X-(n)` 形式の機能ラベルが 1 つに決まればそれ、なければ chunking と同じ機能ユニット
@@ -283,9 +284,9 @@ def function_key(span: dict) -> tuple[str, ...]:
 # 機能ラベルの形（「統計-(3)年次調査根拠データ作成」）。`operation_labels` と同じ判定。
 
 
-def tag_spans(spans: Sequence[dict]) -> list[dict]:
+def tag_spans(spans: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """入力を変更せず、形から分かる印（画像由来）と機能キーを付けた写しを返す。"""
-    tagged: list[dict] = []
+    tagged: list[dict[str, Any]] = []
     for span in spans:
         tags = ["image_generated"] if not span.get("document_background_only") and _image_generated(span) else []
         tagged.append({**span, "tags": tags, "function": function_key(span), "label": f"E{len(tagged) + 1}"})
@@ -319,7 +320,7 @@ def _function_label_key(label: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", label))
 
 
-def _unify_prefixed_function_labels(tagged: list[dict]) -> None:
+def _unify_prefixed_function_labels(tagged: list[dict[str, Any]]) -> None:
     """同じ文書で、資料名つきの機能ラベルを、それが後方一致する画面名だけのラベルへ寄せる（その場で更新）。
 
     `function_key()` は柱（`X-(n)` 形式）を採るかどうかで同じ画面に `Bシステム管理-(2)帳票印字設定` と
@@ -330,7 +331,7 @@ def _unify_prefixed_function_labels(tagged: list[dict]) -> None:
     寄せるのは、短い方が番号付きの見出しで始まる 4 文字以上のラベルで、長い方がそれで終わる場合だけ。同じ
     文書の中だけで比べ、同じ機能の範囲を広げる方向にしか変えない（解析した見出しで範囲を狭めない）。
     """
-    by_document: dict[tuple, set[str]] = {}
+    by_document: dict[tuple[str, ...], set[str]] = {}
     for span in tagged:
         by_document.setdefault(tuple(span["function"][:-1]), set()).add(span["function"][-1])
     for document, labels in by_document.items():
@@ -349,7 +350,7 @@ def _unify_prefixed_function_labels(tagged: list[dict]) -> None:
                 span["function"] = (*document, mapping[span["function"][-1]])
 
 
-def _document_key(span: dict) -> tuple[str, ...]:
+def _document_key(span: dict[str, Any]) -> tuple[str, ...]:
     return tuple(str(v) for v in span.get("document_scope") or [span.get("source", "")])
 
 
@@ -684,7 +685,7 @@ def _scope_decisions(plan: Any, label: str) -> list[Any]:
     return list(unique.values())
 
 
-def _attachment_label(label: str, spans: Sequence[dict]) -> bool:
+def _attachment_label(label: str, spans: Sequence[dict[str, Any]]) -> bool:
     """会話の添付から選んだ根拠の表示 ID か（利用者が明示した入力。#3228）。
 
     添付は質問の対象そのもの（利用者が答えに使うよう渡した表・文書）なので、資料の別の操作を混ぜないための
@@ -698,7 +699,7 @@ def _attachment_label(label: str, spans: Sequence[dict]) -> bool:
 _MISSING_REQUEST_PLAN = "説明に使う要求ごとの根拠計画がありません。"
 
 
-def _unknown_plan_label_errors(draft: GroundedDraft, spans: Sequence[dict]) -> list[str]:
+def _unknown_plan_label_errors(draft: GroundedDraft, spans: Sequence[dict[str, Any]]) -> list[str]:
     """計画の evidence_ids のうち、送った根拠のどれにも当たらない label の指摘（業務ガイドの要件 ID を書いたなど。#3825）。
 
     照合を足しても直らないので、照合の件数ではなく根拠の ID でないことを示す。別の ID へは付け替えない。
@@ -715,7 +716,7 @@ def _unknown_plan_label_errors(draft: GroundedDraft, spans: Sequence[dict]) -> l
     )
 
 
-def _request_plan_errors(draft: GroundedDraft, spans: Sequence[dict], *, unknown_labels: bool = True) -> list[str]:
+def _request_plan_errors(draft: GroundedDraft, spans: Sequence[dict[str, Any]], *, unknown_labels: bool = True) -> list[str]:
     """計画と説明の構造の不整合を列挙する。旧形式の応答は追加の欄を要求しない。
 
     ``spans`` は送った根拠。``unknown_labels`` が偽なら、根拠でない label の指摘（``_unknown_plan_label_errors``）を
@@ -739,7 +740,7 @@ def _request_plan_errors(draft: GroundedDraft, spans: Sequence[dict], *, unknown
     return list(dict.fromkeys(errors))
 
 
-def _scope_range_text(link: RequestLinkRange, spans: Sequence[dict], *, numbered: bool | None = None) -> str:
+def _scope_range_text(link: RequestLinkRange, spans: Sequence[dict[str, Any]], *, numbered: bool | None = None) -> str:
     """指定した番号の範囲の連続した原文。根拠が 1 つに決まらない・範囲が無効なら空文字（推測で切り詰めない）。
 
     ``numbered`` はモデルに番号を示した根拠か（計画だけの入力は常に番号付き。None は生成の根拠ブロックの表示に従う）。
@@ -772,7 +773,7 @@ def _item_request_plans(item: GroundedItem, draft: GroundedDraft) -> list[Reques
     return plans
 
 
-def plan_rows_from_citations(draft: GroundedDraft, spans: Sequence[dict]) -> tuple[GroundedDraft, list[str]]:
+def plan_rows_from_citations(draft: GroundedDraft, spans: Sequence[dict[str, Any]]) -> tuple[GroundedDraft, list[str]]:
     """同じ出力の計画に行が無く説明が引いた根拠を、direct の行で足す。戻り値は草稿と足した根拠の番号（#4117）。
 
     モデルが自分で引いた根拠なので、使うと判断したことはコードで分かる。unrelated の判断がある根拠・送っていない番号は
@@ -807,7 +808,7 @@ def plan_rows_from_citations(draft: GroundedDraft, spans: Sequence[dict]) -> tup
 # 1 つの説明に付ける出典の上限（#3526）。超えた分は照合しない（出典ごとに検査するため）。
 MAX_ITEM_CITATIONS = 4
 
-CitationCheck = tuple[CheckedItem | None, list[dict]]
+CitationCheck = tuple[CheckedItem | None, list[dict[str, Any]]]
 
 
 def _supports(entry: CheckedItem | None) -> bool:
@@ -827,7 +828,7 @@ def _citation_range_key(entry: CheckedItem) -> tuple[str, ...]:
     )
 
 
-def merge_citations(index: int, results: Sequence[CitationCheck]) -> tuple[list[CheckedItem], list[dict]]:
+def merge_citations(index: int, results: Sequence[CitationCheck]) -> tuple[list[CheckedItem], list[dict[str, Any]]]:
     """出典ごとの結果を 1 つの主張にまとめる。同じ範囲を指す引用は 1 つにする（#3526）。"""
     notes = [note for _entry, own in results for note in own]
     kept = [entry for entry, _own in results if entry is not None]
@@ -846,19 +847,19 @@ def merge_citations(index: int, results: Sequence[CitationCheck]) -> tuple[list[
 def verify(
     question: str,
     draft: GroundedDraft,
-    spans: Sequence[dict],
+    spans: Sequence[dict[str, Any]],
     *,
     guide_ids: Sequence[str] = (),
-) -> tuple[list[CheckedItem], list[dict]]:
+) -> tuple[list[CheckedItem], list[dict[str, Any]]]:
     """引用の ID・版・範囲を確かめて原文を切り出す。実在しない引用は印を付けずに外し、診断にだけ残す（#4714）。"""
     spans = [span for span in spans if not span.get("document_background_only")]
     checked: list[CheckedItem] = []
-    dropped: list[dict] = []
+    dropped: list[dict[str, Any]] = []
     context_ids = _context_request_ids(question)
 
     def check_citation(index: int, item: GroundedItem) -> CitationCheck:
         """出典が 1 つの item の引用を切り出す（公開する item・診断の記録）。"""
-        notes: list[dict] = []
+        notes: list[dict[str, Any]] = []
         item, cite_error = cited_quote(item, spans, guide_ids=guide_ids)
         provenance = _citation_extraction(item)
         if provenance.get("status") == "extracted":
@@ -907,19 +908,19 @@ def verify(
     return checked, dropped
 
 
-def _label_spans(label: str, spans: Sequence[dict]) -> list[dict]:
+def _label_spans(label: str, spans: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """表示 ID・根拠 ID・出典 ID・別名のどれかが label の根拠。"""
     if not label:
         return []
     return [s for s in spans if label in {s["evidence_id"], s.get("label"), s.get("source_id"), *s.get("source_aliases", ())}]
 
 
-def _named_spans(item: GroundedItem, spans: Sequence[dict]) -> list[dict]:
+def _named_spans(item: GroundedItem, spans: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """item の evidence_id が指す根拠（表示 ID・根拠 ID・出典 ID・別名のどれか）。"""
     return _label_spans(item.evidence_id, spans)
 
 
-def _inline_evidence(item: GroundedItem, spans: Sequence[dict]) -> GroundedItem:
+def _inline_evidence(item: GroundedItem, spans: Sequence[dict[str, Any]]) -> GroundedItem:
     """説明の文の位置の写しを外し、一意なら引用元の候補にする。戻り値は item と、文に混ざっていた根拠の ID。"""
     cleaned = clean_evidence_locators(
         item.text,
@@ -930,12 +931,12 @@ def _inline_evidence(item: GroundedItem, spans: Sequence[dict]) -> GroundedItem:
     return item.model_copy(update={"text": cleaned.text})
 
 
-def _clean_evidence_labels(text: str, spans: Sequence[dict]) -> str:
+def _clean_evidence_labels(text: str, spans: Sequence[dict[str, Any]]) -> str:
     """表示用の文から内部ラベルを除く。根拠本文にあるコードは説明の対象なので残す。"""
     return clean_evidence_locators(text, codes=_document_evidence_codes(spans)).text
 
 
-def _without_evidence_labels(draft: GroundedDraft, question: str, spans: Sequence[dict]) -> GroundedDraft:
+def _without_evidence_labels(draft: GroundedDraft, question: str, spans: Sequence[dict[str, Any]]) -> GroundedDraft:
     """確認の項目・別の資料・当てはめの前提の表示の文から、根拠の表示 ID を除く（#4752）。
 
     資料の本文と質問にある同じ字のコードは残す。ID を除いて何も残らない項目は、案内する内容が無いので外す。
@@ -958,7 +959,7 @@ def _without_evidence_labels(draft: GroundedDraft, question: str, spans: Sequenc
     )
 
 
-def _document_evidence_codes(spans: Sequence[dict]) -> set[str]:
+def _document_evidence_codes(spans: Sequence[dict[str, Any]]) -> set[str]:
     """資料のコードを、モデルが読む文字の形にそろえて取り出す。"""
     return set(EVIDENCE_LABEL.findall(fold_width("\n".join(str(span.get("text") or "") for span in spans))))
 
@@ -1039,7 +1040,7 @@ def _bare_title(text: str) -> bool:
     return len(lines) <= 1 and len(_compact(text)) <= 24 and not check_cues().bare_title_marks.search(text)
 
 
-def _quote_item(span: dict, start: int, end: int) -> CheckedItem:
+def _quote_item(span: dict[str, Any], start: int, end: int) -> CheckedItem:
     """システムが選んだ原文座標を、本文を検索し直さずに出典へ記録する。"""
     snapshot = EvidenceUnitSnapshot.create(span, [(start, end)], "system_char_range_v1")
     quote = source_text(span, start, end)
@@ -1085,7 +1086,7 @@ def citation_source(span: Mapping[str, Any]) -> str:
     return f"{span.get('source', '')} {span_location(span, answer_labels().page(pages))}".strip()
 
 
-def _citation(span: dict) -> str:
+def _citation(span: dict[str, Any]) -> str:
     return f"{answer_labels().citation_prefix}{citation_source(span)}"
 
 
@@ -1149,14 +1150,14 @@ def is_structural_line(text: str) -> bool:
     return bool(answer_labels().structural_line.fullmatch(str(text or "").strip()))
 
 
-def _function_label(span: dict) -> str:
+def _function_label(span: dict[str, Any]) -> str:
     """文書名・版・機能見出しだけを示す。解析runやengineは利用者にもモデルにも不要。"""
     scope = span.get("document_scope") or []
     version = str(scope[1]) if len(scope) > 1 and scope[1] else ""
     return " / ".join(v for v in (span.get("source", ""), version, _function_title(span)) if v)
 
 
-def _function_title(span: dict) -> str:
+def _function_title(span: dict[str, Any]) -> str:
     return span["function"][-1] if span.get("function") and span["function"][-1] else ""
 
 
@@ -1286,14 +1287,14 @@ def _related_terms(question: str) -> set[str]:
     return {t for t in re.findall(rf"{check_cues().kana_kanji}{{2,}}", question) if t not in set(check_cues().words["related_stopwords"])}
 
 
-def _question_term_hits(terms: set[str], span: dict) -> int:
+def _question_term_hits(terms: set[str], span: dict[str, Any]) -> int:
     haystack = _compact(span["text"] + "\n" + "\n".join(str(h) for h in span.get("section_path") or ()))
     # 略称・語順の揺れ（「監査指摘」と「監査からの指摘」）は #700 と同じ判定で一致とみなす。
     return sum(1 for t in terms if _mentions_term(t, haystack))
 
 
 def related_document_quotes(
-    question: str, spans: Sequence[dict], *, limit: int = RELATED_QUOTE_LIMIT, anchors: Collection[str] = ()
+    question: str, spans: Sequence[dict[str, Any]], *, limit: int = RELATED_QUOTE_LIMIT, anchors: Collection[str] = ()
 ) -> list[CheckedItem]:
     """草稿が gap だけのとき、質問の語を 2 つ以上含む原文（生成説明を除く）を原文のみ提示の item として返す (#722)。
 
@@ -1305,7 +1306,7 @@ def related_document_quotes(
     terms = _related_terms(question)
     if not terms:
         return []
-    scored: list[tuple[int, int, dict]] = []
+    scored: list[tuple[int, int, dict[str, Any]]] = []
     for order, span in enumerate(spans):
         if (
             "image_generated" in span.get("tags", ())
@@ -1324,7 +1325,7 @@ def related_document_quotes(
 
 def deadline_document_quotes(
     question: str,
-    spans: Sequence[dict],
+    spans: Sequence[dict[str, Any]],
     *,
     limit: int = RELATED_QUOTE_LIMIT,
     anchors: Collection[str] = (),
@@ -1370,7 +1371,7 @@ def settle_confirmations(draft: GroundedDraft, *, known_conditions: Sequence[tup
 
 
 def confirmation_lines(
-    draft: GroundedDraft, question: str, spans: Sequence[dict], settled: SettledConfirmations | None = None
+    draft: GroundedDraft, question: str, spans: Sequence[dict[str, Any]], settled: SettledConfirmations | None = None
 ) -> list[str]:
     """回答の確定に必要な実データ・別の資料の確認を、本文の行にする (#688)。
 
@@ -1427,7 +1428,7 @@ def _citation_coordinate_ranges(span: Mapping[str, Any], proof: Mapping[str, Any
     return [(base + start, base + end)] if 0 <= start < end <= len(text) else []
 
 
-def citation_children(span: dict | None, *, citation_resolution: Mapping[str, Any] | None = None) -> tuple[list[str], list[str]]:
+def citation_children(span: dict[str, Any] | None, *, citation_resolution: Mapping[str, Any] | None = None) -> tuple[list[str], list[str]]:
     """出典の根拠（span）のうち、引用を支える子の chunk の ID と、決まらないときの候補の子の ID（#2710）。
 
     根拠は親の範囲（``source_id``）で、親の中の子は ``child_ranges``（子の ID と親の本文の中の範囲）に持つ。
@@ -1500,7 +1501,7 @@ def render_with_citations(
     *,
     unverified: Sequence[str] = (),
     applications: Sequence[CheckedApplication] = (),
-    subquestions: Sequence[dict] = (),
+    subquestions: Sequence[dict[str, Any]] = (),
 ) -> tuple[str, list[dict[str, Any]]]:
     """``render`` の本文と、本文に出した出典行（「根拠：」）ごとの根拠を出した順に返す（#1330。``render_answer``）。"""
     rendered = render_answer(
@@ -1521,7 +1522,7 @@ def render_answer(
     *,
     unverified: Sequence[str] = (),
     applications: Sequence[CheckedApplication] = (),
-    subquestions: Sequence[dict] = (),
+    subquestions: Sequence[dict[str, Any]] = (),
     guide_notes: tuple[str, Sequence[str]] | None = None,
     guide_notes_first: bool = False,
 ) -> RenderedAnswer:
@@ -1670,7 +1671,7 @@ def _is_structure_only(entry: CheckedItem, text: str | None = None) -> bool:
     return structure_only_quote(entry.item.text if text is None else text, entry.span or {})
 
 
-def _subquestion_text(unit: dict) -> str:
+def _subquestion_text(unit: dict[str, Any]) -> str:
     """小問の見出しの文（印を除き、1 行に収める）。"""
     text = " ".join(str(unit.get("text") or "").split())
     text = text.removeprefix(str(unit.get("subquestion") or "")).strip()
@@ -1678,8 +1679,8 @@ def _subquestion_text(unit: dict) -> str:
 
 
 def _subquestion_groups(
-    subquestions: Sequence[dict], checked: Sequence[CheckedItem], applications: Sequence[CheckedApplication]
-) -> list[tuple[dict, list[CheckedItem], list[CheckedApplication]]]:
+    subquestions: Sequence[dict[str, Any]], checked: Sequence[CheckedItem], applications: Sequence[CheckedApplication]
+) -> list[tuple[dict[str, Any], list[CheckedItem], list[CheckedApplication]]]:
     """小問ごとの (要求単位, 説明, 当てはめ)。小問が 2 つ未満か、どの小問にも説明が付かなければ空 (#2399)。
 
     説明・当てはめは request_id が小問の id か、その子要求（「Q2.R1」）なら、その小問に付ける。
@@ -1919,7 +1920,7 @@ class CitationView:
 
 
 # リクエスト局所の実提示記録。span 自身へ proof を埋めず、JSON やモデル入力へ漏らさない。
-_CITATION_VIEWS: ContextVar[dict[int, tuple[dict, CitationView]] | None] = ContextVar("citation_views", default=None)
+_CITATION_VIEWS: ContextVar[dict[int, tuple[dict[str, Any], CitationView]] | None] = ContextVar("citation_views", default=None)
 
 
 def _citation_view(span: Mapping[str, Any], *, explicit_units: bool | None = None) -> CitationView:
@@ -1959,7 +1960,7 @@ def _citation_view(span: Mapping[str, Any], *, explicit_units: bool | None = Non
     )
 
 
-def generation_unit_catalog(spans: Sequence[dict], *, sent_only: bool = False) -> SentUnitCatalog:
+def generation_unit_catalog(spans: Sequence[dict[str, Any]], *, sent_only: bool = False) -> SentUnitCatalog:
     snapshots = []
     for span in spans:
         if span.get("document_background_only"):
@@ -1991,7 +1992,7 @@ def _with_extraction(item: GroundedItem, metadata: dict[str, str], *, quote: str
     return item.model_copy(update={"citations": [citation, *item.citations[1:]]})
 
 
-def _line_citation_spans(item: GroundedItem, spans: Sequence[dict]) -> list[dict]:
+def _line_citation_spans(item: GroundedItem, spans: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     binding = item.citations[0]._unit_binding if item.citations else None
     if binding is not None:
         return [binding.snapshot.span()]
@@ -2000,7 +2001,7 @@ def _line_citation_spans(item: GroundedItem, spans: Sequence[dict]) -> list[dict
     return direct if direct else _named_spans(item, spans)
 
 
-def cited_quote(item: GroundedItem, spans: Sequence[dict], *, guide_ids: Sequence[str] = ()) -> tuple[GroundedItem, str]:
+def cited_quote(item: GroundedItem, spans: Sequence[dict[str, Any]], *, guide_ids: Sequence[str] = ()) -> tuple[GroundedItem, str]:
     """本検証の ID と行から原文を抽出する。抽出・提示版・意味支持を別々に記録する。"""
     item = _with_extraction(item, {})  # モデルや旧 round の内部 flag は採用しない。
     metadata = {
@@ -2138,11 +2139,11 @@ def cited_quote(item: GroundedItem, spans: Sequence[dict], *, guide_ids: Sequenc
     return _with_extraction(item, metadata, quote=quote), ""
 
 
-def _retrieved_heading_context(spans: Sequence[dict]) -> list[dict]:
+def _retrieved_heading_context(spans: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """章節情報の無い根拠は、連続して取得した原文の番号見出しで読み分ける。"""
     from rag_engine.chunking.headings import _heading_level, _heading_patterns, layout_section_paths
 
-    groups: dict[tuple, list[dict]] = {}
+    groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for span in spans:
         if not span["function"][-1] and span.get("source_order") is not None:
             groups.setdefault(span["function"], []).append(span)
@@ -2150,7 +2151,7 @@ def _retrieved_heading_context(spans: Sequence[dict]) -> list[dict]:
     for members in groups.values():
         members = sorted(members, key=lambda span: span["source_order"])
         # 取得していない位置をまたいで見出しの所属を推測しない。
-        runs: list[list[dict]] = []
+        runs: list[list[dict[str, Any]]] = []
         position_index = 0 if len({span["source_order"][0] for span in members}) > 1 else 1
         for span in members:
             mixed_heading = _heading_level(span["text"]) is not None and _heading_patterns().sentence_heading.search(span["text"])
@@ -2182,7 +2183,7 @@ def _retrieved_heading_context(spans: Sequence[dict]) -> list[dict]:
     return [{**span, "function": functions.get(span.get("evidence_id"), span["function"])} for span in spans]
 
 
-def _source_note(span: dict) -> str:
+def _source_note(span: dict[str, Any]) -> str:
     """根拠の補助情報。出典情報は機能の見出しと同じ文書名・索引用のヘッダ・子の uid を除いた形で示す（#3831）。
 
     span の値だけで決まる（同じ根拠は、どの入力でも同じブロックになる。引用の版の照合が前提にする）。
@@ -2288,7 +2289,7 @@ def _model_evidence_span(span: Mapping[str, Any], rendered: str, units: Sequence
     return neutralize_boundary_markers(displayed)
 
 
-def format_functions(spans: Sequence[dict], *, model_view: bool = False) -> str:
+def format_functions(spans: Sequence[dict[str, Any]], *, model_view: bool = False) -> str:
     """根拠を機能ごとの見出しで分けて提示し、別機能の混合を入力の時点で防ぐ。"""
     originals = spans
     snapshots = {id(span): (span, _citation_view(span, explicit_units=True)) for span in originals}
@@ -2316,7 +2317,7 @@ def format_functions(spans: Sequence[dict], *, model_view: bool = False) -> str:
     return "\n\n".join(blocks)
 
 
-def _contract_view(question: str) -> dict:
+def _contract_view(question: str) -> dict[str, Any]:
     """完全な原質問を渡す。規則の分解結果を要求の正本にしない。"""
     return {"original_question": question, "current_request": question, "request_units": answer_requirements(question)}
 
@@ -2328,9 +2329,9 @@ class Round:
     summary: str
     draft: GroundedDraft
     checked: list[CheckedItem]
-    dropped: list[dict]
+    dropped: list[dict[str, Any]]
     # 質問契約の要求単位（task_contract.request_units）。
-    requests: list[dict] = field(default_factory=list)
+    requests: list[dict[str, Any]] = field(default_factory=list)
     timing: dict[str, Any] = field(default_factory=dict)
     # 回答の権限・保存期間に従う診断。計測値や外部telemetryの属性には入れない。
     citation_trace: dict[str, Any] = field(default_factory=dict)
@@ -2344,7 +2345,7 @@ class Round:
         """本文に出す説明と当てはめの数。"""
         return sum(1 for entry in self.checked if entry.confirmed) + sum(1 for application in self.applications if application.published)
 
-    def trace(self) -> dict:
+    def trace(self) -> dict[str, Any]:
         return {
             "draft": self.draft.model_dump(),
             "dropped": self.dropped,
@@ -2407,19 +2408,19 @@ class Round:
         }
 
 
-def _source_reference(span: dict) -> dict[str, str]:
+def _source_reference(span: dict[str, Any]) -> dict[str, str]:
     """出典と版を、表示番号や原文の断片に依存しない参照へ固定する。"""
     snapshot = EvidenceUnitSnapshot.create(span, (), "source_identity_v1")
     return {"evidence_id": span["evidence_id"], "snapshot_id": snapshot.snapshot_id}
 
 
-def _evidence_ref(label: str, spans: Sequence[dict]) -> dict | None:
+def _evidence_ref(label: str, spans: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     """表示ID（E1…）を、根拠の並びが変わっても同じ原文を指せる参照へ変換する。"""
     span = next((s for s in spans if s["label"] == label.strip().strip("[]")), None)
     return _source_reference(span) if span else None
 
 
-def guide_step_evidence_lines(guide_steps: Sequence[tuple[str, str, Sequence[str]]], spans: Sequence[dict]) -> list[str]:
+def guide_step_evidence_lines(guide_steps: Sequence[tuple[str, str, Sequence[str]]], spans: Sequence[dict[str, Any]]) -> list[str]:
     """業務ガイドの手順ごとの根拠の行（#2395）。手順の根拠の chunk を、渡す根拠の表示 ID（E1…）にする。"""
     labels: dict[str, list[str]] = {}
     for span in spans:
@@ -2455,7 +2456,7 @@ def guide_notice_lines(
     return lines
 
 
-def evidence_block_text(spans: Sequence[dict]) -> str:
+def evidence_block_text(spans: Sequence[dict[str, Any]]) -> str:
     """生成の入力の根拠ブロック（``build_context_block`` の境界の内側）の本文。文字予算の診断も同じ本文で数える (#3776)。"""
     return neutralize_boundary_markers(format_functions(spans, model_view=True))
 
@@ -2528,7 +2529,7 @@ def guide_rules_context(*, scope: bool, notices: bool) -> str:
 
 def build_context_block(
     question: str,
-    spans: Sequence[dict],
+    spans: Sequence[dict[str, Any]],
     *,
     preface: str,
     guide_steps: Sequence[tuple[str, str, Sequence[str]]] = (),
@@ -2574,7 +2575,7 @@ ASSUMPTION_SYSTEM_PROMPT = (
 
 def run_round(
     question: str,
-    spans: Sequence[dict],
+    spans: Sequence[dict[str, Any]],
     settings: Any,
     *,
     prompt: str,

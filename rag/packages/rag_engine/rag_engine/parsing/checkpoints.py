@@ -9,7 +9,10 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from rag_engine.models.layout import LayoutRecord, PageImage
 
 
 class CheckpointError(RuntimeError):
@@ -88,7 +91,15 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
             unlock()
 
 
-def save_base_checkpoint(path: Path, *, identity: dict, request: dict, pages: list, records: list, pdf_path: str) -> None:
+def save_base_checkpoint(
+    path: Path,
+    *,
+    identity: dict[str, Any],
+    request: dict[str, Any],
+    pages: list[PageImage],
+    records: list[LayoutRecord],
+    pdf_path: str,
+) -> None:
     """Vision変更前の解析と入力条件を保存する。API認証情報は保存しない。"""
     body = {
         "schema_version": 1,

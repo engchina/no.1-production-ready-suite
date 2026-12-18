@@ -11,40 +11,54 @@ from rag_engine.chunking.builder import (
     _build_child_chunks_for_engine,
     _build_parent_chunks_for_engine,
     _child_chunk,
-    _chunk_from_payload,
-    _chunking_config_from_payload,
-    _config_hash,
-    _create_chunk_run_id,
-    _effective_engine_ids,
     _engine_labels,
     _metadata_by_page,
     _normalize_chunk_metadata,
     _parent_chunk,
     _parent_should_flush,
-    _payload_classification,
     _records_by_engine,
-    _source_page_count,
     _split_long_text_record,
-    audit_chunk_retrieval_text,
-    build_small_to_big_chunks,
-    validate_run_id,
+)
+from rag_engine.chunking.builder import (
+    _chunk_from_payload as _chunk_from_payload,
+)
+from rag_engine.chunking.builder import (
+    _chunking_config_from_payload as _chunking_config_from_payload,
+)
+from rag_engine.chunking.builder import (
+    _config_hash as _config_hash,
+)
+from rag_engine.chunking.builder import (
+    _create_chunk_run_id as _create_chunk_run_id,
+)
+from rag_engine.chunking.builder import (
+    _effective_engine_ids as _effective_engine_ids,
+)
+from rag_engine.chunking.builder import (
+    _payload_classification as _payload_classification,
+)
+from rag_engine.chunking.builder import (
+    _source_page_count as _source_page_count,
+)
+from rag_engine.chunking.builder import (
+    audit_chunk_retrieval_text as audit_chunk_retrieval_text,
+)
+from rag_engine.chunking.builder import (
+    build_small_to_big_chunks as build_small_to_big_chunks,
+)
+from rag_engine.chunking.builder import (
+    validate_run_id as validate_run_id,
 )
 from rag_engine.chunking.constants import (
     ANNOTATION_CATEGORIES,
     ATOMIC_CATEGORIES,
     CAPTION_TARGET_CATEGORIES,
-    CHILD_CHUNK_LEVEL,
     CHILD_SEARCH_TEXT_CHARS_RANGE,
     CHILD_TARGET_CHARS_RANGE,
-    CHUNK_METADATA_SCHEMA_VERSION,
-    CHUNK_SCHEMA_VERSION,
-    CHUNK_STRATEGY,
     CHUNK_TABLE_HEADERS,
-    CHUNKS_DIRECTORY,
     DEFAULT_CHILD_SEARCH_TEXT_MAX_CHARS,
     DEFAULT_CHILD_TARGET_CHARS,
     DEFAULT_CONTEXTUAL_SEARCH_TEXT_ENABLED,
-    DEFAULT_NEIGHBOR_CHILD_COUNT,
     DEFAULT_PARENT_MAX_CHILDREN,
     DEFAULT_PARENT_MAX_PAGES,
     DEFAULT_PARENT_TARGET_CHARS,
@@ -56,50 +70,96 @@ from rag_engine.chunking.constants import (
     FORM_LIKE_RAW_TYPES,
     FORM_VISUAL_RAW_TYPES,
     HEADING_SOURCES,
-    LATEST_CHUNKS_FILE,
     METADATA_ONLY_CATEGORIES,
     NEIGHBOR_CHILD_COUNT_RANGE,
-    PARENT_CHUNK_LEVEL,
     PARENT_MAX_CHILDREN_RANGE,
     PARENT_MAX_PAGES_RANGE,
     PARENT_TARGET_CHARS_RANGE,
     PROMOTED_TEXT_HEADING_SOURCE,
     RETRIEVAL_TOP_K_RANGE,
     ROUTE_CAPTION_HEADING_SOURCE,
-    RUN_ID_PATTERN,
     RUNNING_HEAD_HEADING_SOURCE,
     SEARCH_TEXT_CONTEXT_CHARS_RANGE,
-    SEARCH_TEXT_SCHEMA_VERSION,
     SECTION_CATEGORIES,
     SECTION_HEADER_HEADING_SOURCE,
     SOURCE_TABLE_CROP_RELATIONSHIP,
     TABLE_CHILD_TARGET_CHARS_RANGE,
     TITLE_HEADING_SOURCE,
-    ChunkingConfig,
-    ChunkingResult,
-    DocumentChunk,
     _boilerplate_text_key,
-    _bool_value,
     _checked_bool,
     _checked_int,
     _clean_search_text,
     _compact_json_text,
     _context_preview,
-    _flatten_table_html,
-    _format_seq_ranges,
     _int_value,
     _metadata_classification,
     _ordered_nonempty,
     _page_number_footer_pattern,
-    _page_span,
-    _preview,
-    _required_string,
     _seq_ranges,
-    _string_list,
     _text_sha256,
     _token_estimate,
     _trim_search_text,
     _unique_refs,
+)
+from rag_engine.chunking.constants import (
+    CHILD_CHUNK_LEVEL as CHILD_CHUNK_LEVEL,
+)
+from rag_engine.chunking.constants import (
+    CHUNK_METADATA_SCHEMA_VERSION as CHUNK_METADATA_SCHEMA_VERSION,
+)
+from rag_engine.chunking.constants import (
+    CHUNK_SCHEMA_VERSION as CHUNK_SCHEMA_VERSION,
+)
+from rag_engine.chunking.constants import (
+    CHUNK_STRATEGY as CHUNK_STRATEGY,
+)
+from rag_engine.chunking.constants import (
+    CHUNKS_DIRECTORY as CHUNKS_DIRECTORY,
+)
+from rag_engine.chunking.constants import (
+    DEFAULT_NEIGHBOR_CHILD_COUNT as DEFAULT_NEIGHBOR_CHILD_COUNT,
+)
+from rag_engine.chunking.constants import (
+    LATEST_CHUNKS_FILE as LATEST_CHUNKS_FILE,
+)
+from rag_engine.chunking.constants import (
+    PARENT_CHUNK_LEVEL as PARENT_CHUNK_LEVEL,
+)
+from rag_engine.chunking.constants import (
+    RUN_ID_PATTERN as RUN_ID_PATTERN,
+)
+from rag_engine.chunking.constants import (
+    SEARCH_TEXT_SCHEMA_VERSION as SEARCH_TEXT_SCHEMA_VERSION,
+)
+from rag_engine.chunking.constants import (
+    ChunkingConfig as ChunkingConfig,
+)
+from rag_engine.chunking.constants import (
+    ChunkingResult as ChunkingResult,
+)
+from rag_engine.chunking.constants import (
+    DocumentChunk as DocumentChunk,
+)
+from rag_engine.chunking.constants import (
+    _bool_value as _bool_value,
+)
+from rag_engine.chunking.constants import (
+    _flatten_table_html as _flatten_table_html,
+)
+from rag_engine.chunking.constants import (
+    _format_seq_ranges as _format_seq_ranges,
+)
+from rag_engine.chunking.constants import (
+    _page_span as _page_span,
+)
+from rag_engine.chunking.constants import (
+    _preview as _preview,
+)
+from rag_engine.chunking.constants import (
+    _required_string as _required_string,
+)
+from rag_engine.chunking.constants import (
+    _string_list as _string_list,
 )
 from rag_engine.chunking.evidence import (
     _annotation_context,
@@ -146,7 +206,6 @@ from rag_engine.chunking.headings import (
     _route_caption_pattern,
     _running_heading_keys,
     _section_path_state_after,
-    _section_unit,
     _section_unit_cached,
     _sentence_boundary_pattern,
     _series_start_pattern,
@@ -155,6 +214,9 @@ from rag_engine.chunking.headings import (
     _toc_entry_pattern,
     _updated_section_path,
     layout_section_paths,
+)
+from rag_engine.chunking.headings import (
+    _section_unit as _section_unit,
 )
 from rag_engine.chunking.layout import (
     _annotate_layout_records,
@@ -222,7 +284,6 @@ from rag_engine.chunking.records import (
 )
 from rag_engine.chunking.search_text import (
     _REPEATED_SEPARATOR_PATTERN,
-    CHILD_SEARCH_TEXT_HEADER,
     _append_search_component,
     _child_search_keywords,
     _child_search_text,
@@ -235,6 +296,9 @@ from rag_engine.chunking.search_text import (
     _table_search_text,
     _visual_search_text,
     _without_screen_examples,
+)
+from rag_engine.chunking.search_text import (
+    CHILD_SEARCH_TEXT_HEADER as CHILD_SEARCH_TEXT_HEADER,
 )
 from rag_engine.chunking.tables import (
     _attach_unmatched_table_visuals,

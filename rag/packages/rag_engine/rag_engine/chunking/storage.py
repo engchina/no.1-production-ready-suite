@@ -15,7 +15,6 @@ from rag_engine.chunking import (
     CHUNK_METADATA_SCHEMA_VERSION,
     CHUNK_SCHEMA_VERSION,
     CHUNK_STRATEGY,
-    CHUNKS_DIRECTORY,
     LATEST_CHUNKS_FILE,
     RUN_ID_PATTERN,
     SEARCH_TEXT_SCHEMA_VERSION,
@@ -34,6 +33,9 @@ from rag_engine.chunking import (
     audit_chunk_retrieval_text,
     build_small_to_big_chunks,
     validate_run_id,
+)
+from rag_engine.chunking import (
+    CHUNKS_DIRECTORY as CHUNKS_DIRECTORY,
 )
 from rag_engine.knowledge.classification import DocumentClassification, classification_from_metadata
 from rag_engine.knowledge.document_metadata import normalize_document_metadata

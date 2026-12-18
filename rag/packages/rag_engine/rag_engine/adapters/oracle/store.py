@@ -45,11 +45,15 @@ from rag_engine.knowledge.classification import (
 from rag_engine.knowledge.domain_keywords import load_domain_keywords
 from rag_engine.models.storage import (
     AdbEmbeddingsUnavailable,
-    AdbHybridSearchUnavailable,
-    EmbeddingSaveResult,
     EmbeddingStatusResult,
     HybridSearchResult,
     StoredChunk,
+)
+from rag_engine.models.storage import (
+    AdbHybridSearchUnavailable as AdbHybridSearchUnavailable,
+)
+from rag_engine.models.storage import (
+    EmbeddingSaveResult as EmbeddingSaveResult,
 )
 from rag_engine.parsing.decorative_pictures import (
     DECORATIVE_VISUAL_ROLE,
@@ -61,10 +65,14 @@ from rag_engine.resources.tracing import observe_call
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter
 from rag_engine.retrieval.query_identity import dedupe_queries, dedupe_query_key
 from rag_engine.retrieval.scope import (
-    RETRIEVAL_SCOPE_CURRENT_CHUNK_RUN,
+    RETRIEVAL_SCOPE_CURRENT_CHUNK_RUN as RETRIEVAL_SCOPE_CURRENT_CHUNK_RUN,
+)
+from rag_engine.retrieval.scope import (
     RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
     AdbSearchReadiness,
-    normalize_retrieval_scope,
+)
+from rag_engine.retrieval.scope import (
+    normalize_retrieval_scope as normalize_retrieval_scope,
 )
 from rag_engine.retrieval.search_diagnostics import search_diagnostics
 from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
