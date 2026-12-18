@@ -100,7 +100,7 @@ class KnowledgeBaseRegistrationTests(unittest.TestCase):
         chunk.assert_not_called()
 
 
-def _run(records, *, available=True, message="解析が完了しました。"):
+def _run(records: list[SimpleNamespace], *, available: bool = True, message: str = "解析が完了しました。") -> SimpleNamespace:
     status = SimpleNamespace(label="Docling", available=available, message=message)
     return SimpleNamespace(run_id="run123", statuses=[status], records=records)
 

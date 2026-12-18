@@ -3,7 +3,8 @@
 from pathlib import Path
 from typing import Any, TypedDict, Unpack
 
-from rag_engine.generation.answering import AnswerContext, AnswerRecord, answer_image_evidence, merge_evidence
+from rag_engine.generation.answering import AnswerContext, AnswerRecord, answer_image_evidence
+from rag_engine.generation.evidence_merge import merge_evidence
 from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 from rag_engine.retrieval.evidence_selection import evidence_packet
 

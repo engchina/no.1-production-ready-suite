@@ -16,13 +16,13 @@ from unittest.mock import patch
 
 import pytest
 
-from rag_engine.adapters.oci import RerankTextRank
 from rag_engine.generation import answering, grounded
 from rag_engine.generation.answer_models import (
     QUESTION_METADATA_SEPARATORS,
     extract_original_question,
     with_question_suffix,
 )
+from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.runtime import bind_prompt_overrides
 from rag_engine.retrieval.guide_steps import GuidePlan, GuideStep, step_queries
 from tests.budget_settings import with_evidence_budget

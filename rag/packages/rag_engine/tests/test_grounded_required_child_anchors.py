@@ -10,6 +10,7 @@ from rag_engine.generation import answering
 from rag_engine.generation.answering import AnswerContext, AnswerRecord, _grounded_spans
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
+from rag_engine.retrieval.evidence_selection import evidence_spans
 
 BODY = "対象を選択します。内容を変更し、確定ボタンを押します。"
 QUESTION = "設定の操作を教えてください"
@@ -159,7 +160,7 @@ def test_guide_parent_protects_retrieved_child_without_pinning_neighbor(monkeypa
         ),
     )
     observed: dict[str, Any] = {}
-    select = answering.evidence_spans
+    select = evidence_spans
 
     def capture(question: str, records: Any, **kwargs: Any) -> list[dict[str, Any]]:
         observed.update(kwargs)

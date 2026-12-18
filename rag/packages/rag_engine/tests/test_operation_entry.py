@@ -19,7 +19,7 @@ def test_numbered_functions_do_not_match_shared_subheadings() -> None:
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-def test_parent_context_does_not_expand_by_matching_operation_labels(reverse):
+def test_parent_context_does_not_expand_by_matching_operation_labels(reverse: bool) -> None:
     rows = []
     anchors = []
     for prefix, start, label in [("print", 60, "B管理 － （2）伝票印刷設定"), ("form", 54, "B管理 － （1）帳票設定")]:
@@ -85,7 +85,7 @@ def test_field_heading_does_not_implicitly_add_another_parent() -> None:
 
 
 def test_public_reference_list_excludes_removed_operations_but_keeps_retrieval_records() -> None:
-    from rag_engine.generation.answering import _published_reference_records, format_references
+    from rag_engine.generation.answer_payload import _published_reference_records, format_references
 
     records = [rec("wrong", "parent", 1, "別画面"), rec("right", "parent", 2, "別項目が先頭")]
     trace = dict(

@@ -1,6 +1,6 @@
 """独立の経路（Wiki。#4941）の原文を通常検索の根拠に集合として足す。合成の記録だけで確かめる。"""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -185,8 +185,8 @@ def test_independent_sources_join_after_the_supplement_merge_and_before_the_evid
 
     order: list[tuple[str, list[str]]] = []
 
-    def step(name, result=lambda context: context):
-        def call(*args, **kwargs):
+    def step(name: str, result: Callable[[AnswerContext], object] = lambda context: context) -> Callable[..., object]:
+        def call(*args: object, **kwargs: object) -> object:
             context = next(value for value in args if isinstance(value, AnswerContext))
             order.append((name, [r.chunk_id for r in context.records]))
             return result(context)

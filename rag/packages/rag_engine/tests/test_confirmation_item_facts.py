@@ -110,10 +110,12 @@ class WhoCanAnswerDefinitionTest(unittest.TestCase):
     システムにだけある値（ログ・設定の現在値・処理の状態・実績）。
     """
 
-    def schema_text(self):
+    def schema_text(self) -> str:
         from rag_engine.models.llm import ExternalDataItem
 
-        return ExternalDataItem.model_fields["who_can_answer"].description
+        description = ExternalDataItem.model_fields["who_can_answer"].description
+        assert isinstance(description, str)
+        return description
 
     def test_ledger_values_are_document_not_system(self) -> None:
         text = self.schema_text()
@@ -148,7 +150,7 @@ V2_STEP = "メニューの「集計」を開き、「地域別」を選びます
 V2_ABOLISHED = "第2版の施行日は 2026年4月1日で、第1版は第2版の施行により廃止されています。"
 
 
-def versioned(index, text, title, source, *, superseded=False):
+def versioned(index: int, text: str, title: str, source: str, *, superseded: bool = False) -> AnswerRecord:
     metadata = {"section_path": [title, "出力の手順"], **({"document_superseded": True} if superseded else {})}
     return AnswerRecord(
         id=f"r{index}",
@@ -172,7 +174,7 @@ def _run(model, ctx, question, **settings):
         return synthesize_grounded_answer(question, ctx, replace(get_settings(), **settings), image_prompt_mode="text_only").response
 
 
-def rule(eid, text, kind="rule"):
+def rule(eid: str, text: str, kind: str = "rule") -> dict[str, object]:
     return {"kind": kind, "text": text, "citations": [{"evidence_id": eid, "quote": text}], "request_id": "Q1"}
 
 

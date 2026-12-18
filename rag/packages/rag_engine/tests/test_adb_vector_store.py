@@ -13,9 +13,8 @@ from typing import Any, Literal, Self
 from unittest.mock import patch
 
 import rag_engine.adapters.oracle.store as adb_vector_store
+from rag_engine.adapters.oci import EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT
 from rag_engine.adapters.oracle.store import (
-    EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,
-    RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
     _chunk_uid,
     _classification_filter_sql,
     _combine_hybrid_scores,
@@ -39,11 +38,12 @@ from rag_engine.chunking import (
 )
 from rag_engine.config import DEFAULT_TIMEZONE, get_settings
 from rag_engine.knowledge.classification import business_today, classification_filter_from_values
-from rag_engine.models.storage import StoredChunk
+from rag_engine.models.storage import HybridSearchResult, StoredChunk
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter as InquiryMetadataFilter
-from rag_engine.retrieval.scope import AdbSearchReadiness
+from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE, AdbSearchReadiness
 from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
 from rag_engine.retrieval.text_search_tokenizer import DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS, TextSearchTokenizerConfig
+from rag_engine.retrieval.weighted_rrf import fuse_rankings
 
 FILE_DATA_PROFILE = "auxiliary"
 
@@ -146,7 +146,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         observed: list[tuple[str, str, str]] = []
 
         @contextmanager
-        def observer(operation: str, name: str):
+        def observer(operation: str, name: str) -> Iterator[SimpleNamespace]:
             observed.append(("start", operation, name))
             yield SimpleNamespace(request=lambda *args, **kwargs: None, response=lambda _: None, display=lambda **kwargs: None)
             observed.append(("end", operation, name))
@@ -156,13 +156,13 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         pool = [_stored_chunk("uid-1", "chunk-1", page_start=1, chunk_seq=1)]
 
-        def search(**kwargs):
+        def search(*, retrieval_queries: list[str]) -> HybridSearchResult:
             return search_adb_hybrid_chunks(
                 chunk_run_id="run-1",
                 settings=settings,
                 query_embedder=lambda *_: [0.1] * 1536,
                 candidate_limit=5,
-                **kwargs,
+                retrieval_queries=retrieval_queries,
             )
 
         with (
@@ -459,7 +459,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=2),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-original", 0.1)]) as vector_search,
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[("uid-expanded", 8.0)]) as text_search,
-            patch("rag_engine.adapters.oracle.store.fuse_rankings", wraps=adb_vector_store.fuse_rankings) as fuse,
+            patch("rag_engine.adapters.oracle.store.fuse_rankings", wraps=fuse_rankings) as fuse,
             patch(
                 "rag_engine.adapters.oracle.store._load_chunk_run_chunks",
                 return_value=[
@@ -948,7 +948,8 @@ class AdbVectorStoreTests(unittest.TestCase):
 
     def test_default_query_embedder_batches_all_queries_in_one_call(self) -> None:
         # 既定の embed_query のままなら検索文をまとめて 1 回で embedding する (#876)。
-        from rag_engine.adapters.oracle.store import _query_vectors, embed_query
+        from rag_engine.adapters.oci import embed_query
+        from rag_engine.adapters.oracle.store import _query_vectors
 
         settings = get_settings()
         calls = []
@@ -995,16 +996,14 @@ class AdbVectorStoreTests(unittest.TestCase):
         racing = _FakeConnection()
         original_execute = _FakeCursor.execute
 
-        def execute_with_race(cursor, sql, binds=None):
+        def execute_with_race(cursor: _FakeCursor, sql: str, binds: dict[str, Any] | None = None) -> _FakeCursor:
             if sql.split()[0] == "INSERT":
+                assert binds is not None
                 racing.documents.add(binds["document_id"])  # 別 session が先に INSERT した
             return original_execute(cursor, sql, binds)
 
-        _FakeCursor.execute = execute_with_race
-        try:
+        with patch.object(_FakeCursor, "execute", execute_with_race):
             _upsert_document(racing, chunk_run, "doc-3", publish=False)
-        finally:
-            _FakeCursor.execute = original_execute
         self.assertEqual(racing.document_statements, ["UPDATE", "INSERT", "UPDATE"])
         self.assertFalse(any("MERGE" in name for name, _ in connection.statements + racing.statements))
 
@@ -1058,7 +1057,9 @@ class AdbVectorStoreTests(unittest.TestCase):
             def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
                 return [[1.0] * 1536 for _ in texts]
 
-            def image_embedder(paths, settings_value, *, texts, input_type):
+            def image_embedder(
+                paths: Sequence[Path], settings_value: object, *, texts: Sequence[str], input_type: str
+            ) -> list[list[float]]:
                 image_calls.append((list(paths), list(texts), input_type))
                 return [[2.0] * 1536 for _ in paths]
 
@@ -1265,11 +1266,11 @@ class AdbVectorStoreTests(unittest.TestCase):
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
 
         def searching_embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
-            adb_vector_store._pool_cache["concurrent-search"] = (0.0, [])
+            adb_vector_store._pool_cache[("concurrent-search",)] = (0.0, [])
             return [[0.1] * 1536 for _ in texts]
 
         def failing_embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
-            adb_vector_store._pool_cache["concurrent-search"] = (0.0, [])
+            adb_vector_store._pool_cache[("concurrent-search",)] = (0.0, [])
             raise TimeoutError("embedding timeout")
 
         for embedder in (searching_embedder, failing_embedder):
@@ -1280,7 +1281,7 @@ class AdbVectorStoreTests(unittest.TestCase):
     def test_delete_source_documents_removes_the_document_rows_and_clears_the_pool_cache(self) -> None:
         # rag_documents を消せば ON DELETE CASCADE で chunk run・chunk・embedding も消える (#555)。
         connection = _FakeConnection()
-        adb_vector_store._pool_cache["stale"] = (0.0, [])
+        adb_vector_store._pool_cache[("stale",)] = (0.0, [])
         adb_vector_store.delete_source_documents(
             get_settings(),
             source_file_sha256="a" * 64,
@@ -2048,6 +2049,7 @@ def test_first_page_context_is_stored_once_per_document_and_restored_on_load() -
     metadata = {"active": True, "document": {"title": "資料", "first_page_context": context}, "layout": {"display_regions": [{"page": 1}]}}
     row = _row_metadata(metadata)
     assert row == {"active": True, "document": {"title": "資料"}}
+    assert isinstance(metadata["document"], dict)
     assert metadata["document"]["first_page_context"] is context  # 入力は変更しない
     chunks = [
         SimpleNamespace(metadata=metadata, source_engine_id="docling"),
@@ -2169,7 +2171,7 @@ def test_weighted_rrf_keeps_failed_vector_distinct_from_empty_and_uses_text_budg
     captured = []
 
     @contextmanager
-    def observer(operation, name):
+    def observer(operation: str, name: str) -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(
             request=lambda *args, **kwargs: None,
             response=lambda _: None,

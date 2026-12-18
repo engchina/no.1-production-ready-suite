@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,7 +13,7 @@ SENTENCE_CASES = json.loads(
 
 
 @pytest.mark.parametrize("case", SENTENCE_CASES["cases"], ids=lambda case: case["id"])
-def test_passages_are_not_split_inside_brackets(case: dict) -> None:
+def test_passages_are_not_split_inside_brackets(case: dict[str, Any]) -> None:
     """括弧の中の「。」で段落を分けず、太字の印・閉じ括弧だけの断片を作らない（#1455）。"""
     from rag_engine.generation.operation_audit import answer_passage_ranges
 

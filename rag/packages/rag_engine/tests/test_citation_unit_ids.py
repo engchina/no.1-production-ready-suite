@@ -1,12 +1,19 @@
 """安定した単位 ID を原文の版・送達範囲へ厳密に結ぶ。"""
 
+from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
 from pydantic import ValidationError
 
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
+
+
+class _Payload(TypedDict):
+    items: list[dict[str, object]]
+    summary: str
+    confidence: str
 
 
 def snapshot(**updates: Any) -> EvidenceUnitSnapshot:
@@ -43,7 +50,7 @@ def test_display_order_does_not_change_unit_identity() -> None:
         {"origin": "image_extraction"},
     ],
 )
-def test_content_location_and_source_versions_change_identity(updates):
+def test_content_location_and_source_versions_change_identity(updates: dict[str, object]) -> None:
     assert set(snapshot().unit_ids).isdisjoint(snapshot(**updates).unit_ids)
 
 
@@ -52,6 +59,7 @@ def test_schema_has_only_units_that_were_sent_and_rejects_free_ranges() -> None:
     catalog = SentUnitCatalog([original])
     model = catalog.selection_model()
     assert model.model_validate({"unit_ids": [original.unit_labels[0]]}).unit_ids == [original.unit_labels[0]]
+    value: Mapping[str, object]
     for value in (
         {"unit_ids": ["unknown"]},
         {"unit_ids": []},
@@ -103,7 +111,7 @@ def test_generation_contract_has_no_free_source_or_range() -> None:
     schema = model.model_json_schema()
     selection = schema["$defs"]["CitationUnitSelection"]["properties"]
     assert set(selection) == {"unit_ids"}
-    data = {
+    data: _Payload = {
         "items": [{"kind": "rule", "text": "合成の説明", "citations": [{"unit_ids": [original.unit_labels[0], original.unit_labels[2]]}]}],
         "summary": "",
         "confidence": "low",
@@ -183,7 +191,7 @@ def test_empty_sent_catalog_cannot_return_any_citation_or_link_range() -> None:
 
     empty = SentUnitCatalog([])
     model = unit_generation_model(generation_draft_wire_model(), empty)
-    payload = {"items": [{"kind": "gap", "text": "合成の不足", "citations": []}], "summary": "", "confidence": "low"}
+    payload: _Payload = {"items": [{"kind": "gap", "text": "合成の不足", "citations": []}], "summary": "", "confidence": "low"}
     draft = canonical_generation_draft(model.model_validate(payload), unit_catalog=empty)
     assert draft.items[0].citations == []
     for citation in [{"unit_ids": ["unknown"]}, {"unit_ids": []}, {"evidence_id": "E1", "line_start": 1, "line_end": 1}]:
@@ -217,7 +225,7 @@ def test_repair_prompt_decodes_each_snapshot_once(monkeypatch: pytest.MonkeyPatc
     calls = []
     method = EvidenceUnitSnapshot.span
 
-    def counted(self):
+    def counted(self: EvidenceUnitSnapshot) -> dict[str, Any]:
         calls.append(self.snapshot_id)
         return method(self)
 

@@ -3,8 +3,8 @@
 from copy import deepcopy
 from typing import Any
 
-from rag_engine.chunking import CHILD_CHUNK_LEVEL, ChunkingConfig, build_small_to_big_chunks, layout_section_paths
-from rag_engine.chunking.headings import _promote_headings
+from rag_engine.chunking import CHILD_CHUNK_LEVEL, ChunkingConfig, build_small_to_big_chunks
+from rag_engine.chunking.headings import _promote_headings, layout_section_paths
 
 
 def _record(page: int, seq: int, category: str, text: str) -> dict[str, Any]:

@@ -4,7 +4,7 @@ from rag_engine.generation import grounded
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
 
 
-def check(identity: str, *, guide_ids: tuple[str, ...] = ("guide-step-a",)):
+def check(identity: str, *, guide_ids: tuple[str, ...] = ("guide-step-a",)) -> tuple[grounded.CheckedItem, list[dict[str, object]]]:
     span = {
         "evidence_id": "stable-a",
         "label": "E1",

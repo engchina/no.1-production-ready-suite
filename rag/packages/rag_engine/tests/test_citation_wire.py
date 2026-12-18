@@ -222,6 +222,7 @@ def test_actual_sdk_request_serializes_the_integer_contract_and_parses_locally()
     citation = format_["schema"]["$defs"]["GroundedCitationWire"]
     assert set(citation["properties"]) == set(citation["required"]) == {"evidence_id", "line_start", "line_end"}
     assert citation["properties"]["line_start"]["anyOf"] == [{"type": "integer"}, {"type": "null"}]
+    assert response.output_parsed is not None
     draft = canonical_generation_draft(response.output_parsed)
     assert draft.items[0].citations[0]._wire_range == (2, 3)
 
@@ -230,8 +231,8 @@ def test_actual_sdk_request_serializes_the_integer_contract_and_parses_locally()
 # 返した事例を合成の根拠で再現する。
 
 
-def _short_evidence(*, legacy: bool) -> list[dict]:
-    spans = [
+def _short_evidence(*, legacy: bool) -> list[dict[str, object]]:
+    spans: list[dict[str, object]] = [
         {
             "evidence_id": "stable-a",
             "label": "E1",

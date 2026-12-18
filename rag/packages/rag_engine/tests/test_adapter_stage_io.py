@@ -13,6 +13,7 @@ from rag_engine.adapters.oracle import store
 from rag_engine.config import Settings, get_settings
 from rag_engine.knowledge.classification import ClassificationFilter
 from rag_engine.models.llm import RerankTextRank
+from rag_engine.models.storage import StoredChunk
 from rag_engine.resources.tracing import bind_trace_observer
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter
 from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
@@ -43,7 +44,7 @@ def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch: pytest
     monkeypatch.setattr(store, "load_domain_keywords", lambda *args: ["合成"])
     monkeypatch.setattr(store, "_available_embedding_count", lambda *args, **kwargs: 1)
 
-    def load(*args, **kwargs):
+    def load(*args: object, **kwargs: object) -> list[StoredChunk]:
         loads.append(kwargs)
         return pool
 

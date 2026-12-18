@@ -163,7 +163,7 @@ def test_sections_disabled_and_same_context_reuse_are_distinct() -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), section_expansion_enabled=False)
     (_, _), step = run_sections(_seed_context("c31a"), SectionStub(), settings)
     assert step.outputs["実行状態"] == "設定が無効です。"
-    state = {}
+    state: dict[str, Any] = {}
     stub = SectionStub()
     (ctx, _), _ = run_sections(_seed_context("c31a"), stub, state=state)
     reads = list(stub.read_calls)
@@ -234,7 +234,7 @@ def test_document_first_chunks_count_toward_the_whole_evidence() -> None:
     head = replace(_child("c2a"), chunk_uid="head", chunk_id="head", parent_chunk_uid="", parent_chunk_id="")
     head = replace(head, text=text, retrieval_text=text)
 
-    def run(settings, *, background):
+    def run(settings: Settings, *, background: bool) -> tuple[list[int], str]:
         ctx = _seed_context("c31a")
         rows = [{"document_scope": list(document_context_key(ctx.records[0])), "first_chunk": head}] if background else []
         dependencies = AnswerDependencies(

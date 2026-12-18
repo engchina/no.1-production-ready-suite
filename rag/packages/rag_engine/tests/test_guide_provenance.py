@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from rag_engine.generation import grounded
+from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.models.llm import GroundedCitation, GroundedItem
 from rag_engine.retrieval.guide_steps import GuidePlan
 from tests.test_grounded_answer import FakeModel, draft, item
@@ -107,7 +108,7 @@ def test_guide_notes_first_places_the_single_guide_section_right_after_the_summa
     )
 
 
-def _guide_knowledge(condition_notices: tuple[str, ...]):
+def _guide_knowledge(condition_notices: tuple[str, ...]) -> RuntimeKnowledgeContext:
     notes = tuple(grounded.guide_notice_lines("窓口 X", ["区分を特定できない場合"], branch_notes=condition_notices))
     return replace(
         _knowledge(GUIDE),

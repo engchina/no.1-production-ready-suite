@@ -106,7 +106,7 @@ def test_effective_request_budget_is_the_minimum(monkeypatch: pytest.MonkeyPatch
 def test_incomplete_at_stage_cap_fails_without_widening(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _Client([_incomplete(), _completed()])
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
-    monkeypatch.setattr(oci.time, "sleep", lambda _: None)
+    monkeypatch.setattr("time.sleep", lambda _: None)
     settings = settings_for_answer_generation(replace(_settings(), answer_generation_max_output_tokens=4096))
     with pytest.raises(oci.IncompleteResponse):
         oci._openai_parsed([], settings, TextOutput, _provider(32768))
@@ -137,10 +137,12 @@ def test_run_round_passes_the_stage_cap_only_to_answer_generation(with_images: b
     question = "手順 A を教えてください"
     spans = _grounded_spans(question, AnswerContext(records=[record], text=text), (), None)
     settings = replace(_settings(), online_max_output_tokens=65536, answer_generation_max_output_tokens=12000)
-    seen: list = []
+    seen: list[Settings] = []
 
     def parse(*args: object, **_options: object) -> Never:
-        seen.append(next(value for value in args if hasattr(value, "online_max_output_tokens")))
+        selected = next(value for value in args if hasattr(value, "online_max_output_tokens"))
+        assert isinstance(selected, Settings)
+        seen.append(selected)
         raise _Stop
 
     with pytest.raises(_Stop):

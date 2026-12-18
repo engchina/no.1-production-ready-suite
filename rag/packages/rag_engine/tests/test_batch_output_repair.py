@@ -100,7 +100,7 @@ def test_first_success_keeps_prompt_bytes_and_call_count(monkeypatch: pytest.Mon
 
 def test_invalid_outputs_stop_at_the_shared_retry_limit_and_restore_context(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
-    diagnostics = []
+    diagnostics: list[dict[str, object]] = []
 
     def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         calls.append(prompt)
@@ -113,7 +113,7 @@ def test_invalid_outputs_stop_at_the_shared_retry_limit_and_restore_context(monk
         prepare([span(0, "合成の条件A。" * 600)], reader)
     sends = 1 + oci.LLM_CALL_MAX_RETRIES
     assert len(calls) == sends * len(diagnostics)
-    assert all(len(row["validation_failures"]) == sends for row in diagnostics)
+    assert all(isinstance(row["validation_failures"], list) and len(row["validation_failures"]) == sends for row in diagnostics)
     assert all(row["status"] == "failed" for row in diagnostics)
     assert structured_output_prompt("ordinary") == "ordinary"
 
@@ -246,7 +246,7 @@ def reading_model() -> type[BatchReading]:
     return _reading_model([{"text": "第一の行です。\n第二の行です。\n第三の行です。"}, {"text": "別の入力の行です。"}])
 
 
-def findings_of(*rows: tuple[str, str]) -> dict:
+def findings_of(*rows: tuple[str, str]) -> dict[str, list[dict[str, str]]]:
     return {"findings": [{"start_line": start, "end_line": end, "answer": "合成の回答"} for start, end in rows]}
 
 
@@ -310,7 +310,9 @@ def test_unknown_unit_after_retry_keeps_input_without_adopting_unbound_answer(mo
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     selected, prompt, diagnostic = prepare(inputs, reader)
     failed = [row for row in diagnostic["batches"] if row["status"] == "failed"]
-    assert len(failed) == 1 and len(failed[0]["validation_failures"]) == 1 + oci.LLM_CALL_MAX_RETRIES
+    assert len(failed) == 1
+    assert isinstance(failed[0]["validation_failures"], list)
+    assert len(failed[0]["validation_failures"]) == 1 + oci.LLM_CALL_MAX_RETRIES
     assert failed[0]["retained_input_count"] == 1
     assert diagnostic["read_source_count"] == 1
     assert len(calls) == diagnostic["batch_count"] + oci.LLM_CALL_MAX_RETRIES
@@ -347,7 +349,7 @@ def test_when_every_range_is_rejected_and_the_inputs_do_not_fit_the_failure_is_t
         return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
-    failed: list[dict] = []
+    failed: list[dict[str, object]] = []
     with pytest.raises(ValidationError) as raised:
         batched_evidence.prepare_batched_evidence(
             [span(0, "合成の条件A。" * 600)],
