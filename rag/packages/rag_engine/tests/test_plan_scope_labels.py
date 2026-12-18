@@ -24,7 +24,7 @@ def cited(text: str, *labels: str) -> dict[str, object]:
 
 
 def plan_draft(evidence_ids: list[str], scopes: list[dict[str, str]], items: list[dict[str, object]]) -> GroundedDraft:
-    return GroundedDraft.model_validate(
+    draft: GroundedDraft = GroundedDraft.model_validate(
         {
             "request_coverage": [{"request_id": "Q1", "evidence_ids": evidence_ids, "evidence_scope": scopes}],
             "items": items,
@@ -32,6 +32,7 @@ def plan_draft(evidence_ids: list[str], scopes: list[dict[str, str]], items: lis
             "confidence": "high",
         }
     )
+    return draft
 
 
 def outside(draft: GroundedDraft, label: str) -> bool:
