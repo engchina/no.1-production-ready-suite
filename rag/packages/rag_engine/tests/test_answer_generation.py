@@ -9,11 +9,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from rag_engine.adapters.oracle.store import (
-    AdbHybridSearchUnavailable,
-    HybridSearchResult,
-    StoredChunk,
-)
 from rag_engine.chunking import ChunkingConfig, create_chunk_run
 from rag_engine.config import Settings, get_settings
 from rag_engine.generation.answering import (
@@ -37,6 +32,11 @@ from rag_engine.generation.answering import (
     validate_run_id,
 )
 from rag_engine.models.llm import RerankTextRank
+from rag_engine.models.storage import (
+    AdbHybridSearchUnavailable,
+    HybridSearchResult,
+    StoredChunk,
+)
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from tests.grounded_stub import AnswerOutput, CitedEvidenceOutput
 

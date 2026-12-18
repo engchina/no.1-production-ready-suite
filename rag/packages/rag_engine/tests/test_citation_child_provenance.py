@@ -6,10 +6,9 @@
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answer_payload import answer_evidence_items
 from rag_engine.generation.answering import (
-    AnswerContext,
-    AnswerRecord,
     _grounded_spans,
     synthesize_grounded_answer,
 )
