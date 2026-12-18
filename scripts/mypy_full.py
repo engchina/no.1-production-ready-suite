@@ -108,6 +108,7 @@ def check(directory: Path, files: list[str]) -> int:
             "-m",
             "mypy",
             "--strict",
+            "--no-incremental",
             "--explicit-package-bases",
             f"--config-file={config}",
             "--",

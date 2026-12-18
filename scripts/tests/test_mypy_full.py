@@ -39,6 +39,7 @@ class FullTest(unittest.TestCase):
             command = run.call_args.args[0]
             self.assertIn("--locked", command)
             self.assertIn("--strict", command)
+            self.assertIn("--no-incremental", command)
             self.assertNotIn("--ignore-missing-imports", command)
             self.assertEqual(command[-2:], ["--", "sample.py"])
             search = run.call_args.kwargs["env"]["MYPYPATH"]
