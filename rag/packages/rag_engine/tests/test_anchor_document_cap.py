@@ -6,36 +6,38 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering as a
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.resources.tracing import bind_trace_observer
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
+from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE
 from tests.record_fixtures import child, parent
 
 
-def settings(limit):
+def settings(limit: int) -> Settings:
     return replace(get_settings(environ={}, dotenv_path=None), max_anchors_per_document=limit)
 
 
 class Step:
-    def __init__(self):
-        self.results = []
-        self.lines = []
+    def __init__(self) -> None:
+        self.results: list[str] = []
+        self.lines: list[str] = []
 
-    def result(self, *details):
+    def result(self, *details: str) -> None:
         self.results.extend(details)
 
-    def add(self, *details):
+    def add(self, *details: str) -> None:
         self.lines.extend(details)
 
 
 class AnchorDocumentCapTest(unittest.TestCase):
-    def ranked(self):
+    def ranked(self) -> list[AnswerRecord]:
         # 文書 A の child が上位 4 件を占め、文書 B の child は 5 位。
         records = [child(f"a{i}", i, f"A の節 {i}", "A.pdf", f"pa{i}") for i in range(1, 5)]
         return [*records, child("b1", 5, "B の条", "B.json", "pb1"), child("a5", 6, "A の節 5", "A.pdf", "pa5")]
 
-    def record(self, ranked, limit, *, top_k):
+    def record(self, ranked: list[AnswerRecord], limit: int, *, top_k: int) -> tuple[list[AnswerRecord], Step]:
         """文書ごとの上限を掛け、実際の起点の選び方（``top_k``・同じ親の起点の上限）で診断を書く。"""
         step = Step()
         configured = settings(limit)
@@ -77,13 +79,13 @@ class AnchorDocumentCapTest(unittest.TestCase):
         @contextmanager
         def observe(operation, name):
             class Observation:
-                def request(self, *args, **kwargs):
+                def request(self, *args: object, **kwargs: object) -> None:
                     pass
 
-                def response(self, *args, **kwargs):
+                def response(self, *args: object, **kwargs: object) -> None:
                     pass
 
-                def usage(self, *args, **kwargs):
+                def usage(self, *args: object, **kwargs: object) -> None:
                     pass
 
                 def display(self, kind, params, structured=None):
@@ -106,7 +108,7 @@ class AnchorDocumentCapTest(unittest.TestCase):
                 settings(2),
                 top_k=3,
                 neighbor_child_count=0,
-                retrieval_scope=a.RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
+                retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
             )
         anchors = [item.record.id for p in result.evidence_tree for item in p.children if item.role == "retrieved_anchor"]
         self.assertEqual(anchors, ["a1", "a2", "b1"])

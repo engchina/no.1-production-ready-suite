@@ -1,11 +1,12 @@
 """標準回答による回答の評価（主張ごとの正確性と要点の網羅の判定 1 回）と、その保存。"""
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -39,10 +40,10 @@ def payload() -> dict[str, Any]:
     }
 
 
-def verdict(value="supported"):
+def verdict(value: str = "supported") -> Callable[..., AnswerCorrectnessOutput]:
     """判定の出力の偽物（入力のすべての要点を覆い、最初の段落を 1 つの主張にする）。"""
 
-    def fake(system, prompt, settings, schema, **options):
+    def fake(system: str, prompt: str, settings: object, schema: object, **options: object) -> AnswerCorrectnessOutput:
         inputs = json.loads(prompt)
         claims = [
             {
@@ -59,19 +60,25 @@ def verdict(value="supported"):
     return fake
 
 
-def broken_output():
+def broken_output() -> InvalidStructuredOutput:
     """adapter が構造化出力として読めなかった応答（JSON が閉じない・必須項目の欠落）。"""
     return InvalidStructuredOutput("構造化出力の JSON が閉じていません。")
 
 
-def generated_answer(**fields):
+class _AnswerFields(TypedDict, total=False):
+    external_data_required: bool
+    external_data_items: tuple[str, ...]
+    needs_human_review: bool
+
+
+def generated_answer(**fields: Unpack[_AnswerFields]) -> AnswerQuestionResult:
     return AnswerQuestionResult(
         answer="回答", answer_text="回答", original_question="質問", question_display="質問", primary_source_run_id="run1", **fields
     )
 
 
 @pytest.mark.parametrize(("value", "score"), [("supported", 1.0), ("contradicted", 0.0), ("not_in_standard", 0.0)])
-def test_one_call_judges_claims_from_question_standard_and_answer_body(value, score):
+def test_one_call_judges_claims_from_question_standard_and_answer_body(value: str, score: float) -> None:
     with patch(PARSE, side_effect=verdict(value)) as parse:
         result = evaluate_answer_payload(payload(), object(), provider_id="chosen")
     assert parse.call_count == 1
@@ -132,10 +139,10 @@ def test_one_call_judges_claims_from_question_standard_and_answer_body(value, sc
     ],
     ids=["given_points", "standard_lines"],
 )
-def test_lines_without_letters_or_digits_are_not_coverage_points(standard_answer, answer_points):
+def test_lines_without_letters_or_digits_are_not_coverage_points(standard_answer: str, answer_points: list[str]) -> None:
     seen = {}
 
-    def fake(system, prompt, settings, schema, **options):
+    def fake(system: str, prompt: str, settings: object, schema: object, **options: object) -> AnswerCorrectnessOutput:
         seen.update(json.loads(prompt))
         points = [{"point_id": point["id"], "covered": point["id"] == "P1"} for point in seen["points"]]
         return AnswerCorrectnessOutput.model_validate({"claims": [], "points": points})
@@ -154,7 +161,7 @@ def test_contradiction_reason_quotes_each_cited_standard_sentence() -> None:
     # 引いた標準回答の文が複数あるとき、つなげて 1 つの引用にしない（先頭の文の後ろが切れて、どの文か読めなくなる）。
     long_item = "①手順 A の説明" + "を続ける" * 40 + "。"
 
-    def fake(system, prompt, settings, schema, **options):
+    def fake(system: str, prompt: str, settings: object, schema: object, **options: object) -> AnswerCorrectnessOutput:
         claim = {"claim": "書かれているのは手順 B だけである。", "answer_ids": ["A1"], "states_source_gap": False}
         return AnswerCorrectnessOutput.model_validate(
             {
@@ -182,7 +189,7 @@ def test_contradiction_reason_quotes_each_cited_standard_sentence() -> None:
 
 
 @pytest.mark.parametrize("answer_points", [[], ["合成の必須要点"]])
-def test_no_standard_answer_skips_network_and_keeps_external_status(answer_points):
+def test_no_standard_answer_skips_network_and_keeps_external_status(answer_points: list[str]) -> None:
     with patch(PARSE) as parse:
         result = evaluate_answer_payload(
             {
@@ -200,7 +207,8 @@ def test_no_standard_answer_skips_network_and_keeps_external_status(answer_point
 
 
 @pytest.mark.parametrize("error", ["schema", "invalid_json"])
-def test_invalid_output_is_not_retried_by_the_judge_layer(error):
+def test_invalid_output_is_not_retried_by_the_judge_layer(error: str) -> None:
+    first: ValidationError | InvalidStructuredOutput
     if error == "schema":
         with pytest.raises(ValidationError) as raised:
             AnswerCorrectnessOutput.model_validate({"comparisons": "invalid", "uncovered_points": [], "reason": "理由"})
@@ -304,7 +312,7 @@ def test_error_does_not_prevent_answer_persistence_or_leak_details() -> None:
 
 
 @pytest.mark.parametrize("status", ["no_standard_answer", "error", "input_too_large"])
-def test_unfinished_evaluation_preserves_original_review_state(status):
+def test_unfinished_evaluation_preserves_original_review_state(status: str) -> None:
     with TemporaryDirectory() as tmp:
         settings = replace(get_settings(), output_dir=Path(tmp))
         generated = generated_answer(external_data_required=True, external_data_items=("実行ログ",), needs_human_review=True)

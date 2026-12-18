@@ -72,13 +72,13 @@ class AnalysisVisionTests(unittest.TestCase):
 
 
 class _Adapter:
-    def __init__(self, records):
+    def __init__(self, records: list[LayoutRecord]) -> None:
         self.records = records
 
-    def availability(self):
+    def availability(self) -> SimpleNamespace:
         return SimpleNamespace(available=True, message="")
 
-    def analyze(self, context):
+    def analyze(self, context: object) -> list[LayoutRecord]:
         return self.records
 
 

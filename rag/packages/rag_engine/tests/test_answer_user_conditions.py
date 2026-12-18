@@ -10,9 +10,11 @@ LLM は差し替え、評価の質問の形（評価用の合成資料の原文�
 
 import json
 import unittest
+from collections.abc import Sequence
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_envelope import requires_environment_data
+from rag_engine.generation.answer_models import AnswerResponse
 from rag_engine.models.llm import GroundedDraft
 from rag_engine.retrieval.task_contract import task_contract
 from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
@@ -33,20 +35,22 @@ APPROVAL = "対象アカウントの所属部署の部門長による削除の�
 AUTH_LOG = "エラー発生時刻に対応する認証ログ（auth.log）の該当行（原因 A と原因 B のどちらかを確定するため）"
 
 
-def user_condition(text):
+def user_condition(text: str) -> dict[str, str | bool]:
     return {"text": text, "who_can_answer": "user", "already_known": False, "decides": True}
 
 
-def environment(text):
+def environment(text: str) -> dict[str, str | bool]:
     return {"text": text, "who_can_answer": "system", "already_known": False, "decides": True}
 
 
-def rule(eid, text, request_id="Q1"):
+def rule(eid: str, text: str, request_id: str = "Q1") -> dict[str, object]:
     # 原文どおりの説明（言い換えの検査で落ちないよう text = quote にする）。
     return {"kind": "rule", "text": text, "citations": [{"evidence_id": eid, "quote": text}], "request_id": request_id}
 
 
-def answer(question, texts, external_data_items, *, external_data_required=True):
+def answer(
+    question: str, texts: Sequence[str], external_data_items: Sequence[object], *, external_data_required: bool = True
+) -> AnswerResponse:
     ctx = context(*(record(i, text, "アクセス権限の付与", page=1, source=MANUAL) for i, text in enumerate(texts)))
     eids = ids(ctx, question)
     steps = {
@@ -118,12 +122,12 @@ class UserConditionOutcomeTest(unittest.TestCase):
 
 
 class ExternalDataItemTest(unittest.TestCase):
-    def _draft(self, items, required=True):
+    def _draft(self, items: Sequence[object], required: bool = True) -> GroundedDraft:
         return GroundedDraft.model_validate(
             {"summary": "", "items": [], "confidence": "low", "external_data_required": required, "external_data_items": items}
         )
 
-    def _requires(self, value):
+    def _requires(self, value: GroundedDraft) -> bool:
         settled = grounded.settle_confirmations(value)
         return requires_environment_data(settled, items=value.confirmation_items(), external_data_required=value.external_data_required)
 
