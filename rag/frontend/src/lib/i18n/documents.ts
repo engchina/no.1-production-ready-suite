@@ -182,6 +182,7 @@ export const documentsJa = {
   "documents.knowledgeBases.saved": "所属ナレッジベースを保存しました。",
   "documents.knowledgeBases.saveError":
     "所属ナレッジベースの保存に失敗しました。状態を確認して再試行してください。",
+  "documents.summary.unmatched": "有効な版の要約と照合できません。作り直すには有効な版の要約を確認してください。",
   "documents.summary.title": "文書の要約",
   "documents.summary.description": "AI が作成した文書の概要です（原文ではありません）。",
   "documents.summary.loading": "文書の要約を読み込んでいます",

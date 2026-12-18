@@ -1,38 +1,39 @@
-import { Button, CombinedBanner, ProcessingIndicator, Skeleton, StatusBadge, TimedLoadingState } from "@production-ready/ui";
+import { Button, CopyButton, CombinedBanner, ProcessingIndicator, Skeleton, StatusBadge, TimedLoadingState } from "@production-ready/ui";
 import { RefreshCw, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { useDocumentContentSummary, useRegenerateDocumentContentSummary } from "@/lib/queries";
 
-import { SUMMARY_AWAIT_AFTER_INGESTION_MS, documentSummaryView } from "./DocumentSummaryPanel.logic";
+import type { useDocumentSummary } from "./useDocumentSummary";
+import { IndexBadge } from "./extraction-bits";
+import { documentSummaryView } from "./DocumentSummaryPanel.logic";
 
 /**
  * 文書の詳細の「文書の要約」（#4793）。取込の後に 1 文書 1 回の LLM で作った文書全体の説明を出す。
  *
  * - 要約は AI が作った説明で、原文ではないことを見出しの説明で示す。
  * - 作成中は `ProcessingIndicator`、失敗は理由と「作り直す」、まだ無い文書は「要約を作る」。
- * - `ingesting` は取込の job が動いているか。動いている間と終わった直後は、後段が作る要約の状態を読み直す。
  * - `canRegenerate` は検索に出している索引があるか（無い文書は作れない）。
  */
 export function DocumentSummaryPanel({
   documentId,
-  ingesting,
+  controller: { query, regenerate },
   canRegenerate,
+  fallbackText,
+  chunkNumber,
 }: {
   documentId: string;
-  ingesting: boolean;
+  controller: ReturnType<typeof useDocumentSummary>;
   canRegenerate: boolean;
+  fallbackText?: string;
+  chunkNumber?: number;
 }) {
-  const awaiting = useAwaitAfter(ingesting, SUMMARY_AWAIT_AFTER_INGESTION_MS);
-  const query = useDocumentContentSummary(documentId, { awaiting });
-  const regenerate = useRegenerateDocumentContentSummary();
   const state = query.data;
   const view = state ? documentSummaryView(state) : null;
   const summary = state?.summary ?? null;
+  const text = query.isSuccess ? summary?.text : fallbackText;
   const busy = regenerate.isPending || view?.kind === "generating" || (view?.kind === "ready" && view.regenerating);
   const action =
     state?.enabled && canRegenerate && view ? (
@@ -50,14 +51,17 @@ export function DocumentSummaryPanel({
     ) : null;
 
   return (
-    <section className="space-y-3 border-t border-border pt-4" data-testid="document-summary" aria-labelledby="document-summary-title">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 id="document-summary-title" className="text-sm font-semibold text-fg">{t("documents.summary.title")}</h3>
-          <p className="mt-1 text-xs text-fg-muted">{t("documents.summary.description")}</p>
-        </div>
-        {action}
+    <section className={chunkNumber ? "space-y-3" : "space-y-3 rounded-md border border-border bg-surface p-3"} data-testid="document-summary" aria-labelledby="document-summary-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="document-summary-title" className="flex items-center gap-2 text-sm font-semibold text-fg">
+          {chunkNumber ? <IndexBadge>#{chunkNumber}</IndexBadge> : null}
+          {t("documents.summary.title")}
+        </h3>
+        {text ? <CopyButton text={text} variant="ghost" size="sm" label={t("flow.chunks.copy")}
+          copiedMessage={t("flow.chunks.copied")} failedMessage={t("flow.chunks.copyFailed")} /> : null}
       </div>
+      <p className="text-xs text-fg-muted">{t("documents.summary.description")}</p>
+      {!query.isSuccess && fallbackText ? <p className="whitespace-pre-wrap break-words text-sm">{fallbackText}</p> : null}
       {query.isPending ? (
         <TimedLoadingState label={t("documents.summary.loading")} operationKey={`document-summary-${documentId}`}>
           <Skeleton className="h-16 w-full" />
@@ -126,10 +130,11 @@ export function DocumentSummaryPanel({
                   ))}
                 </ul>
               ) : null}
-              <div className="space-y-1 text-xs text-fg-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs text-fg-muted">
                 {summary.generated_at ? (
                   <p className="tnum">{t("documents.summary.generatedAt", { time: formatDateTime(summary.generated_at) })}</p>
                 ) : null}
+                {action}
                 {summary.input_truncated ? <p>{t("documents.summary.truncated")}</p> : null}
               </div>
             </div>
@@ -144,24 +149,7 @@ export function DocumentSummaryPanel({
           ) : null}
         </>
       )}
+      {view?.kind !== "ready" ? action : null}
     </section>
   );
-}
-
-/** `active` の間と、`active` が終わってから `holdMs` の間 true。 */
-function useAwaitAfter(active: boolean, holdMs: number): boolean {
-  const [holding, setHolding] = useState(false);
-  const wasActive = useRef(active);
-  useEffect(() => {
-    if (active) {
-      wasActive.current = true;
-      return;
-    }
-    if (!wasActive.current) return;
-    wasActive.current = false;
-    setHolding(true);
-    const timer = window.setTimeout(() => setHolding(false), holdMs);
-    return () => window.clearTimeout(timer);
-  }, [active, holdMs]);
-  return active || holding;
 }
