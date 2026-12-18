@@ -222,7 +222,7 @@ def test_map_results_are_reduced_again_when_they_cannot_fit_together() -> None:
         values = json.loads(prompt)["evidence"]
         reducing = any(value.get("batch_answer") for value in values)
         reduction_calls.append(reducing)
-        return schema.model_validate(
+        validated = schema.model_validate(
             {
                 "findings": [
                     finding(value, answer=body(value).split("。", 1)[0], last=1 if reducing else min(2, value["text"].count("\n") + 1))
@@ -230,6 +230,8 @@ def test_map_results_are_reduced_again_when_they_cannot_fit_together() -> None:
                 ],
             }
         )
+        assert isinstance(validated, schema)
+        return validated
 
     selected, _, diagnostic = prepare(inputs, read)
     assert any(reduction_calls)
@@ -240,11 +242,13 @@ def test_map_results_are_reduced_again_when_they_cannot_fit_together() -> None:
 def test_nonshrinking_map_results_do_not_silently_discard_sources() -> None:
     def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
-        return schema.model_validate(
+        validated = schema.model_validate(
             {
                 "findings": [finding(value, answer=body(value)[:100], last=value["text"].count("\n") + 1) for value in values],
             }
         )
+        assert isinstance(validated, schema)
+        return validated
 
     with pytest.raises(GenerationInputBudgetExceeded) as raised:
         prepare([span(i, "合成の本文。" * 200) for i in range(12)], read)
@@ -883,7 +887,7 @@ def test_deadline_in_a_later_pass_keeps_the_first_pass_readings(monkeypatch: pyt
         values = json.loads(prompt)["evidence"]
         reducing = any(value.get("batch_answer") for value in values)
         passes.append(reducing)
-        return schema.model_validate(
+        validated = schema.model_validate(
             {
                 "findings": [
                     finding(value, answer=body(value).split("。", 1)[0], last=1 if reducing else min(2, value["text"].count("\n") + 1))
@@ -891,6 +895,8 @@ def test_deadline_in_a_later_pass_keeps_the_first_pass_readings(monkeypatch: pyt
                 ],
             }
         )
+        assert isinstance(validated, schema)
+        return validated
 
     # 期限なしで読んだときの 1 回目の読取の組の数。その次（2 回目の最初の組）の前で残りを足りなくする。
     first_count = _passes_of(inputs, read).index(True)

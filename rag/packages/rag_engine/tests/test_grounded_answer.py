@@ -469,7 +469,9 @@ class GroundedAnswerTest(unittest.TestCase):
             system: str, prompt: str, paths: Sequence[str], settings: Settings, schema: type[BaseModel], **options: object
         ) -> GroundedDraft:
             calls.append((list(paths), options["provider_id"]))
-            return GroundedDraft.model_validate(step)
+            validated = GroundedDraft.model_validate(step)
+            assert isinstance(validated, GroundedDraft)
+            return validated
 
         with (
             tempfile.NamedTemporaryFile(suffix=".png") as image,

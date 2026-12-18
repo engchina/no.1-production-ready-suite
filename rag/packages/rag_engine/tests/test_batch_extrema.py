@@ -67,9 +67,11 @@ def test_plan_runs_only_once_after_input_overflows(kind: str) -> None:
     def plan(system: str, prompt: str) -> BatchPlan:
         assert json.loads(prompt)["question"] == QUESTION
         assert json.loads(prompt)["documents"][0]["first_chunk"] == [head["text"]]
-        return PLAN.model_copy(
+        validated = PLAN.model_copy(
             update={"operation": "ordinary" if kind == "ordinary" else "max", "remaining_request": "理由" if kind == "mixed" else ""}
         )
+        assert isinstance(validated, BatchPlan)
+        return validated
 
     extrema = BatchExtrema(QUESTION, settings, None, plan)
 

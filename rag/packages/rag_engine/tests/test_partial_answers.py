@@ -31,7 +31,9 @@ def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call() ->
         for item in group[1:]:
             assert body(item) == next(chunk["text"] for chunk in chunks if chunk["source"] == item["source"])
         seen.extend(item["source"] for item in group[1:])
-        return schema.model_validate({"findings": [finding(item, answer=body(item).split("。")[0]) for item in group[1:]]})
+        validated = schema.model_validate({"findings": [finding(item, answer=body(item).split("。")[0]) for item in group[1:]]})
+        assert isinstance(validated, schema)
+        return validated
 
     chosen, prompt, detail = prepare_batched_evidence(
         [*chunks, head],

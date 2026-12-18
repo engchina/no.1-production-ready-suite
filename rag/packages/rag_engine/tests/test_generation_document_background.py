@@ -156,7 +156,9 @@ def test_oversized_page_is_read_to_end_with_source_binding() -> None:
     def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         seen.extend(body(value) for value in values if value.get(BACKGROUND_ONLY))
-        return schema.model_validate({"findings": [finding(value) for value in values]})
+        validated = schema.model_validate({"findings": [finding(value) for value in values]})
+        assert isinstance(validated, schema)
+        return validated
 
     final, _, diagnostic = prepare_batched_evidence(
         spans,
@@ -270,7 +272,9 @@ def test_batches_split_inside_one_document_each_carry_its_first_chunk() -> None:
     def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         seen.append([body(value) for value in values])
-        return schema.model_validate({"findings": [finding(value) for value in values if body(value).startswith("条件1")]})
+        validated = schema.model_validate({"findings": [finding(value) for value in values if body(value).startswith("条件1")]})
+        assert isinstance(validated, schema)
+        return validated
 
     final, _, diagnostic = prepare_batched_evidence(
         spans,
