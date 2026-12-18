@@ -1172,22 +1172,22 @@ def _extraction_vision_projection(extraction: StructuredExtraction) -> Projected
         for item in value.ranges:
             if item.source.element_id in ambiguous:
                 raise ValueError("画像本文の出所 ID が重複しています。再解析してください。")
-            element = current.get(item.source.element_id)
+            source = current.get(item.source.element_id)
             if (
-                element is None
-                or load_vision_text_projection(element.metadata.get("vision_text_projection"))
+                source is None
+                or load_vision_text_projection(source.metadata.get("vision_text_projection"))
                 != item.source.projection
             ):
                 raise ValueError("画像本文と画像出所が一致しません。再解析してください。")
-            projected_element_text(element.element_id or "", element.text, element.metadata)
+            projected_element_text(source.element_id or "", source.text, source.metadata)
             binding = (
-                json.loads(str(element.metadata["vision_text_binding"]))
-                if "vision_text_binding" in element.metadata
+                json.loads(str(source.metadata["vision_text_binding"]))
+                if "vision_text_binding" in source.metadata
                 else {}
             )
             if item.source.element_body_sha256 != text_sha256(
-                element.text
-            ) or item.source.record_id != str(binding.get("record_id") or element.element_id or ""):
+                source.text
+            ) or item.source.record_id != str(binding.get("record_id") or source.element_id or ""):
                 raise ValueError("画像本文と元要素の版が一致しません。再解析してください。")
         represented = {item.source.element_id for item in value.ranges}
         for index, element in enumerate(extraction.elements):
@@ -1217,7 +1217,7 @@ def _extraction_vision_projection(extraction: StructuredExtraction) -> Projected
         raise ValueError("画像本文と保存済み全文の組み立てが一致しません。再解析してください。")
     if assembly["status"] != "mapped":
         raise ValueError("画像本文と全文の組み立てが未記録または不一致です。再解析してください。")
-    ranges = []
+    ranges: list[VisionTextRange] = []
     for row in assembly["ranges"]:
         index = row["occurrence"]
         element = extraction.elements[index]
@@ -1282,7 +1282,7 @@ def _chunk_projected_sentences(
     units: Sequence[ProjectedVisionText] | None = None,
 ) -> list[Chunk]:
     sentences = [unit.text for unit in units] if units is not None else _split_sentences(value.text)
-    chunks = []
+    chunks: list[Chunk] = []
     for start, end in _packed_sentence_ranges(value.text, sentences, chunk_size):
         part = value.slice(start, end)
         chunks.append(
@@ -1318,9 +1318,9 @@ def _chunk_normalized_text(
         projected_units = None
         if separators and raw_projection is not None:
             projected_units = [
-                unit
+                part
                 for start, end in separator_unit_spans(raw_projection.text, separators, chunk_size)
-                if (unit := raw_projection.slice(start, end).whitespace_normalized()).text
+                if (part := raw_projection.slice(start, end).whitespace_normalized()).text
             ]
         return _chunk_projected_sentences(
             projection,
@@ -2637,7 +2637,7 @@ def _split_projected_lines(
     value: ProjectedVisionText, chunk_size: int
 ) -> list[ProjectedVisionText]:
     parts = []
-    current = []
+    current: list[ProjectedVisionText] = []
     cursor = 0
     for line in value.text.splitlines(keepends=True):
         text = line.rstrip("\r\n")

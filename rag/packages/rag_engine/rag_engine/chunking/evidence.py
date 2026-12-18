@@ -23,7 +23,7 @@ from rag_engine.parsing.picture_text import fold_picture_ocr_entries
 
 def _source_record_ref(record: dict[str, Any]) -> dict[str, Any]:
     text_preview = _preview(_record_text_for_chunk(record), 240)
-    ref = {
+    ref: dict[str, Any] = {
         "record_id": str(record.get("id") or ""),
         "page": int(record.get("page") or 0),
         "seq_no": int(record.get("seq_no") or 0),
@@ -339,7 +339,7 @@ def _annotation_context(refs: Sequence[dict[str, Any]], *, category: str) -> lis
             continue
         relationship_value = ref.get("layout_relationship")
         relationship = relationship_value if isinstance(relationship_value, dict) else {}
-        item = {
+        item: dict[str, Any] = {
             "record_id": str(ref.get("record_id") or ""),
             "page": int(ref.get("page") or 0),
             "seq_no": int(ref.get("seq_no") or 0),

@@ -555,7 +555,7 @@ def evidence_spans(
         )
         remaining -= len(excerpt)
         cursor = 0
-        parts = []
+        parts: list[tuple[int, int]] = []
         for part in excerpt.split("\n[…]\n"):
             offset = text.find(part, cursor)
             if offset < 0:

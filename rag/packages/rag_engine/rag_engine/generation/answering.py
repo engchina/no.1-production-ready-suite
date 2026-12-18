@@ -214,6 +214,7 @@ from rag_engine.retrieval.context_builder import (
     OVERLAP_SAME_CHUNK,
     OVERLAP_SECTION,
     ContextBuildRequest,
+    ContextBundle,
     ContextChildEvidence,
     ContextParentEvidence,
     build_chunk_context_bundle,
@@ -747,7 +748,7 @@ def _bundle_context(
     supplements: Sequence[AnswerRecord] = (),
     supplement_records: Sequence[AnswerRecord] = (),
     section_fill: bool = False,
-):
+) -> ContextBundle:
     """rerank 済みの child を起点に文脈を補って context bundle を作る（文脈の補完 #5168）。
 
     expansions は検索拡張の根拠（#5162）。起点・親・前後の文脈を決めた後に最後の根拠の並びへ合わせる。

@@ -174,7 +174,7 @@ def rerank_text_with_scores(*args, **kwargs):
     return _get().rerank(*args, **kwargs)
 
 
-def injected_context_chunks(**kwargs) -> list[Any] | None:
+def injected_context_chunks(**kwargs: Any) -> list[Any] | None:
     """選択済み起点の原文を現在の検索範囲で遅延取得する。"""
     current = _active.get()
     if current is None or current.context_chunks is None:
