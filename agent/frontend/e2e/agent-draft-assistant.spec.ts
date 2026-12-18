@@ -46,7 +46,7 @@ for (const viewport of [
     await expect(page.getByRole("heading", { name: "説明から下書きを作る" })).toBeVisible();
 
     await suggest(page, "社内の手続きの質問に、規程の根拠を示して答える");
-    await expect(page.getByText("提案をフォームに入れました")).toBeVisible();
+    await expect(page.getByText("提案を反映しました")).toBeVisible();
     expect(mockApi.lastRequest("POST", "/api/agents/draft-suggestion")?.body).toEqual({
       description: "社内の手続きの質問に、規程の根拠を示して答える",
     });

@@ -28,12 +28,12 @@ export const chatJa = {
 
   // チャット（会話 / マルチモデル比較）
   "chat.title": "チャット",
-  "chat.subtitle": "検索・回答プロファイルの資料に質問し、根拠を確かめながら会話を続ける",
-  "chat.searchAnswerProfile.empty": "公開済みの検索・回答プロファイルがありません。先に検索・回答プロファイルを作成してください。",
+  "chat.subtitle": "資料に質問し、回答の根拠を確認できます。",
+  "chat.searchAnswerProfile.empty": "公開済みの検索・回答プロファイルがありません。作成して公開してください。",
   "chat.searchAnswerProfile.required": "検索・回答プロファイルを選択するとチャットを始められます。",
   "chat.searchAnswerProfile.open": "検索・回答プロファイルを作成",
   "chat.searchAnswerProfile.noKnowledgeBases":
-    "この検索・回答プロファイルには参照するナレッジベースがありません。設定でナレッジベースを追加してください。",
+    "このプロファイルにナレッジベースを追加してください。",
   "chat.searchAnswerProfile.openSettings": "検索・回答プロファイルの設定を開く",
   "chat.sessions.title": "会話の履歴",
   "chat.sessions.close": "会話の履歴を閉じる",
@@ -66,7 +66,7 @@ export const chatJa = {
   "chat.messages.label": "会話",
   "chat.messages.latest": "最新のメッセージへ",
   "chat.send.failed": "送信できませんでした",
-  "chat.send.failedHint": "サーバーに届きませんでした。通信の状態を確かめて、再送信してください。",
+  "chat.send.failedHint": "サーバーに届きませんでした。通信状態を確認し、再送信してください。",
   "chat.send.retry": "再送信",
   "chat.fileScope.unavailable": "いまは送り直せません。回答の作成が終わってから、もう一度お試しください。",
   "chat.stream.lost": "回答の受信中に接続が切れました。通信が戻ったら会話を開き直し、回答が無ければ再送信してください。",
@@ -74,7 +74,7 @@ export const chatJa = {
   "chat.send.stopped": "回答の作成を停止しました。もう一度送ると、新しく回答を作成します。",
   "chat.faq.title": "質問に近い登録済み Q&A があります",
   "chat.faq.description":
-    "選んだ Q&A の回答を、資料を検索せずにそのまま返します。",
+    "資料を検索せず、選んだ Q&A の回答をそのまま返します。",
   "chat.faq.score": "一致度 {value}%",
   "chat.faq.use": "この Q&A で回答する",
   "chat.faq.skip": "どれでもない（資料を検索する）",

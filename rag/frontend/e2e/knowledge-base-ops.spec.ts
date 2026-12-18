@@ -535,7 +535,7 @@ test("Wiki の自動構築の切り替えの失敗は、押したスイッチの
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   const failure = panel.getByTestId("knowledge-base-wiki-save-error");
-  await expect(failure.getByRole("alert")).toContainText("Wiki の構築の設定を保存できませんでした。");
+  await expect(failure.getByRole("alert")).toContainText("Wiki の構築設定を保存できません。");
   // 起点（スイッチの行）の直下で、進捗・文書ごとの状態・図より上（カードの末尾へ送らない）。
   await expectBelowOrigin(failure, toggle);
   await expectBelowOrigin(panel.getByTestId("knowledge-base-wiki-progress"), failure);

@@ -396,9 +396,12 @@ def test_query_without_content_after_mask_stops_only_input(
     result = policy.validate_query(text)
     assert not result.allowed
     assert result.findings[0].code == "oci_pii_query_masked"
+    assert result.blocked_reason == "個人情報を除くと、質問が残りません。"
     assert "個人情報" in result.warnings[0]
     assert text not in result.sanitized_text
     assert policy.validate_answer(text).allowed
+    field = policy.validate_field(text)
+    assert field.allowed and "[機微情報]" in field.sanitized_text
 
 
 @pytest.mark.parametrize("text", ["件数は甲", "甲 ３", "甲 数 乙", "甲 A"])

@@ -85,7 +85,7 @@ export const documentsJa = {
   "documents.excelWarning.reviewTitle": "Excel の表頭を確認してください",
   "documents.excelWarning.reviewBody":
     "表頭を推定できなかったシートがあるため、索引を作る前に止めました（{sheets}）。抽出の内容が正しければ承認し、違えば文書レシピの「Excel の読み方」で表頭の行か読む範囲を指定して処理し直してください。",
-  "documents.processingConfig.subtitle": "個別設定がない項目は、取込・検索・回答設定の既定値を使います。",
+  "documents.processingConfig.subtitle": "未設定の項目には全体の既定値を使います。",
   "documents.processingConfig.editHint":
     "変更する項目だけ「上書き」を選んでください。保存しても現在の索引は自動で作り直しません。",
   "documents.processingConfig.actions.edit": "処理設定を編集",
@@ -93,9 +93,9 @@ export const documentsJa = {
   "documents.processingConfig.blocked":
     "処理途中または文書処理の実行中は設定を変更できません。処理完了後に再試行してください。",
   "documents.processingConfig.toast.saved":
-    "この文書の処理設定を保存しました。必要な場合は再処理してください。",
+    "この文書の処理設定を保存しました。必要に応じて再処理してください。",
   "documents.processingConfig.error.save":
-    "処理設定を保存できませんでした。値と文書状態を確認して再試行してください。",
+    "処理設定を保存できません。入力値と文書の状態を確認し、再試行してください。",
   "documents.processingConfig.parserFormats": "対応形式: {formats}",
   "documents.processingConfig.structuredRecordsHint":
     "構造化レコードの JSONL は「構造化レコード JSONL」だけが解析できます。文書解析と分割（固定分割符・記録の境界）を合わせて上書きしました。",
@@ -150,10 +150,10 @@ export const documentsJa = {
   "documents.recipes.delete": "レシピを削除",
   "documents.recipes.deleteDisabledMin": "レシピを削除（少なくとも 1 件必要です）",
   "documents.recipes.deleteFailed":
-    "レシピを削除できませんでした。処理中でないことを確認して再試行してください。",
+    "レシピを削除できません。処理中でないことを確認し、再試行してください。",
   "documents.recipes.deleteTitle": "この処理レシピを削除しますか？",
   "documents.recipes.deleteDescription":
-    "このレシピの処理結果と検索索引を削除します。この操作は元に戻せません。",
+    "処理結果と検索索引も削除します。元に戻せません。",
   "documents.recipes.resume": "処理を再開",
   "documents.recipes.run": "処理を開始",
   "documents.recipes.retry": "失敗した工程から再試行",
@@ -194,15 +194,15 @@ export const documentsJa = {
   "documents.summary.topics": "主な話題",
   "documents.summary.generatedAt": "作成日時: {time}",
   "documents.summary.truncated": "長い文書のため、先頭の本文と見出しの一覧から作りました。",
-  "documents.summary.empty": "この文書の要約はまだありません。「要約を作る」で作成できます。",
-  "documents.summary.emptyBeforeIndex": "この文書の要約はまだありません。取込が終わると作成します。",
+  "documents.summary.empty": "要約はありません。「要約を作る」で作成できます。",
+  "documents.summary.emptyBeforeIndex": "取込後に要約を作成します。",
   "documents.summary.disabled": "文書の要約は無効です。文書解析の設定の「解析後の処理」で有効にすると、次の取込から作成します。",
   "documents.summary.failedTitle": "文書の要約を作成できませんでした",
-  "documents.summary.failedHint": "取込は完了しています。「作り直す」でもう一度作成できます。",
+  "documents.summary.failedHint": "取込は完了しました。「作り直す」で再試行できます。",
   "documents.summary.regenerateFailedTitle": "文書の要約を作り直せませんでした。前の要約を表示しています",
   "documents.summary.regenerateError": "文書の要約を作り直せませんでした",
   "documents.summary.failure.timeout": "時間の上限までに作成が終わりませんでした。",
-  "documents.summary.failure.model_failed": "モデルの呼び出しに失敗しました。モデル設定と接続を確認してください。",
+  "documents.summary.failure.model_failed": "モデルを呼び出せません。設定と接続を確認してください。",
   "documents.summary.failure.invalid_output": "モデルの応答を要約として読み取れませんでした。",
   "documents.summary.failure.input_too_large": "本文の一文が要約の入力上限を超えています。",
   "documents.summary.failure.no_content": "要約できる本文がありませんでした。",
@@ -223,7 +223,7 @@ export const documentsJa = {
   "documents.classification.periodSummary": "有効期間 {from}〜{to}",
   "documents.classification.save": "保存",
   "documents.classification.saved": "分類と有効期間を保存しました。",
-  "documents.classification.saveError": "分類と有効期間の保存に失敗しました。入力を確認して再試行してください。",
+  "documents.classification.saveError": "分類と有効期間を保存できません。入力を確認し、再試行してください。",
   // 文書の版（#1248）。新しい版に置き換えた文書（旧版）は、既定で回答の検索の対象から外れる。
   "documents.version.title": "文書の置き換え",
   "documents.version.description": "保存すると、所属するすべてのナレッジベースで、この文書は旧版になり、既定では回答の検索対象から外れます。文書の削除や、新しい版のナレッジベースへの追加は行いません。",
@@ -235,7 +235,7 @@ export const documentsJa = {
   "documents.version.noVisible": "表示できる所属先はありません。",
   "documents.version.checking": "確認中",
   "documents.version.unknown": "新しい版の所属は不明です。",
-  "documents.version.checkFailed": "新しい版の所属と状態を確認できませんでした。確認せずに保存することもできます。",
+  "documents.version.checkFailed": "新しい版の所属と状態を確認できません。未確認のまま保存できます。",
   "documents.version.member": "新しい版も所属しています。",
   "documents.version.missing": "新しい版は所属していません。",
   "documents.version.membershipWarning": "新しい版が所属していないナレッジベースでは、保存後にどちらの文書も検索できなくなる可能性があります。",
@@ -252,9 +252,9 @@ export const documentsJa = {
   "documents.version.save": "保存",
   "documents.version.clear": "置き換えを解除",
   "documents.version.actions": "版の操作",
-  "documents.version.saved": "新しい版を保存しました。この文書は旧版になりました。",
+  "documents.version.saved": "新しい版を保存しました。この文書は旧版です。",
   "documents.version.cleared": "置き換えを解除しました。この文書は現在の版に戻りました。",
-  "documents.version.saveError": "版の保存に失敗しました。選んだ文書を確認して再試行してください。",
+  "documents.version.saveError": "版を保存できません。選択した文書を確認し、再試行してください。",
   "documents.knowledgeBases.loadError": "今の所属ナレッジベースを読み込めませんでした。",
   "documents.knowledgeBases.loadErrorHint":
     "文書詳細に含まれる所属情報を表示しています。",

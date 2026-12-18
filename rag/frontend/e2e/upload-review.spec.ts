@@ -222,7 +222,7 @@ test("途中のまとまりが失敗しても、保存できたファイルの�
   await expect(page.getByRole("heading", { name: "アップロード結果" })).toBeVisible();
   await expect(page.getByTitle("a.txt").first()).toBeVisible();
   await expect(page.getByText("b.txt")).toBeVisible();
-  await expect(page.getByText("送信サイズが上限を超えたため、アップロードできませんでした。", { exact: false })).toBeVisible();
+  await expect(page.getByText("送信サイズが上限を超えました。", { exact: false })).toBeVisible();
 });
 
 test("複数のファイルがすべて失敗したときは、選択を残して送り直せる（#931）", async ({ page }) => {
@@ -772,7 +772,7 @@ test("MIME 設定で制限したファイルは送信前に理由を示す @resp
     { name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("sample") },
   ]);
   const selection = page.getByTestId("upload-selection");
-  await expect(selection.getByRole("listitem").filter({ hasText: "sample.json" })).toContainText("この環境のアップロード設定で受け付けていません。管理者に確認してください。");
+  await expect(selection.getByRole("listitem").filter({ hasText: "sample.json" })).toContainText("この形式（MIME タイプ）はアップロードできません。管理者に確認してください。");
   await expect(selection.getByRole("button", { name: /1 件/ })).toBeEnabled();
   await expectNoPageOverflow(page);
 });

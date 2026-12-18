@@ -63,7 +63,7 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   await expect(paging.getByRole("button", { name: "前へ", exact: true })).toBeDisabled();
 
   await expect(page.getByRole("heading", { name: "利用者フィードバック" })).toBeVisible();
-  await expect(page.getByText("質問の解決状況と、再回答で解決した割合を確認できます。")).toBeVisible();
+  await expect(page.getByText("解決状況と再回答による解決率を確認します。")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "質問" })).toBeVisible();
   for (const name of ["評価", "低評価の理由", "利用者コメント", "日時"]) {
     await expect(page.getByRole("columnheader", { name, exact: true })).toBeVisible();
@@ -336,7 +336,7 @@ test("回答のフィードバックを詳細から 登録済み Q&A に登録�
   await actions.getByRole("button", { name: "登録済み Q&A に登録" }).click();
   const confirmDialog = page.getByRole("alertdialog", { name: "検索・回答プロファイルの登録済み Q&A に登録しますか？" });
   await confirmDialog.getByRole("button", { name: "登録済み Q&A に登録" }).click();
-  await expect(page.getByText("登録済み Q&A に登録しました: 最新の経費申請期限を教えて")).toBeVisible();
+  await expect(page.getByText("Q&A に登録しました（最新の経費申請期限を教えて）。")).toBeVisible();
   expect(promoted).toBe(true);
 
   const download = page.waitForEvent("download");

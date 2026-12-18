@@ -67,8 +67,8 @@ for (const viewport of VIEWPORTS) {
       // Run あたりの token は、利用量を記録した Run（11 件）で割る（100,000 / 11 ≒ 9,091。前は 65,000 / 8 ≒ 8,125）。
       await expect(summary).toContainText("9,091");
       await expect(summary).toContainText("前の期間から +966");
-      await expect(page.getByTestId("usage-unrecorded")).toContainText("利用量が未記録の実行が 1 件あります");
-      await expect(page.getByTestId("usage-unrecorded")).toContainText("token の集計には含めません");
+      await expect(page.getByTestId("usage-unrecorded")).toContainText("利用量が未記録の 1 件");
+      await expect(page.getByTestId("usage-unrecorded")).toContainText("トークン数の集計からは除きます");
 
       // 業務 Agent ごと（既定のタブ）。token の割合を数字でも出す。
       const agents = page.getByRole("table", { name: "業務 Agent ごとの利用量" });
@@ -127,7 +127,7 @@ test("全件利用量未記録でも実行数を残し、モデル内訳に専�
   report.by_model = [{ model: "", ...totals(1, 0, 0, 0) }];
   await page.goto("/usage");
   await expect(page.getByRole("table", { name: "業務 Agent ごとの利用量" })).toContainText("RAG チャット＋データアシスタント");
-  await expect(page.getByTestId("usage-unrecorded")).toContainText("実行数には含めます");
+  await expect(page.getByTestId("usage-unrecorded")).toContainText("実行数に含め");
   await page.getByRole("tab", { name: /モデルごと/ }).click();
   await expect(page.getByText("この期間にモデルの利用量の記録はありません")).toBeVisible();
   await expect(page.getByRole("table", { name: "モデルごとの利用量" })).toHaveCount(0);

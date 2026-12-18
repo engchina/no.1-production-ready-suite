@@ -29,7 +29,7 @@ export const feedbackJa = {
   "feedback.reason.ambiguous_question": "質問が曖昧（意図や前提を特定できない）",
   "feedback.page.refresh": "最新情報を取得",
   "feedback.page.title": "利用者フィードバック",
-  "feedback.page.subtitle": "質問の解決状況と、再回答で解決した割合を確認できます。",
+  "feedback.page.subtitle": "解決状況と再回答による解決率を確認します。",
   "feedback.scope.allTitle": "すべての利用者のフィードバックを表示しています",
   "feedback.scope.ownTitle": "自分が送ったフィードバックだけを表示しています",
   "feedback.scope.ownDescription":
@@ -95,10 +95,10 @@ export const feedbackJa = {
   "feedback.promote.faqConfirmTitle": "検索・回答プロファイルの登録済み Q&A に登録しますか？",
   "feedback.promote.faqConfirmDescription":
     "「解決した」回答はそのまま、それ以外は修正した回答を登録します。同じ質問の Q&A があれば置き換えます。",
-  "feedback.promote.faqDone": "登録済み Q&A に登録しました: {question}",
+  "feedback.promote.faqDone": "Q&A に登録しました（{question}）。",
   "feedback.promote.evaluation": "品質評価のケースを書き出す",
   "feedback.promote.evaluationDone":
-    "品質評価のケースを Excel に書き出しました。行を評価リクエストの Excel に写して、品質評価でアップロードしてください。",
+    "品質評価のケースを Excel に書き出しました。行を評価リクエストの Excel にコピーし、品質評価でアップロードしてください。",
   "feedback.promote.faqError": "登録済み Q&A に登録できませんでした。",
   "feedback.promote.evaluationError": "品質評価のケースを書き出せませんでした。",
   "feedback.detail.legacyTitle": "本文は保存されていません",

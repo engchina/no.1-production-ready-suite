@@ -1233,6 +1233,8 @@ class RagPipeline:
         def inspect() -> GuardrailResult:
             nonlocal invoked
             invoked = True
+            if purpose == "confirmed_answer":
+                return self._guardrails.validate_field(query)
             return self._guardrails.validate_query(query)
 
         result: GuardrailResult | None = None

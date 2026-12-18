@@ -6,7 +6,7 @@ export interface ChatGuardrailNoticeLabels {
   status: string;
   /** backend の理由の文が無いときの理由。 */
   fallback: string;
-  /** 次の操作（送り直しても同じ結果になること・書き換えて送ること）。質問を止めたとき。 */
+  /** 次の操作（書き換えの案内）。質問を止めたとき。 */
   guidance: string;
   /** 回答前の確認への答え（自由入力）を止めたときの次の操作（#5205）。 */
   answerGuidance: string;
@@ -19,8 +19,8 @@ export interface ChatGuardrailNoticeLabels {
 export const DEFAULT_CHAT_GUARDRAIL_NOTICE_LABELS: ChatGuardrailNoticeLabels = {
   status: "安全チェックで停止しました",
   fallback: "安全チェックにより処理を停止しました。",
-  guidance: "同じ質問を送り直しても同じ結果になります。入力欄で質問の内容を書き換えてから送信してください。",
-  answerGuidance: "同じ答えを送り直しても同じ結果になります。答えの内容を書き換えてから送信してください。",
+  guidance: "質問を書き換えてください。",
+  answerGuidance: "答えを書き換えてください。",
 };
 
 export interface ChatGuardrailNoticeProps {
@@ -48,6 +48,7 @@ export function ChatGuardrailNotice({
 }: ChatGuardrailNoticeProps) {
   const labels = { ...DEFAULT_CHAT_GUARDRAIL_NOTICE_LABELS, ...labelOverrides };
   const reason = message?.trim() || labels.fallback;
+  const guidance = subject === "answer" ? labels.answerGuidance : labels.guidance;
   return (
     <div data-testid={testId} data-chat-guardrail-notice="">
       <Banner severity="warning">
@@ -55,7 +56,7 @@ export function ChatGuardrailNotice({
           <MessageText text={reason} />
         </p>
         <p>
-          <MessageText text={subject === "answer" ? labels.answerGuidance : labels.guidance} />
+          <MessageText text={guidance} />
         </p>
       </Banner>
     </div>

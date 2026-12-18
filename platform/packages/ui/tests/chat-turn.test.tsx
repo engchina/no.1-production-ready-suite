@@ -132,6 +132,12 @@ describe("安全チェックが止めた質問（#5191）", () => {
     expect(notice.textContent).not.toContain(DEFAULT_CHAT_GUARDRAIL_NOTICE_LABELS.guidance);
   });
 
+  it("個人情報しかないときは理由と書き換えの案内を一度ずつ出す", () => {
+    const hint = "個人情報を除くと、質問が残りません。";
+    act(() => root.render(<ChatGuardrailNotice message={hint} testId="notice" />));
+    expect(host.querySelector('[data-testid="notice"]')!.textContent).toBe(hint + DEFAULT_CHAT_GUARDRAIL_NOTICE_LABELS.guidance);
+  });
+
   it("理由の文が無ければ既定の理由を出す", () => {
     act(() => root.render(<ChatGuardrailNotice message="  " testId="notice" />));
     expect(host.querySelector('[data-testid="notice"]')!.textContent).toContain(

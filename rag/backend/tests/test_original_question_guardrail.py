@@ -162,3 +162,12 @@ def test_rest_checks_original_before_entering_engine(
         assert data["diagnostics"]["retrieval_strategy_adapter"] == "blocked"
     else:
         assert boundary["requests"][0].original_question == "元の質問 [機微情報]"
+
+
+async def test_private_confirmation_answer_is_masked_not_discarded(
+    boundary: dict[str, Any],
+) -> None:
+    pipeline = RagPipeline(settings=Settings(guardrails_input_enabled=True))
+    result = await pipeline._check_query("synthetic@example.com", purpose="confirmed_answer")
+    assert result.allowed and result.sanitized_text == "[機微情報]"
+    assert boundary["checks"] == ["synthetic@example.com"]

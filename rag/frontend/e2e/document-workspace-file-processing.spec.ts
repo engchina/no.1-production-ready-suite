@@ -2386,7 +2386,7 @@ test("重複文書は重複元を表示し、明示操作では recipe のファ
   await expect(
     page.getByText(/同一内容の文書が既に登録されています。重複元: original\.pdf \/ 索引済み/)
   ).toBeVisible();
-  await expect(page.getByText("内容が同じでも別文書として処理したい場合")).toBeVisible();
+  await expect(page.getByText("同じ内容を別文書として取り込むには")).toBeVisible();
   await page.getByRole("button", { name: "重複を無視してファイル準備" }).click();
   await expect.poll(() => state.enqueueRequest).toMatchObject({
     path: "/api/documents/doc-1/recipes/recipe-1/ingestion-jobs",
@@ -4109,7 +4109,7 @@ test("要約・抽出情報がない文書でもタブから原文に戻れる",
   await page.goto("/documents/doc-1");
   await page.getByRole("tab", {name: /要約/}).click();
   const panel = page.getByTestId("document-derived-chunks");
-  await expect(panel.getByTestId("document-summary-empty")).toContainText("この文書の要約はまだありません。");
+  await expect(panel.getByTestId("document-summary-empty")).toContainText("要約はありません。");
   await expect(panel.getByRole("button", {name: "要約を作る", exact: true})).toBeEnabled();
   await expect(panel.getByRole("article")).toHaveCount(0);
   await page.getByRole("tab", {name: /チャンク/}).click();

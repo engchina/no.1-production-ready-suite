@@ -195,7 +195,7 @@ test("保存の後の再取得に失敗してもフォームを残し、警告�
 
   // React Query の再試行（既定 3 回）の後に失敗になる。
   const warning = page.getByText(
-    "最新のアップロード保存先設定を取得できませんでした。表示中の値は前回取得した内容です。再試行してください。",
+    "更新できず、前回の内容を表示しています。再試行してください。",
   );
   await expect(warning).toBeVisible({ timeout: 20_000 });
   await expect(

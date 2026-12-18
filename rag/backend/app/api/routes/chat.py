@@ -728,7 +728,7 @@ async def _build_safe_history(
                             guardrails.validate_query, entry.prompt
                         )
                         value_check = await asyncio.to_thread(
-                            guardrails.validate_query, "、".join(values)
+                            guardrails.validate_field, "、".join(values)
                         )
                         if prompt_check.allowed and value_check.allowed:
                             facts.append(

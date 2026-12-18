@@ -129,7 +129,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.placeholder.serviceDsn": "DSN を選択してください",
   "settings.database.placeholder.serviceDsnManual": "ragdb_tp",
   "settings.database.saveError":
-    "データベース設定の保存に失敗しました。入力値と platform/.env の書き込み権限を確認してください。",
+    "DB 設定を保存できません。入力値と platform/.env の書き込み権限を確認してください。",
   "settings.database.secrets.clearPassword": "保存済みパスワードを削除する",
   "settings.database.secrets.clearWalletPassword":
     "保存済み Wallet パスワードを削除する",
@@ -137,7 +137,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.secrets.hideWalletPassword": "Wallet パスワードを隠す",
   "settings.database.secrets.notSet": "未設定",
   "settings.database.secrets.revealError":
-    "保存済み DB パスワードの取得に失敗しました。入力値または保存状態を確認してください。",
+    "DB パスワードを取得できません。入力値と保存状態を確認してください。",
   "settings.database.secrets.revealingPassword": "DB パスワードを取得中",
   "settings.database.secrets.revealingWalletPassword":
     "Wallet パスワードを取得中",
@@ -147,7 +147,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.test.apiError":
     "{message} バックエンドとデータベースの起動状態を確認して再試行してください。",
   "settings.database.test.apiFailed":
-    "DB 接続テスト API の呼び出しに失敗しました。バックエンドとデータベースの起動状態を確認して再試行してください。",
+    "DB 接続テストを開始できません。サーバーと DB が起動しているか確認してください。",
   "settings.database.test.running": "データベースへの接続を確認しています",
   "settings.database.validation.invalidWalletZip":
     "ZIP 形式の Wallet ファイルを選択してください。",
@@ -158,9 +158,9 @@ export const DATABASE_MESSAGES = {
   "settings.database.validation.serviceDsnSelectRequired": "サービス名 / DSN を選択してください。",
   "settings.database.validation.userRequired": "データベースユーザーを入力してください。",
   "settings.database.wallet.autoDownload.error":
-    "OCI から Wallet を取得できませんでした。OCI 認証、ADB OCID、IAM 権限を確認して再試行するか、Wallet ZIP を手動アップロードしてください。",
+    "Wallet を取得できません。OCI 認証、ADB OCID、IAM 権限を確認するか、Wallet ZIP をアップロードしてください。",
   "settings.database.wallet.autoDownload.missingOcid":
-    "ADB OCID が未設定のため自動取得は行いません。ADB OCID を設定するか、Wallet ZIP を手動でアップロードしてください。",
+    "自動取得には ADB OCID が必要です。Wallet ZIP もアップロードできます。",
   "settings.database.wallet.autoDownload.pending":
     "OCI から Wallet を取得し、サーバーへ安全に設定しています…",
   "settings.database.wallet.autoDownload.retry": "再試行",
@@ -174,7 +174,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.wallet.title": "Wallet（ZIP）",
   "settings.database.walletInput.aria": "Wallet ZIP ファイルを選択",
   "settings.database.walletUploadError":
-    "Wallet ZIP のアップロードに失敗しました。ZIP 形式とファイルサイズを確認してください。",
+    "Wallet をアップロードできません。ZIP 形式とサイズを確認してください。",
   "settings.database.walletlessTls.walletSkipped":
     "Walletless TLS では Wallet を使いません。mTLS 必須の ADB では Wallet mTLS を選んでください。",
 } as const;

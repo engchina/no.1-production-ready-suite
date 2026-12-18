@@ -36,7 +36,7 @@ export const evaluationJa = {
   "evaluation.testsets.batch": "選んだ項目を確認済みにする",
   "evaluation.testsets.batchError": "選んだ項目を確認済みにできませんでした。",
 
-  "evaluation.testsets.deleteHelp": "この項目をテストセットから除きます。保存後に確定します。過去の評価は変わりません。",
+  "evaluation.testsets.deleteHelp": "保存するとこの項目を除外します。過去の評価は変わりません。",
 
   "evaluation.testsets.deleteTitle": "項目を削除しますか？",
 
@@ -50,7 +50,7 @@ export const evaluationJa = {
 
   "evaluation.testsets.inputExcel": "Excel をアップロード",
 
-  "evaluation.testsets.runHelp": "確認済み {confirmed} 問を使用します。未確認 {pending} 問は含めません。",
+  "evaluation.testsets.runHelp": "確認済み {confirmed} 問を使用します。未確認 {pending} 問は除きます。",
 
   "evaluation.testsets.runData": "評価するデータ",
 
@@ -62,7 +62,7 @@ export const evaluationJa = {
 
   "evaluation.testsets.preview": "取込内容のプレビュー",
 
-  "evaluation.testsets.manualHelp": "空のテストセットを保存して、質問を追加します。新しい項目は未確認から始まります。",
+  "evaluation.testsets.manualHelp": "空のテストセットを保存してから質問を追加します。追加時は未確認です。",
 
   "evaluation.testsets.importPending": "{count} 問を取り込みます。すべて未確認で保存されます。",
 
@@ -185,8 +185,7 @@ export const evaluationJa = {
   "evaluation.case.error": "エラー",
   "evaluation.case.errorStage": "工程: {stage}",
   "evaluation.case.errorUnknown": "理由は trace_id で監査ログを確認してください。",
-  "evaluation.subtitle":
-    "テストセットや Excel の質問で、検索・根拠・回答の品質を確かめます。",
+  "evaluation.subtitle": "テストセットや Excel で検索・根拠・回答を評価します。",
   "evaluation.suite.title": "評価の基準",
   "evaluation.suite.thresholdsPreview": "適用される閾値",
   "evaluation.suite.noThresholds": "閾値を指定していないため、合否は失敗したケースの有無だけで判定します。",

@@ -233,6 +233,13 @@ class GuardrailResult:
     def warnings(self) -> list[str]:
         return [finding.message for finding in self.findings]
 
+    @property
+    def blocked_reason(self) -> str:
+        """書き換えの案内を別に出す画面に、停止の理由を返す。"""
+        if any(f.code == "oci_pii_query_masked" for f in self.findings):
+            return "個人情報を除くと、質問が残りません。"
+        return " ".join([self.sanitized_text, *self.warnings])
+
 
 class GuardrailPolicy:
     """有効なときだけ検査し、個人情報はマスク、攻撃・不適切な内容は停止する。"""
@@ -249,6 +256,10 @@ class GuardrailPolicy:
     def validate_query(self, query: str) -> GuardrailResult:
         """有効なときだけ質問を検査する。"""
         return self._inspect(query, enabled=self._input_enabled, is_query=True)
+
+    def validate_field(self, text: str) -> GuardrailResult:
+        """確認への回答など、単独では質問にならない入力は伏せて続ける。"""
+        return self._inspect(text, enabled=self._input_enabled)
 
     def validate_answer(self, answer: str, context: str | None = None) -> GuardrailResult:
         """有効なときだけ回答を検査する。根拠との語の重なりは判定しない。"""
@@ -312,7 +323,7 @@ class GuardrailPolicy:
                         GuardrailFinding(
                             code="oci_pii_query_masked",
                             severity="error",
-                            message="個人情報を伏せると質問の内容が残りません。個人情報を除いて質問し直してください。",
+                            message="個人情報を除いて、質問し直してください。",
                         )
                     ],
                 )

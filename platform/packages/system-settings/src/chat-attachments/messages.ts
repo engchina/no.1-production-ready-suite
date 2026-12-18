@@ -3,7 +3,7 @@ export const CHAT_ATTACHMENT_SETTINGS_MESSAGES = {
   loading: "チャットの添付の設定を読み込んでいます",
   loadError: "チャットの添付の設定の取得に失敗しました。",
   refetchError:
-    "最新のチャットの添付の設定を取得できませんでした。表示中の値は前回取得した内容です。再試行してください。",
+    "更新できず、前回の内容を表示しています。再試行してください。",
   saveError: "チャットの添付の設定の保存に失敗しました。",
   retry: "再試行",
   settingsTitle: "チャットの添付",

@@ -192,7 +192,7 @@ describe("接続（#533 / #542）", () => {
       {},
     );
     expect(validateModelConnections(models, [primary], ["primary", "secondary"])).toEqual({
-      1: "「vlm-b」の接続がありません。登録されている接続から選び直してください。",
+      1: "「vlm-b」の接続がありません。登録済みの接続を選び直してください。",
     });
     expect(validateModelConnections(models, [primary, secondary], ["primary"])[1]).toContain(
       "セカンダリ接続 はまだ保存されていません",

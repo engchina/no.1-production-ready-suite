@@ -105,13 +105,13 @@ test.describe("操作前の案内", { tag: "@responsive" }, () => {
   test("MCP 接続の未設定は、ツールを取得できない理由として関連付ける", async ({ page }) => {
     await page.goto("/settings/mcp-connections?id=rag");
 
-    const hint = page.getByText("接続を使えるように設定すると、ツールを取得できます。");
+    const hint = page.getByText("接続を設定するとツールを取得できます。");
     await expect(hint).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "接続を使えるように設定すると" })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "接続を設定すると" })).toHaveCount(0);
 
     const fetchTools = page.getByRole("button", { name: "ツールを取得" });
     await expect(fetchTools).toBeDisabled();
-    await expect(fetchTools).toHaveAccessibleDescription("接続を使えるように設定すると、ツールを取得できます。");
+    await expect(fetchTools).toHaveAccessibleDescription("接続を設定するとツールを取得できます。");
   });
 });
 

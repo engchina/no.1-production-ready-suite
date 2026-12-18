@@ -63,7 +63,7 @@ describe("validateDefaultModels（#499。backend の validate_default_models と
         default_vision_model_id: "vlm-b",
       }),
     ).toEqual({
-      default_text_model_id: expect.stringContaining("「gone」は登録モデルにありません"),
+      default_text_model_id: expect.stringContaining("「gone」は未登録です"),
     });
   });
 
@@ -89,7 +89,7 @@ describe("validateDefaultModels（#499。backend の validate_default_models と
         default_text_model_id: "",
         default_vision_model_id: "gone",
       }).default_vision_model_id,
-    ).toContain("「gone」は登録モデルにありません");
+    ).toContain("「gone」は未登録です");
     expect(
       validateDefaultModels({
         models,
@@ -177,7 +177,7 @@ describe("既定の判定モデル（#3574）", () => {
     }
     expect(validateDefaultModels({ ...valid, default_judge_model_id: "gone" })).toEqual({
       default_judge_model_id:
-        "「gone」は登録モデルにありません。登録モデルから選び直してください。",
+        "「gone」は未登録です。登録済みのモデルを選んでください。",
     });
   });
 

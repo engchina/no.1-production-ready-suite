@@ -11,7 +11,7 @@ export const MODEL_MESSAGES = {
   "settings.model.connection.error.endpointRequired":
     "Endpoint URL を入力してください。",
   "settings.model.connection.error.missing":
-    "「{model}」の接続がありません。登録されている接続から選び直してください。",
+    "「{model}」の接続がありません。登録済みの接続を選び直してください。",
   "settings.model.connection.error.unsaved":
     "{connection} はまだ保存されていません。「OCI Enterprise AI」の区画で接続を保存してから、登録モデルを保存してください。",
   "settings.model.connection.primary": "プライマリ接続",
@@ -46,17 +46,17 @@ export const MODEL_MESSAGES = {
     "ターシャリ接続は設定されていません。",
   "settings.model.connection.unsaved": "未保存",
   "settings.model.defaults.error.judgeRemoved":
-    "「{model}」は登録モデルにありません。登録モデルから選び直してください。",
+    "「{model}」は未登録です。登録済みのモデルを選んでください。",
   "settings.model.defaults.error.noVisionModel":
     "画像入力に対応したモデルがありません。登録モデルの 1 つ以上で「画像入力に対応」をオンにしてください。",
   "settings.model.defaults.error.textRemoved":
-    "「{model}」は登録モデルにありません。登録モデルから選び直してください。",
+    "「{model}」は未登録です。登録済みのモデルを選んでください。",
   "settings.model.defaults.error.textRequired":
     "既定のテキストモデルを選択してください。",
   "settings.model.defaults.error.visionNotCapable":
     "「{model}」は画像入力に対応していません。対応をオンにするか、別のモデルを選んでください。",
   "settings.model.defaults.error.visionRemoved":
-    "「{model}」は登録モデルにありません。登録モデルから選び直してください。",
+    "「{model}」は未登録です。登録済みのモデルを選んでください。",
   "settings.model.defaults.error.visionRequired":
     "既定の画像対応モデルを選択してください。",
   "settings.model.defaults.judge": "既定の判定モデル",
@@ -179,10 +179,10 @@ export const MODEL_MESSAGES = {
   "settings.model.conflict.confirm.action": "読み込む",
   "settings.model.conflict.reloaded": "最新のモデル設定を読み込みました。",
   "settings.model.saveError":
-    "モデル設定を保存できませんでした。入力内容とバックエンド接続を確認して再試行してください。",
+    "モデル設定を保存できません。入力内容とサーバーへの接続を確認してください。",
   "settings.model.test.action": "テスト",
   "settings.model.test.apiFailed":
-    "モデルテスト API の呼び出しに失敗しました。バックエンドのログとネットワークを確認してください。",
+    "モデルのテストを開始できません。通信状況とサーバーログを確認してください。",
   "settings.model.test.aria": "{model} をテスト",
   "settings.model.test.failed":
     "モデルテストに失敗しました。入力値とバックエンド接続を確認してください。",

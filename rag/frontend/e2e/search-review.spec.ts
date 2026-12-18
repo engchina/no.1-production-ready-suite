@@ -161,7 +161,7 @@ test("done を受けずに途切れた stream は途中終了のエラーにす�
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await search(page, "交通費の上限");
 
-  await expect(page.getByRole("alert").filter({ hasText: "回答の受信が途中で途切れました" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "回答の受信が途切れました" })).toBeVisible();
 });
 
 test("回答の評価は検索したときの検索・回答プロファイルへ送る（検索後に選択を変えても変えない）", async ({ page }) => {

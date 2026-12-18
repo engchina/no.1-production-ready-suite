@@ -34,7 +34,7 @@ const view = (id: string, name: string, knowledgeBaseCount: number) => ({
 
 const VIEWS = [view("bv-1", "経理ビュー", 1), view("bv-empty", "準備中ビュー", 0)];
 const NO_KB_MESSAGE =
-  "この検索・回答プロファイルには参照するナレッジベースがありません。検索・回答プロファイルの設定でナレッジベースを追加してください。";
+  "このプロファイルにナレッジベースを追加してください。";
 
 const summary = (index: number) => ({
   trace_id: `trace-${index}`,
@@ -274,7 +274,7 @@ test("チャットは参照 KB が 0 件の検索・回答プロファイルで�
 
   await page.goto("/chat");
   await selectSearchAnswerProfile(page, "準備中ビュー");
-  const banner = page.getByRole("status").filter({ hasText: "参照するナレッジベースがありません" });
+  const banner = page.getByRole("status").filter({ hasText: "このプロファイルにナレッジベースを追加してください。" });
   await expect(banner).toBeVisible();
   await expect(banner.getByRole("button", { name: "検索・回答プロファイルの設定を開く" })).toBeVisible();
   const conversations = await openChatHistory(page);

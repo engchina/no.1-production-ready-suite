@@ -901,7 +901,7 @@ async function expectNoPageOverflow(page: Page) {
     await expect(clarificationDescription).toBeHidden();
     await page.getByRole("button", { name: "回答前の確認の説明", exact: true }).click();
     await expect(clarificationDescription).toHaveText(
-      "SQL を作るのに足りない情報・明確でない情報を 1 つずつ確認します。表のデータは読みません。"
+      "SQL 生成に必要な情報を 1 つずつ確認します。表のデータは読みません。"
     );
     await page.locator("#nl2sql-question-input").click();
 
@@ -1864,7 +1864,7 @@ test("回答前の確認の検査で安全チェックが止めた質問は、�
   await expect.poll(() => payloads.createFailures).toBe(1);
   const notice = page.getByTestId("nl2sql-guardrail-notice");
   await expect(notice).toContainText("OCI Guardrails がプロンプト攻撃を検出しました。");
-  await expect(notice).toContainText("質問の欄で内容を書き換えてから、もう一度操作してください。");
+  await expect(notice).toContainText("質問を書き換えてください。");
   await expect(notice.getByRole("button")).toHaveCount(0);
   await expect(page.getByTestId("nl2sql-guided-clarification")).toHaveCount(0);
   await expect(page.getByTestId("nl2sql-guided-clarification-error")).toHaveCount(0);
@@ -1911,7 +1911,7 @@ test("確認への自由入力を安全チェックが止めたときは、答�
   await confirm.getByRole("button", { name: "直しを伝える" }).click();
   const notice = panel.getByTestId("nl2sql-clarification-guardrail-notice");
   await expect(notice).toContainText("OCI Guardrails がプロンプト攻撃を検出しました。");
-  await expect(notice).toContainText("答えの内容を書き換えてから送信してください。");
+  await expect(notice).toContainText("答えを書き換えてください。");
   await expect(notice.getByRole("button")).toHaveCount(0);
   // 汎用の失敗（danger の「詳細」つき）にしない。
   await expect(panel.getByRole("alert").filter({ hasText: "HTTP ステータス" })).toHaveCount(0);

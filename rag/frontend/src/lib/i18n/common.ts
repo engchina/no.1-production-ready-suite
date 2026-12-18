@@ -63,7 +63,7 @@ export const commonJa = {
     "保存されていない変更があります。移動すると編集内容は破棄されます。",
   "common.leaveGuard.confirm": "破棄して移動",
   "common.required": "必須",
-  "security.permissions.subtitle": "ロールごとに、使える画面（機能権限）と、利用できる検索・回答プロファイル・ナレッジベースを設定します。",
+  "security.permissions.subtitle": "ロールごとに画面、プロファイル、ナレッジベースの利用権限を設定します。",
   // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。共通の既定と同じ文言。
   "security.permissions.searchPlaceholder": "ロール・権限・対象で絞り込み",
   "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",

@@ -148,8 +148,9 @@ def _waiting_confirmation(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     return run_id, request.id
 
 
+@pytest.mark.parametrize("suffix", [" の分", ""])
 def test_confirmation_free_text_is_checked_before_it_is_recorded(
-    oci: RecordedOci, monkeypatch: pytest.MonkeyPatch
+    suffix: str, oci: RecordedOci, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """回答前の確認の自由入力も、記録してモデル・次の Run に渡す前に検査する。"""
     run_id, confirmation_id = _waiting_confirmation(monkeypatch)
@@ -169,11 +170,11 @@ def test_confirmation_free_text_is_checked_before_it_is_recorded(
         url,
         json={
             "action": "answer",
-            "answers": [{"item_id": "item_1", "other_text": f"{EMAIL} の分"}],
+            "answers": [{"item_id": "item_1", "other_text": f"{EMAIL}{suffix}"}],
         },
     )
 
     assert masked.status_code == 200, masked.text
     [answer] = runtime.runtime_repository.get_run(run_id).confirmations[0].answers
-    assert answer.other_text == f"{MASKED} の分"
-    assert oci.calls[-2:] == [ATTACK, f"{EMAIL} の分"]
+    assert answer.other_text == f"{MASKED}{suffix}"
+    assert oci.calls[-2:] == [ATTACK, f"{EMAIL}{suffix}"]
