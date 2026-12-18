@@ -1,4 +1,4 @@
-import { inspectThemeParity } from "./theme-contract";
+import { inspectSystemTheme, inspectThemeParity } from "./theme-contract";
 import {
   findFieldsOffWidthScale, findToolbarFieldWidthMismatch, findToolbarMisalignment,
   type EvaluatePage,
@@ -16,7 +16,7 @@ export async function checkFieldLayout(page: EvaluatePage) {
 
 type MediaPage = EvaluatePage & {
   keyboard: { press(key: string): Promise<void> };
-  emulateMedia(options: { forcedColors?: "active" | null; reducedMotion?: "reduce" | null }): Promise<void>;
+  emulateMedia(options: { colorScheme?: "light" | "dark" | null; forcedColors?: "active" | null; reducedMotion?: "reduce" | null }): Promise<void>;
 };
 
 // メニューは確認画面を開くと閉じるので、開いている時点の背景色を保存する。
@@ -60,8 +60,42 @@ export function inspectControls({ name, theme, menu }: { name: string; theme: st
   return issues;
 }
 
+export function inspectSidebarFocus() {
+  const active = document.activeElement;
+  if (!active?.matches("nav [aria-current=page]:focus-visible")) throw new Error("Tab で現在地に戻れません");
+  const css = getComputedStyle(active);
+  const box = active.getBoundingClientRect();
+  if (css.outlineStyle === "none" || parseFloat(css.outlineWidth) < 2 || css.outlineColor === "rgba(0, 0, 0, 0)" ||
+      css.outlineColor === css.backgroundColor || !active.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) {
+    throw new Error("現在地のフォーカス表示が見えません");
+  }
+  if (box.width < 24 || box.height < 24) throw new Error("現在地の操作領域が小さすぎます");
+  if (getComputedStyle(document.body).lineBreak !== "strict") throw new Error("本文の禁則処理が無効です");
+}
+
+async function checkNavigation(page: MediaPage) {
+  await page.evaluate(inspectThemeParity, undefined);
+  try {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate(inspectSystemTheme, colorScheme);
+    }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
+  }
+  await page.evaluate(() => {
+    const link = Array.from(document.querySelectorAll<HTMLElement>("nav [aria-current=page]"))
+      .find((el) => el.getClientRects().length);
+    if (!link) throw new Error("現在地がありません");
+    link.focus();
+  }, undefined);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await page.evaluate(inspectSidebarFocus, undefined);
+}
+
 export async function checkMedia(page: MediaPage, name: string, theme: string, menu: string) {
-  if (name === "navigation") await page.evaluate(inspectThemeParity, undefined);
+  if (name === "navigation") await checkNavigation(page);
   if (name === "list") {
     await page.evaluate(() => document.querySelector<HTMLInputElement>("#api-key-search")!.focus(), undefined);
     await page.keyboard.press("a");

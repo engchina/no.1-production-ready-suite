@@ -82,6 +82,10 @@
   --blue-050: #e8f1fb; /* NEW — ライトの淡アクセント面 */
 
   /* ライト時も暗い面の文字色 */
+  --slab-white-10: rgb(255 255 255 / 0.10);
+  --slab-white-12: rgb(255 255 255 / 0.12);
+  --slab-white-20: rgb(255 255 255 / 0.20);
+  --slab-white-28: rgb(255 255 255 / 0.28);
   --slab-fg:       #ffffff;
   --slab-fg-muted: #d7e0ec;
   --slab-code-fg:  #e2e8f0;

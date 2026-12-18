@@ -56,6 +56,12 @@ export function inspectPage({ name, product, font }: { name: string; product: st
     check(el.tagName + " 右余白", css.paddingRight, gutter);
     check(el.tagName + " 幅制限", css.maxWidth, "none");
   }
+  if ([1280, 1920, 2560].includes(innerWidth)) {
+    for (const section of body.querySelectorAll<HTMLElement>("[data-card] form, [data-card] [role=search], [data-card] [data-list-toolbar]")) {
+      if (!section.getClientRects().length || section.closest("dialog, [role=dialog], [role=alertdialog]")) continue;
+      check("カード内の幅制限 " + section.tagName, getComputedStyle(section).maxWidth, "none");
+    }
+  }
   check("本文上余白", getComputedStyle(body).paddingTop, "21px");
   check("見出しと本文の左端", title.getBoundingClientRect().left, card.getBoundingClientRect().left);
   check("本文の右端", card.getBoundingClientRect().right, body.getBoundingClientRect().right - parseFloat(gutter));
@@ -118,7 +124,7 @@ export async function checkPageContract(page: Page, name: string, product: strin
       throw new Error("URL を変えずに本文へ移動できません");
     }
   }
-  const sizes = mobile ? [[375, 812], [812, 375], [320, 568]] : [[1440, 900], [1366, 768], [1920, 1200], [720, 450]];
+  const sizes = mobile ? [[375, 812], [812, 375], [320, 568]] : [[1440, 900], [1280, 800], [1366, 768], [1920, 1200], [2560, 1440], [720, 450]];
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     await page.evaluate(async () => {
