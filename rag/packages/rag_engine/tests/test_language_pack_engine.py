@@ -24,7 +24,7 @@ class LanguagePackEngineTest(unittest.TestCase):
         self.assertEqual(answer_labels().guide_acquisition_incomplete_template, original)
 
     def test_heading_levels_follow_units(self) -> None:
-        def levels(text):
+        def levels(text: str) -> list[int]:
             return [level for pattern, level in _heading_patterns().levels if pattern.match(text)]
 
         self.assertEqual(levels("第2部 概要"), [1])

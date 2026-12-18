@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, Never, TypedDict
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.grounded import _request_plan_errors
 from rag_engine.models.llm import GroundedDraft
@@ -25,17 +27,24 @@ RULE_ITEM = "作業費は一件あたり三百円です。"
 ROWS_ITEM = "作業表は A が 2 件、B が 1 件です。"
 
 
-def _attachment(index: int, text: str):
+def _attachment(index: int, text: str) -> AnswerRecord:
     attached = record(index, text, "作業表", source="作業表.csv")
     attached.metadata[ATTACHMENT_EVIDENCE_KEY] = True
     return attached
 
 
-def _ctx():
+def _ctx() -> AnswerContext:
     return context(record(0, RULE, "作業費"), _attachment(1, ROWS))
 
 
-def _draft(labels: dict[str, str], scope: list[dict]) -> dict:
+class _Draft(TypedDict):
+    request_coverage: list[dict[str, object]]
+    items: list[dict[str, object]]
+    summary: str
+    confidence: str
+
+
+def _draft(labels: dict[str, str], scope: list[dict[str, str]]) -> _Draft:
     rule, rows = labels[RULE], labels[ROWS]
     return {
         "request_coverage": [{"request_id": "Q1", "evidence_ids": [rows, rule], "evidence_scope": scope}],
@@ -48,10 +57,10 @@ def _draft(labels: dict[str, str], scope: list[dict]) -> dict:
     }
 
 
-def _run(drafts: list[dict]):
+def _run(drafts: list[_Draft]) -> tuple[AnswerResponse, FakeModel]:
     model = FakeModel(drafts, [])
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> Never:
         raise AssertionError("外部呼び出しは不要")
 
     with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused)):
@@ -59,7 +68,7 @@ def _run(drafts: list[dict]):
     return result, model
 
 
-def _spans() -> list[dict]:
+def _spans() -> list[dict[str, Any]]:
     from rag_engine.generation.answering import _grounded_spans
 
     return _grounded_spans(QUESTION, _ctx(), (), None)

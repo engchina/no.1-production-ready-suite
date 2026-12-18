@@ -54,7 +54,7 @@ def test_budget_is_spent_on_the_same_unit_before_other_documents() -> None:
     assert any("④出荷数量" in s["text"] for s in spans)
 
 
-def _native(index, path, text, source="経理手順.pdf"):
+def _native(index: int, path: list[str], text: str, source: str = "経理手順.pdf") -> AnswerRecord:
     """解析本文の範囲（native_text_ranges）を持つ親。text 全体が原文。"""
     record = _parent(index, path, source=source, text=text)
     record.metadata.setdefault("layout", {})["native_text_ranges"] = [

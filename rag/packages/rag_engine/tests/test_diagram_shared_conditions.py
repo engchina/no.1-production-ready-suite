@@ -15,20 +15,29 @@ FIXTURES = Path(__file__).with_name("fixtures")
 CASES = json.loads((FIXTURES / "diagram_shared_conditions.json").read_text())
 
 
-def payload(case):
+def _project(value: dict[str, object]) -> tuple[list[str], list[str]]:
+    projection = graph_projection(value)
+    assert projection is not None
+    return projection
+
+
+def payload(case: dict[str, object]) -> dict[str, object]:
     base = json.loads((FIXTURES / "vision_metadata_recorded_response.json").read_text())
-    return base | {key: value for key, value in case.items() if key.startswith("diagram_")} | {"visual_kind": "flowchart"}
+    result: dict[str, object] = (
+        base | {key: value for key, value in case.items() if key.startswith("diagram_")} | {"visual_kind": "flowchart"}
+    )
+    return result
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_shared_graph_survives_validation_storage_and_projection(case):
+def test_shared_graph_survives_validation_storage_and_projection(case: dict[str, object]) -> None:
     description = PictureDescriptionOutput.model_validate(payload(case)).model_dump()
     restored = json.loads(json.dumps(description))
     assert _has_current_contract(restored)
     structure = _visual_structure(restored, "flowchart")
     assert structure["diagram_nodes"] == description["diagram_nodes"]
     assert structure["diagram_edges"] == description["diagram_edges"]
-    paths, uncertain = graph_projection(restored)
+    paths, uncertain = _project(restored)
     assert paths is not None
     if case["id"] == "shared-junction":
         assert len(paths) == 2
@@ -69,8 +78,10 @@ def test_free_summary_cannot_reassign_shared_labels_in_another_projection_field(
 
 
 @pytest.mark.parametrize("change", ["unknown_id", "duplicate_id", "unresolved_directed"])
-def test_ambiguous_graph_references_mark_only_affected_edges_unconfirmed(change):
+def test_ambiguous_graph_references_mark_only_affected_edges_unconfirmed(change: str) -> None:
     raw = copy.deepcopy(payload(CASES[0]))
+    assert isinstance(raw["diagram_edges"], list)
+    assert isinstance(raw["diagram_nodes"], list)
     if change == "unknown_id":
         raw["diagram_edges"][0]["target"] = "not-in-image"
     elif change == "duplicate_id":
@@ -81,7 +92,7 @@ def test_ambiguous_graph_references_mark_only_affected_edges_unconfirmed(change)
     description = PictureDescriptionOutput.model_validate(raw).model_dump()
     normalized = normalize_graph(description)
     assert normalized["diagram_edges"][0]["direction"] == "uncertain"
-    paths, uncertain = graph_projection(normalized)
+    paths, uncertain = _project(normalized)
     assert not paths
     assert uncertain
     assert normalized["diagram_nodes"] == description["diagram_nodes"]
@@ -100,14 +111,14 @@ def test_junction_combinations_without_a_receiver_are_bounded_and_marked_incompl
         for target in (i + 1, i + 2)
         if target < 17
     ]
-    paths, uncertain = graph_projection({"diagram_nodes": nodes, "diagram_edges": edges})
+    paths, uncertain = _project({"diagram_nodes": nodes, "diagram_edges": edges})
     assert not paths
     assert "…" in uncertain
 
 
 def test_unknown_link_without_pending_paths_does_not_claim_truncation() -> None:
     nodes = [{"id": key, "kind": "node", "label": key} for key in ["A", "B"]]
-    paths, uncertain = graph_projection(
+    paths, uncertain = _project(
         {"diagram_nodes": nodes, "diagram_edges": [{"source": "A", "target": None, "label": "r", "direction": "uncertain"}]}
     )
     assert not paths
@@ -116,10 +127,12 @@ def test_unknown_link_without_pending_paths_does_not_claim_truncation() -> None:
 
 
 @pytest.mark.parametrize("count,truncated", [(2, False), (3, True)])
-def test_exact_path_limit_is_not_a_truncation_unless_another_path_remains(monkeypatch, count, truncated):
+def test_exact_path_limit_is_not_a_truncation_unless_another_path_remains(
+    monkeypatch: pytest.MonkeyPatch, count: int, truncated: bool
+) -> None:
     monkeypatch.setattr("rag_engine.parsing.diagram_graph.MAX_DIAGRAM_EDGES", 2)
     nodes = [{"id": key, "kind": "node", "label": key} for key in ["A", "B", "C", "D"]]
     edges = [{"source": "A", "target": key, "label": "", "direction": "forward"} for key in ["B", "C", "D"][:count]]
-    paths, uncertain = graph_projection({"diagram_nodes": nodes, "diagram_edges": edges})
+    paths, uncertain = _project({"diagram_nodes": nodes, "diagram_edges": edges})
     assert len(paths) == 2
     assert ("…" in uncertain) is truncated

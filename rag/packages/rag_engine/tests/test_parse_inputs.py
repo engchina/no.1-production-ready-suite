@@ -4,10 +4,22 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypedDict
 from unittest.mock import patch
 
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing.parse_inputs import file_sha256, filename_key, parse_input_path, save_parse_input
+
+
+class _SharedInput(TypedDict):
+    output_dir: Path
+    source_path: Path
+    source_sha256: str
+    page_count: int
+    pages: list[PageImage]
+    dpi: int
+    min_confidence: float
+    use_docling_vision: bool
 
 
 class ParseInputTests(unittest.TestCase):
@@ -77,7 +89,7 @@ class ParseInputTests(unittest.TestCase):
             source = root / "manual.pdf"
             source.write_bytes(b"source")
             output_dir = root / "runs"
-            common = {
+            common: _SharedInput = {
                 "output_dir": output_dir,
                 "source_path": source,
                 "source_sha256": file_sha256(source),

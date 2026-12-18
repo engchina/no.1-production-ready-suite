@@ -2,8 +2,9 @@
 
 import unittest
 from dataclasses import replace
+from typing import TypedDict
 
-from rag_engine.generation.answering import AnswerRecord
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.retrieval.context_builder import (
     ContextBuildRequest,
     ContextBundle,
@@ -13,9 +14,14 @@ from rag_engine.retrieval.context_builder import (
 )
 
 
+class _Source(TypedDict):
+    source_run_id: str
+    source: str
+
+
 class ContextBuilderTests(unittest.TestCase):
     def test_visual_context_recovers_explicit_text_across_parent_boundary(self) -> None:
-        source = dict(source_run_id="parse-a", source="manual.pdf")
+        source: _Source = dict(source_run_id="parse-a", source="manual.pdf")
         picture = replace(
             _chunk_record("image", "parent", 1, "", "画像の説明", chunk_uid="v1:image", **source),
             source_record_refs=(
@@ -471,7 +477,7 @@ def _chunk_record(
     *,
     child_ids: list[str] | None = None,
     active: bool = True,
-    metadata: dict | None = None,
+    metadata: dict[str, object] | None = None,
     source_run_id: str = "",
     source: str = "",
     chunk_uid: str = "",

@@ -9,7 +9,7 @@ from rag_engine.generation.grounded import CheckedItem
 from rag_engine.models.llm import AnswerPart, GroundedApplication, GroundedDraft, GroundedItem
 
 
-def case():
+def case() -> tuple[GroundedDraft, dict[int, CheckedItem], list[SimpleNamespace]]:
     fact = GroundedItem(kind="rule", request_id="Q1", text="資料の事実です。")
     item = CheckedItem(fact, span={"evidence_id": "E1"}, draft_index=0)
     application = GroundedApplication(request_id="Q1", item_indexes=[0], reasoning="資料から導きます。", result="導出結果です。")
@@ -35,7 +35,7 @@ def test_each_compound_part_needs_its_own_output() -> None:
 
 
 @pytest.mark.parametrize("change", ["kind", "request", "duplicate", "range", "rejected"])
-def test_wrong_role_request_duplicate_and_removed_output_do_not_complete(change):
+def test_wrong_role_request_duplicate_and_removed_output_do_not_complete(change: str) -> None:
     draft, items, applications = case()
     if change == "kind":
         draft.answer_parts[1].result_kind = "direct"

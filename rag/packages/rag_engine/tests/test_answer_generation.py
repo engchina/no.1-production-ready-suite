@@ -11,25 +11,23 @@ from unittest.mock import patch
 
 from rag_engine.chunking import ChunkingConfig, create_chunk_run
 from rag_engine.config import Settings, get_settings
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
+from rag_engine.generation.answer_payload import _cited_evidence_uses, answer_evidence_items, parse_answer_response
+from rag_engine.generation.answer_records import (
+    load_answer_records,
+    preferred_records,
+    rank_records,
+    rank_records_with_rrf,
+    validate_run_id,
+)
 from rag_engine.generation.answering import (
-    RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
-    AnswerContext,
-    AnswerRecord,
-    _cited_evidence_uses,
-    answer_evidence_items,
     answer_image_evidence,
     answer_question,
     answer_question_result,
     build_answer_context,
     build_chunk_answer_context,
     format_answer_response,
-    load_answer_records,
-    parse_answer_response,
-    preferred_records,
-    rank_records,
-    rank_records_with_rrf,
     rerank_records,
-    validate_run_id,
 )
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.models.storage import (
@@ -38,6 +36,7 @@ from rag_engine.models.storage import (
     StoredChunk,
 )
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
+from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE
 from tests.grounded_stub import AnswerOutput, CitedEvidenceOutput
 
 
@@ -547,7 +546,7 @@ class AnswerGenerationTests(unittest.TestCase):
     def test_answer_image_evidence_counts_pictures_known_only_by_their_ocr(self) -> None:
         """OCR の entry は持ち主の図の画像として数え、図と OCR が両方あれば 1 回だけ（#3455）。"""
 
-        def ocr(page, bbox, text, **extra):
+        def ocr(page: int, bbox: list[float], text: str, **extra: object) -> dict[str, object]:
             return {"image_id": f"ocr-{page}", "raw_type": "picture_ocr_text", "page": page, "bbox": bbox, "text_preview": text, **extra}
 
         with TemporaryDirectory() as tmp:
@@ -678,7 +677,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         called = []
 
-        def fake_rerank(query, documents, settings, top_n=None):
+        def fake_rerank(query: str, documents: list[str], settings: object, top_n: int | None = None) -> list[RerankTextRank]:
             called.append(query)
             return [RerankTextRank(0, 0.5)]
 
@@ -697,7 +696,7 @@ class AnswerGenerationTests(unittest.TestCase):
             "要求の一部": [RerankTextRank(1, 0.95), RerankTextRank(0, 0.5), RerankTextRank(2, 0.2)],
         }
 
-        def fake_rerank(query, documents, settings, top_n=None):
+        def fake_rerank(query: str, documents: list[str], settings: object, top_n: int | None = None) -> list[RerankTextRank]:
             if query == "失敗する検索文":
                 raise RuntimeError("rerank failed")
             return scores[query]

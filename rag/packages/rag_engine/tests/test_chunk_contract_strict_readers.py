@@ -11,13 +11,14 @@ import pytest
 
 from rag_engine.adapters.oracle.store import document_id_for_chunk_run
 from rag_engine.chunking import storage
+from rag_engine.chunking.constants import ChunkingResult
 from rag_engine.chunking.service import ChunkingService
 from rag_engine.models.contracts import ChunkRequest, ParsedDocument
 from rag_engine.models.layout import LayoutRecord
 from rag_engine.workflows.uploaded_files import delete_uploaded_file, list_uploaded_files
 
 
-def _save(root: Path, run_id: str, *, legacy: bool = False, content: bytes = b"synthetic source", sha_less: bool = False):
+def _save(root: Path, run_id: str, *, legacy: bool = False, content: bytes = b"synthetic source", sha_less: bool = False) -> ChunkingResult:
     folder = root / run_id
     folder.mkdir(parents=True)
     (folder / "source.pdf").write_bytes(content)
@@ -101,7 +102,7 @@ def test_deletion_uses_stable_identity_without_restoring_chunks(
     uploaded = list_uploaded_files(tmp_path / "runs")[0]
     calls = []
 
-    def delete(_settings, **kwargs):
+    def delete(_settings: object, **kwargs: object) -> int:
         calls.append(kwargs)
         return 1
 
@@ -204,7 +205,7 @@ def test_partial_delete_retry_same_snapshot(tmp_path: Path, monkeypatch: pytest.
 
     calls = []
 
-    def delete(_settings, **kwargs):
+    def delete(_settings: object, **kwargs: object) -> int:
         calls.append(kwargs)
         return 2 if len(calls) == 1 else 0
 
@@ -216,6 +217,8 @@ def test_partial_delete_retry_same_snapshot(tmp_path: Path, monkeypatch: pytest.
     assert result.run_count == 1 and result.database_deleted == 0
     assert not (root / second).exists()
     assert len(calls) == 2
+    assert isinstance(calls[1]["document_ids"], list)
+    assert isinstance(calls[0]["document_ids"], list)
     assert set(calls[1]["document_ids"]).issubset(calls[0]["document_ids"])
 
 
@@ -262,7 +265,7 @@ def test_same_name_other_content_is_not_deleted(tmp_path: Path, monkeypatch: pyt
     uploaded = next(item for item in list_uploaded_files(root) if "aaaaaa01" in item.run_ids)
     calls = []
 
-    def delete(_settings, **kwargs):
+    def delete(_settings: object, **kwargs: object) -> int:
         calls.append(kwargs)
         return 1
 

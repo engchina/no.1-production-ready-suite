@@ -48,7 +48,7 @@ def record() -> AnswerRecord:
     )
 
 
-def page(text, record_id="r1"):
+def page(text: str, record_id: str = "r1") -> dict[str, object]:
     return extract_first_page_context(
         [dict(id=record_id, page=1, seq_no=1, text=text)], engine="native", analyzed_pages=[1], paginated=True
     )

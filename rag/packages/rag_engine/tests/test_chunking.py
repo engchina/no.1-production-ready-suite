@@ -294,7 +294,9 @@ class ChunkingTests(unittest.TestCase):
 
     def test_retrieval_text_context_is_plain_text_without_cut_html_or_json(self) -> None:
         """埋め込み用の補足は、HTML や JSON の途中で切れた文字列を含まず、表の内容を半端に二重化しない (#592)。"""
-        from rag_engine.chunking import _context_preview, _flatten_table_html, _table_search_text, _table_visual_evidence_text
+        from rag_engine.chunking.constants import _context_preview, _flatten_table_html
+        from rag_engine.chunking.records import _table_visual_evidence_text
+        from rag_engine.chunking.search_text import _table_search_text
 
         table = (
             "<table><tbody><tr><th>項目</th><th>改正前</th><th>改正後</th></tr><tr><td>① 月間上限額 の引き上げ</td>"
@@ -787,7 +789,7 @@ class ChunkingTests(unittest.TestCase):
         # 同じ表を 4 回解析していたのを、文字列 key の共有で 1 回にする (#804)。
         from unittest.mock import patch
 
-        from rag_engine import chunking
+        from rag_engine.chunking.records import _table_structure
         from rag_engine.parsing.table_structure import parse_html_table_structure
 
         html = "<table><tr><th>項目</th><th>値</th></tr><tr><td>A</td><td>1</td></tr></table>"
@@ -797,12 +799,12 @@ class ChunkingTests(unittest.TestCase):
                 _record(1, 2, "Picture", "", raw_type="picture", bbox=[20, 30, 40, 50]),
             ]
         )
-        chunking._table_structure.cache_clear()
+        _table_structure.cache_clear()
         try:
             with patch("rag_engine.chunking.records.parse_html_table_structure", wraps=parse_html_table_structure) as parse:
                 build_small_to_big_chunks(payload, source_run_id="abcdef", selected_engine_ids=["docling"], config=ChunkingConfig())
         finally:
-            chunking._table_structure.cache_clear()
+            _table_structure.cache_clear()
         self.assertEqual(parse.call_count, 1)
 
     def test_small_table_is_kept_atomic_with_structured_metadata(self) -> None:
@@ -2298,7 +2300,8 @@ class ChunkingTests(unittest.TestCase):
     def test_search_text_ignores_parent_identity_and_rejects_legacy_metadata(self) -> None:
         from dataclasses import replace
 
-        from rag_engine.chunking import _child_search_text, _chunk_from_payload
+        from rag_engine.chunking.builder import _chunk_from_payload
+        from rag_engine.chunking.search_text import _child_search_text
 
         chunks = build_small_to_big_chunks(
             _viewer_payload([_record(1, 1, "Text", "English source text.")]),
@@ -2628,7 +2631,7 @@ if __name__ == "__main__":
 
 def test_metadata_coordinates_are_rounded_without_touching_other_numbers() -> None:
     """座標だけを小数1桁にする。ページ番号や順序、入力の辞書は変えない。"""
-    from rag_engine.chunking import _rounded_coordinates
+    from rag_engine.chunking.metadata import _rounded_coordinates
 
     source = [
         {
@@ -2652,7 +2655,7 @@ def test_metadata_coordinates_are_rounded_without_touching_other_numbers() -> No
 
 def test_single_letter_series_headings_are_not_roman_numeral_chapters() -> None:
     """「I 【画面説明】」「V 【操作説明】」は英字系列の見出しで、ローマ数字の章ではない (#747)。"""
-    from rag_engine.chunking import _LETTERED_LEVEL, _heading_level
+    from rag_engine.chunking.headings import _LETTERED_LEVEL, _heading_level
 
     assert [_heading_level(f"{letter} 【画面説明】") for letter in "AIVX"] == [_LETTERED_LEVEL] * 4
     assert [_heading_level(h) for h in ("Ⅰ 月次締め処理", "Ⅴ．締め処理", "Ⅲ 【補足】", "X. 付録")] == [1, 1, 1, 1]
@@ -2660,7 +2663,7 @@ def test_single_letter_series_headings_are_not_roman_numeral_chapters() -> None:
 
 def test_search_text_drops_screen_example_values_but_keeps_them_in_text() -> None:
     """生成説明の画面例の値の文は検索用テキストから除き、回答用の text には残す (#753)。"""
-    from rag_engine.chunking import DocumentChunk, _without_screen_examples, audit_chunk_retrieval_text
+    from rag_engine.chunking.search_text import _without_screen_examples
 
     described = (
         "回答用本文: 更新確認ダイアログが表示される。画面例では締め対象年月=令和6年12月、出荷予定年月=令和6年9月。"
@@ -2694,7 +2697,7 @@ def test_search_text_drops_screen_example_values_but_keeps_them_in_text() -> Non
 
 def test_screen_value_lines_are_removed_without_relying_on_a_prefix() -> None:
     """接頭辞が付かなくても、行ラベルで画面の値を検索用テキストから外す (#778)。"""
-    from rag_engine.chunking import _without_screen_examples
+    from rag_engine.chunking.search_text import _without_screen_examples
 
     text = "\n".join(
         [
@@ -2721,7 +2724,7 @@ def test_screen_value_lines_are_removed_without_relying_on_a_prefix() -> None:
 
 def test_screen_example_removal_keeps_following_items_on_the_same_line() -> None:
     """ " / " 連結の行では例示値の項目だけを除き、後続のコードや項目名を残す (#766)。"""
-    from rag_engine.chunking import _without_screen_examples
+    from rag_engine.chunking.search_text import _without_screen_examples
 
     line = (
         "画面/メニュー: 〔マスタ管理⇒基本設定〕 / 基本設定画面 / display example: 対象年月=2026年1月"
