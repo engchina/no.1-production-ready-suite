@@ -1,3 +1,4 @@
+import { systemTables } from "./system-table-status";
 import type { Page, Route } from "@playwright/test";
 
 function envelope(data: unknown) {
@@ -90,23 +91,6 @@ export async function mockDatabaseGateReady(page: Page) {
     })
   );
   await page.route("**/api/settings/database/system-tables", (route) =>
-    fulfill(route, {
-      status: "ready",
-      schema_head: 15,
-      applied_versions: [0, 1, 2, 3, 5, 6, 7, 8, 9, 15],
-      pending_versions: [],
-      expected_object_count: 51,
-      existing_object_count: 51,
-      missing_objects: [],
-      tables: [],
-      operation_state: {
-        status: "idle",
-        operation_kind: null,
-        lease_expires_at: null,
-        last_error_code: null,
-        schema_epoch: 1,
-        updated_at: "2026-07-19T00:00:00Z",
-      },
-    })
+    fulfill(route, systemTables("ready"))
   );
 }

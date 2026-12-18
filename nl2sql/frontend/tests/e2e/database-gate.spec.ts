@@ -1,3 +1,4 @@
+import { systemTables } from "./_helpers/system-table-status";
 import { expectLocalUiFonts } from "./_helpers/local-fonts";
 import { expect, test, type Page, type Route } from "./_helpers/test";
 import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
@@ -39,24 +40,7 @@ test.beforeEach(async ({ page }) => {
     })
   );
   await page.route("**/api/settings/database/system-tables", (route) =>
-    fulfill(route, {
-      status: "ready",
-      schema_head: 15,
-      applied_versions: [0, 1, 2, 3, 5, 6, 7, 8, 9, 15],
-      pending_versions: [],
-      expected_object_count: 51,
-      existing_object_count: 51,
-      missing_objects: [],
-      tables: [],
-      operation_state: {
-        status: "idle",
-        operation_kind: null,
-        lease_expires_at: null,
-        last_error_code: null,
-        schema_epoch: 1,
-        updated_at: "2026-07-19T00:00:00Z",
-      },
-    })
+    fulfill(route, systemTables("ready"))
   );
 });
 
@@ -335,24 +319,7 @@ test("migration 未適用では通常機能を止め、システムテーブル�
   });
 
   await page.route("**/api/settings/database/system-tables", (route) =>
-    fulfill(route, {
-      status: "missing",
-      schema_head: 15,
-      applied_versions: [],
-      pending_versions: [0, 1, 2, 3, 5, 6, 7, 8, 9, 15],
-      expected_object_count: 51,
-      existing_object_count: 0,
-      missing_objects: [],
-      tables: [],
-      operation_state: {
-        status: "idle",
-        operation_kind: null,
-        lease_expires_at: null,
-        last_error_code: null,
-        schema_epoch: 0,
-        updated_at: null,
-      },
-    })
+    fulfill(route, systemTables("missing"))
   );
   await systemTablesLink.click();
   await expect(page).toHaveURL(/\/settings\/system-tables$/);
