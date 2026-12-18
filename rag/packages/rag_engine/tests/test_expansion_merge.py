@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 from rag_engine.retrieval.expansion_merge import (
@@ -78,7 +79,7 @@ def test_outline_selection_mark_is_an_expansion_kept_outside_the_window() -> Non
     assert added == [EXPANSION_EVIDENCE_REASON]
 
 
-def _marked(record, key=ENTITY_EXPANSION_KEY):
+def _marked(record: AnswerRecord, key: str = ENTITY_EXPANSION_KEY) -> AnswerRecord:
     record.metadata[key] = {"hop": 1}
     return record
 

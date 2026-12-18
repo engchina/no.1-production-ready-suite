@@ -1,12 +1,14 @@
 """回答の確定に必要な実データ・別の資料の確認を案内する (#688)。"""
 
+from typing import Any
+
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_locator import EVIDENCE_LABEL
 from rag_engine.models.llm import GroundedDraft
 from tests.test_grounded_answer import FakeModel, audit, context, draft, record, run
 
 
-def _draft(**extra):
+def _draft(**extra: object) -> dict[str, Any]:
     return {**draft({"kind": "gap", "text": "今回の支払区分は資料からは確認できません。"}, summary="", confidence="low"), **extra}
 
 

@@ -9,11 +9,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import answering
 from rag_engine.generation import section_expansion as sections
-from rag_engine.generation.answer_models import AnswerContext
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answer_records import _stored_chunk_answer_record
 from rag_engine.models.storage import StoredChunk
 from rag_engine.resources.tracing import bind_trace_observer
@@ -22,8 +22,10 @@ from rag_engine.retrieval.context_builder import (
     OVERLAP_PARENT,
     OVERLAP_SAME_CHUNK,
     OVERLAP_SECTION,
+    ChildEvidenceRole,
     ContextChildEvidence,
     ContextParentEvidence,
+    ParentEvidenceRole,
 )
 from rag_engine.retrieval.context_fill import (
     FILL_NEIGHBORS,
@@ -130,7 +132,7 @@ def recorded():
         yield observations
 
 
-def _settings():
+def _settings() -> Settings:
     return replace(get_settings(environ={}, dotenv_path=None), section_expansion_enabled=True, section_expansion_max_levels=1)
 
 
@@ -243,15 +245,17 @@ def test_expansion_inside_an_anchor_section_is_only_marked() -> None:
     assert [record.chunk_uid for record in expanded.records].count("A5") == 1
 
 
-def _group(record, *children, reason="retrieved_chunk", role="child_fallback"):
+def _group(
+    record: AnswerRecord, *children: ContextChildEvidence, reason: str = "retrieved_chunk", role: ParentEvidenceRole = "child_fallback"
+) -> ContextParentEvidence:
     return ContextParentEvidence(record=record, role=role, reason=reason, children=tuple(children))
 
 
-def _anchor(record, rank):
+def _anchor(record: AnswerRecord, rank: int) -> ContextChildEvidence:
     return ContextChildEvidence(record=record, role="retrieved_anchor", reason="top_retrieved_child", retrieval_rank=rank)
 
 
-def _fill(record, role="neighbor_context", reason="adjacent_child"):
+def _fill(record: AnswerRecord, role: ChildEvidenceRole = "neighbor_context", reason: str = "adjacent_child") -> ContextChildEvidence:
     return ContextChildEvidence(record=record, role=role, reason=reason)
 
 

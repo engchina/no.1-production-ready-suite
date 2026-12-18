@@ -408,7 +408,7 @@ def _int_value(value: Any) -> int | None:
         return None
 
 
-def _rate(count: int, total: int) -> float:
+def _rate(count: float, total: int) -> float:
     return round(count / total, 4) if total else 0.0
 
 

@@ -26,8 +26,9 @@ PARSE = "rag_engine.evaluation.answer_eval.parse_text_response"
 CASES = json.loads((Path(__file__).with_name("fixtures") / "correctness_judge_cases.json").read_text())
 
 
-def _output(claims, points):
-    return AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
+def _output(claims: object, points: object) -> AnswerCorrectnessOutput:
+    result: AnswerCorrectnessOutput = AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
+    return result
 
 
 def _payload(**fields: object) -> dict[str, Any]:

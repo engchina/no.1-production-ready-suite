@@ -65,7 +65,7 @@ def deps(reader: Callable[..., Sequence[Mapping[str, Any]]]) -> AnswerDependenci
     )
 
 
-def selected(original):
+def selected(original: AnswerRecord) -> list[dict[str, Any]]:
     return tag_spans(evidence_spans("条件は？", [original], preserve_records=True))
 
 

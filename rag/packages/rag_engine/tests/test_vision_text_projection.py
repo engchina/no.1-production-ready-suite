@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
+from rag_engine.chunking.constants import DocumentChunk
 from rag_engine.config import get_settings
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing import picture_descriptions as pictures
@@ -75,7 +76,7 @@ def record(category: str, text: str, *, raw: dict[str, Any] | None = None, seq: 
     }
 
 
-def chunks_for(records):
+def chunks_for(records: list[dict[str, Any]]) -> list[DocumentChunk]:
     from rag_engine.chunking import ChunkingConfig, build_small_to_big_chunks
 
     return build_small_to_big_chunks(

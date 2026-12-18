@@ -1,12 +1,23 @@
 """独立の経路（Wiki。#4941）の原文を通常検索の根拠に集合として足す。合成の記録だけで確かめる。"""
 
+from collections.abc import Mapping, Sequence
+
 from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.evidence_union import union_sources
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 
 
-def record(chunk_id, *, children=(), version="cs", text=None, document="doc", identities=None, relations=None):
+def record(
+    chunk_id: str,
+    *,
+    children: Sequence[str] = (),
+    version: str = "cs",
+    text: str | None = None,
+    document: str = "doc",
+    identities: Sequence[dict[str, str]] | None = None,
+    relations: Sequence[Mapping[str, object]] | None = None,
+) -> AnswerRecord:
     return AnswerRecord(
         id=chunk_id,
         engine="e",

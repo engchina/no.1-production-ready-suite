@@ -1,12 +1,14 @@
 """上限内は関連度の順の全原文で 1 回生成し、上限を超えれば原文を外さずに分割読取へ渡す（#5098）。読取は決定論の stub。"""
 
 import json
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 import pytest
 
 from rag_engine.config import get_settings
+from rag_engine.generation.batched_evidence import BatchReading
 from rag_engine.generation.evidence_selection import select_evidence
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
 from tests.budget_settings import with_evidence_budget
@@ -17,11 +19,23 @@ def span(index: int, text: str, start: int = 0) -> dict[str, Any]:
     return {"evidence_id": f"E{index}", "source_id": f"s{index}", "text": text, "start": start, "end": start + len(text)}
 
 
-def no_read(system, prompt, schema):
+def no_read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
     pytest.fail("上限内では読取を呼ばない")
 
 
-def select(spans, *, chars=1000, tokens=10000, read=no_read, **kwargs):
+class _SelectionOptions(TypedDict, total=False):
+    source_scores: Mapping[str, float | None]
+    protected_sources: Collection[str]
+
+
+def select(
+    spans: Sequence[dict[str, Any]],
+    *,
+    chars: int = 1000,
+    tokens: int = 10000,
+    read: Callable[[str, str, type[BatchReading]], BatchReading] = no_read,
+    **kwargs: Unpack[_SelectionOptions],
+) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, max_output_tokens=100) for key, value in base.llm_providers.items()}
     settings = with_evidence_budget(replace(base, llm_providers=providers, answer_max_input_tokens=tokens), chars)
@@ -40,10 +54,10 @@ def select(spans, *, chars=1000, tokens=10000, read=no_read, **kwargs):
     )
 
 
-def recording_reader(calls):
+def recording_reader(calls: list[list[str]]) -> Callable[[str, str, type[BatchReading]], BatchReading]:
     """読取の各呼出しの入力の本文（行頭の番号を除く）を記録し、何も選ばない。"""
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         calls.append([body(value) for value in json.loads(prompt)["evidence"]])
         return schema(findings=[])
 
@@ -120,12 +134,13 @@ def test_reading_findings_keep_their_source_positions_in_the_final_input():
     """読取が選んだ範囲は番号からコードが切り出し、元の出典と絶対位置を保つ（#4090）。"""
     spans = [span(index, f"合成の根拠{index}は値{index}です。\n" + "補足の文。" * 80, start=50) for index in range(4)]
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         unit = values[0]["text"].split("| [", 1)[1].split("]", 1)[0]
-        return schema.model_validate(
+        result: BatchReading = schema.model_validate(
             {"findings": [{"unit_ids": [unit]}], **({"source_ids": []} if "source_ids" in schema.model_fields else {})}
         )
+        return result
 
     selected, prompt, _ = select(spans, read=read)
     excerpts = [value for value in selected if value.get("excerpt_only")]

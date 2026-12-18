@@ -1,11 +1,19 @@
 """長い候補末尾・後順位・操作境界・誤採点の回帰条件を検証する。"""
 
+from typing import Any, TypedDict, Unpack
+
 from rag_engine.generation.answering import AnswerContext, AnswerRecord, answer_image_evidence, merge_evidence
 from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 from rag_engine.retrieval.evidence_selection import evidence_packet
 
 
-def record(key, text, **kwargs):
+class _RecordOptions(TypedDict, total=False):
+    parent_chunk_id: str
+    chunk_level: str
+    metadata: dict[str, Any]
+
+
+def record(key: str, text: str, **kwargs: Unpack[_RecordOptions]) -> AnswerRecord:
     return AnswerRecord(
         id=key,
         chunk_id=key,

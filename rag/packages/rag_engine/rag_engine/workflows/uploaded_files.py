@@ -236,7 +236,9 @@ def delete_uploaded_file(
         database_deleted: int | None = None
         if getattr(settings, "adb_settings", None) is not None:
             if delete_documents is None:
-                from rag_engine.adapters.oracle.store import delete_source_documents as delete_documents
+                from rag_engine.adapters.oracle.store import delete_source_documents
+
+                delete_documents = delete_source_documents
             database_deleted = delete_documents(
                 settings,
                 source_file_sha256=uploaded.sha256,

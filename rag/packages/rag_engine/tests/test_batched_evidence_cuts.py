@@ -1,36 +1,40 @@
 """長い根拠を分けて読むときの切れ目を、合成の本文で確かめる（#4667）。"""
 
 import json
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import _invalid_structured_output
-from rag_engine.generation.batched_evidence import prepare_batched_evidence
+from rag_engine.generation.batched_evidence import BatchReading, prepare_batched_evidence
 from tests.budget_settings import with_evidence_budget
 
 
-def config():
+def config() -> Settings:
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, max_output_tokens=100) for key, value in base.llm_providers.items()}
     return with_evidence_budget(replace(base, llm_providers=providers), 3500)
 
 
-def block(spans):
+def block(spans: Sequence[dict[str, Any]]) -> str:
     return json.dumps([{"id": span["evidence_id"], "text": span["text"]} for span in spans], ensure_ascii=False)
 
 
-def run(value, findings=None):
+def run(
+    value: dict[str, Any], findings: Callable[[list[dict[str, Any]]], object] | None = None
+) -> tuple[list[list[dict[str, Any]]], dict[str, Any], list[dict[str, Any]]]:
     """読取の入力（組ごとの evidence）と診断を返す。``findings`` は組ごとの選択を返す関数。"""
     batches = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         evidence = json.loads(prompt)["evidence"]
         batches.append(evidence)
-        return schema.model_validate({"findings": findings(evidence) if findings else []})
+        result: BatchReading = schema.model_validate({"findings": findings(evidence) if findings else []})
+        return result
 
     selected, _, diagnostic = prepare_batched_evidence(
         [value],
@@ -50,7 +54,7 @@ def make_span(text: str, *, start: int = 0, **extra: object) -> dict[str, Any]:
     return {"evidence_id": "E1", "source_id": "p1", "source": "合成文書", "text": text, "start": start, "end": start + len(text), **extra}
 
 
-def read_cuts(diagnostic, value):
+def read_cuts(diagnostic: dict[str, Any], value: dict[str, Any]) -> list[int]:
     """最初の読取の組の範囲が原文を欠落も重複も無く覆うことを確かめ、組の境目（本文の中の位置）を返す。"""
     base = value["start"]
     ranges = sorted(

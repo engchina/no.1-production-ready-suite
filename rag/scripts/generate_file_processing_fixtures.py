@@ -367,7 +367,7 @@ def _shared_strings(rows: list[list[str]]) -> dict[str, int]:
 
 
 def _shared_strings_xml(shared: dict[str, int]) -> str:
-    ordered = sorted(shared, key=shared.get)
+    ordered = sorted(shared, key=shared.__getitem__)
     values = "".join(f"<si><t>{escape(value)}</t></si>" for value in ordered)
     return f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{values}</sst>'
 

@@ -5,6 +5,7 @@ Sudachi が無い環境は ``_sudachi_available`` を False にして再現す�
 """
 
 import unittest
+from collections.abc import Sequence
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ from rag_engine.retrieval.text_search_tokenizer import (
     DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS,
     TEXT_SEARCH_TOKENIZER_HYBRID,
     TEXT_SEARCH_TOKENIZER_SCRIPT_ONLY,
+    TextSearchTokenizationResult,
     TextSearchTokenizerConfig,
     _sudachi_available,
     _token_forms,
@@ -29,7 +31,9 @@ from rag_engine.retrieval.text_search_tokenizer import (
 _AVAILABLE = "rag_engine.retrieval.text_search_tokenizer._sudachi_available"
 
 
-def _weighted(query, *, domain_keywords=None, latin_stemmer="none"):
+def _weighted(
+    query: str, *, domain_keywords: Sequence[str] | None = None, latin_stemmer: str = "none"
+) -> tuple[dict[str, float], TextSearchTokenizationResult]:
     result = tokenize_text_search_query_with_trace(
         query,
         domain_keywords=domain_keywords,
@@ -355,7 +359,7 @@ class RealSudachiTests(unittest.TestCase):
         self.assertNotIn(" OR ", query)
 
 
-def _morpheme(surface, normalized, pos, subs=None):
+def _morpheme(surface: str, normalized: str, pos: tuple[str, ...], subs: Sequence[SimpleNamespace] | None = None) -> SimpleNamespace:
     return SimpleNamespace(
         surface=lambda: surface,
         normalized_form=lambda: normalized,

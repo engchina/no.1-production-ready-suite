@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import typing
 from dataclasses import dataclass
 from typing import Literal
 
@@ -118,7 +119,7 @@ def match_clause(text: AnalyzedText, clause: Clause, *, max_spans: int = 8) -> C
     return ClauseMatch(clause, tuple(sorted(spans)))
 
 
-def _occurrences(text: str, form: str):
+def _occurrences(text: str, form: str) -> typing.Iterator[tuple[int, int]]:
     offset = 0
     while (start := text.find(form, offset)) >= 0:
         end = start + len(form)
