@@ -1,6 +1,8 @@
 """画像の業務情報、所属節、表行との対応を実際の処理経路で保護する。"""
 
 from dataclasses import replace
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pypdfium2 as pdfium
@@ -16,13 +18,13 @@ from rag_engine.parsing.table_vision import missing_table_image_regions
 from rag_engine.parsing.table_visual_rows import enrich_table_visual_rows
 
 
-def _page(root):
+def _page(root: Path) -> PageImage:
     path = root / "page.png"
     Image.new("RGB", (1000, 1000), "white").save(path)
     return PageImage(1, 1000, 1000, 1000, 1000, str(path))
 
 
-def _record(id, category, seq, bbox, text="", raw=None):
+def _record(id: str, category: str, seq: int, bbox: list[float], text: str = "", raw: dict[str, Any] | None = None) -> LayoutRecord:
     return LayoutRecord(
         id,
         "docling",

@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -29,7 +30,7 @@ from rag_engine.knowledge.answers import save_answer_result
 PARSE = "rag_engine.evaluation.answer_eval.parse_text_response"
 
 
-def payload():
+def payload() -> dict[str, Any]:
     return {
         "question": "今回の取込失敗の原因は？",
         "standard_answer": "ログを確認して原因を特定する。",

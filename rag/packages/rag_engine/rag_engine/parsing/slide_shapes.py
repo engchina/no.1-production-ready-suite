@@ -322,7 +322,7 @@ def _connector_path(
     x, y, width, height, degrees = frame
     flip_h, flip_v = xfrm.get("flipH") in {"1", "true"}, xfrm.get("flipV") in {"1", "true"}
     center = (x + width / 2, y + height / 2)
-    points = []
+    points: list[Point] = []
     for local_x, local_y in _connector_local_points(geometry, width, height):
         local_x = width - local_x if flip_h else local_x
         local_y = height - local_y if flip_v else local_y

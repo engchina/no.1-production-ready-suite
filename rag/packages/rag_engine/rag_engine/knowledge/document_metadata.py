@@ -156,7 +156,7 @@ def normalize_first_page_context(value: Any) -> dict[str, Any]:
 
 
 def extract_first_page_context(
-    records: Iterable[Mapping[str, Any]], *, engine: str, analyzed_pages: Iterable[int], paginated: bool
+    records: Iterable[Mapping[str, Any]], *, engine: str, analyzed_pages: Iterable[int | None], paginated: bool
 ) -> dict[str, Any]:
     """既存解析の物理第1ページを読順で保存する。I/O・追加OCR・推測は行わない。
 
@@ -166,7 +166,8 @@ def extract_first_page_context(
     """
     selected = sorted((r for r in records if r.get("page") == 1), key=lambda r: int(r.get("seq_no") or 0)) if paginated else []
     native = [r for r in selected if r.get("category") != "Picture"]
-    texts, source_units = [], []
+    texts: list[str] = []
+    source_units = []
     offset = 0
     for record in native:
         body = str(record.get("text") or "").strip()

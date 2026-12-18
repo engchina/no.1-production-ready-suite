@@ -1,6 +1,7 @@
 """整数行範囲の生成契約と、文字列範囲の履歴を分離する合成回帰。"""
 
 from copy import deepcopy
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -16,7 +17,7 @@ from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
 from tests.test_cite_lines import SHORT
 
 
-def payload(citations=None):
+def payload(citations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {
         "items": [
             {

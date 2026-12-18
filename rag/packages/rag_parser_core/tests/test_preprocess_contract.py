@@ -173,3 +173,24 @@ def test_parser_artifacts_accepts_nested_source_derivation_roundtrip() -> None:
     assert isinstance(derivation, dict)
     assert derivation["derivation_id"] == "d1"
     assert restored.parser_artifacts["ocr_backend"] == "docling"
+
+
+def test_converter_receives_options_by_keyword() -> None:
+    def convert(
+        source: bytes,
+        content_type: str,
+        profile: str,
+        source_profile: SourceProfile | None,
+        *,
+        options: dict[str, object] | None = None,
+    ) -> ConvertOutcome:
+        assert options == {"flag": True}
+        return ConvertOutcome(converted=False, converter_name="stub", converter_version="v1")
+
+    app = create_preprocess_app(converter=convert, health_probe=ConvertHealth)
+    response = TestClient(app).post(
+        "/convert",
+        files={"file": ("a.csv", b"a,b", "text/csv")},
+        data={"options": '{"flag": true}'},
+    )
+    assert response.status_code == 200

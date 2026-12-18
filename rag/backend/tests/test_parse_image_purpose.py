@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import pytest
 from rag_engine.adapters.oci import picture_response_schema
+from rag_engine.config import LlmProviderSettings
 from rag_engine.parsing.vision_checkpoints import VisionCheckpoints
 from rag_parser_core.image_purpose import ImagePurpose
 
@@ -120,8 +121,14 @@ async def test_formal_save_readback_keeps_parse_purpose() -> None:
 def test_checkpoint_separates_purpose_and_reuses_same_purpose(tmp_path: Path) -> None:
     image = tmp_path / "crop.png"
     image.write_bytes(b"synthetic")
-    provider = SimpleNamespace(
-        provider_id="test", model="test", region="test", base_url="test", project_id="test"
+    provider = LlmProviderSettings(
+        provider_id="test",
+        label="test",
+        model="test",
+        region="test",
+        endpoint="test",
+        project_id="test",
+        api_key="",
     )
     keys = []
     for purpose in ["record", "record", "example"]:

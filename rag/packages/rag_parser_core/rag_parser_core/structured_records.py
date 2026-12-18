@@ -56,7 +56,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -93,8 +93,8 @@ from rag_parser_core.sheet_records import (
 )
 
 STRUCTURED_RECORDS_CONTENT_TYPE = "application/vnd.production-ready.structured-records+jsonl"
-STRUCTURED_RECORDS_SCHEMA = "production-ready.structured-records"
-STRUCTURED_RECORDS_SCHEMA_VERSION = 1
+STRUCTURED_RECORDS_SCHEMA: Final = "production-ready.structured-records"
+STRUCTURED_RECORDS_SCHEMA_VERSION: Final = 1
 # 抽出の parser_artifacts に刻む schema の版の key。
 STRUCTURED_RECORDS_ARTIFACT_KEY = "structured_records_schema_version"
 # 要素の metadata に残す記録の ID（JSONL の行と要素・chunk を対応させる）。

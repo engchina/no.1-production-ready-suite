@@ -1,12 +1,13 @@
 """新章の初出が頁ヘッダに分類されても、章境界と表の所属を保持する。"""
 
 from copy import deepcopy
+from typing import Any
 
 from rag_engine.chunking import CHILD_CHUNK_LEVEL, ChunkingConfig, build_small_to_big_chunks, layout_section_paths
 from rag_engine.chunking.headings import _promote_headings
 
 
-def _record(page, seq, category, text):
+def _record(page: int, seq: int, category: str, text: str) -> dict[str, Any]:
     return dict(
         id=f"r-{page}-{seq}",
         engine="docling",
@@ -75,7 +76,7 @@ def test_numbers_and_sentences_are_not_promoted_without_matching_section_series(
     assert _promote_headings(records) == records
 
 
-def _boxed(seq, category, text, bbox, page=1):
+def _boxed(seq: int, category: str, text: str, bbox: list[float], page: int = 1) -> dict[str, Any]:
     return {**_record(page, seq, category, text), "bbox": bbox}
 
 

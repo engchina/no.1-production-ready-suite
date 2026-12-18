@@ -16,6 +16,7 @@ from rag_engine.models.llm import FORM_FIELD_KINDS, PictureDescriptionOutput
 from rag_engine.parsing.checkpoints import atomic_json, digest_json, file_digest
 
 if TYPE_CHECKING:
+    from rag_engine.config import LlmProviderSettings
     from rag_engine.models.layout import LayoutRecord
 
 # prompt以外の後処理・画像入力契約を変更した場合も版を上げて再利用を無効化する。
@@ -63,7 +64,7 @@ class VisionCheckpoints:
             name: sum(e["state"] == name for e in self.entries.values())
             for name in ("pending", "running", "succeeded", "failed", "skipped")
         }
-        pages = {}
+        pages: dict[str, dict[str, int]] = {}
         for entry in self.entries.values():
             bucket = pages.setdefault(str(entry["page"]), {})
             key = entry["kind"] + ":" + entry["state"]
@@ -97,7 +98,16 @@ class VisionCheckpoints:
         )
 
     def key(
-        self, *, crop: Path, context: Path, prompt: str, system_prompt: str, provider, max_tokens: int, kind: str, api_mode: str
+        self,
+        *,
+        crop: Path,
+        context: Path,
+        prompt: str,
+        system_prompt: str,
+        provider: LlmProviderSettings,
+        max_tokens: int,
+        kind: str,
+        api_mode: str,
     ) -> str:
         """認証値を除き、入力画像・実prompt・接続先・model・出力上限をhash化する。"""
         return digest_json(

@@ -3,15 +3,21 @@
 import ast
 from dataclasses import replace
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
 from rag_engine.matching.analysis import AnalysisPolicy, Span, analyze, normalize_text
-from rag_engine.matching.conditions import Clause, Condition, evaluate, match_clause
+from rag_engine.matching.conditions import Clause, Condition, MatchMode, evaluate, match_clause
 from rag_engine.matching.ranking import CandidateMatch, rank_candidates
 
 
-def clause(name="subject", alternatives=("alpha",), **kwargs):
+class _ClauseOptions(TypedDict, total=False):
+    mode: MatchMode
+    weight: float
+
+
+def clause(name: str = "subject", alternatives: tuple[str, ...] = ("alpha",), **kwargs: Unpack[_ClauseOptions]) -> Clause:
     return Clause(name, "title", name, alternatives, **kwargs)
 
 

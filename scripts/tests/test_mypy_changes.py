@@ -12,6 +12,34 @@ from scripts.mypy_changes import check, inspect, project, summarize
 
 
 class TypeChanges(unittest.TestCase):
+    def test_clean_projects_and_tool_inputs(self) -> None:
+        clean = Path(".github/scripts/x.py")
+        legacy = Path("pkg/x.py")
+        error = ("x.py", "assignment", "a", b"x")
+        missing = ("x.py", "import-not-found", "b", b"y")
+        for target, changed, diagnostics, expected, calls in [
+            (clean, set(), Counter({error: 1}), 1, 2),
+            (clean, set(), Counter({missing: 1}), 0, 2),
+            (legacy, set(), Counter({error: 1}), 0, 0),
+            (legacy, {Path("rag/backend/uv.lock")}, Counter({error: 1}), 0, 2),
+        ]:
+            with (
+                self.subTest(target=target, changed=changed, diagnostics=diagnostics),
+                tempfile.TemporaryDirectory() as tmp,
+                patch("scripts.mypy_changes.git", return_value=b"1234"),
+                patch("scripts.mypy_changes.paths", side_effect=[{target}, {target}, changed]),
+                patch("scripts.mypy_changes.snapshot"),
+                patch("scripts.mypy_changes.version", return_value="1"),
+                patch.object(Path, "read_bytes", return_value=b""),
+                patch("scripts.mypy_changes.check", return_value=diagnostics) as check_project,
+            ):
+                report = Path(tmp) / "report.json"
+                self.assertEqual(inspect("HEAD", False, report), expected)
+                self.assertEqual(check_project.call_count, calls)
+                result = json.loads(report.read_text())
+                self.assertEqual(result["blocking_added"], 0)
+                self.assertEqual(result["blocking_existing"], expected)
+
     def test_groups(self) -> None:
         self.assertEqual(project(Path("scripts/tests/check.py"), set()), Path("."))
         service = Path("services/a")

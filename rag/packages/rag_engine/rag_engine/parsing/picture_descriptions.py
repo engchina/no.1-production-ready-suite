@@ -887,7 +887,7 @@ def _describe_layout_pictures(
                 error = exc
             finish(work, error)
 
-    def run_concurrent(targets: Sequence[LayoutRecord], submit: Callable[..., Future], window: int) -> None:
+    def run_concurrent(targets: Sequence[LayoutRecord], submit: Callable[..., Future[dict[str, Any]]], window: int) -> None:
         """ページごとの列を並べて Vision を呼ぶ(#2002)。
 
         同じページの対象は順番に読む(後の対象の prompt は、同じページの前の図の説明を周辺の
@@ -898,7 +898,7 @@ def _describe_layout_pictures(
         chains: dict[int, deque[LayoutRecord]] = {}
         for record in targets:
             chains.setdefault(record.page, deque()).append(record)
-        in_flight: dict[Future, _VisionWork] = {}
+        in_flight: dict[Future[dict[str, Any]], _VisionWork] = {}
         try:
             while chains or in_flight:
                 for page_number in list(chains):

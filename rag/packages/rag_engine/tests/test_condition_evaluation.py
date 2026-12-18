@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -29,7 +30,7 @@ def _output(claims, points):
     return AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
 
 
-def _payload(**fields):
+def _payload(**fields: object) -> dict[str, Any]:
     return {
         "question": "項目Aと項目Bの値は？",
         "standard_answer": "項目Aは5。項目Bは8。",

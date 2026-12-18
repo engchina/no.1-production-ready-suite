@@ -12,6 +12,7 @@ from rag_engine.adapters.oci import (
     picture_response_schema,
 )
 from rag_engine.knowledge.prompt_files import DEFAULT_IMAGE_RETRIEVAL_PROMPT
+from rag_engine.models.layout import LayoutRecord
 from rag_engine.models.llm import _StrictModel
 from rag_engine.parsing.picture_descriptions import _bounded_vision_description, vision_description_text
 from rag_engine.parsing.vision_prompt_rules import (
@@ -84,7 +85,6 @@ def test_context_image_description_does_not_declare_every_red_frame_as_target() 
     # 原文の画面写真にも赤枠があるため、metadata と共通規則が同じ判別基準（画像1と一致する枠）を示す。
     from types import SimpleNamespace
 
-    from rag_engine.models.layout import LayoutRecord
     from rag_engine.parsing.picture_descriptions import _vision_metadata
 
     record = LayoutRecord(
@@ -382,8 +382,7 @@ def test_default_vision_request_has_one_ordered_step_sequence_for_each_target() 
         assert '"required"' not in prompt
 
 
-def _layout_record(record_id, category, text="", *, page=1, seq_no=1, raw_type=""):
-    from rag_engine.models.layout import LayoutRecord
+def _layout_record(record_id: str, category: str, text: str = "", *, page: int = 1, seq_no: int = 1, raw_type: str = "") -> LayoutRecord:
 
     return LayoutRecord(
         id=record_id,

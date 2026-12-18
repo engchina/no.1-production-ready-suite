@@ -35,6 +35,7 @@ updated: 2026-12-06
 - Python の整形は `ruff format`（black は使わない。CI は `uv run ruff format --check .`）。整形だけの commit は `.git-blame-ignore-revs` に載せる。pre-commit（`.pre-commit-config.yaml`）は gitleaks、commit する backend のファイルへの `ruff format --check` / `ruff check`、`check-docs.py check`（毎回）、stage した差分の AI のレビュー（`.github/scripts/pre-commit-ai-review.sh`。指示は [review-rules.md](./review-rules.md)。指摘を表示するだけで commit は止めない。`claude` の CLI が無ければ何もしない。差分は外へ送るので、gitleaks が失敗した・無いときは送らない。止めるには `PR_PRECOMMIT_AI_REVIEW=0`。#6139）。
 - Python の共通設定と例外（#6882）は `bash .github/scripts/python-quality.sh --base origin/main` で確認する。CI は全設定と変更した .py / .pyi、pre-commit はステージした対象を検査する。既存の抑制コメントを別のコードに移した場合も追加として扱う。専用の Ruff job がない補助スクリプトは行と規則を比較し、違反の追加と整形済みファイルの未整形化を拒否する。未整形だったファイルの整形は別途行う。個別の設定・除外の追加が必要なら、検査方針の変更理由と検証を添えてレビューを受ける。
 - 専用 mypy が一部だけを検査する場所や独立したスクリプトは、変更した Python の配備単位で補助検査も行う（#6893）。`bash .github/scripts/mypy-changes.sh --base origin/main`（全対象は `--all`）。同じ軽量環境で比較元と変更後を strict で検査し、ファイル・該当行の内容・規則・診断文の組ごとに増加を防ぐ。mypy と pytest は rag/backend/uv.lock と同じ版を使い、テストのデコレータを解決する。全サービスの依存は入れないので import-not-found / import-untyped の増加は報告に限る。専用 job の依存環境・判定とは分ける。
+- 検査の版を決める `rag/backend/uv.lock` または補助検査の実装を変更したときは全対象を検査する。軽量環境で必須違反を解消した `CLEAN_PROJECTS` の各領域は毎回検査し、比較元にもあった必須違反を `blocking_existing` として新規の `blocking_added` と別に数える。いずれかが 1 件以上なら失敗する。追加する領域は事前に同じ依存で 2 回、必須違反がないことを確認する（#6928）。
 - 型診断の一括検証では上記に `--all --report tmp/mypy-report.json` を付ける（#6917、保存先の親は先に作り、毎回新しいファイル名を指定する）。比較元のコミット、Python・mypy・pytest の版、配備単位・規則ごとの変更前、解消、新規、変更後を記録する。診断の本文やソースは保存しない。新規のうち失敗に数えるのは `blocking_added`。依存を揃えた専用環境の診断数とは合算しない。
 - root の `scripts/` と `.github/` は `Suite / Scripts` が検査する（shellcheck・`scripts/tests/`・workflow の actionlint・zizmor。zizmor の設定と除外の理由は `.github/zizmor.yml`）。
 - **依存を足す・外すときは [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) も同じ PR でそろえる。** `Suite / Scripts` の `scripts/third-party-notices.py check` が、表の部品が lockfile の依存から外れたときと、npm に permissive でないライセンスの package が増えて表に無いときに失敗する（lockfile の変更でも動く。Python のライセンスは lockfile に無いので、手順は同じ文書の「一覧の更新の手順」。#3392）。
@@ -58,7 +59,16 @@ uv run --no-sync --with-requirements "$stubs" python -I -m mypy --config-file= -
 
 診断があれば終了値は 1 になるため、2 回とも個別に実行する。ファイル・行・規則・メッセージで増減を比較し、型が見えて初めて分かった引数・戻り値・欠損値の扱いを別に記録する。2 以上の終了値は検査自体の異常。開発用の追加環境にだけ依存を重ねるため、製品の依存・ロック・CI の判定は変えない。軽量な差分検査の件数とは合算しない。
 
-`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。スタブのない別ライブラリの型情報は補えない。
+`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。
+
+任意依存の型が見つからないときは、別サービスの環境から借りず、調査対象の `uv.lock` と実際の版を照合する（#6929）。例えば RAG エンジンの評価で使う tokenizers は 0.22.2 では型を認識できず、0.23.2 では `py.typed` がある。エンジンのロックで版を確認し、リポジトリ直下から次のように追加検査だけで指定する。ほかの依存も変わることがあるため、この結果は通常の検査と分ける。
+
+```bash
+stubs="$PWD/scripts/mypy-stubs.txt"
+cd rag/packages/rag_engine
+mapfile -t targets < <(git ls-files '*.py' '*.pyi')
+uv run --no-sync --with-requirements "$stubs" --with tokenizers==0.23.2 python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+```
 
 ## ローカルの検証の範囲
 

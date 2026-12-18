@@ -60,7 +60,10 @@ def extra_install_command(extra: str) -> str:
     return f".venv/bin/pip install -e '.[{extra}]'"
 
 
-def object_to_plain(value):
+type PlainValue = str | int | float | None | list[PlainValue] | dict[str, PlainValue]
+
+
+def object_to_plain(value: object) -> PlainValue:
     """SDK モデルなどを JSON 保存しやすい素朴な dict/list へ変換する。"""
     if value is None or isinstance(value, (str, int, float, bool)):
         return value

@@ -1,5 +1,7 @@
 """引用を根拠の行番号で指させ、原文はシステムが取り出す（#2830）。"""
 
+from typing import Any
+
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedCitation, GroundedItem
@@ -18,7 +20,7 @@ LONG = "\n".join(
 SHORT = "一覧から対象を選択します。\n実行ボタンを押します。"
 
 
-def spans():
+def spans() -> list[dict[str, Any]]:
     return [
         {"evidence_id": "Ea", "label": "E1", "text": LONG},
         {"evidence_id": "Eb", "label": "E2", "text": SHORT},

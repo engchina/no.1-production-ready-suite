@@ -117,6 +117,7 @@ def analyze_pdf(
         # 元ファイルが無い再開では保存済みの値を使う。入力の同一性は checkpoint の checksum と
         # run 内 source PDF・ページ画像の hash 照合で確認する。
         if not source_available:
+            assert checkpoint is not None
             source_digest = str(checkpoint["identity"].get("source_sha256") or "")
         if selected == ["docling"]:
             try:
