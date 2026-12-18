@@ -19,6 +19,7 @@ from rag_engine.config import get_settings
 from rag_engine.generation import form_field_kinds
 from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.generation.answering import _grounded_prompt
+from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.models.llm import (
     FORM_FIELD_KINDS,
@@ -56,7 +57,7 @@ def _record(record_id: str = "docling-p1-1") -> LayoutRecord:
     return LayoutRecord(record_id, "docling", 1, 1, [10, 10, 80, 80], "image_top_left", 100, 100, "Picture", raw_type="picture")
 
 
-def _chunk(uid: str, fields: list[dict]) -> SimpleNamespace:
+def _chunk(uid: str, fields: list[dict[str, str]]) -> SimpleNamespace:
     return SimpleNamespace(
         chunk_uid=uid,
         id=uid,
@@ -288,8 +289,8 @@ class ResolvedPlanTests(unittest.TestCase):
 
     PLAN = ((("field_kind", "選択"),), (("screen", True), ("code", True)), "guide-g1", "RESOLVED-RULE")
 
-    def _knowledge(self):
-        from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext, RuntimeRule
+    def _knowledge(self) -> RuntimeKnowledgeContext:
+        from rag_engine.knowledge.runtime_knowledge import RuntimeRule
 
         return RuntimeKnowledgeContext(
             original_question="q",

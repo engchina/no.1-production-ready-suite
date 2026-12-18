@@ -54,7 +54,7 @@ def _record(
     )
 
 
-def _first_page(text):
+def _first_page(text: str) -> dict[str, object]:
     return {
         "page": 1,
         "status": "available",

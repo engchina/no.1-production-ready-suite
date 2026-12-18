@@ -13,11 +13,13 @@ ORIGINAL = "一覧画面を開き、対象の行を選択して送信ボタン�
 PARAPHRASE = "一覧画面で対象の行を選択し、送信ボタンを押します。"
 
 
-def _spans():
+def _spans() -> list[dict[str, object]]:
     return _grounded_spans(QUESTION, context(record(0, ORIGINAL, "一覧画面", page=4, source="手順書 A.pdf")), (), None)
 
 
-def _run(*, support="supported", mode="standard", suffix="", evidence_id="E1", complete_guide=False):
+def _run(
+    *, support: str = "supported", mode: str = "standard", suffix: str = "", evidence_id: str = "E1", complete_guide: bool = False
+) -> tuple[grounded.Round, FakeModel, list[dict[str, object]]]:
     spans = _spans()
     invalid = item(evidence_id, PARAPHRASE + suffix, "対象を決めて提出してください。")
     invalid["citations"][0]["lines"] = "999999"
@@ -36,6 +38,7 @@ def _run(*, support="supported", mode="standard", suffix="", evidence_id="E1", c
             }
         ]
     model = FakeModel([generated], [response])
+    assert isinstance(spans[0]["source_id"], str)
     result = grounded.run_round(
         QUESTION,
         spans,
@@ -55,7 +58,7 @@ def _run(*, support="supported", mode="standard", suffix="", evidence_id="E1", c
 
 
 @pytest.mark.parametrize("suffix", ["（E1）", "(E1)", "[E1]", "【E1】", "（E1、E2）"])
-def test_inline_labels_are_not_published(suffix):
+def test_inline_labels_are_not_published(suffix: str) -> None:
     spans = _spans()
     generated = GroundedDraft.model_validate(draft(item("E1", PARAPHRASE + suffix, ORIGINAL)))
     checked, _ = grounded.verify(QUESTION, generated, spans)

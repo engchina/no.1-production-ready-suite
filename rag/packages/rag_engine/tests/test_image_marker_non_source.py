@@ -12,7 +12,9 @@ from dataclasses import replace
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY, load_ranges
 
 from rag_engine.chunking import CHILD_CHUNK_LEVEL, ChunkingConfig, build_small_to_big_chunks
+from rag_engine.chunking.constants import DocumentChunk
 from rag_engine.generation import grounded
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.retrieval.evidence_selection import evidence_spans
 from tests.test_chunking import _record, _viewer_payload
 from tests.test_rag_evidence_recovery import rec
@@ -21,7 +23,7 @@ BODY = "合成の手順の本文です。設定画面で値を入力します。
 QUESTION = "設定画面で値を入力する手順は？"
 
 
-def _picture(seq_no: int):
+def _picture(seq_no: int) -> dict[str, object]:
     return _record(
         1,
         seq_no,
@@ -33,13 +35,13 @@ def _picture(seq_no: int):
     )
 
 
-def _chunks(records):
+def _chunks(records: list[dict[str, object]]) -> list[DocumentChunk]:
     return build_small_to_big_chunks(
         _viewer_payload(records), source_run_id="abcdef", selected_engine_ids=["docling"], config=ChunkingConfig()
     )
 
 
-def _answer_record(chunk, key: str):
+def _answer_record(chunk: DocumentChunk, key: str) -> AnswerRecord:
     record = rec(key, chunk.chunk_level, chunk.chunk_seq, chunk.text, page=chunk.page_start)
     return replace(record, metadata={**record.metadata, **chunk.metadata})
 

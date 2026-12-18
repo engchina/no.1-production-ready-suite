@@ -1,10 +1,14 @@
 """異機能合成の防止と最終監査からの一度限りの回復を検証する。"""
 
-from rag_engine.generation.answering import AnswerContext, AnswerRecord, AnswerResponse
+from collections.abc import Sequence
+
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 from rag_engine.retrieval.evidence_scope import evidence_scope_error
 
 
-def record(name, seq, text, level="child", parent="p1", operation="管理-(1)登録", run="run"):
+def record(
+    name: str, seq: int, text: str, level: str = "child", parent: str = "p1", operation: str = "管理-(1)登録", run: str = "run"
+) -> AnswerRecord:
     return AnswerRecord(
         id=name,
         engine="docling",
@@ -24,7 +28,7 @@ def record(name, seq, text, level="child", parent="p1", operation="管理-(1)登
     )
 
 
-def span(name, text="", **extra):
+def span(name: str, text: str = "", **extra: object) -> dict[str, object]:
     return dict(section_path=["管理-(1)" + name], text=text, **extra)
 
 
@@ -35,7 +39,7 @@ def test_document_versions_are_checked_without_classification_restrictions() -> 
     assert not evidence_scope_error([span("登録"), span("登録")])
 
 
-def response(status="partial", supported=()):
+def response(status: str = "partial", supported: Sequence[str] = ()) -> AnswerResponse:
     return AnswerResponse(
         answer_text="支持された部分回答",
         generation_trace={
@@ -51,7 +55,7 @@ def response(status="partial", supported=()):
     )
 
 
-def context():
+def context() -> AnswerContext:
     a = record("p1", 1, "画面を開く。", "parent", "")
     b = record("p2", 2, "条件を指定して実行する。", "parent", "")
     return AnswerContext(records=[a], text=a.text, expansion_records=(a, b))
