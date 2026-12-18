@@ -1,5 +1,6 @@
 """視覚本文と検索専用情報を、原文の語を見ずに分離する。"""
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -33,7 +34,7 @@ def test_projection_keeps_index_bytes_and_literal_visible_text() -> None:
     assert project.origin == "image_generated_description"
 
 
-def test_actual_picture_producer_saves_answer_and_index_separately(tmp_path):
+def test_actual_picture_producer_saves_answer_and_index_separately(tmp_path: Path) -> None:
     path = tmp_path / "page.png"
     Image.new("RGB", (100, 100), "white").save(path)
     record = LayoutRecord("picture-1", "docling", 1, 1, [10, 10, 80, 80], "image_top_left", 100, 100, "Picture", raw_type="picture")
@@ -177,7 +178,7 @@ def test_body_marker_is_bound_to_exact_body_and_survives_metadata_roundtrip() ->
     assert not has_answer_text_projection(metadata, chunk.text)
 
 
-def test_index_only_vision_response_does_not_become_answer_body(tmp_path):
+def test_index_only_vision_response_does_not_become_answer_body(tmp_path: Path) -> None:
     path = tmp_path / "page.png"
     Image.new("RGB", (100, 100), "white").save(path)
     image = LayoutRecord("picture-1", "docling", 1, 1, [10, 10, 80, 80], "image_top_left", 100, 100, "Picture", raw_type="picture")
@@ -310,7 +311,7 @@ def _picture_with_visual_text(tmp_path):
     return picture, ocr, PageImage(1, 100, 100, 100, 100, str(path))
 
 
-def test_crop_step_before_vision_does_not_write_an_empty_projection(tmp_path):
+def test_crop_step_before_vision_does_not_write_an_empty_projection(tmp_path: Path) -> None:
     """crop の保存は VLM の前に走るため、説明が無い図に投影も本文も作らない（#4569）。"""
     from rag_engine.chunking.records import _vision_projection_status
     from rag_engine.parsing.visual_artifacts import persist_semantic_visual_crops
@@ -325,7 +326,7 @@ def test_crop_step_before_vision_does_not_write_an_empty_projection(tmp_path):
     assert _vision_projection_status(picture.to_dict()) is None
 
 
-def test_crop_step_then_vision_verifies_projection_and_chunks(tmp_path):
+def test_crop_step_then_vision_verifies_projection_and_chunks(tmp_path: Path) -> None:
     """crop の保存 → VLM の書き戻し → 分割が、空の投影で止まらずに通る（#4569）。"""
     from rag_engine.chunking.records import _vision_projection_status
     from rag_engine.parsing.visual_artifacts import persist_semantic_visual_crops
@@ -347,7 +348,7 @@ def test_crop_step_then_vision_verifies_projection_and_chunks(tmp_path):
     assert any("検索語" in chunk.text for chunk in chunks)
 
 
-def test_crop_step_keeps_projection_of_a_saved_vision_description(tmp_path):
+def test_crop_step_keeps_projection_of_a_saved_vision_description(tmp_path: Path) -> None:
     """保存済みの VLM の説明がある図（保存済みの解析結果の復元）は、その説明から投影を作る。"""
     from rag_engine.chunking.records import _vision_projection_status
     from rag_engine.parsing.visual_artifacts import persist_semantic_visual_crops
@@ -395,7 +396,7 @@ def _describe_without_answer_field(records, page, run_dir):
         )
 
 
-def test_vlm_without_answer_field_leaves_no_projection_and_marks_the_picture_failed(tmp_path):
+def test_vlm_without_answer_field_leaves_no_projection_and_marks_the_picture_failed(tmp_path: Path) -> None:
     """回答本文の field の無い応答は投影を書かず、その図だけを「VLM の本文なし」にする（#4570）。"""
     from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY
 
@@ -412,7 +413,7 @@ def test_vlm_without_answer_field_leaves_no_projection_and_marks_the_picture_fai
     assert _vision_projection_status(picture.to_dict()) == "vision_failed"
 
 
-def test_failed_picture_does_not_stop_chunking_of_the_document(tmp_path):
+def test_failed_picture_does_not_stop_chunking_of_the_document(tmp_path: Path) -> None:
     """VLM の失敗した図があっても文書全体の分割は続き、その図は VLM の本文を出さない（#4570）。"""
     from rag_parser_core.vision_text import is_unprojected_vision_source
 
@@ -435,7 +436,7 @@ def test_failed_picture_does_not_stop_chunking_of_the_document(tmp_path):
         assert "answer_text_projection" not in chunk.metadata
 
 
-def test_failed_picture_answer_record_is_not_treated_as_old_format(tmp_path):
+def test_failed_picture_answer_record_is_not_treated_as_old_format(tmp_path: Path) -> None:
     """VLM の失敗した図の record は、回答の record の組み立てで旧い画像説明として止めない。"""
     from rag_engine.generation.answer_records import _answer_record
 

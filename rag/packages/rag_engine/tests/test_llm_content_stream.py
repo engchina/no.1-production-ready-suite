@@ -77,7 +77,7 @@ def test_provider_output_limit_is_still_incomplete_and_not_a_success() -> None:
     assert len(client.streams) == 1 and client.streams[0].closed
 
 
-def test_nonstream_output_limit_uses_provider_reason_instead_of_body_pattern():
+def test_nonstream_output_limit_uses_provider_reason_instead_of_body_pattern() -> None:
     requests = []
     response = SimpleNamespace(
         status="incomplete", incomplete_details=SimpleNamespace(reason="max_output_tokens"), output_text="repeated " * 1000, usage=USAGE

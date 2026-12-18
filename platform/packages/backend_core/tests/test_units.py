@@ -3,6 +3,8 @@
 import json
 import logging
 
+import pytest
+
 from pr_backend_core import ApiResponse, Page, configure_logging
 from pr_backend_core.api import paginate
 from pr_backend_core.config import BaseServiceSettings
@@ -22,7 +24,7 @@ def test_paginate_has_next() -> None:
 
 
 def test_settings_cors_csv_parsing() -> None:
-    settings = BaseServiceSettings(cors_origins="http://a, http://b")  # type: ignore[arg-type]
+    settings = BaseServiceSettings.model_validate({"cors_origins": "http://a, http://b"})
     assert settings.cors_origins == ["http://a", "http://b"]
 
 
@@ -31,7 +33,7 @@ def test_settings_is_production() -> None:
     assert BaseServiceSettings(environment="local").is_production is False
 
 
-def test_configure_logging_emits_json(capsys) -> None:  # type: ignore[no-untyped-def]
+def test_configure_logging_emits_json(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("INFO", quiet_loggers={"noisy": logging.ERROR})
     logging.getLogger("pr_backend_core.test").info("hello", extra={"k": "v"})
     err = capsys.readouterr().err.strip().splitlines()[-1]

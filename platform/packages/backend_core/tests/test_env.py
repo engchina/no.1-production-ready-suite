@@ -77,7 +77,7 @@ def test_reads_platform_then_product_env_and_ignores_old_names(
     settings = settings_cls()
     assert settings.oracle_dsn == "shared"  # type: ignore[attr-defined]
     assert settings.app_auth_idle_timeout_minutes == 30  # type: ignore[attr-defined]
-    assert settings.auth_mode == "authenticated"  # type: ignore[attr-defined]
+    assert settings.auth_mode == "authenticated"
     assert settings.rag_chunk_size == 5  # type: ignore[attr-defined]
     # 属性名での生成（テスト用）も使える。
     assert settings_cls(oracle_dsn="kw").oracle_dsn == "kw"  # type: ignore[attr-defined]
@@ -97,7 +97,7 @@ def test_old_names_are_not_read_even_without_new_names(
     settings = settings_cls()
     assert settings.oracle_dsn == ""  # type: ignore[attr-defined]
     assert settings.log_level == "INFO"
-    assert settings.auth_mode == "authenticated"  # type: ignore[attr-defined]
+    assert settings.auth_mode == "authenticated"
     assert settings.rag_chunk_size == 7  # type: ignore[attr-defined]
 
 

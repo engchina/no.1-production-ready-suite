@@ -5,6 +5,8 @@ from copy import deepcopy
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from rag_engine.adapters.oci import (
     PictureDescriptionOutput,
     _compact_schema,
@@ -333,7 +335,7 @@ def test_unpaired_markers_and_extra_blocks_leave_a_single_managed_block() -> Non
     assert "独自メモ" in refine_image_retrieval_prompt(cases["孤立 START の後に完全なブロック"])
 
 
-def test_older_version_block_is_replaced_instead_of_duplicated(monkeypatch):
+def test_older_version_block_is_replaced_instead_of_duplicated(monkeypatch: pytest.MonkeyPatch) -> None:
     """版を上げても保存済みの旧ブロックを取り除き、規則を二重に送らない (#766)。"""
     from rag_engine.parsing import vision_prompt_rules as rules
 
@@ -384,7 +386,6 @@ def test_default_vision_request_has_one_ordered_step_sequence_for_each_target() 
 
 
 def _layout_record(record_id: str, category: str, text: str = "", *, page: int = 1, seq_no: int = 1, raw_type: str = "") -> LayoutRecord:
-
     return LayoutRecord(
         id=record_id,
         engine="docling",

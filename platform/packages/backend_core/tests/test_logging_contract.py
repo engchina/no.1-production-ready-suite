@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import logging
+import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -102,13 +103,13 @@ def test_nested_credentials_exception_chain_and_objects_do_not_escape() -> None:
             (error,),
             (type(error), error, error.__traceback__),
         )
-    record.api_key = "API_SENTINEL"  # type: ignore[attr-defined]
+    record.api_key = "API_SENTINEL"
     record.attributes = {
         "nested": {"Authorization": "AUTH_SENTINEL", "prompt": "PROMPT_SENTINEL"},
         "url": "https://USER_SENTINEL:PASS_SENTINEL@example.com/path?token=QUERY_SENTINEL#FRAGMENT_SENTINEL",
         "number": float("nan"),
         "unknown": Unsafe(),
-    }  # type: ignore[attr-defined]
+    }
     wire = formatter().format(record)
     assert "SENTINEL" not in wire
     fields = json.loads(wire)
@@ -126,9 +127,9 @@ def test_bounded_record_cycles_and_malformed_format_keep_logging_alive() -> None
     cyclic: list[object] = []
     cyclic.append(cyclic)
     record = logging.LogRecord("app.test", logging.WARNING, __file__, 1, "%d", ("bad",), None)
-    record.attributes = {str(index): "日本語" * 1000 for index in range(40)}  # type: ignore[attr-defined]
-    record.expansion = [[[["wide"] * 32] * 32] * 32] * 32  # type: ignore[attr-defined]
-    record.cycle = cyclic  # type: ignore[attr-defined]
+    record.attributes = {str(index): "日本語" * 1000 for index in range(40)}
+    record.expansion = [[[["wide"] * 32] * 32] * 32] * 32
+    record.cycle = cyclic
     wire = formatter(4096).format(record)
     assert len(wire.encode()) <= 4096
     fields = json.loads(wire)
@@ -240,7 +241,7 @@ def test_job_context_and_outbound_trace_are_validated_and_reset() -> None:
             record = logging.LogRecord(
                 "app.test", logging.INFO, __file__, 1, "job_started", (), None
             )
-            record.trace_id = "business-trace"  # type: ignore[attr-defined]
+            record.trace_id = "business-trace"
             data = json.loads(formatter().format(record))
             assert data["job_id"] == "job-1"
             assert data["request_id"] == "request-1"
@@ -360,14 +361,14 @@ def test_format_and_sink_fault_do_not_leak_or_hide_business_error(monkeypatch: A
     assert json.loads(wire)["timestamp"].endswith("+09:00")
     monkeypatch.setattr(module, "_safe_value", original)
     sink = io.StringIO()
-    monkeypatch.setattr(module.sys, "__stderr__", sink)
+    monkeypatch.setattr(sys, "__stderr__", sink)
     handler = module._DiagnosticHandler()
 
     class Broken:
         def write(self, text: str) -> None:
             raise OSError("PRIVATE_SENTINEL")
 
-    handler.stream = Broken()  # type: ignore[assignment]
+    handler.stream = Broken()
     handler.setFormatter(formatter())
     handler.emit(record)
     assert "PRIVATE_SENTINEL" not in sink.getvalue()

@@ -343,7 +343,8 @@ def _document_content_types(payload: bytes) -> bytes:
             item.set("ContentType", _DOCX_MAIN_TYPE)
         elif "vba" in content_type.casefold() or _is_macro_part(item.get("PartName", "")):
             root.remove(item)
-    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    xml: bytes = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return xml
 
 
 def _without_macro_relationships(payload: bytes) -> bytes:
@@ -352,7 +353,8 @@ def _without_macro_relationships(payload: bytes) -> bytes:
         target = item.get("Target", "")
         if item.get("Type", "").casefold().endswith("/vbaproject") or _is_macro_part(target):
             root.remove(item)
-    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    xml: bytes = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return xml
 
 
 # ---- .doc → .docx（LibreOffice）-------------------------------------------------------------
@@ -732,7 +734,7 @@ class _Section:
     blocks: list[WordParagraph | WordListItem | WordTable] = field(default_factory=list)
 
 
-Block = WordParagraph | WordListItem | WordTable
+type Block = WordParagraph | WordListItem | WordTable
 
 
 @dataclass

@@ -255,7 +255,7 @@ def test_long_markdown_table_is_cut_between_rows_and_the_next_batch_repeats_the_
     assert all(batch[0]["continued_table_header"] == "| 列A | 列B |\n| --- | --- |" for batch in batches[1:])
 
 
-def test_repeated_table_header_is_not_a_citable_unit_and_coordinates_point_to_the_original_row():
+def test_repeated_table_header_is_not_a_citable_unit_and_coordinates_point_to_the_original_row() -> None:
     text = long_table()
     value = make_span(text, start=500)
 

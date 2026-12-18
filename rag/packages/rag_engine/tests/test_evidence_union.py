@@ -1,6 +1,9 @@
 """独立の経路（Wiki。#4941）の原文を通常検索の根拠に集合として足す。合成の記録だけで確かめる。"""
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
 
 from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
@@ -66,7 +69,7 @@ def test_wiki_only_sources_make_an_empty_context_answerable() -> None:
     assert added == 1 and merged.status == "ready" and merged.insufficient_reason == "" and merged.text
 
 
-def test_injected_sources_are_unioned_and_recorded(monkeypatch):
+def test_injected_sources_are_unioned_and_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     import rag_engine.dependencies as dependencies
     import rag_engine.generation.answer_records as answer_records
 
@@ -165,7 +168,9 @@ def test_ranks_are_left_alone_when_no_independent_root_has_a_score() -> None:
     assert added == 1 and merged.records[0] is first and "rerank" not in merged.records[1].metadata
 
 
-def test_independent_sources_join_after_the_supplement_merge_and_before_the_evidence_expansion(monkeypatch, tmp_path):
+def test_independent_sources_join_after_the_supplement_merge_and_before_the_evidence_expansion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """独立の経路の原文は、補いの検索の合わせ込みの後・根拠の拡張（章節・親と前後・参照）の前に合わせる（#5831）。
 
     補いの合わせ込みは主の検索の候補から文脈を作り直すので、その前に足した原文は外れる。後の拡張は、足した原文を

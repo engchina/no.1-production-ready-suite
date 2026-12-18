@@ -196,7 +196,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertEqual(record.raw["visual_structure"]["diagram_title"], "申請フロー")
             self.assertEqual(record.raw["visual_structure"]["diagram_edges"][0]["label"], "承認")
 
-    def test_processes_only_empty_docling_pictures_in_sequence_order(self):
+    def test_processes_only_empty_docling_pictures_in_sequence_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -264,7 +264,7 @@ class PictureDescriptionTests(unittest.TestCase):
                 self.assertEqual(context.size, (100, 100))
                 self.assertEqual(context.getpixel((10, 10)), VISION_TARGET_OUTLINE)
 
-    def test_picture_metadata_includes_same_bbox_ocr_as_reading_aid(self):
+    def test_picture_metadata_includes_same_bbox_ocr_as_reading_aid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -299,7 +299,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertEqual((stats.targets, stats.succeeded, stats.failed), (1, 1, 0))
             self.assertIn("回答用本文: with ocr", picture.text)
 
-    def test_picture_metadata_includes_headings_neighbors_and_containing_table_hint(self):
+    def test_picture_metadata_includes_headings_neighbors_and_containing_table_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"

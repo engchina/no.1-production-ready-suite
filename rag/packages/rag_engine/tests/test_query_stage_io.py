@@ -3,6 +3,7 @@
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -63,7 +64,7 @@ def test_stage_io_matches_actual_enabled_inputs_and_queries(tmp_path, search, an
     assert merged["output"]["全文検索の文"]["出どころ"] == (["原質問 + 用語・同義語"] if search else ["原質問"])
 
 
-def test_query_sources_are_found_when_question_has_format_characters(tmp_path):
+def test_query_sources_are_found_when_question_has_format_characters(tmp_path: Path) -> None:
     """候補検索文は書式文字（U+200B）を除いた形なので、出どころも同じ形で引き、原質問を原質問として記録する（#5148）。"""
     recorder = Recorder()
     _run(
@@ -139,14 +140,14 @@ def test_text_search_query_keeps_boundary_between_question_and_added_terms(tmp_p
     assert set(settings.retrieval_query_keywords) == {text}
 
 
-def test_no_term_match_is_completed_with_empty_output(tmp_path):
+def test_no_term_match_is_completed_with_empty_output(tmp_path: Path) -> None:
     recorder = Recorder()
     _run(_write(tmp_path / "knowledge.json", terms=[_TERM]), question="合成の別の質問", observer=recorder, search=True)
     output = recorder.stage(answering.TERM_SEARCH_STEP)["output"]
     assert output == {"状態": "照合完了", "読込エラー": "", "一致した用語": [], "全文検索の文": []}
 
 
-def test_term_load_failure_is_recorded_without_inventing_a_match(tmp_path, monkeypatch):
+def test_term_load_failure_is_recorded_without_inventing_a_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.knowledge import runtime_knowledge
 
     def fail(*args):

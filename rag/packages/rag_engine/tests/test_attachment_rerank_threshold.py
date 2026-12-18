@@ -81,7 +81,7 @@ def test_long_attachment_is_kept_for_batched_generation() -> None:
     assert not bundle.excluded_evidence
 
 
-def test_retrieval_trace_records_long_attachment_retention(monkeypatch):
+def test_retrieval_trace_records_long_attachment_retention(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.1)
     records, parents = _candidates()
     ranked = _records_by_rerank_ranks(records, [RerankTextRank(0, 0.9), RerankTextRank(1, 0.8), RerankTextRank(2, 0.01)], settings)

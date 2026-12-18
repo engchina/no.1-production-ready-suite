@@ -6,6 +6,8 @@ context の起点が先頭 top_k 件で埋まるため、質問に合致して�
 
 from types import SimpleNamespace
 
+import pytest
+
 import rag_engine.generation.answering as answering
 from rag_engine.generation.answering import AnswerRecord, rerank_records
 
@@ -44,7 +46,7 @@ def _stub_rerank(monkeypatch, seen):
     monkeypatch.setattr(answering, "rerank_text_with_scores", fake)
 
 
-def test_all_retrieved_candidates_are_reranked_by_default(monkeypatch):
+def test_all_retrieved_candidates_are_reranked_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[int] = []
     _stub_rerank(monkeypatch, seen)
     records = [_child(i) for i in range(150)]
@@ -56,7 +58,7 @@ def test_all_retrieved_candidates_are_reranked_by_default(monkeypatch):
     assert ranked[0].id == "c149"
 
 
-def test_an_explicit_candidate_limit_still_caps_the_reranked_range(monkeypatch):
+def test_an_explicit_candidate_limit_still_caps_the_reranked_range(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[int] = []
     _stub_rerank(monkeypatch, seen)
     records = [_child(i) for i in range(150)]

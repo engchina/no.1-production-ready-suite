@@ -146,7 +146,7 @@ def test_full_page_is_independent_of_metadata_budget_and_not_a_chunk_citation() 
     assert "全体の前提。" in format_functions(spans) and "Chunkの引用対象外" in format_functions(spans)
 
 
-def test_oversized_page_is_read_to_end_with_source_binding():
+def test_oversized_page_is_read_to_end_with_source_binding() -> None:
     original = record()
     saved = page("前提。" + "補足。" * 6000 + "末尾条件。", "page-record")
     with bind_dependencies(deps(lambda **kw: [{"document_scope": list(document_context_key(original)), "first_page": saved}])):
@@ -251,7 +251,7 @@ def test_first_chunk_already_in_evidence_is_kept_for_batches_but_sent_once() -> 
     assert [value["text"] for value in with_first_chunks(spans)] == ["合成の文書の題名と前提。"]
 
 
-def test_batches_split_inside_one_document_each_carry_its_first_chunk():
+def test_batches_split_inside_one_document_each_carry_its_first_chunk() -> None:
     """#5240: 1 つの文書の長い根拠を組に分けても、どの組にもその文書の先頭の chunk を入れ、最終生成にも 1 回だけ入れる。"""
     originals = [
         replace(

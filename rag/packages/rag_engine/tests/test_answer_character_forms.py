@@ -99,7 +99,7 @@ def test_no_extra_metadata_without_character_changes() -> None:
     assert block == grounded.neutralize_boundary_markers(fold_width(grounded.format_functions(spans)))
 
 
-def test_answer_can_distinguish_original_full_and_half_width_characters():
+def test_answer_can_distinguish_original_full_and_half_width_characters() -> None:
     raw = "文字表記\n全角ＡＢＣ、半角ABC。"
     question = "全角と半角の英字は、原文にどのように記載されていますか。"
     ctx = context(record(0, raw, "文字表記"))

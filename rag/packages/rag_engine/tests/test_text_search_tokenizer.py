@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from rag_engine.retrieval.text_search_tokenizer import (
     DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS,
     TEXT_SEARCH_TOKENIZER_HYBRID,
@@ -397,7 +399,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_input_tokenization_failure_records_actual_script_fallback(monkeypatch):
+def test_input_tokenization_failure_records_actual_script_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     import rag_engine.retrieval.text_search_tokenizer as module
 
     monkeypatch.setattr(module, "_sudachi_available", lambda config: True)
@@ -415,7 +417,7 @@ def test_input_tokenization_failure_records_actual_script_fallback(monkeypatch):
     assert "synthetic-private-content" not in str(result)
 
 
-def test_same_tokens_are_not_normalized_again(monkeypatch):
+def test_same_tokens_are_not_normalized_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """同じ語の 2 回目からは語の正規化をしない（時間ではなく呼び出しの回数で確かめる。#4679）。"""
     from rag_engine.retrieval import text_search_tokenizer as module
 

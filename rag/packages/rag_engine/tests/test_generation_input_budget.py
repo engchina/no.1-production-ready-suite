@@ -120,7 +120,7 @@ def test_japanese_body_counts_characters_against_the_registered_limit() -> None:
     assert not over["fits"]
 
 
-def test_oversize_final_request_never_reaches_client_or_retry(monkeypatch):
+def test_oversize_final_request_never_reaches_client_or_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.adapters import oci
     from rag_engine.models.llm import TextOutput
 

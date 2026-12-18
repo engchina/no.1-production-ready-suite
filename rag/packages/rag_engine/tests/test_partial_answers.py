@@ -16,7 +16,7 @@ from rag_engine.generation.partial_answers import (
 from tests.test_batched_evidence import block, body, config, finding, span
 
 
-def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call():
+def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call() -> None:
     scope = {"document_scope": ["合成文書", "版1"]}
     head = {**span(0, "同じ版の先頭。"), **scope, FIRST_CHUNK: True}
     chunks = [{**span(i, f"条件{i}。" + "追加の記載。" * 200), **scope} for i in range(1, 6)]
@@ -89,7 +89,7 @@ def test_minimum_group_fails_before_reading() -> None:
     assert error.value.diagnostic["source_ids"] == ["p0", "p1"]
 
 
-def test_multiple_summary_levels_preserve_all_citations():
+def test_multiple_summary_levels_preserve_all_citations() -> None:
     claims = [SummaryClaim(answer="資料の記載。" * 30, references=[f"E{i}"]) for i in range(4)]
 
     def summarize(prompt):

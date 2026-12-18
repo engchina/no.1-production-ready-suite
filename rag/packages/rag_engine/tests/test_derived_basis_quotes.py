@@ -83,7 +83,7 @@ def test_quotes_of_another_request_are_not_deduplicated_against_this_request() -
     assert derived.item_indexes and all(draft.items[i].request_id == "Q1" for i in derived.item_indexes)
 
 
-def test_derived_part_with_quotes_is_linked_only_when_its_conclusion_is_published():
+def test_derived_part_with_quotes_is_linked_only_when_its_conclusion_is_published() -> None:
     _, _, snapshot = catalog_case()
     draft = draft_of([part("answer", list(snapshot.unit_labels))])
     entries = {0: CheckedItem(draft.items[0], span={"evidence_id": "source-r"}, draft_index=0)}

@@ -1,6 +1,7 @@
 """画像の画面名と操作を同じ原文単位で保持し、別版の本文を混ぜない。"""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -63,7 +64,7 @@ def test_visual_anchors_respect_count_and_body_size_limits() -> None:
     assert len(_visual_evidence_anchors(replace(context, evidence_tree=tuple(trees)), images)) == 4
 
 
-def test_existing_context_crop_is_used_for_any_question_with_visible_context(tmp_path):
+def test_existing_context_crop_is_used_for_any_question_with_visible_context(tmp_path: Path) -> None:
     from rag_engine.generation.answering import answer_image_evidence
 
     root = tmp_path / "runs"
@@ -97,7 +98,7 @@ def test_existing_context_crop_is_used_for_any_question_with_visible_context(tmp
     assert answer_image_evidence([record], root, question="追加する方法は？")[0]["prompt_path"] == str(target)
 
 
-def test_context_crop_cannot_escape_the_source_run(tmp_path):
+def test_context_crop_cannot_escape_the_source_run(tmp_path: Path) -> None:
     from rag_engine.generation.answering import answer_image_evidence
 
     run = tmp_path / "run-a"

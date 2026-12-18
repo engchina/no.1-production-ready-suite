@@ -529,7 +529,7 @@ def test_observe_spans_sees_spans_with_or_without_an_operation_trace() -> None:
 
 
 @pytest.fixture(autouse=True)
-def enable_trace_content_for_snapshot_tests():
+def enable_trace_content_for_snapshot_tests() -> Iterator[None]:
     from pr_backend_core.observability.call_policy import call_content_policy
 
     with call_content_policy(lambda: True):

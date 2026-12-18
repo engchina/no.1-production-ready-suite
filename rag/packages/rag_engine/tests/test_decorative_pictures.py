@@ -5,7 +5,9 @@ from rag_engine.parsing.decorative_pictures import classify_picture_record
 BANNER_BBOX = [50, 300, 550, 340]
 
 
-def _record(id, category, page, seq, text="", *, raw_type=None, bbox=None):
+def _record(
+    id: str, category: str, page: int, seq: int, text: str = "", *, raw_type: str | None = None, bbox: list[int] | None = None
+) -> dict[str, object]:
     return {
         "id": id,
         "engine": "docling",
@@ -21,7 +23,7 @@ def _record(id, category, page, seq, text="", *, raw_type=None, bbox=None):
     }
 
 
-def _records(ocr_text, heading="Ａ受注管理 －（３）受注入力"):
+def _records(ocr_text: str, heading: str = "Ａ受注管理 －（３）受注入力") -> tuple[dict[str, object], list[dict[str, object]]]:
     picture = _record("pic", "Picture", 1, 3, raw_type="picture", bbox=BANNER_BBOX)
     ocr = _record("ocr", "Picture", 1, 4, ocr_text, raw_type="picture_ocr_text", bbox=BANNER_BBOX)
     section = _record("sec", "Section-header", 1, 1, heading)

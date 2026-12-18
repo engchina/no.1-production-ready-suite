@@ -132,7 +132,7 @@ def test_evidence_text_lower_bound_never_exceeds_the_rendered_block(fields):
     assert 0 < grounded.evidence_text_lower_bound(values, rendered * 2) <= rendered
 
 
-def test_evidence_text_lower_bound_stops_once_the_limit_is_exceeded(monkeypatch):
+def test_evidence_text_lower_bound_stops_once_the_limit_is_exceeded(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     original = grounded.span_citation_units
     monkeypatch.setattr(grounded, "span_citation_units", lambda value: calls.append(value) or original(value))

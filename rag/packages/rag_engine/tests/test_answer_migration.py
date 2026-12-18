@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -50,7 +51,7 @@ def test_payload_migration_rejects_collisions_without_modifying_input() -> None:
     assert before == snapshot
 
 
-def test_artifact_migration_is_dry_run_until_apply_and_is_idempotent(tmp_path, capsys):
+def test_artifact_migration_is_dry_run_until_apply_and_is_idempotent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "synthetic-answer.json"
     before = json.dumps(legacy_payload(), ensure_ascii=False)
     path.write_text(before, encoding="utf-8")

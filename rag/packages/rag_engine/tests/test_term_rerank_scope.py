@@ -2,12 +2,14 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from rag_engine.generation import answering
 from rag_engine.generation.answering import AnswerRecord, rerank_records
 from rag_engine.models.llm import RerankTextRank
 
 
-def test_term_expanded_question_is_used_as_a_rerank_query(monkeypatch):
+def test_term_expanded_question_is_used_as_a_rerank_query(monkeypatch: pytest.MonkeyPatch) -> None:
     original = "項目 A と B の条件を比較してください。"
     extra = "項目 A と B の条件を比較してください。\n項目 A 別名 A 項目 B 別名 B"
     records = [

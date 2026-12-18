@@ -177,7 +177,7 @@ def test_oversized_integer_keeps_original_range_without_discarding_valid_citatio
     assert draft.items[0].text == raw["items"][0]["text"]
 
 
-def test_actual_sdk_request_serializes_the_integer_contract_and_parses_locally():
+def test_actual_sdk_request_serializes_the_integer_contract_and_parses_locally() -> None:
     import json
 
     import httpx

@@ -117,7 +117,7 @@ def test_overflow_records_actual_returned_and_adopted_evidence(monkeypatch, enab
         assert call["input"] == call["output"] == {}
 
 
-def test_original_query_only_setting_stops_overflow_split(monkeypatch):
+def test_original_query_only_setting_stops_overflow_split(monkeypatch: pytest.MonkeyPatch) -> None:
     # 上の検索と同じ入力（元の質問が語数の上限を超える）で、設定だけを変える。呼び出し側が設定を読めていることを確かめる（#6178）。
     question = "合成Aの合成手順と合成設定"
     request = "対象は合成A。\n(1) 合成手順を教えてください。\n(2) 合成設定を教えてください。"
@@ -151,7 +151,7 @@ def test_original_query_only_setting_stops_overflow_split(monkeypatch):
     assert step["status"] == "skipped"
 
 
-def test_no_overflow_has_real_skip_and_retains_context(monkeypatch):
+def test_no_overflow_has_real_skip_and_retains_context(monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = Recorder()
     result = run(monkeypatch, recorder)
     call = recorder.stage("検索上限の要求別補完")

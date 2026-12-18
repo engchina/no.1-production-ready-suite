@@ -72,7 +72,7 @@ def test_sdk_boundary_records_private_request_schema_and_response(monkeypatch, s
         assert recorded[1][1] is response
 
 
-def test_stream_failure_keeps_received_prefix():
+def test_stream_failure_keeps_received_prefix() -> None:
     from pr_backend_core.observability.call_stream import CallStreamCapture
 
     class Stream:
