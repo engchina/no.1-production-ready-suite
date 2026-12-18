@@ -2,9 +2,11 @@
 
 import json
 import unittest
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from rag_engine.knowledge.classification import classification_from_selection
 from rag_engine.models.layout import LayoutRecord, PageImage
@@ -143,7 +145,7 @@ class ParseInputRestoreTests(unittest.TestCase):
             pages = [_page(1, 100, 200)]
             path = _save(output_dir, source, "docling", pages, [_record("docling")])
             original = json.loads(path.read_text(encoding="utf-8"))
-            mutations = {
+            mutations: dict[str, Callable[[dict[str, Any]], None]] = {
                 "schema": lambda payload: payload.update(schema_version=99),
                 "engine": lambda payload: payload["parse"].update(engine_id="archived_parser"),
                 "page": lambda payload: payload["records"][0].update(page=2),

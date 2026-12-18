@@ -122,7 +122,7 @@ def _guide_knowledge(condition_notices: tuple[str, ...]) -> RuntimeKnowledgeCont
     )
 
 
-def _answer_text(knowledge) -> str:
+def _answer_text(knowledge: RuntimeKnowledgeContext) -> str:
     ctx = _ab_context()
     ids = _ids(ctx, knowledge)
     # 生成は分岐の補足を本文に書かない（利用者が自分で行う手順だけを書く）。

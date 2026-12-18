@@ -4,6 +4,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from rag_engine.knowledge.feedback_promotion import (
     append_retrieval_eval_cases,
@@ -66,7 +67,7 @@ class FeedbackPromotionTests(unittest.TestCase):
         self.assertEqual([case["case_id"] for case in dataset["cases"]], ["feedback-fb-1"])
 
 
-def _feedback_record(feedback_id="fb-1", status="review_pending", decision="") -> dict:
+def _feedback_record(feedback_id: str = "fb-1", status: str = "review_pending", decision: str = "") -> dict[str, Any]:
     return {
         "schema_version": 1,
         "feedback_id": feedback_id,

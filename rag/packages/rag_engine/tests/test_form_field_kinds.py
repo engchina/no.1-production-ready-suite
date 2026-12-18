@@ -8,8 +8,9 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from PIL import Image
@@ -17,7 +18,7 @@ from rag_parser_core.language import FORM_FIELD_KIND_CHOICES, current_pack
 
 from rag_engine.config import get_settings
 from rag_engine.generation import form_field_kinds
-from rag_engine.generation.answer_models import AnswerContext
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answering import _grounded_prompt
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.models.layout import LayoutRecord, PageImage
@@ -38,6 +39,7 @@ from rag_engine.parsing.vision_prompt_rules import (
     refine_image_retrieval_prompt,
     vision_extraction_rules,
 )
+from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 
 # 合成の画面の図の VLM の応答（録画応答）。選択の項目・自由入力の項目・種類の分からない項目を 1 つずつ持つ。
 RECORDED_RESPONSE = {
@@ -57,15 +59,21 @@ def _record(record_id: str = "docling-p1-1") -> LayoutRecord:
     return LayoutRecord(record_id, "docling", 1, 1, [10, 10, 80, 80], "image_top_left", 100, 100, "Picture", raw_type="picture")
 
 
-def _chunk(uid: str, fields: list[dict[str, str]]) -> SimpleNamespace:
-    return SimpleNamespace(
+def _chunk(uid: str, fields: list[dict[str, str]]) -> AnswerRecord:
+    return AnswerRecord(
+        engine="docling",
+        engine_label="Docling",
+        page=0,
+        seq_no=1,
+        category="Picture",
+        text="",
         chunk_uid=uid,
         id=uid,
         metadata={"image_evidence": [{"image_id": f"{uid}-img", "visual_structure": {"visual_kind": "form", "form_fields": fields}}]},
     )
 
 
-def _context(*records: SimpleNamespace) -> AnswerContext:
+def _context(*records: AnswerRecord) -> AnswerContext:
     return AnswerContext(records=list(records), text="")
 
 
@@ -73,10 +81,10 @@ class OutputContractTests(unittest.TestCase):
     def test_kind_is_a_fixed_enum_and_falls_back_to_unknown(self) -> None:
         schema = FormFieldOutput.model_json_schema()["properties"]["kind"]
         self.assertEqual(tuple(schema["enum"]), FORM_FIELD_KINDS)
-        self.assertEqual(FormFieldOutput(name="a", value="", state="", kind=" Select ").kind, "select")
+        self.assertEqual(FormFieldOutput.model_validate(dict(name="a", value="", state="", kind=" Select ")).kind, "select")
         # 構造化出力を強制しない接続先の決まった値の外の語・空は unknown（推測で埋めない）。
-        self.assertEqual(FormFieldOutput(name="a", value="", state="", kind="dropdown").kind, "unknown")
-        self.assertEqual(FormFieldOutput(name="a", value="", state="", kind="").kind, "unknown")
+        self.assertEqual(FormFieldOutput.model_validate(dict(name="a", value="", state="", kind="dropdown")).kind, "unknown")
+        self.assertEqual(FormFieldOutput.model_validate(dict(name="a", value="", state="", kind="")).kind, "unknown")
         self.assertIn("kind", PictureDescriptionOutput.model_json_schema()["$defs"]["FormFieldOutput"]["required"])
 
     def test_rules_give_visual_criteria_and_unknown_for_kind(self) -> None:
@@ -145,7 +153,7 @@ class ChunkTextTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
-    def _save(self, ledger: VisionCheckpoints, key: str, response: dict) -> None:
+    def _save(self, ledger: VisionCheckpoints, key: str, response: dict[str, Any]) -> None:
         ledger.save(key, response, _record(), state="succeeded", reusable=True)
 
     def test_response_without_kind_is_not_reused(self) -> None:
@@ -175,8 +183,25 @@ class AnswerEvidenceTests(unittest.TestCase):
 
     def test_child_fields_are_attributed_to_parent(self) -> None:
         child = _chunk("child-1", self.SELECT)
-        parent = SimpleNamespace(chunk_uid="parent-1", id="parent-1", metadata={})
-        tree = (SimpleNamespace(record=parent, children=(SimpleNamespace(record=child),)),)
+        parent = AnswerRecord(
+            engine="docling",
+            engine_label="Docling",
+            page=1,
+            seq_no=1,
+            category="Picture",
+            text="",
+            chunk_uid="parent-1",
+            id="parent-1",
+            metadata={},
+        )
+        tree = (
+            ContextParentEvidence(
+                record=parent,
+                role="synthesis_parent",
+                reason="",
+                children=(ContextChildEvidence(record=child, role="retrieved_anchor", reason=""),),
+            ),
+        )
         context = AnswerContext(records=[parent], text="", evidence_tree=tree)
         observed = form_field_kinds.question_field_kinds("区分コード", context)
         self.assertEqual([item.source_id for item in observed], ["parent-1"])
@@ -329,7 +354,6 @@ class ResolvedPlanTests(unittest.TestCase):
         self.assertEqual(knowledge.matched_rules[0].content, "RESOLVED-RULE")
 
     def test_acquisition_scope_and_notice_follow_only_the_resolved_owners(self) -> None:
-        from dataclasses import replace
 
         knowledge = replace(
             self._knowledge(),
@@ -428,7 +452,6 @@ class CitableFieldKindTests(unittest.TestCase):
         self.assertEqual(form_field_kinds.resolve_conditions(observed, [condition]), [])
 
     def test_generation_material_keeps_structured_kind_when_body_has_no_kind(self) -> None:
-        from dataclasses import replace
 
         from rag_engine.generation.answering import _grounded_spans
         from tests.test_grounded_answer import context, record
@@ -451,8 +474,7 @@ class CitableFieldKindTests(unittest.TestCase):
 
     def test_image_page_selects_its_own_page_in_a_multi_page_parent(self) -> None:
         source = _chunk("parent", [{"name": "項目A", "kind": "select"}])
-        source.page = 3
-        source.page_end = 4
+        source = replace(source, page=3, page_end=4)
         source.metadata["image_evidence"][0]["page"] = 4
         observed = form_field_kinds.question_field_kinds("項目Aの種類", _context(source))
         self.assertEqual(observed[0].page, 4)
@@ -463,8 +485,7 @@ class CitableFieldKindTests(unittest.TestCase):
 
     def test_multi_page_record_does_not_infer_an_image_page_from_parent_start(self) -> None:
         source = _chunk("parent", [{"name": "項目A", "kind": "select"}])
-        source.page = 3
-        source.page_end = 4
+        source = replace(source, page=3, page_end=4)
         observed = form_field_kinds.question_field_kinds("項目Aの種類", _context(source))
         self.assertIsNone(observed[0].page)
         spans = [self._span(3), self._span(4)]

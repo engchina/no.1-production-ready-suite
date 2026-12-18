@@ -10,13 +10,14 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Never, Self
+from unittest.mock import Mock
 
 import pytest
 from pr_backend_core.generation_input import complete_input_measurement
 from pr_backend_core.token_estimate import DEFAULT_IMAGE_INPUT_TOKENS, without_image_inputs
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_llm_provider, get_settings
+from rag_engine.config import LlmProviderSettings, get_llm_provider, get_settings
 from rag_engine.generation.evidence_selection import select_evidence
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded, model_input_measurement, request_input_estimate
 from rag_engine.generation.section_expansion import estimate_tokens
@@ -27,8 +28,17 @@ IMAGE_BYTES = b"\x89PNG\r\n\x1a\n" + bytes(400_000)
 LIMIT = 256_000
 
 
-def _provider(**values):
-    return SimpleNamespace(**{"model": "stub-model", "label": "stub", "reasoning_effort": "", "max_output_tokens": 65536, **values})
+def _provider(*, image_input_tokens: int, max_output_tokens: int = 65536) -> LlmProviderSettings:
+    return LlmProviderSettings(
+        provider_id="stub",
+        region="",
+        project_id="",
+        api_key="",
+        model="stub-model",
+        label="stub",
+        max_output_tokens=max_output_tokens,
+        image_input_tokens=image_input_tokens,
+    )
 
 
 class _Client:
@@ -121,7 +131,15 @@ def test_model_without_setting_uses_platform_default(images: list[Path]) -> None
             "temperature": oci.LLM_TEMPERATURE,
         }
     )
-    tokens, detail = request_input_estimate(wire, _provider())
+    provider = Mock(
+        spec_set=["model", "label", "reasoning_effort", "max_output_tokens"],
+        model="stub-model",
+        label="stub",
+        reasoning_effort="",
+        max_output_tokens=65536,
+    )
+    assert not hasattr(provider, "image_input_tokens")
+    tokens, detail = request_input_estimate(wire, provider)
     stripped, count = without_image_inputs(wire)
     assert count == 3
     assert "base64" not in json.dumps(stripped)

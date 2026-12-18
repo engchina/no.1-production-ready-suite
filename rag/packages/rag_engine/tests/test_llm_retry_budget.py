@@ -186,7 +186,9 @@ class FinalAttemptContextTest(_Base):
         self.settings = replace(self.plain_settings, llm_max_retries=1)
 
     def parse(self, client: _ParseClient | _Client, *, outer: bool = True) -> _RetriedCheck:
-        call = lambda: oci._openai_parsed([{"role": "user", "content": "合成の質問"}], self.settings, _RetriedCheck, PROVIDER)  # noqa: E731
+        def call() -> _RetriedCheck:
+            return oci._openai_parsed([{"role": "user", "content": "合成の質問"}], self.settings, _RetriedCheck, PROVIDER)
+
         with mock.patch.object(oci, "_openai_client_for_provider", return_value=client), bind_deadline(Deadline(600)):
             return oci._parse_with_retry(call, "synthetic", self.settings) if outer else call()
 

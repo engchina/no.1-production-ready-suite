@@ -43,7 +43,6 @@ def run(question: str, parse: Any) -> grounded.Round:
         provider_id=None,
         parse_text=parse,
         parse_images=parse,
-        audit_mode="none",
     )
 
 

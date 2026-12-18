@@ -6,8 +6,11 @@
 """
 
 import unittest
-from unittest.mock import patch
+from collections.abc import Callable, Sequence
+from unittest.mock import MagicMock, patch
 
+from rag_engine.config import Settings
+from rag_engine.generation.answer_models import AnswerQuestionResult
 from rag_engine.generation.answer_payload import answer_result_payload
 from rag_engine.generation.answering import (
     answer_question_result,
@@ -26,8 +29,8 @@ from tests.test_answer_generation import (
 QUESTION = "sample_guide.pdf の 2ページ目にある E1234 のとき、AB列は確認が必要ですか。また再実行の手順も教えてください。"
 
 
-def _rerank_stub(calls: list[str]):
-    def rerank(query, documents, settings, top_n=None):
+def _rerank_stub(calls: list[str]) -> Callable[..., list[RerankTextRank]]:
+    def rerank(query: str, documents: Sequence[str], settings: Settings, top_n: int | None = None) -> list[RerankTextRank]:
         calls.append(query)
         return [RerankTextRank(index, 1.0 - index * 0.1) for index in range(len(documents))]
 
@@ -38,7 +41,7 @@ class InquiryQueryRemovalTests(unittest.TestCase):
     def setUp(self) -> None:
         stub_generation(self)
 
-    def run_answer(self, *, parse_side_effect):
+    def run_answer(self, *, parse_side_effect: object) -> tuple[AnswerQuestionResult, MagicMock, list[str]]:
         search_result = _hybrid_result(
             _stored_child("chunk-a", 1, "合成の根拠 A"),
             _stored_child("chunk-b", 2, "合成の根拠 B"),

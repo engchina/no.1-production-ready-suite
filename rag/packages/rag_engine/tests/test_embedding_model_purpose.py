@@ -1,5 +1,6 @@
 """SDK 直接経路も、宣言済み入力型と明示用途だけを記録する。"""
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ import pytest
 from pr_backend_core.observability.model_purpose import model_call_purpose, model_purpose_attributes
 
 from rag_engine.adapters import oci
+from rag_engine.config import get_settings
 from rag_engine.resources.tracing import bind_trace_observer
 
 
@@ -33,12 +35,12 @@ def test_sdk_embedding_records_declared_purpose_without_changing_request(
     recorded = []
     snapshots = []
 
-    def embed_text(*, embed_text_details, retry_strategy):
+    def embed_text(*, embed_text_details: Details, retry_strategy: object) -> SimpleNamespace:
         requests.append(embed_text_details)
         return SimpleNamespace(data=object())
 
     @contextmanager
-    def observer(operation, model):
+    def observer(operation: str, model: str) -> Iterator[SimpleNamespace]:
         assert operation == "embeddings" and model == "model-a"
         recorded.append(model_purpose_attributes())
         yield SimpleNamespace(
@@ -60,7 +62,9 @@ def test_sdk_embedding_records_declared_purpose_without_changing_request(
     monkeypatch.setattr(oci, "_serving_mode", lambda *args: "synthetic")
     monkeypatch.setattr(oci, "_embedding_vectors", lambda *args, **kwargs: [[1.0, 0.0, 0.0]])
     monkeypatch.setattr(oci, "_image_data_url", lambda path: "synthetic-image")
-    settings = SimpleNamespace(
+    settings = get_settings(
+        environ={},
+        dotenv_path=None,
         embedding_model="model-a",
         oci_compartment_id="synthetic",
         oci_config_file="synthetic",
@@ -74,8 +78,8 @@ def test_sdk_embedding_records_declared_purpose_without_changing_request(
             result = oci._embed_image_once(path, "", settings, input_type=input_type)
             assert result == [1.0, 0.0, 0.0]
         else:
-            result = oci._embed_text_batch_once(["合成の入力"], settings, input_type=input_type)
-            assert result == [[1.0, 0.0, 0.0]]
+            batch = oci._embed_text_batch_once(["合成の入力"], settings, input_type=input_type)
+            assert batch == [[1.0, 0.0, 0.0]]
     purpose = "connection.check" if probe else expected
     assert recorded == ([{"pr.gen_ai.purpose": purpose}] if purpose else [{}])
     assert [item[0] for item in snapshots] == ["request", "response"]

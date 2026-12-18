@@ -11,7 +11,7 @@ from contextlib import suppress
 from dataclasses import replace
 from logging import LogRecord
 from types import SimpleNamespace
-from typing import Self
+from typing import Any, Self
 from unittest import mock
 
 import pytest
@@ -552,7 +552,7 @@ def test_streamed_output_stops_once_and_keeps_reasoning(monkeypatch: pytest.Monk
     requests = []
     create = client.responses.create
 
-    def record(**kwargs):
+    def record(**kwargs: Any) -> object:
         requests.append(kwargs)
         return create(**kwargs)
 

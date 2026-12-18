@@ -3,11 +3,12 @@
 import json
 import os
 import unittest
-from types import SimpleNamespace
+from typing import Any
 
 from rag_engine.adapters.oracle.connection import connect_adb_thin, load_adb_settings
 from rag_engine.adapters.oracle.store import _chunks_matching_metadata_filter, _metadata_filter_sql
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter as InquiryMetadataFilter
+from tests.test_answer_generation import _stored_child
 
 
 @unittest.skipUnless(os.environ.get("RAG_TEST_ADB_ENV"), "RAG_TEST_ADB_ENV 未指定: ADB 統合テストは opt-in")
@@ -17,7 +18,7 @@ class MetadataFilterIntegrationTests(unittest.TestCase):
     def test_sql_matches_business_values_with_unicode_and_escaped_literals(self) -> None:
         import oracledb
 
-        cases = [
+        cases: list[tuple[str, dict[str, Any], bool]] = [
             ("販売管理", {"販売管理": True}, False),
             ("販売管理", {"parser": {"engine_label": "販売管理"}}, False),
             ("販売管理", {"retrieval_profile": {"business_domains": ["販売管理"]}}, True),
@@ -45,5 +46,5 @@ class MetadataFilterIntegrationTests(unittest.TestCase):
                         )
                         # 業務語は SQL の WHERE にしない（#848）ので SQL は常に 1 行。一致判定は Python 側だけ。
                         self.assertEqual(cursor.fetchone()[0], 1)
-                        chunk = SimpleNamespace(source_file_name="manual.pdf", metadata=metadata)
+                        chunk = _stored_child("chunk", 1, "", metadata=metadata)
                         self.assertEqual(bool(_chunks_matching_metadata_filter([chunk], condition)), expected)
