@@ -69,3 +69,32 @@ export function inspectThemeParity() {
   }
   if (issues.length) throw new Error(issues.slice(0, 5).join(" / "));
 }
+
+// 色の宣言ではなく、ページで実際に解決された文字色と面を比較する。
+// テーマの変更を監視するアプリに途中の状態を渡さないよう、同じタスク内で復元する。
+export function inspectSystemTheme(scheme: "light" | "dark") {
+  const root = document.documentElement;
+  const classes = root.getAttribute("class");
+  const theme = root.getAttribute("data-theme");
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:fixed;visibility:hidden;transition:none;color:var(--color-fg);background:var(--color-surface);border-color:var(--color-sidebar);outline-color:var(--sidebar-fg)";
+  const palette = () => {
+    const css = getComputedStyle(probe);
+    return [css.color, css.backgroundColor, css.borderTopColor, css.outlineColor];
+  };
+  try {
+    root.classList.remove("light", "dark");
+    root.append(probe);
+    root.dataset.theme = scheme;
+    const expected = palette();
+    root.dataset.theme = "auto";
+    if (matchMedia("(prefers-color-scheme: dark)").matches !== (scheme === "dark") ||
+        palette().join() !== expected.join()) throw new Error("OS の配色に追従していません " + scheme);
+  } finally {
+    probe.remove();
+    if (classes === null) root.removeAttribute("class");
+    else root.setAttribute("class", classes);
+    if (theme === null) root.removeAttribute("data-theme");
+    else root.dataset.theme = theme;
+  }
+}

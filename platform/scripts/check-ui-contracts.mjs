@@ -13,9 +13,12 @@ export function checkContracts(records, source, load = read) {
   assert.deepEqual(records.map((r) => r.requirement).sort(), lines.sort(), "設計規約と対応表が一致しません");
   assert.equal(new Set(records.map((r) => r.id)).size, records.length);
   const count = { automated: 0, partial: 0, manual: 0 };
-  for (const { id, status, checks } of records) {
+  for (const { id, status, checks, review } of records) {
     assert.match(id, /^UI-\d{3}$/);
     assert.ok(Object.hasOwn(count, status));
+    if (status !== "automated") {
+      assert.ok(typeof review === "string" && review.trim(), id + " の手動確認範囲がありません");
+    }
     count[status]++;
     assert.equal(checks.length === 0, status === "manual", id);
     for (const [file, marker] of checks) {

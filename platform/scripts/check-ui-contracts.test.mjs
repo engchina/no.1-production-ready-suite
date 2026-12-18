@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkContracts, retainChecks } from "./check-ui-contracts.mjs";
 
-const example = { id: "UI-001", status: "partial", requirement: "操作", checks: [["platform/scripts/example", "inspect"]] };
+const example = { id: "UI-001", status: "partial", review: "業務上の判断", requirement: "操作", checks: [["platform/scripts/example", "inspect"]] };
 const source = "- [ ] 操作";
 test("規約と実装の対応がある", () => {
   assert.equal(checkContracts([example], source, () => "inspect()").partial, 1);
@@ -43,4 +43,9 @@ test("ボタンの大きさと連結したクラスの上書きを検出し、�
     }],
   });
   assert.deepEqual(found, ["sm:size-10!", "bg-red-500"]);
+});
+
+test("部分検査と手動検査には確認範囲が必要", () => {
+  assert.throws(() => checkContracts([{ ...example, review: " " }], source));
+  assert.throws(() => checkContracts([{ ...example, status: "manual", checks: [], review: undefined }], source));
 });

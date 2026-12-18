@@ -158,8 +158,8 @@
   --sidebar-fg: var(--slab-fg);
   --sidebar-muted: var(--slab-fg-muted);
   --sidebar-secondary: color-mix(in srgb, var(--slab-fg-muted) 70%, transparent);
-  --sidebar-hover: rgb(255 255 255 / 0.10);
-  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-hover: var(--slab-white-10);
+  --sidebar-border: var(--slab-white-12);
   --sidebar-accent: var(--blue-600);
   --sidebar-indicator: var(--blue-600);
   --sidebar-on-accent: var(--neutral-0);
@@ -222,8 +222,8 @@
   --color-fg-secondary: var(--sidebar-secondary);
   --color-fg-on-accent: var(--sidebar-on-accent);
   --color-border:         var(--sidebar-border);
-  --color-border-strong:  rgb(255 255 255 / 0.20);
-  --color-border-control: rgb(255 255 255 / 0.28);
+  --color-border-strong:  var(--slab-white-20);
+  --color-border-control: var(--slab-white-28);
   --color-accent-emphasis: var(--sidebar-accent);
   --color-focus-ring: var(--blue-300);
   --color-warning-fg: var(--sidebar-warning);
@@ -242,7 +242,7 @@
   --color-surface: var(--color-code-canvas);
   --color-fg:       var(--slab-code-fg);
   --color-fg-muted: color-mix(in srgb, var(--slab-code-fg) 65%, transparent);
-  --color-border:   rgb(255 255 255 / 0.10);
+  --color-border:   var(--slab-white-10);
   --color-focus-ring: var(--blue-300);
 }
 
