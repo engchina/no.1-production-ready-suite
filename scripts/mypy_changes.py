@@ -23,7 +23,8 @@ def project(path: Path, configs: set[Path]) -> Path:
         if parent / "pyproject.toml" in configs:
             return parent
     if path.parts[0] == "scripts":
-        return Path("scripts")
+        # scripts.foo で import するので、リポジトリ直下が探索の起点。
+        return Path(".")
     return path.parent
 
 
@@ -57,7 +58,7 @@ def check(folder: Path, files: set[Path]) -> Counter[Diagnostic]:
         ],
         cwd=folder,
         stdout=subprocess.PIPE,
-        env={**os.environ, "MYPYPATH": os.pathsep.join((str(folder / "src"), str(folder.parent)))},
+        env={**os.environ, "MYPYPATH": str(folder / "src")},
     )
     sources: dict[Path, list[bytes]] = {}
     for line in proc.stdout.splitlines():
@@ -74,6 +75,7 @@ def check(folder: Path, files: set[Path]) -> Counter[Diagnostic]:
         code = source[number - 1].strip() if 0 < number <= len(source) else b""
         found[str(file), entry["code"], entry["message"], code] += 1
     if proc.returncode != int(bool(found)):
+        print(proc.stdout.decode(), file=sys.stderr)
         raise RuntimeError(f"mypy の実行が異常終了しました ({proc.returncode})")
     return found
 

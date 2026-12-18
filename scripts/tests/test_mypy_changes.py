@@ -12,7 +12,7 @@ from scripts.mypy_changes import check, project
 
 class TypeChanges(unittest.TestCase):
     def test_groups(self) -> None:
-        self.assertEqual(project(Path("scripts/tests/check.py"), set()), Path("scripts"))
+        self.assertEqual(project(Path("scripts/tests/check.py"), set()), Path("."))
         service = Path("services/a")
         self.assertEqual(project(service / "app/main.py", {service / "pyproject.toml"}), service)
 
