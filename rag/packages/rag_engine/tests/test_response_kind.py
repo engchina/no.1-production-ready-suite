@@ -29,7 +29,7 @@ def test_declared_kind_preserves_reference_answer_and_does_not_repeat_generation
     assert calls == ["FullAnswerWire"]
 
 
-def test_new_generation_requires_an_explicit_existing_kind():
+def test_new_generation_requires_an_explicit_existing_kind() -> None:
     raw, schema, catalog = case()
     assert "response_kind" in schema.model_json_schema()["required"]
     raw.pop("response_kind")

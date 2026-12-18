@@ -157,7 +157,7 @@ SECTION_ROWS = (
 
 
 class GuidePlanRequiredTest(unittest.TestCase):
-    def test_required_flag_from_payload(self):
+    def test_required_flag_from_payload(self) -> None:
         plan = GuidePlan.from_payload(
             "g",
             1,
@@ -167,7 +167,7 @@ class GuidePlanRequiredTest(unittest.TestCase):
         self.assertEqual([step.required for step in plan.steps], [True, False, True])
         self.assertEqual(plan.optional_step_ids, ("s2",))
 
-    def test_step_terms_from_payload(self):
+    def test_step_terms_from_payload(self) -> None:
         plan = GuidePlan.from_payload("g", 1, [{"id": "s1", "title": "A", "retrieval_hints": ["x", " ", "y"]}, {"id": "s2", "title": "B"}])
         assert plan is not None
         self.assertEqual(plan.step_terms, (("s1", ("x", "y")),))

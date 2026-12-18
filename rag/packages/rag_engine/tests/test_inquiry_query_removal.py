@@ -36,7 +36,7 @@ def _rerank_stub(calls: list[str]):
 
 
 class InquiryQueryRemovalTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         stub_generation(self)
 
     def run_answer(self, *, parse_side_effect):
@@ -62,12 +62,12 @@ class InquiryQueryRemovalTests(unittest.TestCase):
             )
         return result, search, rerank_calls
 
-    def test_question_is_kept_without_inference(self):
+    def test_question_is_kept_without_inference(self) -> None:
         from rag_engine.retrieval.question_planning import plan_question
 
         self.assertEqual(set(plan_question(QUESTION).to_payload()), {"original_question"})
 
-    def test_without_other_expansions_only_the_original_question_is_searched_and_reranked(self):
+    def test_without_other_expansions_only_the_original_question_is_searched_and_reranked(self) -> None:
         result, search, rerank_calls = self.run_answer(
             parse_side_effect=[_answer_output(answer="合成の回答", cited_evidence_id="")],
         )

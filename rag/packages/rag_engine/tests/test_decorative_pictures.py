@@ -29,13 +29,13 @@ def _records(ocr_text, heading="Ａ受注管理 －（３）受注入力"):
     return picture, [section, body, picture, ocr]
 
 
-def test_banner_with_heading_repeat_and_copyright_is_decorative():
+def test_banner_with_heading_repeat_and_copyright_is_decorative() -> None:
     picture, records = _records("OCR抽出テキスト:\nＡ受注管理－（３）受注入力\nCopyright© サンプル株式会社 All rights reserved.")
     role = classify_picture_record(picture, records)
     assert (role.role, role.reason, role.skip_vlm) == ("decorative", "section_banner_ocr", True)
 
 
-def test_banner_with_only_copyright_is_decorative_and_heading_on_other_page_still_matches():
+def test_banner_with_only_copyright_is_decorative_and_heading_on_other_page_still_matches() -> None:
     picture, records = _records("OCR抽出テキスト:\nCopyright© サンプル株式会社 All rights reserved.")
     assert classify_picture_record(picture, records).reason == "section_banner_ocr"
     # 見出し record が別ページにあっても、同じ文書の見出しなら再掲とみなす
@@ -44,7 +44,7 @@ def test_banner_with_only_copyright_is_decorative_and_heading_on_other_page_stil
     assert classify_picture_record(picture, records).reason == "section_banner_ocr"
 
 
-def test_picture_with_other_ocr_lines_or_without_ocr_stays_content():
+def test_picture_with_other_ocr_lines_or_without_ocr_stays_content() -> None:
     picture, records = _records("OCR抽出テキスト:\nＡ受注管理 －（３）受注入力\n登録ボタン\nCopyright© サンプル株式会社")
     assert classify_picture_record(picture, records).role == "content"
     picture, records = _records("")

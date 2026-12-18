@@ -54,7 +54,7 @@ def display_offset(display: str, section) -> int:
 
 
 class AnswerGenerationTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         # このfixtureは従来の分割・SQL契約を検証する。原生方式は専用の回帰で扱う。
         backend = patch.dict("os.environ", {"RAG_HYBRID_SEARCH_BACKEND": "oracle_separate_sql"})
         backend.start()
@@ -64,7 +64,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         stub_generation(self)
 
-    def test_bare_abstention_text_is_not_rewritten(self):
+    def test_bare_abstention_text_is_not_rewritten(self) -> None:
         """短い拒答文の完全一致の置換はしない。モデルの本文をそのまま返す（#4668）。"""
         for text in ("わかりません。", "I don't know.", "不知道。"):
             for structured in (False, True):
@@ -74,7 +74,7 @@ class AnswerGenerationTests(unittest.TestCase):
                     self.assertEqual(response.answer_text, text)
                     self.assertEqual(response.raw_text, raw)
 
-    def test_partial_answer_preserves_evidence_and_marks_missing_data_for_review(self):
+    def test_partial_answer_preserves_evidence_and_marks_missing_data_for_review(self) -> None:
         answer = "文書ではログを確認します。今回の原因はログがないためわかりません。"
         response = parse_answer_response(
             json.dumps(
@@ -93,7 +93,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual(response.cited_evidence[0]["evidence_id"], "r1")
         self.assertIn("該当実行のログ", response.insufficient_reason)
 
-    def test_supported_answer_does_not_gain_unnecessary_review_or_caveat(self):
+    def test_supported_answer_does_not_gain_unnecessary_review_or_caveat(self) -> None:
         response = parse_answer_response(
             json.dumps(
                 {
@@ -110,7 +110,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual(response.insufficient_reason, "")
         self.assertEqual(format_answer_response("表示文言は「わかりません」です。"), "表示文言は「わかりません」です。")
 
-    def test_empty_retrieval_returns_structured_gap_without_answer_llm(self):
+    def test_empty_retrieval_returns_structured_gap_without_answer_llm(self) -> None:
         for context in (
             AnswerContext(records=[], text="", status="insufficient", insufficient_reason="internal detail"),
             AnswerContext(records=[_chunk_record("c1", "child", 1, "p1", "")], text=" "),
@@ -140,7 +140,7 @@ class AnswerGenerationTests(unittest.TestCase):
             self.assertEqual(result.evidence_items, ())
             parse.assert_not_called()
 
-    def test_legacy_schema_documents_are_reported_in_the_record_and_the_answer(self):
+    def test_legacy_schema_documents_are_reported_in_the_record_and_the_answer(self) -> None:
         """旧 schema の文書は検索 SQL で無言で除外されるため、件数を工程記録と回答本文に出す (#948)。"""
         from rag_engine.retrieval.scope import AdbSearchReadiness
 
@@ -167,11 +167,11 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertIn(notice, result.question_display)
         parse.assert_not_called()
 
-    def test_validate_run_id_rejects_path_like_values(self):
+    def test_validate_run_id_rejects_path_like_values(self) -> None:
         with self.assertRaisesRegex(ValueError, "不正"):
             validate_run_id("../abcdef")
 
-    def test_load_answer_records_uses_viewer_data_and_sentence_fallback(self):
+    def test_load_answer_records_uses_viewer_data_and_sentence_fallback(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_viewer_data(
@@ -195,7 +195,7 @@ class AnswerGenerationTests(unittest.TestCase):
         )
         self.assertEqual([record.source for record in records], ["manual.pdf", "manual.pdf"])
 
-    def test_preferred_records_selects_current_engines_with_fallback(self):
+    def test_preferred_records_selects_current_engines_with_fallback(self) -> None:
         records = [
             _record("d", "docling", 1, 1, "Docling text"),
             _record("m", "archived_parser", 1, 2, "Archived text"),
@@ -204,7 +204,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual([record.id for record in preferred_records(records, ["docling"])], ["d"])
         self.assertEqual([record.id for record in preferred_records(records, ["missing"])], ["d", "m"])
 
-    def test_rank_records_prefers_lexical_matches(self):
+    def test_rank_records_prefers_lexical_matches(self) -> None:
         records = [
             _record("a", "docling", 1, 1, "住所変更の説明です"),
             _record("b", "docling", 2, 3, "契約区分の登録手順を説明しています"),
@@ -215,7 +215,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual(ranked[0].id, "b")
 
-    def test_rank_records_prefers_unique_answer_terms_over_repetition(self):
+    def test_rank_records_prefers_unique_answer_terms_over_repetition(self) -> None:
         records = [
             _record("repeated", "docling", 9, 1, "数量割引額 " * 12),
             _record(
@@ -234,7 +234,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual(ranked[0].id, "parameter")
 
-    def test_rank_records_uses_explicit_question_terms(self):
+    def test_rank_records_uses_explicit_question_terms(self) -> None:
         records = [
             _record("other", "docling", 1, 1, "別の設定の説明です。"),
             _record("direct", "docling", 4, 2, "SAMPLE_SETTING の設定値を確認します。"),
@@ -244,7 +244,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual(ranked[0].id, "direct")
 
-    def test_rank_records_with_rrf_prefers_cross_query_matches(self):
+    def test_rank_records_with_rrf_prefers_cross_query_matches(self) -> None:
         records = [
             _record("alpha", "docling", 1, 1, "alpha " * 12),
             _record("beta", "docling", 1, 2, "beta " * 12),
@@ -255,7 +255,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual(ranked[0].id, "both")
 
-    def test_rerank_records_reorders_candidates_and_appends_missing(self):
+    def test_rerank_records_reorders_candidates_and_appends_missing(self) -> None:
         records = [
             _record("a", "docling", 1, 1, "first evidence"),
             _record("b", "docling", 1, 2, "second evidence"),
@@ -272,7 +272,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual([record.id for record in reranked], ["b", "a", "c"])
         self.assertEqual(reranked[0].metadata["rerank"]["relevance_score"], 0.91)
 
-    def test_rerank_records_falls_back_to_initial_order_on_error(self):
+    def test_rerank_records_falls_back_to_initial_order_on_error(self) -> None:
         records = [
             _record("a", "docling", 1, 1, "first evidence"),
             _record("b", "docling", 1, 2, "second evidence"),
@@ -284,7 +284,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual([record.id for record in reranked], ["a", "b"])
 
-    def test_rerank_records_filters_everything_below_threshold(self):
+    def test_rerank_records_filters_everything_below_threshold(self) -> None:
         records = [
             _record("a", "docling", 1, 1, "first evidence"),
             _record("b", "docling", 1, 2, "second evidence"),
@@ -299,7 +299,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual(reranked, [])
 
-    def test_rerank_records_does_not_depend_on_vision_endpoint(self):
+    def test_rerank_records_does_not_depend_on_vision_endpoint(self) -> None:
         records = [_record("a", "docling", 1, 1, "first evidence")]
         settings = replace(_rerank_ready_settings(), oci_vision_endpoint="", oci_rerank_endpoint="")
 
@@ -312,7 +312,7 @@ class AnswerGenerationTests(unittest.TestCase):
         rerank.assert_called_once()
         self.assertEqual([record.id for record in reranked], ["a"])
 
-    def test_rerank_records_preserves_image_vector_only_candidates(self):
+    def test_rerank_records_preserves_image_vector_only_candidates(self) -> None:
         image_record = replace(
             _record("image", "docling", 1, 1, "Image evidence | id=red-button"),
             metadata={
@@ -338,7 +338,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertTrue(reranked[0].metadata["rerank"]["skipped"])
         self.assertEqual(reranked[0].metadata["rerank"]["skip_reason"], "image_vector_only")
 
-    def test_rerank_document_is_the_title_heading_and_original_text_only(self):
+    def test_rerank_document_is_the_title_heading_and_original_text_only(self) -> None:
         """rerank の文は文書の名前・見出し・当たった chunk の原文だけ（#5165）。検索文の文脈行・引用の ID は入れない。"""
         body = "条件の説明\n" * 600 + "例外: 対象外"
         record = replace(
@@ -355,7 +355,7 @@ class AnswerGenerationTests(unittest.TestCase):
         for extra in ("Parent summary", "親の要約", "Keywords", "chunk-1", "docling"):
             self.assertNotIn(extra, document)
 
-    def test_rerank_document_starts_with_the_title_and_section_heading(self):
+    def test_rerank_document_starts_with_the_title_and_section_heading(self) -> None:
         """見出しは本文の前に置く。cross-encoder が画面・機能の一致を順位に反映しやすい (#1118)。"""
         from rag_engine.generation.answer_records import _rerank_document
 
@@ -371,7 +371,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertTrue(_rerank_document(record).endswith("①抽出条件を入力します。"))
         self.assertEqual(_rerank_document(plain), "①抽出条件を入力します。")
 
-    def test_rerank_document_does_not_add_image_metadata(self):
+    def test_rerank_document_does_not_add_image_metadata(self) -> None:
         record = replace(
             _record("visual", "docling", 1, 1, "screen evidence"),
             metadata={
@@ -396,7 +396,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual(rerank.call_args.args[1][0], "screen evidence")
 
-    def test_build_answer_context_includes_same_page_cautions_for_top_record(self):
+    def test_build_answer_context_includes_same_page_cautions_for_top_record(self) -> None:
         records = [
             _record(
                 "main",
@@ -419,7 +419,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual([record.id for record in context.records], ["main", "caution"])
 
-    def test_answer_image_evidence_reads_visuals_nested_in_table_context(self):
+    def test_answer_image_evidence_reads_visuals_nested_in_table_context(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             crop = root / "run123" / "docling" / "vision" / "table-picture.png"
@@ -464,7 +464,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual(images[0]["prompt_path"], str(crop))
         self.assertEqual(images[0]["asset_kind"], "crop")
 
-    def test_answer_image_evidence_uses_native_table_crop(self):
+    def test_answer_image_evidence_uses_native_table_crop(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             crop = root / "run123" / "docling" / "visuals" / "table.png"
@@ -501,7 +501,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual(images[0]["prompt_path"], str(crop))
         self.assertEqual(images[0]["asset_kind"], "crop")
 
-    def test_answer_image_evidence_skips_decorative_visuals_from_legacy_metadata(self):
+    def test_answer_image_evidence_skips_decorative_visuals_from_legacy_metadata(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             record = replace(
@@ -584,7 +584,7 @@ class AnswerGenerationTests(unittest.TestCase):
         # OCR の文字が図の関連度に入り、質問の語を含む図が先に並ぶ。
         self.assertGreater(images[0]["selection_score"], images[1]["selection_score"])
 
-    def test_answer_image_evidence_keeps_the_attachment_budget_for_ocr_only_pictures(self):
+    def test_answer_image_evidence_keeps_the_attachment_budget_for_ocr_only_pictures(self) -> None:
         """OCR だけの図も上限（MAX_ANSWER_IMAGE_ATTACHMENTS=4）と根拠の順を守る（#3455）。"""
         records = [
             replace(
@@ -613,7 +613,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual([image["image_id"] for image in images], ["picture-1", "picture-2", "picture-3", "picture-4"])
 
-    def test_format_answer_response_extracts_json_answer(self):
+    def test_format_answer_response_extracts_json_answer(self) -> None:
         raw = json.dumps(
             {
                 "answer": "登録手順を確認してください。",
@@ -642,10 +642,10 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertIn("- r1 / p.2 / 中央: 契約区分", formatted)
         self.assertIn("人手確認: 不要", formatted)
 
-    def test_format_answer_response_keeps_plain_text(self):
+    def test_format_answer_response_keeps_plain_text(self) -> None:
         self.assertEqual(format_answer_response("そのままの回答"), "そのままの回答")
 
-    def test_format_answer_response_accepts_control_chars_in_json_strings(self):
+    def test_format_answer_response_accepts_control_chars_in_json_strings(self) -> None:
         raw = '{"answer":"列A\t列B","confidence":"high","needs_human_review":false}'
 
         formatted = format_answer_response(raw)
@@ -654,7 +654,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertIn("信頼度: high", formatted)
         self.assertIn("人手確認: 不要", formatted)
 
-    def test_answer_question_handles_no_records_without_calling_oci(self):
+    def test_answer_question_handles_no_records_without_calling_oci(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_viewer_data(output_dir, "abcdef", records=[])
@@ -706,7 +706,7 @@ class AnswerGenerationTests(unittest.TestCase):
         # 原質問だけの点数も残す（文書の絞り込みが原質問の点数でも比べる。#3504）。
         self.assertEqual([rank.question_relevance_score for rank in ranks], [0.4, 0.9, 0.3])
 
-    def test_chunk_context_reranks_child_candidates_before_expansion(self):
+    def test_chunk_context_reranks_child_candidates_before_expansion(self) -> None:
         records = [
             _chunk_record("first-child", "child", 1, "parent-1", "needle first child"),
             _chunk_record("second-child", "child", 2, "parent-1", "needle second child"),
@@ -729,7 +729,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual([record.id for record in context.records], ["parent-1"])
         self.assertEqual(context.evidence_tree[0].anchor_child_ids, ("second-child",))
 
-    def test_build_chunk_answer_context_expands_parent_and_neighbor_children(self):
+    def test_build_chunk_answer_context_expands_parent_and_neighbor_children(self) -> None:
         records = [
             _chunk_record("chunk-docling-c000001", "child", 1, "parent-1", "前の注意"),
             _chunk_record("chunk-docling-c000002", "child", 2, "parent-1", "契約区分の登録手順 needle"),
@@ -751,7 +751,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertIn("chunk-docling-c000002 / retrieved_anchor", context.text)
         self.assertEqual(context.evidence_tree[0].anchor_child_ids, ("chunk-docling-c000002",))
 
-    def test_build_chunk_answer_context_filters_inactive_chunks(self):
+    def test_build_chunk_answer_context_filters_inactive_chunks(self) -> None:
         records = [
             _chunk_record("inactive-child", "child", 1, "inactive-parent", "needle を含む無効チャンク", active=False),
             _chunk_record("inactive-parent", "parent", 1, "", "needle を含む無効親チャンク", child_ids=["inactive-child"], active=False),
@@ -764,7 +764,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual([record.id for record in context.records], ["active-parent"])
         self.assertNotIn("無効チャンク", context.text)
 
-    def test_table_row_image_usage_marks_owning_child_and_parent_only(self):
+    def test_table_row_image_usage_marks_owning_child_and_parent_only(self) -> None:
         image_id = "table-row-2-image-1"
         for metadata in (
             {"image_evidence": [{"image_id": image_id, "record_id": "table"}]},
@@ -788,7 +788,7 @@ class AnswerGenerationTests(unittest.TestCase):
             self.assertTrue(items[0]["is_model_used"])
             self.assertEqual({c["id"]: c["is_model_used"] for c in items[0]["children"]}, {"child-1": True, "child-2": False})
 
-    def test_answer_evidence_items_carry_answer_use_and_parent_prefers_confirmed(self):
+    def test_answer_evidence_items_carry_answer_use_and_parent_prefers_confirmed(self) -> None:
         # 回答に使った箇所の使われ方（#2040）。親は子のうち 1 つでも確かめた説明で使えば confirmed。
         confirmed = _chunk_record("child-1", "child", 1, "parent-1", "確かめた説明の箇所")
         reference = _chunk_record("child-2", "child", 2, "parent-1", "参考の箇所")
@@ -823,7 +823,7 @@ class AnswerGenerationTests(unittest.TestCase):
         # 使われ方が分からない（記録の無い回答の流れ）ときは None のまま。
         self.assertIsNone(answer_evidence_items([confirmed], ["child-1"])[0]["answer_use"])
 
-    def test_answer_evidence_items_sort_model_used_by_usage_priority(self):
+    def test_answer_evidence_items_sort_model_used_by_usage_priority(self) -> None:
         records = [
             replace(
                 _chunk_record("unused-low", "child", 4, "", "unused low score evidence"),
@@ -856,7 +856,7 @@ class AnswerGenerationTests(unittest.TestCase):
             },
         )
 
-    def test_answer_evidence_items_sort_unused_chunks_by_relevance_score(self):
+    def test_answer_evidence_items_sort_unused_chunks_by_relevance_score(self) -> None:
         records = [
             replace(
                 _chunk_record("unused-low", "child", 1, "", "unused low score evidence"),
@@ -873,7 +873,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual([item["id"] for item in items], ["unused-high", "unused-low", "unused-no-score"])
 
-    def test_answer_evidence_items_expose_hybrid_channel_diagnostics(self):
+    def test_answer_evidence_items_expose_hybrid_channel_diagnostics(self) -> None:
         record = replace(
             _chunk_record("chunk-1", "child", 1, "", "needle evidence"),
             metadata={
@@ -899,7 +899,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual(item["retrieval_channels"], ["vector:q1", "profile:file_data_confirmation"])
         self.assertEqual(item["channel_ranks"]["profile:file_data_confirmation"], 1)
 
-    def test_answer_evidence_items_emit_parent_child_tree_payload(self):
+    def test_answer_evidence_items_emit_parent_child_tree_payload(self) -> None:
         child = _chunk_record(
             "child-1",
             "child",
@@ -947,7 +947,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertEqual(items[0]["children"][0]["retrieval_role"], "retrieved_anchor")
         self.assertEqual(items[0]["children"][0]["retrieval_rank"], 1)
 
-    def test_answer_question_result_does_not_fallback_to_record_evidence(self):
+    def test_answer_question_result_does_not_fallback_to_record_evidence(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_viewer_data(output_dir, "abcdef", records=[_raw_record("r1", 1, 1, "record fallback の本文です。")])
@@ -970,7 +970,7 @@ class AnswerGenerationTests(unittest.TestCase):
         load_records.assert_not_called()
         parse.assert_not_called()
 
-    def test_answer_question_does_not_fallback_to_records_when_adb_unavailable(self):
+    def test_answer_question_does_not_fallback_to_records_when_adb_unavailable(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_viewer_data(

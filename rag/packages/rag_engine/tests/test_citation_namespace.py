@@ -23,7 +23,7 @@ def check(identity: str, *, guide_ids: tuple[str, ...] = ("guide-step-a",)):
     return checked[0], notes
 
 
-def test_legacy_free_quote_does_not_turn_guide_identity_into_a_fact_source():
+def test_legacy_free_quote_does_not_turn_guide_identity_into_a_fact_source() -> None:
     item = GroundedItem(
         kind="operation", text="合成の操作", citations=[GroundedCitation(evidence_id="guide-step-a", quote="対象を選択します。")]
     )

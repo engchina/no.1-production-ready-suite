@@ -69,7 +69,7 @@ def test_env_value_is_read_with_default_for_unset_and_invalid(value, expected):
     assert _settings(**env).answer_generation_max_output_tokens == expected
 
 
-def test_stage_cap_lowers_only_the_online_budget():
+def test_stage_cap_lowers_only_the_online_budget() -> None:
     base = replace(_settings(), online_max_output_tokens=65536, answer_generation_max_output_tokens=16384)
     capped = settings_for_answer_generation(base)
     assert capped.online_max_output_tokens == 16384
@@ -83,7 +83,7 @@ def test_stage_cap_keeps_settings_when_disabled_or_not_smaller(cap):
     assert settings_for_answer_generation(base) is base
 
 
-def test_non_settings_are_passed_through():
+def test_non_settings_are_passed_through() -> None:
     assert settings_for_answer_generation(None) is None
 
 

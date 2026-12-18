@@ -43,7 +43,7 @@ def _efforts(settings):
 class PurposeReasoningEffortTests(unittest.TestCase):
     """用途ごとの推論の量の解釈（none は送らない・登録値が none のモデルには送らない）。"""
 
-    def test_env_values_are_normalized(self):
+    def test_env_values_are_normalized(self) -> None:
         settings = get_settings(environ={"RAG_ENGINE_GENERATION_REASONING_EFFORT": "model"}, dotenv_path=None)
         # 選択肢に無い値（model など）はモデルの登録値のまま。
         self.assertEqual(settings.generation_reasoning_effort, "")
@@ -53,7 +53,7 @@ class PurposeReasoningEffortTests(unittest.TestCase):
         )
         self.assertEqual(get_settings(environ={}, dotenv_path=None).generation_reasoning_effort, "")
 
-    def test_override_replaces_only_sent_efforts(self):
+    def test_override_replaces_only_sent_efforts(self) -> None:
         settings = _settings(vision_effort="", generation_reasoning_effort="low")
         effective = settings_for_llm_purpose(settings, LLM_PURPOSE_GENERATION)
         # 登録値が送らない（none）の Vision モデルには送らない。
@@ -66,7 +66,7 @@ class PurposeReasoningEffortTests(unittest.TestCase):
         stub = object()
         self.assertIs(settings_for_llm_purpose(stub, LLM_PURPOSE_GENERATION), stub)  # type: ignore[arg-type]
 
-    def test_note_shows_sent_effort_and_its_source(self):
+    def test_note_shows_sent_effort_and_its_source(self) -> None:
         settings = _settings()
         self.assertEqual(llm_reasoning_effort_note(settings, LLM_PURPOSE_GENERATION), "推論の量: medium（モデルの登録値）")
         self.assertEqual(
@@ -82,9 +82,9 @@ class PurposeReasoningEffortTests(unittest.TestCase):
 class PurposeEffortCallSiteTests(unittest.TestCase):
     """各呼び出しが用途の推論の量で LLM を呼ぶ。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.settings = _settings(generation_reasoning_effort="high")
-        self.calls = []
+        self.calls: list[tuple[type, str]] = []
 
     def record(self, reply):
         def parse(system, prompt, settings, schema, **options):
@@ -93,7 +93,7 @@ class PurposeEffortCallSiteTests(unittest.TestCase):
 
         return parse
 
-    def test_generation_and_audit_use_generation_effort(self):
+    def test_generation_and_audit_use_generation_effort(self) -> None:
         from rag_engine.generation import grounded
 
         seen = []

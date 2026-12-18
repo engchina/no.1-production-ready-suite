@@ -47,7 +47,7 @@ def test_original_offsets_survive_expansion_composition_and_whitespace(original,
     assert result.spans == (expected,)
 
 
-def test_identifiers_are_not_forced_through_nfkc_or_casefold():
+def test_identifiers_are_not_forced_through_nfkc_or_casefold() -> None:
     policy = AnalysisPolicy(normalization="literal", casefold=False, whitespace="preserve")
     exact = clause(alternatives=("Ａ_1",), mode="exact")
     assert match_clause(analyze("Ａ_1", policy), exact).matched
@@ -55,7 +55,7 @@ def test_identifiers_are_not_forced_through_nfkc_or_casefold():
     assert not match_clause(analyze(" Ａ_1 ", policy), exact).matched
 
 
-def test_word_phrase_and_substring_are_separate_contracts():
+def test_word_phrase_and_substring_are_separate_contracts() -> None:
     text = analyze("alphabet alpha beta")
     assert match_clause(text, clause(mode="term")).spans == (Span(9, 14),)
     assert match_clause(text, clause(alternatives=("alpha beta",), mode="phrase")).spans == (Span(9, 19),)
@@ -73,7 +73,7 @@ def test_unspaced_cjk_requires_an_explicit_phrase_or_character_policy(text, labe
     assert match_clause(characters, clause(alternatives=(label[0],), mode="term")).matched
 
 
-def test_all_any_exclude_and_minimum_count_distinct_groups():
+def test_all_any_exclude_and_minimum_count_distinct_groups() -> None:
     subject = clause()
     action = Clause("action", "triggers", "action", ("remove", "delete"), weight=2)
     duplicate = replace(action, name="action-alias", alternatives=("delete",))
@@ -86,7 +86,7 @@ def test_all_any_exclude_and_minimum_count_distinct_groups():
     assert "excluded" in evaluate(analyze("alpha delete beta gamma"), condition).unmet
 
 
-def test_alias_votes_are_capped_and_scores_are_not_confidence():
+def test_alias_votes_are_capped_and_scores_are_not_confidence() -> None:
     first = Clause("one", "title", "operation", ("delete", "remove"), weight=3)
     second = Clause("two", "aliases", "operation", ("delete",), weight=2)
     condition = evaluate(analyze("delete remove delete"), Condition(should=(first, second), minimum_should_match=1))
@@ -98,7 +98,7 @@ def test_alias_votes_are_capped_and_scores_are_not_confidence():
     assert len(result["contributions"]) == 1
 
 
-def test_top_k_ties_and_failed_conditions_are_explained_without_raw_text():
+def test_top_k_ties_and_failed_conditions_are_explained_without_raw_text() -> None:
     condition = Condition(should=(clause(),), minimum_should_match=1)
     positive = evaluate(analyze("alpha"), condition)
     negative = evaluate(analyze("beta"), condition)
@@ -111,12 +111,12 @@ def test_top_k_ties_and_failed_conditions_are_explained_without_raw_text():
     assert "original" not in results[0].explanation()
 
 
-def test_spans_are_bounded_and_deduplicated_across_aliases():
+def test_spans_are_bounded_and_deduplicated_across_aliases() -> None:
     result = match_clause(analyze("alpha " * 100), clause(alternatives=("alpha", "ＡＬＰＨＡ")), max_spans=3)
     assert result.spans == (Span(0, 5), Span(6, 11), Span(12, 17))
 
 
-def test_negative_comparative_and_topic_change_are_not_intent_or_consent():
+def test_negative_comparative_and_topic_change_are_not_intent_or_consent() -> None:
     condition = Condition(should=(clause(),), minimum_should_match=1)
     for question in ("not alpha", "alpha or beta?", "stop alpha; now beta"):
         result = evaluate(analyze(question), condition)
@@ -142,7 +142,7 @@ def test_invalid_configuration_is_rejected(build):
         build()
 
 
-def test_foundation_imports_only_pure_standard_library_modules():
+def test_foundation_imports_only_pure_standard_library_modules() -> None:
     root = Path(__file__).parents[1] / "rag_engine" / "matching"
     allowed = {"__future__", "re", "math", "unicodedata", "dataclasses", "typing"}
     for file in root.glob("*.py"):

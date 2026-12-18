@@ -22,7 +22,7 @@ from rag_engine.config import get_settings
 class AnswerExecutionTests(unittest.TestCase):
     """外部サービスを置換し、実際の RAG 制御フローを通して記録を確認する。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.settings = get_settings()
         self.enterContext(patch.object(generation, "load_latest_or_source_chunk_run", return_value=_chunk_run_stub()))
         self.enterContext(patch.object(generation, "check_adb_hybrid_search_ready"))
@@ -48,7 +48,7 @@ class AnswerExecutionTests(unittest.TestCase):
                 offsets.append(display.index(section))
         self.assertEqual(offsets, sorted(offsets))
 
-    def test_boundaries_pair_nested_steps_and_preserve_parent_details(self):
+    def test_boundaries_pair_nested_steps_and_preserve_parent_details(self) -> None:
         display = generation.format_question_display(
             "質問",
             [
@@ -79,7 +79,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assert_order(display, "フローの設定", "検索条件", "対象: 3 件", "回答に渡す根拠: 1 件")
         self.assertEqual(generation.extract_original_question(display), "質問")
 
-    def test_boundaries_keep_error_status_and_do_not_parse_detail_text(self):
+    def test_boundaries_keep_error_status_and_do_not_parse_detail_text(self) -> None:
         display = generation.format_question_display(
             "質問",
             [
@@ -110,7 +110,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertRegex(faq, heading("Approved FAQ候補の確認"))
         self.assertTrue(faq.endswith("候補の選択待ちです。"))
 
-    def test_llm_calls_are_counted_per_step_and_reset_per_answer(self):
+    def test_llm_calls_are_counted_per_step_and_reset_per_answer(self) -> None:
         from rag_engine.dependencies import AnswerDependencies, bind_dependencies, llm_call_count, parse_text_response
 
         deps = AnswerDependencies(search=None, check_ready=None, parse_text=lambda *a, **k: "ok", parse_images=None, rerank=None)
@@ -130,7 +130,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.run_answer()
         self.assertGreaterEqual(llm_call_count.get(), 2)
 
-    def test_structured_steps_keep_only_their_own_details_with_limits(self):
+    def test_structured_steps_keep_only_their_own_details_with_limits(self) -> None:
         """工程の記録（execution_steps）に、その工程だけの詳細を共有の詳細の形で上限まで残す（#2294 / #2341）。
 
         目的・結果・影響と field() は見出しと値、add() と結果の続きは行。省いた工程（hide）も段は出るので残す。
@@ -205,7 +205,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertEqual(len(long_details["fields"]), STEP_DETAILS_MAX_FIELDS)
         self.assertEqual(long_details["fields"][0]["value"], "y" * STEP_DETAILS_VALUE_MAX + "…")
 
-    def test_mayor_intent_is_combined_and_understanding_adds_no_query(self):
+    def test_mayor_intent_is_combined_and_understanding_adds_no_query(self) -> None:
         result = self.run_answer("倉庫を移転したので、拠点名を変更する方法を教えてほしい")
         display = result.question_display
         # 質問を 1 つの目的に分類した結果は表示しない（#3498）。
@@ -218,14 +218,14 @@ class AnswerExecutionTests(unittest.TestCase):
             self.assertEqual(display.count(generation._display_query(query)), 1)
         self.assertIn("ベクトル検索の文: [原質問] ", display)
 
-    def test_understanding_stage_is_not_executed(self):
+    def test_understanding_stage_is_not_executed(self) -> None:
         question = "名称を変更する方法と、過去の記録への影響を教えてください。"
         result = self.run_answer(question)
         self.assertNotIn("質問の理解", result.question_display)
         self.assertNotIn("答える要求", result.question_display)
         self.assertIn(question, result.question_display)
 
-    def test_definition_targets_are_shown_as_labels_and_do_not_stop_the_answer(self):
+    def test_definition_targets_are_shown_as_labels_and_do_not_stop_the_answer(self) -> None:
         """定義項目は構造化データなので、表示境界でラベルへ変換しないと記録が中断する (#1001)。"""
         for question, _labels in (
             ("一覧画面の「区分甲」はどのような意味ですか。", ["区分甲"]),
@@ -240,7 +240,7 @@ class AnswerExecutionTests(unittest.TestCase):
                 self.assertNotIn("質問の理解", display)
                 self.assertIn("文書検索", display)
 
-    def test_keyword_display_includes_later_queries_and_more_than_ten_terms(self):
+    def test_keyword_display_includes_later_queries_and_more_than_ten_terms(self) -> None:
         info = generation.QuestionTextSearchInfo(
             tokens=tuple(f"語{i}" for i in range(12)),
             tokenization_traces=({"tokens": ["追加語", "語0"], "truncated": True},),
@@ -251,7 +251,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertEqual(display.count("語0"), 1)
         self.assertIn("一部の候補は不採用", display)
 
-    def test_same_keyword_reference_keeps_stage_boundaries_and_changed_terms(self):
+    def test_same_keyword_reference_keeps_stage_boundaries_and_changed_terms(self) -> None:
         lines = []
         token = generation._execution_lines.set(lines)
         try:
@@ -265,7 +265,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertIn("新しい語", display)
         self.assert_order(display, "初回 終了", "再確認 開始", "再確認 終了", "補正後 開始", "補正後 終了")
 
-    def test_missing_chunks_does_not_claim_strategy_or_flow_ran(self):
+    def test_missing_chunks_does_not_claim_strategy_or_flow_ran(self) -> None:
         with patch.object(generation, "load_latest_or_source_chunk_run", return_value=None):
             result = self.run_answer()
         # 検索の前提が無いときだけ、検索せずに中止したことを「文書検索」の工程に残す（#3495）。
@@ -278,7 +278,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.search.assert_not_called()
         self.parse.assert_not_called()
 
-    def test_empty_retrieval_does_not_claim_answer_was_generated(self):
+    def test_empty_retrieval_does_not_claim_answer_was_generated(self) -> None:
         self.search.return_value = generation.AnswerContext(records=[], text="")
         result = self.run_answer()
         self.assertIn("状態: 根拠不足で終了", result.question_display)
@@ -289,7 +289,7 @@ class AnswerExecutionTests(unittest.TestCase):
         zero = result.generation_trace["zero_evidence"]
         self.assertEqual((zero["stage"], zero["candidate_count"]), ("retrieval", 0))
 
-    def test_empty_retrieval_preserves_the_configured_fixed_body_without_generation(self):
+    def test_empty_retrieval_preserves_the_configured_fixed_body_without_generation(self) -> None:
         from rag_parser_core.language import bind_pack, current_pack, resolve
 
         summary = "合成の固定前置き。\n"
@@ -305,7 +305,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertEqual(result.answer_text, "合成の固定前置き。合成の確認案内。")
         self.parse.assert_not_called()
 
-    def test_zero_evidence_records_the_same_retrieval_counts_shape(self):
+    def test_zero_evidence_records_the_same_retrieval_counts_shape(self) -> None:
         # 候補 0 件でも通常の回答と同じ形で残す（基準で全部消えたときは絞り込む前の数が残る。#4735）。
         self.search.return_value = generation.AnswerContext(records=[], text="", candidate_count=12)
         result = self.run_answer()
@@ -362,14 +362,14 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertIn("request_coverage", searched.generation_trace)
         return search_steps, search_calls
 
-    def test_retrieval_without_answer_reports_search_unavailable(self):
+    def test_retrieval_without_answer_reports_search_unavailable(self) -> None:
         self.search.side_effect = generation.AdbHybridSearchUnavailable("search unavailable")
         result = self.run_answer(generate_answer=False)
         self.assertIn("search unavailable", result.answer_text)
         self.assertEqual(result.evidence_items, ())
         self.parse.assert_not_called()
 
-    def test_retrieval_without_answer_reports_zero_evidence(self):
+    def test_retrieval_without_answer_reports_zero_evidence(self) -> None:
         self.search.return_value = generation.AnswerContext(records=[], text="")
         result = self.run_answer(generate_answer=False)
         self.assertEqual(result.answer_text, "")
@@ -378,7 +378,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertIn("状態: 根拠不足で終了", result.question_display)
         self.parse.assert_not_called()
 
-    def test_adb_preflight_failure_does_not_run_expansion(self):
+    def test_adb_preflight_failure_does_not_run_expansion(self) -> None:
         with patch.object(generation, "check_adb_hybrid_search_ready", side_effect=generation.AdbHybridSearchUnavailable("not ready")):
             result = self.run_answer()
         self.assertNotRegex(result.question_display, heading("検索の準備確認"))
@@ -388,7 +388,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.parse.assert_not_called()
         self.search.assert_not_called()
 
-    def test_rerank_failure_reports_fallback_without_reordering(self):
+    def test_rerank_failure_reports_fallback_without_reordering(self) -> None:
         lines = []
         token = generation._execution_lines.set(lines)
         try:
@@ -399,7 +399,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertEqual(result, self.context.records)
         self.assertTrue(any(line.startswith("Rerank 終了（失敗・取得順を保持）") for line in lines), lines)
 
-    def test_new_and_legacy_memos_are_removed_on_retry(self):
+    def test_new_and_legacy_memos_are_removed_on_retry(self) -> None:
         for separator in (
             generation.QUESTION_DISPLAY_METADATA_SEPARATOR,
             "--- 回答生成メモ ---",

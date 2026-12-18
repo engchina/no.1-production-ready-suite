@@ -36,7 +36,7 @@ def fact(text, who, *, known=False, decides=True):
 
 
 class SettleConfirmationItemsTest(unittest.TestCase):
-    def test_every_combination_of_facts(self):
+    def test_every_combination_of_facts(self) -> None:
         # 分かっている項目と結論を分けない項目は数えず、残りは誰が答えられるかだけで分ける。
         for who, known, decides in itertools.product(("user", "system", "document"), (False, True), (False, True)):
             with self.subTest(who=who, known=known, decides=decides):
@@ -51,7 +51,7 @@ class SettleConfirmationItemsTest(unittest.TestCase):
                     self.assertEqual(sum(len(value) for value in groups.values()), 1)
                     self.assertEqual(settled.excluded, ())
 
-    def test_missing_facts_are_filled_conservatively(self):
+    def test_missing_facts_are_filled_conservatively(self) -> None:
         # 文字列だけ・#1453 の種類（kind）だけの項目: 種類から写し、無ければシステムの値。未確認・結論を分ける。
         self.assertEqual(
             confirmation_item_facts("ログ"), {"text": "ログ", "who_can_answer": "system", "already_known": False, "decides": True}
@@ -60,7 +60,7 @@ class SettleConfirmationItemsTest(unittest.TestCase):
         self.assertEqual(confirmation_item_facts({"text": "ログ", "kind": "environment"})["who_can_answer"], "system")
         self.assertEqual(confirmation_item_facts({"text": "x"})["who_can_answer"], "system")
 
-    def test_known_conditions_remove_the_items_that_ask_them_again(self):
+    def test_known_conditions_remove_the_items_that_ask_them_again(self) -> None:
         # mt-delete-account-approved: conditions={approved: はい}（業務ガイドの条件「部門長の承認」）を聞き直さない。
         items = [fact(APPROVAL, "user"), fact(ROLE, "user")]
         settled = settle_confirmation_items(items, known_conditions=[("部門長の承認", "はい")])
@@ -70,7 +70,7 @@ class SettleConfirmationItemsTest(unittest.TestCase):
         self.assertEqual(settle_confirmation_items(items, known_conditions=[("部門長の承認", " ")]).user, (APPROVAL, ROLE))
         self.assertEqual(settle_confirmation_items(items, known_conditions=[("承", "はい")]).user, (APPROVAL, ROLE))
 
-    def test_requires_environment_data_follows_the_settled_items(self):
+    def test_requires_environment_data_follows_the_settled_items(self) -> None:
         system = settle_confirmation_items([fact(AUTH_LOG, "system")])
         self.assertTrue(requires_environment_data(system, items=[fact(AUTH_LOG, "system")], external_data_required=False))
         # 項目を挙げてすべて外れたら、モデルが印を立てても要らない。
@@ -115,7 +115,7 @@ class WhoCanAnswerDefinitionTest(unittest.TestCase):
 
         return ExternalDataItem.model_fields["who_can_answer"].description
 
-    def test_ledger_values_are_document_not_system(self):
+    def test_ledger_values_are_document_not_system(self) -> None:
         text = self.schema_text()
         self.assertIn("台帳・一覧・表の値", text.split("document=", 1)[1].split("system=", 1)[0])
         system = text.split("system=", 1)[1].split("。", 1)[0]
@@ -128,14 +128,14 @@ class WhoCanAnswerDefinitionTest(unittest.TestCase):
         self.assertIn("台帳の担当部署は台帳が資料なので", text)
         self.assertIn("取得した根拠に該当の行・記載があれば値は分かるので挙げず、無ければ document", text)
 
-    def test_attributes_of_the_target_the_user_knows_are_user(self):
+    def test_attributes_of_the_target_the_user_knows_are_user(self) -> None:
         text = self.schema_text()
         user = text.split("user=", 1)[1].split("document=", 1)[0]
         self.assertIn("対象のアカウントの種類（検証用か・共用か）", user)
         # 値が対象で決まるときは、対象を確かめる user の項目だけ。
         self.assertIn("対象が質問で特定されていなければ、対象を確かめる user の項目だけを挙げる", text)
 
-    def test_system_prompt_defers_the_item_facts_to_the_response_schema(self):
+    def test_system_prompt_defers_the_item_facts_to_the_response_schema(self) -> None:
         # 3 つの事実の定義は schema の 1 か所だけ（指示に重ねない）。
         self.assertNotIn("who_can_answer", grounded.generation_system_prompt())
         self.assertNotIn("external_data_items", grounded.generation_output_model("合成の質問").model_json_schema()["properties"])

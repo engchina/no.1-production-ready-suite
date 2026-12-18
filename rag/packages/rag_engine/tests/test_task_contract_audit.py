@@ -22,7 +22,7 @@ def record(uid, text="入口を押すと編集画面が開く。保存ボタン�
     )
 
 
-def test_duplicate_parse_is_consolidated_without_merging_different_versions():
+def test_duplicate_parse_is_consolidated_without_merging_different_versions() -> None:
     same_document = {"document_id": "doc-a"}
     a = record("run-a:1", metadata=same_document)
     b = record("run-b:1", metadata=same_document)

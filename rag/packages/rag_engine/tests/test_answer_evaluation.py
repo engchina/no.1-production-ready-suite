@@ -213,7 +213,7 @@ def test_invalid_output_is_not_retried_by_the_judge_layer(error):
     assert result["judge_diagnostics"]["judge_retries"] == 0
 
 
-def test_transport_error_is_not_retried_by_the_judge():
+def test_transport_error_is_not_retried_by_the_judge() -> None:
     # 1 回の呼び出しの中の再試行は adapter が持つ。判定の層は送り直さず、失敗の型だけを結果に残す。
     with patch(PARSE, side_effect=TimeoutError("timeout")) as parse:
         result = evaluate_answer_payload(payload(), object())
@@ -222,7 +222,7 @@ def test_transport_error_is_not_retried_by_the_judge():
     assert result["judge_diagnostics"]["judge_retries"] == 0
 
 
-def test_raise_errors_hands_the_judge_failure_to_the_caller():
+def test_raise_errors_hands_the_judge_failure_to_the_caller() -> None:
     # 評価の実行器が失敗の種類（流量の制限・認証など）を読めるよう、error の結果にせず元の例外を出す。
     first = ConnectionError("合成の接続の失敗")
     with patch(PARSE, side_effect=first) as parse, pytest.raises(ConnectionError) as raised:
@@ -241,7 +241,7 @@ def test_raise_errors_hands_the_judge_failure_to_the_caller():
     assert evaluate_answer_payload({**payload(), "standard_answer": " "}, object(), raise_errors=True)["status"] == "no_standard_answer"
 
 
-def test_expired_deadline_stops_the_judge_call():
+def test_expired_deadline_stops_the_judge_call() -> None:
     from rag_engine.resources.deadline import Deadline, bind_deadline
 
     with patch(PARSE) as parse, bind_deadline(Deadline(0)):
@@ -250,7 +250,7 @@ def test_expired_deadline_stops_the_judge_call():
     assert result["status"] == "error" and result["error_type"] == "DeadlineExceeded"
 
 
-def test_input_limit_follows_the_judge_model_and_oversized_input_skips_network():
+def test_input_limit_follows_the_judge_model_and_oversized_input_skips_network() -> None:
     assert evaluation_input_budget(object()) == MAX_EVALUATION_INPUT_BYTES
     assert evaluation_input_budget(SimpleNamespace(answer_max_input_tokens=128_000)) == 128_000
     assert evaluation_input_budget(SimpleNamespace(answer_max_input_tokens=0)) == MAX_EVALUATION_INPUT_BYTES
@@ -266,7 +266,7 @@ def test_input_limit_follows_the_judge_model_and_oversized_input_skips_network()
     assert large["status"] == "completed"
 
 
-def test_scored_answer_text_drops_generated_sections_notes_and_citation_lines():
+def test_scored_answer_text_drops_generated_sections_notes_and_citation_lines() -> None:
     labels = answer_labels()
     answer = (
         "結論です。\n\n・説明です。\n根拠：m.pdf p.1\n\n"
@@ -277,7 +277,7 @@ def test_scored_answer_text_drops_generated_sections_notes_and_citation_lines():
     assert scored_answer_text(answer) == "結論です。\n・説明です。\n・原文の行です。"
 
 
-def test_successful_evaluation_is_saved_and_keeps_generation_external_state():
+def test_successful_evaluation_is_saved_and_keeps_generation_external_state() -> None:
     with TemporaryDirectory() as tmp:
         settings = replace(get_settings(), output_dir=Path(tmp))
         result = generated_answer(external_data_required=True, external_data_items=("実行ログ",))
@@ -291,7 +291,7 @@ def test_successful_evaluation_is_saved_and_keeps_generation_external_state():
         assert parse.call_args.kwargs["provider_id"] == "chosen"
 
 
-def test_error_does_not_prevent_answer_persistence_or_leak_details():
+def test_error_does_not_prevent_answer_persistence_or_leak_details() -> None:
     with TemporaryDirectory() as tmp:
         settings = replace(get_settings(), output_dir=Path(tmp))
         with patch(PARSE, side_effect=RuntimeError("private connection details")):

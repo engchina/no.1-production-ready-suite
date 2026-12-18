@@ -35,14 +35,14 @@ def test_extrema_take_all_rows_across_batches_with_exact_citations(mode, expecte
     assert len(result.answer.checked) == len(result.spans)
 
 
-def test_missing_and_conflicting_groups_stay_local():
+def test_missing_and_conflicting_groups_stay_local() -> None:
     batches = [[piece(1, "R1 = 10;\nR2 = 1;\nR3 = 2;\nR5 = -3;")], [piece(2, "R1 = -6;")]]
     result = calculate(QUESTION, PLAN, [KEY], batches)
     assert result and [(g["missing_or_conflicting"], g["winners"]) for g in result.groups] == [([1], []), ([4], []), ([], [5])]
     assert result.answer.draft._response_kind == "conditional"
 
 
-def test_numeric_fields_must_be_in_source_and_scope():
+def test_numeric_fields_must_be_in_source_and_scope() -> None:
     original = piece(1, "R1 = -2;")
     other_version = {**piece(2, "R2 = 999;"), "document_scope": ["資料A", "版B"]}
     inserted = {**piece(3, "R2 = 100;"), "non_source_text_ranges": [[5, 8]]}
@@ -199,7 +199,7 @@ def test_stated_reason_selection_keeps_only_original_units():
     assert [item["text"] for item in selected] == [head["text"]]
 
 
-def test_incomplete_reason_read_does_not_claim_the_original_has_no_reason():
+def test_incomplete_reason_read_does_not_claim_the_original_has_no_reason() -> None:
     from rag_engine.generation.batch_extrema import stated_reason_round
 
     partial = stated_reason_round("理由", [], complete=False)

@@ -50,7 +50,7 @@ def _fixture(root, rotation=0):
     return pdf_path, pages, table
 
 
-def test_detects_uncovered_images_and_excludes_text_only_or_covered_tables():
+def test_detects_uncovered_images_and_excludes_text_only_or_covered_tables() -> None:
     with TemporaryDirectory() as tmp:
         for rotation in (0, 90):
             root = Path(tmp)
@@ -63,7 +63,7 @@ def test_detects_uncovered_images_and_excludes_text_only_or_covered_tables():
             assert missing_table_image_regions([plain], pages, pdf_path) == {}
 
 
-def test_table_vision_preserves_html_and_adds_full_supplement_to_parent_and_child():
+def test_table_vision_preserves_html_and_adds_full_supplement_to_parent_and_child() -> None:
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         pdf_path, pages, table = _fixture(root)
@@ -91,7 +91,7 @@ def test_table_vision_preserves_html_and_adds_full_supplement_to_parent_and_chil
             vision.assert_not_called()
 
 
-def test_table_vision_failure_preserves_table_and_records_error():
+def test_table_vision_failure_preserves_table_and_records_error() -> None:
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         pdf_path, pages, table = _fixture(root)
@@ -106,7 +106,7 @@ def test_table_vision_failure_preserves_table_and_records_error():
         assert "table_vision_text" not in table.raw
 
 
-def test_large_table_supplement_survives_row_group_chunking_once():
+def test_large_table_supplement_survives_row_group_chunking_once() -> None:
     with TemporaryDirectory() as tmp:
         _, _, table = _fixture(Path(tmp))
         table.text = (
@@ -125,7 +125,7 @@ def test_large_table_supplement_survives_row_group_chunking_once():
         assert any("固有のダイアログ補足" in c.text for c in chunks if c.chunk_level == "parent")
 
 
-def test_nested_form_image_coordinates_and_scanned_table_are_detected():
+def test_nested_form_image_coordinates_and_scanned_table_are_detected() -> None:
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         original, _, table = _fixture(root)

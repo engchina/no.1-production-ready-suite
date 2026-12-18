@@ -15,7 +15,7 @@ from rag_engine.workflows.knowledge_base import format_knowledge_registration_re
 
 
 class KnowledgeBaseRegistrationTests(unittest.TestCase):
-    def test_register_source_file_runs_parse_chunk_and_embedding_pipeline(self):
+    def test_register_source_file_runs_parse_chunk_and_embedding_pipeline(self) -> None:
         with TemporaryDirectory() as tmp:
             source = Path(tmp) / "share" / "20260101_20_在庫管理" / "20_在庫管理" / "20_操作説明書" / "6_倉庫連携_41.pdf"
             source.parent.mkdir(parents=True)
@@ -82,7 +82,7 @@ class KnowledgeBaseRegistrationTests(unittest.TestCase):
         self.assertEqual(result.vision_failed_count, 1)
         self.assertIn("Vision 説明の失敗: 1 件", format_knowledge_registration_result(result))
 
-    def test_engine_failure_reports_parser_error_before_chunking(self):
+    def test_engine_failure_reports_parser_error_before_chunking(self) -> None:
         with TemporaryDirectory() as tmp:
             source = Path(tmp) / "broken.pdf"
             source.write_bytes(b"%PDF-1.4\n")

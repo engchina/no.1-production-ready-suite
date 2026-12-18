@@ -39,7 +39,7 @@ def trace(*, numbered=True, background=False):
     }
 
 
-def test_only_sent_units_are_saved_as_provided_scope():
+def test_only_sent_units_are_saved_as_provided_scope() -> None:
     result = capture_provided_scope(trace())
     assert result["status"] == "complete"
     assert "送達した原文" in result["evidence_items"][0]["text"]
@@ -67,18 +67,18 @@ def test_incomplete_or_old_snapshots_do_not_prove_full_scope(change):
     assert capture_provided_scope(value)["status"] != "complete"
 
 
-def test_missing_capture_is_unknown():
+def test_missing_capture_is_unknown() -> None:
     assert capture_provided_scope({})["status"] == "unknown"
 
 
-def test_unnumbered_input_keeps_the_full_sent_text():
+def test_unnumbered_input_keeps_the_full_sent_text() -> None:
     value = trace(numbered=False)
     result = capture_provided_scope(value)
     assert result["status"] == "complete"
     assert "送達した原文\n未選択の隣接文" in result["evidence_items"][0]["text"]
 
 
-def test_background_text_without_citation_units_is_still_in_provided_scope():
+def test_background_text_without_citation_units_is_still_in_provided_scope() -> None:
     value = trace(numbered=False, background=True)
     assert capture_provided_scope(value)["status"] == "complete"
 
@@ -101,7 +101,7 @@ def test_missing_or_changed_actual_block_is_partial(field):
     assert capture_provided_scope(value)["status"] == "partial"
 
 
-def test_source_context_outside_citation_units_is_kept():
+def test_source_context_outside_citation_units_is_kept() -> None:
     value = trace()
     row = value["input"]["evidence"][0]
     row["prompt_block"] = "補助情報: 項目Cの値は20です。\n" + row["prompt_block"]

@@ -10,7 +10,7 @@ from rag_engine.config import get_settings
 
 
 class EngineRegistryTests(unittest.TestCase):
-    def test_only_supported_engines_are_registered(self):
+    def test_only_supported_engines_are_registered(self) -> None:
         self.assertEqual(
             ENGINE_ORDER,
             ["docling"],
@@ -20,12 +20,12 @@ class EngineRegistryTests(unittest.TestCase):
             ["Docling"],
         )
 
-    def test_build_adapters_follows_engine_order(self):
+    def test_build_adapters_follows_engine_order(self) -> None:
         settings = replace(get_settings(dotenv_path=None), enabled_engines=["all"])
 
         self.assertEqual(list(build_adapters(settings)), ENGINE_ORDER)
 
-    def test_retired_engines_cannot_be_reenabled_by_old_settings(self):
+    def test_retired_engines_cannot_be_reenabled_by_old_settings(self) -> None:
         settings = get_settings(
             dotenv_path=None,
             environ={
@@ -37,7 +37,7 @@ class EngineRegistryTests(unittest.TestCase):
         self.assertFalse(hasattr(settings, "dots_mocr_base_url"))
         self.assertEqual(build_adapters(replace(settings, enabled_engines=["dots_mocr_api"])), {})
 
-    def test_default_settings_use_docling_only_pipeline(self):
+    def test_default_settings_use_docling_only_pipeline(self) -> None:
         with (
             patch.dict(os.environ, {}, clear=True),
             patch("rag_engine.config.load_dotenv"),

@@ -80,7 +80,7 @@ def _picture(page: int, seq: int, bbox: list[float]) -> LayoutRecord:
 
 
 class VisionConcurrencyTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -105,7 +105,7 @@ class VisionConcurrencyTests(unittest.TestCase):
         )
         return stats, records
 
-    def test_concurrent_pages_match_sequential_results_and_prompts(self):
+    def test_concurrent_pages_match_sequential_results_and_prompts(self) -> None:
         sequential = _Describer()
         seq_stats, seq_records = self.run_vision(sequential, "sequential")
         concurrent = _ConcurrentDescriber(max_concurrency=3, delay=0.05)
@@ -125,7 +125,7 @@ class VisionConcurrencyTests(unittest.TestCase):
         self.assertGreater(concurrent.max_active, 1)
         self.assertFalse(concurrent.same_page_overlap)
 
-    def test_concurrent_failure_is_recorded_and_others_continue(self):
+    def test_concurrent_failure_is_recorded_and_others_continue(self) -> None:
         describer = _ConcurrentDescriber(max_concurrency=4, fail_ids=frozenset({"docling-p2-1"}))
         stats, records = self.run_vision(describer, "failure")
         self.assertEqual((stats.succeeded, stats.failed), (7, 1))
@@ -149,7 +149,7 @@ class VisionConcurrencyTests(unittest.TestCase):
             with self.subTest(type(describer).__name__), self.assertRaises(Aborted):
                 self.run_vision(describer, f"abort-{type(describer).__name__}")
 
-    def test_concurrent_resume_reuses_finished_items(self):
+    def test_concurrent_resume_reuses_finished_items(self) -> None:
         first = _ConcurrentDescriber(max_concurrency=4)
         self.run_vision(first, "resume")
         again = _ConcurrentDescriber(max_concurrency=4)

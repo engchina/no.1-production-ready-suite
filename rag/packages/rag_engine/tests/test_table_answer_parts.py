@@ -258,7 +258,7 @@ def _table_parts(units: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def test_complete_markdown_table_is_preserved_once():
+def test_complete_markdown_table_is_preserved_once() -> None:
     ctx = context(record(0, FIRST, "合成の文書", page=1, source="synthetic.txt"))
     body = "\n".join(TABLE_LINES)
     response, calls = _run(

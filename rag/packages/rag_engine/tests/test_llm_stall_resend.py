@@ -128,7 +128,7 @@ class StallResendTest(unittest.TestCase):
             execution_record._structured_steps.reset(step_token)
         return result, steps[0].get("llm_usage", {}), logs.records
 
-    def test_silence_is_cut_from_the_first_call_and_resent(self):
+    def test_silence_is_cut_from_the_first_call_and_resent(self) -> None:
         """event が設定の秒（read timeout）来なかったら打ち切って送り直す（基準の学習は無く、最初の呼び出しから効く）。"""
         client = _Client(self.clock, [_script(300, 200.0, raise_at=5), _script(300, 200.0)])
         result, usage, records = self.call(client)
@@ -142,7 +142,7 @@ class StallResendTest(unittest.TestCase):
         self.assertEqual(records[1].llm_first_event_seconds, 0.1)
         self.assertEqual(client.read_timeouts, [120.0, 120.0])
 
-    def test_slow_output_is_kept_and_its_rate_is_recorded(self):
+    def test_slow_output_is_kept_and_its_rate_is_recorded(self) -> None:
         """遅いだけの出力は打ち切らない。速さは工程の記録に残す。"""
         client = _Client(self.clock, [_script(3000, 20.0)])
         result, usage, _records = self.call(client)
@@ -150,14 +150,14 @@ class StallResendTest(unittest.TestCase):
         self.assertNotIn("stall_resends", usage)
         self.assertEqual(usage["delta_rate_min"], 20.0)
 
-    def test_idle_beyond_the_deadline_is_not_a_stall(self):
+    def test_idle_beyond_the_deadline_is_not_a_stall(self) -> None:
         """期限の残りが無音の秒より短い送信の timeout は、止まったのではなく期限切れ（送り直さない）。"""
         client = _Client(self.clock, [_script(300, 200.0, raise_at=5)])
         with self.assertRaises(httpx.ReadTimeout):
             self.call(client, deadline=Deadline(10))
         self.assertEqual(client.read_timeouts, [10])
 
-    def test_online_incomplete_event_stops_without_widening(self):
+    def test_online_incomplete_event_stops_without_widening(self) -> None:
         """streaming の出力上限は通信の失敗と区別し、再生成しない。"""
         incomplete = SimpleNamespace(
             type="response.incomplete",
@@ -169,7 +169,7 @@ class StallResendTest(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "max_output_tokens")
         self.assertEqual(len(client.streams), 1)
 
-    def test_failed_event_is_a_retryable_connection_error(self):
+    def test_failed_event_is_a_retryable_connection_error(self) -> None:
         failed = SimpleNamespace(type="response.failed", response=SimpleNamespace(error=SimpleNamespace(message="overloaded")))
         client = _Client(self.clock, [_script(10, 200.0, final=failed) for _ in range(1 + oci.LLM_CALL_MAX_RETRIES)])
         with self.assertRaises(oci.LlmStreamFailed) as raised:
@@ -178,7 +178,7 @@ class StallResendTest(unittest.TestCase):
         self.assertTrue(oci._is_retryable_error(raised.exception))
         self.assertEqual(len(client.streams), 1 + oci.LLM_CALL_MAX_RETRIES)  # 送り直しは共通の枠の上限まで
 
-    def test_failed_event_is_resent_once(self):
+    def test_failed_event_is_resent_once(self) -> None:
         """失敗の event で終わった呼び出しは同じ要求を 1 回送り直す（#2814）。"""
         failed = SimpleNamespace(type="response.failed", response=SimpleNamespace(error=SimpleNamespace(message="overloaded")))
         client = _Client(self.clock, [_script(0, 200.0, final=failed), _script(10, 200.0)])
@@ -186,7 +186,7 @@ class StallResendTest(unittest.TestCase):
         self.assertEqual((result.text, len(client.streams)), ("ok", 2))
         self.assertEqual(usage["incomplete_reasons"], {"stream_error": 1})
 
-    def test_sdk_stream_error_is_resent_once(self):
+    def test_sdk_stream_error_is_resent_once(self) -> None:
         """OpenAI SDK は stream の error の event を APIError として送出する。失敗の event と同じく送り直す（#2814）。"""
         import openai
 
@@ -196,7 +196,7 @@ class StallResendTest(unittest.TestCase):
         self.assertEqual((result.text, len(client.streams)), ("ok", 2))
         self.assertEqual(usage["incomplete_reasons"], {"stream_error": 1})
 
-    def test_errors_while_reading_events_are_not_hidden(self):
+    def test_errors_while_reading_events_are_not_hidden(self) -> None:
         """event を読む途中の IndexError・AssertionError は実装の不具合なので、送り直さずそのまま送出する（#4197）。"""
         for error in (IndexError("ours"), AssertionError("ours")):
             client = _Client(self.clock, [[(None, error)], _script(10, 200.0)])
@@ -204,7 +204,7 @@ class StallResendTest(unittest.TestCase):
                 self.call(client)
             self.assertEqual(len(client.streams), 1)
 
-    def test_without_a_deadline_the_call_is_not_streamed(self):
+    def test_without_a_deadline_the_call_is_not_streamed(self) -> None:
         """回答の期限が無い文脈（取込など）は従来どおり `responses.parse` で受ける。"""
         client = _Client(self.clock, [])
         usage_token = llm_usage.set(LlmUsage())
@@ -215,7 +215,7 @@ class StallResendTest(unittest.TestCase):
             llm_usage.reset(usage_token)
         self.assertEqual((result.text, client.parse_calls, client.streams), ("parse", 1, []))
 
-    def test_disabled_setting_is_not_streamed(self):
+    def test_disabled_setting_is_not_streamed(self) -> None:
         settings = replace(self.settings, llm_stall_detection=False)
         client = _Client(self.clock, [])
         result, _usage, _records = self.call(client, settings=settings)

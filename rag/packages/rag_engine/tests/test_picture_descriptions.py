@@ -23,7 +23,7 @@ from rag_engine.resources.jsonl import record_to_legacy_jsonl
 
 
 class PictureDescriptionTests(unittest.TestCase):
-    def test_formats_supported_fields_as_labeled_answer_oriented_text(self):
+    def test_formats_supported_fields_as_labeled_answer_oriented_text(self) -> None:
         description = {
             "retrieval_text": "retrieval",
             "surrounding_context": "B 【操作説明】の倉庫マスタ登録画面に属する",
@@ -81,7 +81,7 @@ class PictureDescriptionTests(unittest.TestCase):
             ),
         )
 
-    def test_formatter_accepts_customer_rag_description_wrapper_and_omits_empty_fields(self):
+    def test_formatter_accepts_customer_rag_description_wrapper_and_omits_empty_fields(self) -> None:
         payload = {
             "description": {
                 "surrounding_context": "context only",
@@ -92,7 +92,7 @@ class PictureDescriptionTests(unittest.TestCase):
 
         self.assertEqual(vision_description_text(payload), "■ 補足\n周辺コンテキスト: context only")
 
-    def test_formatter_omits_fields_that_no_downstream_step_reads(self):
+    def test_formatter_omits_fields_that_no_downstream_step_reads(self) -> None:
         """look_at / image_summary / business_domain / document_kind は下流で未使用 (#768)。"""
         payload = {
             "retrieval_text": "本文",
@@ -106,7 +106,7 @@ class PictureDescriptionTests(unittest.TestCase):
         self.assertEqual(vision_description_text(payload), "■ 要点\n回答用本文: 本文\n主題: 掛率登録")
         self.assertEqual(vision_description_text({"look_at": [{"region": "上部"}], "image_summary": "概要"}), "")
 
-    def test_formatter_flattens_nested_lists_and_omits_empty_nested_values(self):
+    def test_formatter_flattens_nested_lists_and_omits_empty_nested_values(self) -> None:
         payload = {
             "description": {
                 "retrieval_text": [
@@ -133,7 +133,7 @@ class PictureDescriptionTests(unittest.TestCase):
             ),
         )
 
-    def test_formatter_includes_diagram_chart_table_and_form_structure(self):
+    def test_formatter_includes_diagram_chart_table_and_form_structure(self) -> None:
         payload = {
             "visual_kind": "chart",
             "diagram_nodes": ["受付", "審査"],
@@ -155,7 +155,7 @@ class PictureDescriptionTests(unittest.TestCase):
         self.assertIn("表の見出し: 区分 | 件数\n表の行: 1行目: A | 10", text)
         self.assertIn("フォームの項目: 対象 = A [selected]\nフォームの配置: 入力セクション", text)
 
-    def test_bounds_nested_visual_structure_arrays_before_persistence(self):
+    def test_bounds_nested_visual_structure_arrays_before_persistence(self) -> None:
         description = _bounded_vision_description(
             {
                 "diagram_nodes": [f"node-{index}" for index in range(MAX_DIAGRAM_NODES + 5)],
@@ -171,7 +171,7 @@ class PictureDescriptionTests(unittest.TestCase):
         self.assertEqual(len(description["table_rows"][0]), MAX_TABLE_COLUMNS)
         self.assertEqual(len(description["form_fields"]), MAX_FORM_FIELDS)
 
-    def test_persists_normalized_visual_kind_and_diagram_structure(self):
+    def test_persists_normalized_visual_kind_and_diagram_structure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -377,7 +377,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertEqual(picture.raw["vision_nearby_headings"], captured_metadata["nearby_headings"])
             self.assertEqual(picture.raw["vision_containing_table"], captured_metadata["containing_table"])
 
-    def test_skips_small_footer_logo_pictures_without_vlm_description(self):
+    def test_skips_small_footer_logo_pictures_without_vlm_description(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -406,7 +406,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertTrue(footer_logo.raw["vision_skipped"])
             self.assertTrue(footer_logo.raw["rag_excluded"])
 
-    def test_excludes_large_generic_logo_but_preserves_diagnostic_crops(self):
+    def test_excludes_large_generic_logo_but_preserves_diagnostic_crops(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -441,7 +441,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertEqual(logo.raw["vision_status"], "succeeded")
             self.assertFalse(logo.raw["vision_skipped"])
 
-    def test_uses_summary_fallback_and_continues_after_failure(self):
+    def test_uses_summary_fallback_and_continues_after_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -467,7 +467,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertIn("temporary failure", failed.raw["vision_error"])
             self.assertEqual(succeeded.text, "■ 要点\n回答用本文: summary fallback")
 
-    def test_empty_supported_fields_preserve_raw_json_and_continue(self):
+    def test_empty_supported_fields_preserve_raw_json_and_continue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"
@@ -495,7 +495,7 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertIn("説明フィールド", empty.raw["vision_error"])
             self.assertEqual(succeeded.text, "■ 要点\n回答用本文: next picture")
 
-    def test_empty_bbox_is_recorded_as_failure(self):
+    def test_empty_bbox_is_recorded_as_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"

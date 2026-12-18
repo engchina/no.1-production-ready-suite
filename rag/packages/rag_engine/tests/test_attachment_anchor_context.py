@@ -8,7 +8,7 @@ from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from tests.record_fixtures import child
 
 
-def test_explicit_attachment_is_not_counted_by_the_document_cap():
+def test_explicit_attachment_is_not_counted_by_the_document_cap() -> None:
     attached = child("attachment", 1, "入力の行", "input.csv", "attached", 0.1)
     attached.metadata[ATTACHMENT_EVIDENCE_KEY] = True
     other = child("a", 2, "規則", "a.pdf", "pa", 0.9)
@@ -61,7 +61,7 @@ def _attachment_context_record(name):
     return record
 
 
-def test_attachment_below_the_anchor_limit_is_added_outside_it():
+def test_attachment_below_the_anchor_limit_is_added_outside_it() -> None:
     """rerank で top_k より下の会話の添付も、起点・親の数の外に足して根拠に入れる（#3212）。"""
     children = [_context_record(f"m{index}", "child") for index in range(5)]
     attached = _attachment_context_record("att1")
@@ -74,7 +74,7 @@ def test_attachment_below_the_anchor_limit_is_added_outside_it():
     assert [child.role for child in bundle.evidence_tree[-1].children] == ["retrieved_anchor"]
 
 
-def test_attachment_inside_the_anchor_limit_does_not_take_a_knowledge_base_anchor():
+def test_attachment_inside_the_anchor_limit_does_not_take_a_knowledge_base_anchor() -> None:
     """top_k の内に並んだ添付も起点に数えず、ナレッジベースの起点を減らさない（#3212）。"""
     children = [_context_record(f"m{index}", "child") for index in range(5)]
     attached = _attachment_context_record("att1")

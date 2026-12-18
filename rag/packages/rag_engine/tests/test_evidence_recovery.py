@@ -63,7 +63,7 @@ def test_inline_labels_are_not_published(suffix):
     assert checked[0].span is not None
 
 
-def test_a_real_document_code_is_not_an_internal_label():
+def test_a_real_document_code_is_not_an_internal_label() -> None:
     spans = [{"text": "エラーコード E6（E6）は接続エラーです。", "evidence_id": "a", "label": "E1"}]
     assert grounded._clean_evidence_labels("エラーコード E6（E6）を確認します。（E1）", spans) == "エラーコード E6（E6）を確認します。"
     assert grounded._clean_evidence_labels("コード E60 を確認します。E6", [{"text": "コード E60"}]) == "コード E60 を確認します。"

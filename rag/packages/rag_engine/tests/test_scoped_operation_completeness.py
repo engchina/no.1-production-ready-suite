@@ -22,7 +22,7 @@ def record(uid, text, level="parent", **kwargs):
     )
 
 
-def test_native_steps_take_verified_child_scope_without_changing_offsets():
+def test_native_steps_take_verified_child_scope_without_changing_offsets() -> None:
     a = "管理－（１）拠点設定\n名称を修正し実行します。"
     b = "管理－（２）利用者設定\n利用者を削除します。"
     p = record("r:p", a + "\n" + b, metadata={"section_path": ["管理－（１）拠点設定", "管理－（２）利用者設定"]})
@@ -39,7 +39,7 @@ def test_native_steps_take_verified_child_scope_without_changing_offsets():
     assert "scope_source_ids" not in evidence_spans("拠点変更", [p], scope_records=[wrong])[0]
 
 
-def test_explicit_heading_clears_previous_function_but_adjacency_does_not():
+def test_explicit_heading_clears_previous_function_but_adjacency_does_not() -> None:
     from rag_engine.retrieval.evidence_selection import _local_child_path
 
     c = record("r:c", "", metadata={"section_path": ["管理－（１）拠点設定", "管理－（２）利用者設定", "B【操作説明】"]})

@@ -19,7 +19,7 @@ def item(page, failed=False):
 
 
 class ParseProgressTests(unittest.TestCase):
-    def test_out_of_order_duplicate_and_failed_pages(self):
+    def test_out_of_order_duplicate_and_failed_pages(self) -> None:
         with TemporaryDirectory() as directory, patch("builtins.print"):
             progress = PageProgress(Path(directory), [3, 4, 5])
             progress.observe([item(5), item(5), item(1), item(4, failed=True)])
@@ -36,7 +36,7 @@ class ParseProgressTests(unittest.TestCase):
             progress.finish(False)
             self.assertEqual(json.loads(progress.path.read_text())["stage"], "docling_failed")
 
-    def test_queue_preserves_batch_timeout_and_close(self):
+    def test_queue_preserves_batch_timeout_and_close(self) -> None:
         queue = Mock()
         batch = [item(2)]
         queue.get_batch.return_value = batch
@@ -48,7 +48,7 @@ class ParseProgressTests(unittest.TestCase):
         wrapped.close()
         queue.close.assert_called_once()
 
-    def test_conversion_failure_resets_context_and_keeps_pending_pages(self):
+    def test_conversion_failure_resets_context_and_keeps_pending_pages(self) -> None:
         with TemporaryDirectory() as directory, patch("builtins.print"):
             context = AnalysisContext(Path("source.pdf"), Path(directory), [PageImage(1, 10, 10, 10, 10, "page.png")], get_settings())
             adapter = DoclingAdapter(context.settings)
@@ -102,7 +102,7 @@ class ParseProgressTests(unittest.TestCase):
                 self.assertEqual(state["stage"], "docling_completed" if accepted else "docling_failed")
                 self.assertEqual(converter.convert.call_args.kwargs["page_range"], (1, 3))
 
-    def test_progress_io_failure_does_not_abort_conversion(self):
+    def test_progress_io_failure_does_not_abort_conversion(self) -> None:
         with TemporaryDirectory() as directory, patch("builtins.print"), patch("rag_engine.parsing.progress._LOG") as log:
             with patch.object(Path, "write_text", side_effect=OSError("disk full")):
                 progress = PageProgress(Path(directory), [1])
@@ -110,7 +110,7 @@ class ParseProgressTests(unittest.TestCase):
             self.assertEqual(progress.completed, {1})
             self.assertTrue(log.warning.called)
 
-    def test_independent_runs_do_not_share_counts(self):
+    def test_independent_runs_do_not_share_counts(self) -> None:
         with TemporaryDirectory() as directory, patch("builtins.print"):
             first = PageProgress(Path(directory) / "first", [1, 2])
             second = PageProgress(Path(directory) / "second", [1, 2])

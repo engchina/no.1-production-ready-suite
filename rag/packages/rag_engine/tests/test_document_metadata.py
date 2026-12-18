@@ -20,7 +20,7 @@ from rag_engine.retrieval.context_builder import context_bundle_from_records
 
 
 class DocumentMetadataTests(unittest.TestCase):
-    def test_identity_uses_source_not_revision_or_content(self):
+    def test_identity_uses_source_not_revision_or_content(self) -> None:
         first = normalize_document_metadata({"effective_from": "2025-04-01"}, source_file_name="manual.pdf")
         revised = normalize_document_metadata({"effective_from": "2026-04-01"}, source_file_name="manual.pdf")
         self.assertEqual(first["source_document_id"], revised["source_document_id"])
@@ -43,13 +43,13 @@ class DocumentMetadataTests(unittest.TestCase):
             normalize_document_metadata({"source_document_id": "D-42"}, source_file_name="new.pdf")["identity_source"], "explicit"
         )
 
-    def test_unknown_values_are_absent_and_input_is_not_mutated(self):
+    def test_unknown_values_are_absent_and_input_is_not_mutated(self) -> None:
         original = {"effective_from": "", "source_uri": None}
         result = normalize_document_metadata(original, source_file_name="manual.pdf")
         self.assertEqual(original, {"effective_from": "", "source_uri": None})
         self.assertEqual(set(result), {"schema_version", "source_document_id", "identity_source"})
 
-    def test_legacy_fields_from_saved_metadata_are_dropped_silently(self):
+    def test_legacy_fields_from_saved_metadata_are_dropped_silently(self) -> None:
         # 旧版で保存した title / document_version / published_at / source_updated_at は読めるが保持しない (#893)。
         saved = {
             "source_document_id": "D1",
@@ -62,7 +62,7 @@ class DocumentMetadataTests(unittest.TestCase):
         result = normalize_document_metadata(saved, source_file_name="manual.pdf")
         self.assertEqual(set(result), {"schema_version", "source_document_id", "identity_source", "effective_from"})
 
-    def test_invalid_dates_urls_and_unknown_contract_are_rejected(self):
+    def test_invalid_dates_urls_and_unknown_contract_are_rejected(self) -> None:
         invalid = [
             {"effective_from": "2026-02-30"},
             {"effective_to": "20260910"},
@@ -82,7 +82,7 @@ class DocumentMetadataTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 normalize_document_metadata(value, source_file_name="manual.pdf")
 
-    def test_analysis_restore_chunks_and_adb_preserve_document_metadata(self):
+    def test_analysis_restore_chunks_and_adb_preserve_document_metadata(self) -> None:
         with TemporaryDirectory() as tmp:
             source = Path(tmp) / "manual.pdf"
             source.write_bytes(b"synthetic source")
@@ -132,7 +132,7 @@ class DocumentMetadataTests(unittest.TestCase):
             _upsert_document(connection, loaded, "doc-id")
             self.assertEqual(json.loads(connection.cursor_obj.binds["metadata_json"])["document"], expected_document)
 
-    def test_answer_context_keeps_effective_window_and_source_without_technical_id(self):
+    def test_answer_context_keeps_effective_window_and_source_without_technical_id(self) -> None:
         record = SimpleNamespace(
             id="e1",
             text="本文",
@@ -155,7 +155,7 @@ class DocumentMetadataTests(unittest.TestCase):
         self.assertNotIn("private-id", bundle.text)
         self.assertIn("本文", bundle.text)
 
-    def test_invalid_input_is_rejected_before_analysis_side_effects(self):
+    def test_invalid_input_is_rejected_before_analysis_side_effects(self) -> None:
         with TemporaryDirectory() as tmp:
             source = Path(tmp) / "source.pdf"
             source.write_bytes(b"synthetic")

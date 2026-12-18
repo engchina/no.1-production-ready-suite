@@ -28,7 +28,7 @@ def _entry(text: str, quote: str = STEP_A) -> grounded.CheckedItem:
     )
 
 
-def test_guide_notes_are_rendered_from_the_guide_settings_without_a_document_citation():
+def test_guide_notes_are_rendered_from_the_guide_settings_without_a_document_citation() -> None:
     notes = grounded.guide_notice_lines("窓口 X", ["対象の区分を特定できない場合", "現在の設定値を確かめる場合"], "担当者の承認", True)
     rendered = grounded.render_answer("要約", [_entry("設定画面で設定 A の値を入力します。")], guide_notes=("合成ガイド", notes))
 
@@ -46,7 +46,7 @@ def test_guide_notes_are_rendered_from_the_guide_settings_without_a_document_cit
     assert grounded.guide_notice_lines("", ["条件"]) == []
 
 
-def test_plan_carries_the_guide_title_and_notices():
+def test_plan_carries_the_guide_title_and_notices() -> None:
     plan = GuidePlan.from_payload(
         "guide",
         2,
@@ -76,7 +76,7 @@ def _section_order(text: str) -> list[str]:
     return [paragraphs[0], *(paragraph for paragraph in paragraphs[1:] if paragraph in headings)]
 
 
-def test_guide_notes_first_places_the_single_guide_section_right_after_the_summary():
+def test_guide_notes_first_places_the_single_guide_section_right_after_the_summary() -> None:
     notes = grounded.guide_notice_lines("窓口 X", ["区分を特定できない場合"], branch_notes=[BRANCH_NOTE])
     entry = _entry("設定画面で設定 A の値を入力します。")
     labels = grounded.answer_labels()
@@ -131,7 +131,7 @@ def _answer_text(knowledge) -> str:
     return _run(model, ctx, knowledge).response.answer_text
 
 
-def test_condition_selected_branch_note_is_shown_right_after_the_summary_even_if_the_draft_omits_it():
+def test_condition_selected_branch_note_is_shown_right_after_the_summary_even_if_the_draft_omits_it() -> None:
     """分かっている条件で選んだ分岐の補足は、生成が書かなくても要約の直後の案内の節に出す（#3769）。"""
     labels = grounded.answer_labels()
     text = _answer_text(_guide_knowledge((BRANCH_NOTE,)))
@@ -146,7 +146,7 @@ def test_condition_selected_branch_note_is_shown_right_after_the_summary_even_if
     assert section.splitlines()[0] == labels.guide_notes_note("合成ガイド")
 
 
-def test_guide_notes_without_a_condition_selected_branch_stay_after_the_document_sections():
+def test_guide_notes_without_a_condition_selected_branch_stay_after_the_document_sections() -> None:
     labels = grounded.answer_labels()
     text = _answer_text(_guide_knowledge(()))
 

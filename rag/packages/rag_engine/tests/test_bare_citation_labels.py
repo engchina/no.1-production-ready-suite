@@ -41,7 +41,7 @@ def test_bare_labels_open_the_same_sources_as_bracketed_marks(suffix, lines):
         assert [line["scope_source_ids"] for line in rendered.citation_lines] == [["synthetic-0"], ["synthetic-1"]]
 
 
-def test_bare_labels_count_as_citations_for_answered_bodies():
+def test_bare_labels_count_as_citations_for_answered_bodies() -> None:
     units = two_sources_catalog()
     rendered = _render(units, "合成の記載0の一行目です。E1.1", kind="answered")
     assert len(rendered.citation_lines) == 1
@@ -52,7 +52,7 @@ def _code_catalog(text: str) -> SentUnitCatalog:
     return SentUnitCatalog([EvidenceUnitSnapshot.create(span, [(0, len(text))], "synthetic")])
 
 
-def test_code_in_the_evidence_text_is_not_read_as_a_label():
+def test_code_in_the_evidence_text_is_not_read_as_a_label() -> None:
     """根拠の原文に実在する英数字の符号（ラベルと同じ字）は、本文に書いても印にしない。"""
     units = _code_catalog("合成の装置の型番は E1.1 です。")
     rendered = _render(units, "型番は E1.1 です。")
@@ -60,7 +60,7 @@ def test_code_in_the_evidence_text_is_not_read_as_a_label():
     assert rendered.citation_lines == []
 
 
-def test_code_in_the_question_is_not_read_as_a_label():
+def test_code_in_the_question_is_not_read_as_a_label() -> None:
     units = two_sources_catalog()
     body = "E2 の設定は資料に見当たりません。"
     assert bracket_bare_labels(body, units, "E2 の設定は？") == body
@@ -86,7 +86,7 @@ def test_parts_of_codes_and_unsent_labels_stay_as_text(body):
     assert full_answer_model(units, question="合成の質問").model_validate(payload).answer_body == body
 
 
-def test_bracketed_marks_are_left_as_they_are():
+def test_bracketed_marks_are_left_as_they_are() -> None:
     units = two_sources_catalog()
     body = "記載[ E1.1 ]と記載【E2】。"
     assert bracket_bare_labels(body, units, "合成の質問") == body

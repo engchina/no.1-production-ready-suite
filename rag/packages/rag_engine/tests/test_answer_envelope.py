@@ -10,7 +10,7 @@ from rag_engine.generation.answer_envelope import fallback_envelope
 
 
 class AnswerEnvelopeFromGroundedAnswerTest(unittest.TestCase):
-    def test_refusal_is_insufficient_evidence_even_when_related_quotes_are_shown(self):
+    def test_refusal_is_insufficient_evidence_even_when_related_quotes_are_shown(self) -> None:
         rule = "⑤本部からの連絡メモが届くと「連」と表示されるので、ボタンを押します。"
         ctx = context(record(0, rule, "［販売管理⇒関連情報⇒取引先メモ管理］", page=3))
         question = "メインメニューに「本部からの連絡メモがあります」と表示されるが、どのような場合に表示されるのか。"
@@ -20,7 +20,7 @@ class AnswerEnvelopeFromGroundedAnswerTest(unittest.TestCase):
         self.assertEqual(envelope["items"], [])
         self.assertEqual(envelope["gaps"], ["表示条件は資料に記載がありません。"])
 
-    def test_external_data_makes_the_answer_need_environment_data(self):
+    def test_external_data_makes_the_answer_need_environment_data(self) -> None:
         ctx = context(record(0, LIST_TEXT, "売上-(3)年次集計明細作成"))
         eid = ids(ctx)[LIST_TEXT]
         steps = {
@@ -34,7 +34,7 @@ class AnswerEnvelopeFromGroundedAnswerTest(unittest.TestCase):
 
 
 class AnswerEnvelopeBuildTest(unittest.TestCase):
-    def test_fallback_envelope_for_answers_without_grounded_structure(self):
+    def test_fallback_envelope_for_answers_without_grounded_structure(self) -> None:
         self.assertEqual(fallback_envelope(answered=False, insufficient_reason="根拠なし")["outcome"], "insufficient_evidence")
         self.assertEqual(fallback_envelope(answered=True)["outcome"], "answered")
         self.assertEqual(fallback_envelope(answered=True, needs_human_review=True)["outcome"], "conditional")

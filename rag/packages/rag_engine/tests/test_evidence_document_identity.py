@@ -54,7 +54,7 @@ def _first_page(text):
     }
 
 
-def test_same_name_documents_with_different_ids_are_separate_evidence():
+def test_same_name_documents_with_different_ids_are_separate_evidence() -> None:
     """同じ表示名・頁・章節・本文でも、文書 ID が違えば fingerprint・出典・別名を分ける。"""
     left = _record("document-a:group-a", document_id="document-a")
     right = _record("document-b:group-a", document_id="document-b")
@@ -68,7 +68,7 @@ def test_same_name_documents_with_different_ids_are_separate_evidence():
     assert new_evidence_count([right], [left]) == 1
 
 
-def test_same_passage_of_the_same_document_from_two_recipes_is_merged():
+def test_same_passage_of_the_same_document_from_two_recipes_is_merged() -> None:
     """同じ文書（同じ文書 ID）の同じ範囲の本文は、別のレシピの chunk でも 1 つにまとめ、別名に残す。"""
     recipe_a = _record("document-a:recipe-a", document_id="document-a")
     recipe_b = _record("document-a:recipe-b", document_id="document-a")
@@ -80,7 +80,7 @@ def test_same_passage_of_the_same_document_from_two_recipes_is_merged():
     assert new_evidence_count([recipe_b], [recipe_a]) == 0
 
 
-def test_old_and_new_versions_are_not_merged():
+def test_old_and_new_versions_are_not_merged() -> None:
     """旧版と新版（文書 ID と有効開始日が違う）は、同じ名前・本文でもまとめない。"""
     old = _record("document-old:g", document_id="document-old", document={"effective_from": "2020-04-01"})
     new = _record("document-new:g", document_id="document-new", document={"effective_from": "2024-04-01"})
@@ -91,7 +91,7 @@ def test_old_and_new_versions_are_not_merged():
     assert all(len(span["source_aliases"]) == 1 for span in spans)
 
 
-def test_evidence_without_a_certain_document_identity_is_not_merged():
+def test_evidence_without_a_certain_document_identity_is_not_merged() -> None:
     """文書 ID が無く、ファイル名から導いた識別子・表示名しか無い根拠は、同じ本文でもまとめない。"""
     by_name = {"source_document_id": "source-from-name", "identity_source": "local_filename"}
     left = _record("run-a:1", document=by_name)
@@ -106,7 +106,7 @@ def test_evidence_without_a_certain_document_identity_is_not_merged():
     assert len(evidence_spans(QUESTION, [bare_left, bare_left])) == 1
 
 
-def test_explicit_source_document_id_is_a_certain_identity():
+def test_explicit_source_document_id_is_a_certain_identity() -> None:
     """管理側で明示した source_document_id は文書の識別子として使い、同じ文書の同じ本文はまとめる。"""
     explicit = {"source_document_id": "managed-1", "identity_source": "explicit"}
     left = _record("run-a:1", document=explicit)
@@ -116,7 +116,7 @@ def test_explicit_source_document_id_is_a_certain_identity():
     assert len(evidence_spans(QUESTION, [left, right])) == 1
 
 
-def test_document_id_takes_precedence_over_a_shared_source_document_id():
+def test_document_id_takes_precedence_over_a_shared_source_document_id() -> None:
     """ファイル名から導いた source_document_id が同じでも、文書 ID が違えば別の文書。"""
     by_name = {"source_document_id": "source-from-name", "identity_source": "local_filename"}
     left = _record("document-a:g", document_id="document-a", document=by_name)
@@ -127,7 +127,7 @@ def test_document_id_takes_precedence_over_a_shared_source_document_id():
     assert len(evidence_spans(QUESTION, [left, right])) == 2
 
 
-def test_different_sections_of_the_same_document_are_not_merged():
+def test_different_sections_of_the_same_document_are_not_merged() -> None:
     """同じ文書の同じ本文でも、章節が違えば別の根拠にする。"""
     first = _record("document-a:g1", document_id="document-a", section=("章 1",))
     second = _record("document-a:g2", document_id="document-a", section=("章 2",))
@@ -135,7 +135,7 @@ def test_different_sections_of_the_same_document_are_not_merged():
     assert len(evidence_spans(QUESTION, [first, second])) == 2
 
 
-def test_source_span_collapse_requires_the_same_document_identity():
+def test_source_span_collapse_requires_the_same_document_identity() -> None:
     """複数レシピの範囲の統合（要素の ID の重なり）も、文書の識別子が同じときだけ行う。"""
     ids = ["el-1", "el-2"]
     same_a = _record("document-a:recipe-a", document_id="document-a", element_ids=ids)
@@ -149,7 +149,7 @@ def test_source_span_collapse_requires_the_same_document_identity():
     assert [len(members) for _, members in collapse_source_spans([unknown_a, unknown_b])] == [1, 1]
 
 
-def test_each_same_name_document_gets_its_own_first_page_background():
+def test_each_same_name_document_gets_its_own_first_page_background() -> None:
     """文書の背景（1 ページ目）は文書ごとに 1 回。同名の別文書の背景を省いたり混ぜたりしない。"""
     left = _record("document-a:g", document_id="document-a", page=3, document={"first_page_context": _first_page("背景 A の合成の本文。")})
     right = _record(

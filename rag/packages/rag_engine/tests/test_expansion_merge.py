@@ -35,29 +35,29 @@ def _merge(ordered, expansions):
     return [item.name for item in merged]
 
 
-def test_same_chunk_is_not_added_again():
+def test_same_chunk_is_not_added_again() -> None:
     ordered = [_item("a2", "A", 2), _item("b1", "B", 1)]
     assert _merge(ordered, [_item("a2", "A", 2)]) == ["a2", "b1"]
 
 
-def test_same_document_goes_after_the_largest_smaller_chunk():
+def test_same_document_goes_after_the_largest_smaller_chunk() -> None:
     ordered = [_item("a2", "A", 2), _item("b1", "B", 1), _item("a5", "A", 5)]
     assert _merge(ordered, [_item("a3", "A", 3)]) == ["a2", "a3", "b1", "a5"]
     assert _merge(ordered, [_item("a9", "A", 9)]) == ["a2", "b1", "a5", "a9"]
 
 
-def test_same_document_without_smaller_chunk_goes_before_the_smallest():
+def test_same_document_without_smaller_chunk_goes_before_the_smallest() -> None:
     ordered = [_item("b1", "B", 1), _item("a5", "A", 5), _item("a2", "A", 2)]
     assert _merge(ordered, [_item("a1", "A", 1)]) == ["b1", "a5", "a1", "a2"]
 
 
-def test_other_documents_go_last_grouped_by_document_in_chunk_order():
+def test_other_documents_go_last_grouped_by_document_in_chunk_order() -> None:
     ordered = [_item("a2", "A", 2)]
     expansions = [_item("c7", "C", 7), _item("d1", "D", 1), _item("c3", "C", 3)]
     assert _merge(ordered, expansions) == ["a2", "c3", "c7", "d1"]
 
 
-def test_expansion_kinds_cover_reference_and_entity():
+def test_expansion_kinds_cover_reference_and_entity() -> None:
     record = child("x", 1, "本文", "X.txt", "px")
     assert not is_expansion_record(record)
     record.metadata[REFERENCE_EXPANSION_KEY] = {"from_chunk_uid": "run:a"}
@@ -65,7 +65,7 @@ def test_expansion_kinds_cover_reference_and_entity():
     assert expansion_kinds(record) == (REFERENCE_EXPANSION_KEY, ENTITY_EXPANSION_KEY)
 
 
-def test_outline_selection_mark_is_an_expansion_kept_outside_the_window():
+def test_outline_selection_mark_is_an_expansion_kept_outside_the_window() -> None:
     """目次から選んだ章節（#5324）は検索拡張と同じく、top_k・context の枠に数えずに最後の並びへ入る。"""
     record = child("x", 1, "本文", "X.txt", "px")
     record.metadata[OUTLINE_SELECTION_KEY] = {"document_id": "X", "section_id": "s9", "title": "補則"}
@@ -102,7 +102,7 @@ def _parents(bundle):
     return [item.record.id for item in bundle.evidence_tree]
 
 
-def test_bundle_places_expansions_by_document_order_without_counting_them():
+def test_bundle_places_expansions_by_document_order_without_counting_them() -> None:
     a2, b1 = child("a2", 2, "A の 2", "A.txt", "pa2"), child("b1", 1, "B の 1", "B.txt", "pb1")
     a1 = _marked(child("a1", 1, "A の 1", "A.txt", "pa1"))
     a3 = _marked(child("a3", 3, "A の 3", "A.txt", "pa3"), REFERENCE_EXPANSION_KEY)
@@ -118,7 +118,7 @@ def test_bundle_places_expansions_by_document_order_without_counting_them():
     assert added == [EXPANSION_EVIDENCE_REASON] * 3
 
 
-def test_bundle_only_marks_an_expansion_already_in_the_result():
+def test_bundle_only_marks_an_expansion_already_in_the_result() -> None:
     a2 = child("a2", 2, "A の 2", "A.txt", "pa2", 0.9)
     expansion = _marked(child("a2", 2, "A の 2", "A.txt", "pa2"))
     bundle = _bundle([a2], [a2, parent("pa2", 1, "親", "A.txt")], [expansion])
@@ -129,7 +129,7 @@ def test_bundle_only_marks_an_expansion_already_in_the_result():
     assert record.metadata["rerank"]["relevance_score"] == 0.9
 
 
-def test_bundle_only_marks_an_expansion_inside_a_parent_in_the_result():
+def test_bundle_only_marks_an_expansion_inside_a_parent_in_the_result() -> None:
     a2 = child("a2", 2, "A の 2", "A.txt", "pa")
     a3 = _marked(child("a3", 3, "A の 3", "A.txt", "pa"))
     bundle = _bundle([a2], [a2, a3, parent("pa", 1, "A の親", "A.txt")], [a3])
@@ -138,7 +138,7 @@ def test_bundle_only_marks_an_expansion_inside_a_parent_in_the_result():
     assert roles == {"a2": "retrieved_anchor", "a3": "parent_context"}
 
 
-def test_bundle_keeps_expansion_when_its_candidate_fell_outside_top_k():
+def test_bundle_keeps_expansion_when_its_candidate_fell_outside_top_k() -> None:
     ranked = [child(f"a{i}", i, f"A の {i}", "A.txt", f"pa{i}") for i in range(1, 4)]
     expansion = _marked(child("a3", 3, "A の 3", "A.txt", "pa3"))
     parents = [parent(f"pa{i}", i, f"親 {i}", "A.txt") for i in range(1, 4)]
@@ -154,7 +154,7 @@ def _flat(name, seq, source):
     return record
 
 
-def test_bundle_reads_neighbors_of_a_flat_expansion_and_marks_covered_neighbors():
+def test_bundle_reads_neighbors_of_a_flat_expansion_and_marks_covered_neighbors() -> None:
     a1, a2, a3 = (_flat(f"a{i}", i, "A.txt") for i in range(1, 4))
     b1, b2, b3 = (_flat(f"b{i}", i, "B.txt") for i in range(1, 4))
     covered = _marked(_flat("a2", 2, "A.txt"))

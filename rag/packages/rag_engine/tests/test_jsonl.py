@@ -8,7 +8,7 @@ from rag_engine.resources.jsonl import dumps_jsonl
 
 
 class JsonlTests(unittest.TestCase):
-    def test_jsonl_contains_legacy_fields(self):
+    def test_jsonl_contains_legacy_fields(self) -> None:
         page = PageImage(page=1, width=200, height=200, pdf_width=100, pdf_height=100, image_path="page.png")
         record = LayoutRecord(
             id="r1",

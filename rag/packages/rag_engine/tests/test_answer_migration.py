@@ -26,7 +26,7 @@ def legacy_payload():
     }
 
 
-def test_payload_migration_preserves_text_images_children_order_and_usage():
+def test_payload_migration_preserves_text_images_children_order_and_usage() -> None:
     before = legacy_payload()
     snapshot = deepcopy(before)
     result = migrate_answer_payload(before)
@@ -42,7 +42,7 @@ def test_payload_migration_preserves_text_images_children_order_and_usage():
     assert migrate_answer_payload(result) == result
 
 
-def test_payload_migration_rejects_collisions_without_modifying_input():
+def test_payload_migration_rejects_collisions_without_modifying_input() -> None:
     before = {**legacy_payload(), "cited_evidence": []}
     snapshot = deepcopy(before)
     with pytest.raises(ValueError, match="新旧キー"):

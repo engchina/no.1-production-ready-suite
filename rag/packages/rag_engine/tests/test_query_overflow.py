@@ -50,7 +50,7 @@ def test_same_query_different_request_ids_reuses_result_and_budget():
     assert all(row["answerability"] == "unassessed" for row in trace["requests"])
 
 
-def test_shared_budget_and_previously_searched_query_remain_visible():
+def test_shared_budget_and_previously_searched_query_remain_visible() -> None:
     _, trace, budget, used = _run(
         [_target("Q1", "既検索"), _target("Q2", "新検索"), _target("Q3", "未検索")],
         maximum=1,
@@ -89,7 +89,7 @@ def test_protected_overflow_does_not_silently_recombine_conditions():
     assert budget.remaining == 8
 
 
-def test_no_overflow_does_not_run_extra_search():
+def test_no_overflow_does_not_run_extra_search() -> None:
     results, trace, budget, _ = _run([_target("Q1", "対象")], tokenize=lambda text: replace(_tokens(text), truncated_count=0))
     assert not results
     assert trace["triggered"] is False
@@ -215,7 +215,7 @@ def test_answer_flow_does_not_search_multiline_question_again(monkeypatch):
     assert trace["budget"]["used"] == {}
 
 
-def test_failed_queries_are_not_executed_again_for_another_request():
+def test_failed_queries_are_not_executed_again_for_another_request() -> None:
     calls = []
 
     def retrieve(query, top_k):
@@ -228,7 +228,7 @@ def test_failed_queries_are_not_executed_again_for_another_request():
     assert budget.remaining == 7
 
 
-def test_original_query_only_is_not_implicitly_expanded():
+def test_original_query_only_is_not_implicitly_expanded() -> None:
     def tokenize(text):
         raise AssertionError("呼び出さない")
 
@@ -245,14 +245,14 @@ def test_original_query_only_is_not_implicitly_expanded():
     assert trace["skipped"] == "original_query_only"
 
 
-def test_exhausted_evidence_budget_does_not_spend_queries():
+def test_exhausted_evidence_budget_does_not_spend_queries() -> None:
     results, trace, budget, _ = _run([_target("Q1", "新検索")], usage=CoverageUsage(chunks=4))
     assert not results
     assert trace["requests"][0]["status"] == "unsearched_evidence_budget"
     assert budget.remaining == 8
 
 
-def test_alias_expansion_overflow_can_search_the_unexpanded_original_request():
+def test_alias_expansion_overflow_can_search_the_unexpanded_original_request() -> None:
     queries = []
     with patch("rag_engine.retrieval.query_overflow.coverage_targets", return_value=[_target("Q1", "元の要求")]):
         results, trace = search_overflow_requests(

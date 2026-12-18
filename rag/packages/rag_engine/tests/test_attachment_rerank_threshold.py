@@ -56,7 +56,7 @@ def test_low_score_without_the_explicit_attachment_flag_is_still_filtered(flag):
     assert [r.id for r in ranked] == ["a", "b"]
 
 
-def test_attachment_keeps_its_real_score_and_original_candidate_index():
+def test_attachment_keeps_its_real_score_and_original_candidate_index() -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.1)
     records, _ = _candidates()
     ranked = _records_by_rerank_ranks(
@@ -70,7 +70,7 @@ def test_attachment_keeps_its_real_score_and_original_candidate_index():
     assert sum(r.id == "attachment" for r in ranked) == 1
 
 
-def test_long_attachment_is_kept_for_batched_generation():
+def test_long_attachment_is_kept_for_batched_generation() -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.1)
     records, parents = _candidates()
     parents[-1] = replace(parents[-1], text="添付の長い本文" * 100)

@@ -95,17 +95,17 @@ class _FakeDocument:
 
 
 class PdfiumRenderingTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         _FakeDocument.instances.clear()
         self.pdfium = SimpleNamespace(PdfDocument=_FakeDocument)
 
-    def test_get_pdf_page_count_closes_document(self):
+    def test_get_pdf_page_count_closes_document(self) -> None:
         with patch("rag_engine.parsing.rendering._import_pdfium", return_value=self.pdfium):
             self.assertEqual(get_pdf_page_count("sample.pdf"), 2)
 
         self.assertTrue(_FakeDocument.instances[0].closed)
 
-    def test_render_pdf_pages_uses_pdfium_dimensions_and_closes_resources(self):
+    def test_render_pdf_pages_uses_pdfium_dimensions_and_closes_resources(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with patch("rag_engine.parsing.rendering._import_pdfium", return_value=self.pdfium):
                 pages = render_pdf_pages("sample.pdf", [1], tmp, dpi=144)

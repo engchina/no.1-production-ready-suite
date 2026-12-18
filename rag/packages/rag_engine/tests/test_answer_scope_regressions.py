@@ -23,7 +23,7 @@ def checked(text, quote, *, request="Q1", evidence="E1", kind="operation", condi
     )
 
 
-def test_model_plan_does_not_exclude_real_citations():
+def test_model_plan_does_not_exclude_real_citations() -> None:
     correct = CASES["summary"]["evidence"]
     other = CASES["coverage"]["additional_evidence"]
     spans = [
@@ -56,7 +56,7 @@ def test_model_plan_does_not_exclude_real_citations():
     assert not any(x.get("scope_excluded") for x in dropped)
 
 
-def test_request_plan_keeps_related_steps_without_question_word_overlap():
+def test_request_plan_keeps_related_steps_without_question_word_overlap() -> None:
     source = "確定ボタンを押して完了します。"
     spans = [{"evidence_id": "actual-id", "label": "E2", "text": source, "source": "operations.txt"}]
     draft = GroundedDraft.model_validate(
@@ -72,7 +72,7 @@ def test_request_plan_keeps_related_steps_without_question_word_overlap():
     assert not any(row.get("scope_excluded") for row in dropped)
 
 
-def test_retrieval_rank_does_not_reorder_a_documents_heading_and_body():
+def test_retrieval_rank_does_not_reorder_a_documents_heading_and_body() -> None:
     from dataclasses import replace
 
     from test_grounded_answer import context, record
@@ -91,7 +91,7 @@ def test_retrieval_rank_does_not_reorder_a_documents_heading_and_body():
     assert spans[0]["text"] == parts[8]
 
 
-def test_unsectioned_contiguous_chunks_keep_separate_numbered_headings():
+def test_unsectioned_contiguous_chunks_keep_separate_numbered_headings() -> None:
     from dataclasses import replace
 
     from test_grounded_answer import context, record
@@ -116,7 +116,7 @@ def test_unsectioned_contiguous_chunks_keep_separate_numbered_headings():
     assert next(span for span in gap if span["text"] == parts[5])["function"][-1] == ""
 
 
-def test_unrelated_prediction_does_not_override_a_real_citation():
+def test_unrelated_prediction_does_not_override_a_real_citation() -> None:
     quote = "対象を選択します。"
     span = {"evidence_id": "E1", "label": "E1", "text": quote, "source": "source.txt"}
     draft = GroundedDraft.model_validate(

@@ -23,11 +23,11 @@ def _unverified_entry() -> grounded.CheckedItem:
     return grounded.CheckedItem(item, span=dict(SPAN))
 
 
-def test_unverified_published_item_is_shown_as_quote():
+def test_unverified_published_item_is_shown_as_quote() -> None:
     assert grounded._shown_as_quote(_unverified_entry())
 
 
-def test_render_answer_quotes_the_unverified_item_instead_of_the_paraphrase():
+def test_render_answer_quotes_the_unverified_item_instead_of_the_paraphrase() -> None:
     rendered = grounded.render_answer("要約", [_unverified_entry()])
 
     assert QUOTE in rendered.text

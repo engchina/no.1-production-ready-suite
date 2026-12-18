@@ -18,7 +18,7 @@ from tests.test_section_expansion import (
 )
 
 
-def test_every_retrieved_owner_is_read_instead_of_only_the_first_two():
+def test_every_retrieved_owner_is_read_instead_of_only_the_first_two() -> None:
     stub = SectionStub()
     result = _expand(_seed_context("c31a", "c32a", "c4a"), _settings(), stub)
     assert stub.read_calls == ["s3-1", "s3-2", "s4"]
@@ -43,7 +43,7 @@ def test_partial_reads_cannot_be_overruled_by_an_optimistic_grader(mode):
     assert result.unread
 
 
-def test_minimum_scope_requires_every_owner_even_if_the_other_one_was_read():
+def test_minimum_scope_requires_every_owner_even_if_the_other_one_was_read() -> None:
     stub = SectionStub()
     original = stub.chunks
     stub.chunks = lambda **kw: sections.SectionRead([], complete=False) if kw["section_id"] == "s4" else original(**kw)
@@ -53,7 +53,7 @@ def test_minimum_scope_requires_every_owner_even_if_the_other_one_was_read():
     assert "c31b" in _child_ids(result.context)
 
 
-def test_standard_completion_has_no_sufficiency_grader_and_stops_at_owner():
+def test_standard_completion_has_no_sufficiency_grader_and_stops_at_owner() -> None:
     stub = SectionStub()
     result = sections.expand_sections(
         "操作方法",
@@ -67,7 +67,7 @@ def test_standard_completion_has_no_sufficiency_grader_and_stops_at_owner():
     assert result.trace["minimum_scope_complete"]
 
 
-def test_shared_reader_completes_new_owners_without_rereading_old_ones():
+def test_shared_reader_completes_new_owners_without_rereading_old_ones() -> None:
     stub = SectionStub()
     reader = sections.SectionReader(stub.chunks, set())
     first = _expand(_seed_context("c31a"), _settings(), stub, reader=reader)
@@ -79,7 +79,7 @@ def test_shared_reader_completes_new_owners_without_rereading_old_ones():
     assert len(ids) == len(set(ids))
 
 
-def test_same_uid_with_only_an_excerpt_is_replaced_by_full_original():
+def test_same_uid_with_only_an_excerpt_is_replaced_by_full_original() -> None:
     stub = SectionStub()
     context = _seed_context("c31a", "c31b")
     short = replace(context.records[1], text="本文", body_text="本文")
@@ -95,7 +95,7 @@ def test_same_uid_with_only_an_excerpt_is_replaced_by_full_original():
     assert len(records[short.chunk_uid].text) > len(short.text)
 
 
-def test_generation_budget_does_not_exceed_limit_when_initial_context_is_too_big():
+def test_generation_budget_does_not_exceed_limit_when_initial_context_is_too_big() -> None:
     from rag_engine.generation.answering import _section_evidence_budget
 
     context = _seed_context("c31a", "c31b")
@@ -103,7 +103,7 @@ def test_generation_budget_does_not_exceed_limit_when_initial_context_is_too_big
     assert _section_evidence_budget(context, _settings(answer_max_input_tokens=400), result) <= 200
 
 
-def test_full_replacement_keeps_new_children_and_original_anchor_roles():
+def test_full_replacement_keeps_new_children_and_original_anchor_roles() -> None:
     from rag_engine.generation.answer_records import _stored_chunk_answer_record
     from rag_engine.retrieval.context_builder import ContextChildEvidence
     from tests.test_section_expansion import _child
@@ -119,7 +119,7 @@ def test_full_replacement_keeps_new_children_and_original_anchor_roles():
     assert merged.evidence_tree[0].children[0].role == "retrieved_anchor"
 
 
-def test_new_search_results_share_the_time_limit():
+def test_new_search_results_share_the_time_limit() -> None:
     stub = SectionStub()
     reader = sections.SectionReader(stub.chunks, set())
     settings = _settings(answer_max_input_tokens=2000)
@@ -132,7 +132,7 @@ def test_new_search_results_share_the_time_limit():
     assert second.stop_reason == sections.STOP_TIME_LIMIT
 
 
-def test_section_without_stored_parent_keeps_every_chunk_text_as_evidence():
+def test_section_without_stored_parent_keeps_every_chunk_text_as_evidence() -> None:
     """親の record を読めない章節は、先頭の chunk の本文だけで章節を代表させない（#5810）。"""
     from tests.test_section_expansion import _child
 
@@ -147,7 +147,7 @@ def test_section_without_stored_parent_keeps_every_chunk_text_as_evidence():
     assert all(f"本文{chunk}" in texts for chunk in members)
 
 
-def test_anchor_inside_a_section_without_stored_parent_keeps_its_text_after_consolidation():
+def test_anchor_inside_a_section_without_stored_parent_keeps_its_text_after_consolidation() -> None:
     """当たった chunk が章節の先頭でなくても、章節の拡張とまとめの後に本文が根拠に残る（#5810）。"""
     from rag_engine.retrieval.context_fill import consolidate_evidence_tree
     from tests.test_section_expansion import _child

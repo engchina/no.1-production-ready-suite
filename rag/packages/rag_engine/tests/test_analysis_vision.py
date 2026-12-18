@@ -14,7 +14,7 @@ from rag_engine.parsing.picture_descriptions import VisionDescriptionStats
 
 
 class AnalysisVisionTests(unittest.TestCase):
-    def test_docling_vision_stats_are_reported_without_changing_record_count(self):
+    def test_docling_vision_stats_are_reported_without_changing_record_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.pdf"
@@ -46,7 +46,7 @@ class AnalysisVisionTests(unittest.TestCase):
             self.assertIn("失敗 1", run.statuses[0].message)
             self.assertTrue(describe.called)
 
-    def test_disabled_docling_vision_does_not_call_enrichment(self):
+    def test_disabled_docling_vision_does_not_call_enrichment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.pdf"

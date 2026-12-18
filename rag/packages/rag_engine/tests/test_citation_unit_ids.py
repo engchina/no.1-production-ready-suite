@@ -23,7 +23,7 @@ def snapshot(**updates):
     return EvidenceUnitSnapshot.create(span, [(0, 3), (4, 7), (8, 11)], "synthetic-units-v1")
 
 
-def test_display_order_does_not_change_unit_identity():
+def test_display_order_does_not_change_unit_identity() -> None:
     first = snapshot()
     second = snapshot(evidence_id="E99", label="E99")
     assert first.snapshot_id == second.snapshot_id
@@ -46,7 +46,7 @@ def test_content_location_and_source_versions_change_identity(updates):
     assert set(snapshot().unit_ids).isdisjoint(snapshot(**updates).unit_ids)
 
 
-def test_schema_has_only_units_that_were_sent_and_rejects_free_ranges():
+def test_schema_has_only_units_that_were_sent_and_rejects_free_ranges() -> None:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     model = catalog.selection_model()
@@ -62,7 +62,7 @@ def test_schema_has_only_units_that_were_sent_and_rejects_free_ranges():
     assert "line_end" not in model.model_json_schema()["properties"]
 
 
-def test_non_adjacent_selection_does_not_invent_middle_text():
+def test_non_adjacent_selection_does_not_invent_middle_text() -> None:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     selected = catalog.bind([original.unit_labels[2], original.unit_labels[0], original.unit_labels[0]])
@@ -72,7 +72,7 @@ def test_non_adjacent_selection_does_not_invent_middle_text():
     assert len(adjacent) == 1 and adjacent[0].text == "単位A\n単位B"
 
 
-def test_snapshot_is_independent_of_later_mutation_and_relabel():
+def test_snapshot_is_independent_of_later_mutation_and_relabel() -> None:
     source = snapshot().span()
     copy = deepcopy(source)
     original = EvidenceUnitSnapshot.create(source, [(0, 3)], "synthetic")
@@ -82,14 +82,14 @@ def test_snapshot_is_independent_of_later_mutation_and_relabel():
     assert SentUnitCatalog([original]).bind(original.unit_labels)[0].text == "単位A"
 
 
-def test_foreign_or_missing_unit_is_not_repaired_by_guessing():
+def test_foreign_or_missing_unit_is_not_repaired_by_guessing() -> None:
     catalog = SentUnitCatalog([snapshot()])
     for ids in ([], ["unknown"], [snapshot(label="E2").unit_labels[0]]):
         with pytest.raises(ValueError):
             catalog.bind(ids)
 
 
-def test_generation_contract_has_no_free_source_or_range():
+def test_generation_contract_has_no_free_source_or_range() -> None:
     from rag_engine.generation.citation_unit_ids import unit_generation_model
     from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
 
@@ -114,7 +114,7 @@ def test_generation_contract_has_no_free_source_or_range():
         model.model_validate(data)
 
 
-def test_generation_binding_keeps_original_source_after_new_display_labels():
+def test_generation_binding_keeps_original_source_after_new_display_labels() -> None:
     from test_citation_view_snapshots import span
 
     from rag_engine.generation import grounded
@@ -146,7 +146,7 @@ def test_generation_binding_keeps_original_source_after_new_display_labels():
     assert proof["sent_view_status"] == "matched"
 
 
-def test_batch_unit_rejection_feedback_does_not_store_unknown_value():
+def test_batch_unit_rejection_feedback_does_not_store_unknown_value() -> None:
     import json
 
     import pytest
@@ -168,7 +168,7 @@ def test_batch_unit_rejection_feedback_does_not_store_unknown_value():
     assert "end_line" not in feedback
 
 
-def test_empty_sent_catalog_cannot_return_any_citation_or_link_range():
+def test_empty_sent_catalog_cannot_return_any_citation_or_link_range() -> None:
     from rag_engine.generation.citation_unit_ids import unit_generation_model
     from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
 
@@ -185,7 +185,7 @@ def test_empty_sent_catalog_cannot_return_any_citation_or_link_range():
     assert "line_end" not in str(model.model_json_schema())
 
 
-def test_catalog_uses_presented_snapshot_after_input_dictionary_mutation():
+def test_catalog_uses_presented_snapshot_after_input_dictionary_mutation() -> None:
     from test_citation_view_snapshots import span
 
     from rag_engine.generation import grounded
@@ -222,7 +222,7 @@ def test_repair_prompt_decodes_each_snapshot_once(monkeypatch):
     assert "単位A" in record["text"] and "単位C" in record["text"]
 
 
-def test_annotation_does_not_replace_number_like_content_inside_a_unit():
+def test_annotation_does_not_replace_number_like_content_inside_a_unit() -> None:
     from rag_engine.generation import grounded
 
     text = "原文の最初。\n2| 原文内の番号。\n次の単位。"

@@ -49,7 +49,7 @@ def recording_reader(calls):
     return read
 
 
-def test_within_limit_passes_every_source_in_relevance_order_without_reading():
+def test_within_limit_passes_every_source_in_relevance_order_without_reading() -> None:
     low = span(0, "低い順位の原文。")
     high = span(1, "高い順位の原文。")
     selected, _, diagnostic = select([low, high, dict(high)], source_scores={"s0": 0.2, "s1": 0.9})
@@ -61,7 +61,7 @@ def test_within_limit_passes_every_source_in_relevance_order_without_reading():
     assert "reduction" not in diagnostic
 
 
-def test_over_limit_reads_every_source_without_excluding_any():
+def test_over_limit_reads_every_source_without_excluding_any() -> None:
     texts = [f"合成の根拠{index}。" + "補足の文。" * 80 for index in range(4)]
     calls: list[list[str]] = []
     _, _, diagnostic = select([span(index, text) for index, text in enumerate(texts)], read=recording_reader(calls))
@@ -75,7 +75,7 @@ def test_over_limit_reads_every_source_without_excluding_any():
     assert all(text in read_texts for text in texts)
 
 
-def test_over_limit_splits_a_single_long_source_and_reads_all_of_it():
+def test_over_limit_splits_a_single_long_source_and_reads_all_of_it() -> None:
     original = span(0, "合成の原文です。" * 300, start=120)
     calls: list[list[str]] = []
     _, _, diagnostic = select([original], chars=1000, read=recording_reader(calls))
@@ -83,7 +83,7 @@ def test_over_limit_splits_a_single_long_source_and_reads_all_of_it():
     assert "".join(text for call in calls for text in call) == original["text"]
 
 
-def test_model_token_budget_is_checked_alongside_character_budget():
+def test_model_token_budget_is_checked_alongside_character_budget() -> None:
     calls: list[list[str]] = []
     # 9,000 字は文字予算に入るが、上限 10,000 tokens の 3/4 を超える（1 文字 = 1 token。#5813）。
     _, _, diagnostic = select([span(0, "合成の本文。" * 1500)], chars=100000, tokens=10_000, read=recording_reader(calls))
@@ -93,13 +93,13 @@ def test_model_token_budget_is_checked_alongside_character_budget():
     assert diagnostic["complete_input_estimated_tokens"] <= diagnostic["complete_input_limit_tokens"]
 
 
-def test_fixed_input_that_cannot_fit_is_a_technical_failure():
+def test_fixed_input_that_cannot_fit_is_a_technical_failure() -> None:
     with pytest.raises(GenerationInputBudgetExceeded) as error:
         select([span(0, "合成の本文。")], tokens=1)
     assert error.value.diagnostic["reason"] == "fixed_input_exceeds_limit"
 
 
-def test_over_limit_reads_expansion_evidence_first_and_keeps_it_in_the_final_input():
+def test_over_limit_reads_expansion_evidence_first_and_keeps_it_in_the_final_input() -> None:
     """#5162・#5098: 印の付いた根拠は最初の組で読み、読取が選ばなくても最終生成の入力に残す。並びは関連度の順。"""
     spans = [span(index, f"合成の根拠{index}。" + "補足の文。" * 80) for index in range(4)]
     scores = {"s0": 0.9, "s1": 0.5, "s2": 0.4}  # s3 は点数の無い検索拡張の根拠
@@ -141,7 +141,7 @@ def document_span(index, document, text, *, first=False):
     return {**value, "document_first_chunk": True} if first else value
 
 
-def test_first_chunks_join_one_generation_and_are_not_repeated_when_evidence_has_them():
+def test_first_chunks_join_one_generation_and_are_not_repeated_when_evidence_has_them() -> None:
     """#5240: 先頭の chunk は主の根拠と一緒に渡す。同じ原文を含む別の chunk にも先頭を足す。"""
     spans = [
         document_span(0, "a", "主の根拠A。"),
@@ -157,7 +157,7 @@ def test_first_chunks_join_one_generation_and_are_not_repeated_when_evidence_has
     assert diagnostic["duplicate_span_count"] == 0
 
 
-def test_every_batch_and_the_final_input_carry_the_first_chunk_of_their_documents():
+def test_every_batch_and_the_final_input_carry_the_first_chunk_of_their_documents() -> None:
     """#5240: 予算を超えたら分割読取にし、各組と最終生成に、その組の文書の先頭の chunk を必ず入れる（外さない）。"""
     main = [document_span(index, f"d{index}", f"合成の根拠{index}。" + "補足の文。" * 80) for index in range(3)]
     first = {f"d{index}": document_span(10 + index, f"d{index}", f"合成の文書{index}の前提。", first=True) for index in range(3)}
@@ -229,7 +229,7 @@ def related_inputs(*, related=True):
 RELATED_SCORES = {"s0": 0.9, "s1": 0.5, "s2": 0.4, "s3": 0.3}
 
 
-def test_wiki_related_evidence_is_read_in_one_batch_and_kept_together_across_the_budget_boundary():
+def test_wiki_related_evidence_is_read_in_one_batch_and_kept_together_across_the_budget_boundary() -> None:
     """#5512: Wiki の関係で結ばれた根拠は、点数で予算の境界をまたぐ並びでも同じ組で読み、補う順でもまとめて残す。"""
     spans = related_inputs()
     calls: list[list[str]] = []
@@ -247,7 +247,7 @@ def test_wiki_related_evidence_is_read_in_one_batch_and_kept_together_across_the
     assert [value["source_id"] for value in unrelated] == ["s0", "s1"]
 
 
-def test_unrelated_documents_keep_their_order_and_a_related_unit_takes_its_first_position():
+def test_unrelated_documents_keep_their_order_and_a_related_unit_takes_its_first_position() -> None:
     """#5512: 関係の無い文書の並びは変えない。単位は最も前の文書の位置に置き、単位の中は与えた順。"""
     from rag_engine.generation.document_inputs import related_documents
 
@@ -258,7 +258,7 @@ def test_unrelated_documents_keep_their_order_and_a_related_unit_takes_its_first
     assert related_documents(plain) == [[document] for document in plain]
 
 
-def test_a_relation_whose_place_matches_several_documents_links_nothing():
+def test_a_relation_whose_place_matches_several_documents_links_nothing() -> None:
     """#5512: 文書名と章節が同じ根拠が別の文書（別の版など）にもあれば、どちらとも結ばない。子の出典情報でも相手を特定する。"""
     from rag_engine.generation.document_inputs import related_spans
 

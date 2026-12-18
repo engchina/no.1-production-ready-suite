@@ -24,7 +24,7 @@ def span(label: str, text: str) -> dict[str, Any]:
     }
 
 
-def test_each_block_closes_with_its_own_label_right_after_the_body():
+def test_each_block_closes_with_its_own_label_right_after_the_body() -> None:
     spans = [span("E1", FIRST), span("E2", SECOND)]
     packet = grounded.format_functions(spans)
     for evidence in spans:
@@ -39,7 +39,7 @@ def test_each_block_closes_with_its_own_label_right_after_the_body():
     assert packet.index("[/E1]") < packet.index("[E2] ")
 
 
-def test_the_end_line_does_not_change_units_or_extracted_quotes():
+def test_the_end_line_does_not_change_units_or_extracted_quotes() -> None:
     evidence = span("E2", SECOND)
     grounded.format_functions([evidence])  # 生成の表示（今の契約）を記録し、取り出しも同じ単位で読む。
     view = grounded._citation_view(evidence)

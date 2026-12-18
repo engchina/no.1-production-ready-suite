@@ -13,14 +13,14 @@ from rag_engine.knowledge.classification import (
 )
 
 
-def test_path_only_infers_topic_not_external_parent_categories():
+def test_path_only_infers_topic_not_external_parent_categories() -> None:
     value = infer_classification_from_path("share/10_分類A/20_分類B/Ver3.0/6_項目A_41.pdf")
     assert value.large_category == value.middle_category == ""
     assert value.small_category == "項目A"
     assert value.source == "path_default"
 
 
-def test_manual_and_stored_classifications_keep_names_without_taxonomy_aliases():
+def test_manual_and_stored_classifications_keep_names_without_taxonomy_aliases() -> None:
     value = classification_from_selection(
         source_path="share/10_分類A/項目A.pdf", large_category="分類A", middle_category="分類B", small_category="分類C"
     )
@@ -33,21 +33,21 @@ def test_manual_and_stored_classifications_keep_names_without_taxonomy_aliases()
     assert filtered.to_metadata() == {"large_category": "分類A", "middle_category": "分類B"}
 
 
-def test_saved_numbered_names_are_not_rewritten():
+def test_saved_numbered_names_are_not_rewritten() -> None:
     value = classification_from_metadata({"large_category": "10_分類A", "middle_category": "20_分類B", "small_category": "未分類"})
     assert value.large_category == "10_分類A"
     assert value.middle_category == "20_分類B"
     assert value.small_category == ""
 
 
-def test_optional_blank_and_unknown_values():
+def test_optional_blank_and_unknown_values() -> None:
     assert not classification_filter_from_values(large_category="未分類").active
     value = infer_classification_from_path("/var/manual.pdf", source_root="/var/share")
     assert value.large_category == value.middle_category == ""
     assert value.small_category == "manual"
 
 
-def test_nested_normalization_keeps_saved_categories_and_is_idempotent():
+def test_nested_normalization_keeps_saved_categories_and_is_idempotent() -> None:
     payload = {
         "classification": {"large_category": "分類A", "middle_category": "分類B", "small_category": "未分類"},
         "chunks": [{"metadata": {"classification": {"large_category": "10_分類C", "middle_category": "20_分類D"}}}],

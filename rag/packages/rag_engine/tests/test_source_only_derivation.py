@@ -195,7 +195,7 @@ def _single_unit_case(question_type: list[str]):
     return value, catalog
 
 
-def test_question_type_is_a_closed_vocabulary():
+def test_question_type_is_a_closed_vocabulary() -> None:
     value, _catalog = _single_unit_case(["fact"])
     raw = value.model_dump(exclude_unset=True)
     raw["question_type"] = ["price_calculation"]

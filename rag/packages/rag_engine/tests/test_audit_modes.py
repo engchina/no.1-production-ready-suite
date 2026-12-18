@@ -46,7 +46,7 @@ def _gap_only():
     return draft(item("", "区分が分からないため上限を答えられません。", "", kind="gap", request_id="Q1"), summary="")
 
 
-def test_refusal_without_assumption_is_not_redrafted_in_none_mode():
+def test_refusal_without_assumption_is_not_redrafted_in_none_mode() -> None:
     model = FakeModel([_gap_only()], [])
 
     result, _ = _assume_run(model, assume=False)
@@ -55,7 +55,7 @@ def test_refusal_without_assumption_is_not_redrafted_in_none_mode():
     assert result.envelope["outcome"] == "insufficient_evidence"
 
 
-def test_assumed_answer_with_cited_evidence_is_not_redrafted():
+def test_assumed_answer_with_cited_evidence_is_not_redrafted() -> None:
     ctx = context(record(0, _ROW_A, "区分A"), record(1, _ROW_B, "区分B"))
     eid = ids(ctx, _ASSUME_QUESTION)
     model = FakeModel([draft(item(eid[_ROW_A], _ROW_A, _ROW_A, applies="conditional", condition="区分A", request_id="Q1"))], [])

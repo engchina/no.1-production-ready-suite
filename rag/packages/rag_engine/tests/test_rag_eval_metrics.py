@@ -7,7 +7,7 @@ def _retriever(mapping):
     return lambda case: mapping[case.case_id]
 
 
-def test_mrr_and_hit_at_k_use_the_first_rank_of_an_expected_hit():
+def test_mrr_and_hit_at_k_use_the_first_rank_of_an_expected_hit() -> None:
     cases = [
         RagEvalCase(case_id="a", question="q", expected_child_ids=("c2",)),  # 2 位で命中 → 1/2
         RagEvalCase(case_id="b", question="q", expected_parent_ids=("p9",)),  # 命中なし → 0
@@ -28,7 +28,7 @@ def test_mrr_and_hit_at_k_use_the_first_rank_of_an_expected_hit():
     assert "mrr=0.500" in text and "hit@k=1:33.3%" in text
 
 
-def test_metrics_are_zero_when_no_case_has_ranked_expectations():
+def test_metrics_are_zero_when_no_case_has_ranked_expectations() -> None:
     cases = [RagEvalCase(case_id="a", question="q", expected_terms=("語",))]
     summary = evaluate_rag_cases(cases, _retriever({"a": RagEvalRetrieval(text="")}))
     assert summary["mrr"] == 0.0 and summary["hit_at_k"]["1"] == 0.0

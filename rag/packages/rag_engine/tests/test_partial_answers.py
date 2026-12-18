@@ -66,7 +66,7 @@ def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call():
     assert result.checked[0].item.quote == chosen[0]["text"]
 
 
-def test_minimum_group_fails_before_reading():
+def test_minimum_group_fails_before_reading() -> None:
     scope = {"document_scope": ["合成文書", "版1"]}
     with pytest.raises(GenerationInputBudgetExceeded) as error:
         prepare_batched_evidence(
@@ -102,7 +102,7 @@ def test_multiple_summary_levels_preserve_all_citations():
     assert all(ref in block_text for claim in claims for ref in claim.references)
 
 
-def test_file_without_a_versioned_head_is_reported_without_calling_the_model():
+def test_file_without_a_versioned_head_is_reported_without_calling_the_model() -> None:
     from test_generation_document_background import deps, record
 
     from rag_engine.dependencies import bind_dependencies

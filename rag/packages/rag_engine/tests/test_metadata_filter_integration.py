@@ -14,7 +14,7 @@ from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter as Inq
 class MetadataFilterIntegrationTests(unittest.TestCase):
     """機密データを読み出さず、合成 JSON を DUAL 上で比較する。"""
 
-    def test_sql_matches_business_values_with_unicode_and_escaped_literals(self):
+    def test_sql_matches_business_values_with_unicode_and_escaped_literals(self) -> None:
         import oracledb
 
         cases = [

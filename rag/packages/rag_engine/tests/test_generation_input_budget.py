@@ -14,7 +14,7 @@ def settings(**overrides):
     return replace(base, llm_providers=providers, **overrides)
 
 
-def test_final_repair_input_checks_immutable_draft_and_feedback_too():
+def test_final_repair_input_checks_immutable_draft_and_feedback_too() -> None:
     config = settings(answer_max_input_tokens=400)
     ensure_model_input(config, "指示", "本文", {"type": "object"})
     with pytest.raises(GenerationInputBudgetExceeded) as raised:
@@ -22,7 +22,7 @@ def test_final_repair_input_checks_immutable_draft_and_feedback_too():
     assert raised.value.diagnostic["reason"] == "final_model_input_exceeds_limit"
 
 
-def test_synthesis_does_not_send_fixed_input_that_cannot_fit():
+def test_synthesis_does_not_send_fixed_input_that_cannot_fit() -> None:
     from test_grounded_answer import context, record
 
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -42,7 +42,7 @@ def test_synthesis_does_not_send_fixed_input_that_cannot_fit():
     assert trace["generation_failure"]["error"] == "GenerationInputBudgetExceeded"
 
 
-def test_budget_notice_is_required_in_saved_language_pack():
+def test_budget_notice_is_required_in_saved_language_pack() -> None:
     import pytest
     from rag_parser_core.language import LanguagePackError, build_pack, builtin_pack
 
@@ -54,7 +54,7 @@ def test_budget_notice_is_required_in_saved_language_pack():
     assert "answer_evidence_budget_limited" not in saved["answer_labels"]
 
 
-def test_large_capacity_keeps_input_room_for_online_generation():
+def test_large_capacity_keeps_input_room_for_online_generation() -> None:
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, max_output_tokens=500_000) for key, value in base.llm_providers.items()}
     config = replace(base, llm_providers=providers, answer_max_input_tokens=500_000, online_max_output_tokens=16_384)
@@ -67,7 +67,7 @@ def test_large_capacity_keeps_input_room_for_online_generation():
     assert model_input_measurement(settings(answer_max_input_tokens=400), "指示", "本文", {})["output_reserved_tokens"] == 100
 
 
-def test_planning_includes_final_language_contract_and_sdk_wrappers():
+def test_planning_includes_final_language_contract_and_sdk_wrappers() -> None:
     from pr_backend_core.generation_input import complete_input_measurement
 
     from rag_engine.adapters.oci import _response_wire_request
@@ -100,7 +100,7 @@ def test_planning_includes_final_language_contract_and_sdk_wrappers():
     )
 
 
-def test_japanese_body_counts_characters_against_the_registered_limit():
+def test_japanese_body_counts_characters_against_the_registered_limit() -> None:
     """日本語の本文は 1 文字 1 token で数え、登録モデルの上限をそのまま使う（#5813）。"""
     fits = model_input_measurement(settings(answer_max_input_tokens=200_000), "指示", "合成本文。" * 14_000, {"type": "object"})
     # 70,000 文字（UTF-8 では 210,000 バイト）は上限 200,000 の 3/4 に収まる。

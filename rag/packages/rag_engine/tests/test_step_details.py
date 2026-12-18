@@ -77,7 +77,7 @@ class StandardFlowStepDetailsTest(unittest.TestCase):
                 **options,
             )
 
-    def test_every_step_records_bounded_details(self):
+    def test_every_step_records_bounded_details(self) -> None:
         result = self.run_flow()
         self.assertTrue(result.execution_steps)
         for step in result.execution_steps:
@@ -88,7 +88,7 @@ class StandardFlowStepDetailsTest(unittest.TestCase):
                 self.assertLessEqual(len(details.get("fields", [])), 16)
                 self.assertLessEqual(len(details.get("lines", [])), 21)
 
-    def test_question_and_preparation_steps(self):
+    def test_question_and_preparation_steps(self) -> None:
         steps = _by_name(self.run_flow())
         self.assertNotIn("質問の理解", steps)
         self.assertIn("結果", _fields(steps["用語・同義語による検索文の追加"]))
@@ -105,13 +105,13 @@ class StandardFlowStepDetailsTest(unittest.TestCase):
         self.assertTrue(any(line.startswith("ベクトル検索の文: [原質問]") for line in _lines(queries)))
         self.assertTrue(any(line.startswith("全文検索の文: [") for line in _lines(queries)))
 
-    def test_classification_filter_is_shown_on_search_step_only_when_set(self):
+    def test_classification_filter_is_shown_on_search_step_only_when_set(self) -> None:
         """分類フィルタを指定したときだけ、文書検索の工程に示す（#3495）。"""
         steps = _by_name(self.run_flow(classification_filter=ClassificationFilter(large_category="分類 A")))
         self.assertNotIn("検索の準備確認", steps)
         self.assertEqual(_fields(steps["文書検索"])["分類フィルタ"], "大分類=分類 A")
 
-    def test_search_and_rerank_steps_show_routes_scores_and_top_documents(self):
+    def test_search_and_rerank_steps_show_routes_scores_and_top_documents(self) -> None:
         steps = _by_name(self.run_flow())
         search = _fields(steps["文書検索"])
         # 主検索は 1 回で、全文検索の文の出どころを示す（#5159）。
@@ -128,7 +128,7 @@ class StandardFlowStepDetailsTest(unittest.TestCase):
         self.assertIn("1. 0.940 manual.pdf › 第 1 章 総則 › 1.2 申請の期限（p.1）", _lines(rerank))
         self.assertFalse(any("本文" in line for line in _lines(rerank)))
 
-    def test_hidden_steps_still_explain_why_nothing_happened(self):
+    def test_hidden_steps_still_explain_why_nothing_happened(self) -> None:
         steps = _by_name(self.run_flow())
         # 生成前に語の一致で根拠の充足を判定した工程は表示しない。
         self.assertNotIn("要求ごとの根拠の確認", steps)
@@ -139,7 +139,7 @@ class StandardFlowStepDetailsTest(unittest.TestCase):
 
 
 class StepDetailsHelpersTest(unittest.TestCase):
-    def test_record_label_uses_names_and_pages_only(self):
+    def test_record_label_uses_names_and_pages_only(self) -> None:
         record = AnswerRecord(
             id="r1",
             engine="docling",

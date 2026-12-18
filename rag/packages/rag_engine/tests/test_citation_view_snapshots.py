@@ -136,7 +136,7 @@ def test_evidence_text_lower_bound_stops_once_the_limit_is_exceeded(monkeypatch)
     assert len(calls) == 1
 
 
-def test_tagged_spans_do_not_copy_the_text_of_other_spans():
+def test_tagged_spans_do_not_copy_the_text_of_other_spans() -> None:
     """根拠の写しに他の根拠の本文を複製しない。引用の記録が根拠の数の 2 乗で増えない（#4967）。"""
     values = grounded.tag_spans([span(index, f"合成の本文{index}。" * 20) for index in range(20)])
     for value in values:

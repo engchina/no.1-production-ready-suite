@@ -13,7 +13,7 @@ from rag_engine.knowledge.answer_feedback import (
 
 
 class AnswerFeedbackTests(unittest.TestCase):
-    def test_create_and_append_answer_feedback_record_with_trace_summary(self):
+    def test_create_and_append_answer_feedback_record_with_trace_summary(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             answers_dir = output_dir / "run123" / "answers"
@@ -64,7 +64,7 @@ class AnswerFeedbackTests(unittest.TestCase):
         self.assertEqual(saved["answer_trace"]["retrieval_query_plan"], {"text": ["Q?"]})
         self.assertEqual(saved["corrected_answer"], "Corrected A.")
 
-    def test_rejects_missing_answer_payload(self):
+    def test_rejects_missing_answer_payload(self) -> None:
         with TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             create_answer_feedback_record(
                 output_dir=tmp,
@@ -73,13 +73,13 @@ class AnswerFeedbackTests(unittest.TestCase):
                 feedback_type="incorrect_answer",
             )
 
-    def test_feedback_ids_are_unique_within_the_same_second(self):
+    def test_feedback_ids_are_unique_within_the_same_second(self) -> None:
         from rag_engine.knowledge.answer_feedback import _create_feedback_id
 
         ids = {_create_feedback_id(run_id="r", answer_id="a", feedback_type="correct", created_at="2026-01-01T00:00:00Z") for _ in range(5)}
         self.assertEqual(len(ids), 5)
 
-    def test_rejects_invalid_path_parts_and_feedback_types(self):
+    def test_rejects_invalid_path_parts_and_feedback_types(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             answers_dir = output_dir / "run123" / "answers"

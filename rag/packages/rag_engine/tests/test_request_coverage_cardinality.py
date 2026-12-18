@@ -56,7 +56,7 @@ def coverage_schema(model: Any) -> dict[str, Any]:
     return {"field": field, "request_id": item["properties"]["request_id"]}
 
 
-def test_generation_schema_has_no_plan():
+def test_generation_schema_has_no_plan() -> None:
     units, _ = catalog()
     assert generation_request_ids(QUESTION) == ("Q1",)
     assert "request_coverage" not in generation_output_model(QUESTION, unit_catalog=units).model_json_schema()["properties"]
@@ -77,14 +77,14 @@ def test_generation_derives_one_plan_per_request_whatever_plan_rows_the_model_re
     assert [(scope.evidence_id, scope.relation) for scope in canonical.request_coverage[0].evidence_scope] == [("E1", "direct")]
 
 
-def test_several_requests_take_one_plan_each_even_without_basis():
+def test_several_requests_take_one_plan_each_even_without_basis() -> None:
     units, snapshot = catalog()
     model = answer_parts_model(generation_draft_wire_model(), units, request_ids=("Q1", "Q2"))
     canonical = canonical_generation_draft(model.model_validate(draft([], snapshot)), unit_catalog=units)
     assert [(entry.request_id, entry.evidence_ids) for entry in canonical.request_coverage] == [("Q1", ["E1"]), ("Q2", [])]
 
 
-def test_generation_call_sends_no_plan_schema():
+def test_generation_call_sends_no_plan_schema() -> None:
     """実際の生成の呼び出しに渡す schema にも計画は無い。"""
     captured: list[Any] = []
 

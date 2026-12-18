@@ -31,7 +31,7 @@ def item(evidence_id, lines="", quote=""):
     )
 
 
-def test_short_lines_are_merged_and_long_lines_split_at_sentences():
+def test_short_lines_are_merged_and_long_lines_split_at_sentences() -> None:
     units = grounded.citation_units("あ\nい\n\n" + "う。" * 100, contract_version="explicit_units_v4")
     texts = ["あ\nい\n\n" + "う。" * 100][0]
     assert all(end - start <= grounded.CITE_UNIT_MAX_CHARS for start, end in units)
@@ -39,14 +39,14 @@ def test_short_lines_are_merged_and_long_lines_split_at_sentences():
     assert "".join(texts[start:end] for start, end in units).replace("\n", "") == texts.replace("\n", "")
 
 
-def test_only_long_evidence_is_numbered():
+def test_only_long_evidence_is_numbered() -> None:
     assert grounded.numbered_text(SHORT) == SHORT
     numbered = grounded.numbered_text(LONG)
     assert numbered.startswith("1| 一覧画面を開きます。")
     assert len(grounded.citation_units(LONG)) == numbered.count("| ")
 
 
-def test_line_range_becomes_the_exact_original_quote():
+def test_line_range_becomes_the_exact_original_quote() -> None:
     cited, error = grounded.cited_quote(item("E1", "2-3"), spans())
     units = grounded.citation_units(LONG)
     assert error == ""
@@ -54,12 +54,12 @@ def test_line_range_becomes_the_exact_original_quote():
     assert cited.quote in LONG
 
 
-def test_short_evidence_without_lines_quotes_the_whole_text():
+def test_short_evidence_without_lines_quotes_the_whole_text() -> None:
     cited, error = grounded.cited_quote(item("E2"), spans())
     assert (cited.quote, error) == (SHORT, "")
 
 
-def test_invalid_or_missing_range_on_long_evidence_is_reported():
+def test_invalid_or_missing_range_on_long_evidence_is_reported() -> None:
     for lines in ("0", "2-99", "あ"):
         cited, error = grounded.cited_quote(item("E1", lines), spans())
         assert cited.quote == ""
@@ -71,7 +71,7 @@ def test_invalid_or_missing_range_on_long_evidence_is_reported():
     assert error
 
 
-def test_lines_copied_in_the_numbered_display_form_use_the_leading_range():
+def test_lines_copied_in_the_numbered_display_form_use_the_leading_range() -> None:
     """モデルが行の表示の形（`3| 本文`）を lines に写しても、先頭の番号・範囲で引用を取り出す（#3002）。"""
     units = grounded.citation_units(LONG)
     for lines, (first, last) in (("3| 一覧から対象を", (3, 3)), ("2-3| 抽出条件", (2, 3)), ("4 | 入力欄", (4, 4))):
@@ -84,7 +84,7 @@ def test_lines_copied_in_the_numbered_display_form_use_the_leading_range():
         assert error
 
 
-def test_a_stored_quote_does_not_override_the_id_selected_original():
+def test_a_stored_quote_does_not_override_the_id_selected_original() -> None:
     copied = item("E2", quote="原文にない文字列")
     cited, error = grounded.cited_quote(copied, spans())
     assert error == "" and cited.quote == SHORT
@@ -93,7 +93,7 @@ def test_a_stored_quote_does_not_override_the_id_selected_original():
     assert grounded.cited_quote(gap, spans()) == (gap, "")
 
 
-def test_generation_instructions_name_only_the_public_citation_fields():
+def test_generation_instructions_name_only_the_public_citation_fields() -> None:
     schema = GroundedItem.model_json_schema()
     assert "citations" in schema["properties"]
     assert not {"evidence_id", "lines", "quote"} & set(schema["properties"])
@@ -108,21 +108,21 @@ def test_generation_instructions_name_only_the_public_citation_fields():
     assert "quote" not in grounded.generation_system_prompt()
 
 
-def test_lines_holding_text_are_not_resolved_by_searching_the_original():
+def test_lines_holding_text_are_not_resolved_by_searching_the_original() -> None:
     for lines in ("抽出条件を入力して抽出", "入力欄に 値を直接入力", "実行ボタンを押して登録"):
         cited, error = grounded.cited_quote(item("E1", lines), spans())
         assert error and not cited.quote
         assert grounded._citation_extraction(cited)["reason_code"] == "citation_range_invalid"
 
 
-def test_lines_text_that_is_short_missing_or_ambiguous_is_still_reported():
+def test_lines_text_that_is_short_missing_or_ambiguous_is_still_reported() -> None:
     for lines in ("一覧", "別の資料の文です", "説明が続きます。"):
         cited, error = grounded.cited_quote(item("E1", lines), spans())
         assert cited.quote == ""
         assert error
 
 
-def test_lines_written_as_a_list_use_the_first_to_last_line():
+def test_lines_written_as_a_list_use_the_first_to_last_line() -> None:
     units = grounded.citation_units(LONG)
     for lines, (first, last) in (("[1,2,3]", (1, 3)), ("2, 4", (2, 4)), ("[3]", (3, 3))):
         cited, error = grounded.cited_quote(item("E1", lines), spans())
@@ -130,7 +130,7 @@ def test_lines_written_as_a_list_use_the_first_to_last_line():
         assert cited.quote == LONG[units[first - 1][0] : units[last - 1][1]]
 
 
-def test_missing_lines_are_not_inferred_from_the_claim():
+def test_missing_lines_are_not_inferred_from_the_claim() -> None:
     claim = GroundedItem(kind="operation", text="抽出条件を入力して抽出ボタンを押す", citations=[GroundedCitation(evidence_id="E1")])
     cited, error = grounded.cited_quote(claim, spans())
     assert error and not cited.quote
