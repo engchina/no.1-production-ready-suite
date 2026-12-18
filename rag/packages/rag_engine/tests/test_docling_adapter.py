@@ -780,13 +780,13 @@ def _cell(
 
 
 class _NativeTable:
-    def __init__(self, self_ref: str, html: str = "", error: Exception | None = None):
+    def __init__(self, self_ref: str, html: str = "", error: Exception | None = None) -> None:
         self.self_ref = self_ref
         self.html = html
         self.error = error
-        self.call = None
+        self.call: tuple[object, bool] | None = None
 
-    def export_to_html(self, *, doc, add_caption):
+    def export_to_html(self, *, doc: object, add_caption: bool) -> str:
         self.call = (doc, add_caption)
         if self.error:
             raise self.error
@@ -794,7 +794,7 @@ class _NativeTable:
 
 
 class _Document:
-    def __init__(self, tables: list[_NativeTable]):
+    def __init__(self, tables: list[_NativeTable]) -> None:
         self.tables = tables
 
 

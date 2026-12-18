@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from threading import Event
 from typing import Any
 
 import pytest
@@ -12,11 +13,13 @@ from pydantic import BaseModel, ValidationError
 
 from rag_engine.adapters.oci import LlmStreamOutputMissing
 from rag_engine.config import Settings, get_settings
-from rag_engine.generation.answer_models import AnswerRecord
+from rag_engine.generation.answer_models import AnswerRecord, AnswerResponse
 from rag_engine.generation.answering import _invalid_structured_output
 from rag_engine.generation.batched_evidence import BatchReading, prepare_batched_evidence, verified_candidate
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
 from tests.budget_settings import with_evidence_budget
+
+type _Reader = Callable[[str, str, type[BatchReading]], BatchReading]
 
 
 def config(**kwargs: Any) -> Settings:
@@ -31,9 +34,7 @@ def block(spans: Sequence[dict[str, Any]]) -> str:
     return json.dumps([{"id": span["evidence_id"], "text": span["text"]} for span in spans], ensure_ascii=False)
 
 
-def prepare(
-    spans: Sequence[dict[str, Any]], read: Callable[[str, str, type[BatchReading]], BatchReading], **kwargs: Any
-) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+def prepare(spans: Sequence[dict[str, Any]], read: _Reader, **kwargs: Any) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
     return prepare_batched_evidence(
         spans,
         config(**kwargs),
@@ -86,7 +87,7 @@ def test_twelve_parents_and_oversized_parent_are_read_without_character_loss() -
     inputs = [span(i, f"条件{i}。" + "補足本文。" * (5000 if i == 0 else 100)) for i in range(12)]
     seen = defaultdict(list)
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         payload = json.loads(prompt)
         for source in payload["evidence"]:
             seen[source["source"]].append(body(source))
@@ -119,12 +120,12 @@ def test_short_input_uses_one_normal_generation_without_reader() -> None:
 
 @pytest.mark.parametrize("offset", [0, 700], ids=["origin", "offset"])
 @pytest.mark.parametrize("overlapping", [False, True], ids=["single", "overlapping"])
-def test_full_source_restoration_counts_replaced_excerpts_once(offset, overlapping):
+def test_full_source_restoration_counts_replaced_excerpts_once(offset: int, overlapping: bool) -> None:
     """全文へ戻すと消える抜粋の分を、補う容量の見積もりで二重に数えない（#5033）。"""
     inputs = [span(0, "A" * 1000 + "\n" + "Z" * 600), span(1, "B" * 1400 + "\n" + "Y" * 1800)]
     inputs[0].update(start=offset, end=offset + len(inputs[0]["text"]))
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         findings = []
         for value in json.loads(prompt)["evidence"]:
             if value["source"] == "p0":
@@ -146,8 +147,8 @@ def test_full_source_restoration_counts_replaced_excerpts_once(offset, overlappi
 
 
 @pytest.mark.parametrize("failure", ["missing", "invalid_range", "exception"])
-def test_failed_batch_does_not_become_success(failure):
-    def read(system, prompt, schema):
+def test_failed_batch_does_not_become_success(failure: str) -> None:
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         if failure == "exception":
             raise TimeoutError("synthetic")
         values = json.loads(prompt)["evidence"]
@@ -194,7 +195,7 @@ def test_partition_respects_model_tokens_and_preserves_nonzero_parent_offsets() 
     original = span(0, "本文の条件です。\n" * 500)
     original.update(start=900, end=900 + len(original["text"]))
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         from rag_engine.generation.input_budget import model_input_measurement
 
         assert model_input_measurement(config(answer_max_input_tokens=10_000), system, prompt, schema.model_json_schema())["fits"]
@@ -268,7 +269,7 @@ def test_concurrent_readers_keep_inputs_separate() -> None:
     from concurrent.futures import ThreadPoolExecutor
 
     def run(prefix):
-        def read(system, prompt, schema):
+        def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
             values = json.loads(prompt)["evidence"]
             assert all(value["source"].startswith(prefix) for value in values)
             return reading(schema, findings=[])
@@ -289,19 +290,19 @@ def test_concurrent_readers_keep_inputs_separate() -> None:
     ],
     ids=["unknown_unit", "no_unit", "free_integer_range"],
 )
-def test_invalid_unit_selection_uses_existing_structured_output_retry(invalid_selection, error_type):
+def test_invalid_unit_selection_uses_existing_structured_output_retry(invalid_selection: dict[str, object], error_type: str) -> None:
     from rag_engine.adapters.oci import _parse_with_retry
 
     calls = 0
     batches = 0
     reasons = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         nonlocal batches
         batches += 1
         values = json.loads(prompt)["evidence"]
 
-        def operation():
+        def operation() -> BatchReading:
             nonlocal calls
             calls += 1
             row = finding(values[0])
@@ -327,7 +328,7 @@ def test_code_cuts_the_verbatim_original_from_the_selected_lines() -> None:
     text = "第一の条件です。\n第二の条件です。\n第三の条件です。\n" + "補足本文。" * 1500
     original = {**span(0, text), "start": 300, "end": 300 + len(text)}
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         assert set(schema.model_json_schema()["$defs"]["UnitBatchFinding"]["properties"]) == {"unit_ids", "answer"}
         values = json.loads(prompt)["evidence"]
         first_input = body(values[0]).startswith("第一の条件です。第二の条件です。")
@@ -371,7 +372,7 @@ def test_rejected_unit_selection_keeps_its_batch_input_and_other_readings_reach_
     generated: list[str] = []
     batches = 0
 
-    def model(system, prompt, settings, schema, **kwargs):
+    def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         nonlocal batches
         if issubclass(schema, BatchReading):
             batches += 1
@@ -395,7 +396,7 @@ def test_rejected_unit_selection_keeps_its_batch_input_and_other_readings_reach_
             },
         )
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> None:
         pytest.fail("不要な呼出し")
 
     settings = with_evidence_budget(config(), 12000)
@@ -439,11 +440,11 @@ def test_stream_output_missing_in_batch_read_falls_back_to_quotes_and_keeps_trac
 
     trace = {"events": [{"type": "response.completed", "output_index": None, "content_index": None}], "final_output_types": []}
 
-    def model(system, prompt, settings, schema, **kwargs):
+    def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         assert issubclass(schema, BatchReading)
         raise LlmStreamOutputMissing("合成の本文の無い応答", None, trace)
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> None:
         pytest.fail("不要な呼出し")
 
     settings = with_evidence_budget(config(), 12000)
@@ -465,20 +466,22 @@ def test_stream_output_missing_in_batch_read_falls_back_to_quotes_and_keeps_trac
 UNREADABLE = "合成の読めない本文。"
 
 
-def _raise_output_missing(schema):
+def _raise_output_missing(schema: type[BatchReading] | None) -> BatchReading:
     raise LlmStreamOutputMissing("合成の本文の無い応答", None, {"events": []})
 
 
-def _raise_invalid_schema(schema):
+def _raise_invalid_schema(schema: type[BatchReading]) -> BatchReading:
     return reading(schema, {})
 
 
 @pytest.mark.parametrize("unreadable", [_raise_output_missing, _raise_invalid_schema])
-def test_one_unreadable_batch_keeps_its_inputs_and_the_other_batches_are_used(unreadable):
+def test_one_unreadable_batch_keeps_its_inputs_and_the_other_batches_are_used(
+    unreadable: Callable[[type[BatchReading]], BatchReading],
+) -> None:
     """#4229: 1 つの組の出力を使えなくても、その組の原文を残し、ほかの組の読取結果と合わせて続ける。"""
     inputs = [span(0, UNREADABLE * 300), span(1, "合成の読める本文。" * 300)]
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         if UNREADABLE in values[0]["text"]:
             unreadable(schema)
@@ -498,7 +501,7 @@ def test_one_unreadable_batch_keeps_its_inputs_and_the_other_batches_are_used(un
 def test_a_failure_outside_the_output_contract_still_stops_the_reading() -> None:
     """#4229: 出力の不合格ではない失敗（実装の例外など）は、組の原文を残さずに送出する。"""
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         raise KeyError("合成の実装の例外")
 
     with pytest.raises(KeyError):
@@ -509,7 +512,7 @@ def test_unreadable_batch_does_not_fall_back_the_whole_answer() -> None:
     """#4229: 1 つの組の暴走で、問の全体を原文の提示へ退避させない。"""
     records = [_record(0, UNREADABLE + FILLER[:2500], score=0.9), _record(1, "合成の読める本文。" + FILLER[:6000], score=0.5)]
 
-    def read(values):
+    def read(values: list[dict[str, str]]) -> list[dict[str, object]]:
         if any(UNREADABLE in value["text"] for value in values):
             _raise_output_missing(None)
         return [finding(values[0], answer="合成の回答")]
@@ -537,7 +540,7 @@ def test_batch_local_ids_preserve_original_sources_and_coordinates() -> None:
     original = {**span(0, "固有の条件。\n" + "補足。" * 2000), "evidence_id": "E" + "0123456789abcdef" * 4, "start": 700}
     original["end"] = original["start"] + len(original["text"])
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         assert [value["evidence_id"] for value in values] == [f"B{index}" for index in range(1, len(values) + 1)]
         findings = [finding(value, answer="固有の条件。") for value in values if body(value).startswith("固有の条件。")]
@@ -559,14 +562,16 @@ EXCEPTION = "ただし合成の金額が上限を超える場合は部長が承�
 UNRELATED = "合成の備品の置き場所は倉庫である。"
 
 
-def _synthesize(records, read_findings, *, budget=12000):
+def _synthesize(
+    records: list[AnswerRecord], read_findings: Callable[[list[dict[str, str]]], list[dict[str, object]]], *, budget: int = 12000
+) -> tuple[AnswerResponse, list[str], list[str]]:
     """読取は ``read_findings`` を返す。最終生成の入力と呼び出しの種類を記録する。"""
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation import answering
 
     generated, calls = [], []
 
-    def model(system, prompt, settings, schema, **kwargs):
+    def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         calls.append(schema.__name__)
         if issubclass(schema, BatchReading):
             return reading(schema, findings=read_findings(json.loads(prompt)["evidence"]))
@@ -581,7 +586,7 @@ def _synthesize(records, read_findings, *, budget=12000):
             },
         )
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> None:
         pytest.fail("不要な呼出し")
 
     settings = with_evidence_budget(config(), budget)
@@ -616,7 +621,7 @@ FILLER = "\n" + "合成の補足の本文である。" * 700
     ["same_paragraph", "other_paragraph", "other_batch"],
 )
 @pytest.mark.parametrize("findings", ["none", "only_exception"])
-def test_principle_and_exception_reach_the_final_generation(layout, findings):
+def test_principle_and_exception_reach_the_final_generation(layout: str, findings: str) -> None:
     """#4113・#5098: 上限を超えると分割読取へ進み、読取が原則・例外を選ばなくても最終生成の入力に残る（同じ段落・別の段落・別の組）。"""
     if layout == "same_paragraph":
         texts = [PRINCIPLE + EXCEPTION + FILLER[:1000], "補足" + FILLER[:1000]]
@@ -628,7 +633,7 @@ def test_principle_and_exception_reach_the_final_generation(layout, findings):
     # 全体が予算を超えて分割読取へ進むように、点数の低い大きな原文を足す。
     records += [_record(9, "補足" + FILLER, score=0.01)]
 
-    def read(values):
+    def read(values: list[dict[str, str]]) -> list[dict[str, object]]:
         if findings == "none":
             return []
         return [finding(value, answer="合成の回答") for value in values if EXCEPTION in value["text"]][:1]
@@ -659,7 +664,7 @@ def test_over_limit_answer_cites_only_units_of_the_final_input() -> None:
     records = [_record(0, PRINCIPLE + FILLER[:2000], score=0.9), _record(1, "補足" + FILLER, score=0.5)]
     calls, generated = [], []
 
-    def model(system, prompt, settings, schema, **kwargs):
+    def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         calls.append(schema.__name__)
         if issubclass(schema, BatchReading):
             values = json.loads(prompt)["evidence"]
@@ -672,7 +677,7 @@ def test_over_limit_answer_cites_only_units_of_the_final_input() -> None:
             {"answer_body": f"係長が承認します。[{unit}]\n部長が承認します。[B1-1]", "response_kind": "answered", "confidence": "high"},
         )
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> None:
         pytest.fail("不要な呼出し")
 
     settings = with_evidence_budget(config(), 9000)
@@ -758,7 +763,7 @@ def test_short_input_is_not_filled_and_has_no_reduction_record() -> None:
     ],
     ids=["all-terms", "width-variant", "other-number", "other-word", "drops-only-the-sentence", "drops-the-first-line"],
 )
-def test_verified_candidate_keeps_only_sentences_whose_terms_are_in_the_source(answer, expected):
+def test_verified_candidate_keeps_only_sentences_whose_terms_are_in_the_source(answer: str, expected: str) -> None:
     assert verified_candidate(answer, "条件Aは30日です。") == expected
 
 
@@ -775,10 +780,10 @@ def test_candidate_sentence_missing_from_the_source_does_not_reach_the_final_inp
     assert all("特例" not in str(value.get("batch_answer") or "") for value in selected)
 
 
-def _deadline_reader(calls):
+def _deadline_reader(calls: list[list[str]]) -> _Reader:
     """各組の入力の出典を記録し、各入力の最初の単位を回答候補にする読取のスタブ。"""
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         calls.append([value["source"] for value in values])
         return reading(schema, {"findings": [finding(value) for value in values]})
@@ -808,7 +813,7 @@ DEADLINE_INPUTS = [span(i, f"条件{i}。" + "補足本文。" * 120) for i in r
 def test_batches_are_all_read_while_the_deadline_leaves_the_final_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     """期限の残りが最後の生成の見積もり + 確定の分以上なら、全部の組を読む（#5204）。"""
     seen = _remaining(monkeypatch, [600.0])
-    calls = []
+    calls: list[list[str]] = []
     selected, _, diagnostic = prepare(DEADLINE_INPUTS, _deadline_reader(calls))
     assert len(calls) == diagnostic["batch_count"] > 1 and len(seen) == len(calls)
     assert "stop_reason" not in diagnostic and diagnostic["excluded_span_count"] == 0
@@ -818,7 +823,7 @@ def test_batches_are_all_read_while_the_deadline_leaves_the_final_generation(mon
 def test_remaining_batches_are_not_read_when_only_the_final_generation_fits(monkeypatch: pytest.MonkeyPatch) -> None:
     """1 組を読んだ後に残りが 120 + 30 秒を切ったら、次の組から読まず、読んだ組と入る分の入力で確定する（#5204）。"""
     _remaining(monkeypatch, [600.0, 149.0])
-    calls = []
+    calls: list[list[str]] = []
     selected, prompt, diagnostic = prepare(DEADLINE_INPUTS, _deadline_reader(calls))
     assert len(calls) == diagnostic["batch_count"] == 1
     assert diagnostic["stop_reason"] == "deadline"
@@ -843,21 +848,21 @@ def test_no_batch_is_read_when_the_deadline_is_already_short(monkeypatch: pytest
 
 
 @pytest.mark.parametrize(("left", "reads"), [(149.9, False), (150.0, True)], ids=["after-search", "exact"])
-def test_shortest_answer_limit_reads_no_batch_after_any_elapsed_time(monkeypatch, left, reads):
+def test_shortest_answer_limit_reads_no_batch_after_any_elapsed_time(monkeypatch: pytest.MonkeyPatch, left: float, reads: bool) -> None:
     """回答の上限の最小 150 秒は予約（既定 120 + 30 秒）と同じ（#5280）。境界ちょうどなら読むが、検索などで時間を使った
     後の残り（150 秒未満）では組を読まず、入る分だけで最終生成する。"""
     _remaining(monkeypatch, [left])
-    calls = []
+    calls: list[list[str]] = []
     _, _, diagnostic = prepare(DEADLINE_INPUTS, _deadline_reader(calls))
     assert (len(calls) > 0) is reads
     assert (diagnostic.get("stop_reason") == "deadline") is (not reads)
 
 
 @pytest.mark.parametrize(("left", "reads"), [(89.0, False), (90.0, True)], ids=["below", "boundary"])
-def test_batch_deadline_reserve_follows_the_generation_round_setting(monkeypatch, left, reads):
+def test_batch_deadline_reserve_follows_the_generation_round_setting(monkeypatch: pytest.MonkeyPatch, left: float, reads: bool) -> None:
     """予約は設定の生成の 1 回の見積もり + 確定の 30 秒（設定 60 秒なら 90 秒が境界。#5204）。"""
     _remaining(monkeypatch, [left])
-    calls = []
+    calls: list[list[str]] = []
     _, _, diagnostic = prepare(DEADLINE_INPUTS, _deadline_reader(calls), answer_generation_round_estimate_seconds=60.0)
     assert (len(calls) > 0) is reads
     assert ("stop_reason" in diagnostic) is (not reads)
@@ -889,11 +894,11 @@ def test_deadline_in_a_later_pass_keeps_the_first_pass_readings(monkeypatch: pyt
     assert diagnostic["fits"] and any(value.get("batch_answer") for value in selected)
 
 
-def _passes_of(inputs, read):
+def _passes_of(inputs: Sequence[dict[str, object]], read: _Reader) -> list[bool]:
     """期限なしで読んだときの、各読取が 2 回目以降の読取か（回答候補つきの入力を読むか）。"""
     seen = []
 
-    def spy(system, prompt, schema):
+    def spy(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         seen.append(any(value.get("batch_answer") for value in json.loads(prompt)["evidence"]))
         return read(system, prompt, schema)
 
@@ -919,7 +924,7 @@ def test_reading_answer_rule_is_sent_once_from_the_schema() -> None:
     assert guided.count(rule) == 1
 
 
-def _limit_full_sources(monkeypatch, marker, limit):
+def _limit_full_sources(monkeypatch: pytest.MonkeyPatch, marker: str, limit: int) -> list[bool]:
     """最終生成の入力の判定だけを、全文の原文（``marker`` を含む）の数が ``limit`` を超えると入らないことにする
     （字数は入るのに token の判定で入らない試行の合成）。読取の入力の判定は変えない。判定の結果を順に返す。"""
     import rag_engine.generation.batched_evidence as module
@@ -941,7 +946,7 @@ def _limit_full_sources(monkeypatch, marker, limit):
 
 @pytest.mark.parametrize("limit", [1, 2, 3, 4], ids=lambda limit: f"limit-{limit}")
 @pytest.mark.parametrize("path", ["fill_to_budget", "keep_unread"])
-def test_returned_prompt_is_rendered_last_from_the_returned_sources(monkeypatch, path, limit):
+def test_returned_prompt_is_rendered_last_from_the_returned_sources(monkeypatch: pytest.MonkeyPatch, path: str, limit: int) -> None:
     """#5317: 容量の二分探索の最後の試行が入らなくても、最後の描画は返す原文から行う。描画は引用の単位の視図を
     その原文で記録するので、最終生成の目録が返す原文と一致する。"""
     if path == "keep_unread":
@@ -951,7 +956,7 @@ def test_returned_prompt_is_rendered_last_from_the_returned_sources(monkeypatch,
     else:
         inputs, filler = [span(index, f"合成の条件{index}。\n" + "補足本文。" * 200) for index in range(6)], "補足本文。" * 200
 
-        def read(system, payload, schema):
+        def read(system: str, payload: str, schema: type[BatchReading]) -> BatchReading:
             return reading(schema, findings=[finding(json.loads(payload)["evidence"][0], answer="合成の条件です。")])
 
     results = _limit_full_sources(monkeypatch, filler, limit)
@@ -988,13 +993,13 @@ def test_last_unfit_trial_keeps_the_citations_of_the_final_generation(monkeypatc
     records = [_record(index, f"合成の記載{index}です。\n{filler}\n合成の末尾です。", score=1.0 - index / 10) for index in range(6)]
     results = _limit_full_sources(monkeypatch, "合成の末尾です。", 1)
 
-    def model(system, prompt, settings, schema, **kwargs):
+    def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         if issubclass(schema, BatchReading):
             return reading(schema, findings=[finding(value, answer="合成の記載です。") for value in json.loads(prompt)["evidence"][:1]])
         unit = re.search(r"\[(E[0-9]+\.[0-9]+)\] 合成の記載[0-9]+です。", prompt).group(1)
         return reading(schema, {"answer_body": f"合成の記載があります。[{unit}]", "response_kind": "answered", "confidence": "high"})
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> None:
         pytest.fail("不要な呼出し")
 
     settings = with_evidence_budget(config(), 30000)
@@ -1017,10 +1022,10 @@ def test_last_unfit_trial_keeps_the_citations_of_the_final_generation(monkeypatc
 PARALLEL_INPUTS = [span(i, f"条件{i}。" + "補足本文。" * 300) for i in range(8)]
 
 
-def _batch_reader(calls, *, hold=None):
+def _batch_reader(calls: list[list[str]], *, hold: tuple[str, Event] | None = None) -> _Reader:
     """各組の出典を記録する読取。``hold`` は (止める組の先頭の出典, 待つ Event)。"""
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         sources = [value["source"] for value in values]
         calls.append(sources)
@@ -1036,17 +1041,17 @@ def test_parallel_reading_fills_free_slots_and_merges_in_batch_order() -> None:
     import contextvars
     import threading
 
-    sequential_calls = []
+    sequential_calls: list[list[str]] = []
     expected = prepare(PARALLEL_INPUTS, _batch_reader(sequential_calls))
     assert len(sequential_calls) >= 4
     marker = contextvars.ContextVar("marker", default="")
     marker.set("要求の文脈")
     seen_markers = []
     fourth_started = threading.Event()
-    calls = []
+    calls: list[list[str]] = []
     reader = _batch_reader(calls, hold=(sequential_calls[0][0], fourth_started))
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         seen_markers.append(marker.get())
         if json.loads(prompt)["evidence"][0]["source"] == sequential_calls[3][0]:
             fourth_started.set()
@@ -1063,7 +1068,7 @@ def test_parallel_reading_fills_free_slots_and_merges_in_batch_order() -> None:
 def test_parallel_reading_stops_new_batches_after_a_hard_failure() -> None:
     calls = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         calls.append(prompt)
         raise RuntimeError("合成の失敗")
 

@@ -2,10 +2,11 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TypedDict, Unpack
 
 import pytest
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering as a
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.tracing import bind_trace_observer
@@ -13,7 +14,12 @@ from tests.record_fixtures import child, parent
 from tests.test_query_stage_io import Recorder
 
 
-def settings(**values):
+class _Overrides(TypedDict, total=False):
+    rerank_min_relevance_score: float
+    max_anchors_per_document: int
+
+
+def settings(**values: Unpack[_Overrides]) -> Settings:
     return replace(get_settings(environ={}, dotenv_path=None), **values)
 
 
@@ -51,7 +57,7 @@ def test_rerank_io_records_real_calls_threshold_and_order(monkeypatch: pytest.Mo
     assert "採用件数の判断" not in decisions
 
 
-def _context_after_rerank(monkeypatch, scores, **values):
+def _context_after_rerank(monkeypatch: pytest.MonkeyPatch, scores: list[float], **values: Unpack[_Overrides]) -> a.AnswerContext:
     records = [child(f"c{i}", i, f"合成本文 {i}", f"合成{i}.txt", f"p{i}") for i in range(len(scores))]
     parents = [parent(f"p{i}", i, f"合成本文 {i}", f"合成{i}.txt") for i in range(len(scores))]
     monkeypatch.setattr(a, "search_adb_hybrid_chunks", lambda **_: SimpleNamespace(child_chunks=records, all_chunks=[*records, *parents]))
@@ -90,7 +96,7 @@ def test_candidate_count_is_at_least_the_found_count_when_the_search_did_not_rec
 
 
 @pytest.mark.parametrize("mode", ["disabled", "empty", "failure", "unscored"])
-def test_rerank_io_does_not_invent_scores_or_a_successful_call(monkeypatch, mode):
+def test_rerank_io_does_not_invent_scores_or_a_successful_call(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     records = [] if mode == "empty" else [child("a", 1, "合成の本文", "a.txt", "p")]
     calls = []
 
@@ -120,7 +126,7 @@ def test_rerank_io_does_not_invent_scores_or_a_successful_call(monkeypatch, mode
 
 
 @pytest.mark.parametrize("last_score", [0.1, 0.6])
-def test_candidate_document_and_anchor_io_follow_real_pipeline(monkeypatch, last_score):
+def test_candidate_document_and_anchor_io_follow_real_pipeline(monkeypatch: pytest.MonkeyPatch, last_score: float) -> None:
     records = [
         child("a1", 1, "合成本文 A1", "a.txt", "pa"),
         child("a2", 2, "合成本文 A2", "a.txt", "pa"),

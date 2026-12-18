@@ -29,7 +29,7 @@ from tests.budget_settings import with_evidence_budget
 from tests.test_batched_evidence import block, config, finding, prepare, span
 
 
-def reader(system, prompt, schema):
+def reader(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
     settings = config()
     provider = next(iter(settings.llm_providers.values()))
     return oci._parse_text_with_retry(system, prompt, settings, schema, provider)
@@ -47,10 +47,10 @@ def output(prompt: str) -> _ReadingOutput:
 
 
 @pytest.mark.parametrize("failure", ["schema", "range"])
-def test_one_existing_retry_receives_targeted_feedback_and_keeps_all_inputs(monkeypatch, failure):
+def test_one_existing_retry_receives_targeted_feedback_and_keeps_all_inputs(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
     calls = []
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         calls.append(prompt)
         result = output(prompt)
         if len(calls) == 1:
@@ -61,7 +61,8 @@ def test_one_existing_retry_receives_targeted_feedback_and_keeps_all_inputs(monk
         elif len(calls) == 2:
             assert "validation_errors" in prompt
             assert ("findings" if failure == "schema" else "batch_unit_invalid") in prompt
-        return schema.model_validate(result)
+        parsed: BatchReading = schema.model_validate(result)
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     selected, _, diagnostic = prepare([span(0, "合成の条件A。" * 600)], reader)
@@ -81,13 +82,14 @@ def test_first_success_keeps_prompt_bytes_and_call_count(monkeypatch: pytest.Mon
     first = []
     delivered = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         first.append(prompt)
         return reader(system, prompt, schema)
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         delivered.append(prompt)
-        return schema.model_validate(output(prompt))
+        parsed: BatchReading = schema.model_validate(output(prompt))
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     _, _, diagnostic = prepare([span(0, "合成の条件A。" * 600)], read)
@@ -100,9 +102,10 @@ def test_invalid_outputs_stop_at_the_shared_retry_limit_and_restore_context(monk
     calls = []
     diagnostics = []
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         calls.append(prompt)
-        return schema.model_validate({})
+        parsed: BatchReading = schema.model_validate({})
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     monkeypatch.setattr(batched_evidence, "record_retrieval_stage", diagnostics.append)
@@ -151,14 +154,15 @@ def test_a_batch_packed_to_the_limit_still_has_room_for_the_repair_feedback(monk
     settings = with_evidence_budget(config(answer_max_input_tokens=12_000), 200_000)
     delivered = []
 
-    def provider(system, prompt, ignored_settings, schema, ignored):
+    def provider(system: str, prompt: str, ignored_settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         delivered.append((system, prompt))
         result = output(prompt)
         if "## Step 4:" not in prompt:
             result["findings"][0]["unit_ids"] = ["unknown-unit"]
         else:
             result["findings"] = []
-        return schema.model_validate(result)
+        parsed: BatchReading = schema.model_validate(result)
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     _, _, diagnostic = batched_evidence.prepare_batched_evidence(
@@ -179,7 +183,7 @@ def test_a_batch_packed_to_the_limit_still_has_room_for_the_repair_feedback(monk
     assert all(row["repair_input"]["retry_prompt_chars"] > row["repair_input"]["original_prompt_chars"] for row in diagnostic["batches"])
 
 
-def _rejected(model, payload):
+def _rejected(model: type[BatchReading], payload: object) -> ValidationError:
     with pytest.raises(ValidationError) as caught:
         model.model_validate(payload)
     return caught.value
@@ -209,10 +213,11 @@ def test_cancellation_after_first_rejection_prevents_retry(monkeypatch: pytest.M
     calls = []
     deadline = Deadline()
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         calls.append(prompt)
         deadline.cancel()
-        return schema.model_validate({})
+        parsed: BatchReading = schema.model_validate({})
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     with bind_deadline(deadline), pytest.raises(DeadlineExceeded):
@@ -224,7 +229,7 @@ def test_cancellation_after_first_rejection_prevents_retry(monkeypatch: pytest.M
 def test_context_is_scoped_to_each_thread_and_restored() -> None:
     barrier = Barrier(2)
 
-    def run(number):
+    def run(number: int) -> str:
         with bind_structured_output_repair(lambda error, retry: f"synthetic-{number}"):
             from rag_engine.resources.structured_output_retry import notify_invalid_output
 
@@ -237,7 +242,7 @@ def test_context_is_scoped_to_each_thread_and_restored() -> None:
         assert list(pool.map(run, [1, 2])) == ["original", "original"]
 
 
-def reading_model():
+def reading_model() -> type[BatchReading]:
     return _reading_model([{"text": "第一の行です。\n第二の行です。\n第三の行です。"}, {"text": "別の入力の行です。"}])
 
 
@@ -266,12 +271,13 @@ def test_broken_json_is_classified_as_invalid_json() -> None:
 def test_retry_prompt_names_the_valid_lines_without_the_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         calls.append(prompt)
         result = output(prompt)
         if len(calls) == 1:
             result["findings"][0]["unit_ids"] = ["unknown-unit"]
-        return schema.model_validate(result)
+        parsed: BatchReading = schema.model_validate(result)
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     _, _, diagnostic = prepare([span(0, "合成の条件A。" * 600)], reader)
@@ -288,17 +294,18 @@ def test_retry_prompt_names_the_valid_lines_without_the_diagnostic(monkeypatch: 
 
 
 @pytest.mark.parametrize("bad_id", ["unknown-unit", "U" + "0" * 24])
-def test_unknown_unit_after_retry_keeps_input_without_adopting_unbound_answer(monkeypatch, bad_id):
+def test_unknown_unit_after_retry_keeps_input_without_adopting_unbound_answer(monkeypatch: pytest.MonkeyPatch, bad_id: str) -> None:
     """新契約の未知IDは組の失敗とし、その入力全体を残す。他の組の有効な結果は使う。"""
     inputs = [span(0, "未確認の合成本文。" * 240), span(1, "有効な合成本文。" * 200)]
     calls = []
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         calls.append(prompt)
         result = output(prompt)
         if "未確認の合成本文" in json.loads(prompt.split("\n\n## Step 4:", 1)[0])["evidence"][0]["text"]:
             result["findings"] = [{"unit_ids": [bad_id], "answer": "採らない合成の回答"}]
-        return schema.model_validate(result)
+        parsed: BatchReading = schema.model_validate(result)
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     selected, prompt, diagnostic = prepare(inputs, reader)
@@ -315,11 +322,12 @@ def test_unknown_unit_after_retry_keeps_input_without_adopting_unbound_answer(mo
 def test_a_schema_violation_is_not_contained_and_still_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """#4090: 絞るのは範囲の不合格だけ。schema の違反は従来どおり組の失敗にする。"""
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         result = output(prompt)
         result["findings"][0]["start_line"] = "B1-9999"
         result["extra"] = 1
-        return schema.model_validate(result)
+        parsed: BatchReading = schema.model_validate(result)
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     with pytest.raises(ValidationError):
@@ -331,11 +339,12 @@ def test_when_every_range_is_rejected_and_the_inputs_do_not_fit_the_failure_is_t
 ) -> None:
     """#4090: 残した原文が容量に入らなければ、容量の不足ではなく範囲の不合格として参考情報へ退避する。"""
 
-    def provider(system, prompt, settings, schema, ignored):
+    def provider(system: str, prompt: str, settings: object, schema: type[BatchReading], ignored: object) -> BatchReading:
         result = output(prompt)
         for row in result["findings"]:
             row["unit_ids"] = ["unknown-unit"]
-        return schema.model_validate(result)
+        parsed: BatchReading = schema.model_validate(result)
+        return parsed
 
     monkeypatch.setattr(oci, "_parse_text_once", provider)
     failed: list[dict] = []

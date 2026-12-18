@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from rag_engine.generation.batch_extrema import BatchExtrema, BatchPlan, DocumentFormat, calculate
+from rag_engine.generation.batched_evidence import BatchReading
 from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.generation.evidence_selection import select_evidence
 from rag_engine.generation.full_answer_wire import render_full_answer
@@ -24,7 +25,7 @@ def piece(i: int, text: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(("mode", "expected"), [("max", [2]), ("min", [1])])
-def test_extrema_take_all_rows_across_batches_with_exact_citations(mode, expected):
+def test_extrema_take_all_rows_across_batches_with_exact_citations(mode: str, expected: list[int]) -> None:
     a, b = piece(1, "R1 = -2.5;\nR3 = 42;"), piece(2, "R2 = -1.8;\nR4 = 42;\nR5 = 0;")
     result = calculate(QUESTION, PLAN.model_copy(update={"operation": mode}), [KEY], [[b], [a, b]])
     assert result and [group["winners"] for group in result.groups] == [expected, [3, 4], [5]]
@@ -55,7 +56,7 @@ def test_numeric_fields_must_be_in_source_and_scope() -> None:
 
 
 @pytest.mark.parametrize("kind", ["fit", "ordinary", "calculation", "mixed"])
-def test_plan_runs_only_once_after_input_overflows(kind):
+def test_plan_runs_only_once_after_input_overflows(kind: str) -> None:
     head = {**piece(0, "R1 = 1;"), FIRST_CHUNK: True}
     chunks = [piece(i, f"R{i} = {i};\n" + "補足。" * 450) for i in range(2, 6)]
     settings = with_evidence_budget(config(), 10000 if kind == "fit" else 2700)
@@ -70,9 +71,10 @@ def test_plan_runs_only_once_after_input_overflows(kind):
 
     extrema = BatchExtrema(QUESTION, settings, None, plan)
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         prompts.append(json.loads(prompt)["question"])
-        return schema.model_validate({"findings": []})
+        parsed: BatchReading = schema.model_validate({"findings": []})
+        return parsed
 
     select_evidence(
         [head, *chunks],
@@ -95,7 +97,7 @@ def test_plan_runs_only_once_after_input_overflows(kind):
 
 
 @pytest.mark.parametrize("mode", ["only", "explanation", "missing_explanation", "stated", "missing_reason"])
-def test_answer_entry_returns_computed_rows_with_citations_and_separate_explanation(mode):
+def test_answer_entry_returns_computed_rows_with_citations_and_separate_explanation(mode: str) -> None:
     from rag_engine.dependencies import bind_dependencies
     from rag_engine.generation.answer_models import AnswerContext
     from rag_engine.generation.answering import synthesize_grounded_answer
@@ -176,7 +178,7 @@ def test_stated_reason_selection_keeps_only_original_units() -> None:
     settings = with_evidence_budget(config(), 2700)
     extrema = BatchExtrema(QUESTION, settings, None, lambda *_: PLAN.model_copy(update={"remaining_request": "理由", "reason_only": True}))
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         batch = json.loads(prompt)["evidence"]
         assert all("推測した要約" not in row["text"] for row in batch)
         return reading(schema, findings=[finding(batch[0])])
@@ -206,7 +208,7 @@ def test_incomplete_reason_read_does_not_claim_the_original_has_no_reason() -> N
 
 
 @pytest.mark.parametrize("template", ["R{row} = -{value};", "R0{row} = {value};", "R{row} = {value}."])
-def test_format_cannot_turn_part_of_a_number_into_a_complete_measurement(template):
+def test_format_cannot_turn_part_of_a_number_into_a_complete_measurement(template: str) -> None:
     original = piece(1, "R01 = -2.45;")
     plan = PLAN.model_copy(update={"documents": [DocumentFormat(document=1, template=template)]})
     assert calculate(QUESTION, plan, [KEY], [[original]]) is None

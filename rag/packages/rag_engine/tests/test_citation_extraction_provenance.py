@@ -3,21 +3,22 @@
 import hashlib
 import json
 from contextvars import copy_context
+from typing import Any
 
 import pytest
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
-from rag_engine.models.llm import GroundedCitation, GroundedDraft
+from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
 from tests.test_cite_lines import LONG, item
 from tests.test_grounded_answer import context, record
 
 
-def spans(text=LONG):
+def spans(text: str = LONG) -> list[dict[str, Any]]:
     return _grounded_spans("対象の操作手順は？", context(record(0, text, "対象の操作", source="sample.pdf")), (), None)
 
 
-def check(proposal, evidence):
+def check(proposal: GroundedItem, evidence: list[dict[str, Any]]) -> tuple[grounded.CheckedItem, list[dict[str, Any]]]:
     entries, dropped = grounded.verify("対象の操作手順は？", GroundedDraft(items=[proposal], summary="", confidence="low"), evidence)
     return entries[0], dropped
 
@@ -39,7 +40,7 @@ def test_display_snapshot_does_not_enter_span_json_or_model_schema() -> None:
 
 
 @pytest.mark.parametrize("lines,code", [("", "citation_range_missing"), ("抽出条件を入力して抽出", "citation_range_invalid")])
-def test_legacy_text_cannot_recover_a_missing_or_invalid_range(lines, code):
+def test_legacy_text_cannot_recover_a_missing_or_invalid_range(lines: str, code: str) -> None:
     evidence = spans()
     proposal = item(evidence[0]["label"], lines)
     cited, error = grounded.cited_quote(proposal, evidence)

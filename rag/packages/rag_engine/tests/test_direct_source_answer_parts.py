@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft
@@ -73,7 +73,7 @@ def test_mixed_source_derived_gap_keep_roles_dependencies_and_summary() -> None:
     assert "項目B" not in draft.summary
 
 
-def two_unit_case():
+def two_unit_case() -> tuple[type[BaseModel], SentUnitCatalog, EvidenceUnitSnapshot]:
     text = "項目Aは12です。\n項目Bは8です。"
     span = {"label": "E1", "evidence_id": "source-b", "source_id": "s-b", "source": "synthetic.txt", "text": text}
     snapshot = EvidenceUnitSnapshot.create(span, [(0, 9), (10, len(text))], "explicit_units_v5")
@@ -82,7 +82,7 @@ def two_unit_case():
     return model, catalog, snapshot
 
 
-def readback(unit_ids, result, reasoning="選択した原文を示す。"):
+def readback(unit_ids: list[str], result: str, reasoning: str = "選択した原文を示す。") -> dict[str, object]:
     return {
         "response_kind": "answered",
         "answer_parts": [
@@ -102,7 +102,7 @@ def readback(unit_ids, result, reasoning="選択した原文を示す。"):
     ["20です。", "項目Aは12です。項目Bは8です。合計20です。", "12"],
     ids=["computed", "copy-plus-conclusion", "value-with-extra-basis"],
 )
-def test_answer_needing_more_than_one_copied_original_stays_derived(result):
+def test_answer_needing_more_than_one_copied_original_stays_derived(result: str) -> None:
     model, catalog, snapshot = two_unit_case()
     raw = readback(list(snapshot.unit_labels), result, reasoning="12＋8＝20")
     draft = canonical_generation_draft(model.model_validate(raw), unit_catalog=catalog)
@@ -137,7 +137,7 @@ def test_readback_conversion_never_accepts_unsent_ids() -> None:
 
 
 @pytest.mark.parametrize("field", ["text", "result", "reasoning"])
-def test_source_cannot_smuggle_generated_text_or_result(field):
+def test_source_cannot_smuggle_generated_text_or_result(field: str) -> None:
     raw, model, _, _ = case()
     raw["answer_parts"][0]["answer"][field] = "原文に無い新しい結論"
     with pytest.raises(ValidationError):
@@ -145,7 +145,7 @@ def test_source_cannot_smuggle_generated_text_or_result(field):
 
 
 @pytest.mark.parametrize("kind", ["direct", "rule", "operation", "confirmation", "unknown"])
-def test_undeclared_answer_kind_is_not_silently_projected_to_gap(kind):
+def test_undeclared_answer_kind_is_not_silently_projected_to_gap(kind: str) -> None:
     raw, model, _, _ = case()
     raw["answer_parts"][0]["answer"]["kind"] = kind
     with pytest.raises(ValidationError):
@@ -153,7 +153,7 @@ def test_undeclared_answer_kind_is_not_silently_projected_to_gap(kind):
 
 
 @pytest.mark.parametrize("ids", [[], ["foreign-unit"]])
-def test_source_requires_nonempty_sent_unit_ids(ids):
+def test_source_requires_nonempty_sent_unit_ids(ids: list[str]) -> None:
     raw, model, _, _ = case()
     raw["answer_parts"][0]["answer"]["basis"]["unit_ids"] = ids
     with pytest.raises(ValidationError):

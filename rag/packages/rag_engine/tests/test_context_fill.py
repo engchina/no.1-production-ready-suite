@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -60,7 +61,7 @@ def _stored(uid: str, seq: int, document: str, *, strategy: str = "fixed", paren
     )
 
 
-def _record(uid: str, seq: int, document: str, **options: Any):
+def _record(uid: str, seq: int, document: str, **options: Any) -> AnswerRecord:
     return _stored_chunk_answer_record(_stored(uid, seq, document, **options))
 
 
@@ -94,7 +95,7 @@ class Sections:
         return [chunk for chunk in self.chunks.values() if chunk.metadata["document_id"] == document_id]
 
 
-def unused(*args, **kwargs):
+def unused(*args: object, **kwargs: object) -> None:
     raise AssertionError("unexpected I/O")
 
 
@@ -103,27 +104,27 @@ class Observation:
     name: str
     inputs: Any = None
     outputs: Any = None
-    params: dict = field(default_factory=dict)
+    params: dict[str, object] = field(default_factory=dict)
 
-    def request(self, value, **kwargs):
+    def request(self, value: object, **kwargs: object) -> None:
         self.inputs = value
 
-    def response(self, value):
+    def response(self, value: object) -> None:
         self.outputs = value
 
-    def usage(self, value):
+    def usage(self, value: object) -> None:
         pass
 
-    def display(self, kind=None, params=None, details=None):
+    def display(self, kind: str | None = None, params: Mapping[str, object] | None = None, details: object = None) -> None:
         self.params.update(params or {})
 
 
 @contextmanager
-def recorded():
+def recorded() -> Iterator[list[Observation]]:
     observations: list[Observation] = []
 
     @contextmanager
-    def observer(operation, name):
+    def observer(operation: str, name: str) -> Iterator[Observation]:
         entry = Observation(name)
         observations.append(entry)
         yield entry
@@ -136,7 +137,7 @@ def _settings() -> Settings:
     return replace(get_settings(environ={}, dotenv_path=None), section_expansion_enabled=True, section_expansion_max_levels=1)
 
 
-def _ids(context) -> list[str]:
+def _ids(context: AnswerContext) -> list[str]:
     return [record.chunk_uid for record in context.records]
 
 
@@ -440,7 +441,7 @@ def test_main_evidence_overlap_without_section_map_reads_no_outline_for_other_do
     context, _step, _calls = _build(stub, [records["C2"]], list(records.values()))
     asked: list[str] = []
 
-    def outline(*, chunk_uid: str, **_: object):
+    def outline(*, chunk_uid: str, **_: object) -> sections.SectionOutline | None:
         asked.append(chunk_uid)
         return stub.outline(chunk_uid=chunk_uid)
 

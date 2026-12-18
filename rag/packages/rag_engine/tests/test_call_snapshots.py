@@ -13,7 +13,7 @@ from rag_engine.resources.tracing import bind_trace_observer
 
 @pytest.mark.parametrize("streamed", [False, True])
 @pytest.mark.parametrize("failed", [False, True])
-def test_sdk_boundary_records_private_request_schema_and_response(monkeypatch, streamed, failed):
+def test_sdk_boundary_records_private_request_schema_and_response(monkeypatch: pytest.MonkeyPatch, streamed: bool, failed: bool) -> None:
     recorded = []
     sent = []
     response = SimpleNamespace(status="completed", output_text=TextOutput(text="合成の結果").model_dump_json(), usage=None)
