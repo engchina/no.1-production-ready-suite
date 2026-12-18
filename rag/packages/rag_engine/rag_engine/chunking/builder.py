@@ -390,8 +390,10 @@ def _build_child_chunks_for_engine(
                 ]
                 if not ocr_texts and not group:
                     ocr_texts = [_paired_picture_ocr_text(record, records)]
-                picture_raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
-                vision = picture_raw.get("vision_description") if isinstance(picture_raw.get("vision_description"), dict) else {}
+                picture_raw_value = record.get("raw")
+                picture_raw = picture_raw_value if isinstance(picture_raw_value, dict) else {}
+                vision_value = picture_raw.get("vision_description")
+                vision = vision_value if isinstance(vision_value, dict) else {}
                 described = any(vision.get(key) for key in ("visible_screen_names", "visible_buttons", "visible_fields", "operation_steps"))
                 if not described and _is_section_banner_text(ocr_texts, section_path, [_record_text(item) for item in text_buffer]):
                     # ページの帯画像（節見出しの再掲 + 著作権表示）。child にせず、buffer もそのまま次へ持ち越す。
@@ -463,7 +465,8 @@ def _continues_buffer(piece: dict[str, Any], buffer: Sequence[dict[str, Any]], c
 
 
 def _continues_record_id(record: dict[str, Any]) -> str:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     return str(raw.get("continues_record_id") or "")
 
 
@@ -840,7 +843,8 @@ def _metadata_by_page(records: Sequence[dict[str, Any]], config: ChunkingConfig 
     for page, logical_page in logical_pages.items():
         metadata[page]["logical_page"] = logical_page
     for page_metadata in metadata.values():
-        candidates = page_metadata.get("_page_layout_candidates") if isinstance(page_metadata.get("_page_layout_candidates"), list) else []
+        candidates_value = page_metadata.get("_page_layout_candidates")
+        candidates = candidates_value if isinstance(candidates_value, list) else []
         excluded_layout = []
         for item in candidates:
             key = (str(item.get("category") or ""), str(item.get("normalized_text") or ""))
@@ -940,7 +944,8 @@ def _chunk_from_payload(payload: Any) -> DocumentChunk:
     chunk_level = payload.get("chunk_level")
     if chunk_level not in {PARENT_CHUNK_LEVEL, CHILD_CHUNK_LEVEL}:
         raise ValueError("chunk_level が不正です。")
-    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    metadata_value = payload.get("metadata")
+    metadata = metadata_value if isinstance(metadata_value, dict) else {}
     normalized_metadata = _normalize_chunk_metadata(metadata, payload)
     return DocumentChunk(
         chunk_id=_required_string(payload, "chunk_id"),

@@ -97,7 +97,8 @@ def answer_metadata_context(
     for scope in metadata.get("_answer_child_scopes", [])[:4] if include_section else ():
         parts.append("Child scope (applies only to this child): " + json.dumps(scope, ensure_ascii=False)[:240])
     # 先頭頁は最終選択後のDocumentBackgroundReaderが独立入力で渡す。候補metadataの予算で本文を切らない。
-    layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else {}
+    layout_value = metadata.get("layout")
+    layout = layout_value if isinstance(layout_value, dict) else {}
     for key in ("caption_context", "footnote_context", "table_context", "form_context", "formula_context", "list_context"):
         value = metadata.get(key) if key == "table_context" else layout.get(key)
         if value:

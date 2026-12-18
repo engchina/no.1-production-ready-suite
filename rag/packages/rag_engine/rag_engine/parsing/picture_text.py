@@ -57,7 +57,8 @@ def link_picture_ocr_records(records: Sequence[dict[str, Any]]) -> None:
         if not is_picture_ocr_text(record):
             continue
         candidates = pictures.get((str(record.get("engine") or ""), record.get("page")), [])
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         link = str(raw.get("source_picture_ref") or "").strip()
         owner = next((p for p in candidates if link and link in {str(p.get("id") or ""), _raw_self_ref(p)}), None)
         if owner is None:
@@ -107,7 +108,8 @@ def _owner_entry(entries: Sequence[dict[str, Any]], picture_id: str, ocr: Mappin
 
 
 def _raw_self_ref(record: Mapping[str, Any]) -> str:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     return str(raw.get("self_ref") or "").strip()
 
 

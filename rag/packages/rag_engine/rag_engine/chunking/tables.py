@@ -30,7 +30,8 @@ from rag_engine.parsing.table_structure import table_row_groups
 
 
 def _table_record_with_metadata(record: dict[str, Any], records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     enhanced_html = str(raw.get("table_enhanced_html") or "")
     structure = _table_structure(enhanced_html or _record_text(record))
     contained_visuals = _contained_table_visual_evidence(record, records)
@@ -97,8 +98,10 @@ def _table_row_group_records(
     config: ChunkingConfig,
 ) -> list[dict[str, Any]]:
     text = _record_text(table_record)
-    raw = table_record.get("raw") if isinstance(table_record.get("raw"), dict) else {}
-    structure = raw.get("table_structure") if isinstance(raw.get("table_structure"), dict) else {}
+    raw_value = table_record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
+    structure_value = raw.get("table_structure")
+    structure = structure_value if isinstance(structure_value, dict) else {}
     # 親の上限まで待つと、検索単位より大きい表が一つの vector に集約される。閾値は表専用
     # （table_child_target_chars）。列見出しが各グループに付くので本文より大きな単位でよい (#894)。
     if not structure or len(text) <= config.table_child_target_chars:
@@ -115,7 +118,8 @@ def _table_row_group_records(
 
     records: list[dict[str, Any]] = []
     table_id = str(table_record.get("id") or "")
-    table_visuals = raw.get("table_visual_evidence") if isinstance(raw.get("table_visual_evidence"), list) else []
+    table_visuals_value = raw.get("table_visual_evidence")
+    table_visuals = table_visuals_value if isinstance(table_visuals_value, list) else []
     group_visuals = [
         _table_visual_evidence_for_row_group(
             table_record,
@@ -299,7 +303,8 @@ def _contained_table_visual_evidence(
         return []
     # _table_contained_visual_ids と同じ条件にする。構造化できない表で片方だけが Picture を表内と
     # みなすと、その Picture が表 child の「表内画像」と単独 child の両方に出る。
-    raw = table_record.get("raw") if isinstance(table_record.get("raw"), dict) else {}
+    raw_value = table_record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     if not _table_structure(str(raw.get("table_enhanced_html") or "") or _record_text(table_record)):
         return []
     images: list[dict[str, Any]] = []
@@ -321,7 +326,8 @@ def _contained_table_visual_evidence(
         intersects = _bbox_intersects(table_bbox, picture_bbox)
         if not contains and not intersects:
             continue
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         paired_ocr_text = _paired_picture_ocr_text(record, page_records)
         images.append(
             {
@@ -353,7 +359,8 @@ def _contained_table_visual_evidence(
 
 def _source_table_crop_evidence(table_record: dict[str, Any]) -> list[dict[str, Any]]:
     """Table 自身の保存済み crop を構造化表と同じ evidence group に関連付けます。"""
-    raw = table_record.get("raw") if isinstance(table_record.get("raw"), dict) else {}
+    raw_value = table_record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     crop_path = str(raw.get("crop_path") or "").strip()
     record_id = str(table_record.get("id") or "").strip()
     if not crop_path or not record_id:
@@ -401,8 +408,10 @@ def _table_context(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     for ref in refs:
         if str(ref.get("category") or "") != "Table":
             continue
-        structure = ref.get("table_structure") if isinstance(ref.get("table_structure"), dict) else {}
-        row_group = ref.get("table_row_group") if isinstance(ref.get("table_row_group"), dict) else {}
+        structure_value = ref.get("table_structure")
+        structure = structure_value if isinstance(structure_value, dict) else {}
+        row_group_value = ref.get("table_row_group")
+        row_group = row_group_value if isinstance(row_group_value, dict) else {}
         visual_evidence = _filter_image_evidence(
             ref.get("table_visual_evidence") if isinstance(ref.get("table_visual_evidence"), list) else []
         )

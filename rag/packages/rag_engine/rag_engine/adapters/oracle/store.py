@@ -2432,7 +2432,8 @@ def _stored_chunk_from_row(row: Sequence[Any]) -> StoredChunk:
     display_regions = _json_list(row[17])
     metadata = _json_dict(row[18])
     if display_regions:
-        layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else {}
+        layout_value = metadata.get("layout")
+        layout = layout_value if isinstance(layout_value, dict) else {}
         metadata["layout"] = {**layout, "display_regions": layout.get("display_regions") or display_regions}
     return StoredChunk(
         chunk_uid=str(row[0] or ""),
@@ -2730,8 +2731,10 @@ def _chunk_matches_classification_filter(
     if classification_filter is None or not classification_filter.active:
         return True
     metadata = chunk.metadata if isinstance(chunk.metadata, dict) else {}
-    document = metadata.get("document") if isinstance(metadata.get("document"), dict) else {}
-    classification = document.get("classification") if isinstance(document.get("classification"), dict) else {}
+    document_value = metadata.get("document")
+    document = document_value if isinstance(document_value, dict) else {}
+    classification_value = document.get("classification")
+    classification = classification_value if isinstance(classification_value, dict) else {}
     for key, value in classification_filter.to_metadata().items():
         actual = str(classification.get(key) or DEFAULT_CATEGORY_VALUE).strip()
         if actual != value:
@@ -2797,7 +2800,8 @@ def _retrieval_text_hash(chunk: DocumentChunk) -> str:
 
 
 def _display_regions_from_metadata(metadata: dict[str, Any]) -> list[Any]:
-    layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else {}
+    layout_value = metadata.get("layout")
+    layout = layout_value if isinstance(layout_value, dict) else {}
     raw = layout.get("display_regions")
     return raw if isinstance(raw, list) else []
 
