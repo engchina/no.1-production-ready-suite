@@ -47,6 +47,14 @@ updated: 2026-12-06
 
 ## 任意依存の型を補う調査（#6914）
 
+Unstructured の parser も補助検査の全件判定に含める（#6933）。実際の依存を入れても `unstructured_inference.models` に型情報の不足が残る場合、追加調査に限り次の設定を一時ファイルに保存し、下記の `--config-file=` にそのパスを渡す。対象はこのモジュールだけに絞る。ライブラリの実装を読んだ結果なので、公開された型定義と同じ保証はない。未定義の属性が検出できることも確認する。
+
+```ini
+[mypy]
+[mypy-unstructured_inference.models.*]
+follow_untyped_imports = True
+```
+
 表計算・文書の処理で外部ライブラリの型が不足するときは、同じファイル群を通常の依存と型スタブ付きの両方で検査する。以下は Bash でリポジトリ直下から実行する例。対象はロックファイルのある Python 3.12 のプロジェクトで、事前にその CI と同じ `uv sync --locked` と必要な extra で環境を準備する。
 
 ```bash

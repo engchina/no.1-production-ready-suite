@@ -1,13 +1,17 @@
 """実際の Unstructured で原本の位置を記録する回帰（#4100）。版を上げて前提が変わったら失敗する。"""
 
 import json
+from typing import Any
 
 import pytest
+from rag_parser_core.extraction import StructuredExtraction
 from rag_parser_core.registry import _unstructured_adapter_result
 from rag_parser_core.source import SourceModality, SourceProfile
 
 
-def _parse(data: bytes, content_type: str, extension: str, modality: str = "text"):
+def _parse(
+    data: bytes, content_type: str, extension: str, modality: str = "text"
+) -> StructuredExtraction:
     profile = SourceProfile.model_construct(
         extension=extension,
         content_type=content_type,
@@ -20,8 +24,17 @@ def _parse(data: bytes, content_type: str, extension: str, modality: str = "text
     return result.extraction
 
 
-def _assert_every_element_recorded(extraction, data: bytes, scheme: str) -> dict:
-    source_map = extraction.parser_artifacts["source_map"]
+def _source_map(extraction: StructuredExtraction) -> dict[str, Any]:
+    value: object = extraction.parser_artifacts["source_map"]
+    assert isinstance(value, dict)
+    assert all(isinstance(key, str) for key in value)
+    return value
+
+
+def _assert_every_element_recorded(
+    extraction: StructuredExtraction, data: bytes, scheme: str
+) -> dict[str, Any]:
+    source_map = _source_map(extraction)
     assert source_map["scheme"] == scheme
     assert source_map["source_length"] == len(data.decode())
     ids = {element.element_id for element in extraction.elements}
@@ -68,7 +81,7 @@ def test_unknown_content_type_is_detected_from_the_extension(
     extension: str, source: str, scheme: str
 ) -> None:
     extraction = _parse(source.encode(), "application/octet-stream", extension)
-    assert extraction.parser_artifacts["source_map"]["scheme"] == scheme
+    assert _source_map(extraction)["scheme"] == scheme
 
 
 @pytest.mark.parametrize("encoding", ["cp932", "euc_jp"])
@@ -107,7 +120,7 @@ def test_japanese_legacy_encoding_keeps_text_and_positions(
     data = source.encode(encoding)
     extraction = _parse(data, content_type, extension)
     assert "合成の値" in "\n".join(element.text for element in extraction.elements)
-    source_map = extraction.parser_artifacts["source_map"]
+    source_map = _source_map(extraction)
     assert source_map["source_length"] == len(source)
     assert set(source_map["elements"]) == {element.element_id for element in extraction.elements}
 

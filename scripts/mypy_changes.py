@@ -22,6 +22,7 @@ CLEAN_PROJECTS = {
     Path("platform/packages/ui/scripts"),
     Path("platform/scripts/tests"),
     Path("rag/services/parsers/xml_tree_json"),
+    Path("rag/services/parsers/unstructured"),
     Path("rag/services/preprocess/csv_to_jsonl"),
     Path(".github/scripts"),
     Path("platform/packages/enterprise_ai"),
