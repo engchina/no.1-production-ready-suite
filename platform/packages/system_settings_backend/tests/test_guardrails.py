@@ -373,3 +373,40 @@ def test_router_rejects_enabling_without_compartment(tmp_path: Any) -> None:
     assert response.status_code == 422
     assert settings.guardrails_output_enabled is False
     assert not env_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("text", "spans"),
+    [
+        ("対象。", ((0, 2),)),
+        (" 甲・乙？ ", ((3, 1), (1, 1))),
+        ("ＡＢＣ", ((1, 2), (0, 2))),
+        ("甲\n。", ((0, 1),)),
+    ],
+)
+def test_query_without_content_after_mask_stops_only_input(
+    text: str, spans: tuple[tuple[int, int], ...]
+) -> None:
+    client = FakeOci(
+        GuardrailInspection(pii_spans=tuple(PiiSpan(a, b, "PERSON") for a, b in spans))
+    )
+    policy = GuardrailPolicy(
+        Settings(guardrails_input_enabled=True, guardrails_output_enabled=True), client
+    )
+    result = policy.validate_query(text)
+    assert not result.allowed
+    assert result.findings[0].code == "oci_pii_query_masked"
+    assert "個人情報" in result.warnings[0]
+    assert text not in result.sanitized_text
+    assert policy.validate_answer(text).allowed
+
+
+@pytest.mark.parametrize("text", ["件数は甲", "甲 ３", "甲 数 乙", "甲 A"])
+def test_query_with_unmasked_letters_or_numbers_continues(text: str) -> None:
+    spans = tuple(PiiSpan(i, 1, "PERSON") for i, c in enumerate(text) if c in "甲乙")
+    policy = GuardrailPolicy(
+        Settings(guardrails_input_enabled=True), FakeOci(GuardrailInspection(pii_spans=spans))
+    )
+    result = policy.validate_query(text)
+    assert result.allowed
+    assert result.sanitized_text == text.replace("甲", "[機微情報]").replace("乙", "[機微情報]")

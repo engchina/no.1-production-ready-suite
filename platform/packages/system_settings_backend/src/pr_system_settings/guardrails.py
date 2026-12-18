@@ -248,13 +248,13 @@ class GuardrailPolicy:
 
     def validate_query(self, query: str) -> GuardrailResult:
         """有効なときだけ質問を検査する。"""
-        return self._inspect(query, enabled=self._input_enabled)
+        return self._inspect(query, enabled=self._input_enabled, is_query=True)
 
     def validate_answer(self, answer: str, context: str | None = None) -> GuardrailResult:
         """有効なときだけ回答を検査する。根拠との語の重なりは判定しない。"""
         return self._inspect(answer, enabled=self._output_enabled)
 
-    def _inspect(self, text: str, *, enabled: bool) -> GuardrailResult:
+    def _inspect(self, text: str, *, enabled: bool, is_query: bool = False) -> GuardrailResult:
         if not enabled or self._oci_client is None or not text.strip():
             return GuardrailResult(
                 allowed=True,
@@ -303,7 +303,20 @@ class GuardrailPolicy:
         blocked = bool(findings)
         sanitized = text
         if inspection.pii_spans:
-            sanitized = mask_spans(text, inspection.pii_spans)
+            ranges = _mask_ranges(text, inspection.pii_spans)
+            if is_query and ranges and not blocked and not _has_query_content(text, ranges):
+                return GuardrailResult(
+                    allowed=False,
+                    sanitized_text="安全チェックにより処理を停止しました。",
+                    findings=[
+                        GuardrailFinding(
+                            code="oci_pii_query_masked",
+                            severity="error",
+                            message="個人情報を伏せると質問の内容が残りません。個人情報を除いて質問し直してください。",
+                        )
+                    ],
+                )
+            sanitized = _replace_ranges(text, ranges)
             findings.append(
                 GuardrailFinding(
                     code="oci_pii_detected",
@@ -320,6 +333,10 @@ class GuardrailPolicy:
 
 def mask_spans(text: str, spans: Iterable[object]) -> str:
     """個人情報の位置を後ろから置き換える。重なる位置はまとめ、原値は保持しない。"""
+    return _replace_ranges(text, _mask_ranges(text, spans))
+
+
+def _mask_ranges(text: str, spans: Iterable[object]) -> list[tuple[int, int]]:
     normalized: list[tuple[int, int]] = []
     for span in spans:
         offset = int(getattr(span, "offset", -1))
@@ -333,8 +350,22 @@ def mask_spans(text: str, spans: Iterable[object]) -> str:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
             merged.append((start, end))
+    return merged
+
+
+def _has_query_content(text: str, ranges: list[tuple[int, int]]) -> bool:
+    """マスク外に文字か数字が残るかを原文で判定し、置換用の文字は数えない。"""
+    start = 0
+    for left, right in ranges:
+        if any(char.isalnum() for char in text[start:left]):
+            return True
+        start = right
+    return any(char.isalnum() for char in text[start:])
+
+
+def _replace_ranges(text: str, ranges: list[tuple[int, int]]) -> str:
     masked = text
-    for start, end in reversed(merged):
+    for start, end in reversed(ranges):
         masked = f"{masked[:start]}{SENSITIVE_VALUE_MASK}{masked[end:]}"
     return masked
 

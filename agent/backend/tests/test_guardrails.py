@@ -26,14 +26,17 @@ def oci(monkeypatch: pytest.MonkeyPatch) -> RecordedOci:
     return enable_guardrails(monkeypatch, output=True)
 
 
-def test_blocked_goal_does_not_create_a_run(oci: RecordedOci) -> None:
+@pytest.mark.parametrize(
+    ("goal", "reason"), [(ATTACK, "プロンプト攻撃"), (EMAIL + "。", "個人情報")]
+)
+def test_blocked_goal_does_not_create_a_run(oci: RecordedOci, goal: str, reason: str) -> None:
     before = len(runtime.runtime_repository.list_runs())
-    response = client.post("/api/runs", json={"goal": ATTACK})
+    response = client.post("/api/runs", json={"goal": goal})
     assert response.status_code == 422, response.text
     # code は 3 製品で同じ値で、画面は送信の失敗と分けて再送信を出さない（#5191）。
     body = response.json()
     assert body["error_code"] == GUARDRAIL_BLOCKED_CODE == "GUARDRAIL_BLOCKED", body
-    assert "プロンプト攻撃" in body["error_messages"][0]
+    assert reason in body["error_messages"][0]
     assert len(runtime.runtime_repository.list_runs()) == before
 
 
