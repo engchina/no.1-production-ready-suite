@@ -183,7 +183,7 @@ export const documentsJa = {
   "documents.knowledgeBases.saveError":
     "所属ナレッジベースの保存に失敗しました。状態を確認して再試行してください。",
   "documents.summary.title": "文書の要約",
-  "documents.summary.description": "AI が文書全体から作った説明です（原文ではありません）。",
+  "documents.summary.description": "AI が作成した文書の概要です（原文ではありません）。",
   "documents.summary.loading": "文書の要約を読み込んでいます",
   "documents.summary.loadError": "文書の要約を読み込めませんでした。",
   "documents.summary.generating": "文書の要約を作成しています",

@@ -4020,7 +4020,12 @@ test("要約・抽出情報は原文と区別し原本の移動で閉じない",
   await expect(page.getByTestId("document-unlocated-chunks")).toHaveCount(0);
   await expect(section.getByRole("article")).not.toBeVisible();
   await expect(page.getByTestId("document-chunk-list").getByText("本文", {exact: true})).toHaveCount(3);
-  await section.getByText("要約・抽出情報（1 件）").click();
+  await expect(page.locator("#inspector-tab-chunks")).toContainText("3");
+  const summaryTab = page.getByRole("tab", {name: /要約・抽出情報/});
+  await expect(summaryTab).toContainText("1");
+  await summaryTab.click();
+  await expect(summaryTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("document-chunk-list")).toHaveCount(0);
   await expect(section.getByRole("article")).toContainText("#4文書の要約");
   await expect(section).toContainText("原本の特定の位置には対応していません。");
   await expect(section.getByRole("button", {name: "本文をコピー"})).toBeVisible();
@@ -4042,6 +4047,11 @@ test("要約・抽出情報は直接指定したページから確認可能な�
   await section.getByRole("button", {name: "原文を表示 原文の要素 3"}).click();
   await expect(page.getByTestId("preview-text-body")).toHaveText("結果を通知します。");
   await expect(section).toContainText("26–26 / 26");
+  const chunksTab = page.locator("#inspector-tab-chunks");
+  await chunksTab.click();
+  await chunksTab.press("ArrowRight");
+  await expect(section.getByRole("article")).toBeVisible();
+  await expect(page.locator("#inspector-tab-derived")).toBeFocused();
   await section.getByRole("button").first().click();
   await expect(section.getByRole("article")).toHaveCount(25);
   await expect(section.getByRole("article").nth(1)).toContainText("現在の版では原文を確認できません。");
@@ -4057,6 +4067,38 @@ test("要約・抽出情報は PDF の文書全体の件数を示し、要約の
   await expect(section.getByRole("article")).toBeFocused();
   await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 5 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件 ・ 位置未確認 1 件");
   await expect(page.locator('iframe[title="policy.pdf"]')).toHaveAttribute("src", /#pagemode=none&navpanes=0$/);
+  await page.getByRole("tab", {name: /Chunk \/ Citation/}).click();
   await page.getByTestId("document-chunk-list").getByRole("button").first().click();
+  await page.getByRole("tab", {name: /要約・抽出情報/}).click();
+  await expect(section.getByRole("article")).toBeVisible();
   await expect(section.getByRole("article")).not.toHaveAttribute("aria-current", "true");
+});
+
+test("要約・抽出情報がない文書でもタブから原文に戻れる", {tag: "@responsive"}, async ({page}) => {
+  await mockDerivedChunks(page, 0);
+  await page.goto("/documents/doc-1");
+  await page.getByRole("tab", {name: /要約・抽出情報/}).click();
+  await expect(page.getByTestId("document-derived-chunks")).toContainText("この文書には要約・抽出情報がありません。");
+  await page.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+  await expect(page.getByTestId("document-chunk-list").getByText("本文", {exact: true})).toHaveCount(3);
+  await expectNoPageOverflow(page);
+});
+
+test("要約・抽出情報の一覧は原本の移動で再取得しない", {tag: "@responsive"}, async ({ page }) => {
+  await mockDerivedChunks(page, 25);
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/chunk-window?")) requests.push(request.url());
+  });
+  await page.goto("/documents/doc-1");
+  await page.getByRole("tab", {name: /要約・抽出情報/}).click();
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(section.getByRole("article")).toHaveCount(25);
+  const position = await section.evaluate(node => { node.scrollTop = 300; return node.scrollTop; });
+  const count = requests.length;
+  await page.getByTestId("document-preview-pane").getByRole("button", {name:"次のページ", exact:true}).click();
+  await expect(page.getByTestId("preview-text-body")).toHaveText("内容を確認します。");
+  await expect(section.getByRole("article")).toHaveCount(25);
+  expect(requests).toHaveLength(count);
+  expect(await section.evaluate(node => node.scrollTop)).toBe(position);
 });
