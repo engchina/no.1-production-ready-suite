@@ -46,7 +46,8 @@ def is_feedback_review_approved(record: dict[str, Any]) -> bool:
         return True
     if status in INACTIVE_FEEDBACK_STATUSES:
         return False
-    review = record.get("review") if isinstance(record.get("review"), dict) else {}
+    review_value = record.get("review")
+    review = review_value if isinstance(review_value, dict) else {}
     decision = str(review.get("decision") or "").strip().casefold()
     return decision in APPROVED_REVIEW_DECISIONS
 
@@ -57,7 +58,8 @@ def feedback_to_retrieval_eval_case(record: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("review approved の feedback だけを eval case に昇格できます。")
 
     feedback_id = _required_text(record, "feedback_id")
-    answer_trace = record.get("answer_trace") if isinstance(record.get("answer_trace"), dict) else {}
+    answer_trace_value = record.get("answer_trace")
+    answer_trace = answer_trace_value if isinstance(answer_trace_value, dict) else {}
     question = _clean_text(record.get("question") or answer_trace.get("question"))
     if not question:
         raise ValueError("feedback に question がありません。")
@@ -114,7 +116,8 @@ def _case_tags(record: dict[str, Any]) -> list[str]:
     feedback_type = str(record.get("feedback_type") or "").strip()
     if feedback_type:
         tags.append(feedback_type)
-    review = record.get("review") if isinstance(record.get("review"), dict) else {}
+    review_value = record.get("review")
+    review = review_value if isinstance(review_value, dict) else {}
     promote_to = review.get("promote_to")
     if isinstance(promote_to, list):
         tags.extend(str(item) for item in promote_to if str(item).strip())

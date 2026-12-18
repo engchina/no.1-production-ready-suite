@@ -526,7 +526,8 @@ def _chunk_key(chunk: DocumentChunk, fallback_index: int) -> str:
 
 def _document_key(chunk: DocumentChunk) -> str:
     metadata = chunk.metadata if isinstance(chunk.metadata, dict) else {}
-    document = metadata.get("document") if isinstance(metadata.get("document"), dict) else {}
+    document_value = metadata.get("document")
+    document = document_value if isinstance(document_value, dict) else {}
     source_document_id = str(document.get("source_document_id") or "")
     if source_document_id:
         return source_document_id

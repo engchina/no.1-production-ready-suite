@@ -33,7 +33,8 @@ def _record_can_supply_image_evidence(record: dict[str, Any], visual_role: Any |
         return False
     if str(record.get("raw_type") or "") == "picture_ocr_text":
         return False
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     if _bool_value(record.get("rag_excluded") or raw.get("rag_excluded"), default=False):
         return False
     role = str(getattr(visual_role, "role", "") or _record_visual_role(record))
@@ -41,15 +42,18 @@ def _record_can_supply_image_evidence(record: dict[str, Any], visual_role: Any |
 
 
 def _record_visual_role(record: dict[str, Any]) -> str:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     return str(raw.get("visual_role") or "").strip().lower()
 
 
 def _is_attached_atomic_annotation(record: dict[str, Any]) -> bool:
     if str(record.get("category") or "") not in ANNOTATION_CATEGORIES:
         return False
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
-    relationship = raw.get("layout_relationship") if isinstance(raw.get("layout_relationship"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
+    relationship_value = raw.get("layout_relationship")
+    relationship = relationship_value if isinstance(relationship_value, dict) else {}
     target_id = str(relationship.get("target_record_id") or "")
     target_category = str(relationship.get("target_category") or "")
     return bool(target_id and target_category in ATOMIC_CATEGORIES)
@@ -131,7 +135,8 @@ def _relative_position(annotation: dict[str, Any], target: dict[str, Any]) -> st
 
 
 def _list_level(record: dict[str, Any]) -> int:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     for key in ("level", "list_level", "indent_level"):
         value = _int_value(raw.get(key))
         if value and value > 0:
@@ -140,7 +145,8 @@ def _list_level(record: dict[str, Any]) -> int:
 
 
 def _list_marker(record: dict[str, Any]) -> str:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     marker = _first_text_value(raw, ("marker", "list_marker", "bullet", "number"))
     if marker:
         return marker
@@ -153,7 +159,8 @@ def _list_marker(record: dict[str, Any]) -> str:
 
 
 def _formula_payload(record: dict[str, Any]) -> dict[str, Any]:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     existing = raw.get("formula")
     if isinstance(existing, dict):
         return dict(existing)
@@ -172,7 +179,8 @@ def _formula_payload(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def _form_field_payload(record: dict[str, Any]) -> dict[str, Any]:
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     existing = raw.get("form_field")
     if isinstance(existing, dict):
         return dict(existing)
@@ -206,7 +214,8 @@ def _form_field_payload(record: dict[str, Any]) -> dict[str, Any]:
 def _is_form_like_record(record: dict[str, Any]) -> bool:
     if _has_explicit_form_role(record):
         return True
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     if isinstance(raw.get("form_field"), dict):
         return True
     return any(_raw_has_value(raw, key) for key in FORM_FIELD_RAW_KEYS)
@@ -284,7 +293,8 @@ def _visual_group_key(record: dict[str, Any]) -> tuple[Any, ...] | None:
     持ち主の図が分かった OCR（``raw.picture_bbox``。``link_picture_ocr_records``）は図の bbox で束ね、
     丸めの境目で図と OCR を別の図にしない（#3455）。
     """
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     bbox = raw.get("picture_bbox") if is_picture_ocr_text(record) and raw.get("picture_bbox") else record.get("bbox")
     if not isinstance(bbox, list) or len(bbox) != 4:
         return None
@@ -299,7 +309,8 @@ def _picture_vision_described(record: dict[str, Any]) -> bool:
     """Vision 説明が本文になっている Picture か（失敗・未実施・説明が空なら False）。"""
     if str(record.get("category") or "") != "Picture" or str(record.get("raw_type") or "") == "picture_ocr_text":
         return False
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     return isinstance(raw.get("vision_description"), dict) and not raw.get("vision_error") and bool(_record_text(record))
 
 
@@ -333,7 +344,8 @@ def _vision_projection_status(record: dict[str, Any]) -> str | None:
     """
     if record.get("category") not in {"Picture", "Table", "Form"}:
         return None
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     states: set[str] = set()
     failed = False
     if raw.get("vision_error"):
@@ -380,7 +392,8 @@ def _vision_projection_status(record: dict[str, Any]) -> str | None:
 def _record_text_for_chunk(record: dict[str, Any], *, for_retrieval: bool = False) -> str:
     """chunk 本文に載せる record の text。`for_retrieval` は表内画像の OCR を検索文から外します (#900)。"""
     text = _record_text(record)
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     projection = load_vision_text_projection(raw.get(VISION_TEXT_PROJECTION_KEY))
     if projection is not None and (
         record.get("category") not in {"Picture", "Table", "Form"} or not projection.answer_description.strip() or raw.get("vision_error")
@@ -395,7 +408,8 @@ def _record_text_for_chunk(record: dict[str, Any], *, for_retrieval: bool = Fals
     if str(record.get("raw_type") or "") == "picture_ocr_text":
         return format_docling_picture_ocr_text(text)
     if str(record.get("category") or "") == "Table":
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         supplement = str(raw.get("table_vision_text") or "").strip()
         if projection is not None and supplement == projection.answer_description.strip():
             supplement = projection.index_text if for_retrieval else projection.answer_description
@@ -426,7 +440,8 @@ def _image_fallback_text(records: Sequence[dict[str, Any]], source_file_name: st
         record_id = str(record.get("id") or record.get("record_id") or "").strip()
         page = _int_value(record.get("page")) or 0
         seq_no = _int_value(record.get("seq_no")) or 0
-        bbox = record.get("bbox") if isinstance(record.get("bbox"), list) else []
+        bbox_value = record.get("bbox")
+        bbox = bbox_value if isinstance(bbox_value, list) else []
         pieces = [
             "Form image evidence" if is_form else "Image evidence",
             f"id={record_id or f'p{page}-s{seq_no}'}",
@@ -445,11 +460,13 @@ def _table_visual_evidence_text(record: dict[str, Any], *, for_retrieval: bool =
     `for_retrieval=True` では、Vision の画像説明があり `vision_error` のない項目の OCR 行を
     載せません（図の child の `picture_ocr_text` と同じ理由。#900）。
     """
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     visual_evidence = raw.get("table_visual_evidence")
     visuals = _filter_image_evidence(visual_evidence if isinstance(visual_evidence, list) else [])
     text_key = "table_visual_index_texts" if for_retrieval else "table_visual_texts"
-    full_texts = raw.get(text_key) if isinstance(raw.get(text_key), dict) else {}
+    full_texts_value = raw.get(text_key)
+    full_texts = full_texts_value if isinstance(full_texts_value, dict) else {}
     labels = content_labels()
     lines: list[str] = []
     for visual in visuals:

@@ -625,7 +625,9 @@ def _picture_image_regions(
                 continue
             page_number = int(provenance.get("page_no") or provenance.get("pageNo") or 0)
             page = page_lookup.get(page_number)
-            area = _docling_bbox_to_image(provenance.get("bbox") or {}, page) if page else None
+            if not page:
+                continue
+            area = _docling_bbox_to_image(provenance.get("bbox") or {}, page)
             if not area:
                 continue
             if page_number not in images_by_page:
@@ -741,7 +743,8 @@ def docling_table_cells(item: dict[str, Any]) -> list[ExtractionTableCell] | Non
     （``column_header`` / ``row_header``）と、1 頁の表のセルの領域（``TABLE_CELL_BBOXES_KEY``。record の
     bbox と同じ座標）を持つ。位置の無いセル・同じ位置のセルがあれば、格子として読まないので None。
     """
-    data = item.get("data") if isinstance(item.get("data"), dict) else {}
+    data_value = item.get("data")
+    data = data_value if isinstance(data_value, dict) else {}
     boxes = {
         (entry.get("row"), entry.get("col")): entry.get("bbox")
         for entry in item.get(TABLE_CELL_BBOXES_KEY) or []
@@ -1063,7 +1066,9 @@ def _multi_column_pages(payload: dict[str, Any], page_lookup: dict[int, Any]) ->
                 continue
             page_number = int(provenance.get("page_no") or provenance.get("pageNo") or 0)
             page = page_lookup.get(page_number)
-            bbox = _docling_bbox_to_image(provenance.get("bbox") or {}, page) if page else None
+            if not page:
+                continue
+            bbox = _docling_bbox_to_image(provenance.get("bbox") or {}, page)
             if not bbox or bbox[2] - bbox[0] < page.width * DOCLING_COLUMN_BLOCK_MIN_WIDTH_RATIO:
                 continue
             if previous and previous[0] == page_number and bbox[3] <= previous[1][1] and bbox[0] >= previous[1][2]:
