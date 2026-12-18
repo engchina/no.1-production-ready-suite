@@ -44,8 +44,8 @@ def missing_table_image_regions(
                 page = document[number - 1]
                 try:
                     converter = pdfium.PdfPosConv(page, (0, 0, image_page.width, image_page.height, 0))
-                    images = []
-                    vectors = []
+                    images: list[list[float]] = []
+                    vectors: list[list[float]] = []
                     for obj in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE, pdfium.raw.FPDF_PAGEOBJ_PATH]):
                         left, bottom, right, top = obj.get_bounds()
                         points = [(left, bottom), (left, top), (right, bottom), (right, top)]

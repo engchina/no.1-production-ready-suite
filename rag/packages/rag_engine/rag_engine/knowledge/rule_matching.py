@@ -22,7 +22,7 @@ def select_guide_rules(rules: Sequence[RuntimeRule], limit: int) -> RuleMatches:
     """有効で pinned の指示だけを選び、質問との語の一致は推測しない。"""
     eligible = tuple(rule for rule in rules if rule.active and "pinned" in rule.tags)
     selected = eligible[: max(1, limit)]
-    decisions = tuple(
+    decisions: tuple[dict[str, Any], ...] = tuple(
         {
             "source": "rule",
             "key": rule.rule_id,

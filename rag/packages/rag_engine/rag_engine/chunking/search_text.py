@@ -156,7 +156,7 @@ def _chunk_page_context_text(chunk: DocumentChunk) -> str:
 def _content_signal_text(metadata: dict[str, Any]) -> str:
     categories_value = metadata.get("source_categories")
     categories = categories_value if isinstance(categories_value, list) else []
-    enabled_flags = []
+    enabled_flags: list[str] = []
     layout_value = metadata.get("layout")
     layout = layout_value if isinstance(layout_value, dict) else {}
     derived = {

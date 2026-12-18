@@ -63,9 +63,9 @@ def _chunk_metadata(
     """
     source_categories = _source_categories(refs)
     labels = logical_page_labels or {
-        str(page): metadata_by_page.get(page, {}).get("logical_page")
+        str(page): label
         for page in range(page_start, page_end + 1)
-        if metadata_by_page.get(page, {}).get("logical_page") is not None
+        if (label := metadata_by_page.get(page, {}).get("logical_page")) is not None
     }
     display_regions = _display_regions(refs)
     table_context = _table_context(refs)
@@ -92,7 +92,7 @@ def _chunk_metadata(
     clean_section_path = [item for item in section_path if item]
     clean_sources = [source for item, source in zip(section_path, padded_sources, strict=False) if item]
 
-    metadata = {
+    metadata: dict[str, Any] = {
         "schema_version": CHUNK_METADATA_SCHEMA_VERSION,
         "active": True,
         "atomic": atomic,
