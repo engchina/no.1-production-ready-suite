@@ -62,7 +62,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.actionsLabel": "ロール管理表示切替",
   "security.roles.archive": "アーカイブ",
   "security.roles.archiveConfirm":
-    "このロールをアーカイブすると、このロール由来の権限は利用者に反映されなくなります。ユーザー自体は無効化されません。",
+    "アーカイブすると、このロールの権限が利用者から外れます。ユーザーは無効になりません。",
   "security.roles.archiveError": "ロールをアーカイブできませんでした。",
   // 一覧の列（狭い）の状態のバッジ（#2282）。詳細は archivedDisabled（権限が無効なことまで）を出す。
   "security.roles.archived": "アーカイブ済み",
@@ -79,7 +79,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.codeRequired": "ロールコードを入力してください。",
   "security.roles.codeTooShort": "ロールコードは 2 文字以上で入力してください。",
   "security.roles.codeReserved":
-    "SYSTEM_ADMIN は組み込みロール専用のコードです。別のロールコードを入力してください。",
+    "SYSTEM_ADMIN は組み込みロール専用です。別のコードを入力してください。",
   "security.roles.column.role": "ロール",
   "security.roles.custom": "カスタム",
   "security.roles.delete": "削除",
@@ -135,13 +135,13 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.disableConfirm":
     "このユーザーを無効化し、既存セッションを失効させます。続行しますか。",
   "security.users.disableError": "ユーザーを無効化できませんでした。",
-  "security.users.disableSuccess": "ユーザーを無効化しました。既存セッションは失効しました。",
+  "security.users.disableSuccess": "ユーザーを無効にし、既存のセッションを失効させました。",
   "security.users.displayName": "表示名",
   "security.users.displayNameRequired": "表示名を入力してください。",
   "security.users.editActions": "ユーザー編集操作",
   "security.users.enable": "有効化",
   "security.users.enableError": "ユーザーを有効化できませんでした。",
-  "security.users.enableSuccess": "ユーザーを有効化しました。次回ログインから利用できます。",
+  "security.users.enableSuccess": "ユーザーを有効にしました。次回ログインから利用できます。",
   "security.users.forceChange": "次回ログイン時に変更必須",
   "security.users.form.create": "ユーザーを作成",
   "security.users.formActionsLabel": "ユーザーの確定",
@@ -175,7 +175,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.searchPlaceholder": "名前・ID・ロールで絞り込み",
   "security.users.showUser": "{name} を表示",
   "security.users.systemAdminConfigOnly":
-    "システム管理者のロールは構成管理者（system_admin）だけが持つため、ここでは割り当てられません。",
+    "システム管理者は構成管理者（system_admin）専用です。ここでは割り当てられません。",
   "security.users.tempPassword": "一時パスワード（空欄の場合は自動生成）",
   "security.users.unlock": "ロック解除",
   "security.users.unlockError": "ユーザーのロックを解除できませんでした。",

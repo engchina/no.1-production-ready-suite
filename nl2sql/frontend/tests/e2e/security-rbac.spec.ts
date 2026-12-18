@@ -3180,7 +3180,7 @@ test("ロールコード競合はコード欄へ結び付き、403 は安全な�
   await expect(page.getByText(reservedMessage, { exact: true })).toHaveCount(1);
   await expect(roleCode).toHaveAttribute("aria-invalid", "true");
   // エラーは共有の TextField が欄の下に出し、aria-describedby で結び付ける（id は useId を含む。#631）。
-  await expect(roleCode).toHaveAccessibleDescription(/SYSTEM_ADMIN は組み込みロール専用のコードです。/);
+  await expect(roleCode).toHaveAccessibleDescription(/SYSTEM_ADMIN は組み込みロール専用です。\s*別のコードを入力してください。/);
   await expect(roleCode).toBeFocused();
   expect(submitCount).toBe(0);
 

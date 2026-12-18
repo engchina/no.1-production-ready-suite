@@ -206,7 +206,7 @@ for (const viewport of VIEWPORTS) {
     const warnings = compare.getByTestId("evaluation-compare-warnings");
     await expect(warnings).toContainText("定義の違うケース（1 件）");
     await expect(warnings).toContainText("評価者");
-    await expect(warnings).toContainText("基準 1 回・比べる評価 3 回");
+    await expect(warnings).toContainText("基準 1 回・比較対象 3 回");
     await expectNoHorizontalOverflow(page);
     await compare.screenshot({ path: testInfo.outputPath(`evaluation-trials-compare-${viewport.name}.png`) });
   });
