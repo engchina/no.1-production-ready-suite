@@ -1,4 +1,4 @@
-import { API_KEY_PRODUCTS, type ApiKeyProduct } from "./types";
+import { API_KEY_PRODUCT_DISPLAY_ORDER, type ApiKeyProduct } from "./types";
 
 /**
  * API キーの画面の既定の文言（3 製品共通。#1805・#1874）。
@@ -119,14 +119,14 @@ export function apiKeysTranslator(messages?: ApiKeysMessages) {
 }
 
 /**
- * キーの使える製品（`API_KEY_PRODUCTS` の順。重複と知らない値は除く）。一覧の「使える製品」と削除の確認で同じ並びに
+ * キーの使える製品（`API_KEY_PRODUCT_DISPLAY_ORDER` の順。重複と知らない値は除く）。一覧の「使える製品」と削除の確認で同じ並びに
  * する（#3121）。
  */
 export function orderedApiKeyProducts(products: readonly string[]): ApiKeyProduct[] {
-  return API_KEY_PRODUCTS.filter((item) => products.includes(item));
+  return API_KEY_PRODUCT_DISPLAY_ORDER.filter((item) => products.includes(item));
 }
 
-/** キーの使える製品の表示名（例: 「RAG・Agent」。削除の確認の `{products}`。#3121）。 */
+/** キーの使える製品の表示名（例: 「Agent・RAG」。削除の確認の `{products}`。#3121）。 */
 export function apiKeyProductNames(products: readonly string[], t: ReturnType<typeof apiKeysTranslator>): string {
   return orderedApiKeyProducts(products)
     .map((item) => t(`apiKeys.product.${item}`))
