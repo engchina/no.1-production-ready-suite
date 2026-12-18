@@ -42,6 +42,23 @@ updated: 2026-12-06
 - **テストの層の比率の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Suite / Scripts` の `scripts/test-pyramid.py` が数え（E2E は Playwright の spec、Integration は実 Oracle を使う pytest（`oracle-integration.yml` が実行するものと同じ印: RAG は fixture `oracle_db`、NL2SQL / Agent は `<製品>_RUN_ORACLE_INTEGRATION`）、Unit はそれ以外の pytest と frontend の単体テスト）、目標から 10 ポイントを超えて外れた層を warning で出す（失敗にはしない）。テストを足すときは、足りない層から足す。
 - `AGENTS.md` の大きさは `Suite / Scripts` の `scripts/check-agents-md-size.sh` が確かめる（直下は 20 KiB、直下と各ディレクトリの `AGENTS.md` の合計は 32 KiB まで。`AGENTS.md`・`docs/agents/` の変更でも動く。#2276）。超えたら詳細を `docs/agents/`（製品は `<製品>/docs/agents/`）へ移す。
 
+## 任意依存の型を補う調査（#6914）
+
+表計算・文書の処理で外部ライブラリの型が不足するときは、同じファイル群を通常の依存と型スタブ付きの両方で検査する。以下は Bash でリポジトリ直下から実行する例。対象はロックファイルのある Python 3.12 のプロジェクトで、事前にその CI と同じ `uv sync --locked` と必要な extra で環境を準備する。
+
+```bash
+stubs="$PWD/scripts/mypy-stubs.txt"
+cd rag/services/preprocess/excel_to_jsonl
+mapfile -t targets < <(git ls-files '*.py' '*.pyi')
+export MYPYPATH="$PWD/src"
+uv run --no-sync --with mypy==2.4.1 python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+uv run --no-sync --with-requirements "$stubs" python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+```
+
+診断があれば終了値は 1 になるため、2 回とも個別に実行する。ファイル・行・規則・メッセージで増減を比較し、型が見えて初めて分かった引数・戻り値・欠損値の扱いを別に記録する。2 以上の終了値は検査自体の異常。開発用の追加環境にだけ依存を重ねるため、製品の依存・ロック・CI の判定は変えない。軽量な差分検査の件数とは合算しない。
+
+`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。スタブのない別ライブラリの型情報は補えない。
+
 ## ローカルの検証の範囲
 
 実装と同時にテストを追加・更新し、該当範囲の lint・型チェック・テストの結果を報告する。ローカルでは変更した範囲だけを検査し、全件は CI に任せる。PR の `検証結果` には、ローカルの command と CI の job の結果を分けて書く。
