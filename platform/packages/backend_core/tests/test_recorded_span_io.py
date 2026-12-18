@@ -9,6 +9,7 @@ from pr_backend_core.config.tracing import TracingSettings
 from pr_backend_core.observability.call_policy import call_content_policy
 from pr_backend_core.observability.tracing import (
     SpanDisplay,
+    SpanUpdate,
     configure_tracing,
     operation_trace,
     record_span,
@@ -19,7 +20,7 @@ from pr_backend_core.observability.tracing import (
 @pytest.mark.parametrize("enabled", [True, False])
 def test_skipped_snapshot_retains_zero_duration_and_policy(enabled: bool) -> None:
     built: list[str] = []
-    events = []
+    events: list[SpanUpdate] = []
 
     def request() -> object:
         built.append("input")

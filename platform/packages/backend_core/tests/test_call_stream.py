@@ -1,16 +1,22 @@
 """受信済み prefix の保持と、delta の数に比例しない checkpoint。"""
 
 import json
+import time
+from typing import Any
 
-from pr_backend_core.observability import call_stream
+import pytest
+
+from pr_backend_core.chat_progress import CallContent
 from pr_backend_core.observability.call_details import call_content
 from pr_backend_core.observability.call_stream import CallStreamCapture
 
 
-def test_stream_coalesces_deltas_and_keeps_thinking_on_interruption(monkeypatch):
+def test_stream_coalesces_deltas_and_keeps_thinking_on_interruption(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clock = [100.0]
-    monkeypatch.setattr(call_stream.time, "monotonic", lambda: clock[0])
-    snapshots = []
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    snapshots: list[CallContent] = []
     capture = CallStreamCapture(lambda value: snapshots.append(call_content(value)))
     for _ in range(10000):
         capture.feed({"type": "response.reasoning_text.delta", "delta": "a", "output_index": 0})
@@ -25,8 +31,8 @@ def test_stream_coalesces_deltas_and_keeps_thinking_on_interruption(monkeypatch)
     assert final["output"][1]["content"][0]["text"] == "合成の回答"
 
 
-def test_terminal_response_wins_over_prefix_and_bounded_capture_is_explicit():
-    snapshots = []
+def test_terminal_response_wins_over_prefix_and_bounded_capture_is_explicit() -> None:
+    snapshots: list[dict[str, Any]] = []
     capture = CallStreamCapture(snapshots.append)
     capture.feed({"type": "response.output_text.delta", "delta": "x" * 100000})
     capture.flush(interrupted=True)
@@ -38,8 +44,8 @@ def test_terminal_response_wins_over_prefix_and_bounded_capture_is_explicit():
     assert snapshots[-1] is final
 
 
-def test_failed_terminal_without_output_keeps_the_received_prefix():
-    snapshots = []
+def test_failed_terminal_without_output_keeps_the_received_prefix() -> None:
+    snapshots: list[dict[str, Any]] = []
     capture = CallStreamCapture(snapshots.append)
     capture.feed({"type": "response.output_text.delta", "delta": "合成の途中の回答"})
     capture.feed({"type": "response.failed", "response": {"status": "failed", "output": []}})

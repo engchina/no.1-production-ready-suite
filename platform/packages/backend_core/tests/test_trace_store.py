@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -133,22 +133,22 @@ class FakeDb:
 
 def update(
     span_id: str,
-    status: str = "running",
+    status: Literal["running", "done"] = "running",
     *,
     name: str = "llm",
     root: bool = False,
-    kind: str = "internal",
+    kind: Literal["internal", "server", "client"] = "internal",
 ) -> SpanUpdate:
     now = datetime(2026, 1, 1, tzinfo=UTC)
     return SpanUpdate(
         span_id=span_id.rjust(16, "0"),
         trace_id="a" * 32,
         operation_name=name,
-        status=status,  # type: ignore[arg-type]
+        status=status,
         started_at=now,
         finished_at=None if status == "running" else now + timedelta(seconds=1),
         root=root,
-        span_kind=kind,  # type: ignore[arg-type]
+        span_kind=kind,
     )
 
 
