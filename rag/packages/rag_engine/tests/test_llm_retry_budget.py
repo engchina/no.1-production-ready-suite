@@ -5,16 +5,20 @@
 同じ枠で数える。待ちは指数 backoff と full jitter とし、`Retry-After` は下限にする。
 """
 
+import random
+import time
 import unittest
+from collections.abc import Sequence
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Never
 from unittest import mock
 
 import pytest
 from pydantic import ValidationInfo, model_validator
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import Deadline, DeadlineExceeded, bind_deadline
 from rag_engine.resources.llm_usage import LlmUsage, llm_usage
@@ -51,15 +55,15 @@ class _Http429(Exception):
 class _ParseClient:
     """`responses.parse` が順に例外か応答の本文を返す（streaming しない経路）。"""
 
-    def __init__(self, results) -> None:
+    def __init__(self, results: Sequence[str | Exception]) -> None:
         self.results = list(results)
         self.calls = 0
         self.responses = SimpleNamespace(parse=self._parse)
 
-    def with_options(self, **_options):
+    def with_options(self, **_options: object) -> "_ParseClient":
         return self
 
-    def _parse(self, **_kwargs):
+    def _parse(self, **_kwargs: object) -> SimpleNamespace:
         self.calls += 1
         result = self.results.pop(0)
         if isinstance(result, Exception):
@@ -76,10 +80,11 @@ class _Base(unittest.TestCase):
             patcher = mock.patch(target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(oci.random, "random", return_value=0.5)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.sleep = oci.time.sleep
+        jitter = mock.patch.object(random, "random", return_value=0.5)
+        jitter.start()
+        self.addCleanup(jitter.stop)
+        assert isinstance(time.sleep, mock.Mock)
+        self.sleep = time.sleep
         token = llm_usage.set(LlmUsage())
         self.addCleanup(llm_usage.reset, token)
         self.stream_settings = replace(
@@ -96,7 +101,7 @@ class _Base(unittest.TestCase):
             total.append(call.args[0])
         return total
 
-    def call(self, client, settings, *, deadline: Deadline | None = None):
+    def call(self, client: _ParseClient | _Client, settings: Settings, *, deadline: Deadline | None = None) -> TextOutput:
         with (
             mock.patch.object(oci, "_openai_client_for_provider", return_value=client),
             bind_deadline(deadline if deadline is not None else Deadline(600)),
@@ -180,7 +185,7 @@ class FinalAttemptContextTest(_Base):
         self.addCleanup(FINAL_ATTEMPTS.clear)
         self.settings = replace(self.plain_settings, llm_max_retries=1)
 
-    def parse(self, client, *, outer: bool = True):
+    def parse(self, client: _ParseClient | _Client, *, outer: bool = True) -> _RetriedCheck:
         call = lambda: oci._openai_parsed([{"role": "user", "content": "合成の質問"}], self.settings, _RetriedCheck, PROVIDER)  # noqa: E731
         with mock.patch.object(oci, "_openai_client_for_provider", return_value=client), bind_deadline(Deadline(600)):
             return oci._parse_with_retry(call, "synthetic", self.settings) if outer else call()
@@ -270,7 +275,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_every_stream_retry_is_numbered_and_jittered(monkeypatch, caplog):
+def test_every_stream_retry_is_numbered_and_jittered(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     import logging
 
     import httpx
@@ -282,16 +287,16 @@ def test_every_stream_retry_is_numbered_and_jittered(monkeypatch, caplog):
     )
     clock = _Clock()
     client = _Client(clock, [[(None, error)] for _ in range(7)])
-    waits = []
-    monkeypatch.setattr(oci.time, "monotonic", clock)
-    monkeypatch.setattr(oci.time, "sleep", waits.append)
-    monkeypatch.setattr(oci.random, "random", lambda: 0.5)
+    waits: list[float] = []
+    monkeypatch.setattr(time, "monotonic", clock)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    monkeypatch.setattr(random, "random", lambda: 0.5)
     settings = replace(get_settings(environ={}, dotenv_path=None), llm_stall_detection=True)
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *args, **kwargs: client)
     with bind_deadline(Deadline(600)), caplog.at_level(logging.INFO, logger=oci.__name__), pytest.raises(oci.LlmStreamFailed):
         oci._parse_with_retry(lambda: oci._openai_parsed([], settings, TextOutput, PROVIDER), "synthetic", settings)
     calls = [r for r in caplog.records if getattr(r, "llm_status", None)]
-    assert [r.llm_attempt for r in calls] == [0, 1]
+    assert [vars(r)["llm_attempt"] for r in calls] == [0, 1]
     assert len(client.streams) == 2
     assert sum(waits) == 0.5
 
@@ -299,12 +304,12 @@ def test_every_stream_retry_is_numbered_and_jittered(monkeypatch, caplog):
 def test_embedding_transport_also_uses_jitter_and_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest
 
-    delays = []
-    monkeypatch.setattr(oci.time, "sleep", delays.append)
-    monkeypatch.setattr(oci.random, "random", lambda: 0.5)
+    delays: list[float] = []
+    monkeypatch.setattr(time, "sleep", delays.append)
+    monkeypatch.setattr(random, "random", lambda: 0.5)
     attempts = 0
 
-    def operation():
+    def operation() -> Never:
         nonlocal attempts
         attempts += 1
         raise _Http429("3")
@@ -323,7 +328,7 @@ def test_permanent_sdk_stream_error_is_not_resent(monkeypatch: pytest.MonkeyPatc
     clock = _Clock()
     error = APIError("synthetic invalid request", httpx.Request("POST", "https://stub"), body={"error": {"code": "invalid_argument"}})
     client = _Client(clock, [[(None, error)], _script(1, 200.0)])
-    monkeypatch.setattr(oci.time, "monotonic", clock)
+    monkeypatch.setattr(time, "monotonic", clock)
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *args, **kwargs: client)
     settings = replace(get_settings(environ={}, dotenv_path=None), llm_stall_detection=True)
     with bind_deadline(Deadline(600)), pytest.raises(oci.LlmStreamFailed):
@@ -336,9 +341,9 @@ def test_retry_count_is_configurable_and_defaults_to_one(monkeypatch: pytest.Mon
     assert get_settings(environ={}, dotenv_path=None).llm_max_retries == 1
     for retries in (0, 1, 3):
         settings = get_settings(environ={"RAG_ENGINE_LLM_MAX_RETRIES": str(retries)}, dotenv_path=None)
-        calls = []
+        calls: list[None] = []
 
-        def failing(calls=calls):
+        def failing(calls: list[None] = calls) -> Never:
             calls.append(None)
             raise TimeoutError("合成の一時障害")
 

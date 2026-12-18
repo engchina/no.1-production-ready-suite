@@ -6,14 +6,16 @@
 """
 
 import unittest
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
+from logging import LogRecord
 from types import SimpleNamespace
 from unittest import mock
 
 import httpx
 
 from rag_engine.adapters import oci
-from rag_engine.config import LlmProviderSettings, get_settings
+from rag_engine.config import LlmProviderSettings, Settings, get_settings
 from rag_engine.generation import execution_record
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import Deadline, bind_deadline
@@ -33,13 +35,16 @@ class _Clock:
         return self.now
 
 
-def _completed(text: str = "ok"):
+def _completed(text: str = "ok") -> SimpleNamespace:
     return SimpleNamespace(status="completed", output_text=TextOutput(text=text).model_dump_json(), usage=USAGE)
 
 
-def _script(deltas: int, rate: float, *, start: float = 0.1, final=None, raise_at: int | None = None):
+type _Events = list[tuple[float | None, SimpleNamespace | Exception]]
+
+
+def _script(deltas: int, rate: float, *, start: float = 0.1, final: SimpleNamespace | None = None, raise_at: int | None = None) -> _Events:
     """(送信からの秒, event) の列。``rate`` は delta の event/秒。``raise_at`` 番目の delta の前で read timeout。"""
-    events = [(start, SimpleNamespace(type="response.created"))]
+    events: _Events = [(start, SimpleNamespace(type="response.created"))]
     for index in range(deltas):
         if raise_at is not None and index == raise_at:
             events.append((None, httpx.ReadTimeout("read timeout")))
@@ -51,19 +56,20 @@ def _script(deltas: int, rate: float, *, start: float = 0.1, final=None, raise_a
 
 
 class _Stream:
-    def __init__(self, clock: _Clock, started: float, events) -> None:
+    def __init__(self, clock: _Clock, started: float, events: Sequence[tuple[float | None, SimpleNamespace | Exception]]) -> None:
         self.clock, self.started, self.events, self.closed = clock, started, events, False
 
-    def __enter__(self):
+    def __enter__(self) -> "_Stream":
         return self
 
-    def __exit__(self, *_exc):
+    def __exit__(self, *_exc: object) -> None:
         self.closed = True
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[SimpleNamespace]:
         for at, event in self.events:
             if isinstance(event, Exception):
                 raise event
+            assert at is not None
             self.clock.now = self.started + at
             yield event
 
@@ -71,29 +77,30 @@ class _Stream:
 class _Client:
     """`responses.create(stream=True)` が順に event の列を返す。送信ごとの read timeout と stream を記録する。"""
 
-    def __init__(self, clock: _Clock, scripts) -> None:
+    def __init__(self, clock: _Clock, scripts: Sequence[Sequence[tuple[float | None, SimpleNamespace | Exception]]]) -> None:
         self.clock, self.scripts = clock, list(scripts)
         self.read_timeouts: list[float] = []
         self.streams: list[_Stream] = []
         self.parse_calls = 0
         self.responses = SimpleNamespace(create=self._create, parse=self._parse)
 
-    def with_options(self, **options):
+    def with_options(self, **options: object) -> "_Client":
         timeout = options.get("timeout")
         if isinstance(timeout, httpx.Timeout):
+            assert timeout.read is not None
             self.read_timeouts.append(timeout.read)
         return self
 
-    def _create(self, **kwargs):
+    def _create(self, **kwargs: object) -> _Stream:
         assert kwargs["stream"] is True
         return self._stream(**kwargs)
 
-    def _stream(self, **_kwargs):
+    def _stream(self, **_kwargs: object) -> _Stream:
         stream = _Stream(self.clock, self.clock.now, self.scripts.pop(0))
         self.streams.append(stream)
         return stream
 
-    def _parse(self, **_kwargs):
+    def _parse(self, **_kwargs: object) -> SimpleNamespace:
         self.parse_calls += 1
         return _completed("parse")
 
@@ -113,8 +120,10 @@ class StallResendTest(unittest.TestCase):
             llm_request_timeout_seconds=600,
         )
 
-    def call(self, client: _Client, *, deadline: Deadline | None = None, settings=None):
-        steps: list = []
+    def call(
+        self, client: _Client, *, deadline: Deadline | None = None, settings: Settings | None = None
+    ) -> tuple[TextOutput, dict[str, object], list[LogRecord]]:
+        steps: list[dict[str, object]] = []
         step_token = execution_record._structured_steps.set(steps)
         usage_token = llm_usage.set(LlmUsage())
         try:
@@ -128,7 +137,9 @@ class StallResendTest(unittest.TestCase):
         finally:
             llm_usage.reset(usage_token)
             execution_record._structured_steps.reset(step_token)
-        return result, steps[0].get("llm_usage", {}), logs.records
+        usage = steps[0].get("llm_usage", {})
+        assert isinstance(usage, dict)
+        return result, usage, logs.records
 
     def test_silence_is_cut_from_the_first_call_and_resent(self) -> None:
         """event が設定の秒（read timeout）来なかったら打ち切って送り直す（基準の学習は無く、最初の呼び出しから効く）。"""
@@ -139,9 +150,9 @@ class StallResendTest(unittest.TestCase):
         self.assertEqual(usage["incomplete_reasons"], {"stall_idle": 1})
         self.assertEqual(usage["calls"], 2)
         self.assertIn("停滞による送り直し 1 回", usage_line(usage))
-        self.assertEqual([r.llm_status for r in records], ["failed", "completed"])
-        self.assertEqual(records[0].llm_incomplete_reason, "stall_idle")
-        self.assertEqual(records[1].llm_first_event_seconds, 0.1)
+        self.assertEqual([vars(r)["llm_status"] for r in records], ["failed", "completed"])
+        self.assertEqual(vars(records[0])["llm_incomplete_reason"], "stall_idle")
+        self.assertEqual(vars(records[1])["llm_first_event_seconds"], 0.1)
         self.assertEqual(client.read_timeouts, [120.0, 120.0])
 
     def test_slow_output_is_kept_and_its_rate_is_recorded(self) -> None:
