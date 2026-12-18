@@ -81,7 +81,7 @@ def load(path: Path, weight: int | None = None) -> TTFont:
 
 
 def character_map(font: TTFont) -> dict[int, str]:
-    cmap = font.getBestCmap()
+    cmap: dict[int, str] | None = font.getBestCmap()
     if cmap is None:
         raise ValueError("書体に Unicode の文字対応表がありません。")
     return cmap
