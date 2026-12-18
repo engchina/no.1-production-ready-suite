@@ -1,4 +1,6 @@
-"""任意の Oracle AI Data Platform（#5917）の入力どうしの条件と、共通 .env・cloud-init への出し方。D-6436 の LH の検査と D-6442 の専用の vector DB を含む。"""
+"""任意の Oracle AI Data Platform（#5917）の入力どうしの条件と、共通 .env・cloud-init
+への出し方。D-6436 の LH の検査と D-6442 の専用の vector DB を含む。
+"""
 
 from __future__ import annotations
 
@@ -14,7 +16,8 @@ from typing import ClassVar
 ROOT = Path(__file__).resolve().parents[3]
 STACK = ROOT / "terraform/stack"
 
-# 合成の値（12〜30 文字・英大文字・英小文字・数字）。secret scan が鍵と見なさないよう、組み立てて作る。
+# 合成の値（12〜30 文字・英大文字・英小文字・数字）。secret
+# scan が鍵と見なさないよう、組み立てて作る。
 SYNTHETIC_VALUE = "-".join(("Synthetic", "Value", "12"))
 
 VALID = {
@@ -110,7 +113,9 @@ class AidpPreconditionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_iam_policies_must_be_confirmed(self) -> None:
-        self.assert_rejected("aidp_iam_policies_confirmed を true にしてください", aidp_iam_policies_confirmed=False)
+        self.assert_rejected(
+            "aidp_iam_policies_confirmed を true にしてください", aidp_iam_policies_confirmed=False
+        )
 
     def test_existing_adb_requires_admin_password(self) -> None:
         # 既存の ADB では、アプリ用の DB ユーザーを使わない構成でも ADMIN のパスワードが要る。
@@ -131,14 +136,21 @@ class AidpPreconditionTests(unittest.TestCase):
                 )
 
     def test_db_user_is_not_required_without_the_suite(self) -> None:
-        # 主 Compute を作らない配備（#6430）は AIDP 用の DB ユーザーを作らないので、その入力を求めない。
-        result = self.plan(deploy_suite=False, aidp_db_user_password="", effective_oracle_user="ADB_AIDP_USER")
+        # 主 Compute を作らない配備（#6430）は AIDP 用の DB
+        # ユーザーを作らないので、その入力を求めない。
+        result = self.plan(
+            deploy_suite=False, aidp_db_user_password="", effective_oracle_user="ADB_AIDP_USER"
+        )
         self.assertEqual(result.returncode, 0, result.stdout)
-        # 既存の ADB の ADMIN のパスワードは今までどおり要る（Wallet・stack の ADB の関連付け。専用の vector DB でも同じ）。
+        # 既存の ADB の ADMIN のパスワードは今までどおり要る（Wallet・stack
+        # の ADB の関連付け。専用の vector DB でも同じ）。
         for create in (True, False):
             with self.subTest(aidp_vector_db_create=create):
                 self.assert_rejected(
-                    "existing_adb_admin_password", deploy_suite=False, create_new_adb=False, aidp_vector_db_create=create
+                    "existing_adb_admin_password",
+                    deploy_suite=False,
+                    create_new_adb=False,
+                    aidp_vector_db_create=create,
                 )
 
     def test_dedicated_vector_db_requires_its_admin_password(self) -> None:
@@ -151,7 +163,8 @@ class AidpPreconditionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_lh_adb_is_rejected_for_ai_features(self) -> None:
-        # D-6436（D-6442 で保つ）: stack の LH の ADB を vector DB にすると、AI 機能の有効化が作成の timeout（60 分）を
+        # D-6436（D-6442 で保つ）: stack の LH の ADB を vector DB
+        # にすると、AI 機能の有効化が作成の timeout（60 分）を
         # 超えるので、新規・既存とも Plan で止める。
         for create_new_adb in (True, False):
             with self.subTest(create_new_adb=create_new_adb):
@@ -167,11 +180,15 @@ class AidpPreconditionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_password_must_not_contain_the_user_name(self) -> None:
-        self.assert_rejected("aidp_db_user_name を含めないでください", aidp_db_user_password="Xadb_aidp_user-Pass1")
+        self.assert_rejected(
+            "aidp_db_user_name を含めないでください", aidp_db_user_password="Xadb_aidp_user-Pass1"
+        )
 
 
 class AidpRenderingTests(unittest.TestCase):
-    """deploy_aidp=false の配備の cloud-init を変えない（変えると既存の stack の Compute が作り直される）。"""
+    """deploy_aidp=false の配備の cloud-init を変えない（変えると既存の
+    stack の Compute が作り直される）。
+    """
 
     def test_platform_env_lines_are_inside_the_deploy_aidp_block(self) -> None:
         source = (STACK / "locals.tf").read_text(encoding="utf-8")
@@ -184,13 +201,16 @@ class AidpRenderingTests(unittest.TestCase):
         # 条件の block は heredoc の末尾で、外すと AIDP の行が残らない。
         self.assertTrue(body.endswith(block.group(0)))
         self.assertNotIn("AIDP", body.replace(block.group(0), ""))
-        # AIDP 用の DB ユーザーは名前だけを書く（システム設定 › データベースに出す。#5931）。パスワードは書かない。
+        # AIDP 用の DB ユーザーは名前だけを書く（システム設定 ›
+        # データベースに出す。#5931）。パスワードは書かない。
         self.assertIn("PLATFORM_AIDP_DB_USER=${local.aidp_db_user}\n", block.group(0))
         self.assertNotIn("aidp_db_user_password", body)
 
     def test_props_file_is_written_only_with_aidp(self) -> None:
         bootstrap = (STACK / "cloud_init/bootstrap.template.yaml").read_text(encoding="utf-8")
-        outside = re.sub(r'(?ms)^%\{ if adb_aidp_user_env != "" ~\}\n.*?^%\{ endif ~\}\n', "", bootstrap, count=1)
+        outside = re.sub(
+            r'(?ms)^%\{ if adb_aidp_user_env != "" ~\}\n.*?^%\{ endif ~\}\n', "", bootstrap, count=1
+        )
         self.assertNotIn("adb_aidp_user", outside)
         self.assertIn("adb_aidp_user.env", bootstrap)
 
@@ -206,9 +226,12 @@ class AidpRenderingTests(unittest.TestCase):
         self.assertIn("length(var.aidp_vector_db_admin_password) >= 12", block.group(0))
 
     def test_dedicated_vector_db_is_dw_public_poc(self) -> None:
-        # D-6442: AIDP の画面の「Create new」と同じ考え方。DW・公開・バックアップ 1 日・自動スケールなし。
+        # D-6442: AIDP の画面の「Create new」と同じ考え方。
+        # DW・公開・バックアップ 1 日・自動スケールなし。
         source = re.sub(r"[ \t]+", " ", (STACK / "aidp.tf").read_text(encoding="utf-8"))
-        block = re.search(r'(?ms)^resource "oci_database_autonomous_database" "aidp_vector_db" \{.*?^\}', source)
+        block = re.search(
+            r'(?ms)^resource "oci_database_autonomous_database" "aidp_vector_db" \{.*?^\}', source
+        )
         assert block is not None
         for expected in (
             'db_workload = "DW"',

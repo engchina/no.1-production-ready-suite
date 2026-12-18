@@ -57,12 +57,18 @@ describe("サイドバーのアカウント欄（#307）", () => {
     expect(collapsed).toContain('aria-label="アカウントのメニュー 営業ユーザー"');
   });
 
-  it("ログイン省略では利用者名とログイン省略の表示を出し、ログアウトは出さない", () => {
+  it("ローカルでは利用者名を残し、展開時も折りたたみ時も省略の通知を出さない", () => {
     account.current = base({ name: "ローカル利用者", roles: "システム管理者", rolesLabel: "ロール: システム管理者", onLogout: undefined, debugMode: true });
     const html = renderToStaticMarkup(<SidebarAccountSection routes={routes} collapsed={false} />);
     expect(html).toContain("ローカル利用者");
-    expect(html).toContain("ログイン省略");
-    expect(html).toContain('role="status"');
+    expect(html).toContain("システム管理者");
+    const collapsed = renderToStaticMarkup(<SidebarAccountSection routes={routes} collapsed />);
+    for (const markup of [html, collapsed]) {
+      expect(markup).not.toContain("ログイン省略");
+      expect(markup).not.toContain('role="status"');
+      expect(markup).not.toContain("lucide-bug");
+      expect(markup).toContain('aria-haspopup="menu"');
+    }
     expect(html).not.toContain("ログアウト");
   });
 });

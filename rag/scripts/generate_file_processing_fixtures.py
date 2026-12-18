@@ -17,9 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_DIR = ROOT / "evaluation" / "file-processing-fixtures"
-PACKAGE_RELATIONSHIPS_CONTENT_TYPE = (
-    "application/vnd.openxmlformats-package.relationships+xml"
-)
+PACKAGE_RELATIONSHIPS_CONTENT_TYPE = "application/vnd.openxmlformats-package.relationships+xml"
 OFFICE_DOCUMENT_RELATIONSHIP = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
 )
@@ -138,7 +136,8 @@ def main() -> int:
     <section>
       <h2>引用確認</h2>
       <p>回答の根拠はページ番号、bbox、element_idで追跡します。</p>
-      <figure>構造化 block citation 対応<figcaption>図1: block と citation の対応</figcaption></figure>
+      <figure>構造化 block citation 対応\
+<figcaption>図1: block と citation の対応</figcaption></figure>
     </section>
   </main>
 </body>
@@ -175,9 +174,7 @@ def _write_text(name: str, text: str) -> None:
 
 
 def _write_docx(name: str, paragraphs: list[str]) -> None:
-    body = "".join(
-        f"<w:p><w:r><w:t>{escape(text)}</w:t></w:r></w:p>" for text in paragraphs
-    )
+    body = "".join(f"<w:p><w:r><w:t>{escape(text)}</w:t></w:r></w:p>" for text in paragraphs)
     _write_zip(
         name,
         {
@@ -211,8 +208,7 @@ def _write_pptx(name: str, slides: list[str]) -> None:
         for index in range(1, len(slides) + 1)
     )
     slide_ids = "".join(
-        f'<p:sldId id="{255 + index}" r:id="rId{index}"/>'
-        for index in range(1, len(slides) + 1)
+        f'<p:sldId id="{255 + index}" r:id="rId{index}"/>' for index in range(1, len(slides) + 1)
     )
     slide_relationships = "".join(
         f'<Relationship Id="rId{index}" '
@@ -297,10 +293,12 @@ def _write_xlsx(name: str, *, long_table: bool) -> None:
             "xl/_rels/workbook.xml.rels": (
                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                 '<Relationship Id="rId1" '
-                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+                'Type="http:'
+                '//schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
                 'Target="worksheets/sheet1.xml"/>'
                 '<Relationship Id="rId2" '
-                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
+                'Type="http:'
+                '//schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
                 'Target="sharedStrings.xml"/>'
                 '<Relationship Id="rId3" '
                 'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
@@ -318,8 +316,10 @@ def _write_xlsx(name: str, *, long_table: bool) -> None:
                 '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
                 '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
                 '<borders count="1"><border/></borders>'
-                '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-                '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>'
+                '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" '
+                'fillId="0" borderId="0"/></cellStyleXfs>'
+                '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" '
+                'borderId="0" xfId="0"/></cellXfs>'
                 "</styleSheet>"
             ),
             "xl/sharedStrings.xml": _shared_strings_xml(shared),
@@ -369,10 +369,7 @@ def _shared_strings(rows: list[list[str]]) -> dict[str, int]:
 def _shared_strings_xml(shared: dict[str, int]) -> str:
     ordered = sorted(shared, key=shared.get)
     values = "".join(f"<si><t>{escape(value)}</t></si>" for value in ordered)
-    return (
-        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f"{values}</sst>"
-    )
+    return f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{values}</sst>'
 
 
 def _sheet_xml(rows: list[list[str]], shared: dict[str, int]) -> str:
@@ -427,9 +424,7 @@ def _text_pdf(lines: list[str], *, two_column: bool = False) -> bytes:
 def _image_pdf(lines: list[str]) -> bytes:
     width, height, pixels = _bitmap_text(lines, scale=4, padding=18)
     image = zlib.compress(pixels)
-    content = (
-        b"q\n" + f"{width} 0 0 {height} 72 520 cm\n".encode("ascii") + b"/Im1 Do\nQ\n"
-    )
+    content = b"q\n" + f"{width} 0 0 {height} 72 520 cm\n".encode("ascii") + b"/Im1 Do\nQ\n"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -464,11 +459,7 @@ def _pdf_with_text_stream(stream: bytes) -> bytes:
 
 
 def _stream_object(stream: bytes) -> bytes:
-    return (
-        f"<< /Length {len(stream)} >>\nstream\n".encode("ascii")
-        + stream
-        + b"\nendstream"
-    )
+    return f"<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"\nendstream"
 
 
 def _pdf_document(objects: list[bytes]) -> bytes:
@@ -517,9 +508,7 @@ def _png_chunk(kind: bytes, data: bytes) -> bytes:
     return pack(">I", len(data)) + kind + data + pack(">I", checksum)
 
 
-def _bitmap_text(
-    lines: list[str], *, scale: int, padding: int
-) -> tuple[int, int, bytes]:
+def _bitmap_text(lines: list[str], *, scale: int, padding: int) -> tuple[int, int, bytes]:
     normalized = [line.upper() for line in lines]
     width = max(len(line) for line in normalized) * 6 * scale + padding * 2
     height = len(normalized) * 9 * scale + padding * 2

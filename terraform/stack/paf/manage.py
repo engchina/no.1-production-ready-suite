@@ -1,4 +1,6 @@
-"""PAF 専用ユーザー・プロファイル・所有台帳の確認・作成・削除。専用 VM の初回起動で host.py が ADMIN で呼ぶ（D-6371）。"""
+"""PAF 専用ユーザー・プロファイル・所有台帳の確認・作成・削除。専用 VM
+の初回起動で host.py が ADMIN で呼ぶ（D-6371）。
+"""
 
 import re
 import time
@@ -24,12 +26,11 @@ def database_action(db, cfg, action, db_password, wait=False):
         raise ValueError("PAF は MAX_STRING_SIZE=EXTENDED の ADB を必要とします。")
     if action == "check":
         c.execute(
-            "SELECT privilege FROM session_privs WHERE privilege IN ('CREATE USER','DROP USER','CREATE PROFILE','DROP PROFILE')"
+            "SELECT privilege FROM session_privs WHERE privilege IN ('CREATE "
+            "USER','DROP USER','CREATE PROFILE','DROP PROFILE')"
         )
         if len(c.fetchall()) != 4:
-            raise ValueError(
-                "PAF 専用ユーザーとプロファイルを管理する権限が不足しています。"
-            )
+            raise ValueError("PAF 専用ユーザーとプロファイルを管理する権限が不足しています。")
         return
     c.execute("SELECT COUNT(*) FROM user_tables WHERE table_name=:n", n=registry)
     registered = c.fetchone()[0] == 1
@@ -54,9 +55,7 @@ def database_action(db, cfg, action, db_password, wait=False):
                    FROM TABLE(sys.odcivarchar2list('{names[0]}','{names[1]}'))""")
     c.execute(f"SELECT adb_id,username,user_id FROM {registry}")
     rows = list(c)
-    if len(rows) != 2 or {name for adb, name, uid in rows if adb == cfg["adb"]} != set(
-        names
-    ):
+    if len(rows) != 2 or {name for adb, name, uid in rows if adb == cfg["adb"]} != set(names):
         raise ValueError("所有台帳が対象 ADB と一致しません。")
     saved = {name: uid for adb, name, uid in rows}
     for name, (uid, assigned) in actual.items():
@@ -75,7 +74,7 @@ def database_action(db, cfg, action, db_password, wait=False):
             raise ValueError("外部スキーマの参照制約があるため削除できません。")
         if wait:
             # 置換前の VM のセッションが切れるのを待つ。
-            for attempt in range(60):
+            for _attempt in range(60):
                 c.execute(
                     "SELECT COUNT(*) FROM gv$session WHERE username IN (:a,:b)",
                     a=names[0],
@@ -98,7 +97,10 @@ def database_action(db, cfg, action, db_password, wait=False):
     if not db_password or any(ch in db_password for ch in ('"', "\r", "\n", "\0")):
         raise ValueError("専用 DB パスワードに利用できない文字が含まれています。")
     if not profile_exists:
-        c.execute(f"CREATE PROFILE {profile} LIMIT PASSWORD_REUSE_MAX DEFAULT PASSWORD_LIFE_TIME UNLIMITED")
+        c.execute(
+            f"CREATE PROFILE {profile} LIMIT PASSWORD_REUSE_MAX "
+            "DEFAULT PASSWORD_LIFE_TIME UNLIMITED"
+        )
     for name in names:
         if name not in actual:
             if saved[name] is not None:
@@ -107,7 +109,8 @@ def database_action(db, cfg, action, db_password, wait=False):
                 f'CREATE USER {name} IDENTIFIED BY "{db_password}" PROFILE {profile} ACCOUNT UNLOCK'
             )
             c.execute(
-                f"UPDATE {registry} SET user_id=(SELECT user_id FROM dba_users WHERE username=:n) WHERE username=:n",
+                f"UPDATE {registry} SET user_id=(SELECT user_id FROM dba_users "
+                "WHERE username=:n) WHERE username=:n",
                 n=name,
             )
             db.commit()
@@ -121,7 +124,8 @@ def database_action(db, cfg, action, db_password, wait=False):
     user, companion = names
     c.execute(f"ALTER USER {user} DEFAULT TABLESPACE DATA QUOTA UNLIMITED ON DATA")
     c.execute(
-        f"GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE TRIGGER, CREATE TYPE, CREATE PROCEDURE, CREATE VIEW, CREATE SYNONYM, CREATE JOB, CTXAPP TO {user}"
+        "GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE TRIGGER, CREATE TYPE, "
+        f"CREATE PROCEDURE, CREATE VIEW, CREATE SYNONYM, CREATE JOB, CTXAPP TO {user}"
     )
     for grant in (
         "READ, WRITE ON DIRECTORY DATA_PUMP_DIR",

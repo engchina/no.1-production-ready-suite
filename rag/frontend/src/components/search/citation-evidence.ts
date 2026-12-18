@@ -111,7 +111,7 @@ function chipLabel(chip: CitationMetadataChip): string {
   }
 }
 
-function contentKindLabel(kind: string): string {
+export function contentKindLabel(kind: string): string {
   switch (kind) {
     case "text":
       return t("search.filters.contentKind.text");

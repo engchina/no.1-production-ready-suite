@@ -7,17 +7,23 @@
       git が管理する uv.lock / package-lock.json から、依存の一覧を CSV で出す
       （列: ecosystem,lockfile,name,version,scope,license）。
       - uv.lock: 自分の project（source が editable / virtual の ".")の dependencies と
-        optional-dependencies（extra）から辿れる package を runtime / extra とし、dev-dependencies だけから
-        辿れるものは出さない（--all で dev も出す）。uv.lock はライセンスを持たないので license の列は空。
+        optional-dependencies（extra）から辿れる package を
+        runtime / extra とし、dev-dependencies だけから
+        辿れるものは出さない（--all で dev も出す）。uv.lock
+        はライセンスを持たないので license の列は空。
       - package-lock.json: lockfile の dev の印で runtime / dev を分け、lockfile の license を出す。
-        Vite は devDependencies のものも bundle に入れる（書体など）ため、dev の印は配布の有無を表さない。
+        Vite は devDependencies のものも bundle に入れる（書体など）
+        ため、dev の印は配布の有無を表さない。
         既定で dev も出す。
 
   python3 scripts/third-party-notices.py check [--repo DIR] [--notices FILE]
-      THIRD-PARTY-NOTICES.md の表（1 列目が `名前`、2 列目が取得元の PyPI / npm の行。名前は `*` の glob でもよい）と
+      THIRD-PARTY-NOTICES.md の表（1 列目が `名前`、2 列目が取得元の
+      PyPI / npm の行。名前は `*` の glob でもよい）と
       lockfile を突き合わせる。
-      - 表の PyPI / npm の部品が、どの lockfile にも無い（dev を含む依存から外れた）ときは失敗にする。
-      - npm の package（dev を含む）で、ライセンスが PERMISSIVE に無いものが表に無いときは失敗にする。
+      - 表の PyPI / npm の部品が、どの lockfile にも無い（dev
+      を含む依存から外れた）ときは失敗にする。
+      - npm の package（dev を含む）で、ライセンスが PERMISSIVE
+      に無いものが表に無いときは失敗にする。
       Python のライセンスは uv.lock に無いので、この検査では見ない（手順は THIRD-PARTY-NOTICES.md の
       「一覧の更新の手順」）。
 """
@@ -36,7 +42,8 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-# 表示の義務が著作権表示と許諾文の同梱だけで、THIRD-PARTY-NOTICES.md の表に個別に載せない SPDX の id。
+# 表示の義務が著作権表示と許諾文の同梱だけで、THIRD-PARTY-NOTICES.md
+# の表に個別に載せない SPDX の id。
 PERMISSIVE = frozenset(
     {
         "0BSD",
@@ -99,7 +106,11 @@ def uv_lock_entries(path: Path, repo: Path, include_dev: bool) -> Iterator[Entry
     for pkg in packages:
         by_name.setdefault(pkg["name"], []).append(pkg)
     by_key = {(p["name"], p.get("version", "")): p for p in packages}
-    roots = [p for p in packages if "." in (p.get("source", {}).get("editable"), p.get("source", {}).get("virtual"))]
+    roots = [
+        p
+        for p in packages
+        if "." in (p.get("source", {}).get("editable"), p.get("source", {}).get("virtual"))
+    ]
 
     seen: dict[tuple[str, str], str] = {}
 
@@ -141,7 +152,8 @@ def package_lock_entries(path: Path, repo: Path) -> Iterator[Entry]:
     rel = path.relative_to(repo).as_posix()
     for key, pkg in sorted(data.get("packages", {}).items()):
         if not key or pkg.get("link") or "node_modules/" not in key:
-            continue  # 自分の package と、file: のリンク（platform の共有 package）は第三者ではない。
+            # 自分の package と、file: のリンク（platform の共有 package）は第三者ではない。
+            continue
         if not pkg.get("resolved", "").startswith("https://"):
             continue  # workspace の中の package（platform/packages/*）。
         name = pkg.get("name") or key.rsplit("node_modules/", 1)[-1]
@@ -172,7 +184,9 @@ def is_permissive(expression: str) -> bool:
 
 
 def notice_rows(text: str) -> set[tuple[str, str]]:
-    """表の 1 列目が `名前`（複数・`*` の glob も可）、2 列目が PyPI / npm の行から (ecosystem, 名前) を集める。"""
+    """表の 1 列目が `名前`（複数・`*` の glob も可）、2 列目が PyPI
+    / npm の行から (ecosystem, 名前) を集める。
+    """
     rows: set[tuple[str, str]] = set()
     for line in text.splitlines():
         cells = [cell.strip() for cell in line.strip().split("|")]
@@ -201,14 +215,17 @@ def check(repo: Path, notices: Path) -> list[str]:
         return any(eco == key[0] and fnmatch.fnmatchcase(key[1], pattern) for eco, pattern in rows)
 
     errors = [
-        f"{notices.name} の {eco} の部品 {pattern} が、どの lockfile の依存にもありません（表から外してください）"
+        f"{notices.name} の {eco} の部品 {pattern} が、どの lockfile "
+        "の依存にもありません（表から外してください）"
         for eco, pattern in sorted(rows)
         if not any(k[0] == eco and fnmatch.fnmatchcase(k[1], pattern) for k in present)
     ]
     flagged: dict[str, set[str]] = {}
     for e in entries:
         if e.ecosystem == "npm" and not is_permissive(e.license) and not listed(_key(e)):
-            flagged.setdefault(f"{e.name}（{e.license or 'ライセンスの記載なし'}）", set()).add(e.lockfile)
+            flagged.setdefault(f"{e.name}（{e.license or 'ライセンスの記載なし'}）", set()).add(
+                e.lockfile
+            )
     for label, locks in sorted(flagged.items()):
         errors.append(
             f"npm の {label} が {notices.name} の表にありません: {', '.join(sorted(locks))}"

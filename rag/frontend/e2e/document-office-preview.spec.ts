@@ -218,11 +218,11 @@ for(const source of ["csv","xlsx","docx"] as const) {
     expect(requests[0].get("expected_revision")).toBe("er-recipe-1-r1");
     if (source === "csv") await expect(reader.getByRole("table").last()).toBeVisible();
     const inspector=page.getByTestId("document-inspector-pane");
-    await inspector.getByRole("tab",{name:"構造化要素",exact:true}).click();
+    await inspector.getByRole("tab",{name:"要素",exact:true}).click();
     const element=inspector.getByRole("button").filter({hasText:selected.text.split("\n")[0]}).last();
     await element.focus();await page.keyboard.press("Enter");
     await expect.poll(()=>requests.some(query=>query.get("element_id")===anchor)).toBe(true);
-    await inspector.getByRole("tab",{name:/Chunk \/ Citation/}).click();
+    await inspector.getByRole("tab",{name:"チャンク"}).click();
     await page.getByTestId("document-chunk-list").getByRole("button").filter({hasText:selected.text.split("\n")[0]}).click();
     await expect(reader.locator("[data-source-record-cited]").first()).toBeVisible();
 

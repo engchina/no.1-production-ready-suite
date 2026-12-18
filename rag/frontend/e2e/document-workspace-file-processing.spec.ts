@@ -1,5 +1,5 @@
 import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e/loading-checks";
-import { fulfillDocumentInspection } from "./document-inspection-mocks";
+import { emptyDocumentSections, fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 import {
   chromiumAccessibleNames,
@@ -15,6 +15,9 @@ import {
 test.beforeEach(async ({ page }) => {
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
+  await page.route("**/api/documents/doc-1/sections**", route => route.fulfill({
+    json: {data: emptyDocumentSections("doc-1"), error_messages: [], warning_messages: []},
+  }));
   await page.route("**/api/knowledge-bases**", async (route) => {
     await fulfillDocumentInspection(route, {
       json: {
@@ -39,23 +42,25 @@ test("文書 workspace で chunk と構造化 block を相互に確認できる"
 
   // 左ペインのプレビューは常時表示。右ペインは本文 / 構造化要素 / Chunk / エクスポートのタブ切替。
   await expect(page.getByRole("heading", { name: "原本プレビュー" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "本文テキスト" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", {name: "本文", exact: true}).click();
+  await expect(page.getByRole("tab", { name: "本文" })).toHaveAttribute(
     "aria-selected",
     "true"
   );
-  await expect(page.getByRole("tab", { name: "構造化要素" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Chunk \/ Citation/ })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "抽出エクスポート" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "要素" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /チャンク/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "エクスポート" })).toBeVisible();
   await expect(page.getByTestId("document-inspector-pane").getByRole("tabpanel").getByRole("button", { name: "本文をコピー" })).toBeVisible();
   // 処理の詳細(診断)パネルは折りたたみに集約。
   await expect(page.getByText("処理の詳細(診断)")).toBeVisible();
 
   // エクスポートタブ: 内容は表示せず、ダウンロード・コピーの操作だけを出す（詳細は下の #561 のテスト）。
-  await page.getByRole("tab", { name: "抽出エクスポート" }).click();
+  await page.getByRole("tab", { name: "エクスポート" }).click();
   await expect(page.getByRole("link", { name: "抽出結果（Markdown） をダウンロード" })).toBeVisible();
 
   // Chunk タブ: chunk を選ぶとプレビューに bbox がハイライトされる。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   const chunkButton = page.getByTestId("document-inspector-pane").getByRole("tabpanel").getByRole("button", { name: /交通費は1000円/ });
   await chunkButton.focus();
   await page.keyboard.press("Enter");
@@ -81,7 +86,7 @@ test("文書 workspace で chunk と構造化 block を相互に確認できる"
   );
 
   // 構造化要素タブ: 直前の chunk 選択で紐づく element(tbl-1)が選択済み。
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await expect(page.getByRole("button", { name: /tbl-1 \/ local_text_structure/ })).toHaveAttribute(
     "aria-pressed",
     "true"
@@ -107,7 +112,7 @@ test("文書 workspace で chunk と構造化 block を相互に確認できる"
   );
 
   // 連動: Chunk タブへ戻ると紐づく chunk が選択され、元の chunk は外れている。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   const chunkPanelAfter = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(
     chunkPanelAfter.getByRole("button", { name: /経費申請の概要/ })
@@ -197,7 +202,7 @@ test("desktop の閲覧領域は共通上限で止まり、境界で主ページ
   expect(textPanelMetrics.overscrollBehaviorY).toBe("auto");
   expect(textPanelMetrics.scrollbarGutter).toContain("stable");
 
-  await page.getByRole("tab", { name: "Chunk / Citation", exact: false }).click();
+  await page.getByRole("tab", { name: "チャンク", exact: false }).click();
   const panel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   const panelMetrics = await panel.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -242,7 +247,7 @@ test("desktop の閲覧領域は共通上限で止まり、境界で主ページ
     })
     .toBeGreaterThan(mainScrollTop);
 
-  for (const tabName of ["構造化要素", "抽出エクスポート"]) {
+  for (const tabName of ["要素", "エクスポート"]) {
     await page.getByRole("tab", { name: tabName, exact: false }).click();
     await expect(page.getByTestId("document-extraction-loading")).toHaveCount(0);
     await expect(page.getByTestId("document-extraction-export-loading")).toHaveCount(0);
@@ -433,7 +438,7 @@ test("文書の詳細のチップは長い値を「…」で切らず、カー�
   const panel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
 
   // 構造化要素: 要素 ID と解析名（識別子。区切りの位置でだけ折り、区切りの無い値は最後の手段で折る）。
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   const longElement = panel.getByRole("button", { name: /合成の長い要素です。/ });
   await expect(longElement).toBeVisible();
   await expectInfoChipsFit(longElement, [LONG_CHIP_EN]);
@@ -451,7 +456,7 @@ test("文書の詳細のチップは長い値を「…」で切らず、カー�
   expect(elementNames.join("\n"), "読み上げ名に <wbr> の空白を入れない").not.toMatch(/(?:el|tbl)- \d|local_ text/);
 
   // Chunk: 章節の経路（名前は折り返す）と要素 ID の並び（IdentifierList）。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   const chunk = panel.getByRole("button", { name: /交通費は1000円/ });
   await expect(chunk).toBeVisible();
   await expectInfoChipsFit(chunk, [LONG_CHIP_JA, LONG_CHIP_EN]);
@@ -478,11 +483,13 @@ test("狭い画面幅(375px)でも文書 workspace がページを横スクロ�
   await page.goto("/documents/doc-1");
 
   await expect(page.getByRole("heading", { name: "原本プレビュー" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "本文テキスト" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", {name: "本文", exact: true}).click();
+  await expect(page.getByRole("tab", { name: "本文" })).toHaveAttribute(
     "aria-selected",
     "true"
   );
-  await expect(page.getByRole("tab", { name: /Chunk \/ Citation/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /チャンク/ })).toBeVisible();
   const panelScrollStyles = await page.getByTestId("document-inspector-pane").getByRole("tabpanel").evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -605,7 +612,7 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
   await mockDocumentWorkspace(page);
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: "抽出エクスポート" }).click();
+  await page.getByRole("tab", { name: "エクスポート" }).click();
   const exportPanel = page.getByTestId("document-extraction-export");
   // 形式の切り替え・本文の表示・件数（0 の誤り）を出さない。
   await expect(exportPanel.getByRole("tab")).toHaveCount(0);
@@ -616,7 +623,7 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
     ["markdown", "抽出結果（Markdown）", ".md"],
     ["html", "抽出結果（HTML）", ".html"],
     ["json", "抽出結果（JSON）", ".json"],
-    ["chunks", "Chunk / Citation（JSON）", ".json"],
+    ["chunks", "チャンク（JSON）", ".json"],
   ] as const) {
     const group = exportPanel.getByRole("group", { name: `${label} の操作` });
     await expect(exportPanel.getByTestId(`document-extraction-export-${format}`)).toContainText(
@@ -669,16 +676,16 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
   );
 
   await expect(exportPanel.getByTestId("document-extraction-export-json")).toContainText("抽出した本文・構造化要素・表・図");
-  await expect(exportPanel.getByTestId("document-extraction-export-chunks")).toContainText("検索・引用に使う索引済み Chunk");
+  await expect(exportPanel.getByTestId("document-extraction-export-chunks")).toContainText("検索・引用に使う索引済みチャンク");
   await expect(exportPanel).toContainText("表示している範囲にかかわらず、選択中のレシピの全体を出力");
-  const copyChunks = exportPanel.getByRole("button", { name: "Chunk / Citation（JSON） をコピー" });
+  const copyChunks = exportPanel.getByRole("button", { name: "チャンク（JSON） をコピー" });
   await copyChunks.click();
   await expect(copyChunks).toHaveAttribute("data-copy-state", "copied");
   const copiedChunks = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
   expect(Object.keys(copiedChunks)).toEqual(["chunks"]);
   expect(copiedChunks.chunks.length).toBeGreaterThan(0);
   await exportPanel.screenshot({path: test.info().outputPath("document-export-formats.png")});
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await expect(page.getByTestId("document-inspector-pane").getByRole("link", {name: /ダウンロード/})).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
@@ -703,7 +710,7 @@ test("抽出エクスポートは抽出結果の読み込み中・取得失敗�
   });
 
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "抽出エクスポート" }).click();
+  await page.getByRole("tab", { name: "エクスポート" }).click();
   await expect(page.getByTestId("document-extraction-export-loading")).toContainText(
     "抽出結果を読み込んでいます"
   );
@@ -712,7 +719,7 @@ test("抽出エクスポートは抽出結果の読み込み中・取得失敗�
 
   failExport = true;
   await page.reload();
-  await page.getByRole("tab", { name: "抽出エクスポート" }).click();
+  await page.getByRole("tab", { name: "エクスポート" }).click();
   await expect(page.getByText("抽出結果を取得できません")).toBeVisible();
   await expect(page.getByRole("link", { name: "抽出結果（JSON） をダウンロード" })).toHaveCount(0);
 });
@@ -837,7 +844,7 @@ test("chunk 取得失敗時は workspace 内にエラー状態を表示する", 
 
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   // 404 以外の失敗は 3 回まで再試行してからエラーにする（#311。約 7 秒）。
   await expect(page.getByText("chunk を取得できません")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("索引状態を確認して再読み込みしてください。")).toBeVisible();
@@ -849,7 +856,7 @@ test("画像 preview は同一 surface 上で bbox overlay を位置決めする
 
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   const tableChunkButton = page
     .getByTestId("document-inspector-pane")
     .getByRole("tabpanel")
@@ -925,7 +932,7 @@ test("章節ナビゲーションの章節を押すと、プレビューをそ�
   });
 
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "章節ナビゲーション" }).click();
+  await page.getByRole("tab", { name: "章節" }).click();
   await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
   await page
     .getByTestId("extraction-navigation")
@@ -938,7 +945,7 @@ test("PDF はページ画像で表示し、要素の表示領域を要素ごと�
   await mockDocumentWorkspace(page, { pdfPreview: true, pdfPages: true, layoutRegions: true });
 
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await page.getByTestId("document-inspector-pane").getByRole("tabpanel").getByRole("button", { name: /交通費は1000円/ }).click();
 
   const viewer = page.getByTestId("preview-viewer");
@@ -987,7 +994,7 @@ test("プレビューの回転・拡大の後も強調が同じ位置に重な�
   await mockDocumentWorkspace(page, { pdfPreview: true, pdfPages: true, layoutRegions: true });
 
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await page.getByTestId("document-inspector-pane").getByRole("tabpanel").getByRole("button", { name: /交通費は1000円/ }).click();
 
   const viewport = page.getByTestId("preview-viewport");
@@ -1184,7 +1191,7 @@ test("「強調した位置へ移動」は画面の外にある強調をペー�
   await page.setViewportSize({ width: 1440, height: 600 });
   await mockDocumentWorkspace(page, { pdfPreview: true, pdfPages: true, layoutRegions: true });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await page
     .getByTestId("document-inspector-pane")
     .getByRole("tabpanel")
@@ -1213,7 +1220,7 @@ test("明示された xywh bbox mode で citation overlay を位置決めする"
 
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await page.getByTestId("document-inspector-pane").getByRole("tabpanel").getByRole("button", { name: /交通費は1000円/ }).click();
 
   await expect(
@@ -1234,7 +1241,7 @@ test("metadata の bbox unit を優先して citation overlay を位置決めす
 
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await page.getByTestId("document-inspector-pane").getByRole("tabpanel").getByRole("button", { name: /交通費は1000円/ }).click();
 
   await expect(
@@ -2057,9 +2064,9 @@ test("ファイル準備の開始 message を操作欄に表示し、本文 expo
   await page.goto("/documents/doc-1");
 
   // Chunk / エクスポートは初期状態では空。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await expect(page.getByText("chunk はまだ作成されていません。")).toBeVisible();
-  await page.getByRole("tab", { name: "抽出エクスポート" }).click();
+  await page.getByRole("tab", { name: "エクスポート" }).click();
   await expect(page.getByText("抽出結果がありません")).toBeVisible();
 
   await page.getByRole("button", { name: "ファイル準備を実行" }).click();
@@ -2079,7 +2086,7 @@ test("ファイル準備の開始 message を操作欄に表示し、本文 expo
     timeout: 9_000,
   });
   // Chunk タブにも反映される。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /チャンク/ }).click();
   await expect(page.getByRole("button", { name: /経費申請の概要です。/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
@@ -2408,7 +2415,7 @@ test("抽出セグメントが多い場合は高さ固定で内部スクロー�
 test("chunk が多い場合は高カード用の上限で中をスクロールし、選んだ chunk を一覧の中で見せる", { tag: "@responsive" }, async ({ page }) => {
   await mockDocumentWorkspace(page, { extraChunkCount: 23 });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "Chunk / Citation", exact: false }).click();
+  await page.getByRole("tab", { name: "チャンク", exact: false }).click();
 
   const list = page.getByTestId("document-chunk-list");
   await expect(list.getByRole("button")).toHaveCount(25);
@@ -2428,8 +2435,8 @@ test("chunk が多い場合は高カード用の上限で中をスクロール�
   await lastChunk.scrollIntoViewIfNeeded();
   await lastChunk.click();
   await expect(lastChunk).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("tab", { name: "抽出エクスポート", exact: false }).click();
-  await page.getByRole("tab", { name: "Chunk / Citation", exact: false }).click();
+  await page.getByRole("tab", { name: "エクスポート", exact: false }).click();
+  await page.getByRole("tab", { name: "チャンク", exact: false }).click();
   const selected = page.getByTestId("document-chunk-list").locator('button[aria-pressed="true"]');
   await expect(selected).toContainText("#25");
   await expect.poll(() => selectedChunkVisibleInScrollArea(page)).toBe(true);
@@ -3598,6 +3605,7 @@ for (const width of [1280, 375]) {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { (window as unknown as { copiedText: string }).copiedText = text; } } });
     });
     await page.goto("/documents/doc-1");
+    await page.getByRole("tab", {name: "本文", exact: true}).click();
     const panel = page.getByTestId("document-inspector-pane");
     await expect(panel).toContainText("row-a"); await expect(panel).toContainText("row-b");
     await expect(panel).not.toContainText("<<<JSONL_RECORD_BOUNDARY>>>");
@@ -3608,7 +3616,7 @@ for (const width of [1280, 375]) {
   });
 }
 
-for (const tab of ["本文テキスト", "構造化要素"]) {
+for (const tab of ["本文", "要素"]) {
   test(`抽出閲覧は取得中と失敗を空結果と区別する: ${tab}`, {tag: "@responsive"}, async ({page}, testInfo) => {
     await mockDocumentWorkspace(page);
     let release!: () => void;
@@ -3629,9 +3637,9 @@ for (const tab of ["本文テキスト", "構造化要素"]) {
     release();
     await expect(loading).toHaveCount(0);
     const panel=page.getByTestId("document-inspector-pane").getByRole("tabpanel");
-    await expect(panel).toContainText(tab==="本文テキスト" ? "本文テキストはまだありません。" : "抽出結果");
+    await expect(panel).toContainText(tab==="本文" ? "本文テキストはまだありません。" : "抽出結果");
     fails=true;
-    await page.getByRole("tab",{name:tab==="本文テキスト"?"構造化要素":"本文テキスト",exact:true}).click();
+    await page.getByRole("tab",{name:tab==="本文"?"要素":"本文",exact:true}).click();
     await expect(panel.getByRole("button",{name:"再試行",exact:true})).toBeVisible();
     fails=false;
     await panel.getByRole("button",{name:"再試行",exact:true}).click();
@@ -3669,13 +3677,13 @@ test("大きな一行JSONも原文・抽出・Chunkを有限範囲で閲覧で�
   await expect(page.getByTestId("preview-text")).toBeVisible();
   expect(originalReads).toBe(0);expect(chunkReads).toBe(0);
   expect(await page.getByTestId("preview-text").textContent()).toHaveLength(8192);
-  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:"構造化要素",exact:true}).click();
+  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:"要素",exact:true}).click();
   const panel=page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(panel.getByRole("button",{name:/合成要素/})).toHaveCount(inRange);
   await expect(panel).toContainText("合成要素25");
   await expect(panel).toContainText("合成要素39");
   await expect(panel.getByRole("button",{name:"この範囲の続きを読む",exact:true})).toHaveCount(0);
-  await page.getByRole("tab",{name:/Chunk \/ Citation/}).click();
+  await page.getByRole("tab",{name:/チャンク/}).click();
   const chunkList=page.getByTestId("document-chunk-list");
   await expect(chunkList.locator("li")).toHaveCount(inRange);
   await expect(panel).toContainText("合成Chunk25");
@@ -3704,12 +3712,12 @@ test("左の表示範囲が無いときは、構造化要素と Chunk を続き�
     return route.fulfill({json:{data:{items:Array.from({length:Math.min(25,30-offset)},(_,i)=>({document_id:"doc-1",chunk_id:`plain-chunk-${offset+i}`,chunk_index:offset+i,text:`合成Chunk${offset+i}`,metadata:{},element_ids:[]})),total:30,offset,limit:25,complete:false},error_messages:[],warning_messages:[]}});
   });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab",{name:"構造化要素",exact:true}).click();
+  await page.getByRole("tab",{name:"要素",exact:true}).click();
   const panel=page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(panel.getByRole("button",{name:/合成要素/})).toHaveCount(25);
   await panel.getByRole("button",{name:"この範囲の続きを読む",exact:true}).click();
   await expect(panel).toContainText("合成要素29");
-  await page.getByRole("tab",{name:/Chunk \/ Citation/}).click();
+  await page.getByRole("tab",{name:/チャンク/}).click();
   await expect(page.getByTestId("document-chunk-list").locator("li")).toHaveCount(25);
   await panel.getByRole("button",{name:"この範囲の続きを読む",exact:true}).click();
   await expect(panel).toContainText("合成Chunk29");
@@ -3735,7 +3743,7 @@ test("構造化要素から解析版を固定して原本ノードを開く", {t
     return route.fulfill({json:{data:{status:"exact",revision:"er-recipe-1-r1",element_id:"xt-00000",variant:"original",pointer:"/nodes/0",source_index:0,source_count:1,text:"合成の原本段落",highlights:[[0,7]],coordinate_unit:"unicode_codepoint"}}});
   });
   await page.goto("/documents/doc-1");
-  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:"構造化要素",exact:true}).click();
+  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:"要素",exact:true}).click();
   await page.getByRole("button",{name:/合成の構造化段落/}).click();
   await expect.poll(() => focusRequests).toContain("xt-00000");
   const originalMark = page.getByTestId("preview-text").locator("mark");
@@ -3749,7 +3757,7 @@ test("構造化要素から解析版を固定して原本ノードを開く", {t
   expect(inputs[0].get("expected_revision")).toBe("er-recipe-1-r1");
   expect(inputs[0].get("element_id")).toBe("xt-00000");
   await page.getByTestId("document-preview-pane").screenshot({path:testInfo.outputPath(`xml-original-highlight-${testInfo.project.name}.png`),animations:"disabled"});
-  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:/Chunk \/ Citation/}).click();
+  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:/チャンク/}).click();
   await page.getByTestId("document-chunk-list").getByRole("button",{name:/合成のXML Chunk/}).click();
   await expect(page.getByTestId("preview-text").locator("mark")).toHaveText(focusedText);
   await page.getByTestId("document-preview-pane").screenshot({path:testInfo.outputPath(`xml-chunk-highlight-${testInfo.project.name}.png`),animations:"disabled"});
@@ -3772,13 +3780,13 @@ test("複数の要素の Chunk を選ぶと、原本プレビューは Chunk の
   });
   await page.route("**/recipes/recipe-1/chunk-window?**",route => route.fulfill({json:{data:{items:[{document_id:"doc-1",chunk_id:"multi-chunk",chunk_index:0,text:Object.values(parts).join("\n"),element_ids:Object.keys(parts),metadata:{}}],total:1,offset:0,limit:25,complete:true,scope_status:"exact"}}}));
   await page.goto("/documents/doc-1");
-  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:/Chunk \/ Citation/}).click();
+  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:/チャンク/}).click();
   await page.getByTestId("document-chunk-list").getByRole("button").filter({hasText:parts.h}).first().click();
   await expect.poll(() => requests.some(input => JSON.stringify(input.element_ids) === JSON.stringify(Object.keys(parts)))).toBe(true);
   await expect(page.getByTestId("preview-text").locator("mark")).toHaveText(Object.values(parts));
   await page.getByTestId("document-preview-pane").screenshot({path:testInfo.outputPath(`multi-element-chunk-${testInfo.project.name}.png`),animations:"disabled"});
   // 構造化要素で 1 つの要素を選んだときは、その要素だけを強調する。
-  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:"構造化要素",exact:true}).click();
+  await page.getByTestId("document-inspector-pane").getByRole("tab",{name:"要素",exact:true}).click();
   await page.getByRole("button",{name:new RegExp(parts.p1)}).first().click();
   await expect(page.getByTestId("preview-text").locator("mark")).toHaveText([parts.p1]);
   await expectNoPageOverflow(page);
@@ -3806,7 +3814,7 @@ for (const scenario of ["unlocated", "mixed", "unrecorded"] as const) {
     await expect(page.getByTestId("preview-text-body")).toHaveText("合成原本範囲 0");
     await page.getByTestId("document-preview-pane").getByRole("button",{name:"次のページ",exact:true}).click();
     await expect(page.getByTestId("preview-text-body")).toHaveText("合成原本範囲 8192");
-    await page.getByRole("tab",{name:/Chunk \/ Citation/}).click();
+    await page.getByRole("tab",{name:/チャンク/}).click();
     const unlocated=page.getByTestId("document-unlocated-chunks");
     await expect(unlocated.getByRole("heading",{name:"原本上の位置を確認できない Chunk"})).toBeVisible();
     await expect(unlocated).toContainText("現在表示している原本の範囲に対応するとは限りません。");
@@ -3869,7 +3877,7 @@ for (const initialActive of [null, "old-active"] as const) {
       return route.fulfill({json: {data: {items: [item], total: 1, offset: 0, limit: 25, complete: true, document_total: 1, revision: `pending-${version}`, extraction_revision: "source-version", inspection_mode: phase === 2 ? "active" : "pending"}, error_messages: [], warning_messages: []}});
     });
     await page.goto("/documents/doc-1");
-    await page.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+    await page.getByRole("tab", {name: /チャンク/}).click();
     const list = page.getByTestId("document-chunk-list");
     await expect(list).toContainText("先頭の合成本文。");
     await expect(page.getByRole("combobox", {name: "分割方式", exact: true})).toContainText("固定長");
@@ -3974,7 +3982,7 @@ for (const extension of ["txt", "md", "markdown"]) {
     ],pages:[],tables:[]}}}}));
     await page.route("**/recipes/recipe-1/text-window", route => route.fulfill({json:{data:{text,offset:0,total:Array.from(text).length,limit:8192,revision:"source-v1",highlights:route.request().postDataJSON().element_id === "b" ? [[12,16]] : []},error_messages:[],warning_messages:[]}}));
     await page.goto("/documents/doc-1");
-    await page.getByRole("tab",{name:"構造化要素",exact:true}).click();
+    await page.getByRole("tab",{name:"要素",exact:true}).click();
     await page.getByTestId("structured-elements-scroll").getByRole("button").last().click();
     await expect(page.getByTestId("document-preview-pane").locator("mark")).toHaveText("同じ文。");
     await page.getByTestId("document-preview-pane").scrollIntoViewIfNeeded();
@@ -3982,3 +3990,126 @@ for (const extension of ["txt", "md", "markdown"]) {
     await page.screenshot({path:testInfo.outputPath(`text-source-parsing-${extension}.png`)});
   });
 }
+
+async function mockDerivedChunks(page: Page, count: number, pdfPreview = false) {
+  await mockDocumentWorkspace(page, {pdfPreview});
+  const original = ["申請を受け付けます。", "内容を確認します。", "結果を通知します。"];
+  await page.route("**/recipes/recipe-1/text-window", route => {
+    const {element_id, offset} = route.request().postDataJSON();
+    const text = element_id === "source-2" ? original[2] : offset ? original[1] : original.join("\n");
+    return route.fulfill({json: {data: {text, offset, total: 16384, limit: 8192, revision: "scope-1",
+      previous_offset: offset ? 0 : null, next_offset: offset ? null : 8192}}});
+  });
+  await page.route("**/recipes/recipe-1/chunk-window?**", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = query.get("chunk_id") === "derived-25" ? 25 : Number(query.get("derived_offset") ?? 0);
+    const items = original.map((text, i) => ({document_id: "doc-1", chunk_id: "source-" + i, chunk_index: i,
+      content_kind: "text", text, element_ids: ["source-" + i], metadata: {}}));
+    const derived = Array.from({length: count}, (_, i) => ({
+      document_id: "doc-1", chunk_id: "derived-" + i, chunk_index: i + 3,
+      content_kind: i === 0 ? "document_summary" : i === 25 ? "section_summary" : "field",
+      text: i === 0 ? "申請を受け付け、内容を確認してから結果を通知します。" : i === 25 ? "通知の手順を説明します。" : "抽出した項目 " + i,
+      element_ids: i ? ["synthetic-" + i] : [], metadata: {},
+      source_total: i === 25 ? 3 : i === 1 ? 1 : 0,
+      sources: i === 25 ? [{element_id: "source-0", ordinal: 1, page_number: 1}, {element_id: "source-2", ordinal: 3, page_number: null}] : [],
+    }));
+    return route.fulfill({json: {data: {items, total: 3, offset: 0, limit: 25, complete: true,
+      scope_status: "exact", located_total: 3, document_total: count + (pdfPreview ? 4 : 3), document_unlocated_total: pdfPreview ? 1 : 0, derived_total: count, derived_offset: offset,
+      derived_items: derived.slice(offset, offset + 25), unlocated_items: [], unlocated_total: 0}}});
+  });
+}
+
+test("要約・抽出情報は原文と区別し原本の移動で閉じない", {tag: "@responsive"}, async ({ page }) => {
+  await mockDerivedChunks(page, 1);
+  await page.goto("/documents/doc-1");
+  await page.getByRole("tab", {name: /チャンク/}).click();
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 4 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件");
+  await expect(page.getByTestId("document-unlocated-chunks")).toHaveCount(0);
+  await expect(section.getByRole("article")).not.toBeVisible();
+  await expect(page.getByTestId("document-chunk-list").getByText("本文", {exact: true})).toHaveCount(3);
+  await expect(page.locator('[role="tab"][id^="inspector-tab-"]')).toHaveText([
+    "章節", /チャンク/, /要約/, "要素", "本文", "エクスポート",
+  ]);
+  await expect(page.locator("#inspector-tab-chunks")).toContainText("3");
+  const summaryTab = page.getByRole("tab", {name: /要約/});
+  await expect(summaryTab).toContainText("1");
+  await summaryTab.click();
+  await expect(summaryTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("document-chunk-list")).toHaveCount(0);
+  await expect(section.getByRole("article")).toContainText("#4文書の要約");
+  await expect(section).toContainText("原本の特定の位置には対応していません。");
+  await expect(section.getByRole("button", {name: "本文をコピー"})).toBeVisible();
+  await expect(section.getByText(/element 未紐付け|document_summary|原文を表示/)).toHaveCount(0);
+  await page.getByTestId("document-preview-pane").getByRole("button", {name:"次のページ", exact:true}).click();
+  await expect(page.getByTestId("preview-text-body")).toHaveText("内容を確認します。");
+  await expect(section.getByRole("article")).toBeVisible();
+  await expectNoPageOverflow(page);
+});
+
+test("要約・抽出情報は直接指定したページから確認可能な原文だけに移動する", {tag: "@responsive"}, async ({ page }) => {
+  await mockDerivedChunks(page, 26);
+  await page.goto("/documents/doc-1?chunk_id=derived-25&page=1");
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(section.getByRole("article")).toHaveAttribute("aria-current", "true");
+  await expect(section).toContainText("#29章節要約");
+  await expect(section).toContainText("2 / 3 件");
+  await expect(section.getByRole("article")).toBeFocused();
+  await section.getByRole("button", {name: "原文を表示 原文の要素 3"}).click();
+  await expect(page.getByTestId("preview-text-body")).toHaveText("結果を通知します。");
+  await expect(section).toContainText("26–26 / 26");
+  const chunksTab = page.locator("#inspector-tab-chunks");
+  await chunksTab.click();
+  await chunksTab.press("ArrowRight");
+  await expect(section.getByRole("article")).toBeVisible();
+  await expect(page.locator("#inspector-tab-derived")).toBeFocused();
+  await section.getByRole("button").first().click();
+  await expect(section.getByRole("article")).toHaveCount(25);
+  await expect(section.getByRole("article").nth(1)).toContainText("現在の版では原文を確認できません。");
+  await expect(section.getByRole("article").nth(2)).toContainText("元になった原文の位置は記録されていません。");
+  await expect(section.getByRole("button", {name: /原文を表示/})).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("要約・抽出情報は PDF の文書全体の件数を示し、要約のリンクでページを指定しない", {tag: "@responsive"}, async ({page}) => {
+  await mockDerivedChunks(page, 1, true);
+  await page.goto("/documents/doc-1?chunk_id=derived-0&page=2");
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(section.getByRole("article")).toBeFocused();
+  await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 5 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件 ・ 位置未確認 1 件");
+  await expect(page.locator('iframe[title="policy.pdf"]')).toHaveAttribute("src", /#pagemode=none&navpanes=0$/);
+  await page.getByRole("tab", {name: /チャンク/}).click();
+  await page.getByTestId("document-chunk-list").getByRole("button").first().click();
+  await page.getByRole("tab", {name: /要約/}).click();
+  await expect(section.getByRole("article")).toBeVisible();
+  await expect(section.getByRole("article")).not.toHaveAttribute("aria-current", "true");
+});
+
+test("要約・抽出情報がない文書でもタブから原文に戻れる", {tag: "@responsive"}, async ({page}) => {
+  await mockDerivedChunks(page, 0);
+  await page.goto("/documents/doc-1");
+  await page.getByRole("tab", {name: /要約/}).click();
+  await expect(page.getByTestId("document-derived-chunks")).toContainText("この文書には要約・抽出情報がありません。");
+  await page.getByRole("tab", {name: /チャンク/}).click();
+  await expect(page.getByTestId("document-chunk-list").getByText("本文", {exact: true})).toHaveCount(3);
+  await expectNoPageOverflow(page);
+});
+
+test("要約・抽出情報の一覧は原本の移動で再取得しない", {tag: "@responsive"}, async ({ page }) => {
+  await mockDerivedChunks(page, 25);
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/chunk-window?")) requests.push(request.url());
+  });
+  await page.goto("/documents/doc-1");
+  await page.getByRole("tab", {name: /要約/}).click();
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(section.getByRole("article")).toHaveCount(25);
+  const position = await section.evaluate(node => { node.scrollTop = 300; return node.scrollTop; });
+  const count = requests.length;
+  await page.getByTestId("document-preview-pane").getByRole("button", {name:"次のページ", exact:true}).click();
+  await expect(page.getByTestId("preview-text-body")).toHaveText("内容を確認します。");
+  await expect(section.getByRole("article")).toHaveCount(25);
+  expect(requests).toHaveLength(count);
+  expect(await section.evaluate(node => node.scrollTop)).toBe(position);
+});

@@ -287,10 +287,11 @@ test("REVIEW 文書は確認待ち表示と承認・再処理導線だけを出�
   await page.goto(`/documents/${DOC_ID}`);
   await expect(page.getByTestId("preview-text-body")).toHaveText(reviewDocumentDetail().extraction.raw_text);
 
-  await expect(page.getByRole("tab", { name: "本文テキスト" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute(
     "aria-selected",
     "true"
   );
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   await expect(page.getByRole("button", { name: "本文を修正" })).toHaveCount(0);
   await expect(page.locator("#review-edit-raw-text")).toHaveCount(0);
   await expect(page.getByText("確認待ち").first()).toBeVisible();
@@ -346,7 +347,7 @@ test("Excel の表頭の確認の案内は先頭の 1 か所で、構造化要�
   // 承認・再処理は同じ案内の中にある。
   await expect(block.getByRole("button", { name: "承認して Chunk 作成" })).toBeVisible();
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   const warnings = page.getByTestId("extraction-warnings");
   await expect(warnings).toBeVisible();
   await expect(warnings.getByText("表構造確認")).toBeVisible();
@@ -367,7 +368,7 @@ test("Excel のキャッシュ値の無い数式は、件数と位置と直し�
     extractionWarnings: ["excel_formula_without_cached_value:集計:7:C2,C3,C4,C5,C6"],
   });
   await page.goto(`/documents/${DOC_ID}`);
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
 
   const warnings = page.getByTestId("extraction-warnings");
   await expect(
@@ -394,7 +395,7 @@ test("構造化要素の修正を保持し、保存後だけ承認できる", { 
   const calls = await mockReviewWorkspace(page);
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await expect(page.locator("#review-edit-raw-text")).toHaveCount(0);
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   await expect(page.locator("#review-edit-raw-text")).toHaveCount(0);
@@ -426,9 +427,9 @@ test("構造化要素の修正を保持し、保存後だけ承認できる", { 
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "承認して Chunk 作成" })).toBeDisabled();
 
-  await page.getByRole("tab", { name: "本文テキスト" }).click();
+  await page.getByRole("tab", { name: "本文" }).click();
   await expect(page.getByRole("button", { name: "本文を修正" })).toHaveCount(0);
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   await expect(page.locator("#review-edit-el-0000")).toHaveValue("経費申請(編集後)");
   await expect(page.getByRole("button", { name: "変更を保存" })).toHaveCount(1);
@@ -460,7 +461,7 @@ test("表セルの修正を下書き保存すると table_cell_edits を送信�
   const calls = await mockReviewWorkspace(page);
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   const cellField = page.locator("#review-edit-cell-tbl-1\\:\\:1\\:\\:1");
   await expect(cellField).toBeVisible();
@@ -496,7 +497,7 @@ test("下書き保存に失敗しても入力と未保存状態を保持する",
   );
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   const elementField = page.locator("#review-edit-el-0000");
   await elementField.fill("保存失敗後も残る修正");
@@ -515,7 +516,7 @@ test("ほかの保存と競合した 409 では理由を出し、入力を保持
   );
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   const elementField = page.locator("#review-edit-el-0000");
   await elementField.fill("競合する修正");
@@ -534,7 +535,7 @@ test("未保存変更は確認後に破棄し、保存済み表示へ戻せる",
   const calls = await mockReviewWorkspace(page);
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   const elementField = page.locator("#review-edit-el-0000");
   await elementField.fill("破棄する変更");
@@ -560,7 +561,7 @@ test("未保存変更がある状態でページを離れると破棄確認を�
   await mockReviewWorkspace(page);
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   await page.locator("#review-edit-el-0000").fill("未保存の変更");
   // サイドナビのリンク（共有の離脱ガード）と、見出しの左上の「一覧へ戻る」（navigate の前に同じ確認。#581 / #618）。
@@ -658,7 +659,7 @@ test("レシピを切り替えるときは未保存の修正の破棄を確認�
   });
   await page.goto(`/documents/${DOC_ID}`);
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   await page.locator("#review-edit-el-0000").fill("レシピ1への修正");
   // 未保存の修正があるあいだは、レシピの操作の「処理を再開」からも承認させない（本文側の承認と同じ）。
@@ -689,7 +690,7 @@ test("レシピを切り替えるときは未保存の修正の破棄を確認�
   await expect(page).toHaveURL(/recipe=recipe-2/);
   await expect(page.getByText("未保存の変更があります。", { exact: false })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "承認して Chunk 作成" })).toBeEnabled();
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   await expect(page.locator("#review-edit-el-0000")).toHaveValue("経費申請");
   await expect(page.getByRole("button", { name: "変更を保存" })).toBeDisabled();
@@ -777,13 +778,13 @@ test("部分本文の下書きはタブ切替後も編集開始時の位置を�
     return fulfillDocumentInspection(route, { json: { data: { payload: { ...extraction, elements: [{ element_id: "el-0000", kind: "text", text: "合成の部分本文", metadata: { preview_text_offset: offset, preview_text_sha256: "1".repeat(64) } }] } } } });
   });
   await page.goto(`/documents/${DOC_ID}`);
-  await page.getByRole("tab",{name:"構造化要素",exact:true}).click();
+  await page.getByRole("tab",{name:"要素",exact:true}).click();
   await page.getByRole("button",{name:"構造化要素を修正",exact:true}).click();
   await page.locator("#review-edit-el-0000").fill("合成の編集 A");
   await page.getByRole("button",{name:"編集を閉じる",exact:true}).click();
-  await page.getByRole("tab",{name:"本文テキスト",exact:true}).click();
+  await page.getByRole("tab",{name:"本文",exact:true}).click();
   offset = 0;
-  await page.getByRole("tab",{name:"構造化要素",exact:true}).click();
+  await page.getByRole("tab",{name:"要素",exact:true}).click();
   await page.getByRole("button",{name:"構造化要素を修正",exact:true}).click();
   await page.locator("#review-edit-el-0000").fill("合成の編集 B");
   await page.getByRole("button",{name:"変更を保存",exact:true}).click();

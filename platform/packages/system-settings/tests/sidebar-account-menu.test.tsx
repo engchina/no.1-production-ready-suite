@@ -64,10 +64,10 @@ describe("サイドナビの利用者のメニューのログアウト（#4724�
     expect(account.current?.onLogout).toHaveBeenCalledTimes(1);
   });
 
-  it("ログイン省略ではメニューはアカウントだけで、ログイン省略の表示は欄に残る", () => {
+  it("ログイン省略ではメニューはアカウントだけで、通知の行は出さない", () => {
     setAccount({ onLogout: undefined, debugMode: true });
     act(() => root.render(<SidebarAccountSection routes={routes} collapsed={false} />));
-    expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("ログイン省略");
+    expect(container.querySelector('[role="status"]')).toBeNull();
     act(() => document.querySelector<HTMLElement>('[data-testid="sidebar-account"]')!.click());
     expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)).toEqual(["アカウント"]);
   });

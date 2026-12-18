@@ -6737,7 +6737,7 @@ class OracleClient:
             SELECT c.document_id, c.chunk_id, c.chunk_index,
                    c.chunk_text, c.metadata_json, COUNT(*) OVER () AS window_total
             FROM inspection_chunks c
-            WHERE (:chunk_id IS NULL OR c.chunk_id = :chunk_id)
+            WHERE c.derived_kind IS NULL AND (:chunk_id IS NULL OR c.chunk_id = :chunk_id)
               AND (:unlocated_only=0 OR c.first_element_id IS NULL)
               AND (:scope_active=0 OR c.first_element_id IN (SELECT element_id FROM scope_ids))
               AND (:scope_rows_active=0
@@ -6813,11 +6813,12 @@ class OracleClient:
         *,
         extraction_recipe_id: str | None,
         location_unavailable: bool = False,
-    ) -> tuple[int, int]:
+    ) -> tuple[int, int, int]:
         """同じ版と権限の Chunk を、本文を転送せずに集計する。"""
         row = await self._fetch_one(
             _inspection_chunk_location_cte() + " SELECT COUNT(*) AS document_total, "
-            "COUNT(CASE WHEN first_element_id IS NULL THEN 1 END) AS unlocated_total "
+            "COUNT(CASE WHEN derived_kind IS NULL AND first_element_id IS NULL "
+            "THEN 1 END) AS unlocated_total, COUNT(derived_kind) AS derived_total "
             "FROM inspection_chunks",
             _with_tenant_bind(
                 {
@@ -6830,7 +6831,142 @@ class OracleClient:
         return (
             int(str(row["document_total"])) if row else 0,
             int(str(row["unlocated_total"])) if row else 0,
+            int(str(row["derived_total"])) if row else 0,
         )
+
+    async def derived_inspection_window(
+        self,
+        chunk_set_id: str,
+        *,
+        extraction_recipe_id: str,
+        offset: int,
+        limit: int,
+        chunk_id: str | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """派生情報を文書単位で読む。直接開いた場合は該当するページに合わせる。"""
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            WITH inspection_chunks AS (
+                SELECT c.chunk_id, c.chunk_index, {kind} AS derived_kind
+                FROM rag_chunks c JOIN rag_documents d ON d.document_id=c.document_id
+                WHERE c.chunk_set_id=:chunk_set_id AND {access_predicate}
+            ), ranked AS (
+                SELECT c.chunk_id, c.derived_kind,
+                       ROW_NUMBER() OVER (ORDER BY
+                          CASE WHEN c.derived_kind='document_summary' THEN 0 ELSE 1 END,
+                          c.chunk_index, c.chunk_id) - 1 AS pos
+                FROM inspection_chunks c WHERE c.derived_kind IS NOT NULL
+            ), target AS (
+                SELECT COALESCE(TRUNC(MAX(pos)/:limit)*:limit, :offset) AS page_offset
+                FROM ranked WHERE chunk_id=:chunk_id
+            )
+            SELECT c.document_id, c.chunk_id, c.chunk_index, c.chunk_text, c.metadata_json,
+                   r.derived_kind, t.page_offset
+            FROM ranked r JOIN rag_chunks c ON c.chunk_id=r.chunk_id
+            CROSS JOIN target t
+            WHERE c.chunk_set_id=:chunk_set_id AND r.pos>=t.page_offset
+              AND r.pos<t.page_offset+:limit
+            ORDER BY r.pos
+            """,
+                kind=_INSPECTION_DERIVED_KIND_SQL,
+                access_predicate=_oracle_access_predicate_sql(alias="d"),
+            ),
+            _with_tenant_bind(
+                {
+                    "chunk_set_id": chunk_set_id,
+                    "chunk_id": chunk_id,
+                    "limit": limit,
+                    "offset": offset,
+                }
+            ),
+        )
+        if not rows:
+            return [], offset
+        chunks = [_document_chunk_view_from_row(row) for row in rows]
+        references = []
+        for chunk, row in zip(chunks, rows, strict=True):
+            chunk.content_kind = str(row["derived_kind"])
+            # element_ids は生成物自身の ID。参照元の代用にはしない。
+            ids: list[str] = []
+            if chunk.content_kind == "section_summary":
+                ids = _element_ids_from_metadata(chunk.metadata.get("nav_source_element_ids"))
+            elif chunk.content_kind == "field":
+                source = _metadata_str(chunk.metadata.get("field_source_element_id"))
+                if source and source.strip():
+                    ids = [source.strip()]
+            references.append(set(ids))
+        requested = set().union(*references)
+        verified = (
+            await self._inspection_sources(chunk_set_id, extraction_recipe_id, requested)
+            if requested
+            else {}
+        )
+        items = []
+        for chunk, source_ids in zip(chunks, references, strict=True):
+            item = chunk.model_dump(exclude={"metadata"})
+            item.update(
+                metadata={},
+                element_ids=[],
+                page_start=None,
+                page_end=None,
+                bbox=None,
+                source_total=len(source_ids),
+                sources=sorted(
+                    (verified[k] for k in source_ids if k in verified), key=lambda x: x["ordinal"]
+                ),
+            )
+            items.append(item)
+        return items, int(str(rows[0]["page_offset"]))
+
+    async def _inspection_sources(
+        self,
+        chunk_set_id: str,
+        extraction_recipe_id: str,
+        ids: set[str],
+    ) -> dict[str, dict[str, Any]]:
+        """同じ文書・抽出版で一意に確認できる原文だけを読み順で示す。"""
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT ep.element_id, MIN(ep.seq) AS source_ordinal, MIN(ep.pg) AS source_page
+            FROM rag_chunk_sets cs
+            JOIN rag_documents d ON d.document_id=cs.document_id
+            JOIN rag_document_extractions e ON e.document_id=cs.document_id
+                AND e.extraction_recipe_id=cs.extraction_recipe_id
+            CROSS APPLY JSON_TABLE(e.extraction_json, '$.elements[*]' COLUMNS (
+                seq FOR ORDINALITY, element_id VARCHAR2(512) PATH '$.element_id',
+                pg NUMBER PATH '$.page_number' NULL ON ERROR,
+                kind VARCHAR2(64) PATH '$.content_kind',
+                nav VARCHAR2(8) PATH '$.metadata.nav_summary',
+                field_flag VARCHAR2(8) PATH '$.metadata.extracted_field')) ep
+            WHERE cs.chunk_set_id=:chunk_set_id AND cs.extraction_recipe_id=:extraction_recipe_id
+              AND {access_predicate}
+              AND ep.element_id IN (SELECT ref_id FROM JSON_TABLE(:ids, '$[*]' COLUMNS (
+                  ref_id VARCHAR2(512) PATH '$')))
+            GROUP BY ep.element_id
+            HAVING COUNT(*)=1 AND MAX(CASE WHEN ep.kind IN
+                ('field','section_summary','document_summary','extracted_field')
+                OR ep.nav='true' OR ep.field_flag='true' THEN 1 ELSE 0 END)=0
+            """,
+                access_predicate=_oracle_access_predicate_sql(alias="d"),
+            ),
+            _with_tenant_bind(
+                {
+                    "chunk_set_id": chunk_set_id,
+                    "extraction_recipe_id": extraction_recipe_id,
+                    "ids": json.dumps(sorted(ids)),
+                }
+            ),
+        )
+        return {
+            str(row["element_id"]): {
+                "element_id": str(row["element_id"]),
+                "ordinal": int(str(row["source_ordinal"])),
+                "page_number": _optional_metadata_int(row.get("source_page")),
+            }
+            for row in rows
+        }
 
     async def list_chunk_set_chunks(self, chunk_set_id: str) -> list[DocumentChunkView]:
         """指定 chunk_set の chunk/citation metadata を返す。"""
@@ -14835,6 +14971,22 @@ def _oracle_document_list_order_sql() -> str:
     return name_order_by_sql("rag_documents.file_name", "document_id")
 
 
+# 集計と派生一覧で同じ判定を使う。旧版の印も読む。
+_INSPECTION_DERIVED_KIND_SQL = """
+CASE
+    WHEN JSON_VALUE(c.metadata_json, '$.content_kind')='document_summary'
+        THEN 'document_summary'
+    WHEN JSON_VALUE(c.metadata_json, '$.content_kind')='section_summary'
+      OR JSON_VALUE(c.metadata_json, '$.nav_summary')='true'
+        THEN 'section_summary'
+    WHEN JSON_VALUE(c.metadata_json, '$.content_kind')
+        IN ('field','extracted_field')
+      OR JSON_VALUE(c.metadata_json, '$.extracted_field')='true'
+        THEN 'field'
+END
+"""
+
+
 def _inspection_chunk_location_cte() -> str:
     """位置の帰属と件数で同じ版・要素照合を使う。本文座標から位置を推測しない。
 
@@ -14873,6 +15025,7 @@ def _inspection_chunk_location_cte() -> str:
             GROUP BY listed.chunk_id
         ), inspection_chunks AS (
             SELECT c.*,
+                {kind} AS derived_kind,
                 CASE WHEN :location_unavailable=1 THEN NULL ELSE COALESCE(lf.element_id,
                     CASE WHEN JSON_EXISTS(c.metadata_json, '$.element_ids') THEN
                     (SELECT eo.element_id FROM element_order eo
@@ -14887,6 +15040,7 @@ def _inspection_chunk_location_cte() -> str:
             WHERE c.chunk_set_id=:chunk_set_id AND {access_predicate}
         )
         """,
+        kind=_INSPECTION_DERIVED_KIND_SQL,
         access_predicate=_oracle_access_predicate_sql(alias="d"),
     )
 

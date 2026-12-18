@@ -37,20 +37,17 @@ class BootstrapDependencyTests(unittest.TestCase):
             'if [ "$1" = clone ]; then\n'
             '  dest="${@: -1}"\n'
             '  mkdir -p "$dest/.git" "$dest/platform/deploy"\n'
-            '  printf \'printf "suite-init\\\\n" >> "$TASK_EVENTS"\\n\' > "$dest/platform/deploy/suite-init.sh"\n'
+            '  printf \'printf "suite-init\\\\n" >> "$TASK_EVENTS"\\n\' '
+            '> "$dest/platform/deploy/suite-init.sh"\n'
             "fi\n"
         )
         self.git_source.chmod(0o755)
-        template = (
-            ROOT / "terraform/stack/cloud_init/bootstrap.template.yaml"
-        ).read_text()
+        template = (ROOT / "terraform/stack/cloud_init/bootstrap.template.yaml").read_text()
         embedded = template.split('  - path: "/u01/aipoc/bootstrap-suite.sh"', 1)[1]
         script = embedded.split("    content: |\n", 1)[1].split("\nruncmd:", 1)[0]
         script = textwrap.dedent(script).replace("$${", "${")
         script = script.replace('APP_ROOT="/u01/aipoc"', f'APP_ROOT="{self.cwd}/app"')
-        script = script.replace(
-            "${application_git_url}", "https://example.invalid/suite.git"
-        )
+        script = script.replace("${application_git_url}", "https://example.invalid/suite.git")
         script = script.replace("${application_git_ref}", "main")
         self.script = self.cwd / "bootstrap.sh"
         self.script.write_text(script)
@@ -67,10 +64,16 @@ class BootstrapDependencyTests(unittest.TestCase):
     def installer(self, *, transient: bool = False, broken: bool = False) -> None:
         body = 'printf "install %s\\n" "$*" >> "$TASK_EVENTS"\n'
         if transient:
-            body += 'if [ ! -f "${TASK_EVENTS}.attempted" ]; then : > "${TASK_EVENTS}.attempted"; exit 1; fi\n'
+            body += (
+                'if [ ! -f "${TASK_EVENTS}.attempted" ]; then : > '
+                '"${TASK_EVENTS}.attempted"; exit 1; fi\n'
+            )
         if not broken:
             # PATH に Git が無い状態から、導入成功時に初めて使えるようにする。
-            body += f'if [ ! -e "{self.bin}/git" ]; then /bin/ln -s "{self.git_source}" "{self.bin}/git"; fi\n'
+            body += (
+                f'if [ ! -e "{self.bin}/git" ]; then /bin/ln -s '
+                f'"{self.git_source}" "{self.bin}/git"; fi\n'
+            )
             body += f': > "{self.ca_marker}"\n'
         self.command("dnf", body)
 

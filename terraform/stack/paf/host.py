@@ -1,7 +1,7 @@
 """専用 VM の初回初期化。通常起動では既存コンテナと /mount を再利用する。"""
 
-import io
 import fcntl
+import io
 import ipaddress
 import json
 import os
@@ -30,7 +30,11 @@ def run(*command, data=None):
 
 
 # 主 Compute（platform/deploy/suite-tls.sh の SUITE_TLS_PUBLIC_IP_URLS）と同じ照会先。
-PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/", "https://api.ipify.org", "https://ifconfig.me/ip")
+PUBLIC_IP_URLS = (
+    "http://whatismyip.akamai.com/",
+    "https://api.ipify.org",
+    "https://ifconfig.me/ip",
+)
 
 
 def public_ip():
@@ -122,10 +126,7 @@ def prepare():
     certificates(cfg)
     if (
         sys.argv[1:] == ["--certificates"]
-        or subprocess.run(
-            ["podman", "container", "exists", "paf"], check=False
-        ).returncode
-        == 0
+        or subprocess.run(["podman", "container", "exists", "paf"], check=False).returncode == 0
     ):
         return
     # Wallet は Terraform が作り cloud-init で置く（主 Compute と同じ）。
@@ -147,12 +148,15 @@ def prepare():
             # 同じ VM の再試行はコンテナ作成前なので、消しても PAF のデータは無い。
             if ADMIN_REJECTED.exists():
                 raise ValueError(
-                    "共有 ADB が ADMIN の資格を拒否しました。stack で ADMIN パスワードを直して Apply するか（VM を置き換えます）、正しいなら /var/lib/paf/admin-rejected を消してください。"
+                    "共有 ADB が ADMIN の資格を拒否しました。stack で ADMIN パスワードを直して "
+                    "Apply するか（VM を置き換えます）、正しいなら "
+                    "/var/lib/paf/admin-rejected を消してください。"
                 )
             try:
                 admin = oracledb.connect(user="ADMIN", password=cfg["adb_admin"], **connect)
             except oracledb.DatabaseError as error:
-                # ロック中（ORA-28000）の失敗は回数を増やさないため、ロックが解けるまで再試行してよい。
+                # ロック中（ORA-28000）の失敗は回数を増やさないため、
+                # ロックが解けるまで再試行してよい。
                 if "ORA-01017" in str(error):
                     ADMIN_REJECTED.touch()
                 raise
@@ -161,7 +165,8 @@ def prepare():
                 database_action(conn, cfg, "delete", None, wait=True)
                 database_action(conn, cfg, "create", cfg["password"])
             DATABASE_READY.touch()
-            # ADB の ADMIN パスワードを VM のファイルに残さない（インスタンスのメタデータには残る）。
+            # ADB の ADMIN パスワードを VM
+            # のファイルに残さない（インスタンスのメタデータには残る）。
             cfg.pop("adb_admin")
             SETTINGS.write_text(json.dumps(cfg))
         # 管理者の初期化が完了してから初めてコンテナを作る。
@@ -211,9 +216,7 @@ def prepare():
         "BIND_HOST": "0.0.0.0",
     }
     path = Path("/etc/paf/runtime.env")
-    path.write_text(
-        "".join(f"AGENT_FACTORY_{key}={value}\n" for key, value in settings.items())
-    )
+    path.write_text("".join(f"AGENT_FACTORY_{key}={value}\n" for key, value in settings.items()))
     run(
         "podman",
         "create",

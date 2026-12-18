@@ -9,11 +9,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 class ExistingAdbPlanTests(unittest.TestCase):
+    cwd: ClassVar[Path]
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp"
@@ -33,9 +36,7 @@ class ExistingAdbPlanTests(unittest.TestCase):
             'variable "adb_compartment_ocid" { default = "synthetic-compartment" }\n'
             'variable "response" {\n'
             " type = object({id=string, compartment_id=string, db_name=string})\n}\n"
-            'resource "terraform_data" "adb" {\n input = var.response\n'
-            + checks
-            + "\n}\n"
+            'resource "terraform_data" "adb" {\n input = var.response\n' + checks + "\n}\n"
         )
         cls.terraform = os.environ.get("TERRAFORM_BIN", "terraform")
         result = cls.cli("init", "-backend=false", "-input=false", "-no-color")
@@ -60,12 +61,8 @@ class ExistingAdbPlanTests(unittest.TestCase):
             "compartment_id": "synthetic-compartment",
             "db_name": "SYNTHETIC",
         }
-        (self.cwd / "inputs.tfvars.json").write_text(
-            json.dumps({"response": response | changes})
-        )
-        return self.cli(
-            "plan", "-input=false", "-no-color", "-var-file=inputs.tfvars.json"
-        )
+        (self.cwd / "inputs.tfvars.json").write_text(json.dumps({"response": response | changes}))
+        return self.cli("plan", "-input=false", "-no-color", "-var-file=inputs.tfvars.json")
 
     def test_matching_compartment_passes(self) -> None:
         result = self.plan()
@@ -85,9 +82,7 @@ class ExistingAdbPlanTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertIn("情報を取得できませんでした", result.stdout)
                     if field == "compartment_id":
-                        self.assertNotIn(
-                            "ADBのコンパートメントに属している必要", result.stdout
-                        )
+                        self.assertNotIn("ADBのコンパートメントに属している必要", result.stdout)
 
 
 if __name__ == "__main__":

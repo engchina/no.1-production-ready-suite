@@ -41,9 +41,7 @@ class AdbNetworkGuardPlanTests(unittest.TestCase):
             'variable "private_endpoint" { type = bool }\n'
             'variable "databases" {\n'
             " type = list(object({db_name=string, state=string, subnet_id=string}))\n}\n"
-            'resource "terraform_data" "adb" {\n input = var.databases\n'
-            + checks
-            + "\n}\n"
+            'resource "terraform_data" "adb" {\n input = var.databases\n' + checks + "\n}\n"
         )
         cls.terraform = os.environ.get("TERRAFORM_BIN", "terraform")
         result = cls.cli("init", "-backend=false", "-input=false", "-no-color")
@@ -71,7 +69,9 @@ class AdbNetworkGuardPlanTests(unittest.TestCase):
         return self.cli("plan", "-input=false", "-no-color", "-var-file=inputs.tfvars.json")
 
     @staticmethod
-    def adb(subnet_id: str | None, *, name: str = "synthadb", state: str = "AVAILABLE") -> dict[str, object]:
+    def adb(
+        subnet_id: str | None, *, name: str = "synthadb", state: str = "AVAILABLE"
+    ) -> dict[str, object]:
         return {"db_name": name, "state": state, "subnet_id": subnet_id}
 
     def assert_blocked(self, result: subprocess.CompletedProcess[str]) -> None:

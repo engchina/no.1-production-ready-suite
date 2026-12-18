@@ -1,3 +1,4 @@
+import { emptyDocumentSections } from "./document-inspection-mocks";
 import { openFileListFilters, closeFileListFilters } from "./_helpers";
 import { expect, type Page, test } from "./fixtures/test";
 import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
@@ -103,6 +104,7 @@ async function mockDetail(page: Page, queued: boolean) {
   );
   await page.route(`**/api/documents/${DOC_ID}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipeView(queued, queuedAt)]));
     if (path.endsWith("/ingestion-jobs")) return route.fulfill(ok(queued ? [chunkJob(queuedAt)] : []));
     if (path.endsWith("/knowledge-bases")) return route.fulfill(ok([]));

@@ -41,7 +41,7 @@ test("画像の読み取り状態は既知・未知・未記録を日本語で�
     raw_text: "合成の状態一覧", pages: [], tables: [], assets: [], parser_artifacts: {}, elements: imageRows,
   } });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "構造化要素", exact: true }).click();
+  await page.getByRole("tab", { name: "要素", exact: true }).click();
   const pane = page.getByTestId("document-inspector-pane");
   const card = (text: string) => pane.locator("li").filter({ has: page.getByText(text, { exact: true }) });
   for (const theme of ["light", "dark"] as const) {
@@ -76,17 +76,18 @@ test("文書詳細で本文テキストと構造化抽出要素を確認でき�
 
   await page.goto("/documents/doc-1");
 
-  // 本文テキストが既定で開き、構造化要素側には重複表示しない。
-  await expect(page.getByRole("tab", { name: "本文テキスト" })).toHaveAttribute(
+  // 章節が既定で開く。本文は要素側には重複表示しない。
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute(
     "aria-selected",
     "true"
   );
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   const textPanel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(textPanel.getByText("# 経費申請")).toBeVisible();
   await expect(textPanel.getByText("| 項目 | 金額 |")).toBeVisible();
   await expect(textPanel.getByRole("button", { name: "本文をコピー" })).toBeVisible();
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素", exact: true }).click();
   const extractionPanel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(extractionPanel).toBeVisible();
   await expect(extractionPanel.getByText("構造化要素")).toBeVisible();
@@ -146,7 +147,8 @@ test("文書詳細で埋め込み base64 を畳んで本文を読みやすく表
 
   await page.goto("/documents/doc-1");
 
-  // 既定の本文テキストタブでも base64 を読みやすく畳む。
+  // 本文タブでも base64 を読みやすく畳む。
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   const textPanel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(textPanel).toBeVisible();
 
@@ -163,7 +165,7 @@ test("文書詳細で埋め込み base64 を畳んで本文を読みやすく表
   await expect(textPanel.getByText("本文の続き。")).toBeVisible();
 
   // 構造化要素タブでも element 内の画像と本文を確認できる。
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素", exact: true }).click();
   const extractionPanel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(
     extractionPanel.getByRole("img", { name: "抽出された埋め込み画像" }).first()
@@ -171,7 +173,7 @@ test("文書詳細で埋め込み base64 を畳んで本文を読みやすく表
   await expect(extractionPanel.getByText("図1")).toBeVisible();
 
   // Chunk タブへ切替えると、base64 断片はチップに畳まれて表示される。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /^チャンク/ }).click();
   const chunkPanel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
   await expect(chunkPanel.getByText(/画像データ/)).toBeVisible();
 
@@ -369,7 +371,7 @@ test("検索引用で構造 metadata chip を確認できる", async ({ page }) 
     /\/documents\/doc-1\?chunk_id=doc-1%3A1&page=2&element_id=tbl-1&cell_ref=B2&formula_cell_ref=B2/
   );
   // セル指定付き deep-link では構造化要素タブが初期表示され、対象セルがフォーカスされる。
-  await expect(page.getByRole("tab", { name: "構造化要素" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "要素", exact: true })).toHaveAttribute(
     "aria-selected",
     "true"
   );
@@ -377,7 +379,7 @@ test("検索引用で構造 metadata chip を確認できる", async ({ page }) 
   await expect(linkedCellButton).toHaveAttribute("aria-pressed", "true");
   await expect(linkedCellButton).toBeFocused();
   // Chunk タブへ切替えると紐づく chunk が選択されている。
-  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  await page.getByRole("tab", { name: /^チャンク/ }).click();
   const linkedChunkButton = page
     .getByTestId("document-inspector-pane")
     .getByRole("tabpanel")
@@ -453,7 +455,7 @@ async function mockDocumentSections(page: Page) {
 
 async function openSections(page: Page) {
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "章節ナビゲーション" }).click();
+  await page.getByRole("tab", { name: "章節" }).click();
   return page.getByTestId("extraction-navigation");
 }
 
@@ -465,7 +467,7 @@ test("章節ナビゲーションは各章節のページ範囲を出す", { tag
   await expect(panel.getByRole("button", { name: "第1章 総則（p.1–2）をプレビューで開く" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "第2章 申請（p.3）をプレビューで開く" })).toBeVisible();
   // 章節は要素の一覧（「構造化要素」の見出し）より上に出す（#735）。
-  await expect(page.getByRole("tab", {name: "章節ナビゲーション"})).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", {name: "章節"})).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("document-inspector-pane").getByRole("heading", {level: 4, name: /^構造化要素/})).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 });
@@ -1420,7 +1422,7 @@ for (const { summarized, ruleSummary, staleRules } of [{ summarized: false, rule
     // 保存済みの抽出結果を変えずに、表示側の方式だけを解析見出しへ戻す。
     mode = "parser";
     await page.reload();
-    await page.getByRole("tab", { name: "章節ナビゲーション" }).click();
+    await page.getByRole("tab", { name: "章節" }).click();
     await expect(panel.getByText("解析見出し A", { exact: true })).toBeVisible();
     if (ruleSummary) {
       await expect(mismatch).toContainText("抽出から再処理");
@@ -1498,25 +1500,26 @@ test("本文・構造化要素・Chunk はプレビューの現在ページだ�
     return fulfillDocumentInspection(route, {json: {data: {pages: [1,2,3].map(n => ({page_number: n, width: 600, height: 800})), page_count: 3}, error_messages: [], warning_messages: []}});
   });
   await page.goto("/documents/doc-1");
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   await expect(page.getByTestId("inspector-current-page")).toHaveText("表示中のページ: p.1");
   const inspector = page.getByTestId("document-inspector-pane");
-  for (const [tab, one, two] of [["本文テキスト", "合成ページ 1 の本文", "合成ページ 2 の本文"], ["構造化要素", "合成ページ 1 の本文", "合成ページ 2 の本文"], ["Chunk / Citation", "合成ページ 1 の引用", "合成ページ 2 の引用"]]) {
-    await page.getByRole("tab", {name: tab, exact: tab !== "Chunk / Citation"}).click();
+  for (const [tab, one, two] of [["本文", "合成ページ 1 の本文", "合成ページ 2 の本文"], ["要素", "合成ページ 1 の本文", "合成ページ 2 の本文"], ["チャンク", "合成ページ 1 の引用", "合成ページ 2 の引用"]]) {
+    await page.getByRole("tab", {name: tab, exact: tab !== "チャンク"}).click();
     await expect(inspector).toContainText(one); await expect(inspector).not.toContainText(two);
   }
   await page.getByRole("button", {name: "次のページ", exact: true}).click();
   await expect(page.getByTestId("inspector-current-page")).toHaveText("表示中のページ: p.2");
   await expect(inspector).toContainText("合成ページ 2 の引用"); await expect(inspector).not.toContainText("合成ページ 1 の引用");
-  await page.getByRole("tab", {name: "本文テキスト", exact: true}).click();
+  await page.getByRole("tab", {name: "本文", exact: true}).click();
   await expect(inspector).toContainText("合成ページ 2 の本文"); await expect(inspector).not.toContainText("合成ページ 1 の本文");
-  await page.getByRole("tab", {name: "構造化要素", exact: true}).click();
+  await page.getByRole("tab", {name: "要素", exact: true}).click();
   await expect(inspector).toContainText("合成ページ 2 の本文"); await expect(inspector).not.toContainText("合成ページ 1 の本文");
   const extractionViews: URLSearchParams[] = [];
   page.on("request", request => {
     const url = new URL(request.url());
     if (url.pathname.endsWith("/extraction-view")) extractionViews.push(url.searchParams);
   });
-  await page.getByRole("tab", {name: "章節ナビゲーション", exact: true}).click();
+  await page.getByRole("tab", {name: "章節", exact: true}).click();
   await expect(page.getByTestId("sections-navigation-scroll")).toBeVisible();
   // 章節ナビゲーションのタブでは概要を 1 回読むだけで、ページが動いても読み直さない。
   await expect.poll(() => extractionViews.map(params => params.get("mode"))).toEqual(["summary"]);
@@ -1525,7 +1528,7 @@ test("本文・構造化要素・Chunk はプレビューの現在ページだ�
   await expect(page.getByTestId("preview-page-status")).toHaveText("3 / 3");
   expect(extractionViews).toHaveLength(1);
   await page.getByTestId("sections-navigation-scroll").getByRole("button", {name: "第1章 総則（p.1–2）をプレビューで開く"}).click();
-  await page.getByRole("tab", {name: "構造化要素", exact: true}).click();
+  await page.getByRole("tab", {name: "要素", exact: true}).click();
   await expect(page.getByTestId("inspector-current-page")).toHaveText("表示中のページ: p.1");
   await expect(inspector).toContainText("合成ページ 1 の本文");
   await page.getByRole("button", {name: "次のページ", exact: true}).click();
@@ -1541,7 +1544,7 @@ test("構造化要素は共通の最大高さで内部スクロールする", { 
   const elements = Array.from({ length: 40 }, (_, i) => ({element_id: `long-${i}`, kind: "text", text: `合成要素 ${i + 1}`, order: i, page_number: 1}));
   await mockDocumentDetail(page, { extraction: { raw_text: "合成の本文", elements, pages: [], tables: [], fields: [], assets: []} });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "構造化要素", exact: true }).click();
+  await page.getByRole("tab", { name: "要素", exact: true }).click();
   const list = page.getByTestId("structured-elements-scroll");
   await expect(list).toBeVisible();
   const dimensions = await list.evaluate(node => ({height: node.clientHeight, content: node.scrollHeight,
@@ -1571,6 +1574,7 @@ test("表示範囲の全部を読むとき、長い要素と多セルの表は�
     tables: [{table_id: "table-many", caption: "合成の表", page_number: 1, element_id: "long-element", cells}] } });
   await page.route("**/text-window", route => fulfillDocumentInspection(route, {json: {data: {text: unbroken, offset: 0, total: unbroken.length, limit: 8192, revision: "synthetic-revision", scope_status: "exact"}, error_messages: [], warning_messages: []}}));
   await page.goto("/documents/doc-1");
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   const inspector = page.getByTestId("document-inspector-pane");
   await expect(inspector).toContainText("合成の本文の末尾");
   const heightLimit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) * (matchMedia("(min-width: 48rem)").matches ? 28 : 17.5) * 1.5;
@@ -1593,7 +1597,7 @@ test("表示範囲の全部を読むとき、長い要素と多セルの表は�
   await expect(inspector.getByRole("button", {name: "本文をコピー", exact: true})).toBeVisible();
   await rawText.screenshot({path: test.info().outputPath("document-raw-text-scroll.png")});
   await expectNoHorizontalOverflow(page);
-  await page.getByRole("tab", { name: "構造化要素", exact: true }).click();
+  await page.getByRole("tab", { name: "要素", exact: true }).click();
   for (const [testId, last] of [["structured-elements-scroll", "合成の短い要素 3"], ["extraction-table-cells-scroll", "合成セル 295"]] as const) {
     const region = inspector.getByTestId(testId);
     await region.scrollIntoViewIfNeeded();
@@ -1630,8 +1634,8 @@ test("Citation の高カード一覧は共通の大きい上限で止まり、�
   await mockDocumentDetail(page, {chunks});
   await page.goto("/documents/doc-1");
   const inspector = page.getByTestId("document-inspector-pane");
-  await expect(inspector.getByRole("tab").first()).toHaveText("章節ナビゲーション");
-  await inspector.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+  await expect(inspector.getByRole("tab").first()).toHaveText("章節");
+  await inspector.getByRole("tab", {name: /^チャンク/}).click();
   const list = page.getByTestId("document-chunk-list");
   await expect(list).toBeVisible();
   const size = await list.evaluate(node => ({height: node.clientHeight, content: node.scrollHeight,
@@ -1680,28 +1684,29 @@ test("テキスト原本の範囲に3タブが追従し、26件目も範囲内�
   });
   await page.goto("/documents/doc-1");
   const inspector = page.getByTestId("document-inspector-pane");
-  await expect(inspector.getByRole("tab")).toHaveText(["章節ナビゲーション", "本文テキスト", "構造化要素", /Chunk \/ Citation/, "抽出エクスポート"]);
+  await expect(inspector.getByRole("tab")).toHaveText(["章節", /^チャンク/, /^要約/, "要素", "本文", "エクスポート"]);
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   await expect(page.getByTestId("inspector-current-range")).toContainText("開始 1");
   await expect(inspector).toContainText("最初の範囲の本文");
-  await inspector.getByRole("tab", {name: "構造化要素", exact: true}).click();
+  await inspector.getByRole("tab", {name: "要素", exact: true}).click();
   // 範囲の全部が 1 回で届くので、続きの操作なしで 26 件目以降まで読める（#4094）。
   await expect(inspector).toContainText("合成同期要素 26");
   await expect(inspector).toContainText("合成同期要素 31");
   await expect(inspector.getByRole("button", {name: "この範囲の続きを読む", exact: true})).toHaveCount(0);
   await expect(inspector.getByRole("spinbutton")).toHaveCount(0);
-  await inspector.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+  await inspector.getByRole("tab", {name: /^チャンク/}).click();
   await expect(page.getByTestId("document-chunk-list").locator("li")).toHaveCount(31);
   await expect(inspector).toContainText("最初の範囲の引用 31");
   await expect(inspector.getByRole("button", {name: "この範囲の続きを読む", exact: true})).toHaveCount(0);
-  await inspector.getByRole("tab", {name: "構造化要素", exact: true}).click();
+  await inspector.getByRole("tab", {name: "要素", exact: true}).click();
   await expect(inspector).toContainText("合成同期要素 26");
   await page.getByRole("button", {name: "次のページ", exact: true}).click();
   await expect(page.getByTestId("inspector-current-range")).toContainText("開始 8193");
   await expect(inspector).toContainText("別範囲の要素");
   await expect(inspector).not.toContainText("合成同期要素 26");
-  await inspector.getByRole("tab", {name: "本文テキスト", exact: true}).click();
+  await inspector.getByRole("tab", {name: "本文", exact: true}).click();
   await expect(inspector).toContainText("別範囲の本文");
-  await inspector.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+  await inspector.getByRole("tab", {name: /^チャンク/}).click();
   await expect(inspector).toContainText("別範囲の引用");
   expect(requests.some(q => q.includes("source_revision=synthetic-source-v1") && q.includes("source_offset=8192"))).toBe(true);
   await expectNoHorizontalOverflow(page);
@@ -1748,6 +1753,7 @@ for (const {format, first, later, laterChunk} of SOURCE_MAP_FORMATS) {
       await route.fulfill({json: {data: {items, total: items.length, document_total: 2, offset: 0, limit: 25, complete: true, scope_status: "exact"}}});
     });
     await page.goto("/documents/doc-1");
+    await page.getByRole("tab", { name: "本文", exact: true }).click();
     const inspector = page.getByTestId("document-inspector-pane");
     await expect(page.getByTestId("inspector-current-range")).toContainText("開始 1");
     await expect(inspector).toContainText(first.split("\n").at(-1)!);
@@ -1755,9 +1761,9 @@ for (const {format, first, later, laterChunk} of SOURCE_MAP_FORMATS) {
     await expect(page.getByTestId("inspector-current-range")).toContainText("開始 8193");
     await expect(inspector).toContainText(later.split("\n").at(-1)!);
     await expect(inspector).not.toContainText(first.split("\n").at(-1)!);
-    await inspector.getByRole("tab", {name: "構造化要素", exact: true}).click();
+    await inspector.getByRole("tab", {name: "要素", exact: true}).click();
     await expect(inspector).toContainText(later.split("\n").at(-1)!);
-    await inspector.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+    await inspector.getByRole("tab", {name: /^チャンク/}).click();
     await expect(inspector).toContainText(laterChunk);
     await expect(inspector).not.toContainText("位置情報が記録されていないため");
     await expectNoHorizontalOverflow(page);
@@ -1770,6 +1776,7 @@ test("原本の版が違うときは版の違いを案内し、同期の結果�
   await page.route("**/recipes/recipe-1/text-window", route => route.fulfill({json: {data: {text: "今の原本", offset: 0, total: 20000, limit: 8192, revision: "changed-v2", next_offset: 8192, previous_offset: null}}}));
   await page.route("**/recipes/recipe-1/extraction-view?**", route => route.fulfill({json: {data: {payload: {raw_text: "", elements: [], tables: [], pages: []}, offset: 0, total: 0, limit: 8192, complete: true, scope_status: "version_mismatch"}}}));
   await page.goto("/documents/doc-1");
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   const inspector = page.getByTestId("document-inspector-pane");
   await expect(inspector).toContainText("原本の版が違うため");
   await expect(inspector).not.toContainText("位置情報が記録されていないため");
@@ -1784,6 +1791,7 @@ test("位置対応のない旧記録は推測して同期せず理由を示す",
   await page.route("**/recipes/recipe-1/text-window", route => route.fulfill({json: {data: {text: "旧原本", offset: 0, total: 3, limit: 8192, revision: "legacy-v1"}}}));
   await page.route("**/recipes/recipe-1/extraction-view?**", route => route.fulfill({json: {data: {payload: {raw_text: "", elements: [], tables: [], pages: []}, offset: 0, total: 0, limit: 8192, scope_status: "unrecorded"}}}));
   await page.goto("/documents/doc-1");
+  await page.getByRole("tab", { name: "本文", exact: true }).click();
   await expect(page.getByTestId("document-inspector-pane")).toContainText("位置情報が記録されていないため");
   await expect(page.getByTestId("document-inspector-pane")).not.toContainText("本文テキストはまだありません");
   // 案内の Banner と下の部品のあいだに共通の余白（mb-2 = 0.5rem）を入れる。
@@ -1811,7 +1819,7 @@ test("構造化要素の画像はレシピと表示抽出版のcropを開く", {
     await route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAIAAABM5OhcAAABGklEQVR4nO3SwQ3AIBDAsIP9d26XIEJC9gR5ZM18A6ft2wG8yVgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXiB4itAceVcClUAAAAAElFTkSuQmCC", "base64") });
   });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "構造化要素", exact: true }).click();
+  await page.getByRole("tab", { name: "要素", exact: true }).click();
   const pane = page.getByTestId("document-inspector-pane");
   await pane.getByText("画像の読み取り内容", { exact: true }).click();
   const image = pane.getByRole("img", { name: "解析に使ったファイルから切り出した図・表の画像" });
