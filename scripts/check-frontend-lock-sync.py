@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""製品の package-lock.json が書き写している、platform の package の依存が今の package.json と合っているかを確かめる（#6231）。
+"""製品の package-lock.json が書き写している、platform の package の依存が今の
+package.json と合っているかを確かめる（#6231）。
 
-製品の frontend は `platform/packages/*` を `file:` で入れる。npm はその package の `package.json` の依存の範囲を、
-製品の lock（`packages` の `../../platform/packages/<名前>` の項目）に書き写す。platform の `package.json` だけを
+製品の frontend は `platform/packages/*` を `file:` で入れる。npm
+はその package の `package.json` の依存の範囲を、
+製品の lock（`packages` の `../../platform/packages/<名前>` の項目）
+に書き写す。platform の `package.json` だけを
 変えると写しが古いまま残り、`npm ci` は通るのに、次の `npm install` で lock に差分が出る。
 
 使い方: scripts/check-frontend-lock-sync.py [<repo の直下>]
-ずれがあれば一覧を出して終了コード 1。直し方: その製品の frontend で `npm install --package-lock-only --ignore-scripts`。
+ずれがあれば一覧を出して終了コード 1。直し方: その製品の frontend で
+`npm install --package-lock-only --ignore-scripts`。
 """
 
 from __future__ import annotations
@@ -32,7 +36,8 @@ def mismatches(root: Path) -> list[str]:
     for lock_path in sorted(root.glob("*/frontend/package-lock.json")):
         packages = json.loads(lock_path.read_text(encoding="utf-8")).get("packages", {})
         for key, entry in sorted(packages.items()):
-            # `file:` で入れる package の実体の項目だけを見る（root の "" と node_modules の下は見ない）。
+            # `file:` で入れる package の実体の項目だけを見る（root
+            # の "" と node_modules の下は見ない）。
             if not key or "node_modules/" in key:
                 continue
             manifest_path = (lock_path.parent / key / "package.json").resolve()
@@ -52,11 +57,16 @@ def main(argv: list[str]) -> int:
     if not found:
         print("check-frontend-lock-sync: ずれ 0 件")
         return 0
-    print("製品の package-lock.json の、platform の package の依存の写しが package.json と合っていません:", file=sys.stderr)
+    print(
+        "製品の package-lock.json の、platform の package "
+        "の依存の写しが package.json と合っていません:",
+        file=sys.stderr,
+    )
     for line in found:
         print(f"  - {line}", file=sys.stderr)
     print(
-        "直し方: 上の製品の frontend で `npm install --package-lock-only --ignore-scripts` を実行し、lock を同じ PR に入れる。",
+        "直し方: 上の製品の frontend で `npm install --package-lock-only "
+        "--ignore-scripts` を実行し、lock を同じ PR に入れる。",
         file=sys.stderr,
     )
     return 1

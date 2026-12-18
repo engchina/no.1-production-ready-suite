@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """統合 OCI Resource Manager stack zip の入力契約と配備契約を検証する（#217）。
 
-1つの ADB を全製品で共有し、選んだ製品（RAG / NL2SQL / Agent）をすべて 1 台の Compute に入れる stack（#1316）の、
-Resource Manager フォーム・Terraform・cloud-init と、platform/deploy の suite の配備（Nginx の prefix・HTTPS）、
+1つの ADB を全製品で共有し、選んだ製品（RAG / NL2SQL / Agent）\
+をすべて 1 台の Compute に入れる stack（#1316）の、
+Resource Manager フォーム・Terraform・cloud-init と、platform/deploy \
+の suite の配備（Nginx の prefix・HTTPS）、
 各製品の init_script.sh / Settings との整合を確かめる。
 stdlib だけで動かす（CI と release workflow で追加依存なしに実行するため）。
 """
@@ -48,7 +50,11 @@ REQUIRED_ENTRIES = {
     # 任意の MCP の入口の API Gateway（#6023）。
     "mcp_gateway.tf",
     "cloud_init/bastion.sh",
-    "paf.tf", "paf/cloud-init.yaml", "paf/install.sh", "paf/host.py", "paf/manage.py",
+    "paf.tf",
+    "paf/cloud-init.yaml",
+    "paf/install.sh",
+    "paf/host.py",
+    "paf/manage.py",
 }
 FORBIDDEN_NAMES = {".terraform.lock.hcl", "wallet_full.zip", "wallet_small.zip"}
 
@@ -87,11 +93,13 @@ BASTION_DEFAULTS = {
     "bastion_boot_volume_vpus": "10",
 }
 BASTION_VNC_PORT = "5901"
-# 製品ごとの入力は、その製品を選んだときだけフォームに出す（group の visible と、group 内の変数の接頭辞）。
+# 製品ごとの入力は、その製品を選んだときだけフォームに出す（group
+# の visible と、group 内の変数の接頭辞）。
 PRODUCT_GROUPS = {
     "NL2SQL Deep Data Security": "nl2sql",
 }
-# 1 台の Compute（#1316）で廃止した入力・resource。製品ごとの Compute の大きさ、公開 port（80 / 443 に固定）、
+# 1 台の Compute（#1316）で廃止した入力・resource。製品ごとの
+# Compute の大きさ、公開 port（80 / 443 に固定）、
 # 製品ごとの Secure Cookie（https_enabled から決める）。stack に残さない。
 REMOVED_SINGLE_COMPUTE_INPUTS = (
     "application_port",
@@ -110,25 +118,37 @@ REMOVED_SINGLE_COMPUTE_INPUTS = (
 # 各製品の backend の port（127.0.0.1。1 台の Compute で衝突しない。ローカルの開発と同じ。#1316）。
 BACKEND_PORTS = {"rag": "8000", "nl2sql": "8010", "agent": "8020"}
 # 証明書の発行者・サーバーの subject は固定（Terraform の変数にしない。#1316）。
-TLS_CA_SUBJECT = "/C=JP/ST=Tokyo/L=Minato-ku/O=Oracle/OU=Production Ready Suite/CN=Production Ready Root CA"
+TLS_CA_SUBJECT = (
+    "/C=JP/ST=Tokyo/L=Minato-ku/O=Oracle/OU=Production Ready Suite/CN=Production Ready Root CA"
+)
 TLS_SERVER_SUBJECT_PREFIX = "/C=JP/ST=Tokyo/L=Minato-ku/O=Oracle/OU=Production Ready Suite/CN="
 SUITE_DEPLOY_DIR = REPO_ROOT / "platform" / "deploy"
-# 3製品の構成管理者（system_admin。共通 .env の PLATFORM_ADMIN_*）のパスワードは共通の入力（#214 / #215）。
-# 製品を選ばないとフォームから消えるため、Resource Manager では任意入力にして Terraform の precondition で必須にする。
+# 3製品の構成管理者（system_admin。共通 .env の PLATFORM_ADMIN_*）
+# のパスワードは共通の入力（#214 / #215）。
+# 製品を選ばないとフォームから消えるため、Resource Manager
+# では任意入力にして Terraform の precondition で必須にする。
 ADMIN_PASSWORD_VARIABLE = "app_admin_login_user_password"
 ADMIN_PASSWORD_PRODUCTS = ("rag", "nl2sql", "agent")
 # Compute と ADB の配備を許可するリージョン。
 SUPPORTED_REGIONS = ("ap-osaka-1", "ap-tokyo-1", "us-chicago-1")
-# Compute の OS は Oracle Linux 9（platform image の Oracle-Linux-9.8-2026.09.18-0。#1611）。OCID は固定する。
+# Compute の OS は Oracle Linux 9（platform image の
+# Oracle-Linux-9.8-2026.09.18-0。#1611）。OCID は固定する。
 ORACLE_LINUX_IMAGES = {
-    "ap-osaka-1": "ocid1.image.oc1.ap-osaka-1.aaaaaaaabdp5adn6fy2h63s5iizgqv77wz4fqrjzosackszdo2gn5rn436ha",
-    "ap-tokyo-1": "ocid1.image.oc1.ap-tokyo-1.aaaaaaaawxmm5rja45shcpoactn4avvfv2sty55ap5jnaxqmpzbgtdc7qcsa",
-    "us-chicago-1": "ocid1.image.oc1.us-chicago-1.aaaaaaaaltnu52rsd7s6p7yepblc6cdq7b7orqkndiwlz2eggv5ja2ltn52a",
+    "ap-osaka-1": (
+        "ocid1.image.oc1.ap-osaka-1.aaaaaaaabdp5adn6fy2h63s5iizgqv77wz4fqrjzosackszdo2gn5rn436ha"
+    ),
+    "ap-tokyo-1": (
+        "ocid1.image.oc1.ap-tokyo-1.aaaaaaaawxmm5rja45shcpoactn4avvfv2sty55ap5jnaxqmpzbgtdc7qcsa"
+    ),
+    "us-chicago-1": (
+        "ocid1.image.oc1.us-chicago-1.aaaaaaaaltnu52rsd7s6p7yepblc6cdq7b7orqkndiwlz2eggv5ja2ltn52a"
+    ),
 }
 DEFAULT_IMAGE_REGION = "ap-osaka-1"
 # Oracle Linux のログインのユーザー。3 製品のプロセスもこのユーザーで動かす。
 COMPUTE_USER = "opc"
-# 配備のスクリプト（cloud-init・platform/deploy・各製品の init_script.sh）に残さない Ubuntu 固有の command・path（#1611）。
+# 配備のスクリプト（cloud-init・platform/deploy・各製品の init_script.sh）
+# に残さない Ubuntu 固有の command・path（#1611）。
 UBUNTU_ONLY_TOKENS = (
     "apt-get",
     "apt-cache",
@@ -167,18 +187,21 @@ RAG_BASE_SERVICES = [
     "parser-structured-records-jsonl",
     "parser-xml-tree-json",
 ]
-# parser-unstructured は Docling が扱えない形式(テキスト・Office・メール など)を取り込むための parser(#286)。
+# parser-unstructured は Docling が扱えない形式(テキスト・Office・メール
+# など)を取り込むための parser(#286)。
 RAG_OPTIONAL_SERVICES = [
     "parser-unstructured",
 ]
-# systemd の unit の Environment（init_script.sh）と Settings の既定値が正本の key。RAG の .env に書くと、
+# systemd の unit の Environment（init_script.sh）と Settings
+# の既定値が正本の key。RAG の .env に書くと、
 # 配備が前提にする場所とずれるため、共通 .env にも書かない。
 RAG_UNIT_OWNED_ENV_KEYS = {
     "PLATFORM_LOCAL_STORAGE_DIR",
     "PLATFORM_MODEL_SETTINGS_FILE",
     "PLATFORM_OCI_CONFIG_FILE",
 }
-# 以前の入力（Docling は既定の解析エンジンのため常に配備する。#286。OCI Document Understanding の parser は
+# 以前の入力（Docling は既定の解析エンジンのため常に配備する。
+# #286。OCI Document Understanding の parser は
 # 削除した。#6263）。stack に残さない。
 REMOVED_RAG_INPUTS = (
     "rag_enable_parser_docling",
@@ -190,7 +213,8 @@ REMOVED_RAG_INPUTS = (
 # 製品ごとの backend/.env（製品接頭辞。#211）に必ず書く値。
 REQUIRED_BACKEND_ENV_LINES = {
     # RAG の backend/.env は python-dotenv が読む。入力由来の値は single quote で囲む。
-    # 既定の解析エンジンは Docling。サービス管理画面は sudoers で許可した unit の systemctl だけを実行する（#286）。
+    # 既定の解析エンジンは Docling。サービス管理画面は sudoers
+    # で許可した unit の systemctl だけを実行する（#286）。
     "rag": [
         "RAG_AUDIT_CONTEXT_HASH_SALT=\n",
         "RAG_PARSER_ADAPTER_BACKEND=docling\n",
@@ -202,7 +226,7 @@ REQUIRED_BACKEND_ENV_LINES = {
     "nl2sql": [
         "NL2SQL_ORACLE_DEEPSEC_ENABLED=${var.nl2sql_oracle_deepsec_enabled}\n",
         "NL2SQL_ORACLE_DEEPSEC_DATA_USER=DEEPSEC_DATA_USER\n",
-        'NL2SQL_ORACLE_DEEPSEC_DATA_USER_PASSWORD=${var.nl2sql_oracle_deepsec_enabled ? '
+        "NL2SQL_ORACLE_DEEPSEC_DATA_USER_PASSWORD=${var.nl2sql_oracle_deepsec_enabled ? "
         'var.nl2sql_oracle_deepsec_data_user_password : ""}\n',
         "NL2SQL_SELECT_AI_CREDENTIAL_NAME=NL2SQL_OCI_CRED\n",
     ],
@@ -212,14 +236,16 @@ REQUIRED_BACKEND_ENV_LINES = {
         # RAG / NL2SQL の MCP は、同じ Compute の backend（127.0.0.1）を直接呼ぶ（#233 / #1316）。
         'AGENT_EXTERNAL_RAG_MCP_URL=${local.product_mcp_urls["rag"]}\n',
         'AGENT_EXTERNAL_NL2SQL_MCP_URL=${local.product_mcp_urls["nl2sql"]}\n',
-        # 画面（ブラウザ）から RAG の図の根拠を開く起点（#1311）。1 台の Compute では同じ origin の /rag（#1316）。
+        # 画面（ブラウザ）から RAG の図の根拠を開く起点（#1311）。
+        # 1 台の Compute では同じ origin の /rag（#1316）。
         'AGENT_EXTERNAL_RAG_PUBLIC_URL=${local.product_browser_urls["rag"]}\n',
     ],
 }
 # 全製品の Compute に置く共通 .env（platform/.env、PLATFORM_*。#211）に必ず書く値。
 # python-dotenv の展開を避けるため、DB の入力由来の値は single quote で囲む。
 REQUIRED_PLATFORM_ENV_LINES = [
-    # 時間帯（#3255）: Terraform の timezone を共通の設定へ書く（suite-init.sh が OS の時間帯にも使う）。
+    # 時間帯（#3255）: Terraform の timezone
+    # を共通の設定へ書く（suite-init.sh が OS の時間帯にも使う）。
     "PLATFORM_TIMEZONE=${var.timezone}\n",
     "PLATFORM_OCI_COMPARTMENT_ID=${var.compartment_ocid}\n",
     "PLATFORM_ORACLE_USER='${local.effective_oracle_user}'\n",
@@ -235,7 +261,8 @@ REQUIRED_PLATFORM_ENV_LINES = [
     "PLATFORM_ADMIN_LOGIN_USER_PASSWORD=${var.app_admin_login_user_password}\n",
     # 3製品で同じサービス間 token の署名鍵（#233）。stack が1つ生成して全 Compute に配る。
     "PLATFORM_SERVICE_TOKEN_SECRET=${random_password.service_token_secret.result}\n",
-    # 1 台の Compute では platform/.env は 1 つ。ログインの Cookie は HTTPS が on なら Secure（#1316）。
+    # 1 台の Compute では platform/.env は 1 つ。ログインの
+    # Cookie は HTTPS が on なら Secure（#1316）。
     "PLATFORM_AUTH_COOKIE_SECURE=${var.https_enabled}\n",
     "PLATFORM_ENVIRONMENT=${var.platform_environment}\n",
     "PLATFORM_AUTH_MODE=authenticated\n",
@@ -244,9 +271,17 @@ REQUIRED_PLATFORM_ENV_LINES = [
     "PLATFORM_AUTH_CSRF_COOKIE_NAME=pr_csrf\n",
 ]
 PRODUCT_ENV_PREFIXES = {"rag": "RAG_", "nl2sql": "NL2SQL_", "agent": "AGENT_"}
-# 共通の属性名の正本（pr_backend_core.config.env.PLATFORM_SETTING_FIELDS）。stdlib だけで読むため AST で取り出す。
+# 共通の属性名の正本（pr_backend_core.config.env.PLATFORM_SETTING_FIELDS）。
+# stdlib だけで読むため AST で取り出す。
 PLATFORM_ENV_MODULE = (
-    REPO_ROOT / "platform" / "packages" / "backend_core" / "src" / "pr_backend_core" / "config" / "env.py"
+    REPO_ROOT
+    / "platform"
+    / "packages"
+    / "backend_core"
+    / "src"
+    / "pr_backend_core"
+    / "config"
+    / "env.py"
 )
 SETTINGS_FILES = {
     "rag": REPO_ROOT / "rag" / "backend" / "app" / "config.py",
@@ -255,7 +290,8 @@ SETTINGS_FILES = {
 }
 # pr_backend_core.BaseServiceSettings の共通 field（各製品の Settings には書かれていない）。
 BASE_SETTINGS_FIELDS = {"app_version", "log_level", "environment", "cors_origins"}
-# 3 製品の Settings が pr_backend_core.config の mixin から受け継ぐ共通の属性（時間帯の TimezoneSettings。#3255）。
+# 3 製品の Settings が pr_backend_core.config の mixin
+# から受け継ぐ共通の属性（時間帯の TimezoneSettings。#3255）。
 MIXIN_SETTINGS_FIELDS = {
     "timezone",
     "auth_mode",
@@ -264,16 +300,25 @@ MIXIN_SETTINGS_FIELDS = {
     "guardrails_output_enabled",
 }
 
-# 1 台の Compute の配備（platform/deploy/suite-init.sh が呼ぶ。#1316。製品は単独では配備しない）の契約。
-# 製品の init_script.sh は Nginx の site を書かず、/<製品>/ を base に frontend を build し、backend/.env は製品ごとの元から作る。
+# 1 台の Compute の配備（platform/deploy/suite-init.sh が呼ぶ。
+# #1316。製品は単独では配備しない）の契約。
+# 製品の init_script.sh は Nginx の site を書かず、/<製品>/ を base に
+# frontend を build し、backend/.env は製品ごとの元から作る。
 SUITE_INIT_CONTRACT = [
     "FRONTEND_BASE_PATH='${FRONTEND_BASE_PATH}' npm run build",
     'BACKEND_ENV_SOURCE="${BACKEND_ENV_SOURCE:-',
     '"${BACKEND_ENV_SOURCE}"',
     'if [ "${PR_SUITE_SKIP_PLATFORM_UI_BUILD}" = "true" ]; then',
 ]
-# 単独の配備（製品ごとの Nginx の site）は持たない。Nginx の location は platform/deploy/suite-nginx.sh の 1 か所だけ。
-REMOVED_STANDALONE_DEPLOY = ("configure_nginx", "PR_SUITE_MODE", "sites-available", "proxy_pass", "APPLICATION_PORT")
+# 単独の配備（製品ごとの Nginx の site）は持たない。Nginx の location
+# は platform/deploy/suite-nginx.sh の 1 か所だけ。
+REMOVED_STANDALONE_DEPLOY = (
+    "configure_nginx",
+    "PR_SUITE_MODE",
+    "sites-available",
+    "proxy_pass",
+    "APPLICATION_PORT",
+)
 
 # 各製品の init_script.sh が守る配備の契約。
 INIT_SCRIPT_CONTRACTS = {
@@ -281,9 +326,12 @@ INIT_SCRIPT_CONTRACTS = {
         'WALLET_DIR="${APP_ROOT}/wallet"',
         'BACKEND_HOST="127.0.0.1"',
         'BACKEND_PORT="8000"',
-        # 必ず配備する parser と前処理 Word→JSONL（stack の RAG_BASE_SERVICES にもある）。以前の stack の一覧に
+        # 必ず配備する parser と前処理 Word→JSONL（stack の
+        # RAG_BASE_SERVICES にもある）。以前の stack の一覧に
         # 無くても足す（#2042・#2457）。
-        "REQUIRED_RAG_SERVICES=(parser-docling parser-structured-records-jsonl parser-xml-tree-json preprocess-csv-to-jsonl preprocess-excel-to-jsonl preprocess-word-to-jsonl)",
+        "REQUIRED_RAG_SERVICES=(parser-docling parser-structured-records-jsonl "
+        "parser-xml-tree-json preprocess-csv-to-jsonl "
+        "preprocess-excel-to-jsonl preprocess-word-to-jsonl)",
         'source "${INIT_SCRIPT_DIR}/scripts/rag-systemd.sh"',
         'find "${WALLET_DIR}" -type f -exec chmod 0600 {} \\;',
         "python -m app.rag.system_schema_cli initialize",
@@ -428,14 +476,19 @@ def _heredoc(locals_source: str, name: str) -> str:
 def _settings_fields(product: str) -> set[str]:
     source = SETTINGS_FILES[product].read_text(encoding="utf-8")
     body = source.split("\nclass Settings(", 1)[1]
-    return set(re.findall(r"(?m)^    ([a-z][a-z0-9_]*): ", body)) | BASE_SETTINGS_FIELDS | MIXIN_SETTINGS_FIELDS
+    return (
+        set(re.findall(r"(?m)^    ([a-z][a-z0-9_]*): ", body))
+        | BASE_SETTINGS_FIELDS
+        | MIXIN_SETTINGS_FIELDS
+    )
 
 
 def _platform_setting_fields() -> frozenset[str]:
     tree = ast.parse(PLATFORM_ENV_MODULE.read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "PLATFORM_SETTING_FIELDS" for target in node.targets
+            isinstance(target, ast.Name) and target.id == "PLATFORM_SETTING_FIELDS"
+            for target in node.targets
         ):
             return frozenset(ast.literal_eval(node.value.args[0]))  # type: ignore[attr-defined]
     raise AssertionError("PLATFORM_SETTING_FIELDS not found in pr_backend_core/config/env.py")
@@ -493,7 +546,8 @@ def _verify_stack_description(schema: str) -> None:
     length = len(match.group(1))
     if length > STACK_DESCRIPTION_MAX_CHARS:
         raise AssertionError(
-            f"stackDescription が {length} 文字で、OCI の上限 {STACK_DESCRIPTION_MAX_CHARS} 文字を超えています。"
+            f"stackDescription が {length} 文字で、OCI の上限 "
+            f"{STACK_DESCRIPTION_MAX_CHARS} 文字を超えています。"
         )
 
 
@@ -507,16 +561,31 @@ def _verify_schema(schema: str, variables: str) -> None:
     terraform_names = set(re.findall(r'(?m)^variable "([a-z0-9_]+)" \{', variables))
     schema_names = set(re.findall(r"(?m)^  ([a-z0-9_]+):\n", _schema_section(schema, "variables")))
     if terraform_names - schema_names:
-        raise AssertionError(f"Terraform variables missing from schema: {sorted(terraform_names - schema_names)}")
+        raise AssertionError(
+            f"Terraform variables missing from schema: {sorted(terraform_names - schema_names)}"
+        )
     if schema_names - terraform_names:
-        raise AssertionError(f"schema variables missing from Terraform: {sorted(schema_names - terraform_names)}")
+        raise AssertionError(
+            f"schema variables missing from Terraform: {sorted(schema_names - terraform_names)}"
+        )
 
     region_schema = _schema_variable(schema, "region")
-    _require_all(region_schema, ["type: enum", "visible: true", 'default: "ap-osaka-1"'], context="region selector")
-    if re.findall(r'^      - "([^"]+)"$', region_schema, re.MULTILINE) != ["ap-tokyo-1", "ap-osaka-1", "us-chicago-1"]:
+    _require_all(
+        region_schema,
+        ["type: enum", "visible: true", 'default: "ap-osaka-1"'],
+        context="region selector",
+    )
+    if re.findall(r'^      - "([^"]+)"$', region_schema, re.MULTILINE) != [
+        "ap-tokyo-1",
+        "ap-osaka-1",
+        "us-chicago-1",
+    ]:
         raise AssertionError("region selector must offer Tokyo, Osaka and Chicago in order")
     groups = _schema_groups(schema)
-    if next(iter(groups)) != "配備先" or groups["配備先"] != ("true", ["region", "compartment_ocid"]):
+    if next(iter(groups)) != "配備先" or groups["配備先"] != (
+        "true",
+        ["region", "compartment_ocid"],
+    ):
         raise AssertionError("region must be the first deployment field")
     grouped = [name for _, members in groups.values() for name in members]
     duplicated = sorted({name for name in grouped if grouped.count(name) > 1})
@@ -532,7 +601,10 @@ def _verify_schema(schema: str, variables: str) -> None:
     _require_all("\n".join(hidden), HIDDEN_VARIABLES, context="hidden Resource Manager variables")
     for name in HIDDEN_VARIABLES:
         _require_all(_schema_variable(schema, name), ["visible: false"], context=f"{name} schema")
-    for name, default in {"application_git_url": APPLICATION_GIT_URL, "application_git_ref": "main"}.items():
+    for name, default in {
+        "application_git_url": APPLICATION_GIT_URL,
+        "application_git_ref": "main",
+    }.items():
         _require_all(
             _schema_variable(schema, name),
             ["required: true", f'default: "{default}"'],
@@ -561,7 +633,8 @@ def _verify_schema(schema: str, variables: str) -> None:
             ["type        = bool", "default     = true"],
             context=f"deploy_{product} Terraform default",
         )
-    # 主 Compute を作るか（#6430）。既定は作る。オフでは主 Compute と 3 製品の入力をフォームから消す。
+    # 主 Compute を作るか（#6430）。既定は作る。オフでは主
+    # Compute と 3 製品の入力をフォームから消す。
     suite_visible, suite = groups.get("Production Ready Suite", ("", []))
     if suite_visible != "true" or suite[:1] != ["deploy_suite"]:
         raise AssertionError("the Production Ready Suite group must start with deploy_suite")
@@ -575,27 +648,46 @@ def _verify_schema(schema: str, variables: str) -> None:
         ["type        = bool", "default     = true"],
         context="deploy_suite Terraform default",
     )
-    for title in ("主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "MCP の入口の API Gateway"):
+    for title in (
+        "主 Compute の構成",
+        "主 Compute のネットワーク",
+        "HTTPS",
+        "MCP の入口の API Gateway",
+    ):
         if groups.get(title, ("", []))[0] != "deploy_suite":
-            raise AssertionError(f"{title} group must be visible only when deploy_suite is selected")
+            raise AssertionError(
+                f"{title} group must be visible only when deploy_suite is selected"
+            )
     for title, product in PRODUCT_GROUPS.items():
         visible, members = groups.get(title, ("", []))
         if visible != f"and:\n        - deploy_suite\n        - deploy_{product}":
-            raise AssertionError(f"{title} group must be visible only when deploy_suite and deploy_{product} are selected")
+            raise AssertionError(
+                f"{title} group must be visible only when deploy_suite "
+                f"and deploy_{product} are selected"
+            )
         foreign = [name for name in members if not name.startswith(f"{product}_")]
         if foreign:
             raise AssertionError(f"{title} group must hold only {product}_* variables: {foreign}")
-    admin_group_visible = "or:\n" + "".join(f"        - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS)
+    admin_group_visible = "or:\n" + "".join(
+        f"        - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS
+    )
     admin_group_visible_with_suite = "and:\n        - deploy_suite\n        - or:\n" + "".join(
         f"            - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS
     )
     visible, members = groups.get("アプリケーション管理者", ("", []))
     if visible + "\n" != admin_group_visible_with_suite or members != [ADMIN_PASSWORD_VARIABLE]:
-        raise AssertionError("the administrator group must hold only the shared admin password for every product")
+        raise AssertionError(
+            "the administrator group must hold only the shared admin password for every product"
+        )
     _require_all(
         _schema_variable(schema, ADMIN_PASSWORD_VARIABLE),
-        ["type: password", "required: false", "visible:\n      " + admin_group_visible,
-         "confirmation: true", "pattern: '^$|"],
+        [
+            "type: password",
+            "required: false",
+            "visible:\n      " + admin_group_visible,
+            "confirmation: true",
+            "pattern: '^$|",
+        ],
         context=f"{ADMIN_PASSWORD_VARIABLE} schema",
     )
     _require_all(
@@ -619,22 +711,43 @@ def _verify_schema(schema: str, variables: str) -> None:
         raise AssertionError(f"shared Compute group must hold only shared inputs: {compute}")
 
     expected_groups = [
-        "配備先", "Autonomous AI Database", "ADB のネットワーク",
-        # 3 製品の配備（#6434）: チェックボックスと、オンのときだけ出す入力をひとまとまりに並べる。Compute（構成・
+        "配備先",
+        "Autonomous AI Database",
+        "ADB のネットワーク",
+        # 3 製品の配備（#6434）: チェックボックスと、
+        # オンのときだけ出す入力をひとまとまりに並べる。Compute（構成・
         # ネットワーク・HTTPS）が先、アプリ（DB ユーザー・管理者・Deep Data Security）が後。
-        "Production Ready Suite", "主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "アプリ用の DB ユーザー", "アプリケーション管理者",
-        "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle AI Database Private Agent Factory", "PAF の構成", "PAF のネットワーク",
+        "Production Ready Suite",
+        "主 Compute の構成",
+        "主 Compute のネットワーク",
+        "HTTPS",
+        "アプリ用の DB ユーザー",
+        "アプリケーション管理者",
+        "NL2SQL Deep Data Security",
+        "AI Data Platform",
+        "MCP の入口の API Gateway",
+        "Oracle AI Database Private Agent Factory",
+        "PAF の構成",
+        "PAF のネットワーク",
         "Oracle Analytics Cloud",
         # bastion は任意の補助なので最後（#6434）。
-        "Bastion", "bastion の構成", "bastion のネットワークと接続",
-        "配備する製品", "Hidden",
+        "Bastion",
+        "bastion の構成",
+        "bastion のネットワークと接続",
+        "配備する製品",
+        "Hidden",
     ]
     if list(groups) != expected_groups:
-        raise AssertionError(f"Resource Manager groups must follow the deployment flow: {list(groups)}")
+        raise AssertionError(
+            f"Resource Manager groups must follow the deployment flow: {list(groups)}"
+        )
     if compute[-1:] != ["ssh_authorized_keys"] or groups["主 Compute のネットワーク"] != (
-        "deploy_suite", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]
+        "deploy_suite",
+        ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"],
     ):
-        raise AssertionError("Main Compute network and SSH inputs must be grouped in dependency order")
+        raise AssertionError(
+            "Main Compute network and SSH inputs must be grouped in dependency order"
+        )
     _require_all(
         _schema_variable(schema, "adb_compartment_ocid"),
         ["required: true", 'title: "ADBのコンパートメント"', "default: compartment_ocid"],
@@ -657,7 +770,12 @@ def _verify_schema(schema: str, variables: str) -> None:
     )
     _require_all(
         _schema_variable(schema, "adb_network_access_type"),
-        [f'- "{EVERYWHERE_ACCESS}"', f'- "{ALLOWED_ACCESS}"', f'- "{PRIVATE_ACCESS}"', f'default: "{PRIVATE_ACCESS}"'],
+        [
+            f'- "{EVERYWHERE_ACCESS}"',
+            f'- "{ALLOWED_ACCESS}"',
+            f'- "{PRIVATE_ACCESS}"',
+            f'default: "{PRIVATE_ACCESS}"',
+        ],
         context="adb_network_access_type schema",
     )
     for name in (
@@ -666,10 +784,15 @@ def _verify_schema(schema: str, variables: str) -> None:
         "adb_acl_vcn_compartment_id",
         "adb_acl_subnet_compartment_id",
     ):
-        _require_all(_schema_variable(schema, name), ["default: compartment_ocid"], context=f"{name} schema")
+        _require_all(
+            _schema_variable(schema, name), ["default: compartment_ocid"], context=f"{name} schema"
+        )
     _require_all(
         _schema_variable(schema, "adb_subnet_id"),
-        ["compartmentId: ${adb_private_endpoint_subnet_compartment_id}", "vcnId: ${adb_private_endpoint_vcn_id}"],
+        [
+            "compartmentId: ${adb_private_endpoint_subnet_compartment_id}",
+            "vcnId: ${adb_private_endpoint_vcn_id}",
+        ],
         context="private endpoint subnet dependencies",
     )
     _require_all(
@@ -698,22 +821,37 @@ def _verify_schema(schema: str, variables: str) -> None:
     )
     _require_all(
         _schema_variable(schema, "ssh_authorized_keys"),
-        ["type: oci:core:ssh:publickey", "required: true", "visible: true", 'title: "SSHキーの追加"'],
+        [
+            "type: oci:core:ssh:publickey",
+            "required: true",
+            "visible: true",
+            'title: "SSHキーの追加"',
+        ],
         context="SSH public key schema",
     )
     # 対応する各リージョンの Compute image を選べるようにする。
     image_regions = set(
-        re.findall(r"ocid1\.image\.oc1\.([a-z0-9-]+)\.", _schema_variable(schema, "instance_image_source_id"))
+        re.findall(
+            r"ocid1\.image\.oc1\.([a-z0-9-]+)\.",
+            _schema_variable(schema, "instance_image_source_id"),
+        )
     )
     if image_regions != set(SUPPORTED_REGIONS):
         raise AssertionError(
-            f"Resource Manager Compute image regions must be {sorted(SUPPORTED_REGIONS)}: {sorted(image_regions)}"
+            "Resource Manager Compute image regions must be "
+            f"{sorted(SUPPORTED_REGIONS)}: {sorted(image_regions)}"
         )
 
     # HTTPS（#1316）: on / off だけを入力にし、既定は on。port と証明書の発行者は入力にしない。
     https_visible, https_members = groups.get("HTTPS", ("", []))
-    if https_visible != "deploy_suite" or https_members != ["https_enabled", "https_port", "http_port"]:
-        raise AssertionError(f"the HTTPS group must hold https_enabled and the ports: {https_members}")
+    if https_visible != "deploy_suite" or https_members != [
+        "https_enabled",
+        "https_port",
+        "http_port",
+    ]:
+        raise AssertionError(
+            f"the HTTPS group must hold https_enabled and the ports: {https_members}"
+        )
     _require_all(
         _schema_variable(schema, "https_enabled"),
         ["type: boolean", "required: true", "visible: true", "default: true", "443"],
@@ -729,14 +867,21 @@ def _verify_schema(schema: str, variables: str) -> None:
         "instance_flex_shape_memory": "32",
         "instance_boot_volume_size": "200",
     }.items():
-        _require_all(_schema_variable(schema, name), [f"default: {default}"], context=f"{name} schema default")
         _require_all(
-            _terraform_variable(variables, name), [f"default     = {default}"], context=f"{name} Terraform default"
+            _schema_variable(schema, name),
+            [f"default: {default}"],
+            context=f"{name} schema default",
+        )
+        _require_all(
+            _terraform_variable(variables, name),
+            [f"default     = {default}"],
+            context=f"{name} Terraform default",
         )
     stack_inputs = " ".join(sorted(set(re.findall(r'(?m)^variable "([a-z0-9_]+)" \{', variables))))
     if re.search(r"(?:^| )(?:tls|ssl|cert|certificate|ca)_", stack_inputs):
         raise AssertionError("the certificate subject / validity must not be stack inputs")
-    # 公開の port は変数（#1316）。HTTPS が on なら https_port、off なら http_port をフォームに出す。
+    # 公開の port は変数（#1316）。HTTPS が on なら https_port、
+    # off なら http_port をフォームに出す。
     for name, default, visible in (
         ("https_port", "443", "visible: https_enabled"),
         ("http_port", "80", "visible:\n      not:\n        - https_enabled"),
@@ -756,7 +901,9 @@ def _verify_schema(schema: str, variables: str) -> None:
     for product in PRODUCTS:
         block = re.search(rf"(?ms)^  {product}_application_url:\n.*?(?=^  [a-z]|\Z)", outputs)
         if block is None or f"visible: deploy_{product}" not in block.group(0):
-            raise AssertionError(f"{product}_application_url output must be shown only for deploy_{product}")
+            raise AssertionError(
+                f"{product}_application_url output must be shown only for deploy_{product}"
+            )
     block = re.search(r"(?ms)^  ca_certificate_url:\n.*?(?=^  [a-z]|\Z)", outputs)
     if block is None or "visible: https_enabled" not in block.group(0):
         raise AssertionError("ca_certificate_url output must be shown only when https_enabled")
@@ -765,40 +912,70 @@ def _verify_schema(schema: str, variables: str) -> None:
             raise AssertionError(f"output {name} is missing from the schema")
 
 
-def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str, outputs: str) -> None:
+def _verify_terraform(
+    variables: str, adb: str, compute: str, locals_source: str, outputs: str
+) -> None:
     _require_all(
         _terraform_variable(variables, "adb_workload"),
         ['default     = "DW"', 'contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)'],
         context="adb_workload",
     )
-    _require_all(_terraform_variable(variables, "adb_db_version"), ['default     = "26ai"'], context="adb_db_version")
-    # Wallet は plan の時点で決まる形で小さくする（作業ディレクトリのファイルを経由しない）。経由すると、入力を
+    _require_all(
+        _terraform_variable(variables, "adb_db_version"),
+        ['default     = "26ai"'],
+        context="adb_db_version",
+    )
+    # Wallet は plan の時点で決まる形で小さくする（作業ディレクトリのファイルを経由しない）。
+    # 経由すると、入力を
     # 変えなくても apply のたびに Compute が作り直される（#5945）。
     wallet_files = re.search(r'(?ms)^data "external" "wallet_files" \{.*?^\}', adb)
     if wallet_files is None or "depends_on" in wallet_files.group(0):
-        raise AssertionError("data.external.wallet_files must not be deferred to apply with depends_on")
+        raise AssertionError(
+            "data.external.wallet_files must not be deferred to apply with depends_on"
+        )
     _require_all(
         re.sub(r"[ \t]+", " ", wallet_files.group(0)),
-        ["wallet_base64 = oci_database_autonomous_database_wallet.generated_autonomous_database_wallet.content"],
+        [
+            "wallet_base64 = "
+            "oci_database_autonomous_database_wallet.generated_autonomous_database_wallet.content"
+        ],
         context="data.external.wallet_files",
     )
     if "local_file" in adb:
-        raise AssertionError("the wallet must not go through a file in the stack directory (local_file)")
+        raise AssertionError(
+            "the wallet must not go through a file in the stack directory (local_file)"
+        )
     _require_all(
         _terraform_variable(variables, "region"),
-        ["contains([" + ", ".join(f'"{region}"' for region in SUPPORTED_REGIONS) + "], var.region)"],
+        [
+            "contains(["
+            + ", ".join(f'"{region}"' for region in SUPPORTED_REGIONS)
+            + "], var.region)"
+        ],
         context="region validation",
     )
     # #6437: region の既定を置くと、値の無い job が黙って別のリージョンを向く。
     if re.search(r"^\s*default\s*=", _terraform_variable(variables, "region"), re.MULTILINE):
-        raise AssertionError("variable region must not have a default (the form's default lives in schema.yaml)")
+        raise AssertionError(
+            "variable region must not have a default (the form's default lives in schema.yaml)"
+        )
     for name in SECRET_VARIABLES:
-        _require_all(_terraform_variable(variables, name), ["sensitive   = true"], context=f"{name} sensitive flag")
-    # DB の接続情報は全製品の backend/.env に入り、RAG の env_file は single quote で囲むため、全製品で single quote を許さない。
-    for name in ("adb_password", "existing_oracle_password", "existing_oracle_user", "existing_oracle_dsn"):
         _require_all(
             _terraform_variable(variables, name),
-            [f"!can(regex(\"[\\r\\n']\", var.{name}))"],
+            ["sensitive   = true"],
+            context=f"{name} sensitive flag",
+        )
+    # DB の接続情報は全製品の backend/.env に入り、RAG の env_file は single
+    # quote で囲むため、全製品で single quote を許さない。
+    for name in (
+        "adb_password",
+        "existing_oracle_password",
+        "existing_oracle_user",
+        "existing_oracle_dsn",
+    ):
+        _require_all(
+            _terraform_variable(variables, name),
+            [f'!can(regex("[\\r\\n\']", var.{name}))'],
             context=f"{name} single quote validation",
         )
 
@@ -808,31 +985,47 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             f'var.adb_network_access_type == "{PRIVATE_ACCESS}"',
             f'var.adb_network_access_type == "{ALLOWED_ACCESS}"',
             f'var.adb_network_access_type == "{EVERYWHERE_ACCESS}"',
-            "subnet_id                                      = local.adb_private_endpoint_enabled ? var.adb_subnet_id : null",
+            "subnet_id                                      = "
+            "local.adb_private_endpoint_enabled ? var.adb_subnet_id : null",
             "whitelisted_ips                                = local.adb_whitelisted_ips",
-            # プライベート・エンドポイントの ADB の公開アクセスの ACL（#6488）。空なら null（公開アクセスなし）。
+            # プライベート・エンドポイントの ADB の公開アクセスの
+            # ACL（#6488）。空なら null（公開アクセスなし）。
             "adb_private_endpoint_public_access_entries = local.adb_private_endpoint_enabled ? [",
-            "length(local.adb_private_endpoint_public_access_entries) > 0 ? local.adb_private_endpoint_public_access_entries",
+            "length(local.adb_private_endpoint_public_access_entries) > 0 ? "
+            "local.adb_private_endpoint_public_access_entries",
             "compartment_id                                 = var.adb_compartment_ocid",
             'try(trimspace(self.id) != "", false)',
             'try(trimspace(self.compartment_id) != "", false)',
             'try(trimspace(self.db_name) != "", false)',
-            'try(trimspace(self.compartment_id), "") == "" ? true : self.compartment_id == trimspace(var.adb_compartment_ocid)',
+            'try(trimspace(self.compartment_id), "") == "" ? true : self.compartment_id '
+            "== trimspace(var.adb_compartment_ocid)",
             'resource "oci_database_autonomous_database_wallet"',
             # ADB の入力と製品の選択は、常に1つ作る Wallet の precondition で1回だけ検証する。
             "condition     = !var.deploy_suite || length(local.selected_products) > 0",
             "プライベート・エンドポイントを作成する場合は、サブネットを選択してください。",
             "data.oci_core_subnet.adb_private_endpoint_subnet[0].vcn_id",
-            "existing_adb_ocid, existing_oracle_user, and existing_oracle_password must be configured",
+            "existing_adb_ocid, existing_oracle_user, and "
+            "existing_oracle_password must be configured",
         ],
         context="ADB and product selection",
     )
     if "is_access_control_enabled" in adb:
-        raise AssertionError("serverless Autonomous AI Database must not configure is_access_control_enabled")
-    # Wallet のパスワードは接続のユーザーのパスワード（アプリ用の DB ユーザーなら ADMIN のパスワードにしない。#1668）。
-    # 主 Compute を作らないとき（#6430）だけ、platform/.env に書かないので ADMIN のパスワードにする。
-    if not re.search(r"effective_oracle_wallet_password\s*=\s*var\.deploy_suite \? local\.effective_oracle_password : ", adb):
-        raise AssertionError("wallet password must reuse the connection password (never the ADMIN password of the app user mode)")
+        raise AssertionError(
+            "serverless Autonomous AI Database must not configure is_access_control_enabled"
+        )
+    # Wallet のパスワードは接続のユーザーのパスワード（アプリ用の DB
+    # ユーザーなら ADMIN のパスワードにしない。#1668）。
+    # 主 Compute を作らないとき（#6430）だけ、platform/.env
+    # に書かないので ADMIN のパスワードにする。
+    if not re.search(
+        r"effective_oracle_wallet_password\s*=\s*var\.deploy_suite "
+        r"\? local\.effective_oracle_password : ",
+        adb,
+    ):
+        raise AssertionError(
+            "wallet password must reuse the connection password (never "
+            "the ADMIN password of the app user mode)"
+        )
     if len(re.findall(r'(?m)^resource "oci_database_autonomous_database" ', adb)) != 1:
         raise AssertionError("the stack must create at most one Autonomous AI Database")
 
@@ -841,7 +1034,8 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         [
             # 選んだ製品はすべて 1 台の Compute に入れる（#1316）。
             'resource "oci_core_instance" "suite" {',
-            # deploy_suite=false では作らない。count を足す前の stack の Compute を作り直さない（#6430）。
+            # deploy_suite=false では作らない。count を足す前の
+            # stack の Compute を作り直さない（#6430）。
             "count = var.deploy_suite ? 1 : 0",
             "from = oci_core_instance.suite\n  to   = oci_core_instance.suite[0]",
             "compartment_id      = var.compartment_ocid",
@@ -851,7 +1045,8 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             "ocpus                     = var.instance_flex_shape_ocpus",
             "boot_volume_size_in_gbs = var.instance_boot_volume_size",
             'trimspace(var.app_admin_login_user_password) != ""',
-            # 公開の port に SSH・よく使われる service・Compute の中で使う port を使わせない（#1316）。
+            # 公開の port に SSH・よく使われる service・Compute
+            # の中で使う port を使わせない（#1316）。
             "condition     = length(local.public_ports_reserved) == 0",
             'var.platform_environment == "local" || var.https_enabled',
             "!var.deploy_nl2sql || !var.nl2sql_oracle_deepsec_enabled",
@@ -863,12 +1058,20 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
     )
     # 通信は subnet の security list（stack の外）で許可する。stack は NSG を作らない（#259）。
     if "oci_core_network_security_group" in compute or "nsg_ids" in compute:
-        raise AssertionError("The stack must not create NSGs; allow 443 / 80 in the subnet security list")
+        raise AssertionError(
+            "The stack must not create NSGs; allow 443 / 80 in the subnet security list"
+        )
     instance_resources = re.findall(r'(?m)^resource "oci_core_instance" "([a-z_]+)"', compute)
     # count は deploy_suite の 0 / 1 だけ（#6430）。製品ごとに台数を増やさない。
     counts = re.findall(r"(?m)^\s*count\s*=.*$", compute)
-    if instance_resources != ["suite"] or "for_each" in compute or [c.strip() for c in counts] != ["count = var.deploy_suite ? 1 : 0"]:
-        raise AssertionError("every selected product must run on the single Compute instance oci_core_instance.suite")
+    if (
+        instance_resources != ["suite"]
+        or "for_each" in compute
+        or [c.strip() for c in counts] != ["count = var.deploy_suite ? 1 : 0"]
+    ):
+        raise AssertionError(
+            "every selected product must run on the single Compute instance oci_core_instance.suite"
+        )
 
     normalized = re.sub(r"[ \t]+", " ", locals_source)
     _require_all(
@@ -878,8 +1081,10 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             "rag = var.deploy_suite && var.deploy_rag",
             "nl2sql = var.deploy_suite && var.deploy_nl2sql",
             "agent = var.deploy_suite && var.deploy_agent",
-            'selected_products = [for product in ["rag", "nl2sql", "agent"] : product if local.product_enabled[product]]',
-            "backend_envs = { for product in local.selected_products : product => base64gzip(local.backend_envs[product]) }",
+            'selected_products = [for product in ["rag", "nl2sql", "agent"] '
+            ": product if local.product_enabled[product]]",
+            "backend_envs = { for product in local.selected_products : product "
+            "=> base64gzip(local.backend_envs[product]) }",
             "platform_env = base64gzip(local.platform_env)",
             'products = join(" ", local.selected_products)',
             "https_enabled = tostring(var.https_enabled)",
@@ -892,7 +1097,8 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             "application_git_url = var.application_git_url",
             # MCP は同じ Compute の backend を 127.0.0.1 で直接呼ぶ（Nginx を通さない）。
             f'rag = var.deploy_rag ? "http://127.0.0.1:{BACKEND_PORTS["rag"]}/api/mcp" : ""',
-            f'nl2sql = var.deploy_nl2sql ? "http://127.0.0.1:{BACKEND_PORTS["nl2sql"]}/api/mcp" : ""',
+            "nl2sql = var.deploy_nl2sql ? "
+            f'"http://127.0.0.1:{BACKEND_PORTS["nl2sql"]}/api/mcp" : ""',
             # 画面から RAG の図を開く起点は同じ origin の /rag（#1311 / #1316）。
             'rag = var.deploy_rag ? "/rag" : ""',
         ],
@@ -901,7 +1107,10 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
     for product in PRODUCTS:
         _require_all(
             outputs,
-            [f'output "{product}_application_url"', f'"${{local.application_base_url}}/{product}/"'],
+            [
+                f'output "{product}_application_url"',
+                f'"${{local.application_base_url}}/{product}/"',
+            ],
             context="outputs",
         )
     _require_all(
@@ -912,7 +1121,7 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             '"${local.application_base_url}/platform/ca.crt"',
             'output "ssh_to_instance"',
             # 既定でない port は URL に付ける（#1316）。
-            'public_port          = var.https_enabled ? var.https_port : var.http_port',
+            "public_port          = var.https_enabled ? var.https_port : var.http_port",
             'local.public_port == local.default_public_port ? "" : ":${local.public_port}"',
         ],
         context="outputs",
@@ -925,7 +1134,9 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         all_platform_names |= _settings_env_names(product)[1]
     unknown = sorted(key for key in _env_keys(platform_common) if key not in all_platform_names)
     if unknown:
-        raise AssertionError(f"platform/.env keys are not PLATFORM_ Settings names of any product: {unknown}")
+        raise AssertionError(
+            f"platform/.env keys are not PLATFORM_ Settings names of any product: {unknown}"
+        )
     if re.search(r"var\.(?:rag|nl2sql|agent)_", platform_common):
         raise AssertionError("the common platform/.env must not use product inputs")
 
@@ -936,14 +1147,18 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         keys = _env_keys(env)
         unknown = sorted(key for key in keys if key not in product_names)
         if unknown:
-            raise AssertionError(f"{product} backend/.env keys are not {product} Settings names: {unknown}")
+            raise AssertionError(
+                f"{product} backend/.env keys are not {product} Settings names: {unknown}"
+            )
         duplicated = sorted({key for key in keys if keys.count(key) > 1})
         if duplicated:
             raise AssertionError(f"{product} backend/.env keys are duplicated: {duplicated}")
         # 他製品の入力が紛れ込んでいないこと。
         foreign = re.findall(rf"var\.((?!{product}_)(?:rag|nl2sql|agent)_[a-z0-9_]+)", env)
         if foreign:
-            raise AssertionError(f"{product} .env uses another product's inputs: {sorted(set(foreign))}")
+            raise AssertionError(
+                f"{product} .env uses another product's inputs: {sorted(set(foreign))}"
+            )
 
     platform_keys = _env_keys(platform_common)
     duplicated = sorted({key for key in platform_keys if platform_keys.count(key) > 1})
@@ -951,15 +1166,19 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         raise AssertionError(f"platform/.env keys are duplicated: {duplicated}")
     for line in platform_common.splitlines():
         key, _, value = line.partition("=")
-        if re.search(r"\$\{local\.effective_oracle_(user|password|dsn|wallet)", value):
-            if not (value.startswith("'") and value.endswith("'")):
-                raise AssertionError(f"platform/.env value must be single-quoted: {key}")
+        if re.search(r"\$\{local\.effective_oracle_(user|password|dsn|wallet)", value) and not (
+            value.startswith("'") and value.endswith("'")
+        ):
+            raise AssertionError(f"platform/.env value must be single-quoted: {key}")
 
     rag_env = _heredoc(locals_source, "rag_backend_env")
     rag_keys = _env_keys(rag_env) + _env_keys(platform_common)
     unit_owned = sorted(set(rag_keys) & RAG_UNIT_OWNED_ENV_KEYS)
     if unit_owned:
-        raise AssertionError(f"RAG .env must not set keys owned by the systemd units / Settings defaults: {unit_owned}")
+        raise AssertionError(
+            "RAG .env must not set keys owned by the systemd "
+            f"units / Settings defaults: {unit_owned}"
+        )
     # RAG の backend/.env は python-dotenv が読む。入力値を書くなら single quote で囲む。
     for line in rag_env.splitlines():
         key, _, value = line.partition("=")
@@ -1018,7 +1237,9 @@ def _verify_rag_services(locals_source: str) -> None:
     for name in listed:
         directory = REPO_ROOT / "rag" / defined[name]
         if not (directory / "uv.lock").is_file():
-            raise AssertionError(f"RAG service {name} has no uv.lock for `uv sync --locked`: {directory}")
+            raise AssertionError(
+                f"RAG service {name} has no uv.lock for `uv sync --locked`: {directory}"
+            )
 
 
 def _verify_bootstrap(bootstrap: str) -> None:
@@ -1027,7 +1248,8 @@ def _verify_bootstrap(bootstrap: str) -> None:
         [
             'APP_ROOT="/u01/aipoc"',
             'SUITE_REPO_DIR="$${APP_ROOT}/no.1-production-ready-suite"',
-            'clone_or_update_repo "${application_git_url}" "${application_git_ref}" "$${SUITE_REPO_DIR}"',
+            'clone_or_update_repo "${application_git_url}" '
+            '"${application_git_ref}" "$${SUITE_REPO_DIR}"',
             # 1 台の Compute の配備は platform/deploy/suite-init.sh が行う（#1316）。
             'local init_script="$${SUITE_REPO_DIR}/platform/deploy/suite-init.sh"',
             'bash "$${init_script}"',
@@ -1042,10 +1264,12 @@ def _verify_bootstrap(bootstrap: str) -> None:
             'path: "/u01/aipoc/props/assign_public_ip.txt"',
             'path: "/u01/aipoc/props/http_port.txt"',
             'path: "/u01/aipoc/props/https_port.txt"',
-            # OS の時間帯（#3255。cloud-init の timezone。suite-init.sh も PLATFORM_TIMEZONE で合わせ直す）。
+            # OS の時間帯（#3255。cloud-init の timezone。
+            # suite-init.sh も PLATFORM_TIMEZONE で合わせ直す）。
             'timezone: "${timezone}"',
             "- openssl",
-            # 運用の道具（#1566）: 最新のコードの取得（platform/deploy/suite-pull.sh）と、長い作業を切れない端末で。
+            # 運用の道具（#1566）: 最新のコードの取得（platform/deploy/suite-pull.sh）
+            # と、長い作業を切れない端末で。
             "- git",
             "run_with_retries 5 dnf -y install ca-certificates git",
             "command -v git >/dev/null 2>&1 && rpm -q ca-certificates >/dev/null 2>&1",
@@ -1060,7 +1284,8 @@ def _verify_bootstrap(bootstrap: str) -> None:
         "/u01/aipoc/props/wallet.zip",
     ):
         if not re.search(
-            rf'(?ms)path: "{re.escape(secret_path)}"\n    permissions: "0600"\n    owner: "root:root"\n',
+            rf'(?ms)path: "{re.escape(secret_path)}"\n    permissions: '
+            r'"0600"\n    owner: "root:root"\n',
             bootstrap,
         ):
             raise AssertionError(f"{secret_path} must be written root-only (0600)")
@@ -1069,7 +1294,9 @@ def _verify_bootstrap(bootstrap: str) -> None:
     if rag_block is None or 'path: "/u01/aipoc/props/rag_services.txt"' not in rag_block.group(1):
         raise AssertionError("rag_services.txt must be written only when RAG is deployed")
     if "basic_auth" in bootstrap:
-        raise AssertionError("the Agent uses the backend login; cloud-init must not write Basic authentication files")
+        raise AssertionError(
+            "the Agent uses the backend login; cloud-init must not write Basic authentication files"
+        )
     model_script = (REPO_ROOT / "rag/scripts/rag-systemd.sh").read_text(encoding="utf-8")
     _require_all(
         model_script,
@@ -1084,13 +1311,21 @@ def _verify_bootstrap(bootstrap: str) -> None:
     )
     _require_in_order(
         bootstrap,
-        ["ensure_bootstrap_dependencies\n", 'clone_or_update_repo "${application_git_url}"', "run_suite_init\n"],
+        [
+            "ensure_bootstrap_dependencies\n",
+            'clone_or_update_repo "${application_git_url}"',
+            "run_suite_init\n",
+        ],
         context="bootstrap order",
     )
 
 
-def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: str, bootstrap: str) -> None:
-    """アプリ用の DB ユーザー（#1668）: 入力・接続のユーザー・ADMIN のパスワードの置き場所・Compute での作成。"""
+def _verify_app_db_user(
+    schema: str, variables: str, adb: str, locals_source: str, bootstrap: str
+) -> None:
+    """アプリ用の DB ユーザー（#1668）: 入力・接続のユーザー・ADMIN
+    のパスワードの置き場所・Compute での作成。
+    """
     _require_all(
         _terraform_variable(variables, "adb_app_user_enabled"),
         ["type        = bool", "default     = true"],
@@ -1098,7 +1333,11 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
     )
     _require_all(
         _terraform_variable(variables, "adb_app_user_name"),
-        ['default     = "ADB_APP_USER"', 'can(regex("^[A-Za-z][A-Za-z0-9_]{0,29}$", var.adb_app_user_name))', '"ADMIN"'],
+        [
+            'default     = "ADB_APP_USER"',
+            'can(regex("^[A-Za-z][A-Za-z0-9_]{0,29}$", var.adb_app_user_name))',
+            '"ADMIN"',
+        ],
         context="adb_app_user_name",
     )
     _require_all(
@@ -1106,41 +1345,86 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
         ["length(var.adb_app_user_password) >= 12", "length(var.adb_app_user_password) <= 30"],
         context="adb_app_user_password",
     )
-    # フォームの並び（#1675・#4333・#6434）: 使うかどうかは 3 製品の配備（deploy_suite）の直後、名前とパスワードは
-    # その直下の「アプリ用の DB ユーザー」の group（主 Compute が ADMIN で作るため、Production Ready Suite のまとまりに置く）。
+    # フォームの並び（#1675・#4333・#6434）: 使うかどうかは 3
+    # 製品の配備（deploy_suite）の直後、名前とパスワードは
+    # その直下の「アプリ用の DB ユーザー」の group（主 Compute が ADMIN
+    # で作るため、Production Ready Suite のまとまりに置く）。
     groups = _schema_groups(schema)
-    if groups.get("Production Ready Suite", ("", []))[1] != ["deploy_suite", "adb_app_user_enabled"]:
-        raise AssertionError("adb_app_user_enabled must follow deploy_suite in the Production Ready Suite group")
+    if groups.get("Production Ready Suite", ("", []))[1] != [
+        "deploy_suite",
+        "adb_app_user_enabled",
+    ]:
+        raise AssertionError(
+            "adb_app_user_enabled must follow deploy_suite in the Production Ready Suite group"
+        )
     visible, members = groups.get("アプリ用の DB ユーザー", ("", []))
-    if visible != "and:\n        - deploy_suite\n        - adb_app_user_enabled" or members != ["adb_app_user_name", "adb_app_user_password"]:
-        raise AssertionError(f"the application database user group must show the name and password when enabled: {members}")
+    if visible != "and:\n        - deploy_suite\n        - adb_app_user_enabled" or members != [
+        "adb_app_user_name",
+        "adb_app_user_password",
+    ]:
+        raise AssertionError(
+            "the application database user group must show the name "
+            f"and password when enabled: {members}"
+        )
     titles = list(groups)
     order = ["Autonomous AI Database", "ADB のネットワーク"]
     if [title for title in titles if title in order] != order:
         raise AssertionError(f"ADB groups must be ordered as {order}: {titles}")
-    # 新規 / 既存 ADB の入力は「Autonomous AI Database」の 1 つのグループに置き、ADB の利用方法で出し分ける（#6434）。
+    # 新規 / 既存 ADB の入力は「Autonomous AI Database」の 1
+    # つのグループに置き、ADB の利用方法で出し分ける（#6434）。
     _, adb_group = groups.get("Autonomous AI Database", ("", []))
-    if adb_group[:3] != ["adb_compartment_ocid", "adb_deployment_mode", "existing_adb_ocid"] or "adb_password" not in adb_group:
-        raise AssertionError(f"the Autonomous AI Database group must hold the new / existing ADB inputs: {adb_group}")
+    if (
+        adb_group[:3] != ["adb_compartment_ocid", "adb_deployment_mode", "existing_adb_ocid"]
+        or "adb_password" not in adb_group
+    ):
+        raise AssertionError(
+            f"the Autonomous AI Database group must hold the new / existing ADB inputs: {adb_group}"
+        )
     for name in adb_group[2:]:
-        mode = "既存の Autonomous AI Database を選択" if name.startswith("existing_") else "新規 Autonomous AI Database の作成"
-        if f'- adb_deployment_mode\n' not in _schema_variable(schema, name) or f'- "{mode}"' not in _schema_variable(schema, name):
+        mode = (
+            "既存の Autonomous AI Database を選択"
+            if name.startswith("existing_")
+            else "新規 Autonomous AI Database の作成"
+        )
+        if "- adb_deployment_mode\n" not in _schema_variable(
+            schema, name
+        ) or f'- "{mode}"' not in _schema_variable(schema, name):
             raise AssertionError(f"{name} must be visible only when adb_deployment_mode is {mode}")
     # 既定はオン（#1668・#1675）。名前の既定は ADB_APP_USER。
-    _require_all(_schema_variable(schema, "adb_app_user_enabled"), ["type: boolean", "default: true"], context="adb_app_user_enabled schema")
-    _require_all(_schema_variable(schema, "adb_app_user_name"), ['default: "ADB_APP_USER"'], context="adb_app_user_name schema")
+    _require_all(
+        _schema_variable(schema, "adb_app_user_enabled"),
+        ["type: boolean", "default: true"],
+        context="adb_app_user_enabled schema",
+    )
+    _require_all(
+        _schema_variable(schema, "adb_app_user_name"),
+        ['default: "ADB_APP_USER"'],
+        context="adb_app_user_name schema",
+    )
     for name in ("adb_app_user_name", "adb_app_user_password"):
-        _require_all(_schema_variable(schema, name), ["visible: adb_app_user_enabled"], context=f"{name} schema")
-    # ADMIN のパスワードは、アプリ用の DB ユーザーか Oracle AI Data Platform（#5917）を使うときに出す。
+        _require_all(
+            _schema_variable(schema, name),
+            ["visible: adb_app_user_enabled"],
+            context=f"{name} schema",
+        )
+    # ADMIN のパスワードは、アプリ用の DB ユーザーか Oracle
+    # AI Data Platform（#5917）を使うときに出す。
     _require_all(
         _schema_variable(schema, "existing_adb_admin_password"),
-        ["        - or:\n            - and:\n                - deploy_suite\n                - adb_app_user_enabled\n            - not:\n                - deploy_suite\n            - deploy_aidp\n"],
+        [
+            "        - or:\n            - and:\n                - deploy_suite\n           "
+            "     - adb_app_user_enabled\n            - not:\n              "
+            "  - deploy_suite\n            - deploy_aidp\n"
+        ],
         context="existing_adb_admin_password schema",
     )
     for name in ("existing_oracle_user", "existing_oracle_password"):
         _require_all(
             _schema_variable(schema, name),
-            ["        - and:\n            - deploy_suite\n            - not:\n                - adb_app_user_enabled"],
+            [
+                "        - and:\n            - deploy_suite\n            - "
+                "not:\n                - adb_app_user_enabled"
+            ],
             context=f"{name} schema",
         )
 
@@ -1149,22 +1433,30 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
         normalized,
         [
             "adb_app_user = upper(trimspace(var.adb_app_user_name))",
-            "effective_adb_admin_password = local.create_new_adb ? var.adb_password : var.existing_adb_admin_password",
+            "effective_adb_admin_password = local.create_new_adb ? "
+            "var.adb_password : var.existing_adb_admin_password",
             "effective_oracle_user = var.adb_app_user_enabled ? local.adb_app_user : (",
             "effective_oracle_password = var.adb_app_user_enabled ? var.adb_app_user_password : (",
-            # 使わないとき（adb_app_user_enabled=false）は #1668 の前と同じ: 新規の ADB は ADMIN / adb_password、
+            # 使わないとき（adb_app_user_enabled=false）は #1668
+            # の前と同じ: 新規の ADB は ADMIN / adb_password、
             # 既存の ADB は existing_oracle_user / existing_oracle_password。
             'local.create_new_adb ? "ADMIN" : var.existing_oracle_user',
             "local.create_new_adb ? var.adb_password : var.existing_oracle_password",
-            "!var.adb_app_user_enabled || trimspace(var.adb_app_user_password) != \"\"",
-            "!var.adb_app_user_enabled || local.create_new_adb || trimspace(var.existing_adb_admin_password) != \"\"",
+            '!var.adb_app_user_enabled || trimspace(var.adb_app_user_password) != ""',
+            "!var.adb_app_user_enabled || local.create_new_adb || "
+            'trimspace(var.existing_adb_admin_password) != ""',
         ],
         context="application database user (adb.tf)",
     )
-    # ADMIN のパスワードは platform/.env・各製品の backend/.env に書かない（props の adb_admin.env だけ）。
+    # ADMIN のパスワードは platform/.env・各製品の backend/.env
+    # に書かない（props の adb_admin.env だけ）。
     for heredoc in ("platform_env", "rag_backend_env", "nl2sql_backend_env", "agent_backend_env"):
         body = _heredoc(locals_source, heredoc)
-        for forbidden in ("adb_password", "existing_adb_admin_password", "effective_adb_admin_password"):
+        for forbidden in (
+            "adb_password",
+            "existing_adb_admin_password",
+            "effective_adb_admin_password",
+        ):
             if forbidden in body:
                 raise AssertionError(f"{heredoc} must not contain the ADMIN password ({forbidden})")
     _require_all(
@@ -1183,11 +1475,17 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
     )
     block = re.search(r'(?ms)^%\{ if adb_admin_env != "" ~\}\n(.*?)^%\{ endif ~\}', bootstrap)
     if block is None or not re.search(
-        r'path: "/u01/aipoc/props/adb_admin.env"\n    permissions: "0600"\n    owner: "root:root"\n', block.group(1)
+        r'path: "/u01/aipoc/props/adb_admin.env"\n    permissions: '
+        r'"0600"\n    owner: "root:root"\n',
+        block.group(1),
     ):
-        raise AssertionError("adb_admin.env must be written root-only (0600) and only with the application database user")
+        raise AssertionError(
+            "adb_admin.env must be written root-only (0600) and "
+            "only with the application database user"
+        )
 
-    # ユーザーの作成と grant は Compute の上（suite-init.sh が製品の配備の前に suite-db-user.py を実行）。ADB には
+    # ユーザーの作成と grant は Compute の上（suite-init.sh
+    # が製品の配備の前に suite-db-user.py を実行）。ADB には
     # Compute からしか接続できないため、Terraform（provider・local-exec）では DB に接続しない。
     suite_init = (SUITE_DEPLOY_DIR / "suite-init.sh").read_text(encoding="utf-8")
     main_body = re.search(r"(?ms)^main\(\) \{\n(.*?)^\}", suite_init)
@@ -1195,13 +1493,16 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
         raise AssertionError("suite-init.sh main not found")
     # 失敗しても製品の配備と起動は続ける（#1756。`if ! provision_db_app_user; then` の形）。
     _require_in_order(
-        main_body.group(1), ["if ! provision_db_app_user; then\n", "deploy_products\n"], context="suite-init main"
+        main_body.group(1),
+        ["if ! provision_db_app_user; then\n", "deploy_products\n"],
+        context="suite-init main",
     )
     _require_all(
         suite_init,
         [
             '"${PROPS_DIR}/adb_admin.env"',
-            'run_suite_db_user apply --admin-env "${admin_env}" --current-env "${SUITE_REPO_DIR}/platform/.env"',
+            'run_suite_db_user apply --admin-env "${admin_env}" '
+            '--current-env "${SUITE_REPO_DIR}/platform/.env"',
             'python "${SUITE_DEPLOY_DIR}/suite-db-user.py" "$@"',
         ],
         context="suite-init provision_db_app_user",
@@ -1221,26 +1522,43 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
 
 
 def _verify_reserved_ports(locals_source: str) -> None:
-    """公開の port に使えない port の一覧を Terraform（locals.tf）と配備のスクリプトでそろえる（#1316）。"""
+    """公開の port に使えない port の一覧を Terraform（locals.tf）
+    と配備のスクリプトでそろえる（#1316）。
+    """
     suite_nginx = (SUITE_DEPLOY_DIR / "suite-nginx.sh").read_text(encoding="utf-8")
     tf_ports = re.search(r"(?m)^  reserved_ports = \[([0-9, ]+)\]$", locals_source)
-    tf_ranges = re.findall(r"\[(\d+), (\d+)\]", (re.search(r"(?m)^  reserved_port_ranges = (.*)$", locals_source) or [""])[0])
+    tf_ranges = re.findall(
+        r"\[(\d+), (\d+)\]",
+        (re.search(r"(?m)^  reserved_port_ranges = (.*)$", locals_source) or [""])[0],
+    )
     sh_ports = re.search(r"(?m)^SUITE_RESERVED_PORTS=\(([0-9 ]+)\)$", suite_nginx)
-    sh_ranges = re.findall(r'"(\d+)-(\d+)"', (re.search(r"(?m)^SUITE_RESERVED_PORT_RANGES=\((.*)\)$", suite_nginx) or [""])[0])
+    sh_ranges = re.findall(
+        r'"(\d+)-(\d+)"',
+        (re.search(r"(?m)^SUITE_RESERVED_PORT_RANGES=\((.*)\)$", suite_nginx) or [""])[0],
+    )
     if tf_ports is None or sh_ports is None:
-        raise AssertionError("reserved ports are missing from locals.tf or platform/deploy/suite-nginx.sh")
+        raise AssertionError(
+            "reserved ports are missing from locals.tf or platform/deploy/suite-nginx.sh"
+        )
     # 公開する port は 1 つだけ（HTTPS が on なら https_port、off なら http_port。#1638）。
     if "public_ports = var.https_enabled ? [var.https_port] : [var.http_port]" not in locals_source:
-        raise AssertionError("locals.tf public_ports must be [https_port] when HTTPS is on and [http_port] when off (#1638)")
+        raise AssertionError(
+            "locals.tf public_ports must be [https_port] when HTTPS "
+            "is on and [http_port] when off (#1638)"
+        )
     tf_set = {int(port) for port in tf_ports.group(1).split(",")}
     sh_set = {int(port) for port in sh_ports.group(1).split()}
     if tf_set != sh_set or sorted(tf_ranges) != sorted(sh_ranges) or not tf_ranges:
-        raise AssertionError(f"reserved ports differ: Terraform {sorted(tf_set)} {tf_ranges} / suite {sorted(sh_set)} {sh_ranges}")
+        raise AssertionError(
+            f"reserved ports differ: Terraform {sorted(tf_set)} {tf_ranges} "
+            f"/ suite {sorted(sh_set)} {sh_ranges}"
+        )
     # frontend の開発・プレビューの port（vite。RAG 3000・NL2SQL 3001・Agent 3002）も拒む（#1747）。
     required = {22, 3000, 3001, 3002, *(int(port) for port in BACKEND_PORTS.values())}
     if not required <= tf_set:
         raise AssertionError(
-            f"reserved ports must include SSH, the frontend dev ports and the backend ports: {sorted(required - tf_set)}"
+            "reserved ports must include SSH, the frontend dev ports and "
+            f"the backend ports: {sorted(required - tf_set)}"
         )
     rag_systemd = (REPO_ROOT / "rag" / "scripts" / "rag-systemd.sh").read_text(encoding="utf-8")
     block = re.search(r"(?ms)^RAG_MICROSERVICES=\(\n(.*?)^\)$", rag_systemd)
@@ -1264,7 +1582,9 @@ def _verify_suite_deploy(init_sources: dict[str, str]) -> None:
             raise AssertionError(f"{product}/init_script.sh BACKEND_PORT must be {port}")
         name = f"SUITE_{product.upper()}_BACKEND_PORT"
         if f'{name}="${{{name}:-{port}}}"' not in suite_nginx:
-            raise AssertionError(f"platform/deploy/suite-nginx.sh must proxy {product} to 127.0.0.1:{port}")
+            raise AssertionError(
+                f"platform/deploy/suite-nginx.sh must proxy {product} to 127.0.0.1:{port}"
+            )
     # RAG の前処理 / parser の port（127.0.0.1:18010〜）は backend の port と重ならない。
     rag_systemd = (REPO_ROOT / "rag" / "scripts" / "rag-systemd.sh").read_text(encoding="utf-8")
     block = re.search(r"(?ms)^RAG_MICROSERVICES=\(\n(.*?)^\)$", rag_systemd)
@@ -1273,18 +1593,28 @@ def _verify_suite_deploy(init_sources: dict[str, str]) -> None:
     service_ports = [line.strip().strip('"').split("|")[2] for line in block.group(1).splitlines()]
     overlap = sorted(set(service_ports) & set(BACKEND_PORTS.values()))
     if overlap or len(set(service_ports)) != len(service_ports):
-        raise AssertionError(f"RAG service ports must be unique and differ from the backend ports: {overlap}")
-    # Nginx の upload の上限は RAG の backend の RAG_MAX_UPLOAD_BYTES の既定値（rag/backend/app/config.py）+ 余白。
+        raise AssertionError(
+            f"RAG service ports must be unique and differ from the backend ports: {overlap}"
+        )
+    # Nginx の upload の上限は RAG の backend の RAG_MAX_UPLOAD_BYTES
+    # の既定値（rag/backend/app/config.py）+ 余白。
     rag_config = (REPO_ROOT / "rag" / "backend" / "app" / "config.py").read_text(encoding="utf-8")
     default = re.search(r"max_upload_bytes: int = Field\(default=([0-9 *]+),", rag_config)
-    default_bytes = math.prod(int(part) for part in default.group(1).split("*")) if default else None
+    default_bytes = (
+        math.prod(int(part) for part in default.group(1).split("*")) if default else None
+    )
     if default_bytes is None or f"RAG_DEFAULT_MAX_UPLOAD_BYTES={default_bytes}" not in suite_init:
-        raise AssertionError("platform/deploy/suite-init.sh RAG_DEFAULT_MAX_UPLOAD_BYTES must match rag/backend/app/config.py")
+        raise AssertionError(
+            "platform/deploy/suite-init.sh RAG_DEFAULT_MAX_UPLOAD_BYTES "
+            "must match rag/backend/app/config.py"
+        )
     # 単独の配備（製品ごとの Nginx の site）は製品の init_script.sh に残さない。
     for product, source in init_sources.items():
         leftovers = [name for name in REMOVED_STANDALONE_DEPLOY if name in source]
         if leftovers:
-            raise AssertionError(f"{product}/init_script.sh must not deploy standalone (#1316): {leftovers}")
+            raise AssertionError(
+                f"{product}/init_script.sh must not deploy standalone (#1316): {leftovers}"
+            )
     _require_all(
         suite_nginx,
         [
@@ -1305,7 +1635,9 @@ def _verify_suite_deploy(init_sources: dict[str, str]) -> None:
         raise AssertionError("HSTS must not be sent (IP certificate signed by a private CA)")
     # HTTPS が on のときは http_port を listen せず、HTTP から HTTPS へ転送しない（#1638）。
     if "return 301 https://" in suite_nginx:
-        raise AssertionError("platform/deploy/suite-nginx.sh must not redirect http_port to HTTPS (#1638)")
+        raise AssertionError(
+            "platform/deploy/suite-nginx.sh must not redirect http_port to HTTPS (#1638)"
+        )
     if "ca.key" in suite_nginx:
         raise AssertionError("the CA private key must never be served")
     _require_all(
@@ -1360,7 +1692,9 @@ def _python_number(source: str, pattern: str, *, context: str) -> float:
 
 
 def _route_paths(module: Path, prefix: str = "") -> set[str]:
-    """FastAPI の route の path（`@router.<method>(path)`。module の str 定数と APIRouter の prefix を解く）。"""
+    """FastAPI の route の path（`@router.<method>(path)`。module
+    の str 定数と APIRouter の prefix を解く）。
+    """
     tree = ast.parse(module.read_text(encoding="utf-8"))
     constants: dict[str, str] = {}
 
@@ -1376,11 +1710,20 @@ def _route_paths(module: Path, prefix: str = "") -> set[str]:
 
     router_prefix = ""
     for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
             name = node.targets[0].id
-            if isinstance(node.value, ast.Call) and getattr(node.value.func, "id", "") == "APIRouter":
+            if (
+                isinstance(node.value, ast.Call)
+                and getattr(node.value.func, "id", "") == "APIRouter"
+            ):
                 if name == "router":
-                    router_prefix = next((value(k.value) or "" for k in node.value.keywords if k.arg == "prefix"), "")
+                    router_prefix = next(
+                        (value(k.value) or "" for k in node.value.keywords if k.arg == "prefix"), ""
+                    )
             elif (text := value(node.value)) is not None:
                 constants[name] = text
     paths: set[str] = set()
@@ -1405,14 +1748,23 @@ def _rag_route_paths() -> set[str]:
     tree = ast.parse((api_dir / "router.py").read_text(encoding="utf-8"))
     paths: set[str] = set()
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "include_router" and node.args):
+        if not (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "attr", "") == "include_router"
+            and node.args
+        ):
             continue
         target = node.args[0]
         if not (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)):
             continue
         module = api_dir / "routes" / f"{target.value.id}.py"
         prefix = next(
-            (k.value.value for k in node.keywords if k.arg == "prefix" and isinstance(k.value, ast.Constant)), ""
+            (
+                k.value.value
+                for k in node.keywords
+                if k.arg == "prefix" and isinstance(k.value, ast.Constant)
+            ),
+            "",
         )
         if module.exists():
             paths |= _route_paths(module, prefix)
@@ -1425,80 +1777,142 @@ def _verify_nginx_limits() -> None:
     suite_nginx = (SUITE_DEPLOY_DIR / "suite-nginx.sh").read_text(encoding="utf-8")
     suite_init = (SUITE_DEPLOY_DIR / "suite-init.sh").read_text(encoding="utf-8")
     rag_config = (REPO_ROOT / "rag" / "backend" / "app" / "config.py").read_text(encoding="utf-8")
-    nl2sql_settings = (REPO_ROOT / "nl2sql" / "backend" / "app" / "settings.py").read_text(encoding="utf-8")
-    agent_settings = (REPO_ROOT / "agent" / "backend" / "app" / "settings.py").read_text(encoding="utf-8")
+    nl2sql_settings = (REPO_ROOT / "nl2sql" / "backend" / "app" / "settings.py").read_text(
+        encoding="utf-8"
+    )
+    agent_settings = (REPO_ROOT / "agent" / "backend" / "app" / "settings.py").read_text(
+        encoding="utf-8"
+    )
     agent_router_path = REPO_ROOT / "agent" / "backend" / "app" / "features" / "agent" / "router.py"
     agent_router = agent_router_path.read_text(encoding="utf-8")
-    nl2sql_router_path = REPO_ROOT / "nl2sql" / "backend" / "app" / "features" / "nl2sql" / "router.py"
+    nl2sql_router_path = (
+        REPO_ROOT / "nl2sql" / "backend" / "app" / "features" / "nl2sql" / "router.py"
+    )
 
-    # 本文の上限: backend の <製品>_MAX_UPLOAD_BYTES の既定値 + 余白（suite-init.sh と suite-nginx.sh の既定）。
-    margin_mib = int(_shell_scalar(suite_init, "NGINX_UPLOAD_MARGIN_MIB", context="platform/deploy/suite-init.sh"))
+    # 本文の上限: backend の <製品>_MAX_UPLOAD_BYTES の既定値 +
+    # 余白（suite-init.sh と suite-nginx.sh の既定）。
+    margin_mib = int(
+        _shell_scalar(
+            suite_init, "NGINX_UPLOAD_MARGIN_MIB", context="platform/deploy/suite-init.sh"
+        )
+    )
     upload_defaults = {
-        "rag": _python_number(rag_config, r"max_upload_bytes: int = Field\(default=([0-9 *]+),", context="rag config"),
-        "nl2sql": _python_number(nl2sql_settings, r"max_upload_bytes: int = ([0-9 *]+)\n", context="nl2sql settings"),
-        "agent": _python_number(agent_settings, r"max_upload_bytes: int = ([0-9 *]+)\n", context="agent settings"),
+        "rag": _python_number(
+            rag_config, r"max_upload_bytes: int = Field\(default=([0-9 *]+),", context="rag config"
+        ),
+        "nl2sql": _python_number(
+            nl2sql_settings, r"max_upload_bytes: int = ([0-9 *]+)\n", context="nl2sql settings"
+        ),
+        "agent": _python_number(
+            agent_settings, r"max_upload_bytes: int = ([0-9 *]+)\n", context="agent settings"
+        ),
     }
     for product, default_bytes in upload_defaults.items():
         name = f"{product.upper()}_DEFAULT_MAX_UPLOAD_BYTES"
         if f"{name}={int(default_bytes)}" not in suite_init:
-            raise AssertionError(f"platform/deploy/suite-init.sh {name} must match the {product} backend default")
+            raise AssertionError(
+                f"platform/deploy/suite-init.sh {name} must match the {product} backend default"
+            )
         expected = f"{math.ceil(default_bytes / 1048576) + margin_mib}M"
-        actual = _shell_scalar(suite_nginx, f"SUITE_{product.upper()}_CLIENT_MAX_BODY_SIZE", context=context)
+        actual = _shell_scalar(
+            suite_nginx, f"SUITE_{product.upper()}_CLIENT_MAX_BODY_SIZE", context=context
+        )
         if actual != expected:
-            raise AssertionError(f"{context}: {product} client_max_body_size must be {expected} (backend + margin): {actual}")
+            raise AssertionError(
+                f"{context}: {product} client_max_body_size must be "
+                f"{expected} (backend + margin): {actual}"
+            )
 
     # 時間切れ: 既定は 600 秒。SSE の heartbeat はそれより十分短い（間が空かない）。
-    default_timeout = float(_shell_scalar(suite_nginx, "SUITE_PROXY_TIMEOUT_SECONDS", context=context))
+    default_timeout = float(
+        _shell_scalar(suite_nginx, "SUITE_PROXY_TIMEOUT_SECONDS", context=context)
+    )
     chat_progress = (
-        REPO_ROOT / "platform" / "packages" / "backend_core" / "src" / "pr_backend_core" / "chat_progress.py"
+        REPO_ROOT
+        / "platform"
+        / "packages"
+        / "backend_core"
+        / "src"
+        / "pr_backend_core"
+        / "chat_progress.py"
     ).read_text(encoding="utf-8")
     heartbeats = {
         "pr_backend_core.chat_progress": _python_number(
-            chat_progress, r"(?m)^CHAT_PROGRESS_SSE_HEARTBEAT_SECONDS = ([0-9.]+)", context="chat_progress"
+            chat_progress,
+            r"(?m)^CHAT_PROGRESS_SSE_HEARTBEAT_SECONDS = ([0-9.]+)",
+            context="chat_progress",
         ),
         "rag chat SSE": _python_number(
-            (REPO_ROOT / "rag" / "backend" / "app" / "api" / "routes" / "chat.py").read_text(encoding="utf-8"),
+            (REPO_ROOT / "rag" / "backend" / "app" / "api" / "routes" / "chat.py").read_text(
+                encoding="utf-8"
+            ),
             r"(?m)^SSE_HEARTBEAT_SECONDS = ([0-9.]+)",
             context="rag chat",
         ),
         "agent run SSE": _python_number(
-            (REPO_ROOT / "agent" / "backend" / "app" / "features" / "agent" / "runtime.py").read_text(encoding="utf-8"),
+            (
+                REPO_ROOT / "agent" / "backend" / "app" / "features" / "agent" / "runtime.py"
+            ).read_text(encoding="utf-8"),
             r"idle_timeout_seconds: float = ([0-9.]+)",
             context="agent runtime",
         ),
     }
     for name, seconds in heartbeats.items():
         if not 0 < seconds * 4 <= default_timeout:
-            raise AssertionError(f"{name} heartbeat {seconds}s must be well below proxy_read_timeout {default_timeout}s")
+            raise AssertionError(
+                f"{name} heartbeat {seconds}s must be well below "
+                f"proxy_read_timeout {default_timeout}s"
+            )
 
     # RAG: 回答の通しの上限（上限 1200 秒。#5280）< 画面の待ち時間（1230 秒）< Nginx。
-    rag_timeout = float(_shell_scalar(suite_nginx, "SUITE_RAG_LONG_API_TIMEOUT_SECONDS", context=context))
-    rag_answer_max = _python_number(rag_config, r"(?m)^RAG_ANSWER_TIMEOUT_MAX_SECONDS = ([0-9.]+)", context="rag config")
-    rag_api = (REPO_ROOT / "rag" / "frontend" / "src" / "lib" / "api.ts").read_text(encoding="utf-8")
+    rag_timeout = float(
+        _shell_scalar(suite_nginx, "SUITE_RAG_LONG_API_TIMEOUT_SECONDS", context=context)
+    )
+    rag_answer_max = _python_number(
+        rag_config, r"(?m)^RAG_ANSWER_TIMEOUT_MAX_SECONDS = ([0-9.]+)", context="rag config"
+    )
+    rag_api = (REPO_ROOT / "rag" / "frontend" / "src" / "lib" / "api.ts").read_text(
+        encoding="utf-8"
+    )
     for name in ("ANSWER_GENERATION_TIMEOUT_MS",):
-        frontend_seconds = _python_number(rag_api, rf"export const {name} = ([0-9_]+);", context="rag api.ts") / 1000
+        frontend_seconds = (
+            _python_number(rag_api, rf"export const {name} = ([0-9_]+);", context="rag api.ts")
+            / 1000
+        )
         if not rag_answer_max < frontend_seconds < rag_timeout:
             raise AssertionError(
-                f"RAG {name} ({frontend_seconds}s) must be between the answer limit ({rag_answer_max}s) "
+                f"RAG {name} ({frontend_seconds}s) must be between "
+                f"the answer limit ({rag_answer_max}s) "
                 f"and Nginx ({rag_timeout}s)"
             )
     # NL2SQL: LLM 1 回の timeout × 試行の回数（再試行 + 1。timeout も再試行する）+ 60 秒。
-    nl2sql_timeout = float(_shell_scalar(suite_nginx, "SUITE_NL2SQL_LONG_API_TIMEOUT_SECONDS", context=context))
+    nl2sql_timeout = float(
+        _shell_scalar(suite_nginx, "SUITE_NL2SQL_LONG_API_TIMEOUT_SECONDS", context=context)
+    )
     llm_seconds = _python_number(
-        nl2sql_settings, r"oci_enterprise_ai_timeout_seconds: float = ([0-9.]+)", context="nl2sql settings"
+        nl2sql_settings,
+        r"oci_enterprise_ai_timeout_seconds: float = ([0-9.]+)",
+        context="nl2sql settings",
     )
     llm_retries = _python_number(
         nl2sql_settings, r"oci_enterprise_ai_max_retries: int = ([0-9]+)", context="nl2sql settings"
     )
     if nl2sql_timeout != llm_seconds * (llm_retries + 1) + 60:
         raise AssertionError(
-            f"{context}: SUITE_NL2SQL_LONG_API_TIMEOUT_SECONDS must be {llm_seconds} x {llm_retries + 1} + 60"
+            f"{context}: SUITE_NL2SQL_LONG_API_TIMEOUT_SECONDS must "
+            f"be {llm_seconds} x {llm_retries + 1} + 60"
         )
     # Agent: 外部 MCP の timeout の上限 + 60 秒（tools/invoke はツールの応答を同期で待つ）。
-    agent_timeout = float(_shell_scalar(suite_nginx, "SUITE_AGENT_LONG_API_TIMEOUT_SECONDS", context=context))
-    mcp_max = _python_number(agent_router, r"(?m)^_MCP_TIMEOUT_MAX_SECONDS = ([0-9.]+)", context="agent router")
+    agent_timeout = float(
+        _shell_scalar(suite_nginx, "SUITE_AGENT_LONG_API_TIMEOUT_SECONDS", context=context)
+    )
+    mcp_max = _python_number(
+        agent_router, r"(?m)^_MCP_TIMEOUT_MAX_SECONDS = ([0-9.]+)", context="agent router"
+    )
     if agent_timeout != mcp_max + 60:
-        raise AssertionError(f"{context}: SUITE_AGENT_LONG_API_TIMEOUT_SECONDS must be {mcp_max} + 60")
+        raise AssertionError(
+            f"{context}: SUITE_AGENT_LONG_API_TIMEOUT_SECONDS must be {mcp_max} + 60"
+        )
     # Agent の接続 `rag` の既定は RAG の回答の上限より長く、外部 MCP の上限以内（#5280）。
     agent_rag_default = _python_number(
         (REPO_ROOT / "agent" / "backend" / "app" / "settings.py").read_text(encoding="utf-8"),
@@ -1519,15 +1933,21 @@ def _verify_nginx_limits() -> None:
     }
     for product, paths in routes.items():
         patterns = {re.sub(r"\{[^}]+\}", "[^/]+", path) for path in paths}
-        for path in _shell_array(suite_nginx, f"SUITE_{product.upper()}_LONG_API_PATHS", context=context):
+        for path in _shell_array(
+            suite_nginx, f"SUITE_{product.upper()}_LONG_API_PATHS", context=context
+        ):
             if f"/{path}" not in patterns:
-                raise AssertionError(f"{context}: {product} long API path /api/{path} is not a backend route")
+                raise AssertionError(
+                    f"{context}: {product} long API path /api/{path} is not a backend route"
+                )
 
 
 def _verify_init_scripts(init_sources: dict[str, str]) -> None:
     for product, source in init_sources.items():
         _require_all(source, INIT_SCRIPT_CONTRACTS[product], context=f"{product}/init_script.sh")
-        _require_in_order(source, INIT_SCRIPT_ORDER[product], context=f"{product}/init_script.sh main order")
+        _require_in_order(
+            source, INIT_SCRIPT_ORDER[product], context=f"{product}/init_script.sh main order"
+        )
     rag = init_sources["rag"]
     allowed_block = re.search(r"(?ms)^ALLOWED_RAG_SERVICES=\(\n(.*?)^\)$", rag)
     if allowed_block is None:
@@ -1536,16 +1956,26 @@ def _verify_init_scripts(init_sources: dict[str, str]) -> None:
         raise AssertionError("rag/init_script.sh allowed services differ from the stack")
     for product in ("rag", "agent"):
         if "auth_basic" in init_sources[product]:
-            raise AssertionError(f"{product} uses the backend login; Nginx must not add Basic authentication")
-    # 3 製品とも Docker を入れず、systemd で直接動かす（RAG は #286。以前の compose の配備を止める処理だけ残す）。
-    if re.search(r"docker-ce|docker-compose-plugin|download\.docker\.com|docker (?:run|compose)\b", rag):
-        raise AssertionError("rag is deployed natively with systemd and must not install or run Docker")
+            raise AssertionError(
+                f"{product} uses the backend login; Nginx must not add Basic authentication"
+            )
+    # 3 製品とも Docker を入れず、systemd で直接動かす（RAG は #286。
+    # 以前の compose の配備を止める処理だけ残す）。
+    if re.search(
+        r"docker-ce|docker-compose-plugin|download\.docker\.com|docker (?:run|compose)\b", rag
+    ):
+        raise AssertionError(
+            "rag is deployed natively with systemd and must not install or run Docker"
+        )
     for product in PRODUCTS:
         if re.search(r"(?im)^\s*(?:docker|docker-compose)\b", init_sources[product]):
-            raise AssertionError(f"{product} is deployed directly with systemd and must not require Docker")
+            raise AssertionError(
+                f"{product} is deployed directly with systemd and must not require Docker"
+            )
 
 
-# 自前のコードは Docker イメージを作らない（#286 / #356）。Agent の外部 Runtime の compose も #754 で削除し、
+# 自前のコードは Docker イメージを作らない（#286 / #356）。Agent
+# の外部 Runtime の compose も #754 で削除し、
 # リポジトリに compose は無い。
 _IGNORED_SOURCE_DIRS = {"node_modules", ".venv", "dist", ".git"}
 
@@ -1561,15 +1991,27 @@ def _repo_files(pattern: str) -> list[str]:
 
 
 def _verify_no_own_container_images() -> None:
-    leftovers = _repo_files("Dockerfile*") + _repo_files(".dockerignore") + [
-        path
-        for pattern in ("docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml")
-        for path in _repo_files(pattern)
-    ]
+    leftovers = (
+        _repo_files("Dockerfile*")
+        + _repo_files(".dockerignore")
+        + [
+            path
+            for pattern in (
+                "docker-compose*.yml",
+                "docker-compose*.yaml",
+                "compose*.yml",
+                "compose*.yaml",
+            )
+            for path in _repo_files(pattern)
+        ]
+    )
     if (REPO_ROOT / ".dockerignore").exists():
         leftovers.append(".dockerignore")
     if leftovers:
-        raise AssertionError(f"own code must not build Docker images or compose (#356 / #754): {', '.join(leftovers)}")
+        raise AssertionError(
+            "own code must not build Docker images or compose "
+            f"(#356 / #754): {', '.join(leftovers)}"
+        )
     rag_systemd = (REPO_ROOT / "rag" / "scripts" / "rag-systemd.sh").read_text(encoding="utf-8")
     if re.search(r"\bdocker\b", rag_systemd):
         raise AssertionError("rag/scripts/rag-systemd.sh must not use Docker")
@@ -1634,7 +2076,8 @@ def verify(package_path: Path) -> None:
         bootstrap = archive.read("cloud_init/bootstrap.template.yaml").decode()
         bastion_script = archive.read("cloud_init/bastion.sh").decode()
     init_sources = {
-        product: (REPO_ROOT / product / "init_script.sh").read_text(encoding="utf-8") for product in PRODUCTS
+        product: (REPO_ROOT / product / "init_script.sh").read_text(encoding="utf-8")
+        for product in PRODUCTS
     }
 
     _verify_schema(sources["schema.yaml"], sources["variables.tf"])
@@ -1648,8 +2091,20 @@ def verify(package_path: Path) -> None:
         sources["output.tf"],
     )
     _verify_bootstrap(bootstrap)
-    _verify_bastion(sources["schema.yaml"], sources["variables.tf"], sources["bastion.tf"], sources["output.tf"], bastion_script)
-    _verify_app_db_user(sources["schema.yaml"], sources["variables.tf"], sources["adb.tf"], sources["locals.tf"], bootstrap)
+    _verify_bastion(
+        sources["schema.yaml"],
+        sources["variables.tf"],
+        sources["bastion.tf"],
+        sources["output.tf"],
+        bastion_script,
+    )
+    _verify_app_db_user(
+        sources["schema.yaml"],
+        sources["variables.tf"],
+        sources["adb.tf"],
+        sources["locals.tf"],
+        bootstrap,
+    )
     _verify_aidp(
         sources["schema.yaml"],
         sources["variables.tf"],
@@ -1658,26 +2113,45 @@ def verify(package_path: Path) -> None:
         sources["output.tf"],
         bootstrap,
     )
-    _verify_oac(sources["schema.yaml"], sources["variables.tf"], sources["oac.tf"], sources["output.tf"], "\n".join([sources["locals.tf"], sources["compute.tf"], bootstrap]))
-    _verify_mcp_gateway(sources["schema.yaml"], sources["variables.tf"], sources["mcp_gateway.tf"], "\n".join([sources["locals.tf"], sources["compute.tf"], bootstrap]))
+    _verify_oac(
+        sources["schema.yaml"],
+        sources["variables.tf"],
+        sources["oac.tf"],
+        sources["output.tf"],
+        "\n".join([sources["locals.tf"], sources["compute.tf"], bootstrap]),
+    )
+    _verify_mcp_gateway(
+        sources["schema.yaml"],
+        sources["variables.tf"],
+        sources["mcp_gateway.tf"],
+        "\n".join([sources["locals.tf"], sources["compute.tf"], bootstrap]),
+    )
     stack_sources = "\n".join([*sources.values(), bootstrap, bastion_script])
-    # ADB には Compute からしか接続できない（プライベート・エンドポイント・ACL）。アプリ用の DB ユーザーの作成などの
-    # DB の操作は Compute の suite-init.sh が行い、Terraform の provisioner（local-exec など）では行わない（#1668）。
+    # ADB には Compute からしか接続できない（プライベート・エンドポイント・ACL）。
+    # アプリ用の DB ユーザーの作成などの
+    # DB の操作は Compute の suite-init.sh が行い、Terraform の
+    # provisioner（local-exec など）では行わない（#1668）。
     if re.search(r'(?m)^\s*provisioner\s+"', stack_sources):
-        raise AssertionError("the stack must not run provisioners; database work runs on the Compute instance (#1668)")
+        raise AssertionError(
+            "the stack must not run provisioners; database work "
+            "runs on the Compute instance (#1668)"
+        )
     for removed in REMOVED_RAG_INPUTS:
         if removed in stack_sources:
             raise AssertionError(f"removed RAG stack input / output remains: {removed}")
     for removed in REMOVED_SINGLE_COMPUTE_INPUTS:
         if removed in stack_sources:
-            raise AssertionError(f"removed per-product Compute input / resource remains (#1316): {removed}")
+            raise AssertionError(
+                f"removed per-product Compute input / resource remains (#1316): {removed}"
+            )
     _verify_init_scripts(init_sources)
     _verify_suite_deploy(init_sources)
     _verify_nginx_limits()
     _verify_reserved_ports(sources["locals.tf"])
     _verify_no_own_container_images()
     deploy_sources = {
-        f"platform/deploy/{path.name}": path.read_text(encoding="utf-8") for path in sorted(SUITE_DEPLOY_DIR.glob("*.sh"))
+        f"platform/deploy/{path.name}": path.read_text(encoding="utf-8")
+        for path in sorted(SUITE_DEPLOY_DIR.glob("*.sh"))
     }
     _verify_boundaries(
         {
@@ -1714,16 +2188,26 @@ OAC_VARIABLES = [
 ]
 
 
-def _verify_oac(schema: str, variables: str, oac: str, outputs: str, cloud_init_sources: str) -> None:
+def _verify_oac(
+    schema: str, variables: str, oac: str, outputs: str, cloud_init_sources: str
+) -> None:
     """任意の Oracle Analytics Cloud（#5933）: 入力・資源・output。cloud-init には何も書かない。"""
     visible, group = _schema_groups(schema)[OAC_GROUP]
     if visible != "true" or group != OAC_VARIABLES:
         raise AssertionError(f"{OAC_GROUP} group: visible={visible}, variables={group}")
-    _require_all(_terraform_variable(variables, "deploy_oac"), ["default     = false"], context="deploy_oac")
-    _require_all(_schema_variable(schema, "deploy_oac"), ["visible: true", "default: false"], context="deploy_oac schema")
+    _require_all(
+        _terraform_variable(variables, "deploy_oac"), ["default     = false"], context="deploy_oac"
+    )
+    _require_all(
+        _schema_variable(schema, "deploy_oac"),
+        ["visible: true", "default: false"],
+        context="deploy_oac schema",
+    )
     for name in OAC_VARIABLES[1:]:
         _terraform_variable(variables, name)
-        _require_all(_schema_variable(schema, name), ["visible: deploy_oac"], context=f"{name} schema")
+        _require_all(
+            _schema_variable(schema, name), ["visible: deploy_oac"], context=f"{name} schema"
+        )
     normalized = re.sub(r"[ \t]+", " ", oac)
     _require_all(
         normalized,
@@ -1745,8 +2229,13 @@ def _verify_oac(schema: str, variables: str, oac: str, outputs: str, cloud_init_
         if forbidden in re.sub(r"(?m)^\s*#.*$", "", oac) or f'variable "{forbidden}"' in variables:
             raise AssertionError(f"the stack must not use {forbidden} for Oracle Analytics Cloud")
     # cloud-init に入れない（deploy_oac の切り替えで user_data を変えない）。
-    if "deploy_oac" in cloud_init_sources or "oci_analytics_analytics_instance" in cloud_init_sources:
-        raise AssertionError("Oracle Analytics Cloud must not be written to cloud-init or platform/.env")
+    if (
+        "deploy_oac" in cloud_init_sources
+        or "oci_analytics_analytics_instance" in cloud_init_sources
+    ):
+        raise AssertionError(
+            "Oracle Analytics Cloud must not be written to cloud-init or platform/.env"
+        )
     _require_all(
         re.sub(r"[ \t]+", " ", outputs),
         [
@@ -1762,20 +2251,40 @@ def _verify_oac(schema: str, variables: str, oac: str, outputs: str, cloud_init_
 
 # 任意の MCP の入口の API Gateway（#6023）の入力（フォームの group の並び）。
 MCP_GATEWAY_GROUP = "MCP の入口の API Gateway"
-MCP_GATEWAY_VARIABLES = ["deploy_mcp_gateway", "mcp_gateway_products", "mcp_gateway_subnet_id", "mcp_gateway_nsg_ids"]
+MCP_GATEWAY_VARIABLES = [
+    "deploy_mcp_gateway",
+    "mcp_gateway_products",
+    "mcp_gateway_subnet_id",
+    "mcp_gateway_nsg_ids",
+]
 
 
 def _verify_mcp_gateway(schema: str, variables: str, gateway: str, cloud_init_sources: str) -> None:
-    """任意の MCP の入口の API Gateway（#6023）: MCP の入口だけを転送し、ネットワークの規則は作らない。"""
+    """任意の MCP の入口の API Gateway（#6023）: MCP
+    の入口だけを転送し、ネットワークの規則は作らない。
+    """
     visible, group = _schema_groups(schema)[MCP_GATEWAY_GROUP]
     if visible != "deploy_suite" or group != MCP_GATEWAY_VARIABLES:
         raise AssertionError(f"{MCP_GATEWAY_GROUP} group: visible={visible}, variables={group}")
-    _require_all(_terraform_variable(variables, "deploy_mcp_gateway"), ["default     = false"], context="deploy_mcp_gateway")
+    _require_all(
+        _terraform_variable(variables, "deploy_mcp_gateway"),
+        ["default     = false"],
+        context="deploy_mcp_gateway",
+    )
     for name in MCP_GATEWAY_VARIABLES[1:]:
         _terraform_variable(variables, name)
-        _require_all(_schema_variable(schema, name), ["visible: deploy_mcp_gateway"], context=f"{name} schema")
-    # Resource Manager は array の入力を「rag,nl2sql,agent」の文字列で渡すため、フォームも Terraform も文字列にする（#6034）。
-    _require_all(_schema_variable(schema, "mcp_gateway_products"), ["type: string", 'default: "rag,nl2sql,agent"'], context="mcp_gateway_products schema")
+        _require_all(
+            _schema_variable(schema, name),
+            ["visible: deploy_mcp_gateway"],
+            context=f"{name} schema",
+        )
+    # Resource Manager は array の入力を「rag,nl2sql,agent」の文字列で渡すため、
+    # フォームも Terraform も文字列にする（#6034）。
+    _require_all(
+        _schema_variable(schema, "mcp_gateway_products"),
+        ["type: string", 'default: "rag,nl2sql,agent"'],
+        context="mcp_gateway_products schema",
+    )
     _require_all(
         re.sub(r"[ \t]+", " ", _terraform_variable(variables, "mcp_gateway_products")),
         ["type = string", 'default = "rag,nl2sql,agent"'],
@@ -1795,14 +2304,19 @@ def _verify_mcp_gateway(schema: str, variables: str, gateway: str, cloud_init_so
     )
     code = re.sub(r"(?m)^\s*#.*$", "", gateway)
     # stack はセキュリティ・リスト・NSG・IAM policy を作らない（#259）。
-    for forbidden in ("oci_core_security_list", "oci_core_network_security_group", "oci_identity_policy"):
+    for forbidden in (
+        "oci_core_security_list",
+        "oci_core_network_security_group",
+        "oci_identity_policy",
+    ):
         if forbidden in code:
             raise AssertionError(f"mcp_gateway.tf must not create {forbidden}")
     if "deploy_mcp_gateway" in cloud_init_sources or "oci_apigateway" in cloud_init_sources:
         raise AssertionError("the MCP gateway must not be written to cloud-init or platform/.env")
 
 
-# 任意の Oracle AI Data Platform（#5917）の入力（フォームの group の並び）と既定値（利用者の決定。2026-11-27）。
+# 任意の Oracle AI Data Platform（#5917）の入力（フォームの group
+# の並び）と既定値（利用者の決定。2026-11-27）。
 AIDP_GROUP = "AI Data Platform"
 AIDP_VARIABLES = [
     "deploy_aidp",
@@ -1834,16 +2348,30 @@ AIDP_OUTPUTS = [
 ]
 
 
-def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, outputs: str, bootstrap: str) -> None:
-    """任意の Oracle AI Data Platform（#5917）: 入力・資源・IAM の確認・DB ユーザーの置き場所・output。"""
+def _verify_aidp(
+    schema: str, variables: str, aidp: str, locals_source: str, outputs: str, bootstrap: str
+) -> None:
+    """任意の Oracle AI Data Platform（#5917）: 入力・資源・IAM
+    の確認・DB ユーザーの置き場所・output。
+    """
     for name, default in AIDP_BOOL_DEFAULTS.items():
         _require_all(
-            _terraform_variable(variables, name), ["type        = bool", f"default     = {default}"], context=name
+            _terraform_variable(variables, name),
+            ["type        = bool", f"default     = {default}"],
+            context=name,
         )
-        _require_all(_schema_variable(schema, name), ["type: boolean", f"default: {default}"], context=f"{name} schema")
+        _require_all(
+            _schema_variable(schema, name),
+            ["type: boolean", f"default: {default}"],
+            context=f"{name} schema",
+        )
     _require_all(
         _terraform_variable(variables, "aidp_db_user_name"),
-        ['default     = "ADB_AIDP_USER"', 'can(regex("^[A-Za-z][A-Za-z0-9_]{0,29}$", var.aidp_db_user_name))', '"ADMIN"'],
+        [
+            'default     = "ADB_AIDP_USER"',
+            'can(regex("^[A-Za-z][A-Za-z0-9_]{0,29}$", var.aidp_db_user_name))',
+            '"ADMIN"',
+        ],
         context="aidp_db_user_name",
     )
     _require_all(
@@ -1851,23 +2379,32 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
         ["length(var.aidp_db_user_password) >= 12", "length(var.aidp_db_user_password) <= 30"],
         context="aidp_db_user_password",
     )
-    # フォーム: 「NL2SQL Deep Data Security」の後の group。配備するかどうか以外は、配備するときだけ出す。
+    # フォーム: 「NL2SQL Deep Data Security」の後の group。
+    # 配備するかどうか以外は、配備するときだけ出す。
     groups = _schema_groups(schema)
     visible, members = groups.get(AIDP_GROUP, ("", []))
     if visible != "true" or members != AIDP_VARIABLES:
-        raise AssertionError(f"the {AIDP_GROUP} group must list the AIDP inputs in order: {members}")
+        raise AssertionError(
+            f"the {AIDP_GROUP} group must list the AIDP inputs in order: {members}"
+        )
     titles = list(groups)
     order = ["NL2SQL Deep Data Security", AIDP_GROUP, "配備する製品"]
     if [title for title in titles if title in order] != order:
-        raise AssertionError(f"the {AIDP_GROUP} group must follow NL2SQL Deep Data Security: {titles}")
-    _require_all(_schema_variable(schema, "deploy_aidp"), ["visible: true"], context="deploy_aidp schema")
+        raise AssertionError(
+            f"the {AIDP_GROUP} group must follow NL2SQL Deep Data Security: {titles}"
+        )
+    _require_all(
+        _schema_variable(schema, "deploy_aidp"), ["visible: true"], context="deploy_aidp schema"
+    )
     for name in AIDP_VARIABLES[1:]:
         # AIDP 用の DB ユーザーは主 Compute が作るので、主 Compute を作るときだけ出す（#6430）。
         if name.startswith("aidp_db_user_"):
             expected = "visible:\n      and:\n        - deploy_aidp\n        - deploy_suite"
         elif name.startswith("aidp_vector_db_"):
             # D-6442: AI 機能を使うときだけ出す。パスワードは専用の vector DB を作るときだけ。
-            expected = "visible:\n      and:\n        - deploy_aidp\n        - aidp_ai_feature_enabled"
+            expected = (
+                "visible:\n      and:\n        - deploy_aidp\n        - aidp_ai_feature_enabled"
+            )
         else:
             expected = "visible: deploy_aidp"
         _require_all(_schema_variable(schema, name), [expected], context=f"{name} schema")
@@ -1878,21 +2415,31 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
         [
             'resource "oci_ai_data_platform_ai_data_platform" "suite" {',
             "count = var.deploy_aidp ? 1 : 0",
-            # 置き場所は ADB のコンパートメント。vector DB は既定で専用の ADB、オフなら stack の ADB（新規 / 既存。D-6442）。
+            # 置き場所は ADB のコンパートメント。vector DB は既定で専用の
+            # ADB、オフなら stack の ADB（新規 / 既存。D-6442）。
             "compartment_id = var.adb_compartment_ocid",
             "is_enable_ai_feature = var.aidp_ai_feature_enabled",
-            "vector_db_id = !var.aidp_ai_feature_enabled ? null : var.aidp_vector_db_create ? oci_database_autonomous_database.aidp_vector_db[0].id : local.effective_adb_ocid",
-            "vector_db_admin_cred = !var.aidp_ai_feature_enabled ? null : var.aidp_vector_db_create ? var.aidp_vector_db_admin_password : local.effective_adb_admin_password",
+            "vector_db_id = !var.aidp_ai_feature_enabled ? null : var.aidp_vector_db_create "
+            "? oci_database_autonomous_database.aidp_vector_db[0].id : local.effective_adb_ocid",
+            "vector_db_admin_cred = !var.aidp_ai_feature_enabled ? null : "
+            "var.aidp_vector_db_create ? var.aidp_vector_db_admin_password "
+            ": local.effective_adb_admin_password",
             # stack は IAM policy を作らない。未確認なら plan で止める。
             "condition = var.aidp_iam_policies_confirmed",
-            # 既存の ADB の ADMIN のパスワードは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも必須（専用の vector DB でも）。
+            # 既存の ADB の ADMIN のパスワードは、既存の ADB でアプリ用の DB
+            # ユーザーを使わない構成でも必須（専用の vector DB でも）。
             'condition = local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""',
-            'condition = !local.aidp_vector_db_dedicated || trimspace(var.aidp_vector_db_admin_password) != ""',
+            "condition = !local.aidp_vector_db_dedicated || "
+            'trimspace(var.aidp_vector_db_admin_password) != ""',
             'condition = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""',
-            "condition = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
+            "condition = !var.deploy_suite || local.aidp_db_user != "
+            "upper(trimspace(local.effective_oracle_user))",
             "aidp_db_user = upper(trimspace(var.aidp_db_user_name))",
-            # D-6436: LH の ADB では AI 機能の有効化が作成の timeout を超える。新規は入力、既存は ADB の workload で Plan に止める。
-            "aidp_vector_db_workload = var.aidp_vector_db_create ? \"DW\" : local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, \"\")",
+            # D-6436: LH の ADB では AI 機能の有効化が作成の timeout を超える。
+            # 新規は入力、既存は ADB の workload で Plan に止める。
+            'aidp_vector_db_workload = var.aidp_vector_db_create ? "DW" : local.create_new_adb '
+            "? var.adb_workload : "
+            'try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, "")',
             'condition = !var.aidp_ai_feature_enabled || local.aidp_vector_db_workload != "LH"',
         ],
         context="aidp.tf",
@@ -1906,11 +2453,16 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
             ("random_string", "aidp_vector_db_suffix"),
         ]
     ):
-        raise AssertionError(f"aidp.tf must create only AIDP and its dedicated vector database: {resources}")
-    # 画面の host は「alias key ＋ リージョンの符号」。符号は対応リージョンの分だけ持つ（region の validation と同じ集合）。
+        raise AssertionError(
+            f"aidp.tf must create only AIDP and its dedicated vector database: {resources}"
+        )
+    # 画面の host は「alias key ＋ リージョンの符号」。
+    # 符号は対応リージョンの分だけ持つ（region の validation と同じ集合）。
     region_keys = dict(re.findall(r'(?m)^    "([a-z0-9-]+)"\s*=\s*"([a-z]{3})"$', aidp))
     if set(region_keys) != set(SUPPORTED_REGIONS):
-        raise AssertionError(f"aidp_region_keys must cover the supported regions: {sorted(region_keys)}")
+        raise AssertionError(
+            f"aidp_region_keys must cover the supported regions: {sorted(region_keys)}"
+        )
     _require_all(
         aidp,
         [
@@ -1921,9 +2473,13 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
     )
     for forbidden in ("oci_identity_", "oci_kms_", "oci_vault_"):
         if forbidden in aidp:
-            raise AssertionError(f"the stack must not create IAM policies or a Vault for Oracle AI Data Platform: {forbidden}")
+            raise AssertionError(
+                "the stack must not create IAM policies or a Vault for "
+                f"Oracle AI Data Platform: {forbidden}"
+            )
 
-    # 共通 .env: deploy_aidp=true のときだけ書く（false の配備の cloud-init を変えない）。パスワードは書かない。
+    # 共通 .env: deploy_aidp=true のときだけ書く（false の配備の
+    # cloud-init を変えない）。パスワードは書かない。
     platform_env = _heredoc(locals_source, "platform_env")
     block = re.search(r"(?ms)^%\{if var\.deploy_aidp~\}\n(.*?)^%\{endif~\}\n", platform_env)
     if block is None:
@@ -1939,7 +2495,9 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
         raise AssertionError("PLATFORM_AIDP_* must stay inside the deploy_aidp block")
     for heredoc in ("platform_env", "rag_backend_env", "nl2sql_backend_env", "agent_backend_env"):
         if "aidp_db_user_password" in _heredoc(locals_source, heredoc):
-            raise AssertionError(f"{heredoc} must not contain the Oracle AI Data Platform database user password")
+            raise AssertionError(
+                f"{heredoc} must not contain the Oracle AI Data Platform database user password"
+            )
     _require_all(
         _heredoc(locals_source, "adb_aidp_user_env"),
         [
@@ -1958,9 +2516,14 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
     )
     block = re.search(r'(?ms)^%\{ if adb_aidp_user_env != "" ~\}\n(.*?)^%\{ endif ~\}', bootstrap)
     if block is None or not re.search(
-        r'path: "/u01/aipoc/props/adb_aidp_user.env"\n    permissions: "0600"\n    owner: "root:root"\n', block.group(1)
+        r'path: "/u01/aipoc/props/adb_aidp_user.env"\n    '
+        r'permissions: "0600"\n    owner: "root:root"\n',
+        block.group(1),
     ):
-        raise AssertionError("adb_aidp_user.env must be written root-only (0600) and only with Oracle AI Data Platform")
+        raise AssertionError(
+            "adb_aidp_user.env must be written root-only (0600) "
+            "and only with Oracle AI Data Platform"
+        )
 
     # DB ユーザーの作成は Compute の上（アプリ用の DB ユーザーの後、製品の配備の前）。
     suite_init = (SUITE_DEPLOY_DIR / "suite-init.sh").read_text(encoding="utf-8")
@@ -1969,12 +2532,19 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
         raise AssertionError("suite-init.sh main not found")
     _require_in_order(
         main_body.group(1),
-        ["if ! provision_db_app_user; then\n", "if ! provision_db_aidp_user; then\n", "deploy_products\n"],
+        [
+            "if ! provision_db_app_user; then\n",
+            "if ! provision_db_aidp_user; then\n",
+            "deploy_products\n",
+        ],
         context="suite-init main (aidp)",
     )
     _require_all(
         suite_init,
-        ['"${PROPS_DIR}/adb_aidp_user.env"', 'run_suite_db_user apply-aidp --aidp-env "${aidp_env}"'],
+        [
+            '"${PROPS_DIR}/adb_aidp_user.env"',
+            'run_suite_db_user apply-aidp --aidp-env "${aidp_env}"',
+        ],
         context="suite-init provision_db_aidp_user",
     )
     script = (SUITE_DEPLOY_DIR / "suite-db-user.py").read_text(encoding="utf-8")
@@ -1993,18 +2563,29 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
     aidp_grants = script.split("AIDP_USER_GRANTS = (", 1)[1].split(")", 1)[0]
     for forbidden in ("PDB_DBA", "ANY", "DATA ROLE", "DATA GRANT"):
         if forbidden in aidp_grants:
-            raise AssertionError(f"the Oracle AI Data Platform database user must not get {forbidden}")
+            raise AssertionError(
+                f"the Oracle AI Data Platform database user must not get {forbidden}"
+            )
 
-    # output: 配備しないときは null。パスワードは出さない。フォームの output は配備するときだけ出す。
+    # output: 配備しないときは null。パスワードは出さない。
+    # フォームの output は配備するときだけ出す。
     for name in AIDP_OUTPUTS:
         body = re.search(rf'(?ms)^output "{name}" \{{.*?^\}}', outputs)
-        if body is None or "var.deploy_aidp ?" not in body.group(0) or ": null" not in body.group(0):
+        if (
+            body is None
+            or "var.deploy_aidp ?" not in body.group(0)
+            or ": null" not in body.group(0)
+        ):
             raise AssertionError(f"output {name} must be null unless deploy_aidp is true")
         if "password" in body.group(0).lower().replace("enter the password", ""):
             raise AssertionError(f"output {name} must not expose a password")
-        section = re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  [a-z0-9_]+:\n|\Z)", _schema_section(schema, "outputs"))
+        section = re.search(
+            rf"(?ms)^  {name}:\n(.*?)(?=^  [a-z0-9_]+:\n|\Z)", _schema_section(schema, "outputs")
+        )
         if section is None or "visible: deploy_aidp" not in section.group(1):
-            raise AssertionError(f"schema output {name} must be visible only when deploy_aidp is true")
+            raise AssertionError(
+                f"schema output {name} must be visible only when deploy_aidp is true"
+            )
     # AIDP の URL はアプリケーションの入口の並び（CA の証明書の前）、ほかは末尾。
     output_names = re.findall(r"(?m)^  ([a-z0-9_]+):\n", _schema_section(schema, "outputs"))
     if output_names.index("aidp_url") > output_names.index("ca_certificate_url"):
@@ -2012,17 +2593,28 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
     # 末尾は AIDP の接続の情報、その後に Oracle Analytics Cloud の OCID（#5933）。
     tail = [*AIDP_OUTPUTS[1:], "oac_ocid"]
     if output_names[-len(tail) :] != tail:
-        raise AssertionError(f"AIDP connection outputs and oac_ocid must be the last outputs in order: {output_names}")
+        raise AssertionError(
+            "AIDP connection outputs and oac_ocid must be the "
+            f"last outputs in order: {output_names}"
+        )
 
 
 def _verify_bastion(schema: str, variables: str, bastion: str, outputs: str, script: str) -> None:
-    """任意の bastion の Compute（#2670）。既定は作らず、compartment だけ配備先を継承し、他の構成は独立に設定する。"""
+    """任意の bastion の Compute（#2670）。既定は作らず、compartment
+    だけ配備先を継承し、他の構成は独立に設定する。
+    """
     groups = _schema_groups(schema)
     if groups.get("Bastion") != ("true", ["bastion_enabled"]):
-        raise AssertionError(f"the Bastion group must hold only bastion_enabled: {groups.get('Bastion')}")
+        raise AssertionError(
+            f"the Bastion group must hold only bastion_enabled: {groups.get('Bastion')}"
+        )
     for title in ("bastion の構成", "bastion のネットワークと接続"):
         visible, members = groups.get(title, ("", []))
-        if visible != "bastion_enabled" or not members or any(not name.startswith("bastion_") for name in members):
+        if (
+            visible != "bastion_enabled"
+            or not members
+            or any(not name.startswith("bastion_") for name in members)
+        ):
             raise AssertionError(f"{title} must contain bastion inputs shown only when enabled")
     _require_all(
         _schema_variable(schema, "bastion_enabled"),
@@ -2034,28 +2626,77 @@ def _verify_bastion(schema: str, variables: str, bastion: str, outputs: str, scr
         ["type        = bool", "default     = false"],
         context="bastion_enabled Terraform default",
     )
-    for name in ("bastion_shape", "bastion_image_source_id", "bastion_ssh_authorized_keys", "bastion_availability_domain", "bastion_vcn_id", "bastion_subnet_id"):
+    for name in (
+        "bastion_shape",
+        "bastion_image_source_id",
+        "bastion_ssh_authorized_keys",
+        "bastion_availability_domain",
+        "bastion_vcn_id",
+        "bastion_subnet_id",
+    ):
         _require_all(
-            _schema_variable(schema, name), ["required: true", "visible: bastion_enabled"],
+            _schema_variable(schema, name),
+            ["required: true", "visible: bastion_enabled"],
             context=f"{name} dedicated schema",
         )
-    if "bastion_compartment_ocid" in schema or "bastion_compartment_ocid" in variables or "bastion_compartment_ocid" in bastion:
-        raise AssertionError("Bastion compartment must inherit compartment_ocid without a separate input")
+    if (
+        "bastion_compartment_ocid" in schema
+        or "bastion_compartment_ocid" in variables
+        or "bastion_compartment_ocid" in bastion
+    ):
+        raise AssertionError(
+            "Bastion compartment must inherit compartment_ocid without a separate input"
+        )
     for name in ("bastion_availability_domain", "bastion_vcn_id", "bastion_subnet_id"):
-        _require_all(_schema_variable(schema, name), ["compartmentId: ${compartment_ocid}"], context=f"{name} inherited compartment")
-    for name, default in {"bastion_shape": "VM.Standard.E5.Flex", "bastion_image_source_id": ORACLE_LINUX_IMAGES[DEFAULT_IMAGE_REGION]}.items():
-        _require_all(_schema_variable(schema, name), [f'default: "{default}"'], context=f"{name} schema default")
-        _require_all(_terraform_variable(variables, name), [f'default     = "{default}"'], context=f"{name} Terraform default")
-    _require_all(_schema_variable(schema, "bastion_ssh_authorized_keys"), ["type: oci:core:ssh:publickey"], context="bastion SSH control")
-    _require_all(_schema_variable(schema, "bastion_subnet_id"), ["compartmentId: ${compartment_ocid}", "vcnId: ${bastion_vcn_id}"], context="bastion subnet dependencies")
-    for name, default in BASTION_DEFAULTS.items():
-        _require_all(_schema_variable(schema, name), [f"default: {default}"], context=f"{name} schema default")
         _require_all(
-            _terraform_variable(variables, name), [f"default     = {default}"], context=f"{name} Terraform default"
+            _schema_variable(schema, name),
+            ["compartmentId: ${compartment_ocid}"],
+            context=f"{name} inherited compartment",
+        )
+    for name, default in {
+        "bastion_shape": "VM.Standard.E5.Flex",
+        "bastion_image_source_id": ORACLE_LINUX_IMAGES[DEFAULT_IMAGE_REGION],
+    }.items():
+        _require_all(
+            _schema_variable(schema, name),
+            [f'default: "{default}"'],
+            context=f"{name} schema default",
+        )
+        _require_all(
+            _terraform_variable(variables, name),
+            [f'default     = "{default}"'],
+            context=f"{name} Terraform default",
+        )
+    _require_all(
+        _schema_variable(schema, "bastion_ssh_authorized_keys"),
+        ["type: oci:core:ssh:publickey"],
+        context="bastion SSH control",
+    )
+    _require_all(
+        _schema_variable(schema, "bastion_subnet_id"),
+        ["compartmentId: ${compartment_ocid}", "vcnId: ${bastion_vcn_id}"],
+        context="bastion subnet dependencies",
+    )
+    for name, default in BASTION_DEFAULTS.items():
+        _require_all(
+            _schema_variable(schema, name),
+            [f"default: {default}"],
+            context=f"{name} schema default",
+        )
+        _require_all(
+            _terraform_variable(variables, name),
+            [f"default     = {default}"],
+            context=f"{name} Terraform default",
         )
     _require_all(
         _schema_variable(schema, "bastion_vnc_password"),
-        ["type: password", "required: false", "visible: bastion_enabled", "confirmation: true", "pattern: '^$|^.{8}$'"],
+        [
+            "type: password",
+            "required: false",
+            "visible: bastion_enabled",
+            "confirmation: true",
+            "pattern: '^$|^.{8}$'",
+        ],
         context="bastion_vnc_password schema",
     )
     # TigerVNC は先頭の 8 文字だけを使うため、パスワードはちょうど 8 文字に限る（#2673）。
@@ -2082,18 +2723,43 @@ def _verify_bastion(schema: str, variables: str, bastion: str, outputs: str, scr
         ],
         context="bastion.tf",
     )
-    for reference in ("var.instance_", "var.ssh_authorized_keys", "var.subnet_ai_subnet_id", "var.availability_domain", "var.vcn_ai_vcn_id"):
+    for reference in (
+        "var.instance_",
+        "var.ssh_authorized_keys",
+        "var.subnet_ai_subnet_id",
+        "var.availability_domain",
+        "var.vcn_ai_vcn_id",
+    ):
         if reference in bastion:
             raise AssertionError(f"bastion must not inherit main Compute input: {reference}")
-    _require_all(re.sub(r"[ \t]+", " ", bastion), ["availability_domain = var.bastion_availability_domain", "compartment_id = var.compartment_ocid", "subnet_id = var.bastion_subnet_id"], context="bastion placement")
+    _require_all(
+        re.sub(r"[ \t]+", " ", bastion),
+        [
+            "availability_domain = var.bastion_availability_domain",
+            "compartment_id = var.compartment_ocid",
+            "subnet_id = var.bastion_subnet_id",
+        ],
+        context="bastion placement",
+    )
     # bastion に 3 製品の配備・ADB の情報を渡さない（Suite の Compute の cloud-init とは別）。
-    for leaked in ("cloud_init_user_data", "wallet", "platform_env", "backend_envs", "adb_password"):
+    for leaked in (
+        "cloud_init_user_data",
+        "wallet",
+        "platform_env",
+        "backend_envs",
+        "adb_password",
+    ):
         if leaked in bastion:
             raise AssertionError(f"bastion.tf must not pass the suite deployment inputs: {leaked}")
     if "oci_core_network_security_group" in bastion or "nsg_ids" in bastion:
-        raise AssertionError("The stack must not create NSGs; allow the bastion ports in the subnet security list")
+        raise AssertionError(
+            "The stack must not create NSGs; allow the bastion ports in the subnet security list"
+        )
     if not script.startswith("#!/bin/bash\n"):
-        raise AssertionError("cloud_init/bastion.sh must start with the shebang (cloud-init runs it as a shell script)")
+        raise AssertionError(
+            "cloud_init/bastion.sh must start with the shebang "
+            "(cloud-init runs it as a shell script)"
+        )
     _require_all(
         script,
         [
@@ -2120,16 +2786,25 @@ def _verify_bastion(schema: str, variables: str, bastion: str, outputs: str, scr
         ("ssh_to_bastion", "ssh -o ServerAliveInterval=10 opc@${local.bastion_access_ip}"),
     ):
         block = re.search(rf'(?ms)^output "{name}" \{{.*?^\}}', outputs)
-        if block is None or value not in block.group(0) or "var.bastion_enabled ?" not in block.group(0):
-            raise AssertionError(f"output {name} must be shown only when bastion_enabled")
-        # 行の中だけに一致させる（`.` を改行にも一致させると、後ろの output が増えたときに後戻りが爆発する。#5917）。
-        if not re.search(
-            rf"(?m)^  {name}:\n(?:    [^\n]*\n)*?    visible: bastion_enabled", _schema_section(schema, "outputs")
+        if (
+            block is None
+            or value not in block.group(0)
+            or "var.bastion_enabled ?" not in block.group(0)
         ):
-            raise AssertionError(f"output {name} must be shown only when bastion_enabled in the schema")
+            raise AssertionError(f"output {name} must be shown only when bastion_enabled")
+        # 行の中だけに一致させる（`.` を改行にも一致させると、後ろの
+        # output が増えたときに後戻りが爆発する。#5917）。
+        if not re.search(
+            rf"(?m)^  {name}:\n(?:    [^\n]*\n)*?    visible: bastion_enabled",
+            _schema_section(schema, "outputs"),
+        ):
+            raise AssertionError(
+                f"output {name} must be shown only when bastion_enabled in the schema"
+            )
 
 
-# 時間帯（#3255・#3274）: stack で選べるのは OCI と同じ IANA の地域名の 2 つだけ（利用者の決定）。既定は UTC。
+# 時間帯（#3255・#3274）: stack で選べるのは OCI と同じ IANA
+# の地域名の 2 つだけ（利用者の決定）。既定は UTC。
 # 配備した後の platform/.env の PLATFORM_TIMEZONE は任意の IANA の地域名を受ける（入口だけを絞る）。
 TIMEZONE_CHOICES = ["UTC", "Asia/Tokyo"]
 DEFAULT_TIMEZONE = "UTC"
@@ -2164,7 +2839,9 @@ def _verify_timezone(schema: str, variables: str) -> None:
         variable,
         [
             f'default     = "{DEFAULT_TIMEZONE}"',
-            "contains([" + ", ".join(f'"{value}"' for value in TIMEZONE_CHOICES) + "], var.timezone)",
+            "contains(["
+            + ", ".join(f'"{value}"' for value in TIMEZONE_CHOICES)
+            + "], var.timezone)",
         ],
         context="Terraform variable timezone",
     )
@@ -2173,7 +2850,9 @@ def _verify_timezone(schema: str, variables: str) -> None:
 def _verify_oracle_linux(
     schema: str, variables: str, outputs: str, bootstrap: str, scripts: dict[str, str]
 ) -> None:
-    """Compute の OS（Oracle Linux 9）・ユーザー（opc）と、配備のスクリプトの OS の前提（#1611）。"""
+    """Compute の OS（Oracle Linux 9）・ユーザー（opc）と、
+    配備のスクリプトの OS の前提（#1611）。
+    """
     image_schema = _schema_variable(schema, "instance_image_source_id")
     enum = re.findall(r'(?m)^      - "(ocid1\.image\.[^"]+)"$', image_schema)
     if enum != list(ORACLE_LINUX_IMAGES.values()):
@@ -2183,19 +2862,31 @@ def _verify_oracle_linux(
     if bastion_enum != list(ORACLE_LINUX_IMAGES.values()):
         raise AssertionError("Bastion image options must match the pinned Oracle Linux 9 images")
     default_image = ORACLE_LINUX_IMAGES[DEFAULT_IMAGE_REGION]
-    if f'default: "{default_image}"' not in image_schema or f'default     = "{default_image}"' not in variables:
-        raise AssertionError("the default Compute image must be the Oracle Linux 9 image of ap-osaka-1")
+    if (
+        f'default: "{default_image}"' not in image_schema
+        or f'default     = "{default_image}"' not in variables
+    ):
+        raise AssertionError(
+            "the default Compute image must be the Oracle Linux 9 image of ap-osaka-1"
+        )
     if "Oracle Linux 9" not in image_schema:
         raise AssertionError("the Compute image description must say Oracle Linux 9")
     if f"ssh -o ServerAliveInterval=10 {COMPUTE_USER}@" not in outputs:
         raise AssertionError(f"ssh_to_instance must log in as {COMPUTE_USER}")
-    for name, source in {"schema.yaml": schema, "variables.tf": variables, "output.tf": outputs, **scripts}.items():
+    for name, source in {
+        "schema.yaml": schema,
+        "variables.tf": variables,
+        "output.tf": outputs,
+        **scripts,
+    }.items():
         if re.search(r"(?i)ubuntu", source):
             raise AssertionError(f"{name} must not assume Ubuntu (#1611)")
     for name, source in {"bootstrap": bootstrap, **scripts}.items():
         leftovers = [token for token in UBUNTU_ONLY_TOKENS if token in source]
         if leftovers:
-            raise AssertionError(f"{name} must not use Ubuntu-only commands or paths (#1611): {leftovers}")
+            raise AssertionError(
+                f"{name} must not use Ubuntu-only commands or paths (#1611): {leftovers}"
+            )
     for product in PRODUCTS:
         _require_all(
             scripts[f"{product}/init_script.sh"],
@@ -2216,7 +2907,8 @@ def _verify_oracle_linux(
             "firewall-cmd --reload",
             "setsebool -P httpd_can_network_connect 1",
             'semanage fcontext -a -t usr_t "${SUITE_REPO_DIR}(/.*)?"',
-            'semanage fcontext -a -t httpd_sys_content_t "${SUITE_REPO_DIR}/${product}/frontend/dist(/.*)?"',
+            "semanage fcontext -a -t httpd_sys_content_t "
+            '"${SUITE_REPO_DIR}/${product}/frontend/dist(/.*)?"',
             'semanage fcontext -a -t cert_t "${SSL_DIR}(/.*)?"',
             'semanage port -a -t http_port_t -p tcp "${port}"',
             # 開発用の worktree と repository の中の一時ファイルは辿らない（#2258）。
@@ -2228,20 +2920,36 @@ def _verify_oracle_linux(
     # 製品の venv・systemd の unit を作る前に、SELinux の context の規則を置く。
     _require_in_order(
         scripts["platform/deploy/suite-init.sh"],
-        ["  install_os_packages\n", "  configure_firewall\n", "  configure_selinux\n", "  deploy_products\n"],
+        [
+            "  install_os_packages\n",
+            "  configure_firewall\n",
+            "  configure_selinux\n",
+            "  deploy_products\n",
+        ],
         context="platform/deploy/suite-init.sh main order (Oracle Linux)",
     )
-    template = (REPO_ROOT / "platform" / "templates" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+    template = (REPO_ROOT / "platform" / "templates" / "nginx" / "nginx.conf").read_text(
+        encoding="utf-8"
+    )
     _require_all(
         template,
-        ["user nginx;", "include /usr/share/nginx/modules/*.conf;", "include /etc/nginx/conf.d/*.conf;"],
+        [
+            "user nginx;",
+            "include /usr/share/nginx/modules/*.conf;",
+            "include /etc/nginx/conf.d/*.conf;",
+        ],
         context="platform/templates/nginx/nginx.conf",
     )
     if re.search(r"(?m)^\s*(?:server|listen)\b", template):
-        raise AssertionError("platform/templates/nginx/nginx.conf must not keep the package default server")
+        raise AssertionError(
+            "platform/templates/nginx/nginx.conf must not keep the package default server"
+        )
     packages = re.search(r"(?ms)^packages:\n(.*?)^\S", bootstrap)
     if packages is None or "  - curl\n" in packages.group(1):
-        raise AssertionError("cloud-init packages must not list curl (curl-minimal of the Oracle Linux image conflicts)")
+        raise AssertionError(
+            "cloud-init packages must not list curl (curl-minimal "
+            "of the Oracle Linux image conflicts)"
+        )
     for name in ("firewalld", "policycoreutils-python-utils"):
         if f"  - {name}\n" not in packages.group(1):
             raise AssertionError(f"cloud-init must install {name}")
@@ -2249,7 +2957,9 @@ def _verify_oracle_linux(
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path, help="Path to the packaged OCI Resource Manager stack ZIP.")
+    parser.add_argument(
+        "package", type=Path, help="Path to the packaged OCI Resource Manager stack ZIP."
+    )
     return parser.parse_args(argv)
 
 

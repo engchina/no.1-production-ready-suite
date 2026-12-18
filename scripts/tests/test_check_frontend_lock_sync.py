@@ -1,4 +1,6 @@
-"""scripts/check-frontend-lock-sync.py が、lock の写しと package.json のずれを見つけることを確かめる（#6231）。"""
+"""scripts/check-frontend-lock-sync.py が、lock の写しと package.json
+のずれを見つけることを確かめる（#6231）。
+"""
 
 from __future__ import annotations
 
@@ -9,7 +11,8 @@ import unittest
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
-    "check_frontend_lock_sync", Path(__file__).resolve().parent.parent / "check-frontend-lock-sync.py"
+    "check_frontend_lock_sync",
+    Path(__file__).resolve().parent.parent / "check-frontend-lock-sync.py",
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -25,7 +28,11 @@ class MismatchesTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.manifest = {"name": "@shared/ui", "version": "0.1.0", "dependencies": {"lib-a": "^1.2.0"}}
+        self.manifest = {
+            "name": "@shared/ui",
+            "version": "0.1.0",
+            "dependencies": {"lib-a": "^1.2.0"},
+        }
         write(self.root / "shared/packages/ui/package.json", self.manifest)
 
     def lock(self, shared_entry: dict) -> None:
@@ -35,7 +42,10 @@ class MismatchesTest(unittest.TestCase):
                 "packages": {
                     "": {"dependencies": {"@shared/ui": "file:../../shared/packages/ui"}},
                     "../../shared/packages/ui": shared_entry,
-                    "node_modules/@shared/ui": {"resolved": "../../shared/packages/ui", "link": True},
+                    "node_modules/@shared/ui": {
+                        "resolved": "../../shared/packages/ui",
+                        "link": True,
+                    },
                     "node_modules/lib-a": {"version": "1.2.3"},
                 }
             },
@@ -53,7 +63,10 @@ class MismatchesTest(unittest.TestCase):
         )
 
     def test_field_only_in_manifest_is_reported(self) -> None:
-        write(self.root / "shared/packages/ui/package.json", {**self.manifest, "devDependencies": {"tool": "^2.0.0"}})
+        write(
+            self.root / "shared/packages/ui/package.json",
+            {**self.manifest, "devDependencies": {"tool": "^2.0.0"}},
+        )
         self.lock({"name": "@shared/ui", "version": "0.1.0", "dependencies": {"lib-a": "^1.2.0"}})
         self.assertEqual(
             module.mismatches(self.root),

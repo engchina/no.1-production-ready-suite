@@ -1,6 +1,8 @@
-"""Wallet を小さくする extract_wallet.sh（external data source）は、同じ入力から必ず同じ出力を返す（#5945）。
+"""Wallet を小さくする extract_wallet.sh（external data source）
+は、同じ入力から必ず同じ出力を返す（#5945）。
 
-出力が実行のたびに変わるか、plan の時点で決まらないと、cloud-init の user_data が変わり、stack を apply するたびに
+出力が実行のたびに変わるか、plan の時点で決まらないと、cloud-init
+の user_data が変わり、stack を apply するたびに
 Compute が作り直される。
 """
 

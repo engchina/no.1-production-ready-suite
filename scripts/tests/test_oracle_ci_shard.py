@@ -16,10 +16,7 @@ from oracle_ci_shard import pytest_collection_modifyitems, shard_for
 
 class OracleShardTests(unittest.TestCase):
     def test_shards_cover_all_items_once_and_preserve_order(self):
-        original = [
-            SimpleNamespace(nodeid=f"tests/test_a.py::test_case[{i}]")
-            for i in range(1000)
-        ]
+        original = [SimpleNamespace(nodeid=f"tests/test_a.py::test_case[{i}]") for i in range(1000)]
         for count in (1, 2, 3):
             shards = []
             for index in range(count):
@@ -30,17 +27,11 @@ class OracleShardTests(unittest.TestCase):
                 }.__getitem__
                 items = original.copy()
                 pytest_collection_modifyitems(config, items)
-                expected = [
-                    item for item in original if shard_for(item.nodeid, count) == index
-                ]
+                expected = [item for item in original if shard_for(item.nodeid, count) == index]
                 self.assertEqual(items, expected)
                 self.assertTrue(items)
                 config.hook.pytest_deselected.assert_called_once_with(
-                    items=[
-                        item
-                        for item in original
-                        if shard_for(item.nodeid, count) != index
-                    ]
+                    items=[item for item in original if shard_for(item.nodeid, count) != index]
                 )
                 shards.extend(item.nodeid for item in items)
             self.assertCountEqual(shards, [item.nodeid for item in original])
@@ -53,8 +44,7 @@ class OracleShardTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-c",
-                    "from oracle_ci_shard import shard_for; "
-                    + f"print(shard_for({nodeid!r}, 2))",
+                    "from oracle_ci_shard import shard_for; " + f"print(shard_for({nodeid!r}, 2))",
                 ],
                 env=os.environ | {"PYTHONHASHSEED": seed, "PYTHONPATH": sys.path[0]},
                 text=True,

@@ -2,9 +2,14 @@
 
 from fastapi.testclient import TestClient
 
-from app.main import app
 
-client = TestClient(app)
+def _create_client() -> TestClient:
+    from app.main import app
+
+    return TestClient(app)
+
+
+client = _create_client()
 
 
 def test_health() -> None:

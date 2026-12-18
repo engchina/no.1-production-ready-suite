@@ -2,23 +2,31 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["fonttools[woff]==4.60.1"]
 # ///
-"""Web の書体に寸法を合わせた代わりの書体（`tokens/font-fallback.css`）の値を、実際の書体のファイルから求める（#3335）。
+"""Web の書体に寸法を合わせた代わりの書体（`tokens/font-fallback.css`）\
+の値を、実際の書体のファイルから求める（#3335）。
 
-使い方（RAG / Agent / NL2SQL のどれかの frontend で `npm ci` した後。OS の書体は Liberation Sans / Mono のファイル）:
+使い方（RAG / Agent / NL2SQL のどれかの frontend で `npm ci` した後。\
+OS の書体は Liberation Sans / Mono のファイル）:
 
     uv run platform/packages/ui/scripts/font-fallback-metrics.py \
       --fontsource rag/frontend/node_modules \
       --liberation-sans /usr/share/fonts/liberation-sans \
       --liberation-mono /usr/share/fonts/liberation-mono
 
-求め方（Next.js の `next/font`・Fontaine と同じ。横幅の平均は capsize の `xWidthAvg` と同じ英文の字の頻度の重み）:
+求め方（Next.js の `next/font`・Fontaine と同じ。横幅の平均は capsize \
+の `xWidthAvg` と同じ英文の字の頻度の重み）:
 
-- `size-adjust` = Web の書体の平均の字幅 / 代わりの書体の平均の字幅（どちらも units-per-em で割った値）。
-  ラテン文字の範囲だけに使う。かな・漢字は日本語・中国語の書体のどれも全角（1em）なので 100% のまま。
-- `ascent-override` / `descent-override` / `line-gap-override` = Web の書体の hhea の値 / units-per-em / `size-adjust`。
+- `size-adjust` = Web の書体の平均の字幅 / 代わりの書体の平均の字幅（どちらも \
+units-per-em で割った値）。
+  ラテン文字の範囲だけに使う。かな・漢字は日本語・中国語の書体のどれも全角（1em）\
+なので 100% のまま。
+- `ascent-override` / `descent-override` / `line-gap-override` = Web \
+の書体の hhea の値 / units-per-em / `size-adjust`。
   代わりの書体の縦の寸法を Web の書体と同じにし、差し替えで行の中の基線が動かないようにする。
-- Liberation Sans / Mono は Arial / Courier New と字幅が同じ（metric compatible）なので、同じ値を Arial /
-  Courier New の `local()` にも使う。Noto Sans JP は可変の書体を太さ 400 / 700 の instance にしてから測る。
+- Liberation Sans / Mono は Arial / Courier New と字幅が同じ（metric \
+compatible）なので、同じ値を Arial /
+  Courier New の `local()` にも使う。Noto Sans JP は可変の書体を太さ \
+400 / 700 の instance にしてから測る。
 """
 
 from __future__ import annotations
@@ -31,7 +39,8 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-# capsize（@capsizecss/unpack の weightings.ts の latin）の字の頻度の重み。Next.js の next/font も同じ表を使う。
+# capsize（@capsizecss/unpack の weightings.ts の latin）
+# の字の頻度の重み。Next.js の next/font も同じ表を使う。
 LATIN_WEIGHTS: dict[str, float] = {
     "0": 0.0053, "1": 0.0023, "2": 0.0026, "3": 0.001, "4": 0.0008, "5": 0.0015, "6": 0.0007,
     "7": 0.0005, "8": 0.0007, "9": 0.0006, ",": 0.0083, " ": 0.154, "t": 0.0672, "h": 0.0351,
@@ -89,7 +98,8 @@ def metrics(font: TTFont) -> Metrics:
         ascent=hhea.ascent / upem,
         descent=-hhea.descent / upem,
         line_gap=hhea.lineGap / upem,
-        # 頻度の表の字が欠けていても、ある字の重みで割って平均にする（capsize は欠けた字を xAvgCharWidth で補う）。
+        # 頻度の表の字が欠けていても、ある字の重みで割って平均にする（capsize
+        # は欠けた字を xAvgCharWidth で補う）。
         avg_width=total / weights / upem,
         ideograph_width=hmtx[ideograph][0] / upem if ideograph else None,
     )
@@ -108,19 +118,31 @@ def report(label: str, web: Metrics, fallback: Metrics) -> None:
     print(f"  line-gap-override: {percent(web.line_gap / size_adjust)};")
     print(
         f"  /* web: ascent {web.ascent:.4f} descent {web.descent:.4f} line-gap {web.line_gap:.4f} "
-        f"avg {web.avg_width:.4f} ideograph {web.ideograph_width}; fallback avg {fallback.avg_width:.4f} */"
+        f"avg {web.avg_width:.4f} ideograph {web.ideograph_width}; "
+        f"fallback avg {fallback.avg_width:.4f} */"
     )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--fontsource", type=Path, required=True, help="@fontsource の入った node_modules")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--fontsource", type=Path, required=True, help="@fontsource の入った node_modules"
+    )
     parser.add_argument("--liberation-sans", type=Path, required=True)
     parser.add_argument("--liberation-mono", type=Path, required=True)
     args = parser.parse_args()
 
-    jp = args.fontsource / "@fontsource-variable/noto-sans-jp/files/noto-sans-jp-latin-wght-normal.woff2"
-    jp_cjk = sorted((args.fontsource / "@fontsource-variable/noto-sans-jp/files").glob("noto-sans-jp-*-wght-normal.woff2"))
+    jp = (
+        args.fontsource
+        / "@fontsource-variable/noto-sans-jp/files/noto-sans-jp-latin-wght-normal.woff2"
+    )
+    jp_cjk = sorted(
+        (args.fontsource / "@fontsource-variable/noto-sans-jp/files").glob(
+            "noto-sans-jp-*-wght-normal.woff2"
+        )
+    )
     code = args.fontsource / "@fontsource/google-sans-code/files"
     # 太さ 400 / 500 は代わりの書体の標準、600 / 700 は太字に当てる（合成の太字にしない）。
     for weight, sans_file, mono_file in (
@@ -130,9 +152,17 @@ def main() -> None:
         (700, "LiberationSans-Bold.ttf", "LiberationMono-Bold.ttf"),
     ):
         web_sans = metrics(load(jp, weight))
-        report(f"Noto Sans JP {weight} / Arial・Liberation Sans（ラテン文字）", web_sans, metrics(load(args.liberation_sans / sans_file)))
+        report(
+            f"Noto Sans JP {weight} / Arial・Liberation Sans（ラテン文字）",
+            web_sans,
+            metrics(load(args.liberation_sans / sans_file)),
+        )
         web_mono = metrics(load(code / f"google-sans-code-latin-{weight}-normal.woff2"))
-        report(f"Google Sans Code {weight} / Courier New・Liberation Mono", web_mono, metrics(load(args.liberation_mono / mono_file)))
+        report(
+            f"Google Sans Code {weight} / Courier New・Liberation Mono",
+            web_mono,
+            metrics(load(args.liberation_mono / mono_file)),
+        )
     # かな・漢字の字幅（全角 = 1em）を Noto Sans JP の実際の slice で確かめる。
     widths = set()
     for path in jp_cjk:
@@ -143,7 +173,10 @@ def main() -> None:
             glyph = cmap.get(code_point)
             if glyph:
                 widths.add(font["hmtx"][glyph][0] / upem)
-    print(f"/* Noto Sans JP のかな・漢字の字幅: {sorted(widths)} em（CJK の代わりの書体の size-adjust は 100%） */")
+    print(
+        f"/* Noto Sans JP のかな・漢字の字幅: {sorted(widths)} em（CJK "
+        "の代わりの書体の size-adjust は 100%） */"
+    )
 
 
 if __name__ == "__main__":

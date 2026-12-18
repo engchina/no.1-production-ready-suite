@@ -3,11 +3,14 @@
 
 層の決め方（静的に数える。parametrize の展開はしない）:
   - E2E:         Playwright の spec（*.spec.ts / *.spec.tsx）の test( … )。
-  - Integration: backend の pytest のうち、実 Oracle を使うファイル（oracle-integration.yml が実行するものと同じ印を持つもの）の test 関数。
-  - Unit:        それ以外の pytest の test 関数と、frontend の単体テスト（*.test.ts / *.test.tsx / *.test.mjs）の it( / test(。
+  - Integration: backend の pytest のうち、実 Oracle を使うファイル（oracle-integration.yml
+  が実行するものと同じ印を持つもの）の test 関数。
+  - Unit:        それ以外の pytest の test 関数と、frontend の単体テスト（*.test.ts
+  / *.test.tsx / *.test.mjs）の it( / test(。
 
 使い方: scripts/test-pyramid.py [--github] [<repo の直下>]
-  --github を付けると、目標から 10 ポイントを超えて外れた層を GitHub の warning（::warning::）で出す。
+  --github を付けると、目標から 10 ポイントを超えて外れた層を
+  GitHub の warning（::warning::）で出す。
 終了コードは常に 0（測定であって、merge を止める検査ではない）。
 """
 
@@ -27,7 +30,8 @@ TS_TEST = re.compile(
     re.M,
 )
 # 実 Oracle のテストの印（.github/workflows/oracle-integration.yml が実行するものと同じ定義）:
-# RAG は fixture `oracle_db` と tests/_oracle_test_db、NL2SQL / Agent は <製品>_RUN_ORACLE_INTEGRATION の skipif。
+# RAG は fixture `oracle_db` と tests/_oracle_test_db、NL2SQL /
+# Agent は <製品>_RUN_ORACLE_INTEGRATION の skipif。
 # 語の境界を付ける（設定の名前 oracle_db_test_timeout_seconds などに当てない）。
 ORACLE = re.compile(r"\boracle_db\b|\b_oracle_test_db\b|_RUN_ORACLE_INTEGRATION\b")
 
@@ -73,10 +77,12 @@ def main() -> int:
             total[key] += row[key]
         print(f"{area:<10} {row['unit']:>7} {row['integration']:>7} {row['e2e']:>7}   {ratio(row)}")
     print(
-        f"{'合計':<10} {total['unit']:>7} {total['integration']:>7} {total['e2e']:>7}   {ratio(total)}"
+        f"{'合計':<10} {total['unit']:>7} {total['integration']:>7} "
+        f"{total['e2e']:>7}   {ratio(total)}"
     )
     print(
-        f"目標       {TARGET['unit']} / {TARGET['integration']} / {TARGET['e2e']}（±{TOLERANCE} ポイント）"
+        f"目標       {TARGET['unit']} / {TARGET['integration']} / "
+        f"{TARGET['e2e']}（±{TOLERANCE} ポイント）"
     )
 
     all_tests = sum(total.values()) or 1

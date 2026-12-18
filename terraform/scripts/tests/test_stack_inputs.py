@@ -27,10 +27,11 @@ class StackInputTests(unittest.TestCase):
         source = (ROOT / "terraform/stack/variables.tf").read_text()
         # 実際の変数定義だけを隔離し、provider・credential・resource を使わない。
         (cls.cwd / "main.tf").write_text(
-            "\n".join(
-                _terraform_variable(source, name) for name in ("adb_workload", "region")
+            "\n".join(_terraform_variable(source, name) for name in ("adb_workload", "region"))
+            + (
+                '\noutput "workload" { value = var.adb_workload }\n'
+                'output "region" { value = var.region }\n'
             )
-            + '\noutput "workload" { value = var.adb_workload }\noutput "region" { value = var.region }\n'
         )
         cls.terraform = os.environ.get("TERRAFORM_BIN", "terraform")
         initialized = cls.run_cli("init", "-backend=false", "-input=false", "-no-color")
@@ -100,9 +101,7 @@ class StackInputTests(unittest.TestCase):
         schema = (ROOT / "terraform/stack/schema.yaml").read_text()
         groups = _schema_groups(schema)
         self.assertEqual(next(iter(groups)), "配備先")
-        self.assertEqual(
-            sum(members.count("region") for _, members in groups.values()), 1
-        )
+        self.assertEqual(sum(members.count("region") for _, members in groups.values()), 1)
         self.assertEqual(groups["配備先"], ("true", ["region", "compartment_ocid"]))
         block = _schema_variable(schema, "region")
         self.assertIn("type: enum", block)
@@ -117,7 +116,7 @@ class StackInputTests(unittest.TestCase):
         # #6437: region が無い job を、黙って大阪に向けず plan で止める。
         result = self.plan(region=None)
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('No value for required variable', result.stdout)
+        self.assertIn("No value for required variable", result.stdout)
         self.assertIn('"region"', result.stdout)
         self.assertNotIn("ap-osaka-1", result.stdout)
 
@@ -138,9 +137,7 @@ class StackInputTests(unittest.TestCase):
         ):
             with self.subTest(field=name):
                 self.assertIn("region: ${region}", _schema_variable(schema, name))
-        self.assertIn(
-            "region = var.region", (ROOT / "terraform/stack/provider.tf").read_text()
-        )
+        self.assertIn("region = var.region", (ROOT / "terraform/stack/provider.tf").read_text())
 
     def test_supported_regions(self) -> None:
         for region in ("ap-osaka-1", "ap-tokyo-1", "us-chicago-1"):
@@ -192,6 +189,7 @@ class StackInputTests(unittest.TestCase):
             ),
         )
         self.assertEqual(groups["bastion の構成"][1][-1], "bastion_ssh_authorized_keys")
+
 
 if __name__ == "__main__":
     unittest.main()
