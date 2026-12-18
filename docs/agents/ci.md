@@ -47,47 +47,11 @@ updated: 2026-12-06
 - **テストの層の比率の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Suite / Scripts` の `scripts/test-pyramid.py` が数え（E2E は Playwright の spec、Integration は実 Oracle を使う pytest（`oracle-integration.yml` が実行するものと同じ印: RAG は fixture `oracle_db`、NL2SQL / Agent は `<製品>_RUN_ORACLE_INTEGRATION`）、Unit はそれ以外の pytest と frontend の単体テスト）、目標から 10 ポイントを超えて外れた層を warning で出す（失敗にはしない）。テストを足すときは、足りない層から足す。
 - `AGENTS.md` の大きさは `Suite / Scripts` の `scripts/check-agents-md-size.sh` が確かめる（直下は 20 KiB、直下と各ディレクトリの `AGENTS.md` の合計は 32 KiB まで。`AGENTS.md`・`docs/agents/` の変更でも動く。#2276）。超えたら詳細を `docs/agents/`（製品は `<製品>/docs/agents/`）へ移す。
 
-## 任意依存の型を補う調査（#6914）
+## 依存を含む全件型検査（#6946）
 
-Unstructured の parser も補助検査の全件判定に含める（#6933）。実際の依存を入れても `unstructured_inference.models` に型情報の不足が残る場合、追加調査に限り次の設定を一時ファイルに保存し、下記の `--config-file=` にそのパスを渡す。対象はこのモジュールだけに絞る。ライブラリの実装を読んだ結果なので、公開された型定義と同じ保証はない。未定義の属性が検出できることも確認する。
+リポジトリ直下で `python3 -m scripts.mypy_full` を実行する。CI では `--shard engine`、`--shard parser`、`--shard other` に分け、3 件すべてを必須とする。専用の全件検査がある 3 製品の backend と suite/evaluation はそちらで判定する。ほかの追跡中の .py と .pyi は配備単位ごとに strict で検査する。軽量の差分検査と違い、依存の不足や既存の診断も失敗になる。
 
-```ini
-[mypy]
-[mypy-unstructured_inference.models.*]
-follow_untyped_imports = True
-```
-
-表計算・文書の処理で外部ライブラリの型が不足するときは、同じファイル群を通常の依存と型スタブ付きの両方で検査する。以下は Bash でリポジトリ直下から実行する例。対象はロックファイルのある Python 3.12 のプロジェクトで、事前にその CI と同じ `uv sync --locked` と必要な extra で環境を準備する。
-
-```bash
-stubs="$PWD/scripts/mypy-stubs.txt"
-cd rag/services/preprocess/excel_to_jsonl
-mapfile -t targets < <(git ls-files '*.py' '*.pyi')
-export MYPYPATH="$PWD/src"
-uv run --no-sync --with mypy==2.4.1 python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
-uv run --no-sync --with-requirements "$stubs" python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
-```
-
-診断があれば終了値は 1 になるため、2 回とも個別に実行する。ファイル・行・規則・メッセージで増減を比較し、型が見えて初めて分かった引数・戻り値・欠損値の扱いを別に記録する。2 以上の終了値は検査自体の異常。開発用の追加環境にだけ依存を重ねるため、製品の依存・ロック・CI の判定は変えない。軽量な差分検査の件数とは合算しない。
-
-`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。
-
-任意依存の型が見つからないときは、別サービスの環境から借りず、調査対象の `uv.lock` と実際の版を照合する（#6929）。例えば RAG エンジンの評価で使う tokenizers は 0.22.2 では型を認識できず、0.23.2 では `py.typed` がある。エンジンのロックで版を確認し、リポジトリ直下から次のように追加検査だけで指定する。ほかの依存も変わることがあるため、この結果は通常の検査と分ける。
-
-```bash
-stubs="$PWD/scripts/mypy-stubs.txt"
-cd rag/packages/rag_engine
-mapfile -t targets < <(git ls-files '*.py' '*.pyi')
-# lock の版が一意でない場合は対象の環境を確認してから実行する。
-pin="$(uv run --no-sync python -I -c '
-import tomllib
-from pathlib import Path
-packages = tomllib.loads(Path("uv.lock").read_text())["package"]
-version, = {p["version"] for p in packages if p["name"] == "tokenizers"}
-print("tokenizers==" + version)
-')" &&
-uv run --no-sync --with-requirements "$stubs" --with "$pin" python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
-```
+Python 3.12 と uv の隔離環境を使い、各パッケージの uv.lock、追加の利用先依存、`scripts/mypy-stubs.txt`（#6914）で型情報をそろえる。共有基盤のモデルには専用検査と同じ Pydantic プラグインを使う。公開の型情報が不足するライブラリは、利用する範囲だけを `scripts/mypy_stubs` に記述する。依存を更新したら、実際の引数と戻り値に合うか確かめる。型定義は実行環境に組み込まない。
 
 ## ローカルの検証の範囲
 

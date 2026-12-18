@@ -603,6 +603,23 @@ jobs:
           # OSS リポジトリ向けライセンスは不要(private の場合のみ要設定)
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
+  mypy-full:
+    name: Python / mypy (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [engine, parser, other]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: python3 -m scripts.mypy_full --shard "${{ matrix.shard }}"
+
   # 文書の先頭の項目（version / status / owner など）・切れた相対リンク・1,200 行を超える文書・どこからも参照されない
   # 文書・root の AGENTS.md の表に入口の無いディレクトリ（#6139。基準は docs/agents/knowledge.md）。
   # 変更の種類で絞らず毎回動かす（約 1 秒）: Markdown を変えない PR でも、文書がリンクするコード・画像・ディレクトリを
@@ -630,7 +647,7 @@ jobs:
         run: |
           bash .github/scripts/python-quality.sh --base "$BASE_SHA"
           bash .github/scripts/python-quality.sh --test
-          python3 -m unittest discover -s scripts/tests -p test_mypy_changes.py -v
+          python3 -m unittest discover -s scripts/tests -p 'test_mypy*.py' -v
           bash .github/scripts/mypy-changes.sh --base "$BASE_SHA"
 
       - name: Verify frontend exception changes
@@ -2391,6 +2408,7 @@ jobs:
       - changes
       - secret-scan
       - docs-check
+      - mypy-full
       - dependency-review
       - platform-ui
       - platform-backend-core
