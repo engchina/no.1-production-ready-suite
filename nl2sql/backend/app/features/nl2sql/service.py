@@ -513,7 +513,7 @@ from .schema_constraint_context import schema_constraint_context
 from .select_ai_readiness import SELECT_AI_CREDENTIAL_ENGINES, assert_select_ai_credential_ready
 from .sql_binding import SqlGenerationValidationError, column_binding_findings
 from .sql_fanout import FanoutReport, TableKeys, fanout_report, may_fan_out
-from .sql_lexing import prepare_oracle_query, use_session_current_datetime
+from .sql_lexing import prepare_oracle_query, sql_without_comments, use_session_current_datetime
 from .sql_semantics import parse_oracle_sql
 from .store import MemoryNl2SqlStore, Nl2SqlStore
 from .structured_outputs import (
@@ -26774,6 +26774,72 @@ class Nl2SqlService:
         """
         return requested if requested is not None else None
 
+    def evaluation_view_context(
+        self, catalog: SchemaCatalog, allowed: AllowedObjects, statements: tuple[str, ...]
+    ) -> str:
+        """判定に使うビューだけを対象にし、許可範囲に収まる定義を丸ごと渡す。"""
+        # 一部の列だけを許可した参照先では、定義から非公開列を推測できるため除く。
+        scope = {self._resolve_profile_object_name(name) for name in allowed.table_names}
+        scope -= {
+            self._resolve_profile_object_name(name)
+            for name, columns in allowed.columns.items()
+            if columns
+        }
+        views = {
+            self._catalog_qualified_name(t): t
+            for t in catalog.tables
+            if t.table_type.lower() in {"view", "materialized view"} and t.view_definition
+        }
+        if not views or not scope:
+            return ""
+        owner = catalog.current_owner or self._current_schema_owner()
+        names = dict.fromkeys(
+            name
+            for sql in statements
+            for name in _extract_referenced_tables(sql, current_owner=owner)
+        )
+        lines: list[str] = []
+        header = "view_definitions:"
+        notice = "一部のビュー定義は文字数の上限により省略しました。"
+        remaining = 16_000 - len(header) - len(notice) - 1
+        omitted = False
+        for name in names:
+            if name not in scope or name not in views:
+                continue
+            view = views[name]
+            definition = view.view_definition.strip()
+            if not definition:
+                continue
+            # 末尾の条件が欠けた SQL は等価性の判断を誤らせる。途中では切らない。
+            if len(definition) > 8_000:
+                omitted = True
+                continue
+            definition = sql_without_comments(definition)
+            graph = parse_oracle_sql(definition).graph
+            if graph is None or any(
+                ref.catalog
+                or not _is_named_table_reference(ref)
+                or ".".join(_sql_table_reference_parts(ref, view.owner)) not in scope
+                for ref in graph.tables
+                if not ref.is_cte and not _is_dual_table_reference(ref)
+            ):
+                continue
+            if any(
+                qualified_object_name(dep.referenced_owner, dep.referenced_name) not in scope
+                for dep in catalog.view_dependencies
+                if dep.owner == view.owner and dep.view_name == view.table_name
+            ):
+                continue
+            line = "- " + json.dumps({"view": name, "sql": definition}, ensure_ascii=False)
+            if len(line) + 1 > remaining:
+                omitted = True
+                continue
+            lines.append(line)
+            remaining -= len(line) + 1
+        if omitted:
+            lines.append(notice)
+        return "\n".join([header, *lines]) if lines else ""
+
     def _generation_schema_catalog(
         self,
         profile: Nl2SqlProfile,
@@ -26781,12 +26847,16 @@ class Nl2SqlService:
         *,
         strict_scope: bool = False,
         for_model: bool = False,
+        for_evaluation: bool = False,
     ) -> SchemaCatalog:
         """SQL 生成で使う Profile scope 限定の schema snapshot を構築する。"""
 
         def project(table: SchemaTable) -> SchemaTable:
             if for_model:
-                return self._model_dictionary_table(table, profile)
+                projected = self._model_dictionary_table(table, profile)
+                if for_evaluation:
+                    projected.view_definition = table.view_definition
+                return projected
             return runtime_catalog_table(table)
 
         repository = self._incremental_repository
