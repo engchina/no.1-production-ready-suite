@@ -623,7 +623,7 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
     ["markdown", "抽出結果（Markdown）", ".md"],
     ["html", "抽出結果（HTML）", ".html"],
     ["json", "抽出結果（JSON）", ".json"],
-    ["chunks", "Chunk / Citation（JSON）", ".json"],
+    ["chunks", "チャンク（JSON）", ".json"],
   ] as const) {
     const group = exportPanel.getByRole("group", { name: `${label} の操作` });
     await expect(exportPanel.getByTestId(`document-extraction-export-${format}`)).toContainText(
@@ -676,9 +676,9 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
   );
 
   await expect(exportPanel.getByTestId("document-extraction-export-json")).toContainText("抽出した本文・構造化要素・表・図");
-  await expect(exportPanel.getByTestId("document-extraction-export-chunks")).toContainText("検索・引用に使う索引済み Chunk");
+  await expect(exportPanel.getByTestId("document-extraction-export-chunks")).toContainText("検索・引用に使う索引済みチャンク");
   await expect(exportPanel).toContainText("表示している範囲にかかわらず、選択中のレシピの全体を出力");
-  const copyChunks = exportPanel.getByRole("button", { name: "Chunk / Citation（JSON） をコピー" });
+  const copyChunks = exportPanel.getByRole("button", { name: "チャンク（JSON） をコピー" });
   await copyChunks.click();
   await expect(copyChunks).toHaveAttribute("data-copy-state", "copied");
   const copiedChunks = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
