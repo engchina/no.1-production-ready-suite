@@ -18017,8 +18017,8 @@ test("profile sync keeps result visible while DB Profile targeted refresh asks f
   );
   await expect(page.getByText("DB Profile 一覧の差分を同期しています")).toHaveCount(1);
   const notice = saveResult.getByTestId("profile-db-profile-sync-notice");
-  await expect(notice.getByText(/DB Profile 一覧の差分同期で不整合/)).toBeVisible();
-  await expect(page.locator("main").getByText(/DB Profile 一覧の差分同期で不整合/)).toHaveCount(1);
+  await expect(notice.getByText(/DB Profile 一覧の差分に不整合があります。/)).toBeVisible();
+  await expect(page.locator("main").getByText(/DB Profile 一覧の差分に不整合があります。/)).toHaveCount(1);
   // 見出しのバッジに同じ失敗を重ねない。
   await expect(page.getByText("DB Profile 一覧更新: 失敗", { exact: true })).toHaveCount(0);
 

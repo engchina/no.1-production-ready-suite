@@ -2336,7 +2336,7 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await expect(
-    page.getByText("60 分以上、下書きの生成に更新がありません。", { exact: false })
+    page.getByText("下書きの生成状況が 60 分以上変わっていません。", { exact: false })
   ).toBeVisible();
   await expect(page.getByTestId("ontology-build-cancel")).toBeVisible();
 });

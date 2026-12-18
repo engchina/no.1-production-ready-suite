@@ -4164,7 +4164,7 @@ test("DeepSec は構成状態の確認中でも SQL plan を先に表示する",
   await expect(step1.getByText("ALTER END USER", { exact: false })).toHaveCount(0);
   await expect(step1.getByText("GRANT DATA ROLE NL2SQL_APP_DATA_ROLE TO DEEPSEC_DATA_USER", { exact: false })).toBeVisible();
   await page.getByRole("tab", { name: "データ権限" }).click();
-  await expect(page.getByText("Data Grant を適用する前に", { exact: false })).toBeVisible();
+  await expect(page.getByText("Data Grant の適用前に", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "基盤構成へ" })).toBeVisible();
   const verificationCard = page.getByTestId("security-deepsec-verification-card");
   await expect(verificationCard).toBeVisible();
