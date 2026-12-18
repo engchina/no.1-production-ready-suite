@@ -1,3 +1,4 @@
+import { systemTables } from "./_helpers/system-table-status";
 import { expectFileDropzoneKeepsText } from "../../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 import { exerciseModelKeyDeletion } from "../../../../platform/packages/system-settings/e2e/model-key-deletion";
 import { expectLocalUiFonts } from "./_helpers/local-fonts";
@@ -322,32 +323,7 @@ async function mockNl2sqlSettingsApi(page: Page) {
     fulfillJson(route, { password: "database-secret-fixture" })
   );
   await page.route("**/api/settings/database/system-tables", (route) =>
-    fulfillJson(route, {
-      status: "ready",
-      schema_head: 15,
-      applied_versions: [0, 1, 2, 3, 5, 6, 7, 8, 9, 15],
-      pending_versions: [],
-      expected_object_count: 51,
-      existing_object_count: 51,
-      missing_objects: [],
-      tables: [
-        {
-          name: "NL2SQL_PROFILES",
-          exists: true,
-          estimated_rows: 3,
-          created_at: "2026-07-19T00:00:00Z",
-          last_analyzed_at: "2026-07-19T00:00:00Z",
-        },
-      ],
-      operation_state: {
-        status: "idle",
-        operation_kind: null,
-        lease_expires_at: null,
-        last_error_code: null,
-        schema_epoch: 1,
-        updated_at: "2026-07-19T00:00:00Z",
-      },
-    })
+    fulfillJson(route, systemTables("ready"))
   );
   await page.route("**/api/schema/owners", (route) =>
     fulfillJson(route, {
@@ -3476,6 +3452,11 @@ test("レビュー補完: システム設定6画面の表示とキーボード�
       : slug === "system-tables" ? page.locator("#system-tables").getByRole("button", { name: "最新情報を取得" })
       : page.getByRole("button", { name: "ライト", exact: true });
     await expect(ready).toBeVisible();
+    if (slug === "system-tables") {
+      await expect(
+        page.getByText("管理オブジェクトの詳細を表示（存在 51 / 必須 51）", { exact: true }),
+      ).toBeVisible();
+    }
     await expectNoPageHorizontalOverflow(page);
     await ready.focus();
     await expect(ready).toBeFocused();
