@@ -39,6 +39,17 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertTrue(quality.check_config(PROJECT, CONFIG, bad))
 
+    def test_expand_partial_type_checks(self) -> None:
+        partial = CONFIG.replace(
+            b"strict = true",
+            b'files = ["first"]\nfollow_imports = "silent"\ncheck_untyped_defs = true',
+        )
+        wider = partial.replace(b'["first"]', b'["first", "second"]').replace(b"silent", b"normal")
+        self.assertFalse(quality.check_config(PROJECT, partial, wider))
+        self.assertTrue(quality.check_config(PROJECT, wider, partial))
+        self.assertTrue(quality.check_config(PROJECT, partial, CONFIG))
+        self.assertTrue(quality.check_config(PROJECT, partial, partial.split(b"check_untyped")[0]))
+
     def test_reduce_exceptions(self) -> None:
         extended = CONFIG + b'untyped_calls_exclude = ["example"]'
         self.assertFalse(quality.check_config(PROJECT, extended, CONFIG))
