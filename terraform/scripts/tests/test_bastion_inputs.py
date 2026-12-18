@@ -70,9 +70,7 @@ class BastionFormTests(unittest.TestCase):
 
     def test_bastion_has_its_own_defaults(self) -> None:
         schema = (ROOT / "terraform/stack/schema.yaml").read_text()
-        self.assertIn(
-            'default: "VM.Standard.E5.Flex"', _schema_variable(schema, "bastion_shape")
-        )
+        self.assertIn('default: "VM.Standard.E5.Flex"', _schema_variable(schema, "bastion_shape"))
         self.assertIn(
             f'default: "{ORACLE_LINUX_IMAGES["ap-osaka-1"]}"',
             _schema_variable(schema, "bastion_image_source_id"),
@@ -142,16 +140,18 @@ class BastionPlanTests(unittest.TestCase):
             "availability_domain": "availability_domain",
             "subnet": "subnet_id",
         }.items():
-            match = re.search(
-                rf"(?m)^\s*{re.escape(attribute)}\s*= (var\.\w+)\s*$", source
-            )
+            match = re.search(rf"(?m)^\s*{re.escape(attribute)}\s*= (var\.\w+)\s*$", source)
             if match is None:
                 raise AssertionError(f"bastion の入力参照がない: {attribute}")
             fields[key] = match.group(1)
-        # 実変数・実 resource の入力式・実 precondition を使う。OCI resource を作らず plan だけで確かめる。
+        # 実変数・実 resource の入力式・実 precondition を使う。
+        # OCI resource を作らず plan だけで確かめる。
         (cls.cwd / "main.tf").write_text(
             "\n".join(_terraform_variable(variables, name) for name in names)
-            + '\nresource "terraform_data" "bastion" {\n  count = var.bastion_enabled ? 1 : 0\n  input = {\n'
+            + (
+                '\nresource "terraform_data" "bastion" {\n  count = '
+                "var.bastion_enabled ? 1 : 0\n  input = {\n"
+            )
             + "\n".join(f"    {key} = {value}" for key, value in fields.items())
             + "\n  }\n"
             + lifecycle.group(0)
@@ -190,18 +190,16 @@ class BastionPlanTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         shown = self.run_cli("show", "-json", "plan.bin")
         self.assertEqual(shown.returncode, 0, shown.stdout)
-        return json.loads(shown.stdout)["planned_values"]["root_module"]["resources"][
-            0
-        ]["values"]["input"]
+        return json.loads(shown.stdout)["planned_values"]["root_module"]["resources"][0]["values"][
+            "input"
+        ]
 
     def test_own_defaults_are_not_inherited(self) -> None:
         self.assertEqual(self.planned_inputs(self.VALID), self.EXPECTED)
 
     def test_changing_main_compute_does_not_change_bastion(self) -> None:
         changed = {
-            key: f"changed-{value}"
-            for key, value in self.MAIN.items()
-            if key != "compartment_ocid"
+            key: f"changed-{value}" for key, value in self.MAIN.items() if key != "compartment_ocid"
         }
         changed["instance_shape"] = "VM.Standard.E5.Flex"
         self.assertEqual(self.planned_inputs(self.VALID | changed), self.EXPECTED)

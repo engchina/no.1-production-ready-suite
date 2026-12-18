@@ -76,14 +76,18 @@ class PafFormTests(unittest.TestCase):
         )
 
     def test_image_users_and_passwords_inputs(self) -> None:
-        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力する。D-6371: RM private endpoint は使わない。"""
+        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力する。
+        D-6371: RM private endpoint は使わない。
+        """
         schema = (STACK / "schema.yaml").read_text()
         variables = (STACK / "variables.tf").read_text()
         ocr = "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
         image = _schema_variable(schema, "paf_container_image")
         self.assertIn(f'default: "{ocr}"', image)
         self.assertEqual(re.findall(r'(?m)^      - "(.+)"$', image), [ocr, "手入力"])
-        self.assertIn("https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai", image)
+        self.assertIn(
+            "https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai", image
+        )
         self.assertIn("手入力", _schema_variable(schema, "paf_container_image_custom"))
         for name, value in {
             "paf_container_image": f'"{ocr}"',
@@ -98,7 +102,9 @@ class PafFormTests(unittest.TestCase):
                 )
         for name in ("paf_registry_username", "paf_registry_token"):
             self.assertIn("required: false", _schema_variable(schema, name))
-        self.assertIn("default: availability_domain", _schema_variable(schema, "paf_availability_domain"))
+        self.assertIn(
+            "default: availability_domain", _schema_variable(schema, "paf_availability_domain")
+        )
         for name in ("paf_registry_token", "paf_admin_password", "paf_db_password"):
             with self.subTest(name=name):
                 self.assertIn("type: password", _schema_variable(schema, name))
@@ -108,7 +114,9 @@ class PafFormTests(unittest.TestCase):
         self.assertNotIn("privateendpoint", schema)
 
     def test_no_iam_resources_like_main_compute(self) -> None:
-        """#6403: 主 Compute と同じく、Wallet は Terraform が渡し、IAM の資源（dynamic group・policy）を作らない。"""
+        """#6403: 主 Compute と同じく、Wallet は Terraform が渡し、
+        IAM の資源（dynamic group・policy）を作らない。
+        """
         source = (STACK / "paf.tf").read_text()
         self.assertNotIn("oci_identity_", source)
         self.assertIn('resource "oci_database_autonomous_database_wallet" "paf"', source)
@@ -117,9 +125,13 @@ class PafFormTests(unittest.TestCase):
         self.assertNotIn("import oci", host)
 
     def test_systemd_scripts_run_unconfined_under_selinux(self) -> None:
-        """#6409: systemd が実行するスクリプトは bin_t にする（lib_t のままだと init_t で nginx の設定を書けない）。"""
+        """#6409: systemd が実行するスクリプトは bin_t にする（lib_t
+        のままだと init_t で nginx の設定を書けない）。
+        """
         cloud_init = (STACK / "paf/cloud-init.yaml").read_text()
-        chcon = cloud_init.index("[chcon, -t, bin_t, /usr/local/lib/paf/install.sh, /usr/local/lib/paf/host.py]")
+        chcon = cloud_init.index(
+            "[chcon, -t, bin_t, /usr/local/lib/paf/install.sh, /usr/local/lib/paf/host.py]"
+        )
         self.assertLess(chcon, cloud_init.index("paf-install.service]"))
 
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
@@ -159,9 +171,12 @@ class PafPreflightTests(unittest.TestCase):
         lifecycle = re.search(r"(?ms)^  lifecycle \{.*?^  \}", resource[1])
         assert lifecycle
         # OCI の応答はサブネットの所属 VCN だけを合成の値に差し替える。
-        checks = lifecycle[0].replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"').replace(
-            "local.effective_adb_admin_password", "var.adb_admin_password"
-        ).replace("local.paf_availability_domain", "var.paf_availability_domain")
+        checks = (
+            lifecycle[0]
+            .replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"')
+            .replace("local.effective_adb_admin_password", "var.adb_admin_password")
+            .replace("local.paf_availability_domain", "var.paf_availability_domain")
+        )
         count = re.search(r"(?m)^  count\s*=.*$", resource[1])
         assert count
         cls.valid = {
@@ -178,15 +193,23 @@ class PafPreflightTests(unittest.TestCase):
         }
         variables = (STACK / "variables.tf").read_text()
         inputs = "\n".join(
-            _terraform_variable(variables, key) for key in ["deploy_paf", "paf_container_image_custom", *cls.valid]
+            _terraform_variable(variables, key)
+            for key in ["deploy_paf", "paf_container_image_custom", *cls.valid]
         )
         image = re.search(r"(?m)^  paf_container_image\s*=.*$", source)
         assert image
         inputs += "\nlocals {\n" + image[0] + "\n}\n"
         inputs += '\nvariable "adb_admin_password" {\n  type    = string\n  default = ""\n}\n'
-        inputs += '\nvariable "paf_availability_domain" {\n  type    = string\n  default = "test-ad"\n}\n'
+        inputs += (
+            '\nvariable "paf_availability_domain" {\n  type    = string\n  default = "test-ad"\n}\n'
+        )
         (cls.work / "main.tf").write_text(
-            inputs + '\nresource "terraform_data" "preflight" {\n' + count[0] + "\n" + checks + "\n}\n"
+            inputs
+            + '\nresource "terraform_data" "preflight" {\n'
+            + count[0]
+            + "\n"
+            + checks
+            + "\n}\n"
         )
         cls.run_cli("init", "-backend=false").check_returncode()
 
@@ -213,9 +236,26 @@ class PafPreflightTests(unittest.TestCase):
                 ({"deploy_paf": True, **self.valid}, False),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_vcn_id": "other-vcn"}, False),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_registry_username": "  "}, False),
-                ({"deploy_paf": True, **self.valid, **admin, "paf_registry_token": "", "paf_registry_username": ""}, False),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        "paf_registry_token": "",
+                        "paf_registry_username": "",
+                    },
+                    False,
+                ),
                 # #6409: OCR のイメージは使用許諾の受諾の確認が要る。公開リポジトリでは要らない。
-                ({"deploy_paf": True, **self.valid, **admin, "paf_registry_terms_accepted": False}, False),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        "paf_registry_terms_accepted": False,
+                    },
+                    False,
+                ),
             ]
         )
         public = "iad.ocir.io/example/paf:26.10.1.0.0"
@@ -223,14 +263,82 @@ class PafPreflightTests(unittest.TestCase):
         no_login = {"paf_registry_username": "", "paf_registry_token": ""}
         cases.extend(
             [
-                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login}, True),
-                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login, "paf_registry_terms_accepted": False}, True),
-                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, "paf_registry_token": ""}, False),
-                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "container-registry.oracle.com/database/applied-ai:26.7.0.0.0", **no_login}, False),
-                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": public, **no_login}, True),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        "paf_container_image": public,
+                        **no_login,
+                    },
+                    True,
+                ),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        "paf_container_image": public,
+                        **no_login,
+                        "paf_registry_terms_accepted": False,
+                    },
+                    True,
+                ),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        "paf_container_image": public,
+                        "paf_registry_token": "",
+                    },
+                    False,
+                ),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        **manual,
+                        "paf_container_image_custom": (
+                            "container-registry.oracle.com/database/applied-ai:26.7.0.0.0"
+                        ),
+                        **no_login,
+                    },
+                    False,
+                ),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        **manual,
+                        "paf_container_image_custom": public,
+                        **no_login,
+                    },
+                    True,
+                ),
                 ({"deploy_paf": True, **self.valid, **admin, **manual}, False),
-                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf:latest"}, False),
-                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf"}, False),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        **manual,
+                        "paf_container_image_custom": "iad.ocir.io/example/paf:latest",
+                    },
+                    False,
+                ),
+                (
+                    {
+                        "deploy_paf": True,
+                        **self.valid,
+                        **admin,
+                        **manual,
+                        "paf_container_image_custom": "iad.ocir.io/example/paf",
+                    },
+                    False,
+                ),
             ]
         )
         for values, accepted in cases:

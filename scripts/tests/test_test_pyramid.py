@@ -1,4 +1,6 @@
-"""scripts/test-pyramid.py の層の決め方を確かめる（実 Oracle の印は oracle-integration.yml と同じ定義）。"""
+"""scripts/test-pyramid.py の層の決め方を確かめる（実 Oracle
+の印は oracle-integration.yml と同じ定義）。
+"""
 
 from __future__ import annotations
 

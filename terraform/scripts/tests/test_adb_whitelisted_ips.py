@@ -30,9 +30,15 @@ class AdbWhitelistedIpsTests(unittest.TestCase):
         cls.addClassCleanup(cls.directory.cleanup)
         cls.cwd = Path(cls.directory.name)
         source = (ROOT / "terraform/stack/adb.tf").read_text()
-        if "whitelisted_ips                                = local.adb_whitelisted_ips" not in source:
-            raise AssertionError("ADB の whitelisted_ips が local.adb_whitelisted_ips を使っていない")
-        # 実際の 2 つの local を、アクセス・タイプを変数にした合成の設定へ移し、OCI に接続せず評価する。
+        if (
+            "whitelisted_ips                                = local.adb_whitelisted_ips"
+            not in source
+        ):
+            raise AssertionError(
+                "ADB の whitelisted_ips が local.adb_whitelisted_ips を使っていない"
+            )
+        # 実際の 2 つの local を、アクセス・タイプを変数にした合成の設定へ移し、
+        # OCI に接続せず評価する。
         (cls.cwd / "main.tf").write_text(
             'variable "secure_acl" { type = bool }\n'
             'variable "private_endpoint" { type = bool }\n'
@@ -85,7 +91,9 @@ class AdbWhitelistedIpsTests(unittest.TestCase):
             )
         )
         # terraform 1.5（CI）の console は標準入力を渡すと止まるため、plan の出力の値を読む。
-        result = self.cli("plan", "-input=false", "-no-color", "-var-file=inputs.tfvars.json", "-out=plan.bin")
+        result = self.cli(
+            "plan", "-input=false", "-no-color", "-var-file=inputs.tfvars.json", "-out=plan.bin"
+        )
         self.assertEqual(result.returncode, 0, result.stdout)
         shown = self.cli("show", "-json", "plan.bin")
         self.assertEqual(shown.returncode, 0, shown.stdout)

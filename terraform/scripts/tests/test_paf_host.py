@@ -45,11 +45,7 @@ class PafHostTests(unittest.TestCase):
 
         def path(first, *rest):
             location = Path(first, *rest)
-            return (
-                self.base / location.name
-                if str(location).startswith("/etc/paf/")
-                else location
-            )
+            return self.base / location.name if str(location).startswith("/etc/paf/") else location
 
         stack.enter_context(patch.object(self.host, "Path", side_effect=path))
         stack.enter_context(patch.object(self.host, "SETTINGS", self.base / "settings.json"))
@@ -121,9 +117,13 @@ class PafHostTests(unittest.TestCase):
         login = next(call.args for call in commands if call.args[:2] == ("podman", "login"))
         self.assertEqual(login[-1], "container-registry.oracle.com")
         for call in commands:
-            for sensitive in ("synthetic-db", "synthetic-admin", "synthetic-token", "synthetic-adb-admin"):
+            for sensitive in (
+                "synthetic-db",
+                "synthetic-admin",
+                "synthetic-token",
+                "synthetic-adb-admin",
+            ):
                 self.assertNotIn(sensitive, call.args)
-
 
     def test_rejected_admin_is_not_retried(self):
         """ADMIN の認証の拒否は 1 回だけ試し、再試行で ADMIN をロックさせない。"""
@@ -133,7 +133,9 @@ class PafHostTests(unittest.TestCase):
             archive.writestr("tnsnames.ora", "synthetic")
             archive.writestr("ewallet.pem", "synthetic")
         (self.base / "wallet.zip").write_bytes(data.getvalue())
-        self.host.oracledb.connect.side_effect = self.host.oracledb.DatabaseError("ORA-01017: invalid credential")
+        self.host.oracledb.connect.side_effect = self.host.oracledb.DatabaseError(
+            "ORA-01017: invalid credential"
+        )
         with self.assertRaises(self.host.oracledb.DatabaseError):
             self.host.prepare()
         self.assertTrue((self.base / "admin-rejected").exists())
@@ -162,11 +164,16 @@ class PafHostTests(unittest.TestCase):
         """#6403: 公開 IP は主 Compute と同じ照会先から得る。壊れた応答は使わない。"""
         urls = ("http://whatismyip.akamai.com/", "https://api.ipify.org", "https://ifconfig.me/ip")
         for failures in ([], [OSError()], [OSError(), io.BytesIO(b"not-an-ip")]):
-            with self.subTest(failures=len(failures)), patch.object(
-                self.host, "urlopen", side_effect=[*failures, io.BytesIO(b"203.0.113.7\n")]
-            ) as get:
+            with (
+                self.subTest(failures=len(failures)),
+                patch.object(
+                    self.host, "urlopen", side_effect=[*failures, io.BytesIO(b"203.0.113.7\n")]
+                ) as get,
+            ):
                 self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
-                self.assertEqual([call.args[0] for call in get.call_args_list], list(urls[: len(failures) + 1]))
+                self.assertEqual(
+                    [call.args[0] for call in get.call_args_list], list(urls[: len(failures) + 1])
+                )
         # 照会が失敗したら前回の値を使い、前回も無ければ None。
         with patch.object(self.host, "urlopen", side_effect=OSError):
             self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
@@ -190,7 +197,10 @@ class PafHostTests(unittest.TestCase):
         self.host.prepare()
         podman = [call.args[:2] for call in self.run.call_args_list]
         self.assertNotIn(("podman", "login"), podman)
-        self.assertIn(("podman", "pull", "iad.ocir.io/example/paf:test"), [call.args for call in self.run.call_args_list])
+        self.assertIn(
+            ("podman", "pull", "iad.ocir.io/example/paf:test"),
+            [call.args for call in self.run.call_args_list],
+        )
 
 
 if __name__ == "__main__":

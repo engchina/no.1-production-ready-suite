@@ -1,4 +1,6 @@
-"""scripts/check-docs.py の判定を、一時ディレクトリの文書で確かめる（git・GitHub には接続しない）。"""
+"""scripts/check-docs.py の判定を、一時ディレクトリの文書で確かめる（git・GitHub
+には接続しない）。
+"""
 
 from __future__ import annotations
 
@@ -15,7 +17,10 @@ spec = importlib.util.spec_from_file_location(
 check_docs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_docs)
 
-SPEC = "---\ntitle: T\nversion: 1.0.0\nstatus: approved\nowner: rag\ncreated: 2026-01-01\nupdated: {updated}\n---\n# T\n"
+SPEC = (
+    "---\ntitle: T\nversion: 1.0.0\nstatus: approved\nowner: rag\n"
+    "created: 2026-01-01\nupdated: {updated}\n---\n# T\n"
+)
 INDEX = "# 目次\n`rag/` `docs/` [a](rag/docs/a.md)\n"
 TODAY = dt.date(2026, 12, 1)
 
@@ -60,15 +65,19 @@ class CheckDocsTest(unittest.TestCase):
 
     def test_decision_playbook_archive(self) -> None:
         ok = {
-            "rag/docs/decisions/D-12-x.md": "---\nid: D-12\nstatus: approved\ndecided: 2026-01-01\nissue: 12\nguards:\n  - a.py\n---\n",
-            "docs/knowledge/playbook/ACE-34-1.md": "---\nid: ACE-34-1\nadded: 2026-01-01\norigin_pr: 34\ncategory: ci\nhelpful: 0\nharmful: 2\n---\n",
+            "rag/docs/decisions/D-12-x.md": "---\nid: D-12\nstatus: approved\ndecided: "
+            "2026-01-01\nissue: 12\nguards:\n  - a.py\n---\n",
+            "docs/knowledge/playbook/ACE-34-1.md": "---\nid: ACE-34-1\nadded: 2026-01-01\n"
+            "origin_pr: 34\ncategory: ci\nhelpful: 0\nharmful: 2\n---\n",
             "rag/docs/archive/old.md": "---\nstatus: archived\n---\n" + "x\n" * 2000,
         }
         errors, _ = self.run_check(self.base(**ok))
         self.assertEqual(errors, [])
         bad = {
-            "rag/docs/decisions/D-12-x.md": "---\nid: D-13\nstatus: done\ndecided: 2026-01-01\nissue: 12\n---\n",
-            "docs/knowledge/playbook/ACE-34-1.md": "---\nid: ACE-34-1\nadded: 2026-01-01\norigin_pr: 34\ncategory: misc\nhelpful: -1\nharmful: 0\n---\n",
+            "rag/docs/decisions/D-12-x.md": "---\nid: D-13\nstatus: "
+            "done\ndecided: 2026-01-01\nissue: 12\n---\n",
+            "docs/knowledge/playbook/ACE-34-1.md": "---\nid: ACE-34-1\nadded: 2026-01-01\n"
+            "origin_pr: 34\ncategory: misc\nhelpful: -1\nharmful: 0\n---\n",
             "rag/docs/archive/old.md": "# 古い文書\n",
         }
         errors, _ = self.run_check(self.base(**bad))
@@ -129,7 +138,8 @@ class CheckDocsTest(unittest.TestCase):
         self.assertEqual(errors, [])
         errors, _ = self.run_check(self.base(**{"rag/docs/a.md": exact + "x\n"}))
         self.assertEqual(errors, ["rag/docs/a.md: 1201 行（1200 行を超えたら分割する）"])
-        # 分割を別の Issue で扱う文書（LARGE_DOCS）は失敗にしない。今は空なので、仕組みは値を差し替えて確かめる。
+        # 分割を別の Issue で扱う文書（LARGE_DOCS）は失敗にしない。
+        # 今は空なので、仕組みは値を差し替えて確かめる。
         large = "platform/docs/large.md"
         index = INDEX + f"`platform/` [large]({large})\n"
         files = self.base(

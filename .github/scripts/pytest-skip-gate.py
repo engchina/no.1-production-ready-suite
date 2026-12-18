@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """実 Oracle の結合テストの skip の監視（#1595）。
 
-実 Oracle のテストは DB に届かない・準備が足りないと skip する。CI でそのまま成功にすると、DB の準備が
-壊れても「全部 skip で成功」になり、テストが壊れたまま気づかれない（#1595 で RAG の 13 件が壊れていた）。
+実 Oracle のテストは DB に届かない・準備が足りないと skip
+する。CI でそのまま成功にすると、DB の準備が
+壊れても「全部 skip で成功」になり、テストが壊れたまま気づかれない（#1595
+で RAG の 13 件が壊れていた）。
 pytest の JUnit XML（`--junitxml`）を読み、次のときに失敗する:
   - 実行したテストが 0 件。
-  - 許可の一覧（--allow。test の `<classname>::<name>` に含まれる文字列）に無いテストが skip された。
-`xfail` の事例（JUnit XML では `type="pytest.xfail"` の skipped）は、実行して期待どおりに失敗したものなので
-skip に数えない（既知の不具合を `xfail(strict=True, raises=AssertionError)` で残す結合テスト。#5116）。
+  - 許可の一覧（--allow。test の `<classname>::<name>`
+  に含まれる文字列）に無いテストが skip された。
+`xfail` の事例（JUnit XML では `type="pytest.xfail"` の skipped）
+は、実行して期待どおりに失敗したものなので
+skip に数えない（既知の不具合を `xfail(strict=True,
+raises=AssertionError)` で残す結合テスト。#5116）。
 
 使い方: pytest-skip-gate.py <junit.xml> [--allow <文字列>]...
 標準ライブラリだけを使う（runner の python3 で動く）。
@@ -23,7 +28,9 @@ import xml.etree.ElementTree as ET  # nosec B405 - 自分の CI の pytest が�
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("junit_xml")
-    parser.add_argument("--allow", action="append", default=[], help="skip を許すテスト（部分一致）")
+    parser.add_argument(
+        "--allow", action="append", default=[], help="skip を許すテスト（部分一致）"
+    )
     args = parser.parse_args(argv)
 
     root = ET.parse(args.junit_xml).getroot()  # nosec B314 - 同上
@@ -58,7 +65,9 @@ def main(argv: list[str] | None = None) -> int:
     if unexpected:
         for line in unexpected:
             print(f"::error::許可していない skip: {line}")
-        print("実 Oracle の準備（接続・schema・権限）か opt-in の環境変数が足りない可能性があります。")
+        print(
+            "実 Oracle の準備（接続・schema・権限）か opt-in の環境変数が足りない可能性があります。"
+        )
         return 1
     return 0
 
