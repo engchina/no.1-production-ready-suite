@@ -2192,6 +2192,8 @@ class _ToolRecorder:
             # 同じ call ID の書き込みを既に送った（同じ承認の再開など。#2601）: 送り直さない。
             sent = external_writes.sent_step(_run_steps(self.run_id), call_id)
             if sent is not None:
+                if sent.tool_result is not None and sent.tool_result.success:
+                    self.barrier.succeeded(call_id)
                 return self.already_sent_result(sent)
         # 3. ツール権限・承認: 実行の直前の最新のポリシーで確かめる（#2610）。
         authorization = self.authorize(call, parsed)

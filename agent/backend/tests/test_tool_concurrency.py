@@ -51,7 +51,7 @@ async def test_unconfirmed_predecessor_blocks_exclusive_operation(
 ) -> None:
     barrier = ToolBarrier()
     exclusive = _read("a").model_copy(update=changes)
-    barrier.begin_turn(["first", "second"])
+    barrier.begin_turn(["first", "second", "read"])
     async with barrier.enter(exclusive, "second") as ready:
         assert not ready
     # 失敗の後も独立した読み取りは許可する。次の応答では再び実行できる。
@@ -79,4 +79,17 @@ async def test_cancelled_handler_prevents_overlap_even_after_turn_change() -> No
         await task
     barrier.begin_turn(["read"])
     async with barrier.enter(_read("a"), "read") as ready:
+        assert not ready
+
+
+@pytest.mark.parametrize("ids", [["same", "same"], [""], ["  "]])
+async def test_ambiguous_call_ids_never_release_a_following_write(ids: list[str]) -> None:
+    barrier = ToolBarrier()
+    barrier.begin_turn([*ids, "next"])
+    for call_id in ids:
+        async with barrier.enter(_read("a"), call_id) as ready:
+            assert not ready
+        async with barrier.enter(None, call_id) as ready:
+            assert not ready
+    async with barrier.enter(None, "next") as ready:
         assert not ready

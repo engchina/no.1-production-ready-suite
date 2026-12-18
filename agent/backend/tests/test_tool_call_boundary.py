@@ -832,3 +832,17 @@ def test_turn_rechecks_before_waiting_write(
     else:
         result = runtime_repository.get_run(run_id).steps[-1].tool_result
         assert result is not None and result.policy_decision == "deny"
+
+
+def test_saved_success_unblocks_next_write_without_resending(calls: _Calls) -> None:
+    """承認の再開で成功済みの先頭を再び受けても、次の書き込みは妨げない。"""
+    run_id = _running_run()
+    anyio.run(_invoke, _tools(run_id)[WRITE], '{"count":1}', "saved")
+    # 再開で新しい実行器に承認された呼び出しが渡る。
+    tool = _tools(run_id)[WRITE]
+    recorder = getattr(tool, builtin_runtime._RECORDER_ATTR)
+    recorder.barrier.begin_turn(["saved", "next"])
+    saved = json.loads(anyio.run(_invoke, tool, '{"count":1}', "saved"))
+    assert saved["already_executed"] is True
+    anyio.run(_invoke, tool, '{"count":2}', "next")
+    assert calls.of(WRITE) == [{"count": 1}, {"count": 2}]

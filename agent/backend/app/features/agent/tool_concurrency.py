@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager, nullcontext
 
@@ -27,24 +28,31 @@ class ToolBarrier:
         self._idle.set()
         self._active = 0
         self._connections: dict[str, asyncio.Semaphore] = {}
-        self._pending: dict[str, None] = {}
+        self._pending: Counter[str] | None = None
         self._interrupted = False
 
     def begin_turn(self, call_ids: Iterable[str]) -> None:
-        self._pending = dict.fromkeys(call_ids)
+        self._pending = Counter(call_ids)
 
     def succeeded(self, call_id: str) -> None:
-        self._pending.pop(call_id, None)
+        if self._pending is not None and self._pending[call_id] == 1:
+            del self._pending[call_id]
 
     @asynccontextmanager
     async def enter(self, definition: ToolDefinition | None, call_id: str) -> AsyncIterator[bool]:
+        # 重複・空の ID は成功との対応が取れない。後続の排他操作にも未完了として残す。
+        if self._pending is not None and (not call_id.strip() or self._pending[call_id] != 1):
+            yield False
+            return
         read = definition is not None and definition.trusted_read_only
         server = definition.mcp_server_id if definition is not None else None
         # 直列の操作は実行中も入口を保持する。読み取りは入場が済めば次へ譲る。
         async with self._entrance:
             if not read:
                 await self._idle.wait()
-                ready = not self._interrupted and next(iter(self._pending), call_id) == call_id
+                ready = not self._interrupted and (
+                    self._pending is None or next(iter(self._pending), None) == call_id
+                )
                 try:
                     yield ready
                 except asyncio.CancelledError:
