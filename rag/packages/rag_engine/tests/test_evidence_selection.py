@@ -137,9 +137,10 @@ def test_reading_findings_keep_their_source_positions_in_the_final_input():
     def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         unit = values[0]["text"].split("| [", 1)[1].split("]", 1)[0]
-        return schema.model_validate(
+        result: BatchReading = schema.model_validate(
             {"findings": [{"unit_ids": [unit]}], **({"source_ids": []} if "source_ids" in schema.model_fields else {})}
         )
+        return result
 
     selected, prompt, _ = select(spans, read=read)
     excerpts = [value for value in selected if value.get("excerpt_only")]

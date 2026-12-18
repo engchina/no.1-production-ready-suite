@@ -1,15 +1,13 @@
 """rag_engine の数・単位・元号・文末の書き方は言語資源から作る(#2181 段 1b-2)。"""
 
 import unittest
-from collections.abc import Mapping
-from typing import Any
 
-from rag_parser_core.language import LanguagePack, bind_pack, builtin_pack, resolve
+from rag_parser_core.language import bind_pack, builtin_pack, resolve
 
 from rag_engine.chunking.headings import _heading_patterns
 
 
-def _custom(**sections: Mapping[str, Any]) -> LanguagePack:
+def _custom(**sections):
     return resolve(builtin_pack(), sections)
 
 

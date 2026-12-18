@@ -27,7 +27,8 @@ CASES = json.loads((Path(__file__).with_name("fixtures") / "correctness_judge_ca
 
 
 def _output(claims: object, points: object) -> AnswerCorrectnessOutput:
-    return AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
+    result: AnswerCorrectnessOutput = AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
+    return result
 
 
 def _payload(**fields: object) -> dict[str, Any]:

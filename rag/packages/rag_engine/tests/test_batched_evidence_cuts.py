@@ -33,7 +33,8 @@ def run(
     def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         evidence = json.loads(prompt)["evidence"]
         batches.append(evidence)
-        return schema.model_validate({"findings": findings(evidence) if findings else []})
+        result: BatchReading = schema.model_validate({"findings": findings(evidence) if findings else []})
+        return result
 
     selected, _, diagnostic = prepare_batched_evidence(
         [value],
