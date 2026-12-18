@@ -140,7 +140,7 @@ def render_pdf_pages(
     return rendered
 
 
-def pdf_text_lines_in_bbox(pdf_path: str | Path, page_number: int, bbox: dict) -> list[str]:
+def pdf_text_lines_in_bbox(pdf_path: str | Path, page_number: int, bbox: dict[str, Any]) -> list[str]:
     """PDF の text layer から、bbox（PDF point。l/t/r/b と coord_origin）内の原文を行単位で返します。
 
     text layer がない（スキャン PDF）場合は空。bbox は Docling の provenance の形式を受け取る。

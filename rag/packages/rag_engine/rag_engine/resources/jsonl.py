@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing.coordinates import image_top_left_to_pdf_bottom_left
 
 
-def record_to_legacy_jsonl(record: LayoutRecord, page: PageImage | None = None) -> dict:
+def record_to_legacy_jsonl(record: LayoutRecord, page: PageImage | None = None) -> dict[str, Any]:
     """pdf-jsonl-viewer 互換フィールドを含む 1 行を作る。"""
     location = record.bbox
     if record.coord_system == "image_top_left" and page:

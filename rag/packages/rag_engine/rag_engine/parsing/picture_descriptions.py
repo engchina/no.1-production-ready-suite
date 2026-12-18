@@ -556,7 +556,7 @@ def describe_layout_pictures(
     engine: str = "docling",
     prompt_template: str | None = None,
     cancel_check: Callable[[], None] | None = None,
-    progress_callback: Callable[[dict], None] | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
     image_purpose: ImagePurpose | None = None,
     slide_shapes: Mapping[int, SlideShapes] | None = None,
 ) -> VisionDescriptionStats:
@@ -598,7 +598,7 @@ def _describe_layout_pictures(
     engine: str = "docling",
     prompt_template: str | None = None,
     cancel_check: Callable[[], None] | None = None,
-    progress_callback: Callable[[dict], None] | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
     image_purpose: ImagePurpose | None = None,
     slide_shapes: Mapping[int, SlideShapes] | None = None,
 ) -> VisionDescriptionStats:

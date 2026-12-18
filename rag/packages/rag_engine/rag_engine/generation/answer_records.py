@@ -13,7 +13,8 @@ from rag_parser_core.vision_text import answer_text_from_projection, load_vision
 
 from rag_engine.chunking import CHILD_CHUNK_LEVEL, PARENT_CHUNK_LEVEL, ChunkingResult, DocumentChunk
 from rag_engine.config import RRF_K, Settings  # noqa: F401  RRF_K は互換のためここからも参照できる
-from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, _normalize_text
+from rag_engine.generation.answer_models import AnswerContext, _normalize_text
+from rag_engine.generation.answer_models import AnswerRecord as AnswerRecord
 from rag_engine.generation.answer_payload import _bbox_values, _int_value
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.models.storage import StoredChunk

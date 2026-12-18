@@ -8,11 +8,15 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from rag_parser_core.image_purpose import ImagePurpose
 
 from rag_engine.models.llm import FORM_FIELD_KINDS, PictureDescriptionOutput
 from rag_engine.parsing.checkpoints import atomic_json, digest_json, file_digest
+
+if TYPE_CHECKING:
+    from rag_engine.models.layout import LayoutRecord
 
 # prompt以外の後処理・画像入力契約を変更した場合も版を上げて再利用を無効化する。
 # 2: Form の項目に種類（kind）を足した応答の契約（#2404）。
@@ -32,7 +36,7 @@ class VisionCheckpoints:
         self,
         directory: Path,
         source_hash: str,
-        listener: Callable[[dict], None] | None = None,
+        listener: Callable[[dict[str, Any]], None] | None = None,
         *,
         image_purpose: ImagePurpose | None = None,
     ):
@@ -40,7 +44,7 @@ class VisionCheckpoints:
         self.source_hash = source_hash
         self.image_purpose = image_purpose
         self.listener = listener
-        self.entries: dict[str, dict] = {}
+        self.entries: dict[str, dict[str, Any]] = {}
         self.phase = "pictures"
         self.discovery_complete = False
         self.current: dict[str, str | int] | None = None
@@ -117,7 +121,7 @@ class VisionCheckpoints:
             }
         )
 
-    def load(self, key: str) -> dict | None:
+    def load(self, key: str) -> dict[str, Any] | None:
         """破損・失敗・入力違いはcache missとする。後処理失敗後の有効応答は再利用する。"""
         try:
             saved = json.loads((self.directory / "checkpoints" / (key + ".json")).read_text(encoding="utf-8"))
@@ -135,7 +139,7 @@ class VisionCheckpoints:
             pass
         return None
 
-    def save(self, key: str, response: dict | None, record, *, state: str, reusable: bool = True) -> None:
+    def save(self, key: str, response: dict[str, Any] | None, record: LayoutRecord, *, state: str, reusable: bool = True) -> None:
         """API応答を先に保存し、後処理終了時は完成recordと状態を追記する。"""
         atomic_json(
             self.directory / "checkpoints" / (key + ".json"),
@@ -152,7 +156,7 @@ class VisionCheckpoints:
         )
 
 
-def _has_current_contract(response: dict) -> bool:
+def _has_current_contract(response: dict[str, Any]) -> bool:
     """今の応答の契約の field を持つ応答か。
 
     台帳の key は版・prompt を含むが、key が一致しても（台帳の artifact を別の版から戻したなど）Form の項目に
