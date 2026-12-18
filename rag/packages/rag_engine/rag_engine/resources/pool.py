@@ -8,7 +8,7 @@ from typing import Any
 class ModelPool:
     """signature が同じモデルを再利用し、close 時に自分のモデルだけを解放する。"""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = RLock()
         self._entries: dict[str, tuple[object, Any, Callable[[], None] | None]] = {}
 

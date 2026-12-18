@@ -9,10 +9,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
-from typing import Any, Literal
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Literal
 
 from rag_engine.models.layout import PageImage
 from rag_engine.parsing.math_layout import PdfGlyph, PdfMathPage, PdfRule
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PillowImage
 
 SourceFileKind = Literal["pdf", "image"]
 
@@ -349,7 +353,7 @@ def prepare_image_for_analysis(
     return str(source_pdf_path), [page]
 
 
-def _open_image_as_rgb(image_path: str | Path):
+def _open_image_as_rgb(image_path: str | Path) -> PillowImage:
     try:
         from PIL import Image, ImageOps
     except ImportError as exc:
@@ -394,9 +398,11 @@ def _write_image_pdf(image_path: Path, target_path: Path, width: int, height: in
     return page_width, page_height
 
 
-def _import_pdfium():
+def _import_pdfium() -> ModuleType:
     try:
-        import pypdfium2 as pdfium
+        from importlib import import_module
+
+        pdfium = import_module("pypdfium2")
     except ImportError as exc:
         raise RuntimeError("pypdfium2 が未インストールのため PDF を処理できません。`pip install pypdfium2` を実行してください。") from exc
     return pdfium

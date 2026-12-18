@@ -7,9 +7,13 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing.decorative_pictures import classify_picture_record, mark_picture_record_role
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PillowImage
 
 VISUAL_CROP_PADDING = 8
 VISUAL_CATEGORIES = {"Picture", "Table"}
@@ -156,7 +160,7 @@ def _visual_artifact_type(record: LayoutRecord) -> str:
     return str(record.raw_type or "picture")
 
 
-def _save_record_crop(page_picture, record: LayoutRecord, crop_dir: Path) -> Path:
+def _save_record_crop(page_picture: PillowImage, record: LayoutRecord, crop_dir: Path) -> Path:
     left, top, right, bottom = _crop_box(record, page_picture.width, page_picture.height)
     crop_path = crop_dir / f"{_safe_path_component(record.id)}.png"
     page_picture.crop((left, top, right, bottom)).save(crop_path)

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -59,7 +60,7 @@ def atomic_json(path: Path, value: Any) -> None:
 
 
 @contextmanager
-def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
+def checkpoint_lock(directory: Path, name: str = ".analysis.lock") -> Iterator[None]:
     """同じrunの同時変更を拒否し、プロセス終了時はOSにlockを解放させる。"""
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / name).open("a+b") as stream:
@@ -73,7 +74,7 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
                 stream.seek(0)
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
 
-                def unlock():
+                def unlock() -> None:
                     stream.seek(0)
                     msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
             else:
@@ -81,7 +82,7 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
 
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-                def unlock():
+                def unlock() -> None:
                     fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         except OSError as exc:
             raise CheckpointError(f"run lock を取得できません（使用中または I/O 失敗）: {directory}") from exc

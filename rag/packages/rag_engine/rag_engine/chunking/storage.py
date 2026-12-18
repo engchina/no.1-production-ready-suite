@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rag_engine.chunking import (
     CHUNK_METADATA_SCHEMA_VERSION,
@@ -39,6 +39,9 @@ from rag_engine.chunking import (
 )
 from rag_engine.knowledge.classification import DocumentClassification, classification_from_metadata
 from rag_engine.knowledge.document_metadata import normalize_document_metadata
+
+if TYPE_CHECKING:
+    from rag_engine.models.contracts import ChunkBatch
 
 
 @dataclass(frozen=True)
@@ -546,7 +549,7 @@ def _write_jsonl(path: Path, payloads: Iterable[dict[str, Any]]) -> None:
             temporary_path.unlink(missing_ok=True)
 
 
-def persist_batch(batch, *, output_dir: str | Path) -> ChunkingResult:
+def persist_batch(batch: ChunkBatch, *, output_dir: str | Path) -> ChunkingResult:
     """SDK の分割済みデータを既存 manifest 形式で保存する。再分割はしない。"""
     from rag_engine.chunking import CHUNKS_DIRECTORY, LATEST_CHUNKS_FILE, _config_hash, _create_chunk_run_id
 

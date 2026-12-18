@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -760,7 +760,7 @@ def _dedupe_rules(rules: Sequence[RuntimeRule]) -> list[RuntimeRule]:
     return out
 
 
-def _ordered_unique(values) -> list[str]:
+def _ordered_unique(values: Iterable[object]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     for value in values:

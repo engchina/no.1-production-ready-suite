@@ -12,7 +12,7 @@ from concurrent.futures import wait as futures_wait
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from rag_parser_core.image_purpose import IMAGE_PURPOSE_METADATA_KEY, ImagePurpose
 from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY, VisionTextProjection
@@ -34,6 +34,9 @@ from rag_engine.parsing.vision_prompt_rules import (
     PAGE_TEXT_SAMPLE_KEY,
     VISION_LIST_FIELD_LIMITS,
 )
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PillowImage
 
 VISION_CROP_PADDING = 8
 VISION_CONTEXT_MIN_PADDING = 96
@@ -965,7 +968,7 @@ def _describe_layout_pictures(
     return VisionDescriptionStats(counts["targets"], counts["succeeded"], counts["failed"], not ledger.discovery_complete)
 
 
-def _save_crop(page_picture, record: LayoutRecord, crop_dir: Path) -> Path:
+def _save_crop(page_picture: PillowImage, record: LayoutRecord, crop_dir: Path) -> Path:
     x1, y1, x2, y2 = _validated_bbox(record.bbox, label="Picture bbox")
     left = max(0, math.floor(min(x1, x2)) - VISION_CROP_PADDING)
     top = max(0, math.floor(min(y1, y2)) - VISION_CROP_PADDING)
@@ -993,7 +996,7 @@ def _existing_crop_path(record: LayoutRecord, run_dir: Path) -> Path | None:
 
 
 def _save_context_crop(
-    page_picture,
+    page_picture: PillowImage,
     record: LayoutRecord,
     records: list[LayoutRecord],
     crop_dir: Path,

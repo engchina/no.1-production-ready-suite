@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rag_parser_core.extraction import ExtractionTableCell
 from rag_parser_core.language import current_pack
@@ -24,7 +24,7 @@ from rag_engine.adapters.parsers.base import (
     object_to_plain,
 )
 from rag_engine.config import Settings
-from rag_engine.models.layout import LayoutRecord
+from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing.categories import normalize_category
 from rag_engine.parsing.content_labels import content_labels
 from rag_engine.parsing.coordinates import clamp_bbox, pdf_bottom_left_to_image_top_left
@@ -33,6 +33,9 @@ from rag_engine.parsing.picture_text import PICTURE_OCR_TEXT_RAW_TYPE, format_do
 from rag_engine.parsing.progress import ACTIVE_PAGE_PROGRESS, PageProgress
 from rag_engine.parsing.rendering import pdf_image_object_bounds, pdf_math_page_contents, pdf_text_lines_in_bbox
 from rag_engine.parsing.table_structure import misplaced_cell_repairs, unassigned_table_lines
+
+if TYPE_CHECKING:
+    from docling.document_converter import DocumentConverter
 
 DOCLING_ROW_TOLERANCE_RATIO = 0.005
 # 段組の判定に使う本文ブロックの最小幅（ページ幅比）。3 段組の 1 段（約 28%）は通し、
@@ -60,14 +63,15 @@ class DoclingAdapter:
         _prepare_docling_env(self.settings)
         self._converter()
 
-    def _converter(self):
+    def _converter(self) -> DocumentConverter:
         signature = (
             self.settings.docling_device,
             self.settings.docling_num_threads,
             self.settings.docling_do_ocr,
             self.settings.docling_do_table_structure,
         )
-        return model_pool.get(self.engine_id, lambda: _build_docling_converter(self.settings), signature=signature)
+        converter: DocumentConverter = model_pool.get(self.engine_id, lambda: _build_docling_converter(self.settings), signature=signature)
+        return converter
 
     def analyze(self, context: AnalysisContext) -> list[LayoutRecord]:
         """指定ページを変換して LayoutRecord を返し、部分成功・失敗時は RuntimeError を送出します。"""
@@ -577,7 +581,9 @@ def _containing_picture_ref(
             continue
         page_number = int(provenance.get("page_no") or provenance.get("pageNo") or 0)
         page = page_lookup.get(page_number)
-        box = _docling_bbox_to_image(provenance.get("bbox") or {}, page) if page else None
+        if not page:
+            continue
+        box = _docling_bbox_to_image(provenance.get("bbox") or {}, page)
         if not box:
             continue
         for picture_ref, picture in pictures_by_ref.items():
@@ -1239,7 +1245,7 @@ def docling_models_ready(settings: Settings) -> bool:
     return True
 
 
-def _build_docling_converter(settings: Settings):
+def _build_docling_converter(settings: Settings) -> DocumentConverter:
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import (
         AcceleratorDevice,
@@ -1271,7 +1277,7 @@ def _build_docling_converter(settings: Settings):
     )
 
 
-def _docling_bbox_to_image(bbox: dict[str, Any], page) -> list[float] | None:
+def _docling_bbox_to_image(bbox: dict[str, Any], page: PageImage) -> list[float] | None:
     if not bbox:
         return None
     left = bbox.get("l")
