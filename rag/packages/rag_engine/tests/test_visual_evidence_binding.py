@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from rag_engine.generation.answer_images import _visual_evidence_anchors
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
-from rag_engine.generation.answering import _visual_evidence_anchors
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from rag_engine.retrieval.evidence_selection import _child_ranges, evidence_spans
 from tests.fictional_examples import STEP_3, STEP_4, STEP_5

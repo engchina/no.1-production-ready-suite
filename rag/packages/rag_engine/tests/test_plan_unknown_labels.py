@@ -28,7 +28,7 @@ def cited(text: str, *pairs: tuple[str, str]) -> dict[str, object]:
 
 
 def plan_draft(evidence_ids: list[str], scopes: list[dict[str, str]], items: list[dict[str, object]]) -> GroundedDraft:
-    return GroundedDraft.model_validate(
+    draft = GroundedDraft.model_validate(
         {
             "request_coverage": [{"request_id": "Q1", "evidence_ids": evidence_ids, "evidence_scope": scopes}],
             "items": items,
@@ -36,6 +36,8 @@ def plan_draft(evidence_ids: list[str], scopes: list[dict[str, str]], items: lis
             "confidence": "high",
         }
     )
+    assert isinstance(draft, GroundedDraft)
+    return draft
 
 
 def unknown_error(label: str) -> str:
