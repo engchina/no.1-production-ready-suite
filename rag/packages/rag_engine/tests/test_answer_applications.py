@@ -2,6 +2,7 @@
 
 import unittest
 
+from rag_engine.generation.answer_models import AnswerResponse
 from rag_engine.generation.applications import APPLICATIONS_SECTION_TITLE
 from rag_engine.models.llm import GroundedDraft
 from tests.citation_unit_support import canonical_fixture
@@ -12,7 +13,7 @@ QUESTION = "返却が遅れ、延滞日数が12日になりました。延滞料
 FUNCTION = "料金-延滞料"
 
 
-def rule_item(eid):
+def rule_item(eid: str) -> dict[str, object]:
     return {
         "kind": "rule",
         "request_id": "Q1",
@@ -25,11 +26,22 @@ def rule_item(eid):
 EXPLANATION = "延滞日数の12日に1日あたり100円を掛けると、12日×100円＝1200円です。"
 
 
-def application(*, premises=("延滞日数が12日",), indexes=(0,), reasoning="12日×100円＝1200円", result="延滞料は1200円です。"):
+def application(
+    *,
+    premises: tuple[str, ...] = ("延滞日数が12日",),
+    indexes: tuple[int, ...] = (0,),
+    reasoning: str = "12日×100円＝1200円",
+    result: str = "延滞料は1200円です。",
+) -> dict[str, object]:
     return {"request_id": "Q1", "premises": list(premises), "item_indexes": list(indexes), "reasoning": reasoning, "result": result}
 
 
-def answer(applications, *, rule_review=("supported", "matched"), application_reviews=((0, True),)):
+def answer(
+    applications: list[dict[str, object]],
+    *,
+    rule_review: tuple[str, str] = ("supported", "matched"),
+    application_reviews: tuple[tuple[int, bool], ...] = ((0, True),),
+) -> AnswerResponse:
     ctx = context(record(0, RULE_TEXT, FUNCTION))
     eid = ids(ctx, QUESTION)[RULE_TEXT]
     value = draft(rule_item(eid), summary="延滞料は1200円です。")

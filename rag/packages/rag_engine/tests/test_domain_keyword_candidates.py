@@ -4,8 +4,10 @@ import hashlib
 import json
 import os
 import unittest
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal, Self
 from unittest.mock import patch
 
 from rag_engine.chunking import (
@@ -373,34 +375,36 @@ class _Lob:
 
 
 class _Cursor:
-    def __init__(self, result_sets):
+    def __init__(self, result_sets: Sequence[Sequence[tuple[object, ...]]]) -> None:
         self.result_sets = list(result_sets)
-        self.rows = []
+        self.rows: list[tuple[object, ...]] = []
         self.sql = ""
-        self.binds = {}
-        self.executions = []
+        self.binds: dict[str, object] = {}
+        self.executions: list[tuple[str, dict[str, object]]] = []
 
-    def execute(self, sql, binds):
+    def execute(self, sql: str, binds: dict[str, object]) -> None:
         self.sql = sql
         self.binds = binds
         self.executions.append((sql, binds))
         self.rows = list(self.result_sets.pop(0)) if self.result_sets else []
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[tuple[object, ...]]:
         return iter(self.rows)
 
 
 class _Connection:
-    def __init__(self, rows=None, result_sets=None):
+    def __init__(
+        self, rows: Sequence[tuple[object, ...]] | None = None, result_sets: Sequence[Sequence[tuple[object, ...]]] | None = None
+    ) -> None:
         self.cursor_obj = _Cursor(result_sets if result_sets is not None else [rows or []])
 
-    def cursor(self):
+    def cursor(self) -> _Cursor:
         return self.cursor_obj
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> Literal[False]:
         return False
 
 

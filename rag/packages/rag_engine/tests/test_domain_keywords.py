@@ -47,6 +47,7 @@ class DomainKeywordsTests(unittest.TestCase):
         self.assertIsNone(first.backup_path)
         self.assertEqual(second.keyword_count, 1)
         self.assertIsNotNone(second.backup_path)
+        assert second.backup_path is not None
         self.assertTrue(second.backup_path.name.startswith("domain_keywords.20260903T010204Z"))
         self.assertEqual(payload["schema_version"], 1)
         self.assertEqual(payload["keywords"], ["契約区分"])

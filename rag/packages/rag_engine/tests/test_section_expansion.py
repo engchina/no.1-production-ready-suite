@@ -8,9 +8,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sized
+from collections.abc import Callable, Sequence, Sized
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -178,7 +179,7 @@ def _seed_context(*chunk_ids: str) -> AnswerContext:
 
 
 def _settings(**overrides: object) -> SimpleNamespace:
-    values = {
+    values: dict[str, object] = {
         "section_expansion_enabled": True,
         "section_expansion_max_levels": 1,
         "evidence_budget_chars": 48000,
@@ -192,13 +193,22 @@ QUESTION = "第3章の設備ごとの点検の項目を教えて"
 # 読む範囲が文書全体になる列挙の問（親の章節まで上がる段の確認に使う）。
 
 
+class _ExpandOptions(TypedDict, total=False):
+    reader: sections.SectionReader | None
+    related: Sequence[str]
+    started_at: float | None
+    deadline_remaining: Callable[[], float | None]
+    clock: Callable[[], float]
+    block_chars: Callable[[AnswerContext], int] | None
+
+
 def _expand(
     context: AnswerContext,
     settings: SimpleNamespace,
     stub: SectionStub,
     *,
     question: str = QUESTION,
-    **options: object,
+    **options: Unpack[_ExpandOptions],
 ) -> sections.SectionExpansionResult:
     return sections.expand_sections(
         question,
@@ -347,7 +357,7 @@ def test_unread_sections_make_the_answer_conditional() -> None:
     }
 
     def model(system, prompt, settings, schema, **options):
-        if getattr(schema, "_uses_full_answer", False) or issubclass(schema, (GroundedDraft, generation_draft_wire_model())):
+        if getattr(schema, "_uses_full_answer", False) or issubclass(schema, GroundedDraft | generation_draft_wire_model()):
             # 既存quote fixtureのcanonical再生。wire出力の検証とは別。
             return canonical_fixture(draft)
         return schema.model_validate(audit)
@@ -517,10 +527,12 @@ def _unread(document_id: str, section_id: str) -> sections.UnreadSection:
 
 
 def test_answer_unread_view_keeps_cited_and_guide_documents_only() -> None:
-    unread = [_unread(DOC, "s3-2"), _unread(OTHER_DOC, "o1"), _unread("doc-3", "x1"), "文の行。"]
+    unread: list[sections.UnreadSection | str] = [_unread(DOC, "s3-2"), _unread(OTHER_DOC, "o1"), _unread("doc-3", "x1"), "文の行。"]
 
     view = sections.answer_unread_view(unread, {DOC}, {"doc-3"})
 
+    assert isinstance(unread[0], sections.UnreadSection)
+    assert isinstance(unread[2], sections.UnreadSection)
     assert view.lines == (unread[0].gap_line(), unread[2].gap_line(), "文の行。")
     assert [item.section_id for item in view.hidden] == ["o1"] and view.overflow == 0
     # 回答が根拠にした文書も参照の文書も無ければ（根拠を示せなかった回答）絞らない。
@@ -528,7 +540,7 @@ def test_answer_unread_view_keeps_cited_and_guide_documents_only() -> None:
 
 
 def test_answer_unread_view_caps_the_lines() -> None:
-    unread = [_unread(DOC, f"s{index}") for index in range(sections.MAX_UNREAD_LINES + 3)]
+    unread: list[sections.UnreadSection | str] = [_unread(DOC, f"s{index}") for index in range(sections.MAX_UNREAD_LINES + 3)]
 
     view = sections.answer_unread_view(unread, {DOC})
 

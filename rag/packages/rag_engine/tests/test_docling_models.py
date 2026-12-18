@@ -10,12 +10,13 @@ from unittest.mock import patch
 
 import pytest
 from rag_parser_core import model_integrity as integrity
+from rag_parser_core.model_integrity import ModelArtifact
 
 from rag_engine.resources import docling_models as models
 
 
-def artifact(content: bytes = b"synthetic-valid-model") -> models.ModelArtifact:
-    return models.ModelArtifact("model.onnx", "https://example.invalid/model.onnx", hashlib.sha256(content).hexdigest())
+def artifact(content: bytes = b"synthetic-valid-model") -> ModelArtifact:
+    return ModelArtifact("model.onnx", "https://example.invalid/model.onnx", hashlib.sha256(content).hexdigest())
 
 
 def test_valid_cache_is_offline_and_unchanged(tmp_path: Path) -> None:
@@ -61,7 +62,7 @@ def test_failed_download_keeps_original_and_cleans_temporary_files(tmp_path: Pat
     with (
         patch.object(models, "_registered_models", return_value={spec.name: [spec]}),
         patch.object(integrity, "urlopen", side_effect=download) as get,
-        patch.object(integrity.time, "sleep"),
+        patch("time.sleep"),
         pytest.raises(RuntimeError, match="モデル"),
     ):
         models.verify_rapidocr_cache(tmp_path)
@@ -100,7 +101,7 @@ def test_absent_cache_does_not_import_optional_ocr_dependencies(tmp_path: Path) 
 def test_ambiguous_registry_does_not_choose_first_url(tmp_path: Path) -> None:
     spec = artifact()
     (tmp_path / spec.name).write_bytes(b"incomplete")
-    other = models.ModelArtifact(spec.name, "https://example.invalid/other.onnx", "0" * 64)
+    other = ModelArtifact(spec.name, "https://example.invalid/other.onnx", "0" * 64)
     with (
         patch.object(models, "_registered_models", return_value={spec.name: [spec, other]}),
         patch.object(integrity, "urlopen") as get,
@@ -112,7 +113,7 @@ def test_ambiguous_registry_does_not_choose_first_url(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("suffix", [".onnx", ".pth", ".pdmodel"])
 def test_other_registered_model_formats_are_also_repaired(tmp_path: Path, suffix: str) -> None:
-    spec = models.ModelArtifact(f"model{suffix}", f"https://example.invalid/model{suffix}", artifact().digest)
+    spec = ModelArtifact(f"model{suffix}", f"https://example.invalid/model{suffix}", artifact().digest)
     (tmp_path / spec.name).write_bytes(b"incomplete")
     with (
         patch.object(models, "_registered_models", return_value={spec.name: [spec]}),

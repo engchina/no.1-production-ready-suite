@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
+from rag_engine.generation.answer_models import AnswerResponse
 from rag_engine.generation.answering import synthesize_grounded_answer
 from tests.test_grounded_answer import FakeModel, context, draft, ids, item, record
 
@@ -16,13 +17,13 @@ _ROW_A = "区分Aの利用料の上限は8000円です。"
 _ROW_B = "区分Bの利用料の上限は10000円です。"
 
 
-def _assume_run(model, *, assume):
+def _assume_run(model: FakeModel, *, assume: bool) -> tuple[AnswerResponse, dict[str, str]]:
     from pathlib import Path
 
     from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 
-    def unused(*a, **k):
-        return (_ for _ in ()).throw(AssertionError("unexpected I/O"))
+    def unused(*a: object, **k: object) -> None:
+        raise AssertionError("unexpected I/O")
 
     ctx = context(record(0, _ROW_A, "区分A"), record(1, _ROW_B, "区分B"))
     knowledge = RuntimeKnowledgeContext(
@@ -41,7 +42,7 @@ def _assume_run(model, *, assume):
     return result.response, ids(ctx, _ASSUME_QUESTION)
 
 
-def _gap_only():
+def _gap_only() -> dict[str, object]:
     return draft(item("", "区分が分からないため上限を答えられません。", "", kind="gap", request_id="Q1"), summary="")
 
 

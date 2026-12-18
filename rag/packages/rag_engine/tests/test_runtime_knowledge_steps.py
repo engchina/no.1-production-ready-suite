@@ -17,6 +17,7 @@ import pytest
 
 from rag_engine.adapters.oci import RerankTextRank
 from rag_engine.generation import answering
+from rag_engine.generation.answer_models import AnswerQuestionResult
 from rag_engine.generation.answering import answer_question_result
 from rag_engine.resources.tracing import CallObservation, bind_trace_observer
 from tests.grounded_stub import echo_model
@@ -69,7 +70,7 @@ class _SpanRecorder:
         pass
 
 
-def _write(path: Path, *, terms: list[dict] | None = None, rules: list[dict] | None = None) -> Path:
+def _write(path: Path, *, terms: list[dict[str, Any]] | None = None, rules: list[dict[str, Any]] | None = None) -> Path:
     path.write_text(json.dumps({"schema_version": 1, "terms": terms or [], "rules": rules or []}, ensure_ascii=False), encoding="utf-8")
     return path
 
@@ -81,7 +82,7 @@ def _run(
     *,
     search: bool = False,
     answer: bool = False,
-):
+) -> AnswerQuestionResult:
     settings = replace(
         _rerank_ready_settings(),
         runtime_knowledge_path=knowledge_path,
@@ -114,11 +115,11 @@ def _run(
             )
 
 
-def _steps(result) -> dict[str, dict]:
+def _steps(result: AnswerQuestionResult) -> dict[str, dict[str, Any]]:
     return {step["name"]: step for step in result.execution_steps}
 
 
-def _fields(step: dict) -> dict[str, str]:
+def _fields(step: dict[str, Any]) -> dict[str, str]:
     return {field["label"]: field["value"] for field in step.get("details", {}).get("fields", [])}
 
 
@@ -147,7 +148,7 @@ def test_independent_steps_and_rules(tmp_path: Path, search: bool, answer: bool)
 
 
 @pytest.mark.parametrize("terms", [[], [_INACTIVE_TERM], [_TERM]])
-def test_enabled_without_match_explains_no_usage(tmp_path: Path, terms: list[dict]) -> None:
+def test_enabled_without_match_explains_no_usage(tmp_path: Path, terms: list[dict[str, Any]]) -> None:
     steps = _steps(_run(_write(tmp_path / "rk.json", terms=terms), question="合成の別の質問は？", search=True, answer=True))
     for name in (TERMS_STEP, ANSWER_TERMS_STEP):
         assert steps[name]["status"] == "complete"
@@ -218,4 +219,5 @@ def test_model_receives_only_enabled_terms_and_no_registered_rules(tmp_path: Pat
     joined = "\n".join(prompts)
     assert ("合成の説明" in joined) is answer
     assert "合成のルールの本文" not in joined
+    assert result.runtime_knowledge is not None
     assert result.runtime_knowledge.original_question in joined

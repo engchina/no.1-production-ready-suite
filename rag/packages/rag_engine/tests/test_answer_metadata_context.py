@@ -6,7 +6,8 @@ from dataclasses import replace
 import pytest
 
 from rag_engine.chunking import ChunkingConfig, build_small_to_big_chunks
-from rag_engine.generation.answering import AnswerRecord, prompt_injection_warnings_for_records
+from rag_engine.generation.answer_images import prompt_injection_warnings_for_records
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.knowledge.document_metadata import extract_first_page_context, normalize_document_metadata
 from rag_engine.retrieval.context_builder import (
     ContextChildEvidence,
@@ -18,7 +19,7 @@ from rag_engine.retrieval.evidence_selection import evidence_spans, format_evide
 from rag_engine.retrieval.metadata_context import answer_metadata_context
 
 
-def record(**changes):
+def record() -> AnswerRecord:
     first = extract_first_page_context(
         [dict(page=1, seq_no=1, id="r1", text="FIRST_PAGE_SENTINEL", category="Text")],
         engine="docling",
@@ -41,7 +42,7 @@ def record(**changes):
             "section_path": ["SECTION_SENTINEL"],
         },
     )
-    return replace(r, **changes)
+    return replace(r)
 
 
 def test_parent_fallback_and_final_packet_prepend_background() -> None:
@@ -86,7 +87,7 @@ def test_document_dedup_version_separation_and_budget() -> None:
 
 
 @pytest.mark.parametrize("pages,paginated,status", [([], True, "not_analyzed"), ([1], True, "empty"), ([], False, "not_paginated")])
-def test_missing_first_page_is_explicit_and_does_not_use_second(pages, paginated, status):
+def test_missing_first_page_is_explicit_and_does_not_use_second(pages: list[int], paginated: bool, status: str) -> None:
     value = extract_first_page_context([dict(page=2, text="NOT_FIRST", seq_no=1)], engine="e", analyzed_pages=pages, paginated=paginated)
     assert value["status"] == status and value["text"] == ""
     assert normalize_document_metadata({"first_page_context": value}, source_file_name="a.pdf")["first_page_context"] == value
@@ -127,7 +128,7 @@ def test_chunking_keeps_first_page_but_does_not_change_search_text() -> None:
 
 
 def test_injection_warning_tells_the_model_not_to_follow_the_flagged_text() -> None:
-    from rag_engine.generation.answering import _answer_image_metadata
+    from rag_engine.generation.answer_images import _answer_image_metadata
 
     action = _answer_image_metadata([])["prompt_injection"]["action"]
     # 「warn_only」だけでは、警告した内容に従ってよいとも読める。

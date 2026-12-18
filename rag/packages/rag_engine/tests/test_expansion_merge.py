@@ -4,6 +4,7 @@
 並びへ同じ規則で 1 回だけ合わせる（同じ chunk・親にあれば印だけ、同じ文書があれば文書の chunk の順、無ければ最後）。
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -152,7 +153,7 @@ def test_bundle_keeps_expansion_when_its_candidate_fell_outside_top_k() -> None:
     assert [child.reason for child in anchors] == [EXPANSION_EVIDENCE_REASON]
 
 
-def _flat(name, seq, source):
+def _flat(name: str, seq: int, source: str) -> AnswerRecord:
     record = child(name, seq, f"{source} の {seq}", source, name)
     record.metadata["chunk_strategy"] = "fixed"
     return record
@@ -176,14 +177,14 @@ def test_answer_context_does_not_rerank_expansions_and_keeps_them_after_threshol
     expansion = _marked(child("x1", 1, "拡張の本文", "X.txt", "px1"))
     parents = [*(parent(f"p{i}", i, f"合成本文 {i}", "C.txt") for i in range(3)), parent("px1", 1, "拡張の本文", "X.txt")]
     reranked = []
-    calls = []
+    calls: list[str | tuple[str, list[str], list[str]]] = []
 
-    def provider(question, documents, settings, top_n):
+    def provider(question: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         reranked.append(list(documents))
         calls.append("rerank")
         return [RerankTextRank(i, score) for i, score in enumerate([0.9, 0.1, 0.8])]
 
-    def expand(*, anchors, candidate_ids, **_):
+    def expand(*, anchors: Sequence[str], candidate_ids: Sequence[str], **_: object) -> list[AnswerRecord]:
         calls.append(("expand", list(anchors), list(candidate_ids)))
         return [expansion]
 
@@ -228,7 +229,7 @@ def test_independent_roots_join_the_expansion_anchors_only_for_the_chat_main_sea
     anchors_seen = []
     waited = []
 
-    def sources():
+    def sources() -> list[SimpleNamespace]:
         waited.append(True)
         return [
             SimpleNamespace(chunk_uid="w-root", metadata={"wiki_origin": "root"}),

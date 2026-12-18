@@ -10,6 +10,7 @@ from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering as a
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.tracing import bind_trace_observer
+from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE
 from tests.record_fixtures import child, parent
 from tests.test_query_stage_io import Recorder
 
@@ -27,7 +28,7 @@ def test_rerank_io_records_real_calls_threshold_and_order(monkeypatch: pytest.Mo
     records = [child(str(i), i, f"合成本文 {i}", f"合成{i}.txt", f"p{i}") for i in range(3)]
     calls = []
 
-    def provider(question, documents, settings, top_n):
+    def provider(question: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         calls.append(question)
         scores = [0.5, 0.3, 0.9] if question == "合成の原質問" else [0.8, 0.2, 0.6]
         return [RerankTextRank(i, score) for i, score in enumerate(scores)]
@@ -71,7 +72,7 @@ def _context_after_rerank(monkeypatch: pytest.MonkeyPatch, scores: list[float], 
         settings(**values),
         top_k=3,
         neighbor_child_count=0,
-        retrieval_scope=a.RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
+        retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
     )
 
 
@@ -100,7 +101,7 @@ def test_rerank_io_does_not_invent_scores_or_a_successful_call(monkeypatch: pyte
     records = [] if mode == "empty" else [child("a", 1, "合成の本文", "a.txt", "p")]
     calls = []
 
-    def provider(*args, **kwargs):
+    def provider(*args: object, **kwargs: object) -> list[RerankTextRank]:
         calls.append(args)
         if mode == "failure":
             raise ValueError("synthetic")
@@ -150,7 +151,7 @@ def test_candidate_document_and_anchor_io_follow_real_pipeline(monkeypatch: pyte
             settings(rerank_min_relevance_score=0, max_anchors_per_document=1),
             top_k=1,
             neighbor_child_count=0,
-            retrieval_scope=a.RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
+            retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
         )
     candidate = recorder.stage("再ランキング候補の選択")
     assert len(candidate["input"]["候補"]) == 4

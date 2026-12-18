@@ -213,7 +213,7 @@ class GroundedAnswerTest(unittest.TestCase):
     def test_weak_headings_do_not_split_a_function(self) -> None:
         """柱・本文の再出現から昇格した見出しは機能の境界にしない。Docling 由来の兄弟機能は従来どおり分ける (#820)。"""
 
-        def span(eid, text, path, sources, source="取引先名変更.pdf"):
+        def span(eid: str, text: str, path: list[str], sources: list[str], source: str = "取引先名変更.pdf") -> dict[str, object]:
             return {
                 "evidence_id": eid,
                 "source_id": f"uid-{eid}",
@@ -318,7 +318,7 @@ class GroundedAnswerTest(unittest.TestCase):
     def test_first_round_error_is_still_raised(self) -> None:
         ctx = context(record(0, LIST_TEXT, "売上-(3)年次集計明細作成"))
 
-        def broken(prompt):
+        def broken(prompt: str) -> Never:
             raise RuntimeError("read timed out")
 
         with self.assertRaisesRegex(RuntimeError, "read timed out"):
@@ -681,7 +681,7 @@ class ImageGenerationFallbackTest(unittest.TestCase):
     def test_other_failures_are_not_retried_without_images(self) -> None:
         from rag_engine.adapters.oci import is_invalid_structured_output
 
-        def failing(*args, **kwargs):
+        def failing(*args: object, **kwargs: object) -> Never:
             raise TimeoutError("通信")
 
         with self.assertRaises(TimeoutError):
@@ -726,14 +726,14 @@ class DocumentGroupedProcedureTest(unittest.TestCase):
     INPUT = "ファイル名欄に新しい名前を直接入力します。"
 
     @staticmethod
-    def entry(text, function, source):
+    def entry(text: str, function: str, source: str) -> grounded.CheckedItem:
         span = {"function": ("doc-" + source, function), "document_scope": ["doc-" + source], "source": source, "page": 1}
         return grounded.CheckedItem(
             GroundedItem(kind="operation", text=text, citations=[GroundedCitation(evidence_id="", quote=text)]), span=span
         )
 
     def test_evidence_is_presented_to_the_model_one_document_at_a_time(self) -> None:
-        def span(label, source, function):
+        def span(label: str, source: str, function: str) -> dict[str, object]:
             return {
                 "label": label,
                 "text": f"{label} の本文。",
@@ -999,7 +999,7 @@ class AuditNeededEvidenceTest(unittest.TestCase):
     SETTING = "①帳票一覧から帳票IDを指定して対象の帳票を選択します。\n②注意書欄の文言を修正し、実行ボタンを押します。"
     QUESTION = "架空通知書の注意書の文言を変更したい。"
 
-    def _gap_only(self):
+    def _gap_only(self) -> dict[str, object]:
         return draft(item("", "架空通知書の文言を変更する手順は資料にありません。", "", kind="gap"), summary="")
 
     def test_audit_evidence_without_question_terms_is_not_shown_and_the_answer_is_refused(self) -> None:
@@ -1019,7 +1019,7 @@ class AuditNeededEvidenceTest(unittest.TestCase):
 
     OTHER = "①別の架空一覧画面で抽出条件を入力します。\n②抽出ボタンを押します。"
 
-    def _labels(self, ctx):
+    def _labels(self, ctx: AnswerContext) -> dict[str, tuple[str, str]]:
         return {s["text"]: (s["label"], s["evidence_id"]) for s in _grounded_spans(self.QUESTION, ctx, (), None)}
 
     def test_refusal_is_kept_when_the_audit_names_no_evidence(self) -> None:
@@ -1074,7 +1074,7 @@ class ScreenExampleValueTest(unittest.TestCase):
     STEPS = "①ユーザIDとパスワードを入力します。\n②ログインボタンを押します。"
     SCREEN = "■ 要点\n視覚種別: screenshot\n■ 可視情報\n画面名: 架空ログイン\n値: ユーザID=demo01 / 区分=一般ユーザ"
 
-    def _run(self, text, question="架空システムにログインする手順を教えてほしい。"):
+    def _run(self, text: str, question: str = "架空システムにログインする手順を教えてほしい。") -> AnswerResponse:
         ctx = context(record(0, self.STEPS, "（１）ログイン", page=3), record(1, self.SCREEN, "（１）ログイン", page=3))
         eid = ids(ctx, question)[self.STEPS]
         model = FakeModel([draft(item(eid, text, "①ユーザIDとパスワードを入力します。"))], [audit((0, "supported", "matched", ""))])

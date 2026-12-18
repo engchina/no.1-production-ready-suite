@@ -5,8 +5,9 @@ Sudachi が無い環境は ``_sudachi_available`` を False にして再現す�
 """
 
 import unittest
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
+from typing import Never
 from unittest.mock import patch
 
 import pytest
@@ -248,7 +249,9 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
 class FakeSudachiTests(unittest.TestCase):
     """辞書に依存しない形で、Sudachi の C / A の扱いを確かめる。"""
 
-    def _tokenize(self, text, mapping, stopwords=frozenset()):
+    def _tokenize(
+        self, text: str, mapping: Mapping[str, Sequence[SimpleNamespace]], stopwords: frozenset[str] = frozenset()
+    ) -> tuple[dict[str, float], TextSearchTokenizationResult]:
         tokenizer = _FakeSudachiTokenizer(mapping)
         # 語ごとの結果の再利用は実の tokenizer を前提にするので、偽の辞書の結果を残さない。
         _token_forms.cache_clear()
@@ -371,11 +374,11 @@ def _morpheme(surface: str, normalized: str, pos: tuple[str, ...], subs: Sequenc
 
 
 class _FakeSudachiTokenizer:
-    def __init__(self, mapping):
+    def __init__(self, mapping: Mapping[str, Sequence[SimpleNamespace]]) -> None:
         self._mapping = mapping
 
-    def tokenize(self, text, mode):
-        result = []
+    def tokenize(self, text: str, mode: object) -> list[SimpleNamespace]:
+        result: list[SimpleNamespace] = []
         remaining = text
         while remaining:
             matched = False
@@ -405,7 +408,7 @@ def test_input_tokenization_failure_records_actual_script_fallback(monkeypatch: 
     monkeypatch.setattr(module, "_sudachi_available", lambda config: True)
     monkeypatch.setattr(module, "_sudachi_stopwords", lambda *args: frozenset())
 
-    def fail(*args):
+    def fail(*args: object) -> Never:
         raise RuntimeError("synthetic-private-content")
 
     monkeypatch.setattr(module, "_sudachi_tokens", fail)

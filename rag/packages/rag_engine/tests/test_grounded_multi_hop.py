@@ -6,7 +6,10 @@
 支持）を決定的に再現する。
 """
 
+from typing import TypedDict, Unpack
+
 from rag_engine.generation import grounded
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.models.llm import GroundedItem
 from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
 
@@ -19,7 +22,12 @@ CONCLUSION = "人事給与システムの変更は労務部長が承認し、受
 MERGED = "人事給与システムは労務部が担当で、労務部長が承認者です。"
 
 
-def _context():
+class _AuditOptions(TypedDict, total=False):
+    unused: list[str]
+    summary_supported: bool
+
+
+def _context() -> AnswerContext:
     return context(
         record(0, LEDGER, "システム台帳", page=1, source="system-ledger.xlsx"),
         record(1, CODES, "第 2 章 部署と略号", page=1, source="organization-rules.pdf"),
@@ -28,7 +36,7 @@ def _context():
     )
 
 
-def _hops(by_text):
+def _hops(by_text: dict[str, str]) -> tuple[dict[str, object], ...]:
     """段ごとに 1 item（台帳の行 → 略号 → 承認者 → 期限）。"""
     return (
         item(by_text[LEDGER], "人事給与システムの担当部署は略号「労」です。", LEDGER, kind="rule", request_id="Q1"),
@@ -44,7 +52,7 @@ def _hops(by_text):
     )
 
 
-def _supported(count, **extra):
+def _supported(count: int, **extra: Unpack[_AuditOptions]) -> dict[str, object]:
     return audit(*[(index, "supported", "matched", "") for index in range(count)], requests=[("Q1", "addressed")], **extra)
 
 

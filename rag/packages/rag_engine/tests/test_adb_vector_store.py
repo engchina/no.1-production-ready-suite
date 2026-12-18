@@ -4,19 +4,18 @@ import hashlib
 import json
 import re
 import unittest
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace, TracebackType
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from unittest.mock import patch
 
 import rag_engine.adapters.oracle.store as adb_vector_store
 from rag_engine.adapters.oracle.store import (
     EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,
     RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
-    StoredChunk,
     _chunk_uid,
     _classification_filter_sql,
     _combine_hybrid_scores,
@@ -40,6 +39,7 @@ from rag_engine.chunking import (
 )
 from rag_engine.config import DEFAULT_TIMEZONE, get_settings
 from rag_engine.knowledge.classification import business_today, classification_filter_from_values
+from rag_engine.models.storage import StoredChunk
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter as InquiryMetadataFilter
 from rag_engine.retrieval.scope import AdbSearchReadiness
 from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
@@ -336,7 +336,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         connection = object()
         embedded_queries = []
 
-        def query_embedder(query, settings_value):
+        def query_embedder(query: str, settings_value: object) -> list[float]:
             embedded_queries.append(query)
             return [0.1] * 1536
 
@@ -390,7 +390,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         connection = object()
         embedded_queries = []
 
-        def query_embedder(query, settings_value):
+        def query_embedder(query: str, settings_value: object) -> list[float]:
             embedded_queries.append(query)
             return [0.1] * 1536
 
@@ -448,7 +448,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         embedded_queries = []
 
-        def query_embedder(query, settings_value):
+        def query_embedder(query: str, settings_value: object) -> list[float]:
             embedded_queries.append(query)
             return [0.1] * 1536
 
@@ -545,7 +545,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         connection = object()
 
-        def query_embedder(query, settings_value):
+        def query_embedder(query: str, settings_value: object) -> list[float]:
             return [0.1] * 1536
 
         with (
@@ -615,7 +615,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("metadata_json_term_0", connection.cursor_obj.binds)
 
     def test_business_filter_does_not_match_keys_diagnostics_or_partial_values(self) -> None:
-        cases = [
+        cases: list[tuple[dict[str, object], bool]] = [
             ({"販売管理": "unrelated"}, False),
             ({"parser": {"engine_label": "販売管理"}}, False),
             ({"retrieval_profile": {"page_facts": {"screen_terms": ["販売管理"]}}}, False),
@@ -910,7 +910,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         embed_calls = []
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             embed_calls.append((list(texts), settings_value, input_type))
             return [[float(len(embed_calls))] * 1536 for _ in texts]
 
@@ -953,7 +953,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         settings = get_settings()
         calls = []
 
-        def fake_embed_texts(texts, _settings, *, input_type):
+        def fake_embed_texts(texts: Sequence[str], _settings: object, *, input_type: str) -> list[list[float]]:
             calls.append((list(texts), input_type))
             return [[float(i)] for i in range(len(texts))]
 
@@ -1055,7 +1055,7 @@ class AdbVectorStoreTests(unittest.TestCase):
                 image_embedding_enabled=True,
             )
 
-            def embedder(texts, settings_value, *, input_type):
+            def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
                 return [[1.0] * 1536 for _ in texts]
 
             def image_embedder(paths, settings_value, *, texts, input_type):
@@ -1134,7 +1134,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             embedding_output_dimensions=1536,
         )
 
-        def failing_embedder(texts, settings_value, *, input_type):
+        def failing_embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             raise RuntimeError("embedding down")
 
         result = save_chunk_run_embeddings(
@@ -1162,9 +1162,9 @@ class AdbVectorStoreTests(unittest.TestCase):
             embedding_output_dimensions=1536,
             embedding_batch_size=1,
         )
-        embedded = []
+        embedded: list[str] = []
 
-        def flaky_embedder(texts, settings_value, *, input_type):
+        def flaky_embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             if "new retrieval" in texts:
                 raise TimeoutError("embedding timeout")
             embedded.extend(texts)
@@ -1189,7 +1189,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         calls = []
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             calls.append(list(texts))
             return [[0.2] * 1536 for _ in texts]
 
@@ -1212,7 +1212,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             embedding_batch_size=8,
         )
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             if "new retrieval" in texts:
                 raise ValueError("input is too long")
             return [[0.1] * 1536 for _ in texts]
@@ -1237,7 +1237,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         connection = _FakeConnection()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             return [[0.1] * 1536 for _ in texts]
 
         result = save_chunk_run_embeddings(chunk_run, settings, preferred_engine_ids=["docling"], embedder=embedder, connection=connection)
@@ -1264,11 +1264,11 @@ class AdbVectorStoreTests(unittest.TestCase):
         chunk_run = _chunk_run()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
 
-        def searching_embedder(texts, settings_value, *, input_type):
+        def searching_embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             adb_vector_store._pool_cache["concurrent-search"] = (0.0, [])
             return [[0.1] * 1536 for _ in texts]
 
-        def failing_embedder(texts, settings_value, *, input_type):
+        def failing_embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             adb_vector_store._pool_cache["concurrent-search"] = (0.0, [])
             raise TimeoutError("embedding timeout")
 
@@ -1307,7 +1307,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             image_embedding_enabled=False,
         )
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             return [[0.1] * 1536 for _ in texts]
 
         for has_column, expected in ((True, "text"), (False, None)):
@@ -1338,7 +1338,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         chunk_run = _chunk_run()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             return [[0.1] * 1536 for _ in texts]
 
         cases = {
@@ -1368,7 +1368,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         chunk_run = _chunk_run()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             return [[0.1] * 1536 for _ in texts]
 
         cases = {
@@ -1443,7 +1443,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         embed_calls = []
 
-        def embedder(texts, settings_value, *, input_type):
+        def embedder(texts: Sequence[str], settings_value: object, *, input_type: str) -> list[list[float]]:
             embed_calls.append(texts)
             return [[0.0] * 1024 for _ in texts]
 
@@ -1736,13 +1736,13 @@ class _FakeConnection:
         self.published_run: tuple[str, str | None] | None = None  # (latest_chunk_run_id, chunk_run_created_at_utc)
         self.has_modality_column = True  # False: migrate_image_embedding_modality.sql 未適用の旧 schema
 
-    def cursor(self):
+    def cursor(self) -> "_FakeCursor":
         return _FakeCursor(self)
 
-    def commit(self):
+    def commit(self) -> None:
         self.commit_count += 1
 
-    def rollback(self):
+    def rollback(self) -> None:
         self.rollback_count += 1
 
 
@@ -1753,10 +1753,10 @@ class _FakeCursor:
         self.input_sizes: dict[str, Any] = {}
         self.rowcount = 0
 
-    def setinputsizes(self, **kwargs):
+    def setinputsizes(self, **kwargs: object) -> None:
         self.input_sizes.update(kwargs)
 
-    def execute(self, sql, binds=None):
+    def execute(self, sql: str, binds: dict[str, Any] | None = None) -> Self:
         binds = binds or {}
         self.connection.statements.append((" ".join(sql.split()[:3]), binds))
         if "UPDATE rag_documents" in sql or "INSERT INTO rag_documents" in sql:
@@ -1803,7 +1803,7 @@ class _FakeCursor:
             self.rows = []
         return self
 
-    def executemany(self, sql, rows):
+    def executemany(self, sql: str, rows: Iterable[dict[str, Any]]) -> Self:
         rows = list(rows)
         self.connection.statements.append((" ".join(sql.split()[:3]), rows))
         if "MERGE INTO rag_chunks" in sql:
@@ -1814,10 +1814,10 @@ class _FakeCursor:
             self.connection.deleted_embedding_rows.extend(rows)
         return self
 
-    def fetchone(self):
+    def fetchone(self) -> tuple[object, ...] | None:
         return self.rows[0] if self.rows else None
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[tuple[object, ...]]:
         return iter(self.rows)
 
 
@@ -1836,7 +1836,7 @@ class _CaptureConnection:
     def __init__(self, rows: Iterable[tuple[Any, ...]] | None = None) -> None:
         self.cursor_obj = _CaptureCursor(rows=rows)
 
-    def cursor(self):
+    def cursor(self) -> "_CaptureCursor":
         return self.cursor_obj
 
 
@@ -1847,18 +1847,18 @@ class _CaptureCursor:
         self.rows = list(rows or [])
         self.input_sizes: dict[str, Any] = {}
 
-    def setinputsizes(self, **kwargs):
+    def setinputsizes(self, **kwargs: object) -> None:
         self.input_sizes.update(kwargs)
 
-    def execute(self, sql, binds=None):
+    def execute(self, sql: str, binds: dict[str, Any] | None = None) -> Self:
         self.sql = sql
         self.binds = binds or {}
         return self
 
-    def fetchone(self):
+    def fetchone(self) -> tuple[object, ...] | None:
         return self.rows[0] if self.rows else None
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[tuple[object, ...]]:
         return iter(self.rows)
 
 
@@ -1949,7 +1949,7 @@ def _stored_chunk(
     *,
     page_start: int,
     chunk_seq: int,
-    metadata=None,
+    metadata: Mapping[str, object] | None = None,
 ) -> StoredChunk:
     stored_metadata = dict(metadata or {"active": True})
     stored_metadata.setdefault("schema_version", 4)
@@ -2042,7 +2042,7 @@ def test_first_page_context_is_stored_once_per_document_and_restored_on_load() -
     import json
     from types import SimpleNamespace
 
-    from rag_engine.adapters.oracle.store import StoredChunk, _first_page_contexts, _restore_first_page_contexts, _row_metadata
+    from rag_engine.adapters.oracle.store import _first_page_contexts, _restore_first_page_contexts, _row_metadata
 
     context = {"page": 1, "status": "available", "text": "表紙の本文", "engine": "docling"}
     metadata = {"active": True, "document": {"title": "資料", "first_page_context": context}, "layout": {"display_regions": [{"page": 1}]}}
@@ -2055,7 +2055,7 @@ def test_first_page_context_is_stored_once_per_document_and_restored_on_load() -
     ]
     assert _first_page_contexts(chunks) == {"docling": context}
 
-    def stored(uid, document):
+    def stored(uid: str, document: dict[str, object]) -> StoredChunk:
         return StoredChunk(
             chunk_uid=uid,
             chunk_id=uid,
@@ -2081,10 +2081,10 @@ def test_first_page_context_is_stored_once_per_document_and_restored_on_load() -
     queries = []
 
     class Cursor:
-        def execute(self, sql, binds):
+        def execute(self, sql: str, binds: dict[str, str]) -> None:
             queries.append(sorted(binds.values()))
 
-        def __iter__(self):
+        def __iter__(self) -> Iterator[tuple[str, str]]:
             return iter([("doc-1", json.dumps({"first_page_contexts": {"docling": context}}))])
 
     _restore_first_page_contexts(SimpleNamespace(cursor=Cursor), [new, legacy, unknown], ["doc-1", "doc-1", "doc-2"])
