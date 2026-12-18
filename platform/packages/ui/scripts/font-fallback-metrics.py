@@ -80,9 +80,16 @@ def load(path: Path, weight: int | None = None) -> TTFont:
     return font
 
 
+def character_map(font: TTFont) -> dict[int, str]:
+    cmap: dict[int, str] | None = font.getBestCmap()
+    if cmap is None:
+        raise ValueError("書体に Unicode の文字対応表がありません。")
+    return cmap
+
+
 def metrics(font: TTFont) -> Metrics:
     upem = font["head"].unitsPerEm
-    cmap = font.getBestCmap()
+    cmap = character_map(font)
     hmtx = font["hmtx"]
     total = 0.0
     weights = 0.0
@@ -167,7 +174,7 @@ def main() -> None:
     widths = set()
     for path in jp_cjk:
         font = load(path)
-        cmap = font.getBestCmap()
+        cmap = character_map(font)
         upem = font["head"].unitsPerEm
         for code_point in (0x3042, 0x30A2, 0x4E00, 0x6F22):
             glyph = cmap.get(code_point)

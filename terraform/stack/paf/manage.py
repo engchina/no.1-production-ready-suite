@@ -2,11 +2,23 @@
 の初回起動で host.py が ADMIN で呼ぶ（D-6371）。
 """
 
+from __future__ import annotations
+
 import re
 import time
+from typing import TYPE_CHECKING, Literal, TypedDict
+
+if TYPE_CHECKING:
+    from oracledb import Connection
 
 
-def owned_names(cfg):
+class DatabaseConfig(TypedDict):
+    username: str
+    suffix: str
+    adb: str
+
+
+def owned_names(cfg: DatabaseConfig) -> tuple[tuple[str, str], str, str]:
     username, suffix = cfg["username"], cfg["suffix"]
     if not re.fullmatch(r"[A-Z][A-Z0-9_$#]{0,29}", username) or not re.fullmatch(
         r"[A-F0-9]{20}", suffix
@@ -15,7 +27,13 @@ def owned_names(cfg):
     return (username, "AAI_RO_" + username), "PF_" + suffix, "PO_" + suffix
 
 
-def database_action(db, cfg, action, db_password, wait=False):
+def database_action(
+    db: Connection,
+    cfg: DatabaseConfig,
+    action: Literal["check", "create", "delete"],
+    db_password: str | None,
+    wait: bool = False,
+) -> None:
     names, profile, registry = owned_names(cfg)
     c = db.cursor()
     c.execute("SELECT SYS_CONTEXT('USERENV','SESSION_USER') FROM DUAL")

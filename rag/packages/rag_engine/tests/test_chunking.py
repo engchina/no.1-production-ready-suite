@@ -1954,6 +1954,7 @@ class ChunkingTests(unittest.TestCase):
             loaded = load_latest_chunk_run(output_dir, "abcdef")
 
             self.assertEqual(result.source_run_id, "abcdef")
+            assert loaded is not None
             self.assertEqual(loaded.chunk_run_id, result.chunk_run_id)
             self.assertEqual(loaded.chunks[0].source_file_name, "manual.pdf")
             self.assertTrue(Path(result.json_path).exists())
@@ -2005,7 +2006,7 @@ class ChunkingTests(unittest.TestCase):
 
             loaded = load_latest_chunk_run_for_source(output_dir, source_path, 1)
 
-            self.assertIsNotNone(loaded)
+            assert loaded is not None
             self.assertEqual(loaded.chunk_run_id, result.chunk_run_id)
             self.assertIsNone(load_latest_chunk_run_for_source(output_dir, source_path, 2))
             other_path = Path(tmp) / "other.pdf"
@@ -2033,6 +2034,7 @@ class ChunkingTests(unittest.TestCase):
             by_preview_source = load_latest_chunk_run_for_run_source(output_dir, "fedcba")
             by_combined_loader = load_latest_or_source_chunk_run(output_dir, "fedcba")
 
+            assert by_id is not None and by_preview_source is not None and by_combined_loader is not None
             self.assertEqual(by_id.chunk_run_id, result.chunk_run_id)
             self.assertEqual(by_preview_source.chunk_run_id, result.chunk_run_id)
             self.assertEqual(by_combined_loader.source_run_id, "abcdef")
@@ -2516,9 +2518,11 @@ class ChunkingTests(unittest.TestCase):
     def test_chunking_config_rejects_fractional_values_instead_of_truncating(self) -> None:
         # int(12.7) の黙った切り捨てを許さない。整数値の float は従来どおり受け付ける (#802)。
         default = ChunkingConfig().child_target_chars
-        self.assertEqual(ChunkingConfig(child_target_chars=float(default)).validate().child_target_chars, default)
+        options: dict[str, Any] = {"child_target_chars": float(default)}
+        self.assertEqual(ChunkingConfig(**options).validate().child_target_chars, default)
+        options["child_target_chars"] = default + 0.5
         with self.assertRaisesRegex(ValueError, "整数で指定"):
-            ChunkingConfig(child_target_chars=default + 0.5).validate()
+            ChunkingConfig(**options).validate()
         with self.assertRaisesRegex(ValueError, "整数で指定"):
             ChunkingConfig(parent_max_pages=True).validate()
 

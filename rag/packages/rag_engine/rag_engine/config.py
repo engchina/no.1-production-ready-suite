@@ -7,7 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from pr_backend_core.output_budget import DEFAULT_ONLINE_MAX_OUTPUT_TOKENS
 from pr_backend_core.token_estimate import DEFAULT_IMAGE_INPUT_TOKENS
@@ -637,7 +637,15 @@ def settings_for_llm_purpose(settings: Settings, purpose: str) -> Settings:
     return settings_with_reasoning_effort(settings, getattr(settings, _PURPOSE_EFFORT_FIELDS.get(purpose, ""), ""))
 
 
-def settings_for_answer_generation(settings: Settings) -> Settings:
+@overload
+def settings_for_answer_generation(settings: Settings) -> Settings: ...
+
+
+@overload
+def settings_for_answer_generation(settings: None) -> None: ...
+
+
+def settings_for_answer_generation(settings: Settings | None) -> Settings | None:
     """回答文の生成の呼び出しに渡す設定。段の出力の上限をオンライン生成の出力予算に重ねる(#5368)。
 
     送る上限は adapter の `online_output_budget` が、登録モデルの出力の上限・`online_max_output_tokens`・入力の残りの

@@ -86,10 +86,10 @@ def write_workbook(spec: Mapping[str, Any], path: Path) -> None:
     各シートは、前書きの行（`preamble`）→ 表頭（`header`）→ 行（`rows`）の順。`text_columns`
     （列の記号）の行のセルは文字列の書式（`@`）にし、`030` のような値を数値に読み替えさせない。
     """
-    from openpyxl import Workbook  # type: ignore[import-untyped]
+    from openpyxl import Workbook
 
     workbook = Workbook()
-    workbook.remove(workbook.active)
+    workbook.remove(workbook.worksheets[0])
     for sheet_spec in spec["sheets"]:
         sheet = workbook.create_sheet(title=str(sheet_spec["title"]))
         preamble = [str(line) for line in sheet_spec.get("preamble", [])]

@@ -39,9 +39,12 @@ def _stub_extraction() -> StructuredExtraction:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    captured: dict[str, object] = {}
+def captured() -> dict[str, object]:
+    return {}
 
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, captured: dict[str, object]) -> TestClient:
     def fake_run(
         backend: str,
         source_bytes: bytes,
@@ -66,9 +69,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         import_name="pydantic",
         distribution_names=("pydantic",),
     )
-    test_client = TestClient(app)
-    test_client.captured = captured
-    return test_client
+    return TestClient(app)
 
 
 def test_health_reports_backend_and_version(client: TestClient) -> None:
@@ -111,7 +112,9 @@ def test_health_reports_degraded_when_runtime_health_fails() -> None:
     assert payload["package_version"] is not None
 
 
-def test_parse_roundtrips_structured_extraction(client: TestClient) -> None:
+def test_parse_roundtrips_structured_extraction(
+    client: TestClient, captured: dict[str, object]
+) -> None:
     profile = SourceProfile(
         original_file_name="a.pdf",
         sanitized_file_name="a.pdf",
@@ -136,9 +139,9 @@ def test_parse_roundtrips_structured_extraction(client: TestClient) -> None:
     assert parsed.extraction is not None
     assert parsed.extraction.elements[0].text == "見出し"
     # source_profile が JSON 経由で adapter まで届くこと
-    assert client.captured["content_type"] == "application/pdf"
-    assert client.captured["bytes"] == b"abc"
-    forwarded = client.captured["profile"]
+    assert captured["content_type"] == "application/pdf"
+    assert captured["bytes"] == b"abc"
+    forwarded = captured["profile"]
     assert isinstance(forwarded, SourceProfile)
     assert forwarded.modality == SourceModality.PDF
 

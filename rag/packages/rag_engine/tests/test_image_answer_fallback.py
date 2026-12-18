@@ -91,6 +91,7 @@ def test_vision_off_keeps_image_through_parsing_chunking_and_embedding(tmp_path:
     assert crop.is_file() and not parsed.statuses[0].use_docling_vision
     chunks = create_chunk_run(output_dir=settings.output_dir, run_id=parsed.run_id, preferred_engine_ids=["docling"])
     restored = load_chunk_run_by_id(settings.output_dir, chunks.chunk_run_id)
+    assert restored is not None
     child = next(c for c in restored.chunks if c.chunk_level == "child")
     assert child.metadata["schema_version"] == 4
     assert child.metadata["image_evidence"][0]["crop_path"] == parsed.records[0].raw["crop_path"]

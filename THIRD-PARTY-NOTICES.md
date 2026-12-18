@@ -6,7 +6,7 @@ No.1 Production Ready Suite（`platform/`・`rag/`・`nl2sql/`・`agent/`）が�
 
 3 製品は 1 台の Compute にまとめて配備し、platform の共通基盤と多くの依存を共有するため、通知は製品ごとに分けずにこの 1 つのファイルに置き、表の「場所」の列で製品・lockfile を示します。
 
-任意の型検査（#6914）の `scripts/mypy-stubs.txt` は開発者が別環境で使う依存です。types-openpyxl、types-xlrd、types-olefile、types-lxml（Apache-2.0）と pandas-stubs（BSD-3-Clause）のライセンスを配布 metadata で確認しました。この検査環境は製品の配布物に含めません。
+全件型検査（#6914、#6946）の `scripts/mypy-stubs.txt` は開発者と CI が別環境で使う依存です。types-openpyxl、types-xlrd、types-olefile、types-lxml（Apache-2.0）と pandas-stubs（BSD-3-Clause）のライセンスを配布 metadata で確認しました。この検査環境は製品の配布物に含めません。
 
 共有システム設定のテストの型検査でも types-openpyxl（Apache-2.0）を開発依存として使います（#6935）。製品の実行時依存には追加しません。
 

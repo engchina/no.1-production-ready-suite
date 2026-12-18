@@ -2,6 +2,8 @@
 
 __version__ = "0.2.0"
 
+from typing import Any
+
 _EXPORTS = {
     "ChunkingService": ("rag_engine.chunking.service", "ChunkingService"),
     "ParsingService": ("rag_engine.parsing.service", "ParsingService"),
@@ -16,7 +18,7 @@ _EXPORTS = {
 __all__ = ["__version__", *_EXPORTS]
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> Any:
     """公開サービスを必要時にだけ読み込み、import による外部初期化を避ける。"""
     if name not in _EXPORTS:
         raise AttributeError(name)
