@@ -66,6 +66,7 @@ def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call():
         parse_images=lambda *args: pytest.fail("画像を送らない"),
     )
     assert result.verified
+    assert result.checked[0].span is not None
     assert result.checked[0].span["source_id"] == chosen[0]["source_id"]
     assert result.checked[0].item.quote == chosen[0]["text"]
 

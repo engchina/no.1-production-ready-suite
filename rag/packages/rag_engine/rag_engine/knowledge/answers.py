@@ -7,7 +7,12 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from rag_engine.config import Settings
+    from rag_engine.generation.answer_models import AnswerQuestionResult
+
 
 from rag_engine.ports import ArtifactStore
 from rag_engine.resources.filesystem import FileArtifactStore
@@ -41,8 +46,8 @@ class SavedAnswer:
 
 
 def save_answer_result(
-    result,
-    settings,
+    result: AnswerQuestionResult,
+    settings: Settings,
     *,
     run_id: str = "",
     question: str = "",

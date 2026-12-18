@@ -606,7 +606,7 @@ class CheckedItem:
     """引用を確かめた item。quote_only はシステムが原文のまま示す item。"""
 
     item: GroundedItem
-    span: dict | None = None
+    span: dict[str, Any] | None = None
     quote_only: bool = False
     quote_match: str = "exact"  # ID・範囲による抽出の成否。trace 用。
     citation_resolution: dict[str, str] = field(default_factory=dict)

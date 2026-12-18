@@ -88,6 +88,7 @@ class QuestionPlanningTests(unittest.TestCase):
             self.assertNotIn(removed, display)
         self.assertNotIn(QUESTION_PLAN_SEPARATOR, display)
         self.assertNotIn("[Question Plan]", prompt)
+        assert result.question_plan is not None
         self.assertEqual(payload["question_plan"], {"original_question": result.question_plan.original_question})
 
     def test_extract_original_question_strips_question_plan_metadata(self) -> None:
