@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -168,7 +169,7 @@ def test_table_block_numbers_the_citation_lines_and_marks_each_row() -> None:
         }
     )
     entries = [_entry(None, index, page) for index, page in enumerate((3, 7, 9))]
-    cited: list[list[Any]] = []
+    cited: list[Sequence[Any]] = []
     lines = table_block_lines(
         CheckedApplication(application, entries=entries), lambda span: f"根拠：synthetic.txt p.{span['page']}", cited.append
     )
@@ -193,7 +194,7 @@ def test_rows_with_the_same_citation_line_share_one_number() -> None:
     draft = draft_of(table_part(two_rows(snapshot)))
     application = draft.applications[0]
     entries = [_entry(draft.items[index], index, 1) for index in application.item_indexes]
-    cited: list[list[Any]] = []
+    cited: list[Sequence[Any]] = []
     lines = table_block_lines(CheckedApplication(application, entries=entries), lambda _span: "根拠：synthetic.txt p.1", cited.append)
     assert lines[3:] == [
         "| 失敗の判定 | 応答が 30 秒ない要求を失敗とする | [1] |",
@@ -224,7 +225,7 @@ def test_source_numbers_run_through_the_whole_answer_across_tables() -> None:
     second = CheckedApplication(_table("合成の題 2", [[2], [0]]), entries=[_entry(None, 2, 9), _entry(None, 0, 3), _entry(None, 3, 11)])
     numbers: dict[str, int] = {}
 
-    def citation(span: dict) -> str:
+    def citation(span: dict[str, Any]) -> str:
         return f"根拠：synthetic.txt p.{span['page']}"
 
     lines = [

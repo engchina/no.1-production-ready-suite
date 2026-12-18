@@ -1,9 +1,8 @@
 """質問に用語・同義語を足した検索文も、rerank の比較文に使う（原質問との最高値で並べる）。"""
 
-from types import SimpleNamespace
-
 import pytest
 
+from rag_engine.config import get_settings
 from rag_engine.generation import answering
 from rag_engine.generation.answering import AnswerRecord, rerank_records
 from rag_engine.models.llm import RerankTextRank
@@ -25,7 +24,13 @@ def test_term_expanded_question_is_used_as_a_rerank_query(monkeypatch: pytest.Mo
         )
         for i, key in enumerate(("A", "B", "D"))
     ]
-    settings = SimpleNamespace(rerank_model="synthetic", rerank_enabled=True, retrieval_query_sources={extra: ("原質問 + 用語・同義語",)})
+    settings = get_settings(
+        environ={},
+        dotenv_path=None,
+        rerank_model="synthetic",
+        default_rerank_enabled=True,
+        retrieval_query_sources={extra: ("原質問 + 用語・同義語",)},
+    )
     calls = []
     monkeypatch.setattr(answering, "_rerank_configured", lambda settings: True)
 

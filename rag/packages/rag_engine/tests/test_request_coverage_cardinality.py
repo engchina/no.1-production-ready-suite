@@ -5,7 +5,7 @@
 """
 
 import json
-from typing import Any
+from typing import Any, Never
 
 import pytest
 
@@ -70,7 +70,7 @@ def test_generation_schema_has_no_plan() -> None:
     [[], [plan("Q1", f"項目Aの記録値（言い換え{n}）") for n in range(6)], [{"request_id": "Q2", "evidence_scope": []}]],
     ids=["missing", "repeated", "foreign-id"],
 )
-def test_generation_derives_one_plan_per_request_whatever_plan_rows_the_model_returned(coverage):
+def test_generation_derives_one_plan_per_request_whatever_plan_rows_the_model_returned(coverage: list[dict[str, Any]]) -> None:
     """要求が 1 つの質問。モデルが計画の行を返しても（無い・繰り返し・別の要求）、計画は basis から 1 件だけ導く。"""
     units, snapshot = catalog()
     model = legacy_generation_output_model(QUESTION, unit_catalog=units)
@@ -91,11 +91,11 @@ def test_generation_call_sends_no_plan_schema() -> None:
     """実際の生成の呼び出しに渡す schema にも計画は無い。"""
     captured: list[Any] = []
 
-    def parse(system, prompt, config, schema, **options):
+    def parse(system: str, prompt: str, config: object, schema: type[object], **options: object) -> Never:
         captured.append(schema)
         raise RuntimeError("schema を確かめたら止める")
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> Never:
         raise AssertionError("不要な外部呼出")
 
     record = AnswerRecord(

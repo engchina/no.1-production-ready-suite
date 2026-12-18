@@ -8,10 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from types import SimpleNamespace
 from typing import Never
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from rag_engine.adapters.oracle.connection import AdbSettings
+from rag_engine.config import get_settings
 from rag_engine.parsing.parse_inputs import PARSE_INPUT_DIRECTORY, filename_key
 from rag_engine.workflows.uploaded_files import (
     delete_uploaded_file,
@@ -117,7 +118,7 @@ class UploadedFileTests(unittest.TestCase):
                 path_a = materialize_uploaded_file(root_a, target_a)
                 path_b = materialize_uploaded_file(root_b, target_b)
                 self.assertNotEqual(path_a.parent, path_b.parent)
-                delete_uploaded_file(root_a, target_a, SimpleNamespace(adb_settings=None))
+                delete_uploaded_file(root_a, target_a, get_settings(environ={}, dotenv_path=None, adb_settings=None))
                 self.assertFalse(path_a.exists())
                 self.assertEqual(path_b.read_bytes(), b"same")
                 self.assertTrue((root_b / "bbbbbb01" / "source.pdf").is_file())
@@ -142,7 +143,11 @@ class UploadedFileTests(unittest.TestCase):
             copied = pool.submit(materialize_uploaded_file, self.root, uploaded)
             self.assertTrue(copying.wait(5))
             removed = pool.submit(
-                delete_uploaded_file, self.root, uploaded, SimpleNamespace(adb_settings=object()), delete_documents=delete_database
+                delete_uploaded_file,
+                self.root,
+                uploaded,
+                get_settings(environ={}, dotenv_path=None, adb_settings=Mock(spec=AdbSettings)),
+                delete_documents=delete_database,
             )
             try:
                 self.assertFalse(deleting.wait(0.1))
@@ -172,7 +177,12 @@ class UploadedFileTests(unittest.TestCase):
             calls.append((kwargs, (self.root / "aaaaaa01").is_dir()))
             return 1
 
-        result = delete_uploaded_file(self.root, target, SimpleNamespace(adb_settings=object()), delete_documents=delete_documents)
+        result = delete_uploaded_file(
+            self.root,
+            target,
+            get_settings(environ={}, dotenv_path=None, adb_settings=Mock(spec=AdbSettings)),
+            delete_documents=delete_documents,
+        )
 
         self.assertEqual((result.file_name, result.run_count, result.database_deleted), ("manual.pdf", 2, 1))
         self.assertEqual(calls[0][0]["source_file_sha256"], target.sha256)
@@ -191,7 +201,7 @@ class UploadedFileTests(unittest.TestCase):
         target = list_uploaded_files(self.root)[0]
         shutil.rmtree(self.root / "aaaaaa01")
 
-        result = delete_uploaded_file(self.root, target, SimpleNamespace(adb_settings=None))
+        result = delete_uploaded_file(self.root, target, get_settings(environ={}, dotenv_path=None, adb_settings=None))
 
         self.assertEqual((result.file_name, result.run_count), ("manual.pdf", 1))
         self.assertFalse((self.root / "aaaaaa02").exists() or parse_input.exists())
@@ -204,7 +214,9 @@ class UploadedFileTests(unittest.TestCase):
             raise RuntimeError("ORA-12541")
 
         with self.assertRaisesRegex(RuntimeError, "ORA-12541"):
-            delete_uploaded_file(self.root, target, SimpleNamespace(adb_settings=object()), delete_documents=failing)
+            delete_uploaded_file(
+                self.root, target, get_settings(environ={}, dotenv_path=None, adb_settings=Mock(spec=AdbSettings)), delete_documents=failing
+            )
         self.assertTrue((self.root / "aaaaaa01" / "source.pdf").is_file())
 
     def test_without_database_settings_only_local_files_are_deleted(self) -> None:
@@ -212,7 +224,7 @@ class UploadedFileTests(unittest.TestCase):
         result = delete_uploaded_file(
             self.root,
             list_uploaded_files(self.root)[0],
-            SimpleNamespace(adb_settings=None),
+            get_settings(environ={}, dotenv_path=None, adb_settings=None),
             delete_documents=lambda *a, **k: self.fail("ADB 未設定では呼ばない"),
         )
         self.assertIsNone(result.database_deleted)
@@ -226,7 +238,7 @@ class UploadedFileTests(unittest.TestCase):
         outside.mkdir()
         forged = replace(list_uploaded_files(self.root)[0], run_ids=("../outside",))
         with self.assertRaises(ValueError):
-            delete_uploaded_file(self.root, forged, SimpleNamespace(adb_settings=None))
+            delete_uploaded_file(self.root, forged, get_settings(environ={}, dotenv_path=None, adb_settings=None))
         self.assertTrue(outside.is_dir())
 
 

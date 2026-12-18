@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from rag_engine.adapters import oci
+from rag_engine.config import get_settings
 from rag_engine.resources.rerank_diagnostics import bind_rerank_context, current_rerank_receipt
 from rag_engine.resources.tracing import bind_trace_observer
 
@@ -38,7 +39,9 @@ def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch: pytest.
     monkeypatch.setattr(oci, "_serving_mode", lambda *args: "synthetic")
     monkeypatch.setattr(oci, "_is_retryable_error", lambda exc: True)
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    settings = SimpleNamespace(
+    settings = get_settings(
+        environ={},
+        dotenv_path=None,
         rerank_model="model-a",
         oci_config_file="synthetic",
         oci_profile="synthetic",

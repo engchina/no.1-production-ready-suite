@@ -40,7 +40,7 @@ class StepMetricsTests(unittest.TestCase):
 
     def test_nested_metrics_keep_only_kinds_that_grew_in_the_step(self) -> None:
         # SQL の種類ごとの回数・秒（#5184）。工程で増えた種類だけを、回数と秒の両方で残す。
-        counters = {
+        counters: dict[str, Any] = {
             "db_execute_count": 1,
             "db_by_label": {"native_ready": {"count": 1, "seconds": 0.5}},
         }

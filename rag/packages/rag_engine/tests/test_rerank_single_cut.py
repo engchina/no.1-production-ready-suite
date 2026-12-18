@@ -45,7 +45,7 @@ def _scores(monkeypatch: pytest.MonkeyPatch, scores: list[float]) -> None:
 @pytest.mark.parametrize("mode", ["off", "unconfigured", "failed", "unscored", "success"])
 def test_rerank_does_not_cut_by_count(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     records = [child(i) for i in range(4)]
-    settings = SimpleNamespace(rerank_model="test", rerank_min_relevance_score=0)
+    settings = get_settings(environ={}, dotenv_path=None, rerank_model="test", rerank_min_relevance_score=0)
     monkeypatch.setattr(answering, "_rerank_configured", lambda _: mode != "unconfigured")
     requests = []
 
@@ -105,7 +105,7 @@ def test_candidate_ranked_beyond_twelve_reaches_the_context_within_top_k(monkeyp
 
 def test_attachment_below_the_minimum_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [child(0), child(1, attachment=True), child(2)]
-    settings = SimpleNamespace(rerank_model="test", rerank_min_relevance_score=0.5)
+    settings = get_settings(environ={}, dotenv_path=None, rerank_model="test", rerank_min_relevance_score=0.5)
     _scores(monkeypatch, [0.9, 0.1, 0.2])
     result = rerank_records("合成の質問", records, settings, enabled=True)
     # 明示の添付は下限で外さない（位置は rerank の工程が決めたまま）。

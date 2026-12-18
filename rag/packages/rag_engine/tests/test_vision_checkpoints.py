@@ -176,7 +176,7 @@ class VisionCheckpointTests(unittest.TestCase):
         # checkpoint が復元できず、再開不能と Vision API の再呼出しになる。
         real_read_text = Path.read_text
 
-        def locale_is_ascii(path, *args, **kwargs):
+        def locale_is_ascii(path: Path, *args: Any, **kwargs: Any) -> str:
             if not args:
                 kwargs["encoding"] = kwargs.get("encoding") or "ascii"
             return real_read_text(path, *args, **kwargs)

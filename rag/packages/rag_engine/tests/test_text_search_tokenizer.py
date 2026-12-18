@@ -429,7 +429,12 @@ def test_same_tokens_are_not_normalized_again(monkeypatch: pytest.MonkeyPatch) -
     module._token_forms.cache_clear()
     calls = []
     original = module._normalize_term
-    monkeypatch.setattr(module, "_normalize_term", lambda term: calls.append(term) or original(term))
+
+    def record(term: str) -> str:
+        calls.append(term)
+        return original(term)
+
+    monkeypatch.setattr(module, "_normalize_term", record)
 
     once = module.content_term_set(text)
     first_calls = len(calls)

@@ -1,6 +1,7 @@
 """照合の四層と、自然文の意味判断へ昇格させない境界。"""
 
 import ast
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TypedDict, Unpack
@@ -31,7 +32,7 @@ def clause(name: str = "subject", alternatives: tuple[str, ...] = ("alpha",), **
         ("e\u0301", "é"),
     ],
 )
-def test_analysis_and_key_use_same_normalization(original, normalized):
+def test_analysis_and_key_use_same_normalization(original: str, normalized: str) -> None:
     value = analyze(original)
     assert value.text == normalize_text(original) == normalized
     assert len(value.text) == len(value.origins)
@@ -48,7 +49,7 @@ def test_analysis_and_key_use_same_normalization(original, normalized):
         ("Straße", "ss", Span(4, 5)),
     ],
 )
-def test_original_offsets_survive_expansion_composition_and_whitespace(original, label, expected):
+def test_original_offsets_survive_expansion_composition_and_whitespace(original: str, label: str, expected: Span) -> None:
     result = match_clause(analyze(original), clause(alternatives=(label,), mode="substring"))
     assert result.spans == (expected,)
 
@@ -72,7 +73,7 @@ def test_word_phrase_and_substring_are_separate_contracts() -> None:
 
 
 @pytest.mark.parametrize("text,label", [("設定を削除します", "削除"), ("请删除项目", "删除")])
-def test_unspaced_cjk_requires_an_explicit_phrase_or_character_policy(text, label):
+def test_unspaced_cjk_requires_an_explicit_phrase_or_character_policy(text: str, label: str) -> None:
     assert match_clause(analyze(text), clause(alternatives=(label,), mode="phrase")).matched
     assert not match_clause(analyze(text), clause(alternatives=(label,), mode="term")).matched
     characters = analyze(text, AnalysisPolicy(segmentation="cjk_characters"))
@@ -143,7 +144,7 @@ def test_negative_comparative_and_topic_change_are_not_intent_or_consent() -> No
         lambda: AnalysisPolicy(normalization="unknown"),
     ],
 )
-def test_invalid_configuration_is_rejected(build):
+def test_invalid_configuration_is_rejected(build: Callable[[], object]) -> None:
     with pytest.raises(ValueError):
         build()
 

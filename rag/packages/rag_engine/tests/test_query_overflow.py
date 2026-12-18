@@ -113,7 +113,11 @@ def test_no_overflow_does_not_run_extra_search() -> None:
 
 def test_original_request_and_shared_preamble_are_used_without_model() -> None:
     question = "対象は ID-123、版は v2.3 です。\n(1) 接続の手順を教えてください。\n(2) 設定の確認方法を教えてください。"
-    queries = []
+    queries: list[str] = []
+
+    def retrieve(text: str, top_k: int) -> SimpleNamespace:
+        queries.append(text)
+        return SimpleNamespace(records=[])
 
     def tokenize(text: str) -> TextSearchTokenizationResult:
         return TextSearchTokenizationResult(tokens=("語",), oracle_text_query="{語}", truncated_count=int(text == question))
@@ -121,7 +125,7 @@ def test_original_request_and_shared_preamble_are_used_without_model() -> None:
     results, trace = search_overflow_requests(
         question,
         tokenize=tokenize,
-        retrieve=lambda text, top_k: queries.append(text) or SimpleNamespace(records=[]),
+        retrieve=retrieve,
         extra_budget=ExtraRetrievalBudget(8),
         coverage_budget=CoverageBudget(),
         usage=CoverageUsage(),
@@ -266,12 +270,17 @@ def test_exhausted_evidence_budget_does_not_spend_queries() -> None:
 
 
 def test_alias_expansion_overflow_can_search_the_unexpanded_original_request() -> None:
-    queries = []
+    queries: list[str] = []
+
+    def retrieve(text: str, top_k: int) -> SimpleNamespace:
+        queries.append(text)
+        return SimpleNamespace(records=["根拠"])
+
     with patch("rag_engine.retrieval.query_overflow.coverage_targets", return_value=[_target("Q1", "元の要求")]):
         results, trace = search_overflow_requests(
             "元の要求",
             tokenize=lambda text: replace(_tokens(text), truncated_count=0),
-            retrieve=lambda text, top_k: queries.append(text) or SimpleNamespace(records=["根拠"]),
+            retrieve=retrieve,
             extra_budget=ExtraRetrievalBudget(8),
             coverage_budget=CoverageBudget(),
             usage=CoverageUsage(),

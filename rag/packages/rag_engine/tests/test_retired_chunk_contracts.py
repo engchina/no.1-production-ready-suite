@@ -2,13 +2,14 @@
 
 import hashlib
 import json
+from typing import Any
 
 import pytest
 
 from rag_engine.chunking.storage import _chunk_contracts, _validate_chunk_contracts
 
 
-def signed(value: dict) -> dict:
+def signed(value: dict[str, Any]) -> dict[str, Any]:
     contents = {key: item for key, item in value.items() if key != "fingerprint"}
     return {
         **contents,
@@ -16,7 +17,7 @@ def signed(value: dict) -> dict:
     }
 
 
-def legacy() -> dict:
+def legacy() -> dict[str, Any]:
     return signed({**_chunk_contracts(), "inquiry_chunk_metadata_schema_version": 1, "inquiry_profile_contract_hash": "synthetic-retired"})
 
 

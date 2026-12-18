@@ -6,14 +6,17 @@ import tempfile
 import threading
 import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 
 from PIL import Image
 
 from rag_engine.models.layout import LayoutRecord, PageImage
-from rag_engine.parsing.picture_descriptions import describe_layout_pictures
+from rag_engine.parsing.picture_descriptions import VisionDescriptionStats, describe_layout_pictures
 
 
 class _Describer:
@@ -32,10 +35,12 @@ class _Describer:
         self.active_pages: list[int] = []
         self.same_page_overlap = False
 
-    def provider(self):
+    def provider(self) -> SimpleNamespace:
         return SimpleNamespace(provider_id="stub", model="stub-vlm", region="", base_url="", project_id="")
 
-    def describe(self, crop_path, metadata, *, context_image_paths, target_kind, rendered_prompt):
+    def describe(
+        self, crop_path: Path, metadata: dict[str, Any], *, context_image_paths: Sequence[Path], target_kind: str, rendered_prompt: str
+    ) -> dict[str, Any]:
         record_id = metadata["record_id"]
         page = metadata["page"]
         with self.lock:
@@ -59,12 +64,14 @@ class _Describer:
 
 
 class _ConcurrentDescriber(_Describer):
-    def __init__(self, *, max_concurrency: int, **kwargs) -> None:
+    def __init__(self, *, max_concurrency: int, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.max_concurrency = max_concurrency
         self.pool = ThreadPoolExecutor(max_workers=8)
 
-    def submit(self, crop_path, metadata, *, context_image_paths, target_kind, rendered_prompt):
+    def submit(
+        self, crop_path: Path, metadata: dict[str, Any], *, context_image_paths: Sequence[Path], target_kind: str, rendered_prompt: str
+    ) -> Future[dict[str, Any]]:
         return self.pool.submit(
             self.describe,
             crop_path,
@@ -94,7 +101,7 @@ class VisionConcurrencyTests(unittest.TestCase):
             self.records.append(_picture(number, 1, [10, 10, 190, 190]))
             self.records.append(_picture(number, 2, [210, 210, 390, 390]))
 
-    def run_vision(self, describer, run_name: str):
+    def run_vision(self, describer: _Describer, run_name: str) -> tuple[VisionDescriptionStats, list[LayoutRecord]]:
         records = copy.deepcopy(self.records)
         stats = describe_layout_pictures(
             records,
@@ -140,13 +147,12 @@ class VisionConcurrencyTests(unittest.TestCase):
         for describer in (_Describer(), _ConcurrentDescriber(max_concurrency=3)):
             original = describer.describe
 
-            def failing(*args, _original=original, **kwargs):
+            def failing(*args: Any, _original: Callable[..., dict[str, Any]] = original, **kwargs: Any) -> dict[str, Any]:
                 if args[1]["record_id"] == "docling-p2-1":
                     raise Aborted("権限がありません")
                 return _original(*args, **kwargs)
 
-            describer.describe = failing
-            with self.subTest(type(describer).__name__), self.assertRaises(Aborted):
+            with patch.object(describer, "describe", failing), self.subTest(type(describer).__name__), self.assertRaises(Aborted):
                 self.run_vision(describer, f"abort-{type(describer).__name__}")
 
     def test_concurrent_resume_reuses_finished_items(self) -> None:
@@ -164,13 +170,13 @@ class VisionConcurrencyTests(unittest.TestCase):
         barrier = threading.Barrier(4, timeout=30)
         original = describer.describe
 
-        def gated(*args, _original=original, **kwargs):
+        def gated(*args: Any, _original: Callable[..., dict[str, Any]] = original, **kwargs: Any) -> dict[str, Any]:
             if args[1]["record_id"].endswith("-1"):
                 barrier.wait()
             return _original(*args, **kwargs)
 
-        describer.describe = gated
-        stats, _ = self.run_vision(describer, "simultaneous")
+        with patch.object(describer, "describe", gated):
+            stats, _ = self.run_vision(describer, "simultaneous")
         self.assertFalse(barrier.broken)
         self.assertEqual((stats.succeeded, stats.failed), (8, 0))
 

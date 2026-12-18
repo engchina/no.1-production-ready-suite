@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from rag_engine.config import get_settings
 from rag_engine.generation import section_expansion as sections
 from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.generation.answer_records import _stored_chunk_answer_record
@@ -102,7 +103,8 @@ def test_generation_budget_does_not_exceed_limit_when_initial_context_is_too_big
 
     context = _seed_context("c31a", "c31b")
     result = sections.SectionExpansionResult(context=context, applied=True)
-    assert _section_evidence_budget(context, _settings(answer_max_input_tokens=400), result) <= 200
+    budget = _section_evidence_budget(context, get_settings(environ={}, dotenv_path=None, answer_max_input_tokens=400), result)
+    assert budget is not None and budget <= 200
 
 
 def test_full_replacement_keeps_new_children_and_original_anchor_roles() -> None:
