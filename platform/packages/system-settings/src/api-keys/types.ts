@@ -8,6 +8,9 @@
 export const API_KEY_PRODUCTS = ["rag", "nl2sql", "agent"] as const;
 export type ApiKeyProduct = (typeof API_KEY_PRODUCTS)[number];
 
+/** 画面の表示順。発行時の送信順は従来の API_KEY_PRODUCTS のままにする（#6903）。 */
+export const API_KEY_PRODUCT_DISPLAY_ORDER = ["agent", "rag", "nl2sql"] as const satisfies readonly ApiKeyProduct[];
+
 /**
  * 製品 → キーで使える対象の ID（#1874。最小権限）。製品の key が無ければ、その製品では利用者が使える
  * すべての対象。今は Agent の業務 Agent（`agent`）だけを絞れる。
