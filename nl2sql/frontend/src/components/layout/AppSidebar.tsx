@@ -68,7 +68,7 @@ export function AppSidebar() {
       onSetSectionCollapsed={setSectionCollapsed}
       linkComponent={Link}
       labels={labels}
-      // ログイン ID・ロール名と「アカウント」「ログアウト」のメニュー（ログイン省略時はその表示）は共通の部品が出す（#307・#1696・#4724）。
+      // ログイン ID・ロール名と「アカウント」「ログアウト」のメニュー（ログイン省略時は「アカウント」のみ）は共通の部品が出す（#307・#1696・#4724）。
       // 欄のメニューからアカウントの画面（API キー / パスワード変更のタブ。#1873）を開く。
       footer={
         <SidebarAccountSection

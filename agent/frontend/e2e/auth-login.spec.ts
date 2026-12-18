@@ -201,6 +201,7 @@ for (const viewport of VIEWPORTS) {
       // アカウント欄の 1 行目はログイン ID。表示名はほかの画面で使い、アカウント欄には出さない（#1696）。
       await expect(sidebar(page).getByText("admin.user", { exact: true })).toBeVisible();
       await expect(sidebar(page).getByText("管理 太郎")).toHaveCount(0);
+      await expect(sidebar(page).getByRole("status", { name: "ログイン省略" })).toHaveCount(0);
       // 個人の操作（API キー・パスワード変更）はサイドナビの行に出さず、欄のメニューからアカウントの画面へ移る（#4724）。
       await expect(sidebar(page).getByRole("button", { name: "パスワード変更" })).toHaveCount(0);
       const accountMenuButton = sidebar(page).getByRole("button", { name: /^アカウントのメニュー admin\.user/ });
@@ -250,15 +251,16 @@ for (const viewport of VIEWPORTS) {
       expect(mockApi.lastRequest("POST", "/api/auth/logout")?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
     });
 
-    test("ローカル（PLATFORM_AUTH_MODE=local）はログインせずに全画面を使え、アカウント欄にログイン省略を示す（#307）", async ({ page }) => {
+    test("ローカル（PLATFORM_AUTH_MODE=local）はログインせずに全画面を使え、アカウント欄には利用者名とロールを表示する（#6901）", async ({ page }) => {
       // fixture の既定はローカルの全権限の利用者。`/` はナビの最初の画面（チャット。#768）へ移す（#262）。
       await page.goto("/");
       await expect(page).toHaveURL(/\/chat$/);
       await expect(page.getByRole("heading", { name: "チャット", level: 1 })).toBeVisible();
       await expandSidebarOnMobile(page);
-      // NL2SQL と同じく、利用者名とログイン省略の表示を出し、パスワード変更・ログアウトは出さない。
       await expect(sidebar(page).getByText("ローカル利用者")).toBeVisible();
-      await expect(sidebar(page).getByRole("status", { name: "ログイン省略" })).toBeVisible();
+      await expect(sidebar(page).getByTestId("sidebar-account").getByText("システム管理者", { exact: true })).toBeVisible();
+      await expect(sidebar(page).getByRole("status", { name: "ログイン省略" })).toHaveCount(0);
+      await expect(sidebar(page).getByText("ログイン省略")).toHaveCount(0);
       await expect(sidebar(page).getByRole("button", { name: "ログアウト" })).toHaveCount(0);
       await expect(sidebar(page).getByRole("button", { name: "パスワード変更" })).toHaveCount(0);
       // メニューは「アカウント」だけ（#4724）。
