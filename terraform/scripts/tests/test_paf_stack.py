@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -156,6 +157,8 @@ class PafFormTests(unittest.TestCase):
 
 class PafPreflightTests(unittest.TestCase):
     """本体の precondition を Terraform 1.5 の組み込み resource で検査する。"""
+
+    valid: ClassVar[dict[str, object]]
 
     @classmethod
     def setUpClass(cls) -> None:

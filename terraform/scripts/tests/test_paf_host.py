@@ -59,7 +59,7 @@ class PafHostTests(unittest.TestCase):
         stack.enter_context(patch.object(self.host, "certificates"))
         stack.enter_context(patch.object(sys, "argv", ["host.py"]))
         self.probe = stack.enter_context(patch.object(self.host.subprocess, "run"))
-        self.run = stack.enter_context(patch.object(self.host, "run"))
+        self.run_command: MagicMock = stack.enter_context(patch.object(self.host, "run"))
         local_directory = tempfile.TemporaryDirectory
         stack.enter_context(
             patch.object(
@@ -74,7 +74,7 @@ class PafHostTests(unittest.TestCase):
     ):
         self.probe.return_value.returncode = 0
         self.host.prepare()
-        self.run.assert_not_called()
+        self.run_command.assert_not_called()
 
     def test_new_container_uses_wallet_and_persistent_named_volume_on_loopback(self):
         self.probe.return_value.returncode = 1
@@ -98,7 +98,7 @@ class PafHostTests(unittest.TestCase):
         )
         self.assertTrue((self.base / "database-ready").exists())
         self.assertNotIn("adb_admin", json.loads((self.base / "settings.json").read_text()))
-        commands = self.run.call_args_list
+        commands = self.run_command.call_args_list
         self.assertTrue(
             any(
                 call.args[:4] == ("podman", "secret", "create", "--replace")
@@ -195,11 +195,11 @@ class PafHostTests(unittest.TestCase):
             archive.writestr("ewallet.pem", "synthetic")
         (self.base / "wallet.zip").write_bytes(data.getvalue())
         self.host.prepare()
-        podman = [call.args[:2] for call in self.run.call_args_list]
+        podman = [call.args[:2] for call in self.run_command.call_args_list]
         self.assertNotIn(("podman", "login"), podman)
         self.assertIn(
             ("podman", "pull", "iad.ocir.io/example/paf:test"),
-            [call.args for call in self.run.call_args_list],
+            [call.args for call in self.run_command.call_args_list],
         )
 
 

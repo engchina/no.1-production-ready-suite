@@ -190,9 +190,10 @@ class BastionPlanTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         shown = self.run_cli("show", "-json", "plan.bin")
         self.assertEqual(shown.returncode, 0, shown.stdout)
-        return json.loads(shown.stdout)["planned_values"]["root_module"]["resources"][0]["values"][
-            "input"
-        ]
+        inputs: dict[str, str] = json.loads(shown.stdout)["planned_values"]["root_module"][
+            "resources"
+        ][0]["values"]["input"]
+        return inputs
 
     def test_own_defaults_are_not_inherited(self) -> None:
         self.assertEqual(self.planned_inputs(self.VALID), self.EXPECTED)

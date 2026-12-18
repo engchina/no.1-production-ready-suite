@@ -9,11 +9,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 class ExistingAdbPlanTests(unittest.TestCase):
+    cwd: ClassVar[Path]
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp"
