@@ -48,7 +48,7 @@ def test_corrupt_cache_is_repaired_atomically(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("failure", [OSError("interrupted"), IncompleteRead(b"partial", 100), b"<html>not a model</html>"])
-def test_failed_download_keeps_original_and_cleans_temporary_files(tmp_path: Path, failure: bytes) -> None:
+def test_failed_download_keeps_original_and_cleans_temporary_files(tmp_path: Path, failure: bytes | Exception) -> None:
     spec = artifact()
     path = tmp_path / spec.name
     path.write_bytes(b"incomplete")
