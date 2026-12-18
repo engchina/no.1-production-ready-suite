@@ -4,10 +4,12 @@ import hashlib
 import json
 import re
 import unittest
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
+from types import SimpleNamespace, TracebackType
+from typing import Any, Literal
 from unittest.mock import patch
 
 import rag_engine.adapters.oracle.store as adb_vector_store
@@ -45,7 +47,7 @@ FILE_DATA_PROFILE = "auxiliary"
 
 
 class AdbVectorStoreTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         # このfixtureは従来の分割・SQL契約を検証する。原生方式は専用の回帰で扱う。
         backend = patch.dict("os.environ", {"RAG_HYBRID_SEARCH_BACKEND": "oracle_separate_sql"})
         backend.start()
@@ -55,14 +57,14 @@ class AdbVectorStoreTests(unittest.TestCase):
         store._pool_cache.clear()
         self.addCleanup(store._pool_cache.clear)
 
-    def test_additional_queries_share_the_source_budget(self):
+    def test_additional_queries_share_the_source_budget(self) -> None:
         from rag_engine.retrieval.weighted_rrf import RrfWeights, source_weights
 
         weights = source_weights(["原質問", "追加 A", "追加 B", "追加 C", "追加 D"], RrfWeights())
         self.assertAlmostEqual(weights["原質問"], 0.7)
         self.assertAlmostEqual(sum(list(weights.values())[1:]), 0.3)
 
-    def test_each_query_keeps_its_top_candidates_after_fusion(self):
+    def test_each_query_keeps_its_top_candidates_after_fusion(self) -> None:
         """1 つの派生質問にしか一致しない節が RRF 融合で候補上限から落ちても、その質問の上位として残す (#669)。"""
         from rag_engine.adapters.oracle.store import _reserve_query_top_candidates
 
@@ -78,7 +80,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(candidates[6].reserved_by, ["vector:q3"])
         self.assertFalse(candidates[0].reserved_by)
 
-    def test_search_result_includes_reserved_candidates_with_their_reason(self):
+    def test_search_result_includes_reserved_candidates_with_their_reason(self) -> None:
         settings = replace(
             get_settings(), hybrid_search_backend="oracle_separate_sql", embedding_output_dimensions=1536, image_embedding_enabled=False
         )
@@ -106,7 +108,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(ids["chunk-7"].metadata["adb_hybrid"]["reserved_by"], ["vector:q3"])
         self.assertEqual(ids["chunk-1"].metadata["adb_hybrid"]["reserved_by"], [])
 
-    def test_additional_queries_without_terms_also_use_text_search(self):
+    def test_additional_queries_without_terms_also_use_text_search(self) -> None:
         # 用語・同義語を足していない追加検索文も、原質問と同じく embedding と Oracle Text の CONTAINS の両方に使う（#5151）。
         settings = replace(
             get_settings(), hybrid_search_backend="oracle_separate_sql", embedding_output_dimensions=1536, image_embedding_enabled=False
@@ -132,7 +134,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(text.call_count, 3)
         self.assertTrue(any("仮説" in call.args[2] for call in text.call_args_list))
 
-    def test_db_searches_are_stage_spans_for_the_progress_timeline(self):
+    def test_db_searches_are_stage_spans_for_the_progress_timeline(self) -> None:
         # 文書の検索の中の DB の検索（ベクトル検索・全文検索・検索対象の読み込み）は工程の span にする（#3436）。
         # 処理の経過で、埋め込みの後の時間の大半を占める DB の検索を末端の段として出す。
         from contextlib import contextmanager
@@ -201,7 +203,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             )
             self.assertEqual(load.call_count, 1)
 
-    def test_text_search_limit_keeps_the_first_queries(self):
+    def test_text_search_limit_keeps_the_first_queries(self) -> None:
         # 全文検索は先頭から上限の本数の検索文で行い、上限を超えた検索文はベクトル検索だけに使う (#921)。
         settings = replace(
             get_settings(), embedding_output_dimensions=1536, image_embedding_enabled=False, text_search_query_variant_limit=2
@@ -226,7 +228,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(text.call_count, 2)
         self.assertFalse(any("派生" in call.args[2] for call in text.call_args_list))
 
-    def test_repeated_search_in_same_scope_loads_chunks_and_checks_embeddings_once(self):
+    def test_repeated_search_in_same_scope_loads_chunks_and_checks_embeddings_once(self) -> None:
         settings = replace(
             get_settings(), hybrid_search_backend="oracle_separate_sql", embedding_output_dimensions=1536, image_embedding_enabled=False
         )
@@ -250,7 +252,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             )
         self.assertEqual((load.call_count, count.call_count), (2, 2))  # run-1 で1回、run-2 で1回
 
-    def test_oracle_text_query_sanitizes_reserved_words_and_symbols(self):
+    def test_oracle_text_query_sanitizes_reserved_words_and_symbols(self) -> None:
         query = oracle_text_query(
             "AND 契約区分 (登録) foo*bar\x00 OR 生年月日",
             tokenizer_config=TextSearchTokenizerConfig(),
@@ -266,7 +268,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("\x00", query)
         self.assertLessEqual(len(query), adb_vector_store.DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS)
 
-    def test_oracle_text_query_prioritizes_matched_domain_keywords(self):
+    def test_oracle_text_query_prioritizes_matched_domain_keywords(self) -> None:
         query = oracle_text_query(
             "登録 出庫伝票 契約区分",
             domain_keywords=["契約区分"],
@@ -276,7 +278,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         # ドメインキーワードは先頭に置き、重みは主の語と同じ 1（#5157）。
         self.assertEqual(query, "{契約区分} ACCUM {契約} ACCUM {区分} ACCUM {登録} ACCUM {出庫伝票} ACCUM {出庫} ACCUM {伝票}")
 
-    def test_combine_hybrid_scores_uses_rrf_and_text_vector_tiebreakers(self):
+    def test_combine_hybrid_scores_uses_rrf_and_text_vector_tiebreakers(self) -> None:
         scores = _combine_hybrid_scores(
             [[("page9", 0.1), ("page1", 0.2)]],
             [[("page1", 10.0), ("page9", 5.0)]],
@@ -288,7 +290,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertIn("vector:q1", scores[0].channels)
         self.assertIn("keyword:oracle_text", scores[0].channels)
 
-    def test_combine_hybrid_scores_uses_weighted_profile_channels(self):
+    def test_combine_hybrid_scores_uses_weighted_profile_channels(self) -> None:
         scores = _combine_hybrid_scores(
             [[("vector-only", 0.1)]],
             [],
@@ -301,7 +303,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertIn(f"profile:{FILE_DATA_PROFILE}", scores[0].channels)
         self.assertEqual(scores[0].channel_scores[f"profile:{FILE_DATA_PROFILE}"], 3.5)
 
-    def test_hybrid_chunk_sort_key_uses_page_and_seq_after_rank_ties(self):
+    def test_hybrid_chunk_sort_key_uses_page_and_seq_after_rank_ties(self) -> None:
         score_a = adb_vector_store._HybridScore(
             chunk_uid="a",
             rrf_score=1.0,
@@ -321,7 +323,7 @@ class AdbVectorStoreTests(unittest.TestCase):
 
         self.assertEqual([chunk.chunk_uid for _, chunk in ordered], ["b", "a"])
 
-    def test_hybrid_search_uses_all_queries_for_vector_and_text_with_limit(self):
+    def test_hybrid_search_uses_all_queries_for_vector_and_text_with_limit(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -373,7 +375,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual([chunk.chunk_id for chunk in result.child_chunks], ["chunk-original", "chunk-expanded"])
         self.assertIn("keyword:oracle_text:q2", result.child_chunks[1].metadata["adb_hybrid"]["retrieval_channels"])
 
-    def test_term_expanded_question_searches_vector_and_text_like_the_original(self):
+    def test_term_expanded_question_searches_vector_and_text_like_the_original(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -432,7 +434,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertIn("vector:q2", channels)
         self.assertIn("keyword:oracle_text:q2", channels)
 
-    def test_main_search_uses_the_original_for_vector_and_the_expanded_text_for_full_text(self):
+    def test_main_search_uses_the_original_for_vector_and_the_expanded_text_for_full_text(self) -> None:
         """主検索は 1 回: ベクトルは原質問の embedding 1 回、全文は語を足した文の式 1 本（個別 SQL 方式。#5159）。"""
         settings = replace(
             get_settings(),
@@ -492,7 +494,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(rankings[1].sources, ("原質問 + 用語・同義語",))
         self.assertEqual({chunk.chunk_id for chunk in result.child_chunks}, {"chunk-original", "chunk-expanded"})
 
-    def test_hybrid_search_runs_extra_text_queries_as_additional_keyword_channels(self):
+    def test_hybrid_search_runs_extra_text_queries_as_additional_keyword_channels(self) -> None:
         """組み立て済みの Oracle Text 式（対象語の部分語）は質問文の変種とは別に検索し、派生と同じ重みで融合する (#730)。"""
         settings = replace(
             get_settings(),
@@ -531,7 +533,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(text_search.call_args_list[1].args[2], "{基準月}")
         self.assertIn("chunk-note", [chunk.chunk_id for chunk in result.child_chunks])  # フレーズだけに一致した chunk が候補に入る
 
-    def test_hybrid_search_adds_optional_image_vector_channel(self):
+    def test_hybrid_search_adds_optional_image_vector_channel(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -578,7 +580,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         by_chunk_id = {chunk.chunk_id: chunk for chunk in result.child_chunks}
         self.assertIn("image_vector:q1", by_chunk_id["chunk-image"].metadata["adb_hybrid"]["retrieval_channels"])
 
-    def test_metadata_filter_sql_is_applied_before_vector_row_limit(self):
+    def test_metadata_filter_sql_is_applied_before_vector_row_limit(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -610,7 +612,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         self.assertNotIn("metadata_json_term_0", connection.cursor_obj.binds)
 
-    def test_business_filter_does_not_match_keys_diagnostics_or_partial_values(self):
+    def test_business_filter_does_not_match_keys_diagnostics_or_partial_values(self) -> None:
         cases = [
             ({"販売管理": "unrelated"}, False),
             ({"parser": {"engine_label": "販売管理"}}, False),
@@ -632,13 +634,13 @@ class AdbVectorStoreTests(unittest.TestCase):
                 )
                 self.assertEqual(bool(result), expected)
 
-    def test_local_metadata_filter_excludes_legacy_schema_even_without_business_filter(self):
+    def test_local_metadata_filter_excludes_legacy_schema_even_without_business_filter(self) -> None:
         current = _stored_chunk("uid-v3", "chunk-v3", page_start=1, chunk_seq=1)
         legacy = _stored_chunk("uid-v2", "chunk-v2", page_start=1, chunk_seq=2, metadata={"schema_version": 2, "active": True})
 
         self.assertEqual(adb_vector_store._chunks_matching_metadata_filter([legacy, current], None), [current])
 
-    def test_business_terms_are_not_sql_conditions_and_match_only_business_fields(self):
+    def test_business_terms_are_not_sql_conditions_and_match_only_business_fields(self) -> None:
         term = "a\"b\\c' OR 1=1 --"
         sql, binds = _metadata_filter_sql("c", InquiryMetadataFilter(metadata_terms=(term,)))
         self.assertEqual((sql, binds), ("", {}))  # 業務語だけでは WHERE を作らない (#848)
@@ -647,7 +649,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         self.assertEqual(adb_vector_store._chunks_matching_metadata_filter([chunk], InquiryMetadataFilter(metadata_terms=(term,))), [chunk])
 
-    def test_page_filter_sql_and_local_filter_use_page_range(self):
+    def test_page_filter_sql_and_local_filter_use_page_range(self) -> None:
         conditions = InquiryMetadataFilter(source_file_terms=("manual.pdf",), page_numbers=(2, 2, 0))
         sql, binds = _metadata_filter_sql("c", conditions)
         self.assertIn("(c.page_start <= :metadata_page_0 AND c.page_end >= :metadata_page_0)", sql)
@@ -657,13 +659,13 @@ class AdbVectorStoreTests(unittest.TestCase):
         off_page = _stored_chunk("uid-3", "chunk-3", page_start=3, chunk_seq=2)
         self.assertEqual(adb_vector_store._chunks_matching_metadata_filter([off_page, on_page], conditions), [on_page])
 
-    def test_business_filter_local_limit_is_twelve_terms(self):
+    def test_business_filter_local_limit_is_twelve_terms(self) -> None:
         terms = tuple(f"term{i}" for i in range(13))
         chunk = _stored_chunk("uid", "chunk", page_start=1, chunk_seq=1, metadata={"retrieval_profile": {"business_domains": [terms[-1]]}})
         conditions = InquiryMetadataFilter(metadata_terms=terms)
         self.assertEqual(adb_vector_store._chunks_matching_metadata_filter([chunk], conditions), [])
 
-    def test_business_term_match_boosts_ranking_without_excluding_other_chunks(self):
+    def test_business_term_match_boosts_ranking_without_excluding_other_chunks(self) -> None:
         """業務語に一致する chunk は channel の加点で上位に寄り、一致しない chunk も候補に残る (#848)。"""
 
         settings = replace(
@@ -693,7 +695,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("business_match", result.child_chunks[1].metadata["adb_hybrid"]["channel_ranks"])
         self.assertIsNone(vector.call_args.args[6])  # ファイル名・ページ条件は従来どおり渡す
 
-    def test_embedding_hash_uses_actual_input_despite_stale_metadata(self):
+    def test_embedding_hash_uses_actual_input_despite_stale_metadata(self) -> None:
         chunk = _chunk_run().chunks[0]
         chunk.retrieval_text = "new embedding input"
         chunk.metadata["content_hash"] = "c" * 64
@@ -705,7 +707,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(row["search_text_hash"], expected)
         self.assertEqual(row["content_hash"], expected_content)
 
-    def test_chunk_row_derives_flags_from_compact_context_and_atomic_value(self):
+    def test_chunk_row_derives_flags_from_compact_context_and_atomic_value(self) -> None:
         chunk_run = _chunk_run()
         chunk = chunk_run.chunks[0]
         chunk.metadata.update(
@@ -723,7 +725,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(row["contains_table"], "Y")
         self.assertEqual(row["atomic"], "Y")
 
-    def test_classification_filter_sql_uses_json_value(self):
+    def test_classification_filter_sql_uses_json_value(self) -> None:
         classification_filter = classification_filter_from_values(
             large_category="在庫管理",
             middle_category="操作説明書",
@@ -740,7 +742,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(binds["classification_middle_category"], "操作説明書")
         self.assertEqual(binds["classification_small_category"], "倉庫連携")
 
-    def test_filter_sql_always_limits_to_effective_window_as_of(self):
+    def test_filter_sql_always_limits_to_effective_window_as_of(self) -> None:
         # 日付未設定の chunk は除外せず、as_of は空なら既定の時間帯の今日 (#3249)、指定日は文字列比較で終了日を排他にする (#893)。
         sql, binds = _classification_filter_sql("c", classification_filter_from_values(as_of="2026-04-01"))
         self.assertIn("COALESCE(JSON_VALUE(c.metadata_json, '$.document.effective_from'), :as_of) <= :as_of", sql)
@@ -751,7 +753,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             classification_filter_from_values(as_of="2026/04/01")
 
-    def test_knowledge_base_scope_searches_latest_active_documents_with_classification_filter(self):
+    def test_knowledge_base_scope_searches_latest_active_documents_with_classification_filter(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -775,7 +777,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("c.chunk_run_id = :chunk_run_id", connection.cursor_obj.sql)
         self.assertEqual(connection.cursor_obj.binds["classification_large_category"], "販売管理")
 
-    def test_image_vector_search_filters_by_embedding_modality(self):
+    def test_image_vector_search_filters_by_embedding_modality(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -796,7 +798,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("e.embedding_text_hash = c.search_text_hash", connection.cursor_obj.sql)
         self.assertEqual(connection.cursor_obj.binds["embedding_modality"], adb_vector_store.EMBEDDING_MODALITY_IMAGE)
 
-    def test_knowledge_base_scope_does_not_bind_chunk_run_id_without_placeholder(self):
+    def test_knowledge_base_scope_does_not_bind_chunk_run_id_without_placeholder(self) -> None:
         settings = replace(
             get_settings(),
             embedding_output_dimensions=1536,
@@ -856,7 +858,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             self.assertNotIn(":chunk_run_id", cursor.sql)
             self.assertNotIn("chunk_run_id", cursor.binds)
 
-    def test_metadata_filter_matching_accepts_classification_without_metadata_filter(self):
+    def test_metadata_filter_matching_accepts_classification_without_metadata_filter(self) -> None:
         classification_filter = classification_filter_from_values(large_category="在庫管理")
         chunks = [
             _stored_chunk(
@@ -890,7 +892,7 @@ class AdbVectorStoreTests(unittest.TestCase):
 
         self.assertEqual([chunk.chunk_uid for chunk in selected], ["uid-legacy"])
 
-    def test_save_chunk_run_embeddings_upserts_chunks_skips_existing_and_batches(self):
+    def test_save_chunk_run_embeddings_upserts_chunks_skips_existing_and_batches(self) -> None:
         chunk_run = _chunk_run()
         existing_hash = _retrieval_text_hash(chunk_run.chunks[0])
         connection = _FakeConnection(
@@ -942,7 +944,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(len(connection.embedding_rows), 1)
         self.assertEqual(connection.embedding_rows[0]["embedding_dimensions"], 1536)
 
-    def test_default_query_embedder_batches_all_queries_in_one_call(self):
+    def test_default_query_embedder_batches_all_queries_in_one_call(self) -> None:
         # 既定の embed_query のままなら検索文をまとめて 1 回で embedding する (#876)。
         from rag_engine.adapters.oracle.store import _query_vectors, embed_query
 
@@ -960,7 +962,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         # 差し替えた embedder は 1 件ずつ
         self.assertEqual(_query_vectors(["a", "b"], settings, lambda q, _s: [len(q)]), [[1], [1]])
 
-    def test_upsert_document_splits_update_and_insert_without_merge(self):
+    def test_upsert_document_splits_update_and_insert_without_merge(self) -> None:
         # MERGE の CASE で目標表の CLOB を自己参照すると ORA-30926 になる環境がある (#615)。
         from rag_engine.adapters.oracle.store import _upsert_document
 
@@ -1004,7 +1006,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(racing.document_statements, ["UPDATE", "INSERT", "UPDATE"])
         self.assertFalse(any("MERGE" in name for name, _ in connection.statements + racing.statements))
 
-    def test_save_chunk_run_embeddings_rejects_engine_without_active_children(self):
+    def test_save_chunk_run_embeddings_rejects_engine_without_active_children(self) -> None:
         connection = _FakeConnection()
         settings = replace(get_settings(), embedding_output_dimensions=1536)
 
@@ -1021,7 +1023,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertIn("active child chunk", result.errors[0])
         self.assertEqual(connection.commit_count, 0)
 
-    def test_save_chunk_run_embeddings_optionally_writes_image_embedding_rows(self):
+    def test_save_chunk_run_embeddings_optionally_writes_image_embedding_rows(self) -> None:
         chunk_run = _chunk_run()
         chunk_run.chunks[1].metadata = {
             "schema_version": 4,
@@ -1081,7 +1083,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(image_calls[0][1], ["new retrieval"])
         self.assertEqual(image_calls[0][2], EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT)
 
-    def test_image_embedding_candidates_include_native_table_crop(self):
+    def test_image_embedding_candidates_include_native_table_crop(self) -> None:
         chunk_run = _chunk_run()
         chunk = chunk_run.chunks[1]
         chunk.metadata = {
@@ -1121,7 +1123,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(candidates[0].image_id, "docling-p1-1")
         self.assertEqual(candidates[0].image_path.name, "docling-p1-1.png")
 
-    def test_save_chunk_run_embeddings_rolls_back_and_counts_errors(self):
+    def test_save_chunk_run_embeddings_rolls_back_and_counts_errors(self) -> None:
         chunk_run = _chunk_run()
         connection = _FakeConnection()
         settings = replace(
@@ -1148,7 +1150,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(connection.rollback_count, 1)
         self.assertIn("embedding down", result.errors[-1])
 
-    def test_save_keeps_committed_batches_when_a_later_batch_fails_and_resumes(self):
+    def test_save_keeps_committed_batches_when_a_later_batch_fails_and_resumes(self) -> None:
         # 全 batch を1 transaction にすると、終盤の一時障害で取得済みの embedding を全て失う (#458)。
         chunk_run = _chunk_run()
         connection = _FakeConnection()
@@ -1196,7 +1198,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual((result.created_count, result.skipped_count), (1, 1))
         self.assertEqual(resumed.document_binds[-1]["publish"], 1)
 
-    def test_save_isolates_chunks_rejected_by_the_embedder_and_blank_text(self):
+    def test_save_isolates_chunks_rejected_by_the_embedder_and_blank_text(self) -> None:
         chunk_run = _chunk_run()
         blank = replace(chunk_run.chunks[0], chunk_id="chunk-docling-c000009", text="", retrieval_text=" ")
         chunk_run = replace(chunk_run, chunks=[*chunk_run.chunks, blank])
@@ -1227,7 +1229,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(connection.document_binds[-1]["publish"], 1)
         self.assertEqual(connection.rollback_count, 0)
 
-    def test_save_deactivates_unselected_chunks_and_prunes_stale_text_vectors(self):
+    def test_save_deactivates_unselected_chunks_and_prunes_stale_text_vectors(self) -> None:
         # MERGE だけでは、外した engine の chunk が active のまま検索に残り、古い hash の vector も消えない (#462)。
         chunk_run = _chunk_run()
         connection = _FakeConnection()
@@ -1255,7 +1257,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             },
         )
 
-    def test_save_clears_chunk_cache_after_commit_and_after_partial_failure(self):
+    def test_save_clears_chunk_cache_after_commit_and_after_partial_failure(self) -> None:
         # 冒頭の clear だけでは、commit までに走った検索が保存前の chunk 一覧を 120 秒 cache し直す (#465)。
         chunk_run = _chunk_run()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
@@ -1273,7 +1275,7 @@ class AdbVectorStoreTests(unittest.TestCase):
                 save_chunk_run_embeddings(chunk_run, settings, embedder=embedder, connection=_FakeConnection())
                 self.assertEqual(adb_vector_store._pool_cache, {})
 
-    def test_delete_source_documents_removes_the_document_rows_and_clears_the_pool_cache(self):
+    def test_delete_source_documents_removes_the_document_rows_and_clears_the_pool_cache(self) -> None:
         # rag_documents を消せば ON DELETE CASCADE で chunk run・chunk・embedding も消える (#555)。
         connection = _FakeConnection()
         adb_vector_store._pool_cache["stale"] = (0.0, [])
@@ -1292,7 +1294,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(connection.commit_count, 1)
         self.assertEqual(adb_vector_store._pool_cache, {})
 
-    def test_text_embedding_lookups_are_limited_to_text_rows_when_the_schema_has_modality(self):
+    def test_text_embedding_lookups_are_limited_to_text_rows_when_the_schema_has_modality(self) -> None:
         # image 行を text の既存 hash として数えると、status が missing を stale と表示する (#465)。
         chunk_run = _chunk_run()
         # text 行だけを検証する。ローカル .env の IMAGE_EMBEDDING_ENABLED=true を拾うと image の prune が混ざる。
@@ -1318,7 +1320,7 @@ class AdbVectorStoreTests(unittest.TestCase):
                 # modality 列のない旧 schema でも text vector の prune が ORA-00904 にならない。
                 self.assertEqual({row.get("embedding_modality") for row in connection.deleted_embedding_rows}, {expected})
 
-    def test_image_embedding_hash_does_not_depend_on_the_output_directory(self):
+    def test_image_embedding_hash_does_not_depend_on_the_output_directory(self) -> None:
         chunk = _chunk_run().chunks[0]
         image = {"image_id": "abcdef-picture-1"}
         hashes = set()
@@ -1329,7 +1331,7 @@ class AdbVectorStoreTests(unittest.TestCase):
                 hashes.add(adb_vector_store._image_embedding_hash(chunk, image, path))
         self.assertEqual(len(hashes), 1)
 
-    def test_resaving_an_older_chunk_run_keeps_the_newer_published_run(self):
+    def test_resaving_an_older_chunk_run_keeps_the_newer_published_run(self) -> None:
         # 保存のたびに latest を上書きすると、古い run の再保存で検索対象が黙って巻き戻る (#460)。
         chunk_run = _chunk_run()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
@@ -1359,7 +1361,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             chunk_run.created_at_utc,
         )
 
-    def test_save_deactivates_the_documents_other_chunk_runs(self):
+    def test_save_deactivates_the_documents_other_chunk_runs(self) -> None:
         # 公開中 run 以外が active のまま残ると、active が公開状態を表さなくなる (#1062)。
         chunk_run = _chunk_run()
         settings = replace(get_settings(), embedding_model="cohere.embed-v4.0", embedding_output_dimensions=1536)
@@ -1385,7 +1387,7 @@ class AdbVectorStoreTests(unittest.TestCase):
                         table,
                     )
 
-    def test_save_preserves_existing_image_embedding_when_local_asset_is_missing(self):
+    def test_save_preserves_existing_image_embedding_when_local_asset_is_missing(self) -> None:
         chunk_run = _chunk_run()
         target = chunk_run.chunks[1]
         target.metadata = {
@@ -1429,7 +1431,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         self.assertEqual(connection.commit_count, 1)
 
-    def test_save_chunk_run_embeddings_rejects_non_schema_dimension(self):
+    def test_save_chunk_run_embeddings_rejects_non_schema_dimension(self) -> None:
         chunk_run = _chunk_run()
         connection = _FakeConnection()
         settings = replace(
@@ -1457,7 +1459,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(connection.rollback_count, 1)
         self.assertIn("expects 1536 dimensions", result.errors[0])
 
-    def test_format_embedding_save_result_lists_created_skipped_and_errors(self):
+    def test_format_embedding_save_result_lists_created_skipped_and_errors(self) -> None:
         result = adb_vector_store.EmbeddingSaveResult(
             source_run_id="abcdef",
             chunk_run_id="chunk-run",
@@ -1477,7 +1479,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("child chunks", text)  # 直上のチャンキング結果と重複するため出さない (#816)
         self.assertIn("knowledge base 公開（published）: エラーで中断したため公開していません", text)
 
-    def test_format_embedding_save_result_reports_model_and_publication(self):
+    def test_format_embedding_save_result_reports_model_and_publication(self) -> None:
         # 既存データと混在できるかの判断にモデル・次元を、次の操作の判断に公開状態を出す (#816)。
         published = adb_vector_store.EmbeddingSaveResult(
             source_run_id="abcdef",
@@ -1508,7 +1510,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         self.assertIn("より新しい run `newer-run` を公開中のため", format_embedding_save_result(kept))
 
-    def test_load_chunk_embedding_status_counts_saved_missing_and_stale_embeddings(self):
+    def test_load_chunk_embedding_status_counts_saved_missing_and_stale_embeddings(self) -> None:
         chunk_run = _chunk_run()
         first_uid = _chunk_uid(chunk_run.chunk_run_id, chunk_run.chunks[0].chunk_id)
         second_uid = _chunk_uid(chunk_run.chunk_run_id, chunk_run.chunks[1].chunk_id)
@@ -1543,7 +1545,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertIn(f"embedding モデル（model）: {settings.embedding_model} / {settings.embedding_output_dimensions} 次元", text)
         self.assertNotIn("child chunks", text)
 
-    def test_load_chunk_embedding_status_reports_legacy_schema_rows(self):
+    def test_load_chunk_embedding_status_reports_legacy_schema_rows(self) -> None:
         # v4 移行後、旧 schema のまま残る ADB 行は検索対象外。件数と案内を出し ready にしない (#819)。
         chunk_run = _chunk_run()
         settings = replace(
@@ -1566,7 +1568,7 @@ class AdbVectorStoreTests(unittest.TestCase):
             ),
         )
 
-    def test_load_chunk_embedding_status_counts_missing_image_embeddings(self):
+    def test_load_chunk_embedding_status_counts_missing_image_embeddings(self) -> None:
         chunk_run = _chunk_run()
         chunk_run.chunks[1].metadata = {
             "schema_version": 4,
@@ -1627,7 +1629,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertIn("画像 embedding 未保存（missing）: 1", text)
         self.assertIn("状態（status）: 一部のみ（partial）", text)
 
-    def test_load_chunk_embedding_status_counts_stale_image_embeddings(self):
+    def test_load_chunk_embedding_status_counts_stale_image_embeddings(self) -> None:
         chunk_run = _chunk_run()
         chunk_run.chunks[1].metadata = {
             "schema_version": 4,
@@ -1679,12 +1681,12 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(status.image_stale_count, 1)
         self.assertIn("画像 embedding 再作成待ち（stale）: 1", text)
 
-    def test_adb_search_only_uses_embeddings_matching_current_search_text_hash(self):
+    def test_adb_search_only_uses_embeddings_matching_current_search_text_hash(self) -> None:
         source = Path(adb_vector_store.__file__).read_text(encoding="utf-8")
 
         self.assertGreaterEqual(source.count("e.embedding_text_hash = c.search_text_hash"), 3)
 
-    def test_image_embedding_candidates_deduplicate_shared_form_page(self):
+    def test_image_embedding_candidates_deduplicate_shared_form_page(self) -> None:
         chunk_run = _chunk_run()
         image = {
             "image_id": "abcdef-form-page-1",
@@ -1716,20 +1718,20 @@ class AdbVectorStoreTests(unittest.TestCase):
 
 
 class _FakeConnection:
-    def __init__(self, existing_hashes=None):
+    def __init__(self, existing_hashes: dict[str | tuple[str, ...], str | list[str]] | None = None) -> None:
         self.existing_hashes = existing_hashes or {}
         self.commit_count = 0
         self.rollback_count = 0
-        self.chunk_rows = []
-        self.embedding_rows = []
-        self.deleted_embedding_rows = []
-        self.document_binds = []
-        self.document_input_sizes = []
-        self.documents = set()  # rag_documents に存在する document_id。UPDATE の rowcount と INSERT の ORA-00001 に使う
-        self.document_statements = []  # rag_documents への文の先頭語（UPDATE / INSERT）
-        self.statements = []  # 実行順の検証用: (SQL の先頭語句, binds)
+        self.chunk_rows: list[dict[str, Any]] = []
+        self.embedding_rows: list[dict[str, Any]] = []
+        self.deleted_embedding_rows: list[dict[str, Any]] = []
+        self.document_binds: list[dict[str, Any]] = []
+        self.document_input_sizes: list[dict[str, Any]] = []
+        self.documents: set[str] = set()  # rag_documents に存在する document_id。UPDATE の rowcount と INSERT の ORA-00001 に使う
+        self.document_statements: list[str] = []  # rag_documents への文の先頭語（UPDATE / INSERT）
+        self.statements: list[tuple[str, Any]] = []  # 実行順の検証用: (SQL の先頭語句, binds)
         self.legacy_rows = 0  # metadata_json.schema_version が現行版でない active 行の件数 (#819)
-        self.published_run = None  # (latest_chunk_run_id, chunk_run_created_at_utc)
+        self.published_run: tuple[str, str | None] | None = None  # (latest_chunk_run_id, chunk_run_created_at_utc)
         self.has_modality_column = True  # False: migrate_image_embedding_modality.sql 未適用の旧 schema
 
     def cursor(self):
@@ -1743,10 +1745,10 @@ class _FakeConnection:
 
 
 class _FakeCursor:
-    def __init__(self, connection):
+    def __init__(self, connection: _FakeConnection) -> None:
         self.connection = connection
-        self.rows = []
-        self.input_sizes = {}
+        self.rows: list[tuple[Any, ...]] = []
+        self.input_sizes: dict[str, Any] = {}
         self.rowcount = 0
 
     def setinputsizes(self, **kwargs):
@@ -1791,7 +1793,7 @@ class _FakeCursor:
                     hashes = self.connection.existing_hashes[chunk_uid]
                 else:
                     continue
-                if isinstance(hashes, (list, tuple, set)):
+                if isinstance(hashes, list | tuple | set):
                     self.rows.extend((chunk_uid, text_hash) for text_hash in hashes)
                 else:
                     self.rows.append((chunk_uid, hashes))
@@ -1818,18 +1820,18 @@ class _FakeCursor:
 
 
 class _ConnectionContext:
-    def __init__(self, connection):
+    def __init__(self, connection: object) -> None:
         self.connection = connection
 
-    def __enter__(self):
+    def __enter__(self) -> object:
         return self.connection
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> Literal[False]:
         return False
 
 
 class _CaptureConnection:
-    def __init__(self, rows=None):
+    def __init__(self, rows: Iterable[tuple[Any, ...]] | None = None) -> None:
         self.cursor_obj = _CaptureCursor(rows=rows)
 
     def cursor(self):
@@ -1837,11 +1839,11 @@ class _CaptureConnection:
 
 
 class _CaptureCursor:
-    def __init__(self, rows=None):
+    def __init__(self, rows: Iterable[tuple[Any, ...]] | None = None) -> None:
         self.sql = ""
-        self.binds = {}
+        self.binds: dict[str, Any] = {}
         self.rows = list(rows or [])
-        self.input_sizes = {}
+        self.input_sizes: dict[str, Any] = {}
 
     def setinputsizes(self, **kwargs):
         self.input_sizes.update(kwargs)
@@ -1975,7 +1977,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_display_regions_are_stored_once_and_restored_on_load():
+def test_display_regions_are_stored_once_and_restored_on_load() -> None:
     """表示領域は専用列だけに保存し、読込時に metadata へ戻す。旧形式の行もそのまま読める。"""
     import json
     from types import SimpleNamespace
@@ -2033,7 +2035,7 @@ def test_display_regions_are_stored_once_and_restored_on_load():
     assert loaded.metadata["layout"]["display_regions"] == regions and loaded.metadata["section_path"] == ["章"]
 
 
-def test_first_page_context_is_stored_once_per_document_and_restored_on_load():
+def test_first_page_context_is_stored_once_per_document_and_restored_on_load() -> None:
     """同じ第1ページ本文を全 chunk 行へ複製しない。旧形式の行が持つ値は上書きしない。"""
     import json
     from types import SimpleNamespace
@@ -2090,7 +2092,7 @@ def test_first_page_context_is_stored_once_per_document_and_restored_on_load():
     assert "first_page_context" not in unknown.metadata["document"]
 
 
-def test_profile_channel_can_be_switched_off_for_ablation():
+def test_profile_channel_can_be_switched_off_for_ablation() -> None:
     from dataclasses import replace as _replace
 
     from rag_engine.adapters.oracle import store
@@ -2122,7 +2124,7 @@ def test_profile_channel_can_be_switched_off_for_ablation():
 class LegacySchemaDocumentCountTests(unittest.TestCase):
     """旧 schema の文書数は検索と同じ範囲条件で数え、検索前検査の戻り値で呼出側へ渡す (#948)。"""
 
-    def test_knowledge_base_scope_counts_documents_on_their_latest_chunk_run(self):
+    def test_knowledge_base_scope_counts_documents_on_their_latest_chunk_run(self) -> None:
         connection = _CaptureConnection(rows=[(3,)])
         count = adb_vector_store._legacy_schema_document_count(connection, "", retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE)
         self.assertEqual(count, 3)
@@ -2133,14 +2135,14 @@ class LegacySchemaDocumentCountTests(unittest.TestCase):
         self.assertNotIn(":chunk_run_id", sql)
         self.assertEqual(binds["chunk_metadata_schema_version"], CHUNK_METADATA_SCHEMA_VERSION)
 
-    def test_current_run_scope_binds_the_chunk_run_id(self):
+    def test_current_run_scope_binds_the_chunk_run_id(self) -> None:
         connection = _CaptureConnection(rows=[(0,)])
         count = adb_vector_store._legacy_schema_document_count(connection, "run-1")
         self.assertEqual(count, 0)
         self.assertIn("c.chunk_run_id = :chunk_run_id", connection.cursor_obj.sql)
         self.assertEqual(connection.cursor_obj.binds["chunk_run_id"], "run-1")
 
-    def test_ready_check_returns_the_legacy_document_count_without_raising(self):
+    def test_ready_check_returns_the_legacy_document_count_without_raising(self) -> None:
         settings = replace(get_settings(), embedding_output_dimensions=1536)
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
@@ -2152,7 +2154,7 @@ class LegacySchemaDocumentCountTests(unittest.TestCase):
         self.assertEqual(readiness, adb_vector_store.AdbSearchReadiness(legacy_document_count=2))
 
 
-def test_weighted_rrf_keeps_failed_vector_distinct_from_empty_and_uses_text_budget():
+def test_weighted_rrf_keeps_failed_vector_distinct_from_empty_and_uses_text_budget() -> None:
     from contextlib import contextmanager
 
     import pytest
