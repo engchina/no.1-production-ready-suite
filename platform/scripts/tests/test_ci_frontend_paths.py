@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -76,7 +77,7 @@ class CheckTest(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
-    def _ci(self, rag: list[str] = (), agent: list[str] = ()) -> None:
+    def _ci(self, rag: Sequence[str] = (), agent: Sequence[str] = ()) -> None:
         lines = ["            rag_frontend:", '              - "rag/frontend/**"']
         lines += [f'              - "{p}"' for p in rag]
         lines += ["            agent_frontend:", '              - "agent/frontend/**"']
@@ -152,7 +153,7 @@ class CheckBackendTest(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
-    def _ci(self, rag_reads: list[str] = ()) -> None:
+    def _ci(self, rag_reads: Sequence[str] = ()) -> None:
         lines = []
         for product in paths.PRODUCTS:
             lines += [

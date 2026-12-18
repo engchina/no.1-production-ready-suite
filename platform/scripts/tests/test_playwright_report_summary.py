@@ -10,13 +10,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import playwright_report_summary as summary  # noqa: E402
 
 
-def _test(status: str, project: str = "desktop", attempts: int = 1) -> dict:
+def _test(status: str, project: str = "desktop", attempts: int = 1) -> dict[str, Any]:
     return {"projectName": project, "status": status, "results": [{}] * attempts}
 
 
