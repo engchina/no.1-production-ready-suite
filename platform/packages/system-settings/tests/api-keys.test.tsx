@@ -71,12 +71,18 @@ describe("mcpEndpoints（#1805）", () => {
 
 describe("接続先の行と登録の例（#1870）", () => {
 
+  it("公開の URL がなくても、複数の接続先は入力を変えずに表示順に並べる", () => {
+    const endpoints = mcpEndpoints("rag", "/rag/", "https://suite.example.com");
+    expect(mcpEndpointRows(endpoints).map((row) => row.product)).toEqual(["agent", "rag", "nl2sql"]);
+    expect(endpoints.map((row) => row.product)).toEqual(["rag", "nl2sql", "agent"]);
+  });
+
   it("公開の URL があれば 3 製品の行に足す（この画面から分からない URL は null）", () => {
     const local = mcpEndpoints("nl2sql", "/", "http://localhost:5174");
     expect(mcpEndpointRows(local, "https://203.0.113.10:8443/")).toEqual([
+      { product: "agent", localUrl: null, publicUrl: "https://203.0.113.10:8443/agent/api/mcp" },
       { product: "rag", localUrl: null, publicUrl: "https://203.0.113.10:8443/rag/api/mcp" },
       { product: "nl2sql", localUrl: "http://localhost:5174/api/mcp", publicUrl: "https://203.0.113.10:8443/nl2sql/api/mcp" },
-      { product: "agent", localUrl: null, publicUrl: "https://203.0.113.10:8443/agent/api/mcp" },
     ]);
     // 公開の URL が無ければ、この画面の URL だけ。
     expect(mcpEndpointRows(local, "")).toEqual([
@@ -96,11 +102,11 @@ describe("接続先の行と登録の例（#1870）", () => {
     expect(mcpRegistrationExample(rows)).toBe(
       [
         "export PR_API_KEY='prak_...'",
+        "claude mcp add --scope user --transport http agent https://203.0.113.10/agent/api/mcp \\",
+        "  --header 'Authorization: Bearer ${PR_API_KEY}'",
         "claude mcp add --scope user --transport http rag https://203.0.113.10/rag/api/mcp \\",
         "  --header 'Authorization: Bearer ${PR_API_KEY}'",
         "claude mcp add --scope user --transport http nl2sql https://203.0.113.10/nl2sql/api/mcp \\",
-        "  --header 'Authorization: Bearer ${PR_API_KEY}'",
-        "claude mcp add --scope user --transport http agent https://203.0.113.10/agent/api/mcp \\",
         "  --header 'Authorization: Bearer ${PR_API_KEY}'",
         "export MCP_TOOL_TIMEOUT=1260000",
         "curl -sk https://203.0.113.10/platform/ca.crt -o ~/production-ready-ca.crt",
@@ -204,7 +210,7 @@ describe("API キーの画面（#1805）", () => {
     const html = render(<MyApiKeysPanel api={myApi} endpoints={[]} />, {
       mine: [{ ...KEY, products: ["rag", "agent"], resource_scopes: { agent: ["sales", "hr"] } }],
     });
-    expect(html).toContain("RAG・Agent（2 件に限定）");
+    expect(html).toContain("Agent（2 件に限定）・RAG");
   });
 
   it("公開の URL があれば、この画面の URL と公開の URL を製品ごとに出し、CA の案内を添える（#1870）", () => {
@@ -273,9 +279,10 @@ describe("API キーの画面（#1805）", () => {
 
   it("管理の画面は全員のキーを利用者付きで出し、発行の欄は持たない", () => {
     const html = render(<ApiKeysAdminPage api={adminApi} />, {
-      all: [KEY, { ...KEY, id: "x", owner_display_name: "", expired: true }],
+      all: [{ ...KEY, products: ["nl2sql", "rag", "agent"] }, { ...KEY, id: "x", owner_display_name: "", expired: true }],
     });
     expect(html).toContain("全員の API キー");
+    expect(html).toContain("Agent・RAG・NL2SQL");
     expect(html).toContain("山田");
     expect(html).toContain("削除されたユーザー");
     expect(html).toContain("期限切れ");
@@ -333,9 +340,9 @@ describe("API キーの削除の確認（#3121）", () => {
   it.each([
     { products: ["rag"] as ApiKey["products"], expected: "RAG" },
     { products: ["agent"] as ApiKey["products"], expected: "Agent" },
-    // 保存の順に関わらず、一覧の「使える製品」と同じ並び（RAG・NL2SQL・Agent の順）。
-    { products: ["agent", "rag"] as ApiKey["products"], expected: "RAG・Agent" },
-    { products: ["rag", "nl2sql", "agent"] as ApiKey["products"], expected: "RAG・NL2SQL・Agent" },
+    // 保存の順に関わらず、一覧の「使える製品」と同じ並び（Agent・RAG・NL2SQL の順）。
+    { products: ["rag", "agent"] as ApiKey["products"], expected: "Agent・RAG" },
+    { products: ["rag", "nl2sql", "agent"] as ApiKey["products"], expected: "Agent・RAG・NL2SQL" },
   ])("自分のキー: $expected だけを呼べなくなると説明する", async ({ products, expected }) => {
     const opened = await openRevoke(
       (revoke) => <MyApiKeysPanel api={{ ...myApi, revoke }} endpoints={[]} />,
@@ -357,7 +364,7 @@ describe("API キーの削除の確認（#3121）", () => {
   it.each([
     { products: ["rag"] as ApiKey["products"], expected: "RAG" },
     { products: ["agent"] as ApiKey["products"], expected: "Agent" },
-    { products: ["nl2sql", "agent"] as ApiKey["products"], expected: "NL2SQL・Agent" },
+    { products: ["nl2sql", "agent"] as ApiKey["products"], expected: "Agent・NL2SQL" },
   ])("管理の画面: 持ち主と $expected だけを説明し、削除を押すと削除する", async ({ products, expected }) => {
     const opened = await openRevoke(
       (revoke) => <ApiKeysAdminPage api={{ ...adminApi, revoke }} />,

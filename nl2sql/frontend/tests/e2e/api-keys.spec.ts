@@ -101,12 +101,20 @@ test.describe("API キー", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("api-key-product-rag")).toBeChecked();
     await expect(page.getByTestId("api-key-product-agent")).toBeChecked();
 
+    // 表示順とキーボードの移動順をそろえ、下で確認する送信順は変えない（#6903）。
+    await page.getByTestId("api-key-product-agent").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("api-key-product-rag")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("api-key-product-nl2sql")).toBeFocused();
+
     await page.getByLabel("名前（用途）").fill("会社の PC の Claude Code");
     await page.getByTestId("api-key-create").click();
     await expect(page.getByTestId("api-key-token")).toHaveValue(TOKEN);
     expect(created).toEqual([{ name: "会社の PC の Claude Code", products: ["rag", "nl2sql", "agent"], expires_in_days: 90 }]);
     const list = page.getByRole("table", { name: "API キーの一覧" });
     await expect(list.getByText("会社の PC の Claude Code")).toBeVisible();
+    await expect(list).toContainText("Agent・RAG・NL2SQL");
     await expect(list).not.toContainText(TOKEN);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1))

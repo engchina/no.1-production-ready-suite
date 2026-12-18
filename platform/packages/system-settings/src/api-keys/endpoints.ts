@@ -1,4 +1,4 @@
-import { API_KEY_PRODUCTS, type ApiKeyProduct, type McpEndpoint, type McpEndpointRow } from "./types";
+import { API_KEY_PRODUCT_DISPLAY_ORDER, API_KEY_PRODUCTS, type ApiKeyProduct, type McpEndpoint, type McpEndpointRow } from "./types";
 
 /**
  * 今開いている画面から見た MCP の接続先（#1805）。
@@ -20,14 +20,16 @@ export function mcpEndpoints(product: ApiKeyProduct, basePath: string, origin: s
 /**
  * 画面に出す接続先の行（#1870）: 今開いている画面の URL と、配備の公開の URL
  * （`PLATFORM_PUBLIC_BASE_URL` + `/<製品>/api/mcp`。配備は製品を `/<製品>/` の prefix に置く）。
- * 公開の URL があれば RAG と NL2SQL の両方の行を作る（この画面から分からない製品の URL は null）。
+ * 公開の URL があれば 3 製品の行を作る（この画面から分からない製品の URL は null）。
  */
 export function mcpEndpointRows(endpoints: McpEndpoint[], publicBaseUrl?: string | null): McpEndpointRow[] {
   const base = (publicBaseUrl ?? "").trim().replace(/\/+$/, "");
   if (!base) {
-    return endpoints.map((endpoint) => ({ product: endpoint.product, localUrl: endpoint.url, publicUrl: null }));
+    return API_KEY_PRODUCT_DISPLAY_ORDER.flatMap((product) =>
+      endpoints.filter((endpoint) => endpoint.product === product).map(({ url }) => ({ product, localUrl: url, publicUrl: null }))
+    );
   }
-  return API_KEY_PRODUCTS.map((product) => ({
+  return API_KEY_PRODUCT_DISPLAY_ORDER.map((product) => ({
     product,
     localUrl: endpoints.find((endpoint) => endpoint.product === product)?.url ?? null,
     publicUrl: `${base}/${product}/api/mcp`,
