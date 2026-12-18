@@ -15,7 +15,6 @@ import shutil
 import time
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import docx
@@ -23,6 +22,7 @@ import olefile
 import pytest
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from rag_parser_core.source import SourceProfile
 from rag_parser_core.structured_records import (
     JSONL_RECORD_BOUNDARY,
     STRUCTURED_RECORDS_CONTENT_TYPE,
@@ -43,8 +43,8 @@ from tests.fixtures import SYNTHETIC_DOC, append_xml, mark_header_row, save, syn
 
 
 def _convert(data: bytes, extension: str | None = None) -> Any:
-    profile = SimpleNamespace(extension=extension) if extension is not None else None
-    return convert(data, "application/octet-stream", "word_to_jsonl", profile)  # type: ignore[arg-type]
+    profile = SourceProfile.model_construct(extension=extension) if extension is not None else None
+    return convert(data, "application/octet-stream", "word_to_jsonl", profile)
 
 
 def _records(data: bytes, extension: str | None = None) -> StructuredRecordsDocument:
@@ -68,7 +68,9 @@ def _reason(data: bytes, extension: str | None = None) -> str:
     outcome = _convert(data, extension)
     assert outcome.converted is False
     assert outcome.derived_bytes is None
-    return outcome.warnings[0]
+    reason = outcome.warnings[0]
+    assert isinstance(reason, str)
+    return reason
 
 
 def _fake_doc_to_docx(monkeypatch: pytest.MonkeyPatch, docx_bytes: bytes) -> None:
@@ -296,7 +298,8 @@ def test_large_section_is_split_with_part_ids_and_parent_location() -> None:
     assert len(group) == 1
     assert [p.part.index for p in passages if p.part] == list(range(1, len(passages) + 1))
     assert all(p.part is not None and p.part.count == len(passages) for p in passages)
-    whole = passages[0].part.group_location  # type: ignore[union-attr]
+    assert passages[0].part is not None
+    whole = passages[0].part.group_location
     assert (whole.body_start, whole.body_end) == (2, 13)
     for passage in passages:
         assert len(word_passage_text(passage)) <= converters.RECORD_TARGET_CHARS
@@ -455,9 +458,9 @@ def test_doc_is_converted_and_records_original_and_derived(monkeypatch: pytest.M
         parser_version="v1",
     )
     assert extraction.parser_artifacts["structured_records_location_basis"] == "derived"
-    assert extraction.parser_artifacts["structured_records_source_conversion"]["original_type"] == (
-        "doc"
-    )
+    artifact = extraction.parser_artifacts["structured_records_source_conversion"]
+    assert isinstance(artifact, dict)
+    assert artifact["original_type"] == "doc"
     assert {e.metadata["word_location_basis"] for e in extraction.elements} == {"derived"}
 
 

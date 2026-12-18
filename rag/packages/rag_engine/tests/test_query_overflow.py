@@ -4,6 +4,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from rag_engine.retrieval.extra_retrieval import ExtraRetrievalBudget
 from rag_engine.retrieval.query_overflow import search_overflow_requests
 from rag_engine.retrieval.request_coverage import CoverageBudget, CoverageUsage, RequestTarget
@@ -172,7 +174,7 @@ def test_candidates_already_in_the_main_evidence_do_not_use_the_chunk_limit() ->
     assert usage.chunks == 0
 
 
-def test_answer_flow_does_not_search_multiline_question_again(monkeypatch):
+def test_answer_flow_does_not_search_multiline_question_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """改行を含む質問も主検索の文と同じ key になり、要求別補完で同じ質問を検索し直さない（#5160）。
 
     主検索の文は改行を空白にした形で、要求別補完の key（``normalize_text_search_text``）も改行を空白として比べる。

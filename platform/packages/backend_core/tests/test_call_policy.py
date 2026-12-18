@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from typing import Never
 
 from pr_backend_core.chat_progress import ChatProgressStepDetails
 from pr_backend_core.observability.call_policy import call_content_policy, capture_call_content
@@ -14,8 +15,8 @@ from pr_backend_core.observability.tracing import (
 )
 
 
-def test_default_is_off_and_body_factories_are_never_called():
-    def forbidden():
+def test_default_is_off_and_body_factories_are_never_called() -> None:
+    def forbidden() -> Never:
         raise AssertionError("本文を複製してはいけない")
 
     with (
@@ -32,6 +33,7 @@ def test_default_is_off_and_body_factories_are_never_called():
             display=SpanDisplay(details=ChatProgressStepDetails(lines=["private-synthetic"])),
         )
     call = next(item for item in result.spans if item.operation_name == "gen_ai.chat")
+    assert call.display and call.display.details and call.display.details.call
     assert call.display.details.call.capture_enabled is False
     assert call.attributes["gen_ai.request.model"] == "synthetic"
     assert "private-synthetic" not in json.dumps(
@@ -39,7 +41,7 @@ def test_default_is_off_and_body_factories_are_never_called():
     )
 
 
-def test_policy_is_fixed_for_the_call_and_metadata_remains():
+def test_policy_is_fixed_for_the_call_and_metadata_remains() -> None:
     enabled = [True]
     with (
         call_content_policy(lambda: enabled[0]),
@@ -51,22 +53,24 @@ def test_policy_is_fixed_for_the_call_and_metadata_remains():
             span.set_call_output({"output": "合成の結果"})
         with observed_span("gen_ai.chat") as disabled:
             disabled.set_call_input({"input": "private"})
-    calls = [
-        item.display.details.call for item in result.spans if item.operation_name == "gen_ai.chat"
-    ]
+    calls = []
+    for item in result.spans:
+        if item.operation_name == "gen_ai.chat":
+            assert item.display and item.display.details and item.display.details.call
+            calls.append(item.display.details.call)
     assert "合成の結果" in calls[0].output.text
     assert calls[1].capture_enabled is False and calls[1].input.text == ""
 
 
-def test_stream_off_never_creates_a_checkpoint_and_policy_failure_is_closed():
-    snapshots = []
+def test_stream_off_never_creates_a_checkpoint_and_policy_failure_is_closed() -> None:
+    snapshots: list[object] = []
     capture = CallStreamCapture(snapshots.append, enabled=False)
     for _ in range(100):
         capture.feed({"type": "response.output_text.delta", "delta": "private"})
     capture.flush(interrupted=True)
     assert not capture.has_content and not snapshots
 
-    def fail():
+    def fail() -> Never:
         raise RuntimeError("private")
 
     with call_content_policy(fail):

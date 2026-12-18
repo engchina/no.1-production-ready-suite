@@ -32,7 +32,7 @@ class RetrievalBudgetSettingsTest(unittest.TestCase):
         self.assertEqual(settings.evidence_budget_chars, 48000)
         self.assertFalse(hasattr(settings, "max_context_records"))
 
-    def test_grounded_spans_pass_the_budget_to_evidence_selection(self):
+    def test_grounded_spans_pass_the_budget_to_evidence_selection(self) -> None:
         seen = {}
 
         def fake_spans(question, records, **kwargs):

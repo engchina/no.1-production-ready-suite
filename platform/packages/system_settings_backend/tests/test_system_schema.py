@@ -1523,12 +1523,16 @@ def test_delete_orphaned_rows_deletes_confirmed_rows_and_validates(
     record = next(
         item for item in caplog.records if item.msg == "demo_system_schema_operation_succeeded"
     )
-    assert (record.operation, record.constraint_name, record.table_name) == (
+    assert (
+        vars(record)["operation"],
+        vars(record)["constraint_name"],
+        vars(record)["table_name"],
+    ) == (
         "orphans_deleted",
         "DEMO_ITEMS_PARENT_FK",
         "DEMO_ITEMS",
     )
-    assert (record.expected_orphan_rows, record.deleted_row_count) == (3, 3)
+    assert (vars(record)["expected_orphan_rows"], vars(record)["deleted_row_count"]) == (3, 3)
 
     # もう消す行も検査も無いときは、DB を変えずに no_op。
     database.operation_updates.clear()

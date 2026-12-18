@@ -153,7 +153,7 @@ class StepDetailsHelpersTest(unittest.TestCase):
         )
         self.assertEqual(step_details.record_label(record), "manual-a.pdf › 1.1 節 › 1.1.1 項（p.3–4）")
 
-    def test_channel_line_and_numbered_limits(self):
+    def test_channel_line_and_numbered_limits(self) -> None:
         def rec(channels):
             return AnswerRecord(
                 id="x",

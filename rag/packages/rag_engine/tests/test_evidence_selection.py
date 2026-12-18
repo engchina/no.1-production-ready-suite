@@ -130,7 +130,7 @@ def test_over_limit_reads_expansion_evidence_first_and_keeps_it_in_the_final_inp
     assert [value["source_id"] for value in unprotected] == ["s0", "s1"]
 
 
-def test_reading_findings_keep_their_source_positions_in_the_final_input():
+def test_reading_findings_keep_their_source_positions_in_the_final_input() -> None:
     """読取が選んだ範囲は番号からコードが切り出し、元の出典と絶対位置を保つ（#4090）。"""
     spans = [span(index, f"合成の根拠{index}は値{index}です。\n" + "補足の文。" * 80, start=50) for index in range(4)]
 
@@ -190,7 +190,7 @@ def test_every_batch_and_the_final_input_carry_the_first_chunk_of_their_document
     assert sorted(final_firsts) == sorted(first[key[0]]["text"] for key in documents)
 
 
-def test_input_over_the_lower_bound_goes_to_batched_reading_without_a_whole_render(monkeypatch):
+def test_input_over_the_lower_bound_goes_to_batched_reading_without_a_whole_render(monkeypatch: pytest.MonkeyPatch) -> None:
     """下限で文字予算を超える原文は、1 回の生成の全体を描画せずに分割読取へ渡す（#4993）。"""
     import rag_engine.generation.evidence_selection as module
 
@@ -287,7 +287,7 @@ def test_a_relation_whose_place_matches_several_documents_links_nothing() -> Non
     assert related_spans([spans[0], spans[1], child]) == [[0, 2], [1]]
 
 
-def test_without_wiki_relations_the_result_is_identical_to_document_and_source_units(monkeypatch):
+def test_without_wiki_relations_the_result_is_identical_to_document_and_source_units(monkeypatch: pytest.MonkeyPatch) -> None:
     """#5512: wiki_relations が無い入力（Wiki を使わないプロファイル）は、文書ごと・原文ごとの単位と同じ組・同じ結果になる。"""
     import rag_engine.generation.batched_evidence as module
 

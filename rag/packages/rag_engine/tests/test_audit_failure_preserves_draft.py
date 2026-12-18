@@ -36,7 +36,7 @@ def run_failed_audit(monkeypatch, error, *, deadline=None):
     return current, model, calls
 
 
-def test_generation_failure_is_outside_audit_fallback(monkeypatch):
+def test_generation_failure_is_outside_audit_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
     def fail(*args, **kwargs):

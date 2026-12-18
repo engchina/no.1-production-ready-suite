@@ -121,7 +121,7 @@ class UploadedFileTests(unittest.TestCase):
                 self.assertEqual(path_b.read_bytes(), b"same")
                 self.assertTrue((root_b / "bbbbbb01" / "source.pdf").is_file())
 
-    def test_copy_and_delete_of_one_file_are_serialized(self):
+    def test_copy_and_delete_of_one_file_are_serialized(self) -> None:
         _run(self.root, "aaaaaa01", "manual.pdf", b"same", mtime=100)
         uploaded = list_uploaded_files(self.root)[0]
         copying, release, deleting = Event(), Event(), Event()
@@ -155,7 +155,7 @@ class UploadedFileTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             materialize_uploaded_file(self.root, uploaded)
 
-    def test_delete_removes_database_rows_first_then_every_run_and_parse_input(self):
+    def test_delete_removes_database_rows_first_then_every_run_and_parse_input(self) -> None:
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)
         _run(self.root, "aaaaaa02", "manual.pdf", b"manual", mtime=300)
         keep = _run(self.root, "bbbbbb01", "other.pdf", b"other", mtime=200)

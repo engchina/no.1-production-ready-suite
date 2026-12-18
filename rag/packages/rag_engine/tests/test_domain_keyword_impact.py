@@ -112,7 +112,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize_pairs(results)
 
-    def test_comparison_pins_dictionary_and_run_without_writes(self):
+    def test_comparison_pins_dictionary_and_run_without_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             save_domain_keywords(root, ["出庫伝票番号"])

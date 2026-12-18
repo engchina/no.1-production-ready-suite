@@ -182,7 +182,7 @@ class PromptFileTests(unittest.TestCase):
             self.assertEqual(result.backup_path.name, "sample.20260901T123456Z.txt.bak")
             self.assertEqual(result.backup_path.read_text(encoding="utf-8"), "old prompt")
 
-    def test_saves_in_the_same_second_keep_every_backup_and_a_whole_final_file(self):
+    def test_saves_in_the_same_second_keep_every_backup_and_a_whole_final_file(self) -> None:
         # バックアップ名と一時ファイル名は秒単位。直列化しないと空き名の確認と書き込みの間に割り込まれる (#485)。
         import shutil
         import time

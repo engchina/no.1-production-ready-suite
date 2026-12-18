@@ -544,7 +544,7 @@ class AnswerGenerationTests(unittest.TestCase):
 
         self.assertEqual([image["image_id"] for image in images], ["body-picture"])
 
-    def test_answer_image_evidence_counts_pictures_known_only_by_their_ocr(self):
+    def test_answer_image_evidence_counts_pictures_known_only_by_their_ocr(self) -> None:
         """OCR の entry は持ち主の図の画像として数え、図と OCR が両方あれば 1 回だけ（#3455）。"""
 
         def ocr(page, bbox, text, **extra):
@@ -670,7 +670,7 @@ class AnswerGenerationTests(unittest.TestCase):
         self.assertIn("チャンキング", answer)
         parse.assert_not_called()
 
-    def test_rerank_retains_queries_with_additional_conditions(self):
+    def test_rerank_retains_queries_with_additional_conditions(self) -> None:
         """原質問を含んでいても追加条件を持つ検索文は別に比べる。"""
         from types import SimpleNamespace
 
@@ -686,7 +686,7 @@ class AnswerGenerationTests(unittest.TestCase):
             _best_rerank_ranks("原質問", ["原質問\n追加条件", "要求の一部"], ["a"], None, SimpleNamespace(add=lambda m: None))
         self.assertEqual(called, ["原質問", "原質問\n追加条件", "要求の一部"])
 
-    def test_rerank_uses_best_score_over_original_and_extra_queries(self):
+    def test_rerank_uses_best_score_over_original_and_extra_queries(self) -> None:
         """要求の一部にだけ答える候補も、検索文との関連度が高ければ上位にする。追加の検索文の失敗は飛ばす（#2161）。"""
         from types import SimpleNamespace
 

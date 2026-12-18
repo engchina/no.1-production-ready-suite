@@ -43,10 +43,10 @@ def _draft_with_dropped(eid):
 class _Clock:
     """回答の期限の残り（`remaining_seconds`）と round の秒（grounded の `monotonic`）を同じ偽の時刻で進める。"""
 
-    def __init__(self, limit):
+    def __init__(self, limit: float) -> None:
         self.limit, self.now = limit, 0.0
 
-    def remaining(self):
+    def remaining(self) -> float:
         return max(0.0, self.limit - self.now)
 
 
@@ -58,7 +58,7 @@ class DeadlineDocumentQuotesTest(unittest.TestCase):
     """1 組目の生成が切れたときに示す根拠の抜粋（#1548）。"""
 
     @staticmethod
-    def _span(eid, text, *section, **extra):
+    def _span(eid: str, text: str, *section: str, **extra: object) -> dict[str, object]:
         return {"evidence_id": eid, "text": text, "section_path": list(section), "tags": [], **extra}
 
     def test_question_terms_first_then_evidence_order_up_to_the_limit(self) -> None:

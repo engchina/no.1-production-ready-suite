@@ -151,7 +151,7 @@ def test_misplaced_cell_repair_handles_different_values_and_refuses_invented_tex
     assert misplaced_cell_repairs([_own("1", ""), _own("2", ""), _own("3", "v"), _own("4", "v")], ["1", "2", "3 v", "4 v"]) == []
 
 
-def test_row_groups_match_the_full_text_reference_on_a_large_table():
+def test_row_groups_match_the_full_text_reference_on_a_large_table() -> None:
     """長さの累積で決める group 境界が、全文を作って測る従来の判定と一致する (#805)。"""
     from rag_engine.parsing.table_structure import table_row_group_text, table_row_groups
 

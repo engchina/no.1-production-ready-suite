@@ -20,7 +20,7 @@ def test_distinct_question_boundaries_are_preserved(different):
     assert normalized_query_key(different) != normalized_query_key("ABC 設定")
 
 
-def test_rerank_deduplicates_before_limit_and_preserves_raw_queries_and_scores():
+def test_rerank_deduplicates_before_limit_and_preserves_raw_queries_and_scores() -> None:
     original = "ＡＢＣ  設定"
     other = "ABC 設定 追加条件"
     calls = []
@@ -41,7 +41,7 @@ def test_rerank_deduplicates_before_limit_and_preserves_raw_queries_and_scores()
     assert [(r.index, r.relevance_score, r.question_relevance_score) for r in result] == [(1, 0.95, 0.2), (0, 0.9, 0.9)]
 
 
-def test_original_and_max_comparison_uses_all_frozen_candidates_without_extra_calls():
+def test_original_and_max_comparison_uses_all_frozen_candidates_without_extra_calls() -> None:
     from rag_engine.resources.rerank_diagnostics import current_rerank_receipt
 
     rows = []

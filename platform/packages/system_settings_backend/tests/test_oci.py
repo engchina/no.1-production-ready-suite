@@ -245,7 +245,7 @@ def test_read_namespace_uses_runtime_config_not_requested_path(
             return SimpleNamespace(ObjectStorageClient=FakeClient)
         raise AssertionError(name)
 
-    monkeypatch.setattr(shared_oci.importlib, "import_module", import_module)
+    monkeypatch.setattr("importlib.import_module", import_module)
     config = oci_home / "config"
     settings = FakeSettings(oci_config_file=str(config), oci_config_profile="RUNTIME")
 

@@ -163,7 +163,7 @@ COMPOUND_QUESTION = "同じ版の資料を使ってください。①合成の�
 LONG_RECORD = "合成の項目は入力を区別する識別子です。" * 60
 
 
-def test_compound_question_with_long_evidence_is_answered_without_a_generation_failure():
+def test_compound_question_with_long_evidence_is_answered_without_a_generation_failure() -> None:
     """#4091: 字数の上限より長い根拠でも、小問の計画が有効なら生成まで進み、失敗の退避にしない。"""
     ctx = context(record(0, LONG_RECORD, "合成の項目"))
     answer = "合成の項目は入力を区別する識別子です。"

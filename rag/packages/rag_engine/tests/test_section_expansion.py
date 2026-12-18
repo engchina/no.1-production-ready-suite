@@ -328,7 +328,7 @@ def test_whole_records_keep_section_text_when_it_fits() -> None:
     assert sum(len(span["text"]) for span in over) <= 1000
 
 
-def test_unread_sections_make_the_answer_conditional():
+def test_unread_sections_make_the_answer_conditional() -> None:
     context = _seed_context("c31a")
     spans = _grounded_spans("質問", context, (), None)
     evidence_id = spans[0]["evidence_id"]
@@ -664,7 +664,7 @@ def _heading_only(section_id: str = "s2-h", *, chunk_count: int = 0) -> sections
     )
 
 
-def test_a_section_without_chunks_has_nothing_to_read_and_is_not_unread():
+def test_a_section_without_chunks_has_nothing_to_read_and_is_not_unread() -> None:
     """#4138: chunk を持たない章節（見出しだけ）は読むものが無い。読めなかった章節にしない。"""
 
     class Stub(SectionStub):
@@ -684,7 +684,7 @@ def test_a_section_without_chunks_has_nothing_to_read_and_is_not_unread():
     [sections.SectionRead(complete=False, reason="partial_read"), sections.SectionRead(complete=True)],
     ids=["not_readable", "empty_response"],
 )
-def test_a_section_with_chunks_that_returns_nothing_stays_unread(response: sections.SectionRead):
+def test_a_section_with_chunks_that_returns_nothing_stays_unread(response: sections.SectionRead) -> None:
     """#4138: chunk があるのに読めない章節は、未確認の範囲として残す（案内を消さない）。"""
 
     class Stub(SectionStub):

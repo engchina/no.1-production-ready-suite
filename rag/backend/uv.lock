@@ -2514,6 +2514,7 @@ dev = [
     { name = "pytest-timeout", specifier = ">=2.3" },
     { name = "pytest-xdist", specifier = ">=3.8" },
     { name = "ruff", specifier = ">=0.9" },
+    { name = "types-openpyxl", specifier = "==3.1.5.20261216" },
 ]
 
 [[package]]

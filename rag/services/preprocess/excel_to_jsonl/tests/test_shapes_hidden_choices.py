@@ -183,9 +183,8 @@ def test_text_box_is_read_by_table_layout_as_preamble() -> None:
     worksheet = workbook.worksheets[0]
     worksheet.title = "一覧"
     # 1・2 行目は空け、表は 3 行目から。
-    for index, row in enumerate(
-        (["列A", "列B", "列C"], ["a1", 1, 2], ["a2", 3, 4], ["a3", 5, 6]), start=3
-    ):
+    rows: list[list[str | int]] = [["列A", "列B", "列C"], ["a1", 1, 2], ["a2", 3, 4], ["a3", 5, 6]]
+    for index, row in enumerate(rows, start=3):
         for col, value in enumerate(row, start=1):
             worksheet.cell(row=index, column=col, value=value)
     # A2:C2 の表の説明（to の行のオフセットが 0 なので 3 行目は入れない）。

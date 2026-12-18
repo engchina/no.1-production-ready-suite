@@ -475,7 +475,7 @@ async def test_rate_limit_with_retry_after_pauses_all_calls_and_halves_concurren
     concurrency = [event.concurrency for event in events if event.type == "concurrency"]
     assert concurrency[0] == 2  # 半分にした
     assert concurrency[-1] == 4  # 成功が続いて上限まで戻した
-    assert max(concurrency) <= 4
+    assert all(value is not None and value <= 4 for value in concurrency)
     assert calls_of(service, 0) == 2
 
 
@@ -529,7 +529,8 @@ async def test_status_reports_waiting_reason_during_pause() -> None:
         )
     )
     await vt.run(caller.map(["x"], service))
-    assert seen[0] == ("rate_limited", pytest.approx(10.0))
+    reason, seconds = seen[0]
+    assert reason == "rate_limited" and seconds == pytest.approx(10.0)
     assert caller.status().waiting_reason is None
 
 

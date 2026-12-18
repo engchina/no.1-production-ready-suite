@@ -1036,7 +1036,7 @@ class PrefixedFunctionLabelTest(unittest.TestCase):
     """同じ文書の資料名つき機能ラベルは、それが後方一致する画面名だけのラベルと同じ機能にする (#1102)。"""
 
     @staticmethod
-    def _span(eid, text, path, source="架空管理.pdf", page=5):
+    def _span(eid: str, text: str, path: list[str], source: str = "架空管理.pdf", page: int = 5) -> dict[str, object]:
         return {
             "evidence_id": eid,
             "text": text,

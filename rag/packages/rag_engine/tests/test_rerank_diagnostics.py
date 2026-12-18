@@ -11,7 +11,7 @@ from rag_engine.resources.rerank_diagnostics import bind_rerank_context, current
 from rag_engine.resources.tracing import bind_trace_observer
 
 
-def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch):
+def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
     requests, recorded, private_requests, private_responses = [], [], [], []
     parent_requests, parent_responses = [], []
 

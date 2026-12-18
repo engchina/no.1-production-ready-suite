@@ -26,6 +26,7 @@ def _page_texts(path: Path) -> dict[int, str]:
         path_or_stream=path, format=InputFormat.PDF, backend=ThreadedDoclingParseDocumentBackend
     )
     backend = in_doc._backend
+    assert isinstance(backend, ThreadedDoclingParseDocumentBackend)
     try:
         return {
             page.page_no: "\n".join(cell.text for cell in page.get_text_cells())

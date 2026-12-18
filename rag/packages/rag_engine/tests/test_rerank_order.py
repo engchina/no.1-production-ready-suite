@@ -3,6 +3,8 @@
 from dataclasses import replace
 from typing import TypedDict, Unpack
 
+import pytest
+
 from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerRecord
@@ -49,7 +51,7 @@ def _run(monkeypatch, records, scores, settings, *, stages=None):
     return answering._rerank_records("質問", records, settings, step, enabled=True, candidate_limit=None), step
 
 
-def test_order_follows_rerank_scores_only(monkeypatch):
+def test_order_follows_rerank_scores_only(monkeypatch: pytest.MonkeyPatch) -> None:
     # rerank の順は検索の順の逆。検索の順は混ぜず、点数の順に並ぶ（Top-N で切らない）。
     records = _records(20)
     scores = [round(0.3 + i * 0.03, 2) for i in range(20)]
@@ -63,7 +65,7 @@ def test_order_follows_rerank_scores_only(monkeypatch):
     assert not any(row["stage"] in {"rerank_order", "rerank_slot_order", "rerank_selection"} for row in stages)
 
 
-def test_similar_candidates_are_not_moved_back(monkeypatch):
+def test_similar_candidates_are_not_moved_back(monkeypatch: pytest.MonkeyPatch) -> None:
     """内容の似た候補も rerank の点数の順のまま（MMR は #5443 で削除）。"""
     records = [
         child("d1", 0, "alpha bravo charlie delta", "1.txt", "p1"),
@@ -74,7 +76,7 @@ def test_similar_candidates_are_not_moved_back(monkeypatch):
     assert [r.id for r in ranked] == ["d1", "d2", "u"]
 
 
-def test_fixed_candidates_stay_in_place(monkeypatch):
+def test_fixed_candidates_stay_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(14)
     records[3].metadata[ATTACHMENT_EVIDENCE_KEY] = True
     scores = [round(0.95 - i * 0.03, 2) for i in range(14)]
@@ -83,7 +85,7 @@ def test_fixed_candidates_stay_in_place(monkeypatch):
     assert sorted(r.id for r in ranked) == sorted(r.id for r in records)
 
 
-def test_all_below_threshold_lowers_the_minimum_once(monkeypatch):
+def test_all_below_threshold_lowers_the_minimum_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """資料の候補が 1 件も下限に届かないとき、下限を 0.5 倍にして 1 回だけ判断し直す（#5443）。"""
     records = _records(3)
     stages = []
@@ -95,7 +97,7 @@ def test_all_below_threshold_lowers_the_minimum_once(monkeypatch):
     assert step.fields["関連度スコアの下限"].startswith("0.15")
 
 
-def test_below_the_lowered_minimum_returns_no_evidence(monkeypatch):
+def test_below_the_lowered_minimum_returns_no_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(3)
     stages = []
     ranked, _ = _run(monkeypatch, records, [0.14, 0.12, 0.1], _settings(rerank_min_relevance_score=0.3), stages=stages)
@@ -104,7 +106,7 @@ def test_below_the_lowered_minimum_returns_no_evidence(monkeypatch):
     assert trace["minimum"] == 0.15 and trace["excluded_count"] == 3
 
 
-def test_zero_ratio_does_not_lower_the_minimum(monkeypatch):
+def test_zero_ratio_does_not_lower_the_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(3)
     stages = []
     settings = _settings(rerank_min_relevance_score=0.3, rerank_min_relevance_fallback_ratio=0.0)
@@ -115,13 +117,13 @@ def test_zero_ratio_does_not_lower_the_minimum(monkeypatch):
     assert step.fields["関連度スコアの下限"] == "0.3"
 
 
-def test_partial_pass_keeps_only_candidates_at_or_above_the_minimum(monkeypatch):
+def test_partial_pass_keeps_only_candidates_at_or_above_the_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(3)
     ranked, _ = _run(monkeypatch, records, [0.5, 0.3, 0.1], _settings(rerank_min_relevance_score=0.3))
     assert [r.id for r in ranked] == ["c0", "c1"]
 
 
-def test_attachment_does_not_count_as_a_passing_candidate(monkeypatch):
+def test_attachment_does_not_count_as_a_passing_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
     """添付は下限で外さないが、資料の候補が下限に届いたかの判断には数えない（#5443）。"""
     records = _records(2)
     records[0].metadata[ATTACHMENT_EVIDENCE_KEY] = True
@@ -132,7 +134,7 @@ def test_attachment_does_not_count_as_a_passing_candidate(monkeypatch):
     assert trace["relaxed"] is True
 
 
-def test_rerank_failure_keeps_search_order(monkeypatch):
+def test_rerank_failure_keeps_search_order(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(12)
     stages = []
     monkeypatch.setattr(answering, "_rerank_configured", lambda _: True)
@@ -148,13 +150,13 @@ def test_rerank_failure_keeps_search_order(monkeypatch):
     assert not any(row["stage"] in {"rerank_order", "rerank_threshold"} for row in stages)
 
 
-def test_rerank_disabled_keeps_search_order(monkeypatch):
+def test_rerank_disabled_keeps_search_order(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(12)
     ranked = answering._rerank_records("質問", records, _settings(), Step(), enabled=False, candidate_limit=None)
     assert [r.id for r in ranked] == [r.id for r in records]
 
 
-def test_no_scores_keeps_order_and_does_not_reorder(monkeypatch):
+def test_no_scores_keeps_order_and_does_not_reorder(monkeypatch: pytest.MonkeyPatch) -> None:
     records = _records(12)
     stages = []
     monkeypatch.setattr(answering, "_rerank_configured", lambda _: True)

@@ -7,11 +7,13 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
+
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
 from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.models.llm import RerankTextRank
-from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
+from rag_engine.retrieval.context_builder import ContextBuildRequest, ContextBundle, build_chunk_context_bundle
 from rag_engine.retrieval.expansion_merge import (
     ENTITY_EXPANSION_KEY,
     EXPANSION_EVIDENCE_REASON,
@@ -28,7 +30,7 @@ def _item(name: str, document: str, seq: int) -> SimpleNamespace:
     return SimpleNamespace(name=name, document=document, seq=seq)
 
 
-def _merge(ordered, expansions):
+def _merge(ordered: list[SimpleNamespace], expansions: list[SimpleNamespace]) -> list[str]:
     merged = merge_expansions(
         ordered, expansions, key=lambda item: item.name, document=lambda item: item.document, seq=lambda item: item.seq
     )
@@ -84,7 +86,9 @@ def _marked(record: AnswerRecord, key: str = ENTITY_EXPANSION_KEY) -> AnswerReco
     return record
 
 
-def _bundle(ranked, active, expansions, *, top_k=2, neighbors=0):
+def _bundle(
+    ranked: list[AnswerRecord], active: list[AnswerRecord], expansions: list[AnswerRecord], *, top_k: int = 2, neighbors: int = 0
+) -> ContextBundle:
     return build_chunk_context_bundle(
         ContextBuildRequest(
             question="合成の質問",
@@ -98,7 +102,7 @@ def _bundle(ranked, active, expansions, *, top_k=2, neighbors=0):
     )
 
 
-def _parents(bundle):
+def _parents(bundle: ContextBundle) -> list[str]:
     return [item.record.id for item in bundle.evidence_tree]
 
 
@@ -167,7 +171,7 @@ def test_bundle_reads_neighbors_of_a_flat_expansion_and_marks_covered_neighbors(
     assert ENTITY_EXPANSION_KEY in a2_child.record.metadata
 
 
-def test_answer_context_does_not_rerank_expansions_and_keeps_them_after_threshold_and_top_k(monkeypatch):
+def test_answer_context_does_not_rerank_expansions_and_keeps_them_after_threshold_and_top_k(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [child(f"c{i}", i, f"合成本文 {i}", "C.txt", f"p{i}") for i in range(3)]
     expansion = _marked(child("x1", 1, "拡張の本文", "X.txt", "px1"))
     parents = [*(parent(f"p{i}", i, f"合成本文 {i}", "C.txt") for i in range(3)), parent("px1", 1, "拡張の本文", "X.txt")]
@@ -211,7 +215,7 @@ def test_answer_context_does_not_rerank_expansions_and_keeps_them_after_threshol
     assert calls == ["rerank", ("expand", ["run:c0"], ["run:c0", "run:c1", "run:c2"])]
 
 
-def test_independent_roots_join_the_expansion_anchors_only_for_the_chat_main_search(monkeypatch):
+def test_independent_roots_join_the_expansion_anchors_only_for_the_chat_main_search(monkeypatch: pytest.MonkeyPatch) -> None:
     """独立の経路（Wiki）の起点は、チャットの主の検索の検索拡張の起点に入る（#5839）。
 
     辿った単位は起点にしない。通常検索の起点と重なる起点は足さない。指定の無い検索（RAG 検索・補いの検索）は

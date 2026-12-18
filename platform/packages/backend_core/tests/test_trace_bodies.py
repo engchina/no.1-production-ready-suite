@@ -53,8 +53,9 @@ def test_batch_owner_release_preserves_surviving_record_and_locks_in_body_order(
             super().__init__()
             self.locks: list[str] = []
 
-        def execute(self, sql: str, binds: dict[str, Any]) -> None:
+        def execute(self, sql: str, binds: dict[str, Any] | None = None) -> None:
             if sql.startswith("SELECT BODY_ID FROM PLATFORM_TRACE_BODIES"):
+                assert binds is not None
                 self.locks.append(str(binds["body_id"]))
             super().execute(sql, binds)
 

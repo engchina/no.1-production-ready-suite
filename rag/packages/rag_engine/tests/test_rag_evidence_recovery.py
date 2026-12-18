@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -144,7 +145,7 @@ def test_generic_section_does_not_link_unrelated_screens() -> None:
     assert [r.id for r in bundle.records] == ["p1"]
 
 
-def test_same_image_id_in_different_documents_is_not_deduplicated(tmp_path):
+def test_same_image_id_in_different_documents_is_not_deduplicated(tmp_path: Path) -> None:
     from rag_engine.generation.answering import answer_image_evidence
 
     records = [rec("p1", "parent", 1, "画面", source=source) for source in ("a.pdf", "b.pdf")]

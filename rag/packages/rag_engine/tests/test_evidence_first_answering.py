@@ -1,5 +1,6 @@
 """長い候補末尾・後順位・操作境界・誤採点の回帰条件を検証する。"""
 
+from pathlib import Path
 from typing import Any, TypedDict, Unpack
 
 from rag_engine.generation.answering import AnswerContext, AnswerRecord, answer_image_evidence, merge_evidence
@@ -52,7 +53,7 @@ def test_crag_keeps_earlier_rule_when_rewrite_finds_other_context() -> None:
     assert first.text in result.text and second.text in result.text
 
 
-def test_image_selection_reaches_relevant_operation_after_first_four(tmp_path):
+def test_image_selection_reaches_relevant_operation_after_first_four(tmp_path: Path) -> None:
     records = []
     for i in range(6):
         text = "別帳票の出力例" if i < 5 else "返品理由の直接入力には鉛筆ボタンを使う"

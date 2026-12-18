@@ -28,7 +28,7 @@ def _refs(count: int) -> GuidePlan:
     )
 
 
-def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatch):
+def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.generation import answering as a
     from tests.test_guide_steps import _paged
 
@@ -50,7 +50,7 @@ def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatc
     assert all(row["retained_body_chars"] > 0 and row["scope_coverage"] == "unknown" for row in acquisition["targets"])
 
 
-def test_reused_first_eight_targets_do_not_starve_later_targets(monkeypatch):
+def test_reused_first_eight_targets_do_not_starve_later_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.generation import answering as a
     from tests.test_guide_steps import _paged
 
@@ -69,7 +69,7 @@ def test_reused_first_eight_targets_do_not_starve_later_targets(monkeypatch):
     assert trace["budget"]["used"] == {"guide_required": 4}
 
 
-def test_one_step_with_two_refs_does_not_hide_unprocessed_second_ref(monkeypatch):
+def test_one_step_with_two_refs_does_not_hide_unprocessed_second_ref(monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.generation import answering as a
     from tests.test_guide_steps import _paged
 
@@ -99,7 +99,7 @@ def test_bad_legacy_metadata_does_not_abort_other_candidates() -> None:
     assert target_records(target, [replace(good, metadata=[]), replace(good, metadata=None), good]) == (good,)
 
 
-def test_shared_exact_reference_is_one_attempt_but_never_semantic_completion(monkeypatch):
+def test_shared_exact_reference_is_one_attempt_but_never_semantic_completion(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_guide_steps import _paged
 
     calls = _patch_search(monkeypatch, {"reference": context(_paged("shared", "d0", 1))})
@@ -113,7 +113,7 @@ def test_shared_exact_reference_is_one_attempt_but_never_semantic_completion(mon
     assert row["semantic_support"] == "not_run" and row["scope_coverage"] == "unknown"
 
 
-def test_candidate_missing_from_the_final_context_remains_an_explicit_acquisition_gap(monkeypatch):
+def test_candidate_missing_from_the_final_context_remains_an_explicit_acquisition_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """切った候補が補った後の根拠に無い（原文を読めない等）ときは、取得の欠けとして残す（#5173）。"""
     from rag_engine.generation import answering as a
     from tests.test_guide_steps import _paged, _search
@@ -130,7 +130,7 @@ def test_candidate_missing_from_the_final_context_remains_an_explicit_acquisitio
     assert a._guide_acquisition_notices(trace)
 
 
-def test_empty_search_is_not_evidence_that_reference_has_no_answer(monkeypatch):
+def test_empty_search_is_not_evidence_that_reference_has_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_search(monkeypatch, {})
     _merged, trace, _ = _cover(context(parent("base")), _settings(guide_step_max_queries=0), _refs(1))
     row = trace["required_acquisition"]["targets"][0]
@@ -139,7 +139,7 @@ def test_empty_search_is_not_evidence_that_reference_has_no_answer(monkeypatch):
     assert trace["required_acquisition"]["incomplete_step_ids"] == ["s0"]
 
 
-def test_large_required_body_is_kept_alongside_old_body_for_batched_generation(monkeypatch):
+def test_large_required_body_is_kept_alongside_old_body_for_batched_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     from dataclasses import replace
 
     from rag_engine.generation import answering as a

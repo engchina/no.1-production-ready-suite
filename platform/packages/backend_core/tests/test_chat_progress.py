@@ -16,6 +16,7 @@ from pr_backend_core.chat_progress import (
     UNCHANGED,
     ChatProgressPage,
     ChatProgressRecorder,
+    ChatProgressSpanUpdate,
     ChatProgressStepEvent,
     ChatProgressTerminalEvent,
     chat_progress_cursor,
@@ -529,9 +530,12 @@ def test_record_span_turns_trace_into_progress_events() -> None:
     recorder = ChatProgressRecorder("target-a")
     from pr_backend_core.observability.call_policy import call_content_policy
 
+    def notify(update: ChatProgressSpanUpdate) -> None:
+        recorder.record_span(update)
+
     with (
         call_content_policy(lambda: True),
-        operation_trace("task", operation_id="target-a", listener=recorder.record_span) as summary,
+        operation_trace("task", operation_id="target-a", listener=notify) as summary,
     ):
         with observed_span("stage") as stage:
             stage.set_display(
@@ -564,8 +568,12 @@ def test_complete_cancelled_marks_running_spans_as_cancelled() -> None:
     from pr_backend_core.observability.tracing import observed_span, operation_trace
 
     recorder = ChatProgressRecorder("target-b")
+
+    def notify(update: ChatProgressSpanUpdate) -> None:
+        recorder.record_span(update)
+
     with (
-        operation_trace("task", operation_id="target-b", listener=recorder.record_span),
+        operation_trace("task", operation_id="target-b", listener=notify),
         observed_span("stage", finish_on_exit=False),
     ):
         recorder.complete("cancelled")

@@ -123,7 +123,7 @@ def test_generation_call_sends_no_plan_schema() -> None:
     assert all("request_coverage" not in schema.model_json_schema()["properties"] for schema in generation)
 
 
-def test_recorded_repetitive_output_keeps_one_derived_plan():
+def test_recorded_repetitive_output_keeps_one_derived_plan() -> None:
     """#4586 の録画応答（合成の判定表と区分の規則。要求は Q1 だけ）を、生成の schema で検証し直す。
 
     計画を繰り返した出力も、計画の行を読まないので有効な出力になり、計画は basis から 1 件だけ導く。

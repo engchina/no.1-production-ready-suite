@@ -46,6 +46,7 @@ dev = [
   "mypy>=1.14",
   "bandit>=1.8",
   "pip-audit>=2.9",
+  "types-openpyxl==3.1.5.20261216",
 ]
 
 [build-system]

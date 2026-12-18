@@ -36,7 +36,7 @@ class StepMetricsTests(unittest.TestCase):
         self.assertEqual(by_name["回答生成フロー"]["depth"], 0)
         self.assertEqual(by_name["文書検索"]["depth"], 1)
 
-    def test_nested_metrics_keep_only_kinds_that_grew_in_the_step(self):
+    def test_nested_metrics_keep_only_kinds_that_grew_in_the_step(self) -> None:
         # SQL の種類ごとの回数・秒（#5184）。工程で増えた種類だけを、回数と秒の両方で残す。
         counters = {
             "db_execute_count": 1,
