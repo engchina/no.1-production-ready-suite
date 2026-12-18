@@ -14,13 +14,14 @@ from tests.record_fixtures import child
 
 
 class Step:
-    def __init__(self):
-        self.fields, self.lines = {}, []
+    def __init__(self) -> None:
+        self.fields: dict[str, str] = {}
+        self.lines: list[str] = []
 
-    def field(self, label, value):
+    def field(self, label: str, value: str) -> None:
         self.fields[label] = value
 
-    def add(self, line):
+    def add(self, line: str) -> None:
         self.lines.append(line)
 
 
@@ -30,7 +31,7 @@ def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_att
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.4)
     calls, stages = [], []
 
-    def provider(question, documents, settings, top_n):
+    def provider(question: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         calls.append(question)
         scores = [0.2, 0.3, 0.1, None] if question == "原質問" else [0.8, 0.399, 0.1, None]
         return [RerankTextRank(i, score) for i, score in enumerate(scores)]

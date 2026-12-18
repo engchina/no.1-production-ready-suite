@@ -11,12 +11,12 @@ from rag_engine.retrieval.query_identity import normalized_query_key
 
 
 @pytest.mark.parametrize("variant", ["ABC 設定", "ＡＢＣ　設定", " ABC\t\n設定 "])
-def test_equivalent_query_forms_share_identity(variant):
+def test_equivalent_query_forms_share_identity(variant: str) -> None:
     assert normalized_query_key(variant) == "ABC 設定"
 
 
 @pytest.mark.parametrize("different", ["ABC設定", "abc 設定", "ABC 設定 追加条件", "ABC 変更"])
-def test_distinct_question_boundaries_are_preserved(different):
+def test_distinct_question_boundaries_are_preserved(different: str) -> None:
     assert normalized_query_key(different) != normalized_query_key("ABC 設定")
 
 
@@ -25,7 +25,7 @@ def test_rerank_deduplicates_before_limit_and_preserves_raw_queries_and_scores()
     other = "ABC 設定 追加条件"
     calls = []
 
-    def rank(query, documents, settings, top_n):
+    def rank(query: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         calls.append((query, list(documents), top_n))
         return [RerankTextRank(0, 0.9 if query == original else 0.3), RerankTextRank(1, 0.2 if query == original else 0.95)]
 
@@ -47,7 +47,7 @@ def test_original_and_max_comparison_uses_all_frozen_candidates_without_extra_ca
     rows = []
     contexts = []
 
-    def rank(query, documents, settings, top_n):
+    def rank(query: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         contexts.append(current_rerank_receipt().to_dict())
         return (
             [RerankTextRank(0, 0.9), RerankTextRank(1, 0.2)] if query == "元の質問" else [RerankTextRank(1, 0.95), RerankTextRank(0, 0.3)]

@@ -12,85 +12,85 @@ from rag_engine.parsing.rendering import get_pdf_page_count, pdf_text_lines_in_b
 class _FakeImage:
     size = (200, 100)
 
-    def convert(self, mode):
+    def convert(self, mode: str) -> "_FakeImage":
         if mode != "RGB":
             raise AssertionError(mode)
         return self
 
-    def save(self, path):
+    def save(self, path: str | Path) -> None:
         Path(path).write_bytes(b"png")
 
 
 class _FakeBitmap:
-    def __init__(self):
+    def __init__(self) -> None:
         self.closed = False
 
-    def to_pil(self):
+    def to_pil(self) -> _FakeImage:
         return _FakeImage()
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
 
 class _FakeTextPage:
-    def __init__(self, text="行1\n行2\n行3"):
+    def __init__(self, text: str = "行1\n行2\n行3") -> None:
         self.closed = False
         self.text = text
 
-    def get_text_range(self):
+    def get_text_range(self) -> str:
         return self.text
 
-    def get_text_bounded(self, *, left, bottom, right, top):
+    def get_text_bounded(self, *, left: float, bottom: float, right: float, top: float) -> str:
         if bottom > top:
             raise AssertionError((bottom, top))
         return "行2\n行3の途中"
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
 
 class _FakePage:
-    def __init__(self):
+    def __init__(self) -> None:
         self.closed = False
-        self.bitmap = None
-        self.textpage = None
+        self.bitmap: _FakeBitmap | None = None
+        self.textpage: _FakeTextPage | None = None
 
-    def get_height(self):
+    def get_height(self) -> float:
         return 50.0
 
-    def get_textpage(self):
+    def get_textpage(self) -> _FakeTextPage:
         self.textpage = _FakeTextPage()
         return self.textpage
 
-    def get_size(self):
+    def get_size(self) -> tuple[float, float]:
         return (100.0, 50.0)
 
-    def render(self, *, scale, rotation):
+    def render(self, *, scale: float, rotation: int) -> _FakeBitmap:
         if scale != 2.0 or rotation != 0:
             raise AssertionError((scale, rotation))
         self.bitmap = _FakeBitmap()
         return self.bitmap
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
 
 class _FakeDocument:
-    instances = []
+    instances: list["_FakeDocument"] = []
 
-    def __init__(self, path):
+    def __init__(self, path: str | Path) -> None:
         self.path = path
         self.closed = False
         self.pages = [_FakePage(), _FakePage()]
         self.instances.append(self)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.pages)
 
-    def __getitem__(self, index):
+    def __getitem__(self, index: int) -> _FakePage:
         return self.pages[index]
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
 
@@ -116,6 +116,7 @@ class PdfiumRenderingTests(unittest.TestCase):
         page = document.pages[0]
         self.assertEqual((pages[0].width, pages[0].height), (200, 100))
         self.assertEqual((pages[0].pdf_width, pages[0].pdf_height), (100.0, 50.0))
+        assert page.bitmap is not None
         self.assertTrue(page.bitmap.closed)
         self.assertTrue(page.closed)
         self.assertTrue(document.closed)
@@ -128,6 +129,7 @@ class PdfiumRenderingTests(unittest.TestCase):
         self.assertEqual(lines, ["行2"])
         document = _FakeDocument.instances[-1]
         page = document.pages[1]
+        assert page.textpage is not None
         self.assertTrue(page.textpage.closed)
         self.assertTrue(page.closed)
         self.assertTrue(document.closed)

@@ -12,7 +12,7 @@ from tests.record_fixtures import child as context_child
 from tests.record_fixtures import parent
 
 
-def child(index, *, attachment=False):
+def child(index: int, *, attachment: bool = False) -> AnswerRecord:
     return AnswerRecord(
         id=str(index),
         engine="text",
@@ -30,7 +30,7 @@ def child(index, *, attachment=False):
     )
 
 
-def _scores(monkeypatch, scores):
+def _scores(monkeypatch: pytest.MonkeyPatch, scores: list[float]) -> None:
     """rerank の点数を固定する（候補の位置 → 点数。点数の高い順に返す）。"""
     monkeypatch.setattr(answering, "_rerank_configured", lambda _: True)
     monkeypatch.setattr(
@@ -43,13 +43,13 @@ def _scores(monkeypatch, scores):
 
 
 @pytest.mark.parametrize("mode", ["off", "unconfigured", "failed", "unscored", "success"])
-def test_rerank_does_not_cut_by_count(monkeypatch, mode):
+def test_rerank_does_not_cut_by_count(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     records = [child(i) for i in range(4)]
     settings = SimpleNamespace(rerank_model="test", rerank_min_relevance_score=0)
     monkeypatch.setattr(answering, "_rerank_configured", lambda _: mode != "unconfigured")
     requests = []
 
-    def rank(question, documents, settings, top_n=None):
+    def rank(question: str, documents: list[str], settings: object, top_n: int | None = None) -> list[SimpleNamespace]:
         requests.append(top_n)
         if mode == "failed":
             raise RuntimeError("synthetic failure")

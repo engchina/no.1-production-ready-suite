@@ -6,7 +6,12 @@ from rag_engine.generation.answering import (
 from rag_engine.retrieval.evidence_selection import evidence_spans
 
 
-def record(uid, text="入口を押すと編集画面が開く。保存ボタンで確定する。", source="guide.pdf", metadata=None):
+def record(
+    uid: str,
+    text: str = "入口を押すと編集画面が開く。保存ボタンで確定する。",
+    source: str = "guide.pdf",
+    metadata: dict[str, str] | None = None,
+) -> AnswerRecord:
     return AnswerRecord(
         id="local",
         chunk_id="local",

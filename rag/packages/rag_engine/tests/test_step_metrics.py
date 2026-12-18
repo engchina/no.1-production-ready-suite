@@ -1,13 +1,15 @@
 """工程の記録に、呼び出し側の累積の計測値（DB の SQL の回数など）の差分を足すこと（#1490）を検証する。"""
 
 import unittest
+from collections.abc import Callable
+from typing import Any, Never
 
-from rag_engine.generation.execution_record import _execution_step, _structured_steps, bind_step_metrics
+from rag_engine.generation.execution_record import StepMetrics, _execution_step, _structured_steps, bind_step_metrics
 
 
 class StepMetricsTests(unittest.TestCase):
-    def _run(self, provider, body):
-        steps = []
+    def _run(self, provider: StepMetrics, body: Callable[[], None]) -> list[dict[str, Any]]:
+        steps: list[dict[str, Any]] = []
         token = _structured_steps.set(steps)
         try:
             with bind_step_metrics(provider):
@@ -19,7 +21,7 @@ class StepMetricsTests(unittest.TestCase):
     def test_step_records_delta_of_cumulative_metrics(self) -> None:
         counters = {"db_execute_count": 3, "db_seconds": 0.5}
 
-        def body():
+        def body() -> None:
             with _execution_step("回答生成フロー"):
                 counters["db_execute_count"] += 1
                 with _execution_step("文書検索"):
@@ -43,7 +45,7 @@ class StepMetricsTests(unittest.TestCase):
             "db_by_label": {"native_ready": {"count": 1, "seconds": 0.5}},
         }
 
-        def body():
+        def body() -> None:
             with _execution_step("文書検索"):
                 counters["db_execute_count"] += 3
                 counters["db_by_label"] = {
@@ -54,7 +56,7 @@ class StepMetricsTests(unittest.TestCase):
             with _execution_step("回答生成"):
                 pass
 
-        def provider():
+        def provider() -> dict[str, object]:
             return {"db_execute_count": counters["db_execute_count"], "db_by_label": counters["db_by_label"], "ignored": "text"}
 
         steps = self._run(provider, body)
@@ -70,7 +72,7 @@ class StepMetricsTests(unittest.TestCase):
         self.assertNotIn("db_by_label", by_name["回答生成"])
 
     def test_without_provider_step_has_no_metrics(self) -> None:
-        steps = []
+        steps: list[dict[str, Any]] = []
         token = _structured_steps.set(steps)
         try:
             with _execution_step("文書検索"):
@@ -80,12 +82,12 @@ class StepMetricsTests(unittest.TestCase):
         self.assertEqual(set(steps[0]), {"name", "depth", "status", "elapsed_seconds", "llm_calls"})
 
     def test_failing_provider_does_not_stop_the_step(self) -> None:
-        def broken():
+        def broken() -> Never:
             raise RuntimeError("metrics down")
 
         ran = []
 
-        def body():
+        def body() -> None:
             with _execution_step("文書検索"):
                 ran.append(True)
 

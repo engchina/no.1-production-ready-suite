@@ -23,7 +23,7 @@ def _record(page: int, seq: int, category: str, text: str) -> dict[str, Any]:
     )
 
 
-def _records():
+def _records() -> list[dict[str, Any]]:
     return [
         _record(1, 1, "Section-header", "第1章 範囲 A"),
         _record(1, 2, "Text", "最初の本文。"),

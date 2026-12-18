@@ -54,7 +54,7 @@ def test_actual_picture_producer_saves_answer_and_index_separately(tmp_path: Pat
 
 
 @pytest.mark.parametrize("bad", [None, {}, "{}", '{"version":1}'])
-def test_unknown_or_incomplete_projection_does_not_infer_a_source(bad):
+def test_unknown_or_incomplete_projection_does_not_infer_a_source(bad: object) -> None:
     from rag_parser_core.vision_text import load_vision_text_projection
 
     assert load_vision_text_projection(bad) is None
@@ -242,7 +242,7 @@ def test_unprovable_old_body_is_not_rewritten_by_guessing(change: str) -> None:
 
 
 @pytest.mark.parametrize("bad_marker", [{}, {"version": 99}, {"version": 1, "body_sha256": "wrong"}, {"version": True}, "invalid"])
-def test_present_invalid_chunk_projection_never_falls_back_to_index_text(bad_marker):
+def test_present_invalid_chunk_projection_never_falls_back_to_index_text(bad_marker: object) -> None:
     from rag_engine.generation.answer_records import _chunk_answer_record
 
     project = pictures.vision_text_projection(description())
@@ -282,7 +282,7 @@ def test_mixed_valid_and_unrecorded_visuals_do_not_certify_whole_parent() -> Non
 
 
 @pytest.mark.parametrize("value", ["{}", "invalid", '{"version":99}'])
-def test_present_invalid_record_projection_stops_before_creating_citable_body(value):
+def test_present_invalid_record_projection_stops_before_creating_citable_body(value: str) -> None:
     invalid = record("Picture", "未知の画像本文", raw={"vision_text_projection": value})
     with pytest.raises(ValueError, match="投影"):
         chunks_for([invalid])
@@ -299,7 +299,7 @@ def test_native_record_does_not_gain_generated_origin_from_arbitrary_raw_project
     assert _record_text_for_chunk(native, for_retrieval=True) == native["text"]
 
 
-def _picture_with_visual_text(tmp_path):
+def _picture_with_visual_text(tmp_path: Path) -> tuple[LayoutRecord, LayoutRecord, PageImage]:
     """本文が空で、同じ bbox の画像内 OCR に操作の語がある Picture（解析の直後の形）。"""
     path = tmp_path / "page.png"
     Image.new("RGB", (100, 100), "white").save(path)
@@ -373,7 +373,7 @@ def test_invalid_projection_error_is_safe_for_the_job_message() -> None:
     assert getattr(caught.value, "safe_for_user", False) is True
 
 
-def _picture_and_body(tmp_path):
+def _picture_and_body(tmp_path: Path) -> tuple[LayoutRecord, LayoutRecord, PageImage]:
     """本文の段落と、本文の空の Picture 1 件の合成の頁（VLM の前の形）。"""
     path = tmp_path / "page.png"
     Image.new("RGB", (100, 100), "white").save(path)
@@ -384,7 +384,7 @@ def _picture_and_body(tmp_path):
     return body, picture, PageImage(1, 100, 100, 100, 100, str(path))
 
 
-def _describe_without_answer_field(records, page, run_dir):
+def _describe_without_answer_field(records: list[LayoutRecord], page: PageImage, run_dir: Path) -> pictures.VisionDescriptionStats:
     """回答本文の field を持たない VLM の応答（検索語だけ）を返す決定論のスタブで読む。"""
     with patch.object(pictures, "describe_picture", return_value={"search_keywords": ["索引専用甲"]}):
         return pictures.describe_docling_pictures(

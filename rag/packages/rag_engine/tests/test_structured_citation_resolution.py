@@ -7,14 +7,14 @@ from rag_engine.generation.full_answer_wire import canonical_full_answer
 from rag_engine.models.llm import GroundedCitation, GroundedItem
 
 
-def selected_answer_payload(ids, **_unused):
+def selected_answer_payload(ids: list[str], **_unused: object) -> dict[str, str]:
     return {"answer_body": "合成の説明" + "".join(f"[{name}]" for name in ids), "response_kind": "answered", "confidence": "high"}
 
 
 SOURCE = "合成の設定画面を開きます。\n合成の内容を入力して保存します。"
 
 
-def span(identity="source-a", *, text=SOURCE):
+def span(identity: str = "source-a", *, text: str = SOURCE) -> dict[str, object]:
     return {
         "evidence_id": identity,
         "label": "E1",
@@ -25,7 +25,7 @@ def span(identity="source-a", *, text=SOURCE):
     }
 
 
-def proposal(identity, *, quote="", lines=""):
+def proposal(identity: str, *, quote: str = "", lines: str = "") -> GroundedItem:
     return GroundedItem(kind="rule", text="合成の説明です。", citations=[GroundedCitation(evidence_id=identity, quote=quote, lines=lines)])
 
 
@@ -60,7 +60,7 @@ def test_discontinuous_units_are_extracted_separately_without_the_gap() -> None:
 
 
 @pytest.mark.parametrize("selected", [0, 1])
-def test_real_generation_schema_selects_one_of_identical_sources_by_unit_id(selected):
+def test_real_generation_schema_selects_one_of_identical_sources_by_unit_id(selected: int) -> None:
     evidence = [span("source-a"), {**span("source-b"), "label": "E2"}]
     grounded.format_functions(evidence)
     catalog = grounded.generation_unit_catalog(evidence)
