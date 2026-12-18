@@ -307,9 +307,9 @@ def save_chunk_run_embeddings(
             ]
             image_skipped_count = len(image_candidates) - len(missing_image_candidates)
             skipped_count += image_skipped_count
-            for batch in _batches(missing_image_candidates, max(1, int(settings.embedding_batch_size or 1))):
+            for image_batch in _batches(missing_image_candidates, max(1, int(settings.embedding_batch_size or 1))):
                 saved_images, batch_errors = _embed_isolating_failures(
-                    batch,
+                    image_batch,
                     lambda items: image_embedder(
                         [candidate.image_path for candidate in items],
                         settings,
@@ -2359,9 +2359,9 @@ def _combine_hybrid_scores(
                 score.text_score = text_score if score.text_score is None else max(score.text_score, text_score)
             add_channel(score, channel=channel, rank=rank, channel_score=text_score)
 
-    for channel_index, (channel, weight, ranking) in enumerate(profile_rankings):
+    for channel_index, (channel, profile_weight, ranking) in enumerate(profile_rankings):
         channel_name = str(channel or f"profile:{channel_index + 1}")
-        channel_weight = max(0.0, float(weight or 0.0))
+        channel_weight = max(0.0, float(profile_weight or 0.0))
         for rank, (chunk_uid, profile_score) in enumerate(ranking, start=1):
             score = ensure(chunk_uid, 1_000 + channel_index)
             if fusion_scores is None:
@@ -2637,7 +2637,7 @@ def _business_metadata_values(metadata: dict[str, Any]) -> set[str]:
     return values
 
 
-def _metadata_filter_sql(alias: str, metadata_filter: RetrievalMetadataFilter | None) -> tuple[str, dict[str, str]]:
+def _metadata_filter_sql(alias: str, metadata_filter: RetrievalMetadataFilter | None) -> tuple[str, dict[str, str | int]]:
     """質問が明示した条件（ファイル名・ページ）だけを SQL の WHERE にし、候補数制限より前に適用する。
 
     業務語（`metadata_terms`）は WHERE に入れない。照合先の `retrieval_profile.business_domains / document_kinds` は
@@ -2648,7 +2648,7 @@ def _metadata_filter_sql(alias: str, metadata_filter: RetrievalMetadataFilter | 
         return "", {}
 
     groups: list[str] = []
-    binds: dict[str, str] = {}
+    binds: dict[str, str | int] = {}
     source_file_terms = _dedupe_filter_terms(metadata_filter.source_file_terms)
     page_numbers = _dedupe_page_numbers(metadata_filter.page_numbers)
 

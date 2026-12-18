@@ -24,6 +24,7 @@ from rag_engine.chunking.records import (
     _bbox_horizontal_overlap,
     _bbox_intersects,
     _bbox_tuple,
+    _copy_metadata,
     _form_field_payload,
     _formula_payload,
     _list_level,
@@ -153,7 +154,7 @@ def _annotate_layout_records(records: Sequence[dict[str, Any]]) -> list[dict[str
     annotated: list[dict[str, Any]] = []
     for record in records:
         copied = dict(record)
-        copied["raw"] = dict(copied.get("raw") if isinstance(copied.get("raw"), dict) else {})
+        copied["raw"] = _copy_metadata(copied.get("raw"))
         annotated.append(copied)
 
     _annotate_list_records(annotated)

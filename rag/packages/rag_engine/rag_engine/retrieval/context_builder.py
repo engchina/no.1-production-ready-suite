@@ -859,7 +859,7 @@ def _context_bundle_from_parent_evidence(
         records=records,
         text=text,
         evidence=evidence,
-        evidence_tree=evidence_tree,
+        evidence_tree=tuple(evidence_tree),
         excluded_evidence=excluded,
     )
 

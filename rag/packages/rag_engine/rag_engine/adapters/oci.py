@@ -625,7 +625,7 @@ def _response_wire_request(request: dict[str, Any]) -> dict[str, Any]:
     """
     from openai.lib._parsing._responses import type_to_text_format_param
 
-    text_format = dict(type_to_text_format_param(request["text_format"]))
+    text_format: dict[str, Any] = dict(type_to_text_format_param(request["text_format"]))
     messages = list(request["input"])
     system_index = next(
         (index for index, message in enumerate(messages) if message.get("role") == "system" and isinstance(message.get("content"), str)),
@@ -2071,7 +2071,7 @@ def rerank_text_with_scores(
 
 
 def embed_texts(
-    texts: list[str],
+    texts: Sequence[str],
     settings: Settings,
     *,
     input_type: str = EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,

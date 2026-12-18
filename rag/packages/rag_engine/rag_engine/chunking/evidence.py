@@ -12,6 +12,7 @@ from rag_engine.chunking.constants import FORM_VISUAL_RAW_TYPES, _bool_value, _i
 from rag_engine.chunking.records import (
     _bbox_contains,
     _bbox_tuple,
+    _copy_metadata,
     _image_evidence_embedding_modality,
     _record_text_for_chunk,
     _vision_projection_status,
@@ -128,7 +129,7 @@ def _image_evidence(
                 "vision_model": str(ref.get("vision_model") or ""),
                 "vision_error": str(ref.get("vision_error") or ""),
                 "visual_kind": str(ref.get("visual_kind") or ref.get("picture_kind") or ref.get("visual_artifact_type") or ""),
-                "visual_structure": (dict(ref.get("visual_structure")) if isinstance(ref.get("visual_structure"), dict) else {}),
+                "visual_structure": _copy_metadata(ref.get("visual_structure")),
                 "visual_role": visual_role_from_ref(ref),
                 "embedding_modality": _image_evidence_embedding_modality(ref),
             }
@@ -213,7 +214,7 @@ def _table_image_evidence(
                         or raw.get("visual_artifact_type")
                         or ("table" if table_id else "")
                     ),
-                    "visual_structure": (dict(raw.get("visual_structure")) if isinstance(raw.get("visual_structure"), dict) else {}),
+                    "visual_structure": _copy_metadata(raw.get("visual_structure")),
                     "visual_role": visual_role_from_ref(raw),
                     "relationship": str(raw.get("relationship") or "contained_in_table"),
                     "table_id": table_id,

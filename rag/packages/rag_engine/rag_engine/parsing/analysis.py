@@ -212,7 +212,7 @@ def analyze_pdf(
                 )
                 continue
             persist_semantic_visual_crops(engine_records, pages, run_dir=run_dir)
-            if selected == ["docling"] and checkpoint is None:
+            if identity is not None and checkpoint is None:
                 save_base_checkpoint(
                     run_dir / "base_checkpoint.json",
                     identity=identity,

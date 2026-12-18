@@ -472,7 +472,7 @@ def chunk_payload(result: ChunkingResult) -> dict[str, Any]:
 
 def _chunk_contracts() -> dict[str, Any]:
     """run 全体で共有する保存・検索契約を返します。"""
-    contracts = {
+    contracts: dict[str, int | str] = {
         "chunk_metadata_schema_version": CHUNK_METADATA_SCHEMA_VERSION,
         "search_text_schema_version": SEARCH_TEXT_SCHEMA_VERSION,
     }

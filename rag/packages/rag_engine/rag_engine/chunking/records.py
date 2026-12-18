@@ -28,6 +28,11 @@ from rag_engine.parsing.picture_text import format_docling_picture_ocr_text, is_
 from rag_engine.parsing.table_structure import parse_html_table_structure
 
 
+def _copy_metadata(value: object) -> dict[str, Any]:
+    """辞書なら浅いコピーを返し、欠落や型違いなら空の辞書を返す。"""
+    return dict(value) if isinstance(value, dict) else {}
+
+
 def _record_can_supply_image_evidence(record: dict[str, Any], visual_role: Any | None = None) -> bool:
     if str(record.get("category") or "") != "Picture":
         return False

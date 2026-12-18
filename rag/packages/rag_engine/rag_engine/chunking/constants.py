@@ -10,7 +10,7 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from rag_parser_core.language import current_pack
 from rag_parser_core.language.markers import marker_patterns
@@ -22,8 +22,8 @@ CHUNK_SCHEMA_VERSION = 3
 CHUNK_STRATEGY = "small_to_big_parent_child"
 CHUNKS_DIRECTORY = "chunks"
 LATEST_CHUNKS_FILE = "latest.json"
-CHILD_CHUNK_LEVEL = "child"
-PARENT_CHUNK_LEVEL = "parent"
+CHILD_CHUNK_LEVEL: Final = "child"
+PARENT_CHUNK_LEVEL: Final = "parent"
 
 # 親は番号付き機能見出しの単位をまたがない（#660）。1 機能は画面キャプチャの Vision 説明（1 枚 1,000〜3,000 字）を
 # 含むため、親 6,000 字・3 ページ・12 child で「1 機能 = 1 親」に近づける (#665)。

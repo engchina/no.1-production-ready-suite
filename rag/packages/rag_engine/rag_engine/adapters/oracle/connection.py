@@ -59,6 +59,7 @@ def load_adb_settings(
     """接続設定を読み込み、TCP Easy Connect 以外は OCID と Wallet を必須とします。"""
     env_file = Path(env_path).expanduser()
     base_dir = env_file.resolve().parent
+    env: Mapping[str, str]
     if environ is None:
         load_dotenv(env_file)
         env = os.environ
