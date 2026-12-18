@@ -18,6 +18,7 @@ from rag_parser_core.sheet_records import (
     SheetRecordsDocument,
     sheet_records_extraction,
 )
+from rag_parser_core.source import SourceProfile
 from rag_parser_core.structured_records import (
     STRUCTURED_RECORDS_CONTENT_TYPE,
     SheetLine,
@@ -669,7 +670,9 @@ def _xls_text(ctype: int, value: Any, number_format: str = "General") -> str:
         xf_list=[SimpleNamespace(format_key=1)],
         format_map={1: SimpleNamespace(format_str=number_format)},
     )
-    return reader._xls_cell_text(book, sheet, 0, 0, _XLRD)
+    text = reader._xls_cell_text(book, sheet, 0, 0, _XLRD)
+    assert isinstance(text, str)
+    return text
 
 
 def test_xls_dates_booleans_numbers_and_errors() -> None:
@@ -687,7 +690,8 @@ def test_xls_round_trip_when_xlwt_is_available() -> None:
     xlwt = pytest.importorskip("xlwt")  # .xls 書き込みで往復検証(無ければ skip)
     workbook = xlwt.Workbook()
     worksheet = workbook.add_sheet("Sheet1")
-    for r, row in enumerate([["name", "score"], ["Carol", 99]]):
+    rows: list[list[str | int]] = [["name", "score"], ["Carol", 99]]
+    for r, row in enumerate(rows):
         for c, value in enumerate(row):
             worksheet.write(r, c, value)
     buffer = io.BytesIO()
@@ -799,11 +803,12 @@ def test_macro_enabled_workbook_is_read_without_macros() -> None:
         data,
         "application/vnd.ms-excel.sheet.macroEnabled.12",
         "excel_to_jsonl",
-        SimpleNamespace(extension=".xlsm"),  # type: ignore[arg-type]
+        SourceProfile.model_construct(extension=".xlsm"),
     )
     assert outcome.converted is True
     assert outcome.derived_content_type == STRUCTURED_RECORDS_CONTENT_TYPE
-    assert b"synthetic-macro" not in (outcome.derived_bytes or b"")
+    assert outcome.derived_bytes is not None
+    assert b"synthetic-macro" not in outcome.derived_bytes
     loaded = _loaded(outcome.derived_bytes)
     assert loaded["sheets"][0]["blocks"][0]["values"] == {"名前": "行 A", "値": "1"}
 
@@ -855,10 +860,11 @@ def test_excel_template_is_read_without_macros(
         data,
         content_type,
         "excel_to_jsonl",
-        SimpleNamespace(extension=extension),  # type: ignore[arg-type]
+        SourceProfile.model_construct(extension=extension),
     )
     assert outcome.converted is True
-    assert b"synthetic-macro" not in (outcome.derived_bytes or b"")
+    assert outcome.derived_bytes is not None
+    assert b"synthetic-macro" not in outcome.derived_bytes
     loaded = _loaded(outcome.derived_bytes)
     assert loaded["sheets"][0]["blocks"][0]["values"] == {"名前": "行 A", "値": "1"}
 

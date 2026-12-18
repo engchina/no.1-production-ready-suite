@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import huggingface_hub
@@ -30,7 +30,7 @@ def downloads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[
     """空のモデルのキャッシュで、要求の時の取得の呼び出しを記録する。"""
     calls: list[str] = []
 
-    def forbidden(name: str):
+    def forbidden(name: str) -> Callable[..., None]:
         def record(*_args: object, **_kwargs: object) -> None:
             calls.append(name)
             raise AssertionError(f"解析の要求の時にモデルを取得しようとした: {name}")
@@ -67,14 +67,16 @@ def _pdf() -> bytes:
     return buffer.getvalue()
 
 
-def _parse(client: TestClient) -> dict:
+def _parse(client: TestClient) -> dict[str, object]:
     response = client.post(
         "/parse",
         files={"file": ("synthetic.pdf", _pdf(), "application/pdf")},
         data={"content_type": "application/pdf"},
     )
     assert response.status_code == 200
-    return response.json()
+    payload = response.json()
+    assert isinstance(payload, dict)
+    return payload
 
 
 def test_parse_without_deployed_models_fails_without_downloading(downloads: list[str]) -> None:
@@ -82,7 +84,9 @@ def test_parse_without_deployed_models_fails_without_downloading(downloads: list
 
     assert downloads == []
     assert payload["extraction"] is None
-    assert any(REDEPLOY in warning for warning in payload["warnings"]), payload["warnings"]
+    warnings = payload["warnings"]
+    assert isinstance(warnings, list)
+    assert any(REDEPLOY in warning for warning in warnings), warnings
 
 
 def test_parse_with_corrupt_models_fails_without_repairing(downloads: list[str]) -> None:
@@ -94,7 +98,9 @@ def test_parse_with_corrupt_models_fails_without_repairing(downloads: list[str])
 
     assert downloads == []
     assert payload["extraction"] is None
-    assert any(REDEPLOY in warning for warning in payload["warnings"]), payload["warnings"]
+    warnings = payload["warnings"]
+    assert isinstance(warnings, list)
+    assert any(REDEPLOY in warning for warning in warnings), warnings
     assert (models / "synthetic--layout-model/model.safetensors").read_bytes() == b"incomplete"
 
 

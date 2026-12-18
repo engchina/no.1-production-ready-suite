@@ -61,13 +61,22 @@ def test_layout_records_map_to_elements_tables_assets_and_layout_artifact() -> N
     assert body.metadata["bbox_unit"] == "absolute"
     assert extraction.pages[0].width == 1000.0
     assert extraction.tables[0].element_id == "docling-p1-4"
-    assert extraction.tables[0].metadata["html"].startswith("<table>")
+    html = extraction.tables[0].metadata["html"]
+    assert isinstance(html, str)
+    assert html.startswith("<table>")
     assert extraction.assets[0].summary == "登録ボタンの画面"
     assert extraction.elements[4].metadata["vision_retrieval_text"] == "登録ボタンの画面"
     layout = extraction.parser_artifacts[LAYOUT_ARTIFACT]
     assert isinstance(layout, dict)
-    assert [record["id"] for record in layout["records"]] == [r.id for r in records]
-    assert "image_path" not in layout["pages"][0]
+    layout_records = layout["records"]
+    assert isinstance(layout_records, list)
+    for record, expected in zip(layout_records, records, strict=True):
+        assert isinstance(record, dict)
+        assert record["id"] == expected.id
+    pages = layout["pages"]
+    assert isinstance(pages, list)
+    assert isinstance(pages[0], dict)
+    assert "image_path" not in pages[0]
 
 
 def _grid_cell(row: int, col: int, text: str, **extra: object) -> dict[str, object]:
