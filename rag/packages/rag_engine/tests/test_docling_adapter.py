@@ -5,6 +5,7 @@ import os
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from typing import TypedDict, Unpack
 from unittest.mock import patch
 
 from rag_engine.adapters.parsers.base import AnalysisContext
@@ -22,9 +23,16 @@ from rag_engine.config import get_settings
 from rag_engine.models.layout import PageImage
 
 
+class _CellOptions(TypedDict, total=False):
+    column_header: bool
+    row_header: bool
+    row_span: int
+    col_span: int
+
+
 class DoclingAdapterTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("docling"), "docling 未導入")
-    def test_builds_cpu_converter(self):
+    def test_builds_cpu_converter(self) -> None:
         settings = replace(get_settings(), docling_device="cpu", docling_num_threads=2)
 
         with patch("rag_engine.adapters.parsers.docling_adapter.require_docling_models", return_value=None):
@@ -394,11 +402,11 @@ class DoclingAdapterTests(unittest.TestCase):
             ],
         )
 
-    def test_table_cell_text_moved_to_the_neighbor_row_is_repaired_before_building_html(self):
+    def test_table_cell_text_moved_to_the_neighbor_row_is_repaired_before_building_html(self) -> None:
         """隣の行へ入ったセルの文字は text layer で戻し、HTML を作り直して修正を raw に記録する (#597)。"""
         from unittest.mock import patch
 
-        def cell(row, col, text, **extra):
+        def cell(row: int, col: int, text: str, **extra: Unpack[_CellOptions]) -> dict[str, object]:
             return {**_cell(row, col, text, **extra), "bbox": {}}
 
         cells = [
@@ -636,10 +644,10 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual([record.raw_type for record in records], ["picture", "picture_ocr_text"])
         self.assertIn("図内の箇条書き", records[1].text)
 
-    def test_one_page_table_keeps_cell_regions_and_grid_cells(self):
+    def test_one_page_table_keeps_cell_regions_and_grid_cells(self) -> None:
         """1 頁の表はセルの領域を record と同じ画像の座標で残し、格子のセル（結合は左上）にできる (#3429)。"""
 
-        def cell(row, col, text, box, **extra):
+        def cell(row: int, col: int, text: str, box: list[float], **extra: Unpack[_CellOptions]) -> dict[str, object]:
             left, top, right, bottom = box
             return {**_cell(row, col, text, **extra), "bbox": {"l": left, "t": top, "r": right, "b": bottom, "coord_origin": "TOPLEFT"}}
 
@@ -756,7 +764,7 @@ def _cell(
     col_span: int = 1,
     column_header: bool = False,
     row_header: bool = False,
-) -> dict:
+) -> dict[str, object]:
     return {
         "start_row_offset_idx": row,
         "end_row_offset_idx": row + row_span,

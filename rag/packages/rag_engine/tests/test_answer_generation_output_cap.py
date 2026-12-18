@@ -100,7 +100,7 @@ def test_effective_request_budget_is_the_minimum(monkeypatch, cap, capacity, exp
     assert client.budgets == [expected]
 
 
-def test_incomplete_at_stage_cap_fails_without_widening(monkeypatch):
+def test_incomplete_at_stage_cap_fails_without_widening(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _Client([_incomplete(), _completed()])
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
     monkeypatch.setattr(oci.time, "sleep", lambda _: None)

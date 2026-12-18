@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -11,7 +12,7 @@ from rag_engine.config import get_settings
 from rag_engine.evaluation.chunk_eval import audit_variants, evaluate_cohere_variants, evidence_metrics, load_token_counter, main
 
 
-def payload():
+def payload() -> dict[str, Any]:
     return {
         "run_id": "abcdef",
         "pdf_name": "manual.pdf",

@@ -410,7 +410,7 @@ def test_main_evidence_overlap_covers_same_chunk_parent_neighbors_and_section() 
     }
 
 
-def test_main_evidence_overlap_matches_page_scoped_candidates_by_chunk():
+def test_main_evidence_overlap_matches_page_scoped_candidates_by_chunk() -> None:
     """頁の範囲を絞った検索（業務ガイドの手順の参照）の候補も、同じ chunk・前後の文脈なら除く（#5197）。
 
     合わせ込みは頁の範囲を除いた key（``chunk_identity_key``）で同じ chunk を判定し印だけにするため、除く判定も同じ key で
@@ -432,7 +432,7 @@ def test_main_evidence_overlap_matches_page_scoped_candidates_by_chunk():
     assert codes == {"C2": OVERLAP_SAME_CHUNK, "C1": OVERLAP_NEIGHBOR, "B3": ""}
 
 
-def test_main_evidence_overlap_without_section_map_reads_no_outline_for_other_documents():
+def test_main_evidence_overlap_without_section_map_reads_no_outline_for_other_documents() -> None:
     """章節で補う起点が無ければ、候補の章節の対応を読まない（#5175）。"""
     chunks = {**_flat("C", 3), **_flat("D", 2)}
     records = {uid: _stored_chunk_answer_record(chunk) for uid, chunk in chunks.items()}
@@ -459,7 +459,7 @@ def _expanded_three_documents() -> tuple[dict[str, StoredChunk], AnswerContext]:
     return chunks, _expand(stub, context)
 
 
-def test_context_references_start_from_section_and_context_read_chunks():
+def test_context_references_start_from_section_and_context_read_chunks() -> None:
     """章節の拡張・親の読取で文脈に入った chunk を由来つきで起点に渡し、参照先を最後に足す（#5315）。"""
     _chunks, context = _expanded_three_documents()
     calls: list[dict[str, Any]] = []

@@ -34,7 +34,7 @@ def _run(targets, *, retrieve=None, maximum=8, usage=None, deadline=10, clock=la
     return results, trace, budget, used
 
 
-def test_same_query_different_request_ids_reuses_result_and_budget():
+def test_same_query_different_request_ids_reuses_result_and_budget() -> None:
     calls = []
 
     def retrieve(query, top_k):
@@ -61,7 +61,7 @@ def test_shared_budget_and_previously_searched_query_remain_visible() -> None:
     assert used.searched_queries == ["既検索", "新検索"]
 
 
-def test_failures_empty_results_and_deadline_are_distinct():
+def test_failures_empty_results_and_deadline_are_distinct() -> None:
     times = iter([0, 0, 0, 11, 11, 11])
 
     def retrieve(query, top_k):
@@ -78,7 +78,7 @@ def test_failures_empty_results_and_deadline_are_distinct():
     assert "秘密" not in str(trace)
 
 
-def test_protected_overflow_does_not_silently_recombine_conditions():
+def test_protected_overflow_does_not_silently_recombine_conditions() -> None:
     def tokenize(text):
         return replace(_tokens(text), omitted_protected_tokens=("ID-999",))
 
@@ -97,7 +97,7 @@ def test_no_overflow_does_not_run_extra_search() -> None:
     assert budget.remaining == 8
 
 
-def test_original_request_and_shared_preamble_are_used_without_model():
+def test_original_request_and_shared_preamble_are_used_without_model() -> None:
     question = "対象は ID-123、版は v2.3 です。\n(1) 接続の手順を教えてください。\n(2) 設定の確認方法を教えてください。"
     queries = []
 
@@ -123,7 +123,7 @@ def _uid(name):
     return SimpleNamespace(chunk_uid=f"run:{name}")
 
 
-def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit():
+def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit() -> None:
     """要求ごとの検索の top_k は、足す根拠の上限を要求の数で割った件数（切り上げ）と残りの小さい方（#5173）。"""
     cuts = []
 
@@ -150,7 +150,7 @@ def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit():
     assert usage.chunks == 4 and len(results) == 2
 
 
-def test_candidates_already_in_the_main_evidence_do_not_use_the_chunk_limit():
+def test_candidates_already_in_the_main_evidence_do_not_use_the_chunk_limit() -> None:
     """主の検索の根拠にある候補は新しい根拠に数えない（合わせるときは印だけ。#5173）。"""
 
     def retrieve(query, top_k):

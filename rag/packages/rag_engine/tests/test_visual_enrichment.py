@@ -41,7 +41,7 @@ def _record(id: str, category: str, seq: int, bbox: list[float], text: str = "",
     )
 
 
-def test_mixed_footer_retains_title_and_does_not_inherit_next_section(tmp_path):
+def test_mixed_footer_retains_title_and_does_not_inherit_next_section(tmp_path: Path) -> None:
     page = _page(tmp_path)
     title = _record("title", "Section-header", 1, [10, 10, 400, 40], "B-1 締め年月の更新")
     picture = _record("picture", "Picture", 2, [20, 100, 700, 230])
@@ -82,7 +82,7 @@ def test_mixed_footer_retains_title_and_does_not_inherit_next_section(tmp_path):
     assert picture.raw["vision_status"] == "succeeded"
 
 
-def test_matched_rows_follow_original_order_and_survive_separate_chunks(tmp_path):
+def test_matched_rows_follow_original_order_and_survive_separate_chunks(tmp_path: Path) -> None:
     page = _page(tmp_path)
     descriptions = [
         "最初の操作を取り消す場合は担当者まで連絡してください。" + "説明" * 80,
@@ -126,7 +126,7 @@ def test_matched_rows_follow_original_order_and_survive_separate_chunks(tmp_path
         assert f"row-{index + 2}" in evidence[0]["image_id"]
 
 
-def test_ambiguous_table_rows_are_not_assigned_by_position(tmp_path):
+def test_ambiguous_table_rows_are_not_assigned_by_position(tmp_path: Path) -> None:
     page = _page(tmp_path)
     text = "同じ操作説明が繰り返されています。"
     table = _record(
@@ -139,7 +139,7 @@ def test_ambiguous_table_rows_are_not_assigned_by_position(tmp_path):
     assert "table_row_image_evidence" not in table.raw
 
 
-def test_failed_or_excluded_picture_does_not_hide_table_gap(tmp_path):
+def test_failed_or_excluded_picture_does_not_hide_table_gap(tmp_path: Path) -> None:
     path = tmp_path / "manual.pdf"
     jpg = tmp_path / "dialog.jpg"
     Image.new("RGB", (100, 60), "gray").save(jpg)
@@ -162,7 +162,7 @@ def test_failed_or_excluded_picture_does_not_hide_table_gap(tmp_path):
     assert missing_table_image_regions([table, picture], pages, path) == {}
 
 
-def test_vector_diagram_fallback_ignores_thin_table_rules(tmp_path):
+def test_vector_diagram_fallback_ignores_thin_table_rules(tmp_path: Path) -> None:
     path = tmp_path / "vectors.pdf"
     with pdfium.PdfDocument.new() as doc:
         page = doc.new_page(200, 300)
@@ -186,7 +186,7 @@ def test_vector_diagram_fallback_ignores_thin_table_rules(tmp_path):
     assert "plain" not in regions
 
 
-def test_restored_table_rebuilds_row_images_at_new_dpi(tmp_path):
+def test_restored_table_rebuilds_row_images_at_new_dpi(tmp_path: Path) -> None:
     from rag_engine.parsing.parse_inputs import file_sha256, load_parse_inputs, save_parse_input
     from rag_engine.parsing.visual_artifacts import persist_semantic_visual_crops
 
@@ -233,7 +233,7 @@ def test_restored_table_rebuilds_row_images_at_new_dpi(tmp_path):
         assert crop.size == (90, 65)
 
 
-def test_image_columns_keep_left_middle_and_right_positions_and_caption(tmp_path):
+def test_image_columns_keep_left_middle_and_right_positions_and_caption(tmp_path: Path) -> None:
     from rag_engine.parsing.table_structure import parse_html_table_structure
 
     left, right = "対象となる申込区分です。", "登録完了後の詳細な操作説明です。"
@@ -262,7 +262,7 @@ def test_image_columns_keep_left_middle_and_right_positions_and_caption(tmp_path
         assert all("年度別割引基準2026" in c.text for c in chunks)
 
 
-def test_conflicting_column_positions_do_not_produce_false_restoration(tmp_path):
+def test_conflicting_column_positions_do_not_produce_false_restoration(tmp_path: Path) -> None:
     texts = ["最初の行の取り消し操作について説明します。", "次の行では登録情報の照会を実行します。"]
     table = _record(
         "table",
@@ -276,7 +276,7 @@ def test_conflicting_column_positions_do_not_produce_false_restoration(tmp_path)
     assert "table_enhanced_html" not in table.raw
 
 
-def test_merged_cells_preserve_original_structure_without_guessing(tmp_path):
+def test_merged_cells_preserve_original_structure_without_guessing(tmp_path: Path) -> None:
     text = "複数列にまたがる説明はそのまま保持してください。"
     html = f'<table><caption>結合表</caption><tr><th colspan="2">説明</th></tr><tr><td colspan="2">{text}</td></tr></table>'
     table = _record("table", "Table", 1, [0, 0, 900, 900], html)
@@ -286,7 +286,7 @@ def test_merged_cells_preserve_original_structure_without_guessing(tmp_path):
     assert "table_enhanced_html" not in table.raw
 
 
-def test_context_crop_is_the_whole_page_with_the_target_outlined(tmp_path):
+def test_context_crop_is_the_whole_page_with_the_target_outlined(tmp_path: Path) -> None:
     # 周辺文脈画像は対象図を含むページ全体 (#638)。隣接 record の窓や節見出しで切らない。
     from rag_engine.parsing.picture_descriptions import VISION_TARGET_OUTLINE, _save_context_crop
 
@@ -306,7 +306,7 @@ def test_context_crop_is_the_whole_page_with_the_target_outlined(tmp_path):
         assert saved.getpixel((200, 200)) == (255, 255, 255)
 
 
-def test_context_records_for_the_prompt_still_exclude_the_earlier_section(tmp_path):
+def test_context_records_for_the_prompt_still_exclude_the_earlier_section(tmp_path: Path) -> None:
     # 画像はページ全体でも、prompt に渡す周辺 record の選び方は変えない。
     from rag_engine.parsing.picture_descriptions import _save_context_crop
 
@@ -323,7 +323,7 @@ def test_context_records_for_the_prompt_still_exclude_the_earlier_section(tmp_pa
     assert not refs["previous"]["partially_visible"]
 
 
-def test_pdf_geometry_corrects_reversed_vision_image_column(tmp_path):
+def test_pdf_geometry_corrects_reversed_vision_image_column(tmp_path: Path) -> None:
     from rag_engine.parsing.table_structure import parse_html_table_structure
 
     text = "原本の右側にある詳しい処理説明です。"
@@ -353,7 +353,7 @@ def test_pdf_geometry_corrects_reversed_vision_image_column(tmp_path):
     assert table.raw["table_vision_rows"][0]["column_position_source"] == "pdf_cell_geometry"
 
 
-def test_blank_vision_columns_do_not_shift_following_cells(tmp_path):
+def test_blank_vision_columns_do_not_shift_following_cells(tmp_path: Path) -> None:
     from rag_engine.parsing.table_structure import parse_html_table_structure
 
     text = "操作を取り消す場合の詳しい処理説明です。"
@@ -364,7 +364,7 @@ def test_blank_vision_columns_do_not_shift_following_cells(tmp_path):
     assert [cell["text"] for cell in row["cells"]] == cells
 
 
-def test_near_match_below_threshold_still_prevents_ambiguous_row_assignment(tmp_path):
+def test_near_match_below_threshold_still_prevents_ambiguous_row_assignment(tmp_path: Path) -> None:
     text = "abcdefghijklmnopqrstuvwxy"
     originals = [text[:23] + "ZZ", text[:21] + "ZZZZ"]
     table = _record(
@@ -379,7 +379,7 @@ def test_near_match_below_threshold_still_prevents_ambiguous_row_assignment(tmp_
     assert table.raw["table_vision_rows"] == []
 
 
-def test_context_includes_smaller_subheadings_of_the_owning_section_but_stops_at_a_peer_heading(tmp_path):
+def test_context_includes_smaller_subheadings_of_the_owning_section_but_stops_at_a_peer_heading(tmp_path: Path) -> None:
     # 画面画像の直下の「画面説明」「操作説明」は同じ節の小見出しで、その本文が画像の説明になる (#599)。
     from rag_engine.parsing.picture_descriptions import _save_context_crop
 
@@ -419,7 +419,7 @@ def test_context_includes_smaller_subheadings_of_the_owning_section_but_stops_at
     assert {ref["record_id"] for ref in context.source_record_refs} == {"picture"}
 
 
-def test_wrapped_subheading_is_compared_by_line_height_from_the_text_layer(tmp_path):
+def test_wrapped_subheading_is_compared_by_line_height_from_the_text_layer(tmp_path: Path) -> None:
     # 2 行に折り返した小見出しは bbox が高くなる。text layer の行数で割って文字サイズで比べる (#603)。
     from rag_engine.parsing.picture_descriptions import _boundary_sections, _heading_line_count
 

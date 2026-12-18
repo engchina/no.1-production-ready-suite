@@ -104,7 +104,7 @@ class AdbTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ADB_DB_PASSWORD"):
             load_adb_settings(environ={"ADB_OCID": ADB_OCID, "ADB_WALLET_PASSWORD": "wallet-password"})
 
-    def test_download_wallet_uses_oci_client_and_extracts_stream(self):
+    def test_download_wallet_uses_oci_client_and_extracts_stream(self) -> None:
         zip_bytes = io.BytesIO()
         with zipfile.ZipFile(zip_bytes, "w") as archive:
             archive.writestr("tnsnames.ora", "AIRAGADB_medium = descriptor")
@@ -227,7 +227,7 @@ class AdbTests(unittest.TestCase):
         self.assertEqual(calls["params_set"]["retry_delay"], 1)
         self.assertFalse(fake_oracledb.defaults.fetch_lobs)  # CLOB を str で受け取り LOB の往復を無くす (#846)
 
-    def test_connect_adb_thin_acquires_from_one_pool_per_settings(self):
+    def test_connect_adb_thin_acquires_from_one_pool_per_settings(self) -> None:
         # 既定（ADB_POOL_MAX=4）では設定ごとに 1 つのプールを作り、以後は acquire で使い回す (#887)。
         calls = {"create_pool": [], "acquire": 0}
 

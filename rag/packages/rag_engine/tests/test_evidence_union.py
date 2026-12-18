@@ -38,7 +38,7 @@ def record(
     )
 
 
-def native_context():
+def native_context() -> AnswerContext:
     parent = record("p1", children=("c1", "c2"))
     child = record("c3")
     tree = (

@@ -362,7 +362,7 @@ if __name__ == "__main__":
 
 
 class CitableFieldKindTests(unittest.TestCase):
-    def _span(self, page=3, text="別の図の説明"):
+    def _span(self, page: int | None = 3, text: str = "別の図の説明") -> dict[str, object]:
         return {
             "source_id": "parent",
             "evidence_id": "original",

@@ -2,13 +2,14 @@
 
 import hashlib
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
 from rag_engine.generation.provided_scope import capture_provided_scope
 
 
-def trace(*, numbered=True, background=False):
+def trace(*, numbered: bool = True, background: bool = False) -> dict[str, Any]:
     text = "送達した原文\n未選択の隣接文"
     block = "[E1] p.1\n1| 送達した原文" if numbered else "[E1] p.1\n" + text
     heading = "=== 機能 F1: 見出しの情報 ==="
@@ -48,7 +49,7 @@ def test_only_sent_units_are_saved_as_provided_scope() -> None:
 
 
 @pytest.mark.parametrize("change", ["image", "missing_row", "not_sent", "invalid_range", "repair_only", "different_prompt", "old_record"])
-def test_incomplete_or_old_snapshots_do_not_prove_full_scope(change):
+def test_incomplete_or_old_snapshots_do_not_prove_full_scope(change: str) -> None:
     value = deepcopy(trace())
     if change == "image":
         value["input"]["image_payload_capture"] = "not_recorded"
@@ -84,7 +85,7 @@ def test_background_text_without_citation_units_is_still_in_provided_scope() -> 
 
 
 @pytest.mark.parametrize("field", ["prompt_sha256", "numbered"])
-def test_missing_formal_capture_fields_do_not_prove_scope(field):
+def test_missing_formal_capture_fields_do_not_prove_scope(field: str) -> None:
     value = trace()
     if field == "numbered":
         del value["input"]["evidence"][0][field]
@@ -95,7 +96,7 @@ def test_missing_formal_capture_fields_do_not_prove_scope(field):
 
 
 @pytest.mark.parametrize("field", ["group_heading", "prompt_block", "prompt_block_sha256"])
-def test_missing_or_changed_actual_block_is_partial(field):
+def test_missing_or_changed_actual_block_is_partial(field: str) -> None:
     value = trace()
     value["input"]["evidence"][0][field] = "not in sent prompt"
     assert capture_provided_scope(value)["status"] == "partial"
