@@ -1,5 +1,7 @@
 """専用 VM の初回初期化。通常起動では既存コンテナと /mount を再利用する。"""
 
+from __future__ import annotations
+
 import fcntl
 import io
 import ipaddress
@@ -9,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -25,7 +28,7 @@ SAVED_PUBLIC_IP = Path("/var/lib/paf/public_ip")
 ADMIN_REJECTED = Path("/var/lib/paf/admin-rejected")
 
 
-def run(*command, data=None):
+def run(*command: str, data: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(command, input=data, stdout=subprocess.DEVNULL, check=True)
 
 
@@ -37,7 +40,7 @@ PUBLIC_IP_URLS = (
 )
 
 
-def public_ip():
+def public_ip() -> ipaddress.IPv4Address | None:
     # IMDS は公開 IP を返さないため、主 Compute と同じく外部に問い合わせる（#6403）。
     # 照会が一時的に失敗したら、前回の値に戻す（証明書から公開 IP を外さない）。
     for url in PUBLIC_IP_URLS:
@@ -54,14 +57,14 @@ def public_ip():
         return None
 
 
-def certificates(cfg):
+def certificates(cfg: Mapping[str, object]) -> None:
     # paf-certificate.timer と paf.service が同時に証明書を作り直さないようにする。
     with open("/run/paf-certificates.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         renew_certificates(cfg)
 
 
-def renew_certificates(cfg):
+def renew_certificates(cfg: Mapping[str, object]) -> None:
     request = Request(
         "http://169.254.169.254/opc/v2/vnics/",
         headers={"Authorization": "Bearer Oracle"},
@@ -120,7 +123,7 @@ def renew_certificates(cfg):
     run("systemctl", "enable", "--now", "nginx")
 
 
-def prepare():
+def prepare() -> None:
     os.umask(0o077)
     cfg = json.loads(SETTINGS.read_text())
     certificates(cfg)

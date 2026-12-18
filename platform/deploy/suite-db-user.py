@@ -409,7 +409,8 @@ def execute(cursor: Any, sql: str, *secrets: str, binds: dict[str, Any] | None =
 
 def fetch_one(cursor: Any, sql: str, binds: dict[str, Any]) -> tuple[Any, ...] | None:
     cursor.execute(sql, binds)
-    return cursor.fetchone()
+    row: tuple[Any, ...] | None = cursor.fetchone()
+    return row
 
 
 def apply(args: argparse.Namespace, oracledb: Any) -> int:
