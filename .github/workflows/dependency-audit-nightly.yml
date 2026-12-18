@@ -106,7 +106,7 @@ jobs:
 
   # frontend の 4 つの package-lock.json（#1588。以前は rag/frontend だけを Dependabot が見て、nl2sql / agent / platform の
   # npm の依存はどこでも検査していなかった）。npm audit は lock だけを読むので npm ci は要らない。
-  # --omit=dev: dependencies（画面の bundle に入る依存）だけ。build・テストの道具（devDependencies）は対象外。
+  # ビルド・テストの際に読み込む間接依存も監査する（#6886）。
   # --audit-level=high: high / critical で失敗する（moderate 以下はログに出すだけ）。
   npm-audit:
     name: ${{ matrix.name }} (npm audit)
@@ -135,4 +135,4 @@ jobs:
           node-version: "24"
 
       - name: Dependency audit
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --include=dev --audit-level=high
