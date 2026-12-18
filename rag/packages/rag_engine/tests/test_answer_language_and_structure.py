@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from rag_engine.generation import grounded
 from rag_engine.generation import response_language as response_language_module
@@ -89,7 +90,7 @@ def test_language_contract_names_every_generated_text_field() -> None:
 # ---- 小問ごとの冒頭の結論 ----
 
 
-def _subquestion_case() -> tuple[dict[str, Any], type, SentUnitCatalog]:
+def _subquestion_case() -> tuple[dict[str, Any], type[BaseModel], SentUnitCatalog]:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     schema = answer_parts_model(generation_draft_wire_model(), catalog, request_ids=("Q1",), subquestions=("(1)", "(2)", "(3)"))

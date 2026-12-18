@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from rag_engine.chunking import ChunkingConfig, create_chunk_run
@@ -1066,7 +1067,7 @@ def _chunk_record(
     *,
     child_ids: list[str] | None = None,
     active: bool = True,
-    metadata: dict | None = None,
+    metadata: dict[str, Any] | None = None,
     source_run_id: str = "",
     source: str = "",
     chunk_uid: str = "",
@@ -1127,7 +1128,7 @@ def _hybrid_result(*children: StoredChunk) -> HybridSearchResult:
     return HybridSearchResult(child_chunks=list(children), all_chunks=list(children))
 
 
-def _stored_child(chunk_id: str, chunk_seq: int, text: str, *, metadata: dict | None = None) -> StoredChunk:
+def _stored_child(chunk_id: str, chunk_seq: int, text: str, *, metadata: dict[str, Any] | None = None) -> StoredChunk:
     return StoredChunk(
         chunk_uid=f"abcdef-1234567890ab:{chunk_id}",
         chunk_id=chunk_id,
@@ -1158,7 +1159,7 @@ def _stored_child(chunk_id: str, chunk_seq: int, text: str, *, metadata: dict | 
     )
 
 
-def _raw_record(record_id: str, page: int, seq_no: int, text: str) -> dict:
+def _raw_record(record_id: str, page: int, seq_no: int, text: str) -> dict[str, Any]:
     return {
         "id": record_id,
         "engine": "docling",
@@ -1194,7 +1195,7 @@ def _set_chunk_run_active(json_path: Path, active: bool) -> None:
     json_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def _write_viewer_data(output_dir: Path, run_id: str, records: list[dict]) -> None:
+def _write_viewer_data(output_dir: Path, run_id: str, records: list[dict[str, Any]]) -> None:
     run_dir = output_dir / run_id
     run_dir.mkdir(parents=True)
     payload = {

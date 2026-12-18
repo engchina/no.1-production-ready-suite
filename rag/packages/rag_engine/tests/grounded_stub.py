@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict
 
 from rag_engine.config import Settings
 from rag_engine.generation import answering, grounded
+from rag_engine.generation.answer_models import AnswerResponse, GroundedAnswer
+from rag_engine.generation.answer_payload import _cited_evidence_entries, _normalize_answer_response
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedDraft
 from tests.citation_unit_support import canonical_fixture, without_unit_annotations
@@ -71,12 +73,12 @@ def stub_generation(testcase, target: str = "rag_engine.generation.answering.syn
             output = answering.parse_text_response(
                 grounded.generation_system_prompt(), prompt, settings, AnswerOutput, provider_id=provider
             )
-        response = answering._normalize_answer_response(
-            answering.AnswerResponse(
+        response = _normalize_answer_response(
+            AnswerResponse(
                 answer_text=output.answer,
                 confidence=output.confidence,
                 question_type=tuple(output.question_type),
-                cited_evidence=tuple(answering._cited_evidence_entries([i.model_dump() for i in output.cited_evidence])),
+                cited_evidence=tuple(_cited_evidence_entries([i.model_dump() for i in output.cited_evidence])),
                 reasoning_summary=output.reasoning_summary,
                 insufficient_reason=output.insufficient_reason,
                 needs_human_review=output.needs_human_review,
@@ -84,7 +86,7 @@ def stub_generation(testcase, target: str = "rag_engine.generation.answering.syn
                 external_data_items=tuple(output.external_data_items),
             )
         )
-        return answering.GroundedAnswer(response, context, images, mode)
+        return GroundedAnswer(response, context, images, mode)
 
     mocked = patch(target, side_effect=fake)
     started = mocked.start()

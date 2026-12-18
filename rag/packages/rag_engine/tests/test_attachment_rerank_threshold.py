@@ -86,7 +86,7 @@ def test_retrieval_trace_records_long_attachment_retention(monkeypatch: pytest.M
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.1)
     records, parents = _candidates()
     ranked = _records_by_rerank_ranks(records, [RerankTextRank(0, 0.9), RerankTextRank(1, 0.8), RerankTextRank(2, 0.01)], settings)
-    stages = []
+    stages: list[dict[str, object]] = []
     monkeypatch.setattr(a, "record_retrieval_stage", stages.append)
     monkeypatch.setattr(a, "_rerank_records", lambda *args, **kwargs: ranked)
     a.rerank_records("添付", records, settings, enabled=True)

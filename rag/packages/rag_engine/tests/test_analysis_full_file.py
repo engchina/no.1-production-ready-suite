@@ -2,13 +2,15 @@
 
 import json
 import unittest
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from rag_engine.adapters.parsers.base import AnalysisContext
 from rag_engine.adapters.parsers.docling_adapter import DoclingAdapter
 from rag_engine.config import get_settings
 from rag_engine.knowledge.classification import classification_from_selection
@@ -206,10 +208,10 @@ class _Adapter:
         self.error = error
         self.calls: list[list[int]] = []
 
-    def availability(self):
+    def availability(self) -> SimpleNamespace:
         return SimpleNamespace(available=True, message="")
 
-    def analyze(self, context):
+    def analyze(self, context: AnalysisContext) -> list[LayoutRecord]:
         self.calls.append([page.page for page in context.pages])
         if self.error:
             raise self.error
@@ -217,8 +219,8 @@ class _Adapter:
 
 
 @contextmanager
-def _analysis_patches(adapter: _Adapter, page_count: int):
-    def prepare(source_path, page_numbers, output_dir, dpi):
+def _analysis_patches(adapter: _Adapter | DoclingAdapter, page_count: int) -> Iterator[MagicMock]:
+    def prepare(source_path: str | Path, page_numbers: list[int], output_dir: Path, dpi: int) -> tuple[str, list[PageImage]]:
         pages_dir = Path(output_dir) / "pages"
         pages_dir.mkdir(parents=True, exist_ok=True)
         pages = [

@@ -1,5 +1,7 @@
 """要点の役割（mode）を答えの型より先に決め、導出の要点では source 型を選べなくする（#4611。#4586 の規則を schema で）。"""
 
+from typing import Any
+
 from openai.lib._parsing._responses import type_to_text_format_param
 
 from rag_engine.generation.answer_parts_wire import answer_parts_model
@@ -15,13 +17,17 @@ def catalog() -> tuple[SentUnitCatalog, EvidenceUnitSnapshot]:
     return SentUnitCatalog([snapshot]), snapshot
 
 
-def ref(node: dict) -> str:
+def ref(node: dict[str, str]) -> str:
     return node["$ref"].rsplit("/", 1)[1]
 
 
 def test_strict_schema_puts_the_mode_before_the_answer_and_derivation_has_no_source() -> None:
     units, _ = catalog()
-    strict = type_to_text_format_param(answer_parts_model(generation_draft_wire_model(), units))["schema"]
+    response_format = type_to_text_format_param(answer_parts_model(generation_draft_wire_model(), units))
+    assert response_format["type"] == "json_schema"
+    strict = response_format["schema"]
+    assert isinstance(strict["properties"], dict)
+    assert isinstance(strict["$defs"], dict)
     defs = strict["$defs"]
     assert [ref(node) for node in strict["properties"]["answer_parts"]["items"]["anyOf"]] == ["DerivationAnswerPart", "StatedAnswerPart"]
     for name in ("DerivationAnswerPart", "StatedAnswerPart"):
@@ -41,7 +47,7 @@ def test_strict_schema_puts_the_mode_before_the_answer_and_derivation_has_no_sou
     ]
 
 
-def raw(*parts: dict) -> dict:
+def raw(*parts: dict[str, Any]) -> dict[str, Any]:
     return {
         "response_kind": "answered",
         "answer_parts": list(parts),
@@ -54,6 +60,10 @@ def raw(*parts: dict) -> dict:
 def test_regeneration_without_source_has_no_mode() -> None:
     """source 型を受けない作り直しの契約（#4586）は、役割を選ばせず導出か不足だけを受ける。"""
     units, _ = catalog()
-    strict = type_to_text_format_param(answer_parts_model(generation_draft_wire_model(), units, direct_source=False))["schema"]
+    response_format = type_to_text_format_param(answer_parts_model(generation_draft_wire_model(), units, direct_source=False))
+    assert response_format["type"] == "json_schema"
+    strict = response_format["schema"]
+    assert isinstance(strict["properties"], dict)
+    assert isinstance(strict["$defs"], dict)
     part = strict["$defs"][ref(strict["properties"]["answer_parts"]["items"])]
     assert "mode" not in part["properties"]
