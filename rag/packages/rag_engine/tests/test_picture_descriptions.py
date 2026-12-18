@@ -2,23 +2,29 @@
 
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from PIL import Image
 
 from rag_engine.adapters.oci import VISION_SYSTEM_PROMPT
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing.picture_descriptions import (
-    MAX_CHART_SERIES_VALUES,
-    MAX_TABLE_COLUMNS,
     VISION_TARGET_OUTLINE,
     _bounded_vision_description,
     describe_docling_pictures,
     vision_description_text,
 )
-from rag_engine.parsing.vision_prompt_rules import MAX_DIAGRAM_NODES, MAX_FORM_FIELDS, MAX_TABLE_ROWS
+from rag_engine.parsing.vision_prompt_rules import (
+    MAX_CHART_SERIES_VALUES,
+    MAX_DIAGRAM_NODES,
+    MAX_FORM_FIELDS,
+    MAX_TABLE_COLUMNS,
+    MAX_TABLE_ROWS,
+)
 from rag_engine.resources.jsonl import record_to_legacy_jsonl
 
 
@@ -217,7 +223,15 @@ class PictureDescriptionTests(unittest.TestCase):
             )
             calls = []
 
-            def describe(image_path, metadata, settings, *, context_image_paths=(), rendered_prompt=None, system_prompt=None):
+            def describe(
+                image_path: Path,
+                metadata: dict[str, Any],
+                settings: Settings,
+                *,
+                context_image_paths: Sequence[Path] = (),
+                rendered_prompt: str | None = None,
+                system_prompt: str | None = None,
+            ) -> dict[str, Any]:
                 self.assertEqual(system_prompt, VISION_SYSTEM_PROMPT)
                 calls.append(
                     (
@@ -281,7 +295,15 @@ class PictureDescriptionTests(unittest.TestCase):
                 raw_type="picture_ocr_text",
             )
 
-            def describe(image_path, metadata, settings, *, context_image_paths=(), rendered_prompt=None, system_prompt=None):
+            def describe(
+                image_path: Path,
+                metadata: dict[str, Any],
+                settings: Settings,
+                *,
+                context_image_paths: Sequence[Path] = (),
+                rendered_prompt: str | None = None,
+                system_prompt: str | None = None,
+            ) -> dict[str, Any]:
                 self.assertEqual(system_prompt, VISION_SYSTEM_PROMPT)
                 self.assertIn("得意先情報", metadata["paired_ocr_text"])
                 self.assertEqual(len(context_image_paths), 1)
@@ -343,7 +365,15 @@ class PictureDescriptionTests(unittest.TestCase):
 
             captured_metadata = {}
 
-            def describe(image_path, metadata, settings, *, context_image_paths=(), rendered_prompt=None, system_prompt=None):
+            def describe(
+                image_path: Path,
+                metadata: dict[str, Any],
+                settings: Settings,
+                *,
+                context_image_paths: Sequence[Path] = (),
+                rendered_prompt: str | None = None,
+                system_prompt: str | None = None,
+            ) -> dict[str, Any]:
                 self.assertEqual(system_prompt, VISION_SYSTEM_PROMPT)
                 captured_metadata.update(metadata)
                 return {"retrieval_text": "table contextual description"}

@@ -15,7 +15,7 @@ from rag_engine.knowledge.runtime_knowledge import build_runtime_knowledge_conte
         ("在庫 一覧", "給与明細", "PAY900"),
     ],
 )
-def test_shared_word_does_not_import_other_business(tmp_path, question, title, identifier):
+def test_shared_word_does_not_import_other_business(tmp_path: Path, question: str, title: str, identifier: str) -> None:
     (tmp_path / "runtime_knowledge.json").write_text(
         json.dumps(
             {

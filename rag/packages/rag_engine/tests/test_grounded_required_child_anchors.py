@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from rag_engine.adapters.oci import _StreamTiming
 from rag_engine.generation import answering
 from rag_engine.generation.answering import AnswerContext, AnswerRecord, _grounded_spans
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
@@ -202,7 +203,7 @@ def test_fallback_quote_shows_the_retrieved_child_beyond_the_head() -> None:
     assert ctx.records[0].text.index(BODY) > grounded.RELATED_QUOTE_MAX_CHARS
 
     def model(system: str, prompt: str, settings: Any, schema: Any, **kwargs: Any) -> Any:
-        raise LlmStreamOutputMissing("合成の本文の無い応答", None, {"events": []})
+        raise LlmStreamOutputMissing("合成の本文の無い応答", _StreamTiming(), {"events": []})
 
     def unused(*args: Any, **kwargs: Any) -> Any:
         pytest.fail("不要な呼出し")

@@ -1,10 +1,12 @@
 """各段の予算と精排後の原文読取の契約。外部モデル/DBは呼ばない。"""
 
+from collections.abc import Mapping
 from dataclasses import replace
-from types import SimpleNamespace
+from typing import Any, Never
 
 import pytest
 
+from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.generation.answering import _bundle_context
@@ -32,7 +34,7 @@ def child(uid: str, *, artifact: str = "a", text: str = "合成の本文", recor
 
 
 @pytest.mark.parametrize("field", ["document_id", "recipe_id", "chunk_set_id", "artifact_id"])
-def test_identical_text_in_another_artifact_is_retained(field):
+def test_identical_text_in_another_artifact_is_retained(field: str) -> None:
     first = child("c1")
     other = replace(child("c2"), metadata={**first.metadata, field: "other"})
     selected, _ = select_candidates([first, other])
@@ -53,9 +55,10 @@ def test_no_source_provenance_is_not_a_duplicate() -> None:
 
 def test_context_is_read_after_the_ranked_anchor_choice() -> None:
     ranked = [child("last", text="精排の最上位"), child("first", text="融合の最上位")]
-    calls, stages = [], []
+    calls: list[list[str]] = []
+    stages: list[Mapping[str, Any]] = []
 
-    def read(**options):
+    def read(**options: Any) -> list[Never]:
         calls.append([row.id for row in options["anchors"]])
         return []
 
@@ -73,7 +76,10 @@ def test_context_is_read_after_the_ranked_anchor_choice() -> None:
             "合成の質問",
             ranked,
             list(ranked),
-            SimpleNamespace(),
+            get_settings(
+                environ={},
+                dotenv_path=None,
+            ),
             top_k=1,
             neighbor_child_count=0,
             max_chars=1000,

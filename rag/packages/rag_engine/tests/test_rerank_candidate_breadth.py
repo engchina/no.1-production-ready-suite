@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import rag_engine.generation.answering as answering
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.generation.answering import rerank_records
 
@@ -31,8 +32,8 @@ def _child(index: int) -> AnswerRecord:
     )
 
 
-def _settings():
-    return SimpleNamespace(rerank_model="rerank-test", rerank_enabled=True)
+def _settings() -> Settings:
+    return get_settings(environ={}, dotenv_path=None, rerank_model="rerank-test", default_rerank_enabled=True)
 
 
 def _stub_rerank(monkeypatch: pytest.MonkeyPatch, seen: list[int]) -> None:

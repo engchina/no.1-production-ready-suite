@@ -1,9 +1,11 @@
 """見出しの階層の推定(backend の LLM の段。#2277)に渡す見出しの選び方。"""
 
+from typing import Any
+
 from rag_engine.chunking.headings import heading_level_candidates
 
 
-def _record(page: int, seq_no: int, category: str, text: str, raw: dict | None = None) -> dict:
+def _record(page: int, seq_no: int, category: str, text: str, raw: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": f"docling-p{page}-{seq_no}",
         "engine": "docling",

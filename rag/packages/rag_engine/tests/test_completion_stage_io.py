@@ -1,13 +1,15 @@
 """追加検索と画像準備の入力・出力を実際の回答入口で照合する。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
 from rag_engine.config import Settings
 from rag_engine.generation import answering as a
-from rag_engine.generation.answer_models import AnswerContext, AnswerQuestionResult, AnswerResponse
+from rag_engine.generation.answer_models import AnswerContext, AnswerQuestionResult, AnswerResponse, GroundedAnswer
 from rag_engine.knowledge.classification import ClassificationFilter
 from rag_engine.resources.tracing import bind_trace_observer
 from rag_engine.retrieval.guide_steps import GuidePlan
@@ -15,7 +17,7 @@ from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizationRes
 from tests.grounded_stub import echo_model
 from tests.test_answer_generation import _chunk_run_stub, _rerank_ready_settings
 from tests.test_guide_steps import context, parent, plan
-from tests.test_query_stage_io import Recorder
+from tests.test_query_stage_io import Recorder, _RecordedCall
 
 
 class PolicyRecorder(Recorder):
@@ -23,16 +25,11 @@ class PolicyRecorder(Recorder):
         super().__init__()
         self.enabled = enabled
 
-    def observe(self, *args):
-        from contextlib import contextmanager
-
-        @contextmanager
-        def observe():
-            with super(PolicyRecorder, self).observe(*args) as observation:
-                observation.capture_enabled = self.enabled
-                yield observation
-
-        return observe()
+    @contextmanager
+    def observe(self, operation: str, model: str) -> Iterator[_RecordedCall]:
+        with super().observe(operation, model) as observation:
+            observation.capture_enabled = self.enabled
+            yield observation
 
 
 def run(
@@ -76,7 +73,7 @@ def test_overflow_records_actual_returned_and_adopted_evidence(monkeypatch: pyte
     calls = []
     original, extra = context(parent("old", "合成本文")), context(parent("new", "合成追加本文"))
 
-    def search(text, *args, **kwargs):
+    def search(text: str, *args: object, **kwargs: object) -> AnswerContext:
         calls.append(text)
         if len(calls) > 1:
             assert recorder.calls[("stage", "検索上限の要求別補完")]
@@ -123,7 +120,7 @@ def test_original_query_only_setting_stops_overflow_split(monkeypatch: pytest.Mo
     request = "対象は合成A。\n(1) 合成手順を教えてください。\n(2) 合成設定を教えてください。"
     calls = []
 
-    def search(text, *args, **kwargs):
+    def search(text: str, *args: object, **kwargs: object) -> AnswerContext:
         calls.append(text)
         return context(parent("old", "合成本文"))
 
@@ -208,12 +205,17 @@ def test_image_preparation_records_identifiers_without_media_or_paths(
     generated = []
     monkeypatch.setattr(a, "record_has_image_evidence", lambda record: has_images)
     monkeypatch.setattr(a, "answer_model_reads_images", lambda *args: reads_images)
-    monkeypatch.setattr(a, "answer_image_evidence", lambda *args, **kwargs: prepared.append(True) or images)
+
+    def prepare(*args: object, **kwargs: object) -> tuple[dict[str, Any], ...]:
+        prepared.append(True)
+        return images
+
+    monkeypatch.setattr(a, "answer_image_evidence", prepare)
     monkeypatch.setattr(a, "_image_prompt_mode", lambda *args: "vision_attachments")
 
-    def generate(question, ctx, settings, **kwargs):
+    def generate(question: str, ctx: AnswerContext, settings: Settings, **kwargs: Any) -> GroundedAnswer:
         generated.append(kwargs["image_evidence"])
-        return a.GroundedAnswer(AnswerResponse(answer_text="合成回答"), ctx, tuple(kwargs["image_evidence"]), kwargs["image_prompt_mode"])
+        return GroundedAnswer(AnswerResponse(answer_text="合成回答"), ctx, tuple(kwargs["image_evidence"]), kwargs["image_prompt_mode"])
 
     monkeypatch.setattr(a, "synthesize_grounded_answer", generate)
     recorder = Recorder()

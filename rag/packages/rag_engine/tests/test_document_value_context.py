@@ -28,5 +28,6 @@ def test_old_span_metadata_is_still_labeled_document_reference() -> None:
     packet = format_evidence_packet([span])
     assert "Origin: unclassified" in packet
     assert "Value context: reference_document (not verified as current case data)" in packet
+    assert isinstance(span["text"], str)
     assert packet.endswith(span["text"])
     assert "value_context" not in span

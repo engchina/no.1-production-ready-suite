@@ -8,7 +8,7 @@ from typing import Self
 import pytest
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import LlmProviderSettings, get_settings
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.tracing import bind_trace_observer
 
@@ -57,7 +57,16 @@ def test_sdk_boundary_records_private_request_schema_and_response(monkeypatch: p
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
     monkeypatch.setattr(oci, "_openai_client_with_deadline", lambda client, _: client)
     monkeypatch.setattr(oci, "_stream_parsed", stream)
-    provider = SimpleNamespace(model="synthetic-model", label="synthetic", reasoning_effort="", base_url="https://synthetic.invalid")
+    provider = LlmProviderSettings(
+        provider_id="synthetic",
+        region="",
+        project_id="",
+        api_key="",
+        model="synthetic-model",
+        label="synthetic",
+        reasoning_effort="",
+        endpoint="https://synthetic.invalid",
+    )
     messages = [{"role": "user", "content": "合成の入力"}]
     with bind_trace_observer(observer):
         if failed:

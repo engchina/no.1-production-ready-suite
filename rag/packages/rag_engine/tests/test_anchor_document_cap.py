@@ -1,6 +1,7 @@
 """rerank の後、1 つの文書から採る child を文書ごとの上限までにし、超えた child を外す (#2167・#5165)。"""
 
 import unittest
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from unittest import mock
 from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering as a
 from rag_engine.generation.answer_models import AnswerRecord
-from rag_engine.resources.tracing import bind_trace_observer
+from rag_engine.resources.tracing import CallObservation, bind_trace_observer
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE
 from tests.record_fixtures import child, parent
@@ -74,10 +75,10 @@ class AnchorDocumentCapTest(unittest.TestCase):
         # 出す（親の数の枠は無い。#5242・#5816）。
         ranked = self.ranked()
         parents = [parent(f"pa{i}", i, f"A の節 {i}", "A.pdf") for i in range(1, 6)] + [parent("pb1", 5, "B の条", "B.json")]
-        details = []
+        captured: list[Mapping[str, object]] = []
 
         @contextmanager
-        def observe(operation, name):
+        def observe(operation: str, name: str) -> Iterator[CallObservation]:
             class Observation:
                 def request(self, *args: object, **kwargs: object) -> None:
                     pass
@@ -88,9 +89,11 @@ class AnchorDocumentCapTest(unittest.TestCase):
                 def usage(self, *args: object, **kwargs: object) -> None:
                     pass
 
-                def display(self, kind, params, structured=None):
-                    if operation == "stage" and name == "文書ごとの上限" and structured:
-                        details.append(structured)
+                def display(
+                    self, kind: str | None = None, params: Mapping[str, object] | None = None, details: Mapping[str, object] | None = None
+                ) -> None:
+                    if operation == "stage" and name == "文書ごとの上限" and details:
+                        captured.append(details)
 
             yield Observation()
 
@@ -112,8 +115,9 @@ class AnchorDocumentCapTest(unittest.TestCase):
             )
         anchors = [item.record.id for p in result.evidence_tree for item in p.children if item.role == "retrieved_anchor"]
         self.assertEqual(anchors, ["a1", "a2", "b1"])
-        self.assertEqual(len(details), 1)
-        lines = details[0]["lines"]
+        self.assertEqual(len(captured), 1)
+        lines = captured[0]["lines"]
+        assert isinstance(lines, list)
         self.assertIn("代わりに起点に入った候補:", lines)
         self.assertFalse(any("起点に入らなかった候補" in line for line in lines))
 

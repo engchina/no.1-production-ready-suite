@@ -5,7 +5,9 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
+from rag_engine.config import Settings
 from rag_engine.generation.batch_extrema import BatchExtrema, BatchPlan, DocumentFormat, calculate
 from rag_engine.generation.batched_evidence import BatchReading
 from rag_engine.generation.document_inputs import FIRST_CHUNK
@@ -62,12 +64,14 @@ def test_plan_runs_only_once_after_input_overflows(kind: str) -> None:
     settings = with_evidence_budget(config(), 10000 if kind == "fit" else 2700)
     prompts = []
 
-    def plan(system, prompt):
+    def plan(system: str, prompt: str) -> BatchPlan:
         assert json.loads(prompt)["question"] == QUESTION
         assert json.loads(prompt)["documents"][0]["first_chunk"] == [head["text"]]
-        return PLAN.model_copy(
+        validated = PLAN.model_copy(
             update={"operation": "ordinary" if kind == "ordinary" else "max", "remaining_request": "理由" if kind == "mixed" else ""}
         )
+        assert isinstance(validated, BatchPlan)
+        return validated
 
     extrema = BatchExtrema(QUESTION, settings, None, plan)
 
@@ -114,7 +118,7 @@ def test_answer_entry_returns_computed_rows_with_citations_and_separate_explanat
     ]
     calls = []
 
-    def model(system, user, settings, schema, **kwargs):
+    def model(system: str, user: str, settings: Settings, schema: type[BaseModel], **kwargs: object) -> BaseModel:
         calls.append(schema.__name__)
         if schema is BatchPlan:
             return PLAN.model_copy(

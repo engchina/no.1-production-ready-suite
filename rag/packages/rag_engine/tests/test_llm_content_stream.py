@@ -47,7 +47,7 @@ def test_valid_full_answer_survives_repeated_content_and_all_chunk_sizes(chunk_s
             actual = oci._openai_parsed([], settings, schema, PROVIDER)
     finally:
         llm_usage.reset(token)
-    assert actual.answer_body == body
+    assert actual.model_dump()["answer_body"] == body
     assert actual.model_dump() == expected.model_dump()
     assert len(client.streams) == 1 and client.streams[0].closed
     assert usage.snapshot()["calls"] == 1

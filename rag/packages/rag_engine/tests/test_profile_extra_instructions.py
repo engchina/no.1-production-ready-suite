@@ -252,7 +252,9 @@ def test_batched_reading_gets_the_instruction_only_in_the_final_generation() -> 
     generation_systems: list[str] = []
 
     def final_reply(sent: str) -> dict[str, Any]:
-        unit = re.search(r"(?m)^\d+\| \[(E[0-9]+\.[0-9]+)\] " + re.escape(PRINCIPLE), sent).group(1)
+        unit_match = re.search(r"(?m)^\d+\| \[(E[0-9]+\.[0-9]+)\] " + re.escape(PRINCIPLE), sent)
+        assert unit_match is not None
+        unit = unit_match.group(1)
         return {"answer_body": f"係長が承認します。[{unit}]", "response_kind": "answered", "confidence": "high"}
 
     def model(system: str, prompt: str, settings: Any, schema: Any, **kwargs: Any) -> Any:

@@ -10,6 +10,7 @@ from typing import Any, Never, Protocol
 import pytest
 
 from rag_engine.generation import answering
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.resources.tracing import CallObservation
 from tests.test_runtime_knowledge_steps import _RULE, _TERM, _run, _write
 
@@ -110,7 +111,9 @@ def test_normalized_query_text_turns_whitespace_into_single_space(value: str, ex
 
 
 @pytest.mark.parametrize("backend", ["oracle_hybrid_index", "oracle_separate_sql"])
-def test_text_search_query_keeps_boundary_between_question_and_added_terms(tmp_path, monkeypatch, backend):
+def test_text_search_query_keeps_boundary_between_question_and_added_terms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
     """原質問と足した語は改行で区切られる。改行・タブを空白にし、原質問の末尾の語と足した語を別の語にする（#5160）。
 
     出どころ・足した語・全文検索の文の対応は、検索に渡す検索文と同じ形の key で引ける。
@@ -122,7 +125,7 @@ def test_text_search_query_keeps_boundary_between_question_and_added_terms(tmp_p
     searches = []
     original_search = answering.build_adb_hybrid_answer_context
 
-    def spy(*args, **kwargs):
+    def spy(*args: Any, **kwargs: Any) -> AnswerContext:
         searches.append((args, kwargs))
         return original_search(*args, **kwargs)
 

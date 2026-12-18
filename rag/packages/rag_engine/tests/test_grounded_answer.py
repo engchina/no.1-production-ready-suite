@@ -162,7 +162,9 @@ def observed_audit(result: Any) -> dict[str, Any]:
     observation = result.generation_trace["semantic_audit_observation"]
     assert observation["adopted"] is False
     assert result.generation_trace["semantic_audit_policy"]["mode"] == "diagnostic_only"
-    return observation["audit"]
+    observed = observation["audit"]
+    assert isinstance(observed, dict)
+    return observed
 
 
 def observed_supports(result: Any) -> list[str]:
@@ -433,7 +435,7 @@ class GroundedAnswerTest(unittest.TestCase):
         self.assertTrue(result.answer_text.startswith("検索された資料に回答を裏付ける十分な根拠がない"))
         self.assertIn("削除の手順は資料から確認できません。", result.answer_text)
 
-    def _run_missing_content_remedy(self, answer_reads_images):
+    def _run_missing_content_remedy(self, answer_reads_images: bool) -> tuple[GroundedAnswer, list[tuple[list[str], object]], str]:
         """要求が partial のまま残り、pool からの根拠追加が使えない状況で是正を走らせる。"""
         import tempfile
 
@@ -463,9 +465,13 @@ class GroundedAnswerTest(unittest.TestCase):
         text_model = FakeModel([step, step], [partial, complete])
         calls = []
 
-        def vision(system, prompt, paths, settings, schema, **options):
+        def vision(
+            system: str, prompt: str, paths: Sequence[str], settings: Settings, schema: type[BaseModel], **options: object
+        ) -> GroundedDraft:
             calls.append((list(paths), options["provider_id"]))
-            return GroundedDraft.model_validate(step)
+            validated = GroundedDraft.model_validate(step)
+            assert isinstance(validated, GroundedDraft)
+            return validated
 
         with (
             tempfile.NamedTemporaryFile(suffix=".png") as image,
@@ -665,7 +671,7 @@ class ImageGenerationFallbackTest(unittest.TestCase):
         self.text_model = FakeModel([draft(item(eid, step, step, request_id="Q1"))], [audit((0, "supported", "matched", ""))])
         self.spans = _grounded_spans(QUESTION, self.ctx, (), None)
 
-    def run_round(self, parse_images, invalid_output):
+    def run_round(self, parse_images: Callable[..., object], invalid_output: Callable[[Exception], bool] | None) -> grounded.Round:
         return grounded.run_round(
             QUESTION,
             self.spans,

@@ -2,8 +2,8 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from types import SimpleNamespace
 
+from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answer_records import _records_by_rerank_ranks
@@ -42,7 +42,7 @@ def test_rerank_score_helpers_read_the_ranking_and_the_original_question_scores(
 def test_rerank_metadata_keeps_the_original_question_score() -> None:
     records = [child("a", 1, "A", "a.pdf", "pa"), child("b", 2, "B", "b.pdf", "pb")]
     ranks = [RerankTextRank(1, 0.9, question_relevance_score=0.3), RerankTextRank(0, 0.5)]
-    ranked = _records_by_rerank_ranks(records, ranks, SimpleNamespace(rerank_min_relevance_score=0.0))
+    ranked = _records_by_rerank_ranks(records, ranks, get_settings(environ={}, dotenv_path=None, rerank_min_relevance_score=0.0))
     assert [(r.id, r.metadata["rerank"]["relevance_score"], r.metadata["rerank"]["question_relevance_score"]) for r in ranked] == [
         ("b", 0.9, 0.3),
         ("a", 0.5, 0.5),

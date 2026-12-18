@@ -124,7 +124,7 @@ def test_table_values_are_explained_for_table_shapes_only() -> None:
 
 def _prompt(**knowledge: Any) -> str:
     runtime = RuntimeKnowledgeContext(original_question=QUESTION, expanded_question=QUESTION, path=Path("/nonexistent"), **knowledge)
-    return _grounded_prompt(QUESTION, [span()], AnswerContext(records=[], text=""), [], None, None, runtime)
+    return _grounded_prompt(QUESTION, [span()], AnswerContext(records=[], text=""), [], None, runtime)
 
 
 def test_required_rules_stay_in_the_system_prompt() -> None:
@@ -204,7 +204,13 @@ def test_rules_moved_to_the_schema_reach_the_model() -> None:
 def _steps(prompt: str) -> dict[int, str]:
     """``## Step N:`` ごとの本文（見出しを含む）。"""
     parts = re.split(r"^(?=## Step \d+:)", prompt, flags=re.M)
-    return {int(re.match(r"## Step (\d+):", part).group(1)): part for part in parts if part.startswith("## Step ")}
+    steps = {}
+    for part in parts:
+        if part.startswith("## Step "):
+            match = re.match(r"## Step (\d+):", part)
+            assert match is not None
+            steps[int(match.group(1))] = part
+    return steps
 
 
 def _rendered(spans: list[dict[str, Any]], **knowledge: Any) -> dict[int, str]:
@@ -256,6 +262,8 @@ def test_sent_instructions_name_only_fields_the_response_schema_has() -> None:
     draft_only = _names_the_response_schema_lacks()
     model = grounded.final_answer_model(QUESTION, guided=True, unit_catalog=SentUnitCatalog(()))
     system = grounded.generation_system_prompt(assume_unconfirmed=True, answer_instruction="合成の指示")
-    sent, _schema = with_schema_field_guide(system, type_to_text_format_param(model)["schema"])
+    schema_format = type_to_text_format_param(model)
+    assert schema_format["type"] == "json_schema"
+    sent, _schema = with_schema_field_guide(system, schema_format["schema"])
     assert "- `response_language`: " in sent and "- `answer_body`: " in sent
     assert not _identifiers(sent) & draft_only, sorted(_identifiers(sent) & draft_only)

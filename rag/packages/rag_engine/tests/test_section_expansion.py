@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence, Sized
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 
 import pytest
 
@@ -356,7 +356,7 @@ def test_unread_sections_make_the_answer_conditional() -> None:
         "unused_evidence_ids": [],
     }
 
-    def model(system, prompt, settings, schema, **options):
+    def model(system: str, prompt: str, settings: object, schema: Any, **options: object) -> Any:
         if getattr(schema, "_uses_full_answer", False) or issubclass(schema, GroundedDraft | generation_draft_wire_model()):
             # 既存quote fixtureのcanonical再生。wire出力の検証とは別。
             return canonical_fixture(draft)
@@ -365,7 +365,7 @@ def test_unread_sections_make_the_answer_conditional() -> None:
     unread = [f"「{FILE}」の「第3章 設備ごとの点検」（p.5〜7）は、読み込み量の上限に達したため未反映です。"]
     unused = lambda *a, **k: (_ for _ in ()).throw(AssertionError("unexpected I/O"))  # noqa: E731
 
-    def background(*, spans):
+    def background(*, spans: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         return [{"document_scope": spans[0]["document_scope"], "first_chunk": _child("c31a")}]
 
     with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused, document_background=background)):
@@ -379,7 +379,7 @@ def test_unread_sections_make_the_answer_conditional() -> None:
 
 
 @pytest.mark.parametrize("model, expected", [(128_000, 64_000), (500_000, 250_000), (None, 64_000)])
-def test_one_section_may_use_half_of_the_model_input(model, expected):
+def test_one_section_may_use_half_of_the_model_input(model: int | None, expected: int) -> None:
     """1 つの章節の上限は、回答のモデルの入力の上限（共通のモデル設定。#1437）の 1/2（#5812）。"""
     settings = _settings(**({"answer_max_input_tokens": model} if model else {}))
     if model is None:
@@ -388,7 +388,7 @@ def test_one_section_may_use_half_of_the_model_input(model, expected):
 
 
 @pytest.mark.parametrize("value, expected", [(1, 1), (3, 3), (4, 3), (0, 1)])
-def test_levels_are_one_to_three(value, expected):
+def test_levels_are_one_to_three(value: int, expected: int) -> None:
     assert sections.SectionExpansionLimits.from_settings(_settings(section_expansion_max_levels=value)).max_levels == expected
 
 
@@ -680,10 +680,10 @@ def test_a_section_without_chunks_has_nothing_to_read_and_is_not_unread() -> Non
     """#4138: chunk を持たない章節（見出しだけ）は読むものが無い。読めなかった章節にしない。"""
 
     class Stub(SectionStub):
-        def chunks(self, *, section_id: str, **options: object) -> list[StoredChunk]:
+        def chunks(self, *, document_id: str, chunk_set_id: str, section_id: str, **options: object) -> list[StoredChunk]:
             if section_id == "s2-h":
                 return sections.SectionRead(complete=True)
-            return super().chunks(section_id=section_id, **options)
+            return super().chunks(document_id=document_id, chunk_set_id=chunk_set_id, section_id=section_id, **options)
 
     empty = _heading_only()
     outline, reader = _reader_for(Stub(), empty)
@@ -700,10 +700,10 @@ def test_a_section_with_chunks_that_returns_nothing_stays_unread(response: secti
     """#4138: chunk があるのに読めない章節は、未確認の範囲として残す（案内を消さない）。"""
 
     class Stub(SectionStub):
-        def chunks(self, *, section_id: str, **options: object) -> list[StoredChunk]:
+        def chunks(self, *, document_id: str, chunk_set_id: str, section_id: str, **options: object) -> list[StoredChunk]:
             if section_id == "s2-h":
                 return response
-            return super().chunks(section_id=section_id, **options)
+            return super().chunks(document_id=document_id, chunk_set_id=chunk_set_id, section_id=section_id, **options)
 
     section = _heading_only(chunk_count=2)
     outline, reader = _reader_for(Stub(), section)

@@ -210,7 +210,7 @@ def test_model_receives_only_enabled_terms_and_no_registered_rules(tmp_path: Pat
     prompts = []
     original_model = echo_model
 
-    def model(*args, **kwargs):
+    def model(*args: Any, **kwargs: Any) -> Any:
         prompts.append(" ".join(str(arg) for arg in args[:2]))
         return original_model(*args, **kwargs)
 

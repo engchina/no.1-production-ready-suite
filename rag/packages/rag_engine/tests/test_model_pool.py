@@ -14,8 +14,13 @@ class ModelPoolTests(unittest.TestCase):
 
     def test_get_loads_once_and_reuses(self) -> None:
         calls = []
-        first = model_pool.get("engine_a", lambda: calls.append(1) or object(), signature="v1")
-        second = model_pool.get("engine_a", lambda: calls.append(1) or object(), signature="v1")
+
+        def load() -> object:
+            calls.append(1)
+            return object()
+
+        first = model_pool.get("engine_a", load, signature="v1")
+        second = model_pool.get("engine_a", load, signature="v1")
         self.assertIs(first, second)
         self.assertEqual(calls, [1])
         self.assertEqual(model_pool.loaded(), ["engine_a"])

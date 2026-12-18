@@ -3,7 +3,6 @@
 import time
 from concurrent.futures import CancelledError
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import TypedDict
 
 import pytest
@@ -128,8 +127,12 @@ def test_rerank_parent_records_real_result_failure_or_cancellation(monkeypatch: 
     monkeypatch.setattr(oci, "_rerank_text_once", once)
     monkeypatch.setattr(oci, "_is_retryable_error", lambda exc: isinstance(exc, TimeoutError))
     monkeypatch.setattr(time, "sleep", lambda *args: None)
-    settings = SimpleNamespace(
-        rerank_model="synthetic", rerank_retries=1, rerank_retry_initial_wait_seconds=0, rerank_retry_max_wait_seconds=0
+    settings = replace(
+        get_settings(environ={}, dotenv_path=None),
+        rerank_model="synthetic",
+        rerank_retries=1,
+        rerank_retry_initial_wait_seconds=0,
+        rerank_retry_max_wait_seconds=0,
     )
     recorder = PolicyRecorder(enabled)
     with bind_trace_observer(recorder.observe):

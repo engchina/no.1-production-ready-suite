@@ -1,7 +1,10 @@
 """必須ガイド取得と通常の追加検索の枠を区別する。外部 I/O なし。"""
 
+from typing import Any
+
 import pytest
 
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.retrieval.guide_steps import GuidePlan
 from tests.test_guide_steps import _cover, _patch_search, _settings, context, parent, plan
 
@@ -34,7 +37,7 @@ def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatc
 
     calls = []
 
-    def retrieve(*args, **kwargs):
+    def retrieve(*args: Any, **kwargs: Any) -> AnswerContext:
         doc = kwargs["page_ranges"][0]["document_id"]
         calls.append(doc)
         return context(_paged(doc, doc, 1))
@@ -56,7 +59,7 @@ def test_reused_first_eight_targets_do_not_starve_later_targets(monkeypatch: pyt
 
     calls = []
 
-    def retrieve(*args, **kwargs):
+    def retrieve(*args: Any, **kwargs: Any) -> AnswerContext:
         doc = kwargs["page_ranges"][0]["document_id"]
         calls.append(doc)
         return context(_paged(doc, doc, 1))
@@ -73,7 +76,7 @@ def test_one_step_with_two_refs_does_not_hide_unprocessed_second_ref(monkeypatch
     from rag_engine.generation import answering as a
     from tests.test_guide_steps import _paged
 
-    def retrieve(*args, **kwargs):
+    def retrieve(*args: Any, **kwargs: Any) -> AnswerContext:
         doc = kwargs["page_ranges"][0]["document_id"]
         return context(_paged(doc, doc, 1))
 

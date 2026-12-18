@@ -1983,12 +1983,11 @@ if __name__ == "__main__":
 def test_display_regions_are_stored_once_and_restored_on_load() -> None:
     """表示領域は専用列だけに保存し、読込時に metadata へ戻す。旧形式の行もそのまま読める。"""
     import json
-    from types import SimpleNamespace
 
     from rag_engine.adapters.oracle.store import _chunk_row, _stored_chunk_from_row
 
     regions = [{"page": 1, "boxes": [{"bbox": [1.0, 2.0, 3.0, 4.0]}]}]
-    chunk = SimpleNamespace(
+    chunk = DocumentChunk(
         chunk_id="c1",
         chunk_level="child",
         chunk_seq=1,
@@ -2008,7 +2007,7 @@ def test_display_regions_are_stored_once_and_restored_on_load() -> None:
         token_estimate=1,
         metadata={"active": True, "atomic": False, "section_path": ["章"], "layout": {"display_regions": regions}},
     )
-    row = _chunk_row(SimpleNamespace(chunk_run_id="cr"), "doc", chunk)
+    row = _chunk_row(replace(_chunk_run(), chunk_run_id="cr", chunks=[chunk]), "doc", chunk)
     assert "layout" not in json.loads(row["metadata_json"])  # display_regions だけの layout は行へ残さない
     assert json.loads(row["display_regions_json"]) == regions
     assert chunk.metadata["layout"]["display_regions"] == regions  # 入力は変更しない

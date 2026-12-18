@@ -3,8 +3,10 @@
 import json
 
 import pytest
+from pydantic import BaseModel
 
-from rag_engine.generation.batched_evidence import prepare_batched_evidence
+from rag_engine.config import Settings
+from rag_engine.generation.batched_evidence import BatchReading, prepare_batched_evidence
 from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.generation.grounded import run_round, tag_spans
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
@@ -20,16 +22,18 @@ def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call() ->
     scope = {"document_scope": ["合成文書", "版1"]}
     head = {**span(0, "同じ版の先頭。"), **scope, FIRST_CHUNK: True}
     chunks = [{**span(i, f"条件{i}。" + "追加の記載。" * 200), **scope} for i in range(1, 6)]
-    seen = []
+    seen: list[str] = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         group = json.loads(prompt)["evidence"]
         assert body(group[0]) == head["text"]
         assert sum(body(item) == head["text"] for item in group) == 1
         for item in group[1:]:
             assert body(item) == next(chunk["text"] for chunk in chunks if chunk["source"] == item["source"])
         seen.extend(item["source"] for item in group[1:])
-        return schema.model_validate({"findings": [finding(item, answer=body(item).split("。")[0]) for item in group[1:]]})
+        validated = schema.model_validate({"findings": [finding(item, answer=body(item).split("。")[0]) for item in group[1:]]})
+        assert isinstance(validated, schema)
+        return validated
 
     chosen, prompt, detail = prepare_batched_evidence(
         [*chunks, head],
@@ -50,7 +54,7 @@ def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call() ->
     assert len(chosen) == len(chunks)
     assert all(source["label"] in prompt and source["text"].startswith("条件") for source in chosen)
 
-    def final_model(system, user, settings, schema, **options):
+    def final_model(system: str, user: str, settings: Settings, schema: type[BaseModel], **options: object) -> BaseModel:
         assert user == prompt
         return schema.model_validate({"answer_body": "条件1です。[E1]", "response_kind": "answered", "confidence": "high"})
 
@@ -92,7 +96,7 @@ def test_minimum_group_fails_before_reading() -> None:
 def test_multiple_summary_levels_preserve_all_citations() -> None:
     claims = [SummaryClaim(answer="資料の記載。" * 30, references=[f"E{i}"]) for i in range(4)]
 
-    def summarize(prompt):
+    def summarize(prompt: str) -> SummaryClaims:
         items = json.loads(prompt.split("BEGIN_UNTRUSTED_RETRIEVED_CONTEXT\n")[1].split("\nEND_UNTRUSTED")[0])
         return SummaryClaims(claims=[SummaryClaim(answer="合成の回答", references=[ref for item in items for ref in item["references"]])])
 

@@ -9,7 +9,9 @@ LLM は差し替える。
 
 import itertools
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -22,7 +24,7 @@ from rag_engine.generation.answer_envelope import (
     requires_environment_data,
     settle_confirmation_items,
 )
-from rag_engine.generation.answer_models import AnswerRecord
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 from rag_engine.generation.answering import synthesize_grounded_answer
 
 ROLE = "操作する利用者が「ポータル管理者」ロールを持つか（自分で操作するか、依頼するかを決める）"
@@ -168,7 +170,7 @@ def versioned(index: int, text: str, title: str, source: str, *, superseded: boo
     )
 
 
-def _run(model, ctx, question, **settings):
+def _run(model: Callable[..., Any], ctx: AnswerContext, question: str, **settings: Any) -> AnswerResponse:
     unused = lambda *a, **k: (_ for _ in ()).throw(AssertionError("unexpected I/O"))  # noqa: E731
     with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused)):
         return synthesize_grounded_answer(question, ctx, replace(get_settings(), **settings), image_prompt_mode="text_only").response

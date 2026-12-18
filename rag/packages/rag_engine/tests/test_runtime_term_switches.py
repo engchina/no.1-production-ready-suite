@@ -10,7 +10,7 @@ from rag_engine.knowledge.runtime_knowledge import build_runtime_knowledge_conte
 
 
 @pytest.mark.parametrize("search,answer", [(False, False), (True, False), (False, True), (True, True)])
-def test_independent_term_usage(tmp_path, search, answer):
+def test_independent_term_usage(tmp_path: Path, search: bool, answer: bool) -> None:
     path = tmp_path / "runtime.json"
     path.write_text(
         json.dumps(

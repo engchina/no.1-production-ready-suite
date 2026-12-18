@@ -9,15 +9,15 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Never
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from rag_engine.adapters.oci import InvalidStructuredOutput
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
-from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 from rag_engine.generation.answer_parts_wire import DERIVATION_QUESTION_TYPES
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
@@ -84,6 +84,7 @@ def _replay(name: str, prompt: str) -> dict[str, Any]:
     for plan in output["request_coverage"]:
         first.setdefault(plan["request_id"], plan)
     output["request_coverage"] = list(first.values())
+    assert isinstance(output, dict)
     return output
 
 
@@ -124,13 +125,15 @@ IDENTIFIER_REQUIREMENT = "calculation_and_classification"
 
 
 def _first_requirement(name: str) -> str:
-    return FIXTURE["outputs"][name]["answer_parts"][0]["requirement"]
+    requirement = FIXTURE["outputs"][name]["answer_parts"][0]["requirement"]
+    assert isinstance(requirement, str)
+    return requirement
 
 
-def run(name: str, *, repair: str = "derive"):
+def run(name: str, *, repair: str = "derive") -> tuple[AnswerResponse, list[str]]:
     calls: list[tuple[str, str]] = []
 
-    def parse(system, prompt, config, schema, **options):
+    def parse(system: str, prompt: str, config: object, schema: type[BaseModel], **options: Any) -> BaseModel:
         calls.append((options.get("purpose") or "", schema.__name__))
         if schema.__name__ == "ApplicationExplanation":
             return schema.model_validate({"explanation": "表の行の点数を合計し、区分の規則に当てはめた。"})
@@ -147,7 +150,7 @@ def run(name: str, *, repair: str = "derive"):
             raise InvalidStructuredOutput("合成の形式不正")
         return schema.model_validate(_derivation(prompt, _first_requirement(name)))
 
-    def unexpected(*args, **kwargs):
+    def unexpected(*args: object, **kwargs: object) -> Never:
         raise AssertionError("追加の検索・画像の呼び出しは不要")
 
     records = [_record("table-a", TABLE, "synthetic-table.md"), _record("rule-a", RULE, "synthetic-rule.md")]
@@ -164,14 +167,14 @@ def run(name: str, *, repair: str = "derive"):
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURE["outputs"]))
-def test_recorded_source_only_outputs_contradict_their_declared_derivation(name):
+def test_recorded_source_only_outputs_contradict_their_declared_derivation(name: str) -> None:
     """録画の出力は、導出が要る種類を宣言しながら要点がすべて source 型。"""
     output = FIXTURE["outputs"][name]
     assert set(output["question_type"]) & set(DERIVATION_QUESTION_TYPES)
     assert {part["answer"]["kind"] for part in output["answer_parts"]} == {"source"}
 
 
-def _single_unit_case(question_type: list[str]):
+def _single_unit_case(question_type: list[str]) -> tuple[BaseModel, SentUnitCatalog]:
     text = "項目Aは12です。"
     span = {"label": "E1", "evidence_id": "source-a", "source_id": "s-a", "source": "synthetic.txt", "text": text}
     snapshot = EvidenceUnitSnapshot.create(span, [(0, len(text))], "explicit_units_v5")

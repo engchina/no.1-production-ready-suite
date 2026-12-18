@@ -1,5 +1,7 @@
 """類似機能の入口、補助根拠の公平な選択、最終公開回答の除去を検証する。"""
 
+from typing import Any
+
 import pytest
 
 from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
@@ -88,7 +90,7 @@ def test_public_reference_list_excludes_removed_operations_but_keeps_retrieval_r
     from rag_engine.generation.answer_payload import _published_reference_records, format_references
 
     records = [rec("wrong", "parent", 1, "別画面"), rec("right", "parent", 2, "別項目が先頭")]
-    trace = dict(
+    trace: dict[str, Any] = dict(
         finalization=dict(filtered=True, retained_evidence_ids=["E2"]),
         selected_evidence=[
             dict(evidence_id="E1", source_id=records[0].chunk_uid or records[0].id),

@@ -10,14 +10,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from rag_engine.config import get_settings
+from rag_engine.generation.answer_models import QUESTION_DISPLAY_METADATA_SEPARATOR, RUNTIME_KNOWLEDGE_SEPARATOR, extract_original_question
 from rag_engine.generation.answering import (
-    QUESTION_DISPLAY_METADATA_SEPARATOR,
-    RUNTIME_KNOWLEDGE_SEPARATOR,
     AnswerContext,
     AnswerRecord,
     answer_question_result,
     answer_result_payload,
-    extract_original_question,
 )
 from rag_engine.knowledge.runtime_knowledge import (
     RUNTIME_KNOWLEDGE_FILE_NAME,

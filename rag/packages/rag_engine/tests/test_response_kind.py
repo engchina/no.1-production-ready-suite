@@ -13,7 +13,7 @@ from tests.test_answer_parts_wire import case
 
 
 @pytest.mark.parametrize("kind", get_args(AnswerOutcome))
-def test_declared_kind_preserves_reference_answer_and_does_not_repeat_generation(kind):
+def test_declared_kind_preserves_reference_answer_and_does_not_repeat_generation(kind: str) -> None:
     question = "項目Aの保存年数を教えてください。"
     response, calls = _run(
         question,

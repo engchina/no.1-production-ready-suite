@@ -46,7 +46,10 @@ def native_context() -> AnswerContext:
     child = record("c3")
     tree = (
         ContextParentEvidence(
-            record=parent, role="parent", reason="", children=(ContextChildEvidence(record=child, role="retrieved_anchor", reason=""),)
+            record=parent,
+            role="synthesis_parent",
+            reason="",
+            children=(ContextChildEvidence(record=child, role="retrieved_anchor", reason=""),),
         ),
     )
     return AnswerContext(records=[parent], text=parent.text, evidence_tree=tree, candidate_count=1)
@@ -73,7 +76,7 @@ def test_injected_sources_are_unioned_and_recorded(monkeypatch: pytest.MonkeyPat
     import rag_engine.dependencies as dependencies
     import rag_engine.generation.answer_records as answer_records
 
-    stages = []
+    stages: list[dict[str, object]] = []
     monkeypatch.setattr(dependencies, "injected_additional_sources", lambda: [record("c1"), record("c9")])
     monkeypatch.setattr(answer_records, "_stored_chunk_answer_record", lambda value: value)
     monkeypatch.setattr(answering, "record_retrieval_stage", stages.append)

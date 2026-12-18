@@ -474,7 +474,7 @@ def test_projection_left_by_the_old_failure_is_read_as_no_vlm_text() -> None:
         pytest.param({"vision_status": "failed", "vision_error": "RuntimeError: 合成の失敗"}, id="nonempty-with-failure"),
     ],
 )
-def test_projection_without_a_matching_failure_stays_invalid(raw):
+def test_projection_without_a_matching_failure_stays_invalid(raw: dict[str, Any]) -> None:
     """失敗の記録の無い空の投影と、失敗の記録と矛盾する本文つきの投影は、これまでどおり不正（#4569 の規則）。"""
     from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY, VisionTextProjection
 
@@ -512,7 +512,7 @@ def test_failed_table_supplement_keeps_verified_contained_pictures() -> None:
         pytest.param("\n一段落目。\n\n\n二段落目。\n", id="surrounding-newlines"),
     ],
 )
-def test_contained_picture_projection_matches_normalized_table_text(answer):
+def test_contained_picture_projection_matches_normalized_table_text(answer: str) -> None:
     """表内画像の説明に空行や行末の空白があっても、整形の違いだけでは不正にしない（#4710）。"""
     from rag_parser_core.vision_text import VisionTextProjection
 

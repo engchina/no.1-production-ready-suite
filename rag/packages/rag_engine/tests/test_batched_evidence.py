@@ -3,7 +3,7 @@
 import json
 import re
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from threading import Event
 from typing import Any
@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from rag_engine.adapters.oci import LlmStreamOutputMissing
+from rag_engine.adapters.oci import LlmStreamOutputMissing, _StreamTiming
 from rag_engine.config import Settings, get_settings
 from rag_engine.generation.answer_models import AnswerRecord, AnswerResponse
 from rag_engine.generation.answering import _invalid_structured_output
@@ -218,16 +218,20 @@ def test_map_results_are_reduced_again_when_they_cannot_fit_together() -> None:
     inputs = [span(i, f"条件{i}です。" + "補足原文。" * 200) for i in range(12)]
     reduction_calls = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         reducing = any(value.get("batch_answer") for value in values)
         reduction_calls.append(reducing)
-        return schema(
-            findings=[
-                finding(value, answer=body(value).split("。", 1)[0], last=1 if reducing else min(2, value["text"].count("\n") + 1))
-                for value in values
-            ],
+        validated = schema.model_validate(
+            {
+                "findings": [
+                    finding(value, answer=body(value).split("。", 1)[0], last=1 if reducing else min(2, value["text"].count("\n") + 1))
+                    for value in values
+                ],
+            }
         )
+        assert isinstance(validated, schema)
+        return validated
 
     selected, _, diagnostic = prepare(inputs, read)
     assert any(reduction_calls)
@@ -236,11 +240,15 @@ def test_map_results_are_reduced_again_when_they_cannot_fit_together() -> None:
 
 
 def test_nonshrinking_map_results_do_not_silently_discard_sources() -> None:
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
-        return schema(
-            findings=[finding(value, answer=body(value)[:100], last=value["text"].count("\n") + 1) for value in values],
+        validated = schema.model_validate(
+            {
+                "findings": [finding(value, answer=body(value)[:100], last=value["text"].count("\n") + 1) for value in values],
+            }
         )
+        assert isinstance(validated, schema)
+        return validated
 
     with pytest.raises(GenerationInputBudgetExceeded) as raised:
         prepare([span(i, "合成の本文。" * 200) for i in range(12)], read)
@@ -268,7 +276,7 @@ def test_parent_larger_than_old_24000_gate_can_use_single_generation() -> None:
 def test_concurrent_readers_keep_inputs_separate() -> None:
     from concurrent.futures import ThreadPoolExecutor
 
-    def run(prefix):
+    def run(prefix: str) -> object:
         def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
             values = json.loads(prompt)["evidence"]
             assert all(value["source"].startswith(prefix) for value in values)
@@ -442,7 +450,7 @@ def test_stream_output_missing_in_batch_read_falls_back_to_quotes_and_keeps_trac
 
     def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         assert issubclass(schema, BatchReading)
-        raise LlmStreamOutputMissing("合成の本文の無い応答", None, trace)
+        raise LlmStreamOutputMissing("合成の本文の無い応答", _StreamTiming(), trace)
 
     def unused(*args: object, **kwargs: object) -> None:
         pytest.fail("不要な呼出し")
@@ -467,7 +475,7 @@ UNREADABLE = "合成の読めない本文。"
 
 
 def _raise_output_missing(schema: type[BatchReading] | None) -> BatchReading:
-    raise LlmStreamOutputMissing("合成の本文の無い応答", None, {"events": []})
+    raise LlmStreamOutputMissing("合成の本文の無い応答", _StreamTiming(), {"events": []})
 
 
 def _raise_invalid_schema(schema: type[BatchReading]) -> BatchReading:
@@ -528,7 +536,7 @@ def test_batch_failure_summary_keeps_the_last_reason_and_shared_fields() -> None
     from rag_engine.generation.batch_output_repair import batch_failure_summary
 
     receipt = {"index": 2, "input_count": 3, "input_chars": 40, "validation_failures": [{"category": "invalid_json"}]}
-    missing = batch_failure_summary(receipt, LlmStreamOutputMissing("合成", None, {"events": []}))
+    missing = batch_failure_summary(receipt, LlmStreamOutputMissing("合成", _StreamTiming(), {"events": []}))
     assert (missing["category"], missing["stream_trace"], missing["invalid_attempts"]) == ("stream_output_missing", {"events": []}, 1)
 
     invalid = _validation_error()
@@ -875,16 +883,20 @@ def test_deadline_in_a_later_pass_keeps_the_first_pass_readings(monkeypatch: pyt
     inputs = [span(i, f"条件{i}です。" + "補足原文。" * 200) for i in range(12)]
     passes = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         values = json.loads(prompt)["evidence"]
         reducing = any(value.get("batch_answer") for value in values)
         passes.append(reducing)
-        return schema(
-            findings=[
-                finding(value, answer=body(value).split("。", 1)[0], last=1 if reducing else min(2, value["text"].count("\n") + 1))
-                for value in values
-            ],
+        validated = schema.model_validate(
+            {
+                "findings": [
+                    finding(value, answer=body(value).split("。", 1)[0], last=1 if reducing else min(2, value["text"].count("\n") + 1))
+                    for value in values
+                ],
+            }
         )
+        assert isinstance(validated, schema)
+        return validated
 
     # 期限なしで読んだときの 1 回目の読取の組の数。その次（2 回目の最初の組）の前で残りを足りなくする。
     first_count = _passes_of(inputs, read).index(True)
@@ -936,8 +948,16 @@ def _limit_full_sources(monkeypatch: pytest.MonkeyPatch, marker: str, limit: int
 
     results = []
 
-    def measure(settings, system, prompt, schema, **kwargs):
-        measured = original(settings, system, prompt, schema, **kwargs)
+    def measure(
+        settings: Settings | None,
+        system: str,
+        prompt: str,
+        schema: Mapping[str, Any],
+        *,
+        provider_id: str | None = None,
+        image_count: int = 0,
+    ) -> dict[str, Any]:
+        measured = original(settings, system, prompt, schema, provider_id=provider_id, image_count=image_count)
         if system == module.BATCH_READING_PROMPT:
             return measured
         fits = bool(measured["fits"]) and prompt.count(marker) <= limit

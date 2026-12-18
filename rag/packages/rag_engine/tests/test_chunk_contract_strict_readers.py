@@ -5,17 +5,24 @@ import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from rag_engine.adapters.oracle.connection import AdbSettings
 from rag_engine.adapters.oracle.store import document_id_for_chunk_run
 from rag_engine.chunking import storage
 from rag_engine.chunking.constants import ChunkingResult
 from rag_engine.chunking.service import ChunkingService
+from rag_engine.config import Settings, get_settings
 from rag_engine.models.contracts import ChunkRequest, ParsedDocument
 from rag_engine.models.layout import LayoutRecord
 from rag_engine.workflows.uploaded_files import delete_uploaded_file, list_uploaded_files
+
+
+def _settings() -> Settings:
+    return replace(get_settings(environ={}, dotenv_path=None), adb_settings=Mock(spec=AdbSettings))
 
 
 def _save(root: Path, run_id: str, *, legacy: bool = False, content: bytes = b"synthetic source", sha_less: bool = False) -> ChunkingResult:
@@ -106,7 +113,12 @@ def test_deletion_uses_stable_identity_without_restoring_chunks(
         calls.append(kwargs)
         return 1
 
-    removed = delete_uploaded_file(tmp_path / "runs", uploaded, SimpleNamespace(adb_settings=object()), delete_documents=delete)
+    removed = delete_uploaded_file(
+        tmp_path / "runs",
+        uploaded,
+        _settings(),
+        delete_documents=delete,
+    )
     assert removed.database_deleted == 1
     assert calls[0]["document_ids"] == [document_id_for_chunk_run(result)]
     assert not (tmp_path / "runs" / "aaaaaa01").exists()
@@ -135,12 +147,15 @@ def test_deletion_invalid_identity_keeps_local_and_never_calls_database(
         shutil.copyfile(path, target / "chunks.json")
     path.write_text(json.dumps(payload))
     uploaded = list_uploaded_files(root)[0]
-    calls = []
+    delete = Mock(return_value=0)
     with pytest.raises(ValueError, match="識別|一致|複数"):
         delete_uploaded_file(
-            root, uploaded, SimpleNamespace(adb_settings=object()), delete_documents=lambda *args, **kwargs: calls.append(kwargs)
+            root,
+            uploaded,
+            _settings(),
+            delete_documents=delete,
         )
-    assert not calls
+    delete.assert_not_called()
     assert (root / "aaaaaa01" / "source.pdf").is_file()
 
 
@@ -177,12 +192,15 @@ def test_deletion_missing_saved_identity_does_not_guess(tmp_path: Path, monkeypa
     result = _save(root, "aaaaaa01", legacy=True, sha_less=True)
     Path(result.json_path).unlink()
     uploaded = list_uploaded_files(root)[0]
-    calls = []
+    delete = Mock(return_value=0)
     with pytest.raises(ValueError, match="識別"):
         delete_uploaded_file(
-            root, uploaded, SimpleNamespace(adb_settings=object()), delete_documents=lambda *args, **kwargs: calls.append(kwargs)
+            root,
+            uploaded,
+            _settings(),
+            delete_documents=delete,
         )
-    assert not calls
+    delete.assert_not_called()
     assert (root / "aaaaaa01" / "source.pdf").is_file()
 
 
@@ -196,12 +214,12 @@ def test_partial_delete_retry_same_snapshot(tmp_path: Path, monkeypatch: pytest.
     original = shutil.rmtree
     failed = False
 
-    def partial(path, **kwargs):
+    def partial(path: str | Path, **kwargs: Any) -> None:
         nonlocal failed
         if Path(path) == root / second and not failed:
             failed = True
             raise OSError("合成のローカル削除失敗")
-        return original(path, **kwargs)
+        original(path, **kwargs)
 
     calls = []
 
@@ -211,9 +229,14 @@ def test_partial_delete_retry_same_snapshot(tmp_path: Path, monkeypatch: pytest.
 
     monkeypatch.setattr("rag_engine.workflows.uploaded_files.shutil.rmtree", partial)
     with pytest.raises(OSError, match="合成"):
-        delete_uploaded_file(root, uploaded, SimpleNamespace(adb_settings=object()), delete_documents=delete)
+        delete_uploaded_file(
+            root,
+            uploaded,
+            _settings(),
+            delete_documents=delete,
+        )
     assert not (root / first).exists() and (root / second).exists()
-    result = delete_uploaded_file(root, uploaded, SimpleNamespace(adb_settings=object()), delete_documents=delete)
+    result = delete_uploaded_file(root, uploaded, _settings(), delete_documents=delete)
     assert result.run_count == 1 and result.database_deleted == 0
     assert not (root / second).exists()
     assert len(calls) == 2
@@ -269,7 +292,7 @@ def test_same_name_other_content_is_not_deleted(tmp_path: Path, monkeypatch: pyt
         calls.append(kwargs)
         return 1
 
-    delete_uploaded_file(root, uploaded, SimpleNamespace(adb_settings=object()), delete_documents=delete)
+    delete_uploaded_file(root, uploaded, _settings(), delete_documents=delete)
     assert calls[0]["document_ids"] == [document_id_for_chunk_run(chosen)]
     assert calls[0]["source_file_sha256"] != other.source_file_sha256
     assert (root / "bbbbbb01" / "source.pdf").is_file()

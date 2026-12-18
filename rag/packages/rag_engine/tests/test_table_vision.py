@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
 import pypdfium2 as pdfium
@@ -33,7 +34,7 @@ def _fixture(root: Path, rotation: int = 0) -> tuple[Path, list[PageImage], Layo
     doc.close()
     pages = render_pdf_pages(pdf_path, [1], root, 72)
     # 0 度では画像 bbox は [20, 50, 80, 90]、90 度では [210, 20, 250, 80]。
-    bbox = [10, 40, 180, 100] if rotation == 0 else [200, 10, 260, 180]
+    bbox: list[float] = [10, 40, 180, 100] if rotation == 0 else [200, 10, 260, 180]
     table = LayoutRecord(
         "table-1",
         "docling",
@@ -161,7 +162,7 @@ def test_picture_finishes_before_table_fallback_detection() -> None:
             calls = []
 
             # describe_picture の side_effect として同じ反復の中でだけ呼ぶため、遅延束縛は問題にならない。
-            def describe(_path, metadata, _settings, **kwargs):
+            def describe(_path: Path, metadata: dict[str, Any], _settings: object, **kwargs: Any) -> dict[str, str]:
                 calls.append(metadata["record_id"])  # noqa: B023
                 if fail_picture and metadata["record_id"] == "picture":  # noqa: B023
                     raise RuntimeError("picture unavailable")

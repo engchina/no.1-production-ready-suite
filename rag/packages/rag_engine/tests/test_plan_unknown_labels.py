@@ -4,7 +4,16 @@
 直らないので、根拠の ID でないことを指摘して作り直させ、残っても計画に正しく載った根拠の説明を未確認にしない。
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING, Never
+
+if TYPE_CHECKING:
+    from rag_engine.generation.answer_models import AnswerResponse
+    from tests.test_grounded_answer import FakeModel
+
 
 from rag_engine.generation.grounded import _request_plan_errors, _unknown_plan_label_errors
 from rag_engine.models.llm import GroundedDraft
@@ -60,7 +69,7 @@ def test_a_sent_evidence_label_without_a_scope_decision_keeps_the_scope_error() 
     assert _request_plan_errors(draft, SPANS, unknown_labels=False) == ["Q1: E2 の対象の照合は1件必要です。"]
 
 
-def _answer(drafts):
+def _answer(drafts: Sequence[object]) -> tuple[AnswerResponse, FakeModel]:
     from rag_engine.config import get_settings
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation.answering import synthesize_grounded_answer
@@ -69,7 +78,7 @@ def _answer(drafts):
     ctx = context(record(0, OPEN, "登録"), record(1, STEPS, "割当"))
     model = FakeModel(drafts, [])
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> Never:
         raise AssertionError("外部呼び出しは不要")
 
     with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused)):

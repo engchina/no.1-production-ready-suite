@@ -99,12 +99,12 @@ def test_search_decides_as_of_once_for_every_downstream_query(timezone: str, req
     )
     seen: list[str] = []
 
-    def _record(*_: object, classification_filter: ClassificationFilter | None = None, **__: object) -> list:
+    def _record(*_: object, classification_filter: ClassificationFilter | None = None, **__: object) -> list[object]:
         seen.append(classification_filter.as_of if classification_filter is not None else "")
         return []
 
-    def _count(*args: object, **kwargs: object) -> int:
-        _record(*args, **kwargs)
+    def _count(*args: object, classification_filter: ClassificationFilter | None = None, **kwargs: object) -> int:
+        _record(*args, classification_filter=classification_filter, **kwargs)
         return 1
 
     with (

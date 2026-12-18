@@ -132,7 +132,12 @@ class AnswerExecutionTests(unittest.TestCase):
             parse_text_response,
         )
 
-        deps = AnswerDependencies(search=None, check_ready=None, parse_text=lambda *a, **k: "ok", parse_images=None, rerank=None)
+        def unexpected(*args: object, **kwargs: object) -> None:
+            self.fail("テキスト生成以外の呼び出し")
+
+        deps = AnswerDependencies(
+            search=unexpected, check_ready=unexpected, parse_text=lambda *a, **k: "ok", parse_images=unexpected, rerank=unexpected
+        )
         lines: list[str] = []
         token = _execution_lines.set(lines)
         try:
@@ -335,7 +340,7 @@ class AnswerExecutionTests(unittest.TestCase):
         # 0 件の段の記録はそのまま残す。
         self.assertEqual(result.generation_trace["zero_evidence"]["stage"], "retrieval")
 
-    def run_with_steps(self, **kwargs):
+    def run_with_steps(self, **kwargs: Unpack[_RunOptions]) -> tuple[AnswerQuestionResult, list[tuple[int, str]], list[str]]:
         """回答を作り、工程の開始の順（工程名と入れ子の深さ）と LLM の呼び出しの schema を返す。"""
         from rag_engine.generation.execution_record import bind_step_listener
 
@@ -355,16 +360,10 @@ class AnswerExecutionTests(unittest.TestCase):
         schemas = [call.args[3].__name__ for call in self.parse.call_args_list]
         return result, steps, schemas
 
-    def assert_same_evidence_flow(self, answer_flow, grade=None):
+    def assert_same_evidence_flow(self) -> tuple[list[tuple[int, str]], list[str]]:
         """回答を作らない検索と回答は、回答の生成の手前まで同じ工程・入れ子・LLM の呼び出し・根拠になる（#3506）。"""
-        if grade is not None:
-
-            def model(system, prompt, settings, schema, **options):
-                return grade if schema is generation.CragRetrievalGradeOutput else echo_model(system, prompt, settings, schema, **options)
-
-            self.parse.side_effect = model
-        answered, answer_steps, answer_calls = self.run_with_steps(answer_flow=answer_flow)
-        searched, search_steps, search_calls = self.run_with_steps(answer_flow=answer_flow, generate_answer=False)
+        answered, answer_steps, answer_calls = self.run_with_steps()
+        searched, search_steps, search_calls = self.run_with_steps(generate_answer=False)
         cut = next(index for index, (_depth, name) in enumerate(answer_steps) if name == "回答に添付する画像")
         flow = {"回答生成フロー": generation.EVIDENCE_FLOW_STEP}
         self.assertEqual(search_steps, [(depth, flow.get(name, name)) for depth, name in answer_steps[:cut]])
