@@ -629,6 +629,8 @@ jobs:
         run: |
           bash .github/scripts/python-quality.sh --base "$BASE_SHA"
           bash .github/scripts/python-quality.sh --test
+          python3 -m unittest discover -s scripts/tests -p test_mypy_changes.py -v
+          bash .github/scripts/mypy-changes.sh --base "$BASE_SHA"
 
       - name: Verify frontend exception changes
         if: github.event_name == 'pull_request'
