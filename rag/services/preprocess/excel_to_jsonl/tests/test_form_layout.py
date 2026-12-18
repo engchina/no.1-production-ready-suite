@@ -52,7 +52,7 @@ def _bytes(workbook: openpyxl.Workbook) -> bytes:
 def _form_workbook() -> openpyxl.Workbook:
     """ラベルの右・下の値、縦に結合したラベル、単位のセル、空欄、項目のまとまりを持つ帳票。"""
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _grid(worksheet)
     _put(worksheet, "B1:AC1", "様式A")
@@ -160,7 +160,7 @@ def test_form_fields_keep_label_value_and_cell_ranges() -> None:
 def test_hinted_label_rows_pair_with_values_below_and_become_table_rows() -> None:
     """塗りつぶしのラベルが横に並び、下に同じ位置の値の行があれば上下で組にする。"""
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _grid(worksheet, columns=16)
     for ref, value in (("B2:F2", "項目H"), ("G2:K2", "項目I"), ("L2:P2", "項目J")):
@@ -191,7 +191,7 @@ def test_hinted_label_rows_pair_with_values_below_and_become_table_rows() -> Non
 
 def test_plain_table_and_threshold_keep_table_layout() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "表"
     worksheet.append(["列A", "列B", "列C"])
     for index in range(5):
@@ -215,7 +215,7 @@ def test_plain_table_and_threshold_keep_table_layout() -> None:
 
 def test_configured_form_mode_reads_without_narrow_columns() -> None:
     workbook = _form_workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     for col in range(1, 31):
         worksheet.column_dimensions[get_column_letter(col)].width = 8.43
     (sheet,) = _sheets(document := _convert(_bytes(workbook), mode="form"))
@@ -228,7 +228,7 @@ def test_configured_form_mode_reads_without_narrow_columns() -> None:
 
 def test_sheet_with_multiple_tables_is_split_with_own_headers() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "表"
     worksheet.append(["表の題名1"])
     worksheet.append(["列A", "列B", "列C"])
@@ -269,7 +269,7 @@ def test_sheet_with_multiple_tables_is_split_with_own_headers() -> None:
 
 def test_side_by_side_tables_are_split_by_empty_columns() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "横"
     worksheet.append(["列P", "列Q", None, "列R", "列S"])
     worksheet.append(["p1", 1, None, "r1", 10])
@@ -284,7 +284,7 @@ def test_side_by_side_tables_are_split_by_empty_columns() -> None:
 def test_blank_row_inside_a_table_keeps_one_table() -> None:
     """空の 1 行で区切った表の続き（表頭らしい行で始まらない）は前の表につなぐ。"""
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "表"
     worksheet.append(["列A", "列B"])
     worksheet.append(["a1", 1])
@@ -300,7 +300,7 @@ def test_blank_row_inside_a_table_keeps_one_table() -> None:
 
 def test_split_can_be_turned_off_and_is_skipped_with_header_row() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "表"
     worksheet.append(["列A", "列B", "列C"])
     worksheet.append(["a1", 1, 2])
@@ -316,7 +316,7 @@ def test_split_can_be_turned_off_and_is_skipped_with_header_row() -> None:
 
 def test_form_and_table_in_one_sheet_are_read_separately() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _grid(worksheet, columns=20)
     _put(worksheet, "B1:E1", "項目A")
