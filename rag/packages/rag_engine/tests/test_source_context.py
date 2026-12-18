@@ -31,7 +31,7 @@ def make_record(index: int, path: Sequence[str], *, enabled: bool | None = None,
 
 
 @pytest.mark.parametrize("enabled", [True, False, None])
-def test_final_prompt_keeps_each_complete_path_separate_from_quote(enabled: bool) -> None:
+def test_final_prompt_keeps_each_complete_path_separate_from_quote(enabled: bool | None) -> None:
     records = [
         make_record(1, ["分類 A", "機能 A", "説明"], enabled=enabled),
         make_record(2, ["分類 B", "機能 A", "説明"], enabled=enabled),
