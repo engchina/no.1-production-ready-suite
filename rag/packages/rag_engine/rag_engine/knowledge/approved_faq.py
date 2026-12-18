@@ -178,7 +178,7 @@ def load_approved_faq_excel_rows(path: str | Path) -> list[ApprovedFaqImportRow]
     question_column = columns["QUESTION"]
     answer_column = columns["ANSWER"]
     rows: list[ApprovedFaqImportRow] = []
-    for index, row in frame.iterrows():
+    for row_number, (_, row) in enumerate(frame.iterrows(), start=2):
         question_value = "" if pd.isna(row.get(question_column)) else row.get(question_column)
         answer_value = "" if pd.isna(row.get(answer_column)) else row.get(answer_column)
         question = _clean_single_line_text(question_value, MAX_APPROVED_FAQ_QUESTION_LENGTH)
@@ -191,7 +191,7 @@ def load_approved_faq_excel_rows(path: str | Path) -> list[ApprovedFaqImportRow]
                 approved_answer=approved_answer,
                 source_file=file_path.name,
                 sheet=str(sheet_name),
-                row=int(index) + 2,
+                row=row_number,
             )
         )
 

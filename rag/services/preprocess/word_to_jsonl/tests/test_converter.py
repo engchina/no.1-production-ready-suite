@@ -39,7 +39,7 @@ from rag_parser_core.structured_records import (
 
 from app import converters
 from app.converters import WordRejected, convert
-from tests.fixtures import SYNTHETIC_DOC, mark_header_row, save, synthetic_docx
+from tests.fixtures import SYNTHETIC_DOC, append_xml, mark_header_row, save, synthetic_docx
 
 
 def _convert(data: bytes, extension: str | None = None) -> Any:
@@ -254,7 +254,7 @@ def test_outline_level_and_numbered_heading() -> None:
     heading = document.add_paragraph("アウトラインの見出し")
     outline = OxmlElement("w:outlineLvl")
     outline.set(qn("w:val"), "1")
-    heading._p.get_or_add_pPr().append(outline)
+    append_xml(heading._p.get_or_add_pPr(), outline)
     document.add_paragraph("本文")
     sections = _sections(_records(save(document)))
     assert [(s.heading, s.level) for s in sections] == [("アウトラインの見出し", 2)]
@@ -366,8 +366,8 @@ def test_tracked_changes_keep_insertions_and_drop_deletions() -> None:
     dtext.text = "削除"
     drun.append(dtext)
     deleted.append(drun)
-    paragraph._p.append(inserted)
-    paragraph._p.append(deleted)
+    append_xml(paragraph._p, inserted)
+    append_xml(paragraph._p, deleted)
     outcome = _convert(save(document))
     assert "word_tracked_changes_accepted" in outcome.warnings
     records = parse_structured_records(outcome.derived_bytes)
@@ -407,7 +407,7 @@ def test_footnotes_and_images_are_reported_not_extracted() -> None:
     drawing = OxmlElement("w:drawing")
     run = OxmlElement("w:r")
     run.append(drawing)
-    paragraph._p.append(run)
+    append_xml(paragraph._p, run)
     w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     footnotes = (
         f'<w:footnotes xmlns:w="{w}">'

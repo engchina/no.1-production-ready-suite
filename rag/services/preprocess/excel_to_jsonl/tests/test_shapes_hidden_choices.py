@@ -145,7 +145,7 @@ def _with_drawing(source: bytes, anchors: list[str], *, sheet: int = 1) -> bytes
 
 def test_text_box_over_blank_field_becomes_form_value() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _form_sheet(worksheet)
     alternate = (
@@ -180,7 +180,7 @@ def test_text_box_over_blank_field_becomes_form_value() -> None:
 
 def test_text_box_is_read_by_table_layout_as_preamble() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "一覧"
     # 1・2 行目は空け、表は 3 行目から。
     for index, row in enumerate(
@@ -216,7 +216,7 @@ def test_text_box_is_read_by_table_layout_as_preamble() -> None:
 
 def test_text_box_beside_table_is_kept_as_its_own_item() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     for row in (["列A", "列B"], ["a1", 1], ["a2", 2], ["a3", 3]):
         worksheet.append(row)
     # 表の列と重ならない右の離れた場所のテキストボックス（1 行だけの領域）。
@@ -233,7 +233,7 @@ def test_text_box_beside_table_is_kept_as_its_own_item() -> None:
 
 def test_text_box_over_filled_cells_is_placed_in_free_cell_or_diagnosed() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _form_sheet(worksheet)
     source = _with_drawing(
@@ -330,7 +330,7 @@ def test_xls_reports_shapes_and_skips_hidden_columns(monkeypatch: pytest.MonkeyP
 
 def _table_with_hidden() -> openpyxl.Workbook:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "一覧"
     for row in (
         ["列A", "列B", "補助", "列D"],
@@ -364,7 +364,7 @@ def test_hidden_rows_and_columns_are_skipped_by_default() -> None:
 
 def test_rows_hidden_by_auto_filter_are_read() -> None:
     workbook = _table_with_hidden()
-    workbook.active.auto_filter.ref = "A1:D4"
+    workbook.worksheets[0].auto_filter.ref = "A1:D4"
     sheet = _sheet(_document(_bytes(workbook)))
     # フィルターで隠れた行（3 行目）は読む。隠した列（C）は読まない。
     assert [block.values["列A"] for block in sheet.blocks] == ["a1", "a2", "a3"]
@@ -375,7 +375,7 @@ def test_rows_hidden_by_auto_filter_are_read() -> None:
 
 def test_hidden_helper_column_is_not_read_into_form_fields() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _form_sheet(worksheet)
     worksheet["AD3"] = "補助の値"
@@ -416,7 +416,7 @@ def test_read_choice(value: str, expected: str | None) -> None:
 
 def test_choice_marks_become_selected_value_in_form_and_jsonl() -> None:
     workbook = openpyxl.Workbook()
-    worksheet = workbook.active
+    worksheet = workbook.worksheets[0]
     worksheet.title = "様式"
     _form_sheet(worksheet)
     _put(worksheet, "F4:N4", "■有 □無")
