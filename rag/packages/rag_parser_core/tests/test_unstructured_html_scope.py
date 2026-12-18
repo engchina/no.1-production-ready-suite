@@ -11,7 +11,7 @@ from rag_parser_core.result import UNSTRUCTURED_TEXT_CONTRACT
 
 
 @pytest.mark.parametrize("tag", ["main", "MAIN", "main\nclass='x'"])
-def test_only_real_main_tag_names_are_replaced(tag):
+def test_only_real_main_tag_names_are_replaced(tag: str) -> None:
     html = (
         "<!doctype html><header>題名</header><!-- <main>comment</main> -->"
         f'<script>"<main>x</main>"</script><{tag}>本文 &amp; 字</main><footer>版</footer>'

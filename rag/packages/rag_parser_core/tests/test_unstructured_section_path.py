@@ -102,7 +102,9 @@ def test_plain_text_numbered_headings_take_their_level_from_the_number(
         "第1章は合成の手順を説明する。",  # 文で終わる
     ],
 )
-def test_plain_text_body_lines_with_number_like_prefix_are_not_promoted(monkeypatch, line):
+def test_plain_text_body_lines_with_number_like_prefix_are_not_promoted(
+    monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
     elements = _parse(
         monkeypatch,
         [_element("Title", "第1章 合成の概要"), _element("NarrativeText", line)],
@@ -226,7 +228,9 @@ def test_plain_text_titles_with_body_stay_headings(monkeypatch: pytest.MonkeyPat
         ),
     ],
 )
-def test_titles_without_body_stay_headings_outside_plain_text(monkeypatch, filetype, content_type):
+def test_titles_without_body_stay_headings_outside_plain_text(
+    monkeypatch: pytest.MonkeyPatch, filetype: str, content_type: str
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -245,7 +249,9 @@ def test_titles_without_body_stay_headings_outside_plain_text(monkeypatch, filet
     ("filetype", "content_type"),
     [("text/markdown", "text/markdown"), ("text/html", "text/html")],
 )
-def test_markup_headings_build_hierarchy_from_category_depth(monkeypatch, filetype, content_type):
+def test_markup_headings_build_hierarchy_from_category_depth(
+    monkeypatch: pytest.MonkeyPatch, filetype: str, content_type: str
+) -> None:
     elements = _parse(
         monkeypatch,
         [

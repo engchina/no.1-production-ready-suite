@@ -6,6 +6,7 @@ import pytest
 
 from rag_parser_core.language import (
     FIELD_SPECS,
+    FieldSpec,
     LanguagePackError,
     _digest,
     build_pack,
@@ -14,7 +15,7 @@ from rag_parser_core.language import (
 
 
 @pytest.mark.parametrize("spec", FIELD_SPECS, ids=lambda spec: f"{spec.section}.{spec.key}")
-def test_every_current_field_is_required_without_mutating_saved_input(spec):
+def test_every_current_field_is_required_without_mutating_saved_input(spec: FieldSpec) -> None:
     saved = builtin_pack().to_dict()
     del saved[spec.section][spec.key]
     before = deepcopy(saved)
@@ -33,7 +34,7 @@ def test_retired_sections_are_not_silently_removed_from_saved_pack() -> None:
 
 
 @pytest.mark.parametrize("ingest", [True, False])
-def test_fill_missing_uses_builtin_value_and_hashes_only_saved_fields(ingest):
+def test_fill_missing_uses_builtin_value_and_hashes_only_saved_fields(ingest: bool) -> None:
     """項目を足す前に保存したもの: 組み込みの値で補い、hash は保存していた項目だけ(#5476)。"""
     added = next(spec for spec in FIELD_SPECS if spec.ingest is ingest)
     builtin = builtin_pack()
