@@ -43,7 +43,7 @@ class VisionCheckpoints:
         self.entries: dict[str, dict] = {}
         self.phase = "pictures"
         self.discovery_complete = False
-        self.current = None
+        self.current: dict[str, str | int] | None = None
 
     def register(self, records, state="pending") -> None:
         """検出済み対象を登録する。TableはPicture処理後に追加検出される。"""

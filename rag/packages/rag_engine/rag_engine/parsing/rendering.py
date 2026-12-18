@@ -356,8 +356,8 @@ def _open_image_as_rgb(image_path: str | Path):
         raise RuntimeError("Pillow が未インストールのため画像を読み込めません。`pip install pillow` を実行してください。") from exc
 
     try:
-        with Image.open(str(image_path)) as image:
-            image = ImageOps.exif_transpose(image)
+        with Image.open(str(image_path)) as source:
+            image = ImageOps.exif_transpose(source)
             image.load()
             if image.mode in {"RGBA", "LA"} or (image.mode == "P" and "transparency" in image.info):
                 rgba = image.convert("RGBA")

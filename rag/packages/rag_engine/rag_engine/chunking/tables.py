@@ -17,6 +17,7 @@ from rag_engine.chunking.records import (
     _bbox_contains,
     _bbox_intersects,
     _bbox_tuple,
+    _copy_metadata,
     _filter_image_evidence,
     _join_records_text,
     _record_text,
@@ -45,7 +46,7 @@ def _table_record_with_metadata(record: dict[str, Any], records: Sequence[dict[s
     enriched = dict(record)
     if enhanced_html:
         enriched["text"] = enhanced_html
-    raw = dict(enriched.get("raw") if isinstance(enriched.get("raw"), dict) else {})
+    raw = _copy_metadata(enriched.get("raw"))
     if structure:
         raw["table_structure"] = structure
         raw["table_chunking_strategy"] = "structured_table"
@@ -349,7 +350,7 @@ def _contained_table_visual_evidence(
                 "vision_model": str(raw.get("vision_model") or ""),
                 "vision_error": str(raw.get("vision_error") or ""),
                 "visual_kind": str(raw.get("visual_kind") or raw.get("picture_kind") or raw.get("visual_artifact_type") or ""),
-                "visual_structure": (dict(raw.get("visual_structure")) if isinstance(raw.get("visual_structure"), dict) else {}),
+                "visual_structure": _copy_metadata(raw.get("visual_structure")),
                 "visual_role": visual_role_from_ref(raw),
             }
         )
@@ -412,9 +413,8 @@ def _table_context(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         structure = structure_value if isinstance(structure_value, dict) else {}
         row_group_value = ref.get("table_row_group")
         row_group = row_group_value if isinstance(row_group_value, dict) else {}
-        visual_evidence = _filter_image_evidence(
-            ref.get("table_visual_evidence") if isinstance(ref.get("table_visual_evidence"), list) else []
-        )
+        visuals = ref.get("table_visual_evidence")
+        visual_evidence = _filter_image_evidence(visuals if isinstance(visuals, list) else [])
         if not structure and not row_group and not visual_evidence:
             continue
         table_id = str(ref.get("source_table_record_id") or ref.get("record_id") or "").strip()

@@ -43,6 +43,7 @@ def read_page_number(text: str, page: int) -> PageNumber | None:
     if not match:
         return None
     token = match.group(1)
+    label: int | str
     if token.isdigit():
         value, system, label = int(token), ARABIC, int(token)
     elif (roman := parse_roman(token)) is not None:

@@ -946,6 +946,8 @@ def _chunk_from_payload(payload: Any) -> DocumentChunk:
         raise ValueError("chunk_level が不正です。")
     metadata_value = payload.get("metadata")
     metadata = metadata_value if isinstance(metadata_value, dict) else {}
+    source_seq_ranges = payload.get("source_seq_ranges")
+    source_record_refs = payload.get("source_record_refs")
     normalized_metadata = _normalize_chunk_metadata(metadata, payload)
     return DocumentChunk(
         chunk_id=_required_string(payload, "chunk_id"),
@@ -963,7 +965,7 @@ def _chunk_from_payload(payload: Any) -> DocumentChunk:
         source_engine_label=_required_string(payload, "source_engine_label", allow_empty=True),
         page_start=int(payload.get("page_start") or 0),
         page_end=int(payload.get("page_end") or 0),
-        source_seq_ranges=payload.get("source_seq_ranges") if isinstance(payload.get("source_seq_ranges"), list) else [],
-        source_record_refs=payload.get("source_record_refs") if isinstance(payload.get("source_record_refs"), list) else [],
+        source_seq_ranges=source_seq_ranges if isinstance(source_seq_ranges, list) else [],
+        source_record_refs=source_record_refs if isinstance(source_record_refs, list) else [],
         metadata=normalized_metadata,
     )

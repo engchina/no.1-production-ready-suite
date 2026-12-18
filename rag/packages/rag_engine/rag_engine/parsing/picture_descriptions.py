@@ -767,6 +767,8 @@ def _describe_layout_pictures(
     def received(work: _VisionWork, response: dict[str, Any]) -> None:
         work.response = response
         # 応答受信直後に保存し、後続の分類・整表処理が落ちても再送を避ける。
+        if work.key is None:
+            raise CheckpointError("Vision の保存キーが未設定です。")
         ledger.save(work.key, response, work.record, state="received")
 
     def postprocess(work: _VisionWork) -> None:
@@ -811,6 +813,8 @@ def _describe_layout_pictures(
             from rag_engine.parsing.table_visual_rows import enrich_table_visual_rows
 
             # 行の対応づけが失敗したときに、説明の本文だけが残らないよう、先に行う。
+            if work.page is None:
+                raise RuntimeError("表のページ画像が未設定です。")
             enrich_table_visual_rows(record, work.page, description, run_dir)
             record.raw["table_vision_text"] = sentence
             record.raw["visual_artifact_type"] = "table"
@@ -862,6 +866,8 @@ def _describe_layout_pictures(
             error: Exception | None = None
             try:
                 if prepare(work):
+                    if work.crop_path is None or work.metadata is None or work.context_path is None:
+                        raise RuntimeError("画像の入力準備が完了していません。")
                     received(
                         work,
                         describer.describe(
@@ -1482,7 +1488,7 @@ def _expand_bbox(
 
 
 def _boxes_intersect(
-    left: tuple[float, float, float, float],
+    left: Sequence[float],
     right: tuple[float, float, float, float],
 ) -> bool:
     return left[0] < right[2] and left[2] > right[0] and left[1] < right[3] and left[3] > right[1]

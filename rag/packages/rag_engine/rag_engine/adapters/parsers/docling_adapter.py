@@ -142,7 +142,7 @@ class DoclingAdapter:
         for picture_ref, picture in pictures_by_ref.items():
             for page_number in sorted(
                 {
-                    int(prov.get("page_no"))
+                    int(prov["page_no"])
                     for prov in picture.get("prov", []) or []
                     if isinstance(prov, dict) and isinstance(prov.get("page_no"), int)
                 }
@@ -1278,7 +1278,7 @@ def _docling_bbox_to_image(bbox: dict[str, Any], page) -> list[float] | None:
     top = bbox.get("t")
     right = bbox.get("r")
     bottom = bbox.get("b")
-    if None in (left, top, right, bottom):
+    if left is None or top is None or right is None or bottom is None:
         return None
     origin = str(bbox.get("coord_origin") or bbox.get("coordOrigin") or "TOPLEFT").upper()
     raw = [float(left), float(top), float(right), float(bottom)]

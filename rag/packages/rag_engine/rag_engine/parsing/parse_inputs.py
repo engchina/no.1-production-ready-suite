@@ -422,7 +422,7 @@ def _optional_bool(payload: dict[str, Any], key: str, *, default: bool) -> bool:
 
 def _required_number(payload: dict[str, Any], key: str, *, positive: bool) -> float:
     value = payload.get(key)
-    if isinstance(value, bool):
+    if value is None or isinstance(value, bool):
         raise ParseInputValidationError(f"{key} が数値ではありません。")
     try:
         number = float(value)
