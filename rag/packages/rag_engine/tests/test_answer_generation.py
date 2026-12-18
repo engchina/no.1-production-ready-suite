@@ -9,11 +9,13 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from grounded_stub import AnswerOutput, CitedEvidenceOutput
-
-from rag_engine.adapters.oracle.store import AdbHybridSearchUnavailable, HybridSearchResult, StoredChunk
+from rag_engine.adapters.oracle.store import (
+    AdbHybridSearchUnavailable,
+    HybridSearchResult,
+    StoredChunk,
+)
 from rag_engine.chunking import ChunkingConfig, create_chunk_run
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.answering import (
     RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
     AnswerContext,
@@ -36,9 +38,10 @@ from rag_engine.generation.answering import (
 )
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
+from tests.grounded_stub import AnswerOutput, CitedEvidenceOutput
 
 
-def heading(name: str) -> re.Pattern:
+def heading(name: str) -> re.Pattern[str]:
     """実行記録の見出し（「1. 名前」「1.2 名前」、任意で「［LLM n 回 / x 秒］」）に一致し、詳細文の同じ語には一致しない。"""
     return re.compile(rf"(?m)^ *\d+(?:\.\d+)*\.? {re.escape(name)}(?: ［[^］]*］)?$")
 
@@ -60,7 +63,7 @@ class AnswerGenerationTests(unittest.TestCase):
         backend.start()
         self.addCleanup(backend.stop)
         """主張と引用の生成は専用テストで検証し、検索・実行フローのテストから分離する。"""
-        from grounded_stub import stub_generation
+        from tests.grounded_stub import stub_generation
 
         stub_generation(self)
 
@@ -1100,11 +1103,11 @@ def _chunk_record(
     )
 
 
-def _chunk_run_stub():
+def _chunk_run_stub() -> SimpleNamespace:
     return SimpleNamespace(chunk_run_id="abcdef-1234567890ab")
 
 
-def _rerank_ready_settings():
+def _rerank_ready_settings() -> Settings:
     """外部環境に依存しない rerank 有効設定を返します。"""
     return replace(
         get_settings(),

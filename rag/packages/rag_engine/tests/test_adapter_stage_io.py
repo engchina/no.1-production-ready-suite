@@ -5,8 +5,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from test_adb_vector_store import _ConnectionContext, _stored_chunk
-from test_completion_stage_io import PolicyRecorder
 
 from rag_engine.adapters import oci
 from rag_engine.adapters.oracle import store
@@ -14,6 +12,8 @@ from rag_engine.config import get_settings
 from rag_engine.knowledge.classification import ClassificationFilter
 from rag_engine.resources.tracing import bind_trace_observer
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter
+from tests.test_adb_vector_store import _ConnectionContext, _stored_chunk
+from tests.test_completion_stage_io import PolicyRecorder
 
 
 @pytest.mark.parametrize("enabled", [True, False])

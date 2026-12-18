@@ -1,22 +1,25 @@
 """追加検索と画像準備の入力・出力を実際の回答入口で照合する。"""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
-from grounded_stub import echo_model
-from test_answer_generation import _chunk_run_stub, _rerank_ready_settings
-from test_guide_steps import context, parent, plan
-from test_query_stage_io import Recorder
 
+from rag_engine.config import Settings
 from rag_engine.generation import answering as a
-from rag_engine.generation.answer_models import AnswerResponse
+from rag_engine.generation.answer_models import AnswerContext, AnswerQuestionResult, AnswerResponse
 from rag_engine.knowledge.classification import ClassificationFilter
 from rag_engine.resources.tracing import bind_trace_observer
+from rag_engine.retrieval.guide_steps import GuidePlan
 from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizationResult
+from tests.grounded_stub import echo_model
+from tests.test_answer_generation import _chunk_run_stub, _rerank_ready_settings
+from tests.test_guide_steps import context, parent, plan
+from tests.test_query_stage_io import Recorder
 
 
 class PolicyRecorder(Recorder):
-    def __init__(self, enabled=True):
+    def __init__(self, enabled: bool = True) -> None:
         super().__init__()
         self.enabled = enabled
 
@@ -32,14 +35,24 @@ class PolicyRecorder(Recorder):
         return observe()
 
 
-def run(monkeypatch, recorder, *, question="合成の質問", guide=None, generate=False, settings=None, search=None, request=None):
+def run(
+    monkeypatch: pytest.MonkeyPatch,
+    recorder: Recorder,
+    *,
+    question: str = "合成の質問",
+    guide: GuidePlan | None = None,
+    generate: bool = False,
+    settings: Settings | None = None,
+    search: Callable[..., AnswerContext] | None = None,
+    request: str | None = None,
+) -> AnswerQuestionResult:
     original = context(parent("old", "合成本文"))
     monkeypatch.setattr(a, "load_latest_or_source_chunk_run", lambda *args, **kwargs: _chunk_run_stub())
     monkeypatch.setattr(a, "check_adb_hybrid_search_ready", lambda *args, **kwargs: None)
     monkeypatch.setattr(a, "build_adb_hybrid_answer_context", search or (lambda *args, **kwargs: original))
     monkeypatch.setattr(a, "parse_text_response", echo_model)
     with bind_trace_observer(recorder.observe):
-        return a.answer_question_result(
+        result = a.answer_question_result(
             question,
             "synthetic-run",
             ["docling"],
@@ -50,6 +63,8 @@ def run(monkeypatch, recorder, *, question="合成の質問", guide=None, genera
             classification_filter=ClassificationFilter(large_category="synthetic-category"),
             request_question=request,
         )
+    assert isinstance(result, AnswerQuestionResult)
+    return result
 
 
 @pytest.mark.parametrize("enabled", [True, False])

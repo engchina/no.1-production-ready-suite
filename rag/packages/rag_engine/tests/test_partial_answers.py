@@ -3,13 +3,17 @@
 import json
 
 import pytest
-from test_batched_evidence import block, body, config, finding, span
 
 from rag_engine.generation.batched_evidence import prepare_batched_evidence
 from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.generation.grounded import run_round, tag_spans
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
-from rag_engine.generation.partial_answers import SummaryClaim, SummaryClaims, combine_partial_answers
+from rag_engine.generation.partial_answers import (
+    SummaryClaim,
+    SummaryClaims,
+    combine_partial_answers,
+)
+from tests.test_batched_evidence import block, body, config, finding, span
 
 
 def test_full_chunks_in_local_calls_and_only_verified_answers_in_final_call():
@@ -103,11 +107,10 @@ def test_multiple_summary_levels_preserve_all_citations():
 
 
 def test_file_without_a_versioned_head_is_reported_without_calling_the_model():
-    from test_generation_document_background import deps, record
-
     from rag_engine.dependencies import bind_dependencies
     from rag_engine.generation.answer_models import AnswerContext
     from rag_engine.generation.answering import synthesize_grounded_answer
+    from tests.test_generation_document_background import deps, record
 
     item = record()
     with bind_dependencies(deps(lambda **kw: [])):

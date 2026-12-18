@@ -5,7 +5,6 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
-from test_section_expansion import SectionStub, _seed_context
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -13,6 +12,7 @@ from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.resources.context_expansion_trace import context_read_receipt
 from rag_engine.resources.tracing import bind_trace_observer
+from tests.test_section_expansion import SectionStub, _seed_context
 
 
 @dataclass
@@ -222,9 +222,8 @@ def test_sections_that_push_the_evidence_into_batched_reading_are_not_read():
 
 def test_document_first_chunks_count_toward_the_whole_evidence():
     """生成の前に文書ごとに足す先頭の chunk も根拠の全体に数え、その分で予算を超える章節は読まない（#5820）。"""
-    from test_section_expansion import _child
-
     from rag_engine.retrieval.metadata_context import document_context_key
+    from tests.test_section_expansion import _child
 
     question, text = "合成の質問", "合成の文書の題名と前提。" * 20
     head = replace(_child("c2a"), chunk_uid="head", chunk_id="head", parent_chunk_uid="", parent_chunk_id="")

@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from rag_engine.adapters.oracle.store import _json_dict, _stored_chunk_from_row
-from rag_engine.generation.answering import AnswerRecord
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.retrieval.context_builder import (
     ContextBuildRequest,
     build_chunk_context_bundle,
@@ -69,7 +69,17 @@ def test_invalid_nonempty_metadata_is_not_silently_erased(value):
     assert "secret" not in str(error.value)
 
 
-def rec(key, level, seq, text, *, parent="", page=1, source="manual.pdf", headings=None):
+def rec(
+    key: str,
+    level: str,
+    seq: int,
+    text: str,
+    *,
+    parent: str = "",
+    page: int = 1,
+    source: str = "manual.pdf",
+    headings: list[str] | None = None,
+) -> AnswerRecord:
     return AnswerRecord(
         id=key,
         engine="docling",

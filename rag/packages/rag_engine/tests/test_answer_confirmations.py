@@ -1,10 +1,9 @@
 """回答の確定に必要な実データ・別の資料の確認を案内する (#688)。"""
 
-from test_grounded_answer import FakeModel, audit, context, draft, record, run
-
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_locator import EVIDENCE_LABEL
 from rag_engine.models.llm import GroundedDraft
+from tests.test_grounded_answer import FakeModel, audit, context, draft, record, run
 
 
 def _draft(**extra):

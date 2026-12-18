@@ -20,11 +20,23 @@ from rag_engine.generation import form_field_kinds
 from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.generation.answering import _grounded_prompt
 from rag_engine.models.layout import LayoutRecord, PageImage
-from rag_engine.models.llm import FORM_FIELD_KINDS, FormFieldOutput, GroundedCitation, PictureDescriptionOutput
+from rag_engine.models.llm import (
+    FORM_FIELD_KINDS,
+    FormFieldOutput,
+    GroundedCitation,
+    PictureDescriptionOutput,
+)
 from rag_engine.parsing.content_labels import content_labels
-from rag_engine.parsing.picture_descriptions import _bounded_vision_description, describe_docling_pictures, vision_description_text
+from rag_engine.parsing.picture_descriptions import (
+    _bounded_vision_description,
+    describe_docling_pictures,
+    vision_description_text,
+)
 from rag_engine.parsing.vision_checkpoints import VisionCheckpoints
-from rag_engine.parsing.vision_prompt_rules import refine_image_retrieval_prompt, vision_extraction_rules
+from rag_engine.parsing.vision_prompt_rules import (
+    refine_image_retrieval_prompt,
+    vision_extraction_rules,
+)
 
 # 合成の画面の図の VLM の応答（録画応答）。選択の項目・自由入力の項目・種類の分からない項目を 1 つずつ持つ。
 RECORDED_RESPONSE = {
@@ -76,7 +88,11 @@ class OutputContractTests(unittest.TestCase):
             '  "form_fields": [{"name": "項目名", "value": "表示値。空欄なら空文字", "state": '
             '"selected / unselected / enabled / disabled / required / optional / unknown"}],'
         )
-        from rag_engine.adapters.oci import _picture_output_contract, _render_prompt, picture_response_schema
+        from rag_engine.adapters.oci import (
+            _picture_output_contract,
+            _render_prompt,
+            picture_response_schema,
+        )
 
         saved = "方針\n{\n" + old + "\n}"
         refined = refine_image_retrieval_prompt(saved)
@@ -413,9 +429,8 @@ class CitableFieldKindTests(unittest.TestCase):
     def test_generation_material_keeps_structured_kind_when_body_has_no_kind(self):
         from dataclasses import replace
 
-        from test_grounded_answer import context, record
-
         from rag_engine.generation.answering import _grounded_spans
+        from tests.test_grounded_answer import context, record
 
         source = record(0, "画面の説明だけ", "設定画面", page=3)
         source = replace(source, metadata=_chunk("parent", [{"name": "項目A", "kind": "select"}]).metadata)

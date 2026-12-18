@@ -1,18 +1,22 @@
 """要点と結果のinline契約に、モデルによる重複分類・内部番号を要求しない。"""
 
 import json
+from typing import Any
 
 import pytest
 from openai.lib._parsing._responses import type_to_text_format_param
-from pydantic import ValidationError
-from test_citation_unit_ids import snapshot
+from pydantic import BaseModel, ValidationError
 
 from rag_engine.generation.answer_parts_wire import answer_parts_model
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
+from tests.test_citation_unit_ids import snapshot
 
 
-def case():
+def case() -> tuple[dict[str, Any], type[BaseModel], SentUnitCatalog]:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     schema = answer_parts_model(generation_draft_wire_model(), catalog)

@@ -5,13 +5,16 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from citation_unit_support import without_unit_annotations
 
 from rag_engine.generation import grounded
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.knowledge.prompt_files import neutralize_boundary_markers
 from rag_engine.models.llm import GroundedItem
 from rag_engine.retrieval.character_forms import fold_width
+from tests.citation_unit_support import without_unit_annotations
 
 STEPS = "(1) 画面Aを開く。\n(2) 項目Bを選ぶ。\n(3) 実行を押す。"
 

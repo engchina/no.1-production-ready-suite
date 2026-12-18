@@ -11,12 +11,11 @@ LLM は差し替え、評価の質問の形（評価用の合成資料の原文�
 import json
 import unittest
 
-from test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
-
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_envelope import requires_environment_data
 from rag_engine.models.llm import GroundedDraft
 from rag_engine.retrieval.task_contract import task_contract
+from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
 
 MANUAL = "portal-operations-manual.pdf"
 PREMISE = "本書の操作ができるのは「ポータル管理者」ロールを持つ利用者だけです。"

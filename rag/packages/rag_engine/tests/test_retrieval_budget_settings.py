@@ -58,10 +58,18 @@ class EvidenceBudgetTraceTest(unittest.TestCase):
     def _trace(self, *, evidence_budget_chars=None, **overrides):
         from dataclasses import replace
 
-        from test_grounded_answer import LIST_TEXT, FakeModel, audit, context, draft, ids, item, record
-
         from rag_engine.dependencies import AnswerDependencies, bind_dependencies
         from rag_engine.generation.answering import synthesize_grounded_answer
+        from tests.test_grounded_answer import (
+            LIST_TEXT,
+            FakeModel,
+            audit,
+            context,
+            draft,
+            ids,
+            item,
+            record,
+        )
 
         def unused(*a, **k):
             return (_ for _ in ()).throw(AssertionError("unexpected I/O"))

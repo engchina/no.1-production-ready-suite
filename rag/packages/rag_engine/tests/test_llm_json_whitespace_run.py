@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from test_llm_stall_resend import PROVIDER, USAGE, _Clock
 
 from rag_engine.adapters import oci
 from rag_engine.config import get_settings
@@ -18,6 +17,7 @@ from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.generation.full_answer_wire import full_answer_model
 from rag_engine.resources.deadline import Deadline, bind_deadline
 from rag_engine.resources.llm_usage import LlmUsage, llm_usage
+from tests.test_llm_stall_resend import PROVIDER, USAGE, _Clock
 
 LIMIT = 1000
 # 「confidence」の値の前で空白と改行だけが続いた出力（出力の上限まで終わらない）。

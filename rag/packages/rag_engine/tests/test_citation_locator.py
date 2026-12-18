@@ -7,8 +7,6 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from application_verdict_stub import audit_reply, is_application_schema
-from citation_unit_support import generated_fixture
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -17,6 +15,8 @@ from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.citation_locator import clean_evidence_locators
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
+from tests.application_verdict_stub import audit_reply, is_application_schema
+from tests.citation_unit_support import generated_fixture
 
 SENTENCE = "設備を変更するときは費用を申請者が負担します"
 

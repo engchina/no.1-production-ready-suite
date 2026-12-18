@@ -1,9 +1,9 @@
 """選択後の全文背景、原文関連、版、重複、文書順位を合成入力で確認する。"""
 
 import json
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-
-from test_batched_evidence import body, config, finding
+from typing import Any
 
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
@@ -14,15 +14,24 @@ from rag_engine.generation.document_background import (
     DocumentBackgroundReader,
     without_embedded_background,
 )
-from rag_engine.generation.document_inputs import document_key, document_priority, order_document_spans, with_first_chunks
+from rag_engine.generation.document_inputs import (
+    document_key,
+    document_priority,
+    order_document_spans,
+    with_first_chunks,
+)
 from rag_engine.generation.grounded import format_functions, generation_unit_catalog, tag_spans
-from rag_engine.knowledge.document_metadata import extract_first_page_context, normalize_first_page_context
+from rag_engine.knowledge.document_metadata import (
+    extract_first_page_context,
+    normalize_first_page_context,
+)
 from rag_engine.models.storage import StoredChunk
 from rag_engine.retrieval.evidence_selection import evidence_spans
 from rag_engine.retrieval.metadata_context import document_context_key
+from tests.test_batched_evidence import body, config, finding
 
 
-def record():
+def record() -> AnswerRecord:
     return AnswerRecord(
         id="selected",
         engine="native",
@@ -45,7 +54,7 @@ def page(text, record_id="r1"):
     )
 
 
-def deps(reader):
+def deps(reader: Callable[..., Sequence[Mapping[str, Any]]]) -> AnswerDependencies:
     return AnswerDependencies(
         search=lambda **kw: None,
         check_ready=lambda **kw: None,
@@ -190,7 +199,7 @@ def test_document_rank_uses_best_valid_score():
     assert list(dict.fromkeys(document_key(value) for value in ordered)) == [("b",), ("a",), ("c",), ("d",)]
 
 
-def first_chunk(original, *, chunk_seq=0, text="合成の文書の題名と前提。"):
+def first_chunk(original: AnswerRecord, *, chunk_seq: int = 0, text: str = "合成の文書の題名と前提。") -> StoredChunk:
     return StoredChunk(
         chunk_uid="first",
         chunk_id="first",

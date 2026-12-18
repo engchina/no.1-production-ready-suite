@@ -3,8 +3,6 @@
 import re
 from types import SimpleNamespace
 
-from citation_unit_support import legacy_generation_output_model
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
@@ -13,6 +11,7 @@ from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft
 from rag_engine.generation.grounded import CheckedItem
+from tests.citation_unit_support import legacy_generation_output_model
 
 RULE = "申請は開始日の10日前までに行います。"
 EXCEPTION = "区分Bの場合は3日前までです。"

@@ -10,14 +10,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from test_grounded_answer import FakeModel, context, ids, record
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.grounded import _request_plan_errors
 from rag_engine.models.llm import GroundedDraft
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
+from tests.test_grounded_answer import FakeModel, context, ids, record
 
 QUESTION = "添付の作業表の作業費は合計いくらですか？"
 RULE = "作業費は一件あたり三百円とする。"

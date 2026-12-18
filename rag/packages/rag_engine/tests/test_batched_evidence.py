@@ -6,14 +6,18 @@ from collections import defaultdict
 from dataclasses import replace
 
 import pytest
-from budget_settings import with_evidence_budget
 from pydantic import ValidationError
 
 from rag_engine.adapters.oci import LlmStreamOutputMissing
 from rag_engine.config import get_settings
 from rag_engine.generation.answering import _invalid_structured_output
-from rag_engine.generation.batched_evidence import BatchReading, prepare_batched_evidence, verified_candidate
+from rag_engine.generation.batched_evidence import (
+    BatchReading,
+    prepare_batched_evidence,
+    verified_candidate,
+)
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
+from tests.budget_settings import with_evidence_budget
 
 
 def config(**kwargs):
@@ -895,7 +899,11 @@ def test_reading_answer_rule_is_sent_once_from_the_schema():
     from openai.lib._parsing._responses import type_to_text_format_param
     from pr_backend_core.response_schema import with_schema_field_guide
 
-    from rag_engine.generation.batched_evidence import BATCH_READING_PROMPT, READING_ANSWER_DESCRIPTION, _reading_model
+    from rag_engine.generation.batched_evidence import (
+        BATCH_READING_PROMPT,
+        READING_ANSWER_DESCRIPTION,
+        _reading_model,
+    )
 
     text = "合成の規則 A は 3 日とする。\nただし、例外 B では 5 日とする。"
     value = {"source_id": "doc#0", "text": text, "source": "合成の資料 A", "page": 1}

@@ -11,12 +11,16 @@ import re
 from typing import Any
 
 import pytest
-from budget_settings import with_evidence_budget
-from test_answer_flow_single_generation import _run_traced, context, record, retrying_parse
 
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
-from rag_engine.generation.full_answer_wire import CITATION_MISSING_MESSAGE, full_answer_model, lacks_citation
+from rag_engine.generation.full_answer_wire import (
+    CITATION_MISSING_MESSAGE,
+    full_answer_model,
+    lacks_citation,
+)
+from tests.budget_settings import with_evidence_budget
+from tests.test_answer_flow_single_generation import _run_traced, context, record, retrying_parse
 
 SOURCE = "合成装置Aの入力電圧は12 Vです。"
 QUESTION = "合成装置Aの入力電圧は？"
@@ -121,11 +125,10 @@ def test_no_citation_is_required_when_no_evidence_was_sent():
 @pytest.mark.parametrize("cited_from", [1, None], ids=["recovered", "still-missing"])
 def test_batched_reading_checks_only_the_final_generation(cited_from):
     """分割読取の組ごとの読取は対象外。最終生成だけを確かめ、読取は再試行しない。"""
-    from test_batched_evidence import FILLER, PRINCIPLE, _record, body, config, finding
-
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation import answering
     from rag_engine.generation.batched_evidence import BatchReading
+    from tests.test_batched_evidence import FILLER, PRINCIPLE, _record, body, config, finding
 
     calls: list[str] = []
     prompts: list[str] = []

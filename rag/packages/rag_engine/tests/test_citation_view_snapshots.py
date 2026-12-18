@@ -4,12 +4,15 @@ from dataclasses import FrozenInstanceError
 from typing import Any
 
 import pytest
-from citation_unit_support import selected_answer_payload
 
 from rag_engine.config import get_settings
 from rag_engine.generation import grounded
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.models.llm import GroundedCitation, GroundedItem
+from tests.citation_unit_support import selected_answer_payload
 
 LONG = "対象を選択します。" * 30 + "\n" + "結果を保存します。" * 30
 

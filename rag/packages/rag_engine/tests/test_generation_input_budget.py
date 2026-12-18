@@ -5,7 +5,11 @@ from dataclasses import replace
 import pytest
 
 from rag_engine.config import get_settings
-from rag_engine.generation.input_budget import GenerationInputBudgetExceeded, ensure_model_input, model_input_measurement
+from rag_engine.generation.input_budget import (
+    GenerationInputBudgetExceeded,
+    ensure_model_input,
+    model_input_measurement,
+)
 
 
 def settings(**overrides):
@@ -23,10 +27,9 @@ def test_final_repair_input_checks_immutable_draft_and_feedback_too():
 
 
 def test_synthesis_does_not_send_fixed_input_that_cannot_fit():
-    from test_grounded_answer import context, record
-
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation.answering import synthesize_grounded_answer
+    from tests.test_grounded_answer import context, record
 
     def unused(*args, **kwargs):
         pytest.fail("入力の予算外ではモデルを呼ばない")

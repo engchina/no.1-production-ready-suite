@@ -75,10 +75,9 @@ def test_request_plan_keeps_related_steps_without_question_word_overlap():
 def test_retrieval_rank_does_not_reorder_a_documents_heading_and_body():
     from dataclasses import replace
 
-    from test_grounded_answer import context, record
-
     from rag_engine.generation.answering import _grounded_spans
     from rag_engine.generation.grounded import format_functions
+    from tests.test_grounded_answer import context, record
 
     sections = (EXAMPLES / "operations.txt").read_text().strip().split("\n\n")
     parts = [line for section in sections for line in section.splitlines()]
@@ -94,10 +93,9 @@ def test_retrieval_rank_does_not_reorder_a_documents_heading_and_body():
 def test_unsectioned_contiguous_chunks_keep_separate_numbered_headings():
     from dataclasses import replace
 
-    from test_grounded_answer import context, record
-
     from rag_engine.generation.answering import _grounded_spans
     from rag_engine.generation.grounded import _retrieved_heading_context, format_functions
+    from tests.test_grounded_answer import context, record
 
     sections = (EXAMPLES / "operations.txt").read_text().strip().split("\n\n")
     parts = [line for section in sections for line in section.splitlines()]

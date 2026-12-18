@@ -12,7 +12,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from citation_unit_support import canonical_fixture
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -33,6 +32,7 @@ from rag_engine.retrieval.context_builder import (
     context_bundle_from_parent_evidence,
 )
 from rag_engine.retrieval.evidence_selection import evidence_spans
+from tests.citation_unit_support import canonical_fixture
 
 DOC = "doc-1"
 CHUNK_SET = "cs-1"
@@ -535,7 +535,12 @@ def test_answer_unread_view_caps_the_lines():
 
 
 def test_guide_plan_reference_ranges():
-    from rag_engine.retrieval.guide_steps import GuidePageRange, GuidePlan, GuideStep, GuideStepReference
+    from rag_engine.retrieval.guide_steps import (
+        GuidePageRange,
+        GuidePlan,
+        GuideStep,
+        GuideStepReference,
+    )
 
     plan = GuidePlan(
         guide_id="g",

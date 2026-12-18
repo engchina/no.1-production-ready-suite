@@ -1,12 +1,12 @@
 """引用の ID・範囲の検証と、本文の内部根拠ラベルの除去。"""
 
 import pytest
-from test_grounded_answer import FakeModel, audit, context, draft, item, record
 
 from rag_engine.config import get_settings
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
 from rag_engine.models.llm import GroundedDraft
+from tests.test_grounded_answer import FakeModel, audit, context, draft, item, record
 
 QUESTION = "一覧から対象を送信する方法"
 ORIGINAL = "一覧画面を開き、対象の行を選択して送信ボタンを押します。"

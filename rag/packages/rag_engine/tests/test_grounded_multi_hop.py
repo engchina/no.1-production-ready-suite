@@ -6,10 +6,9 @@
 支持）を決定的に再現する。
 """
 
-from test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
-
 from rag_engine.generation import grounded
 from rag_engine.models.llm import GroundedItem
+from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
 
 QUESTION = "人事給与システムの変更の承認者と、承認の期限を教えてください。"
 LEDGER = "システムID: SYS-111 / 正式名: 人事給与システム / 略称・別表記: HRP / 担当部署: 労 / 重要度: A / 機密区分: 社外秘"

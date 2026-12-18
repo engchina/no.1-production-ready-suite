@@ -3,11 +3,11 @@
 from copy import deepcopy
 
 import pytest
-from citation_unit_support import legacy_generation_output_model
 from pydantic import ValidationError
 
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft
+from tests.citation_unit_support import legacy_generation_output_model
 
 
 def case(text: str = "項目Aは12です。"):

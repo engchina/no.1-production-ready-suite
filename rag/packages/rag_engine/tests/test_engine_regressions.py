@@ -9,16 +9,20 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from citation_unit_support import without_unit_annotations
-from grounded_stub import AnswerOutput
-
 from rag_engine.chunking.service import ChunkingService
-from rag_engine.chunking.storage import chunk_payload, chunk_result_from_payload, load_chunk_run_by_id, persist_batch
+from rag_engine.chunking.storage import (
+    chunk_payload,
+    chunk_result_from_payload,
+    load_chunk_run_by_id,
+    persist_batch,
+)
 from rag_engine.composition import create_oracle_application
 from rag_engine.config import get_settings
 from rag_engine.generation.answering import MAX_CONTEXT_CHARS, AnswerRecord
 from rag_engine.models.contracts import ChunkRequest, Evidence, GenerationRequest, ParsedDocument
 from rag_engine.models.layout import LayoutRecord
+from tests.citation_unit_support import without_unit_annotations
+from tests.grounded_stub import AnswerOutput, CitedEvidenceOutput
 
 
 def output(evidence_id=""):
@@ -27,7 +31,7 @@ def output(evidence_id=""):
         answer="supported",
         confidence="high",
         question_type=[],
-        cited_evidence=[dict(evidence_id=evidence_id, source="guide.pdf", page="1", look_at="row", visible_evidence="value")]
+        cited_evidence=[CitedEvidenceOutput(evidence_id=evidence_id, source="guide.pdf", page="1", look_at="row", visible_evidence="value")]
         if evidence_id
         else [],
         reasoning_summary="",
@@ -71,10 +75,9 @@ class DocumentIdentityTests(TestCase):
 
 class GeneratorEvidenceTests(TestCase):
     def test_complete_text_of_every_parent_reaches_one_generation_prompt(self):
-        from grounded_stub import echo_model
-
         from rag_engine.generation.citation_wire import generation_draft_wire_model
         from rag_engine.generation.grounded import numbered_text
+        from tests.grounded_stub import echo_model
 
         evidence = tuple(Evidence(f"p{n}", f"START_{n}\n" + "A" * 2900 + f"TAIL_{n}") for n in range(6))
         with TemporaryDirectory() as directory, create_oracle_application(directory) as app:
@@ -91,10 +94,9 @@ class GeneratorEvidenceTests(TestCase):
                 self.assertIn(numbered_text(item.text), without_unit_annotations(prompts[0]), item.id)
 
     def test_parent_larger_than_old_gate_reaches_generation(self):
-        from grounded_stub import echo_model
-
         from rag_engine.generation.citation_wire import generation_draft_wire_model
         from rag_engine.generation.grounded import numbered_text
+        from tests.grounded_stub import echo_model
 
         for evidence in (
             (Evidence("big", "A" * (MAX_CONTEXT_CHARS + 1)),),
@@ -114,7 +116,7 @@ class GeneratorEvidenceTests(TestCase):
 
     def test_citation_is_the_evidence_whose_text_was_quoted(self):
         """引用元はモデルの自己申告ではなく、原文照合できた引用の出典から決まる。"""
-        from grounded_stub import echo_model
+        from tests.grounded_stub import echo_model
 
         record = AnswerRecord(
             id="parent",
@@ -272,7 +274,7 @@ class CitationScopeTests(TestCase):
         from rag_engine.workflows import QueryPipeline
 
         e = self.evidence("parent", "guide.pdf", run_id="abcdef")
-        from grounded_stub import echo_model
+        from tests.grounded_stub import echo_model
 
         with TemporaryDirectory() as directory, create_oracle_application(directory) as app:
             for hits in ((e,), (e, e), (e, deepcopy(e))):

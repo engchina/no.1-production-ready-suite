@@ -177,11 +177,10 @@ def test_answer_flow_does_not_search_multiline_question_again(monkeypatch):
 
     主検索の文は改行を空白にした形で、要求別補完の key（``normalize_text_search_text``）も改行を空白として比べる。
     """
-    from test_answer_generation import _chunk_run_stub
-    from test_request_coverage import context, parent
-
     from rag_engine.config import get_settings
     from rag_engine.generation import answering as a
+    from tests.test_answer_generation import _chunk_run_stub
+    from tests.test_request_coverage import context, parent
 
     question = "対象は ID-123 です。\n(1) 接続の手順を教えてください。\n\t(2) 設定の確認方法を教えてください。"
     calls = []

@@ -3,16 +3,17 @@
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import replace
+from typing import Any
 
 import pytest
-from test_runtime_knowledge_steps import _RULE, _TERM, _run, _write
 
 from rag_engine.generation import answering
+from tests.test_runtime_knowledge_steps import _RULE, _TERM, _run, _write
 
 
 class Recorder:
-    def __init__(self):
-        self.calls = defaultdict(list)
+    def __init__(self) -> None:
+        self.calls: defaultdict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
 
     @contextmanager
     def observe(self, operation, model):
@@ -34,7 +35,7 @@ class Recorder:
 
         yield Observation()
 
-    def stage(self, name):
+    def stage(self, name: str) -> dict[str, Any]:
         values = self.calls[("stage", name)]
         assert len(values) == 1
         return values[0]
@@ -104,9 +105,9 @@ def test_text_search_query_keeps_boundary_between_question_and_added_terms(tmp_p
 
     出どころ・足した語・全文検索の文の対応は、検索に渡す検索文と同じ形の key で引ける。
     """
-    import test_runtime_knowledge_steps
+    from tests import test_runtime_knowledge_steps
+    from tests.test_answer_generation import _rerank_ready_settings as ready
 
-    ready = test_runtime_knowledge_steps._rerank_ready_settings
     monkeypatch.setattr(test_runtime_knowledge_steps, "_rerank_ready_settings", lambda: replace(ready(), hybrid_search_backend=backend))
     searches = []
     original_search = answering.build_adb_hybrid_answer_context

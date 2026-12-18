@@ -6,9 +6,6 @@ from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
-from citation_unit_support import canonical_fixture, without_unit_annotations
-from fictional_examples import DECISION_SCREEN, ERROR_HEADING_15, ERROR_QUESTION_15, ERROR_UNIT_7, ERROR_UNIT_15, STEP_3, STEP_4
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
@@ -22,6 +19,16 @@ from rag_engine.generation.answering import (
 )
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
+from tests.citation_unit_support import canonical_fixture, without_unit_annotations
+from tests.fictional_examples import (
+    DECISION_SCREEN,
+    ERROR_HEADING_15,
+    ERROR_QUESTION_15,
+    ERROR_UNIT_7,
+    ERROR_UNIT_15,
+    STEP_3,
+    STEP_4,
+)
 
 LIST_TEXT = "●集計表出力\n一覧表を選択し、処理を選択します。\n実行ボタンを押して完了します。"
 LIMIT_TEXT = "帳票印刷\nファイル出力は顧客名簿にのみ適用されます。"
@@ -339,7 +346,12 @@ class GroundedAnswerTest(unittest.TestCase):
         from typing import get_args
 
         from rag_engine.generation.answering import _answer_image_metadata
-        from rag_engine.models.llm import ExternalDataItem, GroundedApplication, GroundedCitation, GroundedItem
+        from rag_engine.models.llm import (
+            ExternalDataItem,
+            GroundedApplication,
+            GroundedCitation,
+            GroundedItem,
+        )
         from rag_engine.retrieval.task_contract import task_contract
 
         # extra="forbid" のため、スキーマに無い欄を指示どおり出力すると検証エラーになる。
@@ -376,9 +388,8 @@ class GroundedAnswerTest(unittest.TestCase):
         self.assertEqual(named - known - values, set())
 
     def test_generation_limits_are_advertised_by_the_response_schema(self):
-        from test_citation_unit_ids import snapshot
-
         from rag_engine.generation.citation_unit_ids import SentUnitCatalog
+        from tests.test_citation_unit_ids import snapshot
 
         schema = grounded.generation_output_model(QUESTION, unit_catalog=SentUnitCatalog([snapshot()])).model_json_schema()
         self.assertEqual(schema["properties"]["answer_body"]["minLength"], 1)

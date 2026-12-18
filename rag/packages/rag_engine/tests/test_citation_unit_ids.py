@@ -1,6 +1,7 @@
 """安定した単位 ID を原文の版・送達範囲へ厳密に結ぶ。"""
 
 from copy import deepcopy
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -8,7 +9,7 @@ from pydantic import ValidationError
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 
 
-def snapshot(**updates):
+def snapshot(**updates: Any) -> EvidenceUnitSnapshot:
     span = {
         "evidence_id": "E1",
         "label": "E1",
@@ -91,7 +92,10 @@ def test_foreign_or_missing_unit_is_not_repaired_by_guessing():
 
 def test_generation_contract_has_no_free_source_or_range():
     from rag_engine.generation.citation_unit_ids import unit_generation_model
-    from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+    from rag_engine.generation.citation_wire import (
+        canonical_generation_draft,
+        generation_draft_wire_model,
+    )
 
     original = snapshot()
     catalog = SentUnitCatalog([original])
@@ -115,10 +119,9 @@ def test_generation_contract_has_no_free_source_or_range():
 
 
 def test_generation_binding_keeps_original_source_after_new_display_labels():
-    from test_citation_view_snapshots import span
-
     from rag_engine.generation import grounded
     from rag_engine.generation.full_answer_wire import canonical_full_answer
+    from tests.test_citation_view_snapshots import span
 
     first, other = span(), span(2, "別の本文です。" * 60)
     grounded.format_functions([first])
@@ -152,7 +155,10 @@ def test_batch_unit_rejection_feedback_does_not_store_unknown_value():
     import pytest
     from pydantic import ValidationError
 
-    from rag_engine.generation.batch_output_repair import batch_repair_prompt, batch_validation_detail
+    from rag_engine.generation.batch_output_repair import (
+        batch_repair_prompt,
+        batch_validation_detail,
+    )
     from rag_engine.generation.batched_evidence import _reading_model
 
     model = _reading_model([{"source_id": "p1", "text": "合成の原文です。"}])
@@ -170,7 +176,10 @@ def test_batch_unit_rejection_feedback_does_not_store_unknown_value():
 
 def test_empty_sent_catalog_cannot_return_any_citation_or_link_range():
     from rag_engine.generation.citation_unit_ids import unit_generation_model
-    from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+    from rag_engine.generation.citation_wire import (
+        canonical_generation_draft,
+        generation_draft_wire_model,
+    )
 
     empty = SentUnitCatalog([])
     model = unit_generation_model(generation_draft_wire_model(), empty)
@@ -186,9 +195,8 @@ def test_empty_sent_catalog_cannot_return_any_citation_or_link_range():
 
 
 def test_catalog_uses_presented_snapshot_after_input_dictionary_mutation():
-    from test_citation_view_snapshots import span
-
     from rag_engine.generation import grounded
+    from tests.test_citation_view_snapshots import span
 
     original = span()
     before = deepcopy(original)

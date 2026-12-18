@@ -10,12 +10,12 @@ from __future__ import annotations
 from dataclasses import replace
 
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY, load_ranges
-from test_chunking import _record, _viewer_payload
-from test_rag_evidence_recovery import rec
 
 from rag_engine.chunking import CHILD_CHUNK_LEVEL, ChunkingConfig, build_small_to_big_chunks
 from rag_engine.generation import grounded
 from rag_engine.retrieval.evidence_selection import evidence_spans
+from tests.test_chunking import _record, _viewer_payload
+from tests.test_rag_evidence_recovery import rec
 
 BODY = "合成の手順の本文です。設定画面で値を入力します。"
 QUESTION = "設定画面で値を入力する手順は？"

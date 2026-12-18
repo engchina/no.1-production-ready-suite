@@ -8,13 +8,26 @@
 import json
 
 import pytest
-from citation_unit_support import generated_fixture
 from pydantic import ValidationError
-from test_grounded_answer import LIST_TEXT, FakeModel, audit, context, draft, ids, item, record, run
 
 from rag_engine.generation import grounded
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.models.llm import GroundedDraft
+from tests.citation_unit_support import generated_fixture
+from tests.test_grounded_answer import (
+    LIST_TEXT,
+    FakeModel,
+    audit,
+    context,
+    draft,
+    ids,
+    item,
+    record,
+    run,
+)
 
 GOOD = "一覧表を選択し、処理を選択します。"
 PLAN_LIMIT = 64
@@ -185,9 +198,8 @@ def test_compound_question_with_long_evidence_is_answered_without_a_generation_f
 
 def test_generation_failure_keeps_the_validator_message_but_not_the_model_output():
     """どの検証に通らなかったかを診断に残す。モデルの出力の文は残さない（#5693）。"""
-    from test_full_answer_wire import catalog
-
     from rag_engine.generation.full_answer_wire import full_answer_model
+    from tests.test_full_answer_wire import catalog
 
     units, _unit = catalog()
     body = "合成の本文ZZ[E1.9]"

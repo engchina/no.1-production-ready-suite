@@ -1,11 +1,11 @@
 """文書・版の境界と原文順、容量内の文書単位読取を合成データで検証する。"""
 
 import json
-
-from test_batched_evidence import body, finding, prepare, span
+from typing import Never
 
 from rag_engine.generation.document_inputs import document_groups, order_document_spans
 from rag_engine.generation.grounded import format_functions, generation_unit_catalog
+from tests.test_batched_evidence import body, finding, prepare, span
 
 
 def source(index, document, position, text, *, version="v1", section="section"):
@@ -50,8 +50,11 @@ def test_same_name_documents_and_versions_are_separate_and_unknown_identity_is_n
 
 
 def test_short_normal_generation_uses_document_order_without_additional_call():
+    def unexpected(*args: object) -> Never:
+        raise AssertionError("短い文書で追加のモデル呼び出しが発生しました")
+
     values = [source(2, "a", 2, "後半。"), source(3, "b", 1, "別。"), source(1, "a", 1, "前半。")]
-    selected, prompt, diagnostic = prepare(values, lambda *args: None)
+    selected, prompt, diagnostic = prepare(values, unexpected)
     assert [value["label"] for value in selected] == ["E1", "E2", "E3"]
     assert [value["id"] for value in json.loads(prompt)] == ["E1", "E2", "E3"]
     assert diagnostic["batch_count"] == 0

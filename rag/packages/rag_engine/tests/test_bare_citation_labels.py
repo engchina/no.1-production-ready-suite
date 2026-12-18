@@ -6,11 +6,16 @@
 from __future__ import annotations
 
 import pytest
-from test_full_answer_wire import two_sources_catalog
 
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
-from rag_engine.generation.full_answer_wire import bracket_bare_labels, canonical_full_answer, full_answer_model, render_full_answer
+from rag_engine.generation.full_answer_wire import (
+    bracket_bare_labels,
+    canonical_full_answer,
+    full_answer_model,
+    render_full_answer,
+)
+from tests.test_full_answer_wire import two_sources_catalog
 
 BODY = "資料には質問の条件に当てはまる記載が見当たりません。関連する記載は次のとおりです。"
 

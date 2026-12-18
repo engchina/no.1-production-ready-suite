@@ -3,17 +3,21 @@
 同じ親（まとまり）・同じ頁に、見出し・注意の子 H と図の説明の子 F がある合成の文書で確かめる。
 """
 
-from citation_unit_support import generated_fixture
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_payload import answer_evidence_items
-from rag_engine.generation.answering import AnswerContext, AnswerRecord, _grounded_spans, synthesize_grounded_answer
+from rag_engine.generation.answering import (
+    AnswerContext,
+    AnswerRecord,
+    _grounded_spans,
+    synthesize_grounded_answer,
+)
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedCitation, GroundedItem
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from rag_engine.retrieval.evidence_selection import evidence_spans
+from tests.citation_unit_support import generated_fixture
 
 HEADING = "合成の見出し A\n注意: 合成の注意書きです。"
 FIGURE = "図の説明: 合成の装置の左の枠に値 B を入れると、右の枠に結果 C が出ます。"
