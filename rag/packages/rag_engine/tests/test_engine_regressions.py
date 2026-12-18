@@ -326,9 +326,12 @@ class CitationScopeTests(TestCase):
         self.assertEqual(self.generate((a, a, b), ("a-uid", "guide.pdf", "1")), (a,))
 
 
-def load_tests(loader, tests, pattern):
-    """既存CIの最小依存入口から、回答保持の回帰も省略せず実行する。"""
-    from test_supported_explanations import SupportedExplanationsTests
+def test_unittest_entrypoint_loads_regressions() -> None:
+    """pytest は load_tests を呼ばないため、unittest の入口からも回帰検査を収集できることを確かめる。"""
+    import sys
+    from unittest import TestLoader
 
-    tests.addTests(loader.loadTestsFromTestCase(SupportedExplanationsTests))
-    return tests
+    loader = TestLoader()
+    suite = loader.loadTestsFromModule(sys.modules[__name__])
+    assert not loader.errors
+    assert suite.countTestCases() > 0
