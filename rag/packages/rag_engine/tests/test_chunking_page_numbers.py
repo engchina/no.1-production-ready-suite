@@ -5,14 +5,14 @@ from rag_parser_core.language import bind_pack, builtin_pack, resolve
 from rag_engine.chunking import (
     CHILD_CHUNK_LEVEL,
     ChunkingConfig,
-    _boilerplate_text_key,
-    _metadata_by_page,
     build_small_to_big_chunks,
 )
+from rag_engine.chunking.builder import _metadata_by_page
+from rag_engine.chunking.constants import _boilerplate_text_key
 from rag_engine.chunking.page_numbers import ARABIC, KANJI, ROMAN, read_page_number
 
 
-def _footer(page: int, text: str) -> dict:
+def _footer(page: int, text: str) -> dict[str, object]:
     return {
         "id": f"docling-p{page}-2",
         "engine": "docling",
@@ -29,7 +29,7 @@ def _footer(page: int, text: str) -> dict:
     }
 
 
-def _body(page: int) -> dict:
+def _body(page: int) -> dict[str, object]:
     return {
         **_footer(page, f"本文 {page}"),
         "id": f"docling-p{page}-1",
@@ -73,10 +73,16 @@ def test_roman_front_matter_and_arabic_body_are_separate_runs() -> None:
 
 def test_kanji_and_full_width_page_numbers_are_read() -> None:
     assert _logical_pages({1: "－ 一 －", 2: "二頁", 3: "三", 4: "Ⅳ"}) == {1: 1, 2: 2, 3: 3}
-    assert read_page_number("Ⅳ", 4).system == ROMAN
-    assert read_page_number("十二", 1).value == 12
-    assert read_page_number("十二", 1).system == KANJI
-    assert read_page_number("１２", 1).system == ARABIC
+    roman = read_page_number("Ⅳ", 4)
+    assert roman is not None
+    assert roman.system == ROMAN
+    kanji = read_page_number("十二", 1)
+    assert kanji is not None
+    assert kanji.value == 12
+    assert kanji.system == KANJI
+    arabic = read_page_number("１２", 1)
+    assert arabic is not None
+    assert arabic.system == ARABIC
     assert read_page_number("iiii", 1) is None
     assert read_page_number("〇", 1) is None
 

@@ -962,7 +962,7 @@ def test_returned_prompt_is_rendered_last_from_the_returned_sources(monkeypatch:
     results = _limit_full_sources(monkeypatch, filler, limit)
     rendered = []
 
-    def render(values):
+    def render(values: Sequence[dict[str, Any]]) -> str:
         rendered.append(list(values))
         return block(values)
 
@@ -1082,7 +1082,7 @@ def test_input_over_the_lower_bound_is_split_without_rendering_the_whole(monkeyp
     expected = prepare(PARALLEL_INPUTS, _batch_reader([]))
     rendered_sizes = []
 
-    def render(values):
+    def render(values: Sequence[dict[str, Any]]) -> str:
         rendered_sizes.append(sum(len(value["text"]) for value in values))
         return block(values)
 

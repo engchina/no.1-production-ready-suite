@@ -1,9 +1,10 @@
 """ページの境目で切れた段落の続き(raw.continues_record_id)を同じ child に入れる(#2001)。"""
 
 from rag_engine.chunking import CHILD_CHUNK_LEVEL, ChunkingConfig, build_small_to_big_chunks
+from rag_engine.chunking.constants import DocumentChunk
 
 
-def _record(page: int, seq_no: int, category: str, text: str, raw: dict | None = None) -> dict:
+def _record(page: int, seq_no: int, category: str, text: str, raw: dict[str, object] | None = None) -> dict[str, object]:
     return {
         "id": f"docling-p{page}-{seq_no}",
         "engine": "docling",
@@ -20,7 +21,7 @@ def _record(page: int, seq_no: int, category: str, text: str, raw: dict | None =
     }
 
 
-def _children(records: list[dict]) -> list:
+def _children(records: list[dict[str, object]]) -> list[DocumentChunk]:
     chunks = build_small_to_big_chunks(
         {"run_id": "abcdef", "pdf_name": "manual.pdf", "records": records, "engines": [{"engine": "docling", "label": "Docling"}]},
         source_run_id="abcdef",

@@ -6,11 +6,13 @@
 """
 
 import json
+from typing import Never
 
 import pytest
 from pydantic import ValidationError
 
 from rag_engine.generation import grounded
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.generation.citation_wire import (
     canonical_generation_draft,
     generation_draft_wire_model,
@@ -34,19 +36,19 @@ PLAN_LIMIT = 64
 ITEM_LIMIT = 40
 
 
-def _context():
+def _context() -> tuple[AnswerContext, str]:
     ctx = context(record(0, LIST_TEXT, "売上-(3)年次集計明細作成"))
     return ctx, ids(ctx)[LIST_TEXT]
 
 
-def _plan(eid: str, request_id: str = "Q1") -> dict:
+def _plan(eid: str, request_id: str = "Q1") -> dict[str, object]:
     return {
         "request_id": request_id,
         "evidence_scope": [{"evidence_id": eid, "target": "集計表出力", "relation": "direct"}],
     }
 
 
-def _wire_item(text: str, start: int = 1) -> dict:
+def _wire_item(text: str, start: int = 1) -> dict[str, object]:
     return {
         "kind": "operation",
         "request_id": "Q1",
@@ -55,7 +57,7 @@ def _wire_item(text: str, start: int = 1) -> dict:
     }
 
 
-def _wire_json(**fields) -> str:
+def _wire_json(**fields: object) -> str:
     return json.dumps({"items": [_wire_item(GOOD)], "summary": "", "confidence": "high", **fields}, ensure_ascii=False)
 
 
@@ -135,11 +137,11 @@ def _round_error() -> ValidationError:
 @pytest.mark.parametrize(
     "error", [TypeError("合成"), KeyError("合成"), AttributeError("合成"), RuntimeError("合成")], ids=lambda e: type(e).__name__
 )
-def test_implementation_errors_are_not_reported_as_an_answer(monkeypatch, error):
+def test_implementation_errors_are_not_reported_as_an_answer(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
     """#4091: 構造化出力の検証の失敗でない実装の例外は、参考情報の回答にしない。"""
     ctx, _eid = _context()
 
-    def broken_round(*args, **kwargs):
+    def broken_round(*args: object, **kwargs: object) -> Never:
         raise error
 
     monkeypatch.setattr(grounded, "run_round", broken_round)
