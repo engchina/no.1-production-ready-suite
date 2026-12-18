@@ -612,7 +612,7 @@ def test_each_connection_key_can_be_cleared_reloaded_and_replaced(
         connection["clear_api_key"] = connection["connection_id"] == connection_id
     response = client.patch("/api/settings/model", json=loaded)
     assert response.status_code == 200, response.text
-    keys = {
+    keys: dict[str, str] = {
         connection.connection_id: connection.api_key
         for connection in enterprise_ai_connections(settings)
     }

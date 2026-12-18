@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from chat_attachment_fixtures import PNG_BYTES, docx_bytes, pdf_bytes, pptx_bytes, xlsx_bytes
@@ -995,11 +995,14 @@ def test_limits_response_defaults_to_disabled() -> None:
 @pytest.mark.parametrize("product", ["rag", "agent", "nl2sql"])
 @pytest.mark.parametrize("enabled, expected", [(False, "skipped"), (True, "done")])
 def test_attachment_read_records_disabled_as_skipped(
-    product: str, enabled: bool, expected: str, monkeypatch: pytest.MonkeyPatch
+    product: Literal["rag", "nl2sql", "agent"],
+    enabled: bool,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from pr_backend_core.config.tracing import TracingSettings
     from pr_backend_core.observability.tracing import (
-        TracingSettings,
         configure_tracing,
         operation_trace,
         shutdown_tracing,

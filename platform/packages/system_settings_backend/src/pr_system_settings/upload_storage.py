@@ -112,7 +112,7 @@ class UploadStorageSettingsUpdate(BaseModel):
 
 def upload_storage_settings_data(settings: Any) -> UploadStorageSettingsData:
     """runtime の Settings から表示用データを作る。region が空なら OCI 認証の region を使う。"""
-    backend = getattr(settings, "upload_storage_backend", "local")
+    backend: UploadStorageBackend = getattr(settings, "upload_storage_backend", "local")
     if backend not in {"local", "oci"}:
         backend = "local"
     namespace = getattr(settings, "object_storage_namespace", "") or ""

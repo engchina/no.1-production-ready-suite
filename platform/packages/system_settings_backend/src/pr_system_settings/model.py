@@ -104,7 +104,8 @@ ENTERPRISE_AI_PRIMARY_CONNECTION_ID: Final = "primary"
 ENTERPRISE_AI_SECONDARY_CONNECTION_ID: Final = "secondary"
 ENTERPRISE_AI_TERTIARY_CONNECTION_ID: Final = "tertiary"
 ENTERPRISE_AI_QUATERNARY_CONNECTION_ID: Final = "quaternary"
-ENTERPRISE_AI_CONNECTION_IDS = (
+EnterpriseAiConnectionId = Literal["primary", "secondary", "tertiary", "quaternary"]
+ENTERPRISE_AI_CONNECTION_IDS: tuple[EnterpriseAiConnectionId, ...] = (
     ENTERPRISE_AI_PRIMARY_CONNECTION_ID,
     ENTERPRISE_AI_SECONDARY_CONNECTION_ID,
     ENTERPRISE_AI_TERTIARY_CONNECTION_ID,
@@ -143,7 +144,6 @@ MODEL_SETTINGS_FILE_MODE = 0o600
 MODEL_SETTINGS_DIRECTORY_MODE = 0o700
 
 EnterpriseAiVlmInputMode = Literal["auto", "files_api", "inline_image"]
-EnterpriseAiConnectionId = Literal["primary", "secondary", "tertiary", "quaternary"]
 ModelSettingsSecretSource = Literal["environment", "legacy_json", "missing"]
 # 推論（思考）の量（#1425。Responses API の `reasoning.effort`）。選択肢は 4 つで、既定は low
 # （推論が出力の上限を使い切って未完了のときは、送り直しで 1 段下げる。#2023）。
@@ -722,7 +722,7 @@ class EnterpriseAiConnection:
     接続で空なら、呼び出しの URL は `effective_endpoint`）。
     """
 
-    connection_id: str
+    connection_id: EnterpriseAiConnectionId
     endpoint: str
     project_ocid: str
     api_key: str = field(repr=False)
@@ -757,7 +757,9 @@ class EnterpriseAiConnection:
         return enterprise_ai_request_url(self.endpoint, api_path)
 
 
-def _connection_from_settings(settings: Any, connection_id: str) -> EnterpriseAiConnection:
+def _connection_from_settings(
+    settings: Any, connection_id: EnterpriseAiConnectionId
+) -> EnterpriseAiConnection:
     fields = _CONNECTION_FIELDS[connection_id]
     return EnterpriseAiConnection(
         connection_id=connection_id,

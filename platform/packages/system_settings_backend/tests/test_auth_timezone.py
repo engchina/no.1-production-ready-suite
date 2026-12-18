@@ -50,7 +50,7 @@ def _client(settings: SimpleNamespace, model: type[BaseModel] = _CurrentUser) ->
     app.include_router(
         build_auth_router(
             get_service=lambda: None,  # type: ignore[arg-type,return-value]
-            get_settings=lambda: settings,  # type: ignore[arg-type,return-value]
+            get_settings=lambda: settings,
             current_principal=current,
             request_context=lambda request: ("", ""),
             local_debug_principal=_principal,

@@ -8,14 +8,24 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 import pytest
 from test_auth import ADMIN_PASSWORD, _service
 
 from pr_system_settings.auth import passwords
 from pr_system_settings.auth.errors import SecurityApiError
+from pr_system_settings.auth.service import AuthService
 
 WRONG_PASSWORD = "WrongPassword!123"  # nosec B105 - テスト用
+
+
+class _Verifier(Protocol):
+    def verify(self, password: str, password_hash: str, /) -> bool: ...
+
+    def verify_and_update(
+        self, password: str, password_hash: str, /
+    ) -> tuple[bool, str | None]: ...
 
 
 @pytest.fixture
@@ -25,7 +35,7 @@ def hashes_checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     original = passwords.password_hasher
 
     class _Recording:
-        def __init__(self, hasher: object) -> None:
+        def __init__(self, hasher: _Verifier) -> None:
             self._hasher = hasher
 
         def __getattr__(self, name: str) -> object:
@@ -33,11 +43,11 @@ def hashes_checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
         def verify(self, password: str, password_hash: str) -> bool:
             checked.append(password_hash)
-            return self._hasher.verify(password, password_hash)  # type: ignore[attr-defined]
+            return self._hasher.verify(password, password_hash)
 
         def verify_and_update(self, password: str, password_hash: str) -> tuple[bool, str | None]:
             checked.append(password_hash)
-            return self._hasher.verify_and_update(password, password_hash)  # type: ignore[attr-defined]
+            return self._hasher.verify_and_update(password, password_hash)
 
     monkeypatch.setattr(
         passwords,
@@ -47,9 +57,9 @@ def hashes_checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return checked
 
 
-def _assert_login_failed(service: object, login_user_id: str) -> None:
+def _assert_login_failed(service: AuthService, login_user_id: str) -> None:
     with pytest.raises(SecurityApiError) as exc:
-        service.login(login_user_id, WRONG_PASSWORD)  # type: ignore[attr-defined]
+        service.login(login_user_id, WRONG_PASSWORD)
     assert exc.value.status_code == 401
     assert exc.value.public_message == "ログインユーザー ID またはパスワードを確認してください。"
 

@@ -254,7 +254,7 @@ def test_concurrent_attempts_do_not_exceed_limit(clock: _Clock, db: _FakeOracle)
 def test_unexpected_error_does_not_count_as_failure(clock: _Clock, db: _FakeOracle) -> None:
     service = _worker(clock, db)
 
-    def _broken(*args: object, **kwargs: object) -> object:
+    def _broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("DPY-4011: the database or network closed the connection")
 
     service.store.get_user_by_login_user_id = _broken  # type: ignore[method-assign]

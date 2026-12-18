@@ -206,7 +206,7 @@ def test_principal_reads_roles_in_one_batch() -> None:
     db = _Db(users=1, roles=8)
     db.user_roles = [("user-0000", role_id) for role_id, _ in db.roles]
     store = _BatchingStore(db)
-    service = AuthService(store, SimpleNamespace())  # type: ignore[arg-type]
+    service = AuthService(store, SimpleNamespace())
     user = UserRecord(
         user_uuid="user-0000",
         login_user_id="user-0000",
