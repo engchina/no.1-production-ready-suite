@@ -576,8 +576,11 @@ for (const viewport of [
     await page.goto("/documents/doc-1");
 
     const section = page.getByTestId("document-version");
-    await expect(section.getByRole("heading", { name: "版" })).toBeVisible();
-    await expect(section).toContainText("今有効な版です。");
+    const summary = section.locator("summary");
+    await expect(summary).toContainText("文書の置き換え");
+    await expect(summary).toContainText("現在の版");
+    await expect(section).toHaveJSProperty("open", false);
+    await summary.click();
     const save = section.getByRole("button", { name: "保存", exact: true });
     await expect(save).toBeDisabled();
     // 候補は欄に触れるまで読まない（文書詳細を開くたびに一覧を読まない）。
@@ -590,13 +593,21 @@ for (const viewport of [
     await expect(listbox.getByRole("option")).toHaveCount(1);
     expect(state.listQueries[0]).toContain("limit=100");
     await listbox.getByRole("option", { name: /経費精算規程/ }).click();
+    const impact = section.getByTestId("document-replacement-impact");
+    await expect(impact).toContainText("社内規程");
+    await expect(impact).toContainText("新しい版は所属していません");
+    await expect(impact).not.toContainText("別の所属先");
+    await expect(impact).toContainText("索引済みではありません");
+    await expect(impact).toContainText("選んだ文書も旧版です");
     await expect(save).toBeEnabled();
+    await expectNoHorizontalOverflow(page);
     await save.click();
 
     await expect.poll(() => state.supersededPayloads).toEqual([{ superseded_by_document_id: "doc-2" }]);
     await expect(section.getByText("新しい版を保存しました。", { exact: false })).toBeVisible();
-    // 旧版の印（アイコン + 文言）と、新しい版へのリンクを出す。
-    await expect(section.getByText("旧版", { exact: true })).toBeVisible();
+    await summary.click();
+    await expect(summary).toContainText(/旧版 → .*経費精算規程/);
+    await summary.click();
     const link = section.getByRole("link", { name: /経費精算規程/ });
     await expect(link).toHaveAttribute("href", "/documents/doc-2");
     await expectNoHorizontalOverflow(page);
@@ -605,15 +616,45 @@ for (const viewport of [
       path: testInfo.outputPath(`document-version-${viewport.name}-${viewport.theme}.png`),
     });
 
-    await section.getByRole("button", { name: "置き換えを解除" }).click();
+    const clear = section.getByRole("button", { name: "置き換えを解除" });
+    await clear.click();
+    const dialog = page.getByRole("alertdialog", { name: "文書の置き換えを解除しますか" });
+    await expect(dialog).toContainText("両方の文書が回答の検索対象になる可能性があります");
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    expect(state.supersededPayloads).toHaveLength(1);
+    await expect(link).toBeVisible();
+    await clear.click();
+    await dialog.getByRole("button", { name: "置き換えを解除" }).click();
     await expect
       .poll(() => state.supersededPayloads.at(-1))
       .toEqual({ superseded_by_document_id: null });
     await expect(section.getByText("置き換えを解除しました。", { exact: false })).toBeVisible();
-    await expect(section).toContainText("今有効な版です。");
+    await expect(section.locator("summary")).toContainText("現在の版");
     await expect(section.getByRole("button", { name: "置き換えを解除" })).toHaveCount(0);
   });
 }
+
+test("置き換え先の確認に失敗しても保存でき、再試行で所属が分かる", {tag: "@responsive"}, async ({ page }) => {
+  await mockDocumentDetail(page);
+  let unavailable = true;
+  await page.route("**/api/documents/doc-2", route => unavailable
+    ? route.fulfill({status: 404, json: {data: null, error_messages: ["確認できません。"]}})
+    : route.fulfill({json: {data: {
+        id: "doc-2", status: "INDEXED", knowledge_bases: [{id: "kb-1", name: "社内規程"}],
+      }}}));
+  await page.goto("/documents/doc-1");
+  const section = page.getByTestId("document-version");
+  await section.locator("summary").click();
+  await section.getByRole("button", { name: /^この文書を置き換えた新しい版/ }).click();
+  await page.getByRole("option", { name: /経費精算規程/ }).click();
+  await expect(section).toContainText("新しい版の所属は不明です");
+  await expect(section.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
+  unavailable = false;
+  await section.getByRole("button", { name: "再試行" }).click();
+  await expect(section).toContainText("新しい版も所属しています");
+  await expect(section).not.toContainText("新しい版の所属は不明です");
+  await expectNoHorizontalOverflow(page);
+});
 
 test("文書詳細の版の保存の失敗は、操作の行に理由を出す", async ({ page }) => {
   await mockDocumentDetail(page);
@@ -630,6 +671,7 @@ test("文書詳細の版の保存の失敗は、操作の行に理由を出す",
 
   await page.goto("/documents/doc-1");
   const section = page.getByTestId("document-version");
+  await section.locator("summary").click();
   await section.getByRole("button", { name: /^この文書を置き換えた新しい版/ }).click();
   await page
     .getByRole("listbox", { name: "この文書を置き換えた新しい版" })
@@ -638,7 +680,7 @@ test("文書詳細の版の保存の失敗は、操作の行に理由を出す",
   await section.getByRole("button", { name: "保存", exact: true }).click();
 
   await expect(section.getByText(/循環します/)).toBeVisible();
-  await expect(section).toContainText("今有効な版です。");
+  await expect(section.locator("summary")).toContainText("現在の版");
   await expectNoHorizontalOverflow(page);
 });
 
@@ -692,6 +734,7 @@ for (const viewport of [
 
     // 新しい版: 欄に触れて候補を読み、失敗したら開いたパネルでも「候補がありません」と言わない。
     const section = page.getByTestId("document-version");
+    await section.locator("summary").click();
     await section.getByRole("button", { name: /^この文書を置き換えた新しい版/ }).click();
     await expect.poll(() => candidateRequests, { timeout: 15_000 }).toBe(3);
     const versionFailure = page.getByTestId("document-version-candidates-load-failed");
@@ -1044,6 +1087,13 @@ async function mockDocumentDetail(
       });
     },
   );
+  await page.route("**/api/documents/doc-2", route => route.fulfill({
+    json: {data: {
+      ...documentData(), ...versionCandidates[1], status: "UPLOADED", indexed_at: null,
+      knowledge_bases: [{id: "kb-2", name: "別の所属先"}],
+      superseded_by_document_id: "doc-3", is_superseded: true,
+    }},
+  }));
   await page.route("**/api/documents/doc-1/superseded-by", async (route) => {
     const payload = route.request().postDataJSON() as Record<string, unknown>;
     state.supersededPayloads.push(payload);
