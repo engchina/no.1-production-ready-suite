@@ -4147,7 +4147,21 @@ test("要約のタブの移動では作り直さず、明示的な作り直し�
     if (tab === "derived") await expect(panel.getByText("申請の流れ")).toBeVisible();
   }
   expect(requests.posts).toBe(0);
+  let finish!: () => void;
+  const waitForWindow = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/recipes/recipe-1/chunk-window?**", async route => {
+    await waitForWindow;
+    return route.fallback();
+  });
+  const refresh = page.waitForRequest(request => request.url().includes("/chunk-window?"));
   await panel.getByRole("button", {name: "作り直す", exact: true}).click();
+  await refresh;
+  try {
+    await expect(panel.getByTestId("document-summary-text")).toHaveCount(0);
+    await expect(panel).not.toContainText("照合できません");
+  } finally {
+    finish();
+  }
   await expect.poll(() => requests.windowsAfterPost).toBeGreaterThan(0);
   await expect(panel.getByTestId("document-summary-text")).toHaveText("再作成した合成の要約です。");
   await expect(panel.getByText("再作成した合成の要約です。", {exact: true})).toHaveCount(1);

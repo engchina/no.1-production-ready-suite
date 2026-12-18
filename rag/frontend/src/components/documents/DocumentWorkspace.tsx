@@ -659,10 +659,15 @@ export function DocumentWorkspace({
   const summary = useDocumentSummary(documentId, ingestionActive);
   const pendingVersion = inspectionChunkSet && inspectionChunkSet !== selectedRecipe?.active_chunk_set_id;
   const summaryItem = derivedWindow?.derived_items?.find(item => item.content_kind === "document_summary");
-  const summaryPanel = derivedOffset === 0 && !pendingVersion && (!summaryItem || summary.query.isPending || summary.query.isError ||
-    (inspectionChunkSet && summaryItem.text === summary.query.data?.summary?.text)) ? (
+  const comparingSummary = summaryItem && summary.query.isSuccess &&
+    (!inspectionChunkSet || summaryItem.text !== summary.query.data?.summary?.text);
+  const summaryPanel = derivedOffset !== 0 || pendingVersion ? null : !comparingSummary ? (
     <DocumentSummaryPanel documentId={documentId} controller={summary} fallbackText={summaryItem?.text} chunkNumber={summaryItem ? summaryItem.chunk_index + 1 : undefined}
       canRegenerate={summary.query.isSuccess && Boolean(selectedRecipe?.active_chunk_set_id)} />
+  ) : chunkWindowQuery.isFetching || summary.regenerate.isPending || summary.query.data?.summary?.generating ? (
+    <TimedLoadingState label={t("flow.chunks.loading")} operationKey="document-summary-refresh">
+      <ListSkeleton rows={1} />
+    </TimedLoadingState>
   ) : null;
   // 新しい job が動いている間は、この画面で前に失敗した承認・投入の job を失敗として拾わない（#2687）。
   const failedDocumentJob = ingestionActive
