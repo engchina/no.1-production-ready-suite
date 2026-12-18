@@ -56,7 +56,7 @@ export default [
     rules: reactHooks.configs.recommended.rules,
   },
   // デザインシステムの adherence ルール。platform の正本をコピーせず参照する（platform AGENTS.md「lint」節）。
-  // oxlint の JS プラグイン用ルール名 design-system/restricted-syntax と同じセレクタを、ESLint 標準の
+  // 共通ルール名 design-system/restricted-syntax と同じセレクタを、ESLint 標準の
   // no-restricted-syntax に渡す。アプリ固有のルールを足す場合は同じルール名で上書きしない（セレクタが消える）。
   {
     files: ["src/**/*.{ts,tsx}"],

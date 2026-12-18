@@ -376,7 +376,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 
 - **DOM を意味の順（読み上げ・Tab の順）に並べ、CSS で見た目の順を変えない。** `order-*`・`flex-row-reverse` / `flex-col-reverse`・`grid-flow-dense`・style の `order` / `*-reverse` は adherence の lint（`design-system/ui-tokens`）が止める。
 - 欄の説明は欄の `helper`（欄の直下・`aria-describedby`）に置き、ほかの欄の後ろへ回してから CSS で戻さない（NL2SQL のプロファイルの名称の補足は、この規則で欄の `helper` に直した）。
-- 例外は、名前の付いた独立の領域（`section` / `aside` の `aria-label`）どうしを幅で並べ替えるときだけ。領域の中の順は変えず、その行に `oxlint-disable-next-line` / `eslint-disable-next-line` と理由を書く（NL2SQL の SQL の根拠の図と選択の詳細・オントロジーの問い合わせの図と詳細。狭い幅で詳細を図の上に出す。#1788）。
+- 例外は、名前の付いた独立の領域（`section` / `aside` の `aria-label`）どうしを幅で並べ替えるときだけ。領域の中の順は変えず、その行に `eslint-disable-next-line` と理由を書く（NL2SQL の SQL の根拠の図と選択の詳細・オントロジーの問い合わせの図と詳細。狭い幅で詳細を図の上に出す。#1788）。
 - grid の位置（`row-start-*`・`col-start-*`・`grid-template-areas`）で置き直すときも同じ基準で、読み上げの順で意味が通る（ラベル → 値 → 操作など）ことを確かめる。重ねて大きさを確保する（`RunStopButton` の 2 つの文言）・装飾の層は対象外。
 - 確かめ方: L（上の lint）・A・M（[quality-standards.md](./quality-standards.md)）。
 

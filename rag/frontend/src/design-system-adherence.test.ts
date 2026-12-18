@@ -3,7 +3,7 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 // platform の adherence（デザインシステム遵守ルール）の正本。RAG / Agent は ESLint の no-restricted-syntax に、
-// NL2SQL は oxlint の JS プラグインに同じセレクタを渡す（platform AGENTS.md「lint」節）。
+// NL2SQL は ESLint の共通プラグインに同じセレクタを渡す（platform AGENTS.md「lint」節）。
 import adherence from "../../../platform/docs/design-system/adherence.oxlintrc.json" with { type: "json" };
 
 const LOADING_ICON = "loading を渡す Button には icon を渡す";
