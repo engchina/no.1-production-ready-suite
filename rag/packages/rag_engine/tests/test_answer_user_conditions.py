@@ -123,9 +123,10 @@ class UserConditionOutcomeTest(unittest.TestCase):
 
 class ExternalDataItemTest(unittest.TestCase):
     def _draft(self, items: Sequence[object], required: bool = True) -> GroundedDraft:
-        return GroundedDraft.model_validate(
+        validated: GroundedDraft = GroundedDraft.model_validate(
             {"summary": "", "items": [], "confidence": "low", "external_data_required": required, "external_data_items": items}
         )
+        return validated
 
     def _requires(self, value: GroundedDraft) -> bool:
         settled = grounded.settle_confirmations(value)

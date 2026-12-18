@@ -55,7 +55,8 @@ def verdict(value: str = "supported") -> Callable[..., AnswerCorrectnessOutput]:
             }
         ]
         points = [{"point_id": point["id"], "covered": True} for point in inputs["points"]]
-        return AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
+        validated: AnswerCorrectnessOutput = AnswerCorrectnessOutput.model_validate({"claims": claims, "points": points})
+        return validated
 
     return fake
 
@@ -145,7 +146,8 @@ def test_lines_without_letters_or_digits_are_not_coverage_points(standard_answer
     def fake(system: str, prompt: str, settings: object, schema: object, **options: object) -> AnswerCorrectnessOutput:
         seen.update(json.loads(prompt))
         points = [{"point_id": point["id"], "covered": point["id"] == "P1"} for point in seen["points"]]
-        return AnswerCorrectnessOutput.model_validate({"claims": [], "points": points})
+        validated: AnswerCorrectnessOutput = AnswerCorrectnessOutput.model_validate({"claims": [], "points": points})
+        return validated
 
     with patch(PARSE, side_effect=fake):
         result = evaluate_answer_payload(
@@ -163,12 +165,13 @@ def test_contradiction_reason_quotes_each_cited_standard_sentence() -> None:
 
     def fake(system: str, prompt: str, settings: object, schema: object, **options: object) -> AnswerCorrectnessOutput:
         claim = {"claim": "書かれているのは手順 B だけである。", "answer_ids": ["A1"], "states_source_gap": False}
-        return AnswerCorrectnessOutput.model_validate(
+        validated: AnswerCorrectnessOutput = AnswerCorrectnessOutput.model_validate(
             {
                 "claims": [{**claim, "standard_ids": ["S2", "S1"], "relation": "conflict"}],
                 "points": [{"point_id": point["id"], "covered": False} for point in json.loads(prompt)["points"]],
             }
         )
+        return validated
 
     with patch(PARSE, side_effect=fake):
         result = evaluate_answer_payload(
