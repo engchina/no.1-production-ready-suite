@@ -12,9 +12,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from application_verdict_stub import audit_reply, is_application_schema
-from citation_unit_support import canonical_fixture
-from test_grounded_answer import context, ids, record
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -24,6 +21,9 @@ from rag_engine.generation.citation_locator import EVIDENCE_LABEL, replace_evide
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedApplication, GroundedDraft
+from tests.application_verdict_stub import audit_reply, is_application_schema
+from tests.citation_unit_support import canonical_fixture
+from tests.test_grounded_answer import context, ids, record
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "row_conditions_recorded.json").read_text(encoding="utf-8"))
 

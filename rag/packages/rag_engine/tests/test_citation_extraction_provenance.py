@@ -5,12 +5,12 @@ import json
 from contextvars import copy_context
 
 import pytest
-from test_cite_lines import LONG, item
-from test_grounded_answer import context, record
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
 from rag_engine.models.llm import GroundedCitation, GroundedDraft
+from tests.test_cite_lines import LONG, item
+from tests.test_grounded_answer import context, record
 
 
 def spans(text=LONG):

@@ -1,7 +1,8 @@
 """必須ガイド取得と通常の追加検索の枠を区別する。外部 I/O なし。"""
 
 import pytest
-from test_guide_steps import _cover, _patch_search, _settings, context, parent, plan
+
+from tests.test_guide_steps import _cover, _patch_search, _settings, context, parent, plan
 
 
 def test_five_required_steps_are_not_cut_by_optional_kind_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -27,9 +28,8 @@ def _refs(count):
 
 
 def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatch):
-    from test_guide_steps import _paged
-
     from rag_engine.generation import answering as a
+    from tests.test_guide_steps import _paged
 
     calls = []
 
@@ -50,9 +50,8 @@ def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatc
 
 
 def test_reused_first_eight_targets_do_not_starve_later_targets(monkeypatch):
-    from test_guide_steps import _paged
-
     from rag_engine.generation import answering as a
+    from tests.test_guide_steps import _paged
 
     calls = []
 
@@ -70,9 +69,8 @@ def test_reused_first_eight_targets_do_not_starve_later_targets(monkeypatch):
 
 
 def test_one_step_with_two_refs_does_not_hide_unprocessed_second_ref(monkeypatch):
-    from test_guide_steps import _paged
-
     from rag_engine.generation import answering as a
+    from tests.test_guide_steps import _paged
 
     def retrieve(*args, **kwargs):
         doc = kwargs["page_ranges"][0]["document_id"]
@@ -92,9 +90,8 @@ def test_one_step_with_two_refs_does_not_hide_unprocessed_second_ref(monkeypatch
 def test_bad_legacy_metadata_does_not_abort_other_candidates():
     from dataclasses import replace
 
-    from test_guide_steps import _paged
-
     from rag_engine.retrieval.guide_steps import required_guide_targets, target_records
+    from tests.test_guide_steps import _paged
 
     target = required_guide_targets(_refs(1))[0]
     good = _paged("good", "d0", 1).record
@@ -102,7 +99,7 @@ def test_bad_legacy_metadata_does_not_abort_other_candidates():
 
 
 def test_shared_exact_reference_is_one_attempt_but_never_semantic_completion(monkeypatch):
-    from test_guide_steps import _paged
+    from tests.test_guide_steps import _paged
 
     calls = _patch_search(monkeypatch, {"reference": context(_paged("shared", "d0", 1))})
     reference = _refs(1).steps[0].references[0].to_payload()
@@ -117,9 +114,8 @@ def test_shared_exact_reference_is_one_attempt_but_never_semantic_completion(mon
 
 def test_candidate_missing_from_the_final_context_remains_an_explicit_acquisition_gap(monkeypatch):
     """切った候補が補った後の根拠に無い（原文を読めない等）ときは、取得の欠けとして残す（#5173）。"""
-    from test_guide_steps import _paged, _search
-
     from rag_engine.generation import answering as a
+    from tests.test_guide_steps import _paged, _search
 
     _patch_search(monkeypatch, {"reference": context(_paged("new", "d0", 1))})
     original = context(parent("base"))
@@ -145,9 +141,8 @@ def test_empty_search_is_not_evidence_that_reference_has_no_answer(monkeypatch):
 def test_large_required_body_is_kept_alongside_old_body_for_batched_generation(monkeypatch):
     from dataclasses import replace
 
-    from test_guide_steps import _paged
-
     from rag_engine.generation import answering as a
+    from tests.test_guide_steps import _paged
 
     huge = replace(_paged("large", "d0", 1).record, text="合成の長い原文。" * a.MAX_CONTEXT_CHARS)
     from rag_engine.retrieval.context_builder import ContextParentEvidence

@@ -8,7 +8,6 @@ import json
 from typing import Any
 
 import pytest
-from citation_unit_support import legacy_generation_output_model
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -16,8 +15,12 @@ from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answer_parts_wire import answer_parts_model
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.generation.grounded import generation_output_model, generation_request_ids
+from tests.citation_unit_support import legacy_generation_output_model
 
 TEXT = "項目Aは12です。"
 QUESTION = "項目Aの値を教えてください。"
@@ -125,8 +128,8 @@ def test_recorded_repetitive_output_keeps_one_derived_plan():
 
     計画を繰り返した出力も、計画の行を読まないので有効な出力になり、計画は basis から 1 件だけ導く。
     """
-    from test_source_only_derivation import FIXTURE, RULE, TABLE
-    from test_source_only_derivation import QUESTION as TABLE_QUESTION
+    from tests.test_source_only_derivation import FIXTURE, RULE, TABLE
+    from tests.test_source_only_derivation import QUESTION as TABLE_QUESTION
 
     table = {"label": "E1", "evidence_id": "table-a", "source_id": "s-t", "source": "synthetic-table.md", "text": TABLE}
     rule = {"label": "E2", "evidence_id": "rule-a", "source_id": "s-r", "source": "synthetic-rule.md", "text": RULE}

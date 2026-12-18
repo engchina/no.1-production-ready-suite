@@ -3,11 +3,14 @@
 from typing import Any
 
 import pytest
-from citation_unit_support import without_unit_annotations
 
 from rag_engine.generation import grounded
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.models.llm import GroundedDraft, GroundedItem
+from tests.citation_unit_support import without_unit_annotations
 
 
 def span(index: int, text: str) -> dict[str, Any]:

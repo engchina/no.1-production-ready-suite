@@ -7,8 +7,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
-from record_fixtures import child, parent
-
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
 from rag_engine.models.llm import RerankTextRank
@@ -22,6 +20,7 @@ from rag_engine.retrieval.expansion_merge import (
     is_expansion_record,
     merge_expansions,
 )
+from tests.record_fixtures import child, parent
 
 
 def _item(name, document, seq):

@@ -6,17 +6,16 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-from grounded_stub import echo_model
-from test_answer_generation import (
+import rag_engine.generation.answering as generation
+from rag_engine.config import get_settings
+from tests.grounded_stub import echo_model
+from tests.test_answer_generation import (
     _answer_context,
     _chunk_run_stub,
     _record,
     _rerank_ready_settings,
     heading,
 )
-
-import rag_engine.generation.answering as generation
-from rag_engine.config import get_settings
 
 
 class AnswerExecutionTests(unittest.TestCase):
@@ -111,7 +110,12 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertTrue(faq.endswith("候補の選択待ちです。"))
 
     def test_llm_calls_are_counted_per_step_and_reset_per_answer(self):
-        from rag_engine.dependencies import AnswerDependencies, bind_dependencies, llm_call_count, parse_text_response
+        from rag_engine.dependencies import (
+            AnswerDependencies,
+            bind_dependencies,
+            llm_call_count,
+            parse_text_response,
+        )
 
         deps = AnswerDependencies(search=None, check_ready=None, parse_text=lambda *a, **k: "ok", parse_images=None, rerank=None)
         lines = []

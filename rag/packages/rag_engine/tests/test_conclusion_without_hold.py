@@ -9,12 +9,11 @@ import re
 from dataclasses import replace
 from typing import Any
 
-from test_grounded_answer import context, record
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answer_labels import answer_labels
 from rag_engine.generation.answering import synthesize_grounded_answer
+from tests.test_grounded_answer import context, record
 
 QUESTION = "項目Aの保存年数を教えてください。"
 RESULT = "項目Aの保存年数は5年です。"

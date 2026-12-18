@@ -2,11 +2,10 @@
 
 import unittest
 
-from citation_unit_support import canonical_fixture
-from test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
-
 from rag_engine.generation.applications import APPLICATIONS_SECTION_TITLE
 from rag_engine.models.llm import GroundedDraft
+from tests.citation_unit_support import canonical_fixture
+from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
 
 RULE_TEXT = "延滞料の計算\n延滞料は、延滞日数に100円を掛けた額とする。"
 QUESTION = "返却が遅れ、延滞日数が12日になりました。延滞料はいくらですか。"

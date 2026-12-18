@@ -8,8 +8,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from budget_settings import with_evidence_budget
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from rag_engine.adapters.oci import LlmStreamOutputMissing
 from rag_engine.config import Settings, get_settings
@@ -17,6 +16,7 @@ from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.generation.answering import _invalid_structured_output
 from rag_engine.generation.batched_evidence import BatchReading, prepare_batched_evidence, verified_candidate
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
+from tests.budget_settings import with_evidence_budget
 
 
 def config(**kwargs: Any) -> Settings:
@@ -69,7 +69,7 @@ def finding(value: dict[str, Any], answer: str = NO_TERM_ANSWER, first: int = 1,
     return {"start_line": f"{label}-{first}", "end_line": f"{label}-{first if last is None else last}", "answer": answer}
 
 
-def reading(schema, data=None, **fields):
+def reading[T: BaseModel](schema: type[T], data: dict[str, Any] | None = None, **fields: Any) -> T:
     """読取の合成応答を、その呼出しの契約に合わせて返す。"""
     value = dict(data if data is not None else fields)
     if issubclass(schema, BatchReading):
@@ -77,7 +77,9 @@ def reading(schema, data=None, **fields):
             value["findings"] = [{key: item for key, item in row.items() if key != "answer"} for row in value["findings"]]
         if "source_ids" in schema.model_fields:
             value.setdefault("source_ids", [])
-    return schema.model_validate(value)
+    result = schema.model_validate(value)
+    assert isinstance(result, schema)
+    return result
 
 
 def test_twelve_parents_and_oversized_parent_are_read_without_character_loss() -> None:

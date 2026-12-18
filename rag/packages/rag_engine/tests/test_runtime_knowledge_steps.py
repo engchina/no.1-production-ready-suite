@@ -7,20 +7,25 @@
 
 import json
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from unittest.mock import patch
 
 import pytest
-from grounded_stub import echo_model
-from test_answer_generation import _chunk_run_stub, _hybrid_result, _rerank_ready_settings, _stored_child
 
 from rag_engine.adapters.oci import RerankTextRank
 from rag_engine.generation import answering
 from rag_engine.generation.answering import answer_question_result
-from rag_engine.resources.tracing import bind_trace_observer
+from rag_engine.resources.tracing import CallObservation, bind_trace_observer
+from tests.grounded_stub import echo_model
+from tests.test_answer_generation import (
+    _chunk_run_stub,
+    _hybrid_result,
+    _rerank_ready_settings,
+    _stored_child,
+)
 
 TERMS_STEP = answering.TERM_SEARCH_STEP
 ANSWER_TERMS_STEP = answering.TERM_ANSWER_STEP
@@ -28,6 +33,10 @@ ANSWER_TERMS_STEP = answering.TERM_ANSWER_STEP
 _TERM = {"term": "合成用語A", "aliases": ["合成別名A"], "description": "合成の説明"}
 _INACTIVE_TERM = {"term": "合成用語Z", "status": "deprecated"}
 _RULE = {"id": "rule-a", "title": "合成回答ルールA", "triggers": ["合成の期限"], "content": "合成のルールの本文"}
+
+
+class _Observer(Protocol):
+    def observe(self, operation: str, model: str) -> AbstractContextManager[CallObservation]: ...
 
 
 class _SpanRecorder:
@@ -68,7 +77,7 @@ def _write(path: Path, *, terms: list[dict] | None = None, rules: list[dict] | N
 def _run(
     knowledge_path: Path,
     question: str = "合成用語Aの合成の期限は？",
-    observer: _SpanRecorder | None = None,
+    observer: _Observer | None = None,
     *,
     search: bool = False,
     answer: bool = False,

@@ -1,11 +1,10 @@
 """類似機能の入口、補助根拠の公平な選択、最終公開回答の除去を検証する。"""
 
 import pytest
-from grounded_stub import AnswerOutput
-from test_rag_evidence_recovery import rec
 
 from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 from rag_engine.retrieval.operation_context import alternative_operation_queries, operation_labels
+from tests.test_rag_evidence_recovery import rec
 
 
 def test_numbered_functions_do_not_match_shared_subheadings():
@@ -51,20 +50,6 @@ def test_parent_context_does_not_expand_by_matching_operation_labels(reverse):
         )
     )
     assert {r.id for r in bundle.records} == {"form0", "print0"}
-
-
-def draft(answer):
-    return AnswerOutput(
-        answer=answer,
-        confidence="high",
-        question_type=["操作手順"],
-        cited_evidence=[],
-        reasoning_summary="未監査の修正操作",
-        insufficient_reason="",
-        needs_human_review=False,
-        actionable_steps=["間違った画面で保存します。"],
-        known_rules=["古い操作の説明"],
-    )
 
 
 def test_mixed_function_boundary_is_not_a_neighbor():

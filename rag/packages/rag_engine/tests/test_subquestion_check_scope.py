@@ -1,9 +1,8 @@
 """小問の語の有無から、支持や不足を自動判定しない。"""
 
-from test_grounded_answer import context, draft, item, record
-
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
+from tests.test_grounded_answer import context, draft, item, record
 
 QUESTION = "①取込画面で「E-SAMPLE」のエラーが出ます。対処方法は？②項目Aの入力方法は？③結果の印刷方法は？"
 FIRST = "取込画面で接続を確認します。"

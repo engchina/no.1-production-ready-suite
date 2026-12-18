@@ -25,7 +25,7 @@ def spans():
     ]
 
 
-def item(evidence_id, lines="", quote=""):
+def item(evidence_id: str, lines: str = "", quote: str = "") -> GroundedItem:
     return GroundedItem(
         kind="operation", text="対象を選んで実行する", citations=[GroundedCitation(evidence_id=evidence_id, lines=lines, quote=quote)]
     )

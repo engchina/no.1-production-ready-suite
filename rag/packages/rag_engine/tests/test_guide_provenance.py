@@ -8,13 +8,20 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from test_grounded_answer import FakeModel, draft, item
-from test_grounded_answer import audit as make_audit
-from test_guide_step_fulfillment import GUIDE, STEP_A, STEP_B, _ab_context, _ids, _knowledge, _run
-
 from rag_engine.generation import grounded
 from rag_engine.models.llm import GroundedCitation, GroundedItem
 from rag_engine.retrieval.guide_steps import GuidePlan
+from tests.test_grounded_answer import FakeModel, draft, item
+from tests.test_grounded_answer import audit as make_audit
+from tests.test_guide_step_fulfillment import (
+    GUIDE,
+    STEP_A,
+    STEP_B,
+    _ab_context,
+    _ids,
+    _knowledge,
+    _run,
+)
 
 # 合成の業務ガイドの文（手順の目的）。資料（STEP_A・STEP_B）に無い方針を含む。
 GUIDE_PURPOSE = "設定 A の値を入力する。値と区分の対応は資料に無いため、区分を推測せず窓口 X に確認するよう補足する。"

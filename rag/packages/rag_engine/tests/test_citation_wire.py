@@ -4,7 +4,6 @@ from copy import deepcopy
 
 import pytest
 from pydantic import ValidationError
-from test_cite_lines import SHORT
 
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_wire import (
@@ -14,6 +13,7 @@ from rag_engine.generation.citation_wire import (
     guided_generation_wire_model,
 )
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
+from tests.test_cite_lines import SHORT
 
 
 def payload(citations=None):

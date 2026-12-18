@@ -59,11 +59,10 @@ def test_a_sent_evidence_label_without_a_scope_decision_keeps_the_scope_error():
 
 
 def _answer(drafts):
-    from test_grounded_answer import FakeModel, context, record
-
     from rag_engine.config import get_settings
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation.answering import synthesize_grounded_answer
+    from tests.test_grounded_answer import FakeModel, context, record
 
     ctx = context(record(0, OPEN, "登録"), record(1, STEPS, "割当"))
     model = FakeModel(drafts, [])
@@ -78,9 +77,8 @@ def _answer(drafts):
 
 def _labels():
     """モデルに見せる表示 ID（[E1] 形式）。"""
-    from test_grounded_answer import context, record
-
     from rag_engine.generation.answering import _grounded_spans
+    from tests.test_grounded_answer import context, record
 
     spans = _grounded_spans("設定の手順は？", context(record(0, OPEN, "登録"), record(1, STEPS, "割当")), (), None)
     labels = {span["text"]: span["label"] for span in spans}

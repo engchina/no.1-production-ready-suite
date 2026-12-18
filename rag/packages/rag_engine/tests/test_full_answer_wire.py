@@ -5,14 +5,18 @@ from pydantic import ValidationError
 
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
-from rag_engine.generation.full_answer_wire import canonical_full_answer, full_answer_model, render_full_answer
+from rag_engine.generation.full_answer_wire import (
+    canonical_full_answer,
+    full_answer_model,
+    render_full_answer,
+)
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY
 
 # 再試行の後の最後の試行の検証（引用の印の欠落では不合格にしない。#5391）。
 FINAL = {FINAL_ATTEMPT_CONTEXT_KEY: True}
 
 
-def catalog():
+def catalog() -> tuple[SentUnitCatalog, str]:
     text = "合成装置Aの入力電圧は12 Vです。"
     span = {
         "text": text,
@@ -91,7 +95,7 @@ def test_label_of_evidence_not_sent_stays_as_text():
 
 
 def test_shared_entry_keeps_body_with_an_explicit_reference():
-    from test_answer_flow_single_generation import ROW, _run, context, record
+    from tests.test_answer_flow_single_generation import ROW, _run, context, record
 
     body = "保存年数は5年です。"
     response, calls = _run(
@@ -109,7 +113,10 @@ def test_shared_entry_keeps_body_with_an_explicit_reference():
 
 def test_replays_the_correct_text_misclassified_as_a_gap_before_the_new_contract():
     from rag_engine.generation.answer_parts_wire import answer_parts_model
-    from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+    from rag_engine.generation.citation_wire import (
+        canonical_generation_draft,
+        generation_draft_wire_model,
+    )
 
     units, _unit = catalog()
     correct = "入力電圧は12 Vです。"
@@ -311,7 +318,7 @@ def test_padded_marks_still_reject_units_not_sent_and_keep_labels_not_sent_as_te
     assert render_full_answer(draft, []).text == "合成の回答[ E7 ]"
 
 
-def two_sources_catalog():
+def two_sources_catalog() -> SentUnitCatalog:
     """合成の根拠 2 つ（別の文書・頁）。各根拠は 2 行。"""
     snapshots = []
     for position, (label, source, page) in enumerate((("E1", "doc_a.txt", 2), ("E2", "doc_b.txt", 5))):
@@ -403,7 +410,7 @@ def test_parentheses_without_marks_stay_as_written():
 
 def test_answer_without_any_bound_citation_is_not_reported_with_the_declared_confidence():
     """本文の印が 1 つも根拠に結ばれない回答は、ほかの経路と同じく引用の無い回答として確かさを low にする（#5186）。"""
-    from test_answer_flow_single_generation import ROW, _run, context, record
+    from tests.test_answer_flow_single_generation import ROW, _run, context, record
 
     body = "保存年数は5年です。"
     response, _calls = _run(
@@ -455,7 +462,7 @@ def test_response_kind_is_defined_once_in_the_schema_and_declared_after_the_body
 
 @pytest.mark.parametrize("retry", ["damaged", "recovered", "whole", "foreign", "schema", "timeout"])
 def test_generation_repairs_only_second_paragraph(retry):
-    from test_answer_flow_single_generation import ROW, _run_traced, context, record
+    from tests.test_answer_flow_single_generation import ROW, _run_traced, context, record
 
     attempts = []
 
@@ -494,7 +501,7 @@ def test_generation_repairs_only_second_paragraph(retry):
 
 
 def test_literal_replacement_character_requires_matching_cited_line():
-    from test_answer_flow_single_generation import _run_traced, context, record
+    from tests.test_answer_flow_single_generation import _run_traced, context, record
 
     row = "合成番号 A�7"
     other = "合成番号 B17"

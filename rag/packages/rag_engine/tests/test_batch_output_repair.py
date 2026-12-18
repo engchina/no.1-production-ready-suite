@@ -5,9 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-from budget_settings import with_evidence_budget
 from pydantic import ValidationError
-from test_batched_evidence import block, config, finding, prepare, span
 
 from rag_engine.adapters import oci
 from rag_engine.generation import batched_evidence
@@ -22,7 +20,12 @@ from rag_engine.generation.batch_output_repair import (
 from rag_engine.generation.batched_evidence import BatchReading, _reading_model, reading_unit_counts
 from rag_engine.generation.input_budget import model_input_measurement
 from rag_engine.resources.deadline import Deadline, DeadlineExceeded, bind_deadline
-from rag_engine.resources.structured_output_retry import bind_structured_output_repair, structured_output_prompt
+from rag_engine.resources.structured_output_retry import (
+    bind_structured_output_repair,
+    structured_output_prompt,
+)
+from tests.budget_settings import with_evidence_budget
+from tests.test_batched_evidence import block, config, finding, prepare, span
 
 
 def reader(system, prompt, schema):

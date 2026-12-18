@@ -4,8 +4,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from grounded_stub import AnswerOutput
-
 from rag_engine.config import get_settings
 from rag_engine.generation.answering import (
     QUESTION_DISPLAY_METADATA_SEPARATOR,
@@ -17,6 +15,7 @@ from rag_engine.generation.answering import (
     extract_original_question,
 )
 from rag_engine.retrieval.question_planning import plan_question
+from tests.grounded_stub import AnswerOutput
 
 
 class QuestionPlanningTests(unittest.TestCase):
@@ -27,7 +26,7 @@ class QuestionPlanningTests(unittest.TestCase):
         self.assertEqual(set(plain.to_payload()), {"original_question"})
 
     def test_answer_result_includes_question_plan_in_display_prompt_and_payload(self):
-        from grounded_stub import stub_generation
+        from tests.grounded_stub import stub_generation
 
         stub_generation(self)
         settings = get_settings()

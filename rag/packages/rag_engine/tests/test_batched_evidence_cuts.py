@@ -4,12 +4,12 @@ import json
 from dataclasses import replace
 
 import pytest
-from budget_settings import with_evidence_budget
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import _invalid_structured_output
 from rag_engine.generation.batched_evidence import prepare_batched_evidence
+from tests.budget_settings import with_evidence_budget
 
 
 def config():

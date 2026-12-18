@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from test_grounded_answer import context, record
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -22,7 +21,13 @@ from rag_engine.generation import grounded
 from rag_engine.generation.answer_labels import answer_labels
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
-from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY, notify_invalid_output, structured_output_prompt
+from rag_engine.resources.structured_output_retry import (
+    FINAL_ATTEMPT_CONTEXT_KEY,
+    notify_invalid_output,
+    structured_output_prompt,
+)
+from tests.test_grounded_answer import context as context
+from tests.test_grounded_answer import record as record
 
 ROW = "項目Aの保存年数は5年とする。"
 OTHER = "委託先は年1回の点検を行う。"

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from test_grounded_answer import FakeModel, context, draft, ids, item, record
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import synthesize_grounded_answer
+from tests.test_grounded_answer import FakeModel, context, draft, ids, item, record
 
 # ---- 前提を示して回答する（未回答の確認事項。#3069） ------------------------------------
 

@@ -6,12 +6,16 @@
 
 import json
 
-from test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
-
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
-from rag_engine.retrieval.character_forms import fold_model_view, fold_text, fold_text_with_positions, fold_width
+from rag_engine.retrieval.character_forms import (
+    fold_model_view,
+    fold_text,
+    fold_text_with_positions,
+    fold_width,
+)
 from rag_engine.retrieval.text_search_tokenizer import normalize_text_search_index_text
+from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
 
 PLAN = "定期保守計画\nＨＲＭ：第２水曜 22:00〜24:00\nＯＭＳ：第３木曜 21:00〜23:00\n上記以外のシステムは最終金曜に実施します。"
 QUESTION = "HRM の人事評価の変更はいつの保守枠で実施しますか"

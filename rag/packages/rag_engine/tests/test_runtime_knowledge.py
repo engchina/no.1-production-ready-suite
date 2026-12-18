@@ -9,8 +9,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from grounded_stub import AnswerOutput
-
 from rag_engine.config import get_settings
 from rag_engine.generation.answering import (
     QUESTION_DISPLAY_METADATA_SEPARATOR,
@@ -29,6 +27,7 @@ from rag_engine.knowledge.runtime_knowledge import (
     runtime_terms_status,
 )
 from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizationResult
+from tests.grounded_stub import AnswerOutput
 
 
 class RuntimeKnowledgeTests(unittest.TestCase):
@@ -184,7 +183,7 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertEqual(settings.runtime_knowledge_path, Path("~/runtime-rules.json").expanduser())
 
     def test_answer_flow_uses_runtime_knowledge_for_search_prompt_display_and_payload(self):
-        from grounded_stub import stub_generation
+        from tests.grounded_stub import stub_generation
 
         stub_generation(self)
         with TemporaryDirectory() as tmp:

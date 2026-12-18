@@ -2,13 +2,11 @@
 
 import re
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any, Never
 from unittest.mock import patch
 
-from citation_unit_support import canonical_fixture, without_unit_annotations
-from fictional_examples import DECISION_SCREEN, ERROR_HEADING_15, ERROR_QUESTION_15, ERROR_UNIT_7, ERROR_UNIT_15, STEP_3, STEP_4
 from pydantic import BaseModel
 
 from rag_engine.config import Settings, get_settings
@@ -23,6 +21,8 @@ from rag_engine.generation.answering import (
 )
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
+from tests.citation_unit_support import canonical_fixture, without_unit_annotations
+from tests.fictional_examples import DECISION_SCREEN, ERROR_HEADING_15, ERROR_QUESTION_15, ERROR_UNIT_7, ERROR_UNIT_15, STEP_3, STEP_4
 
 LIST_TEXT = "●集計表出力\n一覧表を選択し、処理を選択します。\n実行ボタンを押して完了します。"
 LIMIT_TEXT = "帳票印刷\nファイル出力は顧客名簿にのみ適用されます。"
@@ -76,10 +76,15 @@ class FakeModel:
         # 既存のquote/lines fixtureをcanonicalの履歴として再生する。wire型を検証したとは扱わない。
         canonical_schema = GroundedDraft if is_generation else schema
         payload = value(prompt) if callable(value) else value
-        return canonical_fixture(payload) if is_generation else canonical_schema.model_validate(payload)
+        if is_generation:
+            assert isinstance(payload, dict)
+            draft_model = canonical_fixture(payload)
+            assert isinstance(draft_model, GroundedDraft)
+            return draft_model
+        return canonical_schema.model_validate(payload)
 
 
-def run(model: FakeModel, ctx: AnswerContext, question: str = QUESTION) -> GroundedAnswer:
+def run(model: Callable[..., object], ctx: AnswerContext, question: str = QUESTION) -> GroundedAnswer:
     def unused(*a: object, **k: object) -> Never:
         raise AssertionError("unexpected I/O")
 
@@ -385,9 +390,8 @@ class GroundedAnswerTest(unittest.TestCase):
         self.assertEqual(named - known - values, set())
 
     def test_generation_limits_are_advertised_by_the_response_schema(self) -> None:
-        from test_citation_unit_ids import snapshot
-
         from rag_engine.generation.citation_unit_ids import SentUnitCatalog
+        from tests.test_citation_unit_ids import snapshot
 
         schema = grounded.generation_output_model(QUESTION, unit_catalog=SentUnitCatalog([snapshot()])).model_json_schema()
         self.assertEqual(schema["properties"]["answer_body"]["minLength"], 1)

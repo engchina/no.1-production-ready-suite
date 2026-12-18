@@ -4,12 +4,12 @@ from typing import get_args
 
 import pytest
 from pydantic import ValidationError
-from test_answer_flow_single_generation import ROW, _run, context, record
-from test_answer_parts_wire import case
 
 from rag_engine.generation.answer_envelope import AnswerOutcome
 from rag_engine.generation.citation_wire import canonical_generation_draft
 from rag_engine.models.llm import GroundedDraft
+from tests.test_answer_flow_single_generation import ROW, _run, context, record
+from tests.test_answer_parts_wire import case
 
 
 @pytest.mark.parametrize("kind", get_args(AnswerOutcome))

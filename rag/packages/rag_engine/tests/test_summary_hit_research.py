@@ -14,12 +14,16 @@ from typing import Any
 
 import pytest
 from rag_parser_core.extraction import DOCUMENT_SUMMARY_CONTENT_KIND
-from test_supplement_merge import CHUNKS, QUESTION, SCORES, Harness, _evidence, _run
 
 from rag_engine.resources.deadline import Deadline, bind_deadline
 from rag_engine.retrieval.extra_retrieval import SUMMARY_BODY_KIND, ExtraRetrievalBudget
 from rag_engine.retrieval.guide_steps import GuidePlan
-from rag_engine.retrieval.summary_hits import SummaryHitResearch, document_scope, place_bodies_before_derived
+from rag_engine.retrieval.summary_hits import (
+    SummaryHitResearch,
+    document_scope,
+    place_bodies_before_derived,
+)
+from tests.test_supplement_merge import CHUNKS, QUESTION, SCORES, Harness, _evidence, _run
 
 _SUMMARY = CHUNKS["D9"]
 # 文書 D の要約の chunk（文書の中の位置を持たない派生の chunk。番号は本文の後）。backend と同じに印を付ける。

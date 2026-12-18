@@ -4,9 +4,18 @@ import json
 import unittest
 from pathlib import Path
 
-from test_grounded_answer import LIST_TEXT, FakeModel, audit, context, draft, ids, item, record, run
-
 from rag_engine.generation.answer_envelope import fallback_envelope
+from tests.test_grounded_answer import (
+    LIST_TEXT,
+    FakeModel,
+    audit,
+    context,
+    draft,
+    ids,
+    item,
+    record,
+    run,
+)
 
 
 class AnswerEnvelopeFromGroundedAnswerTest(unittest.TestCase):

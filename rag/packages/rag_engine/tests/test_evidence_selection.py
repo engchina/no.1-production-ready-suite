@@ -4,12 +4,12 @@ import json
 from dataclasses import replace
 
 import pytest
-from budget_settings import with_evidence_budget
-from test_batched_evidence import body
 
 from rag_engine.config import get_settings
 from rag_engine.generation.evidence_selection import select_evidence
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
+from tests.budget_settings import with_evidence_budget
+from tests.test_batched_evidence import body
 
 
 def span(index, text, start=0):

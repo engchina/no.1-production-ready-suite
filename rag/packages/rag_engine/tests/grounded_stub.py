@@ -8,12 +8,13 @@ payload の検証を生成の出力形式から独立させる。
 import re
 from unittest.mock import patch
 
-from citation_unit_support import canonical_fixture, without_unit_annotations
 from pydantic import BaseModel, ConfigDict
 
+from rag_engine.config import Settings
 from rag_engine.generation import answering, grounded
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedDraft
+from tests.citation_unit_support import canonical_fixture, without_unit_annotations
 
 
 class CitedEvidenceOutput(BaseModel):
@@ -91,7 +92,7 @@ def stub_generation(testcase, target: str = "rag_engine.generation.answering.syn
     return started
 
 
-def echo_model(system, prompt, settings, schema, **options):
+def echo_model(system: str, prompt: str, settings: Settings, schema: type[BaseModel], **options: object) -> BaseModel:
     """最初の根拠の先頭行をそのまま引用する。実際の生成経路で prompt の内容を確認する用途。"""
     if getattr(schema, "_uses_full_answer", False):
         match = re.search(r"(?m)^\d+\| \[([A-Z][0-9]+\.[0-9]+)\] (.*)$", prompt)
@@ -111,5 +112,7 @@ def echo_model(system, prompt, settings, schema, **options):
         # 長い根拠の行には行番号（`1| `）が付く（#2830）。番号を外した原文を引く。
         line = re.sub(r"^[0-9]+\| ", "", match.group(2)) if match else ""
         items = [{"kind": "rule", "text": line, "citations": [{"evidence_id": match.group(1), "quote": line}]}] if match else []
-        return canonical_fixture({"summary": "answer", "items": items, "confidence": "high"})
+        result = canonical_fixture({"summary": "answer", "items": items, "confidence": "high"})
+        assert isinstance(result, GroundedDraft)
+        return result
     raise AssertionError(f"unexpected schema: {schema.__name__}")

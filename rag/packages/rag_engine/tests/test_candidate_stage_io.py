@@ -4,13 +4,13 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from record_fixtures import child, parent
-from test_query_stage_io import Recorder
 
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.tracing import bind_trace_observer
+from tests.record_fixtures import child, parent
+from tests.test_query_stage_io import Recorder
 
 
 def settings(**values):

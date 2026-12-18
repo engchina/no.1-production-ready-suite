@@ -7,8 +7,6 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from test_answer_generation import _answer_context, _record
-
 import rag_engine.generation.answering as generation
 from rag_engine.config import (
     ENTERPRISE_AI_LLM_PROVIDER,
@@ -18,6 +16,7 @@ from rag_engine.config import (
     llm_reasoning_effort_note,
     settings_for_llm_purpose,
 )
+from tests.test_answer_generation import _answer_context, _record
 
 
 def _settings(*, answer_effort="medium", vision_effort="medium", **overrides):

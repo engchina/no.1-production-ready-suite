@@ -15,9 +15,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from budget_settings import with_evidence_budget
-from grounded_stub import echo_model
-from test_answer_generation import _chunk_run_stub, _hybrid_result, _rerank_ready_settings, _stored_child
 
 from rag_engine.adapters.oci import RerankTextRank
 from rag_engine.generation import answering, grounded
@@ -28,6 +25,14 @@ from rag_engine.generation.answer_models import (
 )
 from rag_engine.resources.runtime import bind_prompt_overrides
 from rag_engine.retrieval.guide_steps import GuidePlan, GuideStep, step_queries
+from tests.budget_settings import with_evidence_budget
+from tests.grounded_stub import echo_model
+from tests.test_answer_generation import (
+    _chunk_run_stub,
+    _hybrid_result,
+    _rerank_ready_settings,
+    _stored_child,
+)
 
 QUESTION = "合成用語Aの合成の期限は？"
 # 足す文の中の語（合成用語B）は用語に登録してあるが、照合は利用者の質問だけで行う。
@@ -238,11 +243,10 @@ def test_answer_instruction_reaches_only_the_generation_system(tmp_path: Path) -
 
 def test_batched_reading_gets_the_instruction_only_in_the_final_generation() -> None:
     """分割読取の組ごとの読み取りには渡さず、最後の回答の生成には渡す。"""
-    from test_answer_flow_single_generation import retrying_parse
-    from test_batched_evidence import FILLER, PRINCIPLE, _record, body, config, finding
-
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation.batched_evidence import BatchReading
+    from tests.test_answer_flow_single_generation import retrying_parse
+    from tests.test_batched_evidence import FILLER, PRINCIPLE, _record, body, config, finding
 
     reading_systems: list[str] = []
     generation_systems: list[str] = []

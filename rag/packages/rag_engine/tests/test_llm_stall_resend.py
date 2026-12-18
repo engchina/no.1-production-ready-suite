@@ -13,13 +13,15 @@ from unittest import mock
 import httpx
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import LlmProviderSettings, get_settings
 from rag_engine.generation import execution_record
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import Deadline, bind_deadline
 from rag_engine.resources.llm_usage import LlmUsage, llm_usage, usage_line
 
-PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="", base_url="https://stub")
+PROVIDER = LlmProviderSettings(
+    provider_id="stub", region="", project_id="", api_key="", model="stub-model", label="stub", endpoint="https://stub"
+)
 USAGE = SimpleNamespace(input_tokens=100, output_tokens=300, input_tokens_details=None, output_tokens_details=None)
 
 
