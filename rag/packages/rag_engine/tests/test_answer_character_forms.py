@@ -108,7 +108,7 @@ def test_answer_can_distinguish_original_full_and_half_width_characters() -> Non
     eid = ids(ctx, question)[raw]
     answer = "全角は「ＡＢＣ」、半角は「ABC」と記載されています。"
 
-    def generate(prompt):
+    def generate(prompt: str) -> dict[str, object]:
         assert '"ＡＢＣ"' in prompt
         assert "全角ABC、半角ABC。" in prompt
         return draft(item(eid, answer, "全角ＡＢＣ、半角ABC。", kind="rule"), summary=answer)

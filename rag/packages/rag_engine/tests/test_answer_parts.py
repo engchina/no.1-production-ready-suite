@@ -71,5 +71,9 @@ def test_verified_gap_keeps_index_so_the_declared_part_is_not_duplicated() -> No
     )
     checked, _ = verify("料金を教えてください。", draft, [])
     assert checked[0].draft_index == 0
-    result = check_answer_parts(draft, {entry.draft_index: entry for entry in checked}, [], {"Q1"})
+    by_index = {}
+    for entry in checked:
+        assert entry.draft_index is not None
+        by_index[entry.draft_index] = entry
+    result = check_answer_parts(draft, by_index, [], {"Q1"})
     assert result["parts"][0]["status"] == "present"

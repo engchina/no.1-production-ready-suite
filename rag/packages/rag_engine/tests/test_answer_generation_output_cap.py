@@ -13,6 +13,7 @@ import pytest
 from rag_engine.adapters import oci
 from rag_engine.config import (
     DEFAULT_ANSWER_GENERATION_MAX_OUTPUT_TOKENS,
+    LlmProviderSettings,
     Settings,
     get_settings,
     settings_for_answer_generation,
@@ -24,8 +25,17 @@ from rag_engine.models.llm import TextOutput
 USAGE = SimpleNamespace(input_tokens=100, output_tokens=50, input_tokens_details=None, output_tokens_details=None)
 
 
-def _provider(capacity: int) -> SimpleNamespace:
-    return SimpleNamespace(model="stub-model", label="stub", reasoning_effort="", max_output_tokens=capacity)
+def _provider(capacity: int) -> LlmProviderSettings:
+    return LlmProviderSettings(
+        provider_id="stub",
+        region="",
+        project_id="",
+        api_key="",
+        model="stub-model",
+        label="stub",
+        reasoning_effort="",
+        max_output_tokens=capacity,
+    )
 
 
 class _Client:

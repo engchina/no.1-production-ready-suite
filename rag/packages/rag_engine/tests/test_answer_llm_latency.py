@@ -4,7 +4,9 @@
 """
 
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
+from typing import Never
 from unittest.mock import patch
 
 import rag_engine.generation.answering as generation
@@ -91,8 +93,8 @@ class PurposeEffortCallSiteTests(unittest.TestCase):
         self.settings = _settings(generation_reasoning_effort="high")
         self.calls: list[tuple[type, str]] = []
 
-    def record(self, reply):
-        def parse(system, prompt, settings, schema, **options):
+    def record(self, reply: object) -> Callable[..., object]:
+        def parse(system: str, prompt: str, settings: Settings, schema: type, **options: object) -> object:
             self.calls.append((schema, settings.llm_providers[ENTERPRISE_AI_LLM_PROVIDER].reasoning_effort))
             return reply(schema) if callable(reply) else reply
 
@@ -103,7 +105,7 @@ class PurposeEffortCallSiteTests(unittest.TestCase):
 
         seen = []
 
-        def fake_round(question, spans, settings, **options):
+        def fake_round(question: str, spans: object, settings: Settings, **options: object) -> Never:
             seen.append(settings.llm_providers[ENTERPRISE_AI_LLM_PROVIDER].reasoning_effort)
             raise RuntimeError("stop after the first round")
 
