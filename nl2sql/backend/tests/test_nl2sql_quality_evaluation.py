@@ -14,16 +14,21 @@ from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 import app.features.nl2sql.quality_evaluation_service as quality_evaluation_service_module
 import app.features.nl2sql.router as nl2sql_router_module
 from app.features.nl2sql.models import (
+    AllowedObjects,
     AssetRefreshData,
     Nl2SqlEngine,
     Nl2SqlProfile,
     SampleDataMutationRequest,
     SampleDataStep,
     SchemaAnnotation,
+    SchemaCatalog,
     SchemaConstraintDetail,
+    SchemaTable,
+    SchemaViewDependency,
 )
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationCase,
+    QualityEvaluationDeterministicAnalysis,
     QualityEvaluationJobRecord,
     QualityEvaluationJudge,
     QualityEvaluationResult,
@@ -2172,3 +2177,101 @@ def test_judge_orders_distinguish_outer_and_inner_keys() -> None:
     assert expected != _outer_order_by(source + " ORDER BY Y DESC")
     assert expected != _outer_order_by(source + " ORDER BY X, Y DESC")
     assert _outer_order_by("SELECT (") is None
+
+
+def test_judge_alone_receives_referenced_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    nl2sql = Nl2SqlService(store=MemoryNl2SqlStore())
+    profile = _create_sample_profile(nl2sql)
+    definition = "SELECT EMPLOYEE_ID FROM EMPLOYEE WHERE EMPLOYEE_ID > 0"
+    view = SchemaTable(
+        table_name="V_EMP_DEPT", logical_name="V", table_type="view", view_definition=definition
+    )
+    catalog = SchemaCatalog(
+        refreshed_at="",
+        current_owner="APP",
+        tables=[
+            view,
+            SchemaTable(table_name="EMPLOYEE", logical_name="E"),
+            view.model_copy(
+                update={"table_name": "V_DEPT_PROJECT", "view_definition": "SELECT 888 FROM DUAL"}
+            ),
+            view.model_copy(update={"owner": "OTHER", "view_definition": "SELECT 999 FROM DUAL"}),
+        ],
+    )
+    monkeypatch.setattr(nl2sql, "get_catalog", lambda: catalog)
+    allowed = nl2sql.resolve_allowed_objects(profile.id, AllowedObjects())
+    projected = nl2sql._generation_schema_catalog(profile, allowed, for_model=True)
+    assert all(not t.view_definition for t in projected.tables)
+    fake = _FakeEnterpriseAiClient(
+        '{"verdict":"correct","confidence":1,"summary":"一致","differences":[],"risks":[],"correction_suggestion":""}'
+    )
+    nl2sql._enterprise_ai_client = fake
+    service = QualityEvaluationService(nl2sql, repository=MemoryQualityEvaluationRepository())
+    service._judge(
+        question="番号を表示",
+        expected_sql=definition,
+        generated_sql="SELECT EMPLOYEE_ID FROM APP.V_EMP_DEPT",
+        profile_id=profile.id,
+        analysis=QualityEvaluationDeterministicAnalysis(),
+    )
+    context = fake.calls[0]["context"]
+    assert definition in context
+    assert "888" not in context and "999" not in context
+    assert view.view_definition == definition
+
+
+def test_view_context_respects_scope_and_whole_statement_budget() -> None:
+    nl2sql = Nl2SqlService(store=MemoryNl2SqlStore())
+    view = SchemaTable(
+        table_name="V", logical_name="V", table_type="view", view_definition="SELECT C FROM T"
+    )
+    catalog = SchemaCatalog(refreshed_at="", current_owner="APP", tables=[view])
+    allowed = AllowedObjects(table_names=["APP.V", "APP.T"])
+
+    def context() -> str:
+        return nl2sql.evaluation_view_context(catalog, allowed, ("SELECT C FROM V",))
+
+    assert "SELECT C FROM T" in context()
+    allowed.columns = {"APP.T": ["K"]}
+    assert context() == ""
+    allowed.columns = {}
+    catalog.view_dependencies = [
+        SchemaViewDependency(
+            owner="APP", view_name="V", referenced_owner="OTHER", referenced_name="T"
+        )
+    ]
+    assert context() == ""
+    catalog.view_dependencies = []
+    view.view_definition = "SELECT C /* 非公開 */ FROM T WHERE C = '--' -- 非公開"
+    assert "非公開" not in context() and "WHERE C = '--'" in context()
+    view.view_definition = "SELECT C FROM T /* 未完"
+    assert context() == ""
+    view.view_definition = "SELECT C FROM OTHER.T"
+    assert context() == ""
+    view.view_definition = "SELECT C FROM T WHERE C IN (SELECT C FROM OTHER.T)"
+    assert context() == ""
+    view.view_definition = "SELECT C FROM T" + " " * 8000 + "WHERE C=7"
+    assert "省略" in context() and "SELECT" not in context()
+    view.view_definition = "SELECT C FROM T"
+    allowed.table_names = ["APP.T"]
+    assert context() == ""
+
+
+def test_view_budget_prioritizes_generated_sql_without_repeating_a_view() -> None:
+    nl2sql = Nl2SqlService(store=MemoryNl2SqlStore())
+    definition = "SELECT C FROM T" + " " * 7960 + "WHERE C=1"
+    views = [
+        SchemaTable(
+            table_name=name, logical_name=name, table_type="view", view_definition=definition
+        )
+        for name in ("V1", "V2")
+    ]
+    catalog = SchemaCatalog(refreshed_at="", current_owner="APP", tables=views)
+    context = nl2sql.evaluation_view_context(
+        catalog,
+        AllowedObjects(table_names=["APP.T", "APP.V1", "APP.V2"]),
+        ("SELECT C FROM V2", "SELECT C FROM V2 UNION ALL SELECT C FROM V1"),
+    )
+    assert "APP.V2" in context and "APP.V1" not in context
+    assert context.count(definition) == 1
+    assert len(context) <= 16_000 and "省略" in context

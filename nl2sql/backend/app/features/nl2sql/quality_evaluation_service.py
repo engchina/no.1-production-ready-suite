@@ -1729,13 +1729,20 @@ class QualityEvaluationService:
     ) -> QualityEvaluationJudge:
         profile = self._nl2sql.get_profile(profile_id)
         allowed = self._nl2sql.resolve_allowed_objects(profile_id, AllowedObjects())
-        catalog = self._nl2sql._generation_schema_catalog(profile, allowed, for_model=True)  # noqa: SLF001
+        catalog = self._nl2sql._generation_schema_catalog(
+            profile, allowed, for_model=True, for_evaluation=True
+        )
         schema_context = self._nl2sql._enterprise_ai_schema_context(  # noqa: SLF001
             profile=profile,
             allowed=allowed,
             catalog=catalog,
             include_constraint_evidence=True,
         )
+        definitions = self._nl2sql.evaluation_view_context(
+            catalog, allowed, (generated_sql, expected_sql)
+        )
+        if definitions:
+            schema_context += "\n" + definitions
         system_prompt = (
             "## Step 1: 期待 SQL と生成 SQL を照合する\n"
             "あなたは Oracle SQL の生成結果評価者です。\n"
