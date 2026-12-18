@@ -11,7 +11,7 @@ from rag_parser_core.result import UNSTRUCTURED_TEXT_CONTRACT
 
 
 @pytest.mark.parametrize("tag", ["main", "MAIN", "main\nclass='x'"])
-def test_only_real_main_tag_names_are_replaced(tag):
+def test_only_real_main_tag_names_are_replaced(tag: str) -> None:
     html = (
         "<!doctype html><header>題名</header><!-- <main>comment</main> -->"
         f'<script>"<main>x</main>"</script><{tag}>本文 &amp; 字</main><footer>版</footer>'
@@ -22,15 +22,16 @@ def test_only_real_main_tag_names_are_replaced(tag):
     assert result.decode() == expected
 
 
-def test_no_main_keeps_original_bytes():
+def test_no_main_keeps_original_bytes() -> None:
     source = "<body><header>題名</header><p>本文</p></body>".encode("cp932")
     assert _html_full_document_input(source) == (source, False)
 
 
-def test_adapter_passes_complete_document_to_same_backend(monkeypatch):
-    captured = {}
+def test_adapter_passes_complete_document_to_same_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
 
-    def partition(**kwargs):
+    def partition(**kwargs: object) -> list[SimpleNamespace]:
+        assert isinstance(kwargs["filename"], str)
         captured.update(kwargs)
         text = Path(kwargs["filename"]).read_text()
         assert "<main" not in text
@@ -42,7 +43,7 @@ def test_adapter_passes_complete_document_to_same_backend(monkeypatch):
         ]
 
     module = ModuleType("unstructured.partition.auto")
-    module.partition = partition
+    monkeypatch.setattr(module, "partition", partition, raising=False)
     monkeypatch.setitem(sys.modules, "unstructured.partition.auto", module)
     result = _unstructured_adapter_result(
         "<header>題名</header><main>本文</main><footer>末尾</footer>".encode(),
@@ -50,6 +51,7 @@ def test_adapter_passes_complete_document_to_same_backend(monkeypatch):
         content_type="text/html",
     )
     assert result.parser_backend == "unstructured"
+    assert result.extraction is not None
     assert captured["encoding"] == "utf-8"
     assert captured["skip_headers_and_footers"] is False
     assert result.extraction.raw_text == "題名\n\n本文\n\n末尾"
@@ -60,7 +62,7 @@ def test_adapter_passes_complete_document_to_same_backend(monkeypatch):
     assert result.extraction.parser_artifacts["html_main_scope"] == "full_document"
 
 
-def test_region_roles_are_original_and_ambiguous_repeated_text_is_not_assigned():
+def test_region_roles_are_original_and_ambiguous_repeated_text_is_not_assigned() -> None:
     from rag_parser_core.extraction import DocumentElement, StructuredExtraction
     from rag_parser_core.registry import _restore_html_region_roles
 
