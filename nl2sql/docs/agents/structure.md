@@ -54,7 +54,6 @@ frontend/                 Vite + React Router + Tailwind v4 + 共有 UI
   src/features/security/  ログイン・権限管理・Deep Data Security の画面
   src/components/         layout（AppSidebar・nav-config.ts）/ settings / system（DatabaseGate）
   src/lib/                api / routes / i18n / 作業状態・未保存変更のガード
-  lint/                   NL2SQL 固有の oxlint プラグイン
   tests/                  ロジックテスト（*.test.ts、node --test）/ e2e（Playwright）
 docs/                     NL2SQL 固有の設計・運用・テスト計画・UI の差分 spec
 scripts/                  開発・Compute 上の起動 / 更新 / ログのスクリプトと、そのテスト

@@ -268,8 +268,8 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 | `reference/colors-*.html` / `reference/type-scale.html` | 目視確認用の見本。正本のトークンを直接読み、ライト／ダーク並びで今の値とコントラスト比を出す（§0） |
 | `reference/reference.css` | 見本のページの配置だけ（トークンは定義しない） |
 | `reference/computed-values.js` | 見本の値（hex・コントラスト比・文字の大きさ）をブラウザーの計算値で埋める |
-| `adherence.oxlintrc.json` | lint ルール（oxlint / ESLint 共通の純粋な JSON） |
-| `design-system-plugin.mjs` | oxlint 用 JS プラグイン（`no-restricted-syntax` 相当） |
+| `adherence.oxlintrc.json` | lint ルール（ESLint の共通データ） |
+| `design-system-plugin.mjs` | ESLint 用 JS プラグイン（`no-restricted-syntax` 相当） |
 
 トークンの正本（このフォルダの外。`platform/packages/ui/src/styles/`）:
 

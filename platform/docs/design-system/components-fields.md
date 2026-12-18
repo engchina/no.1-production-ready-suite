@@ -436,7 +436,7 @@ import { TextareaField } from "@production-ready/ui";
 | 条件付きの必須は `requiredAnnouncedByControl={false}`（`aria-required` を付けず、`requiredLabel` のタグをラベルの一部として読ませる） | 「「違う」のとき必須」のように常に必須ではない欄で、条件を読み上げに残す（`FieldLabel` の同名の prop と同じ） |
 | 自動で高さを伸ばす機能は持たない | ブラウザの対応（`field-sizing: content`）がそろうまで、`rows` と `resize-y` で足りる |
 
-- adherence の lint が製品の JSX の `<textarea>` を検出します（`design-system/restricted-syntax`）。例外は元の文書の表を再現して編集するグリッドのセルなど、`TextareaField` で表せない所だけで、理由を添えて `eslint-disable-next-line` / `oxlint-disable-next-line` で局所的に除外します。
+- adherence の lint が製品の JSX の `<textarea>` を検出します（`design-system/restricted-syntax`）。例外は元の文書の表を再現して編集するグリッドのセルなど、`TextareaField` で表せない所だけで、理由を添えて `eslint-disable-next-line` で局所的に除外します。
 - 単体テストは `packages/ui/tests/textarea-field.test.tsx`、lint の規則は RAG の `src/design-system-adherence.test.ts`。
 
 ---

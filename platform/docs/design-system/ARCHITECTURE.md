@@ -198,8 +198,8 @@ const FILE_STATUS: Record<FileStatus, StatusBadgeProps["variant"]> = {
 ### lint で機械的に守る
 
 `docs/design-system/adherence.oxlintrc.json` を3アプリの lint 設定から参照すると、`src/**/*.{ts,tsx}` の以下がエラーになります。
-取り込み方（oxlint は `extends`、ESLint は同じ JSON を `no-restricted-syntax` に渡す）は、`platform/AGENTS.md`「lint」節を参照してください。
-最初の 6 つ（ルール名 `design-system/ui-tokens`）は、部品を実装する `packages/ui` 自身にも掛かります（`packages/ui/.oxlintrc.json`。ほかの規則は部品を使う側の規則なので掛けない。#5522）。
+ESLint での取り込み方は、`platform/AGENTS.md`「lint」節を参照してください。
+共通の値の規則（`design-system/ui-tokens`）は、部品を実装する `packages/ui` 自身にも掛かります（`packages/ui/eslint.config.mjs`。ほかの規則は部品を使う側の規則なので掛けない。#5522）。
 
 - 生の hex（`#1a73c1` など。`color-mix(…, #000)` の混ぜる色も）→ 色トークンを使う（暗くするなら `--color-*-emphasis-hover` 等の専用のトークン）
 - 余白（`gap` / `space` / `p` / `m`）の任意の px（`gap-[8px]`）→ rem のトークン（`gap-2` = `--gap-action`）

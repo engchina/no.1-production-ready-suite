@@ -35,9 +35,8 @@ updated: 2026-10-18
 
 ### lint
 
-- `frontend/.oxlintrc.json` は platform の adherence 設定を `extends` で相対パス参照する（`../../platform/…`。ルールとプラグインはコピーしない）。CI の `NL2SQL / Frontend` は `npm run lint`（`oxlint --deny-warnings`）を実行する。
-- アプリ固有のセレクタは、platform のプラグインを別名で再公開した `frontend/lint/app-design-system-plugin.mjs` の `nl2sql-design-system/restricted-syntax` に書く（今は無い）。`design-system/restricted-syntax` / `no-restricted-imports` を同じ名前で上書きしない。
-- グラフ座標など px が正しい幾何値は `// oxlint-disable-next-line <rule>` と理由で局所的に除外する。
+- `frontend/eslint.config.mjs` から platform の `eslint.mjs` を参照し、CI とローカルで `npm run lint` を使う。製品固有の規則で共通の規則を上書きしない。
+- グラフ座標など px が正しい幾何値は `// eslint-disable-next-line <rule>` と理由で局所的に除外する。
 
 ### NL2SQL 固有の部品
 

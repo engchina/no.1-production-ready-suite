@@ -79,8 +79,10 @@ describe("認証の欄の入力の目的と貼り付け（1.3.5・3.3.8）", () 
   it("パスワード変更は現在のパスワードに current-password、新しいパスワードと確認に new-password を持つ", () => {
     render(<PasswordChangePage brand={brand} routes={routes} entryRoute={() => "/"} />);
     expect(input("auth-password-current").getAttribute("autocomplete")).toBe("current-password");
+    expect(input("auth-password-current").readOnly).toBe(false);
     for (const id of ["auth-password-new", "auth-password-confirm"]) {
       expect(input(id).getAttribute("autocomplete")).toBe("new-password");
+      expect(input(id).readOnly).toBe(false);
     }
     for (const id of ["auth-password-current", "auth-password-new", "auth-password-confirm"]) {
       expect(pasteAllowed(input(id))).toBe(true);

@@ -1,7 +1,4 @@
 {
-  "jsPlugins": [
-    "./design-system-plugin.mjs"
-  ],
   "overrides": [
     {
       "files": [
@@ -216,7 +213,7 @@
             "message": "生の hex 色は使わない（color-mix(…, #000) の混ぜる色も）。色トークン（bg-surface / text-fg-muted / var(--color-*)）を使い、暗く・明るくするなら専用のトークン（--color-accent-emphasis-hover 等）か color-mix(in srgb, var(--color-*) …) にする（生の色はダークテーマで切り替わらない。#5522）。"
           },
           {
-            "selector": ":matches(Literal[value=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?-?(?:gap(?:-[xy])?|space-[xy]|[pm][xytrblse]?)-\\[-?[\\d.]+px\\]/], TemplateElement[value.raw=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?-?(?:gap(?:-[xy])?|space-[xy]|[pm][xytrblse]?)-\\[-?[\\d.]+px\\]/])",
+            "selector": ":matches(Literal[value=/(?:^|\\s)(?:\\S+:)?!?-?(?:gap(?:-[xy])?|space-[xy]|[pm][xytrblse]?)-\\[-?[\\d.]+px\\]/], TemplateElement[value.raw=/(?:^|\\s)(?:\\S+:)?!?-?(?:gap(?:-[xy])?|space-[xy]|[pm][xytrblse]?)-\\[-?[\\d.]+px\\]/])",
             "message": "余白（gap / space / p / m）を任意の px（gap-[8px] / px-[6px] 等）で書かない。余白は rem のトークン（gap-2 = --gap-action / p-3 等。docs/agents/ui.md「単位の境界」）を使う。px で書くとルートの文字サイズ（14px）の rem と 1px ずれる（#5522）。"
           },
           {
@@ -224,7 +221,7 @@
             "message": "focus-visible:outline-* の無い outline-none を書かない。グローバルの :focus-visible（outline）が消え、キーボードでフォーカスの位置が見えなくなる（WCAG 2.4.7）。outline-none を外して表示はグローバルに任せるか、同じ className（cn の引数）に focus-visible:outline-* で代わりの表示を書く。tabIndex={-1} の、プログラムでだけフォーカスを移す容器は対象外（docs/design-system/README.md §4「フォーカスの表示」、#5522）。"
           },
           {
-            "selector": ":matches(Literal[value=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?text-lg(?![\\w-])/], TemplateElement[value.raw=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?text-lg(?![\\w-])/])",
+            "selector": ":matches(Literal[value=/(?:^|\\s)(?:\\S+:)?!?text-lg(?![\\w-])/], TemplateElement[value.raw=/(?:^|\\s)(?:\\S+:)?!?text-lg(?![\\w-])/])",
             "message": "text-lg を使わない（型のスケールの外。tokens.css の --text-lg は仕様外）。本文・ラベルは text-sm、セクションの見出しは text-base、ページの見出しは text-2xl（PageHeader が持つ）を使う（docs/design-system/README.md §3、#5522）。"
           },
           {

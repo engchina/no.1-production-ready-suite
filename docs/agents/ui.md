@@ -108,7 +108,7 @@ updated: 2026-12-11
 
 - 遵守ルールの正本は `platform/docs/design-system/adherence.oxlintrc.json` と `design-system-plugin.mjs`。各製品は **コピーせず相対パスで参照する**（書き方は [platform/AGENTS.md](../../platform/AGENTS.md)「lint」）。
 - 製品固有のルールは adherence と同じルール名を上書きせず（セレクタが消える）、別名にする。
-- 誤検知・正当な例外は `// oxlint-disable-next-line <rule>`（ESLint は `eslint-disable-next-line`）と理由のコメントで局所的に除外する。ルールを緩めるなら adherence を変える Issue を立てる。
+- 誤検知・正当な例外は `// eslint-disable-next-line <rule>`と理由のコメントで局所的に除外する。ルールを緩めるなら adherence を変える Issue を立てる。
 
 ## 既存ルールとの優先順位
 

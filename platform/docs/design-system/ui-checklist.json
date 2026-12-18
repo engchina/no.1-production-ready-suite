@@ -8,7 +8,8 @@
         "platform/docs/design-system/adherence.oxlintrc.json",
         "旧トークン名"
       ]
-    ]
+    ],
+    "review": "動的に組み立てる変数名と CSS 以外の参照"
   },
   {
     "id": "UI-002",
@@ -53,7 +54,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "sample(\"一覧の検索欄\""
       ]
-    ]
+    ],
+    "review": "チップ・入力・副操作の全状態と透過背景"
   },
   {
     "id": "UI-005",
@@ -73,15 +75,30 @@
   {
     "id": "UI-006",
     "requirement": "サイドバーとコードブロックに `#ffffff` / `rgb(255 255 255 / …)` の直書きが0件",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/navigation-appearance.test.tsx",
+        "共有のサイドバーとコード面で白を直接指定しない"
+      ]
+    ],
+    "review": "各製品固有のコード表示や実行時に注入する色"
   },
   {
     "id": "UI-007",
     "requirement": "`data-theme=\"auto\"` で OS 設定に追従する",
-    "status": "manual",
-    "checks": [],
-    "note": "既存の theme.test.ts（#6255）は OS への追従を禁止。決定の確認までは自動判定しない。"
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "await page.evaluate(inspectSystemTheme, colorScheme)"
+      ],
+      [
+        "platform/packages/ui/e2e/theme-contract.ts",
+        "OS の配色に追従していません"
+      ]
+    ],
+    "review": "自動配色は CSS の互換属性だけを検査する。製品は OS に追従しない（#6255）。自動選択を提供する場合は先に仕様を確認する。"
   },
   {
     "id": "UI-008",
@@ -115,7 +132,8 @@
         "platform/packages/ui/e2e/theme-contract.ts",
         "css.fontSize"
       ]
-    ]
+    ],
+    "review": "メタ情報と各製品固有の本文"
   },
   {
     "id": "UI-010",
@@ -134,13 +152,24 @@
         "platform/packages/ui/e2e/theme-contract.ts",
         "rects(el.getClientRects())"
       ]
-    ]
+    ],
+    "review": "過去の基準画像が無い画面の余白"
   },
   {
     "id": "UI-011",
     "requirement": "日本語の本文で行頭に `、。ー っ ゃ` が来ない",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "本文の禁則処理が無効です"
+      ],
+      [
+        "platform/packages/ui/e2e/narrow-reading.ts",
+        "checkJapaneseWrapping"
+      ]
+    ],
+    "review": "本文以外の個別のスタイル、長い実文の読みやすさ"
   },
   {
     "id": "UI-012",
@@ -159,7 +188,8 @@
         "platform/packages/ui/tests/action-group-contract.test.tsx",
         "TEXT_ICON_SIZE"
       ]
-    ]
+    ],
+    "review": "動的に選ぶアイコンと独自の図"
   },
   {
     "id": "UI-013",
@@ -174,7 +204,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "1920, 1200"
       ]
-    ]
+    ],
+    "review": "代表画面以外の見出しとカード"
   },
   {
     "id": "UI-014",
@@ -185,7 +216,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "[data-page-body] > [data-card]"
       ]
-    ]
+    ],
+    "review": "メニュー以外の詳細画面や状態別の独自構成"
   },
   {
     "id": "UI-015",
@@ -196,13 +228,20 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "幅制限"
       ]
-    ]
+    ],
+    "review": "代表画面以外の wide の組み合わせ"
   },
   {
     "id": "UI-016",
     "requirement": "`wide` 画面で、カード内のフォーム・危険な操作区画・検索欄に max-width が無く、1280 / 1920 / 2560px で「左寄せ取り残し」が 0 件（例外: ダイアログ等の本体、長文段落の `max-w-prose`、バッジの truncate）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "カード内の幅制限"
+      ]
+    ],
+    "review": "危険な操作区画と独自の検索ラッパー、幅の例外の妥当性"
   },
   {
     "id": "UI-017",
@@ -213,7 +252,8 @@
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "findFieldsOffWidthScale(page)"
       ]
-    ]
+    ],
+    "review": "隣に並べるべき内容と横幅の配分"
   },
   {
     "id": "UI-018",
@@ -224,7 +264,8 @@
         "platform/packages/ui/e2e/button-contract.ts",
         "主操作はヘッダーの右端"
       ]
-    ]
+    ],
+    "review": "業務上の主操作と折り返した時の強調"
   },
   {
     "id": "UI-019",
@@ -235,7 +276,8 @@
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "同じ操作グループ"
       ]
-    ]
+    ],
+    "review": "動的な操作群の区切りと意味"
   },
   {
     "id": "UI-020",
@@ -292,7 +334,8 @@
         "platform/docs/design-system/adherence.oxlintrc.json",
         "loading を渡す Button"
       ]
-    ]
+    ],
+    "review": "間接的に props を渡す箇所"
   },
   {
     "id": "UI-023",
@@ -303,7 +346,8 @@
         "platform/packages/ui/e2e/button-contract.ts",
         "verify(actions[1], \"danger\", 32)"
       ]
-    ]
+    ],
+    "review": "破壊的な操作かどうかの業務上の判断"
   },
   {
     "id": "UI-024",
@@ -329,7 +373,8 @@
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "表の並べ替え"
       ]
-    ]
+    ],
+    "review": "独自表とソート対象のセル全域"
   },
   {
     "id": "UI-026",
@@ -340,19 +385,31 @@
         "platform/packages/ui/tests/action-components.test.tsx",
         "danger は「その他の操作」"
       ]
-    ]
+    ],
+    "review": "危険操作の影響と分離方法"
   },
   {
     "id": "UI-027",
     "requirement": "確認語欄が入力前に danger 色を使っていない",
-    "status": "manual",
-    "checks": []
+    "status": "automated",
+    "checks": [
+      [
+        "platform/packages/ui/tests/execution-confirmation-field.test.tsx",
+        "未入力: 中立の面"
+      ]
+    ]
   },
   {
     "id": "UI-028",
     "requirement": "サイドバー内を Tab 移動してフォーカスリングが視認できる",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "await page.evaluate(inspectSidebarFocus, undefined)"
+      ]
+    ],
+    "review": "現在地以外の項目、枠の欠け・背景との実効コントラスト"
   },
   {
     "id": "UI-029",
@@ -363,7 +420,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "outlineStyle"
       ]
-    ]
+    ],
+    "review": "全状態の二重枠と擬似要素"
   },
   {
     "id": "UI-030",
@@ -374,7 +432,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "最初の Tab"
       ]
-    ]
+    ],
+    "review": "初期フォーカスを独自に設定する画面"
   },
   {
     "id": "UI-031",
@@ -385,7 +444,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "findObscuredFocus(page"
       ]
-    ]
+    ],
+    "review": "全フォーカス順と通知や固定領域の重なり"
   },
   {
     "id": "UI-032",
@@ -396,13 +456,23 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "document.title"
       ]
-    ]
+    ],
+    "review": "全画面のタイトルの重複と動的な名称"
   },
   {
     "id": "UI-033",
     "requirement": "ログイン・パスワードの欄が目的の `autocomplete`（`username` / `current-password` / `new-password`）を持ち、貼り付けと自動入力を止めない（1.3.5・3.3.8。#6303）",
-    "status": "manual",
-    "checks": []
+    "status": "automated",
+    "checks": [
+      [
+        "platform/packages/system-settings/tests/auth-input-purpose.test.tsx",
+        "ログインは username"
+      ],
+      [
+        "platform/packages/system-settings/tests/auth-input-purpose.test.tsx",
+        "パスワード変更は現在のパスワード"
+      ]
+    ]
   },
   {
     "id": "UI-034",
@@ -421,13 +491,20 @@
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "input[type=\"search\"]#api-key-search"
       ]
-    ]
+    ],
+    "review": "実際の OS の配色と独自部品"
   },
   {
     "id": "UI-035",
     "requirement": "`StatusBadge` をグレースケールにしても状態が判別できる",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/navigation-appearance.test.tsx",
+        "状態の文字と図形は色を取り除いても別々に残る"
+      ]
+    ],
+    "review": "アイコンを上書きした状態とグレースケールでの識別性"
   },
   {
     "id": "UI-036",
@@ -455,8 +532,14 @@
   {
     "id": "UI-037",
     "requirement": "CSS で見た目の順を DOM の順と変えていない（WCAG 1.3.2。adherence の lint の違反 0 件。例外は名前の付いた独立の領域どうしだけ。#6303）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/docs/design-system/adherence.oxlintrc.json",
+        "見た目の順を CSS"
+      ]
+    ],
+    "review": "実行時の CSS と独立した領域の例外"
   },
   {
     "id": "UI-038",
@@ -467,7 +550,8 @@
         "platform/packages/ui/tests/required-field.test.tsx",
         "既定の文言は「必須」"
       ]
-    ]
+    ],
+    "review": "個別フォームの必須表示と文言"
   },
   {
     "id": "UI-039",
@@ -486,7 +570,8 @@
         "platform/packages/system-settings/tests/required-fields.test.tsx",
         "name.getAttribute(\"aria-required\")"
       ]
-    ]
+    ],
+    "review": "条件によって切り替わる必須状態"
   },
   {
     "id": "UI-040",
@@ -516,13 +601,20 @@
         "platform/packages/ui/tests/touch-target-tabs.test.tsx",
         "当たり判定の拡張"
       ]
-    ]
+    ],
+    "review": "隣接するタッチ領域の実際の押しやすさ"
   },
   {
     "id": "UI-042",
     "requirement": "マウス環境でも、操作部品が 24px 以上か、中心から 24px の円がほかの操作部品と重ならない（WCAG 2.2 の 2.5.8。3 製品の nightly の axe の `target-size` の違反 0 件。#6290）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "現在地の操作領域が小さすぎます"
+      ]
+    ],
+    "review": "側面ナビの現在地以外の対象と間隔の例外"
   },
   {
     "id": "UI-043",
@@ -537,7 +629,8 @@
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "findToolbarFieldWidthMismatch(page)"
       ]
-    ]
+    ],
+    "review": "任意のフィルター構成と折り返し"
   },
   {
     "id": "UI-044",
@@ -552,16 +645,21 @@
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "findToolbarMisalignment(page)"
       ]
-    ]
+    ],
+    "review": "代表データ以外の同一行の組み合わせ"
   },
   {
     "id": "UI-045",
     "requirement": "375px でタブが入りきらないとき、スクロールできる方向の端だけがフェードし、キーボードで選んだタブがフェードに隠れない",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/touch-target-tabs.test.tsx",
         "revealTabScrollLeft"
+      ],
+      [
+        "platform/packages/ui/e2e/narrow-reading.ts",
+        "checkNarrowTabs"
       ]
     ]
   },
@@ -589,7 +687,8 @@
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "検索欄の消去ボタン"
       ]
-    ]
+    ],
+    "review": "一覧以外の検索と隣接部品の高さ"
   },
   {
     "id": "UI-048",
@@ -600,7 +699,8 @@
         "platform/docs/design-system/adherence.oxlintrc.json",
         "一覧の絞り込みの検索欄"
       ]
-    ]
+    ],
+    "review": "動的な検索欄と用途の判定"
   },
   {
     "id": "UI-049",
@@ -611,7 +711,8 @@
         "platform/docs/design-system/button-contract.mjs",
         "messageId: \"label\""
       ]
-    ]
+    ],
+    "review": "ラベルの意味とツールチップの読みやすさ"
   },
   {
     "id": "UI-050",
@@ -626,13 +727,20 @@
         "platform/packages/ui/e2e/theme-contract.ts",
         "r.width, r.height"
       ]
-    ]
+    ],
+    "review": "独自操作とタッチ時の実効範囲"
   },
   {
     "id": "UI-051",
     "requirement": "`cursor-pointer` / `focus-visible` のリング（共通 `Button` 済み）。フォーカスの表示は outline 1 つ。`focus:ring-*` / `focus-visible:ring-*` を足したり、`focus(-visible):outline-none` で消したりしない（[デザインシステム README §4「フォーカスの表示」](../design-system/README.md)、adherence の lint が検出する）。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "現在地のフォーカス表示が見えません"
+      ]
+    ],
+    "review": "他の部品のポインター、二重枠と状態別の視認性"
   },
   {
     "id": "UI-052",
@@ -647,7 +755,8 @@
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "back.disabled"
       ]
-    ]
+    ],
+    "review": "無効化の業務条件と独自の状態表現"
   },
   {
     "id": "UI-053",
@@ -681,7 +790,8 @@
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "別の操作は無効化"
       ]
-    ]
+    ],
+    "review": "同時実行中に止めるべき操作の範囲"
   },
   {
     "id": "UI-055",
@@ -696,7 +806,8 @@
         "platform/packages/ui/e2e/interaction-contract.ts",
         "aria-pressed"
       ]
-    ]
+    ],
+    "review": "独自トグルの状態と色以外の手掛かり"
   },
   {
     "id": "UI-056",
@@ -711,7 +822,8 @@
         "platform/packages/ui/e2e/interaction-contract.ts",
         "aria-modal"
       ]
-    ]
+    ],
+    "review": "取り消しが可能かどうかと確認の文言"
   },
   {
     "id": "UI-057",
@@ -722,7 +834,8 @@
         "platform/packages/ui/tests/run-stop-button.test.tsx",
         "runStopClickAction"
       ]
-    ]
+    ],
+    "review": "実行中の入力制御と全画面のフォーカス"
   },
   {
     "id": "UI-058",
@@ -737,7 +850,8 @@
         "platform/scripts/check-ui-contracts.mjs",
         "expect(icons.size).toBe(4)"
       ]
-    ]
+    ],
+    "review": "カスタム通知でのアイコンと意味の対応"
   },
   {
     "id": "UI-059",
@@ -752,7 +866,8 @@
         "platform/scripts/check-ui-contracts.mjs",
         "region.getByRole(label === \"エラー通知\""
       ]
-    ]
+    ],
+    "review": "同時通知と実際の読み上げ順"
   },
   {
     "id": "UI-060",
@@ -790,7 +905,8 @@
         "platform/packages/system-settings/tests/required-fields.test.tsx",
         "expect(document.activeElement).toBe(name)"
       ]
-    ]
+    ],
+    "review": "複数エラー時の順番と独自フォーム"
   },
   {
     "id": "UI-062",
@@ -809,7 +925,8 @@
         "platform/packages/ui/e2e/page-contract.ts",
         "label: \"入力例\""
       ]
-    ]
+    ],
+    "review": "透過・画像・グラデーション上の実効コントラスト"
   },
   {
     "id": "UI-063",
@@ -824,7 +941,8 @@
         "platform/scripts/check-ui-contracts.mjs",
         "el.getAnimations().length"
       ]
-    ]
+    ],
+    "review": "個別の動きと終了アニメーション"
   },
   {
     "id": "UI-064",
@@ -839,7 +957,8 @@
         "platform/scripts/check-ui-contracts.mjs",
         "expect(box?.width).toBeGreaterThanOrEqual(44)"
       ]
-    ]
+    ],
+    "review": "各画面の再試行や閉じる操作の領域"
   },
   {
     "id": "UI-065",
@@ -850,13 +969,20 @@
         "platform/docs/design-system/adherence.oxlintrc.json",
         "一覧の絞り込みの検索欄は SearchField"
       ]
-    ]
+    ],
+    "review": "動的な欄と絞り込みの業務上の用途"
   },
   {
     "id": "UI-066",
     "requirement": "検索欄の隣に「検索」「絞り込み」「適用」のボタンが無い",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/search-field.test.tsx",
+        "検索ボタンを置かない"
+      ]
+    ],
+    "review": "呼び出し側で隣に追加したボタン"
   },
   {
     "id": "UI-067",
@@ -867,7 +993,8 @@
         "platform/packages/ui/e2e/toolbar-label-fixture.ts",
         "findToolbarLabelViolations"
       ]
-    ]
+    ],
+    "review": "表示される検索対象と読み上げ名の意味"
   },
   {
     "id": "UI-068",
@@ -878,7 +1005,8 @@
         "platform/packages/ui/tests/search-field.test.tsx",
         "compositionstart"
       ]
-    ]
+    ],
+    "review": "実機の入力方式と通信開始時刻"
   },
   {
     "id": "UI-069",
@@ -889,18 +1017,31 @@
         "platform/packages/ui/tests/search-field.test.tsx",
         "検索語をクリア"
       ]
-    ]
+    ],
+    "review": "空状態のすべての経路から消去できるか"
   },
   {
     "id": "UI-070",
     "requirement": "検索語が作業状態に残り、変えるとページが 1 ページ目に戻る",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/system-settings/tests/security-list-paging.test.tsx",
+        "検索すると 1 ページ目に戻り"
+      ]
+    ],
+    "review": "一覧を離れた後の検索語の復元"
   },
   {
     "id": "UI-071",
     "requirement": "重い検索は `type=\"search\"` にせず、明示的に実行し、Enter の判定が `isSubmitEnter`",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/tests/search-field.test.tsx",
+        "isImeComposing / isSubmitEnter は Chrome"
+      ]
+    ],
+    "review": "高負荷処理かどうかと個別の Enter 処理"
   }
 ]
