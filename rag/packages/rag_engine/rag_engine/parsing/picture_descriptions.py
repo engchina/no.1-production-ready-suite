@@ -12,7 +12,7 @@ from concurrent.futures import wait as futures_wait
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from rag_parser_core.image_purpose import IMAGE_PURPOSE_METADATA_KEY, ImagePurpose
 from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY, VisionTextProjection
@@ -34,6 +34,9 @@ from rag_engine.parsing.vision_prompt_rules import (
     PAGE_TEXT_SAMPLE_KEY,
     VISION_LIST_FIELD_LIMITS,
 )
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PillowImage
 
 VISION_CROP_PADDING = 8
 VISION_CONTEXT_MIN_PADDING = 96
@@ -556,7 +559,7 @@ def describe_layout_pictures(
     engine: str = "docling",
     prompt_template: str | None = None,
     cancel_check: Callable[[], None] | None = None,
-    progress_callback: Callable[[dict], None] | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
     image_purpose: ImagePurpose | None = None,
     slide_shapes: Mapping[int, SlideShapes] | None = None,
 ) -> VisionDescriptionStats:
@@ -598,7 +601,7 @@ def _describe_layout_pictures(
     engine: str = "docling",
     prompt_template: str | None = None,
     cancel_check: Callable[[], None] | None = None,
-    progress_callback: Callable[[dict], None] | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
     image_purpose: ImagePurpose | None = None,
     slide_shapes: Mapping[int, SlideShapes] | None = None,
 ) -> VisionDescriptionStats:
@@ -767,6 +770,8 @@ def _describe_layout_pictures(
     def received(work: _VisionWork, response: dict[str, Any]) -> None:
         work.response = response
         # 応答受信直後に保存し、後続の分類・整表処理が落ちても再送を避ける。
+        if work.key is None:
+            raise CheckpointError("Vision の保存キーが未設定です。")
         ledger.save(work.key, response, work.record, state="received")
 
     def postprocess(work: _VisionWork) -> None:
@@ -811,6 +816,8 @@ def _describe_layout_pictures(
             from rag_engine.parsing.table_visual_rows import enrich_table_visual_rows
 
             # 行の対応づけが失敗したときに、説明の本文だけが残らないよう、先に行う。
+            if work.page is None:
+                raise RuntimeError("表のページ画像が未設定です。")
             enrich_table_visual_rows(record, work.page, description, run_dir)
             record.raw["table_vision_text"] = sentence
             record.raw["visual_artifact_type"] = "table"
@@ -862,6 +869,8 @@ def _describe_layout_pictures(
             error: Exception | None = None
             try:
                 if prepare(work):
+                    if work.crop_path is None or work.metadata is None or work.context_path is None:
+                        raise RuntimeError("画像の入力準備が完了していません。")
                     received(
                         work,
                         describer.describe(
@@ -959,7 +968,7 @@ def _describe_layout_pictures(
     return VisionDescriptionStats(counts["targets"], counts["succeeded"], counts["failed"], not ledger.discovery_complete)
 
 
-def _save_crop(page_picture, record: LayoutRecord, crop_dir: Path) -> Path:
+def _save_crop(page_picture: PillowImage, record: LayoutRecord, crop_dir: Path) -> Path:
     x1, y1, x2, y2 = _validated_bbox(record.bbox, label="Picture bbox")
     left = max(0, math.floor(min(x1, x2)) - VISION_CROP_PADDING)
     top = max(0, math.floor(min(y1, y2)) - VISION_CROP_PADDING)
@@ -987,7 +996,7 @@ def _existing_crop_path(record: LayoutRecord, run_dir: Path) -> Path | None:
 
 
 def _save_context_crop(
-    page_picture,
+    page_picture: PillowImage,
     record: LayoutRecord,
     records: list[LayoutRecord],
     crop_dir: Path,
@@ -1482,7 +1491,7 @@ def _expand_bbox(
 
 
 def _boxes_intersect(
-    left: tuple[float, float, float, float],
+    left: Sequence[float],
     right: tuple[float, float, float, float],
 ) -> bool:
     return left[0] < right[2] and left[2] > right[0] and left[1] < right[3] and left[3] > right[1]

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 from collections import Counter
+from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -56,12 +57,15 @@ def check(folder: Path, files: set[Path]) -> Counter[Diagnostic]:
             "--",
             *map(str, sorted(files)),
         ],
+        check=False,
         cwd=folder,
         stdout=subprocess.PIPE,
         env={**os.environ, "MYPYPATH": str(folder / "src")},
     )
     sources: dict[Path, list[bytes]] = {}
     for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
         entry = json.loads(line)
         if entry["severity"] != "error":
             continue
@@ -80,9 +84,27 @@ def check(folder: Path, files: set[Path]) -> Counter[Diagnostic]:
     return found
 
 
-def inspect(base: str, full: bool) -> int:
+def summarize(before: Counter[Diagnostic], after: Counter[Diagnostic]) -> dict[str, dict[str, int]]:
+    """同じ規則で同数の増減があっても、診断を照合した後に集計する。"""
+    counts = {}
+    for key, entries in (
+        ("before", before),
+        ("resolved", before - after),
+        ("added", after - before),
+        ("after", after),
+    ):
+        rules: Counter[str] = Counter()
+        for (_, rule, _, _), count in entries.items():
+            rules[rule] += count
+        counts[key] = dict(sorted(rules.items()))
+    return counts
+
+
+def inspect(base: str, full: bool, report: Path | None = None) -> int:
     if not base or not base.strip("0"):
         base = git("rev-parse", "HEAD^1").decode().strip()
+    base = git("rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").decode().strip()
+    summaries = {}
     before = paths("ls-tree", "-rz", "--name-only", base)
     after = paths("ls-files", "-z")
     changes = paths("diff", "--name-only", "--no-renames", "-z", base)
@@ -100,7 +122,7 @@ def inspect(base: str, full: bool) -> int:
     for directory, group in sorted(groups.items()):
         if not full and not group & changes:
             continue
-        if not group & after:
+        if not group & after and report is None:
             continue
         with TemporaryDirectory() as tmp:
             old, new = Path(tmp) / "old", Path(tmp) / "new"
@@ -117,9 +139,15 @@ def inspect(base: str, full: bool) -> int:
             result = check(new / directory, {p.relative_to(directory) for p in current})
             baseline = (
                 check(old / directory, {p.relative_to(directory) for p in previous})
-                if result
+                if previous and (result or report is not None)
                 else Counter()
             )
+            if report is not None:
+                summaries[str(directory)] = {
+                    "files_before": len(previous),
+                    "files_after": len(current),
+                    "rules": summarize(baseline, result),
+                }
             print(f"{directory}: {len(current)} 件、診断 {result.total()} 件")
             for (path, rule, message, _), count in (result - baseline).items():
                 # 補助環境に全サービスの依存を入れない。専用 job の import 検査は従来どおり。
@@ -128,6 +156,19 @@ def inspect(base: str, full: bool) -> int:
                 else:
                     print(f"{directory / path} [{rule}] {message} ({count} 件)")
                     failed += count
+    if report is not None:
+        payload = {
+            "base": base,
+            "python": sys.version.split()[0],
+            "mypy": version("mypy"),
+            "pytest": version("pytest"),
+            "all": full,
+            "blocking_added": failed,
+            "projects": summaries,
+        }
+        with report.open("x", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
     return int(bool(failed))
 
 
@@ -135,5 +176,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--report", type=Path, help="規則別の増減を保存する新規 JSON ファイル")
     args = parser.parse_args()
-    raise SystemExit(inspect(args.base, args.all))
+    raise SystemExit(inspect(args.base, args.all, args.report))

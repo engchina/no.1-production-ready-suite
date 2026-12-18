@@ -3,7 +3,7 @@
 import pytest
 
 
-def test_wrapped_execution_error_retains_the_original_frame_in_safe_diagnostics():
+def test_wrapped_execution_error_retains_the_original_frame_in_safe_diagnostics() -> None:
     """これは元の500の再現ではなく、根因の位置がログから消える部分の再現。"""
     from pr_backend_core.logging import safe_exception_fields
 

@@ -58,12 +58,16 @@ from rag_engine.generation.answer_envelope import (
 )
 from rag_engine.generation.answer_images import (
     _answer_image_metadata,
-    _image_prompt_mode,
     _prompt_safe_warnings,
     _trim_generated_text,
     _visual_evidence_anchors,
-    answer_image_evidence,
     prompt_injection_warnings_for_records,
+)
+from rag_engine.generation.answer_images import (
+    _image_prompt_mode as _image_prompt_mode,
+)
+from rag_engine.generation.answer_images import (
+    answer_image_evidence as answer_image_evidence,
 )
 from rag_engine.generation.answer_labels import answer_labels
 from rag_engine.generation.answer_models import (
@@ -73,9 +77,6 @@ from rag_engine.generation.answer_models import (
     QUESTION_TEXT_SEARCH_SEPARATOR,
     RUNTIME_KNOWLEDGE_SEPARATOR,
     STANDARD_ANSWER_FLOW,
-    AnswerContext,
-    AnswerQuestionResult,
-    AnswerRecord,
     AnswerResponse,
     GroundedAnswer,
     QueryExpansionResult,
@@ -86,14 +87,23 @@ from rag_engine.generation.answer_models import (
     merge_answer_use,
     with_question_suffix,
 )
+from rag_engine.generation.answer_models import (
+    AnswerContext as AnswerContext,
+)
+from rag_engine.generation.answer_models import (
+    AnswerQuestionResult as AnswerQuestionResult,
+)
+from rag_engine.generation.answer_models import (
+    AnswerRecord as AnswerRecord,
+)
 from rag_engine.generation.answer_payload import (
-    _answer_record_identity_keys,
+    _answer_record_identity_keys as _answer_record_identity_keys,
+)
+from rag_engine.generation.answer_payload import (
     _cited_evidence_entries,
     _cited_evidence_ids,
     _cited_evidence_uses,
-    _evidence_id_key,
     _format_answer_response,
-    _metadata_image_evidence,
     _normalize_answer_response,
     _primary_source_run_id,
     _published_reference_records,
@@ -101,21 +111,29 @@ from rag_engine.generation.answer_payload import (
     _rerank_scores_from_evidence,
     _string_list,
     answer_evidence_items,
-    answer_result_payload,
-    format_answer_response,
     format_references,
     parse_answer_response,
+)
+from rag_engine.generation.answer_payload import (
+    _evidence_id_key as _evidence_id_key,
+)
+from rag_engine.generation.answer_payload import (
+    _metadata_image_evidence as _metadata_image_evidence,
+)
+from rag_engine.generation.answer_payload import (
+    answer_result_payload as answer_result_payload,
+)
+from rag_engine.generation.answer_payload import (
+    format_answer_response as format_answer_response,
 )
 from rag_engine.generation.answer_records import (
     MAX_RECORD_TEXT_CHARS,
     _bool_metadata_value,
-    _chunk_answer_record,
     _context_neighbors,
     _merge_text_rerank_candidates,
     _preferred_chunk_records,
     _records_by_rerank_ranks,
     _rerank_configured,
-    _rerank_document,
     _search_terms_for_queries,
     _split_text_rerank_candidates,
     _stored_chunk_answer_record,
@@ -124,6 +142,12 @@ from rag_engine.generation.answer_records import (
     rank_records,
     rank_records_with_rrf,
     validate_run_id,
+)
+from rag_engine.generation.answer_records import (
+    _chunk_answer_record as _chunk_answer_record,
+)
+from rag_engine.generation.answer_records import (
+    _rerank_document as _rerank_document,
 )
 from rag_engine.generation.candidate_trace import candidate_snapshot, context_snapshot
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog

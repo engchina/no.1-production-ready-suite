@@ -8,13 +8,16 @@ from dataclasses import replace
 from typing import Any
 
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY
-from test_rag_evidence_recovery import rec
 
 from rag_engine.generation import grounded
 from rag_engine.generation.batched_evidence import _slice, reading_units
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.models.llm import GroundedItem
 from rag_engine.retrieval.evidence_selection import evidence_spans, record_non_source_ranges
+from tests.test_rag_evidence_recovery import rec
 
 HEADING = "合成文書 第三条（対象の範囲）"
 BODY = ["一　第一の区分の対象を選ぶ。", "二　第二の区分の対象を保存する。", "三　前二号の手順は画面Aで行う。"]

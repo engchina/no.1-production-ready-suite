@@ -18,7 +18,7 @@ from rag_engine.parsing.parse_inputs import parse_input_path
 
 
 class FullFileAnalysisTests(unittest.TestCase):
-    def test_entire_file_ignores_selected_page_and_populates_viewer_and_split_input(self):
+    def test_entire_file_ignores_selected_page_and_populates_viewer_and_split_input(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -51,7 +51,7 @@ class FullFileAnalysisTests(unittest.TestCase):
             self.assertTrue(saved_path.exists())
             self.assertIn("分割用入力を保存しました", run.statuses[0].message)
 
-    def test_analysis_saves_document_classification_metadata(self):
+    def test_analysis_saves_document_classification_metadata(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -83,7 +83,7 @@ class FullFileAnalysisTests(unittest.TestCase):
             self.assertEqual(viewer_payload["classification"]["small_category"], "倉庫連携")
             self.assertEqual(saved_payload["document"]["classification"]["source"], "manual")
 
-    def test_entire_file_saves_docling_vision_option(self):
+    def test_entire_file_saves_docling_vision_option(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -110,7 +110,7 @@ class FullFileAnalysisTests(unittest.TestCase):
             self.assertTrue(saved_payload["parse"]["options"]["use_docling_vision"])
             self.assertTrue(run.statuses[0].use_docling_vision)
 
-    def test_single_page_analysis_does_not_update_split_input(self):
+    def test_single_page_analysis_does_not_update_split_input(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -126,7 +126,7 @@ class FullFileAnalysisTests(unittest.TestCase):
             self.assertIsNone(run.statuses[0].saved_input_path)
             self.assertFalse((settings.output_dir / "parse_inputs").exists())
 
-    def test_failed_reparse_keeps_previous_engine_input(self):
+    def test_failed_reparse_keeps_previous_engine_input(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -145,7 +145,7 @@ class FullFileAnalysisTests(unittest.TestCase):
             self.assertFalse(failed_run.statuses[0].available)
             self.assertIn("engine failed", failed_run.statuses[0].message)
 
-    def test_save_failure_keeps_preview_records_and_reports_failure(self):
+    def test_save_failure_keeps_preview_records_and_reports_failure(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -163,7 +163,7 @@ class FullFileAnalysisTests(unittest.TestCase):
             self.assertIsNone(run.statuses[0].saved_input_path)
             self.assertIn("以前の保存結果は変更されていません", run.statuses[0].message)
 
-    def test_docling_partial_success_preserves_complete_saved_input(self):
+    def test_docling_partial_success_preserves_complete_saved_input(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"

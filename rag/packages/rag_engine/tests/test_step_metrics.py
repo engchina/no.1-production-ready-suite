@@ -16,7 +16,7 @@ class StepMetricsTests(unittest.TestCase):
             _structured_steps.reset(token)
         return steps
 
-    def test_step_records_delta_of_cumulative_metrics(self):
+    def test_step_records_delta_of_cumulative_metrics(self) -> None:
         counters = {"db_execute_count": 3, "db_seconds": 0.5}
 
         def body():
@@ -69,7 +69,7 @@ class StepMetricsTests(unittest.TestCase):
         self.assertEqual(by_name["回答生成"]["db_execute_count"], 0)
         self.assertNotIn("db_by_label", by_name["回答生成"])
 
-    def test_without_provider_step_has_no_metrics(self):
+    def test_without_provider_step_has_no_metrics(self) -> None:
         steps = []
         token = _structured_steps.set(steps)
         try:
@@ -79,7 +79,7 @@ class StepMetricsTests(unittest.TestCase):
             _structured_steps.reset(token)
         self.assertEqual(set(steps[0]), {"name", "depth", "status", "elapsed_seconds", "llm_calls"})
 
-    def test_failing_provider_does_not_stop_the_step(self):
+    def test_failing_provider_does_not_stop_the_step(self) -> None:
         def broken():
             raise RuntimeError("metrics down")
 

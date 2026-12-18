@@ -4,13 +4,13 @@ import json
 from dataclasses import replace
 
 import pytest
-from budget_settings import with_evidence_budget
-from test_batched_evidence import block, config, span
 
 from rag_engine.generation.batch_extrema import BatchExtrema, BatchPlan, DocumentFormat, calculate
 from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.generation.evidence_selection import select_evidence
 from rag_engine.generation.full_answer_wire import render_full_answer
+from tests.budget_settings import with_evidence_budget
+from tests.test_batched_evidence import block, config, span
 
 QUESTION = "1–5 の行を2行ずつ、極値と理由を示す。"
 KEY = ("資料A", "版A")
@@ -35,14 +35,14 @@ def test_extrema_take_all_rows_across_batches_with_exact_citations(mode, expecte
     assert len(result.answer.checked) == len(result.spans)
 
 
-def test_missing_and_conflicting_groups_stay_local():
+def test_missing_and_conflicting_groups_stay_local() -> None:
     batches = [[piece(1, "R1 = 10;\nR2 = 1;\nR3 = 2;\nR5 = -3;")], [piece(2, "R1 = -6;")]]
     result = calculate(QUESTION, PLAN, [KEY], batches)
     assert result and [(g["missing_or_conflicting"], g["winners"]) for g in result.groups] == [([1], []), ([4], []), ([], [5])]
     assert result.answer.draft._response_kind == "conditional"
 
 
-def test_numeric_fields_must_be_in_source_and_scope():
+def test_numeric_fields_must_be_in_source_and_scope() -> None:
     original = piece(1, "R1 = -2;")
     other_version = {**piece(2, "R2 = 999;"), "document_scope": ["資料A", "版B"]}
     inserted = {**piece(3, "R2 = 100;"), "non_source_text_ranges": [[5, 8]]}
@@ -95,13 +95,12 @@ def test_plan_runs_only_once_after_input_overflows(kind):
 
 @pytest.mark.parametrize("mode", ["only", "explanation", "missing_explanation", "stated", "missing_reason"])
 def test_answer_entry_returns_computed_rows_with_citations_and_separate_explanation(mode):
-    from test_batched_evidence import finding, reading
-    from test_generation_document_background import deps, first_chunk, record
-
     from rag_engine.dependencies import bind_dependencies
     from rag_engine.generation.answer_models import AnswerContext
     from rag_engine.generation.answering import synthesize_grounded_answer
     from rag_engine.retrieval.metadata_context import document_context_key
+    from tests.test_batched_evidence import finding, reading
+    from tests.test_generation_document_background import deps, first_chunk, record
 
     base = record()
     reason = "比較前に検査したためです。"
@@ -167,9 +166,8 @@ def test_answer_entry_returns_computed_rows_with_citations_and_separate_explanat
 
 
 def test_stated_reason_selection_keeps_only_original_units():
-    from test_batched_evidence import finding, reading
-
     from rag_engine.generation.grounded import tag_spans
+    from tests.test_batched_evidence import finding, reading
 
     head = {**piece(1, "R1 = 1;"), FIRST_CHUNK: True}
     records = [piece(i, f"R{i} = {i};\n" + "記録。" * 450) for i in range(2, 6)]
@@ -199,7 +197,7 @@ def test_stated_reason_selection_keeps_only_original_units():
     assert [item["text"] for item in selected] == [head["text"]]
 
 
-def test_incomplete_reason_read_does_not_claim_the_original_has_no_reason():
+def test_incomplete_reason_read_does_not_claim_the_original_has_no_reason() -> None:
     from rag_engine.generation.batch_extrema import stated_reason_round
 
     partial = stated_reason_round("理由", [], complete=False)

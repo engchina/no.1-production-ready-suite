@@ -4,12 +4,12 @@ import json
 from dataclasses import replace
 
 import pytest
-from budget_settings import with_evidence_budget
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import _invalid_structured_output
 from rag_engine.generation.batched_evidence import prepare_batched_evidence
+from tests.budget_settings import with_evidence_budget
 
 
 def config():
@@ -84,7 +84,7 @@ def sectioned_parent():
     return value, starts
 
 
-def test_section_boundary_is_used_when_the_section_information_is_known():
+def test_section_boundary_is_used_when_the_section_information_is_known() -> None:
     value, starts = sectioned_parent()
     _batches, diagnostic, _selected = run(value)
     cuts = read_cuts(diagnostic, value)
@@ -92,7 +92,7 @@ def test_section_boundary_is_used_when_the_section_information_is_known():
     assert set(cuts) <= set(starts[1:])
 
 
-def test_section_boundary_moves_back_to_the_title_line_of_a_section_before_its_first_known_child():
+def test_section_boundary_moves_back_to_the_title_line_of_a_section_before_its_first_known_child() -> None:
     """章節の最初の子が文脈に無いときも、章節の名前の行で切る。"""
     head = "概要の節\n" + "\n".join(paragraph(f"前半{index}") for index in range(10))
     tail_head = "\n".join(paragraph(f"後半の前置き{index}") for index in range(2))
@@ -142,7 +142,7 @@ def four_children(ingested):
     return value, starts
 
 
-def test_manually_edited_sections_replace_the_ingested_boundaries():
+def test_manually_edited_sections_replace_the_ingested_boundaries() -> None:
     """取込の章節の境目（c2）ではなく、人が直した章節の境目（c1・c3）で切る。"""
     value, starts = four_children([["取込の節A"], ["取込の節A"], ["取込の節B"], ["取込の節B"]])
     cuts, _asked = with_current_sections(value, {"c0": ["節X"], "c1": ["節Y"], "c2": ["節Y"], "c3": ["節Z"]})
@@ -150,13 +150,13 @@ def test_manually_edited_sections_replace_the_ingested_boundaries():
     assert set(cuts) <= {starts[1], starts[3]}
 
 
-def test_section_added_by_hand_is_a_boundary_where_ingestion_had_none():
+def test_section_added_by_hand_is_a_boundary_where_ingestion_had_none() -> None:
     value, starts = four_children([["取込の章"]] * 4)
     cuts, _asked = with_current_sections(value, {"c0": ["節X"], "c1": ["節X"], "c2": ["節Y"], "c3": ["節Y"]})
     assert cuts == [starts[2]]
 
 
-def test_edited_section_moves_back_to_its_title_line():
+def test_edited_section_moves_back_to_its_title_line() -> None:
     """手修正の章節も、最初の子が文脈に無いときは章節の名前の行で切る（名前の行だけが前の組に残らない）。"""
     head = "\n".join(paragraph(f"前半{index}") for index in range(10))
     tail_head = "\n".join(paragraph(f"後半の前置き{index}") for index in range(2))
@@ -172,7 +172,7 @@ def test_edited_section_moves_back_to_its_title_line():
     assert text.index("人が足した節") in cuts
 
 
-def test_first_section_after_the_part_before_any_section_is_a_boundary():
+def test_first_section_after_the_part_before_any_section_is_a_boundary() -> None:
     """どの章節にも入らない前書き（根の章節。名前が空）の次の、最初の章節の境目で切る。"""
     value, starts = four_children([["取込の章"]] * 4)
     cuts, _asked = with_current_sections(value, {"c0": [], "c1": [], "c2": ["節X"], "c3": ["節X"]})
@@ -192,7 +192,7 @@ def test_ingested_section_path_is_used_when_the_current_sections_are_unknown(cur
     assert set(cuts) <= set(starts[1:])
 
 
-def test_current_sections_are_read_once_and_only_when_the_evidence_is_split():
+def test_current_sections_are_read_once_and_only_when_the_evidence_is_split() -> None:
     value, _starts = four_children([["取込の章"]] * 4)
     _cuts, asked = with_current_sections(value, {})
     assert asked == [["c0", "c1", "c2", "c3"]]
@@ -202,7 +202,7 @@ def test_current_sections_are_read_once_and_only_when_the_evidence_is_split():
     assert asked == []
 
 
-def test_heading_boundary_is_used_without_section_information():
+def test_heading_boundary_is_used_without_section_information() -> None:
     sections = [f"第{number}章 合成の章\n" + "\n".join(paragraph(f"章{number}段落{index}") for index in range(6)) for number in range(1, 4)]
     text = "\n".join(sections)
     value = make_span(text)
@@ -212,7 +212,7 @@ def test_heading_boundary_is_used_without_section_information():
     assert set(cuts) <= {text.index(section) for section in sections[1:]}
 
 
-def test_a_heading_line_stays_with_the_body_that_follows_it():
+def test_a_heading_line_stays_with_the_body_that_follows_it() -> None:
     """見出しの行と本文の間では切らない（段落の区切りの候補から外す）。"""
     body = "\n\n".join(paragraph(f"段落{index}") for index in range(30))
     text = f"第1章 合成の章\n\n{body}"
@@ -223,7 +223,7 @@ def test_a_heading_line_stays_with_the_body_that_follows_it():
     assert text.index(body) not in cuts
 
 
-def test_paragraph_boundary_is_preferred_over_a_later_sentence_end():
+def test_paragraph_boundary_is_preferred_over_a_later_sentence_end() -> None:
     paragraphs = [paragraph(f"段落{index}", sentences=30) for index in range(9)]
     text = "\n\n".join(paragraphs)
     value = make_span(text)
@@ -238,7 +238,7 @@ def long_table(rows=160, header="| 列A | 列B |", rule="| --- | --- |"):
     return "\n".join(lines)
 
 
-def test_long_markdown_table_is_cut_between_rows_and_the_next_batch_repeats_the_header():
+def test_long_markdown_table_is_cut_between_rows_and_the_next_batch_repeats_the_header() -> None:
     text = long_table()
     value = make_span(text)
     batches, diagnostic, _selected = run(value)
@@ -269,7 +269,7 @@ def test_repeated_table_header_is_not_a_citable_unit_and_coordinates_point_to_th
         assert text[item["start"] - 500 : item["end"] - 500] == item["text"]
 
 
-def test_a_table_with_a_different_column_count_is_a_separate_table():
+def test_a_table_with_a_different_column_count_is_a_separate_table() -> None:
     first = long_table(rows=40)
     second = long_table(rows=120, header="| 列X | 列Y | 列Z |", rule="| --- | --- | --- |").replace("値", "| 値")
     text = f"{first}\n{second}"
@@ -284,7 +284,7 @@ def test_a_table_with_a_different_column_count_is_a_separate_table():
     assert headers[-1] == "| 列X | 列Y | 列Z |\n| --- | --- | --- |"
 
 
-def test_long_html_table_on_one_line_is_cut_after_a_row_and_repeats_the_header_row():
+def test_long_html_table_on_one_line_is_cut_after_a_row_and_repeats_the_header_row() -> None:
     rows = "".join(f"<tr><td>項目{index}</td><td>値{index}の説明です。続きの説明です。</td></tr>" for index in range(120))
     header = "<tr><th>列A</th><th>列B</th></tr>"
     text = f"<table>{header}{rows}</table>"
@@ -297,7 +297,7 @@ def test_long_html_table_on_one_line_is_cut_after_a_row_and_repeats_the_header_r
     assert all(batch[0]["continued_table_header"] == f"<table>{header}" for batch in batches[1:])
 
 
-def test_sentence_boundary_is_used_only_when_there_is_no_larger_unit():
+def test_sentence_boundary_is_used_only_when_there_is_no_larger_unit() -> None:
     text = paragraph("区切りの無い段落", sentences=300)
     value = make_span(text)
     _batches, diagnostic, _selected = run(value)
@@ -306,7 +306,7 @@ def test_sentence_boundary_is_used_only_when_there_is_no_larger_unit():
     assert all(text[cut - 1] == "。" for cut in cuts)
 
 
-def test_a_long_run_without_any_boundary_is_cut_by_characters():
+def test_a_long_run_without_any_boundary_is_cut_by_characters() -> None:
     text = "長" * 12000
     value = make_span(text)
     _batches, diagnostic, _selected = run(value)

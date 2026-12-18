@@ -66,7 +66,7 @@ def run(*, derived: bool, readback: str | None = None):
     return response, calls
 
 
-def test_source_formal_flow_publishes_original_without_derivation_call():
+def test_source_formal_flow_publishes_original_without_derivation_call() -> None:
     response, calls = run(derived=False)
     assert calls == ["FullAnswerWire"]
     assert "項目Aは12です。" in response.answer_text

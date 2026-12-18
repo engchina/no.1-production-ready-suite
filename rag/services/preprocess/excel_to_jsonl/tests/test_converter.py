@@ -32,7 +32,7 @@ from app.converters import convert
 
 def _workbook(sheets: dict[str, list[list[Any]]]) -> openpyxl.Workbook:
     workbook = openpyxl.Workbook()
-    workbook.remove(workbook.active)
+    workbook.remove(workbook.worksheets[0])
     for name, rows in sheets.items():
         worksheet = workbook.create_sheet(title=name)
         for row in rows:

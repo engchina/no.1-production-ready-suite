@@ -30,17 +30,18 @@ def score_context(case: RagEvalCase, context: AnswerContext, top_k: int) -> dict
     """
     anchors = sorted(
         (
-            child
+            (child.retrieval_rank, child)
             for parent in context.evidence_tree
             for child in parent.children
             if child.role == "retrieved_anchor" and child.retrieval_rank is not None
         ),
-        key=lambda child: child.retrieval_rank,
+        key=lambda pair: pair[0],
     )
-    ranked = [{"child_id": str(child.record.chunk_id), "rank": child.retrieval_rank} for child in anchors if child.retrieval_rank <= top_k]
+    top = [(str(child.record.chunk_id), rank) for rank, child in anchors if rank <= top_k]
+    ranked = [{"child_id": child_id, "rank": rank} for child_id, rank in top]
     expected = set(case.expected_child_ids)
-    hits = {item["child_id"] for item in ranked} & expected
-    ranks = [item["rank"] for item in ranked if item["child_id"] in expected]
+    hits = {child_id for child_id, _ in top} & expected
+    ranks = [rank for child_id, rank in top if child_id in expected]
     return {
         "status": context.status,
         "insufficient_reason": context.insufficient_reason,
@@ -125,7 +126,7 @@ def run_keyword_comparison(
             "chunk_run_id": pinned_runs[case.run_id or run_id],
         }
         # 呼出順による cache・外部サービス負荷の偏りを抑える。
-        conditions = ("without_keywords", "with_keywords")
+        conditions: tuple[str, ...] = ("without_keywords", "with_keywords")
         if index % 2:
             conditions = tuple(reversed(conditions))
         for condition in conditions:

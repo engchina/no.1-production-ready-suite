@@ -11,7 +11,7 @@ from rag_engine.parsing.parse_inputs import file_sha256, filename_key, parse_inp
 
 
 class ParseInputTests(unittest.TestCase):
-    def test_same_filename_and_engine_atomically_overwrites_one_json(self):
+    def test_same_filename_and_engine_atomically_overwrites_one_json(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             first_source = root / "first" / "manual.pdf"
@@ -71,7 +71,7 @@ class ParseInputTests(unittest.TestCase):
             self.assertNotIn("image_path", payload["pages"][0])
             self.assertNotIn("image_url", payload["pages"][0])
 
-    def test_different_engines_do_not_overwrite_each_other(self):
+    def test_different_engines_do_not_overwrite_each_other(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -106,7 +106,7 @@ class ParseInputTests(unittest.TestCase):
             self.assertEqual(docling_path.read_bytes(), original_docling)
             self.assertTrue(archived_path.exists())
 
-    def test_failed_replace_keeps_previous_input_and_removes_temporary_file(self):
+    def test_failed_replace_keeps_previous_input_and_removes_temporary_file(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -134,7 +134,7 @@ class ParseInputTests(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "previous")
             self.assertEqual(list(target.parent.glob("*.tmp")), [])
 
-    def test_filename_identity_is_nfc_normalized_and_case_sensitive(self):
+    def test_filename_identity_is_nfc_normalized_and_case_sensitive(self) -> None:
         self.assertEqual(filename_key("café.pdf"), filename_key("cafe\u0301.pdf"))
         self.assertNotEqual(filename_key("Manual.pdf"), filename_key("manual.pdf"))
 

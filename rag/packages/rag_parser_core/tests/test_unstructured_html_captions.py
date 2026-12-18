@@ -1,5 +1,7 @@
 """Unstructured の HTML 表題の欠落を、原本の表の格子と照合して補う。"""
 
+import pytest
+
 from rag_parser_core.extraction import (
     DocumentElement,
     ExtractionTable,
@@ -10,7 +12,9 @@ from rag_parser_core.registry import _restore_html_table_captions
 from rag_parser_core.result import UNSTRUCTURED_TEXT_CONTRACT
 
 
-def extraction(*, caption=None, cells=None):
+def extraction(
+    *, caption: str | None = None, cells: list[ExtractionTableCell] | None = None
+) -> StructuredExtraction:
     cells = cells or [
         ExtractionTableCell(row=0, col=0, text="項目"),
         ExtractionTableCell(row=1, col=0, text="Ａ"),
@@ -33,14 +37,14 @@ def extraction(*, caption=None, cells=None):
     )
 
 
-def source(caption="合成の表題Ａ", value="Ａ"):
+def source(caption: str = "合成の表題Ａ", value: str = "Ａ") -> bytes:
     return (
         f"<table><caption>{caption}</caption>"
         f"<tr><th>項目</th></tr><tr><td>{value}</td></tr></table>"
     ).encode()
 
 
-def test_caption_is_bound_to_original_grid_and_keeps_adapter_lineage():
+def test_caption_is_bound_to_original_grid_and_keeps_adapter_lineage() -> None:
     result = _restore_html_table_captions(extraction(), source())
     assert result.tables[0].caption == "合成の表題Ａ"
     assert result.tables[0].metadata["caption_element_id"] == "table-a-html-caption"
@@ -54,7 +58,7 @@ def test_caption_is_bound_to_original_grid_and_keeps_adapter_lineage():
     assert not result.warnings
 
 
-def test_equal_grids_with_different_captions_are_not_guessed_by_order():
+def test_equal_grids_with_different_captions_are_not_guessed_by_order() -> None:
     result = _restore_html_table_captions(extraction(), source("表題Ａ") + source("表題Ｂ"))
     assert result.tables[0].caption is None
     assert not any(e.kind == "table_caption" for e in result.elements)
@@ -62,20 +66,20 @@ def test_equal_grids_with_different_captions_are_not_guessed_by_order():
     assert result.parser_artifacts["html_captions_unresolved"] == 1
 
 
-def test_different_character_width_is_not_the_same_grid():
+def test_different_character_width_is_not_the_same_grid() -> None:
     result = _restore_html_table_captions(extraction(), source(value="A"))
     assert result.tables[0].caption is None
     assert result.warnings
 
 
-def test_existing_caption_is_not_duplicated():
+def test_existing_caption_is_not_duplicated() -> None:
     original = extraction(caption="既存の表題")
     result = _restore_html_table_captions(original, source())
     assert result is original
     assert result.tables[0].caption == "既存の表題"
 
 
-def test_merged_cell_grid_keeps_spans():
+def test_merged_cell_grid_keeps_spans() -> None:
     original = extraction(cells=[ExtractionTableCell(row=0, col=0, text="項目", col_span=2)])
     result = _restore_html_table_captions(
         original,
@@ -86,28 +90,35 @@ def test_merged_cell_grid_keeps_spans():
     assert result.tables[0].cells[0].col_span == 2
 
 
-def test_empty_caption_changes_nothing():
+def test_empty_caption_changes_nothing() -> None:
     original = extraction()
     assert _restore_html_table_captions(original, source("")) is original
 
 
-def test_unstructured_html_adapter_restores_caption_from_original(monkeypatch):
+def test_unstructured_html_adapter_restores_caption_from_original(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import sys
     from types import ModuleType, SimpleNamespace
 
     from rag_parser_core.registry import _unstructured_adapter_result
 
     package = ModuleType("unstructured.partition.auto")
-    package.partition = lambda **kwargs: [
-        SimpleNamespace(
-            id="table-a",
-            category="Table",
-            text="項目 Ａ",
-            metadata=SimpleNamespace(
-                text_as_html="<table><tr><th>項目</th><th>値</th></tr><tr><td>Ａ</td><td>2</td></tr></table>"
-            ),
-        )
-    ]
+    monkeypatch.setattr(
+        package,
+        "partition",
+        lambda **kwargs: [
+            SimpleNamespace(
+                id="table-a",
+                category="Table",
+                text="項目 Ａ",
+                metadata=SimpleNamespace(
+                    text_as_html="<table><tr><th>項目</th><th>値</th></tr><tr><td>Ａ</td><td>2</td></tr></table>"
+                ),
+            )
+        ],
+        raising=False,
+    )
     monkeypatch.setitem(sys.modules, "unstructured.partition.auto", package)
     data = (
         source()
@@ -118,6 +129,7 @@ def test_unstructured_html_adapter_restores_caption_from_original(monkeypatch):
     )
     result = _unstructured_adapter_result(data, source_profile=None, content_type="text/html")
     assert result.parser_backend == "unstructured"
+    assert result.extraction is not None
     assert (
         result.extraction.parser_artifacts["unstructured_text_contract"]
         == UNSTRUCTURED_TEXT_CONTRACT
@@ -126,7 +138,7 @@ def test_unstructured_html_adapter_restores_caption_from_original(monkeypatch):
     assert "合成の表題Ａ" in result.extraction.raw_text
 
 
-def test_equal_grid_without_caption_is_ambiguous():
+def test_equal_grid_without_caption_is_ambiguous() -> None:
     result = _restore_html_table_captions(extraction(), source("表題Ａ") + source(""))
     assert result.tables[0].caption is None
     assert result.warnings

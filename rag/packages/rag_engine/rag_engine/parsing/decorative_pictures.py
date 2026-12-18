@@ -6,15 +6,15 @@ import math
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from rag_parser_core.language.markers import boilerplate_patterns
 
 from rag_engine.parsing.picture_text import picture_ocr_text_label
 
-CONTENT_VISUAL_ROLE = "content"
-DECORATIVE_VISUAL_ROLE = "decorative"
-INLINE_ICON_VISUAL_ROLE = "inline_icon"
+CONTENT_VISUAL_ROLE: Final = "content"
+DECORATIVE_VISUAL_ROLE: Final = "decorative"
+INLINE_ICON_VISUAL_ROLE: Final = "inline_icon"
 
 PictureVisualRole = Literal["content", "decorative", "inline_icon"]
 

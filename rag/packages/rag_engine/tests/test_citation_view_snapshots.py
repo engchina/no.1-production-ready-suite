@@ -4,12 +4,15 @@ from dataclasses import FrozenInstanceError
 from typing import Any
 
 import pytest
-from citation_unit_support import selected_answer_payload
 
 from rag_engine.config import get_settings
 from rag_engine.generation import grounded
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.models.llm import GroundedCitation, GroundedItem
+from tests.citation_unit_support import selected_answer_payload
 
 LONG = "対象を選択します。" * 30 + "\n" + "結果を保存します。" * 30
 
@@ -86,7 +89,9 @@ def test_one_frozen_view_supplies_the_numbered_prompt_and_original_extraction(mo
     monkeypatch.setattr(grounded, "citation_units", units)
     prompt = grounded.format_functions([evidence])
     assert calls == [LONG]
-    view = grounded._CITATION_VIEWS.get()[id(evidence)][1]
+    snapshots = grounded._CITATION_VIEWS.get()
+    assert snapshots is not None
+    view = snapshots[id(evidence)][1]
     assert view.rendered in prompt
     with pytest.raises(FrozenInstanceError):
         view.text = "別の版"  # type: ignore[misc]
@@ -136,7 +141,7 @@ def test_evidence_text_lower_bound_stops_once_the_limit_is_exceeded(monkeypatch)
     assert len(calls) == 1
 
 
-def test_tagged_spans_do_not_copy_the_text_of_other_spans():
+def test_tagged_spans_do_not_copy_the_text_of_other_spans() -> None:
     """根拠の写しに他の根拠の本文を複製しない。引用の記録が根拠の数の 2 乗で増えない（#4967）。"""
     values = grounded.tag_spans([span(index, f"合成の本文{index}。" * 20) for index in range(20)])
     for value in values:

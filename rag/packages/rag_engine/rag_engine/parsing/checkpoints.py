@@ -6,10 +6,14 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from rag_engine.models.layout import LayoutRecord, PageImage
 
 
 class CheckpointError(RuntimeError):
@@ -56,7 +60,7 @@ def atomic_json(path: Path, value: Any) -> None:
 
 
 @contextmanager
-def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
+def checkpoint_lock(directory: Path, name: str = ".analysis.lock") -> Iterator[None]:
     """同じrunの同時変更を拒否し、プロセス終了時はOSにlockを解放させる。"""
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / name).open("a+b") as stream:
@@ -70,7 +74,7 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
                 stream.seek(0)
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
 
-                def unlock():
+                def unlock() -> None:
                     stream.seek(0)
                     msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
             else:
@@ -78,7 +82,7 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
 
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-                def unlock():
+                def unlock() -> None:
                     fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         except OSError as exc:
             raise CheckpointError(f"run lock を取得できません（使用中または I/O 失敗）: {directory}") from exc
@@ -88,7 +92,15 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
             unlock()
 
 
-def save_base_checkpoint(path: Path, *, identity: dict, request: dict, pages: list, records: list, pdf_path: str) -> None:
+def save_base_checkpoint(
+    path: Path,
+    *,
+    identity: dict[str, Any],
+    request: dict[str, Any],
+    pages: list[PageImage],
+    records: list[LayoutRecord],
+    pdf_path: str,
+) -> None:
     """Vision変更前の解析と入力条件を保存する。API認証情報は保存しない。"""
     body = {
         "schema_version": 1,

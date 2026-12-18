@@ -6,16 +6,17 @@
 """
 
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from test_grounded_answer import context, record
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, GroundedAnswer
 from rag_engine.generation.answering import _grounded_spans, synthesize_grounded_answer
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.retrieval.guide_steps import GuidePlan
+from tests.test_grounded_answer import context, record
 
 QUESTION = "設定 A を変更する手順を教えてください"
 STEP_A = "設定画面で設定 A の値を入力します。"
@@ -23,15 +24,19 @@ STEP_B = "入力したあとは、反映画面で反映ボタンを押して変�
 STEP_C = "種類が乙の場合は、承認画面で承認を依頼します。"
 
 
-def _record(index, text, function, uid):
+def _record(index: int, text: str, function: str, uid: str) -> AnswerRecord:
     return replace(record(index, text, function, page=10 + index, source="操作説明.pdf"), chunk_uid=uid)
 
 
-def _context(*records):
+def _context(*records: AnswerRecord) -> AnswerContext:
     return context(*records)
 
 
-def _knowledge(guide_steps, optional=(), terms=()):
+def _knowledge(
+    guide_steps: tuple[tuple[str, str, tuple[str, ...]], ...],
+    optional: tuple[str, ...] = (),
+    terms: tuple[tuple[str, tuple[str, ...]], ...] = (),
+) -> RuntimeKnowledgeContext:
     return RuntimeKnowledgeContext(
         original_question=QUESTION,
         expanded_question=QUESTION,
@@ -42,7 +47,7 @@ def _knowledge(guide_steps, optional=(), terms=()):
     )
 
 
-def _run(model, ctx, knowledge, question=QUESTION):
+def _run(model: Callable[..., object], ctx: AnswerContext, knowledge: RuntimeKnowledgeContext, question: str = QUESTION) -> GroundedAnswer:
     def unused(*a, **k):
         return (_ for _ in ()).throw(AssertionError("unexpected I/O"))
 
@@ -50,7 +55,7 @@ def _run(model, ctx, knowledge, question=QUESTION):
         return synthesize_grounded_answer(question, ctx, get_settings(), image_prompt_mode="text_only", runtime_knowledge=knowledge)
 
 
-def _ids(ctx, knowledge, question=QUESTION):
+def _ids(ctx: AnswerContext, knowledge: RuntimeKnowledgeContext, question: str = QUESTION) -> dict[str, str]:
     return {span["text"]: span["evidence_id"] for span in _grounded_spans(question, ctx, (), knowledge)}
 
 
@@ -65,7 +70,7 @@ def _requests(response):
 GUIDE = (("s1", "設定 A を入力する", ("run:a",)), ("s2", "反映ボタンで確定する", ("run:b",)))
 
 
-def _ab_context():
+def _ab_context() -> AnswerContext:
     return _context(_record(0, STEP_A, "設定画面", "run:a"), _record(1, STEP_B, "反映画面", "run:b"))
 
 
@@ -157,7 +162,7 @@ SECTION_ROWS = (
 
 
 class GuidePlanRequiredTest(unittest.TestCase):
-    def test_required_flag_from_payload(self):
+    def test_required_flag_from_payload(self) -> None:
         plan = GuidePlan.from_payload(
             "g",
             1,
@@ -167,7 +172,7 @@ class GuidePlanRequiredTest(unittest.TestCase):
         self.assertEqual([step.required for step in plan.steps], [True, False, True])
         self.assertEqual(plan.optional_step_ids, ("s2",))
 
-    def test_step_terms_from_payload(self):
+    def test_step_terms_from_payload(self) -> None:
         plan = GuidePlan.from_payload("g", 1, [{"id": "s1", "title": "A", "retrieval_hints": ["x", " ", "y"]}, {"id": "s2", "title": "B"}])
         assert plan is not None
         self.assertEqual(plan.step_terms, (("s1", ("x", "y")),))

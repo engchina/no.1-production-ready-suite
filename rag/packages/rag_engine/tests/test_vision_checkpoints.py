@@ -20,7 +20,7 @@ from rag_engine.parsing.vision_checkpoints import VisionCheckpoints
 
 
 class VisionCheckpointTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -40,7 +40,7 @@ class VisionCheckpointTests(unittest.TestCase):
     def progress(self):
         return json.loads((self.root / "docling/vision/progress.json").read_text())
 
-    def test_resume_reuses_completed_item_after_interruption(self):
+    def test_resume_reuses_completed_item_after_interruption(self) -> None:
         second = replace(copy.deepcopy(self.record), id="docling-p1-2", seq_no=2)
         with (
             patch("rag_engine.parsing.picture_descriptions.describe_picture", side_effect=[{"retrieval_text": "first"}, KeyboardInterrupt]),
@@ -55,7 +55,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertTrue(self.progress()["items"][self.record.id]["reused"])
         self.assertEqual(self.progress()["phase"], "completed")
 
-    def test_progress_is_logged_not_printed(self):
+    def test_progress_is_logged_not_printed(self) -> None:
         """進捗は logging へ出し、stdout へ print しない(backend の Vision の段。#502)。"""
         ledger = VisionCheckpoints(self.root / "vision", "hash")
         ledger.register([self.record])
@@ -65,7 +65,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertIn("[vision-progress] phase=pictures", logs.output[0])
         self.assertIn("succeeded=1", logs.output[0])
 
-    def test_listener_receives_saved_progress_and_failures_do_not_stop(self):
+    def test_listener_receives_saved_progress_and_failures_do_not_stop(self) -> None:
         """保存した途中状態を listener へ渡す(取込の job の進捗。#1999)。失敗しても止めない。"""
         received = []
         ledger = VisionCheckpoints(self.root / "vision", "hash", listener=received.append)
@@ -81,7 +81,7 @@ class VisionCheckpointTests(unittest.TestCase):
             broken.update(self.record, "succeeded")
         self.assertEqual(json.loads((self.root / "broken/progress.json").read_text())["counts"]["succeeded"], 1)
 
-    def test_describe_passes_progress_callback_to_ledger(self):
+    def test_describe_passes_progress_callback_to_ledger(self) -> None:
         received = []
         from rag_engine.parsing.picture_descriptions import _SettingsPictureDescriber, describe_layout_pictures
 
@@ -98,7 +98,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertEqual(received[-1]["counts"]["succeeded"], 1)
         self.assertTrue(received[-1]["total_final"])
 
-    def test_failed_api_retries_and_empty_response_is_not_reused(self):
+    def test_failed_api_retries_and_empty_response_is_not_reused(self) -> None:
         for response in [RuntimeError("network"), {}]:
             with patch(
                 "rag_engine.parsing.picture_descriptions.describe_picture",
@@ -110,7 +110,7 @@ class VisionCheckpointTests(unittest.TestCase):
             self.assertEqual(self.describe().succeeded, 1)
         self.assertEqual(call.call_count, 1)
 
-    def test_received_response_survives_postprocessing_failure(self):
+    def test_received_response_survives_postprocessing_failure(self) -> None:
         with (
             patch("rag_engine.parsing.picture_descriptions.describe_picture", return_value={"retrieval_text": "received"}),
             patch("rag_engine.parsing.picture_descriptions._bounded_vision_description", side_effect=RuntimeError("postprocess failed")),
@@ -120,7 +120,7 @@ class VisionCheckpointTests(unittest.TestCase):
             self.assertEqual(self.describe().succeeded, 1)
         call.assert_not_called()
 
-    def test_changed_prompt_model_context_or_image_invalidates_cache(self):
+    def test_changed_prompt_model_context_or_image_invalidates_cache(self) -> None:
         provider = get_llm_provider(self.settings, self.settings.default_vision_llm)
         with patch("rag_engine.parsing.picture_descriptions.describe_picture", return_value={"retrieval_text": "description"}) as call:
             self.describe()
@@ -141,7 +141,7 @@ class VisionCheckpointTests(unittest.TestCase):
             self.describe()
             self.assertEqual(call.call_count, 5)
 
-    def test_prompt_saved_during_analysis_does_not_mix_templates_within_one_run(self):
+    def test_prompt_saved_during_analysis_does_not_mix_templates_within_one_run(self) -> None:
         # 対象ごとにファイルを読むと、解析中の保存で同じ文書の説明が新旧の方針で混ざる (#485)。
         second = replace(copy.deepcopy(self.record), id="docling-p1-2", seq_no=2)
         templates = iter(["旧方針 {{image_metadata}}", "新方針 {{image_metadata}}"])
@@ -154,7 +154,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertEqual(len(prompts), 2)
         self.assertTrue(all(prompt.startswith("旧方針") for prompt in prompts))
 
-    def test_corrupted_cached_response_is_not_reused(self):
+    def test_corrupted_cached_response_is_not_reused(self) -> None:
         with patch("rag_engine.parsing.picture_descriptions.describe_picture", return_value={"retrieval_text": "ok"}):
             self.describe()
         checkpoint = next((self.root / "docling/vision/checkpoints").glob("*.json"))
@@ -183,14 +183,14 @@ class VisionCheckpointTests(unittest.TestCase):
             self.assertEqual(load_base_checkpoint(base)["identity"], {"source_name": "日本語.pdf"})
             self.assertEqual(ledger.load("k"), {"retrieval_text": "説明"})
 
-    def test_atomic_failure_preserves_previous_file(self):
+    def test_atomic_failure_preserves_previous_file(self) -> None:
         target = self.root / "checkpoint.json"
         atomic_json(target, {"before": True})
         with patch("rag_engine.parsing.checkpoints.os.replace", side_effect=OSError("disk failure")), self.assertRaises(CheckpointError):
             atomic_json(target, {"after": True})
         self.assertEqual(json.loads(target.read_text()), {"before": True})
 
-    def test_checkpoint_failure_stops_without_marking_success(self):
+    def test_checkpoint_failure_stops_without_marking_success(self) -> None:
         from rag_engine.parsing.vision_checkpoints import atomic_json as real_write
 
         def fail_response(path, value):
@@ -206,11 +206,11 @@ class VisionCheckpointTests(unittest.TestCase):
             self.describe()
         self.assertEqual(self.progress()["counts"]["succeeded"], 0)
 
-    def test_same_run_cannot_execute_vision_concurrently(self):
+    def test_same_run_cannot_execute_vision_concurrently(self) -> None:
         with checkpoint_lock(self.root, ".vision.lock"), self.assertRaises(CheckpointError):
             self.describe()
 
-    def test_table_discovery_failure_does_not_report_completion(self):
+    def test_table_discovery_failure_does_not_report_completion(self) -> None:
         pdf = self.root / "source.pdf"
         pdf.write_bytes(b"pdf")
         with (
@@ -222,7 +222,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertFalse(self.progress()["total_final"])
         self.assertEqual(self.progress()["phase"], "completed_with_errors")
 
-    def test_table_response_is_reused_after_postprocessing_failure(self):
+    def test_table_response_is_reused_after_postprocessing_failure(self) -> None:
         pdf = self.root / "source.pdf"
         pdf.write_bytes(b"pdf")
         table = replace(copy.deepcopy(self.record), category="Table", raw_type="table", text="<table><tr><td>説明</td></tr></table>")
@@ -241,7 +241,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertEqual(self.progress()["pages"]["1"]["Table:succeeded"], 1)
         self.assertTrue(self.progress()["total_final"])
 
-    def test_old_run_without_base_checkpoint_is_rejected_without_parsing(self):
+    def test_old_run_without_base_checkpoint_is_rejected_without_parsing(self) -> None:
         source = self.root / "source.pdf"
         source.write_bytes(b"pdf")
         adapter = Mock()
@@ -254,7 +254,7 @@ class VisionCheckpointTests(unittest.TestCase):
             analyze_pdf(source, "1", ["docling"], settings, resume_run_id="1234567890abcdef")
         adapter.analyze.assert_not_called()
 
-    def test_base_resume_skips_parser_and_preserves_final_outputs(self):
+    def test_base_resume_skips_parser_and_preserves_final_outputs(self) -> None:
         source = self.root / "source.pdf"
         source.write_bytes(b"pdf")
         run_id = "1234567890abcdef"
@@ -339,6 +339,6 @@ class VisionCheckpointTests(unittest.TestCase):
             with self.assertRaises(CheckpointError):
                 analyze_pdf(source, "1", ["docling"], moved, resume_run_id=run_id)
 
-    def test_missing_source_without_resume_is_still_rejected(self):
+    def test_missing_source_without_resume_is_still_rejected(self) -> None:
         with self.assertRaises(FileNotFoundError):
             analyze_pdf(self.root / "missing.pdf", "1", ["docling"], self.settings)

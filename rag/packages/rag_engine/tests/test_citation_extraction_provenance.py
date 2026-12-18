@@ -5,12 +5,12 @@ import json
 from contextvars import copy_context
 
 import pytest
-from test_cite_lines import LONG, item
-from test_grounded_answer import context, record
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
 from rag_engine.models.llm import GroundedCitation, GroundedDraft
+from tests.test_cite_lines import LONG, item
+from tests.test_grounded_answer import context, record
 
 
 def spans(text=LONG):
@@ -22,7 +22,7 @@ def check(proposal, evidence):
     return entries[0], dropped
 
 
-def test_a_missing_sent_snapshot_is_not_reported_as_a_verified_sent_version():
+def test_a_missing_sent_snapshot_is_not_reported_as_a_verified_sent_version() -> None:
     evidence = spans()
     entry, _ = check(item(evidence[0]["label"], "1"), evidence)
     assert entry.citation_resolution["authenticity"] == "verified"
@@ -30,7 +30,7 @@ def test_a_missing_sent_snapshot_is_not_reported_as_a_verified_sent_version():
     assert "sent_view_sha256" not in entry.citation_resolution
 
 
-def test_display_snapshot_does_not_enter_span_json_or_model_schema():
+def test_display_snapshot_does_not_enter_span_json_or_model_schema() -> None:
     evidence = spans()
     before = json.dumps(evidence, ensure_ascii=False, sort_keys=True)
     grounded.format_functions(evidence)
@@ -47,7 +47,7 @@ def test_legacy_text_cannot_recover_a_missing_or_invalid_range(lines, code):
     assert grounded._citation_extraction(cited)["reason_code"] == code
 
 
-def test_display_snapshots_are_isolated_between_request_contexts():
+def test_display_snapshots_are_isolated_between_request_contexts() -> None:
     first, second = spans(), spans("別の本文の操作を行います。")
     local = copy_context()
     local.run(grounded.format_functions, first)
@@ -58,7 +58,7 @@ def test_display_snapshots_are_isolated_between_request_contexts():
     assert outside_entry.citation_resolution["sent_view_status"] == "not_recorded"
 
 
-def test_direct_display_id_is_not_ambiguous_because_of_another_sources_alias():
+def test_direct_display_id_is_not_ambiguous_because_of_another_sources_alias() -> None:
     evidence = spans()
     evidence.append({**evidence[0], "evidence_id": "other", "label": "E99", "source_id": evidence[0]["label"]})
     entry, _ = check(item(evidence[0]["label"], "1"), evidence)
@@ -66,7 +66,7 @@ def test_direct_display_id_is_not_ambiguous_because_of_another_sources_alias():
     assert entry.citation_resolution["authenticity"] == "verified"
 
 
-def test_width_normalization_in_the_display_does_not_change_raw_source_authenticity():
+def test_width_normalization_in_the_display_does_not_change_raw_source_authenticity() -> None:
     evidence = spans()
     evidence[0]["text"] = "ＡＢＣ：" + LONG
     grounded.format_functions(evidence)
@@ -78,7 +78,7 @@ def test_width_normalization_in_the_display_does_not_change_raw_source_authentic
     assert entry.citation_resolution["resolved_quote"].startswith("ＡＢＣ：")
 
 
-def test_identical_quotes_from_multiple_sources_remain_bound_to_the_requested_ids():
+def test_identical_quotes_from_multiple_sources_remain_bound_to_the_requested_ids() -> None:
     evidence = _grounded_spans(
         "対象の操作手順は？",
         context(record(0, LONG, "対象の操作", source="a.pdf"), record(1, LONG, "対象の操作", source="b.pdf")),

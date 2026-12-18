@@ -10,14 +10,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from test_grounded_answer import FakeModel, context, ids, record
-
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.grounded import _request_plan_errors
 from rag_engine.models.llm import GroundedDraft
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
+from tests.test_grounded_answer import FakeModel, context, ids, record
 
 QUESTION = "添付の作業表の作業費は合計いくらですか？"
 RULE = "作業費は一件あたり三百円とする。"
@@ -66,7 +65,7 @@ def _spans() -> list[dict]:
     return _grounded_spans(QUESTION, _ctx(), (), None)
 
 
-def test_attachment_spans_are_marked_and_skip_the_target_matching():
+def test_attachment_spans_are_marked_and_skip_the_target_matching() -> None:
     spans = _spans()
     labels = {span["text"]: span["evidence_id"] for span in spans}
     assert [span["conversation_attachment"] for span in spans if span["text"] == ROWS] == [True]
@@ -79,7 +78,7 @@ def test_attachment_spans_are_marked_and_skip_the_target_matching():
     assert errors == [f"Q1: {labels[RULE]} の対象の照合は1件必要です。"]
 
 
-def test_unrelated_prediction_keeps_original_source():
+def test_unrelated_prediction_keeps_original_source() -> None:
     labels = ids(_ctx(), QUESTION)
     scope = [
         {"evidence_id": labels[ROWS], "target": "作業表", "relation": "direct", "link_quote": ""},
@@ -94,7 +93,7 @@ def test_unrelated_prediction_keeps_original_source():
     assert RULE_ITEM in result.answer_text
 
 
-def test_plan_selection_does_not_exclude_cited_source():
+def test_plan_selection_does_not_exclude_cited_source() -> None:
     labels = ids(_ctx(), QUESTION)
     settled = _draft(
         labels,

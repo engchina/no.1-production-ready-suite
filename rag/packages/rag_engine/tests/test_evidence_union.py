@@ -38,7 +38,7 @@ def native_context():
     return AnswerContext(records=[parent], text=parent.text, evidence_tree=tree, candidate_count=1)
 
 
-def test_only_sources_at_new_positions_are_appended_without_reordering():
+def test_only_sources_at_new_positions_are_appended_without_reordering() -> None:
     context = native_context()
     merged, added = union_sources(context, [record("c1"), record("c3"), record("c9"), record("c9"), record("c1", version="cs-new")])
     assert added == 2
@@ -49,7 +49,7 @@ def test_only_sources_at_new_positions_are_appended_without_reordering():
     assert merged.status == "ready" and merged.candidate_count == 3
 
 
-def test_wiki_only_sources_make_an_empty_context_answerable():
+def test_wiki_only_sources_make_an_empty_context_answerable() -> None:
     empty = AnswerContext(records=[], text="", status="insufficient", insufficient_reason="根拠なし")
     merged, added = union_sources(empty, [record("c1")])
     assert added == 1 and merged.status == "ready" and merged.insufficient_reason == "" and merged.text
@@ -68,12 +68,12 @@ def test_injected_sources_are_unioned_and_recorded(monkeypatch):
     assert stages == [{"stage": "independent_source_union", "fusion": "set_union", "source_count": 2, "added": 1}]
 
 
-def test_no_injected_sources_leaves_the_context_unchanged():
+def test_no_injected_sources_leaves_the_context_unchanged() -> None:
     context = native_context()
     assert answering._with_independent_sources(context) is context
 
 
-def test_document_identities_reach_overlapping_sources_of_the_same_document():
+def test_document_identities_reach_overlapping_sources_of_the_same_document() -> None:
     # 通常検索がすでに拾った原文と重なっても、文書の版の属性は同じ文書・保存版の根拠に付く（#5444）。
     identity = [{"source_key": "S", "effective_date": "2000-01-01", "source_status": "Current"}]
     context = native_context()
@@ -87,7 +87,7 @@ def test_document_identities_reach_overlapping_sources_of_the_same_document():
     assert "source_identities" not in merged.records[1].metadata  # 別の文書には付けない
 
 
-def test_wiki_relations_reach_the_sources_that_already_hold_the_same_original():
+def test_wiki_relations_reach_the_sources_that_already_hold_the_same_original() -> None:
     # 重なりで足さない原文の関係（#5500）は、同じ位置・保存版の原文を含む根拠（親の子 ID・子の根拠）に写す。
     exception = {"relation": "exception", "role_of": "this", "document_name": "合成B.md", "section_path": ["通知"]}
     reference = {"relation": "reference", "role_of": "other", "document_name": "合成C.md", "section_path": ["別表"]}
@@ -108,7 +108,7 @@ def test_wiki_relations_reach_the_sources_that_already_hold_the_same_original():
     assert merged.records[1].metadata["wiki_relations"] == [reference]  # 足した原文は自分の関係のまま
 
 
-def test_sources_without_wiki_relations_are_left_unchanged():
+def test_sources_without_wiki_relations_are_left_unchanged() -> None:
     context = native_context()
     merged, _ = union_sources(context, [record("c1")])
     assert all("wiki_relations" not in r.metadata for r in merged.records)
@@ -122,7 +122,7 @@ def ranked(chunk_id, score, rank=None):
     return AnswerRecord(**{**base.__dict__, "metadata": {**base.metadata, "rerank": rerank}})
 
 
-def test_rerank_ranks_are_one_order_across_normal_candidates_and_independent_roots():
+def test_rerank_ranks_are_one_order_across_normal_candidates_and_independent_roots() -> None:
     """通常検索の候補と独立の経路の起点を、rerank の点数で 1 つの順位にする（#5831）。並びと件数は変えない。"""
     first, second, cut = ranked("c1", 0.9, 1), ranked("c2", 0.6, 2), ranked("c5", 0.5, 3)
     tree = tuple(
@@ -147,7 +147,7 @@ def test_rerank_ranks_are_one_order_across_normal_candidates_and_independent_roo
     assert [r.metadata["rerank"]["relevance_score"] for r in merged.records[:5]] == [0.9, 0.6, 0.95, 0.6, 0.55]
 
 
-def test_ranks_are_left_alone_when_no_independent_root_has_a_score():
+def test_ranks_are_left_alone_when_no_independent_root_has_a_score() -> None:
     first = ranked("c1", 0.9, 1)
     context = AnswerContext(records=[first], text="", ranked_candidates=(first,), candidate_count=1)
     merged, added = union_sources(context, [record("f1")])

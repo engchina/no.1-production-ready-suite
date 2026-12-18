@@ -3,12 +3,12 @@
 from dataclasses import replace
 
 import pytest
-from fictional_examples import STEP_3, STEP_4, STEP_5
-from test_rag_evidence_recovery import rec
 
 from rag_engine.generation.answering import AnswerContext, _visual_evidence_anchors
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from rag_engine.retrieval.evidence_selection import _child_ranges, evidence_spans
+from tests.fictional_examples import STEP_3, STEP_4, STEP_5
+from tests.test_rag_evidence_recovery import rec
 
 
 def fixture_context():
@@ -30,7 +30,7 @@ def fixture_context():
     return context, child, image
 
 
-def test_attached_picture_keeps_screen_and_action_in_one_bounded_span():
+def test_attached_picture_keeps_screen_and_action_in_one_bounded_span() -> None:
     context, child, image = fixture_context()
     anchors = _visual_evidence_anchors(context, [image])
     assert anchors == [child]
@@ -48,7 +48,7 @@ def test_picture_id_alone_does_not_select_another_document_or_parent(key, value)
     assert not _visual_evidence_anchors(context, [dict(image, **{key: value})])
 
 
-def test_visual_anchors_respect_count_and_body_size_limits():
+def test_visual_anchors_respect_count_and_body_size_limits() -> None:
     context, child, image = fixture_context()
     parent = context.evidence_tree[0]
     large = replace(child, text="表示例" * 1400)
@@ -120,7 +120,7 @@ def test_context_crop_cannot_escape_the_source_run(tmp_path):
     assert answer_image_evidence([record], tmp_path, question="操作方法は？")[0]["prompt_path"] == str(target)
 
 
-def test_document_text_origin_uses_verified_ranges_and_never_the_same_words_elsewhere():
+def test_document_text_origin_uses_verified_ranges_and_never_the_same_words_elsewhere() -> None:
     body = "画像の説明: 日付を入力します。\n\n日付を入力します。\n保存ボタンを押します。"
     start = body.index("\n\n") + 2
     record = replace(
@@ -136,7 +136,7 @@ def test_document_text_origin_uses_verified_ranges_and_never_the_same_words_else
     assert _span_origin(bad, 0, len(body), []) == "unclassified"
 
 
-def test_visual_anchor_keeps_adjacent_native_completion_inside_total_budget():
+def test_visual_anchor_keeps_adjacent_native_completion_inside_total_budget() -> None:
     context, child, image = fixture_context()
     body = child.text
     completion = "保存ボタンを押して登録を確定します。"
@@ -150,7 +150,7 @@ def test_visual_anchor_keeps_adjacent_native_completion_inside_total_budget():
     assert sum(len(s["text"]) for s in spans) <= 1200
 
 
-def test_short_native_steps_are_kept_before_long_generated_descriptions_for_any_goal():
+def test_short_native_steps_are_kept_before_long_generated_descriptions_for_any_goal() -> None:
     """親 6,000 字で生成説明が予算を食っても、原文の手順行は質問の種類・画像の有無に関係なく残す (#687)。"""
     steps = f"{STEP_3}\n{STEP_4}\n{STEP_5}"
     generated = "回答用本文: 画面の説明。" + "例示値と画面の並びの説明が長く続く。" * 120

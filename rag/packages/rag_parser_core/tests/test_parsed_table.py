@@ -6,6 +6,7 @@ import json
 
 from rag_parser_core.extraction import (
     DocumentElement,
+    ExtractionMetadataValue,
     ExtractionTable,
     ExtractionTableCell,
     StructuredExtraction,
@@ -20,7 +21,7 @@ from rag_parser_core.parsed_table import (
     text_row_keys,
 )
 
-GRID = {PARSED_TABLE_GRID_KEY: PARSED_TABLE_GRID_VERSION}
+GRID: dict[str, ExtractionMetadataValue] = {PARSED_TABLE_GRID_KEY: PARSED_TABLE_GRID_VERSION}
 
 
 def _cell(row: int, col: int, text: str, **extra: object) -> ExtractionTableCell:

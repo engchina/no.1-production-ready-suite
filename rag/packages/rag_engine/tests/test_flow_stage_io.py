@@ -1,9 +1,9 @@
 """回答・根拠取得の全体工程を実際の返却結果に対応付ける。"""
 
 import pytest
-from test_completion_stage_io import PolicyRecorder, run
 
 from rag_engine.generation import answering as a
+from tests.test_completion_stage_io import PolicyRecorder, run
 
 
 @pytest.mark.parametrize("enabled", [True, False])

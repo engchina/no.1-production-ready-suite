@@ -8,20 +8,19 @@
 import unittest
 from unittest.mock import patch
 
-from grounded_stub import stub_generation
-from test_answer_generation import (
+from rag_engine.generation.answer_payload import answer_result_payload
+from rag_engine.generation.answering import (
+    answer_question_result,
+)
+from rag_engine.models.llm import RerankTextRank
+from tests.grounded_stub import stub_generation
+from tests.test_answer_generation import (
     _answer_output,
     _chunk_run_stub,
     _hybrid_result,
     _rerank_ready_settings,
     _stored_child,
 )
-
-from rag_engine.generation.answer_payload import answer_result_payload
-from rag_engine.generation.answering import (
-    answer_question_result,
-)
-from rag_engine.models.llm import RerankTextRank
 
 # 業務の内容を含まない合成の質問。ファイル名・ページ・エラーコード・列・2 つの要求を含む。
 QUESTION = "sample_guide.pdf の 2ページ目にある E1234 のとき、AB列は確認が必要ですか。また再実行の手順も教えてください。"
@@ -36,7 +35,7 @@ def _rerank_stub(calls: list[str]):
 
 
 class InquiryQueryRemovalTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         stub_generation(self)
 
     def run_answer(self, *, parse_side_effect):
@@ -62,12 +61,12 @@ class InquiryQueryRemovalTests(unittest.TestCase):
             )
         return result, search, rerank_calls
 
-    def test_question_is_kept_without_inference(self):
+    def test_question_is_kept_without_inference(self) -> None:
         from rag_engine.retrieval.question_planning import plan_question
 
         self.assertEqual(set(plan_question(QUESTION).to_payload()), {"original_question"})
 
-    def test_without_other_expansions_only_the_original_question_is_searched_and_reranked(self):
+    def test_without_other_expansions_only_the_original_question_is_searched_and_reranked(self) -> None:
         result, search, rerank_calls = self.run_answer(
             parse_side_effect=[_answer_output(answer="合成の回答", cited_evidence_id="")],
         )

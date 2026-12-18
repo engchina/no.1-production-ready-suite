@@ -5,14 +5,18 @@ from pydantic import ValidationError
 
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
-from rag_engine.generation.full_answer_wire import canonical_full_answer, full_answer_model, render_full_answer
+from rag_engine.generation.full_answer_wire import (
+    canonical_full_answer,
+    full_answer_model,
+    render_full_answer,
+)
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY
 
 # 再試行の後の最後の試行の検証（引用の印の欠落では不合格にしない。#5391）。
 FINAL = {FINAL_ATTEMPT_CONTEXT_KEY: True}
 
 
-def catalog():
+def catalog() -> tuple[SentUnitCatalog, str]:
     text = "合成装置Aの入力電圧は12 Vです。"
     span = {
         "text": text,
@@ -52,7 +56,7 @@ def test_preserves_complete_body_regardless_of_type_or_citation_count(kind, cite
         assert result.citation_lines[0]["scope_source_ids"] == ["child-a"]
 
 
-def test_body_without_a_label_adopts_no_evidence():
+def test_body_without_a_label_adopts_no_evidence() -> None:
     """引用は本文の印だけで受ける。印の無い本文は根拠を採用せず、本文をそのまま返す。"""
     units, _unit = catalog()
     wire = full_answer_model(units).model_validate(
@@ -63,7 +67,7 @@ def test_body_without_a_label_adopts_no_evidence():
     assert render_full_answer(draft, []).text == wire.answer_body
 
 
-def test_citation_list_outside_the_body_is_not_part_of_the_contract():
+def test_citation_list_outside_the_body_is_not_part_of_the_contract() -> None:
     units, unit = catalog()
     with pytest.raises(ValidationError):
         full_answer_model(units).model_validate(
@@ -72,14 +76,14 @@ def test_citation_list_outside_the_body_is_not_part_of_the_contract():
     assert "citations" not in full_answer_model(units).model_json_schema()["properties"]
 
 
-def test_unavailable_unit_is_a_format_failure():
+def test_unavailable_unit_is_a_format_failure() -> None:
     units, _unit = catalog()
     with pytest.raises(ValidationError) as rejected:
         full_answer_model(units).model_validate({"answer_body": "合成の回答[E1.9]", "response_kind": "answered", "confidence": "high"})
     assert "[E1.9]" in str(rejected.value)
 
 
-def test_label_of_evidence_not_sent_stays_as_text():
+def test_label_of_evidence_not_sent_stays_as_text() -> None:
     """今回送っていない根拠のラベルは印にしない（本文の字として残し、意味は解析しない）。"""
     units, _unit = catalog()
     wire = full_answer_model(units).model_validate(
@@ -90,8 +94,8 @@ def test_label_of_evidence_not_sent_stays_as_text():
     assert render_full_answer(draft, []).text == "合成の回答[E7]"
 
 
-def test_shared_entry_keeps_body_with_an_explicit_reference():
-    from test_answer_flow_single_generation import ROW, _run, context, record
+def test_shared_entry_keeps_body_with_an_explicit_reference() -> None:
+    from tests.test_answer_flow_single_generation import ROW, _run, context, record
 
     body = "保存年数は5年です。"
     response, calls = _run(
@@ -107,9 +111,12 @@ def test_shared_entry_keeps_body_with_an_explicit_reference():
     assert response.generation_trace["llm_calls"] == 1
 
 
-def test_replays_the_correct_text_misclassified_as_a_gap_before_the_new_contract():
+def test_replays_the_correct_text_misclassified_as_a_gap_before_the_new_contract() -> None:
     from rag_engine.generation.answer_parts_wire import answer_parts_model
-    from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+    from rag_engine.generation.citation_wire import (
+        canonical_generation_draft,
+        generation_draft_wire_model,
+    )
 
     units, _unit = catalog()
     correct = "入力電圧は12 Vです。"
@@ -141,7 +148,7 @@ def test_replays_the_correct_text_misclassified_as_a_gap_before_the_new_contract
     assert render_full_answer(new, []).text == correct
 
 
-def test_inline_citations_do_not_split_a_sentence_or_a_table_row():
+def test_inline_citations_do_not_split_a_sentence_or_a_table_row() -> None:
     units, unit = catalog()
     body = f"値は12 Vです[{unit}]。\n\n| 項目 | 値 |\n| --- | --- |\n| A | 12 V[{unit}] |"
     wire = full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})
@@ -153,7 +160,7 @@ def test_inline_citations_do_not_split_a_sentence_or_a_table_row():
     assert len(result.citation_lines) == 2
 
 
-def test_literal_source_line_does_not_shift_the_bound_citation_ordinal():
+def test_literal_source_line_does_not_shift_the_bound_citation_ordinal() -> None:
     units, unit = catalog()
     wire = full_answer_model(units).model_validate(
         {"answer_body": f"根拠：本文に書かれたラベル\n\n入力電圧は12 Vです。[{unit}]", "response_kind": "answered", "confidence": "high"}
@@ -199,7 +206,7 @@ def records_catalog():
     return SentUnitCatalog(snapshots)
 
 
-def test_replayed_output_that_cites_the_evidence_labels_adopts_the_selected_units():
+def test_replayed_output_that_cites_the_evidence_labels_adopts_the_selected_units() -> None:
     """記録した出力の形（本文の末尾に、選んだ根拠のラベルを書いた）を再生する。内部のラベルは利用者に出ず、選んだ根拠を採用する。"""
     units = records_catalog()
     for marks in ("[E2.1][E3.1]", "[E2][E3]"):
@@ -218,7 +225,7 @@ def test_replayed_output_that_cites_the_evidence_labels_adopts_the_selected_unit
         assert len(rendered.citation_lines) == 2
 
 
-def test_full_width_brackets_are_read_as_the_same_label_marks():
+def test_full_width_brackets_are_read_as_the_same_label_marks() -> None:
     """全角の括弧で書いた印も同じ印として読み、内部のラベルを利用者に出さない（#5091）。"""
     units = records_catalog()
     for marks in ("【E2.1】【E3.1】", "［E2］［E3］", "[E2.1]【E3.1】"):
@@ -238,7 +245,7 @@ def test_full_width_brackets_are_read_as_the_same_label_marks():
         )
 
 
-def test_unit_labels_are_named_by_the_block_and_do_not_reuse_document_numbers():
+def test_unit_labels_are_named_by_the_block_and_do_not_reuse_document_numbers() -> None:
     """単位のラベルは根拠のラベルと順番だけで作り、資料の番号や hash の数字の並びを持たない。"""
     units = records_catalog()
     document_numbers = {f"R{number:02d}" for number in range(1, 41)}
@@ -254,7 +261,7 @@ def test_unit_labels_are_named_by_the_block_and_do_not_reuse_document_numbers():
     assert [item.text for item in draft.items] == ["資料ID: R17 / 本文: 合成の記録17の説明です。"]
 
 
-def test_consecutive_unit_labels_are_one_reference_and_reused_labels_are_not_duplicated():
+def test_consecutive_unit_labels_are_one_reference_and_reused_labels_are_not_duplicated() -> None:
     units = records_catalog()
     body = "一つ目です。[E1.2][E1.3]\n二つ目です。[E1.2][E1.3]\n三つ目です。[E1.5]"
     wire = full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})
@@ -297,7 +304,7 @@ def test_marks_with_spaces_or_format_characters_inside_brackets_bind_the_same_un
     assert len(rendered.citation_lines) == 2
 
 
-def test_padded_marks_still_reject_units_not_sent_and_keep_labels_not_sent_as_text():
+def test_padded_marks_still_reject_units_not_sent_and_keep_labels_not_sent_as_text() -> None:
     """空白を許しても、今回の根拠に無い行のラベルは形式の誤り、送っていない根拠のラベルは本文の字のまま（#5186）。"""
     units, _unit = catalog()
     for body in ("合成の回答[ E1.9 ]", "合成の回答[​E1.9]", "合成の回答［　E1.9　］"):
@@ -311,7 +318,7 @@ def test_padded_marks_still_reject_units_not_sent_and_keep_labels_not_sent_as_te
     assert render_full_answer(draft, []).text == "合成の回答[ E7 ]"
 
 
-def two_sources_catalog():
+def two_sources_catalog() -> SentUnitCatalog:
     """合成の根拠 2 つ（別の文書・頁）。各根拠は 2 行。"""
     snapshots = []
     for position, (label, source, page) in enumerate((("E1", "doc_a.txt", 2), ("E2", "doc_b.txt", 5))):
@@ -394,16 +401,16 @@ def test_marks_inside_parentheses_with_other_text_become_the_source_names(body, 
     ]
 
 
-def test_parentheses_without_marks_stay_as_written():
+def test_parentheses_without_marks_stay_as_written() -> None:
     """印の無い丸括弧（Markdown のリンクを含む）は変えない（#5231）。"""
     units = two_sources_catalog()
     _draft, rendered = _render(units, "定格（合成）の値は [リンク](https://example.com/a) にあります（）。[E1]")
     assert rendered.text.startswith("定格（合成）の値は [リンク](https://example.com/a) にあります（）。\n根拠：")
 
 
-def test_answer_without_any_bound_citation_is_not_reported_with_the_declared_confidence():
+def test_answer_without_any_bound_citation_is_not_reported_with_the_declared_confidence() -> None:
     """本文の印が 1 つも根拠に結ばれない回答は、ほかの経路と同じく引用の無い回答として確かさを low にする（#5186）。"""
-    from test_answer_flow_single_generation import ROW, _run, context, record
+    from tests.test_answer_flow_single_generation import ROW, _run, context, record
 
     body = "保存年数は5年です。"
     response, _calls = _run(
@@ -425,7 +432,7 @@ def test_answer_without_any_bound_citation_is_not_reported_with_the_declared_con
     assert "[" not in response.answer_text.split("根拠：")[0]
 
 
-def test_response_kind_is_defined_once_in_the_schema_and_declared_after_the_body():
+def test_response_kind_is_defined_once_in_the_schema_and_declared_after_the_body() -> None:
     """種別の各値の定義は応答 schema の項目の説明の 1 か所にあり、生成の指示の Step では繰り返さない（#5238）。
 
     説明は adapter が指示の最後の Step にして全モデルに送る（``pr_backend_core.response_schema``。#5230）。
@@ -455,7 +462,7 @@ def test_response_kind_is_defined_once_in_the_schema_and_declared_after_the_body
 
 @pytest.mark.parametrize("retry", ["damaged", "recovered", "whole", "foreign", "schema", "timeout"])
 def test_generation_repairs_only_second_paragraph(retry):
-    from test_answer_flow_single_generation import ROW, _run_traced, context, record
+    from tests.test_answer_flow_single_generation import ROW, _run_traced, context, record
 
     attempts = []
 
@@ -493,8 +500,8 @@ def test_generation_repairs_only_second_paragraph(retry):
     assert ("修復した二段目。" in response.answer_text) == (retry in {"recovered", "whole"})
 
 
-def test_literal_replacement_character_requires_matching_cited_line():
-    from test_answer_flow_single_generation import _run_traced, context, record
+def test_literal_replacement_character_requires_matching_cited_line() -> None:
+    from tests.test_answer_flow_single_generation import _run_traced, context, record
 
     row = "合成番号 A�7"
     other = "合成番号 B17"
@@ -512,7 +519,7 @@ def test_literal_replacement_character_requires_matching_cited_line():
             assert "回答を生成できませんでした。" in response.answer_text
 
 
-def test_table_cell_citation_keeps_the_value_without_a_second_explanation():
+def test_table_cell_citation_keeps_the_value_without_a_second_explanation() -> None:
     """表の値に直接引用を付けても本文と引用先を保ち、説明文の追加を要しない。"""
     units, unit = catalog()
     body = f"| 項目 | 値 |\n|---|---|\n| 入力電圧 | 12 V[{unit}] |"
@@ -527,7 +534,7 @@ def test_table_cell_citation_keeps_the_value_without_a_second_explanation():
     assert rendered.citation_lines[0]["scope_source_ids"] == ["child-a"]
 
 
-def test_empty_structured_body_cannot_become_an_empty_success():
+def test_empty_structured_body_cannot_become_an_empty_success() -> None:
     units, _ = catalog()
     with pytest.raises(ValidationError):
         full_answer_model(units).model_validate(
@@ -535,7 +542,7 @@ def test_empty_structured_body_cannot_become_an_empty_success():
         )
 
 
-def test_same_reference_is_displayed_once_per_passage_and_retained_in_next_passage():
+def test_same_reference_is_displayed_once_per_passage_and_retained_in_next_passage() -> None:
     units, unit = catalog()
     body = f"一つ目[{unit}]、二つ目[{unit}]。\n別の段落[{unit}]。"
     wire = full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})

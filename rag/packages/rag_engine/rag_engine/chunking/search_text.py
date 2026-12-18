@@ -79,7 +79,8 @@ def _child_search_text(
     _append_search_component(components, "content_signals", "Content signals", _content_signal_text(child.metadata))
     _append_search_component(components, "table_context", "Table context", _table_search_text(child.metadata.get("table_context")))
     _append_search_component(components, "visual_context", "Visual context", _visual_search_text(child, body=child_text))
-    layout = child.metadata.get("layout") if isinstance(child.metadata.get("layout"), dict) else {}
+    layout_value = child.metadata.get("layout")
+    layout = layout_value if isinstance(layout_value, dict) else {}
     _append_search_component(components, "form_context", "Form context", _form_search_text(layout.get("form_context")))
     _append_search_component(components, "formula_context", "Formula context", _formula_search_text(layout.get("formula_context")))
     _append_search_component(components, "keywords", "Keywords", _child_search_keywords(child, parent, body=child_text))
@@ -153,9 +154,11 @@ def _chunk_page_context_text(chunk: DocumentChunk) -> str:
 
 
 def _content_signal_text(metadata: dict[str, Any]) -> str:
-    categories = metadata.get("source_categories") if isinstance(metadata.get("source_categories"), list) else []
+    categories_value = metadata.get("source_categories")
+    categories = categories_value if isinstance(categories_value, list) else []
     enabled_flags = []
-    layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else {}
+    layout_value = metadata.get("layout")
+    layout = layout_value if isinstance(layout_value, dict) else {}
     derived = {
         "contains_table": "Table" in categories,
         "contains_picture": "Picture" in categories,
@@ -177,9 +180,12 @@ def _table_search_text(value: Any) -> str:
         if not isinstance(table, dict):
             continue
         table_id = str(table.get("table_id") or table.get("record_id") or "").strip()
-        structure = table.get("structure") if isinstance(table.get("structure"), dict) else {}
-        row_group = table.get("row_group") if isinstance(table.get("row_group"), dict) else {}
-        visual_evidence = table.get("visual_evidence") if isinstance(table.get("visual_evidence"), list) else []
+        structure_value = table.get("structure")
+        structure = structure_value if isinstance(structure_value, dict) else {}
+        row_group_value = table.get("row_group")
+        row_group = row_group_value if isinstance(row_group_value, dict) else {}
+        visual_evidence_value = table.get("visual_evidence")
+        visual_evidence = visual_evidence_value if isinstance(visual_evidence_value, list) else []
         # JSON を文字数で切ると key と値の途中で切れて検索の役に立たない。平文で列見出しと行の範囲を示す。
         headers = " / ".join(
             dict.fromkeys(

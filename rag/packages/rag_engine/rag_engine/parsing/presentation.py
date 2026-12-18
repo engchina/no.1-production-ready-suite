@@ -1,12 +1,15 @@
 """既存 React viewer の表示形式への変換。"""
 
 from dataclasses import asdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rag_engine.parsing.categories import CATEGORY_STYLES
 
+if TYPE_CHECKING:
+    from rag_engine.models.layout import AnalysisRun
 
-def viewer_payload(run) -> dict[str, Any]:
+
+def viewer_payload(run: "AnalysisRun") -> dict[str, Any]:
     """React viewer が必要とするページ、record、engine 情報を payload 化します。"""
     engines = []
     seen = set()

@@ -32,7 +32,7 @@ class DoclingAdapterTests(unittest.TestCase):
 
         self.assertIsNotNone(converter)
 
-    def test_always_passes_deployed_model_dir_as_artifacts_path(self):
+    def test_always_passes_deployed_model_dir_as_artifacts_path(self) -> None:
         """取得していなくても None にしない。None だと Docling が要求の時に HF Hub から取得する(#829・#4557)。"""
         import tempfile
 
@@ -43,7 +43,7 @@ class DoclingAdapterTests(unittest.TestCase):
             (cache_dir / "models" / "docling-project--docling-layout-heron").mkdir(parents=True)
             self.assertEqual(_docling_artifacts_path(cache_dir), cache_dir / "models")
 
-    def test_missing_models_fail_with_redeploy_guidance_without_download(self):
+    def test_missing_models_fail_with_redeploy_guidance_without_download(self) -> None:
         import tempfile
 
         from rag_parser_core import model_integrity
@@ -62,7 +62,7 @@ class DoclingAdapterTests(unittest.TestCase):
                 require_docling_models(settings, Path(tmp))
         get.assert_not_called()
 
-    def test_explicit_artifacts_path_env_is_left_to_docling(self):
+    def test_explicit_artifacts_path_env_is_left_to_docling(self) -> None:
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,11 +72,11 @@ class DoclingAdapterTests(unittest.TestCase):
                 self.assertIsNone(_docling_artifacts_path(cache_dir))
                 self.assertIsNone(require_docling_models(get_settings(), cache_dir))
 
-    def test_reads_picture_child_text_debug_setting(self):
+    def test_reads_picture_child_text_debug_setting(self) -> None:
         with patch.dict(os.environ, {"DOCLING_KEEP_PICTURE_CHILD_TEXT": "true"}):
             self.assertTrue(get_settings().docling_keep_picture_child_text)
 
-    def test_orders_mixed_types_by_bbox_and_renumbers_each_page(self):
+    def test_orders_mixed_types_by_bbox_and_renumbers_each_page(self) -> None:
         settings = get_settings()
         context = AnalysisContext(
             pdf_path=Path("source.pdf"),
@@ -132,7 +132,7 @@ class DoclingAdapterTests(unittest.TestCase):
             ],
         )
 
-    def test_uses_source_order_as_final_bbox_tie_breaker(self):
+    def test_uses_source_order_as_final_bbox_tie_breaker(self) -> None:
         settings = get_settings()
         context = AnalysisContext(
             pdf_path=Path("source.pdf"),
@@ -151,7 +151,7 @@ class DoclingAdapterTests(unittest.TestCase):
 
         self.assertEqual([record.text for record in records], ["first", "second"])
 
-    def test_picture_child_caption_is_kept_as_document_text(self):
+    def test_picture_child_caption_is_kept_as_document_text(self) -> None:
         # 画面経路の行は図の caption として図の子になるが、図内の文字ではないので通常の record に残す (#626)。
         settings = replace(get_settings(), docling_keep_picture_child_text=False)
         payload = {
@@ -178,7 +178,7 @@ class DoclingAdapterTests(unittest.TestCase):
             "inner ocr text", [record.text for record in records if record.category != "Picture" and record.raw_type != "picture_ocr_text"]
         )
 
-    def test_numbered_instruction_callouts_inside_a_picture_are_kept_as_text(self):
+    def test_numbered_instruction_callouts_inside_a_picture_are_kept_as_text(self) -> None:
         # 画面キャプチャの上の吹き出し手順は図内の文字ではない。行が分かれていても 1 件の Text にまとめ、
         # UI ラベルだけを OCR 集約に残す (#646)。
         settings = replace(get_settings(), docling_keep_picture_child_text=False)
@@ -209,7 +209,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertIn("③", aggregate.text)  # 文末に届かない番号だけの行は手順にしない
         self.assertNotIn("入力します", aggregate.text)
 
-    def test_short_labels_inside_a_picture_bbox_are_treated_as_picture_text(self):
+    def test_short_labels_inside_a_picture_bbox_are_treated_as_picture_text(self) -> None:
         # 図の子でなくても、図の bbox 内の短いラベルは画面の文字。本文の根拠にせず OCR 集約に入れる (#655)。
         settings = replace(get_settings(), docling_keep_picture_child_text=False)
         payload = {
@@ -236,7 +236,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertIn("管理者", aggregate.text)
         self.assertIn("55555", aggregate.text)
 
-    def test_aggregates_picture_children_and_hides_child_text_by_default(self):
+    def test_aggregates_picture_children_and_hides_child_text_by_default(self) -> None:
         settings = replace(get_settings(), docling_keep_picture_child_text=False)
         payload = {
             "texts": [
@@ -282,7 +282,7 @@ class DoclingAdapterTests(unittest.TestCase):
         )
         self.assertEqual(ordinary.text, "本文の説明です。")
 
-    def test_can_keep_individual_picture_child_text_for_debugging(self):
+    def test_can_keep_individual_picture_child_text_for_debugging(self) -> None:
         settings = replace(get_settings(), docling_keep_picture_child_text=True)
         payload = {
             "texts": [_linked_item("child", "#/texts/0", "#/pictures/0", [20, 20, 40, 30])],
@@ -302,7 +302,7 @@ class DoclingAdapterTests(unittest.TestCase):
             [("picture", ""), ("picture_ocr_text", "OCR抽出テキスト:\nchild"), ("text", "child")],
         )
 
-    def test_separates_picture_aggregates_and_skips_empty_aggregate(self):
+    def test_separates_picture_aggregates_and_skips_empty_aggregate(self) -> None:
         settings = replace(get_settings(), docling_keep_picture_child_text=False)
         payload = {
             "texts": [
@@ -327,7 +327,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual([record.text for record in records if record.raw_type == "text"], ["関係ない説明です。"])
         self.assertEqual(sum(record.raw_type == "picture" for record in records), 3)
 
-    def test_uses_native_table_html_by_self_ref(self):
+    def test_uses_native_table_html_by_self_ref(self) -> None:
         settings = get_settings()
         context = _context()
         payload = {
@@ -348,7 +348,7 @@ class DoclingAdapterTests(unittest.TestCase):
 
         self.assertEqual(records[0].text, "<table><tbody><tr><td>native</td></tr></tbody></table>")
 
-    def test_table_text_that_no_cell_received_is_kept_as_a_supplement_record(self):
+    def test_table_text_that_no_cell_received_is_kept_as_a_supplement_record(self) -> None:
         """グリフの bbox が不正な PDF では Docling が文字をセルへ入れ損ねる。text layer の原文で欠けた行だけを補う (#564)。"""
         from unittest.mock import patch
 
@@ -433,7 +433,7 @@ class DoclingAdapterTests(unittest.TestCase):
         )
         self.assertEqual([c["text"] for c in cells if c["start_col_offset_idx"] == 1], ["連携の向き", "Input", "Input", "Input", "Input"])
 
-    def test_table_supplement_is_skipped_when_cells_are_complete_or_the_text_layer_is_unavailable(self):
+    def test_table_supplement_is_skipped_when_cells_are_complete_or_the_text_layer_is_unavailable(self) -> None:
         from unittest.mock import patch
 
         table = {
@@ -452,7 +452,7 @@ class DoclingAdapterTests(unittest.TestCase):
         with patch("rag_engine.adapters.parsers.docling_adapter.pdf_text_lines_in_bbox", side_effect=RuntimeError("no text layer")):
             self.assertEqual(len(adapter._records_from_payload({"tables": [table]}, _context(), table_html_by_ref=html)), 1)
 
-    def test_collects_native_table_html_without_caption(self):
+    def test_collects_native_table_html_without_caption(self) -> None:
         table = _NativeTable("#/tables/0", "<table><tr><td>native</td></tr></table>")
         document = _Document([table])
 
@@ -461,12 +461,12 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual(table_html, {"#/tables/0": "<table><tr><td>native</td></tr></table>"})
         self.assertEqual(table.call, (document, False))
 
-    def test_native_table_export_failure_is_ignored(self):
+    def test_native_table_export_failure_is_ignored(self) -> None:
         document = _Document([_NativeTable("#/tables/0", error=RuntimeError("boom"))])
 
         self.assertEqual(_table_html_by_ref(document), {})
 
-    def test_builds_fallback_html_with_headers_spans_and_escaped_text(self):
+    def test_builds_fallback_html_with_headers_spans_and_escaped_text(self) -> None:
         html = _table_data_to_html(
             {
                 "num_rows": 3,
@@ -490,7 +490,7 @@ class DoclingAdapterTests(unittest.TestCase):
             "<tr><td>値3</td><td></td></tr></tbody></table>",
         )
 
-    def test_falls_back_to_table_cells_and_tolerates_missing_data(self):
+    def test_falls_back_to_table_cells_and_tolerates_missing_data(self) -> None:
         settings = get_settings()
         context = _context()
         payload = {
@@ -513,7 +513,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual(records[0].text, "<table><tbody><tr><td>左</td><td>右</td></tr></tbody></table>")
         self.assertEqual(records[1].text, "")
 
-    def test_document_index_table_keeps_table_category_and_html(self):
+    def test_document_index_table_keeps_table_category_and_html(self) -> None:
         payload = {
             "tables": [
                 {
@@ -530,7 +530,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual(records[0].raw_type, "document_index")
         self.assertEqual(records[0].text, "<table><tbody><tr><td>第1章 概要</td><td>3</td></tr></tbody></table>")
 
-    def test_multi_prov_text_is_split_by_charspan(self):
+    def test_multi_prov_text_is_split_by_charspan(self) -> None:
         item = _item("前半の段落後半の段落", "text", 1, [10, 10, 90, 20])
         item["prov"][0]["charspan"] = [0, 5]
         item["prov"].append({**_item("", "text", 1, [10, 30, 90, 40])["prov"][0], "charspan": [5, 10]})
@@ -539,7 +539,7 @@ class DoclingAdapterTests(unittest.TestCase):
 
         self.assertEqual([record.text for record in records], ["前半の段落", "後半の段落"])
 
-    def test_multi_prov_without_valid_charspan_keeps_text_once(self):
+    def test_multi_prov_without_valid_charspan_keeps_text_once(self) -> None:
         text_item = _item("段落", "text", 1, [10, 10, 90, 20])
         text_item["prov"].append(_item("", "text", 1, [10, 30, 90, 40])["prov"][0])
         table = {
@@ -556,7 +556,7 @@ class DoclingAdapterTests(unittest.TestCase):
             ["段落", "", "<table><tbody><tr><td>値</td></tr></tbody></table>", ""],
         )
 
-    def test_multi_prov_picture_on_same_page_aggregates_ocr_once(self):
+    def test_multi_prov_picture_on_same_page_aggregates_ocr_once(self) -> None:
         picture = _picture("#/pictures/0", [10, 10, 90, 40], ["#/texts/0"])
         picture["prov"].append(_item("", "picture", 1, [10, 50, 90, 80])["prov"][0])
         payload = {
@@ -569,7 +569,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual(sum(record.raw_type == "picture_ocr_text" for record in records), 1)
         self.assertEqual(sum(record.raw_type == "picture" for record in records), 2)
 
-    def test_multi_column_page_follows_docling_reading_order(self):
+    def test_multi_column_page_follows_docling_reading_order(self) -> None:
         # 左段 → 右段の読み順。座標順（上端 → 左端）では左右の段が交互に並ぶ。
         texts = [
             _body_text(0, "左段1", [5, 10, 45, 20]),
@@ -592,7 +592,7 @@ class DoclingAdapterTests(unittest.TestCase):
         )
         self.assertEqual([record.id for record in records], [f"docling-p1-{n}" for n in range(1, 6)])
 
-    def test_single_column_page_keeps_visual_order_despite_list_grouping(self):
+    def test_single_column_page_keeps_visual_order_despite_list_grouping(self) -> None:
         # body ツリーはリスト項目を group にまとめるため、ツリー順では間の本文が後ろへ回る。
         texts = [
             {**_body_text(0, "（1）概要", [5, 10, 95, 20]), "label": "list_item", "parent": {"$ref": "#/groups/0"}},
@@ -609,7 +609,7 @@ class DoclingAdapterTests(unittest.TestCase):
 
         self.assertEqual([record.text for record in records], ["（1）概要", "商号：サンプル銀行", "（2）業務"])
 
-    def test_narrow_fragments_do_not_mark_page_as_multi_column(self):
+    def test_narrow_fragments_do_not_mark_page_as_multi_column(self) -> None:
         # 表の周辺で出る断片テキストは「前より上かつ右」へ頻繁に飛ぶが、段組ではない。
         texts = [
             _body_text(0, "本文", [5, 10, 95, 20]),
@@ -622,7 +622,7 @@ class DoclingAdapterTests(unittest.TestCase):
 
         self.assertEqual([record.text for record in records], ["本文", "4", "（＊"])
 
-    def test_picture_grandchild_text_is_hidden_and_aggregated(self):
+    def test_picture_grandchild_text_is_hidden_and_aggregated(self) -> None:
         # 図内の箇条書きは group を挟んだ孫になる。
         grandchild = _linked_item("図内の箇条書き", "#/texts/0", "#/groups/0", [20, 20, 80, 30])
         payload = {
@@ -682,7 +682,7 @@ class DoclingAdapterTests(unittest.TestCase):
         self.assertEqual(grid[0].bbox, [20.0, 20.0, 60.0, 40.0])
         self.assertEqual(grid[4].metadata, {"row_header": True})
 
-    def test_multi_page_table_has_no_cell_regions_and_bad_cells_are_not_a_grid(self):
+    def test_multi_page_table_has_no_cell_regions_and_bad_cells_are_not_a_grid(self) -> None:
         """頁をまたぐ表はセルの領域を作らない。位置の無い・同じ位置のセルは格子にしない (#3429)。"""
         table = {
             **_item("", "table", 1, [10, 10, 90, 90]),
@@ -795,7 +795,7 @@ if __name__ == "__main__":
 
 
 class OrderedListTextTests(unittest.TestCase):
-    def test_preserves_ordered_list_markers_without_duplicating_them(self):
+    def test_preserves_ordered_list_markers_without_duplicating_them(self) -> None:
         for marker in ("2.", "2.1", "2.1.1", "１．２", "(3)"):
             with self.subTest(marker=marker):
                 item = {"label": "list_item", "marker": marker, "text": "Section A", "orig": f"{marker} Section A"}
@@ -805,18 +805,18 @@ class OrderedListTextTests(unittest.TestCase):
                 item.pop("orig")
                 self.assertEqual(_item_text(item, "List-item", {}), item["text"])
 
-    def test_uses_marker_when_orig_is_missing_or_has_different_ocr_text(self):
+    def test_uses_marker_when_orig_is_missing_or_has_different_ocr_text(self) -> None:
         item = {"label": "list_item", "marker": "2.1", "text": "Section A", "orig": "Section B"}
         self.assertEqual(_item_text(item, "List-item", {}), "2.1 Section A")
         item.pop("orig")
         self.assertEqual(_item_text(item, "List-item", {}), "2.1 Section A")
 
-    def test_unordered_bullets_and_other_item_kinds_keep_their_text(self):
+    def test_unordered_bullets_and_other_item_kinds_keep_their_text(self) -> None:
         for marker in ("・", "-", "•"):
             self.assertEqual(_item_text({"label": "list_item", "marker": marker, "text": "Section A"}, "List-item", {}), "Section A")
         self.assertEqual(_item_text({"label": "text", "marker": "2.", "text": "Section A"}, "Text", {}), "Section A")
 
-    def test_restored_marker_does_not_truncate_multi_page_charspans(self):
+    def test_restored_marker_does_not_truncate_multi_page_charspans(self) -> None:
         settings = get_settings()
         context = AnalysisContext(
             pdf_path=Path("synthetic.pdf"),
@@ -837,7 +837,7 @@ class OrderedListTextTests(unittest.TestCase):
         records = DoclingAdapter(settings)._records_from_payload({"texts": [item]}, context)
         self.assertEqual([record.text for record in records], ["2.1 AAAA", "BBBB"])
 
-    def test_original_disambiguates_a_marker_from_numbered_body_text(self):
+    def test_original_disambiguates_a_marker_from_numbered_body_text(self) -> None:
         item = {"label": "list_item", "marker": "2.1", "text": "2.1.1 Section A", "orig": "2.1 2.1.1 Section A"}
         self.assertEqual(_item_text(item, "List-item", {}), item["orig"])
 

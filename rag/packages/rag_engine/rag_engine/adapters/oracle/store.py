@@ -13,7 +13,10 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from rag_engine.adapters.oracle.connection import AdbSettings
 
 from rag_engine.adapters.oci import (
     EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,
@@ -45,11 +48,15 @@ from rag_engine.knowledge.classification import (
 from rag_engine.knowledge.domain_keywords import load_domain_keywords
 from rag_engine.models.storage import (
     AdbEmbeddingsUnavailable,
-    AdbHybridSearchUnavailable,
-    EmbeddingSaveResult,
     EmbeddingStatusResult,
     HybridSearchResult,
     StoredChunk,
+)
+from rag_engine.models.storage import (
+    AdbHybridSearchUnavailable as AdbHybridSearchUnavailable,
+)
+from rag_engine.models.storage import (
+    EmbeddingSaveResult as EmbeddingSaveResult,
 )
 from rag_engine.parsing.decorative_pictures import (
     DECORATIVE_VISUAL_ROLE,
@@ -61,10 +68,14 @@ from rag_engine.resources.tracing import observe_call
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter
 from rag_engine.retrieval.query_identity import dedupe_queries, dedupe_query_key
 from rag_engine.retrieval.scope import (
-    RETRIEVAL_SCOPE_CURRENT_CHUNK_RUN,
+    RETRIEVAL_SCOPE_CURRENT_CHUNK_RUN as RETRIEVAL_SCOPE_CURRENT_CHUNK_RUN,
+)
+from rag_engine.retrieval.scope import (
     RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
     AdbSearchReadiness,
-    normalize_retrieval_scope,
+)
+from rag_engine.retrieval.scope import (
+    normalize_retrieval_scope as normalize_retrieval_scope,
 )
 from rag_engine.retrieval.search_diagnostics import search_diagnostics
 from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
@@ -307,9 +318,9 @@ def save_chunk_run_embeddings(
             ]
             image_skipped_count = len(image_candidates) - len(missing_image_candidates)
             skipped_count += image_skipped_count
-            for batch in _batches(missing_image_candidates, max(1, int(settings.embedding_batch_size or 1))):
+            for image_batch in _batches(missing_image_candidates, max(1, int(settings.embedding_batch_size or 1))):
                 saved_images, batch_errors = _embed_isolating_failures(
-                    batch,
+                    image_batch,
                     lambda items: image_embedder(
                         [candidate.image_path for candidate in items],
                         settings,
@@ -2359,9 +2370,9 @@ def _combine_hybrid_scores(
                 score.text_score = text_score if score.text_score is None else max(score.text_score, text_score)
             add_channel(score, channel=channel, rank=rank, channel_score=text_score)
 
-    for channel_index, (channel, weight, ranking) in enumerate(profile_rankings):
+    for channel_index, (channel, profile_weight, ranking) in enumerate(profile_rankings):
         channel_name = str(channel or f"profile:{channel_index + 1}")
-        channel_weight = max(0.0, float(weight or 0.0))
+        channel_weight = max(0.0, float(profile_weight or 0.0))
         for rank, (chunk_uid, profile_score) in enumerate(ranking, start=1):
             score = ensure(chunk_uid, 1_000 + channel_index)
             if fusion_scores is None:
@@ -2432,7 +2443,8 @@ def _stored_chunk_from_row(row: Sequence[Any]) -> StoredChunk:
     display_regions = _json_list(row[17])
     metadata = _json_dict(row[18])
     if display_regions:
-        layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else {}
+        layout_value = metadata.get("layout")
+        layout = layout_value if isinstance(layout_value, dict) else {}
         metadata["layout"] = {**layout, "display_regions": layout.get("display_regions") or display_regions}
     return StoredChunk(
         chunk_uid=str(row[0] or ""),
@@ -2636,7 +2648,7 @@ def _business_metadata_values(metadata: dict[str, Any]) -> set[str]:
     return values
 
 
-def _metadata_filter_sql(alias: str, metadata_filter: RetrievalMetadataFilter | None) -> tuple[str, dict[str, str]]:
+def _metadata_filter_sql(alias: str, metadata_filter: RetrievalMetadataFilter | None) -> tuple[str, dict[str, str | int]]:
     """質問が明示した条件（ファイル名・ページ）だけを SQL の WHERE にし、候補数制限より前に適用する。
 
     業務語（`metadata_terms`）は WHERE に入れない。照合先の `retrieval_profile.business_domains / document_kinds` は
@@ -2647,7 +2659,7 @@ def _metadata_filter_sql(alias: str, metadata_filter: RetrievalMetadataFilter | 
         return "", {}
 
     groups: list[str] = []
-    binds: dict[str, str] = {}
+    binds: dict[str, str | int] = {}
     source_file_terms = _dedupe_filter_terms(metadata_filter.source_file_terms)
     page_numbers = _dedupe_page_numbers(metadata_filter.page_numbers)
 
@@ -2730,8 +2742,10 @@ def _chunk_matches_classification_filter(
     if classification_filter is None or not classification_filter.active:
         return True
     metadata = chunk.metadata if isinstance(chunk.metadata, dict) else {}
-    document = metadata.get("document") if isinstance(metadata.get("document"), dict) else {}
-    classification = document.get("classification") if isinstance(document.get("classification"), dict) else {}
+    document_value = metadata.get("document")
+    document = document_value if isinstance(document_value, dict) else {}
+    classification_value = document.get("classification")
+    classification = classification_value if isinstance(classification_value, dict) else {}
     for key, value in classification_filter.to_metadata().items():
         actual = str(classification.get(key) or DEFAULT_CATEGORY_VALUE).strip()
         if actual != value:
@@ -2797,7 +2811,8 @@ def _retrieval_text_hash(chunk: DocumentChunk) -> str:
 
 
 def _display_regions_from_metadata(metadata: dict[str, Any]) -> list[Any]:
-    layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else {}
+    layout_value = metadata.get("layout")
+    layout = layout_value if isinstance(layout_value, dict) else {}
     raw = layout.get("display_regions")
     return raw if isinstance(raw, list) else []
 
@@ -2936,11 +2951,11 @@ def _short_error(exc: Exception) -> str:
     return text[0] if text else exc.__class__.__name__
 
 
-def _connection_settings(settings: Settings):
+def _connection_settings(settings: Settings) -> AdbSettings:
     """SDK は明示した接続設定だけを使い、互換直接呼び出しは旧設定読込を維持する。"""
     from rag_engine.resources.runtime import current_runtime
 
-    configured = getattr(settings, "adb_settings", None)
+    configured: AdbSettings | None = getattr(settings, "adb_settings", None)
     if configured is not None:
         return configured
     if current_runtime() is not None:

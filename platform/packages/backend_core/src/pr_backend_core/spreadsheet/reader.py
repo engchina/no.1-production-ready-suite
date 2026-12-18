@@ -367,6 +367,8 @@ def _read_xlsx(
             skip_columns = set() if include_hidden else grid.hidden_columns
             for row in worksheet.iter_rows():
                 for cell in row:
+                    if cell.row is None or cell.column is None:
+                        return None, "excel_read_failed"
                     if cell.row in skip or cell.column in skip_columns:
                         if cell.value is not None and str(cell.value).strip():
                             grid.hidden_cells.add((cell.row, cell.column))

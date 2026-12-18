@@ -62,7 +62,7 @@ def test_recorded_judge_outputs_replay_to_expected_scores(case):
     assert result["correctness_reason"] == case["recorded_reason"]
 
 
-def test_editing_the_prompt_preserves_the_recorded_claims_and_points_contract():
+def test_editing_the_prompt_preserves_the_recorded_claims_and_points_contract() -> None:
     case = next(case for case in CASES if case["id"] == "r_point_and_claim_scope")
     edited = CORRECTNESS_PROMPT + "\n回答の表記を尊重する。"
     recorded = AnswerCorrectnessOutput.model_validate(case["recorded_output"])
@@ -75,7 +75,7 @@ def test_editing_the_prompt_preserves_the_recorded_claims_and_points_contract():
     assert result["answer_coverage"] == case["recorded_coverage"]
 
 
-def test_topic_coverage_and_claim_references_are_scoped_per_item():
+def test_topic_coverage_and_claim_references_are_scoped_per_item() -> None:
     """値を誤っても話題は覆える。同じ段落の記載先と資料不足は、それぞれの参照で表示する。"""
     case = next(case for case in CASES if case["id"] == "r_point_and_claim_scope")
     inputs = case["judge_inputs"]
@@ -89,7 +89,7 @@ def test_topic_coverage_and_claim_references_are_scoped_per_item():
     }
 
 
-def test_heading_completes_each_gap_and_only_matching_availability_is_cited():
+def test_heading_completes_each_gap_and_only_matching_availability_is_cited() -> None:
     case = next(case for case in CASES if case["id"] == "r_heading_gap_and_attribute")
     output = AnswerCorrectnessOutput.model_validate(case["recorded_output"])
     inputs = case["judge_inputs"]
@@ -102,7 +102,7 @@ def test_heading_completes_each_gap_and_only_matching_availability_is_cited():
     assert [(point["point"], point["covered"]) for point in result["coverage_points"]] == [("対象の種類", False), ("保存期間", True)]
 
 
-def test_both_complete_passages_are_shown_for_one_claim():
+def test_both_complete_passages_are_shown_for_one_claim() -> None:
     payload = _payload(
         answer_text="項目Aは5です。\n項目Bは8です。\n項目Aの値は5です。",
         answer_points=["項目Aの値"],
@@ -118,7 +118,7 @@ def test_both_complete_passages_are_shown_for_one_claim():
     assert claim["verdict"] == "supported"
 
 
-def test_answering_whether_a_value_can_be_confirmed_counts_even_when_the_standard_disagrees():
+def test_answering_whether_a_value_can_be_confirmed_counts_even_when_the_standard_disagrees() -> None:
     payload = _payload(
         question="今回の資料で項目Aの値を確認できますか。",
         standard_answer="今回の資料で項目Aの値を確認できます。",
@@ -144,7 +144,7 @@ def test_answering_whether_a_value_can_be_confirmed_counts_even_when_the_standar
     assert result["answer_correctness"] == 0 and result["answer_coverage"] == 1
 
 
-def test_inline_reservation_keeps_the_reported_retention_separate_from_the_device_type():
+def test_inline_reservation_keeps_the_reported_retention_separate_from_the_device_type() -> None:
     case = next(case for case in CASES if case["id"] == "h_inline_negation")
     output = AnswerCorrectnessOutput.model_validate(case["recorded_output"])
     result = score_judgement(case["judge_inputs"], output)
@@ -153,7 +153,7 @@ def test_inline_reservation_keeps_the_reported_retention_separate_from_the_devic
     assert result["answer_coverage"] == 0.25
 
 
-def test_inputs_number_standard_points_and_attach_citations_to_their_passage():
+def test_inputs_number_standard_points_and_attach_citations_to_their_passage() -> None:
     """標準回答・要点・本文を番号つきの単位で渡す。要点は標準回答に結合しない。出典の行は本文の段落にせず、
     直前の段落の sources に添える（網羅の要点が根拠の場所に触れるときに読む）。"""
     inputs = judge_inputs(_payload(answer_points=["項目Aの値", "確かめる条件"]))
@@ -166,14 +166,14 @@ def test_inputs_number_standard_points_and_attach_citations_to_their_passage():
     ]
 
 
-def test_citation_lines_before_any_passage_are_not_attached():
+def test_citation_lines_before_any_passage_are_not_attached() -> None:
     """先頭の出典の行は添える段落が無いので渡さない。段落の番号は出典の行の有無で変わらない。"""
     inputs = judge_inputs(_payload(answer_text="根拠：synthetic.pdf p.1\n項目Aは5です。\n根拠：synthetic.pdf p.2"))
     (response,) = inputs["actual_responses"]
     assert response["answer"] == [{"id": "A1", "text": "項目Aは5です。", "sources": ["根拠：synthetic.pdf p.2"]}]
 
 
-def test_points_default_to_standard_sentences_and_answer_ids_run_across_turns():
+def test_points_default_to_standard_sentences_and_answer_ids_run_across_turns() -> None:
     inputs = judge_inputs(
         _payload(
             actual_responses=[
@@ -217,7 +217,7 @@ def test_correctness_is_computed_from_claim_verdicts(verdicts, correctness):
     assert scores["coverage_points"] == [{"point": "項目Aは5。", "covered": True}, {"point": "項目Bは8。", "covered": False}]
 
 
-def test_reason_lists_each_contradiction_with_the_original_text():
+def test_reason_lists_each_contradiction_with_the_original_text() -> None:
     inputs = judge_inputs(_payload(answer_text="項目Aは3です。項目Bは8です。"))
     claims = [
         {"claim": "項目Aは3です。", "answer_ids": ["A1"], "states_source_gap": False, "relation": "conflict", "standard_ids": ["S1"]},
@@ -266,7 +266,7 @@ def test_output_pointing_outside_the_input_is_an_evaluation_error(claims, points
     assert "answer_correctness" not in result
 
 
-def test_comparison_questions_live_only_in_the_comparison_step():
+def test_comparison_questions_live_only_in_the_comparison_step() -> None:
     """照合の問いの答え方は指示の Step 3 にだけ書く（応答 schema の説明に重ねない。#5250）。印はモデルに選ばせない（#5408）。"""
     from pr_backend_core.response_schema import with_schema_field_guide
 
@@ -329,7 +329,7 @@ def test_verdict_is_decided_by_code_from_the_comparison_answers(standard_ids, st
     assert claim_verdict(claim) == verdict
 
 
-def test_reservation_only_answer_scores_zero_without_calling_it_a_contradiction():
+def test_reservation_only_answer_scores_zero_without_calling_it_a_contradiction() -> None:
     """本文がすべて留保（標準回答と合う主張が無い）なら 0。理由は矛盾ではなく、合う主張が無いこと。"""
     inputs = judge_inputs(_payload(answer_text="項目Aと項目Bは資料で確認できず、確定できません。"))
     output = _output(
@@ -380,7 +380,7 @@ def test_coverage_does_not_override_correctness(standard_answer, verdict, correc
         assert "標準回答に具体的な答えが無いか" in scores["correctness_reason"]
 
 
-def test_contradiction_reason_quotes_the_claim_with_its_condition():
+def test_contradiction_reason_quotes_the_claim_with_its_condition() -> None:
     """#5408: 矛盾の理由には、判定のモデルが条件ごと書いた主張を出す（条件の無い段落だけを引かない）。"""
     inputs = judge_inputs(
         _payload(

@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from test_llm_stall_resend import PROVIDER, USAGE, _Client, _Clock
 
 from rag_engine.adapters import oci
 from rag_engine.config import get_settings
@@ -13,6 +12,7 @@ from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.generation.full_answer_wire import full_answer_model
 from rag_engine.resources.deadline import Deadline, bind_deadline
 from rag_engine.resources.llm_usage import LlmUsage, llm_usage
+from tests.test_llm_stall_resend import PROVIDER, USAGE, _Client, _Clock
 
 
 @pytest.mark.parametrize("chunk_size", [1, 32, 256, 10000])
@@ -52,7 +52,7 @@ def test_valid_full_answer_survives_repeated_content_and_all_chunk_sizes(chunk_s
     assert usage.snapshot()["calls"] == 1
 
 
-def test_provider_output_limit_is_still_incomplete_and_not_a_success():
+def test_provider_output_limit_is_still_incomplete_and_not_a_success() -> None:
     clock = _Clock()
     # 本文（JSON の文字列の中）の空白は打ち切らず、provider の未完了の理由で終わる（#5077 の文字列の外の空白とは別）。
     partial = '{"answer_body": "' + " " * 3000

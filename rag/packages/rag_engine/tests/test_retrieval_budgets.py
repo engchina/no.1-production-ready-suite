@@ -39,14 +39,14 @@ def test_identical_text_in_another_artifact_is_retained(field):
     assert len(selected) == 2
 
 
-def test_same_original_is_merged_but_another_source_range_is_kept_without_a_count_limit():
+def test_same_original_is_merged_but_another_source_range_is_kept_without_a_count_limit() -> None:
     rows = [child("c1"), child("duplicate"), child("c2", record="other"), child("c3", text="別の本文")]
     selected, trace = select_candidates(rows)
     assert [row.id for row in selected] == ["c1", "c2", "c3"]
     assert trace["excluded"] == [{"id": "duplicate", "reason": "duplicate_original", "retained_id": "c1"}]
 
 
-def test_no_source_provenance_is_not_a_duplicate():
+def test_no_source_provenance_is_not_a_duplicate() -> None:
     selected, _ = select_candidates([replace(child(uid), source_record_refs=()) for uid in ("c1", "c2")])
     assert len(selected) == 2
 
@@ -85,7 +85,7 @@ def test_context_is_read_after_the_ranked_anchor_choice():
     assert "character_limit" not in stages[-1]
 
 
-def test_parent_group_uses_one_anchor_slot_and_fills_the_next_original():
+def test_parent_group_uses_one_anchor_slot_and_fills_the_next_original() -> None:
     from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 
     first = replace(child("c1"), parent_chunk_uid="p1", metadata={**child("c1").metadata, "chunk_strategy": "small_to_big"})
@@ -106,6 +106,6 @@ def test_parent_group_uses_one_anchor_slot_and_fills_the_next_original():
     assert {item.record.id for parent in result.evidence_tree for item in parent.children} == {"c1", "c2", "c3"}
 
 
-def test_same_local_identifier_in_another_artifact_is_not_a_duplicate():
+def test_same_local_identifier_in_another_artifact_is_not_a_duplicate() -> None:
     selected, _ = select_candidates([child("local", artifact="v1"), child("local", artifact="v2")])
     assert len(selected) == 2

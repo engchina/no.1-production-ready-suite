@@ -24,6 +24,7 @@ from rag_engine.chunking.records import (
     _bbox_horizontal_overlap,
     _bbox_intersects,
     _bbox_tuple,
+    _copy_metadata,
     _form_field_payload,
     _formula_payload,
     _list_level,
@@ -33,7 +34,9 @@ from rag_engine.chunking.records import (
     _record_visual_role,
     _relative_position,
     _table_structure,
-    _visual_group_key,
+)
+from rag_engine.chunking.records import (
+    _visual_group_key as _visual_group_key,
 )
 from rag_engine.parsing.decorative_pictures import DECORATIVE_VISUAL_ROLE, INLINE_ICON_VISUAL_ROLE
 from rag_engine.parsing.picture_text import picture_ocr_text_label
@@ -132,7 +135,8 @@ def _inline_icons_by_merge_target(records: Sequence[dict[str, Any]]) -> dict[str
             continue
         if _record_visual_role(record) != INLINE_ICON_VISUAL_ROLE:
             continue
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         target_id = str(raw.get("merge_target_id") or "").strip()
         if not target_id:
             continue
@@ -152,12 +156,13 @@ def _annotate_layout_records(records: Sequence[dict[str, Any]]) -> list[dict[str
     annotated: list[dict[str, Any]] = []
     for record in records:
         copied = dict(record)
-        copied["raw"] = dict(copied.get("raw") if isinstance(copied.get("raw"), dict) else {})
+        copied["raw"] = _copy_metadata(copied.get("raw"))
         annotated.append(copied)
 
     _annotate_list_records(annotated)
     for record in annotated:
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         if str(record.get("category") or "") == "Formula":
             formula = _formula_payload(record)
             if formula:
@@ -222,7 +227,8 @@ def _annotate_list_records(records: Sequence[dict[str, Any]]) -> None:
 
 def _annotate_list_group(records: Sequence[dict[str, Any]]) -> None:
     for index, record in enumerate(records):
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         previous_id = str(records[index - 1].get("id") or "") if index > 0 else ""
         next_id = str(records[index + 1].get("id") or "") if index + 1 < len(records) else ""
         raw["list_item"] = {
@@ -322,7 +328,8 @@ def _layout_target_score(annotation: dict[str, Any], target: dict[str, Any], *, 
 
 
 def _mark_layout_relationship(annotation: dict[str, Any], target: dict[str, Any], relationship: str) -> None:
-    raw = annotation.get("raw") if isinstance(annotation.get("raw"), dict) else {}
+    raw_value = annotation.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     raw["layout_relationship"] = {
         "relationship": relationship,
         "target_record_id": str(target.get("id") or ""),
@@ -338,8 +345,10 @@ def _attached_layout_annotations_by_target(records: Sequence[dict[str, Any]]) ->
     for record in records:
         if str(record.get("category") or "") not in ANNOTATION_CATEGORIES:
             continue
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
-        relationship = raw.get("layout_relationship") if isinstance(raw.get("layout_relationship"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
+        relationship_value = raw.get("layout_relationship")
+        relationship = relationship_value if isinstance(relationship_value, dict) else {}
         target_id = str(relationship.get("target_record_id") or "")
         if not target_id:
             continue
@@ -380,7 +389,8 @@ def _table_contained_visual_ids(records: Sequence[dict[str, Any]]) -> set[str]:
             continue
         # _table_record_with_metadata と同じ HTML で判定します。基準がずれると、表内 Picture が
         # 単独 chunk と表の visual_evidence の両方に現れます。
-        raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+        raw_value = record.get("raw")
+        raw = raw_value if isinstance(raw_value, dict) else {}
         if not _table_structure(str(raw.get("table_enhanced_html") or "") or _record_text(record)):
             continue
         bbox = _bbox_tuple(record.get("bbox"))

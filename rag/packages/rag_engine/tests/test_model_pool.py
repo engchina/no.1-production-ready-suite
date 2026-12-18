@@ -6,13 +6,13 @@ import rag_engine.resources.model_pool as model_pool
 
 
 class ModelPoolTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         model_pool.unload_all()
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         model_pool.unload_all()
 
-    def test_get_loads_once_and_reuses(self):
+    def test_get_loads_once_and_reuses(self) -> None:
         calls = []
         first = model_pool.get("engine_a", lambda: calls.append(1) or object(), signature="v1")
         second = model_pool.get("engine_a", lambda: calls.append(1) or object(), signature="v1")
@@ -20,12 +20,12 @@ class ModelPoolTests(unittest.TestCase):
         self.assertEqual(calls, [1])
         self.assertEqual(model_pool.loaded(), ["engine_a"])
 
-    def test_signature_change_reloads(self):
+    def test_signature_change_reloads(self) -> None:
         first = model_pool.get("engine_a", object, signature="v1")
         second = model_pool.get("engine_a", object, signature="v2")
         self.assertIsNot(first, second)
 
-    def test_unload_calls_unloader_and_forgets(self):
+    def test_unload_calls_unloader_and_forgets(self) -> None:
         released = []
         model_pool.get("engine_a", object, unloader=lambda: released.append(True))
         self.assertTrue(model_pool.unload("engine_a"))
@@ -33,7 +33,7 @@ class ModelPoolTests(unittest.TestCase):
         self.assertEqual(model_pool.loaded(), [])
         self.assertFalse(model_pool.unload("engine_a"))
 
-    def test_gpu_summary_is_text(self):
+    def test_gpu_summary_is_text(self) -> None:
         self.assertIsInstance(model_pool.gpu_summary(), str)
 
 

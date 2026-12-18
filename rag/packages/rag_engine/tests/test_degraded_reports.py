@@ -18,13 +18,16 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from test_answer_generation import _answer_context, _chunk_record, _chunk_run_stub
 
 import rag_engine.generation.answering as answering
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation.answering import AnswerRecord, answer_question_result, rerank_records
-from rag_engine.knowledge.runtime_knowledge import build_runtime_knowledge_context, load_runtime_knowledge
+from rag_engine.knowledge.runtime_knowledge import (
+    build_runtime_knowledge_context,
+    load_runtime_knowledge,
+)
 from rag_engine.retrieval import text_search_tokenizer as tokenizer
+from tests.test_answer_generation import _answer_context, _chunk_record, _chunk_run_stub
 
 # 例外の文に入れる値。記録・工程の詳細のどこにも出てはいけない（DB のエラー・SQL・path の代役）。
 SECRET = "ORA-00942 SELECT secret_column FROM doc-secret /work/secret-dir"
@@ -92,7 +95,7 @@ def test_runtime_knowledge_without_entries_is_not_a_failure(tmp_path: Path, cont
 
 def _answer(settings: Any, side_effect: list[Any], *, answer_flow: str) -> tuple[Any, list[tuple[str, str]]]:
     """検索と LLM をスタブにして回答し、回答の中で記録に渡した (処理の種類, 型の名前) を返す。"""
-    from grounded_stub import stub_generation
+    from tests.grounded_stub import stub_generation
 
     reported: list[tuple[str, str]] = []
     context = _answer_context([_chunk_record("chunk-safe", "child", 1, "", "available evidence")])

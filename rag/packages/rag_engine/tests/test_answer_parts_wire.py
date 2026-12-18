@@ -1,18 +1,22 @@
 """要点と結果のinline契約に、モデルによる重複分類・内部番号を要求しない。"""
 
 import json
+from typing import Any
 
 import pytest
 from openai.lib._parsing._responses import type_to_text_format_param
-from pydantic import ValidationError
-from test_citation_unit_ids import snapshot
+from pydantic import BaseModel, ValidationError
 
 from rag_engine.generation.answer_parts_wire import answer_parts_model
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
+from tests.test_citation_unit_ids import snapshot
 
 
-def case():
+def case() -> tuple[dict[str, Any], type[BaseModel], SentUnitCatalog]:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     schema = answer_parts_model(generation_draft_wire_model(), catalog)
@@ -62,7 +66,7 @@ def test_invalid_declared_derived_or_free_direct_fact_cannot_parse(change):
         schema.model_validate(raw)
 
 
-def test_gap_and_summary_have_no_fabricated_source():
+def test_gap_and_summary_have_no_fabricated_source() -> None:
     raw, schema, catalog = case()
     raw["answer_parts"] = [{"request_id": "Q1", "requirement": "不足の値", "answer": {"kind": "gap", "text": "値が必要です。"}}]
     raw["summary_part_indexes"] = [0]
@@ -73,7 +77,7 @@ def test_gap_and_summary_have_no_fabricated_source():
     assert not draft.summary
 
 
-def test_no_sent_source_allows_only_a_gap_at_the_generation_boundary():
+def test_no_sent_source_allows_only_a_gap_at_the_generation_boundary() -> None:
     catalog = SentUnitCatalog(())
     schema = answer_parts_model(generation_draft_wire_model(), catalog)
     raw = {
@@ -90,14 +94,14 @@ def test_no_sent_source_allows_only_a_gap_at_the_generation_boundary():
         schema.model_validate(raw)
 
 
-def test_question_copy_is_not_generated_again_as_a_premise():
+def test_question_copy_is_not_generated_again_as_a_premise() -> None:
     raw, schema, catalog = case()
     raw["answer_parts"][1]["answer"]["question_premises"] = ["合成の質問"]
     with pytest.raises(ValidationError):
         schema.model_validate(raw)
 
 
-def test_source_method_and_result_are_typed_and_the_plan_is_not_generated():
+def test_source_method_and_result_are_typed_and_the_plan_is_not_generated() -> None:
     """生成の schema に計画（request_coverage）は無く、モデルが計画の行を返しても読まない（#4611）。"""
     raw, schema, catalog = case()
     document = schema.model_json_schema()
@@ -119,7 +123,7 @@ def test_source_method_and_result_are_typed_and_the_plan_is_not_generated():
     assert {scope.relation for plan in draft.request_coverage for scope in plan.evidence_scope} == {"direct"}
 
 
-def test_forty_answer_parts_preserve_every_result_and_last_summary_dependency():
+def test_forty_answer_parts_preserve_every_result_and_last_summary_dependency() -> None:
     from copy import deepcopy
 
     raw, schema, catalog = case()
@@ -139,7 +143,7 @@ def test_forty_answer_parts_preserve_every_result_and_last_summary_dependency():
     assert draft.summary == "結論40"
 
 
-def test_selected_long_original_is_preserved_instead_of_rejected_or_truncated():
+def test_selected_long_original_is_preserved_instead_of_rejected_or_truncated() -> None:
     from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot
 
     original = snapshot().span()
@@ -159,14 +163,14 @@ def test_selected_long_original_is_preserved_instead_of_rejected_or_truncated():
     assert len(draft.items[0].text) > 600
 
 
-def test_generated_answer_still_has_a_length_limit_separate_from_source_length():
+def test_generated_answer_still_has_a_length_limit_separate_from_source_length() -> None:
     raw, schema, _ = case()
     raw["answer_parts"][0]["answer"]["result"] = "あ" * 601
     with pytest.raises(ValidationError):
         schema.model_validate(raw)
 
 
-def test_formal_generation_entry_uses_a_complete_body_without_per_part_types():
+def test_formal_generation_entry_uses_a_complete_body_without_per_part_types() -> None:
     from rag_engine.generation import grounded
 
     _, _, catalog = case()
@@ -203,7 +207,7 @@ def test_selected_facts_are_not_limited_by_the_number_of_generated_parts(request
     assert draft.summary_application_indexes == [request_count - 1]
 
 
-def test_maximum_length_result_survives_canonicalization_without_truncation():
+def test_maximum_length_result_survives_canonicalization_without_truncation() -> None:
     raw, schema, catalog = case()
     raw["answer_parts"][0]["answer"]["result"] = "あ" * 600
     draft = canonical_generation_draft(schema.model_validate(raw), unit_catalog=catalog)

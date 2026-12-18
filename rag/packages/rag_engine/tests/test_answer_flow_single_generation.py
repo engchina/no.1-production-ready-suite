@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from test_grounded_answer import context, record
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -22,7 +21,13 @@ from rag_engine.generation import grounded
 from rag_engine.generation.answer_labels import answer_labels
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
-from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY, notify_invalid_output, structured_output_prompt
+from rag_engine.resources.structured_output_retry import (
+    FINAL_ATTEMPT_CONTEXT_KEY,
+    notify_invalid_output,
+    structured_output_prompt,
+)
+from tests.test_grounded_answer import context as context
+from tests.test_grounded_answer import record as record
 
 ROW = "項目Aの保存年数は5年とする。"
 OTHER = "委託先は年1回の点検を行う。"
@@ -129,7 +134,7 @@ def test_keeps_the_complete_body_when_the_citation_stays_missing_after_the_retry
     assert response.generation_trace["llm_calls"] == 1
 
 
-def test_no_candidates_returns_the_fixed_text_without_calling_the_model():
+def test_no_candidates_returns_the_fixed_text_without_calling_the_model() -> None:
     response, calls = _run("保存年数は？", context(), lambda _units: pytest.fail("生成を呼ばない"))
     assert calls == []
     assert response.answer_text.startswith(answer_labels().insufficient_evidence_summary)
@@ -137,7 +142,7 @@ def test_no_candidates_returns_the_fixed_text_without_calling_the_model():
     assert response.generation_trace["llm_calls"] == 0
 
 
-def test_same_reference_can_be_used_twice_without_losing_the_body():
+def test_same_reference_can_be_used_twice_without_losing_the_body() -> None:
     response, calls = _run(
         "保存年数は？",
         context(record(0, ROW, "合成の規則", source="synthetic.md")),

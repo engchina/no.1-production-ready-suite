@@ -24,7 +24,7 @@ MEDIUM_PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_ef
 USAGE = SimpleNamespace(input_tokens=100, output_tokens=50, input_tokens_details=None, output_tokens_details=None)
 
 
-def test_usage_text_distinguishes_missing_and_zero_with_chat_or_responses_counts():
+def test_usage_text_distinguishes_missing_and_zero_with_chat_or_responses_counts() -> None:
     with bind_llm_usage():
         record_llm_usage(response_usage({"usage": None}))
         assert usage_line(usage_delta({})).startswith("入力 未計測・出力 未計測")
@@ -77,7 +77,7 @@ def _completed():
 
 
 class OutputRetryRecordTest(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         patcher = mock.patch.object(oci.time, "sleep")
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -100,7 +100,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             execution_record._structured_steps.reset(step_token)
         return steps[0]["llm_usage"], logs.records
 
-    def test_output_limit_is_recorded_without_another_request(self):
+    def test_output_limit_is_recorded_without_another_request(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
         usage, records = self.call(client)
         self.assertEqual(client.budgets, [65536])
@@ -112,7 +112,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         warned = [r for r in records if getattr(r, "event", "") == "llm_incomplete_response"]
         self.assertEqual([(r.llm_max_output_tokens, r.llm_next_action) for r in warned], [(65536, "fail")])
 
-    def test_output_limit_logs_the_shape_of_the_output_without_its_text(self):
+    def test_output_limit_logs_the_shape_of_the_output_without_its_text(self) -> None:
         """#5368: 未完了の出力の形の要約をログに残し、本文はログに出さない。"""
         marker = "SYNTHETICMARKER"
         response = _incomplete("max_output_tokens")
@@ -129,7 +129,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             self.assertNotIn(marker, record.getMessage())
             self.assertNotIn(marker, repr(vars(record)))
 
-    def test_response_model_is_recorded_apart_from_the_requested_model(self):
+    def test_response_model_is_recorded_apart_from_the_requested_model(self) -> None:
         """要求したモデル（stub-model）と違うモデルを応答が返したら、応答のモデルとして数える（#5699）。"""
         responded = SimpleNamespace(**vars(_completed()), model="other-model")
         usage, records = self.call(_Client([responded]))
@@ -137,19 +137,19 @@ class OutputRetryRecordTest(unittest.TestCase):
         logged = next(r for r in records if getattr(r, "event", "") == "llm_call_usage")
         self.assertEqual((logged.llm_model, logged.llm_response_model), ("stub-model", "other-model"))
 
-    def test_missing_response_model_is_not_filled_with_the_requested_model(self):
+    def test_missing_response_model_is_not_filled_with_the_requested_model(self) -> None:
         """応答に model が無い呼び出しは空文字で数え、要求したモデルで補わない（#5699）。"""
         usage, _records = self.call(_Client([_completed()]))
         self.assertEqual(usage["response_models"], {"": 1})
 
-    def test_other_incomplete_reasons_are_recorded_without_retry(self):
+    def test_other_incomplete_reasons_are_recorded_without_retry(self) -> None:
         client = _Client([_incomplete("content_filter")])
         usage, _records = self.call(client)
         self.assertEqual(client.budgets, [65536])
         self.assertEqual(usage["incomplete_reasons"], {"content_filter": 1})
         self.assertNotIn("output_retries", usage)
 
-    def test_corrupted_generated_text_retries_without_repairing_characters(self):
+    def test_corrupted_generated_text_retries_without_repairing_characters(self) -> None:
         corrupted = SimpleNamespace(status="completed", output_text=TextOutput(text="説明\ufffd").model_dump_json(), usage=USAGE)
         client = _Client([corrupted, _completed()])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
@@ -158,7 +158,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(result.text, "ok")
         self.assertEqual(len(client.budgets), 2)
 
-    def test_repeated_corruption_fails_with_existing_retry_limit(self):
+    def test_repeated_corruption_fails_with_existing_retry_limit(self) -> None:
         corrupted = SimpleNamespace(status="completed", output_text=TextOutput(text="説明\ufffd").model_dump_json(), usage=USAGE)
         client = _Client([corrupted] * (1 + oci.LLM_CALL_MAX_RETRIES))
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
@@ -166,7 +166,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             oci._parse_text_with_retry("system", "prompt", settings, TextOutput, PROVIDER)
         self.assertEqual(len(client.budgets), 1 + oci.LLM_CALL_MAX_RETRIES)
 
-    def test_rejected_corruption_names_the_fields_but_not_the_text(self):
+    def test_rejected_corruption_names_the_fields_but_not_the_text(self) -> None:
         # 退けた出力の原文は残らないので、どの欄に置換文字があったかを例外と log に残す（#3849）。本文は残さない。
         corrupted = SimpleNamespace(status="completed", output_text=TextOutput(text="合成の説明�").model_dump_json(), usage=USAGE)
         client = _Client([corrupted] * (1 + oci.LLM_CALL_MAX_RETRIES))
@@ -185,12 +185,12 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(rejected[0].llm_rejected_reason, "replacement_character")
         self.assertNotIn("合成の説明", rejected[0].getMessage())
 
-    def test_replacement_char_paths_point_into_nested_lists(self):
+    def test_replacement_char_paths_point_into_nested_lists(self) -> None:
         value = {"request_coverage": [{"evidence_scope": [{"target": "a"}, {"target": "b�"}]}], "items": [{"text": "�"}]}
         self.assertEqual(oci.replacement_char_paths(value), ["request_coverage[0].evidence_scope[1].target", "items[0].text"])
         self.assertEqual(oci.replacement_char_paths({"xs": ["�"] * 20}, limit=2), ["xs[0]", "xs[1]"])
 
-    def test_original_replacement_character_is_preserved(self):
+    def test_original_replacement_character_is_preserved(self) -> None:
         corrupted = SimpleNamespace(status="completed", output_text=TextOutput(text="原文\ufffd").model_dump_json(), usage=USAGE)
         client = _Client([corrupted])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
@@ -199,7 +199,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(result.text, "原文\ufffd")
         self.assertEqual(len(client.budgets), 1)
 
-    def test_text_call_reaches_the_responses_api(self):
+    def test_text_call_reaches_the_responses_api(self) -> None:
         """text の呼び出し（`_parse_text_with_retry` → `_parse_openai_text_once`）が Responses API まで届く。"""
         client = _Client([_completed()])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
@@ -207,7 +207,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             result = oci._parse_text_with_retry("system", "prompt", settings, TextOutput, PROVIDER)
         self.assertEqual((result.text, client.budgets), ("ok", [65536]))
 
-    def test_model_capacity_is_used_without_rounding_to_a_tier(self):
+    def test_model_capacity_is_used_without_rounding_to_a_tier(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
         provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="", max_output_tokens=1500)
         settings = get_settings(environ={}, dotenv_path=None)
@@ -215,7 +215,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             oci._openai_parsed([], settings, TextOutput, provider)
         self.assertEqual(client.budgets, [1500])
 
-    def test_first_budget_is_capped_without_output_retry(self):
+    def test_first_budget_is_capped_without_output_retry(self) -> None:
         """最初の上限はモデルの出力の上限で抑え、それ以上に広げられなければ送り直さない（#1719）。
 
         失敗の文には、理由・送った上限・使った出力（うち推論）の token を出す。
@@ -243,7 +243,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             self.assertIn(expected, message)
         self.assertNotIn("送り直しても", message)
 
-    def test_output_limit_keeps_reasoning_and_fails_once(self):
+    def test_output_limit_keeps_reasoning_and_fails_once(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
         usage, records = self.call(client, provider=MEDIUM_PROVIDER, retries=2)
         self.assertEqual(client.budgets, [65536])
@@ -252,7 +252,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertNotIn("effort_retries", usage)
         self.assertEqual(len(client.responses_left), 1)
 
-    def test_reasoning_effort_is_kept_when_capacity_is_insufficient(self):
+    def test_reasoning_effort_is_kept_when_capacity_is_insufficient(self) -> None:
         """容量不足では推論量を変えた追加要求を送らない。"""
         client = _Client([_incomplete("max_output_tokens"), _completed()])
         provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="high", max_output_tokens=1000)
@@ -260,7 +260,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(client.budgets, [1000])
         self.assertEqual(client.efforts, ["high"])
 
-    def test_incomplete_message_names_the_fixes_without_retry(self):
+    def test_incomplete_message_names_the_fixes_without_retry(self) -> None:
         """未完了の利用者向けの文（何が起きたかと直し方）と「詳細」の文を分けて送出する。"""
         client = _Client([_incomplete("max_output_tokens")] * 3)
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000, llm_max_retries=2)
@@ -281,7 +281,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertIn("出力の上限=65536 tokens", error.detail)
         self.assertIn("推論の量=medium", error.detail)
 
-    def test_low_reasoning_effort_is_not_lowered_further(self):
+    def test_low_reasoning_effort_is_not_lowered_further(self) -> None:
         """low は下げない（none は「送らない」で endpoint の既定になり、推論が増えることがある）。"""
         client = _Client([_incomplete("max_output_tokens"), _incomplete("max_output_tokens"), _completed()])
         provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="low")
@@ -294,7 +294,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             oci._openai_parsed([], settings, TextOutput, provider)
         self.assertEqual(client.efforts, ["low"])
 
-    def test_bound_output_cap_limits_the_budget_and_never_widens(self):
+    def test_bound_output_cap_limits_the_budget_and_never_widens(self) -> None:
         """役目に合わせた上限（`bind_output_cap`）は最初の上限を抑え、上限を広げて送り直さない。"""
         client = _Client([_incomplete("max_output_tokens"), _incomplete("max_output_tokens"), _completed()])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
@@ -309,7 +309,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(client.budgets, [300, 300])
         self.assertEqual(client.efforts, ["medium", "low"])
 
-    def test_output_cap_is_dropped_outside_the_context(self):
+    def test_output_cap_is_dropped_outside_the_context(self) -> None:
         client = _Client([_completed()])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
         with oci.bind_output_cap(300):
@@ -318,7 +318,7 @@ class OutputRetryRecordTest(unittest.TestCase):
             oci._openai_parsed([], settings, TextOutput, PROVIDER)
         self.assertEqual(client.budgets, [65536])
 
-    def test_content_filter_is_not_retried_and_says_so(self):
+    def test_content_filter_is_not_retried_and_says_so(self) -> None:
         client = _Client([_incomplete("content_filter")])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
         with (
@@ -330,7 +330,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(client.budgets, [65536])
         self.assertIn("安全の判定", raised.exception.user_message)
 
-    def test_completed_call_keeps_the_usage_shape(self):
+    def test_completed_call_keeps_the_usage_shape(self) -> None:
         usage, _records = self.call(_Client([_completed()]))
         self.assertEqual(
             set(usage), {"calls", "input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "seconds", "response_models"}
@@ -340,11 +340,11 @@ class OutputRetryRecordTest(unittest.TestCase):
 class DeadlineOutputBudgetTest(unittest.TestCase):
     """回答の期限の残りに合わせた出力の上限（#1548）。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         oci._output_rates.clear()
         self.addCleanup(oci._output_rates.clear)
 
-    def test_budget_is_kept_without_deadline_or_measured_rate(self):
+    def test_budget_is_kept_without_deadline_or_measured_rate(self) -> None:
         self.assertEqual(oci.deadline_output_budget(1000, PROVIDER), (1000, False))
         with bind_deadline(Deadline(10.0)):
             # 速さの実測が無ければ抑えない。
@@ -352,7 +352,7 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
         oci._note_output_rate(PROVIDER, 4000, 100.0)  # 40 token/秒
         self.assertEqual(oci.deadline_output_budget(1000, PROVIDER), (1000, False))
 
-    def test_budget_is_capped_by_the_fastest_rate_with_margin(self):
+    def test_budget_is_capped_by_the_fastest_rate_with_margin(self) -> None:
         oci._note_output_rate(PROVIDER, 3000, 100.0)  # 30 token/秒
         oci._note_output_rate(PROVIDER, 4000, 100.0)  # 40 token/秒
         oci._note_output_rate(PROVIDER, 100, 0.5)  # 出力の短い呼び出しは速さに数えない
@@ -366,7 +366,7 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
         with bind_deadline(Deadline(10.0)):
             self.assertEqual(oci.deadline_output_budget(24576, SimpleNamespace(model="other")), (24576, False))
 
-    def test_capped_incomplete_response_cuts_the_deadline_without_retry(self):
+    def test_capped_incomplete_response_cuts_the_deadline_without_retry(self) -> None:
         oci._note_output_rate(PROVIDER, 4000, 100.0)
         client = _Client([_incomplete("max_output_tokens"), _completed()])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=24576)
@@ -393,7 +393,7 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
         self.assertNotIn("output_retries", usage)
         self.assertTrue(logs.records[0].llm_deadline_capped)
 
-    def test_uncapped_incomplete_response_stops_once(self):
+    def test_uncapped_incomplete_response_stops_once(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
         with (
@@ -405,7 +405,7 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
             oci._openai_parsed([], settings, TextOutput, PROVIDER)
         self.assertEqual(client.budgets, [65536])
 
-    def test_failed_call_is_recorded_with_seconds_and_reason(self):
+    def test_failed_call_is_recorded_with_seconds_and_reason(self) -> None:
         client = _Client([TimeoutError("read timeout")])
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
         usage_token = llm_usage.set(LlmUsage())

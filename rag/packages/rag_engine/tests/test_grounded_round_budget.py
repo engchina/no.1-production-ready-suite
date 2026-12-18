@@ -9,14 +9,23 @@ from contextvars import copy_context
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from test_grounded_answer import LIST_TEXT, FakeModel, audit, context, draft, ids, item, record, run
-
 from rag_engine.adapters import oci
 from rag_engine.generation import execution_record, grounded
 from rag_engine.models.llm import GroundedDraft
 from rag_engine.resources import deadline as deadlines
 from rag_engine.resources.deadline import Deadline, DeadlineExceeded, bind_deadline, check_deadline
 from rag_engine.resources.llm_usage import LlmUsage, llm_usage, record_llm_usage, usage_line
+from tests.test_grounded_answer import (
+    LIST_TEXT,
+    FakeModel,
+    audit,
+    context,
+    draft,
+    ids,
+    item,
+    record,
+    run,
+)
 
 GOOD = "一覧表を選択し、処理を選択します。"
 
@@ -52,7 +61,7 @@ class DeadlineDocumentQuotesTest(unittest.TestCase):
     def _span(eid, text, *section, **extra):
         return {"evidence_id": eid, "text": text, "section_path": list(section), "tags": [], **extra}
 
-    def test_question_terms_first_then_evidence_order_up_to_the_limit(self):
+    def test_question_terms_first_then_evidence_order_up_to_the_limit(self) -> None:
         question = "サーバー室の定期点検の記録には、何を書きますか？"
         spans = [
             self._span("E1", "点検の前に、入室の申請をします。", "サーバー室の定期点検", "第 2 章 入室"),
@@ -68,7 +77,7 @@ class DeadlineDocumentQuotesTest(unittest.TestCase):
         self.assertTrue(all(entry.quote_only and entry.item.applies == "unverified" for entry in quotes))
         self.assertEqual(grounded.deadline_document_quotes(question, []), [])
 
-    def test_quote_is_centered_on_the_retrieved_child_range(self):
+    def test_quote_is_centered_on_the_retrieved_child_range(self) -> None:
         """抜粋は検索で当たった子の範囲を中心にする。当たった子の範囲が無ければ本文の先頭から（#5322）。"""
         lines = [f"合成の前置きの行{index:03d}です。" for index in range(120)]
         answer = "合成の答えの行です。"
@@ -103,7 +112,7 @@ class DeadlineDocumentQuotesTest(unittest.TestCase):
 
 
 class DeadlineCutShortTest(unittest.TestCase):
-    def test_child_deadline_cut_short_only_while_the_outer_deadline_is_alive(self):
+    def test_child_deadline_cut_short_only_while_the_outer_deadline_is_alive(self) -> None:
         outer = Deadline(100.0)
         child = Deadline(0.0, parent=outer)
         self.assertTrue(child.cut_short)
@@ -119,7 +128,7 @@ class SynthesizeRoundBudgetTest(unittest.TestCase):
         with patch.object(deadlines, "remaining_seconds", clock.remaining), patch.object(grounded, "monotonic", lambda: clock.now):
             return run(model, ctx)
 
-    def test_outer_deadline_cancel_is_not_absorbed(self):
+    def test_outer_deadline_cancel_is_not_absorbed(self) -> None:
         ctx, _eid = _context()
         outer = Deadline(100.0)
         outer.cancel()
@@ -134,7 +143,7 @@ class SynthesizeRoundBudgetTest(unittest.TestCase):
 
 
 class LlmUsageTest(unittest.TestCase):
-    def test_usage_is_recorded_per_step(self):
+    def test_usage_is_recorded_per_step(self) -> None:
         steps: list = []
         step_token = execution_record._structured_steps.set(steps)
         usage_token = llm_usage.set(LlmUsage())
@@ -157,7 +166,7 @@ class LlmUsageTest(unittest.TestCase):
         self.assertNotIn("llm_usage", steps[1])
         self.assertEqual(usage_line(steps[0]["llm_usage"]), "入力 1,300 tokens（cache 200）・出力 310 tokens（推論 250）・13.3 秒")
 
-    def test_adapter_reads_responses_usage(self):
+    def test_adapter_reads_responses_usage(self) -> None:
         response = SimpleNamespace(
             status="completed",
             usage=SimpleNamespace(

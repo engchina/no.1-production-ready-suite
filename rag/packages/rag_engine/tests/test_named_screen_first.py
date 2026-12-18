@@ -6,7 +6,7 @@ from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerRecord
 
 
-def record(identity, screen, business):
+def record(identity: str, screen: str, business: str) -> AnswerRecord:
     return AnswerRecord(
         id=identity,
         chunk_uid=identity,

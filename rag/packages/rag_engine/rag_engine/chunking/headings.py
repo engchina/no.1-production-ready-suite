@@ -232,15 +232,15 @@ def _image_box(record: dict[str, Any]) -> Box | None:
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
 
-def _table_boxes(records: Sequence[dict[str, Any]]) -> dict[int, list[Box]]:
-    tables: dict[int, list[Box]] = {}
+def _table_boxes(records: Sequence[dict[str, Any]]) -> dict[int | None, list[Box]]:
+    tables: dict[int | None, list[Box]] = {}
     for record in records:
         if str(record.get("category") or "") == "Table" and (box := _image_box(record)) is not None:
             tables.setdefault(_int_value(record.get("page")), []).append(box)
     return tables
 
 
-def _part_of_table(record: dict[str, Any], tables: dict[int, list[Box]]) -> bool:
+def _part_of_table(record: dict[str, Any], tables: dict[int | None, list[Box]]) -> bool:
     """表の中か、表の右肩（表のすぐ上で、表の横幅の右半分に寄った行）にある record か（#4230）。
 
     表の中の単位のセル（「（単位：円）」）や右肩の単位の表示は表の一部で、章節の見出しではない。

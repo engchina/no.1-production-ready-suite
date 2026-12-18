@@ -3,30 +3,37 @@
 import json
 import re
 from collections import defaultdict
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+from typing import Any
 
 import pytest
-from budget_settings import with_evidence_budget
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from rag_engine.adapters.oci import LlmStreamOutputMissing
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.generation.answering import _invalid_structured_output
 from rag_engine.generation.batched_evidence import BatchReading, prepare_batched_evidence, verified_candidate
 from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
+from tests.budget_settings import with_evidence_budget
 
 
-def config(**kwargs):
+def config(**kwargs: Any) -> Settings:
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, max_output_tokens=100) for key, value in base.llm_providers.items()}
-    return with_evidence_budget(replace(base, llm_providers=providers, **kwargs), 3500)
+    settings = with_evidence_budget(replace(base, llm_providers=providers, **kwargs), 3500)
+    assert isinstance(settings, Settings)
+    return settings
 
 
-def block(spans):
+def block(spans: Sequence[dict[str, Any]]) -> str:
     return json.dumps([{"id": span["evidence_id"], "text": span["text"]} for span in spans], ensure_ascii=False)
 
 
-def prepare(spans, read, **kwargs):
+def prepare(
+    spans: Sequence[dict[str, Any]], read: Callable[[str, str, type[BatchReading]], BatchReading], **kwargs: Any
+) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
     return prepare_batched_evidence(
         spans,
         config(**kwargs),
@@ -40,11 +47,11 @@ def prepare(spans, read, **kwargs):
     )
 
 
-def span(index, text):
+def span(index: int, text: str) -> dict[str, Any]:
     return {"evidence_id": f"E{index}", "source_id": f"p{index}", "source": f"p{index}", "text": text, "start": 0, "end": len(text)}
 
 
-def body(value):
+def body(value: dict[str, Any]) -> str:
     """入力の本文から行頭の番号を除く（改行を含む単位の間は問わない）。"""
     return "".join(re.sub(r"^\[[A-Z][0-9]+\.[0-9]+\] ", "", line.split("| ", 1)[1]) for line in value["text"].split("\n"))
 
@@ -53,7 +60,7 @@ def body(value):
 NO_TERM_ANSWER = "そのとおりです。"
 
 
-def finding(value, answer=NO_TERM_ANSWER, first=1, last=None):
+def finding(value: dict[str, Any], answer: str = NO_TERM_ANSWER, first: int = 1, last: int | None = None) -> dict[str, Any]:
     ids = re.findall(r"(?m)^B\d+-\d+\| \[([A-Z][0-9]+\.[0-9]+)\] ", value["text"])
     if ids:
         selected = ids[first - 1 : first if last is None else last]
@@ -62,7 +69,7 @@ def finding(value, answer=NO_TERM_ANSWER, first=1, last=None):
     return {"start_line": f"{label}-{first}", "end_line": f"{label}-{first if last is None else last}", "answer": answer}
 
 
-def reading(schema, data=None, **fields):
+def reading[T: BaseModel](schema: type[T], data: dict[str, Any] | None = None, **fields: Any) -> T:
     """読取の合成応答を、その呼出しの契約に合わせて返す。"""
     value = dict(data if data is not None else fields)
     if issubclass(schema, BatchReading):
@@ -70,10 +77,12 @@ def reading(schema, data=None, **fields):
             value["findings"] = [{key: item for key, item in row.items() if key != "answer"} for row in value["findings"]]
         if "source_ids" in schema.model_fields:
             value.setdefault("source_ids", [])
-    return schema.model_validate(value)
+    result = schema.model_validate(value)
+    assert isinstance(result, schema)
+    return result
 
 
-def test_twelve_parents_and_oversized_parent_are_read_without_character_loss():
+def test_twelve_parents_and_oversized_parent_are_read_without_character_loss() -> None:
     inputs = [span(i, f"条件{i}。" + "補足本文。" * (5000 if i == 0 else 100)) for i in range(12)]
     seen = defaultdict(list)
 
@@ -100,7 +109,7 @@ def test_twelve_parents_and_oversized_parent_are_read_without_character_loss():
     assert "条件11" in prompt
 
 
-def test_short_input_uses_one_normal_generation_without_reader():
+def test_short_input_uses_one_normal_generation_without_reader() -> None:
     inputs = [span(0, "条件Aです。")]
     selected, prompt, diagnostic = prepare(inputs, lambda *args: pytest.fail("短い入力に読取を追加しない"))
     assert selected == inputs
@@ -153,12 +162,12 @@ def test_failed_batch_does_not_become_success(failure):
         prepare([span(0, "本文。" * 2000)], read)
 
 
-def test_fixed_input_too_large_never_calls_reader():
+def test_fixed_input_too_large_never_calls_reader() -> None:
     with pytest.raises(GenerationInputBudgetExceeded):
         prepare([span(0, "本文。" * 2000)], lambda *args: pytest.fail("入力超過"), answer_max_input_tokens=100)
 
 
-def test_preserve_records_keeps_full_body_even_when_total_exceeds_budget():
+def test_preserve_records_keeps_full_body_even_when_total_exceeds_budget() -> None:
     from rag_engine.generation.answering import AnswerContext, AnswerRecord, _grounded_spans
 
     records = [
@@ -180,7 +189,7 @@ def test_preserve_records_keeps_full_body_even_when_total_exceeds_budget():
         assert "".join(s["text"] for s in own) == record.text
 
 
-def test_partition_respects_model_tokens_and_preserves_nonzero_parent_offsets():
+def test_partition_respects_model_tokens_and_preserves_nonzero_parent_offsets() -> None:
     seen = []
     original = span(0, "本文の条件です。\n" * 500)
     original.update(start=900, end=900 + len(original["text"]))
@@ -204,7 +213,7 @@ def test_partition_respects_model_tokens_and_preserves_nonzero_parent_offsets():
     assert not any("start" in value or "source_id" in value for value in seen)
 
 
-def test_map_results_are_reduced_again_when_they_cannot_fit_together():
+def test_map_results_are_reduced_again_when_they_cannot_fit_together() -> None:
     inputs = [span(i, f"条件{i}です。" + "補足原文。" * 200) for i in range(12)]
     reduction_calls = []
 
@@ -225,7 +234,7 @@ def test_map_results_are_reduced_again_when_they_cannot_fit_together():
     assert {value["source_id"] for value in selected} == {value["source_id"] for value in inputs}
 
 
-def test_nonshrinking_map_results_do_not_silently_discard_sources():
+def test_nonshrinking_map_results_do_not_silently_discard_sources() -> None:
     def read(system, prompt, schema):
         values = json.loads(prompt)["evidence"]
         return schema(
@@ -238,7 +247,7 @@ def test_nonshrinking_map_results_do_not_silently_discard_sources():
     assert raised.value.diagnostic["batch_count"] > 0
 
 
-def test_parent_larger_than_old_24000_gate_can_use_single_generation():
+def test_parent_larger_than_old_24000_gate_can_use_single_generation() -> None:
     inputs = [span(0, "合成AB。" * 5000)]
     selected, _, diagnostic = prepare_batched_evidence(
         inputs,
@@ -255,7 +264,7 @@ def test_parent_larger_than_old_24000_gate_can_use_single_generation():
     assert diagnostic["batch_count"] == 0
 
 
-def test_concurrent_readers_keep_inputs_separate():
+def test_concurrent_readers_keep_inputs_separate() -> None:
     from concurrent.futures import ThreadPoolExecutor
 
     def run(prefix):
@@ -313,7 +322,7 @@ def test_invalid_unit_selection_uses_existing_structured_output_retry(invalid_se
     assert diagnostic["read_source_count"] == 4
 
 
-def test_code_cuts_the_verbatim_original_from_the_selected_lines():
+def test_code_cuts_the_verbatim_original_from_the_selected_lines() -> None:
     """#4090: 原文と座標はコードが番号から切り出す。モデルの出力に原文の欄は無い。"""
     text = "第一の条件です。\n第二の条件です。\n第三の条件です。\n" + "補足本文。" * 1500
     original = {**span(0, text), "start": 300, "end": 300 + len(text)}
@@ -332,7 +341,7 @@ def test_code_cuts_the_verbatim_original_from_the_selected_lines():
     assert diagnostic["batches"][0]["selected_range_chars"] == [len(selected[0]["text"])]
 
 
-def test_a_long_line_without_a_break_is_split_into_selectable_units():
+def test_a_long_line_without_a_break_is_split_into_selectable_units() -> None:
     from rag_engine.generation.batched_evidence import READING_UNIT_MAX_CHARS, reading_units
 
     text = "あ" * (READING_UNIT_MAX_CHARS * 2 + 10)
@@ -341,7 +350,7 @@ def test_a_long_line_without_a_break_is_split_into_selectable_units():
     assert "".join(text[start:end] for start, end in units) == text
 
 
-def test_rejected_unit_selection_keeps_its_batch_input_and_other_readings_reach_generation():
+def test_rejected_unit_selection_keeps_its_batch_input_and_other_readings_reach_generation() -> None:
     """#4090: 1 件の範囲の不合格で組全体を退避にせず、原文を根拠に最終生成へ進む。不合格の answer は渡さない。"""
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation import answering
@@ -486,7 +495,7 @@ def test_one_unreadable_batch_keeps_its_inputs_and_the_other_batches_are_used(un
     assert diagnostic["excluded_span_count"] == 0
 
 
-def test_a_failure_outside_the_output_contract_still_stops_the_reading():
+def test_a_failure_outside_the_output_contract_still_stops_the_reading() -> None:
     """#4229: 出力の不合格ではない失敗（実装の例外など）は、組の原文を残さずに送出する。"""
 
     def read(system, prompt, schema):
@@ -496,7 +505,7 @@ def test_a_failure_outside_the_output_contract_still_stops_the_reading():
         prepare([span(0, "合成の本文。" * 1000)], read)
 
 
-def test_unreadable_batch_does_not_fall_back_the_whole_answer():
+def test_unreadable_batch_does_not_fall_back_the_whole_answer() -> None:
     """#4229: 1 つの組の暴走で、問の全体を原文の提示へ退避させない。"""
     records = [_record(0, UNREADABLE + FILLER[:2500], score=0.9), _record(1, "合成の読める本文。" + FILLER[:6000], score=0.5)]
 
@@ -524,7 +533,7 @@ def test_batch_failure_summary_keeps_the_last_reason_and_shared_fields() -> None
     assert batch_failure_summary(with_attempt, invalid)["category"] == "schema_field"
 
 
-def test_batch_local_ids_preserve_original_sources_and_coordinates():
+def test_batch_local_ids_preserve_original_sources_and_coordinates() -> None:
     original = {**span(0, "固有の条件。\n" + "補足。" * 2000), "evidence_id": "E" + "0123456789abcdef" * 4, "start": 700}
     original["end"] = original["start"] + len(original["text"])
 
@@ -583,7 +592,7 @@ def _synthesize(records, read_findings, *, budget=12000):
     return result, generated, calls
 
 
-def _record(index, text, score=None):
+def _record(index: int, text: str, score: float | None = None) -> AnswerRecord:
     from rag_engine.generation import answering
 
     return answering.AnswerRecord(
@@ -642,7 +651,7 @@ def test_principle_and_exception_reach_the_final_generation(layout, findings):
     assert "省略" not in result.answer_text
 
 
-def test_over_limit_answer_cites_only_units_of_the_final_input():
+def test_over_limit_answer_cites_only_units_of_the_final_input() -> None:
     """#5098: 上限を超えると組ごとに読み、最終生成は 1 回。回答候補は根拠の後に添え、引用の確認は最終生成の入力の単位だけに掛かる。"""
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation import answering
@@ -681,7 +690,7 @@ def test_over_limit_answer_cites_only_units_of_the_final_input():
     assert "generation_failure" not in result.generation_trace
 
 
-def test_higher_rerank_score_is_filled_first_and_the_budget_is_kept():
+def test_higher_rerank_score_is_filled_first_and_the_budget_is_kept() -> None:
     """#4113: 足す順は原質問の rerank の点数の順。入力の予算を超えない。"""
     records = [_record(index, f"合成の記載{index}です。" + "補足本文。" * 300, score=index / 10) for index in range(8)]
 
@@ -695,7 +704,7 @@ def test_higher_rerank_score_is_filled_first_and_the_budget_is_kept():
     assert "合成の記載0です。" not in generated[0]
 
 
-def test_an_oversized_source_is_skipped_and_the_next_rank_is_filled():
+def test_an_oversized_source_is_skipped_and_the_next_rank_is_filled() -> None:
     records = [_record(0, "大きな記載。" + "補足本文。" * 3000, score=0.9), _record(1, "小さな記載です。" + "補足。" * 100, score=0.5)]
     records += [_record(index, f"合成の記載{index}。" + "補足本文。" * 900, score=0.1) for index in range(2, 6)]
 
@@ -706,10 +715,12 @@ def test_an_oversized_source_is_skipped_and_the_next_rank_is_filled():
     assert len(generated) == 1
 
 
-def test_filled_source_keeps_the_reading_answer_and_does_not_duplicate_the_excerpt():
+def test_filled_source_keeps_the_reading_answer_and_does_not_duplicate_the_excerpt() -> None:
     selected, prompt, diagnostic = prepare(
         [span(index, f"合成の条件{index}。\n" + "補足本文。" * 200) for index in range(5)],
-        lambda system, payload, schema: schema(findings=[finding(json.loads(payload)["evidence"][0], answer="合成の条件です。")]),
+        lambda system, payload, schema: schema.model_validate(
+            {"findings": [finding(json.loads(payload)["evidence"][0], answer="合成の条件です。")]}
+        ),
     )
     assert "合成の条件です。" in prompt
     assert diagnostic["reduction"]["program_added"]["count"] >= 1
@@ -717,7 +728,7 @@ def test_filled_source_keeps_the_reading_answer_and_does_not_duplicate_the_excer
     assert any(value.get("batch_answer") == "合成の条件です。" and value["text"].startswith("合成の条件") for value in selected)
 
 
-def test_truly_missing_evidence_stays_a_gap():
+def test_truly_missing_evidence_stays_a_gap() -> None:
     """#4113: 原文を足しても、根拠が無ければ生成は不足のまま（条件を推測しない）。"""
     records = [_record(index, UNRELATED + FILLER, score=0.5) for index in range(3)]
 
@@ -727,7 +738,7 @@ def test_truly_missing_evidence_stays_a_gap():
     assert all(item["kind"] != "rule" for item in result.envelope["items"])
 
 
-def test_short_input_is_not_filled_and_has_no_reduction_record():
+def test_short_input_is_not_filled_and_has_no_reduction_record() -> None:
     """#4113: 分割読取をしない普通の回答の入力・呼び出しは変えない。"""
     inputs = [span(0, "条件Aです。")]
     selected, prompt, diagnostic = prepare(inputs, lambda *args: pytest.fail("短い入力に読取を追加しない"))
@@ -751,12 +762,12 @@ def test_verified_candidate_keeps_only_sentences_whose_terms_are_in_the_source(a
     assert verified_candidate(answer, "条件Aは30日です。") == expected
 
 
-def test_candidate_sentence_missing_from_the_source_does_not_reach_the_final_input():
+def test_candidate_sentence_missing_from_the_source_does_not_reach_the_final_input() -> None:
     """#4234: 選んだ原文に無い例外の文を最終生成の入力へ渡さない。原文に有る文と原文の範囲は残す。"""
     selected, prompt, _ = prepare(
         [span(index, f"合成の条件{index}。\n" + "補足本文。" * 200) for index in range(5)],
-        lambda system, payload, schema: schema(
-            findings=[finding(json.loads(payload)["evidence"][0], answer="合成の条件です。ただし特例は除外する。")]
+        lambda system, payload, schema: schema.model_validate(
+            {"findings": [finding(json.loads(payload)["evidence"][0], answer="合成の条件です。ただし特例は除外する。")]}
         ),
     )
     assert "合成の条件です。" in prompt
@@ -890,7 +901,7 @@ def _passes_of(inputs, read):
     return seen
 
 
-def test_reading_answer_rule_is_sent_once_from_the_schema():
+def test_reading_answer_rule_is_sent_once_from_the_schema() -> None:
     """読取の回答候補の書き方は項目の説明にだけ置き、読取の指示に重ねない（#5250）。"""
     from openai.lib._parsing._responses import type_to_text_format_param
     from pr_backend_core.response_schema import with_schema_field_guide
@@ -1020,7 +1031,7 @@ def _batch_reader(calls, *, hold=None):
     return read
 
 
-def test_parallel_reading_fills_free_slots_and_merges_in_batch_order():
+def test_parallel_reading_fills_free_slots_and_merges_in_batch_order() -> None:
     """同じ段の組を並行に読み、空いた枠から次の組を始め、統合・記録・ContextVar は順次と同じにする（#4997）。"""
     import contextvars
     import threading
@@ -1049,7 +1060,7 @@ def test_parallel_reading_fills_free_slots_and_merges_in_batch_order():
     assert [batch["index"] for batch in actual[2]["batches"]] == list(range(1, len(sequential_calls) + 1))
 
 
-def test_parallel_reading_stops_new_batches_after_a_hard_failure():
+def test_parallel_reading_stops_new_batches_after_a_hard_failure() -> None:
     calls = []
 
     def read(system, prompt, schema):

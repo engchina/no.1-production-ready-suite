@@ -3,11 +3,11 @@
 from copy import deepcopy
 
 import pytest
-from citation_unit_support import legacy_generation_output_model
 from pydantic import ValidationError
 
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft
+from tests.citation_unit_support import legacy_generation_output_model
 
 
 def case(text: str = "項目Aは12です。"):
@@ -30,7 +30,7 @@ def case(text: str = "項目Aは12です。"):
     return raw, model, catalog, snapshot
 
 
-def test_source_only_builds_direct_items_and_summary_without_application():
+def test_source_only_builds_direct_items_and_summary_without_application() -> None:
     raw, model, catalog, snapshot = case()
     original = deepcopy(raw)
     draft = canonical_generation_draft(model.model_validate(raw), unit_catalog=catalog)
@@ -47,7 +47,7 @@ def test_source_only_builds_direct_items_and_summary_without_application():
     assert draft.summary_application_indexes == []
 
 
-def test_mixed_source_derived_gap_keep_roles_dependencies_and_summary():
+def test_mixed_source_derived_gap_keep_roles_dependencies_and_summary() -> None:
     raw, model, catalog, _ = case()
     basis = deepcopy(raw["answer_parts"][0]["answer"]["basis"])
     raw["answer_parts"].extend(
@@ -112,7 +112,7 @@ def test_answer_needing_more_than_one_copied_original_stays_derived(result):
     assert draft.summary_application_indexes == [0] and draft.summary_item_indexes == []
 
 
-def test_answer_citing_two_documents_stays_derived_even_when_one_contains_the_result():
+def test_answer_citing_two_documents_stays_derived_even_when_one_contains_the_result() -> None:
     first = EvidenceUnitSnapshot.create(
         {"label": "E1", "evidence_id": "a", "source_id": "a", "source": "a.txt", "text": "項目Aは12です。"}, [(0, 9)], "u"
     )
@@ -127,7 +127,7 @@ def test_answer_citing_two_documents_stays_derived_even_when_one_contains_the_re
     assert len(draft.applications) == 1
 
 
-def test_readback_conversion_never_accepts_unsent_ids():
+def test_readback_conversion_never_accepts_unsent_ids() -> None:
     raw, model, catalog, _ = case()
     raw = readback(["U" + "0" * 24], "12です")
     with pytest.raises(ValidationError):
@@ -160,7 +160,7 @@ def test_source_requires_nonempty_sent_unit_ids(ids):
         model.model_validate(raw)
 
 
-def test_source_preserves_long_original_and_repeated_selection_without_rewriting():
+def test_source_preserves_long_original_and_repeated_selection_without_rewriting() -> None:
     text = "条件と例外を含む原文です。" * 100
     raw, model, catalog, snapshot = case(text)
     raw["answer_parts"][0]["answer"]["basis"]["unit_ids"] *= 2
@@ -170,7 +170,7 @@ def test_source_preserves_long_original_and_repeated_selection_without_rewriting
     assert draft.items[0].citations[0]._unit_binding.unit_ids == snapshot.unit_ids
 
 
-def test_empty_catalog_keeps_only_gap():
+def test_empty_catalog_keeps_only_gap() -> None:
     model = legacy_generation_output_model("記録値を教えてください。", unit_catalog=SentUnitCatalog(()))
     raw = {
         "response_kind": "answered",

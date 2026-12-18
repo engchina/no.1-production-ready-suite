@@ -19,6 +19,7 @@ from docx.document import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
+from lxml.etree import _Element
 
 DATA_DIR = Path(__file__).parent / "data"
 SYNTHETIC_DOC = DATA_DIR / "synthetic.doc"
@@ -35,6 +36,11 @@ def list_number_id(document: Document) -> str:
     return str(document.styles["List Number"].element.pPr.numPr.numId.val)
 
 
+def append_xml(parent: _Element, child: _Element) -> None:
+    """異なる種類の OOXML 要素を組み合わせる。"""
+    parent.append(child)
+
+
 def set_numbering(paragraph: Paragraph, num_id: str, level: int) -> None:
     ppr = paragraph._p.get_or_add_pPr()
     num_pr = OxmlElement("w:numPr")
@@ -44,7 +50,7 @@ def set_numbering(paragraph: Paragraph, num_id: str, level: int) -> None:
     num.set(qn("w:val"), num_id)
     num_pr.append(ilvl)
     num_pr.append(num)
-    ppr.append(num_pr)
+    append_xml(ppr, num_pr)
 
 
 def mark_header_row(row: object) -> None:

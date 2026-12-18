@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import io
 import os
 import sys
+import time
 import types
 from pathlib import Path
 from unittest.mock import patch
@@ -41,7 +43,7 @@ def _synthetic_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         models, "_hub_url", lambda repo, filename, revision: f"https://example.invalid/{filename}"
     )
-    monkeypatch.setattr(integrity.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
 
 
 def _serve(url: str, timeout: float) -> io.BytesIO:
@@ -126,7 +128,7 @@ def test_runtime_spacy_download_is_replaced_by_clear_error(monkeypatch: pytest.M
     models.forbid_runtime_downloads()
     forbidden = tokenize._install_spacy_model
     with pytest.raises(
-        models.ModelsNotDeployedError, match="解析の要求の時にはモデルを取得しません"
+        integrity.ModelsNotDeployedError, match="解析の要求の時にはモデルを取得しません"
     ):
         forbidden()
     # 2 回目は置き直さない。
@@ -150,10 +152,10 @@ def test_health_requires_deployed_models(
 
     def version(name: str) -> str:
         if installed is None:
-            raise models.importlib.metadata.PackageNotFoundError(name)
+            raise importlib.metadata.PackageNotFoundError(name)
         return installed
 
-    monkeypatch.setattr(models.importlib.metadata, "version", version)
+    monkeypatch.setattr(importlib.metadata, "version", version)
     monkeypatch.setattr(models, "_hub_cache_dir", lambda: tmp_path)
     if fetched:
         with patch.object(integrity, "urlopen", side_effect=_serve):

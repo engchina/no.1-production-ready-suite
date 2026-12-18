@@ -56,7 +56,7 @@ def test_final_prompt_keeps_each_complete_path_separate_from_quote(enabled):
     )
 
 
-def test_unknown_path_is_not_invented_and_long_path_is_not_truncated():
+def test_unknown_path_is_not_invented_and_long_path_is_not_truncated() -> None:
     missing = replace(make_record(1, []), metadata={})
     known = make_record(2, ["階層" + str(i) for i in range(80)])
     spans = evidence_spans("説明", [known, missing], budget=3000)
@@ -66,7 +66,7 @@ def test_unknown_path_is_not_invented_and_long_path_is_not_truncated():
     assert evidence_spans("説明", [known], budget=100) == []
 
 
-def test_parent_excerpt_keeps_only_corresponding_child_source_context():
+def test_parent_excerpt_keeps_only_corresponding_child_source_context() -> None:
     child_a = replace(make_record(1, ["分類 A", "説明"], enabled=True), parent_chunk_id="parent")
     child_b = replace(make_record(2, ["分類 B", "説明"], enabled=False), parent_chunk_id="parent")
     parent = replace(
@@ -83,7 +83,7 @@ def test_parent_excerpt_keeps_only_corresponding_child_source_context():
         assert all(c["source_id"] != other.id for c in children)
 
 
-def test_prompt_note_omits_repeated_values_but_keeps_each_full_path():
+def test_prompt_note_omits_repeated_values_but_keeps_each_full_path() -> None:
     """モデルへ示す出典情報は、機能の見出しと同じ文書名・索引用のヘッダ・子の uid を繰り返さない（#3831）。"""
     child_a = replace(make_record(1, ["分類 A", "説明"], enabled=True), parent_chunk_id="parent")
     child_b = replace(make_record(2, ["共通分類"], enabled=True), parent_chunk_id="parent")
@@ -113,7 +113,7 @@ def test_prompt_note_omits_repeated_values_but_keeps_each_full_path():
     assert any(span.get("source_context", {}).get("children") for span in spans)
 
 
-def test_prompt_note_keeps_values_that_differ_from_the_heading():
+def test_prompt_note_keeps_values_that_differ_from_the_heading() -> None:
     from rag_engine.retrieval.source_context import prompt_source_context
 
     context = {
@@ -132,7 +132,7 @@ def test_prompt_note_keeps_values_that_differ_from_the_heading():
     assert prompt_source_context(context, document_name="other.txt")["document_name"] == "document-a.txt"
 
 
-def test_derivable_search_header_does_not_use_the_body_budget():
+def test_derivable_search_header_does_not_use_the_body_budget() -> None:
     """索引用のヘッダは描かないので、ON / OFF で根拠に入る本文が変わらない（予算は描いた補助情報を数える。#3831）。"""
     records = {
         enabled: [replace(make_record(i, ["分類" + str(i), "機能", "説明"], enabled=enabled), text="本文" * 40) for i in range(6)]
@@ -143,7 +143,7 @@ def test_derivable_search_header_does_not_use_the_body_budget():
     assert chosen[True]
 
 
-def test_budget_trace_separates_body_metadata_and_format():
+def test_budget_trace_separates_body_metadata_and_format() -> None:
     spans = _grounded_spans(
         "各項目の説明",
         AnswerContext(records=[make_record(1, ["分類 A", "説明"], enabled=True)], text=""),
@@ -159,7 +159,7 @@ def test_budget_trace_separates_body_metadata_and_format():
     assert trace["evidence_text_chars"] + trace["evidence_metadata_chars"] + trace["evidence_format_chars"] == trace["evidence_block_chars"]
 
 
-def test_html_roles_and_table_captions_reach_prompt_without_changing_citation_body():
+def test_html_roles_and_table_captions_reach_prompt_without_changing_citation_body() -> None:
     from rag_engine.retrieval.source_context import source_context
 
     footer = replace(make_record(1, ["最後の節"]), text="原文の末尾です。", metadata={"html_region_role": "footer"})
@@ -174,7 +174,7 @@ def test_html_roles_and_table_captions_reach_prompt_without_changing_citation_bo
     assert {span["text"] for span in spans} == {footer.text, table.text}
 
 
-def test_document_version_attributes_reach_the_final_prompt_without_changing_the_quote():
+def test_document_version_attributes_reach_the_final_prompt_without_changing_the_quote() -> None:
     """目録の文書の版の属性は、引用の本文を変えずに出典の補助情報として最終の入力に届く（#5044）。"""
     identity = {"source_key": "S-1", "revision_key": "R-2", "effective_date": "2026-01-01"}
     base = make_record(1, ["分類 A", "説明"])
@@ -188,7 +188,7 @@ def test_document_version_attributes_reach_the_final_prompt_without_changing_the
     assert "R-2" in prompt
 
 
-def test_wiki_relations_reach_the_final_prompt_without_changing_the_quote():
+def test_wiki_relations_reach_the_final_prompt_without_changing_the_quote() -> None:
     """Wiki の辿りで見た原文の間の関係（#5500）は、引用の本文を変えずに出典の補助情報として届き、読み方が付く。"""
     relation = {"relation": "exception", "role_of": "this", "document_name": "document-b.txt", "section_path": ["規則", "第 3 条"]}
     base = make_record(1, ["通知"])
@@ -203,7 +203,7 @@ def test_wiki_relations_reach_the_final_prompt_without_changing_the_quote():
     assert "- wiki_relations: " in prompt and '"role_of": "this"' in prompt
 
 
-def test_children_do_not_repeat_the_wiki_relations_of_their_block():
+def test_children_do_not_repeat_the_wiki_relations_of_their_block() -> None:
     from rag_engine.retrieval.source_context import prompt_source_context
 
     relation = {"relation": "exception", "role_of": "this", "document_name": "document-b.txt", "section_path": ["規則"]}
@@ -224,7 +224,7 @@ def test_children_do_not_repeat_the_wiki_relations_of_their_block():
     }
 
 
-def test_final_prompt_never_copies_unverified_location_strings():
+def test_final_prompt_never_copies_unverified_location_strings() -> None:
     record = make_record(1, ["分類"])
     record.metadata.update(
         location_label="第2条",

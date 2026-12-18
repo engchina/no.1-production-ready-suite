@@ -509,7 +509,7 @@ def _wait_before_retry(exc: Exception, retry: int, *, initial_wait_seconds: floa
 
 
 def _parse_with_retry[StructuredOutputT: BaseModel](
-    operation,
+    operation: Callable[[], StructuredOutputT],
     label: str,
     settings: Settings,
 ) -> StructuredOutputT:
@@ -625,7 +625,7 @@ def _response_wire_request(request: dict[str, Any]) -> dict[str, Any]:
     """
     from openai.lib._parsing._responses import type_to_text_format_param
 
-    text_format = dict(type_to_text_format_param(request["text_format"]))
+    text_format: dict[str, Any] = dict(type_to_text_format_param(request["text_format"]))
     messages = list(request["input"])
     system_index = next(
         (index for index, message in enumerate(messages) if message.get("role") == "system" and isinstance(message.get("content"), str)),
@@ -1908,7 +1908,7 @@ def _response_output_text(response: Any) -> str:
     )
 
 
-def _iter_response_content(response: Any):
+def _iter_response_content(response: Any) -> Iterator[Any]:
     for output in _value(response, "output", []) or []:
         yield from _value(output, "content", []) or []
 
@@ -2071,7 +2071,7 @@ def rerank_text_with_scores(
 
 
 def embed_texts(
-    texts: list[str],
+    texts: Sequence[str],
     settings: Settings,
     *,
     input_type: str = EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,

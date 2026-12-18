@@ -11,6 +11,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "test_pyramid", Path(__file__).resolve().parent.parent / "test-pyramid.py"
 )
+assert spec is not None and spec.loader is not None
 test_pyramid = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(test_pyramid)
 layer_of = test_pyramid.layer_of

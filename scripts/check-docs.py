@@ -34,6 +34,7 @@ import datetime as dt
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 SPEC_STATUS = {"draft", "review", "approved"}
@@ -108,7 +109,7 @@ def check_front_matter(path: str, text: str) -> list[str]:
         return [f"{path}: 先頭の項目（--- で囲んだ front matter）が無い（種類: {kind}）"]
     errors: list[str] = []
 
-    def need(key: str, ok, hint: str) -> None:
+    def need(key: str, ok: Callable[[str], object], hint: str) -> None:
         value = fields.get(key, "")
         if not value or not ok(value):
             errors.append(f"{path}: {key} は {hint}（今: {value or '無し'}）")

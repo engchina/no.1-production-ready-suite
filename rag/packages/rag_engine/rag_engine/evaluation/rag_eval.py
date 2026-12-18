@@ -279,6 +279,8 @@ HIT_AT_K = (1, 3, 5, 10)
 
 def _first_hit_rank(case: RagEvalCase, retrieval: RagEvalRetrieval) -> int | None:
     """期待 child / parent / ページのうち case が持つものの、検索結果での最初の順位（1 始まり）。"""
+    expected: set[str | int]
+    ranked: list[str | int]
     if case.expected_child_ids:
         expected = {_key(value) for value in case.expected_child_ids if _key(value)}
         ranked = [_key(value) for value in retrieval.child_ids]

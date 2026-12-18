@@ -1,15 +1,26 @@
 """rerank の後の工程のテストが共有する、合成の child / parent の記録。"""
 
-from rag_engine.generation import answering as a
+from typing import Any
+
+from rag_engine.generation.answer_models import AnswerRecord
 
 
-def child(name, seq, text, source, parent, score=None, run="run", question_score=None):
-    metadata = {"section_path": ["管理-(1)登録"]}
+def child(
+    name: str,
+    seq: int,
+    text: str,
+    source: str,
+    parent: str,
+    score: float | None = None,
+    run: str = "run",
+    question_score: float | None = None,
+) -> AnswerRecord:
+    metadata: dict[str, Any] = {"section_path": ["管理-(1)登録"]}
     if score is not None:
         metadata["rerank"] = {"candidate_index": seq, "rank": seq, "relevance_score": score, "min_relevance_score": 0.0, "filtered": False}
         if question_score is not None:
             metadata["rerank"]["question_relevance_score"] = question_score
-    return a.AnswerRecord(
+    return AnswerRecord(
         id=name,
         engine="docling",
         engine_label="Docling",
@@ -28,8 +39,8 @@ def child(name, seq, text, source, parent, score=None, run="run", question_score
     )
 
 
-def parent(name, seq, text, source, run="run"):
-    return a.AnswerRecord(
+def parent(name: str, seq: int, text: str, source: str, run: str = "run") -> AnswerRecord:
+    return AnswerRecord(
         id=name,
         engine="docling",
         engine_label="Docling",

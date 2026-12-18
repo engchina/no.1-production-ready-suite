@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -60,7 +60,7 @@ class RuntimeTerm:
         """検索や prompt へ反映する有効条件かどうかを返します。"""
         return self.status in RUNTIME_KNOWLEDGE_ACTIVE_STATUSES
 
-    def labels(self) -> tuple[str, ...]:
+    def labels(self) -> list[str]:
         """照合に使う代表ラベルと別名を順序付きで返します。"""
         return _ordered_unique((self.term, *self.aliases))
 
@@ -115,7 +115,7 @@ class RuntimeRule:
         """検索や prompt へ反映する有効条件かどうかを返します。"""
         return self.status in RUNTIME_KNOWLEDGE_ACTIVE_STATUSES
 
-    def labels(self) -> tuple[str, ...]:
+    def labels(self) -> list[str]:
         """照合に使う代表ラベルと別名を順序付きで返します。"""
         return _ordered_unique((self.title, *self.triggers))
 
@@ -452,19 +452,19 @@ def build_runtime_knowledge_context(
                 )
     generation_decisions = {item["id"]: item for item in applications.decisions if item["stage"] == "generation"}
     rule_decisions = []
-    for item in rule_matches.decisions:
-        application = generation_decisions.get(item["key"])
+    for decision in rule_matches.decisions:
+        application = generation_decisions.get(decision["key"])
         if application is None:
-            rule_decisions.append(item)
+            rule_decisions.append(decision)
         else:
             rule_decisions.append(
                 {
-                    **item,
-                    "matching_eligible": item["accepted"],
-                    "match_reason": item["reason"],
+                    **decision,
+                    "matching_eligible": decision["accepted"],
+                    "match_reason": decision["reason"],
                     "accepted": application["accepted"],
                     "selected": application["accepted"],
-                    "reason": item["reason"] if application["accepted"] else application["reason"],
+                    "reason": decision["reason"] if application["accepted"] else application["reason"],
                 }
             )
     return RuntimeKnowledgeContext(
@@ -726,6 +726,7 @@ def _first_text(payload: dict[str, Any], *keys: str, max_chars: int | None = MAX
 
 
 def _text_list(value: Any) -> list[str]:
+    raw: Sequence[object]
     if isinstance(value, str):
         raw = re.split(r"[,、/\n]", value)
     elif isinstance(value, Sequence):
@@ -759,7 +760,7 @@ def _dedupe_rules(rules: Sequence[RuntimeRule]) -> list[RuntimeRule]:
     return out
 
 
-def _ordered_unique(values) -> list[str]:
+def _ordered_unique(values: Iterable[object]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     for value in values:

@@ -340,11 +340,11 @@ def evidence_spans(
     quote_requests: dict[str, list[tuple[str, str]]] = {}
     quote_ranges: dict[tuple[str, str], tuple[int, int]] = {}
     for item in quote_order:
-        key = next((key for key, ids in member_keys.items() if item[0] in ids), None)
-        if key is None:
+        quote_key = next((key for key, ids in member_keys.items() if item[0] in ids), None)
+        if quote_key is None:
             continue
-        quote_requests.setdefault(key, []).append(item)
-        located_quote = find_width_folded(unique[key].text, item[1])
+        quote_requests.setdefault(quote_key, []).append(item)
+        located_quote = find_width_folded(unique[quote_key].text, item[1])
         if located_quote is not None:
             quote_ranges[item] = located_quote
     from rag_engine.retrieval.metadata_context import answer_metadata_context, document_context_key
@@ -888,7 +888,7 @@ def _local_child_path(child: Any, preceding: str) -> tuple[str, ...]:
 
     path = tuple((getattr(child, "metadata", {}) or {}).get("section_path", []))
 
-    def compact(value):
+    def compact(value: str) -> str:
         return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
 
     selected = None

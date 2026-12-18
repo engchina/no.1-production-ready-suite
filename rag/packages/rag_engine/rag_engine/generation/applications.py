@@ -81,7 +81,7 @@ def check_applications(applications: Sequence[GroundedApplication], items_by_ind
 
 def render_lines(
     checked: Sequence[CheckedApplication],
-    citation: Callable[[dict], str],
+    citation: Callable[[dict[str, Any]], str],
     cite: Callable[[Sequence[Any]], None],
 ) -> list[str]:
     """公開する当てはめの本文の行。指した規則の出典行を、本文の出典行と同じ形で続ける。
@@ -115,7 +115,7 @@ def render_lines(
 
 def table_block_lines(
     entry: CheckedApplication,
-    citation: Callable[[dict], str],
+    citation: Callable[[dict[str, Any]], str],
     cite: Callable[[Sequence[Any]], None],
     numbers: dict[str, int] | None = None,
 ) -> list[str]:

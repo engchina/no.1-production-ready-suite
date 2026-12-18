@@ -2,11 +2,10 @@
 
 import unittest
 
-from citation_unit_support import canonical_fixture
-from test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
-
 from rag_engine.generation.applications import APPLICATIONS_SECTION_TITLE
 from rag_engine.models.llm import GroundedDraft
+from tests.citation_unit_support import canonical_fixture
+from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
 
 RULE_TEXT = "延滞料の計算\n延滞料は、延滞日数に100円を掛けた額とする。"
 QUESTION = "返却が遅れ、延滞日数が12日になりました。延滞料はいくらですか。"
@@ -41,13 +40,13 @@ def answer(applications, *, rule_review=("supported", "matched"), application_re
 
 
 class ApplicationTest(unittest.TestCase):
-    def test_application_with_internal_labels_is_not_published(self):
+    def test_application_with_internal_labels_is_not_published(self) -> None:
         """「規則0」「E12」のような内部の番号を利用者向けの文に書いた当てはめは公開しない（#2165）。"""
         result = answer([application(reasoning="規則0により12日×100円＝1200円")])
         self.assertNotIn(APPLICATIONS_SECTION_TITLE, result.answer_text)
         self.assertTrue(any("内部の番号" in reason for reason in result.generation_trace["applications"][0]["reasons"]))
 
-    def test_application_pointing_to_a_missing_item_is_not_published(self):
+    def test_application_pointing_to_a_missing_item_is_not_published(self) -> None:
         result = answer([application(indexes=(3,))])
         self.assertNotIn(APPLICATIONS_SECTION_TITLE, result.answer_text)
         self.assertIn("items[3] は引用のある規則ではない", result.generation_trace["applications"][0]["reasons"])

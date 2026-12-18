@@ -19,6 +19,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -31,10 +32,10 @@ class TestOutcome:
     attempts: int
 
 
-def iter_outcomes(report: dict) -> Iterator[TestOutcome]:
+def iter_outcomes(report: dict[str, Any]) -> Iterator[TestOutcome]:
     """report の suite の木をたどる。最上位の suite は spec のファイル、その下は describe。"""
 
-    def walk(suite: dict, describes: list[str]) -> Iterator[TestOutcome]:
+    def walk(suite: dict[str, Any], describes: list[str]) -> Iterator[TestOutcome]:
         for spec in suite.get("specs", []):
             for test in spec.get("tests", []):
                 yield TestOutcome(
@@ -52,7 +53,7 @@ def iter_outcomes(report: dict) -> Iterator[TestOutcome]:
         yield from walk(suite, [])
 
 
-def render(report: dict, title: str) -> str:
+def render(report: dict[str, Any], title: str) -> str:
     outcomes = list(iter_outcomes(report))
     flaky = [o for o in outcomes if o.status == "flaky"]
     failed = [o for o in outcomes if o.status == "unexpected"]

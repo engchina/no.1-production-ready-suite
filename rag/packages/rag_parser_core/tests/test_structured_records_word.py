@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 import pytest
 
@@ -20,6 +22,7 @@ from rag_parser_core.structured_records import (
     RowLine,
     SectionLine,
     SourceConversion,
+    StructuredRecordLine,
     StructuredRecordsDocument,
     StructuredRecordsError,
     WordListItem,
@@ -70,12 +73,14 @@ def _document(source_type: str = "docx") -> DocumentLine:
     )
 
 
-def _word_lines(source_type: str = "docx") -> list[DocumentLine | SectionLine | PassageLine]:
+def _word_lines(
+    source_type: Literal["doc", "docx"] = "docx",
+) -> list[DocumentLine | SectionLine | PassageLine]:
     return [
         _document(source_type),
         SectionLine(
             record_id="s0001",
-            source_type=source_type,  # type: ignore[arg-type]
+            source_type=source_type,
             heading="1 概要",
             level=1,
             heading_path=["1 概要"],
@@ -83,7 +88,7 @@ def _word_lines(source_type: str = "docx") -> list[DocumentLine | SectionLine | 
         ),
         PassageLine(
             record_id="p0001",
-            source_type=source_type,  # type: ignore[arg-type]
+            source_type=source_type,
             parent_id="s0001",
             section_path=["1 概要"],
             location=WordLocation(
@@ -111,7 +116,7 @@ def _word_lines(source_type: str = "docx") -> list[DocumentLine | SectionLine | 
         ),
         SectionLine(
             record_id="s0002",
-            source_type=source_type,  # type: ignore[arg-type]
+            source_type=source_type,
             parent_id="s0001",
             heading="1.1 詳細",
             level=2,
@@ -120,7 +125,7 @@ def _word_lines(source_type: str = "docx") -> list[DocumentLine | SectionLine | 
         ),
         PassageLine(
             record_id="p0002",
-            source_type=source_type,  # type: ignore[arg-type]
+            source_type=source_type,
             parent_id="s0002",
             section_path=["1 概要", "1.1 詳細"],
             location=_location(6),
@@ -131,7 +136,7 @@ def _word_lines(source_type: str = "docx") -> list[DocumentLine | SectionLine | 
         ),
         PassageLine(
             record_id="p0003",
-            source_type=source_type,  # type: ignore[arg-type]
+            source_type=source_type,
             parent_id="s0002",
             section_path=["1 概要", "1.1 詳細"],
             location=_location(7),
@@ -147,12 +152,14 @@ def _word_lines(source_type: str = "docx") -> list[DocumentLine | SectionLine | 
     ]
 
 
-def _parse(lines: list[object]) -> StructuredRecordsDocument | StructuredRecordsError:
-    return parse_structured_records(dump_structured_records(lines))  # type: ignore[arg-type]
+def _parse(
+    lines: Sequence[StructuredRecordLine],
+) -> StructuredRecordsDocument | StructuredRecordsError:
+    return parse_structured_records(dump_structured_records(lines))
 
 
-def _raw(lines: list[object]) -> list[dict[str, object]]:
-    return [json.loads(line) for line in dump_structured_records(lines).decode().splitlines()]  # type: ignore[arg-type]
+def _raw(lines: Sequence[StructuredRecordLine]) -> list[dict[str, object]]:
+    return [json.loads(line) for line in dump_structured_records(lines).decode().splitlines()]
 
 
 def _dump_raw(payloads: list[dict[str, object]]) -> bytes:
@@ -194,17 +201,19 @@ def test_passage_text_renders_heading_table_and_list() -> None:
         (lambda rows: rows[3].update(parent_id="s9999"), "parent_not_found"),
         (lambda rows: rows[2].update(parent_id="s0002"), "parent_not_found"),
         (
-            lambda rows: rows[2]["location"].update(body_start=9, body_end=2),  # type: ignore[union-attr]
+            lambda rows: rows[2]["location"].update(body_start=9, body_end=2),
             "invalid_location",
         ),
-        (lambda rows: rows[4]["part"].update(index=3), "invalid_part"),  # type: ignore[union-attr]
+        (lambda rows: rows[4]["part"].update(index=3), "invalid_part"),
         (lambda rows: rows[2].update(page_number=1), "invalid_record"),
         (lambda rows: rows[2].update(source_type="docx"), "source_type_mismatch"),
     ],
 )
-def test_invalid_word_lines_are_rejected(mutate: object, code: str) -> None:
+def test_invalid_word_lines_are_rejected(
+    mutate: Callable[[list[dict[str, object]]], None], code: str
+) -> None:
     rows = _raw(_word_lines("doc"))
-    mutate(rows)  # type: ignore[operator]
+    mutate(rows)
     result = parse_structured_records(_dump_raw(rows))
     assert isinstance(result, StructuredRecordsError)
     assert result.code == code
@@ -304,7 +313,7 @@ def _table_passage(record_id: str, tables: list[WordTable]) -> PassageLine:
             body_end=10 + len(tables),
             table_indices=[table.table_index for table in tables],
         ),
-        blocks=tables,
+        blocks=[*tables],
     )
 
 
@@ -322,12 +331,12 @@ def test_word_table_part_and_multiple_tables_rows() -> None:
     other = WordTable(
         body_index=11, table_index=4, header_rows=0, rows=[["x", "y"]], row_start=1, row_end=1
     )
-    lines: list[object] = [
+    lines: Sequence[StructuredRecordLine] = [
         *_word_lines()[:2],
         _table_passage("p0101", [part]),
         _table_passage("p0102", [part.model_copy(update={"body_index": 12}), other]),
     ]
-    data = dump_structured_records(lines)  # type: ignore[arg-type]
+    data = dump_structured_records(lines)
     result = run_external_adapter(BACKEND, data, None, "")
     assert result.extraction is not None
     single, multiple = result.extraction.elements

@@ -77,7 +77,7 @@ def test_missing_original_score_is_not_replaced_by_supplement_score(monkeypatch)
     assert exported[0]["question_score_explicit"] is True
 
 
-def test_missing_original_score_remains_unscored_in_consumers():
+def test_missing_original_score_remains_unscored_in_consumers() -> None:
     from rag_engine.retrieval.rerank_scores import question_rerank_score, rerank_score
 
     record = child("a", 1, "合成本文", "合成.txt", "p")

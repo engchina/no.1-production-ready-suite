@@ -1,8 +1,7 @@
 """業務名に一致しない候補も正常な検索結果として残す。"""
 
-from test_named_screen_first import record
-
 from rag_engine.generation import answering
+from tests.test_named_screen_first import record
 
 
 def test_other_business_is_not_excluded(monkeypatch):

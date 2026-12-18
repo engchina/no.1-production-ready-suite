@@ -12,7 +12,7 @@ from rag_engine.parsing.parse_inputs import file_sha256, load_parse_inputs, save
 
 
 class ParseInputRestoreTests(unittest.TestCase):
-    def test_loads_all_engines_in_registry_order_and_rescales_bbox(self):
+    def test_loads_all_engines_in_registry_order_and_rescales_bbox(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -38,7 +38,7 @@ class ParseInputRestoreTests(unittest.TestCase):
             self.assertEqual(docling_record.bbox, [20.0, 10.0, 60.0, 20.0])
             self.assertEqual((docling_record.page_width, docling_record.page_height), (200, 100))
 
-    def test_restores_saved_classification_metadata(self):
+    def test_restores_saved_classification_metadata(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -64,7 +64,7 @@ class ParseInputRestoreTests(unittest.TestCase):
             self.assertEqual(restored.inputs[0].classification["middle_category"], "操作説明書")
             self.assertEqual(restored.inputs[0].classification["small_category"], "倉庫連携")
 
-    def test_restores_saved_docling_vision_option(self):
+    def test_restores_saved_docling_vision_option(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -89,7 +89,7 @@ class ParseInputRestoreTests(unittest.TestCase):
 
             self.assertTrue(restored.inputs[0].use_docling_vision)
 
-    def test_content_mismatch_skips_cached_engine_with_warning(self):
+    def test_content_mismatch_skips_cached_engine_with_warning(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -111,7 +111,7 @@ class ParseInputRestoreTests(unittest.TestCase):
             self.assertEqual(len(restored.warnings), 1)
             self.assertIn("内容と一致しません", restored.warnings[0])
 
-    def test_bad_engine_file_does_not_block_other_engine(self):
+    def test_bad_engine_file_does_not_block_other_engine(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -134,7 +134,7 @@ class ParseInputRestoreTests(unittest.TestCase):
             self.assertEqual(len(restored.warnings), 1)
             self.assertIn("docling", restored.warnings[0])
 
-    def test_rejects_invalid_schema_engine_page_and_coordinates(self):
+    def test_rejects_invalid_schema_engine_page_and_coordinates(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"
@@ -165,7 +165,7 @@ class ParseInputRestoreTests(unittest.TestCase):
                     self.assertEqual(restored.inputs, [])
                     self.assertEqual(len(restored.warnings), 1)
 
-    def test_page_count_mismatch_is_not_restored(self):
+    def test_page_count_mismatch_is_not_restored(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "manual.pdf"

@@ -145,7 +145,8 @@ def table_row_groups(
     heading_text: str = "",
 ) -> list[dict[str, Any]]:
     """大きな table を検索 context 向けの行 group に分割します。"""
-    rows = structure.get("rows") if isinstance(structure.get("rows"), list) else []
+    rows_value = structure.get("rows")
+    rows = rows_value if isinstance(rows_value, list) else []
     if not rows:
         return []
     header_row_count = max(0, int(structure.get("header_row_count") or 0))
@@ -287,7 +288,8 @@ def _position_cells(raw_rows: Sequence[Sequence[dict[str, Any]]]) -> list[dict[s
 def _header_row_count(rows: Sequence[dict[str, Any]]) -> int:
     count = 0
     for row in rows:
-        cells = row.get("cells") if isinstance(row.get("cells"), list) else []
+        cells_value = row.get("cells")
+        cells = cells_value if isinstance(cells_value, list) else []
         # 本文行の行見出し（th）だけで、行全体を列見出しとして扱わないようにします。
         if not any(cell.get("is_header") for cell in cells) or not all(cell.get("is_header") or not cell.get("text") for cell in cells):
             break

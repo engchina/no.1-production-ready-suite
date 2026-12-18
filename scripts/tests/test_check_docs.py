@@ -14,6 +14,7 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location(
     "check_docs", Path(__file__).resolve().parent.parent / "check-docs.py"
 )
+assert spec is not None and spec.loader is not None
 check_docs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_docs)
 
@@ -32,7 +33,8 @@ class CheckDocsTest(unittest.TestCase):
             for path, text in files.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(text, encoding="utf-8")
-            return check_docs.analyze(root, sorted(files), TODAY)
+            result: tuple[list[str], list[str]] = check_docs.analyze(root, sorted(files), TODAY)
+            return result
 
     def base(self, **extra: str) -> dict[str, str]:
         return {"AGENTS.md": INDEX, "rag/docs/a.md": SPEC.format(updated="2026-11-01"), **extra}

@@ -25,14 +25,14 @@ class DomainKeywordImpactTests(unittest.TestCase):
     def settings(self, **kwargs):
         return replace(get_settings(), hybrid_search_backend="oracle_separate_sql", **kwargs)
 
-    def test_registered_keywords_are_never_added_by_partial_match(self):
+    def test_registered_keywords_are_never_added_by_partial_match(self) -> None:
         # 質問の語と部分的に重なるだけの登録キーワードは検索文に加えない。この機能と設定は廃止した (#557)。
         info = build_question_text_search_info("登録語の前半", self.settings(domain_keywords_override=("登録語の前半と後半",)))
         self.assertNotIn("登録語の前半と後半", str(info.tokenization_traces))
         settings = get_settings(environ={"DOMAIN_KEYWORD_EXPANSION_ENABLED": "true"}, dotenv_path=None)
         self.assertFalse(hasattr(settings, "domain_keyword_expansion_enabled"))
 
-    def test_matched_keywords_report_retained_and_truncated(self):
+    def test_matched_keywords_report_retained_and_truncated(self) -> None:
         result = tokenize_text_search_query_with_trace(
             "契約区分 出庫伝票",
             domain_keywords=["契約区分", "出庫伝票", "未出現"],
@@ -43,13 +43,13 @@ class DomainKeywordImpactTests(unittest.TestCase):
         self.assertEqual(result.selected_domain_keywords, ("出庫伝票",))
         self.assertEqual(result.truncated_domain_keywords, ("契約区分",))
 
-    def test_empty_override_never_reads_live_dictionary(self):
+    def test_empty_override_never_reads_live_dictionary(self) -> None:
         with patch("rag_engine.generation.answering.load_domain_keywords", side_effect=AssertionError("live read")):
             info = build_question_text_search_info("出庫伝票", self.settings(domain_keywords_override=()))
         self.assertFalse(info.error)
         self.assertEqual(info.tokenization_traces[0]["matched_domain_keywords"], [])
 
-    def test_query_trace_records_actual_expression_and_protected_omissions(self):
+    def test_query_trace_records_actual_expression_and_protected_omissions(self) -> None:
         question = " ".join(f"ID-{index:03}" for index in range(30))
         info = build_question_text_search_info(question, self.settings(domain_keywords_override=()))
         trace = info.tokenization_traces[0]
@@ -59,7 +59,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
         self.assertEqual(trace["tokens"], list(info.tokens))
         self.assertLessEqual(len(info.tokens), 24)
 
-    def test_text_search_limits_come_from_settings_and_keywords_weigh_one(self):
+    def test_text_search_limits_come_from_settings_and_keywords_weigh_one(self) -> None:
         # 語と式の文字数の上限は設定の値を使う。ドメインキーワードと用語集の語は優先して残し、重みは 1（#5157）。
         question = "合成登録語の値と合成用語甲の値を比べる手順の概要と前提条件"
         settings = self.settings(
@@ -81,7 +81,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
         self.assertLessEqual(len(short.oracle_text_query), 100)
         self.assertTrue(short.tokenization_traces[0]["character_limit_tokens"])
 
-    def test_metrics_use_actual_anchor_rank_and_ignore_neighbors(self):
+    def test_metrics_use_actual_anchor_rank_and_ignore_neighbors(self) -> None:
         children = [
             SimpleNamespace(role="retrieved_anchor", retrieval_rank=3, record=SimpleNamespace(chunk_id="hit")),
             SimpleNamespace(role="neighbor", retrieval_rank=None, record=SimpleNamespace(chunk_id="neighbor")),
@@ -95,7 +95,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
         self.assertEqual(score_context(case, context, 2)["recall_at_k"], 0)
         self.assertIsNone(score_context(RagEvalCase("x", "q"), context, 3)["recall_at_k"])
 
-    def test_unjudged_is_not_zero_and_regressions_are_reported(self):
+    def test_unjudged_is_not_zero_and_regressions_are_reported(self) -> None:
         results = [
             {
                 "case_id": "x",
@@ -140,7 +140,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
             self.assertEqual((root / "domain_keywords.json").read_bytes(), before)
             self.assertIsNone(report["summary"]["answer_correct"]["with_keywords"])
 
-    def test_pinned_context_never_resolves_latest(self):
+    def test_pinned_context_never_resolves_latest(self) -> None:
         from rag_engine.adapters.oracle.store import AdbHybridSearchUnavailable
 
         with (
@@ -152,7 +152,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
         direct.assert_called_once()
 
 
-def test_native_text_input_does_not_tokenize_or_read_registered_dictionary():
+def test_native_text_input_does_not_tokenize_or_read_registered_dictionary() -> None:
     settings = replace(get_settings(), hybrid_search_backend="oracle_hybrid_index")
     with (
         patch("rag_engine.generation.answering.tokenizer_fingerprint", side_effect=AssertionError("Sudachi呼出し禁止")),
@@ -166,7 +166,7 @@ def test_native_text_input_does_not_tokenize_or_read_registered_dictionary():
     assert [row["native_search_text"] for row in info.tokenization_traces] == ["合成の原質問", "合成の追加文"]
 
 
-def test_native_mode_never_falls_through_to_independent_legacy_schema():
+def test_native_mode_never_falls_through_to_independent_legacy_schema() -> None:
     import pytest
 
     from rag_engine.adapters.oracle.native_hybrid import NativeHybridUnavailable
@@ -180,7 +180,7 @@ def test_native_mode_never_falls_through_to_independent_legacy_schema():
         search_adb_hybrid_chunks(retrieval_queries=["合成の原質問"], settings=settings)
 
 
-def test_search_backend_names_describe_execution_path():
+def test_search_backend_names_describe_execution_path() -> None:
     import pytest
 
     for backend in ("oracle_hybrid_index", "oracle_separate_sql"):

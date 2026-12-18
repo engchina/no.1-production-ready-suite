@@ -172,7 +172,7 @@ def _expand(stub: Sections, context: AnswerContext) -> AnswerContext:
     return expanded
 
 
-def test_fill_mode_prefers_section_then_parent_then_neighbors():
+def test_fill_mode_prefers_section_then_parent_then_neighbors() -> None:
     assert context_fill_mode(sectioned=True, parent_child=True) == FILL_SECTION
     assert context_fill_mode(sectioned=True, parent_child=False) == FILL_SECTION
     assert context_fill_mode(sectioned=False, parent_child=True) == FILL_PARENT
@@ -188,7 +188,7 @@ def _three_documents() -> tuple[dict[str, StoredChunk], list[Any], list[Any]]:
     return chunks, [records["A2"], records["B2"], records["C2"]], list(records.values())
 
 
-def test_each_anchor_gets_exactly_one_fill_mode():
+def test_each_anchor_gets_exactly_one_fill_mode() -> None:
     chunks, ranked, active = _three_documents()
     context, step, calls = _build(Sections(chunks), ranked, active)
     assert step.inputs["起点ごとの補い方"] == {"A2": FILL_SECTION, "B2": FILL_PARENT, "C2": FILL_NEIGHBORS}
@@ -197,7 +197,7 @@ def test_each_anchor_gets_exactly_one_fill_mode():
     assert _ids(context) == ["A2", "PB", "C1", "C2", "C3"]
 
 
-def test_without_section_fill_every_flat_anchor_reads_neighbors():
+def test_without_section_fill_every_flat_anchor_reads_neighbors() -> None:
     chunks, ranked, active = _three_documents()
     context, step, calls = _build(Sections(chunks), ranked, active, section_fill=False)
     assert step.inputs["起点ごとの補い方"] == {"A2": FILL_NEIGHBORS, "B2": FILL_PARENT, "C2": FILL_NEIGHBORS}
@@ -205,14 +205,14 @@ def test_without_section_fill_every_flat_anchor_reads_neighbors():
     assert _ids(context) == ["A1", "A2", "A3", "PB", "C1", "C2", "C3"]
 
 
-def test_neighbor_count_reads_n_chunks_on_each_side():
+def test_neighbor_count_reads_n_chunks_on_each_side() -> None:
     chunks = _flat("C", 7)
     records = [_stored_chunk_answer_record(chunk) for chunk in chunks.values()]
     context, _step, _calls = _build(Sections(chunks, document="none"), [records[3]], records, neighbors=2)
     assert _ids(context) == ["C2", "C3", "C4", "C5", "C6"]
 
 
-def test_section_fill_places_the_section_next_to_its_anchor_in_rerank_order():
+def test_section_fill_places_the_section_next_to_its_anchor_in_rerank_order() -> None:
     chunks, ranked, active = _three_documents()
     stub = Sections(chunks)
     context, _step, _calls = _build(stub, ranked, active)
@@ -225,7 +225,7 @@ def test_section_fill_places_the_section_next_to_its_anchor_in_rerank_order():
     assert roles["A1"] == roles["A3"] == sections.SECTION_CONTEXT_ROLE
 
 
-def test_expansion_inside_an_anchor_section_is_only_marked():
+def test_expansion_inside_an_anchor_section_is_only_marked() -> None:
     chunks = {**_flat("A", 6), **_flat("C", 3)}
     records = {uid: _stored_chunk_answer_record(chunk) for uid, chunk in chunks.items()}
     expansion = replace(records["A5"], metadata={**records["A5"].metadata, ENTITY_EXPANSION_KEY: {"hop": 1}})
@@ -255,7 +255,7 @@ def _fill(record, role="neighbor_context", reason="adjacent_child"):
     return ContextChildEvidence(record=record, role=role, reason=reason)
 
 
-def test_contained_anchor_merges_into_the_section_parent_at_the_anchor_position():
+def test_contained_anchor_merges_into_the_section_parent_at_the_anchor_position() -> None:
     x = _record("x", 1, "D", strategy="small_to_big", parent="P")
     z = _record("z", 2, "D", strategy="small_to_big", parent="P")
     y = _record("y", 1, "E")
@@ -281,7 +281,7 @@ def test_contained_anchor_merges_into_the_section_parent_at_the_anchor_position(
     assert merged[0].reason == "parent_unavailable_child_fallback"
 
 
-def test_largely_overlapping_evidence_is_merged():
+def test_largely_overlapping_evidence_is_merged() -> None:
     a, b, c = (_record(name, seq, "D", strategy="small_to_big", parent="P") for seq, name in enumerate("abc", 1))
     p = _record("P", 1, "D", strategy="small_to_big", level="parent")
     q = _record("Q", 2, "D", strategy="small_to_big", level="parent")
@@ -294,7 +294,7 @@ def test_largely_overlapping_evidence_is_merged():
     assert {child.record.chunk_uid: child.role for child in merged[0].children}["b"] == "retrieved_anchor"
 
 
-def test_fill_joins_the_nearest_anchor_block_and_adjacent_anchors_form_one_block():
+def test_fill_joins_the_nearest_anchor_block_and_adjacent_anchors_form_one_block() -> None:
     d = {seq: _record(f"d{seq}", seq, "D") for seq in (1, 2, 8, 10, 11)}
     other = _record("e1", 1, "E")
     tree = (
@@ -310,14 +310,14 @@ def test_fill_joins_the_nearest_anchor_block_and_adjacent_anchors_form_one_block
     assert [item.record.chunk_uid for item in merged] == ["d8", "d10", "d11", "e1", "d1", "d2"]
 
 
-def test_fill_without_an_anchor_in_the_document_keeps_its_position():
+def test_fill_without_an_anchor_in_the_document_keeps_its_position() -> None:
     a = _record("a1", 1, "D")
     lone = _record("f5", 5, "F")
     merged = consolidate_evidence_tree((_group(lone, _fill(lone), reason="adjacent_child"), _group(a, _anchor(a, 1))))
     assert [item.record.chunk_uid for item in merged] == ["f5", "a1"]
 
 
-def test_supplement_is_merged_after_expansions_with_the_same_rule():
+def test_supplement_is_merged_after_expansions_with_the_same_rule() -> None:
     """補いの検索の根拠（#5173）は検索拡張の後に同じ規則で合わせ、主の検索の起点を外さない。"""
     chunks = {**_flat("C", 3), **_flat("D", 4), **_flat("E", 2)}
     records = {uid: _stored_chunk_answer_record(chunk) for uid, chunk in chunks.items()}
@@ -353,7 +353,7 @@ def _unread_state(stub: Sections, read: bool) -> dict[str, Any]:
     return {"reader": reader, "outlines": {}, "result": sections.SectionExpansionResult(context=AnswerContext(records=[], text=""))}
 
 
-def test_anchor_whose_section_was_not_read_falls_back_to_neighbors():
+def test_anchor_whose_section_was_not_read_falls_back_to_neighbors() -> None:
     """章節で補う起点の所有の章節を読めなかったときは、前後 N 件で補う（#5173）。"""
     chunks, ranked, active = _three_documents()
     stub = Sections(chunks)
@@ -370,7 +370,7 @@ def test_anchor_whose_section_was_not_read_falls_back_to_neighbors():
     assert state["result"].trace["unread_section_fallback"] == {"anchor_ids": ["A2"], "neighbor_chunk_ids": ["A1", "A3"]}
 
 
-def test_anchor_whose_section_was_read_is_not_filled_again():
+def test_anchor_whose_section_was_read_is_not_filled_again() -> None:
     chunks, ranked, active = _three_documents()
     stub = Sections(chunks)
     context, _step, _calls = _build(stub, ranked, active)
@@ -381,7 +381,7 @@ def test_anchor_whose_section_was_read_is_not_filled_again():
     assert filled is context
 
 
-def test_main_evidence_overlap_covers_same_chunk_parent_neighbors_and_section():
+def test_main_evidence_overlap_covers_same_chunk_parent_neighbors_and_section() -> None:
     """補いの検索が切りの前に除く候補（#5175）: 主の検索の根拠と同じ chunk・親の本文・前後の文脈・章節で補う起点の章節。"""
     chunks, ranked, _active = _three_documents()
     chunks["B3"] = _stored("B3", 3, "B", strategy="small_to_big", parent="PB")
@@ -485,7 +485,7 @@ def test_context_references_start_from_section_and_context_read_chunks():
     assert state["result"].trace["context_references"] == {"seed_ids": ["A1", "A3", "C1", "C3"], "added_chunk_ids": ["R1"]}
 
 
-def test_context_references_without_targets_or_port_keep_the_context():
+def test_context_references_without_targets_or_port_keep_the_context() -> None:
     _chunks, context = _expanded_three_documents()
     state = {"result": sections.SectionExpansionResult(context=context)}
     empty = AnswerDependencies(unused, unused, unused, unused, unused, context_references=lambda **_: [])

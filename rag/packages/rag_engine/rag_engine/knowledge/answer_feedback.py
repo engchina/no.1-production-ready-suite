@@ -106,7 +106,8 @@ def load_answer_trace_summary(output_dir: str | Path, run_id: str, answer_id: st
     if not isinstance(payload, dict):
         raise ValueError("回答 payload の形式が不正です。")
 
-    evidence_items = payload.get("evidence_items") if isinstance(payload.get("evidence_items"), list) else []
+    evidence_items_value = payload.get("evidence_items")
+    evidence_items = evidence_items_value if isinstance(evidence_items_value, list) else []
     evidence_ids = [str(item.get("id")) for item in evidence_items if isinstance(item, dict) and str(item.get("id") or "").strip()]
     return {
         "answer_payload_path": path.as_posix(),

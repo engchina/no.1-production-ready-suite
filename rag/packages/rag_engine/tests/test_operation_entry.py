@@ -1,14 +1,13 @@
 """類似機能の入口、補助根拠の公平な選択、最終公開回答の除去を検証する。"""
 
 import pytest
-from grounded_stub import AnswerOutput
-from test_rag_evidence_recovery import rec
 
 from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 from rag_engine.retrieval.operation_context import alternative_operation_queries, operation_labels
+from tests.test_rag_evidence_recovery import rec
 
 
-def test_numbered_functions_do_not_match_shared_subheadings():
+def test_numbered_functions_do_not_match_shared_subheadings() -> None:
     a = rec("a", "parent", 1, "画面", headings=["B管理 － （1）帳票設定", "印字内容設定"])
     b = rec("b", "parent", 2, "画面", headings=["B管理 － （2）伝票印刷設定", "印字内容設定"])
     assert not operation_labels(a) & operation_labels(b)
@@ -53,21 +52,7 @@ def test_parent_context_does_not_expand_by_matching_operation_labels(reverse):
     assert {r.id for r in bundle.records} == {"form0", "print0"}
 
 
-def draft(answer):
-    return AnswerOutput(
-        answer=answer,
-        confidence="high",
-        question_type=["操作手順"],
-        cited_evidence=[],
-        reasoning_summary="未監査の修正操作",
-        insufficient_reason="",
-        needs_human_review=False,
-        actionable_steps=["間違った画面で保存します。"],
-        known_rules=["古い操作の説明"],
-    )
-
-
-def test_mixed_function_boundary_is_not_a_neighbor():
+def test_mixed_function_boundary_is_not_a_neighbor() -> None:
     from rag_engine.retrieval.context_builder import _operation_parent_neighbors
 
     a = rec("a", "parent", 1, "文言", page=54, headings=["B管理－（1）帳票設定"])
@@ -76,7 +61,7 @@ def test_mixed_function_boundary_is_not_a_neighbor():
     assert _operation_parent_neighbors(b, [a]) == []
 
 
-def test_field_heading_does_not_implicitly_add_another_parent():
+def test_field_heading_does_not_implicitly_add_another_parent() -> None:
     primary = rec("p", "parent", 1, "固定文言を入力する。", page=60, headings=["B管理－（2）伝票印刷設定"])
     child = rec("c", "child", 1, "固定文言を入力する。", parent="p", page=60)
     entry = rec("entry", "parent", 2, "B 【操作説明】\n帳票を選ぶ。", page=54, headings=["B管理－（1）帳票設定"])
@@ -99,7 +84,7 @@ def test_field_heading_does_not_implicitly_add_another_parent():
     assert [r.id for r in result.records] == ["p"]
 
 
-def test_public_reference_list_excludes_removed_operations_but_keeps_retrieval_records():
+def test_public_reference_list_excludes_removed_operations_but_keeps_retrieval_records() -> None:
     from rag_engine.generation.answering import _published_reference_records, format_references
 
     records = [rec("wrong", "parent", 1, "別画面"), rec("right", "parent", 2, "別項目が先頭")]

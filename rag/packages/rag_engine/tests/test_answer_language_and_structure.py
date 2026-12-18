@@ -6,16 +6,19 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from test_citation_unit_ids import snapshot
 
 from rag_engine.generation import grounded
 from rag_engine.generation import response_language as response_language_module
 from rag_engine.generation.answer_parts_wire import answer_parts_model
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.generation.response_language import default_response_language
 from rag_engine.models.llm import GroundedItem
 from rag_engine.resources.runtime import bind_prompt_overrides
+from tests.test_citation_unit_ids import snapshot
 
 PLAIN_QUESTION = "項目Aの設定はどこで確認しますか。"
 SUBQUESTIONS = "次の3点を教えてください。(1) 項目Aの値は何ですか。(2) 項目Bの条件は何ですか。(3) 項目Cの手順は何ですか。"

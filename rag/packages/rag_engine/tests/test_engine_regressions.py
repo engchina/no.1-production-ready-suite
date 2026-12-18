@@ -9,16 +9,20 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from citation_unit_support import without_unit_annotations
-from grounded_stub import AnswerOutput
-
 from rag_engine.chunking.service import ChunkingService
-from rag_engine.chunking.storage import chunk_payload, chunk_result_from_payload, load_chunk_run_by_id, persist_batch
+from rag_engine.chunking.storage import (
+    chunk_payload,
+    chunk_result_from_payload,
+    load_chunk_run_by_id,
+    persist_batch,
+)
 from rag_engine.composition import create_oracle_application
 from rag_engine.config import get_settings
 from rag_engine.generation.answering import MAX_CONTEXT_CHARS, AnswerRecord
 from rag_engine.models.contracts import ChunkRequest, Evidence, GenerationRequest, ParsedDocument
 from rag_engine.models.layout import LayoutRecord
+from tests.citation_unit_support import without_unit_annotations
+from tests.grounded_stub import AnswerOutput, CitedEvidenceOutput
 
 
 def output(evidence_id=""):
@@ -27,7 +31,7 @@ def output(evidence_id=""):
         answer="supported",
         confidence="high",
         question_type=[],
-        cited_evidence=[dict(evidence_id=evidence_id, source="guide.pdf", page="1", look_at="row", visible_evidence="value")]
+        cited_evidence=[CitedEvidenceOutput(evidence_id=evidence_id, source="guide.pdf", page="1", look_at="row", visible_evidence="value")]
         if evidence_id
         else [],
         reasoning_summary="",
@@ -37,7 +41,7 @@ def output(evidence_id=""):
 
 
 class DocumentIdentityTests(TestCase):
-    def test_external_document_ids_survive_storage_and_reindex_without_colliding(self):
+    def test_external_document_ids_survive_storage_and_reindex_without_colliding(self) -> None:
         from rag_engine.adapters.oracle.store import _document_id
 
         record = LayoutRecord("p1", "external", 1, 1, [0, 0, 10, 10], "image_top_left", 10, 10, "Text", "evidence")
@@ -54,7 +58,7 @@ class DocumentIdentityTests(TestCase):
             self.assertNotEqual(identities[0], identities[1])
             self.assertEqual(identities[0], identities[2])
 
-    def test_file_based_and_historical_identities_remain_unchanged(self):
+    def test_file_based_and_historical_identities_remain_unchanged(self) -> None:
         from rag_engine.adapters.oracle.store import _document_id
 
         document = ParsedDocument("abcdef", "same.pdf", (), page_count=1)
@@ -70,11 +74,10 @@ class DocumentIdentityTests(TestCase):
 
 
 class GeneratorEvidenceTests(TestCase):
-    def test_complete_text_of_every_parent_reaches_one_generation_prompt(self):
-        from grounded_stub import echo_model
-
+    def test_complete_text_of_every_parent_reaches_one_generation_prompt(self) -> None:
         from rag_engine.generation.citation_wire import generation_draft_wire_model
         from rag_engine.generation.grounded import numbered_text
+        from tests.grounded_stub import echo_model
 
         evidence = tuple(Evidence(f"p{n}", f"START_{n}\n" + "A" * 2900 + f"TAIL_{n}") for n in range(6))
         with TemporaryDirectory() as directory, create_oracle_application(directory) as app:
@@ -90,11 +93,10 @@ class GeneratorEvidenceTests(TestCase):
                 # 長い根拠は行番号を付けて示す（#2830）。番号の付いた全文が 1 回の prompt に入る。
                 self.assertIn(numbered_text(item.text), without_unit_annotations(prompts[0]), item.id)
 
-    def test_parent_larger_than_old_gate_reaches_generation(self):
-        from grounded_stub import echo_model
-
+    def test_parent_larger_than_old_gate_reaches_generation(self) -> None:
         from rag_engine.generation.citation_wire import generation_draft_wire_model
         from rag_engine.generation.grounded import numbered_text
+        from tests.grounded_stub import echo_model
 
         for evidence in (
             (Evidence("big", "A" * (MAX_CONTEXT_CHARS + 1)),),
@@ -112,9 +114,9 @@ class GeneratorEvidenceTests(TestCase):
                 for item in evidence:
                     self.assertIn(numbered_text(item.text), prompts[0])
 
-    def test_citation_is_the_evidence_whose_text_was_quoted(self):
+    def test_citation_is_the_evidence_whose_text_was_quoted(self) -> None:
         """引用元はモデルの自己申告ではなく、原文照合できた引用の出典から決まる。"""
-        from grounded_stub import echo_model
+        from tests.grounded_stub import echo_model
 
         record = AnswerRecord(
             id="parent",
@@ -139,7 +141,7 @@ class GeneratorEvidenceTests(TestCase):
 
 
 class FaqSettingsTests(TestCase):
-    def test_dotenv_flags_are_isolated_and_explicit_overrides_win(self):
+    def test_dotenv_flags_are_isolated_and_explicit_overrides_win(self) -> None:
         with TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env"
             env_file.write_text("APPROVED_FAQ_SEMANTIC_MATCHING_ENABLED=false\nAPPROVED_FAQ_SEMANTIC_SUGGESTIONS_ENABLED=true\n")
@@ -204,7 +206,7 @@ class CitationScopeTests(TestCase):
             evidence, records, [dict(evidence_id=identity, source=source, page=page) for identity, source, page in citations]
         )
 
-    def test_duplicate_local_ids_only_cite_requested_document(self):
+    def test_duplicate_local_ids_only_cite_requested_document(self) -> None:
         a, b = self.evidence("a", "a.pdf"), self.evidence("b", "b.pdf")
         for identity in ("local-record", "local-image"):
             with self.subTest(identity=identity):
@@ -214,14 +216,14 @@ class CitationScopeTests(TestCase):
         self.assertEqual(self.generate((a, b), ("shared-parent", "a.pdf", "1")), (a,))
         self.assertEqual(self.generate((a, b), ("shared-parent", "", "")), ())
 
-    def test_page_disambiguates_repeated_ids_in_same_document(self):
+    def test_page_disambiguates_repeated_ids_in_same_document(self) -> None:
         a, b = self.evidence("a", "guide.pdf", 1), self.evidence("b", "guide.pdf", 2)
         for page in ("2", "p.2", "２"):
             with self.subTest(page=page):
                 self.assertEqual(self.generate((a, b), ("local-record", "guide.pdf", page)), (b,))
         self.assertEqual(self.generate((a, b), ("local-image", "guide.pdf", "3")), ())
 
-    def test_ambiguous_or_contradictory_scope_does_not_fabricate_citations(self):
+    def test_ambiguous_or_contradictory_scope_does_not_fabricate_citations(self) -> None:
         a = self.evidence("a", "guide.pdf", run_id="aaaaaa")
         b = self.evidence("b", "guide.pdf", run_id="bbbbbb")
         for citation in (
@@ -236,14 +238,14 @@ class CitationScopeTests(TestCase):
         self.assertEqual(self.generate((a, b), ("a-uid", "guide.pdf", "1")), (a,))
         self.assertEqual(self.generate((a, b), ("b", "", "")), (b,))
 
-    def test_image_page_is_checked_within_multi_page_parent(self):
+    def test_image_page_is_checked_within_multi_page_parent(self) -> None:
         a = self.evidence("a", "guide.pdf", 1, end=3)
         b = self.evidence("b", "guide.pdf", 2, end=3)
         self.assertEqual(self.generate((a, b), ("local-image", "guide.pdf", "2")), (b,))
         self.assertEqual(self.generate((a,), ("a-uid", "guide.pdf", "p.2-3")), (a,))
         self.assertEqual(self.generate((a,), ("a-uid", "guide.pdf", "2-4")), ())
 
-    def test_unique_citation_without_scope_and_multiple_scoped_uses(self):
+    def test_unique_citation_without_scope_and_multiple_scoped_uses(self) -> None:
         a, b = self.evidence("a", "a.pdf"), self.evidence("b", "b.pdf")
         self.assertEqual(self.generate((a,), ("local-record", "", "")), (a,))
         self.assertEqual(
@@ -251,20 +253,20 @@ class CitationScopeTests(TestCase):
         )
         self.assertEqual(self.generate((a, b), ("a", "a.pdf", "1"), ("local-image", "", "")), (a,))
 
-    def test_basename_requires_unique_document_and_qualified_path_is_respected(self):
+    def test_basename_requires_unique_document_and_qualified_path_is_respected(self) -> None:
         a = self.evidence("a", "folder-a/guide.pdf")
         b = self.evidence("b", "folder-b/guide.pdf")
         self.assertEqual(self.generate((a,), ("local-image", "guide.pdf", "1")), (a,))
         self.assertEqual(self.generate((a, b), ("local-image", "guide.pdf", "1")), ())
         self.assertEqual(self.generate((a, b), ("local-image", "folder-b/guide.pdf", "1")), (b,))
 
-    def test_explicit_identity_is_not_reinterpreted_as_another_local_id(self):
+    def test_explicit_identity_is_not_reinterpreted_as_another_local_id(self) -> None:
         a = self.evidence("local-image", "a.pdf")
         b = self.evidence("b", "b.pdf")
         self.assertEqual(self.generate((a, b), ("local-image", "", "")), (a,))
         self.assertEqual(self.generate((a, b), ("local-image", "b.pdf", "1")), ())
 
-    def test_query_pipeline_keeps_citation_for_duplicate_retrieval_hits(self):
+    def test_query_pipeline_keeps_citation_for_duplicate_retrieval_hits(self) -> None:
         from copy import deepcopy
         from unittest.mock import Mock
 
@@ -272,7 +274,7 @@ class CitationScopeTests(TestCase):
         from rag_engine.workflows import QueryPipeline
 
         e = self.evidence("parent", "guide.pdf", run_id="abcdef")
-        from grounded_stub import echo_model
+        from tests.grounded_stub import echo_model
 
         with TemporaryDirectory() as directory, create_oracle_application(directory) as app:
             for hits in ((e,), (e, e), (e, deepcopy(e))):
@@ -282,7 +284,7 @@ class CitationScopeTests(TestCase):
                     self.assertEqual(result.citations, (e,))
                     self.assertIs(result.citations[0], e)
 
-    def test_duplicate_chunk_with_scores_and_aliases_returns_first_evidence_once(self):
+    def test_duplicate_chunk_with_scores_and_aliases_returns_first_evidence_once(self) -> None:
         from copy import deepcopy
 
         a = self.evidence("a", "a.pdf", run_id="aaaaaa")
@@ -298,13 +300,13 @@ class CitationScopeTests(TestCase):
         self.assertIs(citations[0], a)
         self.assertEqual(metadata["record"]["metadata"]["adb_hybrid"], {"rrf_score": 0.9})
 
-    def test_identical_unscoped_evidence_is_deduplicated(self):
+    def test_identical_unscoped_evidence_is_deduplicated(self) -> None:
         from copy import deepcopy
 
         e = Evidence("plain", "plain evidence", "guide.pdf", 1)
         self.assertEqual(self.generate((e, deepcopy(e)), ("plain", "guide.pdf", "1")), (e,))
 
-    def test_duplicates_do_not_hide_distinct_or_conflicting_sources(self):
+    def test_duplicates_do_not_hide_distinct_or_conflicting_sources(self) -> None:
         from copy import deepcopy
 
         a = self.evidence("a", "guide.pdf", run_id="aaaaaa")

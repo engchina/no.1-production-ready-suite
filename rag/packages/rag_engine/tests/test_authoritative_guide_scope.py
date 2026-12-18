@@ -3,11 +3,10 @@
 from dataclasses import replace
 from pathlib import Path
 
-from test_guide_steps import context
-
 from rag_engine.generation import answering, grounded
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.retrieval.guide_steps import GuidePlan, GuideStep
+from tests.test_guide_steps import context
 
 QUESTION = "設定の方法は？"
 

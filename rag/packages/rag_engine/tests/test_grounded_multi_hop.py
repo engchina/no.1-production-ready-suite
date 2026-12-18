@@ -6,10 +6,9 @@
 支持）を決定的に再現する。
 """
 
-from test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
-
 from rag_engine.generation import grounded
 from rag_engine.models.llm import GroundedItem
+from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, item, record, run
 
 QUESTION = "人事給与システムの変更の承認者と、承認の期限を教えてください。"
 LEDGER = "システムID: SYS-111 / 正式名: 人事給与システム / 略称・別表記: HRP / 担当部署: 労 / 重要度: A / 機密区分: 社外秘"
@@ -49,7 +48,7 @@ def _supported(count, **extra):
     return audit(*[(index, "supported", "matched", "") for index in range(count)], requests=[("Q1", "addressed")], **extra)
 
 
-def test_conclusion_chained_from_split_hops_is_written_and_the_ledger_row_is_not_left_unverified():
+def test_conclusion_chained_from_split_hops_is_written_and_the_ledger_row_is_not_left_unverified() -> None:
     """段を分けた item がすべて支持されれば、つないだ結論を冒頭に書き、台帳の行も資料により確認できた事項に出す。"""
     ctx = _context()
     by_text = ids(ctx, QUESTION)
@@ -63,7 +62,7 @@ def test_conclusion_chained_from_split_hops_is_written_and_the_ledger_row_is_not
     assert "人事給与システムの担当部署は略号「労」です。" in text
 
 
-def test_invalid_table_citation_does_not_get_a_guessed_replacement_in_feedback():
+def test_invalid_table_citation_does_not_get_a_guessed_replacement_in_feedback() -> None:
     """不正範囲は未確認のまま残し、別の行を写し直す候補を作らない。"""
     ctx = _context()
     by_text = ids(ctx, QUESTION)
@@ -86,7 +85,7 @@ def test_invalid_table_citation_does_not_get_a_guessed_replacement_in_feedback()
     assert dropped[0]["citation_resolution"]["requested_quote"] == miscopied["citations"][0]["quote"]
 
 
-def test_generation_asks_for_every_supporting_document_and_keeps_scope_checks():
+def test_generation_asks_for_every_supporting_document_and_keeps_scope_checks() -> None:
     """同じ内容を述べた規則の原文と手順書の両方を出典にし、出典を 1 つに絞る言い方を残さない（#3526）。"""
     from rag_engine.models.llm import RequestCoverageRange, RequestEvidenceScopeRange
 

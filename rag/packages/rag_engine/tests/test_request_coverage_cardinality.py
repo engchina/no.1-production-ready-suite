@@ -8,7 +8,6 @@ import json
 from typing import Any
 
 import pytest
-from citation_unit_support import legacy_generation_output_model
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -16,8 +15,12 @@ from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answer_parts_wire import answer_parts_model
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
-from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
+from rag_engine.generation.citation_wire import (
+    canonical_generation_draft,
+    generation_draft_wire_model,
+)
 from rag_engine.generation.grounded import generation_output_model, generation_request_ids
+from tests.citation_unit_support import legacy_generation_output_model
 
 TEXT = "項目Aは12です。"
 QUESTION = "項目Aの値を教えてください。"
@@ -56,7 +59,7 @@ def coverage_schema(model: Any) -> dict[str, Any]:
     return {"field": field, "request_id": item["properties"]["request_id"]}
 
 
-def test_generation_schema_has_no_plan():
+def test_generation_schema_has_no_plan() -> None:
     units, _ = catalog()
     assert generation_request_ids(QUESTION) == ("Q1",)
     assert "request_coverage" not in generation_output_model(QUESTION, unit_catalog=units).model_json_schema()["properties"]
@@ -77,14 +80,14 @@ def test_generation_derives_one_plan_per_request_whatever_plan_rows_the_model_re
     assert [(scope.evidence_id, scope.relation) for scope in canonical.request_coverage[0].evidence_scope] == [("E1", "direct")]
 
 
-def test_several_requests_take_one_plan_each_even_without_basis():
+def test_several_requests_take_one_plan_each_even_without_basis() -> None:
     units, snapshot = catalog()
     model = answer_parts_model(generation_draft_wire_model(), units, request_ids=("Q1", "Q2"))
     canonical = canonical_generation_draft(model.model_validate(draft([], snapshot)), unit_catalog=units)
     assert [(entry.request_id, entry.evidence_ids) for entry in canonical.request_coverage] == [("Q1", ["E1"]), ("Q2", [])]
 
 
-def test_generation_call_sends_no_plan_schema():
+def test_generation_call_sends_no_plan_schema() -> None:
     """実際の生成の呼び出しに渡す schema にも計画は無い。"""
     captured: list[Any] = []
 
@@ -125,8 +128,8 @@ def test_recorded_repetitive_output_keeps_one_derived_plan():
 
     計画を繰り返した出力も、計画の行を読まないので有効な出力になり、計画は basis から 1 件だけ導く。
     """
-    from test_source_only_derivation import FIXTURE, RULE, TABLE
-    from test_source_only_derivation import QUESTION as TABLE_QUESTION
+    from tests.test_source_only_derivation import FIXTURE, RULE, TABLE
+    from tests.test_source_only_derivation import QUESTION as TABLE_QUESTION
 
     table = {"label": "E1", "evidence_id": "table-a", "source_id": "s-t", "source": "synthetic-table.md", "text": TABLE}
     rule = {"label": "E2", "evidence_id": "rule-a", "source_id": "s-r", "source": "synthetic-rule.md", "text": RULE}

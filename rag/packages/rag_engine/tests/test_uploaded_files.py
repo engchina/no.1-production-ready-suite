@@ -38,7 +38,7 @@ def _run(root: Path, run_id: str, name: str, content: bytes, *, mtime: float, ch
 
 
 class UploadedFileTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / "runs"
@@ -48,7 +48,7 @@ class UploadedFileTests(unittest.TestCase):
         temp_root.start()
         self.addCleanup(temp_root.stop)
 
-    def test_lists_runs_grouped_by_content_and_name_newest_first_with_limit(self):
+    def test_lists_runs_grouped_by_content_and_name_newest_first_with_limit(self) -> None:
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)
         _run(self.root, "aaaaaa02", "manual.pdf", b"manual", mtime=300, chunk_run_id="c0ffee01")  # 同じファイルの再解析
         _run(self.root, "bbbbbb01", "other.pdf", b"other", mtime=200)
@@ -79,7 +79,7 @@ class UploadedFileTests(unittest.TestCase):
         self.assertEqual(find_uploaded_file(self.root, files[2].key), files[2])
         self.assertIsNone(find_uploaded_file(self.root, "../../etc/passwd"))
 
-    def test_shows_whether_the_latest_analysis_used_vision(self):
+    def test_shows_whether_the_latest_analysis_used_vision(self) -> None:
         # 同じファイルを再解析して Vision を切り替えた場合は、最新の解析 run の設定を出す。
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100, vision=True)
         _run(self.root, "aaaaaa02", "manual.pdf", b"manual", mtime=300, vision=False)
@@ -94,7 +94,7 @@ class UploadedFileTests(unittest.TestCase):
         )
         self.assertEqual([f.columns[4] for f in files], ["なし", "あり", "-"])
 
-    def test_materialized_file_keeps_the_original_name(self):
+    def test_materialized_file_keeps_the_original_name(self) -> None:
         # run 内は source.pdf 固定。元の名前で渡さないと保存済みの解析結果・チャンクの復元が働かない。
         _run(self.root, "aaaaaa01", "手順書 v2.pdf", b"manual", mtime=100)
         path = materialize_uploaded_file(self.root, list_uploaded_files(self.root)[0])
@@ -104,7 +104,7 @@ class UploadedFileTests(unittest.TestCase):
         self.assertNotIn(str(self.root), str(path))
         self.assertTrue(path.is_relative_to(Path(self.tmp.name)))
 
-    def test_delete_isolated_by_workspace_and_filename(self):
+    def test_delete_isolated_by_workspace_and_filename(self) -> None:
         for separate_workspace, other_name in [(True, "manual.pdf"), (True, "other.pdf"), (False, "other.pdf")]:
             with self.subTest(separate_workspace=separate_workspace, other_name=other_name):
                 root_a = Path(self.tmp.name) / f"a-{separate_workspace}-{other_name}"
@@ -181,7 +181,7 @@ class UploadedFileTests(unittest.TestCase):
         self.assertTrue(keep.is_dir() and other_parse_input.is_dir())
         self.assertEqual([f.file_name for f in list_uploaded_files(self.root)], ["other.pdf"])
 
-    def test_delete_skips_run_directories_that_are_already_gone(self):
+    def test_delete_skips_run_directories_that_are_already_gone(self) -> None:
         # 前回の削除が途中で失敗した後や、一覧取得後に別セッションで消えた run があっても、残りを消して完了する (#827)。
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)
         _run(self.root, "aaaaaa02", "manual.pdf", b"manual", mtime=300)
@@ -195,7 +195,7 @@ class UploadedFileTests(unittest.TestCase):
         self.assertEqual((result.file_name, result.run_count), ("manual.pdf", 1))
         self.assertFalse((self.root / "aaaaaa02").exists() or parse_input.exists())
 
-    def test_database_failure_keeps_local_files_so_the_delete_can_be_retried(self):
+    def test_database_failure_keeps_local_files_so_the_delete_can_be_retried(self) -> None:
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)
         target = list_uploaded_files(self.root)[0]
 
@@ -206,7 +206,7 @@ class UploadedFileTests(unittest.TestCase):
             delete_uploaded_file(self.root, target, SimpleNamespace(adb_settings=object()), delete_documents=failing)
         self.assertTrue((self.root / "aaaaaa01" / "source.pdf").is_file())
 
-    def test_without_database_settings_only_local_files_are_deleted(self):
+    def test_without_database_settings_only_local_files_are_deleted(self) -> None:
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)
         result = delete_uploaded_file(
             self.root,
@@ -217,7 +217,7 @@ class UploadedFileTests(unittest.TestCase):
         self.assertIsNone(result.database_deleted)
         self.assertFalse((self.root / "aaaaaa01").exists())
 
-    def test_delete_refuses_run_ids_outside_the_output_directory(self):
+    def test_delete_refuses_run_ids_outside_the_output_directory(self) -> None:
         from dataclasses import replace
 
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)

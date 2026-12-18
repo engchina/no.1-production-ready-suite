@@ -59,6 +59,7 @@ def load_adb_settings(
     """接続設定を読み込み、TCP Easy Connect 以外は OCID と Wallet を必須とします。"""
     env_file = Path(env_path).expanduser()
     base_dir = env_file.resolve().parent
+    env: Mapping[str, str]
     if environ is None:
         load_dotenv(env_file)
         env = os.environ
@@ -108,7 +109,9 @@ def download_adb_wallet(settings: AdbSettings, oci_module: Any | None = None) ->
         raise RuntimeError("ADB_OCID and ADB_WALLET_PASSWORD are required to download an ADB wallet.")
     if oci_module is None:
         try:
-            import oci as oci_module
+            import oci
+
+            oci_module = oci
         except ImportError as exc:
             raise RuntimeError("The oci package is required to download the ADB wallet.") from exc
 
@@ -152,7 +155,9 @@ def connect_adb_thin(settings: AdbSettings, oracledb_module: Any | None = None) 
         validate_mtls_wallet(settings)
     if oracledb_module is None:
         try:
-            import oracledb as oracledb_module
+            import oracledb
+
+            oracledb_module = oracledb
         except ImportError as exc:
             raise RuntimeError("The oracledb package is required for ADB Thin connections.") from exc
 

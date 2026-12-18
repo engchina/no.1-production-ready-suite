@@ -228,7 +228,8 @@ def test_markers_and_boilerplate_follow_the_pack() -> None:
 
     assert bullet_line().match("● 項目") is not None
     assert bullet_line().match("◎ 項目") is None
-    assert page_marker().match("ページ 3")["page"] == "3"
+    match = page_marker().match("ページ 3")
+    assert match is not None and match["page"] == "3"
     assert DocumentElement(kind="本文", text="x", order=0).kind == "text"
     assert boilerplate_patterns().company.search("サンプル株式会社") is not None
     assert boilerplate_patterns().company.search("color") is None
@@ -247,7 +248,8 @@ def test_markers_and_boilerplate_follow_the_pack() -> None:
     with bind_pack(custom):
         assert bullet_line().match("◎ 項目") is not None
         assert bullet_line().match("● 項目") is None
-        assert page_marker().match("枚目 3")["page"] == "3"
+        match = page_marker().match("枚目 3")
+        assert match is not None and match["page"] == "3"
         assert DocumentElement(kind="段落", text="x", order=0).kind == "text"
         assert boilerplate_patterns().company.search("サンプル商会") is not None
         assert boilerplate_patterns().boilerplate.search("取扱注意") is not None
@@ -309,7 +311,7 @@ def test_positive_unit_one_does_not_recurse_without_progress() -> None:
     assert format_kanji_number(2, pack) == "二十"
 
 
-def test_arabic_numbers_unifies_kanji_numbers_and_thousands_separators():
+def test_arabic_numbers_unifies_kanji_numbers_and_thousands_separators() -> None:
     from rag_parser_core.language.text import arabic_numbers
 
     assert arabic_numbers("上限は一回五千円です。") == "上限は1回5000円です。"
@@ -321,7 +323,7 @@ def test_arabic_numbers_unifies_kanji_numbers_and_thousands_separators():
     assert arabic_numbers("一泊一万四千円", spaced=True) == " 1 泊 14000 円"
 
 
-def test_numeric_layout_gaps_and_mixed_notation():
+def test_numeric_layout_gaps_and_mixed_notation() -> None:
     from rag_parser_core.language.text import arabic_numbers
 
     for text in ["四万八 千件", "四万八　千件", "四万八\n千件"]:

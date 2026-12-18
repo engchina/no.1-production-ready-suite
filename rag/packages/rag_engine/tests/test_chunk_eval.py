@@ -31,7 +31,7 @@ def payload():
 
 
 class ChunkEvalTests(TestCase):
-    def test_audit_keeps_defaults_and_reports_missing_tokenizer_honestly(self):
+    def test_audit_keeps_defaults_and_reports_missing_tokenizer_honestly(self) -> None:
         report, variants = audit_variants([payload()], engines=["docling"])
         self.assertEqual(list(variants), [700, 900, 1200])
         for row in report["variants"].values():
@@ -41,7 +41,7 @@ class ChunkEvalTests(TestCase):
             self.assertEqual(row["config"]["parent_max_children"], 12)
             self.assertIsNone(row["embed_text_tokens"])
 
-    def test_evidence_metrics_require_source_and_page_and_count_unique_evidence(self):
+    def test_evidence_metrics_require_source_and_page_and_count_unique_evidence(self) -> None:
         _, variants = audit_variants([payload()], engines=["docling"], sizes=[700])
         children = variants[700]
         expected = [{"run_id": "abcdef", "page": 1, "text": "例外条件1"}, {"run_id": "abcdef", "page": 1, "text": "例外条件3"}]
@@ -51,7 +51,7 @@ class ChunkEvalTests(TestCase):
         self.assertEqual(evidence_metrics(children, [{**expected[0], "page": 2}])["evidence_recall"], 0)
         self.assertIsNone(evidence_metrics(children, [])["evidence_recall"])
 
-    def test_live_metrics_measure_actual_rerank_order_and_do_not_claim_answer_accuracy(self):
+    def test_live_metrics_measure_actual_rerank_order_and_do_not_claim_answer_accuracy(self) -> None:
         _, variants = audit_variants([payload()], engines=["docling"], sizes=[700])
         cases = [{"case_id": "tail", "question": "条件3は？", "expected_evidence": [{"run_id": "abcdef", "page": 1, "text": "例外条件3"}]}]
         with (
@@ -70,7 +70,7 @@ class ChunkEvalTests(TestCase):
         self.assertEqual(row["rerank_mrr_at_k"], 1)
         self.assertIsNone(row["answer_accuracy"])
 
-    def test_unannotated_cases_fail_before_network_calls(self):
+    def test_unannotated_cases_fail_before_network_calls(self) -> None:
         _, variants = audit_variants([payload()], engines=["docling"], sizes=[700])
         with (
             patch("rag_engine.evaluation.chunk_eval.embed_query") as query,
@@ -79,7 +79,7 @@ class ChunkEvalTests(TestCase):
             evaluate_cohere_variants(variants, [{"case_id": "x", "question": "q"}], get_settings())
         query.assert_not_called()
 
-    def test_local_token_counter_disables_tokenizer_truncation_and_padding(self):
+    def test_local_token_counter_disables_tokenizer_truncation_and_padding(self) -> None:
         try:
             from tokenizers import Tokenizer, models, pre_tokenizers
         except ImportError:
@@ -95,7 +95,7 @@ class ChunkEvalTests(TestCase):
             self.assertEqual(counter("word word word"), 3)
             self.assertEqual(len(fingerprint), 64)
 
-    def test_cli_leaves_active_chunks_unchanged(self):
+    def test_cli_leaves_active_chunks_unchanged(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "abcdef"

@@ -1,6 +1,7 @@
 """日本語ファイルは元の判定/識別子/文章へ可逆で、不正形式を成功にしない。"""
 
 import json
+from typing import Any
 
 import pytest
 
@@ -13,7 +14,7 @@ from pr_evaluation_scoring.label_file import (
 )
 
 
-def document():
+def document() -> dict[str, Any]:
     return {
         "rubric_id": "answer_quality",
         "description": "Original pass/dev text は原文を保つ",
@@ -42,7 +43,7 @@ def document():
     }
 
 
-def test_japanese_fields_and_values_round_trip_without_translating_original_data():
+def test_japanese_fields_and_values_round_trip_without_translating_original_data() -> None:
     original = document()
     encoded = encode_label_file(original)
     assert encoded["評価基準"] == "回答品質"
@@ -60,14 +61,14 @@ def test_japanese_fields_and_values_round_trip_without_translating_original_data
 
 
 @pytest.mark.parametrize("kind", list(PERTURBATIONS))
-def test_all_change_kinds_preserve_their_identifiers(kind):
+def test_all_change_kinds_preserve_their_identifiers(kind: str) -> None:
     original = document()
     original["items"][0]["perturbation"]["kind"] = kind
     assert decode_label_file(encode_label_file(original)) == original
 
 
 @pytest.mark.parametrize("rubric", ["custom-rubric", "回答品質"])
-def test_unknown_rubric_identifiers_remain_exactly_the_same(rubric):
+def test_unknown_rubric_identifiers_remain_exactly_the_same(rubric: str) -> None:
     original = document()
     original["rubric_id"] = rubric
     encoded = encode_label_file(original)
@@ -75,13 +76,13 @@ def test_unknown_rubric_identifiers_remain_exactly_the_same(rubric):
     assert decode_label_file(encoded) == original
 
 
-def test_old_english_file_is_accepted_unchanged():
+def test_old_english_file_is_accepted_unchanged() -> None:
     original = document()
     assert load_label_file(json.dumps(original)) == original
 
 
 @pytest.mark.parametrize("bad", ["version", "mixed", "management", "duplicate"])
-def test_invalid_or_ambiguous_file_is_rejected(bad):
+def test_invalid_or_ambiguous_file_is_rejected(bad: str) -> None:
     encoded = encode_label_file(document())
     if bad == "version":
         encoded["形式の版"] = 99
@@ -97,7 +98,7 @@ def test_invalid_or_ambiguous_file_is_rejected(bad):
         load_label_file(json.dumps(encoded))
 
 
-def test_alias_collision_is_not_silently_overwritten():
+def test_alias_collision_is_not_silently_overwritten() -> None:
     original = document()
     original["items"][0]["labels"]["根拠"] = "pass"
     with pytest.raises(ValueError, match="衝突"):

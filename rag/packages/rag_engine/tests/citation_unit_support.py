@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from rag_engine.generation.citation_unit_ids import SentUnitCatalog
+
 
 def repair_output(schema: type[BaseModel], prompt: str, *ranges: tuple[int, int, str | None, int, int]) -> Any:
     """テストが指定した位置の、入力に存在する ID を返却契約で検証する。"""
@@ -188,7 +190,7 @@ def canonical_fixture(payload: dict[str, Any]) -> Any:
     return result
 
 
-def legacy_generation_output_model(question, *, unit_catalog):
+def legacy_generation_output_model(question: str, *, unit_catalog: SentUnitCatalog) -> type[BaseModel]:
     """旧形式の保存記録の再生専用。現在のオンライン生成の契約とは区別する。"""
     from rag_engine.generation.answer_parts_wire import answer_parts_model
     from rag_engine.generation.citation_wire import generation_draft_wire_model

@@ -1,8 +1,7 @@
 """摘要と最終本文の引用対応を、意味監査の実施とは別に検証する。"""
 
-from test_grounded_answer import context, draft, ids, item, record
-
 from rag_engine.models.llm import GroundedDraft
+from tests.test_grounded_answer import context, draft, ids, item, record
 
 
 def _case(indexes=None):
@@ -16,7 +15,7 @@ def _case(indexes=None):
     return ctx, value
 
 
-def test_collapsed_identical_items_reindex_summary_links():
+def test_collapsed_identical_items_reindex_summary_links() -> None:
     _, value = _case([1, 2])
     value["items"] *= 3
     model = GroundedDraft.model_validate(value)

@@ -12,6 +12,6 @@ PARENT = AnswerRecord(**FIXTURE["parent"])
 CHILD = AnswerRecord(**FIXTURE["child"])
 
 
-def test_child_from_another_version_cannot_supply_page_or_text():
+def test_child_from_another_version_cannot_supply_page_or_text() -> None:
     spans = evidence_spans(FIXTURE["question"], [PARENT], anchors=[replace(CHILD, source_run_id="other", page=99)])
     assert all(s["page"] != 99 for s in spans)

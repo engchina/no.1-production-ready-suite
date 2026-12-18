@@ -36,11 +36,11 @@ def select(spans, read):
     )
 
 
-def test_budget_is_half_of_the_answer_model_input_limit():
+def test_budget_is_half_of_the_answer_model_input_limit() -> None:
     assert settings().evidence_budget_chars == LIMIT_TOKENS // 2
 
 
-def test_evidence_within_half_of_the_limit_is_one_generation_without_reading():
+def test_evidence_within_half_of_the_limit_is_one_generation_without_reading() -> None:
     # 日本語 9,600 字（UTF-8 では 28,800 バイト）でも、文字数で数えて上限の 1/2 に入る。
     spans = [span(index, "合成の本文。" * 400) for index in range(4)]
     selected, _, diagnostic = select(spans, lambda *args: pytest.fail("上限の 1/2 以内では分割読取しない"))

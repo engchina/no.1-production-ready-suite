@@ -2,10 +2,9 @@
 
 from dataclasses import replace
 
-from fictional_examples import ERROR_QUESTION_15, ERROR_UNIT_7, ERROR_UNIT_15, STEP_3
-
 from rag_engine.generation.answering import AnswerRecord
 from rag_engine.retrieval.evidence_selection import _same_unit_first, evidence_spans
+from tests.fictional_examples import ERROR_QUESTION_15, ERROR_UNIT_7, ERROR_UNIT_15, STEP_3
 
 
 def _parent(index, path, source="月次締めエラー一覧.pdf", text=None):
@@ -26,7 +25,7 @@ def _parent(index, path, source="月次締めエラー一覧.pdf", text=None):
     )
 
 
-def test_same_unit_candidates_follow_the_top_candidate_and_keep_relative_order():
+def test_same_unit_candidates_follow_the_top_candidate_and_keep_relative_order() -> None:
     unit15 = ["２．修正方法", ERROR_UNIT_15, "【修正方法２】"]
     top = _parent(1, unit15)
     other_doc = _parent(2, ["（１）ユーザ管理", "B 【操作説明】"], source="システム管理.pdf")
@@ -38,13 +37,13 @@ def test_same_unit_candidates_follow_the_top_candidate_and_keep_relative_order()
     assert [k for k, _ in _same_unit_first(ordered)] == ["p1", "p4", "p5", "p2", "p3"]
 
 
-def test_candidates_without_a_numbered_heading_keep_retrieval_order():
+def test_candidates_without_a_numbered_heading_keep_retrieval_order() -> None:
     ordered = [(r.id, r) for r in (_parent(1, ["概要"]), _parent(2, ["概要", "【補足】"]), _parent(3, ["手順"]))]
 
     assert [k for k, _ in _same_unit_first(ordered)] == ["p1", "p2", "p3"]
 
 
-def test_budget_is_spent_on_the_same_unit_before_other_documents():
+def test_budget_is_spent_on_the_same_unit_before_other_documents() -> None:
     unit = [ERROR_UNIT_15, "【修正方法２】"]
     top = _parent(1, unit, text=STEP_3 * 30)
     sibling = _parent(2, unit, text="④出荷数量を０にします。⑤確認ボタンを押します。" * 30)
@@ -63,7 +62,7 @@ def _native(index, path, text, source="経理手順.pdf"):
     return record
 
 
-def test_native_ranges_of_later_candidates_are_reserved_in_the_budget():
+def test_native_ranges_of_later_candidates_are_reserved_in_the_budget() -> None:
     """先頭の候補の生成説明に予算を使い切らせず、後続の親の短い原文範囲を残す (#730)。"""
     first = _parent(1, ["（１）パラメータ設定"], source="システム管理.pdf", text="回答用本文: 画面の説明。" * 300)
     later = _native(2, ["Ⅴ．締め処理"], "※締め処理の後は予定月変更ボタンを押して予定月を戻してから処理を行ってください。")
@@ -72,7 +71,7 @@ def test_native_ranges_of_later_candidates_are_reserved_in_the_budget():
     assert any("予定月変更ボタン" in s["text"] for s in spans)
 
 
-def test_spans_keep_heading_sources_without_unused_business_classification():
+def test_spans_keep_heading_sources_without_unused_business_classification() -> None:
     """分類の転記は除去し、見出しの出所は引き続き保持する。"""
     record = _parent(1, ["（１）登録"], text="①保存ボタンを押します。" * 5)
     record.metadata["document"] = {"classification": {"large_category": "10_販売管理", "middle_category": "", "small_category": ""}}
@@ -82,7 +81,7 @@ def test_spans_keep_heading_sources_without_unused_business_classification():
     assert span["section_path_sources"] == ["section_header"]
 
 
-def test_span_page_end_covers_the_parent_range_until_the_page_is_pinned():
+def test_span_page_end_covers_the_parent_range_until_the_page_is_pinned() -> None:
     """頁を確定できない span は親の頁範囲を持ち、確定できた span は 1 頁に閉じる (#1080)。
 
     page だけを見ると、複数頁にまたがる親から採った span の出どころを先頭頁だけと
@@ -117,7 +116,7 @@ def test_span_page_end_covers_the_parent_range_until_the_page_is_pinned():
     assert any(s["page"] == 5 and s["page_end"] == 5 for s in pinned)
 
 
-def test_required_guide_sources_receive_budget_before_optional_unit_expansion():
+def test_required_guide_sources_receive_budget_before_optional_unit_expansion() -> None:
     first = _native(1, ["（１）設定"], "設定画面で値を入力します。", source="操作説明 A.pdf")
     second = _native(2, ["（２）反映"], "反映画面で対象を選び変更を反映します。", source="操作説明 B.pdf")
     noise = [_native(10 + i, ["（１）設定"], f"設定の補足 {i}。" * 30) for i in range(12)]
@@ -129,7 +128,7 @@ def test_required_guide_sources_receive_budget_before_optional_unit_expansion():
     assert len("".join(span["text"] for span in spans)) <= 900
 
 
-def test_guide_budget_priority_keeps_deduplicated_source_aliases():
+def test_guide_budget_priority_keeps_deduplicated_source_aliases() -> None:
     first = _parent(1, ["概要"], text="同じ操作の原文です。")
     first.metadata["document_id"] = "synthetic-document"
     duplicate = replace(first, id="duplicate", chunk_id="duplicate", chunk_uid="uid:duplicate")

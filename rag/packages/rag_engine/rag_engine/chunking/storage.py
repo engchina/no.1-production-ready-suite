@@ -9,13 +9,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rag_engine.chunking import (
     CHUNK_METADATA_SCHEMA_VERSION,
     CHUNK_SCHEMA_VERSION,
     CHUNK_STRATEGY,
-    CHUNKS_DIRECTORY,
     LATEST_CHUNKS_FILE,
     RUN_ID_PATTERN,
     SEARCH_TEXT_SCHEMA_VERSION,
@@ -35,8 +34,14 @@ from rag_engine.chunking import (
     build_small_to_big_chunks,
     validate_run_id,
 )
+from rag_engine.chunking import (
+    CHUNKS_DIRECTORY as CHUNKS_DIRECTORY,
+)
 from rag_engine.knowledge.classification import DocumentClassification, classification_from_metadata
 from rag_engine.knowledge.document_metadata import normalize_document_metadata
+
+if TYPE_CHECKING:
+    from rag_engine.models.contracts import ChunkBatch
 
 
 @dataclass(frozen=True)
@@ -472,7 +477,7 @@ def chunk_payload(result: ChunkingResult) -> dict[str, Any]:
 
 def _chunk_contracts() -> dict[str, Any]:
     """run 全体で共有する保存・検索契約を返します。"""
-    contracts = {
+    contracts: dict[str, int | str] = {
         "chunk_metadata_schema_version": CHUNK_METADATA_SCHEMA_VERSION,
         "search_text_schema_version": SEARCH_TEXT_SCHEMA_VERSION,
     }
@@ -544,7 +549,7 @@ def _write_jsonl(path: Path, payloads: Iterable[dict[str, Any]]) -> None:
             temporary_path.unlink(missing_ok=True)
 
 
-def persist_batch(batch, *, output_dir: str | Path) -> ChunkingResult:
+def persist_batch(batch: ChunkBatch, *, output_dir: str | Path) -> ChunkingResult:
     """SDK の分割済みデータを既存 manifest 形式で保存する。再分割はしない。"""
     from rag_engine.chunking import CHUNKS_DIRECTORY, LATEST_CHUNKS_FILE, _config_hash, _create_chunk_run_id
 

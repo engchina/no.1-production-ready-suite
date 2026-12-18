@@ -29,20 +29,20 @@ def proposal(identity, *, quote="", lines=""):
     return GroundedItem(kind="rule", text="合成の説明です。", citations=[GroundedCitation(evidence_id=identity, quote=quote, lines=lines)])
 
 
-def test_a_valid_id_extracts_its_own_original_and_ignores_stored_quote_text():
+def test_a_valid_id_extracts_its_own_original_and_ignores_stored_quote_text() -> None:
     evidence = [span("source-a"), {**span("source-b", text="別の原文です。"), "label": "E2"}]
     cited, error = grounded.cited_quote(proposal("source-b", quote=SOURCE), evidence)
     assert not error and cited.quote == "別の原文です。"
     assert grounded._citation_extraction(cited)["resolved_evidence_id"] == "source-b"
 
 
-def test_duplicate_ids_do_not_choose_the_first_even_if_the_originals_are_identical():
+def test_duplicate_ids_do_not_choose_the_first_even_if_the_originals_are_identical() -> None:
     cited, error = grounded.cited_quote(proposal("source-a", quote=SOURCE), [span(), span()])
     assert error and not cited.quote
     assert grounded._citation_extraction(cited)["reason_code"] == "citation_id_ambiguous"
 
 
-def test_discontinuous_units_are_extracted_separately_without_the_gap():
+def test_discontinuous_units_are_extracted_separately_without_the_gap() -> None:
     text = "最初の原文です。\n中間の未選択の原文です。\n最後の原文です。"
     evidence = [span(text=text)]
     grounded.format_functions(evidence)

@@ -62,6 +62,7 @@ def test_delimited_units_cover_every_record_once_and_map_rows_to_table_lines() -
     assert units[-1].row_end == 400
     previous_row = 0
     for unit in units:
+        assert unit.row_end is not None
         assert unit.row_start == previous_row + 1
         previous_row = unit.row_end
         # 値の表記が原本と違っても、行の番号と文字の範囲で対応する。
@@ -103,12 +104,15 @@ def test_json_units_follow_pointer_with_sorted_output_and_source_positions() -> 
     assert units[0].start == 0
     assert units[-1].end == len(element_text)
     for current, following in zip(units, units[1:], strict=False):
+        assert current.end is not None
         assert following.start == current.end + 1
     # 原本の範囲は、その JSON Pointer の値を指す。
     for unit in units:
+        assert unit.locator is not None
         pointer = unit.locator.split("..")[0]
-        node = value
+        node: object = value
         for part in pointer.lstrip("/").split("/") if pointer else []:
+            assert isinstance(node, (list, dict))
             node = node[int(part)] if isinstance(node, list) else node[part]
         raw = text[unit.source_start : unit.source_end]
         if ".." not in unit.locator:
@@ -282,16 +286,22 @@ def test_json_format_follows_escape_and_key_order_of_the_element_text() -> None:
             assert units[0].start == 0
             assert units[-1].end == len(element_text)
             if not sort_keys:
+                assert units[0].locator is not None
                 assert units[0].locator.startswith("/z")
 
 
 def test_short_sources_and_unsupported_formats_record_nothing() -> None:
-    arguments = {"items": [], "ids": [], "element_texts": {}}
     assert (
-        unstructured_source_map(b"a" * 8192, extension=".csv", content_type="", **arguments) is None
+        unstructured_source_map(
+            b"a" * 8192, extension=".csv", content_type="", items=[], ids=[], element_texts={}
+        )
+        is None
     )
     assert (
-        unstructured_source_map(b"a" * 9000, extension=".pdf", content_type="", **arguments) is None
+        unstructured_source_map(
+            b"a" * 9000, extension=".pdf", content_type="", items=[], ids=[], element_texts={}
+        )
+        is None
     )
 
 
@@ -320,8 +330,13 @@ def test_structured_records_map_lines_by_record_id() -> None:
         ]
     )
     mapped = _with_structured_records_source_map(extraction, data).parser_artifacts["source_map"]
+    assert isinstance(mapped, dict)
     assert mapped["scheme"] == SCHEME_JSONL_LINE
-    assert mapped["elements"]["r2"][0]["locator"] == "line=3"
+    by_id = mapped["elements"]
+    assert isinstance(by_id, dict)
+    spans = by_id["r2"]
+    assert isinstance(spans, list) and isinstance(spans[0], dict)
+    assert spans[0]["locator"] == "line=3"
     assert structured_record_ranges(data.decode())["r2"].locator == "line=3"
 
 
@@ -346,7 +361,8 @@ def test_adapter_rewrites_json_text_only_for_the_same_value() -> None:
 def test_single_column_csv_has_one_line_per_record(data: bytes, expected: str) -> None:
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
     table = registry._single_column_csv_table(data, profile, "text/csv")
-    assert table is not None and table.table.text == expected
+    assert table is not None and isinstance(table.table, SimpleNamespace)
+    assert table.table.text == expected
     assert table.has_spaces is False
 
 

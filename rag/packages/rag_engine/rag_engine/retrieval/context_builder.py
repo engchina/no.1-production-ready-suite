@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, is_dataclass, replace
 from typing import Any, Literal
 
@@ -859,7 +859,7 @@ def _context_bundle_from_parent_evidence(
         records=records,
         text=text,
         evidence=evidence,
-        evidence_tree=evidence_tree,
+        evidence_tree=tuple(evidence_tree),
         excluded_evidence=excluded,
     )
 
@@ -954,7 +954,7 @@ def record_has_image_evidence(record: Any) -> bool:
     return any(_iter_image_evidence_refs(metadata))
 
 
-def _iter_image_evidence_refs(metadata: dict[str, Any]):
+def _iter_image_evidence_refs(metadata: dict[str, Any]) -> Iterator[dict[str, Any]]:
     # 図の中の文字（OCR）の entry は持ち主の図にまとめて数える（#3455）。
     raw_images = metadata.get("image_evidence")
     if isinstance(raw_images, list):

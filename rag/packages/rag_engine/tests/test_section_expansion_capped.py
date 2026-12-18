@@ -33,7 +33,7 @@ from tests.test_section_expansion import (
 )
 
 
-def test_capped_candidate_section_is_read_after_the_minimum_scope():
+def test_capped_candidate_section_is_read_after_the_minimum_scope() -> None:
     """外れた候補の章節（第4章）を、起点の所有の章節（3.1）の後に読み、回答に未反映の章節にしない。"""
     stub = SectionStub()
 
@@ -48,7 +48,7 @@ def test_capped_candidate_section_is_read_after_the_minimum_scope():
     assert [child.role for child in added] == [sections.SECTION_CONTEXT_ROLE]
 
 
-def test_capped_candidate_in_a_read_section_adds_nothing():
+def test_capped_candidate_in_a_read_section_adds_nothing() -> None:
     """外れた候補の章節がすでに読んだ章節なら、もう一度読まない。"""
     stub = SectionStub()
 
@@ -72,7 +72,7 @@ class ParentOwnerStub(SectionStub):
         return replace(outline, owner_section_id=self.owners[chunk_uid])
 
 
-def test_capped_candidate_owned_by_a_parent_section_is_not_read():
+def test_capped_candidate_owned_by_a_parent_section_is_not_read() -> None:
     """子の章節を持つ章節・文書全体は読まない（文書の全体を無制限に入れない）。"""
     stub = ParentOwnerStub({"c32a": "s3", "c4a": sections.ROOT_SECTION_ID})
 
@@ -86,7 +86,7 @@ def test_capped_candidate_owned_by_a_parent_section_is_not_read():
     assert result.unread == [] and result.omitted == []
 
 
-def test_capped_candidate_over_half_of_the_input_is_omitted_not_unread():
+def test_capped_candidate_over_half_of_the_input_is_omitted_not_unread() -> None:
     """入力の上限の 1/2 を超える章節は読まず、回答に出さない診断（omitted）にだけ残す（#5812）。"""
     stub = SectionStub()
     # 1 章節 600 字 > 1,000 の 1/2。
@@ -98,7 +98,7 @@ def test_capped_candidate_over_half_of_the_input_is_omitted_not_unread():
     assert [(item["section_id"], item["read"]) for item in result.trace["related"]] == [("s4", "over_limit")]
 
 
-def test_capped_candidate_is_not_read_without_time_for_generation():
+def test_capped_candidate_is_not_read_without_time_for_generation() -> None:
     """回答の生成に残す時間が無ければ読まず、時間の上限として診断に残す（予算の不足と分ける。#5184）。"""
     stub = SectionStub()
     remaining = iter([600.0, 100.0])
@@ -119,7 +119,7 @@ def test_capped_candidate_is_not_read_without_time_for_generation():
     assert [(item.section_id, item.reason) for item in result.omitted] == [("s4", sections.STOP_TIME_LIMIT)]
 
 
-def test_capped_candidate_of_another_document_is_not_read():
+def test_capped_candidate_of_another_document_is_not_read() -> None:
     """起点の無い文書の候補は読まない（同じ文書の章節だけを補う）。"""
     stub = TwoDocumentStub()
 
@@ -133,7 +133,7 @@ def _record(chunk_id: str):
     return _stored_chunk_answer_record(_other_chunk(chunk_id) if chunk_id.startswith("o") else _child(chunk_id))
 
 
-def test_capped_candidate_ids_are_the_top_k_candidates_removed_by_the_per_document_cap():
+def test_capped_candidate_ids_are_the_top_k_candidates_removed_by_the_per_document_cap() -> None:
     """上位 top_k 件のうち、文書ごとの上限で外した候補だけを返す（top_k の外・上限が無いときは返さない）。"""
     ranked = [_record(chunk) for chunk in ("c31a", "c32a", "c4a", "o1a", "c2a", "c33a")]
     context = replace(_seed_context("c31a"), ranked_candidates=tuple(ranked))
@@ -144,7 +144,7 @@ def test_capped_candidate_ids_are_the_top_k_candidates_removed_by_the_per_docume
     assert capped_candidate_ids(context, replace(capped, max_anchors_per_document=0), top_k=5) == []
 
 
-def test_answer_section_phase_reads_sections_of_capped_candidates():
+def test_answer_section_phase_reads_sections_of_capped_candidates() -> None:
     """回答の章節の拡張は、主の検索で文書ごとの上限から外した候補の章節を読む。"""
     stub = SectionStub()
     unused = lambda *a, **k: (_ for _ in ()).throw(AssertionError("unexpected I/O"))  # noqa: E731

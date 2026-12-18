@@ -34,13 +34,31 @@ updated: 2026-12-06
 - **Python は 3.12 に固定する**（全 `pyproject.toml` の `requires-python = ">=3.12,<3.13"`、直下の `.python-version` は `3.12`。uv は project の中で直下の `.python-version` を読まないため、上限は `requires-python` で掛ける）。版を変えるときは `pyproject.toml`・`uv.lock`・CI の `python-version`・各製品の `init_script.sh` の `uv python install` / `--python` を同じ PR でそろえる。
 - Python の整形は `ruff format`（black は使わない。CI は `uv run ruff format --check .`）。整形だけの commit は `.git-blame-ignore-revs` に載せる。pre-commit（`.pre-commit-config.yaml`）は gitleaks、commit する backend のファイルへの `ruff format --check` / `ruff check`、`check-docs.py check`（毎回）、stage した差分の AI のレビュー（`.github/scripts/pre-commit-ai-review.sh`。指示は [review-rules.md](./review-rules.md)。指摘を表示するだけで commit は止めない。`claude` の CLI が無ければ何もしない。差分は外へ送るので、gitleaks が失敗した・無いときは送らない。止めるには `PR_PRECOMMIT_AI_REVIEW=0`。#6139）。
 - Python の共通設定と例外（#6882）は `bash .github/scripts/python-quality.sh --base origin/main` で確認する。CI は全設定と変更した .py / .pyi、pre-commit はステージした対象を検査する。既存の抑制コメントを別のコードに移した場合も追加として扱う。専用の Ruff job がない補助スクリプトは行と規則を比較し、違反の追加と整形済みファイルの未整形化を拒否する。未整形だったファイルの整形は別途行う。個別の設定・除外の追加が必要なら、検査方針の変更理由と検証を添えてレビューを受ける。
-- 専用 mypy が一部だけを検査する場所や独立したスクリプトは、変更した Python の配備単位で補助検査も行う（#6893）。`bash .github/scripts/mypy-changes.sh --base origin/main`（全対象は `--all`）。同じ軽量環境で比較元と変更後を strict で検査し、ファイル・該当行の内容・規則・診断文の組ごとに増加を防ぐ。追加依存の無い環境なので import-not-found / import-untyped の増加は報告に限る。専用 job の依存環境・判定は変えない。
+- 専用 mypy が一部だけを検査する場所や独立したスクリプトは、変更した Python の配備単位で補助検査も行う（#6893）。`bash .github/scripts/mypy-changes.sh --base origin/main`（全対象は `--all`）。同じ軽量環境で比較元と変更後を strict で検査し、ファイル・該当行の内容・規則・診断文の組ごとに増加を防ぐ。mypy と pytest は rag/backend/uv.lock と同じ版を使い、テストのデコレータを解決する。全サービスの依存は入れないので import-not-found / import-untyped の増加は報告に限る。専用 job の依存環境・判定とは分ける。
+- 型診断の一括検証では上記に `--all --report tmp/mypy-report.json` を付ける（#6917、保存先の親は先に作り、毎回新しいファイル名を指定する）。比較元のコミット、Python・mypy・pytest の版、配備単位・規則ごとの変更前、解消、新規、変更後を記録する。診断の本文やソースは保存しない。新規のうち失敗に数えるのは `blocking_added`。依存を揃えた専用環境の診断数とは合算しない。
 - root の `scripts/` と `.github/` は `Suite / Scripts` が検査する（shellcheck・`scripts/tests/`・workflow の actionlint・zizmor。zizmor の設定と除外の理由は `.github/zizmor.yml`）。
 - **依存を足す・外すときは [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) も同じ PR でそろえる。** `Suite / Scripts` の `scripts/third-party-notices.py check` が、表の部品が lockfile の依存から外れたときと、npm に permissive でないライセンスの package が増えて表に無いときに失敗する（lockfile の変更でも動く。Python のライセンスは lockfile に無いので、手順は同じ文書の「一覧の更新の手順」。#3392）。
 - **platform の frontend の package（`platform/packages/*/package.json`）の依存を変えたら、3 製品の `frontend/package-lock.json` も同じ PR で合わせる**（各製品の `frontend/` で `npm install --package-lock-only --ignore-scripts`）。製品の lock はその依存の範囲を書き写していて、ずれても `npm ci` は通る。`Suite / Scripts` の `scripts/check-frontend-lock-sync.py` が、写しが `package.json` と違うときに失敗する（Dependabot の platform の frontend の更新でも起きる。#6231）。
 - **文書は `Docs check` の job の `scripts/check-docs.py check` が確かめる（変更の種類で絞らず毎回動く。Markdown を変えない PR でも、文書がリンクするファイルを消す・改名するとリンクが切れるため。#6139）。** `docs/` の下の文書の先頭の項目（仕様の文書は `title` / `version` / `status` / `owner` / `created` / `updated`、決定・知見・保管した文書はそれぞれの項目）、切れた相対リンク、1,200 行を超える文書、どの Markdown からも参照されない文書、root の `AGENTS.md` の表に入口の無い直下のディレクトリを失敗にする。**`version` と `updated` は、影響度が MEDIUM 以上の変更で上げる**（MEDIUM は minor、HIGH は major。LOW の変更では変えない。並行する PR が同じ行を変えて衝突するのを避けるため）。基準は [knowledge.md](./knowledge.md)。月次の確認（800 行を超えた文書・6 か月更新の無い文書・テストの層の比率・知見の集計）は `docs-health-monthly.yml` が毎月 Issue にする。
 - **テストの層の比率の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Suite / Scripts` の `scripts/test-pyramid.py` が数え（E2E は Playwright の spec、Integration は実 Oracle を使う pytest（`oracle-integration.yml` が実行するものと同じ印: RAG は fixture `oracle_db`、NL2SQL / Agent は `<製品>_RUN_ORACLE_INTEGRATION`）、Unit はそれ以外の pytest と frontend の単体テスト）、目標から 10 ポイントを超えて外れた層を warning で出す（失敗にはしない）。テストを足すときは、足りない層から足す。
 - `AGENTS.md` の大きさは `Suite / Scripts` の `scripts/check-agents-md-size.sh` が確かめる（直下は 20 KiB、直下と各ディレクトリの `AGENTS.md` の合計は 32 KiB まで。`AGENTS.md`・`docs/agents/` の変更でも動く。#2276）。超えたら詳細を `docs/agents/`（製品は `<製品>/docs/agents/`）へ移す。
+
+## 任意依存の型を補う調査（#6914）
+
+表計算・文書の処理で外部ライブラリの型が不足するときは、同じファイル群を通常の依存と型スタブ付きの両方で検査する。以下は Bash でリポジトリ直下から実行する例。対象はロックファイルのある Python 3.12 のプロジェクトで、事前にその CI と同じ `uv sync --locked` と必要な extra で環境を準備する。
+
+```bash
+stubs="$PWD/scripts/mypy-stubs.txt"
+cd rag/services/preprocess/excel_to_jsonl
+mapfile -t targets < <(git ls-files '*.py' '*.pyi')
+export MYPYPATH="$PWD/src"
+uv run --no-sync --with mypy==2.4.1 python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+uv run --no-sync --with-requirements "$stubs" python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+```
+
+診断があれば終了値は 1 になるため、2 回とも個別に実行する。ファイル・行・規則・メッセージで増減を比較し、型が見えて初めて分かった引数・戻り値・欠損値の扱いを別に記録する。2 以上の終了値は検査自体の異常。開発用の追加環境にだけ依存を重ねるため、製品の依存・ロック・CI の判定は変えない。軽量な差分検査の件数とは合算しない。
+
+`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。スタブのない別ライブラリの型情報は補えない。
 
 ## ローカルの検証の範囲
 

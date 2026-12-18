@@ -4,8 +4,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from grounded_stub import AnswerOutput
-
 from rag_engine.config import get_settings
 from rag_engine.generation.answering import (
     QUESTION_DISPLAY_METADATA_SEPARATOR,
@@ -17,17 +15,18 @@ from rag_engine.generation.answering import (
     extract_original_question,
 )
 from rag_engine.retrieval.question_planning import plan_question
+from tests.grounded_stub import AnswerOutput
 
 
 class QuestionPlanningTests(unittest.TestCase):
-    def test_plan_keeps_only_what_later_steps_use(self):
+    def test_plan_keeps_only_what_later_steps_use(self) -> None:
         """後続が使うのは質問理解だけ。画像の添付は質問ではなく回答のモデルで決める（#3444）。"""
         plain = plan_question("再発行できない条件を教えてください。")
         self.assertFalse(hasattr(plain, "inquiry_conditions"))
         self.assertEqual(set(plain.to_payload()), {"original_question"})
 
-    def test_answer_result_includes_question_plan_in_display_prompt_and_payload(self):
-        from grounded_stub import stub_generation
+    def test_answer_result_includes_question_plan_in_display_prompt_and_payload(self) -> None:
+        from tests.grounded_stub import stub_generation
 
         stub_generation(self)
         settings = get_settings()
@@ -91,7 +90,7 @@ class QuestionPlanningTests(unittest.TestCase):
         self.assertNotIn("[Question Plan]", prompt)
         self.assertEqual(payload["question_plan"], {"original_question": result.question_plan.original_question})
 
-    def test_extract_original_question_strips_question_plan_metadata(self):
+    def test_extract_original_question_strips_question_plan_metadata(self) -> None:
         displayed = "\n".join(["元の質問", "", QUESTION_PLAN_SEPARATOR, "実行処理: 画面・画像確認"])
 
         self.assertEqual(extract_original_question(displayed), "元の質問")

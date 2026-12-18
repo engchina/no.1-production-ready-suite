@@ -12,6 +12,7 @@ from rag_engine.chunking.constants import FORM_VISUAL_RAW_TYPES, _bool_value, _i
 from rag_engine.chunking.records import (
     _bbox_contains,
     _bbox_tuple,
+    _copy_metadata,
     _image_evidence_embedding_modality,
     _record_text_for_chunk,
     _vision_projection_status,
@@ -32,7 +33,8 @@ def _source_record_ref(record: dict[str, Any]) -> dict[str, Any]:
     }
     if text_preview:
         ref["text_preview"] = text_preview
-    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    raw_value = record.get("raw")
+    raw = raw_value if isinstance(raw_value, dict) else {}
     state = _vision_projection_status(record)
     if state is not None:
         ref["vision_text_projection_status"] = state
@@ -127,7 +129,7 @@ def _image_evidence(
                 "vision_model": str(ref.get("vision_model") or ""),
                 "vision_error": str(ref.get("vision_error") or ""),
                 "visual_kind": str(ref.get("visual_kind") or ref.get("picture_kind") or ref.get("visual_artifact_type") or ""),
-                "visual_structure": (dict(ref.get("visual_structure")) if isinstance(ref.get("visual_structure"), dict) else {}),
+                "visual_structure": _copy_metadata(ref.get("visual_structure")),
                 "visual_role": visual_role_from_ref(ref),
                 "embedding_modality": _image_evidence_embedding_modality(ref),
             }
@@ -212,7 +214,7 @@ def _table_image_evidence(
                         or raw.get("visual_artifact_type")
                         or ("table" if table_id else "")
                     ),
-                    "visual_structure": (dict(raw.get("visual_structure")) if isinstance(raw.get("visual_structure"), dict) else {}),
+                    "visual_structure": _copy_metadata(raw.get("visual_structure")),
                     "visual_role": visual_role_from_ref(raw),
                     "relationship": str(raw.get("relationship") or "contained_in_table"),
                     "table_id": table_id,
@@ -252,7 +254,8 @@ def _form_image_evidence(
             context_crop_path = str(region.get("context_crop_path") or region.get("vision_context_crop") or "").strip()
             image_id = record_id or f"{source_run_id or 'run'}-form-page-{page}"
             seq_no = int(region.get("seq_no") or 0)
-            bbox = region.get("bbox") if isinstance(region.get("bbox"), list) else []
+            bbox_value = region.get("bbox")
+            bbox = bbox_value if isinstance(bbox_value, list) else []
             asset_kind = "crop"
         else:
             image_id = f"{source_run_id or 'run'}-form-page-{page}"
@@ -334,7 +337,8 @@ def _annotation_context(refs: Sequence[dict[str, Any]], *, category: str) -> lis
     for ref in refs:
         if str(ref.get("category") or "") != category:
             continue
-        relationship = ref.get("layout_relationship") if isinstance(ref.get("layout_relationship"), dict) else {}
+        relationship_value = ref.get("layout_relationship")
+        relationship = relationship_value if isinstance(relationship_value, dict) else {}
         item = {
             "record_id": str(ref.get("record_id") or ""),
             "page": int(ref.get("page") or 0),
@@ -355,7 +359,8 @@ def _list_context(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     for ref in refs:
         if str(ref.get("category") or "") != "List-item":
             continue
-        list_item = ref.get("list_item") if isinstance(ref.get("list_item"), dict) else {}
+        list_item_value = ref.get("list_item")
+        list_item = list_item_value if isinstance(list_item_value, dict) else {}
         items.append(
             {
                 "record_id": str(ref.get("record_id") or ""),
@@ -378,7 +383,8 @@ def _formula_context(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     for ref in refs:
         if str(ref.get("category") or "") != "Formula":
             continue
-        formula = ref.get("formula") if isinstance(ref.get("formula"), dict) else {}
+        formula_value = ref.get("formula")
+        formula = formula_value if isinstance(formula_value, dict) else {}
         expression = str(formula.get("expression") or ref.get("text_preview") or "").strip()
         if not expression:
             continue
@@ -399,7 +405,8 @@ def _formula_context(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 def _form_context(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     fields: list[dict[str, Any]] = []
     for ref in refs:
-        form_field = ref.get("form_field") if isinstance(ref.get("form_field"), dict) else {}
+        form_field_value = ref.get("form_field")
+        form_field = form_field_value if isinstance(form_field_value, dict) else {}
         if not form_field:
             continue
         item: dict[str, Any] = {

@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -50,14 +51,14 @@ id_filter = os.environ.get("TAIL_LOGS_ID_FILTER", "").replace("-", "_", 1)
 product = os.environ.get("TAIL_LOGS_PRODUCT", "nl2sql")
 
 
-def loads(value):
+def loads(value: str) -> Any:
     try:
         return json.loads(value)
     except (ValueError, TypeError):
         return None
 
 
-def timestamp(record, realtime):
+def timestamp(record: dict[str, Any], realtime: str | int | None) -> str | None:
     # 旧 naive アプリ時刻は UTC と明記して解釈。journald の epoch があればそちらが正本。
     value = record.get("timestamp") or record.get("asctime")
     stamp = None
@@ -75,15 +76,19 @@ def timestamp(record, realtime):
     if stamp is None:
         epoch = record.get("timestamp_epoch")
         try:
-            stamp = datetime.fromtimestamp(
-                float(epoch if epoch is not None else float(realtime) / 1e6), UTC
-            )
+            if epoch is not None:
+                seconds = float(epoch)
+            elif realtime is not None:
+                seconds = float(realtime) / 1e6
+            else:
+                return None
+            stamp = datetime.fromtimestamp(seconds, UTC)
         except (ValueError, TypeError, OverflowError, OSError):
             return None
     return stamp.astimezone(JST).isoformat(timespec="milliseconds")
 
 
-def render(line):
+def render(line: str) -> None:
     unit, realtime, message = "", None, line
     outer = loads(line)
     if isinstance(outer, dict) and "MESSAGE" in outer:
@@ -151,7 +156,7 @@ def render(line):
     )
 
 
-def main():
+def main() -> None:
     for line in sys.stdin:
         try:
             render(line.rstrip("\n"))

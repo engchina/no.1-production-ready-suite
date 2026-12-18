@@ -174,7 +174,7 @@ def test_csv_row_cells_cite_the_original_header_text() -> None:
     空・重複の表頭は記録の列名では補った名前になるが、表頭の段には原本の文字（空は空）を使う。
     表頭より右の列（列の多い行）は表頭の文字が無い。
     """
-    lines = [
+    lines: list[DocumentLine | RowLine] = [
         DocumentLine(
             record_id="document",
             source_type="csv",
