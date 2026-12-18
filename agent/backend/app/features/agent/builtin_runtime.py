@@ -59,7 +59,12 @@ from agents import (
     set_tracing_disabled,
 )
 from agents.items import ModelResponse
-from agents.run_config import CallModelData, ModelInputData, ToolErrorFormatterArgs
+from agents.run_config import (
+    CallModelData,
+    ModelInputData,
+    ToolErrorFormatterArgs,
+    ToolExecutionConfig,
+)
 from agents.tool import FunctionToolResult
 from agents.tool_context import ToolContext
 from openai import (
@@ -339,6 +344,7 @@ from app.features.agent.tool_arguments import (
     parse_arguments,
     validate_arguments,
 )
+from app.features.agent.tool_concurrency import PREDECESSOR_FAILED, RUN_SLOTS, ToolBarrier
 from app.features.agent.tool_media import (
     model_tool_output,
     plan_image_delivery,
@@ -1696,6 +1702,7 @@ class _ToolRecorder:
         self.approved_faq_choice: dict[str, Any] | None = None
         # モデルに渡したツール（名前 → 定義・handler・モデルに見せた schema。#2630）。
         self.entries: dict[str, _ToolEntry] = {}
+        self.barrier = ToolBarrier()
         # この Run の資料の範囲（#6057。最初の RAG のツールの呼び出しで Run から読む）。
         self._document_scope: file_scope.DocumentScope | None = None
         self._document_scope_loaded = False
@@ -2050,6 +2057,14 @@ class _ToolRecorder:
         return payload
 
     async def invoke(self, name: str, arguments: str, call_id: str) -> str | list[Any]:
+        entry = self.entries.get(name)
+        contract = entry.definition if entry and entry.handler else tool_registry.get(name)
+        async with self.barrier.enter(contract, call_id) as ready:
+            return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+
+    async def _invoke_after_wait(
+        self, name: str, arguments: str, call_id: str, *, ready: bool
+    ) -> str | list[Any]:
         """モデルが呼んだツールを、境界の順（取消 → 引数 → ツール権限・承認 → handler）で実行する。
 
         通常の実行・承認の再開・MCP 接続のツール・登録済みのツールで同じ境界を通る（#2609・#2610・
@@ -2066,6 +2081,14 @@ class _ToolRecorder:
         if call_id and call_id in self.held_calls:
             # 同じ応答で回答前の確認を出した（#3352）。確認の答えを待つ間は実行しない。
             return self.held_result(name, call_id, arguments)
+        if not ready:
+            return self.reject_call(
+                ToolCall(name=name, arguments={}, trace_id=call_id),
+                {
+                    "error": "先の操作の完了を確認できないため、この操作は実行していません。",
+                    "error_code": PREDECESSOR_FAILED,
+                },
+            )
         # 進展の無い呼び出しが上限に達した Run では、同じ応答の残りの呼び出しも実行しない（#2580。
         # Run は次のモデルの呼び出しの前に失敗にする）。
         stop = await asyncio.to_thread(self.loop_stop_finding)
@@ -2308,9 +2331,11 @@ class _ToolRecorder:
                     output,
                 )
             # 結果の画像は SDK の画像の出力で渡す（#2650。`deliver_images` が決めたもの）。
-            return model_tool_output(
+            delivered = model_tool_output(
                 json.dumps(output, ensure_ascii=False, default=str), tool_result_images(result)
             )
+            self.barrier.succeeded(call_id)
+            return delivered
         return json.dumps(
             self.with_loop_notice(tool_failure_payload(result), step_id), ensure_ascii=False
         )
@@ -3098,6 +3123,9 @@ class _ConfirmationTurnHooks(AgentHooks[Any]):
     async def on_llm_end(
         self, context: RunContextWrapper[Any], agent: Agent[Any], response: ModelResponse
     ) -> None:
+        self.recorder.barrier.begin_turn(
+            item.call_id for item in response.output if item.type == "function_call"
+        )
         await self.recorder.hold_for_confirmation(context, list(response.output))
 
 
@@ -3992,6 +4020,7 @@ def _run_config(run_id: str, sdk_agent: Agent[Any]) -> RunConfig:
     config = RunConfig(
         tool_not_found_behavior="return_error_to_model",
         tool_error_formatter=format_error,
+        tool_execution=ToolExecutionConfig(max_function_tool_concurrency=RUN_SLOTS),
         call_model_input_filter=model_input,
     )
     selected_model = getattr(sdk_agent, _REPORT_SELECTION_MODEL_ATTR, None)
@@ -4620,7 +4649,15 @@ async def resume_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                     # 承認済みの同時呼出しだけを実行し、却下を再提案するモデルのターンを作らない。
                     sdk_agent.tool_use_behavior = "stop_on_first_tool"
                 state = await RunState.from_string(sdk_agent, state_text)
-                for item in state.get_interruptions():
+                interruptions = list(state.get_interruptions())
+                if isinstance(sdk_agent.hooks, _ConfirmationTurnHooks):
+                    # 却下した操作を除き、個別に承認された呼び出しを順に再検査する。
+                    sdk_agent.hooks.recorder.barrier.begin_turn(
+                        item.call_id
+                        for item in interruptions
+                        if item.call_id and decisions.get(item.call_id, False)
+                    )
+                for item in interruptions:
                     call_id = str(getattr(item, "call_id", "") or "")
                     if decisions.get(call_id, False):
                         state.approve(item)

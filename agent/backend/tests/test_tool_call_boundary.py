@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -749,3 +750,85 @@ def test_superseded_execution_starts_no_new_tool() -> None:
     with run_claim.execution_fence("run_m", old), pytest.raises(RunNotActiveError):
         memory.start_builtin_tool_step("run_m", ToolCall(name=READ, trace_id="c1"))
     assert memory.get_run("run_m").steps == []
+
+
+def test_turn_preserves_call_ids_and_orders_writes(monkeypatch: MonkeyPatch, calls: _Calls) -> None:
+    """同じ応答の読み取りは重ね、両方が終わってから書き込みを一つずつ送る。"""
+    started = threading.Barrier(2)
+    second_finished = threading.Event()
+    order: list[int] = []
+
+    def read(arguments: dict[str, Any], _context: ToolInvocationContext) -> dict[str, Any]:
+        n = int(arguments["count"])
+        started.wait(timeout=5)
+        if n == 1:
+            assert second_finished.wait(timeout=5)
+        order.append(n)
+        if n == 2:
+            second_finished.set()
+        return {"count": n}
+
+    def write(arguments: dict[str, Any], _context: ToolInvocationContext) -> dict[str, Any]:
+        n = int(arguments["count"])
+        order.append(n)
+        return {"count": n}
+
+    for name, handler in [(READ, read), (WRITE, write)]:
+        definition = tool_registry.get(name)
+        assert definition is not None
+        tool_registry.register(definition, handler)
+    model = _script(
+        monkeypatch,
+        [
+            function_call(name, {"count": n}, call_id=f"call-{n}")
+            for n, name in enumerate([READ, READ, WRITE, WRITE], start=1)
+        ],
+        [assistant_message("終わりました。")],
+    )
+    anyio.run(builtin_runtime.execute_run, _create_run())
+    assert order == [2, 1, 3, 4]
+    for n in range(1, 5):
+        assert _tool_output(model, 1, f"call-{n}")["count"] == n
+
+
+@pytest.mark.parametrize("change", ["failure", "deny", "cancel", "budget"])
+def test_turn_rechecks_before_waiting_write(
+    monkeypatch: MonkeyPatch, calls: _Calls, change: str
+) -> None:
+    from app.features.agent.support_task import BUDGET_EXCEEDED_CODE
+    from app.features.agent.tool_concurrency import PREDECESSOR_FAILED
+    from app.settings import get_settings
+
+    def first(context: ToolInvocationContext) -> None:
+        if change == "failure":
+            raise RuntimeError("合成の失敗")
+        if change == "deny":
+            runtime_config_store.patch_tool_policy(allow=[], ask=[], deny=[WRITE])
+        if change == "cancel":
+            assert context.run_id is not None
+            runtime_repository.cancel_run(context.run_id)
+
+    calls.on_read = first
+    if change == "budget":
+        monkeypatch.setattr(get_settings(), "agent_max_tool_calls_per_task", 1)
+    model = _script(
+        monkeypatch,
+        [
+            function_call(READ, {"count": 1}, call_id="read"),
+            function_call(WRITE, {"count": 2}, call_id="write"),
+        ],
+        [assistant_message("書きませんでした。")],
+    )
+    run_id = _create_run()
+    anyio.run(builtin_runtime.execute_run, run_id)
+    assert calls.of(READ) == [{"count": 1}]
+    assert calls.of(WRITE) == []
+    if change == "cancel":
+        assert runtime_repository.get_run(run_id).status == RunStatus.CANCELLED
+    elif change == "failure":
+        assert _tool_output(model, 1, "write")["error_code"] == PREDECESSOR_FAILED
+    elif change == "budget":
+        assert _tool_output(model, 1, "write")["error_code"] == BUDGET_EXCEEDED_CODE
+    else:
+        result = runtime_repository.get_run(run_id).steps[-1].tool_result
+        assert result is not None and result.policy_decision == "deny"
