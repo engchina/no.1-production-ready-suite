@@ -2,8 +2,10 @@
 
 import json
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from rag_engine.chunking import (
     CHILD_CHUNK_LEVEL,
@@ -26,10 +28,11 @@ from rag_engine.chunking import (
     load_latest_chunk_run_for_source,
     load_latest_or_source_chunk_run,
 )
+from rag_engine.chunking.constants import DocumentChunk
 
 
 class ChunkingTests(unittest.TestCase):
-    def test_builds_parent_child_chunks_with_seq_metadata(self):
+    def test_builds_parent_child_chunks_with_seq_metadata(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Section-header", "Ⅰ. 仕入先の登録"),
@@ -71,7 +74,7 @@ class ChunkingTests(unittest.TestCase):
             self.assertIn("支払区分に5を設定します。", native_text)
             self.assertNotIn("Ⅰ. 仕入先の登録", native_text)
 
-    def test_picture_and_ocr_records_with_same_bbox_are_one_atomic_child(self):
+    def test_picture_and_ocr_records_with_same_bbox_are_one_atomic_child(self) -> None:
         bbox = [10, 20, 300, 400]
         payload = _viewer_payload(
             [
@@ -121,7 +124,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("回答用本文", children[0].text)
         self.assertIn("OCR抽出テキスト:\n請求先欄 会社名", children[0].text)
 
-    def test_picture_ocr_is_folded_into_its_picture_image_once(self):
+    def test_picture_ocr_is_folded_into_its_picture_image_once(self) -> None:
         """図と同じ bbox の OCR は図の画像の ocr_text になり、画像は 1 件だけ（#3455）。"""
         bbox = [10, 30, 90, 80]
         children = self._picture_children(
@@ -139,7 +142,7 @@ class ChunkingTests(unittest.TestCase):
         ocr_ref = next(ref for ref in children[0].source_record_refs if ref["raw_type"] == "picture_ocr_text")
         self.assertEqual(ocr_ref["picture_record_id"], "docling-p1-2")
 
-    def test_picture_ocr_joins_its_picture_across_bbox_rounding_and_by_explicit_link(self):
+    def test_picture_ocr_joins_its_picture_across_bbox_rounding_and_by_explicit_link(self) -> None:
         """丸めの境目の bbox の差・明示の結び付き（source_picture_ref）でも、OCR は図と同じ child（#3455）。"""
         for name, ocr_bbox, ocr_raw in (
             ("bbox_rounding", [10.06, 30, 90, 80], {}),
@@ -158,7 +161,7 @@ class ChunkingTests(unittest.TestCase):
                 self.assertEqual([r["record_id"] for r in children[0].source_record_refs], ["docling-p1-2", "docling-p1-3"])
                 self.assertEqual([i["image_id"] for i in children[0].metadata["image_evidence"]], ["docling-p1-2"])
 
-    def test_ocr_only_picture_child_carries_the_picture_image(self):
+    def test_ocr_only_picture_child_carries_the_picture_image(self) -> None:
         """図の record が無く OCR だけの図も、OCR の page・bbox を図の領域にした画像の根拠を持つ（#3455）。"""
         children = self._picture_children(
             [
@@ -174,7 +177,7 @@ class ChunkingTests(unittest.TestCase):
         )
         self.assertEqual(image["ocr_text"], "OCR抽出テキスト: 保存 取消")
 
-    def test_ocr_of_inline_icon_is_not_image_evidence(self):
+    def test_ocr_of_inline_icon_is_not_image_evidence(self) -> None:
         """inline icon の図とその OCR は、OCR があっても画像の根拠にしない（#3455）。"""
         bbox = [72, 40, 80, 48]
         children = self._picture_children(
@@ -188,13 +191,13 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(len(children), 1)
         self.assertNotIn("image_evidence", children[0].metadata)
 
-    def _picture_children(self, records):
+    def _picture_children(self, records: list[dict[str, Any]]) -> list[DocumentChunk]:
         chunks = build_small_to_big_chunks(
             _viewer_payload(records), source_run_id="abcdef", selected_engine_ids=["docling"], config=ChunkingConfig()
         )
         return [chunk for chunk in chunks if chunk.chunk_level == CHILD_CHUNK_LEVEL and "Picture" in chunk.metadata["source_categories"]]
 
-    def test_content_picture_without_text_is_kept_as_image_evidence_chunk(self):
+    def test_content_picture_without_text_is_kept_as_image_evidence_chunk(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -226,7 +229,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(children[0].metadata["image_evidence"][0]["embedding_modality"], "image_evidence")
         self.assertEqual(children[0].metadata["image_evidence"][0]["crop_path"], "docling/vision/docling-p1-1.png")
 
-    def test_scanned_table_picture_preserves_visual_structure_for_text_and_image_retrieval(self):
+    def test_scanned_table_picture_preserves_visual_structure_for_text_and_image_retrieval(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -275,7 +278,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("visual_structure", visual_context)
         self.assertNotIn("{", visual_context)
 
-    def test_flatten_table_html_finishes_quickly_on_many_cell_separators(self):
+    def test_flatten_table_html_finishes_quickly_on_many_cell_separators(self) -> None:
         """`/` の無い `| | | …` でも時間内に終わる（以前の正規表現は指数的に後戻りした。#1646）。"""
         import time
 
@@ -289,7 +292,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(_flatten_table_html("<table><tr><td>a</td><td>b</td></tr></table>"), "a | b")
         self.assertEqual(_flatten_table_html("<p>2024/01/01</p>"), "2024/01/01")
 
-    def test_retrieval_text_context_is_plain_text_without_cut_html_or_json(self):
+    def test_retrieval_text_context_is_plain_text_without_cut_html_or_json(self) -> None:
         """埋め込み用の補足は、HTML や JSON の途中で切れた文字列を含まず、表の内容を半端に二重化しない (#592)。"""
         from rag_engine.chunking import _context_preview, _flatten_table_html, _table_search_text, _table_visual_evidence_text
 
@@ -349,13 +352,13 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("駅前店のアイコン", text)
         self.assertEqual(_table_visual_evidence_text({"raw": {"table_visual_evidence": [own_crop]}}), "")
 
-    def _children(self, payload, config=None):
+    def _children(self, payload: dict[str, Any], config: ChunkingConfig | None = None) -> tuple[list[DocumentChunk], list[DocumentChunk]]:
         chunks = build_small_to_big_chunks(
             payload, source_run_id="abcdef", selected_engine_ids=["docling"], config=config or ChunkingConfig()
         )
         return [c for c in chunks if c.chunk_level == CHILD_CHUNK_LEVEL], [c for c in chunks if c.chunk_level == PARENT_CHUNK_LEVEL]
 
-    def test_ocr_text_of_an_excluded_decorative_picture_does_not_become_a_child(self):
+    def test_ocr_text_of_an_excluded_decorative_picture_does_not_become_a_child(self) -> None:
         # ロゴの Picture 本体は除外されるのに、同じ bbox の OCR 集約が 15 字の単独 child として残っていた (#594)。
         bbox = [1674, 3071, 2159, 3193]
         children, _ = self._children(
@@ -396,14 +399,14 @@ class ChunkingTests(unittest.TestCase):
         )
         self.assertTrue(any("保存" in c.text for c in children))
 
-    def test_retrieval_text_drops_picture_ocr_only_when_vision_described_the_picture(self):
+    def test_retrieval_text_drops_picture_ocr_only_when_vision_described_the_picture(self) -> None:
         """Vision 説明が本文になった図の OCR は検索文から外し、回答用 text には残す。失敗・未実施なら残す (#900)。"""
         from rag_engine.chunking import audit_chunk_retrieval_text
 
         bbox = [10, 100, 900, 700]
         described = {"visual_role": "content", "vision_description": {"visible_buttons": ["保存"]}}
 
-        def picture_child(picture_raw, picture_text="■ 画面\n操作: 保存ボタンを押す。"):
+        def picture_child(picture_raw: dict[str, Any], picture_text: str = "■ 画面\n操作: 保存ボタンを押す。") -> DocumentChunk:
             children, _ = self._children(
                 _viewer_payload(
                     [
@@ -426,12 +429,12 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("保存 キャンセル", picture_child({"visual_role": "content"}, "画像概要: 画面の説明。").retrieval_text)
         self.assertIn("保存 キャンセル", picture_child(described, "").retrieval_text)
 
-    def test_retrieval_text_drops_table_picture_ocr_when_the_picture_has_a_description(self):
+    def test_retrieval_text_drops_table_picture_ocr_when_the_picture_has_a_description(self) -> None:
         """表内 Picture の OCR 行も、画像説明があれば検索文から外し、text には残す (#900)。"""
         table_text = "<table><tr><th>項目</th><th>説明</th></tr><tr><td></td><td>ダイアログの内容を確認します。</td></tr></table>"
         bbox = [20, 30, 45, 55]
 
-        def table_child(picture_text, picture_raw):
+        def table_child(picture_text: str, picture_raw: dict[str, Any]) -> DocumentChunk:
             children, _ = self._children(
                 _viewer_payload(
                     [
@@ -453,7 +456,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("OK キャンセル", table_child("回答用本文: 説明。", {"vision_error": "RuntimeError: x"}).retrieval_text)
         self.assertIn("OK キャンセル", table_child("", {}).retrieval_text)
 
-    def test_table_supplement_stays_in_the_table_child(self):
+    def test_table_supplement_stays_in_the_table_child(self) -> None:
         # text layer から補った表の原文（#564）は表と同じ child に入れ、別 child / parent へ切り離さない (#594)。
         supplement = _record(
             1,
@@ -499,7 +502,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("最長 5 年間", groups[-1].text)
         self.assertFalse(any("最長 5 年間" in c.text for c in children if c is not groups[-1]))
 
-    def test_picture_over_an_unstructured_table_is_not_duplicated(self):
+    def test_picture_over_an_unstructured_table_is_not_duplicated(self) -> None:
         # HTML 構造化できない表では、表内 Picture の判定を表 child と単独 child で一致させる (#594)。
         children, _ = self._children(
             _viewer_payload(
@@ -521,7 +524,7 @@ class ChunkingTests(unittest.TestCase):
         evidence = sum(1 for c in children for i in c.metadata.get("image_evidence", []) if i["image_id"] == "docling-p1-2")
         self.assertEqual((mentions, evidence), (1, 1))
 
-    def test_repeated_heading_does_not_duplicate_the_section_path(self):
+    def test_repeated_heading_does_not_duplicate_the_section_path(self) -> None:
         # 帳票の 2 ページ目に同じ表題が再出現しても、1 ページ目の下位見出しを引き継がない (#594)。
         children, parents = self._children(
             _viewer_payload(
@@ -541,7 +544,7 @@ class ChunkingTests(unittest.TestCase):
             next(c for c in children if "1ページ目" in c.text).metadata["section_path"], ["自動出荷依頼書", "[ ご記入の注意事項 ]"]
         )
 
-    def test_recurring_heading_text_is_a_heading_even_when_labeled_list_item(self):
+    def test_recurring_heading_text_is_a_heading_even_when_labeled_list_item(self) -> None:
         # 目次で Section-header だった「２．…」が本文で List-item と分類されても見出しとして扱う (#626)。
         children, _ = self._children(
             _viewer_payload(
@@ -558,7 +561,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(next(c for c in children if "顧客ごとに" in c.text).metadata["section_path"], ["２．顧客への掛率の登録"])
         self.assertEqual(next(c for c in children if "掛率の登録を行います" in c.text).metadata["section_path"], ["１．掛率の登録"])
 
-    def test_flow_list_on_the_cover_page_is_not_a_heading(self):
+    def test_flow_list_on_the_cover_page_is_not_a_heading(self) -> None:
         # 表紙のフロー一覧（番号行が 3 つ以上並び、後のページで見出しとして再出現する）は見出しにしない。
         # 本文側の「1 ．登録倉庫の確認」（空白入り・List-item）は再出現として見出しに寄せる (#714)。
         children, _ = self._children(
@@ -583,8 +586,10 @@ class ChunkingTests(unittest.TestCase):
             )
         )
 
-        def path(needle):
-            return next(c for c in children if needle in c.text).metadata["section_path"]
+        def path(needle: str) -> list[str]:
+            sections = next(c for c in children if needle in c.text).metadata["section_path"]
+            assert isinstance(sections, list) and all(isinstance(s, str) for s in sections)
+            return sections
 
         self.assertEqual(path("登録有無")[-1], "1 ．登録倉庫の確認")
         self.assertNotIn("１．保管委託先の変更", path("登録有無"))
@@ -592,7 +597,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(path("委託先を変更")[-1], "１．保管委託先の変更")
         self.assertEqual(sum(1 for c in children if "１．保管委託先の変更" in c.metadata["section_path"]), 1)
 
-    def test_restated_current_heading_in_the_body_does_not_change_the_section(self):
+    def test_restated_current_heading_in_the_body_does_not_change_the_section(self) -> None:
         # 節の途中に現在の節名が本文（List-item）として再掲されても節を変えない。Section-header の再出現は戻る (#764)。
         children, _ = self._children(
             _viewer_payload(
@@ -608,14 +613,16 @@ class ChunkingTests(unittest.TestCase):
             )
         )
 
-        def path(needle):
-            return next(c for c in children if needle in c.text).metadata["section_path"]
+        def path(needle: str) -> list[str]:
+            sections = next(c for c in children if needle in c.text).metadata["section_path"]
+            assert isinstance(sections, list) and all(isinstance(s, str) for s in sections)
+            return sections
 
         self.assertEqual(path("④実行"), ["Ａシステム管理－ ( ４ ) 利用権限設定", "B 【操作説明】"])
         self.assertEqual(path("①グループ"), path("④実行"))
         self.assertEqual(path("⑤戻る"), ["Ａシステム管理－ ( ４ ) 利用権限設定"])
 
-    def test_route_shaped_caption_becomes_a_heading(self):
+    def test_route_shaped_caption_becomes_a_heading(self) -> None:
         # 図の caption として返った画面経路行は見出しとして section_path に載せる (#626)。
         children, _ = self._children(
             _viewer_payload(
@@ -634,7 +641,7 @@ class ChunkingTests(unittest.TestCase):
         )
         self.assertNotIn("図1 掛率登録画面", " ".join(p for c in children for p in c.metadata["section_path"]))
 
-    def test_removed_legacy_picture_ocr_label_is_kept_as_ocr_text(self):
+    def test_removed_legacy_picture_ocr_label_is_kept_as_ocr_text(self) -> None:
         # 旧い OCR の欄の名前（"Docling OCR:"）は、もう欄の名前として外さない（#4194）。
         # 解析は言語資源の欄の名前だけを出すので、旧い名前は OCR の本文の 1 行として残る。
         from rag_engine.parsing.picture_text import format_docling_picture_ocr_text
@@ -671,14 +678,14 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(len(children), 1)
         self.assertIn("OCR抽出テキスト:\nDocling OCR:\n項目A 値B", children[0].text)
 
-    def test_removed_legacy_picture_ocr_label_is_not_skipped_in_banner_check(self):
+    def test_removed_legacy_picture_ocr_label_is_not_skipped_in_banner_check(self) -> None:
         # 帯画像の判定は、言語資源の欄の名前の行だけを外す。旧い名前の行は本文の行として数える（#4194）。
         from rag_engine.chunking.layout import _is_section_banner_text
 
         self.assertTrue(_is_section_banner_text(["OCR抽出テキスト:\n節A"], ["節A"], []))
         self.assertFalse(_is_section_banner_text(["Docling OCR:\n節A"], ["節A"], []))
 
-    def test_small_footer_logo_picture_is_excluded_from_chunks(self):
+    def test_small_footer_logo_picture_is_excluded_from_chunks(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Section-header", "画面説明"),
@@ -707,7 +714,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("Picture", children[0].metadata["source_categories"])
         self.assertNotIn("image_evidence", children[0].metadata)
 
-    def test_small_operation_icon_is_merged_into_nearby_text_chunk_without_image_evidence(self):
+    def test_small_operation_icon_is_merged_into_nearby_text_chunk_without_image_evidence(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Text", "「履歴」ボタンを押すと連携の送信記録を照会します。", bbox=[10, 40, 70, 55]),
@@ -729,7 +736,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(children[0].source_record_refs[1]["visual_role"], "inline_icon")
         self.assertNotIn("image_evidence", children[0].metadata)
 
-    def test_inline_icon_next_to_a_table_is_merged_into_the_following_text_chunk(self):
+    def test_inline_icon_next_to_a_table_is_merged_into_the_following_text_chunk(self) -> None:
         # Table は inline icon を取り込まないので merge 先にしない。落とさず次の地の文へ寄せる (#789)。
         payload = _viewer_payload(
             [
@@ -756,7 +763,7 @@ class ChunkingTests(unittest.TestCase):
             [("Picture", "inline_icon"), ("Text", None)],
         )
 
-    def test_chunking_does_not_mutate_the_input_payload(self):
+    def test_chunking_does_not_mutate_the_input_payload(self) -> None:
         # Picture の役割付けで呼び出し側の payload を書き換えない。同じ payload で 2 回呼んでも同じ結果 (#798)。
         import copy
 
@@ -776,7 +783,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual([c.source_record_refs for c in first], [c.source_record_refs for c in second])
         self.assertTrue(any(r.get("visual_role") for c in first for r in c.source_record_refs if r["category"] == "Picture"))
 
-    def test_table_html_is_parsed_once_per_table(self):
+    def test_table_html_is_parsed_once_per_table(self) -> None:
         # 同じ表を 4 回解析していたのを、文字列 key の共有で 1 回にする (#804)。
         from unittest.mock import patch
 
@@ -798,7 +805,7 @@ class ChunkingTests(unittest.TestCase):
             chunking._table_structure.cache_clear()
         self.assertEqual(parse.call_count, 1)
 
-    def test_small_table_is_kept_atomic_with_structured_metadata(self):
+    def test_small_table_is_kept_atomic_with_structured_metadata(self) -> None:
         table_text = (
             "<table><caption>処理確認</caption>"
             "<tr><th>画面</th><th>説明</th></tr>"
@@ -826,7 +833,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(table_context["structure"]["column_headers"][0]["text"], "画面")
         self.assertEqual(table_context["chunking_strategy"], "structured_table")
 
-    def test_native_table_crop_becomes_image_embedding_evidence(self):
+    def test_native_table_crop_becomes_image_embedding_evidence(self) -> None:
         table_text = (
             "<table><caption>処理確認</caption>"
             "<tr><th>画面</th><th>説明</th></tr>"
@@ -868,7 +875,7 @@ class ChunkingTests(unittest.TestCase):
             "source_table_crop",
         )
 
-    def test_oversized_table_is_split_into_row_group_children(self):
+    def test_oversized_table_is_split_into_row_group_children(self) -> None:
         table_text = (
             "<table><tr><th>項目</th><th>説明</th></tr>"
             + "".join(f"<tr><td>項目{i}</td><td>{'長い説明' * 20}</td></tr>" for i in range(1, 8))
@@ -895,7 +902,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(children[0].metadata["table_context"][0]["row_group"]["source_table_record_id"], "docling-p1-1")
         self.assertEqual(children[0].metadata["table_context"][0]["chunking_strategy"], "row_group")
 
-    def test_oversized_table_crop_is_attached_only_to_first_row_group(self):
+    def test_oversized_table_crop_is_attached_only_to_first_row_group(self) -> None:
         table_text = (
             "<table><tr><th>項目</th><th>説明</th></tr>"
             + "".join(f"<tr><td>項目{i}</td><td>{'長い説明' * 20}</td></tr>" for i in range(1, 8))
@@ -930,7 +937,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertGreater(len(children), 1)
         self.assertEqual([child.chunk_id for child in table_crop_children], [children[0].chunk_id])
 
-    def test_table_row_group_visual_evidence_is_limited_to_matching_rows(self):
+    def test_table_row_group_visual_evidence_is_limited_to_matching_rows(self) -> None:
         table_text = (
             "<table><tr><th>画像</th><th>説明</th></tr>"
             + "".join(f"<tr><td></td><td>項目{i} {'長い説明' * 80}</td></tr>" for i in range(1, 6))
@@ -990,7 +997,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("上段の図", children_by_start[3].text)
         self.assertNotIn("下段の図", children_by_start[3].text)
 
-    def test_picture_barely_overlapping_row_grouped_table_is_kept_in_nearest_group(self):
+    def test_picture_barely_overlapping_row_grouped_table_is_kept_in_nearest_group(self) -> None:
         # 表に重なる Picture は単独 chunk にならないため、行帯の判定に漏れても失われてはならない。
         table_text = (
             "<table><tr><th>画像</th><th>説明</th></tr>"
@@ -1025,7 +1032,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(holders[0].metadata["table_context"][0]["row_group"]["row_start"], 6)
         self.assertEqual([image["image_id"] for image in holders[0].metadata["image_evidence"]], ["docling-p1-2"])
 
-    def test_contained_picture_description_is_not_truncated_in_table_chunk_text(self):
+    def test_contained_picture_description_is_not_truncated_in_table_chunk_text(self) -> None:
         # 表内 Picture の説明が本文へ入る経路は表 chunk だけなので、表示用 preview の長さで切らない。
         description = "図の説明" + "あ" * 600 + "末尾の条件"
         payload = _viewer_payload(
@@ -1051,7 +1058,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("末尾の条件", json.dumps(child.metadata, ensure_ascii=False))
         self.assertNotIn("末尾の条件", json.dumps(child.source_record_refs, ensure_ascii=False))
 
-    def test_table_chunk_keeps_contained_picture_as_visual_evidence_without_orphan_chunk(self):
+    def test_table_chunk_keeps_contained_picture_as_visual_evidence_without_orphan_chunk(self) -> None:
         table_text = "<table><tr><th>画像</th><th>説明</th></tr><tr><td></td><td>OK で選んだ処理を取り消す場合。</td></tr></table>"
         payload = _viewer_payload(
             [
@@ -1088,7 +1095,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(children[0].metadata["image_evidence"][0]["image_id"], "docling-p1-2")
         self.assertEqual(children[0].metadata["image_evidence"][0]["crop_path"], "docling/vision/docling-p1-2.png")
 
-    def test_table_chunk_merges_contained_picture_ocr_without_orphan_picture_chunk(self):
+    def test_table_chunk_merges_contained_picture_ocr_without_orphan_picture_chunk(self) -> None:
         table_text = "<table><tr><th>画像</th><th>説明</th></tr><tr><td></td><td>ダイアログの内容を確認します。</td></tr></table>"
         bbox = [20, 30, 45, 55]
         payload = _viewer_payload(
@@ -1122,7 +1129,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("OCR抽出テキスト:\n  OK キャンセル", children[0].text)
         self.assertEqual([image["image_id"] for image in children[0].metadata["image_evidence"]], ["docling-p1-2"])
 
-    def test_caption_is_attached_to_nearby_picture_chunk(self):
+    def test_caption_is_attached_to_nearby_picture_chunk(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1153,7 +1160,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(caption["relationship"], "caption_for")
         self.assertEqual(caption["target_record_id"], "docling-p1-1")
 
-    def test_caption_for_picture_inside_table_is_attached_to_table_chunk(self):
+    def test_caption_for_picture_inside_table_is_attached_to_table_chunk(self) -> None:
         table_text = "<table><tr><th>画像</th><th>説明</th></tr><tr><td></td><td>状態を確認します。</td></tr></table>"
         payload = _viewer_payload(
             [
@@ -1183,7 +1190,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["layout"]["caption_context"][0]["target_record_id"], "docling-p1-1")
         self.assertEqual(child.metadata["table_context"][0]["visual_evidence"][0]["record_id"], "docling-p1-2")
 
-    def test_footnote_is_attached_to_nearby_table_chunk(self):
+    def test_footnote_is_attached_to_nearby_table_chunk(self) -> None:
         table_text = "<table><tr><th>項目</th><th>説明</th></tr><tr><td>A</td><td>登録します。</td></tr></table>"
         payload = _viewer_payload(
             [
@@ -1206,7 +1213,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(footnote["relationship"], "footnote_for")
         self.assertEqual(footnote["target_record_id"], "docling-p1-1")
 
-    def test_list_items_preserve_sequence_metadata(self):
+    def test_list_items_preserve_sequence_metadata(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Section-header", "登録手順"),
@@ -1227,7 +1234,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["layout"]["list_context"][0]["next_record_id"], "docling-p1-3")
         self.assertEqual(child.metadata["layout"]["list_context"][1]["previous_record_id"], "docling-p1-2")
 
-    def test_list_sequence_metadata_does_not_cross_independent_lists(self):
+    def test_list_sequence_metadata_does_not_cross_independent_lists(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "List-item", "1. 受付情報を確認します。"),
@@ -1249,7 +1256,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(by_id["docling-p1-2"]["next_record_id"], "")
         self.assertEqual(by_id["docling-p1-4"]["previous_record_id"], "")
 
-    def test_formula_records_preserve_expression_metadata(self):
+    def test_formula_records_preserve_expression_metadata(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1274,7 +1281,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["layout"]["formula_context"][0]["expression"], "E = mc^2")
         self.assertEqual(child.metadata["layout"]["formula_context"][0]["format"], "latex")
 
-    def test_selection_mark_without_text_is_kept_as_form_context(self):
+    def test_selection_mark_without_text_is_kept_as_form_context(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1304,7 +1311,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["image_evidence"][0]["relationship"], "form_page_layout")
         self.assertEqual(child.metadata["image_evidence"][0]["visual_kind"], "form")
 
-    def test_form_region_crop_is_preferred_over_page_image(self):
+    def test_form_region_crop_is_preferred_over_page_image(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1338,7 +1345,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(image["relationship"], "form_region")
         self.assertEqual(image["visual_structure"]["form_fields"][0]["key"], "申込区分")
 
-    def test_multiple_form_regions_on_one_page_use_full_page_evidence(self):
+    def test_multiple_form_regions_on_one_page_use_full_page_evidence(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1385,7 +1392,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(image["bbox"], [5.0, 10.0, 95.0, 90.0])
         self.assertEqual(len(image["visual_structure"]["form_fields"]), 2)
 
-    def test_empty_complex_layout_region_is_kept_as_form_image_evidence(self):
+    def test_empty_complex_layout_region_is_kept_as_form_image_evidence(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1413,7 +1420,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["image_evidence"][0]["asset_kind"], "crop")
         self.assertEqual(child.metadata["image_evidence"][0]["visual_kind"], "form")
 
-    def test_plain_docling_label_does_not_create_form_context(self):
+    def test_plain_docling_label_does_not_create_form_context(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1437,7 +1444,7 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertNotIn("form_context", child.metadata)
 
-    def test_heading_between_same_bbox_picture_records_is_kept_in_following_chunk(self):
+    def test_heading_between_same_bbox_picture_records_is_kept_in_following_chunk(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Picture", "図A", raw_type="picture", bbox=[0, 0, 50, 50]),
@@ -1453,7 +1460,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(len(children), 2)
         self.assertEqual(children[1].text, "次の節の見出し\n次の節の本文です。")
 
-    def _section_paths(self, headings):
+    def _section_paths(self, headings: Sequence[str]) -> list[list[str]]:
         records = []
         for index, heading in enumerate(headings):
             records.append(_record(1, 2 * index + 1, "Section-header", heading))
@@ -1463,7 +1470,7 @@ class ChunkingTests(unittest.TestCase):
         )
         return [chunk.metadata["section_path"] for chunk in chunks if chunk.chunk_level == CHILD_CHUNK_LEVEL]
 
-    def test_section_path_drops_previous_sibling_and_parent_sections(self):
+    def test_section_path_drops_previous_sibling_and_parent_sections(self) -> None:
         paths = self._section_paths(["第1章 概要", "1.1 目的", "1.2 範囲", "第2章 手順", "2.1 登録", "（1）入力", "（2）確認", "2.2 修正"])
 
         self.assertEqual(paths[2], ["第1章 概要", "1.2 範囲"])
@@ -1471,14 +1478,14 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(paths[6], ["第2章 手順", "2.1 登録", "（2）確認"])
         self.assertEqual(paths[7], ["第2章 手順", "2.2 修正"])
 
-    def test_section_path_replaces_previous_function_heading_and_its_subheadings(self):
+    def test_section_path_replaces_previous_function_heading_and_its_subheadings(self) -> None:
         paths = self._section_paths(["B 仕入先", "B-(1) 新規登録", "【画面説明】", "【操作説明】", "B-(2) 修正", "【画面説明】"])
 
         # 同じ形（【…】）の階層不明見出しは兄弟として置き換える。
         self.assertEqual(paths[3], ["B 仕入先", "B-(1) 新規登録", "【操作説明】"])
         self.assertEqual(paths[5], ["B 仕入先", "B-(2) 修正", "【画面説明】"])
 
-    def test_section_path_treats_same_form_unknown_headings_as_siblings(self):
+    def test_section_path_treats_same_form_unknown_headings_as_siblings(self) -> None:
         # 番号のない見出しは同じ形の直近の見出しを兄弟として置き換え、先頭の見出し（表題）は残す (#660)。
         paths = self._section_paths(["概要", "目的", "3つの方法", "【補足】", "範囲"])
 
@@ -1486,7 +1493,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(paths[3], ["概要", "3つの方法", "【補足】"])
         self.assertEqual(paths[4], ["概要", "範囲"])
 
-    def test_section_path_restarts_lettered_series_under_unknown_heading(self):
+    def test_section_path_restarts_lettered_series_under_unknown_heading(self) -> None:
         # 操作説明書の「（２） > D 【遷移画面】 > 〔納品書〕 > A/B」の入れ子と、〔…〕 の兄弟を保つ (#660)。
         paths = self._section_paths(
             [
@@ -1508,7 +1515,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(paths[8], ["（２）納品書発行依頼入力", "D 【遷移画面】", "〔受領書〕", "A 【画面説明】"])
         self.assertEqual(paths[9], ["（３）納品書発行依頼一括入力"])
 
-    def test_section_path_keeps_parent_error_heading_across_unknown_subheadings(self):
+    def test_section_path_keeps_parent_error_heading_across_unknown_subheadings(self) -> None:
         # 「２． > （７）担当者なし > 【修正方法】」。前のエラーの【修正方法】が（７）の文脈に残らない (#660)。
         paths = self._section_paths(
             [
@@ -1533,7 +1540,7 @@ class ChunkingTests(unittest.TestCase):
         )
         self.assertEqual(paths[8], ["月次締めエラー一覧の見方", "２． 「エラー」の対処方法", "（ A ）システムログ", "A 【画面説明】"])
 
-    def test_running_header_and_step_sentence_are_not_headings(self):
+    def test_running_header_and_step_sentence_are_not_headings(self) -> None:
         # 毎ページ上端に繰り返す柱と、文として終わる「見出し」（手順行）は section_path に載せない (#660)。
         children, parents = self._children(
             _viewer_payload(
@@ -1570,7 +1577,7 @@ class ChunkingTests(unittest.TestCase):
         # 親は番号付き機能見出しの単位をまたがない。
         self.assertTrue(all(len({tuple(_unit(c)) for c in ch}) == 1 for ch in _children_by_parent(children, parents)))
 
-    def test_long_text_record_is_split_at_sentence_boundaries(self):
+    def test_long_text_record_is_split_at_sentence_boundaries(self) -> None:
         sentences = [f"これは{i}番目の文で、手順の説明が続きます（補足「注意。」を含む）。" for i in range(1, 121)]
         long_text = "".join(sentences)
         payload = _viewer_payload(
@@ -1598,7 +1605,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertTrue(all(ref["record_id"] == "docling-p1-2" for ref in children[1].source_record_refs))
         self.assertEqual(audit_chunk_retrieval_text(children)["over_target_count"], 0)
 
-    def test_long_text_without_sentence_boundary_is_split_by_target_chars(self):
+    def test_long_text_without_sentence_boundary_is_split_by_target_chars(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "あ" * 2000)])
 
         chunks = build_small_to_big_chunks(
@@ -1611,7 +1618,7 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertEqual([child.char_count for child in children], [300] * 6 + [200])
 
-    def test_logical_page_labels_are_listed_in_numeric_page_order(self):
+    def test_logical_page_labels_are_listed_in_numeric_page_order(self) -> None:
         payload = _viewer_payload(
             [
                 _record(9, 1, "Text", "九ページ目の本文です。"),
@@ -1626,7 +1633,7 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertIn("Pages: p.9-10; p.9=logical 9 / p.10=logical 10", child.retrieval_text)
 
-    def test_picture_inside_table_structured_only_by_enhanced_html_has_no_orphan_chunk(self):
+    def test_picture_inside_table_structured_only_by_enhanced_html_has_no_orphan_chunk(self) -> None:
         payload = _viewer_payload(
             [
                 _record(
@@ -1659,7 +1666,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(len(children), 1)
         self.assertEqual(children[0].text.count("登録画面の図"), 1)
 
-    def test_repeated_page_header_footer_are_excluded_without_chunk_level_diagnostics(self):
+    def test_repeated_page_header_footer_are_excluded_without_chunk_level_diagnostics(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Page-header", "操作マニュアル"),
@@ -1684,7 +1691,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("page_context", child.metadata)
         self.assertNotIn("retrieval", child.metadata)
 
-    def test_japanese_and_decorated_page_number_footers_are_excluded_and_labeled(self):
+    def test_japanese_and_decorated_page_number_footers_are_excluded_and_labeled(self) -> None:
         # 漢字・かなに続く数字は \\b で区切れないため、数字だけのフッターと別に判定が要る。
         for labels in (("1ページ", "2ページ"), ("1頁", "2頁"), ("- 1 -", "- 2 -"), ("P.1", "P.2"), ("1 / 20", "2 / 20")):
             with self.subTest(labels=labels):
@@ -1708,7 +1715,7 @@ class ChunkingTests(unittest.TestCase):
                 self.assertEqual(child.text, "登録手順です。\n確認手順です。")
                 self.assertEqual(child.metadata["layout"]["logical_page_labels"], {"1": 1, "2": 2})
 
-    def test_page_header_with_japanese_page_number_is_excluded_but_chapter_header_is_kept(self):
+    def test_page_header_with_japanese_page_number_is_excluded_but_chapter_header_is_kept(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Page-header", "操作マニュアル 1ページ"),
@@ -1732,7 +1739,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn("第1章 登録", child.text)
         self.assertIn("第2章 確認", child.text)
 
-    def test_unique_meaningful_page_header_footer_are_kept_in_retrieval_text(self):
+    def test_unique_meaningful_page_header_footer_are_kept_in_retrieval_text(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Page-header", "第1章 登録概要"),
@@ -1754,7 +1761,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("page_context", child.metadata)
         self.assertNotIn("retrieval", child.metadata)
 
-    def test_saved_chunk_run_with_legacy_schema_raises_rechunk_error_from_both_loaders(self):
+    def test_saved_chunk_run_with_legacy_schema_raises_rechunk_error_from_both_loaders(self) -> None:
         # 旧 schema は None（チャンクなし）に丸めず「再チャンキング」の ValueError を伝播させる (#800)。
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
@@ -1770,7 +1777,7 @@ class ChunkingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "再チャンキング"):
                 load_chunk_run_by_id(output_dir, result.chunk_run_id)
 
-    def test_latest_pointer_with_invalid_chunk_run_id_is_treated_as_missing(self):
+    def test_latest_pointer_with_invalid_chunk_run_id_is_treated_as_missing(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_viewer_data(output_dir, "abcdef", [_record(1, 1, "Text", "契約区分の登録手順です。")])
@@ -1782,7 +1789,7 @@ class ChunkingTests(unittest.TestCase):
 
             self.assertIsNone(load_latest_chunk_run(output_dir, "abcdef"))
 
-    def test_source_identity_lookup_reads_only_matching_runs_via_latest_pointer(self):
+    def test_source_identity_lookup_reads_only_matching_runs_via_latest_pointer(self) -> None:
         # latest.json の照合項目で不一致 run を除外し、chunks.json は一致した run だけ読む。旧 pointer は従来どおり (#855)。
         from unittest.mock import patch
 
@@ -1807,6 +1814,7 @@ class ChunkingTests(unittest.TestCase):
                     source_page_count=first.source_page_count,
                     source_file_name=first.source_file_name,
                 )
+            assert found is not None
             self.assertEqual(found.chunk_run_id, first.chunk_run_id)
             self.assertEqual([call.args[1] for call in loader.call_args_list], ["aaaaaa01"])  # 不一致の run は読まない
             # 旧 pointer（照合項目なし）でも照合できる
@@ -1819,9 +1827,10 @@ class ChunkingTests(unittest.TestCase):
                 source_page_count=first.source_page_count,
                 source_file_name=first.source_file_name,
             )
+            assert found is not None
             self.assertEqual(found.chunk_run_id, first.chunk_run_id)
 
-    def test_file_sha256_is_cached_until_the_file_changes(self):
+    def test_file_sha256_is_cached_until_the_file_changes(self) -> None:
         # 打鍵ごとの候補更新で同じ PDF をハッシュし直さない。書き換われば再計算する (#859)。
         import os
         from unittest.mock import patch
@@ -1839,13 +1848,13 @@ class ChunkingTests(unittest.TestCase):
             self.assertNotEqual(storage._optional_file_sha256(path), first)
             self.assertEqual(storage._optional_file_sha256(Path(tmp) / "missing.pdf"), "")
 
-    def test_table_row_groups_use_the_table_specific_target(self):
+    def test_table_row_groups_use_the_table_specific_target(self) -> None:
         # 表の分割閾値は table_child_target_chars（既定 3000）。本文の child_target_chars（既定 1000）では割れない (#894)。
         rows = "".join(f"<tr><td>項目{i:03d}</td><td>説明 {i} の内容をここに書きます</td></tr>" for i in range(60))
         html = "<table><tr><th>項目</th><th>説明</th></tr>" + rows + "</table>"
         payload = _viewer_payload([_record(1, 1, "Table", html, raw_type="table", bbox=[10, 10, 90, 90])])
 
-        def groups(config):
+        def groups(config: ChunkingConfig) -> list[DocumentChunk]:
             children = build_small_to_big_chunks(payload, source_run_id="abcdef", selected_engine_ids=["docling"], config=config)
             return [
                 c
@@ -1858,9 +1867,9 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(groups(ChunkingConfig()), [])  # 既定 3000 でも 1 child（この表は約 2,000 字）
         self.assertGreater(len(groups(ChunkingConfig(child_target_chars=1600, table_child_target_chars=900))), 1)
 
-    def test_section_banner_picture_is_not_a_child(self):
+    def test_section_banner_picture_is_not_a_child(self) -> None:
         # OCR が「節見出しの再掲 + 著作権表示」だけの帯画像は child にしない。見出し以外の行があれば child になる (#897)。
-        def children_for(ocr):
+        def children_for(ocr: str) -> list[DocumentChunk]:
             bbox = [50, 300, 550, 340]
             payload = _viewer_payload(
                 [
@@ -1879,14 +1888,14 @@ class ChunkingTests(unittest.TestCase):
         real = children_for("OCR抽出テキスト:\nＡ受注管理 －（３）受注入力\n登録ボタン\nCopyright© サンプル株式会社 All rights reserved.")
         self.assertTrue(any("登録ボタン" in c.text for c in real))
 
-    def test_short_nonempty_text_is_kept_without_a_length_threshold(self):
+    def test_short_nonempty_text_is_kept_without_a_length_threshold(self) -> None:
         for category in ["Text", "Page-header"]:
             for text in ["a", "ab", "abc", "abcd", "２", "＊"]:
                 with self.subTest(category=category, text=text):
                     children, _ = self._children(_viewer_payload([_record(1, 1, category, text)]))
                     self.assertEqual([child.text for child in children], [text])
 
-    def test_short_heading_only_is_preserved(self):
+    def test_short_heading_only_is_preserved(self) -> None:
         from rag_engine.chunking.records import _buffer_has_body
 
         for category in ["Title", "Section-header"]:
@@ -1896,7 +1905,7 @@ class ChunkingTests(unittest.TestCase):
                 children, _ = self._children(_viewer_payload([record]))
                 self.assertEqual([child.text for child in children], ["章"])
 
-    def test_whitespace_does_not_supply_body(self):
+    def test_whitespace_does_not_supply_body(self) -> None:
         from rag_engine.chunking.records import _buffer_has_body
 
         for text in ["", " ", "　", "\n\t　 "]:
@@ -1905,7 +1914,7 @@ class ChunkingTests(unittest.TestCase):
                 children, _ = self._children(_viewer_payload([_record(1, 1, "Text", text)]))
                 self.assertEqual(children, [])
 
-    def test_short_text_before_visual_is_kept_as_body(self):
+    def test_short_text_before_visual_is_kept_as_body(self) -> None:
         bbox = [50, 300, 550, 500]
         payload = _viewer_payload(
             [
@@ -1923,13 +1932,13 @@ class ChunkingTests(unittest.TestCase):
         self.assertTrue(any("保存ボタン" in text for text in texts))
         self.assertTrue(any("以上" in text for text in texts))
 
-    def test_new_chunks_do_not_generate_inquiry_profiles(self):
+    def test_new_chunks_do_not_generate_inquiry_profiles(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "合成の設定方法です。")])
         chunks = build_small_to_big_chunks(payload, source_run_id="abcdef", selected_engine_ids=["docling"], config=ChunkingConfig())
         self.assertTrue(chunks)
         self.assertTrue(all("retrieval_profile" not in c.metadata for c in chunks))
 
-    def test_create_chunk_run_writes_json_jsonl_and_latest_pointer(self):
+    def test_create_chunk_run_writes_json_jsonl_and_latest_pointer(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_viewer_data(output_dir, "abcdef", [_record(1, 1, "Text", "契約区分の登録手順です。")])
@@ -1978,7 +1987,7 @@ class ChunkingTests(unittest.TestCase):
             latest = json.loads(Path(result.latest_path).read_text(encoding="utf-8"))
             self.assertTrue(latest["active"])
 
-    def test_load_latest_chunk_run_for_source_matches_checksum_page_count_and_name(self):
+    def test_load_latest_chunk_run_for_source_matches_checksum_page_count_and_name(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp) / "runs"
             source_path = Path(tmp) / "manual.pdf"
@@ -2001,7 +2010,7 @@ class ChunkingTests(unittest.TestCase):
             other_path.write_bytes(source_path.read_bytes())
             self.assertIsNone(load_latest_chunk_run_for_source(output_dir, other_path, 1))
 
-    def test_load_chunk_run_by_id_and_preview_source_restore_existing_chunking(self):
+    def test_load_chunk_run_by_id_and_preview_source_restore_existing_chunking(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp) / "runs"
             source_path = Path(tmp) / "manual.pdf"
@@ -2026,7 +2035,7 @@ class ChunkingTests(unittest.TestCase):
             self.assertEqual(by_preview_source.chunk_run_id, result.chunk_run_id)
             self.assertEqual(by_combined_loader.source_run_id, "abcdef")
 
-    def test_chunk_table_rows_expose_metadata_columns(self):
+    def test_chunk_table_rows_expose_metadata_columns(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "契約区分の登録手順です。")])
         chunks = build_small_to_big_chunks(
             payload,
@@ -2044,7 +2053,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertIn('"active": true', rows[0][11])
         self.assertNotIn('"file_name"', rows[0][11])
 
-    def test_new_chunks_include_best_practice_metadata(self):
+    def test_new_chunks_include_best_practice_metadata(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "契約区分の登録手順です。")])
 
         chunks = build_small_to_big_chunks(
@@ -2086,7 +2095,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(set(child.metadata["layout"]), {"display_regions", "native_text_ranges"})
         self.assertEqual(child.metadata["section_path_sources"], ["section_header"] * len(child.metadata["section_path"]))
 
-    def test_section_path_sources_record_where_each_heading_came_from(self):
+    def test_section_path_sources_record_where_each_heading_came_from(self) -> None:
         # 見出しの出所を section_path と同じ長さで残す。Docling の分類、柱の初出、経路 caption、本文の再出現を区別する (#814)。
         payload = _viewer_payload(
             [
@@ -2106,7 +2115,7 @@ class ChunkingTests(unittest.TestCase):
         parent = next(c for c in chunks if c.chunk_level == PARENT_CHUNK_LEVEL)
         self.assertEqual(parent.metadata["section_path_sources"], ["section_header", "route_caption"])
 
-    def test_metadata_omits_fields_nobody_reads(self):
+    def test_metadata_omits_fields_nobody_reads(self) -> None:
         # boxes.raw_type は category と重複、list_context の text / bbox は本文・display_regions と重複 (#812)。
         payload = _viewer_payload(
             [
@@ -2124,7 +2133,7 @@ class ChunkingTests(unittest.TestCase):
             {"record_id", "page", "seq_no", "ordinal", "level", "marker", "previous_record_id", "next_record_id"},
         )
 
-    def test_child_retrieval_text_gets_context_without_changing_display_regions(self):
+    def test_child_retrieval_text_gets_context_without_changing_display_regions(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Section-header", "Ⅰ. 倉庫マスタ登録"),
@@ -2159,7 +2168,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["layout"]["display_regions"][0]["boxes"][1]["bbox"], [10.0, 20.0, 50.0, 60.0])
         self.assertNotIn("retrieval", child.metadata)
 
-    def test_search_text_excludes_temporary_paths_and_random_upload_hashes(self):
+    def test_search_text_excludes_temporary_paths_and_random_upload_hashes(self) -> None:
         random_hash = "ca4bd4efc066c65552b9897151b6744afacd8f40bc8b4a8b76c6aa2679ea0beb"
         payload = _viewer_payload([_record(1, 1, "Text", "配送連携の説明です。")])
         payload["pdf_name"] = f"/tmp/gradio/{random_hash}/98_配送連携.pdf"
@@ -2185,7 +2194,7 @@ class ChunkingTests(unittest.TestCase):
             {"large_category", "middle_category", "small_category"},
         )
 
-    def test_v3_metadata_reduces_representative_v2_record_by_at_least_sixty_percent(self):
+    def test_v3_metadata_reduces_representative_v2_record_by_at_least_sixty_percent(self) -> None:
         payload = _viewer_payload(
             [
                 _record(2, 1, "Section-header", "（２）連携先の一覧"),
@@ -2286,7 +2295,7 @@ class ChunkingTests(unittest.TestCase):
 
         self.assertLessEqual(after, before * 0.4, f"before={before}, after={after}")
 
-    def test_search_text_ignores_parent_identity_and_rejects_legacy_metadata(self):
+    def test_search_text_ignores_parent_identity_and_rejects_legacy_metadata(self) -> None:
         from dataclasses import replace
 
         from rag_engine.chunking import _child_search_text, _chunk_from_payload
@@ -2314,7 +2323,7 @@ class ChunkingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "再チャンキング"):
             _chunk_from_payload(legacy)
 
-    def test_long_atomic_body_survives_embedding_budget_and_audit_detects_legacy_loss(self):
+    def test_long_atomic_body_survives_embedding_budget_and_audit_detects_legacy_loss(self) -> None:
         body = "説明" * 2000 + "末尾の例外条件"
         chunks = build_small_to_big_chunks(
             _viewer_payload([_record(1, 1, "Table", body, raw_type="table")]),
@@ -2333,7 +2342,7 @@ class ChunkingTests(unittest.TestCase):
         child.retrieval_text = child.text[:1800]
         self.assertEqual(audit_chunk_retrieval_text(chunks)["body_truncated_rate"], 1.0)
 
-    def test_table_below_parent_limit_splits_with_headers_and_keeps_long_row_tail(self):
+    def test_table_below_parent_limit_splits_with_headers_and_keeps_long_row_tail(self) -> None:
         tail = "最終行の例外"
         table = (
             "<table><tr><th>項目</th><th>説明</th></tr>"
@@ -2354,7 +2363,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertTrue(all(child.text in child.retrieval_text for child in children))
         self.assertIn(tail, children[-1].retrieval_text)
 
-    def test_contextual_search_text_can_be_disabled(self):
+    def test_contextual_search_text_can_be_disabled(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Section-header", "画面説明"),
@@ -2372,7 +2381,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.retrieval_text, child.text)
         self.assertNotIn("retrieval", child.metadata)
 
-    def test_chunks_include_selected_document_classification(self):
+    def test_chunks_include_selected_document_classification(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "倉庫連携の操作説明です。")])
 
         chunks = build_small_to_big_chunks(
@@ -2395,7 +2404,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["document"]["classification"]["middle_category"], "操作説明書")
         self.assertEqual(loaded.chunks[0].metadata["document"]["classification"]["small_category"], "倉庫連携")
 
-    def test_chunks_use_analysis_payload_classification_by_default(self):
+    def test_chunks_use_analysis_payload_classification_by_default(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "倉庫連携の操作説明です。")])
         payload["classification"] = {
             "large_category": "在庫管理",
@@ -2416,7 +2425,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(child.metadata["document"]["classification"]["middle_category"], "操作説明書")
         self.assertEqual(child.metadata["document"]["classification"]["small_category"], "倉庫連携")
 
-    def test_parent_child_relationships_live_only_in_authoritative_chunk_fields(self):
+    def test_parent_child_relationships_live_only_in_authoritative_chunk_fields(self) -> None:
         payload = _viewer_payload(
             [
                 _record(1, 1, "Text", "最初の手順です。" * 8),
@@ -2441,7 +2450,7 @@ class ChunkingTests(unittest.TestCase):
         self.assertEqual(parent.child_chunk_ids, [child.chunk_id for child in children])
         self.assertTrue(all("hierarchy" not in chunk.metadata for chunk in chunks))
 
-    def test_chunk_payload_rejects_missing_v3_contracts(self):
+    def test_chunk_payload_rejects_missing_v3_contracts(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "契約区分の登録手順です。")])
         chunks = build_small_to_big_chunks(
             payload,
@@ -2461,7 +2470,7 @@ class ChunkingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "再チャンキング"):
             chunk_result_from_payload(result_payload)
 
-    def test_chunk_payload_rejects_unknown_metadata_fields(self):
+    def test_chunk_payload_rejects_unknown_metadata_fields(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Picture", "画像説明", raw_type="picture", bbox=[10, 20, 70, 80])])
         chunks = build_small_to_big_chunks(
             payload,
@@ -2481,7 +2490,7 @@ class ChunkingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "再チャンキング"):
             chunk_result_from_payload(result_payload)
 
-    def test_chunk_payload_rejects_outer_v2_contract(self):
+    def test_chunk_payload_rejects_outer_v2_contract(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "本文")])
         chunks = build_small_to_big_chunks(
             payload,
@@ -2501,7 +2510,7 @@ class ChunkingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "再チャンキング"):
             chunk_result_from_payload(result_payload)
 
-    def test_chunking_config_rejects_fractional_values_instead_of_truncating(self):
+    def test_chunking_config_rejects_fractional_values_instead_of_truncating(self) -> None:
         # int(12.7) の黙った切り捨てを許さない。整数値の float は従来どおり受け付ける (#802)。
         default = ChunkingConfig().child_target_chars
         self.assertEqual(ChunkingConfig(child_target_chars=float(default)).validate().child_target_chars, default)
@@ -2510,13 +2519,13 @@ class ChunkingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "整数で指定"):
             ChunkingConfig(parent_max_pages=True).validate()
 
-    def test_chunking_config_excludes_answer_generation_settings(self):
+    def test_chunking_config_excludes_answer_generation_settings(self) -> None:
         payload = ChunkingConfig().to_dict()
 
         self.assertNotIn("retrieval_top_k", payload)
         self.assertNotIn("neighbor_child_count", payload)
 
-    def test_legacy_chunk_payload_ignores_answer_generation_settings(self):
+    def test_legacy_chunk_payload_ignores_answer_generation_settings(self) -> None:
         payload = _viewer_payload([_record(1, 1, "Text", "契約区分の登録手順です。")])
         chunks = build_small_to_big_chunks(
             payload,
@@ -2541,17 +2550,17 @@ class ChunkingTests(unittest.TestCase):
         self.assertNotIn("neighbor_child_count", result.config.to_dict())
 
 
-def _unit(chunk):
+def _unit(chunk: DocumentChunk) -> tuple[str, ...]:
     from rag_engine.chunking import _section_unit
 
     return _section_unit(chunk.metadata["section_path"])
 
 
-def _children_by_parent(children, parents):
+def _children_by_parent(children: Sequence[DocumentChunk], parents: Sequence[DocumentChunk]) -> list[list[DocumentChunk]]:
     return [[c for c in children if c.chunk_id in p.child_chunk_ids] for p in parents]
 
 
-def _viewer_payload(records):
+def _viewer_payload(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "run_id": "abcdef",
         "pdf_name": "manual.pdf",
@@ -2560,13 +2569,13 @@ def _viewer_payload(records):
     }
 
 
-def _write_viewer_data(output_dir: Path, run_id: str, records: list[dict]) -> None:
+def _write_viewer_data(output_dir: Path, run_id: str, records: list[dict[str, Any]]) -> None:
     run_dir = output_dir / run_id
     run_dir.mkdir(parents=True)
     (run_dir / "viewer-data.json").write_text(json.dumps(_viewer_payload(records), ensure_ascii=False), encoding="utf-8")
 
 
-def loadless_result(*, chunks, source_run_id: str, source_file_name: str) -> ChunkingResult:
+def loadless_result(*, chunks: list[DocumentChunk], source_run_id: str, source_file_name: str) -> ChunkingResult:
     return ChunkingResult(
         source_run_id=source_run_id,
         chunk_run_id="chunkrun",
@@ -2585,7 +2594,17 @@ def loadless_result(*, chunks, source_run_id: str, source_file_name: str) -> Chu
     )
 
 
-def _record(page, seq_no, category, text, *, engine="docling", raw_type="", bbox=None, raw=None):
+def _record(
+    page: int,
+    seq_no: int,
+    category: str,
+    text: str,
+    *,
+    engine: str = "docling",
+    raw_type: str = "",
+    bbox: Sequence[float] | None = None,
+    raw: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     return {
         "id": f"{engine}-p{page}-{seq_no}",
         "engine": engine,
@@ -2607,7 +2626,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_metadata_coordinates_are_rounded_without_touching_other_numbers():
+def test_metadata_coordinates_are_rounded_without_touching_other_numbers() -> None:
     """座標だけを小数1桁にする。ページ番号や順序、入力の辞書は変えない。"""
     from rag_engine.chunking import _rounded_coordinates
 
@@ -2631,7 +2650,7 @@ def test_metadata_coordinates_are_rounded_without_touching_other_numbers():
     assert source[0]["boxes"][0]["bbox"][0] == 155.7710034780906
 
 
-def test_single_letter_series_headings_are_not_roman_numeral_chapters():
+def test_single_letter_series_headings_are_not_roman_numeral_chapters() -> None:
     """「I 【画面説明】」「V 【操作説明】」は英字系列の見出しで、ローマ数字の章ではない (#747)。"""
     from rag_engine.chunking import _LETTERED_LEVEL, _heading_level
 
@@ -2639,7 +2658,7 @@ def test_single_letter_series_headings_are_not_roman_numeral_chapters():
     assert [_heading_level(h) for h in ("Ⅰ 月次締め処理", "Ⅴ．締め処理", "Ⅲ 【補足】", "X. 付録")] == [1, 1, 1, 1]
 
 
-def test_search_text_drops_screen_example_values_but_keeps_them_in_text():
+def test_search_text_drops_screen_example_values_but_keeps_them_in_text() -> None:
     """生成説明の画面例の値の文は検索用テキストから除き、回答用の text には残す (#753)。"""
     from rag_engine.chunking import DocumentChunk, _without_screen_examples, audit_chunk_retrieval_text
 
@@ -2673,7 +2692,7 @@ def test_search_text_drops_screen_example_values_but_keeps_them_in_text():
     assert audit_chunk_retrieval_text([child])["body_truncated_count"] == 0  # 意図的な除去は欠落に数えない
 
 
-def test_screen_value_lines_are_removed_without_relying_on_a_prefix():
+def test_screen_value_lines_are_removed_without_relying_on_a_prefix() -> None:
     """接頭辞が付かなくても、行ラベルで画面の値を検索用テキストから外す (#778)。"""
     from rag_engine.chunking import _without_screen_examples
 
@@ -2700,7 +2719,7 @@ def test_screen_value_lines_are_removed_without_relying_on_a_prefix():
     assert "フォームの配置: 左側に入力欄。" in stripped
 
 
-def test_screen_example_removal_keeps_following_items_on_the_same_line():
+def test_screen_example_removal_keeps_following_items_on_the_same_line() -> None:
     """ " / " 連結の行では例示値の項目だけを除き、後続のコードや項目名を残す (#766)。"""
     from rag_engine.chunking import _without_screen_examples
 
@@ -2714,7 +2733,7 @@ def test_screen_example_removal_keeps_following_items_on_the_same_line():
     assert " /  / " not in stripped
 
 
-def test_long_text_record_uses_separators_in_priority_order():
+def test_long_text_record_uses_separators_in_priority_order() -> None:
     """長い地の文は区切りの優先度順に切り、区切りは本文に残す（#4733）。"""
     from rag_engine.chunking.builder import _split_long_text_record
 
