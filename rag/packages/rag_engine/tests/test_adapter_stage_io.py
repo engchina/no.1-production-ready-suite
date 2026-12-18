@@ -1,14 +1,16 @@
 """独立したDB検索の実入力・分路結果・cacheを合成応答で照合する。"""
 
+import time
 from concurrent.futures import CancelledError
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TypedDict
 
 import pytest
 
 from rag_engine.adapters import oci
 from rag_engine.adapters.oracle import store
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.knowledge.classification import ClassificationFilter
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.tracing import bind_trace_observer
@@ -18,9 +20,20 @@ from tests.test_adb_vector_store import _ConnectionContext, _stored_chunk
 from tests.test_completion_stage_io import PolicyRecorder
 
 
+class _SearchArgs(TypedDict):
+    chunk_run_id: str
+    retrieval_queries: list[str]
+    extra_text_queries: list[str]
+    candidate_limit: int
+    query_embedder: store.QueryEmbeddingFunction
+    settings: Settings
+    classification_filter: ClassificationFilter
+    metadata_filter: RetrievalMetadataFilter
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("failure", ["none", "vector", "all"])
-def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch, enabled, failure):
+def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch: pytest.MonkeyPatch, enabled: bool, failure: str) -> None:
     store._pool_cache.clear()
     monkeypatch.setattr(store, "_pool_cache", {})
     pool = [_stored_chunk(f"uid-{n}", f"chunk-{n}", page_start=n, chunk_seq=n) for n in (1, 2)]
@@ -34,12 +47,12 @@ def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch, enable
         loads.append(kwargs)
         return pool
 
-    def vector(*args, **kwargs):
+    def vector(*args: object, **kwargs: object) -> list[tuple[str, float]]:
         if failure != "none":
             raise ValueError("private-error-sentinel")
         return [("uid-1", 0.1)]
 
-    def text(*args, **kwargs):
+    def text(*args: object, **kwargs: object) -> list[tuple[str, float]]:
         if failure == "all":
             raise ValueError("private-error-sentinel")
         return [("uid-2", 0.2)]
@@ -54,7 +67,7 @@ def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch, enable
         monkeypatch.setattr(store, "asdict", lambda *args: pytest.fail("disabled snapshot serialized"))
     for _ in range(2):
         with bind_trace_observer(recorder.observe):
-            arguments = dict(
+            arguments: _SearchArgs = dict(
                 chunk_run_id="synthetic-run",
                 retrieval_queries=["合成質問", "合成仮説"],
                 extra_text_queries=["{追加}"],
@@ -100,10 +113,10 @@ def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch, enable
 
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("outcome", ["retry", "error", "cancel"])
-def test_rerank_parent_records_real_result_failure_or_cancellation(monkeypatch, enabled, outcome):
+def test_rerank_parent_records_real_result_failure_or_cancellation(monkeypatch: pytest.MonkeyPatch, enabled: bool, outcome: str) -> None:
     calls = []
 
-    def once(query, documents, settings, top_n=None):
+    def once(query: str, documents: list[str], settings: object, top_n: int | None = None) -> list[RerankTextRank]:
         calls.append((query, documents, top_n))
         if outcome == "cancel":
             raise CancelledError("private-error-sentinel")
@@ -113,7 +126,7 @@ def test_rerank_parent_records_real_result_failure_or_cancellation(monkeypatch, 
 
     monkeypatch.setattr(oci, "_rerank_text_once", once)
     monkeypatch.setattr(oci, "_is_retryable_error", lambda exc: isinstance(exc, TimeoutError))
-    monkeypatch.setattr(oci.time, "sleep", lambda *args: None)
+    monkeypatch.setattr(time, "sleep", lambda *args: None)
     settings = SimpleNamespace(
         rerank_model="synthetic", rerank_retries=1, rerank_retry_initial_wait_seconds=0, rerank_retry_max_wait_seconds=0
     )

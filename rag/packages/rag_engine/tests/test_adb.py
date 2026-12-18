@@ -4,8 +4,10 @@ import io
 import tempfile
 import unittest
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import Mock
 
 from rag_engine.adapters.oracle.connection import connect_adb_thin, download_adb_wallet, load_adb_settings, validate_mtls_wallet
@@ -113,26 +115,26 @@ class AdbTests(unittest.TestCase):
         class FakeStream:
             closed = False
 
-            def iter_content(self, chunk_size):
+            def iter_content(self, chunk_size: int) -> Iterator[bytes]:
                 data = zip_bytes.getvalue()
                 yield data[:10]
                 yield data[10:]
 
-            def close(self):
+            def close(self) -> None:
                 self.closed = True
 
         class FakeDetails:
-            def __init__(self, **kwargs):
+            def __init__(self, **kwargs: object) -> None:
                 self.kwargs = kwargs
 
-        calls = {}
+        calls: dict[str, dict[str, object]] = {}
         stream = FakeStream()
 
         class FakeDatabaseClient:
-            def __init__(self, config):
+            def __init__(self, config: dict[str, object]) -> None:
                 calls["config"] = config
 
-            def generate_autonomous_database_wallet(self, **kwargs):
+            def generate_autonomous_database_wallet(self, **kwargs: object) -> SimpleNamespace:
                 calls["wallet_request"] = kwargs
                 return SimpleNamespace(data=stream)
 
@@ -165,22 +167,29 @@ class AdbTests(unittest.TestCase):
         self.assertEqual(calls["config"]["region"], "ap-osaka-1")
         self.assertEqual(calls["wallet_request"]["autonomous_database_id"], ADB_OCID)
         details = calls["wallet_request"]["generate_autonomous_database_wallet_details"]
+        assert isinstance(details, FakeDetails)
         self.assertEqual(details.kwargs["password"], "wallet-password")
         self.assertEqual(details.kwargs["generate_type"], "SINGLE")
         self.assertFalse(details.kwargs["is_regional"])
         self.assertTrue(stream.closed)
 
     def test_connect_adb_thin_passes_wallet_parameters(self) -> None:
-        calls = {}
+        class ConnectCalls(TypedDict, total=False):
+            params_init: dict[str, object]
+            params_set: dict[str, object]
+            connect: dict[str, object]
+            parse_connect_string: str
+
+        calls: ConnectCalls = {}
 
         class FakeConnectParams:
-            def __init__(self, **kwargs):
+            def __init__(self, **kwargs: object) -> None:
                 calls["params_init"] = kwargs
 
-            def parse_connect_string(self, value):
+            def parse_connect_string(self, value: str) -> None:
                 calls["parse_connect_string"] = value
 
-            def set(self, **kwargs):
+            def set(self, **kwargs: object) -> None:
                 calls["params_set"] = kwargs
 
         fake_oracledb = SimpleNamespace(
@@ -229,24 +238,30 @@ class AdbTests(unittest.TestCase):
 
     def test_connect_adb_thin_acquires_from_one_pool_per_settings(self) -> None:
         # 既定（ADB_POOL_MAX=4）では設定ごとに 1 つのプールを作り、以後は acquire で使い回す (#887)。
-        calls = {"create_pool": [], "acquire": 0}
+        class PoolCalls(TypedDict, total=False):
+            create_pool: list[dict[str, object]]
+            acquire: int
+            params_init: dict[str, object]
+            parse_connect_string: str
+
+        calls: PoolCalls = {"create_pool": [], "acquire": 0}
 
         class FakePoolParams:
-            def __init__(self, **kwargs):
+            def __init__(self, **kwargs: object) -> None:
                 calls["params_init"] = kwargs
 
-            def parse_connect_string(self, value):
+            def parse_connect_string(self, value: str) -> None:
                 calls["parse_connect_string"] = value
 
-            def set(self, **kwargs):
+            def set(self, **kwargs: object) -> None:
                 pass
 
         class FakePool:
-            def acquire(self):
+            def acquire(self) -> object:
                 calls["acquire"] += 1
                 return object()
 
-        def create_pool(**kwargs):
+        def create_pool(**kwargs: object) -> FakePool:
             calls["create_pool"].append(kwargs)
             return FakePool()
 
