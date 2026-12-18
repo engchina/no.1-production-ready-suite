@@ -1,3 +1,4 @@
+import { checkJapaneseWrapping, checkNarrowTabs } from "./narrow-reading";
 import { inspectSystemTheme, inspectThemeParity } from "./theme-contract";
 import {
   findFieldsOffWidthScale, findToolbarFieldWidthMismatch, findToolbarMisalignment,
@@ -190,4 +191,6 @@ export async function checkAccountTabs(page: MediaPage) {
   } finally {
     await page.emulateMedia({ forcedColors: null });
   }
+  await checkJapaneseWrapping(page);
+  await checkNarrowTabs(page);
 }

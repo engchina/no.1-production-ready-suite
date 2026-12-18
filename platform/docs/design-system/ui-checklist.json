@@ -163,9 +163,13 @@
       [
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "本文の禁則処理が無効です"
+      ],
+      [
+        "platform/packages/ui/e2e/narrow-reading.ts",
+        "checkJapaneseWrapping"
       ]
     ],
-    "review": "実際の日本語本文の禁則と狭幅の折り返し"
+    "review": "本文以外の個別のスタイル、長い実文の読みやすさ"
   },
   {
     "id": "UI-012",
@@ -647,14 +651,17 @@
   {
     "id": "UI-045",
     "requirement": "375px でタブが入りきらないとき、スクロールできる方向の端だけがフェードし、キーボードで選んだタブがフェードに隠れない",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/touch-target-tabs.test.tsx",
         "revealTabScrollLeft"
+      ],
+      [
+        "platform/packages/ui/e2e/narrow-reading.ts",
+        "checkNarrowTabs"
       ]
-    ],
-    "review": "折り返しと実際の端のフェード"
+    ]
   },
   {
     "id": "UI-046",
