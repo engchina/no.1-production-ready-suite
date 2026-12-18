@@ -532,7 +532,7 @@ async function openDocumentRecipe(page: Page) {
 }
 
 async function openDocumentChunkPreview(page: Page) {
-  await page.getByRole("tab", { name: "Chunk" }).click();
+  await page.getByRole("tab", { name: "チャンク" }).click();
   const preview = page.getByRole("region", { name: "分割プレビュー" });
   await expect(preview.getByRole("combobox", { name: "分割方式" })).toBeVisible();
   await expect(page.getByTestId("document-classification").locator("summary")).toContainText("文書の分類と有効期間");

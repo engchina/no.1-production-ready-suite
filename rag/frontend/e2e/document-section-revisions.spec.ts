@@ -239,7 +239,7 @@ async function mockSections(page: Page, state: MockState) {
 
 async function openPanel(page: Page) {
   await page.goto(`/documents/${DOC_ID}`);
-  await page.getByRole("tab", { name: "章節ナビゲーション" }).click();
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute("aria-selected", "true");
   return page.getByTestId("extraction-navigation");
 }
 

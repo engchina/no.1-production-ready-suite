@@ -93,9 +93,9 @@ class Store:
 
     async def count_chunk_set_inspection_locations(
         self, value: str, **kwargs: Any
-    ) -> tuple[int, int]:
+    ) -> tuple[int, int, int]:
         assert value == "pending" and kwargs["extraction_recipe_id"] == "bound-extraction"
-        return 1, 0
+        return 1, 0, 0
 
     async def list_chunk_set_chunks(self, value: str) -> list[DocumentChunkView]:
         assert value == "pending"
@@ -241,8 +241,8 @@ async def test_saved_candidates_for_changed_strategy_size_overlap_are_the_inspec
 
         async def count_chunk_set_inspection_locations(
             self, value: str, **kwargs: Any
-        ) -> tuple[int, int]:
-            return len(expected), 0
+        ) -> tuple[int, int, int]:
+            return len(expected), 0, 0
 
     store = GeneratedStore()
     store.row["processing_config"] = {

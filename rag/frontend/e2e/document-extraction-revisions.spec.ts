@@ -189,7 +189,7 @@ function newState(overrides: Partial<MockState> = {}): MockState {
 
 async function openHistory(page: Page) {
   await page.goto(`/documents/${DOC_ID}`);
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: /^修正の履歴/ }).click();
   const sheet = page.getByRole("dialog", { name: "抽出の修正の履歴" });
   await expect(sheet).toBeVisible();
@@ -283,7 +283,7 @@ test.describe("抽出の修正の履歴", { tag: "@responsive" }, () => {
     );
 
     await page.goto(`/documents/${DOC_ID}`);
-    await page.getByRole("tab", { name: "構造化要素" }).click();
+    await page.getByRole("tab", { name: "要素" }).click();
     // 閉じたシートも DOM に残る（SideSheet）ので、タブの中の案内を見る。
     await expect(
       page.locator("#inspector-panel-extraction").getByText("解析をやり直したため、修正の前提が変わりました"),

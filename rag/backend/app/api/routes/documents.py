@@ -1740,6 +1740,7 @@ async def document_recipe_chunk_window(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     unlocated_offset: Annotated[int, Query(ge=0)] = 0,
+    derived_offset: Annotated[int, Query(ge=0)] = 0,
     page: Annotated[int | None, Query(ge=1)] = None,
     chunk_id: str | None = None,
     source_offset: Annotated[int | None, Query(ge=0)] = None,
@@ -1799,12 +1800,27 @@ async def document_recipe_chunk_window(
         items, total = await _chunks_in_view(total)
     unlocated_items: list[DocumentChunkView] = []
     unlocated_total = 0
+    unlocated_count = 0
     document_total = total
+    derived_total = 0
+    derived_items: list[dict[str, Any]] = []
     if chunk_set:
-        document_total, unlocated_count = await oracle.count_chunk_set_inspection_locations(
+        (
+            document_total,
+            unlocated_count,
+            derived_total,
+        ) = await oracle.count_chunk_set_inspection_locations(
             str(chunk_set),
             extraction_recipe_id=version.extraction_id or "",
             location_unavailable=location_unavailable,
+        )
+    if chunk_set and derived_total:
+        derived_items, derived_offset = await oracle.derived_inspection_window(
+            str(chunk_set),
+            extraction_recipe_id=version.extraction_id or "",
+            offset=derived_offset,
+            limit=limit,
+            chunk_id=chunk_id,
         )
     if chunk_set and scope is not None:
         unlocated_total = unlocated_count
@@ -1822,6 +1838,11 @@ async def document_recipe_chunk_window(
         data={
             "items": items,
             "total": total,
+            "derived_items": derived_items,
+            "derived_total": derived_total,
+            "document_unlocated_total": unlocated_count,
+            "located_total": document_total - unlocated_count - derived_total,
+            "derived_offset": derived_offset,
             "unlocated_items": unlocated_items,
             "unlocated_total": unlocated_total,
             "unlocated_offset": unlocated_offset,

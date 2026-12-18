@@ -89,6 +89,7 @@ import {
 import { IngestionSegmentStrip } from "./IngestionSegmentStrip";
 import { ReviewTextEditor } from "./ReviewTextEditor";
 import { KnowledgeBaseScopePicker } from "@/components/knowledge-bases/KnowledgeBaseScopePicker";
+import { contentKindLabel } from "@/components/search/citation-evidence";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   InfoChip,
@@ -128,6 +129,8 @@ import {
   type ChunkingStrategyName,
   type DocumentChunkPreviewResponse,
   type DocumentChunkView,
+  type DerivedChunkSource,
+  type DerivedChunkView,
   type DocumentClassification,
   type DocumentRecipeStep,
   type DocumentRecipeStepStatus,
@@ -460,9 +463,9 @@ export function DocumentWorkspace({
   );
   // インスペクタ右ペインのタブ。要素/表セル指定の deep-link は構造化要素を、
   // chunk のみの引用 deep-link は Chunk タブを初期表示する。
-  const [inspectorTab, setInspectorTab] = useState<"navigation" | "text" | "extraction" | "chunks" | "export">(() => {
+  const [inspectorTab, setInspectorTab] = useState<"navigation" | "text" | "extraction" | "chunks" | "derived" | "export">(() => {
     if (requestedElementId || requestedTableId || requestedCellRef) return "extraction";
-    return requestedChunkId ? "chunks" : "text";
+    return requestedChunkId ? "chunks" : "navigation";
   });
   const inspectorScope = `${documentId}:${selectedRecipeId}:${previewVariant}`;
   const [inspectorPage, setInspectorPage] = useState<{ scope: string; page: number } | null>(null);
@@ -489,7 +492,17 @@ export function DocumentWorkspace({
   const [elementTextOffset, setElementTextOffset] = useState(0);
   const [cellOffset, setCellOffset] = useState(0);
   const [chunkOffset, setChunkOffset] = useState(0);
+  // 要約・抽出情報のページは原本の表示範囲とは独立している。
+  const previewPane = useRef<HTMLElement>(null);
+  const [focusDerivedLink, setFocusDerivedLink] = useState(false);
+  const [derivedOffset, setDerivedOffset] = useState(0);
+  const [derivedSelection, setDerivedSelection] = useState<string | null>(null);
   const [unlocatedOffset, setUnlocatedOffset] = useState(0);
+  if (useValuesChanged([documentId, selectedRecipeId, selectedRecipe?.active_extraction_recipe_id, inspectionChunkSet])) {
+    if (inspectorTab === "derived") setInspectorTab("chunks");
+    setDerivedOffset(0);
+    setDerivedSelection(null);
+  }
   const windowChanged = useValuesChanged([documentId, selectedRecipeId, inspectorTab, currentInspectorPage, currentTextRange?.offset, currentTextRange?.revision, inspectionChunkSet]);
   if (windowChanged) { setViewOffset(0); setChunkOffset(0); setUnlocatedOffset(0); setElementTextOffset(0); setCellOffset(0); setShowChunkDetails(false); }
   // 章節ナビゲーションの一覧と要約は GET /sections が全件を返す。このタブでは解析エンジンの表示などに使う概要だけを読み、
@@ -506,21 +519,38 @@ export function DocumentWorkspace({
     enabled: Boolean(selectedRecipeId && hasSelectedRecipeExtraction),
     retry: 1,
   });
+  // 要約の一覧は文書単位で、原本をめくっても再取得やスクロールの初期化をしない。
+  const chunkPage = inspectorTab === "derived" ? null : currentInspectorPage;
+  const chunkTextRange = inspectorTab === "derived" ? null : currentTextRange;
   const chunkWindowQuery = useQuery({
-    queryKey: ["documents", documentId, "recipes", selectedRecipeId, "chunk-window", chunkOffset, unlocatedOffset,
-      currentInspectorPage, currentTextRange?.offset, currentTextRange?.revision, inspectionChunkSet],
+    queryKey: ["documents", documentId, "recipes", selectedRecipeId, "chunk-window", chunkOffset, unlocatedOffset, derivedOffset,
+      chunkPage, chunkTextRange?.offset, chunkTextRange?.revision, inspectionChunkSet],
     queryFn: ({signal}) => api.documentChunkWindow(documentId, selectedRecipeId!, {
-      offset: chunkOffset, unlocated_offset: unlocatedOffset, limit: 25, ...(inspectionChunkSet ? {expected_revision: inspectionChunkSet} : {}), ...sourceScope, ...(currentInspectorPage ? {page: currentInspectorPage} : {}),
+      offset: chunkOffset, unlocated_offset: unlocatedOffset, derived_offset: derivedOffset, limit: 25, ...(inspectionChunkSet ? {expected_revision: inspectionChunkSet} : {}), ...(chunkTextRange ? sourceScope : {}), ...(chunkPage ? {page: chunkPage} : {}),
     }, signal),
-    enabled: Boolean(selectedRecipeId) && inspectorTab === "chunks",
+    enabled: Boolean(selectedRecipeId) && (inspectorTab === "chunks" || inspectorTab === "derived"),
     retry: 1,
   });
+  const focusLimit = requestedChunkId ? 25 : 1;
   const focusedChunkQuery = useQuery({
-    queryKey: ["documents", documentId, "recipes", selectedRecipeId, "chunk-window", "focus", requestedChunkId ?? selectedChunkId,
+    queryKey: ["documents", documentId, "recipes", selectedRecipeId, "chunk-window", "focus", requestedChunkId ?? selectedChunkId, focusLimit,
       inspectionChunkSet],
-    queryFn: ({signal}) => api.documentChunkWindow(documentId, selectedRecipeId!, {chunk_id: (requestedChunkId ?? selectedChunkId)!, limit: 1, ...(inspectionChunkSet ? {expected_revision: inspectionChunkSet} : {})}, signal),
+    queryFn: ({signal}) => api.documentChunkWindow(documentId, selectedRecipeId!, {chunk_id: (requestedChunkId ?? selectedChunkId)!, limit: focusLimit, ...(inspectionChunkSet ? {expected_revision: inspectionChunkSet} : {})}, signal),
     enabled: Boolean(selectedRecipeId && (requestedChunkId || showChunkDetails && inspectorTab === "chunks" && selectedChunkId)), retry: 1,
   });
+  const requestedDerived = focusedChunkQuery.data?.derived_items?.find(item => item.chunk_id === requestedChunkId);
+  const derivedWindow = chunkWindowQuery.data;
+  const derivedTotal = derivedWindow?.derived_total ?? 0;
+  const documentUnlocated = derivedWindow?.document_unlocated_total ?? derivedWindow?.unlocated_total ?? 0;
+  const documentTotal = derivedWindow?.document_total;
+  const tabCounts = derivedWindow ?? focusedChunkQuery.data;
+  const showScope = inspectorTab !== "export" && inspectorTab !== "navigation" && inspectorTab !== "derived";
+  const chunkCounts = documentTotal !== undefined && derivedTotal > 0 ? (
+    <p className="text-xs text-fg-muted" data-testid="chunk-counts">
+      {t("flow.chunks.counts", {total: documentTotal, located: derivedWindow?.located_total ?? documentTotal - derivedTotal - documentUnlocated, derived: derivedTotal})}
+      {documentUnlocated > 0 ? <> ・ {t("flow.chunks.unlocatedCount", {count: documentUnlocated})}</> : null}
+    </p>
+  ) : null;
   const chunksQuery = { ...chunkWindowQuery, data: useMemo(() => {
     const chunks = chunkWindowQuery.data?.items;
     const focus = focusedChunkQuery.data?.items[0];
@@ -532,6 +562,7 @@ export function DocumentWorkspace({
     return focus ? chunks.map(chunk => chunk.chunk_id === focus.chunk_id ? focus : chunk) : chunks;
   }, [chunkWindowQuery.data, focusedChunkQuery.data]);
   const selectInspectorChunk = (chunk: DocumentChunkView) => {
+    setDerivedSelection(null);
     setShowChunkDetails(true);
     setUrlFallbackFocus(null);
     setSelectedChunkId(chunk.chunk_id);
@@ -551,7 +582,7 @@ export function DocumentWorkspace({
     <InspectionContinuation offset={extractionJsonQuery.data.offset} total={extractionJsonQuery.data.total}
       limit={extractionJsonQuery.data.limit} disabled={hasReviewEdits} onOffset={setViewOffset} />
   ) : null;
-  useEffect(() => { inspectorPanelRef.current?.scrollTo({top: 0}); }, [inspectorTab, currentInspectorPage, currentTextRange?.offset, viewOffset, chunkOffset, unlocatedOffset, elementTextOffset, cellOffset]);
+  useEffect(() => { inspectorPanelRef.current?.scrollTo({top: 0}); }, [inspectorTab, chunkPage, chunkTextRange?.offset, viewOffset, chunkOffset, derivedOffset, unlocatedOffset, elementTextOffset, cellOffset]);
   const requestedUrlFocus = useMemo<UrlFallbackFocus | null>(() => {
     const page = integerSearchParam(searchParams.get("page"));
     const bbox = bboxSearchParam(searchParams.get("bbox"));
@@ -967,6 +998,23 @@ export function DocumentWorkspace({
       parsedExtraction.pages,
     ]
   );
+  function selectDerivedSource(source: DerivedChunkSource, chunkId: string) {
+    setSectionFocus(null);
+    setDerivedSelection(chunkId);
+    if (previewPane.current && previewPane.current.getBoundingClientRect().bottom < 0) {
+      previewPane.current.scrollIntoView({block: "start"});
+    }
+    setSelectedElementId(source.element_id);
+    setSelectedTableCellKey(null);
+    setSelectedChunkId(null);
+    setShowChunkDetails(false);
+    setPreviewFocusSource("element");
+    setUrlFallbackFocus({
+      key: "derived-" + ++pageFocusSerialRef.current, page: source.page_number,
+      bbox: null, bboxMode: null, bboxUnit: null, pageSize: null,
+    });
+  }
+
   function selectElement(elementId: string) {
     const linkedChunk = displayedChunks.find((chunk) => chunk.element_ids.includes(elementId));
     setUrlFallbackFocus(null);
@@ -1052,6 +1100,7 @@ export function DocumentWorkspace({
   // URL の指定（chunk / 要素 / 表セル / ページ）と表示中の chunk が変わったレンダーで、選択とフォーカス要求を合わせる。
   // 依存が変わったときだけ動かす（effect の deps と同じ）ので、同じ要求を二度適用しない。
   const focusSourceChanged = useValuesChanged([
+    requestedDerived, derivedSelection, focusedChunkQuery.isPending,
     displayedChunks,
     unlocatedChunks,
     parsedExtraction.elements,
@@ -1108,6 +1157,19 @@ export function DocumentWorkspace({
         ? `element:${requestedElementId}`
         : null;
     if (requestedFocusKey && appliedFocusRequest !== requestedFocusKey) {
+      if (requestedDerived) {
+        setFocusDerivedLink(true);
+        setInspectorTab("derived");
+        setDerivedOffset(focusedChunkQuery.data?.derived_offset ?? 0);
+        setDerivedSelection(requestedDerived.chunk_id);
+        setSelectedElementId(null);
+        setSelectedChunkId(null);
+        setSelectedTableCellKey(null);
+        setUrlFallbackFocus(null);
+        setPreviewFocusSource("page");
+        setAppliedFocusRequest(requestedFocusKey);
+        return;
+      }
       if (requestedCell) {
         const linkedElementId = requestedCell.table.element_id ?? requestedElementId;
         const linkedChunk = requestedChunkId
@@ -1127,6 +1189,7 @@ export function DocumentWorkspace({
       if (requestedChunkId) {
         const requestedChunk = chunks.find((chunk) => chunk.chunk_id === requestedChunkId);
         if (requestedChunk) {
+          setDerivedSelection(null);
           setSelectedChunkId(requestedChunk.chunk_id);
           setSelectedElementId(
             requestedElementId && requestedChunk.element_ids.includes(requestedElementId)
@@ -1158,7 +1221,7 @@ export function DocumentWorkspace({
           return;
         }
       }
-      if (requestedUrlFocus) {
+      if (requestedUrlFocus && !(requestedChunkId && focusedChunkQuery.isPending)) {
         setUrlFallbackFocus(requestedUrlFocus);
         setAppliedFocusRequest(requestedUrlFocus.key);
         return;
@@ -1183,7 +1246,7 @@ export function DocumentWorkspace({
     if (selectedChunkId && chunks.some((chunk) => chunk.chunk_id === selectedChunkId)) {
       return;
     }
-    if (hasRequestedStructuredFocus) {
+    if (hasRequestedStructuredFocus || derivedSelection) {
       return;
     }
     const firstChunk = chunks[0];
@@ -1639,6 +1702,7 @@ export function DocumentWorkspace({
         {/* 左右の閲覧領域は共有の高い一覧の標準を使う。幅は xl でほぼ半分、2xl で2:1にする。上の欄と同じ区切りの線を付ける（#5440）。 */}
         <div className="grid grid-cols-1 items-start gap-5 border-t border-border pt-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,2fr)_minmax(35rem,1fr)]">
           <section
+            ref={previewPane}
             data-testid="document-preview-pane"
             className="flex min-w-0 flex-col"
           >
@@ -1722,30 +1786,34 @@ export function DocumentWorkspace({
               ariaLabel={t("flow.inspector.tabs")}
               className="mb-3"
               value={inspectorTab}
-              onChange={(value) => setInspectorTab(value as typeof inspectorTab)}
+              onChange={(value) => {
+                setFocusDerivedLink(false);
+                setInspectorTab(value as typeof inspectorTab);
+              }}
               items={[
-                { id: "navigation", label: t("flow.extraction.navigation.title") },
-                { id: "text", label: t("flow.extraction.rawText") },
-                { id: "extraction", label: t("flow.extraction.title") },
+                { id: "navigation", label: t("flow.inspector.sections") },
                 {
                   id: "chunks",
-                  label: t("flow.chunks.title"),
-                  count: (chunkWindowQuery.data?.document_total ?? chunkWindowQuery.data?.total) || undefined,
+                  label: t("flow.inspector.chunks"),
+                  count: tabCounts?.document_total === undefined ? tabCounts?.total : tabCounts.document_total - (tabCounts.derived_total ?? 0),
                 },
-                { id: "export", label: t("flow.extractionExport.title") },
+                { id: "derived", label: t("flow.inspector.summary"), count: tabCounts?.derived_total },
+                { id: "extraction", label: t("flow.inspector.elements") },
+                { id: "text", label: t("flow.inspector.text") },
+                { id: "export", label: t("flow.inspector.export") },
               ]}
             />
 
-            {currentInspectorPage !== null && inspectorTab !== "export" && inspectorTab !== "navigation" ? (
+            {currentInspectorPage !== null && showScope ? (
               <p className="mb-2 text-xs text-fg-muted" data-testid="inspector-current-page">
                 {t("flow.inspector.currentPage", { page: currentInspectorPage })}
               </p>
             ) : null}
 
-            {currentTextRange && inspectorTab !== "export" && inspectorTab !== "navigation" ? (
+            {currentTextRange && showScope ? (
               <p className="mb-2 text-xs text-fg-muted" data-testid="inspector-current-range" aria-live="polite">{t("flow.inspector.currentRange", {start: currentTextRange.offset + 1, total: currentTextRange.total})}</p>
             ) : null}
-            {unaligned && inspectorTab !== "export" && inspectorTab !== "navigation" ? <Banner severity={scopeStatus === "version_mismatch" ? "warning" : "info"} className="mb-2">{t(scopeStatus === "version_mismatch" ? "flow.inspector.versionMismatch" : "flow.inspector.unmapped")}</Banner> : null}
+            {unaligned && showScope ? <Banner severity={scopeStatus === "version_mismatch" ? "warning" : "info"} className="mb-2">{t(scopeStatus === "version_mismatch" ? "flow.inspector.versionMismatch" : "flow.inspector.unmapped")}</Banner> : null}
             {inspectorTab === "navigation" ? <div role="tabpanel" id="inspector-panel-navigation" aria-labelledby="inspector-tab-navigation" tabIndex={0} className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]">
               <HeadingLevelInferenceNote record={parsedExtraction.headingLevelInference} />
               <DocumentSectionsPanel documentId={documentId} recipeId={selectedRecipeId} onPageSelect={selectPage}
@@ -1955,6 +2023,7 @@ export function DocumentWorkspace({
                       result={chunkPreview.data ?? null}
                     />
                   ) : null}
+                  {!chunkPreview.data && chunkCounts}
                   {chunkWindowQuery.data && !chunkWindowQuery.data.complete ? <InspectionContinuation offset={chunkOffset} total={chunkWindowQuery.data.total} limit={25} onOffset={setChunkOffset} /> : null}
                   <DocumentChunksPanel
                     chunks={pageChunks}
@@ -1968,7 +2037,7 @@ export function DocumentWorkspace({
                     error={!chunkPreview.data && chunksQuery.isError}
                     selectedChunkId={selectedChunkId}
                     focusRequestKey={focusRequest?.target === "chunk" ? focusRequest.key : null}
-                    emptyTitle={currentTextRange && (chunkWindowQuery.data?.document_total ?? 0) > 0 ? t("flow.chunks.scopeEmpty") : undefined}
+                    emptyTitle={(currentTextRange || derivedTotal > 0) && (chunkWindowQuery.data?.document_total ?? 0) > 0 ? t("flow.chunks.scopeEmpty") : undefined}
                     onSelect={selectInspectorChunk}
                   />
                   {!chunkPreview.data && (chunkWindowQuery.data?.unlocated_total ?? 0) > 0 ? (
@@ -1982,6 +2051,32 @@ export function DocumentWorkspace({
                     </section>
                   ) : null}
                 </div>
+              </div>
+            ) : null}
+
+            {inspectorTab === "derived" ? (
+              <div role="tabpanel" id="inspector-panel-derived" aria-labelledby="inspector-tab-derived"
+                ref={inspectorPanelRef} tabIndex={0} data-testid="document-derived-chunks"
+                className="relative space-y-3 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]">
+                {inspectionChunkSet && inspectionChunkSet !== selectedRecipe?.active_chunk_set_id ? <Banner severity="info">{t("flow.chunks.pendingVersion")}</Banner> : null}
+                {chunkCounts}
+                {chunkWindowQuery.isLoading ? (
+                  <TimedLoadingState label={t("flow.chunks.loading")} operationKey="document-derived-load"><ListSkeleton rows={3} /></TimedLoadingState>
+                ) : chunkWindowQuery.isError ? (
+                  <ApiErrorState fallback={t("flow.chunks.loadError")} error={chunkWindowQuery.error} onRetry={() => void chunkWindowQuery.refetch()} />
+                ) : derivedTotal === 0 ? (
+                  <p className="text-sm text-fg-muted">{t("flow.chunks.derivedEmpty")}</p>
+                ) : (
+                  <>
+                    <InspectionContinuation offset={derivedOffset} total={derivedTotal} limit={25}
+                      rangeLabel={t("flow.chunks.derivedRange", {start: derivedOffset + 1, end: Math.min(derivedOffset + 25, derivedTotal), total: derivedTotal})}
+                      disabled={chunkWindowQuery.isFetching} onOffset={offset => { setDerivedSelection(null); setDerivedOffset(offset); }} />
+                    {derivedWindow?.derived_items?.map(item => (
+                      <DerivedChunkCard key={item.chunk_id} item={item} selected={item.chunk_id === derivedSelection} focusOnOpen={focusDerivedLink && requestedDerived?.chunk_id === item.chunk_id && previewFocusSource === "page"}
+                        onSource={source => selectDerivedSource(source, item.chunk_id)} />
+                    ))}
+                  </>
+                )}
               </div>
             ) : null}
 
@@ -3231,7 +3326,7 @@ function DocumentChunksPanel({
                 <IndexBadge>#{chunk.chunk_index + 1}</IndexBadge>
                 {chunk.content_kind ? (
                   <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
-                    {chunk.content_kind}
+                    {contentKindLabel(chunk.content_kind)}
                   </span>
                 ) : null}
                 {chunk.page_start ? (
@@ -3689,4 +3784,58 @@ function InspectionContinuation({offset, total, limit, onOffset, disabled = fals
     {offset + limit < total ? <Button variant="secondary" size="sm" icon={ArrowDown} disabled={disabled} onClick={() => onOffset(offset + limit)}>{t("flow.inspector.continue")}</Button> : null}
     {offset > 0 ? <Button variant="ghost" size="sm" icon={RotateCcw} disabled={disabled} onClick={() => onOffset(0)}>{t("flow.inspector.restart")}</Button> : null}
   </div>;
+}
+
+function DerivedChunkCard({ item, selected, focusOnOpen, onSource }: {
+  item: DerivedChunkView;
+  selected: boolean;
+  focusOnOpen: boolean;
+  onSource: (source: DerivedChunkSource) => void;
+}) {
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (selected && focusOnOpen && card.current) scrollFocusedControlIntoView(card.current, {focus: true});
+  }, [selected, focusOnOpen]);
+  return (
+    <article ref={card} tabIndex={-1} aria-current={selected || undefined}
+      data-surface-tint={selected ? "accent" : undefined}
+      className={`space-y-2 rounded-md border p-3 ${selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <IndexBadge>#{item.chunk_index + 1}</IndexBadge>
+          {contentKindLabel(item.content_kind)}
+        </h3>
+        <CopyButton text={item.text} variant="ghost" size="sm" label={t("flow.chunks.copy")}
+          copiedMessage={t("flow.chunks.copied")} failedMessage={t("flow.chunks.copyFailed")} />
+      </div>
+      <p className="whitespace-pre-wrap break-words text-sm">{item.text}</p>
+      {item.content_kind === "document_summary" ? (
+        <p className="text-sm text-fg-muted">{t("flow.chunks.wholeDocument")}</p>
+      ) : !item.sources.length ? (
+        <p className="text-sm text-fg-muted">{t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")}</p>
+      ) : (
+        <>
+          {item.sources.length < item.source_total ? (
+            <p className="text-sm text-fg-muted">{t("flow.chunks.partialSource", {verified: item.sources.length, total: item.source_total})}</p>
+          ) : null}
+          <ul className="space-y-1">
+            {item.sources.map(source => {
+              const label = source.page_number
+                ? t("flow.chunks.sourcePage", {page: source.page_number, ordinal: source.ordinal})
+                : t("flow.chunks.sourceElement", {ordinal: source.ordinal});
+              return (
+                <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" key={source.element_id}>
+                  <span className="text-balance text-sm text-fg-muted">{label}</span>
+                  <Button size="sm" variant="secondary" icon={FileSearch}
+                    aria-label={`${t("flow.chunks.showSource")} ${label}`} onClick={() => onSource(source)}>
+                    {t("flow.chunks.showSource")}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </article>
+  );
 }
