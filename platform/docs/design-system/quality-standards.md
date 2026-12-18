@@ -21,6 +21,8 @@ updated: 2026-12-18
 
 `node platform/scripts/check-ui-contracts.mjs` は項目の抜け・検査先の消失を調べる。検査の実行結果は ESLint・Stylelint・単体テスト・3 製品のブラウザー検査で判定する。
 
+メニュー・配置・基準画像を手元で一括検査するときは、共有 UI のビルドと製品の依存・Chromium の準備後、リポジトリ直下で `bash platform/scripts/check-layout.sh rag`（または `nl2sql`、`agent`）を実行する。CI と同じビルド版を起動し、部分実行・再試行・skip も検査する。ポートを変える場合は `PLAYWRIGHT_PORT` を指定し、NL2SQL では次の番号もテスト用に空ける。開発サーバーでの調査と影響分析は通常の Playwright で行う。
+
 - ボタンの役割は [操作の規約](./decisions-controls.md) と共有部品の操作種別を使う。表示名だけから破壊的操作と判定しない。
 - 色・枠・寸法の上書きは [ESLint](./button-contract.mjs) と Stylelint で検出する。動的な値や外部のスタイルは静的検査だけでは判定できない。
 - [表示の検査](../../packages/ui/e2e/button-contract.ts) はヘッダー・フォーム・削除確認の配置と高さ、枠の 4 辺、通常時の背景と文字の色を調べる。幅と高さの変化や操作中の挙動は個別の検査でも確認する。
