@@ -24,6 +24,7 @@ from rag_engine.retrieval.expansion_merge import (
     is_expansion_record,
     merge_expansions,
 )
+from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE
 from tests.record_fixtures import child, parent
 
 
@@ -204,7 +205,7 @@ def test_answer_context_does_not_rerank_expansions_and_keeps_them_after_threshol
         replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.4),
         top_k=1,
         neighbor_child_count=0,
-        retrieval_scope=a.RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
+        retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
     )
     # rerank には検索の候補 3 件だけを渡す（拡張の根拠は rerank にかけない）。
     assert reranked and all(len(documents) == 3 for documents in reranked)
@@ -255,7 +256,7 @@ def test_independent_roots_join_the_expansion_anchors_only_for_the_chat_main_sea
             top_k=1,
             neighbor_child_count=0,
             rerank_enabled=False,
-            retrieval_scope=a.RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
+            retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE,
             **options,
         )
 

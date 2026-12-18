@@ -1,21 +1,25 @@
 """回答・根拠取得の全体工程を実際の返却結果に対応付ける。"""
 
+from typing import Never
+
 import pytest
 
 from rag_engine.generation import answering as a
+from rag_engine.generation.answer_models import AnswerContext
+from rag_engine.models.storage import AdbHybridSearchUnavailable
 from tests.test_completion_stage_io import PolicyRecorder, run
 
 
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("mode", ["answer", "retrieval", "empty_answer", "empty_retrieval", "unavailable"])
-def test_flow_snapshot_matches_every_return_path(monkeypatch, enabled, mode):
+def test_flow_snapshot_matches_every_return_path(monkeypatch: pytest.MonkeyPatch, enabled: bool, mode: str) -> None:
     recorder = PolicyRecorder(enabled)
 
-    def empty(*args, **kwargs):
-        return a.AnswerContext([], "")
+    def empty(*args: object, **kwargs: object) -> AnswerContext:
+        return AnswerContext([], "")
 
-    def unavailable(*args, **kwargs):
-        raise a.AdbHybridSearchUnavailable("合成の未準備")
+    def unavailable(*args: object, **kwargs: object) -> Never:
+        raise AdbHybridSearchUnavailable("合成の未準備")
 
     generate = mode in {"answer", "empty_answer", "unavailable"}
     result = run(

@@ -72,7 +72,7 @@ def _text_tokens(prompt: str) -> int:
     return estimate_tokens(json.dumps(wire, ensure_ascii=False))
 
 
-def test_three_images_fit_and_count_per_image_from_model_setting(monkeypatch, images):
+def test_three_images_fit_and_count_per_image_from_model_setting(monkeypatch: pytest.MonkeyPatch, images: list[Path]) -> None:
     """画像 3 枚の wire でも上限を超えず、見積もりは本文 + 3 × 登録モデルの値（base64 の長さに比例しない）。"""
     client = _Client()
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
@@ -84,7 +84,7 @@ def test_three_images_fit_and_count_per_image_from_model_setting(monkeypatch, im
     assert client.budgets == [100]
 
 
-def test_images_over_limit_by_model_setting_are_not_sent(monkeypatch, images):
+def test_images_over_limit_by_model_setting_are_not_sent(monkeypatch: pytest.MonkeyPatch, images: list[Path]) -> None:
     """画像の分が登録モデルの値で上限を超えるなら送らず、内訳を診断に残す。"""
     client = _Client()
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
@@ -104,7 +104,7 @@ def test_images_over_limit_by_model_setting_are_not_sent(monkeypatch, images):
     assert client.budgets == []
 
 
-def test_model_without_setting_uses_platform_default(images):
+def test_model_without_setting_uses_platform_default(images: list[Path]) -> None:
     """値の無いモデル（属性が無い provider）は platform の既定で数える。"""
     wire = oci._response_wire_request(
         {

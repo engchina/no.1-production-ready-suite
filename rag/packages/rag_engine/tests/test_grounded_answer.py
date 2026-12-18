@@ -12,11 +12,11 @@ from pydantic import BaseModel
 from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
+from rag_engine.generation.answer_images import _prompt_safe_warnings
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse, GroundedAnswer
 from rag_engine.generation.answering import (
     _grounded_prompt,
     _grounded_spans,
-    _prompt_safe_warnings,
     synthesize_grounded_answer,
 )
 from rag_engine.generation.citation_wire import generation_draft_wire_model
@@ -352,7 +352,7 @@ class GroundedAnswerTest(unittest.TestCase):
         import re
         from typing import get_args
 
-        from rag_engine.generation.answering import _answer_image_metadata
+        from rag_engine.generation.answer_images import _answer_image_metadata
         from rag_engine.models.llm import ExternalDataItem, GroundedApplication, GroundedCitation, GroundedItem
         from rag_engine.retrieval.task_contract import task_contract
 

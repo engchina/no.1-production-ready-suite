@@ -221,7 +221,7 @@ def _page(page: int, width: int, height: int) -> PageImage:
     )
 
 
-def _record(engine: str, bbox=None) -> LayoutRecord:
+def _record(engine: str, bbox: list[float] | None = None) -> LayoutRecord:
     return LayoutRecord(
         id=f"{engine}-p1-1",
         engine=engine,

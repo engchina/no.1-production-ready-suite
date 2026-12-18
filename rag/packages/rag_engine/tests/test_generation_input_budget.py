@@ -36,7 +36,7 @@ def test_synthesis_does_not_send_fixed_input_that_cannot_fit() -> None:
     from rag_engine.generation.answering import synthesize_grounded_answer
     from tests.test_grounded_answer import context, record
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> object:
         pytest.fail("入力の予算外ではモデルを呼ばない")
 
     config = settings(answer_max_input_tokens=100)

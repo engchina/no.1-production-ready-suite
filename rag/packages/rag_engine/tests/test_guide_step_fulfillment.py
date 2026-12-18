@@ -6,17 +6,17 @@
 """
 
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
-from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, GroundedAnswer
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse, GroundedAnswer
 from rag_engine.generation.answering import _grounded_spans, synthesize_grounded_answer
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.retrieval.guide_steps import GuidePlan
-from tests.test_grounded_answer import context, record
+from tests.test_grounded_answer import FakeModel, context, record
 
 QUESTION = "設定 A を変更する手順を教えてください"
 STEP_A = "設定画面で設定 A の値を入力します。"
@@ -48,7 +48,7 @@ def _knowledge(
 
 
 def _run(model: Callable[..., object], ctx: AnswerContext, knowledge: RuntimeKnowledgeContext, question: str = QUESTION) -> GroundedAnswer:
-    def unused(*a, **k):
+    def unused(*a: object, **k: object) -> object:
         return (_ for _ in ()).throw(AssertionError("unexpected I/O"))
 
     with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused)):
@@ -59,11 +59,11 @@ def _ids(ctx: AnswerContext, knowledge: RuntimeKnowledgeContext, question: str =
     return {span["text"]: span["evidence_id"] for span in _grounded_spans(question, ctx, (), knowledge)}
 
 
-def _drafts(model):
+def _drafts(model: FakeModel) -> list[str]:
     return [prompt for name, prompt in model.prompts if name.endswith("GroundedDraftWire")]
 
 
-def _requests(response):
+def _requests(response: AnswerResponse) -> dict[str, str]:
     return {entry["id"]: entry["status"] for entry in response.envelope["requests"]}
 
 
@@ -105,18 +105,18 @@ SHARED_TERMS = (("s1", ("設定画面",)), ("s2", ("反映ボタン",)))
 class StubEmbedder:
     """決定論の embedding（#2649）。文に含まれる鍵で合成の vector を返し、呼び出しの入力を記録する。"""
 
-    def __init__(self, table, *, fail=False):
+    def __init__(self, table: Sequence[tuple[str, Sequence[float]]], *, fail: bool = False) -> None:
         self.table = table
         self.fail = fail
-        self.calls = []
+        self.calls: list[list[str]] = []
 
-    def embed(self, texts, *, query=False):
+    def embed(self, texts: Sequence[str], *, query: bool = False) -> list[list[float]]:
         self.calls.append(list(texts))
         if self.fail:
             raise RuntimeError("embedding unavailable")
         return [self._vector(text) for text in texts]
 
-    def _vector(self, text):
+    def _vector(self, text: str) -> list[float]:
         for key, vector in self.table:
             if key in text:
                 return list(vector)

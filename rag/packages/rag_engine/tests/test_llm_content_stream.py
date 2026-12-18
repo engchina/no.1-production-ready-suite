@@ -1,5 +1,6 @@
 """合法な反復表や空白を、本文の周期やdelta分割で打ち切らない。"""
 
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -39,7 +40,7 @@ def test_valid_full_answer_survives_repeated_content_and_all_chunk_sizes(chunk_s
     token = llm_usage.set(usage)
     try:
         with (
-            patch.object(oci.time, "monotonic", clock),
+            patch.object(time, "monotonic", clock),
             patch.object(oci, "_openai_client_for_provider", return_value=client),
             bind_deadline(Deadline(60)),
         ):
@@ -67,7 +68,7 @@ def test_provider_output_limit_is_still_incomplete_and_not_a_success() -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), llm_stall_detection=True)
     schema = full_answer_model(SentUnitCatalog([]))
     with (
-        patch.object(oci.time, "monotonic", clock),
+        patch.object(time, "monotonic", clock),
         patch.object(oci, "_openai_client_for_provider", return_value=client),
         bind_deadline(Deadline(60)),
         pytest.raises(oci.IncompleteResponse) as failure,
@@ -83,7 +84,7 @@ def test_nonstream_output_limit_uses_provider_reason_instead_of_body_pattern() -
         status="incomplete", incomplete_details=SimpleNamespace(reason="max_output_tokens"), output_text="repeated " * 1000, usage=USAGE
     )
 
-    def parse(**request):
+    def parse(**request: object) -> SimpleNamespace:
         requests.append(request)
         return response
 
@@ -100,4 +101,5 @@ def test_nonstream_output_limit_uses_provider_reason_instead_of_body_pattern() -
         oci._openai_parsed(messages, settings, schema, PROVIDER)
     assert failure.value.reason == "max_output_tokens"
     # 入力はそのまま送る（前に足すのは応答 schema の項目の説明の system だけ。#5230）。
-    assert len(requests) == 1 and requests[0]["input"][1:] == messages and requests[0]["input"][0]["role"] == "system"
+    assert len(requests) == 1 and isinstance(requests[0]["input"], list)
+    assert requests[0]["input"][1:] == messages and requests[0]["input"][0]["role"] == "system"

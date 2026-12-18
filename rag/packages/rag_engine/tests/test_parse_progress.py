@@ -79,11 +79,13 @@ class ParseProgressTests(unittest.TestCase):
                 adapter = DoclingAdapter(context.settings)
 
                 # converter の side_effect として同じ反復の中でだけ呼ぶため、failed_page の遅延束縛は問題にならない。
-                def convert(*_args, **_kwargs):
-                    ACTIVE_PAGE_PROGRESS.get().observe([item(page, failed=page == failed_page) for page in (1, 2, 3)])  # noqa: B023
+                def convert(*_args: object, failed_page: int = failed_page, **_kwargs: object) -> SimpleNamespace:
+                    progress = ACTIVE_PAGE_PROGRESS.get()
+                    assert progress is not None
+                    progress.observe([item(page, failed=page == failed_page) for page in (1, 2, 3)])
                     return SimpleNamespace(
                         status=SimpleNamespace(value="partial_success"),
-                        errors=[SimpleNamespace(error_message=f"page {failed_page} failed")],  # noqa: B023
+                        errors=[SimpleNamespace(error_message=f"page {failed_page} failed")],
                         document=SimpleNamespace(export_to_dict=lambda: {}, tables=[]),
                     )
 
