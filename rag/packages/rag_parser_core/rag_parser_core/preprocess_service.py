@@ -12,7 +12,7 @@ import asyncio
 import functools
 import inspect
 import json
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol, TypeGuard
 
 from fastapi import FastAPI, File, Form, UploadFile
 from pr_backend_core.logging import configure_http_logging
@@ -22,6 +22,7 @@ from rag_parser_core.preprocess import (
     DEFAULT_PREPROCESS_PROFILE,
     Converter,
     ConvertHealth,
+    ConvertOutcome,
     ConvertResponse,
     HealthProbe,
     normalize_preprocess_profile,
@@ -52,7 +53,20 @@ def _parse_options(raw: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _accepts_options(converter: Converter) -> bool:
+class _OptionsConverter(Protocol):
+    def __call__(
+        self,
+        source: bytes,
+        content_type: str,
+        profile: str,
+        source_profile: SourceProfile | None,
+        /,
+        *,
+        options: dict[str, Any],
+    ) -> ConvertOutcome: ...
+
+
+def _accepts_options(converter: Converter) -> TypeGuard[_OptionsConverter]:
     """converter が keyword の `options` を受け取るか（選択肢を持たない前処理は受け取らない）。"""
     try:
         return "options" in inspect.signature(converter).parameters
@@ -74,7 +88,7 @@ def create_preprocess_app(
     # API ドキュメント（/docs・/redoc・/openapi.json）は公開しない（#748）。
     app = FastAPI(title=title or "preprocess", docs_url=None, redoc_url=None, openapi_url=None)
     configure_http_logging(app, service_name=app.title)
-    accepts_options = _accepts_options(converter)
+    with_options = converter if _accepts_options(converter) else None
 
     @app.get("/health", response_model=ConvertHealth)
     def health() -> ConvertHealth:
@@ -98,8 +112,8 @@ def create_preprocess_app(
             profile.content_type if profile is not None else ""
         )
         run = (
-            functools.partial(converter, options=_parse_options(options))
-            if accepts_options
+            functools.partial(with_options, options=_parse_options(options))
+            if with_options is not None
             else converter
         )
         outcome = await asyncio.to_thread(

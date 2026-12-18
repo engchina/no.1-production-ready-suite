@@ -16,6 +16,18 @@ from scripts.python_quality import PYTHON, git, paths
 
 # 同名の app と tests が複数あるので配備単位で検査する。
 FULL = {"rag/backend", "nl2sql/backend", "agent/backend", "suite/evaluation"}
+# 軽量環境で診断を解消済みの領域は、比較元に同じ違反が残っていても失敗させる。
+CLEAN_PROJECTS = {
+    Path(".github/scripts"),
+    Path("platform/packages/enterprise_ai"),
+    Path("platform/packages/evaluation_scoring"),
+    Path("rag/examples/test-preprocess"),
+}
+TOOL_INPUTS = {
+    Path("scripts/mypy_changes.py"),
+    Path(".github/scripts/mypy-changes.sh"),
+    Path("rag/backend/uv.lock"),
+}
 Diagnostic = tuple[str, str, str, bytes]
 
 
@@ -108,9 +120,7 @@ def inspect(base: str, full: bool, report: Path | None = None) -> int:
     before = paths("ls-tree", "-rz", "--name-only", base)
     after = paths("ls-files", "-z")
     changes = paths("diff", "--name-only", "--no-renames", "-z", base)
-    full = full or bool(
-        changes & {Path("scripts/mypy_changes.py"), Path(".github/scripts/mypy-changes.sh")}
-    )
+    full = full or bool(changes & TOOL_INPUTS)
     configs = before | after
     groups: dict[Path, set[Path]] = {}
     for name in configs:
@@ -119,8 +129,9 @@ def inspect(base: str, full: bool, report: Path | None = None) -> int:
             if str(directory) not in FULL:
                 groups.setdefault(directory, set()).add(name)
     failed = 0
+    existing = 0
     for directory, group in sorted(groups.items()):
-        if not full and not group & changes:
+        if not full and directory not in CLEAN_PROJECTS and not group & changes:
             continue
         if not group & after and report is None:
             continue
@@ -149,6 +160,11 @@ def inspect(base: str, full: bool, report: Path | None = None) -> int:
                     "rules": summarize(baseline, result),
                 }
             print(f"{directory}: {len(current)} 件、診断 {result.total()} 件")
+            if directory in CLEAN_PROJECTS:
+                for (path, rule, message, _), count in (result & baseline).items():
+                    if rule not in ("import-not-found", "import-untyped"):
+                        print(f"既存の違反 {directory / path} [{rule}] {message} ({count} 件)")
+                        existing += count
             for (path, rule, message, _), count in (result - baseline).items():
                 # 補助環境に全サービスの依存を入れない。専用 job の import 検査は従来どおり。
                 if rule in ("import-not-found", "import-untyped"):
@@ -164,12 +180,13 @@ def inspect(base: str, full: bool, report: Path | None = None) -> int:
             "pytest": version("pytest"),
             "all": full,
             "blocking_added": failed,
+            "blocking_existing": existing,
             "projects": summaries,
         }
         with report.open("x", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
-    return int(bool(failed))
+    return int(bool(failed or existing))
 
 
 if __name__ == "__main__":
