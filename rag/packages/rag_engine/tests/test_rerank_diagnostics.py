@@ -1,8 +1,11 @@
 """SDK 直接経路と未観測の実装の診断を区別する。"""
 
 import json
+import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -12,10 +15,14 @@ from rag_engine.resources.tracing import bind_trace_observer
 
 
 def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
-    requests, recorded, private_requests, private_responses = [], [], [], []
-    parent_requests, parent_responses = [], []
+    requests: list[SimpleNamespace] = []
+    recorded: list[dict[str, Any]] = []
+    private_requests: list[object] = []
+    private_responses: list[SimpleNamespace] = []
+    parent_requests: list[object] = []
+    parent_responses: list[dict[str, Any]] = []
 
-    def rerank_text(request, **kwargs):
+    def rerank_text(request: SimpleNamespace, **kwargs: object) -> SimpleNamespace:
         requests.append(request)
         if len(requests) == 1:
             raise TimeoutError("private failure")
@@ -30,7 +37,7 @@ def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch: pytest.
     monkeypatch.setattr(oci, "_runtime", lambda *args: runtime)
     monkeypatch.setattr(oci, "_serving_mode", lambda *args: "synthetic")
     monkeypatch.setattr(oci, "_is_retryable_error", lambda exc: True)
-    monkeypatch.setattr(oci.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
     settings = SimpleNamespace(
         rerank_model="model-a",
         oci_config_file="synthetic",
@@ -44,7 +51,7 @@ def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch: pytest.
     )
 
     @contextmanager
-    def observer(operation, model):
+    def observer(operation: str, model: str) -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(
             display=lambda **kwargs: recorded.append(kwargs),
             request=lambda value, **kwargs: (parent_requests if operation == "stage" else private_requests).append(value),

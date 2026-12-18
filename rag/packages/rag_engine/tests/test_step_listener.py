@@ -1,6 +1,7 @@
 """工程の開始・終了の通知(進捗の表示。#593)を検証する。"""
 
 import unittest
+from typing import Never
 
 from rag_engine.generation.execution_record import _execution_step, bind_step_listener
 
@@ -47,7 +48,7 @@ class StepListenerTests(unittest.TestCase):
         self.assertIn("既存の候補", events[-1][1]["details"]["fields"][0]["value"])
 
     def test_listener_failure_does_not_stop_the_step(self) -> None:
-        def broken(name, outcome, elapsed, record):
+        def broken(name: str, outcome: str, elapsed: float, record: object) -> Never:
             raise RuntimeError("listener down")
 
         ran = []

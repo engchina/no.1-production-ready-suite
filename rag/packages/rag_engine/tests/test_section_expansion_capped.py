@@ -14,6 +14,7 @@ from time import monotonic
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import section_expansion as sections
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.generation.answer_records import _stored_chunk_answer_record
 from rag_engine.generation.answering import _expand_context_by_sections, capped_candidate_ids
 from tests.test_section_expansion import (
@@ -129,7 +130,7 @@ def test_capped_candidate_of_another_document_is_not_read() -> None:
     assert result.trace["related"] == []
 
 
-def _record(chunk_id: str):
+def _record(chunk_id: str) -> AnswerRecord:
     return _stored_chunk_answer_record(_other_chunk(chunk_id) if chunk_id.startswith("o") else _child(chunk_id))
 
 

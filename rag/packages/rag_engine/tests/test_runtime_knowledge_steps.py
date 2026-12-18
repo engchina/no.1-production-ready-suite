@@ -15,10 +15,10 @@ from unittest.mock import patch
 
 import pytest
 
-from rag_engine.adapters.oci import RerankTextRank
 from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerQuestionResult
 from rag_engine.generation.answering import answer_question_result
+from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.tracing import CallObservation, bind_trace_observer
 from tests.grounded_stub import echo_model
 from tests.test_answer_generation import (

@@ -73,7 +73,7 @@ class VisionCheckpointTests(unittest.TestCase):
 
     def test_listener_receives_saved_progress_and_failures_do_not_stop(self) -> None:
         """保存した途中状態を listener へ渡す(取込の job の進捗。#1999)。失敗しても止めない。"""
-        received = []
+        received: list[dict[str, Any]] = []
         ledger = VisionCheckpoints(self.root / "vision", "hash", listener=received.append)
         ledger.register([self.record])
         ledger.update(self.record, "running")
@@ -88,7 +88,7 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "broken/progress.json").read_text())["counts"]["succeeded"], 1)
 
     def test_describe_passes_progress_callback_to_ledger(self) -> None:
-        received = []
+        received: list[dict[str, Any]] = []
         from rag_engine.parsing.picture_descriptions import _SettingsPictureDescriber, describe_layout_pictures
 
         with patch("rag_engine.parsing.picture_descriptions.describe_picture", return_value={"retrieval_text": "図"}):
@@ -197,9 +197,9 @@ class VisionCheckpointTests(unittest.TestCase):
         self.assertEqual(json.loads(target.read_text()), {"before": True})
 
     def test_checkpoint_failure_stops_without_marking_success(self) -> None:
-        from rag_engine.parsing.vision_checkpoints import atomic_json as real_write
+        from rag_engine.parsing.checkpoints import atomic_json as real_write
 
-        def fail_response(path, value):
+        def fail_response(path: Path, value: object) -> None:
             if "checkpoints" in path.parts:
                 raise CheckpointError("disk full")
             real_write(path, value)
@@ -315,7 +315,7 @@ class VisionCheckpointTests(unittest.TestCase):
         run_id = "1234567890abcdef"
         settings = replace(self.settings, output_dir=self.root / "runs")
 
-        def prepare(_source, _pages, run_dir, _dpi):
+        def prepare(_source: object, _pages: object, run_dir: str | Path, _dpi: int) -> tuple[str, list[PageImage]]:
             (Path(run_dir) / "pages").mkdir(parents=True)
             image = Path(run_dir) / "pages" / "page_0001.png"
             image.write_bytes(self.image.read_bytes())

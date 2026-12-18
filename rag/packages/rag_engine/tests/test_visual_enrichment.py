@@ -423,7 +423,7 @@ def test_wrapped_subheading_is_compared_by_line_height_from_the_text_layer(tmp_p
     # 2 行に折り返した小見出しは bbox が高くなる。text layer の行数で割って文字サイズで比べる (#603)。
     from rag_engine.parsing.picture_descriptions import _boundary_sections, _heading_line_count
 
-    def prov(bbox):
+    def prov(bbox: list[float]) -> dict[str, Any]:
         return {"prov": [{"page_no": 1, "bbox": {"l": bbox[0], "t": bbox[1], "r": bbox[2], "b": bbox[3], "coord_origin": "TOPLEFT"}}]}
 
     owning = _record("owning", "Section-header", 1, [10, 10, 600, 50], "別紙倉庫連携", prov([10, 10, 600, 50]))

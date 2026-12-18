@@ -1,6 +1,7 @@
 """同一表記の再順位付けを省き、別条件の検索文を保持する。"""
 
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -44,11 +45,13 @@ def test_rerank_deduplicates_before_limit_and_preserves_raw_queries_and_scores()
 def test_original_and_max_comparison_uses_all_frozen_candidates_without_extra_calls() -> None:
     from rag_engine.resources.rerank_diagnostics import current_rerank_receipt
 
-    rows = []
+    rows: list[dict[str, Any]] = []
     contexts = []
 
     def rank(query: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
-        contexts.append(current_rerank_receipt().to_dict())
+        receipt = current_rerank_receipt()
+        assert receipt is not None
+        contexts.append(receipt.to_dict())
         return (
             [RerankTextRank(0, 0.9), RerankTextRank(1, 0.2)] if query == "元の質問" else [RerankTextRank(1, 0.95), RerankTextRank(0, 0.3)]
         )
@@ -88,7 +91,7 @@ def test_original_and_max_comparison_uses_all_frozen_candidates_without_extra_ca
 
 
 def test_extra_query_failure_keeps_original_comparison_and_records_failed_logical_call() -> None:
-    rows = []
+    rows: list[dict[str, Any]] = []
     with (
         patch(
             "rag_engine.generation.answering.rerank_text_with_scores", side_effect=[[RerankTextRank(0, 0.7)], RuntimeError("unavailable")]

@@ -27,26 +27,28 @@ def test_every_retrieved_owner_is_read_instead_of_only_the_first_two() -> None:
 
 
 @pytest.mark.parametrize("mode", ["empty", "partial", "raise"])
-def test_partial_reads_cannot_be_overruled_by_an_optimistic_grader(mode):
+def test_partial_reads_cannot_be_overruled_by_an_optimistic_grader(mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
     stub = SectionStub()
     original = stub.chunks
 
-    def chunks(**kwargs):
+    def chunks(**kwargs: str) -> sections.SectionRead:
         if mode == "raise":
             raise PermissionError("unavailable")
         return sections.SectionRead(original(**kwargs)[:1] if mode == "partial" else [], complete=False)
 
-    stub.chunks = chunks
+    monkeypatch.setattr(stub, "chunks", chunks)
     result = _expand(_seed_context("c31a"), _settings(), stub)
     assert not result.trace["minimum_scope_complete"]
     assert result.stop_reason != sections.STOP_SCOPE_READ
     assert result.unread
 
 
-def test_minimum_scope_requires_every_owner_even_if_the_other_one_was_read() -> None:
+def test_minimum_scope_requires_every_owner_even_if_the_other_one_was_read(monkeypatch: pytest.MonkeyPatch) -> None:
     stub = SectionStub()
     original = stub.chunks
-    stub.chunks = lambda **kw: sections.SectionRead([], complete=False) if kw["section_id"] == "s4" else original(**kw)
+    monkeypatch.setattr(
+        stub, "chunks", lambda **kw: sections.SectionRead([], complete=False) if kw["section_id"] == "s4" else original(**kw)
+    )
     result = _expand(_seed_context("c31a", "c4a"), _settings(), stub)
     assert not result.trace["minimum_scope_complete"]
     assert result.stop_reason != sections.STOP_SCOPE_READ
@@ -132,22 +134,25 @@ def test_new_search_results_share_the_time_limit() -> None:
     assert second.stop_reason == sections.STOP_TIME_LIMIT
 
 
-def test_section_without_stored_parent_keeps_every_chunk_text_as_evidence() -> None:
+def test_section_without_stored_parent_keeps_every_chunk_text_as_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     """親の record を読めない章節は、先頭の chunk の本文だけで章節を代表させない（#5810）。"""
     from tests.test_section_expansion import _child
 
     stub = SectionStub()
     shared = "doc-1:missing-parent"
     members = _members("s3-1")
-    stub.chunks = lambda **_: [replace(_child(chunk), parent_chunk_uid=shared, parent_chunk_id=shared) for chunk in members]
+    monkeypatch.setattr(
+        stub, "chunks", lambda **_: [replace(_child(chunk), parent_chunk_uid=shared, parent_chunk_id=shared) for chunk in members]
+    )
     outline = stub.outline(chunk_uid=members[0])
+    assert outline is not None
     section = next(item for item in outline.sections if item.section_id == "s3-1")
     tree = sections.SectionReader(stub.chunks, set()).groups(outline, section)
     texts = "".join(item.record.text for item in tree)
     assert all(f"本文{chunk}" in texts for chunk in members)
 
 
-def test_anchor_inside_a_section_without_stored_parent_keeps_its_text_after_consolidation() -> None:
+def test_anchor_inside_a_section_without_stored_parent_keeps_its_text_after_consolidation(monkeypatch: pytest.MonkeyPatch) -> None:
     """当たった chunk が章節の先頭でなくても、章節の拡張とまとめの後に本文が根拠に残る（#5810）。"""
     from rag_engine.retrieval.context_fill import consolidate_evidence_tree
     from tests.test_section_expansion import _child
@@ -155,7 +160,9 @@ def test_anchor_inside_a_section_without_stored_parent_keeps_its_text_after_cons
     stub = SectionStub()
     shared = "doc-1:missing-parent"
     members = _members("s3-1")
-    stub.chunks = lambda **_: [replace(_child(chunk), parent_chunk_uid=shared, parent_chunk_id=shared) for chunk in members]
+    monkeypatch.setattr(
+        stub, "chunks", lambda **_: [replace(_child(chunk), parent_chunk_uid=shared, parent_chunk_id=shared) for chunk in members]
+    )
     anchor = _stored_chunk_answer_record(replace(_child(members[-1]), parent_chunk_uid=shared, parent_chunk_id=shared))
     tree = (
         ContextParentEvidence(

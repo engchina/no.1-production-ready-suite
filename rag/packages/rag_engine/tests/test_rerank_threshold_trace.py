@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -29,7 +30,8 @@ def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_att
     records = [child(str(i), i, f"合成本文 {i}", f"合成{i}.txt", f"p{i}") for i in range(5)]
     records[2].metadata[ATTACHMENT_EVIDENCE_KEY] = True
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.4)
-    calls, stages = [], []
+    calls = []
+    stages: list[dict[str, Any]] = []
 
     def provider(question: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         calls.append(question)
@@ -66,7 +68,7 @@ def test_missing_original_score_is_not_replaced_by_supplement_score(monkeypatch:
         answering, "rerank_text_with_scores", lambda question, *args, **kwargs: [RerankTextRank(0, None if question == "原質問" else 0.8)]
     )
     ranks = answering._best_rerank_ranks("原質問", ["追加質問"], [record.text], None, SimpleNamespace(add=lambda _: None))
-    decisions = []
+    decisions: list[dict[str, Any]] = []
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.4)
     kept = _records_by_rerank_ranks([record], ranks, settings, decisions=decisions)
     assert len(kept) == 1

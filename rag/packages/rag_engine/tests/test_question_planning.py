@@ -5,15 +5,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from rag_engine.config import get_settings
-from rag_engine.generation.answering import (
+from rag_engine.generation.answer_models import (
     QUESTION_DISPLAY_METADATA_SEPARATOR,
     QUESTION_PLAN_SEPARATOR,
     AnswerContext,
     AnswerRecord,
-    answer_question_result,
-    answer_result_payload,
     extract_original_question,
 )
+from rag_engine.generation.answering import answer_question_result, answer_result_payload
 from rag_engine.retrieval.question_planning import plan_question
 from tests.grounded_stub import AnswerOutput
 

@@ -1,6 +1,7 @@
 """native JSON、操作境界、分割回答の根拠引用を実際の障害条件で検証する。"""
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,15 +19,15 @@ from rag_engine.retrieval.context_builder import (
 class Lob:
     """Oracle LOBと同じread契約を持つテスト値。"""
 
-    def __init__(self, value):
+    def __init__(self, value: object) -> None:
         self.value = value
 
-    def read(self):
+    def read(self) -> object:
         return self.value
 
 
 @pytest.mark.parametrize("encode", [lambda v: v, json.dumps, lambda v: json.dumps(v).encode(), lambda v: Lob(json.dumps(v)), Lob])
-def test_oracle_json_keeps_images_coordinates_and_children(encode):
+def test_oracle_json_keeps_images_coordinates_and_children(encode: Callable[[object], object]) -> None:
     meta = {
         "image_evidence": [{"image_id": "img1", "raw_type": "picture", "vision_crop": "crop.png"}],
         "table_context": [{"table_id": "t1"}],
@@ -64,7 +65,7 @@ def test_oracle_json_keeps_images_coordinates_and_children(encode):
 
 
 @pytest.mark.parametrize("value", ["{'image_evidence': []}", "[1]", "secret-invalid-json", 12])
-def test_invalid_nonempty_metadata_is_not_silently_erased(value):
+def test_invalid_nonempty_metadata_is_not_silently_erased(value: str | int) -> None:
     with pytest.raises(ValueError) as error:
         _json_dict(value)
     assert "secret" not in str(error.value)

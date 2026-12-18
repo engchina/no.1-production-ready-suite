@@ -1,10 +1,12 @@
 """生成の原文予算は回答のモデルの入力の上限の 1/2 (#5813)。context の親の数の上限は持たない (#5816)。"""
 
 import unittest
-from types import SimpleNamespace
+from typing import Any, Never
+from unittest.mock import patch
 
 from rag_engine.config import get_settings
 from rag_engine.generation import answering
+from rag_engine.generation.answer_models import AnswerContext
 
 # 既定の回答のモデルの入力の上限（128000 tokens）の 1/2。
 DEFAULT_BUDGET = 64000
@@ -35,27 +37,23 @@ class RetrievalBudgetSettingsTest(unittest.TestCase):
     def test_grounded_spans_pass_the_budget_to_evidence_selection(self) -> None:
         seen = {}
 
-        def fake_spans(question, records, **kwargs):
+        def fake_spans(question: str, records: object, **kwargs: object) -> list[dict[str, object]]:
             seen.update(kwargs)
             return []
 
-        original = answering.evidence_spans
-        answering.evidence_spans = fake_spans
-        try:
-            context = SimpleNamespace(records=[], evidence_tree=[], preferred_child_ids=())
+        with patch.object(answering, "evidence_spans", fake_spans):
+            context = AnswerContext(records=[], text="")
             answering._grounded_spans("質問", context, [], None, budget=72000)
             self.assertEqual(seen.get("budget"), 72000)
             seen.clear()
             answering._grounded_spans("質問", context, [], None)
             self.assertNotIn("budget", seen)
-        finally:
-            answering.evidence_spans = original
 
 
 class EvidenceBudgetTraceTest(unittest.TestCase):
     """生成に渡した根拠の文字予算を診断に残す (#3776)。設定値・実際に使った値・送った文字数を分ける。"""
 
-    def _trace(self, *, evidence_budget_chars=None, **overrides):
+    def _trace(self, *, evidence_budget_chars: int | None = None) -> dict[str, Any]:
         from dataclasses import replace
 
         from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -71,19 +69,21 @@ class EvidenceBudgetTraceTest(unittest.TestCase):
             record,
         )
 
-        def unused(*a, **k):
-            return (_ for _ in ()).throw(AssertionError("unexpected I/O"))
+        def unused(*a: object, **k: object) -> Never:
+            raise AssertionError("unexpected I/O")
 
         ctx = context(record(0, LIST_TEXT, "機能A"))
         eid = ids(ctx)[LIST_TEXT]
         text = "一覧表を選択し、処理を選択します。"
         model = FakeModel([draft(item(eid, text, text))], [audit((0, "supported", "matched", ""))])
-        settings = replace(get_settings(environ={}, dotenv_path=None), **overrides)
+        settings = replace(get_settings(environ={}, dotenv_path=None))
         with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused)):
             response = synthesize_grounded_answer(
                 "一覧表の処理は？", ctx, settings, image_prompt_mode="text_only", evidence_budget_chars=evidence_budget_chars
             ).response
-        return response.generation_trace["evidence_budget"]
+        budget = response.generation_trace["evidence_budget"]
+        assert isinstance(budget, dict)
+        return budget
 
     def test_configured_budget_and_sent_chars_are_recorded(self) -> None:
         trace = self._trace()
@@ -97,7 +97,7 @@ class EvidenceBudgetTraceTest(unittest.TestCase):
         self.assertGreater(trace["evidence_block_chars"], trace["evidence_text_chars"])
         self.assertLessEqual(trace["evidence_block_tokens_estimate"], trace["evidence_block_chars"])
         # 数値と区分だけを残す（本文・プロンプトを診断に入れない）。
-        self.assertTrue(all(isinstance(value, (int, bool, str)) for value in trace.values()))
+        self.assertTrue(all(isinstance(value, int | bool | str) for value in trace.values()))
 
     def test_section_expansion_budget_is_distinguished_from_the_setting(self) -> None:
         trace = self._trace(evidence_budget_chars=60000)
