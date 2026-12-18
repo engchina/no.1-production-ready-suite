@@ -4,7 +4,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 
 import pytest
 
@@ -132,6 +132,12 @@ def test_negative_comparative_and_topic_change_are_not_intent_or_consent() -> No
         assert not hasattr(result, "authorized")
 
 
+def _invalid_normalization() -> AnalysisPolicy:
+    # 外部設定から渡る、型検査前の値を再現する。
+    options: dict[str, Any] = {"normalization": "unknown"}
+    return AnalysisPolicy(**options)
+
+
 @pytest.mark.parametrize(
     "build",
     [
@@ -141,7 +147,7 @@ def test_negative_comparative_and_topic_change_are_not_intent_or_consent() -> No
         lambda: Condition(must=(clause(), clause())),
         lambda: clause(alternatives=(" ",)),
         lambda: clause(weight=float("nan")),
-        lambda: AnalysisPolicy(normalization="unknown"),
+        _invalid_normalization,
     ],
 )
 def test_invalid_configuration_is_rejected(build: Callable[[], object]) -> None:

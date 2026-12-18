@@ -6,6 +6,8 @@ metadata / builder）にあり、ここでは公開 API とテスト・兄弟モ
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from rag_engine.chunking.builder import (
     _apply_contextual_child_search_text,
     _build_child_chunks_for_engine,
@@ -316,8 +318,55 @@ from rag_engine.chunking.tables import (
     _visual_evidence_matches_row_group,
 )
 
+if TYPE_CHECKING:
+    from rag_engine.chunking.presentation import (
+        chunk_table_rows as chunk_table_rows,
+    )
+    from rag_engine.chunking.presentation import (
+        summarize_chunk_run as summarize_chunk_run,
+    )
+    from rag_engine.chunking.storage import (
+        _load_latest_chunk_run_for_source_identity as _load_latest_chunk_run_for_source_identity,
+    )
+    from rag_engine.chunking.storage import (
+        _load_viewer_payload as _load_viewer_payload,
+    )
+    from rag_engine.chunking.storage import (
+        _optional_file_sha256 as _optional_file_sha256,
+    )
+    from rag_engine.chunking.storage import (
+        _write_json as _write_json,
+    )
+    from rag_engine.chunking.storage import (
+        _write_jsonl as _write_jsonl,
+    )
+    from rag_engine.chunking.storage import (
+        chunk_payload as chunk_payload,
+    )
+    from rag_engine.chunking.storage import (
+        chunk_result_from_payload as chunk_result_from_payload,
+    )
+    from rag_engine.chunking.storage import (
+        create_chunk_run as create_chunk_run,
+    )
+    from rag_engine.chunking.storage import (
+        load_chunk_run_by_id as load_chunk_run_by_id,
+    )
+    from rag_engine.chunking.storage import (
+        load_latest_chunk_run as load_latest_chunk_run,
+    )
+    from rag_engine.chunking.storage import (
+        load_latest_chunk_run_for_run_source as load_latest_chunk_run_for_run_source,
+    )
+    from rag_engine.chunking.storage import (
+        load_latest_chunk_run_for_source as load_latest_chunk_run_for_source,
+    )
+    from rag_engine.chunking.storage import (
+        load_latest_or_source_chunk_run as load_latest_or_source_chunk_run,
+    )
 
-def __getattr__(name: str):
+
+def __getattr__(name: str) -> Any:
     """旧 chunking API の保存・表示関数を遅延転送する。"""
     if name in [
         "_optional_file_sha256",

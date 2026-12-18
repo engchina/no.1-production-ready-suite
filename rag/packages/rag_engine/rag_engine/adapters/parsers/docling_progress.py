@@ -1,6 +1,8 @@
 """Doclingの任意依存をロードした後に利用する進捗付きPDF pipeline。"""
 
-from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline
+from typing import cast
+
+from docling.pipeline.standard_pdf_pipeline import RunContext, StandardPdfPipeline, ThreadedQueue
 
 from rag_engine.parsing.progress import ACTIVE_PAGE_PROGRESS, ProgressOutputQueue
 
@@ -12,10 +14,11 @@ class ProgressPdfPipeline(StandardPdfPipeline):
     Docling更新時は実PDFの進捗・出力互換性も検証する。
     """
 
-    def _create_run_ctx(self):
+    def _create_run_ctx(self) -> RunContext:
         """実行専用queueだけを包み、共有モデルとproducer側は変更しない。"""
         context = super()._create_run_ctx()
         progress = ACTIVE_PAGE_PROGRESS.get()
         if progress is not None:
-            context.output_queue = ProgressOutputQueue(context.output_queue, progress)
+            # get_batch だけを観測し、残りの操作は元の ThreadedQueue に委譲する透過プロキシ。
+            context.output_queue = cast(ThreadedQueue, ProgressOutputQueue(context.output_queue, progress))
         return context

@@ -1,5 +1,7 @@
 """一覧の寄与を合成順位で厳密に検証する。"""
 
+from typing import Any
+
 import pytest
 
 from rag_engine.retrieval.weighted_rrf import RankedList, RrfWeights, fuse_rankings, source_weights
@@ -219,7 +221,7 @@ def test_explicit_competition_ranks_survive_outer_fusion_and_duplicate_ids() -> 
 
 
 @pytest.mark.parametrize("ranks", [(1,), (0, 1), (-1, 1), (1.5, 2), (True, 2)])
-def test_invalid_original_ranks_are_rejected(ranks):
+def test_invalid_original_ranks_are_rejected(ranks: tuple[Any, ...]) -> None:
     with pytest.raises(ValueError, match="原順位"):
         RankedList("q", "keyword", ("a", "b"), ranks=ranks)
 

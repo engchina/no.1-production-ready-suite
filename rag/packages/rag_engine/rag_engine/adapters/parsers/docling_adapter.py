@@ -1249,10 +1249,9 @@ def docling_models_ready(settings: Settings) -> bool:
 
 
 def _build_docling_converter(settings: Settings) -> DocumentConverter:
+    from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import (
-        AcceleratorDevice,
-        AcceleratorOptions,
         PdfPipelineOptions,
         RapidOcrOptions,
         TableStructureOptions,
