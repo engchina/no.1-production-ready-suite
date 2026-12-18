@@ -65,7 +65,7 @@ def _spans() -> list[dict]:
     return _grounded_spans(QUESTION, _ctx(), (), None)
 
 
-def test_attachment_spans_are_marked_and_skip_the_target_matching():
+def test_attachment_spans_are_marked_and_skip_the_target_matching() -> None:
     spans = _spans()
     labels = {span["text"]: span["evidence_id"] for span in spans}
     assert [span["conversation_attachment"] for span in spans if span["text"] == ROWS] == [True]
@@ -78,7 +78,7 @@ def test_attachment_spans_are_marked_and_skip_the_target_matching():
     assert errors == [f"Q1: {labels[RULE]} の対象の照合は1件必要です。"]
 
 
-def test_unrelated_prediction_keeps_original_source():
+def test_unrelated_prediction_keeps_original_source() -> None:
     labels = ids(_ctx(), QUESTION)
     scope = [
         {"evidence_id": labels[ROWS], "target": "作業表", "relation": "direct", "link_quote": ""},
@@ -93,7 +93,7 @@ def test_unrelated_prediction_keeps_original_source():
     assert RULE_ITEM in result.answer_text
 
 
-def test_plan_selection_does_not_exclude_cited_source():
+def test_plan_selection_does_not_exclude_cited_source() -> None:
     labels = ids(_ctx(), QUESTION)
     settled = _draft(
         labels,

@@ -42,7 +42,7 @@ def unknown_error(label):
     return f"Q1: {label} は Evidence の ID ではありません。evidence_scope の evidence_id には [E1] 形式の根拠の番号だけを書いてください。"
 
 
-def test_a_label_that_names_no_sent_evidence_is_reported_as_not_an_evidence_id():
+def test_a_label_that_names_no_sent_evidence_is_reported_as_not_an_evidence_id() -> None:
     draft = plan_draft(["E1", *GUIDE_IDS, "E9"], [scope("E1", OPEN)], [cited(OPEN, ("E1", OPEN))])
     errors = _request_plan_errors(draft, SPANS)
     assert errors == [unknown_error(label) for label in [*GUIDE_IDS, "E9"]]
@@ -52,7 +52,7 @@ def test_a_label_that_names_no_sent_evidence_is_reported_as_not_an_evidence_id()
     assert _unknown_plan_label_errors(draft, SPANS) == errors
 
 
-def test_a_sent_evidence_label_without_a_scope_decision_keeps_the_scope_error():
+def test_a_sent_evidence_label_without_a_scope_decision_keeps_the_scope_error() -> None:
     draft = plan_draft(["E1", "E2", GUIDE_IDS[0]], [scope("E1", OPEN)], [cited(OPEN, ("E1", OPEN))])
     assert _request_plan_errors(draft, SPANS) == [unknown_error(GUIDE_IDS[0]), "Q1: E2 の対象の照合は1件必要です。"]
     assert _request_plan_errors(draft, SPANS, unknown_labels=False) == ["Q1: E2 の対象の照合は1件必要です。"]

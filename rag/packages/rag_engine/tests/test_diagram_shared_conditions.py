@@ -56,7 +56,7 @@ def test_shared_graph_survives_validation_storage_and_projection(case):
     assert all(line in projection.answer_description for line in paths)
 
 
-def test_free_summary_cannot_reassign_shared_labels_in_another_projection_field():
+def test_free_summary_cannot_reassign_shared_labels_in_another_projection_field() -> None:
     description = payload(CASES[0]) | {
         "diagram_summary": "合成の誤った経路説明",
         "retrieval_text": "合成の別の誤った経路",
@@ -87,12 +87,12 @@ def test_ambiguous_graph_references_mark_only_affected_edges_unconfirmed(change)
     assert normalized["diagram_nodes"] == description["diagram_nodes"]
 
 
-def test_old_flat_diagram_is_not_reused_as_current_checkpoint_contract():
+def test_old_flat_diagram_is_not_reused_as_current_checkpoint_contract() -> None:
     raw = payload(CASES[0]) | {"diagram_nodes": ["A", "B"], "diagram_edges": [{"source": "A", "target": "B", "label": "m"}]}
     assert not _has_current_contract(raw)
 
 
-def test_junction_combinations_without_a_receiver_are_bounded_and_marked_incomplete():
+def test_junction_combinations_without_a_receiver_are_bounded_and_marked_incomplete() -> None:
     nodes = [{"id": "A", "kind": "node", "label": "A"}] + [{"id": f"J{i}", "kind": "junction", "label": ""} for i in range(17)]
     edges = [{"source": "A", "target": "J0", "direction": "forward", "label": ""}] + [
         {"source": f"J{i}", "target": f"J{target}", "direction": "forward", "label": ""}
@@ -105,7 +105,7 @@ def test_junction_combinations_without_a_receiver_are_bounded_and_marked_incompl
     assert "…" in uncertain
 
 
-def test_unknown_link_without_pending_paths_does_not_claim_truncation():
+def test_unknown_link_without_pending_paths_does_not_claim_truncation() -> None:
     nodes = [{"id": key, "kind": "node", "label": key} for key in ["A", "B"]]
     paths, uncertain = graph_projection(
         {"diagram_nodes": nodes, "diagram_edges": [{"source": "A", "target": None, "label": "r", "direction": "uncertain"}]}

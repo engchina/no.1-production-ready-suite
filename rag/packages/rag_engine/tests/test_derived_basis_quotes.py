@@ -46,7 +46,7 @@ def shown_texts(draft, index):
     return [draft.items[i].text for i in current.item_indexes] + [draft.applications[i].result for i in current.application_indexes]
 
 
-def test_derived_part_keeps_its_basis_originals_as_quote_items_next_to_the_result():
+def test_derived_part_keeps_its_basis_originals_as_quote_items_next_to_the_result() -> None:
     _, _, snapshot = catalog_case()
     draft = draft_of([part("answer", list(snapshot.unit_labels))])
     derived = draft.answer_parts[0]
@@ -60,7 +60,7 @@ def test_derived_part_keeps_its_basis_originals_as_quote_items_next_to_the_resul
     assert draft.summary_item_indexes == [] and draft.summary_application_indexes == [0]
 
 
-def test_quote_already_shown_by_a_direct_part_is_not_repeated_on_the_derived_part():
+def test_quote_already_shown_by_a_direct_part_is_not_repeated_on_the_derived_part() -> None:
     _, _, snapshot = catalog_case()
     first, second = snapshot.unit_labels
     draft = draft_of([part("source", [first], requirement="原則の期限"), part("answer", [first, second])])
@@ -74,7 +74,7 @@ def test_quote_already_shown_by_a_direct_part_is_not_repeated_on_the_derived_par
     assert same.answer_parts[1].application_indexes == [0]
 
 
-def test_quotes_of_another_request_are_not_deduplicated_against_this_request():
+def test_quotes_of_another_request_are_not_deduplicated_against_this_request() -> None:
     _, _, snapshot = catalog_case()
     other = part("source", list(snapshot.unit_labels), requirement="別の要求")
     other["request_id"] = "Q2"

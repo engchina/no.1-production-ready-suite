@@ -28,7 +28,7 @@ def _plan_context():
     return context(record(0, PLAN, "定期保守計画", page=3, source="保守計画.pdf"))
 
 
-def test_fold_width_only_folds_full_and_half_width_forms():
+def test_fold_width_only_folds_full_and_half_width_forms() -> None:
     assert fold_width("ＨＲＭ：ＳＹＳ－１０４") == "HRM:SYS-104"
     assert fold_width("ｼｽﾃﾑ管理ｶﾞｲﾄﾞ　ﾊﾟｽ") == "システム管理ガイド パス"
     # 丸数字（手順の区切り）・ローマ数字・波ダッシュ・改行・大文字小文字は残す。
@@ -39,7 +39,7 @@ def test_fold_width_only_folds_full_and_half_width_forms():
     assert json.loads(json.dumps(view, ensure_ascii=False)) == view
 
 
-def test_fold_text_matches_the_text_search_index_rule_with_positions():
+def test_fold_text_matches_the_text_search_index_rule_with_positions() -> None:
     for raw in (PLAN, "ｶﾞｲﾄﾞ ㈱ ① 10〜20—30", "a\x00\x01b\tc", "が", ""):
         folded, positions = fold_text_with_positions(raw)
         # 索引の側は fold_text に casefold を重ねる（#5117）。引用の照合は大文字小文字を残す。
@@ -57,7 +57,7 @@ def test_fold_text_matches_the_text_search_index_rule_with_positions():
     assert folded == "abcd e" and positions == [0, 1, 3, 4, 5, 6]
 
 
-def test_folded_quote_resolves_to_the_original_text():
+def test_folded_quote_resolves_to_the_original_text() -> None:
     assert grounded.quote_in_text(QUOTE, PLAN)
     # 波ダッシュ・ダッシュの違いも索引と同じ規則で同一視する。
     assert grounded.quote_in_text("HRM:第2水曜 22:00~24:00", PLAN)
@@ -76,7 +76,7 @@ def test_figure_dash_is_folded_only_for_comparison() -> None:
     assert fold_width("row‒a") == "row‒a"
 
 
-def test_original_forms_are_supplementary_and_bound_to_units():
+def test_original_forms_are_supplementary_and_bound_to_units() -> None:
     raw = "文字表記\n全角ＡＢＣ、半角ABC、ｶﾞ、全角＂と＼。\n変更のない本文。"
     spans = _grounded_spans("原文の文字は？", context(record(0, raw, "文字表記")), (), None)
     block = grounded.evidence_block_text(spans)
@@ -92,7 +92,7 @@ def test_original_forms_are_supplementary_and_bound_to_units():
     assert grounded._model_source_note(spans[0], view.units) in grounded.evidence_metadata_text(spans[0])
 
 
-def test_no_extra_metadata_without_character_changes():
+def test_no_extra_metadata_without_character_changes() -> None:
     spans = _grounded_spans("内容は？", context(record(0, "本文Aを確認する。", "本文A")), (), None)
     block = grounded.evidence_block_text(spans)
     assert "原文の文字表記" not in block
@@ -117,7 +117,7 @@ def test_answer_can_distinguish_original_full_and_half_width_characters():
     assert result.evidence_facts[0]["quote"] == "全角ＡＢＣ、半角ABC。"
 
 
-def test_a_unit_where_only_punctuation_width_changes_adds_no_metadata():
+def test_a_unit_where_only_punctuation_width_changes_adds_no_metadata() -> None:
     """#4139: 全角の句読点・括弧・空白だけが変わる単位は、字の違いが無いので補助情報を増やさない。"""
     raw = "第１条（目的），本文\u3000です。\n条件（Ａ）、半角（B）です。"
     spans = _grounded_spans("目的は？", context(record(0, "全角（括弧），記号：だけです。\u3000本文。", "本文")), (), None)

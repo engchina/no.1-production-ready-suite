@@ -11,7 +11,7 @@ STEPS = [
 ]
 
 
-def test_unrelated_numbered_labels_are_not_mandatory_steps():
+def test_unrelated_numbered_labels_are_not_mandatory_steps() -> None:
     text = "１. 業者コードの例\n" + "説明\n" * 200 + "目的の定義。"
     excerpt = evidence_excerpt("目的の定義は？", text, 40)
     assert "目的の定義" in excerpt

@@ -130,7 +130,7 @@ def _shapes():
     return read_presentation_shapes(_pptx([hidden, _slide(DIAGRAM), _slide(_sp(2, "本文", (0, 0, 10, 10)))]))
 
 
-def test_hidden_slides_are_not_pages_and_slides_without_connectors_are_skipped():
+def test_hidden_slides_are_not_pages_and_slides_without_connectors_are_skipped() -> None:
     shapes = _shapes()
 
     # 非表示のスライドは Office→PDF の頁にならない。接続線の無いスライドは構造を持たない。
@@ -138,7 +138,7 @@ def test_hidden_slides_are_not_pages_and_slides_without_connectors_are_skipped()
     assert list(shapes.slides) == [1]
 
 
-def test_connections_and_positions_are_read_from_the_slide_xml():
+def test_connections_and_positions_are_read_from_the_slide_xml() -> None:
     slide = _shapes().slides[1]
     by_id = {connector.connector_id: connector for connector in slide.connectors}
     assert {key: (item.source, item.target) for key, item in by_id.items()} == {
@@ -163,7 +163,7 @@ def test_connections_and_positions_are_read_from_the_slide_xml():
     assert "31" in shapes and "30" not in shapes
 
 
-def test_rotated_connector_ends_follow_flip_then_rotation():
+def test_rotated_connector_ends_follow_flip_then_rotation() -> None:
     slide = read_presentation_shapes(
         _pptx([_slide(_sp(2, "上", (0, 0, 10, 10)) + _sp(3, "下", (0, 100, 10, 10)) + _cxn(4, 2, 3, (-40, 50, 100, 20), rot=5400000))])
     ).slides[1]
@@ -173,7 +173,7 @@ def test_rotated_connector_ends_follow_flip_then_rotation():
     assert _flat(connector.path) == pytest.approx([value * EMU for value in (20, 10, 20, 60, 0, 60, 0, 110)], abs=1e-3)
 
 
-def test_text_lists_region_shapes_and_every_branch_without_assigning_labels():
+def test_text_lists_region_shapes_and_every_branch_without_assigning_labels() -> None:
     slide = _shapes().slides[1]
     # 頁の画像は 1pt = 2px。図の領域は (200, 100)-(1100, 700) px（スライドの (100, 50)-(550, 350) pt）。
     text = slide_shapes_text(slide, page_size=(1440, 1080), region=(200, 100, 1100, 700))
@@ -193,7 +193,7 @@ def test_text_lists_region_shapes_and_every_branch_without_assigning_labels():
     assert not any("条件1" in line for line in lines if line.startswith("- #1"))
 
 
-def test_connector_ends_keep_number_only_without_text_and_truncate_long_text():
+def test_connector_ends_keep_number_only_without_text_and_truncate_long_text() -> None:
     long_text = "長" * (MAX_CONNECTOR_END_TEXT_CHARS + 10)
     slide = read_presentation_shapes(
         _pptx(
@@ -217,13 +217,13 @@ def test_connector_ends_keep_number_only_without_text_and_truncate_long_text():
     assert f"- #2 (0,0)-(100,20): {long_text}" in lines
 
 
-def test_region_without_connectors_has_no_text():
+def test_region_without_connectors_has_no_text() -> None:
     slide = _shapes().slides[1]
 
     assert slide_shapes_text(slide, page_size=(1440, 1080), region=(1150, 950, 1400, 1070)) == ""
 
 
-def test_projection_keeps_source_structure_apart_from_vision_fields():
+def test_projection_keeps_source_structure_apart_from_vision_fields() -> None:
     description = {"retrieval_text": "合成の図の説明", "search_keywords": ["合成の語"]}
     structure = "図形:\n- #6 (1,2)-(3,4): 条件1 条件2"
 
@@ -237,6 +237,6 @@ def test_projection_keeps_source_structure_apart_from_vision_fields():
     assert "原ファイルの図形" not in vision_description_text(description)
 
 
-def test_reading_instruction_is_added_only_with_source_structure():
+def test_reading_instruction_is_added_only_with_source_structure() -> None:
     assert VISION_SOURCE_SHAPES_INSTRUCTION in vision_context_instructions({SOURCE_SLIDE_SHAPES_KEY: "図形:"})
     assert VISION_SOURCE_SHAPES_INSTRUCTION not in vision_context_instructions({SOURCE_SLIDE_SHAPES_KEY: ""})

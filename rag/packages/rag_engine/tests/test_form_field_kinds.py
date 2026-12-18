@@ -372,7 +372,7 @@ class CitableFieldKindTests(unittest.TestCase):
             "origin": "document_text",
         }
 
-    def test_structured_kind_is_citable_without_borrowing_unrelated_text(self):
+    def test_structured_kind_is_citable_without_borrowing_unrelated_text(self) -> None:
         from rag_engine.generation import grounded
         from rag_engine.models.llm import GroundedDraft, GroundedItem
 
@@ -400,7 +400,7 @@ class CitableFieldKindTests(unittest.TestCase):
         self.assertFalse(dropped)
         self.assertTrue(checked[0].confirmed)
 
-    def test_same_parent_fields_point_to_their_own_evidence(self):
+    def test_same_parent_fields_point_to_their_own_evidence(self) -> None:
         from rag_engine.generation import grounded
 
         observed = [
@@ -413,12 +413,12 @@ class CitableFieldKindTests(unittest.TestCase):
         self.assertIn("- E3: 項目B = ボタン", note)
         self.assertNotIn("- E1:", note)
 
-    def test_missing_or_ambiguous_page_does_not_fabricate_a_citation(self):
+    def test_missing_or_ambiguous_page_does_not_fabricate_a_citation(self) -> None:
         observed = [form_field_kinds.FieldKindObservation("parent", "項目A", "select")]
         for spans in [[], [self._span(page=None)], [self._span(3), self._span(4)]]:
             self.assertEqual(form_field_kinds.with_field_kind_evidence(observed, spans), spans)
 
-    def test_conflicting_kinds_remain_distinct_and_are_not_resolved(self):
+    def test_conflicting_kinds_remain_distinct_and_are_not_resolved(self) -> None:
         observed = [form_field_kinds.FieldKindObservation("parent", "項目A", kind) for kind in ["select", "text", "select"]]
         result = form_field_kinds.with_field_kind_evidence(observed, [self._span()])
         self.assertEqual(len(result), 3)
@@ -426,7 +426,7 @@ class CitableFieldKindTests(unittest.TestCase):
         condition = ("type", "項目Aの種類", (("選択", ()), ("自由入力", ())))
         self.assertEqual(form_field_kinds.resolve_conditions(observed, [condition]), [])
 
-    def test_generation_material_keeps_structured_kind_when_body_has_no_kind(self):
+    def test_generation_material_keeps_structured_kind_when_body_has_no_kind(self) -> None:
         from dataclasses import replace
 
         from rag_engine.generation.answering import _grounded_spans
@@ -440,7 +440,7 @@ class CitableFieldKindTests(unittest.TestCase):
         self.assertEqual(evidence["page"], 3)
         self.assertEqual(evidence["source"], source.source)
 
-    def test_alias_source_note_still_points_to_the_structured_field(self):
+    def test_alias_source_note_still_points_to_the_structured_field(self) -> None:
         from rag_engine.generation import grounded
 
         original = {**self._span(), "source_aliases": ["alias"]}
@@ -448,7 +448,7 @@ class CitableFieldKindTests(unittest.TestCase):
         spans = grounded.tag_spans(form_field_kinds.with_field_kind_evidence(observed, [original]))
         self.assertIn("- E2: 項目A = 選択", form_field_kinds.prompt_note(observed, [], spans))
 
-    def test_image_page_selects_its_own_page_in_a_multi_page_parent(self):
+    def test_image_page_selects_its_own_page_in_a_multi_page_parent(self) -> None:
         source = _chunk("parent", [{"name": "項目A", "kind": "select"}])
         source.page = 3
         source.page_end = 4
@@ -460,7 +460,7 @@ class CitableFieldKindTests(unittest.TestCase):
         self.assertEqual(result[-1]["text"], "項目A = 選択")
         self.assertEqual(form_field_kinds.trace_payload(observed, [])["observations"][0]["page"], 4)
 
-    def test_multi_page_record_does_not_infer_an_image_page_from_parent_start(self):
+    def test_multi_page_record_does_not_infer_an_image_page_from_parent_start(self) -> None:
         source = _chunk("parent", [{"name": "項目A", "kind": "select"}])
         source.page = 3
         source.page_end = 4

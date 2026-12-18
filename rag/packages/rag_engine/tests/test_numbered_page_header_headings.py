@@ -35,7 +35,7 @@ def _records():
     ]
 
 
-def test_first_numbered_page_header_starts_new_section_but_repeated_header_does_not():
+def test_first_numbered_page_header_starts_new_section_but_repeated_header_does_not() -> None:
     records = _records()
     original = deepcopy(records)
     promoted = _promote_headings(records)
@@ -48,7 +48,7 @@ def test_first_numbered_page_header_starts_new_section_but_repeated_header_does_
     assert _promote_headings(promoted) == promoted
 
 
-def test_real_parent_child_split_keeps_table_in_new_chapter():
+def test_real_parent_child_split_keeps_table_in_new_chapter() -> None:
     chunks = build_small_to_big_chunks(
         {"pdf_name": "synthetic.pdf", "records": _records(), "engines": [{"engine": "docling", "label": "Docling"}]},
         source_run_id="a12345",
@@ -64,7 +64,7 @@ def test_real_parent_child_split_keeps_table_in_new_chapter():
         assert "最初の本文" not in parent.text
 
 
-def test_numbers_and_sentences_are_not_promoted_without_matching_section_series():
+def test_numbers_and_sentences_are_not_promoted_without_matching_section_series() -> None:
     records = [_record(1, 1, "Section-header", "概要"), _record(2, 1, "Page-header", "第2章 範囲 B"), _record(2, 2, "Page-footer", "2 / 3")]
     assert _promote_headings(records) == records
     records = [
@@ -79,7 +79,7 @@ def _boxed(seq, category, text, bbox, page=1):
     return {**_record(page, seq, category, text), "bbox": bbox}
 
 
-def test_section_headers_inside_or_on_the_shoulder_of_a_table_do_not_start_sections():
+def test_section_headers_inside_or_on_the_shoulder_of_a_table_do_not_start_sections() -> None:
     """表の中・表の右肩の短い Section-header（単位の表示）は章節にしない（#4230）。"""
     table = [100.0, 300.0, 900.0, 700.0]
     for unit_box in ([850.0, 305.0, 895.0, 330.0], [820.0, 270.0, 900.0, 295.0]):
@@ -97,7 +97,7 @@ def test_section_headers_inside_or_on_the_shoulder_of_a_table_do_not_start_secti
         assert paths["r-2-1"] == ["1. 小節 A"], unit_box
 
 
-def test_left_aligned_heading_just_above_a_table_stays_a_heading():
+def test_left_aligned_heading_just_above_a_table_stays_a_heading() -> None:
     """表のすぐ上でも、左に寄った見出し（節の題名）は見出しのまま（#4230 の対象外）。"""
     records = [
         _boxed(1, "Section-header", "1. 小節 A", [100.0, 150.0, 400.0, 190.0]),

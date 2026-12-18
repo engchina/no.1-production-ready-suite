@@ -54,12 +54,12 @@ def test_openai_client_calls_endpoint_as_is(endpoint, expected):
     assert urls == [expected]
 
 
-def test_base_url_trims_spaces_and_trailing_slash():
+def test_base_url_trims_spaces_and_trailing_slash() -> None:
     provider = _settings("  https://api.deepseek.com/v1/  ").llm_providers[ENTERPRISE_AI_LLM_PROVIDER]
     assert provider.base_url == "https://api.deepseek.com/v1"
 
 
-def test_missing_endpoint_is_reported():
+def test_missing_endpoint_is_reported() -> None:
     settings = _settings("")
     with pytest.raises(RuntimeError, match="ENDPOINT"):
         oci._validated_llm_provider(settings, ENTERPRISE_AI_LLM_PROVIDER, require_vision=False)

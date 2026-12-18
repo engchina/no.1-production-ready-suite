@@ -73,7 +73,7 @@ class ContextBuilderTests(unittest.TestCase):
             ref["vision_context_record_refs"] = [dict(ref["vision_context_record_refs"][0], partially_visible=visibility)]
             self.assertEqual(len(build(anchor=replace(picture, source_record_refs=(ref,))).records), 1)
 
-    def test_neighbors_from_another_page_scope_are_not_reused(self):
+    def test_neighbors_from_another_page_scope_are_not_reused(self) -> None:
         scope = '[{"document_id":"doc-1","page_start":2,"page_end":2}]'
         anchor = _chunk_record("hit", "child", 2, "", "指定した本文", metadata={"chunk_strategy": "fixed", "context_page_ranges": scope})
         other = _chunk_record("outside", "child", 3, "", "別の範囲の本文", metadata={"chunk_strategy": "fixed", "context_page_ranges": ""})
@@ -90,7 +90,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertNotIn("別の範囲の本文", result.text)
         self.assertIn("指定した本文", result.text)
 
-    def test_build_chunk_context_uses_parent_once_and_child_tree_roles(self):
+    def test_build_chunk_context_uses_parent_once_and_child_tree_roles(self) -> None:
         long_parent_text = "parent evidence " + ("full synthesis " * 120) + "tail marker"
         records = [
             _chunk_record("before", "child", 1, "parent-1", "前の注意"),
@@ -169,7 +169,7 @@ class ContextBuilderTests(unittest.TestCase):
         other_parent = replace(parent, metadata={**parent_scope, "chunk_set_id": "other"})
         self.assertEqual([r.id for r in build([parent_hit, other_parent], [parent_hit]).records], ["hit"])
 
-    def test_multiple_child_hits_in_same_parent_emit_one_parent_context(self):
+    def test_multiple_child_hits_in_same_parent_emit_one_parent_context(self) -> None:
         records = [
             _chunk_record("child-1", "child", 1, "parent-1", "first needle"),
             _chunk_record("child-2", "child", 2, "parent-1", "second needle"),
@@ -192,7 +192,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertEqual(bundle.text.count("Synthesis text:"), 1)
         self.assertEqual(bundle.evidence_tree[0].anchor_child_ids, ("child-1", "child-2"))
 
-    def test_parent_with_multiple_anchor_children_is_ranked_as_stronger_evidence(self):
+    def test_parent_with_multiple_anchor_children_is_ranked_as_stronger_evidence(self) -> None:
         records = [
             _chunk_record("child-a1", "child", 1, "parent-a", "first matched step"),
             _chunk_record("child-b1", "child", 2, "parent-b", "single matched step"),
@@ -222,7 +222,7 @@ class ContextBuilderTests(unittest.TestCase):
             bundle.evidence_tree[0].evidence_score,
         )
 
-    def test_anchors_from_the_same_parent_are_capped_so_other_parents_reach_top_k(self):
+    def test_anchors_from_the_same_parent_are_capped_so_other_parents_reach_top_k(self) -> None:
         # 同じ親の child が上位を占めても、起点は親あたり 2 件までにして別の親（別の要求の節）を top_k に入れる (#669)。
         records = [
             _chunk_record("child-a1", "child", 1, "parent-a", "step one"),
@@ -265,7 +265,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertEqual(tree["parent-a"].anchor_child_ids, ("child-a1",))
         self.assertEqual(tree["parent-b"].anchor_child_ids, ("child-b1",))
 
-    def test_child_parent_matching_uses_chunk_uid_when_chunk_ids_repeat(self):
+    def test_child_parent_matching_uses_chunk_uid_when_chunk_ids_repeat(self) -> None:
         parent_a = _chunk_record(
             "chunk-docling-p000001",
             "parent",
@@ -316,7 +316,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertIn("document A parent synthesis needle", bundle.text)
         self.assertNotIn("document B parent synthesis should not be used", bundle.text)
 
-    def test_parent_size_gate_measures_parent_text_not_trace_formatting(self):
+    def test_parent_size_gate_measures_parent_text_not_trace_formatting(self) -> None:
         # 除外判定は親本文の長さで行う。trace の前置きや Children: 行を含めた整形後の長さでは判定しない。
         body = "alpha parent " + ("A" * 600)
         records = [
@@ -339,7 +339,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertEqual([record.id for record in bundle.records], ["parent-1"])
         self.assertGreater(len(bundle.text), len(body))
 
-    def test_oversized_parent_context_is_kept_for_batched_generation(self):
+    def test_oversized_parent_context_is_kept_for_batched_generation(self) -> None:
         records = [
             _chunk_record("child-big", "child", 1, "parent-big", "big needle"),
             _chunk_record("parent-big", "parent", 1, "", "big parent " + ("X" * 1000), child_ids=["child-big"]),
@@ -364,7 +364,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertIn("X" * 1000, bundle.text)
         self.assertEqual(bundle.trace_payload()["excluded_evidence"], [])
 
-    def test_context_budget_keeps_citation_for_first_record(self):
+    def test_context_budget_keeps_citation_for_first_record(self) -> None:
         record = _chunk_record("target", "child", 1, "", "needle " * 100)
 
         bundle = context_bundle_from_records([record], max_chars=40)
@@ -373,7 +373,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertEqual([item.role for item in bundle.evidence], ["primary"])
         self.assertIn("target / p.1", bundle.text)
 
-    def test_returns_insufficient_when_no_active_children_are_available(self):
+    def test_returns_insufficient_when_no_active_children_are_available(self) -> None:
         inactive = _chunk_record("inactive", "child", 1, "", "needle", active=False)
 
         bundle = build_chunk_context_bundle(
@@ -391,7 +391,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertEqual(bundle.status, "insufficient")
         self.assertIn("no active child chunks", bundle.insufficient_reason)
 
-    def test_image_evidence_does_not_depend_on_question(self):
+    def test_image_evidence_does_not_depend_on_question(self) -> None:
         """根拠の画像の有無は根拠の metadata だけで決め、質問の語を見ない（#3444）。"""
         record = _chunk_record(
             "target",
@@ -407,7 +407,7 @@ class ContextBuilderTests(unittest.TestCase):
 
         self.assertTrue(record_has_image_evidence(record))
 
-    def test_table_visual_evidence_counts_as_image_evidence(self):
+    def test_table_visual_evidence_counts_as_image_evidence(self) -> None:
         record = _chunk_record(
             "target",
             "child",
@@ -433,7 +433,7 @@ class ContextBuilderTests(unittest.TestCase):
 
         self.assertTrue(record_has_image_evidence(record))
 
-    def test_ocr_aggregate_evidence_does_not_count_as_image_evidence(self):
+    def test_ocr_aggregate_evidence_does_not_count_as_image_evidence(self) -> None:
         record = _chunk_record(
             "target",
             "child",

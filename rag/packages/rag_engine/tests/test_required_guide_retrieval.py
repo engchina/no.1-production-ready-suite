@@ -87,7 +87,7 @@ def test_one_step_with_two_refs_does_not_hide_unprocessed_second_ref(monkeypatch
     assert trace["unsearched_step_ids"] == []
 
 
-def test_bad_legacy_metadata_does_not_abort_other_candidates():
+def test_bad_legacy_metadata_does_not_abort_other_candidates() -> None:
     from dataclasses import replace
 
     from rag_engine.retrieval.guide_steps import required_guide_targets, target_records
@@ -158,7 +158,7 @@ def test_large_required_body_is_kept_alongside_old_body_for_batched_generation(m
     assert trace["required_acquisition"]["incomplete_step_ids"] == []
 
 
-def test_prompt_acquisition_size_follows_step_count_not_reference_count():
+def test_prompt_acquisition_size_follows_step_count_not_reference_count() -> None:
     import json
 
     from rag_engine.generation.guide_acquisition import prompt_acquisition_summary

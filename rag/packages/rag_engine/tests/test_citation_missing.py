@@ -48,7 +48,7 @@ def _reply(kind: str = "answered", *, cited_from: int | None = None, mark: str =
     return reply
 
 
-def test_a_body_with_a_citation_is_accepted_without_another_call():
+def test_a_body_with_a_citation_is_accepted_without_another_call() -> None:
     response, calls, _prompts = _run_traced(QUESTION, _context(), _reply(cited_from=0))
     assert calls == ["FullAnswerWire"]
     assert response.confidence == "high"
@@ -56,7 +56,7 @@ def test_a_body_with_a_citation_is_accepted_without_another_call():
     assert "citation_missing" not in response.generation_trace
 
 
-def test_a_missing_citation_is_retried_once_with_the_finding_and_the_retry_binds_the_source():
+def test_a_missing_citation_is_retried_once_with_the_finding_and_the_retry_binds_the_source() -> None:
     response, calls, prompts = _run_traced(QUESTION, _context(), _reply(cited_from=1))
     assert calls == ["FullAnswerWire", "FullAnswerWire"]
     # 再試行の入力は、同じ入力の後に指摘の Step を 1 つ足したもの。番号は送る指示（項目の説明の Step を含む）の続き。
@@ -72,7 +72,7 @@ def test_a_missing_citation_is_retried_once_with_the_finding_and_the_retry_binds
     assert "citation_missing" not in response.generation_trace
 
 
-def test_a_citation_still_missing_after_the_retry_keeps_the_body():
+def test_a_citation_still_missing_after_the_retry_keeps_the_body() -> None:
     response, calls, _prompts = _run_traced(QUESTION, _context(), _reply())
     assert calls == ["FullAnswerWire", "FullAnswerWire"]
     assert response.answer_text == BODY
@@ -93,13 +93,13 @@ def test_kinds_that_do_not_answer_from_the_sources_are_not_retried(kind):
     assert BODY in response.answer_text
 
 
-def test_a_conditional_answer_also_needs_a_citation():
+def test_a_conditional_answer_also_needs_a_citation() -> None:
     response, calls, _prompts = _run_traced(QUESTION, _context(), _reply("conditional", cited_from=1))
     assert calls == ["FullAnswerWire", "FullAnswerWire"]
     assert len(response.generation_trace["citation_lines"]) == 1
 
 
-def test_an_unknown_unit_label_keeps_the_existing_failure_and_resend():
+def test_an_unknown_unit_label_keeps_the_existing_failure_and_resend() -> None:
     """未知の単位のラベルは従来どおり同じ入力で送り直し、最後も不合格なら生成の失敗にする。"""
     response, calls, prompts = _run_traced(QUESTION, _context(), _reply(mark="[E1.9]", cited_from=0))
     assert calls == ["FullAnswerWire", "FullAnswerWire"]
@@ -115,7 +115,7 @@ def test_padded_marks_count_as_citations(mark):
     assert len(response.generation_trace["citation_lines"]) == 1
 
 
-def test_no_citation_is_required_when_no_evidence_was_sent():
+def test_no_citation_is_required_when_no_evidence_was_sent() -> None:
     empty = SentUnitCatalog(())
     wire = full_answer_model(empty).model_validate({"answer_body": BODY, "response_kind": "answered", "confidence": "high"})
     assert wire.answer_body == BODY

@@ -20,7 +20,7 @@ def record(key, text, **kwargs):
     )
 
 
-def test_late_parameter_rule_survives_long_html_and_low_rank():
+def test_late_parameter_rule_survives_long_html_and_low_rank() -> None:
     rule = "会計年度の初期表示の切替日はパラメータ FiscalSwitch で設定する。"
     records = [record(f"p{i}", "無関係の表" * 800) for i in range(11)]
     records.append(record("p12", "<td>入力例</td>" * 300 + rule + "<td>項目</td>" * 100))
@@ -30,7 +30,7 @@ def test_late_parameter_rule_survives_long_html_and_low_rank():
     assert records[-1].text == original
 
 
-def test_crag_keeps_earlier_rule_when_rewrite_finds_other_context():
+def test_crag_keeps_earlier_rule_when_rewrite_finds_other_context() -> None:
     first = record("p1", "パラメータによる切替規則")
     second = record("p2", "現在値は実環境で確認する")
     result = merge_evidence(
@@ -57,7 +57,7 @@ def test_image_selection_reaches_relevant_operation_after_first_four(tmp_path):
     assert answer_image_evidence(records, tmp_path, max_images=0) == ()
 
 
-def test_parent_context_does_not_use_operation_support_capacity():
+def test_parent_context_does_not_use_operation_support_capacity() -> None:
     primary = record("p1", "画面", chunk_level="parent", metadata={"section_path": ["〔返品理由入力〕"]})
     support = record("p2", "鉛筆の操作", chunk_level="parent", metadata={"section_path": ["〔返品理由入力〕"]})
     child = record("c1", "画面", chunk_level="child", parent_chunk_id="p1")
@@ -76,7 +76,7 @@ def test_parent_context_does_not_use_operation_support_capacity():
     assert all(p.reason != "same_operation_context" for p in result.evidence_tree)
 
 
-def test_fragmented_native_ranges_are_rejoined_so_a_sentence_can_be_quoted():
+def test_fragmented_native_ranges_are_rejoined_so_a_sentence_can_be_quoted() -> None:
     """解析が1文を数字ごとの原文範囲へ分けても、由来と頁が同じなら1つの根拠として引用できる。"""
     from rag_engine.retrieval.evidence_selection import _merge_adjacent_spans
 

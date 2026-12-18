@@ -39,17 +39,17 @@ def _weighted(query, *, domain_keywords=None, latin_stemmer="none"):
 
 
 class TextSearchTokenizerTests(unittest.TestCase):
-    def test_normalize_text_unifies_width_space_and_dash_variants(self):
+    def test_normalize_text_unifies_width_space_and_dash_variants(self) -> None:
         self.assertEqual(normalize_text_search_text("ＯＲＡ−０１５５５　再起動"), "ora-01555 再起動")
 
-    def test_index_text_uses_same_characters_as_question_terms(self):
+    def test_index_text_uses_same_characters_as_question_terms(self) -> None:
         # 索引の側も質問の側と同じ文字の形にする（#1336）。WORLD_LEXER が同一視しない互換文字を含む。
         for raw in ("手順①", "第Ⅴ章", "㈱サンプル", "５㌔", "２５℃", "１～３", "Ａ－１２３"):
             self.assertEqual(normalize_text_search_index_text(raw), normalize_text_search_text(raw), raw)
         self.assertEqual(normalize_text_search_index_text("手順①"), "手順1")
         self.assertEqual(normalize_text_search_index_text("㈱サンプル"), "(株)サンプル")
 
-    def test_index_text_keeps_line_breaks_and_casefolds(self):
+    def test_index_text_keeps_line_breaks_and_casefolds(self) -> None:
         # 語の区切りは Oracle Text の lexer が行うため、改行・タブは残す。大文字小文字は質問と同じ casefold にする（#5117）。
         self.assertEqual(
             normalize_text_search_index_text("規程.pdf > 申請\nＶＰＮ\t接続\x00"),
@@ -57,13 +57,13 @@ class TextSearchTokenizerTests(unittest.TestCase):
         )
         self.assertEqual(normalize_text_search_index_text(None), "")
 
-    def test_index_text_and_question_use_the_same_casefold(self):
+    def test_index_text_and_question_use_the_same_casefold(self) -> None:
         # Oracle Text の大文字の変換は 1 字の対応で casefold と違う字がある（ß・ẞ・İ・Ÿ など）。両方の側で casefold する（#5117）。
         for raw, folded in (("Straße", "strasse"), ("STRAẞE", "strasse"), ("STRASSE", "strasse"), ("ŸVES", "ÿves"), ("İZMİR", "i̇zmi̇r")):
             self.assertEqual(normalize_text_search_index_text(raw), folded, raw)
             self.assertEqual(normalize_text_search_text(raw), folded, raw)
 
-    def test_invisible_characters_are_folded_the_same_on_both_sides(self):
+    def test_invisible_characters_are_folded_the_same_on_both_sides(self) -> None:
         # C1 制御文字は空白、書式文字（Cf）は除く（#5118）。質問と索引で同じ規則。
         for raw, folded in (
             ("abc\x85def", "abc def"),
@@ -77,20 +77,20 @@ class TextSearchTokenizerTests(unittest.TestCase):
             self.assertEqual(normalize_text_search_index_text(raw), folded, repr(raw))
             self.assertEqual(normalize_text_search_text(raw), folded, repr(raw))
 
-    def test_oracle_text_query_escapes_reserved_characters_with_braces(self):
+    def test_oracle_text_query_escapes_reserved_characters_with_braces(self) -> None:
         self.assertEqual(escape_oracle_text_term("ORA-01555"), "{ora-01555}")
         self.assertEqual(escape_oracle_text_term("50%"), "{50%}")
         self.assertEqual(build_oracle_text_query(["ora-01555", "契約区分"]), "{ora-01555} ACCUM {契約区分}")
 
-    def test_oracle_text_query_joins_terms_with_accum_and_weights(self):
+    def test_oracle_text_query_joins_terms_with_accum_and_weights(self) -> None:
         query = build_oracle_text_query(["契約区分", "契約", "取消", "年"], weights=[2.0, 1.0, 0.5, 0.5])
 
         self.assertEqual(query, "{契約区分}*2 ACCUM {契約} ACCUM {取消}*0.5 ACCUM {年}*0.5")
 
-    def test_oracle_text_query_clamps_weights_to_oracle_text_range(self):
+    def test_oracle_text_query_clamps_weights_to_oracle_text_range(self) -> None:
         self.assertEqual(build_oracle_text_query(["a1", "b2"], weights=[50.0, 0.01]), "{a1}*10 ACCUM {b2}*0.1")
 
-    def test_oracle_text_query_respects_length_limit_including_weights(self):
+    def test_oracle_text_query_respects_length_limit_including_weights(self) -> None:
         terms = [f"語{index:04d}" for index in range(2000)]
         query = build_oracle_text_query(terms, weights=[0.5] * len(terms))
 
@@ -98,19 +98,19 @@ class TextSearchTokenizerTests(unittest.TestCase):
         self.assertTrue(query.endswith("*0.5"))
         self.assertLessEqual(len(build_oracle_text_query(terms, max_chars=40)), 40)
 
-    def test_character_limit_skips_long_term_and_retains_following_short_terms(self):
+    def test_character_limit_skips_long_term_and_retains_following_short_terms(self) -> None:
         plan = build_oracle_text_query_with_trace(["x" * 80, "id-12", "5"], max_chars=24)
         self.assertEqual(plan.tokens, ("id-12", "5"))
         self.assertEqual(plan.omitted_tokens, ("x" * 80,))
         self.assertEqual(plan.query, "{id-12} ACCUM {5}")
         self.assertLessEqual(len(plan.query), 24)
 
-    def test_fingerprint_is_stable_for_same_config(self):
+    def test_fingerprint_is_stable_for_same_config(self) -> None:
         config = TextSearchTokenizerConfig(latin_stemmer="none")
 
         self.assertEqual(tokenizer_fingerprint(config), tokenizer_fingerprint(config))
 
-    def test_fingerprint_changes_when_sudachi_becomes_unavailable(self):
+    def test_fingerprint_changes_when_sudachi_becomes_unavailable(self) -> None:
         config = TextSearchTokenizerConfig(latin_stemmer="none")
         with patch(_AVAILABLE, return_value=True):
             with_sudachi = tokenizer_fingerprint(config)
@@ -123,12 +123,12 @@ class TextSearchTokenizerTests(unittest.TestCase):
 class ScriptOnlyFallbackTests(unittest.TestCase):
     """Sudachi（辞書）が使えない環境では、自動で文字種の区切りだけにする。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         patcher = patch(_AVAILABLE, return_value=False)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_script_runs_become_primary_terms_and_compound_parts_are_light(self):
+    def test_script_runs_become_primary_terms_and_compound_parts_are_light(self) -> None:
         weights, result = _weighted(
             "AND ORA-01555が発生。契約区分とindexesを確認してください",
             domain_keywords=["契約区分"],
@@ -145,7 +145,7 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         self.assertNotIn("and", weights)
         self.assertNotIn("確認してください", weights)
 
-    def test_letters_other_than_kanji_and_kana_become_one_term(self):
+    def test_letters_other_than_kanji_and_kana_become_one_term(self) -> None:
         # Sudachi が補助記号にする文字種の語も、Oracle Text が索引する 1 語として拾う（#5119）。
         for word in ("ტექსტი", "հայերեն", "ἀρχή", "ɓɓɓ"):
             weights, _ = _weighted(f"語 {word}")
@@ -154,19 +154,19 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         weights, _ = _weighted("abc_def")
         self.assertEqual(weights, {"abc_def": 1.0})
 
-    def test_hiragana_is_a_separator_without_sudachi(self):
+    def test_hiragana_is_a_separator_without_sudachi(self) -> None:
         weights, _ = _weighted("注文を取り消したい")
 
         self.assertEqual(weights, {"注文": 1.0})
 
-    def test_unknown_proper_noun_keeps_the_whole_kanji_run(self):
+    def test_unknown_proper_noun_keeps_the_whole_kanji_run(self) -> None:
         weights, _ = _weighted("楽々精算の申請期限")
 
         self.assertEqual(weights["楽々精算"], 1.0)
         self.assertEqual(weights["楽々"], 0.5)
         self.assertEqual(weights["精算"], 0.5)
 
-    def test_truncation_ranks_specific_terms_before_generic_early_terms(self):
+    def test_truncation_ranks_specific_terms_before_generic_early_terms(self) -> None:
         terms = tokenize_text_search_query(
             "表示 確認 画面 情報 倉庫マスタ登録 伝票様式設定 拠点倉庫名",
             max_tokens=4,
@@ -175,7 +175,7 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         self.assertEqual(terms, ["伝票様式設定", "拠点倉庫名", "マスタ", "倉庫"])
         self.assertNotIn("確認", terms)
 
-    def test_keywords_keep_priority_with_primary_weight(self):
+    def test_keywords_keep_priority_with_primary_weight(self) -> None:
         # ドメインキーワード・用語集の語は上限で落ちにくい優先を保ち、重みは主の語と同じ 1 にする（#2163・#5157）。
         question = "表示 確認 画面 情報 倉庫マスタ登録 伝票様式設定 拠点倉庫名 合成別名"
         result = tokenize_text_search_query_with_trace(question, domain_keywords=["拠点倉庫名", "合成別名"], max_tokens=2)
@@ -186,7 +186,7 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         without = tokenize_text_search_query_with_trace(question, domain_keywords=["拠点倉庫名"], max_tokens=2)
         self.assertNotIn("合成別名", without.tokens)
 
-    def test_tokenization_trace_exposes_truncated_candidates(self):
+    def test_tokenization_trace_exposes_truncated_candidates(self) -> None:
         result = tokenize_text_search_query_with_trace(
             "表示 確認 画面 情報 倉庫マスタ登録 伝票様式設定 拠点倉庫名",
             max_tokens=3,
@@ -199,7 +199,7 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         self.assertEqual(result.truncated_count, 10)
         self.assertIn("表示", result.truncated_tokens)
 
-    def test_explicit_codes_versions_and_numeric_conditions_survive_keyword_overflow(self):
+    def test_explicit_codes_versions_and_numeric_conditions_survive_keyword_overflow(self) -> None:
         keywords = [f"候補語{letter}" for letter in "abcdefghijkl"]
         result = tokenize_text_search_query_with_trace(
             " ".join((*keywords, "ID-789 v2.3 2026/10/27 50以上")),
@@ -213,14 +213,14 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         self.assertNotIn("2", result.protected_tokens)
         self.assertEqual(result.oracle_text_query, build_oracle_text_query(result.tokens, weights=result.weights))
 
-    def test_overflow_reports_unsearched_explicit_terms_without_claiming_coverage(self):
+    def test_overflow_reports_unsearched_explicit_terms_without_claiming_coverage(self) -> None:
         result = tokenize_text_search_query_with_trace("ID-123 ID-456 ID-789", max_tokens=2)
         self.assertEqual(len(result.tokens), 2)
         self.assertEqual(len(result.omitted_protected_tokens), 1)
         self.assertTrue(result.truncated)
         self.assertEqual(set(result.protected_tokens), set(result.tokens) | set(result.omitted_protected_tokens))
 
-    def test_trace_matches_actual_query_after_character_limit(self):
+    def test_trace_matches_actual_query_after_character_limit(self) -> None:
         result = tokenize_text_search_query_with_trace("ID-123 v2.3 50", max_query_chars=14)
         self.assertLessEqual(len(result.oracle_text_query), 14)
         self.assertTrue(result.character_limit_tokens)
@@ -228,7 +228,7 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         self.assertTrue(all(escape_oracle_text_term(term) in result.oracle_text_query for term in result.tokens))
         self.assertEqual(result.oracle_text_query, oracle_text_query_for_question("ID-123 v2.3 50", max_chars=14))
 
-    def test_sudachi_failure_during_tokenization_falls_back_to_script_runs(self):
+    def test_sudachi_failure_during_tokenization_falls_back_to_script_runs(self) -> None:
         with (
             patch(_AVAILABLE, return_value=True),
             patch("rag_engine.retrieval.text_search_tokenizer._sudachi_tokens", side_effect=RuntimeError("broken")),
@@ -255,7 +255,7 @@ class FakeSudachiTests(unittest.TestCase):
         ):
             return _weighted(text)
 
-    def test_sudachi_path_filters_pos_and_adds_multi_granularity_tokens(self):
+    def test_sudachi_path_filters_pos_and_adds_multi_granularity_tokens(self) -> None:
         weights, result = self._tokenize(
             "東京都知事選挙についてのこと",
             {
@@ -286,7 +286,7 @@ class FakeSudachiTests(unittest.TestCase):
         # Sudachi の語と重なるので、主の重みのまま増えない。
         self.assertEqual(weights, {"東京都知事選挙": 1.0, "東京": 1.0, "知事": 1.0, "選挙": 1.0})
 
-    def test_sudachi_path_keeps_surface_form_for_oracle_text_raw_index(self):
+    def test_sudachi_path_keeps_surface_form_for_oracle_text_raw_index(self) -> None:
         weights, _ = self._tokenize(
             "サーバの再起動",
             {
@@ -298,7 +298,7 @@ class FakeSudachiTests(unittest.TestCase):
         self.assertEqual(list(weights)[:3], ["サーバー", "サーバ", "再起動"])
         self.assertEqual(weights["再起"], 0.5)
 
-    def test_okurigana_free_form_is_added_as_light_term(self):
+    def test_okurigana_free_form_is_added_as_light_term(self) -> None:
         weights, _ = self._tokenize(
             "取り消し",
             {"取り消し": [_morpheme("取り消し", "取り消し", ("名詞", "普通名詞"))]},
@@ -310,11 +310,11 @@ class FakeSudachiTests(unittest.TestCase):
 class RealSudachiTests(unittest.TestCase):
     """Sudachi の辞書（CI は sudachidict_full）で、日本語の書き分けに届くかを確かめる。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         if not _sudachi_available(TextSearchTokenizerConfig()):
             self.skipTest("Sudachi の辞書が入っていない")
 
-    def test_okurigana_variants_reach_both_written_forms(self):
+    def test_okurigana_variants_reach_both_written_forms(self) -> None:
         weights, result = _weighted("見積りの有効期限はいつまでですか")
 
         self.assertEqual(result.tokenizer, TEXT_SEARCH_TOKENIZER_HYBRID)
@@ -323,7 +323,7 @@ class RealSudachiTests(unittest.TestCase):
         self.assertEqual(weights["見積"], 0.5)  # 送り仮名を除いた形
         self.assertEqual(weights["有効期限"], 1.0)
 
-    def test_inflected_verb_reaches_noun_without_okurigana(self):
+    def test_inflected_verb_reaches_noun_without_okurigana(self) -> None:
         weights, _ = _weighted("注文を取り消したい")
 
         self.assertEqual(weights["注文"], 1.0)
@@ -331,7 +331,7 @@ class RealSudachiTests(unittest.TestCase):
         self.assertEqual(weights["取消"], 0.5)
         self.assertNotIn("たい", weights)
 
-    def test_unknown_proper_noun_is_supplemented_by_kanji_run(self):
+    def test_unknown_proper_noun_is_supplemented_by_kanji_run(self) -> None:
         weights, _ = _weighted("楽々精算にログインできない")
 
         self.assertEqual(weights["楽々"], 1.0)
@@ -339,14 +339,14 @@ class RealSudachiTests(unittest.TestCase):
         self.assertEqual(weights["楽々精算"], 0.5)
         self.assertEqual(weights["ログイン"], 1.0)
 
-    def test_model_numbers_and_alphanumerics_are_kept(self):
+    def test_model_numbers_and_alphanumerics_are_kept(self) -> None:
         weights, _ = _weighted("ABC-1234とX200のVPN設定")
 
         for term in ("abc-1234", "abc", "1234", "x200", "vpn", "設定"):
             self.assertIn(term, weights)
         self.assertEqual(weights["x"], 0.5)  # 1 字の語は軽くする
 
-    def test_domain_keyword_is_one_prioritized_term(self):
+    def test_domain_keyword_is_one_prioritized_term(self) -> None:
         query = oracle_text_query_for_question("出荷基準年月を修正したい", domain_keywords=["出荷基準年月"])
 
         self.assertTrue(query.startswith("{出荷基準年月} ACCUM {出荷} ACCUM {基準}"))
@@ -436,7 +436,7 @@ def test_same_tokens_are_not_normalized_again(monkeypatch):
     assert len(calls) == first_calls
 
 
-def test_token_results_do_not_leak_between_language_packs():
+def test_token_results_do_not_leak_between_language_packs() -> None:
     """語ごとの結果の再利用は言語資源の語彙ごとに分ける（#4679）。"""
     from rag_parser_core.language import bind_pack, builtin_pack, resolve
 

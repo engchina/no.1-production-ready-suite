@@ -9,7 +9,7 @@ def guide(id, content="合成の指示", **kwargs):
     return RuntimeRule(id, "合成のガイド", content=content, tags=("pinned", "support_guide"), **kwargs)
 
 
-def test_caller_selected_guides_preserve_order_and_exclude_inactive_and_unpinned():
+def test_caller_selected_guides_preserve_order_and_exclude_inactive_and_unpinned() -> None:
     rules = (guide("b"), RuntimeRule("old", "合成の旧い登録ルール"), guide("inactive", status="deprecated"), guide("a"))
     result = select_guide_rules(rules, 1)
     assert [r.rule_id for r in result.selected] == ["b"]
@@ -17,7 +17,7 @@ def test_caller_selected_guides_preserve_order_and_exclude_inactive_and_unpinned
     assert not result.decisions[0]["contributions"]
 
 
-def test_generation_keeps_full_guide_text_deduplicates_and_applies_budget():
+def test_generation_keeps_full_guide_text_deduplicates_and_applies_budget() -> None:
     content = "合成の長い指示" * 2000
     rules = (guide("a", content), guide("duplicate", content), guide("empty", ""), guide("b", "別の指示"))
     result = select_rule_applications(rules, 1)

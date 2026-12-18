@@ -24,7 +24,7 @@ def verify(question=QUESTION, second_id="Q2"):
     return checked
 
 
-def test_missing_error_word_does_not_invent_a_gap():
+def test_missing_error_word_does_not_invent_a_gap() -> None:
     checked = verify()
     gaps = [entry.item for entry in checked if entry.item.kind == "gap" and "E-SAMPLE" in entry.item.text]
     assert not gaps

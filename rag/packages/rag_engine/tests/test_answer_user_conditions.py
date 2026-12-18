@@ -60,7 +60,7 @@ def answer(question, texts, external_data_items, *, external_data_required=True)
 
 
 class UserConditionOutcomeTest(unittest.TestCase):
-    def test_grant_permission_with_role_and_target_conditions_is_conditional(self):
+    def test_grant_permission_with_role_and_target_conditions_is_conditional(self) -> None:
         # cr-grant-permission-known-target: 手順を答え、ロールと付与先の種類だけを確かめる。
         response = answer(
             "アクセス権限を付与したいです。どの画面で操作しますか？",
@@ -88,14 +88,14 @@ class UserConditionOutcomeTest(unittest.TestCase):
         )
         self.assertEqual(plain.envelope["outcome"], "answered")
 
-    def test_delete_account_with_approval_condition_is_conditional(self):
+    def test_delete_account_with_approval_condition_is_conditional(self) -> None:
         # cr-delete-account: 部門長の承認を得たかは利用者に確かめる条件。
         response = answer("不要になったアカウントを削除してもよいですか？", [PREMISE, DELETE_APPROVAL], [user_condition(APPROVAL)])
         self.assertEqual(response.envelope["outcome"], "conditional")
         self.assertIn(APPROVAL, response.envelope["conditions"])
         self.assertFalse(response.external_data_required)
 
-    def test_authentication_log_is_environment_data(self):
+    def test_authentication_log_is_environment_data(self) -> None:
         # ed-error-e1023-cause: 認証ログの時刻の行は、利用者に聞いても分からない現場の記録。
         response = answer("エラー E-1023 が出ました。原因は何ですか？", [E1023_LOG], [environment(AUTH_LOG)])
         self.assertEqual(response.envelope["outcome"], "needs_environment_data")
@@ -103,7 +103,7 @@ class UserConditionOutcomeTest(unittest.TestCase):
         self.assertTrue(response.external_data_required)
         self.assertEqual(response.external_data_items, (AUTH_LOG,))
 
-    def test_environment_data_with_a_user_condition_still_needs_environment_data(self):
+    def test_environment_data_with_a_user_condition_still_needs_environment_data(self) -> None:
         response = answer("エラー E-1023 が出ました。原因は何ですか？", [E1023_LOG], [environment(AUTH_LOG), user_condition(ROLE)])
         envelope = response.envelope
         self.assertEqual(envelope["outcome"], "needs_environment_data")
@@ -111,7 +111,7 @@ class UserConditionOutcomeTest(unittest.TestCase):
         self.assertEqual(response.external_data_items, (AUTH_LOG,))
         self.assertIn(f"・条件: {ROLE}\n・実データ: {AUTH_LOG}", response.answer_text)
 
-    def test_flag_without_items_still_needs_environment_data(self):
+    def test_flag_without_items_still_needs_environment_data(self) -> None:
         # 項目を挙げずに印だけを立てたときは、今までどおり印に従う。
         response = answer("エラー E-1023 が出ました。原因は何ですか？", [E1023_LOG], [])
         self.assertEqual(response.envelope["outcome"], "needs_environment_data")
@@ -127,13 +127,13 @@ class ExternalDataItemTest(unittest.TestCase):
         settled = grounded.settle_confirmations(value)
         return requires_environment_data(settled, items=value.confirmation_items(), external_data_required=value.external_data_required)
 
-    def test_plain_text_items_are_treated_as_system_values(self):
+    def test_plain_text_items_are_treated_as_system_values(self) -> None:
         # 構造化出力を強制できない接続の応答（文字列だけ）は、今までどおり現場の実データにする。
         value = self._draft(["当該実行のログ"])
         self.assertEqual(grounded.settle_confirmations(value).system, ("当該実行のログ",))
         self.assertTrue(self._requires(value))
 
-    def test_legacy_kind_is_mapped_to_who_can_answer(self):
+    def test_legacy_kind_is_mapped_to_who_can_answer(self) -> None:
         # #1492 より前の記録の種類（kind）は、誰が答えられるかに写す（ほかの事実は保守的に埋める）。
         value = self._draft([{"text": ROLE, "kind": "user_condition"}, {"text": AUTH_LOG, "kind": "environment"}])
         self.assertEqual(
@@ -141,7 +141,7 @@ class ExternalDataItemTest(unittest.TestCase):
             [("user", False, True), ("system", False, True)],
         )
 
-    def test_only_user_conditions_do_not_require_environment_data(self):
+    def test_only_user_conditions_do_not_require_environment_data(self) -> None:
         value = self._draft([user_condition(ROLE), user_condition(" ")])
         settled = grounded.settle_confirmations(value)
         self.assertEqual(settled.user, (ROLE,))
@@ -151,7 +151,7 @@ class ExternalDataItemTest(unittest.TestCase):
         self.assertFalse(self._requires(self._draft([], required=False)))
         self.assertTrue(self._requires(self._draft([])))
 
-    def test_schema_asks_the_model_for_observable_facts(self):
+    def test_schema_asks_the_model_for_observable_facts(self) -> None:
         schema = GroundedDraft.model_json_schema()
         item = schema["$defs"]["ExternalDataItem"]
         self.assertEqual(set(item["required"]), {"text", "who_can_answer", "already_known", "decides"})

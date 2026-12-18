@@ -162,7 +162,7 @@ def test_term_load_failure_is_recorded_without_inventing_a_match(tmp_path, monke
     assert call["output"]["一致した用語"] == []
 
 
-def test_payload_factory_is_not_called_without_an_observer():
+def test_payload_factory_is_not_called_without_an_observer() -> None:
     from rag_engine.generation.execution_record import _execution_step
 
     def unexpected():

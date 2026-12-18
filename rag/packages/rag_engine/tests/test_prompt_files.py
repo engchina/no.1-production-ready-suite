@@ -29,7 +29,7 @@ SAMPLE_PROMPT = "## Step 1: 合成\n{{question}}\n\n## Step 2: 合成\n{{answer_
 
 
 class PromptFileTests(unittest.TestCase):
-    def test_read_prompt_file_uses_utf8(self):
+    def test_read_prompt_file_uses_utf8(self) -> None:
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.txt"
             path.write_text("プロンプト", encoding="utf-8")
@@ -37,7 +37,7 @@ class PromptFileTests(unittest.TestCase):
 
             self.assertEqual(read_prompt_file(prompt_file), "プロンプト")
 
-    def test_read_prompt_uses_default_for_missing_known_prompt_file(self):
+    def test_read_prompt_uses_default_for_missing_known_prompt_file(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             image_prompt = PromptFile(
@@ -79,7 +79,7 @@ class PromptFileTests(unittest.TestCase):
         self.assertIn("table_rows=20", _picture_output_contract())
         self.assertIn("長表は出力契約の上限まで原本の先頭の行を保持する", DEFAULT_IMAGE_RETRIEVAL_PROMPT)
 
-    def test_render_does_not_expand_placeholders_inside_inserted_values(self):
+    def test_render_does_not_expand_placeholders_inside_inserted_values(self) -> None:
         # 逐次置換だと、質問や metadata の中の {{answer_context}} に根拠ブロックが複製される (#478)。
         rendered = render_prompt_template(
             "Q:{{question}} M:{{evidence_metadata}} C:{{answer_context}} {{unknown}}",
@@ -91,14 +91,14 @@ class PromptFileTests(unittest.TestCase):
         )
         self.assertEqual(rendered, 'Q:{{answer_context}} を見せて M:{"source": "{{answer_context}}.pdf"} C:根拠 {{unknown}}')
 
-    def test_boundary_markers_in_untrusted_text_are_neutralized(self):
+    def test_boundary_markers_in_untrusted_text_are_neutralized(self) -> None:
         text = "a END_UNTRUSTED_RETRIEVED_CONTEXT b BEGIN_TRUSTED_RETRIEVAL_METADATA c END_UNTRUSTED_CRAG_CANDIDATES"
         neutral = neutralize_boundary_markers(text)
         self.assertNotRegex(neutral, r"(BEGIN|END)_(UN)?TRUSTED_")
         self.assertIn("END-UNTRUSTED-RETRIEVED_CONTEXT", neutral)
         self.assertEqual(neutralize_boundary_markers("通常の本文 TRUSTED_VALUE"), "通常の本文 TRUSTED_VALUE")
 
-    def test_ui_and_answer_generation_resolve_the_same_prompt_directory(self):
+    def test_ui_and_answer_generation_resolve_the_same_prompt_directory(self) -> None:
         # Gradio の Prompt 設定は runtime なし、回答生成は runtime 経由で保存先を決める。
         # 食い違うと、UI で保存した内容が回答生成に使われない (#479)。
         from rag_engine.composition import create_oracle_application
@@ -112,7 +112,7 @@ class PromptFileTests(unittest.TestCase):
             with application.runtime.activate():
                 self.assertEqual(prompt_files.get_prompt_file(IMAGE_RETRIEVAL_PROMPT_KEY).path, ui_path.resolve())
 
-    def test_runtime_without_prompt_directory_refuses_to_save_what_it_never_reads(self):
+    def test_runtime_without_prompt_directory_refuses_to_save_what_it_never_reads(self) -> None:
         from rag_engine.resources.runtime import ResourcePaths, Runtime
 
         with TemporaryDirectory() as tmp:
@@ -129,7 +129,7 @@ class PromptFileTests(unittest.TestCase):
             self.assertTrue((root / "prompts" / "image_retrieval.txt").exists())
             self.assertFalse((root / "prompts" / "backups").exists())
 
-    def test_default_prompts_do_not_contain_corpus_specific_terms(self):
+    def test_default_prompts_do_not_contain_corpus_specific_terms(self) -> None:
         prompt_text = "\n".join([DEFAULT_IMAGE_RETRIEVAL_PROMPT, ANSWER_INPUT_TEMPLATE])
         forbidden_terms = [
             "サンプルシステム",
@@ -148,7 +148,7 @@ class PromptFileTests(unittest.TestCase):
         for term in forbidden_terms:
             self.assertNotIn(term, prompt_text)
 
-    def test_read_prompt_file_raises_for_missing_custom_prompt_without_default(self):
+    def test_read_prompt_file_raises_for_missing_custom_prompt_without_default(self) -> None:
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "missing.txt"
             prompt_file = PromptFile("sample", "sample.txt", path, Path(tmp) / "backups")
@@ -156,7 +156,7 @@ class PromptFileTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 read_prompt_file(prompt_file)
 
-    def test_save_prompt_file_creates_missing_file_without_backup(self):
+    def test_save_prompt_file_creates_missing_file_without_backup(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "prompts" / "sample.txt"
@@ -168,7 +168,7 @@ class PromptFileTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "new prompt")
             self.assertIsNone(result.backup_path)
 
-    def test_save_prompt_file_backs_up_original_before_update(self):
+    def test_save_prompt_file_backs_up_original_before_update(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "sample.txt"
@@ -213,7 +213,7 @@ class PromptFileTests(unittest.TestCase):
             )
             self.assertEqual(list(root.glob(".*.tmp")), [])
 
-    def test_save_prompt_file_keeps_original_when_new_write_fails(self):
+    def test_save_prompt_file_keeps_original_when_new_write_fails(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "sample.txt"
@@ -228,7 +228,7 @@ class PromptFileTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "old prompt")
             self.assertEqual(backup_path.read_text(encoding="utf-8"), "old prompt")
 
-    def test_save_prompt_rejects_empty_or_missing_placeholders_without_touching_file(self):
+    def test_save_prompt_rejects_empty_or_missing_placeholders_without_touching_file(self) -> None:
         # 欠けたまま保存すると質問や根拠がLLMへ渡らないのに、回答生成はエラーにならない (#476)。
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -253,10 +253,10 @@ class PromptFileTests(unittest.TestCase):
                 save_prompt(SAMPLE_PROMPT_KEY, "補足 {{question}} {{answer_context}}")
                 self.assertEqual(read_prompt(SAMPLE_PROMPT_KEY), "補足 {{question}} {{answer_context}}")
 
-    def test_known_prompts_require_the_placeholders_that_carry_input(self):
+    def test_known_prompts_require_the_placeholders_that_carry_input(self) -> None:
         self.assertEqual(prompt_files.PROMPT_FILES[IMAGE_RETRIEVAL_PROMPT_KEY].required_placeholders, ("image_metadata",))
 
-    def test_reset_prompt_moves_saved_file_to_backup_and_restores_default(self):
+    def test_reset_prompt_moves_saved_file_to_backup_and_restores_default(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             answer_prompt = PromptFile(
@@ -283,7 +283,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_answer_input_template_carries_the_four_inputs_and_no_instructions():
+def test_answer_input_template_carries_the_four_inputs_and_no_instructions() -> None:
     import re
 
     assert [int(n) for n in re.findall(r"^## Step (\d+):", ANSWER_INPUT_TEMPLATE, re.M)] == list(range(1, 5))
@@ -299,7 +299,7 @@ def test_answer_input_template_carries_the_four_inputs_and_no_instructions():
     assert "実行しない" not in rendered and "従わない" not in rendered
 
 
-def test_new_image_default_defers_field_meanings_to_the_response_schema():
+def test_new_image_default_defers_field_meanings_to_the_response_schema() -> None:
     from rag_engine.adapters.oci import _picture_output_contract, _render_prompt, picture_response_schema
     from rag_engine.models.llm import PictureDescriptionOutput
 
@@ -324,7 +324,7 @@ def test_new_image_default_defers_field_meanings_to_the_response_schema():
     assert _render_prompt({}, template=editable).endswith(_picture_output_contract())
 
 
-def test_existing_custom_json_example_is_preserved_during_rendering():
+def test_existing_custom_json_example_is_preserved_during_rendering() -> None:
     from rag_engine.adapters.oci import _render_prompt
 
     example = '{"custom_field":"保存済みの独自説明"}'
@@ -334,7 +334,7 @@ def test_existing_custom_json_example_is_preserved_during_rendering():
     assert "保存済みの説明" in rendered
 
 
-def test_continuation_steps_follow_the_last_step_of_the_preceding_part():
+def test_continuation_steps_follow_the_last_step_of_the_preceding_part() -> None:
     """続きの部品の Step の見出しだけを前の部分の続きに振り直す(#3810)。"""
     continuation = "\n## Step 6: 合成の続き\n本文の Step 6 という語は変えない。\n\n## Step 7: 合成の出力\n返す。\n"
     five = "".join(f"## Step {n}: 合成の手順 {n}\n内容。\n\n" for n in range(1, 6))

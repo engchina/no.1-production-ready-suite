@@ -26,7 +26,7 @@ def case():
     return draft, {0: item}, [SimpleNamespace(application=application, published=True)]
 
 
-def test_each_compound_part_needs_its_own_output():
+def test_each_compound_part_needs_its_own_output() -> None:
     draft, items, applications = case()
     assert check_answer_parts(draft, items, applications, {"Q1"})["status"] == "linked"
     result = check_answer_parts(draft, items, [], {"Q1"})
@@ -50,14 +50,14 @@ def test_wrong_role_request_duplicate_and_removed_output_do_not_complete(change)
     assert check_answer_parts(draft, items, applications, {"Q1"})["status"] == "incomplete"
 
 
-def test_missing_plan_is_unrecorded_instead_of_success_or_semantic_failure():
+def test_missing_plan_is_unrecorded_instead_of_success_or_semantic_failure() -> None:
     draft, items, applications = case()
     draft.answer_parts = []
     result = check_answer_parts(draft, items, applications, {"Q1"})
     assert result == {"status": "unrecorded", "parts": [], "unrecorded_request_ids": ["Q1"]}
 
 
-def test_verified_gap_keeps_index_so_the_declared_part_is_not_duplicated():
+def test_verified_gap_keeps_index_so_the_declared_part_is_not_duplicated() -> None:
     from rag_engine.generation.grounded import verify
 
     gap = GroundedItem(kind="gap", request_id="Q1", text="利用時間を確認してください。")

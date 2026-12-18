@@ -11,7 +11,7 @@ DEFAULT_BUDGET = 64000
 
 
 class RetrievalBudgetSettingsTest(unittest.TestCase):
-    def test_defaults_match_the_code_constants(self):
+    def test_defaults_match_the_code_constants(self) -> None:
         settings = get_settings(environ={}, dotenv_path=None)
         self.assertEqual(settings.evidence_budget_chars, DEFAULT_BUDGET)
         self.assertEqual(settings.evidence_budget_chars, settings.answer_max_input_tokens // 2)
@@ -19,7 +19,7 @@ class RetrievalBudgetSettingsTest(unittest.TestCase):
         self.assertFalse(hasattr(settings, "max_context_records"))
         self.assertFalse(hasattr(answering, "_max_context_records"))
 
-    def test_environment_overrides_each_value(self):
+    def test_environment_overrides_each_value(self) -> None:
         settings = get_settings(
             environ={
                 "OCI_ENTERPRISE_AI_MAX_INPUT_TOKENS": "96000",
@@ -85,7 +85,7 @@ class EvidenceBudgetTraceTest(unittest.TestCase):
             ).response
         return response.generation_trace["evidence_budget"]
 
-    def test_configured_budget_and_sent_chars_are_recorded(self):
+    def test_configured_budget_and_sent_chars_are_recorded(self) -> None:
         trace = self._trace()
         self.assertEqual(trace["configured_chars"], DEFAULT_BUDGET)
         self.assertEqual(trace["effective_chars"], DEFAULT_BUDGET)
@@ -99,14 +99,14 @@ class EvidenceBudgetTraceTest(unittest.TestCase):
         # 数値と区分だけを残す（本文・プロンプトを診断に入れない）。
         self.assertTrue(all(isinstance(value, (int, bool, str)) for value in trace.values()))
 
-    def test_section_expansion_budget_is_distinguished_from_the_setting(self):
+    def test_section_expansion_budget_is_distinguished_from_the_setting(self) -> None:
         trace = self._trace(evidence_budget_chars=60000)
         self.assertEqual((trace["configured_chars"], trace["effective_chars"]), (DEFAULT_BUDGET, DEFAULT_BUDGET))
         self.assertEqual(trace["source"], "model_input_limit_half")
         self.assertEqual(trace["section_read_budget_chars"], 60000)
         self.assertFalse(trace["effective_exceeds_configured"])
 
-    def test_configured_value_from_settings_is_used(self):
+    def test_configured_value_from_settings_is_used(self) -> None:
         from dataclasses import replace
 
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_input_tokens=144000)
@@ -115,7 +115,7 @@ class EvidenceBudgetTraceTest(unittest.TestCase):
         self.assertEqual(trace["evidence_block_chars"], 0)
 
 
-def test_rerank_defaults_and_explicit_values():
+def test_rerank_defaults_and_explicit_values() -> None:
     defaults = get_settings(environ={}, dotenv_path=None)
     assert defaults.rerank_min_relevance_score == 0.3
     assert defaults.rerank_min_relevance_fallback_ratio == 0.5

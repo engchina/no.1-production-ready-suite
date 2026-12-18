@@ -78,7 +78,7 @@ def test_direct_sdk_retry_keeps_request_and_actual_attempts(monkeypatch):
     assert current_rerank_receipt() is None
 
 
-def test_known_inputs_do_not_claim_custom_adapter_sdk_observation():
+def test_known_inputs_do_not_claim_custom_adapter_sdk_observation() -> None:
     with bind_rerank_context(phase="other", batch_id="a", query_index=0, query_role="original") as receipt:
         receipt.describe_inputs("question", ["document"], top_n=1)
         data = receipt.to_dict()
@@ -86,7 +86,7 @@ def test_known_inputs_do_not_claim_custom_adapter_sdk_observation():
         assert data["sdk_attempt_count"] is None and data["http_attempt_count"] is None
 
 
-def test_context_failure_does_not_leave_running_receipt():
+def test_context_failure_does_not_leave_running_receipt() -> None:
     with pytest.raises(ValueError), bind_rerank_context(phase="other", batch_id="a", query_index=0, query_role="original") as receipt:
         raise ValueError("private failure")
     assert receipt.to_dict()["status"] == "error"

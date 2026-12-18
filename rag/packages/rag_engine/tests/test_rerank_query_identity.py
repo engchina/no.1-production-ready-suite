@@ -87,7 +87,7 @@ def test_original_and_max_comparison_uses_all_frozen_candidates_without_extra_ca
     assert current_rerank_receipt() is None
 
 
-def test_extra_query_failure_keeps_original_comparison_and_records_failed_logical_call():
+def test_extra_query_failure_keeps_original_comparison_and_records_failed_logical_call() -> None:
     rows = []
     with (
         patch(
@@ -103,7 +103,7 @@ def test_extra_query_failure_keeps_original_comparison_and_records_failed_logica
     assert [row["status"] for row in rows[-1]["queries"]] == ["completed", "error"]
 
 
-def test_export_retains_original_question_and_max_scores_separately():
+def test_export_retains_original_question_and_max_scores_separately() -> None:
     from rag_engine.generation.answer_payload import _rerank_scores_from_evidence
     from tests.record_fixtures import child
 
@@ -113,7 +113,7 @@ def test_export_retains_original_question_and_max_scores_separately():
     assert exported[0]["question_relevance_score"] == 0.2
 
 
-def test_original_only_preserves_provider_order_and_duplicate_index_handling():
+def test_original_only_preserves_provider_order_and_duplicate_index_handling() -> None:
     original = [RerankTextRank(1, 0.91), RerankTextRank(99, 0.1), RerankTextRank(1, 0.9)]
     with patch("rag_engine.generation.answering.rerank_text_with_scores", return_value=original) as provider:
         ranks = _best_rerank_ranks("元の質問", [" 元の質問 "], ["A", "B"], None, SimpleNamespace(add=lambda text: None))
@@ -121,7 +121,7 @@ def test_original_only_preserves_provider_order_and_duplicate_index_handling():
     assert provider.call_count == 1
 
 
-def test_distinct_supplement_budget_is_unchanged():
+def test_distinct_supplement_budget_is_unchanged() -> None:
     with patch("rag_engine.generation.answering.rerank_text_with_scores", return_value=[RerankTextRank(0, 0.7)]) as provider:
         _best_rerank_ranks("元の質問", [f"別の観点{i}" for i in range(9)], ["A"], None, SimpleNamespace(add=lambda text: None))
     assert provider.call_count == 7

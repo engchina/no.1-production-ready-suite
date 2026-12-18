@@ -82,7 +82,7 @@ def test_candidate_count_survives_when_the_threshold_removes_everything(monkeypa
     assert (counts["candidate_count"], counts["found"], counts["passed_to_model"]) == (2, 0, 0)
 
 
-def test_candidate_count_is_at_least_the_found_count_when_the_search_did_not_record_it():
+def test_candidate_count_is_at_least_the_found_count_when_the_search_did_not_record_it() -> None:
     # 件数を持たない context（SDK・テストの組み立て）でも「候補 < 通過」にしない。
     records = [child("c", 1, "合成本文", "合成.txt", "p")]
     counts = a._retrieval_counts(a.AnswerContext(records=records, text="合成本文", ranked_candidates=tuple(records)), ())

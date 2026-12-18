@@ -52,7 +52,7 @@ def test_valid_full_answer_survives_repeated_content_and_all_chunk_sizes(chunk_s
     assert usage.snapshot()["calls"] == 1
 
 
-def test_provider_output_limit_is_still_incomplete_and_not_a_success():
+def test_provider_output_limit_is_still_incomplete_and_not_a_success() -> None:
     clock = _Clock()
     # 本文（JSON の文字列の中）の空白は打ち切らず、provider の未完了の理由で終わる（#5077 の文字列の外の空白とは別）。
     partial = '{"answer_body": "' + " " * 3000

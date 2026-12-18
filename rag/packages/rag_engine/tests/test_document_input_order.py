@@ -21,7 +21,7 @@ def source(index, document, position, text, *, version="v1", section="section"):
     }
 
 
-def test_original_order_across_sections_preserves_selected_document_rank_and_unit_ids():
+def test_original_order_across_sections_preserves_selected_document_rank_and_unit_ids() -> None:
     values = [
         source(3, "a", 3, "後半。", section="x"),
         source(4, "b", 1, "別文書。"),
@@ -39,7 +39,7 @@ def test_original_order_across_sections_preserves_selected_document_rank_and_uni
             assert rendered.count(f"[/{value['label']}]") == 1
 
 
-def test_same_name_documents_and_versions_are_separate_and_unknown_identity_is_not_guessed():
+def test_same_name_documents_and_versions_are_separate_and_unknown_identity_is_not_guessed() -> None:
     values = [source(1, "a", 2, "A旧。"), source(2, "b", 1, "B。"), source(3, "a", 1, "A新。", version="v2")]
     assert len(document_groups(values)) == 3
     assert order_document_spans(values) == values
@@ -49,7 +49,7 @@ def test_same_name_documents_and_versions_are_separate_and_unknown_identity_is_n
     assert len(document_groups(unknown)) == 2
 
 
-def test_short_normal_generation_uses_document_order_without_additional_call():
+def test_short_normal_generation_uses_document_order_without_additional_call() -> None:
     def unexpected(*args: object) -> Never:
         raise AssertionError("短い文書で追加のモデル呼び出しが発生しました")
 
@@ -104,7 +104,7 @@ def test_oversized_document_is_read_completely_in_order_before_the_next_document
     assert own[-1]["continued_from_previous"] and not own[-1]["continues_in_next"]
 
 
-def test_missing_source_order_retains_actual_order_without_inferring_from_page():
+def test_missing_source_order_retains_actual_order_without_inferring_from_page() -> None:
     values = [source(2, "a", 2, "後半。"), source(1, "a", 1, "前半。")]
     values[0].pop("source_order")
     assert order_document_spans(values) == values

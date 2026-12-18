@@ -25,7 +25,7 @@ def test_independent_term_usage(tmp_path, search, answer):
     assert context.original_question == "用語A の設定は?"
 
 
-def test_both_defaults_are_off():
+def test_both_defaults_are_off() -> None:
     settings = get_settings(environ={}, dotenv_path=None)
     assert settings.runtime_terms_search_enabled is False
     assert settings.runtime_terms_answer_enabled is False

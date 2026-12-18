@@ -50,7 +50,7 @@ class AnchorDocumentCapTest(unittest.TestCase):
         )
         return capped, step
 
-    def test_drops_children_over_the_limit(self):
+    def test_drops_children_over_the_limit(self) -> None:
         capped, step = self.record(self.ranked(), 2, top_k=3)
         # 超えた child は後ろへ回さず外す（起点が足りなくても使い直さない）。
         self.assertEqual([r.id for r in capped], ["a1", "a2", "b1"])
@@ -115,20 +115,20 @@ class AnchorDocumentCapTest(unittest.TestCase):
         self.assertIn("代わりに起点に入った候補:", lines)
         self.assertFalse(any("起点に入らなかった候補" in line for line in lines))
 
-    def test_zero_keeps_every_child_in_order(self):
+    def test_zero_keeps_every_child_in_order(self) -> None:
         ranked = self.ranked()
         self.assertEqual(a.cap_anchors_per_document(ranked, settings(0)), ranked)
 
-    def test_limit_counts_each_document_separately(self):
+    def test_limit_counts_each_document_separately(self) -> None:
         capped = a.cap_anchors_per_document(self.ranked(), settings(1))
         self.assertEqual([r.id for r in capped], ["a1", "b1"])
 
-    def test_engine_default_is_unlimited_and_env_selects_the_limit(self):
+    def test_engine_default_is_unlimited_and_env_selects_the_limit(self) -> None:
         self.assertEqual(get_settings(environ={}, dotenv_path=None).max_anchors_per_document, 0)
         environ = {"RAG_ENGINE_MAX_ANCHORS_PER_DOCUMENT": "3"}
         self.assertEqual(get_settings(environ=environ, dotenv_path=None).max_anchors_per_document, 3)
 
-    def test_attachments_keep_their_position_and_are_not_counted(self):
+    def test_attachments_keep_their_position_and_are_not_counted(self) -> None:
         # 会話の添付は位置を保ち、文書ごとの上限に数えない。検索拡張の根拠は候補に入らない（#5162）。
         ranked = self.ranked()
         attached = child("a-att", 7, "A の添付", "A.pdf", "pa-att")

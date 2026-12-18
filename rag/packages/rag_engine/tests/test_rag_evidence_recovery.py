@@ -99,7 +99,7 @@ def rec(
     )
 
 
-def test_parent_context_does_not_add_another_parent_by_operation_name():
+def test_parent_context_does_not_add_another_parent_by_operation_name() -> None:
     anchor = rec("c1", "child", 1, "画面", parent="p1")
     parent = rec("p1", "parent", 1, "画面で編集", headings=["〔納品書〕"])
     support = rec("p2", "parent", 2, "ボタンの操作全文", page=2, headings=["〔納品書〕"])
@@ -124,7 +124,7 @@ def test_parent_context_does_not_add_another_parent_by_operation_name():
     assert len(build_chunk_context_bundle(replace(request)).records) == 1
 
 
-def test_generic_section_does_not_link_unrelated_screens():
+def test_generic_section_does_not_link_unrelated_screens() -> None:
     anchor = rec("c1", "child", 1, "画面", parent="p1")
     records = [
         anchor,
@@ -155,7 +155,7 @@ def test_same_image_id_in_different_documents_is_not_deduplicated(tmp_path):
     assert {i["source"] for i in images} == {"a.pdf", "b.pdf"}
 
 
-def test_curated_operation_terms_keep_sources_and_unverified_gaps_inactive():
+def test_curated_operation_terms_keep_sources_and_unverified_gaps_inactive() -> None:
     from pathlib import Path
 
     from rag_engine.knowledge.runtime_knowledge import load_runtime_knowledge
@@ -174,7 +174,7 @@ def test_curated_operation_terms_keep_sources_and_unverified_gaps_inactive():
     assert all(gap["status"] != "approved" for gap in payload["knowledge_gaps"])
 
 
-def test_operation_expansion_never_evicts_retrieved_evidence_at_budget():
+def test_operation_expansion_never_evicts_retrieved_evidence_at_budget() -> None:
     records = []
     anchors = []
     for i in range(1, 4):

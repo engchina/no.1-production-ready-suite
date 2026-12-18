@@ -10,7 +10,7 @@ def _draft(**extra):
     return {**draft({"kind": "gap", "text": "今回の支払区分は資料からは確認できません。"}, summary="", confidence="low"), **extra}
 
 
-def test_confirmation_lines_keep_data_and_documents_named_in_the_evidence_or_question():
+def test_confirmation_lines_keep_data_and_documents_named_in_the_evidence_or_question() -> None:
     spans = [{"text": "支払区分は「支払区分コード表」を参照してください。"}]
     value = GroundedDraft.model_validate(
         _draft(
@@ -29,7 +29,7 @@ def test_confirmation_lines_keep_data_and_documents_named_in_the_evidence_or_que
     ]
 
 
-def test_no_evidence_with_confirmations_guides_instead_of_refusing():
+def test_no_evidence_with_confirmations_guides_instead_of_refusing() -> None:
     ctx = context(record(0, "帳票の一覧です。", "その他"))
     guided = _draft(external_data_items=["対象伝票の状態（取消できるかを決める）"])
     result = run(FakeModel([guided], [audit()]), ctx).response
@@ -42,14 +42,14 @@ def test_no_evidence_with_confirmations_guides_instead_of_refusing():
     assert grounded.answer_labels().confirmations_section not in refused.answer_text
 
 
-def test_reference_materials_need_human_review():
+def test_reference_materials_need_human_review() -> None:
     ctx = context(record(0, "帳票の一覧です。", "その他"))
     result = run(FakeModel([_draft(reference_materials=["料金表（手数料を確かめる）"])], [audit()]), ctx).response
     assert result.needs_human_review is True
     assert "・資料: 料金表（手数料を確かめる）" in result.answer_text
 
 
-def test_internal_evidence_ids_are_removed_from_confirmations():
+def test_internal_evidence_ids_are_removed_from_confirmations() -> None:
     """確認の節と回答の構造に、根拠の表示 ID を出さない。ID だけの項目は内容が無いので外す（#4752）。"""
     ctx = context(record(0, "帳票の一覧です。", "その他"))
     generated = _draft(
@@ -66,7 +66,7 @@ def test_internal_evidence_ids_are_removed_from_confirmations():
     ]
 
 
-def test_codes_in_the_document_or_question_stay_in_confirmations():
+def test_codes_in_the_document_or_question_stay_in_confirmations() -> None:
     """資料の本文か質問にある同じ字のコードは、表示 ID ではないので残す（#4752）。"""
     ctx = context(record(0, "コード E7 は区分を表します。", "その他"))
     generated = _draft(reference_materials=["コード E7 の定義表（区分の意味を確かめる）", "コード E9 の定義表（対処を確かめる）"])
@@ -77,7 +77,7 @@ def test_codes_in_the_document_or_question_stay_in_confirmations():
     ]
 
 
-def test_application_premises_do_not_show_internal_evidence_ids():
+def test_application_premises_do_not_show_internal_evidence_ids() -> None:
     spans = [{"text": "資料の本文。"}]
     value = GroundedDraft.model_validate(
         {

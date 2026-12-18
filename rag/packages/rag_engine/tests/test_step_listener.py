@@ -6,7 +6,7 @@ from rag_engine.generation.execution_record import _execution_step, bind_step_li
 
 
 class StepListenerTests(unittest.TestCase):
-    def test_listener_receives_nested_steps_in_order(self):
+    def test_listener_receives_nested_steps_in_order(self) -> None:
         events = []
         with (
             bind_step_listener(lambda name, outcome, elapsed, record: events.append((name, outcome))),
@@ -24,7 +24,7 @@ class StepListenerTests(unittest.TestCase):
             ],
         )
 
-    def test_failed_step_is_reported_as_error_and_still_raises(self):
+    def test_failed_step_is_reported_as_error_and_still_raises(self) -> None:
         events = []
         with (
             bind_step_listener(lambda name, outcome, elapsed, record: events.append((name, outcome))),
@@ -34,7 +34,7 @@ class StepListenerTests(unittest.TestCase):
             raise ValueError("boom")
         self.assertEqual(events, [("文書検索", "started"), ("文書検索", "error")])
 
-    def test_degraded_failure_is_reported_as_error_without_raising(self):
+    def test_degraded_failure_is_reported_as_error_without_raising(self) -> None:
         events = []
         with (
             bind_step_listener(lambda name, outcome, elapsed, record: events.append((outcome, record))),
@@ -46,7 +46,7 @@ class StepListenerTests(unittest.TestCase):
         self.assertEqual(events[-1][1]["llm_calls"], 0)
         self.assertIn("既存の候補", events[-1][1]["details"]["fields"][0]["value"])
 
-    def test_listener_failure_does_not_stop_the_step(self):
+    def test_listener_failure_does_not_stop_the_step(self) -> None:
         def broken(name, outcome, elapsed, record):
             raise RuntimeError("listener down")
 
@@ -55,7 +55,7 @@ class StepListenerTests(unittest.TestCase):
             ran.append(True)
         self.assertEqual(ran, [True])
 
-    def test_finished_step_passes_its_details_llm_calls_and_status(self):
+    def test_finished_step_passes_its_details_llm_calls_and_status(self) -> None:
         """終わった工程の通知に、その工程の詳細・LLM の回数・結果の説明を渡す（実行中から段を開ける。#2373）。"""
         events = []
         with (
@@ -76,7 +76,7 @@ class StepListenerTests(unittest.TestCase):
             },
         )
 
-    def test_no_listener_outside_binding(self):
+    def test_no_listener_outside_binding(self) -> None:
         events = []
         with bind_step_listener(lambda name, outcome, elapsed, record: events.append(name)):
             pass

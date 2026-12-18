@@ -5,7 +5,7 @@ import json
 from rag_engine.resources.output_shape import summarize_output_shape
 
 
-def test_whitespace_inside_a_string_is_told_apart_from_the_outside():
+def test_whitespace_inside_a_string_is_told_apart_from_the_outside() -> None:
     inside = summarize_output_shape('{"text":"abc' + " " * 3000)
     assert inside["output_chars"] == 3012
     assert inside["tail_chars"] == 2000
@@ -25,7 +25,7 @@ def test_whitespace_inside_a_string_is_told_apart_from_the_outside():
     assert outside["tail_in_string_chars"] == 0
 
 
-def test_a_repeated_fragment_cut_in_the_middle_is_counted_by_its_length():
+def test_a_repeated_fragment_cut_in_the_middle_is_counted_by_its_length() -> None:
     unit = "合成の段落。"
     text = '{"text":"' + unit * 500 + unit[:2]
     shape = summarize_output_shape(text)
@@ -36,7 +36,7 @@ def test_a_repeated_fragment_cut_in_the_middle_is_counted_by_its_length():
     assert shape["json_in_string"] is True
 
 
-def test_char_classes_and_json_escapes():
+def test_char_classes_and_json_escapes() -> None:
     shape = summarize_output_shape('{"a": ["x\\"y 12", 3], "b": "Ab，')
     assert shape["tail_classes"] == {
         "digit": 3,
@@ -51,7 +51,7 @@ def test_char_classes_and_json_escapes():
     assert (shape["tail_repeat_unit_chars"], shape["tail_repeat_count"]) == (0, 0)
 
 
-def test_an_empty_output_has_zero_counts():
+def test_an_empty_output_has_zero_counts() -> None:
     shape = summarize_output_shape("")
     assert shape["output_chars"] == 0
     assert shape["tail_classes"] == {}
@@ -59,7 +59,7 @@ def test_an_empty_output_has_zero_counts():
     assert shape["json_in_string"] is False
 
 
-def test_the_summary_keeps_no_text_of_the_output():
+def test_the_summary_keeps_no_text_of_the_output() -> None:
     marker = "SYNTHETICMARKER"
     shape = summarize_output_shape('{"text":"' + marker * 300)
     assert marker not in json.dumps(shape, ensure_ascii=False)

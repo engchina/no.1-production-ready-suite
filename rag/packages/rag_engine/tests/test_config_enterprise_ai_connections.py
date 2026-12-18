@@ -11,7 +11,7 @@ BASE = {
 }
 
 
-def test_vision_provider_uses_vlm_connection_when_given():
+def test_vision_provider_uses_vlm_connection_when_given() -> None:
     settings = get_settings(
         environ={
             **BASE,
@@ -27,7 +27,7 @@ def test_vision_provider_uses_vlm_connection_when_given():
     assert (vision.endpoint, vision.api_key, vision.project_id) == ("https://secondary.example", "sk-secondary", "ocid1.secondary")
 
 
-def test_vision_provider_falls_back_to_answer_connection():
+def test_vision_provider_falls_back_to_answer_connection() -> None:
     settings = get_settings(environ=BASE, dotenv_path=None)
     vision = settings.llm_providers[ENTERPRISE_AI_VISION_LLM_PROVIDER]
     assert (vision.endpoint, vision.api_key, vision.project_id) == ("https://primary.example", "sk-primary", "ocid1.primary")

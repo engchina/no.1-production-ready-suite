@@ -211,7 +211,7 @@ def _child_ids(context: AnswerContext) -> list[str]:
     return [child.record.chunk_uid for parent in context.evidence_tree for child in parent.children]
 
 
-def test_keeps_most_relevant_first_and_reading_order_with_chunk_ids():
+def test_keeps_most_relevant_first_and_reading_order_with_chunk_ids() -> None:
     stub = SectionStub()
 
     result = _expand(_seed_context("c31a"), _settings(), stub)
@@ -237,14 +237,14 @@ class OwnerStub(SectionStub):
         return replace(outline, owner_section_id=self.owner) if outline is not None else None
 
 
-def test_elapsed_time_does_not_impose_a_separate_expansion_deadline():
+def test_elapsed_time_does_not_impose_a_separate_expansion_deadline() -> None:
     stub = SectionStub()
     result = _expand(_seed_context("c31a"), _settings(), stub, started_at=0.0, clock=lambda: 900.0)
     assert result.applied
     assert result.stop_reason != sections.STOP_TIME_LIMIT
 
 
-def test_answer_deadline_also_limits_time():
+def test_answer_deadline_also_limits_time() -> None:
     stub = SectionStub()
 
     result = _expand(_seed_context("c31a"), _settings(), stub, started_at=0.0, clock=lambda: 10.0, deadline_remaining=lambda: 60.0)
@@ -271,7 +271,7 @@ def _climbs(settings: SimpleNamespace, remaining: float) -> bool:
     return climbs
 
 
-def test_answer_deadline_leaves_one_generation_round():
+def test_answer_deadline_leaves_one_generation_round() -> None:
     """回答の期限の残りが、1 段の分（20 秒）と生成の分（1 回の見積もり + 確定の 30 秒）より少なければ上がらない。
 
     生成の 1 回の見積もりの既定は 120 秒（#5184）なので、境界は 20 + 120 + 30 = 170 秒。
@@ -287,7 +287,7 @@ def test_answer_deadline_leaves_one_generation_round():
     assert _climbs(settings, 600.0 - 327.0)
 
 
-def test_generation_round_estimate_comes_from_settings():
+def test_generation_round_estimate_comes_from_settings() -> None:
     """生成に残す分は設定の answer_generation_round_estimate_seconds で決まる（#5184。固定の値を使わない）。"""
     slow = _settings(answer_generation_round_estimate_seconds=240.0)
     assert sections.SectionExpansionLimits.from_settings(slow).generation_reserve_seconds == 240.0 + 30.0
@@ -299,7 +299,7 @@ def test_generation_round_estimate_comes_from_settings():
     assert _climbs(fast, 110.0)
 
 
-def test_disabled_setting_does_nothing():
+def test_disabled_setting_does_nothing() -> None:
     stub = SectionStub()
 
     result = _expand(_seed_context("c31a"), _settings(section_expansion_enabled=False), stub)
@@ -307,13 +307,13 @@ def test_disabled_setting_does_nothing():
     assert result.stop_reason == sections.STOP_DISABLED and stub.outline_calls == []
 
 
-def test_estimate_tokens():
+def test_estimate_tokens() -> None:
     assert sections.estimate_tokens("点検") == 2
     assert sections.estimate_tokens("abcd") == 1
     assert sections.estimate_tokens("UPS の点検") == 1 + 3  # "UPS " は 4 字で 1 token
 
 
-def test_whole_records_keep_section_text_when_it_fits():
+def test_whole_records_keep_section_text_when_it_fits() -> None:
     records = [_stored_chunk_answer_record(_parent(chunk)) for chunk in ("c31a", "c31b", "c32a")]
     records[0] = replace(records[0], text=records[0].text * 4)  # 1,200 字の親（平均より長い）
     cut = evidence_spans("消火設備", records, budget=2400)
@@ -379,7 +379,7 @@ def test_levels_are_one_to_three(value, expected):
     assert sections.SectionExpansionLimits.from_settings(_settings(section_expansion_max_levels=value)).max_levels == expected
 
 
-def test_engine_settings_read_section_expansion_environment():
+def test_engine_settings_read_section_expansion_environment() -> None:
     settings = get_settings(
         environ={"RAG_ENGINE_SECTION_EXPANSION": "0", "RAG_ENGINE_SECTION_EXPANSION_MAX_LEVELS": "2"},
         dotenv_path=None,
@@ -389,7 +389,7 @@ def test_engine_settings_read_section_expansion_environment():
     assert defaults.section_expansion_enabled and defaults.section_expansion_max_levels == 1
 
 
-def test_engine_settings_read_generation_round_estimate_environment():
+def test_engine_settings_read_generation_round_estimate_environment() -> None:
     """生成の 1 回の見積もりは backend が RAG_ENGINE_ANSWER_GENERATION_ROUND_ESTIMATE_SECONDS で渡す（#5184。既定 120）。"""
     assert get_settings(environ={}, dotenv_path=None).answer_generation_round_estimate_seconds == 120.0
     settings = get_settings(environ={"RAG_ENGINE_ANSWER_GENERATION_ROUND_ESTIMATE_SECONDS": "200"}, dotenv_path=None)
@@ -499,7 +499,7 @@ def _two_document_context(*chunk_ids: str) -> AnswerContext:
 GUIDE_PAGES = (sections.PriorityRange(DOC, 5, 7),)
 
 
-def test_priority_rank_prefers_referenced_pages_then_the_document():
+def test_priority_rank_prefers_referenced_pages_then_the_document() -> None:
     outline = SectionStub().outline(chunk_uid="c4a")
     assert outline is not None
     # 第4章（p.8）は参照の頁（p.5〜7）の外だが、参照の文書の起点。頁の無い参照は文書の全体。
@@ -513,7 +513,7 @@ def _unread(document_id: str, section_id: str) -> sections.UnreadSection:
     return sections.UnreadSection(document_id, section_id, f"「{document_id}」の「{section_id}」", sections.STOP_TOKEN_BUDGET, 1)
 
 
-def test_answer_unread_view_keeps_cited_and_guide_documents_only():
+def test_answer_unread_view_keeps_cited_and_guide_documents_only() -> None:
     unread = [_unread(DOC, "s3-2"), _unread(OTHER_DOC, "o1"), _unread("doc-3", "x1"), "文の行。"]
 
     view = sections.answer_unread_view(unread, {DOC}, {"doc-3"})
@@ -524,7 +524,7 @@ def test_answer_unread_view_keeps_cited_and_guide_documents_only():
     assert len(sections.answer_unread_view(unread, set()).lines) == 4
 
 
-def test_answer_unread_view_caps_the_lines():
+def test_answer_unread_view_caps_the_lines() -> None:
     unread = [_unread(DOC, f"s{index}") for index in range(sections.MAX_UNREAD_LINES + 3)]
 
     view = sections.answer_unread_view(unread, {DOC})
@@ -534,7 +534,7 @@ def test_answer_unread_view_caps_the_lines():
     assert view.to_payload() == {"shown": sections.MAX_UNREAD_LINES + 1, "hidden": [], "overflow": 3}
 
 
-def test_guide_plan_reference_ranges():
+def test_guide_plan_reference_ranges() -> None:
     from rag_engine.retrieval.guide_steps import (
         GuidePageRange,
         GuidePlan,
@@ -556,7 +556,7 @@ def test_guide_plan_reference_ranges():
     assert plan.reference_ranges == ((DOC, 5, 7), (OTHER_DOC, None, None))
 
 
-def test_answer_section_phase_passes_the_guide_priority():
+def test_answer_section_phase_passes_the_guide_priority() -> None:
     from time import monotonic
 
     from rag_engine.generation.answering import _expand_context_by_sections
@@ -579,7 +579,7 @@ def test_answer_section_phase_passes_the_guide_priority():
     assert stub.read_calls[0] == "s3-1"
 
 
-def test_owner_section_over_half_of_the_input_is_left_to_the_fallback():
+def test_owner_section_over_half_of_the_input_is_left_to_the_fallback() -> None:
     """所有の章節も入力の上限の 1/2 を超える起点は読まず、回答に出さない（呼び出し元が親 → 前後で補う。#5812）。"""
     stub = SectionStub()
     # 1 章節 600 字 > 800 の 1/2。上の段（第3章・文書全体）はもっと大きい。
@@ -589,7 +589,7 @@ def test_owner_section_over_half_of_the_input_is_left_to_the_fallback():
     assert result.trace["levels"][0]["sections"][0]["read"] == "over_limit"
 
 
-def test_level_is_shrunk_to_the_largest_section_within_half_of_the_input():
+def test_level_is_shrunk_to_the_largest_section_within_half_of_the_input() -> None:
     """上限の段の章節が 1/2 を超えるときは、1 段下の章節に縮める（#5812）。"""
     stub = SectionStub()
     # 第3章（1800 字）は 4000 の 1/2 以下、文書全体（3000 字）は超える。
@@ -605,7 +605,7 @@ def _record_chars(context: AnswerContext) -> int:
     return sum(len(record.text) for record in context.records)
 
 
-def test_sections_are_added_in_seed_order_while_the_whole_evidence_fits_one_generation():
+def test_sections_are_added_in_seed_order_while_the_whole_evidence_fits_one_generation() -> None:
     """章節は起点の順に、足した後の根拠の全体が 1 回の生成の原文の予算に入るものだけを足す（#5820）。
 
     決定 D-5820（rag/docs/decisions/D-5820-section-expansion-fits-one-generation.md）を確かめる。
@@ -624,7 +624,7 @@ def test_sections_are_added_in_seed_order_while_the_whole_evidence_fits_one_gene
     assert (result.trace["total_limit_chars"], result.trace["total_room_chars"]) == (1500, 0)
 
 
-def test_level_is_shrunk_until_the_whole_evidence_fits_one_generation():
+def test_level_is_shrunk_until_the_whole_evidence_fits_one_generation() -> None:
     """上の段の章節を足すと予算を超えるときは 1 段ずつ下げ、入る章節を読む（#5820）。"""
     stub = SectionStub()
     # 第3章の残り（5 chunk = 1500 字）は入らず、3.1 の残り（300 字）は入る。
@@ -696,7 +696,7 @@ def test_a_section_with_chunks_that_returns_nothing_stays_unread(response: secti
     assert reader.failures[reader.section_key(outline, section)] == sections.STOP_PARTIAL
 
 
-def test_shortest_answer_limit_does_not_expand():
+def test_shortest_answer_limit_does_not_expand() -> None:
     """回答の上限の最小 150 秒は予約（120 + 30 秒）と同じで、1 段の分（20 秒）が残らず章節を広げない（#5280）。"""
     assert not _climbs(_settings(), 150.0)
     # 300 秒以上なら開始の時点では 1 段目を読む。

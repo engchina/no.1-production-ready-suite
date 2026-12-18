@@ -21,7 +21,7 @@ def entry(text, doc, index, kind="operation"):
     )
 
 
-def test_cross_document_round_trip_keeps_operational_and_citation_order():
+def test_cross_document_round_trip_keeps_operational_and_citation_order() -> None:
     items = [entry("最初の操作。", "A", 1), entry("中間の操作。", "B", 2), entry("最後の操作。", "A", 3)]
     result = g.render_answer("", items)
     assert result.text.index("最初の操作") < result.text.index("中間の操作") < result.text.index("最後の操作")
@@ -29,13 +29,13 @@ def test_cross_document_round_trip_keeps_operational_and_citation_order():
     assert result.text.count("操作手順（機能A）") == 2
 
 
-def test_adjacent_same_function_remains_one_numbered_section():
+def test_adjacent_same_function_remains_one_numbered_section() -> None:
     result = g.render_answer("", [entry("選択の操作。", "A", 1), entry("入力の操作。", "A", 2)])
     assert result.text.count("操作手順（機能A）") == 1
     assert "1. 選択の操作。" in result.text and "2. 入力の操作。" in result.text
 
 
-def test_document_boundary_is_not_erased_when_function_names_match():
+def test_document_boundary_is_not_erased_when_function_names_match() -> None:
     items = [entry("選択の操作。", "A", 1), entry("入力の操作。", "B", 2)]
     for item in items:
         item.span["function"] = ("共通名",)

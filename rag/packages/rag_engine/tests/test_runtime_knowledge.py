@@ -31,7 +31,7 @@ from tests.grounded_stub import AnswerOutput
 
 
 class RuntimeKnowledgeTests(unittest.TestCase):
-    def test_load_runtime_knowledge_matches_terms_and_ignores_unpinned_rules(self):
+    def test_load_runtime_knowledge_matches_terms_and_ignores_unpinned_rules(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_runtime_knowledge(output_dir)
@@ -56,12 +56,12 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertTrue(context.has_matches)
         self.assertIn("[Runtime Glossary / Rules]", context.prompt_context())
 
-    def test_runtime_retrieval_queries_dedupes_original_and_expanded_queries(self):
+    def test_runtime_retrieval_queries_dedupes_original_and_expanded_queries(self) -> None:
         queries = runtime_retrieval_queries("質問", "質問\n別名 正式名称", ("質問", "追加検索"))
 
         self.assertEqual(queries, ("質問", "質問 別名 正式名称", "追加検索"))
 
-    def test_context_is_not_display_active_without_matches(self):
+    def test_context_is_not_display_active_without_matches(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             _write_runtime_knowledge(output_dir)
@@ -77,7 +77,7 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertFalse(context.is_active)
         self.assertEqual(context.query_source, "原質問のみ")
 
-    def test_load_runtime_knowledge_reports_bad_json_without_raising(self):
+    def test_load_runtime_knowledge_reports_bad_json_without_raising(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             (output_dir / RUNTIME_KNOWLEDGE_FILE_NAME).write_text("{bad json", encoding="utf-8")
@@ -95,7 +95,7 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertEqual(context.expanded_question, "再発行")
         self.assertTrue(context.error)
 
-    def test_runtime_knowledge_lifecycle_filters_inactive_items(self):
+    def test_runtime_knowledge_lifecycle_filters_inactive_items(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             payload = {
@@ -143,7 +143,7 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertEqual(trace["matched_terms"][0]["reviewed_at"], "2026-09-08T00:00:00Z")
         self.assertEqual(trace["matched_rules"][0]["next_review_at"], "2026-10-01T00:00:00Z")
 
-    def test_status_guides_to_the_profile_knowledge_screen(self):
+    def test_status_guides_to_the_profile_knowledge_screen(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             missing = build_runtime_knowledge_context(
@@ -176,13 +176,13 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertEqual((inactive.registered_term_count, inactive.active_term_count), (1, 0))
         self.assertEqual((inactive.registered_count, inactive.active_count), (1, 0))
 
-    def test_settings_reads_runtime_knowledge_path(self):
+    def test_settings_reads_runtime_knowledge_path(self) -> None:
         with patch.dict(os.environ, {"RUNTIME_KNOWLEDGE_PATH": "~/runtime-rules.json"}, clear=True), patch("rag_engine.config.load_dotenv"):
             settings = get_settings(dotenv_path=None)
 
         self.assertEqual(settings.runtime_knowledge_path, Path("~/runtime-rules.json").expanduser())
 
-    def test_answer_flow_uses_runtime_knowledge_for_search_prompt_display_and_payload(self):
+    def test_answer_flow_uses_runtime_knowledge_for_search_prompt_display_and_payload(self) -> None:
         from tests.grounded_stub import stub_generation
 
         stub_generation(self)
@@ -281,7 +281,7 @@ class RuntimeKnowledgeTests(unittest.TestCase):
         self.assertEqual(payload["runtime_knowledge"]["matched_terms"][0]["term"], "納品書")
         self.assertEqual(payload["runtime_knowledge"]["matched_rules"], [])
 
-    def test_extract_original_question_strips_runtime_knowledge_metadata(self):
+    def test_extract_original_question_strips_runtime_knowledge_metadata(self) -> None:
         displayed = "\n".join(["元の質問", "", RUNTIME_KNOWLEDGE_SEPARATOR, "用語: 納品書"])
 
         self.assertEqual(extract_original_question(displayed), "元の質問")

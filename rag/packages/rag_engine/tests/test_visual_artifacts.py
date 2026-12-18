@@ -11,7 +11,7 @@ from rag_engine.parsing.visual_artifacts import persist_semantic_visual_crops
 
 
 class VisualArtifactTests(unittest.TestCase):
-    def test_persists_table_and_content_picture_crops_but_skips_nonsemantic_records(self):
+    def test_persists_table_and_content_picture_crops_but_skips_nonsemantic_records(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "pages" / "page_0001.png"
@@ -47,7 +47,7 @@ class VisualArtifactTests(unittest.TestCase):
             self.assertEqual(background.raw["visual_role"], "decorative")
             self.assertTrue(background.raw["rag_excluded"])
 
-    def test_replaces_stale_crop_path_when_recreating_preview_assets(self):
+    def test_replaces_stale_crop_path_when_recreating_preview_assets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             page_path = run_dir / "page.png"

@@ -41,14 +41,14 @@ def outside(draft, label):
     return not checked
 
 
-def test_a_real_citation_is_kept_with_or_without_a_predicted_link_quote():
+def test_a_real_citation_is_kept_with_or_without_a_predicted_link_quote() -> None:
     found = plan_draft(["E1"], [scope("E1"), scope("E3", "linked", AFTER)], [cited(AFTER, "E3")])
     assert not outside(found, "E3")
     empty = plan_draft(["E1"], [scope("E1"), scope("E3", "linked")], [cited(AFTER, "E3")])
     assert not outside(empty, "E3")
 
 
-def test_conflicting_scope_predictions_do_not_reject_real_citations():
+def test_conflicting_scope_predictions_do_not_reject_real_citations() -> None:
     for relations in [("direct", "unrelated"), ("direct", "linked")]:
         scopes = [scope("E1"), *(scope("E2", relation, AFTER if relation == "linked" else "") for relation in relations)]
         for evidence_ids in (["E1"], ["E1", "E2"]):
@@ -56,13 +56,13 @@ def test_conflicting_scope_predictions_do_not_reject_real_citations():
             assert not outside(draft, "E2"), (relations, evidence_ids)
 
 
-def test_unknown_plan_rows_do_not_reject_other_real_citations():
+def test_unknown_plan_rows_do_not_reject_other_real_citations() -> None:
     draft = plan_draft(["E1"], [scope("E1"), scope(GUIDE_IDS[0])], [cited(STEPS, "E2")])
     assert not outside(draft, "E2") and not outside(draft, "E3")
     assert not outside(draft, "E1")
 
 
-def test_the_unknown_label_errors_do_not_point_to_guide_coverage():
+def test_the_unknown_label_errors_do_not_point_to_guide_coverage() -> None:
     draft = plan_draft(GUIDE_IDS, [scope("E1")], [cited(OPEN, "E1")])
     for error in _unknown_plan_label_errors(draft, SPANS):
         assert "は Evidence の ID ではありません。" in error and "guide_coverage" not in error

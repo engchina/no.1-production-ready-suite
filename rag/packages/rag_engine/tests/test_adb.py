@@ -14,7 +14,7 @@ ADB_OCID = "ocid1.autonomousdatabase.oc1.ap-osaka-1.example"
 
 
 class AdbTests(unittest.TestCase):
-    def test_local_easy_connect_does_not_require_or_pass_wallet_settings(self):
+    def test_local_easy_connect_does_not_require_or_pass_wallet_settings(self) -> None:
         for dsn in ("localhost:1521/FREEPDB1", "tcp://localhost:1521/FREEPDB1"):
             with self.subTest(dsn=dsn):
                 settings = load_adb_settings(
@@ -53,7 +53,7 @@ class AdbTests(unittest.TestCase):
                 )
                 self.assertIs(result, driver.connect.return_value)
 
-    def test_local_settings_without_cloud_credentials_and_wallet_download_guard(self):
+    def test_local_settings_without_cloud_credentials_and_wallet_download_guard(self) -> None:
         settings = load_adb_settings(
             environ={
                 "ADB_TNS_ALIAS": "localhost:1521/FREEPDB1",
@@ -66,12 +66,12 @@ class AdbTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ADB_DB_PASSWORD"):
             load_adb_settings(environ={"ADB_TNS_ALIAS": "localhost:1521/FREEPDB1"})
 
-    def test_tcps_and_descriptors_keep_wallet_requirements(self):
+    def test_tcps_and_descriptors_keep_wallet_requirements(self) -> None:
         for dsn in ("tcps://adb.example.test:1522/service", "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)))"):
             with self.subTest(dsn=dsn), self.assertRaisesRegex(RuntimeError, "ADB_OCID"):
                 load_adb_settings(environ={"ADB_TNS_ALIAS": dsn, "ADB_DB_PASSWORD": "test"})
 
-    def test_load_adb_settings_resolves_defaults_and_region(self):
+    def test_load_adb_settings_resolves_defaults_and_region(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env_path = Path(tmp) / ".env"
             settings = load_adb_settings(
@@ -94,7 +94,7 @@ class AdbTests(unittest.TestCase):
             self.assertEqual(settings.connect_retry_count, 0)
             self.assertEqual(settings.connect_retry_delay, 0)
 
-    def test_load_adb_settings_requires_ocid_and_db_password(self):
+    def test_load_adb_settings_requires_ocid_and_db_password(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "ADB_OCID"):
             load_adb_settings(environ={"ADB_DB_PASSWORD": "db-password"})
 
@@ -170,7 +170,7 @@ class AdbTests(unittest.TestCase):
         self.assertFalse(details.kwargs["is_regional"])
         self.assertTrue(stream.closed)
 
-    def test_connect_adb_thin_passes_wallet_parameters(self):
+    def test_connect_adb_thin_passes_wallet_parameters(self) -> None:
         calls = {}
 
         class FakeConnectParams:
@@ -273,7 +273,7 @@ class AdbTests(unittest.TestCase):
         connect_adb_thin(other, oracledb_module=fake_oracledb)
         self.assertEqual(len(calls["create_pool"]), 2)
 
-    def test_connect_adb_thin_requires_mtls_wallet_files(self):
+    def test_connect_adb_thin_requires_mtls_wallet_files(self) -> None:
         fake_oracledb = SimpleNamespace(connect=lambda **kwargs: object())
         with tempfile.TemporaryDirectory() as tmp:
             settings = load_adb_settings(
@@ -289,7 +289,7 @@ class AdbTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "ADB mTLS wallet is not ready"):
                 connect_adb_thin(settings, oracledb_module=fake_oracledb)
 
-    def test_validate_mtls_wallet_accepts_required_thin_wallet_files(self):
+    def test_validate_mtls_wallet_accepts_required_thin_wallet_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             wallet_dir = Path(tmp) / "wallet"
             wallet_dir.mkdir()

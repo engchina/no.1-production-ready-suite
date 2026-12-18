@@ -44,7 +44,7 @@ def _answer_record(chunk, key: str):
     return replace(record, metadata={**record.metadata, **chunk.metadata})
 
 
-def test_image_marker_chunk_declares_the_whole_text_as_non_source():
+def test_image_marker_chunk_declares_the_whole_text_as_non_source() -> None:
     children = [chunk for chunk in _chunks([_picture(1)]) if chunk.chunk_level == CHILD_CHUNK_LEVEL]
 
     assert len(children) == 1
@@ -53,7 +53,7 @@ def test_image_marker_chunk_declares_the_whole_text_as_non_source():
     assert load_ranges(marker.metadata[NON_SOURCE_RANGES_KEY], len(marker.text)) == ((0, len(marker.text)),)
 
 
-def test_parent_declares_only_the_marker_part():
+def test_parent_declares_only_the_marker_part() -> None:
     chunks = _chunks([_record(1, 1, "Text", BODY), _picture(2)])
     parents = [chunk for chunk in chunks if chunk.chunk_level != CHILD_CHUNK_LEVEL]
 
@@ -65,7 +65,7 @@ def test_parent_declares_only_the_marker_part():
     assert BODY in grounded.source_text({"text": parent.text, NON_SOURCE_RANGES_KEY: [list(r) for r in ranges]}, 0, len(parent.text))
 
 
-def test_fallback_quotes_do_not_show_the_image_marker():
+def test_fallback_quotes_do_not_show_the_image_marker() -> None:
     """生成の草稿が無いときの原文の抜粋（``deadline_document_quotes``）に、画像の標識を出さない。"""
     children = [chunk for chunk in _chunks([_picture(1)]) if chunk.chunk_level == CHILD_CHUNK_LEVEL]
     spans = evidence_spans(QUESTION, [_answer_record(children[0], "image-child")])

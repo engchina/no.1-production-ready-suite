@@ -6,7 +6,7 @@ from rag_engine.parsing.table_structure import parse_html_table_structure, table
 
 
 class TableStructureTests(unittest.TestCase):
-    def test_parses_caption_headers_and_spans(self):
+    def test_parses_caption_headers_and_spans(self) -> None:
         structure = parse_html_table_structure(
             "<table>"
             "<caption>取引先情報</caption>"
@@ -28,7 +28,7 @@ class TableStructureTests(unittest.TestCase):
         self.assertEqual(structure["rows"][1]["cells"][0]["rowspan"], 2)
         self.assertEqual(structure["rows"][2]["cells"][0]["column_index"], 2)
 
-    def test_nested_table_is_flattened_into_the_outer_cell(self):
+    def test_nested_table_is_flattened_into_the_outer_cell(self) -> None:
         structure = parse_html_table_structure(
             "<table><tr><td>外側A</td><td><table><tr><td>内1</td><td>内2</td></tr>"
             "<tr><td>内3</td></tr></table></td><td>外側B</td></tr></table>"
@@ -40,21 +40,21 @@ class TableStructureTests(unittest.TestCase):
             ["外側A", "内1 内2\n内3", "外側B"],
         )
 
-    def test_omitted_end_tags_still_yield_rows_and_cells(self):
+    def test_omitted_end_tags_still_yield_rows_and_cells(self) -> None:
         # HTML5 で合法な </td> </tr> の省略（Vision 由来の HTML で起きる）でも行を落とさない (#788)。
         structure = parse_html_table_structure("<table><tr><th>項目<th>値<tr><td>a<td>b<tr><td>c<td>d</table>")
 
         self.assertEqual(structure["row_count"], 3)
         self.assertEqual([[cell["text"] for cell in row["cells"]] for row in structure["rows"]], [["項目", "値"], ["a", "b"], ["c", "d"]])
 
-    def test_extreme_spans_are_capped(self):
+    def test_extreme_spans_are_capped(self) -> None:
         # Vision 由来の HTML の span をそのまま展開すると、処理量が入力値に比例する。
         structure = parse_html_table_structure('<table><tr><td colspan="100000000" rowspan="100000000">x</td></tr></table>')
 
         cell = structure["rows"][0]["cells"][0]
         self.assertEqual((cell["rowspan"], cell["colspan"]), (50, 50))
 
-    def test_row_groups_repeat_table_caption_and_headers(self):
+    def test_row_groups_repeat_table_caption_and_headers(self) -> None:
         structure = parse_html_table_structure(
             "<table><caption>処理確認</caption>"
             "<tr><th>画面</th><th>説明</th></tr>"
@@ -72,7 +72,7 @@ class TableStructureTests(unittest.TestCase):
         self.assertEqual(groups[0]["structure"]["row_count"], 3)
         self.assertEqual(groups[0]["row_start"], 2)
 
-    def test_row_text_keeps_the_range_of_merged_cells_and_inherited_row_headers(self):
+    def test_row_text_keeps_the_range_of_merged_cells_and_inherited_row_headers(self) -> None:
         """期間全体の値を初日だけの値にしない。内訳行が何の内訳かを失わない。"""
         html = (
             "<table><tr><td></td><td></td><th>4月27日</th><th>4月28日</th><th>4月29日</th><th>4月30日</th></tr>"
@@ -94,7 +94,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_rowspan_value_cells_are_inherited_by_following_rows():
+def test_rowspan_value_cells_are_inherited_by_following_rows() -> None:
     # 「入金」の内訳行が何の内訳か分からなくならないよう、th でない結合セルも引き継ぐ (#594)。
     from rag_engine.parsing.table_structure import parse_html_table_structure, table_row_groups
 
@@ -113,7 +113,7 @@ def _own(*texts: str) -> list[tuple[str, bool]]:
     return [(text, True) for text in texts]
 
 
-def test_misplaced_cell_text_is_moved_back_from_the_neighbor_row():
+def test_misplaced_cell_text_is_moved_back_from_the_neighbor_row() -> None:
     # グリフの bbox が下へずれ、26 行目の「Input」が 25 行目のセルへ入った表を text layer の行で戻す (#597)。
     from rag_engine.parsing.table_structure import misplaced_cell_repairs
 
@@ -135,7 +135,7 @@ def test_misplaced_cell_text_is_moved_back_from_the_neighbor_row():
     assert misplaced_cell_repairs(rows, lines) == [(2, 3, "Input"), (3, 3, "Input")]
 
 
-def test_misplaced_cell_repair_handles_different_values_and_refuses_invented_text():
+def test_misplaced_cell_repair_handles_different_values_and_refuses_invented_text() -> None:
     from rag_engine.parsing.table_structure import misplaced_cell_repairs
 
     # 値が異なる場合も、空セルの候補は隣のセルにある文字に限る。

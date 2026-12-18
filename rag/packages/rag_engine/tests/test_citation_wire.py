@@ -30,7 +30,7 @@ def payload(citations=None):
     }
 
 
-def test_wire_has_only_required_nullable_integer_locators():
+def test_wire_has_only_required_nullable_integer_locators() -> None:
     wire = generation_draft_wire_model()
     citation = wire.model_json_schema()["$defs"]["GroundedCitationWire"]
     assert set(citation["properties"]) == set(citation["required"]) == {"evidence_id", "line_start", "line_end"}
@@ -64,7 +64,7 @@ def test_wire_does_not_allow_free_locator_or_quote(key):
         generation_draft_wire_model().model_validate(raw)
 
 
-def test_factory_preserves_other_fields_and_constraints():
+def test_factory_preserves_other_fields_and_constraints() -> None:
     wire = generation_draft_wire_model()
     for key, field in GroundedDraft.model_fields.items():
         if key not in {
@@ -88,7 +88,7 @@ def test_factory_preserves_other_fields_and_constraints():
         wire.model_validate(raw)
 
 
-def test_conversion_preserves_non_locator_fields_and_marks_private_range():
+def test_conversion_preserves_non_locator_fields_and_marks_private_range() -> None:
     raw = payload()
     raw["items"][0].update(request_id="Q1", applies="conditional", condition="対象が選択済み")
     original = deepcopy(raw)
@@ -149,7 +149,7 @@ def test_binding_keeps_each_failure_distinct_without_clamping(start, end, count,
     assert (result.lines, result.reason_code, result.whole_text) == (lines, reason, whole)
 
 
-def test_bad_ranges_do_not_discard_other_citations_or_body():
+def test_bad_ranges_do_not_discard_other_citations_or_body() -> None:
     raw = payload(
         [
             {"evidence_id": "E1", "line_start": 0, "line_end": 999},
@@ -165,7 +165,7 @@ def test_bad_ranges_do_not_discard_other_citations_or_body():
     assert item.citations[1].evidence_id == "E2" and item.citations[1].lines == "1"
 
 
-def test_oversized_integer_keeps_original_range_without_discarding_valid_citation():
+def test_oversized_integer_keeps_original_range_without_discarding_valid_citation() -> None:
     huge = 10**30
     raw = payload([{"evidence_id": "E1", "line_start": 1, "line_end": huge}, {"evidence_id": "E2", "line_start": 1, "line_end": 1}])
     draft = canonical_generation_draft(generation_draft_wire_model().model_validate(raw))
@@ -250,7 +250,7 @@ def _single_citation_item(start, end):
     return canonical_generation_draft(generation_draft_wire_model().model_validate(raw)).items[0]
 
 
-def test_short_unnumbered_block_is_a_single_unit_without_numbers():
+def test_short_unnumbered_block_is_a_single_unit_without_numbers() -> None:
     legacy = grounded._citation_view(_short_evidence(legacy=True)[0])
     assert (legacy.numbered, len(legacy.units), legacy.contract_version) == (False, 1, "legacy_threshold_v1")
     assert "1|" not in legacy.rendered
@@ -275,7 +275,7 @@ def test_out_of_bounds_range_on_a_single_unit_block_is_not_clamped(legacy, start
     assert cited.text == item.text
 
 
-def test_out_of_bounds_ranges_on_an_unnumbered_block_keep_other_citations_and_body():
+def test_out_of_bounds_ranges_on_an_unnumbered_block_keep_other_citations_and_body() -> None:
     raw = payload(
         [
             {"evidence_id": "E1", "line_start": 3, "line_end": 3},
@@ -308,14 +308,14 @@ def test_unnumbered_single_unit_block_extracts_the_whole_text_for_one_and_null(s
     assert (extraction["quote_origin"], extraction["requested_range_status"]) == ("whole_text", "not_required")
 
 
-def test_guide_coverage_is_in_the_output_schema_only_when_guide_requirements_are_given():
+def test_guide_coverage_is_in_the_output_schema_only_when_guide_requirements_are_given() -> None:
     """#4236: 用途の無い欄を見せない。業務ガイドの要件を渡す生成だけ、計画の後・items の前に欄がある。"""
     assert "guide_coverage" not in generation_draft_wire_model().model_json_schema()["properties"]
     guided = list(guided_generation_wire_model().model_json_schema()["properties"])
     assert guided.index("request_coverage") < guided.index("guide_coverage") < guided.index("items")
 
 
-def test_guided_output_keeps_guide_coverage_in_the_canonical_draft():
+def test_guided_output_keeps_guide_coverage_in_the_canonical_draft() -> None:
     row = {"requirement_id": "s1:0", "evidence_ids": ["E1"], "gap": ""}
     draft = canonical_generation_draft(guided_generation_wire_model().model_validate({**payload(), "guide_coverage": [row]}))
     assert [plan.requirement_id for plan in draft.guide_coverage] == ["s1:0"]

@@ -12,7 +12,7 @@ EXAMPLES_QA_PATH = PROJECT_ROOT / "examples" / "qa.json"
 # Approved FAQ は顧客の問い合わせ由来なので repo 外にある。ローカルにある環境だけで照合する。
 @unittest.skipUnless(APPROVED_FAQ_PATH.is_file(), "ローカルの Approved FAQ がない")
 class ApprovedFaqCorpusTests(unittest.TestCase):
-    def test_approved_faq_corpus_is_separate_from_examples_fixture(self):
+    def test_approved_faq_corpus_is_separate_from_examples_fixture(self) -> None:
         self.assertNotEqual(APPROVED_FAQ_PATH, EXAMPLES_QA_PATH)
 
         data = json.loads(APPROVED_FAQ_PATH.read_text(encoding="utf-8"))
@@ -27,7 +27,7 @@ class ApprovedFaqCorpusTests(unittest.TestCase):
             self.assertNotIn("standard_answer", record)
         self.assertIn("examples/qa.json remains a test and debugging fixture only.", data["usage_policy"]["examples_qa_role"])
 
-    def test_approved_faq_record_schema_preserves_governed_metadata(self):
+    def test_approved_faq_record_schema_preserves_governed_metadata(self) -> None:
         data = json.loads(APPROVED_FAQ_PATH.read_text(encoding="utf-8"))
         record_schema = data["record_schema"]
 

@@ -19,7 +19,7 @@ def ref(node: dict) -> str:
     return node["$ref"].rsplit("/", 1)[1]
 
 
-def test_strict_schema_puts_the_mode_before_the_answer_and_derivation_has_no_source():
+def test_strict_schema_puts_the_mode_before_the_answer_and_derivation_has_no_source() -> None:
     units, _ = catalog()
     strict = type_to_text_format_param(answer_parts_model(generation_draft_wire_model(), units))["schema"]
     defs = strict["$defs"]
@@ -51,7 +51,7 @@ def raw(*parts: dict) -> dict:
     }
 
 
-def test_regeneration_without_source_has_no_mode():
+def test_regeneration_without_source_has_no_mode() -> None:
     """source 型を受けない作り直しの契約（#4586）は、役割を選ばせず導出か不足だけを受ける。"""
     units, _ = catalog()
     strict = type_to_text_format_param(answer_parts_model(generation_draft_wire_model(), units, direct_source=False))["schema"]

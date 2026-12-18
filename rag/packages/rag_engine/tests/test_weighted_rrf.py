@@ -5,7 +5,7 @@ import pytest
 from rag_engine.retrieval.weighted_rrf import RankedList, RrfWeights, fuse_rankings, source_weights
 
 
-def test_defaults_use_one_pass_with_a_shared_additional_budget():
+def test_defaults_use_one_pass_with_a_shared_additional_budget() -> None:
     weights = RrfWeights()
     sources = source_weights(["原質問", "追加 A", "追加 B", "追加 A", "原質問"], weights)
     assert sources == pytest.approx({"原質問": 0.7, "追加 A": 0.15, "追加 B": 0.15})
@@ -16,14 +16,14 @@ def test_defaults_use_one_pass_with_a_shared_additional_budget():
     assert sum(c.value for c in result.contributions if c.chunk_id == "a") == pytest.approx(result.scores["a"])
 
 
-def test_one_additional_expression_exact_weights():
+def test_one_additional_expression_exact_weights() -> None:
     w = RrfWeights()
     s = source_weights(["q", "a"], w)
     result = fuse_rankings([RankedList(q, c, ("x",)) for q in s for c in ("vector", "keyword")], s, w, k=60)
     assert [x.weight for x in result.lists] == pytest.approx([0.49, 0.21, 0.21, 0.09])
 
 
-def test_empty_failure_and_vector_only_do_not_redistribute():
+def test_empty_failure_and_vector_only_do_not_redistribute() -> None:
     w = RrfWeights(vector=3, keyword=1, original=1, additional=1)
     s = source_weights(["q", "extra"], w)
     result = fuse_rankings(
@@ -41,7 +41,7 @@ def test_empty_failure_and_vector_only_do_not_redistribute():
     assert len(result.lists) == 3
 
 
-def test_no_additional_expression_normalizes_original_only():
+def test_no_additional_expression_normalizes_original_only() -> None:
     w = RrfWeights(original=0, additional=1)
     assert source_weights([" q ", "q", ""], w) == {"q": 1}
 
@@ -61,7 +61,7 @@ def test_invalid_ratios(kwargs):
         RrfWeights(**kwargs)
 
 
-def test_trace_details_use_the_same_calculation_and_safe_shared_format():
+def test_trace_details_use_the_same_calculation_and_safe_shared_format() -> None:
     import json
 
     from rag_engine.retrieval.weighted_rrf import fusion_details
@@ -88,7 +88,7 @@ def test_trace_details_use_the_same_calculation_and_safe_shared_format():
     assert actual["contributions"][0]["contribution"] == r.scores["x"]
 
 
-def test_single_main_search_shows_the_full_text_query_and_no_source_ratio():
+def test_single_main_search_shows_the_full_text_query_and_no_source_ratio() -> None:
     """主検索は 1 回: 全文検索の一覧は語を足した文を示し、原質問と追加検索文の比重は出さない（#5159）。"""
     from rag_engine.retrieval.weighted_rrf import fusion_details
 
@@ -113,7 +113,7 @@ def test_single_main_search_shows_the_full_text_query_and_no_source_ratio():
     assert r.scores == pytest.approx({"x": 0.7 / 61, "y": 0.3 / 61})
 
 
-def test_source_ratio_is_shown_when_the_original_and_other_queries_are_fused():
+def test_source_ratio_is_shown_when_the_original_and_other_queries_are_fused() -> None:
     from rag_engine.retrieval.weighted_rrf import fusion_details
 
     w = RrfWeights()
@@ -122,7 +122,7 @@ def test_source_ratio_is_shown_when_the_original_and_other_queries_are_fused():
     assert "原質問と追加検索文の比重" in [field["label"] for field in fusion_details(r, w, s, 60)["fields"]]
 
 
-def test_normalized_duplicates_and_large_finite_ratios():
+def test_normalized_duplicates_and_large_finite_ratios() -> None:
     w = RrfWeights(1e308, 1e308, 1e308, 1e308)
     s = source_weights(["Ａ", "a", " B ", "b"], w)
     assert s == {"Ａ": 0.5, "B": 0.5}
@@ -133,7 +133,7 @@ def test_normalized_duplicates_and_large_finite_ratios():
     assert r.scores == pytest.approx({"x": 0.25 / 61, "y": 0.25 / 61})
 
 
-def test_zero_weight_distinguishes_deduplication_from_candidate_admission():
+def test_zero_weight_distinguishes_deduplication_from_candidate_admission() -> None:
     weights = RrfWeights(vector=0, keyword=1)
     sources = source_weights(["q"], weights)
     result = fuse_rankings([RankedList("q", "vector", ("a",)), RankedList("q", "keyword", ("b",))], sources, weights, k=60)
@@ -193,7 +193,7 @@ def test_fusion_execution_is_based_on_real_contributions(rankings, sources, weig
     assert result.scores == original_scores
 
 
-def test_explicit_competition_ranks_survive_outer_fusion_and_duplicate_ids():
+def test_explicit_competition_ranks_survive_outer_fusion_and_duplicate_ids() -> None:
     weights = RrfWeights(vector=1, keyword=1)
     result = fuse_rankings(
         [
@@ -251,7 +251,7 @@ def test_hybrid_list_records_the_vector_reading_and_the_real_score_source(method
     assert ("Oracle 内部融合（WRRF）" in details["lines"][0]) is oracle_fusion
 
 
-def test_ranked_lists_without_native_scores_keep_the_rank_source():
+def test_ranked_lists_without_native_scores_keep_the_rank_source() -> None:
     w = RrfWeights()
     s = source_weights(["q"], w)
     result = fuse_rankings([RankedList("q", "vector", ("x",), vector_retrieval=_retrieval("exact_scope"))], s, w, k=60)

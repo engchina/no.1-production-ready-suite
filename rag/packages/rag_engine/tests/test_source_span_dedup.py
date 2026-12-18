@@ -48,7 +48,7 @@ def _text(*numbers):
     return "\n".join(PARAGRAPHS[n] for n in numbers)
 
 
-def test_chunks_of_two_recipes_sharing_elements_collapse_and_keep_the_other_id_as_alias():
+def test_chunks_of_two_recipes_sharing_elements_collapse_and_keep_the_other_id_as_alias() -> None:
     """親子分割の親と、構造で分けた chunk が同じ要素を含むと、根拠は 1 つになり、もう一方は別名に残る。"""
     parent = _record("doc-1:parent-a", _ids(0, 1, 2, 3, 4), _text(0, 1, 2, 3, 4))
     structure = _record("doc-1:structure-b", _ids(1, 2, 3), _text(1, 2, 3))
@@ -60,7 +60,7 @@ def test_chunks_of_two_recipes_sharing_elements_collapse_and_keep_the_other_id_a
     assert "".join(span["text"] for span in spans) == parent.text
 
 
-def test_wider_lower_ranked_chunk_is_kept_at_the_higher_rank_position():
+def test_wider_lower_ranked_chunk_is_kept_at_the_higher_rank_position() -> None:
     """順位の高い狭い chunk を残すと広いほうにだけある本文を落とすので、広いほうを高い順位の位置に残す。"""
     narrow = _record("doc-1:structure-b", _ids(1, 2), _text(1, 2))
     other = _record("doc-2:other", _ids(0), "別の文書の本文。" * 5, document_id="doc-2", source="出張規程.pdf")
@@ -78,7 +78,7 @@ def test_wider_lower_ranked_chunk_is_kept_at_the_higher_rank_position():
     assert any(PARAGRAPHS[4] in span["text"] for span in spans)
 
 
-def test_near_identical_ranges_keep_the_higher_ranked_record():
+def test_near_identical_ranges_keep_the_higher_ranked_record() -> None:
     """互いの本文をほぼ含む（同じ範囲）ときは、rerank の順位が高いほうを残す。"""
     first = _record("doc-1:recipe-a", _ids(0, 1, 2), _text(0, 1, 2))
     second = _record("doc-1:recipe-b", _ids(0, 1, 2), _text(0, 1, 2).replace("\n", "\n\n"))
@@ -87,7 +87,7 @@ def test_near_identical_ranges_keep_the_higher_ranked_record():
     assert [kept.id for kept, _ in collapse_source_spans([second, first])] == ["doc-1:recipe-b"]
 
 
-def test_overlap_below_the_threshold_keeps_both():
+def test_overlap_below_the_threshold_keeps_both() -> None:
     """要素の集合の重なりが小さい側の 8 割に届かない根拠は、両方残す。"""
     left = _record("doc-1:recipe-a", _ids(0, 1, 2, 3, 4), _text(0, 1, 2, 3, 4))
     right = _record("doc-1:recipe-b", _ids(3, 4, 5, 6), _text(3, 4) + "\n別の段落の本文です。\n最後の段落の本文です。")
@@ -97,7 +97,7 @@ def test_overlap_below_the_threshold_keeps_both():
     assert {span["source_id"] for span in spans} == {"doc-1:recipe-a", "doc-1:recipe-b"}
 
 
-def test_look_alike_ids_from_different_parse_results_with_different_text_are_not_merged():
+def test_look_alike_ids_from_different_parse_results_with_different_text_are_not_merged() -> None:
     """解析の設定が違うレシピでは同じ要素の ID が別の箇所を指すことがある。本文が違えばまとめない。"""
     docling_ocr = _record("doc-1:recipe-a", _ids(1, 2, 3), _text(1, 2, 3))
     docling_plain = _record(
@@ -111,7 +111,7 @@ def test_look_alike_ids_from_different_parse_results_with_different_text_are_not
     assert {span["source_id"] for span in spans} == {"doc-1:recipe-a", "doc-1:recipe-b"}
 
 
-def test_same_elements_of_different_documents_are_not_merged():
+def test_same_elements_of_different_documents_are_not_merged() -> None:
     """文書が違えば、同じ要素の ID と本文でもまとめない。"""
     left = _record("doc-1:a", _ids(0, 1), _text(0, 1))
     right = _record("doc-9:a", _ids(0, 1), _text(0, 1), document_id="doc-9")
@@ -119,7 +119,7 @@ def test_same_elements_of_different_documents_are_not_merged():
     assert source_span_relation(left, right) is None
 
 
-def test_evidence_without_ranges_uses_the_identical_text_rule():
+def test_evidence_without_ranges_uses_the_identical_text_rule() -> None:
     """要素の ID の無い分割（文字数での分割など）の根拠は、本文が同じものだけをまとめる今の規則で判定する。"""
     fixed_a = _record("doc-1:fixed-1", None, _text(0, 1, 2))
     fixed_b = _record("doc-1:fixed-2", None, _text(1, 2))
@@ -131,7 +131,7 @@ def test_evidence_without_ranges_uses_the_identical_text_rule():
     assert next(s for s in spans if s["source_id"] == "doc-1:fixed-1")["source_aliases"] == ["doc-1:fixed-1", "doc-1:fixed-3"]
 
 
-def test_element_ids_fall_back_to_source_record_refs():
+def test_element_ids_fall_back_to_source_record_refs() -> None:
     """親子分割の親は、子の source_record_refs の record_id を要素の ID として使う。"""
     record = _record("doc-1:p", None, "本文", refs=[{"record_id": "docling-p3-1"}, {"record_id": "docling-p3-2"}])
 
@@ -139,7 +139,7 @@ def test_element_ids_fall_back_to_source_record_refs():
     assert record_element_ids(_record("doc-1:q", "docling-p3-1, docling-p3-2", "本文")) == frozenset({"docling-p3-1", "docling-p3-2"})
 
 
-def test_another_recipe_of_the_same_passage_is_not_new_evidence():
+def test_another_recipe_of_the_same_passage_is_not_new_evidence() -> None:
     """CRAG の再検索で、取得済みの箇所の別レシピの根拠が出ても新しい根拠と数えない。"""
     seen = [_record("doc-1:parent-a", _ids(0, 1, 2, 3, 4), _text(0, 1, 2, 3, 4))]
     same_passage = _record("doc-1:structure-b", _ids(1, 2), _text(1, 2))

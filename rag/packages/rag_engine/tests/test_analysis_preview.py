@@ -56,12 +56,12 @@ class PreviewPdfTests(unittest.TestCase):
             self.assertTrue(Path(run.viewer_data_path).exists())
             self.assertEqual(Path(run.jsonl_path).read_text(encoding="utf-8"), "")
 
-    def test_run_id_reuses_precomputed_digest_without_reading_the_file(self):
+    def test_run_id_reuses_precomputed_digest_without_reading_the_file(self) -> None:
         run_id = create_run_id(Path("not-read.pdf"), "1", ["docling"], source_sha256="0" * 64)
 
         self.assertRegex(run_id, r"^[0-9a-f]{16}$")
 
-    def test_preview_warns_about_unparsed_image_frames(self):
+    def test_preview_warns_about_unparsed_image_frames(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             image_path = temp_path / "scan.tiff"

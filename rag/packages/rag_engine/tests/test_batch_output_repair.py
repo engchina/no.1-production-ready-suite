@@ -109,7 +109,7 @@ def test_invalid_outputs_stop_at_the_shared_retry_limit_and_restore_context(monk
     assert structured_output_prompt("ordinary") == "ordinary"
 
 
-def test_safe_errors_do_not_expose_input_message_context_or_unknown_keys():
+def test_safe_errors_do_not_expose_input_message_context_or_unknown_keys() -> None:
     schema = _reading_model([span(0, "非公開の合成本文")])
     secret = "PRIVATE_SYNTHETIC_VALUE"
     with pytest.raises(ValidationError) as caught:
@@ -121,7 +121,7 @@ def test_safe_errors_do_not_expose_input_message_context_or_unknown_keys():
     assert all(set(row) <= {"loc", "type", "protocol_code", "range_mismatch"} for row in detail["validation_errors"])
 
 
-def test_unknown_validator_context_is_not_serialized():
+def test_unknown_validator_context_is_not_serialized() -> None:
     secret = "PRIVATE_SYNTHETIC_CONTEXT"
     schema = _reading_model([span(0, "合成の本文")])
     error = ValidationError.from_exception_data(
@@ -179,7 +179,7 @@ def _rejected(model, payload):
     return caught.value
 
 
-def test_the_reserved_feedback_is_not_shorter_than_any_real_repair():
+def test_the_reserved_feedback_is_not_shorter_than_any_real_repair() -> None:
     """#4229: 組を分けるときに確保する指摘の上限は、実際の不合格の指摘のどの形より短くならない。"""
     values = [span(index, "合成の条件。" * 20) for index in range(5)]
     model = _reading_model(values)
@@ -239,7 +239,7 @@ def findings_of(*rows: tuple[str, str]) -> dict:
     return {"findings": [{"start_line": start, "end_line": end, "answer": "合成の回答"} for start, end in rows]}
 
 
-def test_legacy_valid_ranges_pass_the_check():
+def test_legacy_valid_ranges_pass_the_check() -> None:
     assert all(
         range_error_reason(start, end, {"B1": 3, "B2": 1}) is None
         for start, end in [
@@ -250,7 +250,7 @@ def test_legacy_valid_ranges_pass_the_check():
     )
 
 
-def test_broken_json_is_classified_as_invalid_json():
+def test_broken_json_is_classified_as_invalid_json() -> None:
     model = reading_model()
     with pytest.raises(ValidationError) as raised:
         model.model_validate_json('{"findings": ')
@@ -347,7 +347,7 @@ def test_when_every_range_is_rejected_and_the_inputs_do_not_fit_the_failure_is_t
     assert batch_failure_summary(failed[-1], raised.value)["category"] == "batch_unit_invalid"
 
 
-def test_a_failure_without_validation_detail_still_has_a_class():
+def test_a_failure_without_validation_detail_still_has_a_class() -> None:
     receipt = {"index": 2, "input_count": 3, "input_chars": 90, "status": "failed"}
     summary = batch_failure_summary(receipt, RuntimeError("合成"))
     assert summary == {

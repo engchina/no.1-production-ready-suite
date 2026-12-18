@@ -10,18 +10,18 @@ from rag_engine.parsing.rendering import prepare_source_for_analysis, source_fil
 
 
 class SourceRenderingTests(unittest.TestCase):
-    def test_source_file_kind_accepts_pdf_and_images(self):
+    def test_source_file_kind_accepts_pdf_and_images(self) -> None:
         self.assertEqual(source_file_kind("sample.PDF"), "pdf")
         self.assertEqual(source_file_kind("scan.JPG"), "image")
         self.assertEqual(source_file_kind("scan.jfif"), "image")
         self.assertEqual(source_file_kind("diagram.gif"), "image")
         self.assertEqual(source_file_kind("page.webp"), "image")
 
-    def test_source_file_kind_rejects_unsupported_extension(self):
+    def test_source_file_kind_rejects_unsupported_extension(self) -> None:
         with self.assertRaises(ValueError):
             source_file_kind("notes.txt")
 
-    def test_prepare_source_for_analysis_converts_image_to_single_page(self):
+    def test_prepare_source_for_analysis_converts_image_to_single_page(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             source_path = tmp_path / "scan.png"
@@ -40,7 +40,7 @@ class SourceRenderingTests(unittest.TestCase):
                 self.assertEqual(image.mode, "RGB")
                 self.assertEqual(image.size, (80, 40))
 
-    def test_multi_frame_image_reports_unparsed_frames(self):
+    def test_multi_frame_image_reports_unparsed_frames(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             multi = Path(temp_dir) / "scan.tiff"
             frames = [Image.new("RGB", (20, 20), color) for color in ("white", "black", "red")]
@@ -55,7 +55,7 @@ class SourceRenderingTests(unittest.TestCase):
             self.assertEqual(source_frame_warnings(single), [])
             self.assertEqual(source_frame_warnings(Path(temp_dir) / "missing.pdf"), [])
 
-    def test_prepare_source_for_analysis_rejects_image_page_other_than_one(self):
+    def test_prepare_source_for_analysis_rejects_image_page_other_than_one(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             source_path = tmp_path / "scan.png"

@@ -50,28 +50,28 @@ def _logical_pages(footers: dict[int, str], config: ChunkingConfig | None = None
     return {page: item["logical_page"] for page, item in metadata.items() if "logical_page" in item}
 
 
-def test_outlier_page_number_is_not_used():
+def test_outlier_page_number_is_not_used() -> None:
     # 3 頁目だけ並びから外れた数（図の番号など）。並びに乗る頁だけを論理頁にする。
     assert _logical_pages({1: "1", 2: "2", 3: "37", 4: "4", 5: "5"}) == {1: 1, 2: 2, 4: 4, 5: 5}
 
 
-def test_short_run_inside_a_longer_run_is_not_used():
+def test_short_run_inside_a_longer_run_is_not_used() -> None:
     # 4・5 頁目は 2 頁続けて差が一定だが、長い並びの途中にあるので外れた数として使わない。
     footers = {page: str(page + 10) for page in range(1, 9)}
     footers.update({4: "40", 5: "41"})
     assert _logical_pages(footers) == {1: 11, 2: 12, 3: 13, 6: 16, 7: 17, 8: 18}
 
 
-def test_offset_is_kept_and_pages_without_footer_do_not_break_the_run():
+def test_offset_is_kept_and_pages_without_footer_do_not_break_the_run() -> None:
     assert _logical_pages({2: "- 12 -", 3: "13", 5: "15 頁"}, pages=5) == {2: 12, 3: 13, 5: 15}
 
 
-def test_roman_front_matter_and_arabic_body_are_separate_runs():
+def test_roman_front_matter_and_arabic_body_are_separate_runs() -> None:
     footers = {1: "i", 2: "ii", 3: "III", 4: "1", 5: "2", 6: "3"}
     assert _logical_pages(footers) == {1: "i", 2: "ii", 3: "III", 4: 1, 5: 2, 6: 3}
 
 
-def test_kanji_and_full_width_page_numbers_are_read():
+def test_kanji_and_full_width_page_numbers_are_read() -> None:
     assert _logical_pages({1: "－ 一 －", 2: "二頁", 3: "三", 4: "Ⅳ"}) == {1: 1, 2: 2, 3: 3}
     assert read_page_number("Ⅳ", 4).system == ROMAN
     assert read_page_number("十二", 1).value == 12
@@ -81,15 +81,15 @@ def test_kanji_and_full_width_page_numbers_are_read():
     assert read_page_number("〇", 1) is None
 
 
-def test_single_page_document_uses_its_page_number():
+def test_single_page_document_uses_its_page_number() -> None:
     assert _logical_pages({1: "31"}) == {1: 31}
 
 
-def test_lone_page_number_in_a_longer_document_is_not_used():
+def test_lone_page_number_in_a_longer_document_is_not_used() -> None:
     assert _logical_pages({3: "7"}, pages=5) == {}
 
 
-def test_min_run_pages_and_offset_tolerance_come_from_the_config():
+def test_min_run_pages_and_offset_tolerance_come_from_the_config() -> None:
     # 3 頁目に番号の無い挿入頁があり、差が 1 ずれる。
     footers = {1: "1", 2: "2", 4: "3", 5: "4"}
     strict = ChunkingConfig(page_number_min_run_pages=3).validate()
@@ -99,7 +99,7 @@ def test_min_run_pages_and_offset_tolerance_come_from_the_config():
     assert _logical_pages(footers) == {1: 1, 2: 2, 4: 3, 5: 4}
 
 
-def test_number_systems_come_from_the_language_pack():
+def test_number_systems_come_from_the_language_pack() -> None:
     footers = {1: "壱", 2: "弐", 3: "参"}
     assert _logical_pages(footers) == {}
     custom = resolve(builtin_pack(), {"numbers": {"kanji_digits": ["壱=1", "弐=2", "参=3"], "roman_digits": []}})
@@ -108,7 +108,7 @@ def test_number_systems_come_from_the_language_pack():
         assert _logical_pages({1: "i", 2: "ii", 3: "iii"}) == {}
 
 
-def test_boilerplate_key_masks_roman_and_kanji_page_numbers():
+def test_boilerplate_key_masks_roman_and_kanji_page_numbers() -> None:
     assert _boilerplate_text_key("Guide ii") == _boilerplate_text_key("Guide iv")
     assert _boilerplate_text_key("操作の手引き 三頁") == _boilerplate_text_key("操作の手引き 十二頁")
     assert _boilerplate_text_key("- 三 -") == _boilerplate_text_key("12") == "#"
@@ -117,7 +117,7 @@ def test_boilerplate_key_masks_roman_and_kanji_page_numbers():
     assert _boilerplate_text_key("Civil guide") != _boilerplate_text_key("Vivid guide")
 
 
-def test_logical_page_labels_reach_chunk_metadata_and_search_text():
+def test_logical_page_labels_reach_chunk_metadata_and_search_text() -> None:
     records = []
     for page, label in enumerate(("i", "ii", "1", "2"), start=1):
         records.extend([_body(page), _footer(page, label)])

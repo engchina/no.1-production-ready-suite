@@ -21,7 +21,7 @@ def description():
     }
 
 
-def test_projection_keeps_index_bytes_and_literal_visible_text():
+def test_projection_keeps_index_bytes_and_literal_visible_text() -> None:
     payload = description()
     project = pictures.vision_text_projection(payload)
     assert project.index_text == pictures.vision_description_text(payload)
@@ -85,7 +85,7 @@ def chunks_for(records):
     )
 
 
-def test_child_parent_answer_units_cannot_select_search_only_fields():
+def test_child_parent_answer_units_cannot_select_search_only_fields() -> None:
     from rag_engine.generation.answer_records import _chunk_answer_record
     from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot
     from rag_engine.generation.grounded import citation_units
@@ -116,7 +116,7 @@ def test_child_parent_answer_units_cannot_select_search_only_fields():
         assert chunk.metadata["answer_text_projection"]["body_sha256"]
 
 
-def test_native_text_named_search_words_remains_in_original_body():
+def test_native_text_named_search_words_remains_in_original_body() -> None:
     from rag_engine.generation.answer_records import _chunk_answer_record
 
     text = "「検索語」と「言い換え」は画面の項目です。"
@@ -127,7 +127,7 @@ def test_native_text_named_search_words_remains_in_original_body():
             assert _chunk_answer_record(chunk).text == chunk.text
 
 
-def test_table_supplement_and_contained_picture_keep_index_only_text_outside_body():
+def test_table_supplement_and_contained_picture_keep_index_only_text_outside_body() -> None:
     from rag_engine.chunking.records import _record_text_for_chunk
     from rag_engine.chunking.tables import _table_record_with_metadata
 
@@ -147,7 +147,7 @@ def test_table_supplement_and_contained_picture_keep_index_only_text_outside_bod
     assert "索引専用甲" in _record_text_for_chunk(table, for_retrieval=True)
 
 
-def test_body_marker_is_bound_to_exact_body_and_survives_metadata_roundtrip():
+def test_body_marker_is_bound_to_exact_body_and_survives_metadata_roundtrip() -> None:
     import json
 
     from rag_parser_core.vision_text import has_answer_text_projection, text_sha256
@@ -194,7 +194,7 @@ def test_index_only_vision_response_does_not_become_answer_body(tmp_path):
     assert not _record_text_for_chunk(image.to_dict(), for_retrieval=True)
 
 
-def test_exact_old_raw_can_be_reprojected_without_mutating_saved_artifact():
+def test_exact_old_raw_can_be_reprojected_without_mutating_saved_artifact() -> None:
     import copy
 
     payload = description()
@@ -262,7 +262,7 @@ def test_present_invalid_chunk_projection_never_falls_back_to_index_text(bad_mar
         _chunk_answer_record(child)
 
 
-def test_mixed_valid_and_unrecorded_visuals_do_not_certify_whole_parent():
+def test_mixed_valid_and_unrecorded_visuals_do_not_certify_whole_parent() -> None:
     project = pictures.vision_text_projection(description())
     valid = record(
         "Picture",
@@ -285,7 +285,7 @@ def test_present_invalid_record_projection_stops_before_creating_citable_body(va
         chunks_for([invalid])
 
 
-def test_native_record_does_not_gain_generated_origin_from_arbitrary_raw_projection():
+def test_native_record_does_not_gain_generated_origin_from_arbitrary_raw_projection() -> None:
     from rag_parser_core.vision_text import VisionTextProjection
 
     from rag_engine.chunking.records import _record_text_for_chunk, _vision_projection_status
@@ -358,7 +358,7 @@ def test_crop_step_keeps_projection_of_a_saved_vision_description(tmp_path):
     assert _vision_projection_status(picture.to_dict()) == "verified"
 
 
-def test_invalid_projection_error_is_safe_for_the_job_message():
+def test_invalid_projection_error_is_safe_for_the_job_message() -> None:
     """不正な投影の失敗は、汎用の「取込処理に失敗しました。」ではなく、直し方を示す文で返す。"""
     from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY, VisionTextProjection
 
@@ -443,7 +443,7 @@ def test_failed_picture_answer_record_is_not_treated_as_old_format(tmp_path):
     assert _answer_record(picture.to_dict(), {"docling": "Docling"}) is None
 
 
-def test_projection_left_by_the_old_failure_is_read_as_no_vlm_text():
+def test_projection_left_by_the_old_failure_is_read_as_no_vlm_text() -> None:
     """修正前の失敗が残した回答本文の空の投影も、失敗の記録があれば「VLM の本文なし」として再分割できる。"""
     from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY, VisionTextProjection
 
@@ -483,7 +483,7 @@ def test_projection_without_a_matching_failure_stays_invalid(raw):
         _vision_projection_status(invalid)
 
 
-def test_failed_table_supplement_keeps_verified_contained_pictures():
+def test_failed_table_supplement_keeps_verified_contained_pictures() -> None:
     """表の補足の VLM が失敗しても、表内画像の検証済みの投影はそのまま使い、混在として止めない。"""
     from rag_engine.chunking.records import _vision_projection_status
 
@@ -526,7 +526,7 @@ def test_contained_picture_projection_matches_normalized_table_text(answer):
     assert "一段落目。" in body and "二段落目。" in body
 
 
-def test_contained_picture_projection_with_other_content_stays_invalid():
+def test_contained_picture_projection_with_other_content_stays_invalid() -> None:
     """整形の違いを超えて内容が違う投影は、これまでどおり不正として止める（#4710）。"""
     from rag_parser_core.vision_text import VisionTextProjection
 

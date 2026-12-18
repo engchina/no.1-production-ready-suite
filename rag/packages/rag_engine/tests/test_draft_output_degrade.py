@@ -67,7 +67,7 @@ def _oversized_items_error() -> ValidationError:
     return raised.value
 
 
-def test_64_identical_plans_are_collapsed_and_recorded_without_changing_the_schema():
+def test_64_identical_plans_are_collapsed_and_recorded_without_changing_the_schema() -> None:
     wire = generation_draft_wire_model()
     parsed = wire.model_validate_json(_wire_json(request_coverage=[_plan("E1")] * PLAN_LIMIT))
 
@@ -80,7 +80,7 @@ def test_64_identical_plans_are_collapsed_and_recorded_without_changing_the_sche
     assert wire.model_json_schema()["properties"]["request_coverage"]["maxItems"] == PLAN_LIMIT
 
 
-def test_distinct_entries_are_kept_and_a_distinct_overflow_still_fails():
+def test_distinct_entries_are_kept_and_a_distinct_overflow_still_fails() -> None:
     wire = generation_draft_wire_model()
     # 内容の違う entry は寄せない（順序も保つ）。
     other = {**_plan("E1"), "evidence_scope": []}
@@ -94,7 +94,7 @@ def test_distinct_entries_are_kept_and_a_distinct_overflow_still_fails():
     assert "items" in str(_oversized_items_error())
 
 
-def test_identical_items_are_collapsed_and_applications_follow_the_kept_item():
+def test_identical_items_are_collapsed_and_applications_follow_the_kept_item() -> None:
     first, second, third = (_wire_item(text, start) for start, text in enumerate(("手順 A", "手順 B", "手順 C"), 1))
     application = {"premises": [], "reasoning": "合成の当てはめ", "result": "合成の結果"}
     parsed = GroundedDraft.model_validate(
@@ -110,7 +110,7 @@ def test_identical_items_are_collapsed_and_applications_follow_the_kept_item():
     assert parsed._collapsed_duplicates == {"items": 1}
 
 
-def test_duplicated_plan_answer_keeps_one_plan_and_records_the_collapse():
+def test_duplicated_plan_answer_keeps_one_plan_and_records_the_collapse() -> None:
     ctx, eid = _context()
     duplicated = {**draft(item(eid, GOOD, GOOD, request_id="Q1")), "request_coverage": [_plan(eid)] * PLAN_LIMIT}
     model = FakeModel([duplicated], [audit((0, "supported", "matched", ""))])
@@ -147,7 +147,7 @@ def test_implementation_errors_are_not_reported_as_an_answer(monkeypatch, error)
         run(FakeModel([draft()], [audit()]), ctx)
 
 
-def test_validation_failure_detail_names_the_failed_model_without_contents():
+def test_validation_failure_detail_names_the_failed_model_without_contents() -> None:
     """#4091: 型の名前と検査の種類で、モデルの出力の不合格か実装の不具合かを切り分けられる。本文は残さない。"""
     secret = "合成の根拠の本文"
     with pytest.raises(ValidationError) as raised:
@@ -196,7 +196,7 @@ def test_compound_question_with_long_evidence_is_answered_without_a_generation_f
     assert answer in result.answer_text
 
 
-def test_generation_failure_keeps_the_validator_message_but_not_the_model_output():
+def test_generation_failure_keeps_the_validator_message_but_not_the_model_output() -> None:
     """どの検証に通らなかったかを診断に残す。モデルの出力の文は残さない（#5693）。"""
     from rag_engine.generation.full_answer_wire import full_answer_model
     from tests.test_full_answer_wire import catalog

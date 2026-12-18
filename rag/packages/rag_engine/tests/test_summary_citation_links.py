@@ -15,7 +15,7 @@ def _case(indexes=None):
     return ctx, value
 
 
-def test_collapsed_identical_items_reindex_summary_links():
+def test_collapsed_identical_items_reindex_summary_links() -> None:
     _, value = _case([1, 2])
     value["items"] *= 3
     model = GroundedDraft.model_validate(value)

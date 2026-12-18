@@ -95,17 +95,17 @@ class _FakeDocument:
 
 
 class PdfiumRenderingTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         _FakeDocument.instances.clear()
         self.pdfium = SimpleNamespace(PdfDocument=_FakeDocument)
 
-    def test_get_pdf_page_count_closes_document(self):
+    def test_get_pdf_page_count_closes_document(self) -> None:
         with patch("rag_engine.parsing.rendering._import_pdfium", return_value=self.pdfium):
             self.assertEqual(get_pdf_page_count("sample.pdf"), 2)
 
         self.assertTrue(_FakeDocument.instances[0].closed)
 
-    def test_render_pdf_pages_uses_pdfium_dimensions_and_closes_resources(self):
+    def test_render_pdf_pages_uses_pdfium_dimensions_and_closes_resources(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with patch("rag_engine.parsing.rendering._import_pdfium", return_value=self.pdfium):
                 pages = render_pdf_pages("sample.pdf", [1], tmp, dpi=144)
@@ -120,11 +120,7 @@ class PdfiumRenderingTests(unittest.TestCase):
         self.assertTrue(page.closed)
         self.assertTrue(document.closed)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-    def test_pdf_text_lines_in_bbox_closes_page_and_textpage(self):
+    def test_pdf_text_lines_in_bbox_closes_page_and_textpage(self) -> None:
         # render_pdf_pages と同じく page / textpage を明示的に閉じる (#791)。
         with patch("rag_engine.parsing.rendering._import_pdfium", return_value=self.pdfium):
             lines = pdf_text_lines_in_bbox("source.pdf", 2, {"l": 1, "t": 40, "r": 90, "b": 10, "coord_origin": "TOPLEFT"})
@@ -136,10 +132,14 @@ if __name__ == "__main__":
         self.assertTrue(page.closed)
         self.assertTrue(document.closed)
 
-    def test_pdf_text_lines_in_bbox_closes_resources_on_error(self):
+    def test_pdf_text_lines_in_bbox_closes_resources_on_error(self) -> None:
         with patch("rag_engine.parsing.rendering._import_pdfium", return_value=self.pdfium), self.assertRaises(KeyError):
             pdf_text_lines_in_bbox("source.pdf", 1, {"l": 1, "t": 40})  # r / b が無い
 
         page = _FakeDocument.instances[-1].pages[0]
         self.assertTrue(page.closed)
         self.assertTrue(_FakeDocument.instances[-1].closed)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -109,7 +109,7 @@ class _Base(unittest.TestCase):
 
 
 class SharedBudgetTest(_Base):
-    def test_inner_and_outer_retries_share_one_budget(self):
+    def test_inner_and_outer_retries_share_one_budget(self) -> None:
         """失敗 event・不正出力・無音が混ざっても、送信は合計 6 回で止まる。"""
         failures = [
             _script(1, 200.0, final=FAILED_EVENT),
@@ -122,19 +122,19 @@ class SharedBudgetTest(_Base):
         self.assertEqual(len(client.streams), 6)
         self.assertEqual(sum(self.waits()), 15.5)
 
-    def test_replacement_character_is_counted(self):
+    def test_replacement_character_is_counted(self) -> None:
         """U+FFFD の検査とやり直しは残し、同じ枠で数える。"""
         client = _Client(self.clock, [_script(1, 200.0, final=_completed_event(REPLACEMENT)) for _ in range(7)])
         with self.assertRaises(oci.InvalidStructuredOutput):
             self.call(client, self.stream_settings)
         self.assertEqual(len(client.streams), 6)
 
-    def test_replacement_character_recovers_within_budget(self):
+    def test_replacement_character_recovers_within_budget(self) -> None:
         client = _Client(self.clock, [_script(1, 200.0, final=_completed_event(REPLACEMENT)), _script(1, 200.0)])
         self.assertEqual(self.call(client, self.stream_settings).text, "ok")
         self.assertEqual(len(client.streams), 2)
 
-    def test_output_limit_stops_after_transport_retry(self):
+    def test_output_limit_stops_after_transport_retry(self) -> None:
         """通信の再試行は残し、その後の出力上限では追加要求を送らない。"""
         client = _Client(
             self.clock,
@@ -149,7 +149,7 @@ class SharedBudgetTest(_Base):
             self.call(client, self.stream_settings)
         self.assertEqual(len(client.streams), 2)
 
-    def test_transport_errors_are_counted(self):
+    def test_transport_errors_are_counted(self) -> None:
         client = _ParseClient([TimeoutError("a")] * 6 + [VALID])
         with self.assertRaises(TimeoutError):
             self.call(client, self.plain_settings)
@@ -185,54 +185,54 @@ class FinalAttemptContextTest(_Base):
         with mock.patch.object(oci, "_openai_client_for_provider", return_value=client), bind_deadline(Deadline(600)):
             return oci._parse_with_retry(call, "synthetic", self.settings) if outer else call()
 
-    def test_the_last_send_within_the_budget_is_the_final_attempt(self):
+    def test_the_last_send_within_the_budget_is_the_final_attempt(self) -> None:
         result = self.parse(_ParseClient([VALID, VALID]))
         self.assertEqual(result.text, "ok")
         self.assertEqual(FINAL_ATTEMPTS, [False, True])
 
-    def test_a_transport_retry_that_used_the_budget_makes_the_next_send_final(self):
+    def test_a_transport_retry_that_used_the_budget_makes_the_next_send_final(self) -> None:
         self.parse(_ParseClient([TimeoutError("a"), VALID]))
         self.assertEqual(FINAL_ATTEMPTS, [True])
 
-    def test_a_call_without_the_shared_retry_is_the_final_attempt(self):
+    def test_a_call_without_the_shared_retry_is_the_final_attempt(self) -> None:
         self.parse(_ParseClient([VALID]), outer=False)
         self.assertEqual(FINAL_ATTEMPTS, [True])
 
 
 class RetryWaitTest(_Base):
-    def test_transport_retries_use_exponential_full_jitter(self):
+    def test_transport_retries_use_exponential_full_jitter(self) -> None:
         client = _ParseClient([TimeoutError("a"), ConnectionError("b"), VALID])
         self.assertEqual(self.call(client, self.plain_settings).text, "ok")
         self.assertEqual(sum(self.waits()), 1.5)
         self.assertEqual(client.calls, 3)
 
-    def test_retry_after_is_honoured(self):
+    def test_retry_after_is_honoured(self) -> None:
         client = _ParseClient([_Http429("7"), VALID])
         self.assertEqual(self.call(client, self.plain_settings).text, "ok")
         self.assertEqual(sum(self.waits()), 7.5)
 
-    def test_retry_after_is_not_shortened(self):
+    def test_retry_after_is_not_shortened(self) -> None:
         client = _ParseClient([_Http429("100"), VALID])
         self.assertEqual(self.call(client, self.plain_settings).text, "ok")
         self.assertEqual(sum(self.waits()), 100.5)
 
-    def test_short_retry_after_does_not_shorten_the_backoff(self):
+    def test_short_retry_after_does_not_shorten_the_backoff(self) -> None:
         client = _ParseClient([_Http429("0"), VALID])
         self.assertEqual(self.call(client, self.plain_settings).text, "ok")
         self.assertEqual(sum(self.waits()), 0.5)
 
-    def test_stalled_stream_waits_before_the_resend(self):
+    def test_stalled_stream_waits_before_the_resend(self) -> None:
         client = _Client(self.clock, [_script(1, 200.0, raise_at=0), _script(1, 200.0)])
         self.assertEqual(self.call(client, self.stream_settings).text, "ok")
         self.assertEqual(sum(self.waits()), 0.5)
 
-    def test_invalid_output_also_uses_jitter(self):
+    def test_invalid_output_also_uses_jitter(self) -> None:
         """モデルの出力の不合格も他の再試行と同じ jitter の待ちにする。"""
         client = _Client(self.clock, [_script(1, 200.0, final=_completed_event(INVALID)), _script(1, 200.0)])
         self.assertEqual(self.call(client, self.stream_settings).text, "ok")
         self.assertEqual(sum(self.waits()), 0.5)
 
-    def test_cancel_during_the_wait_stops_the_call(self):
+    def test_cancel_during_the_wait_stops_the_call(self) -> None:
         """待っている間に取り消されたら、残りを待たず、次の送信もしない。"""
         deadline = Deadline(600)
         self.sleep.side_effect = lambda _seconds: deadline.cancel()
@@ -242,7 +242,7 @@ class RetryWaitTest(_Base):
         self.assertEqual(client.calls, 1)
         self.assertEqual(self.sleep.call_count, 1)
 
-    def test_wait_longer_than_the_deadline_is_not_taken(self):
+    def test_wait_longer_than_the_deadline_is_not_taken(self) -> None:
         client = _ParseClient([_Http429("30"), VALID])
         with self.assertRaises(DeadlineExceeded):
             self.call(client, self.plain_settings, deadline=Deadline(5))
@@ -251,13 +251,13 @@ class RetryWaitTest(_Base):
 
 
 class SilenceOnlyStallTest(_Base):
-    def test_slow_output_is_not_cut(self):
+    def test_slow_output_is_not_cut(self) -> None:
         """出力が流れている間は、遅くても打ち切らない（速さの判定は無い）。"""
         client = _Client(self.clock, [_script(3000, 20.0)])
         self.assertEqual(self.call(client, self.stream_settings).text, "ok")
         self.assertEqual(len(client.streams), 1)
 
-    def test_default_silence_limit_is_applied_to_every_send(self):
+    def test_default_silence_limit_is_applied_to_every_send(self) -> None:
         """無音の既定は 120 秒。基準の学習は無く最初の呼び出しから効き、最後の送信でも無音は止まった扱いにする。"""
         client = _Client(self.clock, [_script(1, 200.0, raise_at=0) for _ in range(6)])
         with self.assertRaises(oci.LlmStreamStalled) as raised:

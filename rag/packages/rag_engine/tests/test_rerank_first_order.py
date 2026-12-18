@@ -27,7 +27,7 @@ def _bundle(children, parents, *, top_k=20):
     )
 
 
-def test_rerank_score_helpers_read_the_ranking_and_the_original_question_scores():
+def test_rerank_score_helpers_read_the_ranking_and_the_original_question_scores() -> None:
     scored = child("c", 1, "本文", "a.pdf", "p", 0.8, question_score=0.6)
     plain = child("d", 2, "本文", "a.pdf", "p")
     assert (rerank_score(scored), question_rerank_score(scored)) == (0.8, 0.6)
@@ -37,7 +37,7 @@ def test_rerank_score_helpers_read_the_ranking_and_the_original_question_scores(
     assert sorted([None, 0.2, 0.9], key=rerank_first_key) == [0.9, 0.2, None]
 
 
-def test_rerank_metadata_keeps_the_original_question_score():
+def test_rerank_metadata_keeps_the_original_question_score() -> None:
     records = [child("a", 1, "A", "a.pdf", "pa"), child("b", 2, "B", "b.pdf", "pb")]
     ranks = [RerankTextRank(1, 0.9, question_relevance_score=0.3), RerankTextRank(0, 0.5)]
     ranked = _records_by_rerank_ranks(records, ranks, SimpleNamespace(rerank_min_relevance_score=0.0))
@@ -47,7 +47,7 @@ def test_rerank_metadata_keeps_the_original_question_score():
     ]
 
 
-def test_every_anchor_within_top_k_reaches_the_context_beyond_twelve_parents():
+def test_every_anchor_within_top_k_reaches_the_context_beyond_twelve_parents() -> None:
     """起点 20 件が 12 を超える親に分かれても、起点の親はすべて文脈に入り、起点の rerank の順に並ぶ（#5816）。
 
     以前は親の枠（12 件）で切り、rerank 13 位以下の起点の親は文脈から外れていた。数は ``top_k`` だけで決め、
@@ -71,7 +71,7 @@ def test_every_anchor_within_top_k_reaches_the_context_beyond_twelve_parents():
     assert [r.id for r in _bundle(children, parents, top_k=14).records] == [f"p{i}" for i in range(14)]
 
 
-def test_parents_follow_the_best_anchor_in_the_rerank_order():
+def test_parents_follow_the_best_anchor_in_the_rerank_order() -> None:
     """親の並びは起点の最上位の順位（rerank の後の並び）。起点の数・前後の chunk の数は同点の順だけ。
 
     rerank の工程の明示の配置（位置を保つ候補など）は rerank の後の並びのまま。rerank が動かなかったときは
@@ -95,7 +95,7 @@ def _context(records, children):
     return a.AnswerContext(records=list(records), text="", ranked_candidates=tuple(children))
 
 
-def test_crag_merge_cuts_by_rerank_score_not_by_lexical_overlap():
+def test_crag_merge_cuts_by_rerank_score_not_by_lexical_overlap() -> None:
     """CRAG の併合の満杯時の切りは rerank の点数の順。語の一致の点数は同点の順だけ。"""
     question = "登録の手順"
     previous = [replace(parent(f"p{i}", i, "登録の手順 登録の手順" if i else "別の説明", "a.pdf"), metadata={}) for i in range(2)]

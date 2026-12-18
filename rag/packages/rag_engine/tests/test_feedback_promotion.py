@@ -14,14 +14,14 @@ from rag_engine.knowledge.feedback_promotion import (
 
 
 class FeedbackPromotionTests(unittest.TestCase):
-    def test_feedback_to_retrieval_eval_case_requires_review_approval(self):
+    def test_feedback_to_retrieval_eval_case_requires_review_approval(self) -> None:
         pending = _feedback_record(status="review_pending", decision="approved")
 
         self.assertFalse(is_feedback_review_approved(pending))
         with self.assertRaises(ValueError):
             feedback_to_retrieval_eval_case(pending)
 
-    def test_inactive_lifecycle_statuses_cannot_be_promoted_by_stale_decision(self):
+    def test_inactive_lifecycle_statuses_cannot_be_promoted_by_stale_decision(self) -> None:
         for status in ("draft", "deprecated", "superseded"):
             with self.subTest(status=status):
                 record = _feedback_record(status=status, decision="approved")
@@ -30,7 +30,7 @@ class FeedbackPromotionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     feedback_to_retrieval_eval_case(record)
 
-    def test_feedback_to_retrieval_eval_case_preserves_source_metadata(self):
+    def test_feedback_to_retrieval_eval_case_preserves_source_metadata(self) -> None:
         record = _feedback_record(status="approved", decision="approved")
 
         case = feedback_to_retrieval_eval_case(record)
@@ -44,7 +44,7 @@ class FeedbackPromotionTests(unittest.TestCase):
         self.assertEqual(case["source_feedback"]["feedback_id"], "fb-1")
         self.assertEqual(case["source_feedback"]["answer_id"], "answer-1")
 
-    def test_reviewed_feedback_records_and_append_eval_cases_dedupe(self):
+    def test_reviewed_feedback_records_and_append_eval_cases_dedupe(self) -> None:
         records = [
             _feedback_record(feedback_id="fb-1", status="approved"),
             _feedback_record(feedback_id="fb-2", status="review_pending"),

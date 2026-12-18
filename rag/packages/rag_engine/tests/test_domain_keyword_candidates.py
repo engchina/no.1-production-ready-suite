@@ -32,7 +32,7 @@ from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizerConfig
 
 
 class DomainKeywordCandidateTests(unittest.TestCase):
-    def test_suggest_candidates_filters_existing_and_noise(self):
+    def test_suggest_candidates_filters_existing_and_noise(self) -> None:
         chunks = [
             _source("chunk-1", "契約区分 出庫伝票 ORA-01555 2026-01-01 する"),
             _source("chunk-2", "契約区分 の エラー ORA-01555 を確認"),
@@ -51,7 +51,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         self.assertNotIn("出庫伝票", keywords)
         self.assertFalse(any(keyword.startswith("2026") for keyword in keywords))
 
-    def test_candidates_keep_surface_nouns_codes_and_exclude_predicates_and_layout_fragments(self):
+    def test_candidates_keep_surface_nouns_codes_and_exclude_predicates_and_layout_fragments(self) -> None:
         text = (
             "設定識別番号を変える。画面接続情報を確かめる。合成マスタをまとめて表示する。"
             "サンプルを開く。サンプ\nルを閉じる。e-2045 と e_2045 を受ける。"
@@ -65,7 +65,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         self.assertIn("サンプル", keywords)
         self.assertFalse(keywords & {"変える", "変え", "確かめる", "確かめ", "受ける", "受け", "纏める", "マスター", "サンプ"})
 
-    def test_candidates_exclude_search_text_context_labels(self):
+    def test_candidates_exclude_search_text_context_labels(self) -> None:
         """検索文の文脈行は全 chunk 共通の定型なので、そのラベル語を候補にしない (#1035)。"""
         search_text = (
             "Source file: manual.pdf\n"
@@ -90,7 +90,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
             & {"source", "sourc", "file", "classification", "classif", "section", "path", "parent", "summary", "summari", "child", "text"}
         )
 
-    def test_ranking_prefers_document_specific_terms_over_corpus_wide_terms(self):
+    def test_ranking_prefers_document_specific_terms_over_corpus_wide_terms(self) -> None:
         """全文書へ出る語より、一部文書に偏る用語を上位にする (#1035)。"""
         sources = [
             DomainKeywordSourceText(chunk_id=f"{document}-{index}", document_id=document, text=text)
@@ -113,7 +113,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         self.assertIn("システム", keywords)
         self.assertLess(keywords.index("棚卸管理番号"), keywords.index("システム"))
 
-    def test_latest_chunk_runs_can_feed_candidate_generation(self):
+    def test_latest_chunk_runs_can_feed_candidate_generation(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             result = _chunk_run(
@@ -136,7 +136,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         self.assertEqual(chunk_run_count, 1)
         self.assertIn("契約区分", format_domain_keyword_candidates_text(candidates))
 
-    def test_adb_source_query_reads_latest_active_child_search_text(self):
+    def test_adb_source_query_reads_latest_active_child_search_text(self) -> None:
         connection = _Connection(
             result_sets=[
                 [(1, 1)],
@@ -165,7 +165,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         self.assertEqual(connection.cursor_obj.binds["chunk_metadata_schema_version"], 4)
         self.assertEqual(connection.cursor_obj.binds["source_engine_id_0"], "docling")
 
-    def test_candidate_generation_surfaces_tokenizer_errors(self):
+    def test_candidate_generation_surfaces_tokenizer_errors(self) -> None:
         sources = [_source("chunk-1", "契約区分")]
 
         with (
@@ -177,7 +177,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         ):
             suggest_domain_keyword_candidates(sources)
 
-    def test_latest_chunk_runs_deduplicate_repeated_analysis_of_same_document(self):
+    def test_latest_chunk_runs_deduplicate_repeated_analysis_of_same_document(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             older = _chunk_run(
@@ -203,7 +203,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
 
         self.assertEqual([run.chunk_run_id for run in loaded], [newer.chunk_run_id])
 
-    def test_adb_source_paginates_full_scan_before_balanced_sample(self):
+    def test_adb_source_paginates_full_scan_before_balanced_sample(self) -> None:
         connection = _Connection(
             result_sets=[
                 [(5, 2)],
@@ -239,7 +239,7 @@ class DomainKeywordCandidateTests(unittest.TestCase):
         self.assertEqual(result.page_count, 3)
         self.assertEqual(len(connection.cursor_obj.executions), 4)
 
-    def test_latest_chunk_sampling_balances_documents_when_limited(self):
+    def test_latest_chunk_sampling_balances_documents_when_limited(self) -> None:
         with TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             result = _chunk_run(

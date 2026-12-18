@@ -122,7 +122,7 @@ def run_sections(ctx, stub, settings=None, state=None):
     return result, next(call for call in calls if call.name == "章節の拡張")
 
 
-def test_sections_read_duplicates_and_sources_are_explicit():
+def test_sections_read_duplicates_and_sources_are_explicit() -> None:
     (ctx, _), step = run_sections(_seed_context("c31a"), SectionStub())
     output = step.outputs
     assert output["新規読取 Chunk 数"] == 2
@@ -137,7 +137,7 @@ def test_sections_read_duplicates_and_sources_are_explicit():
     assert len(ctx.evidence_tree) == 2
 
 
-def test_sections_cross_path_duplicate_is_not_new():
+def test_sections_cross_path_duplicate_is_not_new() -> None:
     ctx = _seed_context("c31a", "c31b")
     tree = list(ctx.evidence_tree)
     tree[1] = replace(tree[1], children=(replace(tree[1].children[0], role="neighbor_context"),))
@@ -148,13 +148,13 @@ def test_sections_cross_path_duplicate_is_not_new():
     assert "実行状態" not in step.outputs  # 実行して 0 件はスキップにしない。
 
 
-def test_sections_no_mapping_is_completed_zero():
+def test_sections_no_mapping_is_completed_zero() -> None:
     (_, result), step = run_sections(_seed_context("c31a"), SectionStub(mapped=False))
     assert result.stop_reason == "no_sections"
     assert step.outputs["読取章節数"] == step.outputs["重複除去後の新規採用 Chunk 数"] == 0
 
 
-def test_sections_disabled_and_same_context_reuse_are_distinct():
+def test_sections_disabled_and_same_context_reuse_are_distinct() -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), section_expansion_enabled=False)
     (_, _), step = run_sections(_seed_context("c31a"), SectionStub(), settings)
     assert step.outputs["実行状態"] == "設定が無効です。"
@@ -167,7 +167,7 @@ def test_sections_disabled_and_same_context_reuse_are_distinct():
     assert stub.read_calls == reads
 
 
-def test_neighbor_no_available_content_is_completed_zero():
+def test_neighbor_no_available_content_is_completed_zero() -> None:
     with recorded() as calls:
         answering._bundle_context(
             "合成の質問",
@@ -185,7 +185,7 @@ def test_neighbor_no_available_content_is_completed_zero():
     assert output["読み取り詳細"] == "未記録"
 
 
-def test_section_budget_exclusion_keeps_actual_reason():
+def test_section_budget_exclusion_keeps_actual_reason() -> None:
     settings = replace(
         get_settings(environ={}, dotenv_path=None),
         section_expansion_max_levels=1,
@@ -198,7 +198,7 @@ def test_section_budget_exclusion_keeps_actual_reason():
     assert not result.unread
 
 
-def test_sections_that_push_the_evidence_into_batched_reading_are_not_read():
+def test_sections_that_push_the_evidence_into_batched_reading_are_not_read() -> None:
     """足すと根拠の全体が 1 回の生成の原文の予算を超える章節は読まず、回答に出さない（#5820）。"""
     ctx = _seed_context("c31a", "c2a")
     base = get_settings(environ={}, dotenv_path=None)

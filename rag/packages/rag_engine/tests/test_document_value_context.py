@@ -4,7 +4,7 @@ from rag_engine.retrieval.evidence_selection import evidence_spans, format_evide
 from tests.test_rag_evidence_recovery import rec
 
 
-def test_document_context_preserves_source_values_instead_of_deleting_them():
+def test_document_context_preserves_source_values_instead_of_deleting_them() -> None:
     text = "本文: 金額を入力して更新します。\n回答用本文: 画面例は5000円、コード001です。"
     record = rec("p1", "parent", 1, text)
     spans = evidence_spans("金額の変更方法は？", [record])
@@ -15,7 +15,7 @@ def test_document_context_preserves_source_values_instead_of_deleting_them():
     assert all(record.text[s["start"] : s["end"]] == s["text"] for s in spans)
 
 
-def test_old_span_metadata_is_still_labeled_document_reference():
+def test_old_span_metadata_is_still_labeled_document_reference() -> None:
     span = dict(
         source_id="p1",
         evidence_id="E1",

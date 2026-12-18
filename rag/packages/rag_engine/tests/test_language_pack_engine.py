@@ -12,7 +12,7 @@ def _custom(**sections):
 
 
 class LanguagePackEngineTest(unittest.TestCase):
-    def test_acquisition_notice_uses_display_pack_without_changing_ingest(self):
+    def test_acquisition_notice_uses_display_pack_without_changing_ingest(self) -> None:
         from rag_engine.generation.answer_labels import answer_labels
 
         original = answer_labels().guide_acquisition_incomplete_template
@@ -31,13 +31,13 @@ class LanguagePackEngineTest(unittest.TestCase):
         with bind_pack(_custom(numbers={"part_units": ["編", "部", "巻"]})):
             self.assertEqual(levels("第2巻 概要"), [1])
 
-    def test_sentence_like_heading_follows_endings(self):
+    def test_sentence_like_heading_follows_endings(self) -> None:
         self.assertTrue(_heading_patterns().sentence_heading.search("入力します。"))
         self.assertFalse(_heading_patterns().sentence_heading.search("〜とは？"))
         with bind_pack(_custom(symbols={"sentence_like_endings": ["。", "ます", "とは？"]})):
             self.assertTrue(_heading_patterns().sentence_heading.search("〜とは？"))
 
-    def test_content_labels_follow_the_pack(self):
+    def test_content_labels_follow_the_pack(self) -> None:
         """表・図の内容のラベルは書く側と読む側が同じ言語資源から作る(#2181 段 2c)。"""
         from rag_engine.generation.grounded import _without_screen_examples
         from rag_engine.parsing.content_labels import content_labels
@@ -64,7 +64,7 @@ class LanguagePackEngineTest(unittest.TestCase):
             self.assertTrue(content_labels().generated.search(text))
             self.assertNotIn("A1", _without_screen_examples(text))
 
-    def test_search_terms_follow_the_pack(self):
+    def test_search_terms_follow_the_pack(self) -> None:
         """全文検索の質問の語（止め語・1 字の語・語の端の助詞）は言語資源から作る(#2181 段 3)。"""
         from rag_engine.retrieval.text_search_tokenizer import (
             TextSearchTokenizerConfig,
@@ -90,7 +90,7 @@ class LanguagePackEngineTest(unittest.TestCase):
             self.assertNotIn("申請", tokenize_text_search_query("申請の期限"))
             self.assertNotEqual(tokenizer_fingerprint(TextSearchTokenizerConfig()), before)
 
-    def test_subquestion_markers_follow_the_pack(self):
+    def test_subquestion_markers_follow_the_pack(self) -> None:
         """質問の小問の印は言語資源から作る(#2181 段 4)。"""
         from rag_engine.retrieval.task_contract import subquestion_markers
 
@@ -98,7 +98,7 @@ class LanguagePackEngineTest(unittest.TestCase):
         with bind_pack(_custom(question_cues={"subquestion_number_patterns": ["[N]"]})):
             self.assertEqual(subquestion_markers("(1) 受注 (2) 請求"), [])
 
-    def test_evidence_cues_follow_the_pack(self):
+    def test_evidence_cues_follow_the_pack(self) -> None:
         """根拠の選び方の手がかり（機能番号の線）は言語資源から作る(#2181 段 4)。"""
         from types import SimpleNamespace
 
@@ -117,7 +117,7 @@ class LanguagePackEngineTest(unittest.TestCase):
         with bind_pack(_custom(evidence_cues={"function_number_dashes": ["-", "~"]})):
             self.assertEqual(len(alternative_operation_queries("登録したい", records)), 2)
 
-    def test_answer_labels_follow_the_pack(self):
+    def test_answer_labels_follow_the_pack(self) -> None:
         """回答の表示（見出し・出典・条件の型）は言語資源から作り、検査も同じ語で読む(#2181 段 5)。"""
         from rag_engine.generation.answer_labels import answer_labels
         from rag_engine.generation.grounded import is_structural_line
@@ -139,7 +139,7 @@ class LanguagePackEngineTest(unittest.TestCase):
             self.assertFalse(is_structural_line("資料により確認できた事項"))
             self.assertEqual(answer_labels().page(3), "3 頁")
 
-    def test_page_text_is_fixed_to_nfkc_like_the_previous_default(self):
+    def test_page_text_is_fixed_to_nfkc_like_the_previous_default(self) -> None:
         """頁番号の比較は NFKC に固定し、既定（NFKC）で取り込んだ文書と同じ形にする(#4784)。"""
         import re
         import unicodedata
@@ -149,7 +149,7 @@ class LanguagePackEngineTest(unittest.TestCase):
         for text in ("－ ３ －", "Ⅳ", "Ｐ．１２ / ２０", "ii"):
             self.assertEqual(_compact_page_text(text), re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)))
 
-    def test_added_question_stopwords_are_dropped_from_the_query(self):
+    def test_added_question_stopwords_are_dropped_from_the_query(self) -> None:
         """同梱の止め語の英語 5 語と疑問の副詞 3 語は質問の語にしない(#4784)。足す前の一覧では語に残る。"""
         from rag_engine.retrieval.text_search_tokenizer import tokenize_text_search_query
 

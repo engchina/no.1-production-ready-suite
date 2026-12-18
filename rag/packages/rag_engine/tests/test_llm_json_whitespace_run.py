@@ -128,19 +128,19 @@ def test_whitespace_and_repeated_rows_inside_strings_are_not_counted(chunk):
     assert not any(scanner.feed(part) for part in _chunks(_valid_raw(body), chunk))
 
 
-def test_escaped_quote_does_not_end_the_string():
+def test_escaped_quote_does_not_end_the_string() -> None:
     # `\"` の後の空白は文字列の中。
     raw = json.dumps({"answer_body": 'a "quoted" word' + " " * 3000 + "end"}, ensure_ascii=False)
     assert '\\"' in raw
     assert not oci._JsonWhitespaceRun(LIMIT).feed(raw)
 
 
-def test_escaped_backslash_before_quote_ends_the_string():
+def test_escaped_backslash_before_quote_ends_the_string() -> None:
     # `\\"` は「エスケープした \ ＋文字列の終わり」なので、続く空白は文字列の外。
     assert oci._JsonWhitespaceRun(LIMIT).feed('{"a": "x\\\\"' + " " * LIMIT)
 
 
-def test_pretty_printed_json_is_not_cut():
+def test_pretty_printed_json_is_not_cut() -> None:
     nested: dict = {"leaf": "v"}
     for _ in range(40):
         nested = {"k": nested, "list": [1, 2, 3]}
@@ -150,7 +150,7 @@ def test_pretty_printed_json_is_not_cut():
 # ---- streaming の呼び出し ----
 
 
-def test_stream_whitespace_loop_after_a_key_is_cut_early_and_resent():
+def test_stream_whitespace_loop_after_a_key_is_cut_early_and_resent() -> None:
     clock = _Clock()
     stalled = _script(STALLED_PREFIX + " \n" * 3709, status="incomplete")
     client = _StreamClient(clock, [stalled, _script(_valid_raw())])
@@ -163,7 +163,7 @@ def test_stream_whitespace_loop_after_a_key_is_cut_early_and_resent():
     assert usage["calls"] == 2
 
 
-def test_stream_string_closed_early_then_whitespace_is_resent_instead_of_accepted():
+def test_stream_string_closed_early_then_whitespace_is_resent_instead_of_accepted() -> None:
     clock = _Clock()
     assert json.loads(CLOSED_EARLY)["answer_body"] == "合成の本文の「`"  # JSON としては有効
     client = _StreamClient(clock, [_script(CLOSED_EARLY), _script(_valid_raw())])
@@ -184,7 +184,7 @@ def test_stream_long_whitespace_and_escaped_quotes_inside_the_body_are_kept(chun
     assert usage["calls"] == 1
 
 
-def test_stream_whitespace_loop_fails_as_invalid_output_when_retries_are_used_up():
+def test_stream_whitespace_loop_fails_as_invalid_output_when_retries_are_used_up() -> None:
     clock = _Clock()
     loop = STALLED_PREFIX + " " * 5000
     client = _StreamClient(clock, [_script(loop, status="incomplete"), _script(loop, status="incomplete")])
@@ -194,7 +194,7 @@ def test_stream_whitespace_loop_fails_as_invalid_output_when_retries_are_used_up
     assert len(client.streams) == 2
 
 
-def test_limit_comes_from_settings():
+def test_limit_comes_from_settings() -> None:
     clock = _Clock()
     text = STALLED_PREFIX + " " * 300 + ' "high"}'
     assert json.loads(text)["confidence"] == "high"

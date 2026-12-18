@@ -132,7 +132,7 @@ def test_model_without_setting_uses_platform_default(images):
     assert tokens < LIMIT
 
 
-def test_engine_settings_take_image_tokens_from_env():
+def test_engine_settings_take_image_tokens_from_env() -> None:
     """backend が渡す登録モデルの値を使い、渡さなければ platform の既定。"""
     default = get_settings(environ={}, dotenv_path=None)
     assert get_llm_provider(default, default.default_answer_llm).image_input_tokens == DEFAULT_IMAGE_INPUT_TOKENS
@@ -142,7 +142,7 @@ def test_engine_settings_take_image_tokens_from_env():
     assert get_llm_provider(configured, configured.default_vision_llm).image_input_tokens == 3_000
 
 
-def test_measurement_adds_images_and_text_only_is_unchanged():
+def test_measurement_adds_images_and_text_only_is_unchanged() -> None:
     """送信前の測定も同じ規則: 本文 + 枚数 × 1 枚の値。画像が無ければ従来と同じ記録。"""
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, image_input_tokens=1_500) for key, value in base.llm_providers.items()}
@@ -184,7 +184,7 @@ def test_measurement_adds_images_and_text_only_is_unchanged():
     assert with_images["complete_input_estimated_tokens"] == actual.estimated_tokens
 
 
-def test_evidence_selection_reserves_attached_images():
+def test_evidence_selection_reserves_attached_images() -> None:
     """根拠の選択も添付する画像の分を測る（本文だけでは入っても、画像の分で上限を超えれば送らない）。"""
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, image_input_tokens=50_000, max_output_tokens=100) for key, value in base.llm_providers.items()}

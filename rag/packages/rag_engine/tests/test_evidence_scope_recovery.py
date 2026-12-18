@@ -28,7 +28,7 @@ def span(name, text="", **extra):
     return dict(section_path=["管理-(1)" + name], text=text, **extra)
 
 
-def test_document_versions_are_checked_without_classification_restrictions():
+def test_document_versions_are_checked_without_classification_restrictions() -> None:
     assert evidence_scope_error([span("登録", document_scope=["doc", "1"]), span("登録", document_scope=["doc", "2"])])
     assert not evidence_scope_error([span("登録", business_scope="分類A"), span("登録", business_scope="分類B")])
     assert not evidence_scope_error([span("登録", document_scope=["doc", "1"]), span("登録", document_scope=["doc", "1"])])
