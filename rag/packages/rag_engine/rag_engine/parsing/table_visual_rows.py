@@ -104,7 +104,8 @@ def enrich_table_visual_rows(
 
 def _align_cells(original: list[dict[str, Any]], vision: list[str]) -> tuple[float, list[int]] | None:
     """元の各セルを別々に照合し、文字列と列順の両方が一意な場合だけ返します。"""
-    positions, scores = [], []
+    positions: list[int] = []
+    scores: list[float] = []
     for cell in original:
         text = _normalized(cell["text"])
         if not text:
@@ -197,7 +198,7 @@ def _region_row_indices(record: LayoutRecord, page: PageImage, region: list[floa
     """PDF のセル本文と画像の縦方向の重なりで行を特定し、均等行高は仮定しません。"""
     if not page.pdf_height or not page.pdf_width:
         return []
-    indices = set()
+    indices: set[int] = set()
     for cell in record.raw.get("data", {}).get("table_cells", []):
         box = cell.get("bbox") or {}
         if not all(key in box for key in ("t", "b")) or cell.get("column_header"):

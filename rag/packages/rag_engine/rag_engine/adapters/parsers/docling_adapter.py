@@ -104,7 +104,10 @@ class DoclingAdapter:
         elif hasattr(document, "model_dump"):
             payload = document.model_dump()
         else:
-            payload = object_to_plain(document)
+            plain = object_to_plain(document)
+            if not isinstance(plain, dict):
+                raise RuntimeError("Docling の解析結果を辞書に変換できません。")
+            payload = plain
         return self._records_from_payload(payload, context, table_html_by_ref=_table_html_by_ref(document))
 
     def _records_from_payload(
@@ -1034,7 +1037,7 @@ def _reading_order_keys(payload: dict[str, Any]) -> dict[str, tuple[int, int, in
     keys: dict[str, tuple[int, int, int]] = {}
     visited: set[str] = set()
     latest_text = -1
-    stack = [ref for ref in ("#/furniture", "#/body") if ref in nodes]
+    stack: list[str] = [ref for ref in ("#/furniture", "#/body") if ref in nodes]
     while stack:
         ref = stack.pop()
         if ref in visited:

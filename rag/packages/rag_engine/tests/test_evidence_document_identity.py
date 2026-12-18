@@ -4,6 +4,8 @@
 決められない根拠はまとめない。同じ文書の複数レシピの同じ範囲は、これまでどおり 1 つにまとめる。
 """
 
+from collections.abc import Mapping, Sequence
+
 from rag_engine.generation.answering import AnswerRecord
 from rag_engine.retrieval.context_builder import context_bundle_from_records
 from rag_engine.retrieval.evidence_selection import (
@@ -18,8 +20,17 @@ TEXT = "合成の段落です。申請は画面 A の保存ボタンで確定し
 QUESTION = "合成の段落の保存の操作"
 
 
-def _record(uid, *, document_id=None, document=None, section=("章 1",), text=TEXT, page=1, element_ids=None):
-    metadata = {"section_path": list(section)}
+def _record(
+    uid: str,
+    *,
+    document_id: str | None = None,
+    document: Mapping[str, object] | None = None,
+    section: Sequence[str] = ("章 1",),
+    text: str = TEXT,
+    page: int = 1,
+    element_ids: Sequence[str] | None = None,
+) -> AnswerRecord:
+    metadata: dict[str, object] = {"section_path": list(section)}
     if document_id is not None:
         metadata["document_id"] = document_id
     if document is not None:

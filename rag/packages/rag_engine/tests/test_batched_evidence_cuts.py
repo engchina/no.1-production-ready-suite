@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -45,7 +46,7 @@ def run(value, findings=None):
     return batches, diagnostic, selected
 
 
-def make_span(text, *, start=0, **extra):
+def make_span(text: str, *, start: int = 0, **extra: object) -> dict[str, Any]:
     return {"evidence_id": "E1", "source_id": "p1", "source": "合成文書", "text": text, "start": start, "end": start + len(text), **extra}
 
 
@@ -61,7 +62,7 @@ def read_cuts(diagnostic, value):
     return [end for _start, end in ranges[:-1]]
 
 
-def paragraph(label, sentences=12):
+def paragraph(label: str, sentences: int = 12) -> str:
     return "".join(f"{label}の合成の本文その{index}です。" for index in range(sentences))
 
 
@@ -233,7 +234,7 @@ def test_paragraph_boundary_is_preferred_over_a_later_sentence_end() -> None:
     assert set(cuts) <= {text.index(item) for item in paragraphs[1:]}
 
 
-def long_table(rows=160, header="| 列A | 列B |", rule="| --- | --- |"):
+def long_table(rows: int = 160, header: str = "| 列A | 列B |", rule: str = "| --- | --- |") -> str:
     lines = [header, rule] + [f"| 項目{index} | 値{index}の説明です。続きの説明です。 |" for index in range(rows)]
     return "\n".join(lines)
 

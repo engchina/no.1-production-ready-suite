@@ -1,5 +1,6 @@
 """原文予算の配分で、最上位候補と同じ機能ユニットの候補を先に扱う (#665)。"""
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from rag_engine.generation.answering import AnswerRecord
@@ -7,7 +8,7 @@ from rag_engine.retrieval.evidence_selection import _same_unit_first, evidence_s
 from tests.fictional_examples import ERROR_QUESTION_15, ERROR_UNIT_7, ERROR_UNIT_15, STEP_3
 
 
-def _parent(index, path, source="月次締めエラー一覧.pdf", text=None):
+def _parent(index: int, path: Sequence[str], source: str = "月次締めエラー一覧.pdf", text: str | None = None) -> AnswerRecord:
     return AnswerRecord(
         id=f"p{index}",
         engine="docling",

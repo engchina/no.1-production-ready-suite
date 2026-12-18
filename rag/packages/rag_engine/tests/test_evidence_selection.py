@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -12,7 +13,7 @@ from tests.budget_settings import with_evidence_budget
 from tests.test_batched_evidence import body
 
 
-def span(index, text, start=0):
+def span(index: int, text: str, start: int = 0) -> dict[str, Any]:
     return {"evidence_id": f"E{index}", "source_id": f"s{index}", "text": text, "start": start, "end": start + len(text)}
 
 

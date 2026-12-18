@@ -434,22 +434,21 @@ def build_runtime_knowledge_context(
         original_question, matched_terms if terms_search_enabled else (), [rule for rule in matched_rules if rule.rule_id in generation_ids]
     )
     decisions = []
-    for kind, items, selected in (("term", knowledge.terms, matched_terms),):
-        for item in items:
-            if not item.active:
-                continue
-            matches = [label for label in item.labels() if _matches(original_question, label)]
-            weak = _shared_token_count(original_question, item.description if kind == "term" else item.content)
-            if matches or weak:
-                decisions.append(
-                    {
-                        "source": kind,
-                        "key": item.term if kind == "term" else item.rule_id,
-                        "matched_labels": matches,
-                        "accepted": item in selected,
-                        "reason": "explicit_label" if item in selected else "limit" if matches else "shared_words_only",
-                    }
-                )
+    for item in knowledge.terms:
+        if not item.active:
+            continue
+        matches = [label for label in item.labels() if _matches(original_question, label)]
+        weak = _shared_token_count(original_question, item.description)
+        if matches or weak:
+            decisions.append(
+                {
+                    "source": "term",
+                    "key": item.term,
+                    "matched_labels": matches,
+                    "accepted": item in matched_terms,
+                    "reason": "explicit_label" if item in matched_terms else "limit" if matches else "shared_words_only",
+                }
+            )
     generation_decisions = {item["id"]: item for item in applications.decisions if item["stage"] == "generation"}
     rule_decisions = []
     for decision in rule_matches.decisions:

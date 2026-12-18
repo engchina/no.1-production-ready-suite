@@ -59,7 +59,16 @@ uv run --no-sync --with-requirements "$stubs" python -I -m mypy --config-file= -
 
 診断があれば終了値は 1 になるため、2 回とも個別に実行する。ファイル・行・規則・メッセージで増減を比較し、型が見えて初めて分かった引数・戻り値・欠損値の扱いを別に記録する。2 以上の終了値は検査自体の異常。開発用の追加環境にだけ依存を重ねるため、製品の依存・ロック・CI の判定は変えない。軽量な差分検査の件数とは合算しない。
 
-`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。スタブのない別ライブラリの型情報は補えない。
+`scripts/mypy-stubs.txt` は mypy と、openpyxl・xlrd・olefile・lxml・pandas 用のスタブと推移的依存を固定する。更新時は各ライブラリの版と Python 3.12 への対応を確認し、対象環境と同じバージョン系列を優先する。
+
+任意依存の型が見つからないときは、別サービスの環境から借りず、調査対象の `uv.lock` と実際の版を照合する（#6929）。例えば RAG エンジンの評価で使う tokenizers は 0.22.2 では型を認識できず、0.23.2 では `py.typed` がある。エンジンのロックで版を確認し、リポジトリ直下から次のように追加検査だけで指定する。ほかの依存も変わることがあるため、この結果は通常の検査と分ける。
+
+```bash
+stubs="$PWD/scripts/mypy-stubs.txt"
+cd rag/packages/rag_engine
+mapfile -t targets < <(git ls-files '*.py' '*.pyi')
+uv run --no-sync --with-requirements "$stubs" --with tokenizers==0.23.2 python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+```
 
 ## ローカルの検証の範囲
 

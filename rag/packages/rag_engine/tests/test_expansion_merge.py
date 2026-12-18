@@ -23,7 +23,7 @@ from rag_engine.retrieval.expansion_merge import (
 from tests.record_fixtures import child, parent
 
 
-def _item(name, document, seq):
+def _item(name: str, document: str, seq: int) -> SimpleNamespace:
     return SimpleNamespace(name=name, document=document, seq=seq)
 
 

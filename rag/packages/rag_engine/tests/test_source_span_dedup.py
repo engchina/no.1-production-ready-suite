@@ -1,5 +1,8 @@
 """複数レシピ融合で、元の文書の範囲が重なる根拠を 1 つにまとめる (#1331)。"""
 
+from collections.abc import Sequence
+from typing import Any
+
 from rag_engine.generation.answering import AnswerRecord
 from rag_engine.retrieval.evidence_selection import (
     collapse_source_spans,
@@ -18,7 +21,15 @@ PARAGRAPHS = [
 ]
 
 
-def _record(uid, element_ids, text, *, document_id="doc-1", source="経費精算マニュアル.pdf", refs=None):
+def _record(
+    uid: str,
+    element_ids: Sequence[str] | None,
+    text: str,
+    *,
+    document_id: str = "doc-1",
+    source: str = "経費精算マニュアル.pdf",
+    refs: Sequence[dict[str, Any]] | None = None,
+) -> AnswerRecord:
     metadata = {"section_path": ["経費精算"], "document_id": document_id}
     if element_ids is not None:
         metadata["element_ids"] = element_ids if isinstance(element_ids, str) else list(element_ids)
@@ -40,11 +51,11 @@ def _record(uid, element_ids, text, *, document_id="doc-1", source="経費精算
     )
 
 
-def _ids(*numbers):
+def _ids(*numbers: int) -> list[str]:
     return [f"docling-p3-{n}" for n in numbers]
 
 
-def _text(*numbers):
+def _text(*numbers: int) -> str:
     return "\n".join(PARAGRAPHS[n] for n in numbers)
 
 

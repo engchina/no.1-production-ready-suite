@@ -92,7 +92,7 @@ class ProgressOutputQueue:
 
     def get_batch(self, *args: Any, **kwargs: Any) -> list[Any]:
         """元queueのblocking・timeout・返却順序を維持して進捗を記録する。"""
-        items = self.queue.get_batch(*args, **kwargs)
+        items: list[Any] = self.queue.get_batch(*args, **kwargs)
         self.progress.observe(items)
         return items
 

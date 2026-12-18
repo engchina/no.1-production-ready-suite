@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -65,7 +66,7 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock") -> Iterator[N
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / name).open("a+b") as stream:
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
 
                 if stream.seek(0, os.SEEK_END) == 0:
@@ -115,11 +116,11 @@ def save_base_checkpoint(
     atomic_json(path, {"body": body, "sha256": digest_json(body)})
 
 
-def load_base_checkpoint(path: Path) -> dict:
+def load_base_checkpoint(path: Path) -> dict[str, Any]:
     """checksumと版を検証する。破損・旧runは再解析にfallbackせず明示的に拒否する。"""
     try:
         envelope = json.loads(path.read_text(encoding="utf-8"))
-        body = envelope["body"]
+        body: dict[str, Any] = envelope["body"]
         if body["schema_version"] != 1 or envelope["sha256"] != digest_json(body):
             raise ValueError("checksum/schema mismatch")
         return body

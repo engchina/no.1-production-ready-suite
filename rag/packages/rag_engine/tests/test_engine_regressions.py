@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -165,7 +166,7 @@ class FaqSettingsTests(TestCase):
 class CitationScopeTests(TestCase):
     """局所 ID が重複しても、引用元の文書・ページ境界を越えない。"""
 
-    def evidence(self, identity, source, page=1, *, run_id="", end=None):
+    def evidence(self, identity: str, source: str, page: int = 1, *, run_id: str = "", end: int | None = None) -> Evidence:
         record = AnswerRecord(
             id=identity,
             engine="docling",
@@ -183,7 +184,7 @@ class CitationScopeTests(TestCase):
         )
         return Evidence(identity, record.text, source, page, {"record": asdict(record)})
 
-    def generate(self, evidence, *citations):
+    def generate(self, evidence: Sequence[Evidence], *citations: tuple[str, str, str]) -> tuple[Evidence, ...]:
         """公開した引用の出典から引用元を解決する純関数を直接確認する。"""
         from rag_engine.generation.citations import resolve_citations
 
