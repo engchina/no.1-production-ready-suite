@@ -119,6 +119,15 @@ for (const scope of process.argv.slice(2)) {
     assert.deepEqual(await lint('export const View = () => <div className="text-fg" />;'), []);
     assert.ok((await lint('export const View = () => <div style={{ color: "#abcdef" }} />;'))
       .some((m) => ["no-restricted-syntax", "design-system/ui-tokens"].includes(m.ruleId)));
+    // 任意のバリアント、末尾の重要指定、テンプレート内の静的部分も含める。
+    for (const token of ["text-lg", "rounded", "font-bold", "outline-none", "p-[7px]",
+      "[&>span]:text-lg!", "dark:[&>span]:-mt-[3px]", "md:hover:!font-bold"]) {
+      for (const value of [JSON.stringify(token), "{`flex " + token + "`}" ]) {
+        const result = await lint(`export const View = () => <div className=${value} />;`);
+        assert.ok(result.some((m) => ["no-restricted-syntax", "design-system/ui-tokens"].includes(m.ruleId)), token);
+      }
+    }
+    assert.deepEqual(await lint('export const View = () => <div className="text-base font-semibold rounded-lg [&>span]:p-2" />;'), []);
     for (const [expression, id] of [
       ["eval(n)", "no-eval"], ["n > 4 && n < 3", "ranges/empty-range"],
       ["Math.min(0, Math.max(n, 10))", "ranges/inverted-clamp"],
@@ -141,6 +150,49 @@ for (const scope of process.argv.slice(2)) {
       }
       assert.ok((await lint('import { Button as Action } from "@production-ready/ui"; export const View = () => <Action className="border-2" />;'))
         .some((m) => m.ruleId === "buttons/appearance"));
+    }
+    if (["nl2sql/frontend", "platform/packages/system-settings"].includes(scope)) {
+      // 旧検査の correctness で検出していた構文を、同じソースで比較する。
+      for (const [rule, code] of [
+        ["correctness/expressions", "export function x(){ return arguments.map(String); }"],
+        ["correctness/expressions", "export const x = s => s.charAt(0) === 'ab';"],
+        ["correctness/expressions", "export const x = n => 1 < n < 4;"],
+        ["correctness/expressions", "export const x = s => s.matchAll(/x/);"],
+        ["ranges/inverted-clamp", "export const x = n => Math.max(3, Math.min(2, n));"],
+        ["no-constant-binary-expression", "export const x = n => n === [];"],
+        ["correctness/expressions", "export const x = s => s.replaceAll(/x/, 'a');"],
+        ["ranges/empty-range", "export const x = n => n > 5 && n < 2;"],
+        ["correctness/expressions", "export const x = (a,b) => a < b || a === b;"],
+        ["correctness/expressions", "export const x = n => n * 0;"],
+        ["correctness/expressions", "export function x(){ new Error('bad'); }"],
+        ["correctness/expressions", "export const x = n => n.toFixed(101);"],
+        ["correctness/expressions", "export function x(a,b){ if(a) return x(a-1,b); }"],
+        ["correctness/expressions", "export const x = new Array(5).map(String);"],
+        ["unicorn/no-await-in-promise-methods", "export const x = async p => Promise.all([await p]);"],
+        ["unicorn/no-empty-file", ""],
+        ["unicorn/no-invalid-fetch-options", "export const x = () => fetch('/',{method:'GET',body:'a'});"],
+        ["unicorn/no-invalid-remove-event-listener", "export const x = el => el.removeEventListener('a',()=>{});"],
+        ["unicorn/no-new-array", "export const x = new Array(3);"],
+        ["unicorn/no-single-promise-in-promise-methods", "export const x = p => Promise.all([p]);"],
+        ["unicorn/no-thenable", "export const x = {then:1};"],
+        ["unicorn/no-unnecessary-await", "export const x = async () => await 1;"],
+        ["unicorn/no-useless-fallback-in-spread", "export const x = a => ({...(a||{})});"],
+        ["unicorn/no-useless-length-check", "export const x = a => a.length > 0 && a.some(Boolean);"],
+        ["unicorn/no-useless-spread", "export const x = [...[1,2]];"],
+        ["unicorn/prefer-set-size", "export const x = s => [...new Set(s)].length;"],
+        ["unicorn/prefer-string-starts-ends-with", "export const x = s => /^abc/.test(s);"],
+      ]) assert.ok((await lint(code)).some((m) => m.ruleId === rule), rule + " " + code);
+      for (const code of [
+        "export const format = n => n.toFixed(2);",
+        "export const match = s => s.matchAll(/ab/g);",
+        "export const replace = s => s.replaceAll('a', 'b');",
+        "export const xs = Array.from({ length: 4 }, String);",
+        "export const first = s => s.charAt(0) === 'a';",
+        "export function f(n) { return n > 0 ? f(n - 1) : 1; }",
+        "export function fail() { throw new Error('bad'); }",
+        "export const inRange = n => 0 < n && n < 3;",
+        "export const size = xs => new Set(xs).size;",
+      ]) assert.deepEqual(await lint(code), [], code);
     }
     const table = await lint("export const View = () => <table />;");
     assert.equal(table.length > 0, scope !== "platform/packages/ui");

@@ -734,8 +734,6 @@ jobs:
           python3 scripts/quality_probes.py platform/packages/ui platform/packages/system-settings
           node scripts/frontend-rules.test.mjs platform/packages/ui platform/packages/system-settings
           npm run lint:css
-          (cd packages/ui && ../../node_modules/.bin/oxlint --deny-warnings src)
-          (cd packages/system-settings && ../../node_modules/.bin/oxlint --deny-warnings src)
 
       - name: Unit tests
         run: |
@@ -1551,14 +1549,12 @@ jobs:
         with:
           frontend: nl2sql/frontend
 
-      # 移行中は旧検査と ESLint を両方実行し、検出漏れを防ぐ。
       - name: Lint
         run: |
           python3 ../../platform/scripts/quality_probes.py nl2sql/frontend
           npm run lint
           node ../../platform/scripts/frontend-rules.test.mjs nl2sql/frontend
           npm --prefix ../../platform run lint:css
-          node_modules/.bin/oxlint --deny-warnings
 
       # 通常の影響分析では除いている夜間 spec から、配置と承認済み画像だけを選ぶ。
       - name: Install browsers for layout checks
