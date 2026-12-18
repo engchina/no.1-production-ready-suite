@@ -2,7 +2,7 @@
 
 import re
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any, Never
 from unittest.mock import patch
@@ -76,10 +76,15 @@ class FakeModel:
         # 既存のquote/lines fixtureをcanonicalの履歴として再生する。wire型を検証したとは扱わない。
         canonical_schema = GroundedDraft if is_generation else schema
         payload = value(prompt) if callable(value) else value
-        return canonical_fixture(payload) if is_generation else canonical_schema.model_validate(payload)
+        if is_generation:
+            assert isinstance(payload, dict)
+            draft_model = canonical_fixture(payload)
+            assert isinstance(draft_model, GroundedDraft)
+            return draft_model
+        return canonical_schema.model_validate(payload)
 
 
-def run(model: FakeModel, ctx: AnswerContext, question: str = QUESTION) -> GroundedAnswer:
+def run(model: Callable[..., object], ctx: AnswerContext, question: str = QUESTION) -> GroundedAnswer:
     def unused(*a: object, **k: object) -> Never:
         raise AssertionError("unexpected I/O")
 
