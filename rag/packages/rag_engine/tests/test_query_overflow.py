@@ -10,11 +10,11 @@ from rag_engine.retrieval.request_coverage import CoverageBudget, CoverageUsage,
 from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizationResult
 
 
-def _tokens(text):
+def _tokens(text: str) -> TextSearchTokenizationResult:
     return TextSearchTokenizationResult(tokens=(text,), oracle_text_query="{語}", truncated_count=int(text == "原質問"))
 
 
-def _target(key, query):
+def _target(key: str, query: str) -> RequestTarget:
     return RequestTarget(id=key, text=query, kind="request", terms=())
 
 

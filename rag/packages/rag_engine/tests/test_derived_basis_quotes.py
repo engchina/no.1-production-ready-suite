@@ -27,7 +27,7 @@ def catalog_case():
     return legacy_generation_output_model("申請の期限はいつですか。", unit_catalog=catalog), catalog, snapshot
 
 
-def part(kind, unit_ids, requirement="期限", result=DROPPED):
+def part(kind: str, unit_ids: list[str], requirement: str = "期限", result: str = DROPPED) -> dict[str, object]:
     answer = {"kind": kind, "basis": {"unit_ids": unit_ids}}
     if kind == "answer":
         answer.update(reasoning="区分が不明なので場合分けする。", result=result)

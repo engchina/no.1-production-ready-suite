@@ -1,9 +1,11 @@
 """rerank の後の並び（rerank の点数の順だけ。MMR は #5443 で削除）と関連度の下限（#5165・#5443）。"""
 
 from dataclasses import replace
+from typing import TypedDict, Unpack
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from tests.record_fixtures import child
@@ -20,11 +22,16 @@ class Step:
         self.lines.extend(lines)
 
 
-def _records(count):
+def _records(count: int) -> list[AnswerRecord]:
     return [child(f"c{i}", i, f"unique{i}word alpha{i} beta{i}", f"{i}.txt", f"p{i}") for i in range(count)]
 
 
-def _settings(**overrides):
+class _Overrides(TypedDict, total=False):
+    rerank_min_relevance_fallback_ratio: float
+    rerank_min_relevance_score: float
+
+
+def _settings(**overrides: Unpack[_Overrides]) -> Settings:
     return replace(get_settings(environ={}, dotenv_path=None), **overrides)
 
 

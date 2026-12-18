@@ -786,14 +786,14 @@ def _deadline_reader(calls):
     return read
 
 
-def _remaining(monkeypatch, values):
+def _remaining(monkeypatch: pytest.MonkeyPatch, values: Sequence[float]) -> list[float]:
     """分割読取が各組の前に見る回答の期限の残り（秒）を、呼ばれた順に返す（最後の値を繰り返す）。"""
     import rag_engine.generation.batched_evidence as module
 
     queue = list(values)
     seen = []
 
-    def remaining():
+    def remaining() -> float:
         value = queue.pop(0) if len(queue) > 1 else queue[0]
         seen.append(value)
         return value
