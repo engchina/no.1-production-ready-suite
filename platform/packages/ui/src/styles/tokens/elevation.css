@@ -17,7 +17,9 @@
   --shadow-toast:   var(--shadow-lg);
   --shadow-dialog:  var(--shadow-xl);
   --shadow-palette: var(--shadow-2xl); /* command palette */
-  --scrim: light-dark(rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.7)); /* @kind color */
+  /* 固定色の最適化で 50% が 128/255 に丸められないよう、透明度を描画時に解決する（#6877）。 */
+  --scrim-opacity-light: 0.5; /* @kind other */
+  --scrim: light-dark(rgb(0 0 0 / var(--scrim-opacity-light)), rgb(0 0 0 / 0.7)); /* @kind color */
 
   /* 重なり順。1 段しかなく SelectField が zIndex:50 直書きだった問題の解。
      通知はモーダルの下（toast < scrim < dialog）。モーダル中はモーダル外を操作できないため、
