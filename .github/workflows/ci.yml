@@ -87,7 +87,7 @@ env:
     e2e/auth-login.spec.ts e2e/run-stream-auth.spec.ts e2e/agent-runtime-flow.spec.ts
     e2e/security-management.spec.ts e2e/appearance.spec.ts e2e/self-hosted-fonts.spec.ts
     e2e/permission-catalog.spec.ts e2e/vite-config.spec.ts e2e/scrollbar-stability.spec.ts
-  # PR / main の push の e2e（smoke・impact）は、3 製品の playwright.config.ts の webServer が vite build の成果物を
+  # PR / main の push の e2e（smoke・impact・配置と画像比較）は、3 製品の playwright.config.ts の webServer が vite build の成果物を
   # vite preview で配信する（dev server より約 25〜30% 速い。build は job ごとに 1〜2 秒。#1583）。
   # nightly（e2e-nightly.yml）は e2e-impact の記録が dev server の URL と sourcemap を使うので dev server のまま。
   PLAYWRIGHT_WEB_SERVER: preview
@@ -1423,7 +1423,6 @@ jobs:
           E2E_NIGHTLY_ONLY: run
           E2E_MOBILE_SCOPE: all
           E2E_RETRIES: "0"
-          PLAYWRIGHT_WEB_SERVER: dev
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/layout-report.json
         run: |
           npx playwright test a11y.nightly.spec.ts graph-search.spec.ts knowledge-base-graph.spec.ts --grep '図の画像比較|SCREENS は|主操作は通知の置き場所|画像確認' --update-snapshots=none --retries=0 --reporter=line,json
@@ -1551,7 +1550,6 @@ jobs:
           E2E_NIGHTLY_ONLY: run
           E2E_MOBILE_SCOPE: all
           E2E_RETRIES: "0"
-          PLAYWRIGHT_WEB_SERVER: dev
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/layout-report.json
         run: |
           npx playwright test a11y.nightly.spec.ts nl2sql-ontology-graph.spec.ts --grep '図の画像比較|SCREENS は|主操作は通知の置き場所|画像確認' --update-snapshots=none --retries=0 --reporter=line,json
@@ -1820,7 +1818,6 @@ jobs:
           E2E_NIGHTLY_ONLY: run
           E2E_MOBILE_SCOPE: all
           E2E_RETRIES: "0"
-          PLAYWRIGHT_WEB_SERVER: dev
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/layout-report.json
         run: |
           npx playwright test a11y.nightly.spec.ts --grep 'SCREENS は|主操作は通知の置き場所|画像確認' --update-snapshots=none --retries=0 --reporter=line,json
