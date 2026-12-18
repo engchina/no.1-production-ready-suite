@@ -1,3 +1,4 @@
+import { emptyDocumentSections } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 import { expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import { t } from "../src/lib/i18n";
@@ -98,6 +99,7 @@ async function mockWorkspace(page: Page, status: string, enqueueError: string) {
   );
   await page.route(`**/api/documents/${DOC_ID}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipeView(status)]));
     if (path.endsWith("/recipes/recipe-1/ingestion-jobs")) {
       return route.fulfill({

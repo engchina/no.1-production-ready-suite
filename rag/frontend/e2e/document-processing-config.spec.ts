@@ -1014,14 +1014,6 @@ test("派生レイヤー状態チップ・項目の定義が 0 件の警告・�
     fulfillDocumentInspection(route, { json: ok({ fields: [], uses_standard: false }) })
   );
 
-  await page.goto("/documents/doc-1");
-
-  // レシピヘッダに派生 layer 状態チップ(not_requested は出さない)。
-  const layerChips = page.getByTestId("recipe-layer-statuses");
-  await expect(layerChips.getByTestId("recipe-layer-graph")).toHaveCount(0);
-  await expect(layerChips.getByTestId("recipe-layer-navigation")).toContainText("構築済み");
-  await expect(layerChips.getByTestId("recipe-layer-metadata")).toHaveCount(0);
-
   // 章節は独立タブ、図表要約・抽出項目は構造化要素タブ。章節は章節の API から
   // 読み、抽出の章節の要約を添える（#713）。
   await page.route("**/api/documents/doc-1/sections**", (route) =>
@@ -1050,11 +1042,20 @@ test("派生レイヤー状態チップ・項目の定義が 0 件の警告・�
       }),
     })
   );
-  await page.getByRole("tab", { name: "章節ナビゲーション" }).click();
+
+  await page.goto("/documents/doc-1");
+
+  // レシピヘッダに派生 layer 状態チップ(not_requested は出さない)。
+  const layerChips = page.getByTestId("recipe-layer-statuses");
+  await expect(layerChips.getByTestId("recipe-layer-graph")).toHaveCount(0);
+  await expect(layerChips.getByTestId("recipe-layer-navigation")).toContainText("構築済み");
+  await expect(layerChips.getByTestId("recipe-layer-metadata")).toHaveCount(0);
+
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute("aria-selected", "true");
   const navigationSection = page.getByTestId("extraction-navigation");
   await expect(navigationSection).toContainText("第1章 総則");
   await expect(navigationSection).toContainText("章の要約テキスト");
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   const assetSection = page.getByTestId("extraction-asset-summaries");
   await assetSection.getByText("図表の要約").click();
   await expect(assetSection).toContainText("承認の流れを示す図");
@@ -1227,7 +1228,7 @@ test("確認待ちレシピの分割を一時設定でプレビューする", as
   const state = await mockWorkspace(page, { documentStatus: "REVIEW" });
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: "Chunk" }).click();
+  await page.getByRole("tab", { name: "チャンク" }).click();
   const preview = page.getByRole("region", { name: "分割プレビュー" });
   await expect(preview).toContainText(
     "保存済みの抽出結果を一時設定で分割します。レシピ設定や工程状態は変更しません。"
@@ -1275,7 +1276,7 @@ for (const viewport of [
       await route.fallback();
     });
     await page.goto("/documents/doc-1");
-    await page.getByRole("tab", { name: "Chunk" }).click();
+    await page.getByRole("tab", { name: "チャンク" }).click();
 
     const preview = page.getByRole("region", { name: "分割プレビュー" });
     const run = preview.getByRole("button", { name: "プレビュー実行" });
@@ -1312,7 +1313,7 @@ for (const viewport of [
     }
     const state = await mockWorkspace(page, { documentStatus: "REVIEW" });
     await page.goto("/documents/doc-1");
-    await page.getByRole("tab", { name: "Chunk" }).click();
+    await page.getByRole("tab", { name: "チャンク" }).click();
 
     const preview = page.getByRole("region", { name: "分割プレビュー" });
     const strategy = preview.getByRole("combobox", { name: "分割方式" });
@@ -1350,7 +1351,7 @@ for (const viewport of [
 test("分割プレビューで親子階層（small-to-big）の 5 項目を指定できる", async ({ page }) => {
   const state = await mockWorkspace(page, { documentStatus: "REVIEW" });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "Chunk" }).click();
+  await page.getByRole("tab", { name: "チャンク" }).click();
 
   const preview = page.getByRole("region", { name: "分割プレビュー" });
   await preview.getByRole("combobox", { name: "分割方式" }).click();
@@ -1394,7 +1395,7 @@ for (const viewport of [
       },
     });
     await page.goto("/documents/doc-1");
-    await page.getByRole("tab", { name: "Chunk" }).click();
+    await page.getByRole("tab", { name: "チャンク" }).click();
 
     const preview = page.getByRole("region", { name: "分割プレビュー" });
     await preview.getByRole("combobox", { name: "分割方式" }).click();
@@ -1422,7 +1423,7 @@ for (const viewport of [
       },
     });
     await page.goto("/documents/doc-1");
-    await page.getByRole("tab", { name: "Chunk" }).click();
+    await page.getByRole("tab", { name: "チャンク" }).click();
 
     const notice = page.getByRole("status").filter({ hasText: "親子階層で分割されていない Chunk です" });
     await expect(notice).toBeVisible();
@@ -1437,7 +1438,7 @@ for (const viewport of [
 test("親子階層（small-to-big）で分割した chunk には縮退の表示を出さない", async ({ page }) => {
   await mockWorkspace(page, { documentStatus: "REVIEW" });
   await page.goto("/documents/doc-1");
-  await page.getByRole("tab", { name: "Chunk" }).click();
+  await page.getByRole("tab", { name: "チャンク" }).click();
   const preview = page.getByRole("region", { name: "分割プレビュー" });
   await preview.getByRole("button", { name: "プレビュー実行" }).click();
 
@@ -1449,7 +1450,7 @@ test("分割プレビュー失敗を画面内に表示する", async ({ page }) 
   await mockWorkspace(page, { documentStatus: "REVIEW", previewFails: true });
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: "Chunk" }).click();
+  await page.getByRole("tab", { name: "チャンク" }).click();
   const preview = page.getByRole("region", { name: "分割プレビュー" });
   await preview.getByRole("button", { name: "プレビュー実行" }).click();
 
@@ -1461,10 +1462,10 @@ test("未保存の抽出修正がある間は分割プレビューを無効に�
   const state = await mockWorkspace(page, { documentStatus: "REVIEW" });
   await page.goto("/documents/doc-1");
 
-  await page.getByRole("tab", { name: "構造化要素" }).click();
+  await page.getByRole("tab", { name: "要素" }).click();
   await page.getByRole("button", { name: "構造化要素を修正" }).click();
   await page.locator('textarea[id^="review-edit-"]').first().fill("修正中の経費申請規程");
-  await page.getByRole("tab", { name: "Chunk" }).click();
+  await page.getByRole("tab", { name: "チャンク" }).click();
 
   const preview = page.getByRole("region", { name: "分割プレビュー" });
   await expect(preview).toContainText(

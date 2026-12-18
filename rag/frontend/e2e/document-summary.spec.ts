@@ -1,3 +1,4 @@
+import { emptyDocumentSections } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
@@ -62,6 +63,7 @@ async function openDocument(page: Page, { indexed = true }: { indexed?: boolean 
   await page.route(`**/api/documents/${DOC_ID}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/summary")) return route.fallback();
+    if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipe(indexed)]));
     if (path.includes("/content")) {
       return route.fulfill({ status: 200, contentType: "text/plain", body: "合成の本文" });

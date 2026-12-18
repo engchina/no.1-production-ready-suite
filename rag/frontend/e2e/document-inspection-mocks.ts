@@ -1,6 +1,20 @@
 /** 既存の合成文書fixtureを、閲覧用の部分取得APIの応答として返す。 */
 import type { Route } from "@playwright/test";
 
+/** 初期表示の章節が無い文書でも、一覧だけでなく章節 API の応答全体を返す。 */
+export function emptyDocumentSections(documentId: string) {
+  return {
+    document_id: documentId,
+    source: "extraction",
+    rules_mode: "parser",
+    sections: [],
+    extraction_section_count: 0,
+    page_count: null,
+    revision: null,
+    updated_at: null,
+  };
+}
+
 export async function fulfillDocumentInspection(route: Route, options: Parameters<Route["fulfill"]>[0]) {
   const url = new URL(route.request().url());
   const envelope = options?.json as {data?: Record<string, unknown> | unknown[]} | undefined;

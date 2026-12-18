@@ -465,7 +465,7 @@ export function DocumentWorkspace({
   // chunk のみの引用 deep-link は Chunk タブを初期表示する。
   const [inspectorTab, setInspectorTab] = useState<"navigation" | "text" | "extraction" | "chunks" | "derived" | "export">(() => {
     if (requestedElementId || requestedTableId || requestedCellRef) return "extraction";
-    return requestedChunkId ? "chunks" : "text";
+    return requestedChunkId ? "chunks" : "navigation";
   });
   const inspectorScope = `${documentId}:${selectedRecipeId}:${previewVariant}`;
   const [inspectorPage, setInspectorPage] = useState<{ scope: string; page: number } | null>(null);
@@ -1791,16 +1791,16 @@ export function DocumentWorkspace({
                 setInspectorTab(value as typeof inspectorTab);
               }}
               items={[
-                { id: "navigation", label: t("flow.extraction.navigation.title") },
-                { id: "text", label: t("flow.extraction.rawText") },
-                { id: "extraction", label: t("flow.extraction.title") },
+                { id: "navigation", label: t("flow.inspector.sections") },
                 {
                   id: "chunks",
-                  label: t("flow.chunks.title"),
+                  label: t("flow.inspector.chunks"),
                   count: tabCounts?.document_total === undefined ? tabCounts?.total : tabCounts.document_total - (tabCounts.derived_total ?? 0),
                 },
-                { id: "derived", label: t("flow.chunks.derived"), count: tabCounts?.derived_total },
-                { id: "export", label: t("flow.extractionExport.title") },
+                { id: "derived", label: t("flow.inspector.summary"), count: tabCounts?.derived_total },
+                { id: "extraction", label: t("flow.inspector.elements") },
+                { id: "text", label: t("flow.inspector.text") },
+                { id: "export", label: t("flow.inspector.export") },
               ]}
             />
 

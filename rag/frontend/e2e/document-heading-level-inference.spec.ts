@@ -140,7 +140,7 @@ async function mockDocument(page: Page, headingLevelInference: Record<string, un
 
 async function openNavigation(page: Page) {
   await page.goto(`/documents/${DOC_ID}`);
-  await page.getByRole("tab", { name: "章節ナビゲーション" }).click();
+  await expect(page.getByRole("tab", { name: "章節", exact: true })).toHaveAttribute("aria-selected", "true");
   const panel = page.locator("#inspector-panel-navigation");
   await expect(panel.getByTestId("extraction-navigation")).toContainText("合成の章 A");
   return panel;

@@ -4,7 +4,7 @@ version: 1.4.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 
 # RAG アーキテクチャ
@@ -46,7 +46,7 @@ updated: 2026-12-16
    - `elements` の無い抽出結果は `raw_text` から要素を推定し、`raw_text` の無い構造化結果は検索可能な element から本文を合成する。
    - Vision の呼び出しで Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
    - `python -m app.rag.enterprise_ai_probe` で LLM/VLM endpoint の request preview と実 response parsing を Oracle / Object Storage から切り離して確認できる。probe 出力には raw prompt、context、OCR 本文、回答本文を含めず、payload shape と parse summary だけを残す。
-   - `GET /api/documents/{document_id}/recipes/{recipe_id}/extraction-export?format=json|markdown|html|chunks` で、レシピの保存済み `StructuredExtraction` を JSON / Markdown / escaped HTML / 非 embedding chunk view として監査できる。文書の詳細の「抽出エクスポート」タブで Markdown / HTML / JSON をダウンロード・コピーでき、chunk の JSON は「Chunk / Citation」タブからダウンロードできる（`download=true` で添付として返す。内容の確認は「本文テキスト」「構造化要素」「Chunk / Citation」タブが担う。#561）。HTML は `tables[].cells` を safe `<table>` として再構成し、row / col / bbox lineage を保持する。保存済みの抽出結果から作り、再解析や外部の LLM / vector DB の呼び出しは行わない。
+   - `GET /api/documents/{document_id}/recipes/{recipe_id}/extraction-export?format=json|markdown|html|chunks` で、レシピの保存済み `StructuredExtraction` を JSON / Markdown / escaped HTML / 非 embedding chunk view として監査できる。文書の詳細の「エクスポート」タブで Markdown / HTML / JSON とチャンクの JSON をダウンロード・コピーできる（`download=true` で添付として返す。内容の確認は「本文」「要素」「チャンク」「要約」タブが担う。#561）。HTML は `tables[].cells` を safe `<table>` として再構成し、row / col / bbox lineage を保持する。保存済みの抽出結果から作り、再解析や外部の LLM / vector DB の呼び出しは行わない。
    - 実行中の文書（`PREPROCESSING` / `INGESTING` / `CHUNKING` / `INDEXING`）と、同じレシピに待機中・実行中の job がある文書への投入は 409 にする。
    - `INDEXED` の文書は、`force` なしなら job を `already_indexed` の SKIPPED にする。`force=true` は `INDEXED` の再取込に使える。再取込の間、検索に出している版（chunk・索引・抽出結果）は新しい版へ切り替わるまで残す（#4115）。
    - **工程と止める場所**: 取込は 前処理（PREPROCESS）→ 解析（EXTRACT）→ 分割（CHUNK）→ 索引（INDEX）の工程で進む。既定では工程の間で止めずに続ける（`RAG_AUTO_PARSE_AFTER_PREPROCESS_ENABLED`・`RAG_AUTO_CHUNK_AFTER_EXTRACT_ENABLED`・`RAG_AUTO_INDEX_AFTER_CHUNK_ENABLED`。既定はすべて true）。false にした工程の後は `PREPROCESSED` / `REVIEW`（解析の結果の確認待ち）/ `CHUNKED` で止まり、文書の詳細で結果を確かめてから approve の API で次の工程へ進める。後の工程は保存済みの `StructuredExtraction` を使い、解析し直さない。
