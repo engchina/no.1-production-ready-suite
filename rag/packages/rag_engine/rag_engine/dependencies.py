@@ -137,7 +137,7 @@ def report_degraded(kind: str, exc: BaseException) -> None:
         current.report_degraded(kind, exc)
 
 
-def search_adb_hybrid_chunks(**kwargs):
+def search_adb_hybrid_chunks(**kwargs: Any) -> Any:
     """注入された検索実装へ既存検索要求を転送する。"""
     return _get().search(**kwargs)
 
@@ -150,7 +150,7 @@ def injected_search_expansions(**kwargs: Any) -> list[Any]:
     return list(current.search_expansions(**kwargs))
 
 
-def check_adb_hybrid_search_ready(**kwargs):
+def check_adb_hybrid_search_ready(**kwargs: Any) -> Any:
     """準備不足は AdbHybridSearchUnavailable として呼び出し元へ伝播する。"""
     return _get().check_ready(**kwargs)
 
@@ -162,14 +162,14 @@ def parse_text_response(*args: Any, **kwargs: Any) -> Any:
         return _get().parse_text(*args, **kwargs)
 
 
-def parse_multimodal_response(*args, **kwargs):
+def parse_multimodal_response(*args: Any, **kwargs: Any) -> Any:
     """指定 schema の画像付き回答を取得する。呼出回数を llm_call_count に数える。"""
     _count_llm_call()
     with model_call_purpose(kwargs.pop("purpose", None)):
         return _get().parse_images(*args, **kwargs)
 
 
-def rerank_text_with_scores(*args, **kwargs):
+def rerank_text_with_scores(*args: Any, **kwargs: Any) -> Any:
     """指定した候補の順位と score を取得する。"""
     return _get().rerank(*args, **kwargs)
 

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 from uuid import uuid4
 
 from pr_backend_core.bounded_calls import ErrorKind, classify_error, parse_retry_after
@@ -220,7 +220,7 @@ def _openai_client(
     )
 
 
-def _serving_mode(models: Any, model_id: str):
+def _serving_mode(models: Any, model_id: str) -> object:
     if model_id.startswith("ocid1.generativeaiendpoint."):
         return models.DedicatedServingMode(endpoint_id=model_id)
     return models.OnDemandServingMode(model_id=model_id)
@@ -2290,7 +2290,17 @@ def _embedding_endpoint(settings: Settings) -> str:
     return oci_inference_endpoint(region)
 
 
-def _embedding_input_type(models: Any, input_type: str) -> str:
+class _EmbedTextDetails(Protocol):
+    INPUT_TYPE_SEARCH_DOCUMENT: str
+    INPUT_TYPE_SEARCH_QUERY: str
+    INPUT_TYPE_IMAGE: str
+
+
+class _EmbeddingModels(Protocol):
+    EmbedTextDetails: _EmbedTextDetails
+
+
+def _embedding_input_type(models: _EmbeddingModels, input_type: str) -> str:
     normalized = str(input_type or "").strip().upper()
     aliases = {
         "DOCUMENT": EMBEDDING_INPUT_TYPE_SEARCH_DOCUMENT,

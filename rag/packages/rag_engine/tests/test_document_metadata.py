@@ -113,6 +113,7 @@ class DocumentMetadataTests(unittest.TestCase):
                     "truncated": False,
                 },
             }
+            assert loaded is not None
             self.assertEqual(loaded.document_metadata, expected_document)
             for chunk in loaded.chunks:
                 self.assertEqual(chunk.metadata["document"], expected_document)
