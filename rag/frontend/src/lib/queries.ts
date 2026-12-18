@@ -441,6 +441,14 @@ export function useDocumentContentSummary(id: string | null, options: { awaiting
   });
 }
 
+// 文書の要約は各レシピの索引にも反映される。直接リンク用の取得も含めて更新する。
+export function invalidateSummaryChunks(qc: QueryClient, id: string) {
+  return qc.invalidateQueries({
+    queryKey: ["documents", id, "recipes"],
+    predicate: ({ queryKey }) => queryKey[4] === "chunk-window",
+  });
+}
+
 /** 文書全体の要約を作り直す（#4793）。 */
 export function useRegenerateDocumentContentSummary() {
   const qc = useQueryClient();
@@ -448,6 +456,7 @@ export function useRegenerateDocumentContentSummary() {
     mutationFn: (id: string) => api.regenerateDocumentContentSummary(id),
     onSuccess: (state, id) => {
       qc.setQueryData(queryKeys.documentContentSummary(id), state);
+      if (!state.summary?.generating) return invalidateSummaryChunks(qc, id);
     },
   });
 }

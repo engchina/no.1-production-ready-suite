@@ -3991,8 +3991,22 @@ for (const extension of ["txt", "md", "markdown"]) {
   });
 }
 
-async function mockDerivedChunks(page: Page, count: number, pdfPreview = false) {
-  await mockDocumentWorkspace(page, {pdfPreview});
+async function mockDerivedChunks(page: Page, count: number, pdfPreview = false, version: "active" | "pending" | "stale" = "active") {
+  await mockDocumentWorkspace(page, version === "pending" ? {documentStatus: "CHUNKED", pendingChunkSet: true} : {pdfPreview});
+  let summaryText = "申請を受け付け、内容を確認してから結果を通知します。";
+  const requests = { posts: 0, windowsAfterPost: 0, asyncRegeneration: false };
+  await page.route("**/api/documents/doc-1/summary", route => {
+    const posting = route.request().method() === "POST";
+    if (posting) requests.posts++;
+    // 非同期の場合、次の GET が完了を返すまではチャンクも旧本文のまま。
+    const generating = posting && requests.asyncRegeneration;
+    if (requests.posts && !generating) summaryText = "再作成した合成の要約です。";
+    return route.fulfill({json: {data: {enabled: true, summary: count ? {
+      text: version === "stale" ? "新しい版の要約です。" : summaryText,
+      status: "ready", generating, topics: ["申請の流れ"],
+      input_truncated: false, failure_code: null, generated_at: "2026-11-10T03:00:00Z",
+    } : null}}});
+  });
   const original = ["申請を受け付けます。", "内容を確認します。", "結果を通知します。"];
   await page.route("**/recipes/recipe-1/text-window", route => {
     const {element_id, offset} = route.request().postDataJSON();
@@ -4002,13 +4016,14 @@ async function mockDerivedChunks(page: Page, count: number, pdfPreview = false) 
   });
   await page.route("**/recipes/recipe-1/chunk-window?**", route => {
     const query = new URL(route.request().url()).searchParams;
+    if (requests.posts) requests.windowsAfterPost++;
     const offset = query.get("chunk_id") === "derived-25" ? 25 : Number(query.get("derived_offset") ?? 0);
     const items = original.map((text, i) => ({document_id: "doc-1", chunk_id: "source-" + i, chunk_index: i,
       content_kind: "text", text, element_ids: ["source-" + i], metadata: {}}));
     const derived = Array.from({length: count}, (_, i) => ({
       document_id: "doc-1", chunk_id: "derived-" + i, chunk_index: i + 3,
       content_kind: i === 0 ? "document_summary" : i === 25 ? "section_summary" : "field",
-      text: i === 0 ? "申請を受け付け、内容を確認してから結果を通知します。" : i === 25 ? "通知の手順を説明します。" : "抽出した項目 " + i,
+      text: i === 0 ? summaryText : i === 25 ? "通知の手順を説明します。" : "抽出した項目 " + i,
       element_ids: i ? ["synthetic-" + i] : [], metadata: {},
       source_total: i === 25 ? 3 : i === 1 ? 1 : 0,
       sources: i === 25 ? [{element_id: "source-0", ordinal: 1, page_number: 1}, {element_id: "source-2", ordinal: 3, page_number: null}] : [],
@@ -4017,6 +4032,7 @@ async function mockDerivedChunks(page: Page, count: number, pdfPreview = false) 
       scope_status: "exact", located_total: 3, document_total: count + (pdfPreview ? 4 : 3), document_unlocated_total: pdfPreview ? 1 : 0, derived_total: count, derived_offset: offset,
       derived_items: derived.slice(offset, offset + 25), unlocated_items: [], unlocated_total: 0}}});
   });
+  return requests;
 }
 
 test("要約・抽出情報は原文と区別し原本の移動で閉じない", {tag: "@responsive"}, async ({ page }) => {
@@ -4038,7 +4054,8 @@ test("要約・抽出情報は原文と区別し原本の移動で閉じない",
   await expect(summaryTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("document-chunk-list")).toHaveCount(0);
   await expect(section.getByRole("article")).toContainText("#4文書の要約");
-  await expect(section).toContainText("原本の特定の位置には対応していません。");
+  await expect(section.getByTestId("document-summary-text")).toHaveText("申請を受け付け、内容を確認してから結果を通知します。");
+  await expect(section.getByText("申請の流れ")).toBeVisible();
   await expect(section.getByRole("button", {name: "本文をコピー"})).toBeVisible();
   await expect(section.getByText(/element 未紐付け|document_summary|原文を表示/)).toHaveCount(0);
   await page.getByTestId("document-preview-pane").getByRole("button", {name:"次のページ", exact:true}).click();
@@ -4053,6 +4070,7 @@ test("要約・抽出情報は直接指定したページから確認可能な�
   const section = page.getByTestId("document-derived-chunks");
   await expect(section.getByRole("article")).toHaveAttribute("aria-current", "true");
   await expect(section).toContainText("#29章節要約");
+  await expect(page.getByTestId("document-summary")).toHaveCount(0);
   await expect(section).toContainText("2 / 3 件");
   await expect(section.getByRole("article")).toBeFocused();
   await section.getByRole("button", {name: "原文を表示 原文の要素 3"}).click();
@@ -4063,8 +4081,9 @@ test("要約・抽出情報は直接指定したページから確認可能な�
   await chunksTab.press("ArrowRight");
   await expect(section.getByRole("article")).toBeVisible();
   await expect(page.locator("#inspector-tab-derived")).toBeFocused();
-  await section.getByRole("button").first().click();
+  await section.getByRole("button", {name: "この範囲の先頭に戻る"}).click();
   await expect(section.getByRole("article")).toHaveCount(25);
+  await expect(section.getByTestId("document-summary-text")).toBeVisible();
   await expect(section.getByRole("article").nth(1)).toContainText("現在の版では原文を確認できません。");
   await expect(section.getByRole("article").nth(2)).toContainText("元になった原文の位置は記録されていません。");
   await expect(section.getByRole("button", {name: /原文を表示/})).toHaveCount(0);
@@ -4089,7 +4108,10 @@ test("要約・抽出情報がない文書でもタブから原文に戻れる",
   await mockDerivedChunks(page, 0);
   await page.goto("/documents/doc-1");
   await page.getByRole("tab", {name: /要約/}).click();
-  await expect(page.getByTestId("document-derived-chunks")).toContainText("この文書には要約・抽出情報がありません。");
+  const panel = page.getByTestId("document-derived-chunks");
+  await expect(panel.getByTestId("document-summary-empty")).toContainText("この文書の要約はまだありません。");
+  await expect(panel.getByRole("button", {name: "要約を作る", exact: true})).toBeEnabled();
+  await expect(panel.getByRole("article")).toHaveCount(0);
   await page.getByRole("tab", {name: /チャンク/}).click();
   await expect(page.getByTestId("document-chunk-list").getByText("本文", {exact: true})).toHaveCount(3);
   await expectNoPageOverflow(page);
@@ -4112,4 +4134,64 @@ test("要約・抽出情報の一覧は原本の移動で再取得しない", {t
   await expect(section.getByRole("article")).toHaveCount(25);
   expect(requests).toHaveLength(count);
   expect(await section.evaluate(node => node.scrollTop)).toBe(position);
+});
+
+test("要約のタブの移動では作り直さず、明示的な作り直し後にチャンクも読み直す", {tag: "@responsive"}, async ({page}) => {
+  const requests = await mockDerivedChunks(page, 1);
+  await page.goto("/documents/doc-1");
+  const panel = page.getByTestId("document-derived-chunks");
+  await expect(page.locator("#inspector-tab-navigation")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("document-summary")).toHaveCount(0);
+  for (const tab of ["derived", "chunks", "derived"]) {
+    await page.locator(`#inspector-tab-${tab}`).click();
+    if (tab === "derived") await expect(panel.getByText("申請の流れ")).toBeVisible();
+  }
+  expect(requests.posts).toBe(0);
+  await panel.getByRole("button", {name: "作り直す", exact: true}).click();
+  await expect.poll(() => requests.windowsAfterPost).toBeGreaterThan(0);
+  await expect(panel.getByTestId("document-summary-text")).toHaveText("再作成した合成の要約です。");
+  await expect(panel.getByText("再作成した合成の要約です。", {exact: true})).toHaveCount(1);
+  expect(requests.posts).toBe(1);
+});
+
+test("作り直しが非同期のときは完了を読み取ってからチャンクを更新する", {tag: "@responsive"}, async ({page}) => {
+  const requests = await mockDerivedChunks(page, 1);
+  requests.asyncRegeneration = true;
+  await page.goto("/documents/doc-1");
+  await page.locator("#inspector-tab-derived").click();
+  const panel = page.getByTestId("document-derived-chunks");
+  await panel.getByRole("button", {name: "作り直す", exact: true}).click();
+  await expect(panel.getByTestId("document-summary-generating")).toBeVisible();
+  await expect(panel.getByTestId("document-summary-text")).toHaveText("再作成した合成の要約です。", {timeout: 10_000});
+  await expect(panel.getByRole("button", {name: "作り直す", exact: true})).toBeEnabled();
+  expect(requests.posts).toBe(1);
+});
+
+for (const version of ["stale", "pending"] as const) {
+  test(`別の版の要約には最新の話題と作り直しを付けない (${version})`, {tag: "@responsive"}, async ({page}) => {
+    const requests = await mockDerivedChunks(page, 1, false, version);
+    await page.goto("/documents/doc-1?chunk_id=derived-0");
+    const panel = page.getByTestId("document-derived-chunks");
+    await expect(panel.getByRole("article")).toBeFocused();
+    await expect(panel.getByRole("article")).toContainText("申請を受け付け、内容を確認してから結果を通知します。");
+    await expect(panel).toContainText("有効な版の要約と照合できません。");
+    await expect(panel.getByText(/新しい版の要約|申請の流れ/)).toHaveCount(0);
+    await expect(panel.getByRole("button", {name: /作り直す|要約を作る/})).toHaveCount(0);
+    expect(requests.posts).toBe(0);
+  });
+}
+
+test("要約チャンクがあるときも読み込み失敗を版の不一致とせず再試行できる", {tag: "@responsive"}, async ({page}) => {
+  await mockDerivedChunks(page, 1);
+  let fail = true;
+  await page.route("**/api/documents/doc-1/summary", route => fail ? route.fulfill({status: 500, json: {data: null, error_messages: ["合成の失敗"]}}) : route.fallback());
+  await page.goto("/documents/doc-1?chunk_id=derived-0");
+  const panel = page.getByTestId("document-derived-chunks");
+  const retry = panel.getByRole("button", {name: "再試行", exact: true});
+  await expect(retry).toBeVisible({timeout: 15000});
+  await expect(panel).toContainText("申請を受け付け、内容を確認してから結果を通知します。");
+  await expect(panel).not.toContainText("照合できません");
+  fail = false;
+  await retry.click();
+  await expect(panel.getByText("申請の流れ")).toBeVisible();
 });

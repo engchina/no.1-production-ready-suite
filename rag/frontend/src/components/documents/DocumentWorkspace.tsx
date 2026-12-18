@@ -34,6 +34,7 @@ import {
 import { DocumentPreview } from "./DocumentPreview";
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
 import { HeadingLevelInferenceNote } from "./HeadingLevelInferenceNote";
+import { useDocumentSummary } from "./useDocumentSummary";
 import { DocumentSummaryPanel } from "./DocumentSummaryPanel";
 import { LanguagePackRecipeSummary, languagePackBuildText } from "./LanguagePackDocumentPanel";
 import { languagePackBuildNotice } from "./LanguagePackDocumentPanel.logic";
@@ -655,6 +656,14 @@ export function DocumentWorkspace({
   const recipeQueuedPhase = recipeQueueWait(selectedRecipe)?.phase ?? null;
   // 再処理の job が順番待ち・実行中の間は、レシピが claim まで持つ前回の失敗を出さない（#2687）。
   const ingestionActive = recipeIngestionActive(selectedRecipe, watchedJobStatuses);
+  const summary = useDocumentSummary(documentId, ingestionActive);
+  const pendingVersion = inspectionChunkSet && inspectionChunkSet !== selectedRecipe?.active_chunk_set_id;
+  const summaryItem = derivedWindow?.derived_items?.find(item => item.content_kind === "document_summary");
+  const summaryPanel = derivedOffset === 0 && !pendingVersion && (!summaryItem || summary.query.isPending || summary.query.isError ||
+    (inspectionChunkSet && summaryItem.text === summary.query.data?.summary?.text)) ? (
+    <DocumentSummaryPanel documentId={documentId} controller={summary} fallbackText={summaryItem?.text} chunkNumber={summaryItem ? summaryItem.chunk_index + 1 : undefined}
+      canRegenerate={summary.query.isSuccess && Boolean(selectedRecipe?.active_chunk_set_id)} />
+  ) : null;
   // 新しい job が動いている間は、この画面で前に失敗した承認・投入の job を失敗として拾わない（#2687）。
   const failedDocumentJob = ingestionActive
     ? null
@@ -1680,13 +1689,6 @@ export function DocumentWorkspace({
           </div>
         ) : null}
 
-        {/* 文書全体の要約（#4793）。取込の後に作る文書の説明。 */}
-        <DocumentSummaryPanel
-          documentId={documentId}
-          ingesting={ingestionActive}
-          canRegenerate={(recipesQuery.data ?? []).some((recipe) => recipe.active_chunk_set_id != null)}
-        />
-
         <DocumentKnowledgeBaseEditor
           documentId={documentId}
           initialKnowledgeBases={doc.knowledge_bases}
@@ -2064,16 +2066,19 @@ export function DocumentWorkspace({
                   <TimedLoadingState label={t("flow.chunks.loading")} operationKey="document-derived-load"><ListSkeleton rows={3} /></TimedLoadingState>
                 ) : chunkWindowQuery.isError ? (
                   <ApiErrorState fallback={t("flow.chunks.loadError")} error={chunkWindowQuery.error} onRetry={() => void chunkWindowQuery.refetch()} />
-                ) : derivedTotal === 0 ? (
+                ) : derivedTotal === 0 && !summaryPanel ? (
                   <p className="text-sm text-fg-muted">{t("flow.chunks.derivedEmpty")}</p>
                 ) : (
                   <>
                     <InspectionContinuation offset={derivedOffset} total={derivedTotal} limit={25}
                       rangeLabel={t("flow.chunks.derivedRange", {start: derivedOffset + 1, end: Math.min(derivedOffset + 25, derivedTotal), total: derivedTotal})}
                       disabled={chunkWindowQuery.isFetching} onOffset={offset => { setDerivedSelection(null); setDerivedOffset(offset); }} />
+                    {!summaryItem ? summaryPanel : null}
                     {derivedWindow?.derived_items?.map(item => (
                       <DerivedChunkCard key={item.chunk_id} item={item} selected={item.chunk_id === derivedSelection} focusOnOpen={focusDerivedLink && requestedDerived?.chunk_id === item.chunk_id && previewFocusSource === "page"}
-                        onSource={source => selectDerivedSource(source, item.chunk_id)} />
+                        onSource={source => selectDerivedSource(source, item.chunk_id)}>
+                        {item === summaryItem ? summaryPanel : null}
+                      </DerivedChunkCard>
                     ))}
                   </>
                 )}
@@ -3786,7 +3791,8 @@ function InspectionContinuation({offset, total, limit, onOffset, disabled = fals
   </div>;
 }
 
-function DerivedChunkCard({ item, selected, focusOnOpen, onSource }: {
+function DerivedChunkCard({ item, selected, focusOnOpen, onSource, children }: {
+  children?: ReactNode;
   item: DerivedChunkView;
   selected: boolean;
   focusOnOpen: boolean;
@@ -3800,42 +3806,47 @@ function DerivedChunkCard({ item, selected, focusOnOpen, onSource }: {
     <article ref={card} tabIndex={-1} aria-current={selected || undefined}
       data-surface-tint={selected ? "accent" : undefined}
       className={`space-y-2 rounded-md border p-3 ${selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface"}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <IndexBadge>#{item.chunk_index + 1}</IndexBadge>
-          {contentKindLabel(item.content_kind)}
-        </h3>
-        <CopyButton text={item.text} variant="ghost" size="sm" label={t("flow.chunks.copy")}
-          copiedMessage={t("flow.chunks.copied")} failedMessage={t("flow.chunks.copyFailed")} />
-      </div>
-      <p className="whitespace-pre-wrap break-words text-sm">{item.text}</p>
-      {item.content_kind === "document_summary" ? (
-        <p className="text-sm text-fg-muted">{t("flow.chunks.wholeDocument")}</p>
-      ) : !item.sources.length ? (
-        <p className="text-sm text-fg-muted">{t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")}</p>
-      ) : (
+      {children ?? (
         <>
-          {item.sources.length < item.source_total ? (
-            <p className="text-sm text-fg-muted">{t("flow.chunks.partialSource", {verified: item.sources.length, total: item.source_total})}</p>
-          ) : null}
-          <ul className="space-y-1">
-            {item.sources.map(source => {
-              const label = source.page_number
-                ? t("flow.chunks.sourcePage", {page: source.page_number, ordinal: source.ordinal})
-                : t("flow.chunks.sourceElement", {ordinal: source.ordinal});
-              return (
-                <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" key={source.element_id}>
-                  <span className="text-balance text-sm text-fg-muted">{label}</span>
-                  <Button size="sm" variant="secondary" icon={FileSearch}
-                    aria-label={`${t("flow.chunks.showSource")} ${label}`} onClick={() => onSource(source)}>
-                    {t("flow.chunks.showSource")}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <IndexBadge>#{item.chunk_index + 1}</IndexBadge>
+              {contentKindLabel(item.content_kind)}
+            </h3>
+            <CopyButton text={item.text} variant="ghost" size="sm" label={t("flow.chunks.copy")}
+              copiedMessage={t("flow.chunks.copied")} failedMessage={t("flow.chunks.copyFailed")} />
+          </div>
+          <p className="whitespace-pre-wrap break-words text-sm">{item.text}</p>
+          {item.content_kind === "document_summary" ? (
+            <p className="text-sm text-fg-muted">{t("flow.chunks.wholeDocument")} {t("documents.summary.unmatched")}</p>
+          ) : !item.sources.length ? (
+            <p className="text-sm text-fg-muted">{t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")}</p>
+          ) : (
+            <>
+              {item.sources.length < item.source_total ? (
+                <p className="text-sm text-fg-muted">{t("flow.chunks.partialSource", {verified: item.sources.length, total: item.source_total})}</p>
+              ) : null}
+              <ul className="space-y-1">
+                {item.sources.map(source => {
+                  const label = source.page_number
+                    ? t("flow.chunks.sourcePage", {page: source.page_number, ordinal: source.ordinal})
+                    : t("flow.chunks.sourceElement", {ordinal: source.ordinal});
+                  return (
+                    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" key={source.element_id}>
+                      <span className="text-balance text-sm text-fg-muted">{label}</span>
+                      <Button size="sm" variant="secondary" icon={FileSearch}
+                        aria-label={`${t("flow.chunks.showSource")} ${label}`} onClick={() => onSource(source)}>
+                        {t("flow.chunks.showSource")}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
         </>
       )}
+
     </article>
   );
 }

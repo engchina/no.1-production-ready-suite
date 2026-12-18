@@ -63,6 +63,12 @@ async function openDocument(page: Page, { indexed = true }: { indexed?: boolean 
   await page.route(`**/api/documents/${DOC_ID}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/summary")) return route.fallback();
+    if (path.endsWith("/chunk-window")) {
+      return route.fulfill(ok({
+        items: [], total: 0, offset: 0, limit: 25, complete: true, scope_status: "exact",
+        document_total: 0, derived_items: [], derived_total: 0, derived_offset: 0,
+      }));
+    }
     if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipe(indexed)]));
     if (path.includes("/content")) {
@@ -91,7 +97,8 @@ async function openDocument(page: Page, { indexed = true }: { indexed?: boolean 
     )
   );
   await page.goto(`/documents/${DOC_ID}`);
-  return page.getByTestId("document-summary");
+  await page.locator("#inspector-tab-derived").click();
+  return page.getByTestId("document-derived-chunks").getByTestId("document-summary");
 }
 
 test("作成済みの要約は、文・話題の語・作成日時・切り詰めの注記を出す", { tag: "@responsive" }, async ({ page }, testInfo) => {
