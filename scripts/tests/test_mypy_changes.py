@@ -4,10 +4,11 @@ import json
 import subprocess
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.mypy_changes import check, project
+from scripts.mypy_changes import check, inspect, project, summarize
 
 
 class TypeChanges(unittest.TestCase):
@@ -45,3 +46,62 @@ class TypeChanges(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess([], 2, result(2).stdout)
             with self.assertRaises(RuntimeError):
                 check(folder, {file})
+
+    def test_rule_counts_keep_replacements_and_duplicates(self) -> None:
+        first = ("x.py", "assignment", "a", b"x")
+        second = ("x.py", "assignment", "a", b"y")
+        counts = summarize(Counter({first: 2}), Counter({first: 1, second: 1}))
+        self.assertEqual(counts["resolved"], {"assignment": 1})
+        self.assertEqual(counts["added"], {"assignment": 1})
+        self.assertEqual(counts["before"], counts["after"])
+
+    def test_report_includes_deleted_project_and_last_fix(self) -> None:
+        old = {Path("old/x.py"), Path("new/x.py")}
+        new = {Path("new/x.py")}
+        error = Counter({("x.py", "assignment", "a", b"private"): 1})
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("scripts.mypy_changes.git", return_value=b"1234"),
+            patch("scripts.mypy_changes.paths", side_effect=[old, new, old]),
+            patch("scripts.mypy_changes.snapshot"),
+            patch("scripts.mypy_changes.version", return_value="1"),
+            patch.object(Path, "read_bytes", return_value=b""),
+            patch(
+                "scripts.mypy_changes.check",
+                side_effect=[Counter(), error, Counter(), error],
+            ),
+        ):
+            report = Path(tmp) / "report.json"
+            self.assertEqual(inspect("HEAD", False, report), 0)
+            text = report.read_text()
+            self.assertNotIn("private", text)
+            result = json.loads(text)
+            self.assertEqual(result["base"], "1234")
+            self.assertEqual(result["projects"]["old"]["files_after"], 0)
+            for project_result in result["projects"].values():
+                self.assertEqual(project_result["rules"]["resolved"], {"assignment": 1})
+                self.assertEqual(project_result["rules"]["after"], {})
+
+    def test_report_preserves_blocking_and_advisory_rules(self) -> None:
+        target = Path("pkg/x.py")
+        error = ("x.py", "assignment", "a", b"x")
+        optional = ("x.py", "import-untyped", "b", b"y")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("scripts.mypy_changes.git", return_value=b"1234"),
+            patch("scripts.mypy_changes.paths", side_effect=[set(), {target}, {target}]),
+            patch("scripts.mypy_changes.version", return_value="1"),
+            patch.object(Path, "read_bytes", return_value=b""),
+            patch(
+                "scripts.mypy_changes.check",
+                return_value=Counter({error: 2, optional: 1}),
+            ),
+        ):
+            report = Path(tmp) / "report.json"
+            self.assertEqual(inspect("HEAD", False, report), 1)
+            result = json.loads(report.read_text())
+            self.assertEqual(result["blocking_added"], 2)
+            self.assertEqual(
+                result["projects"]["pkg"]["rules"]["added"],
+                {"assignment": 2, "import-untyped": 1},
+            )
