@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Literal
 
 from rag_engine.generation.grounded import CheckedItem, verify
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
@@ -10,7 +11,15 @@ EXAMPLES = Path(__file__).with_name("fixtures") / "answer_accuracy"
 CASES = json.loads((EXAMPLES / "cases.json").read_text())
 
 
-def checked(text, quote, *, request="Q1", evidence="E1", kind="operation", condition=""):
+def checked(
+    text: str,
+    quote: str,
+    *,
+    request: str = "Q1",
+    evidence: str = "E1",
+    kind: Literal["operation", "rule", "confirmation", "gap"] = "operation",
+    condition: str = "",
+) -> CheckedItem:
     return CheckedItem(
         GroundedItem(
             kind=kind,

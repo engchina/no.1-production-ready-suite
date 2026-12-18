@@ -1,6 +1,7 @@
 """table structure の挙動を保護するテスト。"""
 
 import unittest
+from typing import Any
 
 from rag_engine.parsing.table_structure import parse_html_table_structure, table_row_group_text, table_row_groups
 
@@ -165,9 +166,10 @@ def test_row_groups_match_the_full_text_reference_on_a_large_table() -> None:
             rows.append(f"<tr><td>種別{i}</td><td>{i * 100}</td><td></td></tr>")
     structure = parse_html_table_structure("<table><caption>料金表</caption>" + "".join(rows) + "</table>")
 
-    def reference(target):
+    def reference(target: int) -> list[tuple[int, int]]:
         data_rows = structure["rows"][structure["header_row_count"] :]
-        groups, current = [], []
+        groups: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
         for row in data_rows:
             candidate = [*current, row]
             if current and len(table_row_group_text(structure, candidate, heading_text="料金 > 一覧")) > target:

@@ -1,10 +1,17 @@
 """親の混在機能を引用へ転写せず、省略可能な監査値で操作を失わない。"""
 
+from typing import TypedDict, Unpack
+
 from rag_engine.generation.answering import AnswerRecord
 from rag_engine.retrieval.evidence_selection import evidence_spans
 
 
-def record(uid, text, level="parent", **kwargs):
+class _Overrides(TypedDict, total=False):
+    parent_chunk_uid: str
+    metadata: dict[str, object]
+
+
+def record(uid: str, text: str, level: str = "parent", **kwargs: Unpack[_Overrides]) -> AnswerRecord:
     return AnswerRecord(
         id=uid,
         chunk_uid=uid,

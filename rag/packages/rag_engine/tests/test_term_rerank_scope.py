@@ -29,7 +29,7 @@ def test_term_expanded_question_is_used_as_a_rerank_query(monkeypatch: pytest.Mo
     calls = []
     monkeypatch.setattr(answering, "_rerank_configured", lambda settings: True)
 
-    def rank(query, documents, settings, top_n):
+    def rank(query: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         calls.append(query)
         scores = [0.68, 0.64, 0.59] if query == original else [0.85, 0.84, 0.99]
         return [RerankTextRank(i, scores[i]) for i in sorted(range(3), key=lambda i: -scores[i])]

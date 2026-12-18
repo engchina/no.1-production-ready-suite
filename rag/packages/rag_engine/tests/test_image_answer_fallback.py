@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from rag_engine.config import get_settings
-from rag_engine.generation.answering import AnswerContext, AnswerRecord, AnswerResponse
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 
 
 def response(*, missing=True, addressed=(), used_image=False):

@@ -13,6 +13,7 @@ from pr_backend_core.response_schema import with_schema_field_guide
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import AnswerContext, _grounded_prompt
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
+from rag_engine.generation.response_language import generation_language_schema
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
 from rag_engine.models.llm import ExternalDataItem, GroundedDraft, GuideRequirementCoverage
 
@@ -192,7 +193,7 @@ def test_rules_moved_to_the_schema_reach_the_model() -> None:
 
     原文の表記を保つ規則の置き場所は、決定 D-6172（rag/docs/decisions/D-6172-answer-in-question-language.md）を確かめる。
     """
-    model = grounded.generation_language_schema(grounded.generation_output_model(QUESTION), QUESTION)
+    model = generation_language_schema(grounded.generation_output_model(QUESTION), QUESTION)
     wire = json.dumps(type_to_text_format_param(model), ensure_ascii=False)
     assert "answer_body" in wire and "citations" not in wire
     assert "summary_part_indexes" not in wire and "answer_parts" not in wire

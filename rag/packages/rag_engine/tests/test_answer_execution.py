@@ -4,13 +4,14 @@ import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from typing import TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 from unittest.mock import patch
 
 import rag_engine.generation.answering as generation
 from rag_engine.config import get_settings
 from rag_engine.generation.answer_models import (
     QUESTION_DISPLAY_METADATA_SEPARATOR,
+    AnswerContext,
     AnswerQuestionResult,
     QuestionTextSearchInfo,
     extract_original_question,
@@ -132,7 +133,7 @@ class AnswerExecutionTests(unittest.TestCase):
         )
 
         deps = AnswerDependencies(search=None, check_ready=None, parse_text=lambda *a, **k: "ok", parse_images=None, rerank=None)
-        lines = []
+        lines: list[str] = []
         token = _execution_lines.set(lines)
         try:
             with bind_dependencies(deps), _execution_step("判定") as step:
@@ -163,7 +164,7 @@ class AnswerExecutionTests(unittest.TestCase):
             _structured_steps,
         )
 
-        steps = []
+        steps: list[dict[str, Any]] = []
         lines: list[str] = []
         token = _structured_steps.set(steps)
         lines_token = _execution_lines.set(lines)
@@ -270,7 +271,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertIn("一部の候補は不採用", display)
 
     def test_same_keyword_reference_keeps_stage_boundaries_and_changed_terms(self) -> None:
-        lines = []
+        lines: list[str] = []
         token = _execution_lines.set(lines)
         try:
             for name, words in (("初回", ("最初の語",)), ("再確認", ("最初の語",)), ("補正後", ("新しい語",))):
@@ -341,7 +342,7 @@ class AnswerExecutionTests(unittest.TestCase):
         steps: list[tuple[int, str]] = []
         depth = [0]
 
-        def listener(name, outcome, elapsed, record):
+        def listener(name: str, outcome: str, elapsed: float, record: object) -> None:
             if outcome == "started":
                 steps.append((depth[0], name))
                 depth[0] += 1
@@ -407,7 +408,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.search.assert_not_called()
 
     def test_rerank_failure_reports_fallback_without_reordering(self) -> None:
-        lines = []
+        lines: list[str] = []
         token = _execution_lines.set(lines)
         try:
             with patch.object(generation, "rerank_text_with_scores", side_effect=RuntimeError("unavailable")):
@@ -431,7 +432,7 @@ class AnswerExecutionTests(unittest.TestCase):
     def test_concurrent_requests_keep_separate_records(self) -> None:
         barrier = Barrier(2)
 
-        def search(*args, **kwargs):
+        def search(*args: object, **kwargs: object) -> AnswerContext:
             barrier.wait(timeout=5)
             return self.context
 

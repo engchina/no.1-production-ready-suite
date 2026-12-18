@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import TypedDict
 
 from rag_engine.knowledge.classification import (
     classification_filter_from_values,
@@ -48,8 +49,14 @@ def test_optional_blank_and_unknown_values() -> None:
     assert value.small_category == "manual"
 
 
+class _Payload(TypedDict):
+    classification: dict[str, str]
+    chunks: list[dict[str, dict[str, dict[str, str]]]]
+    classification_filter: dict[str, str]
+
+
 def test_nested_normalization_keeps_saved_categories_and_is_idempotent() -> None:
-    payload = {
+    payload: _Payload = {
         "classification": {"large_category": "分類A", "middle_category": "分類B", "small_category": "未分類"},
         "chunks": [{"metadata": {"classification": {"large_category": "10_分類C", "middle_category": "20_分類D"}}}],
         "classification_filter": {"large_category": "分類E", "middle_category": "分類F"},

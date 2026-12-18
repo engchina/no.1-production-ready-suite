@@ -26,7 +26,7 @@ from tests.citation_unit_support import without_unit_annotations
 from tests.grounded_stub import AnswerOutput, CitedEvidenceOutput
 
 
-def output(evidence_id=""):
+def output(evidence_id: str = "") -> AnswerOutput:
     """実 API 呼出を置き換える構造化回答を返す。"""
     return AnswerOutput(
         answer="supported",
@@ -53,6 +53,7 @@ class DocumentIdentityTests(TestCase):
                 batch = ChunkingService().chunk(ChunkRequest(document))
                 saved = persist_batch(batch, output_dir=directory)
                 restored = load_chunk_run_by_id(directory, saved.chunk_run_id)
+                assert restored is not None
                 self.assertEqual(restored.source_file_sha256, "")
                 self.assertEqual(_document_id(saved), _document_id(restored))
                 identities.append(_document_id(restored))

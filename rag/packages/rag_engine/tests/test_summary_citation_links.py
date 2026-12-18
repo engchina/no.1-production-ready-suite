@@ -1,10 +1,13 @@
 """摘要と最終本文の引用対応を、意味監査の実施とは別に検証する。"""
 
+from typing import Any
+
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.models.llm import GroundedDraft
 from tests.test_grounded_answer import context, draft, ids, item, record
 
 
-def _case(indexes=None):
+def _case(indexes: list[int] | None = None) -> tuple[AnswerContext, dict[str, Any]]:
     text = "項目 A は記録の識別子です。"
     ctx = context(record(0, text, "項目の説明", source="synthetic-a.txt"))
     value = draft(item(ids(ctx)[text], text, text), summary="項目 A は記録を識別します。")

@@ -1,7 +1,7 @@
 """Responses API へ送る要求で、応答 schema の項目の説明が system の指示の Step だけにある（#5230）。"""
 
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -16,7 +16,7 @@ class _Probe(BaseModel):
     color: Literal["c1", "c2", "c3"] = Field(description="c1=赤、c2=緑、c3=青。")
 
 
-def _request(text_format: type[BaseModel], system: str | None) -> dict:
+def _request(text_format: type[BaseModel], system: str | None) -> dict[str, Any]:
     messages = [{"role": "user", "content": "合成の質問"}]
     if system is not None:
         messages.insert(0, {"role": "system", "content": system})

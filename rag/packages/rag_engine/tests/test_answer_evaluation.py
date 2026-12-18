@@ -295,6 +295,7 @@ def test_successful_evaluation_is_saved_and_keeps_generation_external_state() ->
         result = generated_answer(external_data_required=True, external_data_items=("実行ログ",))
         with patch(PARSE, side_effect=verdict()) as parse:
             saved = save_answer_result(result, settings, standard_answer="標準", evaluation_provider="chosen")
+        assert saved is not None
         stored = json.loads((Path(tmp) / "run1" / "answers" / f"{saved.answer_id}.json").read_text())
         assert stored["evaluation"]["status"] == "completed"
         assert stored["evaluation"]["answer_correctness"] == 1.0
@@ -308,6 +309,7 @@ def test_error_does_not_prevent_answer_persistence_or_leak_details() -> None:
         settings = replace(get_settings(), output_dir=Path(tmp))
         with patch(PARSE, side_effect=RuntimeError("private connection details")):
             saved = save_answer_result(generated_answer(), settings, standard_answer="標準")
+        assert saved is not None
         stored = json.loads((Path(tmp) / "run1" / "answers" / f"{saved.answer_id}.json").read_text())
         assert stored["answer_text"] == "回答"
         assert stored["evaluation"]["status"] == "error"
@@ -321,5 +323,6 @@ def test_unfinished_evaluation_preserves_original_review_state(status: str) -> N
         generated = generated_answer(external_data_required=True, external_data_items=("実行ログ",), needs_human_review=True)
         with patch("rag_engine.evaluation.answer_eval.evaluate_answer_payload", return_value={"status": status}):
             saved = save_answer_result(generated, settings, standard_answer="標準")
+        assert saved is not None
         assert saved.payload["needs_human_review"] is True
         assert saved.payload["external_data_items"] == ["実行ログ"]

@@ -24,7 +24,7 @@ def record(identity: str, screen: str, business: str) -> AnswerRecord:
 @pytest.mark.parametrize(
     "question", ["画面 A の設定手順を教えてください。", "業務 A だけでなく他の資料も比較してください。", "画面 A は参照しないでください。"]
 )
-def test_question_labels_do_not_override_model_order(monkeypatch, question):
+def test_question_labels_do_not_override_model_order(monkeypatch: pytest.MonkeyPatch, question: str) -> None:
     first = record("a", "画面 A", "業務 A")
     second = record("b", "画面 B", "業務 B")
     monkeypatch.setattr(answering, "_rerank_records", lambda *args, **kwargs: [second, first])

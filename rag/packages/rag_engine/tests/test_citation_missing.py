@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Never
 
 import pytest
 
@@ -16,6 +16,7 @@ from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.generation.full_answer_wire import (
     CITATION_MISSING_MESSAGE,
+    FullAnswerWire,
     full_answer_model,
     lacks_citation,
 )
@@ -64,7 +65,9 @@ def test_a_missing_citation_is_retried_once_with_the_finding_and_the_retry_binds
     assert prompts[1].startswith(prompts[0] + "\n\n## Step ")
     assert CITATION_MISSING_MESSAGE in prompts[1]
     system_steps = [int(number) for number in re.findall(r"(?m)^## Step (\d+):", grounded.generation_system_prompt())]
-    assert re.search(r"## Step (\d+): 引用のラベルを書く", prompts[1]).group(1) == str(system_steps[-1] + 2)
+    match = re.search(r"## Step (\d+): 引用のラベルを書く", prompts[1])
+    assert match is not None
+    assert match.group(1) == str(system_steps[-1] + 2)
     assert response.answer_text.startswith(BODY)
     assert len(response.generation_trace["citation_lines"]) == 1
     assert response.cited_evidence
@@ -118,6 +121,7 @@ def test_padded_marks_count_as_citations(mark: str) -> None:
 def test_no_citation_is_required_when_no_evidence_was_sent() -> None:
     empty = SentUnitCatalog(())
     wire = full_answer_model(empty).model_validate({"answer_body": BODY, "response_kind": "answered", "confidence": "high"})
+    assert isinstance(wire, FullAnswerWire)
     assert wire.answer_body == BODY
     assert not lacks_citation(BODY, "answered", empty)
 
@@ -136,7 +140,9 @@ def test_batched_reading_checks_only_the_final_generation(cited_from: int | None
 
     def final_reply(sent: str) -> dict[str, Any]:
         nonlocal attempts
-        unit = re.search(r"(?m)^\d+\| \[(E[0-9]+\.[0-9]+)\] " + re.escape(PRINCIPLE), sent).group(1)
+        match = re.search(r"(?m)^\d+\| \[(E[0-9]+\.[0-9]+)\] " + re.escape(PRINCIPLE), sent)
+        assert match is not None
+        unit = match.group(1)
         cited = cited_from is not None and attempts >= cited_from
         attempts += 1
         return {"answer_body": "係長が承認します。" + (f"[{unit}]" if cited else ""), "response_kind": "answered", "confidence": "high"}
@@ -148,7 +154,7 @@ def test_batched_reading_checks_only_the_final_generation(cited_from: int | None
             return schema(findings=[finding(value, answer=PRINCIPLE) for value in values if body(value).startswith(PRINCIPLE)])
         return retrying_parse(schema, prompt, final_reply, retries=settings.llm_max_retries, calls=calls, prompts=prompts)
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> Never:
         pytest.fail("不要な呼出し")
 
     records = [_record(0, PRINCIPLE + FILLER[:2000], score=0.9), _record(1, "補足" + FILLER, score=0.5)]

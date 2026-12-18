@@ -10,6 +10,7 @@ import pytest
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.full_answer_wire import (
+    FullAnswerWire,
     bracket_bare_labels,
     canonical_full_answer,
     full_answer_model,
@@ -20,13 +21,17 @@ from tests.test_full_answer_wire import two_sources_catalog
 BODY = "資料には質問の条件に当てはまる記載が見当たりません。関連する記載は次のとおりです。"
 
 
-def _render(units, body, *, kind="insufficient_evidence", question="合成の質問"):
+def _render(
+    units: SentUnitCatalog, body: str, *, kind: str = "insufficient_evidence", question: str = "合成の質問"
+) -> grounded.RenderedAnswer:
     """``full_answer_model → canonical_full_answer → grounded.verify → render_full_answer``（Issue の合成の対照）。"""
     wire = full_answer_model(units, question=question).model_validate({"answer_body": body, "response_kind": kind, "confidence": "low"})
     draft = canonical_full_answer(wire, units)
     checked, dropped = grounded.verify(question, draft, [snapshot.span() for snapshot in units.snapshots])
     assert dropped == []
-    return render_full_answer(draft, checked)
+    rendered = render_full_answer(draft, checked)
+    assert isinstance(rendered, grounded.RenderedAnswer)
+    return rendered
 
 
 @pytest.mark.parametrize(
@@ -88,7 +93,9 @@ def test_parts_of_codes_and_unsent_labels_stay_as_text(body: str) -> None:
     assert bracket_bare_labels(body, units, "合成の質問") == body
     # 今回の根拠に無い単位も、括弧が無ければ形式の不合格にしない。
     payload = {"answer_body": body, "response_kind": "insufficient_evidence", "confidence": "low"}
-    assert full_answer_model(units, question="合成の質問").model_validate(payload).answer_body == body
+    answer = full_answer_model(units, question="合成の質問").model_validate(payload)
+    assert isinstance(answer, FullAnswerWire)
+    assert answer.answer_body == body
 
 
 def test_bracketed_marks_are_left_as_they_are() -> None:

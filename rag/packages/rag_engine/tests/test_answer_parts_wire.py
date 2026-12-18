@@ -20,7 +20,7 @@ def case() -> tuple[dict[str, Any], type[BaseModel], SentUnitCatalog]:
     original = snapshot()
     catalog = SentUnitCatalog([original])
     schema = answer_parts_model(generation_draft_wire_model(), catalog)
-    raw = {
+    raw: dict[str, Any] = {
         "response_kind": "answered",
         "answer_parts": [
             {
@@ -51,7 +51,7 @@ def case() -> tuple[dict[str, Any], type[BaseModel], SentUnitCatalog]:
 
 
 @pytest.mark.parametrize("change", ["missing_result", "missing_basis", "invented_source", "direct_text"])
-def test_invalid_declared_derived_or_free_direct_fact_cannot_parse(change):
+def test_invalid_declared_derived_or_free_direct_fact_cannot_parse(change: str) -> None:
     raw, schema, _ = case()
     answer = raw["answer_parts"][1]["answer"]
     if change == "missing_result":
@@ -80,7 +80,7 @@ def test_gap_and_summary_have_no_fabricated_source() -> None:
 def test_no_sent_source_allows_only_a_gap_at_the_generation_boundary() -> None:
     catalog = SentUnitCatalog(())
     schema = answer_parts_model(generation_draft_wire_model(), catalog)
-    raw = {
+    raw: dict[str, Any] = {
         "response_kind": "answered",
         "answer_parts": [{"request_id": "Q1", "requirement": "不足の値", "answer": {"kind": "gap", "text": "資料が必要です。"}}],
         "confidence": "low",
@@ -108,7 +108,11 @@ def test_source_method_and_result_are_typed_and_the_plan_is_not_generated() -> N
     fields = list(document["properties"])
     # 質問の種類（導出が要るか）を要点より先に生成させる（#4611）。
     assert fields[:3] == ["response_language", "question_type", "answer_parts"]
-    strict = type_to_text_format_param(schema)["schema"]
+    response_format = type_to_text_format_param(schema)
+    assert response_format["type"] == "json_schema"
+    strict = response_format["schema"]
+    assert isinstance(strict["properties"], dict)
+    assert isinstance(strict["required"], list)
     assert list(strict["properties"])[:3] == strict["required"][:3] == ["response_language", "question_type", "answer_parts"]
     assert "request_coverage" not in fields
     assert "relation" not in json.dumps(document)
@@ -175,6 +179,7 @@ def test_formal_generation_entry_uses_a_complete_body_without_per_part_types() -
 
     _, _, catalog = case()
     schema = grounded.generation_output_model("対象の値は何ですか。", unit_catalog=catalog)
+    assert hasattr(schema, "_uses_full_answer")
     assert schema._uses_full_answer
     assert "answer_body" in schema.model_json_schema()["properties"]
     assert "answer_parts" not in schema.model_json_schema()["properties"]
@@ -183,7 +188,7 @@ def test_formal_generation_entry_uses_a_complete_body_without_per_part_types() -
 
 
 @pytest.mark.parametrize("request_count,source_count", [(1, 7), (40, 2)])
-def test_selected_facts_are_not_limited_by_the_number_of_generated_parts(request_count, source_count):
+def test_selected_facts_are_not_limited_by_the_number_of_generated_parts(request_count: int, source_count: int) -> None:
     from copy import deepcopy
 
     sources = [snapshot(evidence_id=f"source-{index}", label=f"E{index + 1}", source_id=f"source-{index}") for index in range(source_count)]

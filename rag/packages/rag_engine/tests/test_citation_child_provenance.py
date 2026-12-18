@@ -3,10 +3,12 @@
 同じ親（まとまり）・同じ頁に、見出し・注意の子 H と図の説明の子 F がある合成の文書で確かめる。
 """
 
+from typing import Never, TypedDict, Unpack
+
 from rag_engine.config import get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
-from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, GroundedAnswer
 from rag_engine.generation.answer_payload import answer_evidence_items
 from rag_engine.generation.answering import (
     _grounded_spans,
@@ -23,7 +25,13 @@ FIGURE = "図の説明: 合成の装置の左の枠に値 B を入れると、�
 QUESTION = "合成の装置で結果 C を出すには？"
 
 
-def _record(uid: str, text: str, level: str, **kwargs) -> AnswerRecord:
+class _RecordOptions(TypedDict, total=False):
+    parent_chunk_uid: str
+    child_chunk_ids: tuple[str, ...]
+    body_text: str
+
+
+def _record(uid: str, text: str, level: str, **kwargs: Unpack[_RecordOptions]) -> AnswerRecord:
     return AnswerRecord(
         id=uid,
         chunk_uid=uid,
@@ -70,7 +78,7 @@ def _context() -> AnswerContext:
 
 
 class _Model:
-    def __init__(self, draft: dict, audit: dict):
+    def __init__(self, draft: dict[str, object], audit: dict[str, object]):
         self.draft, self.audit = draft, audit
 
     def __call__(self, system, prompt, settings, schema, **options):
@@ -79,7 +87,7 @@ class _Model:
         return schema.model_validate(self.audit)
 
 
-def _run(items: list[dict]):
+def _run(items: list[dict[str, object]]) -> GroundedAnswer:
     reviews = [{"index": i, "support": "supported", "applicability": "matched", "condition": "", "reason": "r"} for i in range(len(items))]
     model = _Model(
         {"summary": "結果 C は右の枠に出ます。", "items": items, "confidence": "high"},
@@ -93,7 +101,7 @@ def _run(items: list[dict]):
         },
     )
 
-    def unused(*a, **k):
+    def unused(*a: object, **k: object) -> Never:
         raise AssertionError("unexpected I/O")
 
     with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused)):
@@ -102,10 +110,12 @@ def _run(items: list[dict]):
 
 def _evidence_id() -> str:
     spans = _grounded_spans(QUESTION, _context(), (), None)
-    return next(span["evidence_id"] for span in spans if "結果 C" in span["text"])
+    label = next(span["evidence_id"] for span in spans if "結果 C" in span["text"])
+    assert isinstance(label, str)
+    return label
 
 
-def _rule(quote: str) -> dict:
+def _rule(quote: str) -> dict[str, object]:
     return {"kind": "rule", "text": quote, "citations": [{"evidence_id": _evidence_id(), "quote": quote}]}
 
 
@@ -129,13 +139,14 @@ def test_used_mark_does_not_spread_to_siblings() -> None:
     assert children["doc:c-h"]["parent_model_used"] is False
 
 
-def _entry(quote: str, span: dict) -> grounded.CheckedItem:
+def _entry(quote: str, span: dict[str, object]) -> grounded.CheckedItem:
+    assert isinstance(span["evidence_id"], str)
     return grounded.CheckedItem(
         GroundedItem(kind="rule", text=quote, citations=[GroundedCitation(evidence_id=span["evidence_id"], quote=quote)]), span=span
     )
 
 
-def _parent_span() -> dict:
+def _parent_span() -> dict[str, object]:
     text = PARENT.text
     split = len(HEADING) + 1
     return {

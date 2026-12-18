@@ -179,6 +179,7 @@ class PromptFileTests(unittest.TestCase):
             result = save_prompt_file(prompt_file, "new prompt", now=now)
 
             self.assertEqual(path.read_text(encoding="utf-8"), "new prompt")
+            assert result.backup_path is not None
             self.assertEqual(result.backup_path.name, "sample.20260901T123456Z.txt.bak")
             self.assertEqual(result.backup_path.read_text(encoding="utf-8"), "old prompt")
 
@@ -188,7 +189,7 @@ class PromptFileTests(unittest.TestCase):
         import time
         from concurrent.futures import ThreadPoolExecutor
 
-        def slow_copy(source, destination):
+        def slow_copy(source: Path, destination: Path) -> Path:
             time.sleep(0.02)
             return shutil.copyfile(source, destination)
 
@@ -200,10 +201,13 @@ class PromptFileTests(unittest.TestCase):
             now = datetime(2026, 9, 1, 12, 34, 56, tzinfo=UTC)
             contents = [f"v{index}" for index in range(1, 7)]
 
-            with patch.object(prompt_files.shutil, "copy2", side_effect=slow_copy), ThreadPoolExecutor(6) as pool:
+            with patch.object(shutil, "copy2", side_effect=slow_copy), ThreadPoolExecutor(6) as pool:
                 results = list(pool.map(lambda content: save_prompt_file(prompt_file, content, now=now), contents))
 
-            backups = [result.backup_path for result in results]
+            backups = []
+            for result in results:
+                assert result.backup_path is not None
+                backups.append(result.backup_path)
             self.assertEqual(len(set(backups)), len(contents))
             # 各保存が直前の内容を退避していれば、最終内容以外の全版がバックアップに一度ずつ残る。
             final = path.read_text(encoding="utf-8")
@@ -273,6 +277,7 @@ class PromptFileTests(unittest.TestCase):
             with patch.dict(prompt_files.PROMPT_FILES, {SAMPLE_PROMPT_KEY: answer_prompt}):
                 result = reset_prompt(SAMPLE_PROMPT_KEY, now=now)
 
+                assert result.backup_path is not None
                 self.assertEqual(result.backup_path.read_text(encoding="utf-8"), "旧形式のテンプレート")
                 self.assertFalse(answer_prompt.path.exists())
                 self.assertEqual(read_prompt(SAMPLE_PROMPT_KEY), SAMPLE_PROMPT)

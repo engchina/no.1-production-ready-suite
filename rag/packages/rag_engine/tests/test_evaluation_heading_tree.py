@@ -18,11 +18,11 @@ import pytest
 
 from rag_engine.chunking import (
     CHILD_CHUNK_LEVEL,
-    SECTION_CATEGORIES,
     ChunkingConfig,
     build_small_to_big_chunks,
-    layout_section_paths,
 )
+from rag_engine.chunking.constants import SECTION_CATEGORIES
+from rag_engine.chunking.headings import layout_section_paths
 
 RAG_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).parent / "fixtures" / "evaluation_layout_headings.json"

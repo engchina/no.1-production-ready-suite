@@ -13,7 +13,7 @@ from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answering import synthesize_grounded_answer
-from rag_engine.generation.citation_locator import clean_evidence_locators
+from rag_engine.generation.citation_locator import CleanedLocators, clean_evidence_locators
 from rag_engine.models.llm import GroundedCitation, GroundedDraft, GroundedItem
 from tests.application_verdict_stub import audit_reply, is_application_schema
 from tests.citation_unit_support import generated_fixture
@@ -25,7 +25,7 @@ def citation(evidence_id: str = "E1", lines: str = "4") -> GroundedCitation:
     return GroundedCitation(evidence_id=evidence_id, lines=lines)
 
 
-def clean(text: str, *citations: GroundedCitation, codes: Sequence[str] = (), source_text: str = ""):
+def clean(text: str, *citations: GroundedCitation, codes: Sequence[str] = (), source_text: str = "") -> CleanedLocators:
     return clean_evidence_locators(text, codes=codes, citations=citations, source_text=source_text)
 
 
@@ -123,7 +123,7 @@ def draft(text: str) -> GroundedDraft:
     )
 
 
-def verified(text: str):
+def verified(text: str) -> grounded.CheckedItem:
     span = {key: value for key, value in SPAN.items() if value is not None}
     checked, _ = grounded.verify("費用はだれが負担しますか", draft(text), [span])
     return next(entry for entry in checked if entry.draft_index == 0)

@@ -7,6 +7,7 @@
 import json
 
 from rag_engine.generation import grounded
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.generation.answering import _grounded_spans
 from rag_engine.knowledge.prompt_files import neutralize_boundary_markers
 from rag_engine.retrieval.character_forms import (
@@ -25,7 +26,7 @@ QUOTE = "HRM:第2水曜 22:00〜24:00"
 TEXT = "HRM の変更は第2水曜 22:00〜24:00 の保守枠で実施します。"
 
 
-def _plan_context():
+def _plan_context() -> AnswerContext:
     return context(record(0, PLAN, "定期保守計画", page=3, source="保守計画.pdf"))
 
 

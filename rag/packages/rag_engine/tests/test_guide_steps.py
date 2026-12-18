@@ -12,7 +12,7 @@ from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
 from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.grounded import guide_step_evidence_lines
-from rag_engine.retrieval.context_builder import ContextParentEvidence
+from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from rag_engine.retrieval.expansion_merge import EXPANSION_EVIDENCE_REASON, GUIDE_STEP_KEY
 from rag_engine.retrieval.extra_retrieval import ExtraRetrievalBudget
 from rag_engine.retrieval.guide_steps import (
@@ -183,7 +183,7 @@ def _merged(*parents: ContextParentEvidence, added: tuple[str, ...] = ()) -> Ans
     for item in parents:
         if item.record.chunk_uid in added:
             marked = replace(item.record, metadata={**item.record.metadata, GUIDE_STEP_KEY: {"step_ids": ["s2"]}})
-            child = a.ContextChildEvidence(record=marked, role="retrieved_anchor", reason=EXPANSION_EVIDENCE_REASON)
+            child = ContextChildEvidence(record=marked, role="retrieved_anchor", reason=EXPANSION_EVIDENCE_REASON)
             item = replace(item, record=marked, reason=EXPANSION_EVIDENCE_REASON, children=(child,))
         tree.append(item)
     return AnswerContext(records=[item.record for item in tree], text="x", evidence_tree=tuple(tree))

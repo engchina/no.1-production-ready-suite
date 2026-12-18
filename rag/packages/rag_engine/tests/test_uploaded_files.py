@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
+from typing import Never
 from unittest.mock import patch
 
 from rag_engine.parsing.parse_inputs import PARSE_INPUT_DIRECTORY, filename_key
@@ -127,13 +128,13 @@ class UploadedFileTests(unittest.TestCase):
         copying, release, deleting = Event(), Event(), Event()
         original_copy = shutil.copyfile
 
-        def copy(source, target):
+        def copy(source: Path, target: Path) -> Path:
             copying.set()
             if not release.wait(5):
                 raise TimeoutError("複製の再開待ち")
             return original_copy(source, target)
 
-        def delete_database(*args, **kwargs):
+        def delete_database(*args: object, **kwargs: object) -> int:
             deleting.set()
             return 1
 
@@ -166,7 +167,7 @@ class UploadedFileTests(unittest.TestCase):
         target = list_uploaded_files(self.root)[0]
         calls = []
 
-        def delete_documents(settings, **kwargs):
+        def delete_documents(settings: object, **kwargs: object) -> int:
             # ADB の削除時点では、ローカルの run がまだ残っている。
             calls.append((kwargs, (self.root / "aaaaaa01").is_dir()))
             return 1
@@ -199,7 +200,7 @@ class UploadedFileTests(unittest.TestCase):
         _run(self.root, "aaaaaa01", "manual.pdf", b"manual", mtime=100)
         target = list_uploaded_files(self.root)[0]
 
-        def failing(settings, **kwargs):
+        def failing(settings: object, **kwargs: object) -> Never:
             raise RuntimeError("ORA-12541")
 
         with self.assertRaisesRegex(RuntimeError, "ORA-12541"):

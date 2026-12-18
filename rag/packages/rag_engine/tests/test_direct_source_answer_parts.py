@@ -1,6 +1,7 @@
 """直接記載を送達原文から構成し、導出の公開門とは役割を分ける。"""
 
 from copy import deepcopy
+from typing import TypedDict
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -8,6 +9,12 @@ from pydantic import BaseModel, ValidationError
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft
 from tests.citation_unit_support import legacy_generation_output_model
+
+
+class _Payload(TypedDict):
+    answer_parts: list[dict[str, object]]
+    response_kind: str
+    confidence: str
 
 
 def case(text: str = "項目Aは12です。"):
@@ -172,7 +179,7 @@ def test_source_preserves_long_original_and_repeated_selection_without_rewriting
 
 def test_empty_catalog_keeps_only_gap() -> None:
     model = legacy_generation_output_model("記録値を教えてください。", unit_catalog=SentUnitCatalog(()))
-    raw = {
+    raw: _Payload = {
         "response_kind": "answered",
         "answer_parts": [{"request_id": "Q1", "requirement": "資料の値", "answer": {"kind": "gap", "text": "資料が必要です。"}}],
         "confidence": "low",

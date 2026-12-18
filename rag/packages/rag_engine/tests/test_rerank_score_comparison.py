@@ -1,6 +1,7 @@
 """同じ採点から二つの順位を比較し、既定の集約は変更しない。"""
 
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -19,12 +20,12 @@ from rag_engine.models.llm import RerankTextRank
     ],
 )
 def test_frozen_scores_expose_both_coverage_tradeoffs_without_more_calls(
-    original, extra, supported, required, expected_original, expected_max
-):
-    rows = []
+    original: list[float], extra: list[float], supported: list[set[str]], required: set[str], expected_original: int, expected_max: int
+) -> None:
+    rows: list[dict[str, Any]] = []
     calls = []
 
-    def provider(query, documents, settings, top_n):
+    def provider(query: str, documents: list[str], settings: object, top_n: int) -> list[RerankTextRank]:
         calls.append(query)
         scores = original if query == "全体の手順は？" else extra
         return [RerankTextRank(i, scores[i]) for i in sorted(range(len(scores)), key=lambda i: -scores[i])]
@@ -45,9 +46,9 @@ def test_frozen_scores_expose_both_coverage_tradeoffs_without_more_calls(
 
     comparison = rows[-1]
 
-    def coverage(key):
+    def coverage(key: str) -> int:
         selected = comparison[key][:2]
-        return len(set().union(*(supported[item["index"]] for item in selected)) & required)
+        return len(set[str]().union(*(supported[item["index"]] for item in selected)) & required)
 
     assert calls == ["全体の手順は？", "一部の確認方法は？"]
     assert comparison["aggregation"] == "max"

@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, Never
 
 import pytest
 
@@ -123,8 +123,11 @@ def with_current_sections(value: dict[str, object], current: dict[str, list[str]
         asked.append(list(chunk_ids))
         return current
 
+    def unused(*args: object, **kwargs: object) -> Never:
+        raise AssertionError("外部呼び出しは不要")
+
     dependencies = AnswerDependencies(
-        search=None, check_ready=None, parse_text=None, parse_images=None, rerank=None, current_section_paths=lookup
+        search=unused, check_ready=unused, parse_text=unused, parse_images=unused, rerank=unused, current_section_paths=lookup
     )
     with bind_dependencies(dependencies):
         _batches, diagnostic, _selected = run(value)
