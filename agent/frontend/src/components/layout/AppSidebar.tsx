@@ -54,7 +54,7 @@ export function AppSidebar() {
     sectionToggleCollapse: (section) => t("nav.section.toggle.collapse", { section }),
   };
 
-  // 表示名・ロールと「アカウント」「ログアウト」のメニュー（ログイン省略時はその表示）は共通の部品が出す（#307・#4724）。
+  // 表示名・ロールと「アカウント」「ログアウト」のメニュー（ログイン省略時は「アカウント」のみ）は共通の部品が出す（#307・#4724）。
   // ログアウトは画面を離れる操作なので、未保存の編集があれば先に確認する。
   const footer = (
     <SidebarAccountSection

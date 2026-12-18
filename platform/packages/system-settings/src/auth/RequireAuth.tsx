@@ -95,7 +95,7 @@ export interface SidebarAccount {
   /** ローカル DEBUG（ログイン省略）では undefined。 */
   onLogout?: () => void;
   labels: { logout: string; switchToLight: string; switchToDark: string; accountMenu: string };
-  /** ローカル DEBUG（ログイン省略）で入っているか。製品はその旨の notice を出す。 */
+  /** ローカル DEBUG（ログイン省略）で入っているか。 */
   debugMode: boolean;
 }
 
