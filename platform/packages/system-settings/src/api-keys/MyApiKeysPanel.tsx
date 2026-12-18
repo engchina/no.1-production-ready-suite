@@ -36,6 +36,7 @@ import { apiKeyProductNames, apiKeysTranslator, type ApiKeysMessages } from "./m
 import {
   API_KEY_MAX_PER_USER,
   API_KEY_NAME_MAX_LENGTH,
+  API_KEY_PRODUCT_DISPLAY_ORDER,
   API_KEY_PRODUCTS,
   API_KEYS_QUERY_KEY,
   type ApiKey,
@@ -200,7 +201,7 @@ export function MyApiKeysPanel({
           </FormGrid>
           <Fieldset legend={t("apiKeys.create.products")} required error={productsError}>
             <div className="flex flex-wrap gap-2">
-              {API_KEY_PRODUCTS.map((item) => (
+              {API_KEY_PRODUCT_DISPLAY_ORDER.map((item) => (
                 <label key={item} data-surface-tint="accent" className={CHOICE_CLASS}>
                   {/* 製品の複数選択。選択肢が 3 つだけなので、ネイティブの checkbox をラベルで包む。 */}
                   <input
