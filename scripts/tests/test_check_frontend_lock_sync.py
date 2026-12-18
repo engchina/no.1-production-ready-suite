@@ -9,16 +9,18 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 spec = importlib.util.spec_from_file_location(
     "check_frontend_lock_sync",
     Path(__file__).resolve().parent.parent / "check-frontend-lock-sync.py",
 )
+assert spec is not None and spec.loader is not None
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
-def write(path: Path, data: dict) -> None:
+def write(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
 
@@ -35,7 +37,7 @@ class MismatchesTest(unittest.TestCase):
         }
         write(self.root / "shared/packages/ui/package.json", self.manifest)
 
-    def lock(self, shared_entry: dict) -> None:
+    def lock(self, shared_entry: dict[str, Any]) -> None:
         write(
             self.root / "app/frontend/package-lock.json",
             {
