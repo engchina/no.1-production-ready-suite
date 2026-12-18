@@ -47,6 +47,8 @@ class PolicyTests(unittest.TestCase):
         wider = partial.replace(b'["first"]', b'["first", "second"]').replace(b"silent", b"normal")
         self.assertFalse(quality.check_config(PROJECT, partial, wider))
         self.assertTrue(quality.check_config(PROJECT, wider, partial))
+        previous = partial + b"\nwarn_return_any = true"
+        self.assertTrue(quality.check_config(PROJECT, previous, partial))
         self.assertTrue(quality.check_config(PROJECT, partial, CONFIG))
         self.assertTrue(quality.check_config(PROJECT, partial, partial.split(b"check_untyped")[0]))
 

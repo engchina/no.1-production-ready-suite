@@ -79,10 +79,14 @@ def check_config(path: Path, old: bytes, new: bytes) -> list[str]:
         # 引数なしで mypy を使う既存プロジェクトは対象を追加できる。
         if "files" in previous and not set(previous["files"]).issubset(mypy.get("files", [])):
             errors.append("mypy の files の縮小")
-        if previous.get("check_untyped_defs") and not (
-            mypy.get("strict") or mypy.get("check_untyped_defs")
-        ):
-            errors.append("mypy の check_untyped_defs の削除")
+        # 個別除外の削除と、follow_imports の既定値 normal への復帰は許す。
+        removed = (
+            previous.keys() - mypy.keys() - {"overrides", "untyped_calls_exclude", "follow_imports"}
+        )
+        if mypy.get("strict") is True:
+            removed.discard("check_untyped_defs")
+        for key in sorted(removed):
+            errors.append(f"mypy の {key} の削除")
         if mypy.get("python_version") != "3.12" or (
             mypy.get("strict") is not True and (previous.get("strict") or "files" not in previous)
         ):
