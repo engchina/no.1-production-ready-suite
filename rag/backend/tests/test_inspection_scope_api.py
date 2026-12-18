@@ -42,8 +42,8 @@ class ScopedOracle:
 
     async def count_chunk_set_inspection_locations(
         self, *args: Any, **kwargs: Any
-    ) -> tuple[int, int]:
-        return 0, 0
+    ) -> tuple[int, int, int]:
+        return 0, 0, 0
 
 
 async def scope(*args: Any, **kwargs: Any) -> dict[str, Any]:

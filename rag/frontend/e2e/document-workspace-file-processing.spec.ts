@@ -3982,3 +3982,81 @@ for (const extension of ["txt", "md", "markdown"]) {
     await page.screenshot({path:testInfo.outputPath(`text-source-parsing-${extension}.png`)});
   });
 }
+
+async function mockDerivedChunks(page: Page, count: number, pdfPreview = false) {
+  await mockDocumentWorkspace(page, {pdfPreview});
+  const original = ["申請を受け付けます。", "内容を確認します。", "結果を通知します。"];
+  await page.route("**/recipes/recipe-1/text-window", route => {
+    const {element_id, offset} = route.request().postDataJSON();
+    const text = element_id === "source-2" ? original[2] : offset ? original[1] : original.join("\n");
+    return route.fulfill({json: {data: {text, offset, total: 16384, limit: 8192, revision: "scope-1",
+      previous_offset: offset ? 0 : null, next_offset: offset ? null : 8192}}});
+  });
+  await page.route("**/recipes/recipe-1/chunk-window?**", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = query.get("chunk_id") === "derived-25" ? 25 : Number(query.get("derived_offset") ?? 0);
+    const items = original.map((text, i) => ({document_id: "doc-1", chunk_id: "source-" + i, chunk_index: i,
+      content_kind: "text", text, element_ids: ["source-" + i], metadata: {}}));
+    const derived = Array.from({length: count}, (_, i) => ({
+      document_id: "doc-1", chunk_id: "derived-" + i, chunk_index: i + 3,
+      content_kind: i === 0 ? "document_summary" : i === 25 ? "section_summary" : "field",
+      text: i === 0 ? "申請を受け付け、内容を確認してから結果を通知します。" : i === 25 ? "通知の手順を説明します。" : "抽出した項目 " + i,
+      element_ids: i ? ["synthetic-" + i] : [], metadata: {},
+      source_total: i === 25 ? 3 : i === 1 ? 1 : 0,
+      sources: i === 25 ? [{element_id: "source-0", ordinal: 1, page_number: 1}, {element_id: "source-2", ordinal: 3, page_number: null}] : [],
+    }));
+    return route.fulfill({json: {data: {items, total: 3, offset: 0, limit: 25, complete: true,
+      scope_status: "exact", located_total: 3, document_total: count + (pdfPreview ? 4 : 3), document_unlocated_total: pdfPreview ? 1 : 0, derived_total: count, derived_offset: offset,
+      derived_items: derived.slice(offset, offset + 25), unlocated_items: [], unlocated_total: 0}}});
+  });
+}
+
+test("要約・抽出情報は原文と区別し原本の移動で閉じない", {tag: "@responsive"}, async ({ page }) => {
+  await mockDerivedChunks(page, 1);
+  await page.goto("/documents/doc-1");
+  await page.getByRole("tab", {name: /Chunk \/ Citation/}).click();
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 4 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件");
+  await expect(page.getByTestId("document-unlocated-chunks")).toHaveCount(0);
+  await expect(section.getByRole("article")).not.toBeVisible();
+  await expect(page.getByTestId("document-chunk-list").getByText("本文", {exact: true})).toHaveCount(3);
+  await section.getByText("要約・抽出情報（1 件）").click();
+  await expect(section.getByRole("article")).toContainText("#4文書の要約");
+  await expect(section).toContainText("原本の特定の位置には対応していません。");
+  await expect(section.getByRole("button", {name: "本文をコピー"})).toBeVisible();
+  await expect(section.getByText(/element 未紐付け|document_summary|原文を表示/)).toHaveCount(0);
+  await page.getByTestId("document-preview-pane").getByRole("button", {name:"次のページ", exact:true}).click();
+  await expect(page.getByTestId("preview-text-body")).toHaveText("内容を確認します。");
+  await expect(section.getByRole("article")).toBeVisible();
+  await expectNoPageOverflow(page);
+});
+
+test("要約・抽出情報は直接指定したページから確認可能な原文だけに移動する", {tag: "@responsive"}, async ({ page }) => {
+  await mockDerivedChunks(page, 26);
+  await page.goto("/documents/doc-1?chunk_id=derived-25&page=1");
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(section.getByRole("article")).toHaveAttribute("aria-current", "true");
+  await expect(section).toContainText("#29章節要約");
+  await expect(section).toContainText("2 / 3 件");
+  await expect(section.getByRole("article")).toBeFocused();
+  await section.getByRole("button", {name: "原文を表示 原文の要素 3"}).click();
+  await expect(page.getByTestId("preview-text-body")).toHaveText("結果を通知します。");
+  await expect(section).toContainText("26–26 / 26");
+  await section.getByRole("button").first().click();
+  await expect(section.getByRole("article")).toHaveCount(25);
+  await expect(section.getByRole("article").nth(1)).toContainText("現在の版では原文を確認できません。");
+  await expect(section.getByRole("article").nth(2)).toContainText("元になった原文の位置は記録されていません。");
+  await expect(section.getByRole("button", {name: /原文を表示/})).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("要約・抽出情報は PDF の文書全体の件数を示し、要約のリンクでページを指定しない", {tag: "@responsive"}, async ({page}) => {
+  await mockDerivedChunks(page, 1, true);
+  await page.goto("/documents/doc-1?chunk_id=derived-0&page=2");
+  const section = page.getByTestId("document-derived-chunks");
+  await expect(section.getByRole("article")).toBeFocused();
+  await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 5 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件 ・ 位置未確認 1 件");
+  await expect(page.locator('iframe[title="policy.pdf"]')).toHaveAttribute("src", /#pagemode=none&navpanes=0$/);
+  await page.getByTestId("document-chunk-list").getByRole("button").first().click();
+  await expect(section.getByRole("article")).not.toHaveAttribute("aria-current", "true");
+});

@@ -964,6 +964,18 @@ function documentPreviewPagesBase(id: string, recipeId?: string | null): string 
     : `${base}/preview-pages`;
 }
 
+export interface DerivedChunkSource {
+  element_id: string;
+  ordinal: number;
+  page_number: number | null;
+}
+
+export interface DerivedChunkView extends DocumentChunkView {
+  content_kind: "document_summary" | "section_summary" | "field";
+  source_total: number;
+  sources: DerivedChunkSource[];
+}
+
 export interface DocumentChunkView {
   document_id: string;
   chunk_id: string;
@@ -3473,7 +3485,7 @@ export const api = {
   documentExtractionView: (id: string, recipeId: string, options: Record<string, string | number>, signal?: AbortSignal) =>
     request<DocumentExtractionExport & { offset: number; total: number; limit: number; text_offset?: number; text_total?: number; cell_offset?: number; cell_total?: number; scope_status?: string; complete?: boolean }>(`/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}/extraction-view?${new URLSearchParams(Object.entries(options).map(([key,value]) => [key,String(value)]))}`, {signal}),
   documentChunkWindow: (id: string, recipeId: string, options: Record<string, string | number>, signal?: AbortSignal) =>
-    request<{items: DocumentChunkView[]; total: number; offset: number; limit: number; scope_status?: string; complete?: boolean; unlocated_items?: DocumentChunkView[]; unlocated_total?: number; unlocated_offset?: number; document_total?: number}>(`/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}/chunk-window?${new URLSearchParams(Object.entries(options).map(([key,value]) => [key,String(value)]))}`, {signal}),
+    request<{items: DocumentChunkView[]; total: number; offset: number; limit: number; scope_status?: string; complete?: boolean; unlocated_items?: DocumentChunkView[]; unlocated_total?: number; unlocated_offset?: number; document_total?: number; located_total?: number; document_unlocated_total?: number; derived_items?: DerivedChunkView[]; derived_total?: number; derived_offset?: number}>(`/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}/chunk-window?${new URLSearchParams(Object.entries(options).map(([key,value]) => [key,String(value)]))}`, {signal}),
   listDocumentRecipeChunks: (id: string, recipeId: string) =>
     request<DocumentChunkView[]>(
       `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}/chunks`,

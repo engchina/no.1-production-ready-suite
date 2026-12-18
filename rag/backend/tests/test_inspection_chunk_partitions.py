@@ -41,13 +41,13 @@ async def test_raw_scope_has_independent_unlocated_page(
 
         async def count_chunk_set_inspection_locations(
             self, chunk_set_id: str, **kwargs: Any
-        ) -> tuple[int, int]:
+        ) -> tuple[int, int, int]:
             assert chunk_set_id == "set"
             assert kwargs == {
                 "extraction_recipe_id": "extraction",
                 "location_unavailable": status != "exact",
             }
-            return 32, 30
+            return 32, 30, 0
 
     async def scope(*args: Any, **kwargs: Any) -> dict[str, Any]:
         # 旧記録の有効 ID があっても、原本上の位置は保証できない。
@@ -102,8 +102,8 @@ async def test_unscoped_and_page_views_do_not_duplicate_unlocated(
 
         async def count_chunk_set_inspection_locations(
             self, *args: Any, **kwargs: Any
-        ) -> tuple[int, int]:
-            return 10, 5
+        ) -> tuple[int, int, int]:
+            return 10, 5, 0
 
     monkeypatch.setattr(routes, "OracleClient", Store)
     response = await routes.document_recipe_chunk_window(
@@ -112,6 +112,7 @@ async def test_unscoped_and_page_views_do_not_duplicate_unlocated(
     assert response.data is not None
     assert response.data["scope_status"] == ("page" if page else "unscoped")
     assert response.data["document_total"] == 10
+    assert response.data["document_unlocated_total"] == response.data["located_total"] == 5
     assert response.data["unlocated_items"] == [] and response.data["unlocated_total"] == 0
 
 
@@ -159,7 +160,7 @@ async def test_partition_queries_share_version_permission_and_owner_sql(
     )
     assert await oracle.count_chunk_set_inspection_locations(
         "set", extraction_recipe_id="extraction", location_unavailable=True
-    ) == (0, 0)
+    ) == (0, 0, 0)
     common = statements[0].split(", scope_ids AS")[0].strip()
     assert statements[1].strip().startswith(common)
     assert "cs.extraction_recipe_id=e.extraction_recipe_id" in common
@@ -239,8 +240,10 @@ async def test_left_range_returns_every_chunk_without_a_continuation(
             calls.append(options)
             return chunks[options["offset"] : options["offset"] + options["limit"]], len(chunks)
 
-        async def count_chunk_set_inspection_locations(self, *_: Any, **__: Any) -> tuple[int, int]:
-            return 30, 0
+        async def count_chunk_set_inspection_locations(
+            self, *_: Any, **__: Any
+        ) -> tuple[int, int, int]:
+            return 30, 0, 0
 
     async def scope(*_: Any, **__: Any) -> dict[str, Any]:
         return {"scope_status": "exact", "element_ids": ["known"]}
@@ -258,3 +261,50 @@ async def test_left_range_returns_every_chunk_without_a_continuation(
     assert (response.data["offset"], response.data["limit"]) == (0, 30)
     assert [(call["offset"], call["limit"]) for call in calls] == [(0, 25), (0, 30)]
     assert all(call["full_text"] is True for call in calls)
+
+
+async def test_summary_is_not_an_unlocated_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Store:
+        async def get_chunk_set(self, _: str) -> dict[str, str]:
+            return {
+                "document_id": "doc",
+                "recipe_id": "recipe",
+                "extraction_recipe_id": "extraction",
+            }
+
+        async def get_document_recipe(self, *args: Any) -> dict[str, str]:
+            return {"active_chunk_set_id": "set", "active_extraction_recipe_id": "extraction"}
+
+        async def get_document_extraction_artifact(self, **kwargs: Any) -> dict[str, Any]:
+            return {"extraction_json": {}}
+
+        async def list_chunk_set_chunk_window(
+            self, _: str, **kwargs: Any
+        ) -> tuple[list[DocumentChunkView], int]:
+            assert not kwargs.get("unlocated_only")
+            return [], 0
+
+        async def count_chunk_set_inspection_locations(
+            self, *args: Any, **kwargs: Any
+        ) -> tuple[int, int, int]:
+            return 4, 0, 1
+
+        async def derived_inspection_window(
+            self, key: str, **kwargs: Any
+        ) -> tuple[list[dict[str, Any]], int]:
+            assert key == "set" and kwargs["extraction_recipe_id"] == "extraction"
+            assert kwargs["chunk_id"] == "summary"
+            return [{"content_kind": "document_summary", "chunk_id": "summary"}], 0
+
+    async def scope(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"scope_status": "exact", "element_ids": ["a"]}
+
+    monkeypatch.setattr(routes, "OracleClient", Store)
+    monkeypatch.setattr(routes, "_inspector_source_scope", scope)
+    response = await routes.document_recipe_chunk_window(
+        "doc", "recipe", source_offset=0, chunk_id="summary"
+    )
+    data = response.data
+    assert data and data["derived_items"][0]["chunk_id"] == "summary"
+    assert (data["document_total"], data["located_total"], data["derived_total"]) == (4, 3, 1)
+    assert data["unlocated_total"] == 0 and not data["unlocated_items"]
