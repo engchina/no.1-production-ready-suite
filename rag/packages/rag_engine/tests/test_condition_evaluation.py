@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
@@ -41,7 +41,7 @@ def _payload(**fields: object) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_recorded_judge_outputs_replay_to_expected_scores(case):
+def test_recorded_judge_outputs_replay_to_expected_scores(case: dict[str, Any]) -> None:
     """記録した出力を再生し、渡す入力・点・理由を確かめる（実モデルの意味判断の正しさは保証しない）。"""
     output = AnswerCorrectnessOutput.model_validate(case["recorded_output"])
     with patch(PARSE, return_value=output) as model:
@@ -201,7 +201,7 @@ def test_points_default_to_standard_sentences_and_answer_ids_run_across_turns() 
     ],
     ids=["partial", "contradiction", "no_answer", "no_claims"],
 )
-def test_correctness_is_computed_from_claim_verdicts(verdicts, correctness):
+def test_correctness_is_computed_from_claim_verdicts(verdicts: list[str], correctness: float) -> None:
     inputs = judge_inputs(_payload())
     claims = [
         {
@@ -259,7 +259,7 @@ def test_reason_lists_each_contradiction_with_the_original_text() -> None:
     ],
     ids=["unknown_answer_id", "unknown_standard_id", "no_answer_id", "missing_point", "extra_point"],
 )
-def test_output_pointing_outside_the_input_is_an_evaluation_error(claims, points):
+def test_output_pointing_outside_the_input_is_an_evaluation_error(claims: list[dict[str, Any]], points: list[str]) -> None:
     """入力に無い id・要点の過不足は評価のエラーにする（点を推測で補わない）。"""
     output = _output(claims, [{"point_id": point, "covered": True} for point in points])
     with patch(PARSE, return_value=output):
@@ -319,7 +319,9 @@ def test_comparison_questions_live_only_in_the_comparison_step() -> None:
         ([], True, "same", "not_in_standard"),
     ],
 )
-def test_verdict_is_decided_by_code_from_the_comparison_answers(standard_ids, states_source_gap, relation, verdict):
+def test_verdict_is_decided_by_code_from_the_comparison_answers(
+    standard_ids: list[str], states_source_gap: bool, relation: Literal["same", "compatible", "conflict"], verdict: str
+) -> None:
     """#5408: 印はモデルに選ばせず、同じ点の文・資料の欠け・両立の答えからコードが決める。"""
     claim = JudgedClaim(
         claim="合成の主張",
@@ -352,7 +354,7 @@ def test_reservation_only_answer_scores_zero_without_calling_it_a_contradiction(
         ("状態画面でstatusがstoppedであることを確かめる。処理記録の完了件数は8件。", "contradicted", 0.0),
     ],
 )
-def test_coverage_does_not_override_correctness(standard_answer, verdict, correctness):
+def test_coverage_does_not_override_correctness(standard_answer: str, verdict: str, correctness: float) -> None:
     """#5398: 要点をすべて覆っても、正確性は主張の印だけで決まる。合う主張が無いときの理由は、標準回答に
     具体的な答えが無い場合と質問に答えていない場合のどちらとも断定しない。"""
     inputs = judge_inputs(
@@ -445,7 +447,9 @@ def test_contradiction_reason_quotes_the_claim_with_its_condition() -> None:
     ],
     ids=["alternative_conclusion", "wrong_conclusion_with_reservation", "additional_uncompared_claim", "compatible_extra_condition"],
 )
-def test_mixed_claims_preserve_correctness_boundaries(answer, comparisons, expected):
+def test_mixed_claims_preserve_correctness_boundaries(
+    answer: str, comparisons: list[tuple[str, str, list[str], bool, str]], expected: float
+) -> None:
     """合成の照合結果を再生する。意味の分類は実モデルで別途検証する。"""
     output = _output(
         [

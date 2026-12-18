@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 from unittest.mock import patch
 
 from rag_engine.config import Settings, get_settings
@@ -19,6 +19,7 @@ from rag_engine.generation.answering import (
     build_question_text_search_info,
 )
 from rag_engine.knowledge.domain_keywords import save_domain_keywords
+from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizerConfig, tokenize_text_search_query_with_trace
 
 
@@ -91,11 +92,15 @@ class DomainKeywordImpactTests(unittest.TestCase):
 
     def test_metrics_use_actual_anchor_rank_and_ignore_neighbors(self) -> None:
         children = [
-            SimpleNamespace(role="retrieved_anchor", retrieval_rank=3, record=SimpleNamespace(chunk_id="hit")),
-            SimpleNamespace(role="neighbor", retrieval_rank=None, record=SimpleNamespace(chunk_id="neighbor")),
-            SimpleNamespace(role="retrieved_anchor", retrieval_rank=1, record=SimpleNamespace(chunk_id="miss")),
+            ContextChildEvidence(role="retrieved_anchor", reason="", retrieval_rank=3, record=SimpleNamespace(chunk_id="hit")),
+            ContextChildEvidence(role="neighbor_context", reason="", retrieval_rank=None, record=SimpleNamespace(chunk_id="neighbor")),
+            ContextChildEvidence(role="retrieved_anchor", reason="", retrieval_rank=1, record=SimpleNamespace(chunk_id="miss")),
         ]
-        context = AnswerContext(records=[], text="", evidence_tree=(SimpleNamespace(children=children),))
+        context = AnswerContext(
+            records=[],
+            text="",
+            evidence_tree=(ContextParentEvidence(record=None, role="synthesis_parent", reason="", children=tuple(children)),),
+        )
         case = RagEvalCase("case", "question", expected_child_ids=("hit", "neighbor"))
         scores = score_context(case, context, 3)
         self.assertEqual(scores["recall_at_k"], 0.5)
@@ -104,7 +109,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
         self.assertIsNone(score_context(RagEvalCase("x", "q"), context, 3)["recall_at_k"])
 
     def test_unjudged_is_not_zero_and_regressions_are_reported(self) -> None:
-        results = [
+        results: list[dict[str, Any]] = [
             {
                 "case_id": "x",
                 "without_keywords": {"recall_at_k": 1, "answer_correct": True},
@@ -129,7 +134,7 @@ class DomainKeywordImpactTests(unittest.TestCase):
             dataset.write_text(json.dumps({"cases": [{"case_id": "x", "question": "出庫伝票", "reference_answer": "参照"}]}))
             observed = []
 
-            def retrieve(question, run, engines, settings, **kwargs):
+            def retrieve(question: str, run: object, engines: object, settings: Settings, **kwargs: object) -> AnswerContext:
                 observed.append((settings.domain_keywords_override, kwargs["pinned_chunk_run_id"]))
                 return AnswerContext(records=[], text="", status="insufficient")
 

@@ -11,7 +11,9 @@ import re
 from typing import Any, Never
 
 import pytest
+from pydantic import BaseModel
 
+from rag_engine.config import Settings
 from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.generation.full_answer_wire import (
@@ -147,12 +149,16 @@ def test_batched_reading_checks_only_the_final_generation(cited_from: int | None
         attempts += 1
         return {"answer_body": "係長が承認します。" + (f"[{unit}]" if cited else ""), "response_kind": "answered", "confidence": "high"}
 
-    def model(system, prompt, settings, schema, **kwargs):
+    def model(system: str, prompt: str, settings: Settings, schema: type[BaseModel], **kwargs: object) -> BaseModel:
         if issubclass(schema, BatchReading):
             calls.append(schema.__name__)
             values = json.loads(prompt)["evidence"]
-            return schema(findings=[finding(value, answer=PRINCIPLE) for value in values if body(value).startswith(PRINCIPLE)])
-        return retrying_parse(schema, prompt, final_reply, retries=settings.llm_max_retries, calls=calls, prompts=prompts)
+            return schema.model_validate(
+                {"findings": [finding(value, answer=PRINCIPLE) for value in values if body(value).startswith(PRINCIPLE)]}
+            )
+        parsed = retrying_parse(schema, prompt, final_reply, retries=settings.llm_max_retries, calls=calls, prompts=prompts)
+        assert isinstance(parsed, BaseModel)
+        return parsed
 
     def unused(*args: object, **kwargs: object) -> Never:
         pytest.fail("不要な呼出し")

@@ -9,8 +9,9 @@ import json
 from typing import Never
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
+from rag_engine.config import Settings
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.generation.citation_wire import (
@@ -174,9 +175,9 @@ def test_compound_question_with_long_evidence_is_answered_without_a_generation_f
     label = "E1"
     calls = []
 
-    def model(system, prompt, settings, schema, **options):
+    def model(system: str, prompt: str, settings: Settings, schema: type[BaseModel], **options: object) -> BaseModel:
         calls.append(schema)
-        return generated_fixture(
+        draft = generated_fixture(
             schema,
             prompt,
             {
@@ -192,6 +193,9 @@ def test_compound_question_with_long_evidence_is_answered_without_a_generation_f
                 ],
             },
         )
+
+        assert isinstance(draft, BaseModel)
+        return draft
 
     result = run(model, ctx, question=COMPOUND_QUESTION).response
 

@@ -62,7 +62,7 @@ class DocumentMetadataTests(unittest.TestCase):
         self.assertEqual(set(result), {"schema_version", "source_document_id", "identity_source", "effective_from"})
 
     def test_invalid_dates_urls_and_unknown_contract_are_rejected(self) -> None:
-        invalid = [
+        invalid: list[dict[str, object]] = [
             {"effective_from": "2026-02-30"},
             {"effective_to": "20260910"},
             {"effective_from": "2026-09-10", "effective_to": "2026-09-09"},
