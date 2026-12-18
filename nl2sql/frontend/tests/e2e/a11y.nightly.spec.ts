@@ -185,7 +185,14 @@ const SCREENS: Screen[] = [
   { path: "/settings/security/users" },
   { path: "/settings/security/roles" },
   { path: "/settings/security/api-keys" },
-  { path: "/settings/system-tables" },
+  {
+    path: "/settings/system-tables",
+    act: async (page) => {
+      await expect(
+        page.getByText("管理オブジェクトの詳細を表示（存在 51 / 必須 51）", { exact: true }),
+      ).toBeVisible();
+    },
+  },
   { path: "/settings/trace-recording" },
   { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },
