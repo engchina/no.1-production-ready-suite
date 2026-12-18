@@ -33,7 +33,7 @@ class FullTest(unittest.TestCase):
         self.assertEqual(full.shard(full.ENGINE), "engine")
         self.assertEqual(full.shard(full.PARSERS / "unstructured"), "parser")
         self.assertEqual(full.shard(Path("new")), "other")
-        with patch.object(full.subprocess, "run") as run:
+        with patch("scripts.mypy_full.subprocess.run") as run:
             run.return_value.returncode = 2
             self.assertEqual(full.check(full.ENGINE, ["sample.py"]), 2)
             command = run.call_args.args[0]
