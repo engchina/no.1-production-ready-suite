@@ -42,7 +42,7 @@ export function GraphSource({ heading, source, documentOnly = false }: {
   heading?: string; source: Evidence; documentOnly?: boolean;
 }) {
   return <Disclosure key={source.id} variant="plain" size="sm"
-    summaryProps={{ "data-surface-tint-hover": "neutral", title: t("graph.sourceIdentifiers") }}
+    summaryProps={{ title: t("graph.sourceIdentifiers") }}
     summary={<span className="block break-all text-xs text-fg-muted">{heading}</span>}>
     <p className="break-all text-xs text-fg-muted">{documentOnly
       ? t("graph.documentIdentifier", { document: source.document_id })

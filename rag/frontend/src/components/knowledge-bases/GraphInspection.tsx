@@ -81,7 +81,7 @@ function Items({ items, total }: { items: (Item | null)[]; total: number }) {
     </p>}
     {items.map((item, index) => !item ?
       <p key={index} className="text-fg-muted">{t("knowledgeBases.graph.inspectionMasked")}</p> :
-      <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} key={index} summary={item.title}
+      <Disclosure key={index} summary={item.title}
       description={[item.type_name || t("knowledgeBases.graph.trial.untyped"),
         t(`knowledgeBases.graph.inspectionReason.${item.reason ?? "allowed"}`)].join(" ・ ")}>
       <p className="mb-2 text-xs text-fg-muted">{t("knowledgeBases.graph.inspectionSource", {

@@ -32,7 +32,7 @@ function post<T>(path: string, data: object, timeoutMs?: number) {
 export function GraphTrials(props: Props) {
   const access = useGraphPermissions(props.id);
   const [visited, setVisited] = useState(false);
-  return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={FlaskConical} summary={t("knowledgeBases.graph.trial.title")} description={t("knowledgeBases.graph.trial.hint")}
+  return <Disclosure icon={FlaskConical} summary={t("knowledgeBases.graph.trial.title")} description={t("knowledgeBases.graph.trial.hint")}
     onOpenChange={(open) => { if (open) setVisited(true); }} data-testid="graph-trials">
     {visited && (props.dirty ? <Banner severity="warning" title={t("knowledgeBases.graph.trial.dirty")} /> : <TrialForm key={JSON.stringify([access.preview, access.suggest])} {...props} />)}
   </Disclosure>;
@@ -148,7 +148,7 @@ function Results({ data, titles, current, onApply }: Pick<Props, "current" | "on
       <h5 className="font-semibold">{t("knowledgeBases.graph.trial.duplicates", { count: duplicates.length })}</h5>
       <p className="text-xs text-fg-muted">{t(duplicates.length ? "knowledgeBases.graph.trial.compare" : "knowledgeBases.graph.trial.noDuplicates")}</p>
       {!!duplicates.length && <ListScrollRegion label={t("knowledgeBases.graph.trial.compareLabel")} size="card" className="space-y-2">
-        {duplicates.map((group) => <Disclosure key={group[0].id} summaryProps={{ "data-surface-tint-hover": "neutral" }}
+        {duplicates.map((group) => <Disclosure key={group[0].id}
           summary={<span className="break-all">{group[0].title}</span>}
           description={t("knowledgeBases.graph.trial.group", { type: group[0].type_name || t("knowledgeBases.graph.trial.untyped"), count: group.length })}>
           {group.map((item, index) => <div key={item.id} className="min-w-0 space-y-1 break-all">
@@ -181,7 +181,7 @@ function Results({ data, titles, current, onApply }: Pick<Props, "current" | "on
       <Button disabled={!entities.length && !relations.length} onClick={apply}>{t("knowledgeBases.graph.trial.apply")}</Button>
     </>}
     <ListScrollRegion label={t("knowledgeBases.graph.trial.results")} size="card" className="divide-y divide-border">
-      {rows.map((row) => <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} key={row.key} summary={row.title}
+      {rows.map((row) => <Disclosure key={row.key} summary={row.title}
         description={`${row.type_name || t("knowledgeBases.graph.trial.untyped")} ・ ${t(row.allowed ? "knowledgeBases.graph.trial.allowed" : "knowledgeBases.graph.trial.excluded")}`}>
         {!row.refs.length && t("knowledgeBases.graph.trial.noSource")}
         {row.refs.map((ref) => {

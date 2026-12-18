@@ -75,7 +75,7 @@ export function PublishedGraph({ id, name, publishedBuild }: { id: string; name:
   const [open, setOpen] = useState(false);
   const access = useGraphPermissions(id);
   if (!access.any) return null;
-  return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
+  return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
     data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
     {open && <GraphWorkspace key={JSON.stringify([id, publishedBuild])} scope={{ kbId: id, name }} />}
   </Disclosure>;
