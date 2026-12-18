@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from rag_engine.adapters import oci
-from rag_engine.config import Settings, get_settings
+from rag_engine.config import LlmProviderSettings, Settings, get_settings
 from rag_engine.generation.execution_record import _execution_step
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import (
@@ -21,7 +21,9 @@ from rag_engine.resources.deadline import (
     remaining_seconds,
 )
 
-PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="")
+PROVIDER = LlmProviderSettings(
+    provider_id="stub", region="", project_id="", api_key="", model="stub-model", label="stub", reasoning_effort=""
+)
 
 
 def _settings(*, llm_request_timeout_seconds: int = 600) -> Settings:
@@ -159,13 +161,12 @@ class LlmCallDeadlineTests(unittest.TestCase):
 
         original = client.with_options
 
-        def with_options(**options):
+        def with_options(**options: float) -> _FakeClient:
             clone = original(**options)
             clone.responses = _CancelOnCall(clone)
             return clone
 
-        client.with_options = with_options
-        with bind_deadline(deadline), self.assertRaises(DeadlineExceeded):
+        with mock.patch.object(client, "with_options", with_options), bind_deadline(deadline), self.assertRaises(DeadlineExceeded):
             _parse(client, _settings())
         self.assertEqual(len(client.calls), 1)
 

@@ -4,8 +4,6 @@ import unittest
 
 from rag_engine.generation.answer_models import AnswerResponse
 from rag_engine.generation.applications import APPLICATIONS_SECTION_TITLE
-from rag_engine.models.llm import GroundedDraft
-from tests.citation_unit_support import canonical_fixture
 from tests.test_grounded_answer import FakeModel, audit, context, draft, ids, record, run
 
 RULE_TEXT = "延滞料の計算\n延滞料は、延滞日数に100円を掛けた額とする。"
@@ -66,36 +64,3 @@ class ApplicationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class SchemaModel:
-    """schema の名前ごとに応答を返す LLM の代役（当てはめの段の schema も扱う）。"""
-
-    def __init__(self, responses):
-        self.responses, self.calls = responses, []
-
-    def __call__(self, system, prompt, settings, schema, **options):
-        observed = schema
-        self.calls.append(observed.__name__)
-        value = self.responses[observed.__name__]
-        if isinstance(value, Exception):
-            raise value
-        # 生成の既存fixtureはcanonical履歴として再生する。wireの型検証とは別。
-        canonical_schema = GroundedDraft if schema.__name__ == "GroundedDraftWire" else schema
-        return canonical_fixture(value) if canonical_schema is GroundedDraft else canonical_schema.model_validate(value)
-
-
-def neutral_answer(question, step_draft, step_audit):
-    """草稿が当てはめを書かず、監査が結論を支持しない（summary に警告が付く。#2738）回答。"""
-    ctx = context(record(0, RULE_TEXT, FUNCTION))
-    eid = ids(ctx, question)[RULE_TEXT]
-    review = audit((0, "supported", "matched", ""), requests=[("Q1", "addressed")], summary_supported=False)
-    model = SchemaModel(
-        {
-            "GroundedDraftWire": draft(rule_item(eid), summary="延滞料は1200円です。"),
-            "GroundedAudit": review,
-            "ApplicationDraft": step_draft,
-            "ApplicationAudit": step_audit,
-        }
-    )
-    return run(model, ctx, question).response, model

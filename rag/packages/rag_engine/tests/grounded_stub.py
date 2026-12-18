@@ -6,13 +6,15 @@ payload の検証を生成の出力形式から独立させる。
 """
 
 import re
-from unittest.mock import patch
+from collections.abc import Callable
+from typing import Any, Protocol, runtime_checkable
+from unittest.mock import MagicMock, patch
 
 from pydantic import BaseModel, ConfigDict
 
 from rag_engine.config import Settings
 from rag_engine.generation import answering, grounded
-from rag_engine.generation.answer_models import AnswerResponse, GroundedAnswer
+from rag_engine.generation.answer_models import AnswerContext, AnswerResponse, GroundedAnswer
 from rag_engine.generation.answer_payload import _cited_evidence_entries, _normalize_answer_response
 from rag_engine.generation.citation_wire import generation_draft_wire_model
 from rag_engine.models.llm import GroundedDraft
@@ -43,10 +45,22 @@ class AnswerOutput(BaseModel):
     external_data_items: list[str] = []
 
 
-def stub_generation(testcase, target: str = "rag_engine.generation.answering.synthesize_grounded_answer"):
+class _Cleanup(Protocol):
+    def addCleanup(self, function: Callable[[], object], /) -> None: ...
+
+
+@runtime_checkable
+class _Parsers(Protocol):
+    def parse_text_response(self, *args: object, **kwargs: object) -> AnswerOutput: ...
+    def parse_multimodal_response(self, *args: object, **kwargs: object) -> AnswerOutput: ...
+
+
+def stub_generation(testcase: _Cleanup, target: str = "rag_engine.generation.answering.synthesize_grounded_answer") -> MagicMock:
     """生成を1回の LLM 呼出へ置き換える。呼出順・provider・画像添付の検証はそのまま使える。"""
 
-    def fake(question, context, settings, **options):
+    def fake(question: str, context: AnswerContext, settings: Settings, **options: Any) -> GroundedAnswer:
+        parsers = answering
+        assert isinstance(parsers, _Parsers)
         provider = options.get("answer_llm_provider")
         images = tuple(options.get("image_evidence") or ())
         mode = options["image_prompt_mode"]
@@ -61,7 +75,7 @@ def stub_generation(testcase, target: str = "rag_engine.generation.answering.syn
             options.get("runtime_knowledge"),
         )
         if mode == "vision_attachments":
-            output = answering.parse_multimodal_response(
+            output = parsers.parse_multimodal_response(
                 grounded.generation_system_prompt(),
                 prompt,
                 [i["prompt_path"] for i in images if i.get("prompt_path")],
@@ -70,9 +84,7 @@ def stub_generation(testcase, target: str = "rag_engine.generation.answering.syn
                 provider_id=provider,
             )  # 画像の回も回答のモデル（#3444）
         else:
-            output = answering.parse_text_response(
-                grounded.generation_system_prompt(), prompt, settings, AnswerOutput, provider_id=provider
-            )
+            output = parsers.parse_text_response(grounded.generation_system_prompt(), prompt, settings, AnswerOutput, provider_id=provider)
         response = _normalize_answer_response(
             AnswerResponse(
                 answer_text=output.answer,
