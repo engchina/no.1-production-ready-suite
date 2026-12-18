@@ -7,6 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, TypedDict, Unpack
 from unittest.mock import Mock, patch
 
 from PIL import Image
@@ -15,8 +16,12 @@ from rag_engine.config import get_llm_provider, get_settings
 from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing.analysis import analyze_pdf
 from rag_engine.parsing.checkpoints import CheckpointError, atomic_json, checkpoint_lock, load_base_checkpoint, save_base_checkpoint
-from rag_engine.parsing.picture_descriptions import describe_docling_pictures
+from rag_engine.parsing.picture_descriptions import VisionDescriptionStats, describe_docling_pictures
 from rag_engine.parsing.vision_checkpoints import VisionCheckpoints
+
+
+class _PictureOptions(TypedDict, total=False):
+    pdf_path: Path | None
 
 
 class VisionCheckpointTests(unittest.TestCase):
@@ -32,13 +37,14 @@ class VisionCheckpointTests(unittest.TestCase):
         )
         self.settings = get_settings()
 
-    def describe(self, records=None, **kwargs):
+    def describe(self, records: list[LayoutRecord] | None = None, **kwargs: Unpack[_PictureOptions]) -> VisionDescriptionStats:
         return describe_docling_pictures(
             copy.deepcopy(records or [self.record]), [self.page], run_dir=self.root, pdf_name="source.pdf", settings=self.settings, **kwargs
         )
 
-    def progress(self):
-        return json.loads((self.root / "docling/vision/progress.json").read_text())
+    def progress(self) -> dict[str, Any]:
+        data: dict[str, Any] = json.loads((self.root / "docling/vision/progress.json").read_text())
+        return data
 
     def test_resume_reuses_completed_item_after_interruption(self) -> None:
         second = replace(copy.deepcopy(self.record), id="docling-p1-2", seq_no=2)
@@ -165,7 +171,7 @@ class VisionCheckpointTests(unittest.TestCase):
             self.describe()
         self.assertEqual(call.call_count, 1)
 
-    def test_checkpoints_are_read_as_utf8_regardless_of_locale(self):
+    def test_checkpoints_are_read_as_utf8_regardless_of_locale(self) -> None:
         # 書込みは UTF-8 固定。読込みをロケール既定に任せると cp932 等で日本語の
         # checkpoint が復元できず、再開不能と Vision API の再呼出しになる。
         real_read_text = Path.read_text
@@ -303,7 +309,7 @@ class VisionCheckpointTests(unittest.TestCase):
             with self.assertRaises(CheckpointError):
                 analyze_pdf(source, "1", ["docling"], settings, use_docling_vision=True, resume_run_id=run_id)
 
-    def test_resume_uses_run_artifacts_when_source_is_deleted_and_output_dir_moved(self):
+    def test_resume_uses_run_artifacts_when_source_is_deleted_and_output_dir_moved(self) -> None:
         source = self.root / "upload.pdf"
         source.write_bytes(b"pdf")
         run_id = "1234567890abcdef"

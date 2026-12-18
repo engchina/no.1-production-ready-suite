@@ -9,10 +9,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import wraps
 from time import monotonic
-from typing import Any
+from typing import Any, Protocol
 
 from rag_engine.dependencies import llm_call_count
-from rag_engine.generation.answer_models import QUESTION_DISPLAY_METADATA_SEPARATOR, extract_original_question
+from rag_engine.generation.answer_models import QUESTION_DISPLAY_METADATA_SEPARATOR, AnswerQuestionResult, extract_original_question
 from rag_engine.resources.deadline import check_cancelled
 from rag_engine.resources.llm_usage import RESPONSE_MODELS_KEY, LlmUsage, usage_delta, usage_snapshot
 from rag_engine.resources.llm_usage import llm_usage as _llm_usage
@@ -289,7 +289,7 @@ class AnswerExecutionError(RuntimeError):
 
 
 @contextmanager
-def _execution_step(name: str, purpose: str = ""):
+def _execution_step(name: str, purpose: str = "") -> Iterator[_ExecutionStep]:
     """工程境界で記録し、例外時には終了状態を「エラーで中断」にする。
 
     purpose は利用者向けの「何のための処理か」。工程名だけでは分からない場合に付ける。
@@ -508,11 +508,15 @@ def _structured_execution_lines(steps: Sequence[Mapping[str, Any]]) -> list[str]
     return lines
 
 
-def _record_answer_execution(function):
+class _AnswerFunction[**P](Protocol):
+    def __call__(self, question: str, *args: P.args, **kwargs: P.kwargs) -> AnswerQuestionResult: ...
+
+
+def _record_answer_execution[**P](function: _AnswerFunction[P]) -> _AnswerFunction[P]:
     """結果に実行順の記録を付け、例外でも記録を保持して呼び出し元へ伝える。"""
 
     @wraps(function)
-    def wrapped(question, *args, **kwargs):
+    def wrapped(question: str, *args: P.args, **kwargs: P.kwargs) -> AnswerQuestionResult:
         lines: list[str] = []
         steps: list[dict[str, Any]] = []
         step_token = _structured_steps.set(steps)

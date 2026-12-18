@@ -39,7 +39,7 @@ async function downloadSettings(id: string) {
 
 export function GraphTransfer(props: Props) {
   const [open, setOpen] = useState(false);
-  return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={FileUp} summary={t("knowledgeBases.graph.transfer.title")}
+  return <Disclosure icon={FileUp} summary={t("knowledgeBases.graph.transfer.title")}
     description={t("knowledgeBases.graph.transfer.hint")} open={open} onOpenChange={setOpen}>
     {open && (props.dirty ? <Banner severity="warning" title={t("knowledgeBases.graph.transfer.dirty")} /> :
       <TransferForm {...props} />)}

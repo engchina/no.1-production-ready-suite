@@ -116,13 +116,13 @@ def _call(client, settings, *, streamed: bool = True):
 
 
 @pytest.mark.parametrize("chunk", [1, 7, 64, 100_000], ids=["c1", "c7", "c64", "whole"])
-def test_whitespace_outside_strings_reaches_the_limit_at_any_chunk_size(chunk):
+def test_whitespace_outside_strings_reaches_the_limit_at_any_chunk_size(chunk: int) -> None:
     scanner = oci._JsonWhitespaceRun(LIMIT)
     assert any(scanner.feed(part) for part in _chunks(STALLED_PREFIX + " \n" * LIMIT, chunk))
 
 
 @pytest.mark.parametrize("chunk", [1, 7, 64, 100_000], ids=["c1", "c7", "c64", "whole"])
-def test_whitespace_and_repeated_rows_inside_strings_are_not_counted(chunk):
+def test_whitespace_and_repeated_rows_inside_strings_are_not_counted(chunk: int) -> None:
     body = "始め" + " " * 5000 + "\n" + "| same | same |\n" * 300 + "\t" * 3000 + "終わり"
     scanner = oci._JsonWhitespaceRun(LIMIT)
     assert not any(scanner.feed(part) for part in _chunks(_valid_raw(body), chunk))
@@ -174,7 +174,7 @@ def test_stream_string_closed_early_then_whitespace_is_resent_instead_of_accepte
 
 
 @pytest.mark.parametrize("chunk", [1, 32, 10_000], ids=["c1", "c32", "whole"])
-def test_stream_long_whitespace_and_escaped_quotes_inside_the_body_are_kept(chunk):
+def test_stream_long_whitespace_and_escaped_quotes_inside_the_body_are_kept(chunk: int) -> None:
     body = 'a "quoted" word' + " " * 3000 + "\n" + "| same | same |\n" * 200 + "end"
     clock = _Clock()
     client = _StreamClient(clock, [_script(_valid_raw(body), chunk=chunk)])

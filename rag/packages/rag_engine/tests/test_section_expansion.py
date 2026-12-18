@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sized
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -52,7 +53,9 @@ PAGES = {"s2": 2, "s3-1": 5, "s3-2": 6, "s3-3": 7, "s4": 8}
 
 
 def _sections() -> tuple[sections.SectionInfo, ...]:
-    def info(section_id, title, level, parent, members, page_start, page_end):
+    def info(
+        section_id: str, title: str, level: int, parent: str | None, members: Sized, page_start: int, page_end: int
+    ) -> sections.SectionInfo:
         return sections.SectionInfo(
             section_id=section_id,
             title=title,
@@ -403,7 +406,7 @@ OTHER_LEAVES = {"o1": ["o1a", "o1b"], "o2": ["o2a", "o2b"]}
 
 
 def _other_sections() -> tuple[sections.SectionInfo, ...]:
-    def info(section_id, title, level, parent, members, page):
+    def info(section_id: str, title: str, level: int, parent: str | None, members: Sized, page: int) -> sections.SectionInfo:
         return sections.SectionInfo(
             section_id=section_id,
             title=title,

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict, Unpack
 
 if TYPE_CHECKING:
     from rag_engine.generation.answering import AnswerQuestionResult
     from rag_engine.knowledge.answers import SavedAnswer
+    from rag_engine.knowledge.classification import ClassificationFilter
 from rag_engine.config import Settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.ports import ArtifactStore
@@ -83,7 +84,18 @@ class AnswerService:
         return result, saved
 
 
-def answer_question_result(question, run_id, preferred_engines, settings, **options):
+class _AnswerOptions(TypedDict, total=False):
+    classification_filter: ClassificationFilter | None
+    chunk_top_k: int
+    chunk_neighbor_count: int
+    retrieval_scope: str
+    rerank_enabled: bool | None
+    answer_llm_provider: str | None
+
+
+def answer_question_result(
+    question: str, run_id: str, preferred_engines: Iterable[str], settings: Settings, **options: Unpack[_AnswerOptions]
+) -> AnswerQuestionResult:
     """Gradio 互換引数を受け、共有サービスで高度な回答フローを実行する。"""
     from pathlib import Path
 

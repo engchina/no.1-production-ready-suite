@@ -22,12 +22,14 @@ CLEAN_PROJECTS = {
     Path("platform/packages/ui/scripts"),
     Path("platform/scripts/tests"),
     Path("rag/services/parsers/xml_tree_json"),
+    Path("rag/services/parsers/unstructured"),
     Path("rag/services/preprocess/csv_to_jsonl"),
     Path(".github/scripts"),
     Path("platform/packages/enterprise_ai"),
     Path("platform/packages/evaluation_scoring"),
     Path("rag/examples/test-preprocess"),
     Path("rag/scripts"),
+    Path("terraform/scripts"),
 }
 TOOL_INPUTS = {
     Path("scripts/mypy_changes.py"),
@@ -41,6 +43,9 @@ def project(path: Path, configs: set[Path]) -> Path:
     for parent in path.parents:
         if parent / "pyproject.toml" in configs:
             return parent
+    # tests から親の verify_stack_contract を直接 import する。
+    if path.parent == Path("terraform/scripts/tests"):
+        return path.parent.parent
     if path.parts[0] == "scripts":
         # scripts.foo で import するので、リポジトリ直下が探索の起点。
         return Path(".")

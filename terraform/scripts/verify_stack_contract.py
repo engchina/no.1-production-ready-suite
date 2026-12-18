@@ -1727,10 +1727,10 @@ def _route_paths(module: Path, prefix: str = "") -> set[str]:
             elif (text := value(node.value)) is not None:
                 constants[name] = text
     paths: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        for decorator in node.decorator_list:
+        for decorator in function.decorator_list:
             if (
                 isinstance(decorator, ast.Call)
                 and isinstance(decorator.func, ast.Attribute)
@@ -1767,6 +1767,8 @@ def _rag_route_paths() -> set[str]:
             "",
         )
         if module.exists():
+            if not isinstance(prefix, str):
+                raise AssertionError(f"{module.name} の prefix は文字列で指定してください")
             paths |= _route_paths(module, prefix)
     return paths
 

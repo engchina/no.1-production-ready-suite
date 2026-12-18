@@ -15,13 +15,14 @@ from unittest.mock import MagicMock, patch
 
 
 class PafHostTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         stack = ExitStack()
         self.addCleanup(stack.close)
         modules = {"oracledb": MagicMock()}
         spec = importlib.util.spec_from_file_location(
             "paf_host", Path(__file__).resolve().parents[2] / "stack/paf/host.py"
         )
+        assert spec and spec.loader
         self.host = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, modules):
             spec.loader.exec_module(self.host)
@@ -43,7 +44,7 @@ class PafHostTests(unittest.TestCase):
         }
         (self.base / "settings.json").write_text(json.dumps(self.config))
 
-        def path(first, *rest):
+        def path(first: str | Path, *rest: str | Path) -> Path:
             location = Path(first, *rest)
             return self.base / location.name if str(location).startswith("/etc/paf/") else location
 
@@ -71,12 +72,12 @@ class PafHostTests(unittest.TestCase):
 
     def test_restart_reuses_existing_container_without_reading_database(
         self,
-    ):
+    ) -> None:
         self.probe.return_value.returncode = 0
         self.host.prepare()
         self.run_command.assert_not_called()
 
-    def test_new_container_uses_wallet_and_persistent_named_volume_on_loopback(self):
+    def test_new_container_uses_wallet_and_persistent_named_volume_on_loopback(self) -> None:
         self.probe.return_value.returncode = 1
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:
@@ -125,7 +126,7 @@ class PafHostTests(unittest.TestCase):
             ):
                 self.assertNotIn(sensitive, call.args)
 
-    def test_rejected_admin_is_not_retried(self):
+    def test_rejected_admin_is_not_retried(self) -> None:
         """ADMIN の認証の拒否は 1 回だけ試し、再試行で ADMIN をロックさせない。"""
         self.probe.return_value.returncode = 1
         data = io.BytesIO()
@@ -144,7 +145,7 @@ class PafHostTests(unittest.TestCase):
         self.assertEqual(self.host.oracledb.connect.call_count, 1)
         self.database.assert_not_called()
 
-    def test_retry_after_database_setup_skips_admin(self):
+    def test_retry_after_database_setup_skips_admin(self) -> None:
         """同じ VM の再試行では ADMIN で接続せず、専用ユーザーを消さない。"""
         (self.base / "database-ready").touch()
         self.config.pop("adb_admin")
@@ -160,7 +161,7 @@ class PafHostTests(unittest.TestCase):
         self.assertNotIn("ADMIN", users)
         self.database.assert_not_called()
 
-    def test_public_ip_is_looked_up_like_main_compute(self):
+    def test_public_ip_is_looked_up_like_main_compute(self) -> None:
         """#6403: 公開 IP は主 Compute と同じ照会先から得る。壊れた応答は使わない。"""
         urls = ("http://whatismyip.akamai.com/", "https://api.ipify.org", "https://ifconfig.me/ip")
         for failures in ([], [OSError()], [OSError(), io.BytesIO(b"not-an-ip")]):
@@ -181,7 +182,7 @@ class PafHostTests(unittest.TestCase):
         with patch.object(self.host, "urlopen", side_effect=OSError):
             self.assertIsNone(self.host.public_ip())
 
-    def test_public_image_is_pulled_without_login(self):
+    def test_public_image_is_pulled_without_login(self) -> None:
         """D-6379: 公開リポジトリはユーザー名を空にするとログインしない。"""
         self.config.update(
             registry={"username": "", "token": ""},

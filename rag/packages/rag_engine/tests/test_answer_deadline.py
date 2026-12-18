@@ -2,13 +2,14 @@
 
 import threading
 import unittest
+from collections.abc import Iterable
 from contextvars import copy_context
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.execution_record import _execution_step
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import (
@@ -23,7 +24,7 @@ from rag_engine.resources.deadline import (
 PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="")
 
 
-def _settings(**overrides):
+def _settings(**overrides: int) -> Settings:
     base = get_settings(environ={}, dotenv_path=None)
     values = {
         "llm_request_timeout_seconds": 600,
@@ -33,10 +34,10 @@ def _settings(**overrides):
 
 
 class _Responses:
-    def __init__(self, owner):
+    def __init__(self, owner: "_FakeClient") -> None:
         self._owner = owner
 
-    def parse(self, **kwargs):
+    def parse(self, **kwargs: object) -> SimpleNamespace:
         self._owner.calls.append(self._owner.options)
         if self._owner.errors:
             raise self._owner.errors.pop(0)
@@ -46,7 +47,9 @@ class _Responses:
 class _FakeClient:
     """OpenAI の client の代わり。`with_options` で渡した timeout / max_retries を呼び出しごとに記録する。"""
 
-    def __init__(self, errors=(), calls=None, options=None):
+    def __init__(
+        self, errors: Iterable[Exception] = (), calls: list[dict[str, float]] | None = None, options: dict[str, float] | None = None
+    ) -> None:
         self.errors = list(errors)
         self.calls = [] if calls is None else calls
         self.options = options or {}
@@ -58,7 +61,7 @@ class _FakeClient:
         return clone
 
 
-def _parse(client, settings):
+def _parse(client: _FakeClient, settings: Settings) -> TextOutput:
     with mock.patch.object(oci, "_openai_client_for_provider", return_value=client):
         return oci._parse_with_retry(
             lambda: oci._openai_parsed([], settings, TextOutput, PROVIDER),
@@ -144,12 +147,12 @@ class LlmCallDeadlineTests(unittest.TestCase):
             _parse(client, _settings())
         self.assertEqual(len(client.calls), 1)
 
-    def test_does_not_retry_after_cancel_during_call(self):
+    def test_does_not_retry_after_cancel_during_call(self) -> None:
         deadline = Deadline(60.0)
         client = _FakeClient()
 
         class _CancelOnCall(_Responses):
-            def parse(self, **kwargs):
+            def parse(self, **kwargs: object) -> SimpleNamespace:
                 self._owner.calls.append(self._owner.options)
                 # 呼び出しの最中に回答が打ち切られた（呼び出し側が取り消した）。
                 deadline.cancel()

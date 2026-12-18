@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_stack_contract import _schema_groups, _schema_variable, _terraform_variable
@@ -17,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class StackInputTests(unittest.TestCase):
+    cwd: ClassVar[Path]
+    directory: ClassVar[tempfile.TemporaryDirectory[str]]
+    terraform: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp"

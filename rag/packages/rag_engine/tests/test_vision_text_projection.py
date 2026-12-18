@@ -216,7 +216,7 @@ def test_exact_old_raw_can_be_reprojected_without_mutating_saved_artifact() -> N
 
 
 @pytest.mark.parametrize("change", ["different_body", "missing_raw", "native", "failed"])
-def test_unprovable_old_body_is_not_rewritten_by_guessing(change):
+def test_unprovable_old_body_is_not_rewritten_by_guessing(change: str) -> None:
     import copy
 
     original = record(

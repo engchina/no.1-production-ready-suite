@@ -36,6 +36,7 @@ updated: 2026-12-06
 - Python の共通設定と例外（#6882）は `bash .github/scripts/python-quality.sh --base origin/main` で確認する。CI は全設定と変更した .py / .pyi、pre-commit はステージした対象を検査する。既存の抑制コメントを別のコードに移した場合も追加として扱う。専用の Ruff job がない補助スクリプトは行と規則を比較し、違反の追加と整形済みファイルの未整形化を拒否する。未整形だったファイルの整形は別途行う。個別の設定・除外の追加が必要なら、検査方針の変更理由と検証を添えてレビューを受ける。
 - 専用 mypy が一部だけを検査する場所や独立したスクリプトは、変更した Python の配備単位で補助検査も行う（#6893）。`bash .github/scripts/mypy-changes.sh --base origin/main`（全対象は `--all`）。同じ軽量環境で比較元と変更後を strict で検査し、ファイル・該当行の内容・規則・診断文の組ごとに増加を防ぐ。mypy と pytest は rag/backend/uv.lock と同じ版を使い、テストのデコレータを解決する。全サービスの依存は入れないので import-not-found / import-untyped の増加は報告に限る。専用 job の依存環境・判定とは分ける。
 - 検査の版を決める `rag/backend/uv.lock` または補助検査の実装を変更したときは全対象を検査する。軽量環境で必須違反を解消した `CLEAN_PROJECTS` の各領域は毎回検査し、比較元にもあった必須違反を `blocking_existing` として新規の `blocking_added` と別に数える。いずれかが 1 件以上なら失敗する。追加する領域は事前に同じ依存で 2 回、必須違反がないことを確認する（#6928）。
+- `terraform/scripts/tests` は親の `verify_stack_contract` を直接読み込む。検査用に両方を `terraform/scripts` にまとめ、スクリプトとテストを同じ import 経路で毎回確認する（#6933）。
 - 型診断の一括検証では上記に `--all --report tmp/mypy-report.json` を付ける（#6917、保存先の親は先に作り、毎回新しいファイル名を指定する）。比較元のコミット、Python・mypy・pytest の版、配備単位・規則ごとの変更前、解消、新規、変更後を記録する。診断の本文やソースは保存しない。新規のうち失敗に数えるのは `blocking_added`。依存を揃えた専用環境の診断数とは合算しない。
 - root の `scripts/` と `.github/` は `Suite / Scripts` が検査する（shellcheck・`scripts/tests/`・workflow の actionlint・zizmor。zizmor の設定と除外の理由は `.github/zizmor.yml`）。
 - **依存を足す・外すときは [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) も同じ PR でそろえる。** `Suite / Scripts` の `scripts/third-party-notices.py check` が、表の部品が lockfile の依存から外れたときと、npm に permissive でないライセンスの package が増えて表に無いときに失敗する（lockfile の変更でも動く。Python のライセンスは lockfile に無いので、手順は同じ文書の「一覧の更新の手順」。#3392）。
@@ -45,6 +46,14 @@ updated: 2026-12-06
 - `AGENTS.md` の大きさは `Suite / Scripts` の `scripts/check-agents-md-size.sh` が確かめる（直下は 20 KiB、直下と各ディレクトリの `AGENTS.md` の合計は 32 KiB まで。`AGENTS.md`・`docs/agents/` の変更でも動く。#2276）。超えたら詳細を `docs/agents/`（製品は `<製品>/docs/agents/`）へ移す。
 
 ## 任意依存の型を補う調査（#6914）
+
+Unstructured の parser も補助検査の全件判定に含める（#6933）。実際の依存を入れても `unstructured_inference.models` に型情報の不足が残る場合、追加調査に限り次の設定を一時ファイルに保存し、下記の `--config-file=` にそのパスを渡す。対象はこのモジュールだけに絞る。ライブラリの実装を読んだ結果なので、公開された型定義と同じ保証はない。未定義の属性が検出できることも確認する。
+
+```ini
+[mypy]
+[mypy-unstructured_inference.models.*]
+follow_untyped_imports = True
+```
 
 表計算・文書の処理で外部ライブラリの型が不足するときは、同じファイル群を通常の依存と型スタブ付きの両方で検査する。以下は Bash でリポジトリ直下から実行する例。対象はロックファイルのある Python 3.12 のプロジェクトで、事前にその CI と同じ `uv sync --locked` と必要な extra で環境を準備する。
 

@@ -296,7 +296,7 @@ def test_every_stream_retry_is_numbered_and_jittered(monkeypatch, caplog):
     assert sum(waits) == 0.5
 
 
-def test_embedding_transport_also_uses_jitter_and_retry_after(monkeypatch):
+def test_embedding_transport_also_uses_jitter_and_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest
 
     delays = []
@@ -315,7 +315,7 @@ def test_embedding_transport_also_uses_jitter_and_retry_after(monkeypatch):
     assert sum(delays) == 30.5
 
 
-def test_permanent_sdk_stream_error_is_not_resent(monkeypatch):
+def test_permanent_sdk_stream_error_is_not_resent(monkeypatch: pytest.MonkeyPatch) -> None:
     import httpx
     import pytest
     from openai import APIError
@@ -331,7 +331,7 @@ def test_permanent_sdk_stream_error_is_not_resent(monkeypatch):
     assert len(client.streams) == 1
 
 
-def test_retry_count_is_configurable_and_defaults_to_one(monkeypatch):
+def test_retry_count_is_configurable_and_defaults_to_one(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(oci, "_wait_before_retry", lambda *_args, **_kwargs: None)
     assert get_settings(environ={}, dotenv_path=None).llm_max_retries == 1
     for retries in (0, 1, 3):

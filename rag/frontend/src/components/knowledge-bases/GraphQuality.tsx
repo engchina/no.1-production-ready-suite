@@ -28,7 +28,7 @@ export function GraphQuality({ id, onPublish }: Props) {
   const [open, setOpen] = useState(false);
   const access = useGraphPermissions(id);
   if (!access.governance) return null;
-  return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={ListChecks} summary={t("graph.quality.title")} description={t("graph.quality.hint")}
+  return <Disclosure icon={ListChecks} summary={t("graph.quality.title")} description={t("graph.quality.hint")}
     data-testid="graph-quality" open={open} onOpenChange={setOpen}>
     {open && <QualityList id={id} onPublish={onPublish} />}
   </Disclosure>;

@@ -1,5 +1,6 @@
 """実際の Unstructured の要素から section_path を作る回帰（#4741）。版を上げたら確かめる。"""
 
+from rag_parser_core.extraction import DocumentElement
 from rag_parser_core.registry import _unstructured_adapter_result
 from rag_parser_core.source import SourceModality, SourceProfile
 
@@ -16,7 +17,9 @@ CHAPTERS = [
 ]
 
 
-def _elements(data: bytes, content_type: str, extension: str, modality: str = "text"):
+def _elements(
+    data: bytes, content_type: str, extension: str, modality: str = "text"
+) -> list[DocumentElement]:
     profile = SourceProfile.model_construct(
         extension=extension,
         content_type=content_type,
@@ -26,7 +29,8 @@ def _elements(data: bytes, content_type: str, extension: str, modality: str = "t
     )
     result = _unstructured_adapter_result(data, source_profile=profile, content_type=content_type)
     assert result.extraction is not None
-    return result.extraction.elements
+    elements: list[DocumentElement] = result.extraction.elements
+    return elements
 
 
 def test_plain_text_paragraphs_never_enter_section_path() -> None:
@@ -39,7 +43,7 @@ def test_plain_text_paragraphs_never_enter_section_path() -> None:
             assert element.kind == "text"
 
 
-def _assert_hierarchy(elements) -> None:
+def _assert_hierarchy(elements: list[DocumentElement]) -> None:
     by_text = {element.text: element.section_path for element in elements}
     assert by_text["合成の文書"] == ["合成の文書"]
     assert by_text["第1章 合成の概要"] == ["合成の文書", "第1章 合成の概要"]

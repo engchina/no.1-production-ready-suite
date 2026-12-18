@@ -185,7 +185,15 @@ class ParseInputRestoreTests(unittest.TestCase):
             self.assertIn("ページ数が一致しません", restored.warnings[0])
 
 
-def _save(output_dir, source, engine, pages, records, classification=None, use_docling_vision=False):
+def _save(
+    output_dir: Path,
+    source: Path,
+    engine: str,
+    pages: list[PageImage],
+    records: list[LayoutRecord],
+    classification: object = None,
+    use_docling_vision: bool = False,
+) -> Path:
     return save_parse_input(
         output_dir=output_dir,
         source_path=source,

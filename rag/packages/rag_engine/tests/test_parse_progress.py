@@ -14,7 +14,7 @@ from rag_engine.models.layout import PageImage
 from rag_engine.parsing.progress import ACTIVE_PAGE_PROGRESS, PageProgress, ProgressOutputQueue
 
 
-def item(page, failed=False):
+def item(page: int, failed: bool = False) -> SimpleNamespace:
     return SimpleNamespace(page_no=page, is_failed=failed, error=None, payload=None if failed else object())
 
 
@@ -66,7 +66,7 @@ class ParseProgressTests(unittest.TestCase):
             self.assertEqual(state["completed_pages"], 0)
             self.assertEqual(state["pending_pages"], 1)
 
-    def test_partial_success_is_accepted_only_when_requested_pages_completed(self):
+    def test_partial_success_is_accepted_only_when_requested_pages_completed(self) -> None:
         # 指定 1,3 は Docling では 1〜3 の連続範囲として変換される。
         for failed_page, accepted in ((2, True), (3, False)):
             with self.subTest(failed_page=failed_page), TemporaryDirectory() as directory, patch("builtins.print"):

@@ -198,6 +198,7 @@ def test_chosen_conditions_are_kept_out_of_the_terms_step(tmp_path: Path, scope:
             scope=scope,
         )
     steps = _steps(result)
+    assert result.runtime_knowledge is not None
     assert result.runtime_knowledge.scope_context == "合成の条件 A"
     assert not any("確認で選んだ条件" in line for line in steps[TERMS_STEP].get("details", {}).get("lines", []))
 

@@ -8,7 +8,7 @@ import pytest
 from rag_engine.knowledge.answer_migration import main, migrate_answer_payload
 
 
-def legacy_payload():
+def legacy_payload() -> dict[str, object]:
     return {
         "answer_text": "合成の回答",
         "used_image_ids": ["child-text", "picture-1"],

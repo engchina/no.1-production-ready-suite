@@ -85,7 +85,8 @@ class EvidenceUnitSnapshot:
         return str(self.span().get("label") or "")
 
     def span(self) -> dict[str, Any]:
-        return json.loads(self.span_json)
+        span: dict[str, Any] = json.loads(self.span_json)
+        return span
 
     def prompt_record(self) -> dict[str, str]:
         """原文の復号は一度だけ行い、修正で選べる単位を入力へ出す。"""
