@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import ClassVar
 from unittest.mock import MagicMock, Mock, patch
 
@@ -158,6 +160,8 @@ class PafFormTests(unittest.TestCase):
 class PafPreflightTests(unittest.TestCase):
     """本体の precondition を Terraform 1.5 の組み込み resource で検査する。"""
 
+    work: ClassVar[Path]
+    executable: ClassVar[str]
     valid: ClassVar[dict[str, object]]
 
     @classmethod
@@ -358,6 +362,8 @@ class PafPreflightTests(unittest.TestCase):
 class PafCleanupTests(unittest.TestCase):
     """合成の所有台帳と Oracle の現在の USER_ID を使い、実際に発行する DDL を検査する。"""
 
+    manage: ClassVar[ModuleType]
+
     @classmethod
     def setUpClass(cls) -> None:
         spec = importlib.util.spec_from_file_location("paf_manage", STACK / "paf/manage.py")
@@ -379,7 +385,7 @@ class PafCleanupTests(unittest.TestCase):
         self.ledger = [(self.cfg["adb"], name, uid) for name, (uid, _) in self.rows.items()]
         self.foreign_constraints = 0
         self.active_sessions = 0
-        self.ddl = []
+        self.ddl: list[str] = []
         self.cursor.execute.side_effect = self.respond
 
     def respond(self, sql: str, **binds: str) -> None:
@@ -445,11 +451,11 @@ class PafCleanupTests(unittest.TestCase):
             self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
         self.assertEqual(self.ddl, [])
 
-    def wait_with(self, change=None) -> None:
+    def wait_with(self, change: Callable[[], None] | None = None) -> None:
         # 置換前の VM のセッションが残る間に change が起き、その後セッションが切れる。
         self.active_sessions = 1
 
-        def sleep(_):
+        def sleep(_: float) -> None:
             if change:
                 change()
             self.active_sessions = 0
@@ -468,7 +474,7 @@ class PafCleanupTests(unittest.TestCase):
         self.assertEqual(len(self.ddl), 4)
 
     def test_rechecks_recreated_user_after_wait(self) -> None:
-        def recreate_user():
+        def recreate_user() -> None:
             name = self.names[1]
             original_id, profile = self.rows[name]
             self.rows[name] = (original_id + 1, profile)
@@ -478,7 +484,7 @@ class PafCleanupTests(unittest.TestCase):
         self.assertEqual(self.ddl, [])
 
     def test_rechecks_new_external_reference_after_wait(self) -> None:
-        def add_reference():
+        def add_reference() -> None:
             self.foreign_constraints = 1
 
         with self.assertRaises(ValueError):

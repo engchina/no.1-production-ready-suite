@@ -42,6 +42,11 @@ class TypeChanges(unittest.TestCase):
 
     def test_groups(self) -> None:
         self.assertEqual(project(Path("scripts/tests/check.py"), set()), Path("."))
+        stack = Path("terraform/scripts")
+        self.assertEqual(project(stack / "tests/test_stack_inputs.py", set()), stack)
+        self.assertEqual(project(stack / "verify_stack_contract.py", set()), stack)
+        host = Path("terraform/stack/paf/host.py")
+        self.assertEqual(project(host, set()), host.parent)
         service = Path("services/a")
         self.assertEqual(project(service / "app/main.py", {service / "pyproject.toml"}), service)
 

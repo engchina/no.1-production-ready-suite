@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[3]
 class ExistingAdbPlanTests(unittest.TestCase):
     cwd: ClassVar[Path]
 
+    directory: ClassVar[tempfile.TemporaryDirectory[str]]
+    terraform: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp"

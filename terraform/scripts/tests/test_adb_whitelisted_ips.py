@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -22,6 +23,10 @@ def _local(source: str, name: str) -> str:
 
 
 class AdbWhitelistedIpsTests(unittest.TestCase):
+    cwd: ClassVar[Path]
+    directory: ClassVar[tempfile.TemporaryDirectory[str]]
+    terraform: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp"
@@ -97,7 +102,12 @@ class AdbWhitelistedIpsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         shown = self.cli("show", "-json", "plan.bin")
         self.assertEqual(shown.returncode, 0, shown.stdout)
-        return json.loads(shown.stdout)["planned_values"]["outputs"]["ips"].get("value")
+        value: object = json.loads(shown.stdout)["planned_values"]["outputs"]["ips"].get("value")
+        if value is None:
+            return None
+        if not isinstance(value, list) or not all(isinstance(ip, str) for ip in value):
+            self.fail("ips は文字列の配列か null を返してください")
+        return value
 
     def test_private_endpoint_without_public_access_is_null(self) -> None:
         self.assertIsNone(self.ips(private_endpoint=True))

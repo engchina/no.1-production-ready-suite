@@ -115,6 +115,10 @@ class BastionPlanTests(unittest.TestCase):
         "subnet": str(VALID["bastion_subnet_id"]),
     }
 
+    cwd: ClassVar[Path]
+    directory: ClassVar[tempfile.TemporaryDirectory[str]]
+    terraform: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp"
