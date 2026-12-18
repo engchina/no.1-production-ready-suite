@@ -61,9 +61,10 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_VERSION = 1
@@ -461,16 +462,16 @@ def translate_lines(lines: Iterable[int], source: str, target: str) -> set[int]:
 # ---------------------------------------------------------------- 記録の集計（nightly）
 
 
-def aggregate(records_dir: Path, product: str, commit: str) -> dict:
+def aggregate(records_dir: Path, product: str, commit: str) -> dict[str, Any]:
     """テストごとの記録を、shard の集計にする（同じテストの retry は最後のものだけ）。"""
-    latest: dict[str, dict] = {}
+    latest: dict[str, dict[str, Any]] = {}
     for path in sorted(records_dir.glob("*.json")):
         record = json.loads(path.read_text(encoding="utf-8"))
         current = latest.get(record["testId"])
         if current is None or record["retry"] >= current["retry"]:
             latest[record["testId"]] = record
-    specs: dict[str, dict] = {}
-    files: dict[str, dict] = {}
+    specs: dict[str, dict[str, Any]] = {}
+    files: dict[str, dict[str, Any]] = {}
     tests = 0
     for record in latest.values():
         spec = record["spec"]
@@ -516,14 +517,14 @@ def aggregate(records_dir: Path, product: str, commit: str) -> dict:
     }
 
 
-def merge_maps(maps: list[dict]) -> dict | None:
+def merge_maps(maps: list[dict[str, Any]]) -> dict[str, Any] | None:
     """shard の集計をまとめる。製品・commit がそろわないものは捨てる。"""
     maps = [m for m in maps if m.get("version") == MAP_VERSION]
     if not maps:
         return None
     commit = maps[0]["commit"]
     maps = [m for m in maps if m["commit"] == commit]
-    merged: dict = {
+    merged: dict[str, Any] = {
         "version": MAP_VERSION,
         "product": maps[0]["product"],
         "commit": commit,
@@ -584,12 +585,12 @@ class Function:
 
 
 class ImpactMap:
-    def __init__(self, data: dict):
+    def __init__(self, data: dict[str, Any]):
         self.commit: str = data["commit"]
         self.tests: int = data["tests"]
-        self.specs: dict[str, dict] = data["specs"]
+        self.specs: dict[str, dict[str, Any]] = data["specs"]
         self.shards: int = data.get("shards", 1)
-        self._files: dict[str, dict] = data["files"]
+        self._files: dict[str, dict[str, Any]] = data["files"]
 
     def loaded_by(self, path: str) -> set[str]:
         info = self._files.get(path)
@@ -1041,12 +1042,12 @@ def select(product: Product, impact: ImpactMap | None, base: str, head: str = "H
     return selection
 
 
-def pr_duration(entry: dict) -> int:
+def pr_duration(entry: dict[str, Any]) -> int:
     """PR の CI で実行するテストの時間（mobile の project は @responsive などだけ。#1582）。"""
     return int(entry.get("prDurationMs", entry["durationMs"]))
 
 
-def pr_tests(entry: dict) -> int:
+def pr_tests(entry: dict[str, Any]) -> int:
     return int(entry.get("prTests", entry.get("tests", 0)))
 
 
@@ -1142,7 +1143,7 @@ def plan_split_shards(
 
 def shard_matrix(
     product: Product, selection: Selection, impact: ImpactMap | None
-) -> tuple[list[dict], list[Shard]]:
+) -> tuple[list[dict[str, Any]], list[Shard]]:
     """CI の matrix の include と、spec を時間で詰めた shard（`fully_parallel` の製品は空）。
 
     include の各要素は `shard`（番号）・`specs`（その shard で実行する spec。frontend からの
@@ -1411,7 +1412,8 @@ def main(argv: list[str] | None = None) -> int:
     p_check.set_defaults(func=command_check_imports)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    command: Callable[[argparse.Namespace], int] = args.func
+    return command(args)
 
 
 if __name__ == "__main__":

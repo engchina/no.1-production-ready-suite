@@ -41,6 +41,7 @@ import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 # 表示の義務が著作権表示と許諾文の同梱だけで、THIRD-PARTY-NOTICES.md
 # の表に個別に載せない SPDX の id。
@@ -92,7 +93,9 @@ def tracked_lockfiles(repo: Path) -> list[Path]:
     return sorted(repo / line for line in out.splitlines() if Path(line).name in names)
 
 
-def _dep_key(dep: dict, by_name: dict[str, list[dict]]) -> list[tuple[str, str]]:
+def _dep_key(
+    dep: dict[str, Any], by_name: dict[str, list[dict[str, Any]]]
+) -> list[tuple[str, str]]:
     candidates = by_name.get(dep["name"], [])
     if "version" in dep:
         candidates = [p for p in candidates if p.get("version") == dep["version"]]
@@ -101,8 +104,8 @@ def _dep_key(dep: dict, by_name: dict[str, list[dict]]) -> list[tuple[str, str]]
 
 def uv_lock_entries(path: Path, repo: Path, include_dev: bool) -> Iterator[Entry]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    packages: list[dict] = data.get("package", [])
-    by_name: dict[str, list[dict]] = {}
+    packages: list[dict[str, Any]] = data.get("package", [])
+    by_name: dict[str, list[dict[str, Any]]] = {}
     for pkg in packages:
         by_name.setdefault(pkg["name"], []).append(pkg)
     by_key = {(p["name"], p.get("version", "")): p for p in packages}
@@ -114,7 +117,7 @@ def uv_lock_entries(path: Path, repo: Path, include_dev: bool) -> Iterator[Entry
 
     seen: dict[tuple[str, str], str] = {}
 
-    def walk(start: Iterable[dict], scope: str) -> None:
+    def walk(start: Iterable[dict[str, Any]], scope: str) -> None:
         visited: set[tuple[tuple[str, str], tuple[str, ...]]] = set()
         stack = list(start)
         while stack:

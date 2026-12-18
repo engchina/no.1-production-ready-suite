@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import e2e_impact as impact  # noqa: E402
 
 
-def _map(files: dict, tests: int = 4, specs: dict | None = None, commit: str = "c0") -> dict:
+def _map(
+    files: dict[str, Any], tests: int = 4, specs: dict[str, Any] | None = None, commit: str = "c0"
+) -> dict[str, Any]:
     return {
         "version": impact.MAP_VERSION,
         "product": "rag",
@@ -248,7 +251,9 @@ class ImpactMapTest(unittest.TestCase):
 
 
 class AggregateTest(unittest.TestCase):
-    def _record(self, spec: str, test_id: str, retry: int, executed: dict) -> dict:
+    def _record(
+        self, spec: str, test_id: str, retry: int, executed: dict[str, Any]
+    ) -> dict[str, Any]:
         return {
             "spec": spec,
             "testId": test_id,
@@ -826,7 +831,7 @@ class NightlyShardsTest(unittest.TestCase):
         product = impact.PRODUCTS["agent"]
         counts = dict(runs)
 
-        def fake_run(args: list[str], **_: object) -> subprocess.CompletedProcess:
+        def fake_run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
             if args[:3] == ["gh", "run", "list"]:
                 body = json.dumps([{"databaseId": run} for run, _ in runs])
                 return subprocess.CompletedProcess(args, 0, body, "")
@@ -840,7 +845,7 @@ class NightlyShardsTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.object(impact.subprocess, "run", side_effect=fake_run),
+                mock.patch.object(subprocess, "run", side_effect=fake_run),
                 mock.patch("sys.stderr"),
             ):
                 files = impact.download_maps(product, Path(tmp))

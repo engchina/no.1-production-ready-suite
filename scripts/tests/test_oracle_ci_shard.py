@@ -15,10 +15,10 @@ from oracle_ci_shard import pytest_collection_modifyitems, shard_for
 
 
 class OracleShardTests(unittest.TestCase):
-    def test_shards_cover_all_items_once_and_preserve_order(self):
+    def test_shards_cover_all_items_once_and_preserve_order(self) -> None:
         original = [SimpleNamespace(nodeid=f"tests/test_a.py::test_case[{i}]") for i in range(1000)]
         for count in (1, 2, 3):
-            shards = []
+            shards: list[str] = []
             for index in range(count):
                 config = Mock()
                 config.getoption.side_effect = {
@@ -36,7 +36,7 @@ class OracleShardTests(unittest.TestCase):
                 shards.extend(item.nodeid for item in items)
             self.assertCountEqual(shards, [item.nodeid for item in original])
 
-    def test_assignment_is_stable_for_unicode_and_parameterized_nodeids(self):
+    def test_assignment_is_stable_for_unicode_and_parameterized_nodeids(self) -> None:
         nodeid = "tests/test_a.py::test_case[合成の入力]"
         assignments = []
         for seed in ("1", "2"):
@@ -58,7 +58,7 @@ class OracleShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             shard_for(nodeid, 0)
 
-    def test_invalid_configuration_is_rejected(self):
+    def test_invalid_configuration_is_rejected(self) -> None:
         # Suite / Scripts は標準ライブラリだけで動くため例外の型だけを差し替える。
         for count, index in ((0, 0), (2, -1), (2, 2)):
             with self.subTest(count=count, index=index):
