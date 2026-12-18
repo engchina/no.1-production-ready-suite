@@ -222,6 +222,7 @@ jobs:
             # 設計システムの Markdown（README.md 等）は frontend のコード・テスト・e2e が読まないので、frontend の job を
             # 動かさない（#1592。lint の設定 adherence.oxlintrc.json・plugin・reference は frontend に数える）。
             platform_frontend:
+              - ".github/scripts/pre-commit-frontend.sh"
               - "platform/packages/ui/**"
               - "platform/packages/system-settings/**"
               - "platform/docs/design-system/**"
@@ -229,6 +230,7 @@ jobs:
               - "platform/package-lock.json"
               - "!platform/docs/design-system/**/*.md"
             platform_backend:
+              - ".github/scripts/pre-commit-ruff.sh"
               - "platform/packages/backend_core/**"
               - "platform/packages/system_settings_backend/**"
               # OCI Enterprise AI の呼び方の共通の規則（pr_system_settings が使う。#3418）。
@@ -729,6 +731,7 @@ jobs:
       - name: Lint (ui / system-settings / design system adherence)
         run: |
           npm run lint
+          python3 scripts/quality_probes.py platform/packages/ui platform/packages/system-settings
           node scripts/frontend-rules.test.mjs platform/packages/ui platform/packages/system-settings
           npm run lint:css
           (cd packages/ui && ../../node_modules/.bin/oxlint --deny-warnings src)
@@ -1094,6 +1097,9 @@ jobs:
           path: rag/backend/.mypy_cache
           lockfile: rag/backend/uv.lock
 
+      - name: Verify Python checks with synthetic examples
+        run: python3 ../../platform/scripts/quality_probes.py rag/backend
+
       - name: Type check
         run: uv run mypy .
 
@@ -1420,6 +1426,7 @@ jobs:
       # NL2SQL / Agent と同じく CI で実行する（#1099。以前は lint を実行せず、main の失敗を検出できなかった）。
       - name: Lint
         run: |
+          python3 ../../platform/scripts/quality_probes.py rag/frontend
           npm run lint
           node ../../platform/scripts/frontend-rules.test.mjs rag/frontend
           npm --prefix ../../platform run lint:css
@@ -1547,6 +1554,7 @@ jobs:
       # 移行中は旧検査と ESLint を両方実行し、検出漏れを防ぐ。
       - name: Lint
         run: |
+          python3 ../../platform/scripts/quality_probes.py nl2sql/frontend
           npm run lint
           node ../../platform/scripts/frontend-rules.test.mjs nl2sql/frontend
           npm --prefix ../../platform run lint:css
@@ -1697,6 +1705,9 @@ jobs:
           path: nl2sql/backend/.mypy_cache
           lockfile: nl2sql/backend/uv.lock
 
+      - name: Verify Python checks with synthetic examples
+        run: python3 ../../platform/scripts/quality_probes.py nl2sql/backend
+
       - name: Type check
         run: uv run mypy .
 
@@ -1781,6 +1792,9 @@ jobs:
           # pytest-xdist で runner の CPU 数だけ並列に実行する（#344）。遅いテストの上位 20 件を log に出す（#1591）。
           PYTEST_ARGS: "-n auto --durations=20"
 
+      - name: Verify Python checks with synthetic examples
+        run: python3 ../platform/scripts/quality_probes.py agent/backend
+
       # main の push だけが保存する（PR は復元だけ。#1589）。
       - name: Save mypy cache
         if: github.ref == 'refs/heads/main' && steps.mypy-cache.outputs.cache-hit != 'true'
@@ -1817,6 +1831,7 @@ jobs:
 
       - name: Lint
         run: |
+          python3 ../../platform/scripts/quality_probes.py agent/frontend
           npm run lint
           node ../../platform/scripts/frontend-rules.test.mjs agent/frontend
           npm --prefix ../../platform run lint:css
