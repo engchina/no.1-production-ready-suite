@@ -8,6 +8,8 @@ No.1 Production Ready Suite（`platform/`・`rag/`・`nl2sql/`・`agent/`）が�
 
 任意の型検査（#6914）の `scripts/mypy-stubs.txt` は開発者が別環境で使う依存です。types-openpyxl、types-xlrd、types-olefile、types-lxml（Apache-2.0）と pandas-stubs（BSD-3-Clause）のライセンスを配布 metadata で確認しました。この検査環境は製品の配布物に含めません。
 
+補助型検査（#6917）では既存の開発依存である mypy と pytest を rag/backend/uv.lock の版で使用します。製品の実行時依存には追加しません。
+
 共有グラフ画布（#4018）は、RAG／NL2SQL が既に使用している `@xyflow/react` 12.12.0（MIT）を、platform UI の任意の peer dependency として使用します。図を使う製品は `@production-ready/ui/graph` を読み込み、配布物のライセンス原文と React Flow の帰属表示を保持します。グラフを使わない製品への必須依存にはしません。
 
 図の探索の画布（#5922）は、`cytoscape` 3.34.4（MIT）と、力の配置の拡張 `cytoscape-fcose` 2.2.0（MIT）・その依存 `cose-base` 2.2.0 / `layout-base` 2.0.1（MIT）を、platform UI の任意の peer dependency として使用します（npm の配布 metadata と各 package の LICENSE で確認）。探索の図を使う製品は `@production-ready/ui/graph-explorer` を読み込み、成果物の `licenses/javascript.md` にライセンス原文を出します。新たな copyleft の部品は追加していません。
