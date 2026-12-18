@@ -207,7 +207,7 @@ describe("システム管理者のロールを選択肢に出さない（#1792�
 
     expect(roleRadioValues()).toEqual(["r3", "r2", "r1"]); // 名前の順（#2765）
     expect(host.querySelector('[data-testid="security-users-role-system-admin-note"]')?.textContent).toContain(
-      "構成管理者（system_admin）だけが持つ",
+      "構成管理者（system_admin）専用です。ここでは割り当てられません。",
     );
   });
 

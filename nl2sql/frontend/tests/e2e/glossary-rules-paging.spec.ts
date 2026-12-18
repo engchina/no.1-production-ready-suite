@@ -72,7 +72,7 @@ for (const list of LISTS) {
     await mockMaterial(page);
     await page.goto(list.path);
 
-    await expect(page.getByText(/取り込むと登録済みの内容をすべて置き換えます/)).toBeVisible();
+    await expect(page.getByText(/取り込み、登録内容をすべて置き換えます/)).toBeVisible();
     const toolbar = page.getByTestId(list.toolbar);
     const pagination = page.getByTestId(list.pagination);
     await expect(toolbar.getByRole("status")).toHaveText(`全 ${list.total} 件`);

@@ -964,7 +964,7 @@ test("変更する文を含む「すべて実行」は確認語を 1 回入れ�
   await ask(page, "件数を見てから消す");
   const region = page.getByTestId("db-admin-chat-run-all-region");
   // トランザクションの扱い（上から順に・最初のエラーで止める・全部成功したときだけ commit）を示す。
-  await expect(region.getByText("1 つのトランザクションで上から順に実行し", { exact: false })).toBeVisible();
+  await expect(region.getByText("上から順に 1 トランザクションで処理します", { exact: false })).toBeVisible();
   const runAll = region.getByTestId("db-admin-chat-run-all");
   await expect(runAll).toBeDisabled();
   await region.getByRole("textbox", { name: "実行確認語" }).fill("ADMIN_EXECUTE");
@@ -975,7 +975,7 @@ test("変更する文を含む「すべて実行」は確認語を 1 回入れ�
   expect(mock.executeBodies[0]).toMatchObject({ mode: "all", confirmation: "ADMIN_EXECUTE" });
 
   const summary = page.getByTestId("db-admin-chat-run-all-summary");
-  await expect(summary).toContainText("文 2 で失敗して止めました（成功 1 文・実行しなかった文 1 文）");
+  await expect(summary).toContainText("2 文目で失敗し、停止しました（成功 1 文、未実行 1 文）");
   await expect(summary.getByText("ロールバック済み", { exact: true })).toBeVisible();
   const blocks = statements(page);
   await expect(blocks.nth(0).getByTestId("db-admin-chat-result")).toBeVisible();
@@ -1055,7 +1055,7 @@ test("複数の文の会話を開き直すと、文ごとの前回の実行の�
   await expect(blocks.nth(2).getByTestId("db-admin-chat-execute")).toHaveText("実行");
   const summary = page.getByTestId("db-admin-chat-run-all-summary");
   await expect(summary).toContainText("前回のすべて実行");
-  await expect(summary).toContainText("文 2 で失敗して止めました");
+  await expect(summary).toContainText("2 文目で失敗し、停止しました");
   // 開き直した文も、保存した SQL のその文を実行する。
   if ((page.viewportSize()?.width ?? 0) >= 1024) await historyToggle(page).click();
   await blocks.nth(2).getByTestId("db-admin-chat-execute").click();

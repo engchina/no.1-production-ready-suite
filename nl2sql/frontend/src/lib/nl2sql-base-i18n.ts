@@ -47,7 +47,7 @@ export const ja = {
   "nav.settingsSelectAiCredential.sidebar": "Select AI Credential",
   "command.count": "{count} 件",
 
-  "settings.selectAiCredential.subtitle": "Select AI が OCI を呼び出すための Credential を、データベースに作成・更新します。",
+  "settings.selectAiCredential.subtitle": "Select AI 用の OCI 認証情報を管理します。",
   "settings.database.loading": "データベース設定を読み込んでいます",
   "settings.database.selectAiCredential.title": "Select AI Credential",
   "settings.database.selectAiCredential.loading": "Select AI Credential の状態を読み込んでいます",

@@ -80,7 +80,7 @@ async function setTheme(page: Page, theme: "light" | "dark") {
   }, theme);
 }
 
-async function mockApi(page: Page, answer: Record<string, unknown>, citations: unknown[], guardrailWarnings: string[] = []) {
+async function mockApi(page: Page, answer: Record<string, unknown>, citations: unknown[], guardrailWarnings: string[] = [], blocked = false) {
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
   await page.route("**/api/search-answer-profiles**", (route) => {
@@ -102,6 +102,7 @@ async function mockApi(page: Page, answer: Record<string, unknown>, citations: u
           elapsed_ms: 20,
           guardrail_warnings: guardrailWarnings,
           diagnostics: {
+            retrieval_strategy_adapter: blocked ? "blocked" : "grounded",
             search_answer_profile_applied: "bv-1",
             retrieval_strategy: "hybrid",
             answer: {
@@ -114,7 +115,7 @@ async function mockApi(page: Page, answer: Record<string, unknown>, citations: u
             },
           },
         })}\n\n`,
-        `event: delta\ndata: ${JSON.stringify({ text: "通常受注で未出荷なら、受注一覧で取消を押します。" })}\n\n`,
+        `event: delta\ndata: ${JSON.stringify({ text: blocked ? "安全チェックで停止しました。" : "通常受注で未出荷なら、受注一覧で取消を押します。" })}\n\n`,
         `event: citations\ndata: ${JSON.stringify(citations)}\n\n`,
         `event: done\ndata: ${JSON.stringify({ trace_id: "trace-guide" })}\n\n`,
       ].join(""),
@@ -254,4 +255,23 @@ test("処理の詳細の診断は識別子とモデルに統一する", { tag: "
   await expect(panel.locator("[data-process-identifier]")).toHaveCount(3);
   await expect(panel.locator("[data-run-used-models]")).toBeVisible();
   await expectNoPageOverflow(page);
+});
+
+test("入力で止めた質問は理由を一度だけ表示し、検索結果や評価を出さない", async ({ page }) => {
+  const reason = "個人情報を除いて、質問し直してください。";
+  const feedback: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/api/feedback/current")) feedback.push(request.url());
+  });
+  await mockApi(page, {}, [], [reason], true);
+  await page.goto("/search");
+  await selectSearchAnswerProfile(page, /受注サポート/);
+  await page.keyboard.press("Escape");
+  await enableSearchAnswer(page);
+  await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成利用者Ａ。");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByTestId("search-guardrail-warning")).toHaveText(reason);
+  await expect(page.getByTestId("search-answer-body")).toHaveCount(0);
+  await expect(page.getByText("一致する根拠が見つかりませんでした。")).toHaveCount(0);
+  expect(feedback).toEqual([]);
 });

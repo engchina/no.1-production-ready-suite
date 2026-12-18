@@ -213,10 +213,10 @@ for (const viewport of [
     }
     // 工程の説明は、対応する設定画面の説明と同じ文（複数のグループに分かれる工程は最初のグループにだけ出す）。
     await expect(
-      page.getByText("文書解析の前にファイルを変換する方式を選択します。", { exact: true })
+      page.getByText("解析前のファイル変換方法を選びます。", { exact: true })
     ).toBeVisible();
     await expect(
-      page.getByText("文書解析のエンジンを選び、稼働状態を確認します。", { exact: true })
+      page.getByText("解析エンジンの選択と稼働確認ができます。", { exact: true })
     ).toHaveCount(1);
     await expect(page.getByText("XML ツリー JSON", { exact: true })).toBeVisible();
     // GPU の文書解析（ASR）と OCI Generative AI (Vision) は削除した（#2042）。GPU の節は出さない。

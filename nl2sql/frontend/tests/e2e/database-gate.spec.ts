@@ -312,7 +312,7 @@ test("migration 未適用では通常機能を止め、システムテーブル�
   const systemTablesLink = await expectDatabaseGate(page, {
     title: "システムテーブルの作成・更新が必要です",
     message:
-      "データベースには接続できていますが、システムテーブルが未作成か未適用の更新があります。運用設定の「システムテーブル」で作成・更新してから再試行してください。",
+      "DB 接続は正常です。システムテーブルが未作成か、更新が未適用です。運用設定の「システムテーブル」で作成・更新し、再試行してください。",
     actionName: "システムテーブルを開く",
     actionHref: "/settings/system-tables",
     settingsHint: "設定のページ（システムテーブル・データベース・モデルなど）は引き続き使えます。",

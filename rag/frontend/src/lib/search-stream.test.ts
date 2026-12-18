@@ -224,7 +224,7 @@ describe("streamSearch", () => {
     });
     await expect(streamSearch({ query: "x" }, {})).rejects.toMatchObject({
       status: 500,
-      messages: ["検索処理中にエラーが発生しました。時間をおいて再度お試しください。"],
+      messages: ["検索に失敗しました。しばらくしてから再試行してください。"],
     });
   });
 
@@ -322,7 +322,7 @@ describe("streamSearch", () => {
     ).rejects.toMatchObject({
       status: 502,
       messages: [
-        "回答の受信が途中で途切れました。通信状態を確認して、もう一度検索してください。",
+        "回答の受信が途切れました。通信状態を確認し、再検索してください。",
       ],
     });
     expect(answer).toBe("途中まで");

@@ -2686,7 +2686,7 @@ test("ADB OCID がない場合は自動取得せず手動アップロードを�
 
   await page.goto("/settings/database");
 
-  await expect(page.getByText(/ADB OCID が未設定のため自動取得は行いません/)).toBeVisible();
+  await expect(page.getByText(/自動取得には ADB OCID が必要です/)).toBeVisible();
   await expect(page.getByTestId("oracle-wallet-upload-dropzone")).toContainText(
     "ドラッグ＆ドロップまたは選択"
   );

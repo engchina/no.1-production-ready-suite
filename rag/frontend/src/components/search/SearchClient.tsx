@@ -812,6 +812,13 @@ export function SearchClient() {
               fallback={t("search.error.failed")}
               onRetry={() => void resubmit()}
             />
+          ) : phase === "done" && meta?.diagnostics?.retrieval_strategy_adapter === "blocked" ? (
+            <>
+              {answerMode ? processView : null}
+              <Banner severity="warning">
+                <span data-testid="search-guardrail-warning">{meta.guardrail_warnings.join(" / ") || answer || t("search.guardrail")}</span>
+              </Banner>
+            </>
           ) : (
             <>
               {/* 安全チェックの注意。回答を出したときは回答の案内と同じ枠（回答のカードの中。messaging.md §3.4.3。#5183）。 */}

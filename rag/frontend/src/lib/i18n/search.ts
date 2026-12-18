@@ -4,8 +4,8 @@
  */
 export const searchJa = {
   "search.prefill.profileUnavailable": "元の検索・回答プロファイルは使えません。選び直してください。",
-  "search.answerModel.helpTextOnly": "テキストモデルで回答します。根拠の図や画像は、取り込み時に作った図の説明で読みます。",
-  "search.answerModel.helpTextVision": "このモデルは画像対応モデルも兼ね、根拠の図や画像も添付して回答します。",
+  "search.answerModel.helpTextOnly": "図や画像は取込時の説明文を使って回答します。",
+  "search.answerModel.helpTextVision": "根拠の図や画像もモデルに送って回答します。",
 
   "search.error.failed": "検索に失敗しました。再度お試しください。",
   "search.placeholder": "例：社内規程の申請フローは？（Enter で検索 / Shift+Enter で改行）",
@@ -13,8 +13,8 @@ export const searchJa = {
   "search.cancel": "停止",
   "search.cancelled": "検索ストリームを停止しました。",
   "search.stream.incomplete":
-    "回答の受信が途中で途切れました。通信状態を確認して、もう一度検索してください。",
-  "search.stream.failed": "検索処理中にエラーが発生しました。時間をおいて再度お試しください。",
+    "回答の受信が途切れました。通信状態を確認し、再検索してください。",
+  "search.stream.failed": "検索に失敗しました。しばらくしてから再試行してください。",
   "search.stream.detail.traceId": "トレース ID",
   "search.stream.detail.errorType": "エラー種別",
   "search.stream.detail.stage": "失敗した工程",
@@ -40,7 +40,7 @@ export const searchJa = {
   "search.filters.contentKind.document_summary": "文書の要約",
   "search.filters.classificationGroup": "文書の分類で絞り込む",
   "search.filters.classificationHelper":
-    "文書詳細で設定した分類に一致し、基準日（未指定なら今日）に有効な文書だけを検索します。",
+    "指定の分類に一致し、基準日（未指定時は今日）に有効な文書を検索します。",
   "search.filters.large_category": "大分類",
   "search.filters.middle_category": "中分類",
   "search.filters.small_category": "小分類",
@@ -50,10 +50,10 @@ export const searchJa = {
   // 抽出項目の値で絞り込む（#549）。
   "search.filters.fields.group": "抽出項目の値で絞り込む",
   "search.filters.fields.helper":
-    "項目抽出の値で絞り込み、条件をすべて満たす文書だけを使います（値が無い・読めない文書は除きます）。",
+    "すべての条件に合う文書が対象です。値がない文書や読み取れない文書は除きます。",
   "search.filters.fields.loading": "絞り込みに使える項目を読み込んでいます",
   "search.filters.fields.loadError": "絞り込みに使える項目を読み込めませんでした。",
-  "search.filters.fields.none": "選んだ検索・回答プロファイルのナレッジベースには抽出する項目がありません。",
+  "search.filters.fields.none": "このプロファイルのナレッジベースには抽出項目がありません。",
   "search.filters.fields.chooseScope": "検索・回答プロファイルを選ぶと、絞り込みに使える項目が表示されます。",
   "search.filters.fields.field": "項目",
   "search.filters.fields.choose": "項目を選ぶ",
@@ -71,9 +71,9 @@ export const searchJa = {
   "search.filters.fields.remove": "項目の条件 {index} を削除",
   "search.filters.fields.limit": "条件は {max} 件まで追加できます。",
   "search.filters.fields.error.fieldMissing":
-    "この項目は選んだ検索・回答プロファイルのナレッジベースにありません。項目を選び直すか条件を削除してください。",
+    "対象のナレッジベースにない項目です。選び直すか条件を削除してください。",
   "search.filters.fields.error.fieldsUnavailable":
-    "項目の定義を読み込めていません。項目の一覧が表示されてから検索してください。",
+    "項目一覧が表示されてから検索してください。",
   "search.filters.fields.error.numberInvalid": "数値を入力してください（例: 1000000）。",
   "search.filters.fields.error.rangeInverted": "下限は上限以下にしてください。",
   "search.filters.fields.applied.eq": "{name}: {value}",
@@ -147,11 +147,11 @@ export const searchJa = {
   "search.answerDetails.model.embedding": "Embedding",
   "search.answerDetails.model.rerank": "Rerank",
   "search.generateAnswer.label": "LLM で回答を生成する",
-  "search.generateAnswer.help": "オフは検索結果（根拠）だけを出し、オンは根拠付きの回答も作ります。",
+  "search.generateAnswer.help": "オフでは検索結果のみ、オンでは根拠付きの回答も表示します。",
   "search.results": "検索結果",
   "search.answerModel.label": "回答するモデル",
   "search.answerModel.infoLabel": "回答するモデルの説明",
-  "search.answerModel.help": "未選択なら既定のテキストモデルで回答します。画像対応モデルなら根拠の図や画像も添付します。",
+  "search.answerModel.help": "未選択時は既定のテキストモデルを使います。画像対応なら図や画像も添付します。",
   "search.answerDetails.confidence": "信頼度: {value}",
   "search.answerDetails.outcome.conditional": "条件付きの回答",
   "search.answerDetails.outcome.needs_clarification": "確認が必要",

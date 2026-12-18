@@ -131,7 +131,7 @@ test("まだ無い要約は「要約を作る」で作り、作成中と結果�
   const panel = await openDocument(page);
 
   await expect(panel.getByTestId("document-summary-empty")).toHaveText(
-    "この文書の要約はまだありません。「要約を作る」で作成できます。"
+    "要約はありません。「要約を作る」で作成できます。"
   );
   await panel.getByRole("button", { name: "要約を作る", exact: true }).click();
   // 作成中は節の中に 1 つだけ進行を出し、ボタンは押せない。まだ無い旨の文は消す。
@@ -174,7 +174,7 @@ test("失敗した要約は理由と作り直しを示し、作成中は読み�
 
   const failure = panel.getByRole("status").or(panel.getByRole("alert")).filter({ hasText: "文書の要約を作成できませんでした" });
   await expect(failure).toContainText("時間の上限までに作成が終わりませんでした。");
-  await expect(failure).toContainText("取込は完了しています。「作り直す」でもう一度作成できます。");
+  await expect(failure).toContainText("取込は完了しました。「作り直す」で再試行できます。");
   await panel.screenshot({ path: testInfo.outputPath(`document-summary-failed-${testInfo.project.name}.png`) });
   await panel.getByRole("button", { name: "作り直す", exact: true }).click();
   // 作成中の応答の後は、定期の読み直しで結果に替わる。
@@ -193,7 +193,7 @@ test("無効の設定と取込の前の文書では、作る操作を出さず�
   await page.route(SUMMARY_URL, (route) => route.fulfill(ok({ enabled: true, summary: null })));
   panel = await openDocument(page, { indexed: false });
   await expect(panel.getByTestId("document-summary-empty")).toHaveText(
-    "この文書の要約はまだありません。取込が終わると作成します。"
+    "取込後に要約を作成します。"
   );
   await expect(panel.getByRole("button")).toHaveCount(0);
 });

@@ -95,7 +95,7 @@ async function expectBoundedRowLimit(input: Locator, action: Locator) {
   for (const value of ["", "0", "-1", "1.5", "100001"]) {
     await input.fill(value);
     await expect(input).toHaveAttribute("aria-invalid", "true");
-    await expect(label.getByRole("alert")).toContainText("取得件数上限は 1 以上 100000 以下の整数を入力してください。");
+    await expect(label.getByRole("alert")).toContainText("取得件数の上限は 1〜100000 の整数で指定してください。");
     await expect(action).toBeDisabled();
   }
   for (const value of ["1", "100000"]) {
@@ -4125,7 +4125,7 @@ test("最後のプロファイル削除後は作成案内を表示して検索�
   await page.goto("/query");
   await expect(page.getByText("業務プロファイルがありません")).toBeVisible();
   await expect(
-    page.getByText("SQL を生成して実行するには、先に業務プロファイルを作成してください。")
+    page.getByText("SQL を生成・実行するには、先に業務プロファイルを作成してください。")
   ).toBeVisible();
 
   const workspace = page.getByTestId("nl2sql-workspace-shell");
@@ -4869,7 +4869,7 @@ test("query workbench generates SQL through the job flow and shows results", { t
   await expect(page.getByRole("heading", { name: "アプリ内フィードバック" })).toBeVisible();
   await expect(
     page.getByText(
-      "この SQL 生成結果への評価を保存します。参考履歴には、管理者のレビューが良い履歴だけを使います。"
+      "この SQL の評価を保存します。参考にするのは管理者が高く評価した履歴だけです。"
     )
   ).toBeVisible();
   await expect(feedbackResponse).toHaveValue("SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES");
@@ -5104,7 +5104,7 @@ test("job ポーリングの通信断が続くと追跡を停止しエラー表�
   // 2.5s 間隔 × 連続 3 回失敗(即時 tick 含む)で追跡を断念する。
   const actionError = page.getByTestId("nl2sql-action-feedback-error");
   await pollWithClock(page, async () => (await actionError.count()) ? actionError.textContent() : "", 2_500)
-    .toContain("ジョブの状態を確かめられず");
+    .toContain("状態を確認できず、追跡を停止しました");
   await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);
   await expect(runButton).toBeEnabled();
   await expect(resetButton).toBeEnabled();
@@ -5293,7 +5293,7 @@ test("job が 404 のときは即座に追跡を解除して案内を表示す�
   await runButton.click();
 
   const actionError = page.getByTestId("nl2sql-action-feedback-error");
-  await expect(actionError).toContainText("実行中のジョブが見つかりませんでした");
+  await expect(actionError).toContainText("実行中のジョブが見つかりません");
   await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);
   await expect(runButton).toBeEnabled();
 });
@@ -5314,7 +5314,7 @@ test("失効した job スナップショットは復元時の 404 で破棄さ�
   await page.goto("/query");
 
   const actionError = page.getByTestId("nl2sql-action-feedback-error");
-  await expect(actionError).toContainText("実行中のジョブが見つかりませんでした");
+  await expect(actionError).toContainText("実行中のジョブが見つかりません");
   expect(staleJobRequests).toBe(1);
   expect((await readActiveJobState(page)).jobId).toBeNull();
   expect(
@@ -6960,7 +6960,7 @@ test("空の抽出条件では rewrite カードを出さず、条件を増や�
   expect(String(submittedJobPayload?.question ?? "")).not.toContain("管理部門");
   const interpretation = page.getByTestId("nl2sql-interpretation-panel");
   await expect(interpretation.getByText("入力と SQL が一致していません")).toBeVisible();
-  await expect(interpretation.getByText("入力の抽出条件は空欄ですが")).toBeVisible();
+  await expect(interpretation.getByText("抽出条件が空欄なのに SQL に条件が追加されたため")).toBeVisible();
   await expect(page.getByText("入力と生成 SQL の対応")).toHaveCount(0);
   await expect(page.getByText("入力テンプレート")).toHaveCount(0);
   await expect(page.getByText("生成 SQL の意味")).toHaveCount(0);
@@ -6969,7 +6969,7 @@ test("空の抽出条件では rewrite カードを出さず、条件を増や�
   await expect(page.getByText("生成に使用される質問")).toHaveCount(0);
   await expect(page.getByText(warning)).toHaveCount(0);
   await expect(interpretation.getByText("入力と SQL が一致していません")).toBeVisible();
-  await expect(interpretation.getByText("入力の抽出条件は空欄ですが")).toBeVisible();
+  await expect(interpretation.getByText("抽出条件が空欄なのに SQL に条件が追加されたため")).toBeVisible();
   await expectNoHorizontalScroll(page);
 });
 
@@ -7720,7 +7720,7 @@ test("公開されたオントロジーが無い業務プロファイルでは�
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("公開版なし");
   await expect(panel).toContainText(
-    "公開されたオントロジーが無いため、接地を確認していません。"
+    "オントロジーが未公開のため接地は未確認です。"
   );
   // 失敗・空のグラフ・未接地には見せない。
   await expect(panel).not.toContainText("オントロジーグラフを読み込めませんでした");
@@ -8932,14 +8932,14 @@ test("AI 活用の SELECT SQL 画面は通常 API だけを使用し、更新 SQ
   await rowLimitInput.fill("");
   await expect(directSql.getByRole("button", { name: "SQL 実行" })).toBeDisabled();
   await rowLimitInput.fill("-1");
-  await expect(directSql.getByRole("alert")).toContainText("取得件数上限は 1 以上 100000 以下の整数を入力してください。");
+  await expect(directSql.getByRole("alert")).toContainText("取得件数の上限は 1〜100000 の整数で指定してください。");
   await expect(directSql.getByRole("button", { name: "SQL 実行" })).toBeDisabled();
   await rowLimitInput.fill("0");
   await sqlInput.fill("SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES");
-  await expect(directSql.getByRole("alert")).toContainText("取得件数上限は 1 以上 100000 以下の整数を入力してください。");
+  await expect(directSql.getByRole("alert")).toContainText("取得件数の上限は 1〜100000 の整数で指定してください。");
   await expect(directSql.getByRole("button", { name: "SQL 実行" })).toBeDisabled();
   await rowLimitInput.fill("100001");
-  await expect(directSql.getByRole("alert")).toContainText("取得件数上限は 1 以上 100000 以下の整数を入力してください。");
+  await expect(directSql.getByRole("alert")).toContainText("取得件数の上限は 1〜100000 の整数で指定してください。");
   await expect(directSql.getByRole("button", { name: "SQL 実行" })).toBeDisabled();
 
   await clearButton.click();
@@ -11799,7 +11799,7 @@ test("question classifier training data follows the CATEGORY/TEXT contract", asy
       content: "mock xlsx",
     },
   ]);
-  await expect(page.getByText("1 件の training data を取り込みました（合計 28 件）。")).toBeVisible();
+  await expect(page.getByText("訓練データを 1 件取り込みました（合計 28 件）。")).toBeVisible();
   expect(api.classifierTrainingImportBody).toContain('name="file"');
   expect(api.classifierTrainingImportBody).toContain('name="replace"');
   expect(api.classifierTrainingImportBody).not.toContain('name="profile_id"');
@@ -11814,7 +11814,7 @@ test("question classifier training data follows the CATEGORY/TEXT contract", asy
   await clearFilename.press("Enter");
   await expect(trainingWorkspace.getByText("選択中: training_data.xlsx")).toHaveCount(0);
   await expect(clearFilename).toBeDisabled();
-  await expect(page.getByText("1 件の training data を取り込みました（合計 28 件）。")).toBeVisible();
+  await expect(page.getByText("訓練データを 1 件取り込みました（合計 28 件）。")).toBeVisible();
   await expect(trainingWorkspace.getByText("ページング対象 01: 請求金額が大きい取引先を見たい")).toBeVisible();
   expect(mutationsAfterImport).toEqual([]);
   await expectNoHorizontalScroll(page);
@@ -12501,7 +12501,7 @@ test("glossary page manages global terms only", async ({ page }) => {
   // 件数は表の上のツールバーの ListCount 1 か所（見出しのバッジに出さない。#1891）。
   await expect(page.getByTestId("glossary-terms-toolbar").getByRole("status")).toHaveText("全 51 件");
   await expect(page.getByText("用語・同義語 51", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/取り込むと登録済みの内容をすべて置き換えます/)).toBeVisible();
+  await expect(page.getByText(/取り込み、登録内容をすべて置き換えます/)).toBeVisible();
   await expect(page.locator("main").getByText(/グローバル用語(?:集)?/)).toHaveCount(0);
   await expect(page.locator("main").getByText(/語彙/)).toHaveCount(0);
   // 「グローバルルール」は独立ナビ/専用ページ(/global-rules)として存在するため、
@@ -12545,7 +12545,7 @@ test("glossary page manages global terms only", async ({ page }) => {
     },
   ]);
   // 取込は登録済みの 51 件を置き換えるので、件数とファイル名を示して確認する（#953）。
-  await expect(page.getByRole("alertdialog")).toContainText("登録済みの用語・同義語 51 件を、terms.xlsx の内容ですべて置き換えます。");
+  await expect(page.getByRole("alertdialog")).toContainText("用語・同義語 51 件をすべて terms.xlsx の内容に置き換えます。");
   await confirmMaterialReplace(page);
   await expect(page.getByText("用語・同義語を 1 件取り込みました。")).toBeVisible();
   await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "粗利" })).toBeVisible();
@@ -12677,7 +12677,7 @@ test("glossary and global rules do not show an empty list when the first load fa
       { name: "replace.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content: "mock" },
     ]);
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("件数は確認できていません。");
+    await expect(dialog).toContainText("件数は未確認です。");
     await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(imports).toBe(0);
@@ -13725,7 +13725,7 @@ test("アノテーション管理は既存の値を上書きする所を、実�
   const overwrites = executePanel.getByTestId("annotation-management-annotation-overwrites");
   await expect(overwrites).toBeVisible();
   await expect(overwrites).toContainText("既存のアノテーションを上書きします（2 件）");
-  await expect(overwrites).toContainText("残すときは、その行を SQL から消してから実行します。");
+  await expect(overwrites).toContainText("残したい行は SQL から削除してください。");
   const columnRow = overwrites.getByRole("row", { name: /APP\.INVOICES\.TOTAL_AMOUNT/ });
   await expect(columnRow).toContainText("DESCRIPTION");
   await expect(columnRow).toContainText("請求金額");
@@ -14468,11 +14468,11 @@ test("synthetic data table bulk selection and results use the shared skeleton pr
   const showDataButton = syntheticResultsSection.getByRole("button", { name: "データを表示" });
   await expectBoundedRowLimit(resultLimitInput, showDataButton);
   await resultLimitInput.fill("-1");
-  await expect(syntheticResultsSection.getByRole("alert")).toContainText("取得件数上限は 1 以上 100000 以下の整数を入力してください。");
+  await expect(syntheticResultsSection.getByRole("alert")).toContainText("取得件数の上限は 1〜100000 の整数で指定してください。");
   await expect(showDataButton).toBeDisabled();
   expect(syntheticResultsRequests).toHaveLength(0);
   await resultLimitInput.fill("100");
-  await expect(syntheticResultsSection.getByText("取得件数上限は 1 以上 100000 以下の整数を入力してください。")).toHaveCount(0);
+  await expect(syntheticResultsSection.getByText("取得件数の上限は 1〜100000 の整数で指定してください。")).toHaveCount(0);
   await expect(showDataButton).toBeEnabled();
   await resultLimitInput.fill("100000");
   await showDataButton.click();
@@ -14731,11 +14731,11 @@ test("synthetic data keeps DB Profile refresh recovery visible when the job fail
   await notice.getByRole("button", { name: "DB Profile 一覧を再取得" }).click();
 
   await expect(
-    notice.getByText("DB Profile 一覧の差分同期で不整合を検出しました。DB Profile 一覧を再取得してください。")
+    notice.getByText("DB Profile 一覧の差分に不整合があります。一覧を再取得してください。")
   ).toBeVisible();
   await expect(notice.getByRole("button", { name: "DB Profile 一覧を再取得" })).toBeEnabled();
   // 失敗は同じ案内に 1 か所だけ出す（Toast と重ねない。#2034）。
-  await expect(page.getByText("DB Profile 一覧の差分同期で不整合を検出しました。", { exact: false })).toHaveCount(1);
+  await expect(page.getByText("DB Profile 一覧の差分に不整合があります。", { exact: false })).toHaveCount(1);
 });
 
 test("glossary and global rules use an initial list skeleton and preserve fetched rows on background reload", async ({ page }) => {
@@ -14785,7 +14785,7 @@ test("glossary and global rules use an initial list skeleton and preserve fetche
   });
 
   await page.goto("/global-rules");
-  await expect(page.getByText(/取り込むと登録済みの内容をすべて置き換えます/)).toBeVisible();
+  await expect(page.getByText(/取り込み、登録内容をすべて置き換えます/)).toBeVisible();
   await expect(page.getByTestId("global-rules-file-input")).toHaveAttribute(
     "accept",
     ".xlsx"
@@ -14825,7 +14825,7 @@ test("glossary and global rules use an initial list skeleton and preserve fetche
   // 取込は登録済みのルールを置き換えるので確認する。キャンセルなら送らない（#953）。
   await dropFiles(page, page.getByTestId("global-rules-file-dropzone"), rulesWorkbook);
   const replaceDialog = page.getByRole("alertdialog");
-  await expect(replaceDialog).toContainText("登録済みの共通ルール 1 件を、rules.xlsx の内容ですべて置き換えます。");
+  await expect(replaceDialog).toContainText("共通ルール 1 件をすべて rules.xlsx の内容に置き換えます。");
   await replaceDialog.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(replaceDialog).toHaveCount(0);
   await expect(page.getByTestId("global-rules-preview").getByText("SELECT のみ")).toBeVisible();
@@ -14999,7 +14999,7 @@ for (const sample of domainSamples) {
     expect(requests).toEqual([{ operation: "import", dataset: sample.dataset, step: "all", confirmation: "ADMIN_EXECUTE", reason: "ui-sample-import" }]);
     await page.getByRole("tab", { name: "削除実行", exact: true }).click();
     await expect(confirmation).toHaveValue("");
-    await expect(page.getByText(`${sample.label}のテーブル・ビューとデータをすべて削除します（他の種類のサンプルデータは残ります）。`)).toBeVisible();
+    await expect(page.getByText(`${sample.label}の表・ビューとデータをすべて削除します。他のサンプルデータは残ります。`)).toBeVisible();
     await expect(page.locator("pre")).toHaveText(`DROP TABLE ${sample.object}`);
     await confirmation.fill("ADMIN_EXECUTE");
     await page.reload();
@@ -15306,12 +15306,12 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   // 取得のたびに結果を置き換えるので、取得件数上限と結果を既定に戻すボタンは持たない（#2330）。
   await expect(dataPreviewPanel.getByRole("button", { name: "表示件数・結果をリセット", exact: true })).toHaveCount(0);
   await previewRowLimitInput.fill("-1");
-  await expect(dataPreviewPanel.getByText("取得件数上限は 1 以上 100000 以下の整数を入力してください。")).toBeVisible();
+  await expect(dataPreviewPanel.getByText("取得件数の上限は 1〜100000 の整数で指定してください。")).toBeVisible();
   await expect(previewShowButton).toBeDisabled();
   await expect(previewExportButton).toBeDisabled();
   await expect(page.getByTestId("data-management-detail-back")).toBeEnabled();
   await previewRowLimitInput.fill("100");
-  await expect(dataPreviewPanel.getByText("取得件数上限は 1 以上 100000 以下の整数を入力してください。")).toHaveCount(0);
+  await expect(dataPreviewPanel.getByText("取得件数の上限は 1〜100000 の整数で指定してください。")).toHaveCount(0);
   await previewShowButton.click();
   await expect(previewExportButton).toBeVisible();
   await expect(previewMoreButton).toBeVisible();
@@ -17616,7 +17616,7 @@ for (const scenario of [
     await expect(examples).toContainText("以下は構文例です。");
     await expect(examples).toContainText("実際の内容に置き換え");
     if (scenario.pageId === "comment-management") {
-      await expect(panel).toContainText("ビューのコメントも COMMENT ON TABLE を使用します。");
+      await expect(panel).toContainText("ビューのコメントも COMMENT ON TABLE を使います。");
       await expect(panel).not.toContainText("SQL 実行または Oracle 側の処理でエラーが発生しました。");
     }
     const copyButton = examples.getByRole("button", { name: `${scenario.exampleLabel}の SQL 例をコピー`, exact: true });
@@ -18017,8 +18017,8 @@ test("profile sync keeps result visible while DB Profile targeted refresh asks f
   );
   await expect(page.getByText("DB Profile 一覧の差分を同期しています")).toHaveCount(1);
   const notice = saveResult.getByTestId("profile-db-profile-sync-notice");
-  await expect(notice.getByText(/DB Profile 一覧の差分同期で不整合/)).toBeVisible();
-  await expect(page.locator("main").getByText(/DB Profile 一覧の差分同期で不整合/)).toHaveCount(1);
+  await expect(notice.getByText(/DB Profile 一覧の差分に不整合があります。/)).toBeVisible();
+  await expect(page.locator("main").getByText(/DB Profile 一覧の差分に不整合があります。/)).toHaveCount(1);
   // 見出しのバッジに同じ失敗を重ねない。
   await expect(page.getByText("DB Profile 一覧更新: 失敗", { exact: true })).toHaveCount(0);
 
@@ -18456,7 +18456,7 @@ test("workspace: 一時保存不可を明示し再読込で入力を失う前に
   });
   await page.goto("/admin-sql");
   await adminSqlInput(page).fill("SELECT 1 FROM DUAL");
-  await expect(page.getByText(/このタブへの下書き保存ができません/)).toBeVisible();
+  await expect(page.getByText(/下書きをこのタブに保存できません/)).toBeVisible();
   const dialog = page.waitForEvent("dialog");
   await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
   const prompt = await dialog;
@@ -18808,7 +18808,7 @@ test("synthetic history keeps finished runs after the review window and reads ex
   await chooseSelectFieldOption(history, "expired-preview");
   const review = page.getByTestId("synthetic-review");
   await expect(panel.getByTestId("synthetic-run-status")).toHaveText("確認用データの保持期間を過ぎました（未適用）");
-  await expect(review).toContainText("確認用データの保持期間（生成終了から 24 時間）を過ぎたため");
+  await expect(review).toContainText("生成から 24 時間を過ぎたため");
   await expect(review.getByRole("button", { name: "確認したデータを適用", exact: true })).toHaveCount(0);
   await expect(review.getByRole("button", { name: "確認用データを破棄", exact: true })).toHaveCount(0);
   expect(resultRequests).toBe(0);
@@ -19600,7 +19600,7 @@ test("フィードバック保存成功と履歴再取得失敗を分離し送�
     await expect(good).toBeDisabled();
     await expect(page.getByRole("button", { name: "違う", exact: true })).toBeDisabled();
   } finally { gate.release(); }
-  await expect(page.getByText("フィードバックは保存済みですが、履歴の更新に失敗しました。実行履歴で最新情報を取得してください。", { exact: true })).toBeVisible();
+  await expect(page.getByText("フィードバックは保存しました。履歴を更新できなかったため、実行履歴で最新情報を取得してください。", { exact: true })).toBeVisible();
   await expect(page.getByText("履歴再取得テストエラー", { exact: true })).toHaveCount(0);
   await expect(comment).toBeEnabled();
   await expect(comment).toHaveValue("保存するコメント");
@@ -20268,20 +20268,20 @@ for (const failure of ["get", "set", "remove"] as const) {
     await expect(page.getByTestId("nl2sql-job-progress")).toHaveAttribute("data-job-status", "running");
     await expect(run).toBeDisabled();
     if (failure !== "remove") {
-      await expect(page.getByText(/実行中のジョブをブラウザに保存できません/)).toBeVisible();
+      await expect(page.getByText(/ジョブは続いていますが、ブラウザに記録できません/)).toBeVisible();
       expect(await page.evaluate(() => {
         const event = new Event("beforeunload", { cancelable: true });
         window.dispatchEvent(event);
         return event.defaultPrevented;
       })).toBe(true);
-      await page.getByText(/実行中のジョブをブラウザに保存できません/).scrollIntoViewIfNeeded();
+      await page.getByText(/ジョブは続いていますが、ブラウザに記録できません/).scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`query-storage-${failure}.png`) });
     }
     release();
     await expect(page.getByRole("cell", { name: "架空商事" })).toBeVisible();
     await expect(run).toBeEnabled();
     await expect(page.getByTestId("nl2sql-action-feedback-error")).toHaveCount(0);
-    await expect(page.getByText(/実行中のジョブをブラウザに保存できません/)).toHaveCount(0);
+    await expect(page.getByText(/ジョブは続いていますが、ブラウザに記録できません/)).toHaveCount(0);
     expect(await page.evaluate(() => {
       const event = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(event);
@@ -20420,7 +20420,7 @@ test("query recovery: 状態取得の timeout が続くと追跡を解除する"
   await nl2sqlQuestionInput(page).fill("応答 timeout 時も入力を保持する");
   const run = page.getByRole("button", { name: "SQL を生成して実行", exact: true });
   await run.click();
-  await expect(page.getByTestId("nl2sql-action-feedback-error")).toContainText("ジョブの状態を確かめられず", { timeout: 15_000 });
+  await expect(page.getByTestId("nl2sql-action-feedback-error")).toContainText("状態を確認できず、追跡を停止しました", { timeout: 15_000 });
   await expect(run).toBeEnabled();
   await expect(nl2sqlQuestionInput(page)).toHaveValue("応答 timeout 時も入力を保持する");
   await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);
@@ -20539,7 +20539,7 @@ test.describe("query snapshot ownership", () => {
     await other.route("**/api/nl2sql/jobs", (route) => fulfillJson(route, runningJob("job-other-tab")));
     await other.route("**/api/nl2sql/jobs/job-other-tab", (route) => fulfillJson(route, runningJob("job-other-tab")));
     await startJob(other);
-    await expect(other.getByText(/実行中のジョブをブラウザに保存できません/)).toBeVisible();
+    await expect(other.getByText(/ジョブは続いていますが、ブラウザに記録できません/)).toBeVisible();
     expect(await readSnapshot(page)).toEqual(snapshot);
     await page.reload();
     await expect(page.getByTestId("nl2sql-job-progress")).toHaveAttribute("data-job-status", "running");
@@ -20630,7 +20630,7 @@ test.describe("query snapshot ownership", () => {
       return fulfillJson(route, runningJob("legacy-job"));
     });
     await page.goto("/query");
-    const notice = page.getByText(/別のタブのジョブの記録は、このタブに引き継ぎません/);
+    const notice = page.getByText(/他のタブのジョブは引き継ぎません/);
     await expect(notice).toBeVisible();
     await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);
     expect(reads).toBe(0);

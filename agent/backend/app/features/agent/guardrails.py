@@ -33,11 +33,12 @@ def guardrail_policy() -> GuardrailPolicy:
     return GuardrailPolicy(get_settings())
 
 
-def checked_input(text: str) -> str:
+def checked_input(text: str, *, confirmation: bool = False) -> str:
     """利用者の入力の文を検査し、伏せた後の文を返す（止めたら `GuardrailBlockedError`）。"""
-    result = guardrail_policy().validate_query(text)
+    policy = guardrail_policy()
+    result = policy.validate_field(text) if confirmation else policy.validate_query(text)
     if not result.allowed:
-        raise GuardrailBlockedError(" ".join([result.sanitized_text, *result.warnings]))
+        raise GuardrailBlockedError(result.blocked_reason)
     return result.sanitized_text
 
 
@@ -49,7 +50,9 @@ def checked_confirmation_answers(
     選択肢（`option_ids`）は確認を出した側の値なので検査しない。
     """
     return [
-        answer.model_copy(update={"other_text": checked_input(answer.other_text)})
+        answer.model_copy(
+            update={"other_text": checked_input(answer.other_text, confirmation=True)}
+        )
         if answer.other_text.strip()
         else answer
         for answer in answers

@@ -440,7 +440,7 @@ test("送信の応答を読めなかったときは、送った質問の下に�
   const failed = pendingTurn.locator('[data-status="failed"]');
   await expect(failed).toContainText("送信できませんでした");
   const failure = page.getByTestId("chat-send-failure");
-  await expect(failure.getByRole("alert")).toContainText("サーバーに届きませんでした。通信の状態を確かめて、再送信してください。");
+  await expect(failure.getByRole("alert")).toContainText("サーバーに届きませんでした。通信状態を確認し、再送信してください。");
   await expect(failure).not.toContainText("実行に失敗しました");
   await expect(failure).not.toContainText("JSON");
   // 場所は変えない: 送った質問（吹き出し）の下・入力欄の上（messaging.md §11.3）。
@@ -491,7 +491,7 @@ for (const viewport of VIEWPORTS) {
     await expect(pendingTurn).not.toContainText("送信できませんでした");
     const notice = pendingTurn.getByTestId("chat-guardrail-notice");
     await expect(notice).toContainText("OCI Guardrails がプロンプト攻撃を検出しました。");
-    await expect(notice).toContainText("入力欄で質問の内容を書き換えてから送信してください。");
+    await expect(notice).toContainText("質問を書き換えてください。");
     await expect(notice.getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "再送信" })).toHaveCount(0);
     await expect(page.getByTestId("chat-send-failure")).toHaveCount(0);

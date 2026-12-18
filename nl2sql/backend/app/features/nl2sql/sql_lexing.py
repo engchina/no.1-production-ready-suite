@@ -65,6 +65,16 @@ def _tokens(sql: str) -> Iterator[tuple[str, str]]:
         yield "code", sql[start:index]
 
 
+def sql_without_comments(sql: str) -> str:
+    """モデルに渡す SQL のコメントだけを空白に替え、引用内の文字は維持する。"""
+    parts: list[str] = []
+    for kind, text in _tokens(sql):
+        if kind == "invalid":
+            return ""
+        parts.append(" " if kind == "comment" else text)
+    return "".join(parts).strip()
+
+
 def prepare_oracle_query(sql: str, *, for_parser: bool = True) -> str:
     """終端の分号だけを除き、parser 用には q 引用を同値の通常引用へ変換する。
 

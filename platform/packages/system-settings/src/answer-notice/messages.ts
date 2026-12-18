@@ -6,12 +6,12 @@ export const ANSWER_NOTICE_MESSAGES = {
   loading: "回答の注意書きを読み込んでいます",
   loadError: "回答の注意書きの取得に失敗しました。",
   refetchError:
-    "最新の回答の注意書きを取得できませんでした。表示中の値は前回取得した内容です。再試行してください。",
+    "更新できず、前回の内容を表示しています。再試行してください。",
   saveError: "回答の注意書きの保存に失敗しました。",
   retry: "再試行",
   settingsTitle: "注意書き",
   settingsDescription:
-    "この製品の回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",
+    "回答の末尾に表示します。確認の質問、エラー、停止時には表示しません。",
   enabledLabel: "回答の末尾に注意書きを出す",
   enabledHint: "無効にしても本文は残ります。",
   fieldText: "本文",

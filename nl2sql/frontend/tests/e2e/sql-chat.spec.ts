@@ -1838,7 +1838,7 @@ async function expectGuardrailBlockedTurn(page: Page, width: number) {
   await expect(pendingTurn).not.toContainText("送信できませんでした");
   const notice = pendingTurn.getByTestId("sql-chat-guardrail-notice");
   await expect(notice).toContainText("OCI Guardrails がプロンプト攻撃を検出しました。");
-  await expect(notice).toContainText("入力欄で質問の内容を書き換えてから送信してください。");
+  await expect(notice).toContainText("質問を書き換えてください。");
   // 送り直しても・確認を飛ばしても同じ停止になる操作は出さない。
   await expect(notice.getByRole("button")).toHaveCount(0);
   for (const name of ["再送信", "もう一度確認", "確認せずに SQL を生成"]) {

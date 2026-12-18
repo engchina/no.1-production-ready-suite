@@ -1560,7 +1560,7 @@ test("SQL 生成だけのユーザーは profile 未作成時に管理作成ボ�
   await page.goto("/query");
 
   await expect(
-    page.getByText("利用可能な業務プロファイルがありません。管理者に権限付与を依頼してください。")
+    page.getByText("利用できる業務プロファイルがありません。管理者に権限を依頼してください。")
   ).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("button", { name: "業務プロファイルを作成" })).toHaveCount(0);
 });
@@ -1844,7 +1844,7 @@ test("管理者がユーザーを作成して単一ロールを割り当て、�
   await expect(page.getByTestId("security-users-role-selection-actions")).toHaveCount(0);
   // システム管理者のロールは選択肢に出さず、理由を添える（#1792）。
   await expect(page.getByRole("radio", { name: /システム管理者/ })).toHaveCount(0);
-  await expect(page.getByTestId("security-users-role-system-admin-note")).toHaveText("システム管理者のロールは構成管理者（system_admin）だけが持つため、ここでは割り当てられません。");
+  await expect(page.getByTestId("security-users-role-system-admin-note")).toHaveText("システム管理者は構成管理者（system_admin）専用です。ここでは割り当てられません。");
   const createButton = page.getByTestId("security-users-submit");
   await createButton.click();
   await expect(page.getByText("ロールを選択してください。", { exact: true })).toBeVisible();
@@ -2427,7 +2427,7 @@ test("ユーザー編集はパスワードリセットと無効化・有効化�
   await expect(page.getByRole("menuitem", { name: "削除" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(displayName).toHaveValue("未保存の営業ユーザー");
-  await expect(page.getByText("ユーザーを無効化しました。既存セッションは失効しました。", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("ユーザーを無効にし、既存のセッションを失効させました。", { exact: true }).last()).toBeVisible();
   expect(disableVersions).toEqual([1]);
 
   await editActions.getByRole("button", { name: "有効化" }).click();
@@ -2443,7 +2443,7 @@ test("ユーザー編集はパスワードリセットと無効化・有効化�
   await expect(copyTemporaryPassword).toBeEnabled();
   await expect(assignedRole).toBeEnabled();
   await expect(assignedRole).toBeChecked();
-  await expect(page.getByText("ユーザーを有効化しました。次回ログインから利用できます。", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("ユーザーを有効にしました。次回ログインから利用できます。", { exact: true }).last()).toBeVisible();
   await expect(displayName).toHaveValue("未保存の営業ユーザー");
   expect(enableVersions).toEqual([2]);
 
@@ -2763,7 +2763,7 @@ test("ユーザー管理は全幅の一覧 → 全幅のエディタで、作成
   await expect(page.getByLabel("検索閲覧")).toBeChecked();
   await expect(page.getByLabel("検索閲覧")).toBeDisabled();
   await expect(page.getByRole("radio", { name: /システム管理者/ })).toHaveCount(0);
-  await expect(page.getByTestId("security-users-role-system-admin-note")).toHaveText("システム管理者のロールは構成管理者（system_admin）だけが持つため、ここでは割り当てられません。");
+  await expect(page.getByTestId("security-users-role-system-admin-note")).toHaveText("システム管理者は構成管理者（system_admin）専用です。ここでは割り当てられません。");
   await page.getByRole("button", { name: "一覧へ戻る" }).click();
   await page.getByTestId("security-users-search").fill("sales");
   await expect(page.getByTestId("security-users-grid").getByText("営業ユーザー")).toBeVisible();
@@ -3176,11 +3176,11 @@ test("ロールコード競合はコード欄へ結び付き、403 は安全な�
   await submitRole.click();
 
   const reservedMessage =
-    "SYSTEM_ADMIN は組み込みロール専用のコードです。別のロールコードを入力してください。";
+    "SYSTEM_ADMIN は組み込みロール専用です。別のコードを入力してください。";
   await expect(page.getByText(reservedMessage, { exact: true })).toHaveCount(1);
   await expect(roleCode).toHaveAttribute("aria-invalid", "true");
   // エラーは共有の TextField が欄の下に出し、aria-describedby で結び付ける（id は useId を含む。#631）。
-  await expect(roleCode).toHaveAccessibleDescription(/SYSTEM_ADMIN は組み込みロール専用のコードです。/);
+  await expect(roleCode).toHaveAccessibleDescription(/SYSTEM_ADMIN は組み込みロール専用です。\s*別のコードを入力してください。/);
   await expect(roleCode).toBeFocused();
   expect(submitCount).toBe(0);
 
@@ -3536,7 +3536,7 @@ test("権限管理は業務プロファイル候補の取得失敗でもロー�
   await page.goto("/settings/security/permissions");
 
   await expect(
-    page.getByText("業務プロファイル利用権限の候補を読み込めませんでした。", {
+    page.getByText("業務プロファイルの利用権限候補を取得できません。", {
       exact: false,
     })
   ).toBeVisible();
@@ -3850,7 +3850,7 @@ test("アーカイブ済みロールは権限が無効であることを明示�
   await expect(confirmDialog).toBeVisible();
   await expect(
     confirmDialog.getByText(
-      "このロールをアーカイブすると、このロール由来の権限は利用者に反映されなくなります。ユーザー自体は無効化されません。",
+      "アーカイブすると、このロールの権限が利用者から外れます。ユーザーは無効になりません。",
       { exact: true }
     )
   ).toBeVisible();
@@ -4164,7 +4164,7 @@ test("DeepSec は構成状態の確認中でも SQL plan を先に表示する",
   await expect(step1.getByText("ALTER END USER", { exact: false })).toHaveCount(0);
   await expect(step1.getByText("GRANT DATA ROLE NL2SQL_APP_DATA_ROLE TO DEEPSEC_DATA_USER", { exact: false })).toBeVisible();
   await page.getByRole("tab", { name: "データ権限" }).click();
-  await expect(page.getByText("Data Grant を適用する前に", { exact: false })).toBeVisible();
+  await expect(page.getByText("Data Grant の適用前に", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "基盤構成へ" })).toBeVisible();
   const verificationCard = page.getByTestId("security-deepsec-verification-card");
   await expect(verificationCard).toBeVisible();
@@ -6753,7 +6753,7 @@ test("DeepSec 条件グループ: OR・括弧・関連条件・草稿復元と�
   await page.getByTestId("security-deepsec-scope-filter-0-0").getByRole("button", { name: "条件を削除" }).click();
   await page.getByTestId("scope-group-0").getByRole("button", { name: "グループを削除" }).last().click();
   await page.getByRole("alertdialog").getByRole("button", { name: "グループを削除" }).click();
-  await expect(page.getByTestId("scope-group-0").getByText("条件を 1 件以上追加してください。空の条件では保存・適用できません。", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("scope-group-0").getByText("保存・適用するには条件を 1 件以上追加してください。", { exact: true })).toBeVisible();
   await page.getByText("ロール全体の SQL プレビュー", { exact: true }).click();
   await expect(page.getByTestId("security-deepsec-sql-preview-generate")).toBeDisabled();
 });

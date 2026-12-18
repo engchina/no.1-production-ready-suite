@@ -123,7 +123,7 @@ test("permission editor handles system admin and empty profile states", () => {
   assert.match(permissionsPageSource, /systemAdmin \? tm\.grantsAllSystemAdmin : tm\.grantsAllByPermission/u);
   assert.match(permissionsPageSource, /emptyTitle: tm\.empty/u);
   assert.match(permissionsPageSource, /noResultsTitle: tm\.noResults/u);
-  assert.match(i18nSource, /利用可能な業務プロファイルがありません。管理者に権限付与を依頼してください。/u);
+  assert.match(i18nSource, /利用できる業務プロファイルがありません。管理者に権限を依頼してください。/u);
 });
 
 test("role management blocks reserved SYSTEM_ADMIN role creation before submit", () => {

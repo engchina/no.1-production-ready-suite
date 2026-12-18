@@ -101,6 +101,11 @@ def test_checked_fields_masks_nested_and_skips_empty(oci: RecordedOci) -> None:
     assert checked.question == f"{MASKED} の注文一覧"
     assert checked.overrides is not None
     assert checked.overrides.additional_instructions == f"{MASKED} の注文一覧"
+    field = checked_fields(
+        _Request(overrides=_Overrides(additional_instructions=EMAIL)),
+        "overrides.additional_instructions",
+    )
+    assert field.overrides is not None and field.overrides.additional_instructions == MASKED
     oci.calls.clear()
     untouched = _Request(question="  ")
     assert checked_fields(untouched, "question", "overrides.additional_instructions") is untouched

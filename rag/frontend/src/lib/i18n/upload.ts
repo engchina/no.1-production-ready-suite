@@ -14,7 +14,7 @@ export const uploadJa = {
   "upload.dropzoneContentTypes": "この環境で許可されている MIME タイプ: {formats}",
   "upload.dropzoneNoContentTypes": "この環境で許可されている MIME タイプはありません。",
   "upload.selection.problem.mimeNotAllowed":
-    "このファイルの形式（MIME タイプ）は、この環境のアップロード設定で受け付けていません。管理者に確認してください。",
+    "この形式（MIME タイプ）はアップロードできません。管理者に確認してください。",
   "upload.policy.loadError": "受け付ける形式の設定を読み込めませんでした。",
   "upload.dropzoneFormats": "対応形式: {formats}",
   "upload.dropzoneUnsupported":
@@ -35,16 +35,16 @@ export const uploadJa = {
   "upload.progress.state.waiting": "待機中",
   "upload.progress.state.sending": "送信中",
   "upload.progress.state.sent": "送信済み",
-  "upload.error.failed": "アップロードに失敗しました。時間をおいて、もう一度お試しください。",
+  "upload.error.failed": "アップロードできませんでした。しばらくしてから再試行してください。",
   "upload.error.fileTooLarge":
-    "ファイルサイズが上限（{size} / ファイル）を超えるため、送信しませんでした。",
+    "1 ファイルの上限（{size}）を超えたため送信しませんでした。",
   "upload.error.requestTooLarge":
-    "送信サイズが上限を超えたため、アップロードできませんでした。ファイルを分けてアップロードするか、管理者にアップロード上限の設定を確認してください。",
+    "送信サイズが上限を超えました。ファイルを分けるか、管理者に上限を確認してください。",
   "upload.duplicate": "同一内容のドキュメントが既に登録されています（重複の可能性）。",
   "upload.duplicateDetail":
     "同一内容の文書が既に登録されています。重複元: {name} / {status} / アップロード {uploadedAt}",
   "upload.duplicateForceHint":
-    "内容が同じでも別文書として処理したい場合は、重複を無視して取込できます。",
+    "同じ内容を別文書として取り込むには、重複を無視してください。",
   "upload.uploadAnother": "続けてアップロード",
   "upload.openFileList": "文書インデックスを開く",
   "upload.reselectFailed": "失敗した {count} 件を選び直す",
@@ -86,20 +86,20 @@ export const uploadJa = {
   "upload.storageNotice.unset": "未設定",
   "upload.knowledgeBases.title": "所属させるナレッジベース",
   "upload.classification.description":
-    "RAG 検索の絞り込みに使う分類を、この回のすべてのファイルに設定します。",
+    "今回の全ファイルに、RAG 検索で絞り込むための分類を設定します。",
   "upload.knowledgeBases.loading": "ナレッジベースを読み込んでいます",
   "upload.knowledgeBases.loadError": "登録先のナレッジベースの候補を読み込めませんでした。",
   "upload.knowledgeBases.loadErrorHint":
     "未選択のままアップロードすると、DEFAULT へ登録されます。",
   "upload.knowledgeBases.emptyHint":
-    "まだナレッジベースがありません。未選択のままアップロードすると DEFAULT へ登録されます。",
+    "まだナレッジベースがありません。未選択でアップロードすると DEFAULT に登録されます。",
   "upload.knowledgeBases.manage": "ナレッジベース管理",
   "upload.knowledgeBases.selected": "{count} 件のナレッジベースへ登録します。",
   "upload.knowledgeBases.defaultHint": "未選択の場合は DEFAULT へ登録します。",
   "upload.knowledgeBases.requiredHint": "登録先のナレッジベースを 1 件以上選択してください。",
   "upload.knowledgeBases.requiredError": "所属させるナレッジベースを 1 件以上選択してください。",
   "upload.knowledgeBases.emptyRestrictedHint":
-    "登録先にできるナレッジベースがありません。管理者にナレッジベースの利用権限を依頼してください。",
+    "登録先がありません。管理者にナレッジベースの利用権限を確認してください。",
   "upload.knowledgeBases.loadErrorRequiredHint":
     "登録先のナレッジベースを選択できないため、アップロードできません。",
 } as const;

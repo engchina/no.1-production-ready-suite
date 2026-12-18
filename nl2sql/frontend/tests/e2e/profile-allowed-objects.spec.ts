@@ -1787,7 +1787,7 @@ test("既定の生成方式はこの環境で使える方式だけから選ん�
   const engine = page.getByRole("combobox", { name: "既定の生成方式" });
   // 既定の生成方式を持たない業務プロファイルは Select AI。
   await expectSelectFieldValue(engine, "select_ai");
-  await expect(page.getByText("方式を指定しない Agent からの問い合わせにも使います。", { exact: false })).toBeVisible();
+  await expect(page.getByText("Agent が方式を指定しない場合も使います。", { exact: false })).toBeVisible();
   // 入力欄の高さは名称・カテゴリと同じ段（md）。
   const [engineBox, categoryBox] = await Promise.all([
     engine.boundingBox(),
@@ -3549,7 +3549,7 @@ test("保存の 409（ほかの更新）は文に合わせて「最新の内容�
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   const saveError = page.getByTestId("profile-save-error");
-  await expect(saveError.getByRole("alert")).toContainText("ほかの操作で更新されたため、保存できませんでした。");
+  await expect(saveError.getByRole("alert")).toContainText("他の操作で更新されたため保存できません。");
   const reload = saveError.getByRole("button", { name: "最新の内容を読み込む" });
   await expect(reload).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("profile-save-conflict.png") });

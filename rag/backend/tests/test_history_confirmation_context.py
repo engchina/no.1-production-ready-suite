@@ -225,6 +225,7 @@ async def test_guardrail_checks_each_structured_field_before_reuse(
         return GuardrailResult(allowed=text != "合成 A", sanitized_text=text, findings=[])
 
     monkeypatch.setattr(policy, "validate_query", checked)
+    monkeypatch.setattr(policy, "validate_field", checked)
     turns = await chat._build_safe_history(oracle.messages, policy)
     assert "対象は？" in calls and "合成 A" in calls
     assert history_confirmation_facts(turns) == {}

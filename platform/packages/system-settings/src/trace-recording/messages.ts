@@ -1,7 +1,7 @@
 /** 3製品で共通の運用設定の文言。 */
 export const TRACE_RECORDING_SETTINGS_MESSAGES = {
   loading: "軌跡の記録設定を読み込んでいます", loadError: "軌跡の記録設定を取得できませんでした。",
-  refetchError: "最新の設定を取得できませんでした。表示中の値は前回取得した内容です。再試行してください。",
+  refetchError: "更新できず、前回の内容を表示しています。再試行してください。",
   saveError: "軌跡の記録設定を保存できませんでした。", retry: "再試行",
   settingsTitle: "軌跡の記録", settingsDescription: "Agent・RAG・NL2SQL に共通の設定で、問題を調べるときだけ有効にします。",
   enabledLabel: "入力・結果の本文を軌跡に記録する",

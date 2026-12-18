@@ -2336,7 +2336,7 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await expect(
-    page.getByText("60 分以上、下書きの生成に更新がありません。", { exact: false })
+    page.getByText("下書きの生成状況が 60 分以上変わっていません。", { exact: false })
   ).toBeVisible();
   await expect(page.getByTestId("ontology-build-cancel")).toBeVisible();
 });
@@ -3692,7 +3692,7 @@ test("公開を止める問題があるときは、業務説明に追記する�
   await businessText.fill("受注の業務です。");
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   const check = page.getByRole("region", { name: "公開前の確認", exact: true });
-  const banner = check.getByText(/公開を止める問題があります。/);
+  const banner = check.getByText(/公開できません。下書きの JSON を直すか/);
   await expect(banner).toBeVisible();
   const panel = check.getByRole("region", { name: "業務説明に追記する改善案", exact: true });
   const text = panel.getByTestId("ontology-improvement-suggestion-text");

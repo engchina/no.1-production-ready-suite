@@ -26,14 +26,17 @@ def oci(monkeypatch: pytest.MonkeyPatch) -> RecordedOci:
     return enable_guardrails(monkeypatch, output=True)
 
 
-def test_blocked_goal_does_not_create_a_run(oci: RecordedOci) -> None:
+@pytest.mark.parametrize(
+    ("goal", "reason"), [(ATTACK, "プロンプト攻撃"), (EMAIL + "。", "個人情報")]
+)
+def test_blocked_goal_does_not_create_a_run(oci: RecordedOci, goal: str, reason: str) -> None:
     before = len(runtime.runtime_repository.list_runs())
-    response = client.post("/api/runs", json={"goal": ATTACK})
+    response = client.post("/api/runs", json={"goal": goal})
     assert response.status_code == 422, response.text
     # code は 3 製品で同じ値で、画面は送信の失敗と分けて再送信を出さない（#5191）。
     body = response.json()
     assert body["error_code"] == GUARDRAIL_BLOCKED_CODE == "GUARDRAIL_BLOCKED", body
-    assert "プロンプト攻撃" in body["error_messages"][0]
+    assert reason in body["error_messages"][0]
     assert len(runtime.runtime_repository.list_runs()) == before
 
 
@@ -145,8 +148,9 @@ def _waiting_confirmation(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     return run_id, request.id
 
 
+@pytest.mark.parametrize("suffix", [" の分", ""])
 def test_confirmation_free_text_is_checked_before_it_is_recorded(
-    oci: RecordedOci, monkeypatch: pytest.MonkeyPatch
+    suffix: str, oci: RecordedOci, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """回答前の確認の自由入力も、記録してモデル・次の Run に渡す前に検査する。"""
     run_id, confirmation_id = _waiting_confirmation(monkeypatch)
@@ -166,11 +170,11 @@ def test_confirmation_free_text_is_checked_before_it_is_recorded(
         url,
         json={
             "action": "answer",
-            "answers": [{"item_id": "item_1", "other_text": f"{EMAIL} の分"}],
+            "answers": [{"item_id": "item_1", "other_text": f"{EMAIL}{suffix}"}],
         },
     )
 
     assert masked.status_code == 200, masked.text
     [answer] = runtime.runtime_repository.get_run(run_id).confirmations[0].answers
-    assert answer.other_text == f"{MASKED} の分"
-    assert oci.calls[-2:] == [ATTACK, f"{EMAIL} の分"]
+    assert answer.other_text == f"{MASKED}{suffix}"
+    assert oci.calls[-2:] == [ATTACK, f"{EMAIL}{suffix}"]

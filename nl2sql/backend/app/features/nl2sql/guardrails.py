@@ -31,9 +31,10 @@ def guardrail_policy() -> GuardrailPolicy:
     return GuardrailPolicy(get_settings())
 
 
-def checked_question(text: str) -> str:
+def checked_question(text: str, *, auxiliary: bool = False) -> str:
     """質問を検査し、伏せた後の文を返す。止めるときは GuardrailBlockedError。"""
-    result = guardrail_policy().validate_query(text)
+    policy = guardrail_policy()
+    result = policy.validate_field(text) if auxiliary else policy.validate_query(text)
     if not result.allowed:
         raise GuardrailBlockedError(GUARDRAIL_BLOCKED_ERROR_CODE, _blocked_message(result))
     return result.sanitized_text
@@ -71,9 +72,11 @@ def _checked_path(model: BaseModel, names: list[str]) -> BaseModel:
     else:
         if not str(value).strip():
             return model
-        replaced = checked_question(value)
+        replaced = checked_question(
+            value, auxiliary=name not in {"question", "prompt", "user_prompt"}
+        )
     return model if replaced is value else model.model_copy(update={name: replaced})
 
 
 def _blocked_message(result: GuardrailResult) -> str:
-    return " ".join([result.sanitized_text, *result.warnings])
+    return result.blocked_reason

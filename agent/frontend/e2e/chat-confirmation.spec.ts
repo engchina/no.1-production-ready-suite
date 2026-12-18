@@ -250,7 +250,7 @@ test.describe("回答前の確認のカード", { tag: "@responsive" }, () => {
     await card.getByRole("button", { name: "この内容で回答" }).click();
     const notice = card.getByTestId("chat-confirmation-guardrail-notice");
     await expect(notice).toContainText("OCI Guardrails がプロンプト攻撃を検出しました。");
-    await expect(notice).toContainText("答えの内容を書き換えてから送信してください。");
+    await expect(notice).toContainText("答えを書き換えてください。");
     await expect(notice.getByRole("button")).toHaveCount(0);
     // 汎用の失敗（「詳細」つきの danger）にしない。確認のカードは残り、答えを書き換えて送れる。
     await expect(card.getByTestId("chat-confirmation-error")).toHaveCount(0);

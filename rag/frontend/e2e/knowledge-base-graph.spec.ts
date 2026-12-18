@@ -893,7 +893,7 @@ test("検索前の案内は白い箱（見出しと補足）で、プロファ�
   await data(page);
   await page.goto("/wiki-search");
   // プロファイルが未選択でも、検索前の案内（見出し = 画面の説明、補足 = 原文を選ぶとできること）を白い箱の中に出す。
-  const guide = page.locator("[data-card]").filter({ hasText: "プロファイル内の原文を検索し、関連する資料を確認します。" });
+  const guide = page.locator("[data-card]").filter({ hasText: "原文と関連資料を検索します。" });
   await expect(guide).toContainText("原文を選ぶと、関係を図で確かめたり、選んだ原文でチャットに質問したりできます。");
   await selectSearchAnswerProfile(page, profiles[0].name);
   await expect(guide).toContainText("原文を選ぶと、関係を図で確かめたり、選んだ原文でチャットに質問したりできます。");

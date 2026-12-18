@@ -62,7 +62,14 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 @pytest.mark.parametrize("mode", ["answer", "search", "retrieval-only"])
 @pytest.mark.parametrize("prechecked", [False, True])
 @pytest.mark.parametrize(
-    "original", ["合成の攻撃", "合成の不適切な内容", "合成の検査障害", "合成の空応答"]
+    "original",
+    [
+        "合成の攻撃",
+        "合成の不適切な内容",
+        "合成の検査障害",
+        "合成の空応答",
+        "synthetic@example.com。",
+    ],
 )
 async def test_original_question_blocks_before_any_engine(
     boundary: dict[str, Any], mode: str, original: str, prechecked: bool
@@ -83,6 +90,8 @@ async def test_original_question_blocks_before_any_engine(
     assert boundary["checks"] == ([original] if prechecked else ["合成の安全な検索文", original])
     assert response.diagnostics.retrieval_strategy_adapter == "blocked"
     assert response.guardrail_warnings
+    if original == "synthetic@example.com。":
+        assert "個人情報" in response.guardrail_warnings[0]
     assert boundary["findings"]
 
 
@@ -153,3 +162,12 @@ def test_rest_checks_original_before_entering_engine(
         assert data["diagnostics"]["retrieval_strategy_adapter"] == "blocked"
     else:
         assert boundary["requests"][0].original_question == "元の質問 [機微情報]"
+
+
+async def test_private_confirmation_answer_is_masked_not_discarded(
+    boundary: dict[str, Any],
+) -> None:
+    pipeline = RagPipeline(settings=Settings(guardrails_input_enabled=True))
+    result = await pipeline._check_query("synthetic@example.com", purpose="confirmed_answer")
+    assert result.allowed and result.sanitized_text == "[機微情報]"
+    assert boundary["checks"] == ["synthetic@example.com"]

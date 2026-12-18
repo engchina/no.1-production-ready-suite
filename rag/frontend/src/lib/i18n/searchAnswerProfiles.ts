@@ -19,12 +19,12 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.languagePack.loadError": "言語資源の上書きの欄を読み込めませんでした。",
   "searchAnswerProfiles.field.guideEnabled": "業務ガイドを使用する",
   "searchAnswerProfiles.field.guideEnabledHelper":
-    "ON にすると、チャット・品質評価・MCP で、質問に合う業務ガイドの条件と手順に沿って回答します（RAG 検索では使いません）。",
+    "チャット・品質評価・MCP で質問に合う業務ガイドの条件と手順に沿って回答します。RAG 検索は対象外です。",
   "searchAnswerProfiles.field.graphSearch": "グラフ検索を使用する",
-  "searchAnswerProfiles.field.graphSearchHelper": "原文に明記された参照を 2 段階までたどります。公開中の Graph があれば、関連する原文も回答の根拠の候補に加えます。",
+  "searchAnswerProfiles.field.graphSearchHelper": "原文に明記された参照を 2 段階までたどります。公開中の Graph があれば関連原文も根拠の候補に加えます。",
   "searchAnswerProfiles.field.wikiSearch": "Wiki を使用する",
   "searchAnswerProfiles.field.wikiSearchHelper":
-    "ON にすると、チャット・品質評価・MCP の rag_chat で、公開済み Wiki の関連する原文を回答の根拠に加えます（RAG 検索では使いません）。",
+    "チャット・品質評価・MCP の rag_chat で公開済み Wiki の関連する原文を回答の根拠に加えます。RAG 検索では使いません。",
   "searchAnswerProfiles.field.guideStepRetrieval": "業務ガイドの手順ごとに探す",
   "searchAnswerProfiles.field.answerModelLoadError": "回答モデルの候補を読み込めませんでした。",
   "searchAnswerProfiles.field.answerModel": "回答モデル",
@@ -60,7 +60,7 @@ export const searchAnswerProfilesJa = {
     "追加または Excel 取込で登録すると、チャット（MCP を含む）で回答の前に候補として提示されます。",
   "searchAnswerProfiles.faq.importTitle": "Excel 取込",
   "searchAnswerProfiles.faq.importHelp":
-    "1 行目に QUESTION と ANSWER の列を持つ Excel（.xlsx / .xls）を選びます。ほかの列は無視します。",
+    "1 行目に QUESTION と ANSWER の列がある Excel（.xlsx / .xls）を選んでください。ほかの列は無視します。",
   "searchAnswerProfiles.faq.template": "テンプレートをダウンロード",
   "searchAnswerProfiles.faq.templateHint": "QUESTION・ANSWER の 2 列だけの Excel です。",
   "searchAnswerProfiles.faq.templateDone": "テンプレートをダウンロードしました。",
@@ -153,8 +153,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.knowledgeBaseIssues.badgeAria":
     "参照 KB {total} 件のうち、アーカイブ済み {archived} 件・見つからない {missing} 件",
   "searchAnswerProfiles.form.title": "基本情報と検索・回答設定",
-  "searchAnswerProfiles.subtitle":
-    "複数のナレッジベースを業務視点で束ね、業務ごとに検索・回答方針を設定します。",
+  "searchAnswerProfiles.subtitle": "業務ごとに検索範囲と回答方針を設定します。",
   "searchAnswerProfiles.create.title": "検索・回答プロファイルを作成",
   "searchAnswerProfiles.meta.knowledgeBases": "参照 KB {count} 件",
   "searchAnswerProfiles.actions.createFirst": "最初の検索・回答プロファイルを作成",
@@ -204,7 +203,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.status.ACTIVE": "有効",
   "searchAnswerProfiles.status.ARCHIVED": "アーカイブ済み",
   "searchAnswerProfiles.empty.title": "検索・回答プロファイルがありません",
-  "searchAnswerProfiles.empty.description": "ナレッジベースを束ねた検索・回答プロファイルを作成しましょう。",
+  "searchAnswerProfiles.empty.description": "検索対象のナレッジベースを選び、プロファイルを作成してください。",
   "searchAnswerProfiles.empty.restrictedDescription":
     "利用できる検索・回答プロファイルがありません。必要な場合は管理者に利用権限を依頼してください。",
   "searchAnswerProfiles.error.title": "検索・回答プロファイルを読み込めません",
@@ -228,7 +227,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.scope.label": "検索・回答プロファイル",
   "searchAnswerProfiles.scope.required": "対象の検索・回答プロファイルを選択してください。",
   "searchAnswerProfiles.scope.noKnowledgeBases":
-    "この検索・回答プロファイルには参照するナレッジベースがありません。検索・回答プロファイルの設定でナレッジベースを追加してください。",
+    "このプロファイルにナレッジベースを追加してください。",
   // 回答の末尾の窓口の案内（#2400）
   "searchAnswerProfiles.contact.title": "回答の末尾の窓口の案内",
   "searchAnswerProfiles.contact.helper":
