@@ -1,15 +1,21 @@
 """検索準備の実入力・実出力を工程ごとに記録する合成回帰。"""
 
 from collections import defaultdict
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Never, Protocol
 
 import pytest
 
 from rag_engine.generation import answering
+from rag_engine.resources.tracing import CallObservation
 from tests.test_runtime_knowledge_steps import _RULE, _TERM, _run, _write
+
+
+class _RecordedCall(CallObservation, Protocol):
+    capture_enabled: bool
 
 
 class Recorder:
@@ -17,21 +23,23 @@ class Recorder:
         self.calls: defaultdict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
 
     @contextmanager
-    def observe(self, operation, model):
-        value = {}
+    def observe(self, operation: str, model: str) -> Iterator[_RecordedCall]:
+        value: dict[str, object] = {}
         self.calls[(operation, model)].append(value)
 
         class Observation:
-            def request(self, payload, *, schema=None):
+            capture_enabled: bool
+
+            def request(self, payload: object, *, schema: object = None) -> None:
                 value["input"] = payload
 
-            def response(self, payload):
+            def response(self, payload: object) -> None:
                 value["output"] = payload
 
-            def usage(self, payload):
+            def usage(self, payload: object) -> None:
                 pass
 
-            def display(self, *args, **kwargs):
+            def display(self, *args: object, **kwargs: object) -> None:
                 pass
 
         yield Observation()
@@ -43,9 +51,10 @@ class Recorder:
 
 
 @pytest.mark.parametrize("search,answer", [(False, False), (True, False), (False, True), (True, True)])
-def test_stage_io_matches_actual_enabled_inputs_and_queries(tmp_path, search, answer):
+def test_stage_io_matches_actual_enabled_inputs_and_queries(tmp_path: Path, search: bool, answer: bool) -> None:
     recorder = Recorder()
     result = _run(_write(tmp_path / "knowledge.json", terms=[_TERM], rules=[_RULE]), observer=recorder, search=search, answer=answer)
+    assert result.runtime_knowledge is not None
     for name, enabled in [(answering.TERM_SEARCH_STEP, search), (answering.TERM_ANSWER_STEP, answer)]:
         call = recorder.stage(name)
         assert call["input"]["原質問"] == result.runtime_knowledge.original_question
@@ -92,7 +101,7 @@ def test_query_sources_are_found_when_question_has_format_characters(tmp_path: P
     ],
     ids=["newline", "tab", "whitespace-run", "ideographic-space", "format-and-control", "format-between-spaces", "nfkc-strip"],
 )
-def test_normalized_query_text_turns_whitespace_into_single_space(value, expected):
+def test_normalized_query_text_turns_whitespace_into_single_space(value: str, expected: str) -> None:
     """改行・タブなどの空白は 1 つの空白にし、残りの制御文字・書式文字は除く（#5160）。"""
     from rag_engine.generation.query_prompts import _merge_retrieval_queries, _normalized_query_text
 
@@ -121,6 +130,7 @@ def test_text_search_query_keeps_boundary_between_question_and_added_terms(tmp_p
     recorder = Recorder()
     term = {"term": "SynthTermA", "aliases": ["SynthAliasB"]}
     result = _run(_write(tmp_path / "knowledge.json", terms=[term]), question="SynthTermA\tの確認 KPI", observer=recorder, search=True)
+    assert result.runtime_knowledge is not None
     assert result.runtime_knowledge.expanded_question.endswith("KPI\nSynthTermA SynthAliasB")
     output = recorder.stage("検索文をまとめ、検索語を作る")["output"]
     vector, text = "SynthTermA の確認 KPI", "SynthTermA の確認 KPI SynthTermA SynthAliasB"
@@ -150,7 +160,7 @@ def test_no_term_match_is_completed_with_empty_output(tmp_path: Path) -> None:
 def test_term_load_failure_is_recorded_without_inventing_a_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.knowledge import runtime_knowledge
 
-    def fail(*args):
+    def fail(*args: object) -> Never:
         raise ValueError("synthetic")
 
     monkeypatch.setattr(runtime_knowledge, "_matched_terms", fail)
@@ -166,7 +176,7 @@ def test_term_load_failure_is_recorded_without_inventing_a_match(tmp_path: Path,
 def test_payload_factory_is_not_called_without_an_observer() -> None:
     from rag_engine.generation.execution_record import _execution_step
 
-    def unexpected():
+    def unexpected() -> Never:
         raise AssertionError("unexpected payload evaluation")
 
     with _execution_step("合成の工程") as step:

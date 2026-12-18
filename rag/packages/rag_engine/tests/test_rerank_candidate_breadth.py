@@ -9,10 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 import rag_engine.generation.answering as answering
-from rag_engine.generation.answering import AnswerRecord, rerank_records
+from rag_engine.generation.answer_models import AnswerRecord
+from rag_engine.generation.answering import rerank_records
 
 
-def _child(index):
+def _child(index: int) -> AnswerRecord:
     return AnswerRecord(
         id=f"c{index}",
         engine="docling",
@@ -34,11 +35,11 @@ def _settings():
     return SimpleNamespace(rerank_model="rerank-test", rerank_enabled=True)
 
 
-def _stub_rerank(monkeypatch, seen):
+def _stub_rerank(monkeypatch: pytest.MonkeyPatch, seen: list[int]) -> None:
     """rerank model の呼び出しを記録し、最後の候補を 1 位に上げた結果を返す。"""
     monkeypatch.setattr(answering, "_rerank_configured", lambda settings: True)
 
-    def fake(question, documents, settings, top_n=None):
+    def fake(question: str, documents: list[str], settings: object, top_n: int | None = None) -> list[SimpleNamespace]:
         seen.append(len(documents))
         order = [len(documents) - 1, *range(len(documents) - 1)]
         return [SimpleNamespace(index=index, relevance_score=1.0 - position / 1000) for position, index in enumerate(order)]

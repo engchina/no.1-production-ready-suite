@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 
 from rag_engine.adapters.oci import (
-    PictureDescriptionOutput,
     _compact_schema,
     _picture_output_contract,
     _render_prompt,
@@ -16,7 +15,7 @@ from rag_engine.adapters.oci import (
 )
 from rag_engine.knowledge.prompt_files import DEFAULT_IMAGE_RETRIEVAL_PROMPT
 from rag_engine.models.layout import LayoutRecord
-from rag_engine.models.llm import _StrictModel
+from rag_engine.models.llm import PictureDescriptionOutput, _StrictModel
 from rag_engine.parsing.picture_descriptions import _bounded_vision_description, vision_description_text
 from rag_engine.parsing.vision_prompt_rules import (
     MAX_TABLE_COLUMNS,
@@ -86,9 +85,9 @@ def test_saved_wording_is_preserved_and_builtin_negation_is_unambiguous() -> Non
 
 def test_context_image_description_does_not_declare_every_red_frame_as_target() -> None:
     # 原文の画面写真にも赤枠があるため、metadata と共通規則が同じ判別基準（画像1と一致する枠）を示す。
-    from types import SimpleNamespace
+    from pathlib import Path
 
-    from rag_engine.parsing.picture_descriptions import _vision_metadata
+    from rag_engine.parsing.picture_descriptions import VisionContextCrop, _vision_metadata
 
     record = LayoutRecord(
         id="r1",
@@ -101,7 +100,7 @@ def test_context_image_description_does_not_declare_every_red_frame_as_target() 
         page_height=10.0,
         category="Picture",
     )
-    crop = SimpleNamespace(bbox=[0.0, 0.0, 9.0, 9.0], source_record_refs=())
+    crop = VisionContextCrop(path=Path("c.png"), bbox=[0.0, 0.0, 9.0, 9.0], source_record_refs=())
     metadata = _vision_metadata(
         pdf_name="a.pdf", record=record, target_crop_path="t.png", context_crop_path="c.png", context_crop=crop, records=[record]
     )
@@ -401,17 +400,19 @@ def _layout_record(record_id: str, category: str, text: str = "", *, page: int =
     )
 
 
-def _page_text_sample_of(picture, records):
-    from types import SimpleNamespace
+def _page_text_sample_of(picture: LayoutRecord, records: list[LayoutRecord]) -> str:
+    from pathlib import Path
 
-    from rag_engine.parsing.picture_descriptions import _vision_metadata
+    from rag_engine.parsing.picture_descriptions import VisionContextCrop, _vision_metadata
     from rag_engine.parsing.vision_prompt_rules import PAGE_TEXT_SAMPLE_KEY
 
-    crop = SimpleNamespace(bbox=[0.0, 0.0, 9.0, 9.0], source_record_refs=())
+    crop = VisionContextCrop(path=Path("c.png"), bbox=[0.0, 0.0, 9.0, 9.0], source_record_refs=())
     metadata = _vision_metadata(
         pdf_name="a.pdf", record=picture, target_crop_path="t.png", context_crop_path="c.png", context_crop=crop, records=records
     )
-    return metadata[PAGE_TEXT_SAMPLE_KEY]
+    sample = metadata[PAGE_TEXT_SAMPLE_KEY]
+    assert isinstance(sample, str)
+    return sample
 
 
 def test_page_text_sample_is_the_longest_body_text_of_the_same_page() -> None:

@@ -5,15 +5,17 @@
 """
 
 import unittest
+from typing import Any, TypedDict, Unpack
 from unittest.mock import patch
 
-from rag_engine.adapters.oci import RerankTextRank
+from rag_engine.config import Settings
 from rag_engine.generation import step_details
-from rag_engine.generation.answer_models import AnswerRecord
+from rag_engine.generation.answer_models import AnswerQuestionResult, AnswerRecord
 from rag_engine.generation.answering import (
     answer_question_result,
 )
 from rag_engine.knowledge.classification import ClassificationFilter
+from rag_engine.models.llm import RerankTextRank
 from tests.grounded_stub import echo_model
 from tests.test_answer_generation import (
     _chunk_run_stub,
@@ -23,19 +25,19 @@ from tests.test_answer_generation import (
 )
 
 
-def _fields(step: dict) -> dict[str, str]:
+def _fields(step: dict[str, Any]) -> dict[str, str]:
     return {field["label"]: field["value"] for field in step.get("details", {}).get("fields", [])}
 
 
-def _lines(step: dict) -> list[str]:
+def _lines(step: dict[str, Any]) -> list[str]:
     return list(step.get("details", {}).get("lines", []))
 
 
-def _by_name(result) -> dict[str, dict]:
+def _by_name(result: AnswerQuestionResult) -> dict[str, dict[str, Any]]:
     return {step["name"]: step for step in result.execution_steps}
 
 
-def _hybrid_metadata(channels: list[str], heading: str) -> dict:
+def _hybrid_metadata(channels: list[str], heading: str) -> dict[str, Any]:
     return {
         "active": True,
         "section_path": ["第 1 章 総則", heading],
@@ -43,10 +45,14 @@ def _hybrid_metadata(channels: list[str], heading: str) -> dict:
     }
 
 
+class _FlowOptions(TypedDict, total=False):
+    classification_filter: ClassificationFilter
+
+
 class StandardFlowStepDetailsTest(unittest.TestCase):
     """通常の回答フロー: 検索の実装と並べ替え・回答の生成だけを差し替えて、工程ごとの詳細を確かめる。"""
 
-    def run_flow(self, settings=None, **options):
+    def run_flow(self, settings: Settings | None = None, **options: Unpack[_FlowOptions]) -> AnswerQuestionResult:
         search_result = _hybrid_result(
             _stored_child(
                 "chunk-docling-c000001",
@@ -82,7 +88,7 @@ class StandardFlowStepDetailsTest(unittest.TestCase):
         for step in result.execution_steps:
             with self.subTest(step=step["name"]):
                 details = step.get("details")
-                self.assertIsInstance(details, dict)
+                assert isinstance(details, dict)
                 self.assertTrue(details.get("fields") or details.get("lines"))
                 self.assertLessEqual(len(details.get("fields", [])), 16)
                 self.assertLessEqual(len(details.get("lines", [])), 21)
@@ -154,7 +160,7 @@ class StepDetailsHelpersTest(unittest.TestCase):
         self.assertEqual(step_details.record_label(record), "manual-a.pdf › 1.1 節 › 1.1.1 項（p.3–4）")
 
     def test_channel_line_and_numbered_limits(self) -> None:
-        def rec(channels):
+        def rec(channels: list[str]) -> AnswerRecord:
             return AnswerRecord(
                 id="x",
                 engine="e",

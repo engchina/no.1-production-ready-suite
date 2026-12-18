@@ -56,7 +56,7 @@ def test_no_additional_expression_normalizes_original_only() -> None:
         {"keyword": float("inf")},
     ],
 )
-def test_invalid_ratios(kwargs):
+def test_invalid_ratios(kwargs: dict[str, float]) -> None:
     with pytest.raises(ValueError):
         RrfWeights(**kwargs)
 
@@ -78,6 +78,7 @@ def test_trace_details_use_the_same_calculation_and_safe_shared_format() -> None
         k=60,
     )
     details = fusion_details(r, w, s, 60)
+    assert isinstance(details["code"], list)
     assert details["code"]
     actual = json.loads(details["code"][0]["text"])
     assert actual["method_ratio"] == [7, 3]
@@ -104,6 +105,9 @@ def test_single_main_search_shows_the_full_text_query_and_no_source_ratio() -> N
         k=60,
     )
     details = fusion_details(r, w, s, 60)
+    assert isinstance(details["fields"], list)
+    assert isinstance(details["lines"], list)
+    assert isinstance(details["rrf"], dict)
     labels = [field["label"] for field in details["fields"]]
     assert "原質問と追加検索文の比重" not in labels
     assert "ベクトル検索と全文検索の比重" in labels
@@ -119,7 +123,9 @@ def test_source_ratio_is_shown_when_the_original_and_other_queries_are_fused() -
     w = RrfWeights()
     s = source_weights(["q", "a"], w)
     r = fuse_rankings([RankedList(q, "vector", ("x",)) for q in s], s, w, k=60)
-    assert "原質問と追加検索文の比重" in [field["label"] for field in fusion_details(r, w, s, 60)["fields"]]
+    fields = fusion_details(r, w, s, 60)["fields"]
+    assert isinstance(fields, list)
+    assert "原質問と追加検索文の比重" in [field["label"] for field in fields]
 
 
 def test_normalized_duplicates_and_large_finite_ratios() -> None:
@@ -166,7 +172,9 @@ def test_zero_weight_distinguishes_deduplication_from_candidate_admission() -> N
         ),
     ],
 )
-def test_fusion_execution_is_based_on_real_contributions(rankings, sources, weights, expected):
+def test_fusion_execution_is_based_on_real_contributions(
+    rankings: list[RankedList], sources: dict[str, float], weights: RrfWeights, expected: str
+) -> None:
     result = fuse_rankings(rankings, sources, weights, k=60)
     original_scores = dict(result.scores)
     assert result.execution(sources) == expected
@@ -179,6 +187,9 @@ def test_fusion_execution_is_based_on_real_contributions(rankings, sources, weig
 
     diagnostics = result.diagnostics(weights, sources, 60)
     details = fusion_details(result, weights, sources, 60)
+    assert isinstance(details["fields"], list)
+    assert isinstance(details["code"], list)
+    assert isinstance(details["lines"], list)
     fields = {field["label"]: field["value"] for field in details["fields"]}
     if expected == "native_only":
         assert "引き継いだ検索結果" in fields and "結果" not in fields
@@ -233,7 +244,9 @@ def _retrieval(method: str) -> dict[str, object]:
     ],
     ids=["exact_scope", "native_index"],
 )
-def test_hybrid_list_records_the_vector_reading_and_the_real_score_source(method, score_source, oracle_fusion, reading):
+def test_hybrid_list_records_the_vector_reading_and_the_real_score_source(
+    method: str, score_source: str, oracle_fusion: bool, reading: str
+) -> None:
     """混合検索の一覧の寄与の出所とベクトルの読み方を、実際の経路に合わせて記録する（#4198）。"""
     from rag_engine.retrieval.weighted_rrf import fusion_details
 
@@ -242,6 +255,8 @@ def test_hybrid_list_records_the_vector_reading_and_the_real_score_source(method
     ranking = RankedList("q", "hybrid", ("x", "y"), sources=("原質問",), native_scores=(0.02, 0.01), vector_retrieval=_retrieval(method))
     details = fusion_details(fuse_rankings([ranking], s, w, k=60), w, s, 60)
 
+    assert isinstance(details["rrf"], dict)
+    assert isinstance(details["lines"], list)
     (entry,) = details["rrf"]["lists"]
     assert entry["score_source"] == score_source
     assert entry["vector_retrieval"] == _retrieval(method)
@@ -256,6 +271,7 @@ def test_ranked_lists_without_native_scores_keep_the_rank_source() -> None:
     s = source_weights(["q"], w)
     result = fuse_rankings([RankedList("q", "vector", ("x",), vector_retrieval=_retrieval("exact_scope"))], s, w, k=60)
     diagnostics = result.diagnostics(w, s, 60)
+    assert isinstance(diagnostics["lists"], list)
     (entry,) = diagnostics["lists"]
     assert entry["score_source"] == "rank"
     assert diagnostics["oracle_internal_fusion"] is False

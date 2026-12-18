@@ -1,13 +1,15 @@
 """文書を往復する操作の順序と、表示順の出典対応を保持する（#3767）。"""
 
+from typing import Any, Literal
+
 import pytest
 
 from rag_engine.generation import grounded as g
 from rag_engine.models.llm import GroundedCitation, GroundedItem
 
 
-def entry(text, doc, index, kind="operation"):
-    span = {
+def entry(text: str, doc: str, index: int, kind: Literal["operation", "rule"] = "operation") -> g.CheckedItem:
+    span: dict[str, Any] = {
         "function": (doc, "機能" + doc),
         "document_scope": [doc],
         "source": doc + ".pdf",
@@ -38,6 +40,7 @@ def test_adjacent_same_function_remains_one_numbered_section() -> None:
 def test_document_boundary_is_not_erased_when_function_names_match() -> None:
     items = [entry("選択の操作。", "A", 1), entry("入力の操作。", "B", 2)]
     for item in items:
+        assert item.span is not None
         item.span["function"] = ("共通名",)
     result = g.render_answer("", items)
     assert result.text.count("操作手順（共通名）") == 2
@@ -45,7 +48,7 @@ def test_document_boundary_is_not_erased_when_function_names_match() -> None:
 
 
 @pytest.mark.parametrize("quote_only", [False, True])
-def test_rule_and_reference_grouping_remains_document_based(quote_only):
+def test_rule_and_reference_grouping_remains_document_based(quote_only: bool) -> None:
     items = [entry("A1の説明です。", "A", 1, "rule"), entry("B1の説明です。", "B", 2, "rule"), entry("A2の説明です。", "A", 3, "rule")]
     for item in items:
         item.quote_only = quote_only

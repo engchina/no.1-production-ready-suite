@@ -1,11 +1,17 @@
 """業務ガイドの選択済み指示だけが、順序・上限・重複の規則で回答へ渡る。"""
 
+from typing import TypedDict, Unpack
+
 from rag_engine.knowledge.rule_application import select_rule_applications
 from rag_engine.knowledge.rule_matching import select_guide_rules
 from rag_engine.knowledge.runtime_knowledge import RuntimeRule
 
 
-def guide(id, content="合成の指示", **kwargs):
+class _Options(TypedDict, total=False):
+    status: str
+
+
+def guide(id: str, content: str = "合成の指示", **kwargs: Unpack[_Options]) -> RuntimeRule:
     return RuntimeRule(id, "合成のガイド", content=content, tags=("pinned", "support_guide"), **kwargs)
 
 

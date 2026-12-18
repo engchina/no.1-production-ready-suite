@@ -1,9 +1,11 @@
 """retrieval eval の順位つき指標（MRR / hit@k）を守るテスト (#861)。"""
 
+from collections.abc import Callable
+
 from rag_engine.evaluation.rag_eval import RagEvalCase, RagEvalRetrieval, evaluate_rag_cases, format_rag_eval_summary
 
 
-def _retriever(mapping):
+def _retriever(mapping: dict[str, RagEvalRetrieval]) -> Callable[[RagEvalCase], RagEvalRetrieval]:
     return lambda case: mapping[case.case_id]
 
 
