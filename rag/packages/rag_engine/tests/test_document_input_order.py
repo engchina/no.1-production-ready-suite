@@ -3,6 +3,7 @@
 import json
 from typing import Any, Never
 
+from rag_engine.generation.batched_evidence import BatchReading
 from rag_engine.generation.document_inputs import document_groups, order_document_spans
 from rag_engine.generation.grounded import format_functions, generation_unit_catalog
 from tests.test_batched_evidence import body, finding, prepare, span
@@ -67,12 +68,13 @@ def test_whole_document_fits_next_batch_so_it_is_not_split_to_fill_previous_batc
         source(4, "c", 1, "丁" * 1200),
         source(2, "b", 1, "乙" * 1200),
     ]
-    seen = []
+    seen: list[list[tuple[str, str]]] = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         evidence = json.loads(prompt)["evidence"]
         seen.append([(row["document_group"], body(row)) for row in evidence])
-        return schema.model_validate({"findings": [finding(row) for row in evidence]})
+        parsed: BatchReading = schema.model_validate({"findings": [finding(row) for row in evidence]})
+        return parsed
 
     selected, _, diagnostic = prepare(values, read)
     first_pass = [receipt for receipt in diagnostic["batches"] if receipt["pass_index"] == 1]
@@ -87,12 +89,13 @@ def test_whole_document_fits_next_batch_so_it_is_not_split_to_fill_previous_batc
 def test_oversized_document_is_read_completely_in_order_before_the_next_document() -> None:
     text = "前提。" + "補足。" * 1700 + "結末。"
     values = [source(1, "a", 1, text), source(2, "b", 1, "別の条件。")]
-    seen = []
+    seen: list[tuple[str, str]] = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         evidence = json.loads(prompt)["evidence"]
         seen.extend((row["document_group"], body(row)) for row in evidence)
-        return schema.model_validate({"findings": [finding(row) for row in evidence]})
+        parsed: BatchReading = schema.model_validate({"findings": [finding(row) for row in evidence]})
+        return parsed
 
     _, _, diagnostic = prepare(values, read)
     assert "".join(text for group, text in seen if group == "D1") == values[0]["text"]
@@ -112,12 +115,13 @@ def test_missing_source_order_retains_actual_order_without_inferring_from_page()
 
 def test_oversized_multi_chunk_document_keeps_chunk_sequence_across_batches() -> None:
     values = [source(3, "a", 3, "丙" * 1600), source(4, "b", 1, "別。"), source(1, "a", 1, "甲" * 1600), source(2, "a", 2, "乙" * 1600)]
-    seen = []
+    seen: list[tuple[str, str]] = []
 
-    def read(system, prompt, schema):
+    def read(system: str, prompt: str, schema: type[BatchReading]) -> BatchReading:
         evidence = json.loads(prompt)["evidence"]
         seen.extend((row["document_group"], body(row)) for row in evidence)
-        return schema.model_validate({"findings": [finding(row) for row in evidence]})
+        parsed: BatchReading = schema.model_validate({"findings": [finding(row) for row in evidence]})
+        return parsed
 
     prepare(values, read)
     assert "".join(text for group, text in seen if group == "D1") == "甲" * 1600 + "乙" * 1600 + "丙" * 1600

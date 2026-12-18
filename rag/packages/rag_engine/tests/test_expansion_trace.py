@@ -3,7 +3,7 @@
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Never
 
 import pytest
 
@@ -54,11 +54,11 @@ def recorded() -> Iterator[list[Observation]]:
         yield observations
 
 
-def unused(*args, **kwargs):
+def unused(*args: object, **kwargs: object) -> Never:
     raise AssertionError("unexpected I/O")
 
 
-def fixed(uid, seq):
+def fixed(uid: str, seq: int) -> AnswerRecord:
     return AnswerRecord(
         id=uid,
         chunk_uid=uid,
@@ -76,10 +76,10 @@ def fixed(uid, seq):
 
 
 @pytest.mark.parametrize("count,expected", [(1, 2), (5, 2)])
-def test_neighbors_separate_read_and_adoption(count, expected):
+def test_neighbors_separate_read_and_adoption(count: int, expected: int) -> None:
     rows = [fixed("c1", 1), fixed("c2", 2), fixed("c3", 3)]
 
-    def load(**kwargs):
+    def load(**kwargs: object) -> list[AnswerRecord]:
         receipt = context_read_receipt()
         receipt.reads.append(
             {

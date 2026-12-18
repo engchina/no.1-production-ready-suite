@@ -129,7 +129,7 @@ def test_sources_without_wiki_relations_are_left_unchanged() -> None:
     assert merged.evidence_tree[0] == context.evidence_tree[0]
 
 
-def ranked(chunk_id, score, rank=None):
+def ranked(chunk_id: str, score: float, rank: int | None = None) -> AnswerRecord:
     """rerank の点数（と順位）を持つ合成の record。順位が無いのは独立の経路の起点（順位は合わせるときに決まる）。"""
     base = record(chunk_id)
     rerank = {"relevance_score": score, **({"rank": rank} if rank is not None else {})}

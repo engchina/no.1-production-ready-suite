@@ -6,12 +6,14 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Never
 
 import pytest
 
 from rag_engine.adapters import oci
 from rag_engine.config import (
     DEFAULT_ANSWER_GENERATION_MAX_OUTPUT_TOKENS,
+    Settings,
     get_settings,
     settings_for_answer_generation,
 )
@@ -29,27 +31,28 @@ def _provider(capacity: int) -> SimpleNamespace:
 class _Client:
     """`responses.parse` が順に応答を返し、渡した出力の上限を記録する。"""
 
-    def __init__(self, responses):
+    def __init__(self, responses: list[SimpleNamespace]) -> None:
+        self.budgets: list[object]
         self.responses_left, self.budgets = list(responses), []
         self.responses = SimpleNamespace(parse=self._parse)
 
-    def with_options(self, **_options):
+    def with_options(self, **_options: object) -> "_Client":
         return self
 
-    def _parse(self, **kwargs):
+    def _parse(self, **kwargs: object) -> SimpleNamespace:
         self.budgets.append(kwargs["max_output_tokens"])
         return self.responses_left.pop(0)
 
 
-def _completed():
+def _completed() -> SimpleNamespace:
     return SimpleNamespace(status="completed", output_text=TextOutput(text="ok").model_dump_json(), usage=USAGE)
 
 
-def _incomplete():
+def _incomplete() -> SimpleNamespace:
     return SimpleNamespace(status="incomplete", incomplete_details=SimpleNamespace(reason="max_output_tokens"), usage=USAGE)
 
 
-def _settings(**env: str):
+def _settings(**env: str) -> Settings:
     return get_settings(environ=env, dotenv_path=None)
 
 
@@ -64,7 +67,7 @@ def _settings(**env: str):
     ],
     ids=["unset", "positive", "zero_disables", "negative_default", "non_integer_default"],
 )
-def test_env_value_is_read_with_default_for_unset_and_invalid(value, expected):
+def test_env_value_is_read_with_default_for_unset_and_invalid(value: str | None, expected: int) -> None:
     env = {} if value is None else {"RAG_ENGINE_ANSWER_GENERATION_MAX_OUTPUT_TOKENS": value}
     assert _settings(**env).answer_generation_max_output_tokens == expected
 
@@ -78,7 +81,7 @@ def test_stage_cap_lowers_only_the_online_budget() -> None:
 
 
 @pytest.mark.parametrize("cap", [0, 65536, 100000], ids=["disabled", "equal_to_online", "above_online"])
-def test_stage_cap_keeps_settings_when_disabled_or_not_smaller(cap):
+def test_stage_cap_keeps_settings_when_disabled_or_not_smaller(cap: int) -> None:
     base = replace(_settings(), online_max_output_tokens=65536, answer_generation_max_output_tokens=cap)
     assert settings_for_answer_generation(base) is base
 
@@ -92,7 +95,7 @@ def test_non_settings_are_passed_through() -> None:
     [(16384, 32768, 16384), (16384, 8192, 8192), (0, 32768, 32768)],
     ids=["stage_cap_wins", "model_capacity_wins", "disabled_uses_model_capacity"],
 )
-def test_effective_request_budget_is_the_minimum(monkeypatch, cap, capacity, expected):
+def test_effective_request_budget_is_the_minimum(monkeypatch: pytest.MonkeyPatch, cap: int, capacity: int, expected: int) -> None:
     client = _Client([_completed()])
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
     settings = settings_for_answer_generation(replace(_settings(), answer_generation_max_output_tokens=cap))
@@ -115,7 +118,7 @@ class _Stop(Exception):
 
 
 @pytest.mark.parametrize("with_images", [False, True], ids=["text", "images"])
-def test_run_round_passes_the_stage_cap_only_to_answer_generation(with_images):
+def test_run_round_passes_the_stage_cap_only_to_answer_generation(with_images: bool) -> None:
     text = "合成の資料の本文。\n手順 A を行います。"
     record = AnswerRecord(
         id="r0",
@@ -136,7 +139,7 @@ def test_run_round_passes_the_stage_cap_only_to_answer_generation(with_images):
     settings = replace(_settings(), online_max_output_tokens=65536, answer_generation_max_output_tokens=12000)
     seen: list = []
 
-    def parse(*args, **_options):
+    def parse(*args: object, **_options: object) -> Never:
         seen.append(next(value for value in args if hasattr(value, "online_max_output_tokens")))
         raise _Stop
 

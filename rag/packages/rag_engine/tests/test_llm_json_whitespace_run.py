@@ -4,15 +4,19 @@
 """
 
 import json
+import time
+from collections.abc import Iterator
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Self
 from unittest.mock import patch
 
 import pytest
+from pydantic import BaseModel
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.generation.full_answer_wire import full_answer_model
 from rag_engine.resources.deadline import Deadline, bind_deadline
@@ -26,7 +30,7 @@ STALLED_PREFIX = '{"answer_body": "合成の本文", "response_kind": "answered"
 CLOSED_EARLY = '{"answer_body": "合成の本文の「`"' + " \t" * 1116 + ',\n  "response_kind": "answered",\n  "confidence": "high"\n}'
 
 
-def _schema():
+def _schema() -> type[BaseModel]:
     return full_answer_model(SentUnitCatalog([]))
 
 
@@ -38,21 +42,24 @@ def _chunks(text: str, size: int) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size)]
 
 
+type _Events = list[tuple[float, SimpleNamespace]]
+
+
 class _CountingStream:
     """yield した event の数と、閉じたかを記録する。"""
 
-    def __init__(self, clock: _Clock, events) -> None:
+    def __init__(self, clock: _Clock, events: _Events) -> None:
         self.clock, self.events, self.started = clock, events, clock.now
         self.yielded = 0
         self.closed = False
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_exc):
+    def __exit__(self, *_exc: object) -> None:
         self.closed = True
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[SimpleNamespace]:
         for at, event in self.events:
             self.clock.now = self.started + at
             self.yielded += 1
@@ -60,22 +67,22 @@ class _CountingStream:
 
 
 class _StreamClient:
-    def __init__(self, clock: _Clock, scripts) -> None:
+    def __init__(self, clock: _Clock, scripts: list[_Events]) -> None:
         self.clock, self.scripts = clock, list(scripts)
         self.streams: list[_CountingStream] = []
         self.responses = SimpleNamespace(create=self._create)
 
-    def with_options(self, **_options):
+    def with_options(self, **_options: object) -> Self:
         return self
 
-    def _create(self, **kwargs):
+    def _create(self, **kwargs: object) -> _CountingStream:
         assert kwargs["stream"] is True
         stream = _CountingStream(self.clock, self.scripts.pop(0))
         self.streams.append(stream)
         return stream
 
 
-def _script(text: str, *, status: str = "completed", chunk: int = 64):
+def _script(text: str, *, status: str = "completed", chunk: int = 64) -> _Events:
     events = [(0.01, SimpleNamespace(type="response.created"))]
     parts = _chunks(text, chunk)
     events.extend((0.02 + i * 0.001, SimpleNamespace(type="response.output_text.delta", delta=part)) for i, part in enumerate(parts))
@@ -89,20 +96,21 @@ def _script(text: str, *, status: str = "completed", chunk: int = 64):
     return events
 
 
-def _settings(**changes):
+def _settings(*, llm_json_whitespace_run_limit: int = LIMIT) -> Settings:
     base = get_settings(environ={}, dotenv_path=None)
-    values = {"llm_stall_detection": True, "llm_request_timeout_seconds": 60, "llm_json_whitespace_run_limit": LIMIT, **changes}
-    return replace(base, **values)
+    return replace(
+        base, llm_stall_detection=True, llm_request_timeout_seconds=60, llm_json_whitespace_run_limit=llm_json_whitespace_run_limit
+    )
 
 
-def _call(client, settings, *, streamed: bool = True):
+def _call(client: _StreamClient | SimpleNamespace, settings: Settings, *, streamed: bool = True) -> tuple[BaseModel, dict[str, object]]:
     usage = LlmUsage()
     token = llm_usage.set(usage)
     clock = client.clock if hasattr(client, "clock") else _Clock()
     try:
         with (
-            patch.object(oci.time, "monotonic", clock),
-            patch.object(oci.time, "sleep", lambda _seconds: None),
+            patch.object(time, "monotonic", clock),
+            patch.object(time, "sleep", lambda _seconds: None),
             patch.object(oci, "_openai_client_for_provider", return_value=client),
             bind_deadline(Deadline(60)) if streamed else nullcontext(),
         ):
@@ -141,7 +149,7 @@ def test_escaped_backslash_before_quote_ends_the_string() -> None:
 
 
 def test_pretty_printed_json_is_not_cut() -> None:
-    nested: dict = {"leaf": "v"}
+    nested: dict[str, object] = {"leaf": "v"}
     for _ in range(40):
         nested = {"k": nested, "list": [1, 2, 3]}
     assert not oci._JsonWhitespaceRun(LIMIT).feed(json.dumps(nested, indent=4))
@@ -155,7 +163,7 @@ def test_stream_whitespace_loop_after_a_key_is_cut_early_and_resent() -> None:
     stalled = _script(STALLED_PREFIX + " \n" * 3709, status="incomplete")
     client = _StreamClient(clock, [stalled, _script(_valid_raw())])
     result, usage = _call(client, _settings())
-    assert result.answer_body == "合成の本文"
+    assert vars(result)["answer_body"] == "合成の本文"
     assert len(client.streams) == 2 and all(stream.closed for stream in client.streams)
     # 出力の上限（未完了の event）まで読まずに打ち切った。
     first = client.streams[0]
@@ -168,7 +176,7 @@ def test_stream_string_closed_early_then_whitespace_is_resent_instead_of_accepte
     assert json.loads(CLOSED_EARLY)["answer_body"] == "合成の本文の「`"  # JSON としては有効
     client = _StreamClient(clock, [_script(CLOSED_EARLY), _script(_valid_raw())])
     result, _usage = _call(client, _settings())
-    assert result.answer_body == "合成の本文"
+    assert vars(result)["answer_body"] == "合成の本文"
     assert len(client.streams) == 2
     assert client.streams[0].yielded < len(_script(CLOSED_EARLY)) - 1
 
@@ -179,7 +187,7 @@ def test_stream_long_whitespace_and_escaped_quotes_inside_the_body_are_kept(chun
     clock = _Clock()
     client = _StreamClient(clock, [_script(_valid_raw(body), chunk=chunk)])
     result, usage = _call(client, _settings())
-    assert result.answer_body == body
+    assert vars(result)["answer_body"] == body
     assert len(client.streams) == 1
     assert usage["calls"] == 1
 
@@ -210,8 +218,8 @@ def test_limit_comes_from_settings() -> None:
 
 
 @pytest.mark.parametrize("status", ["completed", "incomplete"])
-def test_nonstream_output_with_whitespace_run_is_resent_with_the_same_budget(status):
-    requests = []
+def test_nonstream_output_with_whitespace_run_is_resent_with_the_same_budget(status: str) -> None:
+    requests: list[dict[str, object]] = []
     bad = CLOSED_EARLY if status == "completed" else STALLED_PREFIX + " \n" * 3709
     responses = [
         SimpleNamespace(
@@ -223,7 +231,7 @@ def test_nonstream_output_with_whitespace_run_is_resent_with_the_same_budget(sta
         SimpleNamespace(status="completed", output_text=_valid_raw(), usage=USAGE),
     ]
 
-    def parse(**request):
+    def parse(**request: object) -> SimpleNamespace:
         requests.append(request)
         return responses.pop(0)
 
@@ -232,7 +240,7 @@ def test_nonstream_output_with_whitespace_run_is_resent_with_the_same_budget(sta
     settings = replace(get_settings(environ={}, dotenv_path=None), llm_json_whitespace_run_limit=LIMIT)
     with oci.bind_output_cap(100):
         result, usage = _call(client, settings, streamed=False)
-    assert result.answer_body == "合成の本文"
+    assert vars(result)["answer_body"] == "合成の本文"
     assert len(requests) == 2
     # 出力の上限を広げる送り直しではない。
     assert requests[0]["max_output_tokens"] == requests[1]["max_output_tokens"]

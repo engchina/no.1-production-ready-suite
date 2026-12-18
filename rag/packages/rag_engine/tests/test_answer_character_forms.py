@@ -8,6 +8,7 @@ import json
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import _grounded_spans
+from rag_engine.knowledge.prompt_files import neutralize_boundary_markers
 from rag_engine.retrieval.character_forms import (
     fold_model_view,
     fold_text,
@@ -96,7 +97,7 @@ def test_no_extra_metadata_without_character_changes() -> None:
     spans = _grounded_spans("内容は？", context(record(0, "本文Aを確認する。", "本文A")), (), None)
     block = grounded.evidence_block_text(spans)
     assert "原文の文字表記" not in block
-    assert block == grounded.neutralize_boundary_markers(fold_width(grounded.format_functions(spans)))
+    assert block == neutralize_boundary_markers(fold_width(grounded.format_functions(spans)))
 
 
 def test_answer_can_distinguish_original_full_and_half_width_characters() -> None:

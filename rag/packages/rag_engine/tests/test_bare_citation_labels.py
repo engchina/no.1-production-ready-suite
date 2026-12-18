@@ -34,7 +34,7 @@ def _render(units, body, *, kind="insufficient_evidence", question="合成の質
     [("E1.1E2.1", 2), ("E1.1 E2.1.", 2), ("[E1.1][E2.1]", 2), ("", 0)],
     ids=["bare", "bare-spaced-with-period", "bracketed", "none"],
 )
-def test_bare_labels_open_the_same_sources_as_bracketed_marks(suffix, lines):
+def test_bare_labels_open_the_same_sources_as_bracketed_marks(suffix: str, lines: int) -> None:
     units = two_sources_catalog()
     rendered = _render(units, BODY + suffix)
 
@@ -83,7 +83,7 @@ def test_code_in_the_question_is_not_read_as_a_label() -> None:
     ],
     ids=["hyphen-prefix", "letter-suffix", "digit-prefix", "unknown-unit", "unsent-block"],
 )
-def test_parts_of_codes_and_unsent_labels_stay_as_text(body):
+def test_parts_of_codes_and_unsent_labels_stay_as_text(body: str) -> None:
     units = two_sources_catalog()
     assert bracket_bare_labels(body, units, "合成の質問") == body
     # 今回の根拠に無い単位も、括弧が無ければ形式の不合格にしない。

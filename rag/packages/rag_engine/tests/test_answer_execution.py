@@ -9,7 +9,14 @@ from unittest.mock import patch
 
 import rag_engine.generation.answering as generation
 from rag_engine.config import get_settings
-from rag_engine.generation.answer_models import AnswerQuestionResult
+from rag_engine.generation.answer_models import (
+    QUESTION_DISPLAY_METADATA_SEPARATOR,
+    AnswerQuestionResult,
+    QuestionTextSearchInfo,
+    extract_original_question,
+)
+from rag_engine.generation.execution_record import _execution_lines, _execution_step, format_question_display
+from rag_engine.models.storage import AdbHybridSearchUnavailable
 from tests.grounded_stub import echo_model
 from tests.test_answer_generation import (
     _answer_context,
@@ -41,20 +48,21 @@ class AnswerExecutionTests(unittest.TestCase):
         options.update(kwargs)
         return generation.answer_question_result(question, "abcdef", ["docling"], self.settings, chunk_top_k=20, **options)
 
-    def assert_order(self, display, *sections):
+    def assert_order(self, display: str, *sections: str | re.Pattern[str]) -> None:
         """文字列または見出し pattern の出現順を確認する。"""
         offsets = []
         for section in sections:
             if isinstance(section, re.Pattern):
                 match = section.search(display)
                 self.assertIsNotNone(match, section.pattern)
+                assert match is not None
                 offsets.append(match.start())
             else:
                 offsets.append(display.index(section))
         self.assertEqual(offsets, sorted(offsets))
 
     def test_boundaries_pair_nested_steps_and_preserve_parent_details(self) -> None:
-        display = generation.format_question_display(
+        display = format_question_display(
             "質問",
             [
                 "回答生成フロー 開始",
@@ -82,10 +90,10 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertNotIn(" 終了", display)
         self.assertNotIn("@", display)
         self.assert_order(display, "フローの設定", "検索条件", "対象: 3 件", "回答に渡す根拠: 1 件")
-        self.assertEqual(generation.extract_original_question(display), "質問")
+        self.assertEqual(extract_original_question(display), "質問")
 
     def test_boundaries_keep_error_status_and_do_not_parse_detail_text(self) -> None:
-        display = generation.format_question_display(
+        display = format_question_display(
             "質問",
             [
                 "質問の言い換え・分解 開始",
@@ -98,12 +106,12 @@ class AnswerExecutionTests(unittest.TestCase):
         self.assertIn("検索文: 手続き 開始", display)  # 詳細文は工程として解釈しない
         self.assertNotIn("1.1 ", display)
         self.assertNotIn("合計:", display)  # 計測のない記録（server が組み立てる記録など）に合計は出さない
-        empty = generation.format_question_display("質問", ["確認 開始", "確認 終了", "検索 開始", "  結果: 1 件", "検索 終了"])
+        empty = format_question_display("質問", ["確認 開始", "確認 終了", "検索 開始", "  結果: 1 件", "検索 終了"])
         self.assertNotIn("確認", empty)  # 伝える内容のない工程は表示せず、番号も詰める
         self.assertIn("\n1. 検索\n", empty)
-        interrupted = generation.format_question_display("質問", ["検索 開始", "  結果: 1 件"])
+        interrupted = format_question_display("質問", ["検索 開始", "  結果: 1 件"])
         self.assertIn("状態: 中断", interrupted)
-        faq = generation.format_question_display(
+        faq = format_question_display(
             "質問",
             [
                 "Approved FAQ候補の確認 開始",
@@ -125,16 +133,16 @@ class AnswerExecutionTests(unittest.TestCase):
 
         deps = AnswerDependencies(search=None, check_ready=None, parse_text=lambda *a, **k: "ok", parse_images=None, rerank=None)
         lines = []
-        token = generation._execution_lines.set(lines)
+        token = _execution_lines.set(lines)
         try:
-            with bind_dependencies(deps), generation._execution_step("判定") as step:
+            with bind_dependencies(deps), _execution_step("判定") as step:
                 parse_text_response("system", "prompt")
                 parse_text_response("system", "prompt")
                 step.result("2 回呼んだ")
         finally:
-            generation._execution_lines.reset(token)
+            _execution_lines.reset(token)
         self.assertRegex(lines[-1], r"^判定 終了 @\d+\.\d+s/2$")
-        self.assertIn("\n1. 判定 ［LLM 2 回］\n", generation.format_question_display("質問", lines))
+        self.assertIn("\n1. 判定 ［LLM 2 回］\n", format_question_display("質問", lines))
         # 回答ごとに 0 から数える。前の回答の呼出は次の回答へ持ち越さない。
         self.assertGreaterEqual(llm_call_count.get(), 2)
         self.run_answer()
@@ -160,25 +168,25 @@ class AnswerExecutionTests(unittest.TestCase):
         token = _structured_steps.set(steps)
         lines_token = _execution_lines.set(lines)
         try:
-            with generation._execution_step("親", "親の目的") as parent:
+            with _execution_step("親", "親の目的") as parent:
                 parent.add("親の行")
                 parent.field("件数", 3)
                 parent.field("空の値", "")
-                with generation._execution_step("子") as child:
+                with _execution_step("子") as child:
                     child.result("子の結果", "子の続き")
                     child.impact("子の影響")
                 parent.result("親の結果")
-            with generation._execution_step("省く") as hidden:
+            with _execution_step("省く") as hidden:
                 hidden.field("理由", "対象なし")
                 hidden.hide()
-            with generation._execution_step("長い") as long:
+            with _execution_step("長い") as long:
                 long.add("x" * (STEP_DETAILS_LINE_MAX + 10))
                 long.field("長い値", "y" * (STEP_DETAILS_VALUE_MAX + 10))
                 for index in range(STEP_DETAILS_MAX_LINES + 5):
                     long.add(f"行 {index}")
                 for index in range(STEP_DETAILS_MAX_FIELDS + 5):
                     long.field(f"見出し {index}", index + 1)
-            with generation._execution_step("詳細なし"):
+            with _execution_step("詳細なし"):
                 pass
         finally:
             _execution_lines.reset(lines_token)
@@ -251,7 +259,7 @@ class AnswerExecutionTests(unittest.TestCase):
                 self.assertIn("文書検索", display)
 
     def test_keyword_display_includes_later_queries_and_more_than_ten_terms(self) -> None:
-        info = generation.QuestionTextSearchInfo(
+        info = QuestionTextSearchInfo(
             tokens=tuple(f"語{i}" for i in range(12)),
             tokenization_traces=({"tokens": ["追加語", "語0"], "truncated": True},),
         )
@@ -263,13 +271,13 @@ class AnswerExecutionTests(unittest.TestCase):
 
     def test_same_keyword_reference_keeps_stage_boundaries_and_changed_terms(self) -> None:
         lines = []
-        token = generation._execution_lines.set(lines)
+        token = _execution_lines.set(lines)
         try:
             for name, words in (("初回", ("最初の語",)), ("再確認", ("最初の語",)), ("補正後", ("新しい語",))):
-                with generation._execution_step(name) as step:
-                    generation._add_text_search_details(step, generation.QuestionTextSearchInfo(tokens=words))
+                with _execution_step(name) as step:
+                    generation._add_text_search_details(step, QuestionTextSearchInfo(tokens=words))
         finally:
-            generation._execution_lines.reset(token)
+            _execution_lines.reset(token)
         display = "\n".join(lines)
         self.assertEqual(display.count("最初の語"), 1)  # 同じ採用語は繰り返さない
         self.assertIn("新しい語", display)
@@ -373,7 +381,7 @@ class AnswerExecutionTests(unittest.TestCase):
         return search_steps, search_calls
 
     def test_retrieval_without_answer_reports_search_unavailable(self) -> None:
-        self.search.side_effect = generation.AdbHybridSearchUnavailable("search unavailable")
+        self.search.side_effect = AdbHybridSearchUnavailable("search unavailable")
         result = self.run_answer(generate_answer=False)
         self.assertIn("search unavailable", result.answer_text)
         self.assertEqual(result.evidence_items, ())
@@ -389,7 +397,7 @@ class AnswerExecutionTests(unittest.TestCase):
         self.parse.assert_not_called()
 
     def test_adb_preflight_failure_does_not_run_expansion(self) -> None:
-        with patch.object(generation, "check_adb_hybrid_search_ready", side_effect=generation.AdbHybridSearchUnavailable("not ready")):
+        with patch.object(generation, "check_adb_hybrid_search_ready", side_effect=AdbHybridSearchUnavailable("not ready")):
             result = self.run_answer()
         self.assertNotRegex(result.question_display, heading("検索の準備確認"))
         self.assert_order(result.question_display, heading("文書検索"), "状態: 中止")
@@ -400,25 +408,25 @@ class AnswerExecutionTests(unittest.TestCase):
 
     def test_rerank_failure_reports_fallback_without_reordering(self) -> None:
         lines = []
-        token = generation._execution_lines.set(lines)
+        token = _execution_lines.set(lines)
         try:
             with patch.object(generation, "rerank_text_with_scores", side_effect=RuntimeError("unavailable")):
                 result = generation.rerank_records("質問", self.context.records, _rerank_ready_settings(), enabled=True)
         finally:
-            generation._execution_lines.reset(token)
+            _execution_lines.reset(token)
         self.assertEqual(result, self.context.records)
         self.assertTrue(any(line.startswith("Rerank 終了（失敗・取得順を保持）") for line in lines), lines)
 
     def test_new_and_legacy_memos_are_removed_on_retry(self) -> None:
         for separator in (
-            generation.QUESTION_DISPLAY_METADATA_SEPARATOR,
+            QUESTION_DISPLAY_METADATA_SEPARATOR,
             "--- 回答生成メモ ---",
         ):
             with self.subTest(separator=separator):
                 result = self.run_answer(f"原質問\n\n{separator}\n以前の記録")
                 self.assertEqual(result.original_question, "原質問")
                 self.assertNotIn("以前の記録", result.question_display)
-                self.assertEqual(result.question_display.count(generation.QUESTION_DISPLAY_METADATA_SEPARATOR), 1)
+                self.assertEqual(result.question_display.count(QUESTION_DISPLAY_METADATA_SEPARATOR), 1)
 
     def test_concurrent_requests_keep_separate_records(self) -> None:
         barrier = Barrier(2)

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from rag_engine.adapters import oci
-from rag_engine.config import ENTERPRISE_AI_LLM_PROVIDER, get_settings
+from rag_engine.config import ENTERPRISE_AI_LLM_PROVIDER, Settings, get_settings
 
 # (Endpoint URL, 呼ぶ URL)
 ENDPOINT_CASES = [
@@ -24,7 +24,7 @@ ENDPOINT_CASES = [
 ENDPOINT_CASE_IDS = ["oci-openai-v1", "compatible-with-path", "compatible-without-path"]
 
 
-def _settings(endpoint: str):
+def _settings(endpoint: str) -> Settings:
     return get_settings(
         environ={
             "OCI_ENTERPRISE_AI_ENDPOINT": endpoint,
@@ -36,11 +36,11 @@ def _settings(endpoint: str):
 
 
 @pytest.mark.parametrize(("endpoint", "expected"), ENDPOINT_CASES, ids=ENDPOINT_CASE_IDS)
-def test_openai_client_calls_endpoint_as_is(endpoint, expected):
+def test_openai_client_calls_endpoint_as_is(endpoint: str, expected: str) -> None:
     settings = _settings(endpoint)
     provider = settings.llm_providers[ENTERPRISE_AI_LLM_PROVIDER]
     assert provider.base_url == endpoint
-    urls = []
+    urls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         urls.append(str(request.url))

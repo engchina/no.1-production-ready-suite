@@ -70,7 +70,7 @@ def paragraph(label: str, sentences: int = 12) -> str:
     return "".join(f"{label}の合成の本文その{index}です。" for index in range(sentences))
 
 
-def sectioned_parent():
+def sectioned_parent() -> tuple[dict[str, object], list[int]]:
     """章節ごとの子の範囲と章節の名前を持つ親本文。"""
     titles = ["概要の節", "詳細の節", "補足の節"]
     parts = [f"{title}\n" + "\n".join(paragraph(f"{title}{index}") for index in range(6)) for title in titles]
@@ -115,11 +115,11 @@ def test_section_boundary_moves_back_to_the_title_line_of_a_section_before_its_f
     assert text.index("詳細の節") in read_cuts(diagnostic, value)
 
 
-def with_current_sections(value, current):
+def with_current_sections(value: dict[str, object], current: dict[str, list[str]]) -> tuple[list[int], list[list[str]]]:
     """章節ナビゲーションの今の章節を注入して読む。組の境目と、対応を読んだ呼び出しの一覧を返す。"""
     asked = []
 
-    def lookup(chunk_ids):
+    def lookup(chunk_ids: Sequence[str]) -> dict[str, list[str]]:
         asked.append(list(chunk_ids))
         return current
 
@@ -131,7 +131,7 @@ def with_current_sections(value, current):
     return read_cuts(diagnostic, value) if diagnostic["batches"] else [], asked
 
 
-def four_children(ingested):
+def four_children(ingested: list[list[str]]) -> tuple[dict[str, object], list[int]]:
     """見出しの行の無い 4 つの子の親本文（``ingested`` は子ごとの取込の章節）。"""
     parts = ["\n".join(paragraph(f"部分{number}段落{index}") for index in range(5)) for number in range(4)]
     text = "\n".join(parts)
@@ -189,7 +189,7 @@ def test_first_section_after_the_part_before_any_section_is_a_boundary() -> None
     [{}, {"c0": [], "c1": [], "c2": []}],
     ids=["no-mapping", "only-the-document-root"],
 )
-def test_ingested_section_path_is_used_when_the_current_sections_are_unknown(current):
+def test_ingested_section_path_is_used_when_the_current_sections_are_unknown(current: dict[str, list[str]]) -> None:
     """対応が無い・読めない文書は、取込の章節のまま。"""
     value, starts = sectioned_parent()
     cuts, _asked = with_current_sections(value, current)
@@ -259,7 +259,7 @@ def test_repeated_table_header_is_not_a_citable_unit_and_coordinates_point_to_th
     text = long_table()
     value = make_span(text, start=500)
 
-    def findings(evidence):
+    def findings(evidence: list[dict[str, Any]]) -> list[dict[str, object]]:
         # 続きの組の最初の行だけを選ぶ（番号の付いた行は原文の行だけ）。
         first = evidence[0]
         if "continued_table_header" not in first:
@@ -328,7 +328,7 @@ def test_a_long_run_without_any_boundary_is_cut_by_characters() -> None:
     ],
     ids=["sections", "headings", "table", "no-boundary"],
 )
-def test_every_input_is_read_without_loss_or_duplication(build):
+def test_every_input_is_read_without_loss_or_duplication(build: Callable[[], dict[str, object]]) -> None:
     value = build()
     _batches, diagnostic, _selected = run(value)
     read_cuts(diagnostic, value)

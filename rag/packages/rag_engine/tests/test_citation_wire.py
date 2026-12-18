@@ -42,7 +42,7 @@ def test_wire_has_only_required_nullable_integer_locators() -> None:
 
 
 @pytest.mark.parametrize("value", ["1", "p.1", "対象を選択", True, 1.5])
-def test_wire_does_not_coerce_invalid_types(value):
+def test_wire_does_not_coerce_invalid_types(value: str | float | bool) -> None:
     raw = payload()
     raw["items"][0]["citations"][0]["line_start"] = value
     with pytest.raises(ValidationError):
@@ -50,7 +50,7 @@ def test_wire_does_not_coerce_invalid_types(value):
 
 
 @pytest.mark.parametrize("key", ["line_start", "line_end"])
-def test_missing_key_is_not_implicitly_null(key):
+def test_missing_key_is_not_implicitly_null(key: str) -> None:
     raw = payload()
     del raw["items"][0]["citations"][0][key]
     with pytest.raises(ValidationError):
@@ -58,7 +58,7 @@ def test_missing_key_is_not_implicitly_null(key):
 
 
 @pytest.mark.parametrize("key", ["lines", "quote"])
-def test_wire_does_not_allow_free_locator_or_quote(key):
+def test_wire_does_not_allow_free_locator_or_quote(key: str) -> None:
     raw = payload()
     raw["items"][0]["citations"][0][key] = "1"
     with pytest.raises(ValidationError):
@@ -104,7 +104,7 @@ def test_conversion_preserves_non_locator_fields_and_marks_private_range() -> No
 
 
 @pytest.mark.parametrize("lines", ["2-3", "対象を選択", "p.2", ""])
-def test_legacy_draft_is_not_rewritten(lines):
+def test_legacy_draft_is_not_rewritten(lines: str) -> None:
     draft = GroundedDraft(
         items=[GroundedItem(kind="operation", text="対象を選択します。", citations=[GroundedCitation(evidence_id="E1", lines=lines)])],
         summary="",
@@ -145,7 +145,9 @@ def test_legacy_draft_is_not_rewritten(lines):
         (3, 3, 1, True, "3", "citation_range_out_of_bounds", False),
     ],
 )
-def test_binding_keeps_each_failure_distinct_without_clamping(start, end, count, numbered, lines, reason, whole):
+def test_binding_keeps_each_failure_distinct_without_clamping(
+    start: int | None, end: int | None, count: int, numbered: bool, lines: str, reason: str | None, whole: bool
+) -> None:
     result = bind_wire_range(start, end, unit_count=count, numbered=numbered)
     assert (result.lines, result.reason_code, result.whole_text) == (lines, reason, whole)
 
@@ -185,7 +187,7 @@ def test_actual_sdk_request_serializes_the_integer_contract_and_parses_locally()
 
     requests = []
 
-    def reply(request):
+    def reply(request: httpx.Request) -> httpx.Response:
         requests.append(json.loads(request.content))
         return httpx.Response(
             200,
@@ -246,7 +248,7 @@ def _short_evidence(*, legacy: bool) -> list[dict]:
     return [dict(span) for span in spans] if legacy else spans
 
 
-def _single_citation_item(start, end):
+def _single_citation_item(start: int | None, end: int | None) -> GroundedItem:
     raw = payload([{"evidence_id": "E1", "line_start": start, "line_end": end}])
     return canonical_generation_draft(generation_draft_wire_model().model_validate(raw)).items[0]
 
@@ -263,7 +265,7 @@ def test_short_unnumbered_block_is_a_single_unit_without_numbers() -> None:
 
 @pytest.mark.parametrize("legacy", [True, False], ids=["unnumbered", "numbered-single-unit"])
 @pytest.mark.parametrize("start,end,lines", [(3, 3, "3"), (4, 4, "4"), (5, 5, "5"), (3, 5, "3-5")])
-def test_out_of_bounds_range_on_a_single_unit_block_is_not_clamped(legacy, start, end, lines):
+def test_out_of_bounds_range_on_a_single_unit_block_is_not_clamped(legacy: bool, start: int | None, end: int | None, lines: str) -> None:
     item = _single_citation_item(start, end)
     cited, error = grounded.cited_quote(item, _short_evidence(legacy=legacy))
     extraction = grounded._citation_extraction(cited)
@@ -297,7 +299,7 @@ def test_out_of_bounds_ranges_on_an_unnumbered_block_keep_other_citations_and_bo
 
 
 @pytest.mark.parametrize("start,end", [(1, 1), (None, None)], ids=["one", "null"])
-def test_unnumbered_single_unit_block_extracts_the_whole_text_for_one_and_null(start, end):
+def test_unnumbered_single_unit_block_extracts_the_whole_text_for_one_and_null(start: int | None, end: int | None) -> None:
     """番号なしの単位 1 つの根拠では、(1,1) も null も同じ全文の指定として照合する（#3778）。
 
     範囲の修復（citation_range_repair）も同じ判定を使う（tests/test_citation_range_repair.py）。

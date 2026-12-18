@@ -10,6 +10,7 @@ from rag_engine.generation.full_answer_wire import (
     full_answer_model,
     render_full_answer,
 )
+from rag_engine.models.llm import GroundedDraft
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY
 
 # 再試行の後の最後の試行の検証（引用の印の欠落では不合格にしない。#5391）。
@@ -33,7 +34,7 @@ def catalog() -> tuple[SentUnitCatalog, str]:
 
 @pytest.mark.parametrize("kind", ["answered", "insufficient_evidence", "conditional", "needs_clarification", "needs_environment_data"])
 @pytest.mark.parametrize("cited", [False, True])
-def test_preserves_complete_body_regardless_of_type_or_citation_count(kind, cited):
+def test_preserves_complete_body_regardless_of_type_or_citation_count(kind: str, cited: bool) -> None:
     """最後の試行の本文は、種別と引用の数で書き換えない。資料で答えた種別の印の無い本文は、それより前の試行では不合格（#5391）。"""
     units, unit = catalog()
     body = "入力電圧は12 Vです。" + (f"[{unit}]" if cited else "")
@@ -173,7 +174,7 @@ def test_literal_source_line_does_not_shift_the_bound_citation_ordinal() -> None
     assert rendered.text.count(grounded.answer_labels().citation_prefix) == 2
 
 
-def records_catalog():
+def records_catalog() -> SentUnitCatalog:
     """合成の CSV の根拠: 複数の記録を持つ根拠 1 つと、記録 1 つずつの根拠。記録には資料の番号（R01 など）がある。"""
     records = [f"資料ID: R{number:02d} / 本文: 合成の記録{number}の説明です。" for number in range(1, 41)]
     spans = [
@@ -183,6 +184,7 @@ def records_catalog():
     snapshots = []
     for position, span in enumerate(spans):
         text = span["text"]
+        assert isinstance(text, str)
         lines = text.split("\n")
         offsets, cursor = [], 0
         for line in lines:
@@ -286,7 +288,7 @@ def test_consecutive_unit_labels_are_one_reference_and_reused_labels_are_not_dup
     ],
     ids=["plain", "ascii-space", "ideographic-space", "zwsp", "bom-and-word-joiner", "full-width-block", "lenticular-mixed"],
 )
-def test_marks_with_spaces_or_format_characters_inside_brackets_bind_the_same_units(marks):
+def test_marks_with_spaces_or_format_characters_inside_brackets_bind_the_same_units(marks: str) -> None:
     """括弧の内側の空白（半角・全角）と書式文字（ZWSP・BOM など）は形式として読み、同じ単位に結ぶ（#5186）。"""
     units = records_catalog()
     body = "1. 合成の手順の一つ目です。\n2. 合成の手順の二つ目です。" + marks
@@ -342,7 +344,7 @@ def two_sources_catalog() -> SentUnitCatalog:
     return SentUnitCatalog(snapshots)
 
 
-def _render(units, body):
+def _render(units: SentUnitCatalog, body: str) -> tuple[GroundedDraft, grounded.RenderedAnswer]:
     wire = full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})
     draft = canonical_full_answer(wire, units)
     checked, dropped = grounded.verify("合成の質問", draft, [snapshot.span() for snapshot in units.snapshots])
@@ -363,7 +365,7 @@ def _render(units, body):
     ],
     ids=["single", "consecutive", "comma", "spaced", "ascii-parens", "full-width-and-zwsp", "ideographic-space-and-word-joiner"],
 )
-def test_parentheses_holding_only_marks_are_removed_with_the_marks(marks):
+def test_parentheses_holding_only_marks_are_removed_with_the_marks(marks: str) -> None:
     """丸括弧の中が印と空白・区切りの記号・書式文字だけなら、括弧ごと外して空の括弧を残さない（#5231）。"""
     units = two_sources_catalog()
     draft, rendered = _render(units, f"合成の値は二つです{marks}。")
@@ -388,7 +390,7 @@ def test_parentheses_holding_only_marks_are_removed_with_the_marks(marks):
     ],
     ids=["connector", "consecutive-units-of-one-source", "full-width-and-zwsp"],
 )
-def test_marks_inside_parentheses_with_other_text_become_the_source_names(body, displayed):
+def test_marks_inside_parentheses_with_other_text_become_the_source_names(body: str, displayed: str) -> None:
     """丸括弧の中に印のほかの字があれば、印を出典の名前（出典の行と同じ書き方）に置き換え、括弧と字を保つ（#5231）。"""
     units = two_sources_catalog()
     draft, rendered = _render(units, body)
@@ -461,12 +463,12 @@ def test_response_kind_is_defined_once_in_the_schema_and_declared_after_the_body
 
 
 @pytest.mark.parametrize("retry", ["damaged", "recovered", "whole", "foreign", "schema", "timeout"])
-def test_generation_repairs_only_second_paragraph(retry):
+def test_generation_repairs_only_second_paragraph(retry: str) -> None:
     from tests.test_answer_flow_single_generation import ROW, _run_traced, context, record
 
-    attempts = []
+    attempts: list[str] = []
 
-    def payload(units):
+    def payload(units: dict[str, str]) -> dict[str, str]:
         mark = f"[{units[ROW]}]"
         good = "確定した一段目。" + mark
         bad = "合成�二段目。" + mark

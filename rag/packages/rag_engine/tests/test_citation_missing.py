@@ -86,7 +86,7 @@ def test_a_citation_still_missing_after_the_retry_keeps_the_body() -> None:
 
 
 @pytest.mark.parametrize("kind", ["insufficient_evidence", "needs_clarification", "needs_environment_data", "needs_human"])
-def test_kinds_that_do_not_answer_from_the_sources_are_not_retried(kind):
+def test_kinds_that_do_not_answer_from_the_sources_are_not_retried(kind: str) -> None:
     response, calls, _prompts = _run_traced(QUESTION, _context(), _reply(kind))
     assert calls == ["FullAnswerWire"]
     assert "citation_missing" not in response.generation_trace
@@ -109,7 +109,7 @@ def test_an_unknown_unit_label_keeps_the_existing_failure_and_resend() -> None:
 
 
 @pytest.mark.parametrize("mark", ["[ {unit} ]", "［{unit}］", "[​{unit}]"], ids=["space", "full-width", "zero-width-space"])
-def test_padded_marks_count_as_citations(mark):
+def test_padded_marks_count_as_citations(mark: str) -> None:
     response, calls, _prompts = _run_traced(QUESTION, _context(), _reply(mark=mark, cited_from=0))
     assert calls == ["FullAnswerWire"]
     assert len(response.generation_trace["citation_lines"]) == 1
@@ -123,7 +123,7 @@ def test_no_citation_is_required_when_no_evidence_was_sent() -> None:
 
 
 @pytest.mark.parametrize("cited_from", [1, None], ids=["recovered", "still-missing"])
-def test_batched_reading_checks_only_the_final_generation(cited_from):
+def test_batched_reading_checks_only_the_final_generation(cited_from: int | None) -> None:
     """分割読取の組ごとの読取は対象外。最終生成だけを確かめ、読取は再試行しない。"""
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
     from rag_engine.generation import answering

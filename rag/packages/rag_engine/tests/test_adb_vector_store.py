@@ -41,7 +41,9 @@ from rag_engine.chunking import (
 from rag_engine.config import DEFAULT_TIMEZONE, get_settings
 from rag_engine.knowledge.classification import business_today, classification_filter_from_values
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter as InquiryMetadataFilter
-from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizerConfig
+from rag_engine.retrieval.scope import AdbSearchReadiness
+from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
+from rag_engine.retrieval.text_search_tokenizer import DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS, TextSearchTokenizerConfig
 
 FILE_DATA_PROFILE = "auxiliary"
 
@@ -177,12 +179,12 @@ class AdbVectorStoreTests(unittest.TestCase):
             self.assertEqual(
                 observed,
                 [
-                    ("start", "stage", adb_vector_store.CHUNK_POOL_LOAD_STAGE),
-                    ("end", "stage", adb_vector_store.CHUNK_POOL_LOAD_STAGE),
-                    ("start", "stage", adb_vector_store.VECTOR_SEARCH_STAGE),
-                    ("end", "stage", adb_vector_store.VECTOR_SEARCH_STAGE),
-                    ("start", "stage", adb_vector_store.TEXT_SEARCH_STAGE),
-                    ("end", "stage", adb_vector_store.TEXT_SEARCH_STAGE),
+                    ("start", "stage", CHUNK_POOL_LOAD_STAGE),
+                    ("end", "stage", CHUNK_POOL_LOAD_STAGE),
+                    ("start", "stage", VECTOR_SEARCH_STAGE),
+                    ("end", "stage", VECTOR_SEARCH_STAGE),
+                    ("start", "stage", TEXT_SEARCH_STAGE),
+                    ("end", "stage", TEXT_SEARCH_STAGE),
                     ("start", "stage", "検索結果の統合（RRF）"),
                     ("end", "stage", "検索結果の統合（RRF）"),
                 ],
@@ -195,9 +197,9 @@ class AdbVectorStoreTests(unittest.TestCase):
             self.assertEqual(
                 [entry[2] for entry in observed if entry[0] == "start"],
                 [
-                    adb_vector_store.CHUNK_POOL_LOAD_STAGE,
-                    adb_vector_store.VECTOR_SEARCH_STAGE,
-                    adb_vector_store.TEXT_SEARCH_STAGE,
+                    CHUNK_POOL_LOAD_STAGE,
+                    VECTOR_SEARCH_STAGE,
+                    TEXT_SEARCH_STAGE,
                     "検索結果の統合（RRF）",
                 ],
             )
@@ -266,7 +268,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         )
         self.assertNotIn("*", re.sub(r"\}\*[0-9.]+", "}", query))  # 重み以外に * が残らない
         self.assertNotIn("\x00", query)
-        self.assertLessEqual(len(query), adb_vector_store.DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS)
+        self.assertLessEqual(len(query), DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS)
 
     def test_oracle_text_query_prioritizes_matched_domain_keywords(self) -> None:
         query = oracle_text_query(
@@ -2151,7 +2153,7 @@ class LegacySchemaDocumentCountTests(unittest.TestCase):
             patch("rag_engine.adapters.oracle.store._legacy_schema_document_count", return_value=2),
         ):
             readiness = adb_vector_store.check_adb_hybrid_search_ready(settings=settings, retrieval_scope=RETRIEVAL_SCOPE_KNOWLEDGE_BASE)
-        self.assertEqual(readiness, adb_vector_store.AdbSearchReadiness(legacy_document_count=2))
+        self.assertEqual(readiness, AdbSearchReadiness(legacy_document_count=2))
 
 
 def test_weighted_rrf_keeps_failed_vector_distinct_from_empty_and_uses_text_budget() -> None:

@@ -24,13 +24,9 @@ from rag_engine.resources.deadline import (
 PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="")
 
 
-def _settings(**overrides: int) -> Settings:
+def _settings(*, llm_request_timeout_seconds: int = 600) -> Settings:
     base = get_settings(environ={}, dotenv_path=None)
-    values = {
-        "llm_request_timeout_seconds": 600,
-    }
-    values.update(overrides)
-    return replace(base, **values)
+    return replace(base, llm_request_timeout_seconds=llm_request_timeout_seconds)
 
 
 class _Responses:
@@ -55,7 +51,7 @@ class _FakeClient:
         self.options = options or {}
         self.responses = _Responses(self)
 
-    def with_options(self, **options):
+    def with_options(self, **options: float) -> "_FakeClient":
         clone = _FakeClient(calls=self.calls, options=options)
         clone.errors = self.errors
         return clone
@@ -74,7 +70,9 @@ class DeadlineTests(unittest.TestCase):
     def test_deadline_remaining_and_cancel_propagate_to_child(self) -> None:
         parent = Deadline(100.0)
         child = Deadline(None, parent=parent)
-        self.assertLessEqual(child.remaining(), 100.0)
+        remaining = child.remaining()
+        assert remaining is not None
+        self.assertLessEqual(remaining, 100.0)
         self.assertFalse(child.expired)
         parent.cancel()
         self.assertEqual(child.remaining(), 0.0)
@@ -94,6 +92,7 @@ class DeadlineTests(unittest.TestCase):
         thread.start()
         thread.join()
         self.assertIsNotNone(seen[0])
+        assert seen[0] is not None
         self.assertLessEqual(seen[0], 50.0)
 
 

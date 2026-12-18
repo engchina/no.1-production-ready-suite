@@ -6,8 +6,10 @@
 
 import json
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Never, Self
 
 import pytest
 from pr_backend_core.generation_input import complete_input_measurement
@@ -30,15 +32,15 @@ def _provider(**values):
 
 
 class _Client:
-    def __init__(self):
+    def __init__(self) -> None:
         self.budgets: list[int] = []
         self.responses = SimpleNamespace(parse=self._parse)
 
-    def with_options(self, **_options):
+    def with_options(self, **_options: object) -> Self:
         return self
 
-    def _parse(self, **kwargs):
-        self.budgets.append(kwargs["max_output_tokens"])
+    def _parse(self, *, max_output_tokens: int, **kwargs: object) -> SimpleNamespace:
+        self.budgets.append(max_output_tokens)
         return SimpleNamespace(
             status="completed",
             output_text=TextOutput(text="ok").model_dump_json(),
@@ -190,22 +192,25 @@ def test_evidence_selection_reserves_attached_images() -> None:
     providers = {key: replace(value, image_input_tokens=50_000, max_output_tokens=100) for key, value in base.llm_providers.items()}
     config = replace(base, llm_providers=providers, answer_max_input_tokens=100_000)
 
-    def unused(*_args, **_kwargs):
+    def unused(*_args: object, **_kwargs: object) -> Never:
         pytest.fail("固定の入力が入らないときは読まない")
 
-    arguments = {
-        "question": "合成の質問",
-        "render": lambda _values: "合成の本文",
-        "evidence_text": lambda _values: "",
-        "tag": list,
-        "system": "指示",
-        "schema_for": lambda _values: {"type": "object"},
-        "read": unused,
-        "unusable_output": lambda _exc: False,
-    }
-    _spans, _prompt, diagnostic = select_evidence([], config, **arguments, image_count=1)
+    select = partial(
+        select_evidence,
+        [],
+        config,
+        question="合成の質問",
+        render=lambda _values: "合成の本文",
+        evidence_text=lambda _values: "",
+        tag=list,
+        system="指示",
+        schema_for=lambda _values: {"type": "object"},
+        read=unused,
+        unusable_output=lambda _exc: False,
+    )
+    _spans, _prompt, diagnostic = select(image_count=1)
     assert diagnostic["estimated_image_tokens"] == 50_000
     with pytest.raises(GenerationInputBudgetExceeded) as raised:
-        select_evidence([], config, **arguments, image_count=2)
+        select(image_count=2)
     assert raised.value.diagnostic["reason"] == "fixed_input_exceeds_limit"
     assert raised.value.diagnostic["image_count"] == 2

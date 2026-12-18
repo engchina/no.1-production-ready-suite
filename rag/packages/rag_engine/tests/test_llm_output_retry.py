@@ -4,24 +4,29 @@
 試行ごとのusageと未完了の理由を記録する。
 """
 
+import time
 import unittest
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import replace
+from logging import LogRecord
 from types import SimpleNamespace
+from typing import Self
 from unittest import mock
 
 import pytest
 
 from rag_engine.adapters import oci
-from rag_engine.config import get_settings
+from rag_engine.config import LlmProviderSettings, get_settings
 from rag_engine.generation import execution_record
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import Deadline, DeadlineExceeded, bind_deadline
 from rag_engine.resources.llm_usage import LlmUsage, bind_llm_usage, llm_usage, record_llm_usage, response_usage, usage_delta, usage_line
 
-PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="", max_output_tokens=65536)
-MEDIUM_PROVIDER = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="medium", max_output_tokens=65536)
+PROVIDER = LlmProviderSettings(
+    provider_id="stub", region="", project_id="", api_key="", model="stub-model", label="stub", reasoning_effort="", max_output_tokens=65536
+)
+MEDIUM_PROVIDER = replace(PROVIDER, reasoning_effort="medium")
 USAGE = SimpleNamespace(input_tokens=100, output_tokens=50, input_tokens_details=None, output_tokens_details=None)
 
 
@@ -59,12 +64,12 @@ class _Client:
         self.responses_left, self.budgets, self.efforts = list(responses), [], []
         self.responses = SimpleNamespace(parse=self._parse)
 
-    def with_options(self, **_options):
+    def with_options(self, **_options: object) -> Self:
         return self
 
-    def _parse(self, **kwargs):
-        self.budgets.append(kwargs["max_output_tokens"])
-        self.efforts.append((kwargs.get("reasoning") or {}).get("effort", ""))
+    def _parse(self, *, max_output_tokens: int, reasoning: dict[str, str] | None = None, **kwargs: object) -> SimpleNamespace:
+        self.budgets.append(max_output_tokens)
+        self.efforts.append((reasoning or {}).get("effort", ""))
         response = self.responses_left.pop(0)
         if isinstance(response, Exception):
             raise response
@@ -81,13 +86,15 @@ def _completed() -> SimpleNamespace:
 
 class OutputRetryRecordTest(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch.object(oci.time, "sleep")
+        patcher = mock.patch.object(time, "sleep")
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def call(self, client, provider=PROVIDER, *, retries=1):
+    def call(
+        self, client: _Client, provider: LlmProviderSettings = PROVIDER, *, retries: int = 1
+    ) -> tuple[dict[str, object], list[LogRecord]]:
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000, llm_max_retries=retries)
-        steps: list = []
+        steps: list[dict[str, object]] = []
         step_token = execution_record._structured_steps.set(steps)
         usage_token = llm_usage.set(LlmUsage())
         try:
@@ -101,7 +108,9 @@ class OutputRetryRecordTest(unittest.TestCase):
         finally:
             llm_usage.reset(usage_token)
             execution_record._structured_steps.reset(step_token)
-        return steps[0]["llm_usage"], logs.records
+        usage = steps[0]["llm_usage"]
+        assert isinstance(usage, dict)
+        return usage, logs.records
 
     def test_output_limit_is_recorded_without_another_request(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
@@ -113,7 +122,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertEqual(usage["incomplete_reasons"], {"max_output_tokens": 1})
         self.assertIn("未完了の応答 1 回", usage_line(usage))
         warned = [r for r in records if getattr(r, "event", "") == "llm_incomplete_response"]
-        self.assertEqual([(r.llm_max_output_tokens, r.llm_next_action) for r in warned], [(65536, "fail")])
+        self.assertEqual([(vars(r)["llm_max_output_tokens"], vars(r)["llm_next_action"]) for r in warned], [(65536, "fail")])
 
     def test_output_limit_logs_the_shape_of_the_output_without_its_text(self) -> None:
         """#5368: 未完了の出力の形の要約をログに残し、本文はログに出さない。"""
@@ -123,7 +132,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         _usage, records = self.call(_Client([response]))
         warned = [r for r in records if getattr(r, "event", "") == "llm_incomplete_response"]
         self.assertEqual(len(warned), 1)
-        shape = warned[0].llm_output_shape
+        shape = vars(warned[0])["llm_output_shape"]
         self.assertEqual(shape["output_chars"], 9 + len(marker) * 300)
         self.assertEqual((shape["tail_repeat_unit_chars"], shape["tail_repeat_count"]), (len(marker), 2000 // len(marker)))
         self.assertTrue(shape["json_in_string"])
@@ -138,7 +147,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         usage, records = self.call(_Client([responded]))
         self.assertEqual(usage["response_models"], {"other-model": 1})
         logged = next(r for r in records if getattr(r, "event", "") == "llm_call_usage")
-        self.assertEqual((logged.llm_model, logged.llm_response_model), ("stub-model", "other-model"))
+        self.assertEqual((vars(logged)["llm_model"], vars(logged)["llm_response_model"]), ("stub-model", "other-model"))
 
     def test_missing_response_model_is_not_filled_with_the_requested_model(self) -> None:
         """応答に model が無い呼び出しは空文字で数え、要求したモデルで補わない（#5699）。"""
@@ -184,8 +193,8 @@ class OutputRetryRecordTest(unittest.TestCase):
         self.assertNotIn("合成の説明", str(raised.exception))
         rejected = [record for record in logs.records if getattr(record, "event", "") == "llm_output_rejected"]
         self.assertEqual(len(rejected), 1 + oci.LLM_CALL_MAX_RETRIES)
-        self.assertEqual(rejected[0].llm_rejected_paths, ["text"])
-        self.assertEqual(rejected[0].llm_rejected_reason, "replacement_character")
+        self.assertEqual(vars(rejected[0])["llm_rejected_paths"], ["text"])
+        self.assertEqual(vars(rejected[0])["llm_rejected_reason"], "replacement_character")
         self.assertNotIn("合成の説明", rejected[0].getMessage())
 
     def test_replacement_char_paths_point_into_nested_lists(self) -> None:
@@ -212,7 +221,7 @@ class OutputRetryRecordTest(unittest.TestCase):
 
     def test_model_capacity_is_used_without_rounding_to_a_tier(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
-        provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="", max_output_tokens=1500)
+        provider = replace(PROVIDER, reasoning_effort="", max_output_tokens=1500)
         settings = get_settings(environ={}, dotenv_path=None)
         with mock.patch.object(oci, "_openai_client_for_provider", return_value=client), self.assertRaises(oci.IncompleteResponse):
             oci._openai_parsed([], settings, TextOutput, provider)
@@ -224,7 +233,7 @@ class OutputRetryRecordTest(unittest.TestCase):
         失敗の文には、理由・送った上限・使った出力（うち推論）の token を出す。
         """
         client = _Client([_incomplete("max_output_tokens"), _completed()])
-        provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="", max_output_tokens=1000)
+        provider = replace(PROVIDER, reasoning_effort="", max_output_tokens=1000)
         settings = get_settings(environ={}, dotenv_path=None)
         self.assertEqual(settings.answer_max_tokens, 32768)
         usage_token = llm_usage.set(LlmUsage())
@@ -235,7 +244,9 @@ class OutputRetryRecordTest(unittest.TestCase):
                 self.assertRaises(oci.IncompleteResponse) as raised,
             ):
                 oci._openai_parsed([], settings, TextOutput, provider)
-            usage = llm_usage.get().snapshot()
+            current = llm_usage.get()
+            assert current is not None
+            usage = current.snapshot()
         finally:
             llm_usage.reset(usage_token)
         self.assertEqual(client.budgets, [1000])
@@ -258,7 +269,7 @@ class OutputRetryRecordTest(unittest.TestCase):
     def test_reasoning_effort_is_kept_when_capacity_is_insufficient(self) -> None:
         """容量不足では推論量を変えた追加要求を送らない。"""
         client = _Client([_incomplete("max_output_tokens"), _completed()])
-        provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="high", max_output_tokens=1000)
+        provider = replace(PROVIDER, reasoning_effort="high", max_output_tokens=1000)
         self.call(client, provider=provider)
         self.assertEqual(client.budgets, [1000])
         self.assertEqual(client.efforts, ["high"])
@@ -287,7 +298,9 @@ class OutputRetryRecordTest(unittest.TestCase):
     def test_low_reasoning_effort_is_not_lowered_further(self) -> None:
         """low は下げない（none は「送らない」で endpoint の既定になり、推論が増えることがある）。"""
         client = _Client([_incomplete("max_output_tokens"), _incomplete("max_output_tokens"), _completed()])
-        provider = SimpleNamespace(model="stub-model", label="stub", reasoning_effort="low")
+        provider = LlmProviderSettings(
+            provider_id="stub", region="", project_id="", api_key="", model="stub-model", label="stub", reasoning_effort="low"
+        )
         settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
         with (
             mock.patch.object(oci, "_openai_client_for_provider", return_value=client),
@@ -367,7 +380,7 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
         self.assertGreater(budget, 490)
         # 別のモデルの速さは使わない。
         with bind_deadline(Deadline(10.0)):
-            self.assertEqual(oci.deadline_output_budget(24576, SimpleNamespace(model="other")), (24576, False))
+            self.assertEqual(oci.deadline_output_budget(24576, replace(PROVIDER, model="other")), (24576, False))
 
     def test_capped_incomplete_response_cuts_the_deadline_without_retry(self) -> None:
         oci._note_output_rate(PROVIDER, 4000, 100.0)
@@ -384,7 +397,9 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
                 self.assertRaises(DeadlineExceeded),
             ):
                 oci._openai_parsed([], settings, TextOutput, PROVIDER)
-            usage = llm_usage.get().snapshot()
+            current = llm_usage.get()
+            assert current is not None
+            usage = current.snapshot()
         finally:
             llm_usage.reset(usage_token)
         # 残りの時間で出せる分で抑え、届いたら送り直さない。子の期限を切り、外側は残す（確かめ終わった分で確定する）。
@@ -394,7 +409,7 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
         self.assertFalse(outer.expired)
         self.assertEqual(usage["incomplete_reasons"], {"max_output_tokens": 1})
         self.assertNotIn("output_retries", usage)
-        self.assertTrue(logs.records[0].llm_deadline_capped)
+        self.assertTrue(vars(logs.records[0])["llm_deadline_capped"])
 
     def test_uncapped_incomplete_response_stops_once(self) -> None:
         client = _Client([_incomplete("max_output_tokens"), _completed()])
@@ -419,14 +434,19 @@ class DeadlineOutputBudgetTest(unittest.TestCase):
                 self.assertRaises(TimeoutError),
             ):
                 oci._openai_parsed([], settings, TextOutput, PROVIDER)
-            usage = llm_usage.get().snapshot()
+            current = llm_usage.get()
+            assert current is not None
+            usage = current.snapshot()
         finally:
             llm_usage.reset(usage_token)
         self.assertEqual((usage["calls"], usage["output_tokens"], usage["incomplete_reasons"]), (1, 0, {"TimeoutError": 1}))
         self.assertEqual(usage["unreported_input_calls"], 1)
         logged = logs.records[0]
-        self.assertIsNone(logged.input_tokens)
-        self.assertEqual((logged.llm_status, logged.llm_incomplete_reason, logged.llm_max_output_tokens), ("failed", "TimeoutError", 65536))
+        self.assertIsNone(vars(logged)["input_tokens"])
+        self.assertEqual(
+            (vars(logged)["llm_status"], vars(logged)["llm_incomplete_reason"], vars(logged)["llm_max_output_tokens"]),
+            ("failed", "TimeoutError", 65536),
+        )
         self.assertFalse(hasattr(logged, "llm_deadline_capped"))
 
 
@@ -434,7 +454,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def _http_response(status: str, text: str, reason: str | None = None) -> dict:
+def _http_response(status: str, text: str, reason: str | None = None) -> dict[str, object]:
     """Responses API の合成の HTTP 応答。"""
     return {
         "id": "r",
@@ -465,14 +485,14 @@ def _http_response(status: str, text: str, reason: str | None = None) -> dict:
     }
 
 
-def _real_sdk_client(monkeypatch, responses: list[dict]) -> list[dict]:
+def _real_sdk_client(monkeypatch: pytest.MonkeyPatch, responses: list[dict[str, object]]) -> list[dict[str, object]]:
     """実の OpenAI SDK に合成の HTTP 応答を返す（スタブの parse では SDK の本文の検証を確かめられない）。"""
     import json
 
     import httpx
     from openai import OpenAI
 
-    bodies: list[dict] = []
+    bodies: list[dict[str, object]] = []
     values = iter(responses)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -493,7 +513,9 @@ def test_a_truncated_response_from_the_real_sdk_stops_without_validation_repair(
         oci._parse_text_with_retry("system", "prompt", settings, TextOutput, PROVIDER)
     assert raised.value.reason == "max_output_tokens"
     assert [body["max_output_tokens"] for body in bodies] == [65536]
-    assert bodies[0]["text"]["format"]["type"] == "json_schema"
+    text = bodies[0]["text"]
+    assert isinstance(text, dict)
+    assert text["format"]["type"] == "json_schema"
 
 
 def test_invalid_json_in_a_completed_response_stays_a_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -506,7 +528,7 @@ def test_invalid_json_in_a_completed_response_stays_a_validation_error(monkeypat
             [],
             replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000),
             TextOutput,
-            SimpleNamespace(**{**vars(PROVIDER), "max_output_tokens": 65536}),
+            replace(PROVIDER, max_output_tokens=65536),
         )
     assert oci.is_invalid_structured_output(raised.value)
 
@@ -516,8 +538,8 @@ def test_streamed_output_stops_once_and_keeps_reasoning(monkeypatch: pytest.Monk
     from tests.test_llm_stall_resend import _Clock, _script
 
     clock = _Clock()
-    monkeypatch.setattr(oci.time, "monotonic", clock)
-    monkeypatch.setattr(oci.time, "sleep", lambda _: None)
+    monkeypatch.setattr(time, "monotonic", clock)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
     incomplete = SimpleNamespace(type="response.incomplete", response=_incomplete("max_output_tokens"))
     client = StreamClient(
         clock,
@@ -550,18 +572,20 @@ def test_picture_ingestion_retains_its_existing_budget_and_retry_owner(monkeypat
     client = _Client([_incomplete("max_output_tokens")] * 2)
     settings = replace(get_settings(environ={}, dotenv_path=None), answer_max_tokens=1000)
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
-    monkeypatch.setattr(oci.time, "sleep", lambda _: None)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
     with pytest.raises(oci.IncompleteResponse):
         oci._openai_parsed([], settings, PictureDescriptionOutput, MEDIUM_PROVIDER)
     assert client.budgets == [1000, 2000]
 
 
 @pytest.mark.parametrize("configured, capacity, expected", [(1234, 65536, 1234), (65536, 2345, 2345), (65536, 100000, 65536)])
-def test_configured_online_request_respects_registered_capacity(monkeypatch, configured, capacity, expected):
+def test_configured_online_request_respects_registered_capacity(
+    monkeypatch: pytest.MonkeyPatch, configured: int, capacity: int, expected: int
+) -> None:
     client = _Client([_completed()])
     monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)
     settings = replace(get_settings(environ={}, dotenv_path=None), online_max_output_tokens=configured)
-    provider = SimpleNamespace(**{**vars(PROVIDER), "max_output_tokens": capacity})
+    provider = replace(PROVIDER, max_output_tokens=capacity)
     assert oci._openai_parsed([], settings, TextOutput, provider).text == "ok"
     assert client.budgets == [expected]
 
@@ -595,7 +619,9 @@ def test_online_output_uses_context_room_and_never_sends_when_exhausted(monkeypa
     try:
         with pytest.raises(GenerationInputBudgetExceeded):
             oci._parse_text_with_retry("system", "合成の本文" * 100, replace(settings, answer_max_input_tokens=1), TextOutput, PROVIDER)
-        assert llm_usage.get().snapshot().get("calls", 0) == 0
+        current = llm_usage.get()
+        assert current is not None
+        assert current.snapshot().get("calls", 0) == 0
     finally:
         llm_usage.reset(token)
     assert client.budgets == [available_output]

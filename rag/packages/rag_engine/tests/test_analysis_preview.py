@@ -24,7 +24,9 @@ class PreviewPdfTests(unittest.TestCase):
             pdf_path.write_bytes(b"%PDF-preview")
             settings = replace(get_settings(), output_dir=temp_path / "runs", render_dpi=200)
 
-            def fake_prepare(source_path, page_numbers, output_dir, dpi):
+            def fake_prepare(
+                source_path: Path | str, page_numbers: list[int], output_dir: Path | str, dpi: int
+            ) -> tuple[str, list[PageImage]]:
                 pages_dir = Path(output_dir) / "pages"
                 pages_dir.mkdir(parents=True, exist_ok=True)
                 pages = [
@@ -108,7 +110,9 @@ class PreviewPdfTests(unittest.TestCase):
                 use_docling_vision=True,
             )
 
-            def fake_prepare(source_path, page_numbers, output_dir, dpi):
+            def fake_prepare(
+                source_path: Path | str, page_numbers: list[int], output_dir: Path | str, dpi: int
+            ) -> tuple[str, list[PageImage]]:
                 return str(source_path), [PageImage(1, 200, 100, 50, 100, str(Path(output_dir) / "page.png"))]
 
             with (
@@ -157,7 +161,9 @@ class PreviewPdfTests(unittest.TestCase):
                 classification=classification,
             )
 
-            def fake_prepare(source_path, page_numbers, output_dir, dpi):
+            def fake_prepare(
+                source_path: Path | str, page_numbers: list[int], output_dir: Path | str, dpi: int
+            ) -> tuple[str, list[PageImage]]:
                 return str(source_path), [PageImage(1, 100, 200, 50, 100, str(Path(output_dir) / "page.png"))]
 
             with (
@@ -205,7 +211,9 @@ class PreviewPdfTests(unittest.TestCase):
                 use_docling_vision=False,
             )
 
-            def fake_prepare(source_path, page_numbers, output_dir, dpi):
+            def fake_prepare(
+                source_path: Path | str, page_numbers: list[int], output_dir: Path | str, dpi: int
+            ) -> tuple[str, list[PageImage]]:
                 page_path = Path(output_dir) / "pages" / "page_0001.png"
                 page_path.parent.mkdir(parents=True)
                 Image.new("RGB", (100, 100), "white").save(page_path)
@@ -243,7 +251,9 @@ class PreviewPdfTests(unittest.TestCase):
             )
             pdf_path.write_bytes(b"new")
 
-            def fake_prepare(source_path, page_numbers, output_dir, dpi):
+            def fake_prepare(
+                source_path: Path | str, page_numbers: list[int], output_dir: Path | str, dpi: int
+            ) -> tuple[str, list[PageImage]]:
                 return str(source_path), [PageImage(1, 100, 200, 50, 100, str(Path(output_dir) / "page.png"))]
 
             with (

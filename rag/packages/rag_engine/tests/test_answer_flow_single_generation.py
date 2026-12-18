@@ -118,7 +118,7 @@ def _gap(request_id: str, requirement: str, text: str) -> dict[str, Any]:
         "資料に記載がなく、回答できません。",
     ],
 )
-def test_keeps_the_complete_body_when_the_citation_stays_missing_after_the_retry(body):
+def test_keeps_the_complete_body_when_the_citation_stays_missing_after_the_retry(body: str) -> None:
     """#5391: 資料で答えた本文に引用の印が無ければ 1 回だけ再試行し、それでも無ければ本文を保持して返す。"""
     response, calls = _run(
         "保存年数は？",

@@ -2,17 +2,19 @@
 
 import re
 
-from rag_engine.config import get_settings
+from pydantic import BaseModel
+
+from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
-from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 from rag_engine.generation.answering import synthesize_grounded_answer
 
 
-def run(*, derived: bool, readback: str | None = None):
+def run(*, derived: bool, readback: str | None = None) -> tuple[AnswerResponse, list[str]]:
     calls = []
     text = "項目Aは12です。"
 
-    def parse(system, prompt, config, schema, **options):
+    def parse[T: BaseModel](system: str, prompt: str, config: Settings, schema: type[T], **options: object) -> T:
         calls.append(schema.__name__)
         ids = re.findall(r"(?m)^\d+\| \[([A-Z][0-9]+\.[0-9]+)\]", prompt)
         assert ids
@@ -30,15 +32,16 @@ def run(*, derived: bool, readback: str | None = None):
                     "answer": {"kind": "answer", "basis": {"unit_ids": ids}, "reasoning": "12×2=24", "result": "24です。"},
                 }
             )
-        return schema.model_validate(
+        parsed: T = schema.model_validate(
             {
                 "answer_body": text + ("\n24です。" if derived else "") + "".join(f"[{name}]" for name in ids),
                 "response_kind": "answered",
                 "confidence": "high",
             }
         )
+        return parsed
 
-    def unexpected(*args, **kwargs):
+    def unexpected(*args: object, **kwargs: object) -> None:
         raise AssertionError("追加の検索・画像呼出しは不要")
 
     record = AnswerRecord(
