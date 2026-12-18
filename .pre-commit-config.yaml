@@ -30,13 +30,19 @@ repos:
         # シークレットを見つけたら後ろの hook を動かさない（ai-review が同じ差分を外へ送らないようにする。#6143）。
         fail_fast: true
 
+      - id: python-quality
+        name: Python の検査設定・除外と補助スクリプトの変更
+        entry: bash .github/scripts/python-quality.sh --base HEAD --
+        language: system
+        files: '(^|/)(.*\.pyi?|pyproject\.toml|\.?ruff\.toml|\.?mypy\.ini|setup\.cfg)$'
+
       - id: ruff-check
         name: ruff format --check / ruff check (backend の変更ファイル)
         description: commit する backend の Python ファイルの整形と lint を、その backend の ruff 設定で検査する
         entry: bash .github/scripts/pre-commit-ruff.sh
         language: system
         types: [python]
-        files: ^(rag/backend|nl2sql/backend|agent/backend|platform/packages/backend_core|platform/packages/system_settings_backend)/
+        files: ^(rag/backend|nl2sql/backend|agent/backend|platform/packages/(backend_core|system_settings_backend|anthropic_messages|enterprise_ai|evaluation_scoring)|suite/evaluation)/
 
       # 文書の先頭の項目・リンク・大きさ・目次（#6139。CI の Docs check と同じ検査）。
       # Markdown を変えない commit でも、文書がリンクするファイルを消す・改名するとリンクが切れるので、毎回動かす（約 1 秒）。

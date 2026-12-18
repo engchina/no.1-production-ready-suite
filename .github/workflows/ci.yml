@@ -616,6 +616,18 @@ jobs:
           # イベントの比較元が検証するマージ結果の親より古い場合も取得する（#6879）。
           fetch-depth: 0
 
+      - name: Set up uv for Python checks
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Verify Python configuration and exceptions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          bash .github/scripts/python-quality.sh --base "$BASE_SHA"
+          bash .github/scripts/python-quality.sh --test
+
       - name: Verify frontend exception changes
         if: github.event_name == 'pull_request'
         env:
