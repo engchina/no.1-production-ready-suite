@@ -1,5 +1,6 @@
 """視覚本文と検索専用情報を、原文の語を見ずに分離する。"""
 
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -10,7 +11,7 @@ from rag_engine.models.layout import LayoutRecord, PageImage
 from rag_engine.parsing import picture_descriptions as pictures
 
 
-def description():
+def description() -> dict[str, str | list[str]]:
     return {
         "retrieval_text": "設定画面には保存ボタンがあります。",
         "visible_buttons": ["保存"],
@@ -57,7 +58,7 @@ def test_unknown_or_incomplete_projection_does_not_infer_a_source(bad):
     assert load_vision_text_projection(bad) is None
 
 
-def record(category, text, *, raw=None, seq=1, bbox=None):
+def record(category: str, text: str, *, raw: dict[str, Any] | None = None, seq: int = 1, bbox: list[float] | None = None) -> dict[str, Any]:
     return {
         "id": f"source-{seq}",
         "engine": "docling",

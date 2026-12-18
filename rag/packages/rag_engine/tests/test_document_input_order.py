@@ -1,14 +1,14 @@
 """文書・版の境界と原文順、容量内の文書単位読取を合成データで検証する。"""
 
 import json
-from typing import Never
+from typing import Any, Never
 
 from rag_engine.generation.document_inputs import document_groups, order_document_spans
 from rag_engine.generation.grounded import format_functions, generation_unit_catalog
 from tests.test_batched_evidence import body, finding, prepare, span
 
 
-def source(index, document, position, text, *, version="v1", section="section"):
+def source(index: int, document: str, position: int, text: str, *, version: str = "v1", section: str = "section") -> dict[str, Any]:
     return {
         **span(index, text),
         "label": f"E{index}",

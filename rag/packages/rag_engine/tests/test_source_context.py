@@ -1,6 +1,7 @@
 """完全な出典を実際の最終プロンプトで照合する。"""
 
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
@@ -10,8 +11,8 @@ from rag_engine.generation.answering import AnswerContext, AnswerRecord, _ground
 from rag_engine.retrieval.evidence_selection import evidence_spans
 
 
-def make_record(index, path, *, enabled=None, source="document-a.txt"):
-    metadata = {"section_path": path}
+def make_record(index: int, path: Sequence[str], *, enabled: bool | None = None, source: str = "document-a.txt") -> AnswerRecord:
+    metadata: dict[str, object] = {"section_path": path}
     if enabled is not None:
         metadata["context_header_enabled"] = enabled
         if enabled:

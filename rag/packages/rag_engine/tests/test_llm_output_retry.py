@@ -5,6 +5,7 @@
 """
 
 import unittest
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import replace
 from types import SimpleNamespace
@@ -52,7 +53,9 @@ def test_usage_text_distinguishes_missing_and_zero_with_chat_or_responses_counts
 class _Client:
     """`responses.parse` が順に応答を返し、渡した出力の上限を記録する。"""
 
-    def __init__(self, responses):
+    def __init__(self, responses: Sequence[SimpleNamespace | Exception]) -> None:
+        self.budgets: list[int]
+        self.efforts: list[str]
         self.responses_left, self.budgets, self.efforts = list(responses), [], []
         self.responses = SimpleNamespace(parse=self._parse)
 
@@ -68,11 +71,11 @@ class _Client:
         return response
 
 
-def _incomplete(reason):
+def _incomplete(reason: str) -> SimpleNamespace:
     return SimpleNamespace(status="incomplete", incomplete_details=SimpleNamespace(reason=reason), usage=USAGE)
 
 
-def _completed():
+def _completed() -> SimpleNamespace:
     return SimpleNamespace(status="completed", output_text=TextOutput(text="ok").model_dump_json(), usage=USAGE)
 
 
