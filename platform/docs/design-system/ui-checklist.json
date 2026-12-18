@@ -87,7 +87,7 @@
   {
     "id": "UI-007",
     "requirement": "`data-theme=\"auto\"` で OS 設定に追従する",
-    "status": "automated",
+    "status": "partial",
     "checks": [
       [
         "platform/packages/ui/e2e/accessibility-contract.ts",
@@ -98,7 +98,7 @@
         "OS の配色に追従していません"
       ]
     ],
-    "note": "既存の theme.test.ts（#6255）は OS への追従を禁止。決定の確認までは自動判定しない。"
+    "review": "自動配色は CSS の互換属性だけを検査する。製品は OS に追従しない（#6255）。自動選択を提供する場合は先に仕様を確認する。"
   },
   {
     "id": "UI-008",
