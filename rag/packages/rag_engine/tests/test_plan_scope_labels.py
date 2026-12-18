@@ -15,16 +15,16 @@ SPANS = [
 ]
 
 
-def scope(label, relation="direct", quote=""):
+def scope(label: str, relation: str = "direct", quote: str = "") -> dict[str, str]:
     return {"evidence_id": label, "target": "対象", "relation": relation, "link_quote": quote}
 
 
-def cited(text, *labels):
+def cited(text: str, *labels: str) -> dict[str, object]:
     return {"kind": "operation", "request_id": "Q1", "text": text, "citations": [{"evidence_id": label, "quote": text} for label in labels]}
 
 
-def plan_draft(evidence_ids, scopes, items):
-    return GroundedDraft.model_validate(
+def plan_draft(evidence_ids: list[str], scopes: list[dict[str, str]], items: list[dict[str, object]]) -> GroundedDraft:
+    draft: GroundedDraft = GroundedDraft.model_validate(
         {
             "request_coverage": [{"request_id": "Q1", "evidence_ids": evidence_ids, "evidence_scope": scopes}],
             "items": items,
@@ -32,9 +32,10 @@ def plan_draft(evidence_ids, scopes, items):
             "confidence": "high",
         }
     )
+    return draft
 
 
-def outside(draft, label):
+def outside(draft: GroundedDraft, label: str) -> bool:
     span = next(span for span in SPANS if span["label"] == label)
     item = GroundedItem.model_validate(cited(span["text"], label))
     checked, _ = verify("設定の手順", draft.model_copy(update={"items": [item]}), SPANS)

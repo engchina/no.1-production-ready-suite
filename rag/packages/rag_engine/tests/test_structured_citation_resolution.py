@@ -70,5 +70,6 @@ def test_real_generation_schema_selects_one_of_identical_sources_by_unit_id(sele
     draft = canonical_full_answer(output, catalog)
     checked, dropped = grounded.verify("合成の設定は？", draft, evidence)
     assert not dropped
+    assert checked[0].span is not None
     assert checked[0].span["source_id"] == evidence[selected]["source_id"]
     assert checked[0].citation_resolution["selected_unit_ids"] == '["' + catalog.snapshots[selected].unit_ids[0] + '"]'

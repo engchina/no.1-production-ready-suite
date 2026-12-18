@@ -151,7 +151,7 @@ def test_reading_findings_keep_their_source_positions_in_the_final_input():
     assert "回答候補（evidence_id は根拠のラベル）" not in prompt
 
 
-def document_span(index, document, text, *, first=False):
+def document_span(index: int, document: str, text: str, *, first: bool = False) -> dict[str, Any]:
     """文書の範囲を持つ合成の根拠。first は文書の本文の先頭の chunk の根拠（#5240）。"""
     value = {**span(index, text), "document_scope": [document]}
     return {**value, "document_first_chunk": True} if first else value
@@ -221,9 +221,11 @@ def test_input_over_the_lower_bound_goes_to_batched_reading_without_a_whole_rend
     assert passed["evidence_size_lower_bound"] is not None and len(passed["spans"]) == 4
 
 
-def placed_span(index, document, path, text, *, relations=()):
+def placed_span(
+    index: int, document: str, path: Sequence[str], text: str, *, relations: Sequence[tuple[str, Sequence[str]]] = ()
+) -> dict[str, Any]:
     """文書の範囲と出典情報（文書名・章節、Wiki の関係）を持つ合成の根拠（#5500・#5512）。"""
-    context = {"document_name": document, "section_path": list(path)}
+    context: dict[str, Any] = {"document_name": document, "section_path": list(path)}
     if relations:
         context["wiki_relations"] = [
             {"relation": "exception", "role_of": "other", "document_name": name, "section_path": list(other)} for name, other in relations
@@ -231,7 +233,7 @@ def placed_span(index, document, path, text, *, relations=()):
     return {**span(index, text), "source": document, "document_scope": [document], "source_context": context}
 
 
-def related_inputs(*, related=True):
+def related_inputs(*, related: bool = True) -> list[dict[str, Any]]:
     """4 文書の根拠。related なら 1 番目（点数が最も高い）と 4 番目（最も低い）を Wiki の関係で結ぶ。"""
     relation = [("文書D", ["第2章"])] if related else []
     return [

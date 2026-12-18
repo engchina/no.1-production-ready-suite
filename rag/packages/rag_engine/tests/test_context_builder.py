@@ -6,6 +6,7 @@ from dataclasses import replace
 from rag_engine.generation.answering import AnswerRecord
 from rag_engine.retrieval.context_builder import (
     ContextBuildRequest,
+    ContextBundle,
     build_chunk_context_bundle,
     context_bundle_from_records,
     record_has_image_evidence,
@@ -13,7 +14,7 @@ from rag_engine.retrieval.context_builder import (
 
 
 class ContextBuilderTests(unittest.TestCase):
-    def test_visual_context_recovers_explicit_text_across_parent_boundary(self):
+    def test_visual_context_recovers_explicit_text_across_parent_boundary(self) -> None:
         source = dict(source_run_id="parse-a", source="manual.pdf")
         picture = replace(
             _chunk_record("image", "parent", 1, "", "画像の説明", chunk_uid="v1:image", **source),
@@ -41,7 +42,7 @@ class ContextBuilderTests(unittest.TestCase):
             source_record_refs=({"record_id": "other-text", "page": 1, "category": "Text"},),
         )
 
-        def build(anchor=picture, candidate=body, limit=1):
+        def build(anchor: AnswerRecord = picture, candidate: AnswerRecord = body, limit: int = 1) -> ContextBundle:
             return build_chunk_context_bundle(
                 ContextBuildRequest(
                     question="希望日を追加したい",
@@ -124,7 +125,7 @@ class ContextBuilderTests(unittest.TestCase):
         self.assertIn("parent-1 / p.1", bundle.text)
         self.assertIn("tail marker", bundle.text)
 
-    def test_saved_strategy_selects_parent_or_neighbor_exclusively(self):
+    def test_saved_strategy_selects_parent_or_neighbor_exclusively(self) -> None:
         scope = dict(document_id="doc-a", recipe_id="recipe-a", chunk_set_id="set-a", chunk_strategy="fixed_length")
         before = _chunk_record("before", "child", 1, "synthetic", "前の原文", metadata=dict(scope))
         hit = _chunk_record("hit", "child", 2, "synthetic", "命中原文", metadata=dict(scope))
@@ -135,7 +136,7 @@ class ContextBuilderTests(unittest.TestCase):
             for key in ("document_id", "recipe_id", "chunk_set_id")
         ]
 
-        def build(records, ranked, count=1):
+        def build(records: list[AnswerRecord], ranked: list[AnswerRecord], count: int = 1) -> ContextBundle:
             return build_chunk_context_bundle(
                 ContextBuildRequest(
                     question="命中",

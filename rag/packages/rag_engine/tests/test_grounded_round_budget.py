@@ -73,7 +73,11 @@ class DeadlineDocumentQuotesTest(unittest.TestCase):
         ]
         quotes = grounded.deadline_document_quotes(question, spans, limit=3)
         # 質問の語（サーバー室・定期点検・記録）を多く含む E4・E1 が先、続けて根拠の順（E2・E3 は除く）。
-        self.assertEqual([entry.span["evidence_id"] for entry in quotes], ["E4", "E1", "E5"])
+        evidence_ids = []
+        for entry in quotes:
+            assert entry.span is not None
+            evidence_ids.append(entry.span["evidence_id"])
+        self.assertEqual(evidence_ids, ["E4", "E1", "E5"])
         self.assertTrue(all(entry.quote_only and entry.item.applies == "unverified" for entry in quotes))
         self.assertEqual(grounded.deadline_document_quotes(question, []), [])
 

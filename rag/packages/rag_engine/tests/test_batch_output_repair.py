@@ -77,7 +77,7 @@ def test_one_existing_retry_receives_targeted_feedback_and_keeps_all_inputs(monk
     assert structured_output_prompt("ordinary") == "ordinary"
 
 
-def test_first_success_keeps_prompt_bytes_and_call_count(monkeypatch):
+def test_first_success_keeps_prompt_bytes_and_call_count(monkeypatch: pytest.MonkeyPatch) -> None:
     first = []
     delivered = []
 
@@ -96,7 +96,7 @@ def test_first_success_keeps_prompt_bytes_and_call_count(monkeypatch):
     assert all("repair_input" not in batch for batch in diagnostic["batches"])
 
 
-def test_invalid_outputs_stop_at_the_shared_retry_limit_and_restore_context(monkeypatch):
+def test_invalid_outputs_stop_at_the_shared_retry_limit_and_restore_context(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     diagnostics = []
 
@@ -146,7 +146,7 @@ def test_unknown_validator_context_is_not_serialized() -> None:
     assert "protocol_code" not in detail["validation_errors"][0]
 
 
-def test_a_batch_packed_to_the_limit_still_has_room_for_the_repair_feedback(monkeypatch):
+def test_a_batch_packed_to_the_limit_still_has_room_for_the_repair_feedback(monkeypatch: pytest.MonkeyPatch) -> None:
     """#4229: 上限の近くまで詰めた組でも、修復の指摘の分が入力の予算に入り、回答全体を退避させない。"""
     settings = with_evidence_budget(config(answer_max_input_tokens=12_000), 200_000)
     delivered = []
@@ -205,7 +205,7 @@ def test_the_reserved_feedback_is_not_shorter_than_any_real_repair() -> None:
         assert len(json.dumps(real, ensure_ascii=False)) <= len(json.dumps(upper_bound, ensure_ascii=False)), name
 
 
-def test_cancellation_after_first_rejection_prevents_retry(monkeypatch):
+def test_cancellation_after_first_rejection_prevents_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     deadline = Deadline()
 
@@ -221,7 +221,7 @@ def test_cancellation_after_first_rejection_prevents_retry(monkeypatch):
     assert structured_output_prompt("ordinary") == "ordinary"
 
 
-def test_context_is_scoped_to_each_thread_and_restored():
+def test_context_is_scoped_to_each_thread_and_restored() -> None:
     barrier = Barrier(2)
 
     def run(number):
@@ -263,7 +263,7 @@ def test_broken_json_is_classified_as_invalid_json() -> None:
     assert batch_validation_detail(raised.value, model.model_json_schema())["category"] == "invalid_json"
 
 
-def test_retry_prompt_names_the_valid_lines_without_the_diagnostic(monkeypatch):
+def test_retry_prompt_names_the_valid_lines_without_the_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
     def provider(system, prompt, settings, schema, ignored):
@@ -312,7 +312,7 @@ def test_unknown_unit_after_retry_keeps_input_without_adopting_unbound_answer(mo
     assert all(value["source_id"] in {"p0", "p1"} for value in selected)
 
 
-def test_a_schema_violation_is_not_contained_and_still_fails(monkeypatch):
+def test_a_schema_violation_is_not_contained_and_still_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """#4090: 絞るのは範囲の不合格だけ。schema の違反は従来どおり組の失敗にする。"""
 
     def provider(system, prompt, settings, schema, ignored):
@@ -326,7 +326,9 @@ def test_a_schema_violation_is_not_contained_and_still_fails(monkeypatch):
         prepare([span(0, "合成の条件A。" * 600)], reader)
 
 
-def test_when_every_range_is_rejected_and_the_inputs_do_not_fit_the_failure_is_the_range_not_the_budget(monkeypatch):
+def test_when_every_range_is_rejected_and_the_inputs_do_not_fit_the_failure_is_the_range_not_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """#4090: 残した原文が容量に入らなければ、容量の不足ではなく範囲の不合格として参考情報へ退避する。"""
 
     def provider(system, prompt, settings, schema, ignored):

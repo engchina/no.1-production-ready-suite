@@ -805,7 +805,7 @@ def _remaining(monkeypatch: pytest.MonkeyPatch, values: Sequence[float]) -> list
 DEADLINE_INPUTS = [span(i, f"条件{i}。" + "補足本文。" * 120) for i in range(12)]
 
 
-def test_batches_are_all_read_while_the_deadline_leaves_the_final_generation(monkeypatch):
+def test_batches_are_all_read_while_the_deadline_leaves_the_final_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     """期限の残りが最後の生成の見積もり + 確定の分以上なら、全部の組を読む（#5204）。"""
     seen = _remaining(monkeypatch, [600.0])
     calls = []
@@ -815,7 +815,7 @@ def test_batches_are_all_read_while_the_deadline_leaves_the_final_generation(mon
     assert diagnostic["read_source_count"] == 12
 
 
-def test_remaining_batches_are_not_read_when_only_the_final_generation_fits(monkeypatch):
+def test_remaining_batches_are_not_read_when_only_the_final_generation_fits(monkeypatch: pytest.MonkeyPatch) -> None:
     """1 組を読んだ後に残りが 120 + 30 秒を切ったら、次の組から読まず、読んだ組と入る分の入力で確定する（#5204）。"""
     _remaining(monkeypatch, [600.0, 149.0])
     calls = []
@@ -832,7 +832,7 @@ def test_remaining_batches_are_not_read_when_only_the_final_generation_fits(monk
     assert diagnostic["excluded_span_count"] > 0
 
 
-def test_no_batch_is_read_when_the_deadline_is_already_short(monkeypatch):
+def test_no_batch_is_read_when_the_deadline_is_already_short(monkeypatch: pytest.MonkeyPatch) -> None:
     """最初の組の前から残りが足りなければ LLM を呼ばず、入力を読取の優先の順に入る分だけ最終生成へ渡す（#5204）。"""
     _remaining(monkeypatch, [100.0])
     selected, _, diagnostic = prepare(DEADLINE_INPUTS, lambda *args: pytest.fail("期限の残りが足りない組を読まない"))
@@ -863,7 +863,7 @@ def test_batch_deadline_reserve_follows_the_generation_round_setting(monkeypatch
     assert ("stop_reason" in diagnostic) is (not reads)
 
 
-def test_deadline_in_a_later_pass_keeps_the_first_pass_readings(monkeypatch):
+def test_deadline_in_a_later_pass_keeps_the_first_pass_readings(monkeypatch: pytest.MonkeyPatch) -> None:
     """2 回目の読取の途中で期限に届いたら、1 回目の読取の結果（回答候補つきの範囲）を最終生成へ残す（#5204）。"""
     inputs = [span(i, f"条件{i}です。" + "補足原文。" * 200) for i in range(12)]
     passes = []
@@ -978,7 +978,7 @@ def test_returned_prompt_is_rendered_last_from_the_returned_sources(monkeypatch,
     assert prompt.startswith(block(selected))
 
 
-def test_last_unfit_trial_keeps_the_citations_of_the_final_generation(monkeypatch):
+def test_last_unfit_trial_keeps_the_citations_of_the_final_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     """#5317: 原文を補う二分探索の最後の試行が入らなくても、最終生成の目録は送った根拠と一致し、本文の印は引用に結ばれて
     内部のラベルが回答に残らない。"""
     from rag_engine.dependencies import AnswerDependencies, bind_dependencies
@@ -1072,7 +1072,7 @@ def test_parallel_reading_stops_new_batches_after_a_hard_failure() -> None:
     assert len(calls) <= 3
 
 
-def test_input_over_the_lower_bound_is_split_without_rendering_the_whole(monkeypatch):
+def test_input_over_the_lower_bound_is_split_without_rendering_the_whole(monkeypatch: pytest.MonkeyPatch) -> None:
     """下限で文字予算を超える入力は、全体を描画せずに分割する。読む範囲と結果は変わらない（#4993）。"""
     expected = prepare(PARALLEL_INPUTS, _batch_reader([]))
     rendered_sizes = []

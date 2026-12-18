@@ -485,7 +485,7 @@ def _real_sdk_client(monkeypatch, responses: list[dict]) -> list[dict]:
     return bodies
 
 
-def test_a_truncated_response_from_the_real_sdk_stops_without_validation_repair(monkeypatch):
+def test_a_truncated_response_from_the_real_sdk_stops_without_validation_repair(monkeypatch: pytest.MonkeyPatch) -> None:
     """SDK の未完了を本文の検証失敗と区別し、もう一度モデルを呼ばない。"""
     bodies = _real_sdk_client(monkeypatch, [_http_response("incomplete", '{"text":"途中', "max_output_tokens")])
     settings = get_settings(environ={}, dotenv_path=None)
@@ -496,7 +496,7 @@ def test_a_truncated_response_from_the_real_sdk_stops_without_validation_repair(
     assert bodies[0]["text"]["format"]["type"] == "json_schema"
 
 
-def test_invalid_json_in_a_completed_response_stays_a_validation_error(monkeypatch):
+def test_invalid_json_in_a_completed_response_stays_a_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """#4145: 完了した応答の不正な JSON は従来どおり検証の失敗（再実行の対象）。"""
     from pydantic import ValidationError
 
@@ -511,7 +511,7 @@ def test_invalid_json_in_a_completed_response_stays_a_validation_error(monkeypat
     assert oci.is_invalid_structured_output(raised.value)
 
 
-def test_streamed_output_stops_once_and_keeps_reasoning(monkeypatch):
+def test_streamed_output_stops_once_and_keeps_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_llm_stall_resend import _Client as StreamClient
     from tests.test_llm_stall_resend import _Clock, _script
 
@@ -544,7 +544,7 @@ def test_streamed_output_stops_once_and_keeps_reasoning(monkeypatch):
     assert all(r["input"] == requests[0]["input"] for r in requests)
 
 
-def test_picture_ingestion_retains_its_existing_budget_and_retry_owner(monkeypatch):
+def test_picture_ingestion_retains_its_existing_budget_and_retry_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     from rag_engine.models.llm import PictureDescriptionOutput
 
     client = _Client([_incomplete("max_output_tokens")] * 2)
@@ -566,7 +566,7 @@ def test_configured_online_request_respects_registered_capacity(monkeypatch, con
     assert client.budgets == [expected]
 
 
-def test_online_output_uses_context_room_and_never_sends_when_exhausted(monkeypatch):
+def test_online_output_uses_context_room_and_never_sends_when_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
     from rag_engine.generation.input_budget import GenerationInputBudgetExceeded
@@ -601,7 +601,7 @@ def test_online_output_uses_context_room_and_never_sends_when_exhausted(monkeypa
     assert client.budgets == [available_output]
 
 
-def test_exhausted_deadline_never_forces_one_token(monkeypatch):
+def test_exhausted_deadline_never_forces_one_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(oci, "remaining_seconds", lambda: 0.0)
     with pytest.raises(DeadlineExceeded):
         oci.deadline_output_budget(65536, PROVIDER)

@@ -67,7 +67,7 @@ class AnchorDocumentCapTest(unittest.TestCase):
             ],
         )
 
-    def test_answer_context_reports_only_candidates_that_became_anchors(self):
+    def test_answer_context_reports_only_candidates_that_became_anchors(self) -> None:
         # 回答の検索の工程の記録でも、上位 top_k 件に繰り上がった候補は起点に入り、「代わりに起点に入った候補」に
         # 出す（親の数の枠は無い。#5242・#5816）。
         ranked = self.ranked()

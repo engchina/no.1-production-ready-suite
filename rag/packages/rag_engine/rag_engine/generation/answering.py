@@ -383,6 +383,7 @@ def _best_rerank_ranks(
                 phase=rerank_phase, batch_id=batch_id, query_index=index, query_role="original" if index == 0 else "supplement"
             ) as receipt:
                 receipt.describe_inputs(query, documents, model=str(getattr(settings, "rerank_model", "") or ""), top_n=len(documents))
+                result: list[RerankTextRank]
                 result = rerank_text_with_scores(query, documents, settings, top_n=len(documents))
                 status = "completed"
                 return result
@@ -1914,10 +1915,11 @@ def synthesize_grounded_answer(
     runtime_knowledge = form_field_kinds.with_resolved_plan(runtime_knowledge, resolved_conditions, evidence_plans)
     spans = _grounded_spans(question, context, images, runtime_knowledge, budget=budget_chars, preserve_records=True)
     with _execution_step(DOCUMENT_INFO_STAGE) as background_step:
+        background_inputs = spans
         background_step.input(
-            lambda spans=spans: {
-                "selected_source_ids": [value["source_id"] for value in spans],
-                "selected_documents": [list(key) for key in dict.fromkeys(tuple(value["document_scope"]) for value in spans)],
+            lambda: {
+                "selected_source_ids": [value["source_id"] for value in background_inputs],
+                "selected_documents": [list(key) for key in dict.fromkeys(tuple(value["document_scope"]) for value in background_inputs)],
                 "timing": "正式生成の根拠を選択した後",
             }
         )
@@ -1954,9 +1956,10 @@ def synthesize_grounded_answer(
 
     def read_plan(system: str, prompt: str) -> BatchPlan | None:
         try:
-            return call_with_model_purpose(
+            plan: BatchPlan | None = call_with_model_purpose(
                 "evidence.read_batch", parse_text_response, system, prompt, generation_settings, BatchPlan, provider_id=provider
             )
+            return plan
         except Exception as exc:
             if not _invalid_structured_output(exc):
                 raise
@@ -1996,12 +1999,13 @@ def synthesize_grounded_answer(
     generation_failure_stage = "answer.generate"
     generation_failure_detail: dict[str, Any] = {}
     with _execution_step("回答文の生成と引用の確認", "主張と原文引用の対で回答を作り、引用が資料に実在するかを確かめます。") as step:
+        generation_inputs = spans
         step.input(
-            lambda spans=spans: {
+            lambda: {
                 "質問": question,
                 "根拠": [
                     {"evidence_id": span.get("evidence_id"), "source_id": span.get("source_id"), "label": span.get("label")}
-                    for span in spans
+                    for span in generation_inputs
                 ],
             }
         )
@@ -2715,10 +2719,10 @@ def _finish_guide_steps(
     in_context = {record.chunk_uid or record.id for record in context.records}
     added_keys = set(_supplement_owner_keys(context, added_chunks))
 
-    def located(parent: Any) -> str:
+    def located(parent: ContextParentEvidence) -> str:
         return located_record(parent.record)
 
-    def located_record(record: Any) -> str:
+    def located_record(record: AnswerRecord) -> str:
         key = record.chunk_uid or record.id
         return owners.get(key, key)
 

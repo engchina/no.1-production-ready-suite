@@ -150,7 +150,7 @@ def test_lines_without_letters_or_digits_are_not_coverage_points(standard_answer
     assert [row["point"] for row in result["coverage_points"]] == ["手順 A を行う。", "（補足は別紙 1。"]
 
 
-def test_contradiction_reason_quotes_each_cited_standard_sentence():
+def test_contradiction_reason_quotes_each_cited_standard_sentence() -> None:
     # 引いた標準回答の文が複数あるとき、つなげて 1 つの引用にしない（先頭の文の後ろが切れて、どの文か読めなくなる）。
     long_item = "①手順 A の説明" + "を続ける" * 40 + "。"
 
