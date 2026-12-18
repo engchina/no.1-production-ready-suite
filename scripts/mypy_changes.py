@@ -18,10 +18,16 @@ from scripts.python_quality import PYTHON, git, paths
 FULL = {"rag/backend", "nl2sql/backend", "agent/backend", "suite/evaluation"}
 # 軽量環境で診断を解消済みの領域は、比較元に同じ違反が残っていても失敗させる。
 CLEAN_PROJECTS = {
+    Path("."),
+    Path("platform/packages/ui/scripts"),
+    Path("platform/scripts/tests"),
+    Path("rag/services/parsers/xml_tree_json"),
+    Path("rag/services/preprocess/csv_to_jsonl"),
     Path(".github/scripts"),
     Path("platform/packages/enterprise_ai"),
     Path("platform/packages/evaluation_scoring"),
     Path("rag/examples/test-preprocess"),
+    Path("rag/scripts"),
 }
 TOOL_INPUTS = {
     Path("scripts/mypy_changes.py"),

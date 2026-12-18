@@ -67,7 +67,15 @@ uv run --no-sync --with-requirements "$stubs" python -I -m mypy --config-file= -
 stubs="$PWD/scripts/mypy-stubs.txt"
 cd rag/packages/rag_engine
 mapfile -t targets < <(git ls-files '*.py' '*.pyi')
-uv run --no-sync --with-requirements "$stubs" --with tokenizers==0.23.2 python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
+# lock の版が一意でない場合は対象の環境を確認してから実行する。
+pin="$(uv run --no-sync python -I -c '
+import tomllib
+from pathlib import Path
+packages = tomllib.loads(Path("uv.lock").read_text())["package"]
+version, = {p["version"] for p in packages if p["name"] == "tokenizers"}
+print("tokenizers==" + version)
+')" &&
+uv run --no-sync --with-requirements "$stubs" --with "$pin" python -I -m mypy --config-file= --strict --explicit-package-bases -- "${targets[@]}"
 ```
 
 ## ローカルの検証の範囲
