@@ -896,6 +896,25 @@ export function ChatClient() {
   const [answerOutcomes, setAnswerOutcomes] = useState<
     Record<string, { failure?: ColumnFailureDetail; storageFailures?: StorageFailure[] }>
   >({});
+  // 選択欄の幅には収まらないため、上端の行の下に全幅で出す（#6949）。
+  const scopeWarning = searchAnswerProfileWithoutKnowledgeBases && searchAnswerProfileId ? (
+    <Banner
+      severity="warning"
+      action={canOpenSearchAnswerProfiles ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={t("chat.searchAnswerProfile.openSettings")}
+          onClick={() => navigate(`${APP_ROUTES.searchAnswerProfiles}?id=${encodeURIComponent(searchAnswerProfileId)}`)}
+        >
+          {t("chat.searchAnswerProfile.settings")}
+        </Button>
+      ) : undefined}
+    >
+      {t(canOpenSearchAnswerProfiles ? "chat.searchAnswerProfile.noKnowledgeBases" : "chat.searchAnswerProfile.chooseAnother")}
+    </Banner>
+  ) : null;
+
   // 「新しい会話」で会話を作れなかった失敗。上端の行の直下（ChatLayout の newConversation.result）に共有の
   // ApiErrorBanner で出す（messaging.md §10.1。#6183・#6207）。
   const [createError, setCreateError] = useState<unknown>(null);
@@ -1769,28 +1788,6 @@ export function ChatClient() {
                   value={searchAnswerProfileId}
                   onChange={(id) => { if (id !== searchAnswerProfileId) { setWikiDraft(null); graphDraft.clear(); } setSearchAnswerProfileId(id); }}
                 />
-                {searchAnswerProfileWithoutKnowledgeBases && searchAnswerProfileId ? (
-                  <Banner
-                    severity="warning"
-                    action={
-                      canOpenSearchAnswerProfiles ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            navigate(
-                              `${APP_ROUTES.searchAnswerProfiles}?id=${encodeURIComponent(searchAnswerProfileId)}`
-                            )
-                          }
-                        >
-                          {t("chat.searchAnswerProfile.openSettings")}
-                        </Button>
-                      ) : undefined
-                    }
-                  >
-                    {t("chat.searchAnswerProfile.noKnowledgeBases")}
-                  </Banner>
-                ) : null}
               </div>
             )}
 
@@ -1851,7 +1848,7 @@ export function ChatClient() {
               label: t("chat.sessions.new"),
               onClick: () => void startNewConversation(),
               disabled: createConversation.isPending || searchAnswerProfileLoading || !searchAnswerProfileId,
-              result: createErrorBanner,
+              result: scopeWarning ? <>{createErrorBanner}{scopeWarning}</> : createErrorBanner,
             }}
             logLabel={t("chat.messages.label")}
             logRef={autoScroll.logRef}
@@ -1987,7 +1984,7 @@ export function ChatClient() {
             ) : !searchAnswerProfileId ? (
               <EmptyState title={t("chat.searchAnswerProfile.required")} />
             ) : turns.length === 0 && !liveTurn && !pendingChoice ? (
-              graphDraft.active || wikiItems.length ? (
+              scopeWarning ? null : graphDraft.active || wikiItems.length ? (
                 // Wiki で選んだ原文の欄がある間は入力欄の領域が高く、会話の領域が狭い（375px では 1 行分）。空の案内は
                 // 文字だけにし（アイコンと上下の余白を持たない）、狭い画面では補足の行も出さず、途中から切れないようにする（#5981）。
                 <div className="grid gap-1 text-center sm:py-10" data-testid="chat-empty-compact">

@@ -266,7 +266,7 @@ async function mockChat(page: Page, searchAnswerProfileId: string) {
   });
 }
 
-test("チャットは参照 KB が 0 件の検索・回答プロファイルで理由を示し、送信できない", async ({ page }) => {
+test("チャットは参照 KB が 0 件の検索・回答プロファイルで理由を示し、送信できない", { tag: "@responsive" }, async ({ page }) => {
   await mockChat(page, "bv-empty");
   await page.route("**/api/search/answers**", (route) =>
     route.fulfill(envelope({ items: [], total: 0, limit: 1, offset: 0, has_next: false }))
@@ -276,7 +276,10 @@ test("チャットは参照 KB が 0 件の検索・回答プロファイルで�
   await selectSearchAnswerProfile(page, "準備中ビュー");
   const banner = page.getByRole("status").filter({ hasText: "このプロファイルにナレッジベースを追加してください。" });
   await expect(banner).toBeVisible();
-  await expect(banner.getByRole("button", { name: "検索・回答プロファイルの設定を開く" })).toBeVisible();
+  const settings = banner.getByRole("button", { name: "検索・回答プロファイルの設定を開く" });
+  await expect(settings).toBeVisible();
+  expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByText("質問を入力して会話を始めます")).toHaveCount(0);
   const conversations = await openChatHistory(page);
   await conversations.getByRole("list", { name: "会話の履歴" }).getByRole("button").first().click();
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("経費の上限は？");

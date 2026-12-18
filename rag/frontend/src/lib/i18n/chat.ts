@@ -34,6 +34,8 @@ export const chatJa = {
   "chat.searchAnswerProfile.open": "検索・回答プロファイルを作成",
   "chat.searchAnswerProfile.noKnowledgeBases":
     "このプロファイルにナレッジベースを追加してください。",
+  "chat.searchAnswerProfile.settings": "設定を開く",
+  "chat.searchAnswerProfile.chooseAnother": "ナレッジベースがありません。別のプロファイルを選んでください。",
   "chat.searchAnswerProfile.openSettings": "検索・回答プロファイルの設定を開く",
   "chat.sessions.title": "会話の履歴",
   "chat.sessions.close": "会話の履歴を閉じる",
