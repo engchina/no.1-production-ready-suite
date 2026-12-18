@@ -4,7 +4,9 @@ from dataclasses import replace
 
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
+from rag_engine.retrieval.context_builder import ContextBundle
 from tests.record_fixtures import child
 
 
@@ -16,9 +18,7 @@ def test_explicit_attachment_is_not_counted_by_the_document_cap() -> None:
     assert a.cap_anchors_per_document([attached, attached, other], settings) == [attached, attached, other]
 
 
-def _context_record(name, level):
-    from rag_engine.generation.answering import AnswerRecord
-
+def _context_record(name: str, level: str) -> AnswerRecord:
     return AnswerRecord(
         id=name if level == "child" else f"{name}-p",
         engine="docling",
@@ -37,7 +37,7 @@ def _context_record(name, level):
     )
 
 
-def _bundle(children, *, top_k):
+def _bundle(children: list[AnswerRecord], *, top_k: int) -> ContextBundle:
     from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
 
     parents = [_context_record(r.id, "parent") for r in children]
@@ -53,7 +53,7 @@ def _bundle(children, *, top_k):
     )
 
 
-def _attachment_context_record(name):
+def _attachment_context_record(name: str) -> AnswerRecord:
     from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 
     record = _context_record(name, "child")

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -96,7 +96,7 @@ def _text_done(index: int, text: str = OUTPUT) -> dict[str, Any]:
     }
 
 
-def test_completed_snapshot_reuses_clean_done_without_resending(send, caplog: pytest.LogCaptureFixture) -> None:
+def test_completed_snapshot_reuses_clean_done_without_resending(send: _Send, caplog: pytest.LogCaptureFixture) -> None:
     broken = OUTPUT.replace("本", "\ufffd" * 3)
     events = [_created(), _delta(0), _text_done(0), _completed(_message(broken))]
     bodies: list[dict[str, Any]] = []
@@ -112,7 +112,7 @@ def test_completed_snapshot_reuses_clean_done_without_resending(send, caplog: py
 @pytest.mark.parametrize(
     "variant", ["missing", "delta_only", "item", "output", "content", "response", "conflict", "meaning", "broken", "created"]
 )
-def test_untrusted_done_does_not_replace_completed(send, variant: str) -> None:
+def test_untrusted_done_does_not_replace_completed(send: _Send, variant: str) -> None:
     broken = OUTPUT.replace("本", "\ufffd" * 3)
     done = _text_done(0)
     middle = [done]
@@ -142,13 +142,13 @@ def test_untrusted_done_does_not_replace_completed(send, variant: str) -> None:
     assert len(bodies) == 1
 
 
-def test_clean_final_wins_over_different_done(send) -> None:
+def test_clean_final_wins_over_different_done(send: _Send) -> None:
     bodies: list[dict[str, Any]] = []
     result = send([[_created(), _text_done(0, OUTPUT.replace("合成", "別の合成")), _completed(_message())]], bodies)
     assert result.text == "合成の本文"
 
 
-def test_recovered_text_still_requires_valid_schema(send) -> None:
+def test_recovered_text_still_requires_valid_schema(send: _Send) -> None:
     clean = '{"text":123,"label":"本"}'
     broken = clean.replace("本", "\ufffd" * 3)
     bodies: list[dict[str, Any]] = []
@@ -157,7 +157,7 @@ def test_recovered_text_still_requires_valid_schema(send) -> None:
     assert len(bodies) == 1
 
 
-def test_multiple_content_parts_bind_to_final_indices(send) -> None:
+def test_multiple_content_parts_bind_to_final_indices(send: _Send) -> None:
     parts = ['{"text":"合成の', '本文"}']
     message = _message()
     message["content"] = [{"type": "output_text", "text": text.replace("本", "\ufffd" * 3), "annotations": []} for text in parts]
@@ -168,7 +168,7 @@ def test_multiple_content_parts_bind_to_final_indices(send) -> None:
     assert len(bodies) == 1
 
 
-def test_refusal_does_not_use_received_clean_done(send) -> None:
+def test_refusal_does_not_use_received_clean_done(send: _Send) -> None:
     refusal = {**_message(), "content": [{"type": "refusal", "refusal": "合成の拒否"}]}
     with pytest.raises(RuntimeError, match="拒否"):
         send([[_created(), _text_done(0), _completed(refusal)]], [])
@@ -187,11 +187,14 @@ def _fresh_dropped_parameters() -> Iterator[None]:
     reset_dropped_parameters()
 
 
+type _Send = Callable[[list[list[dict[str, Any]]], list[dict[str, Any]]], TextOutput]
+
+
 @pytest.fixture
-def send(monkeypatch: pytest.MonkeyPatch):
+def send(monkeypatch: pytest.MonkeyPatch) -> _Send:
     """event の列を順に返す実際の client で ``_openai_parsed`` を呼ぶ。戻り値は (結果, 送信の本文の一覧)。"""
 
-    def run(scripts: list[list[dict[str, Any]]], bodies: list[dict[str, Any]]) -> Any:
+    def run(scripts: list[list[dict[str, Any]]], bodies: list[dict[str, Any]]) -> TextOutput:
         remaining = list(scripts)
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -221,7 +224,7 @@ UNORDERED = {
 
 
 @pytest.mark.parametrize("events", UNORDERED.values(), ids=UNORDERED.keys())
-def test_event_order_does_not_decide_the_result(send, caplog: pytest.LogCaptureFixture, events) -> None:
+def test_event_order_does_not_decide_the_result(send: _Send, caplog: pytest.LogCaptureFixture, events: list[dict[str, Any]]) -> None:
     bodies: list[dict[str, Any]] = []
     with caplog.at_level(logging.INFO, logger=oci.__name__):
         result = send([events], bodies)
@@ -234,7 +237,7 @@ def test_event_order_does_not_decide_the_result(send, caplog: pytest.LogCaptureF
     assert (usage.__dict__["llm_status"], usage.__dict__["output_tokens"]) == ("completed", 11)
 
 
-def test_unordered_events_are_recorded_without_text(send, caplog: pytest.LogCaptureFixture) -> None:
+def test_unordered_events_are_recorded_without_text(send: _Send, caplog: pytest.LogCaptureFixture) -> None:
     bodies: list[dict[str, Any]] = []
     with caplog.at_level(logging.INFO, logger=oci.__name__):
         send([UNORDERED["content_part_before_item"]], bodies)
@@ -261,7 +264,7 @@ def test_sdk_assembly_cannot_read_the_same_events() -> None:
         state.handle_event(events[1])
 
 
-def test_completed_event_without_output_is_resent_then_fails_with_trace(send, caplog: pytest.LogCaptureFixture) -> None:
+def test_completed_event_without_output_is_resent_then_fails_with_trace(send: _Send, caplog: pytest.LogCaptureFixture) -> None:
     """event で本文が届いても、完了の event に本文が無ければ失敗にする（delta から組み立て直さない）。"""
     missing = [_created(), _delta(0), _completed(REASONING)]
     bodies: list[dict[str, Any]] = []
@@ -279,13 +282,13 @@ def test_completed_event_without_output_is_resent_then_fails_with_trace(send, ca
     assert "合成の本文" not in caplog.text
 
 
-def test_resend_recovers_after_completed_event_without_output(send) -> None:
+def test_resend_recovers_after_completed_event_without_output(send: _Send) -> None:
     bodies: list[dict[str, Any]] = []
     result = send([[_created(), _completed()], [_created(), _completed(_message())]], bodies)
     assert (result.text, len(bodies)) == ("合成の本文", 2)
 
 
-def test_invalid_output_raises_validation_error_and_keeps_tokens(send, caplog: pytest.LogCaptureFixture) -> None:
+def test_invalid_output_raises_validation_error_and_keeps_tokens(send: _Send, caplog: pytest.LogCaptureFixture) -> None:
     """本文の不合格は `ValidationError`（既存の再実行の対象）のまま。token の数と類別を記録に残す。"""
     events = [_created(), _item_added(0, _message("")), _completed(_message('{"text": 1}'))]
     bodies: list[dict[str, Any]] = []
@@ -299,7 +302,7 @@ def test_invalid_output_raises_validation_error_and_keeps_tokens(send, caplog: p
     assert usage.__dict__["output_tokens"] == 11
 
 
-def test_truncated_output_is_treated_as_incomplete_not_invalid(send) -> None:
+def test_truncated_output_is_treated_as_incomplete_not_invalid(send: _Send) -> None:
     """上限で切れた応答の本文の done を検証の失敗にせず、未完了の応答として上限を広げて送り直す（#4145 と同じ）。"""
     truncated = '{"text": "合成'
     incomplete = [
@@ -324,7 +327,7 @@ def test_truncated_output_is_treated_as_incomplete_not_invalid(send) -> None:
     assert [body["max_output_tokens"] for body in bodies] == [32_768]
 
 
-def test_refusal_in_completed_event_is_not_reported_as_missing_output(send) -> None:
+def test_refusal_in_completed_event_is_not_reported_as_missing_output(send: _Send) -> None:
     refusal = {**_message(), "content": [{"type": "refusal", "refusal": "合成の拒否"}]}
     bodies: list[dict[str, Any]] = []
     with pytest.raises(RuntimeError, match="拒否") as raised:

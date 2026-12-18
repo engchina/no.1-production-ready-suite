@@ -46,7 +46,7 @@ def heading(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?m)^ *\d+(?:\.\d+)*\.? {re.escape(name)}(?: ［[^］]*］)?$")
 
 
-def display_offset(display: str, section) -> int:
+def display_offset(display: str, section: str | re.Pattern[str]) -> int:
     """文字列はそのまま、見出し pattern は先頭一致の位置を返す。無ければ例外で失敗させる。"""
     if isinstance(section, re.Pattern):
         match = section.search(display)

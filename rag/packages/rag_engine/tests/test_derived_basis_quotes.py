@@ -3,14 +3,17 @@
 import re
 from types import SimpleNamespace
 
-from rag_engine.config import get_settings
+from pydantic import BaseModel
+
+from rag_engine.config import Settings, get_settings
 from rag_engine.dependencies import AnswerDependencies, bind_dependencies
-from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord, AnswerResponse
 from rag_engine.generation.answer_parts import check_answer_parts
 from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft
 from rag_engine.generation.grounded import CheckedItem
+from rag_engine.models.llm import GroundedDraft
 from tests.citation_unit_support import legacy_generation_output_model
 
 RULE = "申請は開始日の10日前までに行います。"
@@ -20,7 +23,7 @@ TEXT = f"{RULE}\n{EXCEPTION}"
 DROPPED = "区分によって期限が異なるため、区分を確認してください。"
 
 
-def catalog_case():
+def catalog_case() -> tuple[type[BaseModel], SentUnitCatalog, EvidenceUnitSnapshot]:
     span = {"label": "E1", "evidence_id": "source-r", "source_id": "s-r", "source": "synthetic.txt", "text": TEXT}
     snapshot = EvidenceUnitSnapshot.create(span, [(0, len(RULE)), (len(RULE) + 1, len(TEXT))], "explicit_units_v5")
     catalog = SentUnitCatalog([snapshot])
@@ -34,13 +37,13 @@ def part(kind: str, unit_ids: list[str], requirement: str = "期限", result: st
     return {"request_id": "Q1", "requirement": requirement, "answer": answer}
 
 
-def draft_of(parts, summary=(0,)):
+def draft_of(parts: list[dict[str, object]], summary: tuple[int, ...] = (0,)) -> GroundedDraft:
     model, catalog, _ = catalog_case()
     raw = {"response_kind": "answered", "answer_parts": parts, "summary_part_indexes": list(summary), "confidence": "medium"}
     return canonical_generation_draft(model.model_validate(raw), unit_catalog=catalog)
 
 
-def shown_texts(draft, index):
+def shown_texts(draft: GroundedDraft, index: int) -> list[str]:
     """利用者へ示す要点の内容: 引用（ID から切り出した原文）と導出の結論。"""
     current = draft.answer_parts[index]
     return [draft.items[i].text for i in current.item_indexes] + [draft.applications[i].result for i in current.application_indexes]
@@ -88,7 +91,7 @@ def test_derived_part_with_quotes_is_linked_only_when_its_conclusion_is_publishe
     draft = draft_of([part("answer", list(snapshot.unit_labels))])
     entries = {0: CheckedItem(draft.items[0], span={"evidence_id": "source-r"}, draft_index=0)}
 
-    def application(published):
+    def application(published: bool) -> SimpleNamespace:
         return SimpleNamespace(published=published, application=draft.applications[0])
 
     assert check_answer_parts(draft, entries, [application(True)], {"Q1"})["status"] == "linked"
@@ -96,15 +99,15 @@ def test_derived_part_with_quotes_is_linked_only_when_its_conclusion_is_publishe
     assert check_answer_parts(draft, {}, [application(True)], {"Q1"})["status"] == "incomplete"
 
 
-def run():
+def run() -> tuple[AnswerResponse, list[str]]:
     calls = []
 
-    def parse(system, prompt, config, schema, **options):
+    def parse[T: BaseModel](system: str, prompt: str, config: Settings, schema: type[T], **options: object) -> T:
         calls.append(schema.__name__)
         if schema.__name__ != "GroundedDraftWire":
             raise RuntimeError(f"合成では呼ばない段: {schema.__name__}")
         ids = re.findall(r"(?m)^\d+\| \[([A-Z][0-9]+\.[0-9]+)\]", prompt)
-        return schema.model_validate(
+        parsed: T = schema.model_validate(
             {
                 "response_kind": "answered",
                 "answer_parts": [part("answer", ids)],
@@ -115,8 +118,9 @@ def run():
                 "confidence": "medium",
             }
         )
+        return parsed
 
-    def unused(*args, **kwargs):
+    def unused(*args: object, **kwargs: object) -> None:
         raise AssertionError("追加の検索・画像呼出しは不要")
 
     record = AnswerRecord(

@@ -17,7 +17,7 @@ from tests.test_llm_stall_resend import PROVIDER, USAGE, _Client, _Clock
 
 @pytest.mark.parametrize("chunk_size", [1, 32, 256, 10000])
 @pytest.mark.parametrize("kind", ["same_rows", "whitespace"])
-def test_valid_full_answer_survives_repeated_content_and_all_chunk_sizes(chunk_size, kind):
+def test_valid_full_answer_survives_repeated_content_and_all_chunk_sizes(chunk_size: int, kind: str) -> None:
     schema = full_answer_model(SentUnitCatalog([]))
     body = "| column A | column B |\n| --- | --- |\n" + "| same | same |\n" * 200 if kind == "same_rows" else "始め" + " " * 3000 + "終わり"
     expected = schema(answer_body=body, response_kind="answered", confidence="high")

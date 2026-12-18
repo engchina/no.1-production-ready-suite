@@ -19,16 +19,16 @@ SPANS = [
 ]
 
 
-def scope(label, quote):
+def scope(label: str, quote: str) -> dict[str, str]:
     return {"evidence_id": label, "target": "対象", "relation": "direct", "link_quote": quote}
 
 
-def cited(text, *pairs):
+def cited(text: str, *pairs: tuple[str, str]) -> dict[str, object]:
     return {"kind": "operation", "request_id": "Q1", "text": text, "citations": [{"evidence_id": e, "quote": q} for e, q in pairs]}
 
 
-def plan_draft(evidence_ids, scopes, items):
-    return GroundedDraft.model_validate(
+def plan_draft(evidence_ids: list[str], scopes: list[dict[str, str]], items: list[dict[str, object]]) -> GroundedDraft:
+    draft = GroundedDraft.model_validate(
         {
             "request_coverage": [{"request_id": "Q1", "evidence_ids": evidence_ids, "evidence_scope": scopes}],
             "items": items,
@@ -36,9 +36,11 @@ def plan_draft(evidence_ids, scopes, items):
             "confidence": "high",
         }
     )
+    assert isinstance(draft, GroundedDraft)
+    return draft
 
 
-def unknown_error(label):
+def unknown_error(label: str) -> str:
     return f"Q1: {label} は Evidence の ID ではありません。evidence_scope の evidence_id には [E1] 形式の根拠の番号だけを書いてください。"
 
 
@@ -75,7 +77,7 @@ def _answer(drafts):
     return result, model
 
 
-def _labels():
+def _labels() -> tuple[str, str]:
     """モデルに見せる表示 ID（[E1] 形式）。"""
     from rag_engine.generation.answering import _grounded_spans
     from tests.test_grounded_answer import context, record

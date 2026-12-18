@@ -1,13 +1,16 @@
 """検索超限の要求 ID・実行事実・共有予算を守る回帰。"""
 
+from collections.abc import Callable
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
+from rag_engine.generation.answer_models import AnswerContext
 from rag_engine.retrieval.extra_retrieval import ExtraRetrievalBudget
-from rag_engine.retrieval.query_overflow import search_overflow_requests
+from rag_engine.retrieval.query_overflow import OverflowSearch, search_overflow_requests
 from rag_engine.retrieval.request_coverage import CoverageBudget, CoverageUsage, RequestTarget
 from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizationResult
 
@@ -20,7 +23,16 @@ def _target(key: str, query: str) -> RequestTarget:
     return RequestTarget(id=key, text=query, kind="request", terms=())
 
 
-def _run(targets, *, retrieve=None, maximum=8, usage=None, deadline=10, clock=lambda: 0, tokenize=_tokens):
+def _run(
+    targets: list[RequestTarget],
+    *,
+    retrieve: Callable[[str, int], SimpleNamespace] | None = None,
+    maximum: int = 8,
+    usage: CoverageUsage | None = None,
+    deadline: float = 10,
+    clock: Callable[[], float] = lambda: 0,
+    tokenize: Callable[[str], TextSearchTokenizationResult] = _tokens,
+) -> tuple[list[OverflowSearch], dict[str, Any], ExtraRetrievalBudget, CoverageUsage]:
     budget = ExtraRetrievalBudget(maximum)
     used = usage or CoverageUsage()
     with patch("rag_engine.retrieval.query_overflow.coverage_targets", return_value=targets):
@@ -39,7 +51,7 @@ def _run(targets, *, retrieve=None, maximum=8, usage=None, deadline=10, clock=la
 def test_same_query_different_request_ids_reuses_result_and_budget() -> None:
     calls = []
 
-    def retrieve(query, top_k):
+    def retrieve(query: str, top_k: int) -> SimpleNamespace:
         calls.append(query)
         return SimpleNamespace(records=["候補"])
 
@@ -66,7 +78,7 @@ def test_shared_budget_and_previously_searched_query_remain_visible() -> None:
 def test_failures_empty_results_and_deadline_are_distinct() -> None:
     times = iter([0, 0, 0, 11, 11, 11])
 
-    def retrieve(query, top_k):
+    def retrieve(query: str, top_k: int) -> SimpleNamespace:
         if query == "失敗":
             raise RuntimeError("秘密の詳細")
         return SimpleNamespace(records=[])
@@ -81,7 +93,7 @@ def test_failures_empty_results_and_deadline_are_distinct() -> None:
 
 
 def test_protected_overflow_does_not_silently_recombine_conditions() -> None:
-    def tokenize(text):
+    def tokenize(text: str) -> TextSearchTokenizationResult:
         return replace(_tokens(text), omitted_protected_tokens=("ID-999",))
 
     results, trace, budget, _ = _run([_target("Q1", "条件と要求")], tokenize=tokenize)
@@ -103,7 +115,7 @@ def test_original_request_and_shared_preamble_are_used_without_model() -> None:
     question = "対象は ID-123、版は v2.3 です。\n(1) 接続の手順を教えてください。\n(2) 設定の確認方法を教えてください。"
     queries = []
 
-    def tokenize(text):
+    def tokenize(text: str) -> TextSearchTokenizationResult:
         return TextSearchTokenizationResult(tokens=("語",), oracle_text_query="{語}", truncated_count=int(text == question))
 
     results, trace = search_overflow_requests(
@@ -121,7 +133,7 @@ def test_original_request_and_shared_preamble_are_used_without_model() -> None:
     assert trace["llm_calls"] == 0
 
 
-def _uid(name):
+def _uid(name: str) -> SimpleNamespace:
     return SimpleNamespace(chunk_uid=f"run:{name}")
 
 
@@ -129,7 +141,7 @@ def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit() -> None:
     """要求ごとの検索の top_k は、足す根拠の上限を要求の数で割った件数（切り上げ）と残りの小さい方（#5173）。"""
     cuts = []
 
-    def retrieve(query, top_k):
+    def retrieve(query: str, top_k: int) -> SimpleNamespace:
         cuts.append((query, top_k))
         return SimpleNamespace(records=[_uid(f"{query}-{n}") for n in range(top_k)])
 
@@ -155,7 +167,7 @@ def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit() -> None:
 def test_candidates_already_in_the_main_evidence_do_not_use_the_chunk_limit() -> None:
     """主の検索の根拠にある候補は新しい根拠に数えない（合わせるときは印だけ。#5173）。"""
 
-    def retrieve(query, top_k):
+    def retrieve(query: str, top_k: int) -> SimpleNamespace:
         return SimpleNamespace(records=[_uid("old"), _uid(f"{query}-new")][:top_k])
 
     usage = CoverageUsage()
@@ -187,7 +199,7 @@ def test_answer_flow_does_not_search_multiline_question_again(monkeypatch: pytes
     question = "対象は ID-123 です。\n(1) 接続の手順を教えてください。\n\t(2) 設定の確認方法を教えてください。"
     calls = []
 
-    def search(text, *args, **kwargs):
+    def search(text: str, *args: object, **kwargs: object) -> AnswerContext:
         calls.append((text, kwargs))
         return context(parent("old", "既存の根拠"))
 
@@ -219,7 +231,7 @@ def test_answer_flow_does_not_search_multiline_question_again(monkeypatch: pytes
 def test_failed_queries_are_not_executed_again_for_another_request() -> None:
     calls = []
 
-    def retrieve(query, top_k):
+    def retrieve(query: str, top_k: int) -> SimpleNamespace:
         calls.append(query)
         raise RuntimeError("詳細は公開しない")
 
@@ -230,7 +242,7 @@ def test_failed_queries_are_not_executed_again_for_another_request() -> None:
 
 
 def test_original_query_only_is_not_implicitly_expanded() -> None:
-    def tokenize(text):
+    def tokenize(text: str) -> TextSearchTokenizationResult:
         raise AssertionError("呼び出さない")
 
     results, trace = search_overflow_requests(

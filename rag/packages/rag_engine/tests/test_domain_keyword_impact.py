@@ -6,9 +6,10 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TypedDict, Unpack
 from unittest.mock import patch
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.evaluation.domain_keyword_eval import run_keyword_comparison, score_context, summarize_pairs
 from rag_engine.evaluation.rag_eval import RagEvalCase
 from rag_engine.generation.answering import (
@@ -21,8 +22,15 @@ from rag_engine.knowledge.domain_keywords import save_domain_keywords
 from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizerConfig, tokenize_text_search_query_with_trace
 
 
+class _Overrides(TypedDict, total=False):
+    domain_keywords_override: tuple[str, ...]
+    retrieval_query_keywords: dict[str, tuple[str, ...]]
+    text_search_max_tokens: int
+    output_dir: Path
+
+
 class DomainKeywordImpactTests(unittest.TestCase):
-    def settings(self, **kwargs):
+    def settings(self, **kwargs: Unpack[_Overrides]) -> Settings:
         return replace(get_settings(), hybrid_search_backend="oracle_separate_sql", **kwargs)
 
     def test_registered_keywords_are_never_added_by_partial_match(self) -> None:

@@ -1,18 +1,20 @@
 """rerank の点数を候補の選択・並べ替えの主キーにする（#3504）。件数・合成の点数・語の一致は同点の順だけ。"""
 
+from collections.abc import Sequence
 from dataclasses import replace
 from types import SimpleNamespace
 
 from rag_engine.generation import answering as a
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.generation.answer_records import _records_by_rerank_ranks
 from rag_engine.generation.evidence_merge import merge_evidence
 from rag_engine.models.llm import RerankTextRank
-from rag_engine.retrieval.context_builder import ContextBuildRequest, build_chunk_context_bundle
+from rag_engine.retrieval.context_builder import ContextBuildRequest, ContextBundle, build_chunk_context_bundle
 from rag_engine.retrieval.rerank_scores import best_rerank_score, question_rerank_score, rerank_first_key, rerank_score
 from tests.record_fixtures import child, parent
 
 
-def _bundle(children, parents, *, top_k=20):
+def _bundle(children: list[AnswerRecord], parents: list[AnswerRecord], *, top_k: int = 20) -> ContextBundle:
     return build_chunk_context_bundle(
         ContextBuildRequest(
             question="質問",
@@ -91,7 +93,7 @@ def test_parents_follow_the_best_anchor_in_the_rerank_order() -> None:
     assert [r.id for r in _bundle(children, parents).records] == ["pu", "ps", "pt", "pv"]
 
 
-def _context(records, children):
+def _context(records: Sequence[AnswerRecord], children: Sequence[AnswerRecord]) -> AnswerContext:
     return a.AnswerContext(records=list(records), text="", ranked_candidates=tuple(children))
 
 
@@ -116,7 +118,7 @@ def test_evidence_items_without_a_tree_are_ordered_by_rerank_score_before_rrf() 
     """根拠の木の無い根拠の一覧は、回答に使った順の次に rerank の点数の順。RRF は同点の順だけ。"""
     from rag_engine.generation.answer_payload import answer_evidence_items
 
-    def record(name, rerank, rrf):
+    def record(name: str, rerank: float | None, rrf: float) -> AnswerRecord:
         metadata = {"adb_hybrid": {"rrf_score": rrf}}
         if rerank is not None:
             metadata["rerank"] = {"relevance_score": rerank}

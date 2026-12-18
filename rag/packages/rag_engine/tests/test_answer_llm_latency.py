@@ -12,6 +12,7 @@ from rag_engine.config import (
     ENTERPRISE_AI_LLM_PROVIDER,
     ENTERPRISE_AI_VISION_LLM_PROVIDER,
     LLM_PURPOSE_GENERATION,
+    Settings,
     get_settings,
     llm_reasoning_effort_note,
     settings_for_llm_purpose,
@@ -19,7 +20,7 @@ from rag_engine.config import (
 from tests.test_answer_generation import _answer_context, _record
 
 
-def _settings(*, answer_effort="medium", vision_effort="medium", **overrides):
+def _settings(*, answer_effort: str = "medium", vision_effort: str = "medium", generation_reasoning_effort: str | None = None) -> Settings:
     """外部の .env を読まない設定。モデルの登録値（送る値）は provider の reasoning_effort。"""
     base = get_settings(
         environ={
@@ -32,10 +33,15 @@ def _settings(*, answer_effort="medium", vision_effort="medium", **overrides):
         },
         dotenv_path=None,
     )
-    return replace(base, **overrides)
+    return replace(
+        base,
+        generation_reasoning_effort=base.generation_reasoning_effort
+        if generation_reasoning_effort is None
+        else generation_reasoning_effort,
+    )
 
 
-def _efforts(settings):
+def _efforts(settings: Settings) -> dict[str, str]:
     return {key: provider.reasoning_effort for key, provider in settings.llm_providers.items()}
 
 

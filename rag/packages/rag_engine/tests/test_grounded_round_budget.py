@@ -10,7 +10,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from rag_engine.adapters import oci
+from rag_engine.config import LlmProviderSettings
 from rag_engine.generation import execution_record, grounded
+from rag_engine.generation.answer_models import AnswerContext, GroundedAnswer
 from rag_engine.models.llm import GroundedDraft
 from rag_engine.resources import deadline as deadlines
 from rag_engine.resources.deadline import Deadline, DeadlineExceeded, bind_deadline, check_deadline
@@ -30,12 +32,12 @@ from tests.test_grounded_answer import (
 GOOD = "一覧表を選択し、処理を選択します。"
 
 
-def _context():
+def _context() -> tuple[AnswerContext, str]:
     ctx = context(record(0, LIST_TEXT, "売上-(3)年次集計明細作成"))
     return ctx, ids(ctx)[LIST_TEXT]
 
 
-def _draft_with_dropped(eid):
+def _draft_with_dropped(eid: str) -> dict[str, object]:
     """公開できる説明 1 件と、原文と一致しない引用 1 件（是正の指摘が残る）。"""
     return draft(item(eid, GOOD, GOOD), item("E-unknown", "CSVを保存先へ出力します。", "CSVを C:\\temp へ出力します。"))
 
@@ -50,7 +52,7 @@ class _Clock:
         return max(0.0, self.limit - self.now)
 
 
-def _drafts(model):
+def _drafts(model: FakeModel) -> list[str]:
     return [prompt for name, prompt in model.prompts if name == "GroundedDraftWire"]
 
 
@@ -128,7 +130,7 @@ class DeadlineCutShortTest(unittest.TestCase):
 
 
 class SynthesizeRoundBudgetTest(unittest.TestCase):
-    def run_with_clock(self, model, ctx, clock):
+    def run_with_clock(self, model: FakeModel, ctx: AnswerContext, clock: _Clock) -> GroundedAnswer:
         with patch.object(deadlines, "remaining_seconds", clock.remaining), patch.object(grounded, "monotonic", lambda: clock.now):
             return run(model, ctx)
 
@@ -148,7 +150,7 @@ class SynthesizeRoundBudgetTest(unittest.TestCase):
 
 class LlmUsageTest(unittest.TestCase):
     def test_usage_is_recorded_per_step(self) -> None:
-        steps: list = []
+        steps: list[dict[str, object]] = []
         step_token = execution_record._structured_steps.set(steps)
         usage_token = llm_usage.set(LlmUsage())
         try:
@@ -168,9 +170,12 @@ class LlmUsageTest(unittest.TestCase):
             {"calls": 2, "input_tokens": 1300, "cached_tokens": 200, "output_tokens": 310, "reasoning_tokens": 250, "seconds": 13.3},
         )
         self.assertNotIn("llm_usage", steps[1])
-        self.assertEqual(usage_line(steps[0]["llm_usage"]), "入力 1,300 tokens（cache 200）・出力 310 tokens（推論 250）・13.3 秒")
+        usage = steps[0]["llm_usage"]
+        assert isinstance(usage, dict)
+        self.assertEqual(usage_line(usage), "入力 1,300 tokens（cache 200）・出力 310 tokens（推論 250）・13.3 秒")
 
     def test_adapter_reads_responses_usage(self) -> None:
+        provider = LlmProviderSettings(provider_id="stub", label="stub", region="", project_id="", api_key="", model="m")
         response = SimpleNamespace(
             status="completed",
             usage=SimpleNamespace(
@@ -183,8 +188,10 @@ class LlmUsageTest(unittest.TestCase):
         usage_token = llm_usage.set(LlmUsage())
         try:
             with self.assertLogs(oci.__name__, level="INFO") as logs:
-                oci._record_usage(response, SimpleNamespace(model="m"), GroundedDraft, 42.0)
-            snapshot = llm_usage.get().snapshot()
+                oci._record_usage(response, provider, GroundedDraft, 42.0)
+            current = llm_usage.get()
+            assert current is not None
+            snapshot = current.snapshot()
         finally:
             llm_usage.reset(usage_token)
         self.assertEqual(
@@ -202,13 +209,13 @@ class LlmUsageTest(unittest.TestCase):
         )
         self.assertIn("schema=GroundedDraft seconds=42.0 input_tokens=5000", logs.output[0])
         # backend の構造化 log は外部の logger の本文を出さないので、値は extra の項目でも渡す。
-        logged = logs.records[0]
+        logged = vars(logs.records[0])
         self.assertEqual(
-            (logged.event, logged.llm_schema, logged.llm_seconds, logged.input_tokens, logged.reasoning_tokens),
+            (logged["event"], logged["llm_schema"], logged["llm_seconds"], logged["input_tokens"], logged["reasoning_tokens"]),
             ("llm_call_usage", "GroundedDraft", 42.0, 5000, 600),
         )
         # usage の無い応答（スタブ・古い endpoint）でも失敗しない。
-        oci._record_usage(SimpleNamespace(status="completed"), SimpleNamespace(model="m"), GroundedDraft, 1.0)
+        oci._record_usage(SimpleNamespace(status="completed"), provider, GroundedDraft, 1.0)
 
 
 if __name__ == "__main__":

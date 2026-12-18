@@ -69,7 +69,7 @@ def run(
 
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("failed", [True, False])
-def test_overflow_records_actual_returned_and_adopted_evidence(monkeypatch, enabled, failed):
+def test_overflow_records_actual_returned_and_adopted_evidence(monkeypatch: pytest.MonkeyPatch, enabled: bool, failed: bool) -> None:
     # 検索用に言い換えた質問と利用者の元の質問が違うときだけ、元の質問は主検索で未検索になり、要求別補完が検索する。
     question = "合成Aの合成手順と合成設定"
     request = "対象は合成A。\n(1) 合成手順を教えてください。\n(2) 合成設定を教えてください。"
@@ -163,7 +163,7 @@ def test_no_overflow_has_real_skip_and_retains_context(monkeypatch: pytest.Monke
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_guide_actual_plan_settings_and_result_are_associated(monkeypatch, enabled):
+def test_guide_actual_plan_settings_and_result_are_associated(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
     guide = plan({"id": "s1", "title": "合成の手順", "retrieval_hints": ["合成の検索語"]})
     recorder = Recorder()
     result = run(monkeypatch, recorder, guide=guide, settings=replace(_rerank_ready_settings(), guide_step_retrieval_enabled=enabled))
@@ -187,7 +187,9 @@ def test_guide_actual_plan_settings_and_result_are_associated(monkeypatch, enabl
         (True, True, True, "attached"),
     ],
 )
-def test_image_preparation_records_identifiers_without_media_or_paths(monkeypatch, has_images, reads_images, available, reason):
+def test_image_preparation_records_identifiers_without_media_or_paths(
+    monkeypatch: pytest.MonkeyPatch, has_images: bool, reads_images: bool, available: bool, reason: str | None
+) -> None:
     images = (
         (
             {

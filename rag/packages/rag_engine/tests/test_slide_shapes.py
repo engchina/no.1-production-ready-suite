@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import io
 import zipfile
+from collections.abc import Sequence
 
 import pytest
 
 from rag_engine.parsing.picture_descriptions import vision_description_text, vision_text_projection
 from rag_engine.parsing.slide_shapes import (
     MAX_CONNECTOR_END_TEXT_CHARS,
+    PresentationShapes,
     read_presentation_shapes,
     slide_shapes_text,
 )
@@ -121,11 +123,11 @@ DIAGRAM = "".join(
 )
 
 
-def _flat(points) -> list[float]:
+def _flat(points: Sequence[Sequence[float]]) -> list[float]:
     return [value for point in points for value in point]
 
 
-def _shapes():
+def _shapes() -> PresentationShapes:
     hidden = _slide(_sp(2, "非表示", (0, 0, 10, 10)) + _cxn(3, 2, None, (0, 0, 5, 5)), hidden=True)
     return read_presentation_shapes(_pptx([hidden, _slide(DIAGRAM), _slide(_sp(2, "本文", (0, 0, 10, 10)))]))
 

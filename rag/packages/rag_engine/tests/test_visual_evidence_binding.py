@@ -5,14 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from rag_engine.generation.answering import AnswerContext, _visual_evidence_anchors
+from rag_engine.generation.answer_images import _visual_evidence_anchors
+from rag_engine.generation.answer_models import AnswerContext, AnswerRecord
 from rag_engine.retrieval.context_builder import ContextChildEvidence, ContextParentEvidence
 from rag_engine.retrieval.evidence_selection import _child_ranges, evidence_spans
 from tests.fictional_examples import STEP_3, STEP_4, STEP_5
 from tests.test_rag_evidence_recovery import rec
 
 
-def fixture_context():
+def fixture_context() -> tuple[AnswerContext, AnswerRecord, dict[str, str]]:
     """画面名と操作の間に長い表示例がある合成画像説明を作る。"""
     body = "配送予定画面\n" + "表示例の補足\n" * 90 + "対象日を入力して追加し、保存で確定します。"
     child = replace(
@@ -44,7 +45,7 @@ def test_attached_picture_keeps_screen_and_action_in_one_bounded_span() -> None:
 
 
 @pytest.mark.parametrize("key,value", [("source_run_id", "other"), ("source", "other.pdf"), ("chunk_id", "other"), ("image_id", "img-2")])
-def test_picture_id_alone_does_not_select_another_document_or_parent(key, value):
+def test_picture_id_alone_does_not_select_another_document_or_parent(key: str, value: str) -> None:
     context, _, image = fixture_context()
     assert not _visual_evidence_anchors(context, [dict(image, **{key: value})])
 

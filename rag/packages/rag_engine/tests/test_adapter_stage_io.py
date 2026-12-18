@@ -10,8 +10,10 @@ from rag_engine.adapters import oci
 from rag_engine.adapters.oracle import store
 from rag_engine.config import get_settings
 from rag_engine.knowledge.classification import ClassificationFilter
+from rag_engine.models.llm import RerankTextRank
 from rag_engine.resources.tracing import bind_trace_observer
 from rag_engine.retrieval.metadata_filters import RetrievalMetadataFilter
+from rag_engine.retrieval.search_stages import CHUNK_POOL_LOAD_STAGE, TEXT_SEARCH_STAGE, VECTOR_SEARCH_STAGE
 from tests.test_adb_vector_store import _ConnectionContext, _stored_chunk
 from tests.test_completion_stage_io import PolicyRecorder
 
@@ -76,17 +78,17 @@ def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch, enable
                 assert "input" not in call and "output" not in call
                 continue
             assert call["input"] and call["output"]
-            if key[1] == store.CHUNK_POOL_LOAD_STAGE:
+            if key[1] == CHUNK_POOL_LOAD_STAGE:
                 assert call["input"]["reuse_cached_pool"] is bool(index)
                 assert call["output"]["reused"] is bool(index)
                 assert [row["chunk_uid"] for row in call["output"]["chunks"]] == ["uid-1", "uid-2"]
-            elif key[1] == store.VECTOR_SEARCH_STAGE:
+            elif key[1] == VECTOR_SEARCH_STAGE:
                 assert call["input"]["candidate_limit"] == 2
                 assert call["input"]["metadata_filter"]["page_numbers"] == [2]
                 assert call["input"]["classification_filter"]["large_category"] == "synthetic-category"
                 assert call["output"]["rankings"] == ([[("uid-1", 0.1)]] * 2 if failure == "none" else [[], []])
                 assert len(call["output"]["failures"]) == (0 if failure == "none" else 2)
-            elif key[1] == store.TEXT_SEARCH_STAGE:
+            elif key[1] == TEXT_SEARCH_STAGE:
                 assert call["output"]["expressions"] == ["{合成質問}", "{合成仮説}", "{追加}"]
                 assert call["output"]["rankings"] == ([[], [], []] if failure == "all" else [[("uid-2", 0.2)]] * 3)
             else:
@@ -107,7 +109,7 @@ def test_rerank_parent_records_real_result_failure_or_cancellation(monkeypatch, 
             raise CancelledError("private-error-sentinel")
         if outcome == "error" or len(calls) == 1:
             raise TimeoutError("private-error-sentinel")
-        return [oci.RerankTextRank(1, 0.9)]
+        return [RerankTextRank(1, 0.9)]
 
     monkeypatch.setattr(oci, "_rerank_text_once", once)
     monkeypatch.setattr(oci, "_is_retryable_error", lambda exc: isinstance(exc, TimeoutError))

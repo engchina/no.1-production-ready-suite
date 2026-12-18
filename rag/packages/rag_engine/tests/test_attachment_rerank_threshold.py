@@ -6,13 +6,14 @@ import pytest
 
 from rag_engine.config import get_settings
 from rag_engine.generation import answering as a
+from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.generation.answer_records import _records_by_rerank_ranks
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from tests.record_fixtures import child, parent
 
 
-def _candidates():
+def _candidates() -> tuple[list[AnswerRecord], list[AnswerRecord]]:
     records = [
         child("a", 1, "資料 A の本文", "a.txt", "pa"),
         child("b", 2, "資料 B の本文", "b.txt", "pb"),
@@ -27,7 +28,7 @@ def _candidates():
 
 
 @pytest.mark.parametrize("threshold", [0.0, 0.1], ids=["below-top-k", "below-min-score"])
-def test_low_scored_attachment_reaches_context(threshold):
+def test_low_scored_attachment_reaches_context(threshold: float) -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=threshold)
     records, parents = _candidates()
     ranks = [RerankTextRank(0, 0.9), RerankTextRank(1, 0.8), RerankTextRank(2, 0.01)]
@@ -48,7 +49,7 @@ def test_low_scored_attachment_reaches_context(threshold):
 
 
 @pytest.mark.parametrize("flag", [None, False, "true"], ids=["no-flag", "false", "string"])
-def test_low_score_without_the_explicit_attachment_flag_is_still_filtered(flag):
+def test_low_score_without_the_explicit_attachment_flag_is_still_filtered(flag: str | bool | None) -> None:
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.1)
     records, _ = _candidates()
     records[-1].metadata[ATTACHMENT_EVIDENCE_KEY] = flag
