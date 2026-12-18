@@ -23,7 +23,7 @@ def test_every_current_field_is_required_without_mutating_saved_input(spec):
     assert saved == before
 
 
-def test_retired_sections_are_not_silently_removed_from_saved_pack():
+def test_retired_sections_are_not_silently_removed_from_saved_pack() -> None:
     saved = builtin_pack().to_dict()
     saved["inquiry_cues"] = {"condition_terms": ["合成条件"]}
     before = deepcopy(saved)
@@ -52,7 +52,7 @@ def test_fill_missing_uses_builtin_value_and_hashes_only_saved_fields(ingest):
     assert saved == before
 
 
-def test_fill_missing_still_rejects_invalid_and_unknown_values():
+def test_fill_missing_still_rejects_invalid_and_unknown_values() -> None:
     spec = next(item for item in FIELD_SPECS if item.kind.value == "pairs")
     saved = builtin_pack().to_dict()
     saved[spec.section][spec.key] = ["合成の誤った組"]
@@ -62,6 +62,6 @@ def test_fill_missing_still_rejects_invalid_and_unknown_values():
     assert set(raised.value.errors) == {f"{spec.section}.{spec.key}", "answer_labels.unknown_key"}
 
 
-def test_complete_pack_hash_is_unchanged_by_fill_missing():
+def test_complete_pack_hash_is_unchanged_by_fill_missing() -> None:
     saved = builtin_pack().to_dict()
     assert build_pack(saved, fill_missing=True).hash == builtin_pack().hash

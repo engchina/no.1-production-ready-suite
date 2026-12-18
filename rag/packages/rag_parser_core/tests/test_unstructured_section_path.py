@@ -5,6 +5,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from rag_parser_core.extraction import DocumentElement
 from rag_parser_core.registry import _structured_from_adapter_elements, _unstructured_adapter_result
 
 BODY = (
@@ -13,7 +14,9 @@ BODY = (
 )
 
 
-def _element(category, text, *, depth=None, filetype="text/plain"):
+def _element(
+    category: str, text: str, *, depth: int | None = None, filetype: str = "text/plain"
+) -> SimpleNamespace:
     return SimpleNamespace(
         category=category,
         text=text,
@@ -21,20 +24,24 @@ def _element(category, text, *, depth=None, filetype="text/plain"):
     )
 
 
-def _parse(monkeypatch, elements, content_type):
+def _parse(
+    monkeypatch: pytest.MonkeyPatch, elements: list[SimpleNamespace], content_type: str
+) -> list[DocumentElement]:
     module = ModuleType("unstructured.partition.auto")
-    module.partition = lambda **_: elements
+    monkeypatch.setattr(module, "partition", lambda **_: elements, raising=False)
     monkeypatch.setitem(sys.modules, "unstructured.partition.auto", module)
-    return _unstructured_adapter_result(
-        b"source", source_profile=None, content_type=content_type
-    ).extraction.elements
+    result = _unstructured_adapter_result(b"source", source_profile=None, content_type=content_type)
+    assert result.extraction is not None
+    return result.extraction.elements
 
 
-def _paths(elements):
+def _paths(elements: list[DocumentElement]) -> list[tuple[str, str, list[str]]]:
     return [(element.kind, element.text[:12], element.section_path) for element in elements]
 
 
-def test_plain_text_paragraph_classified_as_title_stays_out_of_section_path(monkeypatch):
+def test_plain_text_paragraph_classified_as_title_stays_out_of_section_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -48,7 +55,9 @@ def test_plain_text_paragraph_classified_as_title_stays_out_of_section_path(monk
     assert [element.section_path for element in elements] == [["第1章 合成の概要"]] * 3
 
 
-def test_plain_text_numbered_heading_classified_as_narrative_starts_a_section(monkeypatch):
+def test_plain_text_numbered_heading_classified_as_narrative_starts_a_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -68,7 +77,9 @@ def test_plain_text_numbered_heading_classified_as_narrative_starts_a_section(mo
     ]
 
 
-def test_plain_text_numbered_headings_take_their_level_from_the_number(monkeypatch):
+def test_plain_text_numbered_headings_take_their_level_from_the_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -100,7 +111,7 @@ def test_plain_text_body_lines_with_number_like_prefix_are_not_promoted(monkeypa
     assert elements[1].section_path == ["第1章 合成の概要"]
 
 
-def test_long_title_without_terminal_is_body(monkeypatch):
+def test_long_title_without_terminal_is_body(monkeypatch: pytest.MonkeyPatch) -> None:
     long_line = "合成の値が続く行" * 20
     elements = _parse(
         monkeypatch,
@@ -111,7 +122,9 @@ def test_long_title_without_terminal_is_body(monkeypatch):
     assert elements[1].section_path == ["第1章 合成の概要"]
 
 
-def test_plain_text_titles_without_body_join_the_preceding_section(monkeypatch):
+def test_plain_text_titles_without_body_join_the_preceding_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """本文を挟まずに見出しが続く Title は一覧の項目として直前の見出しの本文に入る(#5315)。"""
     elements = _parse(
         monkeypatch,
@@ -137,7 +150,9 @@ def test_plain_text_titles_without_body_join_the_preceding_section(monkeypatch):
     ]
 
 
-def test_plain_text_titles_listed_in_a_row_all_join_the_preceding_section(monkeypatch):
+def test_plain_text_titles_listed_in_a_row_all_join_the_preceding_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -163,7 +178,9 @@ def test_plain_text_titles_listed_in_a_row_all_join_the_preceding_section(monkey
     ] * 2
 
 
-def test_plain_text_numbered_heading_without_body_stays_a_heading(monkeypatch):
+def test_plain_text_numbered_heading_without_body_stays_a_heading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -183,7 +200,7 @@ def test_plain_text_numbered_heading_without_body_stays_a_heading(monkeypatch):
     ]
 
 
-def test_plain_text_titles_with_body_stay_headings(monkeypatch):
+def test_plain_text_titles_with_body_stay_headings(monkeypatch: pytest.MonkeyPatch) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -253,7 +270,9 @@ def test_markup_headings_build_hierarchy_from_category_depth(monkeypatch, filety
     ]
 
 
-def test_markup_heading_tag_ending_with_a_sentence_mark_stays_a_heading(monkeypatch):
+def test_markup_heading_tag_ending_with_a_sentence_mark_stays_a_heading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [_element("Title", "合成の手順を確認する。", depth=0, filetype="text/html")],
@@ -263,7 +282,9 @@ def test_markup_heading_tag_ending_with_a_sentence_mark_stays_a_heading(monkeypa
     assert elements[0].section_path == ["合成の手順を確認する。"]
 
 
-def test_html_paragraph_inferred_as_title_without_tag_depth_is_body(monkeypatch):
+def test_html_paragraph_inferred_as_title_without_tag_depth_is_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     elements = _parse(
         monkeypatch,
         [
@@ -276,7 +297,9 @@ def test_html_paragraph_inferred_as_title_without_tag_depth_is_body(monkeypatch)
     assert elements[1].section_path == ["第1章 合成の概要"]
 
 
-def test_office_depth_builds_hierarchy_and_sentence_title_is_body(monkeypatch):
+def test_office_depth_builds_hierarchy_and_sentence_title_is_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     filetype = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     elements = _parse(
         monkeypatch,
@@ -292,7 +315,9 @@ def test_office_depth_builds_hierarchy_and_sentence_title_is_body(monkeypatch):
     assert elements[2].section_path == ["合成のスライド", "合成の要点"]
 
 
-def test_narrative_numbered_line_is_not_promoted_outside_plain_text(monkeypatch):
+def test_narrative_numbered_line_is_not_promoted_outside_plain_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     filetype = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     elements = _parse(
         monkeypatch,
@@ -305,7 +330,7 @@ def test_narrative_numbered_line_is_not_promoted_outside_plain_text(monkeypatch)
     assert elements[1].section_path == ["合成の見出し"]
 
 
-def test_other_adapters_keep_their_title_as_is():
+def test_other_adapters_keep_their_title_as_is() -> None:
     """Unstructured 以外の adapter の変換は文字の形で見出しを直さない。"""
     extraction = _structured_from_adapter_elements(
         [_element("Title", BODY)],

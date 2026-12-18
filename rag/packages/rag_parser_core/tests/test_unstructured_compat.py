@@ -20,7 +20,7 @@ def test_stub_is_installed_when_pi_heif_is_absent(monkeypatch: pytest.MonkeyPatc
 
     assert unstructured_compat.ensure_pi_heif_absent_stub() is True
     stub = sys.modules["pi_heif"]
-    assert stub.register_heif_opener() is None  # type: ignore[attr-defined]
+    assert stub.register_heif_opener() is None
     # 2 回目は置き直さない。
     assert unstructured_compat.ensure_pi_heif_absent_stub() is False
     assert sys.modules["pi_heif"] is stub

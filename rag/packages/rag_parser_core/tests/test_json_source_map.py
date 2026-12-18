@@ -2,11 +2,42 @@
 
 import hashlib
 import json
-from typing import Any
+from typing import Any, TypedDict, TypeGuard
 
 import pytest
 
 from rag_parser_core.xml_tree_json import element_paragraphs, xml_tree_json_extraction
+
+
+class _Span(TypedDict):
+    start: int
+    end: int
+    pointer: str
+    source_start: int
+    source_end: int
+
+
+def _is_span(value: object) -> TypeGuard[_Span]:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("pointer"), str)
+        and all(
+            type(value.get(key)) is int for key in ("start", "end", "source_start", "source_end")
+        )
+    )
+
+
+def _spans(locator: object, element_id: str | None) -> list[_Span]:
+    assert isinstance(locator, dict)
+    elements = locator["elements"]
+    assert isinstance(elements, dict) and element_id is not None
+    values = elements[element_id]
+    assert isinstance(values, list)
+    result: list[_Span] = []
+    for value in values:
+        assert _is_span(value)
+        result.append(value)
+    return result
 
 
 def _node(tag: str, *children: Any, **attrs: str) -> dict[str, Any]:
@@ -65,7 +96,7 @@ def test_extraction_records_exact_node_ranges_without_synthetic_heading(ascii_on
     pointers = []
     for element in extracted.elements:
         assert element.element_id
-        spans = maps[element.element_id]
+        spans = _spans(locator, element.element_id)
         assert isinstance(spans, list) and spans
         for span in spans:
             assert isinstance(span, dict)
@@ -86,7 +117,7 @@ def test_normalized_whitespace_is_not_claimed_as_source() -> None:
     locator = extracted.parser_artifacts.get("json_source_map")
     assert isinstance(locator, dict)
     element = extracted.elements[0]
-    spans = locator["elements"][element.element_id]
+    spans = _spans(locator, element.element_id)
     assert "Alpha Beta Gamma" in element.text
     covered = "".join(element.text[s["start"] : s["end"]] for s in spans)
     assert covered == "AlphaBetaGamma"
@@ -108,10 +139,10 @@ def test_every_recorded_fixture_range_is_exact_and_survives_serialization() -> N
     assert extracted is not None
     extracted = StructuredExtraction.model_validate_json(extracted.model_dump_json())
     payload = json.loads(raw)
-    maps = extracted.parser_artifacts["json_source_map"]["elements"]
+    locator = extracted.parser_artifacts["json_source_map"]
     count = 0
     for element in extracted.elements:
-        for span in maps[element.element_id]:
+        for span in _spans(locator, element.element_id):
             count += 1
             leaf = _resolve(payload, span["pointer"])
             assert (
@@ -162,7 +193,7 @@ def test_formatting_marks_do_not_shift_persisted_source_ranges() -> None:
     extracted = xml_tree_json_extraction(json.dumps(payload).encode())
     assert extracted is not None
     element = extracted.elements[0]
-    maps = extracted.parser_artifacts["json_source_map"]["elements"][element.element_id]
+    maps = _spans(extracted.parser_artifacts["json_source_map"], element.element_id)
     for span in maps:
         source = _resolve(payload, span["pointer"])
         assert (
@@ -204,7 +235,7 @@ def test_merged_table_cell_records_one_to_many_mapping_without_markdown_syntax()
     extraction = xml_tree_json_extraction(raw)
     assert extraction is not None
     element = extraction.elements[0]
-    spans = extraction.parser_artifacts["json_source_map"]["elements"][element.element_id]
+    spans = _spans(extraction.parser_artifacts["json_source_map"], element.element_id)
     repeated = [span for span in spans if element.text[span["start"] : span["end"]] == "Repeated"]
     assert len(repeated) == 2
     assert repeated[0]["pointer"] == repeated[1]["pointer"]
@@ -222,5 +253,5 @@ def test_single_long_sentence_retains_its_end_and_source_locator() -> None:
     assert element.text.endswith(sentence)
     paragraphs = element_paragraphs(extraction, element)
     assert paragraphs and paragraphs[0].sentence_ends == ()
-    mapped = extraction.parser_artifacts["json_source_map"]["elements"][element.element_id]
+    mapped = _spans(extraction.parser_artifacts["json_source_map"], element.element_id)
     assert mapped[-1]["source_end"] == len(sentence)

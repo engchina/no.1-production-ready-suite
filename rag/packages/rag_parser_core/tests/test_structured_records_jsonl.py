@@ -339,13 +339,21 @@ def test_long_jsonl_records_line_of_each_record_id() -> None:
     result = registry._structured_records_jsonl_result(data)
     assert result.extraction is not None
     source_map = result.extraction.parser_artifacts["source_map"]
+    assert isinstance(source_map, dict)
     assert source_map["scheme"] == "jsonl_line"
     assert source_map["sha256"] == hashlib.sha256(data).hexdigest()
     lines = data.decode().split("\n")
     elements = result.extraction.elements
-    assert set(source_map["elements"]) == {element.element_id for element in elements}
+    by_id = source_map["elements"]
+    assert isinstance(by_id, dict)
+    assert set(by_id) == {element.element_id for element in elements}
     for element in (elements[0], elements[150], elements[-1]):
-        span = source_map["elements"][element.element_id][0]
+        assert element.element_id is not None
+        spans = by_id[element.element_id]
+        assert isinstance(spans, list)
+        span = spans[0]
+        assert isinstance(span, dict) and isinstance(span["locator"], str)
+        assert isinstance(span["source_start"], int) and isinstance(span["source_end"], int)
         line = int(span["locator"].removeprefix("line="))
         assert json.loads(lines[line - 1])["record_id"] == element.element_id
         assert data.decode()[span["source_start"] : span["source_end"]] == lines[line - 1]
