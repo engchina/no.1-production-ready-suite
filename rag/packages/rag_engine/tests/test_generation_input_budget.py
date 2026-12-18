@@ -1,10 +1,11 @@
 """根拠ブロックと固定入力の予算を、本文の途中切断や必須根拠の除外なしに守る。"""
 
 from dataclasses import replace
+from typing import TypedDict, Unpack
 
 import pytest
 
-from rag_engine.config import get_settings
+from rag_engine.config import Settings, get_settings
 from rag_engine.generation.input_budget import (
     GenerationInputBudgetExceeded,
     ensure_model_input,
@@ -12,7 +13,11 @@ from rag_engine.generation.input_budget import (
 )
 
 
-def settings(**overrides):
+class _Overrides(TypedDict, total=False):
+    answer_max_input_tokens: int
+
+
+def settings(**overrides: Unpack[_Overrides]) -> Settings:
     base = get_settings(environ={}, dotenv_path=None)
     providers = {key: replace(value, max_output_tokens=100) for key, value in base.llm_providers.items()}
     return replace(base, llm_providers=providers, **overrides)

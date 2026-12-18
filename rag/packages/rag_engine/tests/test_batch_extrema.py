@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,7 @@ FMT = DocumentFormat(document=1, template="R{row} = {value};")
 PLAN = BatchPlan(operation="max", first_row=1, last_row=5, group_size=2, document_count=1, documents=[FMT], remaining_request="")
 
 
-def piece(i, text):
+def piece(i: int, text: str) -> dict[str, Any]:
     return {**span(i, text), "document_scope": KEY, "source": "合成A"}
 
 

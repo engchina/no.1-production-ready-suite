@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from typing import Any
 from unittest.mock import patch
 
 from rag_engine.adapters.oci import (
@@ -111,7 +112,7 @@ def test_context_image_description_does_not_declare_every_red_frame_as_target() 
     assert "判別に迷う場合は、画像1と内容が一致する枠を対象とする" in prompt
 
 
-def _prompt(metadata):
+def _prompt(metadata: dict[str, Any]) -> str:
     return _render_prompt(metadata, template=DEFAULT_IMAGE_RETRIEVAL_PROMPT)
 
 

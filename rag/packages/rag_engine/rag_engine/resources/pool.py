@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from threading import RLock
-from typing import Any
+from typing import cast
 
 
 class ModelPool:
@@ -10,14 +10,15 @@ class ModelPool:
 
     def __init__(self) -> None:
         self._lock = RLock()
-        self._entries: dict[str, tuple[object, Any, Callable[[], None] | None]] = {}
+        self._entries: dict[str, tuple[object, object, Callable[[], None] | None]] = {}
 
-    def get(self, key, loader, *, signature=None, unloader=None):
+    def get[T](self, key: str, loader: Callable[[], T], *, signature: object = None, unloader: Callable[[], None] | None = None) -> T:
         """モデルを一度だけ構築する。loader の失敗はキャッシュしない。"""
         with self._lock:
             entry = self._entries.get(key)
             if entry is not None and entry[0] == signature:
-                return entry[1]
+                # 同じキーと署名は同じローダーの戻り値を表す。
+                return cast(T, entry[1])
             self.unload(key)
             value = loader()
             self._entries[key] = (signature, value, unloader)

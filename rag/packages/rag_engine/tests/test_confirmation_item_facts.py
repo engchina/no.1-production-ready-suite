@@ -31,7 +31,7 @@ AUTH_LOG = "エラー発生時刻の認証ログ（auth.log）の該当行（原
 CODE_TABLE = "「支払区分コード表」の区分の定義（区分の意味を確かめる）"
 
 
-def fact(text, who, *, known=False, decides=True):
+def fact(text: str, who: str, *, known: bool = False, decides: bool = True) -> dict[str, str | bool]:
     return {"text": text, "who_can_answer": who, "already_known": known, "decides": decides}
 
 

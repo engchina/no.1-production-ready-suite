@@ -910,7 +910,7 @@ def search_adb_hybrid_chunks(
             failures: dict[tuple[str, str, str], str] = {}
 
             def read_ranking(
-                channel: str, query: str, operation: Callable[..., Any], *args: Any, **kwargs: Any
+                channel: str, query: str, operation: Callable[..., list[tuple[str, float | None]]], *args: Any, **kwargs: Any
             ) -> list[tuple[str, float | None]]:
                 try:
                     return operation(*args, **kwargs)
@@ -2871,7 +2871,7 @@ def _json_dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def _read_json(value: Any, expected: type) -> Any:
+def _read_json[T](value: Any, expected: type[T]) -> T:
     """Oracle native JSON・文字列・LOB を読み、壊れた非空値は握り潰さない。
 
     SQL NULL と空文字は空コンテナとして扱う。返却値は複製し、後段の

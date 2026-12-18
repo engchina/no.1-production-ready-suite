@@ -3,6 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from typing import Any, NotRequired, TypedDict
 
 import pytest
 from pydantic import ValidationError
@@ -34,7 +35,12 @@ def reader(system, prompt, schema):
     return oci._parse_text_with_retry(system, prompt, settings, schema, provider)
 
 
-def output(prompt):
+class _ReadingOutput(TypedDict):
+    findings: NotRequired[list[dict[str, Any]]]
+    extra: NotRequired[int]
+
+
+def output(prompt: str) -> _ReadingOutput:
     original = prompt.split("\n\n## Step 4:", 1)[0]
     values = json.loads(original)["evidence"]
     return {"findings": [finding(row) for row in values]}

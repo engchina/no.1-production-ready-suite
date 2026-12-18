@@ -2,6 +2,7 @@
 
 import pytest
 
+from rag_engine.retrieval.guide_steps import GuidePlan
 from tests.test_guide_steps import _cover, _patch_search, _settings, context, parent, plan
 
 
@@ -14,7 +15,7 @@ def test_five_required_steps_are_not_cut_by_optional_kind_limit(monkeypatch: pyt
     assert trace["unsearched_step_ids"] == []
 
 
-def _refs(count):
+def _refs(count: int) -> GuidePlan:
     return plan(
         *(
             {

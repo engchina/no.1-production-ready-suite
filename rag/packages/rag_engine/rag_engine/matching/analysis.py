@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import typing
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Literal
@@ -72,7 +73,7 @@ def normalize_text(text: str, policy: AnalysisPolicy = DEFAULT_POLICY) -> str:
     return value
 
 
-def _clusters(text: str):
+def _clusters(text: str) -> typing.Iterator[tuple[int, int]]:
     """結合文字・濁点・Hangul の合成を分断せず、変換元の範囲を保つ。"""
     start = 0
     for index in range(1, len(text)):
