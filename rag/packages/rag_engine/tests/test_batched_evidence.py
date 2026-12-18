@@ -670,7 +670,9 @@ def test_over_limit_answer_cites_only_units_of_the_final_input() -> None:
             values = json.loads(prompt)["evidence"]
             return reading(schema, findings=[finding(value, answer=PRINCIPLE) for value in values if body(value).startswith(PRINCIPLE)])
         generated.append(prompt)
-        unit = re.search(r"(?m)^\d+\| \[(E[0-9]+\.[0-9]+)\] " + re.escape(PRINCIPLE), prompt).group(1)
+        match = re.search(r"(?m)^\d+\| \[(E[0-9]+\.[0-9]+)\] " + re.escape(PRINCIPLE), prompt)
+        assert match is not None
+        unit = match.group(1)
         # 読取の番号（B1-1）は最終生成の単位ではないので、本文に書いても引用にならない。
         return reading(
             schema,
@@ -915,7 +917,9 @@ def test_reading_answer_rule_is_sent_once_from_the_schema() -> None:
 
     text = "合成の規則 A は 3 日とする。\nただし、例外 B では 5 日とする。"
     value = {"source_id": "doc#0", "text": text, "source": "合成の資料 A", "page": 1}
-    schema = type_to_text_format_param(_reading_model([value]))["schema"]
+    definition = type_to_text_format_param(_reading_model([value]))
+    assert definition["type"] == "json_schema"
+    schema = definition["schema"]
     guided, _stripped = with_schema_field_guide(BATCH_READING_PROMPT, schema)
     rule = "条件、例外、否定、数値、比較対象の違いを保つ"
     assert rule in READING_ANSWER_DESCRIPTION
@@ -928,8 +932,8 @@ def _limit_full_sources(monkeypatch: pytest.MonkeyPatch, marker: str, limit: int
     """最終生成の入力の判定だけを、全文の原文（``marker`` を含む）の数が ``limit`` を超えると入らないことにする
     （字数は入るのに token の判定で入らない試行の合成）。読取の入力の判定は変えない。判定の結果を順に返す。"""
     import rag_engine.generation.batched_evidence as module
+    from rag_engine.generation.input_budget import model_input_measurement as original
 
-    original = module.model_input_measurement
     results = []
 
     def measure(settings, system, prompt, schema, **kwargs):
@@ -996,7 +1000,9 @@ def test_last_unfit_trial_keeps_the_citations_of_the_final_generation(monkeypatc
     def model[T: BaseModel](system: str, prompt: str, settings: object, schema: type[T], **kwargs: object) -> T:
         if issubclass(schema, BatchReading):
             return reading(schema, findings=[finding(value, answer="合成の記載です。") for value in json.loads(prompt)["evidence"][:1]])
-        unit = re.search(r"\[(E[0-9]+\.[0-9]+)\] 合成の記載[0-9]+です。", prompt).group(1)
+        match = re.search(r"\[(E[0-9]+\.[0-9]+)\] 合成の記載[0-9]+です。", prompt)
+        assert match is not None
+        unit = match.group(1)
         return reading(schema, {"answer_body": f"合成の記載があります。[{unit}]", "response_kind": "answered", "confidence": "high"})
 
     def unused(*args: object, **kwargs: object) -> None:

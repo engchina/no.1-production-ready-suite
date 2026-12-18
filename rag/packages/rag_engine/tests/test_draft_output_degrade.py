@@ -73,6 +73,7 @@ def test_64_identical_plans_are_collapsed_and_recorded_without_changing_the_sche
     wire = generation_draft_wire_model()
     parsed = wire.model_validate_json(_wire_json(request_coverage=[_plan("E1")] * PLAN_LIMIT))
 
+    assert isinstance(parsed, GroundedDraft)
     assert [plan.request_id for plan in parsed.request_coverage] == ["Q1"]
     assert parsed._collapsed_duplicates == {"request_coverage": PLAN_LIMIT - 1}
     canonical = canonical_generation_draft(parsed)
@@ -87,6 +88,7 @@ def test_distinct_entries_are_kept_and_a_distinct_overflow_still_fails() -> None
     # 内容の違う entry は寄せない（順序も保つ）。
     other = {**_plan("E1"), "evidence_scope": []}
     parsed = wire.model_validate_json(_wire_json(request_coverage=[_plan("E1"), other, _plan("E1"), other]))
+    assert isinstance(parsed, GroundedDraft)
     assert [len(plan.evidence_scope) for plan in parsed.request_coverage] == [1, 0]
     assert parsed._collapsed_duplicates == {"request_coverage": 2}
     # 上限は寄せた後の件数で判定する。内容の違う entry が上限を超えれば不合格のまま（切り詰めない）。

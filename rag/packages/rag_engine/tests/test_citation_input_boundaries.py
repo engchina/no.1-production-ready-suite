@@ -34,7 +34,7 @@ def child(parent: AnswerRecord, text: str, key: str) -> AnswerRecord:
 
 @pytest.mark.parametrize("text", ["=" * 99, "---", "===\n___", "|---|---|", "***\n```\n---"])
 def test_structure_only_record_is_not_an_independent_evidence_span(text: str) -> None:
-    diagnostics: list[dict] = []
+    diagnostics: list[dict[str, object]] = []
     assert evidence_spans("操作方法", [record(text)], budget=4000, diagnostics=diagnostics) == []
     assert any(row.get("reason_code") == "structural_only" for row in diagnostics)
 
