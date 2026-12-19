@@ -61,6 +61,8 @@ Python 3.12 と uv の隔離環境を使い、各パッケージの uv.lock、�
 
 ## ローカルの検証の範囲
 
+- 外部サービスの検査（#6961）は開発用の接続先を確認してから、各 backend で `uv sync --locked --dev` を済ませ、repo 直下で `SUITE_LIVE_SYNTHETIC=1 python3 scripts/live_integration/run.py` を実行する。引数に `database agent rag nl2sql` の一部を指定できる。未指定なら全件を実行し、DB の確認に失敗したら中止する。失敗・未実行はいずれも終了値が 0 以外になる。通常の CI は外部を呼ばない。
+- Wallet、モデルの接続設定と権限が必要で、合成入力のモデル利用料がかかる。Agent は最大 3 送信、RAG は埋め込み・再順位付けの SDK 呼出し合計 4 回以内と生成 API 4 回以内（引数調整による再送は別）、NL2SQL は Select AI で 1 回生成する。NL2SQL は開発用 DB に一時表とプロファイルを作って削除し、別ユーザーのアクセス拒否を確かめる。強制終了すると一時オブジェクトが残る可能性がある。
 実装と同時にテストを追加・更新し、該当範囲の lint・型チェック・テストの結果を報告する。ローカルでは変更した範囲だけを検査し、全件は CI に任せる。PR の `検証結果` には、ローカルの command と CI の job の結果を分けて書く。
 
 - backend: 変更したファイルの `ruff check` / `ruff format --check`、関係するテスト（`uv run pytest tests/test_<対象>.py`）と `uv run pytest --lf -x`。`mypy` は変更したパッケージを渡してよい。全件を流すなら `-n auto`。全テスト・全体の `mypy`・`pip-audit` は CI。
