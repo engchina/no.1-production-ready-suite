@@ -1,10 +1,10 @@
 ---
 title: "CI とローカルの検証の範囲"
-version: 1.0.0
+version: 2.0.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-06
+updated: 2026-12-19
 ---
 
 # CI とローカルの検証の範囲
@@ -18,7 +18,8 @@ updated: 2026-12-06
 - 必須 check は **`CI OK`** だけ（skip は成功扱い）。**job を追加したら `ci-ok` の `needs` に足し、すべての job に `timeout-minutes`（通常 10〜15 分、e2e は実測の倍程度）を付ける。**
 - PR の e2e は約 1 分の smoke と、差分に影響を受ける spec（`e2e-impact`。smoke の spec は重ねず、全件なら smoke を飛ばす）。全件は `e2e-nightly.yml` が毎晩実行する。キャッシュの方針は `ci.yml` の platform の節のコメント。
 - **PR の e2e は desktop が全件、375px（mobile）の project は画面幅に依存する test（`@responsive` の tag と、名前の括弧で `mobile` / `375px` を前提にするもの）だけ**（`ci.yml` の `E2E_MOBILE_SCOPE=responsive`。#1582）。nightly とローカルは両方の project で全件。
-- **実 Oracle の結合テスト**（Oracle AI Database Free。`.github/workflows/oracle-integration.yml`）は、3 製品を `integration-nightly.yml` が毎晩、PR と main の push では DB の層（migration・system schema・Oracle の adapter / store・実 Oracle の fixture。`ci.yml` の changes の `<製品>_oracle`）を変えた製品だけを実行する。DB の層のファイルを足したら filter にも足す。**実 Oracle のテストは skip のまま成功にしない**: この CI では RAG の `oracle_db` が `RAG_TEST_REQUIRE_ORACLE=1` で失敗にし、`.github/scripts/pytest-skip-gate.py` が許可の一覧に無い skip と 0 件を失敗にする（#1595。DB の準備が壊れても「全部 skip で成功」にならない）。
+- **実 Oracle の結合テスト**（Oracle AI Database Free。 `.github/workflows/oracle-integration.yml`）は、3 製品を毎晩実行する。PR と main では DB 層と各製品の `backend/tests/**/*.py` の変更で該当製品を、共通の検査処理の変更で全製品を実行する。DB 層の追加時は `ci.yml` の filter も確認する。各 backend で実行するファイルは repo 直下から `python3 scripts/oracle_inventory.py rag`（または `agent` / `nl2sql`）で確認できる。新しい実 DB 用の環境変数や専用環境のテストを追加するときは分類とテストを更新する。
+- **実 Oracle のテストは skip のまま成功にしない**（#1595）。RAG は `RAG_TEST_REQUIRE_ORACLE=1` を設定する。分割前に全対象ファイルの収集を確認し、分割後は `.github/scripts/pytest-skip-gate.py` が JUnit の実行数、成否、xfail、skip と理由を報告する。実行 0 件、失敗、未許可の skip は失敗とする。NL2SQL の専用環境の 2 件だけは名前と理由を照合する。混在ファイルには単体テストも含むため、ジョブの実行数を DB に接続した件数として扱わない。
 - **RAG の実 Oracle 結合テストは、独立した runner / DB container の 2 shard で全件を分担する。** 収集した node ID の安定した hash で配分し、各 shard で migration の冪等確認と skip gate を実行する。同じ schema 内は既存の `xdist_group("oracle")` で直列に保つ（cleanup が他のテストの行を消すため）。所要時間は job の各 step と `--durations=20` で確認する。標準 image 用の disk cleanup は RAG だけで行う。
 - 製品横断の評価（`suite/evaluation`）は `Suite / Evaluation`、platform の採点の部品（`platform/packages/evaluation_scoring`）は `Platform / evaluation_scoring` が確かめる（部品の変更では使う側の `RAG / Backend`・`Suite / Evaluation` も動く。#3240）。suite のテストが読む platform の契約・製品の評価セットは `changes` の `suite_evaluation` の filter に足す。RAG の job（`RAG / Engine`・`RAG / Backend`）は、契約のうち RAG が読むもの（`rag_contracts`: `rag-tools.json`・RAG の出力の合成の例 `fixtures/rag-tool-outputs.json` と、Agent の回答の節の事例を除く `answer-passages`）の変更でだけ動く。RAG のテストが新しい契約を読むなら `rag_contracts` に足す（Agent・NL2SQL の契約を読まないことは `rag/backend/tests/test_product_boundaries.py`、Agent が RAG・NL2SQL・suite の内部に依存しないことは `agent/backend/tests/test_product_boundaries.py` が確かめる）。
 - OCI / Oracle / LLM を呼ぶ層は CI では決定論スタブ / 録画応答でテストし、実サービスは手動 / ステージングで確かめる。
@@ -44,7 +45,7 @@ updated: 2026-12-06
 - **依存を足す・外すときは [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) も同じ PR でそろえる。** `Suite / Scripts` の `scripts/third-party-notices.py check` が、表の部品が lockfile の依存から外れたときと、npm に permissive でないライセンスの package が増えて表に無いときに失敗する（lockfile の変更でも動く。Python のライセンスは lockfile に無いので、手順は同じ文書の「一覧の更新の手順」。#3392）。
 - **platform の frontend の package（`platform/packages/*/package.json`）の依存を変えたら、3 製品の `frontend/package-lock.json` も同じ PR で合わせる**（各製品の `frontend/` で `npm install --package-lock-only --ignore-scripts`）。製品の lock はその依存の範囲を書き写していて、ずれても `npm ci` は通る。`Suite / Scripts` の `scripts/check-frontend-lock-sync.py` が、写しが `package.json` と違うときに失敗する（Dependabot の platform の frontend の更新でも起きる。#6231）。
 - **文書は `Docs check` の job の `scripts/check-docs.py check` が確かめる（変更の種類で絞らず毎回動く。Markdown を変えない PR でも、文書がリンクするファイルを消す・改名するとリンクが切れるため。#6139）。** `docs/` の下の文書の先頭の項目（仕様の文書は `title` / `version` / `status` / `owner` / `created` / `updated`、決定・知見・保管した文書はそれぞれの項目）、切れた相対リンク、1,200 行を超える文書、どの Markdown からも参照されない文書、root の `AGENTS.md` の表に入口の無い直下のディレクトリを失敗にする。**`version` と `updated` は、影響度が MEDIUM 以上の変更で上げる**（MEDIUM は minor、HIGH は major。LOW の変更では変えない。並行する PR が同じ行を変えて衝突するのを避けるため）。基準は [knowledge.md](./knowledge.md)。月次の確認（800 行を超えた文書・6 か月更新の無い文書・テストの層の比率・知見の集計）は `docs-health-monthly.yml` が毎月 Issue にする。
-- **テストの層の比率の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Suite / Scripts` の `scripts/test-pyramid.py` が数え（E2E は Playwright の spec、Integration は実 Oracle を使う pytest（`oracle-integration.yml` が実行するものと同じ印: RAG は fixture `oracle_db`、NL2SQL / Agent は `<製品>_RUN_ORACLE_INTEGRATION`）、Unit はそれ以外の pytest と frontend の単体テスト）、目標から 10 ポイントを超えて外れた層を warning で出す（失敗にはしない）。テストを足すときは、足りない層から足す。
+- **テストの層の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Suite / Scripts` の `scripts/test-pyramid.py` が定義数を集計し、目標から 10 ポイントを超えて外れると警告する。Playwright の spec は E2E、Python の実 Oracle は関数ごとに Free と専用環境に分ける。実 DB を使わず複数の部品や HTTP の境界を検査する場合は、テスト関数の docstring に独立した行で `integration: component` または `integration: http` と明記する。その他は Unit。分類の指定で実行対象は変わらない。パラメーター展開や skip を含む実績は各ジョブで確認する。
 - `AGENTS.md` の大きさは `Suite / Scripts` の `scripts/check-agents-md-size.sh` が確かめる（直下は 20 KiB、直下と各ディレクトリの `AGENTS.md` の合計は 32 KiB まで。`AGENTS.md`・`docs/agents/` の変更でも動く。#2276）。超えたら詳細を `docs/agents/`（製品は `<製品>/docs/agents/`）へ移す。
 
 ## 依存を含む全件型検査（#6946）

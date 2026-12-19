@@ -107,56 +107,6 @@ jobs:
             esac
           done
 
-      # RAG: 実の Oracle に依存するテスト（fixture `oracle_db`・tests/_oracle_test_db.py）。
-      # 3 製品のテストは手元の .env を読まない（#1972）ので、接続の設定を環境変数で渡す。
-      - name: Oracle integration tests (RAG)
-        if: inputs.product == 'rag'
-        env:
-          RAG_TEST_REQUIRE_ORACLE: "1"
-          ORACLE_TEST_SHARD_INDEX: ${{ matrix.shard }}
-        run: |
-          set -a
-          # shellcheck source=/dev/null
-          . ../../platform/.env
-          set +a
-          mapfile -t files < <(grep -rlE --include='test_*.py' 'oracle_db|_oracle_test_db' tests | sort)
-          printf '%s\n' "${files[@]}"
-          export PYTHONPATH="${GITHUB_WORKSPACE}/.github/scripts${PYTHONPATH:+:${PYTHONPATH}}"
-          uv run pytest -p oracle_ci_shard --oracle-shard-count 2 --oracle-shard-index "${ORACLE_TEST_SHARD_INDEX}" \
-            -n auto -rs --durations=20 --junitxml="${RUNNER_TEMP}/junit.xml" "${files[@]}"
-          python3 ../../.github/scripts/pytest-skip-gate.py "${RUNNER_TEMP}/junit.xml"
-
-      # NL2SQL: Oracle の明示 opt-in のテスト。Free に無い ADB の機能を使うもの（Select AI の
-      # test_select_ai_quoted_object_list_oracle_live.py・DeepSec の test_deepsec_real_oracle_integration.py）は
-      # 実行しない。LLM の Select AI の test_select_ai_generates_into_staging_only（NL2SQL_SYNTHETIC_LLM_LIVE_TEST）と、
-      # DBMS_CLOUD の DBA_LOAD_OPERATIONS を読む test_capture_session_reads_adb_load_operations
-      # （NL2SQL_SYNTHETIC_ADB_LIVE_TEST）は skip を許す。
-      # 3 製品のテストは手元の .env を読まない（#1972）ので、接続の設定を環境変数で渡す（PLATFORM_ORACLE_USER は
-      # conftest が APP に固定する）。
-      - name: Oracle integration tests (NL2SQL)
-        if: inputs.product == 'nl2sql'
-        env:
-          NL2SQL_RUN_ORACLE_INTEGRATION: "1"
-          NL2SQL_SYNTHETIC_LIVE_TEST: "1"
-        run: |
-          set -a
-          # shellcheck source=/dev/null
-          . ../../platform/.env
-          set +a
-          uv run pytest -rs --junitxml="${RUNNER_TEMP}/junit.xml" \
-            tests/test_domain_management_oracle_live.py \
-            tests/test_oracle_select_preparation_oracle_live.py \
-            tests/test_nl2sql_admin_audit_oracle_live.py \
-            tests/test_nl2sql_db_admin_chat_history_oracle_live.py \
-            tests/test_nl2sql_history_sort_oracle_live.py \
-            tests/test_nl2sql_profile_delete_oracle_live.py \
-            tests/test_nl2sql_synthetic_oracle_live.py \
-            tests/test_nl2sql_synthetic_preview_oracle_live.py \
-            tests/test_system_schema_columns_oracle_live.py
-          python3 ../../.github/scripts/pytest-skip-gate.py "${RUNNER_TEMP}/junit.xml" \
-            --allow "test_nl2sql_synthetic_preview_oracle_live::test_select_ai_generates_into_staging_only" \
-            --allow "test_nl2sql_synthetic_oracle_live::test_capture_session_reads_adb_load_operations"
-
       # Agent: migration の後の状態を読み、ready（管理対象がそろっている）を確かめる
       # （--status は ready でなくても 0 で終わる）。
       - name: System schema status (Agent)
@@ -165,27 +115,46 @@ jobs:
           uv run python -m app.cli.agent_system_schema --status > "${RUNNER_TEMP}/status.json"
           python3 -c 'import json, sys; s = json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["data"]["status"]; print("status:", s); sys.exit(0 if s == "ready" else 1)' "${RUNNER_TEMP}/status.json"
 
-      # Agent: Run の事実（AGENT_RUN_FACTS）の MERGE と集計の SQL（#1822）と、Run・業務 Agent の
-      # 1 件 = 1 行の保存（2 つのプロセスが書いても更新を消さない。#1916）・以前の全体の snapshot を
-      # 行に移す migration 016・Run が 1,000 件での小さな変更の時間（#1939）・Run の span の共通の span の表への
-      # 書き込みと読み出し（#3226）を実の Oracle で実行する
-      # （接続は platform/.env の PLATFORM_ORACLE_* を環境変数に読み込む。テストは .env を読まない。#1972）。
-      # skip のまま成功にしない。
-      - name: Oracle integration tests (Agent)
-        if: inputs.product == 'agent'
+      # 選定に失敗した場合に空の引数で全テストを走らせない。収集と実績は別に検査する。
+      - name: Oracle integration tests
         env:
-          AGENT_RUN_ORACLE_INTEGRATION: "1"
+          PRODUCT: ${{ inputs.product }}
+          ORACLE_TEST_SHARD_INDEX: ${{ matrix.shard }}
         run: |
+          set -euo pipefail
+          python3 ../../scripts/oracle_inventory.py "$PRODUCT" > "${RUNNER_TEMP}/oracle-files"
+          mapfile -t files < "${RUNNER_TEMP}/oracle-files"
+          test "${#files[@]}" -gt 0
+          printf '%s\n' "${files[@]}"
           set -a
           # shellcheck source=/dev/null
           . ../../platform/.env
           set +a
-          uv run pytest -rs --junitxml="${RUNNER_TEMP}/junit.xml" \
-            tests/test_run_facts_oracle_live.py \
-            tests/test_runtime_checkpoint_oracle_live.py \
-            tests/test_system_schema_columns_oracle_live.py \
-            tests/test_trace_spans_oracle_live.py
-          python3 ../../.github/scripts/pytest-skip-gate.py "${RUNNER_TEMP}/junit.xml"
+          export PYTHONPATH="${GITHUB_WORKSPACE}/.github/scripts${PYTHONPATH:+:${PYTHONPATH}}"
+          options=()
+          allow=()
+          case "${PRODUCT}" in
+            rag)
+              export RAG_TEST_REQUIRE_ORACLE=1
+              options=(--oracle-shard-count 2 --oracle-shard-index "${ORACLE_TEST_SHARD_INDEX}" -n auto --durations=20)
+              ;;
+            nl2sql)
+              export NL2SQL_RUN_ORACLE_INTEGRATION=1 NL2SQL_SYNTHETIC_LIVE_TEST=1
+              # Free で確認できない専用環境の 2 件だけ、理由も照合する。
+              allow=(
+                --allow "test_nl2sql_synthetic_preview_oracle_live::test_select_ai_generates_into_staging_only=isolated Select AI opt-in"
+                --allow "test_nl2sql_synthetic_oracle_live::test_capture_session_reads_adb_load_operations=isolated ADB opt-in"
+              )
+              ;;
+            agent) export AGENT_RUN_ORACLE_INTEGRATION=1 ;;
+            *) exit 1 ;;
+          esac
+          status=0
+          uv run pytest -p oracle_ci_shard --oracle-require-files "${options[@]}" -rs \
+            --junitxml="${RUNNER_TEMP}/junit.xml" "${files[@]}" || status=$?
+          # 失敗時も実績を報告し、pytest 自体の失敗を成功で上書きしない。
+          python3 ../../.github/scripts/pytest-skip-gate.py "${RUNNER_TEMP}/junit.xml" "${allow[@]}"
+          exit "$status"
 
       - name: Stop Oracle
         if: always()

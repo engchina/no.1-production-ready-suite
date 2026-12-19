@@ -15,6 +15,23 @@ from oracle_ci_shard import pytest_collection_modifyitems, shard_for
 
 
 class OracleShardTests(unittest.TestCase):
+    def test_require_files_checks_before_sharding(self) -> None:
+        config = Mock(args=["tests/test_a.py", "tests/test_b.py"])
+        config.getoption.side_effect = {
+            "--oracle-shard-count": 2,
+            "--oracle-shard-index": 0,
+            "--oracle-require-files": True,
+        }.__getitem__
+        items = [SimpleNamespace(nodeid=f"{path}::test_case[1]") for path in config.args]
+        pytest_collection_modifyitems(config, items.copy())
+        with (
+            unittest.mock.patch.dict(
+                sys.modules, {"pytest": SimpleNamespace(UsageError=ValueError)}
+            ),
+            self.assertRaisesRegex(ValueError, "test_b.py"),
+        ):
+            pytest_collection_modifyitems(config, items[:1])
+
     def test_shards_cover_all_items_once_and_preserve_order(self) -> None:
         original = [SimpleNamespace(nodeid=f"tests/test_a.py::test_case[{i}]") for i in range(1000)]
         for count in (1, 2, 3):
@@ -24,6 +41,7 @@ class OracleShardTests(unittest.TestCase):
                 config.getoption.side_effect = {
                     "--oracle-shard-count": count,
                     "--oracle-shard-index": index,
+                    "--oracle-require-files": False,
                 }.__getitem__
                 items = original.copy()
                 pytest_collection_modifyitems(config, items)
@@ -66,6 +84,7 @@ class OracleShardTests(unittest.TestCase):
                 config.getoption.side_effect = {
                     "--oracle-shard-count": count,
                     "--oracle-shard-index": index,
+                    "--oracle-require-files": False,
                 }.__getitem__
                 with (
                     unittest.mock.patch.dict(

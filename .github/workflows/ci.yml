@@ -443,8 +443,15 @@ jobs:
               - ".github/workflows/**"
               - ".github/actions/**"
             # 実 Oracle の結合テスト（oracle-integration.yml。#1595）の対象の DB の層: migration・system schema・
-            # Oracle の adapter / store・実 Oracle の fixture とテスト。ここに無い DB のコードを足したら、ここにも足す。
+            # Oracle の adapter / store・実行経路。新しい DB のコードを足したら、ここにも足す。
+            # 実 Oracle のテストはファイル名だけでは区別できない。追加・移動・削除や fixture の変更も
+            # 漏らさないよう、backend/tests の Python 変更でその製品だけを起動し、実行対象は別途選別する。
             oracle_common:
+              - ".github/workflows/integration-nightly.yml"
+              - ".github/scripts/oracle-deadlock-summary.py"
+              - "scripts/oracle_inventory.py"
+              - "scripts/test-pyramid.py"
+              - "platform/packages/system_settings_backend/src/pr_system_settings/guardrails.py"
               - ".github/workflows/oracle-integration.yml"
               - ".github/scripts/oracle-free-ci.sh"
               - ".github/scripts/oracle-free-pull.sh"
@@ -459,14 +466,18 @@ jobs:
               - "platform/packages/system_settings_backend/src/pr_system_settings/auth/store.py"
               - "platform/packages/system_settings_backend/src/pr_system_settings/trace_recording.py"
             rag_oracle:
-              - "rag/backend/tests/test_trace_body_persistence_oracle.py"
-              - "rag/backend/tests/test_rag_flow.py"
-              - "rag/backend/tests/test_ingestion_attempt_receipts_oracle.py"
-              - "rag/backend/app/clients/graph_recommend_quota.py"
-              - "rag/backend/app/rag/graph_recommend.py"
+              - "rag/backend/tests/**/*.py"
+              - "rag/backend/app/clients/graph_*.py"
+              - "rag/backend/app/rag/graph_*.py"
+              - "rag/backend/app/api/routes/graph_*.py"
+              - "rag/backend/app/api/routes/knowledge_graph_*.py"
+              - "rag/backend/app/rag/ingestion_worker.py"
+              - "rag/backend/app/rag/pipeline.py"
+              - "rag/backend/app/rag/input_guardrail.py"
+              - "rag/backend/app/mcp/**/*.py"
+              - "rag/backend/app/api/routes/mcp.py"
+              - "rag/backend/app/api/routes/chat.py"
               - "rag/backend/app/clients/evaluation_testset_store.py"
-              - "rag/backend/tests/test_evaluation_testsets_oracle.py"
-              - "rag/backend/tests/test_approved_faq_5107_migration.py"
               - "rag/artifacts/oracle-schema-migration.*"
               - "rag/packages/rag_engine/rag_engine/retrieval/text_search_tokenizer.py"
               # 全文検索の索引に入れる文字列の正規化（質問の側との対応は実 Oracle で確かめる。#5116）。
@@ -482,14 +493,10 @@ jobs:
               - "rag/backend/app/rag/chunk_source_projection.py"
               - "rag/backend/app/rag/evaluation_jobs.py"
               - "rag/backend/app/rag/evaluation_result_storage.py"
-              - "rag/backend/tests/test_evaluation_result_storage_oracle.py"
               - "rag/backend/app/clients/native_hybrid_schema.py"
               # 埋め込みの別表と原生索引の JSON・整理の要求の同期（#5241）。
-              - "rag/backend/tests/test_chunk_embeddings_oracle.py"
               - "rag/backend/app/clients/native_*maintenance*.py"
               - "rag/backend/app/rag/native_index_maintenance.py"
-              - "rag/backend/tests/test_native_maintenance*.py"
-              - "rag/backend/tests/test_native_index_maintenance*.py"
               - "rag/backend/app/services/json_source_window.py"
               - "rag/packages/rag_parser_core/rag_parser_core/json_source_map.py"
               - "rag/packages/rag_engine/rag_engine/adapters/oracle/native_hybrid.py"
@@ -501,36 +508,25 @@ jobs:
               - "rag/backend/app/clients/wiki_graph_store.py"
               - "rag/backend/app/clients/wiki_graph_index.py"
               - "rag/backend/app/rag/wiki_models.py"
-              - "rag/backend/tests/test_wiki_store_oracle.py"
               - "rag/backend/app/rag/document_summary.py"
-              - "rag/backend/tests/test_document_summary_oracle.py"
               - "rag/backend/app/clients/section_map_store.py"
-              # 字のとおりの検索（MCP の rag_grep）の SQL の見え方の条件（#5293）。
-              - "rag/backend/tests/test_rag_grep_oracle.py"
               - "rag/backend/app/rag/section_map_service.py"
               - "rag/backend/app/rag/document_crop.py"
-              - "rag/backend/tests/test_chunk_set_bound_artifacts_oracle.py"
               - "rag/backend/app/clients/recipe_version_log.py"
               - "rag/backend/app/clients/chunk_set_retention_store.py"
               - "rag/backend/app/rag/chunk_set_retention.py"
-              - "rag/backend/tests/test_chunk_set_retention_oracle.py"
-              - "rag/backend/tests/test_recipe_activation_baseline_oracle.py"
-              # 解析後の本文の重複の SQL（#5313）。
-              - "rag/backend/tests/test_extracted_text_duplicate_oracle.py"
               - "rag/backend/app/clients/extraction_revision_store.py"
               - "rag/backend/app/clients/section_revision_store.py"
               - "rag/backend/app/rag/reference_*.py"
-              - "rag/backend/tests/conftest.py"
-              - "rag/backend/tests/_oracle_test_db.py"
-              - "rag/backend/tests/_ai_stubs.py"
-              - "rag/backend/tests/test_*oracle*.py"
-              - "rag/backend/tests/test_query_history_retirement.py"
-              - "rag/backend/tests/test_document_categories.py"
               - "rag/backend/app/clients/support_guide_store.py"
               - "rag/backend/app/clients/language_pack_release_store.py"
               - "rag/backend/app/rag/language_pack_retired_fields.py"
               - "rag/backend/app/rag/language_pack_contract.py"
             nl2sql_oracle:
+              - "nl2sql/backend/tests/**/*.py"
+              - "nl2sql/backend/app/features/nl2sql/*service.py"
+              - "nl2sql/backend/app/features/nl2sql/sql_lexing.py"
+              - "nl2sql/backend/app/features/nl2sql/guardrails.py"
               - "nl2sql/backend/migrations/**"
               - "nl2sql/backend/app/cli/nl2sql_system_schema.py"
               - "nl2sql/backend/app/cli/app_security_migrate.py"
@@ -538,10 +534,13 @@ jobs:
               - "nl2sql/backend/app/features/nl2sql/oracle_*.py"
               - "nl2sql/backend/app/features/nl2sql/*store.py"
               - "nl2sql/backend/app/features/nl2sql/synthetic_oracle.py"
-              - "nl2sql/backend/tests/conftest.py"
-              - "nl2sql/backend/tests/*oracle_live*.py"
               - "nl2sql/backend/app/features/nl2sql/db_admin_chat_columns.py"
             agent_oracle:
+              - "agent/backend/tests/**/*.py"
+              - "agent/backend/app/features/agent/*runtime*.py"
+              - "agent/backend/app/features/agent/tool_concurrency.py"
+              - "agent/backend/app/features/agent/tools.py"
+              - "agent/backend/app/features/agent/guardrails.py"
               - "agent/backend/app/main.py"
               - "agent/backend/app/system_schema.py"
               - "agent/backend/app/oracle_connection.py"
@@ -549,8 +548,6 @@ jobs:
               - "agent/backend/app/features/agent/*_store.py"
               - "agent/backend/app/features/agent/storage_*.py"
               - "agent/backend/app/features/agent/*_migration.py"
-              # Run・業務 Agent の Oracle の repository（1 件 = 1 行の読み書き。#1939）。
-              - "agent/backend/app/features/agent/runtime.py"
               # Run の span の共通の span の表への書き込みと読み出し（#3226）。
               - "agent/backend/app/features/agent/trace_spans.py"
               # 共通の span の表の SQL と bind（#3271。実 Oracle は Agent の結合テストで確かめる）。
@@ -558,7 +555,6 @@ jobs:
               # Run の事実と確かめるべき実行のシグナルの SQL（#1822）と、実 Oracle の結合テスト。
               - "agent/backend/app/features/agent/run_facts.py"
               - "agent/backend/app/features/agent/run_signals.py"
-              - "agent/backend/tests/*oracle_live*.py"
             # frontend / backend のどちらにも属さない platform のファイル（.env.example・contracts/・scripts/・templates/ 等）。
             # answer-passages の事例は answer_passages_contract で判定する（#1488）。
             platform_other:
@@ -2321,7 +2317,10 @@ jobs:
       - name: Test check-docs and test-pyramid
         run: python3 -m unittest discover -s scripts/tests -p 'test_check_docs.py' -v && python3 -m unittest discover -s scripts/tests -p 'test_test_pyramid.py' -v
 
-      # テストの層の比率（目標 Unit 70 / Integration 20 / E2E 10）。測定だけで、外れても失敗にしない（warning を出す）。
+      - name: Test integration inventory and triggers
+        run: python3 -m unittest discover -s scripts/tests -p 'test_integration_*.py' -v
+
+      # 静的に数えた定義数を報告する。実行数や成功数は Oracle の job で確かめる。
       - name: Test pyramid
         run: python3 scripts/test-pyramid.py --github
 
