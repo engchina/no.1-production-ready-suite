@@ -127,6 +127,7 @@ def test_runtime_pool_separates_actors_and_restores_session_after_error(
         assert adapter.execute_select("SELECT 1 AS K FROM DUAL", 1).rows == [{"K": 1}]
 
 
+@pytest.mark.skipif(not os.getenv("BOUNDARY_READER_PASSWORD"), reason="専用の読取利用者が必要です")
 def test_reader_loses_access_after_revoke_on_reused_connection(
     adapter: OracleNl2SqlAdapter, table: str
 ) -> None:
