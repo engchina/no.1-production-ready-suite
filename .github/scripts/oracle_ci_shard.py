@@ -22,6 +22,7 @@ def shard_for(nodeid: str, count: int) -> int:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("oracle-shard")
+    group.addoption("--oracle-require-files", action="store_true")
     group.addoption("--oracle-shard-count", type=int, default=1)
     group.addoption("--oracle-shard-index", type=int, default=0)
 
@@ -33,6 +34,14 @@ def pytest_collection_modifyitems[Item: _Node](config: pytest.Config, items: lis
         import pytest
 
         raise pytest.UsageError("Oracle shard の count / index が範囲外です。")
+    # shard ごとに空になるファイルはあり得るため、分割前に全ファイルの収集を確かめる。
+    if config.getoption("--oracle-require-files"):
+        missing = set(config.args) - {item.nodeid.partition("::")[0] for item in items}
+        if missing:
+            import pytest
+
+            raise pytest.UsageError("テストを収集できないファイル: " + ", ".join(sorted(missing)))
+
     selected: list[Item] = []
     deselected: list[Item] = []
     for item in items:

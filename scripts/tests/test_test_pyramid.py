@@ -5,8 +5,14 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import os
+import tempfile
 import unittest
+from collections import Counter
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "test_pyramid", Path(__file__).resolve().parent.parent / "test-pyramid.py"
@@ -42,6 +48,92 @@ class LayerOfTest(unittest.TestCase):
             "from tests.test_oracle_db_paths import _recipe_row",
         ):
             self.assertEqual(layer_of("x/backend/tests/test_a.py", text), "unit", text)
+
+    def test_count_each_definition_once(self) -> None:
+        text = '''
+class TestFlow:
+    @pytest.mark.parametrize("item", [1, 2])
+    async def test_component(self, item):
+        """境界を確かめる。
+        integration: component
+        """
+    def test_http(self):
+        """integration: http"""
+
+def test_fixture():
+    """integration: component と書く例"""
+    data = """
+def test_not_real(oracle_db): ...
+"""
+    def test_nested(): ...
+
+def test_ambiguous():
+    """integration: component
+    integration: http
+    """
+'''
+        self.assertEqual(
+            test_pyramid.definitions("scripts/tests/test_a.py", text),
+            {"unit": 2, "http": 1, "component": 1},
+        )
+
+    def test_inventory_inputs_are_not_real_connections(self) -> None:
+        path = Path(__file__)
+        counts = test_pyramid.definitions(
+            "scripts/tests/test_test_pyramid.py", path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(set(counts), {"unit"})
+        self.assertEqual(
+            counts["unit"],
+            unittest.defaultTestLoader.loadTestsFromTestCase(LayerOfTest).countTestCases(),
+        )
+
+    def test_mixed_fixture_file(self) -> None:
+        text = '''
+def test_real(oracle_db):
+    """integration: http"""
+def test_ordinary():
+    pass
+'''
+        self.assertEqual(
+            test_pyramid.definitions("rag/backend/tests/test_a.py", text),
+            {"unit": 1, "free": 1},
+        )
+
+    def test_dedicated_and_free(self) -> None:
+        text = """
+@pytest.mark.skipif(os.getenv("NL2SQL_SYNTHETIC_LIVE_TEST") != "1", reason="isolated Oracle opt-in")
+def test_free(): ...
+
+@pytest.mark.skipif(
+    os.getenv("NL2SQL_SYNTHETIC_LLM_LIVE_TEST") != "1", reason="isolated Select AI opt-in"
+)
+def test_select_ai_generates_into_staging_only(): ...
+"""
+        self.assertEqual(
+            test_pyramid.definitions(
+                "nl2sql/backend/tests/test_nl2sql_synthetic_preview_oracle_live.py", text
+            ),
+            {"free": 1, "dedicated": 1},
+        )
+
+    def test_summary_distinguishes_definitions_and_github_warnings(self) -> None:
+        row = Counter(unit=97, free=1, dedicated=1, component=1)
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary"
+            summary.write_text("先の記録\n", encoding="utf-8")
+            output = io.StringIO()
+            with (
+                patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}),
+                redirect_stdout(output),
+            ):
+                test_pyramid.report({"agent": row}, github=True)
+            text = summary.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("先の記録"))
+            self.assertIn("定義数", text)
+            self.assertIn("| 合計 | 97 | 3 | 0 | 97% / 3% / 0% | 1 | 1 | 1 | 0 |", text)
+            self.assertIn("::warning::テストの比率: integration は 3%", output.getvalue())
+            self.assertEqual(output.getvalue().count("::warning::"), 2)
 
 
 if __name__ == "__main__":
