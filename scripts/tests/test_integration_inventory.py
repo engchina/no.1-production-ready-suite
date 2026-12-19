@@ -131,10 +131,10 @@ def test_read(): ...
 
     def test_dedicated_and_mock_files_are_excluded(self) -> None:
         nl = set(discover("nl2sql"))
+        self.assertIn("tests/test_nl2sql_name_order_oracle_live.py", nl)
         for name in (
             "test_deepsec_real_oracle_integration.py",
             "test_nl2sql_cross_schema_integration.py",
-            "test_nl2sql_name_order_oracle_live.py",
             "test_select_ai_quoted_object_list_oracle_live.py",
         ):
             self.assertNotIn(f"tests/{name}", nl)

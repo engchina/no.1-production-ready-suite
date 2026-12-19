@@ -1,0 +1,192 @@
+"""共通認証の更新が別接続の利用者にも反映されることを Oracle Free で検証する。"""
+
+from __future__ import annotations
+
+import os
+import secrets
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from fastapi import Request
+from pr_system_settings.auth.api_keys import ApiKeyCreateRequest, api_key_view, hash_api_key
+from pr_system_settings.auth.domain import UserRecord
+from pr_system_settings.auth.errors import SecurityApiError
+
+from app.features.agent.mcp_server import _visible
+from app.oracle_connection import connect_platform_oracle
+from app.security.domain import RoleRecord
+from app.security.permissions import MENU_CHAT
+from app.security.service import SecurityService
+from app.security.store import OracleSecurityStore
+from app.settings import Settings
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("AGENT_RUN_ORACLE_INTEGRATION") != "1",
+    reason="実 Oracle の結合テストだけで実行する",
+)
+
+
+@dataclass
+class Accounts:
+    service: SecurityService
+    reader: UserRecord
+    peer: UserRecord
+    role: RoleRecord
+    password: str = field(repr=False)
+
+    def set_access(self, enabled: bool) -> None:
+        user = self.reader
+        self.reader = self.service.store.update_user(
+            user.user_uuid,
+            expected_version=user.version,
+            display_name=user.display_name,
+            status="ACTIVE",
+            role_ids=[self.role.role_id] if enabled else [],
+        )
+
+
+@pytest.fixture
+def accounts() -> Iterator[Accounts]:
+    store = OracleSecurityStore()
+    service = SecurityService(store, Settings(_env_file=None))
+    password = secrets.token_urlsafe(32)
+    digest = service._hash_password(password)
+    reader, peer, role_id = (str(uuid4()) for _ in range(3))
+    role = RoleRecord(
+        role_id=role_id,
+        role_code="R_" + uuid4().hex[:20],
+        display_name="合成閲覧者",
+        description="結合検査",
+        is_built_in=False,
+        archived=False,
+        version=1,
+        permissions={MENU_CHAT},
+        agent_ids={"test-a", "test-b"},
+    )
+
+    def create(uid: str) -> UserRecord:
+        return store.create_user(
+            UserRecord(
+                user_uuid=uid,
+                login_user_id="test-" + uid,
+                display_name="合成利用者",
+                password_hash=digest,
+                status="ACTIVE",
+                force_password_change=False,
+                failed_login_count=0,
+                locked_until=None,
+                version=1,
+                role_ids=[role_id],
+            )
+        )
+
+    try:
+        store.create_role(role)
+        yield Accounts(service, create(reader), create(peer), role, password)
+    finally:
+        with connect_platform_oracle() as connection, connection.cursor() as cursor:
+            for uid in (reader, peer):
+                cursor.execute("DELETE FROM PLATFORM_API_KEYS WHERE OWNER_USER_UUID=:id", id=uid)
+                cursor.execute("DELETE FROM PLATFORM_AUTH_SESSIONS WHERE USER_UUID=:id", id=uid)
+                cursor.execute("DELETE FROM PLATFORM_USER_ROLES WHERE USER_UUID=:id", id=uid)
+                cursor.execute("DELETE FROM PLATFORM_USERS WHERE USER_UUID=:id", id=uid)
+            cursor.execute("DELETE FROM AGENT_ROLE_PERMISSIONS WHERE ROLE_ID=:id", id=role_id)
+            cursor.execute("DELETE FROM AGENT_ROLE_AGENTS WHERE ROLE_ID=:id", id=role_id)
+            cursor.execute("DELETE FROM PLATFORM_ROLES WHERE ROLE_ID=:id", id=role_id)
+            connection.commit()
+        assert store.get_user(reader) is None and store.get_user(peer) is None
+        assert store.get_role(role_id) is None
+
+
+def test_session_reloads_role_and_logout_is_per_session(accounts: Accounts) -> None:
+    service = accounts.service
+    login = accounts.reader.login_user_id
+    _, token, _ = service.login(login, accounts.password)
+    _, other, _ = service.login(accounts.peer.login_user_id, accounts.password)
+    assert MENU_CHAT in service.authenticate_session(token).permissions
+    accounts.set_access(False)
+    assert MENU_CHAT not in service.authenticate_session(token).permissions
+    assert MENU_CHAT in service.authenticate_session(other).permissions
+    accounts.set_access(True)
+    principal = service.authenticate_session(token)
+    assert MENU_CHAT in principal.permissions
+    service.logout(principal)
+    _, fresh, _ = service.login(login, accounts.password)
+    with pytest.raises(SecurityApiError) as exc:
+        service.authenticate_session(token)
+    assert exc.value.status_code == 401
+    assert service.authenticate_session(fresh).user_uuid == accounts.reader.user_uuid
+    assert service.authenticate_session(other).user_uuid == accounts.peer.user_uuid
+
+
+def test_api_key_uses_current_role_and_key_scope(
+    accounts: Accounts, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = accounts.service
+    actor, _, _ = service.login(accounts.reader.login_user_id, accounts.password)
+    record, secret = service.create_api_key(
+        ApiKeyCreateRequest(
+            name="合成キー", products=["agent"], resource_scopes={"agent": ["test-a", "test-c"]}
+        ),
+        actor=actor,
+    )
+
+    def request() -> Request:
+        principal, key = service.authenticate_api_key(
+            secret, local_principal=lambda: actor, local_enabled=False
+        )
+        result = Request({"type": "http"})
+        result.state.principal = principal
+        result.state.api_key = key
+        return result
+
+    (saved,) = service.list_api_keys(actor)
+    assert saved.token_hash == hash_api_key(secret)
+    assert secret not in api_key_view(saved).model_dump_json()
+    before = request()
+    assert _visible(before, "test-a")
+    assert not _visible(before, "test-b")
+    assert not _visible(before, "test-c")
+    accounts.set_access(False)
+    assert not _visible(request(), "test-a")
+    accounts.set_access(True)
+    assert _visible(request(), "test-a")
+    service.revoke_api_key(record.key_id, actor=actor)
+    with pytest.raises(SecurityApiError) as exc:
+        request()
+    assert exc.value.status_code == 401
+    _, other_key = service.create_api_key(
+        ApiKeyCreateRequest(name="別製品", products=["rag"]), actor=actor
+    )
+    with pytest.raises(SecurityApiError) as forbidden:
+        service.authenticate_api_key(other_key, local_principal=lambda: actor, local_enabled=False)
+    assert forbidden.value.status_code == 403
+    assert secret not in caplog.text
+
+
+def test_failure_during_role_write_rolls_back(
+    accounts: Accounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = OracleSecurityStore._replace_user_roles
+    user = accounts.reader
+
+    def fail_after_write(cursor: Any, user_uuid: str, role_ids: Iterable[str]) -> None:
+        original(cursor, user_uuid, role_ids)
+        cursor.execute("SELECT COUNT(*) FROM PLATFORM_USER_ROLES WHERE USER_UUID=:id", id=user_uuid)
+        assert cursor.fetchone()[0] == 0
+        # 更新中の別接続には、コミット前の削除が見えない。
+        assert OracleSecurityStore().get_user(user_uuid) == user
+        raise RuntimeError("書き込み中断")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(OracleSecurityStore, "_replace_user_roles", staticmethod(fail_after_write))
+        with pytest.raises(RuntimeError, match="書き込み中断"):
+            accounts.set_access(False)
+    assert OracleSecurityStore().get_user(user.user_uuid) == user
+    accounts.set_access(False)
+    assert not accounts.reader.role_ids
+    accounts.set_access(True)
+    assert accounts.reader.role_ids == [accounts.role.role_id]
