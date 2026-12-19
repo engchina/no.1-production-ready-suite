@@ -644,6 +644,13 @@ jobs:
           # イベントの比較元が検証するマージ結果の親より古い場合も取得する（#6879）。
           fetch-depth: 0
 
+      - name: Compare test definitions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/test-pyramid.py --github --base "$BASE_SHA"
+          python3 -m unittest discover -s scripts/tests -p 'test_integration_component.py'
+
       - name: Set up uv for Python checks
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -788,6 +795,8 @@ jobs:
     defaults:
       run:
         working-directory: platform/packages/backend_core
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -840,7 +849,7 @@ jobs:
       # -n auto: pytest-xdist で runner の CPU 数だけ並列に実行する（#344）。--durations=20: 遅いテストの上位 20 件を
       # log に出す（#1591。1 テストの上限は pyproject の pytest-timeout の timeout）。
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r src
@@ -848,6 +857,16 @@ jobs:
       - name: Dependency audit
         if: needs.changes.outputs.platform_backend_core_deps == 'true'
         run: uv run pip-audit --skip-editable
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   platform-system-settings-backend:
     name: Platform / system_settings_backend (pr_system_settings)
@@ -858,6 +877,8 @@ jobs:
     defaults:
       run:
         working-directory: platform/packages/system_settings_backend
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -908,7 +929,7 @@ jobs:
       # -n auto: pytest-xdist で runner の CPU 数だけ並列に実行する（#344）。--durations=20: 遅いテストの上位 20 件を
       # log に出す（#1591。1 テストの上限は pyproject の pytest-timeout の timeout）。
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r src
@@ -916,6 +937,16 @@ jobs:
       - name: Dependency audit
         if: needs.changes.outputs.platform_system_settings_deps == 'true'
         run: uv run pip-audit --skip-editable
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # 製品の評価と suite の評価が共有する採点の部品（#3240）。標準 library だけ。
   platform-evaluation-scoring:
@@ -927,6 +958,8 @@ jobs:
     defaults:
       run:
         working-directory: platform/packages/evaluation_scoring
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -959,7 +992,7 @@ jobs:
         run: uv run mypy src tests
 
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r src
@@ -967,6 +1000,16 @@ jobs:
       - name: Dependency audit
         if: needs.changes.outputs.platform_evaluation_scoring_deps == 'true'
         run: uv run pip-audit --skip-editable
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # OCI Enterprise AI の呼び方の共通の規則（#3418）。標準 library だけ。pr_system_settings と suite が使う。
   platform-enterprise-ai:
@@ -978,6 +1021,8 @@ jobs:
     defaults:
       run:
         working-directory: platform/packages/enterprise_ai
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1010,7 +1055,7 @@ jobs:
         run: uv run mypy src tests
 
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r src
@@ -1018,6 +1063,16 @@ jobs:
       - name: Dependency audit
         if: needs.changes.outputs.platform_enterprise_ai_deps == 'true'
         run: uv run pip-audit --skip-editable
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # Anthropic Claude の Messages API を公式の SDK で呼ぶ部品（#5546）。テストは録画の応答で、実の API は呼ばない。
   platform-anthropic-messages:
@@ -1029,6 +1084,8 @@ jobs:
     defaults:
       run:
         working-directory: platform/packages/anthropic_messages
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1061,7 +1118,7 @@ jobs:
         run: uv run mypy src tests
 
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r src
@@ -1069,6 +1126,16 @@ jobs:
       - name: Dependency audit
         if: needs.changes.outputs.platform_anthropic_messages_deps == 'true'
         run: uv run pip-audit --skip-editable
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # ---------------------------------------------------------------- rag
 
@@ -1086,6 +1153,8 @@ jobs:
     defaults:
       run:
         working-directory: rag/backend
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       # backend は共有 production-ready-backend-core（../../platform/packages/backend_core）に path 依存する。
       - name: Checkout
@@ -1146,7 +1215,7 @@ jobs:
       # テストを書き換えありで流し直して詳細を出す（step の結果は失敗のまま）。--durations=20 は #1591。
       - name: Test
         run: |
-          uv run pytest -n auto --durations=20 --assert=plain && exit 0
+          uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml" --assert=plain && exit 0
           echo "失敗したテストを、assert の詳細付きで流し直します（--lf）。"
           uv run pytest --lf --lfnf=none --maxfail=20 || true
           exit 1
@@ -1172,6 +1241,16 @@ jobs:
           sed -i -E 's/^(torch[a-z]*)==([^ ;+]+)\+cpu /\1==\2 /' "${RUNNER_TEMP}/requirements.txt"
           uvx "pip-audit@${version}" --disable-pip -r "${RUNNER_TEMP}/requirements.txt"
 
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
   rag-engine:
     name: RAG / Engine
     needs: changes
@@ -1181,6 +1260,8 @@ jobs:
     defaults:
       run:
         working-directory: rag/packages/rag_engine
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1212,7 +1293,17 @@ jobs:
 
       # rag_poc 由来の解析・分割・回答・FAQ/ドメインキーワードの回帰テスト。
       - name: Test rag_engine
-        run: uv run --locked --no-sync python -m pytest -q tests
+        run: uv run --locked --no-sync python -m pytest -q tests --junitxml="$RUNNER_TEMP/tests.xml"
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   services-scripts-lint:
     name: Lint / services & scripts
@@ -1324,6 +1415,8 @@ jobs:
     defaults:
       run:
         working-directory: rag/services/parsers/docling
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1357,7 +1450,7 @@ jobs:
       - name: Test
         env:
           HF_HUB_OFFLINE: "1"
-        run: uv run --no-sync --with pytest python -m pytest -q tests
+        run: uv run --no-sync --with pytest python -m pytest -q tests --junitxml="$RUNNER_TEMP/tests.xml"
 
       # 版は rag/backend の uv.lock の bandit にそろえる（Lint / services & scripts の ruff と同じ）。
       - name: Security scan
@@ -1379,6 +1472,16 @@ jobs:
           sed -i -E 's/^(torch[a-z]*)==([^ ;+]+)\+cpu /\1==\2 /' "${RUNNER_TEMP}/requirements.txt"
           uvx "pip-audit@${version}" --disable-pip -r "${RUNNER_TEMP}/requirements.txt"
 
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
   # 実際の Unstructured で原本の位置の記録が成り立つことを確かめる（private な処理に依存する。#4100）。
   rag-parser-unstructured:
     name: RAG / Parser unstructured
@@ -1389,6 +1492,8 @@ jobs:
     defaults:
       run:
         working-directory: rag/services/parsers/unstructured
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1419,7 +1524,17 @@ jobs:
       - name: Test
         env:
           HF_HUB_OFFLINE: "1"
-        run: uv run --no-sync --with pytest python -m pytest -q tests
+        run: uv run --no-sync --with pytest python -m pytest -q tests --junitxml="$RUNNER_TEMP/tests.xml"
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   rag-frontend:
     name: RAG / Frontend
@@ -1500,6 +1615,8 @@ jobs:
     defaults:
       run:
         working-directory: rag/frontend
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1538,6 +1655,16 @@ jobs:
           name: rag-playwright-smoke
           path: rag/frontend/test-results
           retention-days: 7
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py playwright rag/frontend/playwright-report/results.json "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # ---------------------------------------------------------------- nl2sql
 
@@ -1617,6 +1744,8 @@ jobs:
     defaults:
       run:
         working-directory: nl2sql/frontend
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1661,6 +1790,16 @@ jobs:
           path: nl2sql/frontend/test-results
           retention-days: 7
 
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py playwright nl2sql/frontend/playwright-report/results.json "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
   nl2sql-backend:
     name: NL2SQL / Backend
     needs: changes
@@ -1676,6 +1815,8 @@ jobs:
     defaults:
       run:
         working-directory: nl2sql/backend
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       # backend は共有 production-ready-backend-core（../../platform/packages/backend_core）に path 依存する。
       - name: Checkout
@@ -1730,7 +1871,7 @@ jobs:
       # -n auto: pytest-xdist で runner の CPU 数だけ並列に実行する（#344）。--durations=20: 遅いテストの上位 20 件を
       # log に出す（#1591。1 テストの上限は pyproject の pytest-timeout の timeout）。
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r app
@@ -1741,6 +1882,16 @@ jobs:
         # lists 48.0.1 as the first fixed version. Keep auditing all other findings.
         # dependency-audit-nightly.yml にも同じ ignore を書く。
         run: uv run pip-audit --skip-editable --ignore-vuln GHSA-537c-gmf6-5ccf
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # ---------------------------------------------------------------- agent
   #
@@ -1762,6 +1913,8 @@ jobs:
     defaults:
       run:
         working-directory: agent
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       # backend は ../../platform の共有パッケージに path 依存する。
       - name: Checkout
@@ -1798,7 +1951,7 @@ jobs:
           SKIP_AUDIT: ${{ needs.changes.outputs.agent_deps == 'true' && '0' || '1' }}
           UV_SYNC_ARGS: "--locked --dev"
           # pytest-xdist で runner の CPU 数だけ並列に実行する（#344）。遅いテストの上位 20 件を log に出す（#1591）。
-          PYTEST_ARGS: "-n auto --durations=20"
+          PYTEST_ARGS: "-n auto --durations=20 --junitxml=${{ runner.temp }}/tests.xml"
 
       - name: Verify Python checks with synthetic examples
         run: python3 ../platform/scripts/quality_probes.py agent/backend
@@ -1810,6 +1963,16 @@ jobs:
         with:
           path: agent/backend/.mypy_cache
           key: ${{ steps.mypy-cache.outputs.key }}
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   agent-frontend:
     name: Agent / Frontend
@@ -1888,6 +2051,8 @@ jobs:
     defaults:
       run:
         working-directory: agent/frontend
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1926,6 +2091,16 @@ jobs:
           name: agent-playwright-smoke
           path: agent/frontend/test-results
           retention-days: 7
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py playwright agent/frontend/playwright-report/results.json "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   # ---------------------------------------------------------------- e2e の影響分析（#885）
   #
@@ -2164,6 +2339,8 @@ jobs:
     defaults:
       run:
         working-directory: suite/evaluation
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2196,7 +2373,7 @@ jobs:
         run: uv run mypy src tests
 
       - name: Test
-        run: uv run pytest -n auto --durations=20
+        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
 
       - name: Security scan
         run: uv run bandit -r src
@@ -2204,6 +2381,16 @@ jobs:
       - name: Dependency audit
         if: needs.changes.outputs.suite_evaluation_deps == 'true'
         run: uv run pip-audit --skip-editable
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   suite-deploy:
     name: Suite / Deploy
@@ -2332,10 +2519,6 @@ jobs:
       - name: Test integration inventory and triggers
         run: python3 -m unittest discover -s scripts/tests -p 'test_integration_*.py' -v
 
-      # 静的に数えた定義数を報告する。実行数や成功数は Oracle の job で確かめる。
-      - name: Test pyramid
-        run: python3 scripts/test-pyramid.py --github
-
       # THIRD-PARTY-NOTICES.md の表と、git が管理する uv.lock / package-lock.json の依存を突き合わせる（#3392）。
       # 表の部品が依存から外れたとき、npm に permissive でないライセンスの package が増えて表に無いときに失敗する。
       - name: Check third-party notices
@@ -2459,6 +2642,8 @@ jobs:
       || needs.changes.outputs.rag_contracts == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2491,6 +2676,16 @@ jobs:
             --junitxml="${RUNNER_TEMP}/http.xml" || status=$?
           python3 .github/scripts/pytest-skip-gate.py --http "${RUNNER_TEMP}/http.xml"
           exit "$status"
+
+      - name: Record test counts
+        if: always()
+        id: measure
+        working-directory: .
+        run: |
+          rc=0
+          python3 scripts/integration_results.py junit "$RUNNER_TEMP/http.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
   ci-ok:
     name: CI OK
@@ -2540,7 +2735,24 @@ jobs:
     timeout-minutes: 5
     steps:
       # skip（変更のない製品）は成功扱い。failure / cancelled が1つでもあれば失敗させる。
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Summarize test results
+        env:
+          TEST_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 scripts/integration_results.py ci-summary \
+            platform-backend-core platform-system-settings-backend platform-evaluation-scoring platform-enterprise-ai \
+            platform-anthropic-messages rag-backend nl2sql-backend agent-backend \
+            rag-engine rag-parser-docling rag-parser-unstructured rag-e2e \
+            agent-e2e nl2sql-e2e http-integration agent-oracle \
+            rag-oracle nl2sql-oracle agent-browser-oracle rag-browser-oracle \
+            nl2sql-browser-oracle suite-evaluation >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check results
+        if: always()
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
