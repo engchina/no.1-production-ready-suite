@@ -1,20 +1,23 @@
-"""独立した接続での取得競合と、承認・取消を挟む実行の復元（#6951）。"""
+"""独立した接続での取得競合と、承認・取消を挟む実行の復元（#6951・#6960）。"""
 
 from __future__ import annotations
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import anyio
+import httpx
 import pytest
 import test_builtin_runtime as scripted
+import test_external_write_outcome as writes
 import test_runtime_checkpoint_oracle_live as checkpoints
 import test_tool_call_boundary as boundary
 from agents.testing import assistant_message, function_call
 from test_builtin_runtime import AGENT_ID, WRITE, _Calls, _create_run, _script
 
-from app.features.agent import builtin_runtime, run_claim
+from app.features.agent import builtin_runtime, external_writes, run_claim
 from app.features.agent.runtime import (
     AgentRuntimeOracleCheckpointRepository as Repository,
 )
@@ -29,8 +32,9 @@ from app.features.agent.runtime import (
     get_runtime_repository,
     set_runtime_repository,
 )
-from app.features.agent.tools import ToolInvocationContext
+from app.features.agent.tools import OPERATION_KEY_META, ToolCall, ToolInvocationContext
 
+ticket_server = writes.server
 parallel_calls = boundary.calls
 live_key = checkpoints.checkpoint_key
 recorded_calls = scripted.calls
@@ -176,5 +180,137 @@ def test_cancel_during_parallel_reads_stops_queued_write(
         assert len(parallel_calls.of(boundary.READ)) == 2
         assert not parallel_calls.of(boundary.WRITE)
         assert len(model.calls) == 1
+    finally:
+        set_runtime_repository(original)
+
+
+def test_interrupted_write_stays_unknown_after_two_restarts(live_key: str) -> None:
+    """送信前の記録だけが残った場合、復元を繰り返しても結果不明の記録を失わない。"""
+    worker = Repository(checkpoint_key=live_key)
+    run = worker.create_builtin_run(RunCreateRequest(goal="合成の質問", agent_id="default"))
+    assert worker.begin_builtin_run(run.id) is not None
+    worker.start_builtin_tool_step(
+        run.id,
+        ToolCall(
+            name=writes.FUNCTION, arguments=writes.ARGS, trace_id="call-1", operation_key="op_test"
+        ),
+    )
+    worker.flush_writes()
+    first = Repository(checkpoint_key=live_key)
+    assert first.fail_interrupted_runs() == [run.id]
+    second = Repository(checkpoint_key=live_key)
+    assert second.fail_interrupted_runs() == []
+    stored = second.get_run(run.id)
+    assert stored.status == RunStatus.FAILED
+    [event] = [e for e in stored.events if e.type == RunEventType.RUNTIME_FAILED]
+    assert event.payload["source"] == "startup"
+    [step] = stored.steps
+    assert step.status == StepStatus.FAILED
+    assert external_writes.step_outcome_unknown(step)
+    assert step.tool_result is not None
+    assert step.tool_result.error_details["operation_key"] == "op_test"
+
+
+@pytest.mark.parametrize("approve", [True, False], ids=["approve", "reject"])
+def test_timeout_after_write_requires_persisted_approval_for_retry(
+    live_key: str, ticket_server: writes._TicketMcp, monkeypatch: pytest.MonkeyPatch, approve: bool
+) -> None:
+    """相手の反映後に応答を失い、DB からの復元後に再送を判断する。"""
+    original = get_runtime_repository()
+    worker = Repository(checkpoint_key=live_key)
+    worker.create_agent(next(a for a in original.list_agents() if a.id == writes.AGENT_ID))
+    ticket_server.dedupe = True
+    ticket_server.after_apply.append(httpx.ReadTimeout("合成の応答の喪失"))
+    writes._script(
+        monkeypatch,
+        [function_call(writes.FUNCTION, writes.ARGS, call_id="call-1")],
+        [function_call(writes.FUNCTION, writes.ARGS, call_id="call-2")],
+        [assistant_message("確認を終了しました。")],
+    )
+    try:
+        set_runtime_repository(worker)
+        run_id = writes._create_run()
+        anyio.run(builtin_runtime.execute_run, run_id)
+        api = Repository(checkpoint_key=live_key)
+        assert api.fail_interrupted_runs() == []
+        waiting = api.get_run(run_id)
+        assert waiting.status == RunStatus.WAITING_APPROVAL
+        [approval] = waiting.approvals
+        [(_, key)] = ticket_server.received
+        assert key and len(ticket_server.applied) == 1
+        first = waiting.steps[0]
+        assert first.tool_call and first.tool_call.operation_key == key
+        assert first.tool_result and first.tool_result.error_code == "mcp.timeout"
+        assert external_writes.step_outcome_unknown(first)
+
+        api.decide_approval(approval.id, ApprovalDecisionRequest(approved=approve))
+        for _ in range(2):
+            set_runtime_repository(Repository(checkpoint_key=live_key))
+            anyio.run(builtin_runtime.resume_run, run_id)
+
+        stored = Repository(checkpoint_key=live_key).get_run(run_id)
+        assert len(ticket_server.applied) == 1
+        assert ticket_server.received == [(writes.ARGS, key)] * (2 if approve else 1)
+        [retry] = [step for step in stored.steps if step.approval_id == approval.id]
+        if approve:
+            assert stored.status == RunStatus.COMPLETED
+            assert retry.tool_result and retry.tool_result.success
+            assert retry.tool_result.audit_metadata["operation_key"] == key
+            assert (
+                external_writes.unresolved_unknown(stored.steps, writes.FUNCTION, writes.ARGS)
+                is None
+            )
+        else:
+            assert retry.status == StepStatus.CANCELLED
+            assert (
+                external_writes.unresolved_unknown(stored.steps, writes.FUNCTION, writes.ARGS)
+                is not None
+            )
+    finally:
+        set_runtime_repository(original)
+
+
+def test_retry_before_delivery_uses_the_committed_operation_key(
+    live_key: str, ticket_server: writes._TicketMcp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """初回送信時に別の接続で記録を読み、接続失敗後の再試行でも同じ操作かを確認する。"""
+    original = get_runtime_repository()
+    worker = Repository(checkpoint_key=live_key)
+    worker.create_agent(next(a for a in original.list_agents() if a.id == writes.AGENT_ID))
+    writes._script(
+        monkeypatch,
+        [function_call(writes.FUNCTION, writes.ARGS, call_id="call-1")],
+        [assistant_message("確認を終了しました。")],
+    )
+    try:
+        set_runtime_repository(worker)
+        run_id = writes._create_run()
+        handle = ticket_server.handle
+        attempts: list[tuple[str, RunState]] = []
+
+        def disconnect_once(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            if body["method"] == "tools/call":
+                key = body["params"]["_meta"][OPERATION_KEY_META]
+                attempts.append((key, Repository(checkpoint_key=live_key).get_run(run_id)))
+                if len(attempts) == 1:
+                    raise httpx.ConnectError("合成の接続失敗")
+            return handle(request)
+
+        monkeypatch.setattr(ticket_server, "handle", disconnect_once)
+        anyio.run(builtin_runtime.execute_run, run_id)
+        [(args, key)] = ticket_server.received
+        assert args == writes.ARGS and key
+        assert len(ticket_server.applied) == 1
+        assert [sent for sent, _ in attempts] == [key, key]
+        stored = Repository(checkpoint_key=live_key).get_run(run_id)
+        assert stored.status == RunStatus.COMPLETED
+        [completed] = stored.steps
+        assert completed.status == StepStatus.COMPLETED
+        for _, snapshot in attempts:
+            [pending] = snapshot.steps
+            assert pending.id == completed.id
+            assert pending.status == StepStatus.RUNNING and pending.tool_result is None
+            assert pending.tool_call and pending.tool_call.operation_key == key
     finally:
         set_runtime_repository(original)
