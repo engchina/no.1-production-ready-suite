@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DEDICATED = {
     "nl2sql/backend/tests/test_nl2sql_cross_schema_integration.py",  # Select AI
     "nl2sql/backend/tests/test_select_ai_quoted_object_list_oracle_live.py",
-    "nl2sql/backend/tests/test_nl2sql_name_order_oracle_live.py",  # 既存のカタログが必要
 }
 # 専用テストが同居する場合は、CI の skip 許可リストの対象だけを認める。
 MIXED = {

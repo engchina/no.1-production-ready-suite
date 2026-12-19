@@ -2409,6 +2409,7 @@ class AgentRuntimeRepository:
         *,
         cancelled_by: str | None = None,
         via: Mapping[str, str] | None = None,
+        stored_event: RunEvent | None = None,
     ) -> None:
         """終わっていない Run を取り消す（承認・回答前の確認の待ちも取り消す）。
 
@@ -2444,17 +2445,22 @@ class AgentRuntimeRepository:
             if confirmation.status == "pending":
                 confirmation.status = "cancelled"
                 confirmation.decided_at = _now()
-        self._append_event(
-            run,
-            RunEventType.RUN_CANCELLED,
-            "実行をキャンセルしました。",
-            {
-                "cancelled_approval_ids": cancelled_approval_ids,
-                **({"in_flight_step_ids": in_flight_step_ids} if in_flight_step_ids else {}),
-                **({"cancelled_by": cancelled_by} if cancelled_by else {}),
-                **{key: value for key, value in (via or {}).items() if key in _CANCEL_VIA_KEYS},
-            },
-        )
+        if stored_event is not None:
+            # 遅れて届いた結果で実行中の step が変わっても、取消時点の記録は作り直さない。
+            run.events.append(stored_event.model_copy(deep=True))
+            self._condition.notify_all()
+        else:
+            self._append_event(
+                run,
+                RunEventType.RUN_CANCELLED,
+                "実行をキャンセルしました。",
+                {
+                    "cancelled_approval_ids": cancelled_approval_ids,
+                    **({"in_flight_step_ids": in_flight_step_ids} if in_flight_step_ids else {}),
+                    **({"cancelled_by": cancelled_by} if cancelled_by else {}),
+                    **{key: value for key, value in (via or {}).items() if key in _CANCEL_VIA_KEYS},
+                },
+            )
         call_abort.abort_run_calls(run.id, call_abort.REASON_RUN_CANCELLED)
 
     def decide_approval(
@@ -3474,17 +3480,7 @@ class AgentRuntimeRepository:
             ),
             None,
         )
-        payload = cancelled.payload if cancelled is not None else {}
-        cancelled_by = payload.get("cancelled_by")
-        self._cancel_run_locked(
-            run,
-            cancelled_by=cancelled_by if isinstance(cancelled_by, str) else None,
-            via={
-                key: value
-                for key, value in payload.items()
-                if key in _CANCEL_VIA_KEYS and isinstance(value, str)
-            },
-        )
+        self._cancel_run_locked(run, stored_event=cancelled)
         self._mark_run_changed(run)
         logger.info(
             "agent_runtime_run_cancelled_by_another_process",

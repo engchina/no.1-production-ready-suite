@@ -13,10 +13,15 @@ import functools
 import os
 import threading
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pr_backend_core.config import isolate_env_files_for_tests
+
+if TYPE_CHECKING:
+    from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
+
+_LIVE_USER = os.getenv("PLATFORM_ORACLE_USER")
 
 # 手元の `.env`（共通・製品）を読ませない。`app` の import の前に呼ぶ（3 製品で同じ。#1972）。
 isolate_env_files_for_tests("NL2SQL_")
@@ -260,3 +265,24 @@ def _stub_upload_storage_object_storage(monkeypatch: pytest.MonkeyPatch) -> None
         "default_object_storage_client",
         lambda _settings: _ObjectStorageStub(),
     )
+
+
+@pytest.fixture
+def live_catalog_adapter(monkeypatch: pytest.MonkeyPatch) -> OracleNl2SqlAdapter:
+    """実 DB を明示した検査だけ、単体テスト用の APP への固定を戻す。"""
+    from pathlib import Path
+
+    from dotenv import dotenv_values
+
+    from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
+    from app.settings import get_settings
+
+    if os.getenv("NL2SQL_RUN_ORACLE_INTEGRATION") != "1":
+        pytest.fail("実 Oracle の明示指定が必要です。")
+    settings = get_settings()
+    user = _LIVE_USER or dotenv_values(
+        Path(__file__).resolve().parents[3] / "platform" / ".env"
+    ).get("PLATFORM_ORACLE_USER")
+    if user:
+        monkeypatch.setattr(settings, "oracle_user", user)
+    return OracleNl2SqlAdapter(settings)
