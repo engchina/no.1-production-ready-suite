@@ -102,10 +102,14 @@ class _Catalog(ScopedViewSearchOracle):
         if doc and doc.chunk_id == chunk_id:
             hold = directory / "hold_reads"
             if hold.exists():
-                (directory / f"reading-{doc.document_id}").touch()
-                async with asyncio.timeout(30):
-                    while hold.exists():
-                        await asyncio.sleep(0.02)
+                reading = directory / f"reading-{doc.document_id}"
+                reading.touch()
+                try:
+                    async with asyncio.timeout(120):
+                        while hold.exists():
+                            await asyncio.sleep(0.02)
+                finally:
+                    reading.unlink(missing_ok=True)
         return doc.model_copy(deep=True) if doc and doc.chunk_id == chunk_id else None
 
     async def accessible_document_ids(self, document_ids: Sequence[str]) -> set[str]:

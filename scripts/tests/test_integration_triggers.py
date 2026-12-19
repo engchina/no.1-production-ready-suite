@@ -78,3 +78,27 @@ class IntegrationTriggersTest(unittest.TestCase):
         ):
             self.assertIn(f"needs.changes.outputs.{name} == 'true'", job)
         self.assertIn("      - http-integration", CI.split("\n  ci-ok:", 1)[1])
+
+    def test_browser_database_is_an_independent_job(self) -> None:
+        self.assertLessEqual(
+            {
+                "scripts/browser_integration/**",
+                "scripts/http_integration/**",
+                ".github/workflows/oracle-integration.yml",
+            },
+            patterns("browser_integration"),
+        )
+        gate = CI.split("\n  ci-ok:", 1)[1]
+        for product in PRODUCTS:
+            job = CI.split(f"\n  {product}-browser-oracle:", 1)[1].split("\n\n", 1)[0]
+            for key in (
+                "browser_integration",
+                "platform_backend",
+                "platform_frontend",
+                f"{product}_frontend",
+                f"{product}_backend",
+            ):
+                self.assertIn(f"needs.changes.outputs.{key} == 'true'", job)
+            self.assertIn(f"product: {product}", job)
+            self.assertIn("browser: true", job)
+            self.assertIn(f"      - {product}-browser-oracle", gate)

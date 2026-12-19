@@ -116,6 +116,7 @@ jobs:
       deploy_os: ${{ steps.filter.outputs.deploy_os == 'true' || steps.filter.outputs.ci == 'true' }}
       # Terraform の stack の IaC の検査（Suite / Terraform IaC。trivy config。#1595）を動かす変更。
       terraform: ${{ steps.filter.outputs.terraform }}
+      browser_integration: ${{ steps.filter.outputs.browser_integration }}
       http_integration: ${{ steps.filter.outputs.http_integration }}
       scripts: ${{ steps.filter.outputs.scripts == 'true' || steps.filter.outputs.ci == 'true' }}
       platform_frontend: >-
@@ -383,6 +384,12 @@ jobs:
             # 何も検査しなかった）。AGENTS.md と docs/agents/ の変更でも動かし、AGENTS.md の大きさを確かめる（#2276）。
             # THIRD-PARTY-NOTICES.md と lockfile の変更でも動かし、通知の表と依存を突き合わせる（#3392）。
             # platform の frontend の package の package.json の変更でも動かし、製品の lock の写しを確かめる（#6231）。
+            browser_integration:
+              - "scripts/browser_integration/**"
+              - "scripts/http_integration/**"
+              - ".github/workflows/oracle-integration.yml"
+              - ".github/scripts/oracle-free-*.sh"
+              - "skills/**"
             http_integration:
               - "scripts/http_integration/**"
               - ".github/scripts/pytest-skip-gate.py"
@@ -2405,6 +2412,43 @@ jobs:
     with:
       product: agent
 
+  agent-browser-oracle:
+    name: Agent / Browser
+    needs: changes
+    if: >-
+      needs.changes.outputs.browser_integration == 'true' || needs.changes.outputs.platform_backend == 'true'
+      || needs.changes.outputs.platform_frontend == 'true' || needs.changes.outputs.agent_frontend == 'true'
+      || needs.changes.outputs.agent_backend == 'true' || needs.changes.outputs.agent_oracle == 'true'
+      || needs.changes.outputs.rag_backend == 'true' || needs.changes.outputs.nl2sql_backend == 'true'
+    uses: ./.github/workflows/oracle-integration.yml
+    with:
+      product: agent
+      browser: true
+
+  rag-browser-oracle:
+    name: RAG / Browser
+    needs: changes
+    if: >-
+      needs.changes.outputs.browser_integration == 'true' || needs.changes.outputs.platform_backend == 'true'
+      || needs.changes.outputs.platform_frontend == 'true' || needs.changes.outputs.rag_frontend == 'true'
+      || needs.changes.outputs.rag_backend == 'true' || needs.changes.outputs.rag_oracle == 'true'
+    uses: ./.github/workflows/oracle-integration.yml
+    with:
+      product: rag
+      browser: true
+
+  nl2sql-browser-oracle:
+    name: NL2SQL / Browser
+    needs: changes
+    if: >-
+      needs.changes.outputs.browser_integration == 'true' || needs.changes.outputs.platform_backend == 'true'
+      || needs.changes.outputs.platform_frontend == 'true' || needs.changes.outputs.nl2sql_frontend == 'true'
+      || needs.changes.outputs.nl2sql_backend == 'true' || needs.changes.outputs.nl2sql_oracle == 'true'
+    uses: ./.github/workflows/oracle-integration.yml
+    with:
+      product: nl2sql
+      browser: true
+
   http-integration:
     name: Suite / MCP HTTP
     needs: changes
@@ -2484,6 +2528,9 @@ jobs:
       - suite-oracle-linux
       - suite-terraform-iac
       - suite-scripts
+      - agent-browser-oracle
+      - rag-browser-oracle
+      - nl2sql-browser-oracle
       - http-integration
       - suite-evaluation
       - rag-oracle
