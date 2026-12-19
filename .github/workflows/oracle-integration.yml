@@ -18,6 +18,10 @@ on:
         description: "合成データでブラウザーから実 API を検査する"
         type: boolean
         default: false
+      engine:
+        description: "実ブラウザー検査のエンジン"
+        type: string
+        default: chromium
       product:
         description: "rag / nl2sql / agent"
         required: true
@@ -173,8 +177,18 @@ jobs:
         with:
           frontend: ${{ inputs.product }}/frontend
 
+      - name: Install Firefox
+        if: inputs.browser && inputs.engine == 'firefox'
+        working-directory: ${{ inputs.product }}/frontend
+        run: |
+          for attempt in 1 2 3; do
+            timeout 300 ./node_modules/.bin/playwright install --with-deps firefox && exit 0
+            sleep "$((attempt * 5))"
+          done
+          exit 1
+
       - name: Install browser
-        if: inputs.browser
+        if: inputs.browser && inputs.engine == 'chromium'
         uses: ./.github/actions/playwright-browsers
         with:
           working-directory: ${{ inputs.product }}/frontend
@@ -184,6 +198,7 @@ jobs:
         working-directory: .
         env:
           PRODUCT: ${{ inputs.product }}
+          BOUNDARY_ENGINE: ${{ inputs.engine }}
         run: |
           set -euo pipefail
           if [[ "$PRODUCT" == agent ]]; then
@@ -196,7 +211,7 @@ jobs:
             bash scripts/browser_integration/reader.sh "$RUNNER_TEMP/browser.env"
           fi
           bash scripts/browser_integration/run.sh "$PRODUCT" "$RUNNER_TEMP/browser.env" "$RUNNER_TEMP/shots"
-          echo "Chromium / $PRODUCT / 実 HTTP・Oracle の検査が完了しました。" >> "$GITHUB_STEP_SUMMARY"
+          echo "$BOUNDARY_ENGINE / $PRODUCT / 実 HTTP・Oracle の検査が完了しました。" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stop Oracle
         if: always()

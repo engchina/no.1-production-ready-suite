@@ -45,7 +45,10 @@ def test_identity(servers: Client, product: str) -> None:
         with httpx.Client(base_url=servers.url(product), trust_env=False) as browser:
             browser.post(
                 "/api/auth/login",
-                json={"login_user_id": "test-reader", "password": os.environ["BOUNDARY_PASSWORD"]},
+                json={
+                    "login_user_id": "test-reader",
+                    "password": os.environ["BOUNDARY_PASSWORD"],
+                },
             ).raise_for_status()
             cookies = dict(browser.cookies)
             headers = {
@@ -91,5 +94,58 @@ def test_resource_scope(servers: Client, product: str, tool: str, field: str) ->
 def test_product(servers: Client, product: str) -> None:
     """integration: http"""
     subprocess.run(
-        [*command(product), "check"], cwd=ROOT / product / "backend", timeout=140, check=True
+        [*command(product), "check"],
+        cwd=ROOT / product / "backend",
+        timeout=140,
+        check=True,
     )
+
+
+def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFixture[str]) -> None:
+    """integration: http"""
+    from concurrent.futures import ThreadPoolExecutor
+    from statistics import quantiles
+    from time import perf_counter
+
+    from .soak import measure, verify
+
+    credentials = keys()
+
+    def request(task: tuple[str, str]) -> float:
+        product, user = task
+        start = perf_counter()
+        if product == "rag" and user != "limited":
+            data = servers.call(
+                "rag_search",
+                {"query": "合成項目", "search_answer_profile_id": "bv-1"},
+                product=product,
+                user=user,
+            )["result"]
+            assert not data["isError"]
+            expected = {"d1", "d2"} if user == "reader" else {"d1"}
+            assert {e["document_id"] for e in data["structuredContent"]["evidence"]} == expected
+            return perf_counter() - start
+        response = servers.rpc(product, "tools/list", {}, credentials[user])
+        elapsed = perf_counter() - start
+        if user == "limited" and product != "agent":
+            assert response.status_code in (401, 403)
+        else:
+            response.raise_for_status()
+            assert TOOLS[product] <= {t["name"] for t in response.json()["result"]["tools"]}
+        return elapsed
+
+    # 同時に別の利用者と拒否対象を混ぜ、毎回の認証とリクエスト後の資源を確認する。
+    batch = [(product, user) for user in ("reader", "peer", "limited") for product in TOOLS]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(request, batch * 2))
+        before = measure(servers)
+        started = perf_counter()
+        timings = list(pool.map(request, batch * 20))
+        duration = perf_counter() - started
+        after = measure(servers)
+    with capsys.disabled():
+        print(
+            f"HTTP {len(timings)} 件 {len(timings) / duration:.1f} 件/秒 "
+            f"p95 {quantiles(timings, n=100)[94] * 1000:.1f} ms"
+        )
+        verify(before, after)
