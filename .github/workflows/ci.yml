@@ -116,6 +116,7 @@ jobs:
       deploy_os: ${{ steps.filter.outputs.deploy_os == 'true' || steps.filter.outputs.ci == 'true' }}
       # Terraform の stack の IaC の検査（Suite / Terraform IaC。trivy config。#1595）を動かす変更。
       terraform: ${{ steps.filter.outputs.terraform }}
+      http_integration: ${{ steps.filter.outputs.http_integration }}
       scripts: ${{ steps.filter.outputs.scripts == 'true' || steps.filter.outputs.ci == 'true' }}
       platform_frontend: >-
         ${{ steps.filter.outputs.platform_frontend == 'true' || steps.filter.outputs.ci == 'true'
@@ -382,6 +383,10 @@ jobs:
             # 何も検査しなかった）。AGENTS.md と docs/agents/ の変更でも動かし、AGENTS.md の大きさを確かめる（#2276）。
             # THIRD-PARTY-NOTICES.md と lockfile の変更でも動かし、通知の表と依存を突き合わせる（#3392）。
             # platform の frontend の package の package.json の変更でも動かし、製品の lock の写しを確かめる（#6231）。
+            http_integration:
+              - "scripts/http_integration/**"
+              - ".github/scripts/pytest-skip-gate.py"
+              - "skills/**"
             scripts:
               - "scripts/**"
               - ".github/**"
@@ -2400,6 +2405,49 @@ jobs:
     with:
       product: agent
 
+  http-integration:
+    name: Suite / MCP HTTP
+    needs: changes
+    if: >-
+      needs.changes.outputs.http_integration == 'true' || needs.changes.outputs.platform_backend == 'true'
+      || needs.changes.outputs.agent_backend == 'true' || needs.changes.outputs.rag_backend == 'true'
+      || needs.changes.outputs.nl2sql_backend == 'true' || needs.changes.outputs.mcp_contract == 'true'
+      || needs.changes.outputs.rag_contracts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          prune-cache: true
+          cache-dependency-glob: |
+            agent/backend/uv.lock
+            rag/backend/uv.lock
+            nl2sql/backend/uv.lock
+          save-cache: ${{ github.event_name == 'push' }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install separate backend environments
+        run: |
+          for product in agent rag nl2sql; do
+            (cd "$product/backend" && uv sync --locked --dev --python 3.12)
+          done
+      - name: Check HTTP requests across products
+        run: |
+          set -euo pipefail
+          status=0
+          agent/backend/.venv/bin/python -m pytest -q --tb=short scripts/http_integration/test_http.py \
+            --junitxml="${RUNNER_TEMP}/http.xml" || status=$?
+          python3 .github/scripts/pytest-skip-gate.py --http "${RUNNER_TEMP}/http.xml"
+          exit "$status"
+
   ci-ok:
     name: CI OK
     if: always()
@@ -2436,6 +2484,7 @@ jobs:
       - suite-oracle-linux
       - suite-terraform-iac
       - suite-scripts
+      - http-integration
       - suite-evaluation
       - rag-oracle
       - nl2sql-oracle

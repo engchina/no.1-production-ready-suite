@@ -62,3 +62,19 @@ class IntegrationTriggersTest(unittest.TestCase):
         self.assertIn("scripts/**", patterns("scripts"))
         self.assertIn("unittest discover -s scripts/tests -p 'test_integration_*.py'", CI)
         self.assertIn("python3 scripts/test-pyramid.py --github", CI)
+
+    def test_http_boundary(self) -> None:
+        self.assertLessEqual(
+            {"scripts/http_integration/**", "skills/**", ".github/scripts/pytest-skip-gate.py"},
+            patterns("http_integration"),
+        )
+        job = CI.split("\n  http-integration:", 1)[1].split("runs-on:", 1)[0]
+        for name in (
+            *[f"{product}_backend" for product in PRODUCTS],
+            "platform_backend",
+            "http_integration",
+            "mcp_contract",
+            "rag_contracts",
+        ):
+            self.assertIn(f"needs.changes.outputs.{name} == 'true'", job)
+        self.assertIn("      - http-integration", CI.split("\n  ci-ok:", 1)[1])
