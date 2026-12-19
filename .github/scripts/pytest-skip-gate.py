@@ -41,7 +41,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("junit_xml")
     parser.add_argument("--allow", action="append", default=[], help="モジュール::テスト名[=理由]")
+    parser.add_argument("--http", action="store_true", help="製品間の MCP HTTP 検査")
     args = parser.parse_args(argv)
+    if args.http and args.allow:
+        parser.error("HTTP の検査では skip を許可しません。")
 
     try:
         root = ET.parse(args.junit_xml).getroot()  # nosec B314 - 同上
@@ -95,7 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as output:
             print(
-                "### Oracle Free ジョブの実績（パラメーター展開後、分割単位）",
+                "### MCP HTTP の実績"
+                if args.http
+                else "### Oracle Free ジョブの実績（パラメーター展開後、分割単位）",
                 file=output,
             )
             print("\n| " + " | ".join(labels) + " |", file=output)
@@ -112,7 +117,9 @@ def main(argv: list[str] | None = None) -> int:
         for line in unexpected:
             print(f"::error::許可していない skip: {line.replace('%', '%25')}")
         print(
-            "実 Oracle の準備（接続・schema・権限）か opt-in の環境変数が足りない可能性があります。"
+            "各製品の起動・認証とテストの前提を確認してください。"
+            if args.http
+            else "実 Oracle の接続・schema・権限と opt-in の環境変数を確認してください。"
         )
     return int(not executed or failed > 0 or bool(unexpected))
 

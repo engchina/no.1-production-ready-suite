@@ -17,13 +17,18 @@ ALLOW = "test_db::test_live=opt-in"
 
 
 class IntegrationResultsTest(unittest.TestCase):
-    def report(self, cases: str, expected: int, rule: str = ALLOW) -> str:
+    def report(self, cases: str, expected: int, rule: str | None = ALLOW) -> str:
         with TemporaryDirectory() as directory:
             xml = Path(directory) / "results.xml"
             summary = Path(directory) / "summary.md"
             xml.write_text(f"<testsuite>{cases}</testsuite>", encoding="utf-8")
             result = subprocess.run(
-                [sys.executable, str(GATE), str(xml), "--allow", rule],
+                [
+                    sys.executable,
+                    str(GATE),
+                    str(xml),
+                    *(["--allow", rule] if rule is not None else ["--http"]),
+                ],
                 env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
                 text=True,
                 capture_output=True,
@@ -61,3 +66,8 @@ class IntegrationResultsTest(unittest.TestCase):
     def test_summary_cannot_inject_a_second_line(self) -> None:
         report = self.report(PASS + SKIP.replace("opt-in", "a&#10;| injected |"), 1)
         self.assertNotIn("\n| injected", report)
+
+    def test_http_requires_execution_without_skips(self) -> None:
+        self.assertIn("MCP HTTP", self.report(PASS, 0, None))
+        self.report("", 1, None)
+        self.report(PASS + SKIP, 1, None)
