@@ -1,12 +1,12 @@
 name: Oracle integration
 
 # 1 つの製品の実 Oracle の結合テスト（#1595）。integration-nightly.yml が毎晩 3 製品を、ci.yml が PR と main の
-# push で DB の層（migration・system schema・Oracle の adapter / store・実 Oracle の fixture）が変わった製品だけを
-# 呼ぶ（それ以外の PR では実行しない。対象のファイルは ci.yml の changes の <製品>_oracle）。
+# push で DB 層または backend/tests の Python ファイルが変わった製品を呼ぶ。共通の検査処理の変更では
+# 全製品を呼ぶ（ci.yml の changes の <製品>_oracle と oracle_common）。
 #   - Oracle AI Database Free の container に、system schema の migration（配備の init_script.sh と同じ CLI）を
 #     2 回当てる（2 回目で冪等を確かめる）。
 #   - 実 Oracle の結合テストを実行する。ADB 固有の機能（Select AI・DBMS_CLOUD・Wallet・DeepSec）は Free に無いので、
-#     それを使うテストは実行しない（下の各 step）。
+#     scripts/oracle_inventory.py で分離する。混在する専用テストは名前と理由が一致する skip だけを認める。
 #   - skip の監視: 実 Oracle のテストは DB に届かないと skip するので、skip のまま成功にしない（RAG は
 #     RAG_TEST_REQUIRE_ORACLE=1 で fixture が失敗にし、どの製品も .github/scripts/pytest-skip-gate.py が許可の一覧に
 #     無い skip と 0 件を失敗にする）。DB の準備が壊れても「全部 skip で成功」にならない。
