@@ -3,7 +3,7 @@
 import os
 import unittest
 from subprocess import CompletedProcess
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from scripts.live_integration import run
 from scripts.live_integration.nl2sql import check_sql
@@ -11,8 +11,8 @@ from scripts.live_integration.nl2sql import check_sql
 
 class LiveTests(unittest.TestCase):
     @patch.dict(os.environ, {}, clear=True)
-    @patch.object(run.subprocess, "run")
-    def test_disabled_and_invalid(self, execute):
+    @patch("subprocess.run")
+    def test_disabled_and_invalid(self, execute: MagicMock) -> None:
         self.assertEqual(run.main([]), 2)
         os.environ["SUITE_LIVE_SYNTHETIC"] = "1"
         self.assertEqual(run.main(["agent", "agent"]), 2)
@@ -20,8 +20,8 @@ class LiveTests(unittest.TestCase):
         execute.assert_not_called()
 
     @patch.dict(os.environ, {"SUITE_LIVE_SYNTHETIC": "1"})
-    @patch.object(run.subprocess, "run")
-    def test_failed_database_and_missing_service(self, execute):
+    @patch("subprocess.run")
+    def test_failed_database_and_missing_service(self, execute: MagicMock) -> None:
         execute.return_value = CompletedProcess([], 1)
         self.assertEqual(run.main([]), 1)
         self.assertEqual(execute.call_count, 1)
@@ -29,7 +29,7 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(run.main([]), 1)
         self.assertEqual(execute.call_count, 5)
 
-    def test_only_synthetic_aggregate(self):
+    def test_only_synthetic_aggregate(self) -> None:
         sql = "SELECT SUM(amount) AS total FROM A.T"
         check_sql(sql, "A", "T")
         for other in (

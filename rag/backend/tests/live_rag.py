@@ -15,6 +15,10 @@ from typing import Any
 
 
 async def run(report: Callable[[str], None]) -> int:
+    from PIL import Image, ImageDraw, ImageFont
+    from pydantic import BaseModel, ConfigDict
+    from rag_parser_core.oci_enterprise_ai import sdk_retries_disabled
+
     from app.clients.graph_authorized import (
         AuthorizedEdge,
         AuthorizedGraph,
@@ -31,9 +35,6 @@ async def run(report: Callable[[str], None]) -> int:
     from app.rag.wiki_compiler import compile_pages
     from app.rag.wiki_models import WikiPage, WikiUnit, fingerprint
     from app.schemas.graph_search import GraphSearchRequest
-    from PIL import Image, ImageDraw, ImageFont
-    from pydantic import BaseModel, ConfigDict
-    from rag_parser_core.oci_enterprise_ai import sdk_retries_disabled
 
     settings = get_settings().model_copy(update={"oci_enterprise_ai_max_retries": 0})
     docs = [

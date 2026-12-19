@@ -24,10 +24,11 @@ def main(args: list[str]) -> int:
     failed = False
     for name in targets:
         cwd = HERE.parents[1] / TARGETS[name] / "backend"
+        script = HERE / "nl2sql.py" if name == "nl2sql" else cwd / "tests" / f"live_{name}.py"
         try:
             # 認証情報やモデル応答を集約ログに残さない。
             result = subprocess.run(
-                [str(cwd / ".venv/bin/python"), str(HERE / (name + ".py"))],
+                [str(cwd / ".venv/bin/python"), str(script)],
                 cwd=cwd,
                 env={**os.environ, "PYTHONPATH": ".", "PYTHONOPTIMIZE": ""},
                 stdout=None if name == "rag" else subprocess.DEVNULL,

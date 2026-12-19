@@ -19,6 +19,7 @@ LIMIT = 3
 def check(snapshot: Path, stack: ExitStack) -> None:
     import anyio
     import httpx
+
     from app.features.agent import builtin_runtime, run_facts_store
     from app.features.agent.runtime import (
         AgentProfile,
