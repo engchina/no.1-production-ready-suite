@@ -21,6 +21,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  browser:
+    name: ${{ matrix.label }} / Browser / ${{ matrix.engine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [agent, rag, nl2sql]
+        engine: [chromium, firefox]
+        include:
+          - { product: rag, label: RAG }
+          - { product: nl2sql, label: NL2SQL }
+          - { product: agent, label: Agent }
+    uses: ./.github/workflows/oracle-integration.yml
+    with:
+      product: ${{ matrix.product }}
+      browser: true
+      engine: ${{ matrix.engine }}
+
   oracle:
     name: ${{ matrix.label }} / Oracle
     strategy:

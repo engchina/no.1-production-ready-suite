@@ -105,6 +105,7 @@ def apply_changes(product: str) -> None:
 class Client:
     def __init__(self) -> None:
         self.dir = shared_dir()
+        self.pids: dict[str, int] = {}
 
     def url(self, product: str) -> str:
         return str(json.loads(os.environ["BOUNDARY_URLS"])[product])

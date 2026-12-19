@@ -88,6 +88,8 @@ def running_servers(
         }.items():
             patch.setenv(k, v)
         running = {}
+        temp_dir = (directory / "tmp").resolve()
+        temp_dir.mkdir()
         logs = stack.enter_context(TemporaryFile(dir=directory)) if browser else None
         if logs is not None:
             secrets_to_check = [
@@ -113,6 +115,7 @@ def running_servers(
         for product, sock in sockets.items():
             fd = sock.fileno()
             env = os.environ.copy()
+            env["TMPDIR"] = str(temp_dir)
             mode = "serve"
             if product == browser:
                 mode = "browser"
@@ -131,6 +134,7 @@ def running_servers(
             running[product] = proc
             sock.close()
         client = Client()
+        client.pids = {name: proc.pid for name, proc in running.items()}
         deadline = time.monotonic() + 100
         for product, proc in running.items():
             while time.monotonic() < deadline:

@@ -5,7 +5,12 @@ import { pathToFileURL } from "node:url";
 
 const local = (file) => pathToFileURL(resolve(file));
 const require = createRequire(local("package.json"));
-const { chromium, expect: baseExpect } = require("@playwright/test");
+const { AxeBuilder } = require("@axe-core/playwright");
+const { chromium, firefox, expect: baseExpect } = require("@playwright/test");
+const engine = process.env.BOUNDARY_ENGINE ?? "chromium";
+if (engine !== "chromium" && engine !== "firefox") throw new Error("未対応のブラウザーです");
+const desktop = { width: 1440, height: 960 };
+const mobile = { width: 375, height: 812 };
 const expect = baseExpect.configure({ timeout: 30000 });
 const { build, preview } = await import(local("node_modules/vite/dist/node/index.js"));
 const { check, peerReady } = await import(local("e2e/oracle.browser.mjs"));
@@ -20,29 +25,55 @@ const config = {
   envFile: false,
   logLevel: "error",
 };
+// 既存の nightly と同じ WCAG 2.x A・AA の重大な違反を確認する。
+// 失敗時も DOM や利用者情報を出さず、規則と件数だけを残す。
+async function inspectMobile(page, stage) {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
+    .analyze();
+  const blocking = result.violations
+    .filter(({ impact }) => impact === "serious" || impact === "critical")
+    .map(({ id, impact, nodes }) => ({ id, impact, count: nodes.length }));
+  expect(result.passes.length).toBeGreaterThan(0);
+  expect(blocking, engine + " " + stage).toEqual([]);
+  console.log(engine, stage, "375px axe 完了");
+}
+
 await build(config);
 const server = await preview(config);
 let browser;
 try {
   const baseURL = "http://127.0.0.1:" + server.httpServer.address().port;
-  browser = await chromium.launch();
-  async function login(user) {
+  browser = await (engine === "firefox" ? firefox : chromium).launch();
+  async function login(user, inspect = false) {
     const context = await browser.newContext({
       baseURL,
       locale: "ja-JP",
-      viewport: { width: 1440, height: 960 },
+      viewport: inspect ? mobile : desktop,
       deviceScaleFactor: 2,
     });
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
     await page.goto("/");
     const id = page.getByLabel("ログインユーザー ID");
+    if (inspect) {
+      await expect(id).toBeVisible();
+      await inspectMobile(page, "ログイン");
+    }
     await id.fill("test-" + user);
     await page.getByLabel("パスワード").fill(process.env.BOUNDARY_PASSWORD);
     await page.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL((url) => !url.pathname.endsWith("/login"));
     await expect(id).toHaveCount(0);
     expect((await page.request.get("/api/auth/me")).status()).toBe(200);
+    if (inspect) {
+      await peerReady?.(page);
+      await expect(page.getByRole("main")).toBeVisible();
+      await inspectMobile(page, "ログイン後");
+      await page.setViewportSize(desktop);
+    }
     await expect(page.getByTestId("sidebar-account")).toBeVisible();
     return page;
   }
@@ -54,7 +85,7 @@ try {
     });
   }
 
-  const peer = await login("peer");
+  const peer = await login("peer", true);
   await peer.reload();
   await peerReady?.(peer);
   await expect(peer.getByTestId("sidebar-account")).toBeVisible();
