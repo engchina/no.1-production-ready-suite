@@ -13,6 +13,13 @@ name: Oracle integration
 
 on:
   workflow_call:
+    outputs:
+      counts:
+        description: "先頭の分割またはブラウザー検査の件数"
+        value: ${{ jobs.oracle.outputs.counts }}
+      counts2:
+        description: "RAG の 2 番目の分割"
+        value: ${{ jobs.oracle.outputs.counts2 }}
     inputs:
       browser:
         description: "合成データでブラウザーから実 API を検査する"
@@ -38,6 +45,9 @@ env:
 jobs:
   oracle:
     name: Oracle integration (${{ matrix.shard }})
+    outputs:
+      counts: ${{ steps.measure.outputs.counts }}
+      counts2: ${{ steps.measure.outputs.counts2 }}
     strategy:
       fail-fast: false
       matrix:
@@ -194,6 +204,7 @@ jobs:
           working-directory: ${{ inputs.product }}/frontend
 
       - name: Browser with real HTTP and Oracle
+        id: browser
         if: inputs.browser
         working-directory: .
         env:
@@ -212,6 +223,26 @@ jobs:
           fi
           bash scripts/browser_integration/run.sh "$PRODUCT" "$RUNNER_TEMP/browser.env" "$RUNNER_TEMP/shots"
           echo "$BOUNDARY_ENGINE / $PRODUCT / 実 HTTP・Oracle の検査が完了しました。" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record test counts
+        id: measure
+        if: always()
+        working-directory: .
+        env:
+          BROWSER: ${{ inputs.browser }}
+          OUTCOME: ${{ steps.browser.outcome }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          rc=0
+          if [[ "$BROWSER" == true ]]; then
+            python3 scripts/integration_results.py browser "$OUTCOME" "$RUNNER_TEMP/counts.json" || rc=$?
+          else
+            python3 scripts/integration_results.py junit "$RUNNER_TEMP/junit.xml" "$RUNNER_TEMP/counts.json" || rc=$?
+          fi
+          key=counts
+          if [[ "$SHARD" == 1 ]]; then key=counts2; fi
+          echo "$key=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
       - name: Stop Oracle
         if: always()
