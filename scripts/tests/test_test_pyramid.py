@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 from collections import Counter
@@ -24,6 +25,35 @@ layer_of = test_pyramid.layer_of
 
 
 class LayerOfTest(unittest.TestCase):
+    def test_comparison_uses_current_rules_and_ignores_deleted_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args: str) -> None:
+                subprocess.run(
+                    ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test", *args],
+                    cwd=root,
+                    check=True,
+                    capture_output=True,
+                )
+
+            git("init")
+            source = root / "agent/frontend/e2e/oracle.browser.mjs"
+            source.parent.mkdir(parents=True)
+            source.write_text("export async function check() {}", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "合成")
+            source.unlink()
+            (root / "agent/test_sample.py").write_text("def test_example(): pass", encoding="utf-8")
+            git("add", "-A")
+            previous = test_pyramid.inventory(root, "HEAD")
+            current = test_pyramid.inventory(root)
+            self.assertEqual(previous["agent"], {"browser_real": 1})
+            self.assertEqual(current["agent"], {"unit": 1})
+            with redirect_stdout(io.StringIO()) as result:
+                test_pyramid.report(current, False, previous)
+            self.assertIn("| 合計 | +1 | +0 | -1 |", result.getvalue())
+
     def test_layers_by_file_name(self) -> None:
         self.assertEqual(layer_of("rag/frontend/e2e/a.spec.ts", ""), "e2e")
         self.assertEqual(layer_of("rag/frontend/src/a.test.tsx", ""), "unit")
@@ -131,7 +161,7 @@ def test_select_ai_generates_into_staging_only(): ...
             text = summary.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("先の記録"))
             self.assertIn("定義数", text)
-            self.assertIn("| 合計 | 97 | 3 | 0 | 97% / 3% / 0% | 1 | 1 | 1 | 0 |", text)
+            self.assertIn("| 合計 | 97 | 3 | 0 | 97.00% / 3.00% / 0.00% | 1 | 1 | 1 | 0 |", text)
             self.assertIn("::warning::テストの比率: integration は 3%", output.getvalue())
             self.assertEqual(output.getvalue().count("::warning::"), 2)
 
