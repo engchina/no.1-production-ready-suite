@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 import secrets
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -190,3 +192,47 @@ def test_failure_during_role_write_rolls_back(
     assert not accounts.reader.role_ids
     accounts.set_access(True)
     assert accounts.reader.role_ids == [accounts.role.role_id]
+
+
+def _other_process(session: str, key: str, control: str) -> tuple[bool, int, bool]:
+    service = SecurityService(OracleSecurityStore(), Settings(_env_file=None))
+    principal = service.authenticate_session(session)
+
+    def allowed(token: str) -> bool:
+        owner, _ = service.authenticate_api_key(
+            token, local_principal=lambda: principal, local_enabled=False
+        )
+        assert owner.user_uuid == principal.user_uuid
+        return MENU_CHAT in owner.permissions
+
+    try:
+        status = 200 if allowed(key) else 403
+    except SecurityApiError as exc:
+        status = exc.status_code
+    return MENU_CHAT in principal.permissions, status, allowed(control)
+
+
+def test_revocation_visible_to_worker_and_after_restart(accounts: Accounts) -> None:
+    service = accounts.service
+    actor, session, _ = service.login(accounts.reader.login_user_id, accounts.password)
+    key, token = service.create_api_key(
+        ApiKeyCreateRequest(name="失効対象", products=["agent"]), actor=actor
+    )
+    _, control = service.create_api_key(
+        ApiKeyCreateRequest(name="照合用", products=["agent"]), actor=actor
+    )
+
+    # セッションもキーもコマンド行に載せず、別プロセスの接続から状態を確認する。
+    def probe(worker: ProcessPoolExecutor) -> tuple[bool, int, bool]:
+        return worker.submit(_other_process, session, token, control).result(timeout=60)
+
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(1, mp_context=context) as worker:
+        assert probe(worker) == (True, 200, True)
+        accounts.set_access(False)
+        assert probe(worker) == (False, 403, False)
+        accounts.set_access(True)
+        service.revoke_api_key(key.key_id, actor=actor)
+        assert probe(worker) == (True, 401, True)
+    with ProcessPoolExecutor(1, mp_context=context) as restarted:
+        assert probe(restarted) == (True, 401, True)

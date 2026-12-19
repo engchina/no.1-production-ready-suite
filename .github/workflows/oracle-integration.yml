@@ -130,6 +130,11 @@ jobs:
           python3 -c 'import json, sys; s = json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["data"]["status"]; print("status:", s); sys.exit(0 if s == "ready" else 1)' "${RUNNER_TEMP}/status.json"
 
       # 選定に失敗した場合に空の引数で全テストを走らせない。収集と実績は別に検査する。
+      - name: Create a second user for grant and revoke checks
+        if: inputs.product == 'nl2sql' && !inputs.browser
+        working-directory: .
+        run: bash scripts/browser_integration/reader.sh platform/.env
+
       - name: Oracle integration tests
         if: ${{ !inputs.browser }}
         env:
