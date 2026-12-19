@@ -1,6 +1,6 @@
 ---
 title: "CI とローカルの検証の範囲"
-version: 3.0.0
+version: 3.1.0
 status: approved
 owner: platform
 created: 2026-10-18
@@ -18,6 +18,7 @@ updated: 2026-12-19
 - 必須 check は **`CI OK`** だけ（skip は成功扱い）。**job を追加したら `ci-ok` の `needs` に足し、すべての job に `timeout-minutes`（通常 10〜15 分、e2e は実測の倍程度）を付ける。**
 - PR の e2e は約 1 分の smoke と、差分に影響を受ける spec（`e2e-impact`。smoke の spec は重ねず、全件なら smoke を飛ばす）。全件は `e2e-nightly.yml` が毎晩実行する。キャッシュの方針は `ci.yml` の platform の節のコメント。
 - **PR の e2e は desktop が全件、375px（mobile）の project は画面幅に依存する test（`@responsive` の tag と、名前の括弧で `mobile` / `375px` を前提にするもの）だけ**（`ci.yml` の `E2E_MOBILE_SCOPE=responsive`。#1582）。nightly とローカルは両方の project で全件。
+- **実ブラウザーと Oracle の検査**（#6955）は、各製品の Browser ジョブで、通常の Oracle 検査とは別の使い捨ての Oracle Free に schema を作る。製品の frontend・backend、共通部、検査処理の変更時に、Chromium から実際にログインし、HTTP 経由で操作する。合成アカウントと固定のモデル応答を使い、ブラウザーの API は差し替えない。Agent は 3 製品の backend を起動する。Linux で再現するときは `.github/workflows/oracle-integration.yml` の browser 用の手順に従う。ローカルの設定を上書きしないよう `ORACLE_ENV_FILE` は専用の一時ファイルにする。migration 後に NL2SQL は `bash scripts/browser_integration/reader.sh <一時ファイル>` で照会専用の利用者を作り、各製品は `bash scripts/browser_integration/run.sh <製品> <一時ファイル> <画像の出力先>` で検査する。検査後はコンテナと一時ファイルを破棄する。
 - **製品間の HTTP 検査**（#6954）は `Suite / MCP HTTP` が各製品の backend、共有 backend、MCP 契約、スキル、検査処理の変更時に実行する。3 製品の `backend` でそれぞれ `uv sync --locked --dev --python 3.12` を済ませ、repo 直下で `agent/backend/.venv/bin/python -m pytest -q scripts/http_integration/test_http.py` を実行する（Linux）。製品ごとに独立したプロセスとループバックの空きポートを使う。認証と HTTP は実装を通し、業務データ・外部モデルは合成のものに限定する。実 DB は下記の別ジョブで確認する。起動失敗、サーバーの未処理例外、実行 0 件と skip は失敗にする。
 - **実 Oracle の結合テスト**（Oracle AI Database Free。 `.github/workflows/oracle-integration.yml`）は、3 製品を毎晩実行する。PR と main では DB 層と各製品の `backend/tests/**/*.py` の変更で該当製品を、共通の検査処理の変更で全製品を実行する。DB 層の追加時は `ci.yml` の filter も確認する。各 backend で実行するファイルは repo 直下から `python3 scripts/oracle_inventory.py rag`（または `agent` / `nl2sql`）で確認できる。新しい実 DB 用の環境変数や専用環境のテストを追加するときは分類とテストを更新する。
 - **実 Oracle のテストは skip のまま成功にしない**（#1595）。RAG は `RAG_TEST_REQUIRE_ORACLE=1` を設定する。分割前に全対象ファイルの収集を確認し、分割後は `.github/scripts/pytest-skip-gate.py` が JUnit の実行数、成否、xfail、skip と理由を報告する。実行 0 件、失敗、未許可の skip は失敗とする。NL2SQL の専用環境の 2 件だけは名前と理由を照合する。混在ファイルには単体テストも含むため、ジョブの実行数を DB に接続した件数として扱わない。

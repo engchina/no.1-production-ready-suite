@@ -29,7 +29,7 @@ READ = "rag__rag_read_source"
 QUERY = "nl2sql__nl2sql_query"
 
 
-def _model(directory: Path) -> ScriptedModel:
+def _model(directory: Path, *, read_only: bool = False) -> ScriptedModel:
     reads = [
         function_call(READ, {"document_id": f"d{i}", "chunk_id": f"c{i}"}, call_id=f"read-{i}")
         for i in (1, 2)
@@ -58,23 +58,30 @@ def _model(directory: Path) -> ScriptedModel:
         {"query": "合成項目", "search_answer_profile_id": "bv-1"},
         call_id="search",
     )
-    return ScriptedModel([[search], [*reads, write], ModelStep.respond(verify)])
+    return ScriptedModel(
+        [[search], reads if read_only else [*reads, write], ModelStep.respond(verify)]
+    )
 
 
-def build_app() -> FastAPI:
+def build_app(*, backend: str = "memory", extra_permissions: tuple[str, ...] = ()) -> FastAPI:
     from app.main import app
 
     support = import_module("boundary_support")
     directory: Path = support.shared_dir()
     settings = get_settings()
-    assert settings.agent_runtime_repository_backend == "memory"
+    assert settings.agent_runtime_repository_backend == backend
     # 照会を実行中のまま返し、次の読み取り中に同じ Run から取り消す。
     settings.agent_nl2sql_job_wait_seconds = 0
     store = InMemorySecurityStore()
     store._ensure_system_admin_role()
     service = SecurityService(store, settings)
     set_security_service(service)
-    support.seed(service, RoleRecord, permissions={RUNS_OPERATE, RUNS_VIEW}, agent_ids={AGENT})
+    support.seed(
+        service,
+        RoleRecord,
+        permissions={RUNS_OPERATE, RUNS_VIEW, *extra_permissions},
+        agent_ids={AGENT},
+    )
 
     def write(_arguments: Any, _context: Any) -> dict[str, bool]:
         with (directory / "writes").open("a", encoding="utf-8") as stream:
@@ -107,7 +114,10 @@ def build_app() -> FastAPI:
     runtime_config_store.patch_tool_policy(
         allow=[QUERY, WRITE, "nl2sql__nl2sql_cancel_job"], ask=[], deny=[]
     )
-    runtime_repository.create_agent(AgentProfile(id=AGENT, name="合成の業務", skill_ids=[AGENT]))
+    if not any(a.id == AGENT for a in runtime_repository.list_agents()):
+        runtime_repository.create_agent(
+            AgentProfile(id=AGENT, name="合成の業務", skill_ids=[AGENT])
+        )
     builtin_runtime.resolve_model_target = lambda model_id="": ModelTarget(
         model_id=model_id or "test", endpoint="https://example.invalid", project_ocid="", api_key=""
     )

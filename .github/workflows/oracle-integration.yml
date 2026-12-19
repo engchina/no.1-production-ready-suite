@@ -14,6 +14,10 @@ name: Oracle integration
 on:
   workflow_call:
     inputs:
+      browser:
+        description: "合成データでブラウザーから実 API を検査する"
+        type: boolean
+        default: false
       product:
         description: "rag / nl2sql / agent"
         required: true
@@ -34,7 +38,7 @@ jobs:
       fail-fast: false
       matrix:
         # cleanup は同じ schema の行を消すため、RAG は独立した DB container で分割する。
-        shard: ${{ fromJSON(inputs.product == 'rag' && '[0,1]' || '[0]') }}
+        shard: ${{ fromJSON(inputs.product == 'rag' && !inputs.browser && '[0,1]' || '[0]') }}
     runs-on: ubuntu-24.04
     # RAG のテストは独立 DB に分割する。上限には registry の遅延と image 取得の retry
     # （1 回 8 分、最大 3 回）も含める。通常の所要時間は CI の step と --durations で確認する。
@@ -117,6 +121,7 @@ jobs:
 
       # 選定に失敗した場合に空の引数で全テストを走らせない。収集と実績は別に検査する。
       - name: Oracle integration tests
+        if: ${{ !inputs.browser }}
         env:
           PRODUCT: ${{ inputs.product }}
           ORACLE_TEST_SHARD_INDEX: ${{ matrix.shard }}
@@ -155,6 +160,43 @@ jobs:
           # 失敗時も実績を報告し、pytest 自体の失敗を成功で上書きしない。
           python3 ../../.github/scripts/pytest-skip-gate.py "${RUNNER_TEMP}/junit.xml" "${allow[@]}"
           exit "$status"
+
+      - name: Set up Node.js
+        if: inputs.browser
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install dependencies and build shared UI
+        if: inputs.browser
+        uses: ./.github/actions/platform-ui
+        with:
+          frontend: ${{ inputs.product }}/frontend
+
+      - name: Install browser
+        if: inputs.browser
+        uses: ./.github/actions/playwright-browsers
+        with:
+          working-directory: ${{ inputs.product }}/frontend
+
+      - name: Browser with real HTTP and Oracle
+        if: inputs.browser
+        working-directory: .
+        env:
+          PRODUCT: ${{ inputs.product }}
+        run: |
+          set -euo pipefail
+          if [[ "$PRODUCT" == agent ]]; then
+            for peer in rag nl2sql; do
+              (cd "$peer/backend" && uv sync --locked --dev --python 3.12)
+            done
+          fi
+          cp platform/.env "$RUNNER_TEMP/browser.env"
+          if [[ "$PRODUCT" == nl2sql ]]; then
+            bash scripts/browser_integration/reader.sh "$RUNNER_TEMP/browser.env"
+          fi
+          bash scripts/browser_integration/run.sh "$PRODUCT" "$RUNNER_TEMP/browser.env" "$RUNNER_TEMP/shots"
+          echo "Chromium / $PRODUCT / 実 HTTP・Oracle の検査が完了しました。" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stop Oracle
         if: always()

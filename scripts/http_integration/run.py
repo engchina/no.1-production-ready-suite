@@ -17,7 +17,7 @@ def main() -> None:
     product, mode = sys.argv[1:3]
     config_module.isolate_env_files_for_tests(product.upper() + "_")
     sys.path.extend([str(Path.cwd()), str(Path.cwd() / "tests")])
-    module = importlib.import_module("http_boundary")
+    module = importlib.import_module("browser_boundary" if mode == "browser" else "http_boundary")
     if mode == "check":
         module.check(support.Client())
         return
