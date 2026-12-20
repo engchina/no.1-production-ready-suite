@@ -3357,7 +3357,8 @@ class AgentRuntimeRepository:
         （`thread_id`）だけを外す。会話の一覧・詳細・続きから見えなくなる。元の会話は
         metadata の `deleted_thread_id` に残す。回答の作成中・承認待ちの Run があれば消さない。
         """
-        with self._lock:
+
+        def detach() -> None:
             runs = self._require_thread_locked(thread_id, user_uuid=user_uuid, all_users=all_users)
             if any(not _is_terminal(run.status) for run in runs):
                 raise ThreadBusyError(thread_id)
@@ -3368,6 +3369,9 @@ class AgentRuntimeRepository:
             self._persist_locked()
             for run in runs:
                 self._record_fact_locked(run)
+
+        # 別の接続で受け付けた続きの質問も含めて、実行中の確認と会話の削除を一緒に行う。
+        self._thread_transition(detach)
 
     def begin_builtin_run(
         self, run_id: str, *, claim: RunClaim | None = None

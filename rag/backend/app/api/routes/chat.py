@@ -109,7 +109,7 @@ from app.rag.request_context import (
     current_audit_request_context,
 )
 from app.rag.run_history import RunRecorder
-from app.rag.saved_evidence import readable_document_ids, visible_citations
+from app.rag.saved_evidence import readable_document_ids, visible_citations, withhold_saved_answer
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.search_answer_profile_knowledge import load_runtime_knowledge_payload
 from app.rag.signed_url import SignedUrlUnavailableError
@@ -1587,7 +1587,28 @@ async def _answer_turn(
     await asyncio.gather(*(run_model(column) for column in columns))
 
 
-async def _subscribe_events(run: ChatAnswerRun, *, after: int) -> AsyncIterator[str]:
+async def _verified_replay_prefix(
+    oracle: OracleClient, run: ChatAnswerRun, checked: int
+) -> int | None:
+    """再購読者がそのまま受け取れる末尾を返す。隠すべき情報があれば会話の再取得に任せる。"""
+    # after で飛ばした診断にも根拠がある。作成時の権限で保存した引用、診断、資料の指定を
+    # まとめて確認する。照合中に追記された分を確認済みにしない。
+    end = len(run.events)
+    batch = run.events[checked:end]
+    citations = [
+        RetrievedChunk.model_validate(row)
+        for event in batch
+        if event.name == "citations"
+        for row in event.payload["citations"]
+    ]
+    details = [event.payload for event in batch if event.name in ("start", "metadata")]
+    kept, _, visible = await withhold_saved_answer(oracle, citations, details)
+    return end if kept == citations and visible == details else None
+
+
+async def _subscribe_events(
+    run: ChatAnswerRun, *, after: int, viewer: OracleClient | None = None, checked: int = 0
+) -> AsyncIterator[str]:
     """回答の作成の event を SSE で流す（`id:` は再購読で続きを指す連番）。
 
     接続が切れて generator が止まっても、作成の task は止めない(#1175)。
@@ -1596,6 +1617,13 @@ async def _subscribe_events(run: ChatAnswerRun, *, after: int) -> AsyncIterator[
         if event is None:
             yield SSE_HEARTBEAT
             continue
+        if viewer is not None and event.seq > checked:
+            # 再接続の後に完成した回答も、診断・本文の先頭を流す前に確認する。
+            # 開始後は 404 に変えられない。ここで配信を閉じると再接続時の 404 で履歴に戻る。
+            end = await _verified_replay_prefix(viewer, run, checked)
+            if end is None:
+                return
+            checked = end
         yield f"id: {event.seq}\n" + _sse_event(event.name, event.payload)
 
 
@@ -1642,8 +1670,13 @@ async def resume_message_stream(
     run = get_chat_answer_run_service().get(message_id)
     if run is None or not _run_belongs_to_conversation(run, conversation_id):
         raise HTTPException(status_code=404, detail=ANSWER_STREAM_NOT_FOUND_MESSAGE)
+    checked = await _verified_replay_prefix(oracle, run, 0)
+    if checked is None:
+        raise HTTPException(status_code=404, detail=ANSWER_STREAM_NOT_FOUND_MESSAGE)
     return StreamingResponse(
-        _subscribe_events(run, after=_last_event_id(last_event_id, after)),
+        _subscribe_events(
+            run, after=_last_event_id(last_event_id, after), viewer=oracle, checked=checked
+        ),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )

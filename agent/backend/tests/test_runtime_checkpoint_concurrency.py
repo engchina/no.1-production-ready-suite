@@ -336,11 +336,13 @@ def test_slow_write_does_not_block_reads() -> None:
         assert time.perf_counter() - started < 1
         assert [item.id for item in summaries] == ["run_t"]
         assert events == []
-        # メモリは書き込みを待たずに変わっている。
-        assert repository.get_run("run_t").thread_id is None
+        # 別の接続の追問を確かめる前に、未確定の削除を見せない。
+        assert repository.get_run("run_t").thread_id == "thread_x"
     finally:
         table.gate.set()
         writer.join(timeout=10)
+    assert not writer.is_alive()
+    assert repository.get_run("run_t").thread_id is None
     assert table.snapshot().runs[0].thread_id is None
 
 
