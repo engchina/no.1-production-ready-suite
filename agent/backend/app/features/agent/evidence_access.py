@@ -29,6 +29,10 @@ from app.features.agent.answer_evidence import (
     NON_RAG_DOCUMENT_PREFIXES,
     passed_evidence,
 )
+from app.features.agent.file_scope import (
+    FILE_SCOPE_METADATA_KEY,
+    THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
+)
 from app.features.agent.rag_figures import (
     EVIDENCE_ARTIFACT_KINDS,
     RAG_CONNECTION_ID,
@@ -41,6 +45,7 @@ from app.features.agent.tools import MCP_TOOL_SEPARATOR, ExternalToolError
 logger = logging.getLogger(__name__)
 
 READABLE_DOCUMENTS_TOOL = "rag_readable_documents"
+_SCOPE_KEYS = (FILE_SCOPE_METADATA_KEY, THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY)
 # 画面の操作の印（RAG は Run の中のモデルの呼び出しと分けて記録する）。
 EVIDENCE_ACCESS_PURPOSE = "evidence_access"
 # 1 回の呼び出しで渡す文書の数（RAG の `READABLE_DOCUMENTS_MAX`）。
@@ -107,6 +112,9 @@ def rag_document_ids(runs: Iterable[RunState], artifacts: Iterable[Artifact] = (
     """
     found: set[str] = set()
     for run in runs:
+        # 外した資料は検索結果に現れない。送り直すときの選択と会話の除外も照合する。
+        for key in _SCOPE_KEYS:
+            found |= document_ids_in_content(run.metadata.get(key))
         for step in run.steps:
             if _is_rag_step(step) and step.tool_result is not None:
                 found |= document_ids_in_content(step.tool_result.output)
@@ -260,6 +268,10 @@ def withhold_run(run: RunState, unreadable: frozenset[str]) -> RunState:
         return run
     return run.model_copy(
         update={
+            "metadata": {
+                key: _prune(value, unreadable) if key in _SCOPE_KEYS else value
+                for key, value in run.metadata.items()
+            },
             "span_details": {
                 key: ChatProgressStepDetails.model_validate(
                     withhold_call_details(

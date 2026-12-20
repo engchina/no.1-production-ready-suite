@@ -196,6 +196,8 @@ class ChatAnswerRun:
     # 作成中のメッセージの id → 処理の経過の記録（閉じるときに保存する。#3226）。
     progress: dict[str, ChatAnswerProgress] = field(default_factory=dict)
     events: list[ChatAnswerEvent] = field(default_factory=list)
+    # start に出す資料名と対になる再購読時の照合用 ID。配信はしない。
+    selected_document_ids: tuple[str, ...] = ()
     done: bool = False
     finished_at: float | None = None
     cancel_requested: bool = False

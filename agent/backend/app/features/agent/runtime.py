@@ -1090,7 +1090,16 @@ def delivered_artifacts(status: RunStatus, artifacts: Sequence[Artifact]) -> lis
 
 
 def delivered_run(run: RunState) -> RunState:
-    """外へ返す Run の写し（`delivered_artifacts` の成果物だけ。保存した Run は変えない）。"""
+    """外へ返す Run の写し。保存した Run は変えず、再開用の原文やツール内部の参照を返さない。"""
+    if _BUILTIN_STATE_KEY in run.metadata or source_handles.REGISTRY_KEY in run.metadata:
+        metadata = dict(run.metadata)
+        metadata.pop(source_handles.REGISTRY_KEY, None)
+        # 画面は文字列があるときだけ再開操作を表示する。状態の内容はサーバーだけで使う。
+        if isinstance(metadata.get(_BUILTIN_STATE_KEY), str):
+            metadata[_BUILTIN_STATE_KEY] = ""
+        else:
+            metadata.pop(_BUILTIN_STATE_KEY, None)
+        run = run.model_copy(update={"metadata": metadata})
     if files_delivered(run.status) or all(
         item.kind != FILE_ARTIFACT_KIND for item in run.artifacts
     ):

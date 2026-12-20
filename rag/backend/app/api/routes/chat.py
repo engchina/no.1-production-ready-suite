@@ -254,6 +254,28 @@ def _saved_citations(message: StoredMessage) -> list[RetrievedChunk]:
     return citations
 
 
+def _selected_ids(message: StoredMessage) -> tuple[str, ...]:
+    """保存した名前と同じ順の文書 ID。対応が不明な旧データは名前から推測しない。"""
+    scope = message.file_scope or {}
+    ids, names = scope.get("selected_document_ids"), scope.get("selected")
+    if not isinstance(ids, list) or not isinstance(names, list) or len(ids) != len(names):
+        return ()
+    return tuple(ids) if all(isinstance(key, str) and key for key in ids) else ()
+
+
+def _visible_file_scope(
+    message: StoredMessage, readable: set[str] | None
+) -> ChatFileScopeRecord | None:
+    if message.file_scope is None:
+        return None
+    record = ChatFileScopeRecord.model_validate(message.file_scope)
+    ids = _selected_ids(message)
+    record.selected = [
+        record.selected[i] for i, key in enumerate(ids) if readable is None or key in readable
+    ]
+    return record
+
+
 def _to_chat_message(
     message: StoredMessage,
     conversation: StoredConversation | None = None,
@@ -285,11 +307,7 @@ def _to_chat_message(
         reply_to_message_id=message.reply_to_message_id,
         created_at=message.created_at,
         clarification=_saved_clarification(message),
-        file_scope=(
-            ChatFileScopeRecord.model_validate(message.file_scope)
-            if message.file_scope is not None
-            else None
-        ),
+        file_scope=_visible_file_scope(message, readable_documents),
         # 回答に付けた注意書き（終わった回答だけ。#2405）。
         notice=message.answer_notice if message.status == "COMPLETE" else None,
         sent_by_owner=sent_by_owner,
@@ -465,27 +483,31 @@ async def get_conversation(conversation_id: str) -> ApiResponse[ConversationDeta
     if await _close_interrupted_answers(oracle, messages):
         messages = await oracle.list_messages(conversation_id)
     sender_names = await _sender_names(conversation, messages)
-    # 保存した引用は、見る人の今の権限で確かめ直す（会話のすべての回答を 1 回で。#3252）。
+    # 選択・除外しただけで引用に無い資料も、見る人の今の権限で確かめる。
+    excluded = await oracle.conversation_excluded_documents(conversation_id)
     readable = await readable_document_ids(
-        oracle, [_saved_citations(message) for message in messages]
+        oracle,
+        [_saved_citations(message) for message in messages],
+        scope_ids=set(excluded) | {key for message in messages for key in _selected_ids(message)},
     )
     detail = ConversationDetail(
         **_to_conversation_summary(conversation, await _owner_names([conversation])).model_dump(),
         messages=[
             _to_chat_message(message, conversation, sender_names, readable) for message in messages
         ],
-        excluded_documents=_excluded_documents(
-            await oracle.conversation_excluded_documents(conversation_id)
-        ),
+        excluded_documents=_excluded_documents(excluded, readable),
     )
     return ApiResponse(data=detail)
 
 
-def _excluded_documents(documents: Mapping[str, str]) -> list[ChatFileScopeDocument]:
+def _excluded_documents(
+    documents: Mapping[str, str], readable: set[str]
+) -> list[ChatFileScopeDocument]:
     """会話で外している資料の応答の形（ファイル名の順）。"""
     return [
         ChatFileScopeDocument(document_id=document_id, file_name=file_name)
         for document_id, file_name in sorted(documents.items(), key=lambda item: item[1])
+        if document_id in readable
     ]
 
 
@@ -507,11 +529,14 @@ async def restore_excluded_documents(
         raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE)
     _ensure_caller_owns(conversation)
     excluded = await oracle.conversation_excluded_documents(conversation_id)
-    restored = set(excluded) if payload.document_ids is None else set(payload.document_ids)
+    readable = await oracle.accessible_document_ids(list(excluded)) if excluded else set()
+    restored = (
+        readable if payload.document_ids is None else readable.intersection(payload.document_ids)
+    )
     remaining = {key: value for key, value in excluded.items() if key not in restored}
     if remaining != excluded:
         await oracle.set_conversation_excluded_documents(conversation_id, remaining)
-    return ApiResponse(data=_excluded_documents(remaining))
+    return ApiResponse(data=_excluded_documents(remaining, readable))
 
 
 @router.patch("/conversations/{conversation_id}", response_model=ApiResponse[ConversationSummary])
@@ -1111,6 +1136,8 @@ async def _prepare_chat_turn(
             selected=[item.file_name or item.document_id for item in chosen],
             excluded_count=len(added),
         ).model_dump(mode="json")
+        # 表示用の名前と対になる照合情報。応答には含めない。
+        file_scope_record["selected_document_ids"] = selected_ids
     (
         effective_request,
         effective_settings,
@@ -1422,6 +1449,7 @@ async def _start_answer_run(
         user_id_hash=context.user_id_hash,
         store=oracle,
     )
+    run.selected_document_ids = _selected_ids(turn.user_message)
     # 処理の経過（共通の span の表に書く回答の span。対象は作成中のメッセージ。#3226）。
     traces: dict[str, AnswerTrace] = {}
     try:
@@ -1595,6 +1623,10 @@ async def _verified_replay_prefix(
     # まとめて確認する。照合中に追記された分を確認済みにしない。
     end = len(run.events)
     batch = run.events[checked:end]
+    if not checked and run.selected_document_ids:
+        selected = set(run.selected_document_ids)
+        if selected - await oracle.accessible_document_ids(sorted(selected)):
+            return None
     citations = [
         RetrievedChunk.model_validate(row)
         for event in batch
