@@ -146,14 +146,18 @@ export async function check({ page, dir, expect, login, shot }) {
       if (!blocked) expect(audit.masked).toBe(true);
     }
   }
+  // 幅の変更に伴う前画面の保存が終わった後、新しい画面の初期化前に配色を設定する。
+  await page.addInitScript(() => {
+    const theme = globalThis.sessionStorage.getItem("test-next-theme");
+    if (theme) {
+      globalThis.sessionStorage.removeItem("test-next-theme");
+      globalThis.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme }, version: 0 }));
+    }
+  });
   for (const width of [1440, 375])
     for (const theme of ["light", "dark"]) {
       await page.setViewportSize({ width, height: width === 375 ? 812 : 960 });
-      await page.evaluate(
-        (theme) =>
-          globalThis.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme }, version: 0 })),
-        theme,
-      );
+      await page.evaluate((value) => globalThis.sessionStorage.setItem("test-next-theme", value), theme);
       await page.goto("/history/" + initial.trace_id);
       await expect(cards.first()).toBeVisible();
       await expect
