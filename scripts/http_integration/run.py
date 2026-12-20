@@ -26,7 +26,7 @@ def main() -> None:
         return
     app = module.build_app()
 
-    warmup = mode != "browser" and os.getenv("SUITE_SOAK_SECONDS", "0") != "0"
+    warmup = mode != "browser" and os.getenv("SUITE_WARM_HTTP_POOL") == "1"
 
     async def wrapped(scope: Any, receive: Any, send: Any) -> None:
         nonlocal warmup

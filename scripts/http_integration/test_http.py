@@ -101,7 +101,19 @@ def test_product(servers: Client, product: str) -> None:
     )
 
 
-def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.fixture
+def warmed_servers(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Client]:
+    # 通常の短時間検査と夜間の連続検査で同じ測定開始条件にする。
+    monkeypatch.setenv("SUITE_WARM_HTTP_POOL", "1")
+    with running_servers(tmp_path_factory.mktemp("soak")) as client:
+        yield client
+
+
+def test_parallel_access_and_recovery(
+    warmed_servers: Client, capsys: pytest.CaptureFixture[str]
+) -> None:
     """integration: http"""
     from concurrent.futures import ThreadPoolExecutor
     from statistics import quantiles
@@ -109,6 +121,7 @@ def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFix
 
     from .soak import measure, verify
 
+    servers = warmed_servers
     credentials = keys()
 
     def request(task: tuple[str, str]) -> float:
@@ -137,6 +150,8 @@ def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFix
     # 同時に別の利用者と拒否対象を混ぜ、毎回の認証とリクエスト後の資源を確認する。
     batch = [(product, user) for user in ("reader", "peer", "limited") for product in TOOLS]
     with ThreadPoolExecutor(max_workers=6) as pool:
+        # 同時検索するワーカーも基準値の測定前に使う。
+        list(pool.map(request, [("rag", "reader"), ("rag", "peer")] * 3))
         list(pool.map(request, batch * 2))
         before = measure(servers)
         started = perf_counter()
