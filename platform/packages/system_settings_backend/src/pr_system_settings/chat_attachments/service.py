@@ -389,15 +389,18 @@ class ChatAttachmentService:
         owner_user_uuid: str,
     ) -> None:
         """確かめた添付を会話に結び付け、会話の添付の期限を延ばす（`prepare_attachments` の後）。"""
-        expires_at = self._expires_at(self._clock())
+        # 準備後に期限切れや別の会話への送信が起こり得る。確定時にも更新条件で確認する。
+        now = self._clock()
+        expires_at = self._expires_at(now)
         if references:
             self.store.bind(
                 [reference.attachment_id for reference in references],
                 conversation_id=conversation_id,
                 owner_user_uuid=owner_user_uuid,
+                now=now,
                 expires_at=expires_at,
             )
-        self.store.touch_conversation(self.product, conversation_id, expires_at=expires_at)
+        self.store.touch_conversation(self.product, conversation_id, now=now, expires_at=expires_at)
 
     def attach_to_conversation(
         self,
