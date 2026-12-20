@@ -386,3 +386,141 @@ class TestAgentAccessChange:
         assert denied["isError"] and denied["structuredContent"]["error_code"] == "source_not_found"
         allowed = client.call("rag_read_source", doc, product="rag", user="admin")["result"]
         assert not allowed["isError"] and allowed["structuredContent"]["text"] == "原文限定B"
+
+
+_Outages = tuple[Client, dict[tuple[str, str], dict[str, Any]]]
+_QUERY = "nl2sql__nl2sql_query"
+_SEARCH = "rag__rag_search"
+_WRITE = "boundary_write"
+
+
+@pytest.fixture(scope="class")
+def outages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Outages]:
+    # 同じプロセスのまま片方の停止、両方の停止、片方の復旧、両方の復旧を順に確認する。
+    with running_servers(tmp_path_factory.mktemp("outages")) as client:
+        results = {}
+        for order, first, second in (("sql", "nl2sql", "rag"), ("search", "rag", "nl2sql")):
+            for offline in (first, "rag nl2sql", second, ""):
+                (client.dir / "joint-query").write_text(f"{order} {offline}")
+                try:
+                    run = _agent_result(
+                        client,
+                        "agent_chat",
+                        agent_id="boundary",
+                        question="合成項目と一覧を確認",
+                        wait_seconds=25,
+                    )
+                    rejected = {
+                        product
+                        for product in ("rag", "nl2sql")
+                        if (client.dir / f"rejected-{product}").exists()
+                    }
+                finally:
+                    for product in ("rag", "nl2sql"):
+                        (client.dir / f"outage-{product}").unlink(missing_ok=True)
+                        (client.dir / f"rejected-{product}").unlink(missing_ok=True)
+                observed = _agent_result(client, "agent_get_run_observation", run_id=run["run_id"])
+                writes = client.dir / "writes"
+                results[order, offline] = {
+                    "run": run,
+                    "rejected": rejected,
+                    "observed": observed,
+                    "writes": writes.read_text() if writes.exists() else "",
+                }
+        yield client, results
+
+
+class TestAgentOutages:
+    @pytest.mark.parametrize(
+        ("order", "offline", "rejected", "available"),
+        [
+            ("sql", "nl2sql", {"nl2sql"}, "rag"),
+            ("sql", "rag nl2sql", {"rag", "nl2sql"}, None),
+            ("sql", "rag", {"rag"}, "nl2sql"),
+            # 資料の検索が先に止まると後続の排他操作（照会）は送信前に止まる。
+            ("search", "rag", {"rag"}, None),
+            ("search", "rag nl2sql", {"rag"}, None),
+            ("search", "nl2sql", {"nl2sql"}, "rag"),
+        ],
+    )
+    def test_failed_dependencies(
+        self, outages: _Outages, order: str, offline: str, rejected: set[str], available: str | None
+    ) -> None:
+        """integration: http"""
+        _, results = outages
+        item = results[order, offline]
+        assert item["rejected"] == rejected
+        run = item["run"]
+        observed = item["observed"]
+        assert not run["in_progress"]
+        calls = observed["tool_calls"]
+        assert sorted(call["name"] for call in calls) == sorted([_SEARCH, _QUERY, _WRITE])
+        for call in calls:
+            product = call["name"].split("__")[0]
+            if product == available:
+                assert call["status"] == "completed"
+            else:
+                assert call["status"] == "failed"
+                assert call["error_code"] == (
+                    "mcp.http_error" if product in rejected else "tool.predecessor_incomplete"
+                )
+        if available is None:
+            assert run["status"] == "failed" and not run.get("answer")
+        else:
+            assert run["status"] == "completed"
+            assert ("資料だけ" if available == "rag" else "一覧だけ") in run["answer"]
+
+    @pytest.mark.parametrize("order", ["sql", "search"])
+    def test_new_request_after_recovery(self, outages: _Outages, order: str) -> None:
+        """integration: http"""
+        _, results = outages
+        item = results[order, ""]
+        assert not item["rejected"]
+        assert item["run"]["status"] == "completed" and "記録しました" in item["run"]["answer"]
+        calls = item["observed"]["tool_calls"]
+        assert sorted(c["name"] for c in calls) == sorted([_SEARCH, _QUERY, _WRITE])
+        assert all(c["status"] == "completed" for c in calls)
+
+    def test_write_count_matches_complete_pairs_only(self, outages: _Outages) -> None:
+        """integration: http"""
+        _, results = outages
+        expected = ""
+        for (_, offline), item in results.items():
+            if not offline:
+                expected += "1\n"
+            assert item["writes"] == expected
+
+    def test_exclusive_query_stops_after_failed_search(self, outages: _Outages) -> None:
+        """integration: http"""
+        client, _ = outages
+        # 照会が先で RAG が停止中の 1 回と、双方復旧後の 2 回。
+        assert (client.dir / "executed").read_text() == "111"
+
+    @pytest.mark.parametrize("order", ["sql", "search"])
+    def test_no_stale_evidence_after_recovery(self, outages: _Outages, order: str) -> None:
+        """integration: http"""
+        client, results = outages
+        for offline in ("rag", "nl2sql", "rag nl2sql", ""):
+            item = results[order, offline]
+            history = _agent_result(
+                client, "agent_get_run_observation", run_id=item["run"]["run_id"]
+            )
+            assert history["status"] == item["run"]["status"]
+            assert {e["document_id"] for e in history["evidence"]} == (
+                set() if "rag" in offline else {"d1", "d2"}
+            )
+
+    @pytest.mark.parametrize("offline", ["rag nl2sql", "nl2sql", ""])
+    def test_peer_cannot_inspect_error_or_recovered_results(
+        self, outages: _Outages, offline: str
+    ) -> None:
+        """integration: http"""
+        client, results = outages
+        run = results["sql", offline]["run"]
+        denied = client.call(
+            "agent_get_run_observation", {"run_id": run["run_id"]}, product="agent", user="peer"
+        )["result"]
+        assert denied["isError"]
+        assert all(
+            value not in str(denied) for value in ("合成項目", "DEPARTMENT-1", "mcp.http_error")
+        )

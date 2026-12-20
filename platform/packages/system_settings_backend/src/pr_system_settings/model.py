@@ -49,6 +49,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -1615,6 +1616,40 @@ class _PersistedModelSettings(BaseModel):
     generative_ai: GenerativeAiModelSettings = Field(default_factory=GenerativeAiModelSettings)
 
 
+# 設定項目ではなく、共通 .env と同じ更新で書く内部の照合用 ID（#6983）。
+_MODEL_COMMIT_ID = "PLATFORM_MODEL_SETTINGS_TRANSACTION_ID"
+
+
+def _file_stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_mtime_ns
+
+
+def _pending_path(path: Path) -> Path:
+    return path.with_name(f".{path.name}.pending")
+
+
+def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
+    tmp_path = path.with_name(f".{path.name}.tmp-{uuid4().hex}")
+    try:
+        with tmp_path.open("x", encoding="utf-8") as stream:
+            tmp_path.chmod(MODEL_SETTINGS_FILE_MODE)
+            json.dump(document, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+        tmp_path.replace(path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+type _ModelSnapshot = tuple[
+    tuple[int, int] | None, _PersistedModelSettings | None, dict[str, str | None]
+]
+
+
 class ModelSettingsStore:
     """model-settings.json と `.env` の API key の読み書き。製品ごとに 1 つ作る。
 
@@ -1627,9 +1662,10 @@ class ModelSettingsStore:
         resolve_path: Callable[[Any], Path],
         env_file: Callable[[Any], Path],
     ) -> None:
+        self._locks = threading.local()
         self._resolve_path = resolve_path
         self._env_file = env_file
-        self._loaded: tuple[str, int | None] | None = None
+        self._loaded: tuple[str, tuple[int, int] | None] | None = None
 
     def path(self, settings: Any) -> Path:
         return self._resolve_path(settings)
@@ -1648,64 +1684,93 @@ class ModelSettingsStore:
         `.env` に API key があればそれを使う。`refresh_secret`（別 worker が保存した後の再読込）の
         ときは、`.env` から key が消えていれば未設定にする。
         """
-        settings.prepare_model_secret_state(
-            self._environment_api_key(settings, refresh=refresh_secret),
-            self._environment_api_key(
-                settings, refresh=refresh_secret, name=ENTERPRISE_AI_SECONDARY_API_KEY_ENV
-            ),
-            self._environment_api_key(
-                settings, refresh=refresh_secret, name=ENTERPRISE_AI_TERTIARY_API_KEY_ENV
-            ),
-            self._environment_api_key(
-                settings, refresh=refresh_secret, name=ENTERPRISE_AI_QUATERNARY_API_KEY_ENV
-            ),
-        )
         path = self.path(settings)
-        if not path.is_file():
+        # 初回の保存までは読込専用の環境を含め、ファイルを作らない。
+        # 読込中に初めて保存が始まった場合もロック内で取り直す。
+        lock_path = path.with_name(f"{path.name}.lock")
+        if not lock_path.exists() and not _pending_path(path).exists():
+            snapshot = self._snapshot(settings)
+            if not lock_path.exists():
+                self._apply_snapshot(settings, refresh_secret, snapshot)
+                return
+        with self.lock(settings, reading=True):
+            self._recover(settings)
+            self._apply_snapshot(settings, refresh_secret, self._snapshot(settings))
+
+    def _apply_snapshot(
+        self, settings: Any, refresh_secret: bool, snapshot: _ModelSnapshot
+    ) -> None:
+        path = self.path(settings)
+        stamp, persisted, values = snapshot
+        settings.prepare_model_secret_state(
+            *(
+                self._environment_api_key(settings, values, refresh=refresh_secret, name=name)
+                for name in (
+                    ENTERPRISE_AI_API_KEY_ENV,
+                    ENTERPRISE_AI_SECONDARY_API_KEY_ENV,
+                    ENTERPRISE_AI_TERTIARY_API_KEY_ENV,
+                    ENTERPRISE_AI_QUATERNARY_API_KEY_ENV,
+                )
+            )
+        )
+        if persisted is None:
             self._loaded = (str(path), None)
             return
-        try:
-            mtime_ns = path.stat().st_mtime_ns
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict):
-                raise ValueError("JSON object ではありません。")
-            persisted = _PersistedModelSettings.model_validate(raw)
-            self._apply(settings, persisted)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"モデル設定ファイルを読み込めません: {path}") from exc
+        self._apply(settings, persisted)
         if settings.legacy_model_secret_detected:
             logger.warning(
                 "legacy_model_secret_detected",
                 extra={"warning_code": "MODEL_SETTINGS_LEGACY_SECRET"},
             )
-        self._loaded = (str(path), mtime_ns)
+        self._loaded = (str(path), stamp)
+
+    def _snapshot(self, settings: Any) -> _ModelSnapshot:
+        path = self.path(settings)
+        try:
+            stamp = _file_stamp(path)
+            persisted = None
+            if stamp is not None:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                persisted = _PersistedModelSettings.model_validate(raw)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"モデル設定ファイルを読み込めません: {path}") from exc
+        return stamp, persisted, _dotenv_values(self.env_file(settings))
 
     def reload_if_changed(self, settings: Any) -> None:
         """別 worker が保存したモデル設定を次回リクエストで取り込む。"""
         path = self.path(settings)
-        try:
-            mtime_ns = path.stat().st_mtime_ns if path.is_file() else None
-        except OSError:
-            mtime_ns = None
-        if self._loaded == (str(path), mtime_ns):
+        if _pending_path(path).exists():
+            self.load(settings, refresh_secret=True)
             return
-        if mtime_ns is None:
+        stamp = _file_stamp(path) if path.is_file() else None
+        if self._loaded == (str(path), stamp):
+            return
+        if stamp is None:
             self._loaded = (str(path), None)
             return
         self.load(settings, refresh_secret=True)
 
     @contextmanager
-    def lock(self, settings: Any) -> Iterator[None]:
+    def lock(self, settings: Any, *, reading: bool = False) -> Iterator[None]:
         """model-settings.json の read-modify-write を worker 間で直列化する。"""
         path = self.path(settings)
         lock_path = path.with_name(f"{path.name}.lock")
-        _ensure_directory(lock_path.parent)
-        with lock_path.open("a", encoding="utf-8") as lock_file:
-            lock_path.chmod(MODEL_SETTINGS_FILE_MODE)
+        previous = getattr(self._locks, "path", None)
+        if previous == lock_path:
+            yield
+            return
+        existing = reading and lock_path.exists()
+        if not existing:
+            _ensure_directory(lock_path.parent)
+        with lock_path.open("r" if existing else "a", encoding="utf-8") as lock_file:
+            if not existing:
+                lock_path.chmod(MODEL_SETTINGS_FILE_MODE)
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            self._locks.path = lock_path
             try:
                 yield
             finally:
+                self._locks.path = previous
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
     def save(
@@ -1739,23 +1804,65 @@ class ModelSettingsStore:
             elif connection_key is None:
                 connection_key = _setting_text(settings, fields.api_key)
             api_key_values[fields.api_key_env] = connection_key.strip() or None
-        targets = [(self.env_file(settings), api_key_values)]
-        written: list[tuple[Path, dict[str, str | None]]] = []
+        env_file = self.env_file(settings)
+        current = _dotenv_values(env_file)
+        for name, value in api_key_values.items():
+            # 環境変数だけにある値は .env へ移さない。
+            if name not in current and value == (os.environ.get(name) or "").strip():
+                api_key_values[name] = None
+        # 公開設定だけの変更は JSON の置換だけで完結する。.env を書き換えない。
+        if all(current.get(name) == value for name, value in api_key_values.items()):
+            self.write_document(settings, payload)
+            return
+        transaction = uuid4().hex
+        api_key_values[_MODEL_COMMIT_ID] = transaction
+        previous = {name: current.get(name) for name in api_key_values}
+        path = self.path(settings)
+        pending = _pending_path(path)
+        _replace_json(
+            pending,
+            {
+                "id": transaction,
+                "before": _file_stamp(path),
+                "document": _model_settings_document(payload),
+            },
+        )
         try:
-            for env_file, values in targets:
-                current = _dotenv_values(env_file)
-                for name, value in values.items():
-                    # 環境変数から来ただけの値は `.env` に書かない（環境変数を変えたら追従させる）。
-                    if name not in current and value == (os.environ.get(name) or "").strip():
-                        values[name] = None
-                previous = {name: current.get(name) or None for name in values}
-                _write_env_secrets(env_file, values)
-                written.append((env_file, previous))
+            _write_env_secrets(env_file, api_key_values)
             self.write_document(settings, payload)
         except OSError:
-            for env_file, previous in reversed(written):
+            # .env の置換後に失敗した場合も戻す。戻せないときは復旧情報を残す。
+            if _dotenv_values(env_file).get(_MODEL_COMMIT_ID) == transaction:
                 _write_env_secrets(env_file, previous)
+            pending.unlink(missing_ok=True)
             raise
+        pending.unlink(missing_ok=True)
+
+    def _recover(self, settings: Any) -> None:
+        """保存中に停止した場合、.env の置換を境に旧版を保つか新版を完成する。"""
+        path = self.path(settings)
+        pending = _pending_path(path)
+        if not pending.exists():
+            return
+        try:
+            data = json.loads(pending.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not data["id"]:
+                raise ValueError
+            if _dotenv_values(self.env_file(settings)).get(_MODEL_COMMIT_ID) == data["id"]:
+                payload = ModelSettingsPayload.model_validate(data["document"])
+                if _model_settings_document(payload) != data["document"]:
+                    raise ValueError
+                stamp = _file_stamp(path)
+                if data["before"] == (list(stamp) if stamp else None):
+                    self.write_document(settings, payload)
+                else:
+                    # JSON 置換済みなら後片付けのみ。途中で別の版になったら上書きしない。
+                    current = _read_document(path)
+                    if any(current.get(key) != value for key, value in data["document"].items()):
+                        raise ValueError
+        except (ValueError, KeyError):
+            raise OSError("モデル設定の保存を復旧できませんでした。") from None
+        pending.unlink()
 
     def write_document(self, settings: Any, payload: ModelSettingsPayload) -> None:
         """JSON を atomic に保存する（secret は書かない）。`lock()` の中で呼ぶ。"""
@@ -1768,20 +1875,15 @@ class ModelSettingsStore:
         }
         document.update(_model_settings_document(payload))
         _ensure_directory(path.parent)
-        tmp_path = path.with_name(f".{path.name}.tmp-{uuid4().hex}")
-        try:
-            tmp_path.write_text(
-                json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-            tmp_path.chmod(MODEL_SETTINGS_FILE_MODE)
-            tmp_path.replace(path)
-            path.chmod(MODEL_SETTINGS_FILE_MODE)
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        _replace_json(path, document)
 
     def _environment_api_key(
-        self, settings: Any, *, refresh: bool, name: str = ENTERPRISE_AI_API_KEY_ENV
+        self,
+        settings: Any,
+        values: Mapping[str, str | None],
+        *,
+        refresh: bool,
+        name: str = ENTERPRISE_AI_API_KEY_ENV,
     ) -> str | None:
         """実効の API key。None は「分からないので現在の基準値を使う」。
 
@@ -1789,7 +1891,7 @@ class ModelSettingsStore:
         `.env` に key がなければ環境変数を使う（画面で削除した場合も環境変数へ戻る）。
         """
         env_file = self.env_file(settings)
-        value = _dotenv_values(env_file).get(name)
+        value = values.get(name)
         if value is not None:
             return value
         if name in os.environ:
@@ -1886,9 +1988,11 @@ _COMMON_DOCUMENT_KEYS = frozenset({"version", "enterprise_ai", "generative_ai"})
 def _read_document(path: Path) -> dict[str, Any]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    except (OSError, ValueError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    except ValueError:
+        raise OSError("モデル設定ファイルを読み込めません。") from None
+    if not isinstance(raw, dict):
+        raise OSError("モデル設定ファイルを読み込めません。")
+    return raw
 
 
 def _dotenv_values(env_file: Path) -> dict[str, str | None]:
