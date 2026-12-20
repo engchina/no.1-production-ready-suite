@@ -1742,7 +1742,7 @@ class ModelSettingsStore:
         if _pending_path(path).exists():
             self.load(settings, refresh_secret=True)
             return
-        stamp = _file_stamp(path)
+        stamp = _file_stamp(path) if path.is_file() else None
         if self._loaded == (str(path), stamp):
             return
         if stamp is None:
