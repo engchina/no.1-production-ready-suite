@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
-from .errors import schema_required
+from .errors import attachment_not_found, schema_required
 from .models import (
     AttachmentOutline,
     ChatAttachmentKind,
@@ -189,19 +189,23 @@ class InMemoryChatAttachmentStore:
         expires_at: datetime,
     ) -> None:
         with self._lock:
+            records = []
             for attachment_id in attachment_ids:
                 record = self._records.get(attachment_id)
-                if (
-                    record is None
-                    or record.conversation_id is not None
-                    or _utc(record.expires_at) <= _utc(now)
+                if record is None or _utc(record.expires_at) <= _utc(now):
+                    raise attachment_not_found()
+                if record.conversation_id is not None and (
+                    record.conversation_id != conversation_id
+                    or record.owner_user_uuid != owner_user_uuid
                 ):
-                    continue
-                self._records[attachment_id] = record.model_copy(
+                    raise attachment_not_found()
+                records.append(record)
+            for record in records:
+                self._records[record.attachment_id] = record.model_copy(
                     update={
                         "conversation_id": conversation_id,
                         "owner_user_uuid": owner_user_uuid,
-                        "expires_at": expires_at,
+                        "expires_at": max(_utc(expires_at), _utc(record.expires_at)),
                     }
                 )
 
@@ -470,9 +474,11 @@ class OracleChatAttachmentStore:
         with self._connection() as conn, conn.cursor() as cursor:
             cursor.executemany(
                 "UPDATE PLATFORM_CHAT_ATTACHMENTS SET CONVERSATION_ID = :conversation_id, "
-                "OWNER_USER_UUID = :owner_user_uuid, EXPIRES_AT = :expires_at "
+                "OWNER_USER_UUID = :owner_user_uuid, "
+                "EXPIRES_AT = GREATEST(EXPIRES_AT, :expires_at) "
                 "WHERE ATTACHMENT_ID = :attachment_id "
-                "AND CONVERSATION_ID IS NULL AND EXPIRES_AT > :now",
+                "AND EXPIRES_AT > :now AND (CONVERSATION_ID IS NULL OR "
+                "(CONVERSATION_ID = :conversation_id AND OWNER_USER_UUID = :owner_user_uuid))",
                 [
                     {
                         "conversation_id": conversation_id,
@@ -481,9 +487,13 @@ class OracleChatAttachmentStore:
                         "expires_at": expires_at,
                         "attachment_id": attachment_id,
                     }
-                    for attachment_id in attachment_ids
+                    for attachment_id in sorted(attachment_ids)
                 ],
             )
+            # 一部だけ結び付いたまま送信を続けない。
+            if cursor.rowcount != len(attachment_ids):
+                conn.rollback()
+                raise attachment_not_found()
             conn.commit()
 
     def touch_conversation(

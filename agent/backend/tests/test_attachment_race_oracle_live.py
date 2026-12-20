@@ -201,9 +201,11 @@ def test_delayed_pending_send_cannot_revive_expired_file(docs: Uploads) -> None:
     record = docs.service.store.get(key)
     assert record
     docs.now = record.expires_at
-    docs.open().bind_references(
-        refs, conversation_id=docs.chat, owner_user_uuid=docs.owner.user_uuid
-    )
+    with pytest.raises(ChatAttachmentError) as error:
+        docs.open().bind_references(
+            refs, conversation_id=docs.chat, owner_user_uuid=docs.owner.user_uuid
+        )
+    assert error.value.status_code == 404
     assert docs.service.conversation_records(docs.chat) == []
 
 
@@ -212,7 +214,11 @@ def test_delayed_bind_preserves_first_conversation(docs: Uploads) -> None:
     refs = docs.service.prepare_attachments(docs.owner, [key], conversation_id=None)
     docs.bind(key, docs.chat)
     other = str(uuid4())
-    docs.open().bind_references(refs, conversation_id=other, owner_user_uuid=docs.owner.user_uuid)
+    with pytest.raises(ChatAttachmentError) as error:
+        docs.open().bind_references(
+            refs, conversation_id=other, owner_user_uuid=docs.owner.user_uuid
+        )
+    assert error.value.status_code == 404
     assert not docs.service.conversation_records(other)
     assert docs.service.conversation_records(docs.chat)[0].attachment_id == key
 
@@ -221,9 +227,11 @@ def test_deleted_pending_reference_stays_missing(docs: Uploads) -> None:
     key = docs.add(pending=True)
     refs = docs.service.prepare_attachments(docs.owner, [key], conversation_id=None)
     docs.open().delete(docs.owner, key)
-    docs.service.bind_references(
-        refs, conversation_id=docs.chat, owner_user_uuid=docs.owner.user_uuid
-    )
+    with pytest.raises(ChatAttachmentError) as error:
+        docs.service.bind_references(
+            refs, conversation_id=docs.chat, owner_user_uuid=docs.owner.user_uuid
+        )
+    assert error.value.status_code == 404
     assert docs.open().content(key) is None
     assert not docs.service.conversation_records(docs.chat)
 
@@ -236,3 +244,21 @@ def test_followup_refreshes_live_deadline(docs: Uploads) -> None:
     docs.open().bind_references([], conversation_id=docs.chat, owner_user_uuid=docs.owner.user_uuid)
     docs.now = record.expires_at
     assert docs.open().content(key) == b"fixture"
+
+
+def test_lost_member_rolls_back_entire_batch(docs: Uploads) -> None:
+    keys = sorted([docs.add(pending=True), docs.add(pending=True)])
+    refs = docs.service.prepare_attachments(docs.owner, keys, conversation_id=None)
+    docs.open().delete(docs.owner, keys[1])
+    with pytest.raises(ChatAttachmentError):
+        docs.service.bind_references(
+            refs, conversation_id=docs.chat, owner_user_uuid=docs.owner.user_uuid
+        )
+    assert [item.attachment_id for item in docs.open().list_items(docs.owner).items] == keys[:1]
+    assert not docs.service.conversation_records(docs.chat)
+
+
+def test_retry_in_same_conversation_keeps_one_copy(docs: Uploads) -> None:
+    key = docs.add()
+    docs.bind(key, docs.chat)
+    assert [item.attachment_id for item in docs.open().conversation_records(docs.chat)] == [key]

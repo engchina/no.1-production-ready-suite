@@ -1041,7 +1041,9 @@ def test_expired_reference_cannot_be_renewed_by_late_send_or_followup() -> None:
     )
     refs = service.prepare_attachments(ALICE, [pending.attachment_id], conversation_id=None)
     clock.now = pending.expires_at
-    service.bind_references(refs, conversation_id="c1", owner_user_uuid=ALICE.user_uuid)
+    with pytest.raises(ChatAttachmentError, match="見つかりません"):
+        service.bind_references(refs, conversation_id="c1", owner_user_uuid=ALICE.user_uuid)
+    service.bind_references([], conversation_id="c1", owner_user_uuid=ALICE.user_uuid)
     assert not service.conversation_records("c1")
 
 
@@ -1049,7 +1051,9 @@ def test_prepared_reference_cannot_move_attachment_to_second_conversation() -> N
     service = _service()
     pending = _upload(service, ALICE, "a.txt", b"first")
     refs = service.prepare_attachments(ALICE, [pending.attachment_id], conversation_id=None)
-    for chat in ("c1", "c2"):
-        service.bind_references(refs, conversation_id=chat, owner_user_uuid=ALICE.user_uuid)
+    service.bind_references(refs, conversation_id="c1", owner_user_uuid=ALICE.user_uuid)
+    with pytest.raises(ChatAttachmentError) as error:
+        service.bind_references(refs, conversation_id="c2", owner_user_uuid=ALICE.user_uuid)
+    assert error.value.status_code == 404
     assert [r.attachment_id for r in service.conversation_records("c1")] == [pending.attachment_id]
     assert not service.conversation_records("c2")
