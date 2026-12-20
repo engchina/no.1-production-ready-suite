@@ -22,7 +22,8 @@ import json
 import logging
 import os
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
 from threading import Condition, Lock
@@ -135,6 +136,25 @@ class FileItemStore:
         os.replace(temp_path, self._path)
 
 
+# 承認と「今後は自動で実行」は同じ接続で書く。commit 前の設定はメモリに公開しない。
+_approval: ContextVar[tuple[Any, ExitStack] | None] = ContextVar("approval", default=None)
+
+
+@contextmanager
+def approval_transaction(connection: Any) -> Iterator[None]:
+    with ExitStack() as pending:
+        token = _approval.set((connection, pending))
+        try:
+            yield
+        finally:
+            _approval.reset(token)
+
+
+def approval_stack() -> ExitStack | None:
+    transaction = _approval.get()
+    return transaction[1] if transaction is not None else None
+
+
 class OracleItemStore:
     """`AGENT_CONTROL_PLANE_ITEMS`（共通の `PLATFORM_ORACLE_*`）。"""
 
@@ -204,12 +224,15 @@ class OracleItemStore:
 
     def _execute(self, statement: str, *, clob_params: tuple[str, ...] = (), **params: Any) -> None:
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
+            transaction = _approval.get() if params.get("item_kind") == "tool_policy" else None
+            scope = nullcontext(transaction[0]) if transaction is not None else self._connect()
+            with scope as connection, connection.cursor() as cursor:
                 if clob_params:
                     clob = import_module("oracledb").DB_TYPE_CLOB
                     cursor.setinputsizes(**{name: clob for name in clob_params})
                 cursor.execute(statement, **params)
-                connection.commit()
+                if transaction is None:
+                    connection.commit()
         except Exception as exc:
             if _is_table_missing(exc):
                 raise ControlPlaneStoreError(
@@ -321,6 +344,12 @@ def writes_paused() -> Iterator[None]:
 
 def _put(kind: ItemKind, item_id: str, document: JsonObject) -> None:
     if _restoring:
+        return
+    pending = approval_stack() if kind == "tool_policy" else None
+    if pending is not None:
+        # 承認の確定まで、保存先の入れ替えを待たせる。
+        pending.enter_context(_write_slot())
+        get_control_plane_store().put(kind, item_id, document)
         return
     with _write_slot():
         get_control_plane_store().put(kind, item_id, document)

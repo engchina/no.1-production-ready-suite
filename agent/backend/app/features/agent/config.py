@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from threading import Lock
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.features.agent.control_plane_store import approval_stack
 from app.settings import get_settings
 
 # 認証方式。`oci_signature` は「システム設定 › OCI 認証」の API キーでリクエストに署名する（#5932。
@@ -311,14 +313,22 @@ class AgentRuntimeConfigStore:
 
         「承認を要求」（ask）に入っていれば外す。拒否（deny）のツールは承認に出ないので変えない。
         """
+        # Oracle の承認では commit まで、ほかは設定の保存まで待ってから公開する。
+        with ExitStack() as immediate:
+            stack = approval_stack() or immediate
+            candidate = stack.enter_context(self._pending_allow(name))
+            if persist is not None:
+                persist(candidate)
+            return candidate.model_copy(deep=True)
+
+    @contextmanager
+    def _pending_allow(self, name: str) -> Iterator[ToolPolicyRuntimeConfig]:
         with self._lock:
             candidate = self._tool_policy.model_copy(deep=True)
             candidate.ask.discard(name)
             candidate.allow.add(name)
-            if persist is not None:
-                persist(candidate)
+            yield candidate
             self._tool_policy = candidate
-            return candidate.model_copy(deep=True)
 
     def patch_tool_policy(
         self,

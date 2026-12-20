@@ -13,7 +13,7 @@ import logging
 import re
 import stat
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from csv import DictWriter
 from datetime import UTC, datetime
 from functools import partial
@@ -4081,6 +4081,16 @@ def _allow_tool_from_approval(run: RunState, approval_id: str, decided_by: str) 
         tool_name,
         persist=lambda policy: _persist(lambda: control_plane_store.save_tool_policy(policy)),
     )
+    with contextlib.ExitStack() as immediate:
+        pending = control_plane_store.approval_stack() or immediate
+        pending.enter_context(_log_allowed_tool(run, approval_id, tool_name, decided_by))
+
+
+@contextlib.contextmanager
+def _log_allowed_tool(
+    run: RunState, approval_id: str, tool_name: str, decided_by: str
+) -> Iterator[None]:
+    yield
     logger.info(
         "agent_tool_policy_always_allow",
         extra={

@@ -16,7 +16,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -95,6 +95,7 @@ from app.features.agent.confirmation import (
     validate_answers,
 )
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
+from app.features.agent.control_plane_store import approval_stack, approval_transaction
 from app.features.agent.data_scope import AgentDataScopes, normalize_data_scopes
 from app.features.agent.file_scope import (
     FILE_SCOPE_METADATA_KEY,
@@ -2470,7 +2471,8 @@ class AgentRuntimeRepository:
         *,
         before_decision: Callable[[RunState], None] | None = None,
     ) -> RunState:
-        with self._lock:
+        # 別の接続からの判断も読み、採用した判断だけが設定更新と再開に進む（#6970）。
+        def decide() -> RunState:
             approval = self._approvals.get(approval_id)
             if approval is None:
                 raise KeyError(approval_id)
@@ -2543,13 +2545,25 @@ class AgentRuntimeRepository:
                     )
                     run.updated_at = _now()
                 self._persist_locked()
-                self._record_fact_locked(run)
+                pending = approval_stack()
+                if pending is None:
+                    self._record_fact_locked(run)
+                else:
+                    pending.enter_context(self._approval_fact_on_commit(run))
                 return run.model_copy(deep=True)
             # 旧エンジンの Run（#756 で実行を削除）は再開しない。決定だけを記録し、step を閉じる。
             step.status = StepStatus.CANCELLED
             step.completed_at = _now()
             self._persist_locked()
             return run.model_copy(deep=True)
+
+        return self._thread_transition(decide, approval_id=approval_id)
+
+    @contextmanager
+    def _approval_fact_on_commit(self, run: RunState) -> Iterator[None]:
+        """失敗して取り消した判断は集計のキューに入れない。"""
+        yield
+        self._record_fact_locked(run)
 
     def decide_confirmation(
         self,
@@ -2791,8 +2805,8 @@ class AgentRuntimeRepository:
         # 続ける会話は、会話の中の番号（最大 + 1）を別のプロセスの Run とそろえて決める（#5150）。
         return self._thread_transition(create)
 
-    def _thread_transition(self, mutate: Callable[[], _T]) -> _T:
-        """会話に Run を足す変更（会話の中の番号を決める。#5150）。
+    def _thread_transition(self, mutate: Callable[[], _T], *, approval_id: str | None = None) -> _T:
+        """会話の番号付け（#5150）や承認（#6970）で、判定と変更を一緒に行う。
 
         1 つのプロセスの保存先（memory / file）は lock の中で行う。Oracle の保存先は、別のプロセスの
         変更をそろえてから行い、同じ transaction で書く（`_storage_transition`）。
@@ -5143,14 +5157,27 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             )
         )
 
-    def _thread_transition(self, mutate: Callable[[], _T]) -> _T:
-        """会話に Run を足す変更は、別のプロセスが同じ会話に作った Run をそろえてから会話の中の
-        番号を決め、同じ transaction で書く（#5150。番号を決めてから書くまでに別のプロセスが同じ
-        番号を書けない）。
-        """
-        return self._storage_transition(mutate)
+    def _thread_transition(self, mutate: Callable[[], _T], *, approval_id: str | None = None) -> _T:
+        """別のプロセスの変更を読んでから、会話の番号付けや承認を同じ transaction で行う。"""
+        return self._storage_transition(mutate, approval_id=approval_id)
 
-    def _storage_transition(self, mutate: Callable[[], _T]) -> _T:
+    @contextmanager
+    def _guard_approval_locked(self, approval_id: str) -> Iterator[None]:
+        """保存が失敗したら、未確定の判断を同じプロセスの照会にも残さない。"""
+        approval = self._approvals[approval_id]
+        before = self._require_run(approval.run_id).model_copy(deep=True)
+        try:
+            yield
+        except Exception:
+            self._runs[before.id] = before
+            self._approvals.update((item.id, item) for item in before.approvals)
+            self._pending.clear()
+            self._clear_change_marks_locked()
+            raise
+
+    def _storage_transition(
+        self, mutate: Callable[[], _T], *, approval_id: str | None = None
+    ) -> _T:
         """head の行を lock し、別のプロセスの変更をそろえてから `mutate`（判定と変更）を行い、
         積んだ保存の予定を同じ transaction で書く（claim・dispatcher の開始。#1939・#2606）。
 
@@ -5164,10 +5191,17 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             earlier: _StagedChanges | None = None
             batch: _StagedChanges | None = None
             try:
-                with self._connect_oracle() as connection, connection.cursor() as cursor:
+                with (
+                    self._connect_oracle() as connection,
+                    connection.cursor() as cursor,
+                    ExitStack() as approval_scope,
+                ):
                     head = self._lock_head_cursor(cursor)
                     others, full = self._changed_rows_cursor(cursor, head)
                     self._lock.acquire()
+                    # 承認のときだけ、commit まで同じプロセスにも途中の状態を見せない。
+                    if approval_id is not None:
+                        approval_scope.callback(self._lock.release)
                     try:
                         self._reset_change_tracking_locked()
                         self._apply_storage_changes_locked(
@@ -5176,13 +5210,17 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
                         self._sync_quarantine_locked(head.header.get("quarantined"))
                         # flush の後に別のスレッドが積んだ予定（この遷移の変更とは分けて持つ）。
                         earlier = self._take_pending_locked()
+                        if approval_id is not None:
+                            approval_scope.enter_context(self._guard_approval_locked(approval_id))
+                            approval_scope.enter_context(approval_transaction(connection))
                         result = mutate()
                         ours = self._take_pending_locked()
                         batch = earlier
                         if ours is not None:
                             batch = ours if batch is None else _merged_batch(batch, ours)
                     finally:
-                        self._lock.release()
+                        if approval_id is None:
+                            self._lock.release()
                     version = head.version
                     if batch is not None:
                         version += 1
