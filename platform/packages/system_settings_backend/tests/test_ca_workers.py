@@ -34,12 +34,12 @@ def _fetch(directory: Path, url: str) -> bool:
 
 def _post(data: bytes, admin: bool = True) -> int:
     with _client(admin, uuid4().hex) as client:
-        return client.post(API, files={"file": ("ca.pem", data)}).status_code
+        return int(client.post(API, files={"file": ("ca.pem", data)}).status_code)
 
 
 def _remove(key: str, *, admin: bool = True) -> int:
     with _client(admin, uuid4().hex) as client:
-        return client.delete(f"{API}/{key}").status_code
+        return int(client.delete(f"{API}/{key}").status_code)
 
 
 class Site:
