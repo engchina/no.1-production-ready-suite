@@ -58,6 +58,32 @@ def _model(directory: Path, *, read_only: bool = False) -> ScriptedModel:
         {"query": "合成項目", "search_answer_profile_id": "bv-1"},
         call_id="search",
     )
+    if (directory / "combined").exists():
+        # 原文を読んだ後だけ照会を許し、照会結果が次の入力に届くまで回答しない。
+        def query_after_read(call: Any) -> Any:
+            verify(call)
+            return [
+                function_call(
+                    QUERY,
+                    {
+                        "question": "社員一覧を確認したい",
+                        "profile_id": "default",
+                        "row_limit": 1,
+                        "wait_seconds": 15,
+                    },
+                    call_id="query",
+                )
+            ]
+
+        def finish(call: Any) -> Any:
+            payload = str(call.input)
+            assert '"returned_count": 1,' in payload
+            assert '"DEPARTMENT_ID": "DEPARTMENT-1"' in payload
+            return verify(call)
+
+        return ScriptedModel(
+            [[search], reads, ModelStep.respond(query_after_read), ModelStep.respond(finish)]
+        )
     return ScriptedModel(
         [[search], reads if read_only else [*reads, write], ModelStep.respond(verify)]
     )
@@ -181,4 +207,16 @@ def check(client: Any) -> None:
         assert time.monotonic() < deadline
         time.sleep(0.05)
     assert call("agent_get_run", run_id=run_id)["status"] == "cancelled"
+    assert writes.read_text() == "1\n"
+
+    (directory / "combined").touch()
+    joint = call("agent_chat", agent_id=AGENT, question="資料と一覧を確認", wait_seconds=25)
+    assert joint["status"] == "completed"
+    result = call("agent_get_run_observation", run_id=joint["run_id"])
+    assert {e["document_id"] for e in result["evidence"]} >= {"d1", "d2"}
+    assert sorted(c["name"] for c in result["tool_calls"]) == sorted(
+        ["rag__rag_search", READ, READ, QUERY]
+    )
+    assert all(c["status"] == "completed" for c in result["tool_calls"])
+    assert (directory / "executed").read_text() == "1"
     assert writes.read_text() == "1\n"

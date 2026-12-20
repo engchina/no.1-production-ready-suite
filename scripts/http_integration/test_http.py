@@ -234,3 +234,44 @@ def test_frontend_contracts(servers: Client) -> None:
     from .contracts import check_api_keys
 
     check_api_keys(servers)
+
+
+def test_disable_user_blocks_existing_session_and_mcp_key(servers: Client) -> None:
+    """integration: http"""
+    # 各製品は独立の合成ストアを使う。無効化の操作も製品ごとに行う。
+    for product in TOOLS:
+        with httpx.Client(base_url=servers.url(product), trust_env=False) as client:
+
+            def login(user: str) -> dict[str, str]:
+                client.cookies.clear()
+                client.post(
+                    "/api/auth/login",
+                    json={
+                        "login_user_id": "test-" + user,
+                        "password": os.environ["BOUNDARY_PASSWORD"],
+                    },
+                ).raise_for_status()
+                return {
+                    "Cookie": "; ".join(f"{k}={v}" for k, v in client.cookies.items()),
+                    "X-CSRF-Token": client.cookies[domain.DEFAULT_CSRF_COOKIE_NAME],
+                }
+
+            reader = login("reader")
+            peer = login("peer")
+            admin = login("admin")
+            assert client.get("/api/auth/me", headers=reader).status_code == 200
+            assert servers.rpc(product, "tools/list", {}, keys()["reader"]).status_code == 200
+            accounts = client.get("/api/security/users", headers=admin).raise_for_status()
+            target = next(u for u in accounts.json()["data"] if u["login_user_id"] == "test-reader")
+            client.post(
+                f"/api/security/users/{target['user_uuid']}/disable",
+                headers=admin,
+                json={"version": target["version"]},
+            ).raise_for_status()
+            assert client.get("/api/auth/me", headers=reader).status_code == 401
+            assert servers.rpc(product, "tools/list", {}, keys()["reader"]).status_code in (
+                401,
+                403,
+            )
+            assert client.get("/api/auth/me", headers=peer).status_code == 200
+            assert servers.rpc(product, "tools/list", {}, keys()["peer"]).status_code == 200

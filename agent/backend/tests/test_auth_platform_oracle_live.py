@@ -236,3 +236,71 @@ def test_revocation_visible_to_worker_and_after_restart(accounts: Accounts) -> N
         assert probe(worker) == (True, 401, True)
     with ProcessPoolExecutor(1, mp_context=context) as restarted:
         assert probe(restarted) == (True, 401, True)
+
+
+def test_disabled_user_sessions_do_not_revive_and_revocation_is_per_key(accounts: Accounts) -> None:
+    from dataclasses import replace
+
+    from app.security.domain import SYSTEM_ADMIN_ROLE_CODE
+
+    service = accounts.service
+    other_service = SecurityService(OracleSecurityStore(), Settings(_env_file=None))
+    reader, first, _ = service.login(accounts.reader.login_user_id, accounts.password)
+    _, second, _ = other_service.login(accounts.reader.login_user_id, accounts.password)
+    peer, unaffected, _ = service.login(accounts.peer.login_user_id, accounts.password)
+    admin = replace(peer, role_codes=[SYSTEM_ADMIN_ROLE_CODE])
+    record, shared = service.create_api_key(
+        ApiKeyCreateRequest(name="製品共通", products=["agent", "rag", "nl2sql"]), actor=reader
+    )
+    _, single = service.create_api_key(
+        ApiKeyCreateRequest(name="単一製品", products=["agent"]), actor=reader
+    )
+
+    def set_status(status: str) -> None:
+        user = accounts.reader
+        accounts.reader = service.update_user(
+            user.user_uuid,
+            expected_version=user.version,
+            display_name=user.display_name,
+            status=status,
+            role_ids=user.role_ids,
+            actor=admin,
+        )
+
+    def verify_key(token: str) -> None:
+        owner, _ = other_service.authenticate_api_key(
+            token, local_principal=lambda: peer, local_enabled=False
+        )
+        assert owner.user_uuid == reader.user_uuid
+        assert MENU_CHAT in owner.permissions
+
+    def verify_sessions_revoked() -> None:
+        for session in (first, second):
+            with pytest.raises(SecurityApiError) as error:
+                other_service.authenticate_session(session)
+            assert error.value.status_code == 401
+        assert other_service.authenticate_session(unaffected).user_uuid == peer.user_uuid
+
+    for session in (first, second):
+        assert service.authenticate_session(session).user_uuid == reader.user_uuid
+    verify_key(shared)
+    verify_key(single)
+    set_status("DISABLED")
+    verify_sessions_revoked()
+    for token in (shared, single):
+        with pytest.raises(SecurityApiError) as blocked:
+            verify_key(token)
+        assert blocked.value.status_code == 403
+
+    # 再有効化しても古いセッションは無効のまま。キーは個別の失効に従う。
+    set_status("ACTIVE")
+    verify_sessions_revoked()
+    current, fresh, _ = service.login(accounts.reader.login_user_id, accounts.password)
+    verify_key(shared)
+    verify_key(single)
+    service.revoke_api_key(record.key_id, actor=current)
+    with pytest.raises(SecurityApiError) as revoked:
+        verify_key(shared)
+    assert revoked.value.status_code == 401
+    verify_key(single)
+    assert other_service.authenticate_session(fresh).user_uuid == reader.user_uuid
