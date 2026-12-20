@@ -26,12 +26,24 @@ layer_of = test_pyramid.layer_of
 
 class LayerOfTest(unittest.TestCase):
     def test_comparison_uses_current_rules_and_ignores_deleted_files(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        # hook の GIT_DIR や GIT_INDEX_FILE が外側の作業場所を指さないようにする。
+        isolated = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with (
+            patch.dict(os.environ, isolated, clear=True),
+            tempfile.TemporaryDirectory() as directory,
+        ):
             root = Path(directory)
 
             def git(*args: str) -> None:
                 subprocess.run(
-                    ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test", *args],
+                    [
+                        "git",
+                        "-c",
+                        "user.email=test@example.invalid",
+                        "-c",
+                        "user.name=test",
+                        *args,
+                    ],
                     cwd=root,
                     check=True,
                     capture_output=True,
@@ -142,7 +154,8 @@ def test_select_ai_generates_into_staging_only(): ...
 """
         self.assertEqual(
             test_pyramid.definitions(
-                "nl2sql/backend/tests/test_nl2sql_synthetic_preview_oracle_live.py", text
+                "nl2sql/backend/tests/test_nl2sql_synthetic_preview_oracle_live.py",
+                text,
             ),
             {"free": 1, "dedicated": 1},
         )

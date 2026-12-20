@@ -35,6 +35,10 @@ fi
 
 prompt="$(sed -n '/^## Step 1/,$p' "${rules}")"
 echo "ai-review: stage した差分（${lines} 行）を読んでいます（止めるには PR_PRECOMMIT_AI_REVIEW=0）"
+# レビュー中に別のリポジトリで動く検査が、呼び出し元の index を変更しないようにする。
+while IFS= read -r name; do
+  unset "$name"
+done < <(git rev-parse --local-env-vars)
 if ! printf '%s\n' "${diff}" | timeout 180 claude -p "${prompt}"; then
   echo "ai-review: 実行できませんでした（commit は続けます）"
 fi
