@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
-from .errors import schema_required
+from .errors import attachment_not_found, schema_required
 from .models import (
     AttachmentOutline,
     ChatAttachmentKind,
@@ -76,11 +76,17 @@ class ChatAttachmentStore(Protocol):
         *,
         conversation_id: str,
         owner_user_uuid: str,
+        now: datetime,
         expires_at: datetime,
     ) -> None: ...
 
     def touch_conversation(
-        self, product: ChatAttachmentProduct, conversation_id: str, *, expires_at: datetime
+        self,
+        product: ChatAttachmentProduct,
+        conversation_id: str,
+        *,
+        now: datetime,
+        expires_at: datetime,
     ) -> None: ...
 
     def delete(self, attachment_id: str) -> bool: ...
@@ -179,27 +185,45 @@ class InMemoryChatAttachmentStore:
         *,
         conversation_id: str,
         owner_user_uuid: str,
+        now: datetime,
         expires_at: datetime,
     ) -> None:
         with self._lock:
+            records = []
             for attachment_id in attachment_ids:
                 record = self._records.get(attachment_id)
-                if record is None:
-                    continue
-                self._records[attachment_id] = record.model_copy(
+                if record is None or _utc(record.expires_at) <= _utc(now):
+                    raise attachment_not_found()
+                if record.conversation_id is not None and (
+                    record.conversation_id != conversation_id
+                    or record.owner_user_uuid != owner_user_uuid
+                ):
+                    raise attachment_not_found()
+                records.append(record)
+            for record in records:
+                self._records[record.attachment_id] = record.model_copy(
                     update={
                         "conversation_id": conversation_id,
                         "owner_user_uuid": owner_user_uuid,
-                        "expires_at": expires_at,
+                        "expires_at": max(_utc(expires_at), _utc(record.expires_at)),
                     }
                 )
 
     def touch_conversation(
-        self, product: ChatAttachmentProduct, conversation_id: str, *, expires_at: datetime
+        self,
+        product: ChatAttachmentProduct,
+        conversation_id: str,
+        *,
+        now: datetime,
+        expires_at: datetime,
     ) -> None:
         with self._lock:
             for attachment_id, record in list(self._records.items()):
-                if record.product == product and record.conversation_id == conversation_id:
+                if (
+                    record.product == product
+                    and record.conversation_id == conversation_id
+                    and _utc(now) < _utc(record.expires_at) < _utc(expires_at)
+                ):
                     self._records[attachment_id] = record.model_copy(
                         update={"expires_at": expires_at}
                     )
@@ -442,6 +466,7 @@ class OracleChatAttachmentStore:
         *,
         conversation_id: str,
         owner_user_uuid: str,
+        now: datetime,
         expires_at: datetime,
     ) -> None:
         if not attachment_ids:
@@ -449,29 +474,47 @@ class OracleChatAttachmentStore:
         with self._connection() as conn, conn.cursor() as cursor:
             cursor.executemany(
                 "UPDATE PLATFORM_CHAT_ATTACHMENTS SET CONVERSATION_ID = :conversation_id, "
-                "OWNER_USER_UUID = :owner_user_uuid, EXPIRES_AT = :expires_at "
-                "WHERE ATTACHMENT_ID = :attachment_id",
+                "OWNER_USER_UUID = :owner_user_uuid, "
+                "EXPIRES_AT = GREATEST(EXPIRES_AT, :expires_at) "
+                "WHERE ATTACHMENT_ID = :attachment_id "
+                "AND EXPIRES_AT > :now AND (CONVERSATION_ID IS NULL OR "
+                "(CONVERSATION_ID = :conversation_id AND OWNER_USER_UUID = :owner_user_uuid))",
                 [
                     {
                         "conversation_id": conversation_id,
                         "owner_user_uuid": owner_user_uuid,
+                        "now": now,
                         "expires_at": expires_at,
                         "attachment_id": attachment_id,
                     }
-                    for attachment_id in attachment_ids
+                    for attachment_id in sorted(attachment_ids)
                 ],
             )
+            # 一部だけ結び付いたまま送信を続けない。
+            if cursor.rowcount != len(attachment_ids):
+                conn.rollback()
+                raise attachment_not_found()
             conn.commit()
 
     def touch_conversation(
-        self, product: ChatAttachmentProduct, conversation_id: str, *, expires_at: datetime
+        self,
+        product: ChatAttachmentProduct,
+        conversation_id: str,
+        *,
+        now: datetime,
+        expires_at: datetime,
     ) -> None:
         with self._connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 "UPDATE PLATFORM_CHAT_ATTACHMENTS SET EXPIRES_AT = :expires_at "
                 "WHERE PRODUCT = :product AND CONVERSATION_ID = :conversation_id "
-                "AND EXPIRES_AT < :expires_at",
-                {"expires_at": expires_at, "product": product, "conversation_id": conversation_id},
+                "AND EXPIRES_AT > :now AND EXPIRES_AT < :expires_at",
+                {
+                    "now": now,
+                    "expires_at": expires_at,
+                    "product": product,
+                    "conversation_id": conversation_id,
+                },
             )
             conn.commit()
 

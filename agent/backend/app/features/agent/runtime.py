@@ -164,6 +164,7 @@ OracleConnectFactory = Callable[[], Any]
 
 # 組み込み Runtime（#754）の Runtime ID と、承認待ちの Run に保存する SDK の状態の key。
 BUILTIN_RUNTIME_ID = "builtin"
+_ATTACHMENT_BINDING = "_attachment_binding"
 _T = TypeVar("_T")
 _BUILTIN_STATE_KEY = "_builtin_sdk_state"
 # backend の再起動で実行が中断した Run の失敗（#1894。in_process の実行は backend のプロセスの
@@ -1561,6 +1562,7 @@ class AgentRuntimeRepositoryContract(Protocol):
         extra_metadata: JsonObject | None = None,
         all_users: bool = False,
         attachments: list[ChatAttachmentReference] | None = None,
+        bind_attachments: Callable[[RunState], None] | None = None,
     ) -> RunState: ...
     def begin_builtin_run(
         self, run_id: str, *, claim: RunClaim | None = None
@@ -2197,6 +2199,13 @@ class AgentRuntimeRepository:
             # 組み込み Runtime の queued の Run（新規・承認の決定後の再開。#754）だけを claim する。
             if run.runtime_id != BUILTIN_RUNTIME_ID or run.status != RunStatus.QUEUED:
                 continue
+            if run.metadata.get(_ATTACHMENT_BINDING):
+                # 送信元が途中で停止した場合も、期限後は未確認の添付で実行せず取り消す。
+                if (now - _aware(run.created_at)).total_seconds() >= max(1, lease_seconds):
+                    self._cancel_run_locked(run, cancelled_by="system")
+                    self._persist_locked()
+                    self._record_fact_locked(run)
+                continue
             if run_claim.lease_active(run.metadata, now):
                 continue
             # 所有者・一意な token・次の世代を持つ lease（期限の切れた lease は置き換える。#2606）。
@@ -2426,6 +2435,7 @@ class AgentRuntimeRepository:
         cancelled_approval_ids: list[str] = []
         in_flight_step_ids = [step.id for step in run.steps if step.status == StepStatus.RUNNING]
         run.status = RunStatus.CANCELLED
+        run.metadata.pop(_ATTACHMENT_BINDING, None)
         run.updated_at = _now()
         run.pending_tool_calls.clear()
         for step in run.steps:
@@ -2770,6 +2780,7 @@ class AgentRuntimeRepository:
         extra_metadata: JsonObject | None = None,
         all_users: bool = False,
         attachments: list[ChatAttachmentReference] | None = None,
+        bind_attachments: Callable[[RunState], None] | None = None,
     ) -> RunState:
         """組み込み Runtime の Run を投入する（実行は builtin_runtime.execute_run）。
 
@@ -2794,6 +2805,9 @@ class AgentRuntimeRepository:
                 all_users=all_users,
                 attachments=attachments,
             )
+            if attachments and bind_attachments is not None:
+                # 会話 ID を先に確定し、添付の確定までは別プロセスも取得できなくする。
+                run.metadata[_ATTACHMENT_BINDING] = True
             self._persist_locked()
             self._record_fact_locked(run)
             return run.model_copy(deep=True)
@@ -2801,9 +2815,30 @@ class AgentRuntimeRepository:
         if request.thread_id is None:
             # 新しい会話の最初の Run（番号は 1。ほかのプロセスの Run とそろえなくてよい）。
             with self._lock:
-                return create()
-        # 続ける会話は、会話の中の番号（最大 + 1）を別のプロセスの Run とそろえて決める（#5150）。
-        return self._thread_transition(create)
+                created = create()
+        else:
+            # 続ける会話は、会話の中の番号を別のプロセスとそろえて決める（#5150）。
+            created = self._thread_transition(create)
+        if not attachments or bind_attachments is None:
+            return created
+
+        def release() -> RunState:
+            run = self._require_run(created.id)
+            if _is_terminal(run.status):
+                return run.model_copy(deep=True)
+            run.metadata.pop(_ATTACHMENT_BINDING, None)
+            self._mark_run_changed(run)
+            self._persist_locked()
+            return run.model_copy(deep=True)
+
+        try:
+            # 添付の保存は別接続を使う。会話の transaction を抜けてから呼ぶ。
+            bind_attachments(created)
+            return self._thread_transition(release)
+        except Exception:
+            # 準備後の削除・期限切れ・別の会話への送信などで次の質問を妨げない。
+            self.cancel_run(created.id)
+            raise
 
     def _thread_transition(self, mutate: Callable[[], _T], *, approval_id: str | None = None) -> _T:
         """会話の番号付け（#5150）や承認（#6970）で、判定と変更を一緒に行う。
@@ -4356,7 +4391,7 @@ class AgentRuntimeRepository:
         （同じ claim・別の入口の 2 回目の開始）・承認待ち・確認待ち・終了した Run は開始しない。
         期限の切れた・claim し直された旧所有者の claim も開始しない。
         """
-        if run.status != RunStatus.QUEUED:
+        if run.status != RunStatus.QUEUED or run.metadata.get(_ATTACHMENT_BINDING):
             reason: str | None = run_claim.REJECT_NOT_QUEUED
         else:
             reason = run_claim.begin_rejection(run.metadata, claim, now=_now())

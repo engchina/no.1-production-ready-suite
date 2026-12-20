@@ -2048,6 +2048,16 @@ async def get_approval(
     )
 
 
+def _bind_run_attachments(run: RunState) -> None:
+    if not run.thread_id:
+        raise ValueError("添付の送信先がありません。")
+    chat_attachment_service().bind_references(
+        run.attachments,
+        conversation_id=run.thread_id,
+        owner_user_uuid=run.thread_owner_user_uuid or run.created_by_user_uuid or "",
+    )
+
+
 @router.post("/runs", response_model=ApiResponse[RunState])
 async def create_run(
     run_request: RunCreateRequest,
@@ -2104,14 +2114,8 @@ async def create_run(
             run_request,
             created_by_user_uuid=_run_creator_user_uuid(request),
             attachments=attachments,
+            bind_attachments=_bind_run_attachments if attachments else None,
         )
-        if attachments and run.thread_id:
-            await run_in_threadpool(
-                chat_attachment_service().bind_references,
-                attachments,
-                conversation_id=run.thread_id,
-                owner_user_uuid=run.thread_owner_user_uuid or run.created_by_user_uuid or "",
-            )
         _schedule_builtin_run(run)
         return ApiResponse(data=delivered_run(run))
     except AgentNotPublishedError as exc:

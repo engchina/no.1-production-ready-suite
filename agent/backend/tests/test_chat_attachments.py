@@ -18,6 +18,8 @@ import json
 import struct
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -25,6 +27,7 @@ from uuid import uuid4
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from clock_support import RuntimeClock
 from pr_system_settings.chat_attachments import (
     ChatAttachmentService,
     InMemoryChatAttachmentStore,
@@ -38,6 +41,7 @@ from app.features.agent.builtin_runtime import ModelTarget
 from app.features.agent.chat_attachments import set_chat_attachment_service
 from app.features.agent.runtime import (
     AgentProfile,
+    AgentRuntimeRepository,
     RunCreateRequest,
     RunState,
     RunStatus,
@@ -162,6 +166,97 @@ def test_attach_and_send_binds_attachment_to_thread(setup: Setup) -> None:
         "/api/chat-attachments", params={"conversation_id": thread_id}, headers=alice
     ).json()["data"]["items"]
     assert [i["attachment_id"] for i in in_thread] == [item["attachment_id"]]
+
+
+@pytest.mark.parametrize("continued", [False, True], ids=["new-thread", "existing-thread"])
+def test_binding_failure_never_schedules_or_blocks_next_run(
+    setup: Setup, monkeypatch: MonkeyPatch, continued: bool
+) -> None:
+    alice = login(setup.alice_login)
+    question = {"goal": "質問", "agent_id": setup.agent_id}
+    if continued:
+        previous = client.post("/api/runs", json=question, headers=alice).json()["data"]
+        question["thread_id"] = previous["thread_id"]
+    item = _upload(alice).json()["data"]
+
+    bind = setup.service.bind_references
+
+    def fail_binding(*args: Any, **kwargs: Any) -> None:
+        if continued:
+            bind(*args, conversation_id="different-thread", owner_user_uuid=setup.alice)
+        else:
+            setup.service.delete(_Principal(setup.alice), item["attachment_id"])
+        bind(*args, **kwargs)
+
+    scheduled: list[RunState] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(setup.service, "bind_references", fail_binding)
+        patch.setattr(router, "_schedule_builtin_run", scheduled.append)
+        failed = client.post(
+            "/api/runs",
+            json={**question, "attachment_ids": [item["attachment_id"]]},
+            headers=alice,
+        )
+    assert failed.status_code == 404
+    assert not scheduled
+    runs = [run for run in runtime_repository.list_runs() if run.agent_id == setup.agent_id]
+    [cancelled] = [run for run in runs if run.attachments]
+    assert cancelled.status == RunStatus.CANCELLED
+    if continued:
+        assert runtime_repository.get_run(previous["id"]).status == RunStatus.COMPLETED
+        stored = setup.service.store.get(item["attachment_id"])
+        assert stored and stored.conversation_id == "different-thread"
+    assert client.post("/api/runs", json=question, headers=alice).status_code == 200
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["bound", "interrupted"])
+def test_dispatch_waits_for_attachment_binding(
+    setup: Setup, tmp_path: Path, runtime_clock: RuntimeClock, interrupted: bool
+) -> None:
+    principal = _Principal(setup.alice)
+    item = asyncio.run(setup.service.upload(principal, file_name="a.csv", data=CSV))
+    refs = setup.service.prepare_attachments(principal, [item.attachment_id], conversation_id=None)
+    path = tmp_path / "snapshot.json"
+    repo = AgentRuntimeRepository(path)
+
+    class Interrupted(BaseException):
+        pass
+
+    def bind(run: RunState) -> None:
+        # 別のインスタンスが保存済みの Run を読めても、紐付けが終わるまで取得できない。
+        observer = AgentRuntimeRepository(path)
+        assert observer.get_run(run.id).attachments == refs
+        assert observer.claim_control_plane_run("worker", lease_seconds=60) is None
+        assert observer.begin_builtin_run(run.id) is None
+        if interrupted:
+            raise Interrupted
+        assert run.thread_id
+        setup.service.bind_references(
+            refs, conversation_id=run.thread_id, owner_user_uuid=setup.alice
+        )
+
+    def create() -> RunState:
+        return repo.create_builtin_run(
+            RunCreateRequest(goal="質問", agent_id="default"),
+            created_by_user_uuid=setup.alice,
+            attachments=refs,
+            bind_attachments=bind,
+        )
+
+    if interrupted:
+        with pytest.raises(Interrupted):
+            create()
+        runtime_clock.current += timedelta(seconds=61)
+        observer = AgentRuntimeRepository(path)
+        assert observer.claim_control_plane_run("worker", lease_seconds=60) is None
+        [stale] = AgentRuntimeRepository(path).list_runs()
+        assert stale.status == RunStatus.CANCELLED
+        return
+    run = create()
+    claimed = AgentRuntimeRepository(path).claim_control_plane_run("worker", lease_seconds=60)
+    assert claimed and claimed.id == run.id
+    stored = setup.service.store.get(item.attachment_id)
+    assert stored and stored.conversation_id == run.thread_id
 
 
 def test_other_users_cannot_use_attachment_or_thread(setup: Setup) -> None:
