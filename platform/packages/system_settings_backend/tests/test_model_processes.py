@@ -36,7 +36,7 @@ def _isolate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _payload(label: str, revision: str) -> dict[str, Any]:
-    payload = deepcopy(PAYLOAD)
+    payload: dict[str, Any] = deepcopy(PAYLOAD)
     payload["base_revision"] = revision
     payload["enterprise_ai"]["api_key"] = f"synthetic-{label}"
     payload["generative_ai"]["rerank_model"] = label
