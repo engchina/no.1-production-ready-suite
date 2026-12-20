@@ -62,6 +62,8 @@ Python 3.12 と uv の隔離環境を使い、各パッケージの uv.lock、�
 ## ローカルの検証の範囲
 
 - 外部サービスの検査（#6961）は開発用の接続先を確認してから、各 backend で `uv sync --locked --dev` を済ませ、repo 直下で `SUITE_LIVE_SYNTHETIC=1 python3 scripts/live_integration/run.py` を実行する。引数に `database agent rag nl2sql` の一部を指定できる。未指定なら全件を実行し、DB の確認に失敗したら中止する。失敗・未実行はいずれも終了値が 0 以外になる。通常の CI は外部を呼ばない。
+- 週次の実モデル検査は開発環境で明示的に有効にする（#6971）。接続先と費用を確認し、`SUITE_LIVE_SYNTHETIC=1 python3 scripts/live_integration/assess.py` を実行する。同じ作業場所では失敗時も UTC の週に 1 回まで。登録例は同ファイル、結果は `tmp/live-assessment/` に残す。通常の CI と夜間検査は課金しない。
+- Integration Nightly の HTTP 連続検査は合成データで 600 秒間実行する。既定のスレッドプールを予熱してから同じ基準値と比較する。通常の PR では短い負荷検査だけを実行する。主ブランチの所要時間と再実行結果は認証済みの gh で `python3 -m scripts.integration_trend --limit 10` を使い、経路は `python3 scripts/integration_paths.py` で確認する。
 - Wallet、モデルの接続設定と権限が必要で、合成入力のモデル利用料がかかる。Agent は最大 3 送信、RAG は埋め込み・再順位付けの SDK 呼出し合計 4 回以内と生成 API 4 回以内（引数調整による再送は別）、NL2SQL は Select AI で 1 回生成する。NL2SQL は開発用 DB に一時表とプロファイルを作って削除し、別ユーザーのアクセス拒否を確かめる。強制終了すると一時オブジェクトが残る可能性がある。
 実装と同時にテストを追加・更新し、該当範囲の lint・型チェック・テストの結果を報告する。ローカルでは変更した範囲だけを検査し、全件は CI に任せる。PR の `検証結果` には、ローカルの command と CI の job の結果を分けて書く。
 

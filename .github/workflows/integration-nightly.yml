@@ -21,6 +21,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  soak:
+    name: Suite / MCP 連続実行
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          prune-cache: true
+          cache-dependency-glob: |
+            agent/backend/uv.lock
+            rag/backend/uv.lock
+            nl2sql/backend/uv.lock
+          save-cache: ${{ github.event_name == 'push' }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install separate backend environments
+        run: |
+          for product in agent rag nl2sql; do
+            (cd "$product/backend" && uv sync --locked --dev --python 3.12)
+          done
+      - name: 3 製品の応答と資源の推移を確認
+        env:
+          SUITE_SOAK_SECONDS: "600"
+        run: |
+          set -euo pipefail
+          agent/backend/.venv/bin/python -m pytest -q --tb=short scripts/http_integration/test_http.py \
+            -k test_parallel_access_and_recovery --junitxml="${RUNNER_TEMP}/soak.xml"
+          python3 .github/scripts/pytest-skip-gate.py --http "${RUNNER_TEMP}/soak.xml"
+
   browser:
     name: ${{ matrix.label }} / Browser / ${{ matrix.engine }}
     strategy:
