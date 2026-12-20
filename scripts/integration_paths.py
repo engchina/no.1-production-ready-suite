@@ -15,12 +15,11 @@ class Evidence(NamedTuple):
 
 
 HTTP = "scripts/http_integration/test_http.py"
-AUTH = "agent/backend/tests/test_auth_platform_oracle_live.py"
+
 SETTINGS = "platform/packages/system_settings_backend/tests"
 RAG = "rag/backend/tests"
 SQL = "nl2sql/backend/tests"
-RUNTIME = f"{SQL}/test_nl2sql_runtime_oracle_live.py"
-DISPATCH = "agent/backend/tests/test_runtime_dispatch_oracle_live.py"
+AGENT = "agent/backend/tests"
 
 PATHS = {
     "9.A": Evidence(
@@ -45,115 +44,124 @@ PATHS = {
         "検査内容の変更はレビューで照合",
     ),
     "10.A": Evidence(
-        AUTH,
-        "test_revocation_visible_to_worker_and_after_restart",
-        "別プロセスへのキー失効の反映",
-        "既存セッションの製品横断の権限変更",
+        HTTP,
+        "test_disable_user_blocks_existing_session_and_mcp_key",
+        "利用停止時の既存セッションと MCP キーの拒否",
+        "複数端末での同時利用停止",
     ),
     "10.B": Evidence(
-        f"{SETTINGS}/test_model.py",
-        "test_other_worker_picks_up_saved_key_and_settings",
-        "設定インスタンス間の保存と再読込",
-        "複数プロセスでの競合・書込失敗",
+        f"{SETTINGS}/test_model_processes.py",
+        "test_concurrent_saves_preserve_winning_revision",
+        "複数プロセスでの設定保存競合",
+        "保存中のプロセス強制終了",
     ),
     "10.C": Evidence(
-        RUNTIME,
-        "test_state_pool_rolls_back_before_reuse",
-        "実 DB 接続の再利用前のロールバック",
-        "プール枯渇・移行中断後の復旧",
+        f"{SQL}/test_pool_recovery_oracle_live.py",
+        "test_exhaustion_rollback_and_next_borrow",
+        "接続枯渇後のロールバックと再貸出",
+        "実 DB 再起動後の再接続",
     ),
     "10.D": Evidence(
-        f"{SETTINGS}/test_trusted_ca.py",
-        "test_registered_ca_is_trusted_without_restart",
-        "CA 登録・削除と HTTPS",
-        "管理 API 経由での変更と監査記録",
+        f"{SETTINGS}/test_ca_access_logging.py",
+        "test_trust_changes_follow_admin_requests",
+        "証明書の登録・削除と管理 API のアクセス記録",
+        "複数台での信頼設定の反映",
     ),
     "11.A": Evidence(
-        f"{RAG}/test_document_lifecycle_oracle.py",
-        "test_reingestion_invalidates_wiki_and_deletion_removes_rebuilt_pages",
-        "文書取込・再取込・削除と Wiki",
-        "複数形式の実解析",
+        f"{RAG}/test_binary_ingest_oracle.py",
+        "test_binary_upload_to_active_chunks",
+        "Office 3 形式と PDF の取込・公開",
+        "画像だけの文書の文字認識",
     ),
     "11.B": Evidence(
-        f"{RAG}/test_reingest_keeps_served_output_oracle.py",
-        "test_candidate_stays_hidden_until_switch_and_old_extraction_is_collected",
-        "索引切替前後の公開範囲",
-        "キュー停止後の再開",
+        f"{RAG}/test_ingestion_publish_retry_oracle.py",
+        "test_reclaimed_job_rolls_back_failed_publication_and_retries",
+        "中断した取込の再開・公開失敗後の旧版保護と再試行",
+        "再試行中の文書削除",
     ),
     "11.C": Evidence(
-        f"{RAG}/test_document_lifecycle_oracle.py",
-        "test_graph_worker_rechecks_document_access_and_manifest_after_claim",
-        "Graph 作業取得後の権限と入力の再確認",
-        "複数ナレッジベースと Wiki の権限",
+        f"{RAG}/test_wiki_graph_visibility_oracle.py",
+        "test_same_access_change_gates_wiki_results_and_whole_graph_build",
+        "権限変更後の Wiki 検索と Graph 構築範囲",
+        "検索結果の配信中の権限変更",
     ),
     "11.D": Evidence(
-        f"{RAG}/test_run_history_oracle.py",
-        "test_wiki_search_run_is_saved_and_filtered_on_real_oracle",
-        "Wiki 検索履歴の保存と絞り込み",
-        "回答・引用・原文との一致",
+        f"{RAG}/test_answer_stream_history_oracle.py",
+        "test_stream_and_normal_answers_share_persisted_sources",
+        "通常回答と逐次配信の引用・履歴・原文の一致",
+        "途中切断後の履歴",
     ),
     "12.A": Evidence(
-        RUNTIME,
-        "test_runtime_pool_separates_actors_and_restores_session_after_error",
-        "実行接続の利用者分離と復旧",
-        "実行中の SQL の取消",
+        f"{SQL}/test_running_select_oracle_live.py",
+        "test_running_select_releases_runtime_slot",
+        "実行中の SELECT の中断と接続枠の解放",
+        "複数利用者の同時取消",
     ),
     "12.B": Evidence(
-        RUNTIME,
-        "test_reader_loses_access_after_revoke_on_reused_connection",
-        "権限取消後の別スキーマ読取拒否",
-        "メタデータの更新とキャッシュ",
+        f"{SQL}/test_schema_cache_oracle_live.py",
+        "test_permission_and_schema_changes_after_cache_warmup",
+        "権限とスキーマ変更時のキャッシュ更新",
+        "複数ワーカーへの反映",
     ),
     "12.C": Evidence(
-        "scripts/live_integration/nl2sql.py",
-        "run",
-        "手動の実 Select AI 生成と集計値",
-        "結合・精度・日付の正解比較",
+        f"{SQL}/test_aggregate_accuracy_oracle_live.py",
+        "test_aggregate_with_empty_group_and_duplicate_labels",
+        "重複名と対象なしを含む集計結果",
+        "実モデルの生成結果との比較",
     ),
     "12.D": Evidence(
-        f"{SQL}/test_nl2sql_profile_delete_oracle_live.py",
-        "test_profile_delete_removes_its_ontology_artifacts_on_oracle",
-        "プロファイル削除時のオントロジー削除",
-        "更新後の生成・履歴と評価",
+        f"{SQL}/test_ontology_evaluation_history_oracle_live.py",
+        "test_select_ai_evaluation_snapshots_across_publications",
+        "公開版ごとの SQL 評価結果と履歴の保存",
+        "公開切替中の評価実行",
     ),
     "13.A": Evidence(
-        DISPATCH,
-        "test_timeout_after_write_requires_persisted_approval_for_retry",
-        "書込後の再試行の承認",
-        "承認競合・承認前の失権",
+        f"{AGENT}/test_approval_race_oracle_live.py",
+        "test_opposite_decisions_have_one_effect",
+        "同時に承認・却下した場合の決定の一意性",
+        "承認中の通信切断",
     ),
     "13.B": Evidence(
-        DISPATCH,
-        "test_resume_after_reload_does_not_repeat_the_write",
-        "再開時の書込重複防止",
-        "複数ターンの中断と復元",
+        f"{AGENT}/test_thread_resume_oracle_live.py",
+        "test_follow_up_uses_only_its_persisted_thread_after_each_reload",
+        "複数ターンの会話の復元と分離",
+        "同一会話への同時投稿",
     ),
     "13.C": Evidence(
-        HTTP, "test_product", "Agent からの実 HTTP 連携と取消", "片方の製品だけが失敗する場合"
+        f"{AGENT}/http_boundary.py",
+        "check",
+        "Agent から RAG と NL2SQL への実 HTTP 連携",
+        "両製品の同時停止",
     ),
     "13.D": Evidence(
-        "agent/backend/tests/test_mcp_fault_recovery_oracle_live.py",
-        "test_recovery_across_commit_boundary",
-        "MCP 障害と確定後の未再送",
-        "部分成功からの再開",
+        f"{AGENT}/test_partial_write_recovery_oracle_live.py",
+        "test_reconcile_only_uncertain_operation",
+        "一部の書込の応答消失と承認後の再試行",
+        "複数操作の同時失敗",
     ),
     "14.A": Evidence(
         "scripts/browser_integration/browser.mjs",
         "",
-        "実ブラウザーの認証と権限失効",
-        "長い業務操作での画面遷移",
+        "実ブラウザーでの業務操作と権限失効",
+        "複数タブでの同時編集",
     ),
     "14.B": Evidence(
-        f"{RAG}/live_rag.py", "run", "手動の実モデルによる検索と根拠の確認", "定期評価・費用管理"
+        "scripts/live_integration/assess.py",
+        "assess",
+        "任意の週次実モデル検査の合格率と前回差",
+        "通信失敗と誤答の区別",
     ),
     "14.C": Evidence(
-        HTTP, "test_parallel_access_and_recovery", "短時間の並行負荷と資源増加", "長時間の推移"
+        HTTP,
+        "test_parallel_access_and_recovery",
+        "継続的な並行負荷と実行資源の推移",
+        "複数台での負荷分散",
     ),
     "14.D": Evidence(
-        "scripts/tests/test_integration_summary.py",
-        "SummaryTest.test_both_shards_required",
-        "分割実行の実績欠落の検出",
-        "所要時間と不安定な検査の推移",
+        "scripts/integration_trend.py",
+        "report",
+        "主ブランチの所要時間と再実行後の成否",
+        "検査ごとの失敗原因の分類",
     ),
 }
 
