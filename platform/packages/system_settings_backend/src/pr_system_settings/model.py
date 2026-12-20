@@ -1810,6 +1810,10 @@ class ModelSettingsStore:
             # 環境変数だけにある値は .env へ移さない。
             if name not in current and value == (os.environ.get(name) or "").strip():
                 api_key_values[name] = None
+        # 公開設定だけの変更は JSON の置換だけで完結する。.env を書き換えない。
+        if all(current.get(name) == value for name, value in api_key_values.items()):
+            self.write_document(settings, payload)
+            return
         transaction = uuid4().hex
         api_key_values[_MODEL_COMMIT_ID] = transaction
         previous = {name: current.get(name) for name in api_key_values}
