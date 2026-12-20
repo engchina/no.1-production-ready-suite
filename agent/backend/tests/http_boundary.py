@@ -58,6 +58,42 @@ def _model(directory: Path, *, read_only: bool = False) -> ScriptedModel:
         {"query": "合成項目", "search_answer_profile_id": "bv-1"},
         call_id="search",
     )
+    scenario = directory / "joint-query"
+    if scenario.exists():
+        # 発見は済んだ後に停止する。台本は応答だけを読み、障害の指定を判断には使わない。
+        def begin(_: Any) -> Any:
+            order, *offline = scenario.read_text().split()
+            for product in offline:
+                (directory / ("outage-" + product)).touch()
+            query_op = function_call(
+                QUERY,
+                {
+                    "question": "社員一覧を確認したい",
+                    "profile_id": "default",
+                    "row_limit": 1,
+                    "wait_seconds": 15,
+                },
+                call_id="query",
+            )
+            return [query_op, search, write] if order == "sql" else [search, query_op, write]
+
+        def check_results(call: Any) -> Any:
+            payload = str(call.input)
+            rag = all(f"合成項目 {label}" in payload for label in ("A", "B"))
+            sql = '"DEPARTMENT_ID": "DEPARTMENT-1"' in payload
+            if rag and sql:
+                return [assistant_message("記録しました。")]
+            if rag or sql:
+                return [
+                    assistant_message(
+                        "資料だけ確認できました。" if rag else "一覧だけ確認できました。"
+                    )
+                ]
+            # 両方失敗した場合、モデルの誤った成功報告は Runtime が遮断する。
+            return [assistant_message("両方の確認を完了しました。")]
+
+        return ScriptedModel([ModelStep.respond(begin), ModelStep.respond(check_results)])
+
     if (directory / "revoke-after-search").exists():
         # 検索結果を受け取った後、次の HTTP 要求の直前に対象利用者だけの権限を狭める。
         def revoke(call: Any) -> Any:

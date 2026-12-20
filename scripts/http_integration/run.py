@@ -35,6 +35,15 @@ def main() -> None:
             warmup = False
             await asyncio.gather(*(asyncio.to_thread(time.sleep, 0.05) for _ in range(32)))
 
+        if product in {"rag", "nl2sql"} and (support.shared_dir() / ("outage-" + product)).exists():
+            # 意図した停止だけを記録し、アプリ自身の 5xx は従来どおり検出する。
+            (support.shared_dir() / ("rejected-" + product)).touch()
+            await send(
+                {"type": "http.response.start", "status": 503, "headers": [(b"retry-after", b"0")]}
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
+
         def mark_error() -> None:
             (support.shared_dir() / ("server-error-" + product)).touch()
 
