@@ -290,3 +290,99 @@ def test_disable_user_blocks_existing_session_and_mcp_key(servers: Client) -> No
             )
             assert client.get("/api/auth/me", headers=peer).status_code == 200
             assert servers.rpc(product, "tools/list", {}, keys()["peer"]).status_code == 200
+
+
+def _agent_result(client: Client, tool: str, **args: Any) -> dict[str, Any]:
+    response = client.call(tool, args, product="agent")["result"]
+    assert not response["isError"]
+    result: dict[str, Any] = response["structuredContent"]
+    return result
+
+
+_ChangedAccess = tuple[Client, str, str, dict[str, Any]]
+
+
+@pytest.fixture(scope="class")
+def changed_access(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[_ChangedAccess]:
+    # 同じ利用者が既に取得した履歴と、新しい実行の途中で権限が変わる場合を分ける。
+    with running_servers(tmp_path_factory.mktemp("scope")) as client:
+        (client.dir / "access-check").touch()
+        args = {"agent_id": "boundary", "question": "合成項目の原文を確認", "wait_seconds": 25}
+        initial = _agent_result(client, "agent_chat", **args)
+        assert initial["status"] == "completed"
+        run_id = initial["run_id"]
+        first = _agent_result(client, "agent_get_run_observation", run_id=run_id, limit=1)
+        assert first["evidence"][0]["document_id"] == "d1"
+        cursor = first["next_cursor"]
+        assert cursor and first["withheld_evidence_count"] == 0
+        page = _agent_result(client, "agent_get_run_observation", run_id=run_id, cursor=cursor)
+        assert "d2" in {e["document_id"] for e in page["evidence"]}
+        (client.dir / "revoke-after-search").touch()
+        response = _agent_result(client, "agent_chat", **args)
+        assert response["status"] == "completed"
+        yield client, run_id, cursor, response
+
+
+class TestAgentAccessChange:
+    def test_model_receives_only_authorized_source(self, changed_access: _ChangedAccess) -> None:
+        """integration: http"""
+        client, _, _, response = changed_access
+        assert "許可された資料だけ" in response["answer"]
+        assert "原文限定B" not in str(response)
+        observed = _agent_result(client, "agent_get_run_observation", run_id=response["run_id"])
+        assert sorted(c["name"] for c in observed["tool_calls"]) == [
+            "rag__rag_read_source",
+            "rag__rag_read_source",
+            "rag__rag_search",
+        ]
+        assert "原文限定B" not in str(observed)
+        assert not (client.dir / "writes").exists()
+
+    def test_history_filters_past_evidence(self, changed_access: _ChangedAccess) -> None:
+        """integration: http"""
+        client, run_id, _, _ = changed_access
+        observed = _agent_result(client, "agent_get_run_observation", run_id=run_id)
+        assert {e["document_id"] for e in observed["evidence"]} == {"d1"}
+        assert observed["withheld_evidence_count"] >= 1
+        assert observed["evidence_total"] == len(observed["evidence"])
+        assert "合成項目 B" not in str(observed)
+
+    def test_previous_cursor_cannot_restore_withheld_evidence(
+        self, changed_access: _ChangedAccess
+    ) -> None:
+        """integration: http"""
+        client, run_id, cursor, _ = changed_access
+        page = _agent_result(client, "agent_get_run_observation", run_id=run_id, cursor=cursor)
+        assert all(e["document_id"] == "d1" for e in page["evidence"])
+        assert page["next_cursor"] is None
+        assert "合成項目 B" not in str(page) and "B.pdf" not in str(page)
+
+    def test_past_answer_does_not_restore_sources(self, changed_access: _ChangedAccess) -> None:
+        """integration: http"""
+        client, run_id, _, _ = changed_access
+        result = _agent_result(client, "agent_get_run", run_id=run_id)
+        assert result["status"] == "completed"
+        assert "合成項目 B" not in str(result) and "B.pdf" not in str(result)
+        assert result["withheld_evidence_count"] >= 1
+
+    def test_other_user_cannot_read_run(self, changed_access: _ChangedAccess) -> None:
+        """integration: http"""
+        client, run_id, _, _ = changed_access
+        denied = client.call(
+            "agent_get_run_observation", {"run_id": run_id}, product="agent", user="peer"
+        )["result"]
+        assert denied["isError"]
+        assert "合成項目" not in str(denied)
+
+    def test_permission_change_does_not_delete_the_document(
+        self, changed_access: _ChangedAccess
+    ) -> None:
+        """integration: http"""
+        client, _, _, _ = changed_access
+        doc = {"document_id": "d2", "chunk_id": "c2"}
+        denied = client.call("rag_read_source", doc, product="rag")["result"]
+        assert denied["isError"] and denied["structuredContent"]["error_code"] == "source_not_found"
+        allowed = client.call("rag_read_source", doc, product="rag", user="admin")["result"]
+        assert not allowed["isError"] and allowed["structuredContent"]["text"] == "原文限定B"

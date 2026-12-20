@@ -58,6 +58,25 @@ def _model(directory: Path, *, read_only: bool = False) -> ScriptedModel:
         {"query": "合成項目", "search_answer_profile_id": "bv-1"},
         call_id="search",
     )
+    if (directory / "revoke-after-search").exists():
+        # 検索結果を受け取った後、次の HTTP 要求の直前に対象利用者だけの権限を狭める。
+        def revoke(call: Any) -> Any:
+            verify(call)
+            assert "原文限定" not in str(call.input)
+            import_module("boundary_support").Client().revoke_kb()
+            return reads
+
+        def verify_reads(call: Any) -> Any:
+            payload = str(call.input)
+            assert "原文限定A" in payload and "原文限定B" not in payload
+            assert "source_not_found" in payload
+            return [assistant_message("許可された資料だけ確認しました。")]
+
+        return ScriptedModel([[search], ModelStep.respond(revoke), ModelStep.respond(verify_reads)])
+
+    if (directory / "access-check").exists():
+        return ScriptedModel([[search], reads, ModelStep.respond(verify)])
+
     if (directory / "combined").exists():
         # 原文を読んだ後だけ照会を許し、照会結果が次の入力に届くまで回答しない。
         def query_after_read(call: Any) -> Any:

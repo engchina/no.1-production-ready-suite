@@ -100,6 +100,11 @@ class _Catalog(ScopedViewSearchOracle):
         ):
             doc = original
         if doc and doc.chunk_id == chunk_id:
+            # 検索結果に元から含まれる抜粋と、原文取得で初めて届く情報を区別する。
+            if (directory / "revoke-after-search").exists():
+                doc = doc.model_copy(
+                    update={"text": "原文限定A" if document_id == "d1" else "原文限定B"}
+                )
             hold = directory / "hold_reads"
             if hold.exists():
                 reading = directory / f"reading-{doc.document_id}"

@@ -7,7 +7,7 @@ import os
 import secrets
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import uuid4
 
@@ -19,7 +19,7 @@ from pr_system_settings.auth.errors import SecurityApiError
 
 from app.features.agent.mcp_server import _visible
 from app.oracle_connection import connect_platform_oracle
-from app.security.domain import RoleRecord
+from app.security.domain import SYSTEM_ADMIN_ROLE_CODE, Principal, RoleRecord
 from app.security.permissions import MENU_CHAT
 from app.security.service import SecurityService
 from app.security.store import OracleSecurityStore
@@ -87,7 +87,9 @@ def accounts() -> Iterator[Accounts]:
 
     try:
         store.create_role(role)
-        yield Accounts(service, create(reader), create(peer), role, password)
+        # 空のスキーマでは作成日時・UUID 順で先頭の利用者が削除保護の対象になる。
+        first, second = (create(uid) for uid in sorted((reader, peer)))
+        yield Accounts(service, second, first, role, password)
     finally:
         with connect_platform_oracle() as connection, connection.cursor() as cursor:
             for uid in (reader, peer):
@@ -239,9 +241,6 @@ def test_revocation_visible_to_worker_and_after_restart(accounts: Accounts) -> N
 
 
 def test_disabled_user_sessions_do_not_revive_and_revocation_is_per_key(accounts: Accounts) -> None:
-    from dataclasses import replace
-
-    from app.security.domain import SYSTEM_ADMIN_ROLE_CODE
 
     service = accounts.service
     other_service = SecurityService(OracleSecurityStore(), Settings(_env_file=None))
@@ -304,3 +303,265 @@ def test_disabled_user_sessions_do_not_revive_and_revocation_is_per_key(accounts
     assert revoked.value.status_code == 401
     verify_key(single)
     assert other_service.authenticate_session(fresh).user_uuid == reader.user_uuid
+
+
+@dataclass
+class IssuedKey:
+    owner: Principal
+    admin: Principal
+    verifier: SecurityService
+    key_id: str
+    session: str = field(repr=False)
+    token: str = field(repr=False)
+
+    def visible(self, *, by_id: bool = False) -> set[str]:
+        # ファイルの短い URL では秘密を再送せず ID から権限を読み直す。
+        lookup = (
+            self.verifier.principal_for_api_key if by_id else self.verifier.authenticate_api_key
+        )
+        principal, key = lookup(
+            self.key_id if by_id else self.token,
+            local_principal=lambda: self.admin,
+            local_enabled=False,
+        )
+        assert principal.user_uuid == self.owner.user_uuid
+        request = Request({"type": "http"})
+        request.state.principal = principal
+        request.state.api_key = key
+        return {item for item in ("test-a", "test-b", "test-c") if _visible(request, item)}
+
+    def assert_blocked(self, status: int) -> None:
+        for by_id in (True, False):
+            with pytest.raises(SecurityApiError) as error:
+                self.visible(by_id=by_id)
+            assert error.value.status_code == status
+
+    def change_status(self, accounts: Accounts, status: str) -> None:
+        user = accounts.reader
+        accounts.reader = accounts.service.update_user(
+            user.user_uuid,
+            expected_version=user.version,
+            display_name=user.display_name,
+            status=status,
+            role_ids=user.role_ids,
+            actor=self.admin,
+        )
+
+
+@pytest.fixture
+def issued(accounts: Accounts) -> IssuedKey:
+    service = accounts.service
+    actor, session, _ = service.login(accounts.reader.login_user_id, accounts.password)
+    peer, _, _ = service.login(accounts.peer.login_user_id, accounts.password)
+    record, token = service.create_api_key(
+        ApiKeyCreateRequest(
+            name="製品共通",
+            products=["agent", "rag", "nl2sql"],
+            resource_scopes={"agent": ["test-a", "test-c"]},
+        ),
+        actor=actor,
+    )
+    return IssuedKey(
+        actor,
+        replace(peer, role_codes=[SYSTEM_ADMIN_ROLE_CODE]),
+        SecurityService(OracleSecurityStore(), Settings(_env_file=None)),
+        record.key_id,
+        session,
+        token,
+    )
+
+
+def test_role_reassignment_changes_intersection_for_active_key(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    assert issued.visible() == {"test-a"}
+    role = accounts.role
+    accounts.service.store.update_role(
+        replace(role, agent_ids={"test-b", "test-c"}), expected_version=role.version
+    )
+    assert issued.visible() == issued.visible(by_id=True) == {"test-c"}
+    assert issued.verifier.authenticate_session(issued.session).allowed_agent_ids == frozenset(
+        {
+            "test-b",
+            "test-c",
+        }
+    )
+
+
+def test_role_archive_and_restore_preserve_key_limits(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    role = accounts.role
+    archived = accounts.service.archive_role(
+        role.role_id, expected_version=role.version, actor=issued.admin
+    )
+    assert issued.visible() == issued.visible(by_id=True) == set()
+    assert MENU_CHAT not in issued.verifier.authenticate_session(issued.session).permissions
+    accounts.service.restore_role(
+        role.role_id, expected_version=archived.version, actor=issued.admin
+    )
+    assert issued.visible() == issued.visible(by_id=True) == {"test-a"}
+
+
+def test_concurrent_role_edit_cannot_restore_removed_target(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    from app.security.store import SecurityConflict
+
+    role = accounts.role
+    assert issued.visible() == {"test-a"}
+    accounts.service.store.update_role(
+        replace(role, agent_ids={"test-b"}), expected_version=role.version
+    )
+    with pytest.raises(SecurityConflict):
+        issued.verifier.store.update_role(
+            replace(role, display_name="別名"), expected_version=role.version
+        )
+    assert issued.visible() == set()
+    assert issued.verifier.authenticate_session(issued.session).allowed_agent_ids == frozenset(
+        {"test-b"}
+    )
+
+
+def test_password_change_revokes_both_sessions_but_keeps_scoped_key(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    login = accounts.reader.login_user_id
+    _, second, _ = issued.verifier.login(login, accounts.password)
+    new_password = secrets.token_urlsafe(24) + "aA2!"
+    accounts.service.change_password(issued.owner, accounts.password, new_password)
+    for token in (issued.session, second):
+        with pytest.raises(SecurityApiError) as error:
+            issued.verifier.authenticate_session(token)
+        assert error.value.status_code == 401
+    assert issued.verifier.login(login, new_password)[0].user_uuid == issued.owner.user_uuid
+    assert issued.visible() == {"test-a"}
+
+
+def test_failed_password_change_preserves_credentials(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    with pytest.raises(SecurityApiError) as error:
+        accounts.service.change_password(
+            issued.owner, secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+        )
+    assert error.value.status_code == 400
+    assert issued.verifier.authenticate_session(issued.session).user_uuid == issued.owner.user_uuid
+    assert (
+        issued.verifier.login(accounts.reader.login_user_id, accounts.password)[0].user_uuid
+        == issued.owner.user_uuid
+    )
+    assert issued.visible() == {"test-a"}
+
+
+def test_temporary_password_restricts_key_until_first_change(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    service = accounts.service
+    user, temporary = service.reset_password(issued.owner.user_uuid, None, actor=issued.admin)
+    with pytest.raises(SecurityApiError) as error:
+        issued.verifier.authenticate_session(issued.session)
+    assert error.value.status_code == 401
+    principal, _, _ = service.login(user.login_user_id, temporary)
+    issued.assert_blocked(403)
+    service.change_password(principal, temporary, secrets.token_urlsafe(24) + "aA2!")
+    assert issued.visible() == issued.visible(by_id=True) == {"test-a"}
+
+
+def test_admin_revocation_while_disabled_survives_reactivation(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    issued.change_status(accounts, "DISABLED")
+    issued.assert_blocked(403)
+    accounts.service.revoke_api_key(issued.key_id, actor=issued.admin, any_user=True)
+    issued.change_status(accounts, "ACTIVE")
+    issued.assert_blocked(401)
+    assert issued.verifier.list_api_keys(issued.owner) == []
+
+
+def test_user_deletion_removes_only_owned_keys(accounts: Accounts, issued: IssuedKey) -> None:
+    service = accounts.service
+    other, _ = service.create_api_key(
+        ApiKeyCreateRequest(name="製品共通", products=["agent"]), actor=issued.admin
+    )
+    issued.change_status(accounts, "DISABLED")
+    service.delete_user(
+        accounts.reader.user_uuid, expected_version=accounts.reader.version, actor=issued.admin
+    )
+    issued.assert_blocked(401)
+    assert issued.verifier.list_api_keys(issued.owner) == []
+    assert [k.key_id for k in issued.verifier.list_api_keys(issued.admin)] == [other.key_id]
+
+
+def test_peer_cannot_revoke_or_distinguish_another_users_key(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    peer, _, _ = accounts.service.login(accounts.peer.login_user_id, accounts.password)
+    for key_id in (issued.key_id, uuid4().hex):
+        with pytest.raises(SecurityApiError) as error:
+            accounts.service.revoke_api_key(key_id, actor=peer)
+        assert error.value.status_code == 404
+    assert issued.visible() == {"test-a"}
+
+
+def test_key_names_in_history_follow_ownership_and_deletion(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    peer, _, _ = accounts.service.login(accounts.peer.login_user_id, accounts.password)
+    other, _ = accounts.service.create_api_key(
+        ApiKeyCreateRequest(name="別のキー", products=["rag"]), actor=peer
+    )
+    ids = [issued.key_id, other.key_id]
+    assert issued.verifier.api_key_names(peer, ids) == {other.key_id: other.name}
+    assert issued.verifier.api_key_names(issued.admin, ids) == {
+        issued.key_id: "製品共通",
+        other.key_id: other.name,
+    }
+    accounts.service.revoke_api_key(issued.key_id, actor=issued.owner)
+    assert issued.verifier.api_key_names(issued.admin, ids) == {other.key_id: other.name}
+
+
+def test_reissued_same_name_key_does_not_reactivate_old_links(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    assert issued.visible(by_id=True) == {"test-a"}
+    accounts.service.revoke_api_key(issued.key_id, actor=issued.owner)
+    key, token = accounts.service.create_api_key(
+        ApiKeyCreateRequest(
+            name="製品共通", products=["agent"], resource_scopes={"agent": ["test-b"]}
+        ),
+        actor=issued.owner,
+    )
+    issued.assert_blocked(401)
+    assert replace(issued, key_id=key.key_id, token=token).visible() == {"test-b"}
+
+
+def test_expiry_blocks_existing_key_and_file_link(accounts: Accounts, issued: IssuedKey) -> None:
+    assert issued.visible() == {"test-a"}
+    with connect_platform_oracle() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE PLATFORM_API_KEYS SET EXPIRES_AT = SYSTIMESTAMP - INTERVAL '1' MINUTE "
+            "WHERE KEY_ID=:id",
+            id=issued.key_id,
+        )
+        assert cursor.rowcount == 1
+        connection.commit()
+    issued.assert_blocked(401)
+    assert (
+        issued.verifier.authenticate_session(issued.session).user_uuid == accounts.reader.user_uuid
+    )
+
+
+def test_disallowed_products_cannot_use_agent_or_touch_usage(
+    accounts: Accounts, issued: IssuedKey
+) -> None:
+    key, token = accounts.service.create_api_key(
+        ApiKeyCreateRequest(name="別製品", products=["rag", "nl2sql"]), actor=issued.owner
+    )
+    replace(issued, key_id=key.key_id, token=token).assert_blocked(403)
+    assert issued.visible(by_id=True) == {"test-a"}
+    assert all(item.last_used_at is None for item in issued.verifier.list_api_keys(issued.owner))
+    assert issued.visible() == {"test-a"}
+    assert [
+        item.key_id for item in issued.verifier.list_api_keys(issued.owner) if item.last_used_at
+    ] == [issued.key_id]
