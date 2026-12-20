@@ -391,6 +391,8 @@ jobs:
               - ".github/scripts/oracle-free-*.sh"
               - "skills/**"
             http_integration:
+              - "platform/packages/system-settings/src/api-keys/types.ts"
+              - "platform/package-lock.json"
               - "scripts/http_integration/**"
               - ".github/scripts/pytest-skip-gate.py"
               - "skills/**"
@@ -644,10 +646,21 @@ jobs:
           # イベントの比較元が検証するマージ結果の親より古い場合も取得する（#6879）。
           fetch-depth: 0
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install TypeScript for test inventory
+        working-directory: platform
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Compare test definitions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          python3 -m unittest scripts.verify_ts_definitions
+          python3 -m unittest scripts.tests.test_integration_paths
           python3 scripts/test-pyramid.py --github --base "$BASE_SHA"
           python3 -m unittest discover -s scripts/tests -p 'test_integration_component.py'
 
@@ -2668,6 +2681,13 @@ jobs:
           for product in agent rag nl2sql; do
             (cd "$product/backend" && uv sync --locked --dev --python 3.12)
           done
+      - name: Set up Node.js for HTTP contracts
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install the shared frontend compiler
+        working-directory: platform
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check HTTP requests across products
         run: |
           set -euo pipefail
