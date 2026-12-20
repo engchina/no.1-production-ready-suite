@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.features.agent.control_plane_store import approval_stack
+from app.features.agent.approval_transaction import approval_stack
 from app.settings import get_settings
 
 # 認証方式。`oci_signature` は「システム設定 › OCI 認証」の API キーでリクエストに署名する（#5932。

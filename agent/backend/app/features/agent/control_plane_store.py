@@ -22,8 +22,7 @@ import json
 import logging
 import os
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager, nullcontext
-from contextvars import ContextVar
+from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 from threading import Condition, Lock
@@ -32,6 +31,7 @@ from typing import Any, Literal, Protocol, cast
 from pr_backend_core.logging import safe_exception_fields
 
 from app.features.agent import storage_backend
+from app.features.agent.approval_transaction import approval_connection, approval_stack
 from app.oracle_connection import connect_platform_oracle
 from app.secret_box import SEALED_PREFIX, SecretBoxError, open_secret, seal_secret
 from app.settings import get_settings
@@ -136,25 +136,6 @@ class FileItemStore:
         os.replace(temp_path, self._path)
 
 
-# 承認と「今後は自動で実行」は同じ接続で書く。commit 前の設定はメモリに公開しない。
-_approval: ContextVar[tuple[Any, ExitStack] | None] = ContextVar("approval", default=None)
-
-
-@contextmanager
-def approval_transaction(connection: Any) -> Iterator[None]:
-    with ExitStack() as pending:
-        token = _approval.set((connection, pending))
-        try:
-            yield
-        finally:
-            _approval.reset(token)
-
-
-def approval_stack() -> ExitStack | None:
-    transaction = _approval.get()
-    return transaction[1] if transaction is not None else None
-
-
 class OracleItemStore:
     """`AGENT_CONTROL_PLANE_ITEMS`（共通の `PLATFORM_ORACLE_*`）。"""
 
@@ -224,8 +205,10 @@ class OracleItemStore:
 
     def _execute(self, statement: str, *, clob_params: tuple[str, ...] = (), **params: Any) -> None:
         try:
-            transaction = _approval.get() if params.get("item_kind") == "tool_policy" else None
-            scope = nullcontext(transaction[0]) if transaction is not None else self._connect()
+            transaction = (
+                approval_connection() if params.get("item_kind") == "tool_policy" else None
+            )
+            scope = nullcontext(transaction) if transaction is not None else self._connect()
             with scope as connection, connection.cursor() as cursor:
                 if clob_params:
                     clob = import_module("oracledb").DB_TYPE_CLOB

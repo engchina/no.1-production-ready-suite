@@ -63,6 +63,7 @@ from app.features.agent import (
 )
 from app.features.agent import runtime_checkpoint_store as checkpoint_store
 from app.features.agent.answer_data import DataReferenceError, register_data_result
+from app.features.agent.approval_transaction import approval_stack, approval_transaction
 from app.features.agent.artifact_file_store import (
     FILE_ARTIFACT_KIND,
     FILE_RUN_CLOSED,
@@ -95,7 +96,6 @@ from app.features.agent.confirmation import (
     validate_answers,
 )
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
-from app.features.agent.control_plane_store import approval_stack, approval_transaction
 from app.features.agent.data_scope import AgentDataScopes, normalize_data_scopes
 from app.features.agent.file_scope import (
     FILE_SCOPE_METADATA_KEY,

@@ -1,5 +1,6 @@
 """別の DB 接続から同じ承認に対し承認と却下を同時に送る。"""
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -23,7 +24,10 @@ from app.features.agent.runtime import (
     set_runtime_repository,
 )
 
-pytestmark = dispatch.pytestmark
+pytestmark = pytest.mark.skipif(
+    os.getenv("AGENT_RUN_ORACLE_INTEGRATION") != "1",
+    reason="実 Oracle の結合テストだけで実行する",
+)
 live_key = dispatch.live_key
 recorded_calls = dispatch.recorded_calls
 restore_policy = scripted.restore_tool_policy
