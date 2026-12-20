@@ -39,9 +39,12 @@ def _is_attachment(citation: RetrievedChunk) -> bool:
 
 
 async def readable_document_ids(
-    oracle: _ReadableDocuments, citation_groups: Sequence[Sequence[RetrievedChunk]]
+    oracle: _ReadableDocuments,
+    citation_groups: Sequence[Sequence[RetrievedChunk]],
+    *,
+    scope_ids: set[str] | None = None,
 ) -> set[str]:
-    """引用の文書のうち、見る人が今見られる文書の ID（1 回の問い合わせで確かめる）。"""
+    """引用と検索範囲のうち、見る人が今見られる文書の ID（まとめて確かめる）。"""
     document_ids = sorted(
         {
             citation.document_id
@@ -49,6 +52,7 @@ async def readable_document_ids(
             for citation in citations
             if citation.document_id and not _is_attachment(citation)
         }
+        | (scope_ids or set())
     )
     if not document_ids:
         return set()

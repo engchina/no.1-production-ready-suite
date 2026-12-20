@@ -42,6 +42,7 @@ class Turn:
     key: str
     profile: str
     chunk: str
+    document_id: str
     started: asyncio.Event
     release: asyncio.Event
 
@@ -57,8 +58,16 @@ class Turn:
     def cancel(self) -> str:
         return f"{self.messages}/{self.key}/cancel"
 
-    async def disconnect(self, *models: str) -> list[dict[str, str]]:
-        payload = {"client_message_id": self.key, "content": QUESTION, "model_ids": models}
+    async def disconnect(
+        self, *models: str, file_scope: dict[str, Any] | None = None
+    ) -> list[dict[str, str]]:
+        payload: dict[str, Any] = {
+            "client_message_id": self.key,
+            "content": QUESTION,
+            "model_ids": models,
+        }
+        if file_scope is not None:
+            payload["file_scope"] = file_scope
         async with self.http.stream("POST", self.messages + "/stream", json=payload) as reply:
             assert reply.status_code == 200, (await reply.aread())[:300]
             lines = []
@@ -161,6 +170,7 @@ async def turn(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
                     uuid4().hex,
                     profile.id,
                     chunk.chunk_id,
+                    doc,
                     started,
                     release,
                 )
@@ -181,6 +191,23 @@ async def turn(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
                 )
             finally:
                 reset_audit_request_context(context)
+
+
+async def test_selection_is_checked_before_any_citation_exists(turn: Turn) -> None:
+    name = "合成の選択資料.pdf"
+    scope = {"method": "only", "selected": [{"document_id": turn.document_id, "file_name": name}]}
+    await turn.disconnect("m1", file_scope=scope)
+    # まだ start しか無い状態。引用を調べるだけでは、この名前を伏せられない。
+    async with turn.http.stream("GET", turn.resume, headers={"actor": "limited"}) as limited:
+        assert limited.status_code == 404 and name.encode() not in await limited.aread()
+    assert (await turn.history("limited"))[0]["file_scope"]["selected"] == []
+    assert (await turn.history())[0]["file_scope"]["selected"] == [name]
+    await turn.finish()
+    replay = await turn.http.get(turn.resume)
+    assert replay.status_code == 200 and "selected_document_ids" not in replay.text
+    [start] = _sse_events(replay.text, "start")
+    user = start["user_message"]
+    assert isinstance(user, dict) and user["file_scope"]["selected"] == [name]
 
 
 async def test_disconnected_completion_keeps_source_and_run(turn: Turn) -> None:

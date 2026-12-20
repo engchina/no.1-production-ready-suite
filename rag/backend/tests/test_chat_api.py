@@ -856,6 +856,44 @@ def _doc(document_id: str) -> dict[str, str]:
     return {"document_id": document_id, "file_name": f"合成 {document_id}.md"}
 
 
+def test_resend_rechecks_uncited_selection_and_exclusions(monkeypatch: MonkeyPatch) -> None:
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-recheck")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    url = "/api/chat/conversations/conv-recheck"
+    scope = {
+        "method": "mix",
+        "selected": [_doc("A"), _doc("B")],
+        "excluded": [_doc("C"), _doc("D")],
+    }
+    first = client.post(
+        url + "/messages/stream", json={"content": "合成の質問", "file_scope": scope}
+    )
+    assert first.status_code == 200
+    assert "selected_document_ids" not in first.text
+    user, _ = fake.messages["conv-recheck"]
+    stream = f"{url}/messages/{user.id}/stream"
+    assert client.get(stream).status_code == 200
+    fake.unreadable_documents = {"A", "C"}
+    assert client.get(stream, headers={"Last-Event-ID": "1"}).status_code == 404
+    detail = client.get(url).json()["data"]
+    assert detail["messages"][0]["file_scope"]["selected"] == ["合成 B.md"]
+    assert detail["excluded_documents"] == [_doc("D")]
+    restore = url + "/excluded-documents/restore"
+    assert client.post(restore, json={"document_ids": ["C"]}).json()["data"] == [_doc("D")]
+    assert client.post(restore, json={}).json()["data"] == []
+    fake.unreadable_documents.clear()
+    assert client.get(stream).status_code == 200
+    detail = client.get(url).json()["data"]
+    assert detail["excluded_documents"] == [_doc("C")]
+    assert detail["messages"][0]["file_scope"]["selected"] == ["合成 A.md", "合成 B.md"]
+    # ID を保存していない履歴では、同じ名前の別文書を根拠に表示しない。
+    assert user.file_scope
+    user.file_scope.pop("selected_document_ids")
+    legacy = client.get(url).json()["data"]["messages"][0]["file_scope"]
+    assert legacy == {"method": "mix", "selected": [], "excluded_count": 2}
+
+
 def _scopes_sent(monkeypatch: MonkeyPatch) -> tuple[list[dict[str, str]], list[list[str]]]:
     filters: list[dict[str, str]] = []
     requireds: list[list[str]] = []

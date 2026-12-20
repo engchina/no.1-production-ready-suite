@@ -1884,6 +1884,7 @@ class QualityEvaluationService:
                 "エラー数",
             ]
         )
+        engine_header = summary.max_row
         for engine_summary in self._summaries(job, results):
             summary.append(
                 [
@@ -1960,19 +1961,21 @@ class QualityEvaluationService:
                 "",
             ]
             _append_safe_excel_row(details, row)
-        self._format_workbook(summary, details, len(headers))
+        self._format_workbook(summary, details, len(headers), engine_header)
         buffer = io.BytesIO()
         workbook.save(buffer)
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         filename = f"nl2sql_quality_evaluation_{timestamp}_{job.job_id}.xlsx"
         return filename, buffer.getvalue()
 
-    def _format_workbook(self, summary: Any, details: Any, detail_columns: int) -> None:
+    def _format_workbook(
+        self, summary: Any, details: Any, detail_columns: int, engine_header: int
+    ) -> None:
         header_fill = PatternFill("solid", fgColor="1F4E78")
         for cell in summary[1]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = header_fill
-        for cell in summary[10]:
+        for cell in summary[engine_header]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = header_fill
         summary.freeze_panes = "A2"

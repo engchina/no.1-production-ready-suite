@@ -504,9 +504,12 @@ def test_rag_answers_are_rated_first_and_keep_the_reason_added_later(rag_thread:
     assert (stored.reason, stored.comment) == (FeedbackReason.INCOMPLETE, "合成のコメント")
 
 
-def test_thread_shows_excluded_documents_and_the_owner_restores_them(rag_thread: RunState) -> None:
+def test_thread_shows_excluded_documents_and_the_owner_restores_them(
+    rag_thread: RunState, monkeypatch: MonkeyPatch
+) -> None:
     from security_support import client
 
+    fake_product_mcp(monkeypatch)
     thread = client.get(f"/api/threads/{THREAD_ID}")
     assert thread.status_code == 200, thread.text
     assert thread.json()["data"]["excluded_documents"] == _documents("X", "Y")
@@ -520,6 +523,53 @@ def test_thread_shows_excluded_documents_and_the_owner_restores_them(rag_thread:
         json={"document_ids": ["X"]},
     )
     assert missing.status_code == 404
+
+
+def test_file_scope_rechecks_documents_missing_from_search_results(
+    rag_thread: RunState, monkeypatch: MonkeyPatch
+) -> None:
+    from security_support import client
+
+    rag = fake_product_mcp(monkeypatch)
+    rag_thread.metadata["file_scope"] = {
+        "method": "mix",
+        "selected": _documents("selected", "visible"),
+        "excluded": _documents("X", "Y"),
+        "excluded_count": 2,
+    }
+    rag.unreadable_documents = {"selected", "Y"}
+    url = f"/api/runs/{rag_thread.id}"
+    for reply in (client.get(url), client.put(url + "/feedback", json={"rating": "helpful"})):
+        assert reply.status_code == 200, reply.text
+        metadata = reply.json()["data"]["metadata"]
+        assert metadata["file_scope"]["selected"] == _documents("visible")
+        assert metadata["file_scope"]["excluded"] == _documents("X")
+        assert metadata["thread_excluded_documents"] == _documents("X")
+        assert "selected.txt" not in reply.text and "Y.txt" not in reply.text
+
+    # 応答だけを絞る。権限が戻れば当時の範囲をもう一度確認できる。
+    rag.unreadable_documents = set()
+    restored = client.get(url).json()["data"]["metadata"]
+    assert restored["file_scope"]["selected"] == _documents("selected", "visible")
+    assert restored["file_scope"]["excluded"] == _documents("X", "Y")
+
+
+def test_restore_does_not_disclose_or_remove_hidden_exclusions(
+    rag_thread: RunState, monkeypatch: MonkeyPatch
+) -> None:
+    from security_support import client
+
+    rag = fake_product_mcp(monkeypatch)
+    rag.unreadable_documents = {"Y"}
+    url = f"/api/threads/{THREAD_ID}"
+    thread = client.get(url)
+    assert thread.status_code == 200 and "Y.txt" not in thread.text
+    assert thread.json()["data"]["excluded_documents"] == _documents("X")
+    assert len(rag.calls_of("rag_readable_documents")) == 1
+    restored = client.post(url + "/excluded-documents/restore", json={"document_ids": ["X"]})
+    assert restored.status_code == 200 and restored.json()["data"] == []
+    rag.unreadable_documents = set()
+    assert client.get(url).json()["data"]["excluded_documents"] == _documents("Y")
 
 
 def test_resend_checks_the_selection_against_the_rag_limit(

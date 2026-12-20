@@ -2117,7 +2117,7 @@ async def create_run(
             bind_attachments=_bind_run_attachments if attachments else None,
         )
         _schedule_builtin_run(run)
-        return ApiResponse(data=delivered_run(run))
+        return ApiResponse(data=await _operation_run(request, run))
     except AgentNotPublishedError as exc:
         raise HTTPException(
             status_code=409,
@@ -2286,13 +2286,15 @@ async def get_thread(thread_id: str, request: Request) -> ApiResponse[ThreadView
         run.id: run.created_by_user_uuid for run in thread.runs if run.created_by_user_uuid != owner
     }
     names = await _run_people_names(thread.runs)
-    views = await _evidence_checked_views(request, thread.runs, names)
+    views, excluded = await _evidence_checked_views(
+        request, thread.runs, names, thread.excluded_documents
+    )
     return ApiResponse(
         data=ThreadView(
             thread_id=thread.thread_id,
             agent_id=thread.agent_id,
             runs=views,
-            excluded_documents=thread.excluded_documents,
+            excluded_documents=excluded,
             owner_user_uuid=owner,
             owned=owner == viewer,
             actor_display_name=names.get(owner or "", "") if all_users else "",
@@ -2450,7 +2452,10 @@ async def restore_thread_documents(
         )
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
-    return ApiResponse(data=remaining)
+    unreadable = await _unreadable_documents(
+        request, thread.runs, {item.document_id for item in remaining}
+    )
+    return ApiResponse(data=[item for item in remaining if item.document_id not in unreadable])
 
 
 @router.put("/runs/{run_id}/feedback", response_model=ApiResponse[RunState])
@@ -2492,7 +2497,7 @@ async def put_run_feedback(
         raise HTTPException(
             status_code=409, detail="回答が出た Run にだけフィードバックを付けられます。"
         ) from exc
-    return ApiResponse(data=delivered_run(updated))
+    return ApiResponse(data=await _operation_run(request, updated))
 
 
 @router.put("/runs/{run_id}/admin-review", response_model=ApiResponse[RunState])
@@ -2526,7 +2531,7 @@ async def put_run_admin_review(
         raise HTTPException(
             status_code=409, detail="回答が出た Run にだけ評価を付けられます。"
         ) from exc
-    return ApiResponse(data=delivered_run(updated))
+    return ApiResponse(data=await _operation_run(request, updated))
 
 
 # 一覧のページング（`limit` / `offset`。上限を超えると 422。#1266）。
@@ -2688,7 +2693,7 @@ async def get_run(
     """
     run = _readable_run(request, run_id)
     names = await _run_people_names([run])
-    [view] = await _evidence_checked_views(request, [run], names)
+    [view], _excluded = await _evidence_checked_views(request, [run], names)
     return ApiResponse(data=view)
 
 
@@ -3595,7 +3600,10 @@ async def _evidence_artifacts(run: RunState) -> list[Artifact]:
 
 
 async def _unreadable_evidence(
-    request: Request, runs: list[RunState], artifacts: list[Artifact]
+    request: Request,
+    runs: list[RunState],
+    artifacts: list[Artifact],
+    excluded: Sequence[ScopedDocument] = (),
 ) -> frozenset[str]:
     """Run の RAG の根拠の文書のうち、見ている利用者が今見られない文書（#3252）。
 
@@ -3603,21 +3611,31 @@ async def _unreadable_evidence(
     RAG を呼ばない。
     """
     document_ids = rag_document_ids(runs, artifacts)
-    if not runs or not document_ids:
+    document_ids.update(item.document_id for item in excluded)
+    return await _unreadable_documents(request, runs, document_ids)
+
+
+async def _unreadable_documents(
+    request: Request, runs: list[RunState], document_ids: set[str]
+) -> frozenset[str]:
+    if not document_ids:
         return frozenset()
     viewer = _run_creator_user_uuid(request)
-    if not viewer:
+    if not runs or not viewer:
         return frozenset(document_ids)
     return await run_in_threadpool(unreadable_documents, runs[0], viewer, document_ids)
 
 
 async def _evidence_checked_views(
-    request: Request, runs: list[RunState], names: Mapping[str, str]
-) -> list[RunView]:
+    request: Request,
+    runs: list[RunState],
+    names: Mapping[str, str],
+    excluded: Sequence[ScopedDocument] = (),
+) -> tuple[list[RunView], list[ScopedDocument]]:
     """画面に返す Run（保存した根拠を見る人の今の権限で確かめ直し、見られない根拠は数だけ）。"""
     loaded = {run.id: await _evidence_artifacts(run) for run in runs}
     unreadable = await _unreadable_evidence(
-        request, runs, [artifact for items in loaded.values() for artifact in items]
+        request, runs, [artifact for items in loaded.values() for artifact in items], excluded
     )
     cancellations = await _run_cancellations(request, runs)
     views: list[RunView] = []
@@ -3626,7 +3644,7 @@ async def _evidence_checked_views(
         viewer.withheld_evidence_count = withheld_count(run, unreadable, loaded[run.id])
         viewer.cancellation = cancellations.get(run.id)
         views.append(RunView.of(withhold_run(delivered_run(run), unreadable), viewer))
-    return views
+    return views, [item for item in excluded if item.document_id not in unreadable]
 
 
 async def _run_cancellations(
@@ -3677,6 +3695,12 @@ async def _evidence_checked_run(request: Request, run: RunState) -> tuple[RunSta
         update={"artifacts": [loaded.get(item.id, item) for item in run.artifacts]}
     )
     return withhold_run(hydrated, unreadable), withheld_count(run, unreadable, artifacts)
+
+
+async def _operation_run(request: Request, run: RunState) -> RunState:
+    """操作の応答も閲覧と同じく、操作した人が今読める根拠だけを返す。"""
+    checked, _ = await _evidence_checked_run(request, run)
+    return delivered_run(checked)
 
 
 def _readable_run(request: Request, run_id: str) -> RunState:
@@ -3815,7 +3839,7 @@ async def cancel_run(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE) from exc
     _schedule_nl2sql_job_cancel(run.status, cancelled)
-    return ApiResponse(data=delivered_run(cancelled))
+    return ApiResponse(data=await _operation_run(request, cancelled))
 
 
 @router.post(
@@ -3910,8 +3934,8 @@ async def decide_confirmation(
     return ApiResponse(
         data=outcome.model_copy(
             update={
-                "run": delivered_run(outcome.run),
-                "next_run": outcome.next_run and delivered_run(outcome.next_run),
+                "run": await _operation_run(request, outcome.run),
+                "next_run": outcome.next_run and await _operation_run(request, outcome.next_run),
             }
         )
     )
@@ -3946,7 +3970,7 @@ async def resume_run(
             extra={"run_id": run.id, "requested_by": _actor_login_id(request)},
         )
         _schedule_builtin_run(run)
-        return ApiResponse(data=delivered_run(run))
+        return ApiResponse(data=await _operation_run(request, run))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE) from exc
 
@@ -4024,7 +4048,7 @@ async def replay_run(
             },
         ) from exc
     _schedule_builtin_run(replayed)
-    return ApiResponse(data=delivered_run(replayed))
+    return ApiResponse(data=await _operation_run(request, replayed))
 
 
 @router.post("/approvals/{approval_id}/decision", response_model=ApiResponse[RunState])
@@ -4065,7 +4089,7 @@ async def decide_approval(
                 runtime_repository.decide_approval, approval_id, request
             )
         _schedule_builtin_run(decided)
-        return ApiResponse(data=delivered_run(decided))
+        return ApiResponse(data=await _operation_run(http_request, decided))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=APPROVAL_NOT_FOUND_MESSAGE) from exc
 
