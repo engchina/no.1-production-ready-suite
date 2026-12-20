@@ -22,7 +22,7 @@ import json
 import logging
 import os
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 from threading import Condition, Lock
@@ -31,6 +31,7 @@ from typing import Any, Literal, Protocol, cast
 from pr_backend_core.logging import safe_exception_fields
 
 from app.features.agent import storage_backend
+from app.features.agent.approval_transaction import approval_connection, approval_stack
 from app.oracle_connection import connect_platform_oracle
 from app.secret_box import SEALED_PREFIX, SecretBoxError, open_secret, seal_secret
 from app.settings import get_settings
@@ -204,12 +205,17 @@ class OracleItemStore:
 
     def _execute(self, statement: str, *, clob_params: tuple[str, ...] = (), **params: Any) -> None:
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
+            transaction = (
+                approval_connection() if params.get("item_kind") == "tool_policy" else None
+            )
+            scope = nullcontext(transaction) if transaction is not None else self._connect()
+            with scope as connection, connection.cursor() as cursor:
                 if clob_params:
                     clob = import_module("oracledb").DB_TYPE_CLOB
                     cursor.setinputsizes(**{name: clob for name in clob_params})
                 cursor.execute(statement, **params)
-                connection.commit()
+                if transaction is None:
+                    connection.commit()
         except Exception as exc:
             if _is_table_missing(exc):
                 raise ControlPlaneStoreError(
@@ -321,6 +327,12 @@ def writes_paused() -> Iterator[None]:
 
 def _put(kind: ItemKind, item_id: str, document: JsonObject) -> None:
     if _restoring:
+        return
+    pending = approval_stack() if kind == "tool_policy" else None
+    if pending is not None:
+        # 承認の確定まで、保存先の入れ替えを待たせる。
+        pending.enter_context(_write_slot())
+        get_control_plane_store().put(kind, item_id, document)
         return
     with _write_slot():
         get_control_plane_store().put(kind, item_id, document)
