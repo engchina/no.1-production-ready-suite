@@ -1,6 +1,7 @@
 // 各製品自身の依存と Vite 設定を使用する。ブラウザーで API を差し替えない。
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const local = (file) => pathToFileURL(resolve(file));
@@ -39,6 +40,94 @@ async function inspectMobile(page, stage) {
   expect(result.passes.length).toBeGreaterThan(0);
   expect(blocking, engine + " " + stage).toEqual([]);
   console.log(engine, stage, "375px axe 完了");
+}
+
+// 発行直後だけ画面に出るキーを使い、Cookie を渡さずに MCP を呼ぶ。
+// キーと応答本文は出力・撮影せず、失敗時も今回のキーだけを回収する。
+async function checkAccountKey(page) {
+  const product = basename(resolve(".."));
+  const products = ["agent", "rag", "nl2sql"];
+  expect(products).toContain(product);
+  const name = "合成検査-" + randomUUID().slice(0, 8);
+  const endpoint = "/api/account/api-keys";
+  async function list() {
+    const response = await page.request.get(endpoint);
+    expect(response.status()).toBe(200);
+    return (await response.json()).data.keys;
+  }
+  async function discover(token) {
+    const response = await fetch(new URL("/api/mcp", process.env.BACKEND_URL), {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      expect(data.id).toBe(1);
+      expect(data.result?.tools?.length).toBeGreaterThan(0);
+    }
+    return response.status;
+  }
+
+  async function waitForAccount() {
+    // DB 接続不可の案内が出た場合に限り、画面から 1 回だけ再確認する。発行・削除は再送しない。
+    const tab = page.getByRole("tab", { name: "API キー" });
+    const retry = page.getByRole("region", { name: "データベースに接続できません" }).getByTestId("database-gate-retry");
+    await expect(tab.or(retry)).toBeVisible();
+    if (await retry.isVisible()) {
+      console.log(engine, product, "アカウント画面の DB 接続を再確認します");
+      await retry.click();
+    }
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+  }
+  await page.getByTestId("sidebar-account").click();
+  await page.getByRole("menuitem", { name: "アカウント" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await waitForAccount();
+  await page.getByLabel("名前（用途）").fill(name);
+  for (const item of products) {
+    const choice = page.getByTestId("api-key-product-" + item);
+    await expect(choice).toBeChecked();
+    if (item !== product) await choice.uncheck();
+  }
+  const before = (await list()).map((key) => key.id).sort();
+  try {
+    await page.getByTestId("api-key-create").click();
+    const secret = page.getByTestId("api-key-token");
+    const token = await secret.inputValue();
+    expect(token.length).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "保管しました" }).click();
+    await expect(secret).toHaveCount(0);
+    await page.reload();
+    await waitForAccount();
+    const row = page.getByRole("table", { name: "API キーの一覧" }).getByText(name);
+    await expect(row).toBeVisible();
+    await expect(secret).toHaveCount(0);
+    const keys = await list();
+    expect(JSON.stringify(keys).includes(token)).toBe(false);
+    const issued = keys.find((key) => key.name === name);
+    expect(issued?.products).toEqual([product]);
+    expect(await discover(token)).toBe(200);
+    await page.getByTestId("api-key-row-actions-" + issued.id + "-trigger").click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(name);
+    await dialog.getByRole("button", { name: "削除" }).click();
+    await expect(row).toHaveCount(0);
+    await expect.poll(async () => (await list()).map((key) => key.id).sort()).toEqual(before);
+    expect([401, 403]).toContain(await discover(token));
+  } finally {
+    const remaining = (await list()).find((key) => key.name === name && !before.includes(key.id));
+    if (remaining) {
+      const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "pr_csrf");
+      const result = await page.request.delete(endpoint + "/" + remaining.id, {
+        headers: { "X-CSRF-Token": csrf.value },
+      });
+      expect(result.ok()).toBe(true);
+    }
+  }
 }
 
 await build(config);
@@ -89,6 +178,7 @@ try {
   await peer.reload();
   await peerReady?.(peer);
   await expect(peer.getByTestId("sidebar-account")).toBeVisible();
+  await checkAccountKey(peer);
   await peer.getByTestId("sidebar-account").press("Enter");
   const old = await peer.context().cookies();
   await peer.getByRole("menuitem", { name: "ログアウト" }).click();

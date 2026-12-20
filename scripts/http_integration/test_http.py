@@ -105,7 +105,7 @@ def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFix
     """integration: http"""
     from concurrent.futures import ThreadPoolExecutor
     from statistics import quantiles
-    from time import perf_counter
+    from time import perf_counter, sleep
 
     from .soak import measure, verify
 
@@ -140,20 +140,41 @@ def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFix
         list(pool.map(request, batch * 2))
         before = measure(servers)
         started = perf_counter()
-        timings = list(pool.map(request, batch * 20))
-        duration = perf_counter() - started
-        after = measure(servers)
-    with capsys.disabled():
-        print(
-            f"HTTP {len(timings)} 件 {len(timings) / duration:.1f} 件/秒 "
-            f"p95 {quantiles(timings, n=100)[94] * 1000:.1f} ms"
-        )
-        verify(before, after)
+        seconds = int(os.getenv("SUITE_SOAK_SECONDS", "0"))
+        if not 0 <= seconds <= 1800:
+            raise ValueError("SUITE_SOAK_SECONDS は 0〜1800 秒で指定してください")
+        total = 0
+        timings: list[float] = []
+        while True:
+            if seconds:
+                # 製品の制限を変えず、1 分間に各製品 120 件未満に抑える。
+                sleep(max(0.0, started + total // len(batch) * 2 - perf_counter()))
+            tasks = batch if seconds else batch * 20
+            timings.extend(pool.map(request, tasks))
+            total += len(tasks)
+            duration = perf_counter() - started
+            if seconds and total % (len(batch) * 15) and duration < seconds:
+                continue
+            after = measure(servers)
+            with capsys.disabled():
+                print(
+                    f"HTTP {total} 件 {duration:.1f} 秒 {total / duration:.1f} 件/秒 "
+                    f"直近 {len(timings)} 件 p95 {quantiles(timings, n=100)[94] * 1000:.1f} ms"
+                )
+                # 漸増も検出できるよう、初回の値を固定して比較する。
+                verify(before, after)
+            timings.clear()
+            if duration >= seconds:
+                break
 
 
 @pytest.mark.parametrize(
     "product,tool",
-    [("agent", "agent_get_run"), ("rag", "rag_read_source"), ("nl2sql", "nl2sql_get_job")],
+    [
+        ("agent", "agent_get_run"),
+        ("rag", "rag_read_source"),
+        ("nl2sql", "nl2sql_get_job"),
+    ],
 )
 def test_mcp_protocol_and_error_recovery(servers: Client, product: str, tool: str) -> None:
     """integration: http"""
