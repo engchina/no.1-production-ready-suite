@@ -149,3 +149,67 @@ def test_parallel_access_and_recovery(servers: Client, capsys: pytest.CaptureFix
             f"p95 {quantiles(timings, n=100)[94] * 1000:.1f} ms"
         )
         verify(before, after)
+
+
+@pytest.mark.parametrize(
+    "product,tool",
+    [("agent", "agent_get_run"), ("rag", "rag_read_source"), ("nl2sql", "nl2sql_get_job")],
+)
+def test_mcp_protocol_and_error_recovery(servers: Client, product: str, tool: str) -> None:
+    """integration: http"""
+    headers = {"Authorization": "Bearer " + keys()["reader"]}
+    with httpx.Client(base_url=servers.url(product), headers=headers, trust_env=False) as client:
+        path = "/api/mcp"
+        rpc = {"jsonrpc": "2.0", "id": "合成-1", "method": "initialize"}
+        version = "2025-06-18"
+        reply = client.post(path, json={**rpc, "params": {"protocolVersion": version}})
+        assert reply.status_code == 200
+        body = reply.json()
+        assert body["id"] == rpc["id"] and body["jsonrpc"] == "2.0"
+        assert body["result"]["protocolVersion"] == version
+        assert "tools" in body["result"]["capabilities"]
+
+        client.headers["MCP-Protocol-Version"] = version
+        notice = client.post(path, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert notice.status_code == 202 and not notice.content
+
+        # HTTP での拒否と JSON-RPC のエラー、既知のツールの引数エラーを区別する。
+        malformed = client.post(path, content=b"{", headers={"Content-Type": "application/json"})
+        unsupported = client.post(path, json=rpc, headers={"MCP-Protocol-Version": "unsupported"})
+        for response, code in [(malformed, -32700), (unsupported, -32600)]:
+            assert response.status_code == 400
+            error = response.json()
+            assert error["id"] is None and error["jsonrpc"] == "2.0"
+            assert error["error"]["code"] == code and "result" not in error
+
+        for method, params, code in [
+            ("synthetic/unknown", {}, -32601),
+            ("tools/call", {"name": "synthetic_unknown"}, -32602),
+        ]:
+            response = client.post(path, json={**rpc, "method": method, "params": params})
+            assert response.status_code == 200
+            error = response.json()
+            assert error["id"] == rpc["id"] and error["jsonrpc"] == "2.0"
+            assert error["error"]["code"] == code and "result" not in error
+
+        call = {"name": tool, "arguments": {}}
+        response = client.post(path, json={**rpc, "method": "tools/call", "params": call})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["id"] == rpc["id"] and "error" not in body
+        assert body["result"]["isError"] is True
+        details = body["result"]["structuredContent"]
+        assert details["error_code"] == "MCP_TOOL_ARGUMENTS_INVALID"
+        assert details["details"]["errors"]
+
+        # 異常応答の後も同じクライアントで数値の ID を保って正常に応答する。
+        pong = client.post(path, json={**rpc, "id": 0, "method": "ping"})
+        assert pong.status_code == 200
+        assert pong.json() == {"jsonrpc": "2.0", "id": 0, "result": {}}
+
+
+def test_frontend_contracts(servers: Client) -> None:
+    """integration: http"""
+    from .contracts import check_api_keys
+
+    check_api_keys(servers)

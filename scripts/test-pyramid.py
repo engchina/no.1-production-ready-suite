@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import ast
 import html
+import json
 import os
 import re
 import subprocess
@@ -32,10 +33,20 @@ TARGET = {"unit": 70, "integration": 20, "e2e": 10}
 TOLERANCE = 10
 INTEGRATIONS = ("free", "dedicated", "component", "http")
 BROWSERS = ("browser_real", "browser_mock", "browser_unknown")
-TS_TEST = re.compile(
-    r"^\s*(?:it|test)(?:\.(?!describe|beforeEach|afterEach|beforeAll|afterAll|use|step|extend)\w+)*\(",
-    re.M,
-)
+
+
+def ts_counts(files: list[tuple[str, str]]) -> list[int]:
+    if not files:
+        return []
+    result = subprocess.run(
+        ["node", str(Path(__file__).with_name("test-definitions.mjs"))],
+        input=json.dumps(files),
+        text=True,
+        check=True,
+        stdout=subprocess.PIPE,
+    )
+    values: list[int] = json.loads(result.stdout)
+    return values
 
 
 def layer_of(path: str, text: str) -> str | None:
@@ -57,7 +68,7 @@ def definitions(path: str, text: str) -> Counter[str]:
         return counts
     if not path.endswith(".py"):
         key = browser_inventory.classify(path, text) or layer
-        counts[key] = 1 if path.endswith(".browser.mjs") else len(TS_TEST.findall(text))
+        counts[key] = 1 if path.endswith(".browser.mjs") else ts_counts([(path, text)])[0]
         return counts
 
     tree = ast.parse(text, filename=path)
@@ -173,6 +184,14 @@ def inventory(root: Path, revision: str | None = None) -> dict[str, Counter[str]
         ).stdout
 
     counts: dict[str, Counter[str]] = defaultdict(Counter)
+    frontend: list[tuple[str, str]] = []
+
+    def collect(path: str, text: str) -> None:
+        if path.endswith((".py", ".browser.mjs")):
+            counts[path.split("/", 1)[0]].update(definitions(path, text))
+        else:
+            frontend.append((path, text))
+
     paths: list[str] = []
     objects: list[bytes] = []
     if revision:
@@ -194,8 +213,7 @@ def inventory(root: Path, revision: str | None = None) -> dict[str, Counter[str]
             header = blobs.index(b"\n", start)
             size = int(blobs[start:header].split()[2])
             end = header + 1 + size
-            if row := definitions(path, blobs[header + 1 : end].decode(errors="replace")):
-                counts[path.split("/", 1)[0]].update(row)
+            collect(path, blobs[header + 1 : end].decode(errors="replace"))
             start = end + 1
     else:
         for raw in git("ls-files", "-z").split(b"\0"):
@@ -203,8 +221,10 @@ def inventory(root: Path, revision: str | None = None) -> dict[str, Counter[str]
             full = root / path
             if not candidate(path) or full.is_symlink() or not full.is_file():
                 continue
-            if row := definitions(path, full.read_text(encoding="utf-8", errors="replace")):
-                counts[path.split("/", 1)[0]].update(row)
+            collect(path, full.read_text(encoding="utf-8", errors="replace"))
+    for (path, text), n in zip(frontend, ts_counts(frontend), strict=True):
+        key = browser_inventory.classify(path, text) or "unit"
+        counts[path.split("/", 1)[0]][key] += n
     return counts
 
 
