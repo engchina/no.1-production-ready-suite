@@ -32,9 +32,9 @@ def _fetch(directory: Path, url: str) -> bool:
     return True
 
 
-def _post(data: bytes, admin: bool = True) -> httpx.Response:
+def _post(data: bytes, admin: bool = True) -> int:
     with _client(admin, uuid4().hex) as client:
-        return client.post(API, files={"file": ("ca.pem", data)})
+        return client.post(API, files={"file": ("ca.pem", data)}).status_code
 
 
 def _remove(key: str, *, admin: bool = True) -> int:
@@ -55,7 +55,8 @@ class Site:
         return self.worker.submit(_fetch, self.root, self.url).result(timeout=20)
 
     def register(self, data: bytes | None = None) -> str:
-        response = _post(data or self.pem)
+        with _client(True, uuid4().hex) as client:
+            response = client.post(API, files={"file": ("ca.pem", data or self.pem)})
         assert response.status_code == 200
         return str(response.json()["data"]["added"][0]["fingerprint_sha256"])
 
@@ -94,7 +95,7 @@ def test_restarted_worker_observes_removal(site: Site) -> None:
 
 def test_denied_upload_never_grants_trust(site: Site) -> None:
     """integration: component"""
-    assert _post(site.pem, False).status_code == 403
+    assert _post(site.pem, False) == 403
     assert not site.trusted()
 
 
@@ -125,14 +126,14 @@ def test_deleting_unrelated_ca_keeps_current_connection_target(site: Site) -> No
 def test_malformed_upload_does_not_erase_registered_trust(site: Site) -> None:
     """integration: component"""
     site.register()
-    assert _post(b"broken").status_code == 422
+    assert _post(b"broken") == 422
     assert site.trusted()
 
 
 def test_duplicate_registration_cannot_survive_single_delete(site: Site) -> None:
     """integration: component"""
     key = site.register()
-    assert _post(site.pem).status_code == 200
+    assert _post(site.pem) == 200
     assert _remove(key) == 200
     assert not site.trusted()
 
