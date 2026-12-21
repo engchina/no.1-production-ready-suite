@@ -180,6 +180,6 @@ async def test_restricted_tenant_and_kb(monkeypatch: pytest.MonkeyPatch) -> None
 def test_retired_operations_do_not_exist(method: str, path: str, api: dict[str, Any]) -> None:
     """型の提案と試し抽出、設定の取り込みと書き出しは無い（#6998）。"""
     url = URL.removesuffix("config") + path
-    body = {"json": {}} if method == "POST" else {}
+    body: dict[str, Any] = {"json": {}} if method == "POST" else {}
     assert client.request(method, url, headers=api["manager"], **body).status_code == 404
     assert not api["changes"]
