@@ -66,6 +66,9 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert gate.execution(jobs) is None
     fetch.assert_not_called()
     settings.graph_allow_unknown_cost = True
+    fetch.return_value = {"revision": None}  # 設定を保存していない KB は構築できない。
+    assert gate.execution(jobs) is None
+    fetch.return_value = {"revision": 1}
     first = gate.execution(jobs)
     assert first and not first.automatic
     assert "dummy_credential" not in str(first.summary())
