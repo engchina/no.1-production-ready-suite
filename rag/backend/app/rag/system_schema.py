@@ -55,6 +55,7 @@ from app.clients.oracle import (
     oracle_error_log_fields,
 )
 from app.rag.oracle_schema import (
+    RETIRED_GRAPH_TRIAL_TABLES,
     RETIRED_STRUCTURE_INDEX_TABLES,
     RETIRED_WIKI_LINK_TABLES,
     SCHEMA_VERSION,
@@ -209,8 +210,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     "RAG_GLOBAL_GRAPH_RESERVATIONS",
     "RAG_GLOBAL_GRAPH_PLAN_CALLS",
     "RAG_GLOBAL_GRAPH_REC_CALLS",
-    "RAG_KB_GRAPH_TRIALS",
-    "RAG_KB_GRAPH_TRIAL_EVENTS",
     "RAG_CITATION_FEEDBACK",
     "RAG_FEEDBACK_DETAILS",
     "RAG_EVALUATION_RUNS",
@@ -248,7 +247,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "IX_RAG_KB_GRAPH_EDGE_SOURCE",
     "IX_RAG_KB_GRAPH_EDGE_TARGET",
     "IX_RAG_GLOBAL_GRAPH_RESERVATIONS_TIME",
-    "UX_RAG_KB_GRAPH_TRIAL_ACTIVE",
     "RAG_WIKI_PAGE_DOC_IDX",
     "RAG_WIKI_PAGE_SET_IDX",
     "RAG_WIKI_PAGE_CHUNK_IDX",
@@ -405,6 +403,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     *((name, "TABLE") for name in RETIRED_STRUCTURE_INDEX_TABLES),
     # 文書をまたぐ関連の判定の表（#5784）。関連は文書の内容の参照（RAG_WIKI_REFERENCES）から取る。
     *((name, "TABLE") for name in RETIRED_WIKI_LINK_TABLES),
+    # Graph の型の提案と試し抽出の表（#6998）。
+    *((name, "TABLE") for name in RETIRED_GRAPH_TRIAL_TABLES),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}

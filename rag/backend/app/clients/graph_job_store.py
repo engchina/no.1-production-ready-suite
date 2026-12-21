@@ -186,10 +186,7 @@ class GraphJobs:
             (SELECT MAX(revision) FROM rag_kb_graph_configs WHERE knowledge_base_id=:kb) AS rev,
             (SELECT generation FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb) AS generation,
             (SELECT COUNT(*) FROM rag_kb_graph_builds
-                WHERE knowledge_base_id=:kb AND {_ACTIVE}) +
-            (SELECT COUNT(*) FROM rag_kb_graph_trials
-                WHERE knowledge_base_id=:kb AND state='RUNNING'
-                AND lease_until>SYSTIMESTAMP) AS busy
+                WHERE knowledge_base_id=:kb AND {_ACTIVE}) AS busy
             FROM dual""",
             {"kb": self.kb_id},
         )

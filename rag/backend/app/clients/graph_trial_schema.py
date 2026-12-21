@@ -1,4 +1,7 @@
-"""試行専用の記録。正式な構築を参照する公開ポインタからは到達できない。"""
+"""Graph の試行の表（#6998 で廃止）。過去の migration だけが使う。
+
+適用済みの記録と checksum が合わなくなるため、SQL は変えない。
+"""
 
 GRAPH_TRIAL_SCHEMA = """
 CREATE TABLE rag_kb_graph_trials (

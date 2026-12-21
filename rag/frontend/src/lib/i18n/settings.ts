@@ -3,7 +3,7 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const settingsJa = {
-  "settings.graph.title": "Graph の構築と試行",
+  "settings.graph.title": "Graph の構築",
   "settings.graph.scope": "すべてのナレッジベースに共通の抽出モデルと上限を設定します。保存しても構築は始まりません。",
   "settings.graph.loading": "Graph の設定を読み込んでいます。",
   "settings.graph.failure": "Graph の設定を読み込めませんでした。",
@@ -13,7 +13,7 @@ export const settingsJa = {
   "settings.graph.modelMissing": "抽出モデルと埋め込みモデルを設定してください。",
   "settings.graph.database": "データベースで Graph の機能または認証情報を利用できません。",
   "settings.graph.unknown": "金額が未確定の実行を許可していません。",
-  "settings.graph.limit": "金額を事前に確定できないため、費用の上限を設定すると構築と試行は開始できません。",
+  "settings.graph.limit": "金額を事前に確定できないため、費用の上限を設定すると構築は開始できません。",
   "settings.graph.other": "実行環境の設定を確認してください。",
   "settings.graph.model": "抽出モデル ID",
   "settings.graph.region": "抽出先のリージョン",

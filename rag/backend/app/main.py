@@ -110,7 +110,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         wiki_stop = asyncio.Event()
         wiki_task = asyncio.create_task(wiki_jobs.run_forever(wiki_stop))
-        # 期限切れの構築と試行は再送せず、専用の接続で処理する。
+        # 期限切れの構築は再送せず、専用の接続で処理する。
         from app.rag.graph_expiration import run_graph_expiration
 
         expiration_task = asyncio.create_task(run_graph_expiration(maintenance_stop))

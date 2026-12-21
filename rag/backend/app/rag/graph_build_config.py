@@ -126,24 +126,6 @@ class GraphBuildConfig(_Settings):
         return hashlib.sha256(data.encode()).hexdigest()
 
 
-def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise ValueError("設定の項目名が重複しています。")
-    return fields
-
-
-def parse_graph_config(raw: bytes, *, max_bytes: int) -> GraphBuildConfig:
-    """設定を取り込む前に、呼び出し元の上限と入れ子を含む項目の重複を検査する。"""
-    if len(raw) > max_bytes:
-        raise ValueError("設定のファイルが上限を超えています。")
-    try:
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise ValueError("設定の JSON を読み取れません。") from exc
-    return GraphBuildConfig.model_validate(data)
-
-
 class GraphDisplayConfig(_Settings):
     """色は構築設定の指紋と独立して変更できる。"""
 

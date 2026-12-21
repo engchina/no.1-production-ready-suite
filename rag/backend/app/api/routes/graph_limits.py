@@ -1,4 +1,4 @@
-"""モデル設定権限で管理する Graph の抽出・試行の方針。確認だけではモデルを呼ばない。"""
+"""モデル設定権限で管理する Graph の抽出の方針。確認だけではモデルを呼ばない。"""
 
 from fastapi import APIRouter, HTTPException
 

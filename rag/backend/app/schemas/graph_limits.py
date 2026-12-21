@@ -1,4 +1,4 @@
-"""Graph の全件構築と試行の共通設定。金額が不明な場合はハード上限を優先する。"""
+"""Graph の全件構築の共通設定。金額が不明な場合はハード上限を優先する。"""
 
 from pr_backend_core.oci_genai_regions import GenAiRegion
 from pydantic import BaseModel, ConfigDict, Field

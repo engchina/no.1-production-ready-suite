@@ -82,7 +82,7 @@ function Items({ items, total }: { items: (Item | null)[]; total: number }) {
     {items.map((item, index) => !item ?
       <p key={index} className="text-fg-muted">{t("knowledgeBases.graph.inspectionMasked")}</p> :
       <Disclosure key={index} summary={item.title}
-      description={[item.type_name || t("knowledgeBases.graph.trial.untyped"),
+      description={[item.type_name || t("knowledgeBases.graph.untyped"),
         t(`knowledgeBases.graph.inspectionReason.${item.reason ?? "allowed"}`)].join(" ・ ")}>
       <p className="mb-2 text-xs text-fg-muted">{t("knowledgeBases.graph.inspectionSource", {
         row: item.source_row, count: item.source_count,

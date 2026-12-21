@@ -75,9 +75,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     fetch.side_effect = None
     mapped = gate.execution(jobs)
     assert mapped and mapped.relation_mapping_max_calls == 1 and mapped.digest != first.digest
-    trial = gate.execution(jobs, trial="suggestions")
-    assert trial and not trial.relation_mapping_max_calls
-    assert trial.summary()["relation_mapping_max_candidates"] == 0
+    assert first.summary()["relation_mapping_max_candidates"] == 0
     assert mapped.summary()["relation_mapping_max_candidates"] == 24
     config.relation_types = ()
     settings.graph_generation_model = "m3"

@@ -432,9 +432,6 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             name="graph_edits", table_name="rag_kb_graph_edits", sql=GRAPH_EDIT_SCHEMA
         ),
         OracleSchemaSection(
-            name="graph_trials", table_name="rag_kb_graph_trials", sql=GRAPH_TRIAL_SCHEMA
-        ),
-        OracleSchemaSection(
             name="graph_limits", table_name="rag_global_graph_policy", sql=GRAPH_LIMIT_SCHEMA
         ),
         OracleSchemaSection(
@@ -1507,6 +1504,21 @@ END;
             sql=_create_missing_objects_sql(GRAPH_RECOMMEND_QUOTA_SCHEMA, "原文の推薦の実行枠"),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261221_6998_retire_graph_trials",
+            table_name="rag_knowledge_bases",
+            sql=retire_graph_trials_sql(),
+            destructive_note=(
+                "ナレッジベースの Graph の「型の提案と試し抽出」を廃止したため、試行の表（"
+                + "・".join(RETIRED_GRAPH_TRIAL_TABLES)
+                + "）を行ごと削除し、ロールの権限（RAG_ROLE_PERMISSIONS）の「Graph の提案」"
+                "「Graph の試し抽出」の行を削除します。Graph の設定・構築・公開版・訂正・"
+                "利用量の記録・文書は変えません。回収していない試行の抽出用オブジェクトがある場合は、何も削除せずに"
+                "止まります（更新前の版で回収してから適用してください）。削除後は復元できません。"
+            ),
+        )
+    )
     return sections
 
 
@@ -1599,6 +1611,54 @@ RETIRED_STRUCTURE_INDEX_TABLES: tuple[str, ...] = (
 
 # 文書をまたぐ関連の判定の表（#5784 で廃止）。
 RETIRED_WIKI_LINK_TABLES: tuple[str, ...] = ("RAG_WIKI_LINKS", "RAG_WIKI_LINK_DOCUMENTS")
+
+
+# Graph の型の提案と試し抽出の表（#6998 で廃止）。
+RETIRED_GRAPH_TRIAL_TABLES: tuple[str, ...] = (
+    "RAG_KB_GRAPH_TRIAL_EVENTS",
+    "RAG_KB_GRAPH_TRIALS",
+)
+
+
+def retire_graph_trials_sql() -> str:
+    """Graph の試行の表と専用の権限の行を消す（#6998）。表が無い環境でも適用できる（冪等）。
+
+    試行の表は抽出用オブジェクトの名前の唯一の記録なので、実行中か未回収の試行が残る間は
+    何も消さずに止める。
+    """
+    names = ", ".join(f"'{name}'" for name in RETIRED_GRAPH_TRIAL_TABLES)
+    return f"""DECLARE
+    v_count NUMBER;
+    v_pending NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name IN ({names});
+    IF v_count = {len(RETIRED_GRAPH_TRIAL_TABLES)} THEN
+        EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM rag_kb_graph_trials t
+            WHERE (t.state = 'RUNNING' AND t.lease_until > SYSTIMESTAMP)
+            OR (t.graph_name IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM rag_kb_graph_trial_events e
+                WHERE e.knowledge_base_id = t.knowledge_base_id AND e.build_id = t.build_id
+                AND e.step_code = 'CANDIDATE_RECLAIMED'))~' INTO v_pending;
+        IF v_pending > 0 THEN
+            RAISE_APPLICATION_ERROR(-20001,
+                '実行中または未回収の Graph の試行が ' || v_pending
+                || ' 件あります。更新前の版で回収してから適用してください。');
+        END IF;
+    END IF;
+    FOR retired IN (
+        SELECT table_name FROM user_tables WHERE table_name IN ({names})
+        ORDER BY table_name
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
+    END LOOP;
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_ROLE_PERMISSIONS';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE
+            'DELETE FROM rag_role_permissions WHERE permission_code IN (:1, :2)'
+            USING 'rag.graph.suggest', 'rag.graph.preview';
+    END IF;
+END;
+/"""
 
 
 def retire_wiki_links_sql() -> str:

@@ -25,7 +25,6 @@ from app.schemas.graph_jobs import (
     GraphBuild,
     GraphEstimate,
 )
-from app.schemas.graph_trials import Operation
 
 
 @dataclass(frozen=True)
@@ -50,7 +49,7 @@ class Execution:
         }
 
 
-def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution | None:
+def execution(jobs: GraphJobs) -> Execution | None:
     settings = get_settings()
     credential = settings.graph_credential_name.strip()
     revision, limits = graph_limits.policy(jobs.conn, settings)
@@ -59,7 +58,7 @@ def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution |
     if not (limits.permits_unknown and credential and model and embed and jobs.active):
         return None
     row = _fetch_one(jobs.conn, _read_sql(), _with_tenant_bind({"kb_id": jobs.kb_id}))
-    if not row or (trial is None and not row["revision"]):
+    if not row or not row["revision"]:
         return None
     config = _settings(row).config
     if config.extraction_model_ref not in (None, model) or config.embedding_model_ref not in (
@@ -67,9 +66,9 @@ def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution |
         embed,
     ):
         return None
-    mapping = int(trial is None and config.map_relations and bool(config.relation_types))
+    mapping = int(config.map_relations and bool(config.relation_types))
     try:
-        if (trial == "suggestions" or mapping) and not _fetch_one(
+        if mapping and not _fetch_one(
             jobs.conn,
             """SELECT 1 AS available FROM all_objects WHERE object_type='PACKAGE'
             AND object_name='DBMS_VECTOR_CHAIN' AND status='VALID' FETCH FIRST 1 ROW ONLY""",
@@ -157,7 +156,6 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
         jobs.conn,
         knowledge_base_id=jobs.kb_id,
         build_id=build.build_id,
-        operation="build",
         documents=documents,
         characters=characters,
     )

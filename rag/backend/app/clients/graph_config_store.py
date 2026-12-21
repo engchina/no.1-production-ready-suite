@@ -20,7 +20,6 @@ from app.rag.graph_build_config import (
 )
 from app.rag.request_context import current_audit_request_context
 from app.schemas.graph_config import GraphConfigData, GraphConfigUpdate
-from app.schemas.graph_transfer import GraphTransferPreview, GraphTransferRequest, compare_settings
 from app.security.permissions import GRAPH_DISPLAY, GRAPH_EDIT, GRAPH_PUBLISH
 
 
@@ -81,29 +80,6 @@ class GraphConfigStore:
     async def get(self, kb_id: str) -> GraphConfigData | None:
         row = await self.oracle._fetch_one(_read_sql(), _with_tenant_bind({"kb_id": kb_id}))
         return _settings(row) if row else None
-
-    async def preview(
-        self, kb_id: str, request: GraphTransferRequest
-    ) -> GraphTransferPreview | None:
-        def operation(connection: OracleConnectionProtocol) -> GraphTransferPreview | None:
-            def read(key: str) -> dict[str, object] | None:
-                return _fetch_one(connection, _read_sql(), _with_tenant_bind({"kb_id": key}))
-
-            target = read(kb_id)
-            if not target:
-                return None
-            if target["status"] != "ACTIVE":
-                raise ArchivedKnowledgeBase
-            source = request.settings
-            if source is None:
-                assert request.source_knowledge_base_id
-                row = read(request.source_knowledge_base_id)
-                if not row or row["tenant_id_hash"] != target["tenant_id_hash"]:
-                    return None
-                source = _settings(row)
-            return compare_settings(_settings(target), source)
-
-        return await self.oracle._run_transaction(operation)
 
     async def save(self, kb_id: str, update: GraphConfigUpdate) -> GraphConfigData | None:
         actor = current_audit_request_context().user_uuid

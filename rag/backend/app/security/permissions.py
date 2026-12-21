@@ -107,15 +107,11 @@ GRAPH_EDIT = "rag.graph.edit"
 GRAPH_DISPLAY = "rag.graph.display"
 GRAPH_BUILD = "rag.graph.build"
 GRAPH_PUBLISH = "rag.graph.publish"
-GRAPH_SUGGEST = "rag.graph.suggest"
-GRAPH_PREVIEW = "rag.graph.preview"
 GRAPH_ACTIONS = (
     GRAPH_EDIT,
     GRAPH_DISPLAY,
     GRAPH_BUILD,
     GRAPH_PUBLISH,
-    GRAPH_SUGGEST,
-    GRAPH_PREVIEW,
 )
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
@@ -239,16 +235,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
                 GRAPH_PUBLISH,
                 "Graph の公開",
                 "構築結果と訂正の公開ができます。公開方式の変更には編集権限も必要です。",
-            ),
-            (
-                GRAPH_SUGGEST,
-                "Graph の提案",
-                "AI に種類の提案を依頼できます。料金がかかる場合があります。",
-            ),
-            (
-                GRAPH_PREVIEW,
-                "Graph の試し抽出",
-                "選んだ文書から試しに抽出できます。料金がかかる場合があります。",
             ),
         )
     ),
@@ -536,8 +522,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", f"{_KB}/graph/governance/edges"): _any(GRAPH_EDIT),
     ("POST", f"{_KB}/graph/governance/publish"): _any(GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/config"): _any(*GRAPH_ACTIONS),
-    ("GET", f"{_KB}/graph/config/export"): _any(GRAPH_EDIT),
-    ("POST", f"{_KB}/graph/config/preview"): _any(GRAPH_EDIT),
     ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
@@ -552,10 +536,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/wiki/graph/search"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/units/{{unit_id}}"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/units/{{unit_id}}/relations"): _any(MENU_KNOWLEDGE_BASES),
-    ("GET", f"{_KB}/graph/trial-documents"): _any(GRAPH_SUGGEST, GRAPH_PREVIEW),
-    ("POST", f"{_KB}/graph/trial-estimates"): _any(GRAPH_SUGGEST, GRAPH_PREVIEW),
-    ("POST", f"{_KB}/graph/suggestions"): _any(GRAPH_SUGGEST),
-    ("POST", f"{_KB}/graph/previews"): _any(GRAPH_PREVIEW),
     ("POST", f"{_KB}/graph/estimates"): _any(GRAPH_BUILD),
     ("GET", f"{_KB}/graph/builds"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(GRAPH_BUILD, GRAPH_PUBLISH),

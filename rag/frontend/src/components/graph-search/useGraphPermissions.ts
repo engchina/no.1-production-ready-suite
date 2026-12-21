@@ -12,11 +12,9 @@ export function useGraphPermissions(id?: string) {
   const display = allowed(capability.graphDisplay);
   const build = allowed(capability.graphBuild);
   const publish = allowed(capability.graphPublish);
-  const suggest = allowed(capability.graphSuggest);
-  const preview = allowed(capability.graphPreview);
   return {
-    edit, display, build, publish, suggest, preview,
-    any: edit || display || build || publish || suggest || preview,
+    edit, display, build, publish,
+    any: edit || display || build || publish,
     governance: edit || publish, history: build || publish,
   };
 }

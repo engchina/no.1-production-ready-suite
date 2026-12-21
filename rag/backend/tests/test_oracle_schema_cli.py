@@ -147,7 +147,6 @@ def test_oracle_schema_manifest_is_deterministic() -> None:
         "graph_builds",
         "graph_publication",
         "graph_edits",
-        "graph_trials",
         "graph_limits",
         "graph_plan_calls",
         "graph_rec_calls",
@@ -524,7 +523,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 208
+    assert len(statements) == 209
     assert all(
         statement.startswith(
             (
@@ -713,6 +712,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261216_6587_graph_limits",
         "20261217_6611_graph_plan_calls",
         "20261217_6846_graph_rec_calls",
+        "20261221_6998_retire_graph_trials",
     ]
 
 
@@ -949,6 +949,28 @@ def test_structure_index_retirement_drops_only_its_tables() -> None:
     }
     assert "CASCADE CONSTRAINTS PURGE" in sql
     assert "DELETE" not in sql.upper()
+
+
+def test_graph_trial_retirement_checks_unreclaimed_objects_before_dropping() -> None:
+    """未回収の試行が残る DB では、表も権限も消す前に止める（#6998）。"""
+    section = oracle_schema.oracle_schema_migration_sections()[-1]
+    assert section.name == "20261221_6998_retire_graph_trials" and section.destructive
+    sql = section.sql
+    stop, drop, revoke = (
+        sql.index(text)
+        for text in (
+            "RAISE_APPLICATION_ERROR",
+            "'DROP TABLE ' ||",
+            "DELETE FROM rag_role_permissions",
+        )
+    )
+    assert sql.index("CANDIDATE_RECLAIMED") < stop < drop < revoke
+    assert "lease_until > SYSTIMESTAMP" in sql[:stop]
+    assert "USING 'rag.graph.suggest', 'rag.graph.preview'" in sql
+    for table in oracle_schema.RETIRED_GRAPH_TRIAL_TABLES:
+        assert f"'{table}'" in sql and table in section.destructive_note
+    # 利用量の記録は、過去の試行の行も当日の枠に数えるため残す。
+    assert "rag_global_graph_reservations" not in sql.lower()
 
 
 def test_ivf_migration_rebuilds_only_the_derived_index() -> None:

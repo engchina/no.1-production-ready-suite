@@ -5516,3 +5516,37 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261221_6998_retire_graph_trials
+DECLARE
+    v_count NUMBER;
+    v_pending NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name IN ('RAG_KB_GRAPH_TRIAL_EVENTS', 'RAG_KB_GRAPH_TRIALS');
+    IF v_count = 2 THEN
+        EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM rag_kb_graph_trials t
+            WHERE (t.state = 'RUNNING' AND t.lease_until > SYSTIMESTAMP)
+            OR (t.graph_name IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM rag_kb_graph_trial_events e
+                WHERE e.knowledge_base_id = t.knowledge_base_id AND e.build_id = t.build_id
+                AND e.step_code = 'CANDIDATE_RECLAIMED'))~' INTO v_pending;
+        IF v_pending > 0 THEN
+            RAISE_APPLICATION_ERROR(-20001,
+                '実行中または未回収の Graph の試行が ' || v_pending
+                || ' 件あります。更新前の版で回収してから適用してください。');
+        END IF;
+    END IF;
+    FOR retired IN (
+        SELECT table_name FROM user_tables WHERE table_name IN ('RAG_KB_GRAPH_TRIAL_EVENTS', 'RAG_KB_GRAPH_TRIALS')
+        ORDER BY table_name
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
+    END LOOP;
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_ROLE_PERMISSIONS';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE
+            'DELETE FROM rag_role_permissions WHERE permission_code IN (:1, :2)'
+            USING 'rag.graph.suggest', 'rag.graph.preview';
+    END IF;
+END;
+/
