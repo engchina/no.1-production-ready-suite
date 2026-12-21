@@ -13,8 +13,6 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { GraphBuildPanel } from "./GraphBuildPanel";
 import { GraphHistory } from "./GraphHistory";
 import { GraphOverview } from "./GraphOverview";
-import { GraphTransfer } from "./GraphTransfer";
-import { GraphTrials } from "./GraphTrials";
 import { GraphTypes } from "./GraphTypes";
 import { graphPath, saveGraphSettings, validationError, type GraphSettings } from "./kb-graph";
 
@@ -95,10 +93,6 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
           }} />
       ) : <div className="min-w-0 space-y-4">
         <GraphOverview id={id} revision={query.data?.revision ?? data.revision} />
-        {editable && (access.preview || access.suggest) && <GraphTrials key={`trial-${id}-${data.revision}-${data.display_revision}`}
-          id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
-        {editable && access.edit && <GraphTransfer key={JSON.stringify([id, data.revision, data.display_revision])}
-          id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode" label={t("knowledgeBases.graph.mode")} width="md" options={modes}
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />

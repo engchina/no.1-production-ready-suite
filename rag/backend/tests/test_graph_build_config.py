@@ -9,7 +9,6 @@ from app.rag.graph_build_config import (
     GraphBuildConfig,
     GraphDisplayConfig,
     next_config_revision,
-    parse_graph_config,
 )
 
 TYPES = [{"id": "a", "name": "型 A"}, {"id": "b", "name": "型 B"}]
@@ -114,19 +113,3 @@ def test_revisions_are_local_and_obsolete_edits_fail() -> None:
     with pytest.raises(ValueError, match="ナレッジベース"):
         next_config_revision("B", data, current=first, expected_revision=1)
     assert next_config_revision("B", data, current=None, expected_revision=0).revision == 1
-
-
-def test_import_checks_bytes_and_nested_duplicate_fields() -> None:
-    raw = settings().model_dump_json().encode()
-    assert parse_graph_config(raw, max_bytes=len(raw)) == settings()
-    with pytest.raises(ValueError, match="上限"):
-        parse_graph_config(raw, max_bytes=len(raw) - 1)
-    with pytest.raises(ValueError, match="重複"):
-        parse_graph_config(
-            b'{"schema_version":1,"entity_types":[{"id":"a","id":"b","name":"A"}]}',
-            max_bytes=256,
-        )
-    with pytest.raises(ValueError, match="JSON"):
-        parse_graph_config(b"{", max_bytes=1)
-    with pytest.raises(ValueError, match="版"):
-        parse_graph_config(b"{}", max_bytes=2)

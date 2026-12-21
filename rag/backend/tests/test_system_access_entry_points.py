@@ -90,7 +90,7 @@ API_LIFESPAN_TASKS: dict[str, str] = {
     "run_native_maintenance_loop": "原生索引の整理要求を読むworker。system の context に入る",
     "run_graph_retention": "Graph の旧版を回収する。system の context に入る",
     "get_evaluation_job_service": "停止で自分の lease の評価の job を失敗にする（更新だけ）",
-    "run_graph_expiration": "Graph の試行を回収する。system の context に入る",
+    "run_graph_expiration": "期限の切れた Graph の構築を記録する。system の context に入る",
     "get_chat_answer_run_service": "停止で作成中の回答を取り消す（各 run は要求の context のまま）",
 }
 

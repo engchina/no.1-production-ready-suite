@@ -59,8 +59,6 @@ export const CAPABILITY_PERMISSIONS = {
   graphDisplay: "rag.graph.display",
   graphBuild: "rag.graph.build",
   graphPublish: "rag.graph.publish",
-  graphSuggest: "rag.graph.suggest",
-  graphPreview: "rag.graph.preview",
   /** フィードバックの回答を登録済みQ&Aへ反映する。 */
   feedbackManage: "rag.feedback.manage",
   /** RAG のシステムテーブルの初期化・全再作成。 */

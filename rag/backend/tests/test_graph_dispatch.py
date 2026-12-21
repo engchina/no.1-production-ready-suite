@@ -66,6 +66,9 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert gate.execution(jobs) is None
     fetch.assert_not_called()
     settings.graph_allow_unknown_cost = True
+    fetch.return_value = {"revision": None}  # 設定を保存していない KB は構築できない。
+    assert gate.execution(jobs) is None
+    fetch.return_value = {"revision": 1}
     first = gate.execution(jobs)
     assert first and not first.automatic
     assert "dummy_credential" not in str(first.summary())
@@ -75,9 +78,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     fetch.side_effect = None
     mapped = gate.execution(jobs)
     assert mapped and mapped.relation_mapping_max_calls == 1 and mapped.digest != first.digest
-    trial = gate.execution(jobs, trial="suggestions")
-    assert trial and not trial.relation_mapping_max_calls
-    assert trial.summary()["relation_mapping_max_candidates"] == 0
+    assert first.summary()["relation_mapping_max_candidates"] == 0
     assert mapped.summary()["relation_mapping_max_candidates"] == 24
     config.relation_types = ()
     settings.graph_generation_model = "m3"

@@ -33,8 +33,6 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     def read(conn: Any, sql: str, binds: dict[str, Any]) -> Any:
         # KB 管理権限は全 KB を対象にする。個別の範囲は下のテストで確認する。
         assert "access_knowledge_base_id_0" not in sql
-        if binds["kb_id"] == "source":
-            return {"tenant_id_hash": data.get("source_tenant"), "status": "ACTIVE", **data["row"]}
         if binds["kb_id"] != "kb-a":
             return None
         if "FOR UPDATE" in sql:
@@ -168,80 +166,20 @@ async def test_restricted_tenant_and_kb(monkeypatch: pytest.MonkeyPatch) -> None
         reset_audit_request_context(token)
 
 
-def test_preview_only_transfers_configuration_and_can_use_existing_save(
-    api: dict[str, Any],
-) -> None:
-    headers = api["manager"]
-    current = {**UPDATE, "config": {**UPDATE["config"], "extraction_model_ref": "local"}}
-    assert client.put(URL, headers=headers, json=current).status_code == 200
-    exported = client.get(URL + "/export", headers=headers).json()["data"]
-    assert set(exported) == {"config", "display"}
-    assert exported["config"]["extraction_model_ref"] is None
-    exported["config"].update(
-        {
-            "entity_types": [{"id": "a", "name": "型 B"}, {"id": "c", "name": "型 C"}],
-            "entity_mappings": [{"source": "a", "target": "c"}],
-            "relation_types": [{"id": "r", "name": "関係"}],
-            "extraction_model_ref": "other",
-        }
-    )
-    result = client.post(URL + "/preview", headers=headers, json={"settings": exported}).json()[
-        "data"
-    ]
-    assert result["entity_types"] == {"changed": ["型 B"], "added": ["型 C"], "removed": []}
-    assert result["relation_types"]["added"] == ["関係"]
-    assert set(result["changed_fields"]) == {"entity_types", "relation_types", "entity_mappings"}
-    assert result["update"]["config"]["extraction_model_ref"] == "local"
-    assert result["update"]["expected_revision"] == 1
-    assert api["changes"] == ["INSERT"]
-    assert client.put(URL, headers=headers, json=result["update"]).status_code == 200
-    assert client.put(URL, headers=headers, json=result["update"]).status_code == 409
-
-
-def test_copy_checks_both_kbs_and_tenant(api: dict[str, Any]) -> None:
-    headers = api["manager"]
-    request = {"source_knowledge_base_id": "source"}
-    assert client.post(URL + "/preview", headers=headers, json=request).status_code == 200
-    assert client.post(URL + "/preview", headers=api["reader"], json=request).status_code == 403
-    assert client.get(URL + "/export", headers=api["reader"]).status_code == 403
-    api["source_tenant"] = "other"
-    assert client.post(URL + "/preview", headers=headers, json=request).status_code == 404
-    api["status"] = "ARCHIVED"
-    assert client.post(URL + "/preview", headers=headers, json=request).status_code == 409
-    assert not api["changes"]
-
-
-def test_duplicate_keys_size_and_exclusive_input(
-    api: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    headers = api["manager"]
-    url = URL + "/preview"
-    exported = client.get(URL + "/export", headers=headers).json()["data"]
-    for request in (
-        {},
-        {"settings": exported, "source_knowledge_base_id": "source"},
-        {"settings": UPDATE},
-    ):
-        assert client.post(url, headers=headers, json=request).status_code == 422
-    response = client.post(
-        url,
-        headers={**headers, "content-type": "application/json"},
-        content=b'{"source_knowledge_base_id":"a","source_knowledge_base_id":"source"}',
-    )
-    assert response.status_code == 422
-    monkeypatch.setattr(graph_config, "_MAX_TRANSFER_BYTES", 10)
-    assert client.post(url, headers=headers, json={"settings": exported}).status_code == 413
-    assert not api["changes"]
-
-
-def test_preview_rejects_oversize_before_json_parsing(
-    api: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(graph_config, "_MAX_TRANSFER_BYTES", 10)
-    response = client.post(
-        URL + "/preview",
-        headers={**api["manager"], "content-type": "application/json"},
-        content=b"not-json-at-all",
-    )
-    assert response.status_code == 413
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "config/export"),
+        ("POST", "config/preview"),
+        ("GET", "trial-documents"),
+        ("POST", "trial-estimates"),
+        ("POST", "suggestions"),
+        ("POST", "previews"),
+    ],
+)
+def test_retired_operations_do_not_exist(method: str, path: str, api: dict[str, Any]) -> None:
+    """型の提案と試し抽出、設定の取り込みと書き出しは無い（#6998）。"""
+    url = URL.removesuffix("config") + path
+    body: dict[str, Any] = {"json": {}} if method == "POST" else {}
+    assert client.request(method, url, headers=api["manager"], **body).status_code == 404
     assert not api["changes"]

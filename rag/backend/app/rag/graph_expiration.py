@@ -1,4 +1,4 @@
-"""構築者のセッションを引き継がず、Graph 試行の回収を少量ずつ進める。"""
+"""構築者のセッションを引き継がず、期限の切れた Graph 構築を少量ずつ記録する。"""
 
 import asyncio
 import logging
@@ -32,7 +32,7 @@ async def run_graph_expiration(stop: asyncio.Event) -> None:
                     continue
                 targets = await OracleClient()._run_transaction(partial(pending, after=after))
             except Exception as exc:
-                _LOG.warning("Graph 試行の回収対象を取得できません（%s）。", type(exc).__name__)
+                _LOG.warning("期限の切れた Graph 構築を取得できません（%s）。", type(exc).__name__)
                 continue
             if not targets:
                 after = None
@@ -43,4 +43,6 @@ async def run_graph_expiration(stop: asyncio.Event) -> None:
                 try:
                     await asyncio.to_thread(_run, target)
                 except Exception as exc:
-                    _LOG.warning("Graph 試行の回収を保留しました（%s）。", type(exc).__name__)
+                    _LOG.warning(
+                        "期限の切れた Graph 構築の記録を保留しました（%s）。", type(exc).__name__
+                    )

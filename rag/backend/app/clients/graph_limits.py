@@ -1,7 +1,5 @@
 """費用・処理量の予約は受付と同じトランザクションで行う。日次上限は UTC で区切る。"""
 
-from typing import Literal
-
 import oracledb
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS
 
@@ -161,14 +159,11 @@ def available(
         SELECT COUNT(CASE WHEN r.reserved_at>=d.boundary THEN 1 END) AS runs,
         NVL(SUM(CASE WHEN r.reserved_at>=d.boundary THEN r.input_characters ELSE 0 END),0) AS total,
         COUNT(CASE WHEN r.released_at IS NULL AND
-        ((r.operation='build' AND b.state IN ('QUEUED','RUNNING','CANCELLING'))
-        OR (r.operation<>'build' AND t.state='RUNNING' AND t.lease_until>SYSTIMESTAMP))
+        b.state IN ('QUEUED','RUNNING','CANCELLING')
         THEN 1 END) AS active
         FROM rag_global_graph_reservations r CROSS JOIN day_start d
         LEFT JOIN rag_kb_graph_builds b ON r.knowledge_base_id=b.knowledge_base_id
-            AND r.build_id=b.build_id
-        LEFT JOIN rag_kb_graph_trials t ON r.knowledge_base_id=t.knowledge_base_id
-            AND r.build_id=t.build_id AND r.operation=t.operation""",
+            AND r.build_id=b.build_id""",
         {},
     )
     return bool(
@@ -184,7 +179,6 @@ def reserve(
     *,
     knowledge_base_id: str,
     build_id: str,
-    operation: Literal["build", "suggestions", "previews"],
     documents: int,
     characters: int,
 ) -> None:
@@ -196,11 +190,10 @@ def reserve(
         conn,
         """INSERT INTO rag_global_graph_reservations
        (knowledge_base_id,build_id,operation,revision,document_count,input_characters)
-       VALUES (:kb,:job,:operation,:rev,:docs,:chars)""",
+       VALUES (:kb,:job,'build',:rev,:docs,:chars)""",
         {
             "kb": knowledge_base_id,
             "job": build_id,
-            "operation": operation,
             "rev": revision,
             "docs": documents,
             "chars": characters,

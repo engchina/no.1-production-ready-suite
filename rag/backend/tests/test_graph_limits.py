@@ -114,9 +114,7 @@ def test_shared_caps_and_release(monkeypatch: pytest.MonkeyPatch, config: GraphP
     assert not limits.available(conn, config, 1, 26)
     assert not limits.available(conn, config, config.max_documents + 1, 1)
     assert not limits.available(conn, config, 0, 1)
-    limits.reserve(
-        conn, knowledge_base_id="kb", build_id="b", operation="build", documents=1, characters=25
-    )
+    limits.reserve(conn, knowledge_base_id="kb", build_id="b", documents=1, characters=25)
     assert "LOCK TABLE" in update.call_args_list[0].args[1]
     assert "INSERT" in update.call_args_list[1].args[1]
     used["active"] = config.max_concurrent
@@ -125,7 +123,6 @@ def test_shared_caps_and_release(monkeypatch: pytest.MonkeyPatch, config: GraphP
             conn,
             knowledge_base_id="kb2",
             build_id="p",
-            operation="previews",
             documents=1,
             characters=1,
         )

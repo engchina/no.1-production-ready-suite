@@ -135,9 +135,8 @@ def build_candidate(
     config: GraphBuildConfig,
     generation: Mapping[str, Any],
     embedding: Mapping[str, Any],
-    trial: bool = False,
 ) -> Candidate:
-    """正式な構築では KB 全体、試行では確認済みの標本から候補を作る。"""
+    """KB 全体の原文から、公開前の候補を作る。"""
     # 同じ文書に複数の有効な解析結果がある。文書だけをキーにすると原文を落とす。
     keys: list[tuple[str, str]] = []
     for chunk in chunks:
@@ -170,7 +169,6 @@ def build_candidate(
             knowledge_base_id=knowledge_base_id,
             build_id=build_id,
             lease_token=lease_token,
-            trial=trial,
         ) as reservation,
         connection.cursor() as cursor,
     ):

@@ -21,9 +21,7 @@ from app.security.permissions import (
     GRAPH_BUILD,
     GRAPH_DISPLAY,
     GRAPH_EDIT,
-    GRAPH_PREVIEW,
     GRAPH_PUBLISH,
-    GRAPH_SUGGEST,
     KNOWLEDGE_BASES_MANAGE,
     MENU_GRAPH_SEARCH,
     MENU_KNOWLEDGE_BASES,
@@ -73,19 +71,10 @@ def test_each_role_needs_the_menu_and_only_the_selected_kb(
         ("governance/reference-suggestions", GRAPH_EDIT),
         ("governance/publish", GRAPH_PUBLISH),
         ("builds", GRAPH_BUILD),
-        ("suggestions", GRAPH_SUGGEST),
-        ("previews", GRAPH_PREVIEW),
     ]:
         # 本文が空なので許可済みの操作は入力検証で止まる。モデルを呼び出さない。
         response = client.post(BASE + path, headers=headers, json={})
         assert response.status_code == (422 if action == code else 403)
-    op = "previews" if code == GRAPH_SUGGEST else "suggestions"
-    assert (
-        client.post(
-            BASE + "trial-estimates", headers=headers, json={"operation": op, "document_ids": ["d"]}
-        ).status_code
-        == 403
-    )
 
 
 def test_config_and_color_require_different_grants() -> None:
@@ -142,6 +131,4 @@ async def test_worker_fresh_grants_and_scope(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(worker, "current_audit_request_context", Mock(return_value=context))
     assert await worker._authorized(actor, GRAPH_BUILD)
     assert not await worker._authorized(actor, GRAPH_PUBLISH)
-    assert not await worker._authorized(actor, GRAPH_SUGGEST)
-    assert not await worker._authorized(actor, GRAPH_PREVIEW)
     assert not await worker._authorized("other", GRAPH_BUILD)

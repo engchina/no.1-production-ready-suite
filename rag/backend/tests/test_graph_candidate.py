@@ -171,7 +171,6 @@ def test_lease_rechecked_before_model_and_return(db: MagicMock) -> None:
         knowledge_base_id="kb",
         build_id="b",
         lease_token="lease",
-        trial=False,
     )
 
 

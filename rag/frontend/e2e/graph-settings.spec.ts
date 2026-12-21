@@ -25,7 +25,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
     : { revision: 3, display_revision: 1, config, display: { roles: [] } };
   const requests: string[] = [];
   const changes: Record<string, unknown>[] = [];
-  const scenario = { stale: false, countsVisible: true, previews: [] as Record<string, unknown>[] };
+  const scenario = { countsVisible: true };
   await page.route("**/api/knowledge-bases?**", (route) => route.fulfill({ json: apiEnvelope({
     items: [kb, { ...kb, id: "kb-b", name: "ナレッジベース B" }], total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -40,18 +40,6 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
       active_build: null, document_count: 3, ready_count: 3, added_count: 1, removed_count: 0, changed_count: 1,
       change_reasons: options.initial ? [] : ["MEMBERSHIP", "CONTENT", "CONFIG"], publication: "automatic",
     });
-    if (path.endsWith("/config/export")) return ok({ config, display: { roles: [] } });
-    if (path.endsWith("/config/preview")) {
-      scenario.previews.push(req.postDataJSON());
-      return ok({
-        update: { expected_revision: scenario.stale ? 4 : 3, expected_display_revision: 1,
-          config: { ...config, publication: "manual", entity_types: [{ ...config.entity_types[0], name: "部署" },
-            { id: "entity-b", name: "担当者", description: null, examples: [] }] }, display: { roles: [] } },
-        changed_fields: ["publication", "entity_types"],
-        entity_types: { added: ["担当者"], removed: [], changed: ["部署"] },
-        relation_types: { added: [], removed: [], changed: [] },
-      });
-    }
     if (path.endsWith("/config")) {
       if (req.method() === "PUT") {
         const body = req.postDataJSON();
@@ -212,54 +200,24 @@ test("保存の権限が失われた場合は共通の権限エラー画面に�
   await expect(root).toHaveCount(0);
 });
 
-test("公開中の版と変更点を併記し、別の KB の設定は確認して編集にだけ反映する", { tag: "@responsive" }, async ({ page }) => {
-  const { root, changes, scenario } = await setupGraph(page);
+test("公開中の版と変更点を併記し、試し抽出と設定の取り込みの欄を出さない", { tag: "@responsive" }, async ({ page }) => {
+  const { root } = await setupGraph(page);
   await root.locator("summary").first().click();
   await expect(root.getByText("第 2 版を公開中")).toBeVisible();
   await expect(root.getByText(/追加 1 件、除外 0 件、更新 1 件/)).toBeVisible();
   await expect(root.getByText("0 件", { exact: true })).toBeVisible();
-  await root.locator("summary").filter({hasText: "設定の取り込みと書き出し"}).click();
-  await root.locator("#graph-transfer").click();
-  await page.getByRole("option", { name: "コピー元のナレッジベース" }).click();
-  await root.locator("#graph-copy-source").click();
-  await expect(page.getByRole("option", { name: "ナレッジベース A" })).toHaveCount(0);
-  await page.getByRole("option", { name: "ナレッジベース B" }).click();
-  await root.getByRole("button", { name: "変更点を確認" }).click();
-  await expect(root.getByText(/追加 1 件 担当者/)).toBeVisible();
+  // #6998 で削除した。未保存の変更があっても、設定の途中に操作できない欄と警告を出さない。
+  await root.getByRole("textbox", { name: /型の名前/ }).fill("下書き");
+  await expect(root.getByText("未保存の変更があります。")).toBeVisible();
+  await expect(root.getByText(/試し抽出|設定の取り込みと書き出し|破棄してから/)).toHaveCount(0);
   await expectNoPageOverflow(page);
-  expect(scenario.previews).toEqual([{ source_knowledge_base_id: "kb-b" }]);
-  await root.getByRole("button", { name: "編集画面に反映" }).click();
-  expect(changes).toHaveLength(0);
-  await expect(root.getByRole("textbox", { name: /型の名前/ }).first()).toHaveValue("部署");
-  await expect(root.getByText(/編集内容を保存するか破棄/)).toBeVisible();
-  await root.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(root.getByText("Graph の設定を保存しました。")).toBeVisible();
-  expect(changes).toMatchObject([{ expected_revision: 3, expected_display_revision: 1, config: { publication: "manual" } }]);
 });
 
-test("非公開の件数は不明と表示し、JSON の構文エラーと版の競合では設定を変えない", async ({ page }) => {
-  const { root, scenario, changes } = await setupGraph(page);
+test("非公開の件数は不明と表示する", async ({ page }) => {
+  const { root, scenario } = await setupGraph(page);
   scenario.countsVisible = false;
   await root.locator("summary").first().click();
   await expect(root.getByText("不明", { exact: true })).toHaveCount(2);
-  await root.locator("summary").filter({hasText: "設定の取り込みと書き出し"}).click();
-  const download = page.waitForEvent("download");
-  await root.getByRole("button", { name: "保存済みの設定を書き出す" }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toBe("graph-settings.json");
-  const input = root.locator("#graph-settings-file");
-  await input.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{") });
-  const preview = root.getByRole("button", { name: "変更点を確認" });
-  await preview.click();
-  await expect(root.getByText(/JSON の形式とファイル/)).toBeVisible();
-  expect(scenario.previews).toHaveLength(0);
-  scenario.stale = true;
-  await input.setInputFiles(await file.path());
-  await preview.click();
-  await expect(root.getByText(/確認中に設定が更新/)).toBeVisible();
-  await expect(root.getByRole("button", { name: "編集画面に反映" })).toHaveCount(0);
-  expect(scenario.previews).toMatchObject([{ settings: { config: { schema_version: 1 }, display: { roles: [] } } }]);
-  expect(changes).toHaveLength(0);
 });
 
 test("全件の費用に同意した場合のみ構築し、通信失敗の再送では同じキーを使う", { tag: "@responsive" }, async ({ page }) => {
@@ -629,158 +587,6 @@ test("公開前の確認エラーと版競合では自動で再送しない", { 
   }
 });
 
-async function setupTrial(page: Page, role?: string) {
-  const state = await setupGraph(page, { role });
-  const { root } = state;
-  const runs: Record<string, unknown>[] = [];
-  const response = { stale: false, fail: false, duplicates: false };
-  const docs = ["A", "B", "C", "D"].map((document_id) => ({ document_id, title: `合成文書 ${document_id}` }));
-  let plan = {};
-  await page.route("**/api/knowledge-bases/kb-a/graph/*", async (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname;
-    const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
-    if (path.endsWith("/trial-documents")) return ok({ items: docs, total: docs.length, has_next: false });
-    if (path.endsWith("/trial-estimates")) {
-      plan = { ...req.postDataJSON(), chunk_count: 1, characters: 100, config_revision: response.stale ? 4 : 3,
-        extraction_model: "model-a", embedding_model: null, sampled: true, digest: "a".repeat(64) };
-      return ok(plan);
-    }
-    if (path.endsWith("/suggestions") || path.endsWith("/previews")) {
-      runs.push(req.postDataJSON());
-      if (response.fail) return route.fulfill({ status: 503, json: { data: null, error_messages: ["合成"], warning_messages: [] } });
-      if (response.duplicates) return ok({
-        estimate: plan, truncated: true, cleanup_pending: false,
-        entities: ["合成組織Ａ", "合成組織a", "合成組織a", "合成組織a"].map((title, i) => ({
-          id: i + 1, title, type_name: i === 2 ? "役割" : "組織", allowed: i !== 3, refs: [i % 2 + 1],
-        })),
-        relations: [], sources: ["A", "B"].map((document_id, i) => ({ id: i + 1, document_id, text: "合成原文 " + document_id })),
-      });
-      return ok({ estimate: plan, truncated: false, cleanup_pending: false,
-        entities: ["組織", "役割", "役割", "製品"].map((type_name, id) => ({ id, title: `合成項目 ${id}`, type_name, allowed: true, refs: [1] })),
-        relations: [{ id: 1, source: 0, target: 1, type_name: "担当", allowed: true, refs: [1] }],
-        sources: [{ id: 1, document_id: "A", text: "合成原文の例です。" }] });
-    }
-    return route.fallback();
-  });
-  await root.locator("summary").first().click();
-  const trial = root.getByTestId("graph-trials");
-  await trial.locator("summary").first().click();
-  const button = (name: string) => trial.getByRole("button", { name, exact: true });
-  const accept = trial.getByRole("switch");
-  const run = button("試行を開始");
-  return { ...state, runs, response, trial, button, accept, run };
-}
-
-test("試し抽出の同名候補は原文を比較するだけで統合も追加の試行もしない", { tag: "@responsive" }, async ({ page }) => {
-  const { response, runs, trial, button, accept, run, changes } = await setupTrial(page, "preview");
-  response.duplicates = true;
-  for (const name of ["A", "B"]) await button("合成文書 " + name).click();
-  await button("保存済みの設定で試す").click();
-  await accept.click();
-  await run.click();
-  const compare = trial.getByTestId("graph-trial-duplicates");
-  await expect(compare.getByText("統合の候補 1 組")).toBeVisible();
-  await compare.locator("summary").press("Enter");
-  await expect(compare.getByText("組織 ・ 2 件")).toBeVisible();
-  await expect(compare.getByText("合成文書 B ・ 試行内の原文 2")).toBeVisible();
-  for (const name of ["A", "B"]) await expect(compare.getByText("合成原文 " + name)).toBeVisible();
-  await expectNoPageOverflow(page);
-  await compare.locator("summary").press("Space");
-  await button("合成文書 B").click();
-  await expect(compare).toHaveCount(0);
-  expect(runs).toHaveLength(1);
-  expect(changes).toHaveLength(0);
-});
-
-test("試し抽出の権限が外れたら型の提案ができても原文と統合候補を残さない", { tag: "@responsive" }, async ({ page }) => {
-  const { root, response, trial, button, accept, run, runs } = await setupTrial(page, "preview");
-  response.duplicates = true;
-  for (const name of ["A", "B"]) await button("合成文書 " + name).click();
-  await button("保存済みの設定で試す").click();
-  await accept.click();
-  await run.click();
-  await trial.getByTestId("graph-trial-duplicates").locator("summary").click();
-  await expect(trial.getByText("合成原文 B").first()).toBeVisible();
-
-  await mockAuthUser(page, dbUser({
-    permissions: ["menu.knowledge_bases", "rag.graph.suggest"], allowed_knowledge_base_ids: ["kb-a"],
-  }));
-  await page.evaluate(() => {
-    const channel = new BroadcastChannel("production-ready-auth");
-    channel.postMessage({ type: "login" });
-    channel.close();
-  });
-  await expect(trial.getByTestId("graph-trial-results")).toHaveCount(0);
-  // 認証を読み直すと KB のキャッシュも消え、折りたたみが初期状態に戻る。
-  await root.locator("summary").first().click();
-  await trial.locator("summary").first().click();
-  await expect(button("型の候補を探す")).toBeVisible();
-  await expect(button("保存済みの設定で試す")).toHaveCount(0);
-  await expect(trial.getByTestId("graph-trial-results")).toHaveCount(0);
-  await expect(trial.getByTestId("graph-trial-duplicates")).toHaveCount(0);
-  await expect(trial.getByText("合成原文 B")).toHaveCount(0);
-  expect(runs).toHaveLength(1);
-});
-
-test("Graph の型を費用の確認後だけ提案し、選んだ型だけを保存する", { tag: "@responsive" }, async ({ page }) => {
-  const { root, changes, trial, runs, button, accept, run } = await setupTrial(page);
-  const suggest = button("型の候補を探す");
-  await expect(suggest).toBeDisabled();
-  for (const name of ["A", "B", "C"]) await button(`合成文書 ${name}`).click();
-  await expect(button("合成文書 D")).toBeDisabled();
-  await suggest.click();
-  await expect(run).toBeDisabled();
-  await accept.click();
-  await button("キャンセル").click();
-  await expect(run).toHaveCount(0);
-  expect(runs).toHaveLength(0);
-  await suggest.click();
-  await expect(run).toBeDisabled();
-  await accept.click();
-  await run.click();
-  const apply = button("選んだ型を設定に反映");
-  await expect(apply).toBeDisabled();
-  expect(runs).toEqual([{ document_ids: ["A", "B", "C"], digest: "a".repeat(64), request_key: expect.any(String), accept_unknown_cost: true }]);
-  await expect(button("組織")).toHaveCount(0);
-  await expect(button("役割")).toHaveCount(1);
-  await button("役割").click();
-  await button("担当").click();
-  await trial.getByTestId("graph-trial-results").locator("summary").first().click();
-  await expect(trial.getByText("合成原文の例です。").first()).toBeVisible();
-  await expectNoPageOverflow(page);
-  await apply.click();
-  expect(changes).toHaveLength(0);
-  await root.getByRole("button", { name: "保存", exact: true }).click();
-  await expect.poll(() => changes.length).toBe(1);
-  expect(changes[0]).toMatchObject({ config: {
-    entity_types: [{ name: "組織" }, { name: "役割" }], relation_types: [{ name: "担当", directed: true }],
-  } });
-});
-
-test("Graph の試行で版と対象の変更時には再確認し、通信エラーでは再送しない", { tag: "@responsive" }, async ({ page }) => {
-  const { response, runs, trial, button, accept, run } = await setupTrial(page);
-  const preview = button("保存済みの設定で試す");
-  await button("合成文書 A").click();
-  response.stale = true;
-  await preview.click();
-  await expect(trial.getByText(/設定が変わりました/)).toBeVisible();
-  await expect(run).toHaveCount(0);
-  response.stale = false;
-  await preview.click();
-  await accept.click();
-  await button("合成文書 B").click();
-  await expect(run).toHaveCount(0);
-  await preview.click();
-  await expect(run).toBeDisabled();
-  response.fail = true;
-  await accept.click();
-  await run.click();
-  await expect(trial.getByText(/試行結果を取得できません/)).toBeVisible();
-  await expect(run).toHaveCount(0);
-  expect(runs).toHaveLength(1);
-});
-
 async function setupQuality(page: Page) {
   await setupGraph(page);
   const scenario = { corrected: false, denied: false, changed: false, unpublished: false, calls: 0 };
@@ -971,7 +777,7 @@ test("個別の Graph 権限があっても KB の対象外なら Graph を取�
   expect(requests).toEqual([]);
 });
 
-for (const role of ["manager", "edit", "display", "build", "publish", "suggest", "preview"]) {
+for (const role of ["manager", "edit", "display", "build", "publish"]) {
   test("Graph 担当ごとの操作と読み出しを分ける " + role, async ({ page }) => {
     const paths: string[] = [];
     page.on("request", (req) => {
@@ -984,8 +790,6 @@ for (const role of ["manager", "edit", "display", "build", "publish", "suggest",
     await expect(root.getByRole("tab", { name: "全件構築" })).toHaveCount(Number(can("build")));
     await expect(root.getByRole("tab", { name: "構築履歴" })).toHaveCount(Number(can("build", "publish")));
     await expect(page.getByTestId("graph-quality")).toHaveCount(Number(can("edit", "publish")));
-    await expect(root.getByTestId("graph-trials")).toHaveCount(Number(can("suggest", "preview")));
-    await expect(root.getByText("設定の取り込みと書き出し")).toHaveCount(Number(can("edit")));
     await expect(root.locator("#graph-mode")).toBeEnabled({ enabled: can("edit") });
     await expect(root.locator("#graph-publication")).toBeEnabled({ enabled: role === "manager" });
     await expect(root.locator("#graph-role-entity-a")).toBeEnabled({ enabled: can("display") });
@@ -1000,22 +804,6 @@ for (const role of ["manager", "edit", "display", "build", "publish", "suggest",
     }
     await page.getByTestId("kb-published-graph").locator("summary").click();
     await expect(page.getByRole("button", { name: "訂正した項目" })).toHaveCount(Number(can("edit", "publish")));
-  });
-}
-
-for (const role of ["suggest", "preview"]) {
-  test("Graph の試験のみの担当者は許可した操作だけを実行する " + role, async ({ page }) => {
-    const { button, trial, run, accept, runs } = await setupTrial(page, role);
-    const suggest = role === "suggest";
-    await expect(button(suggest ? "保存済みの設定で試す" : "型の候補を探す")).toHaveCount(0);
-    await button("合成文書 A").click();
-    await button(suggest ? "型の候補を探す" : "保存済みの設定で試す").click();
-    await accept.click();
-    await run.click();
-    await expect(trial.getByTestId("graph-trial-results")).toBeVisible();
-    await expect(trial.getByTestId("graph-trial-duplicates")).toHaveCount(suggest ? 0 : 1);
-    await expect(button("選んだ型を設定に反映")).toHaveCount(0);
-    expect(runs).toHaveLength(1);
   });
 }
 

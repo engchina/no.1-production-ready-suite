@@ -95,8 +95,8 @@ count_of() {
 }
 # 長い待ち時間: RAG 1260 秒（回答の上限 1200 秒・画面 1230 秒より長く。#5280）・NL2SQL 2460 秒（LLM 600 秒 × 4 回 + 60）・
 # Agent の tools/invoke 1560 秒（外部 MCP の上限 1500 秒 + 60）。ほかの API は 600 秒（SSE は heartbeat）。
-assert_contains "${site_all_https}" "knowledge-bases/[^/]+/graph/suggestions|" "Graph の提案の待ち時間"
-assert_contains "${site_all_https}" "knowledge-bases/[^/]+/graph/previews|" "Graph の試行の待ち時間"
+assert_not_contains "${site_all_https}" "graph/suggestions" "RAG の消した API（Graph の型の提案。#6998）の経路を残さない"
+assert_not_contains "${site_all_https}" "graph/previews" "RAG の消した API（Graph の試し抽出。#6998）の経路を残さない"
 assert_contains "${site_all_https}" "search-answer-profiles/[^/]+/support-guides/[^/]+/try|" "RAG の業務ガイドを試すは長い timeout"
 assert_contains "${site_all_https}" "graph/answer|" "Graph の選択原文からの回答も長い timeout（#6565）"
 assert_not_contains "${site_all_https}" "search/answers/" "RAG の消した API（資料を選び直す回答し直し。#6053）の経路を残さない"
