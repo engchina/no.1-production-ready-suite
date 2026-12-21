@@ -40,7 +40,7 @@ def _permissions(cursor: Any, role_id: str) -> set[str]:
 
 
 @pytest.fixture
-def legacy_trial_schema(oracle_db: None) -> Iterator[tuple[Any, Any, str, str]]:
+def legacy_trial_schema(oracle_schema_locked: None) -> Iterator[tuple[Any, Any, str, str]]:
     """旧版の試行の表・権限の付与を作り、後で必ず片付ける。"""
     kb_id = f"pytest-kb-{uuid4().hex}"
     role_id = str(uuid4())
