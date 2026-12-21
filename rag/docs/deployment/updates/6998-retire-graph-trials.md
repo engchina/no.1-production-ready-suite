@@ -10,8 +10,15 @@
 
 試行が抽出用のオブジェクトを作っている場合、その名前は試行の表にしか無い。旧版の保守処理が回収を終えてから更新する。
 
-1. 新しい試行を止める。モデル設定で Graph の「金額を事前に確定できない場合も実行を許可する」を外し、`GET /api/settings/graph-policy` の `can_start` が `false` になったことを確認する。この間は全件構築も始められない。更新の後に元の設定へ戻す（KB 管理者は試行の権限を引き継ぐので、2 つの権限を外すだけでは止まらない）。
-2. アプリケーション用の DB ユーザーで次を実行し、0 を確認する。0 でなければ、旧版の API を動かしたまま 5 分以上待って確認し直す。何度待っても減らないときは、下の「回収できない試行が残るとき」に従う。
+1. 実行中の全件構築が無いことを確認する（0 件）。次の手順で設定を変えると、実行中の構築は受付時の条件と合わなくなって失敗し、抽出の費用が無駄になる。終わるまで待つ。
+
+```sql
+SELECT COUNT(*) AS active_builds FROM rag_kb_graph_builds
+WHERE state IN ('QUEUED', 'RUNNING', 'CANCELLING');
+```
+
+2. 新しい試行を止める。モデル設定で Graph の「金額を事前に確定できない場合も実行を許可する」を外し、`GET /api/settings/graph-policy` の `can_start` が `false` になったことを確認する。この間は全件構築も始められない。更新の後に元の設定へ戻す（KB 管理者は試行の権限を引き継ぐので、2 つの権限を外すだけでは止まらない）。
+3. アプリケーション用の DB ユーザーで次を実行し、0 を確認する。0 でなければ、旧版の API を動かしたまま 5 分以上待って確認し直す。何度待っても減らないときは、下の「回収できない試行が残るとき」に従う。
 
 ```sql
 SELECT COUNT(*) AS pending_trials FROM rag_kb_graph_trials t
@@ -22,13 +29,13 @@ WHERE (t.state = 'RUNNING' AND t.lease_until > SYSTIMESTAMP)
           AND e.step_code = 'CANDIDATE_RECLAIMED'));
 ```
 
-3. 記録が必要なら 2 つの表を export する。削除後は復元できない。
+4. 記録が必要なら 2 つの表を export する。削除後は復元できない。
 
 ### 回収できない試行が残るとき
 
 旧版の保守処理は、所有関係か DB 側の処理の終了を確かめられないオブジェクトを自動で回収しない（作成の途中で失敗した場合など）。次の順に確かめ、1 件ずつ処理する。**確かめられない項目があれば削除せずに止め、旧版のまま使う。**
 
-1. 残った行を調べる。`graph_name` が `RAG_G_` と 16 進 20 文字で、`CANDIDATE_RESERVED` の記録があることを確認する。
+1. 残った行を調べる。`graph_name` が `RAG_G_` と 16 進 20 文字で、`CANDIDATE_RESERVED` の記録があることを確認する。この SQL は終わった試行だけを返す。`RUNNING` の試行は手で処理せず、終わるか、期限切れとして記録されるまで待つ。
 
 ```sql
 SELECT t.knowledge_base_id, t.build_id, t.state, t.graph_name,
@@ -36,7 +43,8 @@ SELECT t.knowledge_base_id, t.build_id, t.state, t.graph_name,
         FROM rag_kb_graph_trial_events e
         WHERE e.knowledge_base_id = t.knowledge_base_id AND e.build_id = t.build_id) AS steps
 FROM rag_kb_graph_trials t
-WHERE t.graph_name IS NOT NULL AND NOT EXISTS (
+WHERE t.state IN ('DONE', 'FAILED') AND t.lease_token IS NULL
+  AND t.graph_name IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM rag_kb_graph_trial_events e
   WHERE e.knowledge_base_id = t.knowledge_base_id AND e.build_id = t.build_id
     AND e.step_code = 'CANDIDATE_RECLAIMED');
@@ -96,4 +104,11 @@ WHERE permission_code IN ('rag.graph.suggest', 'rag.graph.preview');
 
 ## 戻し方
 
-migration の適用前なら、旧版のアプリケーションに戻すだけでよい。適用後に旧版へ戻すと、システムテーブルの不足と判定され、RAG と Agent の画面が止まる。旧版の「作成・更新」を実行すると、空の試行の表と索引が作り直される。必要な権限は付け直す。消した試行の記録と権限の付与は戻らない。
+migration の適用前なら、旧版のアプリケーションに戻すだけでよい。適用後に旧版へ戻すと、システムテーブルの不足と判定され、RAG と Agent の画面が止まる。旧版の「作成・更新」を実行すると、空の試行の表と索引が作り直される。必要な権限は付け直す。続けて、適用の記録からこの migration の行を消す。残したまま新しい版へ更新し直すと、未回収の試行の確認も承認も無しに表が消える。
+
+```sql
+DELETE FROM rag_schema_migrations WHERE migration_name = '20261221_6998_retire_graph_trials';
+COMMIT;
+```
+
+消した試行の記録と権限の付与は戻らない。
