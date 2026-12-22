@@ -1,4 +1,4 @@
-"""費用・処理量の予約は受付と同じトランザクションで行う。日次上限は UTC で区切る。"""
+"""処理量の予約は受付と同じトランザクションで行う。日次上限は UTC で区切る。"""
 
 import oracledb
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS
@@ -40,8 +40,6 @@ def policy(conn: OracleConnectionProtocol, settings: Settings) -> tuple[int, Gra
     return 0, GraphPolicy(
         generation_model=settings.graph_generation_model,
         generation_region=settings.graph_generation_region,
-        allow_unknown_cost=settings.graph_allow_unknown_cost,
-        hard_cost_limit_usd=None,
         max_concurrent=1,
         max_daily_runs=100,
         max_documents=1000,
@@ -105,10 +103,6 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         reasons.append("DATABASE_UNAVAILABLE")
     if not config.generation_model or not embed:
         reasons.append("MISSING_MODEL")
-    if config.hard_cost_limit_usd is not None:
-        reasons.append("HARD_COST_LIMIT")
-    elif not config.allow_unknown_cost:
-        reasons.append("UNKNOWN_COST")
     return PolicyStatus(
         revision=revision,
         policy=config,
@@ -144,11 +138,7 @@ def inputs(jobs: GraphJobs) -> tuple[int, int]:
 def available(
     conn: OracleConnectionProtocol, config: GraphPolicy, documents: int, characters: int
 ) -> bool:
-    if not (
-        config.permits_unknown
-        and 0 < documents <= config.max_documents
-        and 0 < characters <= config.max_characters
-    ):
+    if not (0 < documents <= config.max_documents and 0 < characters <= config.max_characters):
         return False
     # 構築の枠はモデル利用が終わった時点で解放する。公開待ちは枠を使わない。
     row = _fetch_one(

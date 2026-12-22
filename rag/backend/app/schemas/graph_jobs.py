@@ -22,7 +22,6 @@ class GraphBuildUsage(BaseModel):
 
     document_count: int | None = None
     input_characters: int | None = None
-    accepted_unknown_cost: bool | None = None
     extraction_model: str | None = None
     embedding_model: str | None = None
 
@@ -38,8 +37,6 @@ class GraphBuild(BaseModel):
     started_at: UtcDatetime | None
     finished_at: UtcDatetime | None
     error_code: str | None
-    actual_amount: float | None
-    currency: str | None
     usage: GraphBuildUsage | None = None
     relation_mapping_calls: Literal[0, 1] | None = None
     relation_mapping_status: Literal[
@@ -56,8 +53,6 @@ class FullBuild(BaseModel):
 
 class BuildConfirmation(FullBuild):
     policy_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    accept_relation_mapping: bool = Field(default=False, strict=True)
-    accept_unknown_cost: bool = Field(default=False, strict=True)
     request_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     config_revision: int = Field(strict=True, gt=0, lt=10**18)
@@ -77,7 +72,6 @@ class GraphEstimate(BaseModel):
     extraction_model: str | None = None
     embedding_model: str | None = None
     input_characters: int | None = None
-    estimated_amount: None = None
     blocking_reason: Blocked | None
 
     can_start: bool

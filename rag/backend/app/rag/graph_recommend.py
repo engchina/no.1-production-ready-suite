@@ -1,8 +1,7 @@
-"""選んだ原文と送信先を確認後、公開中の候補の番号だけをモデルから受け取る。"""
+"""選んだ原文から、公開中の候補の番号だけをモデルから受け取る。"""
 
 import asyncio
 import hashlib
-import hmac
 import json
 import logging
 import secrets
@@ -30,13 +29,6 @@ from app.rag.graph_citation_scope import _filters, _heading
 from app.rag.graph_search import find_source
 from app.rag.input_guardrail import check_question_text
 from app.rag.request_context import current_audit_request_context
-from app.rag.signed_url import (
-    SignedTokenError,
-    SignedUrlUnavailableError,
-    issue_signed_token,
-    signing_key,
-    verify_signed_token,
-)
 from app.schemas.graph_search import GraphSearchResult
 
 _Key = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[^,]+$")]
@@ -48,7 +40,7 @@ _PROMPT = (
     .joinpath("graph_recommend.txt")
     .read_text(encoding="utf-8")
 )
-_CHANGED = "確認内容が変わったか期限が切れました。原文を選び直してください。"
+_CHANGED = "対象か設定が変わりました。原文を選び直してください。"
 _DISABLED = "原文による候補の推薦は現在利用できません。"
 
 
@@ -60,11 +52,6 @@ class Selection(BaseModel):
     source_ids: list[_Source] = Field(min_length=1, max_length=20)
 
 
-class Confirmation(Selection):
-    token: str = Field(min_length=1, max_length=2048, pattern=r"^[a-zA-Z0-9._-]+$")
-    confirm_cost: bool
-
-
 class Candidate(BaseModel):
     source_id: str
     kb_id: str
@@ -74,24 +61,8 @@ class Candidate(BaseModel):
     relations: list[tuple[str, str]]
 
 
-class Preview(BaseModel):
-    token: str
-    model: str
-    region: str
-    question: str
-    candidates: list[Candidate]
-
-
 class Recommendation(BaseModel):
     source_ids: list[str]
-
-
-def _key() -> bytes:
-    return signing_key(
-        get_settings().app_service_token_secret,
-        info=b"rag.graph.recommend",
-        unavailable_message=_DISABLED,
-    )
 
 
 def enabled(conn: OracleConnectionProtocol) -> bool:
@@ -103,10 +74,9 @@ def enabled(conn: OracleConnectionProtocol) -> bool:
     ):
         return False
     try:
-        _key()
         _, policy = graph_limits.policy(conn, settings)
-        return bool(policy.generation_model and policy.permits_unknown)
-    except (SignedUrlUnavailableError, ValueError):
+        return bool(policy.generation_model)
+    except ValueError:
         return False
 
 
@@ -191,7 +161,7 @@ class _Plan:
 def _model_order(
     candidates: list[Candidate], groups: list[list[int]]
 ) -> tuple[list[int], list[list[int]]]:
-    """選択順によらない文書別の連番と、確認画面の番号との対応を作る。"""
+    """選択順によらない文書別の連番と、選んだ順の番号との対応を作る。"""
 
     def key(number: int) -> tuple[int, str, str, str]:
         item = candidates[number - 1]
@@ -220,7 +190,6 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         and settings.graph_recommend_hourly_calls
         and credential
         and policy.generation_model
-        and policy.permits_unknown
     ):
         raise HTTPException(403, _DISABLED)
     try:
@@ -258,7 +227,7 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         ],
         sort_keys=True,
     )
-    scope = hmac.digest(_key(), bound.encode(), "sha256").hex()
+    scope = hashlib.sha256(bound.encode()).hexdigest()
     return _Plan(
         policy.generation_model,
         policy.generation_region,
@@ -270,26 +239,6 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         scope,
         input_numbers,
         low_effort,
-    )
-
-
-async def preview(request: Selection) -> Preview:
-    try:
-        plan = await OracleClient()._run_transaction(lambda conn: _plan(conn, request))
-        token, _ = issue_signed_token(
-            _key(),
-            version="gr1",
-            ttl_seconds=300,
-            claims={"scope": plan.scope, "nonce": secrets.token_hex(16)},
-        )
-    except SignedUrlUnavailableError as exc:
-        raise HTTPException(503, _DISABLED) from exc
-    return Preview(
-        token=token,
-        model=plan.model,
-        region=plan.region,
-        question=request.question,
-        candidates=plan.candidates,
     )
 
 
@@ -341,32 +290,17 @@ def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
     return _choices(proposal, plan.groups)
 
 
-async def recommend(request: Confirmation) -> Recommendation:
+async def recommend(request: Selection) -> Recommendation:
     # ブラウザー側の 180 秒以内に検査・予約・生成・再照合を終える。
     try:
         async with asyncio.timeout(165):
             return await _recommend(request, monotonic() + 165)
     except TimeoutError as exc:
-        raise HTTPException(
-            504, "推薦が時間内に完了しませんでした。料金が発生した可能性があります。"
-        ) from exc
+        raise HTTPException(504, "推薦が時間内に完了しませんでした。") from exc
 
 
-async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
-    if not request.confirm_cost:
-        raise HTTPException(422, "送信内容と料金を確認してください。")
-
-    def verify() -> str:
-        try:
-            return str(verify_signed_token(_key(), request.token, version="gr1")["scope"])
-        except (SignedTokenError, SignedUrlUnavailableError, KeyError) as exc:
-            raise HTTPException(409, _CHANGED) from exc
-
-    scope = verify()
-    # 質問を安全チェックに渡す前にも、本人・質問・送信範囲が確認時と同じことを確かめる。
-    previewed = await OracleClient()._run_transaction(lambda conn: _plan(conn, request))
-    if previewed.scope != scope:
-        raise HTTPException(409, _CHANGED)
+async def _recommend(request: Selection, deadline: float) -> Recommendation:
+    selected = await OracleClient()._run_transaction(lambda conn: _plan(conn, request))
     checked = await check_question_text(request.question, get_settings())
     if checked.backend_degraded:
         raise HTTPException(503, "質問の安全チェックを完了できませんでした。")
@@ -386,34 +320,34 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
 
             def current() -> _Plan:
                 plan = _plan(conn, request)
-                if cancelled.is_set() or monotonic() >= deadline or plan.scope != scope:
+                if cancelled.is_set() or monotonic() >= deadline or plan.scope != selected.scope:
                     raise HTTPException(409, _CHANGED)
                 return plan
 
-            plan = previewed
+            plan = selected
 
             def validate() -> bool:
                 current()
-                return verify() == scope
+                return True
 
             stage = "reservation"
             if not reserve_recommend_call(
                 conn,
                 plan.limit,
                 deadline,
-                token_hash=hashlib.sha256(request.token.encode()).hexdigest(),
+                token_hash=secrets.token_hex(32),
                 validate=validate,
             ):
-                raise HTTPException(409, "確認済みの要求が使用済みか、利用上限に達しました。")
-            if cancelled.is_set() or monotonic() >= deadline or verify() != scope:
+                raise HTTPException(429, "利用上限に達しました。時間をおいて試してください。")
+            if cancelled.is_set() or monotonic() >= deadline:
                 raise HTTPException(409, _CHANGED)
             with db_call_timeout(max(0.001, deadline - monotonic())), applied_call_timeout(conn):
                 stage = "generation"
                 choices = _generate(conn, plan)
             stage = "revalidation"
             current()
-            selected = sorted(plan.input_numbers[i - 1] for i in choices)
-            return Recommendation(source_ids=[request.source_ids[i - 1] for i in selected])
+            numbers = sorted(plan.input_numbers[i - 1] for i in choices)
+            return Recommendation(source_ids=[request.source_ids[i - 1] for i in numbers])
 
     try:
         return await asyncio.to_thread(once)
@@ -432,8 +366,6 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
                 else oracle_error_codes(exc),
             },
         )
-        raise HTTPException(
-            503, "推薦を取得できませんでした。料金が発生した可能性があります。"
-        ) from exc
+        raise HTTPException(503, "推薦を取得できませんでした。") from exc
     finally:
         cancelled.set()

@@ -1,4 +1,4 @@
-"""原文の推薦は、本人が確認した送信内容と費用枠を一度だけ使用する。"""
+"""原文の推薦は、本人が選んだ原文だけを送り、利用枠を一度だけ使用する。"""
 
 import json
 from collections.abc import Callable
@@ -22,7 +22,6 @@ from tests.test_graph_citation_scope import node
 from tests.test_reference_expansion_plan import chunk
 
 URL = "/graph/citations/recommend"
-PREVIEW = URL + "/preview"
 
 
 @pytest.fixture
@@ -45,10 +44,9 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
         graph_recommend_hourly_calls=2,
         graph_recommend_low_effort_model="",
         graph_credential_name="test_cred",
-        app_service_token_secret="k" * 64,
         db_read_timeout_seconds=30,
     )
-    policy = Mock(generation_model="test", generation_region="us-chicago-1", permits_unknown=True)
+    policy = Mock(generation_model="test", generation_region="us-chicago-1")
     policy.model_dump.side_effect = lambda: dict(model=policy.generation_model)
     state = Mock(
         settings=settings,
@@ -91,18 +89,6 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return state
 
 
-def confirmed(case: Mock) -> dict[str, Any]:
-    response = case.client.post(PREVIEW, json=case.data)
-    assert response.status_code == 200, response.text
-    preview = response.json()["data"]
-    assert [row["text"] for row in preview["candidates"]] == ["本文 0", "本文 1"]
-    assert "test_cred" not in response.text
-    case.guard.assert_not_called()
-    case.generate.assert_not_called()
-    case.reserve.assert_not_called()
-    return dict(**case.data, confirm_cost=True, token=preview["token"])
-
-
 @pytest.mark.parametrize("reverse", [False, True])
 def test_same_location_keeps_document_and_number(case: Mock, reverse: bool) -> None:
     headings = ["文書甲 第四節", "文書乙 第四節"]
@@ -113,10 +99,7 @@ def test_same_location_keeps_document_and_number(case: Mock, reverse: bool) -> N
     question = "第四節の内容は何ですか。"
     case.data["question"] = question
     case.guard.return_value.sanitized_text = question
-    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
-    case.generate.assert_not_called()
-    body = dict(**case.data, confirm_cost=True, token=preview["token"])
-    result = case.client.post(URL, json=body).json()["data"]
+    result = case.client.post(URL, json=case.data).json()["data"]
     assert result["source_ids"] == case.data["source_ids"]
     prompt = case.generate.call_args.args[2]["prompt"]
     payload = json.loads(prompt.removeprefix(rec._PROMPT))
@@ -132,9 +115,7 @@ def test_same_heading_in_two_documents_of_one_kb(case: Mock) -> None:
     case.data["source_ids"] = [case.ids[1], case.ids[3]]
     case.data["kb_ids"] = ["B"]
     case.generate.return_value = {"proposal": '{"choices":[[],[2]]}'}
-    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
-    body = dict(**case.data, confirm_cost=True, token=preview["token"])
-    result = case.client.post(URL, json=body).json()["data"]
+    result = case.client.post(URL, json=case.data).json()["data"]
     assert result["source_ids"] == [case.ids[3]]
     prompt = case.generate.call_args.args[2]["prompt"]
     assert "other-doc" not in prompt
@@ -154,10 +135,7 @@ def test_separated_sources_in_same_document_share_group(
     model_order = [0, 2, 1]
     choices = [[n for n in group if model_order[n - 1] in selected] for group in groups]
     case.generate.return_value = {"proposal": json.dumps({"choices": choices})}
-    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
-    body = dict(**case.data, confirm_cost=True, token=preview["token"])
-    assert [c["source_id"] for c in preview["candidates"]] == case.data["source_ids"]
-    response = case.client.post(URL, json=body)
+    response = case.client.post(URL, json=case.data)
     assert response.status_code == 200
     assert response.json()["data"]["source_ids"] == [case.ids[i] for i in order if i in selected]
     case.generate.assert_called_once()
@@ -169,12 +147,11 @@ def test_separated_sources_in_same_document_share_group(
 
 @pytest.mark.parametrize("choices", [[2, 1], [1], []])
 def test_only_selected_sources(case: Mock, choices: list[int]) -> None:
-    for url in (URL, PREVIEW):
-        assert ("POST", url) in ROUTE_PERMISSIONS
+    assert ("POST", URL) in ROUTE_PERMISSIONS
     case.generate.return_value = {
         "proposal": json.dumps({"choices": [[n] if n in choices else [] for n in (1, 2)]})
     }
-    response = case.client.post(URL, json=confirmed(case))
+    response = case.client.post(URL, json=case.data)
     assert response.status_code == 200, response.text
     assert response.json()["data"] == {
         "source_ids": [case.data["source_ids"][i - 1] for i in sorted(choices)]
@@ -187,52 +164,37 @@ def test_only_selected_sources(case: Mock, choices: list[int]) -> None:
     case.reserve.assert_called_once()
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        "cost",
-        "token",
-        "user",
-        "tenant",
-        "scope",
-        "partial",
-        "model",
-        "question",
-        "order",
-        "source",
-        "policy",
-        "disabled",
-        "guard",
-        "budget",
-        "chat",
-        "graph",
-    ],
-)
+@pytest.mark.parametrize("change", ["user", "tenant", "scope", "partial", "model", "source"])
 def test_no_generation_after_change(case: Mock, change: str) -> None:
-    body = confirmed(case)
-    match change:
-        case "cost":
-            body["confirm_cost"] = False
-        case "token":
-            body["token"] += "x"
-        case "user":
-            case.context.user_uuid = "v"
-        case "tenant":
-            case.context.tenant_id_hash = "b"
-        case "scope":
-            case.scope.return_value = {"A": "甲"}
-        case "partial":
-            case.load.return_value = replace(case.load.return_value, partial=True)
-        case "model":
-            case.policy.generation_model = "other"
-        case "question":
-            body["question"] = "別の質問"
-        case "order":
-            body["source_ids"] = body["source_ids"][::-1]
-        case "source":
-            case.rows[0].text = "変更"
-        case "policy":
-            case.policy.permits_unknown = False
+    """質問の安全チェックの間に対象か設定が変わったら、枠を使わず送信もしない。"""
+    checked = case.guard.return_value
+
+    async def changed(*args: Any) -> Any:
+        match change:
+            case "user":
+                case.context.user_uuid = "v"
+            case "tenant":
+                case.context.tenant_id_hash = "b"
+            case "scope":
+                case.scope.return_value = {"A": "甲"}
+            case "partial":
+                case.load.return_value = replace(case.load.return_value, partial=True)
+            case "model":
+                case.policy.generation_model = "other"
+            case "source":
+                case.rows[0].text = "変更"
+        return checked
+
+    case.guard.side_effect = changed
+    assert case.client.post(URL, json=case.data).status_code == 409
+    case.generate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "reason", ["disabled", "guard", "budget", "chat", "graph", "confirm_cost", "token"]
+)
+def test_no_generation_when_rejected(case: Mock, reason: str) -> None:
+    match reason:
         case "disabled":
             case.settings.graph_recommend_hourly_calls = 0
         case "guard":
@@ -241,12 +203,13 @@ def test_no_generation_after_change(case: Mock, change: str) -> None:
             case.reserve.side_effect = None
             case.reserve.return_value = False
         case "chat" | "graph":
-            allowed = MENU_CHAT if change == "graph" else MENU_GRAPH_SEARCH
+            allowed = MENU_CHAT if reason == "graph" else MENU_GRAPH_SEARCH
             case.user.has_permission.side_effect = lambda permission: permission == allowed
-    assert case.client.post(URL, json=body).status_code in (403, 404, 409, 422)
+        case "confirm_cost" | "token":
+            case.data[reason] = True
+    assert case.client.post(URL, json=case.data).status_code in (403, 404, 422, 429)
     case.generate.assert_not_called()
-    if change != "budget":
-        case.reserve.assert_not_called()
+    assert case.reserve.call_count == int(reason == "budget")
 
 
 def test_change_during_generation(case: Mock) -> None:
@@ -255,7 +218,7 @@ def test_change_during_generation(case: Mock) -> None:
         return {"proposal": '{"choices":[[1],[]]}'}
 
     case.generate.side_effect = revoke
-    response = case.client.post(URL, json=confirmed(case))
+    response = case.client.post(URL, json=case.data)
     assert response.status_code == 409
     assert case.data["source_ids"][0] not in response.text
 
@@ -286,26 +249,26 @@ def test_invalid_output(raw: str) -> None:
 
 def test_malformed_model_result_is_not_an_empty_answer(case: Mock) -> None:
     case.generate.return_value = {"proposal": '{"choices":[[4],[]]}'}
-    assert case.client.post(URL, json=confirmed(case)).status_code == 503
+    assert case.client.post(URL, json=case.data).status_code == 503
     case.generate.assert_called_once()
 
 
 def test_too_large_or_untrusted_input(case: Mock) -> None:
-    assert case.client.post(PREVIEW, json={**case.data, "text": "別の文"}).status_code == 422
+    assert case.client.post(URL, json={**case.data, "text": "別の文"}).status_code == 422
     assert (
         case.client.post(
-            PREVIEW, json={**case.data, "source_ids": case.data["source_ids"] * 2}
+            URL, json={**case.data, "source_ids": case.data["source_ids"] * 2}
         ).status_code
         == 422
     )
     case.rows[0].metadata["xml_tree_citation_label"] = "節" * 10001
-    assert case.client.post(PREVIEW, json=case.data).status_code == 422
+    assert case.client.post(URL, json=case.data).status_code == 422
     case.generate.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "missing",
-    ["none", "scope", "quota", "graph", "chat", "disabled", "key", "credential", "model", "cost"],
+    ["none", "scope", "quota", "graph", "chat", "disabled", "credential", "model"],
 )
 def test_scope_offers_only_available_recommendation(
     case: Mock, monkeypatch: pytest.MonkeyPatch, missing: str
@@ -329,14 +292,10 @@ def test_scope_offers_only_available_recommendation(
             case.user.has_permission.side_effect = lambda permission: permission == allowed
         case "disabled":
             case.settings.rag_chat_enabled = False
-        case "key":
-            case.settings.app_service_token_secret = ""
         case "credential":
             case.settings.graph_credential_name = ""
         case "model":
             case.policy.generation_model = ""
-        case "cost":
-            case.policy.permits_unknown = False
     response = case.client.get("/graph/profiles/p/scope")
     assert response.status_code == 200
     assert response.json()["data"]["source_recommendation"] is (missing == "none")
@@ -365,7 +324,7 @@ def test_failed_recommendation_records_only_category(
         case.generate.side_effect = output
     else:
         case.generate.return_value = {"proposal": output}
-    response = case.client.post(URL, json=confirmed(case))
+    response = case.client.post(URL, json=case.data)
     assert response.status_code == 503
     assert not response.json().get("data")
     case.reserve.assert_called_once()
@@ -387,7 +346,6 @@ def test_failed_recommendation_records_only_category(
 def test_database_failure_does_not_retry(
     case: Mock, caplog: pytest.LogCaptureFixture, stage: str
 ) -> None:
-    body = confirmed(case)
     if stage == "reservation":
         case.reserve.side_effect = RuntimeError("機密")
     else:
@@ -397,7 +355,7 @@ def test_database_failure_does_not_retry(
             return {"proposal": '{"choices":[[],[]]}'}
 
         case.generate.side_effect = fail_after_generation
-    assert case.client.post(URL, json=body).status_code == 503
+    assert case.client.post(URL, json=case.data).status_code == 503
     case.reserve.assert_called_once()
     assert case.generate.call_count == int(stage == "revalidation")
     assert [r.args for r in caplog.records if r.name == rec.__name__] == [(stage,)]
@@ -406,7 +364,7 @@ def test_database_failure_does_not_retry(
 @pytest.mark.parametrize("configured", ["", "other", "test", "test-v2"])
 def test_effort_only_for_configured_generation_model(case: Mock, configured: str) -> None:
     case.settings.graph_recommend_low_effort_model = configured
-    response = case.client.post(URL, json=confirmed(case))
+    response = case.client.post(URL, json=case.data)
     assert response.status_code == 200
     case.generate.assert_called_once()
     params = json.loads(case.generate.call_args.args[2]["params"])
@@ -415,16 +373,6 @@ def test_effort_only_for_configured_generation_model(case: Mock, configured: str
     if configured == "test":
         expected["reasoningEffort"] = "LOW"
     assert params["chatRequest"] == expected
-
-
-@pytest.mark.parametrize("before,after", [("", "test"), ("test", "")])
-def test_effort_change_requires_preview(case: Mock, before: str, after: str) -> None:
-    case.settings.graph_recommend_low_effort_model = before
-    body = confirmed(case)
-    case.settings.graph_recommend_low_effort_model = after
-    assert case.client.post(URL, json=body).status_code == 409
-    case.reserve.assert_not_called()
-    case.generate.assert_not_called()
 
 
 def test_model_numbers_are_stable_even_for_identical_passages() -> None:
@@ -451,9 +399,7 @@ def test_model_numbers_are_stable_even_for_identical_passages() -> None:
 
 def test_model_order_does_not_accept_number_from_another_document(case: Mock) -> None:
     case.data["source_ids"] = [case.ids[1], case.ids[0], case.ids[2]]
-    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
-    body = dict(**case.data, confirm_cost=True, token=preview["token"])
     # 画面の先頭にあった文書の番号を、モデルの先頭の文書には使えない。
     case.generate.return_value = {"proposal": '{"choices":[[3],[]]}'}
-    assert case.client.post(URL, json=body).status_code == 503
+    assert case.client.post(URL, json=case.data).status_code == 503
     case.generate.assert_called_once()

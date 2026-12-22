@@ -56,7 +56,7 @@ def capable(conn: OracleConnectionProtocol, kb: str) -> bool:
         head = _head(conn, kb)
         if not head or head["build_id"] != policy.build_id or not _ready(conn, policy):
             return False
-        # policy_for が指定した単一の KB だけを読む。生成や料金枠の予約はしない。
+        # policy_for が指定した単一の KB だけを読む。生成や実行枠の予約はしない。
         return compatible(load_authorized_graph(conn, knowledge_base_ids=[kb]), policy)
     except Exception:
         return False
@@ -130,7 +130,7 @@ async def generate(
             db_call_timeout(seconds),
             applied_call_timeout(conn),
         ):
-            query = request.model_copy(update={"strategy": "auto"})
+            query = request.model_copy(update={"strategy": "keyword"})
             outcome = select_ai_search(
                 conn, graph, query, policy=policy, reserve=lambda: reserve(conn)
             )
@@ -148,7 +148,7 @@ async def generate(
     try:
         return await asyncio.wait_for(asyncio.to_thread(once), seconds)
     except Exception as exc:
-        # 予約前の接続・設定確認での失敗には生成中の課金警告を付けない。
+        # 予約前の接続・設定確認での失敗は、生成の時間切れとして扱わない。
         if reserved.is_set() and timed_out(exc):
             raise TimeoutError from exc
         return None

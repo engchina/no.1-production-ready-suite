@@ -23,8 +23,6 @@ async def test_history_names(monkeypatch: pytest.MonkeyPatch) -> None:
             started_at=None,
             finished_at=None,
             error_code=None,
-            actual_amount=None,
-            currency=None,
         )
         for value in ("actor", "deleted")
     ]

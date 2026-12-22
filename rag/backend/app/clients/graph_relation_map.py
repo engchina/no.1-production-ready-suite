@@ -200,12 +200,11 @@ def approved_proposals(
     refs: dict[tuple[str, int], list[dict[str, object]]],
     review: TypeReview,
 ) -> dict[int, str]:
-    """実行を承認した構築と同じ入力でのみ審査候補を返す。型の承認は別途必要。"""
+    """受け付けた構築と同じ入力でのみ審査候補を返す。型の承認は別途必要。"""
     row = _fetch_one(
         conn,
         """SELECT usage_json FROM rag_kb_graph_builds
         WHERE knowledge_base_id=:kb AND build_id=:job AND state='REVIEW'
-        AND JSON_VALUE(usage_json,'$.accept_relation_mapping')='true'
         AND JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER)=1
         AND JSON_VALUE(usage_json,'$.relation_mapping_status')='PROPOSED'""",
         {"kb": scope.knowledge_base_id, "job": scope.build_id},
@@ -273,7 +272,6 @@ def suggest(
             WHERE knowledge_base_id=:kb AND build_id=:job AND state='RUNNING'
             AND graph_name=:graph AND lease_token=:token AND lease_until>SYSTIMESTAMP
             AND JSON_VALUE(usage_json,'$.policy_digest')=:digest
-            AND JSON_VALUE(usage_json,'$.accept_relation_mapping')='true'
             AND JSON_VALUE(usage_json,'$.relation_mapping_max_calls' RETURNING NUMBER)=1
             AND NVL(JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER),0)=:expected
             """,

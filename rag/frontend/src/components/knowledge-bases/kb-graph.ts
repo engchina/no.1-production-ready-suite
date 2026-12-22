@@ -36,7 +36,6 @@ export type Build = {
   usage?: {
     document_count: number | null;
     input_characters: number | null;
-    accepted_unknown_cost: boolean | null;
     extraction_model: string | null;
     embedding_model: string | null;
   } | null;
@@ -46,8 +45,6 @@ export type Build = {
   started_at: string | null;
   finished_at: string | null;
   error_code: string | null;
-  actual_amount: number | null;
-  currency: string | null;
 };
 
 export function graphPath(id: string) {

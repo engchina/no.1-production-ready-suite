@@ -524,7 +524,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 210
+    assert len(statements) == 211
     assert all(
         statement.startswith(
             (
@@ -714,6 +714,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261217_6611_graph_plan_calls",
         "20261217_6846_graph_rec_calls",
         "20261221_6998_retire_graph_trials",
+        "20261222_7004_graph_cost_settings",
         "20261222_7007_retire_huggingface_settings",
     ]
 
@@ -977,6 +978,20 @@ def test_graph_trial_retirement_checks_unreclaimed_objects_before_dropping() -> 
         assert f"'{table}'" in sql and table in section.destructive_note
     # 利用量の記録は、過去の試行の行も当日の枠に数えるため残す。
     assert "rag_global_graph_reservations" not in sql.lower()
+
+
+def test_graph_cost_settings_keep_stopped_environments_stopped() -> None:
+    """費用の設定で構築を止めていた環境は、更新の後も止まったままにする（#7004）。"""
+    section = next(
+        item
+        for item in oracle_schema.oracle_schema_migration_sections()
+        if item.name == "20261222_7004_graph_cost_settings"
+    )
+    assert section.destructive
+    allowed, stopped = section.sql.split("ELSE", 1)
+    assert "generation_model" not in allowed and "SET '$.generation_model'" in stopped
+    for sql in (allowed, stopped):
+        assert "REMOVE '$.allow_unknown_cost', REMOVE '$.hard_cost_limit_usd'" in sql
 
 
 def test_ivf_migration_rebuilds_only_the_derived_index() -> None:

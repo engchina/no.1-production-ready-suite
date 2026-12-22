@@ -5551,6 +5551,30 @@ BEGIN
 END;
 /
 
+-- migration: 20261222_7004_graph_cost_settings
+BEGIN
+UPDATE rag_global_graph_policy
+SET policy_json = CASE
+        WHEN JSON_VALUE(policy_json, '$.allow_unknown_cost') = 'true'
+             AND JSON_VALUE(policy_json, '$.hard_cost_limit_usd') IS NULL
+        THEN JSON_TRANSFORM(policy_json,
+             REMOVE '$.allow_unknown_cost', REMOVE '$.hard_cost_limit_usd')
+        ELSE JSON_TRANSFORM(policy_json,
+             REMOVE '$.allow_unknown_cost', REMOVE '$.hard_cost_limit_usd',
+             SET '$.generation_model' = '""' FORMAT JSON)
+    END,
+    revision = revision + 1,
+    updated_at = SYSTIMESTAMP
+WHERE JSON_EXISTS(policy_json, '$.allow_unknown_cost');
+
+UPDATE rag_run_history
+SET stages_json = JSON_TRANSFORM(stages_json,
+        SET '$.conditions.requested_strategy' = 'keyword')
+WHERE surface = 'graph'
+  AND JSON_VALUE(stages_json, '$.conditions.requested_strategy') = 'auto';
+END;
+/
+
 -- migration: 20261222_7007_retire_huggingface_settings
 DECLARE
     v_count NUMBER;

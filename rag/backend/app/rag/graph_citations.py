@@ -26,7 +26,6 @@ class CitationQuestion(BaseModel):
     profile_id: str = Field(min_length=1, max_length=128)
     kb_ids: list[_Key] | None = Field(default=None, min_length=1, max_length=200)
     question: str = Field(min_length=1, max_length=4096)
-    confirm_cost: bool = Field(strict=True)
 
 
 class CitationResult(graph_citation_scope.CitationPreview):
@@ -46,11 +45,9 @@ def _snapshot(
 async def citations(request: ManualCitation | CitationQuestion) -> CitationResult:
     settings = get_settings()
     if isinstance(request, CitationQuestion) and (
-        not request.confirm_cost
-        or not settings.graph_citation_policy_json
-        or settings.graph_select_ai_hourly_calls <= 0
+        not settings.graph_citation_policy_json or settings.graph_select_ai_hourly_calls <= 0
     ):
-        raise HTTPException(422, "Select AI の設定と料金の確認が必要です。")
+        raise HTTPException(422, "Select AI の設定が必要です。")
     db = OracleClient()
     try:
         keys, candidates = await db._run_transaction(lambda conn: _snapshot(conn, request))
