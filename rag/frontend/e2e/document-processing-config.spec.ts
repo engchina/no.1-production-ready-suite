@@ -456,7 +456,7 @@ test("Excel の読み方を上書きして保存する", async ({ page }) => {
   ).toHaveText(["記録の境界 (<<<JSONL_RECORD_BOUNDARY>>>)"]);
   const excel = panel.getByTestId("document-excel-options");
   await expect(excel).toBeVisible();
-  await expect(excel.getByTestId("document-excel-options-inherited")).toContainText("自動");
+  await expect(excel.getByTestId("document-excel-options-inherited")).toContainText("シートごとに判定（帳票・手順書・表） · 表頭は先頭の行から推定");
 
   await excel.getByText("上書き", { exact: true }).click();
   // 帳票の判定の下限（#2516）: 自動の読み方のときだけ出し、0〜1 の外の値は保存しない。

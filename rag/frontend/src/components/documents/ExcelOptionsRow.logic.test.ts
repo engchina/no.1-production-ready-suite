@@ -56,7 +56,7 @@ describe("Excel の読み方の追加の項目", () => {
   });
 
   it("既定と違う値だけを要約に出す", () => {
-    expect(excelOptionsSummary(DEFAULT_EXCEL_OPTIONS)).toBe("自動 · 表頭は自動");
+    expect(excelOptionsSummary(DEFAULT_EXCEL_OPTIONS)).toBe("シートごとに判定（帳票・手順書・表） · 表頭は先頭の行から推定");
     expect(
       excelOptionsSummary({
         ...DEFAULT_EXCEL_OPTIONS,
@@ -64,7 +64,7 @@ describe("Excel の読み方の追加の項目", () => {
         table_gap_rows: 2,
         form_detection_threshold: 0.75,
       }),
-    ).toBe("自動 · 表頭は自動 · 表の区切り: 空の行 2・空の列 1 · 帳票の判定の下限: 0.75 · 非表示の行・列も読む");
+    ).toBe("シートごとに判定（帳票・手順書・表） · 表頭は先頭の行から推定 · 表の区切り: 空の行 2・空の列 1 · 帳票の判定の下限: 0.75 · 非表示の行・列も読む");
     // 分けないときは区切りの数を出さず、帳票の判定の下限は自動の読み方のときだけ出す。
     expect(
       excelOptionsSummary({
@@ -74,13 +74,13 @@ describe("Excel の読み方の追加の項目", () => {
         table_gap_rows: 3,
         form_detection_threshold: 0.75,
       }),
-    ).toBe("表（1 行ずつ） · 表頭は自動 · 表を分けない");
+    ).toBe("表（1 行ずつ） · 表頭は先頭の行から推定 · 表を分けない");
   });
 
   it("項目が足りない値は既定で補って要約する", () => {
     const partial: Partial<typeof DEFAULT_EXCEL_OPTIONS> = { ...DEFAULT_EXCEL_OPTIONS };
     delete partial.split_tables;
-    expect(excelOptionsSummary(partial as typeof DEFAULT_EXCEL_OPTIONS)).toBe("自動 · 表頭は自動");
+    expect(excelOptionsSummary(partial as typeof DEFAULT_EXCEL_OPTIONS)).toBe("シートごとに判定（帳票・手順書・表） · 表頭は先頭の行から推定");
   });
 
   it("帳票の判定の下限は 0〜1 の数だけを読む", () => {
