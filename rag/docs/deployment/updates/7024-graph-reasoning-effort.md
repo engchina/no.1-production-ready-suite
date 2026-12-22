@@ -9,16 +9,18 @@
 
 ## 更新の前
 
-実行中の全件構築が無いことを確認する（0 件）。抽出の条件が変わるため、実行中の構築は受付時の条件と合わなくなって失敗する。終わるまで待つ。
+1. 実行中の全件構築が無いことを確認する（0 件）。更新の再起動で実行中の構築は中断され、引き継がれない。終わるまで待つ。
 
 ```sql
 SELECT COUNT(*) AS active_builds FROM rag_kb_graph_builds
 WHERE state IN ('QUEUED', 'RUNNING', 'CANCELLING');
 ```
 
+2. 環境設定に `RAG_GRAPH_RECOMMEND_LOW_EFFORT_MODEL` があれば、戻すときのために値を控える。
+
 ## 更新
 
-[共通の更新手順](../../deployment.md) に従う。環境設定に `RAG_GRAPH_RECOMMEND_LOW_EFFORT_MODEL` があれば行を消す（残っていても読まない）。
+[共通の更新手順](../../deployment.md) に従う。環境設定に `RAG_GRAPH_RECOMMEND_LOW_EFFORT_MODEL` があれば行を消す（残っていても読まない）。更新の前に開いた構築の確認の画面は、条件が変わって受け付けられないので開き直す。
 
 ## 確認
 
@@ -26,7 +28,9 @@ WHERE state IN ('QUEUED', 'RUNNING', 'CANCELLING');
 
 ## 戻し方
 
-更新の後に「Graph の構築」の設定を保存していなければ、旧版に戻すだけでよい。保存した後に戻すと、旧版は知らない項目を拒むため Graph の設定を読めない。旧版に戻す前に、次で項目を消す。
+`RAG_GRAPH_RECOMMEND_LOW_EFFORT_MODEL` を使っていた環境は、控えた値の行を元に戻す。戻さないと、起点の推薦が推論の量の指定なしになり遅くなる。
+
+更新の後に「Graph の構築」の設定を保存していなければ、あとは旧版に戻すだけでよい。保存した後に戻すと、旧版は知らない項目を拒むため Graph の設定を読めない。旧版に戻す前に、次で項目を消す。
 
 ```sql
 UPDATE rag_global_graph_policy
