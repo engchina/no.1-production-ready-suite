@@ -210,17 +210,14 @@ def test_settings_read_platform_and_rag_env_names_only(monkeypatch: pytest.Monke
     """共通の設定は PLATFORM_*、RAG 固有の設定は RAG_* で読み、旧名は読まない（#211）。"""
     monkeypatch.setenv("PLATFORM_ORACLE_DSN", "platform-dsn")
     monkeypatch.setenv("PLATFORM_AUTH_MODE", "authenticated")
-    monkeypatch.setenv("RAG_HUGGINGFACE_ENDPOINT", "hf-mirror.com")
     monkeypatch.setenv("RAG_SERVICE_NAME", "rag-service")
-    monkeypatch.setenv("HF_TOKEN", "legacy-token")
+    monkeypatch.setenv("SERVICE_NAME", "legacy-service")
 
     settings = Settings(_env_file=None)
 
     assert settings.oracle_dsn == "platform-dsn"
     assert settings.auth_mode == "authenticated"
-    assert settings.huggingface_endpoint == "https://hf-mirror.com"
     assert settings.service_name == "rag-service"
-    assert settings.huggingface_token == ""
 
 
 def test_settings_do_not_read_legacy_env_names(

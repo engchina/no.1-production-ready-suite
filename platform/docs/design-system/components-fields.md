@@ -13,7 +13,7 @@ updated: 2026-12-10
 
 ## SecretField — **新規**（#296）
 
-API key・パスワード・token など、**保存済みの値を画面に出さない** secret の入力欄です。システム設定のモデル設定（API key）・データベース設定（DB パスワード / Wallet パスワード）・RAG の HuggingFace 設定（token）・外部 parser の接続（API key）・Agent の MCP 接続（API キー / OAuth Client Secret）・NL2SQL の DeepSec（DATA USER パスワード）が使います（#296・#6255）。製品で secret の入力欄を再実装しないでください。
+API key・パスワード・token など、**保存済みの値を画面に出さない** secret の入力欄です。システム設定のモデル設定（API key）・データベース設定（DB パスワード / Wallet パスワード）・外部 parser の接続（API key）・Agent の MCP 接続（API キー / OAuth Client Secret）・NL2SQL の DeepSec（DATA USER パスワード）が使います（#296・#6255）。製品で secret の入力欄を再実装しないでください。
 
 | 決めたこと | 理由 |
 |---|---|

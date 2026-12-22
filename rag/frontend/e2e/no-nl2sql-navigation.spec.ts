@@ -40,11 +40,11 @@ for (const viewport of [
 
 test("Graph Credential の権限が無い利用者にはその項目を出さない", async ({ page }) => {
   await mockApi(page);
-  await mockAuthUser(page, { permissions: ["menu.settings_huggingface", "menu.settings_answer_notice"] });
-  await page.goto("/settings/huggingface");
+  await mockAuthUser(page, { permissions: ["menu.settings_services", "menu.settings_answer_notice"] });
+  await page.goto("/settings/answer-notice");
   const sidebar = await openSidebarNav(page);
   await expandSidebarSections(sidebar);
   await expect(sidebar.getByRole("link", { name: "回答の注意書き" })).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: /HuggingFace/ })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: /サービス管理/ })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "Graph Credential" })).toHaveCount(0);
 });

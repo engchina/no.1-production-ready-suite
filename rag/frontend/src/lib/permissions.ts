@@ -33,7 +33,6 @@ export const MENU_PERMISSIONS = {
   settingsEvaluation: "menu.settings_evaluation",
   settingsEntityIndex: "menu.settings_entity_index",
   settingsSystemTables: "menu.settings_system_tables",
-  settingsHuggingface: "menu.settings_huggingface",
   settingsServices: "menu.settings_services",
   settingsOci: "menu.settings_oci",
   settingsUploadStorage: "menu.settings_upload_storage",

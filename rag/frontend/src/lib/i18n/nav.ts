@@ -69,8 +69,6 @@ export const navJa = {
   "nav.settingsDatabase.sidebar": "データベース",
   "nav.settingsSystemTables": "システムテーブル管理",
   "nav.settingsSystemTables.sidebar": "システムテーブル",
-  "nav.settingsHuggingface": "HuggingFace 設定",
-  "nav.settingsHuggingface.sidebar": "HuggingFace",
   "nav.settingsServices": "サービス管理",
   "nav.settingsServices.sidebar": "サービス",
   "nav.sidebar.aria": "サイドナビゲーション",

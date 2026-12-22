@@ -15,8 +15,8 @@
 
    共通の変数（`OCI_*` / `ORACLE_*` / `OBJECT_STORAGE_*` / `UPLOAD_STORAGE_BACKEND` / `LOCAL_STORAGE_DIR` /
    `MODEL_SETTINGS_FILE` / Enterprise AI・Generative AI のモデル設定）は `PLATFORM_*` に改名して `platform/.env` へ、
-   それ以外は `RAG_*` に改名して `backend/.env` に残る（`HF_TOKEN` / `HF_ENDPOINT` は `RAG_HUGGINGFACE_TOKEN` /
-   `RAG_HUGGINGFACE_ENDPOINT`）。共通 `.env` に別の値が既にある変数は競合として表示されるので、どちらを残すか確認する。
+   それ以外は `RAG_*` に改名して `backend/.env` に残る（`HF_TOKEN` / `HF_ENDPOINT` は
+   [廃止した](./7007-retire-huggingface-settings.md)ので移さない）。共通 `.env` に別の値が既にある変数は競合として表示されるので、どちらを残すか確認する。
 3. 問題がなければ `--apply` を付けて書き換える（`<file>.bak-211` を作ってから書き換える）。
 
    ```bash

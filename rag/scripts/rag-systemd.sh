@@ -113,7 +113,7 @@ rag_service_environment() {
 
 # マイクロサービスの unit を書く。
 #   $1 unit のパス / $2 service_id / $3 rag/ の絶対パス / $4 実行ユーザー / $5 group / $6 HOME
-#   $7 サービス実行用の env ファイル（backend が書く。HF_* と実効 OCI Enterprise AI 設定）
+#   $7 サービス実行用の env ファイル（backend が書く。実効 OCI Enterprise AI 設定）
 rag_write_microservice_unit() {
   local unit_path="$1"
   local id="$2"

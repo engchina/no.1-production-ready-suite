@@ -412,7 +412,6 @@ const SCREENS: Screen[] = [
   { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },
   { path: "/settings/graph-credential" },
-  { path: "/settings/huggingface" },
   { path: "/settings/services" },
   { path: "/settings/oci" },
   { path: "/settings/upload-storage" },

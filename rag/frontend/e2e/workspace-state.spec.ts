@@ -56,17 +56,20 @@ function beforeUnloadPrevented(page: Page) {
   });
 }
 
-async function mockHuggingFace(page: Page) {
-  await page.route("**/api/settings/huggingface", (route) =>
-    route.fulfill(envelope({ endpoint: "", token_configured: false, config_source: "runtime" }))
-  );
+async function mockEntityIndex(page: Page) {
+  await page.route("**/api/settings/entity-index", (route) => route.fulfill(envelope({ enabled: true })));
+}
+
+/** 既定の「構築する」から変えると、未保存の変更になる。 */
+function buildOff(page: Page) {
+  return page.getByRole("radio", { name: /^構築しない/ });
 }
 
 test.describe("未保存変更の離脱ガード", () => {
   test("未変更ならサイドナビでそのまま移動でき、beforeunload も妨げない", async ({ page }) => {
-    await mockHuggingFace(page);
-    await page.goto("/settings/huggingface");
-    await expect(page.locator("#hf-endpoint")).toBeVisible();
+    await mockEntityIndex(page);
+    await page.goto("/settings/entity-index");
+    await expect(buildOff(page)).toBeVisible();
 
     expect(await beforeUnloadPrevented(page)).toBe(false);
     await openFromSidebar(page, "OCI 認証設定");
@@ -77,9 +80,9 @@ test.describe("未保存変更の離脱ガード", () => {
   test("変更があるとサイドナビの移動を確認し、キャンセルで留まり、破棄して移動で進む", async ({
     page,
   }) => {
-    await mockHuggingFace(page);
-    await page.goto("/settings/huggingface");
-    await page.locator("#hf-endpoint").fill("https://hf-mirror.com");
+    await mockEntityIndex(page);
+    await page.goto("/settings/entity-index");
+    await buildOff(page).check();
 
     expect(await beforeUnloadPrevented(page)).toBe(true);
 
@@ -88,8 +91,8 @@ test.describe("未保存変更の離脱ガード", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page).toHaveURL(/\/settings\/huggingface$/);
-    await expect(page.locator("#hf-endpoint")).toHaveValue("https://hf-mirror.com");
+    await expect(page).toHaveURL(/\/settings\/entity-index$/);
+    await expect(buildOff(page)).toBeChecked();
 
     await openFromSidebar(page, "OCI 認証設定");
     await page
@@ -100,24 +103,24 @@ test.describe("未保存変更の離脱ガード", () => {
   });
 
   test("変更があるとブラウザの戻る/進むでも確認し、キャンセルで URL と入力が残る（#138）", async ({ page }) => {
-    await mockHuggingFace(page);
-    await page.goto("/settings/huggingface");
-    await expect(page.locator("#hf-endpoint")).toBeVisible();
+    await mockEntityIndex(page);
+    await page.goto("/settings/entity-index");
+    await expect(buildOff(page)).toBeVisible();
     // 未変更の移動と戻るは確認しない（SPA 内の履歴を 1 つ積む）。
     await openFromSidebar(page, "OCI 認証設定");
     await expect(page).toHaveURL(/\/settings\/oci$/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/settings\/huggingface$/);
+    await expect(page).toHaveURL(/\/settings\/entity-index$/);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
-    await page.locator("#hf-endpoint").fill("https://hf-mirror.com");
+    await buildOff(page).check();
     await expect.poll(() => beforeUnloadPrevented(page)).toBe(true);
     await page.goForward();
     const dialog = page.getByRole("alertdialog", { name: "変更を破棄しますか" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "キャンセル" }).click();
-    await expect(page).toHaveURL(/\/settings\/huggingface$/);
-    await expect(page.locator("#hf-endpoint")).toHaveValue("https://hf-mirror.com");
+    await expect(page).toHaveURL(/\/settings\/entity-index$/);
+    await expect(buildOff(page)).toBeChecked();
 
     await page.goForward();
     await dialog.getByRole("button", { name: "破棄して移動" }).click();
@@ -125,18 +128,17 @@ test.describe("未保存変更の離脱ガード", () => {
   });
 
   test("保存に成功すると基準が更新され、確認なしで移動できる", async ({ page }) => {
-    let current = { endpoint: "", token_configured: false, config_source: "runtime" };
-    await page.route("**/api/settings/huggingface", async (route) => {
+    let enabled = true;
+    await page.route("**/api/settings/entity-index", async (route) => {
       if (route.request().method() === "PATCH") {
-        const payload = route.request().postDataJSON() as { endpoint?: string };
-        current = { ...current, endpoint: payload.endpoint ?? "" };
+        ({ enabled } = route.request().postDataJSON() as { enabled: boolean });
       }
-      await route.fulfill(envelope(current));
+      await route.fulfill(envelope({ enabled }));
     });
-    await page.goto("/settings/huggingface");
-    await page.locator("#hf-endpoint").fill("https://hf-mirror.com");
+    await page.goto("/settings/entity-index");
+    await buildOff(page).check();
     await page.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(page.getByText("HuggingFace 設定を保存しました")).toBeVisible();
+    await expect(page.getByText("実体・別名索引の設定を保存しました。")).toBeVisible();
 
     expect(await beforeUnloadPrevented(page)).toBe(false);
     await openFromSidebar(page, "OCI 認証設定");

@@ -9,7 +9,6 @@ import {
   FlaskConical,
   FileKey,
   FolderTree,
-  HardDriveDownload,
   History,
   Languages,
   Layers3,
@@ -315,13 +314,6 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.settingsGraphCredential",
         icon: FileKey,
         permission: MENU_PERMISSIONS.settingsGraphCredential,
-      },
-      {
-        href: APP_ROUTES.settingsHuggingface,
-        labelKey: "nav.settingsHuggingface",
-        sidebarLabelKey: "nav.settingsHuggingface.sidebar",
-        icon: HardDriveDownload,
-        permission: MENU_PERMISSIONS.settingsHuggingface,
       },
       {
         href: APP_ROUTES.settingsServices,

@@ -226,33 +226,6 @@ class SystemTablesOrphanDeletionData(SystemTablesStatusData):
     foreign_key: SystemTableForeignKeyData
 
 
-class HuggingFaceSettingsData(BaseModel):
-    """HuggingFace モデルダウンロード設定の表示用データ(token 実値は返さない)。"""
-
-    endpoint: str
-    token_configured: bool
-    config_source: Literal["runtime"]
-
-
-class HuggingFaceSettingsUpdate(BaseModel):
-    """HuggingFace 設定の更新 payload。
-
-    token は未指定または空文字なら既存値を保持する。clear_token が true の場合だけ削除する。
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    endpoint: str = Field(default="", max_length=512)
-    token: str | None = Field(default=None, max_length=4096)
-    clear_token: bool = False
-
-    @field_validator("endpoint")
-    @classmethod
-    def strip_text(cls, value: str) -> str:
-        """前後空白を設定値へ混入させない。"""
-        return value.strip()
-
-
 class ExternalParserConnectionData(BaseModel):
     """外部 GPU parser の非機密接続設定。"""
 

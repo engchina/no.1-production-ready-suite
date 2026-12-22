@@ -250,7 +250,7 @@ const c = { "searchAnswerProfiles.field.descriptionPlaceholder": "この検索�
 const d = { descriptionPlaceholder: "任意で入力します" };
 const e = { "feedback.controls.commentLabel": "コメント（任意）" };
 const f = <label htmlFor="x">許可表(任意・カンマ区切り)</label>;
-const g = { "settings.huggingface.field.token": "ダウンロード token( 任意 )" };
+const g = { "settings.example.field.token": "ダウンロード token( 任意 )" };
 `);
     expect(linesWith(messages, OPTIONAL_MARKER)).toEqual([2, 3, 4, 5, 6, 7, 8]);
   });
