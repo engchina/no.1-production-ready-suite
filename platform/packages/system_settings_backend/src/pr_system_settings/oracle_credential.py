@@ -193,7 +193,7 @@ def change_credential(
     try:
         _schema_name, already_exists = store.status()
     except Exception as exc:
-        _log_change_failure(spec, store, exc, {**context, "action": "status"})
+        _log_change_failure(spec, store, exc, {**diagnostics(exc), **context, "action": "status"})
         raise _status_unavailable(spec) from exc
     if already_exists and not payload.recreate:
         raise _already_exists(spec)
@@ -205,7 +205,7 @@ def change_credential(
         raise _already_exists(spec) from exc
     except Exception as exc:
         action = "recreate" if payload.recreate else "create"
-        _log_change_failure(spec, store, exc, {**context, "action": action})
+        _log_change_failure(spec, store, exc, {**diagnostics(exc), **context, "action": action})
         raise OracleCredentialError(
             502,
             f"{spec.code_prefix}_CREDENTIAL_CREATE_FAILED",
@@ -459,12 +459,12 @@ def _log_change_failure(
     exc: Exception,
     context: Mapping[str, object],
 ) -> None:
+    # Oracle のメッセージは拒否した値（コンパートメントの OCID など）を含むので、全文は残さない。
     actual_exists: bool | None = None
     with suppress(Exception):
         _schema_name, actual_exists = store.status()
     logger.warning(
         f"{spec.event_prefix}_change_failed",
-        exc_info=(type(exc), exc, exc.__traceback__),
         extra={
             **context,
             "oracle_error_code": oracle_error_code(exc),

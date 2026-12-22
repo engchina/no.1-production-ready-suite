@@ -200,7 +200,7 @@ def test_change_passes_the_configured_compartment(settings: SimpleNamespace) -> 
         (_Store(), OracleCredentialCreateRequest(), 422, "GRAPH_CONFIRMATION_REQUIRED"),
         (_Store(exists=True), CONFIRMED, 409, "GRAPH_CREDENTIAL_EXISTS"),
         (
-            _Store(error=RuntimeError("ORA-20046: raw target")),
+            _Store(error=RuntimeError(f"ORA-20046: raw target {COMPARTMENT}")),
             CONFIRMED,
             502,
             "GRAPH_CREDENTIAL_CREATE_FAILED",

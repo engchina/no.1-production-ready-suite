@@ -22,7 +22,7 @@ Graph は、文書から抽出した実体と関係をたどり、根拠とな�
 ## データベースと権限を準備する
 
 1. [共通の配備・更新手順](./deployment.md) に従い、既存の構築が終わったことを確認します。「型の提案と試し抽出」がある版から更新するときは、[廃止の手順](./deployment/updates/6998-retire-graph-trials.md)で未回収の試行がないことも先に確認します。更新中は新規の開始を止めます。旧版で Select AI を使っていた場合は全ワーカーで停止し、最後の呼び出しから 1 時間以上空けて再開します。旧プロセスのメモリー上の消費数は新しい表に移りません。
-2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
+2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md)、[資格証明の作り直し](./deployment/updates/7005-graph-credential.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
 3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 11 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
 
 ```sql
@@ -49,6 +49,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
 
 | 作業 | 必要な権限と条件 |
 |---|---|
+| DB の中の OCI 資格証明を作成・再作成 | `menu.settings_graph_credential`。運用設定の Graph Credential で操作 |
 | 全体のモデル・利用枠を管理 | `menu.settings_model`。システム設定のモデル設定で変更 |
 | KB 内の Graph を開く | `menu.knowledge_bases` と対象 KB へのアクセス。KB 管理者（`rag.knowledge_bases.manage`）は以下の個別操作を引き継ぐ。個別権限では対象 KB を増やせない |
 | 抽出設定や関係・別名を編集 | `rag.graph.edit`。公開権限がなければ自動公開の設定でも訂正は下書きとして保存する |
@@ -64,9 +65,14 @@ WHERE object_type='PACKAGE' AND status='VALID'
 
 **初期状態では構築を開始できません。** 抽出モデル ID が空のためです。構築にはモデルの利用料金がかかります。金額の見積もりや上限の設定はありません。量は次の表の回数と文字数で制限します。確認画面の文書数・文字数は、請求額やトークン数を示す値ではありません。
 
-1. [RAG の環境設定例](../backend/.env.example)に従い、`RAG_GRAPH_CREDENTIAL_NAME` に DB の資格証明の名前だけを設定します。秘密鍵やトークンは記入しません。[共通の埋め込み設定](../../platform/.env.example)の `PLATFORM_OCI_GENAI_EMBEDDING_MODEL`、`PLATFORM_OCI_GENAI_EMBEDDING_REGION`、`PLATFORM_OCI_GENAI_EMBEDDING_DIM` を確認します。共通設定の変更は他の検索にも影響します。
-2. システム設定のモデル設定で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
-3. 構築を止めておくときは、抽出モデル ID を空にします。`GET /api/settings/graph-policy` の `can_start` と `reasons` で全体の設定を確認できます。KB ごとの準備状況や残り枠は実行前に別途検査します。
+1. 運用設定の「Graph Credential」で、DB の中の資格証明 `RAG_OCI_CRED` を作成します（権限は `menu.settings_graph_credential`）。
+   - OCI 認証設定の利用者・秘密鍵と、サーバーの `PLATFORM_OCI_COMPARTMENT_ID`（配備したコンパートメント）を使います。足りない項目は画面に出ます。
+   - 作成のときに Oracle は鍵の正しさを確かめません。「作成済み」になった後、合成文書だけの小さな KB を構築して使えることを確かめます。
+   - OCI 認証設定かコンパートメントを変えたら、再作成します。再作成は今の資格証明を消してから作るため、実行中の構築は失敗することがあり、作成に失敗すると未作成に戻ります。実行中の構築が無いときに行います。
+   - 同じ資格証明を、Graph 検索の Select AI のプロファイルにも指定できます。
+2. [共通の埋め込み設定](../../platform/.env.example)の `PLATFORM_OCI_GENAI_EMBEDDING_MODEL`、`PLATFORM_OCI_GENAI_EMBEDDING_REGION`、`PLATFORM_OCI_GENAI_EMBEDDING_DIM` を確認します。共通設定の変更は他の検索にも影響します。
+3. システム設定のモデル設定で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
+4. 構築を止めておくときは、抽出モデル ID を空にします。`GET /api/settings/graph-policy` の `can_start` と `reasons` で全体の設定を確認できます。KB ごとの準備状況や残り枠は実行前に別途検査します。
 
 | [全件構築の共通設定](../backend/app/schemas/graph_limits.py) | 初期値 | 設定範囲 |
 |---|---:|---:|
