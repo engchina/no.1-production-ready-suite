@@ -218,16 +218,15 @@ export function ExcelOptionsRow({
           <SelectField
             id={`${labelId}-mode`}
             className="col-span-full"
-            width="md"
+            width="lg"
             label={t("documents.excelOptions.mode")}
-            helper={t("documents.excelOptions.mode.hint")}
             value={current.mode}
             options={MODE_OPTIONS}
             disabled={disabled}
             onValueChange={(mode) => update({ mode })}
           />
           {current.mode === "auto" ? (
-            // 帳票の判定の下限は自動の読み方だけで使う（#2516）。
+            // 帳票の判定の下限は「シートごとに判定」だけで使う（#2516）。
             <TextField
               id={`${labelId}-form-threshold`}
               className="col-span-full"
