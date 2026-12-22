@@ -211,3 +211,32 @@ def test_lost_lease_after_verification_does_not_drop_by_name(db: MagicMock) -> N
         build(db)
     cur = db.cursor.return_value.__enter__.return_value
     assert all("DROP" not in c.args[0].upper() for c in cur.execute.call_args_list)
+
+
+@pytest.mark.parametrize(
+    ("text", "parts", "valid"),
+    [
+        ("甲の担当は乙。\n丙の担当は丁。\n", ("甲の担当は乙。", "丙の担当は丁。"), True),
+        ("甲\n\n 乙", ("甲", " 乙"), True),
+        ("甲の担当は乙。\n丙の担当は丁。", ("甲の担当は乙。", "の担当は丁。"), False),
+        ("甲の担当は乙。\n丙の担当は丁。", ("甲の担当は乙。",), False),
+        ("甲\n乙\n甲", ("甲", "甲"), False),
+        ("甲の担当は乙。", ("甲の担当は乙。", "甲の担当は乙。"), False),
+        ("甲乙丙", ("甲乙", "乙丙"), False),
+    ],
+)
+def test_split_may_drop_only_whitespace(
+    db: MagicMock, text: str, parts: tuple[str, ...], valid: bool
+) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    key, _, *rest = cur.__iter__.return_value[0]
+    cur.__iter__.return_value = [(key, part, *rest) for part in parts]
+    graph = {"chunk_count": len(parts), "entity_count": 2, "relationship_count": 1}
+    status = json.dumps(STATUS | {"graph": graph})
+    cur.fetchone.side_effect = [("OWNER",), (status,), (2, 0), (1, 0)]
+    chunks = [CHUNK.model_copy(update={"text": text})]
+    if valid:
+        assert build(db, chunks=chunks).fragments == len(parts)
+    else:
+        with pytest.raises(CandidateError, match="coverage"):
+            build(db, chunks=chunks)

@@ -85,9 +85,12 @@ def _verify(
         row = rows[row_id - 1]
         fragment = _read(text)
         # 重なりなし・正規化なしの契約を確認する。句の欠落や重複も拒否する。
-        if not chunks[row_id - 1].text.startswith(fragment, offsets[row_id - 1]):
+        # Oracle は区切りの位置の改行を断片に含めない。空白だけの差は許す（#7018）。
+        original, offset = chunks[row_id - 1].text, offsets[row_id - 1]
+        start = original.find(fragment, offset)
+        if start < 0 or original[offset:start].strip():
             raise CandidateError("coverage", name)
-        offsets[row_id - 1] += len(fragment)
+        offsets[row_id - 1] = start + len(fragment)
         if (
             verify_graph_fragment(
                 scope=scope,
@@ -101,7 +104,9 @@ def _verify(
         ):
             raise CandidateError("evidence", name)
         count += 1
-    if count != fragments or offsets != [len(chunk.text) for chunk in chunks]:
+    if count != fragments or any(
+        chunk.text[offset:].strip() for chunk, offset in zip(chunks, offsets, strict=True)
+    ):
         raise CandidateError("coverage", name)
     for table, link, column, expected in (
         ("ENT", "CE", "entity", entities),
