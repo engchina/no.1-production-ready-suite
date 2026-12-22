@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from pydantic import BaseModel, Field
 
-from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
+from app.clients.graph_authorized import MAX_EVIDENCE_ROWS, AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_conflicts import Conflict, conflicts, labels
 from app.clients.graph_job_store import BuildConflict, GraphJobs
@@ -149,7 +149,7 @@ def _match(
     if changed and not inspect:
         return empty
     before = str(previous["build_id"])
-    budget, prior_budget = _Budget(2001), _Budget(2001)
+    budget, prior_budget = _Budget(MAX_EVIDENCE_ROWS + 1), _Budget(MAX_EVIDENCE_ROWS + 1)
     now = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
     old = _read(jobs.conn, jobs.kb_id, {}, prior_budget, original=True, previous_build=before)
     # 切り詰め後には同じ候補がないと断定できない。

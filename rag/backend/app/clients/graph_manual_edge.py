@@ -3,6 +3,7 @@
 from hashlib import sha256
 
 from app.clients.graph_authorized import (
+    MAX_EVIDENCE_ROWS,
     AuthorizedEdge,
     AuthorizedGraph,
     AuthorizedNode,
@@ -20,7 +21,7 @@ from app.schemas.graph_governance import CreateEdge, GraphEdit
 
 
 def _snapshot(jobs: GraphJobs, build: str, *, original: bool = False) -> AuthorizedGraph:
-    budget = _Budget(2000)
+    budget = _Budget(MAX_EVIDENCE_ROWS)
     graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=original)
     if graph.partial or budget.remaining <= 0 or any(n.build_id != build for n in graph.nodes):
         raise BuildConflict

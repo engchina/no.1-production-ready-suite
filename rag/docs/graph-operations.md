@@ -215,7 +215,7 @@ WHERE graph_name='RAG_PUBLISHED_GRAPH';
 
 ### 件数と探索範囲の上限
 
-[Graph 検索 API](../backend/app/schemas/graph_search.py)の要求は質問 4,096 文字、1 回の指定件数 1〜100、最大 4 段です。Select AI は上記の制限が優先します。[認可済みの読み取り](../backend/app/clients/graph_authorized.py)は全 KB 合計で既定 2,000 行の根拠を対象にし、途中までしか読めない項目を除外します。[探索](../backend/app/rag/graph_search.py)の既定は分岐 50、訪問 2,000、探索処理 2 秒、根拠 200 件です。API 全体の応答時間を保証する値ではありません。`partial` や `truncated` があれば、KB や起点を絞り、原文を照合します。結果が空でも、事実が存在しないとは判断できません。
+[Graph 検索 API](../backend/app/schemas/graph_search.py)の要求は質問 4,096 文字、1 回の指定件数 1〜100、最大 4 段です。Select AI は上記の制限が優先します。[認可済みの読み取り](../backend/app/clients/graph_authorized.py)は全 KB 合計で既定 5,000 行の根拠を対象にし、途中までしか読めない項目を除外します。[探索](../backend/app/rag/graph_search.py)の既定は分岐 50、訪問 2,000、探索処理 2 秒、根拠 200 件です。API 全体の応答時間を保証する値ではありません。`partial` や `truncated` があれば、KB や起点を絞り、原文を照合します。結果が空でも、事実が存在しないとは判断できません。
 
 近傍探索（`POST /api/graph/neighbors`、`POST /api/knowledge-bases/{knowledge_base_id}/graph/neighbors`）は、既定では起点に近い順にたどります。`prefer_new_evidence: true` を指定すると、実体と関係の原文がすべて既出の経路を後に回し、別の原文に進む経路を優先します。優先順位を変えるのは分岐数の上限内の候補だけです。同じ文書・原文の版・チャンクを複数のナレッジベースで公開していても、順位の判定では一つと数え、出典は各所属に残します。保留した経路の先にだけある情報は後のページに移ったり、件数の上限で表示されなかったりします。原文の件数や質問への関連度を保証するものではありません。次のページでも同じ設定を指定してください。
 

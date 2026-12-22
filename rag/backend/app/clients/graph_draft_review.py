@@ -4,7 +4,7 @@ import hashlib
 import json
 from itertools import batched
 
-from app.clients.graph_authorized import _Budget, _read
+from app.clients.graph_authorized import MAX_EVIDENCE_ROWS, _Budget, _read
 from app.clients.graph_hidden import HiddenReview
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import _fetch_all, _int_value
@@ -29,7 +29,7 @@ def _visible(
         elif row["source_id"] is not None and row["target_id"] is not None:
             edges.add(_int_value(row["item_id"]))
             nodes.update((_int_value(row["source_id"]), _int_value(row["target_id"])))
-    budget = _Budget(2001)
+    budget = _Budget(MAX_EVIDENCE_ROWS + 1)
     graph = _read(
         jobs.conn,
         jobs.kb_id,

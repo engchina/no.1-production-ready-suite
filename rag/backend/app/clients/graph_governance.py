@@ -5,7 +5,14 @@ import json
 from pr_backend_core.api import OffsetParams
 
 from app.clients.graph_assessment import context, prepare, sanitized
-from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, _Budget, _head, _read
+from app.clients.graph_authorized import (
+    MAX_EVIDENCE_ROWS,
+    AuthorizedEdge,
+    AuthorizedGraph,
+    _Budget,
+    _head,
+    _read,
+)
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_edge import allowed_types, attach_proof, release_edge, stage_edge
@@ -63,7 +70,7 @@ def _check_types(
     )
     if not total or _int_value(total["n"]) != len(original.nodes) + len(original.edges):
         raise BuildConflict
-    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS))
     if graph.partial or len(graph.nodes) != len(original.nodes):
         raise BuildConflict
     scope = GraphSourceScope(None, jobs.kb_id, build, "published", "published", 1)
@@ -78,7 +85,7 @@ def _check_types(
 
 
 def _check_merge(jobs: GraphJobs, key: str, edit: GraphEdit, original: AuthorizedGraph) -> None:
-    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS))
     nodes = {_id(n, "n", n.item_id): n for n in graph.nodes}
     if key not in nodes or graph.partial:
         raise BuildConflict
@@ -163,9 +170,9 @@ def create_edge(jobs: GraphJobs, request: CreateEdge) -> Governance:
 
 
 def _assessment_graph(jobs: GraphJobs, edge: AuthorizedEdge) -> AuthorizedGraph:
-    current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+    current = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS))
     # 未公開の手動追加や分類候補は通常の検索結果に含まれない。原文の権限も再照合する。
-    original = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000), original=True)
+    original = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS), original=True)
     if original.partial or edge not in original.edges:
         raise BuildConflict
     return current
@@ -199,7 +206,7 @@ def governance(
         raise BuildConflict
     if request and (request.build_id != build or request.item_id != key):
         raise BuildConflict
-    budget = _Budget(2000)
+    budget = _Budget(MAX_EVIDENCE_ROWS)
     graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
     try:
         target = _target(graph, key)
@@ -300,7 +307,7 @@ def governance(
                 )
                 for r in node.evidence
             ]
-            current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+            current = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS))
             if current.partial:
                 raise BuildConflict
             actual = next((n for n in current.nodes if n.item_id == target), None)
@@ -458,7 +465,7 @@ def governance(
             if config.mode == "strict" and not edit.type_id:
                 raise BuildConflict
             if edit.type_id:
-                current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+                current = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS))
                 ends = {n.item_id: n.type_id for n in current.nodes}
                 if (
                     current.partial
@@ -503,7 +510,7 @@ def changes(jobs: GraphJobs) -> Changes:
     """非表示にした関係も、現行版の全出典を読める管理者だけが再確認できる。"""
     if not jobs.active:
         raise KeyError
-    budget = _Budget(2000)
+    budget = _Budget(MAX_EVIDENCE_ROWS)
     graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
     return changes_for_graph(jobs, graph, partial=graph.partial or budget.remaining <= 0)
 
