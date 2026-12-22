@@ -16,6 +16,12 @@ from scripts.python_quality import PYTHON, git, paths
 
 # 同名の app と tests が複数あるので配備単位で検査する。
 FULL = {"rag/backend", "nl2sql/backend", "agent/backend", "suite/evaluation"}
+# 専用の必須 job が、依存をそろえて src と tests の全件を strict で検査する共有 package。
+# 軽量環境には pydantic が無く、BaseModel を継ぐ正しい class も新しい違反と数えてしまう（#7013）。
+DEDICATED = FULL | {
+    "platform/packages/backend_core",
+    "platform/packages/system_settings_backend",
+}
 # 軽量環境で診断を解消済みの領域は、比較元に同じ違反が残っていても失敗させる。
 CLEAN_PROJECTS = {
     Path("."),
@@ -140,7 +146,7 @@ def inspect(base: str, full: bool, report: Path | None = None) -> int:
     for name in configs:
         if name.suffix in PYTHON:
             directory = project(name, configs)
-            if str(directory) not in FULL:
+            if str(directory) not in DEDICATED:
                 groups.setdefault(directory, set()).add(name)
     failed = 0
     existing = 0

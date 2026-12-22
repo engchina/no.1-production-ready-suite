@@ -8,7 +8,8 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.mypy_changes import check, inspect, project, summarize
+from scripts.mypy_changes import DEDICATED, FULL, check, inspect, project, summarize
+from scripts.python_quality import paths
 
 
 class TypeChanges(unittest.TestCase):
@@ -39,6 +40,19 @@ class TypeChanges(unittest.TestCase):
                 result = json.loads(report.read_text())
                 self.assertEqual(result["blocking_added"], 0)
                 self.assertEqual(result["blocking_existing"], expected)
+
+    def test_dedicated_packages_are_fully_checked_elsewhere(self) -> None:
+        """補助検査から外す package は、専用の job の `mypy src tests` が全件を見る（#7013）。"""
+        workflow = Path(".github/workflows/ci.yml").read_text()
+        for name in DEDICATED - FULL:
+            with self.subTest(package=name):
+                files = paths("ls-files", "-z", "--", f"{name}/*.py")
+                self.assertTrue(files)
+                folders = {file.relative_to(name).parts[0] for file in files}
+                self.assertLessEqual(folders, {"src", "tests"})
+                job = workflow.split(f"working-directory: {name}\n", 1)[1]
+                job = job.split("working-directory:")[0]
+                self.assertIn("run: uv run --locked mypy src tests", job)
 
     def test_groups(self) -> None:
         self.assertEqual(project(Path("scripts/tests/check.py"), set()), Path("."))
