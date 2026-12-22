@@ -2351,19 +2351,6 @@ export interface SystemTablesOrphanDeletionData extends SystemTablesStatusData {
   foreign_key: SystemTableForeignKeyData;
 }
 
-// --- 設定: HuggingFace モデルダウンロード ---
-export interface HuggingFaceSettingsData {
-  endpoint: string;
-  token_configured: boolean;
-  config_source: "runtime";
-}
-
-export interface HuggingFaceSettingsUpdate {
-  endpoint: string;
-  token?: string;
-  clear_token?: boolean;
-}
-
 // --- 設定: アップロード保存先 ---
 
 // --- 設定: Parser adapter ---
@@ -4506,16 +4493,6 @@ export const api = {
   // 設定: Oracle AI Data Platform の連携の情報（読み取り専用。#5931）
   getAidpIntegration: (options: SettingsRequestOptions = {}) =>
     request<AidpIntegrationData>("/api/settings/database/aidp", { signal: options.signal }),
-
-  // 設定: HuggingFace モデルダウンロード
-  getHuggingFaceSettings: () =>
-    request<HuggingFaceSettingsData>("/api/settings/huggingface"),
-  updateHuggingFaceSettings: (body: HuggingFaceSettingsUpdate) =>
-    request<HuggingFaceSettingsData>("/api/settings/huggingface", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
 
   // チャットの添付（#2517）
   uploadChatAttachment: (file: File) => {

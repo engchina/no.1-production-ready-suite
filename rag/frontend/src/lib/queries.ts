@@ -26,7 +26,6 @@ import {
   type BatchUploadFailedItem,
   type BatchUploadResult,
   type KnowledgeBaseSummary,
-  type HuggingFaceSettingsUpdate,
   type DomainKeywordImportMode,
   type DocumentApproveRequest,
   type DocumentChunkPreviewRequest,
@@ -197,7 +196,6 @@ export const queryKeys = {
   databaseSettings: ["settings", "database"] as const,
   systemTables: SYSTEM_TABLES_QUERY_KEY,
   adbInfo: ["settings", "database", "adb"] as const,
-  huggingfaceSettings: ["settings", "huggingface"] as const,
   uploadStorageSettings: ["settings", "upload-storage"] as const,
   uploadPolicy: ["documents", "upload-policy"] as const,
   parserAdapterSettings: ["settings", "parser-adapters"] as const,
@@ -2168,26 +2166,6 @@ export function useModelSettings() {
   return useQuery({
     queryKey: queryKeys.modelSettings,
     queryFn: api.getModelSettings,
-  });
-}
-
-/** HuggingFace モデルダウンロード設定。 */
-export function useHuggingFaceSettings() {
-  return useQuery({
-    queryKey: queryKeys.huggingfaceSettings,
-    queryFn: api.getHuggingFaceSettings,
-  });
-}
-
-/** HuggingFace token / mirror endpoint のランタイム保存。 */
-export function useUpdateHuggingFaceSettings() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: HuggingFaceSettingsUpdate) =>
-      api.updateHuggingFaceSettings(payload),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.huggingfaceSettings });
-    },
   });
 }
 

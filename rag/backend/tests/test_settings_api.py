@@ -47,7 +47,6 @@ from app.schemas.settings import (
     EnterpriseAiModelSettings,
 )
 from app.security.permissions import permission_for_route
-from app.services.control import service_runtime_env
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
@@ -3467,122 +3466,6 @@ def _payload() -> dict[str, Any]:
             "rerank_model": "cohere.rerank-v4.0-fast",
         },
     }
-
-
-def test_get_huggingface_settings_masks_token(monkeypatch: MonkeyPatch) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "huggingface_endpoint", "https://hf-mirror.com")
-    monkeypatch.setattr(settings, "huggingface_token", "hf_secret")
-
-    body = client.get("/api/settings/huggingface").json()["data"]
-
-    assert "download_dir" not in body
-    assert body["endpoint"] == "https://hf-mirror.com"
-    assert body["token_configured"] is True
-    # token 実値はレスポンスに含めない。
-    assert "token" not in body
-    assert body["config_source"] == "runtime"
-
-
-def test_update_huggingface_settings_persists_env_and_mutates_runtime(
-    monkeypatch: MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "huggingface_token", "")
-    env_file = _settings_env_file(monkeypatch, tmp_path)
-
-    resp = client.patch(
-        "/api/settings/huggingface",
-        json={
-            "endpoint": "https://hf-mirror.com",
-            "token": "hf_new",
-        },
-    )
-
-    assert resp.status_code == 200
-    body = resp.json()["data"]
-    assert body["endpoint"] == "https://hf-mirror.com"
-    assert body["token_configured"] is True
-    assert settings.huggingface_token == "hf_new"
-    env_text = env_file.read_text(encoding="utf-8")
-    assert "HUGGINGFACE_DOWNLOAD_DIR" not in env_text
-    assert "RAG_HUGGINGFACE_TOKEN=hf_new" in env_text
-    assert "RAG_HUGGINGFACE_ENDPOINT=https://hf-mirror.com" in env_text
-    # huggingface_hub の標準名はコンテナへ渡すときだけ使い、.env には書かない（#211）。
-    assert "\nHF_TOKEN=" not in f"\n{env_text}"
-
-
-def test_update_huggingface_settings_keeps_token_when_blank(
-    monkeypatch: MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "huggingface_token", "hf_existing")
-    _settings_env_file(monkeypatch, tmp_path)
-
-    # token 未指定なら既存値を保持し、clear_token で削除する。
-    resp = client.patch(
-        "/api/settings/huggingface",
-        json={"endpoint": ""},
-    )
-    assert resp.status_code == 200
-    assert settings.huggingface_token == "hf_existing"
-
-    resp = client.patch(
-        "/api/settings/huggingface",
-        json={
-            "endpoint": "",
-            "clear_token": True,
-        },
-    )
-    assert resp.status_code == 200
-    assert settings.huggingface_token == ""
-    assert resp.json()["data"]["token_configured"] is False
-
-
-def test_update_huggingface_settings_normalizes_runtime_values(
-    monkeypatch: MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """保存した値は再起動を待たず、起動時の読み込みと同じ正規化で実行中の設定に入る（#1018）。"""
-    settings = get_settings()
-    monkeypatch.setattr(settings, "huggingface_endpoint", "")
-    monkeypatch.setattr(settings, "huggingface_token", "hf_existing")
-    env_file = _settings_env_file(monkeypatch, tmp_path)
-
-    resp = client.patch(
-        "/api/settings/huggingface",
-        json={"endpoint": "hf-mirror.com", "token": "  hf_new  "},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["data"]["endpoint"] == "https://hf-mirror.com"
-    assert settings.huggingface_endpoint == "https://hf-mirror.com"
-    assert settings.huggingface_token == "hf_new"
-    # サービスの起動 / 再起動で parser へ渡す値も scheme 付き。
-    assert service_runtime_env(settings)["HF_ENDPOINT"] == "https://hf-mirror.com"
-    assert service_runtime_env(settings)["HF_TOKEN"] == "hf_new"
-    env_text = env_file.read_text(encoding="utf-8")
-    assert "RAG_HUGGINGFACE_ENDPOINT=https://hf-mirror.com" in env_text
-    assert "RAG_HUGGINGFACE_TOKEN=hf_new" in env_text
-
-    # 空白だけの token は未入力として扱い、保存済みの token を保持する。
-    resp = client.patch(
-        "/api/settings/huggingface",
-        json={"endpoint": "https://hf-mirror.com", "token": "   "},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["data"]["token_configured"] is True
-    assert settings.huggingface_token == "hf_new"
-
-
-def test_update_huggingface_settings_rejects_removed_download_dir() -> None:
-    resp = client.patch(
-        "/api/settings/huggingface",
-        json={"download_dir": "/u01/models/huggingface", "endpoint": ""},
-    )
-    assert resp.status_code == 422
 
 
 def _wallet_zip(entries: dict[str, str] | None = None) -> bytes:

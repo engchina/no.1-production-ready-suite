@@ -32,8 +32,8 @@ PREFIXES = {"rag": "RAG_", "nl2sql": "NL2SQL_", "agent": "AGENT_"}
 # 属性名から機械的に決まらない旧名（製品の旧 alias・廃止した旧名）。値が None のものは移さない。
 EXPLICIT_RENAMES: dict[str, dict[str, str | None]] = {
     "rag": {
-        "HF_TOKEN": "RAG_HUGGINGFACE_TOKEN",
-        "HF_ENDPOINT": "RAG_HUGGINGFACE_ENDPOINT",
+        "HF_TOKEN": None,
+        "HF_ENDPOINT": None,
     },
     "nl2sql": {
         "APP_ADMIN_USERNAME": None,

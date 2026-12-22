@@ -8,6 +8,7 @@ from pytest import CaptureFixture
 
 from app.rag import oracle_schema
 from app.schemas.knowledge_base import DEFAULT_KNOWLEDGE_BASE_DESCRIPTION
+from app.security.permissions import ALL_PERMISSION_CODES
 
 
 def test_oracle_schema_sql_contains_required_rag_tables() -> None:
@@ -523,7 +524,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 210
+    assert len(statements) == 211
     assert all(
         statement.startswith(
             (
@@ -714,6 +715,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261217_6846_graph_rec_calls",
         "20261221_6998_retire_graph_trials",
         "20261222_7004_graph_cost_settings",
+        "20261222_7007_retire_huggingface_settings",
     ]
 
 
@@ -954,8 +956,12 @@ def test_structure_index_retirement_drops_only_its_tables() -> None:
 
 def test_graph_trial_retirement_checks_unreclaimed_objects_before_dropping() -> None:
     """未回収の試行が残る DB では、表も権限も消す前に止める（#6998）。"""
-    section = oracle_schema.oracle_schema_migration_sections()[-2]
-    assert section.name == "20261221_6998_retire_graph_trials" and section.destructive
+    section = next(
+        item
+        for item in oracle_schema.oracle_schema_migration_sections()
+        if item.name == "20261221_6998_retire_graph_trials"
+    )
+    assert section.destructive
     sql = section.sql
     stop, drop, revoke = (
         sql.index(text)
@@ -976,8 +982,12 @@ def test_graph_trial_retirement_checks_unreclaimed_objects_before_dropping() -> 
 
 def test_graph_cost_settings_keep_stopped_environments_stopped() -> None:
     """費用の設定で構築を止めていた環境は、更新の後も止まったままにする（#7004）。"""
-    section = oracle_schema.oracle_schema_migration_sections()[-1]
-    assert section.name == "20261222_7004_graph_cost_settings" and section.destructive
+    section = next(
+        item
+        for item in oracle_schema.oracle_schema_migration_sections()
+        if item.name == "20261222_7004_graph_cost_settings"
+    )
+    assert section.destructive
     allowed, stopped = section.sql.split("ELSE", 1)
     assert "generation_model" not in allowed and "SET '$.generation_model'" in stopped
     for sql in (allowed, stopped):
@@ -1039,3 +1049,12 @@ def test_evaluation_source_workbooks_migration_only_adds_objects() -> None:
     assert "UPDATE" not in sql
     assert "DELETE FROM" not in sql
     assert "DROP" not in sql
+
+
+def test_huggingface_settings_retirement_deletes_only_its_permission() -> None:
+    """画面を消した後に残る権限だけを消す（#7007）。残すとロールを保存できない。"""
+    section = oracle_schema.oracle_schema_migration_sections()[-1]
+    assert section.name == "20261222_7007_retire_huggingface_settings" and section.destructive
+    assert section.sql.count("DELETE FROM") == 1 and "DROP" not in section.sql
+    assert "USING 'menu.settings_huggingface'" in section.sql
+    assert "menu.settings_huggingface" not in ALL_PERMISSION_CODES

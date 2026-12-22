@@ -81,7 +81,6 @@ MENU_SETTINGS_GUARDRAIL = "menu.settings_guardrail"
 MENU_SETTINGS_EVALUATION = "menu.settings_evaluation"
 MENU_SETTINGS_ENTITY_INDEX = "menu.settings_entity_index"
 MENU_SETTINGS_SYSTEM_TABLES = "menu.settings_system_tables"
-MENU_SETTINGS_HUGGINGFACE = "menu.settings_huggingface"
 MENU_SETTINGS_SERVICES = "menu.settings_services"
 MENU_SETTINGS_OCI = "menu.settings_oci"
 MENU_SETTINGS_UPLOAD_STORAGE = "menu.settings_upload_storage"
@@ -189,7 +188,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_TRACE_RECORDING, _GROUP_OPERATIONS, "軌跡の記録"),
     _menu_permission(MENU_SETTINGS_CHAT_ATTACHMENTS, _GROUP_OPERATIONS, "チャットの添付"),
     _menu_permission(MENU_SETTINGS_ANSWER_NOTICE, _GROUP_OPERATIONS, "回答の注意書き"),
-    _menu_permission(MENU_SETTINGS_HUGGINGFACE, _GROUP_OPERATIONS, "HuggingFace"),
     _menu_permission(MENU_SETTINGS_SERVICES, _GROUP_OPERATIONS, "サービス"),
     _menu_permission(MENU_SETTINGS_OCI, _GROUP_SETTINGS, "OCI 認証"),
     _menu_permission(MENU_SETTINGS_UPLOAD_STORAGE, _GROUP_SETTINGS, "アップロード保存先"),
@@ -734,8 +732,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # 参照先のない行の削除（#511）は、作成・更新と同じ権限にする。
     ("POST", "/settings/database/system-tables/orphaned-rows/delete"): _any(SYSTEM_TABLES_MANAGE),
     # ---- 運用設定 ----
-    ("GET", "/settings/huggingface"): _any(MENU_SETTINGS_HUGGINGFACE),
-    ("PATCH", "/settings/huggingface"): _any(MENU_SETTINGS_HUGGINGFACE),
     ("GET", "/services/catalog"): _any(MENU_SETTINGS_SERVICES),
     # 文書解析の設定画面も parser サービスの状態を表示する。
     ("GET", "/services/{service_id}/status"): _any(

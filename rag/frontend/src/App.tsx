@@ -36,7 +36,6 @@ import { SearchClient } from "@/components/search/SearchClient";
 import { RunHistoryClient, RunHistoryDetailClient } from "@/components/history/RunHistoryClient";
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";
-import { HuggingFaceSettingsClient } from "@/components/settings/HuggingFaceSettingsClient";
 import { AnswerNoticeSettingsClient } from "@/components/settings/AnswerNoticeSettingsClient";
 import { ChatAttachmentSettingsClient } from "@/components/settings/ChatAttachmentSettingsClient";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
@@ -155,7 +154,6 @@ export function App() {
         <Route path={APP_ROUTES.settingsModel} element={<ModelSettingsClient />} />
         <Route path={APP_ROUTES.settingsDatabase} element={<SettingsDatabaseRoute />} />
         <Route path={APP_ROUTES.settingsSystemTables} element={<SettingsSystemTablesRoute />} />
-        <Route path={APP_ROUTES.settingsHuggingface} element={<SettingsHuggingfaceRoute />} />
         <Route path={APP_ROUTES.settingsServices} element={<SettingsServicesRoute />} />
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
@@ -584,15 +582,3 @@ function SettingsSystemTablesRoute() {
   );
 }
 
-function SettingsHuggingfaceRoute() {
-  return (
-    <div>
-      <PageHeader
-        wide
-        title={t("nav.settingsHuggingface")}
-        subtitle={t("settings.huggingface.subtitle")}
-      />
-      <HuggingFaceSettingsClient />
-    </div>
-  );
-}

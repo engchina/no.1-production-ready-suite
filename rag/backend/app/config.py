@@ -569,13 +569,6 @@ class Settings(
         ),
     )
 
-    # --- HuggingFace モデルダウンロード ---
-    # RAG_HUGGINGFACE_TOKEN / RAG_HUGGINGFACE_ENDPOINT。huggingface_hub が読む HF_TOKEN /
-    # HF_ENDPOINT は、サービス管理が起動/再起動の前にサービス実行用の env ファイルへ書き、
-    # parser の systemd の unit が EnvironmentFile で読む(#286)。
-    huggingface_token: str = Field(default="")
-    huggingface_endpoint: str = Field(default="")
-
     # CORS 許可オリジン（フロントエンド）
     cors_origins: list[str] = Field(default=["http://localhost:3000"])
 
@@ -2305,7 +2298,7 @@ class Settings(
         default=str(BACKEND_ROOT / "service-runtime.env"),
         description=(
             "マイクロサービスの unit が EnvironmentFile で読む実行用の env ファイル。"
-            "backend が起動/再起動の前に HuggingFace 設定と実効 OCI Enterprise AI 設定"
+            "backend が起動/再起動の前に 実効 OCI Enterprise AI 設定"
             "(model-settings.json 由来を含む)を書く(0600)。unit 側の path と一致させる。"
         ),
     )
@@ -2452,20 +2445,6 @@ class Settings(
     def normalize_model_settings_file(cls, value: str) -> str:
         """空指定は共通 `.env` と同じ階層の既定ファイルへ戻す。"""
         return value.strip() or DEFAULT_MODEL_SETTINGS_FILE
-
-    @field_validator("huggingface_endpoint")
-    @classmethod
-    def normalize_huggingface_endpoint(cls, value: str) -> str:
-        """ミラー URL に scheme を補う。
-
-        ``hf-mirror.com`` のように scheme なしで設定されると、HF hub の DL が
-        ``httpx.UnsupportedProtocol``(URL missing 'http(s)://')で失敗する。
-        scheme 省略時は ``https://`` を補う。空は空のまま(公式 hub 既定)。
-        """
-        endpoint = value.strip()
-        if endpoint and "://" not in endpoint:
-            return f"https://{endpoint}"
-        return endpoint
 
     @field_validator("rag_parser_adapter_backend", mode="before")
     @classmethod

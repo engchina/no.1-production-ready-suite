@@ -154,8 +154,6 @@ from app.schemas.settings import (
     FileTypeDefaultsGlobalData,
     FileTypeDefaultsSettingsData,
     FileTypeDefaultsUpdate,
-    HuggingFaceSettingsData,
-    HuggingFaceSettingsUpdate,
     ModelSettingsTestRequest,
     OciConfigField,
     ParserAdapterBackendSourceMatrixData,
@@ -348,24 +346,6 @@ def _system_schema_error_response(exc: SystemSchemaError) -> JSONResponse:
             "error_code": exc.code,
         },
     )
-
-
-@router.get("/huggingface", response_model=ApiResponse[HuggingFaceSettingsData])
-async def get_huggingface_settings() -> ApiResponse[HuggingFaceSettingsData]:
-    """HuggingFace モデルダウンロード設定を返す。token 実値は返さない。"""
-    return ApiResponse(data=_huggingface_settings_data(get_settings()))
-
-
-@router.patch("/huggingface", response_model=ApiResponse[HuggingFaceSettingsData])
-async def update_huggingface_settings(
-    payload: HuggingFaceSettingsUpdate,
-) -> ApiResponse[HuggingFaceSettingsData]:
-    """HuggingFace 設定を backend/.env と現在プロセスへ反映する。"""
-    settings = get_settings()
-    candidate = _huggingface_settings_candidate(settings, payload)
-    _persist_huggingface_settings(candidate)
-    _apply_huggingface_settings(settings, candidate)
-    return ApiResponse(data=_huggingface_settings_data(settings))
 
 
 @router.get("/parser-adapters", response_model=ApiResponse[ParserAdapterSettingsData])
@@ -1013,60 +993,6 @@ async def _run_model_settings_test(
     )
     top_score = ranks[0][1] if ranks else None
     return {"ranked_count": len(ranks), "top_score": top_score}
-
-
-def _huggingface_settings_data(settings: Settings) -> HuggingFaceSettingsData:
-    """Settings から HuggingFace 設定の表示用データを作る(token 実値は返さない)。"""
-    return HuggingFaceSettingsData(
-        endpoint=settings.huggingface_endpoint,
-        token_configured=bool(settings.huggingface_token.strip()),
-        config_source="runtime",
-    )
-
-
-def _huggingface_settings_candidate(
-    base: Settings,
-    payload: HuggingFaceSettingsUpdate,
-) -> Settings:
-    """更新 payload を適用した一時 Settings を作る。
-
-    `model_copy` は validator を実行しないため、起動時の読み込みと同じ正規化（scheme の補完）を
-    ここで行う。正規化しないと、backend を再起動するまで scheme なしの endpoint が実行中の設定と
-    サービスの `HF_ENDPOINT` に渡り、モデルの DL が失敗する（#1018）。token は前後の空白を除き、
-    空白だけなら未入力（保存済みの値を保持）とする。
-    """
-    updates = {
-        "huggingface_endpoint": Settings.normalize_huggingface_endpoint(payload.endpoint),
-        "huggingface_token": _secret_value(
-            current=base.huggingface_token,
-            update=None if payload.token is None else payload.token.strip(),
-            clear=payload.clear_token,
-        ),
-    }
-    return base.model_copy(update=updates)
-
-
-def _apply_huggingface_settings(target: Settings, source: Settings) -> None:
-    """HuggingFace 関連設定だけ現在プロセスへ反映する。"""
-    target.huggingface_endpoint = source.huggingface_endpoint
-    target.huggingface_token = source.huggingface_token
-
-
-def _persist_huggingface_settings(settings: Settings) -> None:
-    """HuggingFace 設定を backend/.env へ永続化する。
-
-    parser の huggingface_hub へは、サービス管理が起動/再起動の前に HF_TOKEN / HF_ENDPOINT として
-    サービス実行用の env ファイルへ書いて渡す(#286)。
-    """
-    _write_env_values(
-        BACKEND_ENV_FILE,
-        {
-            "RAG_HUGGINGFACE_TOKEN": settings.huggingface_token,
-            "RAG_HUGGINGFACE_ENDPOINT": settings.huggingface_endpoint,
-        },
-        section_comment="# HuggingFace モデルダウンロード",
-        error_detail="HuggingFace 設定を backend/.env へ保存できませんでした。",
-    )
 
 
 def _file_type_defaults_data(settings: Settings) -> FileTypeDefaultsSettingsData:

@@ -8,7 +8,6 @@ import {
   FileStack,
   FlaskConical,
   FolderTree,
-  HardDriveDownload,
   History,
   Languages,
   Layers3,
@@ -307,13 +306,6 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.settingsAnswerNotice",
         icon: ANSWER_NOTICE_NAV_ITEM.icon as LucideIcon,
         permission: MENU_PERMISSIONS.settingsAnswerNotice,
-      },
-      {
-        href: APP_ROUTES.settingsHuggingface,
-        labelKey: "nav.settingsHuggingface",
-        sidebarLabelKey: "nav.settingsHuggingface.sidebar",
-        icon: HardDriveDownload,
-        permission: MENU_PERMISSIONS.settingsHuggingface,
       },
       {
         href: APP_ROUTES.settingsServices,

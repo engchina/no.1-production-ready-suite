@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 const scopes = {
-  rag: { minimum: 41, graphs: ["wiki", "graph"], mobile: "mobile" },
+  rag: { minimum: 40, graphs: ["wiki", "graph"], mobile: "mobile" },
   nl2sql: { minimum: 40, graphs: ["ontology", "er"], mobile: "mobile-375" },
   agent: { minimum: 29, graphs: [], mobile: "mobile-375" },
 };
