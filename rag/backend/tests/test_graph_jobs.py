@@ -5,13 +5,15 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_job_store import BuildConflict, GraphJobs, _graph_manifest_sql
 from app.clients.oracle import (
     OracleClient,
     OracleConnectionProtocol,
     _execute,
+    _fetch_all,
     _fetch_one,
     _json_loads,
+    _with_tenant_bind,
 )
 from app.rag.request_context import (
     AuditRequestContext,
@@ -207,6 +209,34 @@ def _check(conn: OracleConnectionProtocol) -> None:
             "DELETE FROM rag_document_knowledge_bases WHERE document_id=:key",
             {"key": current},
         )
+        # 重複は、自前の索引があれば自分の原文、無ければ正本を使う（通常の検索と同じ。#7022）。
+        own, reuse = uuid4().hex, uuid4().hex
+        for key in (own, reuse):
+            row = {"key": key, "tenant": tenant, "doc": doc}
+            _execute(
+                conn,
+                """INSERT INTO rag_documents
+                (document_id,file_name,tenant_id_hash,status,duplicate_of_document_id)
+                VALUES (:key,:key,:tenant,'INDEXED',:doc)""",
+                row,
+            )
+            _execute(
+                conn,
+                """INSERT INTO rag_document_knowledge_bases
+                (knowledge_base_id,document_id,tenant_id_hash) VALUES (:other,:key,:tenant)""",
+                {"other": other, "key": key, "tenant": tenant},
+            )
+        for statement in (
+            """INSERT INTO rag_document_recipes
+            (recipe_id,document_id,slot_no,status,tenant_id_hash)
+            VALUES (:own,:own,1,'INDEXED',:tenant)""",
+            """INSERT INTO rag_chunk_sets
+            (chunk_set_id,document_id,recipe_id,tenant_id_hash,status,is_active,chunk_count)
+            VALUES (:own,:own,:own,:tenant,'INDEXED',1,1)""",
+        ):
+            _execute(conn, statement, {"own": own, "tenant": tenant})
+        used = _fetch_all(conn, _graph_manifest_sql(), _with_tenant_bind({"kb": other}))
+        assert {row["member_id"]: row["chunk_set_id"] for row in used} == {own: own, reuse: doc}
         confirm = BuildConfirmation(
             request_key="a",
             manifest_digest=preview.manifest_digest,

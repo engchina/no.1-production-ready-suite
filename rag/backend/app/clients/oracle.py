@@ -15282,6 +15282,19 @@ _DUPLICATE_HAS_OWN_INDEX_SQL = """
 """
 
 
+def _indexed_source_id_sql(alias: str) -> str:
+    """ナレッジベースに属する文書が、どの文書の原文を使うか(#7022)。
+
+    通常の検索(``_duplicate_reuses_canonical_sql``)と同じ規則。自前の索引を持つ重複は自分を、
+    持たない重複は正本を使う。副問い合わせを含むので、GROUP BY と ON には直接書かず列にして使う。
+    """
+    own_index = _DUPLICATE_HAS_OWN_INDEX_SQL.strip().replace("duplicate_d.", f"{alias}.")
+    return (
+        f"CASE WHEN {alias}.duplicate_of_document_id IS NULL OR {own_index} "
+        f"THEN {alias}.document_id ELSE {alias}.duplicate_of_document_id END"
+    )
+
+
 def _duplicate_reuses_canonical_sql(*, include_superseded: bool) -> str:
     """KB に属する重複の文書が、正本の chunk を検索に使う条件(#1381)。
 

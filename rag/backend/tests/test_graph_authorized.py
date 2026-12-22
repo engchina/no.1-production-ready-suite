@@ -206,7 +206,9 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
         assert f"{alias}.superseded_by_document_id IS NULL" in sql
         assert f"DECODE({alias}.tenant_id_hash,k.tenant_id_hash,1,0)=1" in sql
     assert "m.knowledge_base_id=k.knowledge_base_id" in sql
-    assert "NVL(member_doc.duplicate_of_document_id,member_doc.document_id)" in sql
+    # 自前の索引を持つ重複は、通常の検索と同じく自分の原文を使う（#7022）。
+    assert "own_cs.document_id = member_doc.document_id" in sql
+    assert "THEN member_doc.document_id ELSE member_doc.duplicate_of_document_id END" in sql
     # 所属の確認は KB の文書を先に 1 回だけ集計する。テナントの全文書に 1 件ずつ行わない（#7020）。
     assert "members AS (" in sql and "d.document_id=member_info.source_id" in sql
     assert "CROSS APPLY (" not in sql

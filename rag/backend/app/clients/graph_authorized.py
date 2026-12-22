@@ -16,6 +16,7 @@ from app.clients.oracle import (
     _document_chunk_view_from_row,
     _fetch_all,
     _fetch_one,
+    _indexed_source_id_sql,
     _int_value,
     _json_loads,
     _oracle_access_predicate_sql,
@@ -276,18 +277,22 @@ def _rows(
         connection,
         f"""
         WITH {endpoints} members AS (
-            SELECT NVL(member_doc.duplicate_of_document_id,member_doc.document_id) AS source_id,
-                CASE WHEN COUNT(*)=1 AND COUNT(member_doc.duplicate_of_document_id)=0
-                     THEN 1 ELSE 0 END AS direct_member
-            FROM rag_knowledge_bases k
-            JOIN rag_document_knowledge_bases m ON m.knowledge_base_id=k.knowledge_base_id
-                AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
-            JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
-                AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
-                AND member_doc.superseded_by_document_id IS NULL
-                AND {_oracle_access_predicate_sql(alias="member_doc")}
-            WHERE k.knowledge_base_id=:kb
-            GROUP BY NVL(member_doc.duplicate_of_document_id,member_doc.document_id)
+            SELECT source_id,
+                CASE WHEN COUNT(*)=1 AND MIN(document_id)=source_id THEN 1 ELSE 0 END
+                    AS direct_member
+            FROM (
+                SELECT member_doc.document_id,
+                    {_indexed_source_id_sql("member_doc")} AS source_id
+                FROM rag_knowledge_bases k
+                JOIN rag_document_knowledge_bases m ON m.knowledge_base_id=k.knowledge_base_id
+                    AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
+                    AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                    AND member_doc.superseded_by_document_id IS NULL
+                    AND {_oracle_access_predicate_sql(alias="member_doc")}
+                WHERE k.knowledge_base_id=:kb
+            )
+            GROUP BY source_id
         ), readable AS (
             SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
                 c.chunk_index,c.metadata_json,d.file_name AS document_name,member_info.direct_member
