@@ -217,6 +217,24 @@ async def test_history_only_receives_safe_codes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "logged"),
+    [
+        *((r, r) for r in ("incomplete", "counts", "fragment", "coverage", "evidence", "support")),
+        ("private-detail", "CandidateError"),
+    ],
+)
+async def test_failed_inspection_is_logged_without_payload(
+    harness: Mock, caplog: pytest.LogCaptureFixture, reason: str, logged: str
+) -> None:
+    harness.extract.side_effect = CandidateError(reason, "private-name")
+    harness.jobs.finish.return_value.state = "FAILED"
+    assert await _build(harness) == "FAILED"
+    assert f"（{logged}）" in caplog.text
+    assert "private" not in caplog.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("exc", [BuildConflict(), KeyError("private")])
 async def test_input_access_conflict_does_not_claim_document_change(
     harness: Mock, exc: Exception

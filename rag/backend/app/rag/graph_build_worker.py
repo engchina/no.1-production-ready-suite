@@ -15,6 +15,8 @@ from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.schemas.graph_jobs import GraphBuild
 
 _LOG = logging.getLogger(__name__)
+# 候補の検査の固定の理由。ログに出してよい値だけを挙げる。
+_INSPECTIONS = ("incomplete", "counts", "fragment", "coverage", "evidence", "support")
 
 
 async def run_graph_build(
@@ -137,6 +139,8 @@ async def run_graph_build(
         ):
             reason = str(exc.args[0])
             failure_code = BuildFailure(reason.upper())
+        elif isinstance(exc, CandidateError) and exc.args[0] in _INSPECTIONS:
+            reason = str(exc.args[0])
         elif isinstance(exc, (BuildConflict, KeyError)) and inputs is None:
             # 入力確認には所属・権限・リースも含む。原文の変更と断定しない。
             failure_code = BuildFailure.INPUT_CHECK_FAILED
