@@ -1,10 +1,12 @@
 """KB の事前確認、要求の冪等性とリース（D-6494）。"""
 
+import json
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from app.clients.graph_authorized import _rows
 from app.clients.graph_job_store import BuildConflict, GraphJobs, _graph_manifest_sql
 from app.clients.oracle import (
     OracleClient,
@@ -108,6 +110,65 @@ def test_management_permission(method: str, suffix: str) -> None:
     assert permission_for_route(method, path) == frozenset(
         {GRAPH_BUILD, GRAPH_PUBLISH} if method == "GET" else {GRAPH_BUILD}
     )
+
+
+def _check_read_sources(
+    conn: OracleConnectionProtocol, kb: str, *, own: str, reuse: str, canonical: str, tenant: str
+) -> None:
+    """公開済みの Graph の読み込みが、構築と同じ側の原文を使うことを確かめる（#7022）。"""
+    _execute(conn, "SAVEPOINT graph_read", {})
+    base = {"kb": kb, "digest": "a" * 64}
+    _execute(
+        conn,
+        """INSERT INTO rag_kb_graph_configs
+        (knowledge_base_id,revision,config_digest,config_json,actor_uuid)
+        VALUES (:kb,1,:digest,JSON('{}'),'actor')""",
+        base,
+    )
+    _execute(
+        conn,
+        """INSERT INTO rag_kb_graph_builds (knowledge_base_id,build_id,request_key,
+            config_revision,manifest_digest,expected_generation,actor_uuid)
+        VALUES (:kb,'read','read',1,:digest,0,'actor')""",
+        base,
+    )
+    for number, source in enumerate((own, canonical), 1):
+        _execute(
+            conn,
+            """INSERT INTO rag_chunks (chunk_id,document_id,chunk_set_id,chunk_index,
+                chunk_text,search_text,tenant_id_hash)
+            VALUES (:source,:source,:source,0,'合成原文','合成原文',:tenant)""",
+            {"source": source, "tenant": tenant},
+        )
+        evidence = {
+            "row_id": 1,
+            "chunk_pk": 1,
+            "document_id": source,
+            "chunk_set_id": source,
+            "chunk_id": source,
+            "element_ids": [],
+            "text_sha256": "a" * 64,
+        }
+        _execute(
+            conn,
+            """INSERT INTO rag_kb_graph_nodes (knowledge_base_id,build_id,node_id,node_json)
+            VALUES (:kb,'read',:id,JSON(:node))""",
+            {"kb": kb, "id": number, "node": json.dumps({"title": "x", "evidence": [evidence]})},
+        )
+
+    def read() -> dict[object, object]:
+        rows = _rows(conn, kb, "read", {}, edge=False, remaining=10)
+        return {row["document_id"]: row["direct_member"] for row in rows}
+
+    # 自分の原文は直接の所属として、正本の原文は写しを通したものとして読む。
+    assert read() == {own: 1, canonical: 0}
+    _execute(
+        conn,
+        "DELETE FROM rag_document_knowledge_bases WHERE knowledge_base_id=:kb AND document_id=:id",
+        {"kb": kb, "id": reuse},
+    )
+    assert read() == {own: 1}
+    _execute(conn, "ROLLBACK TO SAVEPOINT graph_read", {})
 
 
 def _check(conn: OracleConnectionProtocol) -> None:
@@ -237,6 +298,7 @@ def _check(conn: OracleConnectionProtocol) -> None:
             _execute(conn, statement, {"own": own, "tenant": tenant})
         used = _fetch_all(conn, _graph_manifest_sql(), _with_tenant_bind({"kb": other}))
         assert {row["member_id"]: row["chunk_set_id"] for row in used} == {own: own, reuse: doc}
+        _check_read_sources(conn, other, own=own, reuse=reuse, canonical=doc, tenant=tenant)
         confirm = BuildConfirmation(
             request_key="a",
             manifest_digest=preview.manifest_digest,
