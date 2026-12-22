@@ -37,7 +37,7 @@ WHERE table_name IN (
 );
 ```
 
-4. 同じユーザーで、DB に登録した資格証明を利用できること、GraphRAG のオブジェクトの作成・回収、モデルへの接続が許可されていることを確認します。次の SQL で全件構築には `DBMS_AI_GRAPHRAG` と `DBMS_LOCK`、関係の型の推定も使う場合はさらに `DBMS_VECTOR_CHAIN` が見えることを確認します。パッケージが見えても、実行権限や OCI 側のモデル利用権限までは保証されません。合成文書だけの小さな KB を構築して確認します。
+4. 同じユーザーで、GraphRAG のオブジェクトの作成・回収が許可されていることを確認します。次の SQL で `DBMS_AI_GRAPHRAG`・`DBMS_LOCK`・`DBMS_VECTOR_CHAIN`（資格証明の作成と関係の型の推定に使う）の 3 つが見えることを確認します。パッケージが見えても、実行権限や OCI 側のモデル利用権限までは保証されません。資格証明を作った後に、合成文書だけの小さな KB を構築して確認します。
 
 ```sql
 SELECT DISTINCT object_name FROM all_objects

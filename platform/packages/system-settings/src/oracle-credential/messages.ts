@@ -12,7 +12,7 @@ export const ORACLE_CREDENTIAL_MESSAGES = {
   missingUser: "User OCID",
   missingTenancy: "Tenancy OCID",
   missingFingerprint: "Fingerprint",
-  missingCompartment: "コンパートメント OCID（PLATFORM_OCI_COMPARTMENT_ID）",
+  missingCompartment: "PLATFORM_OCI_COMPARTMENT_ID",
   missingKeyFile: "秘密鍵ファイル",
   missingKeyPermissions: "秘密鍵のファイル権限 (0600)",
   missingKeyEncrypted: "非暗号化の秘密鍵",

@@ -89,7 +89,7 @@ it("OCI 認証材料が足りないときは不足の項目を出し、実行で
   const create = vi.fn<Create>();
   const card = await mount({ oci_auth_ready: false, missing_fields: ["compartment", "unknown_field"] }, create);
   try {
-    expect(card.host.textContent).toContain("コンパートメント OCID（PLATFORM_OCI_COMPARTMENT_ID）、OCI 認証設定");
+    expect(card.host.textContent).toContain("PLATFORM_OCI_COMPARTMENT_ID、OCI 認証設定");
     expect(card.host.querySelector("input")!.disabled).toBe(true);
     expect(card.button("Credential を作成").disabled).toBe(true);
     expect(card.button("最新情報を取得")).toBeTruthy();

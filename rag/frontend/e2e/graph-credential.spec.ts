@@ -75,7 +75,7 @@ test("コンパートメントが未設定なら不足を示し、作成でき�
   await mockCredential(page, { missing: ["compartment"] });
   await page.goto(PATH);
   const card = page.getByTestId("graph-credential-card");
-  await expect(card.getByText(/コンパートメント OCID（PLATFORM_OCI_COMPARTMENT_ID）/)).toBeVisible();
+  await expect(card.getByText(/PLATFORM_OCI_COMPARTMENT_ID/)).toBeVisible();
   await expect(card.getByRole("textbox")).toBeDisabled();
   await expect(card.getByRole("button", { name: "Credential を作成" })).toBeDisabled();
   await expectNoPageOverflow(page);
