@@ -183,6 +183,22 @@ def _check(conn: OracleConnectionProtocol) -> None:
                 (knowledge_base_id,document_id,tenant_id_hash) VALUES (:kb,:key,:tenant)""",
                 {"kb": kb, "key": key, "tenant": tenant},
             )
+            if key == superseded:
+                # 解析済みの旧版にする。止まる理由を「正本が旧版」だけにする。
+                _execute(
+                    conn,
+                    """INSERT INTO rag_document_recipes
+                    (recipe_id,document_id,slot_no,status,tenant_id_hash)
+                    VALUES (:key,:key,1,'INDEXED',:tenant)""",
+                    {"key": key, "tenant": tenant},
+                )
+                _execute(
+                    conn,
+                    """INSERT INTO rag_chunk_sets (chunk_set_id,document_id,recipe_id,
+                        tenant_id_hash,status,is_active,chunk_count)
+                    VALUES (:key,:key,:key,:tenant,'INDEXED',1,1)""",
+                    {"key": key, "tenant": tenant},
+                )
             if newer:
                 assert store.preview() == preview
         assert store.preview().blocked_document_ids == [current]
