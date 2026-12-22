@@ -9,17 +9,21 @@
 
 ## 更新の前（旧版のまま）
 
-対象のナレッジベース（公開済みの Graph があり、自分の索引を持つ写しが属するもの）を調べる。0 件なら、更新だけでよい。
+対象のナレッジベース（自分の索引を持つ写しが属し、公開済みの Graph か終わっていない構築があるもの）を調べる。0 件なら、更新だけでよい。
 
 ```sql
-SELECT DISTINCT h.knowledge_base_id
-FROM rag_kb_graph_heads h
-JOIN rag_document_knowledge_bases m ON m.knowledge_base_id = h.knowledge_base_id
+SELECT DISTINCT m.knowledge_base_id
+FROM rag_document_knowledge_bases m
 JOIN rag_documents d ON d.document_id = m.document_id
 JOIN rag_chunk_sets s ON s.document_id = d.document_id
 WHERE d.duplicate_of_document_id IS NOT NULL
   AND d.superseded_by_document_id IS NULL
-  AND s.is_active = 1 AND s.status = 'INDEXED';
+  AND s.is_active = 1 AND s.status = 'INDEXED'
+  AND (EXISTS (SELECT 1 FROM rag_kb_graph_heads h
+               WHERE h.knowledge_base_id = m.knowledge_base_id)
+    OR EXISTS (SELECT 1 FROM rag_kb_graph_builds b
+               WHERE b.knowledge_base_id = m.knowledge_base_id
+                 AND b.state IN ('QUEUED', 'RUNNING', 'CANCELLING', 'REVIEW')));
 ```
 
 対象の訂正・非表示・手動の関係を、Graph の画面で確かめて控える。
