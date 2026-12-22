@@ -2,6 +2,7 @@
 
 from unittest.mock import Mock
 
+import oracledb
 import pytest
 from pydantic import ValidationError
 
@@ -21,7 +22,6 @@ def config(monkeypatch: pytest.MonkeyPatch) -> GraphPolicy:
     settings = get_settings().model_copy(
         update={
             "graph_generation_model": "synthetic",
-            "graph_credential_name": "test",
         }
     )
     monkeypatch.setattr(limits, "get_settings", lambda: settings)
@@ -47,11 +47,33 @@ def test_empty_model_stops_builds(
 ) -> None:
     config.generation_model = model
     monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
-    monkeypatch.setattr(limits, "database_ready", lambda *_: True)
+    monkeypatch.setattr(limits, "prerequisites", lambda *_: (True, True))
     view = limits.status(Mock())
     assert view.can_start is bool(model)
     assert view.reasons == ([] if model else ["MISSING_MODEL"])
     assert "credential_name" not in view.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("row", "reasons"),
+    [
+        ({"credentials": 1, "packages": 2}, []),
+        ({"credentials": 0, "packages": 2}, ["MISSING_CREDENTIAL"]),
+        ({"credentials": 1, "packages": 1}, ["DATABASE_UNAVAILABLE"]),
+        (oracledb.DatabaseError("synthetic"), ["DATABASE_UNAVAILABLE"]),
+    ],
+)
+def test_credential_and_packages_are_checked_in_the_database(
+    monkeypatch: pytest.MonkeyPatch, config: GraphPolicy, row: object, reasons: list[str]
+) -> None:
+    monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
+    fetch = Mock(side_effect=[row])
+    monkeypatch.setattr(limits, "_fetch_one", fetch)
+    settings = limits.get_settings().model_copy(update={"oci_genai_embedding_model": "synthetic"})
+    monkeypatch.setattr(limits, "get_settings", lambda: settings)
+    view = limits.status(Mock())
+    assert view.reasons == reasons and view.can_start is (not reasons)
+    assert fetch.call_args.args[2] == {"credential": "RAG_OCI_CRED"}
 
 
 @pytest.mark.parametrize(

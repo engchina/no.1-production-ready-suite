@@ -30,6 +30,12 @@ from pr_backend_core.oracle_errors import is_oracle_connection_error
 from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session, local_session_time_zone
 from pr_backend_core.timezones import session_time_zone_offset
+from pr_system_settings.oracle_credential import (
+    OciSigningMaterial,
+    OracleCredentialAlreadyExistsError,
+    create_credential,
+    credential_status,
+)
 
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
 from app.settings import Settings
@@ -140,10 +146,8 @@ class SelectAiCredentialMissingError(OracleAdapterError):
         super().__init__(f"Select AI Credential {qualified} が存在しません。")
 
 
-class SelectAiCredentialExistsError(OracleAdapterError):
-    """明示的な再作成指定なしに既存 Credential を上書きしようとした。"""
-
-    code = "SELECT_AI_CREDENTIAL_EXISTS"
+# 明示的な再作成指定なしに既存 Credential を上書きしようとした（共通の処理の例外。#7005）。
+SelectAiCredentialExistsError = OracleCredentialAlreadyExistsError
 
 
 class TabularImportValidationError(OracleAdapterError):
@@ -3382,9 +3386,7 @@ class OracleNl2SqlAdapter:
         if not safe_name:
             raise OracleAdapterError("credential_name が空です。")
         with self.connection() as conn, conn.cursor() as cursor:
-            schema_name = self._current_schema(cursor)
-            exists = self._select_ai_credential_exists_with_cursor(cursor, safe_name)
-        return schema_name, exists
+            return credential_status(cursor, safe_name)
 
     def create_select_ai_credential(
         self,
@@ -3401,44 +3403,25 @@ class OracleNl2SqlAdapter:
         if not safe_name:
             raise OracleAdapterError("credential_name が空です。")
         with self.connection() as conn, conn.cursor() as cursor:
-            exists = self._select_ai_credential_exists_with_cursor(cursor, safe_name)
-            if exists and not recreate:
-                raise SelectAiCredentialExistsError(
-                    f'Select AI Credential "{safe_name}" は既に存在します。'
-                )
-            if exists:
-                self._execute_plsql(
+            try:
+                operation = create_credential(
                     cursor,
-                    """
-                    BEGIN
-                        DBMS_CLOUD.DROP_CREDENTIAL(credential_name => :credential_name);
-                    END;
-                    """,
-                    {"credential_name": safe_name},
+                    name=safe_name,
+                    package="DBMS_CLOUD",
+                    material=OciSigningMaterial(
+                        user_ocid=user_ocid,
+                        tenancy_ocid=tenancy_ocid,
+                        fingerprint=fingerprint,
+                        private_key=private_key,
+                    ),
+                    recreate=recreate,
                 )
-            self._execute_plsql(
-                cursor,
-                """
-                BEGIN
-                    DBMS_CLOUD.CREATE_CREDENTIAL(
-                        credential_name => :credential_name,
-                        user_ocid => :user_ocid,
-                        tenancy_ocid => :tenancy_ocid,
-                        private_key => :private_key,
-                        fingerprint => :fingerprint
-                    );
-                END;
-                """,
-                {
-                    "credential_name": safe_name,
-                    "user_ocid": user_ocid,
-                    "tenancy_ocid": tenancy_ocid,
-                    "private_key": private_key,
-                    "fingerprint": fingerprint,
-                },
-            )
+            except OracleCredentialAlreadyExistsError:
+                raise
+            except Exception as exc:
+                raise OracleAdapterError(f"Oracle PL/SQL 実行に失敗しました: {exc}") from exc
             conn.commit()
-        return "recreated" if exists else "created"
+        return operation
 
     @staticmethod
     def _current_schema(cursor: Any) -> str:

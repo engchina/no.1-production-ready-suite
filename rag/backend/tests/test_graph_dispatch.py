@@ -40,15 +40,14 @@ def policy() -> gate.Execution:
 
 def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = SimpleNamespace(
-        graph_credential_name="dummy_credential",
         graph_generation_model="",
         oci_genai_embedding_model="m2",
         graph_generation_region="ap-osaka-1",
         oci_genai_embedding_region="ap-osaka-1",
     )
     monkeypatch.setattr(graph_limits, "_fetch_one", Mock(return_value=None))
-    ready = Mock(return_value=True)
-    monkeypatch.setattr(graph_limits, "database_ready", ready)
+    ready = Mock(return_value=(True, True))
+    monkeypatch.setattr(graph_limits, "prerequisites", ready)
     jobs = Mock(kb_id="kb", active=True)
     config = SimpleNamespace(
         extraction_model_ref=None,
@@ -70,7 +69,8 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     fetch.return_value = {"revision": 1}
     first = gate.execution(jobs)
     assert first and not first.automatic
-    assert "dummy_credential" not in str(first.summary())
+    assert first.generation["credential_name"] == "RAG_OCI_CRED"
+    assert "RAG_OCI_CRED" not in str(first.summary())
     config.relation_types = ("r",)
     fetch.side_effect = [{"revision": 1}, None]
     assert gate.execution(jobs) is None
@@ -86,7 +86,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     config.extraction_model_ref = "m1"
     assert gate.execution(jobs) is None
     config.extraction_model_ref = None
-    ready.return_value = False
+    ready.return_value = (False, True)
     assert gate.execution(jobs) is None
 
 

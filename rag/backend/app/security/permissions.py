@@ -93,6 +93,8 @@ MENU_SETTINGS_TRACE_RECORDING = "menu.settings_trace_recording"
 MENU_SETTINGS_CHAT_ATTACHMENTS = "menu.settings_chat_attachments"
 # 回答の注意書き（設定は製品ごと。運用設定のチャットの添付の下。#2405・#2449・#2546）。
 MENU_SETTINGS_ANSWER_NOTICE = "menu.settings_answer_notice"
+# Graph の構築に使う DB の中の OCI 資格証明（NL2SQL の Select AI Credential と同じ位置。#7005）。
+MENU_SETTINGS_GRAPH_CREDENTIAL = "menu.settings_graph_credential"
 MENU_SECURITY_USERS = "menu.security_users"
 MENU_SECURITY_ROLES = "menu.security_roles"
 # 外部の MCP クライアント向けの API キー（RAG / NL2SQL 共通。#1805）。
@@ -189,6 +191,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_TRACE_RECORDING, _GROUP_OPERATIONS, "軌跡の記録"),
     _menu_permission(MENU_SETTINGS_CHAT_ATTACHMENTS, _GROUP_OPERATIONS, "チャットの添付"),
     _menu_permission(MENU_SETTINGS_ANSWER_NOTICE, _GROUP_OPERATIONS, "回答の注意書き"),
+    _menu_permission(MENU_SETTINGS_GRAPH_CREDENTIAL, _GROUP_OPERATIONS, "Graph Credential"),
     _menu_permission(MENU_SETTINGS_HUGGINGFACE, _GROUP_OPERATIONS, "HuggingFace"),
     _menu_permission(MENU_SETTINGS_SERVICES, _GROUP_OPERATIONS, "サービス"),
     _menu_permission(MENU_SETTINGS_OCI, _GROUP_SETTINGS, "OCI 認証"),
@@ -713,6 +716,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # Oracle AI Data Platform の連携の情報（読み取り専用。#5931）。
     ("GET", "/settings/database/aidp"): _any(MENU_SETTINGS_DATABASE),
     # 回答の注意書き（設定は製品ごと。#2449）。
+    ("GET", "/settings/graph-credential"): _any(MENU_SETTINGS_GRAPH_CREDENTIAL),
+    ("POST", "/settings/graph-credential"): _any(MENU_SETTINGS_GRAPH_CREDENTIAL),
     ("GET", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     ("PUT", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     # チャットの添付を使うか（設定は製品ごと。#2517）。

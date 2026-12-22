@@ -18,6 +18,9 @@ from app.config import Settings, get_settings
 from app.rag.request_context import current_audit_request_context
 from app.schemas.graph_limits import GraphPolicy, PolicyStatus, PolicyUpdate
 
+# DB の中の OCI 資格証明の固定名。運用設定の「Graph Credential」で作る（#7005）。
+GRAPH_CREDENTIAL_NAME = "RAG_OCI_CRED"
+
 
 def lock(conn: OracleConnectionProtocol) -> None:
     # 初回（設定行なし）も、複数のプロセスが同じ上限を同時に使えないようにする。
@@ -49,23 +52,21 @@ def policy(conn: OracleConnectionProtocol, settings: Settings) -> tuple[int, Gra
     )
 
 
-def database_ready(conn: OracleConnectionProtocol, credential: str) -> bool:
-    if not credential:
-        return False
+def prerequisites(conn: OracleConnectionProtocol) -> tuple[bool, bool]:
+    """（`RAG_OCI_CRED` があるか, 構築に要る Oracle の package を使えるか）。"""
     try:
-        return bool(
-            _fetch_one(
-                conn,
-                """SELECT 1 AS ready FROM user_credentials
-          WHERE credential_name=:credential AND
+        row = _fetch_one(
+            conn,
+            """SELECT (SELECT COUNT(*) FROM user_credentials
+              WHERE credential_name=:credential) AS credentials,
           (SELECT COUNT(DISTINCT object_name) FROM all_objects
            WHERE object_type='PACKAGE' AND status='VALID'
-           AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK'))=2""",
-                {"credential": credential},
-            )
+           AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK')) AS packages FROM dual""",
+            {"credential": GRAPH_CREDENTIAL_NAME},
         )
     except oracledb.DatabaseError:
-        return False
+        return False, False
+    return bool(row and row["credentials"]), bool(row and row["packages"] == 2)
 
 
 def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -> PolicyStatus:
@@ -93,14 +94,13 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
             },
             input_sizes=_json_input_sizes("payload"),
         )
-    credential = settings.graph_credential_name.strip()
     embed = settings.oci_genai_embedding_model.strip()
-    ready = database_ready(conn, credential)
+    credential, ready = prerequisites(conn)
     reasons = []
-    if not credential:
-        reasons.append("MISSING_CREDENTIAL")
-    elif not ready:
+    if not ready:
         reasons.append("DATABASE_UNAVAILABLE")
+    elif not credential:
+        reasons.append("MISSING_CREDENTIAL")
     if not config.generation_model or not embed:
         reasons.append("MISSING_MODEL")
     return PolicyStatus(
@@ -109,7 +109,7 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         generation_regions=list(GENAI_REGIONS),
         embedding_model=embed,
         embedding_region=settings.oci_genai_embedding_region,
-        credential_configured=bool(credential),
+        credential_configured=credential,
         database_ready=ready,
         can_start=not reasons,
         reasons=reasons,

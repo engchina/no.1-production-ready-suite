@@ -7,15 +7,12 @@ OCI 認証、アップロード保存先、モデル、データベース設定�
 
 import logging
 import re
-import stat
 import time
 from collections.abc import Mapping
-from contextlib import suppress
-from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal
 
-from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import APIRouter, HTTPException, Request
 from pr_backend_core import ApiResponse
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
@@ -35,11 +32,14 @@ from pr_system_settings.model_test_input import (
     model_test_text_context,
 )
 from pr_system_settings.oci import build_oci_router
-from pr_system_settings.oci import oci_config_file as _oci_config_file
-from pr_system_settings.oci import oci_profile as _oci_profile
-from pr_system_settings.oci import parse_oci_config as _parse_oci_config
-from pr_system_settings.oci import read_oci_config_text as _read_oci_config_text
-from pr_system_settings.system_schema import oracle_error_code, system_tables_status_error
+from pr_system_settings.oracle_credential import (
+    OciSigningMaterial,
+    OracleCredentialError,
+    OracleCredentialSpec,
+    change_credential,
+    read_credential,
+)
+from pr_system_settings.system_schema import system_tables_status_error
 from pr_system_settings.trace_recording import build_trace_recording_router
 from pr_system_settings.trusted_ca import build_trusted_ca_router
 from pr_system_settings.upload_storage import (
@@ -50,10 +50,6 @@ from starlette.responses import JSONResponse
 from app import settings as app_settings
 from app.api.concurrency import run_sync_io
 from app.api.problems import api_problem_response
-from app.clients.oci_auth import (
-    pem_file_is_encrypted,
-    resolve_oci_key_file,
-)
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import (
@@ -63,10 +59,7 @@ from app.clients.oracle import (
 )
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
 from app.env_file import locked_env_file, replace_env_file
-from app.features.nl2sql.oracle_adapter import (
-    OracleNl2SqlAdapter,
-    SelectAiCredentialExistsError,
-)
+from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.settings.system_schema import SystemSchemaError, system_schema_manager
 from app.features.settings.system_schema_runtime import reset_system_schema_runtime
 from app.readiness import deepsec_readiness
@@ -161,31 +154,37 @@ logger = logging.getLogger(__name__)
 run_in_threadpool = run_sync_io
 ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 OCI_DIRECTORY_MODE = 0o700
-OCI_PRIVATE_KEY_MAX_BYTES = 64 * 1024
-SELECT_AI_CREDENTIAL_NAME = "NL2SQL_OCI_CRED"
-SELECT_AI_CREDENTIAL_REGIONS = frozenset({"ap-osaka-1", "us-chicago-1"})
-OCI_USER_OCID_RE = re.compile(r"^ocid1\.user\.[A-Za-z0-9.-]+$", re.IGNORECASE)
-OCI_TENANCY_OCID_RE = re.compile(r"^ocid1\.tenancy\.[A-Za-z0-9.-]+$", re.IGNORECASE)
-OCI_FINGERPRINT_RE = re.compile(
-    r"^(?:[0-9a-f]{2}:){15}[0-9a-f]{2}$",
-    re.IGNORECASE,
+# 確認・作成の処理は RAG の Graph Credential と共通（pr_system_settings.oracle_credential。#7005）。
+SELECT_AI_CREDENTIAL = OracleCredentialSpec(
+    name="NL2SQL_OCI_CRED",
+    label="Select AI Credential",
+    code_prefix="SELECT_AI",
+    package="DBMS_CLOUD",
 )
 
 
-@dataclass(frozen=True)
-class _SelectAiSigningMaterial:
-    user_ocid: str
-    tenancy_ocid: str
-    fingerprint: str
-    private_key: str
+class _SelectAiCredentialStore:
+    """共通の処理（`pr_system_settings.oracle_credential`）へ渡す NL2SQL の接続。"""
 
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
 
-class _SelectAiCredentialConfigurationError(RuntimeError):
-    def __init__(self, code: str, public_message: str, missing_fields: list[str]) -> None:
-        self.code = code
-        self.public_message = public_message
-        self.missing_fields = list(dict.fromkeys(missing_fields))
-        super().__init__(public_message)
+    @cached_property
+    def _adapter(self) -> OracleNl2SqlAdapter:
+        return OracleNl2SqlAdapter(settings=self._settings)
+
+    def status(self) -> tuple[str, bool]:
+        return self._adapter.get_select_ai_credential_status(SELECT_AI_CREDENTIAL.name)
+
+    def create(self, material: OciSigningMaterial, *, recreate: bool) -> str:
+        return self._adapter.create_select_ai_credential(
+            credential_name=SELECT_AI_CREDENTIAL.name,
+            user_ocid=material.user_ocid,
+            tenancy_ocid=material.tenancy_ocid,
+            fingerprint=material.fingerprint,
+            private_key=material.private_key,
+            recreate=recreate,
+        )
 
 
 @router.get(
@@ -198,41 +197,16 @@ def get_select_ai_credential(
     """現 Oracle schema と OCI signing material の安全な readiness を返す。"""
     settings = get_settings()
     try:
-        schema_name, exists = OracleNl2SqlAdapter(
-            settings=settings
-        ).get_select_ai_credential_status(SELECT_AI_CREDENTIAL_NAME)
-    except Exception as exc:
-        logger.warning(
-            "select_ai_credential_status_failed",
-            exc_info=True,
-            extra={
-                **oracle_connection_diagnostics(exc),
-                "credential_name": SELECT_AI_CREDENTIAL_NAME,
-            },
+        data = read_credential(
+            SELECT_AI_CREDENTIAL,
+            settings,
+            _SelectAiCredentialStore(settings),
+            diagnostics=oracle_connection_diagnostics,
         )
-        return _select_ai_credential_error_response(
-            request,
-            status_code=503,
-            code="SELECT_AI_CREDENTIAL_STATUS_UNAVAILABLE",
-            message=(
-                "Select AI Credential の状態を Oracle から取得できませんでした。"
-                "データベース接続を確認して再試行してください。"
-            ),
-        )
-
-    missing_fields: list[str] = []
-    try:
-        _load_select_ai_signing_material(settings)
-    except _SelectAiCredentialConfigurationError as exc:
-        missing_fields = exc.missing_fields
+    except OracleCredentialError as exc:
+        return _select_ai_credential_error_response(request, exc)
     return ApiResponse(
-        data=SelectAiCredentialData(
-            schema_name=schema_name or settings.oracle_user.strip().upper(),
-            exists=exists,
-            region=_select_ai_region(settings),
-            oci_auth_ready=not missing_fields,
-            missing_fields=missing_fields,
-        )
+        data=SelectAiCredentialData(**data.model_dump(), region=_select_ai_region(settings))
     )
 
 
@@ -245,150 +219,21 @@ def create_select_ai_credential(
     request: Request,
 ) -> ApiResponse[SelectAiCredentialData] | JSONResponse:
     """管理者の明示操作で OCI signing key Credential を作成または再作成する。"""
-    if payload.confirmation != "ADMIN_EXECUTE":
-        return _select_ai_credential_error_response(
-            request,
-            status_code=422,
-            code="SELECT_AI_CONFIRMATION_REQUIRED",
-            message="実行するには確認語 ADMIN_EXECUTE を入力してください。",
-        )
-
     settings = get_settings()
-    adapter = OracleNl2SqlAdapter(settings=settings)
     try:
-        _schema_name, already_exists = adapter.get_select_ai_credential_status(
-            SELECT_AI_CREDENTIAL_NAME
-        )
-    except Exception as exc:
-        _log_select_ai_credential_failure(
-            request=request,
-            action="status",
-            region=payload.region,
-            exc=exc,
-            adapter=adapter,
-        )
-        return _select_ai_credential_error_response(
+        data = change_credential(
+            SELECT_AI_CREDENTIAL,
+            settings,
+            _SelectAiCredentialStore(settings),
+            payload,
             request,
-            status_code=503,
-            code="SELECT_AI_CREDENTIAL_STATUS_UNAVAILABLE",
-            message=(
-                "Select AI Credential の状態を Oracle から取得できませんでした。"
-                "データベース接続を確認して再試行してください。"
-            ),
+            diagnostics=oracle_connection_diagnostics,
+            on_created=lambda: _persist_select_ai_credential_settings(settings, payload.region),
+            log_extra={"region": payload.region},
         )
-    if already_exists and not payload.recreate:
-        return _select_ai_credential_error_response(
-            request,
-            status_code=409,
-            code="SELECT_AI_CREDENTIAL_EXISTS",
-            message=(
-                "NL2SQL_OCI_CRED は既に存在します。上書きせず、必要な場合だけ"
-                "「Credential を再作成」を実行してください。"
-            ),
-        )
-    try:
-        material = _load_select_ai_signing_material(settings)
-    except _SelectAiCredentialConfigurationError as exc:
-        return _select_ai_credential_error_response(
-            request,
-            status_code=422,
-            code=exc.code,
-            message=exc.public_message,
-        )
-
-    try:
-        operation = adapter.create_select_ai_credential(
-            credential_name=SELECT_AI_CREDENTIAL_NAME,
-            user_ocid=material.user_ocid,
-            tenancy_ocid=material.tenancy_ocid,
-            fingerprint=material.fingerprint,
-            private_key=material.private_key,
-            recreate=payload.recreate,
-        )
-    except SelectAiCredentialExistsError:
-        return _select_ai_credential_error_response(
-            request,
-            status_code=409,
-            code="SELECT_AI_CREDENTIAL_EXISTS",
-            message=(
-                "NL2SQL_OCI_CRED は既に存在します。上書きせず、必要な場合だけ"
-                "「Credential を再作成」を実行してください。"
-            ),
-        )
-    except Exception as exc:
-        _log_select_ai_credential_failure(
-            request=request,
-            action="recreate" if payload.recreate else "create",
-            region=payload.region,
-            exc=exc,
-            adapter=adapter,
-        )
-        return _select_ai_credential_error_response(
-            request,
-            status_code=502,
-            code="SELECT_AI_CREDENTIAL_CREATE_FAILED",
-            message=(
-                "Select AI Credential を Oracle に作成できませんでした。"
-                "データベース権限と OCI 認証設定を確認して再試行してください。"
-            ),
-        )
-
-    try:
-        _persist_select_ai_credential_settings(settings, payload.region)
-    except HTTPException:
-        logger.error(
-            "select_ai_credential_settings_persist_failed",
-            exc_info=True,
-            extra={
-                "actor": _request_actor(request),
-                "action": operation,
-                "credential_name": SELECT_AI_CREDENTIAL_NAME,
-                "region": payload.region,
-            },
-        )
-        return _select_ai_credential_error_response(
-            request,
-            status_code=500,
-            code="SELECT_AI_CREDENTIAL_SETTINGS_PERSIST_FAILED",
-            message=(
-                "Credential は Oracle に作成されましたが、Select AI の既定設定を"
-                "保存できませんでした。状態を再取得して管理者ログを確認してください。"
-            ),
-        )
-
-    # 作成は確定している。読み直しが失敗しても失敗の応答にせず、作成済みとして返す
-    # （画面は次の状態の取得で実際の状態に合わせる）。
-    try:
-        schema_name, exists = adapter.get_select_ai_credential_status(SELECT_AI_CREDENTIAL_NAME)
-    except Exception as exc:
-        logger.warning(
-            "select_ai_credential_status_after_change_failed",
-            exc_info=True,
-            extra={
-                **oracle_connection_diagnostics(exc),
-                "credential_name": SELECT_AI_CREDENTIAL_NAME,
-            },
-        )
-        schema_name, exists = "", True
-    logger.info(
-        "select_ai_credential_changed",
-        extra={
-            "actor": _request_actor(request),
-            "action": operation,
-            "credential_name": SELECT_AI_CREDENTIAL_NAME,
-            "region": payload.region,
-        },
-    )
-    return ApiResponse(
-        data=SelectAiCredentialData(
-            schema_name=schema_name or settings.oracle_user.strip().upper(),
-            exists=exists,
-            region=payload.region,
-            oci_auth_ready=True,
-            missing_fields=[],
-            operation=operation,
-        )
-    )
+    except OracleCredentialError as exc:
+        return _select_ai_credential_error_response(request, exc)
+    return ApiResponse(data=SelectAiCredentialData(**data.model_dump(), region=payload.region))
 
 
 @router.get(
@@ -500,155 +345,28 @@ def _select_ai_region(settings: Settings) -> Literal["ap-osaka-1", "us-chicago-1
     return "ap-osaka-1" if candidate == "ap-osaka-1" else "us-chicago-1"
 
 
-def _load_select_ai_signing_material(settings: Settings) -> _SelectAiSigningMaterial:
-    """OCI config と非暗号化秘密鍵を検証し、Oracle bind 用の最小値だけ返す。"""
-    config_file = _oci_config_file(settings)
-    profile = _oci_profile(settings)
-    try:
-        parsed = _parse_oci_config(_read_oci_config_text(config_file), profile)
-    except HTTPException as exc:
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_OCI_CONFIG_INCOMPLETE",
-            "OCI config を読み取れません。OCI 認証設定を保存してから再試行してください。",
-            ["config_file"],
-        ) from exc
-
-    missing_fields = [
-        name
-        for name, value in (
-            ("user", parsed.user),
-            ("tenancy", parsed.tenancy),
-            ("fingerprint", parsed.fingerprint),
-            ("key_file", parsed.key_file),
-        )
-        if not value.strip()
-    ]
-    if not OCI_USER_OCID_RE.fullmatch(parsed.user.strip()):
-        missing_fields.append("user")
-    if not OCI_TENANCY_OCID_RE.fullmatch(parsed.tenancy.strip()):
-        missing_fields.append("tenancy")
-    if not OCI_FINGERPRINT_RE.fullmatch(parsed.fingerprint.strip()):
-        missing_fields.append("fingerprint")
-    if missing_fields:
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_OCI_CONFIG_INCOMPLETE",
-            "OCI 認証設定の必須項目が不足しているか、形式が正しくありません。",
-            missing_fields,
-        )
-
-    key_path = resolve_oci_key_file(parsed.key_file, config_file)
-    try:
-        if not key_path.is_file():
-            raise FileNotFoundError(key_path)
-        if key_path.stat().st_size > OCI_PRIVATE_KEY_MAX_BYTES:
-            raise ValueError("private key too large")
-        key_mode = stat.S_IMODE(key_path.stat().st_mode)
-        if key_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise PermissionError("private key permissions are too broad")
-        key_bytes = key_path.read_bytes()
-    except PermissionError as exc:
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_PRIVATE_KEY_INVALID",
-            "OCI 秘密鍵の権限を所有者だけが読み書きできる 0600 にしてください。",
-            ["key_file_permissions"],
-        ) from exc
-    except (OSError, ValueError) as exc:
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_PRIVATE_KEY_INVALID",
-            "OCI 秘密鍵ファイルを読み取れません。OCI 認証設定を確認してください。",
-            ["key_file"],
-        ) from exc
-
-    if pem_file_is_encrypted(key_path) or b"ENCRYPTED" in key_bytes.upper():
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_PRIVATE_KEY_INVALID",
-            "Select AI Credential には非暗号化 OCI 秘密鍵が必要です。",
-            ["private_key_encrypted"],
-        )
-    try:
-        load_pem_private_key(key_bytes, password=None)
-    except (TypeError, ValueError) as exc:
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_PRIVATE_KEY_INVALID",
-            "OCI 秘密鍵の PEM 形式が正しくありません。鍵を再アップロードしてください。",
-            ["private_key"],
-        ) from exc
-
-    private_key = "".join(
-        line.strip()
-        for line in key_bytes.decode("ascii", errors="strict").splitlines()
-        if line.strip() and not line.strip().startswith("-----")
-    )
-    if not private_key:
-        raise _SelectAiCredentialConfigurationError(
-            "SELECT_AI_PRIVATE_KEY_INVALID",
-            "OCI 秘密鍵の PEM 形式が正しくありません。鍵を再アップロードしてください。",
-            ["private_key"],
-        )
-    return _SelectAiSigningMaterial(
-        user_ocid=parsed.user.strip(),
-        tenancy_ocid=parsed.tenancy.strip(),
-        fingerprint=parsed.fingerprint.strip(),
-        private_key=private_key,
-    )
-
-
 def _persist_select_ai_credential_settings(settings: Settings, region: str) -> None:
     _write_env_values(
         app_settings.BACKEND_ENV_FILE,
         {
-            "NL2SQL_SELECT_AI_CREDENTIAL_NAME": SELECT_AI_CREDENTIAL_NAME,
+            "NL2SQL_SELECT_AI_CREDENTIAL_NAME": SELECT_AI_CREDENTIAL.name,
             "NL2SQL_SELECT_AI_REGION": region,
         },
         section_comment="# Select AI Credential",
         error_detail="Select AI Credential 設定を backend/.env へ保存できませんでした。",
     )
-    settings.nl2sql_select_ai_credential_name = SELECT_AI_CREDENTIAL_NAME
+    settings.nl2sql_select_ai_credential_name = SELECT_AI_CREDENTIAL.name
     settings.nl2sql_select_ai_region = region
 
 
 def _select_ai_credential_error_response(
-    request: Request, *, status_code: int, code: str, message: str
+    request: Request, exc: OracleCredentialError
 ) -> JSONResponse:
     return api_problem_response(
         request,
-        status_code=status_code,
-        detail=message,
-        code=code,
-    )
-
-
-def _request_actor(request: Request) -> str:
-    principal = getattr(request.state, "principal", None)
-    return str(
-        getattr(principal, "login_user_id", "") or getattr(principal, "user_uuid", "") or "system"
-    )[:256]
-
-
-def _log_select_ai_credential_failure(
-    *,
-    request: Request,
-    action: str,
-    region: str,
-    exc: Exception,
-    adapter: OracleNl2SqlAdapter,
-) -> None:
-    actual_exists: bool | None = None
-    with suppress(Exception):
-        _schema_name, actual_exists = adapter.get_select_ai_credential_status(
-            SELECT_AI_CREDENTIAL_NAME
-        )
-    logger.warning(
-        "select_ai_credential_change_failed",
-        exc_info=(type(exc), exc, exc.__traceback__),
-        extra={
-            "actor": _request_actor(request),
-            "action": action,
-            "credential_name": SELECT_AI_CREDENTIAL_NAME,
-            "region": region,
-            "oracle_error_code": oracle_error_code(exc),
-            "credential_exists_after_failure": actual_exists,
-        },
+        status_code=exc.status_code,
+        detail=exc.public_message,
+        code=exc.code,
     )
 
 
