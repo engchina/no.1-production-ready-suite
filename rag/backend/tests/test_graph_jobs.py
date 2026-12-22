@@ -161,6 +161,23 @@ def _check(conn: OracleConnectionProtocol) -> None:
         )
         preview = store.preview()
         assert preview.ready_count == 1 and not preview.can_start
+        # 旧版は未準備とも対象とも数えない。重複元が現行でも同じ（#7016）。
+        for canonical in (None, doc):
+            old = {**b, "old": uuid4().hex, "canonical": canonical}
+            _execute(
+                conn,
+                """INSERT INTO rag_documents (document_id,file_name,tenant_id_hash,status,
+                    superseded_by_document_id,duplicate_of_document_id)
+                VALUES (:old,:old,:tenant,'INDEXED',:doc,:canonical)""",
+                {key: old[key] for key in ("old", "tenant", "doc", "canonical")},
+            )
+            _execute(
+                conn,
+                """INSERT INTO rag_document_knowledge_bases
+                (knowledge_base_id,document_id,tenant_id_hash) VALUES (:kb,:old,:tenant)""",
+                {key: old[key] for key in ("kb", "old", "tenant")},
+            )
+            assert store.preview() == preview
         confirm = BuildConfirmation(
             request_key="a",
             manifest_digest=preview.manifest_digest,
