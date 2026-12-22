@@ -89,7 +89,7 @@ def test_ambiguity_is_not_resolved_by_read_limits(monkeypatch: pytest.MonkeyPatc
 def test_only_prior_published_edits_can_be_suggested(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.clients.graph_authorized import _Budget
+    from app.clients.graph_authorized import MAX_EVIDENCE_ROWS, _Budget
     from app.schemas.graph_governance import GraphEdit
 
     head = dict(
@@ -125,8 +125,8 @@ def test_only_prior_published_edits_can_be_suggested(
         previous_build: str | None = None,
     ) -> AuthorizedGraph:
         assert original
-        assert budget.remaining == 2001
-        budget.remaining -= 2000
+        assert budget.remaining == MAX_EVIDENCE_ROWS + 1
+        budget.remaining -= MAX_EVIDENCE_ROWS
         if case == "limit":
             budget.remaining = 0
         if case == "expired" and previous_build:

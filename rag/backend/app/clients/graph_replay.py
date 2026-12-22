@@ -1,6 +1,6 @@
 """再構築の公開トランザクション内で、直前の版の公開済みの訂正を引き継ぐ。"""
 
-from app.clients.graph_authorized import _Budget, _read
+from app.clients.graph_authorized import MAX_EVIDENCE_ROWS, _Budget, _read
 from app.clients.graph_governance import _check_types
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_replay import Manual, restore
@@ -79,7 +79,7 @@ def carry_edits(jobs: GraphJobs, build: str, generation: int, config: GraphBuild
         _execute(jobs.conn, "SAVEPOINT graph_replay_types", {})
         _write(jobs, build, typed)
         if config.mode == "strict":
-            graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2001), original=True)
+            graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(MAX_EVIDENCE_ROWS + 1), original=True)
             try:
                 if graph.partial:
                     raise BuildConflict

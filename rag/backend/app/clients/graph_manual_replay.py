@@ -2,7 +2,12 @@
 
 from dataclasses import dataclass, replace
 
-from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, Evidence
+from app.clients.graph_authorized import (
+    MAX_EVIDENCE_ROWS,
+    AuthorizedEdge,
+    AuthorizedGraph,
+    Evidence,
+)
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_edge import _check, _payload, _snapshot
 from app.clients.oracle import _executemany, _json_bind, _json_input_sizes
@@ -128,7 +133,8 @@ def restore(jobs: GraphJobs, build: str, config: GraphBuildConfig, manual: list[
         )
     if (
         not rows
-        or len(rows) + sum(len(i.evidence) for i in (*original.nodes, *original.edges)) >= 2000
+        or len(rows) + sum(len(i.evidence) for i in (*original.nodes, *original.edges))
+        >= MAX_EVIDENCE_ROWS
     ):
         return 0
     _executemany(

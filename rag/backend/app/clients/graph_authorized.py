@@ -31,6 +31,9 @@ from app.rag.search_answer_profile_config import parse_search_answer_profile_con
 from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
 from app.schemas.graph_search import AssessmentDetail, DescriptionRange, SourceLabel
 
+# 1 回に読む根拠の行数の上限。検索と管理の画面で同じ値を使い、図に出た項目を編集できるようにする。
+MAX_EVIDENCE_ROWS = 5000
+
 
 @dataclass(frozen=True)
 class Evidence:
@@ -559,7 +562,7 @@ def load_authorized_graph(
     *,
     knowledge_base_ids: Sequence[str],
     filters: Mapping[str, str] | None = None,
-    max_evidence_rows: int = 5000,
+    max_evidence_rows: int = MAX_EVIDENCE_ROWS,
 ) -> AuthorizedGraph:
     """呼び出し側がプロファイルと要求の積集合を渡す。空なら検索範囲を拡げない。"""
     # 順序が異なる画面・回答・MCP で読取範囲を揃える。余りも同じ順に配る。

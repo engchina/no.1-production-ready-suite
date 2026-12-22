@@ -7,7 +7,7 @@ from typing import get_args
 
 from pr_backend_core.api import OffsetParams, paginate_slice
 
-from app.clients.graph_authorized import _Budget, _head, _read
+from app.clients.graph_authorized import MAX_EVIDENCE_ROWS, _Budget, _head, _read
 from app.clients.graph_governance import changes_for_graph
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_rematch import review_ids as _review_ids
@@ -92,7 +92,7 @@ def _view(jobs: GraphJobs) -> _View:
     request = GraphSearchRequest(kb_ids=[jobs.kb_id])
     try:
         for original, index in ((False, view.index), (True, view.original)):
-            budget = _Budget(2000)
+            budget = _Budget(MAX_EVIDENCE_ROWS)
             graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=original)
             if graph.partial or any(n.build_id != build for n in graph.nodes):
                 return _View(build, "UNVERIFIABLE")

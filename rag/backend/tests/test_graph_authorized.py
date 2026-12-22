@@ -1,6 +1,8 @@
 """公開中の KB と読める原文の積集合。順位付けより前に不可視の経路を落とす。"""
 
+import re
 from hashlib import sha256
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -151,6 +153,12 @@ def test_default_budget_reads_every_relation_of_a_small_knowledge_base(db: Mock)
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
     assert not graph.partial
     assert (len(graph.nodes), len(graph.edges)) == (1600, 1600)
+
+
+def test_management_reads_share_the_search_budget() -> None:
+    # 図に出た項目を管理の画面でも開けるように、上限の値を書き分けない（#7020）。
+    for path in Path(auth.__file__).parent.glob("graph_*.py"):
+        assert not re.search(r"_Budget\([1-9]", path.read_text(encoding="utf-8")), path.name
 
 
 def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
