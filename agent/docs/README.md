@@ -47,7 +47,7 @@ updated: 2026-12-07
 | [agent-judge-calibration.md](./agent-judge-calibration.md) | 品質評価の LLM の評価者を人手の判定の校正セットで校正する手順と結果の読み方 | 品質評価の判定の指示・モデルを変える前 |
 | [agent-run-replay.md](./agent-run-replay.md) | Run の実行構成の指紋（run_config）と、合成の記録でモデル・MCP を呼ばずに制御を再生する CLI の手順 | ツール権限・承認・Runtime の制御を変えた後 |
 | [agents/development.md](./agents/development.md) | Agent の検証の command・E2E smoke の範囲・Runtime のテスト・worktree での起動 | Agent の変更を検証する前、worktree で起動する前 |
-| [security-dependency-exceptions.md](./security-dependency-exceptions.md) | Agent の backend の pip-audit で無視する脆弱性の例外の台帳（今は例外なし・解除済みの 1 件） | pip-audit の例外を足す・外すとき |
+| [security-dependency-exceptions.md](./security-dependency-exceptions.md) | Agent の backend の pip-audit で無視する脆弱性の例外の台帳（例外の理由と解除条件・解除済みの 1 件） | pip-audit の例外を足す・外すとき |
 
 ## 運用（配備・監視・復旧・更新手順）
 
