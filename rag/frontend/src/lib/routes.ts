@@ -53,6 +53,7 @@ export const APP_ROUTES = {
   settingsModel: SYSTEM_SETTINGS_PATHS.model,
   settingsDatabase: SYSTEM_SETTINGS_PATHS.database,
   settingsSystemTables: "/settings/system-tables",
+  settingsGraphCredential: "/settings/graph-credential",
   settingsHuggingface: "/settings/huggingface",
   settingsServices: "/settings/services",
   settingsPrompts: "/settings/prompts",

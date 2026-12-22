@@ -518,3 +518,7 @@ export {
   type GuardrailSettingsUpdate,
 } from "./guardrails/types";
 export { TRACE_RECORDING_SETTINGS_QUERY_KEY, type TraceRecordingSettingsData, type TraceRecordingSettingsApi } from "./trace-recording/types";
+// Oracle の中の OCI 資格証明のカード（NL2SQL の Select AI Credential・RAG の Graph Credential。#7005）
+export { OracleCredentialCard, type OracleCredentialCardProps } from "./oracle-credential/OracleCredentialCard";
+export { ORACLE_CREDENTIAL_MESSAGES, type OracleCredentialMessages } from "./oracle-credential/messages";
+export type { OracleCredentialCreateRequest, OracleCredentialData } from "./oracle-credential/types";

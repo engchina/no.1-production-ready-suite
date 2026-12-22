@@ -4,8 +4,16 @@ import test from "node:test";
 
 const apiSource = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
 const queriesSource = readFileSync(new URL("../src/lib/queries.ts", import.meta.url), "utf8");
-const databaseSettingsSource = readFileSync(
+const cardWrapperSource = readFileSync(
   new URL("../src/components/settings/SelectAiCredentialCard.tsx", import.meta.url),
+  "utf8",
+);
+// カードの本体は RAG の Graph Credential と共通（#7005）。
+const databaseSettingsSource = readFileSync(
+  new URL(
+    "../../../platform/packages/system-settings/src/oracle-credential/OracleCredentialCard.tsx",
+    import.meta.url,
+  ),
   "utf8",
 );
 const profilePageSource = readFileSync(
@@ -30,10 +38,11 @@ test("Select AI Credential API keeps the fixed name and supported region contrac
 });
 
 test("database settings exposes create, explicit recreate, readiness and fixed feedback", () => {
-  assert.match(databaseSettingsSource, /data-testid="select-ai-credential-card"/u);
-  assert.match(databaseSettingsSource, /SELECT_AI_CREDENTIAL_CONFIRMATION = "ADMIN_EXECUTE"/u);
+  assert.match(cardWrapperSource, /id="select-ai-credential"/u);
+  assert.match(databaseSettingsSource, /data-testid=\{`\$\{id\}-card`\}/u);
+  assert.match(databaseSettingsSource, /CONFIRMATION = "ADMIN_EXECUTE"/u);
   assert.match(
-    databaseSettingsSource,
+    cardWrapperSource,
     /useState<SelectAiCredentialRegion>\("us-chicago-1"\)/u,
   );
   assert.match(databaseSettingsSource, /data\.oci_auth_ready/u);
@@ -45,7 +54,7 @@ test("database settings exposes create, explicit recreate, readiness and fixed f
   assert.match(databaseSettingsSource, /<Banner[\s\S]*severity="danger"/u);
   assert.match(databaseSettingsSource, /<ExecutionConfirmationField/u);
   assert.match(databaseSettingsSource, /<FormStatus[\s\S]*tone="danger"/u);
-  assert.match(databaseSettingsSource, /data-testid="select-ai-credential-success"/u);
+  assert.match(databaseSettingsSource, /data-testid=\{`\$\{id\}-success`\}/u);
 });
 
 test("new Profiles use the Select AI default while existing explicit regions remain mapped", () => {

@@ -3,6 +3,8 @@ import type { EvidenceReadingInput, EvidenceReadingWindow, OriginalSourceInput, 
 import type {
   GuardrailSettingsData,
   GuardrailSettingsUpdate,
+  OracleCredentialCreateRequest,
+  OracleCredentialData,
   TraceRecordingSettingsData,
   TrustedCaCertificate,
   TrustedCaUploadResult,
@@ -4543,6 +4545,16 @@ export const api = {
   updateChatAttachmentSettings: (body: ChatAttachmentSettingsUpdate) =>
     request<ChatAttachmentSettingsData>("/api/settings/chat-attachments", {
       method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  // 設定: Graph Credential（DB の中の OCI 資格証明。#7005）
+  getGraphCredential: (options: SettingsRequestOptions = {}) =>
+    request<OracleCredentialData>("/api/settings/graph-credential", { signal: options.signal }),
+  createGraphCredential: (body: OracleCredentialCreateRequest) =>
+    request<OracleCredentialData>("/api/settings/graph-credential", {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
