@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from app.clients import graph_authorized as auth
+from app.clients.oracle_read_stats import rows_per_round_trip
 from app.rag.graph_build_config import EntityType, GraphBuildConfig, GraphDisplayConfig
 from app.rag.request_context import (
     AuditRequestContext,
@@ -176,7 +177,13 @@ def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
 def test_sql_filters_member_source_tenant_and_version_before_budget(
     monkeypatch: pytest.MonkeyPatch, edge: bool
 ) -> None:
-    fetch = Mock(return_value=[])
+    round_trips: list[int | None] = []
+
+    def read(*_: object) -> list[dict[str, object]]:
+        round_trips.append(rows_per_round_trip())
+        return []
+
+    fetch = Mock(side_effect=read)
     monkeypatch.setattr(auth, "_fetch_all", fetch)
     token = set_audit_request_context(
         AuditRequestContext(
@@ -190,6 +197,7 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
         auth._rows(Mock(), "A", "build", {}, edge=edge, remaining=7, node_ids=(1, 2))
     finally:
         reset_audit_request_context(token)
+    assert round_trips == [1000]
     _, sql, binds = fetch.call_args.args
     assert binds["tenant_id_hash"] == "a" * 64 and binds["access_knowledge_base_id_0"] == "A"
     assert binds["access_document_id_0"] == "doc" and binds["row_limit"] == 7
@@ -199,6 +207,9 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
         assert f"DECODE({alias}.tenant_id_hash,k.tenant_id_hash,1,0)=1" in sql
     assert "m.knowledge_base_id=k.knowledge_base_id" in sql
     assert "NVL(member_doc.duplicate_of_document_id,member_doc.document_id)" in sql
+    # 所属の確認は KB の文書を先に 1 回だけ集計する。テナントの全文書に 1 件ずつ行わない（#7020）。
+    assert "members AS (" in sql and "d.document_id=member_info.source_id" in sql
+    assert "CROSS APPLY (" not in sql
     assert "r.chunk_set_id=e.ver" in sql and "s.is_active=1" in sql
     assert sql.index("visible_count=ref_count") < sql.index("FETCH FIRST :row_limit")
 
