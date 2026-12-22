@@ -11,6 +11,7 @@ from app.clients.oracle import (
     _execute_count,
     _fetch_all,
     _fetch_one,
+    _indexed_source_id_sql,
     _int_value,
     _json_bind,
     _json_input_sizes,
@@ -62,6 +63,7 @@ class BuildConflict(Exception):
 
 
 def _graph_manifest_sql() -> str:
+    # 自前の索引を持つ重複は自分の原文を、持たない重複は正本を使う（#7022）。
     # 重複文書は所属と正本の両方で認可する。対象外を WHERE で落とすと、
     # 一部しか読めない KB が全件準備済みに見えるため、外部結合で欠落を検出する。
     # 所属する文書が旧版なら対象から外す（#7016）。読めない文書と、正本だけが旧版の文書は
@@ -71,12 +73,13 @@ def _graph_manifest_sql() -> str:
                 s.chunk_set_id,s.chunk_count
             FROM rag_document_knowledge_bases m
             JOIN rag_knowledge_bases kb ON kb.knowledge_base_id=m.knowledge_base_id
-            LEFT JOIN rag_documents d ON d.document_id=m.document_id
+            LEFT JOIN (SELECT own.*,{_indexed_source_id_sql("own")} AS indexed_source_id
+                FROM rag_documents own) d ON d.document_id=m.document_id
                 AND DECODE(d.tenant_id_hash,kb.tenant_id_hash,1,0)=1
                 AND DECODE(m.tenant_id_hash,kb.tenant_id_hash,1,0)=1
                 AND {_oracle_access_predicate_sql(alias="d")}
             LEFT JOIN rag_documents src
-                ON src.document_id=NVL(d.duplicate_of_document_id,d.document_id)
+                ON src.document_id=d.indexed_source_id
                 AND DECODE(src.tenant_id_hash,kb.tenant_id_hash,1,0)=1
                 AND {_oracle_access_predicate_sql(alias="src")}
             LEFT JOIN rag_chunk_sets s ON s.document_id=src.document_id
