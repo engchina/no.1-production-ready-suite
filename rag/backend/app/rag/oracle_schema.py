@@ -1519,6 +1519,18 @@ END;
             ),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261222_7007_retire_huggingface_settings",
+            table_name="rag_role_permissions",
+            sql=retire_huggingface_permission_sql(),
+            destructive_note=(
+                "運用設定の「HuggingFace 設定」の画面を廃止したため、ロールの権限"
+                "（RAG_ROLE_PERMISSIONS）の「HuggingFace」の行を削除します。ほかの権限・ロール・利用者・文書は変えません。"
+                "削除後は復元できません。"
+            ),
+        )
+    )
     return sections
 
 
@@ -1656,6 +1668,24 @@ BEGIN
         EXECUTE IMMEDIATE
             'DELETE FROM rag_role_permissions WHERE permission_code IN (:1, :2)'
             USING 'rag.graph.suggest', 'rag.graph.preview';
+    END IF;
+END;
+/"""
+
+
+def retire_huggingface_permission_sql() -> str:
+    """HuggingFace 設定の画面の権限を消す（#7007）。表が無い環境でも適用できる（冪等）。
+
+    残すと、その権限を持つロールの保存が「未登録の権限コード」で失敗する。
+    """
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_ROLE_PERMISSIONS';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE
+            'DELETE FROM rag_role_permissions WHERE permission_code = :1'
+            USING 'menu.settings_huggingface';
     END IF;
 END;
 /"""

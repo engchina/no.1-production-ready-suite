@@ -237,14 +237,6 @@ async function openParserAdapters(page: Page) {
   await expect(page.getByRole("textbox", { name: "正規表現" }).first()).toBeVisible();
 }
 
-// ---- HuggingFace ----
-
-async function mockHuggingFace(page: Page) {
-  await page.route("**/api/settings/huggingface", (route) =>
-    fulfillDocumentInspection(route, { json: apiEnvelope({ endpoint: "", token_configured: true, config_source: "runtime" }) })
-  );
-}
-
 // ---- 回答プロンプト ----
 
 async function mockAnswerPrompts(page: Page) {
@@ -718,14 +710,6 @@ const SCREENS: FormScreen[] = [
     mock: mockParserAdapters,
     open: openParserAdapters,
     screenshotTarget: '[data-testid="section-rules-editor"]',
-  },
-  {
-    name: "settings-huggingface",
-    path: "/settings/huggingface",
-    mock: mockHuggingFace,
-    open: async (page) => {
-      await expect(page.getByRole("textbox", { name: /ミラー/ }).or(page.locator("#hf-endpoint"))).toBeVisible();
-    },
   },
   {
     name: "settings-prompts",

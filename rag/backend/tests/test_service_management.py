@@ -198,26 +198,6 @@ def test_get_catalog_entry_allowlist() -> None:
 # --- サービス実行用の env ファイル ---------------------------------------------
 
 
-def test_service_runtime_env_injects_huggingface_settings() -> None:
-    settings = get_settings().model_copy(
-        update={
-            "huggingface_token": "hf_secret",
-            "huggingface_endpoint": "https://hf-mirror.com",
-        }
-    )
-    env = service_runtime_env(settings)
-    assert env["HF_TOKEN"] == "hf_secret"
-    assert env["HF_ENDPOINT"] == "https://hf-mirror.com"
-    # os.environ を丸ごと渡さない(unit に余計な環境変数を持ち込まない)。
-    assert "PATH" not in env
-
-
-def test_service_runtime_env_defaults_hf_endpoint_to_official_hub() -> None:
-    """空の HF_ENDPOINT は huggingface_hub の DL を壊すため、公式 hub を渡す。"""
-    settings = get_settings().model_copy(update={"huggingface_endpoint": ""})
-    assert service_runtime_env(settings)["HF_ENDPOINT"] == "https://huggingface.co"
-
-
 def test_service_runtime_env_injects_oci_enterprise_ai_settings() -> None:
     """OCI parser と docling の Vision 向けに実効 OCI Enterprise AI 設定を渡す。"""
     settings = get_settings().model_copy(
@@ -245,6 +225,10 @@ def test_service_runtime_env_injects_oci_enterprise_ai_settings() -> None:
     # docling サービスは Vision を呼ばない(#497)。rag_engine の接頭辞なしの名前は渡さない。
     assert "OCI_ENTERPRISE_AI_ENDPOINT" not in env
     assert "OCI_ENTERPRISE_AI_API_KEY" not in env
+    # os.environ を丸ごと渡さない(unit に余計な環境変数を持ち込まない)。
+    assert "PATH" not in env
+    # モデルは配備のスクリプトが取得し、サービスは HuggingFace に接続しない(#7007)。
+    assert not {"HF_TOKEN", "HF_ENDPOINT"} & env.keys()
 
 
 def test_service_runtime_env_oci_vlm_model_empty_when_unconfigured() -> None:
@@ -262,11 +246,14 @@ def test_service_runtime_env_oci_vlm_model_empty_when_unconfigured() -> None:
 def test_render_service_runtime_env_escapes_for_systemd() -> None:
     """EnvironmentFile の値は二重引用符で囲み、引用符・バックスラッシュ・改行を無害化する。"""
     text = render_service_runtime_env(
-        {"HF_TOKEN": 'a"b\\c\nINJECTED=1', "HF_ENDPOINT": "https://huggingface.co"}
+        {
+            "PLATFORM_OCI_ENTERPRISE_AI_API_KEY": 'a"b\\c\nINJECTED=1',
+            "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT": "https://inference.example",
+        }
     )
     lines = text.splitlines()
-    assert 'HF_TOKEN="a\\"b\\\\cINJECTED=1"' in lines
-    assert 'HF_ENDPOINT="https://huggingface.co"' in lines
+    assert 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="a\\"b\\\\cINJECTED=1"' in lines
+    assert 'PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT="https://inference.example"' in lines
     # 改行で別の変数を注入できない。
     assert not any(line.startswith("INJECTED=") for line in lines)
 
@@ -275,11 +262,11 @@ def test_write_service_runtime_env_is_private(tmp_path: Path, monkeypatch: Monke
     settings = get_settings()
     target = tmp_path / "nested" / "service-runtime.env"
     monkeypatch.setattr(settings, "rag_service_runtime_env_file", str(target))
-    monkeypatch.setattr(settings, "huggingface_token", "hf_secret")
+    monkeypatch.setattr(settings, "oci_enterprise_ai_api_key", "sk-secret")
     written = write_service_runtime_env(settings)
     assert written == target
     assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
-    assert 'HF_TOKEN="hf_secret"' in target.read_text(encoding="utf-8")
+    assert 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="sk-secret"' in target.read_text(encoding="utf-8")
     assert list(target.parent.glob(".service-runtime.env.tmp-*")) == []
 
 
@@ -536,7 +523,7 @@ def _docling() -> ServiceCatalogEntry:
 
 def test_driver_start_enables_unit_and_writes_runtime_env(monkeypatch: MonkeyPatch) -> None:
     settings = get_settings()
-    monkeypatch.setattr(settings, "huggingface_token", "hf_secret")
+    monkeypatch.setattr(settings, "oci_enterprise_ai_api_key", "sk-secret")
     fake = _FakeSystemd(active_state="inactive", unit_file_state="disabled").install(monkeypatch)
     result = asyncio.run(SystemdDriver().run(settings, _docling(), "start"))
     assert result.ok is True
@@ -546,7 +533,7 @@ def test_driver_start_enables_unit_and_writes_runtime_env(monkeypatch: MonkeyPat
         systemctl_action_argv("start", DOCLING_UNIT),
     ]
     env_file = Path(settings.rag_service_runtime_env_file)
-    assert 'HF_TOKEN="hf_secret"' in env_file.read_text(encoding="utf-8")
+    assert 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="sk-secret"' in env_file.read_text(encoding="utf-8")
     assert stat.S_IMODE(os.stat(env_file).st_mode) == 0o600
 
 

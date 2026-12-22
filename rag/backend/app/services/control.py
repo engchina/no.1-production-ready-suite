@@ -53,12 +53,10 @@ ServiceLogsSource = Literal["journald"]
 ServiceFailureReason = Literal["unit_not_found", "permission_denied", "unavailable", "failed"]
 
 # サービス実行用の env ファイルに書く key(値は backend の実効設定)。
-# HF_TOKEN / HF_ENDPOINT は huggingface_hub が読む標準名。PLATFORM_OCI_ENTERPRISE_AI_* は
+# PLATFORM_OCI_ENTERPRISE_AI_* は
 # OCI parser が読む名前。docling の Vision が読んでいた接頭辞なしの OCI_ENTERPRISE_AI_* は、
 # Vision を backend の解析後の共通の段へ移した(#497)ため渡さない(docling は LLM を呼ばない)。
 SERVICE_RUNTIME_ENV_KEYS = (
-    "HF_TOKEN",
-    "HF_ENDPOINT",
     "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT",
     "PLATFORM_OCI_ENTERPRISE_AI_API_KEY",
     "PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID",
@@ -154,7 +152,6 @@ def systemd_unavailable_message(detail: str) -> str:
 def service_runtime_env(settings: Settings) -> dict[str, str]:
     """マイクロサービスの unit に渡す実行用の環境変数(backend の実効設定)。
 
-    HuggingFace 設定(``RAG_HUGGINGFACE_*``)を ``HF_TOKEN`` / ``HF_ENDPOINT`` として渡す。
     parser のサービスはモデル設定 JSON を読まず env からのみ OCI Enterprise AI の設定を読むため、
     backend が解決済みの実効値(model-settings.json 由来を含む)を渡す。これで「モデル画面で設定 →
     parser 再起動 → 稼働中」が成立する(parser は起動時に 1 回だけ env を読むため再起動が必要)。
@@ -177,10 +174,6 @@ def service_runtime_env(settings: Settings) -> dict[str, str]:
     text_reasoning = enterprise_ai_reasoning_effort_to_send(settings, default_model)
     vision_reasoning = enterprise_ai_reasoning_effort_to_send(settings, vlm_model)
     return {
-        "HF_TOKEN": settings.huggingface_token,
-        # 空の HF_ENDPOINT は huggingface_hub が scheme 無しの endpoint として扱い DL が
-        # 失敗するため、未設定のときは公式 hub を渡す。
-        "HF_ENDPOINT": settings.huggingface_endpoint or "https://huggingface.co",
         "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT": endpoint,
         "PLATFORM_OCI_ENTERPRISE_AI_API_KEY": api_key,
         "PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID": project,

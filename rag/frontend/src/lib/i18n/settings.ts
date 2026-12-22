@@ -494,31 +494,6 @@ export const settingsJa = {
 
   "settings.model.displayNamePlaceholder": "業務 RAG 標準",
 
-  "settings.huggingface.subtitle": "モデル取得用の認証トークンとミラーを設定します。",
-  "settings.huggingface.loading": "HuggingFace 設定を読み込んでいます",
-  "settings.huggingface.loadError":
-    "HuggingFace 設定を取得できませんでした。backend の状態を確認して再試行してください。",
-  "settings.huggingface.saveError":
-    "HuggingFace 設定の保存に失敗しました。入力値とサーバー側 .env の書き込み権限を確認してください。",
-  "settings.huggingface.cardTitle": "HuggingFace モデルダウンロード",
-  "settings.huggingface.cardDescription":
-    "どちらも空欄のままなら、公式 hub から token なし（匿名）でダウンロードします。",
-  "settings.huggingface.field.endpoint": "ミラー endpoint",
-  "settings.huggingface.placeholder.endpoint": "https://hf-mirror.com",
-  "settings.huggingface.helper.endpoint": "公式 huggingface.co へ到達しづらい環境で指定します。",
-  "settings.huggingface.field.token": "ダウンロード token",
-  "settings.huggingface.placeholder.token": "hf_xxxxxxxxxxxxxxxx",
-  "settings.huggingface.helper.token": "gated モデルの取得や rate limit の緩和に使う HuggingFace のアクセス token です。",
-  "settings.huggingface.secrets.saved": "保存済み",
-  "settings.huggingface.secrets.notSet": "未設定",
-  "settings.huggingface.secrets.clearToken": "保存済み token を削除する",
-  "settings.huggingface.secrets.show": "token を表示",
-  "settings.huggingface.secrets.hide": "token を隠す",
-  "settings.huggingface.actions.label": "HuggingFace 設定の操作",
-  "settings.huggingface.actions.save": "保存",
-  "settings.huggingface.actions.reset": "変更を破棄",
-  "settings.huggingface.actions.unsaved": "未保存の変更があります。",
-  "settings.huggingface.actions.saved": "HuggingFace 設定を保存しました。起動中のサービスは再起動で反映されます。",
   // システムテーブルのカードは 3 製品共通（#325）。ここには RAG 固有の文言だけを置き、
   // それ以外は共通の既定（SYSTEM_TABLES_MESSAGES）を使う。
   // 見出しは NL2SQL と同じ（#658）。画面の中の境界（RenderErrorBoundary）の名前にも使う。

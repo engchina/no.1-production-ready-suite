@@ -411,7 +411,6 @@ const SCREENS: Screen[] = [
   { path: "/settings/trace-recording" },
   { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },
-  { path: "/settings/huggingface" },
   { path: "/settings/services" },
   { path: "/settings/oci" },
   { path: "/settings/upload-storage" },

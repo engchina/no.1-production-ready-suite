@@ -16,7 +16,7 @@ updated: 2026-12-18
 | ファイル | 内容 | 変数名 |
 |---|---|---|
 | `platform/.env`（雛形 `platform/.env.example`） | 3製品共通の設定（OCI 認証・アップロード保存先・モデル・データベース）。システム設定画面の保存先。`model-settings.json` も同じディレクトリに置き、3製品で共有する | `PLATFORM_*` |
-| `rag/backend/.env`（雛形 `rag/backend/.env.example`） | RAG 固有の設定（認証・文書解析・検索・回答・HuggingFace など）。「文書解析」画面で保存した解析エンジンと接続は同じディレクトリの `parser-settings.json`（`RAG_PARSER_SETTINGS_FILE`。#1701）に、「形式別の既定」画面の保存値は `file-type-defaults.json`（`RAG_FILE_TYPE_DEFAULTS_FILE`。#4732）に置き、共有の `model-settings.json` には書かない | `RAG_*` |
+| `rag/backend/.env`（雛形 `rag/backend/.env.example`） | RAG 固有の設定（認証・文書解析・検索・回答など）。「文書解析」画面で保存した解析エンジンと接続は同じディレクトリの `parser-settings.json`（`RAG_PARSER_SETTINGS_FILE`。#1701）に、「形式別の既定」画面の保存値は `file-type-defaults.json`（`RAG_FILE_TYPE_DEFAULTS_FILE`。#4732）に置き、共有の `model-settings.json` には書かない | `RAG_*` |
 
 backend は 環境変数 → `platform/.env` → `backend/.env` の順に読む（環境変数が最優先）。共通 `.env` の場所は
 `PLATFORM_ENV_FILE` で上書きできる（既定はリポジトリの `platform/.env`）。旧名（接頭辞のない名前や `HF_TOKEN` /
@@ -305,7 +305,7 @@ ADB（Oracle Autonomous AI Database）と Wallet も stack が用意し（NL2SQL
 | frontend | host の Node.js 24 で `platform` と `rag/frontend` を build し、Nginx が `rag/frontend/dist` を配信して `/api/` を backend へ proxy する |
 | upload の上限 | Nginx の `client_max_body_size` は backend の `RAG_MAX_UPLOAD_BYTES`（`backend/.env`。既定 200 MiB）+ 10 MiB（MiB で切り上げ。Refs #306） |
 | 設定 | `platform/.env`（`PLATFORM_*`）と `rag/backend/.env`（`RAG_*`）。どちらも `ragsvc` だけが読める 0600。前処理 / parser の unit はどちらも読まず、backend が書く実行用の env（`RAG_SERVICE_RUNTIME_ENV_FILE`）だけを EnvironmentFile で読む |
-| サービス実行用 env | `rag/backend/service-runtime.env`（0600）。サービス管理が起動 / 再起動の前に HuggingFace 設定と実効 OCI Enterprise AI 設定を書き、前処理 / parser の unit が EnvironmentFile で読む |
+| サービス実行用 env | `rag/backend/service-runtime.env`（0600）。サービス管理が起動 / 再起動の前に 実効 OCI Enterprise AI 設定を書き、前処理 / parser の unit が EnvironmentFile で読む |
 | ログ | `/var/log/rag-init.log`、`journalctl -u production-ready-rag-<service>.service` |
 
 ### サービス管理画面と sudoers

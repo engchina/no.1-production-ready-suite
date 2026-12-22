@@ -128,8 +128,8 @@ test("廃止したダッシュボードの旧 URL と未知の URL は既定の�
 
 test("API の 403 は権限なしの画面へ移し、調査用の request ID を示す", async ({ page }) => {
   await mockApi(page);
-  await mockAuthUser(page, { permissions: ["menu.settings_huggingface"] });
-  await page.route("**/api/settings/huggingface**", (route) =>
+  await mockAuthUser(page, { permissions: ["menu.settings_entity_index"] });
+  await page.route("**/api/settings/entity-index**", (route) =>
     route.fulfill({
       status: 403,
       headers: { "X-Request-ID": "req-forbidden-1" },
@@ -137,7 +137,7 @@ test("API の 403 は権限なしの画面へ移し、調査用の request ID �
     })
   );
 
-  await page.goto("/settings/huggingface");
+  await page.goto("/settings/entity-index");
   await expect(page).toHaveURL(/\/forbidden$/);
   await expect(page.getByText("req-forbidden-1")).toBeVisible();
 });
