@@ -53,6 +53,7 @@ export const APP_ROUTES = {
   settingsModel: SYSTEM_SETTINGS_PATHS.model,
   settingsDatabase: SYSTEM_SETTINGS_PATHS.database,
   settingsSystemTables: "/settings/system-tables",
+  settingsGraphCredential: "/settings/graph-credential",
   settingsServices: "/settings/services",
   settingsPrompts: "/settings/prompts",
   // ユーザー管理・ロール管理は3製品共通の画面（#206）。権限管理は RAG 固有（#214）。

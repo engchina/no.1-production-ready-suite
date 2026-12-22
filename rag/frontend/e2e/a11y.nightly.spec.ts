@@ -411,6 +411,7 @@ const SCREENS: Screen[] = [
   { path: "/settings/trace-recording" },
   { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },
+  { path: "/settings/graph-credential" },
   { path: "/settings/services" },
   { path: "/settings/oci" },
   { path: "/settings/upload-storage" },
@@ -615,12 +616,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
       const hrefs = await sidebar
         .locator("nav a[href]")
         .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
-      // 別製品へのリンクも順序を確認する。移動先の画面は NL2SQL の SCREENS で検査する。
-      const expected = SCREENS.map(pathOf);
-      const notice = expected.indexOf("/settings/answer-notice");
-      expect(notice).toBeGreaterThanOrEqual(0);
-      expected.splice(notice + 1, 0, "/nl2sql/settings/select-ai-credential");
-      expect(hrefs).toEqual(expected);
+      expect(hrefs).toEqual(SCREENS.map(pathOf));
     });
 
     // #1728: 通知（Toast）の決まった置き場所（desktop は画面の右下、375px は上端のバー）が、主操作（PageHeader の

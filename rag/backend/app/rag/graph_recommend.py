@@ -70,7 +70,7 @@ def enabled(conn: OracleConnectionProtocol) -> bool:
     if not (
         settings.rag_chat_enabled
         and settings.graph_recommend_hourly_calls
-        and settings.graph_credential_name.strip()
+        and graph_limits.prerequisites(conn)[0]
     ):
         return False
     try:
@@ -148,7 +148,6 @@ def _candidates(
 class _Plan:
     model: str
     region: str
-    credential: str
     limit: int
     candidates: list[Candidate]
     groups: list[list[int]]
@@ -183,13 +182,12 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
     settings = get_settings()
     context = current_audit_request_context()
     revision, policy = graph_limits.policy(conn, settings)
-    credential = settings.graph_credential_name.strip()
     if not (
         settings.rag_chat_enabled
         and context.user_uuid
         and settings.graph_recommend_hourly_calls
-        and credential
         and policy.generation_model
+        and graph_limits.prerequisites(conn)[0]
     ):
         raise HTTPException(403, _DISABLED)
     try:
@@ -220,7 +218,6 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
             input_numbers,
             revision,
             policy.model_dump(),
-            credential,
             settings.graph_recommend_hourly_calls,
             prompt,
             low_effort,
@@ -231,7 +228,6 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
     return _Plan(
         policy.generation_model,
         policy.generation_region,
-        credential,
         settings.graph_recommend_hourly_calls,
         candidates,
         groups,
@@ -271,7 +267,7 @@ def _choices(raw: str, groups: list[list[int]]) -> list[int]:
 def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
     params = {
         "provider": "ocigenai",
-        "credential_name": plan.credential,
+        "credential_name": graph_limits.GRAPH_CREDENTIAL_NAME,
         "model": plan.model,
         "chatRequest": {
             "maxTokens": 1400,

@@ -36,6 +36,7 @@ export const MENU_PERMISSION_CODES = [
   "menu.settings_system_tables",
   "menu.settings_chat_attachments",
   "menu.settings_answer_notice",
+  "menu.settings_graph_credential",
   "menu.settings_services",
   "menu.settings_oci",
   "menu.settings_upload_storage",

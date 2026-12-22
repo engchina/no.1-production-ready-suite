@@ -37,6 +37,7 @@ import { RunHistoryClient, RunHistoryDetailClient } from "@/components/history/R
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";
 import { AnswerNoticeSettingsClient } from "@/components/settings/AnswerNoticeSettingsClient";
+import { GraphCredentialSettingsClient } from "@/components/settings/GraphCredentialSettingsClient";
 import { ChatAttachmentSettingsClient } from "@/components/settings/ChatAttachmentSettingsClient";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { ModelSettingsClient } from "@/components/settings/ModelSettingsClient";
@@ -157,6 +158,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsServices} element={<SettingsServicesRoute />} />
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
+        <Route path={APP_ROUTES.settingsGraphCredential} element={<SettingsGraphCredentialRoute />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
@@ -395,6 +397,15 @@ function SettingsAnswerNoticeRoute() {
     <div>
       <PageHeader wide title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
       <AnswerNoticeSettingsClient />
+    </div>
+  );
+}
+
+function SettingsGraphCredentialRoute() {
+  return (
+    <div>
+      <PageHeader wide title={t("nav.settingsGraphCredential")} subtitle={t("settings.graphCredential.subtitle")} />
+      <GraphCredentialSettingsClient />
     </div>
   );
 }

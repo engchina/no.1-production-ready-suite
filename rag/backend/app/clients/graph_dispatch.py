@@ -51,11 +51,10 @@ class Execution:
 
 def execution(jobs: GraphJobs) -> Execution | None:
     settings = get_settings()
-    credential = settings.graph_credential_name.strip()
     revision, limits = graph_limits.policy(jobs.conn, settings)
     model = limits.generation_model
     embed = settings.oci_genai_embedding_model.strip()
-    if not (credential and model and embed and jobs.active):
+    if not (model and embed and jobs.active):
         return None
     row = _fetch_one(jobs.conn, _read_sql(), _with_tenant_bind({"kb_id": jobs.kb_id}))
     if not row or not row["revision"]:
@@ -77,9 +76,9 @@ def execution(jobs: GraphJobs) -> Execution | None:
             return None
     except Exception:
         return None
-    if not graph_limits.database_ready(jobs.conn, credential):
+    if not all(graph_limits.prerequisites(jobs.conn)):
         return None
-    common = {"provider": "ocigenai", "credential_name": credential}
+    common = {"provider": "ocigenai", "credential_name": graph_limits.GRAPH_CREDENTIAL_NAME}
     generation = {
         **common,
         "model": model,

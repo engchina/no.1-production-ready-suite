@@ -344,6 +344,9 @@ def test_manifest_key_assignments() -> None:
     # 回答の注意書き（設定は製品ごと。#2405・#2449）。
     assert _perm("GET", "/settings/answer-notice") == {"menu.settings_answer_notice"}
     assert _perm("PUT", "/settings/answer-notice") == {"menu.settings_answer_notice"}
+    # Graph Credential は運用設定の専用の画面の権限だけ（#7005）。
+    for method in ("GET", "POST"):
+        assert _perm(method, "/settings/graph-credential") == {"menu.settings_graph_credential"}
     # 公開時の完全な設定・版の比較・版を指定した一括再処理は言語資源の設定の権限だけ（#4566）。
     for method, path in [
         ("GET", "/settings/language-pack/releases/{release_id}"),

@@ -28,7 +28,8 @@ test("ExecutionConfirmationField is the shared packages/ui component, not a prod
     "../src/features/nl2sql/pages/TableManagementPage.tsx",
     "../src/features/nl2sql/SyntheticReview.tsx",
     "../src/features/security/SecurityDeepSecPage.tsx",
-    "../src/components/settings/SelectAiCredentialCard.tsx",
+    // カードの本体は RAG と共通（#7005）。
+    "../../../platform/packages/system-settings/src/oracle-credential/OracleCredentialCard.tsx",
   ];
   for (const path of usages) {
     const text = source(path);

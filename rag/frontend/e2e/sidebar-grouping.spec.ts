@@ -89,7 +89,7 @@ test("サイドバーのセクション再編とラベルを確認", { tag: "@re
   await expect(operationsSection.getByRole("link").nth(1)).toHaveAccessibleName("軌跡の記録");
   await expect(operationsSection.getByRole("link").nth(2)).toHaveAccessibleName("チャットの添付");
   await expect(operationsSection.getByRole("link").nth(3)).toHaveAccessibleName("回答の注意書き");
-  await expect(operationsSection.getByRole("link").nth(4)).toHaveAccessibleName(/Select AI Credential/);
+  await expect(operationsSection.getByRole("link").nth(4)).toHaveAccessibleName("Graph Credential");
   // モデルは配備のスクリプトが取得するため、HuggingFace の設定は置かない（#7007）。
   await expect(operationsSection.getByRole("link", { name: /HuggingFace/ })).toHaveCount(0);
   await expect(operationsSection.getByRole("link", { name: /サービス管理/ })).toBeVisible();

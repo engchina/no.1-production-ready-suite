@@ -43,7 +43,6 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
         rag_chat_enabled=True,
         graph_recommend_hourly_calls=2,
         graph_recommend_low_effort_model="",
-        graph_credential_name="test_cred",
         db_read_timeout_seconds=30,
     )
     policy = Mock(generation_model="test", generation_region="us-chicago-1")
@@ -71,6 +70,7 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
     monkeypatch.setattr(rec, "OracleClient", lambda: Mock(_run_transaction=transaction))
     monkeypatch.setattr(rec, "applied_call_timeout", lambda conn: nullcontext())
+    monkeypatch.setattr(graph_limits, "prerequisites", lambda _conn: (True, True))
     monkeypatch.setattr(rec, "current_audit_request_context", lambda: state.context)
     monkeypatch.setattr(rec, "check_question_text", state.guard)
     monkeypatch.setattr(rec, "get_profile_scope", state.scope)
@@ -293,7 +293,7 @@ def test_scope_offers_only_available_recommendation(
         case "disabled":
             case.settings.rag_chat_enabled = False
         case "credential":
-            case.settings.graph_credential_name = ""
+            monkeypatch.setattr(graph_limits, "prerequisites", lambda _conn: (False, True))
         case "model":
             case.policy.generation_model = ""
     response = case.client.get("/graph/profiles/p/scope")

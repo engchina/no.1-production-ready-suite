@@ -84,6 +84,7 @@ describe("権限コードの対応表", () => {
       [APP_ROUTES.settingsTraceRecording, MENU_PERMISSIONS.settingsTraceRecording],
       [APP_ROUTES.settingsChatAttachments, MENU_PERMISSIONS.settingsChatAttachments],
       [APP_ROUTES.settingsAnswerNotice, MENU_PERMISSIONS.settingsAnswerNotice],
+      [APP_ROUTES.settingsGraphCredential, MENU_PERMISSIONS.settingsGraphCredential],
       [APP_ROUTES.settingsServices, MENU_PERMISSIONS.settingsServices],
     ]);
     const security = NAV_SECTIONS.find((section) => section.titleKey === "nav.section.security");

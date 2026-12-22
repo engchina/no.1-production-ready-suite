@@ -687,7 +687,6 @@ class Settings(
     )
 
     # --- OCI Generative AI（埋め込み / リランク）---
-    graph_credential_name: str = ""
     graph_generation_model: str = ""
     graph_generation_region: GenAiRegion = DEFAULT_GENAI_REGION
 

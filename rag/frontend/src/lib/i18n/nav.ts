@@ -22,6 +22,7 @@ export const navJa = {
   // 「外観と証明書」は配色テーマと HTTPS の証明書を扱う（#1316）。副題・カードの文言は platform の既定を使う。
   "nav.settingsAppearance": "外観と証明書",
   "nav.settingsAnswerNotice": "回答の注意書き",
+  "nav.settingsGraphCredential": "Graph Credential",
   "nav.settingsTraceRecording": "軌跡の記録",
   "nav.settingsChatAttachments": "チャットの添付",
   "nav.upload": "文書アップロード",
@@ -68,8 +69,6 @@ export const navJa = {
   "nav.settingsDatabase.sidebar": "データベース",
   "nav.settingsSystemTables": "システムテーブル管理",
   "nav.settingsSystemTables.sidebar": "システムテーブル",
-  "nav.settingsSelectAiCredential": "Select AI Credential（NL2SQL を新しいタブで開く）",
-  "nav.settingsSelectAiCredential.sidebar": "Select AI Credential",
   "nav.settingsServices": "サービス管理",
   "nav.settingsServices.sidebar": "サービス",
   "nav.sidebar.aria": "サイドナビゲーション",

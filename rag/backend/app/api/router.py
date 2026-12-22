@@ -18,6 +18,7 @@ from app.api.routes import (
     feedback,
     figures,
     graph_config,
+    graph_credential,
     graph_governance,
     graph_limits,
     graph_search,
@@ -148,6 +149,7 @@ api_router.include_router(
 )
 api_router.include_router(feedback.router, prefix="/feedback", tags=["feedback"])
 api_router.include_router(graph_limits.router, prefix="/settings", tags=["settings"])
+api_router.include_router(graph_credential.router, prefix="/settings", tags=["settings"])
 api_router.include_router(settings.router, prefix="/settings", tags=["settings"])
 api_router.include_router(language_pack.router, prefix="/settings", tags=["settings"])
 api_router.include_router(services.router, prefix="/services", tags=["services"])

@@ -9,7 +9,7 @@ export const settingsJa = {
   "settings.graph.failure": "Graph の設定を読み込めませんでした。",
   "settings.graph.ready": "保存済みの設定で Graph を実行できます。",
   "settings.graph.blocked": "保存済みの設定では Graph を実行できません。",
-  "settings.graph.credential": "データベースの認証情報をサーバーに設定してください。",
+  "settings.graph.credential": "運用設定の「Graph Credential」で認証情報を作成してください。",
   "settings.graph.modelMissing": "抽出モデルと埋め込みモデルを設定してください。",
   "settings.graph.database": "データベースで Graph の機能または認証情報を利用できません。",
   "settings.graph.other": "実行環境の設定を確認してください。",
@@ -475,6 +475,13 @@ export const settingsJa = {
   "settings.evaluation.actions.unsaved": "未保存の変更があります。",
   "settings.evaluation.loadError": "評価の基準を取得できませんでした。",
   "settings.evaluation.saveError": "評価の基準を保存できませんでした。",
+  "settings.graphCredential.subtitle": "Graph の構築に使う OCI 認証情報を管理します。",
+  "settings.graphCredential.ociReady":
+    "サーバーの OCI 認証材料を利用できます。作成した後に OCI 認証設定かコンパートメントを変えたら、再作成してください。",
+  "settings.graphCredential.ociMissing":
+    "OCI 認証材料を準備できません（不足・要修正: {fields}）。OCI 認証設定とサーバーの設定を直してから、状態を再取得してください。",
+  "settings.graphCredential.recreateHelper":
+    "再作成するには確認語 {phrase} を入力してください。既存 Credential は置き換えられ、実行中の Graph の構築は失敗することがあります。",
   "settings.answerNotice.subtitle": "回答の末尾に添える注意書きを設定します。",
   "settings.answerNotice.description":
     "チャットと検索の回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",

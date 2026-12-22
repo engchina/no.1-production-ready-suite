@@ -7,6 +7,7 @@ import {
   FileSearch,
   FileStack,
   FlaskConical,
+  FileKey,
   FolderTree,
   History,
   Languages,
@@ -306,6 +307,13 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.settingsAnswerNotice",
         icon: ANSWER_NOTICE_NAV_ITEM.icon as LucideIcon,
         permission: MENU_PERMISSIONS.settingsAnswerNotice,
+      },
+      // Graph Credential（NL2SQL の Select AI Credential と同じ位置・同じアイコン。#7005）。
+      {
+        href: APP_ROUTES.settingsGraphCredential,
+        labelKey: "nav.settingsGraphCredential",
+        icon: FileKey,
+        permission: MENU_PERMISSIONS.settingsGraphCredential,
       },
       {
         href: APP_ROUTES.settingsServices,
