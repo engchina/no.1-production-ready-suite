@@ -137,6 +137,22 @@ def test_color_changes_without_rebuilding_the_published_graph(db: Mock) -> None:
     assert graph.nodes[0].build_id == "b"
 
 
+def test_default_budget_reads_every_relation_of_a_small_knowledge_base(db: Mock) -> None:
+    # 原文 3 万文字ほどの KB でも、実体の後に読む関係が欠けない（#7020）。
+    nodes = [_row(i) for i in range(1, 1601)]
+    edges = [_row(i, source_id=1, target_id=2) for i in range(1, 1601)]
+
+    def fetch(
+        *_args: object, edge: bool, remaining: int, **_kwargs: object
+    ) -> list[dict[str, object]]:
+        return (edges if edge else nodes)[:remaining]
+
+    db.rows.side_effect = fetch
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert not graph.partial
+    assert (len(graph.nodes), len(graph.edges)) == (1600, 1600)
+
+
 def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
     db.rows.side_effect = [[_row(1)], [_row(2)], [_row(3, ref_count=2)]]
     graph = auth.load_authorized_graph(

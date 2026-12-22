@@ -24,7 +24,7 @@ from app.clients.oracle import (
     _with_search_answer_profile_scope_bind,
     _with_tenant_bind,
 )
-from app.clients.oracle_read_stats import read_lobs_as_values
+from app.clients.oracle_read_stats import read_lobs_as_values, read_rows_per_round_trip
 from app.rag.graph_aliases import verified
 from app.rag.graph_search import _id
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
@@ -185,6 +185,7 @@ def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | 
 
 # 原文と要素位置の CLOB を行ごとに取得する往復を避ける。
 @read_lobs_as_values()
+@read_rows_per_round_trip(1000)
 def _rows(
     connection: OracleConnectionProtocol,
     kb: str,
@@ -271,30 +272,31 @@ def _rows(
     return _fetch_all(
         connection,
         f"""
-        WITH {endpoints} readable AS (
+        WITH {endpoints} members AS (
+            SELECT NVL(member_doc.duplicate_of_document_id,member_doc.document_id) AS source_id,
+                CASE WHEN COUNT(*)=1 AND COUNT(member_doc.duplicate_of_document_id)=0
+                     THEN 1 ELSE 0 END AS direct_member
+            FROM rag_knowledge_bases k
+            JOIN rag_document_knowledge_bases m ON m.knowledge_base_id=k.knowledge_base_id
+                AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
+            JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
+                AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                AND member_doc.superseded_by_document_id IS NULL
+                AND {_oracle_access_predicate_sql(alias="member_doc")}
+            WHERE k.knowledge_base_id=:kb
+            GROUP BY NVL(member_doc.duplicate_of_document_id,member_doc.document_id)
+        ), readable AS (
             SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
                 c.chunk_index,c.metadata_json,d.file_name AS document_name,member_info.direct_member
-            FROM rag_knowledge_bases k
-            JOIN rag_documents d ON DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
+            FROM members member_info
+            JOIN rag_knowledge_bases k ON k.knowledge_base_id=:kb
+            JOIN rag_documents d ON d.document_id=member_info.source_id
+                AND DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
             JOIN rag_chunk_sets s ON s.document_id=d.document_id
                 AND DECODE(s.tenant_id_hash,k.tenant_id_hash,1,0)=1
                 AND s.status='INDEXED' AND s.is_active=1
             JOIN rag_chunks c ON c.document_id=s.document_id AND c.chunk_set_id=s.chunk_set_id
                 AND DECODE(c.tenant_id_hash,k.tenant_id_hash,1,0)=1
-            CROSS APPLY (
-                SELECT CASE WHEN COUNT(*)=1 AND COUNT(member_doc.duplicate_of_document_id)=0
-                         THEN 1 ELSE 0 END AS direct_member
-                FROM rag_document_knowledge_bases m
-                    JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
-                    WHERE m.knowledge_base_id=k.knowledge_base_id
-                    AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
-                    AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
-                    AND NVL(member_doc.duplicate_of_document_id,member_doc.document_id)
-                        =d.document_id
-                    AND member_doc.superseded_by_document_id IS NULL
-                    AND {_oracle_access_predicate_sql(alias="member_doc")}
-                HAVING COUNT(*)>0
-            ) member_info
             WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
                 AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}
                 AND d.status='INDEXED' AND d.superseded_by_document_id IS NULL
@@ -557,7 +559,7 @@ def load_authorized_graph(
     *,
     knowledge_base_ids: Sequence[str],
     filters: Mapping[str, str] | None = None,
-    max_evidence_rows: int = 2000,
+    max_evidence_rows: int = 5000,
 ) -> AuthorizedGraph:
     """呼び出し側がプロファイルと要求の積集合を渡す。空なら検索範囲を拡げない。"""
     # 順序が異なる画面・回答・MCP で読取範囲を揃える。余りも同じ順に配る。
