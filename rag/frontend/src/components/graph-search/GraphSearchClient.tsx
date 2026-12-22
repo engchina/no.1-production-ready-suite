@@ -88,7 +88,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
   const kb = scope.profileId || !access.governance ? undefined : scope.kbId;
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
-  const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" | "citation">("auto");
+  const [strategy, setStrategy] = useState<"keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" | "citation">("keyword");
   const [query, setQuery] = useState("");
   const [useAliases, setUseAliases] = useState(false);
   const [documentId, setDocumentId] = useState("");
@@ -112,7 +112,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
   // 入力を元の文に戻しても、以前の候補を復元しない。応答の署名は図や再試行用の入力に残さない。
   const [allowStarts, setAllowStarts] = useState(false);
   const search = useMutation({
-    // オフライン中の有料要求を保留すると、対象を変えた後の再接続でも実行される。
+    // オフライン中の要求を保留すると、対象を変えた後の再接続でも実行される。
     networkMode: "always",
     gcTime: 0,
     mutationFn: async ({ start, ...input }: Operation & { start?: Start }) => {
@@ -157,13 +157,13 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     setExpired(reason);
   }
   const citation = useGraphCitations(scope.profileId, names, () => invalidate("references"));
-  const [confirm, setConfirm] = useState(false);
   const usePlan = scope.selectAi && mode === "question";
-  // 通信障害なら経路だけを再取得する。端点が失効した場合は課金のない元の検索に戻す。
+  // 通信障害なら経路だけを再取得する。端点が失効した場合は元の検索に戻す。
   const retryPath = search.variables?.op === "paths" && search.error instanceof ApiError &&
     (search.error.status === 0 || search.error.status === 408 || search.error.status >= 500);
   const previous = search.variables?.op === "search" || retryPath ? search.variables : lastSearch;
-  const paid = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
+  // モデルを呼ぶ検索は、失敗しても同じ要求を送り直すボタンを出さない。
+  const usesModel = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
   function changeDocument(id: string) {
     setAllowStarts(false);
     setDocumentId(id);
@@ -178,14 +178,13 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     if (strategy === "citation") {
       if (!browse && citeAi && !documentId) {
         setAllowStarts(false);
-        setConfirm(true);
+        void citation.open(query.trim());
       }
       return;
     }
     setAllowStarts(!browse && strategy === "select_ai");
-    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "auto" : strategy,
+    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "keyword" : strategy,
       ...(!browse && documentId && { alias_document_id: documentId }) });
-    if (["vector", "hybrid", "select_ai"].includes(strategy)) setStrategy("auto");
   }
   const current = search.data;
   const start = allowStarts && usePlan && scope.profileId && scope.planKbId && !invalidDoc && !checkingDoc &&
@@ -208,7 +207,6 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       {view.kind === "failed" && <>
         <Banner severity="warning" title={view.reason === "offline" ? t("graph.searchOffline") :
           view.reason === "stale" ? t("graph.references.stale") : t(`graph.cite.${view.reason}`)} />
-        {(view.reason === "failed" || view.reason === "stale" || view.reason === "unavailable") && <p className="text-sm">{t("graph.cite.sent")}</p>}
         <Button variant="secondary" onClick={citation.close}>{t("graph.citationResult.back")}</Button>
       </>}
       {view.kind === "result" && <>
@@ -228,10 +226,12 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     {(!screen.full || showForm || !layers?.base.nodes.length || invalidDoc) && <Card className="pr-graph-question">
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-end gap-3">
-          <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setConfirm(false); setMode(value); setStrategy("auto"); }}
+          <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setMode(value);
+            // 選んだ検索方法は、次の検索対象でも使えるなら保つ。
+            if (value === "entity" && !["keyword", "sql", "pgq"].includes(strategy)) setStrategy("keyword"); }}
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
-          <SelectField id="graph-strategy" width="md" label={t("graph.strategy")} value={strategy} onValueChange={(value) => { setAllowStarts(false); setConfirm(false); setStrategy(value); }}
-            options={[{ value: "auto", label: t("graph.auto") }, { value: "keyword", label: t("graph.keyword") },
+          <SelectField id="graph-strategy" width="md" label={t("graph.strategy")} value={strategy} onValueChange={(value) => { setAllowStarts(false); setStrategy(value); }}
+            options={[{ value: "keyword", label: t("graph.keyword") },
               { value: "sql", label: t("graph.sql") }, { value: "pgq", label: t("graph.pgq") },
               ...(scope.vector && mode === "question" ? [
                 { value: "vector" as const, label: t("graph.vector") },
@@ -265,38 +265,21 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
               {documents.data.partial && <Banner severity="warning" title={t("graph.alias.partial")} />}
             </>)}
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
-        {(strategy === "vector" || strategy === "hybrid") && <Banner severity="warning" title={t("graph.embeddingCost")} />}
-        {strategy === "select_ai" && <Banner severity="warning" title={t("graph.cost")} />}
         <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={invalidDoc || checkingDoc || !query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
-            value={query} placeholder={t("graph.input")} onChange={(e) => { setAllowStarts(false); setConfirm(false); setQuery(e.target.value); }}
+            value={query} placeholder={t("graph.input")} onChange={(e) => { setAllowStarts(false); setQuery(e.target.value); }}
             onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); submit(false); } }} />
         </FieldActionRow>
-        {confirm && strategy === "citation" && <div className="space-y-2" role="region" aria-label={t("graph.cite.confirm")}>
-          <p className="break-words text-sm"><strong>{t("graph.cite.range", { count: names.size })}</strong> {Array.from(names.values()).join(" · ")}</p>
-          <Banner severity="warning" title={t("graph.cite.cost")} />
-          <div className="flex flex-wrap gap-2">
-            <Button icon={Search} onClick={() => {
-              setConfirm(false);
-              setStrategy("auto");
-              void citation.open(query.trim());
-            }}>{t("graph.cite.confirm")}</Button>
-            <Button variant="secondary" onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
-          </div>
-        </div>}
       </CardContent>
     </Card>}
     {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
-    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
+    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={usesModel || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults
         recommendKbIds={recommend && names.size <= 200 ? [...names.keys()] : undefined}
-        onSuggest={scope.profileId && names.size > 1 && names.size <= 200 ? (source) => {
-          setConfirm(false);
-          void citation.open(source, true);
-        } : undefined}
-        onCite={scope.profileId && names.size <= 200 ? (source, manualQuestion) => { setConfirm(false); void citation.open(source, false, manualQuestion); } : undefined} start={start} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        onSuggest={scope.profileId && names.size > 1 && names.size <= 200 ? (source) => void citation.open(source, true) : undefined}
+        onCite={scope.profileId && names.size <= 200 ? (source, manualQuestion) => void citation.open(source, false, manualQuestion) : undefined} start={start} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {

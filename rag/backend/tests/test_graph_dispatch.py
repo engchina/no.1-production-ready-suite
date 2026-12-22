@@ -1,4 +1,4 @@
-"""費用の確認、再送と再認可。合成設定だけを使いモデルは呼び出さない。"""
+"""確認した対象と設定の照合、再送と再認可。合成設定だけを使いモデルは呼び出さない。"""
 
 import asyncio
 from collections.abc import Callable
@@ -23,9 +23,9 @@ def confirmation(**kw: Any) -> BuildConfirmation:
     )
 
 
-def test_confirmation_rejects_model_override_and_implicit_consent() -> None:
+def test_confirmation_rejects_model_override_and_retired_consent() -> None:
     for values in (
-        {"accept_unknown_cost": 1},
+        {"accept_unknown_cost": True},
         {"extraction_model": "model"},
         {"policy_digest": "1"},
     ):
@@ -41,11 +41,10 @@ def policy() -> gate.Execution:
 def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = SimpleNamespace(
         graph_credential_name="dummy_credential",
-        graph_generation_model="m1",
+        graph_generation_model="",
         oci_genai_embedding_model="m2",
         graph_generation_region="ap-osaka-1",
         oci_genai_embedding_region="ap-osaka-1",
-        graph_allow_unknown_cost=False,
     )
     monkeypatch.setattr(graph_limits, "_fetch_one", Mock(return_value=None))
     ready = Mock(return_value=True)
@@ -65,7 +64,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(gate, "_settings", lambda _: SimpleNamespace(config=config))
     assert gate.execution(jobs) is None
     fetch.assert_not_called()
-    settings.graph_allow_unknown_cost = True
+    settings.graph_generation_model = "m1"
     fetch.return_value = {"revision": None}  # 設定を保存していない KB は構築できない。
     assert gate.execution(jobs) is None
     fetch.return_value = {"revision": 1}
@@ -91,14 +90,14 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert gate.execution(jobs) is None
 
 
-@pytest.mark.parametrize("consent,digest", [(False, "b" * 64), (True, None), (True, "c" * 64)])
+@pytest.mark.parametrize("digest", [None, "c" * 64])
 def test_reject_unapproved(
-    monkeypatch: pytest.MonkeyPatch, policy: gate.Execution, consent: bool, digest: str | None
+    monkeypatch: pytest.MonkeyPatch, policy: gate.Execution, digest: str | None
 ) -> None:
     monkeypatch.setattr(gate, "execution", lambda _: policy)
     jobs = Mock()
     jobs.enqueue.side_effect = BuildConflict
-    request = confirmation(accept_unknown_cost=consent, policy_digest=digest)
+    request = confirmation(policy_digest=digest)
     with pytest.raises(BuildConflict):
         gate.prepare(jobs, request)
     jobs.enqueue.assert_called_once_with(request, available=False)
@@ -114,7 +113,7 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     monkeypatch.setattr(graph_limits, "reserve", reserve)
     jobs = Mock(created_build_id="new", kb_id="kb")
     jobs.enqueue.return_value.build_id = "new"
-    request = confirmation(accept_unknown_cost=True, policy_digest=policy.digest)
+    request = confirmation(policy_digest=policy.digest)
     assert gate.prepare(jobs, request) == (jobs.get.return_value, policy)
     jobs.get.assert_called_once_with("new")
     jobs.created_build_id = None

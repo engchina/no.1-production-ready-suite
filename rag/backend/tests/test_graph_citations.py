@@ -1,4 +1,4 @@
-"""明示参照の自動起点は質問・料金確認・全候補の再照合を必要とする。"""
+"""明示参照の自動起点は質問の安全チェックと全候補の再照合を必要とする。"""
 
 from collections.abc import Callable
 from typing import Any
@@ -15,7 +15,7 @@ from app.rag.graph_citation_scope import Candidate, CitationPreview, CitationSou
 from app.security.permissions import MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
 URL = "/graph/citations"
-AUTO = {"profile_id": "p", "question": "質問", "confirm_cost": True}
+AUTO = {"profile_id": "p", "question": "質問"}
 ROOT = Candidate("a", "s_" + "a" * 64, "節")
 MANUAL = {"profile_id": "p", "kb_id": "a", "source_id": ROOT.source_id}
 
@@ -85,8 +85,7 @@ def test_manual_can_narrow_without_model(case: Mock) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"confirm_cost": False},
-        {"confirm_cost": 1},
+        {"confirm_cost": True},
         {"kb_ids": []},
         {"kb_id": "a"},
         {"question": ""},

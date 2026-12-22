@@ -703,7 +703,7 @@ function graphFacts(run: RunDetail, admin: boolean): RunFact[] {
       id: "graphStrategy",
       label: changed ? t("history.graph.methods") : t("history.graph.executed"),
       value: changed ? t("history.graph.transition", {
-        requested: requested === "auto" ? t("history.graph.auto") : t(`graph.${requested}`),
+        requested: t(`graph.${requested}`),
         executed,
       }) : executed,
     },

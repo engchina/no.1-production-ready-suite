@@ -1,6 +1,6 @@
 import {
   Banner, Disclosure, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
-  SaveErrorBanner, SelectField, Switch, TextField, TimedLoadingState,
+  SaveErrorBanner, SelectField, TextField, TimedLoadingState,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Network, RotateCcw, Save } from "lucide-react";
@@ -18,16 +18,16 @@ const limits = {
 } as const;
 const fields = Object.keys(limits) as (keyof typeof limits)[];
 type Policy = Record<keyof typeof limits, number> & {
-  generation_model: string; generation_region: string; allow_unknown_cost: boolean; hard_cost_limit_usd: number | null;
+  generation_model: string; generation_region: string;
 };
 type Status = {
   policy: Policy; revision: number; generation_regions: string[]; embedding_model: string; embedding_region: string;
   credential_configured: boolean; database_ready: boolean; can_start: boolean; reasons: string[];
 };
-type Draft = Omit<Policy, keyof typeof limits | "hard_cost_limit_usd"> & Record<keyof typeof limits | "hard_cost_limit_usd", string>;
+type Draft = Omit<Policy, keyof typeof limits> & Record<keyof typeof limits, string>;
 function asDraft(policy: Policy): Draft {
   return {
-    ...policy, hard_cost_limit_usd: String(policy.hard_cost_limit_usd ?? ""),
+    ...policy,
     max_concurrent: String(policy.max_concurrent), max_daily_runs: String(policy.max_daily_runs),
     max_documents: String(policy.max_documents), max_characters: String(policy.max_characters),
     max_daily_characters: String(policy.max_daily_characters), timeout_seconds: String(policy.timeout_seconds),
@@ -35,8 +35,7 @@ function asDraft(policy: Policy): Draft {
 }
 const reasons: Record<string, I18nKey> = {
   MISSING_CREDENTIAL: "settings.graph.credential", MISSING_MODEL: "settings.graph.modelMissing",
-  DATABASE_UNAVAILABLE: "settings.graph.database", UNKNOWN_COST: "settings.graph.unknown",
-  HARD_COST_LIMIT: "settings.graph.limit",
+  DATABASE_UNAVAILABLE: "settings.graph.database",
 };
 function message(field: keyof typeof limits, value: string) {
   const [min, max] = limits[field];
@@ -93,13 +92,11 @@ function PolicyForm() {
     setDraft(JSON.stringify(next) === JSON.stringify(current) ? null : { revision: draft?.revision ?? data!.revision, fields: next });
     if (!conflict) save.reset();
   }
-  const amount = value.hard_cost_limit_usd.trim();
-  const invalidCost = amount !== "" && (!/^(?:\d+\.?\d*|\.\d+)$/.test(amount) || Number(amount) > 1_000_000_000);
-  const invalid = invalidCost || fields.some((name) => !!message(name, value[name]));
+  const invalid = fields.some((name) => !!message(name, value[name]));
   function commit() {
     if (!draft || conflict || invalid || save.isPending) return;
     save.mutate({ revision: draft.revision, policy: {
-      ...value, generation_model: value.generation_model.trim(), hard_cost_limit_usd: amount === "" ? null : Number(amount),
+      ...value, generation_model: value.generation_model.trim(),
       max_concurrent: Number(value.max_concurrent), max_daily_runs: Number(value.max_daily_runs),
       max_documents: Number(value.max_documents), max_characters: Number(value.max_characters),
       max_daily_characters: Number(value.max_daily_characters), timeout_seconds: Number(value.timeout_seconds),
@@ -127,18 +124,6 @@ function PolicyForm() {
             required inputMode="numeric" value={value[name]} error={message(name, value[name])}
             onValueChange={(next) => change({ ...value, [name]: next })} />)}
         </FormGrid>
-        <h3 className="border-t border-border pt-4 text-sm font-semibold">{t("settings.graph.cost")}</h3>
-        <label className="flex items-center gap-2 text-sm">
-          <Switch checked={value.allow_unknown_cost} disabled={save.isPending}
-            onCheckedChange={(allow_unknown_cost) => change({ ...value, allow_unknown_cost })} />
-          {t("settings.graph.allow")}
-        </label>
-        <p className="text-sm text-fg-muted">{t("settings.graph.consent")}</p>
-        <TextField id="graph-cost" width="sm" label={t("settings.graph.usd")} inputMode="decimal"
-          value={value.hard_cost_limit_usd} error={invalidCost ? t("settings.graph.money") : undefined}
-          onValueChange={(hard_cost_limit_usd) => change({ ...value, hard_cost_limit_usd })} />
-        <p className="text-sm text-fg-muted">{t("settings.graph.costHint")}</p>
-        {amount && !invalidCost && draft && <Banner severity="warning" title={t("settings.graph.limit")} />}
       </div>
     </fieldset>
     <SaveErrorBanner message={conflict ? t("settings.graph.conflict") : save.isError ? t("settings.graph.failed") : null}

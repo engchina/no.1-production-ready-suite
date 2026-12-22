@@ -1,4 +1,4 @@
-"""構築の費用確認と実行条件。資格証明や接続先はクライアントから受け取らない。"""
+"""構築の対象の確認と実行条件。資格証明や接続先はクライアントから受け取らない。"""
 
 import json
 from dataclasses import dataclass, field
@@ -55,7 +55,7 @@ def execution(jobs: GraphJobs) -> Execution | None:
     revision, limits = graph_limits.policy(jobs.conn, settings)
     model = limits.generation_model
     embed = settings.oci_genai_embedding_model.strip()
-    if not (limits.permits_unknown and credential and model and embed and jobs.active):
+    if not (credential and model and embed and jobs.active):
         return None
     row = _fetch_one(jobs.conn, _read_sql(), _with_tenant_bind({"kb_id": jobs.kb_id}))
     if not row or not row["revision"]:
@@ -135,12 +135,7 @@ def preview(jobs: GraphJobs) -> GraphEstimate:
 
 def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Execution | None]:
     policy = execution(jobs)
-    approved = (
-        policy is not None
-        and request.accept_unknown_cost
-        and (not policy.relation_mapping_max_calls or request.accept_relation_mapping)
-        and request.policy_digest == policy.digest
-    )
+    approved = policy is not None and request.policy_digest == policy.digest
     build = jobs.enqueue(request, available=approved)
     if jobs.created_build_id != build.build_id:
         return build, None
@@ -148,7 +143,7 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
         raise BuildConflict
     documents, characters = graph_limits.inputs(jobs)
     graph_limits.lock(jobs.conn)
-    # 受付中にモデル、料金、処理量上限を変更された見積もりを使わない。
+    # 受付中にモデル、処理量上限を変更された見積もりを使わない。
     current = execution(jobs)
     if not current or current.digest != policy.digest:
         raise BuildConflict
@@ -169,8 +164,6 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
             "payload": _json_bind(
                 {
                     **policy.summary(),
-                    "accept_unknown_cost": True,
-                    "accept_relation_mapping": bool(policy.relation_mapping_max_calls),
                     "input_characters": characters,
                     "document_count": documents,
                 }

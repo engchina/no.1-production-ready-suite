@@ -23,7 +23,10 @@ from app.clients.evaluation_workbook_store import oracle_evaluation_source_workb
 from app.clients.extraction_revision_store import oracle_extraction_revision_schema_sql
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
 from app.clients.graph_edit_schema import GRAPH_EDIT_SCHEMA
-from app.clients.graph_limit_schema import GRAPH_LIMIT_SCHEMA
+from app.clients.graph_limit_schema import (
+    GRAPH_LIMIT_SCHEMA,
+    removed_graph_cost_settings_sql,
+)
 from app.clients.graph_plan_quota import GRAPH_PLAN_QUOTA_SCHEMA
 from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
 from app.clients.graph_recommend_quota import GRAPH_RECOMMEND_QUOTA_SCHEMA
@@ -1516,6 +1519,21 @@ END;
                 "「Graph の試し抽出」の行を削除します。Graph の設定・構築・公開版・訂正・"
                 "利用量の記録・文書は変えません。回収していない試行の抽出用オブジェクトがある場合は、何も削除せずに"
                 "止まります（更新前の版で回収してから適用してください）。削除後は復元できません。"
+            ),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261222_7004_graph_cost_settings",
+            table_name="rag_global_graph_policy",
+            sql=removed_graph_cost_settings_sql(),
+            destructive_note=(
+                "Graph の「金額を事前に確定できない場合も実行を許可する」と「費用の上限」を廃止"
+                "したため、Graph の共通設定（RAG_GLOBAL_GRAPH_POLICY）からこの 2 つの値を削除"
+                "します。許可していないか上限額がある環境では、構築を止めたままにするため、抽出"
+                "モデル ID も空にします。実行履歴（RAG_RUN_HISTORY）の Graph 検索の方法「自動」"
+                "は、同じ動きの「キーワード」に直します。構築した Graph・公開版・利用量の記録は"
+                "変えません。削除した設定は復元できません。"
             ),
         )
     )

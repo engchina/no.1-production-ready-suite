@@ -125,7 +125,8 @@ if [ "${SKIP_BACKEND}" != "1" ]; then
 
     if [ "${SKIP_AUDIT}" != "1" ]; then
       log "backend pip-audit"
-      run_backend_tool pip-audit --skip-editable
+      # 例外の理由と解除条件は docs/security-dependency-exceptions.md。
+      run_backend_tool pip-audit --skip-editable --ignore-vuln CVE-2026-137940
     else
       log "backend pip-audit skipped（SKIP_AUDIT=0 で実行。全件は dependency-audit-nightly.yml）"
     fi

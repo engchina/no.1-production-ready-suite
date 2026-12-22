@@ -117,23 +117,9 @@ def _require_recommend_access(http_request: Request) -> None:
     enforce_rate_limit("search", http_request)
 
 
-@router.post("/citations/recommend/preview")
-async def recommend_preview(
-    http_request: Request, request: graph_recommend.Selection
-) -> ApiResponse[graph_recommend.Preview]:
-    _require_recommend_access(http_request)
-    return ApiResponse(
-        data=await read_or_raise(
-            lambda: graph_recommend.preview(request),
-            timeout_seconds=get_settings().db_read_timeout_seconds,
-            log_label="graph_recommend_preview",
-        )
-    )
-
-
 @router.post("/citations/recommend")
 async def recommend_sources(
-    http_request: Request, request: graph_recommend.Confirmation
+    http_request: Request, request: graph_recommend.Selection
 ) -> ApiResponse[graph_recommend.Recommendation]:
     _require_recommend_access(http_request)
     return ApiResponse(data=await graph_recommend.recommend(request))

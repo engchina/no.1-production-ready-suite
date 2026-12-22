@@ -63,7 +63,7 @@ updated: 2026-12-17
 | 文書 | 何の文書か | いつ読むか |
 |---|---|---|
 | [deployment.md](./deployment.md) | RAG のローカル開発・本番構成（systemd・sudoers）・リリース前の検査・運用パラメータの手順 | 配備・起動・運用の設定に触る前、再配備するとき |
-| [graph-operations.md](./graph-operations.md) | Graph の有効化・費用・権限・検索方式・停止と復旧 | 業務グラフの導入、更新、障害対応の前 |
+| [graph-operations.md](./graph-operations.md) | Graph の有効化・利用枠・権限・検索方式・停止と復旧 | 業務グラフの導入、更新、障害対応の前 |
 | [language-pack-current-contract.md](./language-pack-current-contract.md) | 保存済みの言語資源の読み取りの契約（欠けた項目の補完・hash）と配備前後の確認・NG の対処 | 言語資源の項目を足す・廃止する前、配備の確認が NG のとき |
 | [native-index-maintenance.md](./native-index-maintenance.md) | 原生 hybrid 索引の削除の残りを整理する処理の動き・FULL の間隔の根拠・運用の確認 SQL | 索引の整理の間隔を変える前、候補の不足を調べるとき |
 

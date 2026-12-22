@@ -30,10 +30,14 @@ jobs:
           - { name: "Platform / enterprise_ai", dir: platform/packages/enterprise_ai, args: "" }
           - { name: "Platform / anthropic_messages", dir: platform/packages/anthropic_messages, args: "" }
           - { name: "Suite / Evaluation", dir: suite/evaluation, args: "" }
-          - { name: "RAG / Backend", dir: rag/backend, args: "" }
+          # 次の 2 件は、使わない機能の脆弱性なので外す（ci.yml と同じ。#7002。修正版へ上げられたら消す）。
+          # - CVE-2026-137940: pillow の ImageMath（最新の 13.0.0 に修正版が無い）。
+          # - CVE-2026-145808: `transformers serve`（修正版 5.25.0 は docling 2.132.0 の依存の上限で入らない。#7010）。
+          #   docling を含む lock だけに付ける（下の rag/packages・rag/services の job）。
+          - { name: "RAG / Backend", dir: rag/backend, args: "--ignore-vuln CVE-2026-137940" }
           # OCI SDK が cryptography を <47.0.0 に制約し、GHSA-537c-gmf6-5ccf の修正版は 48.0.1（ci.yml と同じ）。
-          - { name: "NL2SQL / Backend", dir: nl2sql/backend, args: "--ignore-vuln GHSA-537c-gmf6-5ccf" }
-          - { name: "Agent / Backend", dir: agent/backend, args: "" }
+          - { name: "NL2SQL / Backend", dir: nl2sql/backend, args: "--ignore-vuln GHSA-537c-gmf6-5ccf --ignore-vuln CVE-2026-137940" }
+          - { name: "Agent / Backend", dir: agent/backend, args: "--ignore-vuln CVE-2026-137940" }
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -94,11 +98,16 @@ jobs:
           # 上の「RAG / Backend」は既定の venv（extra なし）だけで、extra の古い依存を見逃した（#4994）。
           for lock in rag/backend/uv.lock rag/packages/*/uv.lock rag/services/*/*/uv.lock; do
             dir="$(dirname "${lock}")"
+            ignore=(--ignore-vuln CVE-2026-137940)
+            case "${dir}" in
+              rag/backend | rag/packages/rag_engine | rag/services/parsers/docling)
+                ignore+=(--ignore-vuln CVE-2026-145808) ;; # docling を含む（#7010）
+            esac
             echo "::group::${dir}"
             (cd "${dir}" && uv export --locked --no-dev --all-extras --no-emit-local --format requirements.txt \
               -o "${RUNNER_TEMP}/requirements.txt" -q \
               && sed -i -E 's/^(torch[a-z]*)==([^ ;+]+)\+cpu /\1==\2 /' "${RUNNER_TEMP}/requirements.txt" \
-              && uvx "pip-audit@${version}" --disable-pip -r "${RUNNER_TEMP}/requirements.txt") \
+              && uvx "pip-audit@${version}" --disable-pip "${ignore[@]}" -r "${RUNNER_TEMP}/requirements.txt") \
               || { status=1; echo "::error file=${lock}::pip-audit が既知の脆弱性を検出しました（uv lock --upgrade-package で修正版へ上げる）。"; }
             echo "::endgroup::"
           done
