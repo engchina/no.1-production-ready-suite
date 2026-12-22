@@ -228,7 +228,7 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
   expect(calls).toEqual([]);
 });
 
-test("Select AI は対象を一つに絞った質問だけで一度使う", async ({ page }) => {
+test("Select AI は対象を一つに絞った質問だけで使い、選んだ方法を次の検索でも保つ", async ({ page }) => {
   const { calls, scenario } = await setupGraphSearch(page);
   Object.assign(scenario.kbs[0], { select_ai: true });
   await page.goto("/graph-search");
@@ -242,25 +242,27 @@ test("Select AI は対象を一つに絞った質問だけで一度使う", asyn
   await page.getByRole("option", { name: "ナレッジベース A" }).click();
   await select.click();
   await option.click();
-  await expect(page.getByText(/料金がかかる場合/)).toBeVisible();
   await page.locator("#graph-input").fill("合成の質問");
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await expect(page.getByText(/起点を一つに/)).toBeVisible();
   expect(calls[0].body).toMatchObject({ strategy: "select_ai", kb_ids: ["kb-A"] });
-  await expect(page.getByText(/料金がかかる場合/)).toHaveCount(0);
+  await expect(select).toContainText("Select AI");
   await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect.poll(() => calls.at(-1)?.body.strategy).toBe("auto");
-  await select.click();
-  await option.click();
+  await expect.poll(() => calls.filter((call) => call.body.strategy === "select_ai").length).toBe(2);
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   await expect.poll(() => calls.at(-1)?.body.mode).toBe("browse");
-  expect(calls.at(-1)?.body.strategy).toBe("auto");
-  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
+  expect(calls.at(-1)?.body.strategy).toBe("keyword");
+  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(2);
+  await expect(select).toContainText("Select AI");
+  // 単語の検索では使えない方法なので、使える既定の方法に戻す。
+  await page.locator("#graph-mode-input").click();
+  await page.getByRole("option").last().click();
+  await expect(select).toContainText("キーワード");
 });
 
 for (const [reason, message] of [
-  ["timeout", /待ち時間を超えました。生成が続き/],
-  ["start_mismatch", /起点が指定と異なる.*生成には料金がかかる場合があります/],
+  ["timeout", /待ち時間を超えました/],
+  ["start_mismatch", /起点が指定と異なる/],
   ["start_invalid", /起点の有効期限が切れた.*AI は呼び出していません/],
 ] as const) {
   test(`Select AI の切り替え理由を示して自動で再試行しない ${reason}`, { tag: "@responsive" }, async ({ page }) => {
@@ -272,14 +274,14 @@ for (const [reason, message] of [
     await page.locator("#graph-kb").click();
     await page.getByRole("option", { name: "ナレッジベース A" }).click();
     const method = page.locator("#graph-strategy");
-    await expect(method).toContainText("自動（現在はキーワード）");
+    await expect(method).toContainText("キーワード");
     await method.click();
     await page.getByRole("option", { name: "Select AI" }).click();
     await page.locator("#graph-input").fill("合成の質問");
     await page.getByRole("button", { name: "検索", exact: true }).click();
     await expect(page.getByText(message)).toBeVisible();
     await expect(page.getByRole("region", { name: "Graph 検索", exact: true }).getByText(/検索方法：キーワード/)).toBeVisible();
-    await expect(method).toContainText("自動（現在はキーワード）");
+    await expect(method).toContainText("Select AI");
     expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
   });
 }
@@ -299,7 +301,7 @@ test("固定の SQL と SQL/PGQ ではモデルを選ばず検索する", async 
   }
 });
 
-test("ベクトルと併用検索は質問ごとに選び直す", async ({ page }) => {
+test("ベクトルと併用検索は選んだ方法を次の検索でも保つ", async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
   await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({ json: apiEnvelope({
     vector: true, knowledge_bases: [{ id: "kb-A", name: "ナレッジベース A" }],
@@ -310,11 +312,9 @@ test("ベクトルと併用検索は質問ごとに選び直す", async ({ page 
   for (const [name, value] of [["ベクトル", "vector"], ["ベクトル＋キーワード", "hybrid"]]) {
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name, exact: true }).click();
-    await expect(page.getByText(/埋め込みモデルに送ります/)).toBeVisible();
     await page.getByRole("button", { name: "検索", exact: true }).click();
     await expect.poll(() => calls.at(-1)?.body.strategy).toBe(value);
-    await expect(page.getByText(/埋め込みモデルに送ります/)).toHaveCount(0);
-    await expect(page.locator("#graph-strategy")).toContainText("自動");
+    await expect(page.locator("#graph-strategy")).toHaveText(name);
   }
 });
 
@@ -1561,7 +1561,7 @@ test("Select AI の対象と操作は今の範囲で使えるときだけ案内�
   await kb.press("Enter");
   await expect(ready).toBeVisible();
   await expect(choose).toHaveCount(0);
-  await expect(page.locator("#graph-strategy")).toContainText("自動");
+  await expect(page.locator("#graph-strategy")).toContainText("キーワード");
   await page.locator("#graph-strategy").click();
   await expect(page.getByRole("option", { name: "Select AI", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -1570,7 +1570,6 @@ test("Select AI の対象と操作は今の範囲で使えるときだけ案内�
   await page.getByRole("option", { name: "ナレッジベース B" }).click();
   await expect(ready).toHaveCount(0);
   await expect(choose).toHaveCount(0);
-  await expect(page.getByText(/料金がかかる場合/)).toHaveCount(0);
   expect(calls).toEqual([]);
 });
 
@@ -1588,7 +1587,8 @@ test("Select AI に対応する対象がなければ案内しない", async ({ p
   await expect(page.getByRole("option").filter({ hasText: /Select AI/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.locator("#graph-strategy").click();
-  await expect(page.getByRole("option", { name: /^自動/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: "キーワード", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: /自動/ })).toHaveCount(0);
   await expect(page.getByRole("option").filter({ hasText: /Select AI/ })).toHaveCount(0);
 });
 
@@ -1868,7 +1868,6 @@ test("Select AI の起点は原文を見比べ、同じ質問と文書で明示�
   await expect(run).toBeDisabled();
   await expect(sheet.getByRole("radio")).toHaveCount(2);
   await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
-  await expect(sheet.getByText(/同じ質問を AI に送り/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
   await open.press("Enter");
@@ -2144,7 +2143,7 @@ const citationSources = preview.sources.map((source) => ({
   ...source, kb_id: source.index === 2 ? "kb-B" : "kb-A", source_id: "s_" + String(source.index + 1).repeat(64),
 }));
 
-test("検索範囲全体で原文を選ぶ前に送信と料金を確認し、変更後は再確認する", { tag: "@responsive" }, async ({ page }) => {
+test("検索範囲全体から原文を選ぶ質問は検索を押したときだけ送る", { tag: "@responsive" }, async ({ page }) => {
   const { scenario, calls } = await setupGraphSearch(page);
   await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
     json: apiEnvelope({ citation_select_ai: true, answer_limit: 1, knowledge_bases: scenario.kbs }),
@@ -2162,20 +2161,11 @@ test("検索範囲全体で原文を選ぶ前に送信と料金を確認し、�
   const field = page.locator("#graph-input");
   await field.fill("合成資料 A 第 1 節");
   const submit = page.getByRole("button", { name: "検索", exact: true });
-  await submit.click();
-  const confirm = page.getByRole("button", { name: "料金を確認して送信" });
-  await expect(confirm).toBeVisible();
-  await expect(page.getByText("対象のナレッジベース（2 件）")).toBeVisible();
   await field.fill("合成資料 A 第 2 節");
-  await expect(confirm).toHaveCount(0);
-  await submit.click();
-  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(confirm).toHaveCount(0);
   expect(sent).toHaveLength(0);
   await submit.click();
-  await confirm.click();
   await expect(page.getByTestId("citation-graph")).toBeVisible();
-  expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], question: "合成資料 A 第 2 節", confirm_cost: true }]);
+  expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], question: "合成資料 A 第 2 節" }]);
   await page.getByRole("tab", { name: /一覧/ }).click();
   await expect(page.getByRole("article").filter({ hasText: "ナレッジベース B" })).toContainText("申請書");
   await page.getByRole("button", { name: "回答を作成", exact: true }).press("Enter");
@@ -2194,7 +2184,7 @@ test("検索範囲全体で原文を選ぶ前に送信と料金を確認し、�
   await expectNoPageOverflow(page);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "検索に戻る" }).click();
-  await expect(page.locator("#graph-strategy")).toContainText("自動");
+  await expect(page.locator("#graph-strategy")).toContainText("原文の参照図");
   await expect(field).toHaveValue("合成資料 A 第 2 節");
   expect(sent).toHaveLength(1);
 });
@@ -2243,7 +2233,6 @@ for (const reason of ["識別子なし", "形式不正", "識別子重複", "回
     await page.getByRole("option", { name: /原文の参照図/ }).click();
     await page.locator("#graph-input").fill("合成資料 A 第 1 節");
     await page.getByRole("button", { name: "検索", exact: true }).click();
-    await page.getByRole("button", { name: "料金を確認して送信" }).click();
     await expect(page.getByTestId("citation-graph")).toBeVisible();
     await expect(page.getByRole("button", { name: "回答を作成", exact: true })).toHaveCount(0);
   });
@@ -2278,16 +2267,9 @@ test("参照図の未送信と送信後の失敗を区別し、自動で再送�
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name: /原文の参照図/ }).click();
     await page.locator("#graph-input").fill("合成資料の第 1 節");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
     await page.evaluate((online) => Object.defineProperty(navigator, "onLine", { configurable: true, value: online }), n > 0);
-    await page.getByRole("button", { name: "料金を確認して送信" }).click();
-    const warning = page.getByText(/料金が発生した可能性/);
-    if (n === 0) {
-      await expect(page.getByText(/オフラインのため送信しませんでした/)).toBeVisible();
-      await expect(warning).toHaveCount(0);
-    } else {
-      await expect(warning).toBeVisible();
-    }
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await expect(page.getByText([/オフラインのため送信しませんでした/, /原文を/, /原文の版や閲覧範囲が変わった/][n]).first()).toBeVisible();
     await page.getByRole("button", { name: "検索に戻る" }).click();
     expect(count).toBe(n);
   }
@@ -2351,7 +2333,7 @@ test("対象を一つに絞ったときは他のナレッジベースの候補�
 });
 
 for (const status of [422, 503]) {
-  test("他のナレッジベースへの参照候補の失敗で課金の案内を出さない " + status, async ({ page }) => {
+  test("他のナレッジベースへの参照候補の失敗で自動で再送しない " + status, async ({ page }) => {
     await openGraphEvidence(page);
     let attempts = 0;
     await page.route("**/api/graph/citations/suggestions", (route) => {
@@ -2360,7 +2342,6 @@ for (const status of [422, 503]) {
     });
     await page.getByRole("button", { name: "他のナレッジベースへの参照候補" }).click();
     await expect(page.getByText(status === 422 ? /参照候補の確認上限/ : /参照候補を取得できませんでした/)).toBeVisible();
-    await expect(page.getByText(/料金が発生した可能性/)).toHaveCount(0);
     await page.getByRole("button", { name: "検索に戻る" }).click();
     expect(attempts).toBe(1);
   });
@@ -2414,29 +2395,16 @@ for (const inKnowledgeBase of [false, true]) {
 
 async function recommendSetup(page: Page, mode = "one") {
   const { scenario } = await setupGraphSearch(page);
-  const candidates = ["A", "B"].map((key, i) => ({
-    source_id: "s_" + String(i + 1).repeat(64), kb_id: "kb-" + key,
-    heading: ["研修計画の作成", "研修計画の参照"][i],
-    text: ["企画部の担当者 A は研修計画を作成し、申請書を提出します。", "研修計画は月次報告を参照します。"][i],
-    entities: i ? ["研修計画", "月次報告"] : ["担当者 A", "研修計画"],
-    relations: i ? [["研修計画", "月次報告"]] : [["担当者 A", "研修計画"]],
-  }));
-  const ids = candidates.map((v) => v.source_id);
-  const previews: unknown[] = [];
-  const paid: unknown[] = [];
+  const ids = ["1", "2"].map((n) => "s_" + n.repeat(64));
+  const sent: unknown[] = [];
   const manual: unknown[] = [];
-  const token = "synthetic-confirmation";
   await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
     json: apiEnvelope({ source_recommendation: mode !== "off", answer_limit: 2, knowledge_bases: scenario.kbs }),
   }));
-  await page.route("**/api/graph/citations/recommend/preview", (route) => {
-    const body = route.request().postDataJSON();
-    previews.push(body);
-    return route.fulfill({ json: apiEnvelope({ token, model: "合成モデル", region: "合成リージョン", question: body.question,
-      candidates: mode === "stale" ? [{ ...candidates[0], text: "別の版" }, candidates[1]] : candidates }) });
-  });
   await page.route("**/api/graph/citations/recommend", (route) => {
-    paid.push(route.request().postDataJSON());
+    sent.push(route.request().postDataJSON());
+    if (mode === "stale") return route.fulfill({ status: 409, json: apiEnvelope(null) });
+    if (mode === "limit") return route.fulfill({ status: 429, json: { ...apiEnvelope(null), error_messages: ["利用上限に達しました。"] } });
     if (mode === "error") return route.fulfill({ status: 503, json: apiEnvelope(null) });
     return route.fulfill({ json: apiEnvelope({ source_ids: mode === "none" ? [] : mode === "multiple" ? ids : [ids[0]] }) });
   });
@@ -2451,36 +2419,30 @@ async function recommendSetup(page: Page, mode = "one") {
   await expect(page.getByRole("button", { name: "回答を作成", exact: true })).toBeVisible();
   const open = page.getByRole("button", { name: "起点の提案", exact: true });
   const sheet = page.getByRole("dialog", { name: "参照図の起点を探す" });
-  const check = sheet.getByRole("button", { name: "送信内容を確認" });
-  const confirm = sheet.getByRole("button", { name: "料金を確認して提案を依頼" });
+  const confirm = sheet.getByRole("button", { name: "提案を依頼" });
   const boxes = sheet.getByRole("checkbox");
   async function select() {
     await open.click();
-    await expect(check).toBeDisabled();
+    await expect(confirm).toBeDisabled();
     await expect(boxes).toHaveCount(2);
     await boxes.first().check();
     await boxes.last().check();
   }
-  return { open, select, sheet, check, confirm, previews, paid, manual, ids, token };
+  return { open, select, sheet, confirm, sent, manual, ids };
 }
 
 for (const mode of ["one", "none", "multiple"]) {
-  test("起点の提案は確認後に一度だけ送り、原文は手動で選ぶ " + mode, { tag: "@responsive" }, async ({ page }) => {
-    const { select, sheet, check, confirm, previews, paid, manual, ids, token } = await recommendSetup(page, mode);
+  test("起点の提案は依頼したときに一度だけ送り、原文は手動で選ぶ " + mode, { tag: "@responsive" }, async ({ page }) => {
+    const { select, sheet, confirm, sent, manual, ids } = await recommendSetup(page, mode);
     await select();
     const question = "申請書の提出者は誰ですか";
     await sheet.getByRole("textbox").fill(question);
-    await check.click();
-    await expect(confirm).toBeVisible();
-    await expect(sheet.getByText(/合成モデル.*合成リージョン/)).toBeVisible();
-    await expect(sheet.getByText(/関係の両端.*担当者 A/)).toBeVisible();
     const body = { profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], source_ids: ids, question };
-    expect(previews).toEqual([body]);
-    expect(paid).toEqual([]);
+    expect(sent).toEqual([]);
     await expectNoPageOverflow(page);
     await confirm.click();
     await expect(sheet.getByText(mode === "none" ? /候補はありません/ : mode === "multiple" ? /候補が複数/ : /候補が 1 件/)).toBeVisible();
-    expect(paid).toEqual([{ ...body, token, confirm_cost: true }]);
+    expect(sent).toEqual([body]);
     expect(manual).toEqual([]);
     await sheet.getByRole("button", { name: "この原文から参照図を開く" }).last().click();
     await expect(page.getByTestId("citation-graph")).toBeVisible();
@@ -2495,21 +2457,25 @@ test("起点の提案は無効な場合に表示しない", async ({ page }) => 
 });
 
 test("起点の提案は原文が変わると破棄する", async ({ page }) => {
-  const { select, check, paid } = await recommendSetup(page, "stale");
+  const { select, confirm, sent } = await recommendSetup(page, "stale");
   await select();
-  await check.click();
+  await confirm.click();
   await expect(page.getByText(/原文の版や閲覧範囲が変わった/)).toBeVisible();
-  expect(paid).toEqual([]);
+  expect(sent).toHaveLength(1);
 });
 
-test("起点の提案で編集、オフライン、失敗後に自動送信しない", async ({ page }) => {
-  const { select, check, sheet, confirm, paid } = await recommendSetup(page, "error");
+test("起点の提案が利用上限に達したら選んだ原文を残して伝える", async ({ page }) => {
+  const { select, sheet, confirm, sent } = await recommendSetup(page, "limit");
   await select();
-  await check.click();
-  await sheet.getByRole("button", { name: "質問と原文を選び直す" }).click();
-  await expect(confirm).toHaveCount(0);
-  await check.click();
-  await expect(confirm).toBeVisible();
+  await confirm.click();
+  await expect(sheet.getByText("利用上限に達しました。")).toBeVisible();
+  await expect(sheet.getByRole("checkbox").first()).toBeChecked();
+  expect(sent).toHaveLength(1);
+});
+
+test("起点の提案でオフライン、失敗後に自動送信しない", async ({ page }) => {
+  const { select, sheet, confirm, sent } = await recommendSetup(page, "error");
+  await select();
   await page.context().setOffline(true);
   try {
     await confirm.click();
@@ -2517,11 +2483,11 @@ test("起点の提案で編集、オフライン、失敗後に自動送信し�
   } finally {
     await page.context().setOffline(false);
   }
-  expect(paid).toEqual([]);
+  expect(sent).toEqual([]);
   await confirm.click();
   await expect(sheet.getByText(/提案を取得できませんでした/)).toBeVisible();
-  await expect(confirm).toHaveCount(0);
-  expect(paid).toHaveLength(1);
+  await expect(sheet.getByRole("checkbox").first()).toBeChecked();
+  expect(sent).toHaveLength(1);
 });
 
 test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {

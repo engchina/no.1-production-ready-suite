@@ -1,4 +1,4 @@
-"""原文の推薦専用の接続で、直近 1 時間の利用枠と確認の一回性を管理する。"""
+"""原文の推薦専用の接続で、直近 1 時間の利用枠を管理する。"""
 
 import re
 from collections.abc import Callable
@@ -22,11 +22,11 @@ def reserve_recommend_call(
     token_hash: str,
     validate: Callable[[], bool],
 ) -> bool:
-    """同じ確認の再利用を防ぐ。確認の有効期間は保持期間より短くし、ロック内で再検証する。"""
+    """1 回の要求で枠を 1 つだけ使う。対象と設定はロック内で再検証する。"""
     if limit <= 0 or not re.fullmatch(r"[0-9a-f]{64}", token_hash) or monotonic() >= deadline:
         return False
     try:
-        # 空表でも最後の 1 枠と確認の消費を直列化する。モデルはロック解放後に呼ぶ。
+        # 空表でも最後の 1 枠の消費を直列化する。モデルはロック解放後に呼ぶ。
         _execute(conn, "LOCK TABLE rag_global_graph_rec_calls IN EXCLUSIVE MODE WAIT 1", {})
         if monotonic() >= deadline or not validate() or monotonic() >= deadline:
             conn.rollback()
@@ -48,7 +48,7 @@ def reserve_recommend_call(
         if count != 1 or monotonic() >= deadline:
             conn.rollback()
             return False
-        # 確定後の時間切れや生成失敗でも同じ確認では再試行しない。
+        # 確定後の時間切れや生成失敗でも再試行しない。
         conn.commit()
         return monotonic() < deadline
     except Exception:

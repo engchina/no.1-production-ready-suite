@@ -32,10 +32,9 @@ from app.schemas.graph_overview import member_digests
 _COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,manifest_digest,
               SYS_EXTRACT_UTC(created_at) AS created_at,
               SYS_EXTRACT_UTC(started_at) AS started_at,
-              SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency,
+              SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,
               JSON_VALUE(usage_json,'$.document_count' RETURNING NUMBER) AS document_count,
               JSON_VALUE(usage_json,'$.input_characters' RETURNING NUMBER) AS input_characters,
-              JSON_VALUE(usage_json,'$.accept_unknown_cost') AS accepted_unknown_cost,
               JSON_VALUE(usage_json,'$.extraction_model') AS extraction_model,
               JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model,
               JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER)
@@ -221,7 +220,7 @@ class GraphJobs:
         )
 
     def enqueue(self, confirmation: BuildConfirmation, *, available: bool = False) -> GraphBuild:
-        """実行手段と未知の費用の承認を確認した呼び出し元だけが受付を有効にする。"""
+        """実行手段を確認した呼び出し元だけが受付を有効にする。"""
         self._writing()
         prior = _fetch_one(
             self.conn,

@@ -58,7 +58,6 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
         build_id: "build-" + i, config_revision: 3 - i, attempt: 1, actor_display_name: i ? null : "合成管理者 A", state,
         created_at: now, started_at: now, finished_at: now, error_code: i ? "SOURCE_CHANGED" : null,
         relation_mapping_calls: 0, relation_mapping_status: "NOT_REQUESTED", relation_mapping_proposed: 0,
-        actual_amount: i ? null : 0, currency: "JPY",
       }));
       return ok({ items, total: items.length });
     }
@@ -85,7 +84,7 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
       relation_mapping_max_calls: scenario.mapping, relation_mapping_max_candidates: scenario.candidates,
       document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
       config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
-      extraction_model: "model-extract-a", embedding_model: "model-embed-b", estimated_amount: null,
+      extraction_model: "model-extract-a", embedding_model: "model-embed-b",
       input_characters: 12345, can_start: !scenario.reason, blocking_reason: scenario.reason || null,
     });
     if (!path.startsWith("builds")) return route.fallback();
@@ -101,13 +100,13 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
     if (path.endsWith("/publish")) scenario.state = "PUBLISHED";
     const build = { build_id: "candidate-a", state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
       ...(scenario.mapping && { relation_mapping_status: scenario.redacted ? "REDACTED" : "PROPOSED", relation_mapping_proposed: 2, relation_mapping_calls: 1 }),
-      attempt: 1, actor_uuid: "actor-a", actual_amount: null, currency: null, started_at: null, finished_at: null, error_code: null };
+      attempt: 1, actor_uuid: "actor-a", started_at: null, finished_at: null, error_code: null };
     return ok(req.method() === "POST" ? build : { items: [build], total: 1 });
   });
   await root.locator("summary").first().click();
   await expect(root.getByText("設定の版 3")).toBeVisible();
   return { root, scenario, calls, build: root.getByRole("tab", { name: "全件構築" }),
-    check: root.getByRole("checkbox", { name: /金額が未確定/ }), start: root.getByRole("button", { name: "構築を開始" }) };
+    start: root.getByRole("button", { name: "構築を開始" }) };
 }
 
 test("Graph の型と色を版付きで保存し、履歴と切り替えても編集を保つ", { tag: "@responsive" }, async ({ page }) => {
@@ -133,9 +132,7 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
   await expect(root.getByText("SOURCE_CHANGED")).toBeVisible();
   await expect(root.getByText("合成管理者 A")).toBeVisible();
   await expect(root.getByText("（削除済みのユーザー）")).toBeVisible();
-  await expect(root.getByText("0 JPY")).toBeVisible();
   await expect(root.getByText("依頼なし", { exact: true })).toHaveCount(2);
-  await expect(root.getByText("不明")).toBeVisible();
   await expectNoPageOverflow(page);
   await root.getByRole("tab", { name: "構築設定" }).click();
   await expect(name).toHaveValue("担当者");
@@ -220,13 +217,13 @@ test("非公開の件数は不明と表示する", async ({ page }) => {
   await expect(root.getByText("不明", { exact: true })).toHaveCount(2);
 });
 
-test("全件の費用に同意した場合のみ構築し、通信失敗の再送では同じキーを使う", { tag: "@responsive" }, async ({ page }) => {
-  const { root, scenario, calls, build, check, start } = await setupActions(page);
+test("全件の対象を示して構築し、通信失敗の再送では同じキーを使う", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, calls, build, start } = await setupActions(page);
   await build.click();
-  await expect(start).toBeDisabled();
   await expect(root.getByText("3 / 3 件")).toBeVisible();
+  await expect(root.getByText("構築にはモデルの利用料金がかかります。")).toHaveCount(1);
+  await expect(root.getByRole("checkbox")).toHaveCount(0);
   await expectNoPageOverflow(page);
-  await check.check();
   scenario.error = 503;
   await start.click();
   await expect(root.getByText(/受付状況を確認できません/)).toBeVisible();
@@ -237,7 +234,7 @@ test("全件の費用に同意した場合のみ構築し、通信失敗の再�
   expect(calls[0]).toEqual({ path: "estimates", body: {} });
   expect(starts).toEqual(Array(2).fill({ path: "builds", body: {
     config_revision: 3, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
-    request_key: expect.any(String), accept_unknown_cost: true,
+    request_key: expect.any(String),
   } }));
   expect(starts[0].body.request_key).toBe(starts[1].body.request_key);
   await root.getByRole("button", { name: "取り消す" }).click();
@@ -254,31 +251,20 @@ test("構築設定が未保存なら確認要求も送らない", async ({ page 
   expect(calls).toEqual([]);
 });
 
-test("関係の型の提案には別途同意し、再確認で同意を取り直す", { tag: "@responsive" }, async ({ page }) => {
-  const { root, scenario, calls, build, start, check } = await setupActions(page, "PUBLISHED");
+test("関係の型の提案で追加の呼び出しがあることを示す", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, calls, build, start } = await setupActions(page, "PUBLISHED");
   scenario.mapping = 1;
   await build.click();
-  const extra = root.getByRole("checkbox", { name: /最大 1 回モデルを呼び出す/ });
   await expect(root.getByText(/最大 24 件/)).toBeVisible();
-  await check.check();
-  await expect(start).toBeDisabled();
-  await extra.check();
   await expect(start).toBeEnabled();
   scenario.candidates = undefined;
   await root.getByRole("button", { name: "対象を再確認" }).click();
   await expect(root.getByText(/関係の一部に AI が型を提案/)).toBeVisible();
   await expect(root.getByText(/最大 24 件/)).toHaveCount(0);
-  await expect(check).not.toBeChecked();
-  await expect(extra).not.toBeChecked();
-  await extra.check();
-  await expect(start).toBeDisabled();
   expect(calls.some((call) => call.path === "builds")).toBe(false);
-  await check.check();
   await start.click();
   await expect(root.getByText("追加呼び出し 1 回・提案 2 件")).toBeVisible();
-  expect(calls.filter((call) => call.path === "builds").map((call) => call.body)).toEqual([
-    expect.objectContaining({ accept_unknown_cost: true, accept_relation_mapping: true }),
-  ]);
+  expect(calls.filter((call) => call.path === "builds")).toHaveLength(1);
   await expectNoPageOverflow(page);
   scenario.redacted = true;
   await root.getByRole("button", { name: "履歴を更新" }).click();
@@ -288,19 +274,18 @@ test("関係の型の提案には別途同意し、再確認で同意を取り�
   await expect(root.getByText(/提案 2 件/)).toHaveCount(0);
 });
 
-test("追加呼び出しがない場合は提案への同意を送らない", async ({ page }) => {
-  const { root, scenario, calls, build, start, check } = await setupActions(page);
+test("追加呼び出しがない場合は関係の型の提案を案内しない", async ({ page }) => {
+  const { root, scenario, build, start } = await setupActions(page);
   scenario.mapping = 0;
   await build.click();
-  await check.check();
-  await expect(root.getByRole("checkbox", { name: /最大 1 回モデルを呼び出す/ })).toHaveCount(0);
+  await expect(start).toBeEnabled();
+  await expect(root.getByText(/AI が型を提案/)).toHaveCount(0);
   await start.click();
   await expect(root.getByText("待機中")).toBeVisible();
-  expect(calls.find((call) => call.path === "builds")!.body).not.toHaveProperty("accept_relation_mapping");
 });
 
 test("準備不足や競合を検出すると再確認まで開始できない", async ({ page }) => {
-  const { root, scenario, build, start, check } = await setupActions(page);
+  const { root, scenario, build, start } = await setupActions(page);
   scenario.reason = "INCOMPLETE";
   await build.click();
   await expect(root.getByText("2 / 3 件")).toBeVisible();
@@ -311,22 +296,20 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   await expect(root.getByText(/Graph の実行上限を超える/)).toBeVisible();
   await expect(root.getByText("12,345 文字")).toBeVisible();
   await expect(start).toBeDisabled();
-  await expect(check).toHaveCount(0);
   scenario.reason = "WORKER_UNAVAILABLE";
   await refresh.click();
   await expect(root.getByText(/モデルを利用できません/)).toBeVisible();
   await expect(start).toBeDisabled();
   scenario.reason = "";
   await refresh.click();
-  await check.check();
+  await expect(start).toBeEnabled();
   scenario.error = 409;
   await start.click();
   await expect(root.getByText(/実行環境が変わりました/)).toBeVisible();
   await expect(start).toBeDisabled();
   scenario.error = 0;
   await refresh.click();
-  await expect(check).not.toBeChecked();
-  await expect(start).toBeDisabled();
+  await expect(start).toBeEnabled();
 });
 
 async function openPublishedGraph(page: Page) {
@@ -384,9 +367,9 @@ async function setupUsage(page: Page) {
   const history = { reads: 0, row: {
     build_id: "build-a", state: "FAILED", config_revision: 3, attempt: 1, created_at: "2026-06-15T00:00:00Z",
     started_at: null, finished_at: null, error_code: null, actor_display_name: "担当者 A",
-    actual_amount: 0, currency: "USD", relation_mapping_status: "NOT_REQUESTED", relation_mapping_calls: null,
+    relation_mapping_status: "NOT_REQUESTED", relation_mapping_calls: null,
     relation_mapping_proposed: null,
-    usage: { document_count: 0, input_characters: 12345, accepted_unknown_cost: false,
+    usage: { document_count: 0, input_characters: 12345,
       extraction_model: "model-" + "x".repeat(110), embedding_model: null },
   } as Record<string, unknown> };
   await page.route("**/api/knowledge-bases/kb-a/graph/builds?**", (route) => {
@@ -395,23 +378,20 @@ async function setupUsage(page: Page) {
   });
   await root.getByRole("tab", { name: "構築履歴" }).click();
   const open = root.getByRole("button", { name: /使用量を確認/ });
-  const sheet = page.getByRole("dialog", { name: "構築の費用と使用量" });
+  const sheet = page.getByRole("dialog", { name: "構築の使用量" });
   return { root, calls, history, open, sheet };
 }
 
-test("構築履歴で受付時の概算と実費を分け、0 と不明な使用量を区別する", { tag: "@responsive" }, async ({ page }) => {
+test("構築履歴で 0 と不明な使用量を区別する", { tag: "@responsive" }, async ({ page }) => {
   const { root, calls, history, open, sheet } = await setupUsage(page);
-  await expect(root.getByText("0 USD")).toBeVisible();
   await expect(root.getByText(/追加呼び出し 0 回/)).toHaveCount(0);
   const mapping = root.getByRole("cell", { name: /依頼なし/ });
   await expect(mapping).toHaveText("依頼なし");
   const readsBeforeOpen = history.reads;
   await open.focus();
   await page.keyboard.press("Enter");
-  await expect(sheet.getByText("0 USD")).toBeVisible();
   await expect(sheet.getByText("0", { exact: true })).toBeVisible();
   await expect(sheet.getByText("12,345", { exact: true })).toBeVisible();
-  await expect(sheet.getByText("なし", { exact: true })).toBeVisible();
   await expect(sheet.getByText("確認できません", { exact: true })).toBeVisible();
   await expect(sheet.getByText(/model-xxx/)).toBeVisible();
   await expectNoPageOverflow(page);
@@ -424,17 +404,14 @@ test("構築履歴で受付時の概算と実費を分け、0 と不明な使用
   await expect(root.getByText(/原文または閲覧権限/)).toBeVisible();
   await expect(root.getByText(/追加呼び出し 1 回/)).toHaveCount(0);
   await open.click();
-  await expect(sheet.getByText("0 USD")).toBeVisible();
   await expect(sheet.getByText("受付時の使用量を確認できません。")).toBeVisible();
   await expect(sheet.getByText(/model-xxx/)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
-  history.row = { ...history.row, relation_mapping_status: null, usage: null, actual_amount: null };
+  history.row = { ...history.row, relation_mapping_status: null, usage: null };
   await root.getByRole("button", { name: "履歴を更新" }).click();
-  await expect(root.getByText("0 USD")).toHaveCount(0);
   await open.click();
   await expect(sheet.getByText("受付時の使用量を確認できません。")).toBeVisible();
-  await expect(sheet.getByText("不明", { exact: true })).toBeVisible();
   await expect(sheet.getByText(/model-xxx/)).toHaveCount(0);
   expect(calls).toHaveLength(0);
 });
@@ -533,17 +510,14 @@ test("公開条件が変わったときは公開担当者に構築担当者へ�
   expect(calls.map(c => c.path)).toEqual(["builds/candidate-a/publish"]);
 });
 
-test("公開条件が変わった候補は明示的に取り消し、再申請には費用を再確認する", { tag: "@responsive" }, async ({ page }) => {
-  const { root, scenario, check, build, start, calls, history, dialog, cancel, publish } = await setupOutdated(page, "manager");
+test("公開条件が変わった候補は明示的に取り消し、再申請には対象を再確認する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, build, start, calls, history, dialog, cancel, publish } = await setupOutdated(page, "manager");
   scenario.mapping = 1;
-  const extra = root.getByRole("checkbox", { name: /最大 1 回モデル/ });
   await build.click();
-  await check.check();
-  await extra.check();
   await expect(start).toBeEnabled();
   await history.click();
   await publish();
-  await expect(root.getByText(/対象と費用を改めて確認/)).toBeVisible();
+  await expect(root.getByText(/対象を改めて確認/)).toBeVisible();
   await cancel.click();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -551,14 +525,11 @@ test("公開条件が変わった候補は明示的に取り消し、再申請�
   await cancel.click();
   await dialog.getByRole("button", { name: "取り消す", exact: true }).click();
   await expect(root.getByText("取消済み", { exact: true })).toBeVisible();
-  await expect(root.getByText(/対象と費用を改めて確認/)).toHaveCount(0);
+  await expect(root.getByText(/対象を改めて確認/)).toHaveCount(0);
   const before = calls.filter(c => c.path === "estimates").length;
   await build.click();
-  await expect(check).toBeVisible();
-  await expect(check).not.toBeChecked();
-  await expect(extra).not.toBeChecked();
-  await expect(start).toBeDisabled();
-  expect(calls.filter(c => c.path === "estimates").length).toBeGreaterThan(before);
+  await expect.poll(() => calls.filter(c => c.path === "estimates").length).toBeGreaterThan(before);
+  await expect(start).toBeEnabled();
   expect(calls.filter(c => c.path !== "estimates").map(c => c.path)).toEqual(["builds/candidate-a/publish", "builds/candidate-a/cancel"]);
 });
 
@@ -579,7 +550,7 @@ test("公開前の確認エラーと版競合では自動で再送しない", { 
       scenario.error = 409;
       await dialog.getByRole("button", { name: "確認して公開する" }).click();
       await expect(root.getByText(/もう一度公開内容を確認/)).toBeVisible();
-      await expect(root.getByText(/対象と費用を改めて確認/)).toHaveCount(0);
+      await expect(root.getByText(/対象を改めて確認/)).toHaveCount(0);
       expect(calls).toHaveLength(3);
     }
     await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();

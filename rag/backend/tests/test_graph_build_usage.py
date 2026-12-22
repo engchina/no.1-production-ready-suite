@@ -19,8 +19,6 @@ def _history(digest: str) -> dict[str, object]:
         started_at=None,
         finished_at=None,
         error_code=None,
-        actual_amount=None,
-        currency=None,
         manifest_digest=digest,
     )
 
@@ -48,7 +46,6 @@ def test_usage_requires_the_original_manifest_for_each_build(
     recorded = legacy | dict(
         document_count=2,
         input_characters=120,
-        accepted_unknown_cost="true",
         extraction_model="g",
         embedding_model="e",
         policy_digest="internal",
@@ -65,12 +62,10 @@ def test_usage_requires_the_original_manifest_for_each_build(
     assert read.call_count == int(scope != "inactive")
     assert old.usage is None and other.usage is None
     assert old.relation_mapping_calls is None and other.relation_mapping_calls is None
-    assert plain.actual_amount is None
     if scope == "current":
         assert plain.usage and plain.usage.model_dump() == dict(
             document_count=2,
             input_characters=120,
-            accepted_unknown_cost=True,
             extraction_model="g",
             embedding_model="e",
         )

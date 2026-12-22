@@ -906,14 +906,14 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
   });
 
   for (const [requested, method, reason, message] of [
-    ["select_ai", "Select AI", "start_mismatch", "生成には料金がかかる場合があります"],
+    ["select_ai", "Select AI", "start_mismatch", "起点が指定と異なる"],
     ["select_ai", "Select AI", "start_invalid", "AI は呼び出していません"],
     ["select_ai", "Select AI", "start", "経路の起点を確認できませんでした。"],
     ["select_ai", "Select AI", "changed", "検索時の条件を確認できなかったため"],
     ["select_ai", "Select AI", "budget", "呼び出し回数の上限"],
     ["select_ai", "Select AI", "timeout", "待ち時間を超えました"],
     ["vector", "ベクトル", "embedding", "質問をベクトルに変換"],
-    ["auto", "自動", null, ""],
+    ["keyword", "キーワード", null, ""],
   ] as const) {
     test(`Graph 検索で指定した方法と実際の方法を区別する ${reason ?? requested}`, { tag: "@responsive" }, async ({ page }) => {
       await mockLocalAuth(page);
@@ -926,7 +926,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       })]);
       await page.goto("/history/run-graph");
       const summary = page.getByTestId("run-history-summary");
-      await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(`${method} → キーワード`);
+      await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(requested === "keyword" ? method : `${method} → キーワード`);
       await expect(summary.locator('[data-run-fact="graphSeeds"] dd')).toHaveText("7 件");
       await expect(summary.locator('[data-run-fact="graphDuplicates"] dd')).toHaveText("9 件");
       await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("Select AI 不明 ・ 埋め込み 0 回");

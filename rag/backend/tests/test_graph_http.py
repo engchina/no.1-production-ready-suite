@@ -206,7 +206,7 @@ def test_plan_only_on_explicit_profile_question(
     monkeypatch.setattr(api, "generate", generate)
     monkeypatch.setattr(api, "policy_for", lambda keys: None)
     payload = {"profile_id": "p", "question": "合成a"}
-    for strategy in ("auto", "keyword", "select_ai"):
+    for strategy in ("keyword", "select_ai"):
         data = client.post("/graph/search", json={**payload, "strategy": strategy}).json()["data"]
         assert data["strategy"] == "keyword"
         assert data["fallback_reason"] == ("disabled" if strategy == "select_ai" else None)
@@ -222,6 +222,7 @@ def test_plan_only_on_explicit_profile_question(
         ).status_code
         == 422
     )
+    assert client.post("/graph/search", json={**payload, "strategy": "auto"}).status_code == 422
     generate.assert_not_awaited()
 
 
@@ -484,7 +485,7 @@ def test_graph_runs_only_store_checked_questions_and_metrics(
         assert record["surface"] == "graph" and record["question"] == "合成"
         assert record["search_answer_profile_id"] == payload.get("profile_id")
         assert record["stages"]["conditions"]["nodes"] == (2 if payload else 1)
-        assert record["stages"]["conditions"]["requested_strategy"] == "auto"
+        assert record["stages"]["conditions"]["requested_strategy"] == "keyword"
         assert record["stages"]["conditions"]["fallback_reason"] is None
         assert not record["citations"] and "合成原文" not in str(record)
     assert store.save_run.await_count == 2

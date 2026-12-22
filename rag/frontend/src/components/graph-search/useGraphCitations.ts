@@ -30,7 +30,7 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
         method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           profile_id: profileId, kb_ids: [...names.keys()],
-          ...(typeof origin === "string" ? { question, confirm_cost: true } : { kb_id: origin.kb_id, source_id: origin.id }),
+          ...(typeof origin === "string" ? { question } : { kb_id: origin.kb_id, source_id: origin.id }),
         }),
       };
       const data = suggest && typeof origin !== "string"
