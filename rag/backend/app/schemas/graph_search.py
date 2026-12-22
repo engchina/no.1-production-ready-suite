@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.rag.graph_build_config import ColorRole
 
-RequestedStrategy = Literal["auto", "keyword", "sql", "pgq", "vector", "hybrid", "select_ai"]
+RequestedStrategy = Literal["keyword", "sql", "pgq", "vector", "hybrid", "select_ai"]
 ExecutedStrategy = Literal[
     "keyword", "traversal", "browse", "sql", "pgq", "vector", "hybrid", "select_ai"
 ]
@@ -42,7 +42,7 @@ class GraphSearchRequest(BaseModel):
     kb_ids: list[_Key] | None = None
     mode: Literal["question", "entity", "browse"] = "question"
     question: str = Field(default="", max_length=4096)
-    strategy: RequestedStrategy = "auto"
+    strategy: RequestedStrategy = "keyword"
     max_hops: int = Field(default=2, ge=0, le=4, strict=True)
     limit: int = Field(default=30, ge=1, le=100, strict=True)
     direction: Literal["both", "out", "in"] = "both"

@@ -203,7 +203,7 @@ def test_hidden_middle_cannot_be_reached(db: Mock) -> None:
 
 
 @pytest.mark.parametrize(
-    "option", ["disabled", "scope", "partial", "missing", "build", "type", "keyword", "hops"]
+    "option", ["disabled", "scope", "partial", "missing", "build", "type", "sql", "hops"]
 )
 def test_unavailable_never_reserves_or_calls_db(db: Mock, option: str) -> None:
     graph = _graph()
@@ -439,7 +439,7 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
         generate.assert_not_called()
     else:
         generate.assert_called_once()
-        assert generate.call_args.args[2].strategy == "auto"
+        assert generate.call_args.args[2].strategy == "keyword"
         conn.close.assert_called_once()
         assert conn.call_timeout == 0
     assert result is (generate.return_value if case == "success" else None)

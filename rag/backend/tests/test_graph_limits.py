@@ -1,4 +1,4 @@
-"""アプリケーション単位の料金・入力・並行数と設定権限。"""
+"""アプリケーション単位の入力・並行数と設定権限。"""
 
 from unittest.mock import Mock
 
@@ -20,7 +20,6 @@ def config(monkeypatch: pytest.MonkeyPatch) -> GraphPolicy:
     monkeypatch.setattr(limits, "_fetch_one", Mock(return_value=None))
     settings = get_settings().model_copy(
         update={
-            "graph_allow_unknown_cost": True,
             "graph_generation_model": "synthetic",
             "graph_credential_name": "test",
         }
@@ -42,45 +41,28 @@ def test_schema_and_permissions() -> None:
         assert ROUTE_PERMISSIONS[verb, "/settings/graph-policy"] == {MENU_SETTINGS_MODEL}
 
 
-@pytest.mark.parametrize(
-    ("allow", "hard", "reason"),
-    [
-        (False, None, "UNKNOWN_COST"),
-        (True, 0, "HARD_COST_LIMIT"),
-        (True, 12.5, "HARD_COST_LIMIT"),
-        (False, 15, "HARD_COST_LIMIT"),
-        (True, None, None),
-    ],
-)
-def test_unknown_cost_never_overrides_hard_limit(
-    monkeypatch: pytest.MonkeyPatch,
-    config: GraphPolicy,
-    allow: bool,
-    hard: float | None,
-    reason: str | None,
+@pytest.mark.parametrize("model", ["synthetic", ""])
+def test_empty_model_stops_builds(
+    monkeypatch: pytest.MonkeyPatch, config: GraphPolicy, model: str
 ) -> None:
-    config.allow_unknown_cost = allow
-    config.hard_cost_limit_usd = hard
+    config.generation_model = model
     monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
     monkeypatch.setattr(limits, "database_ready", lambda *_: True)
     view = limits.status(Mock())
-    assert view.can_start is (reason is None)
-    assert view.reasons == ([reason] if reason else [])
+    assert view.can_start is bool(model)
+    assert view.reasons == ([] if model else ["MISSING_MODEL"])
     assert "credential_name" not in view.model_dump_json()
-    if reason:
-        assert not limits.available(Mock(), config, 1, 1)
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        {"allow_unknown_cost": 1},
+        {"allow_unknown_cost": True},
         {"max_daily_runs": 0},
         {"max_documents": 0},
         {"max_concurrent": 0},
         {"max_characters": 0},
-        {"hard_cost_limit_usd": -1},
-        {"hard_cost_limit_usd": float("nan")},
+        {"hard_cost_limit_usd": None},
         {"timeout_seconds": 1},
         {"credential_name": "other"},
         {"generation_region": "other"},

@@ -166,8 +166,6 @@ def test_history_and_publication_include_utc_offsets() -> None:
         started_at=tokyo,
         finished_at=None,
         error_code=None,
-        actual_amount=None,
-        currency=None,
     )
     history = json.loads(job.model_dump_json())
     published = PublishedGraph(build_id="b", generation=1, config_revision=1, published_at=instant)

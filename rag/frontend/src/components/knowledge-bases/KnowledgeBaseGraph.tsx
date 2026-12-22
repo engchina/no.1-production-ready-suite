@@ -114,7 +114,6 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
             </label>
           ))}
         </div>
-        {data.config.map_relations && <p className="text-xs text-fg-muted">{t("knowledgeBases.graph.charge")}</p>}
         {canSave && <>
           {error && <FormStatus tone="danger" message={error} />}
           <SaveErrorBanner message={conflict ? t("knowledgeBases.graph.conflict") : save.error instanceof ApiError

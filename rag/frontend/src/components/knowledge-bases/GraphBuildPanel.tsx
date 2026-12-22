@@ -1,7 +1,6 @@
 import { Banner, Button, FormSkeleton, TimedLoadingState } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, RefreshCw } from "lucide-react";
-import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
@@ -31,40 +30,29 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
 }) {
   const access = useGraphPermissions(id);
   const cache = useQueryClient();
-  const [mappingConsent, setMappingConsent] = useState<string | null>(null);
-  const [consent, setConsent] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["kb-graph-estimate", id, settings.revision],
     queryFn: async ({ signal }) => ({
       ...await graphPost<Estimate>(id, "estimates", {}, signal),
-      // 同じ確認内容の再送には同じキーを使う。再確認では同意も取り直す。
+      // 同じ確認内容の再送には同じキーを使う。
       request_key: requestKey(),
     }),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const start = useMutation({
     retry: false,
-    mutationFn: ({ request_key, config_revision, generation, manifest_digest, policy_digest, relation_mapping_max_calls }: Estimate & { request_key: string }) =>
+    mutationFn: ({ request_key, config_revision, generation, manifest_digest, policy_digest }: Estimate & { request_key: string }) =>
       graphPost<Build>(id, "builds", {
-        request_key, config_revision, generation, manifest_digest, policy_digest, accept_unknown_cost: true,
-        ...(relation_mapping_max_calls === 1 && { accept_relation_mapping: true }),
+        request_key, config_revision, generation, manifest_digest, policy_digest,
       }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-history", id] });
       toast.success(t("knowledgeBases.graph.accepted"));
       onStarted();
     },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
-        setConsent(null);
-        setMappingConsent(null);
-      }
-    },
   });
   const refresh = () => {
     start.reset();
-    setMappingConsent(null);
-    setConsent(null);
     void cache.invalidateQueries({ queryKey: ["kb-graph-settings", id] });
     void query.refetch();
   };
@@ -74,9 +62,6 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
   const data = query.data;
   const stale = data.config_revision !== settings.revision || (start.error instanceof ApiError && start.error.status === 409);
   const reason = data.blocking_reason ?? (!data.can_start || !data.policy_digest ? "WORKER_UNAVAILABLE" : null);
-  const needsMapping = data.relation_mapping_max_calls === 1;
-  const mappingChecked = mappingConsent === data.request_key;
-  const checked = consent === data.request_key;
   const { config } = settings;
   const summary = [
     [t("knowledgeBases.graph.prepared"), t("knowledgeBases.graph.ratio", { ready: data.ready_count, total: data.document_count })],
@@ -100,25 +85,13 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
         {config.mode === "strict" && !config.relation_types.length && <Banner severity="warning" title={t("knowledgeBases.graph.entitiesOnly")} />}
         {!access.publish && <Banner severity="info" title={t("knowledgeBases.graph.buildReview")} />}
         <Banner severity="warning" title={t("knowledgeBases.graph.costWarning")} />
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" checked={checked} disabled={query.isFetching || start.isPending}
-            onChange={(event) => setConsent(event.target.checked ? data.request_key : null)} />
-          {t("knowledgeBases.graph.consent")}
-        </label>
-        {needsMapping && <div className="space-y-2">
-          <Banner severity="warning" title={data.relation_mapping_max_candidates == null
-            ? t("knowledgeBases.graph.mappingLegacy")
-            : t("knowledgeBases.graph.mappingNotice", { count: data.relation_mapping_max_candidates })} />
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={mappingChecked} disabled={query.isFetching || start.isPending}
-              onChange={(event) => setMappingConsent(event.target.checked ? data.request_key : null)} />
-            {t("knowledgeBases.graph.mappingConsent")}
-          </label>
-        </div>}
+        {data.relation_mapping_max_calls === 1 && <Banner severity="info" title={data.relation_mapping_max_candidates == null
+          ? t("knowledgeBases.graph.mappingLegacy")
+          : t("knowledgeBases.graph.mappingNotice", { count: data.relation_mapping_max_candidates })} />}
         {start.isError && <Banner severity="danger" title={t("knowledgeBases.graph.startError")} />}
       </>}
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" icon={Play} disabled={!checked || (needsMapping && !mappingChecked) || stale || !!reason || query.isFetching} loading={start.isPending}
+      <Button type="button" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
         onClick={() => start.mutate(data)}>{t("knowledgeBases.graph.start")}</Button>
       <Button type="button" icon={RefreshCw} variant="secondary" disabled={start.isPending} loading={query.isFetching}
         onClick={refresh}>{t("knowledgeBases.graph.recheck")}</Button>

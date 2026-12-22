@@ -15,7 +15,7 @@ import { paginationLabels } from "@/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { GraphReviewNotice, isOutdatedReview } from "./GraphReviewNotice";
 import { GraphInspection } from "./GraphInspection";
-import { graphCost, GraphUsage } from "./GraphUsage";
+import { GraphUsage } from "./GraphUsage";
 import { graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
@@ -157,13 +157,10 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
               </> : t("knowledgeBases.graph.unknown") },
             { key: "started", header: t("knowledgeBases.graph.started"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.started_at) },
             { key: "finished", header: t("knowledgeBases.graph.finished"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.finished_at) },
-            { key: "cost", header: t("knowledgeBases.graph.cost"), className: "tnum whitespace-nowrap", render: (row) =>
-              <>
-                <p>{graphCost(row)}</p>
-                <Button type="button" size="sm" variant="secondary" className="mt-1" aria-haspopup="dialog"
-                  aria-label={t("knowledgeBases.graph.usageOpen", { date: formatDateTime(row.created_at) })}
-                  onClick={(e) => { usageTrigger.current = e.currentTarget; setUsageId(row.build_id); }}>{t("knowledgeBases.graph.usage")}</Button>
-              </> },
+            { key: "usage", header: t("knowledgeBases.graph.usage"), className: "tnum whitespace-nowrap", render: (row) =>
+              <Button type="button" size="sm" variant="secondary" aria-haspopup="dialog"
+                aria-label={t("knowledgeBases.graph.usageOpen", { date: formatDateTime(row.created_at) })}
+                onClick={(e) => { usageTrigger.current = e.currentTarget; setUsageId(row.build_id); }}>{t("knowledgeBases.graph.usageShow")}</Button> },
             { key: "actor", header: t("knowledgeBases.graph.actor"), className: "break-all", render: (row) => row.actor_display_name?.trim() || deletedUserLabel() },
           ]} />
         <GraphUsage trigger={usageTrigger} row={items.find(row => row.build_id === usageId)} onClose={() => setUsageId(undefined)} />

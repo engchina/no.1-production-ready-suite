@@ -52,11 +52,10 @@ def test_complete_manifest_is_order_independent_and_bound_to_version_and_kb() ->
         ([_row(), _row("b", None)], 1, False, "INCOMPLETE"),
     ],
 )
-def test_unknown_price_is_not_zero_and_incomplete_input_blocks_start(
+def test_incomplete_input_blocks_start(
     rows: list[dict[str, object]], revision: int, busy: bool, reason: str
 ) -> None:
     state = estimate("x", rows, revision=revision, generation=0, busy=busy, available=False)
-    assert state.estimated_amount is None
     assert not state.can_start and state.blocking_reason == reason
     if reason == "INCOMPLETE":
         assert state.blocked_document_ids == ["b"]
@@ -224,7 +223,7 @@ def _check(conn: OracleConnectionProtocol) -> None:
         _execute(
             conn,
             """UPDATE rag_kb_graph_builds SET usage_json=JSON(
-            '{"accept_unknown_cost":true,"policy_digest":"synthetic"}')
+            '{"document_count":1,"policy_digest":"synthetic"}')
             WHERE knowledge_base_id=:kb AND build_id=:id""",
             {"kb": kb, "id": key},
         )
@@ -240,7 +239,7 @@ def _check(conn: OracleConnectionProtocol) -> None:
         )
         assert saved
         assert _json_loads(saved["usage_json"]) == {
-            "accept_unknown_cost": True,
+            "document_count": 1,
             "policy_digest": "synthetic",
             "member_digests": member_digests(before),
         }

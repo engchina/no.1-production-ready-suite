@@ -846,7 +846,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
         {
             "test_change_during_generation",
             "test_database_failure_does_not_retry",
-            "test_effort_change_requires_preview",
             "test_effort_only_for_configured_generation_model",
             "test_failed_recommendation_records_only_category",
             "test_malformed_model_result_is_not_an_empty_answer",

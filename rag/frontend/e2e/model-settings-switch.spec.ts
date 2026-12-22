@@ -1332,8 +1332,7 @@ for (const theme of ["light", "dark"] as const) {
 async function graphModel(page: Page) {
   await mockModelSettings(page);
   const policy = {
-    generation_model: "generation-a", generation_region: "ap-osaka-1", allow_unknown_cost: false,
-    hard_cost_limit_usd: null, max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
+    generation_model: "generation-a", generation_region: "ap-osaka-1", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
     max_characters: 10000000, max_daily_characters: 100000000, timeout_seconds: 3600,
   };
   const writes: { revision: number; policy: typeof policy }[] = [];
@@ -1346,7 +1345,7 @@ async function graphModel(page: Page) {
       Object.assign(policy, req.postDataJSON().policy);
       state.revision += 1;
     } else state.reads += 1;
-    const reasons = policy.hard_cost_limit_usd !== null ? ["HARD_COST_LIMIT"] : policy.allow_unknown_cost ? [] : ["UNKNOWN_COST"];
+    const reasons = policy.generation_model ? [] : ["MISSING_MODEL"];
     return route.fulfill({ json: { data: {
       policy, revision: state.revision, generation_regions: ["ap-osaka-1", "us-chicago-1"],
       embedding_region: "ap-osaka-1", embedding_model: "embedding-a", database_ready: true,
@@ -1358,30 +1357,28 @@ async function graphModel(page: Page) {
   await expect(page.getByRole("heading", { name: "既定のモデル" })).toBeVisible();
   expect(state.reads).toBe(0);
   await card.locator("summary").click();
-  await expect(card.getByText(/金額が未確定の実行を許可していません/)).toBeVisible();
+  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
   return { writes, state, card, save: card.getByRole("button", { name: "Graph の設定を保存" }) };
 }
 
-test("Graph の共通設定は実行の上限と費用 0、未設定を区別する", { tag: "@responsive" }, async ({ page }) => {
+test("Graph の共通設定は実行の上限を検証し、抽出モデル ID を空にすると構築を止める", { tag: "@responsive" }, async ({ page }) => {
   const { card, save, writes } = await graphModel(page);
   await expect(save).toBeDisabled();
-  await card.getByRole("switch").click();
   const concurrent = card.getByLabel(/同時実行数/);
   await concurrent.fill("65");
   await expect(card.getByText("1～64 の整数を入力してください。")).toBeVisible();
   await expect(save).toBeDisabled();
   await concurrent.fill("3");
-  const cost = card.getByLabel(/費用の上限（米ドル）/);
-  await cost.fill("0");
-  await expect(card.getByText(/金額を事前に確定できないため/)).toBeVisible();
+  await card.getByLabel("抽出モデル ID").fill("");
   await save.click();
   await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
-  expect(writes[0]).toMatchObject({ revision: 3, policy: { max_concurrent: 3, hard_cost_limit_usd: 0, allow_unknown_cost: true } });
+  expect(writes[0]).toMatchObject({ revision: 3, policy: { max_concurrent: 3, generation_model: "" } });
+  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toHaveCount(0);
   expect(writes[0].policy).not.toHaveProperty("embedding_model");
-  await cost.fill("");
+  await card.getByLabel("抽出モデル ID").fill("generation-b");
   await save.click();
   await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
-  expect(writes[1]).toMatchObject({ revision: 4, policy: { hard_cost_limit_usd: null } });
+  expect(writes[1]).toMatchObject({ revision: 4, policy: { generation_model: "generation-b" } });
   await expectNoPageOverflow(page);
 });
 

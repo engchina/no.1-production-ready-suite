@@ -6,7 +6,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.clients import graph_dispatch as gate
 from app.clients import graph_publication
 from app.clients import graph_relation_map as mapper
 from app.clients.graph_build_inputs import GraphInputs
@@ -15,7 +14,6 @@ from app.rag.graph_build_config import EntityType, GraphBuildConfig, RelationTyp
 from app.rag.graph_source_evidence import GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.document import DocumentChunkView
-from app.schemas.graph_jobs import BuildConfirmation
 
 _SCOPE = GraphSourceScope(None, "k", "j", "OWNER", "RAG_G_" + "F" * 20 + "_S", 1)
 _TEXT = "甲部は乙品の開発を担当します。"
@@ -167,30 +165,6 @@ def test_reject_unverified_matches(override: dict[str, object]) -> None:
             data.verify(json.dumps({"matches": answers}))
 
 
-@pytest.mark.parametrize("explicit", [True, False])
-def test_mapping_needs_separate_confirmation(
-    monkeypatch: pytest.MonkeyPatch, explicit: bool
-) -> None:
-    policy = gate.Execution(
-        {"model": "a"}, {"model": "b"}, False, "b" * 64, relation_mapping_max_calls=1
-    )
-    monkeypatch.setattr(gate, "execution", lambda _: policy)
-    jobs = Mock()
-    jobs.enqueue.side_effect = BuildConflict
-    request = BuildConfirmation(
-        request_key="a",
-        manifest_digest="a" * 64,
-        config_revision=1,
-        generation=0,
-        policy_digest=policy.digest,
-        accept_unknown_cost=True,
-        accept_relation_mapping=explicit,
-    )
-    with pytest.raises(BuildConflict):
-        gate.prepare(jobs, request)
-    jobs.enqueue.assert_called_once_with(request, available=explicit)
-
-
 @pytest.mark.parametrize("state", ["ok", "denied", "known", "timeout", "invalid", "empty"])
 def test_once_and_recheck(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
     inputs, raw, entities, relations, refs = sample(known=state == "known")
@@ -268,8 +242,6 @@ def test_redact_suggestions(monkeypatch: pytest.MonkeyPatch, permission: str) ->
         started_at=None,
         finished_at=None,
         error_code=None,
-        actual_amount=None,
-        currency=None,
         manifest_digest=digest,
         relation_mapping_calls=1,
         relation_mapping_status="PROPOSED",

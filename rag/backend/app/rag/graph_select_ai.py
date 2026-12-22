@@ -429,13 +429,13 @@ def select_ai_search(
     policy: SelectAIPolicy | None = None,
     reserve: Callable[[], bool] | None = None,
 ) -> SelectAIResult:
-    """一回分の費用が承認された場合だけ生成し、現在の検索候補の範囲で探索する。"""
+    """実行枠を確保できた場合に一回だけ生成し、現在の検索候補の範囲で探索する。"""
     calls = 0
 
     def fallback(reason: Reason) -> SelectAIResult:
         return SelectAIResult(search_graph(graph, request), reason, calls)
 
-    if not policy or not policy.enabled or request.strategy != "auto":
+    if not policy or not policy.enabled or request.strategy != "keyword":
         return fallback("disabled")
     if (
         not compatible(graph, policy)

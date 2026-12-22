@@ -826,6 +826,7 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
         "20261207_6244_wiki_unit_titles",
         "20261209_6273_vision_prompt_overrides",
         "20261221_6998_retire_graph_trials",
+        "20261222_7004_graph_cost_settings",
     } == marked
     assert all(migration.destructive_note for migration in MIGRATIONS if migration.destructive)
     # 印は checksum（SQL だけ）に影響しない（適用済みの DB を outdated にしない）。

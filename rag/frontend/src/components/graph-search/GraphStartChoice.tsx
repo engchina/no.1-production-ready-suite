@@ -104,11 +104,9 @@ export function GraphStartChoice({ start, question, narrow, nodes, result, edgeL
             <OriginalText source={ref} quote={quote} />
           </div>)}
         </div>}
-        <Banner severity="warning" title={t("graph.start.cost")} action={
-          <Button disabled={!selected} icon={Route} wrap onClick={() => selected && start.submit(selected.value)}>
-            {t("graph.start.run")}
-          </Button>
-        } />
+        <Button disabled={!selected} icon={Route} wrap onClick={() => selected && start.submit(selected.value)}>
+          {t("graph.start.run")}
+        </Button>
       </div>}
     </SideSheet>
   </>;

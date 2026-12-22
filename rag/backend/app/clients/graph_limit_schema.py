@@ -28,3 +28,34 @@ CREATE TABLE rag_global_graph_reservations (
 
 CREATE INDEX ix_rag_global_graph_reservations_time ON rag_global_graph_reservations (reserved_at);
 """.strip()
+
+
+def removed_graph_cost_settings_sql() -> str:
+    """費用の許可と上限額を設定から消し、履歴の検索方法の auto を keyword にする（#7004）。
+
+    費用の設定で構築を止めていた環境は、抽出モデルも空にして、更新の後も止めたままにする。
+    """
+    return """
+BEGIN
+UPDATE rag_global_graph_policy
+SET policy_json = CASE
+        WHEN JSON_VALUE(policy_json, '$.allow_unknown_cost') = 'true'
+             AND JSON_VALUE(policy_json, '$.hard_cost_limit_usd') IS NULL
+        THEN JSON_TRANSFORM(policy_json,
+             REMOVE '$.allow_unknown_cost', REMOVE '$.hard_cost_limit_usd')
+        ELSE JSON_TRANSFORM(policy_json,
+             REMOVE '$.allow_unknown_cost', REMOVE '$.hard_cost_limit_usd',
+             SET '$.generation_model' = '""' FORMAT JSON)
+    END,
+    revision = revision + 1,
+    updated_at = SYSTIMESTAMP
+WHERE JSON_EXISTS(policy_json, '$.allow_unknown_cost');
+
+UPDATE rag_run_history
+SET stages_json = JSON_TRANSFORM(stages_json,
+        SET '$.conditions.requested_strategy' = 'keyword')
+WHERE surface = 'graph'
+  AND JSON_VALUE(stages_json, '$.conditions.requested_strategy') = 'auto';
+END;
+/
+""".strip()
