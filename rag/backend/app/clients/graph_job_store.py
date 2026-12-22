@@ -64,7 +64,8 @@ class BuildConflict(Exception):
 def _graph_manifest_sql() -> str:
     # 重複文書は所属と正本の両方で認可する。対象外を WHERE で落とすと、
     # 一部しか読めない KB が全件準備済みに見えるため、外部結合で欠落を検出する。
-    # 旧版は検索でも使わないので対象から外す（#7016）。読めない文書は NULL の行として残る。
+    # 所属する文書が旧版なら対象から外す（#7016）。読めない文書と、正本だけが旧版の文書は
+    # 行を残し、欠けたまま公開しない。
     return f"""SELECT d.document_id AS member_id,
                 src.document_id AS source_id,src.content_sha256 AS fingerprint,
                 s.chunk_set_id,s.chunk_count
@@ -79,14 +80,13 @@ def _graph_manifest_sql() -> str:
                 AND DECODE(src.tenant_id_hash,kb.tenant_id_hash,1,0)=1
                 AND {_oracle_access_predicate_sql(alias="src")}
             LEFT JOIN rag_chunk_sets s ON s.document_id=src.document_id
-                AND src.status='INDEXED'
+                AND src.status='INDEXED' AND src.superseded_by_document_id IS NULL
                 AND s.status='INDEXED' AND s.is_active=1 AND s.chunk_count>0
                 AND DECODE(s.tenant_id_hash,kb.tenant_id_hash,1,0)=1
                 AND EXISTS (SELECT 1 FROM rag_document_recipes r WHERE r.recipe_id=s.recipe_id
                     AND r.document_id=s.document_id)
             WHERE m.knowledge_base_id=:kb
-                AND d.superseded_by_document_id IS NULL
-                AND src.superseded_by_document_id IS NULL"""
+                AND d.superseded_by_document_id IS NULL"""
 
 
 class GraphJobs:
