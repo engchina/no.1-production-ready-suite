@@ -42,10 +42,9 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
     settings = Mock(
         rag_chat_enabled=True,
         graph_recommend_hourly_calls=2,
-        graph_recommend_low_effort_model="",
         db_read_timeout_seconds=30,
     )
-    policy = Mock(generation_model="test", generation_region="us-chicago-1")
+    policy = Mock(generation_model="test", generation_region="us-chicago-1", reasoning_effort="low")
     policy.model_dump.side_effect = lambda: dict(model=policy.generation_model)
     state = Mock(
         settings=settings,
@@ -361,17 +360,17 @@ def test_database_failure_does_not_retry(
     assert [r.args for r in caplog.records if r.name == rec.__name__] == [(stage,)]
 
 
-@pytest.mark.parametrize("configured", ["", "other", "test", "test-v2"])
-def test_effort_only_for_configured_generation_model(case: Mock, configured: str) -> None:
-    case.settings.graph_recommend_low_effort_model = configured
+@pytest.mark.parametrize("effort", ["none", "low", "high"])
+def test_uses_the_shared_reasoning_effort(case: Mock, effort: str) -> None:
+    case.policy.reasoning_effort = effort
     response = case.client.post(URL, json=case.data)
     assert response.status_code == 200
     case.generate.assert_called_once()
     params = json.loads(case.generate.call_args.args[2]["params"])
     assert params["model"] == "test"
     expected: dict[str, Any] = {"maxTokens": 1400}
-    if configured == "test":
-        expected["reasoningEffort"] = "LOW"
+    if effort != "none":
+        expected["reasoningEffort"] = effort.upper()
     assert params["chatRequest"] == expected
 
 

@@ -1332,7 +1332,7 @@ for (const theme of ["light", "dark"] as const) {
 async function graphModel(page: Page) {
   await mockModelSettings(page);
   const policy = {
-    generation_model: "generation-a", generation_region: "ap-osaka-1", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
+    generation_model: "generation-a", generation_region: "ap-osaka-1", reasoning_effort: "low", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
     max_characters: 10000000, max_daily_characters: 100000000, timeout_seconds: 3600,
   };
   const writes: { revision: number; policy: typeof policy }[] = [];
@@ -1379,6 +1379,26 @@ test("Graph の共通設定は実行の上限を検証し、抽出モデル ID �
   await save.click();
   await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
   expect(writes[1]).toMatchObject({ revision: 4, policy: { generation_model: "generation-b" } });
+  await expectNoPageOverflow(page);
+});
+
+test("Graph の構築の推論の量を、登録モデルと同じ選択肢から選んで保存できる（#7024）", { tag: "@responsive" }, async ({ page }) => {
+  const { card, save, writes } = await graphModel(page);
+  const effort = card.getByRole("combobox", { name: "推論の量" });
+  await expect(effort).toHaveText("low");
+  await expect(effort).toHaveAccessibleDescription("none は指定を送らず、モデルの既定を使います。");
+  // 並びは登録モデルの一覧と同じ（モデル → 接続先 → 推論の量）。
+  const order = await card.locator("#graph-model, #graph-region, #graph-reasoning-effort").evaluateAll((items) => items.map((item) => item.id));
+  expect(order).toEqual(["graph-model", "graph-region", "graph-reasoning-effort"]);
+  await effort.click();
+  await expect(page.getByRole("option")).toHaveText(["none（送らない）", "low", "medium", "high"]);
+  await page.getByRole("option", { name: "none（送らない）" }).click();
+  await save.click();
+  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
+  expect(writes[0]).toMatchObject({ revision: 3, policy: { reasoning_effort: "none", generation_model: "generation-a" } });
+  await page.reload();
+  await card.locator("summary").click();
+  await expect(effort).toHaveText("none（送らない）");
   await expectNoPageOverflow(page);
 });
 

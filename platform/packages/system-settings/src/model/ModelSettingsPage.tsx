@@ -19,7 +19,6 @@ import {
   SecretField,
   SearchableSelectField,
   SelectField,
-  type SelectFieldOption,
   Switch,
   TabPanel,
   Tabs,
@@ -96,6 +95,7 @@ import {
   type ModelIdErrors,
 } from "./defaultModels";
 import { searchableSelectLabels, t } from "./messages";
+import { REASONING_EFFORT_OPTIONS } from "./reasoningEffort";
 import {
   DEFAULT_ENTERPRISE_AI_REASONING_EFFORT,
   DEFAULT_ENTERPRISE_AI_MAX_INPUT_TOKENS,
@@ -107,13 +107,11 @@ import {
   ENTERPRISE_AI_MAX_INPUT_TOKENS_MIN,
   ENTERPRISE_AI_MAX_OUTPUT_TOKENS_MAX,
   ENTERPRISE_AI_MAX_OUTPUT_TOKENS_MIN,
-  ENTERPRISE_AI_REASONING_EFFORTS,
   MODEL_SETTINGS_QUERY_KEY,
   type EnterpriseAiConfiguredModel,
   type EnterpriseAiConnectionId,
   type EnterpriseAiConnectionSettings,
   type EnterpriseAiModelSettings,
-  type EnterpriseAiReasoningEffort,
   type GenerativeAiModelSettings,
   type ModelSettingsApi,
   type ModelSettingsData,
@@ -1863,20 +1861,6 @@ const REASONING_EFFORT_HELP_ID = "enterprise-model-reasoning-effort-help";
 function modelReasoningEffortFieldId(index: number): string {
   return `enterprise-model-reasoning-effort-${index}`;
 }
-
-/**
- * 推論の量の選択肢（#1425）。none / low / medium / high の 4 つで、既定は low。
- * none は「送らない」（`reasoning` を送らない）と分かるように書く。ほかは API の語のまま出し、
- * 意味は表の下の説明に書く（表の列が狭いため）。
- */
-const REASONING_EFFORT_OPTIONS: readonly SelectFieldOption<EnterpriseAiReasoningEffort>[] =
-  ENTERPRISE_AI_REASONING_EFFORTS.map((effort) => ({
-    value: effort,
-    label:
-      effort === "none"
-        ? t("settings.model.enterprise.reasoningEffort.none")
-        : effort,
-  }));
 
 /**
  * 登録モデルの一覧の列（モデル ID / 表示名 / 接続 / 推論の量 / 入力の上限 / 出力の上限 / 画像 1 枚の入力（#5316） /

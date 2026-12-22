@@ -88,11 +88,31 @@ def test_credential_and_packages_are_checked_in_the_database(
         {"timeout_seconds": 1},
         {"credential_name": "other"},
         {"generation_region": "other"},
+        {"reasoning_effort": "minimal"},
+        {"reasoning_effort": ""},
     ],
 )
 def test_invalid_admin_input(config: GraphPolicy, change: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         GraphPolicy.model_validate(config.model_dump() | change)
+
+
+@pytest.mark.parametrize(
+    ("effort", "sent"), [("none", None), ("low", "LOW"), ("medium", "MEDIUM"), ("high", "HIGH")]
+)
+def test_reasoning_effort_is_sent_unless_none(
+    config: GraphPolicy, effort: str, sent: str | None
+) -> None:
+    saved = GraphPolicy.model_validate(config.model_dump() | {"reasoning_effort": effort})
+    assert limits.chat_request(saved, 10) == {"maxTokens": 10} | (
+        {"reasoningEffort": sent} if sent else {}
+    )
+
+
+def test_saved_policy_without_reasoning_effort_is_low(config: GraphPolicy) -> None:
+    saved = config.model_dump()
+    del saved["reasoning_effort"]
+    assert GraphPolicy.model_validate(saved).reasoning_effort == "low"
 
 
 def test_stale_admin_update_rejected(monkeypatch: pytest.MonkeyPatch, config: GraphPolicy) -> None:

@@ -1290,7 +1290,6 @@ class Settings(
     graph_vector_enabled: bool = False
     graph_select_ai_policy_json: str = ""
     graph_citation_policy_json: str = ""
-    graph_recommend_low_effort_model: str = Field(default="", max_length=512)
     graph_recommend_hourly_calls: int = Field(default=0, ge=0, le=10000)
     graph_select_ai_hourly_calls: int = Field(default=0, ge=0, le=10000)
     graph_select_ai_timeout_seconds: int = Field(default=180, ge=1, le=240)

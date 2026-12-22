@@ -82,7 +82,7 @@ def execution(jobs: GraphJobs) -> Execution | None:
     generation = {
         **common,
         "model": model,
-        "chatRequest": {"maxTokens": 4000},
+        "chatRequest": graph_limits.chat_request(limits, 4000),
         "url": genai_endpoint(limits.generation_region) + "/20231130/actions/chat",
     }
     embedding = {

@@ -15,6 +15,8 @@ export const settingsJa = {
   "settings.graph.other": "実行環境の設定を確認してください。",
   "settings.graph.model": "抽出モデル ID",
   "settings.graph.region": "抽出先のリージョン",
+  "settings.graph.reasoningEffort": "推論の量",
+  "settings.graph.reasoningEffortHelp": "none は指定を送らず、モデルの既定を使います。",
   "settings.graph.embedding": "埋め込みモデルは共通の設定を使います。{model}（{region}）",
   "settings.graph.unset": "未設定",
   "settings.graph.limits": "処理の上限（1 日の集計は UTC 0 時に更新）",

@@ -2,6 +2,7 @@ import {
   Banner, Disclosure, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
   SaveErrorBanner, SelectField, TextField, TimedLoadingState,
 } from "@production-ready/ui";
+import { REASONING_EFFORT_OPTIONS, type EnterpriseAiReasoningEffort } from "@production-ready/system-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Network, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
@@ -18,7 +19,7 @@ const limits = {
 } as const;
 const fields = Object.keys(limits) as (keyof typeof limits)[];
 type Policy = Record<keyof typeof limits, number> & {
-  generation_model: string; generation_region: string;
+  generation_model: string; generation_region: string; reasoning_effort: EnterpriseAiReasoningEffort;
 };
 type Status = {
   policy: Policy; revision: number; generation_regions: string[]; embedding_model: string; embedding_region: string;
@@ -114,6 +115,9 @@ function PolicyForm() {
           <SelectField id="graph-region" width="md" label={t("settings.graph.region")} value={value.generation_region}
             options={data.generation_regions.map((region) => ({ label: region, value: region }))}
             onValueChange={(generation_region) => change({ ...value, generation_region })} />
+          <SelectField id="graph-reasoning-effort" width="sm" label={t("settings.graph.reasoningEffort")} value={value.reasoning_effort}
+            options={REASONING_EFFORT_OPTIONS} helper={t("settings.graph.reasoningEffortHelp")}
+            onValueChange={(reasoning_effort) => change({ ...value, reasoning_effort })} />
         </FormGrid>
         <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{t("settings.graph.embedding", {
           model: data.embedding_model || t("settings.graph.unset"), region: data.embedding_region,
