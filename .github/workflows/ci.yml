@@ -1240,9 +1240,10 @@ jobs:
         if: needs.changes.outputs.rag_deps == 'true'
         # oci 2.185.1 が cryptography<51.0.0 へ制約を緩和したため cryptography 50 系へ更新でき、
         # GHSA-537c-gmf6-5ccf の ignore は不要になった。ignore を戻す場合は理由をここへ明記する。
-        # CVE-2026-137940（pillow の ImageMath。修正版なし）と CVE-2026-145808（`transformers serve`。修正版は docling の
-        # 依存の上限で入らない）は、使わない機能なので外す（#7002。ほかの監査と dependency-audit-nightly.yml も同じ）。
-        run: uv run pip-audit --skip-editable --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808
+        # CVE-2026-137940（pillow の ImageMath。修正版なし）と CVE-2026-145808（`transformers serve`。修正版は docling 2.132.0 の
+        # 依存の上限で入らない。#7010）は、使わない機能なので外す（#7002。dependency-audit-nightly.yml も同じ）。
+        # 145808 を外すのは docling を含む lock（backend の extra・rag_engine・parsers/docling）だけにする。
+        run: uv run pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
       # per-adapter extra（ローカルの単一 adapter のデバッグ用。配備では入れない）の依存も検査する。上の検査は既定の
       # venv（extra なし）だけで、extra の古い依存を見逃した（#4994）。書き出しは rag/packages・rag/services と同じ。
@@ -1407,15 +1408,17 @@ jobs:
           fi
           status=0
           for dir in "${dirs[@]}"; do
+            ignore=(--ignore-vuln CVE-2026-137940)
             case "${dir}" in
               rag/services/parsers/docling) continue ;;
+              rag/packages/rag_engine) ignore+=(--ignore-vuln CVE-2026-145808) ;; # docling の extra（#7010）
             esac
             [ -f "${dir}/uv.lock" ] || continue
             echo "::group::${dir}"
             (cd "${dir}" && uv export --locked --no-dev --all-extras --no-emit-local --format requirements.txt \
               -o "${RUNNER_TEMP}/requirements.txt" -q \
               && sed -i -E 's/^(torch[a-z]*)==([^ ;+]+)\+cpu /\1==\2 /' "${RUNNER_TEMP}/requirements.txt" \
-              && uvx "pip-audit@${version}" --disable-pip --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808 -r "${RUNNER_TEMP}/requirements.txt") \
+              && uvx "pip-audit@${version}" --disable-pip "${ignore[@]}" -r "${RUNNER_TEMP}/requirements.txt") \
               || { status=1; echo "::error file=${dir}/uv.lock::pip-audit が既知の脆弱性を検出しました（uv lock --upgrade-package で修正版へ上げる）。"; }
             echo "::endgroup::"
           done
