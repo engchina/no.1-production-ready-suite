@@ -1579,7 +1579,7 @@ test("Select AI に対応する対象がなければ案内しない", async ({ p
   await selectSearchAnswerProfile(page, "検索設定 A");
   await expect(page.locator("#graph-input")).toBeVisible();
   await page.locator("#graph-kb").click();
-  // 別製品の認証情報へのリンクとは分けて、検索画面とポータルの選択肢を確認する。
+  // 検索画面とポータルの選択肢を確認する。
   const main = page.getByRole("main");
   await expect(main.locator("#graph-input")).toBeVisible();
   await expect(main.getByText(/Select AI/)).toHaveCount(0);

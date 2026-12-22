@@ -24,6 +24,7 @@ from typing import Any, Literal, Protocol
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import HTTPException, Request
+from pr_backend_core.logging import safe_exception_fields
 from pydantic import BaseModel, Field, field_validator
 
 from .oci import oci_config_file, oci_profile, parse_oci_config, read_oci_config_text
@@ -37,6 +38,7 @@ OracleCredentialOperation = Literal["created", "recreated"]
 
 CREDENTIAL_CONFIRMATION = "ADMIN_EXECUTE"
 _PRIVATE_KEY_MAX_BYTES = 64 * 1024
+_DUPLICATE_CREDENTIAL_CODE = "ORA-20022"
 _USER_OCID_RE = re.compile(r"^ocid1\.user\.[A-Za-z0-9.-]+$", re.IGNORECASE)
 _TENANCY_OCID_RE = re.compile(r"^ocid1\.tenancy\.[A-Za-z0-9.-]+$", re.IGNORECASE)
 # ルートのコンパートメントの OCID はテナンシの OCID と同じ。
@@ -193,7 +195,7 @@ def change_credential(
     try:
         _schema_name, already_exists = store.status()
     except Exception as exc:
-        _log_change_failure(spec, store, exc, {**diagnostics(exc), **context, "action": "status"})
+        _log_change_failure(spec, store, exc, {**context, "action": "status"})
         raise _status_unavailable(spec) from exc
     if already_exists and not payload.recreate:
         raise _already_exists(spec)
@@ -205,7 +207,7 @@ def change_credential(
         raise _already_exists(spec) from exc
     except Exception as exc:
         action = "recreate" if payload.recreate else "create"
-        _log_change_failure(spec, store, exc, {**diagnostics(exc), **context, "action": action})
+        _log_change_failure(spec, store, exc, {**context, "action": action})
         raise OracleCredentialError(
             502,
             f"{spec.code_prefix}_CREDENTIAL_CREATE_FAILED",
@@ -311,7 +313,10 @@ def create_credential(
                 ),
             },
         )
-    except Exception:
+    except Exception as exc:
+        # 存在の確認の後に、ほかの操作が先に作った。相手の Credential なので消さない。
+        if _DUPLICATE_CREDENTIAL_CODE in str(exc):
+            raise OracleCredentialAlreadyExistsError(f"{name} は既に存在します。") from exc
         # DBMS_VECTOR_CHAIN は、内部のプロファイルの作成に失敗すると使えない Credential を残す。
         with suppress(Exception):
             _drop_credential(cursor, name, package)
@@ -459,15 +464,18 @@ def _log_change_failure(
     exc: Exception,
     context: Mapping[str, object],
 ) -> None:
-    # Oracle のメッセージは拒否した値（コンパートメントの OCID など）を含むので、全文は残さない。
+    # Oracle のメッセージは拒否した値（OCID など）を含むので、型・コード・位置だけを残す。
     actual_exists: bool | None = None
     with suppress(Exception):
         _schema_name, actual_exists = store.status()
     logger.warning(
         f"{spec.event_prefix}_change_failed",
         extra={
+            **safe_exception_fields(exc),
             **context,
             "oracle_error_code": oracle_error_code(exc),
+            # DBMS_VECTOR_CHAIN は先頭が常に ORA-20000 なので、原因のコードも残す。
+            "oracle_error_codes": re.findall(r"ORA-\d{5}", str(exc)),
             "credential_exists_after_failure": actual_exists,
         },
     )

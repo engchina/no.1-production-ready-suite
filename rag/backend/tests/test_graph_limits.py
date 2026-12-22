@@ -69,7 +69,7 @@ def test_credential_and_packages_are_checked_in_the_database(
     monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
     fetch = Mock(side_effect=[row])
     monkeypatch.setattr(limits, "_fetch_one", fetch)
-    settings = limits.get_settings().model_copy(update={"oci_genai_embedding_model": "synthetic"})
+    settings = get_settings().model_copy(update={"oci_genai_embedding_model": "synthetic"})
     monkeypatch.setattr(limits, "get_settings", lambda: settings)
     view = limits.status(Mock())
     assert view.reasons == reasons and view.can_start is (not reasons)

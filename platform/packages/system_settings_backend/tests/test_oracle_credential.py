@@ -168,6 +168,16 @@ def test_failed_vector_chain_create_leaves_no_unusable_credential() -> None:
     assert cursor.exists is False
 
 
+def test_credential_created_by_another_request_is_kept() -> None:
+    """存在の確認の後に別の要求が作った Credential を、後始末で消さない。"""
+    cursor = _Cursor(create_error=RuntimeError("ORA-20000: error\nORA-20022: already exists"))
+    with pytest.raises(OracleCredentialAlreadyExistsError):
+        create_credential(
+            cursor, name=GRAPH.name, package=GRAPH.package, material=MATERIAL, recreate=False
+        )
+    assert cursor.exists is True
+
+
 @pytest.mark.parametrize("compartment", ["", "ocid1.vcn.oc1..example"])
 def test_only_the_vector_chain_credential_requires_a_compartment(
     settings: SimpleNamespace, compartment: str
@@ -220,4 +230,5 @@ def test_change_failures_use_the_product_code_without_raw_oracle_text(
     assert (failure.value.status_code, failure.value.code) == (status_code, code)
     assert "raw target" not in failure.value.public_message
     for secret in (USER, TENANCY, COMPARTMENT):
-        assert secret not in caplog.text and secret not in failure.value.public_message
+        logged = caplog.text + str([record.__dict__ for record in caplog.records])
+        assert secret not in logged and secret not in failure.value.public_message
