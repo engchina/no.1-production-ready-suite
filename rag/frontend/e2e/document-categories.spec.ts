@@ -1,3 +1,5 @@
+import AxeBuilder from "@axe-core/playwright";
+
 import { expect, test, type Page, type Route } from "./fixtures/test";
 
 import { apiEnvelope, expectNoPageOverflow, mockLocalAuth } from "./_helpers";
@@ -159,13 +161,11 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await expect(page.getByRole("menuitem", { name: "上へ移動" })).toBeDisabled();
   await page.keyboard.press("Escape");
 
-  // 使っている分類の削除は理由を出して止める。使っていない分類は確認して削除する。
-  await openActions(page, "l1");
-  await page.getByRole("menuitem", { name: "削除" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
-  await expect(page.getByText("この分類は削除できません（2 件の文書が使っています）。")).toBeVisible();
+  // 下に分類が無く、文書も使っていない分類は、確認して削除する。
   await openActions(page, "new-1");
   await page.getByRole("menuitem", { name: "削除" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("この分類を一覧から削除します。");
+  await expect(page.getByRole("alertdialog")).not.toContainText("文書の分類の値");
   await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
   await expect(page.getByTestId("document-category-new-1")).toHaveCount(0);
 
@@ -214,6 +214,90 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await page.reload();
   await expect(column(page, 2).getByRole("heading", { name: /10_業務A の中分類/ })).toBeVisible();
   await expectNoPageOverflow(page);
+});
+
+// #7076: 削除できない分類は「削除」を押せず、理由と先にすることをメニューの中に出す。
+for (const { name, children, documents, reason } of [
+  { name: "下に分類がある", children: 1, documents: 0, reason: "先にこの分類の中分類 1 件を削除してください。" },
+  {
+    name: "文書が使っている",
+    children: 0,
+    documents: 2,
+    reason: "2 件の文書が使っています。先に文書の分類を変えてください。",
+  },
+  {
+    name: "下に分類があり文書も使っている",
+    children: 1,
+    documents: 2,
+    reason: "2 件の文書が使っています。先に文書の分類を変え、この分類の中分類 1 件を削除してください。",
+  },
+]) {
+  test(`${name}分類は「削除」を押せず、理由がキーボードでも届く`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    const state = await mockCategories(page);
+    state.tree[0].document_count = documents;
+    if (!children) state.tree[0].children = [];
+    await page.goto("/document-categories");
+    await openActions(page, "l1");
+
+    const item = page.getByRole("menuitem", { name: "削除" });
+    await expect(item).toBeDisabled();
+    await expect(item).toHaveAccessibleDescription(reason);
+    const text = page.getByText(reason);
+    await expect(text).toBeInViewport({ ratio: 1 });
+    // End で最後の項目（削除）へ届く。Enter・クリックでは何も起きず、メニューも閉じない。
+    await page.keyboard.press("End");
+    await expect(item).toBeFocused();
+    await page.keyboard.press("Enter");
+    await item.click({ force: true });
+    await expect(text).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(state.requests.filter((request) => request.method === "DELETE")).toEqual([]);
+    const axe = await new AxeBuilder({ page }).include('[role="menu"]').analyze();
+    expect(axe.violations).toEqual([]);
+    await expectNoPageOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("document-categories-delete-blocked.png") });
+  });
+}
+
+test("検索で一部の中分類だけを出していても、削除できない理由には全部の数を出す", async ({ page }) => {
+  const state = await mockCategories(page);
+  state.tree[1].children = [category("m2", "種別P", 2, "l2"), category("m3", "種別Q", 2, "l2")];
+  await page.goto("/document-categories");
+  await page.getByLabel("分類を検索").fill("種別P");
+  await expect(page.getByTestId("document-category-l1")).toHaveCount(0);
+  await openActions(page, "l2");
+  await expect(page.getByRole("menuitem", { name: "削除" })).toHaveAccessibleDescription(
+    "先にこの分類の中分類 2 件を削除してください。",
+  );
+});
+
+test("使っていた文書が無くなった分類は、画面を開き直すとすぐに削除できる", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "画面の移動だけの違いで、結果は画面幅で変わらない");
+  const state = await mockCategories(page);
+  state.tree[1].document_count = 2;
+  await page.goto("/document-categories");
+  await openActions(page, "l2");
+  await expect(page.getByRole("menuitem", { name: "削除" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  // 別の画面で文書を削除した後の状態。キャッシュを保ったまま（再読込せずに）戻る。
+  await page.getByRole("link", { name: "ナレッジベース", exact: true }).click();
+  await expect(page).toHaveURL(/knowledge-bases/);
+  state.tree[1].document_count = 0;
+  await page.getByRole("link", { name: "文書の分類", exact: true }).click();
+  await expect(page.getByTestId("document-category-l2")).toContainText("文書 0 件");
+  await openActions(page, "l2");
+  await expect(page.getByRole("menuitem", { name: "削除" })).toBeEnabled();
+});
+
+test("画面を開いた後に使われ始めた分類の削除は、理由を通知に出して止める", async ({ page }) => {
+  const state = await mockCategories(page);
+  await page.goto("/document-categories");
+  await openActions(page, "l2");
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  state.tree[1].document_count = 2;
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(page.getByText("この分類は削除できません（2 件の文書が使っています）。")).toBeVisible();
+  await expect(page.getByTestId("document-category-l2")).toBeVisible();
 });
 
 test("分類が多くても、ページではなく列の中で縦にスクロールする", { tag: "@responsive" }, async ({ page }) => {

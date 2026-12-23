@@ -91,11 +91,13 @@ function MenuItems({
   onClose: (restoreFocus?: boolean) => void;
   onActionClick?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const reasonIdPrefix = useId();
   return (
     <>
       {actions.map((action, index) => {
         const Icon = action.icon;
         const danger = action.tone === "danger";
+        const reasonId = action.disabledReason ? `${reasonIdPrefix}-${action.id}-reason` : undefined;
         return (
           <div
             key={action.id}
@@ -115,6 +117,9 @@ function MenuItems({
               icon={Icon}
               loading={action.loading}
               disabled={action.disabled}
+              // 理由のある項目はフォーカスを受ける無効（aria-disabled）にし、↑↓ で理由まで届くようにする（#7076）。
+              aria-disabled={reasonId ? true : undefined}
+              aria-describedby={reasonId}
               aria-label={action.ariaLabel}
               data-testid={action.testId}
               data-entity-action-id={action.id}
@@ -122,6 +127,7 @@ function MenuItems({
               className="w-full justify-start text-left"
               onClick={(event) => {
                 event.stopPropagation();
+                if (action.disabledReason) return;
                 onActionClick?.(event);
                 onClose(false);
                 void action.onSelect();
@@ -129,6 +135,11 @@ function MenuItems({
             >
               <span>{action.label}</span>
             </Button>
+            {reasonId ? (
+              <div id={reasonId} className="max-w-60 px-[var(--button-padding-sm)] pb-2 text-xs leading-relaxed break-words text-fg-muted">
+                {action.disabledReason}
+              </div>
+            ) : null}
           </div>
         );
       })}
@@ -236,7 +247,7 @@ export function ObjectActionBar({
             size="sm"
             icon={Icon}
               loading={action.loading}
-            disabled={action.disabled}
+            disabled={action.disabled || Boolean(action.disabledReason)}
             aria-label={action.ariaLabel}
             data-testid={action.testId}
             data-entity-action-id={action.id}

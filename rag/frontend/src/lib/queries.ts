@@ -896,12 +896,17 @@ export function useRestoreDocumentRecipeExtractionRevision() {
   });
 }
 
-/** 文書の分類の一覧（大分類 → 中分類 → 小分類。#2131）。文書の詳細・RAG 検索の選択肢と管理の画面で使う。 */
-export function useDocumentCategories() {
+/** 文書の分類の一覧（大分類 → 中分類 → 小分類。#2131）。文書の詳細・RAG 検索の選択肢と管理の画面で使う。
+ *
+ * `alwaysFresh` は、キャッシュが新しくても開いたとき・画面に戻ったときに読み直す。管理の画面は文書の数で「削除」を
+ * 押せるかを決めるので、文書の削除や別の利用者の変更の後に古い数で止めない（#7076）。
+ */
+export function useDocumentCategories({ alwaysFresh = false }: { alwaysFresh?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.documentCategories,
     queryFn: () => api.listDocumentCategories(),
     staleTime: 60_000,
+    ...(alwaysFresh ? { refetchOnMount: "always" as const, refetchOnWindowFocus: "always" as const } : {}),
   });
 }
 
