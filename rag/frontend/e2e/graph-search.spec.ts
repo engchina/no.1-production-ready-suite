@@ -1930,24 +1930,47 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   await expect(frames.getByRole("listitem")).toHaveCount(2);
 });
 
-test("0 件の後の再検索では、結果が届くまで「ありません」を出さない（#7059）", async ({ page }) => {
-  const { scenario } = await setupGraphSearch(page);
-  scenario.empty = true;
+test("検索中の表示は、案内と「ありません」にはすぐ入れ替わり、案内の無い結果では 300ms 待つ（#7059）", async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  await page.clock.install();
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("合成の質問");
   const run = page.getByRole("button", { name: "検索", exact: true });
-  await run.click();
+  const searching = page.getByTestId("graph-searching");
+  const stats = page.locator(".pr-graph-hint");
   const none = page.getByText("表示できるエンティティがありません。");
-  await expect(none).toBeVisible();
-  let release!: () => void;
-  const pause = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/graph/search", async (route) => { await pause; await route.fallback(); });
   await run.click();
-  await expect(page.getByTestId("graph-searching")).toContainText("Graph を検索しています");
-  await expect(none).toHaveCount(0);
+  await expect(stats).toBeVisible();
+  let release!: () => void;
+  let pause = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/graph/search", async (route) => { await pause; await route.fallback(); });
+
+  // 案内の無い結果: 早く終わる検索で点滅させない。待つ間も前の図は残す。
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await run.click();
+  await page.clock.runFor(100);
+  await expect(run).toBeDisabled();
+  await expect(searching).toHaveCount(0);
+  await expect(stats).toBeVisible();
+  await page.clock.runFor(300);
+  await expect(searching).toContainText("Graph を検索しています");
+  scenario.empty = true;
+  await page.clock.resume();
   release();
   await expect(none).toBeVisible();
+
+  // 0 件: 「ありません」の代わりにすぐ出す。
+  pause = new Promise<void>((resolve) => { release = resolve; });
+  await page.clock.pauseAt(Date.now() + 120_000);
+  await run.click();
+  await page.clock.runFor(100);
+  await expect(searching).toBeVisible();
+  await expect(none).toHaveCount(0);
+  await page.clock.resume();
+  release();
+  await expect(none).toBeVisible();
+  expect(calls).toHaveLength(3);
 });
 
 test("Select AI の候補は署名なし・入力変更後・範囲変更後に復元しない", async ({ page }) => {
