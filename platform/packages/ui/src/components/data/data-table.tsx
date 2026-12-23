@@ -339,7 +339,7 @@ export function shouldRemeasureOnResize(
 }
 
 /** 要素の上端のページの中の位置（px）。復元済みのページスクロールを高さの余白と取り違えないよう、スクロールの分を足す。 */
-function topInPage(element: Element) {
+export function topInPage(element: Element) {
   let top = element.getBoundingClientRect().top + window.scrollY;
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) top += parent.scrollTop;
