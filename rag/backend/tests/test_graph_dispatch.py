@@ -15,7 +15,7 @@ from app.clients import graph_limits
 from app.clients.graph_job_store import BuildConflict
 from app.config import Settings
 from app.rag import graph_dispatch as worker
-from app.schemas.graph_jobs import BuildConfirmation
+from app.schemas.graph_jobs import BuildConfirmation, GraphEstimate
 from app.schemas.graph_limits import GraphPolicy
 from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH
 
@@ -233,9 +233,9 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     monkeypatch.setattr(gate, "_execute", write)
     monkeypatch.setattr(graph_limits, "lock", Mock())
     monkeypatch.setattr(graph_limits, "inputs", Mock(return_value=(1, 100)))
-    available = Mock(return_value=True)
+    blocked = Mock(return_value=None)
     monkeypatch.setattr(graph_limits, "policy", Mock(return_value=(1, Mock())))
-    monkeypatch.setattr(graph_limits, "available", available)
+    monkeypatch.setattr(graph_limits, "blocked", blocked)
     jobs = Mock(created_build_id="new", kb_id="kb")
     jobs.enqueue.return_value.build_id = "new"
     request = confirmation(policy_digest=policy.digest)
@@ -245,10 +245,10 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     assert gate.prepare(jobs, request) == (jobs.enqueue.return_value, None)
     jobs.get.assert_called_once_with("new")
     write.assert_called_once()
-    available.assert_called_once()
-    assert available.call_args.kwargs == {"build_id": "new"}  # 受付中の自分は数えない。
+    blocked.assert_called_once()
+    assert blocked.call_args.kwargs == {"build_id": "new"}  # 受付中の自分は数えない。
     jobs.created_build_id = "new"
-    available.return_value = False
+    blocked.return_value = "DOCUMENT_LIMIT"
     with pytest.raises(BuildConflict):
         gate.prepare(jobs, request)
     write.assert_called_once()
@@ -331,3 +331,42 @@ async def test_dispatch(
     assert publish.called == (published and can_publish)
     assert run.called == authorized
     assert fail.called == (not authorized or state == "TIMEOUT")
+
+
+@pytest.mark.parametrize(
+    "documents,active,reason",
+    [(5, 0, None), (6, 0, "DOCUMENT_LIMIT"), (5, 1, "CONCURRENCY_LIMIT")],
+)
+def test_preview_tells_which_limit_blocks_the_build(
+    monkeypatch: pytest.MonkeyPatch,
+    policy: gate.Execution,
+    documents: int,
+    active: int,
+    reason: str | None,
+) -> None:
+    """文書数の超過と同時実行数の上限を分け、画面に出す上限の値を返す（#7092）。"""
+    limits = GraphPolicy(
+        generation_model="model",
+        generation_region="ap-osaka-1",
+        max_concurrent=1,
+        max_documents=5,
+        timeout_seconds=3600,
+    )
+    monkeypatch.setattr(gate, "execution", Mock(return_value=policy))
+    monkeypatch.setattr(graph_limits, "inputs", Mock(return_value=(documents, 100)))
+    monkeypatch.setattr(graph_limits, "policy", lambda *_: (1, limits))
+    monkeypatch.setattr(graph_limits, "_fetch_one", Mock(return_value={"active": active}))
+    jobs = Mock()
+    jobs.preview.return_value = GraphEstimate(
+        document_count=documents,
+        ready_count=documents,
+        blocked_document_ids=[],
+        config_revision=1,
+        manifest_digest="a" * 64,
+        generation=0,
+        blocking_reason=None,
+        can_start=True,
+    )
+    result = gate.preview(jobs)
+    assert (result.can_start, result.blocking_reason) == (reason is None, reason)
+    assert result.max_documents == 5

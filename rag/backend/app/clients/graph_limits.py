@@ -19,6 +19,7 @@ from app.clients.oracle import (
 )
 from app.config import Settings, get_settings
 from app.rag.request_context import current_audit_request_context
+from app.schemas.graph_jobs import Blocked
 from app.schemas.graph_limits import GraphPolicy, PolicyStatus, PolicyUpdate
 
 # DB の中の OCI 資格証明の固定名。運用設定の「Graph Credential」で作る（#7005）。
@@ -149,17 +150,19 @@ def inputs(jobs: GraphJobs) -> tuple[int, int]:
     return _int_value(row["docs"]), _int_value(row["chars"])
 
 
-def available(
+def blocked(
     conn: OracleConnectionProtocol,
     config: GraphPolicy,
     documents: int,
     characters: int,
     *,
     build_id: str | None = None,
-) -> bool:
-    """1 回の文書数と同時実行数に収まるか。`build_id` は、受付中で数えない自分の構築。"""
-    if not (0 < documents <= config.max_documents and characters > 0):
-        return False
+) -> Blocked | None:
+    """上限で構築できない理由。収まれば None。`build_id` は、受付中で数えない自分の構築。"""
+    if documents <= 0 or characters <= 0:
+        return "EMPTY"
+    if documents > config.max_documents:
+        return "DOCUMENT_LIMIT"
     # 構築の枠はモデル利用が終わった時点で解放する。公開待ちは枠を使わない。
     row = _fetch_one(
         conn,
@@ -168,4 +171,6 @@ def available(
         AND (:build_id IS NULL OR build_id<>:build_id)""",
         {"build_id": build_id},
     )
-    return bool(row and _int_value(row["active"]) < config.max_concurrent)
+    if row and _int_value(row["active"]) < config.max_concurrent:
+        return None
+    return "CONCURRENCY_LIMIT"

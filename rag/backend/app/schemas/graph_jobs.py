@@ -13,7 +13,13 @@ BuildState = Literal[
     "QUEUED", "RUNNING", "CANCELLING", "REVIEW", "PUBLISHED", "FAILED", "CANCELLED", "STALE"
 ]
 Blocked = Literal[
-    "NO_CONFIG", "EMPTY", "INCOMPLETE", "BUSY", "WORKER_UNAVAILABLE", "RESOURCE_LIMIT"
+    "NO_CONFIG",
+    "EMPTY",
+    "INCOMPLETE",
+    "BUSY",
+    "WORKER_UNAVAILABLE",
+    "DOCUMENT_LIMIT",
+    "CONCURRENCY_LIMIT",
 ]
 
 
@@ -72,6 +78,7 @@ class GraphEstimate(BaseModel):
     extraction_model: str | None = None
     embedding_model: str | None = None
     input_characters: int | None = None
+    max_documents: int | None = None
     blocking_reason: Blocked | None
 
     can_start: bool

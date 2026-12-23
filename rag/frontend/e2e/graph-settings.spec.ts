@@ -82,7 +82,8 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
     if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
     if (path === "estimates") return ok({
       relation_mapping_max_calls: scenario.mapping, relation_mapping_max_candidates: scenario.candidates,
-      document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
+      document_count: scenario.reason === "DOCUMENT_LIMIT" ? 1001 : 3, max_documents: 1000,
+      ready_count: scenario.reason === "INCOMPLETE" ? 2 : scenario.reason === "DOCUMENT_LIMIT" ? 1001 : 3, blocked_document_ids: [],
       config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
       extraction_model: "model-extract-a", embedding_model: "model-embed-b",
       input_characters: 12345, can_start: !scenario.reason, blocking_reason: scenario.reason || null,
@@ -291,9 +292,15 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   await expect(root.getByText("2 / 3 件")).toBeVisible();
   await expect(start).toBeDisabled();
   const refresh = root.getByRole("button", { name: "対象を再確認" });
-  scenario.reason = "RESOURCE_LIMIT";
+  scenario.reason = "DOCUMENT_LIMIT";
   await refresh.click();
-  await expect(root.getByText(/Graph の実行上限（同時実行数または 1 回の文書数）を超える/)).toBeVisible();
+  await expect(root.getByText(/対象の文書が 1,001 件あり、1 回の文書数の上限（1,000 件）を超える/)).toBeVisible();
+  await expect(start).toBeDisabled();
+  await expectNoPageOverflow(page);
+  scenario.reason = "CONCURRENCY_LIMIT";
+  await refresh.click();
+  await expect(root.getByText(/同時実行数の上限に達している/)).toBeVisible();
+  await expect(root.getByText(/1 回の文書数の上限/)).toHaveCount(0);
   await expect(root.getByText("12,345 文字")).toBeVisible();
   await expect(start).toBeDisabled();
   scenario.reason = "WORKER_UNAVAILABLE";

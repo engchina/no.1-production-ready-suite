@@ -13,6 +13,7 @@ type Estimate = {
   document_count: number;
   ready_count: number;
   input_characters: number | null;
+  max_documents: number | null;
   config_revision: number;
   generation: number;
   manifest_digest: string;
@@ -22,7 +23,7 @@ type Estimate = {
   extraction_model: string | null;
   embedding_model: string | null;
   can_start: boolean;
-  blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "RESOURCE_LIMIT" | null;
+  blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "DOCUMENT_LIMIT" | "CONCURRENCY_LIMIT" | null;
 };
 
 export function GraphBuildPanel({ id, settings, onStarted }: {
@@ -81,7 +82,9 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       </div>)}
     </dl>
     {stale ? <Banner severity="warning" title={t("knowledgeBases.graph.stale")} /> :
-      reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`)} /> : <CombinedBanner items={[
+      reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`, {
+        count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
+      })} /> : <CombinedBanner items={[
         config.mode === "strict" && !config.relation_types.length && { id: "entities", severity: "warning", title: t("knowledgeBases.graph.entitiesOnly") },
         !access.publish && { id: "review", severity: "info", title: t("knowledgeBases.graph.buildReview") },
         { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
