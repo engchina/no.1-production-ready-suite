@@ -105,11 +105,12 @@ def test_parser_classification_and_section_path_are_kept() -> None:
     assert following.section_path == ["節 A", "節 B"]
 
 
-def test_word_numbered_list_item_stays_list() -> None:
+@pytest.mark.parametrize("number", ["1.", "1．", "1、", "(1)", "（1）", "1"])
+def test_word_numbered_list_item_stays_list(number: str) -> None:
     """Word のリストの「1.」は項目の番号で、章節の形の番号だけを見出しにする（#7030）。"""
     docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     word, following, guessed, chapter, section = _normalized(
-        DocumentElement(kind="list", text="1. 合成の申請", metadata={"filetype": docx}),
+        DocumentElement(kind="list", text=f"{number} 合成の申請", metadata={"filetype": docx}),
         DocumentElement(kind="text", text="続く本文。"),
         DocumentElement(kind="list", text="2. 合成の概要", metadata={"filetype": "text/plain"}),
         DocumentElement(kind="list", text="第1章 合成の総則", metadata={"filetype": docx}),

@@ -526,7 +526,8 @@ def normalize_document_elements(
         word_list_number = (
             kind == "list"
             and metadata.get("filetype") == _DOCX_CONTENT_TYPE
-            and re.match(r"[（(]?\d+(?:[）)]|\.(?!\d))", element.text) is not None
+            and (number := numbered_heading().match(element.text)) is not None
+            and number.group("prefix").strip("（()）").isdigit()
         )
         # 派生の要素（「章節名: 要約」など）は見出しに見えても見出しとして読み直さない(#2590)。
         if not derived and not word_list_number and (heading := _parse_heading(element.text)):

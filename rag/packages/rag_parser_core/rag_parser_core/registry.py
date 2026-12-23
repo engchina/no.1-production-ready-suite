@@ -104,7 +104,6 @@ from rag_parser_core.unstructured_source_map import source_format
 TABLE_PRESERVE_ROWS_TEMPLATE = "table_preserve_rows"
 # 見出しをタグで書く形式(Unstructured の metadata.filetype)。
 _UNSTRUCTURED_MARKUP_FILETYPES = frozenset({"text/html", "application/xhtml+xml", "text/markdown"})
-# Unstructured の partition_csv が判定する区切り（,;|）と、pandas が推定する区切りのタブ。
 
 logger = logging.getLogger(__name__)
 
@@ -1545,7 +1544,7 @@ def _with_unsplit_csv_rows(
     html_table = _metadata_get(_object_member(items[0], "metadata"), "text_as_html")
     if not isinstance(html_table, str) or re.search(r"</td>\s*<td", html_table):
         return partitioned
-    records = csv.reader(StringIO(decode_source_text(source_bytes)))
+    records = csv.reader(StringIO(decode_source_text(source_bytes), newline=None))
     rows = [row for row in records if any(cell.strip() for cell in row)]
     if not rows:
         return partitioned

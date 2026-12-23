@@ -416,6 +416,7 @@ ONE_COLUMN = "<table><tr><td>値</td></tr><tr><td>値</td></tr></table>"
         ("値0\n値1\n\n値2\n".encode(), "値0\n値1\n値2"),
         ('"値\n続き"\n値1\n'.encode(), "値 続き\n値1"),
         ("値 0\n値 1 a\n".encode(), "値 0\n値 1 a"),
+        ("値0\r値1\r".encode(), "値0\n値1"),
         ('項目\n"甲,乙"\n'.encode(), "項目\n甲,乙"),
         ("題\n名;値\n甲;1\n".encode(), "題\n名;値\n甲;1"),
     ],
@@ -430,10 +431,11 @@ def test_single_column_csv_has_one_line_per_record(data: bytes, expected: str) -
     assert table.metadata is None
 
 
-def test_csv_under_a_title_line_is_split_by_comma() -> None:
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", "\r"])
+def test_csv_under_a_title_line_is_split_by_comma(line_break: str) -> None:
     """表題の行から区切りを決められず 1 列になった CSV も、表の行と列を失わない（#7030）。"""
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
-    data = '題\n\n名,値\n甲,"1,<0>"\n'.encode()
+    data = '題\n\n名,値\n甲,"1,<0>"\n'.replace("\n", line_break).encode()
     rebuilt: Any = registry._with_unsplit_csv_rows(
         _upstream_table(ONE_COLUMN), data, profile, "text/csv"
     )
