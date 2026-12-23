@@ -341,6 +341,58 @@ async def test_selected_wiki_sources_alone_or_with_search(
         assert "additional" in origins.values() and wiki.await_count == 1
 
 
+@pytest.mark.parametrize("only", [True, False], ids=["only", "mix"])
+async def test_the_document_head_is_not_marked_as_searched(
+    monkeypatch: MonkeyPatch, only: bool
+) -> None:
+    """背景として足した文書の先頭の chunk を「追加で検索」と区別する（#7056）。"""
+    from dataclasses import dataclass
+
+    from app.rag.wiki_explorer import WikiHandoff
+    from app.schemas.search import RetrievedChunk
+
+    @dataclass(frozen=True)
+    class Handoff(WikiHandoff):
+        async def recheck(self, oracle: Any, filters: Any) -> None:
+            return None
+
+    def chunk(chunk_id: str, text: str, index: int) -> RetrievedChunk:
+        return RetrievedChunk(
+            chunk_id=chunk_id,
+            document_id="selected-doc",
+            file_name="synthetic-selected.md",
+            text=text,
+            score=0.0,
+            metadata={"chunk_set_id": "cs-selected", "chunk_index": index},
+        )
+
+    head = chunk("head-0", "合成の題名。", 0)
+
+    class HeadOracle(SavingOracle):
+        async def retrieval_document_first_chunk(
+            self, filters: dict[str, str], *, document_id: str, chunk_set_id: str
+        ) -> RetrievedChunk | None:
+            if document_id == "selected-doc":
+                return head
+            return await super().retrieval_document_first_chunk(
+                filters, document_id=document_id, chunk_set_id=chunk_set_id
+            )
+
+    response, _, _, _ = await _run_with_progress(
+        monkeypatch,
+        SearchRequest(query=QUESTION, search_answer_profile_id="profile-a"),
+        flow=EXPANDED_FLOW,
+        wiki_handoff=Handoff(
+            "profile-a", (), (chunk("selected-1", "合成の選んだ原文。", 1),), only=only
+        ),
+        oracle=HeadOracle(),
+    )
+
+    origins = {c.chunk_id: c.metadata.get("wiki_handoff_origin") for c in response.citations}
+    assert origins["selected-1"] == "selected" and origins["head-0"] == "document_head"
+    assert ("additional" in origins.values()) is not only
+
+
 @pytest.mark.parametrize("flow", [BASIC_FLOW, EXPANDED_FLOW])
 async def test_required_documents_are_searched_alone_and_added_to_the_evidence(
     monkeypatch: MonkeyPatch, flow: AnswerFlow

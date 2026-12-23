@@ -182,7 +182,6 @@ from rag_engine.generation.step_details import (
 )
 from rag_engine.generation.zero_evidence import zero_evidence_stage
 from rag_engine.knowledge.classification import ClassificationFilter, classification_filter_from_values
-from rag_engine.knowledge.domain_keywords import load_domain_keywords
 from rag_engine.knowledge.prompt_files import (
     ANSWER_INPUT_TEMPLATE,
     neutralize_boundary_markers,
@@ -3047,7 +3046,6 @@ def _retrieval_query_plan_payload(
         ),
     )
     payload = plan.to_payload()
-    payload["domain_keyword_expansion"] = dict(text_search_info.domain_keyword_expansion)
     payload["runtime_expansion_decisions"] = list(runtime_knowledge.expansion_decisions) if runtime_knowledge else []
     return payload
 
@@ -3083,11 +3081,6 @@ def build_question_text_search_info(
 
     variants = _limited_text_search_query_variants(question, query_variants, settings)
     try:
-        domain_keywords = (
-            settings.domain_keywords_override
-            if settings.domain_keywords_override is not None
-            else load_domain_keywords(settings.output_dir)
-        )
         query_keywords = {dedupe_query_key(query): terms for query, terms in settings.retrieval_query_keywords.items()}
         query_terms: list[tuple[str, ...]] = []
         tokenization_traces: list[dict[str, Any]] = []
@@ -3096,7 +3089,7 @@ def build_question_text_search_info(
         for variant in variants:
             tokenization = tokenize_text_search_query_with_trace(
                 variant,
-                domain_keywords=[*domain_keywords, *query_keywords.get(dedupe_query_key(variant), ())],
+                priority_terms=query_keywords.get(dedupe_query_key(variant), ()),
                 config=config,
                 max_tokens=settings.text_search_max_tokens,
                 max_query_chars=settings.text_search_max_query_chars,
@@ -3114,9 +3107,9 @@ def build_question_text_search_info(
                     "weights": list(tokenization.weights),
                     "tokenizer": tokenization.tokenizer,
                     "fallback_reason": tokenization.fallback_reason,
-                    "matched_domain_keywords": list(tokenization.matched_domain_keywords),
-                    "selected_domain_keywords": list(tokenization.selected_domain_keywords),
-                    "truncated_domain_keywords": list(tokenization.truncated_domain_keywords),
+                    "matched_priority_terms": list(tokenization.matched_priority_terms),
+                    "selected_priority_terms": list(tokenization.selected_priority_terms),
+                    "truncated_priority_terms": list(tokenization.truncated_priority_terms),
                     "candidate_count": tokenization.candidate_count,
                     "max_tokens": tokenization.max_tokens,
                     "truncated": tokenization.truncated,
@@ -3416,7 +3409,6 @@ def answer_question_result(
         "意味の近さ（ベクトル）は原質問で、語の一致（全文）は原質問に用語・同義語などの語を足した文で 1 回検索します。"
         "全文検索に使う検索語を作ります。",
     ) as step:
-        keyword_trace: dict[str, Any] = {}
         # 主検索は 1 回（#5159）。ベクトル検索は原質問だけ（語を足すと意味がずれる）、全文検索は原質問に足した語つきの文。
         (vector_query,) = _merge_retrieval_queries(normalized_question)
         retrieval_queries: tuple[str, ...] = (vector_query,)
@@ -3456,7 +3448,6 @@ def answer_question_result(
             query_source=_text_search_query_source(runtime_knowledge, expansion) if text_query != vector_query else "原質問",
             query_variants=(text_query,),
         )
-        text_search_info = replace(text_search_info, domain_keyword_expansion=keyword_trace)
         if (tokenizer_failure := sudachi_unavailable(_question_text_search_tokenizer_config(settings))) is not None:
             # 全文検索の語を文字種の区切りだけで作ったことを、回答ごとに 1 回だけ診断に残す（#3286）。
             report_degraded("text_search_tokenizer", tokenizer_failure)
@@ -3789,9 +3780,6 @@ def _expand_evidence(
 
     # 超限した検索文は原要求ごとに補い、以後の補查と同じ枠・期限・既検索文を使う。
     overflow_config = normalize_text_search_tokenizer_config(_question_text_search_tokenizer_config(settings))
-    overflow_keywords = (
-        settings.domain_keywords_override if settings.domain_keywords_override is not None else load_domain_keywords(settings.output_dir)
-    )
 
     def overflow_retrieve(query: str, top_k: int) -> AnswerContext:
         return build_adb_hybrid_answer_context(
@@ -3831,7 +3819,6 @@ def _expand_evidence(
             request_text,
             tokenize=lambda text: tokenize_text_search_query_with_trace(
                 text,
-                domain_keywords=overflow_keywords,
                 config=overflow_config,
                 max_tokens=settings.text_search_max_tokens,
                 max_query_chars=settings.text_search_max_query_chars,

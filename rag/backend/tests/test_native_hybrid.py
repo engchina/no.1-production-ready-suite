@@ -25,7 +25,7 @@ from app.clients.oracle import (
     OracleClient,
     SearchHits,
     _merge_native_filter_batches,
-    _text_search_domain_keywords,
+    _text_search_priority_terms,
     bind_text_query_keywords,
 )
 from app.config import Settings
@@ -1334,7 +1334,6 @@ def test_native_contains_request_preserves_non_text_contract(
 @pytest.mark.asyncio
 async def test_native_contains_is_built_once_for_all_filter_batches(channel: str) -> None:
     client = LongScopeOracle()
-    client._settings = client._settings.model_copy(update={"rag_domain_keywords": ["合成識別語"]})
     with patch("app.clients.oracle._oracle_text_query", return_value="{合成識別語}*2") as tokenize:
         await client._native_rows(channel, "合成識別語の質問", [1.0] * 1536, top_k=50, filters={})
     assert len(client.searches) == 6
@@ -1380,9 +1379,9 @@ def test_text_query_keywords_do_not_leak_outside_the_binding() -> None:
     aliases = ["合成別名甲"]
     query = "質問\n合成別名甲"
     with bind_text_query_keywords({query: aliases}):
-        assert _text_search_domain_keywords(None, query) == aliases
-        assert _text_search_domain_keywords(None, "別の検索文") == []
-    assert _text_search_domain_keywords(None, query) == []
+        assert _text_search_priority_terms(query) == aliases
+        assert _text_search_priority_terms("別の検索文") == []
+    assert _text_search_priority_terms(query) == []
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,7 @@ import { useState, type ReactNode } from "react";
 
 import {
   Banner,
+  CombinedBanner,
   Button,
   EmptyState,
   Fieldset,
@@ -1437,22 +1438,24 @@ function SupportGuideForm({
           {failureAt("form")}
           {check ? (
             <div className="space-y-3" data-testid="support-guide-check">
-              {check.source === "validated" && check.issues.length === 0 ? (
-                <Banner severity="success">{t("supportGuides.result.valid")}</Banner>
-              ) : null}
-              {errors.length > 0 ? (
-                <Banner severity="danger" title={t("supportGuides.result.errors", { count: errors.length })}>
-                  <SupportGuideIssueList issues={errors} testId="support-guide-errors" />
-                </Banner>
-              ) : null}
-              {warnings.length > 0 ? (
-                <Banner
-                  severity="warning"
-                  title={t("supportGuides.result.warnings", { count: warnings.length })}
-                >
-                  <SupportGuideIssueList issues={warnings} testId="support-guide-warnings" />
-                </Banner>
-              ) : null}
+              <CombinedBanner
+                items={[
+                  check.source === "validated" &&
+                    check.issues.length === 0 && { id: "valid", severity: "success", children: t("supportGuides.result.valid") },
+                  errors.length > 0 && {
+                    id: "errors",
+                    severity: "danger",
+                    title: t("supportGuides.result.errors", { count: errors.length }),
+                    children: <SupportGuideIssueList issues={errors} testId="support-guide-errors" />,
+                  },
+                  warnings.length > 0 && {
+                    id: "warnings",
+                    severity: "warning",
+                    title: t("supportGuides.result.warnings", { count: warnings.length }),
+                    children: <SupportGuideIssueList issues={warnings} testId="support-guide-warnings" />,
+                  },
+                ]}
+              />
               {check.issues.length > 0 ? (
                 <p className="text-xs text-fg-muted">
                   {t(

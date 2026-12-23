@@ -5609,3 +5609,22 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261223_7057_retire_domain_keywords
+DECLARE
+    v_count NUMBER;
+BEGIN
+    DELETE FROM rag_search_answer_profile_knowledge WHERE kind = 'domain_keywords';
+    SELECT COUNT(*) INTO v_count
+    FROM user_constraints
+    WHERE table_name = 'RAG_SEARCH_ANSWER_PROFILE_KNOWLEDGE'
+      AND constraint_name = 'RAG_SEARCH_ANSWER_PROFILE_KNOWLEDGE_KIND_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_search_answer_profile_knowledge '
+            || 'DROP CONSTRAINT rag_search_answer_profile_knowledge_kind_ck';
+    END IF;
+    EXECUTE IMMEDIATE 'ALTER TABLE rag_search_answer_profile_knowledge '
+        || 'ADD CONSTRAINT rag_search_answer_profile_knowledge_kind_ck '
+        || 'CHECK (kind IN (''approved_faq'', ''runtime_knowledge''))';
+END;
+/
