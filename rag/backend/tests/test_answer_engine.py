@@ -262,7 +262,7 @@ async def test_answer_diagnostics_keep_the_evidence_budget(
 
     monkeypatch.setattr(engine_oci, "parse_text_response", _fake_llm)
     engine = AnswerEngine(
-        Settings(rag_domain_keywords=["受注番号"]),
+        Settings(),
         oracle=FakeOracle(),  # type: ignore[arg-type]
         genai=FakeGenAi(),  # type: ignore[arg-type]
     )
@@ -297,7 +297,7 @@ async def test_execution_steps_carry_structured_details(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(engine_oci, "parse_text_response", _fake_llm)
     engine = AnswerEngine(
-        Settings(rag_domain_keywords=["受注番号"]),
+        Settings(),
         oracle=FakeOracle(),  # type: ignore[arg-type]
         genai=FakeGenAi(),  # type: ignore[arg-type]
     )
@@ -2407,7 +2407,7 @@ async def test_answer_engine_passes_the_clarification_scope(
     monkeypatch.setattr(engine_oci, "parse_text_response", _fake_llm)
     monkeypatch.setattr(answering, "answer_question_result", spy)
     engine = AnswerEngine(
-        Settings(rag_domain_keywords=["受注番号"]),
+        Settings(),
         oracle=FakeOracle(),  # type: ignore[arg-type]
         genai=FakeGenAi(),  # type: ignore[arg-type]
         scope=AnswerScope(

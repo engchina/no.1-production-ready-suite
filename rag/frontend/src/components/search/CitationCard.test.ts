@@ -149,3 +149,14 @@ it("Graph で選んだ原文と自動で取得した原文を区別し、未知�
   expect(source("retrieved")).toBe("Graph 検索");
   expect(source("unknown")).toBeUndefined();
 });
+
+it("Wiki で選んだ原文・文書の先頭・追加で検索した原文を区別し、未知の値は表示しない（issue 7056）", () => {
+  const source = (wiki_handoff_origin: string) => citationEvidenceItem({
+    document_id: "d", chunk_id: "c", text: "原文", score: 1,
+    file_name: null, category_name: null, rerank_score: null, metadata: { wiki_handoff_origin },
+  }).tags?.find((tag) => tag.id === "wiki_handoff")?.value;
+  expect(source("selected")).toBe("選んだ原文");
+  expect(source("document_head")).toBe("文書の先頭");
+  expect(source("additional")).toBe("追加で検索");
+  expect(source("unknown")).toBeUndefined();
+});

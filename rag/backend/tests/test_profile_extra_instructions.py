@@ -37,6 +37,7 @@ from app.rag.search_answer_profile_config import (
 )
 from app.rag.support_guide_query import build_guide_query
 from app.schemas.search import RetrievedChunk, SearchMode, SearchRequest
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.test_answer_engine import (
     FakeGenAi,
     RewriteLlm,
@@ -44,7 +45,6 @@ from tests.test_answer_engine import (
     _fake_llm,
     _nfkc,
 )
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 from tests.test_small_talk_skip import FakeLlm
 from tests.test_support_guide_runtime import GUIDES
 

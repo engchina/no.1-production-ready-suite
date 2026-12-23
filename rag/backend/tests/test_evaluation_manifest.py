@@ -92,8 +92,8 @@ class FakeOracle:
     async def get_search_answer_profile_knowledge(
         self, search_answer_profile_id: str, kind: str
     ) -> dict[str, object] | None:
-        del search_answer_profile_id
-        return self.knowledge if kind != "domain_keywords" else None
+        del search_answer_profile_id, kind
+        return self.knowledge
 
     async def answer_prompt_overrides(self) -> dict[str, str]:
         return dict(self.prompts)
@@ -172,7 +172,7 @@ async def test_manifest_detects_condition_differences() -> None:
     assert comparison_differences(base, await _manifest(oracle)) == ["settings.prompt_version"]
 
     # 回答の方法（#5340）は条件の差になる（CLI の diff・compare に出る）。省略時はチャット。
-    assert base["manifest_version"] == 3
+    assert base["manifest_version"] == 4
     assert base["request"]["answer_mode"] == "chat"
     search = await _manifest(oracle, _request(answer_mode="search"))
     assert search["request"]["answer_mode"] == "search"

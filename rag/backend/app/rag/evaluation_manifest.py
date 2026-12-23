@@ -38,11 +38,12 @@ from app.config import (
 from app.rag.answer_provenance import answer_prompt_version, search_answer_profile_revision
 from app.rag.diagnostics import rag_config_fingerprint
 from app.rag.evaluation import evaluation_settings
-from app.rag.search_answer_profile_knowledge import RUNTIME_KNOWLEDGE_KIND, load_domain_keywords
+from app.rag.search_answer_profile_knowledge import RUNTIME_KNOWLEDGE_KIND
 from app.schemas.evaluation import EvaluationRunRequest
 
 # 3: request.answer_mode（回答の方法。#5340）を足した。
-MANIFEST_VERSION = 3
+# 4: profiles から domain_keywords_sha256 を外した（#7057）。
+MANIFEST_VERSION = 4
 UNVERIFIED = "unverified"
 ANSWER_MODEL_FROM_PROFILE = "search_answer_profile"
 ANSWER_MODEL_FROM_GLOBAL_DEFAULT = "global_default"
@@ -218,7 +219,7 @@ def code_version() -> str:
 
 
 async def _profile(oracle: ManifestOracle, profile_id: str) -> dict[str, Any]:
-    """検索・回答プロファイルの版（設定・用語・ドメインキーワードの内容の hash）。"""
+    """検索・回答プロファイルの版（設定・用語の内容の hash）。"""
     try:
         view = await oracle.get_search_answer_profile(profile_id)
         if view is None:
@@ -226,7 +227,6 @@ async def _profile(oracle: ManifestOracle, profile_id: str) -> dict[str, Any]:
         knowledge = await oracle.get_search_answer_profile_knowledge(
             str(view.id), RUNTIME_KNOWLEDGE_KIND
         )
-        keywords = await load_domain_keywords(oracle, str(view.id))  # type: ignore[arg-type]
     except Exception as exc:  # noqa: BLE001 - 読めない条件は unverified にして評価は続ける。
         _log_unverified("profile", exc)
         return {"id": profile_id, "status": UNVERIFIED}
@@ -234,7 +234,6 @@ async def _profile(oracle: ManifestOracle, profile_id: str) -> dict[str, Any]:
         **search_answer_profile_revision(view),
         "answer_model_id": view.config.answer_model_id,
         "knowledge_sha256": _sha256(knowledge or {}),
-        "domain_keywords_sha256": _sha256(keywords or []),
         "knowledge_base_ids": sorted(view.config.normalized_knowledge_base_ids()),
     }
 

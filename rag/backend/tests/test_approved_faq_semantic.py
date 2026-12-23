@@ -5,7 +5,7 @@ from app.rag.search_answer_profile_knowledge import (
     add_approved_faq,
     suggest_approved_faq,
 )
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 
 # 意味照合の比較には低い下限で全候補を見る。
 MIN_SCORE = 0.1

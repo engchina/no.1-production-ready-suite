@@ -16,14 +16,21 @@ import { integerMetadataValue } from "@/lib/table-cell-focus";
 /** 根拠の文言（3 製品で共通。#2328）。 */
 export const EVIDENCE_LABELS = evidenceLabels();
 
+/** Wiki で選んだ原文から答えたときの根拠の出所。文書の先頭は検索の結果ではなく、文書の背景として足す（#7056）。 */
+const WIKI_HANDOFF_ORIGINS = [
+  { id: "selected", label: "wiki.search.selectedOrigin" },
+  { id: "document_head", label: "wiki.search.documentHeadOrigin" },
+  { id: "additional", label: "wiki.search.additionalOrigin" },
+] as const;
+
 /** RAG の根拠 → 共通の根拠のデータの契約（#2328）。 */
 export function citationEvidenceItem(chunk: RetrievedChunk): EvidenceListItem {
   const recipeSlot = integerMetadataValue(chunk.metadata.recipe_slot_no);
   const tags: EvidenceTag[] = [];
   const graph = chunk.metadata.graph_origin;
   if (graph === "selected" || graph === "retrieved") tags.push({ id: "graph", value: t(graph === "selected" ? "graph.selected" : "graph.retrieved"), tone: "info" });
-  const origin = chunk.metadata.wiki_handoff_origin;
-  if (origin === "selected" || origin === "additional") tags.push({ id: "wiki_handoff", value: t(origin === "selected" ? "wiki.search.selectedOrigin" : "wiki.search.additionalOrigin"), tone: "info" });
+  const origin = WIKI_HANDOFF_ORIGINS.find(({ id }) => id === chunk.metadata.wiki_handoff_origin);
+  if (origin) tags.push({ id: "wiki_handoff", value: t(origin.label), tone: "info" });
   if (recipeSlot) tags.push({ id: "recipe", value: t("documents.recipes.name", { slot: recipeSlot }), icon: Layers });
   if (chunk.category_name) tags.push({ id: "category", value: chunk.category_name, tone: "info" });
   // チャットの添付の根拠（#2517）。文書の表に無いので、原文のプレビューは開かない。

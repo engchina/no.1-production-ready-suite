@@ -27,7 +27,7 @@ dependencies = [
     "lxml>=6.1,<7",
     "rag-parser-core",
     "rag-pipeline-core",
-    # rag_poc 由来の Small-to-Big 分割・検索・根拠付き回答・FAQ/ドメインキーワード。
+    # rag_poc 由来の Small-to-Big 分割・検索・根拠付き回答・FAQ。
     # 日本語分割(Sudachi)と FAQ の Excel 取込を使う。docling/torch は入れない。
     # pdf(pypdfium2 / Pillow)は解析後の Vision(図の切り出し・表内画像の検出。#497)で使う。
     "rag-engine[japanese,excel,pdf]",

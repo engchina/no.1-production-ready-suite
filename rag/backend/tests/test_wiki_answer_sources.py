@@ -389,6 +389,7 @@ async def test_selected_only_never_reads_the_first_page(only: bool) -> None:
     state = _SearchState(chunks={first.chunk_id: first})
     [row] = await value._selected_document_backgrounds(request(), state, [span])
     assert row["first_chunk"] is not None
+    assert state.document_head_ids == set()  # 検索で見つけた先頭の chunk は背景にしない
     if only:
         assert row["first_page"] is None
         assert row["first_page_status"] == "selected_sources_only"

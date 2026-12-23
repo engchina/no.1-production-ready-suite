@@ -218,7 +218,6 @@ class RuntimeKnowledgeTests(unittest.TestCase):
                 ),
                 patch("rag_engine.generation.answering.check_adb_hybrid_search_ready"),
                 patch("rag_engine.generation.answering.build_adb_hybrid_answer_context", return_value=context) as build_context,
-                patch("rag_engine.generation.answering.load_domain_keywords", return_value=[]),
                 patch(
                     "rag_engine.generation.answering.tokenize_text_search_query_with_trace",
                     return_value=TextSearchTokenizationResult(

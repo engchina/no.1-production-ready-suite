@@ -3,8 +3,7 @@
 rag_poc の ``answer_question_result``(親子文脈 / 生成)を
 そのまま使い、``AnswerDependencies`` の I/O だけを差し替える。
 
-- 検索: backend の Oracle hybrid 検索(
-検索・回答プロファイルの KB フィルタとドメインキーワード付き)。
+- 検索: backend の Oracle hybrid 検索(検索・回答プロファイルの KB フィルタ付き)。
 
   複数の検索文は原質問主軸の重み付き RRF で融合し、同じ親の兄弟 chunk と
   親本文(``parent_text``)で親子を復元する。
@@ -291,6 +290,8 @@ class _SearchState:
     document_backgrounds: dict[tuple[str, str, tuple[tuple[str, str], ...]], dict[str, Any]] = (
         field(default_factory=dict)
     )
+    # 検索では見つけず、文書の背景としてだけ足した先頭の chunk(根拠の出所の印。#7056)。
+    document_head_ids: set[str] = field(default_factory=set)
     # 交差参照(#1280)の参照先の chunk(参照先ごと。同じ参照先を読み直さない)と、
     # 足した chunk の記録(診断に出す。chunk_id → 起点・表記・参照先)。
     reference_chunks: dict[tuple[str, ...], list[RetrievedChunk]] = field(default_factory=dict)
@@ -641,7 +642,6 @@ def build_engine_settings(
     premises = _confirmed_premise_records(settings, scope)
     return replace(
         engine_settings,
-        domain_keywords_override=tuple(settings.rag_domain_keywords),
         confirmed_premises=tuple((item["question"], item["answer"]) for item in premises),
         confirmed_premise_sources=tuple(
             (item["question"], item["answer"], item["source"]) for item in premises
@@ -943,8 +943,13 @@ class AnswerEngine:
         if self._wiki_handoff and not manual_graph:
             selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
             for citation in outcome.citations:
+                # 文書の先頭は背景として足したもので、検索の結果ではない(#7056)。
                 citation.metadata["wiki_handoff_origin"] = (
-                    "selected" if citation.chunk_id in selected_ids else "additional"
+                    "selected"
+                    if citation.chunk_id in selected_ids
+                    else "document_head"
+                    if citation.chunk_id in state.document_head_ids
+                    else "additional"
                 )
         if self._selected_chunks:
             # 必ず根拠に渡した chunk の数と、その文書の数（#6051）。
@@ -4210,6 +4215,7 @@ class AnswerEngine:
     ) -> list[Mapping[str, Any]]:
         from app.rag.document_background import selected_document_backgrounds
 
+        found = set(state.chunks)
         rows = await selected_document_backgrounds(
             self._oracle,
             state,
@@ -4217,6 +4223,9 @@ class AnswerEngine:
             spans,
             include_first_page=not self._selected_only,
         )
+        state.document_head_ids |= {
+            row["first_chunk"].chunk_id for row in rows if row["first_chunk"] is not None
+        } - found
         return [
             {
                 **row,

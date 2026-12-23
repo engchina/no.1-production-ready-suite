@@ -16,7 +16,7 @@ from app.rag.answer_engine import AS_OF_FILTER_KEY, _with_effective_as_of
 from app.rag.pipeline import EXPANDED_FLOW
 from app.rag.support_guide_query import build_guide_query
 from app.schemas.search import SearchRequest
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.test_support_guide_runtime import GUIDES
 
 pytestmark = pytest.mark.usefixtures("system_access")

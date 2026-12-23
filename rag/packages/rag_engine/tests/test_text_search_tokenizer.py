@@ -35,11 +35,11 @@ _AVAILABLE = "rag_engine.retrieval.text_search_tokenizer._sudachi_available"
 
 
 def _weighted(
-    query: str, *, domain_keywords: Sequence[str] | None = None, latin_stemmer: str = "none"
+    query: str, *, priority_terms: Sequence[str] | None = None, latin_stemmer: str = "none"
 ) -> tuple[dict[str, float], TextSearchTokenizationResult]:
     result = tokenize_text_search_query_with_trace(
         query,
-        domain_keywords=domain_keywords,
+        priority_terms=priority_terms,
         config=TextSearchTokenizerConfig(latin_stemmer=latin_stemmer),
     )
     return dict(zip(result.tokens, result.weights, strict=False)), result
@@ -138,13 +138,13 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
     def test_script_runs_become_primary_terms_and_compound_parts_are_light(self) -> None:
         weights, result = _weighted(
             "AND ORA-01555が発生。契約区分とindexesを確認してください",
-            domain_keywords=["契約区分"],
+            priority_terms=["契約区分"],
             latin_stemmer="light",
         )
 
         self.assertEqual(result.tokenizer, TEXT_SEARCH_TOKENIZER_SCRIPT_ONLY)
         self.assertEqual(result.tokens[:2], ("契約区分", "契約"))
-        self.assertEqual(weights["契約区分"], 1.0)  # ドメインキーワードは 1 語として優先し、重みは主の語と同じ（#5157）
+        self.assertEqual(weights["契約区分"], 1.0)  # 優先する語は 1 語として扱い、重みは主の語と同じ（#5157）
         self.assertEqual(weights["ora-01555"], 1.0)
         self.assertEqual(weights["ora"], 0.5)  # 型番の部分は補う語
         self.assertEqual(weights["発生"], 1.0)
@@ -183,14 +183,14 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         self.assertNotIn("確認", terms)
 
     def test_keywords_keep_priority_with_primary_weight(self) -> None:
-        # ドメインキーワード・用語集の語は上限で落ちにくい優先を保ち、重みは主の語と同じ 1 にする（#2163・#5157）。
+        # 質問に足した用語・同義語は上限で落ちにくい優先を保ち、重みは主の語と同じ 1 にする（#2163・#5157）。
         question = "表示 確認 画面 情報 倉庫マスタ登録 伝票様式設定 拠点倉庫名 合成別名"
-        result = tokenize_text_search_query_with_trace(question, domain_keywords=["拠点倉庫名", "合成別名"], max_tokens=2)
+        result = tokenize_text_search_query_with_trace(question, priority_terms=["拠点倉庫名", "合成別名"], max_tokens=2)
 
         self.assertEqual(dict(zip(result.tokens, result.weights, strict=True)), {"拠点倉庫名": 1.0, "合成別名": 1.0})
         self.assertEqual(result.oracle_text_query, "{拠点倉庫名} ACCUM {合成別名}")
         # 優先が無ければ上限で落ちる入力であることも確かめる。
-        without = tokenize_text_search_query_with_trace(question, domain_keywords=["拠点倉庫名"], max_tokens=2)
+        without = tokenize_text_search_query_with_trace(question, priority_terms=["拠点倉庫名"], max_tokens=2)
         self.assertNotIn("合成別名", without.tokens)
 
     def test_tokenization_trace_exposes_truncated_candidates(self) -> None:
@@ -210,7 +210,7 @@ class ScriptOnlyFallbackTests(unittest.TestCase):
         keywords = [f"候補語{letter}" for letter in "abcdefghijkl"]
         result = tokenize_text_search_query_with_trace(
             " ".join((*keywords, "ID-789 v2.3 2026/10/27 50以上")),
-            domain_keywords=keywords,
+            priority_terms=keywords,
             max_tokens=4,
         )
         self.assertEqual(set(result.tokens), {"id-789", "v2.3", "2026/10/27", "50"})
@@ -355,8 +355,8 @@ class RealSudachiTests(unittest.TestCase):
             self.assertIn(term, weights)
         self.assertEqual(weights["x"], 0.5)  # 1 字の語は軽くする
 
-    def test_domain_keyword_is_one_prioritized_term(self) -> None:
-        query = oracle_text_query_for_question("出荷基準年月を修正したい", domain_keywords=["出荷基準年月"])
+    def test_priority_term_is_one_prioritized_term(self) -> None:
+        query = oracle_text_query_for_question("出荷基準年月を修正したい", priority_terms=["出荷基準年月"])
 
         self.assertTrue(query.startswith("{出荷基準年月} ACCUM {出荷} ACCUM {基準}"))
         self.assertIn("{年月}*0.5", query)

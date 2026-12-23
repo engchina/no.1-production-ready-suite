@@ -30,7 +30,7 @@ RRF の順位は rerank の入力の候補を選ぶ順と、rerank が無効・�
 
 検索の実装へは、検索文（ベクトル検索の文）ごとの全文検索の文を `text_queries`（`build_adb_hybrid_answer_context` の引数。backend の `AnswerEngine._search`・`rag_engine` の `search_adb_hybrid_chunks` が受ける）で渡す。一覧の同一性と重みは検索文（原質問）で決め、全文検索に使った文は一覧の `text`（計算記録の `text_query`）に残す。
 
-全文検索の語は上限（`RAG_TEXT_SEARCH_MAX_TOKENS`。既定 24 語）と式の文字数の上限（`RAG_TEXT_SEARCH_MAX_QUERY_CHARS`。既定 3,000 字）までなので、足した用語・同義語はドメインキーワードと同じ段で優先し、長い質問の後ろの別名が上限で落ちないようにする（#2163）。重みはドメインキーワードと同じく主の語と同じ 1 にする（#5157）。登録した語は全文検索の文のときだけ `retrieval_query_keywords`（原生方式では `bind_text_query_keywords`）で全文検索の語の組み立てに渡す。
+全文検索の語は上限（`RAG_TEXT_SEARCH_MAX_TOKENS`。既定 24 語）と式の文字数の上限（`RAG_TEXT_SEARCH_MAX_QUERY_CHARS`。既定 3,000 字）までなので、足した用語・同義語を優先し、長い質問の後ろの別名が上限で落ちないようにする（#2163）。重みは主の語と同じ 1 にする（#5157）。登録した語は全文検索の文のときだけ `retrieval_query_keywords`（原生方式では `bind_text_query_keywords`）で全文検索の語の組み立てに渡す。
 
 `score(d) = native_WRRF(d) / (100 × (k + 1))`（原生方式）、`score(d) = Σ channel_weight / (k + rank(d))`（個別SQL方式・質問の embedding の失敗時は全文だけ）。
 

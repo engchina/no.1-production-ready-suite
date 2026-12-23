@@ -110,7 +110,6 @@ def test_search_decides_as_of_once_for_every_downstream_query(timezone: str, req
     with (
         patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
         patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext()),
-        patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
         patch("rag_engine.adapters.oracle.store._available_embedding_count", side_effect=_count),
         patch("rag_engine.adapters.oracle.store._vector_search", side_effect=_record),
         patch("rag_engine.adapters.oracle.store._text_search", side_effect=_record),

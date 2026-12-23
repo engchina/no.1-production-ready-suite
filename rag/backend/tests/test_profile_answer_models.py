@@ -141,7 +141,7 @@ async def test_query_resolution_applies_request_then_profile_then_defaults(
     expected: str,
 ) -> None:
     from app.schemas.search_answer_profile import SearchAnswerProfileDetail
-    from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
+    from tests.search_answer_profile_support import FakeKnowledgeOracle
 
     class Oracle(FakeKnowledgeOracle):
         async def get_search_answer_profile(

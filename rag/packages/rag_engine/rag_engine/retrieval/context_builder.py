@@ -159,7 +159,7 @@ class ContextBundle:
     """回答に使う parent records、primary/supporting evidence、検索 trace を保持します。
 
     `text` は採用した parent ごとの可読 trace（文書背景・章・親本文・child 一覧）で、空判定・
-    評価ツール（`domain_keyword_eval` / `rag_eval`）・SDK が読む。回答 prompt には渡さない。
+    評価ツール（`rag_eval`）・SDK が読む。回答 prompt には渡さない。
     prompt 本文は `evidence_spans` が `records` の親本文から自前の予算で切り出す。
     """
 

@@ -327,7 +327,7 @@ async def _answer(
     prompts: list[str] = []
     monkeypatch.setattr(engine_oci, "parse_text_response", _prompts_llm(prompts))
     engine = AnswerEngine(
-        Settings(rag_domain_keywords=["受注番号"]),
+        Settings(),
         oracle=oracle,  # type: ignore[arg-type]
         genai=FakeGenAi(),  # type: ignore[arg-type]
     )

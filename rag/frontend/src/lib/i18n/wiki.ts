@@ -81,6 +81,7 @@ export const wikiJa = {
   "wiki.search.sourceMode.only": "選んだ原文だけで回答",
   "wiki.search.sourceMode.mix": "選んだ原文に追加して探す",
   "wiki.search.selectedOrigin": "選んだ原文",
+  "wiki.search.documentHeadOrigin": "文書の先頭",
   "wiki.search.additionalOrigin": "追加で検索",
   "wiki.search.add": "質問に追加",
   "wiki.search.remove": "質問から外す",
