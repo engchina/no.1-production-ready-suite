@@ -78,16 +78,21 @@ def test_uncertain_commit_never_retries_or_validates(conn: Mock) -> None:
 
 
 @pytest.mark.parametrize(
-    ("elapsed", "tail"),
-    [(0, []), (1, ["rollback"]), (2, ["rollback"]), (3, ["rollback", "release", "commit"])],
+    ("elapsed", "calls"),
+    [
+        (0, []),
+        (1, ["sql", "rollback"]),
+        (2, ["sql", "sql", "insert", "rollback"]),
+        (3, [*_HELD, "check", "rollback", "release", "commit"]),
+    ],
 )
 def test_deadline(
-    conn: Mock, monkeypatch: pytest.MonkeyPatch, elapsed: int, tail: list[str]
+    conn: Mock, monkeypatch: pytest.MonkeyPatch, elapsed: int, calls: list[str]
 ) -> None:
     conn.check.return_value = True
     monkeypatch.setattr(quota, "monotonic", Mock(side_effect=[0] * elapsed + [10]))
     assert not _reserve(conn, 10)
-    assert _calls(conn)[len(_calls(conn)) - len(tail) :] == tail
+    assert _calls(conn) == calls
 
 
 @pytest.mark.usefixtures("oracle_db")
