@@ -522,12 +522,13 @@ function ProfileList({
           testId="profile-management-grid"
           tableClassName="w-full min-w-0 table-fixed"
           // 名前・カテゴリの 2 行セルが並ぶ一覧。横スクロールは出さず、縦だけ内部スクロールにする。
-          // 高さは md 未満 5 行・md 以上 8 行の実測（#403。以前は手書きの 20rem / 30.5rem）。
+          // 高さは md 未満 5 行、md 以上は 8 行を下限に画面の下端まで（#403・#7055）。
           className="max-w-full overflow-x-hidden"
           scrollAriaLabel={t("profiles.list.scrollLabel")}
           scrollTestId="profile-management-list"
           stickyHeader
           visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+          growToViewport
         />
       )}
       {/* 「さらに読み込む」と失敗の再試行は共通の LoadMoreFooter（#1266。page-archetypes の追加読み込みの例外）。

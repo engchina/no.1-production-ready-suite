@@ -78,6 +78,14 @@ describe("ColumnBrowser の描画", () => {
     const html = renderToStaticMarkup(<ColumnBrowser columns={columns()} ariaLabel="分類の階層" />);
     expect(html).toContain("overflow-auto");
     expect(html).toContain("min-h-[3.5rem]");
+    expect(html).toContain("md:max-h-[28rem]");
+  });
+
+  it("growToViewport は md 以上の上限を画面の余白に替え、狭い画面の 5 行は変えない（#7065）", () => {
+    const html = renderToStaticMarkup(<ColumnBrowser columns={columns()} ariaLabel="分類の階層" growToViewport />);
+    expect(html).toContain("md:max-h-[max(31.5rem,var(--column-browser-room,0px))]");
+    expect(html).toContain("max-h-[17.5rem]");
+    expect(html).not.toContain("md:max-h-[28rem]");
   });
 });
 

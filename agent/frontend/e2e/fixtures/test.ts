@@ -14,11 +14,14 @@
  * （platform/packages/ui/e2e/narrow-table-fixture.ts。#6297）。
  * 同じくテストの終わりに、集計の指標のラベルと候補の一覧の行の名前が切れていないことを確かめる
  * （platform/packages/ui/e2e/name-text-fixture.ts。#6318・#6319）。
+ * 同じくテストの終わりに、広い画面の主な一覧の表が画面の下端まで伸びることを確かめる
+ * （platform/packages/ui/e2e/main-list-height-fixture.ts。#7055）。
  */
 import { test as base } from "@playwright/test";
 
 import { withEmptyStateSurfaceCheck } from "../../../../platform/packages/ui/e2e/empty-state-surface-fixture";
 import { withFieldsetBoxCheck } from "../../../../platform/packages/ui/e2e/fieldset-box-fixture";
+import { withMainListHeightCheck } from "../../../../platform/packages/ui/e2e/main-list-height-fixture";
 import { withNarrowTableCheck } from "../../../../platform/packages/ui/e2e/narrow-table-fixture";
 import { withFileDropzoneTextCheck } from "../../../../platform/packages/ui/e2e/file-dropzone-text-fixture";
 import { withNameTextCheck } from "../../../../platform/packages/ui/e2e/name-text-fixture";
@@ -27,9 +30,11 @@ import { withImpactCoverage } from "../../../../platform/scripts/e2e-impact/fixt
 
 export * from "@playwright/test";
 export const test = withNameTextCheck(
-  withNarrowTableCheck(
-    withToolbarLabelCheck(
-      withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withImpactCoverage(base))))
+  withMainListHeightCheck(
+    withNarrowTableCheck(
+      withToolbarLabelCheck(
+        withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withImpactCoverage(base))))
+      )
     )
   )
 );

@@ -421,6 +421,7 @@ function HistoryList({
                 {listUnavailable ? null : (
                   <RunHistoryTable
                     testId="history-table"
+                    growToViewport
                     rows={rows}
                     toItem={toRunItem}
                     onOpen={onOpen}

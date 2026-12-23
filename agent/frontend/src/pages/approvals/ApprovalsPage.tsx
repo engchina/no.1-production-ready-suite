@@ -407,6 +407,7 @@ export function ApprovalsPage() {
                       className: "align-top",
                       "data-testid": `approval-row-${approval.id}`,
                     })}
+                    growToViewport
                     ariaLabel={t("approval.list")}
                     paginationTestId="approval-list-pagination"
                     empty={
