@@ -354,6 +354,7 @@ class ResolvedPlanTests(unittest.TestCase):
         self.assertEqual(knowledge.matched_rules[0].content, "RESOLVED-RULE")
 
     def test_acquisition_scope_and_notice_follow_only_the_resolved_owners(self) -> None:
+
         knowledge = replace(
             self._knowledge(),
             guide_acquisition=(
@@ -451,6 +452,7 @@ class CitableFieldKindTests(unittest.TestCase):
         self.assertEqual(form_field_kinds.resolve_conditions(observed, [condition]), [])
 
     def test_generation_material_keeps_structured_kind_when_body_has_no_kind(self) -> None:
+
         from rag_engine.generation.answering import _grounded_spans
         from tests.test_grounded_answer import context, record
 
