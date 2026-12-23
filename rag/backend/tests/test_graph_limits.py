@@ -13,6 +13,7 @@ from app.api.routes import graph_limits as route
 from app.clients import graph_limits as limits
 from app.clients.graph_job_store import BuildConflict
 from app.clients.graph_limit_schema import GRAPH_LIMIT_SCHEMA
+from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.rag.oracle_schema import oracle_schema_migration_sections
 from app.rag.system_schema import MANAGED_INDEXES, MANAGED_TABLES
@@ -155,7 +156,7 @@ def test_region_rejection_is_reported_as_422(
     async def reject(*_: object) -> None:
         raise limits.RegionNotSelectable
 
-    monkeypatch.setattr(route.OracleClient, "_run_transaction", reject)
+    monkeypatch.setattr(OracleClient, "_run_transaction", reject)
     with pytest.raises(HTTPException) as caught:
         asyncio.run(route.write_graph_policy(PolicyUpdate(revision=0, policy=config)))
     assert caught.value.status_code == 422 and "選び直してください" in caught.value.detail
