@@ -26,7 +26,7 @@ from agents.testing import ScriptedModel, assistant_message, function_call
 from checkpoint_support import CheckpointTable
 from pytest import MonkeyPatch
 
-from app.features.agent import builtin_runtime, run_claim
+from app.features.agent import builtin_runtime, run_claim, runtime
 from app.features.agent.builtin_runtime import (
     APPROVAL_REQUIRED_CODE,
     RUN_CANCELLED_CODE,
@@ -750,6 +750,37 @@ def test_superseded_execution_starts_no_new_tool() -> None:
     with run_claim.execution_fence("run_m", old), pytest.raises(RunNotActiveError):
         memory.start_builtin_tool_step("run_m", ToolCall(name=READ, trace_id="c1"))
     assert memory.get_run("run_m").steps == []
+
+
+def test_resumed_execution_is_not_superseded_by_its_unwritten_start(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """再開の書き込みが遅れ、保存先に前の区間の token が残っていても止めない（#7104）。"""
+    table = CheckpointTable()
+    waiting = _with_execution(_stored_run("run_r"), "token-old")
+    waiting.status = RunStatus.QUEUED
+    waiting.metadata["_builtin_sdk_state"] = "{}"
+    table.seed([waiting])
+    worker = _process(table)
+    # API と同じく event loop の上で再開し、裏の書き込みがまだ終わらない状態にする。
+    monkeypatch.setattr(runtime, "BACKGROUND_WRITES", True)
+    monkeypatch.setattr(worker, "_request_background_write", lambda: None)
+
+    async def resume() -> Any:
+        return worker.begin_builtin_resume("run_r")
+
+    resumed = anyio.run(resume)
+    assert resumed is not None
+    assert run_claim.execution_token(table.snapshot().runs[0].metadata) == "token-old"
+    with run_claim.execution_fence("run_r", resumed[0].metadata):
+        assert worker.builtin_run_ended("run_r") is False
+        # 書き終えた後も、別のプロセスが次の実行を始めたら止める。
+        worker.flush_writes()
+        assert worker.builtin_run_ended("run_r") is False
+        newer = _stored_run("run_r")
+        newer.metadata = {run_claim.EXECUTION_METADATA_KEY: {"token": "other", "generation": 3}}
+        table.seed([newer], version=9)
+        assert worker.builtin_run_ended("run_r") is True
 
 
 def test_turn_preserves_call_ids_and_orders_writes(monkeypatch: MonkeyPatch, calls: _Calls) -> None:

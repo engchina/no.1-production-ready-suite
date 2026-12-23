@@ -3474,19 +3474,32 @@ class AgentRuntimeRepository:
         保存先の Run の行を読み直して判定する（`_refresh_run_from_storage`）。I/O があるので
         event loop の外で呼ぶ。無い Run は False（取消とは扱わない）。
         """
-        stored_token = self._refresh_run_from_storage(run_id)
+        stored = self._refresh_run_from_storage(run_id)
         with self._lock:
             run = self._runs.get(run_id)
             if run is None:
                 return False
-            return self._run_closed_for_tools_locked(run, stored_token)
+            return self._run_closed_for_tools_locked(run, stored)
 
-    def _run_closed_for_tools_locked(self, run: RunState, stored_token: str | None = None) -> bool:
-        """終わった Run・置き換わった実行か（新しいツールを始めない。#2609・#2606）。"""
+    def _run_closed_for_tools_locked(
+        self, run: RunState, stored: Mapping[str, Any] | None = None
+    ) -> bool:
+        """終わった Run・置き換わった実行か（新しいツールを始めない。#2609・#2606）。
+
+        `stored` は保存先の Run の metadata。世代がこのプロセスの Run より古いときは、このプロセスの
+        開始・再開がまだ書かれていないだけなので、置き換わりにしない（#7104）。
+        """
         if _is_terminal(run.status):
             return True
         mine = run_claim.current_execution_token(run.id)
-        if mine is not None and stored_token is not None and stored_token != mine:
+        stored_token = run_claim.execution_token(stored) if stored is not None else None
+        if (
+            stored is not None
+            and mine is not None
+            and stored_token is not None
+            and stored_token != mine
+            and run_claim.generation_of(stored) >= run_claim.generation_of(run.metadata)
+        ):
             # 別のプロセスで次の実行が始まった（このプロセスのメモリはまだ古い）。
             logger.warning(
                 "agent_runtime_stale_execution_write_ignored",
@@ -3521,8 +3534,8 @@ class AgentRuntimeRepository:
             )
             return approval.model_copy(deep=True) if approval is not None else None
 
-    def _refresh_run_from_storage(self, run_id: str) -> str | None:
-        """別のプロセスが保存先で取り消した Run をメモリに反映し、保存先の実行の token を返す
+    def _refresh_run_from_storage(self, run_id: str) -> Mapping[str, Any] | None:
+        """別のプロセスが保存先で取り消した Run をメモリに反映し、保存先の Run の metadata を返す
         （memory / file は 1 プロセスなので何もせず None）。"""
         return None
 
@@ -5355,13 +5368,13 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             False,
         )
 
-    def _refresh_run_from_storage(self, run_id: str) -> str | None:
+    def _refresh_run_from_storage(self, run_id: str) -> Mapping[str, Any] | None:
         """別のプロセスが取り消した Run を、保存先の 1 行を読んでメモリに反映する（#2609）。
 
         API のプロセスの取消を、Run を実行している runtime-dispatcher のプロセスが次のツール・
         モデルの呼び出しの前に知る。読めないときは今のメモリで判定する（書き込みのときにも
-        取消を勝たせる。`_carry_stored_cancels_locked`）。保存先の実行の token を返す（別の
-        プロセスで次の実行が始まったかの判定。#2606）。
+        取消を勝たせる。`_carry_stored_cancels_locked`）。保存先の Run の metadata を返す（別の
+        プロセスで次の実行が始まったかを、実行の token と世代で判定する。#2606・#7104）。
         """
         with self._lock:
             run = self._runs.get(run_id)
@@ -5377,16 +5390,16 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
                 "agent_runtime_run_refresh_failed", extra={"run_id": run_id}, exc_info=True
             )
             return None
-        stored_token = _stored_execution_token(row)
+        metadata = _stored_run_metadata(row)
         stored = _stored_cancelled_run(row)
         if stored is None:
-            return stored_token
+            return metadata
         with self._lock:
             run = self._runs.get(run_id)
             if run is not None and self._adopt_stored_cancel_locked(run, stored):
                 self._persist_locked()
                 self._record_fact_locked(run)
-        return stored_token
+        return metadata
 
     def _carry_stored_cancels_locked(
         self, batch: _StagedChanges, rows: list[checkpoint_store.EntityRow]
@@ -5563,8 +5576,8 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
         )
 
 
-def _stored_execution_token(row: checkpoint_store.EntityRow | None) -> str | None:
-    """保存先の Run の行の実行の token（#2606。無い・読めなければ None）。"""
+def _stored_run_metadata(row: checkpoint_store.EntityRow | None) -> Mapping[str, Any] | None:
+    """保存先の Run の行の metadata（#2606。無い・読めなければ None）。"""
     if row is None or row.entity_json is None:
         return None
     try:
@@ -5572,7 +5585,7 @@ def _stored_execution_token(row: checkpoint_store.EntityRow | None) -> str | Non
     except ValueError:
         return None
     metadata = value.get("metadata") if isinstance(value, dict) else None
-    return run_claim.execution_token(metadata) if isinstance(metadata, dict) else None
+    return metadata if isinstance(metadata, dict) else None
 
 
 def _stored_cancelled_run(row: checkpoint_store.EntityRow | None) -> RunState | None:
