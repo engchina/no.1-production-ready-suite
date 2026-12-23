@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deletedUserLabel } from "@production-ready/system-settings";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, request } from "@/lib/api";
 import { paginationLabels } from "@/lib/pagination-labels";
@@ -165,6 +165,9 @@ function Editor({ data, name, url, reload, onPublish }: {
       if (!result.draft) onPublish();
     },
   });
+  const written = useRef<HTMLDivElement>(null);
+  // 全画面の確認から長い編集の欄へ戻ると、ボタンの直下の結果も画面の外になる。保存の成功 1 回につき 1 回だけ見える位置へ動かす。
+  useEffect(() => { if (write.isSuccess) written.current?.scrollIntoView({ block: "nearest" }); }, [write.isSuccess]);
   if (offset !== null && page.isError) return <ApiErrorState error={page.error} fallback={t("graph.editStale")} onRetry={page.error instanceof ApiError && page.error.status === 409 ? reload : () => void page.refetch()} />;
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   if (adding && access.edit) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
@@ -257,7 +260,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       {access.publish && source.draft && <Button disabled={dirty || changedReview || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
     {/* 結果は押したボタンの直下に出す。先頭に出すと、長い編集の面では画面の外になる（messaging.md §10.1。#7068）。 */}
-    {write.isSuccess && !dirty && !changedReview && <GraphWriteResult draft={!!source.draft} />}
+    {write.isSuccess && !dirty && !changedReview && <div ref={written}><GraphWriteResult draft={!!source.draft} /></div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {total > 50 && <OffsetPagination total={total} offset={offset ?? 0} count={Math.min(50, total - (offset ?? 0))}
       limit={50} ariaLabel={t("graph.editHistory")} labels={paginationLabels()}

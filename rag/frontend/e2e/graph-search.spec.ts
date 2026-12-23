@@ -411,6 +411,12 @@ for (const full of [false, true]) test(`KB の訂正は下書きと公開を分�
       { value: "企画", source_id: "s_" + "f".repeat(64), start: 1, scope: "document" },
       { value: "担当部門", source_id: "s_" + "f".repeat(64), start: 4, scope: "kb" },
     ] } }]);
+  // 保存の後に値を変えて戻しても、操作中の欄から結果の位置へ動かさない。
+  await dialog.locator("#edit-name").fill("別の名前");
+  await expect(dialog.getByText("下書きを保存しました。")).toHaveCount(0);
+  await dialog.locator("#edit-name").fill("新しい企画部");
+  await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
+  await expect(dialog.locator("#edit-name")).toBeInViewport();
   await submit("下書きを公開");
   // 公開の後は次の操作の案内なので、緑ではない枠で残す（#7068）。
   await expect(dialog.getByRole("status").filter({ hasText: /公開しました。閉じて/ })).toHaveAttribute("data-surface-tint", "info");
