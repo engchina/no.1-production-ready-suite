@@ -683,6 +683,26 @@ def test_exact_statement_keeps_partial_ranges_and_individual_ids_in_scope() -> N
         )
 
 
+def test_exact_statement_checks_access_per_selected_row_with_unchanged_conditions() -> None:
+    """選んだ行の権限の条件は、検索と同じ文のまま CASE の中で行ごとに確かめる(#4614)。
+
+    WHERE に並べると、optimizer が文書の側から範囲の chunk の行を本文ごと全部読む計画を選ぶ。
+    """
+    from app.clients.oracle import (
+        _native_exact_vector_statement,
+        _NativeScope,
+        _oracle_retrieval_where,
+    )
+
+    where, _ = _oracle_retrieval_where({"knowledge_base_id": "kb-1", "page_number_min": "2"})
+    scope = _NativeScope(allowed_ids=[], complete_scopes=[1], scope_ranges=[], vector_chunks=9)
+    for top_k in (5, 0):
+        sql, _ = _native_exact_vector_statement(where=where, scope=scope, top_k=top_k)
+        _, outer = sql.split(") nearest", 1)
+        assert sql.count(where) == 1
+        assert f"WHERE CASE WHEN {where} THEN 1 ELSE 0 END = 1" in outer
+
+
 @pytest.mark.asyncio
 async def test_hybrid_channel_ranks_exact_vectors_with_one_text_search() -> None:
     from app.rag.answer_engine import _hit_channels

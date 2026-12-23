@@ -666,6 +666,11 @@ def _native_exact_vector_statement(
     原生の検索と同じく、解決済みの範囲で読む行を決め、結果の行に同じ権限の条件(``where``)を
     掛け直す。権限の条件を許可された全行に掛けると、それだけで秒単位になることがある(#4133)。
     上位の行を距離だけで決め、本文・metadata はその行だけ読む(#2137)。
+
+    外側の権限の条件は ``CASE`` の中に置き、選んだ行を主キーから引く計画に固定する(#4614)。
+    条件を WHERE に並べると、optimizer が文書の副問い合わせを展開し、範囲の文書の chunk の行を
+    本文ごと全部読んでから選んだ行と結ぶ計画を選ぶ(約 1.9 万 chunk で距離の計算の約 4 倍の
+    logical reads。``_native_scope_is_stale`` の #5237 と同じ理由。ADB は hint を無視する)。
     """
     top_k_literal = _bounded_int_literal(top_k, name="top_k", minimum=0, maximum=2000)
     fetch_clause = f"FETCH EXACT FIRST {top_k_literal} ROWS ONLY" if top_k else ""
@@ -726,7 +731,7 @@ def _native_exact_vector_statement(
         JOIN rag_documents d ON d.document_id = c.document_id
         LEFT JOIN rag_chunk_sets cs ON cs.chunk_set_id = c.chunk_set_id
         LEFT JOIN rag_document_recipes r ON r.recipe_id = cs.recipe_id
-        WHERE {where}
+        WHERE CASE WHEN {where} THEN 1 ELSE 0 END = 1
         ORDER BY nearest.distance ASC, nearest.document_id ASC, nearest.chunk_index ASC,
             nearest.chunk_id ASC
     """
