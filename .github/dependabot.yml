@@ -101,10 +101,6 @@ updates:
       # 更新の job が毎週失敗する（#6218）。oci が上限を上げた版を出したら外す。
       - dependency-name: cryptography
         update-types: ["version-update:semver-major"]
-      # pypdf は platform の system_settings_backend と rag/backend が <7 にしている。major は path で入れる
-      # platform の package と解決できず、更新の job が失敗する（#6218）。7 系への追従は #6217（終わったら外す）。
-      - dependency-name: pypdf
-        update-types: ["version-update:semver-major"]
 
   # platform の backend の package（#1588）。3 製品の uv.lock が path で入れて依存を書き写しているので、
   # lock だけを上げる（lockfile-only。冒頭の「対象範囲」）。版の範囲を超える更新は Issue を立てて 3 製品の lock と上げる。
