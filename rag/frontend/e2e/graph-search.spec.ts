@@ -2647,3 +2647,48 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
     });
   }
 });
+
+test("経路の検索中も前の案内と「ありません」を残さず、動くスピナーは 1 つにする（#7059）", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  scenario.partial = true;
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "研修計画"]]) {
+    await page.locator("#" + id).click();
+    await page.getByRole("option", { name: new RegExp(label) }).first().click();
+  }
+  const run = page.getByRole("button", { name: "経路を検索", exact: true });
+  const searching = page.getByTestId("graph-searching");
+  const notice = page.getByRole("alert").or(page.getByRole("status")).filter({ hasText: "一部のナレッジベースの結果を取得できませんでした。" });
+  const none = page.getByText("表示できる経路がありません。");
+  const spinners = page.locator("svg.animate-spin:visible");
+  let release!: () => void;
+  let pause = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/graph/paths", async (route) => { await pause; await route.fallback(); });
+  await expect(notice).toBeVisible();
+  scenario.empty = true;
+  await run.click();
+  await expect(searching).toContainText("経路を検索しています");
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByText(/^経路がありません。/)).toHaveCount(0);
+  await expect(run).toBeFocused();
+  await expect(run).toHaveAttribute("aria-disabled", "true");
+  await expect(spinners).toHaveCount(1);
+  release();
+  await expect(none.first()).toBeVisible();
+  await expect(notice).toBeVisible();
+
+  // 経路 0 件の画面からの再検索: 押したボタンは残り、フォーカスを保つ。
+  pause = new Promise<void>((resolve) => { release = resolve; });
+  await run.click();
+  await expect(searching).toBeVisible();
+  await expect(none).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(spinners).toHaveCount(1);
+  await expect(run).toBeFocused();
+  release();
+  await expect(none.first()).toBeVisible();
+});

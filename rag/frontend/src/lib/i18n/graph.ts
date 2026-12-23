@@ -223,6 +223,7 @@ export const graphJa = {
   "graph.noResultHint": "検索条件を変えるか、公開中の Graph があるか確認してください。",
   "graph.error": "Graph を検索できませんでした。",
   "graph.searching": "Graph を検索しています",
+  "graph.paths.running": "経路を検索しています",
   "graph.partial": "一部のナレッジベースの結果を取得できませんでした。",
   "graph.truncated": "表示件数の上限に達しました。検索条件を絞ってください。",
   "graph.paths": "経路",
