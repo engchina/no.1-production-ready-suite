@@ -116,6 +116,8 @@ GRAPH_ACTIONS = (
     GRAPH_BUILD,
     GRAPH_PUBLISH,
 )
+# Wiki の構築の開始・停止と再試行（画面の権限とは別。#7048）。
+WIKI_BUILD = "rag.wiki.build"
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
 
@@ -214,7 +216,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "ナレッジベース管理",
         "ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用ができます"
         "（ナレッジベースの対象範囲の制限を受けません）。",
-        implies=(MENU_KNOWLEDGE_BASES, *GRAPH_ACTIONS),
+        implies=(MENU_KNOWLEDGE_BASES, WIKI_BUILD, *GRAPH_ACTIONS),
     ),
     *(
         _permission(
@@ -225,6 +227,12 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         )
         for code, label, description in (
             (
+                WIKI_BUILD,
+                "Wiki の構築の実行",
+                "Wiki の自動構築の有効・無効の切り替えと再試行ができます。"
+                "構築にはモデルの利用料金がかかります。",
+            ),
+            (
                 GRAPH_EDIT,
                 "Graph の編集",
                 "抽出設定と訂正を保存できます。公開権限がなければ、訂正は下書きになります。",
@@ -233,7 +241,8 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             (
                 GRAPH_BUILD,
                 "Graph の構築の実行",
-                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。",
+                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。"
+                "構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_PUBLISH,
@@ -528,9 +537,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
-    ("PUT", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
-    ("POST", f"{_KB}/wiki/retry"): _any(MENU_KNOWLEDGE_BASES),
-    ("POST", f"{_KB}/wiki/documents/{{document_id}}/retry"): _any(MENU_KNOWLEDGE_BASES),
+    ("PUT", f"{_KB}/wiki"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/retry"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/documents/{{document_id}}/retry"): _any(WIKI_BUILD),
     # KB 詳細の Wiki の図（#5502）。
     ("GET", f"{_KB}/wiki/graph"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/document-count"): _any(MENU_KNOWLEDGE_BASES),

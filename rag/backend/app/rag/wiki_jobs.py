@@ -71,13 +71,13 @@ async def current_actor(user_uuid: str | None, settings: Settings) -> AuditReque
     if not user_uuid:
         raise PermissionError("Wiki の構築を指定した利用者を確認できません。")
     from app.security.domain import as_principal
-    from app.security.permissions import MENU_KNOWLEDGE_BASES
+    from app.security.permissions import MENU_KNOWLEDGE_BASES, WIKI_BUILD
     from app.security.service import get_security_service
 
     principal = as_principal(
         await asyncio.to_thread(get_security_service().principal_for_worker, user_uuid)
     )
-    if MENU_KNOWLEDGE_BASES not in principal.permissions:
+    if not {MENU_KNOWLEDGE_BASES, WIKI_BUILD} <= set(principal.permissions):
         raise PermissionError("Wiki の構築権限が変更されました。")
     return audit_request_context_for_principal(
         {},
