@@ -552,6 +552,8 @@ def test_quality_evaluation_masks_case_questions_before_saving(
     assert saved is not None
     assert [case.question for case in saved.cases] == [f"{MASKED} の注文一覧"]
     assert oci.calls == [PII_TEXT]
+    # 伏せる前の質問を含む原本は保存せず、結果は結果だけの Excel で返す（#4221）。
+    assert evaluation._repository.get_workbook(summary.job_id) is None
 
 
 def test_quality_evaluation_rejects_blocked_case_without_saving(

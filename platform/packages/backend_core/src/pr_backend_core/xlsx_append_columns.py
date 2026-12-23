@@ -5,7 +5,7 @@ openpyxl で読み直して保存すると、図形・グラフ・式の計算�
 ほかの部品はそのまま写す。既存のセルは書き換えない。足す列は、値のある最も右の列（結合の範囲を含む）の次から。
 文字列はセルの中に持つ（`inlineStr`）ので、共有文字列の表を変えず、式としても評価されない。
 
-業務の語を持たない汎用の部品（他の製品に広げるなら platform の `pr_backend_core` へ移す）。
+業務の語を持たない、3 製品で共通の部品（#4221）。lxml と openpyxl は、使う側が依存に入れる。
 """
 
 from __future__ import annotations
@@ -20,14 +20,14 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Any, Literal
 
-from lxml import etree  # type: ignore[import-untyped]
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE  # type: ignore[import-untyped]
-from openpyxl.utils import (  # type: ignore[import-untyped]
+from lxml import etree
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.utils import (
     column_index_from_string,
     get_column_letter,
     range_boundaries,
 )
-from openpyxl.utils.cell import coordinate_from_string  # type: ignore[import-untyped]
+from openpyxl.utils.cell import coordinate_from_string
 
 EXCEL_MAX_COLUMN = 16384
 # Excel の 1 つのセルの文字数の上限。
@@ -273,7 +273,8 @@ def _last_used_column(sheet_data: Any, sheet: Any) -> int:
                 last = max(last, column)
     merges = _child(sheet, "mergeCells")
     for merge in _children(merges, "mergeCell") if merges is not None else []:
-        last = max(last, int(range_boundaries(str(merge.get("ref")))[2]))
+        # 列の指定が無い範囲（「1:3」など）は、全列にかかる。
+        last = max(last, range_boundaries(str(merge.get("ref")))[2] or EXCEL_MAX_COLUMN)
     return last
 
 
@@ -298,6 +299,16 @@ def _row_element(sheet: Any, sheet_data: Any, number: int) -> Any:
 
 def _insert_cell(row: Any, new_cell: Any, column: int) -> None:
     """列の順の位置に入れる。同じ列に値の無いセルがあれば置き換える（書式だけのセル）。"""
+    tail = row[-1] if len(row) else None
+    if (
+        tail is not None
+        and _local(tail) == "c"
+        and tail.get("r")
+        and _cell_column(tail, 0) < column
+    ):
+        # 右端に足すとき（足す列のほとんど）は、行のセルを順に見ない。
+        row.append(new_cell)
+        return
     current = 0
     last = None
     for cell in _children(row, "c"):
@@ -387,20 +398,36 @@ def _append_to_sheet(
     if start + len(columns) - 1 > EXCEL_MAX_COLUMN:
         raise XlsxAppendError("列を足す余地がありません。")
 
-    def put(number: int, offset: int, value: CellValue, style: int) -> None:
-        row = _row_element(sheet, sheet_data, number)
+    # 行はセルごとに探さない（列の数 × 行の数だけ全行を見直すことになる）。
+    existing: dict[int, Any] = {}
+    current = 0
+    for element in _children(sheet_data, "row"):
+        current = int(element.get("r") or current + 1)
+        existing.setdefault(current, element)
+
+    def put(number: int, cells: Sequence[tuple[CellValue, int]]) -> None:
+        row = existing.get(number)
+        if row is None:
+            row = existing[number] = _row_element(sheet, sheet_data, number)
         # 使う列の範囲の目安。古い値が残らないよう除く（無くても読める）。
         row.attrib.pop("spans", None)
-        reference = f"{get_column_letter(start + offset)}{number}"
-        _insert_cell(row, _new_cell(sheet, reference, value, style), start + offset)
-
-    for offset, column in enumerate(columns):
-        put(header_row, offset, column.header, style_ids["header"])
-    for number, values in rows.items():
-        for offset, (column, value) in enumerate(zip(columns, values, strict=True)):
+        for column, (value, style) in enumerate(cells, start):
             if value is None:
                 continue
-            put(number, offset, value, style_ids["percent" if column.kind == "percent" else "text"])
+            reference = f"{get_column_letter(column)}{number}"
+            _insert_cell(row, _new_cell(sheet, reference, value, style), column)
+
+    put(header_row, [(column.header, style_ids["header"]) for column in columns])
+    for number, values in rows.items():
+        if all(value is None for value in values):
+            continue
+        put(
+            number,
+            [
+                (value, style_ids["percent" if column.kind == "percent" else "text"])
+                for column, value in zip(columns, values, strict=True)
+            ],
+        )
     _set_column_widths(sheet, sheet_data, start, columns)
     _update_dimension(sheet, start + len(columns) - 1, max([header_row, *rows]))
 

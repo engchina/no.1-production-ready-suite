@@ -150,6 +150,9 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
     ),
     MigrationArtifact(28, "028_clarification_max_rounds.sql", "clarification rounds 1-6"),
     MigrationArtifact(29, "029_remove_ontology_capability.sql", "remove ontology capability"),
+    MigrationArtifact(
+        30, "030_quality_evaluation_workbooks.sql", "uploaded workbooks of quality evaluation jobs"
+    ),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。
@@ -181,6 +184,7 @@ MANAGED_TABLES: tuple[str, ...] = (
     "NL2SQL_ONTOLOGY_PROFILE_VIEW_REVISIONS",
     "NL2SQL_EVALUATION_JOBS",
     "NL2SQL_EVALUATION_RESULTS",
+    "NL2SQL_EVALUATION_WORKBOOKS",
     "NL2SQL_SYNTHETIC_LOCKS",
     "NL2SQL_SYNTHETIC_RUNS",
     "NL2SQL_ADMIN_AUDIT_LOG",

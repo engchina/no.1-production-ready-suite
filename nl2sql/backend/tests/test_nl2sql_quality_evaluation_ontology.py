@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
+from test_nl2sql_quality_evaluation import _forget_workbooks
 
 from app.features.nl2sql import ontology_published_context, ontology_router
 from app.features.nl2sql.models import (
@@ -330,7 +331,10 @@ def test_evaluation_keeps_pinned_release_when_reclaimed(
 def test_evaluation_workbook_records_measured_ontology_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-6347: 結果の Excel の概要に、測った公開版と生成の設定が残る（新旧の比較に使う）。"""
+    """D-6347: 結果の Excel に、測った公開版と生成の設定が残る（新旧の比較に使う）。
+
+    投入した Excel に列を足す形（#4221）は「評価条件」の列、結果だけの形は「概要」のシートに書く。
+    """
 
     nl2sql, _calls = _nl2sql(monkeypatch)
     _Published(monkeypatch, nl2sql, "snapshot-synthetic-1")
@@ -346,6 +350,17 @@ def test_evaluation_workbook_records_measured_ontology_release(
 
     _filename, content = evaluation.results_workbook(submitted.job_id)
 
+    sheet = load_workbook(io.BytesIO(content)).active
+    headers = [cell.value for cell in sheet[1]]
+    assert sheet.cell(2, headers.index("評価条件") + 1).value == (
+        "オントロジーの文脈: 渡す\n"
+        "オントロジーの公開版ID: snapshot-synthetic-1\n"
+        "オントロジーの公開版: 7\n"
+        "用語集: 使わない"
+    )
+
+    _forget_workbooks(evaluation)
+    _filename, content = evaluation.results_workbook(submitted.job_id)
     summary = load_workbook(io.BytesIO(content))["概要"]
     rows = {row[0]: row[1] for row in summary.iter_rows(values_only=True) if row and row[0]}
     assert rows["オントロジーの文脈"] == "渡す"
@@ -414,6 +429,7 @@ def test_legacy_evaluation_record_reads_as_without_ontology(
     job = evaluation.get_job(submitted.job_id)
     assert job.use_ontology_context is None
     assert job.ontology_release_id is None
+    _forget_workbooks(evaluation)
     _filename, content = evaluation.results_workbook(submitted.job_id)
     summary = load_workbook(io.BytesIO(content))["概要"]
     rows = {row[0]: row[1] for row in summary.iter_rows(values_only=True) if row and row[0]}

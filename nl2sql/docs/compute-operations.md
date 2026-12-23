@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL on OCI Compute — runtime and operations"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: nl2sql
 created: 2026-06-22
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 # NL2SQL on OCI Compute — runtime and operations
@@ -151,6 +151,18 @@ name. After updating an instance whose credential is still `OCI_CRED`:
    the `DBMS_CLOUD_AI` profiles reference `NL2SQL_OCI_CRED`.
 3. Only if no other application in the schema uses it, drop the old credential
    with `BEGIN DBMS_CLOUD.DROP_CREDENTIAL('OCI_CRED'); END;`.
+
+### Evaluation results appended to the uploaded workbook (#4221)
+
+Migration 030 adds the table `NL2SQL_EVALUATION_WORKBOOKS` (the workbook
+uploaded for each SQL generation evaluation job, deleted together with the job
+by its foreign key). It changes no existing table or row, and the normal update
+(`nl2sql_system_schema --initialize`) applies it; rerunning it after an
+interruption is safe. No configuration change is needed. The backend now
+depends on `lxml` directly. Jobs submitted before the update have no stored
+workbook, so their download stays the results-only file. Each job can add up to
+`NL2SQL_QUALITY_EVALUATION_MAX_FILE_BYTES` (10 MiB by default) to the schema;
+delete old evaluation jobs from the screen to release it.
 
 ### Moving to the shared `platform/.env` (#211)
 

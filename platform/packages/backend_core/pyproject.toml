@@ -30,6 +30,9 @@ dev = [
   # pr_backend_core.spreadsheet のテスト（Excel の読み方。使う側が依存に入れる。#2525）
   "openpyxl>=3.1,<4",
   "xlrd>=2.0,<3",
+  # pr_backend_core.xlsx_append_columns のテスト（使う側が依存に入れる。#4221）
+  "lxml>=6.1,<7",
+  "types-lxml==2026.2.16",
   "xlwt>=1.3,<2",  # .xls の見本をテストの中で作る
   "ruff>=0.9",
   "mypy>=1.14",

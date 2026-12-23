@@ -342,3 +342,83 @@ def test_invalid_control_characters_are_removed_only_on_export(export: _Export) 
     export.append(generation_error=original)
     assert export.details()[0]["生成エラー"] == "先頭\n末尾"
     assert export.repo.all_results(export.job.job_id)[0].generation_error == original
+
+
+def _uploaded_workbook() -> bytes:
+    """32,767 byte を超える（RAW の bind に収まらない）合成の評価ケース。"""
+    openpyxl = importlib.import_module("openpyxl")
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "cases"
+    sheet.append(["社内メモ", "質問", "期待SQL"])
+    sheet.append(["メモA", "合成の質問", "SELECT 1 FROM dual"])
+    sheet.append(["空の行の前", None, None])
+    sheet.append(["メモB", "合成の質問", "SELECT 1 FROM dual"])
+    other = book.create_sheet("別のシート")
+    for _ in range(2_000):
+        other.append([uuid4().hex])
+    output = io.BytesIO()
+    book.save(output)
+    assert len(output.getvalue()) > 32_767
+    return output.getvalue()
+
+
+def _uploaded_cases(export: _Export) -> list[Case]:
+    first = export.job.cases[0]
+    return [first, first.model_copy(update={"case_no": 2, "case_id": "合成B", "excel_row": 4})]
+
+
+def _uploaded_book(export: _Export) -> Any:
+    response = export.actor.get(export.path)
+    return importlib.import_module("openpyxl").load_workbook(io.BytesIO(response.content))
+
+
+def test_uploaded_workbook_is_returned_with_results_on_its_rows(export: _Export) -> None:
+    source = _uploaded_workbook()
+    export.repo.save_job(export.job, workbook=source)
+    # 進捗の更新は原本を変えない。
+    export.update(cases=_uploaded_cases(export), repeat_count=2, total_attempts=4)
+    export.append(2, generated_sql="SELECT 'B' FROM dual")
+    export.append(1, generated_sql="SELECT 'A' FROM dual")
+    assert export.repo.get_workbook(export.job.job_id) == source
+
+    book = _uploaded_book(export)
+
+    assert book.sheetnames == ["cases", "別のシート"]
+    assert book["別のシート"].max_row == 2_000
+    sheet = book["cases"]
+    columns = {cell.value: cell.column for cell in sheet[1]}
+    generated = columns["Select AI（1回目）: 生成SQL"]
+    assert [sheet.cell(row, generated).value for row in (2, 3, 4)] == [
+        "SELECT 'A' FROM dual",
+        None,
+        "SELECT 'B' FROM dual",
+    ]
+    assert sheet.cell(2, columns["Select AI（2回目）: 状態"]).value == "未実行"
+    assert [sheet.cell(row, 1).value for row in (2, 3, 4)] == ["メモA", "空の行の前", "メモB"]
+
+
+def test_uploaded_workbook_is_deleted_with_its_job(export: _Export) -> None:
+    export.repo.save_job(export.job, workbook=_uploaded_workbook())
+    export.append(generated_sql="SELECT 1 FROM dual")
+    assert _uploaded_book(export).sheetnames == ["cases", "別のシート"]
+    assert export.repo.delete_job(export.job.job_id)
+    assert export.repo.get_workbook(export.job.job_id) is None
+    export.reject(404)
+
+
+def test_uploaded_workbook_is_hidden_after_the_profile_is_revoked(export: _Export) -> None:
+    export.repo.save_job(export.job, workbook=_uploaded_workbook())
+    export.actor.revoke()
+    export.reject(403)
+
+
+def test_job_change_is_rolled_back_when_its_workbook_cannot_be_saved(export: _Export) -> None:
+    source = _uploaded_workbook()
+    export.repo.save_job(export.job, workbook=source)
+    changed = export.job.model_copy(update={"profile_name": "保存しない変更"})
+    # 原本は job に 1 つだけ（主キー）。2 つ目の保存の失敗で、同じ transaction の job も戻る。
+    with pytest.raises(importlib.import_module("oracledb").IntegrityError):
+        export.repo.save_job(changed, workbook=source)
+    saved = export.repo.get_job(export.job.job_id)
+    assert saved and saved.profile_name == export.job.profile_name
