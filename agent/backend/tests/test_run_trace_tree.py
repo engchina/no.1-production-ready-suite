@@ -145,7 +145,8 @@ def _rag_server(fake: FakeProductMcp, tool: str) -> Any:
                 pass
 
         contextvars.Context().run(serve)
-        return deepcopy(DEFAULT_OUTPUTS[tool])
+        output: dict[str, Any] = deepcopy(DEFAULT_OUTPUTS[tool])
+        return output
 
     return output
 
