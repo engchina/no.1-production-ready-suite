@@ -13,6 +13,7 @@ import { t } from "@/lib/i18n";
 import { directionLabel } from "./direction";
 import { GraphDeferredProof } from "./GraphDeferredProof";
 import { GraphEdgeForm, type EditType, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
+import { GraphWriteResult } from "./GraphWriteResult";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { AliasFields, aliasSummary, validAliasProofs, type Aliases } from "./AliasFields";
 import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
@@ -209,7 +210,7 @@ function Editor({ data, name, url, reload, onPublish }: {
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
     {access.edit && node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
-    {write.isSuccess && !dirty && !changedReview && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
+    {write.isSuccess && !dirty && !changedReview && <GraphWriteResult draft={!!source.draft} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
     {confirm || !access.edit ? <dl className="space-y-2 rounded-lg border border-border p-3">
       {reviewSummary && <div><dt className="text-xs text-fg-muted">{t("graph.review.title")}</dt>

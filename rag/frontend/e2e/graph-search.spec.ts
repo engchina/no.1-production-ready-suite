@@ -403,7 +403,8 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
     ] } }]);
   await dialog.getByRole("button", { name: "下書きを公開" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
-  await expect(dialog.getByText(/公開しました。閉じて/)).toBeVisible();
+  // 公開の後は次の操作の案内なので、緑ではない枠で残す（#7068）。
+  await expect(dialog.getByRole("status").filter({ hasText: /公開しました。閉じて/ })).toHaveAttribute("data-surface-tint", "info");
   await expect(dialog.getByText(/更新者 合成管理者 A/)).toBeVisible();
   await expect(dialog.getByText(/更新者 （削除済みのユーザー）/)).toBeVisible();
   expect(writes[1]).toEqual({ build_id: "build-a", item_id: "n0", expected_revision: 1 });

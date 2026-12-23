@@ -20766,7 +20766,9 @@ test("synthetic preview requires all tables and fresh consent before applying th
   await review.getByRole("button", { name: "確認したデータを適用", exact: true }).click();
   await dialog.getByRole("button", { name: "確認したデータを適用", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(review).toContainText("確認したデータを対象テーブルに適用しました");
+  // 適用済みは状態なので、緑の枠ではなく見出しのバッジで出す（#7068）。
+  await expect(review.getByText("適用済み", { exact: true })).toBeVisible();
+  await expect(review.getByRole("status")).toHaveCount(0);
   expect(applied).toEqual([{ confirmation: "ADMIN_EXECUTE", previews: { "APP.INVOICES": "digest-APP.INVOICES", "APP.CUSTOMERS": "digest-APP.CUSTOMERS" } }]);
   await expect(review.getByRole("button", { name: "確認したデータを適用", exact: true })).toHaveCount(0);
   expect(generated).toBe(0);

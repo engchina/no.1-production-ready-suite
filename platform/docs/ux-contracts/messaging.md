@@ -606,6 +606,9 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 | 対象・リソースの状態 | カード・ページの見出しの `StatusBadge`（§9 P1） | ADB の起動済み、システムテーブルの作成済み、サービスの稼働 |
 
 - 状態は常設の success の面（全幅の緑の帯など）で出さない。状態の面を手書きしない（`StatusBadge` を使う）。
+  - 設定がそろっていて利用者のすることが無いときは、何も出さない。そろっていないときだけ warning の `Banner` で原因と直す画面への導線を出す（RAG の「Graph の構築」。#7068）。
+  - 図の全画面（Fullscreen API）では `body` 直下の Toast が見えない。全画面でも使う編集の面の保存の結果は、面の中の `FormStatus` で出す。
+  - lint の `banners/success`（[banner-contract.mjs](../design-system/banner-contract.mjs)）が、`Banner` の `severity` と `CombinedBanner` の項目の `severity` に書いた `"success"`（条件式の中を含む）を止める。変数・関数で渡した値は検査できないので、レビューで確かめる。テスト・検査の結果（上の表の 1 行目）に使うときは、理由を書いて局所的に除外する。
 - テスト中は結果の位置に `ProcessingIndicator`（経過時間）を出し、スピナーは押したボタンが担う（§3.7）。
 - **案内（`Banner`）の中のボタンで始めた処理**（「DB 構造を再取得」「再試行」など）の進行は、同じ Banner の中のボタンの直下に出す（`Banner` の `progress`）。ページの先頭・末尾・別のカードに同じ進行を出さない。処理が終わって案内の原因が解消したら、案内ごと消す（再取得を求める案内を、再取得の後に残さない）。失敗は同じ場所に danger の Banner（原因・次の行動・開いた「詳細」。案内の中のボタンで始めた処理の失敗なので開く）と再試行。進行がボタンの直下に出るので、開始の info Toast は出さない（§4.2 の長時間の job の例外。完了の success Toast は出す）。例: NL2SQL の変更の後の DB 構造の同期の案内（`SchemaSyncNotice`。#2031）・DB Profile 一覧の同期の案内（`DbProfileListSyncNotice`）・取得の失敗の「再試行」（`RetryPageNotice`。押しても案内を消さず、取り直せたら消す。#2034）。
 - **同じ状態の案内は 1 か所**: backend が構造化した項目（`schema_refresh_required` など）と同じ意味の文を `warnings` にも入れると、画面が 2 か所に出す。構造化した項目を正本にし、同じ文を `warnings` に重ねない（#2031）。

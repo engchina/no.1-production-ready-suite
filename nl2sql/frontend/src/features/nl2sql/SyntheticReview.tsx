@@ -6,6 +6,7 @@ import {
   toast,
   Button,
   FormStatus,
+  StatusBadge,
   ProcessingIndicator,
   useConfirm,
   ExecutionConfirmationField,
@@ -69,10 +70,17 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
     } finally { setPending(false); }
   };
   return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" data-testid="synthetic-review">
-    <h3 className="font-semibold">{t("syntheticPreview.title")}</h3>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <h3 className="font-semibold">{t("syntheticPreview.title")}</h3>
+      {/* 適用済みは状態なので、常設の緑の枠ではなく見出しのバッジで出す（messaging.md §10.2。#7068）。 */}
+      {run.review_status === "applied" && <StatusBadge variant="success" label={t("syntheticPreview.appliedStatus")} />}
+      {run.review_status === "applied" && run.applied_at && <span className="text-xs text-fg-muted">
+        {t("syntheticPreview.appliedAt")} <time className="tabular-nums" dateTime={run.applied_at}>{formatDateTime(run.applied_at)}</time>
+      </span>}
+    </div>
     <CombinedBanner items={[
-      { id: "review", severity: run.review_status === "applied" ? "success" : "info",
-        children: `${t(run.review_status === "applied" ? "syntheticPreview.applied" : run.review_status === "discarded" ? "syntheticPreview.discarded" : "syntheticPreview.pending")}${run.applied_at ? ` ${formatDateTime(run.applied_at)}` : ""}` },
+      run.review_status !== "applied" && { id: "review", severity: "info",
+        children: t(run.review_status === "discarded" ? "syntheticPreview.discarded" : "syntheticPreview.pending") },
       run.status === "partial" && !['applied', 'discarded'].includes(run.review_status ?? '') &&
         { id: "partial", severity: "warning", children: t("syntheticPreview.partial") },
     ]} />
