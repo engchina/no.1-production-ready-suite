@@ -57,6 +57,13 @@
   --xy-attribution-background-color: var(--color-surface-raised);
 }
 
+/* 図の位置は JavaScript が動かすので、transition を持たせない（#7014）。
+   動きを減らす設定では、base.css の一括の `transition-duration` と既定の `transition-property: all` で
+   位置を変えるたびに transition が始まり、ブラウザーが文字を 1px ずれたまま残すことがある。 */
+.react-flow__viewport {
+  transition-property: none;
+}
+
 /* 帰属表示のリンクの色は React Flow の CSS に生の色で書かれ、変数が無い。
    React Flow の CSS は `@layer xyflow` の中にあり（13 から）、layer の外のここが勝つ。詳細度も 1 段上げてある。 */
 .react-flow .react-flow__attribution a {
