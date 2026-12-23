@@ -1,6 +1,7 @@
 import {
   Button,
   Banner,
+  CombinedBanner,
   EmptyState,
   PageHeader,
   PageBody,
@@ -352,50 +353,50 @@ export function OntologyBuildPage() {
                   </Button>
                 </div>
               </div>
-              {profileParam && !selectedProfileId && !profilesQuery.hasNextPage && (
-                <Banner severity="danger">{t("profiles.error.notFound")}</Banner>
-              )}
-              {workspaceRefreshErrorMessage ? (
-                <Banner
-                  severity="danger"
-                  action={
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="w-full sm:w-auto"
-                      loading={profileDetailQuery.isFetching && !workspaceButtonLoading}
-                      disabled={workspaceButtonLoading}
-                      onClick={handleWorkspaceRetry}
-                      icon={RefreshCw}
-                    >
-                      <span>{t("common.retry")}</span>
-                    </Button>
-                  }
-                >
-                  {workspaceRefreshErrorMessage}
-                </Banner>
-              ) : null}
-              {profileLoadMoreError ? (
-                <div>
-                  <Banner
-                    severity="danger"
-                    action={
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="w-full sm:w-auto"
-                      loading={profilesQuery.isFetchingNextPage}
-                      onClick={() => void profilesQuery.fetchNextPage()} icon={RefreshCw}>
-                      <span>{t("common.retry")}</span>
-                    </Button>
-                    }
-                  >
-                    {profileLoadMoreError}
-                  </Banner>
-                </div>
-              ) : null}
+              <CombinedBanner
+                items={[
+                  Boolean(profileParam) &&
+                    !selectedProfileId &&
+                    !profilesQuery.hasNextPage && { id: "missing", severity: "danger", children: t("profiles.error.notFound") },
+                  {
+                    id: "refresh",
+                    severity: "danger",
+                    children: workspaceRefreshErrorMessage,
+                    action: (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="w-full sm:w-auto"
+                        loading={profileDetailQuery.isFetching && !workspaceButtonLoading}
+                        disabled={workspaceButtonLoading}
+                        onClick={handleWorkspaceRetry}
+                        icon={RefreshCw}
+                      >
+                        <span>{t("common.retry")}</span>
+                      </Button>
+                    ),
+                  },
+                  {
+                    id: "load-more",
+                    severity: "danger",
+                    children: profileLoadMoreError,
+                    action: (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="w-full sm:w-auto"
+                        loading={profilesQuery.isFetchingNextPage}
+                        onClick={() => void profilesQuery.fetchNextPage()}
+                        icon={RefreshCw}
+                      >
+                        <span>{t("common.retry")}</span>
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
             </div>
           )}
         </DbObjectManagementPanelShell>

@@ -1,6 +1,7 @@
 import {
   ApiErrorDetailList,
   Banner,
+  CombinedBanner,
   Button,
   Card,
   CardContent,
@@ -128,19 +129,20 @@ export function EvaluationJobPanel({
           ))}
         </div>
         {active ? <p className="text-xs text-fg-muted">{t("evaluation.job.timeLimitHint")}</p> : null}
-        {job.status === "FAILED" ? (
-          <Banner severity="danger" title={t("evaluation.job.failedTitle")}>
-            <EvaluationJobFailureMessage message={job.error_message} />
-          </Banner>
-        ) : null}
-        {job.status === "CANCELLED" ? (
-          <Banner severity="info" title={t("evaluation.job.cancelledTitle")} />
-        ) : null}
-        {partialLabel ? (
-          <Banner severity="info" title={partialLabel}>
-            {t("evaluation.job.partialResultHint")}
-          </Banner>
-        ) : null}
+        <CombinedBanner
+          items={[
+            job.status === "FAILED" && {
+              id: "failed",
+              severity: "danger",
+              title: t("evaluation.job.failedTitle"),
+              children: <EvaluationJobFailureMessage message={job.error_message} />,
+            },
+            job.status === "CANCELLED" && { id: "cancelled", severity: "info", title: t("evaluation.job.cancelledTitle") },
+            partialLabel
+              ? { id: "partial", severity: "info", title: partialLabel, children: t("evaluation.job.partialResultHint") }
+              : null,
+          ]}
+        />
       </CardContent>
     </Card>
   );

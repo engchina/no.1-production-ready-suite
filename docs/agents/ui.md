@@ -80,7 +80,7 @@ updated: 2026-12-22
 
 3 製品で NL2SQL の基準にそろえ、新しい一覧は NL2SQL の同種の画面を見本にする。部品と定数は components-reference.md「読み込み中と一覧の表示密度」、一覧の型と例外は `page-archetypes.md`「一覧の型と、基準から外す例外」。
 
-- **読み込み中**: 領域の先頭に `TimedLoadingState`（または `ProcessingIndicator`）で「〜を読み込んでいます」と経過時間を 1 か所だけ出し、領域は内容の形の `Skeleton` で覆う。文字だけの「読み込み中…」・空白・画面全体のスピナーは使わない。再読み込みは前の内容を出したまま（Skeleton で覆わない）、ボタンの `loading` で示す（`messaging.md` §3.6）。取り直しの行は最初の読み込みと同じ領域の先頭に出し、300ms 待ってから出す。前の条件の内容は薄くする（components-reference「読み込み中」）。
+- **読み込み中**: 領域の先頭に `TimedLoadingState`（または `ProcessingIndicator`）で「〜を読み込んでいます」と経過時間を 1 か所だけ出し、領域は内容の形の `Skeleton` で覆う。文字だけの「読み込み中…」・空白・画面全体のスピナーは使わない。再読み込みは前の内容を出したまま（Skeleton で覆わない）、ボタンの `loading` で示す（`messaging.md` §3.6）。取り直しの行は最初の読み込みと同じ領域の先頭に出し、300ms 待ってから出す。前の案内の枠・空の状態と入れ替えて出すときは待たせない（`messaging.md` §3.4.3。#7059）。前の条件の内容は薄くする（components-reference「読み込み中」）。
   - **見た目（#4649）**: 見本は NL2SQL のテーブルの管理の詳細の DDL タブ。灰色の枠（`bg-surface-sunken`）・左に処理の名前・右に経過時間（取り消せるときだけ「キャンセル」）・下に内容と同じ形と高さの `Skeleton`。`TimedLoadingState` は常に枠を持ち（枠を外す指定は無い）、単独の `ProcessingIndicator`（操作の進行を含む）も既定で枠を持つ。すでに灰色の枠を持つ部品の中に入れるときだけ `surface="plain"`。
   - **大きさ**: 置き換える内容の領域と同じ幅（全幅）にし、ツールバーの欄・狭い列・`w-fit` の箱に入れない。チャットのツールバーの選択欄の読み込みは、`FieldSkeleton`（`fieldLabel={false}` と `size="sm"`）だけを置き、経過時間は会話の領域の先頭に 1 つ。折り返しは置かれた領域の幅（container query）で決まり、375px・狭い列で経過時間が処理の名前の下へ回る。
   - **1 つの領域に 1 つ**: 同時・順に読み込む複数の要求は 1 つの表示（読み込み中の状態を合わせる）にし、ほかは `Skeleton` だけ。フィールド単位の読み込みは `FieldSkeleton` で場所を確保し、経過時間を足さない。読み込み中に「まだありません」の空の表示を出さない。
@@ -102,6 +102,7 @@ updated: 2026-12-22
 正本は [`messaging.md` §10](../../platform/docs/ux-contracts/messaging.md#10-操作の結果状態の出し方位置幅形出す情報705)。新しい画面は最初から、既存の画面は触るときに従う。結果は起点の操作の**直下**に**全幅**で出し、テスト・接続確認は結果パネル、保存は Toast / `FormStatus`、処理の失敗は danger の `Banner`、対象の状態は見出しの `StatusBadge`。技術的な詳細は「詳細」に畳み、自動で消さない。
 
 - **同じ区画（カード・フォーム・1 つの回答）の案内の枠は 1 つ**（#5183。正本は `messaging.md` §3.4.3）。複数の事柄は共有の `CombinedBanner` の項目で同じ枠に並べ、`Banner` を積まない。色は最も重い項目（danger > warning > info）、見出しは最も重い事柄にし、見出しの `StatusBadge` の文字を繰り返さない。区画で数える（チャットは回答ごとに 1 つ）。製品で重複の除去を個別に書かない。
+- **案内の枠は、カードの縁・見出し・隣の部品から空ける**（#7059。正本は `messaging.md` §3.4.3）。余白の無い `Card` の直下に置くときは `className="m-3"`。枠を続けて並べること・`Card` の縁に接することは lint の `banners/placement` が止める。
 - **チャットの送信の前の案内（送ると失敗しうる・送れない条件）は `ChatComposer` の `notices`（入力欄の上）、操作の後の通知（停止の失敗・件数の上限）は `footer`（送信 / 停止のボタンの下）に出す**（#5412。正本は components-reference の `ChatComposer`）。案内を送信のボタンの後に置かない。
 - **欄の候補・欄の値の読み取りの失敗は、共有の `DataLoadFailureState` の `layout="field"`（製品の `components/DataLoadStates.tsx` の `DataLoadFailure`）で欄の直下に出す**（#4817。正本は `messaging.md` §3.6.1）。`fallback` には欄ごとの文（「〈欄の名前〉の候補を読み込めませんでした。」。i18n）を渡し、製品で `Banner`・警告の文・`helper` / `error` の文・手書きの枠を作らない。候補が無いままの失敗を「候補なし」「すべて」だけと見せない・欄ごと消さない。e2e は `findFieldLoadFailureViolations` で確かめる。
 

@@ -1,4 +1,4 @@
-import { Banner, Button, FormSkeleton, TimedLoadingState } from "@production-ready/ui";
+import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, RefreshCw } from "lucide-react";
 import { ApiErrorState } from "@/components/StateViews";
@@ -81,15 +81,15 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       </div>)}
     </dl>
     {stale ? <Banner severity="warning" title={t("knowledgeBases.graph.stale")} /> :
-      reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`)} /> : <>
-        {config.mode === "strict" && !config.relation_types.length && <Banner severity="warning" title={t("knowledgeBases.graph.entitiesOnly")} />}
-        {!access.publish && <Banner severity="info" title={t("knowledgeBases.graph.buildReview")} />}
-        <Banner severity="warning" title={t("knowledgeBases.graph.costWarning")} />
-        {data.relation_mapping_max_calls === 1 && <Banner severity="info" title={data.relation_mapping_max_candidates == null
+      reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`)} /> : <CombinedBanner items={[
+        config.mode === "strict" && !config.relation_types.length && { id: "entities", severity: "warning", title: t("knowledgeBases.graph.entitiesOnly") },
+        !access.publish && { id: "review", severity: "info", title: t("knowledgeBases.graph.buildReview") },
+        { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
+        data.relation_mapping_max_calls === 1 && { id: "mapping", severity: "info", title: data.relation_mapping_max_candidates == null
           ? t("knowledgeBases.graph.mappingLegacy")
-          : t("knowledgeBases.graph.mappingNotice", { count: data.relation_mapping_max_candidates })} />}
-        {start.isError && <Banner severity="danger" title={t("knowledgeBases.graph.startError")} />}
-      </>}
+          : t("knowledgeBases.graph.mappingNotice", { count: data.relation_mapping_max_candidates }) },
+        start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
+      ]} />}
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
         onClick={() => start.mutate(data)}>{t("knowledgeBases.graph.start")}</Button>

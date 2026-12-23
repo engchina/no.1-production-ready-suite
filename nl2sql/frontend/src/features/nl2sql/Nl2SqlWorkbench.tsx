@@ -2156,12 +2156,12 @@ function ExecutableNl2SqlWorkbench() {
           />
         ) : null}
 
-        {legacyJobSnapshotIgnored && !job && (
-          <Banner severity="info">{t("nl2sql.job.legacySnapshotIgnored")}</Banner>
-        )}
-        {showJobStorageWarning && (
-          <Banner severity="warning">{t("nl2sql.job.storageUnavailable")}</Banner>
-        )}
+        <CombinedBanner
+          items={[
+            legacyJobSnapshotIgnored && !job && { id: "legacy", severity: "info", children: t("nl2sql.job.legacySnapshotIgnored") },
+            showJobStorageWarning && { id: "storage", severity: "warning", children: t("nl2sql.job.storageUnavailable") },
+          ]}
+        />
         <OperationStatusStrip
           job={job}
           profileId={profileId}
