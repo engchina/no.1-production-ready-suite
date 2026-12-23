@@ -355,7 +355,7 @@ test("表示の続きを取得し、範囲が変わると前の原文を消す",
   await expect(controls).toHaveCount(0);
 });
 
-test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "@responsive" }, async ({ page }) => {
+for (const full of [false, true]) test(`KB の訂正は下書きと公開を分け、古い図を消す${full ? "（全画面）" : ""}`, { tag: "@responsive" }, async ({ page }) => {
   await setupGraphSearch(page);
   const writes: Record<string, unknown>[] = [];
   const base = { item_id: "n0", kind: "node", build_id: "build-a", revision: 0, publication: "manual",
@@ -376,6 +376,10 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   const root = page.getByTestId("kb-published-graph");
   await root.locator("summary").click();
   await root.getByRole("button", { name: "全体を表示" }).click();
+  if (full) {
+    await root.getByTestId("graph-fullscreen").click();
+    await expect(root.locator("[data-graph-screen]")).toBeVisible();
+  }
   await page.getByRole("tab", { name: "一覧", exact: true }).click();
   await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
@@ -392,9 +396,13 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await dialog.getByRole("button", { name: "下書きに保存" }).click();
   await expectNoPageOverflow(page);
   expect(writes).toHaveLength(0);
-  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
-  await dialog.getByRole("button", { name: "下書きに保存" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "下書きに保存" }).click();
+  // 全画面では共通ダイアログの代わりに面の中で確認し、終わると長い編集の欄に戻る。
+  await (full ? dialog : page.getByRole("alertdialog")).getByRole("button", { name: "キャンセル" }).click();
+  const submit = async (name: string) => {
+    await dialog.getByRole("button", { name }).click();
+    await (full ? dialog.getByRole("button", { name: "実行", exact: true }) : page.getByRole("alertdialog").getByRole("button", { name })).click();
+  };
+  await submit("下書きに保存");
   await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
   // 結果は押したボタンの直下に出し、スクロールしなくても見える（#7068）。
   await expect(dialog.getByText("下書きを保存しました。")).toBeInViewport();
@@ -403,8 +411,7 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
       { value: "企画", source_id: "s_" + "f".repeat(64), start: 1, scope: "document" },
       { value: "担当部門", source_id: "s_" + "f".repeat(64), start: 4, scope: "kb" },
     ] } }]);
-  await dialog.getByRole("button", { name: "下書きを公開" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
+  await submit("下書きを公開");
   // 公開の後は次の操作の案内なので、緑ではない枠で残す（#7068）。
   await expect(dialog.getByRole("status").filter({ hasText: /公開しました。閉じて/ })).toHaveAttribute("data-surface-tint", "info");
   await expect(dialog.getByText(/公開しました。閉じて/)).toBeInViewport();
