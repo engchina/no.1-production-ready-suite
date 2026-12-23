@@ -86,9 +86,18 @@ def first_page_global_scope_reason(filters: Mapping[str, str]) -> str:
 
 
 async def selected_document_backgrounds(
-    oracle: Any, state: Any, filters: dict[str, str], spans: Sequence[Mapping[str, Any]]
+    oracle: Any,
+    state: Any,
+    filters: dict[str, str],
+    spans: Sequence[Mapping[str, Any]],
+    *,
+    include_first_page: bool = True,
 ) -> list[dict[str, Any]]:
-    """選んだ文書・版だけを読み、同じ範囲の取得済み本文は回答内で再利用する。"""
+    """選んだ文書・版だけを読み、同じ範囲の取得済み本文は回答内で再利用する。
+
+    ``include_first_page`` を外すと先頭の chunk だけを返す（選んだ原文だけで答えるとき。
+    先頭ページには選んでいない原文も入る。D-5981・#7047）。
+    """
     requests: dict[tuple[str, str, str], Mapping[str, Any]] = {}
     for span in spans:
         scope = list(span.get("document_scope") or ())
@@ -133,7 +142,9 @@ async def selected_document_backgrounds(
                 # 同じChunkを再読しても、検索時の経路・融合得点を消さない。
                 state.chunks.setdefault(first.chunk_id, first)
                 result.update(first_chunk=first, first_chunk_status="available")
-        if not _fully_inside(document_id, {"page_start": 1, "page_end": 1}, scoped, page_scope):
+        if not include_first_page:
+            result["first_page_status"] = "selected_sources_only"
+        elif not _fully_inside(document_id, {"page_start": 1, "page_end": 1}, scoped, page_scope):
             result["first_page_status"] = "outside_page_scope"
         elif reason := first_page_global_scope_reason(scoped):
             result["first_page_status"] = reason

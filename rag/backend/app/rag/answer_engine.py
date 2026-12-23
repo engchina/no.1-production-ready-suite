@@ -4211,7 +4211,11 @@ class AnswerEngine:
         from app.rag.document_background import selected_document_backgrounds
 
         rows = await selected_document_backgrounds(
-            self._oracle, state, _effective_search_filters(request, state), spans
+            self._oracle,
+            state,
+            _effective_search_filters(request, state),
+            spans,
+            include_first_page=not self._selected_only,
         )
         return [
             {

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from rag_engine.resources.deadline import Deadline
@@ -359,3 +361,37 @@ async def test_selected_only_keeps_the_first_chunk_of_the_document(
     monkeypatch.setattr(background, "selected_document_backgrounds", rows)
     found = await _selected(only=True)._selected_document_backgrounds(request(), _SearchState(), [])
     assert found[0]["first_chunk"] is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("only", [True, False], ids=["only", "mix"])
+async def test_selected_only_never_reads_the_first_page(only: bool) -> None:
+    """選んだ原文だけで答えるときは、先頭ページの全文を渡さない（決定 D-5981。#7047）。
+
+    先頭ページにある別の章が材料に入り、選んでいない原文で答えていた。
+    """
+    first = RetrievedChunk(
+        chunk_id="first",
+        document_id="doc",
+        file_name="合成.md",
+        text="合成の先頭。",
+        score=0.0,
+        metadata={"chunk_set_id": "cs", "page_start": 1, "page_end": 1},
+    )
+    page = {"status": "available", "text": "選んでいない章の本文。", "truncated": False}
+    oracle = SimpleNamespace(
+        retrieval_document_first_chunk=AsyncMock(return_value=first),
+        chunk_set_first_page_contexts=AsyncMock(return_value={"cs": page}),
+    )
+    value = _selected(only=only)
+    value._oracle = cast(Any, oracle)
+    span = {"document_scope": ["doc", "", "run", "native", "cs", "doc"]}
+    state = _SearchState(chunks={first.chunk_id: first})
+    [row] = await value._selected_document_backgrounds(request(), state, [span])
+    assert row["first_chunk"] is not None
+    if only:
+        assert row["first_page"] is None
+        assert row["first_page_status"] == "selected_sources_only"
+        oracle.chunk_set_first_page_contexts.assert_not_awaited()
+    else:
+        assert row["first_page"] == page
