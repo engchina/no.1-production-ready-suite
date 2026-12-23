@@ -2176,6 +2176,8 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.mouse.move(0, 0);
       await area.locator(".react-flow__viewport").evaluate(waitForGraphViewport);
+      // 動きを減らす設定で土台に transition が付くと、文字の描画が回によって 1px ずれる（#7014）。
+      await expect(area.locator(".react-flow__viewport")).toHaveCSS("transition-property", "none");
       await expect(page).toHaveScreenshot(`er-${theme}.png`, visualOptions);
     });
   }
