@@ -28,8 +28,8 @@ from app.rag.approved_faq_answer import APPROVED_FAQ_ANSWER_STAGE
 from app.rag.pipeline import ChatTurn, PreparedHistoryRewrite, RagPipeline
 from app.rag.search_answer_profile_knowledge import add_approved_faq, save_approved_faq_settings
 from app.schemas.search import SearchRequest
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.test_answer_engine import SavingOracle
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 
 PROFILE = "bv-1"
 QUESTION = "合成の機器 A の電源を入れる手順は？"

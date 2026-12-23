@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-23
 ---
 
 # デザインシステムのトークン（README §2・§3・§5・§6）
@@ -271,7 +271,7 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 --z-palette: 1200    コマンドパレット
 ```
 
-**SelectField の一覧と操作メニュー（`FloatingActionMenu`。PageHeader の「その他の操作」も含む、#363）は body へ Portal で描きます（#352。SelectField はモーダルの中ならそのモーダルの中）。** z-index を持つ層（モーダル・固定ヘッダー）の中で開いたときは、その層より 1 段上に出します（`--z-dialog` の中なら 1001）。層の外では `--z-dropdown` のままです。
+**SelectField の一覧と操作メニュー（`FloatingActionMenu`。PageHeader の「その他の操作」も含む、#363）は body へ Portal で描きます（#352。モーダルの中ならそのモーダルの中。操作メニューも #7066 から同じ）。** z-index を持つ層（モーダル・固定ヘッダー）の中で開いたときは、その層より 1 段上に出します（`--z-dialog` の中なら 1001）。層の外では `--z-dropdown` のままです。
 
 **開いたメニュー・SelectField の一覧は通知（Toast）の上に置きます（#431）。** md 未満では通知が画面の上端に全幅で積まれるため、通知が 2 つ重なると PageHeader の「その他の操作」のメニュー項目を覆い、押せなくなっていました。いま操作しているメニューを通知が塞がないよう `--z-dropdown`（850）を `--z-toast`（800）より上・`--z-scrim`（900）より下にします（Material Design の elevation でも menu 8dp は snackbar 6dp より上）。
 

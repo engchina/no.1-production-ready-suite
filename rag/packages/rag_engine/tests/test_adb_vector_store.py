@@ -92,7 +92,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
             patch("rag_engine.adapters.oracle.store._vector_search", side_effect=lambda *a, **k: next(rankings)),
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[]),
@@ -119,7 +118,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-1", 0.1)]) as vector,
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[("uid-1", 0.2)]) as text,
@@ -168,7 +166,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-1", 0.1)]),
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[("uid-1", 0.2)]) as text,
@@ -214,7 +211,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-1", 0.1)]),
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[("uid-1", 0.2)]) as text,
@@ -238,7 +234,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1) as count,
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-1", 0.1)]),
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[]),
@@ -270,14 +265,14 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertNotIn("\x00", query)
         self.assertLessEqual(len(query), DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS)
 
-    def test_oracle_text_query_prioritizes_matched_domain_keywords(self) -> None:
+    def test_oracle_text_query_prioritizes_matched_priority_terms(self) -> None:
         query = oracle_text_query(
             "登録 出庫伝票 契約区分",
-            domain_keywords=["契約区分"],
+            priority_terms=["契約区分"],
             tokenizer_config=TextSearchTokenizerConfig(),
         )
 
-        # ドメインキーワードは先頭に置き、重みは主の語と同じ 1（#5157）。
+        # 優先する語は先頭に置き、重みは主の語と同じ 1（#5157）。
         self.assertEqual(query, "{契約区分} ACCUM {契約} ACCUM {区分} ACCUM {登録} ACCUM {出庫伝票} ACCUM {出庫} ACCUM {伝票}")
 
     def test_combine_hybrid_scores_uses_rrf_and_text_vector_tiebreakers(self) -> None:
@@ -343,7 +338,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value=object()),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", return_value=_ConnectionContext(connection)),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=["question"]) as load_keywords,
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=2),
             patch(
                 "rag_engine.adapters.oracle.store._vector_search",
@@ -371,9 +365,8 @@ class AdbVectorStoreTests(unittest.TestCase):
 
         self.assertEqual(embedded_queries, ["original question", "expanded synonym"])
         self.assertEqual(vector_search.call_count, 2)
-        load_keywords.assert_called_once_with(settings.output_dir)
         self.assertEqual(text_search.call_count, 2)
-        self.assertEqual(text_search.call_args_list[0].args[2], "{question} ACCUM {クエスチョン} ACCUM {オリジナル} ACCUM {original}")
+        self.assertEqual(text_search.call_args_list[0].args[2], "{オリジナル} ACCUM {original} ACCUM {クエスチョン} ACCUM {question}")
         self.assertEqual([chunk.chunk_id for chunk in result.child_chunks], ["chunk-original", "chunk-expanded"])
         self.assertIn("keyword:oracle_text:q2", result.child_chunks[1].metadata["adb_hybrid"]["retrieval_channels"])
 
@@ -397,7 +390,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value=object()),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", return_value=_ConnectionContext(connection)),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=["question"]) as load_keywords,
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=2),
             patch(
                 "rag_engine.adapters.oracle.store._vector_search",
@@ -425,11 +417,10 @@ class AdbVectorStoreTests(unittest.TestCase):
 
         self.assertEqual(embedded_queries, ["original question", "expanded synonym"])
         self.assertEqual(vector_search.call_count, 2)
-        load_keywords.assert_called_once_with(settings.output_dir)
         self.assertEqual(text_search.call_count, 2)
-        self.assertEqual(text_search.call_args_list[0].args[2], "{question} ACCUM {クエスチョン} ACCUM {オリジナル} ACCUM {original}")
-        # 足した語はドメインキーワードと同じ段で優先する。重みは主の語と同じ 1（#5157）。
-        self.assertIn("{synonym}", text_search.call_args_list[1].args[2])
+        self.assertEqual(text_search.call_args_list[0].args[2], "{オリジナル} ACCUM {original} ACCUM {クエスチョン} ACCUM {question}")
+        # 足した語は優先する。重みは主の語と同じ 1（#5157）。
+        self.assertTrue(text_search.call_args_list[1].args[2].startswith("{synonym} ACCUM "))
         self.assertNotIn("{synonym}*", text_search.call_args_list[1].args[2])
         self.assertEqual([chunk.chunk_id for chunk in result.child_chunks], ["chunk-original", "chunk-expanded"])
         channels = result.child_chunks[1].metadata["adb_hybrid"]["retrieval_channels"]
@@ -455,7 +446,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value=object()),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", return_value=_ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=2),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-original", 0.1)]) as vector_search,
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[("uid-expanded", 8.0)]) as text_search,
@@ -508,7 +498,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value=object()),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", return_value=_ConnectionContext(connection)),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=2),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-original", 0.1)]),
             patch(
@@ -551,7 +540,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value=object()),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", return_value=_ConnectionContext(connection)),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=2),
             patch(
                 "rag_engine.adapters.oracle.store._vector_search",
@@ -680,7 +668,6 @@ class AdbVectorStoreTests(unittest.TestCase):
         with (
             patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb"),
             patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-            patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
             patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
             patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-1", 0.10), ("uid-2", 0.11)]) as vector,
             patch("rag_engine.adapters.oracle.store._text_search", return_value=[]),
@@ -2107,7 +2094,6 @@ def test_profile_channel_can_be_switched_off_for_ablation() -> None:
     with (
         patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="adb-profile"),
         patch("rag_engine.adapters.oracle.store.connect_adb_thin", side_effect=lambda *_: _ConnectionContext(object())),
-        patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
         patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
         patch("rag_engine.adapters.oracle.store._vector_search", return_value=[("uid-1", 0.1)]),
         patch("rag_engine.adapters.oracle.store._text_search", return_value=[]),
@@ -2183,7 +2169,6 @@ def test_weighted_rrf_keeps_failed_vector_distinct_from_empty_and_uses_text_budg
     with (
         patch("rag_engine.adapters.oracle.store.load_adb_settings", return_value="rrf-failure"),
         patch("rag_engine.adapters.oracle.store.connect_adb_thin", return_value=_ConnectionContext(object())),
-        patch("rag_engine.adapters.oracle.store.load_domain_keywords", return_value=[]),
         patch("rag_engine.adapters.oracle.store._available_embedding_count", return_value=1),
         patch(
             "rag_engine.adapters.oracle.store._load_chunk_run_chunks",

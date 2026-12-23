@@ -10,6 +10,7 @@ import {
   ApiErrorBanner,
   Button,
   Banner,
+  CombinedBanner,
   Disclosure,
   toast,
   StatusBadge,
@@ -1341,6 +1342,22 @@ export function OntologyBuildSection({
       </Disclosure>
     ) : null;
 
+  const retryBuildButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      className="w-full sm:w-auto"
+      loading={busy === "retry"}
+      disabled={busy !== "" && busy !== "retry"}
+      onClick={() => void retryBuild()}
+      data-testid={schemaScopeFailure ? "ontology-build-schema-recovered-retry" : "ontology-build-retry"}
+      icon={RefreshCw}
+    >
+      <span>{t("profiles.ontologyBuild.retryAction")}</span>
+    </Button>
+  );
+
   return (
     <section
       className="grid min-w-0 gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]"
@@ -1516,97 +1533,53 @@ export function OntologyBuildSection({
             buildWarnings.length > 0 ||
             (job.sources?.length ?? 0) > 0 ? (
               <div className="mx-4 mb-4 grid gap-2">
-                {schemaScopeFailure ? (
-                  visibleRetryError ? (
-                    <ApiErrorBanner
-                      error={visibleRetryError}
-                      fallback={t("profiles.ontologyBuild.error.retry")}
-                      testId="ontology-build-retry-error"
-                      action={<Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="w-full sm:w-auto"
-                        loading={busy === "retry"}
-                        disabled={busy !== "" && busy !== "retry"}
-                        onClick={() => void retryBuild()}
-                        data-testid="ontology-build-schema-recovered-retry" icon={RefreshCw}>
-                        <span>{t("profiles.ontologyBuild.retryAction")}</span>
-                      </Button>}
-                    />
-                  ) : schemaSync.requiredResolved ? (
-                    <div data-testid="ontology-build-schema-recovered">
-                      <Banner
-                        severity="info"
-                        title={t("profiles.ontologyBuild.schemaRecoveredTitle")}
-                        action={<Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="w-full sm:w-auto"
-                        loading={busy === "retry"}
-                        disabled={busy !== "" && busy !== "retry"}
-                        onClick={() => void retryBuild()}
-                        data-testid="ontology-build-schema-recovered-retry" icon={RefreshCw}>
-                        <span>{t("profiles.ontologyBuild.retryAction")}</span>
-                      </Button>}
-                      >
-                        <div className="min-w-0 space-y-2">
-                          <p>{t("profiles.ontologyBuild.schemaRecoveredHint")}</p>
-                          {buildWarningsDisclosure(false)}
-                        </div>
-                      </Banner>
-                    </div>
-                  ) : (
-                    <SchemaSyncNotice
-                      sync={schemaSync}
-                      testId="ontology-build-schema-recovery"
-                      actionTestId="ontology-build-schema-refresh"
-                      processingTestId="ontology-build-schema-recovery-processing"
-                    >
-                      {buildWarningsDisclosure(true)}
-                    </SchemaSyncNotice>
-                  )
+                {visibleRetryError && (schemaScopeFailure || unscopedBuildError) ? (
+                  <ApiErrorBanner
+                    error={visibleRetryError}
+                    fallback={t("profiles.ontologyBuild.error.retry")}
+                    testId="ontology-build-retry-error"
+                    action={retryBuildButton}
+                  />
+                ) : schemaScopeFailure && !schemaSync.requiredResolved ? (
+                  <SchemaSyncNotice
+                    sync={schemaSync}
+                    testId="ontology-build-schema-recovery"
+                    actionTestId="ontology-build-schema-refresh"
+                    processingTestId="ontology-build-schema-recovery-processing"
+                  >
+                    {buildWarningsDisclosure(true)}
+                  </SchemaSyncNotice>
                 ) : null}
-                {unscopedBuildError ? (
-                  visibleRetryError ? (
-                    <ApiErrorBanner
-                      error={visibleRetryError}
-                      fallback={t("profiles.ontologyBuild.error.retry")}
-                      testId="ontology-build-retry-error"
-                      action={<Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="w-full sm:w-auto"
-                        loading={busy === "retry"}
-                        disabled={busy !== "" && busy !== "retry"}
-                        onClick={() => void retryBuild()}
-                        data-testid="ontology-build-retry" icon={RefreshCw}>
-                        <span>{t("profiles.ontologyBuild.retryAction")}</span>
-                      </Button>}
-                    />
-                  ) : (
-                    <Banner severity="danger" action={<Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="w-full sm:w-auto"
-                        loading={busy === "retry"}
-                        disabled={busy !== "" && busy !== "retry"}
-                        onClick={() => void retryBuild()}
-                        data-testid="ontology-build-retry" icon={RefreshCw}>
-                        <span>{t("profiles.ontologyBuild.retryAction")}</span>
-                      </Button>}>
-                      {unscopedBuildError}
-                    </Banner>
-                  )
-                ) : null}
-                {markdownDraftStale ? (
-                  <Banner severity="warning">
-                    {t("profiles.ontologyBuild.markdownStaleWarning")}
-                  </Banner>
-                ) : null}
+                <CombinedBanner
+                  items={[
+                    !visibleRetryError &&
+                      schemaScopeFailure &&
+                      schemaSync.requiredResolved && {
+                        id: "schema-recovered",
+                        testId: "ontology-build-schema-recovered",
+                        severity: "info",
+                        title: t("profiles.ontologyBuild.schemaRecoveredTitle"),
+                        action: retryBuildButton,
+                        children: (
+                          <div className="min-w-0 space-y-2">
+                            <p>{t("profiles.ontologyBuild.schemaRecoveredHint")}</p>
+                            {buildWarningsDisclosure(false)}
+                          </div>
+                        ),
+                      },
+                    !visibleRetryError && {
+                      id: "failed",
+                      severity: "danger",
+                      children: unscopedBuildError,
+                      action: retryBuildButton,
+                    },
+                    markdownDraftStale && {
+                      id: "stale",
+                      severity: "warning",
+                      children: t("profiles.ontologyBuild.markdownStaleWarning"),
+                    },
+                  ]}
+                />
                 {/* DB の構造を読み取れない失敗では、警告は案内の中に出す（同じ趣旨を 2 か所に出さない。#2034）。 */}
                 {!schemaScopeFailure ? buildWarningsDisclosure(job.status === "failed") : null}
                 {(job.sources?.length ?? 0) > 0 ? (

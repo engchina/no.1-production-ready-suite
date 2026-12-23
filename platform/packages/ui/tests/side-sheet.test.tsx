@@ -3,6 +3,7 @@ import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FormActionBar } from "../src/components/ui/form-action-bar";
 import { SideSheet } from "../src/components/ui/side-sheet";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -305,5 +306,65 @@ describe("SideSheet（#664）", () => {
     click($('[data-testid="cancel"]'));
     expect(sheet().hasAttribute("inert")).toBe(true);
     expect(document.activeElement).toBe(opener());
+  });
+});
+
+describe("SideSheet の中の操作メニュー（#7066）", () => {
+  function MenuHarness() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" data-testid="opener" onClick={() => setOpen(true)}>
+          編集
+        </button>
+        <SideSheet open={open} onClose={() => setOpen(false)} title="編集" closeLabel="会話の履歴を閉じる" data-testid="sheet">
+          <FormActionBar
+            ariaLabel="編集の操作"
+            primaryActions={[{ id: "save", label: "保存", onClick: () => setOpen(false) }]}
+            dangerActions={[{ id: "delete", label: "削除", disabled: true }]}
+          />
+        </SideSheet>
+      </>
+    );
+  }
+  const more = () => $<HTMLButtonElement>('[data-testid="form-actions-more"]');
+  const menu = () => document.querySelector('[role="menu"]');
+
+  it("メニューはシート（aria-modal）の中に描き、末尾のボタンの Tab は項目があっても先頭へ回る", () => {
+    act(() => root.render(<MenuHarness />));
+    click(opener());
+    act(() => more().focus());
+    click(more());
+    expect(sheet().contains(menu())).toBe(true);
+    key(more(), { key: "Tab" });
+    expect(document.activeElement).toBe(closeButton());
+    // フォーカスが外へ移ったので閉じる。
+    expect(menu()).toBeNull();
+  });
+
+  it("メニューが消えてパネルがフォーカスを受け止めても、Escape の後はボタンへ戻る", async () => {
+    act(() => root.render(<MenuHarness />));
+    click(opener());
+    act(() => more().focus());
+    click(more());
+    key(menu()!, { key: "Escape" });
+    act(() => sheet().focus());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(more());
+    expect(sheet().getAttribute("data-state")).toBe("open");
+  });
+
+  it("メニューを開いたままシートが閉じたら、メニューも閉じて次に開いたときに残らない", () => {
+    act(() => root.render(<MenuHarness />));
+    act(() => opener().focus());
+    click(opener());
+    act(() => more().focus());
+    click(more());
+    expect(menu()).not.toBeNull();
+    click($('[data-form-action-id="save"]'));
+    expect(document.activeElement).toBe(opener());
+    expect(menu()).toBeNull();
+    click(opener());
+    expect(menu()).toBeNull();
   });
 });

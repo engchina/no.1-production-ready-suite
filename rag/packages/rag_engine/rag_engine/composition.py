@@ -96,7 +96,7 @@ def create_oracle_application(
     from rag_engine.resources.runtime import ResourcePaths, Runtime
 
     workspace = Path(workspace).resolve()
-    settings = settings or get_settings(environ={}, dotenv_path=None, domain_keywords_override=())
+    settings = settings or get_settings(environ={}, dotenv_path=None)
 
     @overload
     def path(value: Path) -> Path: ...

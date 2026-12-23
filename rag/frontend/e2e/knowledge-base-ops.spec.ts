@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "./fixtures/test";
 
-import { expectBelowOrigin, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // #302: 検索・回答プロファイルの参照 KB の警告（アーカイブ済み・見つからない）と、KB の名前・説明の編集。
 
@@ -269,6 +269,25 @@ test("Wiki の自動構築を保存し、進捗と文書ごとの失敗の理由
   await testInfo.attach("wiki-disabled", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 });
 
+test("Wiki の構築の権限が無い利用者は、状態を見られるが切り替えと再試行はできない（#7048）", { tag: "@responsive" }, async ({ page }) => {
+  await mockAuthUser(page, { permissions: ["menu.knowledge_bases"], allowed_knowledge_base_ids: ["kb-1"] });
+  await mockKnowledgeBases(page, defaultKnowledgeBases());
+  await mockDocuments(page);
+  const documents = [{ document_id: "doc-a", file_name: "synthetic-a.pdf", status: "FAILED", failure_code: "timeout", updated_at: "2026-01-01T00:00:00Z" }];
+  await page.route("**/api/knowledge-bases/kb-1/wiki**", (route) => route.fulfill(envelope(wikiBody(true, documents, route.request().url(), true))));
+  await page.goto("/knowledge-bases/kb-1");
+  const panel = page.getByTestId("knowledge-base-wiki");
+  const toggle = panel.getByRole("switch", { name: "Wiki を自動構築する" });
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAccessibleDescription(/利用料金がかかります。.*「Wiki の構築の実行」の権限が必要です。/);
+  // 止まっていることは伝え、使えない再試行とその案内は出さない。
+  await expect(panel).toContainText("構築が止まっています");
+  await expect(panel.getByTestId("knowledge-base-wiki-retry")).toHaveCount(0);
+  await expect(panel.getByTestId("knowledge-base-wiki-progress")).toContainText("失敗 1 件");
+  await expectNoPageOverflow(page);
+});
+
 test("Wiki の構築状態の読込の失敗を再試行でき、アーカイブ済みでは構築の指定を変えられない", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockKnowledgeBases(page, defaultKnowledgeBases());
   await mockDocuments(page);
@@ -492,10 +511,6 @@ async function mockSearchAnswerProfiles(
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const id = pathname.split("/")[3];
-    if (pathname.endsWith("/domain-keywords")) {
-      await route.fulfill(envelope({ search_answer_profile_id: id, keywords: [] }));
-      return;
-    }
     if (pathname.endsWith("/approved-faq")) {
       await route.fulfill(envelope({ search_answer_profile_id: id, records: [] }));
       return;

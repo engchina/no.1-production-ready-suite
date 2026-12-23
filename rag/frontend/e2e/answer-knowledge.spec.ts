@@ -9,7 +9,7 @@ import {
   selectSearchAnswerProfile,
 } from "./_helpers";
 
-// rag_poc からの移植: プロファイルの知識(登録済み Q&A / 用語・同義語 / ドメインキーワード)、
+// rag_poc からの移植: プロファイルの知識(登録済み Q&A / 用語・同義語)、
 // 検索前の類似問提示、回答の根拠パネル。
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -70,9 +70,6 @@ async function mockSearchAnswerProfileApi(
   await page.route("**/api/search-answer-profiles**", async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.endsWith("/domain-keywords")) {
-      return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", keywords: ["受注番号"] }) });
-    }
     if (path.endsWith("/approved-faq/suggest")) {
       return route.fulfill({ json: envelope({ suggestions }) });
     }
@@ -156,48 +153,57 @@ for (const viewport of [
     await expect(panel).toBeVisible();
     // 登録済み Q&A を既定とし、主な利用段階に沿って並べる。
     const tabs = page.getByRole("tablist", { name: "プロファイルの知識" }).getByRole("tab");
-    await expect(tabs).toHaveText([
-      "登録済み Q&A",
-      "用語・同義語",
-      "業務ガイド",
-      "ドメインキーワード",
-    ]);
+    await expect(tabs).toHaveText(["登録済み Q&A", "用語・同義語", "業務ガイド"]);
     await expect(page.getByRole("tab", { name: "登録済み Q&A" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
     await expect(page.getByRole("rowheader", { name: faqSuggestion.question })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Excel 取込" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Excel 取込", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Q&A を追加", exact: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" })).toBeVisible();
     await page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("registered-qa.png") });
-
-    await page.getByRole("tab", { name: "ドメインキーワード" }).click();
-    await expect(page.getByLabel("登録キーワード（1 行に 1 語）")).toHaveValue("受注番号");
-    await expect(page.getByRole("heading", { name: "Excel 取込" })).toBeVisible();
-    await expect(page.getByLabel("取込む Excel ファイル")).toBeVisible();
-    await expect(page.getByRole("button", { name: "取込", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "候補を生成" })).toHaveCount(0);
 
     await page.getByRole("tab", { name: "用語・同義語" }).click();
     await expect(page.getByRole("rowheader", { name: "受注" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "照合テスト" })).toBeVisible();
     // 種類の選択欄は無く、タブの種類だけを扱う（#682）。
-    await expect(page.getByRole("heading", { name: "用語・同義語を追加" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "用語・同義語を追加", exact: true })).toBeVisible();
     await expect(page.locator("#runtime-knowledge-kind")).toHaveCount(0);
-    // 用語・同義語は行のクリック（キーボードは名前のボタン）でフォームへ読み込み、選んだ行を aria-current で示す（#147）。
+    // 追加・編集のフォームは一覧の下に常に出さない（#7066）。
+    await expect(page.locator("#runtime-knowledge-name")).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath("runtime-terms.png") });
+    // 用語・同義語は行のクリック（キーボードは名前のボタン）で編集のシートを開き、選んだ行を aria-current で示す（#147・#7066）。
     const termRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "受注" }) });
     await termRow.getByText("オーダー").click();
     await expect(termRow).toHaveAttribute("aria-current", "true");
-    await expect(page.getByRole("heading", { name: "編集中: 受注" })).toBeVisible();
+    const sheet = page.getByRole("dialog", { name: "編集中: 受注" });
+    await expect(sheet).toBeVisible();
     await expect(page.getByLabel("同義語（1 行に 1 つ）")).toHaveValue("オーダー");
-    await expect(page.getByRole("button", { name: "受注 を編集" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("runtime-edit-sheet.png") });
     // 削除は確認ダイアログを通す（キャンセルでは送らない）。
-    await page.getByRole("button", { name: "削除", exact: true }).click();
+    await sheet.getByRole("button", { name: "その他の操作" }).click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
     const deleteDialog = page.getByRole("alertdialog", { name: "この用語・同義語を削除しますか？" });
     await expect(deleteDialog).toBeVisible();
     await deleteDialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(deleteDialog).toHaveCount(0);
+    // 未保存の変更があるときだけ、閉じる前に確認する。閉じると行の選択の印も消える（#7066）。
+    await page.getByLabel("同義語（1 行に 1 つ）").fill("オーダー\n注文書");
+    await page.keyboard.press("Escape");
+    const discard = page.getByRole("alertdialog", { name: "変更を破棄しますか" });
+    await discard.getByRole("button", { name: "破棄して閉じる" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(termRow).not.toHaveAttribute("aria-current", "true");
+    // キーボードでは名前のボタンから開き、変更が無ければ確認なしで閉じて、同じボタンへ戻る。破棄した変更は残らない。
+    const name = page.getByRole("button", { name: "受注 を編集" });
+    await name.press("Enter");
+    await expect(page.locator("#runtime-knowledge-name")).toBeFocused();
+    await expect(page.getByLabel("同義語（1 行に 1 つ）")).toHaveValue("オーダー");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(name).toBeFocused();
     await expectNoPageOverflow(page);
   });
 }
@@ -362,19 +368,21 @@ test("FAQ の追加と用語・同義語の保存は、未入力を欄の下に�
 
   await page.goto("/search-answer-profiles?id=bv-1");
   await page.getByRole("tab", { name: "登録済み Q&A" }).click();
+  await page.getByTestId("approved-faq-add-open").click();
   const add = page.getByRole("button", { name: "追加", exact: true });
   await expect(add).toBeEnabled();
   await add.click();
   await expect(page.locator("#approved-faq-question")).toHaveAccessibleDescription(/質問を入力してください。/);
   await expect(page.locator("#approved-faq-answer")).toHaveAccessibleDescription(/回答を入力してください。/);
   await expect(page.locator("#approved-faq-question")).toBeFocused();
+  await page.getByRole("dialog", { name: "Q&A を追加" }).getByRole("button", { name: "キャンセル" }).click();
 
   await page.getByRole("tab", { name: "用語・同義語" }).click();
-  await expect(page.getByRole("heading", { name: "用語・同義語を追加" })).toBeVisible();
+  await page.getByRole("button", { name: "用語・同義語を追加", exact: true }).click();
   await expect(page.locator('label[for="runtime-knowledge-name"]')).toContainText("必須");
-  // ヘッダーの「保存」（検索・回答プロファイルの設定。#618）と区別し、用語・同義語のタブの中の保存を押す。
+  // ヘッダーの「保存」（検索・回答プロファイルの設定。#618）と区別し、用語・同義語のシートの中の保存を押す。
   await page
-    .getByRole("tabpanel", { name: "用語・同義語" })
+    .getByRole("dialog", { name: "用語・同義語を追加" })
     .getByRole("button", { name: "保存", exact: true })
     .click();
   await expect(page.locator("#runtime-knowledge-name")).toHaveAccessibleDescription(/用語を入力してください。/);
@@ -384,6 +392,65 @@ test("FAQ の追加と用語・同義語の保存は、未入力を欄の下に�
   await expect(page.locator("#runtime-knowledge-title")).toHaveCount(0);
   expect(writes).toHaveLength(0);
   await expectNoPageOverflow(page);
+});
+
+test("用語の名前の変更・削除に成功すると、シートを閉じ、行の元のボタンが無くてもフォーカスを一覧の操作へ戻す（#7066）", async ({ page }) => {
+  await mockCommon(page);
+  await mockSearchAnswerProfileApi(page);
+  const edits: Record<string, unknown>[] = [];
+  let finish = () => {};
+  let held = Promise.resolve();
+  const hold = () => { held = new Promise<void>((resolve) => { finish = resolve; }); };
+  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/edit", async (route) => {
+    await held;
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    edits.push(body);
+    const terms = body.delete ? [] : [{ term: body.name, aliases: ["オーダー"], description: "注文", status: "approved" }];
+    return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", terms }) });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
+  const add = page.getByRole("button", { name: "用語・同義語を追加", exact: true });
+  const sheet = page.getByTestId("runtime-knowledge-sheet");
+
+  await page.getByRole("button", { name: "受注 を編集" }).press("Enter");
+  await page.locator("#runtime-knowledge-name").fill("発注");
+  hold();
+  await sheet.getByRole("button", { name: "保存", exact: true }).click();
+  // 実行中は閉じない（確認も出さない）。
+  await page.keyboard.press("Escape");
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  finish();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("用語・同義語を保存しました。")).toBeVisible();
+  await expect(add).toBeFocused();
+
+  await page.getByRole("button", { name: "発注 を編集" }).press("Enter");
+  await sheet.getByRole("button", { name: "その他の操作" }).click();
+  // メニューはシート（aria-modal）の中に描く。外に描くと支援技術から届かない。
+  await expect(sheet.getByRole("menuitem", { name: "削除" })).toBeVisible();
+  // Escape はメニューだけを閉じ、フォーカスをボタンへ戻す（シートは開いたまま）。
+  const more = sheet.getByRole("button", { name: "その他の操作" });
+  await expect(sheet.getByRole("menuitem", { name: "削除" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await expect(sheet).toBeVisible();
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  hold();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+  await expect(page.getByTestId("runtime-knowledge-delete-processing")).toContainText("用語・同義語を削除しています");
+  finish();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("登録はまだありません")).toBeVisible();
+  await expect(add).toBeFocused();
+  expect(edits.map((edit) => [edit.selected, edit.name, edit.delete])).toEqual([
+    ["受注", "発注", false],
+    ["発注", "発注", true],
+  ]);
 });
 
 test("検索・回答プロファイルごとに類似問の提示をオン / オフできる（既定はオン。#684）", async ({ page }) => {
@@ -411,80 +478,6 @@ test("検索・回答プロファイルごとに類似問の提示をオン / �
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   expect(saved).toEqual([{ enabled: false }]);
   await expectNoPageOverflow(page);
-});
-
-test("キーワードの Excel 取込はプレビュー・未保存保護・追加・全置換を共通の構成で扱う", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockCommon(page);
-  await mockSearchAnswerProfileApi(page);
-  let keywords = ["既存語"];
-  let imports = 0;
-  await page.route("**/api/search-answer-profiles/bv-1/domain-keywords**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/preview")) {
-      return route.fulfill({ json: envelope({ total: 2, rows: [{ row: 2, keyword: "追加語" }, { row: 3, keyword: "条件語" }] }) });
-    }
-    if (path.endsWith("/import")) {
-      imports++;
-      keywords = route.request().postData()?.includes("REPLACE") ? ["追加語", "条件語"] : ["既存語", "追加語", "条件語"];
-      return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", keywords, inserted_count: 2 }) });
-    }
-    if (route.request().method() === "PUT") keywords = route.request().postDataJSON().keywords;
-    return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", keywords }) });
-  });
-  await page.goto("/search-answer-profiles?id=bv-1");
-  await page.getByRole("tab", { name: "ドメインキーワード" }).click();
-  const editor = page.getByLabel("登録キーワード（1 行に 1 語）");
-  await expect(editor).toHaveValue("既存語");
-  const file = page.getByLabel("取込む Excel ファイル");
-  await file.setInputFiles({ name: "keywords.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("synthetic mocked workbook") });
-  await expect(page.getByText("有効なキーワード 2 件（先頭 10 件を表示）")).toBeVisible();
-  const button = page.getByRole("button", { name: "取込", exact: true });
-  await editor.fill("未保存語");
-  await expect(button).toBeDisabled();
-  await expect(page.getByText("未保存の変更を保存してから取り込んでください。")).toBeVisible();
-  await editor.fill("既存語");
-  await button.click();
-  await expect(editor).toHaveValue("既存語\n追加語\n条件語");
-  expect(imports).toBe(1);
-  await page.getByLabel("取込モード").click();
-  await page.getByRole("option", { name: "全置換（Excel の語のみ）" }).click();
-  await button.click();
-  const dialog = page.getByRole("alertdialog", { name: "登録キーワードを全置換しますか？" });
-  await dialog.getByRole("button", { name: "キャンセル" }).click();
-  expect(imports).toBe(1);
-  await button.click();
-  await dialog.getByRole("button", { name: "取込", exact: true }).click();
-  await expect(editor).toHaveValue("追加語\n条件語");
-  expect(imports).toBe(2);
-  await expectNoPageOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath("keyword-excel.png"), fullPage: true });
-});
-
-test("キーワード Excel の遅い旧プレビューとファイル検証エラーから取込を実行しない", async ({ page }) => {
-  await mockCommon(page);
-  await mockSearchAnswerProfileApi(page);
-  let releaseFirst: () => void = () => {};
-  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
-  let previews = 0;
-  await page.route("**/domain-keywords/import/preview", async (route) => {
-    previews++;
-    if (previews === 1) {
-      await firstGate;
-      return route.fulfill({ json: envelope({ total: 1, rows: [{ row: 2, keyword: "旧語" }] }) });
-    }
-    return route.fulfill({ status: 422, json: { data: null, error_messages: ["KEYWORD 列を指定してください。"], warning_messages: [] } });
-  });
-  await page.goto("/search-answer-profiles?id=bv-1");
-  await page.getByRole("tab", { name: "ドメインキーワード" }).click();
-  const file = page.getByLabel("取込む Excel ファイル");
-  const upload = { name: "keywords.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("synthetic") };
-  await file.setInputFiles(upload);
-  await expect(page.locator("[data-processing-label]").filter({ hasText: "Excel のキーワードを確認しています" })).toBeVisible();
-  await file.setInputFiles({ ...upload, name: "second.xlsx" });
-  await expect(page.getByText("KEYWORD 列を指定してください。")).toBeVisible();
-  releaseFirst();
-  await expect(page.getByRole("button", { name: "取込", exact: true })).toBeDisabled();
-  await expect(page.getByText("旧語", { exact: true })).toHaveCount(0);
 });
 
 test("検索の回答は同頁の説明と全確定根拠の対応を保つ", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -522,12 +515,13 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "用語・同義語" });
   await panel.getByRole("button", { name: "受注 を編集" }).click();
-  await expect(panel.getByRole("heading", { name: "編集中: 受注" })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "編集中: 受注" });
+  await expect(sheet).toBeVisible();
 
   // 保存: 保存のボタンの行の直下に 1 か所だけ。隣の「照合テスト」の区画・Toast には出さない。
-  const save = panel.getByRole("button", { name: "保存", exact: true });
+  const save = sheet.getByRole("button", { name: "保存", exact: true });
   await save.click();
-  const saveError = panel.getByTestId("runtime-knowledge-save-error");
+  const saveError = sheet.getByTestId("runtime-knowledge-save-error");
   await expect(saveError.getByRole("alert")).toContainText("用語・同義語を保存できませんでした。");
   await expect(saveError).toContainText("合成の拒否の理由。");
   await expect(saveError.locator("details")).toContainText("409");
@@ -538,11 +532,18 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await expect(previewSection.getByRole("alert")).toHaveCount(0);
 
   // 削除: 同じ場所に、削除の文で出す（保存の文にしない）。
-  await panel.getByRole("button", { name: "削除", exact: true }).click();
+  await sheet.getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
   await expect(saveError.getByRole("alert")).toContainText("用語・同義語を削除できませんでした。");
   await expect(page.getByText("用語・同義語を保存できませんでした。")).toHaveCount(0);
   await expectBelowOrigin(saveError, save);
+  // 閉じて開き直すと、前の失敗は残らない。
+  await sheet.getByRole("button", { name: "キャンセル" }).click();
+  await panel.getByRole("button", { name: "受注 を編集" }).click();
+  await expect(saveError).toHaveCount(0);
+  await sheet.getByRole("button", { name: "キャンセル" }).click();
+  await expect(sheet).toBeHidden();
 
   // 照合: 「照合する」の直下に出す。
   await page.locator("#runtime-knowledge-question").fill("合成の質問");
@@ -572,7 +573,8 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await page.goto("/search-answer-profiles?id=bv-1");
   await page.getByRole("tab", { name: "登録済み Q&A" }).click();
 
-  // 追加: 入力を残したまま、「追加」の直下に出す（Toast だけにしない）。
+  // 追加: シートを閉じず、入力を残したまま、「追加」の直下に出す（Toast だけにしない）。
+  await page.getByTestId("approved-faq-add-open").click();
   await page.locator("#approved-faq-question").fill("合成の質問 B");
   await page.locator("#approved-faq-answer").fill("合成の回答 B");
   const add = page.getByRole("button", { name: "追加", exact: true });
@@ -583,8 +585,11 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expectBelowOrigin(addError, add);
   await expect(page.getByText("合成の追加の失敗の理由。")).toHaveCount(1);
   await expect(page.locator("#approved-faq-question")).toHaveValue("合成の質問 B");
+  await page.getByRole("dialog", { name: "Q&A を追加" }).getByRole("button", { name: "キャンセル" }).click();
+  await page.getByRole("alertdialog", { name: "変更を破棄しますか" }).getByRole("button", { name: "破棄して閉じる" }).click();
 
-  // 取り込み: 「取込」の直下に出す。
+  // 取り込み: シートを閉じず、「取込」の直下に出す。
+  await page.getByTestId("approved-faq-import-open").click();
   await page.locator("#approved-faq-import-file").setInputFiles({
     name: "faq.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -598,6 +603,9 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expect(importError).toContainText("合成の取り込みの失敗の理由。");
   await expectBelowOrigin(importError, importButton);
   await expect(page.getByText("合成の取り込みの失敗の理由。")).toHaveCount(1);
+  // ファイルを選んだ後は、閉じる前に確認する（#7066）。
+  await page.getByRole("dialog", { name: "Excel 取込" }).getByRole("button", { name: "キャンセル" }).click();
+  await page.getByRole("alertdialog", { name: "変更を破棄しますか" }).getByRole("button", { name: "破棄して閉じる" }).click();
 
   // 削除: 行メニューの起点の一覧の直下に、削除の文で出す（保存の文にしない）。
   await page.getByTestId("approved-faq-row-actions-faq-1").click();
@@ -608,28 +616,5 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expect(deleteError.locator("details")).toContainText("500");
   await expectBelowOrigin(deleteError, page.getByTestId("approved-faq-scroll-region"));
   await expect(page.getByText("Q&A を保存できませんでした。")).toHaveCount(0);
-  await expectNoPageOverflow(page);
-});
-
-test("ドメインキーワードの保存の失敗は、保存のボタンの直下に残す（#6212）", { tag: "@responsive" }, async ({ page }) => {
-  await mockCommon(page);
-  await mockSearchAnswerProfileApi(page);
-  await page.route("**/api/search-answer-profiles/bv-1/domain-keywords", (route) =>
-    route.request().method() === "PUT" ? route.fulfill(failed(500, ["合成の保存の失敗の理由。"])) : route.fallback(),
-  );
-  await page.goto("/search-answer-profiles?id=bv-1");
-  await page.getByRole("tab", { name: "ドメインキーワード" }).click();
-  const editor = page.getByLabel("登録キーワード（1 行に 1 語）");
-  await editor.fill("合成語 A\n合成語 B");
-  const panel = page.getByRole("tabpanel", { name: "ドメインキーワード" });
-  const save = panel.getByRole("button", { name: "保存", exact: true });
-  await save.click();
-  const saveError = page.getByTestId("domain-keywords-save-error");
-  await expect(saveError.getByRole("alert")).toContainText("ドメインキーワードを保存できませんでした。");
-  await expect(saveError).toContainText("合成の保存の失敗の理由。");
-  await expectBelowOrigin(saveError, save);
-  // Toast に同じ失敗を重ねない。入力は残す。
-  await expect(page.getByText("合成の保存の失敗の理由。")).toHaveCount(1);
-  await expect(editor).toHaveValue("合成語 A\n合成語 B");
   await expectNoPageOverflow(page);
 });

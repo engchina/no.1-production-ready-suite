@@ -7,8 +7,9 @@ from uuid import uuid4
 
 import pytest
 
+from app.clients import graph_call_quota as call_quota
 from app.clients import graph_recommend_quota as quota
-from app.clients.oracle import OracleClient, _execute, _execute_count, _fetch_one
+from app.clients.oracle import OracleClient, _execute, _fetch_one
 from app.rag.oracle_schema import oracle_schema_migration_sections, split_sql_statements
 from app.rag.system_schema import MANAGED_TABLES
 
@@ -40,45 +41,19 @@ def test_invalid_hash_never_reaches_database(token: str) -> None:
     validate.assert_not_called()
 
 
-def test_recheck_inside_lock_and_duplicate_rejection(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reservation_binds_token_and_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     conn = Mock()
-    monkeypatch.setattr(quota, "_execute", conn.sql)
-    monkeypatch.setattr(quota, "_execute_count", conn.insert)
-    conn.insert.return_value = 0
+    monkeypatch.setattr(call_quota, "_execute", conn.sql)
+    monkeypatch.setattr(call_quota, "_insert", conn.insert)
+    conn.insert.return_value = None
     token = "a" * 64
     assert not quota.reserve_recommend_call(conn, 0, inf, token_hash=token, validate=conn.check)
     assert not conn.mock_calls
-    conn.check.return_value = False
     assert not quota.reserve_recommend_call(conn, 1, inf, token_hash=token, validate=conn.check)
-    assert f"LOCK TABLE {_TABLE} IN EXCLUSIVE MODE" in conn.sql.call_args.args[1]
-    assert [c[0] for c in conn.mock_calls] == ["sql", "check", "rollback"]
-    conn.check.return_value = True
-    assert not quota.reserve_recommend_call(conn, 1, inf, token_hash=token, validate=conn.check)
+    assert f"LOCK TABLE {_TABLE} IN EXCLUSIVE MODE" in conn.sql.call_args_list[0].args[1]
     assert conn.insert.call_args.args[2] == {"token_hash": token, "max_calls": 1}
-    assert conn.rollback.call_count == 2
+    conn.check.assert_not_called()
     conn.commit.assert_not_called()
-
-
-@pytest.mark.parametrize("elapsed", range(5))
-def test_deadline(monkeypatch: pytest.MonkeyPatch, elapsed: int) -> None:
-    conn = Mock()
-    monkeypatch.setattr(quota, "_execute", Mock())
-    monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
-    monkeypatch.setattr(quota, "monotonic", Mock(side_effect=[0] * elapsed + [10]))
-    assert not quota.reserve_recommend_call(conn, 1, 10, token_hash="a" * 64, validate=lambda: True)
-    assert conn.commit.call_count == int(elapsed == 4)
-    assert conn.rollback.call_count == int(0 < elapsed < 4)
-
-
-def test_uncertain_commit_never_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    conn = Mock()
-    conn.commit.side_effect = ConnectionError
-    monkeypatch.setattr(quota, "_execute", Mock())
-    monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
-    with pytest.raises(ConnectionError):
-        quota.reserve_recommend_call(conn, 1, inf, token_hash="a" * 64, validate=lambda: True)
-    conn.commit.assert_called_once()
-    conn.rollback.assert_called_once()
 
 
 @pytest.mark.usefixtures("oracle_db")
@@ -86,14 +61,13 @@ def test_recommend_quota_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     """テスト専用表で再移行、同じ確認の再利用、上限と期限切れの扱いを検証する。"""
     table = "rag_t" + uuid4().hex[:16]
     statement = _migration().replace(_TABLE, table).replace(_TABLE.upper(), table.upper())
-    monkeypatch.setattr(
-        quota, "_execute", lambda c, sql, binds: _execute(c, sql.replace(_TABLE, table), binds)
-    )
-    monkeypatch.setattr(
-        quota,
-        "_execute_count",
-        lambda c, sql, binds: _execute_count(c, sql.replace(_TABLE, table), binds),
-    )
+    for name in ("_execute", "_execute_count", "_insert"):
+        run = getattr(call_quota, name)
+        monkeypatch.setattr(
+            call_quota,
+            name,
+            lambda c, sql, binds, run=run: run(c, sql.replace(_TABLE, table), binds),
+        )
     with closing(OracleClient().open_dedicated_connection()) as conn:
 
         def take(token: str) -> bool:

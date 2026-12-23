@@ -256,7 +256,7 @@ for (const viewport of [
     await expect(middle).toBeDisabled();
     await expect(page.getByText("先に大分類を選びます。")).toBeVisible();
     await large.click();
-    await expect(page.getByRole("option")).toHaveText(["指定なし", "10_業務A", "20_業務B"]);
+    await expect(page.getByRole("option")).toHaveText(["指定なし", "10_業務A", "20_業務A"]);
     await page.getByRole("option", { name: "10_業務A" }).click();
     // 中分類は選んだ大分類の下の分類だけ。
     await middle.click();
@@ -282,9 +282,13 @@ for (const viewport of [
     await expect(large).toContainText("10_業務A");
     // 大分類を変えたら、下の段は「指定なし」に戻る（必須ではない）。
     await large.click();
-    await page.getByRole("option", { name: "20_業務B" }).click();
+    await page.getByRole("option", { name: "20_業務A" }).click();
     await expect(middle).toContainText("指定なし");
     await expect(small).toBeDisabled();
+    // 先頭の番号だけが違う大分類は別の分類なので、その下の中分類を出す（D-7071）。
+    await middle.click();
+    await expect(page.getByRole("option")).toHaveText(["指定なし", "種別Y"]);
+    await page.keyboard.press("Escape");
     await expectNoHorizontalOverflow(page);
     await classification.scrollIntoViewIfNeeded();
     await page.screenshot({
@@ -787,7 +791,7 @@ for (const viewport of [
     await page.keyboard.press("Enter");
     await expect(categoryFailure).toHaveCount(0);
     await page.getByRole("button", { name: /^大分類 / }).click();
-    await expect(page.getByRole("option")).toHaveText(["指定なし", "10_業務A", "20_業務B"]);
+    await expect(page.getByRole("option")).toHaveText(["指定なし", "10_業務A", "20_業務A"]);
   });
 }
 
@@ -841,7 +845,14 @@ const CATEGORY_TREE = [
       },
     ],
   },
-  { id: "l2", name: "20_業務B", level: 1, parent_id: null, document_count: 0, children: [] },
+  {
+    id: "l2",
+    name: "20_業務A",
+    level: 1,
+    parent_id: null,
+    document_count: 0,
+    children: [{ id: "m2", name: "種別Y", level: 2, parent_id: "l2", document_count: 0, children: [] }],
+  },
 ];
 
 async function mockDocumentDetail(

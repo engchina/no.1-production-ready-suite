@@ -26,6 +26,7 @@ import {
   Tags,
   ThumbsUp,
   Upload,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -195,6 +196,12 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.settingsEntityIndex",
         icon: Tags,
         permission: MENU_PERMISSIONS.settingsEntityIndex,
+      },
+      {
+        href: APP_ROUTES.settingsGraphBuild,
+        labelKey: "nav.settingsGraphBuild",
+        icon: Workflow,
+        permission: MENU_PERMISSIONS.settingsGraphBuild,
       },
       {
         href: APP_ROUTES.settingsRetrieval,

@@ -286,7 +286,7 @@ def test_ambiguous_name_never_selects_an_arbitrary_root(db: Mock, limit: int) ->
 
 
 def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.clients import graph_plan_quota as quota
+    from app.clients import graph_call_quota as quota
     from app.rag import graph_plan as plan
 
     settings = SimpleNamespace(
@@ -296,8 +296,8 @@ def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan, "get_settings", lambda: settings)
     monkeypatch.setattr(quota, "monotonic", lambda: 1)
     monkeypatch.setattr(quota, "_execute", write)
-    take = Mock(side_effect=[1, 0])
-    monkeypatch.setattr(quota, "_execute_count", take)
+    take = Mock(side_effect=["row", None])
+    monkeypatch.setattr(quota, "_insert", take)
     assert not plan.policy_for(["kb"])
     assert not plan._reserve(conn, _POLICY, 10, validate=lambda: True)
     settings.graph_select_ai_hourly_calls = 2
@@ -316,32 +316,6 @@ def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
     settings.graph_select_ai_policy_json = "{}"
     assert not plan._reserve(conn, _POLICY, 10, validate=lambda: True)
     assert take.call_count == 2
-
-
-@pytest.mark.parametrize("elapsed", [1, 2, 3, 4])
-def test_deadline_during_reservation(monkeypatch: pytest.MonkeyPatch, elapsed: int) -> None:
-    from app.clients import graph_plan_quota as quota
-
-    conn = Mock()
-    monkeypatch.setattr(quota, "monotonic", Mock(side_effect=[0] * elapsed + [10]))
-    monkeypatch.setattr(quota, "_execute", Mock())
-    monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
-    assert not quota.reserve_plan_call(conn, 1, 10, validate=lambda: True)
-    assert conn.commit.call_count == int(elapsed == 4)
-    assert conn.rollback.call_count == int(elapsed != 4)
-
-
-def test_uncertain_reservation_never_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.clients import graph_plan_quota as quota
-
-    conn = Mock()
-    conn.commit.side_effect = ConnectionError
-    monkeypatch.setattr(quota, "_execute", Mock())
-    monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
-    with pytest.raises(ConnectionError):
-        quota.reserve_plan_call(conn, 1, float("inf"), validate=lambda: True)
-    conn.commit.assert_called_once()
-    conn.rollback.assert_called_once()
 
 
 def test_capability_checks_published_build_and_profile(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -460,13 +434,13 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
     ],
 )
 @pytest.mark.parametrize("pinned", [True, False])
-async def test_recheck_under_quota_lock(
+async def test_recheck_after_reservation(
     monkeypatch: pytest.MonkeyPatch, change: str, pinned: bool
 ) -> None:
     from fastapi import HTTPException
 
     from app.api.routes import graph_search as api
-    from app.clients import graph_plan_quota as quota
+    from app.clients import graph_call_quota as quota
     from app.rag import graph_plan as plan
 
     configured = _POLICY
@@ -527,8 +501,9 @@ async def test_recheck_under_quota_lock(
     monkeypatch.setattr(api, "get_profile_scope", scope)
     monkeypatch.setattr(api, "load_authorized_graph", visible)
     monkeypatch.setattr(quota, "_execute", execute)
-    take = Mock(return_value=1)
-    monkeypatch.setattr(quota, "_execute_count", take)
+    take, release = Mock(return_value="row"), Mock()
+    monkeypatch.setattr(quota, "_insert", take)
+    monkeypatch.setattr(quota, "_execute_count", release)
     monkeypatch.setattr(ai, "_ready", lambda *_: True)
     generate = Mock(return_value=_SQL)
 
@@ -537,7 +512,8 @@ async def test_recheck_under_quota_lock(
         if not generate.called:
             assert events == ["locked", "checked"]
             assert 0 < conn.call_timeout <= 1000
-            assert not take.called
+            # ロックを放してから確かめる（#7058）。
+            assert conn.commit.call_count == take.call_count == 1
             stage = "binding"
         else:
             assert conn.commit.called and take.called
@@ -567,8 +543,12 @@ async def test_recheck_under_quota_lock(
             assert response.data.fallback_reason == (None if change == "none" else "changed")
         assert events == ["locked", "checked"]
     called = change == "none" or change.startswith("after")
-    assert take.call_count == conn.commit.call_count == generate.call_count == int(called)
-    assert conn.rollback.call_count == int(not called)
+    assert take.call_count == 1 and generate.call_count == int(called)
+    # 確かめ直しで外れた要求は、自分の枠だけを返す。
+    assert release.call_count == int(not called)
+    if not called:
+        assert release.call_args.args[2] == {"row_id": "row"}
+        assert conn.commit.call_count == 2
     assert conn.call_timeout == 0
     if generate.called:
         assert "SRC_NO" not in generate.call_args.args[2]

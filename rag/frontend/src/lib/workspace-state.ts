@@ -73,7 +73,6 @@ export type WorkspaceField =
   | "documents.sectionRevisionsPaging"
   | "runtimeKnowledge.listPaging"
   | "approvedFaqs.listPaging"
-  | "documentCategories.searchPaging"
   | "knowledgeBases.wikiDocumentsPaging";
 
 interface StoredRecord {

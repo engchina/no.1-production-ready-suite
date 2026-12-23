@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, date, datetime
 
 import pytest
@@ -13,7 +12,7 @@ from app.clients.oracle import OracleClient, _classification_where, _oracle_retr
 from app.config import settings_today
 from app.main import app
 from app.rag.classification_normalization import normalize_document_classifications
-from app.schemas.classification import category_label, normalize_category_value
+from app.schemas.classification import normalize_category_value
 from app.schemas.document import (
     DocumentClassification,
     DocumentDetail,
@@ -42,21 +41,12 @@ def test_normalize_category_value_unifies_width_and_whitespace() -> None:
     assert normalize_category_value(None) is None
 
 
-def test_category_label_strips_code_prefix_like_rag_engine() -> None:
-    assert category_label("10_業務A") == "業務A"
-    assert category_label("１０＿業務A") == "業務A"  # 全角の数字・下線も NFKC で接頭辞になる
-    assert category_label("業務A") == "業務A"
-    assert category_label("10_") == "10_"  # 名前が無いときは外さない
-    assert category_label("A10_業務") == "A10_業務"
-    assert category_label(None) == ""
-
-
 def test_classification_normalizes_category_values_on_save() -> None:
     classification = DocumentClassification(
         large_category="１０_ 業務Ａ ", middle_category="ｿｳｻ  説明書", small_category="　"
     )
 
-    # 番号の接頭辞は保存値に残す(並び順を持つため)。表記だけをそろえる。
+    # 先頭の番号は名前の一部として残す。表記だけをそろえる。
     assert classification.large_category == "10_ 業務A"
     assert classification.middle_category == "ソウサ 説明書"
     assert classification.small_category is None
@@ -83,36 +73,29 @@ def test_normalize_search_filters_normalizes_classification_like_save() -> None:
     assert normalized == {"large_category": "10_業務A"}
 
 
-def _sql_label(value: str | None) -> str | None:
-    """`_category_label_sql` の REGEXP_REPLACE('^[0-9]+_(.)', '\\1') を Python で再現する。"""
-    return None if value is None else re.sub(r"^[0-9]+_(.)", r"\1", value)
-
-
 @pytest.mark.parametrize(
     ("stored", "filter_value", "expected"),
     [
-        ("10_業務A", "業務A", True),
-        ("業務A", "10_業務A", True),
-        ("１０_業務Ａ", "業務A", True),
-        ("20_業務A", "10_業務A", True),  # 名前で比べる(rag_engine の業務の判定と同じ)
+        ("10_業務A", "10_業務A", True),
+        ("１０_業務Ａ", "10_業務A", True),
+        ("10_業務A", "業務A", False),
+        ("業務A", "10_業務A", False),
+        ("20_業務A", "10_業務A", False),
         (" 業務 A ", "業務　A", True),
         ("10_", "10_", True),
         ("業務A", "業務B", False),
         ("10_業務A", "業務", False),
     ],
 )
-def test_classification_filter_matches_before_and_after_normalization(
+def test_classification_filter_matches_exact_normalized_name(
     stored: str, filter_value: str, expected: bool
 ) -> None:
-    """保存の正規化と検索の入力の正規化を通した値が、SQL の比較で同じ結果になる。"""
+    """保存と検索の入力で同じ正規化を通した名前の完全一致で絞る。番号の違いは別の分類(D-7071)。"""
     saved = DocumentClassification(large_category=stored).large_category
     filters = normalize_search_filters({"large_category": filter_value})
     _, binds = _classification_where(filters)
 
-    assert (_sql_label(saved) == binds["filter_large_category"]) is expected
-    # 一括の正規化の前(表記が揃っていない保存値)でも、接頭辞の違いだけなら一致する。
-    if normalize_category_value(stored) == stored:
-        assert (_sql_label(stored) == binds["filter_large_category"]) is expected
+    assert (saved == binds["filter_large_category"]) is expected
 
 
 class FakeNormalizationOracle:
@@ -164,21 +147,17 @@ def test_normalize_rejects_bad_as_of() -> None:
         normalize_search_filters({"as_of": "2026/04/01"})
 
 
-def test_retrieval_where_filters_classification_by_label_and_effective_period() -> None:
+def test_retrieval_where_filters_classification_by_name_and_effective_period() -> None:
     sql, binds = _oracle_retrieval_where(
         {"large_category": "10_経理", "middle_category": "精算", "as_of": "2026-04-01"}
     )
 
-    assert (
-        "REGEXP_REPLACE(JSON_VALUE(d.classification, '$.large_category'), '^[0-9]+_(.)', '\\1')"
-        " = :filter_large_category"
-    ) in sql
-    assert "JSON_VALUE(d.classification, '$.middle_category'), '^[0-9]+_(.)'" in sql
+    assert "JSON_VALUE(d.classification, '$.large_category') = :filter_large_category" in sql
+    assert "JSON_VALUE(d.classification, '$.middle_category') = :filter_middle_category" in sql
     assert "small_category" not in sql
     assert "'$.effective_from'), :filter_as_of) <= :filter_as_of" in sql
     assert "'$.effective_to'), '9999-12-31') > :filter_as_of" in sql
-    # 番号の接頭辞を外した名前で比べる(rag_engine の _category_label と同じ)。
-    assert binds["filter_large_category"] == "経理"
+    assert binds["filter_large_category"] == "10_経理"
     assert binds["filter_middle_category"] == "精算"
     assert binds["filter_as_of"] == "2026-04-01"
 
@@ -276,8 +255,8 @@ async def test_classification_is_saved_and_filters_documents_on_real_oracle() ->
         return bool(row and int(str(row["count_value"])))
 
     assert await matches({"large_category": "経理", "as_of": "2026-04-01"})
-    # 番号の接頭辞の有無が違っても、同じ名前なら一致する(#547)。
-    assert await matches({"large_category": "10_経理", "as_of": "2026-04-01"})
+    # 先頭の番号の有無が違えば別の分類(D-7071)。
+    assert not await matches({"large_category": "10_経理", "as_of": "2026-04-01"})
     assert not await matches({"large_category": "人事", "as_of": "2026-04-01"})
     assert not await matches({"as_of": "2026-03-31"})
     # 終了日は排他的。

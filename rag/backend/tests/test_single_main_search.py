@@ -175,7 +175,6 @@ async def test_separate_sql_reads_vector_with_original_embedding_and_contains_wi
             oci_genai_embedding_dim=1,
             rag_rrf_k=60,
             rag_hybrid_search_backend="oracle_separate_sql",
-            rag_domain_keywords=[],
             rag_text_search_max_tokens=24,
             rag_text_search_max_query_chars=3000,
         )

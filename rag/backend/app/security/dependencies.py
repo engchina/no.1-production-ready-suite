@@ -48,6 +48,7 @@ from .permissions import (
     SERVICE_TOKEN_API_PATHS,
     SERVICE_TOKEN_AUDIENCE,
     UNCLASSIFIED_PERMISSION,
+    WIKI_BUILD,
     permission_for_route,
 )
 from .service import get_security_service
@@ -128,7 +129,7 @@ async def authorize_api_request(request: Request) -> AsyncIterator[None]:
     def enter_actor(principal: Any) -> Token[AuditRequestContext | None]:
         context = audit_context_for_request(request, principal)
         required = permission_for_route(request.method, permission_route_path(request))
-        if required and not required.isdisjoint(GRAPH_ACTIONS):
+        if required and not required.isdisjoint({WIKI_BUILD, *GRAPH_ACTIONS}):
             # manifest はいずれか一つの操作を要求する。画面権限は別に必須とする。
             if MENU_KNOWLEDGE_BASES not in principal.permissions:
                 raise HTTPException(403, "ナレッジベースを利用する権限がありません。")

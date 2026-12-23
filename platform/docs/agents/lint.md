@@ -15,6 +15,7 @@ updated: 2026-11-19
 
 - 規則とプラグインはコピーせず、各製品から `platform/docs/design-system/eslint.mjs` を相対パスで参照する。共通のセレクタは既存の検査との互換性のためファイル名を保った JSON に置く。ESLint が読み込むデータであり、別の lint エンジンは不要。
 - 製品の `frontend/src/**/*.{ts,tsx}` とシステム設定には利用側の規則も適用する。共有 UI は部品の実装を許し、共通の `design-system/ui-tokens` を適用する。規則を足すときは RAG の `frontend/src/design-system-adherence.test.ts` または共通の `platform/scripts/frontend-rules.test.mjs` で違反と許容の両方を確かめる。
+- 構文の並びを見る規則は、セレクタの一覧ではなく専用のファイルに置く: ボタンの外観は `button-contract.mjs`（`buttons/appearance`）、案内の枠の置き方は `banner-contract.mjs`（`banners/placement`。共有 UI にも適用。#7059）。
 - NL2SQL とシステム設定の従来の検査範囲では、推奨設定に加えて `eslint-plugin-unicorn` と `correctness.mjs` で誤った比較・配列操作などを検出する。これは構文の検査で、式の型や実行結果の判定は行わない。
 - Tailwind の余白・文字サイズは静的な文字列とテンプレートの固定部分で任意のバリアントも検査する。分割した文字列の組み立てや外部のスタイルまで検出できるとは限らない。
 - ルールを変えるときは、3 製品の `src` で違反件数を確かめて PR の `検証結果` に書く。違反が残るなら、同じ PR で製品を直すか、製品ごとの追従 Issue を作ってから merge する。

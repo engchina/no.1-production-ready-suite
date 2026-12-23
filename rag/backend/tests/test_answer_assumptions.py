@@ -17,8 +17,8 @@ from app.rag.answer_engine import AnswerEngine
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.search import SearchRequest
 from app.schemas.support_guide import SupportGuideContent
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.test_answer_engine import FakeGenAi, FakeOracle, _fake_llm
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 
 QUESTION = "設定の変更方法を教えてください"
 # 業務ガイドの未確定の条件（`clarification_questions` と同じ形）。

@@ -40,7 +40,6 @@ def test_search_snapshots_match_actual_rankings_and_failures(monkeypatch: pytest
     loads = []
     monkeypatch.setattr(store, "load_adb_settings", lambda *args: "synthetic")
     monkeypatch.setattr(store, "connect_adb_thin", lambda *args: _ConnectionContext(object()))
-    monkeypatch.setattr(store, "load_domain_keywords", lambda *args: ["合成"])
     monkeypatch.setattr(store, "_available_embedding_count", lambda *args, **kwargs: 1)
 
     def load(*args: object, **kwargs: object) -> list[StoredChunk]:
