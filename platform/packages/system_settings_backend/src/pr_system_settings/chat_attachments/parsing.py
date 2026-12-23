@@ -79,7 +79,8 @@ IMAGE_READING_VERSION: Final = hashlib.sha256(IMAGE_READING_PROMPT.encode()).hex
 
 # 解析の版（出力が変わる変更をしたら上げる。上げると送信済みの添付も読むときに解析し直す。#2652）。
 DOCUMENT_PARSER_VERSIONS: Final[dict[str, int]] = {
-    "pdf": 2,
+    # 3: pypdf 7 で、表の 1 行がセルごとの改行ではなく 1 行にまとまる（#7029）。
+    "pdf": 3,
     "word": 2,
     "powerpoint": 2,
     "excel": EXCEL_PARSER_VERSION,

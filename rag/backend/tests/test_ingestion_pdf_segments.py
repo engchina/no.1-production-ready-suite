@@ -537,7 +537,9 @@ def _pdf_with_outline(pages: int, outline: list[tuple[int, str, int]]) -> bytes:
         writer.add_blank_page(width=600, height=800)
     parents: dict[int, Any] = {}
     for level, title, page in outline:
-        parents[level] = writer.add_outline_item(title, page - 1, parent=parents.get(level - 1))
+        parents[level] = writer.add_outline_item(
+            title=title, page_number=page - 1, parent=parents.get(level - 1)
+        )
     out = BytesIO()
     writer.write(out)
     return out.getvalue()
