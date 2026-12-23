@@ -154,6 +154,7 @@ export {
 // モデル設定（#103）
 export { ModelSettingsPage, type ModelSettingsPageProps } from "./model/ModelSettingsPage";
 export { MODEL_MESSAGES, type ModelMessageKey } from "./model/messages";
+export { REASONING_EFFORT_OPTIONS } from "./model/reasoningEffort";
 export {
   DEFAULT_ENTERPRISE_AI_MAX_INPUT_TOKENS,
   DEFAULT_ENTERPRISE_AI_MAX_OUTPUT_TOKENS,

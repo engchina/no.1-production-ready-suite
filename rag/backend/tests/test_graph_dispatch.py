@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.clients import graph_dispatch as gate
 from app.clients import graph_limits
 from app.clients.graph_job_store import BuildConflict
+from app.config import Settings
 from app.rag import graph_dispatch as worker
 from app.schemas.graph_jobs import BuildConfirmation
 from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH
@@ -71,6 +72,16 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert first and not first.automatic
     assert first.generation["credential_name"] == "RAG_OCI_CRED"
     assert "RAG_OCI_CRED" not in str(first.summary())
+    assert first.generation["chatRequest"] == {"maxTokens": 4000, "reasoningEffort": "LOW"}
+    # 推論の量を変えたら、確認済みの条件では構築を始めない。
+    saved = graph_limits.policy(Mock(), cast(Settings, settings))[1].model_copy(
+        update={"reasoning_effort": "none"}
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(graph_limits, "policy", lambda *_: (0, saved))
+        unspecified = gate.execution(jobs)
+    assert unspecified and unspecified.generation["chatRequest"] == {"maxTokens": 4000}
+    assert unspecified.digest != first.digest
     config.relation_types = ("r",)
     fetch.side_effect = [{"revision": 1}, None]
     assert gate.execution(jobs) is None

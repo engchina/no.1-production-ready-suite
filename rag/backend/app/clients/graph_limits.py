@@ -1,7 +1,10 @@
 """処理量の予約は受付と同じトランザクションで行う。日次上限は UTC で区切る。"""
 
+from typing import Any
+
 import oracledb
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS
+from pr_system_settings.model import reasoning_effort_to_send
 
 from app.clients.graph_job_store import BuildConflict, GraphJobs, _graph_manifest_sql
 from app.clients.oracle import (
@@ -50,6 +53,12 @@ def policy(conn: OracleConnectionProtocol, settings: Settings) -> tuple[int, Gra
         max_daily_characters=100_000_000,
         timeout_seconds=3600,
     )
+
+
+def chat_request(config: GraphPolicy, max_tokens: int) -> dict[str, Any]:
+    """Graph の抽出モデルへ送る `chatRequest`。推論の量 none は送らず、モデルの既定に任せる。"""
+    effort = reasoning_effort_to_send(config.reasoning_effort)
+    return {"maxTokens": max_tokens, **({"reasoningEffort": effort.upper()} if effort else {})}
 
 
 def prerequisites(conn: OracleConnectionProtocol) -> tuple[bool, bool]:

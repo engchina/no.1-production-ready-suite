@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import HTTPException
 from pr_backend_core.oci_genai_regions import genai_endpoint
@@ -154,7 +154,7 @@ class _Plan:
     prompt: str
     scope: str
     input_numbers: list[int]
-    low_effort: bool = False
+    chat_request: dict[str, Any]
 
 
 def _model_order(
@@ -207,7 +207,6 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
     )
     if len(prompt.encode()) > 30000:
         raise HTTPException(422, "送信量が上限を超えています。原文を減らしてください。")
-    low_effort = settings.graph_recommend_low_effort_model.strip() == policy.generation_model
     bound = json.dumps(
         [
             context.user_uuid,
@@ -220,7 +219,6 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
             policy.model_dump(),
             settings.graph_recommend_hourly_calls,
             prompt,
-            low_effort,
         ],
         sort_keys=True,
     )
@@ -234,7 +232,7 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         prompt,
         scope,
         input_numbers,
-        low_effort,
+        graph_limits.chat_request(policy, 1400),
     )
 
 
@@ -269,10 +267,7 @@ def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
         "provider": "ocigenai",
         "credential_name": graph_limits.GRAPH_CREDENTIAL_NAME,
         "model": plan.model,
-        "chatRequest": {
-            "maxTokens": 1400,
-            **({"reasoningEffort": "LOW"} if plan.low_effort else {}),
-        },
+        "chatRequest": plan.chat_request,
         "url": genai_endpoint(plan.region) + "/20231130/actions/chat",
     }
     row = _fetch_one(

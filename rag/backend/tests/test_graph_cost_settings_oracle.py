@@ -70,7 +70,10 @@ def test_policy_is_readable_and_stays_stopped(
         revision, saved = cursor.fetchone()
         assert revision == 5
         policy = GraphPolicy.model_validate(_json_loads(saved))
-        assert policy.model_dump(mode="json") == _POLICY | {"generation_model": model}
+        assert policy.model_dump(mode="json") == _POLICY | {
+            "generation_model": model,
+            "reasoning_effort": "low",
+        }
 
 
 @pytest.mark.parametrize(

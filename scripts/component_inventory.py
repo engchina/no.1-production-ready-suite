@@ -846,7 +846,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
         {
             "test_change_during_generation",
             "test_database_failure_does_not_retry",
-            "test_effort_only_for_configured_generation_model",
             "test_failed_recommendation_records_only_category",
             "test_malformed_model_result_is_not_an_empty_answer",
             "test_model_order_does_not_accept_number_from_another_document",
@@ -857,6 +856,7 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_scope_offers_only_available_recommendation",
             "test_separated_sources_in_same_document_share_group",
             "test_too_large_or_untrusted_input",
+            "test_uses_the_shared_reasoning_effort",
         }
     ),
     "rag/backend/tests/test_graph_references.py": frozenset(
