@@ -13,7 +13,7 @@ export interface EntityAction {
   /**
    * 押せない理由（利用者が直せる条件だけ。#7076）。渡すと押せなくなり、メニューでは項目の下に理由を出す。
    * `disabled` と違って項目へフォーカスが届くので、キーボードと読み上げでも理由が分かる。
-   * `ObjectActionBar` のボタンには理由を出す場所が無いので、そこでは押せなくなるだけ（`menuOnly` と合わせて使う）。
+   * `ObjectActionBar` のボタンと `FormActionBar` には理由を出す場所が無いので、そこでは押せなくなるだけ。
    */
   disabledReason?: string;
   loading?: boolean;

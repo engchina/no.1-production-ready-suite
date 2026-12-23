@@ -71,7 +71,7 @@ export function entityActionToFormAction(action: EntityAction): FormActionDescri
     icon: action.icon,
     onClick: action.onSelect,
     loading: action.loading,
-    disabled: action.disabled,
+    disabled: action.disabled || Boolean(action.disabledReason),
     ariaLabel: action.ariaLabel,
     testId: action.testId,
   };

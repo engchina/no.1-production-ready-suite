@@ -3,9 +3,16 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ObjectActionBar, RowActionMenu, type EntityAction } from "../src";
+import { entityActionToFormAction, ObjectActionBar, RowActionMenu, type EntityAction } from "../src";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("entityActionToFormAction の disabledReason（#7076）", () => {
+  it("理由だけを渡した操作は、フォームでも押せなくする", () => {
+    const action: EntityAction = { id: "delete", label: "削除", disabledReason: "理由", onSelect: () => {} };
+    expect(entityActionToFormAction(action).disabled).toBe(true);
+  });
+});
 
 describe("EntityAction の disabledReason（#7076）", () => {
   let root: Root;
