@@ -200,8 +200,8 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
   const sent = search.isPending ? search.variables : undefined;
   const formOpen = !screen.full || showForm || !layers?.base.nodes.length || invalidDoc;
   const paths = sent?.op === "paths" && !sent.cursor;
-  // スピナーは押したボタンが担う。そのボタンが画面に無いとき（閉じた質問の欄・経路 0 件の画面）だけ表示の側で回す（§3.7）。
-  const searching = paths ? { label: t("graph.paths.running"), spinner: !layers?.base.nodes.length, paths } :
+  // スピナーは押したボタンが担う。質問の欄を閉じていて検索ボタンが無いときだけ表示の側で回す（§3.7）。
+  const searching = paths ? { label: t("graph.paths.running"), spinner: false, paths } :
     sent?.op !== "search" || sent.cursor ? undefined :
     { label: t(sent.start ? "graph.start.running" : "graph.searching"), spinner: !formOpen, paths };
   if (citation.view) {

@@ -255,7 +255,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   ];
   const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
   // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
-  const replaces = !loaded.nodes.length || !!(start || result.fallback_reason) || notices.some(Boolean);
+  const replaces = !loaded.nodes.length || !!(start || result.fallback_reason) || notices.some(Boolean) || (view === "paths" && !paths.length);
   const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
     activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={replaces ? 0 : REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
@@ -263,13 +263,13 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
       {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
       {progress || <CombinedBanner className="m-3" items={limits} />}
-      {searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
-        <div className="flex flex-wrap items-end justify-center gap-2 text-left">
-          {directionField}
-          <Button type="button" icon={Route} disabled={busy}
-            onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
-        </div>
-      } />}
+      {searching ? <Skeleton className="mx-3 h-36" /> : <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} />}
+      {/* 押したボタンを検索中も残し、フォーカスを保つ。 */}
+      <div className="flex flex-wrap items-end justify-center gap-2 p-3">
+        {directionField}
+        <Button type="button" icon={Route} loading={!!searching?.paths} disabled={busy && !searching?.paths}
+          onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
+      </div>
     </Card>;
   }
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
@@ -345,9 +345,9 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
               <SelectField id="graph-to" width="sm" label={t("graph.to")} value={to} options={endpoints} onValueChange={setTo} />
               {directionField}
               <Button type="button" icon={Route} loading={!!searching?.paths} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
-                disabled={busy || !byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
+                disabled={(busy && !searching?.paths) || !byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
-            {!paths.length && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
+            {!paths.length && !searching && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
             {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>

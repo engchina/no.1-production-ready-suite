@@ -2669,18 +2669,22 @@ test("経路の検索中も前の案内と「ありません」を残さず、�
   await run.click();
   await expect(searching).toContainText("経路を検索しています");
   await expect(notice).toHaveCount(0);
+  await expect(page.getByText(/^経路がありません。/)).toHaveCount(0);
+  await expect(run).toBeFocused();
+  await expect(run).toHaveAttribute("aria-disabled", "true");
   await expect(spinners).toHaveCount(1);
   release();
   await expect(none.first()).toBeVisible();
   await expect(notice).toBeVisible();
 
-  // 経路 0 件の画面からの再検索: 押したボタンも入れ替わるので、表示の側でスピナーを回す。
+  // 経路 0 件の画面からの再検索: 押したボタンは残り、フォーカスを保つ。
   pause = new Promise<void>((resolve) => { release = resolve; });
   await run.click();
   await expect(searching).toBeVisible();
   await expect(none).toHaveCount(0);
   await expect(notice).toHaveCount(0);
   await expect(spinners).toHaveCount(1);
+  await expect(run).toBeFocused();
   release();
   await expect(none.first()).toBeVisible();
 });
