@@ -1967,10 +1967,24 @@ test("検索中の表示は、案内と「ありません」にはすぐ入れ�
   await page.clock.runFor(100);
   await expect(searching).toBeVisible();
   await expect(none).toHaveCount(0);
+  scenario.empty = false;
+  scenario.partial = true;
   await page.clock.resume();
   release();
-  await expect(none).toBeVisible();
-  expect(calls).toHaveLength(3);
+  const notice = page.getByRole("alert").or(page.getByRole("status")).filter({ hasText: "一部のナレッジベースの結果を取得できませんでした。" });
+  await expect(notice).toBeVisible();
+
+  // 案内のある結果: 案内の代わりにすぐ出す。
+  pause = new Promise<void>((resolve) => { release = resolve; });
+  await page.clock.pauseAt(Date.now() + 180_000);
+  await run.click();
+  await page.clock.runFor(100);
+  await expect(searching).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await page.clock.resume();
+  release();
+  await expect(notice).toBeVisible();
+  expect(calls).toHaveLength(4);
 });
 
 test("Select AI の候補は署名なし・入力変更後・範囲変更後に復元しない", async ({ page }) => {
