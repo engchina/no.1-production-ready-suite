@@ -231,7 +231,9 @@ INGESTION_JOB_CANCELLED_MESSAGE = "利用者によりキャンセルされまし
 # 18: 原本の位置(source_map)の範囲ごとに原本の行を記録する。#5450。
 # 20: PDF の線のある分数の式で、項の下の小さな字の行(単位など)を項の直後に置く。#4225。
 # 21: Excel のキャッシュ値の無い数式の文字列を表のセル(本文)にしない。#6006。
-EXTRACTION_ARTIFACT_SCHEMA_VERSION = 21
+# 22: Unstructured を 0.27.40 へ上げた(表の「N/A」などの文字、HTML の未知の要素、
+# Word の番号つきの見出し、XML の文の中のタグ)。#7030。
+EXTRACTION_ARTIFACT_SCHEMA_VERSION = 22
 # 原本の図形と接続線を読む PowerPoint の形式（OOXML。Office→PDF で変換して解析するとき。#5359）。
 _PRESENTATION_SHAPE_EXTENSIONS = frozenset({".pptx", ".pptm"})
 # 観測用に正規化する知識文書カテゴリ。特定業務(帳票等)には固定しない。

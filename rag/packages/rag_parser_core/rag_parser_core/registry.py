@@ -93,7 +93,10 @@ from rag_parser_core.structured_records import (
     with_record_boundaries,
 )
 from rag_parser_core.text_encoding import detect_text_match
-from rag_parser_core.unstructured_compat import ensure_pi_heif_absent_stub
+from rag_parser_core.unstructured_compat import (
+    disable_usage_reporting,
+    ensure_pi_heif_absent_stub,
+)
 from rag_parser_core.unstructured_source_map import source_format
 
 # 共有 contract 型・定数は result.py(軽量)へ移設済み。registry は実装専用とし、backend が
@@ -1293,6 +1296,7 @@ def _unstructured_adapter_result(
     # pi-heif は入れない(#3351)。unstructured の PDF・画像の解析が import する pi_heif を
     # stub で満たす。
     ensure_pi_heif_absent_stub()
+    disable_usage_reporting()
     partition_module = importlib.import_module("unstructured.partition.auto")
     partition = partition_module.partition
     suffix: str | None = None
@@ -1317,27 +1321,21 @@ def _unstructured_adapter_result(
         partition_bytes = utf8_text
         partition_kwargs["encoding"] = "utf-8"
     single_column = _single_column_csv_table(source_bytes, source_profile, content_type)
-    if single_column is not None and not single_column.has_spaces:
-        # 区切りの候補の文字が無いと pandas が値の中の文字を区切りと推定する（#4102）。
-        partitioned: object = [single_column.table]
+    if single_column is not None:
+        # 1 列の表は adapter がセルにしないので、行ごとの本文をここで作る（#4102・#7030）。
+        partitioned: object = [single_column]
     else:
-        try:
-            with _temporary_source_file(
-                partition_bytes, source_profile, content_type, suffix=suffix
-            ) as path:
-                partitioned = _call_with_supported_kwargs(
-                    partition,
-                    {
-                        "filename": str(path),
-                        "content_type": _partition_content_type(content_type, source_profile),
-                        **partition_kwargs,
-                    },
-                )
-        except ValueError:
-            # 空白を区切りと推定して列の数が合わないとき（pandas の ParserError は ValueError）。
-            if single_column is None:
-                raise
-            partitioned = [single_column.table]
+        with _temporary_source_file(
+            partition_bytes, source_profile, content_type, suffix=suffix
+        ) as path:
+            partitioned = _call_with_supported_kwargs(
+                partition,
+                {
+                    "filename": str(path),
+                    "content_type": _partition_content_type(content_type, source_profile),
+                    **partition_kwargs,
+                },
+            )
     elements = _with_source_json_text(
         _adapter_sequence_items(partitioned), source_bytes, source_profile, content_type
     )
@@ -1530,17 +1528,11 @@ def _with_source_json_text(
     return elements
 
 
-@dataclass(frozen=True)
-class _SingleColumnCsv:
-    table: object
-    has_spaces: bool
-
-
 def _single_column_csv_table(
     source_bytes: bytes,
     source_profile: SourceProfile | None,
     content_type: str,
-) -> _SingleColumnCsv | None:
+) -> types.SimpleNamespace | None:
     """区切りの候補の文字が 1 つも無い CSV を、1 行 = 1 記録の表の要素にする（#4102）。
 
     1 列の表は adapter の方針どおり ``tables`` のセルにしない（本文の行だけで読む）。
@@ -1557,10 +1549,9 @@ def _single_column_csv_table(
     rows = [row[:1] for row in csv.reader(StringIO(text)) if row and row[0].strip()]
     if not rows:
         return None
-    table = types.SimpleNamespace(
+    return types.SimpleNamespace(
         category="Table", text="\n".join(_clean_table_cell(row[0]) for row in rows), metadata=None
     )
-    return _SingleColumnCsv(table=table, has_spaces=" " in text)
 
 
 def _with_unstructured_source_map(

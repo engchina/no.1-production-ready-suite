@@ -30,7 +30,7 @@ from rag_parser_core.source_map import (
     source_map_artifact,
     structured_record_ranges,
     text_locator,
-    xml_leaves,
+    xml_element_ranges,
 )
 from rag_parser_core.unstructured_source_map import source_format, unstructured_source_map
 
@@ -165,28 +165,63 @@ def test_html_text_outside_tags_keeps_one_segment() -> None:
     assert [(node.start, node.end) for node in segments] == [(0, len(text))]
 
 
-def test_xml_leaves_follow_close_order_and_text_before_first_child() -> None:
+def test_xml_ranges_use_the_innermost_element_that_holds_the_text() -> None:
     text = (
         '<?xml version="1.0" encoding="Shift_JIS"?>\n<!-- 注釈 -->\n<root>\n'
         '  <item id="1">前の文字<sub>内側 &amp; 値</sub>後ろの文字</item>\n'
         "  <note>コメントの前<!-- x -->コメントの後</note>\n"
+        "  <rec>\n    <a><b>値</b></a>\n    <a>値</a>\n  </rec>\n"
         "  <空></空>\n"
-        "  <![CDATA[無視]]>\n"
         "</root>"
     )
-    leaves = xml_leaves(text)
-    assert [leaf.text for leaf in leaves] == ["内側 & 値", "前の文字", "コメントの前"]
-    inner, outer, note = (leaf.source_range for leaf in leaves)
-    assert text[inner.source_start :].startswith("<sub>")
-    assert text[inner.source_start : inner.source_end].endswith("値")
-    assert text[outer.source_start :].startswith('<item id="1">')
-    assert text[note.source_start :].startswith("<note>")
-    assert outer.locator == "line=4;col=2;tag=item"
+    outputs = ["前の文字内側 & 値後ろの文字", "コメントの前コメントの後", "値", "値"]
+    ranges = xml_element_ranges(text, outputs)
+    assert ranges is not None
+    assert [text[item.source_start :].split(">")[0] for item in ranges] == [
+        '<item id="1"',
+        "<note",
+        "<b",
+        "<a",
+    ]
+    assert text[: ranges[0].source_end].endswith("後ろの文字")
+    assert [item.locator for item in ranges[:2]] == [
+        "line=4;col=2;tag=item",
+        "line=5;col=2;tag=note",
+    ]
+
+
+def test_xml_ranges_do_not_depend_on_how_the_parser_splits_the_text() -> None:
+    text = "<r><p>前<b>中</b>後</p></r>"
+    split = xml_element_ranges(text, ["前", "中", "後"])
+    assert split is not None
+    assert [item.locator for item in split] == [
+        "line=1;col=3;tag=p",
+        "line=1;col=7;tag=b",
+        "line=1;col=3;tag=p",
+    ]
+
+
+@pytest.mark.parametrize(
+    "outputs",
+    [["前"], ["前", "後"], ["中", "前", "後"], ["前", "中", "後", "余り"], ["前", "", "中後"], []],
+)
+def test_xml_ranges_need_every_character_in_order(outputs: list[str]) -> None:
+    """原本の文字が抜ける・順番が違う・原本に無い出力なら、位置を記録しない。"""
+    assert xml_element_ranges("<r><p>前<b>中</b>後</p></r>", outputs) is None
+
+
+def test_xml_ranges_allow_only_marks_that_the_parser_cleans() -> None:
+    text = "<r><a>● 項目</a><a>本文</a></r>"
+    assert xml_element_ranges(text, ["項目", "本文"]) is None
+    cleaned = xml_element_ranges(
+        text, ["項目", "本文"], clean=lambda value: value.strip().removeprefix("●").strip()
+    )
+    assert cleaned is not None and len(cleaned) == 2
 
 
 def test_xml_rejects_broken_source() -> None:
     with pytest.raises(expat.ExpatError):
-        xml_leaves("<a><b></a>")
+        xml_element_ranges("<a><b></a>", [])
 
 
 def test_text_blocks_and_locator_use_character_and_line_coordinates() -> None:
@@ -356,14 +391,14 @@ def test_adapter_rewrites_json_text_only_for_the_same_value() -> None:
     [
         ("値0\n値1\n\n値2\n".encode(), "値0\n値1\n値2"),
         ('"値\n続き"\n値1\n'.encode(), "値 続き\n値1"),
+        ("値 0\n値 1 a\n".encode(), "値 0\n値 1 a"),
     ],
 )
 def test_single_column_csv_has_one_line_per_record(data: bytes, expected: str) -> None:
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
     table = registry._single_column_csv_table(data, profile, "text/csv")
-    assert table is not None and isinstance(table.table, SimpleNamespace)
-    assert table.table.text == expected
-    assert table.has_spaces is False
+    assert table is not None
+    assert table.text == expected
 
 
 @pytest.mark.parametrize("data", [b"a,b\nc,d\n", b"a;b\n", b"a|b\n", b"a\tb\n", b"", b"\n"])

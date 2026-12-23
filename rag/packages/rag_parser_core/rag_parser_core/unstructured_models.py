@@ -30,8 +30,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rag_parser_core.model_integrity import ModelArtifact, ModelsNotDeployedError, verify_files
+from rag_parser_core.unstructured_compat import disable_usage_reporting
 
 logger = logging.getLogger(__name__)
+
+# この module の import の後に、サービスの起動とモデルの検証が unstructured を import する。
+disable_usage_reporting()
 
 SPACY_MODEL_DISTRIBUTION = "en_core_web_sm"
 _TOKENIZE_MODULE = "unstructured.nlp.tokenize"

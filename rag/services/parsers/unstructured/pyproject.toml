@@ -8,7 +8,7 @@ dependencies = [
     "rag-parser-core[service]",
     # 残す形式の extra だけを入れる（all-docs にしない。#3351）。pi-heif（pdf / image の extra）と pypandoc-binary は
     # 下の exclude-dependencies で入れない。
-    "unstructured[pdf,image,docx,pptx,xlsx,csv,tsv,md]==0.27.8",
+    "unstructured[pdf,image,docx,pptx,xlsx,csv,tsv,md]==0.27.40",
     # Markdown の原本の位置（Token.map）を記録する（rag_parser_core.unstructured_source_map。#4100）。
     "markdown-it-py>=4,<5",
     # unstructured-inference が import する cv2 は、GUI 版ではなく headless 版で入れる(#310)。
@@ -25,9 +25,6 @@ dependencies = [
 ]
 
 [tool.uv]
-# FileLock の context manager と timeout は維持し、既知の脆弱性の修正版を使う。
-# pypdf は unstructured 0.27.8 が <7 に制約するが、CVE-2026-150312 の修正版は 7.2.0 以降（#7029）。0.27.40 以降へ上げたら外す（#7030）。
-override-dependencies = ["filelock>=4.3.0", "pypdf>=7.2,<8"]
 # unstructured-inference が要求する GUI 版の opencv-python を入れない(cv2 は上の headless 版が
 # 提供する)。両方を入れると同じ cv2 パッケージを上書きし合うため、依存の解決から外す。
 # pi-heif（同梱の libheif / libde265 が LGPL-3.0。HEIC / HEIF の画像）と pypandoc-binary（同梱の pandoc が GPL-2.0+。

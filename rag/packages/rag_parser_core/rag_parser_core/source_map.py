@@ -16,7 +16,7 @@ import bisect
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
@@ -546,24 +546,48 @@ def html_segments(text: str) -> list[HtmlNode]:
 # ---- XML ----------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class XmlLeaf:
-    """文字を持つ XML の要素（lxml の ``element.text`` と同じ、最初の子の前までの文字）。"""
+@dataclass
+class _XmlNode:
+    """開始の位置を記録した要素。閉じたときに source_range を入れる。"""
 
-    text: str
-    source_range: SourceRange
+    parent: _XmlNode | None
+    depth: int
+    source_range: SourceRange | None = None
 
 
-def xml_leaves(text: str) -> list[XmlLeaf]:
-    """expat が記録したタグの位置で、要素が閉じる順（Unstructured の読む順）に並べる。"""
+def _common_xml_node(first: _XmlNode, last: _XmlNode) -> _XmlNode:
+    """2 つの要素をどちらも含む、いちばん内側の要素。"""
+    while first is not last:
+        if first.depth >= last.depth:
+            assert first.parent is not None
+            first = first.parent
+        else:
+            assert last.parent is not None
+            last = last.parent
+    return first
+
+
+def xml_element_ranges(
+    text: str, outputs: Sequence[str], clean: Callable[[str], str] = str.strip
+) -> list[SourceRange] | None:
+    """解析の出力の本文を原本の文字に順に当て、それを含むいちばん内側の要素の範囲を返す。
+
+    解析器が文字のある要素をどの単位にまとめるか（文の中のタグをまたいで 1 つにするかなど）には
+    頼らない。原本の空白でない文字がすべて、順番どおりに出力のどれかに入るときだけ位置を返す
+    （``clean`` は解析器が本文の先頭から落とす記号の処理）。
+    """
     encoded = text.encode("utf-8")
     # 復号済みの文字列を渡すので、原本の宣言の文字コードを使わない。
     parser = expat.ParserCreate("utf-8")
     parser.buffer_text = True
     parser.UseForeignDTD(False)
-    leaves: list[XmlLeaf] = []
-    # (タグ名, 開始の文字の位置, 行, 列, 文字の断片, 子やコメントが始まったか)
-    stack: list[list[Any]] = []
+    # 文字の断片と、断片の始まり（断片をつないだ文字列での位置）・断片を直接含む要素。
+    parts: list[str] = []
+    starts: list[int] = []
+    owners: list[_XmlNode] = []
+    length = 0
+    # (要素, タグ名, 開始の文字の位置, 行, 列)
+    stack: list[tuple[_XmlNode, str, int, int, int]] = []
     last_byte = 0
     last_char = 0
 
@@ -575,37 +599,46 @@ def xml_leaves(text: str) -> list[XmlLeaf]:
         last_byte = byte
         return last_char
 
-    def close_text() -> None:
-        if stack:
-            stack[-1][5] = True
-
     def start(tag: str, _attrs: Any) -> None:
-        close_text()
-        stack.append(
-            [tag, char_position(), parser.CurrentLineNumber, parser.CurrentColumnNumber, [], False]
-        )
+        node = _XmlNode(stack[-1][0] if stack else None, len(stack))
+        line, column = parser.CurrentLineNumber, parser.CurrentColumnNumber
+        stack.append((node, tag, char_position(), line, column))
 
     def end(_tag: str) -> None:
-        tag, position, line, column, parts, _ = stack.pop()
-        value = "".join(parts)
-        if value.strip():
-            locator = f"line={line};col={column};tag={tag}"
-            leaves.append(XmlLeaf(value, SourceRange(position, char_position(), locator)))
+        node, tag, position, line, column = stack.pop()
+        locator = f"line={line};col={column};tag={tag}"
+        node.source_range = SourceRange(position, char_position(), locator)
 
     def characters(data: str) -> None:
-        if stack and not stack[-1][5]:
-            stack[-1][4].append(data)
-
-    def other(*_args: Any) -> None:
-        close_text()
+        nonlocal length
+        parts.append(data)
+        starts.append(length)
+        owners.append(stack[-1][0])
+        length += len(data)
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = characters
-    parser.CommentHandler = other
-    parser.ProcessingInstructionHandler = other
     parser.Parse(encoded, True)
-    return leaves
+
+    source = "".join(parts)
+    ranges: list[SourceRange] = []
+    cursor = 0
+    for output in outputs:
+        body = output.strip()
+        found = source.find(body, cursor) if body else -1
+        if found < 0:
+            return None
+        # 前の出力との間に残ってよいのは、空白と、解析器が落とした先頭の記号だけ。
+        if source[cursor:found].strip() and clean(source[cursor : found + len(body)]) != body:
+            return None
+        cursor = found + len(body)
+        first = owners[bisect.bisect_right(starts, found) - 1]
+        last = owners[bisect.bisect_right(starts, cursor - 1) - 1]
+        source_range = _common_xml_node(first, last).source_range
+        assert source_range is not None
+        ranges.append(source_range)
+    return None if source[cursor:].strip() else ranges
 
 
 # ---- 行の位置 -----------------------------------------------------------------------------------
@@ -679,7 +712,6 @@ __all__ = [
     "HtmlNode",
     "LineIndex",
     "SourceRange",
-    "XmlLeaf",
     "decode_source_text",
     "delimited_element_ranges",
     "delimited_record_ranges",
@@ -692,5 +724,5 @@ __all__ = [
     "source_map_artifact",
     "structured_record_ranges",
     "text_locator",
-    "xml_leaves",
+    "xml_element_ranges",
 ]

@@ -276,7 +276,7 @@ def test_jsonl_records_line_numbers() -> None:
     assert source_map["elements"][extraction.elements[3].element_id][0]["locator"] == "line=4"
 
 
-def test_xml_records_tag_positions_in_close_order() -> None:
+def test_xml_with_text_around_tags_records_the_element() -> None:
     source = (
         '<?xml version="1.0" encoding="UTF-8"?>\n<root>\n'
         + "".join(
@@ -290,15 +290,29 @@ def test_xml_records_tag_positions_in_close_order() -> None:
     for content_type in ("application/xml", "text/xml"):
         extraction = _parse(data, content_type, ".xml")
         source_map = _assert_every_element_recorded(extraction, data, "xml_source")
-        by_text = {element.text: element for element in extraction.elements}
-        for text, opening in (
-            ("名前 7", "<name>名前 7"),
-            ("注記 7 & 本文", "<note>注記 7"),
-            ("前の文字 7", '<item id="7">'),
-        ):
-            span = source_map["elements"][by_text[text].element_id][0]
-            assert source[span["source_start"] :].startswith(opening)
-            assert span["locator"].startswith("line=")
+        assert len(extraction.elements) == 300
+        element = extraction.elements[7]
+        assert element.text.split() == ["前の文字", "7名前", "7", "注記", "7", "&", "本文"]
+        span = source_map["elements"][element.element_id][0]
+        assert source[span["source_start"] :].startswith('<item id="7">')
+        assert span["locator"].startswith("line=")
+
+
+def test_xml_records_fields_and_inline_tags() -> None:
+    source = (
+        "<root>\n"
+        + "".join(
+            f"<rec><name>名前 {i}</name><note>前<b>中 {i}</b>後</note></rec>\n" for i in range(300)
+        )
+        + "</root>\n"
+    )
+    data = source.encode()
+    extraction = _parse(data, "application/xml", ".xml")
+    source_map = _assert_every_element_recorded(extraction, data, "xml_source")
+    by_text = {element.text: element for element in extraction.elements}
+    for text, opening in (("名前 7", "<name>名前 7"), ("前中 7後", "<note>前<b>中 7")):
+        span = source_map["elements"][by_text[text].element_id][0]
+        assert source[span["source_start"] :].startswith(opening)
 
 
 def test_broken_xml_keeps_parser_behaviour() -> None:
@@ -397,3 +411,13 @@ def test_unverified_order_records_nothing_and_keeps_parsing() -> None:
         )
         is None
     )
+
+
+def test_table_keeps_words_that_look_like_missing_values() -> None:
+    """版を上げた理由の一つ（#7030）。「N/A」などの文字を空のセルにしない。"""
+    for data, content_type, extension in (
+        (b"a,b\n007,N/A\n008,NULL\n", "text/csv", ".csv"),
+        (b"a\tb\n007\tN/A\n008\tNULL\n", "text/tab-separated-values", ".tsv"),
+    ):
+        cells = _parse(data, content_type, extension).tables[0].cells
+        assert [cell.text for cell in cells] == ["a", "b", "007", "N/A", "008", "NULL"]

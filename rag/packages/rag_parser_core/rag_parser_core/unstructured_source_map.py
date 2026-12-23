@@ -32,7 +32,7 @@ from rag_parser_core.source_map import (
     nonblank_line_ranges,
     source_map_artifact,
     text_locator,
-    xml_leaves,
+    xml_element_ranges,
 )
 
 logger = logging.getLogger(__name__)
@@ -227,20 +227,17 @@ def _html_ranges(
 def _xml_ranges(
     text: str, items: Sequence[object], ids: Sequence[str]
 ) -> dict[str, list[SourceRange]]:
-    """閉じる順の文字のある要素と、Unstructured の要素を順番どおりに対応させる。"""
+    """Unstructured の要素の本文を、原本の文字の並びに順番どおりに対応させる。"""
     from unstructured.cleaners.core import clean_bullets
 
-    leaves = xml_leaves(text)
-    if len(leaves) != len(items):
+    ranges = xml_element_ranges(
+        text,
+        [_element_text(item) for item in items],
+        clean=lambda value: clean_bullets(value.strip()),
+    )
+    if ranges is None:
         return {}
-    ranges: dict[str, list[SourceRange]] = {}
-    for leaf, item, element_id in zip(leaves, items, ids, strict=True):
-        output = leaf.text.strip()
-        element_text = _element_text(item).strip()
-        if element_text != output and element_text != clean_bullets(output):
-            return {}
-        ranges[element_id] = [leaf.source_range]
-    return ranges
+    return {element_id: [item] for element_id, item in zip(ids, ranges, strict=True)}
 
 
 def unstructured_source_map(

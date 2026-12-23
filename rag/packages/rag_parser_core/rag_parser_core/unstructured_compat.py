@@ -7,15 +7,26 @@ Pillow に HEIC / HEIF の opener を登録する。HEIC / HEIF はアップロ�
 ので opener は要らない。pi-heif が無いときだけ、何もしない ``register_heif_opener`` を持つ
 module を ``sys.modules`` に置き、PDF・画像の解析の import を満たす
 (HEIC / HEIF は Pillow が開けないまま)。
+
+unstructured は、読み込みと解析のたびに利用状況を外部へ送り、案内をログに出す。どちらも環境変数で
+止める(#7084)。unstructured を import する経路(registry・unstructured_models)は、先に
+``disable_usage_reporting`` を呼ぶ。
 """
 
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import types
 
 PI_HEIF_MODULE = "pi_heif"
+
+
+def disable_usage_reporting() -> None:
+    """unstructured の利用状況の送信と案内の表示を止める。環境変数の指定があればその値を保つ。"""
+    os.environ.setdefault("DO_NOT_TRACK", "1")
+    os.environ.setdefault("UNSTRUCTURED_DISABLE_NOTICE", "1")
 
 
 def _register_heif_opener(*_args: object, **_kwargs: object) -> None:
