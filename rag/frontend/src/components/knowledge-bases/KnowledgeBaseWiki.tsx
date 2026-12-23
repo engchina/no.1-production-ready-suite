@@ -70,7 +70,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
   const ready = counts.READY ?? 0;
   const total = data?.documents?.total ?? 0;
   const blocked = data?.blocked_reason === "actor_unavailable";
-  const showRetry = Boolean(data?.enabled) && (failed > 0 || blocked || retry.isPending || retryStatus != null);
+  const showRetry = canBuild && Boolean(data?.enabled) && (failed > 0 || blocked || retry.isPending || retryStatus != null);
   const progressLabel = failed > 0 ? t("wiki.progressFailed", { ready, total, failed }) : t("wiki.progress", { ready, total });
   return <Card data-testid="knowledge-base-wiki">
     <CardHeader><CardTitle className="flex items-center gap-2 text-base"><BookOpen className="size-4 text-fg-muted" aria-hidden />{t("wiki.title")}</CardTitle></CardHeader>
@@ -102,7 +102,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
         {showRetry ? <div className="min-w-0 space-y-2" data-testid="knowledge-base-wiki-retry">
           {blocked ? <p className="text-xs leading-relaxed text-fg-muted">{t("wiki.retryHelpBlocked")}</p> : null}
           <div>
-            <Button variant="secondary" size="sm" icon={RotateCcw} loading={retry.isPending} disabled={!editable || !canBuild || (failed === 0 && !blocked && !retry.isPending)} onClick={() => { update.reset(); setRetryStatus(null); retry.mutate(failed); }}>{t("wiki.retry")}</Button>
+            <Button variant="secondary" size="sm" icon={RotateCcw} loading={retry.isPending} disabled={!editable || (failed === 0 && !blocked && !retry.isPending)} onClick={() => { update.reset(); setRetryStatus(null); retry.mutate(failed); }}>{t("wiki.retry")}</Button>
           </div>
           {retryStatus ? <FormStatus tone={retryStatus.tone} message={retryStatus.message} /> : null}
         </div> : null}

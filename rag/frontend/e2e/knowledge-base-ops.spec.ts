@@ -274,14 +274,16 @@ test("Wiki の構築の権限が無い利用者は、状態を見られるが切
   await mockKnowledgeBases(page, defaultKnowledgeBases());
   await mockDocuments(page);
   const documents = [{ document_id: "doc-a", file_name: "synthetic-a.pdf", status: "FAILED", failure_code: "timeout", updated_at: "2026-01-01T00:00:00Z" }];
-  await page.route("**/api/knowledge-bases/kb-1/wiki**", (route) => route.fulfill(envelope(wikiBody(true, documents, route.request().url(), false))));
+  await page.route("**/api/knowledge-bases/kb-1/wiki**", (route) => route.fulfill(envelope(wikiBody(true, documents, route.request().url(), true))));
   await page.goto("/knowledge-bases/kb-1");
   const panel = page.getByTestId("knowledge-base-wiki");
   const toggle = panel.getByRole("switch", { name: "Wiki を自動構築する" });
   await expect(toggle).toBeChecked();
   await expect(toggle).toBeDisabled();
   await expect(toggle).toHaveAccessibleDescription(/利用料金がかかります。.*「Wiki の構築の実行」の権限が必要です。/);
-  await expect(panel.getByRole("button", { name: "失敗した構築を再試行" })).toBeDisabled();
+  // 止まっていることは伝え、使えない再試行とその案内は出さない。
+  await expect(panel).toContainText("構築が止まっています");
+  await expect(panel.getByTestId("knowledge-base-wiki-retry")).toHaveCount(0);
   await expect(panel.getByTestId("knowledge-base-wiki-progress")).toContainText("失敗 1 件");
   await expectNoPageOverflow(page);
 });
