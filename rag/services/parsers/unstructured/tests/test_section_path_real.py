@@ -1,5 +1,10 @@
 """実際の Unstructured の要素から section_path を作る回帰（#4741）。版を上げたら確かめる。"""
 
+import io
+
+from docx import Document
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
 from rag_parser_core.extraction import DocumentElement
 from rag_parser_core.registry import _unstructured_adapter_result
 from rag_parser_core.source import SourceModality, SourceProfile
@@ -88,3 +93,49 @@ def test_plain_text_titles_without_body_join_the_preceding_section() -> None:
     assert by_text["合成の一覧"].kind == "title"
     assert by_text["合成の次の節"].section_path == ["合成の次の節"]
     assert by_text["第1章 合成の概要"].section_path == ["第1章 合成の概要"]
+
+
+def test_word_auto_numbers_make_headings_and_keep_list_items() -> None:
+    """Word の番号つきの見出しは番号と階層を持ち、番号つきのリストは見出しにしない（#7030）。"""
+    document = Document()
+    numbering = document.part.numbering_part.element
+    levels = "".join(
+        f'<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+        f'<w:lvlText w:val="{label}"/></w:lvl>'
+        for level, label in enumerate(("%1.", "%1.%2"))
+    )
+    numbering.insert(
+        0,
+        parse_xml(f'<w:abstractNum {nsdecls("w")} w:abstractNumId="77">{levels}</w:abstractNum>'),
+    )
+    numbering.append(
+        parse_xml(f'<w:num {nsdecls("w")} w:numId="77"><w:abstractNumId w:val="77"/></w:num>')
+    )
+
+    def heading(text: str, level: int) -> None:
+        paragraph = document.add_heading(text, level + 1)
+        number = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        number.get_or_add_ilvl().val = level
+        number.get_or_add_numId().val = 77
+
+    heading("合成の総則", 0)
+    heading("合成の範囲", 1)
+    for text in ("合成の申請", "合成の承認"):
+        document.add_paragraph(text, style="List Number")
+    document.add_paragraph("続く本文です。")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    elements = _elements(
+        buffer.getvalue(),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".docx",
+        "office",
+    )
+    path = ["1. 合成の総則", "1.1 合成の範囲"]
+    assert [(element.kind, element.text, element.section_path) for element in elements] == [
+        ("title", "1. 合成の総則", path[:1]),
+        ("title", "1.1 合成の範囲", path),
+        ("list", "1. 合成の申請", path),
+        ("list", "2. 合成の承認", path),
+        ("text", "続く本文です。", path),
+    ]

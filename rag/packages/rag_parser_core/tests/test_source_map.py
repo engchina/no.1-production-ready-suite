@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from xml.parsers import expat
 
 import pytest
@@ -30,7 +31,7 @@ from rag_parser_core.source_map import (
     source_map_artifact,
     structured_record_ranges,
     text_locator,
-    xml_leaves,
+    xml_element_ranges,
 )
 from rag_parser_core.unstructured_source_map import source_format, unstructured_source_map
 
@@ -165,28 +166,79 @@ def test_html_text_outside_tags_keeps_one_segment() -> None:
     assert [(node.start, node.end) for node in segments] == [(0, len(text))]
 
 
-def test_xml_leaves_follow_close_order_and_text_before_first_child() -> None:
+def test_xml_ranges_use_the_innermost_element_that_holds_the_text() -> None:
     text = (
         '<?xml version="1.0" encoding="Shift_JIS"?>\n<!-- 注釈 -->\n<root>\n'
         '  <item id="1">前の文字<sub>内側 &amp; 値</sub>後ろの文字</item>\n'
         "  <note>コメントの前<!-- x -->コメントの後</note>\n"
+        "  <rec>\n    <a><b>値</b></a>\n    <a>値</a>\n  </rec>\n"
         "  <空></空>\n"
-        "  <![CDATA[無視]]>\n"
         "</root>"
     )
-    leaves = xml_leaves(text)
-    assert [leaf.text for leaf in leaves] == ["内側 & 値", "前の文字", "コメントの前"]
-    inner, outer, note = (leaf.source_range for leaf in leaves)
-    assert text[inner.source_start :].startswith("<sub>")
-    assert text[inner.source_start : inner.source_end].endswith("値")
-    assert text[outer.source_start :].startswith('<item id="1">')
-    assert text[note.source_start :].startswith("<note>")
-    assert outer.locator == "line=4;col=2;tag=item"
+    outputs = ["前の文字内側 & 値後ろの文字", "コメントの前コメントの後", "値", "値"]
+    ranges = xml_element_ranges(text, outputs)
+    assert ranges is not None
+    assert [text[item.source_start :].split(">")[0] for item in ranges] == [
+        '<item id="1"',
+        "<note",
+        "<b",
+        "<a",
+    ]
+    assert text[: ranges[0].source_end].endswith("後ろの文字")
+    assert [item.locator for item in ranges[:2]] == [
+        "line=4;col=2;tag=item",
+        "line=5;col=2;tag=note",
+    ]
+
+
+def test_xml_ranges_do_not_depend_on_how_the_parser_splits_the_text() -> None:
+    text = "<r><p>前<b>中</b>後</p></r>"
+    split = xml_element_ranges(text, ["前", "中", "後"])
+    assert split is not None
+    assert [item.locator for item in split] == [
+        "line=1;col=3;tag=p",
+        "line=1;col=7;tag=b",
+        "line=1;col=3;tag=p",
+    ]
+
+
+@pytest.mark.parametrize(
+    "outputs",
+    [["前"], ["前", "後"], ["中", "前", "後"], ["前", "中", "後", "余り"], ["前", "", "中後"], []],
+)
+def test_xml_ranges_need_every_character_in_order(outputs: list[str]) -> None:
+    """原本の文字が抜ける・順番が違う・原本に無い出力なら、位置を記録しない。"""
+    assert xml_element_ranges("<r><p>前<b>中</b>後</p></r>", outputs) is None
+
+
+def test_xml_ranges_allow_only_marks_that_the_parser_cleans() -> None:
+    text = "<r><a>● 項目</a><a>本文</a></r>"
+    assert xml_element_ranges(text, ["項目", "本文"]) is None
+    cleaned = xml_element_ranges(
+        text, ["項目", "本文"], clean=lambda value: value.strip().removeprefix("●").strip()
+    )
+    assert cleaned is not None and len(cleaned) == 2
+
+
+def test_xml_ranges_record_values_that_the_parser_cleans_to_empty() -> None:
+    text = "<r><a>-</a><a>本文</a><b>○</b><b> - </b><a>末尾</a><c>-</c></r>"
+    outputs = ["", "本文", "", "", "末尾", ""]
+    ranges = xml_element_ranges(text, outputs, clean=lambda value: value.strip().strip("-○"))
+    assert ranges is not None
+    assert [text[item.source_start : item.source_start + 5] for item in ranges] == [
+        "<a>-<",
+        "<a>本文",
+        "<b>○<",
+        "<b> -",
+        "<a>末尾",
+        "<c>-<",
+    ]
+    assert xml_element_ranges(text, outputs) is None
 
 
 def test_xml_rejects_broken_source() -> None:
     with pytest.raises(expat.ExpatError):
-        xml_leaves("<a><b></a>")
+        xml_element_ranges("<a><b></a>", [])
 
 
 def test_text_blocks_and_locator_use_character_and_line_coordinates() -> None:
@@ -351,27 +403,54 @@ def test_adapter_rewrites_json_text_only_for_the_same_value() -> None:
     assert other.text == "要素の形から戻した本文"
 
 
+def _upstream_table(html: str) -> list[object]:
+    return [SimpleNamespace(text="つながった本文", metadata={"text_as_html": html})]
+
+
+ONE_COLUMN = "<table><tr><td>値</td></tr><tr><td>値</td></tr></table>"
+
+
 @pytest.mark.parametrize(
     ("data", "expected"),
     [
         ("値0\n値1\n\n値2\n".encode(), "値0\n値1\n値2"),
         ('"値\n続き"\n値1\n'.encode(), "値 続き\n値1"),
+        ("値 0\n値 1 a\n".encode(), "値 0\n値 1 a"),
+        ("値0\r値1\r".encode(), "値0\n値1"),
+        ('項目\n"甲,乙"\n'.encode(), "項目\n甲,乙"),
+        ("題\n名;値\n甲;1\n".encode(), "題\n名;値\n甲;1"),
     ],
 )
 def test_single_column_csv_has_one_line_per_record(data: bytes, expected: str) -> None:
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
-    table = registry._single_column_csv_table(data, profile, "text/csv")
-    assert table is not None and isinstance(table.table, SimpleNamespace)
-    assert table.table.text == expected
-    assert table.has_spaces is False
+    rebuilt: Any = registry._with_unsplit_csv_rows(
+        _upstream_table(ONE_COLUMN), data, profile, "text/csv"
+    )
+    (table,) = rebuilt
+    assert table.text == expected
+    assert table.metadata is None
 
 
-@pytest.mark.parametrize("data", [b"a,b\nc,d\n", b"a;b\n", b"a|b\n", b"a\tb\n", b"", b"\n"])
-def test_csv_with_delimiter_candidates_stays_with_unstructured(data: bytes) -> None:
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", "\r"])
+def test_csv_under_a_title_line_is_split_by_comma(line_break: str) -> None:
+    """表題の行から区切りを決められず 1 列になった CSV も、表の行と列を失わない（#7030）。"""
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
-    assert registry._single_column_csv_table(data, profile, "text/csv") is None
+    data = '題\n\n名,値\n甲,"1,<0>"\n'.replace("\n", line_break).encode()
+    rebuilt: Any = registry._with_unsplit_csv_rows(
+        _upstream_table(ONE_COLUMN), data, profile, "text/csv"
+    )
+    (table,) = rebuilt
+    assert table.metadata["text_as_html"] == (
+        "<table><tr><td>題</td><td></td></tr><tr><td>名</td><td>値</td></tr>"
+        "<tr><td>甲</td><td>1,&lt;0&gt;</td></tr></table>"
+    )
 
 
-def test_only_csv_is_handled_as_single_column() -> None:
-    profile = SourceProfile.model_construct(extension=".tsv", content_type="text/tsv")
-    assert registry._single_column_csv_table(b"a\nb\n", profile, "text/tsv") is None
+def test_other_tables_stay_as_unstructured_made_them() -> None:
+    csv_profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
+    tsv_profile = SourceProfile.model_construct(extension=".tsv", content_type="text/tsv")
+    split = _upstream_table("<table><tr><td>a</td><td>b</td></tr></table>")
+    single = _upstream_table(ONE_COLUMN)
+    assert registry._with_unsplit_csv_rows(split, b"a,b\n", csv_profile, "text/csv") is split
+    assert registry._with_unsplit_csv_rows(single, b"\n", csv_profile, "text/csv") is single
+    assert registry._with_unsplit_csv_rows(single, b"a\nb\n", tsv_profile, "text/tsv") is single

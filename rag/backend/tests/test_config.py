@@ -738,7 +738,7 @@ def test_parser_adapter_per_adapter_extras_are_declared_and_conflict_free() -> N
     assert optional["docling"] == ["docling==2.159.1", *cpu_torch]
     # pi-heif・pandoc を入れる all-docs にしない(#3351)。
     assert optional["unstructured"] == [
-        "unstructured[pdf,image,docx,pptx,xlsx,csv,tsv,md]==0.27.8",
+        "unstructured[pdf,image,docx,pptx,xlsx,csv,tsv,md]==0.27.40",
         *cpu_torch,
     ]
     assert pyproject["tool"]["uv"]["sources"]["torch"] == {"index": "pytorch-cpu"}

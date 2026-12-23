@@ -14,7 +14,7 @@ from rag_parser_core.source_map import (
     json_element_ranges,
     jsonl_element_ranges,
     source_map_artifact,
-    xml_leaves,
+    xml_element_ranges,
 )
 from rag_parser_core.structured_records import (
     DocumentLine,
@@ -227,7 +227,7 @@ def test_json_units_follow_windows_and_chunks_stay_in_start_window() -> None:
 
 
 def test_xml_tags_follow_windows_in_source_order() -> None:
-    """要素が閉じる順は原本の順と違うことがある。開始位置で所属させる。"""
+    """要素は、本文を含むいちばん内側のタグの開始位置で所属させる。"""
     text = (
         "<root>\n"
         + "".join(
@@ -237,10 +237,12 @@ def test_xml_tags_follow_windows_in_source_order() -> None:
         + "</root>"
     )
     data = text.encode()
-    leaves = xml_leaves(text)
-    ranges = {f"x{i}": [leaf.source_range] for i, leaf in enumerate(leaves)}
+    texts = [value for i in range(600) for value in (f"前の文字 {i}", f"名前 {i}", f"注記 {i}")]
+    spans = xml_element_ranges(text, texts)
+    assert spans is not None
+    ranges = {f"x{i}": [span] for i, span in enumerate(spans)}
     payload = {
-        "elements": [{"element_id": f"x{i}", "text": leaf.text} for i, leaf in enumerate(leaves)],
+        "elements": [{"element_id": f"x{i}", "text": value} for i, value in enumerate(texts)],
         "parser_artifacts": {"source_map": source_map_artifact(data, text, "xml_source", ranges)},
     }
     windows = list(_windows(payload, data))

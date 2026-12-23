@@ -8,10 +8,6 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [
-    { name = "filelock", specifier = ">=4.3.0" },
-    { name = "pypdf", specifier = ">=7.2,<8" },
-]
 excludes = [
     "pi-heif",
     "pypandoc-binary",
@@ -2492,7 +2488,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'unstructured'", specifier = ">=2.13,<3", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torchvision", marker = "extra == 'docling'", specifier = ">=0.28,<1", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torchvision", marker = "extra == 'unstructured'", specifier = ">=0.28,<1", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "unstructured", extras = ["pdf", "image", "docx", "pptx", "xlsx", "csv", "tsv", "md"], marker = "extra == 'unstructured'", specifier = "==0.27.8" },
+    { name = "unstructured", extras = ["pdf", "image", "docx", "pptx", "xlsx", "csv", "tsv", "md"], marker = "extra == 'unstructured'", specifier = "==0.27.40" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.37" },
 ]
 provides-extras = ["docling", "unstructured"]
@@ -4036,10 +4032,11 @@ wheels = [
 
 [[package]]
 name = "unstructured"
-version = "0.27.8"
+version = "0.27.40"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
+    { name = "certifi" },
     { name = "charset-normalizer" },
     { name = "emoji" },
     { name = "filelock" },
@@ -4064,9 +4061,9 @@ dependencies = [
     { name = "unstructured-client" },
     { name = "wrapt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f1/dd/4ce6d239b133bd7c17c7b68b6a9af19453a2620b3e1e1de5ac7165333414/unstructured-0.27.8.tar.gz", hash = "sha256:23e46e424e1fc357f26b93353347ce30859e87f278aba20e3f2470507efdf443", size = 1570860, upload-time = "2026-09-22T04:15:51.014Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6a/35/e6233f4f35dae45823fff22456a96cf038c9769a8810c6748285463334f2/unstructured-0.27.40.tar.gz", hash = "sha256:9a706cbe79344e44b240390b32f93fac98dbf500ee6678a7d6d80c87ed577b43", size = 1646552, upload-time = "2026-12-20T19:57:47.751Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1f/16/9e4042c8a5c20fa39e78bcdc6aaad32c661ab316e974c9627b4778f4b46f/unstructured-0.27.8-py3-none-any.whl", hash = "sha256:74d34b3dd9d94b7c5812c480e5ee4d886ad152ff9a62e68c6dd9bc53d833397b", size = 1631185, upload-time = "2026-09-22T04:15:48.668Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/2d/b550e06d4368a9a21a2d3d56fe8401f3a2d93385309e6f6339f121c03107/unstructured-0.27.40-py3-none-any.whl", hash = "sha256:f24d844ee674b3b4229f172417b260929cbd5fd93392744595386e14c9dcaa22", size = 1708326, upload-time = "2026-12-20T19:57:45.808Z" },
 ]
 
 [package.optional-dependencies]
@@ -4105,7 +4102,6 @@ tsv = [
 ]
 xlsx = [
     { name = "msoffcrypto-tool" },
-    { name = "networkx" },
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "xlrd" },

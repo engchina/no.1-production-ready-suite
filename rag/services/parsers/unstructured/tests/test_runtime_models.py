@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -74,3 +77,40 @@ def test_health_is_degraded_until_models_are_deployed(
     monkeypatch.setattr(unstructured_models, "_check_snapshot", lambda *_args: None)
     with TestClient(app) as client:
         assert client.get("/health").json()["status"] == "ok"
+
+
+@pytest.mark.parametrize("module", ["app.main", "rag_parser_core.unstructured_models"])
+def test_unstructured_does_not_send_usage_or_print_a_notice(module: str) -> None:
+    """サービスの起動と配備のモデルの検証のどちらでも、読み込みと解析のときに外部へ送らない（#7084）。"""
+    script = f"""
+import socket
+def deny(*args, **kwargs):
+    print("SENT", flush=True)
+    raise OSError("test")
+socket.getaddrinfo = deny
+import {module}
+import io, time
+from unstructured.partition.csv import partition_csv
+from unstructured.partition.text import partition_text
+from unstructured.utils import _telemetry_opt_out
+assert _telemetry_opt_out()
+partition_csv(file=io.BytesIO(b"a,b\\n1,2\\n"))
+partition_text(text="本文です。")
+time.sleep(0.5)
+"""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"DO_NOT_TRACK", "SCARF_NO_ANALYTICS", "UNSTRUCTURED_DISABLE_NOTICE"}
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "SENT" not in result.stdout
+    assert "UNSTRUCTURED_DISABLE_NOTICE" not in result.stdout + result.stderr

@@ -107,7 +107,7 @@ _FINAL_VISION_STATUSES = frozenset({"succeeded", "skipped"})
 _BBOX_TOLERANCE = 0.01
 # 原点が左下(y が上向き)の座標系。Unstructured の ``Orientation.CARTESIAN`` の PointSpace と
 # RelativeCoordinateSystem(unstructured/documents/coordinates.py)。PixelSpace は左上原点
-# (``Orientation.SCREEN``)。0.27.8 の PDF はどの戦略でも PixelSpace(pdfminer の左下原点は
+# (``Orientation.SCREEN``)。0.27.40 の PDF はどの戦略でも PixelSpace(pdfminer の左下原点は
 # ``rect_to_bbox`` で左上へ直してある)なので、通常はこの変換を通らない(#512)。
 _BOTTOM_LEFT_COORDINATE_SYSTEMS = frozenset({"pointspace", "relativecoordinatesystem"})
 
