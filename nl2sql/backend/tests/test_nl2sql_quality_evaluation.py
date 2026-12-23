@@ -2009,6 +2009,11 @@ def test_oracle_repository_delete_job_rolls_back_on_delete_error() -> None:
     assert connection.rollbacks == 1
 
 
+def _forget_workbooks(service: Any) -> None:
+    """原本を保存していない job（#4221 の更新の前に投入した job）を再現する。"""
+    service._repository._workbooks.clear()
+
+
 def test_results_workbook_preserves_sql_text_and_strips_illegal_characters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2035,6 +2040,7 @@ def test_results_workbook_preserves_sql_text_and_strips_illegal_characters(
         filename="cases.xlsx",
     )
     service.run_job(job_id=submitted.job_id)
+    _forget_workbooks(service)
     filename, content = service.results_workbook(submitted.job_id)
     workbook = load_workbook(io.BytesIO(content))
     details = workbook["評価結果"]

@@ -25,6 +25,12 @@ from pr_backend_core.api import paginate
 from pr_backend_core.bounded_calls import BoundedCallAborted, BoundedCallFailed, SyncBoundedCaller
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pr_backend_core.observability.request_context import bind_log_context
+from pr_backend_core.xlsx_append_columns import (
+    AppendedColumn,
+    CellValue,
+    XlsxAppendError,
+    append_columns,
+)
 
 from app.settings import get_settings
 
@@ -80,6 +86,29 @@ _TERMINAL_STATUSES = {
 }
 _EMPTY_ROW_STOP_THRESHOLD = 100
 _SQL_NO_SPACE_AROUND = frozenset("(),=<>+-*/")
+# 結果の Excel の、試行ごとの結果の項目（見出しと列の幅）。値は `_result_values` が同じ順で返す。
+_RESULT_COLUMNS = (
+    ("生成SQL", 64),
+    ("正規化SQL", 64),
+    ("安全", 10),
+    ("SELECTのみ", 12),
+    ("参照オブジェクト", 32),
+    ("構造要約", 38),
+    ("リスク", 38),
+    ("生成時間(ms)", 14),
+    ("LLM分析時間(ms)", 16),
+    ("総時間(ms)", 14),
+    ("LLM判定", 16),
+    ("確信度", 12),
+    ("LLM分析概要", 40),
+    ("差分", 40),
+    ("LLMリスク", 40),
+    ("修正提案", 48),
+    ("生成エラー", 38),
+    ("LLM分析エラー", 38),
+)
+# 利用者がファイルの中で書き込む空欄。
+_REVIEW_COLUMNS = (("人手判定", 16), ("人手コメント", 40))
 
 
 def _utc_now() -> str:
@@ -119,6 +148,103 @@ def _select_only_label(analysis: QualityEvaluationDeterministicAnalysis) -> str:
     if not analysis.safety_checked:
         return "省略"
     return "OK" if analysis.is_select_only else "NG"
+
+
+def _cases_sheet(workbook: Any) -> Any:
+    """評価ケースのシート。名前が cases のシートが無ければ、開いたときに選ばれているシート。"""
+    return next(
+        (item for item in workbook.worksheets if item.title.strip().casefold() == "cases"),
+        workbook.active,
+    )
+
+
+def _result_values(result: QualityEvaluationResult) -> list[CellValue]:
+    """1 つの試行の結果（`_RESULT_COLUMNS` の順）。"""
+    analysis = result.deterministic_analysis
+    judge = result.judge
+    return [
+        result.generated_sql,
+        result.normalized_sql,
+        "OK" if analysis.is_safe else "NG",
+        _select_only_label(analysis),
+        "\n".join(analysis.referenced_objects),
+        analysis.structure_summary,
+        "\n".join(analysis.risk_findings),
+        result.generation_elapsed_ms,
+        result.judge_elapsed_ms,
+        result.total_elapsed_ms,
+        result.verdict.value,
+        judge.confidence if judge else None,
+        judge.summary if judge else "",
+        "\n".join(judge.differences) if judge else "",
+        "\n".join(judge.risks) if judge else "",
+        judge.correction_suggestion if judge else "",
+        result.generation_error,
+        result.judge_error,
+    ]
+
+
+def _generation_conditions(job: QualityEvaluationJobRecord) -> list[tuple[str, str | int]]:
+    """測った生成の条件。画面には出ないので、どちらの形の Excel にも残す（D-6347）。"""
+    return [
+        (
+            "オントロジーの文脈",
+            "記録なし（渡していない）"
+            if job.use_ontology_context is None
+            else "渡す"
+            if job.use_ontology_context
+            else "渡さない",
+        ),
+        ("オントロジーの公開版ID", job.ontology_release_id or ""),
+        (
+            "オントロジーの公開版",
+            job.ontology_display_version if job.ontology_display_version is not None else "",
+        ),
+        ("用語集", "使う" if job.use_glossary else "使わない"),
+    ]
+
+
+def _source_workbook_with_results(
+    source: bytes, job: QualityEvaluationJobRecord, results: list[QualityEvaluationResult]
+) -> bytes:
+    """投入した Excel のケースの行の右に、結果の列を足したファイル（#4221）。
+
+    行は投入のときの行番号（`excel_row`）で決め、質問の文字では探さない。列はエンジン × 繰り返しの
+    試行ごとに並べる。中止などで結果の無い試行は、状態を「未実行」にする。
+    """
+    attempts = [
+        (engine, repetition)
+        for engine in job.engines
+        for repetition in range(1, job.repeat_count + 1)
+    ]
+    columns: list[AppendedColumn] = []
+    for engine, repetition in attempts:
+        prefix = _ENGINE_LABELS[engine] + (f"（{repetition}回目）" if job.repeat_count > 1 else "")
+        columns.append(AppendedColumn(f"{prefix}: 状態", width=10))
+        columns.extend(
+            AppendedColumn(f"{prefix}: {header}", width=width) for header, width in _RESULT_COLUMNS
+        )
+    columns.append(AppendedColumn("評価条件", width=40))
+    columns.extend(AppendedColumn(header, width=width) for header, width in _REVIEW_COLUMNS)
+
+    by_attempt = {(item.case_no, item.engine, item.repetition_no): item for item in results}
+    conditions = "\n".join(
+        f"{label}: {value}" for label, value in _generation_conditions(job) if value != ""
+    )
+    rows: dict[int, list[CellValue]] = {}
+    for case in job.cases:
+        values: list[CellValue] = []
+        for engine, repetition in attempts:
+            result = by_attempt.get((case.case_no, engine, repetition))
+            if result is None:
+                values.extend(["未実行", *[None] * len(_RESULT_COLUMNS)])
+                continue
+            failed = bool(result.generation_error or result.judge_error)
+            values.append("エラー" if failed else "完了")
+            values.extend(None if value == "" else value for value in _result_values(result))
+        rows[case.excel_row] = [*values, conditions, *[None] * len(_REVIEW_COLUMNS)]
+    sheet = _cases_sheet(load_workbook(io.BytesIO(source), read_only=True))
+    return append_columns(source, sheet_title=sheet.title, columns=columns, rows=rows)
 
 
 def _outer_order_by(sql: str) -> list[dict[str, str]] | None:
@@ -383,10 +509,7 @@ class QualityEvaluationService:
             raise QualityEvaluationValidationError(
                 ["ファイルを Excel ブックとして読み込めません。"]
             ) from exc
-        sheet = next(
-            (item for item in workbook.worksheets if item.title.strip().casefold() == "cases"),
-            workbook.active,
-        )
+        sheet = _cases_sheet(workbook)
         header_map: dict[str, int] = {}
         header_row = next(sheet.iter_rows(min_row=1, max_row=1), ())
         for index, cell in enumerate(header_row, start=1):
@@ -532,7 +655,10 @@ class QualityEvaluationService:
                     f"{capabilities.limits.max_attempts} 回を超えています。"
                 ]
             )
-        cases = _checked_cases(cases)
+        checked_cases = _checked_cases(cases)
+        # 個人情報を伏せた質問は、伏せる前の文を保存しない（#5110）。原本も残さず、結果は
+        # 結果だけの Excel で返す。
+        source_workbook = content if checked_cases == cases else None
         now = _utc_now()
         job = QualityEvaluationJobRecord(
             job_id=str(uuid.uuid4()),
@@ -541,7 +667,7 @@ class QualityEvaluationService:
             profile_category=profile.category,
             engines=deduplicated_engines,
             repeat_count=repeat_count,
-            cases=cases,
+            cases=checked_cases,
             total_attempts=total_attempts,
             actor_user_uuid=actor_user_uuid,
             input_filename=Path(filename).name[:255],
@@ -551,7 +677,7 @@ class QualityEvaluationService:
             use_glossary=use_glossary,
             updated_at=now,
         )
-        self._repository.save_job(job)
+        self._repository.save_job(job, workbook=source_workbook)
         logger.info(
             "quality_evaluation_submitted",
             extra={
@@ -1842,6 +1968,24 @@ class QualityEvaluationService:
                 "評価が完了していないため Excel をダウンロードできません。"
             )
         results = self._repository.all_results(job_id)
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        filename = f"nl2sql_quality_evaluation_{timestamp}_{job.job_id}.xlsx"
+        source = self._repository.get_workbook(job_id)
+        if source is not None:
+            try:
+                return filename, _source_workbook_with_results(source, job, results)
+            except XlsxAppendError as exc:
+                # 例外の文は固定の文で、ファイルの中身・名前を含まない。
+                logger.warning(
+                    "quality_evaluation_source_workbook_append_failed",
+                    extra={"job_id": job.job_id, "reason": str(exc)},
+                )
+        return filename, self._results_only_workbook(job, results)
+
+    def _results_only_workbook(
+        self, job: QualityEvaluationJobRecord, results: list[QualityEvaluationResult]
+    ) -> bytes:
+        """結果だけの Excel（原本を保存していない job と、原本に列を足せないとき）。"""
         workbook = Workbook()
         summary = workbook.active
         summary.title = "概要"
@@ -1853,20 +1997,7 @@ class QualityEvaluationService:
             ["ケース数", len(job.cases)],
             ["繰り返し回数", job.repeat_count],
             ["総試行回数", job.total_attempts],
-            [
-                "オントロジーの文脈",
-                "記録なし（渡していない）"
-                if job.use_ontology_context is None
-                else "渡す"
-                if job.use_ontology_context
-                else "渡さない",
-            ],
-            ["オントロジーの公開版ID", job.ontology_release_id or ""],
-            [
-                "オントロジーの公開版",
-                job.ontology_display_version if job.ontology_display_version is not None else "",
-            ],
-            ["用語集", "使う" if job.use_glossary else "使わない"],
+            *[[label, value] for label, value in _generation_conditions(job)],
             ["注記", "LLM 判定は補助意見であり、SQL のデータベース実行結果ではありません。"],
         ]
         for row in summary_rows:
@@ -1907,30 +2038,10 @@ class QualityEvaluationService:
             "期待SQL",
             "エンジン",
             "繰り返し番号",
-            "生成SQL",
-            "正規化SQL",
-            "安全",
-            "SELECTのみ",
-            "参照オブジェクト",
-            "構造要約",
-            "リスク",
-            "生成時間(ms)",
-            "LLM分析時間(ms)",
-            "総時間(ms)",
-            "LLM判定",
-            "確信度",
-            "LLM分析概要",
-            "差分",
-            "LLMリスク",
-            "修正提案",
-            "生成エラー",
-            "LLM分析エラー",
-            "人手判定",
-            "人手コメント",
+            *[header for header, _ in (*_RESULT_COLUMNS, *_REVIEW_COLUMNS)],
         ]
         details.append(headers)
         for result in results:
-            judge = result.judge
             row = [
                 result.case_no,
                 result.case_id,
@@ -1939,34 +2050,14 @@ class QualityEvaluationService:
                 result.expected_sql,
                 _ENGINE_LABELS[result.engine],
                 result.repetition_no,
-                result.generated_sql,
-                result.normalized_sql,
-                "OK" if result.deterministic_analysis.is_safe else "NG",
-                _select_only_label(result.deterministic_analysis),
-                "\n".join(result.deterministic_analysis.referenced_objects),
-                result.deterministic_analysis.structure_summary,
-                "\n".join(result.deterministic_analysis.risk_findings),
-                result.generation_elapsed_ms,
-                result.judge_elapsed_ms,
-                result.total_elapsed_ms,
-                result.verdict.value,
-                judge.confidence if judge else None,
-                judge.summary if judge else "",
-                "\n".join(judge.differences) if judge else "",
-                "\n".join(judge.risks) if judge else "",
-                judge.correction_suggestion if judge else "",
-                result.generation_error,
-                result.judge_error,
-                "",
-                "",
+                *_result_values(result),
+                *[""] * len(_REVIEW_COLUMNS),
             ]
             _append_safe_excel_row(details, row)
         self._format_workbook(summary, details, len(headers), engine_header)
         buffer = io.BytesIO()
         workbook.save(buffer)
-        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-        filename = f"nl2sql_quality_evaluation_{timestamp}_{job.job_id}.xlsx"
-        return filename, buffer.getvalue()
+        return buffer.getvalue()
 
     def _format_workbook(
         self, summary: Any, details: Any, detail_columns: int, engine_header: int
@@ -1990,8 +2081,8 @@ class QualityEvaluationService:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
         details.freeze_panes = "A2"
         details.auto_filter.ref = f"A1:{get_column_letter(detail_columns)}{max(details.max_row, 1)}"
-        widths = [12, 18, 10, 42, 64, 24, 12, 64, 64, 10, 12, 32, 38, 38]
-        widths += [14, 16, 14, 16, 12, 40, 40, 40, 48, 38, 38, 16, 40]
+        widths = [12, 18, 10, 42, 64, 24, 12]
+        widths += [width for _, width in (*_RESULT_COLUMNS, *_REVIEW_COLUMNS)]
         for index, width in enumerate(widths, start=1):
             details.column_dimensions[get_column_letter(index)].width = width
         for row in details.iter_rows(min_row=2):

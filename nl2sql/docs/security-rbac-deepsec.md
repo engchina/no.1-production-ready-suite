@@ -1,10 +1,10 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 # アプリケーション認証・RBAC・Deep Data Security 運用ガイド
@@ -192,6 +192,11 @@ system_admin が他の利用者のデータにできるのは閲覧と運用の�
 - 規則の外: フィードバック管理（`GET /nl2sql/feedback`・`/feedback/admin-review`・`DELETE /feedback/{id}`）・品質評価・
   利用状況などの「改善・運用」は、それぞれの権限のまま。`POST /nl2sql/similar-history`（管理者が良いと評価した
   過去の SQL の候補）は、管理者が確かめた共有の知識なので、業務プロファイルの範囲で全員の物を返す。
+- SQL 生成評価の結果の Excel（`GET /nl2sql/quality-evaluations/{job_id}/results.xlsx`）は、投入した Excel のケースの行の右に
+  結果の列を足したファイル（#4221）。原本は job と同じ transaction で `NL2SQL_EVALUATION_WORKBOOKS` に保存し、job を消すと一緒に
+  消える。見える範囲は評価の結果と同じ（`menu.evaluation` と、評価した業務プロファイルの利用権限。投入した本人に限らない）なので、
+  **評価に使わないシート・列も、結果をダウンロードできる人に見える**。安全チェックが質問の個人情報を伏せた評価は、伏せる前の
+  文を残さないため原本を保存せず、結果だけのファイル（「概要」「評価結果」）を返す。安全チェックが見るのは質問の列だけ。
 - MCP（`nl2sql_get_job`・`nl2sql_cancel_job`・`nl2sql_cancel_requirement`）も同じ規則: 本人のジョブ・session だけ、キー（または
   サービストークン）の利用者が system_admin なら全員のジョブ・session を見て、ジョブ・確認を取り消せる（運用の操作。#3244。
   キーの製品・業務プロファイルの範囲の制限は残す）。

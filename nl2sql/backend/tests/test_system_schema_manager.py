@@ -92,10 +92,10 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
     assert created["TABLE"] == set(MANAGED_TABLES)
     assert created["INDEX"] == set(MANAGED_INDEXES)
     assert created["SEQUENCE"] == set(MANAGED_SEQUENCES)
-    assert len(MANAGED_TABLES) == 32
+    assert len(MANAGED_TABLES) == 33
     assert len(MANAGED_INDEXES) == 30
     assert len(MANAGED_SEQUENCES) == 1
-    assert len(MANAGED_OBJECTS) == 63
+    assert len(MANAGED_OBJECTS) == 64
     assert [migration.version for migration in MIGRATIONS] == [
         0,
         1,
@@ -117,6 +117,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         27,
         28,
         29,
+        30,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -189,6 +190,60 @@ def test_db_admin_chat_migration_creates_conversation_tables_and_indexes() -> No
     )
 
 
+def test_quality_evaluation_workbook_migration_adds_one_table_deleted_with_its_job() -> None:
+    # #4221: 原本の表を足すだけ。既存の表・行は変えず、原本は job を消すと一緒に消える。
+    migration = next(item for item in MIGRATIONS if item.version == 30)
+    assert migration.created_objects == frozenset({("NL2SQL_EVALUATION_WORKBOOKS", "TABLE")})
+    (statement,) = split_migration_sql(migration.path.read_text())
+    normalized = " ".join(statement.split())
+    assert (
+        "FOREIGN KEY (JOB_ID) REFERENCES NL2SQL_EVALUATION_JOBS (JOB_ID) ON DELETE CASCADE"
+        in normalized
+    )
+    assert MANAGED_COLUMNS["NL2SQL_EVALUATION_WORKBOOKS"] == ("JOB_ID", "CONTENT", "CREATED_AT")
+    # DROP は manifest の逆順（原本が job より先）。
+    assert MANAGED_TABLES.index("NL2SQL_EVALUATION_JOBS") < MANAGED_TABLES.index(
+        "NL2SQL_EVALUATION_WORKBOOKS"
+    )
+
+
+class _TableExistsConnection:
+    """表が既にある Oracle（CREATE TABLE が ORA-00955）。"""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+        self.commits = 0
+
+    def cursor(self) -> Any:
+        statements = self.statements
+
+        class Cursor(_RecordingCursor):
+            def execute(self, sql: str, binds: dict[str, Any] | None = None) -> None:
+                super().execute(sql, binds)
+                if sql.startswith("CREATE TABLE"):
+                    raise RuntimeError("ORA-00955: name is already used by an existing object")
+
+        return Cursor(statements)
+
+    def commit(self) -> None:
+        self.commits += 1
+
+
+def test_quality_evaluation_workbook_migration_resumes_after_an_interruption() -> None:
+    """表を作った後、台帳に書く前に止まっても、もう一度の適用で台帳に書いて終わる。"""
+    ledger = {m.version: m.checksum for m in MIGRATIONS if m.version != 30}
+    assert classify_system_schema_status(set(MANAGED_OBJECTS), ledger) == "outdated"
+    manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
+    plan = manager._plan_migrations({"pending_versions": [30], "missing_objects": []})
+    assert [migration.version for migration in plan] == [30]
+    connection = _TableExistsConnection()
+
+    manager._apply_migration(connection, plan[0])
+
+    assert "MERGE INTO NL2SQL_SCHEMA_MIGRATIONS" in connection.statements[-1]
+    assert connection.commits == 1
+
+
 def test_object_metadata_covers_manifest_order_and_marks_missing_objects() -> None:
     manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
     created_at = datetime(2026, 8, 29, tzinfo=UTC)
@@ -209,7 +264,7 @@ def test_object_metadata_covers_manifest_order_and_marks_missing_objects() -> No
     metadata = manager._build_object_metadata(existing_objects, table_metadata, owner="NL2SQL_APP")
 
     assert [(item["name"], item["object_type"]) for item in metadata] == list(MANAGED_OBJECTS)
-    assert sum(item["object_type"] == "TABLE" for item in metadata) == 32
+    assert sum(item["object_type"] == "TABLE" for item in metadata) == 33
     assert sum(item["object_type"] == "INDEX" for item in metadata) == 30
     assert sum(item["object_type"] == "SEQUENCE" for item in metadata) == 1
     assert metadata[0] == {
@@ -623,7 +678,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -642,7 +697,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
 
     result = manager.initialize()
 
-    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29]
+    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
     assert result["existing_object_count"] == len(MANAGED_OBJECTS)

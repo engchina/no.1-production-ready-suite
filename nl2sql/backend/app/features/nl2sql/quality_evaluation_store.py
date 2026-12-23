@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from typing import Any, Protocol
 
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
@@ -38,7 +39,15 @@ def _read_lob(value: Any) -> str:
 class QualityEvaluationRepository(Protocol):
     mode: str
 
-    def save_job(self, job: QualityEvaluationJobRecord) -> QualityEvaluationJobRecord: ...
+    def save_job(
+        self, job: QualityEvaluationJobRecord, *, workbook: bytes | None = None
+    ) -> QualityEvaluationJobRecord:
+        """job を保存する。`workbook`（投入した Excel の原本）は同じ transaction で保存する。"""
+        ...
+
+    def get_workbook(self, job_id: str) -> bytes | None:
+        """job に投入した Excel の原本。保存していない job は None。"""
+        ...
 
     def save_job_if_active(
         self, job: QualityEvaluationJobRecord
@@ -86,11 +95,20 @@ class MemoryQualityEvaluationRepository:
         self._lock = threading.RLock()
         self._jobs: dict[str, QualityEvaluationJobRecord] = {}
         self._results: dict[tuple[str, int, str, int], QualityEvaluationResult] = {}
+        self._workbooks: dict[str, bytes] = {}
 
-    def save_job(self, job: QualityEvaluationJobRecord) -> QualityEvaluationJobRecord:
+    def save_job(
+        self, job: QualityEvaluationJobRecord, *, workbook: bytes | None = None
+    ) -> QualityEvaluationJobRecord:
         with self._lock:
             self._jobs[job.job_id] = job.model_copy(deep=True)
+            if workbook is not None:
+                self._workbooks[job.job_id] = workbook
             return job.model_copy(deep=True)
+
+    def get_workbook(self, job_id: str) -> bytes | None:
+        with self._lock:
+            return self._workbooks.get(job_id)
 
     def save_job_if_active(
         self, job: QualityEvaluationJobRecord
@@ -149,6 +167,7 @@ class MemoryQualityEvaluationRepository:
             job = self._jobs.pop(job_id, None)
             if job is None:
                 return None
+            self._workbooks.pop(job_id, None)
             self._results = {
                 key: result for key, result in self._results.items() if key[0] != job_id
             }
@@ -259,23 +278,47 @@ class OracleQualityEvaluationRepository:
             "payload": payload,
         }
 
-    def save_job(self, job: QualityEvaluationJobRecord) -> QualityEvaluationJobRecord:
+    def save_job(
+        self, job: QualityEvaluationJobRecord, *, workbook: bytes | None = None
+    ) -> QualityEvaluationJobRecord:
         binds = self._job_binds(job)
         with self._connection_factory() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "MERGE INTO NL2SQL_EVALUATION_JOBS t USING (SELECT :job_id JOB_ID FROM DUAL) s "
-                "ON (t.JOB_ID = s.JOB_ID) WHEN MATCHED THEN UPDATE SET "
-                "t.STATUS = :status, t.PROFILE_ID = :profile_id, t.WORKER_ID = :worker_id, "
-                "t.HEARTBEAT_AT = :heartbeat_at, t.LEASE_EXPIRES_AT = :lease_expires_at, "
-                "t.ATTEMPT_NO = :attempt_no, t.PAYLOAD_JSON = :payload, "
-                "t.UPDATED_AT = SYSTIMESTAMP WHEN NOT MATCHED THEN INSERT "
-                "(JOB_ID, STATUS, PROFILE_ID, WORKER_ID, HEARTBEAT_AT, LEASE_EXPIRES_AT, "
-                "ATTEMPT_NO, PAYLOAD_JSON) VALUES (:job_id, :status, :profile_id, :worker_id, "
-                ":heartbeat_at, :lease_expires_at, :attempt_no, :payload)",
-                binds,
-            )
-            connection.commit()
+            try:
+                cursor.execute(
+                    "MERGE INTO NL2SQL_EVALUATION_JOBS t USING (SELECT :job_id JOB_ID FROM DUAL) s "
+                    "ON (t.JOB_ID = s.JOB_ID) WHEN MATCHED THEN UPDATE SET "
+                    "t.STATUS = :status, t.PROFILE_ID = :profile_id, t.WORKER_ID = :worker_id, "
+                    "t.HEARTBEAT_AT = :heartbeat_at, t.LEASE_EXPIRES_AT = :lease_expires_at, "
+                    "t.ATTEMPT_NO = :attempt_no, t.PAYLOAD_JSON = :payload, "
+                    "t.UPDATED_AT = SYSTIMESTAMP WHEN NOT MATCHED THEN INSERT "
+                    "(JOB_ID, STATUS, PROFILE_ID, WORKER_ID, HEARTBEAT_AT, LEASE_EXPIRES_AT, "
+                    "ATTEMPT_NO, PAYLOAD_JSON) VALUES (:job_id, :status, :profile_id, :worker_id, "
+                    ":heartbeat_at, :lease_expires_at, :attempt_no, :payload)",
+                    binds,
+                )
+                if workbook is not None:
+                    # 中身は 32,767 byte を超える。型を指定しないと bind が RAW になる。
+                    cursor.setinputsizes(content=import_module("oracledb").DB_TYPE_BLOB)
+                    cursor.execute(
+                        "INSERT INTO NL2SQL_EVALUATION_WORKBOOKS (JOB_ID, CONTENT) "
+                        "VALUES (:job_id, :content)",
+                        {"job_id": job.job_id, "content": workbook},
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
         return job.model_copy(deep=True)
+
+    def get_workbook(self, job_id: str) -> bytes | None:
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT CONTENT FROM NL2SQL_EVALUATION_WORKBOOKS WHERE JOB_ID = :job_id",
+                {"job_id": job_id},
+            )
+            row = cursor.fetchone()
+            # BLOB は接続を閉じる前に読む。
+            return bytes(row[0].read()) if row else None
 
     def save_job_if_active(
         self, job: QualityEvaluationJobRecord
