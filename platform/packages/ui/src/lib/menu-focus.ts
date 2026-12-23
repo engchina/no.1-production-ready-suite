@@ -10,6 +10,8 @@ import type { RefObject } from "react";
  * 「まだメニューの中」と見なすのは、トリガーと `scopeRefs`（メニューの面）だけにする。
  * 操作の行全体（`ObjectActionBar` の container など）を渡すと、同じ行の別の操作へ移した
  * フォーカスまで奪い返してしまう（#1143）。
+ * メニューが消えたときにモーダルのパネルがフォーカスを受け止めた場合（`useKeepFocusInPanel`）は、利用者の移動ではない
+ * ので戻す（#7066）。
  */
 export function restoreMenuTriggerFocus(
   triggerRef: RefObject<HTMLElement | null>,
@@ -21,6 +23,7 @@ export function restoreMenuTriggerFocus(
       active !== null &&
       active !== document.body &&
       active !== triggerRef.current &&
+      active !== triggerRef.current?.closest?.('[aria-modal="true"]') &&
       !scopeRefs.some((ref) => ref.current?.contains(active));
     if (focusMovedAway) return;
     triggerRef.current?.focus({ preventScroll: true });

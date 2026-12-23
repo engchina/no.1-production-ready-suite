@@ -13421,7 +13421,9 @@ for (const metadata of [
       const executePanel = page.locator(`#${metadata.mode}-management-panel-execute`);
       const fallback = executePanel.getByTestId(`${metadata.mode}-management-ai-fallback`);
       await expect(fallback).toBeVisible();
-      await expect(fallback.getByRole("alert")).toContainText(
+      // 読み上げの role は、同じ区画の案内をまとめた枠の 1 か所に付く（messaging.md §3.4.3）。
+      const frame = executePanel.getByRole("alert").filter({ has: page.getByTestId(`${metadata.mode}-management-ai-fallback`) });
+      await expect(frame).toContainText(
         "AI で SQL を生成できなかったため、規則ベースの SQL を表示しています"
       );
       await expect(fallback).toContainText("表・列の名前をそのまま説明に入れた仮のもの");
@@ -13434,7 +13436,7 @@ for (const metadata of [
       await expect(executePanel.getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue(metadata.sql);
       // 規則ベースの結果を「生成が完了しました」の成功の Toast と重ねない。
       await expect(page.getByText("SQL 生成が完了しました。")).toHaveCount(0);
-      const box = await fallback.boundingBox();
+      const box = await frame.boundingBox();
       const panelBox = await executePanel.boundingBox();
       expect(box && panelBox && box.width).toBeGreaterThan((panelBox?.width ?? 0) - 64);
       await expectNoHorizontalScroll(page);

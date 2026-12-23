@@ -1,9 +1,12 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import { INFORMATION_LIST_ROW_CLASS, INFORMATION_LIST_SCROLL_CLASS } from "../../lib/list-density";
+import { stabilizeMeasuredSize } from "../../lib/measured-size";
 import { cn } from "../../lib/utils";
+import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { Button } from "../ui/button";
+import { topInPage } from "./data-table";
 
 /** カラムブラウザの 1 行（1 つの項目）。 */
 export interface ColumnBrowserItem {
@@ -52,13 +55,18 @@ export interface ColumnBrowserProps {
   ariaLabel: string;
   /**
    * 狭い置き場所で表示する列（`ColumnBrowserColumn.id`）。省略すると案内の無い一番右の列。
-   * 検索の結果から開いた項目の列を見せるときに渡す（案内の出ている列は表示しない）。
+   * 絞り込みで右の列まで自動で開いたまま、上の段から順にたどらせるときに渡す（案内の出ている列は表示しない）。
    */
   activeColumnId?: string | null;
   /** 狭い置き場所で表示中の列の上の段へ戻るボタンの文言（`index` は表示中の列）。 */
   backLabel?: (index: number) => string;
   /** 狭い置き場所で上の段へ戻る（製品は `index - 1` の列の選択を外す）。 */
   onBack?: (index: number) => void;
+  /**
+   * 広い画面（md 以上）で、列の高さを 8 行から画面の下端まで拡張する（`DataTable` の `growToViewport` と同じ規則。#7065）。
+   * 画面の本文（`PageBody`）の最後に置くカラムブラウザに渡す。
+   */
+  growToViewport?: boolean;
   className?: string;
   testId?: string;
 }
@@ -73,16 +81,66 @@ const GRID_COLUMNS_CLASS: Record<number, string> = {
 
 const ROW_BUTTON_SELECTOR = "[data-column-browser-row]";
 
+/** 行が列の一覧の見える範囲からはみ出す高さ（px。上は負、下は正、見えていれば 0）。 */
+function rowOverflow(row: Element, list: Element) {
+  const rowBox = row.getBoundingClientRect();
+  const listBox = list.getBoundingClientRect();
+  if (rowBox.top < listBox.top - 1) return rowBox.top - listBox.top;
+  if (rowBox.bottom > listBox.bottom + 1) return rowBox.bottom - listBox.bottom;
+  return 0;
+}
+
+function scrollRowIntoList(row: Element, list: Element) {
+  list.scrollTop += rowOverflow(row, list);
+}
+
+/** 根の下に残す高さ（px）: 置き場所（カードなど）の下の余白と枠、`PageBody` の通常の下の余白。 */
+function bottomInsetOf(root: Element) {
+  let inset = 0;
+  for (let node = root.parentElement; node; node = node.parentElement) {
+    if (node.hasAttribute("data-page-body")) return inset + pageBodyRestingBottomInset(node);
+    const style = getComputedStyle(node);
+    inset += (Number.parseFloat(style.paddingBottom) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
+  }
+  return inset;
+}
+
+/** 列の上端から画面の下端までの高さ（px）。上の内容・画面の大きさが変わったら測り直す。 */
+function useViewportRoom(rootRef: { current: HTMLElement | null }, enabled: boolean) {
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!enabled || !root) return;
+    // 上端の位置と周りの余白は列の高さで変わらないので、自分の書き込みで循環しない。
+    const measure = () => {
+      const next = Math.floor(window.innerHeight - topInPage(root) - bottomInsetOf(root));
+      setRoom((current) => stabilizeMeasuredSize(current, next, { prefer: "smaller" }));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const body = root.closest("[data-page-body]");
+    const observer = body && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (body) observer?.observe(body);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [rootRef, enabled]);
+  return enabled ? room : undefined;
+}
+
 /**
  * 階層の一覧を列で見るカラムブラウザ（Miller columns。#2141）。段（大分類 → 中分類 → 小分類など）を
  * 左から列に並べ、選んだ項目の下の段を右の列に出す。各列は見出し（段の名前・件数・追加）と、中で縦に
- * スクロールする行の一覧（一覧の表示密度の 5 / 8 行）を持ち、ページ全体を伸ばさない。
+ * スクロールする行の一覧（一覧の表示密度の 5 / 8 行。`growToViewport` は画面の下端まで）を持ち、ページ全体を伸ばさない。
  *
  * - 置き場所（コンテナ）が 48rem 以上は全列を横に並べる。狭いと表示中の列（`activeColumnId`。省略時は案内の
  *   無い一番右の列）だけを出し、見出しの上の戻るボタンで上の段へ戻る（`onBack`）。
  * - 行は名前と補足のボタン（選択中は `aria-current="true"`・淡アクセント面 + 左バー）と、右端の操作。
  * - キーボード: ↑↓ / Home / End で列の中、→ で右の列の先頭、← で左の列の選択中の行へ移る。
  * - 選択の状態は製品が持つ（URL・作業状態に残す）。部品は状態を持たない。
+ * - 選択が変わったとき、見えていた選択中の行が項目の増減で隠れたときは、見える位置まで列の中をスクロールする
+ *   （絞り込みを解いた後も位置を見失わない）。利用者がスクロールして選択中の行から離れているときは動かさない。
  */
 export function ColumnBrowser({
   columns,
@@ -90,10 +148,27 @@ export function ColumnBrowser({
   activeColumnId,
   backLabel,
   onBack,
+  growToViewport = false,
   className,
   testId,
 }: ColumnBrowserProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const room = useViewportRoom(rootRef, growToViewport);
+  // 列ごとの、前の描画の選択と、選択中の行が見えていたか。
+  const shownSelection = useRef<{ id: string; visible: boolean }[]>([]);
+  useLayoutEffect(() => {
+    columns.forEach(({ selectedId }, index) => {
+      const row = rootRef.current?.querySelector(`[data-column-browser-column="${index}"] [aria-current="true"]`);
+      const list = row?.closest("ul");
+      if (!selectedId || !row || !list) {
+        delete shownSelection.current[index];
+        return;
+      }
+      const previous = shownSelection.current[index];
+      if (previous?.id !== selectedId || previous.visible) scrollRowIntoList(row, list);
+      shownSelection.current[index] = { id: selectedId, visible: rowOverflow(row, list) === 0 };
+    });
+  });
   const firstPlaceholder = columns.findIndex((column) => column.placeholder !== undefined);
   const deepestIndex = Math.max(0, (firstPlaceholder === -1 ? columns.length : firstPlaceholder) - 1);
   const requestedIndex = columns.findIndex((column) => column.id === activeColumnId);
@@ -150,6 +225,7 @@ export function ColumnBrowser({
         role="group"
         aria-label={ariaLabel}
         className={cn("grid gap-3", GRID_COLUMNS_CLASS[columns.length] ?? GRID_COLUMNS_CLASS[3])}
+        style={room === undefined ? undefined : ({ "--column-browser-room": `${room}px` } as CSSProperties)}
       >
         {columns.map((column, columnIndex) => {
           const active = columnIndex === activeIndex;
@@ -163,6 +239,8 @@ export function ColumnBrowser({
               data-testid={column.testId}
               className={cn(
                 "min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface",
+                // 下限は見出し（3.5rem）と 8 行（28rem）。項目が少なければ中身の高さのまま。
+                growToViewport && "md:max-h-[max(31.5rem,var(--column-browser-room,0px))]",
                 active ? "flex" : "hidden @3xl:flex"
               )}
             >
@@ -173,11 +251,13 @@ export function ColumnBrowser({
                   </Button>
                 </div>
               ) : null}
-              <div className="flex min-h-[var(--button-height-md)] items-center gap-2 border-b border-border px-3 py-2">
-                <h3 id={headingId} className="min-w-0 flex-1 truncate text-sm font-semibold text-fg" title={column.title}>
-                  {column.title}
+              {/* 高さは追加のボタン（sm）がある列にそろえる（ボタンの無い列だけ区切り線が上がらない。#7065）。 */}
+              <div className="flex min-h-[calc(var(--button-height-sm)+1rem+1px)] shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+                {/* 名前が長いときは名前だけを省略し、件数は切らない。 */}
+                <h3 id={headingId} className="flex min-w-0 flex-1 items-baseline gap-2 text-sm font-semibold text-fg" title={column.title}>
+                  <span className="truncate">{column.title}</span>{" "}
                   {column.count !== undefined ? (
-                    <span className="ml-2 text-xs font-normal tabular-nums text-fg-muted">{column.count}</span>
+                    <span className="shrink-0 text-xs font-normal tabular-nums text-fg-muted">{column.count}</span>
                   ) : null}
                 </h3>
                 {column.placeholder === undefined ? column.headerAction : null}
@@ -193,7 +273,16 @@ export function ColumnBrowser({
                     <ul
                       aria-labelledby={headingId}
                       onKeyDown={(event) => onKeyDown(columnIndex, event)}
-                      className={cn("space-y-0.5 p-1", INFORMATION_LIST_SCROLL_CLASS)}
+                      onScroll={(event) => {
+                        const shown = shownSelection.current[columnIndex];
+                        const row = event.currentTarget.querySelector('[aria-current="true"]');
+                        if (shown && row) shown.visible = rowOverflow(row, event.currentTarget) === 0;
+                      }}
+                      className={cn(
+                        "space-y-0.5 p-1",
+                        INFORMATION_LIST_SCROLL_CLASS,
+                        growToViewport && "min-h-0 md:max-h-none"
+                      )}
                     >
                       {column.items.map((item) => {
                         const custom = column.renderItem?.(item);

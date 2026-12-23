@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
@@ -15,6 +16,7 @@ from app.clients.graph_job_store import BuildConflict
 from app.config import Settings
 from app.rag import graph_dispatch as worker
 from app.schemas.graph_jobs import BuildConfirmation
+from app.schemas.graph_limits import GraphPolicy
 from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH
 
 
@@ -36,7 +38,7 @@ def test_confirmation_rejects_model_override_and_retired_consent() -> None:
 
 @pytest.fixture
 def policy() -> gate.Execution:
-    return gate.Execution({"model": "a"}, {"model": "b"}, True, "b" * 64)
+    return gate.Execution({"model": "a"}, {"model": "b"}, True, "b" * 64, "c" * 64)
 
 
 def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,6 +101,117 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     config.extraction_model_ref = None
     ready.return_value = (False, True)
     assert gate.execution(jobs) is None
+
+
+@pytest.mark.parametrize(
+    "revision,change,same_result",
+    [
+        (2, {}, True),
+        (1, {"max_concurrent": 2}, True),
+        (1, {"max_documents": 1}, True),
+        (1, {"timeout_seconds": 60}, True),
+        (1, {"generation_model": "other"}, False),
+        (1, {"generation_region": "us-chicago-1"}, False),
+        (1, {"reasoning_effort": "high"}, False),
+        (1, {"embedding": "other"}, False),
+        (1, {"config": "other"}, False),
+    ],
+)
+def test_limits_change_only_the_acceptance_digest(
+    monkeypatch: pytest.MonkeyPatch, revision: int, change: dict[str, Any], same_result: bool
+) -> None:
+    """上限と版は受付の条件だけ、結果を変える設定は実行中の条件も変える（#7062）。"""
+    settings = SimpleNamespace(
+        oci_genai_embedding_model="embed", oci_genai_embedding_region="ap-osaka-1"
+    )
+    config = SimpleNamespace(
+        extraction_model_ref=None,
+        embedding_model_ref=None,
+        publication="manual",
+        digest="config",
+        map_relations=False,
+        relation_types=(),
+    )
+    limits = GraphPolicy(
+        generation_model="model",
+        generation_region="ap-osaka-1",
+        reasoning_effort="low",
+        max_concurrent=1,
+        max_documents=1000,
+        timeout_seconds=3600,
+    )
+    monkeypatch.setattr(gate, "get_settings", lambda: settings)
+    monkeypatch.setattr(gate, "_fetch_one", Mock(return_value={"revision": 1}))
+    monkeypatch.setattr(gate, "_settings", lambda _: SimpleNamespace(config=config))
+    monkeypatch.setattr(graph_limits, "prerequisites", Mock(return_value=(True, True)))
+    monkeypatch.setattr(graph_limits, "policy", lambda *_: (1, limits))
+    jobs = Mock(kb_id="kb", active=True)
+    before = gate.execution(jobs)
+    assert before == gate.execution(jobs)
+
+    values = dict(change)
+    settings.oci_genai_embedding_model = values.pop("embedding", "embed")
+    config.digest = values.pop("config", "config")
+    changed = limits.model_copy(update=values)
+    monkeypatch.setattr(graph_limits, "policy", lambda *_: (revision, changed))
+    after = gate.execution(jobs)
+    assert before and after and after.digest != before.digest
+    assert (after.result_digest == before.result_digest) == same_result
+
+
+def test_limits_changed_after_enqueue_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, policy: gate.Execution
+) -> None:
+    """受付中に上限か版だけが変わっても、古い見積もりでは始めない（#7062）。"""
+    changed = replace(policy, digest="d" * 64)
+    monkeypatch.setattr(gate, "execution", Mock(side_effect=[policy, changed]))
+    monkeypatch.setattr(graph_limits, "inputs", Mock(return_value=(1, 100)))
+    monkeypatch.setattr(graph_limits, "lock", Mock())
+    write = Mock()
+    monkeypatch.setattr(gate, "_execute", write)
+    jobs = Mock(created_build_id="new")
+    jobs.enqueue.return_value.build_id = "new"
+    with pytest.raises(BuildConflict):
+        gate.prepare(jobs, confirmation(policy_digest=policy.digest))
+    write.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change,continued",
+    [({"digest": "d" * 64, "timeout_seconds": 1}, True), ({"result_digest": "d" * 64}, False)],
+)
+async def test_running_build_ignores_only_limits(
+    monkeypatch: pytest.MonkeyPatch,
+    policy: gate.Execution,
+    change: dict[str, Any],
+    continued: bool,
+) -> None:
+    """抽出の間に設定が変わったときの、worker に渡す確認と自動公開（#7062）。"""
+
+    async def transaction(fn: Callable[..., Any]) -> Any:
+        return fn(Mock())
+
+    current = policy
+    seen: list[bool] = []
+
+    async def build(*_: Any, authorize: Callable[..., Any], **__: Any) -> Mock:
+        nonlocal current
+        seen.append(await authorize())
+        current = replace(policy, **change)
+        seen.append(await authorize())
+        return Mock(state="REVIEW")
+
+    publish = Mock()
+    monkeypatch.setattr(worker, "OracleClient", lambda: Mock(_run_transaction=transaction))
+    monkeypatch.setattr(worker, "GraphJobs", Mock())
+    monkeypatch.setattr(worker, "execution", lambda _: current)
+    monkeypatch.setattr(worker, "_authorized", AsyncMock(return_value=True))
+    monkeypatch.setattr(worker, "run_graph_build", build)
+    monkeypatch.setattr(worker, "publish_review", publish)
+    await worker._dispatch("kb", Mock(actor_uuid="actor", build_id="job"), policy)
+    assert seen == [True, continued]
+    assert publish.called == continued
 
 
 @pytest.mark.parametrize("digest", [None, "c" * 64])
@@ -191,6 +304,7 @@ async def test_dispatch(
         policy.embedding,
         automatic,
         policy.digest,
+        policy.result_digest,
         0 if state == "TIMEOUT" else 60,
     )
     monkeypatch.setattr(worker, "OracleClient", lambda: db)

@@ -4,7 +4,7 @@ version: 1.1.0
 status: approved
 owner: rag
 created: 2026-09-26
-updated: 2026-12-07
+updated: 2026-12-23
 ---
 
 # ページ遷移と作業状態の仕様（RAG）
@@ -20,7 +20,7 @@ updated: 2026-12-07
 | 取込・検索・回答設定（設定の概要の「取込の流れと全体の既定」（工程の自動進行）/ 言語資源 / ファイル準備 / 文書解析 / 文書分割 / 形式別の既定 / 検索インデックス / 実体・別名索引 / Graph の構築 / 検索方法 / 回答プロンプト / 評価の基準） | フォームとサーバーの設定値の差分 |
 | 共有パッケージの設定の画面（アップロード保存先 / モデル / データベース / 安全チェック / 回答の注意書き / チャットの添付 / 軌跡の記録。OCI 認証は共有の画面の既定の文言） | 共有パッケージの画面が持つ判定。RAG は `draftGuardMessages` で文言を渡す |
 | 検索・回答プロファイル（作成・編集のエディタ） | 名前・説明・設定の差分（KB は集合として比べる）。下書きはこのタブに残るため、確認は「移動する」。パンくず・サイドナビに加え、エディタの `一覧へ戻る` も同じ確認を通す |
-| 検索・回答プロファイル（登録済みQ&Aの追加入力 / ランタイム知識） | 保存済みの値、または読み込んだ行との差分 |
+| 検索・回答プロファイル（登録済みQ&Aの追加入力・Excel 取込で選んだファイル / 用語・同義語の追加・編集） | 空の入力、または読み込んだ行との差分。シートを閉じる前にも同じ確認を出し、追加・取込・保存・削除の実行中は閉じない（#7066） |
 | 検索・回答プロファイル（業務ガイドの編集・取り込みの入力。#1237） | 読み込んだ下書きとの差分（内容に変えた形で比べる）。別のガイドへ移る・閉じる・知識のタブを離れる前も同じ確認を出す |
 | ナレッジベース（作成の画面 `?id=new`・詳細の基本情報） | 名前・説明の差分（前後の空白は除いて比べる）。検索・回答プロファイルと同じ部品（`useEntityEditorDraft`）で、下書きはこのタブに残るため確認は「移動する」。パンくず・サイドナビに加え、`一覧へ戻る` も同じ確認を通す（#555） |
 | 文書詳細（KB 所属 / 分類と有効期間 / 版（#1248） / レシピの処理設定 / 抽出確認の編集） | 集合としての所属の差分、分類と有効期間・選んだ新しい版と保存値の差分、レシピ設定の差分、抽出確認の未保存編集（抽出確認は画面固有の文言） |
@@ -48,7 +48,7 @@ updated: 2026-12-07
 | ナレッジベース | 状態の絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベースの所属文書 | 検索・ページ（ナレッジベースごと）・表示件数（別のナレッジベースでも保つ。#1891）（`knowledgeBases.documentsPage`） | sessionStorage |
 | 検索・回答プロファイルの業務ガイド・用語 / ルール・登録済みQ&A、業務ガイドの公開の履歴、品質評価のケースごとの結果（クライアント側で全件を持つ一覧） | ページと表示件数（`supportGuides.listPaging` / `runtimeKnowledge.listPaging` / `approvedFaqs.listPaging` / `supportGuides.revisionsPaging` / `evaluation.casesPaging` / `evaluation.previewPaging`。対象（検索・回答プロファイル・絞り込み・評価の結果）が変わったら 1 ページ目から、表示件数は保つ。`lib/list-paging.ts` の `useClientListPaging`。#1891） | sessionStorage |
-| 文書の分類（#2141） | 選んだ大分類・中分類（URL の `?large=` / `?middle=`。共有・再読込で同じ位置を開く。一覧に無い ID は選んでいないものとして扱う）と、検索の結果のページと表示件数（`documentCategories.searchPaging`。検索語が変わったら 1 ページ目から） | URL / sessionStorage |
+| 文書の分類（#2141） | 選んだ大分類・中分類（URL の `?large=` / `?middle=`。共有・再読込で同じ位置を開く。一覧に無い ID は選んでいないものとして扱う）。検索語は残さない（消したとき、検索中に開いていた位置を URL に残す。#7065） | URL |
 | 検索・回答プロファイルの業務ガイドの一覧の表示（アーカイブを除く / 含む） | `supportGuides.includeArchived`（#1933） | sessionStorage |
 | ナレッジベース | 作成 / 詳細の名前・説明の未保存の下書き | sessionStorage の `knowledgeBases.draft:<new または KB の ID>`。同じ対象を開き直すと復元する。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す（#555） |
 | 品質評価 | 検索・回答プロファイル（`evaluation.profileId`）、比べるプロファイルの有無と対象（`evaluation.compareEnabled`・`evaluation.compareProfileId`）、回答のモデル（`evaluation.answerModelId`）と回答の方法（`evaluation.answerMode`。#5340）、実行時の主条件の名前（`evaluation.runProfileName`）、結果の出力に使う実行時の入力（`evaluation.runInput`。保存上限は取込と同じ）、検証した評価リクエストの Excel の結果（ケース・プレビュー・ファイル名。`evaluation.import`。200,000 文字を超えると保存しない。選んだファイルそのものはメモリだけ）、読み込んだケースのページ（`evaluation.previewPaging`）、評価の job id（`evaluation.runJobId`。戻ったらこの id でサーバーの状態を確かめる。#390）と、その評価のケースの見出し（質問・期待する根拠。`evaluation.runCaseLabels`。#2065）と、見出しを残した評価の job id（`evaluation.runLabelsJobId`。別の評価を開いたら見出しを使わない。#4811）、過去の評価の一覧のページと表示件数（`evaluation.historyPaging`。#4811）。表示する評価の正本は URL の `?job=<評価 ID>`（一覧で選ぶ・評価を実行すると変わる。共有・別のブラウザーで同じ評価を開く。#4811）で、`evaluation.runJobId` は URL に無いときの同じタブの続き | URL / sessionStorage |

@@ -123,6 +123,17 @@ describe("DataTable の一覧向け機能", () => {
     expect(html).toContain('<th scope="row" aria-label="X_ALPHA"');
   });
 
+  it("高さの決め方を data-table-height に出す（主な一覧の表の e2e の検査が読む。#7055）", () => {
+    const height = (props: { visibleRows?: number; growToViewport?: boolean }) =>
+      /data-table-height="([^"]*)"/.exec(
+        renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} {...props} />)
+      )?.[1];
+    expect(height({ visibleRows: 8 })).toBe("rows");
+    expect(height({ visibleRows: 8, growToViewport: true })).toBe("viewport");
+    // 表示行数が無ければ高さを決めない（growToViewport だけでは効かない）。
+    expect(height({ growToViewport: true })).toBeUndefined();
+  });
+
   it("読込中は loadingRows 行のスケルトンを出す", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={[]} getRowKey={(row) => row.id} loading loadingRows={5} />);
     expect(html.match(/data-row-kind="skeleton"/g)).toHaveLength(5);

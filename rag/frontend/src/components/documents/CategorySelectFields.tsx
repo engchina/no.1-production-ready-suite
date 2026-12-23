@@ -10,14 +10,8 @@ export const CATEGORY_KEYS = ["large_category", "middle_category", "small_catego
 export type CategoryKey = (typeof CATEGORY_KEYS)[number];
 export type CategoryValues = Record<CategoryKey, string>;
 
-/** 番号の接頭辞（`10_`）を除いた名前。検索の絞り込み・backend の `category_label` と同じ比べ方。 */
-export function categoryLabel(value: string): string {
-  return value.normalize("NFKC").trim().replace(/^[0-9]+_(?=.)/, "");
-}
-
 function findByName(nodes: readonly DocumentCategory[], name: string): DocumentCategory | undefined {
-  const label = categoryLabel(name);
-  return label ? nodes.find((node) => categoryLabel(node.name) === label) : undefined;
+  return nodes.find((node) => node.name === name);
 }
 
 function options(nodes: readonly DocumentCategory[], current: string): SearchableSelectOption[] {

@@ -44,6 +44,8 @@ export interface ApiKeysTableProps {
   /** ページ送りの名前（「API キー一覧のページ」など）。 */
   paginationAriaLabel: string;
   paginationTestId?: string;
+  /** 画面の主な一覧（管理の画面）は、広い画面で下端まで伸ばす（#7055）。 */
+  growToViewport?: boolean;
 }
 
 /**
@@ -60,6 +62,7 @@ export function ApiKeysTable({
   pagingKey,
   paginationAriaLabel,
   paginationTestId,
+  growToViewport,
 }: ApiKeysTableProps) {
   // ページ番号と表示件数（10 / 25 / 50 / 100）は作業状態に残す（#1891）。
   const paging = usePersistedListPaging(pagingKey);
@@ -164,6 +167,7 @@ export function ApiKeysTable({
       ariaLabel={t("apiKeys.list.label")}
       // 狭い画面は名前・行の操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
       tableClassName={showOwner ? "w-full md:min-w-[56rem]" : "w-full md:min-w-[48rem]"}
+      growToViewport={growToViewport}
       empty={empty}
     />
   );

@@ -64,6 +64,7 @@ updated: 2026-12-11
 > |---|---|
 > | `stickyHeader` | `thead` をスクロール領域の上端に固定する。罫線は th の内側（inset shadow）に持たせ、スクロールしても消えない |
 > | `visibleRows` / `fillVisibleRows` | `number` か `{ base, md }`（md = 48rem 以上）。表頭 + 先頭 N 行の**実測高さ**でスクロール領域の `max-height`（fill では `height`）を決める。2 行セルで行高が変わっても N 行ちょうどが見える |
+> | `growToViewport` | 広い画面で、`visibleRows` の高さを下限に画面の下端（ページ送りの場所を残す）まで `max-height` を広げる。**主な一覧の表には必ず渡す**（[page-archetypes.md](../ux-contracts/page-archetypes.md)「主な一覧の表の高さ」。#7055）。行が少なければ中身の高さのまま。高さの決め方は `data-table-height`（`rows` / `viewport`）に出る |
 > | `scrollAriaLabel` / `scrollTestId` | スクロール領域を `role="region"` + `tabIndex=0` + フォーカスリングにする（WCAG 2.1.1 キーボードでスクロール） |
 > | `selectedRowKey` | master-detail で表示中の行。`aria-current="true"` + `bg-accent-subtle` + 先頭セルの左バー（0.25rem、`--color-accent-fg`。選択を色の差だけで示さない = WCAG 1.4.1）+ `data-surface-tint="accent"`（行内の `fg-muted` / `accent-fg` を淡青面用に深くする = 4.5:1）。全行に `data-selected` |
 > | `isRowSelected` | チェックボックスの複数選択。背景・左バー・`data-surface-tint` だけ付け、状態はチェックボックスが伝える |
@@ -495,14 +496,16 @@ import { ColumnBrowser, RowActionMenu, Button } from "@production-ready/ui";
     { id: "level-2", title: "中分類", items: [], placeholder: "大分類を選ぶと、その下の中分類を表示します。" }, // 上の段が未選択
     …
   ]}
-  activeColumnId={opened ? `level-${opened.level}` : undefined} // 任意: 狭い置き場所で出す列（検索から開いた項目の列。#2143）
+  activeColumnId={narrowLevel ? `level-${narrowLevel}` : undefined} // 任意: 狭い置き場所で出す列（検索中に最初の段からたどらせる。#7065）
   backLabel={(index) => `${levels[index - 1]}に戻る`}          // 狭い置き場所の戻るボタン（index は表示中の列）
   onBack={(index) => clearSelectionFrom(index - 1)}
+  growToViewport                                            // 画面の本文の最後に置くとき: md 以上は画面の下端まで（#7065）
 />
 ```
 
-- 列の中の行の一覧は `INFORMATION_LIST_SCROLL_CLASS`（5 / 8 行）・行は `INFORMATION_LIST_ROW_CLASS`。製品で高さを書かない。
-- 狭い置き場所（コンテナ 48rem 未満）は `placeholder` の無い一番右の列だけを出す（`data-active="true"`）。`activeColumnId` を渡すとその列を出す（案内の出ている列・知らない ID は使わず、既定に戻る）。列の行を選んだ・戻ったら、製品は `activeColumnId` を外す。
+- 列の中の行の一覧は `INFORMATION_LIST_SCROLL_CLASS`（5 / 8 行）・行は `INFORMATION_LIST_ROW_CLASS`。`growToViewport` は md 以上の上限を画面の下端までの高さに替える（8 行が下限。項目が少なければ中身の高さ）。製品で高さを書かない。
+- 選択が変わったとき、見えていた選択中の行が項目の増減で隠れたとき（絞り込みを解いたときなど）は、見える位置まで列の中をスクロールする。利用者がスクロールして離れているときは動かさない。
+- 狭い置き場所（コンテナ 48rem 未満）は `placeholder` の無い一番右の列だけを出す（`data-active="true"`）。`activeColumnId` を渡すとその列を出す（案内の出ている列・知らない ID は使わず、既定に戻る）。列の行を選んだ・戻ったら、製品は `activeColumnId` を次に出す列へ進める。
 - 単体テストは `packages/ui/tests/column-browser.test.tsx`（選択・案内・狭い置き場所の列・↑↓ / → / ←・戻る）。実ブラウザは RAG `e2e/document-categories.spec.ts`（desktop 3 列 / 375px 1 列ずつ、URL の選択、検索、列の中のスクロール、ダーク）。
 
 ---

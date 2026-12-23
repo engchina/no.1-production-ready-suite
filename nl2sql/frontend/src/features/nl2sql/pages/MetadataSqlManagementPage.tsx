@@ -1,4 +1,4 @@
-import { WarningsBanner } from "@/components/WarningsBanner";
+import { WarningsBanner, warningsBannerItem } from "@/components/WarningsBanner";
 import { useWorkspaceState, useWorkspaceRevalidation, useWorkspaceActivation } from "@/components/WorkspaceState";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Database,
@@ -14,7 +14,8 @@ import {
   compareNames,
   ApiErrorDetailList,
   Button,
-  Banner,
+  CombinedBanner,
+  type CombinedBannerItem,
   EmptyState,
   toast,
   StatusBadge,
@@ -1172,11 +1173,15 @@ function MetadataExecutePanel({
             <EmptyState title={t("metadataSql.execute.emptyTitle")} hint={t("metadataSql.execute.emptyHint")} />
           )}
 
-          {generated?.fallback ? <MetadataFallbackBanner pageId={pageId} generated={generated} /> : null}
-          <WarningsBanner warnings={generated?.warnings} />
-          {generated?.annotation_overwrites?.length ? (
-            <AnnotationOverwritesBanner pageId={pageId} overwrites={generated.annotation_overwrites} />
-          ) : null}
+          <CombinedBanner
+            items={[
+              generated?.fallback && metadataFallbackItem(pageId, generated),
+              warningsBannerItem(generated?.warnings),
+              generated?.annotation_overwrites?.length
+                ? annotationOverwritesItem(pageId, generated.annotation_overwrites)
+                : null,
+            ]}
+          />
 
           <StatementRunnerCard
             policy={policy}
@@ -1230,34 +1235,27 @@ function metadataSourceVariant(generated: MetadataSqlGenerateData) {
  * messaging.md §10.3）。1 文目に何が起きたか、次に仮の SQL であることと理由、失敗の内容（理由・出力の上限・
  * 使った token）は「詳細」に畳み、失敗なので開いて出す。
  */
-function MetadataFallbackBanner({
-  pageId,
-  generated,
-}: {
-  pageId: string;
-  generated: MetadataSqlGenerateData;
-}) {
+function metadataFallbackItem(pageId: string, generated: MetadataSqlGenerateData): CombinedBannerItem {
   const objects = generated.fallback_objects ?? [];
   const detail = generated.fallback_detail?.trim() ?? "";
-  return (
-    <div className="min-w-0" data-testid={`${pageId}-ai-fallback`}>
-      <Banner
-        severity="danger"
-        title={objects.length > 0 ? t("metadataSql.fallback.partialTitle") : t("metadataSql.fallback.title")}
-      >
-        <div className="min-w-0 space-y-2">
-          <p>{t("metadataSql.fallback.body")}</p>
-          {objects.length > 0 ? (
-            <p>{t("metadataSql.fallback.objects", { objects: objects.join(", ") })}</p>
-          ) : null}
-          {generated.fallback_reason ? <p>{generated.fallback_reason}</p> : null}
-          <ApiErrorDetailList
-            details={detail ? [{ label: t("metadataSql.fallback.detailLabel"), value: detail }] : []}
-          />
-        </div>
-      </Banner>
-    </div>
-  );
+  return {
+    id: "fallback",
+    testId: `${pageId}-ai-fallback`,
+    severity: "danger",
+    title: objects.length > 0 ? t("metadataSql.fallback.partialTitle") : t("metadataSql.fallback.title"),
+    children: (
+      <div className="min-w-0 space-y-2">
+        <p>{t("metadataSql.fallback.body")}</p>
+        {objects.length > 0 ? (
+          <p>{t("metadataSql.fallback.objects", { objects: objects.join(", ") })}</p>
+        ) : null}
+        {generated.fallback_reason ? <p>{generated.fallback_reason}</p> : null}
+        <ApiErrorDetailList
+          details={detail ? [{ label: t("metadataSql.fallback.detailLabel"), value: detail }] : []}
+        />
+      </div>
+    ),
+  };
 }
 
 /**
@@ -1361,13 +1359,7 @@ function SamplingStatusBadge({ row }: { row: SamplingRow }) {
 }
 
 /** 生成した annotation が既存の値を上書きする所（#6355）。実行の前に確かめられるよう、警告の Banner の中に表で出す。 */
-function AnnotationOverwritesBanner({
-  pageId,
-  overwrites,
-}: {
-  pageId: string;
-  overwrites: AnnotationOverwrite[];
-}) {
+function annotationOverwritesItem(pageId: string, overwrites: AnnotationOverwrite[]): CombinedBannerItem {
   const columns: Array<DataTableColumn<AnnotationOverwrite>> = [
     {
       key: "target",
@@ -1397,24 +1389,26 @@ function AnnotationOverwritesBanner({
       render: (row) => row.proposed_value,
     },
   ];
-  return (
-    <div className="min-w-0" data-testid={`${pageId}-annotation-overwrites`}>
-      <Banner severity="warning" title={t("metadataSql.overwrites.title", { count: overwrites.length })}>
-        <div className="grid min-w-0 gap-2">
-          <p>{t("metadataSql.overwrites.body")}</p>
-          <DataTable
-            columns={columns}
-            rows={overwrites}
-            getRowKey={(row) => `${row.object_name}.${row.column_name}.${row.annotation_name}`}
-            tableClassName="w-full min-w-[36rem] table-fixed"
-            scrollAriaLabel={t("metadataSql.overwrites.scrollLabel")}
-            visibleRows={6}
-            dense
-          />
-        </div>
-      </Banner>
-    </div>
-  );
+  return {
+    id: "overwrites",
+    testId: `${pageId}-annotation-overwrites`,
+    severity: "warning",
+    title: t("metadataSql.overwrites.title", { count: overwrites.length }),
+    children: (
+      <div className="grid min-w-0 gap-2">
+        <p>{t("metadataSql.overwrites.body")}</p>
+        <DataTable
+          columns={columns}
+          rows={overwrites}
+          getRowKey={(row) => `${row.object_name}.${row.column_name}.${row.annotation_name}`}
+          tableClassName="w-full min-w-[36rem] table-fixed"
+          scrollAriaLabel={t("metadataSql.overwrites.scrollLabel")}
+          visibleRows={6}
+          dense
+        />
+      </div>
+    ),
+  };
 }
 
 function MetadataTextarea({ label, value, rows }: { label: string; value: string; rows: number }) {

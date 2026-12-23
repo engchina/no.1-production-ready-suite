@@ -1043,5 +1043,17 @@
       ]
     ],
     "review": "高負荷処理かどうかと個別の Enter 処理"
+  },
+  {
+    "id": "UI-072",
+    "requirement": "主な一覧の表（本文の最後の全幅の表。後ろはページ送りだけ）に `growToViewport` があり、広い画面で下端まで伸びる（3 製品の e2e が、すべてのテストの終わりの画面で `findShortMainLists` を見る。`platform/packages/ui/e2e/main-list-height-fixture.ts`。#7055）",
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/main-list-height-fixture.ts",
+        "findShortMainLists"
+      ]
+    ],
+    "review": "テストの終わりに開いていない画面と、対象外にした表の理由"
   }
 ]

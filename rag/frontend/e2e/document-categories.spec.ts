@@ -4,6 +4,7 @@ import { apiEnvelope, expectNoPageOverflow, mockLocalAuth } from "./_helpers";
 
 // #2131: 文書の分類（大分類 → 中分類 → 小分類）の一覧の管理。作成・名前の変更・並べ替え・削除はその場で保存する。
 // #2141: 段ごとの列（カラムブラウザ）で見る。desktop は 3 列、375px は 1 列ずつ（戻るで上の段へ）。
+// #7065: 検索は 3 列のまま列の中を絞り込む。列は広い画面で画面の下端まで使う。
 // 名前は合成の値（業務の名前を使わない）。
 
 type Node = {
@@ -53,7 +54,7 @@ async function mockCategories(page: Page) {
           status: 409,
           json: {
             data: null,
-            error_messages: ["同じ分類の下に同じ名前の分類があります（先頭の番号「10_」などの違いは同じ名前として扱います）。"],
+            error_messages: ["同じ分類の下に同じ名前の分類があります。"],
             warning_messages: [],
           },
         });
@@ -141,7 +142,7 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await expect(largeName).toBeFocused();
   await largeName.fill("20_業務B");
   await page.getByRole("button", { name: "追加", exact: true }).click();
-  await expect(page.getByText("同じ分類の下に同じ名前の分類があります")).toBeVisible();
+  await expect(page.getByText("同じ分類の下に同じ名前の分類があります。", { exact: true })).toBeVisible();
   await largeName.fill("30_業務C");
   await page.getByRole("button", { name: "追加", exact: true }).click();
   await expect(page.getByTestId("document-category-new-1")).toContainText("30_業務C");
@@ -252,52 +253,178 @@ test("キーボードで列の中を ↑↓、列の間を → / ← で移る",
   await expect(first).toBeFocused();
 });
 
-test("全段の名前で検索し、一致した分類を段のパスつきで出して、選ぶとその位置を開く", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockCategories(page);
-  await page.goto("/document-categories");
-
-  await page.getByRole("searchbox", { name: "分類を検索" }).or(page.getByLabel("分類を検索")).fill("種別");
-  const results = page.getByRole("table", { name: "分類の検索結果" });
-  await expect(results).toContainText("種別X");
-  // 上の段の名前（パス）と段を文字で出す。
-  await expect(results).toContainText("10_業務A");
-  await expect(results).toContainText("中分類");
-  await expect(page.getByTestId("document-category-toolbar")).toContainText("1 件（全 3 件）");
-  await results.getByRole("button", { name: "種別X の位置を開く" }).click();
-  await expect(page).toHaveURL(/[?&]large=l1/);
-  await expect(page).toHaveURL(/[?&]middle=m1/);
-  await expect(results).toHaveCount(0);
-  // 開いた分類の列を出し（狭い画面でも）、その行を選択中にしてフォーカスする（#2143）。
-  await expect(rowButton(page, "m1")).toBeVisible();
-  await expect(rowButton(page, "m1")).toHaveAttribute("aria-current", "true");
-  await expect(rowButton(page, "m1")).toBeFocused();
-  if (testInfo.project.name === "mobile") {
-    await expect(column(page, 3)).toBeHidden();
-    // 列の行を選んだら、今までどおり一番右の列（その下の段）を出す。
-    await rowButton(page, "m1").click();
-    await expect(column(page, 3).getByRole("heading", { name: /^種別X の小分類/ })).toBeVisible();
-    await expect(column(page, 2)).toBeHidden();
-  }
-});
-
-test("検索から開いた小分類は、その行を選択中にしてフォーカスする", { tag: "@responsive" }, async ({ page }) => {
-  const small = category("s1", "項目P", 3, "m1");
-  const tree = [category("l1", "10_業務A", 1, null, [category("m1", "種別X", 2, "l1", [small])])];
+/** 検索の test の一覧。大分類 3・中分類 3・小分類 3 の 9 件。 */
+async function openSearchTree(page: Page) {
+  const tree = [
+    category("l1", "10_業務A", 1, null, [
+      category("m1", "種別X", 2, "l1", [category("s1", "項目P", 3, "m1"), category("s2", "項目Q", 3, "m1")]),
+      category("m2", "種別Y", 2, "l1"),
+    ]),
+    category("l2", "20_業務B", 1, null, [category("m3", "種別Z", 2, "l2", [category("s3", "項目P2", 3, "m3")])]),
+    category("l3", "30_業務C", 1, null),
+  ];
   await page.route("**/api/document-categories", (route) => route.fulfill({ json: apiEnvelope(tree) }));
   await page.goto("/document-categories");
+}
 
-  await page.getByRole("searchbox", { name: "分類を検索" }).or(page.getByLabel("分類を検索")).fill("項目P");
-  const results = page.getByRole("table", { name: "分類の検索結果" });
-  await expect(results).toContainText("10_業務A › 種別X");
-  await results.getByRole("button", { name: "項目P の位置を開く" }).click();
+async function searchFor(page: Page, text: string) {
+  await page.getByRole("searchbox", { name: "分類を検索" }).or(page.getByLabel("分類を検索")).fill(text);
+}
 
-  await expect(page).toHaveURL(/[?&]large=l1/);
-  await expect(page).toHaveURL(/[?&]middle=m1/);
-  await expect(column(page, 3).getByRole("heading", { name: /^種別X の小分類/ })).toBeVisible();
-  await expect(rowButton(page, "s1")).toHaveAttribute("aria-current", "true");
-  await expect(rowButton(page, "s1")).toBeFocused();
+test("検索は 3 列のまま、一致した分類とそこへたどる上の段だけに絞り込む", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === "mobile";
+  await openSearchTree(page);
+  await searchFor(page, "項目P");
+
+  await expect(page.getByTestId("document-category-toolbar")).toContainText("2 件（全 9 件）");
+  // 名前が一致しない大分類も、下に一致があれば件数つきで残す。下にも一致が無い大分類は出さない。
+  await expect(rows(page, 1)).toHaveCount(2);
+  await expect(column(page, 1).getByRole("heading", { name: /^大分類/ })).toContainText("2 / 3 件");
+  await expect(page.getByTestId("document-category-l1")).toContainText("一致 1 件 · 中分類 2 · 文書 0 件");
+  if (mobile) {
+    // 1 列ずつの画面は自動で進まず、大分類の列からたどる。
+    await expect(column(page, 1)).toBeVisible();
+    await expect(column(page, 2)).toBeHidden();
+  } else {
+    // 一致した最初の位置まで開く。
+    await expect(rowButton(page, "l1")).toHaveAttribute("aria-current", "true");
+    await expect(rowButton(page, "m1")).toHaveAttribute("aria-current", "true");
+    await expect(rows(page, 2)).toHaveCount(1);
+    await expect(rows(page, 3)).toHaveCount(1);
+    await expect(page.getByTestId("document-category-s1")).toContainText("項目P");
+  }
+  await page.screenshot({ path: testInfo.outputPath("search.png") });
+
+  // 検索中は並べ替えを出さない（間の行が隠れているため）。
+  await openActions(page, "l1");
+  await expect(page.getByRole("menuitem", { name: "名前を変更" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "上へ移動" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // 別の大分類を選ぶと、その下の一致へ移る。
+  await rowButton(page, "l2").click();
+  if (mobile) {
+    await expect(column(page, 2)).toBeVisible();
+    await column(page, 2).getByRole("button", { name: "大分類に戻る" }).click();
+    await expect(rows(page, 1)).toHaveCount(2);
+    await rowButton(page, "l2").click();
+    await rowButton(page, "m3").click();
+  }
+  await expect(page.getByTestId("document-category-s3")).toBeVisible();
+
+  // 検索語を消すと全部に戻り、開いていた位置は残る。
+  await searchFor(page, "");
+  await expect(page.getByTestId("document-category-toolbar")).toContainText("全 9 件");
+  await expect(page).toHaveURL(/[?&]large=l2&middle=m3/);
+  await expect(page.getByTestId("document-category-s3")).toBeVisible();
+  await expect(rows(page, 1)).toHaveCount(3);
   await expectNoPageOverflow(page);
 });
+
+test("上の段の名前が一致したら、その下の段は全部出す", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "狭い画面は 1 列だけを出す");
+  await openSearchTree(page);
+  await searchFor(page, "業務A");
+
+  await expect(rows(page, 1)).toHaveCount(1);
+  await expect(rows(page, 2)).toHaveCount(2);
+  await expect(page.getByTestId("document-category-m2")).not.toContainText("一致");
+  // 一致した大分類で止め、その下は選ばない。
+  await expect(column(page, 3)).toContainText("中分類を選ぶと、その下の小分類を表示します。");
+});
+
+test("一致が無いときは、検索語を消して検索の前の位置に戻れる", { tag: "@responsive" }, async ({ page }) => {
+  await openSearchTree(page);
+  await rowButton(page, "l2").click();
+  await expect(rowButton(page, "m3")).toBeVisible();
+  await searchFor(page, "無い名前");
+  await expect(page.getByText("一致する分類がありません")).toBeVisible();
+  await page.getByText("一致する分類がありません").locator("xpath=ancestor::*[.//button][1]").getByRole("button", { name: "検索語をクリア" }).click();
+  await expect(page).toHaveURL(/[?&]large=l2$/);
+  await expect(rowButton(page, "m3"), "検索の前に見ていた列").toBeVisible();
+  await expect(rows(page, 1)).toHaveCount(3);
+});
+
+test("検索中に追加すると、検索語を消して追加した行を見せる", { tag: "@responsive" }, async ({ page }) => {
+  await mockCategories(page);
+  // 先に大分類を選んでおく（狭い画面で、検索の前に見ていた中分類の列へ戻らず、追加した段を出す）。
+  await page.goto("/document-categories?large=l1");
+  await expect(rowButton(page, "m1")).toBeVisible();
+  await searchFor(page, "業務A");
+  await expect(rows(page, 1)).toHaveCount(1);
+  await column(page, 1).getByRole("button", { name: "大分類を追加" }).click();
+  await page.getByRole("textbox", { name: "新しい大分類の名前" }).fill("30_業務C");
+  await page.getByRole("button", { name: "追加", exact: true }).click();
+  await expect(rows(page, 1)).toHaveCount(3);
+  await expect(rowButton(page, "new-1")).toBeFocused();
+});
+
+test("選択中の行から離れた行を削除しても、列のスクロールの位置を保つ", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "狭い画面は選ぶと次の列へ移る");
+  const state = await mockCategories(page);
+  state.tree.push(...Array.from({ length: 38 }, (_, index) => category(`x${index}`, `合成の分類 ${index}`, 1, null)));
+  await page.goto("/document-categories");
+  await expect(rows(page, 1)).toHaveCount(40);
+  await rowButton(page, "l1").click();
+  await openActions(page, "x36");
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(rows(page, 1)).toHaveCount(39);
+  await expect(rowButton(page, "x35")).toBeInViewport();
+  await expect(rowButton(page, "l1")).not.toBeInViewport();
+});
+
+for (const count of [30, 3]) {
+  test(`列は、広い画面で画面の下端まで使い、狭い画面は 5 行で止まる（${count} 件）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    const narrow = testInfo.project.name === "mobile";
+    if (!narrow) await page.setViewportSize({ width: 1440, height: 1100 });
+    const tree = Array.from({ length: count }, (_, index) => {
+      const number = String(index + 1).padStart(2, "0");
+      return category(`l${number}`, `合成の分類 ${number}`, 1, null);
+    });
+    await page.route("**/api/document-categories", (route) => route.fulfill({ json: apiEnvelope(tree) }));
+    await page.goto("/document-categories");
+    await expect(rows(page, 1)).toHaveCount(count);
+    await page.screenshot({ path: testInfo.outputPath("columns.png") });
+
+    const list = await column(page, 1).getByRole("list").evaluate((element) => ({
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
+      below: window.innerHeight - element.closest("[data-page-body] > *")!.getBoundingClientRect().bottom,
+    }));
+    if (!narrow) {
+      // 追加のボタンの有無で、列の見出しの高さ（区切り線の位置）が変わらない。
+      const headers = await Promise.all(
+        [1, 2, 3].map((level) =>
+          column(page, level).getByRole("heading").evaluate((element) => element.parentElement!.getBoundingClientRect().bottom),
+        ),
+      );
+      expect(Math.max(...headers) - Math.min(...headers), "見出しの区切り線の位置").toBeLessThan(1);
+    }
+    if (count === 3) {
+      // 少ないときは中身の高さのまま。
+      expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight);
+      if (!narrow) expect(list.below, "下に余白が残る").toBeGreaterThan(200);
+      return;
+    }
+    expect(list.scrollHeight, "列の中でスクロールする").toBeGreaterThan(list.clientHeight);
+    if (narrow) {
+      expect(list.clientHeight, "狭い画面は 5 行（17.5rem。ルートは 14px）").toBe(17.5 * 14);
+      return;
+    }
+    // カードの下に残すのは、本文の下の余白（1.5rem）だけ。
+    expect(list.below, "カードの下の余白").toBeGreaterThanOrEqual(1.5 * 14 - 1);
+    expect(list.below, "カードの下の余白").toBeLessThanOrEqual(1.5 * 14 + 2);
+
+    // 下の方の分類を検索で開いてから検索語を消しても、選択中の行が見えている。
+    await searchFor(page, "分類 28");
+    await expect(rows(page, 1)).toHaveCount(1);
+    await searchFor(page, "");
+    await expect(rows(page, 1)).toHaveCount(30);
+    await expect(rowButton(page, "l28")).toHaveAttribute("aria-current", "true");
+    await expect(rowButton(page, "l28")).toBeInViewport({ ratio: 1 });
+  });
+}
 
 test("ダークテーマでも選択中の行と列の見出しを読める", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.addInitScript(() => {

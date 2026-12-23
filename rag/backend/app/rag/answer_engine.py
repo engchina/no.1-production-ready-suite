@@ -45,6 +45,7 @@ from pr_backend_core.oci_genai_regions import genai_endpoint
 from pr_backend_core.output_budget import configured_online_output_tokens
 from pr_backend_core.timezones import configured_timezone_name
 from rag_engine.generation.answer_models import ANSWER_USES, with_question_suffix
+from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.resources.context_expansion_trace import context_read_receipt
 from rag_engine.resources.deadline import Deadline, check_deadline, current_deadline
 from rag_engine.resources.runtime import saved_prompt_overrides
@@ -290,8 +291,6 @@ class _SearchState:
     document_backgrounds: dict[tuple[str, str, tuple[tuple[str, str], ...]], dict[str, Any]] = (
         field(default_factory=dict)
     )
-    # 検索では見つけず、文書の背景としてだけ足した先頭の chunk(根拠の出所の印。#7056)。
-    document_head_ids: set[str] = field(default_factory=set)
     # 交差参照(#1280)の参照先の chunk(参照先ごと。同じ参照先を読み直さない)と、
     # 足した chunk の記録(診断に出す。chunk_id → 起点・表記・参照先)。
     reference_chunks: dict[tuple[str, ...], list[RetrievedChunk]] = field(default_factory=dict)
@@ -942,13 +941,20 @@ class AnswerEngine:
         )
         if self._wiki_handoff and not manual_graph:
             selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
+            # 文書の先頭は背景として足したもので、検索の結果ではない(#7056)。検索の候補に入っても
+            # 根拠に残らず足し直したものがあるので、候補ではなく根拠に入れた理由で決める(#7072)。
+            head_ids = {
+                child["chunk_id"]
+                for parent in outcome.diagnostics["evidence_tree"]
+                for child in parent["children"]
+                if child["reason"] == FIRST_CHUNK
+            }
             for citation in outcome.citations:
-                # 文書の先頭は背景として足したもので、検索の結果ではない(#7056)。
                 citation.metadata["wiki_handoff_origin"] = (
                     "selected"
                     if citation.chunk_id in selected_ids
                     else "document_head"
-                    if citation.chunk_id in state.document_head_ids
+                    if citation.chunk_id in head_ids
                     else "additional"
                 )
         if self._selected_chunks:
@@ -4215,7 +4221,6 @@ class AnswerEngine:
     ) -> list[Mapping[str, Any]]:
         from app.rag.document_background import selected_document_backgrounds
 
-        found = set(state.chunks)
         rows = await selected_document_backgrounds(
             self._oracle,
             state,
@@ -4223,9 +4228,6 @@ class AnswerEngine:
             spans,
             include_first_page=not self._selected_only,
         )
-        state.document_head_ids |= {
-            row["first_chunk"].chunk_id for row in rows if row["first_chunk"] is not None
-        } - found
         return [
             {
                 **row,
