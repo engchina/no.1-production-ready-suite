@@ -25,7 +25,9 @@ from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
 from app.clients.graph_edit_schema import GRAPH_EDIT_SCHEMA
 from app.clients.graph_limit_schema import (
     GRAPH_LIMIT_SCHEMA,
+    RETIRED_GRAPH_RESERVATION_SCHEMA,
     removed_graph_cost_settings_sql,
+    removed_graph_limits_sql,
 )
 from app.clients.graph_plan_quota import GRAPH_PLAN_QUOTA_SCHEMA
 from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
@@ -1490,7 +1492,9 @@ END;
         OracleSchemaSection(
             name="20261216_6587_graph_limits",
             table_name="rag_global_graph_policy",
-            sql=_create_missing_objects_sql(GRAPH_LIMIT_SCHEMA, "Graph の制限"),
+            sql=_create_missing_objects_sql(
+                GRAPH_LIMIT_SCHEMA + "\n\n" + RETIRED_GRAPH_RESERVATION_SCHEMA, "Graph の制限"
+            ),
         )
     )
     sections.append(
@@ -1546,6 +1550,20 @@ END;
                 "運用設定の「HuggingFace 設定」の画面を廃止したため、ロールの権限"
                 "（RAG_ROLE_PERMISSIONS）の「HuggingFace」の行を削除します。ほかの権限・ロール・利用者・文書は変えません。"
                 "削除後は復元できません。"
+            ),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261223_7043_graph_limits",
+            table_name="rag_global_graph_policy",
+            sql=removed_graph_limits_sql(),
+            destructive_note=(
+                "Graph の構築の「1 日の実行回数」「1 回の文字数」「1 日の文字数」の上限を廃止した"
+                "ため、Graph の共通設定（RAG_GLOBAL_GRAPH_POLICY）からこの 3 つの値を削除し、"
+                "当日の合計を数えるための表（RAG_GLOBAL_GRAPH_RESERVATIONS）を行ごと削除します。"
+                "同時実行数・タイムアウト・1 回の文書数・抽出モデルの設定と、構築の履歴・使用量の"
+                "記録・公開した Graph は変えません。削除後は復元できません。"
             ),
         )
     )

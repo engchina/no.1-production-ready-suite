@@ -16,10 +16,7 @@ class GraphPolicy(BaseModel):
     # 登録モデルの一覧と同じ値・既定（#7024）。項目の無い保存済みの設定は既定として読む。
     reasoning_effort: EnterpriseAiReasoningEffort = DEFAULT_ENTERPRISE_AI_REASONING_EFFORT
     max_concurrent: int = Field(ge=1, le=64)
-    max_daily_runs: int = Field(ge=1, le=10**6)
     max_documents: int = Field(ge=1, le=10**6)
-    max_characters: int = Field(ge=1, le=10**9)
-    max_daily_characters: int = Field(ge=1, le=10**12)
     timeout_seconds: int = Field(ge=60, le=86400)
 
 

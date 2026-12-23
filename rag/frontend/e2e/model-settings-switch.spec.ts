@@ -1332,8 +1332,7 @@ for (const theme of ["light", "dark"] as const) {
 async function graphModel(page: Page, region = "ap-osaka-1") {
   await mockModelSettings(page);
   const policy = {
-    generation_model: "generation-a", generation_region: region, reasoning_effort: "low", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
-    max_characters: 10000000, max_daily_characters: 100000000, timeout_seconds: 3600,
+    generation_model: "generation-a", generation_region: region, reasoning_effort: "low", max_concurrent: 2, max_documents: 1000, timeout_seconds: 3600,
   };
   const writes: { revision: number; policy: typeof policy }[] = [];
   const state = { conflict: false, revision: 3, reads: 0 };
@@ -1365,6 +1364,8 @@ test("Graph の共通設定は実行の上限を検証し、抽出モデル ID �
   const { card, save, writes } = await graphModel(page);
   await expect(save).toBeDisabled();
   const concurrent = card.getByLabel(/同時実行数/);
+  // 1 日の回数と、1 回・1 日の文字数の上限は無い（#7043）。
+  await expect(card.getByText(/1 日の|文字数/)).toHaveCount(0);
   await concurrent.fill("65");
   await expect(card.getByText("1～64 の整数を入力してください。")).toBeVisible();
   await expect(save).toBeDisabled();
@@ -1372,7 +1373,9 @@ test("Graph の共通設定は実行の上限を検証し、抽出モデル ID �
   await card.getByLabel("抽出モデル ID").fill("");
   await save.click();
   await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
-  expect(writes[0]).toMatchObject({ revision: 3, policy: { max_concurrent: 3, generation_model: "" } });
+  expect(writes[0]).toEqual({ revision: 3, policy: {
+    generation_model: "", generation_region: "ap-osaka-1", reasoning_effort: "low", max_concurrent: 3, max_documents: 1000, timeout_seconds: 3600,
+  } });
   await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toHaveCount(0);
   expect(writes[0].policy).not.toHaveProperty("embedding_model");
   await card.getByLabel("抽出モデル ID").fill("generation-b");

@@ -22,8 +22,8 @@ Graph は、文書から抽出した実体と関係をたどり、根拠とな�
 ## データベースと権限を準備する
 
 1. [共通の配備・更新手順](./deployment.md) に従い、既存の構築が終わったことを確認します。「型の提案と試し抽出」がある版から更新するときは、[廃止の手順](./deployment/updates/6998-retire-graph-trials.md)で未回収の試行がないことも先に確認します。更新中は新規の開始を止めます。旧版で Select AI を使っていた場合は全ワーカーで停止し、最後の呼び出しから 1 時間以上空けて再開します。旧プロセスのメモリー上の消費数は新しい表に移りません。
-2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md)、[資格証明の作り直し](./deployment/updates/7005-graph-credential.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
-3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 11 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
+2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md)、[資格証明の作り直し](./deployment/updates/7005-graph-credential.md)、[1 日の回数と文字数の上限の廃止](./deployment/updates/7043-graph-limits.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
+3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 10 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
 
 ```sql
 SELECT COUNT(*) AS graph_tables
@@ -32,7 +32,7 @@ WHERE table_name IN (
   'RAG_KB_GRAPH_CONFIGS','RAG_KB_GRAPH_BUILDS','RAG_KB_GRAPH_HEADS',
   'RAG_KB_GRAPH_BUILD_EVENTS','RAG_KB_GRAPH_NODES','RAG_KB_GRAPH_EDGES',
   'RAG_KB_GRAPH_EDITS',
-  'RAG_GLOBAL_GRAPH_POLICY','RAG_GLOBAL_GRAPH_RESERVATIONS',
+  'RAG_GLOBAL_GRAPH_POLICY',
   'RAG_GLOBAL_GRAPH_PLAN_CALLS', 'RAG_GLOBAL_GRAPH_REC_CALLS'
 );
 ```
@@ -63,7 +63,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
 
 ## モデルと利用枠を決める
 
-**初期状態では構築を開始できません。** 抽出モデル ID が空のためです。構築にはモデルの利用料金がかかります。金額の見積もりや上限の設定はありません。量は次の表の回数と文字数で制限します。確認画面の文書数・文字数は、請求額やトークン数を示す値ではありません。
+**初期状態では構築を開始できません。** 抽出モデル ID が空のためです。構築にはモデルの利用料金がかかります。金額の見積もりや上限の設定はありません。量は次の表の同時実行数・文書数・時間で制限します。1 日の合計の上限はないため、大きい KB を繰り返し構築すると、その回数だけ料金がかかります。確認画面の文書数・文字数は、請求額やトークン数を示す値ではありません。
 
 1. 運用設定の「Graph Credential」で、DB の中の資格証明 `RAG_OCI_CRED` を作成します（権限は `menu.settings_graph_credential`）。
    - OCI 認証設定の利用者・秘密鍵と、サーバーの `PLATFORM_OCI_COMPARTMENT_ID`（配備したコンパートメント）を使います。足りない項目は画面に出ます。
@@ -80,13 +80,10 @@ WHERE object_type='PACKAGE' AND status='VALID'
 | [全件構築の共通設定](../backend/app/schemas/graph_limits.py) | 初期値 | 設定範囲 |
 |---|---:|---:|
 | 同時実行数 | 1 | 1〜64 |
-| 1 日の実行数 | 100 | 1〜1,000,000 |
 | 1 回の文書数 | 1,000 | 1〜1,000,000 |
-| 1 回の入力文字数 | 10,000,000 | 1〜1,000,000,000 |
-| 1 日の入力文字数 | 100,000,000 | 1〜1,000,000,000,000 |
 | タイムアウト（秒） | 3,600 | 60〜86,400 |
 
-日次枠は UTC の 0 時からの予約を数えます。失敗やキャンセル後も予約済みの回数・文字数は残ります。公開待ちは同時実行枠を使いません。[予約処理](../backend/app/clients/graph_limits.py)を参照してください。検索時の埋め込み、Select AI、回答生成はこの構築枠では制限できません。
+同時実行数は、受付済み・実行中・取消中の構築を全 KB で数えます。公開待ちは数えません。[上限の確認](../backend/app/clients/graph_limits.py)を参照してください。検索時の埋め込み、Select AI、回答生成はこの構築枠では制限できません。
 
 ## 構築して公開する
 
@@ -243,7 +240,7 @@ WHERE graph_name='RAG_PUBLISHED_GRAPH';
 
 ## 履歴を確認して復旧する
 
-1. **開始できない場合**は、資格証明、モデル、残り枠、全対象の解析状況を順に確認します。`RESOURCE_LIMIT` のときは同時実行、日次の回数・文字数、1 回の文書数・文字数を確認します。設定や対象が変わったときは見積もりを取り直します。
+1. **開始できない場合**は、資格証明、モデル、残り枠、全対象の解析状況を順に確認します。`RESOURCE_LIMIT` のときは同時実行数と 1 回の文書数を確認します。設定や対象が変わったときは見積もりを取り直します。
 2. **検索方法が切り替わった場合**は、`disabled`・`scope`・`incompatible` なら設定、対象の版と型、モデルを確認します。`budget` は予約、`unavailable` は DB の準備状況、`generation`・`plan` は生成と計画を確認します。`start` は質問から起点を一つに絞れない場合です。`start_invalid` は指定した起点の失効や照合の失敗で、生成前に止まっています。再検索し、候補を選び直してください。`start_mismatch` は生成した計画の起点が一致しなかった場合です。`timeout` は Select AI の応答を待つ時間を超えたことを示します。DB 側で生成が続いている可能性があるため、すぐに再送せず、実行状況と利用上限を確認します。`embedding`・`vector_read` は埋め込みとベクトル表の読み取りを確認します。検索中の対象の変更（`changed`）や古いページ・出力での 409 は、最新版で再検索します。旧履歴の `start`・`changed` だけでは起点の不一致や失効を区別できないため、生成の有無を断定しないでください。権限不足を回避するために対象を広げないでください。
 3. **中断やタイムアウトの場合**は、KB の構築履歴を確認します。5 分以上開始されない待機中の構築や実行権の期限が過ぎた処理は、[期限切れ処理](../backend/app/clients/graph_expiration.py)の対象です。自動で再送しません。
 4. **一時オブジェクトが残る場合**は、API の保守処理とシステムテーブルの状態を確認します。保守処理は約 5 分ごとに少量ずつ確認します。失敗・取消し・失効した構築の候補、置き換え済みの世代が対象です。現在の公開から 1 時間以上経過すると旧世代の抽出用オブジェクトを回収できます。再照合用に直前の版の実体・関係行を残し、それより古い版の行を回収します。[回収条件](../backend/app/clients/graph_retention.py)を確認してください。

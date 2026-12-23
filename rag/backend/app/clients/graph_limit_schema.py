@@ -1,4 +1,4 @@
-"""アプリケーション全体の設定と受付履歴。KB を削除しても当日分の消費は戻さない。"""
+"""アプリケーション全体の Graph の構築の設定。"""
 
 GRAPH_LIMIT_SCHEMA = """
 CREATE TABLE rag_global_graph_policy (
@@ -10,7 +10,10 @@ CREATE TABLE rag_global_graph_policy (
     CONSTRAINT pk_rag_global_graph_policy PRIMARY KEY (policy_id),
     CONSTRAINT ck_rag_global_graph_policy CHECK (policy_id=1 AND revision>0)
 );
+""".strip()
 
+# 当日の回数と文字数を数えた表（#7043 で廃止）。過去の migration だけが使う。
+RETIRED_GRAPH_RESERVATION_SCHEMA = """
 CREATE TABLE rag_global_graph_reservations (
     knowledge_base_id VARCHAR2(64) NOT NULL,
     build_id VARCHAR2(64) NOT NULL,
@@ -56,6 +59,32 @@ SET stages_json = JSON_TRANSFORM(stages_json,
         SET '$.conditions.requested_strategy' = 'keyword')
 WHERE surface = 'graph'
   AND JSON_VALUE(stages_json, '$.conditions.requested_strategy') = 'auto';
+END;
+/
+""".strip()
+
+
+def removed_graph_limits_sql() -> str:
+    """1 日の回数と、1 回・1 日の文字数の上限を設定から消し、予約の表を削除する（#7043）。"""
+    return """
+DECLARE
+    v_count NUMBER;
+BEGIN
+    UPDATE rag_global_graph_policy
+    SET policy_json = JSON_TRANSFORM(policy_json, REMOVE '$.max_daily_runs',
+            REMOVE '$.max_characters', REMOVE '$.max_daily_characters'),
+        revision = revision + 1,
+        updated_at = SYSTIMESTAMP
+    WHERE JSON_EXISTS(policy_json, '$.max_daily_runs')
+       OR JSON_EXISTS(policy_json, '$.max_characters')
+       OR JSON_EXISTS(policy_json, '$.max_daily_characters');
+
+    SELECT COUNT(*) INTO v_count FROM user_tables
+    WHERE table_name = 'RAG_GLOBAL_GRAPH_RESERVATIONS';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE
+            'DROP TABLE rag_global_graph_reservations CASCADE CONSTRAINTS PURGE';
+    END IF;
 END;
 /
 """.strip()
