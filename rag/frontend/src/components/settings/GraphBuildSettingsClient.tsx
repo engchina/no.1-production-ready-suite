@@ -1,15 +1,19 @@
 import {
-  Banner, Card, CardContent, CardHeader, CardTitle, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
-  SaveErrorBanner, SelectField, TextField, TimedLoadingState,
+  Banner, ButtonLink, Card, CardContent, CardHeader, CardTitle, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
+  SaveErrorBanner, SelectField, TextField, TimedLoadingState, toast,
 } from "@production-ready/ui";
 import { REASONING_EFFORT_OPTIONS, type EnterpriseAiReasoningEffort } from "@production-ready/system-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw, Save, Workflow } from "lucide-react";
+import { BrainCog, FileKey, RotateCcw, Save, Workflow } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "@/components/security/AuthProvider";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, request } from "@/lib/api";
-import { t, type I18nKey } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { APP_ROUTES } from "@/lib/routes";
+import { canOpenRoute } from "@/lib/route-permissions";
 
 export const graphPolicyKey = ["graph-policy"] as const;
 const path = "/api/settings/graph-policy";
@@ -32,10 +36,6 @@ function asDraft(policy: Policy): Draft {
     max_documents: String(policy.max_documents),
   };
 }
-const reasons: Record<string, I18nKey> = {
-  MISSING_CREDENTIAL: "settings.graph.credential", MISSING_MODEL: "settings.graph.modelMissing",
-  DATABASE_UNAVAILABLE: "settings.graph.database",
-};
 function message(field: keyof typeof limits, value: string) {
   const [min, max] = limits[field];
   return /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max
@@ -59,6 +59,31 @@ export function GraphBuildSettingsClient() {
   </PageBody>;
 }
 
+/** 実行できないときだけ出す案内。直す画面への導線は、その画面を開ける利用者にだけ出す（messaging.md §3.4.1）。 */
+function BlockedNotice({ data }: { data: Status }) {
+  const { hasPermission } = useAuth();
+  if (data.can_start) return null;
+  const credential = data.reasons.includes("MISSING_CREDENTIAL");
+  const model = data.reasons.includes("MISSING_MODEL");
+  const embedding = model && !data.embedding_model;
+  const canCredential = canOpenRoute(APP_ROUTES.settingsGraphCredential, hasPermission);
+  const canModel = canOpenRoute(APP_ROUTES.settingsModel, hasPermission);
+  const causes = [
+    data.reasons.includes("DATABASE_UNAVAILABLE") && t("settings.graph.database"),
+    credential && t(canCredential ? "settings.graph.credential" : "settings.graph.credentialAsk"),
+    model && !data.policy.generation_model && t("settings.graph.modelMissing"),
+    embedding && t(canModel ? "settings.graph.embeddingMissing" : "settings.graph.embeddingAsk"),
+  ].filter((cause): cause is string => !!cause);
+  return <Banner severity="warning" title={t("settings.graph.blocked")} action={(credential && canCredential) || (embedding && canModel) ? <>
+    {credential && canCredential && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={FileKey}
+      to={APP_ROUTES.settingsGraphCredential}>{t("settings.graph.openCredential")}</ButtonLink>}
+    {embedding && canModel && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={BrainCog}
+      to={APP_ROUTES.settingsModel}>{t("settings.graph.openModel")}</ButtonLink>}
+  </> : undefined}>
+    {causes.length ? causes.map((cause) => <p key={cause}>{cause}</p>) : <p>{t("settings.graph.other")}</p>}
+  </Banner>;
+}
+
 function PolicyForm() {
   const cache = useQueryClient();
   const query = useQuery({
@@ -75,6 +100,7 @@ function PolicyForm() {
       await cache.cancelQueries({ queryKey: graphPolicyKey });
       cache.setQueryData(graphPolicyKey, result);
       setDraft(null);
+      toast.success(t("settings.graph.saved"));
     },
   });
   const error = query.error ?? save.error;
@@ -108,9 +134,7 @@ function PolicyForm() {
     } });
   }
   return <div className="min-w-0 space-y-4">
-    <Banner severity={data.can_start ? "success" : "warning"} title={t(data.can_start ? "settings.graph.ready" : "settings.graph.blocked")}>
-      {data.reasons.map((reason) => <p key={reason}>{t(Object.hasOwn(reasons, reason) ? reasons[reason] : "settings.graph.other")}</p>)}
-    </Banner>
+    <BlockedNotice data={data} />
     <fieldset disabled={save.isPending} className="min-w-0">
       <div data-fieldset-body className="space-y-4">
         <FormGrid>
@@ -145,7 +169,6 @@ function PolicyForm() {
       secondaryActions={[{ id: "discard", icon: RotateCcw,
         label: t(conflict ? "settings.graph.reload" : "editor.actions.discard"),
         disabled: (!draft && !conflict) || save.isPending, onClick: reload }]}
-      status={draft ? <FormStatus tone="warning" message={t("settings.graph.dirty")} />
-        : save.isSuccess ? <FormStatus tone="success" message={t("settings.graph.saved")} /> : null} />
+      status={draft ? <FormStatus tone="warning" message={t("settings.graph.dirty")} /> : null} />
   </div>;
 }

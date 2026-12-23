@@ -33,5 +33,12 @@
     "reason": "既存の参照先の強調色を維持する",
     "file": "platform/scripts/frontend-debt.json",
     "hash": "9a918e1b07912ddd1d86abe03c9415f7323104d3af40ac3c88ebca1cfb31ccc6"
+  },
+  {
+    "issue": 7068,
+    "date": "2026-12-23",
+    "reason": "「検査」の操作の結果を、起点の直下に 1 回だけ出す面なので緑の枠を残す",
+    "file": "rag/frontend/src/components/search-answer-profiles/SupportGuideEditor.tsx",
+    "hash": "fd451c7b20d5883d18eb1aa83a88bc09b38cd77b078c5837af5602e255089feb"
   }
 ]

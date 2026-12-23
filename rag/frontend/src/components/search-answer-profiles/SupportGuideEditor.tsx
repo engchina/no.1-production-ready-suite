@@ -1441,6 +1441,7 @@ function SupportGuideForm({
               <CombinedBanner
                 items={[
                   check.source === "validated" &&
+                    // eslint-disable-next-line banners/success -- 「検査」の操作の結果（messaging.md §10.2 の結果の面）。
                     check.issues.length === 0 && { id: "valid", severity: "success", children: t("supportGuides.result.valid") },
                   errors.length > 0 && {
                     id: "errors",
