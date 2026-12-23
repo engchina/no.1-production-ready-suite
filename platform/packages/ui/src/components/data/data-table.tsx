@@ -527,7 +527,8 @@ export function DataTable<T>({
     window.addEventListener("resize", measure);
     // 画面の下端まで伸ばす表は、上の内容（後から出る通知・折り返したツールバー）で押し下げられたら測り直す（#7055）。
     // 本文の高さは表自身の伸び縮みでも変わるので、表の上端が動いたときだけにする（自分の書き込みで循環しない）。
-    const pageBody = growToViewport ? scroller?.closest("[data-page-body]") : null;
+    // 狭い画面は上端の位置を高さに使わないので見ない。
+    const pageBody = growToViewport && isMd ? scroller?.closest("[data-page-body]") : null;
     const bodyObserver = new ResizeObserver(() => {
       if (scroller && Math.abs(topInPage(scroller) - measuredPageTop.current) > 1) measure();
     });
@@ -537,7 +538,7 @@ export function DataTable<T>({
       bodyObserver.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [measure, rowLimit, growToViewport, rows, loading]);
+  }, [measure, rowLimit, growToViewport, isMd, rows, loading]);
 
   function toggleSort(key: string) {
     if (!onSortChange) return;
