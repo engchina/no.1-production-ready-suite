@@ -1,11 +1,15 @@
 """アプリケーション単位の入力・並行数と設定権限。"""
 
+import asyncio
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import oracledb
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.api.routes import graph_limits as route
 from app.clients import graph_limits as limits
 from app.clients.graph_job_store import BuildConflict
 from app.clients.graph_limit_schema import GRAPH_LIMIT_SCHEMA
@@ -121,6 +125,40 @@ def test_stale_admin_update_rejected(monkeypatch: pytest.MonkeyPatch, config: Gr
     with pytest.raises(BuildConflict):
         limits.status(Mock(), PolicyUpdate(revision=1, policy=config))
     assert write.call_count == 1 and "LOCK TABLE" in write.call_args.args[1]
+
+
+def test_tokyo_is_not_offered_and_cannot_be_newly_saved(
+    monkeypatch: pytest.MonkeyPatch, config: GraphPolicy
+) -> None:
+    write = Mock()
+    monkeypatch.setattr(limits, "_execute", write)
+    monkeypatch.setattr(limits, "prerequisites", lambda *_: (True, True))
+    monkeypatch.setattr(
+        limits, "current_audit_request_context", lambda: SimpleNamespace(user_uuid="u")
+    )
+    assert limits.status(Mock()).generation_regions == ["ap-osaka-1", "us-chicago-1"]
+    tokyo = config.model_copy(update={"generation_region": "ap-tokyo-1"})
+    with pytest.raises(limits.RegionNotSelectable):
+        limits.status(Mock(), PolicyUpdate(revision=0, policy=tokyo))
+    assert write.call_count == 1 and "LOCK TABLE" in write.call_args.args[1]
+    # 保存済みの東京は、勝手に変えずに他の項目だけを保存できる。
+    monkeypatch.setattr(limits, "policy", lambda *_: (3, tokyo))
+    kept = tokyo.model_copy(update={"timeout_seconds": 120})
+    view = limits.status(Mock(), PolicyUpdate(revision=3, policy=kept))
+    assert view.policy == kept and view.can_start
+    assert "MERGE INTO rag_global_graph_policy" in write.call_args.args[1]
+
+
+def test_region_rejection_is_reported_as_422(
+    monkeypatch: pytest.MonkeyPatch, config: GraphPolicy
+) -> None:
+    async def reject(*_: object) -> None:
+        raise limits.RegionNotSelectable
+
+    monkeypatch.setattr(route.OracleClient, "_run_transaction", reject)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(route.write_graph_policy(PolicyUpdate(revision=0, policy=config)))
+    assert caught.value.status_code == 422 and "選び直してください" in caught.value.detail
 
 
 def test_shared_caps_and_release(monkeypatch: pytest.MonkeyPatch, config: GraphPolicy) -> None:

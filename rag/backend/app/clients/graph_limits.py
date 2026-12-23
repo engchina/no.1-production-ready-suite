@@ -3,7 +3,7 @@
 from typing import Any
 
 import oracledb
-from pr_backend_core.oci_genai_regions import GENAI_REGIONS
+from pr_backend_core.oci_genai_regions import SELECTABLE_GENAI_REGIONS
 from pr_system_settings.model import reasoning_effort_to_send
 
 from app.clients.graph_job_store import BuildConflict, GraphJobs, _graph_manifest_sql
@@ -23,6 +23,10 @@ from app.schemas.graph_limits import GraphPolicy, PolicyStatus, PolicyUpdate
 
 # DB の中の OCI 資格証明の固定名。運用設定の「Graph Credential」で作る（#7005）。
 GRAPH_CREDENTIAL_NAME = "RAG_OCI_CRED"
+
+
+class RegionNotSelectable(ValueError):
+    """新しく選べない抽出先のリージョンへの変更。"""
 
 
 def lock(conn: OracleConnectionProtocol) -> None:
@@ -87,6 +91,10 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         actor = current_audit_request_context().user_uuid
         if change.revision != revision or not actor:
             raise BuildConflict
+        selected = change.policy.generation_region
+        # 保存済みの東京を保つ保存は許し、東京への新しい変更だけを拒む（#4417 と同じ扱い）。
+        if selected not in SELECTABLE_GENAI_REGIONS and selected != config.generation_region:
+            raise RegionNotSelectable
         config = change.policy
         revision += 1
         _execute(
@@ -115,7 +123,7 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
     return PolicyStatus(
         revision=revision,
         policy=config,
-        generation_regions=list(GENAI_REGIONS),
+        generation_regions=list(SELECTABLE_GENAI_REGIONS),
         embedding_model=embed,
         embedding_region=settings.oci_genai_embedding_region,
         credential_configured=credential,

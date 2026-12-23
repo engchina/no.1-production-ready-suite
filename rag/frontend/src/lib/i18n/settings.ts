@@ -15,6 +15,7 @@ export const settingsJa = {
   "settings.graph.other": "実行環境の設定を確認してください。",
   "settings.graph.model": "抽出モデル ID",
   "settings.graph.region": "抽出先のリージョン",
+  "settings.graph.regionReselect": "保存済みの {region} は選べなくなりました。別のリージョンを選び直してください。",
   "settings.graph.reasoningEffort": "推論の量",
   "settings.graph.reasoningEffortHelp": "none は指定を送らず、モデルの既定を使います。",
   "settings.graph.embedding": "埋め込みモデルは共通の設定を使います。{model}（{region}）",

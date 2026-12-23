@@ -71,7 +71,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
    - OCI 認証設定かコンパートメントを変えたら、再作成します。再作成は今の資格証明を消してから作るため、実行中の構築は失敗することがあり、作成に失敗すると未作成に戻ります。実行中の構築が無いときに行います。
    - 同じ資格証明を、Graph 検索の Select AI のプロファイルにも指定できます。
 2. [共通の埋め込み設定](../../platform/.env.example)の `PLATFORM_OCI_GENAI_EMBEDDING_MODEL`、`PLATFORM_OCI_GENAI_EMBEDDING_REGION`、`PLATFORM_OCI_GENAI_EMBEDDING_DIM` を確認します。共通設定の変更は他の検索にも影響します。
-3. システム設定のモデル設定で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
+3. システム設定のモデル設定で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。リージョンは `ap-osaka-1` と `us-chicago-1` から選びます。以前に保存した `ap-tokyo-1` は選び直すまで使い続けます。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
 4. 「推論の量」（none / low / medium / high。初期値 low）を選びます。構築と、選んだ原文からの起点の推薦が使います。登録モデルの推論の量とは別の設定です。none は指定を送らず、モデルの既定を使います。
    - 合成文書 5 件を `xai.grok-4.7` で各 3 回構築すると、low は平均 127 秒、指定なしは平均 497 秒でした。取り出した実体の一致は指定なしどうしと同程度で、関係の数は low が約 13% 少なくなりました。
    - 変えた値は次の構築から使います。公開済みの Graph は変わりません。モデルが受け付けない値では構築が失敗するので、先に小さい KB で確かめます。
