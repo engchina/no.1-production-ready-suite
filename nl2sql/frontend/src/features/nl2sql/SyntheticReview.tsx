@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Trash2 } from "lucide-react";
 import {
   apiErrorMessage,
-  Banner,
+  CombinedBanner,
   toast,
   Button,
   FormStatus,
@@ -70,10 +70,12 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
   };
   return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" data-testid="synthetic-review">
     <h3 className="font-semibold">{t("syntheticPreview.title")}</h3>
-    <Banner severity={run.review_status === "applied" ? "success" : "info"}>
-      {t(run.review_status === "applied" ? "syntheticPreview.applied" : run.review_status === "discarded" ? "syntheticPreview.discarded" : "syntheticPreview.pending")}
-      {run.applied_at && ` ${formatDateTime(run.applied_at)}`}
-    </Banner>
+    <CombinedBanner items={[
+      { id: "review", severity: run.review_status === "applied" ? "success" : "info",
+        children: `${t(run.review_status === "applied" ? "syntheticPreview.applied" : run.review_status === "discarded" ? "syntheticPreview.discarded" : "syntheticPreview.pending")}${run.applied_at ? ` ${formatDateTime(run.applied_at)}` : ""}` },
+      run.status === "partial" && !['applied', 'discarded'].includes(run.review_status ?? '') &&
+        { id: "partial", severity: "warning", children: t("syntheticPreview.partial") },
+    ]} />
     {!['applied', 'discarded'].includes(run.review_status ?? '') && <>
       <p className="text-sm text-fg-muted">{t(expired ? "syntheticPreview.expired" : "syntheticPreview.retention")}</p>
       {canApply && <>
@@ -82,7 +84,6 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
           confirmed={confirmation.trim() === expected} placeholder={expected} expectedLabel={expected}
           helper={t("syntheticPreview.confirmHint", { phrase: expected })} disabled={pending || stale || !allViewed} />
       </>}
-      {run.status === "partial" && <Banner severity="warning">{t("syntheticPreview.partial")}</Banner>}
       {/* 適用と破棄は同じ確認データへの二者択一。1 つの操作行の反対の端に置き、隣り合わせない（破棄は確認語が不要なので確認語欄の外）。 */}
       {(canApply || canDiscard) && (
         <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center" data-testid="synthetic-review-actions">

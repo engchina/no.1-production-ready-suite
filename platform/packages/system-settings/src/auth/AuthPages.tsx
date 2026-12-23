@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, KeyRound, LogIn, LogOut, ShieldCheck } from "luc
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   Banner,
+  CombinedBanner,
   Button,
   Card,
   CardContent,
@@ -373,8 +374,12 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-            {form.error ? <Banner severity="danger">{form.error}</Banner> : null}
-            <Banner severity="info">{m.passwordRule}</Banner>
+            <CombinedBanner
+              items={[
+                { id: "error", severity: "danger", children: form.error },
+                { id: "rule", severity: "info", children: m.passwordRule },
+              ]}
+            />
             {/* パスワードの変更も画面の唯一の作業なので lg（#613）。未入力は送信時に検証する（noValidate）。 */}
             <PasswordChangeFields form={form} messages={messages} size="lg" />
             <div className="border-t border-border pt-4">

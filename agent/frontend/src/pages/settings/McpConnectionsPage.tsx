@@ -1357,6 +1357,7 @@ function McpConnectionTable({
       rowProps={() => ({ className: "align-top" })}
       // 狭い画面は接続・状態・操作だけを列で出し、ほかは接続の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
       tableClassName="w-full md:min-w-[54rem]"
+      growToViewport
       ariaLabel={t("settings.mcpConnections.title")}
       empty={empty}
     />

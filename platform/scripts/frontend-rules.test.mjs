@@ -135,6 +135,21 @@ for (const scope of process.argv.slice(2)) {
       assert.ok((await lint(`export const f = (n: number) => ${expression};`)).some((m) => m.ruleId === id), id);
     }
     assert.deepEqual(await lint("export const f = (n: number) => n >= 3 && n <= 3 && Math.min(5, Math.max(0, n));"), []);
+    // 案内の枠: 続けて並べない・Card の縁に接しない（#7059）。
+    const placement = async (jsx) => (await lint(`export const View = ({ a, b }: { a: boolean; b: boolean }) => ${jsx};`))
+      .filter((m) => m.ruleId === "banners/placement").map((m) => m.messageId);
+    for (const jsx of ["<div>{a && <Banner />}{b && <Banner />}</div>", "<><Banner />{/* 説明 */}{b ? null : <CombinedBanner />}</>",
+      "<div>{a ? <><p /><Banner /></> : null}<ProcessFailureNotice /></div>"]) assert.deepEqual(await placement(jsx), ["stacked"], jsx);
+    for (const jsx of ["<Card><Banner /></Card>", '<Card>{a && <Banner className="w-full" />}</Card>', "<Card>{a ? <ApiErrorBanner /> : b}</Card>",
+      "<Card>{a && <><p /><Banner /></>}</Card>", '<Card><Banner className="mt-3" /></Card>', '<Card><Banner className="m-0" /></Card>',
+      '<Card><Banner className="md:m-3" /></Card>', '<Card className={`p-0 ${b}`}><Banner /></Card>']) {
+      assert.deepEqual(await placement(jsx), ["flush"], jsx);
+    }
+    for (const jsx of ["<div>{a ? <Banner /> : b && <Banner />}</div>", "<div><Banner /><p /><Banner /></div>", "<div><Banner /><OperationErrorBanner /></div>",
+      "<div>{a && <><Banner /><p /></>}{b && <Banner />}</div>", '<Card><Banner className="m-3" /></Card>', '<Card><Banner className="mx-3 mt-3" /></Card>',
+      '<Card className="grid gap-3 p-5"><Banner /></Card>', "<Card><CardContent><Banner /></CardContent></Card>"]) {
+      assert.deepEqual(await placement(jsx), [], jsx);
+    }
     if (scope !== "platform/packages/ui") {
       assert.deepEqual(await lint('export const View = () => <Button variant="secondary" size="sm" className="w-full text-left" />;'), []);
       for (const props of ['iconOnly aria-label="更新"', 'iconOnly={false}', 'iconOnly aria-label={label}', 'iconOnly {...props}']) {

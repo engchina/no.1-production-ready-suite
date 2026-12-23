@@ -1,5 +1,6 @@
 import {
-  Banner, Button, Card, CursorPagination, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, useMediaQuery,
+  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, SelectField, SideSheet, Skeleton,
+  staleContentClass, TabPanel, Tabs, useMediaQuery, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import { Focus, List, Network, PanelRightOpen, Route, X } from "lucide-react";
@@ -45,6 +46,8 @@ type Props = {
   onSuggest?: (source: { id: string; kb_id: string }) => void;
   onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
+  searching?: { label: string; spinner: boolean; paths: boolean };
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   start?: StartChoice;
@@ -53,7 +56,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searching, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -245,19 +248,28 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, s
   const fill = full && view !== "graph";
   const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
   const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
+  // 結果についての案内は 1 つの枠の項目にする（messaging.md §3.4.3）。
+  const limits: (CombinedBannerItem | false)[] = [
+    result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
+    result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
+  ];
+  const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
+  // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
+  const replaces = !loaded.nodes.length || !!(start || result.fallback_reason) || notices.some(Boolean) || (view === "paths" && !paths.length);
+  const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
+    activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={replaces ? 0 : REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
   if (pathRequest && !loaded.nodes.length) {
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
       {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
-      {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
-      {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
-      <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
-        <div className="flex flex-wrap items-end justify-center gap-2 text-left">
-          {directionField}
-          <Button type="button" icon={Route} loading={busy}
-            onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
-        </div>
-      } />
+      {progress || <CombinedBanner className="m-3" items={limits} />}
+      {searching ? <Skeleton className="mx-3 h-36" /> : <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} />}
+      {/* 押したボタンを検索中も残し、フォーカスを保つ。 */}
+      <div className="flex flex-wrap items-end justify-center gap-2 p-3">
+        {directionField}
+        <Button type="button" icon={Route} loading={!!searching?.paths} disabled={busy && !searching?.paths}
+          onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
+      </div>
     </Card>;
   }
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
@@ -289,14 +301,13 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, s
       className="border-b border-border px-3 py-1"
       onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
       onNext={(cursor) => onPage(cursor, view)} />
-    {start && question ? <GraphStartChoice start={start} question={question} narrow={narrow}
-      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
-      >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
-    {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
-    {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
-    {(layers.limitReached || loaded.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
-    {!loaded.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
-      <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+    {progress || (start && question ? <GraphStartChoice start={start} question={question} narrow={narrow} notices={notices}
+      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> :
+      <CombinedBanner className="m-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
+        title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
+        children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
+    {!loaded.nodes.length ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
+      <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
         <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
@@ -333,10 +344,10 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, s
               <SelectField id="graph-from" width="sm" label={t("graph.from")} value={from} options={endpoints} onValueChange={setFrom} />
               <SelectField id="graph-to" width="sm" label={t("graph.to")} value={to} options={endpoints} onValueChange={setTo} />
               {directionField}
-              <Button type="button" icon={Route} loading={busy} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
-                disabled={!byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
+              <Button type="button" icon={Route} loading={!!searching?.paths} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
+                disabled={(busy && !searching?.paths) || !byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
-            {!paths.length && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
+            {!paths.length && !searching && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
             {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>

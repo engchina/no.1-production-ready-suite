@@ -120,6 +120,7 @@ export function ApiKeysAdminPage({ api, messages }: ApiKeysAdminPageProps) {
                   t={t}
                   showOwner
                   resetKey={query}
+                  growToViewport
                   pagingKey="apiKeysAdmin"
                   paginationAriaLabel={t("apiKeys.list.pagerLabel")}
                   paginationTestId="api-keys-admin-pagination"

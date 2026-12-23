@@ -1,5 +1,5 @@
 import {
-  Banner, Button, Card, ListScrollRegion, resolveContentLang, SideSheet, TabPanel, Tabs, useMediaQuery,
+  CombinedBanner, Button, Card, ListScrollRegion, resolveContentLang, SideSheet, TabPanel, Tabs, useMediaQuery,
 } from "@production-ready/ui";
 import { GraphExplorer, graphRoleColors } from "@production-ready/ui/graph-explorer";
 import { ArrowLeft, List, Network, PanelRightOpen, X } from "lucide-react";
@@ -150,8 +150,10 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
             else setInspector(true);
           }}>{t("graph.citationResult.unresolved", { count: data.unresolved.length })}</Button>}
         </div>
-        {data.counts && !edges.length && <Banner severity="info" title={t("graph.suggest.empty")} />}
-        {data.truncated && <Banner severity="warning" title={t("graph.citationResult.truncated")} />}
+        <CombinedBanner items={[
+          data.counts && !edges.length && { id: "empty", severity: "info", title: t("graph.suggest.empty") },
+          data.truncated && { id: "truncated", severity: "warning", title: t("graph.citationResult.truncated") },
+        ]} />
         <TabPanel idPrefix="citation-results" id="graph" value={view} keepMounted>
           <GraphExplorer testId="citation-graph" nodes={nodes} edges={edges} nodeKinds={nodeKinds} edgeKinds={edgeKinds}
             layouts={{ labels: layoutLabels, defaultMode: "hierarchy" }} labels={labels}
