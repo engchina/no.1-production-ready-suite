@@ -155,7 +155,7 @@
           },
           {
             "selector": "JSXOpeningElement[name.name='Section'] > JSXAttribute[name.name='actions'] JSXOpeningElement[name.name='ObjectActionBar']",
-            "message": "対象への操作（ObjectActionBar）を Section の actions に入れない。詳細・作成・編集の画面の最初のブロックは Card にし、CardHeader の CardTitle の右に置く（docs/design-system/README.md §4「詳細・作成・編集の画面の操作」、#4538）。"
+            "message": "対象への操作（ObjectActionBar）を Section の actions に入れない。対象への操作を持つ最初のブロックは Card にし、CardHeader の CardTitle の右に置く（docs/design-system/README.md §4「詳細・作成・編集の画面の操作」、#4538）。"
           },
           {
             "selector": "JSXOpeningElement[name.name='PageHeader'] > JSXAttribute[name.name='actions'] :matches(JSXElement, JSXFragment)",
