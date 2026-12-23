@@ -497,6 +497,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         "sentence_marks",
         "clause_marks",
     ),
+    # 1 文字の語尾の前に要る文字数（「部=2」なら「経理部」は当たり「一部」は当たらない。#7091）。
+    *_fields("entity_cues", _CV, "organization_suffix_min_chars", min_value=1),
     *_fields(
         "entity_cues", _CR, "entity_script_chars", "entity_kana_kanji_chars", "entity_kanji_chars"
     ),

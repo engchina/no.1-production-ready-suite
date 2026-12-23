@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import pytest
+from rag_parser_core.language import bind_pack, builtin_pack, resolve
 
 from app.rag.chunking import Chunk
 from app.rag.entity_index import EntityIndex, build_entity_index
@@ -142,3 +143,43 @@ def test_record_rows_and_id_terms_are_unchanged() -> None:
     assert {"SYS-901", "記録管理 Hub", "RMH"} <= aliases["記録管理 Hub"]
     assert "情報基盤室" in aliases
     assert "Every" not in aliases
+
+
+def test_general_words_ending_with_a_one_character_suffix_are_not_names() -> None:
+    """「一部」「全部」のように、1 文字の語尾の前が 1 文字の語は部署の名前にしない（#7091）。"""
+    names = _names(
+        _index(
+            "費用の一部を支給し、全部は支給しない。外部の人は入室の前に記名する。\n外部: 記名が要る"
+        )
+    )
+
+    assert not {"一部", "全部", "外部", "入室"} & names
+
+
+def test_organization_mentions_do_not_need_a_definition_in_the_same_document() -> None:
+    """別の文書が定義した部署とつなぐため、言及だけの部署の名前は残す（#7091）。"""
+    names = _names(
+        _index("申請は経理部と営業本部に出し、人事課と監査室が確認する。結果は社内ポータルに載る。")
+    )
+
+    assert {"経理部", "営業本部", "人事課", "監査室", "社内ポータル"} <= names
+
+
+@pytest.mark.parametrize(
+    ("min_chars", "expected"),
+    [
+        ([], {"一部", "経理部", "情報管理部"}),
+        (["部=2"], {"経理部", "情報管理部"}),
+        (["部=3"], {"情報管理部"}),
+        # 名前の長さの上限を超える文字数は、当たる名前が無い（正規表現の組み立てで失敗しない）。
+        (["部=99999999999"], set()),
+    ],
+    ids=["none", "two", "three", "over-the-name-limit"],
+)
+def test_organization_suffix_min_chars_follow_the_pack(
+    min_chars: list[str], expected: set[str]
+) -> None:
+    text = "費用の一部は経理部と情報管理部が払う。"
+    override = {"entity_cues": {"organization_suffix_min_chars": min_chars}}
+    with bind_pack(resolve(builtin_pack(), override)):
+        assert _names(_index(text)) == expected

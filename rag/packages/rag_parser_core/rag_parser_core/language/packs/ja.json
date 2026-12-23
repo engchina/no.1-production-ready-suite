@@ -1521,6 +1521,11 @@
       "室",
       "センター"
     ],
+    "organization_suffix_min_chars": [
+      "部=2",
+      "課=2",
+      "室=2"
+    ],
     "company_scope_suffixes": [
       "社"
     ],

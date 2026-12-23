@@ -273,6 +273,8 @@ def test_numeric_mapping_metadata_exposes_minimum() -> None:
     minimums = {f["key"]: f["min_value"] for f in fields if f["section"] == "numbers"}
     assert minimums["kanji_digits"] == 0
     assert minimums["roman_digits"] == minimums["kanji_multipliers"] == 1
+    entity = next(f for f in fields if f["key"] == "organization_suffix_min_chars")
+    assert (entity["kind"], entity["min_value"], entity["ingest"]) == ("char_values", 1, True)
 
 
 @pytest.mark.parametrize("invalid", [False, True])

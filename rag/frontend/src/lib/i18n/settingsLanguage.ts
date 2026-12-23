@@ -564,6 +564,9 @@ export const settingsLanguageJa = {
   "settings.language.field.nickname_words.help": "「通称「情シス」」の「通称」です。",
   "settings.language.field.organization_suffixes": "組織・システムの終わりの語",
   "settings.language.field.organization_suffixes.help": "この語で終わる語を実体の言及とみなします（例: システム、部、センター）。",
+  "settings.language.field.organization_suffix_min_chars": "終わりの語の前に必要な文字数",
+  "settings.language.field.organization_suffix_min_chars.help":
+    "「字=数」の形で 1 行に 1 つ。「部=2」なら「経理部」は実体にし、「一部」はしません。書いていない語は 1 文字以上で実体にします。",
   "settings.language.field.company_scope_suffixes": "会社の名前の終わり",
   "settings.language.field.company_scope_suffixes.help": "題名・前書きの「〇〇社」の「社」です。文書の会社の範囲に使います。",
   "settings.language.field.generic_company_words": "一般的な会社の語",
