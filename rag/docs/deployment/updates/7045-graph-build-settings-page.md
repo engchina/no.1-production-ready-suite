@@ -3,7 +3,8 @@
 「Graph の構築」の共通設定（抽出モデル ID・リージョン・推論の量・処理の上限）を、「システム設定 › モデル」から「取込・検索・回答設定 › Graph の構築」（`/settings/graph-build`）へ移した。項目と保存済みの値は変えない。#7004・#7005・#7024 の手順に「モデル設定の「Graph の構築」」とある箇所は、新しいページに読み替える。
 
 - **migration**: 無い。
-- **権限**: `menu.settings_graph_build` を足した。system_admin は最初から使える。**「モデル」（`menu.settings_model`）の権限だけでは、この設定を開けなくなる。** 必要なロールには権限管理で「Graph の構築」を付ける。
+- **権限**: `menu.settings_graph_build` を足した。system_admin は最初から使える。**「モデル」（`menu.settings_model`）の権限だけでは、この設定を開けなくなる。** 必要なロールには、権限管理のグループ「取込・検索・回答設定」の「Graph の構築」（`menu.settings_graph_build`）を付ける。
+- **権限の表示名**: 構築の見積もり・開始・取り消しの権限（グループ「管理権限」の `rag.graph.build`）は、名前が重ならないように「Graph の構築」から「Graph の構築の実行」へ変えた。code と付与済みの内容は変わらない。
 - **API**: `GET` / `PATCH /api/settings/graph-policy` の path と内容は変えない。必要な権限だけが `menu.settings_graph_build` に変わる。
 
 ## 更新

@@ -232,7 +232,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             (GRAPH_DISPLAY, "Graph の色の設定", "エンティティの種類ごとの表示色を変更できます。"),
             (
                 GRAPH_BUILD,
-                "Graph の構築",
+                "Graph の構築の実行",
                 "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。",
             ),
             (
