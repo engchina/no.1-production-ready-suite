@@ -1,7 +1,7 @@
 import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "./fixtures/test";
+import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
@@ -1771,7 +1771,7 @@ async function startCandidates(page: Page, single = false, shared?: "ranges" | "
   Object.assign(scenario.kbs[0], { select_ai: true });
   if (single) scenario.kbs = scenario.kbs.slice(0, 1);
   const calls: Record<string, unknown>[] = [];
-  const state = { token: "synthetic-start-token", fail: false, expired: false, pause: Promise.resolve() };
+  const state = { token: "synthetic-start-token", fail: false, expired: false, truncated: false, pause: Promise.resolve() };
   const nodes = ["研修計画", "研修計画", "担当者 A"].map((label, i) => ({
     id: "n_" + String(i).repeat(64), label, kb_id: "kb-A", kb_name: "ナレッジベース A", build_id: "build-a",
     type_id: null, type_name: i === 2 ? "担当者" : "資料", color_role: i === 2 ? "primary" : "group",
@@ -1801,7 +1801,7 @@ async function startCandidates(page: Page, single = false, shared?: "ranges" | "
     return route.fulfill({ json: apiEnvelope({
       nodes, evidence, edges: nodes.slice(0, 2).map((n, i) => ({
         ...n, id: "e" + i, source: n.id, target: nodes[2].id, type_name: "担当",
-      })), paths: [], partial: shared === "partial", truncated: false,
+      })), paths: [], partial: shared === "partial", truncated: state.truncated,
       ...(shared && {
         description_ranges: {
           [ids[0]]: { source_id: source.id, start: 1, end: shared === "ambiguous" ? 100 : 5 },
@@ -1888,6 +1888,41 @@ test("Select AI の起点は原文を見比べ、同じ質問と文書で明示�
   await expect(page.getByRole("region", { name: "Graph 検索", exact: true }).getByText(/検索方法：Select AI/)).toBeVisible();
   await expect(open).toHaveCount(0);
   expect(page.url()).not.toContain(state.token);
+});
+
+test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検索中は前の結果の案内を残さない（#7059）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, state, submit, open, sheet, run } = await startCandidates(page, true, "partial");
+  state.truncated = true;
+  await submit();
+  const card = page.locator('[role="tablist"][aria-label="エンティティと関係"]').locator("xpath=ancestor::*[@aria-busy][1]");
+  const frames = card.locator(":scope > [data-surface-tint]");
+  await expect(open).toBeVisible();
+  // 起点・一部だけの範囲・件数の上限の 3 件が同じ枠に入る。
+  await expect(frames).toHaveCount(1);
+  await expect(frames.getByRole("listitem")).toHaveCount(3);
+  await expect(frames.getByText("表示件数の上限に達しました。検索条件を絞ってください。")).toBeVisible();
+  async function gaps(target: Locator) {
+    const [frame, outer, header] = await Promise.all([target, card, card.locator(":scope > *").first()].map((item) => item.boundingBox()));
+    return [frame!.x - outer!.x, outer!.x + outer!.width - frame!.x - frame!.width, frame!.y - header!.y - header!.height];
+  }
+  for (const gap of await gaps(frames)) expect(gap).toBeGreaterThanOrEqual(8);
+  await expectNoPageOverflow(page);
+
+  await open.click();
+  await sheet.getByRole("radio").first().check();
+  let release!: () => void;
+  state.pause = new Promise<void>((resolve) => { release = resolve; });
+  await run.click();
+  await expect.poll(() => calls.length).toBe(2);
+  const running = card.getByRole("region", { name: "Select AI を実行しています" });
+  await expect(running).toBeVisible();
+  for (const gap of await gaps(running)) expect(gap).toBeGreaterThanOrEqual(8);
+  await expect(card.getByText(/キーワードで検索しました|起点を一つに/)).toHaveCount(0);
+  await expect(frames).toHaveCount(0);
+  release();
+  await expect(running).toHaveCount(0);
+  await expect(card.getByText(/検索方法：Select AI/)).toBeVisible();
+  await expect(frames.getByRole("listitem")).toHaveCount(2);
 });
 
 test("Select AI の候補は署名なし・入力変更後・範囲変更後に復元しない", async ({ page }) => {

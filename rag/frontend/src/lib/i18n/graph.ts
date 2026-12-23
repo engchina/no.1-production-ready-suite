@@ -205,6 +205,7 @@ export const graphJa = {
   "graph.start.verified": "人が確認済みの関係",
   "graph.start.inspect": "同じ原文を参照する同名の候補があります。見分けがつかない場合は、実行せずにこの画面を閉じ、図でつながりを確認してください。",
   "graph.start.run": "この起点で Select AI を実行",
+  "graph.start.running": "Select AI を実行しています",
   "graph.start.close": "起点の選択を閉じる",
   "graph.start.filtered": "候補をすべて確認するには、絞り込みを解除してください。",
   "graph.reason.start": "起点を一つに絞れませんでした。名称を具体的に入力してください。",

@@ -1,5 +1,6 @@
 import {
-  Banner, Button, Card, CursorPagination, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, useMediaQuery,
+  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, TimedLoadingState, useMediaQuery,
+  type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import { Focus, List, Network, PanelRightOpen, Route, X } from "lucide-react";
@@ -45,6 +46,8 @@ type Props = {
   onSuggest?: (source: { id: string; kb_id: string }) => void;
   onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。 */
+  searching?: string;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   start?: StartChoice;
@@ -53,7 +56,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searching, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -245,12 +248,17 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, s
   const fill = full && view !== "graph";
   const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
   const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
+  // 結果についての案内は 1 つの枠の項目にする（messaging.md §3.4.3）。
+  const limits: (CombinedBannerItem | false)[] = [
+    result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
+    result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
+  ];
+  const progress = searching && <div className="px-3 pt-3"><TimedLoadingState operationKey="graph-search" label={searching} /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
   if (pathRequest && !loaded.nodes.length) {
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
       {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
-      {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
-      {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
+      {progress || <CombinedBanner className="mx-3 mt-3" items={limits} />}
       <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
         <div className="flex flex-wrap items-end justify-center gap-2 text-left">
           {directionField}
@@ -260,6 +268,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, s
       } />
     </Card>;
   }
+  const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
@@ -289,12 +298,11 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, s
       className="border-b border-border px-3 py-1"
       onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
       onNext={(cursor) => onPage(cursor, view)} />
-    {start && question ? <GraphStartChoice start={start} question={question} narrow={narrow}
-      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
-      >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
-    {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
-    {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
-    {(layers.limitReached || loaded.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
+    {progress || (start && question ? <GraphStartChoice start={start} question={question} narrow={narrow} notices={notices}
+      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> :
+      <CombinedBanner className="mx-3 mt-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
+        title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
+        children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
     {!loaded.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
       <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
         <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>

@@ -196,6 +196,9 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       setAllowStarts(false);
       search.mutate({ ...current.input, start: { select_ai_start_id: id, select_ai_start_token: current.token } });
     } } : undefined;
+  // 展開・ページ送りは今の結果を保つ操作なので、新しい検索のときだけ前の結果の案内を実行中の表示に替える。
+  const sent = search.isPending ? search.variables : undefined;
+  const searching = !sent || sent.op !== "search" || sent.cursor ? undefined : t(sent.start ? "graph.start.running" : "graph.searching");
   if (citation.view) {
     const { view } = citation;
     return <section {...screen.attributes} aria-label={t("graph.citationResult.title")} className="min-w-0 space-y-3">
@@ -279,7 +282,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       layers && <GraphResults
         recommendKbIds={recommend && names.size <= 200 ? [...names.keys()] : undefined}
         onSuggest={scope.profileId && names.size > 1 && names.size <= 200 ? (source) => void citation.open(source, true) : undefined}
-        onCite={scope.profileId && names.size <= 200 ? (source, manualQuestion) => void citation.open(source, false, manualQuestion) : undefined} start={start} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        onCite={scope.profileId && names.size <= 200 ? (source, manualQuestion) => void citation.open(source, false, manualQuestion) : undefined} start={start} searching={searching} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {

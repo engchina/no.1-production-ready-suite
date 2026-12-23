@@ -1,4 +1,4 @@
-import { Banner, Button, Disclosure, RadioOptionGroup, resolveContentLang, SideSheet } from "@production-ready/ui";
+import { Button, CombinedBanner, Disclosure, RadioOptionGroup, resolveContentLang, SideSheet, type CombinedBannerProps } from "@production-ready/ui";
 import { Route } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -11,6 +11,8 @@ type Props = {
   start: StartChoice;
   question: string;
   narrow: boolean;
+  /** 同じ結果についてのほかの案内。起点の案内と同じ枠に並べる。 */
+  notices: CombinedBannerProps["items"];
   nodes: ReadonlyMap<string, Node>;
   result: Result;
   edgeLabel: (edge: Edge) => string;
@@ -26,7 +28,7 @@ function OriginalText({ source, quote }: {
   </p>;
 }
 
-export function GraphStartChoice({ start, question, narrow, nodes, result, edgeLabel, headings }: Props) {
+export function GraphStartChoice({ start, question, narrow, notices, nodes, result, edgeLabel, headings }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -44,7 +46,8 @@ export function GraphStartChoice({ start, question, narrow, nodes, result, edgeL
       description: <span lang={resolveContentLang(undefined, detail)} className="break-all">{detail}</span>, sources }];
   });
   if (options.length < 2 || options.length !== start.ids.length) {
-    return <Banner severity="info" title={t("graph.start.info")}>{t("graph.start.filtered")}</Banner>;
+    return <CombinedBanner className="mx-3 mt-3" items={[
+      { id: "start", severity: "info", title: t("graph.start.info"), children: t("graph.start.filtered") }, ...notices]} />;
   }
   const selected = options.find((option) => option.value === choice);
   const quote = selected?.quote;
@@ -58,11 +61,10 @@ export function GraphStartChoice({ start, question, narrow, nodes, result, edgeL
     edge.kb_id === selected.node.kb_id && edge.build_id === selected.node.build_id &&
     nodes.has(edge.source) && nodes.has(edge.target) && publishedAssessment(result, edge)?.status === "verified") : [];
   return <>
-    <Banner severity="info" title={t("graph.start.info")} action={
+    <CombinedBanner className="mx-3 mt-3" items={[{ id: "start", severity: "info", title: t("graph.start.info"), action:
       <Button ref={trigger} variant="secondary" size="sm" icon={Route} onClick={() => setOpen(true)}>
         {t("graph.start.open", { count: options.length })}
-      </Button>
-    } />
+      </Button> }, ...notices]} />
     <SideSheet inGraphScreen side={narrow ? "bottom" : "right"} size="md" open={open}
       title={t("graph.start.title")} closeLabel={t("graph.start.close")} initialFocus="dialog" returnFocusRef={trigger}
       onClose={() => { setOpen(false); setChoice(null); setCompare(false); }}>
