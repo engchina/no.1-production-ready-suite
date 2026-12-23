@@ -1,5 +1,5 @@
 import {
-  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, SelectField, SideSheet, Skeleton,
+  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, SelectField, SideSheet, Skeleton,
   staleContentClass, TabPanel, Tabs, useMediaQuery, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
@@ -253,9 +253,11 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
     result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
     result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
   ];
-  // 前の案内・「ありません」と入れ替わるので、取り直しの表示を待たせず（revealDelayMs なし）すぐ出す。
-  const progress = searching && <div className="p-3"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
-    activityIcon={searching.spinner ? "spinner" : "none"} testId="graph-searching" /></div>;
+  const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
+  // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
+  const replaces = !loaded.nodes.length || !!(start || result.fallback_reason) || notices.some(Boolean);
+  const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
+    activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={replaces ? 0 : REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
   if (pathRequest && !loaded.nodes.length) {
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
@@ -270,7 +272,6 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       } />}
     </Card>;
   }
-  const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
