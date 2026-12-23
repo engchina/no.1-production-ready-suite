@@ -2,16 +2,14 @@ import {
   Button,
   Card,
   CardContent,
+  ClearActionButton,
   ColumnBrowser,
   FieldError,
   ListSkeleton,
   ListToolbar,
-  PAGE_SIZE_OPTIONS,
   PageBody,
   PageHeader,
-  PagedDataTable,
   RowActionMenu,
-  RowTitleButton,
   SearchField,
   TextField,
   TimedLoadingState,
@@ -30,8 +28,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { api, ApiError, type DocumentCategory } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
+import { listCountProps } from "@/lib/list-paging";
+import { listToolbarLabels } from "@/lib/pagination-labels";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { useDocumentCategories, useDocumentCategoryMutation } from "@/lib/queries";
 
@@ -49,12 +47,6 @@ const SELECTION_PARAMS = { 1: "large", 2: "middle" } as const;
 /** 開いている入力（新しい分類の追加・名前の変更）。同時に 1 つだけ開く。 */
 type Editing = { mode: "add"; parentId: string | null; level: number } | { mode: "rename"; node: DocumentCategory };
 
-/** 検索の一致の行（分類と、その上の段の名前）。 */
-interface CategoryMatch {
-  node: DocumentCategory;
-  ancestors: DocumentCategory[];
-}
-
 function levelLabel(level: number): string {
   return t(LEVEL_KEYS[level as keyof typeof LEVEL_KEYS] ?? LEVEL_KEYS[1]);
 }
@@ -68,16 +60,45 @@ function searchKey(value: string): string {
   return value.normalize("NFKC").toLowerCase();
 }
 
-function flatten(nodes: readonly DocumentCategory[], ancestors: DocumentCategory[] = []): CategoryMatch[] {
-  return nodes.flatMap((node) => [{ node, ancestors }, ...flatten(node.children, [...ancestors, node])]);
+function findCategory(nodes: readonly DocumentCategory[], id: string): DocumentCategory | undefined {
+  for (const node of nodes) {
+    const found = node.id === id ? node : findCategory(node.children, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function isMatch(node: DocumentCategory, keyword: string): boolean {
+  return searchKey(node.name).includes(keyword);
+}
+
+/**
+ * 検索語に一致する分類の数を返し、検索中に列へ出す分類を `shown`（ID → その分類と下の段で一致した数）に入れる。
+ * 出すのは、名前が一致した分類・下の段に一致がある分類（たどる道）・一致した分類の下の段の全部（#7065）。
+ * 空の検索語は全部に一致する（全件の数になる）。
+ */
+function collectMatches(
+  nodes: readonly DocumentCategory[],
+  keyword: string,
+  shown: Map<string, number>,
+  underMatch = false,
+): number {
+  let total = 0;
+  for (const node of nodes) {
+    const matched = isMatch(node, keyword);
+    const count = (matched ? 1 : 0) + collectMatches(node.children, keyword, shown, underMatch || matched);
+    if (count > 0 || underMatch) shown.set(node.id, count);
+    total += count;
+  }
+  return total;
 }
 
 /**
  * 文書の分類の一覧（大分類 → 中分類 → 小分類。#2131）を、段ごとの 3 列のカラムブラウザで管理する（#2141）。
  * 大分類を選ぶと右の列にその下の中分類、中分類を選ぶと小分類を出す。各列は中で縦にスクロールし、ページ全体を
- * 伸ばさない。選んだ位置は URL（`?large=` / `?middle=`）に残す。上の検索欄は全段の名前を対象にし、一致した分類を
- * 段のパスつきで一覧して、選ぶとその位置を開く（狭い画面でもその分類の列を出し、その行を選択中にしてフォーカスする。
- * #2143）。
+ * 伸ばさない（広い画面は画面の下端まで使う）。選んだ位置は URL（`?large=` / `?middle=`）に残す。上の検索欄は全段の
+ * 名前を対象にし、3 列のまま列の中を絞り込む（#7065）。広い画面は一致した最初の位置まで自動で開き、1 列ずつの狭い
+ * 画面は大分類の列からたどる。
  *
  * ここで作った分類を、文書の詳細と RAG 検索で選ぶ（どちらも必須ではない）。操作はその場で保存する（1 件ずつの
  * 操作で、まとめて保存するフォームではない）。名前を変えると、その分類を使っている文書の分類の値も変わる。下に
@@ -90,10 +111,9 @@ export function DocumentCategoriesClient() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [search, setSearch] = useState("");
-  // 検索の結果から開いた分類（狭い画面でもその列を出し、行を選択中の印にしてフォーカスする。#2143）。
-  // 列の行を選ぶ・戻るを押したら外し、一番右の列を出す。
-  const [opened, setOpened] = useState<{ level: number; id: string } | null>(null);
-  // フォーカスを移す行。URL の選択（`setSearchParams`）は後の描画で効くので、行が描かれるまで待つ。
+  // 1 列ずつ出す狭い画面で、出している列の段。null は開いている一番右の列。
+  const [narrowLevel, setNarrowLevel] = useState<number | null>(null);
+  // 追加した分類の行へフォーカスを移す。一覧の読み直しの後に描かれるので、行が出るまで待つ。
   const pendingFocus = useRef<string | null>(null);
   const create = useDocumentCategoryMutation(api.createDocumentCategory);
   const rename = useDocumentCategoryMutation(({ id, name }: { id: string; name: string }) =>
@@ -106,17 +126,28 @@ export function DocumentCategoriesClient() {
   const busy = create.isPending || rename.isPending || move.isPending || remove.isPending;
 
   const tree = useMemo(() => query.data ?? [], [query.data]);
-  const all = useMemo(() => flatten(tree), [tree]);
-  // URL の選択は、今の一覧にある分類だけを使う（削除された・別の大分類の中分類は選んでいないものとして扱う）。
-  const large = tree.find((node) => node.id === searchParams.get(SELECTION_PARAMS[1])) ?? null;
-  const middle = large?.children.find((node) => node.id === searchParams.get(SELECTION_PARAMS[2])) ?? null;
-
   const keyword = searchKey(search.trim());
-  const matches = useMemo(
-    () => (keyword ? all.filter(({ node }) => searchKey(node.name).includes(keyword)) : []),
-    [all, keyword],
-  );
-  const paging = useClientListPaging("documentCategories.searchPaging", keyword);
+  const { shown, matchedTotal, allTotal } = useMemo(() => {
+    const shown = new Map<string, number>();
+    return {
+      shown,
+      matchedTotal: collectMatches(tree, keyword, shown),
+      allTotal: collectMatches(tree, "", new Map()),
+    };
+  }, [tree, keyword]);
+
+  // URL の選択は、今の一覧にある分類だけを使う（削除された・別の大分類の中分類は選んでいないものとして扱う）。
+  // 検索中は、選んだ分類が絞り込みに残っていなければ、一致した最初の位置を開く。
+  const visible = (nodes: readonly DocumentCategory[]) => nodes.filter((node) => shown.has(node.id));
+  const larges = visible(tree);
+  const large =
+    larges.find((node) => node.id === searchParams.get(SELECTION_PARAMS[1])) ?? (keyword ? larges[0] : undefined) ?? null;
+  const middles = large ? visible(large.children) : null;
+  const middle =
+    middles?.find((node) => node.id === searchParams.get(SELECTION_PARAMS[2])) ??
+    (keyword && large && !isMatch(large, keyword) ? middles?.[0] : undefined) ??
+    null;
+  const smalls = middle ? visible(middle.children) : null;
 
   /** 大分類・中分類の選択を URL に残す（履歴を積まない）。`null` は外す。下の段の選択は外す。 */
   const select = (selection: { large: string | null; middle?: string | null }) =>
@@ -135,15 +166,13 @@ export function DocumentCategoriesClient() {
       { replace: true },
     );
 
-  const openMatch = ({ node, ancestors }: CategoryMatch) => {
-    const path = [...ancestors, node];
-    select({ large: path[0]?.id ?? null, middle: path.length >= 2 ? path[1].id : null });
-    setOpened({ level: node.level, id: node.id });
-    pendingFocus.current = node.id;
-    setSearch("");
+  const onSearch = (value: string) => {
+    // 検索語を消したら、検索中に開いていた位置を残す（一致が無かったときは、検索の前の選択のまま）。
+    if (keyword && !value.trim() && large) select({ large: large.id, middle: middle?.id });
+    if (value.trim()) setNarrowLevel(1);
+    setSearch(value);
   };
 
-  // 開いた分類の行が描かれたら、その行へフォーカスを移す（列の中のスクロールもその行へ寄る）。
   useEffect(() => {
     if (!pendingFocus.current) return;
     const row = document.querySelector<HTMLButtonElement>(
@@ -187,6 +216,19 @@ export function DocumentCategoriesClient() {
       disabled: busy,
       onSelect: () => setEditing({ mode: "rename", node }),
     },
+    // 検索中は間の行が隠れていて、どこへ動くか分からないので並べ替えを出さない。
+    ...(keyword ? [] : moveActions(node, index, siblingCount)),
+    {
+      id: "delete",
+      label: t("documentCategories.action.delete"),
+      icon: Trash2,
+      tone: "danger",
+      disabled: busy,
+      onSelect: () => void onDelete(node),
+    },
+  ];
+
+  const moveActions = (node: DocumentCategory, index: number, siblingCount: number): EntityAction[] => [
     {
       id: "up",
       label: t("documentCategories.action.moveUp"),
@@ -200,14 +242,6 @@ export function DocumentCategoriesClient() {
       icon: ArrowDown,
       disabled: busy || index === siblingCount - 1,
       onSelect: () => onMove(node, "down"),
-    },
-    {
-      id: "delete",
-      label: t("documentCategories.action.delete"),
-      icon: Trash2,
-      tone: "danger",
-      disabled: busy,
-      onSelect: () => void onDelete(node),
     },
   ];
 
@@ -245,8 +279,14 @@ export function DocumentCategoriesClient() {
         create.mutate(
           { parent_id: current.parentId, name },
           {
-            onSuccess: () => {
+            onSuccess: (updated) => {
               setEditing(null);
+              // 検索語に一致しない名前でも、追加した行が見えるようにする。
+              onSearch("");
+              const siblings = current.parentId ? findCategory(updated, current.parentId)?.children : updated;
+              const before = current.parentId ? findCategory(tree, current.parentId)?.children : tree;
+              pendingFocus.current =
+                siblings?.find((node) => !before?.some((item) => item.id === node.id))?.id ?? null;
               toast.success(t("documentCategories.add.done", { name }));
             },
             onError: (error) => setError(failureMessage(error, t("documentCategories.error.save"))),
@@ -256,7 +296,7 @@ export function DocumentCategoriesClient() {
     />
   );
 
-  /** 1 つの段の列。`parent` は上の段で選んだ分類（大分類の列は `null`）、`nodes` はこの段の分類。 */
+  /** 1 つの段の列。`parent` は上の段で選んだ分類（大分類の列は `null`）、`nodes` はこの段の分類（検索中は出す分だけ）。 */
   const column = (
     level: number,
     parent: DocumentCategory | null,
@@ -266,17 +306,27 @@ export function DocumentCategoriesClient() {
   ): ColumnBrowserColumn => {
     const parentId = parent?.id ?? null;
     const adding = editing?.mode === "add" && editing.parentId === parentId && editing.level === level;
+    const total = (parent?.children ?? tree).length;
     const items: ColumnBrowserItem[] = (nodes ?? []).map((node) => ({
       id: node.id,
       label: node.name,
-      meta:
-        node.level < MAX_LEVEL
-          ? t("documentCategories.meta.withChildren", {
-              level: levelLabel(node.level + 1),
-              children: formatNumber(node.children.length),
-              count: formatNumber(node.document_count),
-            })
-          : t("documentCategories.documentCount", { count: formatNumber(node.document_count) }),
+      meta: (
+        <>
+          {keyword && shown.get(node.id) ? (
+            <span className="font-medium text-fg">
+              {t("documentCategories.meta.matches", { count: formatNumber(shown.get(node.id) ?? 0) })}
+              {" · "}
+            </span>
+          ) : null}
+          {node.level < MAX_LEVEL
+            ? t("documentCategories.meta.withChildren", {
+                level: levelLabel(node.level + 1),
+                children: formatNumber(node.children.length),
+                count: formatNumber(node.document_count),
+              })
+            : t("documentCategories.documentCount", { count: formatNumber(node.document_count) })}
+        </>
+      ),
       hasChildren: node.level < MAX_LEVEL,
       testId: `document-category-${node.id}`,
       actions: canManage ? (
@@ -293,7 +343,11 @@ export function DocumentCategoriesClient() {
       title: parent
         ? t("documentCategories.column.childrenOf", { parent: parent.name, level: levelLabel(level) })
         : levelLabel(level),
-      count: nodes ? t("documentCategories.column.count", { count: formatNumber(nodes.length) }) : undefined,
+      count: !nodes
+        ? undefined
+        : nodes.length === total
+          ? t("documentCategories.column.count", { count: formatNumber(total) })
+          : t("documentCategories.column.filteredCount", { count: formatNumber(nodes.length), total: formatNumber(total) }),
       headerAction:
         canManage && nodes ? (
           <Button
@@ -331,16 +385,16 @@ export function DocumentCategoriesClient() {
   };
 
   const columns = [
-    column(1, null, tree, large?.id ?? null, (id) => {
-      setOpened(null);
+    column(1, null, larges, large?.id ?? null, (id) => {
+      setNarrowLevel(2);
       select({ large: id });
     }),
-    column(2, large, large?.children ?? null, middle?.id ?? null, (id) => {
-      setOpened(null);
+    column(2, large, middles, middle?.id ?? null, (id) => {
+      setNarrowLevel(3);
       select({ large: large?.id ?? null, middle: id });
     }),
-    // 小分類は下の段が無いので選ばない。検索から開いた小分類だけ選択中の印にする。
-    column(3, middle, middle?.children ?? null, opened?.level === 3 ? opened.id : null),
+    // 小分類は下の段が無いので選ばない。
+    column(3, middle, smalls, null),
   ];
 
   return (
@@ -356,10 +410,10 @@ export function DocumentCategoriesClient() {
                   id="document-category-search"
                   label={t("documentCategories.search.label")}
                   value={search}
-                  onSearch={setSearch}
+                  onSearch={onSearch}
                   clearLabel={t("common.clearSearch")}
                   resultCountLabel={
-                    keyword ? t("common.searchResultCount", { count: formatNumber(matches.length) }) : ""
+                    keyword ? t("common.searchResultCount", { count: formatNumber(matchedTotal) }) : ""
                   }
                   placeholder={t("documentCategories.search.placeholder")}
                 />
@@ -367,9 +421,9 @@ export function DocumentCategoriesClient() {
               searchActive={keyword !== ""}
               labels={listToolbarLabels()}
               count={listCountProps({
-                matchedTotal: query.data ? (keyword ? matches.length : all.length) : undefined,
+                matchedTotal: query.data ? matchedTotal : undefined,
                 filtered: keyword !== "",
-                allTotal: all.length,
+                allTotal,
               })}
               testId="document-category-toolbar"
             />
@@ -383,62 +437,25 @@ export function DocumentCategoriesClient() {
                 fallback={t("documentCategories.error.load")}
                 onRetry={() => void query.refetch()}
               />
-            ) : keyword ? (
-              matches.length === 0 ? (
-                <EmptyState title={t("documentCategories.search.empty")} />
-              ) : (
-                <PagedDataTable<CategoryMatch>
-                  paginationLabels={paginationLabels()}
-                  {...paging}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  growToViewport
-                  paginationAriaLabel={t("documentCategories.search.pagination")}
-                  ariaLabel={t("documentCategories.search.results")}
-                  rows={matches}
-                  getRowKey={(row) => row.node.id}
-                  columns={[
-                    {
-                      key: "name",
-                      header: t("documentCategories.search.column.name"),
-                      rowHeader: true,
-                      render: (row) => (
-                        <RowTitleButton
-                          title={row.node.name}
-                          subtitle={
-                            row.ancestors.length > 0 ? row.ancestors.map((item) => item.name).join(" › ") : undefined
-                          }
-                          aria-label={t("documentCategories.search.open", { name: row.node.name })}
-                          onClick={() => openMatch(row)}
-                        />
-                      ),
-                    },
-                    {
-                      key: "level",
-                      header: t("documentCategories.search.column.level"),
-                      render: (row) => levelLabel(row.node.level),
-                    },
-                    {
-                      key: "documents",
-                      header: t("documentCategories.search.column.documents"),
-                      align: "right",
-                      className: "tabular-nums",
-                      render: (row) => formatNumber(row.node.document_count),
-                    },
-                  ]}
-                  testId="document-category-search-results"
-                />
-              )
+            ) : keyword && matchedTotal === 0 ? (
+              <EmptyState
+                title={t("documentCategories.search.empty")}
+                action={<ClearActionButton label={t("common.clearSearch")} onClick={() => onSearch("")} />}
+              />
             ) : (
               <ColumnBrowser
                 columns={columns}
                 ariaLabel={t("documentCategories.browser.label")}
-                activeColumnId={opened ? `document-category-level-${opened.level}` : undefined}
+                activeColumnId={narrowLevel ? `document-category-level-${narrowLevel}` : undefined}
                 backLabel={(index) => t("documentCategories.back", { level: levelLabel(index) })}
                 onBack={(index) => {
-                  setOpened(null);
+                  setNarrowLevel(index);
+                  // 検索中は選択を外しても最初の一致が開くので、出す列だけを戻す。
+                  if (keyword) return;
                   if (index === 1) select({ large: null });
                   else select({ large: large?.id ?? null });
                 }}
+                growToViewport
                 testId="document-category-browser"
               />
             )}
