@@ -42,7 +42,11 @@ export const documentCategoriesJa = {
   "documentCategories.rename.done": "名前を変更しました。",
   "documentCategories.rename.doneWithDocuments": "名前を変更しました（{count} 件の文書の分類も変えました）。",
   "documentCategories.delete.title": "「{name}」を削除しますか？",
-  "documentCategories.delete.description": "この分類を一覧から削除します。文書の分類の値は変わりません。",
+  "documentCategories.delete.description": "この分類を一覧から削除します。",
+  "documentCategories.delete.blocked.children": "先にこの分類の{level} {children} 件を削除してください。",
+  "documentCategories.delete.blocked.documents": "{count} 件の文書が使っています。先に文書の分類を変えてください。",
+  "documentCategories.delete.blocked.both":
+    "{count} 件の文書が使っています。先に文書の分類を変え、この分類の{level} {children} 件を削除してください。",
   "documentCategories.delete.done": "「{name}」を削除しました。",
   "documentCategories.error.load": "文書の分類を読み込めませんでした。",
   "documentCategories.error.save": "分類を保存できませんでした。入力を確認して再試行してください。",

@@ -63,6 +63,20 @@ function failureMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
 }
 
+/** 削除できない理由と、先にすること（下に分類がある・文書が使っている）。削除できるなら `undefined`。 */
+function deleteBlockedReason(node: DocumentCategory): string | undefined {
+  const children = node.children.length;
+  const documents = node.document_count;
+  if (!children && !documents) return undefined;
+  const params = {
+    level: levelLabel(node.level + 1),
+    children: formatNumber(children),
+    count: formatNumber(documents),
+  };
+  if (!children) return t("documentCategories.delete.blocked.documents", params);
+  return t(documents ? "documentCategories.delete.blocked.both" : "documentCategories.delete.blocked.children", params);
+}
+
 /** 比べる形（NFKC・小文字）。全角・半角の英数字の違いで当たり外れが変わらないようにする。 */
 function searchKey(value: string): string {
   return value.normalize("NFKC").toLowerCase();
@@ -81,7 +95,8 @@ function flatten(nodes: readonly DocumentCategory[], ancestors: DocumentCategory
  *
  * ここで作った分類を、文書の詳細と RAG 検索で選ぶ（どちらも必須ではない）。操作はその場で保存する（1 件ずつの
  * 操作で、まとめて保存するフォームではない）。名前を変えると、その分類を使っている文書の分類の値も変わる。下に
- * 分類がある・文書が使っている分類は削除できない（backend が理由を返す）。
+ * 分類がある・文書が使っている分類は「削除」を押せず、理由をメニューに出す（#7076）。開いた後に使われ始めた分類は
+ * backend が 409 で止め、理由を通知に出す。
  */
 export function DocumentCategoriesClient() {
   const query = useDocumentCategories();
@@ -207,6 +222,7 @@ export function DocumentCategoriesClient() {
       icon: Trash2,
       tone: "danger",
       disabled: busy,
+      disabledReason: deleteBlockedReason(node),
       onSelect: () => void onDelete(node),
     },
   ];

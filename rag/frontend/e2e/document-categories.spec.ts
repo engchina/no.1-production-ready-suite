@@ -1,3 +1,5 @@
+import AxeBuilder from "@axe-core/playwright";
+
 import { expect, test, type Page, type Route } from "./fixtures/test";
 
 import { apiEnvelope, expectNoPageOverflow, mockLocalAuth } from "./_helpers";
@@ -158,13 +160,11 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await expect(page.getByRole("menuitem", { name: "上へ移動" })).toBeDisabled();
   await page.keyboard.press("Escape");
 
-  // 使っている分類の削除は理由を出して止める。使っていない分類は確認して削除する。
-  await openActions(page, "l1");
-  await page.getByRole("menuitem", { name: "削除" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
-  await expect(page.getByText("この分類は削除できません（2 件の文書が使っています）。")).toBeVisible();
+  // 下に分類が無く、文書も使っていない分類は、確認して削除する。
   await openActions(page, "new-1");
   await page.getByRole("menuitem", { name: "削除" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("この分類を一覧から削除します。");
+  await expect(page.getByRole("alertdialog")).not.toContainText("文書の分類の値");
   await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
   await expect(page.getByTestId("document-category-new-1")).toHaveCount(0);
 
@@ -213,6 +213,60 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await page.reload();
   await expect(column(page, 2).getByRole("heading", { name: /10_業務A の中分類/ })).toBeVisible();
   await expectNoPageOverflow(page);
+});
+
+// #7076: 削除できない分類は「削除」を押せず、理由と先にすることをメニューの中に出す。
+for (const { name, children, documents, reason } of [
+  { name: "下に分類がある", children: 1, documents: 0, reason: "先にこの分類の中分類 1 件を削除してください。" },
+  {
+    name: "文書が使っている",
+    children: 0,
+    documents: 2,
+    reason: "2 件の文書が使っています。先に文書の分類を変えてください。",
+  },
+  {
+    name: "下に分類があり文書も使っている",
+    children: 1,
+    documents: 2,
+    reason: "2 件の文書が使っています。先に文書の分類を変え、この分類の中分類 1 件を削除してください。",
+  },
+]) {
+  test(`${name}分類は「削除」を押せず、理由がキーボードでも届く`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    const state = await mockCategories(page);
+    state.tree[0].document_count = documents;
+    if (!children) state.tree[0].children = [];
+    await page.goto("/document-categories");
+    await openActions(page, "l1");
+
+    const item = page.getByRole("menuitem", { name: "削除" });
+    await expect(item).toBeDisabled();
+    await expect(item).toHaveAccessibleDescription(reason);
+    const text = page.getByText(reason);
+    await expect(text).toBeInViewport({ ratio: 1 });
+    // End で最後の項目（削除）へ届く。Enter・クリックでは何も起きず、メニューも閉じない。
+    await page.keyboard.press("End");
+    await expect(item).toBeFocused();
+    await page.keyboard.press("Enter");
+    await item.click({ force: true });
+    await expect(text).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(state.requests.filter((request) => request.method === "DELETE")).toEqual([]);
+    const axe = await new AxeBuilder({ page }).include('[role="menu"]').analyze();
+    expect(axe.violations).toEqual([]);
+    await expectNoPageOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("document-categories-delete-blocked.png") });
+  });
+}
+
+test("画面を開いた後に使われ始めた分類の削除は、理由を通知に出して止める", async ({ page }) => {
+  const state = await mockCategories(page);
+  await page.goto("/document-categories");
+  await openActions(page, "l2");
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  state.tree[1].document_count = 2;
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(page.getByText("この分類は削除できません（2 件の文書が使っています）。")).toBeVisible();
+  await expect(page.getByTestId("document-category-l2")).toBeVisible();
 });
 
 test("分類が多くても、ページではなく列の中で縦にスクロールする", { tag: "@responsive" }, async ({ page }) => {
