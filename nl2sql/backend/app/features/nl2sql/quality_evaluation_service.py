@@ -1970,16 +1970,18 @@ class QualityEvaluationService:
         results = self._repository.all_results(job_id)
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         filename = f"nl2sql_quality_evaluation_{timestamp}_{job.job_id}.xlsx"
-        source = self._repository.get_workbook(job_id)
-        if source is not None:
-            try:
+        try:
+            source = self._repository.get_workbook(job_id)
+            if source is not None:
                 return filename, _source_workbook_with_results(source, job, results)
-            except XlsxAppendError as exc:
-                # 例外の文は固定の文で、ファイルの中身・名前を含まない。
-                logger.warning(
-                    "quality_evaluation_source_workbook_append_failed",
-                    extra={"job_id": job.job_id, "reason": str(exc)},
-                )
+        except Exception as exc:
+            # 何で失敗しても、結果だけのファイルは返す（RAG と同じ）。
+            # `XlsxAppendError` の文は固定の文。ほかの例外の文は、中身を含みうるので出さない。
+            reason = str(exc) if isinstance(exc, XlsxAppendError) else type(exc).__name__
+            logger.warning(
+                "quality_evaluation_source_workbook_append_failed",
+                extra={"job_id": job.job_id, "reason": reason},
+            )
         return filename, self._results_only_workbook(job, results)
 
     def _results_only_workbook(

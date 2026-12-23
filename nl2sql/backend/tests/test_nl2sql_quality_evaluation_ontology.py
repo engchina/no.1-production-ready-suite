@@ -399,7 +399,6 @@ def _legacy_record(evaluation: QualityEvaluationService, job_id: str) -> None:
         "ontology_display_version",
     ):
         payload.pop(key)
-    _forget_workbooks(evaluation)
     evaluation._repository.save_job(  # noqa: SLF001 - 古い記録を再現する
         QualityEvaluationJobRecord.model_validate(payload)
     )
@@ -430,6 +429,7 @@ def test_legacy_evaluation_record_reads_as_without_ontology(
     job = evaluation.get_job(submitted.job_id)
     assert job.use_ontology_context is None
     assert job.ontology_release_id is None
+    _forget_workbooks(evaluation)
     _filename, content = evaluation.results_workbook(submitted.job_id)
     summary = load_workbook(io.BytesIO(content))["概要"]
     rows = {row[0]: row[1] for row in summary.iter_rows(values_only=True) if row and row[0]}

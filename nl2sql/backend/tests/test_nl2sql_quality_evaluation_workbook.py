@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import io
 import logging
+import zipfile
 from typing import Any
 
 import pytest
@@ -268,6 +269,46 @@ def test_file_without_room_for_columns_falls_back_without_logging_its_content(
     text = str(record.__dict__)
     assert job_id in text
     assert not any(word in text for word in ("合成の質問", "右端の値", "合成の名前"))
+
+
+@pytest.mark.parametrize("broken", ["row_number", "storage"])
+def test_unexpected_failure_still_returns_the_results_only_file(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, broken: str
+) -> None:
+    """想定外の形のファイルと原本の読み出しの失敗でも、結果は取れる（中身はログに出さない）。"""
+    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    job_id = _submit(service)
+    service.run_job(job_id=job_id)
+    repository: Any = service._repository
+    if broken == "row_number":
+        source = io.BytesIO()
+        with (
+            zipfile.ZipFile(io.BytesIO(repository.get_workbook(job_id))) as before,
+            zipfile.ZipFile(source, "w") as after,
+        ):
+            for name in before.namelist():
+                data = before.read(name)
+                if name.startswith("xl/worksheets/"):
+                    data = data.replace(b'<row r="2"', b'<row r="2.0"')
+                after.writestr(name, data)
+        repository._workbooks[job_id] = source.getvalue()
+    else:
+
+        def fail(_job_id: str) -> bytes:
+            raise RuntimeError("合成の秘密の値")
+
+        monkeypatch.setattr(repository, "get_workbook", fail)
+
+    with caplog.at_level(logging.WARNING):
+        book = _book(service, job_id)
+
+    assert book.sheetnames == ["概要", "評価結果"]
+    [record] = [
+        item
+        for item in caplog.records
+        if item.message == "quality_evaluation_source_workbook_append_failed"
+    ]
+    assert vars(record)["reason"] == ("ValueError" if broken == "row_number" else "RuntimeError")
 
 
 def test_deleting_a_job_deletes_its_workbook() -> None:
