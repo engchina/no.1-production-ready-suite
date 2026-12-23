@@ -32,7 +32,10 @@ class Execution:
     generation: dict[str, Any] = field(repr=False)
     embedding: dict[str, Any] = field(repr=False)
     automatic: bool
+    # 受付の条件。見積もりの後に変わったら構築を始めない（上限と設定の版を含む）。
     digest: str
+    # 結果を決める条件。実行中に変わったら結果を使わない（上限と設定の版は含まない。#7062）。
+    result_digest: str
     timeout_seconds: int = 3600
 
     relation_mapping_max_calls: int = 0
@@ -47,6 +50,10 @@ class Execution:
             "extraction_model": self.generation["model"],
             "embedding_model": self.embedding["model"],
         }
+
+
+def _digest(value: list[Any]) -> str:
+    return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 def execution(jobs: GraphJobs) -> Execution | None:
@@ -91,26 +98,20 @@ def execution(jobs: GraphJobs) -> Execution | None:
         "batch_size": 10,
         "url": genai_endpoint(settings.oci_genai_embedding_region) + "/20231130/actions/embedText",
     }
-    digest = sha256(
-        json.dumps(
-            [
-                jobs.kb_id,
-                config.digest,
-                generation,
-                embedding,
-                revision,
-                limits.model_dump(),
-                mapping,
-                RELATION_MAPPING_LIMIT if mapping else 0,
-            ],
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()
+    result = [
+        jobs.kb_id,
+        config.digest,
+        generation,
+        embedding,
+        mapping,
+        RELATION_MAPPING_LIMIT if mapping else 0,
+    ]
     return Execution(
         generation,
         embedding,
         config.publication == "automatic",
-        digest,
+        _digest([*result, revision, limits.model_dump()]),
+        _digest(result),
         limits.timeout_seconds,
         mapping,
     )

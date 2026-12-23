@@ -165,8 +165,8 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
       <h3 className="text-sm font-semibold">{t("markdownOntology.check")}</h3>
       <StatusBadge variant={hasErrors || dataValidationFailed || value.status === "failed" ? "danger" : value.status === "ready" ? hasWarnings ? "warning" : "success" : "info"} label={t(`markdownOntology.status.${hasErrors || dataValidationFailed ? "failed" : value.status}`)} />
       </div>
-      {hasErrors && <Banner severity="danger">{t("markdownOntology.errorsBlockPublish")}</Banner>}
-      {value.status === "ready" && hasWarnings && !hasErrors && !dataValidationFailed && <Banner severity="warning">{t("markdownOntology.warningsPublishable")}</Banner>}
+      {hasErrors ? <Banner severity="danger">{t("markdownOntology.errorsBlockPublish")}</Banner> :
+        value.status === "ready" && hasWarnings && !dataValidationFailed && <Banner severity="warning">{t("markdownOntology.warningsPublishable")}</Banner>}
       {/* 残ったエラー・警告を解くための、業務説明に追記する改善案（#1729）。エラー・警告が無ければ出さない。 */}
       {(hasErrors || hasWarnings) && <ImprovementSuggestionPanel suggestions={value.suggestions ?? []} businessText={businessText} onAppend={onAppendBusinessText} />}
       <OntologyFindings findings={findings} label={t("markdownOntology.findings")} names={conceptDisplayNames(value.definitions ?? [])} />

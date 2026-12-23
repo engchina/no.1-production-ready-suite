@@ -436,6 +436,7 @@ function AutomationList({
                   rows={visibleItems}
                   columns={columns}
                   getRowKey={(item) => item.id}
+                  growToViewport
                   ariaLabel={t("automation.list.label")}
                   tableClassName="w-full md:min-w-[54rem]"
                   empty={<NoMatchState title={t("automation.noMatch")} onClear={() => setQuery("")} />}

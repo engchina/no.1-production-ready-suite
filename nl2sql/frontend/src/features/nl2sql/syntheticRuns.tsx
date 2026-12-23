@@ -173,8 +173,8 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
           </li>)}
         </ul>
       </div>
-      {run.failure_phase === "validation" && <Banner severity="danger">{t("syntheticRun.validationFailed")}</Banner>}
-      {run.message && !run.failure_phase && <Banner severity={run.status === "failed" ? "danger" : "warning"}>{run.message}</Banner>}
+      {run.failure_phase === "validation" ? <Banner severity="danger">{t("syntheticRun.validationFailed")}</Banner> :
+        run.message && !run.failure_phase && <Banner severity={run.status === "failed" ? "danger" : "warning"}>{run.message}</Banner>}
       {run.finished_at && <p className="text-sm text-fg-muted">{t("syntheticRun.finishedAt", { time: formatDateTime(run.finished_at) })}</p>}
     </>}
     {runs.length > 0 && <SearchableSelectField
