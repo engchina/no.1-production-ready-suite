@@ -101,19 +101,15 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
           <p className="text-xs text-fg-muted">{data.revision ? t("knowledgeBases.graph.version", { version: data.revision }) : t("knowledgeBases.graph.initial")}</p>
         </div>
         <p className="text-sm text-fg-muted">{t(`knowledgeBases.graph.hint.${data.config.mode}`)}</p>
+        <label className="flex w-fit items-center gap-2 text-sm">
+          <Switch disabled={disabled} checked={data.config.normalize_entities}
+            onCheckedChange={(normalize_entities) => change({ ...data, config: { ...data.config, normalize_entities } })} />
+          {t("knowledgeBases.graph.normalize_entities")}
+        </label>
         <GraphTypes data={data} change={change} relation={false} disabled={disabled} colorDisabled={!canSave || !access.display || save.isPending} />
         <GraphTypes data={data} change={change} relation disabled={disabled} />
         {data.config.mode === "strict" && !data.config.relation_types.length &&
           <Banner severity="warning" title={t("knowledgeBases.graph.entitiesOnly")} />}
-        <div className="flex flex-wrap gap-4 border-t border-border pt-4">
-          {(["map_relations", "normalize_entities"] as const).map((field) => (
-            <label key={field} className="flex items-center gap-2 text-sm">
-              <Switch disabled={disabled} checked={data.config[field]}
-                onCheckedChange={(value) => change({ ...data, config: { ...data.config, [field]: value } })} />
-              {t(`knowledgeBases.graph.${field}`)}
-            </label>
-          ))}
-        </div>
         {canSave && <>
           {error && <FormStatus tone="danger" message={error} />}
           <SaveErrorBanner message={conflict ? t("knowledgeBases.graph.conflict") : save.error instanceof ApiError
