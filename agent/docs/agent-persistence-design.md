@@ -1,10 +1,10 @@
 ---
 title: "Agent の dispatcher と保存先の設計"
-version: 1.0.0
+version: 1.0.1
 status: approved
 owner: agent
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 # Agent の dispatcher と保存先の設計
@@ -31,6 +31,9 @@ updated: 2026-12-07
   token が同じときだけ受け付ける（実行の文脈の token は `run_claim.bind_execution`。実行の外の API の操作は
   検査しない）。別の実行が始まった後・自分の実行が承認待ちで区切った後の遅れた書き戻しは無視する（ログ
   `agent_runtime_stale_execution_write_ignored`。開始の拒否は `agent_runtime_begin_rejected`）。
+- 新しいツール・モデルの呼び出しの前には、保存先の実行の記録とも比べる（`builtin_run_ended`）。token が違い、世代が
+  このプロセスの Run 以上のときだけ、別の実行に置き換わったとみなす。in_process の開始・再開は裏で書くので、直後の
+  保存先には前の区間の古い世代が残っていることがあり、これは置き換わりではない（#7104）。
 - running の Run を自動で claim し直す仕組み・heartbeat は持たない（止まった worker の Run は再起動の回復の方針の
   まま）。この fencing は保存先の中で同じ Run の実行が重ならないようにするだけで、外部のサービスへの副作用の
   重複を防ぐものではない（#2601）。
