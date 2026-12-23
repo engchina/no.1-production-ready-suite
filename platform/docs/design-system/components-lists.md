@@ -504,9 +504,9 @@ import { ColumnBrowser, RowActionMenu, Button } from "@production-ready/ui";
 ```
 
 - 列の中の行の一覧は `INFORMATION_LIST_SCROLL_CLASS`（5 / 8 行）・行は `INFORMATION_LIST_ROW_CLASS`。`growToViewport` は md 以上の上限を画面の下端までの高さに替える（8 行が下限。項目が少なければ中身の高さ）。製品で高さを書かない。
-- 選択が変わったとき、見えていた選択中の行が項目の増減で隠れたとき（絞り込みを解いたときなど）は、見える位置まで列の中をスクロールする。利用者がスクロールして離れているときは動かさない。
+- 選択が変わったとき、見えていた選択中の行が項目の増減で隠れたとき（絞り込みを解いたときなど）は、見える位置まで列の中をスクロールする。利用者がスクロールして離れているときは動かさない（行を押してから製品が `selectedId` に反映するまでの間のスクロールも含む。選択を URL に残すと反映が後の描画に遅れる。#7080）。
 - 狭い置き場所（コンテナ 48rem 未満）は `placeholder` の無い一番右の列だけを出す（`data-active="true"`）。`activeColumnId` を渡すとその列を出す（案内の出ている列・知らない ID は使わず、既定に戻る）。列の行を選んだ・戻ったら、製品は `activeColumnId` を次に出す列へ進める。
-- 単体テストは `packages/ui/tests/column-browser.test.tsx`（選択・案内・狭い置き場所の列・↑↓ / → / ←・戻る）。実ブラウザは RAG `e2e/document-categories.spec.ts`（desktop 3 列 / 375px 1 列ずつ、URL の選択、検索、列の中のスクロール、ダーク）。
+- 単体テストは `packages/ui/tests/column-browser.test.tsx`（選択・案内・狭い置き場所の列・↑↓ / → / ←・戻る・選択中の行とスクロール）。実ブラウザは RAG `e2e/document-categories.spec.ts`（desktop 3 列 / 375px 1 列ずつ、URL の選択、検索、列の中のスクロール、ダーク）。
 
 ---
 
