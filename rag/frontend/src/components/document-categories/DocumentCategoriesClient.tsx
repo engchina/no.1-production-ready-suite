@@ -291,8 +291,9 @@ export function DocumentCategoriesClient() {
           {
             onSuccess: (updated) => {
               setEditing(null);
-              // 検索語に一致しない名前でも、追加した行が見えるようにする。
+              // 検索語に一致しない名前でも、追加した行が見えるようにする（狭い画面は追加した段を出したままにする）。
               onSearch("");
+              showLevel(current.level);
               const siblings = current.parentId ? findCategory(updated, current.parentId)?.children : updated;
               const before = current.parentId ? findCategory(tree, current.parentId)?.children : tree;
               pendingFocus.current =

@@ -347,7 +347,9 @@ test("一致が無いときは、検索語を消して検索の前の位置に�
 
 test("検索中に追加すると、検索語を消して追加した行を見せる", { tag: "@responsive" }, async ({ page }) => {
   await mockCategories(page);
-  await page.goto("/document-categories");
+  // 先に大分類を選んでおく（狭い画面で、検索の前に見ていた中分類の列へ戻らず、追加した段を出す）。
+  await page.goto("/document-categories?large=l1");
+  await expect(rowButton(page, "m1")).toBeVisible();
   await searchFor(page, "業務A");
   await expect(rows(page, 1)).toHaveCount(1);
   await column(page, 1).getByRole("button", { name: "大分類を追加" }).click();
