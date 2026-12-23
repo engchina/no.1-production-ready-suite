@@ -135,6 +135,11 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 一覧は次の基準にそろえる（ルートの `docs/agents/ui.md`「読み込み中・一覧・ページング」）。
 
 - 表は `DataTable` の `stickyHeader` + `visibleRows`（md 未満 5 行・md 以上 8 行）、表ではない行リストは `ListScrollRegion`（`INFORMATION_LIST_SCROLL_CLASS`。本文・差分・入れ子の一覧を持つ高い行は `size="card"` の `INFORMATION_CARD_LIST_SCROLL_CLASS`。名前付きの region で Tab でフォーカスできる。#4636）。それを超える行は一覧の中で縦スクロールにし、ページ全体を伸ばさない。手書きの `max-h-[…]` で高さを決めない。
+- **主な一覧の表の高さ（#7055）**: 広い画面（md 以上）では、表頭 + 8 行を下限に、画面の下端（ページ送りと本文の下の余白を残した位置）まで伸ばしてから、表の中でスクロールする。`DataTable`・`PagedDataTable`・`RunHistoryTable` に `growToViewport` を渡す（計算は部品が持つ。製品で高さを書かない）。
+  - 主な一覧の表 = 画面の本文（`PageBody`）の最後にあり、後ろにページ送り・「さらに読み込む」しか無い、本文の幅いっぱいの表。
+  - 行が少ない表は中身の高さのまま（空の枠を下端まで伸ばさない）。狭い画面は 5 行のまま（画面の高さが低く、ページのスクロールと重なるため）。
+  - 渡さない表: 後ろに操作・別の区画がある表（Agent のツール権限の設定は、表の下に「保存」があり、伸ばすとボタンが画面の外に出る）、詳細・編集の画面の表、タブ・ダイアログ・SideSheet の中の表、一覧 + 詳細と左右の分割の列の中の表、下の例外の表。
+  - 3 製品の e2e が、すべてのテストの終わりの広い画面で `findShortMainLists`（`platform/packages/ui/e2e/main-list-height-fixture.ts`）を見る。行の数に関わらず、`growToViewport` の無い主な一覧で失敗する。
 - 詳細・評価・構築の経過・サイドの領域の中の小さな表と行リストにも同じ基準を当てる（主な一覧の画面だけではない。#4636）。件数が増えるものは `ListToolbar` の件数とページング（または「さらに読み込む」）も付け、見出しのバッジ・本文に件数を出さない。
 - **会話・実行の詳細の流れの中で増えるブロック**（回答の中の文のカード、実行の成果物・承認、処理の経過の段 `RunTimeline`）は、入れ子のスクロール領域にせず、`useCollapsedList` + `CollapsedListToggle` で `COLLAPSED_LIST_LIMIT`（10 件。回答の本文の節と同じ）を超えた分を畳む。先頭を残して「すべて表示（全 N 件）」を後ろに置き、実行中の経過は末尾（最新）を残して「前の N 件を表示」を前に置く。実行中・応答待ち・失敗の段は畳んでも出す（#4636）。
 - lint（adherence の `design-system/list-height`。ESLint の製品は同じセレクタを `no-restricted-syntax` に足す）が、高さの指定の無い `DataTable`（`visibleRows` / `growToViewport` / `scrollWithinParent` / `className` の `INFORMATION_*_SCROLL_CLASS` / 中身を渡す `{...props}` のどれも無いもの）と、`.map()` の行を直接持つ要素の手書きの `max-h-*` を止める。下の例外に当たるもの（一覧 + 詳細の一覧の列・固定の高さの例外）とコード・差分の表示は、理由のコメントを付けて局所的に外す（#4636）。
@@ -144,6 +149,10 @@ usePagination<T>(items: T[], pageSize?: number, options?)
   - offset / limit / total の API: `OffsetPagination`（`offsetPagination` / `offsetForPage` を包み、今のページが空で返ったら最後のページへ寄せる。RAG の文書・ナレッジベース・検索・回答プロファイル・チャットの会話一覧、Agent のフィードバック・評価のジョブ・監査ログ・実行履歴・承認、NL2SQL の実行履歴・アプリのフィードバック・質問の学習の候補・SQL生成評価の結果明細と最近の job・チャットの会話一覧。#1266・#1897・#1891）。並べ替えのある一覧は、並べ替えもサーバーが全件で行う（ページの中だけで並べ替えない。NL2SQL の実行履歴の `sort` / `direction`）。日本語の文字列（質問など）は日本語の辞書順で並べる（Oracle は `NLSSORT(..., 'NLS_SORT=JAPANESE_M')`。同じ値は ID で順を決め、ページをまたいで抜け・重なりを作らない。#1777）。絞り込みのある一覧の API は、絞り込む前の全件（NL2SQL は `unfiltered_total`）も返し、`ListCount` の「N 件（全 M 件）」に使う（#1891）。
   - カーソル（`next_cursor`）だけを返す API（件数を数えるのが重い）で「前へ / 次へ」だけを送る一覧: `useCursorPages`（前へ戻るカーソルの履歴）+ `CursorPagination`（総数が無ければ「N ページ目」）。総数を返せる一覧は offset 型にして、ページ番号を入れて移れるようにする（#1891。NL2SQL の実行履歴などはカーソル型（#1266 / #1764）から移した）。
   - 1 ページの件数を選べる一覧は `Pagination` / `OffsetPagination` / `PagedDataTable` の `onPageSizeChange`（中身は `PageSizeSelect`、10 / 25 / 50 / 100、既定 25。`ResultTable` の「すべての行を見る」も同じ部品）。文言は共通の `Pagination` の既定（「a–b / n 件」「p / n ページ」「表示件数」）に製品の i18n を重ねる。
+
+レビューのチェックリスト:
+
+- [ ] 主な一覧の表（本文の最後の全幅の表。後ろはページ送りだけ）に `growToViewport` があり、広い画面で下端まで伸びる（3 製品の e2e が、すべてのテストの終わりの画面で `findShortMainLists` を見る。`platform/packages/ui/e2e/main-list-height-fixture.ts`。#7055）
 
 次の一覧は、理由があって基準から外す。新しく例外を足すときは、ここに理由を書く。
 

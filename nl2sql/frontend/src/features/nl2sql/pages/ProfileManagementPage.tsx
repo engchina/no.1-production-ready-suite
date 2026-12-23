@@ -528,6 +528,7 @@ function ProfileList({
           scrollTestId="profile-management-list"
           stickyHeader
           visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+          growToViewport
         />
       )}
       {/* 「さらに読み込む」と失敗の再試行は共通の LoadMoreFooter（#1266。page-archetypes の追加読み込みの例外）。
