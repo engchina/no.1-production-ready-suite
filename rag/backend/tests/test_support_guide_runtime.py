@@ -31,6 +31,7 @@ from app.rag.support_guide_runtime import (
     GUIDE_PREVIEW_KEY,
     GUIDE_PREVIEW_TRACE_PREFIX,
     GuidePreview,
+    applicability_status,
     apply_guide_to_diagnostics,
     build_guide_context,
     clarification_questions,
@@ -456,18 +457,18 @@ def test_applicability_excludes_guides_named_out_of_scope() -> None:
         "versions": "matched",
     }
     context = build_guide_context(
-        "経理のアクセス権限を付与したい", [hr], business_vocabulary=["01_人事", "02_経理"]
+        "経理のアクセス権限を付与したい", [hr], business_vocabulary=["人事", "経理"]
     )
     assert context.business_domains == frozenset({"経理"})
     assert match_guide([hr], "経理のアクセス権限を付与したい", context=context) is None
     # 英数字の版は語の途中に当てない（v2 を v20 の中に見つけない）。v20 だけなら版は名指しなし。
     v20 = build_guide_context("v20 でアクセス権限を付与したい", [hr])
     assert v20.versions == frozenset()
-    # 絞り込み（large_category・document_version）も手がかりにする（番号の接頭辞は外して比べる）。
+    # 絞り込み（large_category・document_version）も手がかりにする。
     filtered = build_guide_context(
         "アクセス権限を付与したい",
         [hr],
-        filters={"large_category": "10_人事", "document_version": "V3"},
+        filters={"large_category": "人事", "document_version": "V3"},
     )
     assert (filtered.business_domains, filtered.versions) == (
         frozenset({"人事"}),
@@ -481,6 +482,25 @@ def test_applicability_excludes_guides_named_out_of_scope() -> None:
     # rank_guides も同じ判定（範囲の外のガイドを返さない）。
     ranked = _ranked([hr, *GUIDES], "経理のアクセス権限を付与", context=context)
     assert [item.guide_id for item in ranked] == ["g-grant"]
+
+
+def test_guide_domain_with_other_number_is_another_domain() -> None:
+    """先頭の番号だけが違う業務は別の業務として比べる（D-7071）。"""
+    guide = ("g-numbered", 1, grant_guide(applicability={"business_domains": ["10_業務A"]}))
+    question = "アクセス権限を付与したい"
+
+    def status(text: str, large_category: str = "") -> object:
+        context = build_guide_context(
+            text, [guide], filters={"large_category": large_category} if large_category else {}
+        )
+        return applicability_status(guide[2], context)
+
+    assert status(question, "10_業務A") == {"business_domains": "matched"}
+    assert status(question, "20_業務A") is None
+    assert status(question, "業務A") is None
+    # 質問が番号なしの名前だけを書いても、番号つきの業務を名指ししたとはしない。
+    assert status(f"業務Aの{question}") == {"business_domains": "unverified"}
+    assert status(f"10_業務Aの{question}") == {"business_domains": "matched"}
 
 
 def test_document_and_tool_conditions_ignore_user_claims() -> None:

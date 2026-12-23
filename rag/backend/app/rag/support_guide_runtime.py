@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
@@ -42,7 +42,6 @@ from rag_engine.knowledge.runtime_knowledge import (
 )
 
 from app.config import settings_today
-from app.schemas.classification import category_label
 from app.schemas.support_guide import (
     SUPPORT_GUIDE_BOOLEAN_VALUES,
     SupportGuideBranch,
@@ -115,11 +114,6 @@ def _label(value: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
-def _domain_label(value: str) -> str:
-    """業務の比較用の名前（分類の番号の接頭辞 `10_` を外す。#547 / #553 と同じ）。"""
-    return _label(category_label(value))
-
-
 def _ascii_word(char: str) -> bool:
     return bool(char) and char.isascii() and char.isalnum()
 
@@ -181,12 +175,12 @@ def build_guide_context(
     domains = _named(
         text,
         {
-            _domain_label(value)
+            _label(value)
             for value in [*business_vocabulary, *(v for s in scopes for v in s.business_domains)]
         },
     )
     if value := filters.get("large_category", "").strip():
-        domains.add(_domain_label(value))
+        domains.add(_label(value))
     objects = _named(text, {_label(v) for s in scopes for v in s.object_types})
     versions = _named(text, {_label(v) for s in scopes for v in s.versions})
     if value := filters.get("document_version", "").strip():
@@ -203,18 +197,18 @@ def applicability_status(
     """
     scope = content.applicability
     result: dict[str, ApplicabilityStatus] = {}
-    dimensions: tuple[tuple[str, list[str], Callable[[str], str], frozenset[str]], ...] = (
-        ("business_domains", scope.business_domains, _domain_label, context.business_domains),
-        ("object_types", scope.object_types, _label, context.object_types),
-        ("versions", scope.versions, _label, context.versions),
+    dimensions: tuple[tuple[str, list[str], frozenset[str]], ...] = (
+        ("business_domains", scope.business_domains, context.business_domains),
+        ("object_types", scope.object_types, context.object_types),
+        ("versions", scope.versions, context.versions),
     )
-    for name, values, key, signal in dimensions:
+    for name, values, signal in dimensions:
         if not values:
             continue
         if not signal:
             result[name] = "unverified"
             continue
-        if not {key(value) for value in values} & signal:
+        if not {_label(value) for value in values} & signal:
             return None
         result[name] = "matched"
     return result

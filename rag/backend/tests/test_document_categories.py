@@ -16,6 +16,7 @@ from app.clients.document_category_store import (
     CategoryNode,
     CategoryNotFoundError,
     DocumentCategoryStore,
+    _ensure_unique,
     build_category_tree,
 )
 from app.clients.oracle import OracleClient
@@ -36,7 +37,7 @@ def _row(category_id: str, name: str, level: int, parent: str | None, order: int
     }
 
 
-def test_build_category_tree_orders_and_counts_documents_by_label() -> None:
+def test_build_category_tree_orders_and_counts_documents_by_name() -> None:
     rows = [
         _row("b", "20_業務B", 1, None, 2),
         _row("a", "10_業務A", 1, None, 1),
@@ -44,9 +45,9 @@ def test_build_category_tree_orders_and_counts_documents_by_label() -> None:
         _row("a1", "種別X", 2, "a", 1),
         _row("a1s", "項目1", 3, "a1", 1),
     ]
-    # 文書の値は番号の接頭辞の有無が違っても同じ分類として数える（検索の絞り込みと同じ）。
+    # 名前が完全に同じ文書だけを数える（検索の絞り込みと同じ。D-7071）。
     usage = [
-        ("業務A", "種別X", "項目1", 2),
+        ("10_業務A", "種別X", "項目1", 2),
         ("10_業務A", "種別X", None, 1),
         ("10_業務A", None, None, 4),
         ("業務C", None, None, 9),
@@ -62,6 +63,26 @@ def test_build_category_tree_orders_and_counts_documents_by_label() -> None:
     assert large.children[0].children[0].document_count == 2
     assert large.children[1].document_count == 0
     assert tree[1].document_count == 0
+
+
+def test_only_the_exact_same_name_conflicts() -> None:
+    """先頭の番号だけが違う名前は別の分類（D-7071）。"""
+    siblings = [_row("a", "10_業務A", 1, None, 1)]
+
+    _ensure_unique(siblings, "20_業務A")
+    _ensure_unique(siblings, "業務A")
+    _ensure_unique(siblings, "10_業務A", exclude="a")
+    with pytest.raises(CategoryConflictError):
+        _ensure_unique(siblings, "10_業務A")
+
+
+def test_document_count_separates_names_with_other_numbers() -> None:
+    tree = build_category_tree(
+        [_row("a", "10_業務A", 1, None, 1), _row("b", "20_業務A", 1, None, 2)],
+        [("10_業務A", None, None, 2), ("20_業務A", None, None, 1), ("業務A", None, None, 4)],
+    )
+
+    assert [node.document_count for node in tree] == [2, 1]
 
 
 class FakeStore:
@@ -134,7 +155,7 @@ def test_category_routes_call_the_store(fake_store: type[FakeStore]) -> None:
     ("error", "status", "message"),
     [
         (CategoryNotFoundError("x"), 404, "分類が見つかりません"),
-        (CategoryConflictError("x"), 409, "同じ名前の分類があります"),
+        (CategoryConflictError("x"), 409, "同じ分類の下に同じ名前の分類があります。"),
         (CategoryDepthError("x"), 422, "小分類の下には分類を作れません"),
         (CategoryInUseError(2, 5), 409, "下に 2 件の分類があります。5 件の文書が使っています"),
     ],
@@ -162,14 +183,19 @@ async def test_category_master_crud_on_real_oracle() -> None:
     suffix = uuid4().hex[:8]
     large = await store.create(parent_id=None, name=f"10_業務A{suffix}")
     other = await store.create(parent_id=None, name=f"20_業務B{suffix}")
-    middle = await store.create(parent_id=large, name="種別X")
-    small = await store.create(parent_id=middle, name="項目1")
+    # 先頭の番号だけが違う名前は別の分類（D-7071。大・中・小分類とも同じ）。
+    twin = await store.create(parent_id=None, name=f"20_業務A{suffix}")
+    middle = await store.create(parent_id=large, name="10_種別X")
+    twin_middle = await store.create(parent_id=large, name="20_種別X")
+    small = await store.create(parent_id=middle, name="10_項目1")
+    twin_small = await store.create(parent_id=middle, name="20_項目1")
     sibling: str | None = None
     try:
-        # 同じ親の下で、番号の接頭辞を除いた名前が同じなら作れない。別の親の下なら作れる。
-        with pytest.raises(CategoryConflictError):
-            await store.create(parent_id=None, name=f"業務A{suffix}")
-        sibling = await store.create(parent_id=other, name="種別X")
+        # 同じ親の下で同じ名前は作れない。別の親の下なら作れる。
+        for parent_id, name in ((None, f"10_業務A{suffix}"), (large, "10_種別X")):
+            with pytest.raises(CategoryConflictError):
+                await store.create(parent_id=parent_id, name=name)
+        sibling = await store.create(parent_id=other, name="10_種別X")
         assert sibling is not None
         with pytest.raises(CategoryDepthError):
             await store.create(parent_id=small, name="さらに下")
@@ -183,7 +209,9 @@ async def test_category_master_crud_on_real_oracle() -> None:
         await oracle.save_document_classification(
             document.id,
             DocumentClassification(
-                large_category=f"業務A{suffix}", middle_category="種別X", small_category="項目1"
+                large_category=f"10_業務A{suffix}",
+                middle_category="10_種別X",
+                small_category="10_項目1",
             ),
         )
 
@@ -195,6 +223,11 @@ async def test_category_master_crud_on_real_oracle() -> None:
             await store.delete(large)
         assert has_child.value.child_count == 1
 
+        # 番号だけが違う分類は、文書に使われていないので消せて、名前を変えても文書に及ばない。
+        await store.delete(twin_small)
+        assert await store.rename(twin_middle, "30_種別X") == 0
+        assert await store.rename(twin, f"30_業務A{suffix}") == 0
+
         # 名前を変えると、その分類を使っている文書の値も変わる
         # （別の大分類の同名の中分類は数えない）。
         assert await store.rename(middle, "種別Z") == 1
@@ -202,7 +235,7 @@ async def test_category_master_crud_on_real_oracle() -> None:
         saved = await oracle.get_document(document.id)
         assert saved is not None and saved.classification is not None
         assert saved.classification.middle_category == "種別Z"
-        assert saved.classification.small_category == "項目1"
+        assert saved.classification.small_category == "10_項目1"
 
         tree = {node.id: node for node in await store.list_tree()}
         assert tree[large].document_count == 1
@@ -219,7 +252,16 @@ async def test_category_master_crud_on_real_oracle() -> None:
         await store.delete(small)
         await store.delete(sibling)
     finally:
-        for category_id in (small, middle, sibling, large, other):
+        for category_id in (
+            small,
+            twin_small,
+            middle,
+            twin_middle,
+            sibling,
+            large,
+            twin,
+            other,
+        ):
             if category_id is None:
                 continue
             with suppress(CategoryNotFoundError, CategoryInUseError):
