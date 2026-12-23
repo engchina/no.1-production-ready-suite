@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-11-19
+updated: 2026-12-23
 ---
 
 # ボタンの役割・配置・命名（Button）
@@ -167,7 +167,7 @@ updated: 2026-11-19
 フォームの末尾の操作は `FormActionBar`（`packages/ui`。#226）にまとめる。手書きのボタン列を組まない。設定の画面のカード（1 ページに保存の対象が複数ある画面）はカードの末尾に置く。詳細・作成・編集の画面（1 ページ = 1 つの対象）の確定もフォームの末尾の `FormActionBar` に置き、画面の下端に貼り付けない（§4、#1786 / #2715。#618 では `PageHeader` の右端、#1786 では長いフォームの途中で下端に貼り付けていた）。
 
 - **並び**：`primaryActions`（保存・作成など）→ `secondaryActions`（キャンセルなど）の順に直置きし、`status`（`FormStatus` など）はその右に置く。
-- **破壊的操作**：`dangerActions`（削除など）は赤いボタンとして直置きせず、右端の「その他の操作」メニューへまとめる（`moreLabel` で製品の i18n から差し替える。既定は日本語）。メニューは WAI-ARIA の Menu Button（`aria-haspopup="menu"`、`Escape` / 矢印 / `Home` / `End`、閉じたら起点へフォーカスを戻す）。
+- **破壊的操作**：`dangerActions`（削除など）は赤いボタンとして直置きせず、右端の「その他の操作」メニューへまとめる（`moreLabel` で製品の i18n から差し替える。既定は日本語）。メニューは WAI-ARIA の Menu Button（`aria-haspopup="menu"`、`Escape` / 矢印 / `Home` / `End`、閉じたら起点へフォーカスを戻す。フォーカスが外へ移っても閉じる）。モーダル（`SideSheet` など）の中では、そのモーダルの中に描く（#7066）。
 - **一覧・詳細との共有**：同じ対象の操作は `EntityAction` で 1 回だけ定義し、フォームへは `entityActionToFormAction` で渡す（[§5.1](#51-オブジェクト操作一覧行--詳細)）。
 - **構造**：`aria-label` 必須（例: `ロール編集操作`）。上に区切り線を引き、375px では縦に積む。
 - **送信**：`<form>` の中の保存は `type: "submit"`（`FormActionDescriptor`。既定は `"button"`）にして、Enter による暗黙の送信と `onSubmit` の検証をそのまま使う。保存中もラベルは変えず、`loading` で先頭アイコンをスピナーにする（#296）。

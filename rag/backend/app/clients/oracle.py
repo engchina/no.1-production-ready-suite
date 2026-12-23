@@ -105,7 +105,7 @@ from app.rag.trace_bodies import (
     trace_with_body_failures,
 )
 from app.rag.vector_index_adapter import default_vector_index_build, resolve_vector_index_adapter
-from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS, category_label
+from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS, normalize_category_value
 from app.schemas.common import JsonValue
 from app.schemas.document import (
     INGESTION_CONTINUATION_PHASES,
@@ -15691,11 +15691,6 @@ def _includes_superseded_documents(filters: Mapping[str, str]) -> bool:
 _CLASSIFICATION_FILTER_KEYS = CLASSIFICATION_CATEGORY_KEYS
 
 
-def _category_label_sql(expression: str) -> str:
-    """`category_label` の番号の接頭辞の除去を SQL で行う(後ろに 1 文字以上あるときだけ外す)。"""
-    return f"REGEXP_REPLACE({expression}, '^[0-9]+_(.)', '\\1')"
-
-
 # 項目の条件の演算子と、型ごとの比べる列(#549)。SQL に埋めるのはこの許可リストの値だけで、
 # 項目名と値は bind で渡す。
 _EXTRACTION_FIELD_SQL_OPERATORS = {"eq": "=", "gte": ">=", "lte": "<="}
@@ -15763,9 +15758,8 @@ def _classification_where(
 ) -> tuple[list[str], dict[str, object]]:
     """文書の分類と有効期間の述語(rag_poc の _classification_filter_sql と同じ意味)。
 
-    - 分類は指定した項目だけを、番号の接頭辞を除いた名前の一致で絞る(`10_業務A` と `業務A` を
-      同じ分類として扱う。rag_engine の `_category_label` と同じ規則。#547)。表記(NFKC・空白)は
-      保存時と検索の入力で同じ正規化を通すので、SQL では接頭辞だけを外す。
+    - 分類は指定した項目だけを、名前の完全一致で絞る(`10_業務A` と `20_業務A` は別の分類。
+      D-7071)。表記(NFKC・空白)は保存時と検索の入力で同じ正規化を通す(#547)。
     - 有効期間は基準日(未指定なら今日)で絞る。期間のない文書は除外しない。終了日は排他的。
       ISO 日付の文字列比較は時系列順と一致する。``effective_period=False`` (ID で読む入口。#3249)
       は有効期間で絞らない。
@@ -15773,10 +15767,9 @@ def _classification_where(
     clauses: list[str] = []
     binds: dict[str, object] = {}
     for key in _CLASSIFICATION_FILTER_KEYS:
-        if label := category_label(filters.get(key)):
-            column = f"JSON_VALUE(d.classification, '$.{key}')"
-            clauses.append(f"{_category_label_sql(column)} = :filter_{key}")
-            binds[f"filter_{key}"] = label
+        if name := normalize_category_value(filters.get(key)):
+            clauses.append(f"JSON_VALUE(d.classification, '$.{key}') = :filter_{key}")
+            binds[f"filter_{key}"] = name
     if not effective_period:
         return clauses, binds
     clauses.append(

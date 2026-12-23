@@ -79,11 +79,12 @@ function hiddenInClosedDetails(element: HTMLElement): boolean {
 
 /**
  * ドロワー・シートの中で Tab が止まる要素（畳んだナビのセクションは `inert` なので除く）。開閉の見出し（`<summary>`）を
- * 含め、閉じた開閉の中身は除く（無いと、見出しから Tab で次へ移れず先頭へ戻る。#2512）。
+ * 含め、閉じた開閉の中身は除く（無いと、見出しから Tab で次へ移れず先頭へ戻る。#2512）。中に描く操作メニューの
+ * 項目は矢印キーで移るので除く（含めると、末尾のボタンの Tab が先頭へ回らず外へ出る。#7066）。
  */
 export function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (element) => !element.closest("[inert]") && !hiddenInClosedDetails(element)
+    (element) => !element.closest('[inert], [role="menu"]') && !hiddenInClosedDetails(element)
   );
 }
 

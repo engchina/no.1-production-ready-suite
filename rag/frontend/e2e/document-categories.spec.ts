@@ -56,7 +56,7 @@ async function mockCategories(page: Page) {
           status: 409,
           json: {
             data: null,
-            error_messages: ["同じ分類の下に同じ名前の分類があります（先頭の番号「10_」などの違いは同じ名前として扱います）。"],
+            error_messages: ["同じ分類の下に同じ名前の分類があります。"],
             warning_messages: [],
           },
         });
@@ -144,7 +144,7 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await expect(largeName).toBeFocused();
   await largeName.fill("20_業務B");
   await page.getByRole("button", { name: "追加", exact: true }).click();
-  await expect(page.getByText("同じ分類の下に同じ名前の分類があります")).toBeVisible();
+  await expect(page.getByText("同じ分類の下に同じ名前の分類があります。", { exact: true })).toBeVisible();
   await largeName.fill("30_業務C");
   await page.getByRole("button", { name: "追加", exact: true }).click();
   await expect(page.getByTestId("document-category-new-1")).toContainText("30_業務C");

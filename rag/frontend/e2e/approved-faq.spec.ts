@@ -75,19 +75,65 @@ test.describe("登録済み Q&A の管理（質問と回答だけ）", { tag: "@
     await expect(page.getByTestId("approved-faq-direct-enabled")).toHaveCount(0);
     await expect(page.getByRole("rowheader", { name: records[0].question })).toBeVisible();
 
-    // 追加の欄は質問と回答だけ。
-    await expect(page.locator("#approved-faq-question")).toBeVisible();
+    // 追加・取込のフォームは一覧の下に常に出さず、一覧の右上のボタンから開く（#7066）。
+    await expect(page.locator("#approved-faq-question")).toBeHidden();
+    await expect(page.locator("#approved-faq-import-file")).toBeHidden();
+    await expectNoPageOverflow(page);
+    await page.getByRole("tabpanel").screenshot({ path: testInfo.outputPath("approved-faq-tab.png") });
+
+    // 追加の欄は質問と回答だけ。開いたら質問の欄へ、閉じたら開いたボタンへフォーカスが移る。
+    const addOpen = page.getByRole("button", { name: "Q&A を追加", exact: true });
+    await addOpen.click();
+    const addSheet = page.getByRole("dialog", { name: "Q&A を追加" });
+    await expect(addSheet).toBeVisible();
+    await expect(page.locator("#approved-faq-question")).toBeFocused();
     await expect(page.locator("#approved-faq-answer")).toBeVisible();
     await expect(page.locator("#approved-faq-negative")).toHaveCount(0);
     await expect(page.locator("#approved-faq-targets")).toHaveCount(0);
     await expect(page.locator("#approved-faq-import-targets")).toHaveCount(0);
 
+    expect(await findClippedPlaceholders(page)).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath("approved-faq-add-sheet.png") });
+    // 入力が無ければ確認なしで閉じる。
+    await page.keyboard.press("Escape");
+    await expect(addSheet).toBeHidden();
+    await expect(addOpen).toBeFocused();
+
+    const importOpen = page.getByRole("button", { name: "Excel 取込", exact: true });
+    await importOpen.click();
+    const importSheet = page.getByRole("dialog", { name: "Excel 取込" });
+    await expect(importSheet).toBeVisible();
     await expect(page.getByTestId("approved-faq-import-help")).toContainText("ほかの列は無視します");
     await expect(page.getByTestId("approved-faq-template")).toHaveText("テンプレートをダウンロード");
 
     expect(await findClippedPlaceholders(page)).toEqual([]);
     await expectNoPageOverflow(page);
-    await page.getByRole("tabpanel").screenshot({ path: testInfo.outputPath("approved-faq-tab.png") });
+    await page.screenshot({ path: testInfo.outputPath("approved-faq-import-sheet.png") });
+    await importSheet.getByRole("button", { name: "キャンセル" }).click();
+    await expect(importSheet).toBeHidden();
+    await expect(importOpen).toBeFocused();
+  });
+
+  test("追加の入力があるときだけ、シートを閉じる前に確認する（#7066）", async ({ page }) => {
+    await mockFaqApi(page);
+    await page.goto("/search-answer-profiles?id=bv-1");
+    await page.getByTestId("approved-faq-add-open").click();
+    const sheet = page.getByRole("dialog", { name: "Q&A を追加" });
+    const question = page.locator("#approved-faq-question");
+    await question.fill("合成の質問 C");
+    const discard = page.getByRole("alertdialog", { name: "変更を破棄しますか" });
+
+    await sheet.getByRole("button", { name: "キャンセル" }).click();
+    await discard.getByRole("button", { name: "キャンセル" }).click();
+    await expect(sheet).toBeVisible();
+    await expect(question).toHaveValue("合成の質問 C");
+
+    await sheet.getByRole("button", { name: "閉じる" }).click();
+    await discard.getByRole("button", { name: "破棄して閉じる" }).click();
+    await expect(sheet).toBeHidden();
+    // 破棄した入力は、開き直しても残らない。
+    await page.getByTestId("approved-faq-add-open").click();
+    await expect(question).toHaveValue("");
   });
 });
 
@@ -101,11 +147,14 @@ test("追加は質問と回答だけを送る", async ({ page }) => {
   });
 
   await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByTestId("approved-faq-add-open").click();
   await page.locator("#approved-faq-question").fill(records[0].question);
   await page.locator("#approved-faq-answer").fill(records[0].answer);
   await page.getByRole("button", { name: "追加", exact: true }).click();
   await expect.poll(() => added.length).toBe(1);
   expect(added[0]).toEqual({ question: records[0].question, answer: records[0].answer });
+  await expect(page.getByRole("dialog", { name: "Q&A を追加" })).toBeHidden();
+  await expect(page.getByText("Q&A を追加しました。")).toBeVisible();
   await expect(page.getByRole("rowheader", { name: records[0].question })).toBeVisible();
 });
 
@@ -151,6 +200,7 @@ test("テンプレートをダウンロードし、取込は取込モードだ�
   });
 
   await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByTestId("approved-faq-import-open").click();
   const download = page.waitForEvent("download");
   await page.getByTestId("approved-faq-template").click();
   expect((await download).suggestedFilename()).toBe("approved_faq_template.xlsx");
@@ -166,4 +216,61 @@ test("テンプレートをダウンロードし、取込は取込モードだ�
   await expect.poll(() => imported.length).toBe(1);
   expect(imported[0]).toContain('name="mode"');
   expect(imported[0]).not.toContain("target_knowledge_base_ids");
+  // 取り込めたら閉じ、開き直すと前のファイルは残らない（#7066）。
+  await expect(page.getByRole("dialog", { name: "Excel 取込" })).toBeHidden();
+  await page.getByTestId("approved-faq-import-open").click();
+  await expect(page.getByLabel("取込む Excel ファイル")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "取込", exact: true })).toBeDisabled();
+});
+
+test("取り込みの実行中はシートを閉じず、終わったら閉じる（#7066）", async ({ page }) => {
+  await mockFaqApi(page, []);
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import/preview", (route) =>
+    route.fulfill({ json: envelope({ total: 1, rows: [{ question: "合成の質問 A", answer: "合成の回答 A", row: 2 }] }) }),
+  );
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import", async (route) => {
+    await held;
+    await route.fulfill({ json: envelope({ ...faqList([]), inserted_count: 1, deleted_count: 0 }) });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByTestId("approved-faq-import-open").click();
+  const sheet = page.getByRole("dialog", { name: "Excel 取込" });
+  await page.getByLabel("取込む Excel ファイル").setInputFiles({
+    name: "synthetic.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("mocked preview"),
+  });
+  await sheet.getByRole("button", { name: "取込", exact: true }).click();
+  await expect(page.getByTestId("approved-faq-import-processing")).toBeVisible();
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  finish();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("取込みました（追加 1 件 / 置換で削除 0 件）")).toBeVisible();
+});
+
+test("テンプレートのダウンロード中に閉じたら、失敗は閉じたシートに残さず通知する（#7066）", async ({ page }) => {
+  await mockFaqApi(page, []);
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import/template", async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { data: null, error_messages: ["合成のダウンロードの失敗。"], warning_messages: [] } });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByTestId("approved-faq-import-open").click();
+  const sheet = page.getByRole("dialog", { name: "Excel 取込" });
+  await page.getByTestId("approved-faq-template").click();
+  await sheet.getByRole("button", { name: "キャンセル" }).click();
+  await expect(sheet).toBeHidden();
+  finish();
+  await expect(page.getByText("合成のダウンロードの失敗。")).toBeVisible();
+  await page.getByTestId("approved-faq-import-open").click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("合成のダウンロードの失敗。")).toHaveCount(0);
 });

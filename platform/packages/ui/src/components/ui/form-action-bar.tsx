@@ -247,13 +247,18 @@ function DangerActionsMenu({
   useEffect(() => {
     if (!open) return;
 
-    const closeOnOutsideClick = (event: MouseEvent) => {
+    // 外側を押したときと、フォーカスが外へ移ったとき（Tab・入っているシートが閉じたとき）に閉じる（#7066）。
+    const closeOnOutside = (event: MouseEvent | FocusEvent) => {
       const target = event.target as Node;
       if (containerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
       setOpen(false);
     };
-    document.addEventListener("mousedown", closeOnOutsideClick);
-    return () => document.removeEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("mousedown", closeOnOutside);
+    document.addEventListener("focusin", closeOnOutside);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutside);
+      document.removeEventListener("focusin", closeOnOutside);
+    };
   }, [open]);
 
   useEffect(() => {
