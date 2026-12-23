@@ -49,7 +49,7 @@ dependencies = [
 # runtime backend / 既定 `uv sync` は parser を一切入れない。
 [project.optional-dependencies]
 # torch / torchvision は CPU 版の index から入れるため、extra に直接書く（uv の sources は直接の依存にだけ効く。#1650）。
-docling = ["docling==2.132.0", "torch>=2.13,<3", "torchvision>=0.28,<1"]
+docling = ["docling==2.159.1", "torch>=2.13,<3", "torchvision>=0.28,<1"]
 # unstructured の extra は parser のサービス（services/parsers/unstructured）と同じ。all-docs にしない（#3351）。
 unstructured = [
     "unstructured[pdf,image,docx,pptx,xlsx,csv,tsv,md]==0.27.8",
@@ -58,11 +58,10 @@ unstructured = [
 ]
 
 [tool.uv]
-# docling-slim（最新 2.141.0）が pillow を <13 に制約するが、取り込む文書の画像の解析の脆弱性（GHSA-462x-pgg6-55fp ほか 8 件）の修正版は 13.0.0。13.0.0 の非互換は削除された API だけで docling・本リポジトリは使わないため、制約を上書きする（#2790）。docling が 13 を許したら外す。
 # unstructured の filelock <4 制約を、既知の脆弱性の修正版へ置き換える。FileLock の context manager と timeout を確認済み。
 # unstructured 0.27.8 の pypdf <7 制約を、CVE-2026-150312 の修正版（7.2.0 以降）へ置き換える。unstructured が使う API は 7 系でも同じ（#7029）。
 # unstructured を 0.27.40 以降（pypdf <8 を許す）へ上げたら外す（#7030）。
-override-dependencies = ["pillow>=13.0.0", "filelock>=4.3.0", "pypdf>=7.2,<8"]
+override-dependencies = ["filelock>=4.3.0", "pypdf>=7.2,<8"]
 # pi-heif（LGPL-3.0 の libheif を同梱）と pypandoc-binary（GPL-2.0+ の pandoc を同梱）は入れない（#3351。理由と代わりの
 # 扱いは services/parsers/unstructured/pyproject.toml）。
 exclude-dependencies = ["pi-heif", "pypandoc-binary"]

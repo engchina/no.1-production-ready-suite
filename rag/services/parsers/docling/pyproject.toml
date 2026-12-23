@@ -8,7 +8,7 @@ dependencies = [
     "rag-parser-core[service]",
     # rag_poc の解析実装(読み順・表補修)。Vision は backend の解析後の段が行う(#497)。
     "rag-engine[docling]",
-    "docling==2.132.0",
+    "docling==2.159.1",
     # docling の PDF の backend。7.21 以前は 1 バイトの埋め込みフォントで文字コード 0x20 に割り当てた字
     # （LibreOffice の PDF で起きる。例「点検の記録」の「記」）を空白にして落とす（#1505）。
     "docling-parse>=7.22.2,<8.0",
@@ -24,8 +24,6 @@ dependencies = [
 ]
 
 [tool.uv]
-# docling-slim（最新 2.141.0）が pillow を <13 に制約するが、取り込む文書の画像の解析の脆弱性（GHSA-462x-pgg6-55fp ほか 8 件）の修正版は 13.0.0。13.0.0 の非互換は削除された API だけで docling・本リポジトリは使わないため、制約を上書きする（#2790）。docling が 13 を許したら外す。
-override-dependencies = ["pillow>=13.0.0"]
 # rapidocr が要求する GUI 版の opencv-python を入れない(cv2 は上の headless 版が提供する)。
 # 両方を入れると同じ cv2 パッケージを上書きし合うため、依存の解決から外す(uv.lock にも残らない)。
 exclude-dependencies = ["opencv-python"]
