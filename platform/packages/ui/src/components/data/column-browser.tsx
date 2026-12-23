@@ -140,7 +140,8 @@ function useViewportRoom(rootRef: { current: HTMLElement | null }, enabled: bool
  * - キーボード: ↑↓ / Home / End で列の中、→ で右の列の先頭、← で左の列の選択中の行へ移る。
  * - 選択の状態は製品が持つ（URL・作業状態に残す）。部品は状態を持たない。
  * - 選択が変わったとき、見えていた選択中の行が項目の増減で隠れたときは、見える位置まで列の中をスクロールする
- *   （絞り込みを解いた後も位置を見失わない）。利用者がスクロールして選択中の行から離れているときは動かさない。
+ *   （絞り込みを解いた後も位置を見失わない）。利用者がスクロールして選択中の行から離れているときは動かさない
+ *   （行を押してから製品が選択を反映するまでの間のスクロールも含む。#7080）。
  */
 export function ColumnBrowser({
   columns,
@@ -156,6 +157,8 @@ export function ColumnBrowser({
   const room = useViewportRoom(rootRef, growToViewport);
   // 列ごとの、前の描画の選択と、選択中の行が見えていたか。
   const shownSelection = useRef<{ id: string; visible: boolean }[]>([]);
+  // 最後に押した行と、押した後に列がスクロールしたか。選択を URL に残す製品では、押した選択の反映が後の描画に遅れる。
+  const pressedRow = useRef<{ column: number; id: string; scrolled: boolean } | null>(null);
   useLayoutEffect(() => {
     columns.forEach(({ selectedId }, index) => {
       const row = rootRef.current?.querySelector(`[data-column-browser-column="${index}"] [aria-current="true"]`);
@@ -165,7 +168,10 @@ export function ColumnBrowser({
         return;
       }
       const previous = shownSelection.current[index];
-      if (previous?.id !== selectedId || previous.visible) scrollRowIntoList(row, list);
+      const pressed = pressedRow.current?.column === index ? pressedRow.current : null;
+      const leftByUser = previous?.id === selectedId ? !previous.visible : pressed?.id === selectedId && pressed.scrolled;
+      if (!leftByUser) scrollRowIntoList(row, list);
+      if (pressed && previous?.id !== selectedId) pressedRow.current = null;
       shownSelection.current[index] = { id: selectedId, visible: rowOverflow(row, list) === 0 };
     });
   });
@@ -274,6 +280,7 @@ export function ColumnBrowser({
                       aria-labelledby={headingId}
                       onKeyDown={(event) => onKeyDown(columnIndex, event)}
                       onScroll={(event) => {
+                        if (pressedRow.current?.column === columnIndex) pressedRow.current.scrolled = true;
                         const shown = shownSelection.current[columnIndex];
                         const row = event.currentTarget.querySelector('[aria-current="true"]');
                         if (shown && row) shown.visible = rowOverflow(row, event.currentTarget) === 0;
@@ -310,7 +317,10 @@ export function ColumnBrowser({
                                 type="button"
                                 data-column-browser-row=""
                                 aria-current={selected ? "true" : undefined}
-                                onClick={() => column.onSelect?.(item.id)}
+                                onClick={() => {
+                                  pressedRow.current = selected ? null : { column: columnIndex, id: item.id, scrolled: false };
+                                  column.onSelect?.(item.id);
+                                }}
                                 className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                               >
                                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

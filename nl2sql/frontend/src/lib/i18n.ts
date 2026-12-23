@@ -3136,6 +3136,8 @@ const nl2sqlJa = {
   "syntheticPreview.ready": "合成データの準備が完了しました（未適用）",
   "syntheticPreview.expiredStatus": "確認用データの保持期間を過ぎました（未適用）",
   "syntheticPreview.applied": "確認したデータを対象テーブルに適用しました。",
+  "syntheticPreview.appliedStatus": "適用済み",
+  "syntheticPreview.appliedAt": "適用日時",
   "syntheticPreview.discarded": "確認用データを破棄しました。",
   "syntheticPreview.apply": "確認したデータを適用",
   "syntheticPreview.progress.applying": "確認したデータを表に適用しています",

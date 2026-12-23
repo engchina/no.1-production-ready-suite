@@ -100,7 +100,7 @@ updated: 2026-12-22
 
 ## 操作の結果・状態のメッセージ
 
-正本は [`messaging.md` §10](../../platform/docs/ux-contracts/messaging.md#10-操作の結果状態の出し方位置幅形出す情報705)。新しい画面は最初から、既存の画面は触るときに従う。結果は起点の操作の**直下**に**全幅**で出し、テスト・接続確認は結果パネル、保存は Toast / `FormStatus`、処理の失敗は danger の `Banner`、対象の状態は見出しの `StatusBadge`。技術的な詳細は「詳細」に畳み、自動で消さない。
+正本は [`messaging.md` §10](../../platform/docs/ux-contracts/messaging.md#10-操作の結果状態の出し方位置幅形出す情報705)。新しい画面は最初から、既存の画面は触るときに従う。結果は起点の操作の**直下**に**全幅**で出し、テスト・接続確認は結果パネル、保存は Toast / `FormStatus`、処理の失敗は danger の `Banner`、対象の状態は見出しの `StatusBadge`（緑の枠は lint の `banners/success` が止める。#7068）。技術的な詳細は「詳細」に畳み、自動で消さない。
 
 - **同じ区画（カード・フォーム・1 つの回答）の案内の枠は 1 つ**（#5183。正本は `messaging.md` §3.4.3）。複数の事柄は共有の `CombinedBanner` の項目で同じ枠に並べ、`Banner` を積まない。色は最も重い項目（danger > warning > info）、見出しは最も重い事柄にし、見出しの `StatusBadge` の文字を繰り返さない。区画で数える（チャットは回答ごとに 1 つ）。製品で重複の除去を個別に書かない。
 - **案内の枠は、カードの縁・見出し・隣の部品から空ける**（#7059。正本は `messaging.md` §3.4.3）。余白の無い `Card` の直下に置くときは `className="m-3"`。枠を続けて並べること・`Card` の縁に接することは lint の `banners/placement` が止める。
