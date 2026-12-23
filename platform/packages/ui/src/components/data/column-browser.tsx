@@ -318,7 +318,7 @@ export function ColumnBrowser({
                                 data-column-browser-row=""
                                 aria-current={selected ? "true" : undefined}
                                 onClick={() => {
-                                  if (!selected) pressedRow.current = { column: columnIndex, id: item.id, scrolled: false };
+                                  pressedRow.current = selected ? null : { column: columnIndex, id: item.id, scrolled: false };
                                   column.onSelect?.(item.id);
                                 }}
                                 className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
