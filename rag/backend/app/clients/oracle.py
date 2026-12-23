@@ -12553,9 +12553,10 @@ class OracleClient:
                 "session_callback": init_oracle_session,
             }
         )
-        _SHARED_ORACLE_POOL = oracledb.create_pool(**pool_kwargs)
-        _SHARED_ORACLE_POOL_KEY = (id(_SHARED_ORACLE_POOL), key)
-        return _SHARED_ORACLE_POOL
+        pool: OraclePoolProtocol = oracledb.create_pool(**pool_kwargs)
+        _SHARED_ORACLE_POOL = pool
+        _SHARED_ORACLE_POOL_KEY = (id(pool), key)
+        return pool
 
     def _validate_embedding_width(self, embedding: list[float], label: str) -> None:
         """Oracle VECTOR(1536, FLOAT32) に保存/検索できる幅か検証する。"""

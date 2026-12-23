@@ -662,11 +662,12 @@ class EvaluationRunner:
                         # 書き換えてから答える。
                         run_case = partial(run_case, history=list(turn_history))
                     # 工程を記録する tracker は、3 番目の引数（progress_callback）として渡る。
-                    return await run_answer_with_timeout(
+                    answer: SearchResponse = await run_answer_with_timeout(
                         run_case,
                         effective_settings,
                         timeout_seconds=_remaining_seconds(deadline) if limited else None,
                     )
+                    return answer
 
                 try:
                     response = await _call_unwrapped(caller, answer_once, label=case.id)
