@@ -92,11 +92,6 @@ updates:
       # major は Issue を立て、起動の契約を更新する PR で個別に上げる。
       - dependency-name: gunicorn
         update-types: ["version-update:semver-major"]
-      # pytest 9.2 は nodeid を `_id` から作るため、pytest-xdist 3.8.0 が `_nodeid` を書き換える
-      # `--dist loadgroup` が効かない（rag の実 Oracle のテストの直列化が崩れ、tests/test_oracle_xdist_grouping.py が
-      # 失敗する。#5268）。pytest-xdist が対応した版を出したら外し、rag/backend の pytest を上げる。
-      - dependency-name: pytest
-        versions: [">=9.2.0"]
       # cryptography の上限は oci が決める（oci は最新まで cryptography<51 を要求する）。major は uv が解決できず、
       # 更新の job が毎週失敗する（#6218）。oci が上限を上げた版を出したら外す。
       - dependency-name: cryptography
