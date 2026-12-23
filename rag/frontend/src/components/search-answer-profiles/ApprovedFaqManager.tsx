@@ -1,5 +1,5 @@
 import { Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Button,
@@ -12,6 +12,7 @@ import {
   ProcessingIndicator,
   RowActionMenu,
   SelectField,
+  SideSheet,
   TableSkeleton,
   TextareaField,
   Switch,
@@ -53,7 +54,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 /**
- * 検索・回答プロファイルの登録済みQ&A（質問と回答だけ）の一覧・追加・削除・Excel 取込（#5107）。
+ * 検索・回答プロファイルの登録済みQ&A（質問と回答だけ）の一覧・削除と、追加・Excel 取込のシートの起点（#5107・#7066）。
  * このプロファイルの権限を持つ人は全員が見られる（ナレッジベースの権限では判定しない）。
  */
 export function ApprovedFaqManager({
@@ -66,48 +67,13 @@ export function ApprovedFaqManager({
   const paging = useClientListPaging("approvedFaqs.listPaging", searchAnswerProfileId);
   // 初回の読み込みの失敗は、空（0 件・既定のオン）と見せずに失敗と再試行を出す。
   const loadError = initialLoadError(query);
-  const add = useApprovedFaqMutation(
-    searchAnswerProfileId,
-    (body: { question: string; answer: string }) => api.addApprovedFaq(searchAnswerProfileId, body),
-  );
   const remove = useApprovedFaqMutation(searchAnswerProfileId, (ids: string[]) =>
     api.deleteApprovedFaq(searchAnswerProfileId, ids),
   );
   const saveSettings = useApprovedFaqMutation(searchAnswerProfileId, (settings: ApprovedFaqSettingsUpdate) =>
     api.setApprovedFaqSettings(searchAnswerProfileId, settings),
   );
-  const importFaq = useApprovedFaqMutation(
-    searchAnswerProfileId,
-    (args: { file: File; mode: ApprovedFaqImportMode }) =>
-      api.importApprovedFaq(searchAnswerProfileId, args.file, args.mode),
-  );
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [addErrors, setAddErrors] = useState<{
-    question?: string | null;
-    answer?: string | null;
-  }>({});
-  const [templateDownloading, setTemplateDownloading] = useState(false);
-  const [templateError, setTemplateError] = useState<string | null>(null);
-  // 品質評価のテンプレートのダウンロードと同じ扱い（結果は toast、失敗はボタンの直下）。
-  const downloadTemplate = async () => {
-    setTemplateError(null);
-    setTemplateDownloading(true);
-    try {
-      saveDownloadedFile(await api.downloadApprovedFaqTemplate(searchAnswerProfileId));
-      toast.success(t("searchAnswerProfiles.faq.templateDone"));
-    } catch (error) {
-      setTemplateError(errorMessage(error, t("searchAnswerProfiles.faq.templateError")));
-    } finally {
-      setTemplateDownloading(false);
-    }
-  };
-  const [file, setFile] = useState<File | null>(null);
-  const [mode, setMode] = useState<ApprovedFaqImportMode>("INSERT");
-  const [preview, setPreview] = useState<ApprovedFaqImportPreviewData | null>(
-    null,
-  );
-  const [previewError, setPreviewError] = useState("");
+  const [sheet, setSheet] = useState<"add" | "import" | null>(null);
   const confirm = useConfirm();
 
   // FAQ の削除は取り消せないため、行のメニューから確認ダイアログを通す（buttons.md §5.1）。
@@ -126,23 +92,6 @@ export function ApprovedFaqManager({
     remove.mutate([row.id], {
       onSuccess: () => toast.success(t("searchAnswerProfiles.faq.deleted")),
     });
-  };
-  // 追加前の Q&A 入力があるときだけ離脱を確認する。
-  useLeaveGuard(Boolean(question.trim() || answer.trim()));
-
-  const selectFile = async (next: File | null) => {
-    setFile(next);
-    setPreview(null);
-    setPreviewError("");
-    // ファイルを選び直したら、前のファイルの取り込みの失敗は消す。
-    // 取り込み中は消さない（reset は実行中の取り込みの結果の通知も外す）。
-    if (!importFaq.isPending) importFaq.reset();
-    if (!next) return;
-    try {
-      setPreview(await api.previewApprovedFaqImport(searchAnswerProfileId, next));
-    } catch (error) {
-      setPreviewError(errorMessage(error, t("searchAnswerProfiles.faq.previewError")));
-    }
   };
 
   return (
@@ -184,8 +133,32 @@ export function ApprovedFaqManager({
           data-testid="approved-faq-enabled"
         />
       </div>
-      {/* 件数は一覧の上の右に 1 か所（ListCount。#1891）。 */}
+      {/* 件数と一覧への操作は一覧の上の右（#1891）。追加・取込のフォームは常に出さず、右から出すシートで開く（#7066）。 */}
       <ListToolbar
+        actions={
+          // 狭い画面では件数の下に 2 つを並べる（1 つずつ折り返さない）。
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              icon={FileSpreadsheet}
+              aria-haspopup="dialog"
+              aria-controls="approved-faq-import-sheet"
+              onClick={() => setSheet("import")}
+              data-testid="approved-faq-import-open"
+            >
+              {t("searchAnswerProfiles.faq.importTitle")}
+            </Button>
+            <Button
+              icon={Plus}
+              aria-haspopup="dialog"
+              aria-controls="approved-faq-add-sheet"
+              onClick={() => setSheet("add")}
+              data-testid="approved-faq-add-open"
+            >
+              {t("searchAnswerProfiles.faq.addTitle")}
+            </Button>
+          </div>
+        }
         count={query.data ? listCountProps({ matchedTotal: records.length, filtered: false, live: true }) : undefined}
         testId="approved-faq-toolbar"
       />
@@ -276,196 +249,323 @@ export function ApprovedFaqManager({
         testId="approved-faq-delete-error"
       />
 
-      <div className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-        <section className="min-w-0 space-y-3">
-          <h4 className="text-sm font-semibold text-fg">
-            {t("searchAnswerProfiles.faq.addTitle")}
-          </h4>
-          {/* 質問・回答は文章（全幅。#1891）。 */}
-          <FormGrid columns={1}>
-          <TextareaField
-            id="approved-faq-question"
-            rows={3}
-            width="full"
-            label={t("searchAnswerProfiles.faq.question")}
-            value={question}
-            onChange={(event) => {
-              setQuestion(event.target.value);
-              setAddErrors((current) => ({ ...current, question: null }));
-            }}
-            maxLength={1000}
-            error={addErrors.question ?? undefined}
-            required
-          />
-          <TextareaField
-            id="approved-faq-answer"
-            label={t("searchAnswerProfiles.faq.answer")}
-            required
-            error={addErrors.answer ?? undefined}
-            value={answer}
-            onChange={(event) => {
-              setAnswer(event.target.value);
-              setAddErrors((current) => ({ ...current, answer: null }));
-            }}
-            rows={4}
-            maxLength={20000}
-            width="full"
-          />
-          </FormGrid>
-          {/* 追加のボタンは押せる状態のまま、未入力は押したときに欄の直下へ出す（#541）。文言は backend と同じ。 */}
-          <Button
-            size="sm"
-            icon={Plus}
-            loading={add.isPending}
-            onClick={() => {
-              const nextErrors = {
-                question: requiredTextError(question, t("searchAnswerProfiles.faq.error.questionRequired")),
-                answer: requiredTextError(answer, t("searchAnswerProfiles.faq.error.answerRequired")),
-              };
-              setAddErrors(nextErrors);
-              if (
-                focusFirstInvalidField([
-                  ["approved-faq-question", nextErrors.question],
-                  ["approved-faq-answer", nextErrors.answer],
-                ])
-              ) {
-                return;
-              }
-              add.mutate(
-                {
-                  question: question.trim(),
-                  answer: answer.trim(),
-                },
-                {
-                  onSuccess: () => {
-                    setQuestion("");
-                    setAnswer("");
-                    toast.success(t("searchAnswerProfiles.faq.added"));
-                  },
-                },
-              );
-            }}
-          >
-            {t("searchAnswerProfiles.faq.add")}
-          </Button>
-          {/* 入力を直して押し直す操作なので、失敗は「追加」の直下に残す（Toast だけにしない。messaging.md §4.2。#6212）。 */}
-          <OperationErrorBanner
-            error={add.isError ? add.error : null}
-            operation={t("searchAnswerProfiles.faq.addError")}
-            testId="approved-faq-add-error"
-          />
-        </section>
-
-        <section className="min-w-0 space-y-3">
-          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
-            <FileSpreadsheet size={16} aria-hidden />
-            {t("searchAnswerProfiles.faq.importTitle")}
-          </h4>
-          <p className="text-xs leading-relaxed text-fg-muted" data-testid="approved-faq-import-help">
-            {t("searchAnswerProfiles.faq.importHelp")}
-          </p>
-          {/* 品質評価の「テンプレートをダウンロード」と同じ部品・形（QUESTION・ANSWER の 2 列だけ。#5107）。 */}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              icon={Download}
-              loading={templateDownloading}
-              onClick={() => void downloadTemplate()}
-              data-testid="approved-faq-template"
-            >
-              {t("searchAnswerProfiles.faq.template")}
-            </Button>
-            <span className="text-xs text-fg-muted">{t("searchAnswerProfiles.faq.templateHint")}</span>
-          </div>
-          {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
-          {/* 取込はファイルを選ぶまで実行できない（取込モードは既定値があるので必須にしない） */}
-          <FieldLabel
-            htmlFor="approved-faq-import-file"
-            label={t("searchAnswerProfiles.faq.importFile")}
-            required
-            className="block"
-          />
-          <input
-            id="approved-faq-import-file"
-            type="file"
-            accept=".xlsx,.xls"
-            required
-            // 取り込み中は選び直せない（結果が新しいファイルのものに見える）。
-            disabled={importFaq.isPending}
-            onChange={(event) =>
-              void selectFile(event.target.files?.[0] ?? null)
-            }
-            className="block w-full text-sm text-fg file:mr-3 file:rounded-md file:border file:border-border-control file:bg-surface file:px-3 file:py-1.5 file:text-sm"
-          />
-          <SelectField
-            id="approved-faq-import-mode"
-            label={t("searchAnswerProfiles.faq.importModeLabel")}
-            value={mode}
-            options={IMPORT_MODE_OPTIONS}
-            onValueChange={(value) => value && setMode(value)}
-            width="md"
-          />
-          {previewError ? (
-            <FormStatus tone="danger" message={previewError} />
-          ) : null}
-          {preview ? (
-            <div className="space-y-1 text-xs text-fg-muted">
-              <p>
-                {t("searchAnswerProfiles.faq.previewCount", { count: preview.total })}
-              </p>
-              <ul className="space-y-1">
-                {preview.rows.map((row) => (
-                  <li key={row.row} className="break-words">
-                    {row.question}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={Upload}
-            loading={importFaq.isPending}
-            disabled={!file || !preview}
-            onClick={() => {
-              if (!file) return;
-              importFaq.mutate(
-                { file, mode },
-                {
-                  onSuccess: (data) =>
-                    toast.success(
-                      t("searchAnswerProfiles.faq.imported", {
-                        inserted: data.inserted_count,
-                        deleted: data.deleted_count,
-                      }),
-                    ),
-                },
-              );
-            }}
-          >
-            {t("searchAnswerProfiles.faq.import")}
-          </Button>
-          <OperationErrorBanner
-            error={importFaq.isError ? importFaq.error : null}
-            operation={t("searchAnswerProfiles.faq.importError")}
-            testId="approved-faq-import-error"
-          />
-          {importFaq.isPending ? (
-            <ProcessingIndicator
-              active
-              label={t("searchAnswerProfiles.faq.importing")}
-              operationKey="approved-faq-import"
-              placement="action"
-              activityIcon="none"
-              testId="approved-faq-import-processing"
-            />
-          ) : null}
-        </section>
-      </div>
-
+      <ApprovedFaqAddSheet
+        searchAnswerProfileId={searchAnswerProfileId}
+        open={sheet === "add"}
+        onClose={() => setSheet(null)}
+      />
+      <ApprovedFaqImportSheet
+        searchAnswerProfileId={searchAnswerProfileId}
+        open={sheet === "import"}
+        onClose={() => setSheet(null)}
+      />
     </div>
+  );
+}
+
+type SheetProps = { searchAnswerProfileId: string; open: boolean; onClose: () => void };
+
+/** Q&A を 1 件追加するシート。追加できたら閉じ、失敗は入力を残したまま「追加」の直下に出す（#7066）。 */
+function ApprovedFaqAddSheet({ searchAnswerProfileId, open, onClose }: SheetProps) {
+  const add = useApprovedFaqMutation(
+    searchAnswerProfileId,
+    (body: { question: string; answer: string }) => api.addApprovedFaq(searchAnswerProfileId, body),
+  );
+  const questionRef = useRef<HTMLTextAreaElement>(null);
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [errors, setErrors] = useState<{ question?: string | null; answer?: string | null }>({});
+  // 追加前の入力があるときは、シートを閉じる・画面を離れる前に確認する。追加の実行中は閉じない。
+  const confirmDiscard = useLeaveGuard(Boolean(question.trim() || answer.trim()), add.isPending, {
+    discardDescription: t("searchAnswerProfiles.knowledge.discardDescription"),
+    discardConfirm: t("searchAnswerProfiles.knowledge.discardConfirm"),
+  });
+
+  const close = () => {
+    setQuestion("");
+    setAnswer("");
+    setErrors({});
+    add.reset();
+    onClose();
+  };
+  const requestClose = async () => {
+    if (await confirmDiscard()) close();
+  };
+  // 追加のボタンは押せる状態のまま、未入力は押したときに欄の直下へ出す（#541）。文言は backend と同じ。
+  const submit = () => {
+    const nextErrors = {
+      question: requiredTextError(question, t("searchAnswerProfiles.faq.error.questionRequired")),
+      answer: requiredTextError(answer, t("searchAnswerProfiles.faq.error.answerRequired")),
+    };
+    setErrors(nextErrors);
+    if (
+      focusFirstInvalidField([
+        ["approved-faq-question", nextErrors.question],
+        ["approved-faq-answer", nextErrors.answer],
+      ])
+    ) {
+      return;
+    }
+    add.mutate(
+      { question: question.trim(), answer: answer.trim() },
+      {
+        onSuccess: () => {
+          close();
+          toast.success(t("searchAnswerProfiles.faq.added"));
+        },
+      },
+    );
+  };
+
+  return (
+    <SideSheet
+      id="approved-faq-add-sheet"
+      open={open}
+      onClose={() => void requestClose()}
+      title={t("searchAnswerProfiles.faq.addTitle")}
+      closeLabel={t("common.dismiss")}
+      side="right"
+      size="md"
+      fullScreenBelowSm
+      initialFocusRef={questionRef}
+      bodyClassName="gap-4"
+      data-testid="approved-faq-add-sheet"
+    >
+      {/* 質問・回答は文章（全幅。#1891）。 */}
+      <FormGrid columns={1}>
+        <TextareaField
+          ref={questionRef}
+          id="approved-faq-question"
+          rows={3}
+          width="full"
+          label={t("searchAnswerProfiles.faq.question")}
+          value={question}
+          onChange={(event) => {
+            setQuestion(event.target.value);
+            setErrors((current) => ({ ...current, question: null }));
+          }}
+          maxLength={1000}
+          error={errors.question ?? undefined}
+          required
+        />
+        <TextareaField
+          id="approved-faq-answer"
+          label={t("searchAnswerProfiles.faq.answer")}
+          required
+          error={errors.answer ?? undefined}
+          value={answer}
+          onChange={(event) => {
+            setAnswer(event.target.value);
+            setErrors((current) => ({ ...current, answer: null }));
+          }}
+          rows={8}
+          maxLength={20000}
+          width="full"
+        />
+      </FormGrid>
+      <div className="flex flex-wrap gap-2">
+        <Button icon={Plus} loading={add.isPending} onClick={submit}>
+          {t("searchAnswerProfiles.faq.add")}
+        </Button>
+        <Button variant="secondary" disabled={add.isPending} onClick={() => void requestClose()}>
+          {t("common.cancel")}
+        </Button>
+      </div>
+      {/* 入力を直して押し直す操作なので、失敗は「追加」の直下に残す（Toast だけにしない。messaging.md §4.2。#6212）。 */}
+      <OperationErrorBanner
+        error={add.isError ? add.error : null}
+        operation={t("searchAnswerProfiles.faq.addError")}
+        testId="approved-faq-add-error"
+      />
+    </SideSheet>
+  );
+}
+
+/** Q&A を Excel からまとめて取り込むシート。取り込めたら閉じ、失敗は「取込」の直下に出す（#7066）。 */
+function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetProps) {
+  const importFaq = useApprovedFaqMutation(
+    searchAnswerProfileId,
+    (args: { file: File; mode: ApprovedFaqImportMode }) =>
+      api.importApprovedFaq(searchAnswerProfileId, args.file, args.mode),
+  );
+  const [templateDownloading, setTemplateDownloading] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  // 品質評価のテンプレートのダウンロードと同じ扱い（結果は toast、失敗はボタンの直下）。
+  const downloadTemplate = async () => {
+    setTemplateError(null);
+    setTemplateDownloading(true);
+    try {
+      saveDownloadedFile(await api.downloadApprovedFaqTemplate(searchAnswerProfileId));
+      toast.success(t("searchAnswerProfiles.faq.templateDone"));
+    } catch (error) {
+      setTemplateError(errorMessage(error, t("searchAnswerProfiles.faq.templateError")));
+    } finally {
+      setTemplateDownloading(false);
+    }
+  };
+  const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<ApprovedFaqImportMode>("INSERT");
+  const [preview, setPreview] = useState<ApprovedFaqImportPreviewData | null>(
+    null,
+  );
+  const [previewError, setPreviewError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  // 選び直した・閉じた後に、前のファイルの読み取りの結果を入れないための番号。
+  const previewRequest = useRef(0);
+  const selectFile = async (next: File | null) => {
+    const request = ++previewRequest.current;
+    setFile(next);
+    setPreview(null);
+    setPreviewError("");
+    // ファイルを選び直したら、前のファイルの取り込みの失敗は消す。
+    // 取り込み中は消さない（reset は実行中の取り込みの結果の通知も外す）。
+    if (!importFaq.isPending) importFaq.reset();
+    if (!next) return;
+    try {
+      const data = await api.previewApprovedFaqImport(searchAnswerProfileId, next);
+      if (request === previewRequest.current) setPreview(data);
+    } catch (error) {
+      if (request === previewRequest.current) {
+        setPreviewError(errorMessage(error, t("searchAnswerProfiles.faq.previewError")));
+      }
+    }
+  };
+
+  const close = () => {
+    void selectFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setMode("INSERT");
+    setTemplateError(null);
+    importFaq.reset();
+    onClose();
+  };
+  // 取り込み中は閉じない（失敗がどこにも出なくなる）。
+  const requestClose = () => {
+    if (!importFaq.isPending) close();
+  };
+
+  return (
+    <SideSheet
+      id="approved-faq-import-sheet"
+      open={open}
+      onClose={requestClose}
+      title={t("searchAnswerProfiles.faq.importTitle")}
+      closeLabel={t("common.dismiss")}
+      side="right"
+      size="md"
+      fullScreenBelowSm
+      initialFocus="dialog"
+      bodyClassName="gap-4"
+      data-testid="approved-faq-import-sheet"
+    >
+      <p className="text-xs leading-relaxed text-fg-muted" data-testid="approved-faq-import-help">
+        {t("searchAnswerProfiles.faq.importHelp")}
+      </p>
+      {/* 品質評価の「テンプレートをダウンロード」と同じ部品・形（QUESTION・ANSWER の 2 列だけ。#5107）。 */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          icon={Download}
+          loading={templateDownloading}
+          onClick={() => void downloadTemplate()}
+          data-testid="approved-faq-template"
+        >
+          {t("searchAnswerProfiles.faq.template")}
+        </Button>
+        <span className="text-xs text-fg-muted">{t("searchAnswerProfiles.faq.templateHint")}</span>
+      </div>
+      {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
+      {/* 取込はファイルを選ぶまで実行できない（取込モードは既定値があるので必須にしない） */}
+      <FieldLabel
+        htmlFor="approved-faq-import-file"
+        label={t("searchAnswerProfiles.faq.importFile")}
+        required
+        className="block"
+      />
+      <input
+        ref={fileInputRef}
+        id="approved-faq-import-file"
+        type="file"
+        accept=".xlsx,.xls"
+        required
+        // 取り込み中は選び直せない（結果が新しいファイルのものに見える）。
+        disabled={importFaq.isPending}
+        onChange={(event) =>
+          void selectFile(event.target.files?.[0] ?? null)
+        }
+        className="block w-full text-sm text-fg file:mr-3 file:rounded-md file:border file:border-border-control file:bg-surface file:px-3 file:py-1.5 file:text-sm"
+      />
+      <SelectField
+        id="approved-faq-import-mode"
+        label={t("searchAnswerProfiles.faq.importModeLabel")}
+        value={mode}
+        options={IMPORT_MODE_OPTIONS}
+        onValueChange={(value) => value && setMode(value)}
+        width="md"
+      />
+      {previewError ? (
+        <FormStatus tone="danger" message={previewError} />
+      ) : null}
+      {preview ? (
+        <div className="space-y-1 text-xs text-fg-muted">
+          <p>
+            {t("searchAnswerProfiles.faq.previewCount", { count: preview.total })}
+          </p>
+          <ul className="space-y-1">
+            {preview.rows.map((row) => (
+              <li key={row.row} className="break-words">
+                {row.question}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          icon={Upload}
+          loading={importFaq.isPending}
+          disabled={!file || !preview}
+          onClick={() => {
+            if (!file) return;
+            importFaq.mutate(
+              { file, mode },
+              {
+                onSuccess: (data) => {
+                  close();
+                  toast.success(
+                    t("searchAnswerProfiles.faq.imported", {
+                      inserted: data.inserted_count,
+                      deleted: data.deleted_count,
+                    }),
+                  );
+                },
+              },
+            );
+          }}
+        >
+          {t("searchAnswerProfiles.faq.import")}
+        </Button>
+        <Button variant="secondary" disabled={importFaq.isPending} onClick={requestClose}>
+          {t("common.cancel")}
+        </Button>
+      </div>
+      <OperationErrorBanner
+        error={importFaq.isError ? importFaq.error : null}
+        operation={t("searchAnswerProfiles.faq.importError")}
+        testId="approved-faq-import-error"
+      />
+      {importFaq.isPending ? (
+        <ProcessingIndicator
+          active
+          label={t("searchAnswerProfiles.faq.importing")}
+          operationKey="approved-faq-import"
+          placement="action"
+          activityIcon="none"
+          testId="approved-faq-import-processing"
+        />
+      ) : null}
+    </SideSheet>
   );
 }

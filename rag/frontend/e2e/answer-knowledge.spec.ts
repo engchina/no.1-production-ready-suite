@@ -159,7 +159,8 @@ for (const viewport of [
       "true"
     );
     await expect(page.getByRole("rowheader", { name: faqSuggestion.question })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Excel 取込" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Excel 取込", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Q&A を追加", exact: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" })).toBeVisible();
     await page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("registered-qa.png") });
@@ -168,21 +169,40 @@ for (const viewport of [
     await expect(page.getByRole("rowheader", { name: "受注" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "照合テスト" })).toBeVisible();
     // 種類の選択欄は無く、タブの種類だけを扱う（#682）。
-    await expect(page.getByRole("heading", { name: "用語・同義語を追加" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "用語・同義語を追加", exact: true })).toBeVisible();
     await expect(page.locator("#runtime-knowledge-kind")).toHaveCount(0);
-    // 用語・同義語は行のクリック（キーボードは名前のボタン）でフォームへ読み込み、選んだ行を aria-current で示す（#147）。
+    // 追加・編集のフォームは一覧の下に常に出さない（#7066）。
+    await expect(page.locator("#runtime-knowledge-name")).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath("runtime-terms.png") });
+    // 用語・同義語は行のクリック（キーボードは名前のボタン）で編集のシートを開き、選んだ行を aria-current で示す（#147・#7066）。
     const termRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "受注" }) });
     await termRow.getByText("オーダー").click();
     await expect(termRow).toHaveAttribute("aria-current", "true");
-    await expect(page.getByRole("heading", { name: "編集中: 受注" })).toBeVisible();
+    const sheet = page.getByRole("dialog", { name: "編集中: 受注" });
+    await expect(sheet).toBeVisible();
     await expect(page.getByLabel("同義語（1 行に 1 つ）")).toHaveValue("オーダー");
-    await expect(page.getByRole("button", { name: "受注 を編集" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("runtime-edit-sheet.png") });
     // 削除は確認ダイアログを通す（キャンセルでは送らない）。
     await page.getByRole("button", { name: "削除", exact: true }).click();
     const deleteDialog = page.getByRole("alertdialog", { name: "この用語・同義語を削除しますか？" });
     await expect(deleteDialog).toBeVisible();
     await deleteDialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(deleteDialog).toHaveCount(0);
+    // 未保存の変更があるときだけ、閉じる前に確認する。閉じると行の選択の印も消える（#7066）。
+    await page.getByLabel("同義語（1 行に 1 つ）").fill("オーダー\n注文書");
+    await page.keyboard.press("Escape");
+    const discard = page.getByRole("alertdialog", { name: "変更を破棄しますか" });
+    await discard.getByRole("button", { name: "破棄して閉じる" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(termRow).not.toHaveAttribute("aria-current", "true");
+    // キーボードでは名前のボタンから開き、変更が無ければ確認なしで閉じて、同じボタンへ戻る。破棄した変更は残らない。
+    const name = page.getByRole("button", { name: "受注 を編集" });
+    await name.press("Enter");
+    await expect(page.locator("#runtime-knowledge-name")).toBeFocused();
+    await expect(page.getByLabel("同義語（1 行に 1 つ）")).toHaveValue("オーダー");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(name).toBeFocused();
     await expectNoPageOverflow(page);
   });
 }
@@ -347,19 +367,21 @@ test("FAQ の追加と用語・同義語の保存は、未入力を欄の下に�
 
   await page.goto("/search-answer-profiles?id=bv-1");
   await page.getByRole("tab", { name: "登録済み Q&A" }).click();
+  await page.getByTestId("approved-faq-add-open").click();
   const add = page.getByRole("button", { name: "追加", exact: true });
   await expect(add).toBeEnabled();
   await add.click();
   await expect(page.locator("#approved-faq-question")).toHaveAccessibleDescription(/質問を入力してください。/);
   await expect(page.locator("#approved-faq-answer")).toHaveAccessibleDescription(/回答を入力してください。/);
   await expect(page.locator("#approved-faq-question")).toBeFocused();
+  await page.getByRole("dialog", { name: "Q&A を追加" }).getByRole("button", { name: "キャンセル" }).click();
 
   await page.getByRole("tab", { name: "用語・同義語" }).click();
-  await expect(page.getByRole("heading", { name: "用語・同義語を追加" })).toBeVisible();
+  await page.getByRole("button", { name: "用語・同義語を追加", exact: true }).click();
   await expect(page.locator('label[for="runtime-knowledge-name"]')).toContainText("必須");
-  // ヘッダーの「保存」（検索・回答プロファイルの設定。#618）と区別し、用語・同義語のタブの中の保存を押す。
+  // ヘッダーの「保存」（検索・回答プロファイルの設定。#618）と区別し、用語・同義語のシートの中の保存を押す。
   await page
-    .getByRole("tabpanel", { name: "用語・同義語" })
+    .getByRole("dialog", { name: "用語・同義語を追加" })
     .getByRole("button", { name: "保存", exact: true })
     .click();
   await expect(page.locator("#runtime-knowledge-name")).toHaveAccessibleDescription(/用語を入力してください。/);
@@ -433,12 +455,13 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "用語・同義語" });
   await panel.getByRole("button", { name: "受注 を編集" }).click();
-  await expect(panel.getByRole("heading", { name: "編集中: 受注" })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "編集中: 受注" });
+  await expect(sheet).toBeVisible();
 
   // 保存: 保存のボタンの行の直下に 1 か所だけ。隣の「照合テスト」の区画・Toast には出さない。
-  const save = panel.getByRole("button", { name: "保存", exact: true });
+  const save = sheet.getByRole("button", { name: "保存", exact: true });
   await save.click();
-  const saveError = panel.getByTestId("runtime-knowledge-save-error");
+  const saveError = sheet.getByTestId("runtime-knowledge-save-error");
   await expect(saveError.getByRole("alert")).toContainText("用語・同義語を保存できませんでした。");
   await expect(saveError).toContainText("合成の拒否の理由。");
   await expect(saveError.locator("details")).toContainText("409");
@@ -449,11 +472,17 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await expect(previewSection.getByRole("alert")).toHaveCount(0);
 
   // 削除: 同じ場所に、削除の文で出す（保存の文にしない）。
-  await panel.getByRole("button", { name: "削除", exact: true }).click();
+  await sheet.getByRole("button", { name: "削除", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
   await expect(saveError.getByRole("alert")).toContainText("用語・同義語を削除できませんでした。");
   await expect(page.getByText("用語・同義語を保存できませんでした。")).toHaveCount(0);
   await expectBelowOrigin(saveError, save);
+  // 閉じて開き直すと、前の失敗は残らない。
+  await sheet.getByRole("button", { name: "キャンセル" }).click();
+  await panel.getByRole("button", { name: "受注 を編集" }).click();
+  await expect(saveError).toHaveCount(0);
+  await sheet.getByRole("button", { name: "キャンセル" }).click();
+  await expect(sheet).toBeHidden();
 
   // 照合: 「照合する」の直下に出す。
   await page.locator("#runtime-knowledge-question").fill("合成の質問");
@@ -483,7 +512,8 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await page.goto("/search-answer-profiles?id=bv-1");
   await page.getByRole("tab", { name: "登録済み Q&A" }).click();
 
-  // 追加: 入力を残したまま、「追加」の直下に出す（Toast だけにしない）。
+  // 追加: シートを閉じず、入力を残したまま、「追加」の直下に出す（Toast だけにしない）。
+  await page.getByTestId("approved-faq-add-open").click();
   await page.locator("#approved-faq-question").fill("合成の質問 B");
   await page.locator("#approved-faq-answer").fill("合成の回答 B");
   const add = page.getByRole("button", { name: "追加", exact: true });
@@ -494,8 +524,11 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expectBelowOrigin(addError, add);
   await expect(page.getByText("合成の追加の失敗の理由。")).toHaveCount(1);
   await expect(page.locator("#approved-faq-question")).toHaveValue("合成の質問 B");
+  await page.getByRole("dialog", { name: "Q&A を追加" }).getByRole("button", { name: "キャンセル" }).click();
+  await page.getByRole("alertdialog", { name: "変更を破棄しますか" }).getByRole("button", { name: "破棄して閉じる" }).click();
 
-  // 取り込み: 「取込」の直下に出す。
+  // 取り込み: シートを閉じず、「取込」の直下に出す。
+  await page.getByTestId("approved-faq-import-open").click();
   await page.locator("#approved-faq-import-file").setInputFiles({
     name: "faq.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -509,6 +542,7 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expect(importError).toContainText("合成の取り込みの失敗の理由。");
   await expectBelowOrigin(importError, importButton);
   await expect(page.getByText("合成の取り込みの失敗の理由。")).toHaveCount(1);
+  await page.getByRole("dialog", { name: "Excel 取込" }).getByRole("button", { name: "キャンセル" }).click();
 
   // 削除: 行メニューの起点の一覧の直下に、削除の文で出す（保存の文にしない）。
   await page.getByTestId("approved-faq-row-actions-faq-1").click();

@@ -29,6 +29,9 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.field.answerModel": "回答モデル",
   "searchAnswerProfiles.field.answerModelHelper": "質問でモデルを選んだ場合は、その選択を優先します。",
   "searchAnswerProfiles.field.unavailableModel": "{model}（登録を確認できません）",
+  "searchAnswerProfiles.knowledge.discardDescription":
+    "保存されていない変更があります。閉じると編集内容は破棄されます。",
+  "searchAnswerProfiles.knowledge.discardConfirm": "破棄して閉じる",
   "searchAnswerProfiles.faq.title": "登録済み Q&A",
   "searchAnswerProfiles.faq.enabled.label": "回答の前に関連する Q&A を提示する",
   "searchAnswerProfiles.faq.enabled.help":
@@ -90,7 +93,6 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.runtime.deleteConfirm.description":
     "「{name}」を削除します。回答で使われなくなり、元に戻せません。",
   "searchAnswerProfiles.runtime.save": "保存",
-  "searchAnswerProfiles.runtime.cancel": "編集をやめる",
   "searchAnswerProfiles.runtime.saved": "{kind}を保存しました。",
   "searchAnswerProfiles.runtime.deleted": "{kind}を削除しました。",
   "searchAnswerProfiles.runtime.saveError": "{kind}を保存できませんでした。",

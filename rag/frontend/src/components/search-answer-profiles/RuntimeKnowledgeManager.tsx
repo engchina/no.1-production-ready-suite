@@ -1,5 +1,5 @@
-import { Save, Search, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { Plus, Save, Search, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 
 import {
   Button,
@@ -8,6 +8,7 @@ import {
   ListToolbar,
   PAGE_SIZE_OPTIONS,
   RowTitleButton,
+  SideSheet,
   StatusBadge,
   Switch,
   TableSkeleton,
@@ -106,19 +107,36 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
   const [baseline, setBaseline] = useState<FormState>(() => emptyForm());
   const kindLabel = runtimeKindLabel();
   const enabledLabel = t("searchAnswerProfiles.runtime.enabledLabel");
+  // 追加と編集は同じフォームで、右から出すシートで開く（#7066）。
+  const [open, setOpen] = useState(false);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  // 閉じたときにフォーカスを戻す先。null なら開いた操作（行の名前のボタンなど）。
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const load = (next: FormState) => {
     setForm(next);
     setBaseline(next);
     setErrors({});
-    // 別の行を読み込む・取り消すと、前の対象の保存・削除の失敗は消す。
-    // 実行中は消さない（reset は実行中の保存の結果の通知も外すので、成否がどこにも出なくなる）。
-    if (!save.isPending) save.reset();
+    save.reset();
   };
-  // 保存・削除の実行中は、別の行を読み込まない（結果が別の行のものに見え、成功の後始末が読み込んだ行を消す）。
-  const selectRow = (row: Row) => {
-    if (!save.isPending) load(formFromRow(row));
+  const openForm = (next: FormState) => {
+    returnFocusRef.current = null;
+    load(next);
+    setOpen(true);
   };
-  useLeaveGuard(editableSnapshot(form) !== editableSnapshot(baseline));
+  // 閉じる動きの間も描くので、フォームは空にせず次に開くときに入れ直す。
+  const close = (next: FormState) => {
+    load(next);
+    setOpen(false);
+  };
+  // 未保存の入力があるときは、シートを閉じる・画面を離れる前に確認する。保存・削除の実行中は閉じない。
+  const confirmDiscard = useLeaveGuard(editableSnapshot(form) !== editableSnapshot(baseline), save.isPending, {
+    discardDescription: t("searchAnswerProfiles.knowledge.discardDescription"),
+    discardConfirm: t("searchAnswerProfiles.knowledge.discardConfirm"),
+  });
+  const requestClose = async () => {
+    if (await confirmDiscard()) close(baseline);
+  };
   const [question, setQuestion] = useState("");
   const [preview, setPreview] = useState<RuntimeKnowledgePreviewData | null>(
     null,
@@ -155,7 +173,9 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
       },
       {
         onSuccess: () => {
-          load(emptyForm());
+          // 削除した行のボタンは無くなるので、追加のボタンへ戻す。
+          if (remove) returnFocusRef.current = addButtonRef.current;
+          close(form);
           toast.success(
             t(remove ? "searchAnswerProfiles.runtime.deleted" : "searchAnswerProfiles.runtime.saved", {
               kind: kindLabel,
@@ -231,13 +251,13 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
           key: "name",
           header: t("searchAnswerProfiles.runtime.term"),
           rowHeader: true,
-          // 名前のボタンと行のクリックで編集フォームへ読み込む（page-archetypes.md §0-7）。
+          // 名前のボタンと行のクリックで編集のシートを開く（page-archetypes.md §0-7）。
           render: (row) => (
             <RowTitleButton
               title={rowKey(row)}
-              current={form.selected === rowKey(row)}
+              current={open && form.selected === rowKey(row)}
               aria-label={t("searchAnswerProfiles.runtime.editNamed", { name: rowKey(row) })}
-              onClick={() => selectRow(row)}
+              onClick={() => openForm(formFromRow(row))}
             />
           ),
         },
@@ -265,8 +285,8 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
       ]}
       rows={rows}
       getRowKey={rowKey}
-      onRowClick={selectRow}
-      selectedRowKey={form.selected}
+      onRowClick={(row) => openForm(formFromRow(row))}
+      selectedRowKey={open ? form.selected : null}
       dense
       empty={<EmptyState title={t("searchAnswerProfiles.runtime.empty")} />}
       scrollAriaLabel={t("searchAnswerProfiles.runtime.termsScrollLabel")}
@@ -280,112 +300,33 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
       <p className="text-xs leading-relaxed text-fg-muted">
         {t("searchAnswerProfiles.runtime.terms.hint")}
       </p>
-      {/* 件数は一覧の上の右に 1 か所（ListCount。#1891）。 */}
+      {/* 件数と一覧への操作は一覧の上の右（#1891）。追加・編集のフォームは常に出さず、右から出すシートで開く（#7066）。 */}
       <ListToolbar
+        actions={
+          <Button
+            ref={addButtonRef}
+            icon={Plus}
+            aria-haspopup="dialog"
+            aria-controls="runtime-knowledge-sheet"
+            onClick={() => openForm(emptyForm())}
+            data-testid="runtime-knowledge-add-open"
+          >
+            {t("searchAnswerProfiles.runtime.addTitle", { kind: kindLabel })}
+          </Button>
+        }
         count={query.data ? listCountProps({ matchedTotal: rows.length, filtered: false, live: true }) : undefined}
         testId="runtime-knowledge-terms-toolbar"
       />
       {table}
 
-      <div className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-        <section className="min-w-0 space-y-3">
-          <h4 className="text-sm font-semibold text-fg">
-            {form.selected
-              ? t("searchAnswerProfiles.runtime.editTitle", { name: form.selected })
-              : t("searchAnswerProfiles.runtime.addTitle", { kind: kindLabel })}
-          </h4>
-          {/* 編集の欄（#1891）: 用語は名前の幅（md）、別名・説明は文章（全幅）。 */}
-          <FormGrid columns={1}>
-            <TextField
-              id="runtime-knowledge-name"
-              width="md"
-              label={t("searchAnswerProfiles.runtime.term")}
-              value={form.name}
-              maxLength={160}
-              onChange={(event) => update({ name: event.target.value })}
-              error={errors.name ?? undefined}
-              required
-            />
-            <TextareaField
-              id="runtime-knowledge-labels"
-              label={t("searchAnswerProfiles.runtime.aliasesInput")}
-              value={form.labels}
-              onChange={(event) => update({ labels: event.target.value })}
-              rows={3}
-              width="full"
-            />
-            <TextareaField
-              id="runtime-knowledge-content"
-              label={t("searchAnswerProfiles.runtime.description")}
-              value={form.content}
-              onChange={(event) => update({ content: event.target.value })}
-              rows={4}
-              width="full"
-            />
-          </FormGrid>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-fg">{enabledLabel}</span>
-            <Switch
-              checked={form.enabled}
-              aria-label={enabledLabel}
-              onCheckedChange={(checked) => update({ enabled: checked })}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {/* 保存と削除は同じ mutation（delete で区別）。スピナーは押した側だけが出し、他は無効にする（#819）。 */}
-            <Button
-              size="sm"
-              icon={Save}
-              loading={savePending}
-              disabled={deletePending}
-              onClick={saveForm}
-            >
-              {t("searchAnswerProfiles.runtime.save")}
-            </Button>
-            {form.selected ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={X}
-                  disabled={save.isPending}
-                  onClick={() => load(emptyForm())}
-                >
-                  {t("searchAnswerProfiles.runtime.cancel")}
-                </Button>
-                {/* 確認ダイアログを開く起点。確定は ConfirmDialog の danger ボタンで行う。
-                    保存（主操作）の隣に置かず、操作行の反対の端に ghost + tone="danger" で置く（README §4 カード内の操作行）。 */}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  tone="danger"
-                  icon={Trash2}
-                  className="sm:ml-auto"
-                  loading={deletePending}
-                  disabled={savePending}
-                  onClick={() => void confirmDelete()}
-                >
-                  {t("searchAnswerProfiles.faq.delete")}
-                </Button>
-              </>
-            ) : null}
-          </div>
-          {/* 保存・削除の失敗は、押したボタンの行の直下に 1 か所だけ出す（Toast・隣の区画に出さない。
-              messaging.md §3.3・§10.1。#6212）。 */}
-          <OperationErrorBanner
-            error={save.isError ? save.error : null}
-            operation={saveErrorText}
-            testId="runtime-knowledge-save-error"
-          />
-        </section>
-
-        <section className="min-w-0 space-y-3">
-          <h4 className="text-sm font-semibold text-fg">
-            {t("searchAnswerProfiles.runtime.previewTitle")}
-          </h4>
-          <p className="text-xs leading-relaxed text-fg-muted">
-            {t("searchAnswerProfiles.runtime.previewHelp.terms")}
-          </p>
+      <section className="min-w-0 space-y-3">
+        <h4 className="text-sm font-semibold text-fg">
+          {t("searchAnswerProfiles.runtime.previewTitle")}
+        </h4>
+        <p className="text-xs leading-relaxed text-fg-muted">
+          {t("searchAnswerProfiles.runtime.previewHelp.terms")}
+        </p>
+        <FormGrid columns={1}>
           <TextareaField
             id="runtime-knowledge-question"
             rows={3}
@@ -397,39 +338,128 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             onChange={(event) => setQuestion(event.target.value)}
             required
           />
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={Search}
-            loading={previewing}
-            disabled={!question.trim()}
-            onClick={() => void runPreview()}
-          >
-            {t("searchAnswerProfiles.runtime.previewRun")}
-          </Button>
-          <OperationErrorBanner
-            error={previewError}
-            operation={t("searchAnswerProfiles.runtime.previewError")}
-            testId="runtime-knowledge-preview-error"
+        </FormGrid>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={Search}
+          loading={previewing}
+          disabled={!question.trim()}
+          onClick={() => void runPreview()}
+        >
+          {t("searchAnswerProfiles.runtime.previewRun")}
+        </Button>
+        <OperationErrorBanner
+          error={previewError}
+          operation={t("searchAnswerProfiles.runtime.previewError")}
+          testId="runtime-knowledge-preview-error"
+        />
+        {preview ? (
+          <dl className="space-y-1 text-xs">
+            <div>
+              <dt className="font-medium text-fg">{t("searchAnswerProfiles.runtime.matchedTerms")}</dt>
+              <dd className="break-words text-fg-muted">{preview.matched_terms.join("、") || "—"}</dd>
+            </div>
+            <div>
+              <dt className="font-medium text-fg">
+                {t("searchAnswerProfiles.runtime.expanded")}
+              </dt>
+              <dd className="break-words text-fg-muted">
+                {preview.expanded_question}
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+      </section>
+
+      <SideSheet
+        id="runtime-knowledge-sheet"
+        open={open}
+        onClose={() => void requestClose()}
+        title={
+          form.selected
+            ? t("searchAnswerProfiles.runtime.editTitle", { name: form.selected })
+            : t("searchAnswerProfiles.runtime.addTitle", { kind: kindLabel })
+        }
+        closeLabel={t("common.dismiss")}
+        side="right"
+        size="md"
+        fullScreenBelowSm
+        initialFocusRef={nameRef}
+        returnFocusRef={returnFocusRef}
+        bodyClassName="gap-4"
+        data-testid="runtime-knowledge-sheet"
+      >
+        {/* 編集の欄（#1891）: 用語は名前の幅（md）、別名・説明は文章（全幅）。 */}
+        <FormGrid columns={1}>
+          <TextField
+            ref={nameRef}
+            id="runtime-knowledge-name"
+            width="md"
+            label={t("searchAnswerProfiles.runtime.term")}
+            value={form.name}
+            maxLength={160}
+            onChange={(event) => update({ name: event.target.value })}
+            error={errors.name ?? undefined}
+            required
           />
-          {preview ? (
-            <dl className="space-y-1 text-xs">
-              <div>
-                <dt className="font-medium text-fg">{t("searchAnswerProfiles.runtime.matchedTerms")}</dt>
-                <dd className="break-words text-fg-muted">{preview.matched_terms.join("、") || "—"}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-fg">
-                  {t("searchAnswerProfiles.runtime.expanded")}
-                </dt>
-                <dd className="break-words text-fg-muted">
-                  {preview.expanded_question}
-                </dd>
-              </div>
-            </dl>
+          <TextareaField
+            id="runtime-knowledge-labels"
+            label={t("searchAnswerProfiles.runtime.aliasesInput")}
+            value={form.labels}
+            onChange={(event) => update({ labels: event.target.value })}
+            rows={3}
+            width="full"
+          />
+          <TextareaField
+            id="runtime-knowledge-content"
+            label={t("searchAnswerProfiles.runtime.description")}
+            value={form.content}
+            onChange={(event) => update({ content: event.target.value })}
+            rows={4}
+            width="full"
+          />
+        </FormGrid>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm text-fg">{enabledLabel}</span>
+          <Switch
+            checked={form.enabled}
+            aria-label={enabledLabel}
+            onCheckedChange={(checked) => update({ enabled: checked })}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {/* 保存と削除は同じ mutation（delete で区別）。スピナーは押した側だけが出し、他は無効にする（#819）。 */}
+          <Button icon={Save} loading={savePending} disabled={deletePending} onClick={saveForm}>
+            {t("searchAnswerProfiles.runtime.save")}
+          </Button>
+          <Button variant="secondary" disabled={save.isPending} onClick={() => void requestClose()}>
+            {t("common.cancel")}
+          </Button>
+          {form.selected ? (
+            // 確認ダイアログを開く起点。確定は ConfirmDialog の danger ボタンで行う。
+            // 保存（主操作）の隣に置かず、操作行の反対の端に ghost + tone="danger" で置く（README §4 カード内の操作行）。
+            <Button
+              variant="ghost"
+              tone="danger"
+              icon={Trash2}
+              className="sm:ml-auto"
+              loading={deletePending}
+              disabled={savePending}
+              onClick={() => void confirmDelete()}
+            >
+              {t("searchAnswerProfiles.faq.delete")}
+            </Button>
           ) : null}
-        </section>
-      </div>
+        </div>
+        {/* 保存・削除の失敗は、押したボタンの行の直下に 1 か所だけ出す（Toast・隣の区画に出さない。
+            messaging.md §3.3・§10.1。#6212）。 */}
+        <OperationErrorBanner
+          error={save.isError ? save.error : null}
+          operation={saveErrorText}
+          testId="runtime-knowledge-save-error"
+        />
+      </SideSheet>
     </div>
   );
 }
