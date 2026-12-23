@@ -16,7 +16,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
   };
   const config = {
     schema_version: 1, mode: "guided", publication: "automatic", map_relations: true, normalize_entities: true,
-    entity_types: [{ id: "entity-a", name: "組織", examples: [], description: null }],
+    entity_types: [{ id: "entity-a", name: "組織", examples: ["合成の例"], description: "合成の説明" }],
     relation_types: [], entity_mappings: [], relation_mappings: [], language: null,
     extraction_model_ref: null, embedding_model_ref: null,
   };
@@ -143,6 +143,35 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
     config: { entity_types: [{ name: "組織" }, { name: "担当者" }], relation_types: [{ name: "所属", source_types: [expect.any(String)] }] },
   }]);
   expect(requests).not.toContain("POST");
+});
+
+test("説明と例は AI で関係を対応付けるときの関係型だけに出し、隠しても保存済みの値を保つ", { tag: "@responsive" }, async ({ page }) => {
+  const { root, changes } = await setupGraph(page);
+  await root.locator("summary").first().click();
+  await expect(root.getByRole("textbox", { name: /型の名前/ })).toHaveCount(1);
+  const extra = root.getByText("説明と例", { exact: true });
+  await expect(extra).toHaveCount(0);
+  await root.getByRole("button", { name: "関係型を追加" }).click();
+  await root.getByRole("textbox", { name: /型の名前/ }).last().fill("所属");
+  await expect(extra).toHaveCount(1);
+  await extra.click();
+  await expect(root.getByText("AI が関係の型を提案するときに使います。")).toBeVisible();
+  await root.getByRole("textbox", { name: "説明", exact: true }).fill("合成の関係の説明");
+  await root.getByRole("textbox", { name: /^例/ }).fill("合成の例 A\n合成の例 B");
+  await expectNoPageOverflow(page);
+  const mapping = root.getByRole("switch", { name: "AI で関係を対応付ける" });
+  await mapping.click();
+  await expect(extra).toHaveCount(0);
+  await root.getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => changes.length).toBe(1);
+  expect(changes[0]).toMatchObject({ config: {
+    map_relations: false,
+    entity_types: [{ description: "合成の説明", examples: ["合成の例"] }],
+    relation_types: [{ description: "合成の関係の説明", examples: ["合成の例 A", "合成の例 B"] }],
+  } });
+  await mapping.click();
+  await extra.click();
+  await expect(root.getByRole("textbox", { name: "説明", exact: true })).toHaveValue("合成の関係の説明");
 });
 
 test("Graph の保存が競合したら下書きを残し、破棄で最新の設定へ戻る", async ({ page }) => {
