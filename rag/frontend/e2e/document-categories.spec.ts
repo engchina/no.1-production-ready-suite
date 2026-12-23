@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "./fixtures/test";
 
 import { apiEnvelope, expectNoPageOverflow, mockLocalAuth } from "./_helpers";
+import { measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // #2131: 文書の分類（大分類 → 中分類 → 小分類）の一覧の管理。作成・名前の変更・並べ替え・削除はその場で保存する。
 // #2141: 段ごとの列（カラムブラウザ）で見る。desktop は 3 列、375px は 1 列ずつ（戻るで上の段へ）。
@@ -279,6 +280,39 @@ test("全段の名前で検索し、一致した分類を段のパスつきで�
     await expect(column(page, 2)).toBeHidden();
   }
 });
+
+// #7065: 検索結果を出したまま終わる（終わりの共通の検査が、この表の高さの指定を見る）。
+for (const count of [30, 3]) {
+  test(`検索結果の表は、広い画面で画面の下端まで使い、狭い画面は 5 行で止まる（${count} 件）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    const narrow = testInfo.project.name === "mobile";
+    if (!narrow) await page.setViewportSize({ width: 1440, height: 1100 });
+    const tree = Array.from({ length: count }, (_, index) => {
+      const number = String(index + 1).padStart(2, "0");
+      return category(`l${number}`, `合成の分類 ${number}`, 1, null);
+    });
+    await page.route("**/api/document-categories", (route) => route.fulfill({ json: apiEnvelope(tree) }));
+    await page.goto("/document-categories");
+    await page.getByRole("searchbox", { name: "分類を検索" }).or(page.getByLabel("分類を検索")).fill("合成");
+    await expect(page.getByRole("table", { name: "分類の検索結果" })).toContainText("合成の分類 03");
+    await page.screenshot({ path: testInfo.outputPath("results.png") });
+
+    const list = (await measureMainList(page))!;
+    if (count === 3) {
+      // 行が少ない表は中身の高さのまま。
+      expect(list.contentHeight).toBeLessThanOrEqual(list.height);
+      if (!narrow) expect(list.belowTable, "下に余白が残る").toBeGreaterThan(200);
+      return;
+    }
+    expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
+    if (narrow) {
+      expect(Math.abs(list.height - list.fiveRowsHeight), "狭い画面は 5 行").toBeLessThanOrEqual(2);
+      return;
+    }
+    // 表の下に残すのは、ページ送り（4.5rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
+    expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+    expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
+  });
+}
 
 test("検索から開いた小分類は、その行を選択中にしてフォーカスする", { tag: "@responsive" }, async ({ page }) => {
   const small = category("s1", "項目P", 3, "m1");

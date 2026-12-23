@@ -391,6 +391,7 @@ export function DocumentCategoriesClient() {
                   paginationLabels={paginationLabels()}
                   {...paging}
                   pageSizeOptions={PAGE_SIZE_OPTIONS}
+                  growToViewport
                   paginationAriaLabel={t("documentCategories.search.pagination")}
                   ariaLabel={t("documentCategories.search.results")}
                   rows={matches}
