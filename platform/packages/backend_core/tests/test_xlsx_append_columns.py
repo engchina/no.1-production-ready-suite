@@ -11,6 +11,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.worksheet import Worksheet
 
 from pr_backend_core.xlsx_append_columns import AppendedColumn, XlsxAppendError, append_columns
 
@@ -19,6 +20,7 @@ def _workbook() -> bytes:
     """質問が重なる行・書式・結合・入力規則・コメント・式・別のシートを持つ評価リクエスト。"""
     book = Workbook()
     sheet = book.active
+    assert isinstance(sheet, Worksheet)
     sheet.title = "評価リクエスト"
     sheet.append(["質問", "期待する根拠", "社内メモ"])
     sheet.append(["合成の質問", None, "=1+1"])
@@ -75,6 +77,7 @@ def test_original_cells_format_and_structure_are_kept() -> None:
     before = load_workbook(BytesIO(_workbook()))
     book = load_workbook(BytesIO(result))
     assert book.sheetnames == ["評価リクエスト", "別のシート", "空のシート"]
+    assert book.active is not None
     assert book.active.title == "別のシート"
     old, new = before["評価リクエスト"], book["評価リクエスト"]
     for row in old.iter_rows():
@@ -134,6 +137,7 @@ def test_appended_columns_keep_existing_column_ranges_from_overlapping() -> None
     """全列にかかる列の定義があっても、列の定義が重ならない（重なると Excel が修復を求める）。"""
     book = Workbook()
     sheet = book.active
+    assert isinstance(sheet, Worksheet)
     sheet.title = "評価リクエスト"
     sheet.append(["質問"])
     sheet.append(["合成の質問"])
@@ -172,6 +176,7 @@ def test_styled_empty_cells_on_the_right_do_not_push_the_columns_away() -> None:
     """値の無い書式だけのセルは使っている範囲に数えず、その位置に値を入れる。"""
     book = Workbook()
     sheet = book.active
+    assert isinstance(sheet, Worksheet)
     sheet.title = "評価リクエスト"
     sheet.append(["質問"])
     sheet.append(["合成の質問"])
@@ -211,7 +216,7 @@ def test_many_columns_on_a_sheet_with_many_rows_finish_in_time() -> None:
     """
     book = Workbook()
     sheet = book.active
-    assert sheet is not None
+    assert isinstance(sheet, Worksheet)
     sheet.title = "評価リクエスト"
     for number in range(1, 101):
         sheet.cell(number, 1, f"質問 {number}")

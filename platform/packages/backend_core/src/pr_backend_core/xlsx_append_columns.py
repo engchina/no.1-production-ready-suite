@@ -273,7 +273,8 @@ def _last_used_column(sheet_data: Any, sheet: Any) -> int:
                 last = max(last, column)
     merges = _child(sheet, "mergeCells")
     for merge in _children(merges, "mergeCell") if merges is not None else []:
-        last = max(last, int(range_boundaries(str(merge.get("ref")))[2]))
+        # 列の指定が無い範囲（「1:3」など）は、全列にかかる。
+        last = max(last, range_boundaries(str(merge.get("ref")))[2] or EXCEL_MAX_COLUMN)
     return last
 
 
