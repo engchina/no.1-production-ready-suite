@@ -420,7 +420,7 @@ class AdbVectorStoreTests(unittest.TestCase):
         self.assertEqual(text_search.call_count, 2)
         self.assertEqual(text_search.call_args_list[0].args[2], "{オリジナル} ACCUM {original} ACCUM {クエスチョン} ACCUM {question}")
         # 足した語は優先する。重みは主の語と同じ 1（#5157）。
-        self.assertIn("{synonym}", text_search.call_args_list[1].args[2])
+        self.assertTrue(text_search.call_args_list[1].args[2].startswith("{synonym} ACCUM "))
         self.assertNotIn("{synonym}*", text_search.call_args_list[1].args[2])
         self.assertEqual([chunk.chunk_id for chunk in result.child_chunks], ["chunk-original", "chunk-expanded"])
         channels = result.child_chunks[1].metadata["adb_hybrid"]["retrieval_channels"]

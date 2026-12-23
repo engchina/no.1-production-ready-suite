@@ -3,7 +3,6 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const searchAnswerProfilesJa = {
-  "searchAnswerProfiles.knowledge.loading": "ナレッジの設定を読み込んでいます",
   "searchAnswerProfiles.paginationLabel": "検索・回答プロファイル一覧のページ",
   "searchAnswerProfiles.faq.paginationLabel": "登録済み Q&A のページ",
   "searchAnswerProfiles.runtime.termsPaginationLabel": "用語のページ",
