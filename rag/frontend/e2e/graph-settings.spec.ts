@@ -146,13 +146,22 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
   expect(requests).not.toContain("POST");
 });
 
-test("説明と例は AI で関係を対応付けるときの関係型だけに出し、隠しても保存済みの値を保つ", { tag: "@responsive" }, async ({ page }) => {
+test("説明と例は AI で関係の型を提案するときの関係型だけに出し、隠しても保存済みの値を保つ", { tag: "@responsive" }, async ({ page }) => {
   const { root, changes } = await setupGraph(page);
   await root.locator("summary").first().click();
   await expect(root.getByRole("textbox", { name: /型の名前/ })).toHaveCount(1);
   const extra = root.getByText("説明と例", { exact: true });
   await expect(extra).toHaveCount(0);
+  // 関係型が無いときは効かないスイッチを出さない（#7102）。
+  const mapping = root.getByRole("switch", { name: "AI で関係の型を提案する" });
+  await expect(mapping).toHaveCount(0);
   await root.getByRole("button", { name: "関係型を追加" }).click();
+  await expect(mapping).toBeChecked();
+  await expect(mapping).toHaveAccessibleDescription("型が決まらない関係に AI が型を提案します。公開前に人が確認します。");
+  // スイッチは、効果の出る欄より前に並ぶ。
+  await expect(root.locator('[role="switch"], input[id^="graph-name-"]').evaluateAll((all) => all.map((el) =>
+    el.id.startsWith("graph-name-") ? "型の名前" : el.closest("label")?.textContent))).resolves.toEqual(
+    ["同じエンティティをまとめる", "型の名前", "AI で関係の型を提案する", "型の名前", "向きを区別する"]);
   await root.getByRole("textbox", { name: /型の名前/ }).last().fill("所属");
   await expect(extra).toHaveCount(1);
   await extra.click();
@@ -160,7 +169,6 @@ test("説明と例は AI で関係を対応付けるときの関係型だけに�
   await root.getByRole("textbox", { name: "説明", exact: true }).fill("合成の関係の説明");
   await root.getByRole("textbox", { name: /^例/ }).fill("合成の例 A\n合成の例 B");
   await expectNoPageOverflow(page);
-  const mapping = root.getByRole("switch", { name: "AI で関係を対応付ける" });
   await mapping.click();
   await expect(extra).toHaveCount(0);
   await root.getByRole("button", { name: "保存", exact: true }).click();

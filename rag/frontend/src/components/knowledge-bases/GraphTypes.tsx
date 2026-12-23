@@ -62,6 +62,15 @@ export function GraphTypes({ data, change, disabled, relation, colorDisabled = d
 
   return <section aria-label={label} className="min-w-0 space-y-3 border-t border-border pt-4">
     <h3 className="text-sm font-semibold">{label} <span className="tnum text-fg-muted">{rows.length}</span></h3>
+    {/* 下の「説明と例」を出すスイッチなので、一覧より前に置く。関係型が無ければ効かないので出さない（#7102）。 */}
+    {relation && rows.length > 0 && <div className="space-y-1">
+      <label className="flex w-fit items-center gap-2 text-sm">
+        <Switch aria-describedby="graph-map-relations-help" disabled={disabled} checked={config.map_relations}
+          onCheckedChange={(map_relations) => change({ ...data, config: { ...config, map_relations } })} />
+        {t("knowledgeBases.graph.map_relations")}
+      </label>
+      <p id="graph-map-relations-help" className="text-xs text-fg-muted">{t("knowledgeBases.graph.mapRelationsHelp")}</p>
+    </div>}
     {rows.map((row, index) => {
       const edit = (patch: Partial<RelationType>) => change({ ...data, config: { ...config,
         [key]: rows.map((r) => r.id === row.id ? { ...r, ...patch } : r) } });
