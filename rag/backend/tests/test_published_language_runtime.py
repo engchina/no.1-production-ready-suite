@@ -14,11 +14,14 @@ from app.api.routes import (
     chat,
     documents,
     evaluation,
+    feedback,
     graph_governance,
     graph_search,
     mcp,
     search,
     settings,
+    wiki_graph,
+    wiki_search,
 )
 from app.rag import published_language_runtime as runtime
 from app.rag.language_pack_releases import active_release
@@ -29,11 +32,12 @@ from tests.support import AsgiTestClient
 
 # 公開版の言語資源を束ねない router。回答フロー・モデルの呼び出し・本文の参照の読み取りを足した
 # router はここへ入れず、``app/api/router.py`` で依存を付ける（付けないと組み込みの値で動く。
-# #7096）。feedback・settings・source_previews・wiki* は、付けていないのが不具合（#7098）。
+# #7096）。source_previews は公開 path なので、トークンを確かめた後に route の中で束ねる。wiki
+# （構築の指定と状態）は読まず、構築の処理が自分で束ねる（どちらも #7098。
+# ``test_published_language_surfaces.py`` で確かめる）。
 UNBOUND_ROUTERS = {
     "app.api.routes.document_categories",
     "app.api.routes.evaluation_testsets",
-    "app.api.routes.feedback",
     "app.api.routes.figures",
     "app.api.routes.graph_config",
     "app.api.routes.graph_credential",
@@ -48,9 +52,17 @@ UNBOUND_ROUTERS = {
     "app.api.routes.settings",
     "app.api.routes.source_previews",
     "app.api.routes.wiki",
-    "app.api.routes.wiki_graph",
-    "app.api.routes.wiki_search",
+    "app.api.routes.wiki_search:profile_router",
     "app.security.router",
+}
+
+# 言語資源は読むが、保存した指示を使うモデルの呼び出しが無い router。
+MODEL_FREE_ROUTERS = {
+    feedback.__name__,
+    graph_governance.__name__,
+    "app.api.routes.settings:language_router",
+    wiki_graph.__name__,
+    wiki_search.__name__,
 }
 
 
@@ -60,6 +72,8 @@ def _included_routers(dependency: Callable[..., object]) -> tuple[set[str], set[
         id(graph_search.kb_router): "app.api.routes.graph_search:kb_router",
         id(security_router): "app.security.router",
         id(settings.router): "app.api.routes.settings",
+        id(settings.language_router): "app.api.routes.settings:language_router",
+        id(wiki_search.profile_router): "app.api.routes.wiki_search:profile_router",
     }
     bound: set[str] = set()
     unbound: set[str] = set()
@@ -87,14 +101,15 @@ def test_every_router_without_published_language_is_listed() -> None:
         graph_search.__name__,
         mcp.__name__,
         search.__name__,
+        *MODEL_FREE_ROUTERS,
     } <= bound
 
 
 def test_answer_routers_also_bind_published_prompts() -> None:
-    """言語資源を束ねる router は、モデルを呼ばない Graph の管理を除き、保存した指示も束ねる。"""
+    """言語資源を束ねる router は、保存した指示を使うモデルを呼ばないものを除き、指示も束ねる。"""
     language, _ = _included_routers(runtime.published_language_dependency)
     prompts, _ = _included_routers(published_prompt_dependency)
-    assert language - prompts == {graph_governance.__name__}
+    assert language - prompts == MODEL_FREE_ROUTERS
 
 
 def test_stream_and_child_task_use_request_snapshot_until_completion(

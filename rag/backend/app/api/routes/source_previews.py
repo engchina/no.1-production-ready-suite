@@ -51,6 +51,7 @@ from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.mcp import tools as mcp_tools
 from app.rag.document_crop import render_page_png
+from app.rag.published_language_runtime import published_language_scope
 from app.rag.request_context import reset_audit_request_context
 from app.rag.signed_url import SignedTokenError, SignedUrlUnavailableError
 from app.rag.source_preview import SourcePreviewClaims, verify_source_preview_token
@@ -175,30 +176,33 @@ async def read_source_preview_content(
                 return data
 
             try:
-                if view == "source-map":
-                    data = await read_original_context(
-                        OracleClient(),
-                        claims.document_id,
-                        claims.chunk_id,
-                        expected_revision=claims.chunk_set_id,
-                        element_id=element_id,
-                        source_index=source_index,
-                        offset=offset,
-                        load=load,
-                    )
-                else:
-                    data = await read_source_context(
-                        OracleClient(),
-                        claims.document_id,
-                        claims.chunk_id,
-                        expected_revision=claims.chunk_set_id,
-                        cursor=cursor,
-                        occurrence=occurrence,
-                        direction=direction,
-                        scope=scope,
-                        section_id=section_id,
-                        load_structured=lambda _payload: load("prepared"),
-                    )
+                # 本文の参照を読む表示だけ公開版を束ねる。公開 path なので router には付けず、
+                # トークンを確かめる前に DB を読まない（#7098）。
+                async with published_language_scope():
+                    if view == "source-map":
+                        data = await read_original_context(
+                            OracleClient(),
+                            claims.document_id,
+                            claims.chunk_id,
+                            expected_revision=claims.chunk_set_id,
+                            element_id=element_id,
+                            source_index=source_index,
+                            offset=offset,
+                            load=load,
+                        )
+                    else:
+                        data = await read_source_context(
+                            OracleClient(),
+                            claims.document_id,
+                            claims.chunk_id,
+                            expected_revision=claims.chunk_set_id,
+                            cursor=cursor,
+                            occurrence=occurrence,
+                            direction=direction,
+                            scope=scope,
+                            section_id=section_id,
+                            load_structured=lambda _payload: load("prepared"),
+                        )
             except SourceVersionStaleError:
                 raise signed_stale_error(_STALE_MESSAGE) from None
             except HTTPException as exc:

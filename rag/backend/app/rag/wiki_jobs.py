@@ -24,6 +24,7 @@ from app.config import (
     enterprise_ai_output_token_budget,
     get_settings,
 )
+from app.rag.published_language_runtime import published_language_scope
 from app.rag.request_context import (
     AuditRequestContext,
     audit_request_context_for_principal,
@@ -349,7 +350,9 @@ class WikiJobs:
                 )
                 phase = "generate_pages"
 
+            # 参照の読み取りと公開（参照の比較形）は、開始時の公開版の言語資源を使う（#7098）。
             async with (
+                published_language_scope(),
                 keep_lease(
                     store, document_id, lease, lease_seconds=settings.rag_wiki_lease_seconds
                 ),

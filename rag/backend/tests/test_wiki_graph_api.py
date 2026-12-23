@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
+from rag_parser_core.language import bind_pack, builtin_pack
 
 from app.api.routes import wiki_graph as routes
 from app.clients.wiki_graph_store import WikiGraphStore, graph_scope, section_id
@@ -92,6 +93,12 @@ REFERENCES = [
     (U["b1"], "synthetic-a.pdf", "第 1 章", "prerequisite"),
     (U["a2"], "synthetic-c.pdf", "", "reference"),
 ]
+
+
+def _stored_key(name: str) -> str | None:
+    """構築時に保存した比較形。読むときの言語資源が違っても変わらない（#7098）。"""
+    with bind_pack(builtin_pack()):
+        return reference_name_key(name)
 
 
 class FakeOracle:
@@ -171,20 +178,21 @@ class FakeOracle:
                 for source, name, _, _ in REFERENCES
                 if source in wanted
             ]
-        if any(key.startswith(("graph_hit_rk", "graph_hit_ra")) for key in binds):
+        if "SELECT DISTINCT target_key,target_name" in statement:
+            return [
+                {"target_key": _stored_key(name), "target_name": name}
+                for _, name, _, _ in REFERENCES
+            ]
+        if any(key.startswith("graph_hit_rk") for key in binds):
             keys = {v for k, v in binds.items() if k.startswith("graph_hit_rk")}
-            aliases = [v for k, v in binds.items() if k.startswith("graph_hit_ra")]
             return [
                 {
                     "page_id": source,
-                    "target_key": reference_name_key(name),
+                    "target_name": name,
                     "target_section": section,
                 }
                 for source, name, section, _ in REFERENCES
-                if (
-                    reference_name_key(name) in keys
-                    or any(str(reference_name_key(name)) in alias for alias in aliases)
-                )
+                if _stored_key(name) in keys
             ]
         if any(key.startswith("graph_conn_p") for key in binds):
             wanted_pages = {v for k, v in binds.items() if k.startswith("graph_conn_p")}
@@ -259,19 +267,15 @@ class FakeOracle:
             ]
         if "r.target_key" in statement:
             keys = {value for key, value in binds.items() if key.startswith("graph_ref_key")}
-            aliases = [value for key, value in binds.items() if key.startswith("graph_ref_alias")]
             return [
                 {
                     "relation": relation,
                     "page_id": source,
-                    "target_key": reference_name_key(name),
+                    "target_name": name,
                     "target_section": section,
                 }
                 for source, name, section, relation in REFERENCES
-                if (
-                    reference_name_key(name) in keys
-                    or any(str(reference_name_key(name)) in alias for alias in aliases)
-                )
+                if _stored_key(name) in keys
                 and stored[source].unit.document_id != binds["graph_doc"]
             ]
         if "AS target_path" in statement:

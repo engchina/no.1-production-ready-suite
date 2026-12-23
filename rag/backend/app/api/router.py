@@ -89,15 +89,24 @@ api_router.include_router(
 )
 api_router.include_router(graph_config.router, prefix="/knowledge-bases", tags=["knowledge-bases"])
 api_router.include_router(wiki.router, prefix="/knowledge-bases", tags=["knowledge-bases"])
-api_router.include_router(wiki_graph.router, prefix="/knowledge-bases", tags=["knowledge-bases"])
+# Wiki の図・検索は、別の文書への参照を公開中の言語資源の文書名の別名で照合する（#7098）。
+# ``wiki.router``（構築の指定と状態）は読まず、構築の処理が開始時の公開版を自分で束ねる。
+api_router.include_router(
+    wiki_graph.router,
+    dependencies=[Depends(published_language_dependency)],
+    prefix="/knowledge-bases",
+    tags=["knowledge-bases"],
+)
 api_router.include_router(wiki_search.profile_router, prefix="/wiki-search", tags=["wiki-search"])
 api_router.include_router(
     wiki_search.explorer_router(wiki_search.profile_scope),
+    dependencies=[Depends(published_language_dependency)],
     prefix="/wiki-search/profiles/{scope_id}",
     tags=["wiki-search"],
 )
 api_router.include_router(
     wiki_search.explorer_router(wiki_search.kb_scope),
+    dependencies=[Depends(published_language_dependency)],
     prefix="/knowledge-bases/{scope_id}/wiki/explore",
     tags=["knowledge-bases"],
 )
@@ -156,10 +165,22 @@ api_router.include_router(
     prefix="/evaluation",
     tags=["evaluation"],
 )
-api_router.include_router(feedback.router, prefix="/feedback", tags=["feedback"])
+# 一覧の全文検索が、公開中の言語資源で検索語を分ける（#7098）。
+api_router.include_router(
+    feedback.router,
+    dependencies=[Depends(published_language_dependency)],
+    prefix="/feedback",
+    tags=["feedback"],
+)
 api_router.include_router(graph_limits.router, prefix="/settings", tags=["settings"])
 api_router.include_router(graph_credential.router, prefix="/settings", tags=["settings"])
 api_router.include_router(settings.router, prefix="/settings", tags=["settings"])
+api_router.include_router(
+    settings.language_router,
+    dependencies=[Depends(published_language_dependency)],
+    prefix="/settings",
+    tags=["settings"],
+)
 api_router.include_router(language_pack.router, prefix="/settings", tags=["settings"])
 api_router.include_router(services.router, prefix="/services", tags=["services"])
 # Agent から利用者として呼ぶ MCP（サービストークンで認証。#232）。

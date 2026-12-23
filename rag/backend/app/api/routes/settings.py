@@ -182,6 +182,9 @@ from app.security.permissions import ANSWER_PROMPT_EDIT_PERMISSIONS
 from app.security.service import get_security_service
 
 router = APIRouter()
+# 言語資源を読む設定だけの router。``router`` には DB の接続の設定もあり、DB が読めなくても
+# 開けるよう、公開版は束ねない（#7098）。
+language_router = APIRouter()
 logger = logging.getLogger(__name__)
 OCI_DIRECTORY_MODE = 0o700
 # RAG 固有の設定（`RAG_*`）の保存先。3製品共通の設定（`PLATFORM_*`）は共通 `.env`
@@ -673,14 +676,14 @@ async def update_answer_record_settings(
     return ApiResponse(data=AnswerRecordSettingsData(retention_days=payload.retention_days))
 
 
-@router.get("/answer-prompts", response_model=ApiResponse[AnswerPromptsData])
+@language_router.get("/answer-prompts", response_model=ApiResponse[AnswerPromptsData])
 async def get_answer_prompts() -> ApiResponse[AnswerPromptsData]:
     """編集できるプロンプトと、回答フローの各段の読み取り専用プロンプトを返す。"""
     saved = await OracleClient().list_answer_prompts()
     return ApiResponse(data=_answer_prompts_data(saved))
 
 
-@router.put("/answer-prompts/{key}", response_model=ApiResponse[AnswerPromptsData])
+@language_router.put("/answer-prompts/{key}", response_model=ApiResponse[AnswerPromptsData])
 async def put_answer_prompt(
     key: str, payload: AnswerPromptUpdate, request: Request
 ) -> ApiResponse[AnswerPromptsData]:
@@ -714,7 +717,7 @@ async def put_answer_prompt(
     return ApiResponse(data=_answer_prompts_data(await oracle.list_answer_prompts()))
 
 
-@router.delete("/answer-prompts/{key}", response_model=ApiResponse[AnswerPromptsData])
+@language_router.delete("/answer-prompts/{key}", response_model=ApiResponse[AnswerPromptsData])
 async def reset_answer_prompt(key: str, request: Request) -> ApiResponse[AnswerPromptsData]:
     """保存したプロンプトを消して既定値へ戻す。"""
     _require_answer_prompt_permission(request, key)
@@ -859,13 +862,13 @@ async def reset_extraction_fields_settings() -> ApiResponse[ExtractionFieldsSett
     return ApiResponse(data=_extraction_fields_data())
 
 
-@router.get("/section-rules", response_model=ApiResponse[SectionRulesSettingsData])
+@language_router.get("/section-rules", response_model=ApiResponse[SectionRulesSettingsData])
 async def get_section_rules_settings() -> ApiResponse[SectionRulesSettingsData]:
     """章節の抽出規則の全体の既定(方式・独自の規則)とプリセットの中身(#715)。"""
     return ApiResponse(data=section_rules_settings())
 
 
-@router.patch("/section-rules", response_model=ApiResponse[SectionRulesSettingsData])
+@language_router.patch("/section-rules", response_model=ApiResponse[SectionRulesSettingsData])
 async def update_section_rules_settings(
     payload: SectionRulesStore,
 ) -> ApiResponse[SectionRulesSettingsData]:
