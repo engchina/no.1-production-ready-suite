@@ -30,7 +30,7 @@ updated: 2026-12-18
 - `src/lib/editor-route.ts` の `useEditorRoute` が `?id=` を読む。なし = 一覧 / `new` = 新規 / `<id>` = その検索・回答プロファイルの編集。ほかの検索パラメータは残す。
 - 一覧は `DataTable`。行の操作以外の領域のクリックと、先頭セルの名前のボタン（`{name} を編集`）でエディタを開く。アーカイブ済みの行は開かない。「新規作成」は `PageHeader` の primary。
 - 開く・一覧へ戻るは履歴に積む（再読込・ブラウザの戻る / 進むで同じ対象が開く）。作成に成功したら作成した検索・回答プロファイルの `?id=` へ、エディタからアーカイブしたら一覧へ、どちらも `replace` で移る（戻るで空の新規フォームや消えた対象へ戻さない）。
-- エディタの上部は パンくず（`検索・回答プロファイル › 名前`、共有 `Breadcrumbs`）+ `一覧へ戻る`（secondary）+ `保存する` / `作成する`（primary）。375px では共有 `PageHeader` の規則で `一覧へ戻る` が「その他の操作」に入る。対象の操作（アーカイブ）は「基本情報と検索・回答設定」の見出しの `ObjectActionBar`、知識パネル（Approved FAQ / 用語・同義語 / 業務ガイド / ドメインキーワードのタブ。回答フローで使う順。#682 / #1237）はその下に積む。
+- エディタの上部は パンくず（`検索・回答プロファイル › 名前`、共有 `Breadcrumbs`）+ `一覧へ戻る`（secondary）+ `保存する` / `作成する`（primary）。375px では共有 `PageHeader` の規則で `一覧へ戻る` が「その他の操作」に入る。対象の操作（アーカイブ）は「基本情報と検索・回答設定」の見出しの `ObjectActionBar`、知識パネル（Approved FAQ / 用語・同義語 / 業務ガイドのタブ。回答フローで使う順。#682 / #1237）はその下に積む。
 - `?id=` の検索・回答プロファイルが無い（404）ときは「対象が見つかりません」と `一覧へ戻る` を出し、別の対象へ置き換えない。取得の失敗（404 以外）は再試行を出す。直接 URL で開いたアーカイブ済みの検索・回答プロファイルは警告を出し、保存を無効にする。
 - 共通の部品（`EditorBreadcrumbs` / `RowTitleButton` / `MissingEditorTarget` / `EditorTargetState` / `EditorDraftNotice`）と、一覧 + 詳細の保存 key の前置き（`RAG_LIST_DETAIL_STORAGE_PREFIX`）は `src/components/layout/EntityLayout.tsx`、下書きと離脱の確認は `src/components/layout/use-entity-editor-draft.ts` の `useEntityEditorDraft`（ナレッジベースと共有。#555）。
 - エディタの `PageHeader` は、編集のときに状態（`StatusBadge`）と件数・更新日時（`meta`）を出す。アーカイブ済みは警告を出し、保存を無効にしたうえで入力欄も読み取り専用・無効にする（入力しても保存できない欄を出さない。#555）。

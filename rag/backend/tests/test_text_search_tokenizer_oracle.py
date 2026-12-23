@@ -1,7 +1,7 @@
 """全文検索の分割(#588)の実 Oracle 26ai での評価。
 
 本番と同じ lexer / stoplist(``RAG_TEXT_WORLD_LEXER`` / ``RAG_TEXT_STOPLIST``)の CONTEXT 索引を
-一時表に作り、代表的な質問(送り仮名・活用・辞書に無い固有名詞・型番・英数字・ドメインキーワード)で
+一時表に作り、代表的な質問(送り仮名・活用・辞書に無い固有名詞・型番・英数字・用語)で
 ``_oracle_text_query`` の query が期待する文書を上位に出すことを確かめる。一時表は最後に消す。
 未到達なら ``oracle_db`` fixture が skip する。
 
@@ -16,12 +16,13 @@ import pytest
 from app.clients.oracle import (
     _oracle_text_query,
     _text_search_index_text,
+    bind_text_query_keywords,
     oracle_text_index_parameters_sql,
 )
 from app.config import Settings
 from tests import _oracle_test_db
 
-DOMAIN_KEYWORDS = ["伝票区分", "楽々精算", "出荷基準年月"]
+PRIORITY_TERMS = ["伝票区分", "楽々精算", "出荷基準年月"]
 DOCUMENTS = {
     "d01": (
         "見積もり書の有効期限は発行日から30日です。期限を過ぎた見積もりは再発行を依頼してください。"
@@ -78,7 +79,7 @@ DOCUMENTS = {
     "d42": "楽々精算の申請期限は、利用した月の翌月10日です。",
     "d43": "経費精算の申請期限は翌月15日です。スマートフォンからでも楽々に申請できます。",
 }
-# (質問, 期待する文書, 検索・回答プロファイルのドメインキーワードを使うか)
+# (質問, 期待する文書, 用語・同義語を優先する語として渡すか)
 CASES = [
     ("見積りの有効期限はいつまでですか", "d01", False),  # 送り仮名
     ("経費精算の締切日はいつですか", "d03", False),  # 送り仮名
@@ -86,14 +87,14 @@ CASES = [
     ("注文を取り消したい", "d23", False),  # 活用・送り仮名
     ("給与はいつ振り込まれますか", "d28", False),  # 活用・送り仮名
     ("楽々精算にログインできない", "d07", False),  # 固有名詞(辞書に無い語)
-    ("楽々精算のログイン障害", "d07", True),  # 固有名詞+ドメインキーワード
+    ("楽々精算のログイン障害", "d07", True),  # 固有名詞+用語
     ("ABC-1234のトナー交換手順を教えて", "d09", False),  # 型番
     ("VPN接続が切れる", "d11", False),  # 英数字
     ("パスワードリセットの方法", "d13", False),  # カタカナ複合語
     ("How do I reset my password?", "d14", False),  # 英語
     ("出荷基準年月を修正したい", "d15", False),  # 漢字複合語
-    ("出荷基準年月を修正したい", "d15", True),  # 漢字複合語+ドメインキーワード
-    ("伝票区分を変更する方法", "d17", True),  # ドメインキーワード
+    ("出荷基準年月を修正したい", "d15", True),  # 漢字複合語+用語
+    ("伝票区分を変更する方法", "d17", True),  # 用語
     ("申請書のひな形はどこにありますか", "d20", False),  # ひらがなを含む語
     ("問合せ窓口はどこですか", "d22", False),  # 送り仮名
     ("サーバの再起動手順", "d25", False),  # 表記ゆれ(長音)
@@ -143,16 +144,16 @@ def test_text_search_query_ranks_expected_documents_on_real_oracle() -> None:
                 + oracle_text_index_parameters_sql()
             )
             ranks: dict[tuple[str, bool], float | None] = {}
-            for question, expected, use_keywords in CASES:
-                settings = Settings(rag_domain_keywords=DOMAIN_KEYWORDS if use_keywords else [])
-                query = _oracle_text_query(question, settings=settings)
+            for question, expected, use_terms in CASES:
+                with bind_text_query_keywords({question: PRIORITY_TERMS if use_terms else []}):
+                    query = _oracle_text_query(question, settings=Settings())
                 assert query is not None, question
                 cursor.execute(
                     f"SELECT doc_id, SCORE(1) FROM {table} WHERE CONTAINS(body, :q, 1) > 0",
                     {"q": query},
                 )
                 hits = [(str(row[0]), float(row[1])) for row in cursor.fetchall()]
-                ranks[(question, use_keywords)] = _rank(hits, expected)
+                ranks[(question, use_terms)] = _rank(hits, expected)
         finally:
             cursor.execute(f"DROP TABLE {table} PURGE")
     finally:
@@ -213,7 +214,7 @@ def test_compatibility_characters_hit_when_index_text_is_normalized_on_real_orac
             )
             misses: list[str] = []
             for question, expected in COMPATIBILITY_CASES:
-                query = _oracle_text_query(question, settings=Settings(rag_domain_keywords=[]))
+                query = _oracle_text_query(question, settings=Settings())
                 assert query is not None, question
                 cursor.execute(
                     f"SELECT doc_id, SCORE(1) FROM {table} WHERE CONTAINS(body, :q, 1) > 0",
@@ -247,9 +248,9 @@ def test_overflow_preserves_explicit_conditions_in_executed_oracle_query(overflo
         else "x" * (DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS + 100)
     )
     question = prefix + " ID-789 v2.3 2026/10/27 50以上"
-    settings = Settings(rag_domain_keywords=keywords)
-    tokenization = tokenize_text_search_query_with_trace(question, domain_keywords=keywords)
-    query = _oracle_text_query(question, settings=settings)
+    tokenization = tokenize_text_search_query_with_trace(question, priority_terms=keywords)
+    with bind_text_query_keywords({question: keywords}):
+        query = _oracle_text_query(question, settings=Settings())
     assert query == tokenization.oracle_text_query
     assert query is not None
     assert len(query) <= DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS

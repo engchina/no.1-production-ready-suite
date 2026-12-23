@@ -708,7 +708,7 @@ def _params(cases: tuple[Case, ...]) -> list[Any]:
 
 
 def _settings() -> Settings:
-    return Settings(rag_domain_keywords=[])
+    return Settings()
 
 
 def test_case_ids_are_unique() -> None:
@@ -813,7 +813,6 @@ async def test_keyword_search_entry_hits_saved_chunks_on_real_oracle(
     """
     settings = get_settings()
     monkeypatch.setattr(settings, "rag_hybrid_search_backend", backend)
-    monkeypatch.setattr(settings, "rag_domain_keywords", [])
     oracle = OracleClient(settings)
     chunks = [
         Chunk(

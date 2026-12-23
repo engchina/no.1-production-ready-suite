@@ -3,8 +3,7 @@
 rag_poc の ``answer_question_result``(親子文脈 / 生成)を
 そのまま使い、``AnswerDependencies`` の I/O だけを差し替える。
 
-- 検索: backend の Oracle hybrid 検索(
-検索・回答プロファイルの KB フィルタとドメインキーワード付き)。
+- 検索: backend の Oracle hybrid 検索(検索・回答プロファイルの KB フィルタ付き)。
 
   複数の検索文は原質問主軸の重み付き RRF で融合し、同じ親の兄弟 chunk と
   親本文(``parent_text``)で親子を復元する。
@@ -641,7 +640,6 @@ def build_engine_settings(
     premises = _confirmed_premise_records(settings, scope)
     return replace(
         engine_settings,
-        domain_keywords_override=tuple(settings.rag_domain_keywords),
         confirmed_premises=tuple((item["question"], item["answer"]) for item in premises),
         confirmed_premise_sources=tuple(
             (item["question"], item["answer"], item["source"]) for item in premises
