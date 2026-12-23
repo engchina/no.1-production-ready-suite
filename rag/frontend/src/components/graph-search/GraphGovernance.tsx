@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deletedUserLabel } from "@production-ready/system-settings";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, request } from "@/lib/api";
 import { paginationLabels } from "@/lib/pagination-labels";
@@ -13,6 +13,7 @@ import { t } from "@/lib/i18n";
 import { directionLabel } from "./direction";
 import { GraphDeferredProof } from "./GraphDeferredProof";
 import { GraphEdgeForm, type EditType, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
+import { GraphWriteResult } from "./GraphWriteResult";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { AliasFields, aliasSummary, validAliasProofs, type Aliases } from "./AliasFields";
 import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
@@ -164,6 +165,9 @@ function Editor({ data, name, url, reload, onPublish }: {
       if (!result.draft) onPublish();
     },
   });
+  const written = useRef<HTMLDivElement>(null);
+  // 全画面の確認から長い編集の欄へ戻ると、ボタンの直下の結果も画面の外になる。保存の成功 1 回につき 1 回だけ見える位置へ動かす。
+  useEffect(() => { if (write.isSuccess) written.current?.scrollIntoView({ block: "nearest" }); }, [write.isSuccess]);
   if (offset !== null && page.isError) return <ApiErrorState error={page.error} fallback={t("graph.editStale")} onRetry={page.error instanceof ApiError && page.error.status === 409 ? reload : () => void page.refetch()} />;
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   if (adding && access.edit) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
@@ -209,7 +213,6 @@ function Editor({ data, name, url, reload, onPublish }: {
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
     {access.edit && node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
-    {write.isSuccess && !dirty && !changedReview && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
     {confirm || !access.edit ? <dl className="space-y-2 rounded-lg border border-border p-3">
       {reviewSummary && <div><dt className="text-xs text-fg-muted">{t("graph.review.title")}</dt>
@@ -256,6 +259,8 @@ function Editor({ data, name, url, reload, onPublish }: {
       {access.edit && <Button disabled={(!dirty && !changedReview) || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>}
       {access.publish && source.draft && <Button disabled={dirty || changedReview || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
+    {/* 結果は押したボタンの直下に出す。先頭に出すと、長い編集の面では画面の外になる（messaging.md §10.1。#7068）。 */}
+    {write.isSuccess && !dirty && !changedReview && <div ref={written}><GraphWriteResult draft={!!source.draft} /></div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {total > 50 && <OffsetPagination total={total} offset={offset ?? 0} count={Math.min(50, total - (offset ?? 0))}
       limit={50} ariaLabel={t("graph.editHistory")} labels={paginationLabels()}

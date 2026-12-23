@@ -355,7 +355,7 @@ test("表示の続きを取得し、範囲が変わると前の原文を消す",
   await expect(controls).toHaveCount(0);
 });
 
-test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "@responsive" }, async ({ page }) => {
+for (const full of [false, true]) test(`KB の訂正は下書きと公開を分け、古い図を消す${full ? "（全画面）" : ""}`, { tag: "@responsive" }, async ({ page }) => {
   await setupGraphSearch(page);
   const writes: Record<string, unknown>[] = [];
   const base = { item_id: "n0", kind: "node", build_id: "build-a", revision: 0, publication: "manual",
@@ -376,6 +376,10 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   const root = page.getByTestId("kb-published-graph");
   await root.locator("summary").click();
   await root.getByRole("button", { name: "全体を表示" }).click();
+  if (full) {
+    await root.getByTestId("graph-fullscreen").click();
+    await expect(root.locator("[data-graph-screen]")).toBeVisible();
+  }
   await page.getByRole("tab", { name: "一覧", exact: true }).click();
   await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
@@ -392,18 +396,31 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await dialog.getByRole("button", { name: "下書きに保存" }).click();
   await expectNoPageOverflow(page);
   expect(writes).toHaveLength(0);
-  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
-  await dialog.getByRole("button", { name: "下書きに保存" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "下書きに保存" }).click();
+  // 全画面では共通ダイアログの代わりに面の中で確認し、終わると長い編集の欄に戻る。
+  await (full ? dialog : page.getByRole("alertdialog")).getByRole("button", { name: "キャンセル" }).click();
+  const submit = async (name: string) => {
+    await dialog.getByRole("button", { name }).click();
+    await (full ? dialog.getByRole("button", { name: "実行", exact: true }) : page.getByRole("alertdialog").getByRole("button", { name })).click();
+  };
+  await submit("下書きに保存");
   await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
+  // 結果は押したボタンの直下に出し、スクロールしなくても見える（#7068）。
+  await expect(dialog.getByText("下書きを保存しました。")).toBeInViewport();
   expect(writes).toMatchObject([{ item_id: "n0", build_id: "build-a", expected_revision: 0, expected_publication: "manual",
     edit: { name: "新しい企画部", aliases: ["企画", "担当部門"], alias_proofs: [
       { value: "企画", source_id: "s_" + "f".repeat(64), start: 1, scope: "document" },
       { value: "担当部門", source_id: "s_" + "f".repeat(64), start: 4, scope: "kb" },
     ] } }]);
-  await dialog.getByRole("button", { name: "下書きを公開" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
-  await expect(dialog.getByText(/公開しました。閉じて/)).toBeVisible();
+  // 保存の後に値を変えて戻しても、操作中の欄から結果の位置へ動かさない。
+  await dialog.locator("#edit-name").fill("別の名前");
+  await expect(dialog.getByText("下書きを保存しました。")).toHaveCount(0);
+  await dialog.locator("#edit-name").fill("新しい企画部");
+  await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
+  await expect(dialog.locator("#edit-name")).toBeInViewport();
+  await submit("下書きを公開");
+  // 公開の後は次の操作の案内なので、緑ではない枠で残す（#7068）。
+  await expect(dialog.getByRole("status").filter({ hasText: /公開しました。閉じて/ })).toHaveAttribute("data-surface-tint", "info");
+  await expect(dialog.getByText(/公開しました。閉じて/)).toBeInViewport();
   await expect(dialog.getByText(/更新者 合成管理者 A/)).toBeVisible();
   await expect(dialog.getByText(/更新者 （削除済みのユーザー）/)).toBeVisible();
   expect(writes[1]).toEqual({ build_id: "build-a", item_id: "n0", expected_revision: 1 });
@@ -636,7 +653,8 @@ async function setupEdge(page: Page, mode: "references" | "manual" | "automatic"
   const writes: Record<string, unknown>[] = [];
   const proof = "s_" + "a".repeat(64);
   const target = "n_" + "b".repeat(64);
-  const text = "企画部は月次報告の内容を確認してから承認します。";
+  // 保存の画面では、確認も結果も面の高さを超える長い原文にする。
+  const text = "企画部は月次報告の内容を確認してから承認します。".repeat(mode === "manual" || mode === "automatic" ? 80 : 1);
   const publication = mode === "automatic" ? "automatic" : "manual";
   await page.route("**/graph/governance**", (route) => {
     const post = route.request().method() === "POST";
@@ -760,7 +778,7 @@ for (const mode of ["manual", "automatic"] as const) {
     expect(writes).toEqual([]);
     await review.click();
     await dialog.getByRole("button", { name: mode === "manual" ? "下書きに保存" : "保存して公開" }).click();
-    await expect(dialog.getByText(mode === "manual" ? /下書きを保存しました/ : /公開しました/)).toBeVisible();
+    await expect(dialog.getByText(mode === "manual" ? /下書きを保存しました/ : /公開しました/)).toBeInViewport();
     expect(writes).toEqual([{ build_id: "build-a", source: "n0", target, source_id: proof,
       expected_publication: publication, confirmed: true, ...(mode === "manual" ? { type_id: "approve" } : { label: "承認" }) }]);
     await expectNoPageOverflow(page);

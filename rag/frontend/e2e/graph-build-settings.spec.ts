@@ -1,13 +1,15 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
 
+const blocked = "保存済みの設定では Graph を実行できません。";
+
 async function graphModel(page: Page, region = "ap-osaka-1") {
   await mockLocalAuth(page);
   const policy = {
     generation_model: "generation-a", generation_region: region, reasoning_effort: "low", max_concurrent: 2, max_documents: 1000, timeout_seconds: 3600,
   };
   const writes: { revision: number; policy: typeof policy }[] = [];
-  const state = { conflict: false, revision: 3 };
+  const state = { conflict: false, revision: 3, embedding: "embedding-a", reasons: [] as string[] };
   await page.route("**/api/settings/graph-policy", async (route) => {
     const req = route.request();
     if (req.method() === "PATCH") {
@@ -16,17 +18,19 @@ async function graphModel(page: Page, region = "ap-osaka-1") {
       Object.assign(policy, req.postDataJSON().policy);
       state.revision += 1;
     }
-    const reasons = policy.generation_model ? [] : ["MISSING_MODEL"];
+    const reasons = [...state.reasons, ...(policy.generation_model && state.embedding ? [] : ["MISSING_MODEL"])];
     return route.fulfill({ json: { data: {
       policy, revision: state.revision, generation_regions: ["ap-osaka-1", "us-chicago-1"],
-      embedding_region: "ap-osaka-1", embedding_model: "embedding-a", database_ready: true,
+      embedding_region: "ap-osaka-1", embedding_model: state.embedding, database_ready: true,
       credential_configured: true, reasons, can_start: !reasons.length,
     }, error_messages: [], warning_messages: [] } });
   });
   await page.goto("/settings/graph-build");
   const card = page.getByTestId("graph-policy");
   await expect(page.getByRole("heading", { name: "Graph の構築", exact: true, level: 1 })).toBeVisible();
-  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
+  // 実行できるときは案内の枠を出さない（messaging.md §10.2。#7068）。
+  await expect(card.getByLabel("抽出モデル ID")).toBeVisible();
+  await expect(card.getByRole("status")).toHaveCount(0);
   return { writes, state, card, save: card.getByRole("button", { name: "Graph の設定を保存" }) };
 }
 
@@ -42,15 +46,18 @@ test("Graph の共通設定は実行の上限を検証し、抽出モデル ID �
   await concurrent.fill("3");
   await card.getByLabel("抽出モデル ID").fill("");
   await save.click();
-  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByText("Graph の設定を保存しました。").first()).toBeVisible();
   expect(writes[0]).toEqual({ revision: 3, policy: {
     generation_model: "", generation_region: "ap-osaka-1", reasoning_effort: "low", max_concurrent: 3, max_documents: 1000, timeout_seconds: 3600,
   } });
-  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toHaveCount(0);
+  await expect(card.getByText(blocked)).toBeVisible();
+  await expect(card.getByText("抽出モデル ID を入力して保存してください。")).toBeVisible();
+  // この画面で直せる原因なので、ほかの画面への導線は出さない。
+  await expect(card.getByRole("link")).toHaveCount(0);
   expect(writes[0].policy).not.toHaveProperty("embedding_model");
   await card.getByLabel("抽出モデル ID").fill("generation-b");
   await save.click();
-  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
+  await expect(card.getByText(blocked)).toHaveCount(0);
   expect(writes[1]).toMatchObject({ revision: 4, policy: { generation_model: "generation-b" } });
   await expectNoPageOverflow(page);
 });
@@ -67,7 +74,7 @@ test("Graph の構築の推論の量を、登録モデルと同じ選択肢か�
   await expect(page.getByRole("option")).toHaveText(["none（送らない）", "low", "medium", "high"]);
   await page.getByRole("option", { name: "none（送らない）" }).click();
   await save.click();
-  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByText("Graph の設定を保存しました。").first()).toBeVisible();
   expect(writes[0]).toMatchObject({ revision: 3, policy: { reasoning_effort: "none", generation_model: "generation-a" } });
   await page.reload();
   await expect(effort).toHaveText("none（送らない）");
@@ -84,7 +91,7 @@ test("Graph の抽出先は埋め込みと同じリージョンから選び、�
   await expect(region).toHaveAttribute("aria-invalid", "true");
   await card.getByLabel(/同時実行数/).fill("3");
   await save.click();
-  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByText("Graph の設定を保存しました。").first()).toBeVisible();
   expect(writes[0].policy).toMatchObject({ generation_region: "ap-tokyo-1", max_concurrent: 3 });
   await region.click();
   await expect(page.getByRole("option")).toHaveText(["ap-osaka-1", "us-chicago-1"]);
@@ -124,4 +131,26 @@ test("Graph の構築は実体・別名索引の直後に出て、専用の権�
   await mockAuthUser(page, { permissions: ["menu.settings_model"] });
   await page.goto("/settings/graph-build");
   await expect(page).not.toHaveURL(/graph-build$/);
+});
+
+test("Graph を実行できないときは原因を出し、開ける画面への導線だけを出す（#7068）", { tag: "@responsive" }, async ({ page }) => {
+  const { state, card } = await graphModel(page);
+  Object.assign(state, { reasons: ["MISSING_CREDENTIAL"], embedding: "" });
+  await page.reload();
+  await expect(card.getByText(blocked)).toBeVisible();
+  await expect(card.getByRole("link", { name: "Graph Credential を開く" })).toHaveAttribute("href", "/settings/graph-credential");
+  await expect(card.getByRole("link", { name: "モデル設定を開く" })).toHaveAttribute("href", "/settings/model");
+  await expect(card.getByText(/システム管理者に連絡/)).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  // 移動先の権限が無ければ導線を出さず、依頼を案内する。
+  await mockAuthUser(page, { permissions: ["menu.settings_graph_build"] });
+  await page.goto("/settings/graph-build");
+  await expect(card.getByText(blocked)).toBeVisible();
+  await expect(card.getByText(/システム管理者に連絡して、/)).toHaveCount(2);
+  await expect(card.getByRole("link")).toHaveCount(0);
+  // 直す画面の無い原因は、文だけを出す。
+  Object.assign(state, { reasons: ["DATABASE_UNAVAILABLE"], embedding: "embedding-a" });
+  await page.reload();
+  await expect(card.getByText("データベースで Graph の機能または認証情報を利用できません。")).toBeVisible();
+  await expect(card.getByRole("link")).toHaveCount(0);
 });

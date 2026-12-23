@@ -8,6 +8,7 @@ import { t } from "@/lib/i18n";
 import { connector, directionLabel, isDirected } from "./direction";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { GraphReferencePicker, type Candidate } from "./GraphReferencePicker";
+import { GraphWriteResult } from "./GraphWriteResult";
 import type { IdentityOptions } from "./IdentityFields";
 
 export type EditType = { id: string; name: string; directed?: boolean };
@@ -77,7 +78,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
   });
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   if (write.isSuccess) return <>
-    <Banner severity="success" title={t(manual ? "graph.draftSaved" : "graph.editSaved")} />
+    <GraphWriteResult draft={manual} />
     <p className="whitespace-pre-wrap">{edgeSummary(write.data)}</p>
     <Button variant="secondary" onClick={close}>{t("graph.edge.back")}</Button>
   </>;

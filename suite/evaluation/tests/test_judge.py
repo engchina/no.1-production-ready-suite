@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -165,7 +166,7 @@ def test_call_failures_and_cannot_judge_are_unevaluable() -> None:
 
 
 def test_aspects_needing_a_standard_answer_and_empty_answers_are_not_applicable() -> None:
-    no_standard = JudgeInput(**{**ITEM.__dict__, "standard_answer": None})
+    no_standard = replace(ITEM, standard_answer=None)
     only_support = {"aspects": [GOOD["aspects"][2]]}
     judge = ScriptedJudge({"合成の回答": only_support})
     result = judge_item(no_standard, RUBRIC, judge, JudgeSettings())
