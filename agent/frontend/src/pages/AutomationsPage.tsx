@@ -2,7 +2,7 @@ import { ApiError } from "@/lib/api";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { History, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { CalendarClock, History, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from "lucide-react";
 import {
   FieldSkeleton,
   Banner,
@@ -10,6 +10,8 @@ import {
   ButtonLink,
   Card,
   CardContent,
+  CardHeader,
+  CardTitle,
   DataTable,
   EmptyState,
   FormActionBar,
@@ -662,114 +664,114 @@ function AutomationEditor({
         <div className="min-w-0 space-y-6">
           <fieldset disabled={readOnly} className="min-w-0">
             <div data-fieldset-body className="space-y-6">
-              <Section
-                title={t("automation.basic")}
-                actions={
-                  automation && objectActions.length ? (
+              <Card className="min-w-0">
+                <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+                  <CardTitle className="flex items-center gap-2">
+                    <CalendarClock size={20} aria-hidden />
+                    {t("automation.basic")}
+                  </CardTitle>
+                  {automation && objectActions.length ? (
                     <ObjectActionBar
                       actions={objectActions}
                       ariaLabel={t("common.entityActions", { name: automation.name })}
                       moreLabel={t("common.moreActions")}
                       testId="automation-actions"
                     />
-                  ) : undefined
-                }
-              >
-                <Card>
-                  <CardContent className="space-y-4 pt-5">
-                    {automation && lastView ? (
-                      // 前回の Run の今の状態と、その Run の詳細への導線（#1812）。
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
-                        <StatusBadge variant={lastView.variant} label={lastView.label} />
-                        <span className="text-xs tabular-nums text-fg-muted">{lastResultMessage(automation, lastView)}</span>
-                        {lastView.runId && capabilities.viewRuns ? (
-                          <ButtonLink
-                            to={`${APP_ROUTES.runs}?id=${encodeURIComponent(lastView.runId)}`}
-                            linkComponent={Link}
-                            variant="secondary"
-                            size="sm"
-                            icon={History}
-                            testId="automation-last-run-link"
-                          >
-                            {t("automation.openLastRun")}
-                          </ButtonLink>
-                        ) : null}
+                  ) : null}
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {automation && lastView ? (
+                    // 前回の Run の今の状態と、その Run の詳細への導線（#1812）。
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
+                      <StatusBadge variant={lastView.variant} label={lastView.label} />
+                      <span className="text-xs tabular-nums text-fg-muted">{lastResultMessage(automation, lastView)}</span>
+                      {lastView.runId && capabilities.viewRuns ? (
+                        <ButtonLink
+                          to={`${APP_ROUTES.runs}?id=${encodeURIComponent(lastView.runId)}`}
+                          linkComponent={Link}
+                          variant="secondary"
+                          size="sm"
+                          icon={History}
+                          testId="automation-last-run-link"
+                        >
+                          {t("automation.openLastRun")}
+                        </ButtonLink>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {/* 欄の並びは FormGrid（最大 60rem・2 列）、欄は値の種類の幅（#1891）。 */}
+                  <FormGrid>
+                    <TextField
+                      id="automation-name"
+                      label={t("automation.name")}
+                      width="md"
+                      required
+                      maxLength={100}
+                      value={draft.name}
+                      error={nameError}
+                      onValueChange={(value) => setField("name", value)}
+                    />
+                    {/* 業務 Agent の読み込み中は、無効の空の欄ではなく欄の形で場所を確保する（#4649）。 */}
+                    {agentsLoading ? (
+                      <FieldSkeleton
+                        width="lg"
+                        fieldLabel={t("automation.agent")}
+                        label={t("loading.agents")}
+                        testId="automation-agent-loading"
+                      />
+                    ) : (
+                      <SearchableSelectField
+                        labels={searchableSelectLabels()}
+                        id="automation-agent"
+                        label={t("automation.agent")}
+                        width="lg"
+                        required
+                        placeholder={t("automation.agentPlaceholder")}
+                        value={draft.agentId}
+                        options={agentOptions}
+                        error={agentError}
+                        helper={agentHelper}
+                        onValueChange={(value) => setField("agentId", value)}
+                      />
+                    )}
+                    {agentCandidatesFailed ? (
+                      // 候補を読み取れないまま「使える業務 Agent がありません」と見せず、欄の直下に出す（#4817）。
+                      <div className="col-span-full min-w-0">
+                        <DataLoadFailure
+                          error={agentsError}
+                          fallback={t("automation.agentLoadError")}
+                          onRetry={onRetryAgents}
+                          layout="field"
+                          testId="automation-agent-load-failed"
+                        />
                       </div>
                     ) : null}
-                    {/* 欄の並びは FormGrid（最大 60rem・2 列）、欄は値の種類の幅（#1891）。 */}
-                    <FormGrid>
-                      <TextField
-                        id="automation-name"
-                        label={t("automation.name")}
-                        width="md"
-                        required
-                        maxLength={100}
-                        value={draft.name}
-                        error={nameError}
-                        onValueChange={(value) => setField("name", value)}
-                      />
-                      {/* 業務 Agent の読み込み中は、無効の空の欄ではなく欄の形で場所を確保する（#4649）。 */}
-                      {agentsLoading ? (
-                        <FieldSkeleton
-                          width="lg"
-                          fieldLabel={t("automation.agent")}
-                          label={t("loading.agents")}
-                          testId="automation-agent-loading"
-                        />
-                      ) : (
-                        <SearchableSelectField
-                          labels={searchableSelectLabels()}
-                          id="automation-agent"
-                          label={t("automation.agent")}
-                          width="lg"
-                          required
-                          placeholder={t("automation.agentPlaceholder")}
-                          value={draft.agentId}
-                          options={agentOptions}
-                          error={agentError}
-                          helper={agentHelper}
-                          onValueChange={(value) => setField("agentId", value)}
-                        />
-                      )}
-                      {agentCandidatesFailed ? (
-                        // 候補を読み取れないまま「使える業務 Agent がありません」と見せず、欄の直下に出す（#4817）。
-                        <div className="col-span-full min-w-0">
-                          <DataLoadFailure
-                            error={agentsError}
-                            fallback={t("automation.agentLoadError")}
-                            onRetry={onRetryAgents}
-                            layout="field"
-                            testId="automation-agent-load-failed"
-                          />
-                        </div>
-                      ) : null}
-                    </FormGrid>
-                    <ApprovalToolsNotice data={approvalTools.data} canOpenToolPolicy={canOpenToolPolicy} />
-                    {/* 業務 Agent への指示の文なので、普通の欄とは別の区画で全幅を使う（#4847・#5851）。 */}
-                    <FormGrid columns={1} width="full">
-                      <TextareaField
-                        id="automation-goal"
-                        label={t("automation.goal")}
-                        width="full"
-                        required
-                        rows={4}
-                        maxLength={4000}
-                        value={draft.goal}
-                        error={goalError}
-                        onValueChange={(value) => setField("goal", value)}
-                      />
-                    </FormGrid>
-                    <label className="inline-flex items-center gap-2 text-sm text-fg">
-                      <Switch
-                        checked={draft.enabled}
-                        aria-label={t("automation.enabledLabel")}
-                        onCheckedChange={(checked) => setField("enabled", checked)}
-                      />
-                      {t("automation.enabledLabel")}
-                    </label>
-                  </CardContent>
-                </Card>
-              </Section>
+                  </FormGrid>
+                  <ApprovalToolsNotice data={approvalTools.data} canOpenToolPolicy={canOpenToolPolicy} />
+                  {/* 業務 Agent への指示の文なので、普通の欄とは別の区画で全幅を使う（#4847・#5851）。 */}
+                  <FormGrid columns={1} width="full">
+                    <TextareaField
+                      id="automation-goal"
+                      label={t("automation.goal")}
+                      width="full"
+                      required
+                      rows={4}
+                      maxLength={4000}
+                      value={draft.goal}
+                      error={goalError}
+                      onValueChange={(value) => setField("goal", value)}
+                    />
+                  </FormGrid>
+                  <label className="inline-flex items-center gap-2 text-sm text-fg">
+                    <Switch
+                      checked={draft.enabled}
+                      aria-label={t("automation.enabledLabel")}
+                      onCheckedChange={(checked) => setField("enabled", checked)}
+                    />
+                    {t("automation.enabledLabel")}
+                  </label>
+                </CardContent>
+              </Card>
 
               {/* 自動実行はスケジュールで起動する（#1799）。中身に合わせて見出しも「スケジュール」にする。 */}
               <Section title={t("automation.schedule")}>

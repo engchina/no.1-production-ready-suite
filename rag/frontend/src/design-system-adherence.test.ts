@@ -25,6 +25,7 @@ const FIELD_WIDTH = "入力欄・選択欄の幅を w-* / max-w-* で書かな�
 const NATIVE_HEIGHT = "ネイティブの <input> / <select> の高さを";
 const BACK_IN_ACTIONS = "「一覧へ戻る」を PageHeader の actions";
 const CONFIRM_IN_HEADER = "詳細・作成・編集の画面の確定（作成・保存）と「変更を破棄」を PageHeader の actions に入れない";
+const OBJECT_ACTIONS_IN_SECTION = "対象への操作（ObjectActionBar）を Section の actions に入れない";
 const HANDWRITTEN_TABLE = "<table> を手書きしない";
 const JSX_ACTIONS = "PageHeader の actions に JSX";
 const RAW_COLOR_FUNCTION = "rgba() / rgb() / hsl() などの生の色を書かない";
@@ -353,6 +354,18 @@ const d = <PageHeader title="一覧" actions={[{ id: "create", kind: "primary", 
 const e = <FormActionBar ariaLabel="確定" primaryActions={[{ id: "save", label: "保存" }]} secondaryActions={[{ id: "discard", label: "変更を破棄" }]} />;
 `);
     expect(linesWith(messages, CONFIRM_IN_HEADER)).toEqual([2, 3, 4]);
+  });
+});
+
+describe("adherence: 詳細画面の最初のブロックは Card（#4538）", () => {
+  it("Section の actions の ObjectActionBar（条件の中も）を検出し、CardHeader の中・Section のほかの操作は許す", async () => {
+    const messages = await lint(`
+const a = <Section title="概要" actions={<ObjectActionBar actions={actions} />}><p>x</p></Section>;
+const b = <Section title="概要" actions={item ? <ObjectActionBar actions={actions} /> : undefined}><p>x</p></Section>;
+const c = <Card><CardHeader><CardTitle>概要</CardTitle><ObjectActionBar actions={actions} /></CardHeader></Card>;
+const d = <Section title="履歴" actions={<Button icon={RefreshCw}>再読込</Button>}><ObjectActionBar actions={actions} /></Section>;
+`);
+    expect(linesWith(messages, OBJECT_ACTIONS_IN_SECTION)).toEqual([2, 3]);
   });
 });
 

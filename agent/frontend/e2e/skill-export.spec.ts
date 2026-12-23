@@ -60,13 +60,13 @@ test("書き出しに失敗したら理由を出す", async ({ page, mockApi }) 
 
 // #4537: 概要の見出しはタイトルと対象の操作だけ。説明は状態のバッジの下の本文に全文で、横にあふれずに出す。
 async function expectDescriptionInOverviewBody(page: Page, description: string) {
-  const overview = page.locator("section").filter({ has: page.getByTestId("skill-object-actions") });
+  const overview = page.locator("[data-card]").filter({ has: page.getByTestId("skill-object-actions") });
   const header = overview.locator(":scope > div").first();
   await expect(header.getByRole("heading", { name: "概要", level: 2 })).toBeVisible();
   await expect(header.getByText(description, { exact: true })).toHaveCount(0);
   const body = overview.getByTestId("skill-overview-description");
   await expect(body).toHaveText(description);
-  const badges = overview.locator(":scope > div").nth(1);
+  const badges = overview.locator(":scope > div").nth(1).locator(":scope > div").first();
   await expect(badges.getByText("有効", { exact: true })).toBeVisible();
   const [badgeBox, bodyBox] = await Promise.all([badges.boundingBox(), body.boundingBox()]);
   expect(bodyBox!.y).toBeGreaterThanOrEqual(badgeBox!.y + badgeBox!.height);

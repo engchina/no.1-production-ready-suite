@@ -206,7 +206,7 @@ export function KnowledgeBaseEditor({
         <Card>
           <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
-              <Library size={20} className="text-accent-fg" aria-hidden />
+              <Library size={20} aria-hidden />
               {t("knowledgeBases.form.title")}
             </CardTitle>
             {initial ? (
