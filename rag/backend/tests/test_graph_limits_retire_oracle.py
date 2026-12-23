@@ -110,20 +110,20 @@ def test_concurrency_is_counted_from_builds(oracle_schema_locked: None) -> None:
                 VALUES (:kb, 1, :digest, JSON('{}'), 'actor')""",
                 {"kb": kb_id, "digest": "a" * 64},
             )
-            assert graph_limits.available(connection, config, 1, 1)
+            assert graph_limits.blocked(connection, config, 1, 1) is None
             cursor.execute(
                 """INSERT INTO rag_kb_graph_builds (knowledge_base_id, build_id, actor_uuid,
                 request_key, config_revision, expected_generation, manifest_digest, state)
                 VALUES (:kb, :build, 'actor', 'key', 1, 0, :digest, 'QUEUED')""",
                 {"kb": kb_id, "build": build_id, "digest": "a" * 64},
             )
-            assert not graph_limits.available(connection, config, 1, 1)
-            assert graph_limits.available(connection, config, 1, 1, build_id=build_id)
+            assert graph_limits.blocked(connection, config, 1, 1) == "CONCURRENCY_LIMIT"
+            assert graph_limits.blocked(connection, config, 1, 1, build_id=build_id) is None
             cursor.execute(
                 """UPDATE rag_kb_graph_builds SET state = 'FAILED', finished_at = SYSTIMESTAMP
                 WHERE build_id = :build""",
                 {"build": build_id},
             )
-            assert graph_limits.available(connection, config, 1, 1)
+            assert graph_limits.blocked(connection, config, 1, 1) is None
         finally:
             connection.rollback()

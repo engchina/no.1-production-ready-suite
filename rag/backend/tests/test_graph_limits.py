@@ -171,10 +171,10 @@ def test_document_and_concurrency_caps(
     fetch = Mock(return_value={"active": config.max_concurrent - 1})
     monkeypatch.setattr(limits, "_fetch_one", fetch)
     # 文字数は表示だけに使い、上限にしない（#7043）。
-    assert limits.available(Mock(), config, config.max_documents, 10**12, build_id="own")
+    assert limits.blocked(Mock(), config, config.max_documents, 10**12, build_id="own") is None
     assert fetch.call_args.args[2] == {"build_id": "own"}
-    assert not limits.available(Mock(), config, config.max_documents + 1, 1)
-    assert not limits.available(Mock(), config, 0, 1)
-    assert not limits.available(Mock(), config, 1, 0)
+    assert limits.blocked(Mock(), config, config.max_documents + 1, 1) == "DOCUMENT_LIMIT"
+    assert limits.blocked(Mock(), config, 0, 1) == "EMPTY"
+    assert limits.blocked(Mock(), config, 1, 0) == "EMPTY"
     fetch.return_value = {"active": config.max_concurrent}
-    assert not limits.available(Mock(), config, 1, 1)
+    assert limits.blocked(Mock(), config, 1, 1) == "CONCURRENCY_LIMIT"

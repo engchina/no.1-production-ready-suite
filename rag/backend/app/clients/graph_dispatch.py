@@ -127,9 +127,11 @@ def preview(jobs: GraphJobs) -> GraphEstimate:
         documents, characters = graph_limits.inputs(jobs)
         estimate.input_characters = characters
         _, config = graph_limits.policy(jobs.conn, get_settings())
-        if not graph_limits.available(jobs.conn, config, documents, characters):
+        estimate.max_documents = config.max_documents
+        reason = graph_limits.blocked(jobs.conn, config, documents, characters)
+        if reason:
             estimate.can_start = False
-            estimate.blocking_reason = "RESOURCE_LIMIT"
+            estimate.blocking_reason = reason
     return estimate
 
 
@@ -148,9 +150,7 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
     if not current or current.digest != policy.digest:
         raise BuildConflict
     _, config = graph_limits.policy(jobs.conn, get_settings())
-    if not graph_limits.available(
-        jobs.conn, config, documents, characters, build_id=build.build_id
-    ):
+    if graph_limits.blocked(jobs.conn, config, documents, characters, build_id=build.build_id):
         raise BuildConflict
     _execute(
         jobs.conn,
