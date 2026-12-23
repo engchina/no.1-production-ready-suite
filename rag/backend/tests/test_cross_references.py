@@ -1649,7 +1649,8 @@ _OTHER_KB = "kb-other"
 
 def _sales_case() -> dict[str, Any]:
     payload = json.loads((MULTI_HOP_DIR / "multi-hop.json").read_text(encoding="utf-8"))
-    return next(case for case in payload["cases"] if case["id"] == _SALES_CASE)
+    case: dict[str, Any] = next(row for row in payload["cases"] if row["id"] == _SALES_CASE)
+    return case
 
 
 def _change_window_corpus(resolved_at: str) -> tuple[RetrievedChunk, list[RetrievedChunk]]:

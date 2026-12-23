@@ -158,12 +158,12 @@ async def test_failed_delete_rolls_back_document_and_cleanup_record(
 
     async def fail_after_write(
         operation: Callable[[OracleConnectionProtocol], object], *, retry_deadlocks: bool = False
-    ) -> object:
+    ) -> None:
         def failing(connection: OracleConnectionProtocol) -> None:
             operation(connection)
             raise RuntimeError("合成の transaction 失敗")
 
-        return await run_transaction(failing, retry_deadlocks=retry_deadlocks)
+        await run_transaction(failing, retry_deadlocks=retry_deadlocks)
 
     monkeypatch.setattr(client, "_run_transaction", fail_after_write)
     with pytest.raises(RuntimeError, match="合成の transaction 失敗"):

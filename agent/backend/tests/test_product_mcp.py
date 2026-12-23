@@ -348,7 +348,8 @@ def test_concurrent_calls_of_different_users_do_not_cross(monkeypatch: MonkeyPat
     def search(_argument: Any) -> dict[str, Any]:
         # 2 つの呼び出しが同時に呼び先の中にいる状態を作る（片方だけなら timeout で失敗する）。
         barrier.wait()
-        return deepcopy(DEFAULT_OUTPUTS["rag_search"])
+        output: dict[str, Any] = deepcopy(DEFAULT_OUTPUTS["rag_search"])
+        return output
 
     mcp = fake_product_mcp(monkeypatch, outputs={"rag_search": search})
     users = {
