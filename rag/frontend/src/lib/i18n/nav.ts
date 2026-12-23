@@ -63,6 +63,7 @@ export const navJa = {
   "nav.settingsEvaluation": "評価の基準",
   "nav.settingsEvaluation.sidebar": "評価の基準",
   "nav.settingsEntityIndex": "実体・別名索引",
+  "nav.settingsGraphBuild": "Graph の構築",
   "nav.settingsModel": "モデル設定",
   "nav.settingsModel.sidebar": "モデル",
   "nav.settingsDatabase": "データベース設定",

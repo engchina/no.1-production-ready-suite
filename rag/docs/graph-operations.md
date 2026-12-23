@@ -22,7 +22,7 @@ Graph は、文書から抽出した実体と関係をたどり、根拠とな�
 ## データベースと権限を準備する
 
 1. [共通の配備・更新手順](./deployment.md) に従い、既存の構築が終わったことを確認します。「型の提案と試し抽出」がある版から更新するときは、[廃止の手順](./deployment/updates/6998-retire-graph-trials.md)で未回収の試行がないことも先に確認します。更新中は新規の開始を止めます。旧版で Select AI を使っていた場合は全ワーカーで停止し、最後の呼び出しから 1 時間以上空けて再開します。旧プロセスのメモリー上の消費数は新しい表に移りません。
-2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md)、[資格証明の作り直し](./deployment/updates/7005-graph-credential.md)、[1 日の回数と文字数の上限の廃止](./deployment/updates/7043-graph-limits.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
+2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md)、[資格証明の作り直し](./deployment/updates/7005-graph-credential.md)、[1 日の回数と文字数の上限の廃止](./deployment/updates/7043-graph-limits.md)、[設定の置き場所と権限の変更](./deployment/updates/7045-graph-build-settings-page.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
 3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 10 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
 
 ```sql
@@ -50,7 +50,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
 | 作業 | 必要な権限と条件 |
 |---|---|
 | DB の中の OCI 資格証明を作成・再作成 | `menu.settings_graph_credential`。運用設定の Graph Credential で操作 |
-| 全体のモデル・利用枠を管理 | `menu.settings_model`。システム設定のモデル設定で変更 |
+| 全体の抽出モデル・上限を管理 | `menu.settings_graph_build`。「取込・検索・回答設定」の「Graph の構築」で変更 |
 | KB 内の Graph を開く | `menu.knowledge_bases` と対象 KB へのアクセス。KB 管理者（`rag.knowledge_bases.manage`）は以下の個別操作を引き継ぐ。個別権限では対象 KB を増やせない |
 | 抽出設定や関係・別名を編集 | `rag.graph.edit`。公開権限がなければ自動公開の設定でも訂正は下書きとして保存する |
 | 表示を変更 | `rag.graph.display`。色の変更で抽出を実行しない |
@@ -71,7 +71,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
    - OCI 認証設定かコンパートメントを変えたら、再作成します。再作成は今の資格証明を消してから作るため、実行中の構築は失敗することがあり、作成に失敗すると未作成に戻ります。実行中の構築が無いときに行います。
    - 同じ資格証明を、Graph 検索の Select AI のプロファイルにも指定できます。
 2. [共通の埋め込み設定](../../platform/.env.example)の `PLATFORM_OCI_GENAI_EMBEDDING_MODEL`、`PLATFORM_OCI_GENAI_EMBEDDING_REGION`、`PLATFORM_OCI_GENAI_EMBEDDING_DIM` を確認します。共通設定の変更は他の検索にも影響します。
-3. システム設定のモデル設定で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。リージョンは `ap-osaka-1` と `us-chicago-1` から選びます。以前に保存した `ap-tokyo-1` は選び直すまで使い続けます。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
+3. 「取込・検索・回答設定」の「Graph の構築」で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。リージョンは `ap-osaka-1` と `us-chicago-1` から選びます。以前に保存した `ap-tokyo-1` は選び直すまで使い続けます。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
 4. 「推論の量」（none / low / medium / high。初期値 low）を選びます。構築と、選んだ原文からの起点の推薦が使います。登録モデルの推論の量とは別の設定です。none は指定を送らず、モデルの既定を使います。
    - 合成文書 5 件を `xai.grok-4.7` で各 3 回構築すると、low は平均 127 秒、指定なしは平均 497 秒でした。取り出した実体の一致は指定なしどうしと同程度で、関係の数は low が約 13% 少なくなりました。
    - 変えた値は次の構築から使います。公開済みの Graph は変わりません。モデルが受け付けない値では構築が失敗するので、先に小さい KB で確かめます。
@@ -133,7 +133,7 @@ WHERE graph_name='RAG_PUBLISHED_GRAPH';
 
 1. [推薦の実行枠の表](./deployment/updates/6846-graph-recommend-quota.md)を用意します。チャットを有効にし、Graph の資格証明、生成モデル、リージョン、`DBMS_VECTOR_CHAIN` の実行権限を確認します。
 2. 全ワーカーの `RAG_GRAPH_RECOMMEND_HOURLY_CALLS` に直近 1 時間の最大呼び出し数を設定します。0 に戻すと停止します。回数は同じデータベーススキーマで共有します。予約後の失敗や時間切れも 1 回です。
-   - 推論の量は、モデル設定の「Graph の構築」と同じ値を使います。待ち時間と推薦の質を比べるときは、合成文書で過剰な推薦、候補の欠落、複数の解釈を含む質問を確かめてください。
+   - 推論の量は、「取込・検索・回答設定」の「Graph の構築」と同じ値を使います。待ち時間と推薦の質を比べるときは、合成文書で過剰な推薦、候補の欠落、複数の解釈を含む質問を確かめてください。
    - 推論の量を受け付けないモデルで失敗しても自動再試行しません。「none（送らない）」に変え、再度依頼してください。
 3. Graph 検索で検索・回答プロファイルを選び、表示した原文から 1〜20 件を選んで「提案を依頼」を押します。`POST /api/graph/citations/recommend` は現在の公開版から選択内容を読み直し、質問の安全チェックの後に、質問、各原文の本文と見出し、実体名、関係の両端の名前を Graph の生成モデルに送ります。送信前の確認の画面はありません。候補は一時的な番号で渡します。
 4. 送信量は指示を含む UTF-8 で 30,000 バイトまでです。超えたら件数を減らします。安全チェックや生成の間に、対象の版・閲覧範囲・設定が変わったときは 409 を返し、結果を使いません。通信の失敗でも自動再送しません。
@@ -232,7 +232,7 @@ WHERE graph_name='RAG_PUBLISHED_GRAPH';
 
 | 停止するもの | 手順と残る機能 |
 |---|---|
-| 新しい構築 | モデル設定で抽出モデル ID を空にして保存し、`can_start` が false になったことを確認。原文からの起点の推薦も止まる。実行中の構築は履歴からキャンセルを要求し、終了状態を確認。公開版は残る |
+| 新しい構築 | 「Graph の構築」の設定で抽出モデル ID を空にして保存し、`can_start` が false になったことを確認。原文からの起点の推薦も止まる。実行中の構築は履歴からキャンセルを要求し、終了状態を確認。公開版は残る |
 | 検索時のモデル利用 | `RAG_GRAPH_VECTOR_ENABLED=false`、`RAG_GRAPH_SELECT_AI_HOURLY_CALLS=0` を全ワーカーに反映。キーワード検索や通常のチャットは残る |
 | 回答への自動追加 | 対象の検索・回答プロファイルで Graph 利用を無効化。専用の Graph 検索と手動での原文選択は残る |
 | 専用検索と Graph 用 MCP | 対象ロールから `menu.graph_search` を外す。別ロールによる付与も確認。KB 管理者の画面とプロファイルの自動追加は別に制御 |

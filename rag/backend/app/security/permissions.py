@@ -80,6 +80,8 @@ MENU_SETTINGS_PROMPTS = "menu.settings_prompts"
 MENU_SETTINGS_GUARDRAIL = "menu.settings_guardrail"
 MENU_SETTINGS_EVALUATION = "menu.settings_evaluation"
 MENU_SETTINGS_ENTITY_INDEX = "menu.settings_entity_index"
+# Graph の構築の共通設定（抽出モデルと処理の上限。#7045）。
+MENU_SETTINGS_GRAPH_BUILD = "menu.settings_graph_build"
 MENU_SETTINGS_SYSTEM_TABLES = "menu.settings_system_tables"
 MENU_SETTINGS_SERVICES = "menu.settings_services"
 MENU_SETTINGS_OCI = "menu.settings_oci"
@@ -157,6 +159,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_FILE_TYPE_DEFAULTS, _GROUP_PIPELINE, "形式別の既定"),
     _menu_permission(MENU_SETTINGS_VECTOR_INDEX, _GROUP_PIPELINE, "検索インデックス"),
     _menu_permission(MENU_SETTINGS_ENTITY_INDEX, _GROUP_PIPELINE, "実体・別名索引"),
+    _menu_permission(MENU_SETTINGS_GRAPH_BUILD, _GROUP_PIPELINE, "Graph の構築"),
     _menu_permission(MENU_SETTINGS_RETRIEVAL, _GROUP_PIPELINE, "検索方法"),
     _menu_permission(MENU_SETTINGS_PROMPTS, _GROUP_PIPELINE, "回答プロンプト"),
     _menu_permission(MENU_SETTINGS_EVALUATION, _GROUP_PIPELINE, "評価の基準"),
@@ -698,8 +701,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/oci/key-file"): _any(MENU_SETTINGS_OCI),
     # 文書ワークスペースは VLM の設定有無を表示に使う。
     ("GET", "/settings/model"): _any(MENU_SETTINGS_MODEL, MENU_UPLOAD, MENU_FILE_LIST),
-    ("GET", "/settings/graph-policy"): _any(MENU_SETTINGS_MODEL),
-    ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_MODEL),
+    ("GET", "/settings/graph-policy"): _any(MENU_SETTINGS_GRAPH_BUILD),
+    ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_GRAPH_BUILD),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),

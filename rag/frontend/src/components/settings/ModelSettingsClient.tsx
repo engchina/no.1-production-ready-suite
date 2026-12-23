@@ -4,10 +4,11 @@ import { ModelSettingsPage } from "@production-ready/system-settings";
 import { ApiError, api } from "@/lib/api";
 import { draftGuardMessages } from "@/lib/leave-guard";
 import { t } from "@/lib/i18n";
-import { GraphPolicy, graphPolicyKey } from "./GraphPolicy";
+import { graphPolicyKey } from "./GraphBuildSettingsClient";
 import { queryKeys } from "@/lib/queries";
 
-// 保存したら捨てる cache: チャット・RAG 検索の「回答するモデル」の候補（既定のモデルから作る。#1416）。
+// 保存したら捨てる cache: チャット・RAG 検索の「回答するモデル」の候補（既定のモデルから作る。#1416）と、
+// 埋め込みモデルを使う Graph の構築の設定。
 const MODEL_DEPENDENT_QUERY_KEYS = [queryKeys.compareModels, queryKeys.searchAnswerModels, graphPolicyKey];
 
 /** モデル設定。画面の実体は platform の共有パッケージ（#103）。 */
@@ -22,7 +23,6 @@ export function ModelSettingsClient() {
         placeholders={{ displayName: t("settings.model.displayNamePlaceholder") }}
         invalidateQueryKeys={MODEL_DEPENDENT_QUERY_KEYS}
       />
-      <GraphPolicy />
     </div>
   );
 }

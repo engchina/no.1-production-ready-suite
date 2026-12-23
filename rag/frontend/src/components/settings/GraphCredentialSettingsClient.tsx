@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, api } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { graphPolicyKey } from "./GraphPolicy";
+import { graphPolicyKey } from "./GraphBuildSettingsClient";
 
 const QUERY_KEY = ["settings", "graph-credential"] as const;
 
@@ -20,7 +20,7 @@ export function GraphCredentialSettingsClient() {
     mutationFn: (payload: OracleCredentialCreateRequest) => api.createGraphCredential(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(QUERY_KEY, data);
-      // モデル設定の Graph の欄は、資格証明の有無で「実行できる」を決める。
+      // Graph の構築の設定は、資格証明の有無で「実行できる」を決める。
       void queryClient.invalidateQueries({ queryKey: graphPolicyKey });
     },
     onError: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),

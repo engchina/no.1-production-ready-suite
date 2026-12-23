@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.rag.oracle_schema import oracle_schema_migration_sections
 from app.rag.system_schema import MANAGED_INDEXES, MANAGED_TABLES
 from app.schemas.graph_limits import GraphPolicy, PolicyUpdate
-from app.security.permissions import MENU_SETTINGS_MODEL, ROUTE_PERMISSIONS
+from app.security.permissions import MENU_SETTINGS_GRAPH_BUILD, ROUTE_PERMISSIONS
 
 
 @pytest.fixture
@@ -45,7 +45,7 @@ def test_schema_and_permissions() -> None:
     assert "IX_RAG_GLOBAL_GRAPH_RESERVATIONS_TIME" not in MANAGED_INDEXES
     assert "INSERT" not in GRAPH_LIMIT_SCHEMA
     for verb in ("GET", "PATCH"):
-        assert ROUTE_PERMISSIONS[verb, "/settings/graph-policy"] == {MENU_SETTINGS_MODEL}
+        assert ROUTE_PERMISSIONS[verb, "/settings/graph-policy"] == {MENU_SETTINGS_GRAPH_BUILD}
 
 
 @pytest.mark.parametrize("model", ["synthetic", ""])
