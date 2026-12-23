@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from "react";
 
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge-bases/KnowledgeBaseMultiSelect";
-import { type FieldWidth, TimedLoadingState, Skeleton } from "@production-ready/ui";
+import { type FieldWidth, FieldSkeleton, Skeleton } from "@production-ready/ui";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { t } from "@/lib/i18n";
 import {
@@ -103,13 +103,22 @@ export function KnowledgeBaseScopePicker({
           testId="knowledge-base-scope-load-failed"
         />
       ) : choices.isPending ? (
-        <TimedLoadingState
-          label={t("knowledgeBaseScope.loading")}
-          operationKey="knowledge-base-scope-load"
-          testId="knowledge-base-scope-loading"
-        >
-          <Skeleton className="h-[var(--field-height)] w-full" />
-        </TimedLoadingState>
+        // 欄と同じ高さを確保し、読み込みの後に下の内容を動かさない（#7089）。
+        <>
+          <div className="space-y-1.5">
+            <FieldSkeleton
+              searchable
+              fieldLabel={label}
+              helperText={helper ?? undefined}
+              width={width}
+              label={t("knowledgeBaseScope.loading")}
+              testId="knowledge-base-scope-loading"
+            />
+            {/* 選択済みの名前の行（1 行分）。 */}
+            {selectedIds.length > 0 ? <Skeleton className="h-7 w-32" /> : null}
+          </div>
+          <Skeleton className="h-[1lh] w-24 text-xs" />
+        </>
       ) : noKnowledgeBases && selectedIds.length === 0 ? (
         <p className="text-xs text-fg-muted">
           {t("knowledgeBaseScope.empty")}

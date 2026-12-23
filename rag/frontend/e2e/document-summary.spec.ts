@@ -54,20 +54,24 @@ function recipe(indexed: boolean) {
   };
 }
 
-/** `recipesReady` を渡すと、解決するまで処理レシピの応答を返さない。 */
-async function openDocument(
+const KNOWLEDGE_BASE = { id: "kb-1", name: "ナレッジベース A", status: "ACTIVE", description: null, document_count: 1 };
+
+/** `recipesReady` / `knowledgeBasesReady` を渡すと、解決するまで処理レシピ / ナレッジベースの候補の応答を返さない。 */
+async function gotoDocument(
   page: Page,
-  { indexed = true, recipesReady, recipes = [recipe(indexed)] }: {
+  { indexed = true, recipesReady, knowledgeBasesReady, recipes = [recipe(indexed)] }: {
     indexed?: boolean;
     recipesReady?: Promise<void>;
+    knowledgeBasesReady?: Promise<void>;
     recipes?: ReturnType<typeof recipe>[];
   } = {}
 ) {
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
-  await page.route("**/api/knowledge-bases**", (route) =>
-    route.fulfill(ok({ items: [], total: 0, limit: 100, offset: 0, has_next: false }))
-  );
+  await page.route("**/api/knowledge-bases**", async (route) => {
+    await knowledgeBasesReady;
+    await route.fulfill(ok({ items: [KNOWLEDGE_BASE], total: 1, limit: 200, offset: 0, has_next: false }));
+  });
   await page.route(`**/api/documents/${DOC_ID}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/summary")) return route.fallback();
@@ -77,6 +81,7 @@ async function openDocument(
         document_total: 0, derived_items: [], derived_total: 0, derived_offset: 0,
       }));
     }
+    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok([KNOWLEDGE_BASE]));
     if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) {
       await recipesReady;
@@ -102,12 +107,16 @@ async function openDocument(
         indexed_at: indexed ? "2026-11-10T00:00:05Z" : null,
         object_storage_path: "local://sample-procedure.txt",
         error_message: null,
-        knowledge_bases: [],
+        knowledge_bases: [KNOWLEDGE_BASE],
         source_profile: null,
       })
     )
   );
   await page.goto(`/documents/${DOC_ID}`);
+}
+
+async function openDocument(page: Page, options?: Parameters<typeof gotoDocument>[1]) {
+  await gotoDocument(page, options);
   await page.locator("#inspector-tab-derived").click();
   return page.getByTestId("document-derived-chunks").getByTestId("document-summary");
 }
@@ -127,16 +136,50 @@ test("作成済みの要約は、文・話題の語・作成日時・切り詰�
   await panel.screenshot({ path: testInfo.outputPath(`document-summary-ready-${testInfo.project.name}.png`) });
 });
 
-test("処理レシピの読み込み中に選んだ「要約」は、読み込みの後も選んだまま（#7070）", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  let release: () => void = () => {};
-  const recipesReady = new Promise<void>((resolve) => (release = resolve));
+test("読み込み中はタブを出さず、出した後はタブの位置を動かさない（#7089）", { tag: "@responsive" }, async ({ page }) => {
+  let releaseRecipes: () => void = () => {};
+  let releaseKnowledgeBases: () => void = () => {};
+  await page.route(SUMMARY_URL, (route) => route.fulfill(ok({ enabled: true, summary: READY })));
+  await gotoDocument(page, {
+    recipesReady: new Promise<void>((resolve) => (releaseRecipes = resolve)),
+    knowledgeBasesReady: new Promise<void>((resolve) => (releaseKnowledgeBases = resolve)),
+  });
+  const tab = page.locator("#inspector-tab-derived");
+  await expect(page.getByTestId("document-detail-loading")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "sample-procedure.txt" })).toHaveCount(0);
+  await expect(tab).toHaveCount(0);
+
+  releaseRecipes();
+  await expect(page.getByTestId("knowledge-base-scope-loading")).toBeVisible();
+  await tab.hover();
+  const before = await tab.boundingBox();
+  await page.mouse.down();
+  releaseKnowledgeBases();
+  await expect(page.getByTestId("knowledge-base-scope-loading")).toHaveCount(0);
+  await expect(page.getByTestId("knowledge-base-scope-picker").getByRole("listitem")).toHaveText([KNOWLEDGE_BASE.name]);
+  // 「必須」の印でラベルの行が 2px 高くなる分だけは許す。
+  expect(Math.abs((await tab.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(2);
+  await page.mouse.up();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+});
+
+test("処理レシピの取得に失敗した画面で選んだ「要約」は、再試行で読み込んだ後も選んだまま（#7070）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.route(SUMMARY_URL, (route) => route.fulfill(ok({ enabled: true, summary: READY })));
   const second = { ...recipe(true), recipe_id: "recipe-2", slot_no: 2, active_chunk_set_id: "chunks-2" };
-  const panel = await openDocument(page, { recipesReady, recipes: [recipe(true), second] });
+  await gotoDocument(page, { recipes: [recipe(true), second] });
+  // 後から足した route が先に当たる。404 は自動で再試行しないので、失敗の表示がすぐ出る。
+  const recipesUrl = `**/api/documents/${DOC_ID}/recipes`;
+  await page.route(recipesUrl, (route) =>
+    route.fulfill({ status: 404, json: { data: null, error_messages: ["レシピを取得できません。"], warning_messages: [] } })
+  );
+  await page.reload();
   const tab = page.locator("#inspector-tab-derived");
+  await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
 
-  release();
+  await page.unroute(recipesUrl);
+  await page.getByRole("button", { name: "再試行", exact: true }).click();
+  const panel = page.getByTestId("document-derived-chunks").getByTestId("document-summary");
   await expect(page).toHaveURL(/[?&]recipe=recipe-1/);
   await expect(panel.getByTestId("document-summary-text")).toHaveText(READY.text);
   await expect(tab).toHaveAttribute("aria-selected", "true");

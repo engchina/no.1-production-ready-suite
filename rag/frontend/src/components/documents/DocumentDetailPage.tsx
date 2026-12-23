@@ -35,12 +35,14 @@ export function DocumentDetailPage({ documentId }: { documentId: string }) {
     if (await confirmPendingLeave()) navigate(APP_ROUTES.fileList);
   };
 
-  if (!query.data) {
+  // 処理レシピの最初の取得が終わるまで本文を出さない。先に出すと、レシピの欄が伸びて下のタブが動き、押したタブが
+  // 選ばれないことがある（#7089）。失敗の後の再試行（isPending に戻る）では、本文の未保存の入力を残すため isFetched で見る。
+  if (!query.data || !recipesQuery.isFetched) {
     return (
       <EditorTargetState
         id={documentId}
         listLabel={listLabel}
-        error={query.isError ? query.error : null}
+        error={!query.data && query.isError ? query.error : null}
         loadingLabel={t("documents.detail.loading")}
         loadingTestId="document-detail-loading"
         errorFallback={t("workspace.notFound")}
