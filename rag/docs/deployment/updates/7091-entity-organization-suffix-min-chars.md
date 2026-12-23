@@ -13,6 +13,9 @@
 **保存済みの実体の行は、更新しただけでは変わらない。** 作り直すときは、実体・別名索引だけを作り直す CLI を使う
 （分割・embedding は変えず、LLM も使わない。対象の選び方と注意は [#5167 の手順](./5167-entity-index-extraction-fix-rebuild-cli.md)）。
 
+CLI は公開中の言語資源で作り直す（以前は組み込みの値を使い、画面で公開した変更が入らなかった。#7094）。文書が記録している
+言語資源の版は変えないので、言語資源を公開した後に CLI だけで直した文書は「再処理を推奨」のまま残る。
+
 1. backend を更新して再起動する。
 2. `python -m app.rag.entity_index_cli rebuild --all --dry-run` で、対象と件数を確かめる（書き込まない）。
 3. 利用の少ない時間に `python -m app.rag.entity_index_cli rebuild --all` を実行する。
