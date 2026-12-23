@@ -196,11 +196,14 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       setAllowStarts(false);
       search.mutate({ ...current.input, start: { select_ai_start_id: id, select_ai_start_token: current.token } });
     } } : undefined;
-  // 展開・ページ送りは今の結果を保つ操作なので、新しい検索のときだけ前の結果の案内を実行中の表示に替える。
+  // 展開・ページ送りは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
   const formOpen = !screen.full || showForm || !layers?.base.nodes.length || invalidDoc;
-  const searching = !sent || sent.op !== "search" || sent.cursor ? undefined :
-    { label: t(sent.start ? "graph.start.running" : "graph.searching"), spinner: !formOpen };
+  const paths = sent?.op === "paths" && !sent.cursor;
+  // スピナーは押したボタンが担う。そのボタンが画面に無いとき（閉じた質問の欄・経路 0 件の画面）だけ表示の側で回す（§3.7）。
+  const searching = paths ? { label: t("graph.paths.running"), spinner: !layers?.base.nodes.length, paths } :
+    sent?.op !== "search" || sent.cursor ? undefined :
+    { label: t(sent.start ? "graph.start.running" : "graph.searching"), spinner: !formOpen, paths };
   if (citation.view) {
     const { view } = citation;
     return <section {...screen.attributes} aria-label={t("graph.citationResult.title")} className="min-w-0 space-y-3">
@@ -270,7 +273,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
               {documents.data.partial && <Banner severity="warning" title={t("graph.alias.partial")} />}
             </>)}
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
-        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={invalidDoc || checkingDoc || !query.trim()}
+        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending && !paths} disabled={paths || invalidDoc || checkingDoc || !query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
             value={query} placeholder={t("graph.input")} onChange={(e) => { setAllowStarts(false); setQuery(e.target.value); }}

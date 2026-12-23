@@ -140,11 +140,14 @@ for (const scope of process.argv.slice(2)) {
       .filter((m) => m.ruleId === "banners/placement").map((m) => m.messageId);
     for (const jsx of ["<div>{a && <Banner />}{b && <Banner />}</div>", "<><Banner />{/* 説明 */}{b ? null : <CombinedBanner />}</>",
       "<div>{a ? <><p /><Banner /></> : null}<ProcessFailureNotice /></div>"]) assert.deepEqual(await placement(jsx), ["stacked"], jsx);
-    for (const jsx of ["<Card><Banner /></Card>", '<Card>{a && <Banner className="w-full" />}</Card>', "<Card>{a ? <ApiErrorBanner /> : b}</Card>"]) {
+    for (const jsx of ["<Card><Banner /></Card>", '<Card>{a && <Banner className="w-full" />}</Card>', "<Card>{a ? <ApiErrorBanner /> : b}</Card>",
+      "<Card>{a && <><p /><Banner /></>}</Card>", '<Card><Banner className="mt-3" /></Card>', '<Card><Banner className="m-0" /></Card>',
+      '<Card><Banner className="md:m-3" /></Card>', '<Card className={`p-0 ${b}`}><Banner /></Card>']) {
       assert.deepEqual(await placement(jsx), ["flush"], jsx);
     }
     for (const jsx of ["<div>{a ? <Banner /> : b && <Banner />}</div>", "<div><Banner /><p /><Banner /></div>", "<div><Banner /><OperationErrorBanner /></div>",
-      "<div>{a && <><Banner /><p /></>}{b && <Banner />}</div>", '<Card><Banner className="m-3" /></Card>', "<Card><CardContent><Banner /></CardContent></Card>"]) {
+      "<div>{a && <><Banner /><p /></>}{b && <Banner />}</div>", '<Card><Banner className="m-3" /></Card>', '<Card><Banner className="mx-3 mt-3" /></Card>',
+      '<Card className="grid gap-3 p-5"><Banner /></Card>', "<Card><CardContent><Banner /></CardContent></Card>"]) {
       assert.deepEqual(await placement(jsx), [], jsx);
     }
     if (scope !== "platform/packages/ui") {

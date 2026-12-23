@@ -47,7 +47,7 @@ type Props = {
   onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
-  searching?: { label: string; spinner: boolean };
+  searching?: { label: string; spinner: boolean; paths: boolean };
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   start?: StartChoice;
@@ -266,7 +266,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       {searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
         <div className="flex flex-wrap items-end justify-center gap-2 text-left">
           {directionField}
-          <Button type="button" icon={Route} loading={busy}
+          <Button type="button" icon={Route} disabled={busy}
             onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
         </div>
       } />}
@@ -344,8 +344,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
               <SelectField id="graph-from" width="sm" label={t("graph.from")} value={from} options={endpoints} onValueChange={setFrom} />
               <SelectField id="graph-to" width="sm" label={t("graph.to")} value={to} options={endpoints} onValueChange={setTo} />
               {directionField}
-              <Button type="button" icon={Route} loading={busy} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
-                disabled={!byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
+              <Button type="button" icon={Route} loading={!!searching?.paths} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
+                disabled={busy || !byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
             {!paths.length && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
             {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
