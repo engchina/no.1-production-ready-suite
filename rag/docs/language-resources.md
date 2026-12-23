@@ -1,10 +1,10 @@
 ---
 title: "言語資源（書き方パック）の設計"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-10-16
-updated: 2026-12-07
+updated: 2026-12-23
 ---
 
 # 言語資源（書き方パック）の設計
@@ -117,6 +117,7 @@ LLM への指示の文・プロンプトの注入の検出・機微情報のマ�
 ### 3.3 実行のときの渡し方
 
 - backend の中: 取込の job と回答の要求の初めに、取込は job が固定した公開版、回答は全体の公開版にプロファイルの上書きを重ねた言語資源を `bind_pack` する。各モジュールは `current_pack()` から組み立て済みのものを読む。
+- API の要求: 言語資源を読む router には `app/api/router.py` で `published_language_dependency` を付ける。付け忘れても `current_pack()` は組み込みの値を返し、エラーにならない（#7096）。付けない router は `rag/backend/tests/test_published_language_runtime.py` の `UNBOUND_ROUTERS` に挙げ、どちらにも無い router はテストが失敗する（Wiki の画面などの残りは #7098）。
 - 解析・分割のサービス（別のプロセス）: 要求に言語資源（重ね合わせ済み）の JSON を付けて送り、サービスはその要求の間 `bind_pack` する。付いていなければ組み込みのパック。
 - 取込の受付時に公開版 ID と完全な実効値を固定する。待機中に現在版が変わっても、その job の使用版は変えない。chunk set / artifact と job に実際の使用版・取込 hash を残す。実際の版を記録していない旧 artifact は「版未記録」とし、現在版を後付けしない。
 - レシピごとの検索中の索引と、作成中の索引の対象版を分けて表示する。再処理が成功した場合だけ検索中の索引を切り替え、失敗・停止時は既存の索引を維持する。

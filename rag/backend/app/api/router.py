@@ -50,9 +50,18 @@ api_router = APIRouter(
     dependencies=[Depends(authorize_api_request), Depends(reject_removed_profile_fields)]
 )
 api_router.include_router(health.router, tags=["health"])
-api_router.include_router(graph_search.router, tags=["graph"])
+api_router.include_router(
+    graph_search.router,
+    dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
+    tags=["graph"],
+)
 api_router.include_router(graph_search.kb_router, tags=["knowledge-bases"])
-api_router.include_router(graph_governance.router, tags=["knowledge-bases"])
+# 参照の候補の提示が、本文の参照を公開中の言語資源で読む（保存した指示は読まない。#7096）。
+api_router.include_router(
+    graph_governance.router,
+    dependencies=[Depends(published_language_dependency)],
+    tags=["knowledge-bases"],
+)
 api_router.include_router(
     knowledge_graph_builds.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
 )
