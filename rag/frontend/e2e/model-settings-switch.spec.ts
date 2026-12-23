@@ -1329,10 +1329,10 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-async function graphModel(page: Page) {
+async function graphModel(page: Page, region = "ap-osaka-1") {
   await mockModelSettings(page);
   const policy = {
-    generation_model: "generation-a", generation_region: "ap-osaka-1", reasoning_effort: "low", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
+    generation_model: "generation-a", generation_region: region, reasoning_effort: "low", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
     max_characters: 10000000, max_daily_characters: 100000000, timeout_seconds: 3600,
   };
   const writes: { revision: number; policy: typeof policy }[] = [];
@@ -1399,6 +1399,30 @@ test("Graph の構築の推論の量を、登録モデルと同じ選択肢か�
   await page.reload();
   await card.locator("summary").click();
   await expect(effort).toHaveText("none（送らない）");
+  await expectNoPageOverflow(page);
+});
+
+test("Graph の抽出先は埋め込みと同じリージョンから選び、保存済みの東京は選び直しを案内する（#7041）", { tag: "@responsive" }, async ({ page }) => {
+  const { card, save, writes } = await graphModel(page, "ap-tokyo-1");
+  const region = card.getByRole("combobox", { name: "抽出先のリージョン" });
+  const guide = /保存済みの ap-tokyo-1 は選べなくなりました。/;
+  await expect(region).toHaveText("ap-tokyo-1");
+  await expect(region).toHaveAccessibleDescription(guide);
+  await expect(card.getByText(guide)).toBeVisible();
+  await expect(region).toHaveAttribute("aria-invalid", "true");
+  await card.getByLabel(/同時実行数/).fill("3");
+  await save.click();
+  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
+  expect(writes[0].policy).toMatchObject({ generation_region: "ap-tokyo-1", max_concurrent: 3 });
+  await region.click();
+  await expect(page.getByRole("option")).toHaveText(["ap-osaka-1", "us-chicago-1"]);
+  await page.getByRole("option", { name: "us-chicago-1" }).click();
+  await expect(region).toHaveText("us-chicago-1");
+  await expect(card.getByText(guide)).toHaveCount(0);
+  await expect(region).not.toHaveAttribute("aria-invalid", "true");
+  await save.click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].policy.generation_region).toBe("us-chicago-1");
   await expectNoPageOverflow(page);
 });
 

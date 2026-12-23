@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app.clients.graph_job_store import BuildConflict
-from app.clients.graph_limits import status
+from app.clients.graph_limits import RegionNotSelectable, status
 from app.clients.oracle import OracleClient
 from app.schemas.common import ApiResponse
 from app.schemas.graph_limits import PolicyStatus, PolicyUpdate
@@ -22,4 +22,10 @@ async def write_graph_policy(change: PolicyUpdate) -> ApiResponse[PolicyStatus]:
         result = await OracleClient()._run_transaction(lambda conn: status(conn, change))
     except BuildConflict as exc:
         raise HTTPException(409, "最新の Graph 設定を読み直してください。") from exc
+    except RegionNotSelectable as exc:
+        raise HTTPException(
+            422,
+            "抽出先のリージョンは ap-osaka-1 または us-chicago-1 を選び直してください。"
+            "設定は変更していません。",
+        ) from exc
     return ApiResponse(data=result)

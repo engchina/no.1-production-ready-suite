@@ -114,6 +114,9 @@ function PolicyForm() {
             value={value.generation_model} onValueChange={(generation_model) => change({ ...value, generation_model })} />
           <SelectField id="graph-region" width="md" label={t("settings.graph.region")} value={value.generation_region}
             options={data.generation_regions.map((region) => ({ label: region, value: region }))}
+            // 選べなくなった保存済みの値は選び直しを案内する。ほかの項目の保存は止めない（#7041）。
+            error={data.generation_regions.includes(value.generation_region) ? undefined
+              : t("settings.graph.regionReselect", { region: value.generation_region })}
             onValueChange={(generation_region) => change({ ...value, generation_region })} />
           <SelectField id="graph-reasoning-effort" width="sm" label={t("settings.graph.reasoningEffort")} value={value.reasoning_effort}
             options={REASONING_EFFORT_OPTIONS} helper={t("settings.graph.reasoningEffortHelp")}
