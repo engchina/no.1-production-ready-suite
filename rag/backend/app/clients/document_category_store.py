@@ -4,10 +4,10 @@
 この値）。この表は、どの大分類の下にどの中分類、どの中分類の下にどの小分類があるかを持ち、
 文書の詳細・RAG 検索の分類の選択肢と、管理の画面（作成・名前の変更・並べ替え・削除）に使う。
 
-- 名前は保存と同じ正規化（``normalize_category_value``）を通す。同じ親の下で、番号の接頭辞を
-  除いた名前（``category_label``。検索の絞り込みと同じ比べ方）が同じ分類は持てない。
+- 名前は保存と同じ正規化（``normalize_category_value``）を通す。同じ親の下で同じ名前の分類は
+  持てない。先頭の番号だけが違う名前（``10_A`` と ``20_A``）は別の分類（D-7071）。
 - 名前を変えたら、その分類を使っている文書の分類の値も同じ transaction で変える（使っているかは、
-  祖先と自分の名前を ``category_label`` で比べる。検索の絞り込みと同じ）。
+  祖先と自分の名前の完全一致で比べる。検索の絞り込みと同じ）。
 - 子を持つ分類・文書が使っている分類は削除できない（件数を返す）。
 - 分類の一覧は利用者・tenant で分けない（管理者が決める 1 つの一覧）。
 """
@@ -21,14 +21,12 @@ from uuid import uuid4
 from app.clients.oracle import (
     OracleClient,
     OracleConnectionProtocol,
-    _category_label_sql,
     _execute,
     _execute_count,
     _fetch_all,
 )
 from app.schemas.classification import (
     CLASSIFICATION_CATEGORY_KEYS,
-    category_label,
     normalize_category_value,
 )
 
@@ -41,8 +39,8 @@ CATEGORY_NAME_MAX_LENGTH = 200
 def oracle_document_category_schema_sql(table_name: str = DOCUMENT_CATEGORY_TABLE) -> str:
     """分類の一覧の表の DDL（#2131）。
 
-    ``parent_id`` は親の分類（大分類は NULL）。同じ親の下の同じ名前は一意の索引でも防ぐ（番号の
-    接頭辞の違いは API で防ぐ）。親の削除は、子があれば API が止めるので FK は削除を連鎖させない。
+    ``parent_id`` は親の分類（大分類は NULL）。同じ親の下の同じ名前は一意の索引でも防ぐ。
+    親の削除は、子があれば API が止めるので FK は削除を連鎖させない。
     """
     return f"""
 CREATE TABLE {table_name} (
@@ -105,7 +103,7 @@ def build_category_tree(
 ) -> list[CategoryNode]:
     """表の行を、並び順の木にする。``usage`` は文書の分類の (大, 中, 小, 文書の数)。
 
-    文書の数は、祖先と自分の名前（番号の接頭辞を除いた名前）が文書の値と一致する文書を数える。
+    文書の数は、祖先と自分の名前が文書の値と一致する文書を数える。
     """
     nodes = {
         str(row["category_id"]): CategoryNode(
@@ -128,13 +126,12 @@ def build_category_tree(
             sort(item.children)
 
     sort(roots)
-    labels = [(tuple(category_label(value) for value in values), count) for *values, count in usage]
 
     def count(items: list[CategoryNode], path: tuple[str, ...]) -> None:
         for item in items:
-            own = (*path, category_label(item.name))
+            own = (*path, item.name)
             item.document_count = sum(
-                number for values, number in labels if values[: len(own)] == own
+                number for *values, number in usage if tuple(values[: len(own)]) == own
             )
             count(item.children, own)
 
@@ -181,22 +178,18 @@ def _siblings(
 def _ensure_unique(
     siblings: Sequence[Mapping[str, object]], name: str, *, exclude: str | None = None
 ) -> None:
-    label = category_label(name)
-    if any(
-        category_label(row["name"]) == label and str(row["category_id"]) != exclude
-        for row in siblings
-    ):
+    if any(row["name"] == name and str(row["category_id"]) != exclude for row in siblings):
         raise CategoryConflictError(name)
 
 
 def _documents_predicate(path: Sequence[str]) -> tuple[str, dict[str, object]]:
-    """祖先と自分の名前（番号の接頭辞を除いた名前）が一致する文書の条件と bind。"""
+    """祖先と自分の名前が一致する文書の条件と bind。"""
     clauses = []
     binds: dict[str, object] = {}
     for index, name in enumerate(path):
-        column = f"JSON_VALUE(d.classification, '$.{CLASSIFICATION_CATEGORY_KEYS[index]}')"
-        clauses.append(f"{_category_label_sql(column)} = :category_{index}")
-        binds[f"category_{index}"] = category_label(name)
+        key = CLASSIFICATION_CATEGORY_KEYS[index]
+        clauses.append(f"JSON_VALUE(d.classification, '$.{key}') = :category_{index}")
+        binds[f"category_{index}"] = name
     return " AND ".join(clauses), binds
 
 

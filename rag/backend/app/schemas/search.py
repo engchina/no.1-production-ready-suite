@@ -39,7 +39,7 @@ SUPPORTED_SEARCH_DATE_RANGE_FILTERS = {
     "indexed_from",
     "indexed_to",
 }
-# 文書の分類(表記の正規化・番号の接頭辞を除いた一致。#547)と有効期間の基準日
+# 文書の分類(表記の正規化をした名前の完全一致。D-7071)と有効期間の基準日
 # (rag_poc の ClassificationFilter)。
 SUPPORTED_SEARCH_CLASSIFICATION_FILTERS = {
     "large_category",
@@ -532,7 +532,7 @@ def normalize_search_filters(filters: dict[str, str]) -> dict[str, str]:
             if include_superseded_filter_value(cleaned):
                 normalized[key] = "true"
         elif key in SUPPORTED_SEARCH_CLASSIFICATION_FILTERS:
-            # 保存時と同じ表記の正規化(NFKC・空白)。番号の接頭辞は残し、比較の側で外す(#547)。
+            # 保存時と同じ表記の正規化(NFKC・空白。#547)。
             if category := normalize_category_value(cleaned):
                 normalized[key] = category
         else:
