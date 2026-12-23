@@ -1405,9 +1405,11 @@ test("Graph の構築の推論の量を、登録モデルと同じ選択肢か�
 test("Graph の抽出先は埋め込みと同じリージョンから選び、保存済みの東京は選び直しを案内する（#7041）", { tag: "@responsive" }, async ({ page }) => {
   const { card, save, writes } = await graphModel(page, "ap-tokyo-1");
   const region = card.getByRole("combobox", { name: "抽出先のリージョン" });
-  const guide = "保存済みの ap-tokyo-1 は選べなくなりました。別のリージョンを選び直してください。";
+  const guide = /保存済みの ap-tokyo-1 は選べなくなりました。/;
   await expect(region).toHaveText("ap-tokyo-1");
   await expect(region).toHaveAccessibleDescription(guide);
+  await expect(card.getByText(guide)).toBeVisible();
+  await expect(region).toHaveAttribute("aria-invalid", "true");
   await card.getByLabel(/同時実行数/).fill("3");
   await save.click();
   await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
@@ -1417,6 +1419,7 @@ test("Graph の抽出先は埋め込みと同じリージョンから選び、�
   await page.getByRole("option", { name: "us-chicago-1" }).click();
   await expect(region).toHaveText("us-chicago-1");
   await expect(card.getByText(guide)).toHaveCount(0);
+  await expect(region).not.toHaveAttribute("aria-invalid", "true");
   await save.click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1].policy.generation_region).toBe("us-chicago-1");
