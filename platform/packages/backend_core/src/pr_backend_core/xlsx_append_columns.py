@@ -298,6 +298,16 @@ def _row_element(sheet: Any, sheet_data: Any, number: int) -> Any:
 
 def _insert_cell(row: Any, new_cell: Any, column: int) -> None:
     """列の順の位置に入れる。同じ列に値の無いセルがあれば置き換える（書式だけのセル）。"""
+    tail = row[-1] if len(row) else None
+    if (
+        tail is not None
+        and _local(tail) == "c"
+        and tail.get("r")
+        and _cell_column(tail, 0) < column
+    ):
+        # 右端に足すとき（足す列のほとんど）は、行のセルを順に見ない。
+        row.append(new_cell)
+        return
     current = 0
     last = None
     for cell in _children(row, "c"):
@@ -387,20 +397,36 @@ def _append_to_sheet(
     if start + len(columns) - 1 > EXCEL_MAX_COLUMN:
         raise XlsxAppendError("列を足す余地がありません。")
 
-    def put(number: int, offset: int, value: CellValue, style: int) -> None:
-        row = _row_element(sheet, sheet_data, number)
+    # 行はセルごとに探さない（列の数 × 行の数だけ全行を見直すことになる）。
+    existing: dict[int, Any] = {}
+    current = 0
+    for element in _children(sheet_data, "row"):
+        current = int(element.get("r") or current + 1)
+        existing.setdefault(current, element)
+
+    def put(number: int, cells: Sequence[tuple[CellValue, int]]) -> None:
+        row = existing.get(number)
+        if row is None:
+            row = existing[number] = _row_element(sheet, sheet_data, number)
         # 使う列の範囲の目安。古い値が残らないよう除く（無くても読める）。
         row.attrib.pop("spans", None)
-        reference = f"{get_column_letter(start + offset)}{number}"
-        _insert_cell(row, _new_cell(sheet, reference, value, style), start + offset)
-
-    for offset, column in enumerate(columns):
-        put(header_row, offset, column.header, style_ids["header"])
-    for number, values in rows.items():
-        for offset, (column, value) in enumerate(zip(columns, values, strict=True)):
+        for column, (value, style) in enumerate(cells, start):
             if value is None:
                 continue
-            put(number, offset, value, style_ids["percent" if column.kind == "percent" else "text"])
+            reference = f"{get_column_letter(column)}{number}"
+            _insert_cell(row, _new_cell(sheet, reference, value, style), column)
+
+    put(header_row, [(column.header, style_ids["header"]) for column in columns])
+    for number, values in rows.items():
+        if all(value is None for value in values):
+            continue
+        put(
+            number,
+            [
+                (value, style_ids["percent" if column.kind == "percent" else "text"])
+                for column, value in zip(columns, values, strict=True)
+            ],
+        )
     _set_column_widths(sheet, sheet_data, start, columns)
     _update_dimension(sheet, start + len(columns) - 1, max([header_row, *rows]))
 

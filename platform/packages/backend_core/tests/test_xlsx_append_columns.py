@@ -204,6 +204,35 @@ def test_row_that_does_not_exist_is_created_in_order() -> None:
     assert sheet["C8"].value == "表の外の注記"
 
 
+def test_many_columns_on_a_sheet_with_many_rows_finish_in_time() -> None:
+    """書式だけの行が多いシートに多くの列を足しても、行の探索がセルの数だけ増えない（#4221）。
+
+    セルごとに全行を見直すと、この大きさで数分かかり、テストの上限（120 秒）を超える。
+    """
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "評価リクエスト"
+    for number in range(1, 101):
+        sheet.cell(number, 1, f"質問 {number}")
+    for number in range(101, 20_001):
+        sheet.cell(number, 1).fill = PatternFill("solid", fgColor="FFFFEE")
+    output = BytesIO()
+    book.save(output)
+    columns = [AppendedColumn(f"結果 {index}") for index in range(200)]
+
+    result = append_columns(
+        output.getvalue(),
+        sheet_title="評価リクエスト",
+        columns=columns,
+        rows={number: [f"{number}-{index}" for index in range(200)] for number in range(2, 101)},
+    )
+
+    new = load_workbook(BytesIO(result))["評価リクエスト"]
+    assert (new["B2"].value, new["GS100"].value) == ("2-0", "100-199")
+    assert new["B101"].value is None
+
+
 def test_unknown_sheet_or_broken_file_is_reported() -> None:
     with pytest.raises(XlsxAppendError):
         append_columns(
