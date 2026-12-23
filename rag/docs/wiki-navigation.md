@@ -18,7 +18,7 @@ updated: 2026-12-02
 
 ## 指定
 
-- KB 詳細の「Wiki ナビゲーション」の「Wiki を自動構築する」で KB ごとに指定する（`PUT /api/knowledge-bases/{id}/wiki`。既定 OFF）。ON にした利用者を構築の実行者として記録し、背景の構築はその利用者の現在の権限で原文を読む。権限を失ったら構築を止めて `authorization_changed` で失敗にする。
+- KB 詳細の「Wiki ナビゲーション」の「Wiki を自動構築する」で KB ごとに指定する（`PUT /api/knowledge-bases/{id}/wiki`。既定 OFF）。切り替えと再試行には、`menu.knowledge_bases` と `rag.wiki.build`（権限管理の「Wiki の構築の実行」）の両方が要る。`rag.knowledge_bases.manage` は両方を含む（#7048）。構築にはモデルの利用料金がかかる。ON にした利用者を構築の実行者として記録し、背景の構築はその利用者の現在の権限で原文を読む。権限を失ったら構築を止めて `authorization_changed` で失敗にする。
 - OFF にしても保存済みの案内は消さない。同じ文書を含む別の ON の KB では再利用する。
 - 画面には所属文書の状態（未構築・待機・構築中・準備済み・更新待ち・失敗）の件数を出し、失敗した構築を再試行できる（`POST …/wiki/retry`）。本文は返さない。
 - 一件の失敗した文書のページだけを再試行するには `POST /api/knowledge-bases/{knowledge_base_id}/wiki/documents/{document_id}/retry` を使う。指定した KB の構築実行者と対象文書の現在の所属・版を再確認し、その版の保存済みページから再開する。

@@ -56,6 +56,8 @@ export const CAPABILITY_PERMISSIONS = {
   searchAnswerProfilesManage: "rag.search_answer_profiles.manage",
   /** ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用。 */
   knowledgeBasesManage: "rag.knowledge_bases.manage",
+  /** Wiki の自動構築の有効・無効の切り替えと再試行。 */
+  wikiBuild: "rag.wiki.build",
   graphEdit: "rag.graph.edit",
   graphDisplay: "rag.graph.display",
   graphBuild: "rag.graph.build",

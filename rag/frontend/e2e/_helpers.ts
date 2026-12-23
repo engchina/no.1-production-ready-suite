@@ -49,6 +49,7 @@ export const MENU_PERMISSION_CODES = [
 export const CAPABILITY_PERMISSION_CODES = [
   "rag.search_answer_profiles.manage",
   "rag.knowledge_bases.manage",
+  "rag.wiki.build",
   "rag.feedback.manage",
   "rag.system_tables.manage",
 ] as const;

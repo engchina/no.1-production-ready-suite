@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app.api.routes import wiki as module
 from app.schemas.wiki import KnowledgeBaseWikiUpdate
-from app.security.permissions import MENU_KNOWLEDGE_BASES, permission_for_route
+from app.security.permissions import WIKI_BUILD, permission_for_route
 
 PAGE = OffsetParams(limit=25, offset=0)
 
@@ -137,7 +137,7 @@ async def test_document_retry_preserves_kb_actor_and_does_not_notify_whole_kb(ap
     app = FastAPI()
     app.include_router(module.router)
     template = "/knowledge-bases/{knowledge_base_id}/wiki/documents/{document_id}/retry"
-    assert permission_for_route("POST", template) == frozenset({MENU_KNOWLEDGE_BASES})
+    assert permission_for_route("POST", template) == frozenset({WIKI_BUILD})
     uri = "/kb-a/wiki/documents/doc-a/retry"
     legacy = FastAPI()
     legacy.post("/{knowledge_base_id}/wiki/retry")(module.retry_wiki_build)

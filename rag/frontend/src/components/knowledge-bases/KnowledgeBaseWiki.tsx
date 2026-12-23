@@ -4,11 +4,13 @@ import { BookOpen, CircleCheck, Clock, FileText, History, Hourglass, RotateCcw, 
 import { useState } from "react";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
+import { useAuth } from "@/components/security/AuthProvider";
 import { api, type KnowledgeBaseWikiData, type KnowledgeBaseWikiDocument, type Page } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
+import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { KnowledgeBaseGraphView } from "./KnowledgeBaseGraphView";
 
 /** 構築状態の並び（凡例と一覧の表示の順）と、バッジの形。色だけにしないよう状態ごとにアイコンも変える。 */
@@ -37,6 +39,7 @@ function failureReason(code: string | null | undefined): string {
 /** KB ごとの Wiki の背景構築の指定と、所属文書の構築状態（#4941・#5466）と、最下部の Wiki の図（#5502）。 */
 export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: string; editable: boolean }) {
   const cache = useQueryClient();
+  const canBuild = useAuth().hasPermission(CAPABILITY_PERMISSIONS.wikiBuild);
   // 文書ごとの状態は server 側で名前の順にページングする。表示件数とページは KB ごとに保つ。
   const paging = useClientListPaging("knowledgeBases.wikiDocumentsPaging", id);
   const limit = paging.pageSize;
@@ -79,8 +82,9 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
           <div className="min-w-0 space-y-1">
             <p className="text-sm font-medium">{t("wiki.build")}</p>
             <p id={`wiki-build-help-${id}`} className="text-xs text-fg-muted">{t("wiki.buildHelp")}</p>
+            {canBuild ? null : <p id={`wiki-build-denied-${id}`} className="text-xs text-fg-muted">{t("wiki.buildDenied")}</p>}
           </div>
-          <Switch aria-label={t("wiki.build")} aria-describedby={`wiki-build-help-${id}`} checked={data.enabled} onCheckedChange={(enabled) => { retry.reset(); setRetryStatus(null); update.mutate(enabled); }} disabled={!editable || update.isPending} className="shrink-0" />
+          <Switch aria-label={t("wiki.build")} aria-describedby={`wiki-build-help-${id}${canBuild ? "" : ` wiki-build-denied-${id}`}`} checked={data.enabled} onCheckedChange={(enabled) => { retry.reset(); setRetryStatus(null); update.mutate(enabled); }} disabled={!editable || !canBuild || update.isPending} className="shrink-0" />
         </div>
         {/* 切り替えの失敗は、押したスイッチの行の直下に出す（カードの末尾へ送らない。messaging.md §10.1。#6212）。 */}
         <SaveErrorBanner testId="knowledge-base-wiki-save-error" message={update.error ? t("wiki.saveError") : null} attemptKey={update.submittedAt} />
@@ -98,7 +102,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
         {showRetry ? <div className="min-w-0 space-y-2" data-testid="knowledge-base-wiki-retry">
           {blocked ? <p className="text-xs leading-relaxed text-fg-muted">{t("wiki.retryHelpBlocked")}</p> : null}
           <div>
-            <Button variant="secondary" size="sm" icon={RotateCcw} loading={retry.isPending} disabled={!editable || (failed === 0 && !blocked && !retry.isPending)} onClick={() => { update.reset(); setRetryStatus(null); retry.mutate(failed); }}>{t("wiki.retry")}</Button>
+            <Button variant="secondary" size="sm" icon={RotateCcw} loading={retry.isPending} disabled={!editable || !canBuild || (failed === 0 && !blocked && !retry.isPending)} onClick={() => { update.reset(); setRetryStatus(null); retry.mutate(failed); }}>{t("wiki.retry")}</Button>
           </div>
           {retryStatus ? <FormStatus tone={retryStatus.tone} message={retryStatus.message} /> : null}
         </div> : null}
