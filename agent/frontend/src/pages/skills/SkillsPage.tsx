@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, RotateCcw, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Blocks, Download, Plus, RotateCcw, RefreshCw, Save, Trash2 } from "lucide-react";
 import {
   Banner,
   Button,
   Card,
   CardContent,
+  CardHeader,
+  CardTitle,
   EmptyState,
   FormActionBar,
   FormGrid,
@@ -395,31 +397,35 @@ function SkillEditor({
       <PageBody wide className="space-y-6">
         {skill ? (
           // 見出しはタイトルと対象の操作だけにし、利用者が書いた説明は状態の下の本文に全文で出す（#4537）。
-          <Section
-            title={t("editor.overview")}
-            actions={
+          <Card className="min-w-0">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+              <CardTitle className="flex items-center gap-2">
+                <Blocks size={20} aria-hidden />
+                {t("editor.overview")}
+              </CardTitle>
               <ObjectActionBar
                 actions={actions}
                 ariaLabel={t("common.entityActions", { name: skill.name })}
                 moreLabel={t("common.moreActions")}
                 testId="skill-object-actions"
               />
-            }
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
-              <StatusBadge
-                variant={skill.enabled ? "success" : "neutral"}
-                label={skill.enabled ? t("agent.enabled") : t("agent.disabled")}
-              />
-            </div>
-            {skill.description ? (
-              <p className="min-w-0 text-sm text-fg [overflow-wrap:anywhere]" data-testid="skill-overview-description">
-                {skill.description}
-              </p>
-            ) : null}
-            {!editable && !readOnly ? <Banner severity="info">{t("skills.readOnly")}</Banner> : null}
-          </Section>
+            </CardHeader>
+            <CardContent className="grid min-w-0 grid-cols-1 gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
+                <StatusBadge
+                  variant={skill.enabled ? "success" : "neutral"}
+                  label={skill.enabled ? t("agent.enabled") : t("agent.disabled")}
+                />
+              </div>
+              {skill.description ? (
+                <p className="min-w-0 text-sm text-fg [overflow-wrap:anywhere]" data-testid="skill-overview-description">
+                  {skill.description}
+                </p>
+              ) : null}
+              {!editable && !readOnly ? <Banner severity="info">{t("skills.readOnly")}</Banner> : null}
+            </CardContent>
+          </Card>
         ) : null}
         {skill && !editable ? (
           <SkillReadOnlyDetail skill={skill} />

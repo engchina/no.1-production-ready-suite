@@ -15,6 +15,10 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   compareNames,
   Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
   LoadMoreFooter,
   ListToolbar,
   DataTable,
@@ -980,17 +984,16 @@ function ProfileEditor({
     // フォントの読み込みと重なったときに、Chromium が入れ物の中身を描かないことがある（「基本情報」の欄が消える。
     // #6065。箱を作らない fieldset でも直下で出し入れすると起きる。#6339）。
     <fieldset disabled={busy} className="contents" aria-labelledby="profile-editor-heading">
-      <div data-fieldset-body className="grid min-w-0 content-start gap-4">
-        <DbObjectPanelHeader
-          headingId="profile-editor-heading"
-          icon={FileJson}
-          title={
-            selectedProfile
-              ? t("profiles.editor.editNamed", { name: selectedProfile.name })
-              : t("profiles.editor.new")
-          }
-          action={
-            selectedProfile ? (
+      <div data-fieldset-body className="min-w-0">
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+            <CardTitle id="profile-editor-heading" className="flex items-center gap-2">
+              <FileJson size={20} aria-hidden />
+              {selectedProfile
+                ? t("profiles.editor.editNamed", { name: selectedProfile.name })
+                : t("profiles.editor.new")}
+            </CardTitle>
+            {selectedProfile ? (
               <ObjectActionBar
                 ariaLabel={t("profiles.editor.actions")}
                 testId="profile-editor-actions"
@@ -1005,304 +1008,306 @@ function ProfileEditor({
                   },
                 ]}
               />
-            ) : undefined
-          }
-        />
-        <OperationErrorBanner
-          error={deleteError}
-          operation={t(
-            deleteError instanceof ApiError && deleteError.status === 502
-              ? "profiles.error.deleteOracleCleanup"
-              : "profiles.error.delete"
-          )}
-          testId="profile-delete-error"
-        />
-
-        <section className="grid gap-3">
-          <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.basic")}</h3>
-          {/* フォームの本文は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
-          <FormGrid>
-            {/* 名称の補足は欄の helper（欄の直下。読み上げと Tab の順でも名称の欄の次。WCAG 2.2 の 1.3.2。#6303）。
-                以前は 2 列にまたがる行に置いて CSS の order で並べ替えていた（#631）。 */}
-            <TextField
-              id="profile-name"
-              label={t("profiles.field.name")}
-              width="md"
-              required
-              value={form.name}
-              onChange={(event) => {
-                const value = event.currentTarget.value.toUpperCase();
-                onFormChange((current) => ({ ...current, name: value }));
-                if (nameError) onNameErrorClear();
-              }}
-              onBlur={(event) => {
-                const value = normalizeProfileName(event.currentTarget.value);
-                onFormChange((current) => ({ ...current, name: value }));
-              }}
-              helper={t("profiles.field.nameHint")}
-              error={nameError ? profileNameErrorMessage(nameError) : undefined}
-              className="min-w-0"
-            />
-            <TextField
-              id="profile-category"
-              label={t("profiles.field.category")}
-              width="md"
-              required
-              value={form.category}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                onFormChange((current) => ({ ...current, category: value }));
-                if (requiredErrors.category) onRequiredErrorClear("category");
-              }}
-              error={requiredErrors.category ? t("profiles.error.categoryRequired") : undefined}
-              className="min-w-0"
-            />
-            {/* 既定の生成方式（#1524）。SQL 生成・チャットの初期の選択と、方式を指定しない問い合わせ（Agent の MCP）が使う。 */}
-            <SelectField
-              id="profile-default-engine"
-              label={t("profiles.field.defaultEngine")}
-              value={form.defaultEngine}
-              options={engineOptions}
-              width="md"
-              helper={t("profiles.field.defaultEngineHint")}
-              onValueChange={(value) => onFormChange((current) => ({ ...current, defaultEngine: value }))}
-              className="min-w-0"
-            />
-            {/* この環境で使える方式を読み取れなかった（Select AI と今の値だけを候補なしと見せない。#4817）。 */}
-            {engineLoadFailure ? (
-              <div className="col-span-full min-w-0">{engineLoadFailure}</div>
             ) : null}
-          </FormGrid>
-        </section>
-
-        {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。チャットと Agent の MCP の問い合わせに効く。 */}
-        <section
-          aria-labelledby="profile-clarification-title"
-          className="grid gap-3"
-          data-testid="profile-clarification-settings"
-        >
-          <div>
-            <h3 id="profile-clarification-title" className="text-sm font-semibold text-fg">
-              {t("profiles.clarification.title")}
-            </h3>
-            <p className="mt-1 text-sm text-fg-muted">{t("profiles.clarification.description")}</p>
-          </div>
-          <FormGrid>
-            <SelectField
-              id="profile-clarification-policy"
-              label={t("profiles.clarification.policy")}
-              width="md"
-              value={form.clarificationPolicy}
-              options={[
-                { value: "confirm", label: t("profiles.clarification.policy.confirm") },
-                { value: "assume", label: t("profiles.clarification.policy.assume") },
-              ]}
-              helper={t("profiles.clarification.policyHint")}
-              onValueChange={(value) =>
-                onFormChange((current) => ({ ...current, clarificationPolicy: value as ClarificationPolicy }))
-              }
-              className="min-w-0"
+          </CardHeader>
+          <CardContent className="grid min-w-0 grid-cols-1 gap-4">
+            <OperationErrorBanner
+              error={deleteError}
+              operation={t(
+                deleteError instanceof ApiError && deleteError.status === 502
+                  ? "profiles.error.deleteOracleCleanup"
+                  : "profiles.error.delete"
+              )}
+              testId="profile-delete-error"
             />
-            <SelectField
-              id="profile-clarification-max-rounds"
-              label={t("profiles.clarification.maxRounds")}
-              width="sm"
-              value={String(form.clarificationMaxRounds)}
-              options={CLARIFICATION_MAX_ROUNDS_OPTIONS.map((rounds) => ({
-                value: String(rounds),
-                label: t("profiles.clarification.maxRounds.value", { count: rounds }),
-              }))}
-              helper={t("profiles.clarification.maxRoundsHint")}
-              disabled={form.clarificationPolicy === "assume"}
-              onValueChange={(value) =>
-                onFormChange((current) => ({ ...current, clarificationMaxRounds: Number(value) }))
-              }
-              className="min-w-0"
-            />
-          </FormGrid>
-        </section>
 
-        {selectedProfile && profileAccessProfile ? (
-          <section className="grid gap-2">
-            <h3 className="text-sm font-semibold text-fg">{t("profiles.access.title")}</h3>
-            <p className="text-sm text-fg-muted">{t("profiles.access.hint")}</p>
-            {profileAccessProfile.allowed_roles.length > 0 ? (
-              // ロールはロール名で出す。ID（UUID）・コードは出さない（#1682）。
-              <RoleNameBadges
-                roles={profileAccessProfile.allowed_roles}
-                ariaLabel={t("profiles.access.title")}
-              />
-            ) : (
-              <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
-                {t("profiles.access.none")}
-              </p>
-            )}
-          </section>
-        ) : null}
+            <section className="grid gap-3">
+              <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.basic")}</h3>
+              {/* フォームの本文は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
+              <FormGrid>
+                {/* 名称の補足は欄の helper（欄の直下。読み上げと Tab の順でも名称の欄の次。WCAG 2.2 の 1.3.2。#6303）。
+                    以前は 2 列にまたがる行に置いて CSS の order で並べ替えていた（#631）。 */}
+                <TextField
+                  id="profile-name"
+                  label={t("profiles.field.name")}
+                  width="md"
+                  required
+                  value={form.name}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value.toUpperCase();
+                    onFormChange((current) => ({ ...current, name: value }));
+                    if (nameError) onNameErrorClear();
+                  }}
+                  onBlur={(event) => {
+                    const value = normalizeProfileName(event.currentTarget.value);
+                    onFormChange((current) => ({ ...current, name: value }));
+                  }}
+                  helper={t("profiles.field.nameHint")}
+                  error={nameError ? profileNameErrorMessage(nameError) : undefined}
+                  className="min-w-0"
+                />
+                <TextField
+                  id="profile-category"
+                  label={t("profiles.field.category")}
+                  width="md"
+                  required
+                  value={form.category}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onFormChange((current) => ({ ...current, category: value }));
+                    if (requiredErrors.category) onRequiredErrorClear("category");
+                  }}
+                  error={requiredErrors.category ? t("profiles.error.categoryRequired") : undefined}
+                  className="min-w-0"
+                />
+                {/* 既定の生成方式（#1524）。SQL 生成・チャットの初期の選択と、方式を指定しない問い合わせ（Agent の MCP）が使う。 */}
+                <SelectField
+                  id="profile-default-engine"
+                  label={t("profiles.field.defaultEngine")}
+                  value={form.defaultEngine}
+                  options={engineOptions}
+                  width="md"
+                  helper={t("profiles.field.defaultEngineHint")}
+                  onValueChange={(value) => onFormChange((current) => ({ ...current, defaultEngine: value }))}
+                  className="min-w-0"
+                />
+                {/* この環境で使える方式を読み取れなかった（Select AI と今の値だけを候補なしと見せない。#4817）。 */}
+                {engineLoadFailure ? (
+                  <div className="col-span-full min-w-0">{engineLoadFailure}</div>
+                ) : null}
+              </FormGrid>
+            </section>
 
-        <section data-testid="profile-allowed-object-list" className="grid gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.objects")}</h3>
-            <p className="mt-1 text-sm text-fg-muted">{t("profiles.field.allowedObjects")}</p>
-          </div>
-          <DbObjectSelectorToolbar
-            searchLabel={t("profiles.objects.filter")}
-            searchPlaceholder={t("profiles.objects.filterPlaceholder")}
-            searchValue={objectFilter}
-            onSearchChange={onObjectFilterChange}
-            resultLabel={t("objectSelector.resultCountWithSelected", {
-              visible: tableObjects.length + viewObjects.length,
-              total: tableObjectTotal + viewObjectTotal,
-              selected: form.allowedTables.length + form.allowedViews.length,
-            })}
-            dataTestId="profile-object-search-toolbar"
-          />
-          <div className="grid gap-3 xl:grid-cols-2">
-            <SchemaGroupedSelectionPanel
-              title={t("profiles.objects.tablesTitle")}
-              objects={tableObjects}
-              totalCount={tableObjectTotal}
-              selectedItems={form.allowedTables}
-              dataTestId="profile-allowed-table-list"
-              emptyTitle={t("profiles.objects.emptyTables")}
-              emptyHint={t("profiles.objects.emptyTablesHint")}
-              onToggle={onToggleTable}
-              loading={tableObjectsLoading}
-              loadError={tableLoadError}
-              onRetryLoad={onRetryTables}
-              disabled={busy}
-              hasActiveFilter={Boolean(objectFilter.trim())}
-              hasNextPage={tableHasNextPage}
-              loadingNextPage={tableLoadingNextPage}
-              loadMoreError={tableLoadMoreError}
-              onLoadMore={onLoadMoreTables}
-              onRetryLoadMore={onRetryLoadMoreTables}
-              ownerTotals={tableOwnerTotals}
-              onToggleSchema={onToggleTableSchema}
-            />
-            <SchemaGroupedSelectionPanel
-              title={t("profiles.objects.viewsTitle")}
-              objects={viewObjects}
-              totalCount={viewObjectTotal}
-              selectedItems={form.allowedViews}
-              dataTestId="profile-allowed-view-list"
-              emptyTitle={t("profiles.objects.emptyViews")}
-              emptyHint={t("profiles.objects.emptyViewsHint")}
-              onToggle={onToggleView}
-              loading={viewObjectsLoading}
-              loadError={viewLoadError}
-              onRetryLoad={onRetryViews}
-              disabled={busy}
-              hasActiveFilter={Boolean(objectFilter.trim())}
-              hasNextPage={viewHasNextPage}
-              loadingNextPage={viewLoadingNextPage}
-              loadMoreError={viewLoadMoreError}
-              onLoadMore={onLoadMoreViews}
-              onRetryLoadMore={onRetryLoadMoreViews}
-              ownerTotals={viewOwnerTotals}
-              onToggleSchema={onToggleViewSchema}
-            />
-          </div>
-        </section>
+            {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。チャットと Agent の MCP の問い合わせに効く。 */}
+            <section
+              aria-labelledby="profile-clarification-title"
+              className="grid gap-3"
+              data-testid="profile-clarification-settings"
+            >
+              <div>
+                <h3 id="profile-clarification-title" className="text-sm font-semibold text-fg">
+                  {t("profiles.clarification.title")}
+                </h3>
+                <p className="mt-1 text-sm text-fg-muted">{t("profiles.clarification.description")}</p>
+              </div>
+              <FormGrid>
+                <SelectField
+                  id="profile-clarification-policy"
+                  label={t("profiles.clarification.policy")}
+                  width="md"
+                  value={form.clarificationPolicy}
+                  options={[
+                    { value: "confirm", label: t("profiles.clarification.policy.confirm") },
+                    { value: "assume", label: t("profiles.clarification.policy.assume") },
+                  ]}
+                  helper={t("profiles.clarification.policyHint")}
+                  onValueChange={(value) =>
+                    onFormChange((current) => ({ ...current, clarificationPolicy: value as ClarificationPolicy }))
+                  }
+                  className="min-w-0"
+                />
+                <SelectField
+                  id="profile-clarification-max-rounds"
+                  label={t("profiles.clarification.maxRounds")}
+                  width="sm"
+                  value={String(form.clarificationMaxRounds)}
+                  options={CLARIFICATION_MAX_ROUNDS_OPTIONS.map((rounds) => ({
+                    value: String(rounds),
+                    label: t("profiles.clarification.maxRounds.value", { count: rounds }),
+                  }))}
+                  helper={t("profiles.clarification.maxRoundsHint")}
+                  disabled={form.clarificationPolicy === "assume"}
+                  onValueChange={(value) =>
+                    onFormChange((current) => ({ ...current, clarificationMaxRounds: Number(value) }))
+                  }
+                  className="min-w-0"
+                />
+              </FormGrid>
+            </section>
 
-        <SelectAiConfigFields
-          form={form}
-          setForm={onFormChange}
-          requiredErrors={requiredErrors}
-          onRequiredErrorClear={onRequiredErrorClear}
-        />
-
-        <section className="grid gap-3" aria-labelledby="profile-engine-assets-heading">
-          <div>
-            <h3 id="profile-engine-assets-heading" className="text-sm font-semibold text-fg">
-              {t("profiles.oracle.assets.title")}
-            </h3>
-            <p className="mt-1 text-sm text-fg-muted">{t("profiles.oracle.assets.hint")}</p>
-          </div>
-          <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface p-3 text-sm text-fg">
-            <input
-              type="checkbox"
-              checked={rebuildAgentAssets}
-              onChange={(event) => onRebuildAgentAssetsChange(event.currentTarget.checked)}
-              className="h-4 w-4 rounded-sm border-border text-accent-fg"
-            />
-            <span>{t("profiles.oracle.assets.refreshAgent")}</span>
-          </label>
-        </section>
-
-        {/* 保存（Oracle 反映）の事前条件。保存の操作の直前に出し、満たすまで「保存」を無効にする
-            （DeepSec の事前条件と同じ出し方。messaging.md §10。#1683）。 */}
-        {selectAiCredentialMissing ? (
-          <SelectAiCredentialPrecondition
-            id={PROFILE_SAVE_CREDENTIAL_PRECONDITION_ID}
-            testId="profile-save-credential-precondition"
-            operation={t("profiles.oracle.precondition.operation")}
-            action={t("profiles.action.save")}
-            credentialName={selectAiCredentialName}
-            canOpenSettings={canOpenSelectAiCredential}
-            rechecking={recheckingSelectAiCredential}
-            onRecheck={onRecheckSelectAiCredential}
-          />
-        ) : null}
-        <ExecutionConfirmationField
-          value={oracleConfirmation}
-          onChange={onOracleConfirmationChange}
-          confirmed={oracleConfirmed}
-          placeholder="ADMIN_EXECUTE"
-          expectedLabel="ADMIN_EXECUTE"
-          helper={t("profiles.oracle.executeHint")}
-          actions={
-            <>
-              <Button
-                type="button"
-                variant="primary"
-                size="lg"
-                loading={saving}
-                disabled={!oracleConfirmed || saving || selectAiCredentialMissing}
-                aria-describedby={
-                  selectAiCredentialMissing ? PROFILE_SAVE_CREDENTIAL_PRECONDITION_ID : undefined
-                }
-                onClick={onSave} icon={Save}>
-                <span>{t("profiles.action.save")}</span>
-              </Button>
-              <ClearActionButton
-                label={t("profiles.oracle.actions.clear")}
-                size="lg"
-                className="w-full sm:w-auto"
-                disabled={!canClearOracleExecution || saving}
-                onClick={onOracleExecutionClear}
-              />
-            </>
-          }
-        />
-
-        {/* 保存ボタンはフォームの中（確認語と並ぶ）なので、欄に結び付かない保存の失敗はボタンの直下の
-            FormStatus の 1 か所だけに出す（Toast に重ねない。messaging.md §3.3.1。#585）。 */}
-        {saveError ? (
-          <div data-testid="profile-save-error" className="grid justify-items-start gap-2">
-            <FormStatus tone="danger" message={saveError} />
-            {saveConflict ? (
-              <Button
-                type="button"
-                variant="secondary"
-                icon={RefreshCw}
-                loading={reloadingLatest}
-                onClick={onReloadLatest}
-              >
-                {t("profiles.conflict.reload")}
-              </Button>
+            {selectedProfile && profileAccessProfile ? (
+              <section className="grid gap-2">
+                <h3 className="text-sm font-semibold text-fg">{t("profiles.access.title")}</h3>
+                <p className="text-sm text-fg-muted">{t("profiles.access.hint")}</p>
+                {profileAccessProfile.allowed_roles.length > 0 ? (
+                  // ロールはロール名で出す。ID（UUID）・コードは出さない（#1682）。
+                  <RoleNameBadges
+                    roles={profileAccessProfile.allowed_roles}
+                    ariaLabel={t("profiles.access.title")}
+                  />
+                ) : (
+                  <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
+                    {t("profiles.access.none")}
+                  </p>
+                )}
+              </section>
             ) : null}
-          </div>
-        ) : null}
-        <ProfileSaveResultRegion
-          rebuildAgentAssets={rebuildAgentAssets}
-          oracleSyncJob={oracleSyncJob}
-          oracleSyncSubmissionError={oracleSyncSubmissionError}
-          oracleSyncSubmissionErrorCode={oracleSyncSubmissionErrorCode}
-          retryingOracleSync={retryingOracleSync}
-          onRetryOracleSync={onRetryOracleSync}
-          dbProfileListSync={dbProfileListSync}
-        />
+
+            <section data-testid="profile-allowed-object-list" className="grid gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.objects")}</h3>
+                <p className="mt-1 text-sm text-fg-muted">{t("profiles.field.allowedObjects")}</p>
+              </div>
+              <DbObjectSelectorToolbar
+                searchLabel={t("profiles.objects.filter")}
+                searchPlaceholder={t("profiles.objects.filterPlaceholder")}
+                searchValue={objectFilter}
+                onSearchChange={onObjectFilterChange}
+                resultLabel={t("objectSelector.resultCountWithSelected", {
+                  visible: tableObjects.length + viewObjects.length,
+                  total: tableObjectTotal + viewObjectTotal,
+                  selected: form.allowedTables.length + form.allowedViews.length,
+                })}
+                dataTestId="profile-object-search-toolbar"
+              />
+              <div className="grid gap-3 xl:grid-cols-2">
+                <SchemaGroupedSelectionPanel
+                  title={t("profiles.objects.tablesTitle")}
+                  objects={tableObjects}
+                  totalCount={tableObjectTotal}
+                  selectedItems={form.allowedTables}
+                  dataTestId="profile-allowed-table-list"
+                  emptyTitle={t("profiles.objects.emptyTables")}
+                  emptyHint={t("profiles.objects.emptyTablesHint")}
+                  onToggle={onToggleTable}
+                  loading={tableObjectsLoading}
+                  loadError={tableLoadError}
+                  onRetryLoad={onRetryTables}
+                  disabled={busy}
+                  hasActiveFilter={Boolean(objectFilter.trim())}
+                  hasNextPage={tableHasNextPage}
+                  loadingNextPage={tableLoadingNextPage}
+                  loadMoreError={tableLoadMoreError}
+                  onLoadMore={onLoadMoreTables}
+                  onRetryLoadMore={onRetryLoadMoreTables}
+                  ownerTotals={tableOwnerTotals}
+                  onToggleSchema={onToggleTableSchema}
+                />
+                <SchemaGroupedSelectionPanel
+                  title={t("profiles.objects.viewsTitle")}
+                  objects={viewObjects}
+                  totalCount={viewObjectTotal}
+                  selectedItems={form.allowedViews}
+                  dataTestId="profile-allowed-view-list"
+                  emptyTitle={t("profiles.objects.emptyViews")}
+                  emptyHint={t("profiles.objects.emptyViewsHint")}
+                  onToggle={onToggleView}
+                  loading={viewObjectsLoading}
+                  loadError={viewLoadError}
+                  onRetryLoad={onRetryViews}
+                  disabled={busy}
+                  hasActiveFilter={Boolean(objectFilter.trim())}
+                  hasNextPage={viewHasNextPage}
+                  loadingNextPage={viewLoadingNextPage}
+                  loadMoreError={viewLoadMoreError}
+                  onLoadMore={onLoadMoreViews}
+                  onRetryLoadMore={onRetryLoadMoreViews}
+                  ownerTotals={viewOwnerTotals}
+                  onToggleSchema={onToggleViewSchema}
+                />
+              </div>
+            </section>
+
+            <SelectAiConfigFields
+              form={form}
+              setForm={onFormChange}
+              requiredErrors={requiredErrors}
+              onRequiredErrorClear={onRequiredErrorClear}
+            />
+
+            <section className="grid gap-3" aria-labelledby="profile-engine-assets-heading">
+              <div>
+                <h3 id="profile-engine-assets-heading" className="text-sm font-semibold text-fg">
+                  {t("profiles.oracle.assets.title")}
+                </h3>
+                <p className="mt-1 text-sm text-fg-muted">{t("profiles.oracle.assets.hint")}</p>
+              </div>
+              <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface p-3 text-sm text-fg">
+                <input
+                  type="checkbox"
+                  checked={rebuildAgentAssets}
+                  onChange={(event) => onRebuildAgentAssetsChange(event.currentTarget.checked)}
+                  className="h-4 w-4 rounded-sm border-border text-accent-fg"
+                />
+                <span>{t("profiles.oracle.assets.refreshAgent")}</span>
+              </label>
+            </section>
+
+            {/* 保存（Oracle 反映）の事前条件。保存の操作の直前に出し、満たすまで「保存」を無効にする
+                （DeepSec の事前条件と同じ出し方。messaging.md §10。#1683）。 */}
+            {selectAiCredentialMissing ? (
+              <SelectAiCredentialPrecondition
+                id={PROFILE_SAVE_CREDENTIAL_PRECONDITION_ID}
+                testId="profile-save-credential-precondition"
+                operation={t("profiles.oracle.precondition.operation")}
+                action={t("profiles.action.save")}
+                credentialName={selectAiCredentialName}
+                canOpenSettings={canOpenSelectAiCredential}
+                rechecking={recheckingSelectAiCredential}
+                onRecheck={onRecheckSelectAiCredential}
+              />
+            ) : null}
+            <ExecutionConfirmationField
+              value={oracleConfirmation}
+              onChange={onOracleConfirmationChange}
+              confirmed={oracleConfirmed}
+              placeholder="ADMIN_EXECUTE"
+              expectedLabel="ADMIN_EXECUTE"
+              helper={t("profiles.oracle.executeHint")}
+              actions={
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    loading={saving}
+                    disabled={!oracleConfirmed || saving || selectAiCredentialMissing}
+                    aria-describedby={
+                      selectAiCredentialMissing ? PROFILE_SAVE_CREDENTIAL_PRECONDITION_ID : undefined
+                    }
+                    onClick={onSave} icon={Save}>
+                    <span>{t("profiles.action.save")}</span>
+                  </Button>
+                  <ClearActionButton
+                    label={t("profiles.oracle.actions.clear")}
+                    size="lg"
+                    className="w-full sm:w-auto"
+                    disabled={!canClearOracleExecution || saving}
+                    onClick={onOracleExecutionClear}
+                  />
+                </>
+              }
+            />
+
+            {/* 保存ボタンはフォームの中（確認語と並ぶ）なので、欄に結び付かない保存の失敗はボタンの直下の
+                FormStatus の 1 か所だけに出す（Toast に重ねない。messaging.md §3.3.1。#585）。 */}
+            {saveError ? (
+              <div data-testid="profile-save-error" className="grid justify-items-start gap-2">
+                <FormStatus tone="danger" message={saveError} />
+                {saveConflict ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={RefreshCw}
+                    loading={reloadingLatest}
+                    onClick={onReloadLatest}
+                  >
+                    {t("profiles.conflict.reload")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            <ProfileSaveResultRegion
+              rebuildAgentAssets={rebuildAgentAssets}
+              oracleSyncJob={oracleSyncJob}
+              oracleSyncSubmissionError={oracleSyncSubmissionError}
+              oracleSyncSubmissionErrorCode={oracleSyncSubmissionErrorCode}
+              retryingOracleSync={retryingOracleSync}
+              onRetryOracleSync={onRetryOracleSync}
+              dbProfileListSync={dbProfileListSync}
+            />
+          </CardContent>
+        </Card>
       </div>
     </fieldset>
   );
@@ -2361,22 +2366,30 @@ export function ProfileManagementPage() {
               idPrefix="profile-management"
               ariaLabel={selectedProfile ? t("profiles.editor.edit") : t("profiles.editor.new")}
               processing={profileWorkspaceProcessing}
+              // 枠は最初のブロックの Card が持つ（詳細画面の最初のブロック。#4538）。
+              framed={false}
             >
               {selectedProfile || profileParam === "new" ? (
                 editor
-              ) : profileDetailQuery.isError ? (
-                <ErrorState
-                  message={profileDetailQuery.error instanceof Error ? profileDetailQuery.error.message : t("profiles.error.load")}
-                  onRetry={() => void profileDetailQuery.refetch()}
-                />
               ) : (
-                <TimedLoadingState
-                  label={t("profiles.detail.loading")}
-                  operationKey="profile-detail-load"
-                  testId="profile-editor-loading"
-                >
-                  <FormSkeleton fields={5} testId="profile-editor-skeleton" />
-                </TimedLoadingState>
+                <Card>
+                  <CardContent className="pt-5">
+                    {profileDetailQuery.isError ? (
+                      <ErrorState
+                        message={profileDetailQuery.error instanceof Error ? profileDetailQuery.error.message : t("profiles.error.load")}
+                        onRetry={() => void profileDetailQuery.refetch()}
+                      />
+                    ) : (
+                      <TimedLoadingState
+                        label={t("profiles.detail.loading")}
+                        operationKey="profile-detail-load"
+                        testId="profile-editor-loading"
+                      >
+                        <FormSkeleton fields={5} testId="profile-editor-skeleton" />
+                      </TimedLoadingState>
+                    )}
+                  </CardContent>
+                </Card>
               )}
             </DbObjectManagementPanelShell>
           </>

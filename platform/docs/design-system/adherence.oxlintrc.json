@@ -154,6 +154,10 @@
             "message": "<table> を手書きしない。@production-ready/ui の DataTable（stickyHeader / visibleRows / selectedRowKey 等）を使う。固定表頭・表示行数・行の選択状態・aria-sort は DataTable が持つ（#129 / #530）。例外は元の文書の表を再現して編集するグリッド（見出し行がなく列数が表ごとに変わるもの）だけで、理由を添えて局所的に除外する。"
           },
           {
+            "selector": "JSXOpeningElement[name.name='Section'] > JSXAttribute[name.name='actions'] JSXOpeningElement[name.name='ObjectActionBar']",
+            "message": "対象への操作（ObjectActionBar）を Section の actions に入れない。対象への操作を持つ最初のブロックは Card にし、CardHeader の CardTitle の右に置く（docs/design-system/README.md §4「詳細・作成・編集の画面の操作」、#4538）。"
+          },
+          {
             "selector": "JSXOpeningElement[name.name='PageHeader'] > JSXAttribute[name.name='actions'] :matches(JSXElement, JSXFragment)",
             "message": "PageHeader の actions に JSX（Button 等）を渡さない。{ id, kind, label, icon, onClick } の配列で渡す。配列なら danger → utility → secondary → primary の順に並び、狭い画面では primary 以外が「その他の操作」にまとまる（docs/design-system/README.md §4「PageHeader」、#800）。"
           },

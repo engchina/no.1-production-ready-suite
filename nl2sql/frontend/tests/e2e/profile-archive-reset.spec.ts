@@ -334,6 +334,9 @@ test("一覧の編集ボタンでエディタを開き、一覧に戻るで戻�
   const backButton = page.getByRole("button", { name: "一覧へ戻る", exact: true });
   await expect(editorPanel).toHaveAttribute("data-management-id", "profile-management");
   await expect(editorPanel.getByRole("button", { name: "一覧へ戻る", exact: true })).toHaveCount(0);
+  // 最初のブロックは 3 製品で共有の Card で、対象への操作は見出しの行に置く（#4538）。
+  const firstCard = editorPanel.locator("[data-card]").first();
+  await expect(firstCard.locator(":scope > div").first().getByTestId("profile-editor-actions")).toBeVisible();
   const [backButtonBox, editorPanelBox] = await Promise.all([
     backButton.boundingBox(),
     editorPanel.boundingBox(),

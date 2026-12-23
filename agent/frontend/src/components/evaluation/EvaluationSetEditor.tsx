@@ -5,6 +5,8 @@ import {
   Button,
   Card,
   CardContent,
+  CardHeader,
+  CardTitle,
   DEFAULT_PAGE_SIZE,
   EmptyState,
   FormActionBar,
@@ -432,92 +434,92 @@ export function EvaluationSetEditor({
         }}
       />
       <PageBody wide className="space-y-6">
-        <Section
-          title={t("evaluation.set.basic")}
-          actions={
-            evaluationSet ? (
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+            <CardTitle className="flex items-center gap-2">
+              <FlaskConical size={20} aria-hidden />
+              {t("evaluation.set.basic")}
+            </CardTitle>
+            {evaluationSet ? (
               <ObjectActionBar
                 actions={objectActions}
                 ariaLabel={t("common.entityActions", { name: evaluationSet.name })}
                 moreLabel={t("common.moreActions")}
                 testId="evaluation-set-actions"
               />
-            ) : undefined
-          }
-        >
-          <Card>
-            <CardContent className="space-y-4 pt-5">
-              {/* 欄は値の種類の幅（名前 md・説明は全幅、FormGrid の 60rem まで。#1891）。 */}
-              <FormGrid columns={1}>
-                <TextField
-                  id="evaluation-set-name"
-                  label={t("evaluation.set.name")}
-                  width="md"
-                  required
-                  maxLength={100}
-                  value={draft.name}
-                  error={nameError}
-                  onValueChange={(value) => setField("name", value)}
-                />
-                <TextareaField
-                  id="evaluation-set-description"
-                  label={t("evaluation.set.description")}
-                  width="full"
-                  rows={2}
-                  maxLength={500}
-                  value={draft.description}
-                  onValueChange={(value) => setField("description", value)}
-                />
-              </FormGrid>
-              {evaluationSet ? (
-                <>
-                  <p className="text-sm text-fg">
-                    <span className="text-fg-muted">{`${t("evaluation.form.agent")}: `}</span>
-                    {agentName}
-                  </p>
-                  {/* 「評価を開始」（上の操作）で評価する業務 Agent（#1845）と版（#810）。 */}
-                  <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-                    <SearchableSelectField
-                      labels={searchableSelectLabels()}
-                      id="evaluation-set-evaluated-agent"
-                      label={t("evaluation.set.evaluatedAgent")}
-                      helper={t("evaluation.set.evaluatedAgentHelper")}
-                      // 対象の選択（業務 Agent）は lg（#1891）。
-                      width="lg"
-                      value={evaluatedAgent?.id ?? draft.agentId}
-                      options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
-                      onValueChange={(value) => {
-                        setEvaluatedAgentId(value);
-                        setVersionChoice(null);
-                      }}
-                    />
-                    <EvaluationVersionField
-                      id="evaluation-set-version"
-                      agent={evaluatedAgent}
-                      value={version}
-                      onChange={setVersionChoice}
-                    />
-                  </div>
-                  {agentsFailure}
-                </>
-              ) : (
-                <>
-                <SearchableSelectField
-                  labels={searchableSelectLabels()}
-                  id="evaluation-set-agent"
-                  label={t("evaluation.form.agent")}
-                  helper={t("evaluation.set.agentHelper")}
-                  width="lg"
-                  value={draft.agentId}
-                  options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
-                  onValueChange={(value) => setField("agentId", value)}
-                />
+            ) : null}
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* 欄は値の種類の幅（名前 md・説明は全幅、FormGrid の 60rem まで。#1891）。 */}
+            <FormGrid columns={1}>
+              <TextField
+                id="evaluation-set-name"
+                label={t("evaluation.set.name")}
+                width="md"
+                required
+                maxLength={100}
+                value={draft.name}
+                error={nameError}
+                onValueChange={(value) => setField("name", value)}
+              />
+              <TextareaField
+                id="evaluation-set-description"
+                label={t("evaluation.set.description")}
+                width="full"
+                rows={2}
+                maxLength={500}
+                value={draft.description}
+                onValueChange={(value) => setField("description", value)}
+              />
+            </FormGrid>
+            {evaluationSet ? (
+              <>
+                <p className="text-sm text-fg">
+                  <span className="text-fg-muted">{`${t("evaluation.form.agent")}: `}</span>
+                  {agentName}
+                </p>
+                {/* 「評価を開始」（上の操作）で評価する業務 Agent（#1845）と版（#810）。 */}
+                <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                  <SearchableSelectField
+                    labels={searchableSelectLabels()}
+                    id="evaluation-set-evaluated-agent"
+                    label={t("evaluation.set.evaluatedAgent")}
+                    helper={t("evaluation.set.evaluatedAgentHelper")}
+                    // 対象の選択（業務 Agent）は lg（#1891）。
+                    width="lg"
+                    value={evaluatedAgent?.id ?? draft.agentId}
+                    options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                    onValueChange={(value) => {
+                      setEvaluatedAgentId(value);
+                      setVersionChoice(null);
+                    }}
+                  />
+                  <EvaluationVersionField
+                    id="evaluation-set-version"
+                    agent={evaluatedAgent}
+                    value={version}
+                    onChange={setVersionChoice}
+                  />
+                </div>
                 {agentsFailure}
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </Section>
+              </>
+            ) : (
+              <>
+              <SearchableSelectField
+                labels={searchableSelectLabels()}
+                id="evaluation-set-agent"
+                label={t("evaluation.form.agent")}
+                helper={t("evaluation.set.agentHelper")}
+                width="lg"
+                value={draft.agentId}
+                options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                onValueChange={(value) => setField("agentId", value)}
+              />
+              {agentsFailure}
+              </>
+            )}
+          </CardContent>
+        </Card>
 
         <Section title={t("evaluation.set.cases")} description={t("evaluation.set.casesDescription")}>
           <div className="flex flex-wrap gap-2">

@@ -883,7 +883,7 @@ function SearchAnswerProfileEditor({
         <Card>
           <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
-              <Sparkles size={20} className="text-accent-fg" aria-hidden />
+              <Sparkles size={20} aria-hidden />
               {t("searchAnswerProfiles.form.title")}
             </CardTitle>
             {initial ? (

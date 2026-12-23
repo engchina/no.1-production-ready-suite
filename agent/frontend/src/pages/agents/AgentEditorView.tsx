@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { FlaskConical, Rocket, RotateCcw, Save } from "lucide-react";
+import { Bot, FlaskConical, Rocket, RotateCcw, Save } from "lucide-react";
 import {
   FieldSkeleton,
   Banner,
@@ -10,6 +10,8 @@ import {
   ButtonLink,
   Card,
   CardContent,
+  CardHeader,
+  CardTitle,
   FormActionBar,
   FormGrid,
   ListPicker,
@@ -620,94 +622,98 @@ export function AgentEditorView({
           </>
         ) : null}
         {agent ? (
-          <Section
-            title={t("editor.overview")}
-            actions={
+          <Card className="min-w-0">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+              <CardTitle className="flex items-center gap-2">
+                <Bot size={20} aria-hidden />
+                {t("editor.overview")}
+              </CardTitle>
               <ObjectActionBar
                 actions={editorActions}
                 ariaLabel={t("common.entityActions", { name: agent.name })}
                 moreLabel={t("common.moreActions")}
                 testId="agent-object-actions"
               />
-            }
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge
-                variant={agent.enabled ? "success" : "neutral"}
-                label={agent.enabled ? t("agent.enabled") : t("agent.disabled")}
-              />
-              <AgentVersionBadges agent={agent} />
-              <span className="text-xs text-fg-muted">{`${t("common.updatedAt")}: ${formatDate(agent.updated_at)}`}</span>
-            </div>
-            {publishBlocked ? (
-              <p className="text-xs text-fg-muted" data-testid="agent-save-before-publish">
-                {t("agent.version.saveBeforePublish")}
-              </p>
-            ) : null}
-            {/* 公開の状態の案内は版の区画の 1 つの枠（messaging.md §3.4.3。#5183）。 */}
-            <CombinedBanner
-              items={[
-                agent.published_version !== null && agent.skill_updates?.length
-                  ? {
-                      // 公開中の版に固定したスキルが変わった（#1855）。利用者の Run は固定した中身で動く。
-                      id: "skills-updated",
-                      severity: "warning",
-                      title: t("agent.version.skillsUpdated"),
-                      testId: "agent-skills-updated",
-                      children: (
-                      <div className="min-w-0 space-y-2">
-                        <p>
-                          {t("agent.version.skillsUpdatedHint", {
-                            version: agent.published_version,
-                            skills: agent.skill_updates
-                              .map((id) => availableSkills.find((skill) => skill.id === id)?.name ?? id)
-                              .join("、"),
-                          })}
-                        </p>
-                        {/* 差分 → 評価で比べる → スキルの更新だけを公開（#1867）。 */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          {!readOnly ? (
-                            <Button
+            </CardHeader>
+            <CardContent className="grid min-w-0 grid-cols-1 gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge
+                  variant={agent.enabled ? "success" : "neutral"}
+                  label={agent.enabled ? t("agent.enabled") : t("agent.disabled")}
+                />
+                <AgentVersionBadges agent={agent} />
+                <span className="text-xs text-fg-muted">{`${t("common.updatedAt")}: ${formatDate(agent.updated_at)}`}</span>
+              </div>
+              {publishBlocked ? (
+                <p className="text-xs text-fg-muted" data-testid="agent-save-before-publish">
+                  {t("agent.version.saveBeforePublish")}
+                </p>
+              ) : null}
+              {/* 公開の状態の案内は版の区画の 1 つの枠（messaging.md §3.4.3。#5183）。 */}
+              <CombinedBanner
+                items={[
+                  agent.published_version !== null && agent.skill_updates?.length
+                    ? {
+                        // 公開中の版に固定したスキルが変わった（#1855）。利用者の Run は固定した中身で動く。
+                        id: "skills-updated",
+                        severity: "warning",
+                        title: t("agent.version.skillsUpdated"),
+                        testId: "agent-skills-updated",
+                        children: (
+                        <div className="min-w-0 space-y-2">
+                          <p>
+                            {t("agent.version.skillsUpdatedHint", {
+                              version: agent.published_version,
+                              skills: agent.skill_updates
+                                .map((id) => availableSkills.find((skill) => skill.id === id)?.name ?? id)
+                                .join("、"),
+                            })}
+                          </p>
+                          {/* 差分 → 評価で比べる → スキルの更新だけを公開（#1867）。 */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!readOnly ? (
+                              <Button
+                                size="sm"
+                                icon={Rocket}
+                                loading={publishSkillUpdates.isPending}
+                                onClick={() => publishSkillUpdates.mutate([agent.id])}
+                                data-testid="agent-publish-skill-updates"
+                              >
+                                {t("agent.skillUpdates.publishOne")}
+                              </Button>
+                            ) : null}
+                            <ButtonLink
+                              to={evaluationHref(agent.id)}
+                              linkComponent={Link}
+                              variant="secondary"
                               size="sm"
-                              icon={Rocket}
-                              loading={publishSkillUpdates.isPending}
-                              onClick={() => publishSkillUpdates.mutate([agent.id])}
-                              data-testid="agent-publish-skill-updates"
+                              icon={FlaskConical}
+                              testId="agent-skill-updates-evaluate"
                             >
-                              {t("agent.skillUpdates.publishOne")}
-                            </Button>
-                          ) : null}
-                          <ButtonLink
-                            to={evaluationHref(agent.id)}
-                            linkComponent={Link}
-                            variant="secondary"
-                            size="sm"
-                            icon={FlaskConical}
-                            testId="agent-skill-updates-evaluate"
-                          >
-                            {t("agent.skillUpdates.evaluateShort")}
-                          </ButtonLink>
+                              {t("agent.skillUpdates.evaluateShort")}
+                            </ButtonLink>
+                          </div>
+                          <SkillUpdateDiffDisclosure agentId={agent.id} testId="agent-skill-updates-diff" />
                         </div>
-                        <SkillUpdateDiffDisclosure agentId={agent.id} testId="agent-skill-updates-diff" />
-                      </div>
-                      ),
-                    }
-                  : null,
-                agent.published_version !== null && agent.skills_pinned === false
-                  ? {
-                      id: "skills-not-pinned",
-                      severity: "info",
-                      testId: "agent-skills-not-pinned",
-                      children: t("agent.version.skillsNotPinned", { version: agent.published_version }),
-                    }
-                  : null,
-                // 公開するまで利用者のチャット・Run には使えない（管理者は Run の画面の「下書きで実行」で試せる）。
-                agent.published_version === null
-                  ? { id: "unpublished", severity: "info", children: t("agent.version.unpublishedHint") }
-                  : null,
-              ]}
-            />
-          </Section>
+                        ),
+                      }
+                    : null,
+                  agent.published_version !== null && agent.skills_pinned === false
+                    ? {
+                        id: "skills-not-pinned",
+                        severity: "info",
+                        testId: "agent-skills-not-pinned",
+                        children: t("agent.version.skillsNotPinned", { version: agent.published_version }),
+                      }
+                    : null,
+                  // 公開するまで利用者のチャット・Run には使えない（管理者は Run の画面の「下書きで実行」で試せる）。
+                  agent.published_version === null
+                    ? { id: "unpublished", severity: "info", children: t("agent.version.unpublishedHint") }
+                    : null,
+                ]}
+              />
+            </CardContent>
+          </Card>
         ) : null}
         {sharing}
         {/* 保存の対象（基本・スキル・データの範囲）を包み、その末尾に確定の行を置く（#1786）。 */}

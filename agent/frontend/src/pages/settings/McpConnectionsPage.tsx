@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RotateCcw, RefreshCw, Save, Trash2 } from "lucide-react";
+import { PlugZap, Plus, RotateCcw, RefreshCw, Save, Trash2 } from "lucide-react";
 import {
   Banner,
   Button,
   Card,
   CardContent,
+  CardHeader,
+  CardTitle,
   DataTable,
   DEFAULT_PAGE_SIZE,
   EmptyState,
@@ -912,18 +914,20 @@ function McpConnectionEditor({
       />
       <PageBody wide className="space-y-6">
         {connection ? (
-          <Section
-            title={t("editor.overview")}
-            actions={
+          <Card className="min-w-0">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+              <CardTitle className="flex items-center gap-2">
+                <PlugZap size={20} aria-hidden />
+                {t("editor.overview")}
+              </CardTitle>
               <ObjectActionBar
                 actions={actions}
                 ariaLabel={t("common.entityActions", { name: connection.server_id })}
                 moreLabel={t("common.moreActions")}
                 testId="mcp-server-object-actions"
               />
-            }
-          >
-            <div className="space-y-3">
+            </CardHeader>
+            <CardContent className="grid min-w-0 grid-cols-1 gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
                   variant={connection.configured ? "success" : "warning"}
@@ -945,8 +949,8 @@ function McpConnectionEditor({
                 </Banner>
               ) : null}
               <McpConnectionNotice connection={connection} />
-            </div>
-          </Section>
+            </CardContent>
+          </Card>
         ) : null}
         {/* 保存の対象（接続・認証）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-6">

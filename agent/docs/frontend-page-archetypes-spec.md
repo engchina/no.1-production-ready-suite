@@ -70,6 +70,7 @@ updated: 2026-11-28
 | スキル | Skill ID | 概要 / 基本情報 / 内部依存。ビルトイン・ファイル・env は読み取り専用の詳細 | 削除（実行時に追加したスキルだけ） |
 | MCP 接続 | 接続 ID | 概要 / 接続 / 認証（秘密は `SecretField`）/ ツール（tools/list の取得。結果は `SettingsTestResultPanel`。#814） | 削除（RAG / NL2SQL・宣言の接続は削除不可） |
 
+- 対象への操作を持つ最初の節（概要。評価セット・自動実行は基本情報）は共有の `Card`。`CardHeader` に見出し（ナビと同じアイコン）と `ObjectActionBar` を置く（platform の decisions-layout.md「詳細・作成・編集の画面の操作」。#4538）。
 - 開く・閉じるは履歴に積む。再読込・戻る / 進むで同じ対象が開く。新規作成に成功したら作成した対象へ、エディタで削除したら一覧へ、どちらも `replace` で移る（戻るで空の新規フォームや消えた対象へ戻さない）。
 - 「一覧へ戻る」は `PageHeader` の `back`（左上・タイトルの上。読み上げ名は「{一覧}の一覧へ戻る」）。2 階層のパンくずは出さない（#618）。`back` も §2 の離脱ガードの対象。
 - 保存・作成・導入・追加の失敗は、欄に結び付くもの（未入力・JSON の形式）は欄の直下、それ以外は確定の行（フォームの末尾の `FormActionBar`）の直上の共有 `SaveErrorBanner` の 1 か所だけに出す（UX 契約 messaging.md §3.3.1。#585 / #1786）。Toast には重ねない。testId は `agent-save-error` / `skill-save-error` / `mcp-server-save-error`。
