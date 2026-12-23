@@ -501,6 +501,14 @@ def test_guide_domain_with_other_number_is_another_domain() -> None:
     # 質問が番号なしの名前だけを書いても、番号つきの業務を名指ししたとはしない。
     assert status(f"業務Aの{question}") == {"business_domains": "unverified"}
     assert status(f"10_業務Aの{question}") == {"business_domains": "matched"}
+    # 別の業務も番号なしなら名指しにならず、ガイドは外れない。番号つきなら外れる。
+    vocabulary = ["10_業務A", "20_業務B"]
+    for text, expected in (
+        (f"業務Bの{question}", {"business_domains": "unverified"}),
+        (f"20_業務Bの{question}", None),
+    ):
+        context = build_guide_context(text, [guide], business_vocabulary=vocabulary)
+        assert applicability_status(guide[2], context) == expected
 
 
 def test_document_and_tool_conditions_ignore_user_claims() -> None:
