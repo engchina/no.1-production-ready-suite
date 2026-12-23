@@ -3,14 +3,14 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const settingsJa = {
-  "settings.graph.title": "Graph の構築",
-  "settings.graph.scope": "すべてのナレッジベースに共通の抽出モデルと上限を設定します。保存しても構築は始まりません。",
+  "settings.graphBuild.subtitle": "すべてのナレッジベースに共通の抽出モデルと上限を設定します。保存しても構築は始まりません。",
+  "settings.graph.title": "抽出モデルと処理の上限",
   "settings.graph.loading": "Graph の設定を読み込んでいます。",
   "settings.graph.failure": "Graph の設定を読み込めませんでした。",
   "settings.graph.ready": "保存済みの設定で Graph を実行できます。",
   "settings.graph.blocked": "保存済みの設定では Graph を実行できません。",
   "settings.graph.credential": "運用設定の「Graph Credential」で認証情報を作成してください。",
-  "settings.graph.modelMissing": "抽出モデルと埋め込みモデルを設定してください。",
+  "settings.graph.modelMissing": "抽出モデル ID と、モデル設定の埋め込みモデルを設定してください。",
   "settings.graph.database": "データベースで Graph の機能または認証情報を利用できません。",
   "settings.graph.other": "実行環境の設定を確認してください。",
   "settings.graph.model": "抽出モデル ID",
@@ -18,7 +18,7 @@ export const settingsJa = {
   "settings.graph.regionReselect": "保存済みの {region} は選べなくなりました。別のリージョンを選び直してください。",
   "settings.graph.reasoningEffort": "推論の量",
   "settings.graph.reasoningEffortHelp": "none は指定を送らず、モデルの既定を使います。",
-  "settings.graph.embedding": "埋め込みモデルは共通の設定を使います。{model}（{region}）",
+  "settings.graph.embedding": "埋め込みモデルはモデル設定の値を使います。{model}（{region}）",
   "settings.graph.unset": "未設定",
   "settings.graph.limits": "処理の上限",
   "settings.graph.max_concurrent": "同時実行数",

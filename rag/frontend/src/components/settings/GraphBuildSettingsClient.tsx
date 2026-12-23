@@ -1,10 +1,10 @@
 import {
-  Banner, Disclosure, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
+  Banner, Card, CardContent, CardHeader, CardTitle, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
   SaveErrorBanner, SelectField, TextField, TimedLoadingState,
 } from "@production-ready/ui";
 import { REASONING_EFFORT_OPTIONS, type EnterpriseAiReasoningEffort } from "@production-ready/system-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Network, RotateCcw, Save } from "lucide-react";
+import { RotateCcw, Save, Workflow } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, request } from "@/lib/api";
@@ -42,13 +42,20 @@ function message(field: keyof typeof limits, value: string) {
     ? undefined : t("settings.graph.range", { min, max });
 }
 
-export function GraphPolicy() {
-  const [visited, setVisited] = useState(false);
-  return <PageBody wide className="pt-0">
-    <Disclosure icon={Network} summary={t("settings.graph.title")} description={t("settings.graph.scope")}
-      data-testid="graph-policy" onOpenChange={(open) => { if (open) setVisited(true); }}>
-      {visited && <PolicyForm />}
-    </Disclosure>
+/** Graph の構築の共通設定（抽出モデルと処理の上限）。ナレッジベースごとの構築の設定は持たない（#7045）。 */
+export function GraphBuildSettingsClient() {
+  return <PageBody wide>
+    <Card data-testid="graph-policy">
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
+            <Workflow size={20} aria-hidden />
+          </div>
+          <CardTitle>{t("settings.graph.title")}</CardTitle>
+        </div>
+      </CardHeader>
+      <CardContent><PolicyForm /></CardContent>
+    </Card>
   </PageBody>;
 }
 
@@ -80,7 +87,7 @@ function PolicyForm() {
   }
   const data = query.data;
   if (query.isPending) return <TimedLoadingState operationKey="graph-policy" label={t("settings.graph.loading")}>
-    <FormSkeleton fields={8} />
+    <FormSkeleton fields={6} />
   </TimedLoadingState>;
   if (query.isError || !data || denied) return <ApiErrorState error={error} fallback={t("settings.graph.failure")}
     onRetry={reload} retrying={query.isFetching} />;

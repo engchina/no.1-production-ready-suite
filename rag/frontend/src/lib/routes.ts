@@ -50,6 +50,7 @@ export const APP_ROUTES = {
   settingsVectorIndex: "/settings/vector-index",
   settingsEvaluation: "/settings/evaluation",
   settingsEntityIndex: "/settings/entity-index",
+  settingsGraphBuild: "/settings/graph-build",
   settingsModel: SYSTEM_SETTINGS_PATHS.model,
   settingsDatabase: SYSTEM_SETTINGS_PATHS.database,
   settingsSystemTables: "/settings/system-tables",

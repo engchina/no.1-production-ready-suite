@@ -32,6 +32,7 @@ export const MENU_PERMISSIONS = {
   settingsGuardrail: "menu.settings_guardrail",
   settingsEvaluation: "menu.settings_evaluation",
   settingsEntityIndex: "menu.settings_entity_index",
+  settingsGraphBuild: "menu.settings_graph_build",
   settingsSystemTables: "menu.settings_system_tables",
   settingsServices: "menu.settings_services",
   settingsOci: "menu.settings_oci",
