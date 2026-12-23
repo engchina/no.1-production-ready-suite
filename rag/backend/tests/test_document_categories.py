@@ -221,7 +221,7 @@ async def test_category_master_crud_on_real_oracle() -> None:
         assert (in_use.value.child_count, in_use.value.document_count) == (0, 1)
         with pytest.raises(CategoryInUseError) as has_child:
             await store.delete(large)
-        assert has_child.value.child_count == 1
+        assert has_child.value.child_count == 2
 
         # 番号だけが違う分類は、文書に使われていないので消せて、名前を変えても文書に及ばない。
         await store.delete(twin_small)
