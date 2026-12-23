@@ -99,7 +99,7 @@ function flatten(nodes: readonly DocumentCategory[], ancestors: DocumentCategory
  * backend が 409 で止め、理由を通知に出す。
  */
 export function DocumentCategoriesClient() {
-  const query = useDocumentCategories();
+  const query = useDocumentCategories({ alwaysFresh: true });
   const confirm = useConfirm();
   const canManage = useAuth().hasPermission(MENU_PERMISSIONS.documentCategories);
   const [searchParams, setSearchParams] = useSearchParams();

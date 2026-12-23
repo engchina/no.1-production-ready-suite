@@ -258,6 +258,24 @@ for (const { name, children, documents, reason } of [
   });
 }
 
+test("使っていた文書が無くなった分類は、画面を開き直すとすぐに削除できる", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "画面の移動だけの違いで、結果は画面幅で変わらない");
+  const state = await mockCategories(page);
+  state.tree[1].document_count = 2;
+  await page.goto("/document-categories");
+  await openActions(page, "l2");
+  await expect(page.getByRole("menuitem", { name: "削除" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  // 別の画面で文書を削除した後の状態。キャッシュを保ったまま（再読込せずに）戻る。
+  await page.getByRole("link", { name: "ナレッジベース", exact: true }).click();
+  await expect(page).toHaveURL(/knowledge-bases/);
+  state.tree[1].document_count = 0;
+  await page.getByRole("link", { name: "文書の分類", exact: true }).click();
+  await expect(page.getByTestId("document-category-l2")).toContainText("文書 0 件");
+  await openActions(page, "l2");
+  await expect(page.getByRole("menuitem", { name: "削除" })).toBeEnabled();
+});
+
 test("画面を開いた後に使われ始めた分類の削除は、理由を通知に出して止める", async ({ page }) => {
   const state = await mockCategories(page);
   await page.goto("/document-categories");
