@@ -293,7 +293,7 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   const refresh = root.getByRole("button", { name: "対象を再確認" });
   scenario.reason = "RESOURCE_LIMIT";
   await refresh.click();
-  await expect(root.getByText(/Graph の実行上限を超える/)).toBeVisible();
+  await expect(root.getByText(/Graph の実行上限（同時実行数または 1 回の文書数）を超える/)).toBeVisible();
   await expect(root.getByText("12,345 文字")).toBeVisible();
   await expect(start).toBeDisabled();
   scenario.reason = "WORKER_UNAVAILABLE";

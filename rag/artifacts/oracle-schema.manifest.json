@@ -238,8 +238,8 @@
     },
     {
       "name": "graph_limits",
-      "sha256": "3fe371bc6adf623f9388bdaae170ef9f6a0bc2c86ec4170656f62fdb964caa7c",
-      "statement_count": 3,
+      "sha256": "f0283c306102db4594d4d5a9a4535f56bff86556e56d88c7f12987615aaad2e3",
+      "statement_count": 1,
       "table_name": "rag_global_graph_policy"
     },
     {
@@ -309,8 +309,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "c967ded99c1998c769389b0015fe709bff2409de7ab4a4fd84ad35d8bdb6b5bc",
-  "statement_count": 183,
+  "sha256": "f1caab3f76b5fe71e95a0ce2ab8d2f06b229254f14eca72a1b713bfac70c0e60",
+  "statement_count": 181,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

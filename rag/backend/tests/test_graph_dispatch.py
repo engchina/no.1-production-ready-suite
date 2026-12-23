@@ -120,8 +120,9 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     monkeypatch.setattr(gate, "_execute", write)
     monkeypatch.setattr(graph_limits, "lock", Mock())
     monkeypatch.setattr(graph_limits, "inputs", Mock(return_value=(1, 100)))
-    reserve = Mock()
-    monkeypatch.setattr(graph_limits, "reserve", reserve)
+    available = Mock(return_value=True)
+    monkeypatch.setattr(graph_limits, "policy", Mock(return_value=(1, Mock())))
+    monkeypatch.setattr(graph_limits, "available", available)
     jobs = Mock(created_build_id="new", kb_id="kb")
     jobs.enqueue.return_value.build_id = "new"
     request = confirmation(policy_digest=policy.digest)
@@ -131,7 +132,13 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     assert gate.prepare(jobs, request) == (jobs.enqueue.return_value, None)
     jobs.get.assert_called_once_with("new")
     write.assert_called_once()
-    reserve.assert_called_once()
+    available.assert_called_once()
+    assert available.call_args.kwargs == {"build_id": "new"}  # 受付中の自分は数えない。
+    jobs.created_build_id = "new"
+    available.return_value = False
+    with pytest.raises(BuildConflict):
+        gate.prepare(jobs, request)
+    write.assert_called_once()
 
 
 @pytest.mark.parametrize("state", ["QUEUED", "RUNNING", "CANCELLING"])

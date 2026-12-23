@@ -524,7 +524,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 211
+    assert len(statements) == 212
     assert all(
         statement.startswith(
             (
@@ -716,6 +716,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261221_6998_retire_graph_trials",
         "20261222_7004_graph_cost_settings",
         "20261222_7007_retire_huggingface_settings",
+        "20261223_7043_graph_limits",
     ]
 
 
@@ -994,6 +995,24 @@ def test_graph_cost_settings_keep_stopped_environments_stopped() -> None:
         assert "REMOVE '$.allow_unknown_cost', REMOVE '$.hard_cost_limit_usd'" in sql
 
 
+def test_retired_graph_limits_drop_only_the_reservation_table() -> None:
+    """上限の値と予約の表だけを消し、過去の migration は変えない（#7043）。"""
+    sections = {item.name: item for item in oracle_schema.oracle_schema_migration_sections()}
+    section = sections["20261223_7043_graph_limits"]
+    assert "RAG_GLOBAL_GRAPH_RESERVATIONS" in section.destructive_note
+    assert section.sql.count("DROP TABLE") == 1
+    assert "DROP TABLE rag_global_graph_reservations " in section.sql
+    for name in ("max_daily_runs", "max_characters", "max_daily_characters"):
+        assert f"REMOVE '$.{name}'" in section.sql
+    # 適用済みの DB を outdated にしない。
+    assert (
+        hashlib.sha256(sections["20261216_6587_graph_limits"].sql.encode()).hexdigest()
+        == "9597269008bd1828134c91fffd0afde6dff0abf6d2965e2488b1a7961c07840d"
+    )
+    current = {item.name: item.sql for item in oracle_schema.oracle_schema_sections()}
+    assert "reservations" not in current["graph_limits"]
+
+
 def test_ivf_migration_rebuilds_only_the_derived_index() -> None:
     sections = {
         section.name: section.sql for section in oracle_schema.oracle_schema_migration_sections()
@@ -1053,8 +1072,12 @@ def test_evaluation_source_workbooks_migration_only_adds_objects() -> None:
 
 def test_huggingface_settings_retirement_deletes_only_its_permission() -> None:
     """画面を消した後に残る権限だけを消す（#7007）。残すとロールを保存できない。"""
-    section = oracle_schema.oracle_schema_migration_sections()[-1]
-    assert section.name == "20261222_7007_retire_huggingface_settings" and section.destructive
+    section = next(
+        item
+        for item in oracle_schema.oracle_schema_migration_sections()
+        if item.name == "20261222_7007_retire_huggingface_settings"
+    )
+    assert section.destructive
     assert section.sql.count("DELETE FROM") == 1 and "DROP" not in section.sql
     assert "USING 'menu.settings_huggingface'" in section.sql
     assert "menu.settings_huggingface" not in ALL_PERMISSION_CODES

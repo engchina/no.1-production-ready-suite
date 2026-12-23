@@ -18,7 +18,7 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.blocked.NO_CONFIG": "構築設定で設定を作成してください。",
   "knowledgeBases.graph.volume": "対象の文字数",
   "knowledgeBases.graph.characters": "{count} 文字",
-  "knowledgeBases.graph.blocked.RESOURCE_LIMIT": "Graph の実行上限を超えるため構築できません。時間をおいて再確認するか、システム管理者にご相談ください。",
+  "knowledgeBases.graph.blocked.RESOURCE_LIMIT": "Graph の実行上限（同時実行数または 1 回の文書数）を超えるため構築できません。ほかの構築が終わってから再確認するか、システム管理者にご相談ください。",
   "knowledgeBases.graph.blocked.WORKER_UNAVAILABLE": "構築処理が有効でないか、モデルを利用できません。システム管理者にご確認ください。",
   "knowledgeBases.graph.archived": "アーカイブ済みのナレッジベースでは構築できません。",
   "knowledgeBases.graph.saveFirst": "構築設定の変更を保存するか、破棄してください。",

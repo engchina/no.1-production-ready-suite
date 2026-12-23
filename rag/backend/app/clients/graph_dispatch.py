@@ -146,13 +146,11 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
     current = execution(jobs)
     if not current or current.digest != policy.digest:
         raise BuildConflict
-    graph_limits.reserve(
-        jobs.conn,
-        knowledge_base_id=jobs.kb_id,
-        build_id=build.build_id,
-        documents=documents,
-        characters=characters,
-    )
+    _, config = graph_limits.policy(jobs.conn, get_settings())
+    if not graph_limits.available(
+        jobs.conn, config, documents, characters, build_id=build.build_id
+    ):
+        raise BuildConflict
     _execute(
         jobs.conn,
         """UPDATE rag_kb_graph_builds SET usage_json=:payload

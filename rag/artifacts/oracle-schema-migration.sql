@@ -5587,3 +5587,25 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261223_7043_graph_limits
+DECLARE
+    v_count NUMBER;
+BEGIN
+    UPDATE rag_global_graph_policy
+    SET policy_json = JSON_TRANSFORM(policy_json, REMOVE '$.max_daily_runs',
+            REMOVE '$.max_characters', REMOVE '$.max_daily_characters'),
+        revision = revision + 1,
+        updated_at = SYSTIMESTAMP
+    WHERE JSON_EXISTS(policy_json, '$.max_daily_runs')
+       OR JSON_EXISTS(policy_json, '$.max_characters')
+       OR JSON_EXISTS(policy_json, '$.max_daily_characters');
+
+    SELECT COUNT(*) INTO v_count FROM user_tables
+    WHERE table_name = 'RAG_GLOBAL_GRAPH_RESERVATIONS';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE
+            'DROP TABLE rag_global_graph_reservations CASCADE CONSTRAINTS PURGE';
+    END IF;
+END;
+/
