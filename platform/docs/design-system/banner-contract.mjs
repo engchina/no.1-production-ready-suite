@@ -33,7 +33,9 @@ function hasMargin(opening) {
 function successValues(node) {
   switch (node?.type) {
     case "Literal": return node.value === "success" ? [node] : [];
+    case "TemplateLiteral": return !node.expressions.length && node.quasis[0].value.cooked === "success" ? [node] : [];
     case "JSXExpressionContainer":
+    case "TSSatisfiesExpression":
     case "TSAsExpression": return successValues(node.expression);
     case "LogicalExpression": return [...successValues(node.left), ...successValues(node.right)];
     case "ConditionalExpression": return [...successValues(node.consequent), ...successValues(node.alternate)];
@@ -41,12 +43,18 @@ function successValues(node) {
   }
 }
 
-/** CombinedBanner の items に直接書いた項目（条件つきを含む）。 */
+/** CombinedBanner の items に直接書いた項目（条件つき・展開・`.map` の戻り値を含む）。 */
 function bannerItems(node) {
   switch (node?.type) {
     case "ObjectExpression": return [node];
     case "ArrayExpression": return node.elements.flatMap(bannerItems);
-    case "JSXExpressionContainer": return bannerItems(node.expression);
+    case "SpreadElement": return bannerItems(node.argument);
+    case "JSXExpressionContainer":
+    case "TSSatisfiesExpression":
+    case "TSAsExpression": return bannerItems(node.expression);
+    case "CallExpression": return node.callee.property?.name === "map" ? bannerItems(node.arguments[0]) : [];
+    // ブロックの本体は追わない（式をそのまま返す arrow だけ）。
+    case "ArrowFunctionExpression": return bannerItems(node.body);
     case "LogicalExpression": return [...bannerItems(node.left), ...bannerItems(node.right)];
     case "ConditionalExpression": return [...bannerItems(node.consequent), ...bannerItems(node.alternate)];
     default: return [];

@@ -152,7 +152,9 @@ for (const scope of process.argv.slice(2)) {
       .filter((m) => m.ruleId === "banners/success").length;
     const shared = scope === "platform/packages/ui";
     for (const jsx of ['<Banner severity="success" />', '<Banner severity={"success"} />', '<Banner severity={a ? "success" : "warning"} />',
-      '<CombinedBanner items={[a && { id: "x", severity: "success" }]} />', '<CombinedBanner items={[{ id: "x", severity: a ? "info" : "success" }]} />']) {
+      '<CombinedBanner items={[a && { id: "x", severity: "success" }]} />', '<CombinedBanner items={[{ id: "x", severity: a ? "info" : "success" }]} />',
+      '<CombinedBanner items={[b].map((id) => ({ id, severity: "success" as const }))} />',
+      '<CombinedBanner items={[...(a ? [{ id: "x", severity: "success" }] : [])]} />', '<Banner severity={`success`} />']) {
       assert.equal(await success(jsx), shared ? 0 : 1, jsx);
     }
     for (const jsx of ['<Banner severity={b === "success" ? "info" : "warning"} />', '<Banner severity="info" title="success" />',

@@ -210,7 +210,6 @@ function Editor({ data, name, url, reload, onPublish }: {
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
     {access.edit && node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
-    {write.isSuccess && !dirty && !changedReview && <GraphWriteResult draft={!!source.draft} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
     {confirm || !access.edit ? <dl className="space-y-2 rounded-lg border border-border p-3">
       {reviewSummary && <div><dt className="text-xs text-fg-muted">{t("graph.review.title")}</dt>
@@ -257,6 +256,8 @@ function Editor({ data, name, url, reload, onPublish }: {
       {access.edit && <Button disabled={(!dirty && !changedReview) || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>}
       {access.publish && source.draft && <Button disabled={dirty || changedReview || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
+    {/* 結果は押したボタンの直下に出す。先頭に出すと、長い編集の面では画面の外になる（messaging.md §10.1。#7068）。 */}
+    {write.isSuccess && !dirty && !changedReview && <GraphWriteResult draft={!!source.draft} />}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {total > 50 && <OffsetPagination total={total} offset={offset ?? 0} count={Math.min(50, total - (offset ?? 0))}
       limit={50} ariaLabel={t("graph.editHistory")} labels={paginationLabels()}

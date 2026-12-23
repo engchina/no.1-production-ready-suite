@@ -396,6 +396,8 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await dialog.getByRole("button", { name: "下書きに保存" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "下書きに保存" }).click();
   await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
+  // 結果は押したボタンの直下に出し、スクロールしなくても見える（#7068）。
+  await expect(dialog.getByText("下書きを保存しました。")).toBeInViewport();
   expect(writes).toMatchObject([{ item_id: "n0", build_id: "build-a", expected_revision: 0, expected_publication: "manual",
     edit: { name: "新しい企画部", aliases: ["企画", "担当部門"], alias_proofs: [
       { value: "企画", source_id: "s_" + "f".repeat(64), start: 1, scope: "document" },
@@ -405,6 +407,7 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
   // 公開の後は次の操作の案内なので、緑ではない枠で残す（#7068）。
   await expect(dialog.getByRole("status").filter({ hasText: /公開しました。閉じて/ })).toHaveAttribute("data-surface-tint", "info");
+  await expect(dialog.getByText(/公開しました。閉じて/)).toBeInViewport();
   await expect(dialog.getByText(/更新者 合成管理者 A/)).toBeVisible();
   await expect(dialog.getByText(/更新者 （削除済みのユーザー）/)).toBeVisible();
   expect(writes[1]).toEqual({ build_id: "build-a", item_id: "n0", expected_revision: 1 });
