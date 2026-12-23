@@ -13,13 +13,12 @@ from typing import Any
 
 import pytest
 from pytest import MonkeyPatch
-from rag_parser_core.language import builtin_pack, resolve
 
 import app.rag.pipeline as pipeline_module
 from app.api.routes import search as search_route
 from app.config import Settings, get_settings
 from app.main import app
-from app.rag import graph_answer, published_language_runtime
+from app.rag import graph_answer
 from app.rag.evaluation import EvaluationRunner
 from app.rag.graph_answer import GraphHandoff
 from app.rag.pipeline import RagPipeline
@@ -27,7 +26,7 @@ from app.rag.search_answer_profile_config import (
     SearchAnswerProfileConfig,
 )
 from app.schemas.evaluation import EvaluationCase
-from tests.language_release_api_support import FakeReleaseStore
+from tests.language_release_api_support import install_published_language
 from tests.support import AsgiTestClient
 from tests.test_answer_engine import FakeGenAi, FakeOracle, _fake_llm
 from tests.test_search_search_answer_profile import FakeViewOracle
@@ -195,16 +194,7 @@ def test_published_answer_labels_reach_answer(
 
     monkeypatch.setattr(search_route, "select_graph_sources", selected)
     monkeypatch.setattr(graph_answer, "select_graph_sources", selected)
-    pack = resolve(builtin_pack(), {"answer_labels": {"citation_prefix": "合成の出典＝"}})
-    store = FakeReleaseStore()
-    store.snapshot.current = store.snapshot.current.model_copy(
-        update={"effective": pack.to_dict(), "hash": pack.hash, "ingest_hash": pack.ingest_hash}
-    )
-
-    async def initialized() -> FakeReleaseStore:
-        return store
-
-    monkeypatch.setattr(published_language_runtime, "initialized_release_store", initialized)
+    install_published_language(monkeypatch, {"answer_labels": {"citation_prefix": "合成の出典＝"}})
 
     response = client.post(path, json=body)
 

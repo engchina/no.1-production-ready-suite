@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from pr_backend_core.logging import StructuredFormatter
+from rag_parser_core.language import current_pack
 
 from app.clients import ai_calls
 from app.clients.wiki_store import WikiSnapshot
@@ -20,6 +21,7 @@ from app.rag.wiki_diagnostics import failure_fields
 from app.rag.wiki_models import fingerprint
 from app.rag.wiki_paragraphs import Paragraph, SentenceTooLarge
 from app.rag.wiki_prepare import WikiRequestBuilder
+from tests.language_release_api_support import install_published_language
 from tests.test_wiki_compiler import Model, units
 
 
@@ -623,3 +625,39 @@ async def test_wiki_reads_default_for_each_model_call(monkeypatch: Any) -> None:
     client = wiki_jobs.WikiDefaultTextModel(lambda settings: settings)
     assert await client.generate("", "", response_schema_name="wiki_contexts") == "初回"
     assert await client.generate("", "", response_schema_name="wiki_contexts") == "次回"
+
+
+async def test_wiki_build_keeps_the_language_published_at_its_start(
+    setup: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """参照の読み取りから公開まで、開始時の公開版を使う(途中の公開は次の構築から。#7098)。"""
+    jobs, store, model = setup
+    releases = install_published_language(monkeypatch, {"numbers": {"chapter_units": ["合成章"]}})
+    started = releases.snapshot.current.hash
+    store.source = replace(store.source, source_metadata={"chunk-a": {}})
+    store.oracle = None
+    seen: list[tuple[str, str]] = []
+
+    async def source_inputs(*_args: object) -> tuple[dict[str, Any], dict[str, Any]]:
+        seen.append(("source_inputs", current_pack().hash))
+        releases.publish_overrides({"references": {"previous_words": ["合成の先"]}})
+        return {}, {}
+
+    generate, finish = model.generate, store.finish
+
+    async def generating(*args: Any, **kwargs: Any) -> Any:
+        seen.append(("generate", current_pack().hash))
+        return await generate(*args, **kwargs)
+
+    async def finishing(*args: Any, **kwargs: Any) -> None:
+        seen.append(("finish", current_pack().hash))
+        await finish(*args, **kwargs)
+
+    monkeypatch.setattr(module, "source_inputs", source_inputs)
+    monkeypatch.setattr(model, "generate", generating)
+    monkeypatch.setattr(store, "finish", finishing)
+    await jobs.build("document-a", "owner-a")
+    assert store.state["status"] == "READY"
+    assert {name for name, _ in seen} == {"source_inputs", "generate", "finish"}
+    assert {value for _, value in seen} == {started}
+    assert releases.snapshot.current.hash != started

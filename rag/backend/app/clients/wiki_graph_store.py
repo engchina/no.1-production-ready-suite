@@ -16,6 +16,8 @@ from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from rag_parser_core.language import current_pack
+
 from app.clients.oracle import (
     OracleClient,
     _int_value,
@@ -29,6 +31,7 @@ from app.clients.oracle_read_stats import read_lobs_as_values
 from app.clients.wiki_graph_index import section_id as section_id
 from app.clients.wiki_reference_index import DocumentNames, ReferenceTargets
 from app.clients.wiki_store import WIKI_PAGE_FROM, WIKI_PUBLISHED_SQL
+from app.rag.cross_references import reference_name_key
 from app.rag.wiki_models import WikiPage
 
 
@@ -98,10 +101,26 @@ class GraphScope:
     units: dict[str, tuple[str, str]]  # 単位 → (案内, 文書)
     pages: dict[str, tuple[str, str]]  # 案内 → (単位, 文書)
     names: DocumentNames
+    # 参照の名前の (保存した比較形, 今の言語資源で作った比較形)。保存した比較形は構築時の言語資源で
+    # 作ってあり、公開の後は今の別名と合わないことがある（#7098）。
+    reference_keys: list[tuple[str, str]]
     # 参照先の章節の候補。参照先になった文書の分だけ、最初に要るときに読む。
     targets: ReferenceTargets = field(default_factory=lambda: ReferenceTargets([]))
     # 図に出す単位の見出し（案内 → 単位・文書・見出し・章節）。出した案内の分だけ読む。
     refs: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def stored_keys_to(self, documents: Sequence[str]) -> list[str]:
+        """これらの文書を指しうる参照の、保存した比較形（参照元を索引から引く鍵）。
+
+        種類の呼び名で書いた参照も拾う（#5795）。当たる文書は、引いた参照の名前を出る向きと
+        同じ照合で解いて決める。
+        """
+        exact = {key for doc in documents for key in self.names.keys(doc)}
+        # 比較形は空白・改行を含まないので、改行でつないでも別名をまたいで当たらない。
+        aliases = "\n".join(alias for doc in documents for alias in self.names.aliases(doc))
+        return sorted(
+            {stored for stored, key in self.reference_keys if key in exact or key in aliases}
+        )
 
 
 class WikiGraphStore:
@@ -111,7 +130,12 @@ class WikiGraphStore:
     async def _scope(self, kb_id: str) -> GraphScope:
         """範囲の案内の集合と文書の名前。DB が前の読み込みから変わっていなければ使い回す。"""
         where, binds = graph_scope(kb_id)
-        key = (where, *sorted((name, str(value)) for name, value in binds.items()))
+        # 文書の別名と見出しの比較形は言語資源で変わるので、鍵に言語資源の hash を入れる（#7098）。
+        key = (
+            current_pack().hash,
+            where,
+            *sorted((name, str(value)) for name, value in binds.items()),
+        )
         # 版は範囲より先に読む。間に変更が入っても、新しい範囲に古い版が付くだけで、次の要求で
         # 読み直す（古い範囲を新しい版で使い回すことはない）。
         row = await self.oracle._fetch_one(_SCOPE_VERSION_SQL, {})
@@ -134,17 +158,26 @@ class WikiGraphStore:
         self, kb_id: str, key: tuple[object, ...], version: tuple[object, ...]
     ) -> GraphScope:
         cte, cte_binds = visible_pages_cte(kb_id)
-        rows, names = await asyncio.gather(
+        # 参照は案内の公開と同じ取引で変わるので、範囲と同じ版で使い回せる。
+        rows, names, references = await asyncio.gather(
             self.oracle._fetch_all(
                 f"WITH {cte} SELECT page_id,unit_id,document_id FROM visible", cte_binds
             ),
             self._document_names(kb_id),
+            self.oracle._fetch_all(
+                "SELECT DISTINCT target_key,target_name FROM rag_wiki_references", {}
+            ),
         )
         scope = GraphScope(
             version,
             {str(r["unit_id"]): (str(r["page_id"]), str(r["document_id"])) for r in rows},
             {str(r["page_id"]): (str(r["unit_id"]), str(r["document_id"])) for r in rows},
             names,
+            [
+                (str(r["target_key"]), current)
+                for r in references
+                if (current := reference_name_key(str(r["target_name"])))
+            ],
         )
         if version:
             _SCOPES[key] = scope
@@ -298,24 +331,14 @@ class WikiGraphStore:
         ref_out_clause, ref_out_binds = _oracle_in_predicate("page_id", "graph_hit_ro", page_ids)
 
         target_docs = sorted({doc_id for _, doc_id in in_scope.values()})
-        all_keys = sorted({key for doc_id in target_docs for key in names.keys(doc_id)})
-        all_aliases = sorted({alias for doc_id in target_docs for alias in names.aliases(doc_id)})
 
         incoming_query: Awaitable[list[dict[str, Any]]] | None = None
-        if all_keys or all_aliases:
-            clauses: list[str] = []
-            extra: dict[str, object] = {}
-            if all_keys:
-                clause, extra = _oracle_in_predicate("r.target_key", "graph_hit_rk", all_keys)
-                clauses.append(clause)
-            for index, alias in enumerate(all_aliases):
-                clauses.append(f"INSTR(:graph_hit_ra{index},r.target_key)>0")
-                extra[f"graph_hit_ra{index}"] = alias
+        if keys := scope.stored_keys_to(target_docs):
+            clause, key_binds = _oracle_in_predicate("r.target_key", "graph_hit_rk", keys)
             incoming_query = self.oracle._fetch_all(
-                f"""SELECT r.target_key,r.target_section,r.page_id
-                FROM rag_wiki_references r
-                WHERE ({" OR ".join(clauses)})""",
-                extra,
+                f"""SELECT r.target_name,r.target_section,r.page_id
+                FROM rag_wiki_references r WHERE {clause}""",
+                key_binds,
             )
 
         excerpt_query = self.oracle._fetch_all(
@@ -397,7 +420,7 @@ class WikiGraphStore:
                     continue
                 src_doc = src_info[1]
                 section = str(row.get("target_section") or "")
-                for target_doc in names.resolve_key(str(row["target_key"]), exclude=src_doc):
+                for target_doc in names.resolve(str(row["target_name"]), exclude=src_doc):
                     if target_doc not in target_doc_set:
                         continue
                     resolved_page = paths.resolve(target_doc, section)
@@ -561,26 +584,16 @@ class WikiGraphStore:
             (row, names.resolve(str(row["target_name"]), exclude=document_id)) for row in references
         ]
         targets = {target for _, docs in outgoing for target in docs}
-        keys = sorted(names.keys(document_id))
-        aliases = sorted(names.aliases(document_id))
         candidates: list[dict[str, Any]] = []
         candidate_query: Awaitable[list[dict[str, Any]]] | None = None
-        if keys or aliases:
-            # 種類の呼び名で書いた参照も拾い、当たる文書は出る向きと同じ照合で決める（#5795）。
-            clauses: list[str] = []
-            extra: dict[str, object] = {}
-            if keys:
-                clause, extra = _oracle_in_predicate("r.target_key", "graph_ref_key", keys)
-                clauses.append(clause)
-            for index, alias in enumerate(aliases):
-                clauses.append(f"INSTR(:graph_ref_alias{index},r.target_key)>0")
-                extra[f"graph_ref_alias{index}"] = alias
+        if keys := scope.stored_keys_to([document_id]):
+            clause, key_binds = _oracle_in_predicate("r.target_key", "graph_ref_key", keys)
             candidate_query = self.oracle._fetch_all(
-                f"""SELECT r.relation,r.target_key,r.target_section,r.page_id
+                f"""SELECT r.relation,r.target_name,r.target_section,r.page_id
                 FROM rag_wiki_references r
-                WHERE ({" OR ".join(clauses)}) AND r.document_id<>:graph_doc
+                WHERE {clause} AND r.document_id<>:graph_doc
                 ORDER BY r.page_id,r.ordinal""",
-                {**extra, "graph_doc": document_id},
+                {**key_binds, "graph_doc": document_id},
             )
             # 自分を指す参照の章節は自分の文書の単位で解くので、参照先の候補と一緒に先に読む。
             targets.add(document_id)
@@ -600,7 +613,7 @@ class WikiGraphStore:
             row
             for row in candidates
             if document_id
-            in names.resolve_key(str(row["target_key"]), exclude=str(row["document_id"]))
+            in names.resolve(str(row["target_name"]), exclude=str(row["document_id"]))
         ]
         for row, docs in outgoing:
             section = str(row.get("target_section") or "")

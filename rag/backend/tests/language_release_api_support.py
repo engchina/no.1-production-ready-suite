@@ -4,9 +4,11 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
-from rag_parser_core.language import build_pack, builtin_pack
+import pytest
+from rag_parser_core.language import build_pack, builtin_pack, resolve
 
 from app.clients.language_pack_release_store import LanguagePackReleaseConflict
+from app.rag import published_language_runtime
 from app.schemas.language_pack_release import (
     LanguagePackRelease,
     LanguagePackReleaseList,
@@ -125,3 +127,31 @@ class FakeReleaseStore:
                 for item in list(reversed(self.releases))[offset : offset + limit]
             ],
         )
+
+    def publish_overrides(self, overrides: dict[str, Any]) -> LanguagePackRelease:
+        """組み込みの言語資源に ``overrides`` を重ねた内容を、今の公開版にする。"""
+        pack = resolve(builtin_pack(), overrides)
+        release = self.snapshot.current.model_copy(
+            update={
+                "id": f"synthetic-{pack.hash[:8]}",
+                "effective": pack.to_dict(),
+                "hash": pack.hash,
+                "ingest_hash": pack.ingest_hash,
+            }
+        )
+        self.snapshot = self.snapshot.model_copy(update={"current": release})
+        return release
+
+
+def install_published_language(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, Any]
+) -> FakeReleaseStore:
+    """要求と裏の処理が読む公開版を、``overrides`` を重ねた言語資源にする。"""
+    store = FakeReleaseStore()
+    store.publish_overrides(overrides)
+
+    async def initialized() -> FakeReleaseStore:
+        return store
+
+    monkeypatch.setattr(published_language_runtime, "initialized_release_store", initialized)
+    return store
