@@ -13,17 +13,21 @@ from typing import Any
 
 import pytest
 from pytest import MonkeyPatch
+from rag_parser_core.language import builtin_pack, resolve
 
 import app.rag.pipeline as pipeline_module
 from app.api.routes import search as search_route
 from app.config import Settings, get_settings
 from app.main import app
+from app.rag import graph_answer, published_language_runtime
 from app.rag.evaluation import EvaluationRunner
+from app.rag.graph_answer import GraphHandoff
 from app.rag.pipeline import RagPipeline
 from app.rag.search_answer_profile_config import (
     SearchAnswerProfileConfig,
 )
 from app.schemas.evaluation import EvaluationCase
+from tests.language_release_api_support import FakeReleaseStore
 from tests.support import AsgiTestClient
 from tests.test_answer_engine import FakeGenAi, FakeOracle, _fake_llm
 from tests.test_search_search_answer_profile import FakeViewOracle
@@ -161,3 +165,50 @@ async def test_evaluation_runs_cases_with_answer_engine() -> None:
     assert metrics.mrr == 1.0
     # 回答の記録(引用・根拠・実行記録)から測る指標も求まる(#591)。
     assert metrics.required_evidence_recall is None
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/search", {"search_answer_profile_id": "bv-1", "query": "受注の登録方法は？"}),
+        (
+            "/api/graph/answer",
+            {
+                "profile_id": "bv-1",
+                "question": "受注の登録方法は？",
+                "source_ids": ["s_" + "0" * 64],
+            },
+        ),
+    ],
+    ids=["search", "graph-answer"],
+)
+def test_published_answer_labels_reach_answer(
+    monkeypatch: MonkeyPatch, path: str, body: dict[str, Any]
+) -> None:
+    """公開した言語資源の見出しが、本物の回答フローの回答に出る(#7096。D-2181)。"""
+    oracle = _install_real_pipeline(
+        monkeypatch, {"bv-1": SearchAnswerProfileConfig(knowledge_base_ids=["kb-1"])}
+    )
+
+    async def selected(*_args: object) -> GraphHandoff:
+        return GraphHandoff("bv-1", ("s_" + "0" * 64,), tuple(oracle.chunks), {})
+
+    monkeypatch.setattr(search_route, "select_graph_sources", selected)
+    monkeypatch.setattr(graph_answer, "select_graph_sources", selected)
+    pack = resolve(builtin_pack(), {"answer_labels": {"citation_prefix": "合成の出典＝"}})
+    store = FakeReleaseStore()
+    store.snapshot.current = store.snapshot.current.model_copy(
+        update={"effective": pack.to_dict(), "hash": pack.hash, "ingest_hash": pack.ingest_hash}
+    )
+
+    async def initialized() -> FakeReleaseStore:
+        return store
+
+    monkeypatch.setattr(published_language_runtime, "initialized_release_store", initialized)
+
+    response = client.post(path, json=body)
+
+    assert response.status_code == 200, response.text
+    answer = response.json()["data"]["answer"]
+    assert "登録ボタン" in answer
+    assert "合成の出典＝" in answer
