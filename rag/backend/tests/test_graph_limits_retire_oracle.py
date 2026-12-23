@@ -104,6 +104,12 @@ def test_concurrency_is_counted_from_builds(oracle_schema_locked: None) -> None:
                 "INSERT INTO rag_knowledge_bases (knowledge_base_id, name) VALUES (:id, :id)",
                 {"id": kb_id},
             )
+            cursor.execute(
+                """INSERT INTO rag_kb_graph_configs
+                (knowledge_base_id, revision, config_digest, config_json, actor_uuid)
+                VALUES (:kb, 1, :digest, JSON('{}'), 'actor')""",
+                {"kb": kb_id, "digest": "a" * 64},
+            )
             assert graph_limits.available(connection, config, 1, 1)
             cursor.execute(
                 """INSERT INTO rag_kb_graph_builds (knowledge_base_id, build_id, actor_uuid,
