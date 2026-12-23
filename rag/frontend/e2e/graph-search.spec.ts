@@ -653,7 +653,8 @@ async function setupEdge(page: Page, mode: "references" | "manual" | "automatic"
   const writes: Record<string, unknown>[] = [];
   const proof = "s_" + "a".repeat(64);
   const target = "n_" + "b".repeat(64);
-  const text = "企画部は月次報告の内容を確認してから承認します。";
+  // 保存の画面では、確認も結果も面の高さを超える長い原文にする。
+  const text = "企画部は月次報告の内容を確認してから承認します。".repeat(mode === "manual" || mode === "automatic" ? 80 : 1);
   const publication = mode === "automatic" ? "automatic" : "manual";
   await page.route("**/graph/governance**", (route) => {
     const post = route.request().method() === "POST";
@@ -777,7 +778,7 @@ for (const mode of ["manual", "automatic"] as const) {
     expect(writes).toEqual([]);
     await review.click();
     await dialog.getByRole("button", { name: mode === "manual" ? "下書きに保存" : "保存して公開" }).click();
-    await expect(dialog.getByText(mode === "manual" ? /下書きを保存しました/ : /公開しました/)).toBeVisible();
+    await expect(dialog.getByText(mode === "manual" ? /下書きを保存しました/ : /公開しました/)).toBeInViewport();
     expect(writes).toEqual([{ build_id: "build-a", source: "n0", target, source_id: proof,
       expected_publication: publication, confirmed: true, ...(mode === "manual" ? { type_id: "approve" } : { label: "承認" }) }]);
     await expectNoPageOverflow(page);
