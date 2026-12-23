@@ -2365,10 +2365,10 @@ def save_model_settings(
                 raise HTTPException(status_code=409, detail=MODEL_SETTINGS_CONFLICT_MESSAGE)
             # 保存済みの東京を保つ他節の保存は許可し、東京への新規変更だけを拒否する。
             current_regions = model_payload(settings).generative_ai
-            for field in ("embedding_region", "rerank_region"):
-                selected = getattr(payload.generative_ai, field)
+            for region_field in ("embedding_region", "rerank_region"):
+                selected = getattr(payload.generative_ai, region_field)
                 if selected not in SELECTABLE_GENAI_REGIONS and selected != getattr(
-                    current_regions, field
+                    current_regions, region_field
                 ):
                     raise HTTPException(
                         status_code=422,
