@@ -355,9 +355,7 @@ CREATE TABLE rag_search_answer_profile_knowledge (
     revision          NUMBER(19) DEFAULT 1 NOT NULL,
     updated_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_search_answer_profile_knowledge_pk PRIMARY KEY (search_answer_profile_id, kind),
-    CONSTRAINT rag_search_answer_profile_knowledge_kind_ck CHECK (
-        kind IN ('domain_keywords', 'approved_faq', 'runtime_knowledge')
-    )
+    CONSTRAINT rag_search_answer_profile_knowledge_kind_ck CHECK (kind IN ('approved_faq', 'runtime_knowledge'))
 );
 
 -- section: support_guides

@@ -143,7 +143,7 @@ def _engine(**settings: Any) -> AnswerEngine:
     for chunk in oracle.chunks:
         chunk.metadata["chunk_set_id"] = "cs-1"
     return AnswerEngine(
-        Settings(rag_domain_keywords=["受注番号"], **settings),
+        Settings(**settings),
         oracle=oracle,  # type: ignore[arg-type]
         genai=FakeGenAi(),  # type: ignore[arg-type]
     )

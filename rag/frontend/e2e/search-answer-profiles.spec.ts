@@ -975,19 +975,18 @@ test("検索・回答プロファイルのエディタは未保存の変更が�
   await dialog.getByRole("button", { name: "移動する" }).click();
   await expect(page).toHaveURL(/\/search-answer-profiles$/);
 
-  // 検索・回答プロファイルのフォームは未変更のまま、知識の節（重要語句）だけを変えても、戻るで確認する。
+  // 検索・回答プロファイルのフォームは未変更のまま、知識の節（登録済み Q&A の追加の入力）だけを変えても、戻るで確認する。
   // （移動しても下書きはこのタブに残るため、開き直したら先に元に戻す。）
   await page.goForward();
   await expect(page).toHaveURL(/\?id=bv-1$/);
   await page.getByRole("button", { name: "変更を破棄" }).click();
-  await page.getByRole("tab", { name: "ドメインキーワード" }).click();
-  await page.locator("#domain-keywords-editor").fill("経費精算");
+  await page.locator("#approved-faq-question").fill("経費精算");
   await page.goBack();
   const discardDialog = page.getByRole("alertdialog", { name: "変更を破棄しますか" });
   await expect(discardDialog).toBeVisible();
   await discardDialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(page).toHaveURL(/\?id=bv-1$/);
-  await expect(page.locator("#domain-keywords-editor")).toHaveValue("経費精算");
+  await expect(page.locator("#approved-faq-question")).toHaveValue("経費精算");
   // サイドナビのリンクとリロード（beforeunload）も同じく確認する。
   await page.getByTestId("editor-back").click();
   await expect(discardDialog).toBeVisible();
@@ -1193,10 +1192,6 @@ async function mockSearchAnswerProfiles(
       await route.fulfill(envelope({ ...details.get(id), status: "ARCHIVED" }));
       return;
     }
-    if (pathname.endsWith("/domain-keywords")) {
-      await route.fulfill(envelope({ search_answer_profile_id: id, keywords: [] }));
-      return;
-    }
     if (pathname.endsWith("/approved-faq")) {
       await route.fulfill(envelope({ search_answer_profile_id: id, records: [] }));
       return;
@@ -1392,10 +1387,6 @@ test("アーカイブ済みの検索・回答プロファイルは上書き中�
   await page.route("**/api/search-answer-profiles**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     const envelope = (data: unknown) => ({ json: { data, error_messages: [], warning_messages: [] } });
-    if (pathname.endsWith("/domain-keywords")) {
-      await route.fulfill(envelope({ search_answer_profile_id: "bv-old", keywords: [] }));
-      return;
-    }
     if (pathname.endsWith("/approved-faq")) {
       await route.fulfill(envelope({ search_answer_profile_id: "bv-old", records: [] }));
       return;
@@ -1413,7 +1404,7 @@ test("アーカイブ済みの検索・回答プロファイルは上書き中�
   await expectNoPageOverflow(page);
 });
 
-// 知識（登録済み Q&A・用語・ドメインキーワード・ルール）の読み込みに失敗したら、空（0 件）と見せずに
+// 知識（登録済み Q&A・用語・同義語）の読み込みに失敗したら、空（0 件）と見せずに
 // 失敗と再試行を出す。空の一覧・既定のオンのスイッチ・空の編集欄を出すと、保存済みの知識が無いと誤解する。
 test("検索・回答プロファイルの知識の読み込みに失敗すると、空ではなく失敗と再試行を出す", async ({ page }) => {
   // 取得ごとに既定の再試行（3 回）を待つため長めにする。
@@ -1438,10 +1429,6 @@ test("検索・回答プロファイルの知識の読み込みに失敗する�
     "**/api/search-answer-profiles/bv-1/runtime-knowledge",
     failOrEmpty({ search_answer_profile_id: "bv-1", terms: [] })
   );
-  await page.route(
-    "**/api/search-answer-profiles/bv-1/domain-keywords",
-    failOrEmpty({ search_answer_profile_id: "bv-1", keywords: [] })
-  );
 
   await page.goto("/search-answer-profiles?id=bv-1");
   const panel = page.getByRole("tabpanel");
@@ -1452,10 +1439,6 @@ test("検索・回答プロファイルの知識の読み込みに失敗する�
 
   await page.getByRole("tab", { name: "用語・同義語" }).click();
   await expect(panel.getByText("知識を読み込めませんでした。")).toBeVisible({ timeout: 15_000 });
-  // ドメインキーワードの保存は全置換なので、読めていない空の編集欄を出さない。
-  await page.getByRole("tab", { name: "ドメインキーワード" }).click();
-  await expect(panel.getByText("知識を読み込めませんでした。")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("textbox", { name: /登録キーワード/ })).toHaveCount(0);
 
   // 再試行で読み直せる。
   failures = false;
@@ -1682,7 +1665,7 @@ test("プロファイルの知識の Tab は段階順で、質問の理解を出
   await mockProfileLanguagePackSuccess(page);
   await page.goto("/search-answer-profiles?id=bv-default");
   const tabs = page.getByRole("tablist", { name: "プロファイルの知識", exact: true });
-  await expect(tabs.getByRole("tab")).toHaveText(["登録済み Q&A", "用語・同義語", "業務ガイド", "ドメインキーワード"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["登録済み Q&A", "用語・同義語", "業務ガイド"]);
   await expect(page.getByTestId("search-answer-profile-language-pack")).toBeVisible();
   await expectNoPageOverflow(page);
   await page.screenshot({ path: test.info().outputPath("knowledge-tabs-without-question-understanding.png"), fullPage: true });

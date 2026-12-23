@@ -156,7 +156,6 @@ test("詳細で全文を読めない承認済み FAQ の回答とアーカイブ
     if (path.endsWith("/approved-faq")) {
       return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", records: [{ id: "faq-1", question: "合成の質問 A", answer: longAnswer }], enabled: true, min_score: 0.92, max_suggestions: 3 }) });
     }
-    if (path.endsWith("/domain-keywords")) return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", keywords: [] }) });
     if (path.endsWith("/runtime-knowledge")) return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", terms: [] }) });
     if (path.endsWith("/bv-1")) {
       return route.fulfill({ json: envelope({ ...profiles[0], config: { version: 1, knowledge_base_ids: ["kb-1"], query: { answer_engine: "grounded" } }, knowledge_bases: [{ id: "kb-1", name: "合成のナレッジベース" }] }) });

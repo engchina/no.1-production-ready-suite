@@ -96,6 +96,7 @@ from app.rag.approved_faq_5107_migration import (
     removed_approved_faq_fields_sql,
     removed_faq_answer_prompt_sql,
 )
+from app.rag.domain_keywords_7057_migration import retired_domain_keywords_sql
 from app.rag.ingestion_language import language_pack_artifact_statements
 from app.rag.language_pack_retired_fields import (
     RETIRED_4784_FIELDS,
@@ -1564,6 +1565,19 @@ END;
                 "当日の合計を数えるための表（RAG_GLOBAL_GRAPH_RESERVATIONS）を行ごと削除します。"
                 "同時実行数・タイムアウト・1 回の文書数・抽出モデルの設定と、構築の履歴・使用量の"
                 "記録・公開した Graph は変えません。削除後は復元できません。"
+            ),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261223_7057_retire_domain_keywords",
+            table_name="rag_search_answer_profile_knowledge",
+            sql=retired_domain_keywords_sql(),
+            destructive_note=(
+                "検索・回答プロファイルのドメインキーワードの機能を廃止したため、保存した"
+                "キーワード（RAG_SEARCH_ANSWER_PROFILE_KNOWLEDGE の KIND が domain_keywords の"
+                "行）をすべて削除します。登録済み Q&A・用語・同義語・業務ガイドは変えません。"
+                "残す必要があれば、適用前に同じ行を export してください。削除後は復元できません。"
             ),
         )
     )

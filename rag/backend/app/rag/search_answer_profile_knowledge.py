@@ -1,6 +1,6 @@
-"""検索・回答プロファイル単位の知識(ドメインキーワード等)を Oracle の JSON payload で管理する。
+"""検索・回答プロファイル単位の知識を Oracle の JSON payload で管理する。
 
-payload 形式と正規化・候補生成は rag_poc の ``rag_engine.knowledge`` をそのまま使う。
+payload 形式と正規化は rag_poc の ``rag_engine.knowledge`` をそのまま使う。
 保存先はファイルではなく ``rag_search_answer_profile_knowledge``(検索・回答プロファイル × 種別)。
 """
 
@@ -12,7 +12,6 @@ import tempfile
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -39,17 +38,6 @@ from rag_engine.knowledge.approved_faq import (
     load_approved_faq_semantic_index,
     suggest_approved_faq_questions,
 )
-from rag_engine.knowledge.domain_keyword_candidates import (
-    DomainKeywordCandidate,
-    DomainKeywordSourceText,
-    suggest_domain_keyword_candidates,
-)
-from rag_engine.knowledge.domain_keywords import (
-    DOMAIN_KEYWORDS_SCHEMA_VERSION,
-    MAX_DOMAIN_KEYWORDS,
-    normalize_domain_keyword,
-    normalize_domain_keywords,
-)
 from rag_engine.knowledge.runtime_knowledge import (
     RuntimeKnowledgeContext,
     build_runtime_knowledge_context,
@@ -58,15 +46,10 @@ from rag_engine.knowledge.runtime_knowledge_management import (
     edit_knowledge,
     load_knowledge_snapshot,
 )
-from rag_engine.retrieval.text_search_tokenizer import TextSearchTokenizerConfig
 
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
-
-DOMAIN_KEYWORDS_KIND = "domain_keywords"
-DEFAULT_CANDIDATE_LIMIT = 50
-DEFAULT_CANDIDATE_SOURCE_CHUNKS = 2000
 
 
 class SearchAnswerProfileKnowledgeStore(Protocol):
@@ -77,89 +60,6 @@ class SearchAnswerProfileKnowledgeStore(Protocol):
     async def save_search_answer_profile_knowledge(
         self, search_answer_profile_id: str, kind: str, payload: dict[str, object]
     ) -> None: ...
-
-    async def list_search_answer_profile_chunk_texts(
-        self, knowledge_base_ids: list[str], *, limit: int
-    ) -> list[tuple[str, str, str]]: ...
-
-
-@dataclass(frozen=True)
-class DomainKeywordSuggestion:
-    candidates: list[DomainKeywordCandidate]
-    processed_chunk_count: int
-
-
-async def load_domain_keywords(
-    store: SearchAnswerProfileKnowledgeStore, search_answer_profile_id: str
-) -> list[str]:
-    """保存済みドメインキーワード(正規化済み)を返す。未登録は空。"""
-    payload = await store.get_search_answer_profile_knowledge(
-        search_answer_profile_id, DOMAIN_KEYWORDS_KIND
-    )
-    if payload is None:
-        return []
-    return normalize_domain_keywords(payload.get("keywords"))
-
-
-def validate_domain_keywords(values: list[str]) -> list[str]:
-    """既存の正規化で重複を除き、上限超過は切り捨てず拒否する。"""
-    result: list[str] = []
-    seen: set[str] = set()
-    for value in values:
-        keyword = normalize_domain_keyword(value)
-        key = keyword.casefold()
-        if keyword and key not in seen:
-            seen.add(key)
-            result.append(keyword)
-            if len(result) > MAX_DOMAIN_KEYWORDS:
-                raise ValueError(f"ドメインキーワードは {MAX_DOMAIN_KEYWORDS} 件までです。")
-    return result
-
-
-async def save_domain_keywords(
-    store: SearchAnswerProfileKnowledgeStore,
-    search_answer_profile_id: str,
-    keywords: list[str],
-) -> list[str]:
-    """正規化(重複・空白・長さ・件数上限)して保存し、保存後の一覧を返す。"""
-    normalized = validate_domain_keywords(keywords)
-    await store.save_search_answer_profile_knowledge(
-        search_answer_profile_id,
-        DOMAIN_KEYWORDS_KIND,
-        {
-            "schema_version": DOMAIN_KEYWORDS_SCHEMA_VERSION,
-            "updated_at_utc": datetime.now(UTC).isoformat(),
-            "keywords": normalized,
-        },
-    )
-    return normalized
-
-
-async def suggest_domain_keywords(
-    store: SearchAnswerProfileKnowledgeStore,
-    search_answer_profile_id: str,
-    knowledge_base_ids: list[str],
-    *,
-    limit: int = DEFAULT_CANDIDATE_LIMIT,
-    max_source_chunks: int = DEFAULT_CANDIDATE_SOURCE_CHUNKS,
-) -> DomainKeywordSuggestion:
-    """参照 KB の配信中 chunk から TF-IDF でキーワード候補を作る(LLM は使わない)。"""
-    rows = await store.list_search_answer_profile_chunk_texts(
-        knowledge_base_ids, limit=max_source_chunks
-    )
-    sources = [
-        DomainKeywordSourceText(chunk_id=chunk_id, document_id=document_id, text=text)
-        for chunk_id, document_id, text in rows
-        if text.strip()
-    ]
-    existing = await load_domain_keywords(store, search_answer_profile_id)
-    candidates = suggest_domain_keyword_candidates(
-        sources,
-        existing_keywords=existing,
-        tokenizer_config=TextSearchTokenizerConfig(),
-        limit=limit,
-    )
-    return DomainKeywordSuggestion(candidates=candidates, processed_chunk_count=len(sources))
 
 
 # --- 登録済みQ&A（質問と回答。#5107）---------------------------------------------

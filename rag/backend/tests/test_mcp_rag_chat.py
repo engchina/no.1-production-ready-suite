@@ -19,8 +19,8 @@ from app.mcp import tools as mcp_tools
 from app.rag.answer_timeout import run_answer_with_timeout
 from app.rag.pipeline import EXPANDED_FLOW
 from app.schemas.search import SearchDiagnostics, SearchRequest, SearchResponse
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.test_mcp_api import _call, _token, auth  # noqa: F401 - fixture
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 
 FAQ = ApprovedFaqRecord(
     id="faq-1", question="合成の質問 A", approved_answer="合成の回答 A", status="approved"

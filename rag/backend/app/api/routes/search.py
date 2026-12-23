@@ -86,7 +86,6 @@ from app.rag.search_answer_profile_config import (
 from app.rag.search_answer_profile_knowledge import (
     RUNTIME_KNOWLEDGE_KIND,
     find_approved_faq,
-    load_domain_keywords,
 )
 from app.rag.stored_answer import stored_citation_metadata
 from app.rag.support_guide_conditions import (
@@ -467,10 +466,6 @@ async def _resolve_query_context(
             settings = settings.model_copy(
                 update={"rag_search_answer_profile_revision": search_answer_profile_revision(view)}
             )
-            # 検索・回答プロファイルのドメインキーワードは全文検索で 1 語として優先する。
-            domain_keywords = await load_domain_keywords(oracle, view.id)
-            if domain_keywords:
-                settings = settings.model_copy(update={"rag_domain_keywords": domain_keywords})
             # 用語・同義語は回答エンジンだけが使う。
             runtime_knowledge = await oracle.get_search_answer_profile_knowledge(
                 view.id, RUNTIME_KNOWLEDGE_KIND

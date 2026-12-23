@@ -183,7 +183,6 @@ class QuestionTextSearchInfo:
     query_variants: tuple[str, ...] = ()
     query_source: str = "原質問のみ"
     tokenization_traces: tuple[dict[str, Any], ...] = ()
-    domain_keyword_expansion: dict[str, Any] = field(default_factory=dict)
     error: str = ""
 
 

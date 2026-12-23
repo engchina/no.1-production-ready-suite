@@ -511,10 +511,6 @@ async function mockSearchAnswerProfiles(
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const id = pathname.split("/")[3];
-    if (pathname.endsWith("/domain-keywords")) {
-      await route.fulfill(envelope({ search_answer_profile_id: id, keywords: [] }));
-      return;
-    }
     if (pathname.endsWith("/approved-faq")) {
       await route.fulfill(envelope({ search_answer_profile_id: id, records: [] }));
       return;

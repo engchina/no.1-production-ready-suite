@@ -1411,7 +1411,7 @@ class Settings(
         description=(
             "全文検索(Oracle Text)の 1 つの検索文に使う語の上限(#5157)。"
             "両方の検索の実行方式で使う。超えた語は、質問で明示した識別子や数値・"
-            "ドメインキーワードと足した用語・同義語を優先して残す。"
+            "足した用語・同義語を優先して残す。"
         ),
     )
     rag_text_search_max_query_chars: int = Field(
@@ -1817,13 +1817,6 @@ class Settings(
         description=(
             "リクエスト単位で入口の最初に決めた基準日（YYYY-MM-DD。#5099）。1 回の回答の検索は"
             "すべてこの日で文書の有効期間を判定する。空なら回答エンジンが今日にする。"
-        ),
-    )
-    rag_domain_keywords: list[str] = Field(
-        default_factory=list,
-        description=(
-            "リクエスト単位で検索・回答プロファイルから解決するドメインキーワード。"
-            "全文検索で分割せず 1 語として優先する。"
         ),
     )
     rag_embedding_cache_enabled: bool = Field(

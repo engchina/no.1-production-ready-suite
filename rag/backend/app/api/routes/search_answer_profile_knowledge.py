@@ -1,14 +1,10 @@
-"""検索・回答プロファイル単位の知識 API(ドメインキーワード)。
-
-rag_poc の「ドメインキーワード管理」を検索・回答プロファイル層へ移植したもの。
-KB・文書レシピには持たせず、検索時は検索・回答プロファイルのキーワードだけを使う。
-"""
+"""検索・回答プロファイル単位の知識 API(登録済み Q&A・用語・同義語)。"""
 
 import asyncio
 from time import time_ns
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from pr_system_settings.guardrails import GuardrailResult
 from rag_engine.knowledge.approved_faq import ApprovedFaqImportRow
 
@@ -24,12 +20,6 @@ from app.rag.chat_question_token import (
     CLARIFICATION_CANDIDATES_STAGE,
     add_prepared_stage,
     read_history_intent,
-)
-from app.rag.domain_keyword_import import (
-    PREVIEW_ROWS,
-    KeywordImportMode,
-    import_keywords,
-    read_keyword_excel,
 )
 from app.rag.evaluation_excel import XLSX_MEDIA_TYPE
 from app.rag.input_guardrail import check_question_text
@@ -47,13 +37,10 @@ from app.rag.search_answer_profile_knowledge import (
     edit_runtime_knowledge,
     import_approved_faq,
     load_approved_faq,
-    load_domain_keywords,
     load_runtime_knowledge_payload,
     preview_runtime_knowledge,
     read_approved_faq_excel,
     save_approved_faq_settings,
-    save_domain_keywords,
-    suggest_domain_keywords,
 )
 from app.rag.small_talk import skips_retrieval
 from app.rag.support_guide_conditions import resolve_text_conditions
@@ -81,13 +68,6 @@ from app.schemas.search_answer_profile_knowledge import (
     ClarificationSuggestionData,
     ClarificationSuggestionsData,
     ClarificationSuggestRequest,
-    DomainKeywordCandidateData,
-    DomainKeywordImportData,
-    DomainKeywordImportPreviewData,
-    DomainKeywordImportRowData,
-    DomainKeywordsData,
-    DomainKeywordSuggestionData,
-    DomainKeywordsUpdate,
     RuntimeKnowledgeData,
     RuntimeKnowledgeEditRequest,
     RuntimeKnowledgePreviewData,
@@ -105,135 +85,6 @@ async def _require_search_answer_profile(
     if view is None:
         raise HTTPException(status_code=404, detail="検索・回答プロファイルが見つかりません。")
     return view
-
-
-@router.get(
-    "/{search_answer_profile_id}/domain-keywords",
-    response_model=ApiResponse[DomainKeywordsData],
-)
-async def get_domain_keywords(search_answer_profile_id: str) -> ApiResponse[DomainKeywordsData]:
-    """検索・回答プロファイルのドメインキーワードを返す。"""
-    oracle = OracleClient()
-    await _require_search_answer_profile(oracle, search_answer_profile_id)
-    keywords = await load_domain_keywords(oracle, search_answer_profile_id)
-    return ApiResponse(
-        data=DomainKeywordsData(
-            search_answer_profile_id=search_answer_profile_id, keywords=keywords
-        )
-    )
-
-
-@router.put(
-    "/{search_answer_profile_id}/domain-keywords",
-    response_model=ApiResponse[DomainKeywordsData],
-)
-async def put_domain_keywords(
-    search_answer_profile_id: str,
-    request: DomainKeywordsUpdate,
-) -> ApiResponse[DomainKeywordsData]:
-    """ドメインキーワードを全置換で保存する。"""
-    oracle = OracleClient()
-    await _require_search_answer_profile(oracle, search_answer_profile_id)
-    try:
-        keywords = await save_domain_keywords(oracle, search_answer_profile_id, request.keywords)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return ApiResponse(
-        data=DomainKeywordsData(
-            search_answer_profile_id=search_answer_profile_id, keywords=keywords
-        )
-    )
-
-
-async def _keyword_excel_rows(file: UploadFile) -> list[tuple[int, str]]:
-    content = await file.read(MAX_FAQ_EXCEL_BYTES + 1)
-    if len(content) > MAX_FAQ_EXCEL_BYTES:
-        raise HTTPException(status_code=413, detail="Excel ファイルが大きすぎます(上限 10MB)。")
-    try:
-        return await asyncio.to_thread(read_keyword_excel, content, file.filename or "")
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.post(
-    "/{search_answer_profile_id}/domain-keywords/import/preview",
-    response_model=ApiResponse[DomainKeywordImportPreviewData],
-)
-async def preview_domain_keyword_import(
-    search_answer_profile_id: str, file: Annotated[UploadFile, File()]
-) -> ApiResponse[DomainKeywordImportPreviewData]:
-    await _require_search_answer_profile(OracleClient(), search_answer_profile_id)
-    rows = await _keyword_excel_rows(file)
-    return ApiResponse(
-        data=DomainKeywordImportPreviewData(
-            total=len(rows),
-            rows=[
-                DomainKeywordImportRowData(row=number, keyword=word)
-                for number, word in rows[:PREVIEW_ROWS]
-            ],
-        )
-    )
-
-
-@router.post(
-    "/{search_answer_profile_id}/domain-keywords/import",
-    response_model=ApiResponse[DomainKeywordImportData],
-)
-async def import_domain_keyword_excel(
-    search_answer_profile_id: str,
-    file: Annotated[UploadFile, File()],
-    mode: Annotated[KeywordImportMode, Form()] = "INSERT",
-) -> ApiResponse[DomainKeywordImportData]:
-    oracle = OracleClient()
-    await _require_search_answer_profile(oracle, search_answer_profile_id)
-    rows = await _keyword_excel_rows(file)
-    try:
-        keywords, inserted = await import_keywords(
-            oracle, search_answer_profile_id, [word for _, word in rows], mode=mode
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return ApiResponse(
-        data=DomainKeywordImportData(
-            search_answer_profile_id=search_answer_profile_id,
-            keywords=keywords,
-            inserted_count=inserted,
-        )
-    )
-
-
-@router.post(
-    "/{search_answer_profile_id}/domain-keywords/suggest",
-    response_model=ApiResponse[DomainKeywordSuggestionData],
-)
-async def suggest_search_answer_profile_domain_keywords(
-    search_answer_profile_id: str,
-    limit: int = Query(default=50, ge=1, le=200),
-) -> ApiResponse[DomainKeywordSuggestionData]:
-    """参照 KB の配信中チャンクからキーワード候補を返す(保存はしない)。"""
-    oracle = OracleClient()
-    view = await _require_search_answer_profile(oracle, search_answer_profile_id)
-    result = await suggest_domain_keywords(
-        oracle,
-        search_answer_profile_id,
-        view.config.normalized_knowledge_base_ids(),
-        limit=limit,
-    )
-    return ApiResponse(
-        data=DomainKeywordSuggestionData(
-            candidates=[
-                DomainKeywordCandidateData(
-                    keyword=item.keyword,
-                    score=round(item.score, 6),
-                    frequency=item.frequency,
-                    chunk_count=item.chunk_count,
-                    document_count=item.document_count,
-                )
-                for item in result.candidates
-            ],
-            processed_chunk_count=result.processed_chunk_count,
-        )
-    )
 
 
 # --- 登録済みQ&A（質問と回答。#5107）---------------------------------------------
