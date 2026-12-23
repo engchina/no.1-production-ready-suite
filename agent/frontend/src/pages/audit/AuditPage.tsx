@@ -518,6 +518,7 @@ function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
       scrollAriaLabel={listScrollLabel(t("audit.records"))}
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+      growToViewport
     />
   );
 }

@@ -338,6 +338,15 @@ export function shouldRemeasureOnResize(
   return remeasure;
 }
 
+/** 要素の上端のページの中の位置（px）。復元済みのページスクロールを高さの余白と取り違えないよう、スクロールの分を足す。 */
+function topInPage(element: Element) {
+  let top = element.getBoundingClientRect().top + window.scrollY;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) top += parent.scrollTop;
+  }
+  return top;
+}
+
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(false);
   useLayoutEffect(() => {
@@ -456,6 +465,8 @@ export function DataTable<T>({
     );
   }
 
+  // growToViewport で高さを決めたときの、スクロール領域の上端のページの中の位置（px）。
+  const measuredPageTop = useRef(0);
   const measure = useCallback(() => {
     const scroller = scrollRef.current;
     const table = tableRef.current;
@@ -486,19 +497,14 @@ export function DataTable<T>({
       fill: Boolean(fillVisibleRows),
     });
     if (growToViewport && isMd && next != null) {
-      // 復元済みのページスクロールを高さの余白と取り違えない。
-      let pageScroll = window.scrollY;
-      for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
-        if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) {
-          pageScroll += parent.scrollTop;
-        }
-      }
+      const pageTop = topInPage(scroller);
+      measuredPageTop.current = pageTop;
       const rootRem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
       // ページ送り（4.5rem）と PageBody の通常の下余白（1.5rem）を確保する。通知の表示中だけ足す余白（#5388）は数えない
       // （通知の表示中に測り直しても表が低くならず、通知が消えた後に低いまま残らない）。
       const body = scroller.closest("[data-page-body]");
       const bodyBottom = body ? pageBodyRestingBottomInset(body) : 1.5 * rootRem;
-      const available = window.innerHeight - scroller.getBoundingClientRect().top - pageScroll - 4.5 * rootRem - bodyBottom;
+      const available = window.innerHeight - pageTop - 4.5 * rootRem - bodyBottom;
       next = Math.max(next, available);
     }
     setMeasuredHeight((current) => {
@@ -519,11 +525,20 @@ export function DataTable<T>({
     if (tableRef.current) observer.observe(tableRef.current);
     if (scroller) observer.observe(scroller);
     window.addEventListener("resize", measure);
+    // 画面の下端まで伸ばす表は、上の内容（後から出る通知・折り返したツールバー）で押し下げられたら測り直す（#7055）。
+    // 本文の高さは表自身の伸び縮みでも変わるので、表の上端が動いたときだけにする（自分の書き込みで循環しない）。
+    // 狭い画面は上端の位置を高さに使わないので見ない。
+    const pageBody = growToViewport && isMd ? scroller?.closest("[data-page-body]") : null;
+    const bodyObserver = new ResizeObserver(() => {
+      if (scroller && Math.abs(topInPage(scroller) - measuredPageTop.current) > 1) measure();
+    });
+    if (pageBody) bodyObserver.observe(pageBody);
     return () => {
       observer.disconnect();
+      bodyObserver.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [measure, rowLimit, rows, loading]);
+  }, [measure, rowLimit, growToViewport, isMd, rows, loading]);
 
   function toggleSort(key: string) {
     if (!onSortChange) return;
@@ -589,6 +604,8 @@ export function DataTable<T>({
         className
       )}
       data-data-table=""
+      // 高さの決め方。rows: 表示行数で止まる / viewport: 画面の下端まで伸びる（e2e の共通の検査が、伸びない主な一覧を見つける。#7055）。
+      data-table-height={rowLimit == null ? undefined : growToViewport ? "viewport" : "rows"}
       data-narrow-layout={narrowLayout}
     >
       <table
