@@ -249,6 +249,22 @@ def test_unknown_sheet_or_broken_file_is_reported() -> None:
         )
 
 
+def test_merge_over_whole_rows_leaves_no_room_for_columns() -> None:
+    """列の指定が無い結合の範囲（行の全体）は、全列にかかる。"""
+    output = BytesIO()
+    with zipfile.ZipFile(BytesIO(_workbook())) as src, zipfile.ZipFile(output, "w") as dst:
+        for item in src.infolist():
+            content = src.read(item.filename)
+            dst.writestr(item.filename, content.replace(b'ref="A7:C7"', b'ref="7:7"'))
+    with pytest.raises(XlsxAppendError, match="列を足す余地"):
+        append_columns(
+            output.getvalue(),
+            sheet_title="評価リクエスト",
+            columns=[AppendedColumn("結果")],
+            rows={2: ["A"]},
+        )
+
+
 def test_external_entities_in_the_sheet_are_not_resolved() -> None:
     """DOCTYPE の外部実体を読まない（XXE を防ぐ）。"""
     data = _workbook()
