@@ -24,7 +24,11 @@ class _TypeDefinition(_Settings):
 
 
 class EntityType(_TypeDefinition):
-    """関係の端点になれる型。"""
+    """関係の端点になれる型。
+
+    説明と例は LLM に渡さない（Oracle の抽出が受け取るのは名前だけ）。
+    保存済みの設定の指紋に含まれるため、項目は残す。
+    """
 
 
 class RelationType(_TypeDefinition):

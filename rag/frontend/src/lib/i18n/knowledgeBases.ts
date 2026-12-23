@@ -117,6 +117,7 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.description": "説明",
   "knowledgeBases.graph.examples": "例（1 行に 1 件）",
   "knowledgeBases.graph.extra": "説明と例",
+  "knowledgeBases.graph.extraHint": "AI が関係の型を提案するときに使います。",
   "knowledgeBases.graph.role": "色の用途",
   "knowledgeBases.graph.role.primary": "主要な対象（青）",
   "knowledgeBases.graph.role.detail": "詳細（青緑）",

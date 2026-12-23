@@ -86,14 +86,16 @@ export function GraphTypes({ data, change, disabled, relation, colorDisabled = d
         {!removable && <p className="text-xs text-fg-muted">{t("knowledgeBases.graph.used")}</p>}
         {"directed" in row && config.entity_types.length > 0 &&
           <Endpoints row={row} edit={edit} types={config.entity_types} disabled={disabled} />}
-        <Disclosure variant="plain" summary={t("knowledgeBases.graph.extra")}>
+        {/* エンティティ型の説明と例は構築に使わないので欄を出さない。保存済みの値はそのまま送り返す（#7097）。 */}
+        {relation && config.map_relations && <Disclosure variant="plain" summary={t("knowledgeBases.graph.extra")}>
+          <p className="mb-3 text-xs text-fg-muted">{t("knowledgeBases.graph.extraHint")}</p>
           <div className="grid min-w-0 gap-3 lg:grid-cols-2">
             <TextareaField id={`graph-description-${row.id}`} label={t("knowledgeBases.graph.description")} rows={3}
               width="full" disabled={disabled} value={row.description ?? ""} onValueChange={(description) => edit({ description: description || null })} />
             <TextareaField id={`graph-examples-${row.id}`} label={t("knowledgeBases.graph.examples")} rows={3}
               width="full" disabled={disabled} value={row.examples.join("\n")} onValueChange={(value) => edit({ examples: value ? value.split("\n") : [] })} />
           </div>
-        </Disclosure>
+        </Disclosure>}
       </div>;
     })}
     <div className="flex flex-wrap items-center gap-3">
