@@ -336,10 +336,12 @@ test("上の段の名前が一致したら、その下の段は全部出す", as
 test("一致が無いときは、検索語を消して検索の前の位置に戻れる", { tag: "@responsive" }, async ({ page }) => {
   await openSearchTree(page);
   await rowButton(page, "l2").click();
+  await expect(rowButton(page, "m3")).toBeVisible();
   await searchFor(page, "無い名前");
   await expect(page.getByText("一致する分類がありません")).toBeVisible();
   await page.getByText("一致する分類がありません").locator("xpath=ancestor::*[.//button][1]").getByRole("button", { name: "検索語をクリア" }).click();
   await expect(page).toHaveURL(/[?&]large=l2$/);
+  await expect(rowButton(page, "m3"), "検索の前に見ていた列").toBeVisible();
   await expect(rows(page, 1)).toHaveCount(3);
 });
 
@@ -353,6 +355,21 @@ test("検索中に追加すると、検索語を消して追加した行を見�
   await page.getByRole("button", { name: "追加", exact: true }).click();
   await expect(rows(page, 1)).toHaveCount(3);
   await expect(rowButton(page, "new-1")).toBeFocused();
+});
+
+test("選択中の行から離れた行を削除しても、列のスクロールの位置を保つ", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "狭い画面は選ぶと次の列へ移る");
+  const state = await mockCategories(page);
+  state.tree.push(...Array.from({ length: 38 }, (_, index) => category(`x${index}`, `合成の分類 ${index}`, 1, null)));
+  await page.goto("/document-categories");
+  await expect(rows(page, 1)).toHaveCount(40);
+  await rowButton(page, "l1").click();
+  await openActions(page, "x36");
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(rows(page, 1)).toHaveCount(39);
+  await expect(rowButton(page, "x35")).toBeInViewport();
+  await expect(rowButton(page, "l1")).not.toBeInViewport();
 });
 
 for (const count of [30, 3]) {

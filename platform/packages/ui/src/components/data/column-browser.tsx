@@ -81,6 +81,19 @@ const GRID_COLUMNS_CLASS: Record<number, string> = {
 
 const ROW_BUTTON_SELECTOR = "[data-column-browser-row]";
 
+/** 行が列の一覧の見える範囲からはみ出す高さ（px。上は負、下は正、見えていれば 0）。 */
+function rowOverflow(row: Element, list: Element) {
+  const rowBox = row.getBoundingClientRect();
+  const listBox = list.getBoundingClientRect();
+  if (rowBox.top < listBox.top - 1) return rowBox.top - listBox.top;
+  if (rowBox.bottom > listBox.bottom + 1) return rowBox.bottom - listBox.bottom;
+  return 0;
+}
+
+function scrollRowIntoList(row: Element, list: Element) {
+  list.scrollTop += rowOverflow(row, list);
+}
+
 /** 根の下に残す高さ（px）: 置き場所（カードなど）の下の余白と枠、`PageBody` の通常の下の余白。 */
 function bottomInsetOf(root: Element) {
   let inset = 0;
@@ -126,7 +139,8 @@ function useViewportRoom(rootRef: { current: HTMLElement | null }, enabled: bool
  * - 行は名前と補足のボタン（選択中は `aria-current="true"`・淡アクセント面 + 左バー）と、右端の操作。
  * - キーボード: ↑↓ / Home / End で列の中、→ で右の列の先頭、← で左の列の選択中の行へ移る。
  * - 選択の状態は製品が持つ（URL・作業状態に残す）。部品は状態を持たない。
- * - 選択・項目が変わったら、選択中の行が見える位置まで列の中をスクロールする（絞り込みを解いた後も位置を見失わない）。
+ * - 選択が変わったとき、見えていた選択中の行が項目の増減で隠れたときは、見える位置まで列の中をスクロールする
+ *   （絞り込みを解いた後も位置を見失わない）。利用者がスクロールして選択中の行から離れているときは動かさない。
  */
 export function ColumnBrowser({
   columns,
@@ -140,17 +154,21 @@ export function ColumnBrowser({
 }: ColumnBrowserProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const room = useViewportRoom(rootRef, growToViewport);
-  const selectionKey = columns.map((column) => `${column.selectedId ?? ""}:${column.items.length}`).join("|");
+  // 列ごとの、前の描画の選択と、選択中の行が見えていたか。
+  const shownSelection = useRef<{ id: string; visible: boolean }[]>([]);
   useLayoutEffect(() => {
-    for (const row of rootRef.current?.querySelectorAll('[aria-current="true"]') ?? []) {
-      const list = row.closest("ul");
-      if (!list) continue;
-      const rowBox = row.getBoundingClientRect();
-      const listBox = list.getBoundingClientRect();
-      if (rowBox.top < listBox.top) list.scrollTop -= listBox.top - rowBox.top;
-      else if (rowBox.bottom > listBox.bottom) list.scrollTop += rowBox.bottom - listBox.bottom;
-    }
-  }, [selectionKey]);
+    columns.forEach(({ selectedId }, index) => {
+      const row = rootRef.current?.querySelector(`[data-column-browser-column="${index}"] [aria-current="true"]`);
+      const list = row?.closest("ul");
+      if (!selectedId || !row || !list) {
+        delete shownSelection.current[index];
+        return;
+      }
+      const previous = shownSelection.current[index];
+      if (previous?.id !== selectedId || previous.visible) scrollRowIntoList(row, list);
+      shownSelection.current[index] = { id: selectedId, visible: rowOverflow(row, list) === 0 };
+    });
+  });
   const firstPlaceholder = columns.findIndex((column) => column.placeholder !== undefined);
   const deepestIndex = Math.max(0, (firstPlaceholder === -1 ? columns.length : firstPlaceholder) - 1);
   const requestedIndex = columns.findIndex((column) => column.id === activeColumnId);
@@ -255,6 +273,11 @@ export function ColumnBrowser({
                     <ul
                       aria-labelledby={headingId}
                       onKeyDown={(event) => onKeyDown(columnIndex, event)}
+                      onScroll={(event) => {
+                        const shown = shownSelection.current[columnIndex];
+                        const row = event.currentTarget.querySelector('[aria-current="true"]');
+                        if (shown && row) shown.visible = rowOverflow(row, event.currentTarget) === 0;
+                      }}
                       className={cn(
                         "space-y-0.5 p-1",
                         INFORMATION_LIST_SCROLL_CLASS,

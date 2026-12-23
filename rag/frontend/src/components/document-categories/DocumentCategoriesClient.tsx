@@ -113,6 +113,8 @@ export function DocumentCategoriesClient() {
   const [search, setSearch] = useState("");
   // 1 列ずつ出す狭い画面で、出している列の段。null は開いている一番右の列。
   const [narrowLevel, setNarrowLevel] = useState<number | null>(null);
+  // 検索を始める前に出していた段。検索中に列をたどったら忘れる（たどった先に留まる）。
+  const [levelBeforeSearch, setLevelBeforeSearch] = useState<number | null>(null);
   // 追加した分類の行へフォーカスを移す。一覧の読み直しの後に描かれるので、行が出るまで待つ。
   const pendingFocus = useRef<string | null>(null);
   const create = useDocumentCategoryMutation(api.createDocumentCategory);
@@ -167,9 +169,17 @@ export function DocumentCategoriesClient() {
     );
 
   const onSearch = (value: string) => {
-    // 検索語を消したら、検索中に開いていた位置を残す（一致が無かったときは、検索の前の選択のまま）。
-    if (keyword && !value.trim() && large) select({ large: large.id, middle: middle?.id });
-    if (value.trim()) setNarrowLevel(1);
+    if (value.trim()) {
+      if (!keyword) setLevelBeforeSearch(Math.min(narrowLevel ?? MAX_LEVEL, middle ? 3 : large ? 2 : 1));
+      setNarrowLevel(1);
+    } else if (keyword) {
+      // 検索の前の選択が残っていれば、狭い画面の段も戻す（一致が無かったときは、選択も検索の前のまま）。
+      const [urlLarge, urlMiddle] = [searchParams.get(SELECTION_PARAMS[1]), searchParams.get(SELECTION_PARAMS[2])];
+      const kept = !large || (large.id === urlLarge && (!urlMiddle || middle?.id === urlMiddle));
+      if (kept && levelBeforeSearch) setNarrowLevel(levelBeforeSearch);
+      // 検索中に開いていた位置を残す。
+      if (large) select({ large: large.id, middle: middle?.id });
+    }
     setSearch(value);
   };
 
@@ -384,13 +394,17 @@ export function DocumentCategoriesClient() {
     };
   };
 
+  const showLevel = (level: number) => {
+    setLevelBeforeSearch(null);
+    setNarrowLevel(level);
+  };
   const columns = [
     column(1, null, larges, large?.id ?? null, (id) => {
-      setNarrowLevel(2);
+      showLevel(2);
       select({ large: id });
     }),
     column(2, large, middles, middle?.id ?? null, (id) => {
-      setNarrowLevel(3);
+      showLevel(3);
       select({ large: large?.id ?? null, middle: id });
     }),
     // 小分類は下の段が無いので選ばない。
@@ -449,7 +463,7 @@ export function DocumentCategoriesClient() {
                 activeColumnId={narrowLevel ? `document-category-level-${narrowLevel}` : undefined}
                 backLabel={(index) => t("documentCategories.back", { level: levelLabel(index) })}
                 onBack={(index) => {
-                  setNarrowLevel(index);
+                  showLevel(index);
                   // 検索中は選択を外しても最初の一致が開くので、出す列だけを戻す。
                   if (keyword) return;
                   if (index === 1) select({ large: null });
