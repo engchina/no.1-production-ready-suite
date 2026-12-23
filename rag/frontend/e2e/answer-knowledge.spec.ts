@@ -431,6 +431,14 @@ test("用語の名前の変更・削除に成功すると、シートを閉じ�
   await sheet.getByRole("button", { name: "その他の操作" }).click();
   // メニューはシート（aria-modal）の中に描く。外に描くと支援技術から届かない。
   await expect(sheet.getByRole("menuitem", { name: "削除" })).toBeVisible();
+  // Escape はメニューだけを閉じ、フォーカスをボタンへ戻す（シートは開いたまま）。
+  const more = sheet.getByRole("button", { name: "その他の操作" });
+  await expect(sheet.getByRole("menuitem", { name: "削除" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await expect(sheet).toBeVisible();
+  await more.press("Enter");
   await page.getByRole("menuitem", { name: "削除" }).click();
   hold();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();

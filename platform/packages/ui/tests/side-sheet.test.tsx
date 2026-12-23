@@ -342,6 +342,18 @@ describe("SideSheet の中の操作メニュー（#7066）", () => {
     expect(menu()).toBeNull();
   });
 
+  it("メニューが消えてパネルがフォーカスを受け止めても、Escape の後はボタンへ戻る", async () => {
+    act(() => root.render(<MenuHarness />));
+    click(opener());
+    act(() => more().focus());
+    click(more());
+    key(menu()!, { key: "Escape" });
+    act(() => sheet().focus());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(more());
+    expect(sheet().getAttribute("data-state")).toBe("open");
+  });
+
   it("メニューを開いたままシートが閉じたら、メニューも閉じて次に開いたときに残らない", () => {
     act(() => root.render(<MenuHarness />));
     act(() => opener().focus());
