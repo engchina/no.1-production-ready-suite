@@ -67,11 +67,11 @@
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "@xyflow/react": "13.0.3",
+    "@xyflow/react": "13.1.0",
     "cytoscape": "3.34.4",
     "cytoscape-fcose": "2.2.0",
     "happy-dom": "^21.0.4",
