@@ -183,7 +183,8 @@ for (const viewport of [
     await expect(page.getByLabel("同義語（1 行に 1 つ）")).toHaveValue("オーダー");
     await page.screenshot({ path: testInfo.outputPath("runtime-edit-sheet.png") });
     // 削除は確認ダイアログを通す（キャンセルでは送らない）。
-    await page.getByRole("button", { name: "削除", exact: true }).click();
+    await sheet.getByRole("button", { name: "その他の操作" }).click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
     const deleteDialog = page.getByRole("alertdialog", { name: "この用語・同義語を削除しますか？" });
     await expect(deleteDialog).toBeVisible();
     await deleteDialog.getByRole("button", { name: "キャンセル" }).click();
@@ -393,6 +394,55 @@ test("FAQ の追加と用語・同義語の保存は、未入力を欄の下に�
   await expectNoPageOverflow(page);
 });
 
+test("用語の名前の変更・削除に成功すると、シートを閉じ、行の元のボタンが無くてもフォーカスを一覧の操作へ戻す（#7066）", async ({ page }) => {
+  await mockCommon(page);
+  await mockSearchAnswerProfileApi(page);
+  const edits: Record<string, unknown>[] = [];
+  let finish = () => {};
+  let held = Promise.resolve();
+  const hold = () => { held = new Promise<void>((resolve) => { finish = resolve; }); };
+  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/edit", async (route) => {
+    await held;
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    edits.push(body);
+    const terms = body.delete ? [] : [{ term: body.name, aliases: ["オーダー"], description: "注文", status: "approved" }];
+    return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", terms }) });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
+  const add = page.getByRole("button", { name: "用語・同義語を追加", exact: true });
+  const sheet = page.getByTestId("runtime-knowledge-sheet");
+
+  await page.getByRole("button", { name: "受注 を編集" }).press("Enter");
+  await page.locator("#runtime-knowledge-name").fill("発注");
+  hold();
+  await sheet.getByRole("button", { name: "保存", exact: true }).click();
+  // 実行中は閉じない（確認も出さない）。
+  await page.keyboard.press("Escape");
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  finish();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("用語・同義語を保存しました。")).toBeVisible();
+  await expect(add).toBeFocused();
+
+  await page.getByRole("button", { name: "発注 を編集" }).press("Enter");
+  await sheet.getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  hold();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+  await expect(page.getByTestId("runtime-knowledge-delete-processing")).toContainText("用語・同義語を削除しています");
+  finish();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("登録はまだありません")).toBeVisible();
+  await expect(add).toBeFocused();
+  expect(edits.map((edit) => [edit.selected, edit.name, edit.delete])).toEqual([
+    ["受注", "発注", false],
+    ["発注", "発注", true],
+  ]);
+});
+
 test("検索・回答プロファイルごとに類似問の提示をオン / オフできる（既定はオン。#684）", async ({ page }) => {
   await mockCommon(page);
   await mockSearchAnswerProfileApi(page);
@@ -472,7 +522,8 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await expect(previewSection.getByRole("alert")).toHaveCount(0);
 
   // 削除: 同じ場所に、削除の文で出す（保存の文にしない）。
-  await sheet.getByRole("button", { name: "削除", exact: true }).click();
+  await sheet.getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
   await expect(saveError.getByRole("alert")).toContainText("用語・同義語を削除できませんでした。");
   await expect(page.getByText("用語・同義語を保存できませんでした。")).toHaveCount(0);
@@ -542,7 +593,9 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expect(importError).toContainText("合成の取り込みの失敗の理由。");
   await expectBelowOrigin(importError, importButton);
   await expect(page.getByText("合成の取り込みの失敗の理由。")).toHaveCount(1);
+  // ファイルを選んだ後は、閉じる前に確認する（#7066）。
   await page.getByRole("dialog", { name: "Excel 取込" }).getByRole("button", { name: "キャンセル" }).click();
+  await page.getByRole("alertdialog", { name: "変更を破棄しますか" }).getByRole("button", { name: "破棄して閉じる" }).click();
 
   // 削除: 行メニューの起点の一覧の直下に、削除の文で出す（保存の文にしない）。
   await page.getByTestId("approved-faq-row-actions-faq-1").click();

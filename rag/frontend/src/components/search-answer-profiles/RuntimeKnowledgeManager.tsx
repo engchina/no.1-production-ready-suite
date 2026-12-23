@@ -4,9 +4,11 @@ import { useRef, useState } from "react";
 import {
   Button,
   EmptyState,
+  FormActionBar,
   FormGrid,
   ListToolbar,
   PAGE_SIZE_OPTIONS,
+  ProcessingIndicator,
   RowTitleButton,
   SideSheet,
   StatusBadge,
@@ -173,8 +175,8 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
       },
       {
         onSuccess: () => {
-          // 削除した行のボタンは無くなるので、追加のボタンへ戻す。
-          if (remove) returnFocusRef.current = addButtonRef.current;
+          // 削除した行・名前を変えた行の元のボタンは無くなるので、追加のボタンへ戻す。
+          if (remove || form.name.trim() !== form.selected) returnFocusRef.current = addButtonRef.current;
           close(form);
           toast.success(
             t(remove ? "searchAnswerProfiles.runtime.deleted" : "searchAnswerProfiles.runtime.saved", {
@@ -428,30 +430,48 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             onCheckedChange={(checked) => update({ enabled: checked })}
           />
         </div>
-        <div className="flex flex-wrap gap-2">
-          {/* 保存と削除は同じ mutation（delete で区別）。スピナーは押した側だけが出し、他は無効にする（#819）。 */}
-          <Button icon={Save} loading={savePending} disabled={deletePending} onClick={saveForm}>
-            {t("searchAnswerProfiles.runtime.save")}
-          </Button>
-          <Button variant="secondary" disabled={save.isPending} onClick={() => void requestClose()}>
-            {t("common.cancel")}
-          </Button>
-          {form.selected ? (
-            // 確認ダイアログを開く起点。確定は ConfirmDialog の danger ボタンで行う。
-            // 保存（主操作）の隣に置かず、操作行の反対の端に ghost + tone="danger" で置く（README §4 カード内の操作行）。
-            <Button
-              variant="ghost"
-              tone="danger"
-              icon={Trash2}
-              className="sm:ml-auto"
-              loading={deletePending}
-              disabled={savePending}
-              onClick={() => void confirmDelete()}
-            >
-              {t("searchAnswerProfiles.faq.delete")}
-            </Button>
-          ) : null}
-        </div>
+        {/* 保存と削除は同じ mutation（delete で区別）。実行中は押した側だけを示し、他は無効にする（#819）。
+            削除は「その他の操作」に入れ、確認ダイアログを通す（buttons.md §5.2.1）。メニューは閉じるので、
+            削除中は操作行の下に示す。 */}
+        <FormActionBar
+          ariaLabel={t("searchAnswerProfiles.runtime.actionsLabel", { kind: kindLabel })}
+          primaryActions={[
+            {
+              id: "save",
+              label: t("searchAnswerProfiles.runtime.save"),
+              icon: Save,
+              loading: savePending,
+              disabled: deletePending,
+              onClick: saveForm,
+            },
+          ]}
+          secondaryActions={[
+            { id: "cancel", label: t("common.cancel"), disabled: save.isPending, onClick: () => void requestClose() },
+          ]}
+          dangerActions={
+            form.selected
+              ? [
+                  {
+                    id: "delete",
+                    label: t("searchAnswerProfiles.faq.delete"),
+                    icon: Trash2,
+                    loading: deletePending,
+                    disabled: savePending,
+                    onClick: () => void confirmDelete(),
+                  },
+                ]
+              : []
+          }
+        />
+        {deletePending ? (
+          <ProcessingIndicator
+            active
+            label={t("searchAnswerProfiles.runtime.deleting", { kind: kindLabel })}
+            operationKey="runtime-knowledge-delete"
+            placement="action"
+            testId="runtime-knowledge-delete-processing"
+          />
+        ) : null}
         {/* 保存・削除の失敗は、押したボタンの行の直下に 1 か所だけ出す（Toast・隣の区画に出さない。
             messaging.md §3.3・§10.1。#6212）。 */}
         <OperationErrorBanner

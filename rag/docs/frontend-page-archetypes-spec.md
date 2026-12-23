@@ -66,7 +66,7 @@ updated: 2026-12-23
 | ナレッジベース詳細 | 所属文書 | 外す（確認は warning。所属の行だけを消し、chunk へ波及しない） | — | `KnowledgeBaseDetailClient.tsx` |
 | 検索・回答プロファイル | 検索・回答プロファイル | アーカイブ（danger。DEFAULT は理由付きで無効） | エディタの「基本情報と検索・回答設定」の見出しに同じ定義 | `SearchAnswerProfileManagementClient.tsx` の `useSearchAnswerProfileActions` |
 | 検索・回答プロファイル（知識パネル） | 登録済みQ&A（質問と回答だけ。#5107） | 削除（danger。確認ダイアログを通す） | —。一覧への操作は `ListToolbar` の右の「Excel 取込」と「Q&A を追加」。それぞれ右から出すシートで開く（#7066） | `ApprovedFaqManager.tsx` |
-| 検索・回答プロファイル（用語・同義語。#682） | 用語・同義語 | —（行は選択専用。名前のボタンと行のクリックで編集のシートを開く） | シートの 保存 / キャンセル / 削除（danger。確認ダイアログを通す）。追加は `ListToolbar` の右の「用語・同義語を追加」から同じシートで開く（#7066）。照合テストは一覧の下に置く | `RuntimeKnowledgeManager.tsx` |
+| 検索・回答プロファイル（用語・同義語。#682） | 用語・同義語 | —（行は選択専用。名前のボタンと行のクリックで編集のシートを開く） | シートの操作行の 保存 / キャンセルと、「その他の操作」の 削除（danger。確認ダイアログを通す）。追加は `ListToolbar` の右の「用語・同義語を追加」から同じシートで開く（#7066）。照合テストは一覧の下に置く | `RuntimeKnowledgeManager.tsx` |
 | 検索・回答プロファイル（業務ガイド。#1237） | 業務ガイド / 公開の履歴 | 業務ガイドは —（行は選択専用。名前のボタンと行のクリックで一覧の下の編集フォームへ読み込む）。公開の履歴は行のメニューに「この版を見る」「この版に戻す」（確認ダイアログを通す） | 編集フォームの見出しの `ObjectActionBar` に アーカイブ（確認ダイアログを通す）/ アーカイブから戻す。フォーム末尾の操作行は 保存（primary）→ 検証 → 公開（確認ダイアログを通す）、反対の端に 閉じる | `SupportGuideManager.tsx` / `SupportGuideEditor.tsx` |
 | フィードバック | 回答のフィードバック | —（行は選択専用） | Approved FAQ に登録（確認ダイアログを通す。同じ質問の FAQ は置き換える）、品質評価のケースを書き出す（評価リクエストの Excel の 1 行をダウンロードする。#2065）。詳細の見出しの下の行に置く。引用のフィードバックには出さない | `FeedbackClient.tsx` の `FeedbackPromotionActions` |
 | サービス管理 | サービス | ログを表示 / 閉じる、再起動（unit が動いているときだけ。確認なし）。行には別に状態に応じた起動 / 停止を 1 つだけ出す（§3.1） | — | `ServicesManagementClient.tsx` の `ServiceRow`（`servicePrimaryAction`） |

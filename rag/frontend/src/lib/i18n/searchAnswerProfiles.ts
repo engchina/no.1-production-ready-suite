@@ -54,6 +54,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.add": "追加",
   "searchAnswerProfiles.faq.added": "Q&A を追加しました。",
   "searchAnswerProfiles.faq.addTitle": "Q&A を追加",
+  "searchAnswerProfiles.faq.addActionsLabel": "Q&A の追加の操作",
   "searchAnswerProfiles.faq.addError": "Q&A を追加できませんでした。",
   "searchAnswerProfiles.faq.deleteError": "Q&A を削除できませんでした。",
   "searchAnswerProfiles.faq.importError": "Q&A を取り込めませんでした。",
@@ -61,6 +62,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.emptyHint":
     "追加または Excel 取込で登録すると、チャット（MCP を含む）で回答の前に候補として提示されます。",
   "searchAnswerProfiles.faq.importTitle": "Excel 取込",
+  "searchAnswerProfiles.faq.importActionsLabel": "Excel 取込の操作",
   "searchAnswerProfiles.faq.importHelp":
     "1 行目に QUESTION と ANSWER の列がある Excel（.xlsx / .xls）を選んでください。ほかの列は無視します。",
   "searchAnswerProfiles.faq.template": "テンプレートをダウンロード",
@@ -92,8 +94,10 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.runtime.deleteConfirm.title": "この{kind}を削除しますか？",
   "searchAnswerProfiles.runtime.deleteConfirm.description":
     "「{name}」を削除します。回答で使われなくなり、元に戻せません。",
+  "searchAnswerProfiles.runtime.actionsLabel": "{kind}の操作",
   "searchAnswerProfiles.runtime.save": "保存",
   "searchAnswerProfiles.runtime.saved": "{kind}を保存しました。",
+  "searchAnswerProfiles.runtime.deleting": "{kind}を削除しています",
   "searchAnswerProfiles.runtime.deleted": "{kind}を削除しました。",
   "searchAnswerProfiles.runtime.saveError": "{kind}を保存できませんでした。",
   "searchAnswerProfiles.runtime.deleteError": "{kind}を削除できませんでした。",

@@ -222,3 +222,55 @@ test("テンプレートをダウンロードし、取込は取込モードだ�
   await expect(page.getByLabel("取込む Excel ファイル")).toHaveValue("");
   await expect(page.getByRole("button", { name: "取込", exact: true })).toBeDisabled();
 });
+
+test("取り込みの実行中はシートを閉じず、終わったら閉じる（#7066）", async ({ page }) => {
+  await mockFaqApi(page, []);
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import/preview", (route) =>
+    route.fulfill({ json: envelope({ total: 1, rows: [{ question: "合成の質問 A", answer: "合成の回答 A", row: 2 }] }) }),
+  );
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import", async (route) => {
+    await held;
+    await route.fulfill({ json: envelope({ ...faqList([]), inserted_count: 1, deleted_count: 0 }) });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByTestId("approved-faq-import-open").click();
+  const sheet = page.getByRole("dialog", { name: "Excel 取込" });
+  await page.getByLabel("取込む Excel ファイル").setInputFiles({
+    name: "synthetic.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("mocked preview"),
+  });
+  await sheet.getByRole("button", { name: "取込", exact: true }).click();
+  await expect(page.getByTestId("approved-faq-import-processing")).toBeVisible();
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  finish();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("取込みました（追加 1 件 / 置換で削除 0 件）")).toBeVisible();
+});
+
+test("テンプレートのダウンロード中に閉じたら、失敗は閉じたシートに残さず通知する（#7066）", async ({ page }) => {
+  await mockFaqApi(page, []);
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import/template", async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { data: null, error_messages: ["合成のダウンロードの失敗。"], warning_messages: [] } });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByTestId("approved-faq-import-open").click();
+  const sheet = page.getByRole("dialog", { name: "Excel 取込" });
+  await page.getByTestId("approved-faq-template").click();
+  await sheet.getByRole("button", { name: "キャンセル" }).click();
+  await expect(sheet).toBeHidden();
+  finish();
+  await expect(page.getByText("合成のダウンロードの失敗。")).toBeVisible();
+  await page.getByTestId("approved-faq-import-open").click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("合成のダウンロードの失敗。")).toHaveCount(0);
+});

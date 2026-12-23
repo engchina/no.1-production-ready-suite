@@ -5,6 +5,7 @@ import {
   Button,
   EmptyState,
   FieldLabel,
+  FormActionBar,
   FormGrid,
   FormStatus,
   ListToolbar,
@@ -363,14 +364,15 @@ function ApprovedFaqAddSheet({ searchAnswerProfileId, open, onClose }: SheetProp
           width="full"
         />
       </FormGrid>
-      <div className="flex flex-wrap gap-2">
-        <Button icon={Plus} loading={add.isPending} onClick={submit}>
-          {t("searchAnswerProfiles.faq.add")}
-        </Button>
-        <Button variant="secondary" disabled={add.isPending} onClick={() => void requestClose()}>
-          {t("common.cancel")}
-        </Button>
-      </div>
+      <FormActionBar
+        ariaLabel={t("searchAnswerProfiles.faq.addActionsLabel")}
+        primaryActions={[
+          { id: "add", label: t("searchAnswerProfiles.faq.add"), icon: Plus, loading: add.isPending, onClick: submit },
+        ]}
+        secondaryActions={[
+          { id: "cancel", label: t("common.cancel"), disabled: add.isPending, onClick: () => void requestClose() },
+        ]}
+      />
       {/* 入力を直して押し直す操作なので、失敗は「追加」の直下に残す（Toast だけにしない。messaging.md §4.2。#6212）。 */}
       <OperationErrorBanner
         error={add.isError ? add.error : null}
@@ -391,14 +393,19 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
   const [templateDownloading, setTemplateDownloading] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
   // 品質評価のテンプレートのダウンロードと同じ扱い（結果は toast、失敗はボタンの直下）。
+  // 終わる前にシートを閉じたら、失敗は閉じたシートに残さず toast で知らせる。
+  const session = useRef(0);
   const downloadTemplate = async () => {
+    const started = session.current;
     setTemplateError(null);
     setTemplateDownloading(true);
     try {
       saveDownloadedFile(await api.downloadApprovedFaqTemplate(searchAnswerProfileId));
       toast.success(t("searchAnswerProfiles.faq.templateDone"));
     } catch (error) {
-      setTemplateError(errorMessage(error, t("searchAnswerProfiles.faq.templateError")));
+      const message = errorMessage(error, t("searchAnswerProfiles.faq.templateError"));
+      if (started === session.current) setTemplateError(message);
+      else toast.error(message);
     } finally {
       setTemplateDownloading(false);
     }
@@ -432,6 +439,7 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
   };
 
   const close = () => {
+    session.current += 1;
     void selectFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setMode("INSERT");
@@ -439,16 +447,38 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
     importFaq.reset();
     onClose();
   };
+  // ファイルを選んだ後は、シートを閉じる・画面を離れる前に確認する（業務ガイドの取り込みと同じ）。
   // 取り込み中は閉じない（失敗がどこにも出なくなる）。
-  const requestClose = () => {
-    if (!importFaq.isPending) close();
+  const confirmDiscard = useLeaveGuard(Boolean(file), importFaq.isPending, {
+    discardDescription: t("searchAnswerProfiles.knowledge.discardDescription"),
+    discardConfirm: t("searchAnswerProfiles.knowledge.discardConfirm"),
+  });
+  const requestClose = async () => {
+    if (await confirmDiscard()) close();
+  };
+  const submit = () => {
+    if (!file) return;
+    importFaq.mutate(
+      { file, mode },
+      {
+        onSuccess: (data) => {
+          close();
+          toast.success(
+            t("searchAnswerProfiles.faq.imported", {
+              inserted: data.inserted_count,
+              deleted: data.deleted_count,
+            }),
+          );
+        },
+      },
+    );
   };
 
   return (
     <SideSheet
       id="approved-faq-import-sheet"
       open={open}
-      onClose={requestClose}
+      onClose={() => void requestClose()}
       title={t("searchAnswerProfiles.faq.importTitle")}
       closeLabel={t("common.dismiss")}
       side="right"
@@ -522,35 +552,22 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
           </ul>
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          icon={Upload}
-          loading={importFaq.isPending}
-          disabled={!file || !preview}
-          onClick={() => {
-            if (!file) return;
-            importFaq.mutate(
-              { file, mode },
-              {
-                onSuccess: (data) => {
-                  close();
-                  toast.success(
-                    t("searchAnswerProfiles.faq.imported", {
-                      inserted: data.inserted_count,
-                      deleted: data.deleted_count,
-                    }),
-                  );
-                },
-              },
-            );
-          }}
-        >
-          {t("searchAnswerProfiles.faq.import")}
-        </Button>
-        <Button variant="secondary" disabled={importFaq.isPending} onClick={requestClose}>
-          {t("common.cancel")}
-        </Button>
-      </div>
+      <FormActionBar
+        ariaLabel={t("searchAnswerProfiles.faq.importActionsLabel")}
+        primaryActions={[
+          {
+            id: "import",
+            label: t("searchAnswerProfiles.faq.import"),
+            icon: Upload,
+            loading: importFaq.isPending,
+            disabled: !file || !preview,
+            onClick: submit,
+          },
+        ]}
+        secondaryActions={[
+          { id: "cancel", label: t("common.cancel"), disabled: importFaq.isPending, onClick: () => void requestClose() },
+        ]}
+      />
       <OperationErrorBanner
         error={importFaq.isError ? importFaq.error : null}
         operation={t("searchAnswerProfiles.faq.importError")}
