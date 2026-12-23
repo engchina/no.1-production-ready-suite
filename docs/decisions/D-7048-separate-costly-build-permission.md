@@ -5,6 +5,7 @@ decided: 2026-12-23
 issue: 7048
 guards:
   - rag/backend/tests/test_wiki_permissions.py
+  - rag/backend/tests/test_graph_permissions.py
 ---
 
 # D-7048 別の目的の画面から始める料金のかかる一括の処理は、画面の権限と分ける
@@ -33,3 +34,4 @@ guards:
 ## 守るテスト
 
 - `rag/backend/tests/test_wiki_permissions.py`（D-7048）
+- `rag/backend/tests/test_graph_permissions.py`（D-7048）

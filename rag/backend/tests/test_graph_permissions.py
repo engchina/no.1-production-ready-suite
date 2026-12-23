@@ -1,4 +1,4 @@
-"""KB の画面、操作、対象範囲と実行時の再認可を別々に確認する。"""
+"""KB の画面、操作、対象範囲と実行時の再認可を別々に確認する（D-7048）。"""
 
 from dataclasses import replace
 from unittest.mock import Mock
