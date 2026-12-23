@@ -2363,7 +2363,6 @@ export interface ParserAdapterStatusData {
   package_name: string;
   import_name: string;
   distribution_name: string | null;
-  install_package: string;
   enabled: boolean;
   selected: boolean;
   installed: boolean;

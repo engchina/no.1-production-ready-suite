@@ -1373,7 +1373,6 @@ async function mockParserAdapters(
               package_name: "docling",
               import_name: "docling",
               distribution_name: "docling",
-              install_package: "docling==2.103.0",
               enabled: true,
               selected: true,
               installed: true,
@@ -1386,7 +1385,6 @@ async function mockParserAdapters(
               package_name: "unstructured",
               import_name: "unstructured",
               distribution_name: null,
-              install_package: "unstructured[all-docs]==0.18.32",
               enabled: true,
               selected: false,
               installed: false,
@@ -1399,7 +1397,6 @@ async function mockParserAdapters(
               package_name: "rag_parser_core",
               import_name: "rag_parser_core",
               distribution_name: "rag-parser-core",
-              install_package: "rag-parser-core",
               enabled: false,
               selected: false,
               installed: true,
@@ -1412,7 +1409,6 @@ async function mockParserAdapters(
               package_name: "rag_parser_core",
               import_name: "rag_parser_core",
               distribution_name: "rag-parser-core",
-              install_package: "rag-parser-core",
               enabled: false,
               selected: false,
               installed: true,
@@ -1426,7 +1422,6 @@ async function mockParserAdapters(
               package_name: "external_api",
               import_name: "external_api",
               distribution_name: "openai_chat_completions",
-              install_package: "外部 Dots.OCR API",
               enabled: false,
               selected: false,
               installed: false,
@@ -1600,14 +1595,6 @@ function disabledAdapter(
     package_name: external ? "external_api" : backend,
     import_name: external ? "external_api" : backend,
     distribution_name: null,
-    install_package:
-      backend === "unstructured"
-        ? "unstructured[all-docs]==0.18.32"
-        : backend === "xml_tree_json" || backend === "structured_records_jsonl"
-          ? "rag-parser-core"
-          : backend === "dots_ocr"
-            ? "外部 Dots.OCR API"
-            : "docling==2.103.0",
     enabled: false,
     selected: false,
     installed: false,

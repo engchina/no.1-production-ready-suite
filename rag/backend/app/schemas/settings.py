@@ -294,7 +294,6 @@ class ParserAdapterStatusData(BaseModel):
     package_name: str
     import_name: str
     distribution_name: str | None = None
-    install_package: str
     enabled: bool
     selected: bool
     installed: bool

@@ -112,7 +112,6 @@ def test_legacy_enabled_roadmap_adapter_has_no_effective_order() -> None:
     assert snapshot.effective_order == ()
     assert not status["dots_ocr"].enabled
     assert status["dots_ocr"].status == "disabled"
-    assert status["dots_ocr"].install_package == "外部 Dots.OCR API"
     assert status["docling"].status == "disabled"
 
 

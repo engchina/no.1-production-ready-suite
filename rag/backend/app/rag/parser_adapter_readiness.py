@@ -48,37 +48,31 @@ class ParserAdapterPackageSpec:
 
     import_name: str
     distribution_names: tuple[str, ...]
-    install_package: str
 
 
 ADAPTER_PACKAGES: dict[ParserAdapterName, ParserAdapterPackageSpec] = {
     "docling": ParserAdapterPackageSpec(
         import_name="docling",
         distribution_names=("docling",),
-        install_package="docling==2.103.0",
     ),
     "unstructured": ParserAdapterPackageSpec(
         import_name="unstructured",
         distribution_names=("unstructured",),
-        install_package="unstructured[all-docs]==0.23.1",
     ),
     # rag_parser_core だけで動く解析(rag_parser_core.structured_records。#2457)。
     "structured_records_jsonl": ParserAdapterPackageSpec(
         import_name="rag_parser_core",
         distribution_names=("rag-parser-core",),
-        install_package="rag-parser-core",
     ),
     # 標準ライブラリだけで動く解析(rag_parser_core.xml_tree_json。#2024)。
     "xml_tree_json": ParserAdapterPackageSpec(
         import_name="rag_parser_core",
         distribution_names=("rag-parser-core",),
-        install_package="rag-parser-core",
     ),
     # 外部 OpenAI 互換 API の接続設定を実装証跡として扱う。
     "dots_ocr": ParserAdapterPackageSpec(
         import_name="external_api",
         distribution_names=("openai_chat_completions",),
-        install_package="外部 Dots.OCR API",
     ),
 }
 ADAPTER_ORDER: tuple[ParserAdapterName, ...] = (
@@ -106,7 +100,6 @@ class ParserAdapterRuntimeStatus:
     package_name: str
     import_name: str
     distribution_name: str | None
-    install_package: str
     enabled: bool
     selected: bool
     installed: bool
@@ -201,7 +194,6 @@ def _adapter_status(
         package_name=package_spec.import_name,
         import_name=package_spec.import_name,
         distribution_name=distribution_name,
-        install_package=package_spec.install_package,
         enabled=enabled,
         selected=selected,
         installed=installed,

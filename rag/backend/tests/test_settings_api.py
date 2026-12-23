@@ -114,15 +114,14 @@ def test_parser_adapter_settings_reports_flags_and_package_status(
     assert body["effective_order"] == []
     by_backend = {adapter["backend"]: adapter for adapter in body["adapters"]}
     assert by_backend["docling"]["status"] == "ignored"
+    # 入れる版は parser サービスの lock が決める。手で書いた版は返さない(#7086)。
+    assert all("install_package" not in adapter for adapter in body["adapters"])
     assert by_backend["docling"]["import_name"] == "docling"
     assert by_backend["docling"]["distribution_name"] == "docling"
-    assert by_backend["docling"]["install_package"] == "docling==2.103.0"
     assert by_backend["docling"]["version"] == "1.2.3"
     assert by_backend["docling"]["warning_code"] == "adapter_flag_ignored_by_backend"
-    assert by_backend["unstructured"]["install_package"] == "unstructured[all-docs]==0.23.1"
     assert by_backend["unstructured"]["status"] == "disabled"
     # dots_ocr はローカル package/image ではなく外部 API で配信する。
-    assert by_backend["dots_ocr"]["install_package"] == "外部 Dots.OCR API"
     assert by_backend["dots_ocr"]["availability"] == "roadmap"
     assert all(item["backend"] != "dots_ocr" for item in body["connections"])
     assert by_backend["dots_ocr"]["status"] == "disabled"
