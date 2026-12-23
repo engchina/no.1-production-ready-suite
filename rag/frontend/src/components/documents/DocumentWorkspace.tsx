@@ -499,8 +499,10 @@ export function DocumentWorkspace({
   const [derivedOffset, setDerivedOffset] = useState(0);
   const [derivedSelection, setDerivedSelection] = useState<string | null>(null);
   const [unlocatedOffset, setUnlocatedOffset] = useState(0);
+  // 読み込み中に選んだ「要約」は、レシピが初めて決まったときは戻さない（別の文書・レシピ・版に変わったときだけ戻す。#7070）。
+  const recipeJustLoaded = useValuesChanged([selectedRecipeId === null]) && selectedRecipeId !== null;
   if (useValuesChanged([documentId, selectedRecipeId, selectedRecipe?.active_extraction_recipe_id, inspectionChunkSet])) {
-    if (inspectorTab === "derived") setInspectorTab("chunks");
+    if (inspectorTab === "derived" && !recipeJustLoaded) setInspectorTab("chunks");
     setDerivedOffset(0);
     setDerivedSelection(null);
   }

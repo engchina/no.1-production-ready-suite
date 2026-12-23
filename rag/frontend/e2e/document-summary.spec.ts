@@ -54,13 +54,21 @@ function recipe(indexed: boolean) {
   };
 }
 
-async function openDocument(page: Page, { indexed = true }: { indexed?: boolean } = {}) {
+/** `recipesReady` を渡すと、解決するまで処理レシピの応答を返さない。 */
+async function openDocument(
+  page: Page,
+  { indexed = true, recipesReady, recipes = [recipe(indexed)] }: {
+    indexed?: boolean;
+    recipesReady?: Promise<void>;
+    recipes?: ReturnType<typeof recipe>[];
+  } = {}
+) {
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
   await page.route("**/api/knowledge-bases**", (route) =>
     route.fulfill(ok({ items: [], total: 0, limit: 100, offset: 0, has_next: false }))
   );
-  await page.route(`**/api/documents/${DOC_ID}/**`, (route) => {
+  await page.route(`**/api/documents/${DOC_ID}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/summary")) return route.fallback();
     if (path.endsWith("/chunk-window")) {
@@ -70,7 +78,10 @@ async function openDocument(page: Page, { indexed = true }: { indexed?: boolean 
       }));
     }
     if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
-    if (path.endsWith("/recipes")) return route.fulfill(ok([recipe(indexed)]));
+    if (path.endsWith("/recipes")) {
+      await recipesReady;
+      return route.fulfill(ok(recipes));
+    }
     if (path.includes("/content")) {
       return route.fulfill({ status: 200, contentType: "text/plain", body: "合成の本文" });
     }
@@ -114,6 +125,31 @@ test("作成済みの要約は、文・話題の語・作成日時・切り詰�
   await expectNoPageOverflow(page);
   await panel.scrollIntoViewIfNeeded();
   await panel.screenshot({ path: testInfo.outputPath(`document-summary-ready-${testInfo.project.name}.png`) });
+});
+
+test("処理レシピの読み込み中に選んだ「要約」は、読み込みの後も選んだまま（#7070）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  let release: () => void = () => {};
+  const recipesReady = new Promise<void>((resolve) => (release = resolve));
+  await page.route(SUMMARY_URL, (route) => route.fulfill(ok({ enabled: true, summary: READY })));
+  const second = { ...recipe(true), recipe_id: "recipe-2", slot_no: 2, active_chunk_set_id: "chunks-2" };
+  const panel = await openDocument(page, { recipesReady, recipes: [recipe(true), second] });
+  const tab = page.locator("#inspector-tab-derived");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+
+  release();
+  await expect(page).toHaveURL(/[?&]recipe=recipe-1/);
+  await expect(panel.getByTestId("document-summary-text")).toHaveText(READY.text);
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+
+  // 別のレシピへ切り替えたときは、今までどおり「チャンク」に戻る。
+  if (testInfo.project.name === "mobile") {
+    await page.getByRole("combobox", { name: "表示するレシピ" }).click();
+    await page.getByRole("option", { name: /^レシピ2/ }).click();
+  } else {
+    await page.getByRole("button", { name: /^レシピ2/ }).click();
+  }
+  await expect(page).toHaveURL(/[?&]recipe=recipe-2/);
+  await expect(page.locator("#inspector-tab-chunks")).toHaveAttribute("aria-selected", "true");
 });
 
 test("まだ無い要約は「要約を作る」で作り、作成中と結果を同じ節に出す", { tag: "@responsive" }, async ({ page }) => {
