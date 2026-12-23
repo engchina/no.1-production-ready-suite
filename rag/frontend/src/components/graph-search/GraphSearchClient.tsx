@@ -196,6 +196,14 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       setAllowStarts(false);
       search.mutate({ ...current.input, start: { select_ai_start_id: id, select_ai_start_token: current.token } });
     } } : undefined;
+  // 展開・ページ送りは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
+  const sent = search.isPending ? search.variables : undefined;
+  const formOpen = !screen.full || showForm || !layers?.base.nodes.length || invalidDoc;
+  const paths = sent?.op === "paths" && !sent.cursor;
+  // スピナーは押したボタンが担う。質問の欄を閉じていて検索ボタンが無いときだけ表示の側で回す（§3.7）。
+  const searching = paths ? { label: t("graph.paths.running"), spinner: false, paths } :
+    sent?.op !== "search" || sent.cursor ? undefined :
+    { label: t(sent.start ? "graph.start.running" : "graph.searching"), spinner: !formOpen, paths };
   if (citation.view) {
     const { view } = citation;
     return <section {...screen.attributes} aria-label={t("graph.citationResult.title")} className="min-w-0 space-y-3">
@@ -223,7 +231,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
       {screen.action}
     </div>}
-    {(!screen.full || showForm || !layers?.base.nodes.length || invalidDoc) && <Card className="pr-graph-question">
+    {formOpen && <Card className="pr-graph-question">
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setMode(value);
@@ -265,7 +273,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
               {documents.data.partial && <Banner severity="warning" title={t("graph.alias.partial")} />}
             </>)}
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
-        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={invalidDoc || checkingDoc || !query.trim()}
+        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending && !paths} disabled={paths || invalidDoc || checkingDoc || !query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
             value={query} placeholder={t("graph.input")} onChange={(e) => { setAllowStarts(false); setQuery(e.target.value); }}
@@ -279,7 +287,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       layers && <GraphResults
         recommendKbIds={recommend && names.size <= 200 ? [...names.keys()] : undefined}
         onSuggest={scope.profileId && names.size > 1 && names.size <= 200 ? (source) => void citation.open(source, true) : undefined}
-        onCite={scope.profileId && names.size <= 200 ? (source, manualQuestion) => void citation.open(source, false, manualQuestion) : undefined} start={start} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        onCite={scope.profileId && names.size <= 200 ? (source, manualQuestion) => void citation.open(source, false, manualQuestion) : undefined} start={start} searching={searching} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {

@@ -1,9 +1,9 @@
-"""処理量の予約は受付と同じトランザクションで行う。日次上限は UTC で区切る。"""
+"""Graph の構築の共通設定と上限。上限は受付と同じトランザクションで確かめる。"""
 
 from typing import Any
 
 import oracledb
-from pr_backend_core.oci_genai_regions import GENAI_REGIONS
+from pr_backend_core.oci_genai_regions import SELECTABLE_GENAI_REGIONS
 from pr_system_settings.model import reasoning_effort_to_send
 
 from app.clients.graph_job_store import BuildConflict, GraphJobs, _graph_manifest_sql
@@ -23,6 +23,10 @@ from app.schemas.graph_limits import GraphPolicy, PolicyStatus, PolicyUpdate
 
 # DB の中の OCI 資格証明の固定名。運用設定の「Graph Credential」で作る（#7005）。
 GRAPH_CREDENTIAL_NAME = "RAG_OCI_CRED"
+
+
+class RegionNotSelectable(ValueError):
+    """新しく選べない抽出先のリージョンへの変更。"""
 
 
 def lock(conn: OracleConnectionProtocol) -> None:
@@ -47,10 +51,7 @@ def policy(conn: OracleConnectionProtocol, settings: Settings) -> tuple[int, Gra
         generation_model=settings.graph_generation_model,
         generation_region=settings.graph_generation_region,
         max_concurrent=1,
-        max_daily_runs=100,
         max_documents=1000,
-        max_characters=10_000_000,
-        max_daily_characters=100_000_000,
         timeout_seconds=3600,
     )
 
@@ -87,6 +88,10 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         actor = current_audit_request_context().user_uuid
         if change.revision != revision or not actor:
             raise BuildConflict
+        selected = change.policy.generation_region
+        # 保存済みの東京を保つ保存は許し、東京への新しい変更だけを拒む（#4417 と同じ扱い）。
+        if selected not in SELECTABLE_GENAI_REGIONS and selected != config.generation_region:
+            raise RegionNotSelectable
         config = change.policy
         revision += 1
         _execute(
@@ -115,7 +120,7 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
     return PolicyStatus(
         revision=revision,
         policy=config,
-        generation_regions=list(GENAI_REGIONS),
+        generation_regions=list(SELECTABLE_GENAI_REGIONS),
         embedding_model=embed,
         embedding_region=settings.oci_genai_embedding_region,
         credential_configured=credential,
@@ -145,65 +150,22 @@ def inputs(jobs: GraphJobs) -> tuple[int, int]:
 
 
 def available(
-    conn: OracleConnectionProtocol, config: GraphPolicy, documents: int, characters: int
+    conn: OracleConnectionProtocol,
+    config: GraphPolicy,
+    documents: int,
+    characters: int,
+    *,
+    build_id: str | None = None,
 ) -> bool:
-    if not (0 < documents <= config.max_documents and 0 < characters <= config.max_characters):
+    """1 回の文書数と同時実行数に収まるか。`build_id` は、受付中で数えない自分の構築。"""
+    if not (0 < documents <= config.max_documents and characters > 0):
         return False
     # 構築の枠はモデル利用が終わった時点で解放する。公開待ちは枠を使わない。
     row = _fetch_one(
         conn,
-        """WITH day_start AS (
-        SELECT FROM_TZ(CAST(TRUNC(SYS_EXTRACT_UTC(SYSTIMESTAMP)) AS TIMESTAMP),'UTC') AS boundary
-        FROM dual)
-        SELECT COUNT(CASE WHEN r.reserved_at>=d.boundary THEN 1 END) AS runs,
-        NVL(SUM(CASE WHEN r.reserved_at>=d.boundary THEN r.input_characters ELSE 0 END),0) AS total,
-        COUNT(CASE WHEN r.released_at IS NULL AND
-        b.state IN ('QUEUED','RUNNING','CANCELLING')
-        THEN 1 END) AS active
-        FROM rag_global_graph_reservations r CROSS JOIN day_start d
-        LEFT JOIN rag_kb_graph_builds b ON r.knowledge_base_id=b.knowledge_base_id
-            AND r.build_id=b.build_id""",
-        {},
+        """SELECT COUNT(*) AS active FROM rag_kb_graph_builds
+        WHERE state IN ('QUEUED','RUNNING','CANCELLING')
+        AND (:build_id IS NULL OR build_id<>:build_id)""",
+        {"build_id": build_id},
     )
-    return bool(
-        row
-        and _int_value(row["runs"]) < config.max_daily_runs
-        and _int_value(row["active"]) < config.max_concurrent
-        and _int_value(row["total"]) + characters <= config.max_daily_characters
-    )
-
-
-def reserve(
-    conn: OracleConnectionProtocol,
-    *,
-    knowledge_base_id: str,
-    build_id: str,
-    documents: int,
-    characters: int,
-) -> None:
-    lock(conn)
-    revision, config = policy(conn, get_settings())
-    if not available(conn, config, documents, characters):
-        raise BuildConflict
-    _execute(
-        conn,
-        """INSERT INTO rag_global_graph_reservations
-       (knowledge_base_id,build_id,operation,revision,document_count,input_characters)
-       VALUES (:kb,:job,'build',:rev,:docs,:chars)""",
-        {
-            "kb": knowledge_base_id,
-            "job": build_id,
-            "rev": revision,
-            "docs": documents,
-            "chars": characters,
-        },
-    )
-
-
-def release(conn: OracleConnectionProtocol, *, knowledge_base_id: str, build_id: str) -> None:
-    _execute(
-        conn,
-        """UPDATE rag_global_graph_reservations SET released_at=SYSTIMESTAMP
-        WHERE knowledge_base_id=:kb AND build_id=:job AND released_at IS NULL""",
-        {"kb": knowledge_base_id, "job": build_id},
-    )
+    return bool(row and _int_value(row["active"]) < config.max_concurrent)

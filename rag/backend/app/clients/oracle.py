@@ -105,7 +105,7 @@ from app.rag.trace_bodies import (
     trace_with_body_failures,
 )
 from app.rag.vector_index_adapter import default_vector_index_build, resolve_vector_index_adapter
-from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS, category_label
+from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS, normalize_category_value
 from app.schemas.common import JsonValue
 from app.schemas.document import (
     INGESTION_CONTINUATION_PHASES,
@@ -4904,45 +4904,6 @@ class OracleClient:
             GET_SECTION_REVISION_SQL, {"document_id": document_id, "revision_no": revision_no}
         )
         return section_revision_row(row) if row is not None else None
-
-    async def list_search_answer_profile_chunk_texts(
-        self,
-        knowledge_base_ids: Sequence[str],
-        *,
-        limit: int,
-    ) -> list[tuple[str, str, str]]:
-        """検索・回答プロファイルが参照する KB の配信中 chunk を
-         (chunk_id, document_id, text) で返す。
-
-
-        ドメインキーワード候補の TF-IDF コーパスに使う。
-        """
-        ids = [kb_id for kb_id in dict.fromkeys(knowledge_base_ids) if kb_id][:100]
-        if not ids:
-            return []
-        placeholders = ", ".join(f":kb_{index}" for index in range(len(ids)))
-        binds: dict[str, object] = {f"kb_{index}": kb_id for index, kb_id in enumerate(ids)}
-        binds["limit"] = max(1, int(limit))
-        rows = await self._fetch_all(
-            f"""
-            SELECT c.chunk_id, c.document_id, c.search_text
-            FROM rag_chunks c
-            JOIN rag_chunk_sets cs ON cs.chunk_set_id = c.chunk_set_id
-             AND {_SERVED_CHUNK_SET_SQL}
-            WHERE c.document_id IN (
-                SELECT dkb.document_id
-                FROM rag_document_knowledge_bases dkb
-                WHERE dkb.knowledge_base_id IN ({placeholders})
-            )
-            ORDER BY c.document_id, c.chunk_index
-            FETCH FIRST :limit ROWS ONLY
-            """,
-            binds,
-        )
-        return [
-            (str(row["chunk_id"]), str(row["document_id"]), str(row.get("search_text") or ""))
-            for row in rows
-        ]
 
     async def update_search_answer_profile(
         self,
@@ -15730,11 +15691,6 @@ def _includes_superseded_documents(filters: Mapping[str, str]) -> bool:
 _CLASSIFICATION_FILTER_KEYS = CLASSIFICATION_CATEGORY_KEYS
 
 
-def _category_label_sql(expression: str) -> str:
-    """`category_label` の番号の接頭辞の除去を SQL で行う(後ろに 1 文字以上あるときだけ外す)。"""
-    return f"REGEXP_REPLACE({expression}, '^[0-9]+_(.)', '\\1')"
-
-
 # 項目の条件の演算子と、型ごとの比べる列(#549)。SQL に埋めるのはこの許可リストの値だけで、
 # 項目名と値は bind で渡す。
 _EXTRACTION_FIELD_SQL_OPERATORS = {"eq": "=", "gte": ">=", "lte": "<="}
@@ -15802,9 +15758,8 @@ def _classification_where(
 ) -> tuple[list[str], dict[str, object]]:
     """文書の分類と有効期間の述語(rag_poc の _classification_filter_sql と同じ意味)。
 
-    - 分類は指定した項目だけを、番号の接頭辞を除いた名前の一致で絞る(`10_業務A` と `業務A` を
-      同じ分類として扱う。rag_engine の `_category_label` と同じ規則。#547)。表記(NFKC・空白)は
-      保存時と検索の入力で同じ正規化を通すので、SQL では接頭辞だけを外す。
+    - 分類は指定した項目だけを、名前の完全一致で絞る(`10_業務A` と `20_業務A` は別の分類。
+      D-7071)。表記(NFKC・空白)は保存時と検索の入力で同じ正規化を通す(#547)。
     - 有効期間は基準日(未指定なら今日)で絞る。期間のない文書は除外しない。終了日は排他的。
       ISO 日付の文字列比較は時系列順と一致する。``effective_period=False`` (ID で読む入口。#3249)
       は有効期間で絞らない。
@@ -15812,10 +15767,9 @@ def _classification_where(
     clauses: list[str] = []
     binds: dict[str, object] = {}
     for key in _CLASSIFICATION_FILTER_KEYS:
-        if label := category_label(filters.get(key)):
-            column = f"JSON_VALUE(d.classification, '$.{key}')"
-            clauses.append(f"{_category_label_sql(column)} = :filter_{key}")
-            binds[f"filter_{key}"] = label
+        if name := normalize_category_value(filters.get(key)):
+            clauses.append(f"JSON_VALUE(d.classification, '$.{key}') = :filter_{key}")
+            binds[f"filter_{key}"] = name
     if not effective_period:
         return clauses, binds
     clauses.append(
@@ -17739,7 +17693,7 @@ def _pem_file_is_encrypted(path: Path) -> bool:
 def oracle_search_answer_profile_knowledge_schema_sql(
     table_name: str = "rag_search_answer_profile_knowledge",
 ) -> str:
-    """検索・回答プロファイル単位の知識(ドメインキーワード / Approved FAQ / 用語・同義語)の DDL。
+    """検索・回答プロファイル単位の知識(登録済み Q&A / 用語・同義語)の DDL。
 
     rag_poc の JSON payload 形式をそのまま 1 行 1 種別で保持する。
     """
@@ -17752,9 +17706,7 @@ CREATE TABLE {table_name} (
     revision          NUMBER(19) DEFAULT 1 NOT NULL,
     updated_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_pk PRIMARY KEY (search_answer_profile_id, kind),
-    CONSTRAINT {table_name}_kind_ck CHECK (
-        kind IN ('domain_keywords', 'approved_faq', 'runtime_knowledge')
-    )
+    CONSTRAINT {table_name}_kind_ck CHECK (kind IN ('approved_faq', 'runtime_knowledge'))
 );
 """.strip()
 
@@ -19199,7 +19151,7 @@ def oracle_text_terms(query: str, *, settings: Settings | None = None) -> list[s
     return list(
         tokenize_text_search_query_with_trace(
             query,
-            domain_keywords=_text_search_domain_keywords(settings, query),
+            priority_terms=_text_search_priority_terms(query),
             max_tokens=limits.rag_text_search_max_tokens,
             max_query_chars=limits.rag_text_search_max_query_chars,
         ).tokens
@@ -19210,8 +19162,8 @@ def _oracle_text_query(query: str, *, settings: Settings | None = None) -> str |
     """質問文から Oracle Text の CONTAINS の query を作る（#588）。
 
     分割は rag_engine の 1 つの方式（Sudachi の C / A を主に、文字種の区切り・漢字の部分語・
-    送り仮名を除いた形を補う。Sudachi が無ければ文字種の区切りだけ）。検索・回答プロファイルの
-    ドメインキーワードは 1 語として優先する。語は重み付きの ``ACCUM`` で結ぶ。
+    送り仮名を除いた形を補う。Sudachi が無ければ文字種の区切りだけ）。質問に一致した
+    用語・同義語は 1 語として優先する。語は重み付きの ``ACCUM`` で結ぶ。
     語と式の文字数の上限は設定（``RAG_TEXT_SEARCH_MAX_TOKENS`` /
     ``RAG_TEXT_SEARCH_MAX_QUERY_CHARS``）。
     索引の側（WORLD_LEXER）は変えない。
@@ -19222,7 +19174,7 @@ def _oracle_text_query(query: str, *, settings: Settings | None = None) -> str |
     return (
         oracle_text_query_for_question(
             query,
-            domain_keywords=_text_search_domain_keywords(settings, query),
+            priority_terms=_text_search_priority_terms(query),
             max_tokens=limits.rag_text_search_max_tokens,
             max_chars=limits.rag_text_search_max_query_chars,
         )
@@ -19245,6 +19197,5 @@ def bind_text_query_keywords(keywords: Mapping[str, Sequence[str]]) -> Iterator[
         _TEXT_QUERY_KEYWORDS.reset(token)
 
 
-def _text_search_domain_keywords(settings: Settings | None, query: str) -> list[str]:
-    configured = list(settings.rag_domain_keywords) if settings is not None else []
-    return [*configured, *(_TEXT_QUERY_KEYWORDS.get() or {}).get(query, ())]
+def _text_search_priority_terms(query: str) -> list[str]:
+    return list((_TEXT_QUERY_KEYWORDS.get() or {}).get(query, ()))

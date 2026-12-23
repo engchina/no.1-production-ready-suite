@@ -80,7 +80,8 @@ async def _dispatch(kb: str, build: GraphBuild, policy: Execution) -> None:
         if not await _authorized(build.actor_uuid):
             return False
         current = await db._run_transaction(lambda c: execution(GraphJobs(c, kb)))
-        return current is not None and current.digest == policy.digest
+        # 上限と設定の版は受付のときだけ確かめる。結果を変えない変更で実行中の構築を捨てない。
+        return current is not None and current.result_digest == policy.result_digest
 
     try:
         if not await authorize():

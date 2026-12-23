@@ -68,7 +68,11 @@ from pr_backend_core.bounded_calls import (
     network_failure_cause,
 )
 from pr_backend_core.llm_request_params import collect_dropped_parameters
-from pr_backend_core.oci_genai_regions import DEFAULT_GENAI_REGION, GenAiRegion
+from pr_backend_core.oci_genai_regions import (
+    DEFAULT_GENAI_REGION,
+    SELECTABLE_GENAI_REGIONS,
+    GenAiRegion,
+)
 from pr_backend_core.schemas import ApiResponse
 
 # 入力 token の見積もりは backend_core の 1 つ（検索の結果の本文の予算と共有する。#3321）。
@@ -2363,7 +2367,7 @@ def save_model_settings(
             current_regions = model_payload(settings).generative_ai
             for field in ("embedding_region", "rerank_region"):
                 selected = getattr(payload.generative_ai, field)
-                if selected not in ("ap-osaka-1", "us-chicago-1") and selected != getattr(
+                if selected not in SELECTABLE_GENAI_REGIONS and selected != getattr(
                     current_regions, field
                 ):
                     raise HTTPException(

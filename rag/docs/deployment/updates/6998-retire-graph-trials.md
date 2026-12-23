@@ -4,7 +4,7 @@
 
 - **migration**: `20261221_6998_retire_graph_trials` は `RAG_KB_GRAPH_TRIALS`・`RAG_KB_GRAPH_TRIAL_EVENTS` を行ごと削除し、`RAG_ROLE_PERMISSIONS` から `rag.graph.suggest`・`rag.graph.preview` を削除する。破壊的の印があり、**承認つきの更新が済むまで RAG と Agent の画面は使えない**。
 - **権限**: この 2 つの権限だけで Graph を開いていた利用者は、設定を見られなくなる。必要なら `rag.graph.edit` などを付ける。
-- **利用量**: 過去の試行の回数・文字数は `RAG_GLOBAL_GRAPH_RESERVATIONS` に残り、更新した日の上限にも数える。
+- **利用量**: 過去の試行の回数・文字数は `RAG_GLOBAL_GRAPH_RESERVATIONS` に残り、更新した日の上限にも数える。この表は[後の更新（#7043）](./7043-graph-limits.md)で削除する。
 
 ## 更新の前（旧版のまま）
 

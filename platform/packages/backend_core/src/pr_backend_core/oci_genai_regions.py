@@ -6,6 +6,8 @@ from typing import Any, Literal
 GenAiRegion = Literal["ap-tokyo-1", "ap-osaka-1", "us-chicago-1"]
 DEFAULT_GENAI_REGION: GenAiRegion = "ap-osaka-1"
 GENAI_REGIONS = ("ap-tokyo-1", "ap-osaka-1", "us-chicago-1")
+# 新しく選んで保存できる値。東京は保存済みの設定の読み取りと呼び出しにだけ残す（#4417・#7041）。
+SELECTABLE_GENAI_REGIONS: tuple[GenAiRegion, ...] = ("ap-osaka-1", "us-chicago-1")
 
 
 def genai_endpoint(region: str) -> str:

@@ -80,6 +80,8 @@ MENU_SETTINGS_PROMPTS = "menu.settings_prompts"
 MENU_SETTINGS_GUARDRAIL = "menu.settings_guardrail"
 MENU_SETTINGS_EVALUATION = "menu.settings_evaluation"
 MENU_SETTINGS_ENTITY_INDEX = "menu.settings_entity_index"
+# Graph の構築の共通設定（抽出モデルと処理の上限。#7045）。
+MENU_SETTINGS_GRAPH_BUILD = "menu.settings_graph_build"
 MENU_SETTINGS_SYSTEM_TABLES = "menu.settings_system_tables"
 MENU_SETTINGS_SERVICES = "menu.settings_services"
 MENU_SETTINGS_OCI = "menu.settings_oci"
@@ -114,6 +116,8 @@ GRAPH_ACTIONS = (
     GRAPH_BUILD,
     GRAPH_PUBLISH,
 )
+# Wiki の構築の開始・停止と再試行（画面の権限とは別。#7048）。
+WIKI_BUILD = "rag.wiki.build"
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
 
@@ -157,6 +161,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_FILE_TYPE_DEFAULTS, _GROUP_PIPELINE, "形式別の既定"),
     _menu_permission(MENU_SETTINGS_VECTOR_INDEX, _GROUP_PIPELINE, "検索インデックス"),
     _menu_permission(MENU_SETTINGS_ENTITY_INDEX, _GROUP_PIPELINE, "実体・別名索引"),
+    _menu_permission(MENU_SETTINGS_GRAPH_BUILD, _GROUP_PIPELINE, "Graph の構築"),
     _menu_permission(MENU_SETTINGS_RETRIEVAL, _GROUP_PIPELINE, "検索方法"),
     _menu_permission(MENU_SETTINGS_PROMPTS, _GROUP_PIPELINE, "回答プロンプト"),
     _menu_permission(MENU_SETTINGS_EVALUATION, _GROUP_PIPELINE, "評価の基準"),
@@ -211,7 +216,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "ナレッジベース管理",
         "ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用ができます"
         "（ナレッジベースの対象範囲の制限を受けません）。",
-        implies=(MENU_KNOWLEDGE_BASES, *GRAPH_ACTIONS),
+        implies=(MENU_KNOWLEDGE_BASES, WIKI_BUILD, *GRAPH_ACTIONS),
     ),
     *(
         _permission(
@@ -222,6 +227,12 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         )
         for code, label, description in (
             (
+                WIKI_BUILD,
+                "Wiki の構築の実行",
+                "Wiki の自動構築の有効・無効の切り替えと再試行ができます。"
+                "構築にはモデルの利用料金がかかります。",
+            ),
+            (
                 GRAPH_EDIT,
                 "Graph の編集",
                 "抽出設定と訂正を保存できます。公開権限がなければ、訂正は下書きになります。",
@@ -229,8 +240,9 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             (GRAPH_DISPLAY, "Graph の色の設定", "エンティティの種類ごとの表示色を変更できます。"),
             (
                 GRAPH_BUILD,
-                "Graph の構築",
-                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。",
+                "Graph の構築の実行",
+                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。"
+                "構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_PUBLISH,
@@ -525,9 +537,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
-    ("PUT", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
-    ("POST", f"{_KB}/wiki/retry"): _any(MENU_KNOWLEDGE_BASES),
-    ("POST", f"{_KB}/wiki/documents/{{document_id}}/retry"): _any(MENU_KNOWLEDGE_BASES),
+    ("PUT", f"{_KB}/wiki"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/retry"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/documents/{{document_id}}/retry"): _any(WIKI_BUILD),
     # KB 詳細の Wiki の図（#5502）。
     ("GET", f"{_KB}/wiki/graph"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/document-count"): _any(MENU_KNOWLEDGE_BASES),
@@ -560,14 +572,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", _BV): _SEARCH_ANSWER_PROFILE_READ,
     ("PATCH", _BV): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/archive"): _any(SEARCH_ANSWER_PROFILES_MANAGE),
-    ("GET", f"{_BV}/domain-keywords"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("PUT", f"{_BV}/domain-keywords"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/domain-keywords/suggest"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/approved-faq"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/approved-faq"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/approved-faq/delete"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/domain-keywords/import/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/domain-keywords/import"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/approved-faq/import/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/approved-faq/import"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # FAQ の取込のテンプレート（QUESTION・ANSWER の 2 列。#5107）。
@@ -698,8 +705,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/oci/key-file"): _any(MENU_SETTINGS_OCI),
     # 文書ワークスペースは VLM の設定有無を表示に使う。
     ("GET", "/settings/model"): _any(MENU_SETTINGS_MODEL, MENU_UPLOAD, MENU_FILE_LIST),
-    ("GET", "/settings/graph-policy"): _any(MENU_SETTINGS_MODEL),
-    ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_MODEL),
+    ("GET", "/settings/graph-policy"): _any(MENU_SETTINGS_GRAPH_BUILD),
+    ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_GRAPH_BUILD),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),

@@ -29,6 +29,7 @@ export const MENU_PERMISSION_CODES = [
   "menu.settings_guardrail",
   "menu.settings_evaluation",
   "menu.settings_entity_index",
+  "menu.settings_graph_build",
   "menu.security_permissions",
   "menu.security_users",
   "menu.security_roles",
@@ -48,6 +49,7 @@ export const MENU_PERMISSION_CODES = [
 export const CAPABILITY_PERMISSION_CODES = [
   "rag.search_answer_profiles.manage",
   "rag.knowledge_bases.manage",
+  "rag.wiki.build",
   "rag.feedback.manage",
   "rag.system_tables.manage",
 ] as const;

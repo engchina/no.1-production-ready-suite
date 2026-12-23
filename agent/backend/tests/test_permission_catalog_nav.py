@@ -133,3 +133,9 @@ def test_menu_descriptions_use_nav_label() -> None:
     for item in PERMISSION_CATALOG:
         if item.code.startswith("menu."):
             assert item.description.startswith(f"「{item.label}」の画面を表示し"), item.code
+
+
+def test_permission_labels_are_unique() -> None:
+    """同じ名前の権限が並ぶと、付ける権限を取り違える（#7049）。"""
+    labels = [item.label for item in PERMISSION_CATALOG]
+    assert sorted(labels) == sorted(set(labels))

@@ -45,7 +45,6 @@ from rag_engine.knowledge.classification import (
     classification_filter_from_values,
     with_effective_as_of,
 )
-from rag_engine.knowledge.domain_keywords import load_domain_keywords
 from rag_engine.models.storage import (
     AdbEmbeddingsUnavailable,
     EmbeddingStatusResult,
@@ -1005,11 +1004,6 @@ def search_adb_hybrid_chunks(
                 )
             text_rankings: list[list[tuple[str, float | None]]] = []
             seen_text_queries: set[str] = set()
-            domain_keywords = (
-                settings.domain_keywords_override
-                if settings.domain_keywords_override is not None
-                else load_domain_keywords(settings.output_dir)
-            )
             tokenizer_config = _text_search_tokenizer_config(settings)
             query_keywords = {dedupe_query_key(query): terms for query, terms in settings.retrieval_query_keywords.items()}
             full_texts = {dedupe_query_key(query): text for query, text in (text_queries or {}).items()}
@@ -1028,7 +1022,6 @@ def search_adb_hybrid_chunks(
                         {
                             "query_variants": text_variants,
                             "extra_text_queries": extra_text_queries,
-                            "domain_keywords": domain_keywords,
                             "tokenizer": asdict(tokenizer_config),
                             "candidate_limit": limit,
                             "retrieval_scope": scope,
@@ -1040,7 +1033,7 @@ def search_adb_hybrid_chunks(
                     query = full_texts.get(dedupe_query_key(key_query), key_query)
                     text_query = oracle_text_query(
                         query,
-                        domain_keywords=[*domain_keywords, *query_keywords.get(dedupe_query_key(query), ())],
+                        priority_terms=query_keywords.get(dedupe_query_key(query), ()),
                         tokenizer_config=tokenizer_config,
                         max_tokens=settings.text_search_max_tokens,
                         max_chars=settings.text_search_max_query_chars,
@@ -1219,19 +1212,19 @@ def _query_vectors(queries: Sequence[str], settings: Settings, query_embedder: Q
 
 def oracle_text_query(
     query: str,
-    domain_keywords: Sequence[str] | None = None,
+    priority_terms: Sequence[str] | None = None,
     tokenizer_config: TextSearchTokenizerConfig | None = None,
     *,
     max_tokens: int = DEFAULT_TEXT_SEARCH_MAX_TOKENS,
     max_chars: int = DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS,
 ) -> str:
-    """質問とドメインキーワードから Oracle Text CONTAINS query（重み付きの ACCUM。#588）を構築します。
+    """質問と優先する語（用語・同義語）から Oracle Text CONTAINS query（重み付きの ACCUM。#588）を構築します。
 
     上限は設定（``text_search_max_tokens`` / ``text_search_max_query_chars``）の値を呼び出し元が渡す。
     """
     return oracle_text_query_for_question(
         query,
-        domain_keywords=domain_keywords,
+        priority_terms=priority_terms,
         config=tokenizer_config,
         max_tokens=max_tokens,
         max_chars=max_chars,

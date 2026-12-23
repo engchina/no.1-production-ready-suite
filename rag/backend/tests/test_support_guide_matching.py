@@ -43,9 +43,9 @@ from app.schemas.search_answer_profile import (
     SearchAnswerProfileStatus,
 )
 from app.schemas.support_guide import SupportGuideContent
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.support import AsgiTestClient
 from tests.test_mcp_api import _call, _token, auth  # noqa: F401 - fixture を使う
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 
 client = AsgiTestClient(app)
 

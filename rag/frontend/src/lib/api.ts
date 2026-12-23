@@ -4016,36 +4016,6 @@ export const api = {
         method: "POST",
       },
     ),
-  getDomainKeywords: (id: string) =>
-    request<DomainKeywordsData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/domain-keywords`,
-    ),
-  saveDomainKeywords: (id: string, keywords: string[]) =>
-    request<DomainKeywordsData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/domain-keywords`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keywords }),
-      },
-    ),
-  previewDomainKeywordImport: (id: string, file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    return request<DomainKeywordImportPreviewData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/domain-keywords/import/preview`,
-      { method: "POST", body: form },
-    );
-  },
-  importDomainKeywords: (id: string, file: File, mode: DomainKeywordImportMode) => {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("mode", mode);
-    return request<DomainKeywordImportData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/domain-keywords/import`,
-      { method: "POST", body: form },
-    );
-  },
   getApprovedFaq: (id: string) =>
     request<ApprovedFaqListData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/approved-faq`,
@@ -4759,23 +4729,6 @@ export const api = {
   deleteTrustedCa: (fingerprint: string) =>
     request<null>(`/api/settings/trusted-ca/${encodeURIComponent(fingerprint)}`, { method: "DELETE" }),
 };
-
-// --- 検索・回答プロファイルの知識: ドメインキーワード(rag_poc 由来) ---
-export interface DomainKeywordsData {
-  search_answer_profile_id: string;
-  keywords: string[];
-}
-
-export type DomainKeywordImportMode = "INSERT" | "REPLACE";
-
-export interface DomainKeywordImportPreviewData {
-  total: number;
-  rows: { row: number; keyword: string }[];
-}
-
-export interface DomainKeywordImportData extends DomainKeywordsData {
-  inserted_count: number;
-}
 
 // --- 検索・回答プロファイルの知識: Approved FAQ(類似問) ---
 export type ApprovedFaqImportMode = "INSERT" | "DELETE_THEN_INSERT";

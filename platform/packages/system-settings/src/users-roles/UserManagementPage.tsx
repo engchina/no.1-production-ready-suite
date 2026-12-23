@@ -2,6 +2,7 @@ import {
   apiErrorMessage,
   compareNames,
   Banner,
+  CombinedBanner,
   Card,
   CardContent,
   CardHeader,
@@ -849,8 +850,6 @@ export function UserManagementPage({
     <span data-testid="security-users-role-system-admin-note">{t("security.users.systemAdminConfigOnly")}</span>
   ) : undefined;
   const back = { label: t("security.common.backToList"), onClick: () => void returnToList(), disabled: operationBusy, testId: "security-users-back" };
-  // 読み込み（表示の更新）の失敗はページの状態なので、本文の先頭に出す。
-  const loadErrorBanner = loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null;
 
   if (view === "missing") {
     return (
@@ -885,13 +884,18 @@ export function UserManagementPage({
           back={back}
         />
         <PageBody wide className="grid grid-cols-1 gap-5">
-          {loadErrorBanner}
-          {canManage && disabledUser ? (
-            <Banner severity="info">{t("security.users.disabledReadonly")}</Banner>
-          ) : null}
-          {editingUser && assignedRoles(editingUser).some((role) => role.archived) ? (
-            <Banner severity="warning">{t("security.users.archivedRoleNotice")}</Banner>
-          ) : null}
+          <CombinedBanner
+            items={[
+              !initialLoadFailed && { id: "load", severity: "danger", children: loadError },
+              canManage && disabledUser ? { id: "disabled", severity: "info", children: t("security.users.disabledReadonly") } : null,
+              editingUser &&
+                assignedRoles(editingUser).some((role) => role.archived) && {
+                  id: "archived-role",
+                  severity: "warning",
+                  children: t("security.users.archivedRoleNotice"),
+                },
+            ]}
+          />
           <Card data-testid="security-users-editor">
             <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
               <CardTitle id="security-users-form-heading" className="flex items-center gap-2">
@@ -1161,7 +1165,8 @@ export function UserManagementPage({
         actionsTestId="security-users-actions"
       />
       <PageBody wide className="grid grid-cols-1 gap-4">
-        {loadErrorBanner}
+        {/* 読み込み（表示の更新）の失敗はページの状態なので、本文の先頭に出す。 */}
+        {loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null}
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />
         ) : (

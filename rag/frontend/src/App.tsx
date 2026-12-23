@@ -37,6 +37,7 @@ import { RunHistoryClient, RunHistoryDetailClient } from "@/components/history/R
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";
 import { AnswerNoticeSettingsClient } from "@/components/settings/AnswerNoticeSettingsClient";
+import { GraphBuildSettingsClient } from "@/components/settings/GraphBuildSettingsClient";
 import { GraphCredentialSettingsClient } from "@/components/settings/GraphCredentialSettingsClient";
 import { ChatAttachmentSettingsClient } from "@/components/settings/ChatAttachmentSettingsClient";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
@@ -152,6 +153,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsVectorIndex} element={<SettingsVectorIndexRoute />} />
         <Route path={APP_ROUTES.settingsEvaluation} element={<SettingsEvaluationRoute />} />
         <Route path={APP_ROUTES.settingsEntityIndex} element={<SettingsEntityIndexRoute />} />
+        <Route path={APP_ROUTES.settingsGraphBuild} element={<SettingsGraphBuildRoute />} />
         <Route path={APP_ROUTES.settingsModel} element={<ModelSettingsClient />} />
         <Route path={APP_ROUTES.settingsDatabase} element={<SettingsDatabaseRoute />} />
         <Route path={APP_ROUTES.settingsSystemTables} element={<SettingsSystemTablesRoute />} />
@@ -565,6 +567,15 @@ function SettingsEntityIndexRoute() {
     <div>
       <PageHeader wide title={t("nav.settingsEntityIndex")} subtitle={t("settings.entityIndex.subtitle")} />
       <EntityIndexSettingsClient />
+    </div>
+  );
+}
+
+function SettingsGraphBuildRoute() {
+  return (
+    <div>
+      <PageHeader wide title={t("nav.settingsGraphBuild")} subtitle={t("settings.graphBuild.subtitle")} />
+      <GraphBuildSettingsClient />
     </div>
   );
 }

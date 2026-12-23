@@ -218,7 +218,7 @@ export interface ProcessingIndicatorProps extends UseOperationTimingOptions {
   surface?: ProcessingSurface;
   /**
    * `active` になってから表示するまで待つ時間（ms。既定 0）。前の内容を出したままの取り直しには
-   * `REFRESH_REVEAL_DELAY_MS` を渡し、早く終わる取り直しで点滅させない。
+   * `REFRESH_REVEAL_DELAY_MS` を渡し、早く終わる取り直しで点滅させない。前の案内の枠・空の状態と入れ替えて出すときは渡さない（messaging.md §3.4.3）。
    */
   revealDelayMs?: number;
 }

@@ -1165,6 +1165,101 @@ export async function findNarrowTableViolations(page: EvaluatePage): Promise<Nar
   }, undefined);
 }
 
+/** 画面の下端まで伸びない主な一覧の表（`findShortMainLists`）。 */
+export interface ShortMainList {
+  /** 表の名前（`aria-label` か、表頭の文字の先頭）。 */
+  table: string;
+  /** 表の上端から、ページ送りの場所を残した画面の下端までの高さ（px）。 */
+  roomPx: number;
+}
+
+/**
+ * 広い画面（48rem 以上）で、画面の下端まで伸びない（`growToViewport` の無い）主な一覧の表を返す（#7055）。
+ *
+ * 主な一覧の表は、画面の本文（`PageBody`）の最後にあり、後ろにはページ送り・「さらに読み込む」しか無く、本文の幅いっぱいの
+ * `DataTable`。下に画面の余白があるのに表示行数で止まると、余白を残したまま表の中だけがスクロールする。行の数に関わらず
+ * 指定の有無を見るので、行の少ない mock でも見つかる。
+ *
+ * 見ないもの（UX 契約 page-archetypes.md「一覧の型と、基準から外す例外」）: 詳細・編集の画面（「一覧へ戻る」がある）、
+ * タブ・ダイアログ・一覧 + 詳細（`ListDetailLayout`）の中、左右に分けた列の中、後ろに操作や別の区画がある表、
+ * 表示行数を使わない表（セルの高い表の `INFORMATION_LIST_SCROLL_CLASS`）、伸ばしても行が増えない位置の表。
+ */
+export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainList[]> {
+  return page.evaluate(() => {
+    if (!window.matchMedia("(min-width: 48rem)").matches) return [];
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
+    const results: { table: string; roomPx: number }[] = [];
+    for (const scroller of Array.from(document.querySelectorAll<HTMLElement>('[data-page-body] [data-table-height="rows"]'))) {
+      if (!scroller.checkVisibility()) continue;
+      if (scroller.closest('[role="tabpanel"], [role="dialog"], [data-list-detail-layout]')) continue;
+      const body = scroller.closest<HTMLElement>("[data-page-body]")!;
+      if (document.querySelector("[data-page-header-back]")?.checkVisibility()) continue;
+      if (scroller.getBoundingClientRect().width < body.getBoundingClientRect().width * 0.8) continue;
+      let last = true;
+      for (let node: Element = scroller; last && node !== body; node = node.parentElement!) {
+        for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+          if (!(next as HTMLElement).checkVisibility() || next.getBoundingClientRect().height <= 1) continue;
+          if (!next.matches("[data-pagination], [data-load-more-footer]")) last = false;
+        }
+      }
+      if (!last) continue;
+      const table = scroller.querySelector("table");
+      if (!table) continue;
+      // 表の高さの計算（DataTable の growToViewport）と同じ余白: ページ送り 4.5rem と本文の下 1.5rem。
+      let pageScroll = window.scrollY;
+      for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) pageScroll += parent.scrollTop;
+      }
+      const roomPx = Math.round(window.innerHeight - scroller.getBoundingClientRect().top - pageScroll - 6 * rem);
+      // 表示行数の高さ（行が足りない表は、表頭と 8 行の最小の高さで見積もる）より 1 行も伸びない位置なら、伸ばす意味が無い。
+      const rowPx = 40;
+      const cap = Math.max(scroller.offsetHeight, (table.tHead?.getBoundingClientRect().height ?? 0) + 8 * rowPx);
+      if (roomPx < cap + rowPx) continue;
+      const name =
+        table.getAttribute("aria-label") ??
+        Array.from(table.querySelectorAll("thead th"))
+          .map((th) => (th.textContent ?? "").trim())
+          .filter(Boolean)
+          .join("|")
+          .slice(0, 40);
+      results.push({ table: name, roomPx });
+    }
+    return results;
+  }, undefined);
+}
+
+/** 主な一覧の表の高さの実測（`measureMainList`）。 */
+export interface MainListMeasure {
+  /** 表のスクロール領域の高さと、その中身の高さ（px）。 */
+  height: number;
+  contentHeight: number;
+  /** 表頭と先頭 5 行の高さ（狭い画面の表示行数。枠を含む）。 */
+  fiveRowsHeight: number;
+  /** 表の下端から画面の下端まで（px）と、ページ送りの下端から画面の下端まで（ページ送りが無ければ null）。 */
+  belowTable: number;
+  belowPager: number | null;
+}
+
+/** ページの最初の `DataTable` と、その下のページ送りの位置を測る（#7055）。 */
+export async function measureMainList(page: EvaluatePage): Promise<MainListMeasure | null> {
+  return page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>("[data-page-body] [data-data-table]");
+    const table = scroller?.querySelector("table");
+    if (!scroller || !table) return null;
+    const rows = Array.from(table.tBodies[0]?.rows ?? []).filter((row) => row.dataset.rowKind === "data");
+    const fifth = rows[Math.min(rows.length, 5) - 1];
+    const pager = document.querySelector("[data-page-body] [data-pagination]");
+    const top = table.getBoundingClientRect().top;
+    return {
+      height: scroller.offsetHeight,
+      contentHeight: scroller.scrollHeight,
+      fiveRowsHeight: (fifth?.getBoundingClientRect().bottom ?? top) - top + scroller.offsetHeight - scroller.clientHeight,
+      belowTable: window.innerHeight - scroller.getBoundingClientRect().bottom,
+      belowPager: pager ? window.innerHeight - pager.getBoundingClientRect().bottom : null,
+    };
+  }, undefined);
+}
+
 /** 一覧のツールバーの欄のラベルの規則に合わない欄（`findToolbarLabelViolations`）。 */
 export interface ToolbarLabelViolation {
   /** ツールバーの `data-testid`（無ければ何番目か「#2」）。 */

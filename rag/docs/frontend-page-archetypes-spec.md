@@ -4,7 +4,7 @@ version: 1.2.0
 status: approved
 owner: rag
 created: 2026-09-26
-updated: 2026-12-18
+updated: 2026-12-23
 ---
 
 # ページの型の割り当て（RAG の差分）
@@ -21,7 +21,7 @@ updated: 2026-12-18
 | A. 一覧 → 全画面エディタ | 文書インデックス（`/file-list`）→ 文書詳細（`/documents/:id`）/ ナレッジベース（`/knowledge-bases`・作成 `?id=new`）→ ナレッジベース詳細（`/knowledge-bases/:id`）/ 検索・回答プロファイル（`/search-answer-profiles`） | 文書は一覧の名前のリンクから全画面の詳細へ移る（対象はパスの `:id`）。検索・回答プロファイルは同じルートの `?id=` を唯一の情報源にする全画面エディタ（§1.1）。ナレッジベースは検索・回答プロファイルと同じ構成のエディタで、詳細の URL だけ既存のパスの `:id` を保つ（§1.2。#555）。 |
 | B. マスタ詳細の閲覧 | フィードバック（`/feedback`）/ 実行履歴（`/history` → `/history/:runId`。#1890） | フィードバックは共有の `ListDetailLayout layout="single"` で全幅の一覧から全幅の詳細へ切り替える（§4。#3635）。絞り込み・ページ・選んだ行は URL の検索パラメータ（選んだ行は `feedback`。共有の `useUrlSelection`）に持つ。実行履歴は Agent の実行履歴と同じ例外（UX 契約 page-archetypes.md B 型の「一覧 → 全幅の詳細」）で、長い回答・根拠・処理の経過を読むため一覧から全幅の詳細へ移る。詳細はパスの `:runId` を唯一の情報源にし、`一覧へ戻る` は一覧の検索・絞り込み・ページを保つ。一覧と詳細の形は 3 製品で共通（UX 契約 run-history.md。#1955）: 一覧は `RunHistoryToolbar` → `RunHistoryTable` → `OffsetPagination`、詳細はタブを使わず `RunDetailLayout`（概要 → 処理の経過〔タイムラインと処理の詳細。#2325〕→ 回答 → 根拠 → フィードバック）を縦に 1 枚。 |
 | C. ツール / ワークフロー | 文書アップロード（`/upload`）/ RAG 検索（`/search`）/ Wiki 検索（`/wiki-search`）/ Graph 検索（`/graph-search`）/ チャット（`/chat`）/ 品質評価（`/evaluation`） | 入力 → 実行 → 結果。Graph 検索は検索・回答プロファイルの範囲を対象にする。KB 詳細からはその KB だけを対象にし、同じ図・一覧・経路と原文を表示する。隣接を展開した図は 300 件を上限とする。Wiki 検索の仕様は [wiki-navigation.md](./wiki-navigation.md)。チャットの会話一覧（会話の履歴）は作業の切替のためのサイドバーで、マスタ詳細の一覧としては扱わない。既定で閉じ、チャットの上端の開閉ボタンで開く（lg 以上はチャットの左のパネル、lg 未満は `SideSheet`。#664）。 |
-| D. ダッシュボード / 状態 | 設定の概要（`/settings/pipeline`）/ 取込・検索・回答設定の各ページ（`/settings/language-pack` `/settings/preprocess` `/settings/parser-adapters` `/settings/chunking` `/settings/file-type-defaults` `/settings/vector-index` `/settings/entity-index` `/settings/retrieval` `/settings/prompts` `/settings/evaluation`。ナビの「取込・検索・回答設定」の順）/ 運用設定（`/settings/graph-credential` `/settings/services`）/ 文書の分類（`/document-categories`。階層の一覧。`page-archetypes.md` の例外。#2131） | 設定の単一フォームは「状態 + 最小の編集」として D 型に置く。 |
+| D. ダッシュボード / 状態 | 設定の概要（`/settings/pipeline`）/ 取込・検索・回答設定の各ページ（`/settings/language-pack` `/settings/preprocess` `/settings/parser-adapters` `/settings/chunking` `/settings/file-type-defaults` `/settings/vector-index` `/settings/entity-index` `/settings/graph-build` `/settings/retrieval` `/settings/prompts` `/settings/evaluation`。ナビの「取込・検索・回答設定」の順）/ 運用設定（`/settings/graph-credential` `/settings/services`）/ 文書の分類（`/document-categories`。階層の一覧。`page-archetypes.md` の例外。#2131） | 設定の単一フォームは「状態 + 最小の編集」として D 型に置く。 |
 
 - 削除した設定のページ（根拠確認 `/settings/grounding`・回答スタイル `/settings/generation`・高度な検索 `/settings/agentic`。#595）の URL は、回答の設定が移った検索方法（`/settings/retrieval`）へ置き換えで移す（ブックマーク対策。`App.tsx` の `REMOVED_ANSWER_SETTINGS_ROUTES`）。移った先の権限は通常どおり判定し、検索方法の権限が無ければ権限なしの画面になる。
 
@@ -30,7 +30,7 @@ updated: 2026-12-18
 - `src/lib/editor-route.ts` の `useEditorRoute` が `?id=` を読む。なし = 一覧 / `new` = 新規 / `<id>` = その検索・回答プロファイルの編集。ほかの検索パラメータは残す。
 - 一覧は `DataTable`。行の操作以外の領域のクリックと、先頭セルの名前のボタン（`{name} を編集`）でエディタを開く。アーカイブ済みの行は開かない。「新規作成」は `PageHeader` の primary。
 - 開く・一覧へ戻るは履歴に積む（再読込・ブラウザの戻る / 進むで同じ対象が開く）。作成に成功したら作成した検索・回答プロファイルの `?id=` へ、エディタからアーカイブしたら一覧へ、どちらも `replace` で移る（戻るで空の新規フォームや消えた対象へ戻さない）。
-- エディタの上部は パンくず（`検索・回答プロファイル › 名前`、共有 `Breadcrumbs`）+ `一覧へ戻る`（secondary）+ `保存する` / `作成する`（primary）。375px では共有 `PageHeader` の規則で `一覧へ戻る` が「その他の操作」に入る。対象の操作（アーカイブ）は「基本情報と検索・回答設定」の見出しの `ObjectActionBar`、知識パネル（Approved FAQ / 用語・同義語 / 業務ガイド / ドメインキーワードのタブ。回答フローで使う順。#682 / #1237）はその下に積む。
+- エディタの上部は パンくず（`検索・回答プロファイル › 名前`、共有 `Breadcrumbs`）+ `一覧へ戻る`（secondary）+ `保存する` / `作成する`（primary）。375px では共有 `PageHeader` の規則で `一覧へ戻る` が「その他の操作」に入る。対象の操作（アーカイブ）は「基本情報と検索・回答設定」の見出しの `ObjectActionBar`、知識パネル（Approved FAQ / 用語・同義語 / 業務ガイドのタブ。回答フローで使う順。#682 / #1237）はその下に積む。
 - `?id=` の検索・回答プロファイルが無い（404）ときは「対象が見つかりません」と `一覧へ戻る` を出し、別の対象へ置き換えない。取得の失敗（404 以外）は再試行を出す。直接 URL で開いたアーカイブ済みの検索・回答プロファイルは警告を出し、保存を無効にする。
 - 共通の部品（`EditorBreadcrumbs` / `RowTitleButton` / `MissingEditorTarget` / `EditorTargetState` / `EditorDraftNotice`）と、一覧 + 詳細の保存 key の前置き（`RAG_LIST_DETAIL_STORAGE_PREFIX`）は `src/components/layout/EntityLayout.tsx`、下書きと離脱の確認は `src/components/layout/use-entity-editor-draft.ts` の `useEntityEditorDraft`（ナレッジベースと共有。#555）。
 - エディタの `PageHeader` は、編集のときに状態（`StatusBadge`）と件数・更新日時（`meta`）を出す。アーカイブ済みは警告を出し、保存を無効にしたうえで入力欄も読み取り専用・無効にする（入力しても保存できない欄を出さない。#555）。
@@ -65,8 +65,8 @@ updated: 2026-12-18
 | ナレッジベース / 詳細 | ナレッジベース | アーカイブ（danger。DEFAULT は理由付きで無効） | 詳細の「基本情報」の見出しに同じ定義（危険な操作だけなので「その他の操作」に入る）。名前・説明は欄でそのまま編集するため「編集」の操作は持たない（#555。#302 の「編集」を置き換えた） | `knowledge-bases/knowledge-base-actions.ts` の `useKnowledgeBaseActions` |
 | ナレッジベース詳細 | 所属文書 | 外す（確認は warning。所属の行だけを消し、chunk へ波及しない） | — | `KnowledgeBaseDetailClient.tsx` |
 | 検索・回答プロファイル | 検索・回答プロファイル | アーカイブ（danger。DEFAULT は理由付きで無効） | エディタの「基本情報と検索・回答設定」の見出しに同じ定義 | `SearchAnswerProfileManagementClient.tsx` の `useSearchAnswerProfileActions` |
-| 検索・回答プロファイル（知識パネル） | 登録済みQ&A（質問と回答だけ。#5107） | 削除（danger。確認ダイアログを通す） | — | `ApprovedFaqManager.tsx` |
-| 検索・回答プロファイル（用語・同義語。#682） | 用語・同義語 | —（行は選択専用。名前のボタンと行のクリックで編集フォームへ読み込む） | フォームの 保存 / 削除（danger。確認ダイアログを通す） | `RuntimeKnowledgeManager.tsx` |
+| 検索・回答プロファイル（知識パネル） | 登録済みQ&A（質問と回答だけ。#5107） | 削除（danger。確認ダイアログを通す） | —。一覧への操作は `ListToolbar` の右の「Excel 取込」と「Q&A を追加」。それぞれ右から出すシートで開く（#7066） | `ApprovedFaqManager.tsx` |
+| 検索・回答プロファイル（用語・同義語。#682） | 用語・同義語 | —（行は選択専用。名前のボタンと行のクリックで編集のシートを開く） | シートの操作行の 保存 / キャンセルと、「その他の操作」の 削除（danger。確認ダイアログを通す）。追加は `ListToolbar` の右の「用語・同義語を追加」から同じシートで開く（#7066）。照合テストは一覧の下に置く | `RuntimeKnowledgeManager.tsx` |
 | 検索・回答プロファイル（業務ガイド。#1237） | 業務ガイド / 公開の履歴 | 業務ガイドは —（行は選択専用。名前のボタンと行のクリックで一覧の下の編集フォームへ読み込む）。公開の履歴は行のメニューに「この版を見る」「この版に戻す」（確認ダイアログを通す） | 編集フォームの見出しの `ObjectActionBar` に アーカイブ（確認ダイアログを通す）/ アーカイブから戻す。フォーム末尾の操作行は 保存（primary）→ 検証 → 公開（確認ダイアログを通す）、反対の端に 閉じる | `SupportGuideManager.tsx` / `SupportGuideEditor.tsx` |
 | フィードバック | 回答のフィードバック | —（行は選択専用） | Approved FAQ に登録（確認ダイアログを通す。同じ質問の FAQ は置き換える）、品質評価のケースを書き出す（評価リクエストの Excel の 1 行をダウンロードする。#2065）。詳細の見出しの下の行に置く。引用のフィードバックには出さない | `FeedbackClient.tsx` の `FeedbackPromotionActions` |
 | サービス管理 | サービス | ログを表示 / 閉じる、再起動（unit が動いているときだけ。確認なし）。行には別に状態に応じた起動 / 停止を 1 つだけ出す（§3.1） | — | `ServicesManagementClient.tsx` の `ServiceRow`（`servicePrimaryAction`） |

@@ -24,7 +24,7 @@ from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow
 from app.schemas.evaluation import EvaluationCase, EvaluationTurn
 from app.schemas.search import SearchRequest, SearchResponse
 from tests.support import AsgiTestClient
-from tests.test_answer_engine import SavingOracle, _doc_chunk, _run_with_progress
+from tests.test_answer_engine import FakeGenAi, SavingOracle, _doc_chunk, _run_with_progress
 from tests.test_entry_order import _install
 
 pytestmark = pytest.mark.usefixtures("system_access")
@@ -339,6 +339,84 @@ async def test_selected_wiki_sources_alone_or_with_search(
         assert wiki.await_count == 0 and not [name for name in calls if name]
     else:
         assert "additional" in origins.values() and wiki.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("only", "head_score", "origin"),
+    [
+        (True, None, "document_head"),
+        (False, None, "document_head"),
+        (False, 0.0, "document_head"),
+        (False, 0.99, "additional"),
+    ],
+    ids=["only", "mix", "mix-dropped-candidate", "mix-searched"],
+)
+async def test_the_document_head_is_not_marked_as_searched(
+    monkeypatch: MonkeyPatch, only: bool, head_score: float | None, origin: str
+) -> None:
+    """背景として足した文書の先頭の chunk を「追加で検索」と区別する（#7056・#7072）。
+
+    検索の候補に入っても、関連度の下限で落ちて足し直したものは文書の先頭（``head_score`` は候補に
+    入れたときの rerank の関連度）。検索の根拠として残ったものは「追加で検索」のまま。
+    """
+    from dataclasses import dataclass
+
+    from app.rag.wiki_explorer import WikiHandoff
+    from app.schemas.search import RetrievedChunk
+
+    @dataclass(frozen=True)
+    class Handoff(WikiHandoff):
+        async def recheck(self, oracle: Any, filters: Any) -> None:
+            return None
+
+    def chunk(chunk_id: str, text: str, index: int) -> RetrievedChunk:
+        return RetrievedChunk(
+            chunk_id=chunk_id,
+            document_id="selected-doc",
+            file_name="synthetic-selected.md",
+            text=text,
+            score=0.0,
+            metadata={"chunk_set_id": "cs-selected", "chunk_index": index},
+        )
+
+    head = chunk("head-0", "合成の題名。", 0)
+
+    class HeadOracle(SavingOracle):
+        async def hybrid_search(self, *args: Any, **kwargs: Any) -> list[RetrievedChunk]:
+            found = await super().hybrid_search(*args, **kwargs)
+            return found if head_score is None else [*found, head]
+
+        async def retrieval_document_first_chunk(
+            self, filters: dict[str, str], *, document_id: str, chunk_set_id: str
+        ) -> RetrievedChunk | None:
+            if document_id == "selected-doc":
+                return head
+            return await super().retrieval_document_first_chunk(
+                filters, document_id=document_id, chunk_set_id=chunk_set_id
+            )
+
+    async def rerank(
+        self: Any, query: str, documents: list[str], top_n: int
+    ) -> list[tuple[int, float]]:
+        scores = [head_score or 0.0 if head.text in text else 0.9 for text in documents]
+        return sorted(enumerate(scores), key=lambda row: -row[1])[:top_n]
+
+    monkeypatch.setattr(FakeGenAi, "rerank", rerank)
+    # コンパートメントが無いと rerank をせず、候補は下限で落ちない。
+    monkeypatch.setenv("PLATFORM_OCI_COMPARTMENT_ID", "ocid1.compartment.oc1..example")
+    response, _, _, _ = await _run_with_progress(
+        monkeypatch,
+        SearchRequest(query=QUESTION, search_answer_profile_id="profile-a"),
+        flow=EXPANDED_FLOW,
+        wiki_handoff=Handoff(
+            "profile-a", (), (chunk("selected-1", "合成の選んだ原文。", 1),), only=only
+        ),
+        oracle=HeadOracle(),
+    )
+
+    origins = {c.chunk_id: c.metadata.get("wiki_handoff_origin") for c in response.citations}
+    assert origins["selected-1"] == "selected" and origins["head-0"] == origin
+    assert ("additional" in origins.values()) is not only
 
 
 @pytest.mark.parametrize("flow", [BASIC_FLOW, EXPANDED_FLOW])

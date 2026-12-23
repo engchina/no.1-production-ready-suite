@@ -1,11 +1,10 @@
-"""FAQ・用語・フィードバックをアプリ固有の保存先で扱う。"""
+"""FAQ・フィードバックをアプリ固有の保存先で扱う。"""
 
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from rag_engine.knowledge import approved_faq as faq
-from rag_engine.knowledge.domain_keywords import DomainKeywordSaveResult, load_domain_keywords, save_domain_keywords
 from rag_engine.resources.runtime import Runtime
 
 
@@ -43,11 +42,3 @@ class KnowledgeService:
         """レビュー済みフィードバックをこのアプリの FAQ に昇格する。"""
         with self.runtime.activate():
             return faq.promote_answer_feedback_to_approved_faq(self._faq_path(), record)
-
-    def keywords(self) -> list[str]:
-        """このアプリの作業領域にある用語を読む。"""
-        return load_domain_keywords(self.runtime.paths.output)
-
-    def save_keywords(self, values: Sequence[str]) -> DomainKeywordSaveResult:
-        """このアプリの用語を保存する。"""
-        return save_domain_keywords(self.runtime.paths.output, values)

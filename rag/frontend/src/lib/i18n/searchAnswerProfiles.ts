@@ -3,7 +3,6 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const searchAnswerProfilesJa = {
-  "searchAnswerProfiles.knowledge.loading": "ナレッジの設定を読み込んでいます",
   "searchAnswerProfiles.paginationLabel": "検索・回答プロファイル一覧のページ",
   "searchAnswerProfiles.faq.paginationLabel": "登録済み Q&A のページ",
   "searchAnswerProfiles.runtime.termsPaginationLabel": "用語のページ",
@@ -30,6 +29,9 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.field.answerModel": "回答モデル",
   "searchAnswerProfiles.field.answerModelHelper": "質問でモデルを選んだ場合は、その選択を優先します。",
   "searchAnswerProfiles.field.unavailableModel": "{model}（登録を確認できません）",
+  "searchAnswerProfiles.knowledge.discardDescription":
+    "保存されていない変更があります。閉じると編集内容は破棄されます。",
+  "searchAnswerProfiles.knowledge.discardConfirm": "破棄して閉じる",
   "searchAnswerProfiles.faq.title": "登録済み Q&A",
   "searchAnswerProfiles.faq.enabled.label": "回答の前に関連する Q&A を提示する",
   "searchAnswerProfiles.faq.enabled.help":
@@ -52,6 +54,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.add": "追加",
   "searchAnswerProfiles.faq.added": "Q&A を追加しました。",
   "searchAnswerProfiles.faq.addTitle": "Q&A を追加",
+  "searchAnswerProfiles.faq.addActionsLabel": "Q&A の追加の操作",
   "searchAnswerProfiles.faq.addError": "Q&A を追加できませんでした。",
   "searchAnswerProfiles.faq.deleteError": "Q&A を削除できませんでした。",
   "searchAnswerProfiles.faq.importError": "Q&A を取り込めませんでした。",
@@ -59,6 +62,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.emptyHint":
     "追加または Excel 取込で登録すると、チャット（MCP を含む）で回答の前に候補として提示されます。",
   "searchAnswerProfiles.faq.importTitle": "Excel 取込",
+  "searchAnswerProfiles.faq.importActionsLabel": "Excel 取込の操作",
   "searchAnswerProfiles.faq.importHelp":
     "1 行目に QUESTION と ANSWER の列がある Excel（.xlsx / .xls）を選んでください。ほかの列は無視します。",
   "searchAnswerProfiles.faq.template": "テンプレートをダウンロード",
@@ -90,9 +94,10 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.runtime.deleteConfirm.title": "この{kind}を削除しますか？",
   "searchAnswerProfiles.runtime.deleteConfirm.description":
     "「{name}」を削除します。回答で使われなくなり、元に戻せません。",
+  "searchAnswerProfiles.runtime.actionsLabel": "{kind}の操作",
   "searchAnswerProfiles.runtime.save": "保存",
-  "searchAnswerProfiles.runtime.cancel": "編集をやめる",
   "searchAnswerProfiles.runtime.saved": "{kind}を保存しました。",
+  "searchAnswerProfiles.runtime.deleting": "{kind}を削除しています",
   "searchAnswerProfiles.runtime.deleted": "{kind}を削除しました。",
   "searchAnswerProfiles.runtime.saveError": "{kind}を保存できませんでした。",
   "searchAnswerProfiles.runtime.deleteError": "{kind}を削除できませんでした。",
@@ -109,29 +114,6 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.runtime.expanded": "全文検索の文（追加した語つき）",
   "searchAnswerProfiles.knowledge.title": "プロファイルの知識",
   "searchAnswerProfiles.knowledge.description": "ここの設定は、ナレッジベースや文書の取込には影響しません。",
-  "searchAnswerProfiles.domainKeywords.title": "ドメインキーワード",
-  "searchAnswerProfiles.domainKeywords.editorLabel": "登録キーワード（1 行に 1 語）",
-  "searchAnswerProfiles.domainKeywords.help": "質問に含まれる登録キーワードを、分割せず 1 語として全文検索で優先します。",
-  "searchAnswerProfiles.domainKeywords.placeholder": "伝票区分\n受注番号\nORA-01555",
-  "searchAnswerProfiles.domainKeywords.save": "保存",
-  "searchAnswerProfiles.domainKeywords.saved": "ドメインキーワードを保存しました（{count} 件）",
-  "searchAnswerProfiles.domainKeywords.saveError": "ドメインキーワードを保存できませんでした。",
-  "searchAnswerProfiles.domainKeywords.count": "{count} 件",
-  "searchAnswerProfiles.domainKeywords.importHelp":
-    "先頭シートの 1 行目に KEYWORD 列を持つ Excel（.xlsx / .xls）を選びます。1 行に 1 語、1 語 120 文字・1,000 件まで（10MB・10,000 行まで）。",
-  "searchAnswerProfiles.domainKeywords.importMode.INSERT": "追加（重複はスキップ）",
-  "searchAnswerProfiles.domainKeywords.importMode.REPLACE": "全置換（Excel の語のみ）",
-  "searchAnswerProfiles.domainKeywords.insertHelp": "登録済みのキーワードを残し、Excel の語を追加します。同じ語は追加しません。",
-  "searchAnswerProfiles.domainKeywords.replaceTitle": "登録キーワードを全置換しますか？",
-  "searchAnswerProfiles.domainKeywords.replaceHelp":
-    "登録済みのキーワードを削除し、Excel のキーワードだけを保存します。",
-  "searchAnswerProfiles.domainKeywords.imported": "キーワードを取り込みました（全 {count} 件 / 新規 {inserted} 件）",
-  "searchAnswerProfiles.domainKeywords.importing": "キーワードを取り込んでいます",
-  "searchAnswerProfiles.domainKeywords.previewing": "Excel のキーワードを確認しています",
-  "searchAnswerProfiles.domainKeywords.previewCount": "有効なキーワード {count} 件（先頭 10 件を表示）",
-  "searchAnswerProfiles.domainKeywords.dirtyImportHelp": "未保存の変更を保存してから取り込んでください。",
-  "searchAnswerProfiles.domainKeywords.importError": "キーワードを取り込めませんでした。",
-  "searchAnswerProfiles.domainKeywords.previewError": "Excel のキーワードを確認できませんでした。",
   "searchAnswerProfiles.leaveGuard.description": "このタブで検索・回答プロファイルに戻れば、下書きから再開できます。",
   "searchAnswerProfiles.draftPending": "作成中の検索・回答プロファイルに保存していない下書きがあります。",
   "searchAnswerProfiles.archivedReadonly": "アーカイブ済みの検索・回答プロファイルは編集・保存できません。",
@@ -182,8 +164,6 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.runtime.loading": "用語・同義語を読み込んでいます",
   "searchAnswerProfiles.runtime.loadError":
     "用語・同義語を読み込めませんでした。再試行してください。",
-  "searchAnswerProfiles.domainKeywords.loadError":
-    "ドメインキーワードを読み込めませんでした。再試行してください。",
   "searchAnswerProfiles.runtime.termsScrollLabel": "用語・同義語の一覧。スクロールできます。",
   "searchAnswerProfiles.list.scrollLabel": "検索・回答プロファイル一覧。スクロールできます。",
   "searchAnswerProfiles.loading": "検索・回答プロファイルを読み込んでいます",

@@ -241,7 +241,7 @@
           "error",
           {
             "selector": "JSXOpeningElement[name.name='DataTable']:not(:has(JSXAttribute[name.name=/^(?:visibleRows|growToViewport|scrollWithinParent)$/])):not(:has(JSXSpreadAttribute)):not(:has(JSXAttribute[name.name='className'] Identifier[name=/^INFORMATION_[A-Z_]*SCROLL_CLASS$/]))",
-            "message": "DataTable に高さの指定が無い（件数が増えるとページ全体が伸びる）。stickyHeader と visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}（画面の下端まで使うなら growToViewport も）を渡すか、クライアント側で全件を持つなら PagedDataTable、セルの高い表は className={INFORMATION_LIST_SCROLL_CLASS} にする。一覧 + 詳細の一覧の列など例外は理由を添えて局所的に外し、page-archetypes.md の例外の表に書く（docs/ux-contracts/page-archetypes.md「一覧の型と、基準から外す例外」、#4636）。"
+            "message": "DataTable に高さの指定が無い（件数が増えるとページ全体が伸びる）。stickyHeader と visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} を渡し、画面の主な一覧の表（本文の最後の全幅の表）には growToViewport も必ず渡す（#7055）か、クライアント側で全件を持つなら PagedDataTable、セルの高い表は className={INFORMATION_LIST_SCROLL_CLASS} にする。一覧 + 詳細の一覧の列など例外は理由を添えて局所的に外し、page-archetypes.md の例外の表に書く（docs/ux-contracts/page-archetypes.md「一覧の型と、基準から外す例外」、#4636）。"
           },
           {
             "selector": "JSXElement:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] :matches(Literal[value=/(?:^|[ ])max-h-/], TemplateElement[value.raw=/(?:^|[ ])max-h-/]))):has(> JSXExpressionContainer:has(> CallExpression[callee.property.name='map']))",

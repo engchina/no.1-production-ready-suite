@@ -3,8 +3,7 @@
 rag_poc の ``answer_question_result``(親子文脈 / 生成)を
 そのまま使い、``AnswerDependencies`` の I/O だけを差し替える。
 
-- 検索: backend の Oracle hybrid 検索(
-検索・回答プロファイルの KB フィルタとドメインキーワード付き)。
+- 検索: backend の Oracle hybrid 検索(検索・回答プロファイルの KB フィルタ付き)。
 
   複数の検索文は原質問主軸の重み付き RRF で融合し、同じ親の兄弟 chunk と
   親本文(``parent_text``)で親子を復元する。
@@ -46,6 +45,7 @@ from pr_backend_core.oci_genai_regions import genai_endpoint
 from pr_backend_core.output_budget import configured_online_output_tokens
 from pr_backend_core.timezones import configured_timezone_name
 from rag_engine.generation.answer_models import ANSWER_USES, with_question_suffix
+from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.resources.context_expansion_trace import context_read_receipt
 from rag_engine.resources.deadline import Deadline, check_deadline, current_deadline
 from rag_engine.resources.runtime import saved_prompt_overrides
@@ -641,7 +641,6 @@ def build_engine_settings(
     premises = _confirmed_premise_records(settings, scope)
     return replace(
         engine_settings,
-        domain_keywords_override=tuple(settings.rag_domain_keywords),
         confirmed_premises=tuple((item["question"], item["answer"]) for item in premises),
         confirmed_premise_sources=tuple(
             (item["question"], item["answer"], item["source"]) for item in premises
@@ -942,9 +941,21 @@ class AnswerEngine:
         )
         if self._wiki_handoff and not manual_graph:
             selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
+            # 文書の先頭は背景として足したもので、検索の結果ではない(#7056)。検索の候補に入っても
+            # 根拠に残らず足し直したものがあるので、候補ではなく根拠に入れた理由で決める(#7072)。
+            head_ids = {
+                child["chunk_id"]
+                for parent in outcome.diagnostics["evidence_tree"]
+                for child in parent["children"]
+                if child["reason"] == FIRST_CHUNK
+            }
             for citation in outcome.citations:
                 citation.metadata["wiki_handoff_origin"] = (
-                    "selected" if citation.chunk_id in selected_ids else "additional"
+                    "selected"
+                    if citation.chunk_id in selected_ids
+                    else "document_head"
+                    if citation.chunk_id in head_ids
+                    else "additional"
                 )
         if self._selected_chunks:
             # 必ず根拠に渡した chunk の数と、その文書の数（#6051）。
@@ -4211,7 +4222,11 @@ class AnswerEngine:
         from app.rag.document_background import selected_document_backgrounds
 
         rows = await selected_document_backgrounds(
-            self._oracle, state, _effective_search_filters(request, state), spans
+            self._oracle,
+            state,
+            _effective_search_filters(request, state),
+            spans,
+            include_first_page=not self._selected_only,
         )
         return [
             {

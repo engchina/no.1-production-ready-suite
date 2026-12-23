@@ -128,6 +128,8 @@ for (const viewport of [
       "true"
     );
     await expect(page.getByRole("heading", { name: "既定のモデル" })).toBeVisible();
+    // RAG だけの Graph の構築の設定は、専用のページにある（#7045）。
+    await expect(page.getByRole("main").getByText("Graph の構築", { exact: true })).toHaveCount(0);
     const textDefault = page.getByRole("button", { name: /^既定のテキストモデル/ });
     const visionDefault = page.getByRole("button", { name: /^既定の画像対応モデル/ });
     await expect(visionDefault).toContainText("Vision LLM");
@@ -1328,90 +1330,3 @@ for (const theme of ["light", "dark"] as const) {
     await exerciseModelKeyDeletion(page, testInfo, expect, theme);
   });
 }
-
-async function graphModel(page: Page) {
-  await mockModelSettings(page);
-  const policy = {
-    generation_model: "generation-a", generation_region: "ap-osaka-1", reasoning_effort: "low", max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
-    max_characters: 10000000, max_daily_characters: 100000000, timeout_seconds: 3600,
-  };
-  const writes: { revision: number; policy: typeof policy }[] = [];
-  const state = { conflict: false, revision: 3, reads: 0 };
-  await page.route("**/api/settings/graph-policy", async (route) => {
-    const req = route.request();
-    if (req.method() === "PATCH") {
-      writes.push(req.postDataJSON());
-      if (state.conflict) return route.fulfill({ status: 409, json: { data: null, error_messages: ["合成"], warning_messages: [] } });
-      Object.assign(policy, req.postDataJSON().policy);
-      state.revision += 1;
-    } else state.reads += 1;
-    const reasons = policy.generation_model ? [] : ["MISSING_MODEL"];
-    return route.fulfill({ json: { data: {
-      policy, revision: state.revision, generation_regions: ["ap-osaka-1", "us-chicago-1"],
-      embedding_region: "ap-osaka-1", embedding_model: "embedding-a", database_ready: true,
-      credential_configured: true, reasons, can_start: !reasons.length,
-    }, error_messages: [], warning_messages: [] } });
-  });
-  await page.goto("/settings/model");
-  const card = page.getByTestId("graph-policy");
-  await expect(page.getByRole("heading", { name: "既定のモデル" })).toBeVisible();
-  expect(state.reads).toBe(0);
-  await card.locator("summary").click();
-  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
-  return { writes, state, card, save: card.getByRole("button", { name: "Graph の設定を保存" }) };
-}
-
-test("Graph の共通設定は実行の上限を検証し、抽出モデル ID を空にすると構築を止める", { tag: "@responsive" }, async ({ page }) => {
-  const { card, save, writes } = await graphModel(page);
-  await expect(save).toBeDisabled();
-  const concurrent = card.getByLabel(/同時実行数/);
-  await concurrent.fill("65");
-  await expect(card.getByText("1～64 の整数を入力してください。")).toBeVisible();
-  await expect(save).toBeDisabled();
-  await concurrent.fill("3");
-  await card.getByLabel("抽出モデル ID").fill("");
-  await save.click();
-  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
-  expect(writes[0]).toMatchObject({ revision: 3, policy: { max_concurrent: 3, generation_model: "" } });
-  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toHaveCount(0);
-  expect(writes[0].policy).not.toHaveProperty("embedding_model");
-  await card.getByLabel("抽出モデル ID").fill("generation-b");
-  await save.click();
-  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
-  expect(writes[1]).toMatchObject({ revision: 4, policy: { generation_model: "generation-b" } });
-  await expectNoPageOverflow(page);
-});
-
-test("Graph の構築の推論の量を、登録モデルと同じ選択肢から選んで保存できる（#7024）", { tag: "@responsive" }, async ({ page }) => {
-  const { card, save, writes } = await graphModel(page);
-  const effort = card.getByRole("combobox", { name: "推論の量" });
-  await expect(effort).toHaveText("low");
-  await expect(effort).toHaveAccessibleDescription("none は指定を送らず、モデルの既定を使います。");
-  // 並びは登録モデルの一覧と同じ（モデル → 接続先 → 推論の量）。
-  const order = await card.locator("#graph-model, #graph-region, #graph-reasoning-effort").evaluateAll((items) => items.map((item) => item.id));
-  expect(order).toEqual(["graph-model", "graph-region", "graph-reasoning-effort"]);
-  await effort.click();
-  await expect(page.getByRole("option")).toHaveText(["none（送らない）", "low", "medium", "high"]);
-  await page.getByRole("option", { name: "none（送らない）" }).click();
-  await save.click();
-  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
-  expect(writes[0]).toMatchObject({ revision: 3, policy: { reasoning_effort: "none", generation_model: "generation-a" } });
-  await page.reload();
-  await card.locator("summary").click();
-  await expect(effort).toHaveText("none（送らない）");
-  await expectNoPageOverflow(page);
-});
-
-test("Graph の共通設定は競合時に変更を残し、再読み込みまで保存しない", { tag: "@responsive" }, async ({ page }) => {
-  const { state, card, save, writes } = await graphModel(page);
-  state.conflict = true;
-  const model = card.getByLabel("抽出モデル ID");
-  await model.fill("generation-b");
-  await save.click();
-  await expect(card.getByText(/別の管理者が設定を変更/)).toBeVisible();
-  await expect(model).toHaveValue("generation-b");
-  await expect(save).toBeDisabled();
-  await card.getByRole("button", { name: "変更を破棄して再読み込み" }).click();
-  await expect(model).toHaveValue("generation-a");
-  expect(writes).toHaveLength(1);
-});

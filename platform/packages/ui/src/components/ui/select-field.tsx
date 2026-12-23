@@ -16,7 +16,7 @@ import { StatusBadge } from "../data/status-badge";
 import { useFieldWidthScope } from "./field-width-scope";
 import { CONTROL_HEIGHT_CLASS, type ControlSize, type FieldWidth, labeledFieldWidthClasses } from "./control-size";
 import { FieldError } from "./field-error";
-import { useFloatingMenuPosition } from "./floating-menu";
+import { selectPortalContainer, useFloatingMenuPosition } from "./floating-menu";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 
 export interface SelectFieldOption<T extends string = string> {
@@ -177,15 +177,7 @@ export function isInsideAny(
   return containers.some((container) => container?.contains(target) ?? false);
 }
 
-/**
- * 一覧を描く先。モーダル（`aria-modal="true"` / `<dialog>`）の中なら、そのモーダルの中に描く。
- * モーダルの外に出すと、支援技術がモーダルの外として読まない（aria-modal）・top layer の下に隠れる（`<dialog>`）ため。
- */
-export function selectPortalContainer(trigger: Pick<Element, "closest"> | null): HTMLElement | null {
-  const modal = trigger?.closest<HTMLElement>('[aria-modal="true"], dialog[open]');
-  if (modal) return modal;
-  return typeof document === "undefined" ? null : document.body;
-}
+export { selectPortalContainer };
 
 /**
  * 見た目と操作を統一した選択フィールド（W3C APG の select-only combobox）。

@@ -10,8 +10,8 @@ from app.api.routes import search_answer_profile_knowledge as knowledge_route
 from app.config import get_settings
 from app.main import app
 from app.rag import approved_faq_answer
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.support import AsgiTestClient
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 
 client = AsgiTestClient(app)
 BASE = "/api/search-answer-profiles/bv-1/approved-faq"

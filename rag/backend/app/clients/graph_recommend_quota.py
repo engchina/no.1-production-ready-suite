@@ -2,9 +2,9 @@
 
 import re
 from collections.abc import Callable
-from time import monotonic
 
-from app.clients.oracle import OracleConnectionProtocol, _execute, _execute_count
+from app.clients.graph_call_quota import reserve_call
+from app.clients.oracle import OracleConnectionProtocol
 
 GRAPH_RECOMMEND_QUOTA_SCHEMA = """
 CREATE TABLE rag_global_graph_rec_calls (
@@ -22,35 +22,17 @@ def reserve_recommend_call(
     token_hash: str,
     validate: Callable[[], bool],
 ) -> bool:
-    """1 回の要求で枠を 1 つだけ使う。対象と設定はロック内で再検証する。"""
-    if limit <= 0 or not re.fullmatch(r"[0-9a-f]{64}", token_hash) or monotonic() >= deadline:
+    """1 回の要求で枠を 1 つだけ使う。対象と設定は確保した後に再検証する。"""
+    if limit <= 0 or not re.fullmatch(r"[0-9a-f]{64}", token_hash):
         return False
-    try:
-        # 空表でも最後の 1 枠の消費を直列化する。モデルはロック解放後に呼ぶ。
-        _execute(conn, "LOCK TABLE rag_global_graph_rec_calls IN EXCLUSIVE MODE WAIT 1", {})
-        if monotonic() >= deadline or not validate() or monotonic() >= deadline:
-            conn.rollback()
-            return False
-        _execute(
-            conn,
-            """DELETE FROM rag_global_graph_rec_calls
-            WHERE reserved_at <= SYSTIMESTAMP - INTERVAL '1' HOUR""",
-            {},
-        )
-        count = _execute_count(
-            conn,
-            """INSERT INTO rag_global_graph_rec_calls (token_hash, reserved_at)
+    return reserve_call(
+        conn,
+        deadline,
+        table="rag_global_graph_rec_calls",
+        insert="""INSERT INTO rag_global_graph_rec_calls (token_hash, reserved_at)
             SELECT :token_hash, SYSTIMESTAMP FROM dual
             WHERE NOT EXISTS (SELECT 1 FROM rag_global_graph_rec_calls WHERE token_hash=:token_hash)
               AND (SELECT COUNT(*) FROM rag_global_graph_rec_calls) < :max_calls""",
-            {"token_hash": token_hash, "max_calls": limit},
-        )
-        if count != 1 or monotonic() >= deadline:
-            conn.rollback()
-            return False
-        # 確定後の時間切れや生成失敗でも再試行しない。
-        conn.commit()
-        return monotonic() < deadline
-    except Exception:
-        conn.rollback()
-        raise
+        binds={"token_hash": token_hash, "max_calls": limit},
+        validate=validate,
+    )

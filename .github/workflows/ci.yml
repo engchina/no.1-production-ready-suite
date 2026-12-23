@@ -1307,7 +1307,7 @@ jobs:
       - name: Type check rag_engine
         run: uv run --locked --no-sync mypy
 
-      # rag_poc 由来の解析・分割・回答・FAQ/ドメインキーワードの回帰テスト。
+      # rag_poc 由来の解析・分割・回答・FAQ の回帰テスト。
       - name: Test rag_engine
         run: uv run --locked --no-sync python -m pytest -q tests --junitxml="$RUNNER_TEMP/tests.xml"
 

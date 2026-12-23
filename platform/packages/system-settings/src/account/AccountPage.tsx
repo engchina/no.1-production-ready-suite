@@ -3,6 +3,7 @@ import { KeyRound, KeySquare } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import {
   Banner,
+  CombinedBanner,
   Card,
   CardContent,
   CardDescription,
@@ -154,8 +155,12 @@ function PasswordChangeCard({
       <CardContent>
         {/* 未入力は送信時に検証する（noValidate）。入力欄は 1 列（狭い画面でも同じ並び）。 */}
         <form className="grid max-w-xl gap-4" onSubmit={handleSubmit} noValidate data-testid="account-password-form">
-          {form.error ? <Banner severity="danger">{form.error}</Banner> : null}
-          <Banner severity="info">{m.passwordRule}</Banner>
+          <CombinedBanner
+            items={[
+              { id: "error", severity: "danger", children: form.error },
+              { id: "rule", severity: "info", children: m.passwordRule },
+            ]}
+          />
           <PasswordChangeFields form={form} messages={messages} size="md" width="md" />
           <FormActionBar
             ariaLabel={m.passwordTitle}
