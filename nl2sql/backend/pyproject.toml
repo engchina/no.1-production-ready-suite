@@ -25,6 +25,8 @@ dependencies = [
   "scikit-learn>=1.7",
   "joblib>=1.5",
   "openpyxl>=3.1",
+  # SQL 生成評価の結果の列を、元の xlsx の XML に足す（pr_backend_core.xlsx_append_columns。#4221）。
+  "lxml>=6.1,<7",
   "xlrd>=2.0.2,<3",
   "pypdf>=7.2,<8",
   "pypdfium2>=4.30",

@@ -5,7 +5,7 @@ openpyxl で読み直して保存すると、図形・グラフ・式の計算�
 ほかの部品はそのまま写す。既存のセルは書き換えない。足す列は、値のある最も右の列（結合の範囲を含む）の次から。
 文字列はセルの中に持つ（`inlineStr`）ので、共有文字列の表を変えず、式としても評価されない。
 
-業務の語を持たない汎用の部品（他の製品に広げるなら platform の `pr_backend_core` へ移す）。
+業務の語を持たない、3 製品で共通の部品（#4221）。lxml と openpyxl は、使う側が依存に入れる。
 """
 
 from __future__ import annotations
@@ -20,14 +20,14 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Any, Literal
 
-from lxml import etree  # type: ignore[import-untyped]
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE  # type: ignore[import-untyped]
-from openpyxl.utils import (  # type: ignore[import-untyped]
+from lxml import etree
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.utils import (
     column_index_from_string,
     get_column_letter,
     range_boundaries,
 )
-from openpyxl.utils.cell import coordinate_from_string  # type: ignore[import-untyped]
+from openpyxl.utils.cell import coordinate_from_string
 
 EXCEL_MAX_COLUMN = 16384
 # Excel の 1 つのセルの文字数の上限。

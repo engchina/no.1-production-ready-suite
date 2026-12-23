@@ -23,7 +23,7 @@ dependencies = [
     "prometheus-client>=0.24",
     "charset-normalizer>=3.4,<4",
     "pypdf>=7.2,<8",
-    # 品質評価の結果の列を、元の xlsx の XML に足す（名前空間の宣言を保つ。#4212）。
+    # 品質評価の結果の列を、元の xlsx の XML に足す（pr_backend_core.xlsx_append_columns。#4212）。
     "lxml>=6.1,<7",
     "rag-parser-core",
     "rag-pipeline-core",

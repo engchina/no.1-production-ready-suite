@@ -13,14 +13,14 @@ from openpyxl import Workbook  # type: ignore[import-untyped]
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE  # type: ignore[import-untyped]
 from openpyxl.styles import Alignment, Font, PatternFill  # type: ignore[import-untyped]
 from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
-
-from app.rag.evaluation_excel import evaluation_case_id, parse_evaluation_workbook
-from app.rag.xlsx_append_columns import (
+from pr_backend_core.xlsx_append_columns import (
     AppendedColumn,
     CellValue,
     XlsxAppendError,
     append_columns,
 )
+
+from app.rag.evaluation_excel import evaluation_case_id, parse_evaluation_workbook
 from app.schemas.evaluation import (
     ANSWER_GENERATION_FALLBACK,
     EvaluationAnswerMode,
