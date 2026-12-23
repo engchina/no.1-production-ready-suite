@@ -1467,11 +1467,11 @@ wheels = [
 
 [[package]]
 name = "mail-parser"
-version = "4.16.0"
+version = "4.15.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/c8/be/8eff7a02c0a8231a7ad28757c1939166abbaae6c31d20907c995bc621a21/mail_parser-4.16.0.tar.gz", hash = "sha256:582f5e40de32b737a28bb88181da8b6ff69966860be1a2ace58a1a1f49d8a828", size = 3203952, upload-time = "2026-12-23T09:40:39.636Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/77/fb/0ed63c3e700535c2041264f028382231d42431cb9ccb887acc1dfb988751/mail_parser-4.15.0.tar.gz", hash = "sha256:b5210ae649e2c19a88a811c333f55fd8cbb1bbfa14683476c36cdf040748487a", size = 3202937, upload-time = "2026-12-09T23:14:20.898Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/42/8243f2002d3829eb919c96b402747bb37bea7e5b149437779ba104e3bdb3/mail_parser-4.16.0-py3-none-any.whl", hash = "sha256:b7302400a06e8e1b7ddafc9caf3aad3d48403e3c45c43bac3de173950c93c2b8", size = 125054, upload-time = "2026-12-23T09:40:38.457Z" },
+    { url = "https://files.pythonhosted.org/packages/15/a1/71c314ea0f556c2f29694d341c389c135c2b378bcb41081ae8cf24deaf02/mail_parser-4.15.0-py3-none-any.whl", hash = "sha256:77d6bae2ec66049cdc3cf22ea38ddbe2197a40d87846d477248422b0566a05b1", size = 124905, upload-time = "2026-12-09T23:14:19.717Z" },
 ]
 
 [[package]]
