@@ -326,7 +326,7 @@ class ObjectStorageClient:
             self._settings.oci_config_profile,
             region=region,
         )
-        self._storage_client = object_storage.ObjectStorageClient(
+        client: ObjectStorageSdkClientProtocol = object_storage.ObjectStorageClient(
             config,
             timeout=(OCI_CONNECT_TIMEOUT_SECONDS, OCI_READ_TIMEOUT_SECONDS),
             retry_strategy=oci_retry.RetryStrategyBuilder(
@@ -335,7 +335,8 @@ class ObjectStorageClient:
                 retry_max_wait_between_calls_seconds=OCI_RETRY_MAX_WAIT_SECONDS,
             ).get_retry_strategy(),
         )
-        return self._storage_client
+        self._storage_client = client
+        return client
 
     def _require_oci_location(self) -> tuple[str, str]:
         """OCI Object Storage の namespace/bucket 設定を検証する。"""

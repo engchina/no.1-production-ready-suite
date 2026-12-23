@@ -182,7 +182,7 @@ async def test_oci_save_failure_returns_generic_japanese_message(
         assert secret not in raised.value.message_ja
     # OCI の詳細はログだけに出す
     record = next(r for r in caplog.records if r.message == "ontology_source_object_storage_failed")
-    assert record.exc_info is not None and "secret-bucket" in str(record.exc_info[1])
+    assert record.exc_info and "secret-bucket" in str(record.exc_info[1])
     assert getattr(record, "operation", None) == "put"
     assert _local_files(tmp_path) == []
 

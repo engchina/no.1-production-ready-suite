@@ -96,7 +96,8 @@ class FakePromptOracle:
 
 
 def _prompt(data: dict[str, Any], key: str) -> dict[str, Any]:
-    return next(item for item in data["prompts"] if item["key"] == key)
+    prompt: dict[str, Any] = next(item for item in data["prompts"] if item["key"] == key)
+    return prompt
 
 
 def test_answer_prompts_api_saves_validates_and_resets(monkeypatch: pytest.MonkeyPatch) -> None:
