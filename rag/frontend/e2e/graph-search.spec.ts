@@ -1902,8 +1902,11 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   await expect(frames.getByRole("listitem")).toHaveCount(3);
   await expect(frames.getByText("表示件数の上限に達しました。検索条件を絞ってください。")).toBeVisible();
   async function gaps(target: Locator) {
-    const [frame, outer, header] = await Promise.all([target, card, card.locator(":scope > *").first()].map((item) => item.boundingBox()));
-    return [frame!.x - outer!.x, outer!.x + outer!.width - frame!.x - frame!.width, frame!.y - header!.y - header!.height];
+    const [frame, outer, header, content] = await Promise.all(
+      [target, card, card.locator(":scope > *").first(), card.locator(".pr-graph-workspace")].map((item) => item.boundingBox()));
+    // 左・右・上（タブの行）・下（図と詳細の欄）。
+    return [frame!.x - outer!.x, outer!.x + outer!.width - frame!.x - frame!.width,
+      frame!.y - header!.y - header!.height, content!.y - frame!.y - frame!.height];
   }
   for (const gap of await gaps(frames)) expect(gap).toBeGreaterThanOrEqual(8);
   await expectNoPageOverflow(page);
@@ -1914,8 +1917,10 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   state.pause = new Promise<void>((resolve) => { release = resolve; });
   await run.click();
   await expect.poll(() => calls.length).toBe(2);
-  const running = card.getByRole("region", { name: "Select AI を実行しています" });
-  await expect(running).toBeVisible();
+  const running = card.getByTestId("graph-searching");
+  await expect(running).toContainText("Select AI を実行しています");
+  // 動くスピナーは押した検索ボタンの 1 つだけ。
+  await expect(page.locator("svg.animate-spin:visible")).toHaveCount(1);
   for (const gap of await gaps(running)) expect(gap).toBeGreaterThanOrEqual(8);
   await expect(card.getByText(/キーワードで検索しました|起点を一つに/)).toHaveCount(0);
   await expect(frames).toHaveCount(0);
@@ -1923,6 +1928,26 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   await expect(running).toHaveCount(0);
   await expect(card.getByText(/検索方法：Select AI/)).toBeVisible();
   await expect(frames.getByRole("listitem")).toHaveCount(2);
+});
+
+test("0 件の後の再検索では、結果が届くまで「ありません」を出さない（#7059）", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.empty = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  const run = page.getByRole("button", { name: "検索", exact: true });
+  await run.click();
+  const none = page.getByText("表示できるエンティティがありません。");
+  await expect(none).toBeVisible();
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/graph/search", async (route) => { await pause; await route.fallback(); });
+  await run.click();
+  await expect(page.getByTestId("graph-searching")).toContainText("Graph を検索しています");
+  await expect(none).toHaveCount(0);
+  release();
+  await expect(none).toBeVisible();
 });
 
 test("Select AI の候補は署名なし・入力変更後・範囲変更後に復元しない", async ({ page }) => {

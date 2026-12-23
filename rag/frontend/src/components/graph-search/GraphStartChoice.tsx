@@ -46,7 +46,7 @@ export function GraphStartChoice({ start, question, narrow, notices, nodes, resu
       description: <span lang={resolveContentLang(undefined, detail)} className="break-all">{detail}</span>, sources }];
   });
   if (options.length < 2 || options.length !== start.ids.length) {
-    return <CombinedBanner className="mx-3 mt-3" items={[
+    return <CombinedBanner className="m-3" items={[
       { id: "start", severity: "info", title: t("graph.start.info"), children: t("graph.start.filtered") }, ...notices]} />;
   }
   const selected = options.find((option) => option.value === choice);
@@ -61,7 +61,7 @@ export function GraphStartChoice({ start, question, narrow, notices, nodes, resu
     edge.kb_id === selected.node.kb_id && edge.build_id === selected.node.build_id &&
     nodes.has(edge.source) && nodes.has(edge.target) && publishedAssessment(result, edge)?.status === "verified") : [];
   return <>
-    <CombinedBanner className="mx-3 mt-3" items={[{ id: "start", severity: "info", title: t("graph.start.info"), action:
+    <CombinedBanner className="m-3" items={[{ id: "start", severity: "info", title: t("graph.start.info"), action:
       <Button ref={trigger} variant="secondary" size="sm" icon={Route} onClick={() => setOpen(true)}>
         {t("graph.start.open", { count: options.length })}
       </Button> }, ...notices]} />

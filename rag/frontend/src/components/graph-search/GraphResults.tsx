@@ -1,6 +1,6 @@
 import {
-  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, TimedLoadingState, useMediaQuery,
-  type CombinedBannerItem,
+  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, SelectField, SideSheet, Skeleton,
+  staleContentClass, TabPanel, Tabs, useMediaQuery, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import { Focus, List, Network, PanelRightOpen, Route, X } from "lucide-react";
@@ -46,8 +46,8 @@ type Props = {
   onSuggest?: (source: { id: string; kb_id: string }) => void;
   onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
-  /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。 */
-  searching?: string;
+  /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
+  searching?: { label: string; spinner: boolean };
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   start?: StartChoice;
@@ -253,19 +253,20 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
     result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
     result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
   ];
-  const progress = searching && <div className="px-3 pt-3"><TimedLoadingState operationKey="graph-search" label={searching} /></div>;
+  const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
+    activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
   if (pathRequest && !loaded.nodes.length) {
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
       {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
-      {progress || <CombinedBanner className="mx-3 mt-3" items={limits} />}
-      <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
+      {progress || <CombinedBanner className="m-3" items={limits} />}
+      {searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
         <div className="flex flex-wrap items-end justify-center gap-2 text-left">
           {directionField}
           <Button type="button" icon={Route} loading={busy}
             onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
         </div>
-      } />
+      } />}
     </Card>;
   }
   const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
@@ -300,11 +301,11 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       onNext={(cursor) => onPage(cursor, view)} />
     {progress || (start && question ? <GraphStartChoice start={start} question={question} narrow={narrow} notices={notices}
       nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> :
-      <CombinedBanner className="mx-3 mt-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
+      <CombinedBanner className="m-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
         title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
         children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
-    {!loaded.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
-      <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+    {!loaded.nodes.length ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
+      <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
         <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>

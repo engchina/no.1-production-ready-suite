@@ -1,11 +1,12 @@
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
-import { WarningsBanner } from "@/components/WarningsBanner";
+import { WarningsBanner, warningsBannerItem } from "@/components/WarningsBanner";
 import { ErrorState } from "@/components/StateViews";
 import {
   apiErrorMessage,
   Button,
   buttonVariants,
   Banner,
+  CombinedBanner,
   DataTable,
   EmptyState,
   FormStatus,
@@ -938,13 +939,7 @@ function TrainingDataPanel({
       </div>
 
       {/* 取込の失敗は取込の欄の直下に出す（messaging.md §10.1）。成功は Toast だけ。 */}
-      {importError ? (
-        <Banner severity="danger">
-          {importError}
-        </Banner>
-      ) : null}
-
-      <WarningsBanner warnings={warnings} />
+      <CombinedBanner items={[{ id: "import", severity: "danger", children: importError }, warningsBannerItem(warnings)]} />
 
       <div className="grid gap-3">
         {/* 一覧のツールバー: 検索欄（lg）・件数・一覧全体の操作（XLSX 出力）を共通の ListToolbar で並べる（#1891）。 */}

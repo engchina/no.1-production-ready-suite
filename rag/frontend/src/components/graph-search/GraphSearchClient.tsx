@@ -198,7 +198,9 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     } } : undefined;
   // 展開・ページ送りは今の結果を保つ操作なので、新しい検索のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
-  const searching = !sent || sent.op !== "search" || sent.cursor ? undefined : t(sent.start ? "graph.start.running" : "graph.searching");
+  const formOpen = !screen.full || showForm || !layers?.base.nodes.length || invalidDoc;
+  const searching = !sent || sent.op !== "search" || sent.cursor ? undefined :
+    { label: t(sent.start ? "graph.start.running" : "graph.searching"), spinner: !formOpen };
   if (citation.view) {
     const { view } = citation;
     return <section {...screen.attributes} aria-label={t("graph.citationResult.title")} className="min-w-0 space-y-3">
@@ -226,7 +228,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
       <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
       {screen.action}
     </div>}
-    {(!screen.full || showForm || !layers?.base.nodes.length || invalidDoc) && <Card className="pr-graph-question">
+    {formOpen && <Card className="pr-graph-question">
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setMode(value);

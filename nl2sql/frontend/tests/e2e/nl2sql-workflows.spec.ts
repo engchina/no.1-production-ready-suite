@@ -13421,7 +13421,8 @@ for (const metadata of [
       const executePanel = page.locator(`#${metadata.mode}-management-panel-execute`);
       const fallback = executePanel.getByTestId(`${metadata.mode}-management-ai-fallback`);
       await expect(fallback).toBeVisible();
-      await expect(fallback.getByRole("alert")).toContainText(
+      // 読み上げの role は、同じ区画の案内をまとめた枠の 1 か所に付く（messaging.md §3.4.3）。
+      await expect(executePanel.getByRole("alert").filter({ has: page.getByTestId(`${metadata.mode}-management-ai-fallback`) })).toContainText(
         "AI で SQL を生成できなかったため、規則ベースの SQL を表示しています"
       );
       await expect(fallback).toContainText("表・列の名前をそのまま説明に入れた仮のもの");
