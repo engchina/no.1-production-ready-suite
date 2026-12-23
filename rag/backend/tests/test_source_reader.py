@@ -217,7 +217,8 @@ def test_previous_paragraph_requires_unique_structured_target() -> None:
     elements[35]["text"] = "😀前項を参照する。"
 
     def anchor_block() -> dict[str, Any]:
-        return next(row for row in read(payload)["blocks"] if row["id"] == "e35")
+        block: dict[str, Any] = next(row for row in read(payload)["blocks"] if row["id"] == "e35")
+        return block
 
     (ref,) = anchor_block()["references"]
     assert (ref["start"], ref["end"]) == (1, 3)

@@ -24,6 +24,7 @@ export function designRules(extra = []) {
   return {
     "buttons/appearance": "error",
     "banners/placement": "error",
+    "banners/success": "error",
     "no-restricted-syntax": [
       ...rules["design-system/restricted-syntax"],
       ...rules["design-system/ui-tokens"].slice(1),
@@ -89,7 +90,7 @@ export function migratedConfig({ unicorn, tsconfigRootDir, js, ts, globals, hook
       plugins: { "design-system": designSystem, ...(hooks && { "react-hooks": hooks }) },
       rules: {
         "banners/placement": "error",
-        ...(componentLibrary ? { "design-system/ui-tokens": rules["design-system/ui-tokens"] } : { ...rules, "buttons/appearance": "error" }),
+        ...(componentLibrary ? { "design-system/ui-tokens": rules["design-system/ui-tokens"] } : { ...rules, "buttons/appearance": "error", "banners/success": "error" }),
         ...hooks?.configs.recommended.rules,
       },
     },

@@ -143,4 +143,95 @@ describe("ColumnBrowser の操作", () => {
     press("ArrowLeft");
     expect(document.activeElement).toBe(rowButtons(0)[0]);
   });
+
+  describe("選択中の行と列のスクロール（#7065・#7080）", () => {
+    const ROW = 50;
+    const VISIBLE_ROWS = 5;
+    const ids = Array.from({ length: 20 }, (_, index) => `r${index}`);
+
+    beforeEach(() => {
+      // happy-dom はレイアウトを持たないので、行の位置を並び順と scrollTop から決める。
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        const item = this.closest("li");
+        if (!item) return new DOMRect(0, 0, 100, ROW * VISIBLE_ROWS);
+        const parent = item.parentElement!;
+        return new DOMRect(0, Array.from(parent.children).indexOf(item) * ROW - parent.scrollTop, 100, ROW);
+      });
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    const render = (selectedId: string | null, shown: readonly string[] = ids) =>
+      act(() =>
+        root.render(
+          <ColumnBrowser
+            columns={columns({ 0: { items: shown.map((id) => ({ id, label: id })), selectedId } })}
+            ariaLabel="分類の階層"
+          />
+        )
+      );
+    const list = () => host.querySelector<HTMLUListElement>('[data-column-browser-column="0"] ul')!;
+    const scrollTo = (top: number) =>
+      act(() => {
+        list().scrollTop = top;
+        list().dispatchEvent(new Event("scroll"));
+      });
+    const press = (index: number) => act(() => rowButtons(0)[index].click());
+
+    it("描画の後にスクロールしてから項目が減っても、位置を保つ", () => {
+      render("r0");
+      scrollTo(600);
+      render("r0", ids.filter((id) => id !== "r15"));
+      expect(list().scrollTop).toBe(600);
+    });
+
+    it("押した行の選択が反映される前にスクロールしたら、反映されても押した行へ戻さない", () => {
+      render("r1");
+      press(0);
+      // 選択の反映の前に、別の状態の更新で描き直されることがある。
+      render("r1");
+      scrollTo(600);
+      render("r1");
+      render("r0");
+      expect(list().scrollTop).toBe(600);
+      render("r0", ids.filter((id) => id !== "r15"));
+      expect(list().scrollTop).toBe(600);
+    });
+
+    it("選択が無い状態で押した行も、反映の前のスクロールと項目の減少の後に戻さない", () => {
+      render(null);
+      press(0);
+      scrollTo(600);
+      render(null, ids.filter((id) => id !== "r15"));
+      render("r0", ids.filter((id) => id !== "r15"));
+      expect(list().scrollTop).toBe(600);
+    });
+
+    it("端で切れた行を押したら、全体が見える位置までスクロールする", () => {
+      render("r0");
+      scrollTo(20);
+      press(5);
+      render("r5");
+      expect(list().scrollTop).toBe(50);
+    });
+
+    it("押した行ではない選択の変更では、選択中の行を見せる", () => {
+      render("r0");
+      press(1);
+      scrollTo(600);
+      render("r3");
+      expect(list().scrollTop).toBe(150);
+      // 反映されなかった押下は、後の選択に残らない。
+      scrollTo(600);
+      render("r1");
+      expect(list().scrollTop).toBe(50);
+    });
+
+    it("絞り込みを解いて項目が増えても、見えていた選択中の行を見せる", () => {
+      render("r15", ["r15"]);
+      expect(list().scrollTop).toBe(0);
+      render("r15");
+      expect(list().scrollTop).toBe(16 * ROW - VISIBLE_ROWS * ROW);
+    });
+  });
 });

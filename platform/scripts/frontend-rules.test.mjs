@@ -150,6 +150,20 @@ for (const scope of process.argv.slice(2)) {
       '<Card className="grid gap-3 p-5"><Banner /></Card>', "<Card><CardContent><Banner /></CardContent></Card>"]) {
       assert.deepEqual(await placement(jsx), [], jsx);
     }
+    // 緑の枠を状態・保存の結果に使わない（#7068）。1 回だけ出す結果の面を実装する共有 UI には適用しない。
+    const success = async (jsx) => (await lint(`export const View = ({ a, b }: { a: boolean; b: string }) => ${jsx};`))
+      .filter((m) => m.ruleId === "banners/success").length;
+    const shared = scope === "platform/packages/ui";
+    for (const jsx of ['<Banner severity="success" />', '<Banner severity={"success"} />', '<Banner severity={a ? "success" : "warning"} />',
+      '<CombinedBanner items={[a && { id: "x", severity: "success" }]} />', '<CombinedBanner items={[{ id: "x", severity: a ? "info" : "success" }]} />',
+      '<CombinedBanner items={[b].map((id) => ({ id, severity: "success" as const }))} />',
+      '<CombinedBanner items={[...(a ? [{ id: "x", severity: "success" }] : [])]} />', '<Banner severity={`success`} />']) {
+      assert.equal(await success(jsx), shared ? 0 : 1, jsx);
+    }
+    for (const jsx of ['<Banner severity={b === "success" ? "info" : "warning"} />', '<Banner severity="info" title="success" />',
+      '<FormStatus tone="success" />', '<StatusBadge variant="success" />', '<CombinedBanner items={[{ id: "success", severity: "info" }]} />']) {
+      assert.equal(await success(jsx), 0, jsx);
+    }
     if (scope !== "platform/packages/ui") {
       assert.deepEqual(await lint('export const View = () => <Button variant="secondary" size="sm" className="w-full text-left" />;'), []);
       for (const props of ['iconOnly aria-label="更新"', 'iconOnly={false}', 'iconOnly aria-label={label}', 'iconOnly {...props}']) {
