@@ -9,6 +9,7 @@ import { Check, MessageSquareText, Pencil, Plus, RotateCcw } from "lucide-react"
 import {
   ApiErrorBanner,
   Banner,
+  CombinedBanner,
   Button,
   ChatGuardrailNotice,
   ClarificationCard,
@@ -614,20 +615,26 @@ function RequirementGuardrailNotice({ error }: { error: unknown }) {
 export function RequirementStateBanners({ state, unresolvedCount }: { state: RequirementState | null; unresolvedCount: number }) {
   if (!state) return null;
   return (
-    <>
-      {state.status === "unanswerable" ? <Banner severity="warning">{state.message_ja}</Banner> : null}
-      {state.minimum_missing_ja.length > 0 && state.status !== "unanswerable" ? (
-        <Banner severity="warning">{t("nl2sql.clarification.minimumMissing")}</Banner>
-      ) : null}
-      {state.review_limit_reached && unresolvedCount > 0 ? (
-        <Banner severity="warning">
-          {t("nl2sql.clarification.limitReached", {
-            max: state.max_review_rounds,
-            items: state.unresolved_items.map((item) => item.label_ja).join("、"),
-          })}
-        </Banner>
-      ) : null}
-    </>
+    <CombinedBanner
+      items={[
+        state.status === "unanswerable" && { id: "unanswerable", severity: "warning", children: state.message_ja },
+        state.minimum_missing_ja.length > 0 &&
+          state.status !== "unanswerable" && {
+            id: "minimum",
+            severity: "warning",
+            children: t("nl2sql.clarification.minimumMissing"),
+          },
+        state.review_limit_reached &&
+          unresolvedCount > 0 && {
+            id: "limit",
+            severity: "warning",
+            children: t("nl2sql.clarification.limitReached", {
+              max: state.max_review_rounds,
+              items: state.unresolved_items.map((item) => item.label_ja).join("、"),
+            }),
+          },
+      ]}
+    />
   );
 }
 

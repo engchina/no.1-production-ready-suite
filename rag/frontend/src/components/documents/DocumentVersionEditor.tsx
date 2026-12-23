@@ -1,5 +1,5 @@
 import {
-  Banner,
+  CombinedBanner,
   Disclosure,
   FormActionBar,
   FormStatus,
@@ -256,15 +256,16 @@ function ReplacementImpact({ document, replacementId }: { document: DocumentDeta
           testId="document-replacement-load-failed"
         />
       ) : null}
-      {replacement && affected.some((kb) => !memberIds.has(kb.id)) ? (
-        <Banner severity="warning">{t("documents.version.membershipWarning")}</Banner>
-      ) : null}
-      {replacement && replacement.status !== "INDEXED" ? (
-        <Banner severity="warning">{t("documents.version.notIndexed")}</Banner>
-      ) : null}
-      {replacement && (replacement.is_superseded || replacement.superseded_by_document_id) ? (
-        <Banner severity="warning">{t("documents.version.alreadyOld")}</Banner>
-      ) : null}
+      <CombinedBanner
+        items={[
+          replacement && affected.some((kb) => !memberIds.has(kb.id)) &&
+            { id: "membership", severity: "warning", children: t("documents.version.membershipWarning") },
+          replacement && replacement.status !== "INDEXED" &&
+            { id: "not-indexed", severity: "warning", children: t("documents.version.notIndexed") },
+          replacement && Boolean(replacement.is_superseded || replacement.superseded_by_document_id) &&
+            { id: "old", severity: "warning", children: t("documents.version.alreadyOld") },
+        ]}
+      />
     </div>
   );
 }

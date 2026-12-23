@@ -26,7 +26,6 @@ import {
   type BatchUploadFailedItem,
   type BatchUploadResult,
   type KnowledgeBaseSummary,
-  type DomainKeywordImportMode,
   type DocumentApproveRequest,
   type DocumentChunkPreviewRequest,
   type DocumentReviewEditsRequest,
@@ -1440,44 +1439,6 @@ export function useInheritedAnswerContact() {
     queryKey: queryKeys.inheritedAnswerContact(),
     queryFn: () => api.getInheritedAnswerContact(),
     staleTime: 30_000,
-  });
-}
-
-/** 検索・回答プロファイルのドメインキーワード。 */
-export function useDomainKeywords(searchAnswerProfileId: string) {
-  return useQuery({
-    queryKey: ["search-answer-profiles", searchAnswerProfileId, "domain-keywords"],
-    queryFn: () => api.getDomainKeywords(searchAnswerProfileId),
-  });
-}
-
-/** ドメインキーワードの保存(全置換)。 */
-export function useSaveDomainKeywords(searchAnswerProfileId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (keywords: string[]) =>
-      api.saveDomainKeywords(searchAnswerProfileId, keywords),
-    onSuccess: (data) => {
-      qc.setQueryData(
-        ["search-answer-profiles", searchAnswerProfileId, "domain-keywords"],
-        data,
-      );
-    },
-  });
-}
-
-/** Excel 取込後の保存値を左の編集欄にも反映する。 */
-export function useImportDomainKeywords(searchAnswerProfileId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (args: { file: File; mode: DomainKeywordImportMode }) =>
-      api.importDomainKeywords(searchAnswerProfileId, args.file, args.mode),
-    onSuccess: (data) => {
-      qc.setQueryData(
-        ["search-answer-profiles", searchAnswerProfileId, "domain-keywords"],
-        data,
-      );
-    },
   });
 }
 

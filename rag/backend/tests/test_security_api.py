@@ -584,8 +584,8 @@ def test_user_without_roles_is_denied_everything_except_auth(
     assert client.get("/api/auth/me", headers=headers).status_code == 200
     for method, path in (
         ("GET", "/api/search-answer-profiles"),
-        ("POST", "/api/search-answer-profiles/bv-1/domain-keywords/import/preview"),
-        ("POST", "/api/search-answer-profiles/bv-1/domain-keywords/import"),
+        ("POST", "/api/search-answer-profiles/bv-1/approved-faq/import/preview"),
+        ("POST", "/api/search-answer-profiles/bv-1/approved-faq/import"),
         ("GET", "/api/knowledge-bases"),
         ("GET", "/api/security/permissions"),
         ("GET", "/api/security/users"),
@@ -712,8 +712,8 @@ def test_scope_filters_search_answer_profile_list_and_detail(
     assert client.get("/api/search-answer-profiles/bv-2", headers=headers).status_code == 404
     for suffix in ("import/preview", "import"):
         response = client.post(
-            f"/api/search-answer-profiles/bv-2/domain-keywords/{suffix}",
-            files={"file": ("keywords.xlsx", b"unread", "application/octet-stream")},
+            f"/api/search-answer-profiles/bv-2/approved-faq/{suffix}",
+            files={"file": ("faq.xlsx", b"unread", "application/octet-stream")},
             headers=headers,
         )
         assert response.status_code == 404

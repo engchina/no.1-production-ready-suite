@@ -6,7 +6,7 @@
 - 補う語: 文字種の区切り（漢字・カタカナ・英数字の連続と、漢字・かな以外の文字の連続）、漢字の複合語の部分語（先頭 2 字・末尾 2 字）、
   Sudachi の語から送り仮名を除いた形（「取り消し」→「取消」）。辞書に無い語・型番・送り仮名の
   書き分けに届かせる。
-- ドメインキーワード・質問で明示された列名は 1 語として優先する。
+- 質問に一致した用語・同義語（``priority_terms``）と、質問で明示された識別子・数値は優先して残す。
 - Sudachi（辞書）が使えない環境では、自動で文字種の区切りだけにする（文字種の連続を主の語にする）。
 
 Oracle Text の query は語を ``ACCUM`` で結び、語ごとに重み（キーワードと主 1・補う語と 1 字の語 0.5）を
@@ -33,8 +33,8 @@ from rag_parser_core.language import current_pack
 from rag_parser_core.language.text import range_class, text_patterns
 
 from rag_engine.dependencies import report_degraded
-from rag_engine.knowledge.domain_keywords import extract_domain_keywords
 from rag_engine.retrieval.character_forms import fold_text
+from rag_engine.retrieval.priority_terms import extract_priority_terms
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ MAX_TEXT_SEARCH_TOKEN_TRACE = 64
 TEXT_SEARCH_TOKENIZER_HYBRID = "sudachi+script"
 TEXT_SEARCH_TOKENIZER_SCRIPT_ONLY = "script"
 
-# 語の重み（Oracle Text の ``term*weight``。0.1〜10）。キーワード（ドメインキーワード・足した用語・同義語）は優先して
+# 語の重み（Oracle Text の ``term*weight``。0.1〜10）。キーワード（足した用語・同義語）は優先して
 # 上限で落ちにくくするが、重みは主の語と同じにする（#5157）。
 KEYWORD_TERM_WEIGHT = 1.0
 PRIMARY_TERM_WEIGHT = 1.0
@@ -215,9 +215,9 @@ class TextSearchTokenizationResult:
     candidate_count: int = 0
     truncated_count: int = 0
     max_tokens: int = DEFAULT_TEXT_SEARCH_MAX_TOKENS
-    matched_domain_keywords: tuple[str, ...] = ()
-    selected_domain_keywords: tuple[str, ...] = ()
-    truncated_domain_keywords: tuple[str, ...] = ()
+    matched_priority_terms: tuple[str, ...] = ()
+    selected_priority_terms: tuple[str, ...] = ()
+    truncated_priority_terms: tuple[str, ...] = ()
     tokenizer: str = TEXT_SEARCH_TOKENIZER_HYBRID
     protected_tokens: tuple[str, ...] = ()
     omitted_protected_tokens: tuple[str, ...] = ()
@@ -267,61 +267,10 @@ def normalize_text_search_index_text(text: Any) -> str:
     return fold_text(text).casefold()
 
 
-def tokenize_domain_keyword_candidates(
-    text: str,
-    *,
-    config: TextSearchTokenizerConfig | None = None,
-    max_tokens: int = DEFAULT_TEXT_SEARCH_MAX_TOKENS,
-) -> list[str]:
-    """登録候補には本文の名詞の表層形とコードだけを使う。検索用の派生形は作らない。"""
-    cfg = normalize_text_search_tokenizer_config(config)
-    tokenizer = _get_sudachi_tokenizer(cfg.sudachi_dict_type, cfg.sudachi_config_path)
-    # 片仮名の途中の改行は文書の折り返しとして読む。語の間の空白はつなげない。
-    katakana = range_class(current_pack().words("search_terms", "katakana_chars"))
-    body = re.sub(rf"(?<={katakana})[^\S\n]*\n[^\S\n]*(?={katakana})", "", text)
-    body = normalize_text_search_text(body)
-    vocabulary = _vocabulary()
-    tokens: list[str] = []
-    for pattern in _EXTRA_PATTERNS:
-        for match in pattern.finditer(body):
-            tokens.append(match.group())
-    for match in _LATIN_RUN.finditer(body):
-        code = match.group()
-        if any(char.isalpha() for char in code) and any(char.isdecimal() for char in code):
-            tokens.append(code)
-    for chunk in _split_for_sudachi(body):
-        compound: list[str] = []
-        previous_end = -1
-
-        def flush(parts: list[str] = compound) -> None:
-            if parts:
-                tokens.append("".join(parts))
-                parts.clear()
-
-        for morpheme in tokenizer.tokenize(chunk, _sudachi_split_mode("C")):
-            pos = morpheme.part_of_speech()
-            surface = morpheme.surface()
-            if pos and pos[0] == "名詞" and not any(part in vocabulary.drop_pos_details for part in pos[1:]):
-                if morpheme.begin() != previous_end:
-                    flush()
-                compound.append(surface)
-                tokens.append(surface)
-                previous_end = morpheme.end()
-            else:
-                flush()
-                previous_end = -1
-        flush()
-    return list(
-        dict.fromkeys(
-            token for token in tokens if token and token in body and token not in vocabulary.stopwords and token not in vocabulary.deny
-        )
-    )[:max_tokens]
-
-
 def tokenize_text_search_query(
     query: str,
     *,
-    domain_keywords: Sequence[str] | None = None,
+    priority_terms: Sequence[str] | None = None,
     config: TextSearchTokenizerConfig | None = None,
     max_tokens: int = DEFAULT_TEXT_SEARCH_MAX_TOKENS,
 ) -> list[str]:
@@ -329,7 +278,7 @@ def tokenize_text_search_query(
     return list(
         tokenize_text_search_query_with_trace(
             query,
-            domain_keywords=domain_keywords,
+            priority_terms=priority_terms,
             config=config,
             max_tokens=max_tokens,
         ).tokens
@@ -339,7 +288,7 @@ def tokenize_text_search_query(
 def tokenize_text_search_query_with_trace(
     query: str,
     *,
-    domain_keywords: Sequence[str] | None = None,
+    priority_terms: Sequence[str] | None = None,
     config: TextSearchTokenizerConfig | None = None,
     max_tokens: int = DEFAULT_TEXT_SEARCH_MAX_TOKENS,
     max_query_chars: int = DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS,
@@ -349,7 +298,6 @@ def tokenize_text_search_query_with_trace(
     cfg = normalize_text_search_tokenizer_config(config)
     limit = max(1, int(max_tokens or 1))
     candidates: dict[str, _TokenCandidate] = {}
-    normalized_domain_keywords = tuple(domain_keywords or ())
     order = 0
     use_sudachi = not _script_only and _sudachi_available(cfg)
     failures: list[str] = []
@@ -381,11 +329,7 @@ def tokenize_text_search_query_with_trace(
                 weight=max(weight, existing.weight),
             )
 
-    matched_keywords = extract_domain_keywords(
-        query,
-        normalized_domain_keywords,
-        limit=max(1, len(normalized_domain_keywords)),
-    )
+    matched_keywords = extract_priority_terms(query, priority_terms or ())
     for keyword in matched_keywords:
         add(keyword, _TIER_KEYWORD)
         for token, tier in _content_terms(keyword, cfg, use_sudachi, failures):
@@ -398,7 +342,7 @@ def tokenize_text_search_query_with_trace(
         return replace(
             tokenize_text_search_query_with_trace(
                 query,
-                domain_keywords=domain_keywords,
+                priority_terms=priority_terms,
                 config=cfg,
                 max_tokens=max_tokens,
                 max_query_chars=max_query_chars,
@@ -431,9 +375,9 @@ def tokenize_text_search_query_with_trace(
     return TextSearchTokenizationResult(
         tokens=tuple(candidate.term for candidate in selected),
         weights=tuple(candidate.weight for candidate in selected),
-        matched_domain_keywords=tuple(matched_keywords),
-        selected_domain_keywords=tuple(k for k in matched_keywords if _normalize_term(k) in selected_keys),
-        truncated_domain_keywords=tuple(k for k in matched_keywords if _normalize_term(k) not in selected_keys),
+        matched_priority_terms=tuple(matched_keywords),
+        selected_priority_terms=tuple(k for k in matched_keywords if _normalize_term(k) in selected_keys),
+        truncated_priority_terms=tuple(k for k in matched_keywords if _normalize_term(k) not in selected_keys),
         candidate_tokens=tuple(candidate.term for candidate in ranked_candidates[:MAX_TEXT_SEARCH_TOKEN_TRACE]),
         truncated_tokens=truncated_tokens[:MAX_TEXT_SEARCH_TOKEN_TRACE],
         candidate_count=len(ordered_candidates),
@@ -534,7 +478,7 @@ def _is_code_like_token(term: str) -> bool:
 def oracle_text_query_for_question(
     query: str,
     *,
-    domain_keywords: Sequence[str] | None = None,
+    priority_terms: Sequence[str] | None = None,
     config: TextSearchTokenizerConfig | None = None,
     max_tokens: int = DEFAULT_TEXT_SEARCH_MAX_TOKENS,
     max_chars: int = DEFAULT_TEXT_SEARCH_MAX_QUERY_CHARS,
@@ -542,7 +486,7 @@ def oracle_text_query_for_question(
     """質問文から、重み付きの ``ACCUM`` の Oracle Text query を作ります。語が無ければ空文字。"""
     result = tokenize_text_search_query_with_trace(
         query,
-        domain_keywords=domain_keywords,
+        priority_terms=priority_terms,
         config=config,
         max_tokens=max_tokens,
         max_query_chars=max_chars,

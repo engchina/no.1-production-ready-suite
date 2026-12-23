@@ -70,7 +70,7 @@
     },
     {
       "name": "search_answer_profile_knowledge",
-      "sha256": "df04f6833e7a7c2dac0815bad75d1d640328413e4f1080fe75adda30f6d42a45",
+      "sha256": "8ecfaafe765b80b0c419a7baca2fb387fd8b57b05d473b38ac593b69ab28693d",
       "statement_count": 1,
       "table_name": "rag_search_answer_profile_knowledge"
     },
@@ -309,7 +309,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "f1caab3f76b5fe71e95a0ce2ab8d2f06b229254f14eca72a1b713bfac70c0e60",
+  "sha256": "bd705c76a199b59d451bf37bf5268b9895d5ab79fc22b07438e955982b069d10",
   "statement_count": 181,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

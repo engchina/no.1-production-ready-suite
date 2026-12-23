@@ -1,41 +1,23 @@
-import { Save } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import {
-  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-  Skeleton,
   Tabs,
-  TextareaField,
-  toast,
-  TimedLoadingState,
 } from "@production-ready/ui";
 
-import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ErrorState } from "@/components/StateViews";
-import { ApiError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { confirmPendingLeave, useLeaveGuard } from "@/lib/leave-guard";
-import { useValuesChanged } from "@/lib/render-sync";
-import {
-  initialLoadError,
-  useDomainKeywords,
-  useSaveDomainKeywords,
-  useImportDomainKeywords,
-} from "@/lib/queries";
-
-import { DomainKeywordExcelImport } from "./DomainKeywordExcelImport";
+import { confirmPendingLeave } from "@/lib/leave-guard";
 import { ApprovedFaqManager } from "./ApprovedFaqManager";
 import { RuntimeKnowledgeManager, runtimeKindLabel } from "./RuntimeKnowledgeManager";
 import { SupportGuideManager } from "./SupportGuideManager";
 
-type KnowledgeTab = "approvedFaq" | "terms" | "domainKeywords" | "supportGuides";
+type KnowledgeTab = "approvedFaq" | "terms" | "supportGuides";
 
-/** 検索・回答プロファイル単位の知識(ドメインキーワード等)。編集中の検索・回答プロファイルにだけ表示する。 */
+/** 検索・回答プロファイル単位の知識(登録済み Q&A・用語・同義語・業務ガイド)。編集中の検索・回答プロファイルにだけ表示する。 */
 export function SearchAnswerProfileKnowledgePanel({
   searchAnswerProfileId,
 }: {
@@ -66,7 +48,6 @@ export function SearchAnswerProfileKnowledgePanel({
             { id: "approvedFaq", label: t("searchAnswerProfiles.faq.title") },
             { id: "terms", label: runtimeKindLabel() },
             { id: "supportGuides", label: t("supportGuides.title") },
-            { id: "domainKeywords", label: t("searchAnswerProfiles.domainKeywords.title") },
           ]}
         />
         <div
@@ -74,9 +55,7 @@ export function SearchAnswerProfileKnowledgePanel({
           id={`search-answer-profile-knowledge-panel-${tab}`}
           aria-labelledby={`search-answer-profile-knowledge-tab-${tab}`}
         >
-          {tab === "domainKeywords" ? (
-            <DomainKeywordsEditor searchAnswerProfileId={searchAnswerProfileId} />
-          ) : tab === "approvedFaq" ? (
+          {tab === "approvedFaq" ? (
             <ApprovedFaqManager searchAnswerProfileId={searchAnswerProfileId} />
           ) : tab === "supportGuides" ? (
             <SupportGuideManager searchAnswerProfileId={searchAnswerProfileId} />
@@ -86,124 +65,5 @@ export function SearchAnswerProfileKnowledgePanel({
         </div>
       </CardContent>
     </Card>
-  );
-}
-
-function parseKeywords(text: string): string[] {
-  return [
-    ...new Set(
-      text
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
-
-function DomainKeywordsEditor({ searchAnswerProfileId }: { searchAnswerProfileId: string }) {
-  const query = useDomainKeywords(searchAnswerProfileId);
-  const save = useSaveDomainKeywords(searchAnswerProfileId);
-  const importKeywords = useImportDomainKeywords(searchAnswerProfileId);
-  const [text, setText] = useState("");
-  const saved = useMemo(
-    () => query.data?.keywords ?? [],
-    [query.data?.keywords],
-  );
-
-  // 保存済みの語句が変わったレンダーで、編集欄を保存値に戻す。
-  const savedChanged = useValuesChanged([saved]);
-  if (savedChanged) {
-    setText(saved.join("\n"));
-  }
-
-  const current = parseKeywords(text);
-  const dirty = current.join("\n") !== saved.join("\n");
-  useLeaveGuard(dirty);
-
-  if (query.isPending) {
-    return (
-      <TimedLoadingState
-        label={t("searchAnswerProfiles.knowledge.loading")}
-        operationKey="search-answer-profile-knowledge-load"
-        testId="search-answer-profile-knowledge-loading"
-      >
-        <Skeleton className="h-40 w-full" />
-      </TimedLoadingState>
-    );
-  }
-
-  // 初回の読み込みに失敗したら、空の編集欄を出さない（保存は全置換なので、空から保存すると登録済みの語を消す）。
-  const loadError = initialLoadError(query);
-  if (loadError) {
-    return (
-      <ErrorState
-        message={
-          loadError instanceof ApiError
-            ? loadError.message
-            : t("searchAnswerProfiles.domainKeywords.loadError")
-        }
-        onRetry={() => void query.refetch()}
-      />
-    );
-  }
-
-  return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
-      <div className="min-w-0 space-y-2">
-        <TextareaField
-          id="domain-keywords-editor"
-          width="full"
-          label={t("searchAnswerProfiles.domainKeywords.editorLabel")}
-          helper={t("searchAnswerProfiles.domainKeywords.help")}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          rows={12}
-          placeholder={t("searchAnswerProfiles.domainKeywords.placeholder")}
-          disabled={save.isPending || importKeywords.isPending}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            icon={Save}
-            loading={save.isPending}
-            disabled={!dirty || importKeywords.isPending}
-            onClick={() =>
-              save.mutate(current, {
-                onSuccess: (data) =>
-                  toast.success(
-                    t("searchAnswerProfiles.domainKeywords.saved", {
-                      count: data.keywords.length,
-                    }),
-                  ),
-              })
-            }
-          >
-            {t("searchAnswerProfiles.domainKeywords.save")}
-          </Button>
-          <span className="tnum text-xs text-fg-muted">
-            {t("searchAnswerProfiles.domainKeywords.count", { count: current.length })}
-          </span>
-        </div>
-        {/* 保存の失敗は保存のボタンの直下に残す（Toast だけにしない。messaging.md §3.3。#6212）。 */}
-        <OperationErrorBanner
-          error={save.isError ? save.error : null}
-          operation={t("searchAnswerProfiles.domainKeywords.saveError")}
-          testId="domain-keywords-save-error"
-        />
-      </div>
-      <DomainKeywordExcelImport
-        searchAnswerProfileId={searchAnswerProfileId}
-        disabled={dirty || save.isPending}
-        dirty={dirty}
-        pending={importKeywords.isPending}
-        onImport={async (file, mode) => {
-          const data = await importKeywords.mutateAsync({ file, mode });
-          toast.success(t("searchAnswerProfiles.domainKeywords.imported", {
-            count: data.keywords.length,
-            inserted: data.inserted_count,
-          }));
-        }}
-      />
-    </div>
   );
 }

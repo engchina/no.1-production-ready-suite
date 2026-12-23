@@ -265,11 +265,9 @@ class Settings:
     # このモデルが画像を読めるか（`supports_vision`）で決める（#3444）。
     default_answer_llm: str
 
-    # None は保存済み辞書、空 tuple は評価用の辞書無効化を表す。共有ファイルは変更しない。
-    domain_keywords_override: tuple[str, ...] | None = None
     # 検索の比較実験用。重み付けを切ると全検索文が同じ票、original_query_only は原質問だけで検索する。
     retrieval_query_sources: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    # 検索文ごとに、全文検索の語の上限で優先する語（質問に足した用語・同義語）。ドメインキーワードと同じ段で扱う。
+    # 検索文ごとに、全文検索の語の上限で優先する語（質問に足した用語・同義語）。
     retrieval_query_keywords: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # 全文検索（Oracle Text）の 1 つの検索文の語の上限と、式の文字数の上限（RAG_TEXT_SEARCH_MAX_TOKENS /
     # RAG_TEXT_SEARCH_MAX_QUERY_CHARS）。

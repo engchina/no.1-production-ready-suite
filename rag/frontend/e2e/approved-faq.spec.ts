@@ -46,9 +46,6 @@ async function mockFaqApi(page: Page, items: unknown[] = records) {
     if (path.endsWith("/approved-faq") && route.request().method() === "GET") {
       return route.fulfill({ json: envelope(faqList(items)) });
     }
-    if (path.endsWith("/domain-keywords")) {
-      return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", keywords: [] }) });
-    }
     if (path.endsWith("/runtime-knowledge")) {
       return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", terms: [] }) });
     }

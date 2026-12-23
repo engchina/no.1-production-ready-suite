@@ -186,7 +186,6 @@ _FINGERPRINT_EXEMPT_FIELDS = frozenset(
         # 追加の指示（#5848）。値は回答の診断（question_suffix・answer_instruction）にも残る。
         "rag_question_suffix",
         "rag_answer_instruction",
-        "rag_domain_keywords",
         "rag_guide_preview",
         "rag_language_pack_overrides",
         "rag_runtime_knowledge",

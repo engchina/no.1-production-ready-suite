@@ -11,8 +11,8 @@ from app.rag.pipeline import AnswerFlow
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.search import SearchRequest
 from tests import test_search_search_answer_profile as search_tests
+from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.support import AsgiTestClient
-from tests.test_search_answer_profile_domain_keywords import FakeKnowledgeOracle
 
 client = AsgiTestClient(app)
 BASE = "/api/search-answer-profiles/bv-1/runtime-knowledge"
