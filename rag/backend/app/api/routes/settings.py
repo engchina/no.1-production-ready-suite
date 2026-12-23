@@ -1049,7 +1049,6 @@ def _parser_adapter_settings_data(settings: Settings) -> ParserAdapterSettingsDa
                 package_name=adapter.package_name,
                 import_name=adapter.import_name,
                 distribution_name=adapter.distribution_name,
-                install_package=adapter.install_package,
                 enabled=adapter.enabled,
                 selected=adapter.selected,
                 installed=adapter.installed,

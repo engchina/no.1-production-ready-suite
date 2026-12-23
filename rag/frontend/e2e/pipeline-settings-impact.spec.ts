@@ -123,7 +123,6 @@ async function mockParserAdapters(page: Page) {
             package_name: "docling",
             import_name: "docling",
             distribution_name: "docling",
-            install_package: "docling",
             enabled: true,
             selected: true,
             installed: true,

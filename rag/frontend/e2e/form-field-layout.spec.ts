@@ -138,7 +138,6 @@ function parserAdapter(backend: string, selected: boolean) {
     package_name: external ? "external_api" : backend,
     import_name: external ? "external_api" : backend,
     distribution_name: null,
-    install_package: external ? `外部 ${backend} API` : backend,
     enabled: selected,
     selected,
     installed: selected,
