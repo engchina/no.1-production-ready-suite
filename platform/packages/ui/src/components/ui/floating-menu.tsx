@@ -320,6 +320,16 @@ export function contextualMenuLabel(label: string, context?: string) {
   return target ? `${label}（${target}）` : label;
 }
 
+/**
+ * 一覧・メニューを描く先。モーダル（`aria-modal="true"` / `<dialog>`）の中なら、そのモーダルの中に描く。
+ * モーダルの外に出すと、支援技術がモーダルの外として読まない（aria-modal）・top layer の下に隠れる（`<dialog>`）ため。
+ */
+export function selectPortalContainer(trigger: Pick<Element, "closest"> | null): HTMLElement | null {
+  const modal = trigger?.closest<HTMLElement>('[aria-modal="true"], dialog[open]');
+  if (modal) return modal;
+  return typeof document === "undefined" ? null : document.body;
+}
+
 export function FloatingActionMenu({
   align,
   ariaLabel,
@@ -366,6 +376,8 @@ export function FloatingActionMenu({
     >
       {children}
     </div>,
-    document.body
+    // 開くのはトリガーを押した後なので、ここでは必ず描かれている。開いた直後の layout effect で先頭の項目へ
+    // フォーカスする部品があるため、state で後から決めない。
+    selectPortalContainer(triggerRef.current) ?? document.body
   );
 }

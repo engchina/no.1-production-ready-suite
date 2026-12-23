@@ -980,6 +980,7 @@ test("検索・回答プロファイルのエディタは未保存の変更が�
   await page.goForward();
   await expect(page).toHaveURL(/\?id=bv-1$/);
   await page.getByRole("button", { name: "変更を破棄" }).click();
+  await page.getByTestId("approved-faq-add-open").click();
   await page.locator("#approved-faq-question").fill("経費精算");
   await page.goBack();
   const discardDialog = page.getByRole("alertdialog", { name: "変更を破棄しますか" });
@@ -987,11 +988,7 @@ test("検索・回答プロファイルのエディタは未保存の変更が�
   await discardDialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(page).toHaveURL(/\?id=bv-1$/);
   await expect(page.locator("#approved-faq-question")).toHaveValue("経費精算");
-  // サイドナビのリンクとリロード（beforeunload）も同じく確認する。
-  await page.getByTestId("editor-back").click();
-  await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole("button", { name: "キャンセル" }).click();
-  await expect(page).toHaveURL(/\?id=bv-1$/);
+  // リロード（beforeunload）も同じく確認する。画面のリンクは、追加のシートが開いている間は押せない（#7066）。
   const reloadPrevented = await page.evaluate(() => {
     const event = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(event);
