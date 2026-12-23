@@ -329,7 +329,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _permission(
         FEEDBACK_MANAGE_PERMISSION,
         "管理権限",
-        "フィードバック管理",
+        "フィードバックのレビューと学習設定",
         "全利用者のフィードバック一覧、管理者レビュー、学習 index 設定を管理できます。",
         implies=(FEEDBACK_WRITE_PERMISSION, PROFILE_READ_PERMISSION),
     ),
