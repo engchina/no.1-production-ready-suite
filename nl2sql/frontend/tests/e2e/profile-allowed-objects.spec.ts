@@ -485,7 +485,8 @@ async function mockProfileApi(
 }
 
 /**
- * 一覧の高さは手書きの rem ではなく、DataTable の visibleRows（md 未満 5 行・md 以上 8 行）の実測で決まる（#403）。
+ * 一覧の高さは手書きの rem ではなく、DataTable の visibleRows（狭い画面は 5 行）の実測で決まる（#403）。
+ * 広い画面は 8 行を下限に画面の下端まで伸びる（#7055。main-list-height.spec.ts）。
  * 行が表示行数より少なければ、その行数ぶんの高さになる。
  */
 async function expectVisibleRowsMaxHeight(region: Locator, rows: number) {
@@ -626,7 +627,13 @@ test("業務プロファイル一覧検索はAPI totalを件数表示に使い�
     "プロファイル一覧。必要に応じて縦方向にスクロールできます。"
   );
   await expect(profileList).toHaveAttribute("tabindex", "0");
-  await expectVisibleRowsMaxHeight(profileList, (page.viewportSize()?.width ?? 0) >= 768 ? 8 : 5);
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    // 主な一覧の表は画面の下端まで伸びる。行が少ないので中身の高さのまま、中でスクロールしない（#7055）。
+    await expect(profileList).toHaveAttribute("data-table-height", "viewport");
+    expect(await profileList.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+  } else {
+    await expectVisibleRowsMaxHeight(profileList, 5);
+  }
   await expect(page.getByText("2 / 128 件を表示")).toHaveCount(0);
   await expect(
     page.getByTestId("profile-management-load-more").getByRole("button", { name: "さらに読み込む" })

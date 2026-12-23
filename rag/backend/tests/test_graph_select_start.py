@@ -271,7 +271,7 @@ async def test_confirmation_expiring_while_waiting_does_not_reserve(
 ) -> None:
     import time
 
-    from app.clients import graph_plan_quota as quota
+    from app.clients import graph_call_quota as quota
     from app.rag import graph_plan as plan
 
     now = time.time()
@@ -302,10 +302,11 @@ async def test_confirmation_expiring_while_waiting_does_not_reserve(
     monkeypatch.setattr(ai, "_ready", wait if stage == "metadata" else lambda *_: True)
     monkeypatch.setattr(plan, "_ready", wait)
     execute = Mock()
-    insert = Mock(return_value=1)
+    insert, release = Mock(return_value="row"), Mock()
     generate = Mock(return_value=_SQL)
     monkeypatch.setattr(quota, "_execute", execute)
-    monkeypatch.setattr(quota, "_execute_count", insert)
+    monkeypatch.setattr(quota, "_insert", insert)
+    monkeypatch.setattr(quota, "_execute_count", release)
     monkeypatch.setattr(ai, "_generate", generate)
     outcome = await plan.generate(
         AuthorizedGraph(tuple(graph.nodes), tuple(graph.edges), False),
@@ -315,7 +316,8 @@ async def test_confirmation_expiring_while_waiting_does_not_reserve(
     )
     assert outcome and outcome.fallback_reason == "start_invalid" and not outcome.model_calls
     assert execute.called == (stage == "lock")
-    insert.assert_not_called()
+    # 確保した後に失効した要求は枠を返す。
+    assert insert.called == release.called == (stage == "lock")
     generate.assert_not_called()
 
 
