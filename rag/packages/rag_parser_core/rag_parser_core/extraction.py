@@ -522,10 +522,14 @@ def normalize_document_elements(
         element_id = element.element_id or _metadata_text(metadata.get("element_id"))
         content_kind = element.content_kind or _content_kind_for_element_kind(kind)
         derived = is_derived_content(content_kind, metadata)
-        # Word のリストの項目は、番号も見出しとの区別も文書の構造で決まる(#7030)。
-        structural_list = kind == "list" and metadata.get("filetype") == _DOCX_CONTENT_TYPE
+        # Word のリストの「1.」「(1)」は項目の番号。「第 1 章」「1.2」は見出しのこともある(#7030)。
+        word_list_number = (
+            kind == "list"
+            and metadata.get("filetype") == _DOCX_CONTENT_TYPE
+            and re.match(r"[（(]?\d+(?:[）)]|\.(?!\d))", element.text) is not None
+        )
         # 派生の要素（「章節名: 要約」など）は見出しに見えても見出しとして読み直さない(#2590)。
-        if not derived and not structural_list and (heading := _parse_heading(element.text)):
+        if not derived and not word_list_number and (heading := _parse_heading(element.text)):
             level, title = heading
             kind = "title"
             content_kind = "text"

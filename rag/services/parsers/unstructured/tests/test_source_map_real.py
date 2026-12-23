@@ -263,6 +263,15 @@ def test_long_single_column_csv_records_row_units() -> None:
     assert units[-1]["row_end"] == 3000
 
 
+def test_csv_under_a_title_line_becomes_a_table() -> None:
+    data = "合成の一覧\n名,値\n甲,1\n乙,N/A\n".encode()
+    extraction = _parse(data, "text/csv", ".csv")
+    cells = {(cell.row, cell.col): cell.text for cell in extraction.tables[0].cells}
+    assert (cells[0, 0], cells[1, 1], cells[3, 1]) == ("合成の一覧", "値", "N/A")
+    assert len(extraction.elements[0].text.split("\n")) == 4
+    _assert_every_element_recorded(extraction, data, "delimited_row")
+
+
 def test_multi_column_csv_still_uses_unstructured_table() -> None:
     extraction = _parse("列1,列2\na,b\nc,d\n".encode(), "text/csv", ".csv")
     assert {cell.col for cell in extraction.tables[0].cells} == {0, 1}
@@ -296,6 +305,22 @@ def test_xml_with_text_around_tags_records_the_element() -> None:
         span = source_map["elements"][element.element_id][0]
         assert source[span["source_start"] :].startswith('<item id="7">')
         assert span["locator"].startswith("line=")
+
+
+def test_xml_records_values_that_are_only_marks() -> None:
+    """記号だけの値は本文が空になる。ほかの要素の位置まで失わない。"""
+    source = (
+        "<root>"
+        + "".join(f"<rec><a>-</a><name>名前 {i}</name><b>○</b><c>●</c></rec>" for i in range(300))
+        + "</root>"
+    )
+    data = source.encode()
+    extraction = _parse(data, "application/xml", ".xml")
+    elements = _source_map(extraction)["elements"]
+    for element in extraction.elements:
+        if element.text.startswith("名前"):
+            span = elements[element.element_id][0]
+            assert source[span["source_start"] :].startswith(f"<name>{element.text}</name>")
 
 
 def test_xml_records_fields_and_inline_tags() -> None:

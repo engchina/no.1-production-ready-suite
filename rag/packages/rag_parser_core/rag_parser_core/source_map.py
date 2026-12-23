@@ -626,13 +626,28 @@ def xml_element_ranges(
     cursor = 0
     for output in outputs:
         body = output.strip()
-        found = source.find(body, cursor) if body else -1
-        if found < 0:
-            return None
+        if body:
+            found = source.find(body, cursor)
+            if found < 0:
+                return None
+            end_at = found + len(body)
+        else:
+            # 記号だけの値（「-」など）は、解析器が記号を落として空の本文にする。次の値に当てる。
+            found = end_at = cursor
+            while found < length and source[found].isspace():
+                found += 1
+            if found == length:
+                return None
+            index = bisect.bisect_right(starts, found) - 1
+            owner = owners[index]
+            while index < len(owners) and owners[index] is owner:
+                end_at = starts[index] + len(parts[index])
+                index += 1
+            end_at = found + len(source[found:end_at].rstrip())
         # 前の出力との間に残ってよいのは、空白と、解析器が落とした先頭の記号だけ。
-        if source[cursor:found].strip() and clean(source[cursor : found + len(body)]) != body:
+        if (not body or source[cursor:found].strip()) and clean(source[cursor:end_at]) != body:
             return None
-        cursor = found + len(body)
+        cursor = end_at
         first = owners[bisect.bisect_right(starts, found) - 1]
         last = owners[bisect.bisect_right(starts, cursor - 1) - 1]
         source_range = _common_xml_node(first, last).source_range

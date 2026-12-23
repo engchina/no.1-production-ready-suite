@@ -20,7 +20,7 @@ EXTRAS = {
     ENGINE: ("anthropic==2.18.0",),
     Path("rag/packages/rag_parser_core"): (
         "anthropic==2.18.0",
-        "unstructured==0.27.8",
+        "unstructured==0.27.40",
         "markdown-it-py==4.2.0",
     ),
 }

@@ -105,7 +105,6 @@ TABLE_PRESERVE_ROWS_TEMPLATE = "table_preserve_rows"
 # 見出しをタグで書く形式(Unstructured の metadata.filetype)。
 _UNSTRUCTURED_MARKUP_FILETYPES = frozenset({"text/html", "application/xhtml+xml", "text/markdown"})
 # Unstructured の partition_csv が判定する区切り（,;|）と、pandas が推定する区切りのタブ。
-_CSV_DELIMITER_CANDIDATES = (",", ";", "|", "\t")
 
 logger = logging.getLogger(__name__)
 
@@ -1320,22 +1319,18 @@ def _unstructured_adapter_result(
     if utf8_text is not None:
         partition_bytes = utf8_text
         partition_kwargs["encoding"] = "utf-8"
-    single_column = _single_column_csv_table(source_bytes, source_profile, content_type)
-    if single_column is not None:
-        # 1 列の表は adapter がセルにしないので、行ごとの本文をここで作る（#4102・#7030）。
-        partitioned: object = [single_column]
-    else:
-        with _temporary_source_file(
-            partition_bytes, source_profile, content_type, suffix=suffix
-        ) as path:
-            partitioned = _call_with_supported_kwargs(
-                partition,
-                {
-                    "filename": str(path),
-                    "content_type": _partition_content_type(content_type, source_profile),
-                    **partition_kwargs,
-                },
-            )
+    with _temporary_source_file(
+        partition_bytes, source_profile, content_type, suffix=suffix
+    ) as path:
+        partitioned = _call_with_supported_kwargs(
+            partition,
+            {
+                "filename": str(path),
+                "content_type": _partition_content_type(content_type, source_profile),
+                **partition_kwargs,
+            },
+        )
+    partitioned = _with_unsplit_csv_rows(partitioned, source_bytes, source_profile, content_type)
     elements = _with_source_json_text(
         _adapter_sequence_items(partitioned), source_bytes, source_profile, content_type
     )
@@ -1528,30 +1523,49 @@ def _with_source_json_text(
     return elements
 
 
-def _single_column_csv_table(
+def _with_unsplit_csv_rows(
+    partitioned: object,
     source_bytes: bytes,
     source_profile: SourceProfile | None,
     content_type: str,
-) -> types.SimpleNamespace | None:
-    """区切りの候補の文字が 1 つも無い CSV を、1 行 = 1 記録の表の要素にする（#4102）。
+) -> object:
+    """上流が区切りを決められず 1 列で読んだ CSV を、原本の行から作り直す（#4102・#7030）。
 
-    1 列の表は adapter の方針どおり ``tables`` のセルにしない（本文の行だけで読む）。
+    上流は 1 列の表の行を 1 行の本文につなぐ。表題の行が先頭にある CSV も 1 列になるので、
+    CSV の既定のカンマで読み直す。それでも 1 列なら、1 行 = 1 記録の本文にする
+    （1 列の表は ``tables`` のセルにしない）。
     """
     kind = source_format(
         _source_extension(source_profile),
         content_type or (source_profile.content_type if source_profile else ""),
     )
-    if kind != "csv":
-        return None
-    text = decode_source_text(source_bytes)
-    if any(delimiter in text for delimiter in _CSV_DELIMITER_CANDIDATES):
-        return None
-    rows = [row[:1] for row in csv.reader(StringIO(text)) if row and row[0].strip()]
+    items = _adapter_sequence_items(partitioned)
+    if kind != "csv" or len(items) != 1:
+        return partitioned
+    html_table = _metadata_get(_object_member(items[0], "metadata"), "text_as_html")
+    if not isinstance(html_table, str) or re.search(r"</td>\s*<td", html_table):
+        return partitioned
+    records = csv.reader(StringIO(decode_source_text(source_bytes)))
+    rows = [row for row in records if any(cell.strip() for cell in row)]
     if not rows:
-        return None
-    return types.SimpleNamespace(
-        category="Table", text="\n".join(_clean_table_cell(row[0]) for row in rows), metadata=None
+        return partitioned
+    width = max(map(len, rows))
+    if width == 1:
+        text = "\n".join(_clean_table_cell(row[0]) for row in rows)
+        return [types.SimpleNamespace(category="Table", text=text, metadata=None)]
+    body = "".join(
+        "<tr>"
+        + "".join(f"<td>{html.escape(cell)}</td>" for cell in row + [""] * (width - len(row)))
+        + "</tr>"
+        for row in rows
     )
+    return [
+        types.SimpleNamespace(
+            category="Table",
+            text="\n".join(" ".join(row) for row in rows),
+            metadata={"text_as_html": f"<table>{body}</table>"},
+        )
+    ]
 
 
 def _with_unstructured_source_map(

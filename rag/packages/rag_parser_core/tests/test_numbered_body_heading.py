@@ -106,17 +106,19 @@ def test_parser_classification_and_section_path_are_kept() -> None:
 
 
 def test_word_numbered_list_item_stays_list() -> None:
-    """Word のリストの番号は文書の構造なので、見出しに読み直さず、後ろの章節も変えない（#7030）。"""
+    """Word のリストの「1.」は項目の番号で、章節の形の番号だけを見出しにする（#7030）。"""
     docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    word, following, guessed = _normalized(
+    word, following, guessed, chapter, section = _normalized(
         DocumentElement(kind="list", text="1. 合成の申請", metadata={"filetype": docx}),
         DocumentElement(kind="text", text="続く本文。"),
         DocumentElement(kind="list", text="2. 合成の概要", metadata={"filetype": "text/plain"}),
+        DocumentElement(kind="list", text="第1章 合成の総則", metadata={"filetype": docx}),
+        DocumentElement(kind="list", text="1.2 合成の範囲", metadata={"filetype": docx}),
     )
 
     assert (word.kind, word.section_path) == ("list", [])
     assert following.section_path == []
-    assert guessed.kind == "title"
+    assert (guessed.kind, chapter.kind, section.kind) == ("title", "title", "title")
 
 
 def test_inferred_elements_from_plain_text_follow_the_same_rule() -> None:

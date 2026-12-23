@@ -5,7 +5,6 @@ import io
 from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
-from docx.text.paragraph import Paragraph
 from rag_parser_core.extraction import DocumentElement
 from rag_parser_core.registry import _unstructured_adapter_result
 from rag_parser_core.source import SourceModality, SourceProfile
@@ -114,12 +113,10 @@ def test_word_auto_numbers_make_headings_and_keep_list_items() -> None:
     )
 
     def heading(text: str, level: int) -> None:
-        paragraph: Paragraph = document.add_heading(text, level + 1)
-        paragraph._p.get_or_add_pPr().append(
-            parse_xml(
-                f'<w:numPr {nsdecls("w")}><w:ilvl w:val="{level}"/><w:numId w:val="77"/></w:numPr>'
-            )
-        )
+        paragraph = document.add_heading(text, level + 1)
+        number = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        number.get_or_add_ilvl().val = level
+        number.get_or_add_numId().val = 77
 
     heading("合成の総則", 0)
     heading("合成の範囲", 1)

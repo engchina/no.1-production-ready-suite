@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from xml.parsers import expat
 
 import pytest
@@ -219,6 +220,22 @@ def test_xml_ranges_allow_only_marks_that_the_parser_cleans() -> None:
     assert cleaned is not None and len(cleaned) == 2
 
 
+def test_xml_ranges_record_values_that_the_parser_cleans_to_empty() -> None:
+    text = "<r><a>-</a><a>本文</a><b>○</b><b> - </b><a>末尾</a><c>-</c></r>"
+    outputs = ["", "本文", "", "", "末尾", ""]
+    ranges = xml_element_ranges(text, outputs, clean=lambda value: value.strip().strip("-○"))
+    assert ranges is not None
+    assert [text[item.source_start : item.source_start + 5] for item in ranges] == [
+        "<a>-<",
+        "<a>本文",
+        "<b>○<",
+        "<b> -",
+        "<a>末尾",
+        "<c>-<",
+    ]
+    assert xml_element_ranges(text, outputs) is None
+
+
 def test_xml_rejects_broken_source() -> None:
     with pytest.raises(expat.ExpatError):
         xml_element_ranges("<a><b></a>", [])
@@ -386,27 +403,52 @@ def test_adapter_rewrites_json_text_only_for_the_same_value() -> None:
     assert other.text == "要素の形から戻した本文"
 
 
+def _upstream_table(html: str) -> list[object]:
+    return [SimpleNamespace(text="つながった本文", metadata={"text_as_html": html})]
+
+
+ONE_COLUMN = "<table><tr><td>値</td></tr><tr><td>値</td></tr></table>"
+
+
 @pytest.mark.parametrize(
     ("data", "expected"),
     [
         ("値0\n値1\n\n値2\n".encode(), "値0\n値1\n値2"),
         ('"値\n続き"\n値1\n'.encode(), "値 続き\n値1"),
         ("値 0\n値 1 a\n".encode(), "値 0\n値 1 a"),
+        ('項目\n"甲,乙"\n'.encode(), "項目\n甲,乙"),
+        ("題\n名;値\n甲;1\n".encode(), "題\n名;値\n甲;1"),
     ],
 )
 def test_single_column_csv_has_one_line_per_record(data: bytes, expected: str) -> None:
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
-    table = registry._single_column_csv_table(data, profile, "text/csv")
-    assert table is not None
+    rebuilt: Any = registry._with_unsplit_csv_rows(
+        _upstream_table(ONE_COLUMN), data, profile, "text/csv"
+    )
+    (table,) = rebuilt
     assert table.text == expected
+    assert table.metadata is None
 
 
-@pytest.mark.parametrize("data", [b"a,b\nc,d\n", b"a;b\n", b"a|b\n", b"a\tb\n", b"", b"\n"])
-def test_csv_with_delimiter_candidates_stays_with_unstructured(data: bytes) -> None:
+def test_csv_under_a_title_line_is_split_by_comma() -> None:
+    """表題の行から区切りを決められず 1 列になった CSV も、表の行と列を失わない（#7030）。"""
     profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
-    assert registry._single_column_csv_table(data, profile, "text/csv") is None
+    data = '題\n\n名,値\n甲,"1,<0>"\n'.encode()
+    rebuilt: Any = registry._with_unsplit_csv_rows(
+        _upstream_table(ONE_COLUMN), data, profile, "text/csv"
+    )
+    (table,) = rebuilt
+    assert table.metadata["text_as_html"] == (
+        "<table><tr><td>題</td><td></td></tr><tr><td>名</td><td>値</td></tr>"
+        "<tr><td>甲</td><td>1,&lt;0&gt;</td></tr></table>"
+    )
 
 
-def test_only_csv_is_handled_as_single_column() -> None:
-    profile = SourceProfile.model_construct(extension=".tsv", content_type="text/tsv")
-    assert registry._single_column_csv_table(b"a\nb\n", profile, "text/tsv") is None
+def test_other_tables_stay_as_unstructured_made_them() -> None:
+    csv_profile = SourceProfile.model_construct(extension=".csv", content_type="text/csv")
+    tsv_profile = SourceProfile.model_construct(extension=".tsv", content_type="text/tsv")
+    split = _upstream_table("<table><tr><td>a</td><td>b</td></tr></table>")
+    single = _upstream_table(ONE_COLUMN)
+    assert registry._with_unsplit_csv_rows(split, b"a,b\n", csv_profile, "text/csv") is split
+    assert registry._with_unsplit_csv_rows(single, b"\n", csv_profile, "text/csv") is single
+    assert registry._with_unsplit_csv_rows(single, b"a\nb\n", tsv_profile, "text/tsv") is single
