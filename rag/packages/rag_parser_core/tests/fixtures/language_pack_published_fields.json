@@ -108,6 +108,7 @@
   "entity_cues.name_column_words",
   "entity_cues.nickname_words",
   "entity_cues.numeric_value_chars",
+  "entity_cues.organization_suffix_min_chars",
   "entity_cues.organization_suffixes",
   "entity_cues.paren_alias_words",
   "entity_cues.sentence_marks",

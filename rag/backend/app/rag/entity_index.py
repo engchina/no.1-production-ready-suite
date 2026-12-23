@@ -135,6 +135,24 @@ def _body(items: tuple[str, ...]) -> str:
     return "".join(parts)
 
 
+def _organization_name(pack: LanguagePack, chars: str, max_chars: int) -> str:
+    """「前に付く文字 + 組織の語尾」の型。
+
+    語尾の前に要る文字数は言語資源（``organization_suffix_min_chars``。書いていない語尾は 1）で決め
+    る。名前の長さの上限を超える文字数を書いた語尾は、当たる名前が無いので使わない。
+    """
+    min_chars = pack.mapping("entity_cues", "organization_suffix_min_chars")
+    suffixes: dict[int, list[str]] = {}
+    for suffix in pack.words("entity_cues", "organization_suffixes"):
+        suffixes.setdefault(int(min_chars.get(suffix, 1)), []).append(suffix)
+    names = [
+        f"[{chars}]{{{required},{max_chars}}}?{alternation(tuple(group))}"
+        for required, group in sorted(suffixes.items())
+        if required <= max_chars
+    ]
+    return f"(?:{'|'.join(names)})" if names else alternation(())
+
+
 def _build_entity_cues(pack: LanguagePack) -> _EntityCues:
     def words(key: str) -> tuple[str, ...]:
         return pack.words("entity_cues", key)
@@ -153,7 +171,6 @@ def _build_entity_cues(pack: LanguagePack) -> _EntityCues:
     closes = re.escape("".join(pair[1] for pair in quotes))
     first = quotes[0] if quotes else "「」"
     marks = chars("sentence_marks") + chars("clause_marks")
-    organizations = alt("organization_suffixes")
     scope_chars = f"{kana_kanji}A-Za-z0-9"
     return _EntityCues(
         # 名前の列: ID・番号・コード（実体の ID）、名前（正式名・名称・〜名）、
@@ -203,14 +220,14 @@ def _build_entity_cues(pack: LanguagePack) -> _EntityCues:
         ),
         # 日本語の字（英字の名前が日本語の本文に混じるかを、前後の字で決める）。
         script_char=re.compile(rf"[{cjk}]"),
-        suffix_term=re.compile(rf"[{kana_kanji}]{{1,14}}?{organizations}(?![{kana_kanji}])"),
+        suffix_term=re.compile(rf"{_organization_name(pack, kana_kanji, 14)}(?![{kana_kanji}])"),
         quoted_term=re.compile(rf"[{opens}](?P<term>[^{closes}\s]{{2,24}})[{closes}]"),
         # 実体として認める見出し・主語の形（定義の形の主語）。
         entity_shaped=(
             re.compile(r"^[A-Za-z]{2,6}-\d{2,6}$"),
             re.compile(r"^[A-Za-z][A-Za-z0-9&.\-]*(?: [A-Za-z][A-Za-z0-9&.\-]*){0,3}$"),
             re.compile(rf"^[{cjk}]{{1,12}} ?[A-Za-z0-9][A-Za-z0-9 ]{{0,15}}$"),
-            re.compile(rf"^[{cjk}]{{1,16}}{organizations}$"),
+            re.compile(rf"^{_organization_name(pack, cjk, 16)}$"),
         ),
         # 見出し・列挙のラベルの形（「原因 A」「手順 1」「案 B」「Step 2」。#1393）。
         label_shaped=re.compile(

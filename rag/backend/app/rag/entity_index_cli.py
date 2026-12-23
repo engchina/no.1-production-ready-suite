@@ -7,6 +7,7 @@
 - 対象は検索に出している chunk_set（有効な ``INDEXED`` の版と、レシピの無い旧データの配信中の版）。
 - chunk_set ごとに保存済みの chunk を読み、取込と同じ ``build_entity_index`` で作り直して、その
   chunk_set の実体の行を置き換える。分割・embedding・全文検索の索引は変えない（LLM も使わない）。
+- 言語資源は、取込と同じく公開中の版を使う（公開版の無い環境は組み込みの値。#7094）。
 - 文書レシピの有効な設定（全体の既定 → 形式別の既定 → レシピの上書き）に従う。実体・別名索引を
   使わない chunk_set は、実体の行を消す（取込し直したときと同じ状態にする。残すと、レシピで使わ
   ないと決めた文書の古い行が検索の拡張に使われ続ける）。
@@ -25,6 +26,7 @@ import json
 import logging
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from typing import Literal, Protocol
 
@@ -246,15 +248,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def _run(args: argparse.Namespace) -> RebuildSummary:
     from app.clients.entity_store import EntityStore
+    from app.clients.language_pack_release_store import LanguagePackReleaseStore
     from app.clients.oracle import OracleClient
+    from app.rag.language_pack_contract import LanguagePackNotInitializedError
+    from app.rag.language_pack_releases import bind_release
 
-    return await rebuild_entity_indexes(
-        EntityStore(OracleClient()),
-        recipe_settings,
-        dry_run=args.dry_run,
-        document_ids=args.document_id,
-        knowledge_base_ids=args.knowledge_base_id,
-    )
+    oracle = OracleClient()
+    language: AbstractContextManager[object]
+    try:
+        language = bind_release(await LanguagePackReleaseStore(oracle).current())
+    except LanguagePackNotInitializedError:
+        # 公開版の無い環境は組み込みの値を使う（``--dry-run`` で書き込まないよう版は作らない）。
+        language = nullcontext()
+    with language:
+        return await rebuild_entity_indexes(
+            EntityStore(oracle),
+            recipe_settings,
+            dry_run=args.dry_run,
+            document_ids=args.document_id,
+            knowledge_base_ids=args.knowledge_base_id,
+        )
 
 
 @with_system_access

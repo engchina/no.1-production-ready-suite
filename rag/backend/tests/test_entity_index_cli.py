@@ -7,16 +7,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import pytest
+from rag_parser_core.language import builtin_pack, resolve
 
+from app.clients import entity_store, language_pack_release_store
 from app.clients.entity_store import EntityRebuildTarget
 from app.config import Settings
 from app.rag import entity_index_cli
 from app.rag.chunking import Chunk
 from app.rag.entity_index import EntityIndex, build_entity_index
 from app.rag.entity_index_cli import rebuild_entity_indexes, recipe_settings
+from app.rag.language_pack_contract import LanguagePackNotInitializedError
 from app.rag.request_context import current_audit_request_context
+from app.schemas.language_pack_release import LanguagePackRelease
 
 _TEXT = (
     "本書は、データ変換ユーティリティ Kawa Convert（以下、本ツール）の説明です。\n"
@@ -215,6 +220,44 @@ def test_main_prints_the_summary_and_fails_on_errors(
     output = capsys.readouterr().out
     assert '"rebuilt": 1' in output
     assert '"chunk_set_id": "cs-1"' in output
+
+
+@pytest.mark.parametrize("published", [True, False], ids=["published", "not-initialized"])
+async def test_run_uses_the_published_language_pack(
+    monkeypatch: pytest.MonkeyPatch, published: bool
+) -> None:
+    """公開中の言語資源で作り直す。公開版の無い環境は、版を作らず組み込みの値を使う（#7094）。"""
+    pack = resolve(builtin_pack(), {"entity_cues": {"organization_suffixes": ["窓口"]}})
+    release = LanguagePackRelease(
+        id="release-1",
+        version=1,
+        effective=pack.to_dict(),
+        hash=pack.hash,
+        ingest_hash=pack.ingest_hash,
+        published_at=datetime.now(UTC),
+    )
+
+    class _Releases:
+        """読み取りだけを持つ（初期化の書き込みを呼べば AttributeError で失敗する）。"""
+
+        def __init__(self, _oracle: object) -> None: ...
+
+        async def current(self) -> LanguagePackRelease:
+            if not published:
+                raise LanguagePackNotInitializedError
+            return release
+
+    store = _store(_target("doc-1", "cs-1"))
+    store.chunks["cs-1"] = [_chunk("申請は受付窓口か経理部に出します。", 0, content_kind="text")]
+    monkeypatch.setattr(language_pack_release_store, "LanguagePackReleaseStore", _Releases)
+    monkeypatch.setattr(entity_store, "EntityStore", lambda _oracle: store)
+
+    args = entity_index_cli.build_parser().parse_args(["rebuild", "--all"])
+    summary = await entity_index_cli._run(args)
+
+    assert not summary.failed
+    names = {entity.display_name for entity in store.saved["cs-1"].entities}
+    assert names == ({"受付窓口"} if published else {"経理部"})
 
 
 def test_recipe_settings_follow_the_document_recipe() -> None:

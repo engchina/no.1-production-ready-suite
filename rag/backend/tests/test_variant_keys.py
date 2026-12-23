@@ -287,6 +287,7 @@ def test_chunk_set_id_uses_legacy_chunking_names_with_current_docling_text_contr
     画像の説明の見出しに原ファイルの図形のグループと項目を足した（#5359）。
     文書構造索引の削除で読まれなくなった取込の項目を消した（#5515）。
     附表を別表として取り込むようにしたため、言語資源の取込の hash が変わった（#5801）。
+    組織の語尾の前に必要な文字数を足した（#7091。保存済みの公開版を使う環境の ID は変わらない）。
     """
     # 改名時の明示設定で比較し、その後の既定値変更から独立させる。
     base = Settings(
@@ -298,9 +299,9 @@ def test_chunk_set_id_uses_legacy_chunking_names_with_current_docling_text_contr
     )
     structure = base.model_copy(update={"rag_chunking_strategy": "structure_aware"})
 
-    assert compute_chunk_set_id(SRC, small_to_big) == "cs_75f1edaaa3957d41"
-    assert compute_chunk_set_id(SRC, tuned) == "cs_387324f1f2315513"
-    assert compute_chunk_set_id(SRC, structure) == "cs_f271c1e2edf1a9fd"
+    assert compute_chunk_set_id(SRC, small_to_big) == "cs_25e3d3237c64a5d9"
+    assert compute_chunk_set_id(SRC, tuned) == "cs_37cc66b9a85ce296"
+    assert compute_chunk_set_id(SRC, structure) == "cs_27dd8ca59d15b1f5"
 
 
 def test_chunk_set_id_uses_small_to_big_params_only_for_small_to_big() -> None:
