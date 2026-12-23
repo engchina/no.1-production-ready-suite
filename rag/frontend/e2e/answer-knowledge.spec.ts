@@ -429,6 +429,8 @@ test("用語の名前の変更・削除に成功すると、シートを閉じ�
 
   await page.getByRole("button", { name: "発注 を編集" }).press("Enter");
   await sheet.getByRole("button", { name: "その他の操作" }).click();
+  // メニューはシート（aria-modal）の中に描く。外に描くと支援技術から届かない。
+  await expect(sheet.getByRole("menuitem", { name: "削除" })).toBeVisible();
   await page.getByRole("menuitem", { name: "削除" }).click();
   hold();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
