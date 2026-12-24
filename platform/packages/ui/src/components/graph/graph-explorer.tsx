@@ -701,13 +701,19 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       });
     };
     cy.on("select unselect", emitSelection);
+    // 選んであるノードをもう一度押したときも知らせる（閉じた詳細を開き直せる。#7143）。onetap はダブルクリックで
+    // ないと決まってから届くので、狭い幅で 1 回目に開いたシートが 2 回目を受けて、展開できなくなることがない。
+    let reselected = "";
+    cy.on("onetap", "node", (event) => {
+      const node = event.target as NodeSingular;
+      if (node.id() === reselected && node.selected()) emitSelection();
+    });
     cy.on("tap", "node", (event) => {
       const node = event.target as NodeSingular;
       const id = node.id();
       setActive(id);
       setMenu(null);
-      // 選んであるノードをもう一度押したときも知らせる（閉じた詳細を開き直せる。#7143）。
-      if (node.selected()) emitSelection();
+      reselected = node.selected() ? id : "";
       // 選択は tap の後に変わる（複数選択のモードでは外すこともある）ので、変わった後の状態で読み上げる。
       queueMicrotask(() => {
         if (!alive) return;
@@ -767,21 +773,25 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       return { width: outer.width, left: inner.left - outer.left + workspace.scrollLeft, top: inner.top - outer.top + workspace.scrollTop };
     };
     let previousPlace = placeInWorkspace();
+    let wasHidden = !previousSize.width;
     cy.on("resize", () => {
       // 非表示のタブでは最後に見えていた寸法を保ち、戻ったときに中心を補正する。
-      if (!container.clientWidth || !container.clientHeight) return;
+      if (!container.clientWidth || !container.clientHeight) { wasHidden = true; return; }
+      const revealed = wasHidden;
+      wasHidden = false;
       const before = previousSize;
       previousSize = { width: container.clientWidth, height: container.clientHeight };
       const place = placeInWorkspace();
       const from = previousPlace;
       previousPlace = place;
       // 画布の位置だけが動いた通知（下の syncPlacement）では、図を動かさない。
-      if (before.width === previousSize.width && before.height === previousSize.height) return;
+      // 隠れていた画布が見えたときは、隠れている間に足したノードも収め直す。
+      if (!revealed && before.width === previousSize.width && before.height === previousSize.height) return;
       const target = edgeFit.current;
       if (target && target.view.zoom === cy.zoom() && target.view.x === cy.pan().x && target.view.y === cy.pan().y) {
         fitTo(target.ids, 1, GRAPH_OVERVIEW_MIN_ZOOM, true);
         target.view = { ...cy.pan(), zoom: cy.zoom() };
-      } else if (place && from?.width === place.width && before.width && before.width !== previousSize.width) {
+      } else if (!revealed && place && from?.width === place.width && before.width && before.width !== previousSize.width) {
         // 詳細の開閉では、ノードを画面の上で動かさない。動かすと、選んだ直後のダブルクリックの 2 回目が外れる
         // （#7142）。ツールバーの折り返しで画布の上端が動いた分も戻す。
         const fitted = stillFitted();

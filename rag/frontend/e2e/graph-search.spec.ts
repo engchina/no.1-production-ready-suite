@@ -1124,6 +1124,37 @@ test("詳細を閉じたままノードをダブルクリックすると、図�
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/neighbors")).map((call) => call.body.node_id)).toEqual(["n1"]);
 });
 
+test("狭い幅でシートを閉じた後も、選んだままのノードをダブルクリックで展開する（#7142）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "狭い幅だけの動き");
+  const { calls, canvas } = await searchedGraph(page);
+  const at = await nodeOnScreen(canvas, "n1");
+  await page.mouse.click(at.x, at.y);
+  const sheet = page.getByRole("dialog", { name: "詳細" });
+  await sheet.getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(sheet).toHaveCount(0);
+  // 1 回だけ押すと、詳細を開き直す。
+  const again = await settledNode(canvas, "n1");
+  await page.mouse.click(again.x, again.y);
+  await sheet.getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(sheet).toHaveCount(0);
+  const last = await settledNode(canvas, "n1");
+  await page.mouse.dblclick(last.x, last.y, { delay: 40 });
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/neighbors")).map((call) => call.body.node_id)).toEqual(["n1"]);
+});
+
+test("一覧で隣接を展開してから関係図に戻ると、足したノードも収め直す（#7142）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅は読める縮尺を優先し、全体が収まらない");
+  const { canvas } = await searchedGraph(page);
+  await expect(canvas).toHaveAttribute("data-graph-contained", "true");
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("complementary", { name: "詳細" }).getByRole("button", { name: "隣接を展開" }).click();
+  await expect(page.getByRole("button", { name: /日程.*開催予定/ })).toBeVisible();
+  await page.getByRole("tab", { name: "関係図", exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "9");
+  await expect(canvas).toHaveAttribute("data-graph-contained", "true");
+});
+
 test("詳細を閉じたままノードを右クリックしても、開いたメニューを閉じない（#7142）", async ({ page, isMobile }) => {
   test.skip(isMobile, "狭い幅の詳細は図に重なるシートで、画布の幅を変えない");
   const { canvas } = await searchedGraph(page);
