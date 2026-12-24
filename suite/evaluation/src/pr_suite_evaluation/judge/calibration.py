@@ -1,8 +1,7 @@
 """判定の校正: LLM による判定を人手の判定（正解のラベル）と照らす（#3418・#2577）。
 
 ここは回答の品質の観点（rubric の観点）ごとのラベルを使い、
-一致の集計と校正の合否の閾値は platform の `pr_evaluation_scoring.agreement` を共有する（RAG の回答
-の評価器の校正も同じ形・同じ閾値を使う）。
+一致の集計と校正の合否の閾値は platform の `pr_evaluation_scoring.agreement` を使う。
 
 人手の判定の形（`LabelSet`。JSON。`suite-evaluation label-import` が記入用のブックから書く）:
 
