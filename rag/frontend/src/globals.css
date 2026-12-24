@@ -48,6 +48,34 @@
 .wiki-source-prose {
   max-width: 65ch;
 }
+/*
+ * 選んだ原文の欄は、選んでいる間いつも次の操作（チャットで質問）が見えるように、Wiki 検索だけ画面の下端に固定する
+ * （#7144。フォームの確定の行を貼り付けない #2715 の例外）。低い画面（拡大表示を含む）では内容を覆うので固定しない。
+ */
+@media (min-height: 30rem) {
+  .wiki-explorer-shell[data-mode="standalone"] .wiki-selected-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky);
+  }
+  .wiki-explorer-shell[data-mode="standalone"] .pr-graph-inspector-foot {
+    bottom: var(--wiki-selected-height, 0px);
+  }
+  /* 固定した欄の下にフォーカスを隠さない（WCAG 2.2 の 2.4.11）。 */
+  .wiki-explorer-shell[data-mode="standalone"] .wiki-explorer-split :focus-visible {
+    scroll-margin-bottom: calc(var(--wiki-selected-height, 0px) + var(--space-2));
+  }
+}
+@media (width < 48rem) {
+  .wiki-explorer-shell[data-mode="standalone"] .wiki-selected-footer ul {
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    overflow: auto hidden;
+  }
+  .wiki-explorer-shell[data-mode="standalone"] .wiki-selected-footer li {
+    flex: none;
+  }
+}
 /* 1 列のときは下に並ぶ詳細自身の高さを確保する。 */
 @container (width < 54rem) {
   .wiki-explorer-split[data-view="graph"] > .wiki-explorer-detail.pr-graph-inspector {
@@ -57,7 +85,7 @@
 @container (min-width: 54rem) {
   .wiki-explorer-split[data-inspector="open"][data-view="results"] {
     grid-template-columns: minmax(20rem, 27rem) minmax(0, 1fr);
-    height: max(28rem, calc(100dvh - 19rem));
+    height: max(28rem, calc(100dvh - 28rem - var(--wiki-selected-height, 0px)));
   }
   .wiki-explorer-split[data-inspector="open"][data-view="results"][data-full="true"] {
     height: auto;

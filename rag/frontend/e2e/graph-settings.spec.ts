@@ -369,7 +369,7 @@ async function openPublishedGraph(page: Page) {
   });
   await graph.locator("summary").click();
   await graph.getByRole("button", { name: "全体を表示" }).click();
-  await graph.getByRole("tab", { name: "一覧", exact: true }).click();
+  await graph.getByRole("tab", { name: "図の一覧", exact: true }).click();
   const old = graph.getByText("旧版の項目");
   await expect(old).toBeVisible();
   return { old, reads: () => reads };
