@@ -59,11 +59,12 @@ const EXPECTED_ICON_NAMES_BY_LABEL_KEY = new Map<string, string>([
   ["nav.glossaryRules", "BookA"],
   ["nav.globalRules", "ScrollText"],
   ["nav.sampleData", "Boxes"],
+  // 改善・運用（3 製品で共通の項目が上、NL2SQL だけの項目が下。#7134）
+  ["nav.evaluation", "FlaskConical"],
+  ["nav.feedbackManagement", "ThumbsUp"],
   ["nav.profiles", "BriefcaseBusiness"],
   ["nav.ontologyBuild", "Network"],
-  ["nav.feedbackManagement", "ThumbsUp"],
   ["nav.questionClassifierModels", "BrainCircuit"],
-  ["nav.evaluation", "FlaskConical"],
   // セキュリティ設定（固有。#206。セクション名は 3 製品で同じ。#658）
   ["nav.securityPermissions", "LockKeyhole"],
   // 安全チェック（3製品で共通の設定。権限管理の下。#5063）
