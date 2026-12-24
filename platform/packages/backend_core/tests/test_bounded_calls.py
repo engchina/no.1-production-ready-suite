@@ -303,6 +303,13 @@ def _nested(inner: dict[str, object]) -> OpenAiStreamError:
             OpenAiStreamError("x", body={"type": "invalid_request_error", "code": None}),
             ErrorKind.BAD_REQUEST,
         ),
+        # Responses API の失敗の応答の code（入力の誤り。#4855）。
+        (OpenAiStreamError("x", body={"code": "invalid_prompt"}), ErrorKind.BAD_REQUEST),
+        (OpenAiStreamError("x", body={"code": "image_too_large"}), ErrorKind.TOO_LARGE),
+        (
+            OpenAiStreamError("x", body={"code": "image_content_policy_violation"}),
+            ErrorKind.SAFETY,
+        ),
         (_nested({"status": "UNAVAILABLE"}), ErrorKind.UNAVAILABLE),
         (_nested({"status": "DEADLINE_EXCEEDED"}), ErrorKind.TIMEOUT),
         # 外側が汎用の誤りでも、入れ子の内側（呼び先の元のエラー）の code を使う。

@@ -489,3 +489,5 @@ def test_sdk_stream_error_is_not_misclassified_by_its_connection_error_wrapper()
     assert api.kind == "unknown"
     assert api.provider_status is None
     assert "接続の失敗" not in api.message
+    # code も status も無い失敗は、流量の制限などと推測せず、理由が無いことを伝える（#4855）。
+    assert "理由を示さずに失敗" in api.message and "再試行" in api.message
