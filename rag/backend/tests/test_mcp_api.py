@@ -1718,6 +1718,9 @@ class _SourceOracle:
     async def accessible_document_exists(self, document_id: str) -> bool:
         return document_id == "d1"
 
+    async def _fetch_one(self, statement: str, binds: object = None) -> None:
+        """清掃で消した版の hash の記録（#4169）は無い。"""
+
 
 @pytest.fixture
 def source_oracle(monkeypatch: MonkeyPatch) -> type[_SourceOracle]:

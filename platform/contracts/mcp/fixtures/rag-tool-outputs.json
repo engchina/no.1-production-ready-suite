@@ -227,6 +227,7 @@
       "parent_text": null,
       "parent_truncated": false,
       "superseded": false,
+      "carried_over_from_chunk_id": null,
       "references": []
     },
     "rag_readable_documents": {

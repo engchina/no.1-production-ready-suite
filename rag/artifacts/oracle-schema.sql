@@ -1225,6 +1225,25 @@ CREATE INDEX rag_recipe_version_log_rcp_idx
 CREATE INDEX rag_recipe_version_log_doc_idx
     ON rag_recipe_version_log (document_id);
 
+-- section: retired_chunk_hashes
+CREATE TABLE rag_retired_chunk_hashes (
+    chunk_id       VARCHAR2(128) PRIMARY KEY,
+    document_id    VARCHAR2(64) NOT NULL,
+    recipe_id      VARCHAR2(64) NOT NULL,
+    content_sha256 CHAR(64) NOT NULL,
+    recorded_at    TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    CONSTRAINT rag_retired_chunk_hashes_doc_fk
+        FOREIGN KEY (document_id) REFERENCES rag_documents (document_id) ON DELETE CASCADE,
+    CONSTRAINT rag_retired_chunk_hashes_rcp_fk
+        FOREIGN KEY (recipe_id) REFERENCES rag_document_recipes (recipe_id) ON DELETE CASCADE
+);
+
+CREATE INDEX rag_retired_chunk_hashes_doc_idx
+    ON rag_retired_chunk_hashes (document_id);
+
+CREATE INDEX rag_retired_chunk_hashes_rcp_idx
+    ON rag_retired_chunk_hashes (recipe_id);
+
 -- section: document_wiki
 CREATE TABLE rag_wiki_documents (
     document_id VARCHAR2(64) PRIMARY KEY,

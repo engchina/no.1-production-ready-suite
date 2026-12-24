@@ -192,6 +192,8 @@ export const searchJa = {
   "search.previewSource.loading": "引用した版のファイルを確認しています",
   "search.previewSource.error": "引用した版のファイルを確認できませんでした。",
   "search.previewSource.missing": "引用した版のファイルの記録がありません。",
+  "search.carriedOver.loading": "現在の版で本文が同じ箇所を確認しています",
+  "search.carriedOver.error": "現在の版で本文が同じ箇所を確認できませんでした。",
   "search.history.detailLoading": "回答の詳細を読み込んでいます",
   "search.history.question": "質問: {question}",
   "search.history.savedAt": "保存日時: {value}",
