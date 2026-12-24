@@ -526,11 +526,23 @@ test("終わった評価は結果の Excel をダウンロードでき、失敗�
     route.fulfill({ status: 409, json: { detail: "評価が終わっていないため、結果の Excel を作れません。" } }));
   await button.click();
   const failure = page.getByTestId("evaluation-results-download-error");
+  await expect(failure).toContainText("結果の Excel をダウンロードできませんでした。");
   await expect(failure).toContainText("評価が終わっていないため、結果の Excel を作れません。");
   // 別の評価へ切り替えたら、前の評価の失敗は残さない。
   await page.getByTestId("evaluation-row-actions-eval-previous").click();
   await page.getByRole("menuitem", { name: "結果を表示" }).click();
   await expect(failure).toHaveCount(0);
+
+  // 失敗した評価でダウンロードも失敗したら、同じカードの 1 つの枠に並べる。
+  await page.route("**/api/evaluations/eval-previous/results.xlsx", (route) => route.abort());
+  mockApi.state.evaluations[1].status = "failed";
+  await page.reload();
+  await button.click();
+  const banner = page.getByRole("alert").filter({ has: failure });
+  await expect(banner).toContainText("評価を続けられませんでした");
+  await expect(banner.getByRole("listitem")).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath("evaluation-results-download-failed.png") });
+  await expectNoPageHorizontalOverflow(page);
 
   mockApi.state.evaluationPollsUntilDone = 1_000;
   mockApi.state.evaluations[0].status = "running";

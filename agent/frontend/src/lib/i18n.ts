@@ -513,6 +513,7 @@ const agentJa = {
   "evaluation.results.fileName": "{name}_結果.xlsx",
   "evaluation.results.downloaded": "結果の Excel をダウンロードしました。",
   "evaluation.results.downloadFailed": "結果の Excel をダウンロードできませんでした。",
+  "evaluation.results.downloadRetryHint": "もう一度ダウンロードしてください。",
   "evaluation.column.case": "ケース",
   "evaluation.column.verdict": "判定",
   "evaluation.column.score": "スコア",
