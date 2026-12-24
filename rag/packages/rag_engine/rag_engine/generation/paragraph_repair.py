@@ -54,7 +54,8 @@ class ParagraphRepair:
         offset = 0
         for match in self.runs.finditer(paragraph) if self.runs else ():
             before = paragraph[offset : match.start()]
-            sources = self.catalog.bind(self.labels(match.group()))
+            labels = self.labels(match.group())
+            sources = self.catalog.bind(labels) if labels else ()
             for token in _TOKEN.findall(before):
                 if "�" in token and (not token.strip("�") or not any(token in source.text for source in sources)):
                     return True
