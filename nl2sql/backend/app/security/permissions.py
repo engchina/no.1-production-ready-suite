@@ -179,6 +179,25 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "サンプルデータ管理",
         implies=(SAMPLE_DATA_MANAGE_PERMISSION, SCHEMA_READ_PERMISSION),
     ),
+    # 3 製品で共通の項目が上、NL2SQL だけの項目が下（サイドナビと同じ並び。#7134）。
+    _menu_permission(
+        "menu.evaluation",
+        "改善・運用",
+        "SQL 生成評価",
+        implies=(PROFILE_READ_PERMISSION, QUERY_GENERATE_PERMISSION),
+    ),
+    _menu_permission(
+        "menu.feedback_management",
+        "改善・運用",
+        "フィードバック管理",
+        implies=(
+            PROFILE_READ_PERMISSION,
+            FEEDBACK_WRITE_PERMISSION,
+            FEEDBACK_MANAGE_PERMISSION,
+            SELECT_AI_ASSETS_READ_PERMISSION,
+            SELECT_AI_ASSETS_MANAGE_PERMISSION,
+        ),
+    ),
     _menu_permission(
         "menu.profiles",
         "改善・運用",
@@ -205,28 +224,10 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         ),
     ),
     _menu_permission(
-        "menu.feedback_management",
-        "改善・運用",
-        "フィードバック管理",
-        implies=(
-            PROFILE_READ_PERMISSION,
-            FEEDBACK_WRITE_PERMISSION,
-            FEEDBACK_MANAGE_PERMISSION,
-            SELECT_AI_ASSETS_READ_PERMISSION,
-            SELECT_AI_ASSETS_MANAGE_PERMISSION,
-        ),
-    ),
-    _menu_permission(
         "menu.question_classifier_models",
         "改善・運用",
         "質問分類モデル管理",
         implies=(PROFILE_READ_PERMISSION,),
-    ),
-    _menu_permission(
-        "menu.evaluation",
-        "改善・運用",
-        "SQL 生成評価",
-        implies=(PROFILE_READ_PERMISSION, QUERY_GENERATE_PERMISSION),
     ),
     # 権限管理と DeepSec は NL2SQL 固有。ユーザー管理・ロール管理は3製品共通の画面（#206）。
     # セクション名「セキュリティ設定」は 3 製品で同じ（#658）。
