@@ -556,9 +556,15 @@ test("ナレッジベース詳細は参照の多い文書の見本で開き、�
   const phone = info.project.name === "mobile";
   const control = await data(page, { calls: [], failSample: true });
   const area = await openKnowledgeBaseGraph(page);
-  await area.getByRole("button", { name: /再試行|再読み込み/ }).first().click().catch(() => undefined);
+  const retry = area.getByRole("button", { name: /再試行|再読み込み/ }).first();
+  // 初回の 503 の後に、1 回目の再試行の 503 を待ってから成功へ切り替える（先に切り替えると 1 回目で成功し、
+  // ボタンが消える。#7110）。
+  await expect(retry).toBeVisible();
+  const refused = page.waitForResponse((response) => response.url().includes("/document-graph") && response.status() === 503);
+  await retry.click();
+  await refused;
   control.failSample = false;
-  await area.getByRole("button", { name: /再試行|再読み込み/ }).first().click();
+  await retry.click();
   const canvas = canvasOf(page);
   // 30 文書のうち参照の多い 25 文書と、その間の参照 6 本。
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(25);
