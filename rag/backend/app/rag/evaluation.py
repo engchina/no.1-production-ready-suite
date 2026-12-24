@@ -6,6 +6,7 @@
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -35,10 +36,11 @@ from pr_evaluation_scoring import (
     skips_retrieval,
     threshold_failures,
     unique_in_order,
+    verdict_report,
 )
 from pydantic import BaseModel, ValidationError
 from rag_engine.evaluation.answer_eval import scored_answer_text
-from rag_engine.retrieval.text_search_tokenizer import surface_tokens
+from rag_engine.retrieval.text_search_tokenizer import normalize_text_search_text, surface_tokens
 
 from app.clients.ai_calls import make_ai_caller
 from app.clients.oracle import OracleClient
@@ -49,7 +51,11 @@ from app.config import (
     enterprise_ai_judge_model_id,
     get_settings,
 )
-from app.rag.answer_engine import answer_model_of, evaluate_answer_record
+from app.rag.answer_engine import (
+    answer_model_of,
+    evaluate_answer_record,
+    read_answer_verdict,
+)
 from app.rag.answer_failure import describe_answer_failure
 from app.rag.answer_metrics import is_abstained_answer
 from app.rag.answer_threads import run_answer_in_thread
@@ -95,6 +101,7 @@ from app.schemas.evaluation import (
     EvaluationCategorySummary,
     EvaluationCoveredPoint,
     EvaluationEvidence,
+    EvaluationGroupSummary,
     EvaluationJudgedClaim,
     EvaluationJudgeDiagnostics,
     EvaluationMetrics,
@@ -104,6 +111,8 @@ from app.schemas.evaluation import (
     EvaluationThresholdFailure,
     EvaluationThresholds,
     EvaluationTurnResult,
+    EvaluationVerdictReading,
+    EvaluationVerdictSummary,
 )
 from app.schemas.search import (
     INCLUDE_SUPERSEDED_FILTER_KEY,
@@ -126,6 +135,8 @@ ANSWER_JUDGE_UNAVAILABLE_MESSAGE = (
 )
 ANSWER_JUDGE_TIMEOUT_MESSAGE = "標準回答による評価が時間内に終わりませんでした。"
 ANSWER_JUDGE_ERROR_MESSAGE = "標準回答による評価を完了できませんでした。"
+VERDICT_TIMEOUT_MESSAGE = "回答の判定の読み取りが時間内に終わりませんでした。"
+VERDICT_ERROR_MESSAGE = "回答の判定を読み取れませんでした。"
 # 返答の往復で、業務ガイドの照合に足す前の質問の数
 # （チャットの GUIDE_CONTEXT_TURNS と同じ。#1238 / #1284）。
 EVALUATION_GUIDE_CONTEXT_TURNS = 3
@@ -166,6 +177,23 @@ class AnswerJudge(Protocol):
         judge_model_id: str,
     ) -> Mapping[str, object]:
         """評価結果を返す。"""
+
+
+class VerdictReader(Protocol):
+    """回答が `verdicts` のどれを述べたかを読む（#7147）。失敗と時間切れは `AnswerJudge` と同じ。
+
+    標準回答と期待する判定は受け取らない。
+    """
+
+    async def __call__(
+        self,
+        *,
+        evaluation_input: Mapping[str, object],
+        verdicts: Sequence[str],
+        timeout_seconds: float,
+        judge_model_id: str,
+    ) -> Mapping[str, object]:
+        """`status`・`verdict`・`evidence` を返す。"""
 
 
 class EvaluationProgressCallback(Protocol):
@@ -406,6 +434,7 @@ class EvaluationRunner:
         answer_judge: AnswerJudge | None = None,
         profile_resolver: ProfileResolver | None = None,
         same_text_documents: SameTextDocuments | None = None,
+        verdict_reader: VerdictReader | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._pipeline = pipeline
@@ -421,6 +450,9 @@ class EvaluationRunner:
         self._answer_judge: AnswerJudge | None = answer_judge
         if answer_judge is None and pipeline is None:
             self._answer_judge = _settings_judge(self._settings)
+        self._verdict_reader: VerdictReader | None = verdict_reader
+        if verdict_reader is None and pipeline is None:
+            self._verdict_reader = _settings_verdict_reader(self._settings)
 
     async def run(
         self,
@@ -486,6 +518,7 @@ class EvaluationRunner:
         cases = await self._with_same_text_equivalents(cases)
         effective_settings = evaluation_settings(self._settings, rag_overrides)
         pipeline = self._pipeline or route.pipeline(effective_settings)
+        verdicts = verdict_options(cases)
 
         concurrency = evaluation_concurrency(self._settings)
         caller = make_ai_caller(self._settings, "evaluation", max_concurrency=concurrency)
@@ -517,6 +550,7 @@ class EvaluationRunner:
                     search_answer_profile_id=search_answer_profile_id,
                     answer_model_id=answer_model_id,
                     route=route,
+                    verdicts=verdicts,
                 )
                 results[case_index] = case_result
                 if on_case_result is not None:
@@ -577,6 +611,7 @@ class EvaluationRunner:
         filters: dict[str, str] | None,
         knowledge_base_ids: Sequence[str] | None,
         search_answer_profile_id: str | None,
+        verdicts: Mapping[str, str],
         answer_model_id: str | None = None,
         route: EvaluationAnswerRoute = EVALUATION_ANSWER_ROUTES[DEFAULT_EVALUATION_ANSWER_MODE],
     ) -> EvaluationCaseResult:
@@ -755,7 +790,90 @@ class EvaluationRunner:
             judge_model_id=_judge_model_id(self._settings, final_response, answer_settings),
             turn_runs=turn_runs,
         )
-        return _case_result(case, final_response, judgement, turn_runs=turn_runs)
+        verdict = await self._read_verdict(
+            case,
+            turn_runs,
+            verdicts,
+            deadline,
+            caller,
+            judge_model_id=_judge_model_id(self._settings, final_response, answer_settings),
+        )
+        return _case_result(case, final_response, judgement, turn_runs=turn_runs, verdict=verdict)
+
+    async def _read_verdict(
+        self,
+        case: EvaluationCase,
+        turn_runs: Sequence[_TurnRun],
+        verdicts: Mapping[str, str],
+        deadline: float | None,
+        caller: BoundedCaller,
+        *,
+        judge_model_id: str,
+    ) -> EvaluationVerdictReading | None:
+        """期待する判定のあるケースの回答が、どの判定を述べたかを読む（#7147）。
+
+        評価用のモデルへ渡すのは質問・回答・選べる判定だけで、期待する判定と標準回答は渡さない。
+        回答文を生成できず参考情報へ退避した回答は、原文の抜粋を回答の結論と読まないよう、モデルを
+        呼ばずに「述べていない」とする。
+        """
+        if case.expected_verdict is None or self._verdict_reader is None:
+            return None
+        base = EvaluationVerdictReading(
+            status="completed",
+            expected=verdicts[case.expected_verdict.casefold()],
+            judge_model_id=judge_model_id,
+        )
+        if (turn_runs[-1].response.diagnostics.answer or {}).get("generation_failure"):
+            return base
+        remaining = _remaining_seconds(deadline)
+        timeout = min(
+            ANSWER_JUDGE_TIMEOUT_SECONDS if remaining is None else remaining,
+            ANSWER_JUDGE_TIMEOUT_SECONDS,
+        )
+        timed_out = {"status": "timeout", "message": VERDICT_TIMEOUT_MESSAGE}
+        if timeout <= 0:
+            return base.model_copy(update=timed_out)
+        reader = self._verdict_reader
+        evaluation_input = {
+            "question": case.query,
+            "actual_responses": _actual_responses(case, turn_runs),
+        }
+
+        async def read_once(_attempt: Attempt) -> Mapping[str, object]:
+            return await reader(
+                evaluation_input=evaluation_input,
+                verdicts=list(verdicts.values()),
+                timeout_seconds=timeout,
+                judge_model_id=judge_model_id,
+            )
+
+        try:
+            reading = await _call_unwrapped(caller, read_once, label=case.id)
+        except BoundedCallAborted:
+            raise
+        except TimeoutError:
+            return base.model_copy(update=timed_out)
+        except Exception as exc:  # 読み取りの失敗はケースの結果に残して続ける。
+            logger.warning(
+                "evaluation_verdict_reading_failed",
+                extra={"error_type": type(exc).__name__},
+                exc_info=True,
+            )
+            return base.model_copy(
+                update={
+                    "status": "error",
+                    "message": VERDICT_ERROR_MESSAGE,
+                    "error_type": type(exc).__name__,
+                }
+            )
+        return base.model_copy(
+            update={
+                "status": str(reading.get("status") or "error"),
+                "stated": reading.get("verdict"),
+                "evidence": reading.get("evidence") or None,
+                "message": reading.get("message"),
+            }
+        )
 
     async def _judge(
         self,
@@ -782,22 +900,11 @@ class EvaluationRunner:
             "answer_text": response.answer,
         }
         runs = list(turn_runs or [_TurnRun(response=response, conditions={})])
-        actual_responses = [
-            {
-                "question": run.question
-                if run.question is not None
-                else case.query
-                if index == 0
-                else case.turns[index - 1].reply,
-                "answer_text": run.response.answer,
-            }
-            for index, run in enumerate(runs)
-        ]
         if not standard_answer:
             return None
         evaluation_input = {
             **evaluation_input,
-            "actual_responses": actual_responses,
+            "actual_responses": _actual_responses(case, runs),
             "answer_points": answer_points,
         }
         if self._answer_judge is None:
@@ -889,6 +996,33 @@ class EvaluationRunner:
         )
 
 
+def _actual_responses(case: EvaluationCase, runs: Sequence[_TurnRun]) -> list[dict[str, str]]:
+    """評価用のモデルに渡す、実際の質問と回答の列。"""
+    return [
+        {
+            "question": run.question
+            if run.question is not None
+            else case.query
+            if index == 0
+            else case.turns[index - 1].reply,
+            "answer_text": run.response.answer,
+        }
+        for index, run in enumerate(runs)
+    ]
+
+
+def verdict_options(cases: Sequence[EvaluationCase]) -> dict[str, str]:
+    """選べる判定（比べる形 → 表示）。その評価の期待する判定に出てくる値の全部（#7147）。
+
+    大小文字だけが違う値は 1 つにまとめる。並びは値の順で、期待する判定の出てくる順を写さない。
+    """
+    values = sorted({case.expected_verdict for case in cases if case.expected_verdict})
+    options: dict[str, str] = {}
+    for value in values:
+        options.setdefault(value.casefold(), value)
+    return options
+
+
 def _judge_model_id(settings: Settings, response: SearchResponse, answer_settings: Settings) -> str:
     """ケースの回答を判定するモデル(#3574)。
 
@@ -959,6 +1093,32 @@ def _settings_judge(settings: Settings) -> AnswerJudge:
         )
 
     return judge
+
+
+def _settings_verdict_reader(settings: Settings) -> VerdictReader:
+    """Settings を固定した既定の判定の読み取り。"""
+
+    async def read(
+        *,
+        evaluation_input: Mapping[str, object],
+        verdicts: Sequence[str],
+        timeout_seconds: float,
+        judge_model_id: str,
+    ) -> Mapping[str, object]:
+        limit = max(0.001, timeout_seconds)
+        return await asyncio.wait_for(
+            run_answer_in_thread(
+                read_answer_verdict,
+                evaluation_input,
+                verdicts,
+                settings,
+                judge_model_id=judge_model_id,
+                timeout_seconds=limit,
+            ),
+            timeout=limit,
+        )
+
+    return read
 
 
 def _judge_diagnostics(evaluation: Mapping[str, object]) -> EvaluationJudgeDiagnostics | None:
@@ -1083,6 +1243,8 @@ def summarize_case_results(
         metrics_version=EVALUATION_METRICS_VERSION,
         case_count=len(results),
         error_count=error_count,
+        verdict_summary=_verdict_summary(results),
+        group_breakdown=group_breakdown(results),
         category_breakdown=category_breakdown(results),
         split_breakdown=split_breakdown(results),
         reasoning_type_breakdown=reasoning_type_breakdown(results),
@@ -1141,10 +1303,29 @@ def _ranking_metrics(retrieved_ids: list[str], relevant: set[str]) -> dict[str, 
     }
 
 
+_KANA = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
+_HAN = r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"
+_HAN_OR_WORD = re.compile(rf"[{_HAN}]|[^\W_{_HAN}]+")
+
+
+def _overlap_tokens(case: EvaluationCase, text: str) -> list[str]:
+    """語の重なりを比べる単位。中国語は漢字 1 字と英数字の連なり、ほかは Sudachi の短い単位。
+
+    Sudachi は日本語の辞書で分けるので、中国語の語を途中で切る。言語はケースの質問と標準回答だけで
+    決め（かなが無く漢字がある）、回答の書き方で単位が変わらないようにする。
+    """
+    # ponytail: 質問にも標準回答にもかなが無い日本語も文字単位になる。
+    # 区別が要るならケースに言語を持たせる。
+    source = normalize_text_search_text(f"{case.query}\n{case.standard_answer or ''}")
+    if _KANA.search(source) or not re.search(rf"[{_HAN}]", source):
+        return surface_tokens(text)
+    return _HAN_OR_WORD.findall(normalize_text_search_text(text))
+
+
 def _overlap_metrics(case: EvaluationCase, response: SearchResponse) -> dict[str, float]:
     """回答と標準回答の語の重なりの参考値。標準回答か分割の結果が無ければ測らない。"""
-    reference = surface_tokens(case.standard_answer or "")
-    candidate = surface_tokens(scored_answer_text(response.answer))
+    reference = _overlap_tokens(case, case.standard_answer or "")
+    candidate = _overlap_tokens(case, scored_answer_text(response.answer))
     if not reference or not candidate:
         return {}
     return {
@@ -1163,6 +1344,7 @@ def _case_result(
     judgement: EvaluationAnswerJudgement | None,
     *,
     turn_runs: Sequence[_TurnRun] | None = None,
+    verdict: EvaluationVerdictReading | None = None,
 ) -> EvaluationCaseResult:
     """1 ケースの回答から、測れる指標と失敗理由を求める。
 
@@ -1239,6 +1421,7 @@ def _case_result(
         case_id=case.id,
         trace_id=response.trace_id,
         category=case.category,
+        group=case.group,
         split=case.split,
         reasoning_type=case.reasoning_type,
         hops=case.hops,
@@ -1255,6 +1438,10 @@ def _case_result(
         missing_evidence=missing_evidence,
         turn_results=turn_results if case.turns else [],
         answer_evaluation=judgement,
+        verdict_accuracy=float(verdict.stated == verdict.expected)
+        if verdict is not None and verdict.status == "completed"
+        else None,
+        verdict_reading=verdict,
         guardrail_warnings=response.guardrail_warnings,
         failure_reasons=list(failure_reasons),
         diagnostics=response.diagnostics,
@@ -1384,6 +1571,7 @@ def _case_error_result(
     return EvaluationCaseResult(
         case_id=case.id,
         category=case.category,
+        group=case.group,
         split=case.split,
         reasoning_type=case.reasoning_type,
         hops=case.hops,
@@ -1413,6 +1601,7 @@ def _case_skipped_result(
     return EvaluationCaseResult(
         case_id=case.id,
         category=case.category,
+        group=case.group,
         split=case.split,
         reasoning_type=case.reasoning_type,
         hops=case.hops,
@@ -1486,19 +1675,52 @@ def category_breakdown(results: list[EvaluationCaseResult]) -> dict[str, Evaluat
     grouped: dict[str, list[EvaluationCaseResult]] = {}
     for item in results:
         grouped.setdefault(item.category or EVALUATION_UNCATEGORIZED, []).append(item)
-    summaries = {}
+    return {
+        name: EvaluationCategorySummary(**_metric_breakdown(members))
+        for name, members in grouped.items()
+    }
+
+
+def _metric_breakdown(members: Sequence[EvaluationCaseResult]) -> dict[str, Any]:
+    """内訳の 1 行の件数と指標。"""
+    aggregate = _aggregate()
+    for item in members:
+        if item.status == "success":
+            _accumulate_case_metrics(aggregate, item)
+    return {
+        "case_count": len(members),
+        "error_count": sum(item.status == "error" for item in members),
+        "metrics": aggregate.means(),
+        "metric_case_counts": aggregate.counts(),
+    }
+
+
+def _verdict_summary(results: Sequence[EvaluationCaseResult]) -> EvaluationVerdictSummary | None:
+    """判定を読めたケースの一致の集計（#7147）。読めたケースが無ければ None。"""
+    report = verdict_report(
+        [
+            (reading.expected, reading.stated)
+            for result in results
+            if (reading := result.verdict_reading) is not None and reading.status == "completed"
+        ]
+    )
+    return EvaluationVerdictSummary.model_validate(report) if report is not None else None
+
+
+def group_breakdown(results: Sequence[EvaluationCaseResult]) -> dict[str, EvaluationGroupSummary]:
+    """自由な分類ごとの結果（#7147）。名前の順で、分類の無いケースは空の名前で最後に置く。"""
+    if not any(item.group for item in results):
+        return {}
+    grouped: dict[str, list[EvaluationCaseResult]] = {}
+    for item in sorted(results, key=lambda item: (item.group is None, item.group or "")):
+        grouped.setdefault(item.group or "", []).append(item)
+    breakdown: dict[str, EvaluationGroupSummary] = {}
     for name, members in grouped.items():
-        aggregate = _aggregate()
-        for item in members:
-            if item.status == "success":
-                _accumulate_case_metrics(aggregate, item)
-        summaries[name] = EvaluationCategorySummary(
-            case_count=len(members),
-            error_count=sum(item.status == "error" for item in members),
-            metrics=aggregate.means(),
-            metric_case_counts=aggregate.counts(),
+        verdicts = _verdict_summary(members)
+        breakdown[name] = EvaluationGroupSummary(
+            **_metric_breakdown(members), verdict_macro_f1=verdicts.macro_f1 if verdicts else None
         )
-    return summaries
+    return breakdown
 
 
 def split_breakdown(results: list[EvaluationCaseResult]) -> dict[str, EvaluationSplitSummary]:
