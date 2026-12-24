@@ -602,3 +602,17 @@ export async function expectInfoChipsFit(container: Locator, longTexts: readonly
 
 /** Chromium の読み上げ名（CDP の AX tree）。3 製品で共有の helper を使う（#6344・#6353）。 */
 export { chromiumAccessibleNames } from "../../../platform/packages/ui/e2e/identifier-checks";
+
+/** 図の横の詳細の、見出し・タブ・本文・操作の左の余白と、図との間（どちらも rem。#7143）。 */
+export function inspectorLayout(details: Locator) {
+  return details.evaluate((el) => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const left = el.getBoundingClientRect().left + el.clientLeft;
+    const parts = ["head", "tabs", "body", "foot"].map((part) => el.querySelector(".pr-graph-inspector-" + part)).filter((part) => part !== null);
+    const surface = document.querySelector(".pr-graph-workspace .pr-graph-surface")!.getBoundingClientRect();
+    return {
+      insets: parts.map((part) => Math.round((part.getBoundingClientRect().left + parseFloat(getComputedStyle(part).paddingLeft) - left) / rem * 100) / 100),
+      gap: Math.round((el.getBoundingClientRect().left - surface.right) / rem * 100) / 100,
+    };
+  });
+}

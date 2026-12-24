@@ -2,7 +2,7 @@ import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitFo
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile } from "./_helpers";
+import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -1084,6 +1084,14 @@ async function settledNode(canvas: Locator, id: string) {
   }, { intervals: [300] }).toBe(true);
   return last;
 }
+/** 図ごと左右に動かして、ノードを画布の左端から x の所に置く。 */
+async function panNodeTo(canvas: Locator, id: string, x: number) {
+  await canvas.evaluate((el, to) => {
+    type Core = { getElementById(id: string): { renderedPosition(): { x: number } }; panBy(by: { x: number; y: number }): void };
+    const cy = [el, ...el.querySelectorAll("*")].map((item) => (item as unknown as { _cyreg?: { cy: Core } })._cyreg?.cy).find(Boolean)!;
+    cy.panBy({ x: to.x - cy.getElementById(to.id).renderedPosition().x, y: 0 });
+  }, { id, x });
+}
 async function searchedGraph(page: Page) {
   const setup = await setupGraphSearch(page);
   await page.goto("/graph-search");
@@ -1122,6 +1130,24 @@ test("詳細を閉じたままノードをダブルクリックすると、図�
   const last = await settledNode(canvas, "n1");
   await page.mouse.dblclick(last.x, last.y, { delay: 40 });
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/neighbors")).map((call) => call.body.node_id)).toEqual(["n1"]);
+  await expect(details).toBeVisible();
+});
+
+test("詳細が開くと隠れる右端のノードも、閉じたままのダブルクリックで展開する（#7142）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅の詳細は図に重なるシートで、画布の幅を変えない");
+  const { calls, canvas } = await searchedGraph(page);
+  const box = (await canvas.boundingBox())!;
+  // 詳細のパネルの下になる所と、名前だけが詳細に掛かる所。
+  for (const [index, gap] of [60, 330].entries()) {
+    await panNodeTo(canvas, "n1", box.width - gap);
+    const at = await nodeOnScreen(canvas, "n1");
+    await page.mouse.dblclick(at.x, at.y, { delay: 40 });
+    await expect.poll(() => calls.filter((call) => call.path.endsWith("/neighbors")).length).toBe(index + 1);
+    const close = page.getByRole("button", { name: "詳細を閉じる" });
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await settledNode(canvas, "n1");
+  }
 });
 
 test("狭い幅でシートを閉じた後も、選んだままのノードをダブルクリックで展開する（#7142）", { tag: "@responsive" }, async ({ page, isMobile }) => {
@@ -1170,11 +1196,7 @@ test("詳細に隠れるノードを選んだときだけ、見えるところ�
   const { canvas } = await searchedGraph(page);
   const box = (await canvas.boundingBox())!;
   // n1 を画布の右端の近く（詳細が開くと隠れる所）へ、図ごと動かす。
-  await canvas.evaluate((el, x) => {
-    type Core = { getElementById(id: string): { renderedPosition(): { x: number } }; panBy(by: { x: number; y: number }): void };
-    const cy = [el, ...el.querySelectorAll("*")].map((item) => (item as unknown as { _cyreg?: { cy: Core } })._cyreg?.cy).find(Boolean)!;
-    cy.panBy({ x: x - cy.getElementById("n1").renderedPosition().x, y: 0 });
-  }, box.width - 80);
+  await panNodeTo(canvas, "n1", box.width - 80);
   const before = await nodeOnScreen(canvas, "n1");
   await page.mouse.click(before.x, before.y);
   const details = page.getByRole("complementary", { name: "詳細" });
@@ -1190,20 +1212,7 @@ test("詳細の見出しは選んだ対象の名前で、見出し・タブ・�
   const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "詳細" });
   await expect(details.getByRole("heading", { level: 2, name: "担当者 A" })).toBeVisible();
   await expect(details.getByRole("tab")).toHaveText([/^概要/, /^関係/, /^根拠の原文/]);
-  const layout = () => details.evaluate((el) => {
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const left = el.getBoundingClientRect().left + el.clientLeft;
-    const inset = (selector: string) => {
-      const target = el.querySelector(selector)!;
-      const style = getComputedStyle(target);
-      return Math.round((target.getBoundingClientRect().left + parseFloat(style.paddingLeft) - left) / rem * 100) / 100;
-    };
-    const surface = document.querySelector(".pr-graph-workspace .pr-graph-surface")!.getBoundingClientRect();
-    return {
-      insets: ["head", "tabs", "body", "foot"].map((part) => inset(".pr-graph-inspector-" + part)),
-      gap: Math.round((el.getBoundingClientRect().left - surface.right) / rem * 100) / 100,
-    };
-  });
+  const layout = () => inspectorLayout(details);
   await expect.poll(async () => (await layout()).insets).toEqual([1, 1, 1, 1]);
   if (!isMobile) expect((await layout()).gap).toBeCloseTo(1, 1);
   // 操作は、どのタブでも下に見える。
@@ -2417,7 +2426,7 @@ const citationSources = preview.sources.map((source) => ({
   ...source, kb_id: source.index === 2 ? "kb-B" : "kb-A", source_id: "s_" + String(source.index + 1).repeat(64),
 }));
 
-test("検索範囲全体から原文を選ぶ質問は検索を押したときだけ送る", { tag: "@responsive" }, async ({ page }) => {
+test("検索範囲全体から原文を選ぶ質問は検索を押したときだけ送る", { tag: "@responsive" }, async ({ page, isMobile }) => {
   const { scenario, calls } = await setupGraphSearch(page);
   await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
     json: apiEnvelope({ citation_select_ai: true, answer_limit: 1, knowledge_bases: scenario.kbs }),
@@ -2440,6 +2449,12 @@ test("検索範囲全体から原文を選ぶ質問は検索を押したとき�
   await submit.click();
   await expect(page.getByTestId("citation-graph")).toBeVisible();
   expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], question: "合成資料 A 第 2 節" }]);
+  const details = page.getByRole("complementary", { name: "詳細" });
+  if (!isMobile) {
+    // 見出し・タブ・本文の左端と、図との間は 1rem（#7143）。
+    await expect.poll(async () => new Set((await inspectorLayout(details)).insets)).toEqual(new Set([1]));
+    expect((await inspectorLayout(details)).gap).toBeCloseTo(1, 1);
+  }
   await page.getByRole("tab", { name: /一覧/ }).click();
   await expect(page.getByRole("article").filter({ hasText: "ナレッジベース B" })).toContainText("申請書");
   await page.getByRole("button", { name: "回答を作成", exact: true }).press("Enter");

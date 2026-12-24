@@ -334,7 +334,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     <RelationInspector scope={scope} edge={selectedEdge} edges={graph.state.edges} nodes={nodes} onPick={pick} />
   ) : node ? (
     <WikiInspector
-      key={node.id}
       scope={scope}
       node={node}
       remaining={remainingNeighbors(graph.state, node.kind === "more" ? node.owner! : node.id)}
