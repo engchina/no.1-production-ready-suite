@@ -1,5 +1,5 @@
 import { ArrowLeftRight, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import {
   Banner,
@@ -93,11 +93,14 @@ export function RecipeVersionHistory({
   recipe,
   open,
   onClose,
+  returnFocusRef,
 }: {
   documentId: string;
   recipe: DocumentRecipeView;
   open: boolean;
   onClose: () => void;
+  /** 閉じたときのフォーカスの戻し先。null なら開いた操作へ戻す。 */
+  returnFocusRef: RefObject<HTMLElement | null>;
 }) {
   const recipeId = recipe.recipe_id;
   const confirm = useConfirm();
@@ -243,6 +246,7 @@ export function RecipeVersionHistory({
       side="right"
       size="wide"
       initialFocus="dialog"
+      returnFocusRef={returnFocusRef}
       title={t("documents.versions.title")}
       closeLabel={t("common.dismiss")}
       id="recipe-version-history"

@@ -194,9 +194,20 @@ async function mockWorkspace(page: Page, state: MockState) {
   });
 }
 
+/** 狭い画面では、操作の段を増やさないように履歴を「その他の操作」に入れる。 */
+async function clickHistory(page: Page) {
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    await expect(page.getByRole("button", { name: "索引の版の履歴" })).toHaveCount(0);
+    await page.getByTestId("document-recipe-actions-more").click();
+    await page.getByRole("menuitem", { name: "索引の版の履歴" }).click();
+    return;
+  }
+  await page.getByRole("button", { name: "索引の版の履歴" }).click();
+}
+
 async function openHistory(page: Page) {
   await page.goto(`/documents/${DOC_ID}`);
-  await page.getByRole("button", { name: "索引の版の履歴" }).click();
+  await clickHistory(page);
   const sheet = page.getByRole("dialog", { name: "索引の版の履歴" });
   await expect(sheet).toBeVisible();
   return sheet;
@@ -222,6 +233,13 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await expect(sheet.getByTestId("recipe-version-actions-3")).toHaveCount(0);
     await expect(sheet).toContainText("直前の 1 版を 7 日間残します");
     await expectNoHorizontalOverflow(page);
+    // 閉じたら、履歴を開いた操作へフォーカスを戻す。
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("document-recipe-actions").locator(":focus")).toHaveCount(1);
+    // もう一度開ける（閉じた sheet は画面の外に残り、試験の終わりの表の検査に掛かるので、開いた状態で終える）。
+    await clickHistory(page);
+    await expect(sheet.getByTestId("recipe-version-scroll-region")).toBeInViewport({ ratio: 1 });
   });
 
   test("確認の後に、見ていた版を添えて前の版に戻す", async ({ page }) => {
@@ -280,7 +298,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await expect(notice).toContainText("検索に使用中: 版 3（Chunk 12 件）");
     await expect(notice).toContainText("作成中: 新しい版（抽出を処理中）");
 
-    await page.getByRole("button", { name: "索引の版の履歴" }).click();
+    await clickHistory(page);
     const sheet = page.getByRole("dialog", { name: "索引の版の履歴" });
     await expect(sheet).toContainText("取込の処理中は戻せません");
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();

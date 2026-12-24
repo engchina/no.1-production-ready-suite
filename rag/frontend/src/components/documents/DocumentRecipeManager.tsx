@@ -60,6 +60,7 @@ import {
   Spinner,
   TimedLoadingState,
   surfaceTintFor,
+  useMediaQuery,
 } from "@production-ready/ui";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
@@ -163,6 +164,11 @@ export function DocumentRecipeManager({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [addMode, setAddMode] = useState<AddMode>("clone");
   const [versionsOpen, setVersionsOpen] = useState(false);
+  // 操作のボタンが縦に積まれる幅（sm 未満）では、段を増やさないように履歴をメニューに入れる。
+  const narrow = useMediaQuery("(max-width: 639px)", false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  // メニューの項目は閉じると消えるので、履歴を閉じたときはメニューのボタンへ戻す（ボタンで開いたときは null）。
+  const versionsReturnFocusRef = useRef<HTMLElement | null>(null);
   const configData = useMemo(
     () => (selected ? recipeConfigData(selected) : null),
     [selected]
@@ -346,8 +352,14 @@ export function DocumentRecipeManager({
       id: "versions",
       label: t("documents.versions.open"),
       visible: selected.active_chunk_set_id != null,
+      menuOnly: narrow,
       icon: History,
-      onSelect: () => setVersionsOpen(true),
+      onSelect: () => {
+        versionsReturnFocusRef.current = narrow
+          ? (actionsRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null)
+          : null;
+        setVersionsOpen(true);
+      },
     },
     ...reprocessActions,
     {
@@ -436,12 +448,14 @@ export function DocumentRecipeManager({
               {t("documents.recipes.updated", { time: formatDateTime(selected.updated_at) })}
             </p>
           </div>
-          <ObjectActionBar
-            actions={recipeActions}
-            ariaLabel={t("common.objectActions.aria", { name: recipeName(selected) })}
-            moreLabel={t("common.objectActions.more")}
-            testId="document-recipe-actions"
-          />
+          <div ref={actionsRef}>
+            <ObjectActionBar
+              actions={recipeActions}
+              ariaLabel={t("common.objectActions.aria", { name: recipeName(selected) })}
+              moreLabel={t("common.objectActions.more")}
+              testId="document-recipe-actions"
+            />
+          </div>
         </div>
 
         <RecipeSteps recipe={selected} />
@@ -518,6 +532,7 @@ export function DocumentRecipeManager({
         recipe={selected}
         open={versionsOpen}
         onClose={() => setVersionsOpen(false)}
+        returnFocusRef={versionsReturnFocusRef}
       />
     </section>
   );

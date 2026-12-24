@@ -111,6 +111,9 @@ async function mockWorkspace(page: Page, status: string, enqueueError: string) {
       return route.fulfill(ok(status === "ERROR" ? [failedJob()] : []));
     }
     if (path.endsWith("/knowledge-bases")) return route.fulfill(ok([]));
+    if (path.endsWith("/versions")) {
+      return route.fulfill(ok({ versions: [], active_chunk_set_id: null, switch_blocked_reason: null, retention_days: 7, retained_versions: 1 }));
+    }
     if (path.includes("/content")) {
       return route.fulfill({ status: 200, contentType: "text/plain", body: "経費申請" });
     }
