@@ -42,6 +42,7 @@ import {
   type DataTableColumn,
   type EntityAction,
   type StatusVariant,
+  ApiErrorBanner,
   ApiErrorState,
   apiErrorMessage,
   adjacentListItems,
@@ -584,6 +585,8 @@ function EvaluationOverview({
           </TimedLoadingState>
         ) : job.data ? (
           <JobView
+            // 評価を切り替えたら作り直す（前の評価のダウンロードの失敗・ファイル名を引き継がない）。
+            key={job.data.id}
             job={job.data}
             cancelling={cancel.isPending}
             onCancel={() => cancel.mutate(job.data.id)}
@@ -784,6 +787,13 @@ function JobView({
 }) {
   const active = ACTIVE.has(job.status);
   const { summary } = job;
+  const download = useMutation({
+    mutationFn: () => agentApi.downloadEvaluationResultsXlsx(job.id),
+    onSuccess: (blob) => {
+      downloadBlob(blob, t("evaluation.results.fileName", { name: job.set_name || job.id }));
+      toast.success(t("evaluation.results.downloaded"));
+    },
+  });
   return (
     <div className="space-y-4">
       {active ? (
@@ -816,9 +826,16 @@ function JobView({
 
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>{t("evaluation.summary.title")}</CardTitle>
-            <StatusBadge variant={jobStatusVariant(job.status)} label={t(`evaluation.jobStatus.${job.status}` as I18nKey)} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <CardTitle>{t("evaluation.summary.title")}</CardTitle>
+              <StatusBadge variant={jobStatusVariant(job.status)} label={t(`evaluation.jobStatus.${job.status}` as I18nKey)} />
+            </div>
+            {active ? null : (
+              <Button size="sm" variant="secondary" icon={Download} loading={download.isPending} onClick={() => download.mutate()}>
+                {t("evaluation.results.download")}
+              </Button>
+            )}
           </div>
           <CardDescription>
             {t("evaluation.summary.description", {
@@ -830,6 +847,9 @@ function JobView({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {download.error ? (
+            <ApiErrorBanner error={download.error} fallback={t("evaluation.results.downloadFailed")} testId="evaluation-results-download-error" />
+          ) : null}
           {job.status === "failed" ? (
             // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
             <Banner severity="danger" title={t("evaluation.summary.failed")}>
