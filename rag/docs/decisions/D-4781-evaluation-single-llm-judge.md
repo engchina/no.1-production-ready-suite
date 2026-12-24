@@ -1,6 +1,6 @@
 ---
 id: D-4781
-status: approved
+status: superseded
 decided: 2026-11-10
 issue: 4781
 guards:
@@ -8,6 +8,8 @@ guards:
 ---
 
 # D-4781 品質評価の LLM 判定は正確性の 1 本だけにし、較正の機能は持たない
+
+> この決定は [D-7147](./D-7147-evaluation-verdict-reading.md) に置き換えた（正確性の 1 本と較正を持たないことは D-7147 が引き継ぐ）。
 
 ## 決定
 

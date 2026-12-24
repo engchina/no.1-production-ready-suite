@@ -5,6 +5,7 @@
 - `evidence`: 必要な根拠と引用の chunk の照合（文書・ページ・シート・行・章節・本文・表の行）。
 - `retrieval`: 正解の文書の順位（MRR・Precision@k・NDCG@k・MAP）と取れた文書。
 - `overlap`: 回答と標準回答の語の重なり（BLEU・ROUGE。分割は使う側が行う）。
+- `verdict`: 決まった値から選ぶ判定の一致（正解率・値ごとの F1・macro-F1）。
 - `aggregate`: 測れたケースだけの平均と分母、閾値の判定、合否。
 - `agreement`: 人手の判定と評価器の判定の一致（一致率・Cohen の κ・混同行列・誤合格 / 誤不合格）と、
   評価器の校正の合否（holdout の件数・判定率・κ・誤合格の率）。
@@ -93,6 +94,7 @@ from pr_evaluation_scoring.trials import (
     summarize_trials,
     wilson_interval,
 )
+from pr_evaluation_scoring.verdict import VerdictReport, VerdictScore, verdict_report
 
 __all__ = [
     "average_precision",
@@ -157,4 +159,7 @@ __all__ = [
     "paired_difference",
     "summarize_trials",
     "wilson_interval",
+    "VerdictReport",
+    "VerdictScore",
+    "verdict_report",
 ]

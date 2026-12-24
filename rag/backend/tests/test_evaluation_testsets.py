@@ -24,8 +24,10 @@ from app.rag.evaluation_testsets import (
 from app.rag.evaluation_testsets import (
     edited_draft,
     export_draft,
+    imported_items,
     new_draft,
     source_items,
+    template_row,
 )
 from app.schemas.evaluation_testsets import (
     TestSetDraft as Draft,
@@ -158,6 +160,8 @@ def test_all_columns_locations_and_literal_text_roundtrip() -> None:
                 evidence=[evidence, table],
                 standard_answer="=合成の回答",
                 required_answer_points=["合成の要点"],
+                expected_verdict="該当しない",
+                group="合成の分類",
             )
         ]
     )
@@ -170,6 +174,9 @@ def test_all_columns_locations_and_literal_text_roundtrip() -> None:
     assert not parsed.issues
     row = parsed.rows[0]
     assert row.screen_lines == ("合成の要点",)
+    assert (row.expected_verdict, row.group) == ("該当しない", "合成の分類")
+    restored = template_row(imported_items(content)[0])
+    assert (restored.expected_verdict, restored.group) == ("該当しない", "合成の分類")
     built = build_evaluation_cases(
         parsed.rows,
         [
