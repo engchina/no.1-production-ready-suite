@@ -163,6 +163,7 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `docx-create` | Word 作成 | Control Plane のツール `docx_create`（#5837。Word のファイルを新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `pptx-create` | PowerPoint 作成 | Control Plane のツール `pptx_create`（#5837。PowerPoint のファイルを新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `markdown-create` | Markdown 作成 | Control Plane のツール `markdown_create`（#5867。Markdown のファイル（.md）を新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
+| `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
 | `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
 `business-rag-research`・`rag-and-structured-data`・`article-catalog-lookup` は #5342 で消した（互換なし。選んでいた
@@ -193,7 +194,7 @@ Agent では、モデルが回答を書く（#5867）。
   読まれなかった。#1846）。
 - 仕様の検証は公式の `skills-ref`（`tests/test_skill_md_spec.py`）。`metadata` のツールが RAG / NL2SQL の MCP の契約
   （`platform/contracts/mcp/`）にあることも確かめる。Control Plane のツールを宣言するスキル（`control-plane:<ツール>`。
-  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
+  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`command-run`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
   schema）にあることを確かめる。`description` に MCP サーバーの名前は要らず、`compatibility` に業務 Agent 専用であることを
   書く。第三者の資料を元にするスキルは、許諾の全文（`LICENSE.txt`）と出典・変更点（`NOTICE`）をフォルダに置く
   （読み込みは無視し、書き出しの zip には入れる）。

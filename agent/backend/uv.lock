@@ -1325,7 +1325,7 @@ requires-dist = [
     { name = "httpx", specifier = "==0.29.0" },
     { name = "jsonschema", specifier = ">=4.26,<5" },
     { name = "lxml", specifier = ">=6.1,<7" },
-    { name = "oci", specifier = ">=2.168" },
+    { name = "oci", specifier = ">=2.191" },
     { name = "openai-agents", specifier = "==0.27.0" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "oracledb", specifier = ">=3.4" },

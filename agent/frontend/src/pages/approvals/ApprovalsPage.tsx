@@ -49,7 +49,7 @@ import { t } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
 import { approvalStatusView, runStatusView } from "@/lib/status-labels";
 import { isNullableString, isOneOf, useWorkspaceState } from "@/lib/workspace-state";
-import { JsonPreview } from "@/pages/shared/page-helpers";
+import { ToolCallArguments } from "@/pages/shared/page-helpers";
 import { isOwnDecision } from "@/pages/shared/approval-decision";
 import { actorDisplayName } from "@/pages/shared/user-names";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -485,7 +485,7 @@ export function ApprovalsPage() {
                     <CardDescription>{t("approval.argumentsDescription")}</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <JsonPreview value={selected.approval.tool_call.arguments} />
+                    <ToolCallArguments name={selected.approval.tool_call.name} value={selected.approval.tool_call.arguments} />
                   </CardContent>
                 </Card>
                 {selected.approval.status !== "pending" ? (

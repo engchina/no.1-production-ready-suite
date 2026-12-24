@@ -140,6 +140,7 @@ from app.features.agent import (
     run_budget,
     run_claim,
     run_config,
+    sandbox,
     source_handles,
     tool_grounding,
     tool_loop_guard,
@@ -297,6 +298,7 @@ from app.features.agent.support_task import (
     APPROVED_FAQ_ARGUMENTS,
     BUDGET_EXCEEDED_CODE,
     DATA_LOOKUP_HINT,
+    KIND_SANDBOX,
     NL2SQL_GET_JOB,
     NL2SQL_NEEDS_CLARIFICATION,
     NL2SQL_QUERY,
@@ -397,6 +399,7 @@ tool_registry.register(*xlsx_create_tool())
 tool_registry.register(*docx_create_tool())
 tool_registry.register(*pptx_create_tool())
 tool_registry.register(*markdown_create_tool())
+tool_registry.register(*sandbox.sandbox_run_tool())
 # 業務データを含む trace を外部（OpenAI）へ送らない。
 set_tracing_disabled(True)
 # モデルの入力の上限に収まらない失敗の code（#2383）。
@@ -3022,6 +3025,8 @@ def build_function_tools(
     `approved_faq_choice` は登録済みQ&Aの確認への利用者の選択（#5134。`rag_search` に実行環境が
     付ける）。
     """
+    from app.features.agent.runtime import runtime_repository
+
     policy = _active_policy()
     recorder = _ToolRecorder(run_id, budget)
     recorder.approved_faq_choice = dict(approved_faq_choice) if approved_faq_choice else None
@@ -3063,6 +3068,13 @@ def build_function_tools(
         decision = policy.decide(definition)
         if decision == ToolPolicyDecision.DENY:
             recorder.excluded[definition.name] = UNDECLARED_CALL_POLICY_DENIED
+            continue
+        if definition.name == sandbox.SANDBOX_RUN_TOOL and (reason := sandbox.unavailable_reason()):
+            # Sandbox を使えない間は渡さない（#5128。ほかのツールで答えられるので Run は続ける）。
+            recorder.excluded[definition.name] = UNDECLARED_CALL_UNAVAILABLE
+            runtime_repository.note_builtin_warning(
+                run_id, f"{reason}コマンドの実行のツールを使わずに実行します。"
+            )
             continue
 
         async def on_invoke(
@@ -3588,6 +3600,8 @@ _TOOL_NOT_FOUND_LIST_MAX = 20
 UNDECLARED_CALL_NAME_MISMATCH = "name_mismatch"
 # スキルが宣言したが、ツール権限が「拒否」なので渡していない。
 UNDECLARED_CALL_POLICY_DENIED = "policy_denied"
+# スキルが宣言したが、いま使えない（Sandbox がオフ・Project で無効など。#5128）。
+UNDECLARED_CALL_UNAVAILABLE = "unavailable"
 # スキルが宣言したが、この Run で利用者が確認を取り消した種類なので渡していない（#1441）。
 UNDECLARED_CALL_DECLINED = "declined"
 # スキルが宣言したが、別の出自のツールと名前が重なったので渡していない（#2596）。
@@ -3602,6 +3616,7 @@ UNDECLARED_CALL_UNKNOWN = "unknown"
 UNDECLARED_CALL_REASONS: tuple[str, ...] = (
     UNDECLARED_CALL_NAME_MISMATCH,
     UNDECLARED_CALL_POLICY_DENIED,
+    UNDECLARED_CALL_UNAVAILABLE,
     UNDECLARED_CALL_DECLINED,
     UNDECLARED_CALL_NAME_CONFLICT,
     UNDECLARED_CALL_PREVIOUS_CONTEXT,
@@ -4294,6 +4309,7 @@ def _support_task_run(run: Any, agent: Any = None) -> _SupportTaskRun:
     run_limits: dict[str, int] = {
         KIND_RAG: int(settings.agent_max_rag_calls_per_run),
         KIND_NL2SQL: int(settings.agent_max_nl2sql_calls_per_run),
+        KIND_SANDBOX: int(settings.agent_max_sandbox_calls_per_run),
     }
     max_task = int(settings.agent_max_tool_calls_per_task)
     goal, previous = runtime_repository.support_task_context(run.id)
@@ -4547,6 +4563,8 @@ async def execute_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                     # nl2sql_query の結果のジョブも、ここで分かる）。
                     await cancel_run_nl2sql_jobs(run_id, agent.data_scopes)
                     finish_operation_trace(run_id, status="cancelled")
+                # 終わった Run の sandbox を止める（承認待ちの Run は残す。#5129）。
+                await sandbox.stop_run_sandbox(run_id)
                 reset_pinned_skills(pinned)
                 _ACTIVE_RUN_BUDGET.reset(budget_token)
                 run_claim.release_execution(execution)
@@ -4708,6 +4726,8 @@ async def resume_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                     # nl2sql_query の結果のジョブも、ここで分かる）。
                     await cancel_run_nl2sql_jobs(run_id, agent.data_scopes)
                     finish_operation_trace(run_id, status="cancelled")
+                # 終わった Run の sandbox を止める（承認待ちの Run は残す。#5129）。
+                await sandbox.stop_run_sandbox(run_id)
                 reset_pinned_skills(pinned)
                 _ACTIVE_RUN_BUDGET.reset(budget_token)
                 run_claim.release_execution(execution)

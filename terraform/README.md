@@ -738,12 +738,11 @@ cd /u01/aipoc/no.1-production-ready-suite/agent/backend && sudo -u opc /usr/loca
 
 sandbox 用の OCI Generative AI project と IAM policy は、必要な環境だけ OCI コンソールで作成・設定します。
 Terraform による自動作成は行いません。project を作るだけでは Agent のコード実行は有効になりません。
-現在の主ブランチには `sandbox_run` と `AGENT_SANDBOX_*` の設定は未実装です（#5128）。
-実行・寿命管理・ファイル入出力・承認の画面は #5128〜#5131 で扱い、本節は OCI 側の事前準備です。
+下の準備の後に、管理者が Agent の「実行環境」の画面の Sandbox のカードで、project の OCID とリージョンを入れてオンにします（#5128。既定はオフ）。
 
 1. OCI コンソールで sandbox の[対応リージョン](https://docs.oracle.com/en-us/iaas/Content/generative-ai/sandbox-regions.htm)
    （例: `ap-osaka-1`）を選び、Generative AI の project 一覧から作成を開きます。東京は現在対応していません。
-   sandbox は project と同じリージョンを使います。モデルの接続先とは別に選び、実行機能の設定時に project の OCID とリージョンを指定します。
+   sandbox は project と同じリージョンを使います。モデルの接続先と別の project でもかまいません。
 2. [project の作成](https://docs.oracle.com/en-us/iaas/Content/generative-ai/create-project.htm)の
    「Sandbox configuration」で「Enable sandboxes in this project」を有効にします。
    Networking mode は `Managed`、Network policy mode は `DENY_ALL` を選びます。
@@ -760,15 +759,15 @@ Terraform による自動作成は行いません。project を作るだけで�
    | `config_file`（API キーのユーザー） | `Allow group <group> to manage generative-ai-sandbox in compartment <compartment>` と `Allow group <group> to read generative-ai-project in compartment <compartment>` |
    | `instance_principal` | Compute を含む dynamic group に `Allow dynamic-group <dynamic-group> to manage generative-ai-sandbox in compartment <compartment>` と `Allow dynamic-group <dynamic-group> to read generative-ai-project in compartment <compartment>` |
 
-   共通の OCI 認証は「システム設定 > OCI 認証」で設定します。上の表は OCI 側の権限であり、
-   未実装の `sandbox_run` から各認証方式を使えることの検証結果ではありません。
+   共通の OCI 認証は「システム設定 > OCI 認証」で設定します。Agent の Sandbox は `config_file`（API キー）で確かめています。
+   `instance_principal` は対応していません。
    sandbox 内のコードの resource principal には、既定で追加の権限を与えません。
    既存の条件なしの `any-user` policy が sandbox の主体にも権限を与えていないか確認します。
    OCI サービスへのアクセスが必要な場合だけ、`request.principal.type='generativeaisandbox'` と
    `request.principal.project_id`、対象リソースの条件で絞ります。権限の異なる処理は project を分けます。
 5. OCI 側だけ先に確認する場合は、公式の[作成・実行の手順](https://docs.oracle.com/en-us/iaas/Content/generative-ai/create-sandbox.htm)に沿い、
    CLI / SDK から短命の sandbox を作成し、合成の入力でコマンド実行と停止を確認します。
-   Agent からの実行確認は #5128〜#5131 の実装後に別途必要です。
+6. Agent の「実行環境」の Sandbox のカードで状態を確かめ、スキル「コマンドの実行」を付けた業務 Agent に計算を頼んで、承認と実行を確認します。
 
 project と policy は Terraform state の管理外です。stack の更新・削除では変更・削除されないため、不要になったときは手動で片付けます。
 

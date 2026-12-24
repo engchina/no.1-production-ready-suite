@@ -1,0 +1,595 @@
+"""OCI の Sandboxes でコマンドを実行する Control Plane のツール `sandbox_run`（#5128）。
+
+コードは Oracle が管理する隔離した環境でだけ動かし、Agent のサーバーでは動かさない（D-5128）。
+
+- 渡し方: スキルが `control-plane:sandbox_run` を宣言した業務 Agent の Run に、Sandbox を使える
+  ときだけ渡す（`unavailable_reason`）。既定の判定は承認（1 回ごと）。
+- sandbox は Run に 1 つ。表示名（`agent-run-<Run の ID>`）で引くので、再開・別のプロセスでも同じ
+  ものを使い、対応表を持たない。Run の終わりに止めて消す（`stop_run_sandbox`）。呼び出しのたびに
+  期限を `LIFETIME_MINUTES` 先まで延ばすので、承認を待つ間も残り、止め漏れはこの期限で OCI が
+  止める（#5129）。
+- 出力は sandbox の中のファイルに受けて上限までを読む（大きい stdout をそのまま返させると、OCI の
+  API が出力を失い、コマンドも時間切れまで終わらない）。
+- sandbox に secret・API キー・環境変数を渡さない（`environment_variables` を使わない）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import shlex
+import time
+from collections.abc import Callable
+from contextlib import suppress
+from datetime import UTC, datetime
+from importlib import import_module
+from threading import Lock
+from typing import Any, Literal
+
+from pr_backend_core.logging import safe_exception_fields
+from pr_system_settings.oci_auth import load_oci_config_without_prompt
+from pydantic import BaseModel
+
+from app.features.agent.call_abort import (
+    TOOL_CALL_ABORTED_CODE,
+    TOOL_CALL_ABORTED_MESSAGE,
+    current_call_abort,
+)
+from app.features.agent.config import SandboxRuntimeConfig, runtime_config_store
+from app.features.agent.tools import (
+    ExternalToolError,
+    ToolDefinition,
+    ToolHandler,
+    ToolInvocationContext,
+    ToolPermissionLevel,
+)
+from app.observability import SANDBOX_COMMANDS_TOTAL
+from app.settings import get_settings
+
+logger = logging.getLogger(__name__)
+
+SANDBOX_RUN_TOOL = "sandbox_run"
+DISPLAY_NAME_PREFIX = "agent-run-"
+RUNTIME = "python-3.11"
+SHAPE = "SMALL"
+# 最後の呼び出しから残す時間（承認を待つ間を含む。利用者の決定 D-5128）。
+LIFETIME_MINUTES = 30
+DEFAULT_COMMAND_TIMEOUT_SECONDS = 60
+MAX_COMMAND_TIMEOUT_SECONDS = 300
+MAX_COMMAND_CHARS = 20_000
+# stdout・stderr のそれぞれで返す上限（UTF-8 のバイト数）。
+MAX_OUTPUT_BYTES = 20_000
+_START_TIMEOUT_SECONDS = 60.0
+_POLL_SECONDS = 0.5
+# OCI の側の時間切れは、sandbox の中の `timeout` が部分の出力を返した後に効くようにする。
+_OUTER_TIMEOUT_MARGIN_SECONDS = 15
+_STATUS_TTL_SECONDS = 300.0
+SWEEP_INTERVAL_SECONDS = 300.0
+_LIVE_STATES = frozenset({"CREATING", "RUNNING", "UPDATING"})
+# 終わった Run の状態（`RunStatus` の値）。
+_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+_sleep: Callable[[float], None] = time.sleep
+
+# OCI の Sandboxes が使えるリージョン（公式の一覧。Project と同じリージョンを使う）。
+# https://docs.oracle.com/en-us/iaas/Content/generative-ai/sandbox-regions.htm
+SANDBOX_REGIONS: tuple[str, ...] = (
+    "ap-osaka-1",
+    "ap-hyderabad-1",
+    "eu-frankfurt-1",
+    "me-riyadh-1",
+    "sa-saopaulo-1",
+    "uk-london-1",
+    "us-ashburn-1",
+    "us-chicago-1",
+    "us-phoenix-1",
+)
+
+StatusReason = Literal["not_configured", "disabled", "forbidden", "unreachable"]
+
+
+class SandboxStatus(BaseModel):
+    """Sandbox を使えるか（「実行環境」の画面と、Run にツールを渡すかの判定）。"""
+
+    usable: bool = False
+    reason: StatusReason | None = None
+    # Project の Sandbox が有効か・外部通信の方針（`ALLOW_ALL` など）・Sandbox の API を呼べたか。
+    # None は確かめていない。
+    project_enabled: bool | None = None
+    network_mode: str | None = None
+    accessible: bool | None = None
+
+
+class OciSandboxApi:
+    """OCI の SDK の薄い包み（テストはスタブに差し替える。`api_factory`）。"""
+
+    def __init__(self, config: SandboxRuntimeConfig) -> None:
+        oci: Any = import_module("oci")
+        sandbox_sdk: Any = import_module("oci.generative_ai_sandbox")
+
+        settings = get_settings()
+        self.project = config.project_ocid
+        self._models = sandbox_sdk.models
+        self._auth = load_oci_config_without_prompt(
+            oci.config, settings.oci_config_file, settings.oci_config_profile, region=config.region
+        )
+        self._client = sandbox_sdk.GenerativeAiSandboxClient(
+            self._auth,
+            service_endpoint=f"https://inference.generativeai.{config.region}.oci.oraclecloud.com",
+            timeout=(10, 60),
+        )
+
+    def project_config(self) -> Any:
+        sdk: Any = import_module("oci.generative_ai")
+        client = sdk.GenerativeAiClient(self._auth, timeout=(5, 15))
+        return client.get_generative_ai_project(self.project).data.sandbox_config
+
+    def list(self, **filters: Any) -> list[Any]:
+        pagination: Any = import_module("oci.pagination")
+        return list(
+            pagination.list_call_get_all_results(
+                self._client.list_sandboxes, project_id=self.project, **filters
+            ).data
+        )
+
+    def create(self, name: str) -> Any:
+        details = self._models.CreateSandboxDetails(
+            display_name=name,
+            runtime=RUNTIME,
+            shape=SHAPE,
+            expires_in_minutes=LIFETIME_MINUTES,
+        )
+        return self._client.create_sandbox(self.project, details).data
+
+    def get(self, sandbox_id: str) -> Any:
+        return self._client.get_sandbox(sandbox_id).data
+
+    def extend(self, sandbox_id: str, seconds: int) -> None:
+        self._client.extend_sandbox(
+            sandbox_id, self._models.ExtendSandboxDetails(additional_duration=f"PT{seconds}S")
+        )
+
+    def stop(self, sandbox_id: str) -> None:
+        self._client.stop_sandbox(sandbox_id, self._models.StopSandboxDetails(is_force=False))
+
+    def delete(self, sandbox_id: str) -> None:
+        self._client.delete_sandbox(sandbox_id)
+
+    def start_command(self, sandbox_id: str, command: str, timeout_seconds: int) -> str:
+        details = self._models.RunSandboxCommandDetails(
+            command=command, timeout=f"PT{timeout_seconds}S"
+        )
+        return str(self._client.run_sandbox_command(sandbox_id, details).data.id)
+
+    def get_command(self, sandbox_id: str, command_id: str) -> Any:
+        return self._client.get_sandbox_command(sandbox_id, command_id).data
+
+    def command_output(self, sandbox_id: str, command_id: str) -> Any:
+        return self._client.get_sandbox_command_output(sandbox_id, command_id, from_seq=0).data
+
+    def cancel_command(self, sandbox_id: str, command_id: str) -> None:
+        self._client.cancel_sandbox_command(
+            sandbox_id, command_id, self._models.CancelSandboxCommandDetails(signal="SIGTERM")
+        )
+
+
+api_factory: Callable[[SandboxRuntimeConfig], Any] = OciSandboxApi
+
+
+# ---- 状態 ------------------------------------------------------------------
+
+_status_lock = Lock()
+_status_cache: tuple[SandboxRuntimeConfig, float, SandboxStatus] | None = None
+
+
+def sandbox_status(*, refresh: bool = False) -> SandboxStatus:
+    """今の設定で Sandbox を使えるか（OCI への確認は読むだけ。結果は短い間だけ使い回す）。"""
+    global _status_cache
+    config = runtime_config_store.get_sandbox()
+    if not config.project_ocid or not config.region:
+        return SandboxStatus(reason="not_configured")
+    with _status_lock:
+        cached = _status_cache
+        if (
+            not refresh
+            and cached is not None
+            and cached[0] == config
+            and time.monotonic() - cached[1] < _STATUS_TTL_SECONDS
+        ):
+            return cached[2]
+    status = _check_status(config)
+    with _status_lock:
+        # 通信の失敗は使い回さない（直ったらすぐ使えるようにする）。
+        _status_cache = (
+            None if status.reason == "unreachable" else (config, time.monotonic(), status)
+        )
+    return status
+
+
+def _check_status(config: SandboxRuntimeConfig) -> SandboxStatus:
+    status = SandboxStatus()
+    try:
+        api = api_factory(config)
+        project = api.project_config()
+        status.project_enabled = bool(project is not None and project.is_enabled)
+        if not status.project_enabled:
+            status.reason = "disabled"
+            return status
+        networking = getattr(project, "sandbox_outbound_networking_config", None)
+        policy = getattr(networking, "network_policy", None)
+        status.network_mode = getattr(policy, "mode", None) or getattr(
+            networking, "network_mode", None
+        )
+        api.list(lifecycle_state="RUNNING")
+        status.accessible = True
+        status.usable = True
+    except Exception as exc:  # 状態の確認は失敗も状態として返す
+        # OCI は権限が無い相手にも 404 を返す（NotAuthorizedOrNotFound）。
+        forbidden = getattr(exc, "status", None) in {401, 403, 404}
+        status.reason = "forbidden" if forbidden else "unreachable"
+        status.accessible = False if forbidden else None
+        logger.warning("agent_sandbox_status_failed", extra=safe_exception_fields(exc))
+    return status
+
+
+_REASON_MESSAGES: dict[str, str] = {
+    "off": "Sandbox がオフです。",
+    "not_configured": "Sandbox の Project とリージョンが設定されていません。",
+    "disabled": "Project の Sandbox が無効です。",
+    "forbidden": "Sandbox を使う権限が無いか、Project が見つかりません。",
+    "unreachable": "OCI の Sandbox の状態を確認できません。",
+}
+
+
+def unavailable_reason() -> str | None:
+    """`sandbox_run` を渡せない理由（使えるなら None）。"""
+    if not runtime_config_store.get_sandbox().enabled:
+        return _REASON_MESSAGES["off"]
+    status = sandbox_status()
+    return None if status.usable else _REASON_MESSAGES[status.reason or "unreachable"]
+
+
+# ---- 実行 ------------------------------------------------------------------
+
+# 同じ Run の並行の呼び出しが sandbox を 2 つ作らないための lock。
+# ponytail: 作成の間（約 10 秒）はほかの Run も待つ。並行が増えたら Run ごとの lock にする。
+_sandbox_lock = Lock()
+
+
+def _raise_if_aborted() -> None:
+    abort = current_call_abort()
+    if abort is not None and abort.aborted:
+        abort.note_interrupted()
+        raise ExternalToolError(TOOL_CALL_ABORTED_CODE, TOOL_CALL_ABORTED_MESSAGE)
+
+
+def _live(api: Any, run_id: str) -> Any | None:
+    items = api.list(display_name=f"{DISPLAY_NAME_PREFIX}{run_id}")
+    return next((item for item in items if item.lifecycle_state in _LIVE_STATES), None)
+
+
+def _sandbox_for(api: Any, run_id: str) -> str:
+    """この Run の sandbox（無ければ作る）。動いているものは期限を延ばして返す。"""
+    with _sandbox_lock:
+        found = _live(api, run_id)
+        sandbox: Any = found or api.create(f"{DISPLAY_NAME_PREFIX}{run_id}")
+        sandbox_id = str(sandbox.id)
+        deadline = time.monotonic() + _START_TIMEOUT_SECONDS
+        while sandbox.lifecycle_state != "RUNNING":
+            _raise_if_aborted()
+            if sandbox.lifecycle_state not in _LIVE_STATES or time.monotonic() > deadline:
+                raise ExternalToolError(
+                    "sandbox.start_failed",
+                    "Sandbox を開始できませんでした。もう一度試してください。",
+                )
+            _sleep(_POLL_SECONDS)
+            sandbox = api.get(sandbox_id)
+    if found is not None:
+        _extend(api, sandbox)
+    return sandbox_id
+
+
+def _extend(api: Any, sandbox: Any) -> None:
+    expires = getattr(sandbox, "time_expires", None)
+    if expires is None:
+        return
+    remaining = (expires - datetime.now(UTC)).total_seconds()
+    missing = int(LIFETIME_MINUTES * 60 + MAX_COMMAND_TIMEOUT_SECONDS - remaining)
+    if missing < 60:
+        return
+    try:
+        api.extend(str(sandbox.id), missing)
+    except Exception as exc:  # 延ばせなくても、今の期限までは使える
+        logger.warning("agent_sandbox_extend_failed", extra=safe_exception_fields(exc))
+
+
+def _wrapped(command: str, timeout_seconds: int) -> str:
+    """時間の上限を付け、出力をファイルに受けて上限までを返すコマンド（終了コードは元のまま）。"""
+    # 書けるのは作業の場所（/workspace）だけ（/tmp は読み取り専用）。`$$` は並行の呼び出しの分離。
+    limit = MAX_OUTPUT_BYTES + 1
+    return (
+        f"o=/workspace/.agent-out-$$; e=/workspace/.agent-err-$$; "
+        f'timeout -k 2 {timeout_seconds} /bin/sh -c {shlex.quote(command)} >"$o" 2>"$e"; '
+        f'code=$?; head -c {limit} "$o"; head -c {limit} "$e" >&2; rm -f "$o" "$e"; exit $code'
+    )
+
+
+def _clipped(text: str) -> tuple[str, bool]:
+    data = text.encode("utf-8", errors="replace")
+    if len(data) <= MAX_OUTPUT_BYTES:
+        return text, False
+    return data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore"), True
+
+
+def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> dict[str, Any]:
+    started = time.monotonic()
+    command_id = api.start_command(
+        sandbox_id,
+        _wrapped(command, timeout_seconds),
+        timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS,
+    )
+    deadline = started + timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS * 2
+    while True:
+        try:
+            _raise_if_aborted()
+        except ExternalToolError:
+            with suppress(Exception):
+                api.cancel_command(sandbox_id, command_id)
+            raise
+        record = api.get_command(sandbox_id, command_id)
+        if record.time_finished is not None or record.exit_code is not None:
+            break
+        if time.monotonic() > deadline:
+            with suppress(Exception):
+                api.cancel_command(sandbox_id, command_id)
+            break
+        _sleep(_POLL_SECONDS)
+    elapsed = time.monotonic() - started
+    output = api.command_output(sandbox_id, command_id)
+    stdout, stdout_cut = _clipped(output.stdout or "")
+    stderr, stderr_cut = _clipped(output.stderr or "")
+    exit_code = record.exit_code
+    return {
+        "exit_code": exit_code,
+        # `timeout` は 124（-k で止めたら 137）、OCI の時間切れは -1 を返す。コマンド自身の
+        # 同じ終了コードと分けるため、経過の時間も見る。
+        "timed_out": exit_code in {None, -1, 124, 137} and elapsed >= timeout_seconds,
+        "stdout": stdout,
+        "stderr": stderr,
+        "truncated": stdout_cut or stderr_cut,
+        "duration_ms": int(elapsed * 1000),
+        "sandbox_id": sandbox_id,
+    }
+
+
+def _files_lost(run_id: str, sandbox_id: str) -> bool:
+    """この Run の前の呼び出しが、別の（失効した）sandbox で動いたか。"""
+    from app.features.agent.runtime import runtime_repository
+
+    with suppress(KeyError):
+        for step in reversed(runtime_repository.get_run(run_id).steps):
+            output = step.tool_result.output if step.tool_result is not None else None
+            if (
+                step.tool_call is not None
+                and step.tool_call.name == SANDBOX_RUN_TOOL
+                and isinstance(output, dict)
+                and output.get("sandbox_id")
+            ):
+                return bool(output["sandbox_id"] != sandbox_id)
+    return False
+
+
+def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> dict[str, Any]:
+    if reason := unavailable_reason():
+        raise ExternalToolError("sandbox.unavailable", reason)
+    if not context.run_id:
+        raise ExternalToolError(
+            "sandbox.run_required", "Sandbox は業務 Agent の実行の中だけで使えます。"
+        )
+    timeout_seconds = int(arguments.get("timeout_seconds") or DEFAULT_COMMAND_TIMEOUT_SECONDS)
+    outcome = "error"
+    try:
+        api = api_factory(runtime_config_store.get_sandbox())
+        sandbox_id = _sandbox_for(api, context.run_id)
+        result = _execute(api, sandbox_id, str(arguments["command"]), timeout_seconds)
+        outcome = (
+            "timeout" if result["timed_out"] else "ok" if result["exit_code"] == 0 else "nonzero"
+        )
+    except ExternalToolError as exc:
+        if exc.code == TOOL_CALL_ABORTED_CODE:
+            outcome = "cancelled"
+        raise
+    except Exception as exc:  # OCI の誤りの本文（OCID を含む）を外へ出さない
+        logger.warning(
+            "agent_sandbox_command_failed",
+            extra={"run_id": context.run_id, **safe_exception_fields(exc)},
+        )
+        status = getattr(exc, "status", None)
+        raise ExternalToolError(
+            "sandbox.request_failed",
+            _REASON_MESSAGES["forbidden"]
+            if status in {401, 403, 404}
+            else "Sandbox でコマンドを実行できませんでした。時間をおいて試してください。",
+            {"status": status} if isinstance(status, int) else None,
+        ) from exc
+    finally:
+        SANDBOX_COMMANDS_TOTAL.labels(outcome=outcome).inc()
+    logger.info(
+        "agent_sandbox_command",
+        extra={
+            "run_id": context.run_id,
+            "sandbox_id": sandbox_id,
+            "shape": SHAPE,
+            "exit_code": result["exit_code"],
+            "timed_out": result["timed_out"],
+            "duration_ms": result["duration_ms"],
+        },
+    )
+    if _files_lost(context.run_id, sandbox_id):
+        result["notice"] = (
+            "前の Sandbox は期限が切れたため、新しい Sandbox で実行しました。"
+            "前の呼び出しで作ったファイルは消えています。必要なら作り直してください。"
+        )
+    return result
+
+
+SANDBOX_RUN_DEFINITION = ToolDefinition(
+    name=SANDBOX_RUN_TOOL,
+    title="コマンドの実行",
+    description=(
+        "隔離された Linux の環境（Sandbox）で、シェルのコマンドを実行する。計算・データの変換・"
+        "コードの動作の確認に使う。\n\n"
+        "## Step 1: コマンドを渡す\n"
+        "Python 3.11（標準ライブラリだけ）とシェルの基本のコマンドが使える。作業の場所は "
+        "/workspace。複数行のコードはヒアドキュメントで渡す。入力のデータはコマンドの中に書く。"
+        "パスワード・API キーなどの秘密の値を書かない。\n\n"
+        "## Step 2: 結果を確かめる\n"
+        "exit_code が 0 以外なら失敗。stderr を見て直す。timed_out が true なら時間切れ。"
+        "truncated が true なら、stdout・stderr はそれぞれ "
+        f"{MAX_OUTPUT_BYTES} バイトで切れている。\n\n"
+        "同じ実行の中では、作ったファイルが次の呼び出しにも残る。notice があれば残っていない。"
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": MAX_COMMAND_CHARS,
+                "description": "実行するシェルのコマンド",
+            },
+            "timeout_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": MAX_COMMAND_TIMEOUT_SECONDS,
+                "description": f"時間の上限（秒）。省略すると {DEFAULT_COMMAND_TIMEOUT_SECONDS}",
+            },
+        },
+        "required": ["command"],
+        "additionalProperties": False,
+    },
+    output_schema={
+        "type": "object",
+        "properties": {
+            "exit_code": {"type": ["integer", "null"]},
+            "timed_out": {"type": "boolean"},
+            "stdout": {"type": "string"},
+            "stderr": {"type": "string"},
+            "truncated": {"type": "boolean"},
+            "duration_ms": {"type": "integer"},
+            "sandbox_id": {"type": "string"},
+            "notice": {"type": "string"},
+        },
+    },
+    permission_level=ToolPermissionLevel.SENSITIVE,
+    side_effects=True,
+    # SDK の時間切れはこの 2 倍。sandbox の開始・コマンドの上限・後の読み取りを収める。
+    timeout_seconds=_START_TIMEOUT_SECONDS + MAX_COMMAND_TIMEOUT_SECONDS + 60,
+    audit_tags=["sandbox", "code"],
+)
+
+
+def sandbox_run_tool() -> tuple[ToolDefinition, ToolHandler]:
+    """`tool_registry` に登録する `sandbox_run`（定義と handler）。"""
+    return SANDBOX_RUN_DEFINITION, _run_command
+
+
+# ---- 後始末（#5129） --------------------------------------------------------
+
+
+def _used_sandbox(run: Any) -> bool:
+    return any(
+        step.tool_call is not None and step.tool_call.name == SANDBOX_RUN_TOOL for step in run.steps
+    )
+
+
+def _remove(api: Any, sandbox_id: str) -> None:
+    """sandbox を止めて、記録も消す（止めた記録は一覧に残り続ける）。
+
+    作成の途中（約 10 秒）は止められず、止まりきる前は消せない（どちらも 409）。
+    期限で終わった sandbox の記録（`FAILED`）は、後の確認のために残す。
+    """
+    stopping = False
+    for _ in range(int(_START_TIMEOUT_SECONDS / _POLL_SECONDS)):
+        state = api.get(sandbox_id).lifecycle_state
+        if state == "STOPPED":
+            api.delete(sandbox_id)
+            return
+        if state == "RUNNING" and not stopping:
+            api.stop(sandbox_id)
+            stopping = True
+            continue
+        if state in {"FAILED", "DELETING", "DELETED"}:
+            return
+        _sleep(_POLL_SECONDS)
+
+
+def _stop_run_sandbox(run_id: str) -> None:
+    from app.features.agent.runtime import runtime_repository
+
+    run = runtime_repository.get_run(run_id)
+    config = runtime_config_store.get_sandbox()
+    if (
+        run.status.value not in _TERMINAL_STATUSES
+        or not _used_sandbox(run)
+        or not config.project_ocid
+    ):
+        return
+    api = api_factory(config)
+    # 取消と同時に作成が進んでいることがある。作成が終わるのを待ってから探す。
+    with _sandbox_lock:
+        found = _live(api, run_id)
+    if found is not None:
+        _remove(api, str(found.id))
+
+
+async def stop_run_sandbox(run_id: str) -> None:
+    """終わった Run の sandbox を止める（止められなくても Run の結果は変えない。期限で止まる）。"""
+    try:
+        await asyncio.to_thread(_stop_run_sandbox, run_id)
+    except Exception as exc:  # Run は終わっている
+        logger.warning(
+            "agent_sandbox_stop_failed", extra={"run_id": run_id, **safe_exception_fields(exc)}
+        )
+
+
+def sweep_sandboxes() -> int:
+    """終わった Run の、止め漏れた sandbox を止める（止めた数）。
+
+    この Agent の保存先に無い Run の sandbox は触らない（同じ Project を使う別の環境のもの）。
+    """
+    from app.features.agent.runtime import runtime_repository
+
+    config = runtime_config_store.get_sandbox()
+    if not config.project_ocid or not config.region:
+        return 0
+    api = api_factory(config)
+    stopped = 0
+    for item in api.list(lifecycle_state="RUNNING"):
+        name = str(item.display_name or "")
+        if not name.startswith(DISPLAY_NAME_PREFIX):
+            continue
+        try:
+            run = runtime_repository.get_run(name.removeprefix(DISPLAY_NAME_PREFIX))
+        except KeyError:
+            continue
+        if run.status.value in _TERMINAL_STATUSES:
+            _remove(api, str(item.id))
+            stopped += 1
+    return stopped
+
+
+async def run_sandbox_sweeper() -> None:
+    """止め漏れの後始末を定期に回す（API のプロセスの lifespan。起動時にも 1 回）。"""
+    from app.features.agent import storage_bootstrap
+
+    while True:
+        if storage_bootstrap.is_ready():
+            try:
+                stopped = await asyncio.to_thread(sweep_sandboxes)
+                if stopped:
+                    logger.info("agent_sandbox_swept", extra={"count": stopped})
+            except Exception as exc:  # 後始末の失敗で API を止めない
+                logger.warning("agent_sandbox_sweep_failed", extra=safe_exception_fields(exc))
+            await asyncio.sleep(SWEEP_INTERVAL_SECONDS)
+        else:
+            await asyncio.sleep(5)

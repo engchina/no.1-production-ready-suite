@@ -77,6 +77,7 @@ async def _application_lifespan(_: FastAPI) -> AsyncIterator[None]:
         capture_content=lambda: get_security_service().trace_recording.enabled(),
     ):
         scheduler: asyncio.Task[None] | None = None
+        sweeper: asyncio.Task[None] | None = None
         try:
             storage_bootstrap.start_background_load()
             await start_trace_export_retry_worker()
@@ -86,12 +87,18 @@ async def _application_lifespan(_: FastAPI) -> AsyncIterator[None]:
             from app.features.agent.automations import run_scheduler
 
             scheduler = asyncio.create_task(run_scheduler())
+            # 止め漏れた Sandbox の後始末（#5129）。
+            from app.features.agent.sandbox import run_sandbox_sweeper
+
+            sweeper = asyncio.create_task(run_sandbox_sweeper())
             yield
         finally:
-            if scheduler is not None:
-                scheduler.cancel()
+            for background in (scheduler, sweeper):
+                if background is None:
+                    continue
+                background.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
-                    await scheduler
+                    await background
             await asyncio.to_thread(storage_bootstrap.stop_background_load)
             await stop_trace_export_retry_worker()
             # 待っている span を書いてから終える（書けなければ書き手がログに残す）。

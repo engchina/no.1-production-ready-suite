@@ -43,6 +43,7 @@ ItemKind = Literal[
     "skill",
     "mcp_connection",
     "tool_policy",
+    "sandbox",
     "evaluation_set",
     "evaluation_job",
     "automation",
@@ -50,6 +51,8 @@ ItemKind = Literal[
 ITEM_KINDS: tuple[ItemKind, ...] = (
     "mcp_connection",
     "tool_policy",
+    # Sandbox の設定（#5128）。
+    "sandbox",
     "skill",
     # 業務 Agent の自動実行（#784。スケジュールで実行する）。
     "automation",
@@ -382,6 +385,10 @@ def save_tool_policy(policy: Any) -> None:
     )
 
 
+def save_sandbox(config: Any) -> None:
+    _put("sandbox", "default", config.model_dump(mode="json"))
+
+
 def save_automation(automation_id: str, document: JsonObject) -> None:
     _put("automation", automation_id, document)
 
@@ -465,6 +472,8 @@ def _restore_item(kind: ItemKind, document: JsonObject) -> None:
             ask=sorted(item.ask),
             deny=sorted(item.deny),
         )
+    elif kind == "sandbox":
+        runtime_config_store.set_sandbox(item)
     elif kind == "skill":
         skill_registry.restore_custom(item)
     elif kind == "automation":
@@ -477,7 +486,11 @@ def _restore_item(kind: ItemKind, document: JsonObject) -> None:
 
 def _parse_item(kind: ItemKind, document: JsonObject) -> Any:
     """保存した 1 件を、登録先の型にする（秘密は復号する。不正なら例外）。"""
-    from app.features.agent.config import McpConnectionConfig, ToolPolicyRuntimeConfig
+    from app.features.agent.config import (
+        McpConnectionConfig,
+        SandboxRuntimeConfig,
+        ToolPolicyRuntimeConfig,
+    )
     from app.features.agent.skills import AgentSkillDefinition
 
     document = _with_secrets(kind, document, _opened_secrets)
@@ -499,6 +512,8 @@ def _parse_item(kind: ItemKind, document: JsonObject) -> Any:
             ask=set(names["ask"]),
             deny=set(names["deny"]),
         )
+    if kind == "sandbox":
+        return SandboxRuntimeConfig.model_validate(document)
     if kind == "skill":
         return AgentSkillDefinition.model_validate(document)
     if kind == "automation":
@@ -544,8 +559,11 @@ def reload_control_plane() -> dict[str, int] | None:
                     extra={"kind": kind, "item_id": item_id, **safe_exception_fields(exc)},
                 )
     policies = parsed["tool_policy"]
+    sandboxes = parsed["sandbox"]
     runtime_config_store.replace_restored(
-        parsed["mcp_connection"], policies[-1] if policies else None
+        parsed["mcp_connection"],
+        policies[-1] if policies else None,
+        sandboxes[-1] if sandboxes else None,
     )
     for skill_id in skill_registry.replace_runtime(parsed["skill"]):
         logger.warning(

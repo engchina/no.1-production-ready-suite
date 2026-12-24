@@ -46,6 +46,9 @@ from pr_backend_core.observability.call_policy import capture_call_content
 from pr_backend_core.observability.trace_store import StoredTraceSpan, trace_progress_events
 from pr_backend_core.observability.tracing import SpanDisplay, SpanUpdate
 
+# `sandbox_run`（`sandbox.SANDBOX_RUN_TOOL`。import すると循環するので名前だけを持つ）。
+SANDBOX_RUN = "sandbox_run"
+
 if TYPE_CHECKING:
     from app.features.agent.confirmation import ConfirmationRequest
     from app.features.agent.runtime import ApprovalRequest, RunState, RunStep
@@ -244,11 +247,44 @@ def tool_details(
     if result is not None and result.error:
         fields.append((_DETAIL_ERROR, result.error))
     code: list[tuple[str | None, str, Literal["json", "sql", "text"] | None]] = []
+    if call is not None and call.name == SANDBOX_RUN:
+        sandbox_fields, code = _sandbox_details(call, result)
+        return chat_progress_details(fields=[*fields, *sandbox_fields], code=code)
     if call is not None and call.arguments:
         code.append((_DETAIL_ARGUMENTS, _json_text(call.arguments), "json"))
     if result is not None and result.output is not None:
         code.append((_DETAIL_RESULT, _json_text(result.output), "json"))
     return chat_progress_details(fields=fields, code=code)
+
+
+def _sandbox_details(
+    call: ToolCall, result: ToolResult | None
+) -> tuple[
+    list[tuple[str, object]],
+    list[tuple[str | None, str, Literal["json", "sql", "text"] | None]],
+]:
+    """`sandbox_run` の詳細（#5131）。JSON にせず、コマンドと出力を改行のまま分けて出す。"""
+    output = result.output if result is not None and isinstance(result.output, dict) else {}
+    fields: list[tuple[str, object]] = []
+    if output:
+        exit_code = output.get("exit_code")
+        if output.get("timed_out"):
+            fields.append(("終了コード", "時間切れ"))
+        else:
+            fields.append(("終了コード", "0" if exit_code == 0 else f"{exit_code}（失敗）"))
+        duration = output.get("duration_ms")
+        if isinstance(duration, int):
+            fields.append(("実行の時間", f"{duration / 1000:.1f} 秒"))
+        if output.get("truncated"):
+            fields.append(("出力", "上限を超えたため、途中で切れています。"))
+        if output.get("notice"):
+            fields.append(("お知らせ", output["notice"]))
+    texts = (
+        ("コマンド", call.arguments.get("command")),
+        ("標準出力", output.get("stdout")),
+        ("標準エラー", output.get("stderr")),
+    )
+    return fields, [(label, str(text), "text") for label, text in texts if text]
 
 
 def tool_step_details(step: RunStep) -> ChatProgressStepDetails | None:
