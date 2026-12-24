@@ -2024,6 +2024,9 @@ export interface EvaluationCase {
   answerable?: boolean | null;
   /** 分類（#1226）。結果の分類ごとの内訳に使う。 */
   category?: EvaluationCaseCategory | null;
+  /** 質問への答えになる判定と、自由な分類（#7147）。 */
+  expected_verdict?: string | null;
+  group?: string | null;
   /** 業務支援の採点（#1231）。必須の回答要点。 */
   required_answer_points?: string[];
   /** required_answer_points と同等の別の手順の列（#1284）。いちばん点の高い列で採点する。 */
@@ -2091,6 +2094,8 @@ export interface EvaluationImportRow {
   has_standard_answer: boolean;
   /** 案内すべき画面（Excel に書いた元の行。#2402。古い作業状態には無い）。 */
   required_answer_points?: string[];
+  expected_verdict?: string | null;
+  group?: string | null;
 }
 
 /**
@@ -2199,6 +2204,38 @@ export interface EvaluationCategorySummary {
  metric_case_counts:Partial<Record<EvaluationMetricName,number>>;
 }
 
+/** 自由な分類ごとの結果（#7147）。 */
+export interface EvaluationGroupSummary extends EvaluationCategorySummary {
+  metrics: Partial<Record<EvaluationMetricName | "verdict_accuracy", number | null>>;
+  verdict_macro_f1: number | null;
+}
+
+/** 判定の一致の集計（#7147）。率は分母が 0 のとき null。 */
+export interface EvaluationVerdictSummary {
+  case_count: number;
+  unstated_count: number;
+  accuracy: number;
+  macro_f1: number;
+  scores: {
+    verdict: string;
+    expected_count: number;
+    stated_count: number;
+    correct_count: number;
+    precision: number | null;
+    recall: number | null;
+    f1: number;
+  }[];
+}
+
+/** 期待する判定と、回答が述べた判定（#7147）。completed で stated が null なら述べていない。 */
+export interface EvaluationVerdictReading {
+  status: string;
+  expected: string;
+  stated: string | null;
+  evidence: string | null;
+  message: string | null;
+}
+
 /** 複数往復のケースの 1 回の回答の採点（#1284）。turn 0 は最初の質問への回答。 */
 export interface EvaluationTurnResult {
   turn: number;
@@ -2232,6 +2269,7 @@ export interface EvaluationCaseResult extends Partial<Record<EvaluationMetricNam
   retrieved_document_ids: string[]; relevant_document_ids:string[]; hit_document_ids:string[];
   observed_outcome?: EvaluationOutcome|null; outcome_source?:string|null;
   missing_evidence?:string[]; answer_evaluation?:EvaluationAnswerJudgement|null; answer_coverage?:number|null;
+  group?:string|null; verdict_reading?:EvaluationVerdictReading|null;
   guardrail_warnings:string[]; failure_reasons:string[]; diagnostics:SearchDiagnostics;
   elapsed_ms:number; error_type:string|null; error_stage?:string|null; error_message:string|null;
 }
@@ -2250,6 +2288,8 @@ export type EvaluationMetrics = Partial<Record<EvaluationMetricName | Evaluation
  metric_case_counts?:Partial<Record<EvaluationMetricName | EvaluationReferenceMetricName,number>>; passed:boolean|null;
  applied_thresholds?:Partial<Record<EvaluationMetricName,number>>;
  threshold_failures:EvaluationThresholdFailure[]; failure_reason_counts:Partial<Record<string,number>>;
+ verdict_summary?:EvaluationVerdictSummary|null;
+ group_breakdown?:Partial<Record<string,EvaluationGroupSummary>>;
  category_breakdown?:Partial<Record<string,EvaluationCategorySummary>>;
  split_breakdown?:Partial<Record<string,EvaluationSplitSummary>>;
  case_results:EvaluationCaseResult[]; comparison?:EvaluationComparison|null;

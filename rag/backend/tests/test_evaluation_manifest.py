@@ -149,6 +149,17 @@ async def test_manifest_identifies_conditions_without_secrets(monkeypatch: Monke
     assert comparison_differences(manifest, await _manifest(oracle)) == []
 
 
+async def test_unused_verdict_and_group_keep_the_hash_of_earlier_results() -> None:
+    """任意の 2 項目（#7147）を書いていない評価セットの hash は、足す前の版と同じ値になる。"""
+    case = {"id": "c1", "query": "合成の質問", "standard_answer": "合成の標準回答"}
+    before = await _manifest(FakeOracle(), _request(cases=[case]))
+    assert before["evaluation_set"]["sha256"] == (
+        "b173cdc1153291192e133837daac472fa064a66accd2a62139827be614c16b11"
+    )
+    after = await _manifest(FakeOracle(), _request(cases=[{**case, "expected_verdict": "可"}]))
+    assert comparison_differences(before, after) == ["evaluation_set.sha256"]
+
+
 async def test_manifest_detects_condition_differences() -> None:
     oracle = FakeOracle()
     base = await _manifest(oracle)

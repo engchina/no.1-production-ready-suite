@@ -219,7 +219,11 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
     PromptStage(
         "evaluation",
         "evaluation",
-        (("correctness", "rag_engine.evaluation.answer_eval:CORRECTNESS_PROMPT"),),
+        (
+            ("correctness", "rag_engine.evaluation.answer_eval:CORRECTNESS_PROMPT"),
+            # 期待する判定のあるケースだけ、別の呼び出しで使う。
+            ("verdict", "rag_engine.evaluation.answer_eval:VERDICT_PROMPT"),
+        ),
     ),
 )
 
