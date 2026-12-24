@@ -729,7 +729,11 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       });
     });
     cy.on("tap", (event) => { if (event.target === cy) setMenu(null); });
-    cy.on("dbltap", "node", (event) => latest.current.onExpand?.((event.target as NodeSingular).id()));
+    // 上で待たせた選択の通知の後に展開する（狭い幅で、選択で開くシートが、展開した図を覆わない。#7142）。
+    cy.on("dbltap", "node", (event) => {
+      const id = (event.target as NodeSingular).id();
+      queueMicrotask(() => { if (alive) latest.current.onExpand?.(id); });
+    });
     cy.on("cxttap", "node", (event) => {
       const node = event.target as NodeSingular;
       if (!node.selected()) {
