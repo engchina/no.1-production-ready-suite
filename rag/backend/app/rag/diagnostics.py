@@ -130,17 +130,10 @@ def rag_config_fingerprint(settings: Settings | None = None) -> str:
             resolved_settings.rag_rerank_min_relevance_fallback_ratio
         ),
         # 段ごとの追加の検索の予算(#4141)。
-        "request_coverage_chunks_per_subquestion": (
-            resolved_settings.rag_request_coverage_chunks_per_subquestion
-        ),
         "request_coverage_deadline_seconds": (
             resolved_settings.rag_request_coverage_deadline_seconds
         ),
         "request_coverage_max_chunks": resolved_settings.rag_request_coverage_max_chunks,
-        "request_coverage_max_queries": resolved_settings.rag_request_coverage_max_queries,
-        "request_coverage_max_subquestions": (
-            resolved_settings.rag_request_coverage_max_subquestions
-        ),
         "guide_step_chunks_per_step": resolved_settings.rag_guide_step_chunks_per_step,
         "guide_step_deadline_seconds": resolved_settings.rag_guide_step_deadline_seconds,
         # 用語・業務ガイドの使い方(#4141。内容の版は manifest の profiles に残す)。

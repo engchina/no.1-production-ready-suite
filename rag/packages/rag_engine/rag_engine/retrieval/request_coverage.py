@@ -12,17 +12,12 @@ from rag_engine.retrieval.answer_requirements import answer_requirements
 
 @dataclass(frozen=True)
 class CoverageBudget:
-    """欠けた要求の再検索の予算（handoff §11.3 の「検索の回数・根拠の数・期限」）。"""
+    """全文検索の語数上限を超えた質問の、要求別の補完の予算（根拠の数・期限。回数は追加の検索の共有の枠で数える）。"""
 
-    # 再検索する要求の数（1 要求 1 回）。
-    max_queries: int = 2
-    # 再検索で回答の材料に足す根拠の数の合計（要求ごとの検索の top_k は、これを要求の数で割った件数。#5173）。
+    # 補完で回答の材料に足す根拠の数の合計（要求ごとの検索の top_k は、これを要求の数で割った件数。#5173）。
     max_chunks: int = 4
-    # 再検索の全体の期限（秒）。期限を過ぎたら次の要求の検索を始めない（実行中の 1 回は中断しない）。
+    # 補完の全体の期限（秒）。期限を過ぎたら次の要求の検索を始めない（実行中の 1 回は中断しない）。
     deadline_seconds: float = 10.0
-    # 小問ごとの検索をする小問の数（1 小問 1 回）と、小問ごとに回答の材料に足す根拠（親）の数 (#2399)。
-    max_subquestions: int = 5
-    chunks_per_subquestion: int = 2
 
 
 @dataclass(frozen=True)
@@ -42,10 +37,9 @@ class RequestTarget:
 
 @dataclass
 class CoverageUsage:
-    """生成前と生成後の再検索で共有する使用量。設定の上限を段ごとにリセットしない。"""
+    """要求別の補完の使用量。"""
 
     queries: int = 0
-    subquestions: int = 0
     chunks: int = 0
     elapsed_seconds: float = 0.0
     searched_queries: list[str] = field(default_factory=list)
@@ -53,8 +47,6 @@ class CoverageUsage:
     def remaining(self, budget: CoverageBudget) -> CoverageBudget:
         return replace(
             budget,
-            max_queries=max(0, budget.max_queries - self.queries),
-            max_subquestions=max(0, budget.max_subquestions - self.subquestions),
             max_chunks=max(0, budget.max_chunks - self.chunks),
             deadline_seconds=max(0.0, budget.deadline_seconds - self.elapsed_seconds),
         )

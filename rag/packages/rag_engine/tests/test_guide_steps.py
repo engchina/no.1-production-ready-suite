@@ -327,8 +327,8 @@ def test_search_guide_steps_respects_disabled_and_budget(monkeypatch: pytest.Mon
     assert trace["required_acquisition"]["incomplete_step_ids"] == ["s1"]
 
 
-def test_guide_steps_and_request_coverage_share_one_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    """手順ごとの検索と根拠の無い要求の再検索は、追加の検索の枠を 1 か所で数える。"""
+def test_guide_steps_and_overflow_searches_share_one_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """手順ごとの検索と語数上限を超えた質問の補完は、追加の検索の枠を 1 か所で数える。"""
     _patch_search(monkeypatch, {})
     settings = _settings(extra_retrieval_max_queries=3, guide_step_max_queries=4)
     budget = ExtraRetrievalBudget.from_settings(settings)
@@ -338,8 +338,8 @@ def test_guide_steps_and_request_coverage_share_one_budget(monkeypatch: pytest.M
     # 手順の検索は枠の 3 回まで（手順 B の 2 回目の検索は枠の外）。
     assert trace["stop_reason"] == "max_queries"
     assert budget.used == {"guide_required": 3} and budget.remaining == 0
-    # 残りの無い枠では、再検索の回数は 0 になる。
-    assert budget.allowance(settings.request_coverage_max_queries) == 0
+    # 残りの無い枠では、補完の検索の回数は 0 になる。
+    assert budget.allowance(1) == 0
 
 
 def test_build_context_block_lists_step_evidence_labels() -> None:

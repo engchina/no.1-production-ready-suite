@@ -229,7 +229,7 @@ from rag_engine.retrieval.context_recovery import ContextRecovery, recover_conte
 from rag_engine.retrieval.evidence_selection import EVIDENCE_BUDGET_CHARS, evidence_spans
 from rag_engine.retrieval.evidence_selection import new_evidence_count as _new_evidence_count
 from rag_engine.retrieval.expansion_merge import GUIDE_STEP_KEY, QUERY_OVERFLOW_KEY, SUPPLEMENT_KEYS
-from rag_engine.retrieval.extra_retrieval import GUIDE_STEPS_KIND, REQUEST_COVERAGE_KIND, ExtraRetrievalBudget
+from rag_engine.retrieval.extra_retrieval import GUIDE_STEPS_KIND, ExtraRetrievalBudget
 from rag_engine.retrieval.guide_steps import (
     GUIDE_STEP_TRACE_SCHEMA_VERSION,
     GuidePlan,
@@ -2425,13 +2425,10 @@ def draft_structure(draft: Any, settled: Any) -> dict[str, Any]:
 
 
 def _request_coverage_budget(settings: Settings) -> CoverageBudget:
-    """設定から欠けた要求の再検索の予算を作る (#1279)。"""
+    """設定から、語数上限を超えた質問の要求別の補完の予算を作る (#1279)。"""
     return CoverageBudget(
-        max_queries=max(0, int(getattr(settings, "request_coverage_max_queries", 0) or 0)),
         max_chunks=max(0, int(getattr(settings, "request_coverage_max_chunks", 0) or 0)),
         deadline_seconds=max(0.0, float(getattr(settings, "request_coverage_deadline_seconds", 0.0) or 0.0)),
-        max_subquestions=max(0, int(getattr(settings, "request_coverage_max_subquestions", 0) or 0)),
-        chunks_per_subquestion=max(0, int(getattr(settings, "request_coverage_chunks_per_subquestion", 0) or 0)),
     )
 
 

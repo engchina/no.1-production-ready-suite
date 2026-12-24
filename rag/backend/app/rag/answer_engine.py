@@ -587,18 +587,10 @@ def build_engine_settings(
         # 「今日」(基準日の既定)の時間帯(共通の設定 PLATFORM_TIMEZONE。#3249)。
         "PLATFORM_TIMEZONE": configured_timezone_name(settings),
         "LLM_REQUEST_TIMEOUT_SECONDS": str(int(settings.oci_enterprise_ai_timeout_seconds)),
-        # 根拠の無い要求の再検索と追加の検索の予算。
-        "RAG_ENGINE_REQUEST_COVERAGE_MAX_QUERIES": str(settings.rag_request_coverage_max_queries),
+        # 全文検索の語数上限を超えた質問の要求別の補完の予算。
         "RAG_ENGINE_REQUEST_COVERAGE_MAX_CHUNKS": str(settings.rag_request_coverage_max_chunks),
         "RAG_ENGINE_REQUEST_COVERAGE_DEADLINE_SECONDS": str(
             settings.rag_request_coverage_deadline_seconds
-        ),
-        # 小問ごとの検索の上限(#2399。期限は再検索と共通)。
-        "RAG_ENGINE_REQUEST_COVERAGE_MAX_SUBQUESTIONS": str(
-            settings.rag_request_coverage_max_subquestions
-        ),
-        "RAG_ENGINE_REQUEST_COVERAGE_CHUNKS_PER_SUBQUESTION": str(
-            settings.rag_request_coverage_chunks_per_subquestion
         ),
         # 追加の検索の枠と、業務ガイドの手順ごとの検索(#2395)。
         "RAG_ENGINE_EXTRA_RETRIEVAL_MAX_QUERIES": str(settings.rag_extra_retrieval_max_queries),

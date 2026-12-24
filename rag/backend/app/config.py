@@ -1565,12 +1565,6 @@ class Settings(
             "全体設定だけで決め、検索・回答プロファイルでは上書きしない。"
         ),
     )
-    rag_request_coverage_max_queries: int = Field(
-        default=2,
-        ge=0,
-        le=5,
-        description="根拠の無い要求の再検索の回数の上限(1 要求 1 回。#1279)。",
-    )
     rag_request_coverage_max_chunks: int = Field(
         default=4,
         ge=0,
@@ -1585,32 +1579,19 @@ class Settings(
         default=10.0,
         ge=0,
         le=60,
-        description=("根拠の無い要求の再検索の期限(秒)。過ぎたら次の要求の検索を始めない(#1279)。"),
-    )
-    rag_request_coverage_max_subquestions: int = Field(
-        default=5,
-        ge=0,
-        le=10,
         description=(
-            "丸数字・(1) などで並べた小問のうち、根拠が無いか一部だけの小問ごとに"
-            "検索する小問の数の上限(1 小問 1 回。0 で小問ごとの検索をしない。#2399)。"
-            "期限は再検索と共通。"
+            "全文検索の語数上限を超えた質問の要求別の補完の期限(秒)。過ぎたら次の要求の検索を"
+            "始めない(#1279)。"
         ),
-    )
-    rag_request_coverage_chunks_per_subquestion: int = Field(
-        default=2,
-        ge=0,
-        le=6,
-        description="小問ごとの検索で、小問ごとに回答の材料に確保する根拠(親 chunk)の数(#2399)。",
     )
     rag_extra_retrieval_max_queries: int = Field(
         default=8,
         ge=0,
         le=20,
         description=(
-            "1 回の回答で、主の検索の後に足す検索(業務ガイドの手順ごとの検索・小問ごとの検索・"
-            "根拠の無い要求の再検索)の回数の合計の上限(#2395)。種類ごとの上限はこの枠の中で数え、"
-            "必須のガイド参照の取得分を先に確保し、その他の追加検索は残りから取る。"
+            "1 回の回答で、主の検索の後に足す検索(業務ガイドの手順ごとの検索・全文検索の語数上限を"
+            "超えた質問の要求別の補完・要約の本文の検索)の回数の合計の上限(#2395)。"
+            "種類ごとの上限はこの枠の中で数え、必須のガイド参照の取得分を先に確保し、その他の追加検索は残りから取る。"
         ),
     )
     rag_guide_step_retrieval_enabled: bool = Field(

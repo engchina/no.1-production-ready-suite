@@ -312,12 +312,9 @@ KB（ナレッジベース）は検索対象の範囲を決めるだけで、上
 | `RAG_GUIDE_STEP_MAX_QUERIES` | `4` | 手順ごとの検索の回数の上限（参照の頁に絞った検索を含む、0〜10）。全体設定だけで決め、検索・回答プロファイルでは上書きしない（#3523） |
 | `RAG_GUIDE_STEP_CHUNKS_PER_STEP` | `2` | 業務ガイドの手順ごとの検索（参照の頁に絞った検索を含む）の 1 回で、rerank・関連度の下限の後に上位から採る根拠の数（1〜5。#2395・#5173）。主の検索の根拠にある候補は採る前に除く（#5175）。採った根拠は主の検索の根拠へ検索拡張と同じ規則で合わせる（上の「補いの検索と 3 つの経路」） |
 | `RAG_GUIDE_STEP_DEADLINE_SECONDS` | `60` | 手順ごとの検索の期限（秒、0〜60。手順の多い業務ガイドで後ろの手順が検索されずに残らないよう 60 にしている。#2826。早く終われば待たない）。全体設定だけで決め、検索・回答プロファイルでは上書きしない（#3523） |
-| `RAG_REQUEST_COVERAGE_MAX_QUERIES` | `2` | 根拠の無い要求の再検索の回数の上限（1 要求 1 回、0〜5） |
 | `RAG_REQUEST_COVERAGE_MAX_CHUNKS` | `4` | 全文検索の語数上限を超えた質問の要求別の補完で、回答の材料に足す根拠の数の合計（0〜12。#1279）。要求ごとの検索は、これを要求の数で割った件数（切り上げ）と合計の残りの小さい方で rerank・関連度の下限の後に切り、主の検索の根拠へ検索拡張と同じ規則で合わせる（#5173）。主の検索の根拠にある候補は切る前に除く（#5175） |
-| `RAG_REQUEST_COVERAGE_DEADLINE_SECONDS` | `10` | 再検索の期限（秒、0〜60）。過ぎたら次の要求の検索を始めない（実行中の 1 回は止めない） |
-| `RAG_REQUEST_COVERAGE_MAX_SUBQUESTIONS` | `5` | 小問ごとの検索をする小問の数の上限（1 小問 1 回、0〜10。0 はしない。#2399）。丸数字・(1) などで並べた小問（言語資源の `question_cues` の小問の印。資料の手順の印 `markers.circled_numbers` とは別）は、小問ごとに 1 つの要求単位になり（小問の前の前置きは背景の単位にし、各小問に `preamble` として付ける）、根拠が「なし」か「一部」の小問ごとに、前置き＋小問の文で検索する。小問の検索を先に、根拠の無い要求の再検索を後に、同じ期限（`RAG_REQUEST_COVERAGE_DEADLINE_SECONDS`）で行い、検索の枠は `request_coverage.plan_targeted_retrievals` の 1 か所で数える。回答の本文は小問ごとの見出し（言語資源の `answer_labels.subquestion_heading_template`）で分け、根拠の無い小問だけを「確認できませんでした」にする |
-| `RAG_REQUEST_COVERAGE_CHUNKS_PER_SUBQUESTION` | `2` | 小問ごとの検索で、小問ごとに回答の材料に確保する根拠（親 chunk）の数（0〜6。0 は小問ごとの検索をしない）。根拠の無い要求の再検索の `RAG_REQUEST_COVERAGE_MAX_CHUNKS` とは別に数える |
-| `RAG_EXTRA_RETRIEVAL_MAX_QUERIES` | `8` | 主の検索の後に足す検索（手順ごとの検索・小問ごとの検索・根拠の無い要求の再検索・補いの検索で当たった要約の本文の検索〔#5244〕）の回数の合計の枠（0〜20）。種類ごとの上限（`RAG_GUIDE_STEP_MAX_QUERIES`・`RAG_REQUEST_COVERAGE_MAX_SUBQUESTIONS`・`RAG_REQUEST_COVERAGE_MAX_QUERIES`）はこの枠の中で数える（`rag_engine/retrieval/extra_retrieval.py` の 1 か所）。手順ごとの検索を先に、小問ごとの検索、根拠の無い要求の再検索の順に、枠の残りの中で行う |
+| `RAG_REQUEST_COVERAGE_DEADLINE_SECONDS` | `10` | 全文検索の語数上限を超えた質問の要求別の補完の期限（秒、0〜60）。過ぎたら次の要求の検索を始めない（実行中の 1 回は止めない） |
+| `RAG_EXTRA_RETRIEVAL_MAX_QUERIES` | `8` | 主の検索の後に足す検索（手順ごとの検索・全文検索の語数上限を超えた質問の要求別の補完・補いの検索で当たった要約の本文の検索〔#5244〕）の回数の合計の枠（0〜20）。手順ごとの検索の上限（`RAG_GUIDE_STEP_MAX_QUERIES`）もこの枠の中で数える（`rag_engine/retrieval/extra_retrieval.py` の 1 か所） |
 | `RAG_GENERATION_REASONING_EFFORT` | `model` | 回答文の生成の LLM の呼び出しの推論の量（#1499。`model` = モデルの登録値 / `none` / `low` / `medium` / `high`）。工程の記録（「回答文の生成と引用の確認」）に「生成の推論の量」を残す。`rag_overrides` の `generation_reasoning_effort` |
 | `RAG_APPROVED_FAQ_SEMANTIC_ENABLED` | `true` | Q&A の候補の照合に embedding の意味類似度を加える |
 | `RAG_APPROVED_FAQ_MIN_SCORE` | `0.92` | 「回答の前に関連するQ&Aを提示する」がオンのプロファイルで、回答の前に出す Q&A の候補の一致度の下限（0.90〜0.99。#5107）。下限未満は出さない |
