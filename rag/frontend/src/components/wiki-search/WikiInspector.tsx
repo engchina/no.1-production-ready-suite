@@ -117,8 +117,43 @@ interface Props {
   outsideGraph?: boolean;
 }
 
-/** 選んだノードの詳細。単位は原文・関係・案内、文書と章節は構成、「さらに展開」は残りの件数。 */
-export function WikiInspector({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph = false }: Props) {
+function useOriginal(scope: WikiScope, node: WikiGraphNode) {
+  return useQuery({
+    queryKey: ["wiki-explorer", scope, "original", node.id],
+    queryFn: ({ signal }) => wikiApi.original(scope, node.id, signal),
+    enabled: node.kind === "unit",
+    retry: false,
+  });
+}
+
+/**
+ * 選んだノードの詳細。単位は原文・関係・案内、文書と章節は構成、「さらに展開」は残りの件数。
+ * 見出し（前へ / 次へを含む）は項目を移っても作り直さず、フォーカスを保つ。タブとページは項目ごとに初めに戻す（#7143）。
+ */
+export function WikiInspector(props: Props) {
+  const { scope, node, remaining, expand } = props;
+  const original = useOriginal(scope, node);
+  if (node.kind === "more") {
+    return (
+      <>
+        <GraphInspectorHeader title={t("wiki.graph.kind.more")} />
+        <p className="pr-graph-inspector-body text-sm">{remaining ? t("wiki.graph.moreDetail", { count: remaining }) : t("wiki.graph.moreNodeUnknown")}</p>
+        {expand && <div className="pr-graph-inspector-foot"><Button variant="secondary" size="sm" icon={GitFork} onClick={expand}>{t("wiki.graph.expandMore")}</Button></div>}
+      </>
+    );
+  }
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="wiki-node-detail">
+      <GraphInspectorHeader title={node.label}
+        kind={[t(`wiki.graph.kind.${node.kind}`), node.references && t("wiki.graph.references", { count: node.references })].filter(Boolean).join(" · ")}
+        // 題名と同じ文書名は重ねない（文書のノード・題名がファイル名の単位。#6244）。
+        meta={[node.document_name === node.label ? "" : node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")} />
+      <WikiInspectorBody key={node.id} {...props} />
+    </div>
+  );
+}
+
+function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph = false }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)", false);
   const idPrefix = mobile ? "wiki-sheet-tabs" : "wiki-detail-tabs";
   const unit = node.kind === "unit";
@@ -127,12 +162,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
   const [filter, setFilter] = useState<{ relation: WikiGraphRelation; direction: WikiDirection } | null>(null);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
-  const original = useQuery({
-    queryKey: ["wiki-explorer", scope, "original", node.id],
-    queryFn: ({ signal }) => wikiApi.original(scope, node.id, signal),
-    enabled: unit,
-    retry: false,
-  });
+  const original = useOriginal(scope, node);
   // 関係は「関係」のタブを開いたときに読む（選ぶたびに読むと、原文・線の照会と重なって DB の読み取りの
   // 上限に当たる。#5966）。展開は別に読み、同じ鍵の結果を使い回す。
   const relations = useQuery({
@@ -161,16 +191,6 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
   }
   const outside = scope.kind === "kb" ? t("wiki.graph.outsideKnowledgeBase") : t("wiki.graph.outsideScope");
   const changeFilter = (next: typeof filter) => { setFilter(next); setOffset(0); };
-
-  if (node.kind === "more") {
-    return (
-      <>
-        <GraphInspectorHeader title={t("wiki.graph.kind.more")} />
-        <p className="pr-graph-inspector-body text-sm">{remaining ? t("wiki.graph.moreDetail", { count: remaining }) : t("wiki.graph.moreNodeUnknown")}</p>
-        {expand && <div className="pr-graph-inspector-foot"><Button variant="secondary" size="sm" icon={GitFork} onClick={expand}>{t("wiki.graph.expandMore")}</Button></div>}
-      </>
-    );
-  }
 
   function relationRow(row: WikiGraphRelationItem, index: number) {
     const target = relationTarget(row);
@@ -207,11 +227,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
     : [{ id: "children", label: t("wiki.search.children") }];
   const loading = (rows: number) => <div className="grid gap-2" aria-hidden>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="wiki-node-detail">
-      <GraphInspectorHeader title={node.label}
-        kind={[t(`wiki.graph.kind.${node.kind}`), node.references && t("wiki.graph.references", { count: node.references })].filter(Boolean).join(" · ")}
-        // 題名と同じ文書名は重ねない（文書のノード・題名がファイル名の単位。#6244）。
-        meta={[node.document_name === node.label ? "" : node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")} />
+    <>
       <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="pr-graph-inspector-tabs" />
       <div className="pr-graph-inspector-body relative space-y-3">
         {outsideGraph && (
@@ -347,6 +363,6 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
           <p id={limitId} className="w-full text-xs text-fg-muted">{t("wiki.search.selectionLimit", { count: selectionLimit })}</p>
         )}
       </div>
-    </div>
+    </>
   );
 }

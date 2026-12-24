@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./fixtures/test";
+import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth } from "./_helpers";
 
 async function setupGraph(page: Page, options: { role?: string; archived?: boolean; other?: boolean; conflict?: boolean; readOnly?: boolean; empty?: boolean; initial?: boolean; revoked?: 403 | 404 } = {}) {
@@ -908,6 +908,11 @@ test("公開待ちの抽出内容と原文は明示して開き、再確認で�
   await open.press("Enter");
   const dialog = page.getByRole("dialog", { name: "公開前の抽出内容" });
   await expect(dialog.getByText(/全 21 件のうち先頭の 1 件/)).toBeVisible();
+  // 本文の左端は、見出しとそろえる（#7143）。
+  const left = async (target: Locator) => (await target.boundingBox())!.x;
+  await expect.poll(async () => Math.abs(
+    await left(dialog.getByText(/全 21 件のうち先頭の 1 件/)) - await left(dialog.getByRole("heading", { name: "公開前の抽出内容" })),
+  )).toBeLessThan(1.5);
   await dialog.getByText("合成の担当部門").click();
   await expect(dialog.getByText("合成の原文 A")).toBeVisible();
   await expect(dialog.getByText(/原文番号 2/)).toBeVisible();

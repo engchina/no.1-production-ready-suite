@@ -4,6 +4,7 @@ import {
   apiEnvelope as ok,
   dbUser,
   expectNoPageOverflow,
+  inspectorLayout,
   mockLocalAuth,
   selectSearchAnswerProfile,
 } from "./_helpers";
@@ -1297,6 +1298,24 @@ test("関係の読み込みの表示が消えて図が上へ動いた後も、�
   await expect.poll(async () => (await nodeAt(settled.id)).selected).toBe(true);
 });
 
+test("詳細は「検索結果」だけ初めから開き、図では選ぶと開いて左端と間隔がそろう（#7143）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅の詳細はシートで、選ぶまで出さない");
+  await data(page);
+  await begin(page);
+  const details = page.getByRole("complementary", { name: "詳細" });
+  await expect(details).toBeVisible();
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(1);
+  await expect(details).toBeVisible();
+  await expect.poll(async () => (await inspectorLayout(details)).insets).toEqual([1, 1, 1, 1]);
+  expect((await inspectorLayout(details)).gap).toBeCloseTo(1, 1);
+  // ナレッジベース詳細の図は、詳細を閉じて始める。
+  await openKnowledgeBaseGraph(page);
+  await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(1);
+  await expect(details).toHaveCount(0);
+});
+
 test("Wiki 検索はビューに応じて 2 列比を切り替え、前後移動・図外案内・単一 KB 時の重複省略が効く (#6110)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   await data(page);
@@ -1319,6 +1338,16 @@ test("Wiki 検索はビューに応じて 2 列比を切り替え、前後移動
     await panel.getByRole("button", { name: "次の項目", exact: true }).click();
     await expect(panel.getByText("照合済みの合成原文 2。")).toBeVisible();
     await panel.getByRole("button", { name: "前の項目", exact: true }).click();
+    await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
+    // キーボードで続けて移れる（項目が変わっても、押したボタンにフォーカスが残る。#7143）。
+    const next = panel.getByRole("button", { name: "次の項目", exact: true });
+    await next.focus();
+    for (const n of [2, 3]) {
+      await page.keyboard.press("Enter");
+      await expect(panel.getByText(`照合済みの合成原文 ${n}。`)).toBeVisible();
+      await expect(next).toBeFocused();
+    }
+    await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
     await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
   } else {
     await panel.getByRole("button", { name: "詳細を閉じる" }).click();

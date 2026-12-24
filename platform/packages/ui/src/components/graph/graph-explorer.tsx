@@ -464,6 +464,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const cyRef = useRef<Core | null>(null);
   const laidOut = useRef<string | null>(null);
   const syncingSelection = useRef(false);
+  // 押した選択を、ダブルクリックでないと決まるまで呼び出し側へ知らせずに待っている間（下の tap）。
+  const holding = useRef(false);
   const [localHidden, setLocalHidden] = useState<ReadonlySet<string>>(() => new Set());
   const hiddenEdgeKinds = edgeFilter?.hidden ?? localHidden;
   const setHiddenEdgeKinds = edgeFilter?.onChange ?? setLocalHidden;
@@ -688,6 +690,12 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 範囲選択などで続けて届く通知を 1 回にまとめ、次の操作の前に呼び出し側へ渡す（古い選択で上書きさせない）。
     let pending = false;
     let alive = true;
+    // 詳細を閉じた図で押したノードは、ダブルクリックでないと決まってから呼び出し側へ知らせる。すぐに知らせると、1 回目で
+    // 開いた詳細が 2 回目を受けたり、詳細に隠れるノードが動いて 2 回目が外れたりする（#7142）。選択の見た目はすぐに変える。
+    const detailsClosed = () => {
+      const workspace = container.closest(".pr-graph-workspace");
+      return Boolean(workspace) && !workspace!.querySelector(".pr-graph-inspector, .pr-sql-graph-detail:not([hidden])");
+    };
     const emitSelection = () => {
       if (syncingSelection.current || pending) return;
       pending = true;
@@ -697,23 +705,22 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         const ids = cy.elements(":selected").map((element) => element.id());
         setSelection(ids);
         emphasize();
-        latest.current.onSelectionChange?.(ids);
+        if (!holding.current) latest.current.onSelectionChange?.(ids);
       });
     };
     cy.on("select unselect", emitSelection);
-    // 選んであるノードをもう一度押したときも知らせる（閉じた詳細を開き直せる。#7143）。onetap はダブルクリックで
-    // ないと決まってから届くので、狭い幅で 1 回目に開いたシートが 2 回目を受けて、展開できなくなることがない。
-    let reselected = "";
-    cy.on("onetap", "node", (event) => {
-      const node = event.target as NodeSingular;
-      if (node.id() === reselected && node.selected()) emitSelection();
+    // 選んであるノードを押したときも知らせる（閉じた詳細を開き直せる。#7143）。
+    cy.on("onetap dbltap", () => {
+      if (!holding.current) return;
+      holding.current = false;
+      emitSelection(); // 2 回目の押しの選択は dbltap の後に変わるので、変わった後の選択を知らせる。
     });
     cy.on("tap", "node", (event) => {
       const node = event.target as NodeSingular;
       const id = node.id();
       setActive(id);
       setMenu(null);
-      reselected = node.selected() ? id : "";
+      holding.current = detailsClosed();
       // 選択は tap の後に変わる（複数選択のモードでは外すこともある）ので、変わった後の状態で読み上げる。
       queueMicrotask(() => {
         if (!alive) return;
@@ -1008,7 +1015,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   // 選択を外から合わせる（一覧・詳細から選んだとき）。
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy || !selectedIds) return;
+    if (!cy || !selectedIds || holding.current) return;
     const wanted = new Set(selectedIds);
     const current = cy.elements(":selected").map((element) => element.id());
     if (current.length === wanted.size && current.every((id) => wanted.has(id))) return;
