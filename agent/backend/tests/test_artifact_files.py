@@ -1,4 +1,4 @@
-"""Run の成果物のファイル（ツールが作った .xlsx / .docx / .pptx / .md）の保存とダウンロード
+"""Run の成果物のファイル（ツールが作ったファイル）の保存とダウンロード
 （#5837・#5867）。
 
 - 形式・大きさ・ファイル名の検査と、合わないファイルを保存しないこと（zip の署名は OOXML の
@@ -84,7 +84,7 @@ from app.security.permissions import AUDIT_VIEW, RUNS_OPERATE, RUNS_VIEW
 from app.security.service import set_security_service
 from app.settings import get_settings
 
-XLSX, DOCX, PPTX, MARKDOWN = FILE_ARTIFACT_EXTENSIONS
+XLSX, DOCX, PPTX, MARKDOWN, *_ = FILE_ARTIFACT_EXTENSIONS
 MARKER = b"synthetic-file-marker-5837"
 # 合成のファイル（zip の署名で始まる。中身は目印の繰り返し）。
 DATA = b"PK\x03\x04" + MARKER * 64
@@ -146,8 +146,11 @@ def test_safe_file_name_limits_the_length() -> None:
     assert name.endswith(".xlsx")
 
 
-def test_only_the_office_formats_and_markdown_are_allowed() -> None:
-    assert sorted(FILE_ARTIFACT_EXTENSIONS.values()) == [".docx", ".md", ".pptx", ".xlsx"]
+def test_only_the_office_and_text_formats_are_allowed() -> None:
+    assert set(FILE_ARTIFACT_EXTENSIONS.values()) == {
+        *(".docx", ".pptx", ".xlsx"),
+        *(".csv", ".json", ".md", ".txt"),
+    }
     assert MARKDOWN == "text/markdown; charset=utf-8"
     for mime_type in ("application/pdf", "text/html", "application/zip", "text/markdown", ""):
         with pytest.raises(ArtifactFileError) as error:

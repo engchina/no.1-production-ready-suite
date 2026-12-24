@@ -84,7 +84,15 @@ test("管理者でない利用者には状態だけを出す", async ({ page, mo
 });
 
 function seedApproval(mockApi: MockApi) {
-  const toolCall = { name: "sandbox_run", arguments: { command: COMMAND, timeout_seconds: 30 } };
+  const toolCall = {
+    name: "sandbox_run",
+    arguments: {
+      command: COMMAND,
+      timeout_seconds: 30,
+      input_files: [{ attachment_id: "att-1", file_name: "合成の売上.xlsx" }],
+      output_files: ["集計.csv"],
+    },
+  };
   mockApi.state.runs.push({
     id: "run-sandbox",
     goal: "合計を計算して",
@@ -144,6 +152,8 @@ for (const [name, path, bar] of [
     const dialog = page.getByRole("alertdialog");
     await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
     await expect(dialog.getByText("全 3 行")).toBeVisible();
+    await expect(dialog.getByRole("list", { name: "渡すファイル" })).toHaveText("合成の売上.xlsx");
+    await expect(dialog.getByRole("list", { name: "受け取るファイル" })).toHaveText("集計.csv");
     await dialog.getByRole("button", { name: "承認", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect
@@ -161,6 +171,8 @@ test("実行履歴の一覧: 行の操作から承認するときも、確認の
   await page.getByRole("menuitem", { name: "承認", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+  // 開いた直後の Escape は、ダイアログがフォーカスを受け取る前だと届かない。
+  await expect(dialog.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -179,4 +191,7 @@ test("承認の画面とチャットに、コマンドを改行のまま出す",
   await page.getByTestId("chat-history-toggle").click();
   await page.getByRole("button", { name: /^合計を計算して/ }).or(page.getByRole("dialog").getByText("合計を計算して")).first().click();
   await expect(page.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+  await expect(page.getByRole("list", { name: "渡すファイル" })).toHaveText("合成の売上.xlsx");
+  await expect(page.getByRole("list", { name: "受け取るファイル" })).toHaveText("集計.csv");
+  await expectNoPageHorizontalOverflow(page);
 });

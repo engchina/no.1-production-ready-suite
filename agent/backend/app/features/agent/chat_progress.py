@@ -257,6 +257,14 @@ def tool_details(
     return chat_progress_details(fields=fields, code=code)
 
 
+def _file_names(value: object) -> list[str]:
+    names = [
+        item.get("file_name") if isinstance(item, dict) else item
+        for item in (value if isinstance(value, list) else [])
+    ]
+    return [name for name in names if isinstance(name, str)]
+
+
 def _sandbox_details(
     call: ToolCall, result: ToolResult | None
 ) -> tuple[
@@ -265,7 +273,16 @@ def _sandbox_details(
 ]:
     """`sandbox_run` の詳細（#5131）。JSON にせず、コマンドと出力を改行のまま分けて出す。"""
     output = result.output if result is not None and isinstance(result.output, dict) else {}
-    fields: list[tuple[str, object]] = []
+    # 引数の検証で断った呼び出しも通るので、形は決めつけない。
+    # 項目の数には上限があるので、名前は 1 つの項目にまとめる。
+    fields: list[tuple[str, object]] = [
+        (label, "、".join(names))
+        for label, names in (
+            ("渡すファイル", _file_names(call.arguments.get("input_files"))),
+            ("受け取るファイル", _file_names(call.arguments.get("output_files"))),
+        )
+        if names
+    ]
     if output:
         exit_code = output.get("exit_code")
         if output.get("timed_out"):
@@ -277,6 +294,9 @@ def _sandbox_details(
             fields.append(("実行の時間", f"{duration / 1000:.1f} 秒"))
         if output.get("truncated"):
             fields.append(("出力", "上限を超えたため、途中で切れています。"))
+        if errors := output.get("file_errors"):
+            text = " / ".join(f"{item['file_name']}: {item['message']}" for item in errors)
+            fields.append(("保存できなかったファイル", text))
         if output.get("notice"):
             fields.append(("お知らせ", output["notice"]))
     texts = (

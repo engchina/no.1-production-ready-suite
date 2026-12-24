@@ -106,6 +106,7 @@ from app.features.agent.confirmation import CONFIRMATION_TOOL
 from app.features.agent.job_cancel import RUN_CANCEL_TRACE_PREFIX
 from app.features.agent.support_task import (
     NON_GROUNDING_TOOLS,
+    SANDBOX_RUN,
     nl2sql_clarification_pending,
 )
 from app.features.agent.tools import MCP_TOOL_SEPARATOR, mcp_base_tool_name
@@ -246,11 +247,26 @@ def grounding_tools(tool_names: Iterable[str]) -> list[str]:
     return [name for name in tool_names if is_grounding_tool(name)]
 
 
+def _consults(step: RunStep) -> bool:
+    """根拠・データを調べた step か。
+
+    Sandbox は、添付を渡したコマンドが終了コード 0 で終わったときだけ数える。根拠のツールと違い、
+    失敗しても Run を失敗にしない（`grounding_failure`）ので、試みだけでは数えない。
+    """
+    call, result = step.tool_call, step.tool_result
+    if call is None:
+        return False
+    if call.name != SANDBOX_RUN:
+        return is_grounding_tool(call.name)
+    output = result.output if result is not None and result.success else None
+    return bool(call.arguments.get("input_files")) and (output or {}).get("exit_code") == 0
+
+
 def grounding_attempted(steps: list[RunStep]) -> bool:
     """モデルがこの Run で根拠・データのツールを呼んだ（呼ぼうとした）か。"""
     for step in steps:
         call = step.tool_call
-        if call is None or not is_grounding_tool(call.name):
+        if call is None or not _consults(step):
             continue
         if (call.trace_id or "").startswith(_CONTROL_PLANE_TRACE_PREFIXES):
             continue
@@ -316,7 +332,7 @@ def grounding_used(steps: list[RunStep]) -> bool:
     """モデルが根拠・データのツールを呼んで結果を得たか（成功した呼び出しだけ）。"""
     for step in steps:
         call, result = step.tool_call, step.tool_result
-        if call is None or result is None or not is_grounding_tool(call.name):
+        if call is None or result is None or not _consults(step):
             continue
         if (call.trace_id or "").startswith(_CONTROL_PLANE_TRACE_PREFIXES):
             continue

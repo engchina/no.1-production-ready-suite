@@ -284,6 +284,17 @@ class ChatAttachmentToolset:
                 self._records[attachment_id] = result.record
         return result
 
+    def original(self, attachment_id: str) -> tuple[ChatAttachmentRecord, bytes]:
+        """この会話の添付の記録と原本（ファイルのまま使うツール用。#5130）。"""
+        record = self._records.get(attachment_id)
+        data = self._content(attachment_id) if record is not None else None
+        if record is None or data is None:
+            raise ChatAttachmentToolError(
+                "この会話に無いか、期限の切れた添付です。"
+                "chat_attachment_list の attachment_id を指定してください。"
+            )
+        return record, data
+
     def parsed(self, attachment_id: str) -> ParsedAttachment:
         result = self.read(attachment_id)
         if result.status != "ready" or result.parsed is None:

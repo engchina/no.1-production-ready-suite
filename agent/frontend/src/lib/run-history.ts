@@ -238,13 +238,27 @@ export function progressRunSteps(events: readonly ChatProgressEvent[], steps: re
   return pairs;
 }
 
+/** `sandbox_run` に渡す添付と、受け取るファイルの名前（承認する人が見て判断する。#5130）。 */
+export function sandboxFileNames(args: Record<string, unknown> | null | undefined): { input: string[]; output: string[] } {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const names = (values: unknown[]) => values.filter((value): value is string => typeof value === "string");
+  return {
+    input: names(list(args?.input_files).map((item) => (item as { file_name?: unknown } | null)?.file_name)),
+    output: names(list(args?.output_files)),
+  };
+}
+
 /**
  * `sandbox_run` の詳細（#5131）。JSON にせず、終了コードなどの項目と、改行のままのコマンド・出力に分ける。
  * 実行中のイベントの詳細（backend の `_sandbox_details`）と同じ形にする。
  */
 function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code: RunStepDetailCode[] } {
   const output = (step.tool_result?.output ?? undefined) as Record<string, unknown> | undefined;
-  const fields: RunStepDetailField[] = [];
+  const files = sandboxFileNames(step.tool_call?.arguments);
+  const fields: RunStepDetailField[] = [
+    { label: t("approval.inputFiles"), value: files.input.join("、") },
+    { label: t("approval.outputFiles"), value: files.output.join("、") },
+  ].filter((field) => field.value);
   if (output) {
     const exitCode = output.exit_code === 0 ? "0" : t("chat.progress.sandbox.failed", { code: String(output.exit_code) });
     fields.push({
@@ -257,6 +271,10 @@ function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code
     }
     if (output.truncated) {
       fields.push({ label: t("chat.progress.sandbox.output"), value: t("chat.progress.sandbox.truncated") });
+    }
+    if (Array.isArray(output.file_errors)) {
+      const errors = output.file_errors.map((item) => `${item.file_name}: ${item.message}`);
+      fields.push({ label: t("chat.progress.sandbox.fileError"), value: errors.join(" / ") });
     }
     if (typeof output.notice === "string") {
       fields.push({ label: t("chat.progress.sandbox.notice"), value: output.notice });
