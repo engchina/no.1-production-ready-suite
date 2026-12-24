@@ -197,7 +197,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
     const name = target ? (row.unit ? target.label : [target.label, row.target_section].filter(Boolean).join(" · "))
       : [row.target_name, row.target_section].filter(Boolean).join(" · ");
     return (
-      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="flex min-w-0 items-start gap-2 py-1">
+      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="relative flex min-w-0 items-start gap-2 py-1">
         <span className="inline-flex min-h-[var(--control-height-sm)] shrink-0 items-center gap-1 text-xs text-fg-muted">
           {row.direction === "outgoing" ? <ArrowRight size={14} aria-hidden /> : <ArrowLeft size={14} aria-hidden />}
           <span className="sr-only">{t(row.direction === "outgoing" ? "wiki.search.outgoing" : "wiki.search.incoming")}</span>

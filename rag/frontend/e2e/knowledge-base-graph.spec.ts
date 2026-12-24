@@ -738,7 +738,7 @@ test("原文を選ぶと「チャットで質問」が画面の下端に出て�
     // タブ 3 つと全画面のボタンが 1 段に収まり、横に切れない。
     const tablist = page.getByRole("tablist", { name: "検索結果と関係" });
     expect(await tablist.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-    const [tabs, full] = [await tablist.boundingBox(), await page.getByRole("button", { name: "全画面表示" }).boundingBox()];
+    const [tabs, full] = [await tablist.boundingBox(), await page.getByRole("button", { name: "全画面で表示" }).boundingBox()];
     expect(full!.y).toBeLessThan(tabs!.y + tabs!.height);
     expect(full!.x).toBeGreaterThanOrEqual(tabs!.x + tabs!.width);
   } else {
