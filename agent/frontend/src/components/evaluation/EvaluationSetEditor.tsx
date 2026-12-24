@@ -23,6 +23,7 @@ import {
   TextareaField,
   TextField,
   toast,
+  confirmReturnFocus,
   useConfirm,
   usePagination,
   type EntityAction,
@@ -343,12 +344,15 @@ export function EvaluationSetEditor({
 
   async function onFile(file: File | undefined) {
     if (!file) return;
+    // 読む間は起点のボタンを押せなくなるので、確認を閉じた後の戻り先を先に決める（#7139）。
+    const returnFocus = confirmReturnFocus();
     const parsed = await importCases.mutateAsync(file).catch(() => null);
     if (fileInput.current) fileInput.current.value = "";
     if (!parsed) return;
     const hasContent = draft.cases.some((item) => item.question.trim() || item.expected.trim());
     if (hasContent) {
       const ok = await confirm({
+        returnFocus,
         title: t("evaluation.set.importReplaceTitle"),
         description: t("evaluation.set.importReplaceDescription", { count: parsed.cases.length }),
         confirmLabel: t("evaluation.set.importReplace"),

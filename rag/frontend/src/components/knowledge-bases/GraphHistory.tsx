@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { confirmReturnFocus, useConfirm } from "@/components/ui/confirm-dialog";
 import { ApiError, request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -81,14 +81,24 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
     },
     onSettled: () => cache.invalidateQueries({ queryKey: ["kb-graph-history", id] }),
   });
+  // 処理の間は起点のボタンを押せず、確認を閉じてもフォーカスが戻れない。押せるようになってから戻す（#7139）。
+  const trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (action.isPending) return;
+    if (document.activeElement === document.body) trigger.current?.focus();
+    trigger.current = null;
+  }, [action.isPending]);
   async function execute(row: Build, operation: Action) {
+    const returnFocus = confirmReturnFocus();
     const accepted = await confirm({
       title: t(`knowledgeBases.graph.${operation}Title`),
       description: t(archived && operation === "cancel" ? "knowledgeBases.graph.cancelArchivedHint" : `knowledgeBases.graph.${operation}Hint`, { date: formatDateTime(row.created_at), revision: row.config_revision }),
       confirmLabel: t(`knowledgeBases.graph.${operation}`),
       tone: operation === "cancel" ? "danger" : "warning", dismissOnOverlay: false,
     });
-    if (accepted) action.mutate({ buildId: row.build_id, operation });
+    if (!accepted) return;
+    trigger.current = returnFocus;
+    action.mutate({ buildId: row.build_id, operation });
   }
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);

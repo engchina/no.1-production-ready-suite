@@ -39,7 +39,7 @@ import { LanguagePackBulkReprocess } from "@/components/documents/LanguagePackBu
 import { LanguagePackUseSummary } from "@/components/documents/LanguagePackDocumentPanel";
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { StatusBadge } from "@/components/StatusBadge";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { confirmReturnFocus, useConfirm } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/StateViews";
 import {
   api,
@@ -406,9 +406,12 @@ export function FileListClient() {
   const runBulkDelete = async () => {
     const targets = selectedDocuments.map((doc) => doc.id);
     if (targets.length === 0 || bulkBusy || listStale) return;
+    // 影響を読む間は起点のボタンを押せなくなるので、確認を閉じた後の戻り先を先に決める（#7139）。
+    const returnFocus = confirmReturnFocus();
     const impacts = await loadDeleteImpacts(targets);
     if (!impacts) return;
     const confirmed = await confirm({
+      returnFocus,
       title: t("fileList.bulkDelete.confirm.title", { count: targets.length }),
       description: deleteConfirmDescription(
         t("fileList.bulkDelete.confirm.description", { count: targets.length }),
@@ -479,9 +482,11 @@ export function FileListClient() {
 
   const runDelete = async (doc: DocumentSummary) => {
     if (deleteImpactPending) return;
+    const returnFocus = confirmReturnFocus();
     const impacts = await loadDeleteImpacts([doc.id]);
     if (!impacts) return;
     const confirmed = await confirm({
+      returnFocus,
       title: t("fileList.delete.confirm.title"),
       description: deleteConfirmDescription(
         t("fileList.delete.confirm.description", { name: doc.file_name }),
