@@ -117,6 +117,8 @@ test("行のメニューからの削除は確認ダイアログを通り、キ�
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(dialog).toHaveCount(0);
+  // 影響を読む間にメニューが閉じても、起点のボタンへ戻す（#7139）。
+  await expect(trigger).toBeFocused();
   await expect(page.getByRole("link", { name: "policy.txt" })).toBeVisible();
   expect(deleteCalls).toBe(0);
 
@@ -162,11 +164,16 @@ test("選択したドキュメントを一括削除できる", { tag: "@responsi
   await page.locator("tbody tr").filter({ hasText: "policy.txt" }).getByRole("checkbox").check();
   await page.locator("tbody tr").filter({ hasText: "guide.txt" }).getByRole("checkbox").check();
   await expect(page.getByText("2 件選択中")).toBeVisible();
-  await page.getByRole("button", { name: "一括削除 (2)" }).click();
+  const bulkDelete = page.getByRole("button", { name: "一括削除 (2)" });
+  await bulkDelete.click();
 
   const dialog = page.getByRole("alertdialog", { name: "選択した 2 件を削除しますか？" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("処理の記録");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(bulkDelete).toBeFocused();
+  await bulkDelete.click();
   await dialog.getByRole("button", { name: "一括削除" }).click();
 
   // 後始末の警告は、1 件の削除と同じく成功として黙らせない（#699）。

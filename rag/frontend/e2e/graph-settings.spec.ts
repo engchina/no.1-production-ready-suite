@@ -508,6 +508,8 @@ for (const hidden of [false, true]) {
       else {
         await page.keyboard.press("Escape");
         await expect(dialog).toHaveCount(0);
+        // 送る間にボタンが押せなくなっても、閉じたら起点へ戻す（#7139）。
+        await expect(root.getByRole("button", { name: "公開する" })).toBeFocused();
         expect(calls).toHaveLength(1);
       }
     }
