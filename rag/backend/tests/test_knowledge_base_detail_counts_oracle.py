@@ -109,29 +109,31 @@ async def test_detail_counts_only_chunks_of_served_chunk_sets_in_scope() -> None
     legacy_id, _, _ = await _document(client, kb.id)
     await _chunk_set(client, legacy_id, None, 4)
     await client.update_document_status(legacy_id, FileStatus.INDEXED)
+    # 利用範囲の確認に使う、配信中の別の文書(7 件)。
+    in_scope_id = await _served_document(client, kb.id, 7, status=FileStatus.INDEXED)
     # INDEXED でない文書(5 件)と、別の KB の文書(6 件)は数えない。
     await _served_document(client, kb.id, 5, status=FileStatus.ERROR)
     await _served_document(client, other_kb.id, 6, status=FileStatus.INDEXED)
 
     detail = await client.get_knowledge_base(kb.id)
     assert detail is not None
-    assert detail.searchable_chunk_count == 3
-    assert detail.document_count == 3
-    assert detail.indexed_document_count == 2
+    assert detail.searchable_chunk_count == 3 + 7
+    assert detail.document_count == 4
+    assert detail.indexed_document_count == 3
     other = await client.get_knowledge_base(other_kb.id)
     assert other is not None
     assert other.searchable_chunk_count == 6
 
     # 利用範囲の外の文書の chunk は数えない。
     token = set_audit_request_context(
-        replace(current_audit_request_context(), allowed_document_ids=frozenset({legacy_id}))
+        replace(current_audit_request_context(), allowed_document_ids=frozenset({in_scope_id}))
     )
     try:
         scoped = await client.get_knowledge_base(kb.id)
     finally:
         reset_audit_request_context(token)
     assert scoped is not None
-    assert scoped.searchable_chunk_count == 4
+    assert scoped.searchable_chunk_count == 7
 
     empty = await client.create_knowledge_base(name=f"synthetic-count-{uuid4().hex[:8]}")
     empty_detail = await client.get_knowledge_base(empty.id)
