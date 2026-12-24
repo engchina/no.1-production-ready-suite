@@ -102,6 +102,8 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
               <TextareaField width="full" id="testset-evidence" label={t("evaluation.testsets.evidence")} helper={t("evaluation.testsets.evidenceHelp")} rows={3} disabled={save.isPending} value={item.evidence.join("\n")} onChange={event => change({ evidence: event.target.value.split("\n") })} />
               <Disclosure summary={t("evaluation.testsets.advanced")}><FormGrid columns={1}>
                 <TextareaField width="full" id="testset-points" label={t("evaluation.testsets.points")} rows={3} disabled={save.isPending} value={item.required_answer_points.join("\n")} onChange={event => change({ required_answer_points: event.target.value.split("\n") })} />
+                <TextField width="md" id="testset-verdict" label={t("evaluation.testsets.verdict")} helper={t("evaluation.testsets.verdictHelp")} maxLength={100} disabled={save.isPending} value={item.expected_verdict} onChange={event => change({ expected_verdict: event.target.value })} />
+                <TextField width="md" id="testset-group" label={t("evaluation.testsets.group")} maxLength={100} disabled={save.isPending} value={item.group} onChange={event => change({ group: event.target.value })} />
               </FormGrid></Disclosure>
             </FormGrid> : null}
             <SaveErrorBanner testId="testset-save-error" message={itemSave.isError ? apiErrorMessage(itemSave.error, t("evaluation.testsets.saveError")) : null} attemptKey={itemSave.submittedAt} />

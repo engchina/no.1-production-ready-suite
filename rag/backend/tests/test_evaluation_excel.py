@@ -81,6 +81,8 @@ def test_template_has_headers_guide_examples_and_document_sheets() -> None:
         "期待する根拠",
         "標準回答",
         "必須の回答要点",
+        "期待する判定",
+        "分類",
         "回答の過程",
     ]
     # 見出しのセルに意味・必須か任意か・書き方を注記する（形式ごとの位置の書き方も短く）。
@@ -719,7 +721,18 @@ def test_import_ignores_answer_process_column_like_other_unknown_columns(
     header: list[object] = [*HEADERS, "合成の備考"]
     long_process = "合成の手順" * 2_000
     content = _workbook(
-        [["合成の質問", "経費精算規程.pdf", "合成の標準回答", "合成の要点", long_process, "x"]],
+        [
+            [
+                "合成の質問",
+                "経費精算規程.pdf",
+                "合成の標準回答",
+                "合成の要点",
+                "",
+                "",
+                long_process,
+                "x",
+            ]
+        ],
         header=header,
     )
 
@@ -733,6 +746,25 @@ def test_import_ignores_answer_process_column_like_other_unknown_columns(
     assert [case["id"] for case in data["cases"]] == ["row-2"]
     assert data["cases"][0]["required_answer_points"] == ["合成の要点"]
     assert "answer_process" not in data["rows"][0]
+
+
+def test_import_reads_expected_verdict_and_group_as_free_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """期待する判定と分類は自由な語で、空白・全角半角だけをそろえる。空欄と長すぎる値も確かめる。"""
+    monkeypatch.setattr(evaluation_route, "OracleClient", _FakeOracle)
+    header: list[object] = ["質問", "期待する判定", "分類"]
+    data = _upload(
+        _workbook([["質問 A", " 該当　しない ", "ＡＢＣ"], ["質問 B", None, None]], header=header)
+    ).json()["data"]
+    assert [(case["expected_verdict"], case["group"]) for case in data["cases"]] == [
+        ("該当 しない", "ABC"),
+        (None, None),
+    ]
+    assert data["rows"][0]["group"] == "ＡＢＣ"
+
+    parsed = parse_evaluation_workbook(_workbook([["質問", "可" * 101, ""]], header=header))
+    assert [(issue.row, issue.column) for issue in parsed.issues] == [(2, "期待する判定")]
 
 
 def test_import_api_returns_cases_preview_and_document_names(
@@ -887,7 +919,7 @@ def test_template_document_names_and_evidence_are_literal_text() -> None:
     assert built.cases[0].relevant_document_ids == [document.document_id]
 
 
-def test_template_examples_keep_all_five_case_columns_and_round_trip() -> None:
+def test_template_examples_keep_all_case_columns_and_round_trip() -> None:
     book = load_workbook(BytesIO(template_xlsx()))
     assert book.sheetnames == [
         CASES_SHEET_TITLE,
@@ -905,7 +937,7 @@ def test_template_examples_keep_all_five_case_columns_and_round_trip() -> None:
     assert "100% でも回答の完全性" in guide
     assert "必須の回答要点は参考の網羅率" in guide
     # 回答の過程は記録用の列として残し、評価には使わないと書く（#5789）。
-    assert "評価・取り込みでは読みません" in cases["E1"].comment.text
+    assert "評価・取り込みでは読みません" in cases["G1"].comment.text
     examples = book[EXAMPLES_SHEET_TITLE]
     assert tuple(cell.value for cell in examples[1]) == (*HEADERS[:3], "この例の説明", *HEADERS[3:])
     rows = list(examples.iter_rows(min_row=2, values_only=True))
@@ -921,6 +953,7 @@ def test_template_examples_keep_all_five_case_columns_and_round_trip() -> None:
     # 確認・保留の期待は標準回答の文で書く例がある。
     assert sum(bool(row.standard_answer) for row in parsed.rows) >= 3
     assert any(row.screen_lines for row in parsed.rows)
+    assert any(row.expected_verdict and row.group for row in parsed.rows)
     documents = [
         EvaluationDocumentRef(document_id=f"synthetic-{index}", file_name=name)
         for index, name in enumerate(
@@ -943,7 +976,7 @@ def test_template_guide_describes_current_metrics_and_unassessed_results() -> No
     book = load_workbook(BytesIO(template_xlsx()))
     rows = list(book[GUIDE_SHEET_TITLE].iter_rows(values_only=True))
     metrics = [row for row in rows if row[0] in {"検索", "回答"}]
-    assert [row[0] for row in metrics] == ["検索", "検索", "回答"]
+    assert [row[0] for row in metrics] == ["検索", "検索", "回答", "回答"]
     assert not [row for row in rows if row and row[0] == "応答の判断"]
     assert all(row[2] and row[3] for row in metrics)
     text = "\n".join(str(value) for row in rows for value in row if value)

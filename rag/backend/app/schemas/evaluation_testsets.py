@@ -5,17 +5,23 @@ from typing import Any, Literal, Self
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.schemas.evaluation import EVIDENCE_LABEL_MAX_CHARS, STANDARD_ANSWER_MAX_CHARS
+from app.schemas.evaluation import (
+    EVALUATION_LABEL_MAX_CHARS,
+    EVIDENCE_LABEL_MAX_CHARS,
+    STANDARD_ANSWER_MAX_CHARS,
+)
 
 
 class TestSetFields(BaseModel):
-    """既存テンプレートの四列を編集する。コードによる正解の推測はしない。"""
+    """テンプレートの列（回答の過程を除く）を編集する。コードによる正解の推測はしない。"""
 
     model_config = ConfigDict(extra="forbid")
     question: str = Field(default="", max_length=2000)
     standard_answer: str = Field(default="", max_length=STANDARD_ANSWER_MAX_CHARS)
     evidence: list[str] = Field(default_factory=list, max_length=30)
     required_answer_points: list[str] = Field(default_factory=list, max_length=30)
+    expected_verdict: str = Field(default="", max_length=EVALUATION_LABEL_MAX_CHARS)
+    group: str = Field(default="", max_length=EVALUATION_LABEL_MAX_CHARS)
 
     @field_validator("evidence")
     @classmethod

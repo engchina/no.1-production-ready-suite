@@ -95,14 +95,17 @@ export const settingsAnswerPromptsJa = {
     "検索した根拠から回答を生成するとき。検索だけの実行、回答前の確認、登録済み Q&A を選んだときは使いません",
   "settings.answerPrompts.stage.evaluation": "回答の品質評価",
   "settings.answerPrompts.stage.evaluation.condition":
-    "品質評価と保存した回答の評価。正確性には標準回答が必要です。必須要点は参考の網羅率に使います",
+    "品質評価と保存した回答の評価。正確性には標準回答が必要です。必須要点は参考の網羅率に使います。判定の読み取りは、期待する判定を書いた質問だけで行います",
   "settings.answerPrompts.part.role": "役割と回答の書き方",
   "settings.answerPrompts.part.system": "システムプロンプト",
   "settings.answerPrompts.part.correctness": "回答の正確性の判定",
+  "settings.answerPrompts.part.verdict": "回答が述べた判定の読み取り（期待する判定があるとき）",
   "settings.answerPrompts.part.instruction": "指示",
   "settings.answerPrompts.part.rules": "共通の読み取り指示",
   // 部品が 2 つ以上の段で、読み取り専用の部品を 1 つの欄にまとめるときの各部品の見出し（部品の名前（使う条件）。#6273）。
   "settings.answerPrompts.readonlyParts": "読み取り専用の指示（処理の順）",
+  "settings.answerPrompts.partHeading.evaluation.correctness": "回答の正確性の判定（標準回答があるとき）",
+  "settings.answerPrompts.partHeading.evaluation.verdict": "回答が述べた判定の読み取り（期待する判定があるとき）",
   "settings.answerPrompts.partHeading.picture_description.system": "システムプロンプト（常に）",
   "settings.answerPrompts.partHeading.picture_description.template": "入力テンプレート（「プロンプト」の欄の内容）",
   "settings.answerPrompts.partHeading.picture_description.rules": "共通の読み取り指示（編集欄の内容）",

@@ -1,4 +1,4 @@
-"""本人の完了評価から入力と参考を写し、確認済みの六列だけを書き出す。LLM は使わない。"""
+"""本人の完了評価から入力と参考を写し、確認済みの列だけを書き出す。LLM は使わない。"""
 
 import asyncio
 from collections.abc import Mapping, Sequence
@@ -93,6 +93,8 @@ def _fields(row: EvaluationExcelRow) -> TestSetFields:
         standard_answer=row.standard_answer or "",
         evidence=[value.line for value in row.evidence],
         required_answer_points=list(row.screen_lines),
+        expected_verdict=row.expected_verdict or "",
+        group=row.group or "",
     )
 
 
@@ -224,6 +226,8 @@ def template_row(item: TestSetFields) -> EvaluationTemplateRow:
         evidence=item.evidence,
         standard_answer=item.standard_answer,
         required_answer_points=item.required_answer_points,
+        expected_verdict=item.expected_verdict,
+        group=item.group,
     )
 
 
