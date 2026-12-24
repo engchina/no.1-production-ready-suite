@@ -156,10 +156,14 @@ test("実行履歴の一覧: 行の操作から承認するときも、確認の
   seedApproval(mockApi);
   await page.goto("/runs");
   const row = page.getByRole("row").filter({ hasText: "合計を計算して" });
-  await row.getByRole("button", { name: /操作/ }).last().click();
+  const trigger = row.getByRole("button", { name: /操作/ }).last();
+  await trigger.click();
   await page.getByRole("menuitem", { name: "承認", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
 test("承認の画面とチャットに、コマンドを改行のまま出す", { tag: "@responsive" }, async ({ page, mockApi }) => {

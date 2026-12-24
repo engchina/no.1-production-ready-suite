@@ -496,6 +496,7 @@ export {
 export { Toaster, type ToasterProps } from "./components/ui/toast";
 export {
   ConfirmProvider,
+  confirmReturnFocus,
   useConfirm,
   type ConfirmOptions,
   type ConfirmDefaultLabels,

@@ -440,12 +440,14 @@ def test_progress_shows_command_and_output_separately() -> None:
     assert "切れています" in fields["出力"]
 
 
+@pytest.mark.parametrize("method", ["get_command", "command_output"])
 @pytest.mark.parametrize(("failures", "success"), [(2, True), (3, False)])
-def test_polling_tolerates_a_few_transient_errors(
-    api: FakeSandboxApi, monkeypatch: MonkeyPatch, failures: int, success: bool
+def test_reading_a_command_tolerates_a_few_transient_errors(
+    api: FakeSandboxApi, monkeypatch: MonkeyPatch, method: str, failures: int, success: bool
 ) -> None:
+    """実行済みのコマンドを、読み取りの一時的な失敗で「実行できなかった」と返さない。"""
     remaining = [failures]
-    original = api.get_command
+    original = getattr(api, method)
 
     def flaky(*args: Any) -> Any:
         if remaining[0]:
@@ -453,8 +455,9 @@ def test_polling_tolerates_a_few_transient_errors(
             raise FakeOciError(503)
         return original(*args)
 
-    monkeypatch.setattr(api, "get_command", flaky)
+    monkeypatch.setattr(api, method, flaky)
     assert _invoke(_run_id()).success is success
+    assert len(api.commands) == 1
 
 
 def test_unreachable_status_is_reused_for_a_short_time(

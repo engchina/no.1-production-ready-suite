@@ -29,6 +29,7 @@ import {
   Switch,
   apiErrorMessage,
   toast,
+  confirmReturnFocus,
   useConfirm,
   type EntityAction,
   type RunExecutorFilter as CommonRunExecutorFilter,
@@ -399,12 +400,14 @@ export function RunsPage() {
       void queryClient.invalidateQueries({ queryKey: ["runs", "list"] });
       return undefined;
     };
-    // コマンドは、読んでから判断できるように確認の中に出す（#5131）。
+    // コマンドは、読んでから判断できるように確認の中に出す（#5131）。読む間にメニューが閉じるので、戻り先を先に決める。
+    const returnFocus = confirmReturnFocus();
     const command = isCommandTool(approval.toolName) ? await readPending() : undefined;
     if (isCommandTool(approval.toolName) && !command) return;
     const ok = await confirm({
       title: approved ? t("run.approveTitle") : t("run.rejectTitle"),
       description: approval.toolName,
+      returnFocus,
       content: command ? <ToolCallArguments name={command.tool_call.name} value={command.tool_call.arguments} /> : undefined,
       confirmLabel: approved ? t("common.approve") : t("common.reject"),
       cancelLabel: t("common.cancel"),

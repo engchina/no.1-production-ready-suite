@@ -23,6 +23,7 @@ import {
   apiErrorMessage,
   toast,
   useActionPending,
+  confirmReturnFocus,
   useConfirm,
   type DataTableColumn,
   type EntityAction,
@@ -240,7 +241,8 @@ export function ApprovalsPage() {
       void queryClient.invalidateQueries({ queryKey: ["approvals", "list"] });
       return undefined;
     };
-    // コマンドは、読んでから判断できるように確認の中に出す（#5131）。
+    // コマンドは、読んでから判断できるように確認の中に出す（#5131）。読む間にメニューが閉じるので、戻り先を先に決める。
+    const returnFocus = confirmReturnFocus();
     const command = isCommandTool(approval.toolName) ? await readPending() : undefined;
     if (isCommandTool(approval.toolName) && !command) return;
     // 「今後は自動」はポリシーが変わること（全体に効くこと・戻し方）を確認のダイアログで示す（#1832）。
@@ -253,6 +255,7 @@ export function ApprovalsPage() {
       description: alwaysAllow
         ? `${t("approval.approveAlwaysDescription", { tool: approval.toolName })} ${context}`
         : context,
+      returnFocus,
       content: command ? <ToolCallArguments name={command.tool_call.name} value={command.tool_call.arguments} /> : undefined,
       confirmLabel: alwaysAllow ? t("approval.approveAlways") : approved ? t("common.approve") : t("common.reject"),
       cancelLabel: t("common.cancel"),

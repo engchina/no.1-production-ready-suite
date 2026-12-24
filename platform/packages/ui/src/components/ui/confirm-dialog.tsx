@@ -34,6 +34,11 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** confirm ボタンのトーン。破壊的操作は "danger"。 */
   tone?: Extract<FeedbackTone, "danger" | "warning" | "info">;
+  /**
+   * 閉じたあとのフォーカスの戻り先。`confirm()` の前に待つ処理があるときだけ、その前に
+   * `confirmReturnFocus()` で決めて渡す（待つ間にメニューが閉じ、戻り先が分からなくなる）。
+   */
+  returnFocus?: HTMLElement | null;
   /** オーバーレイクリックでキャンセルを許可（既定 true）。誤操作防止で false にできる。 */
   dismissOnOverlay?: boolean;
 }
@@ -70,7 +75,7 @@ interface DialogState {
  * （メニュー項目はダイアログが開く前に unmount されるため、マウント時の activeElement では body になる）。
  * メニューの中から開いた場合は、`aria-controls` でそのメニューを指すトリガーへ戻す。
  */
-function confirmReturnFocus(active: Element | null): HTMLElement | null {
+export function confirmReturnFocus(active: Element | null = document.activeElement): HTMLElement | null {
   if (!(active instanceof HTMLElement)) return null;
   const menu = active.closest<HTMLElement>('[role="menu"]');
   if (menu?.id) {
@@ -100,7 +105,7 @@ export function ConfirmProvider({
 
   const confirm = useCallback<ConfirmFn>((options) => {
     return new Promise<boolean>((resolve) => {
-      setState({ options, resolve, returnFocus: confirmReturnFocus(document.activeElement) });
+      setState({ options, resolve, returnFocus: options.returnFocus ?? confirmReturnFocus() });
     });
   }, []);
 

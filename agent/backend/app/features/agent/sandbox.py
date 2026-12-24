@@ -61,7 +61,7 @@ MAX_COMMAND_CHARS = 20_000
 MAX_OUTPUT_BYTES = 20_000
 _START_TIMEOUT_SECONDS = 60.0
 _POLL_SECONDS = 0.5
-_MAX_POLL_FAILURES = 3
+_MAX_READ_FAILURES = 3
 # OCI の側の時間切れは、sandbox の中の `timeout` が部分の出力を返した後に効くようにする。
 _OUTER_TIMEOUT_MARGIN_SECONDS = 15
 _STATUS_TTL_SECONDS = 300.0
@@ -333,6 +333,16 @@ def _clipped(text: str) -> tuple[str, bool]:
     return data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore"), True
 
 
+def _read(call: Any, *args: Any) -> Any:
+    """読むだけの呼び出し。動いている・終わったコマンドを、一時的な通信の失敗だけで失敗にしない。"""
+    for _ in range(_MAX_READ_FAILURES - 1):
+        try:
+            return call(*args)
+        except Exception:
+            _sleep(_POLL_SECONDS)
+    return call(*args)
+
+
 def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> dict[str, Any]:
     started = time.monotonic()
     command_id = api.start_command(
@@ -341,7 +351,6 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
         timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS,
     )
     deadline = started + timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS * 2
-    failures = 0
     while True:
         try:
             _raise_if_aborted()
@@ -349,16 +358,7 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
             with suppress(Exception):
                 api.cancel_command(sandbox_id, command_id)
             raise
-        try:
-            record = api.get_command(sandbox_id, command_id)
-            failures = 0
-        except Exception:
-            # 動いているコマンドを、一時的な通信の失敗だけで失敗にしない。
-            failures += 1
-            if failures >= _MAX_POLL_FAILURES:
-                raise
-            _sleep(_POLL_SECONDS)
-            continue
+        record = _read(api.get_command, sandbox_id, command_id)
         if record.time_finished is not None or record.exit_code is not None:
             break
         if time.monotonic() > deadline:
@@ -367,7 +367,7 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
             break
         _sleep(_POLL_SECONDS)
     elapsed = time.monotonic() - started
-    output = api.command_output(sandbox_id, command_id)
+    output = _read(api.command_output, sandbox_id, command_id)
     stdout, stdout_cut = _clipped(output.stdout or "")
     stderr, stderr_cut = _clipped(output.stderr or "")
     exit_code = record.exit_code
