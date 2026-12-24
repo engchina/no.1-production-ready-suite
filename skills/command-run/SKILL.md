@@ -23,7 +23,7 @@ metadata:
 
 - 利用者が添付したファイルを使うときは、`input_files` に `attachment_id` と `file_name` を、添付の索引のとおりに書く。Sandbox の `/workspace/input/<file_name>` に置かれる。渡せるのは、この会話の添付だけ。
 - 渡す前に、添付を読むツールで列の名前・シートの名前などの形を確かめる。全部の行を読む必要はない。
-- 利用者に渡すファイルは `/workspace/output/` に作り、名前を `output_files` に書く。文字のファイルは UTF-8 で書く。画像・PDF は渡せない。
+- 利用者に渡すファイルは `/workspace/output/` に作り、名前を `output_files` に書く。文字のファイルは UTF-8 で書く。CSV は、Excel で文字化けしないように BOM を付ける（`encoding="utf-8-sig"`）。画像・PDF は渡せない。
 
 ## Step 3: コマンドを書く
 

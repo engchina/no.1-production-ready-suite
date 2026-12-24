@@ -278,11 +278,18 @@ describe("処理の経過（span の木。Issue 3226）", () => {
   it("Sandbox のコマンドと出力は、JSON にせず改行のまま分けて出す（Issue 5131）", () => {
     const details = toolStepDetails(
       toolStep("s1", "sandbox_run", {
-        tool_call: { name: "sandbox_run", arguments: { command: "echo 1\nexit 3" } },
+        tool_call: {
+          name: "sandbox_run",
+          arguments: {
+            command: "echo 1\nexit 3",
+            input_files: [{ attachment_id: "x", file_name: "a.csv" }],
+            output_files: ["b.csv", "c.csv"],
+          },
+        },
         tool_result: {
           name: "sandbox_run",
           success: true,
-          output: { exit_code: 3, timed_out: false, stdout: "1\n", stderr: "", truncated: true, duration_ms: 1500 },
+          output: { exit_code: 3, timed_out: false, stdout: "1\n", stderr: "", truncated: true, duration_ms: 1500, file_errors: [{ file_name: "c.csv", message: "ありません。" }] },
         } as never,
       })
     );
@@ -292,9 +299,12 @@ describe("処理の経過（span の木。Issue 3226）", () => {
     ]);
     expect(details?.fields?.map((field) => [field.label, field.value])).toEqual([
       ["ツール", "sandbox_run"],
+      ["渡すファイル", "a.csv"],
+      ["受け取るファイル", "b.csv、c.csv"],
       ["終了コード", "3（失敗）"],
       ["実行の時間", "1.5 秒"],
       ["出力", "上限を超えたため、途中で切れています。"],
+      ["保存できなかったファイル", "c.csv: ありません。"],
     ]);
   });
 });

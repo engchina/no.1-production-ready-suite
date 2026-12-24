@@ -465,6 +465,28 @@ def test_progress_shows_command_and_output_separately() -> None:
     assert "切れています" in fields["出力"]
 
 
+def test_progress_shows_file_names_and_tolerates_malformed_arguments() -> None:
+    """ファイルの名前と保存できなかった理由を 1 項目ずつで出す。形の違う引数でも失敗しない。"""
+
+    def fields(arguments: dict[str, Any], output: dict[str, Any] | None = None) -> dict[str, Any]:
+        details = tool_details(
+            ToolCall(name="sandbox_run", arguments=arguments),
+            ToolResult(name="sandbox_run", success=output is not None, output=output),
+        )
+        assert details is not None
+        return {item["label"]: item["value"] for item in details.model_dump()["fields"]}
+
+    given = {"input_files": [{"file_name": "a.csv"}, {"file_name": "b.csv"}]}
+    errors = [{"file_name": "c.csv", "message": "ありません。"}]
+    shown = fields(
+        {**given, "output_files": ["c.csv"]}, {"exit_code": 0, "files": [], "file_errors": errors}
+    )
+    assert shown["渡すファイル"] == "a.csv、b.csv" and shown["受け取るファイル"] == "c.csv"
+    assert shown["保存できなかったファイル"] == "c.csv: ありません。"
+    for wrong in (5, True, "c.csv", [1, None], {"file_name": "a"}):
+        assert "受け取るファイル" not in fields({"input_files": wrong, "output_files": wrong})
+
+
 @pytest.mark.parametrize("method", ["get_command", "command_output"])
 @pytest.mark.parametrize(("failures", "success"), [(2, True), (3, False)])
 def test_reading_a_command_tolerates_a_few_transient_errors(

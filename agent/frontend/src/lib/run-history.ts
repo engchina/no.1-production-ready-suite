@@ -256,9 +256,9 @@ function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code
   const output = (step.tool_result?.output ?? undefined) as Record<string, unknown> | undefined;
   const files = sandboxFileNames(step.tool_call?.arguments);
   const fields: RunStepDetailField[] = [
-    ...files.input.map((value) => ({ label: t("approval.inputFiles"), value })),
-    ...files.output.map((value) => ({ label: t("approval.outputFiles"), value })),
-  ];
+    { label: t("approval.inputFiles"), value: files.input.join("、") },
+    { label: t("approval.outputFiles"), value: files.output.join("、") },
+  ].filter((field) => field.value);
   if (output) {
     const exitCode = output.exit_code === 0 ? "0" : t("chat.progress.sandbox.failed", { code: String(output.exit_code) });
     fields.push({
@@ -272,8 +272,9 @@ function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code
     if (output.truncated) {
       fields.push({ label: t("chat.progress.sandbox.output"), value: t("chat.progress.sandbox.truncated") });
     }
-    for (const item of Array.isArray(output.file_errors) ? output.file_errors : []) {
-      fields.push({ label: t("chat.progress.sandbox.fileError"), value: `${item.file_name}: ${item.message}` });
+    if (Array.isArray(output.file_errors)) {
+      const errors = output.file_errors.map((item) => `${item.file_name}: ${item.message}`);
+      fields.push({ label: t("chat.progress.sandbox.fileError"), value: errors.join(" / ") });
     }
     if (typeof output.notice === "string") {
       fields.push({ label: t("chat.progress.sandbox.notice"), value: output.notice });
