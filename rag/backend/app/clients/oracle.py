@@ -2766,7 +2766,7 @@ class OracleClient:
                 d.content_type AS document_content_type,
                 (
                     SELECT p.chunk_set_id FROM rag_chunk_sets p
-                    WHERE p.recipe_id = r.recipe_id AND p.status = 'CHUNKED' AND p.is_active = 0
+                    WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
                     ORDER BY p.updated_at DESC, p.chunk_set_id DESC
                     FETCH FIRST 1 ROWS ONLY
                 ) AS pending_chunk_set_id,
@@ -2798,6 +2798,7 @@ class OracleClient:
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 held_sql=_held_candidate_sql("h."),
+                chunked_sql=_chunked_result_sql("p."),
                 discarded_sql=_discarded_candidate_sql("h."),
             ),
             _with_tenant_bind({"document_id": document_id}),
@@ -2828,7 +2829,7 @@ class OracleClient:
                 d.content_type AS document_content_type,
                 (
                     SELECT p.chunk_set_id FROM rag_chunk_sets p
-                    WHERE p.recipe_id = r.recipe_id AND p.status = 'CHUNKED' AND p.is_active = 0
+                    WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
                     ORDER BY p.updated_at DESC, p.chunk_set_id DESC
                     FETCH FIRST 1 ROWS ONLY
                 ) AS pending_chunk_set_id,
@@ -2860,6 +2861,7 @@ class OracleClient:
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 held_sql=_held_candidate_sql("h."),
+                chunked_sql=_chunked_result_sql("p."),
                 discarded_sql=_discarded_candidate_sql("h."),
             ),
             _with_tenant_bind({"document_id": document_id, "recipe_id": recipe_id}),
@@ -2882,7 +2884,9 @@ class OracleClient:
         if chunk_set_id is not None:
             clauses.append("chunk_set_id = :chunk_set_id")
             binds["chunk_set_id"] = chunk_set_id
-        if status is not None:
+        if status == "CHUNKED":
+            clauses.append(_chunked_result_sql("rag_chunk_sets."))
+        elif status is not None:
             clauses.append("status = :status")
             binds["status"] = status
         if active is not None:
@@ -3972,7 +3976,12 @@ class OracleClient:
     async def clone_recipe_chunk_set_chunks(
         self, *, recipe_id: str, source_chunk_set_id: str, target_chunk_set_id: str
     ) -> None:
-        """有効な版か確認待ちの版（#4170）の Chunk を別候補へ複製し、embedding を作り直す。"""
+        """有効な版・確認待ちの版（#4170）・索引の前の分割結果（#7133）の Chunk を別候補へ複製する。
+
+        embedding は作り直すので複製しない。1 件も複製できなければ、何も変えずに失敗する。
+        """
+        from app.rag.ingestion import IngestionUserError
+
         binds = _with_tenant_bind(
             {
                 "recipe_id": recipe_id,
@@ -3982,7 +3991,7 @@ class OracleClient:
         )
 
         def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
+            cloned = _execute_count(
                 connection,
                 _render_sql(
                     """
@@ -4003,7 +4012,10 @@ class OracleClient:
                     AND dst.recipe_id = src.recipe_id AND dst.document_id = src.document_id
                 JOIN rag_documents d ON d.document_id = c.document_id
                 WHERE src.chunk_set_id = :source AND src.recipe_id = :recipe_id
-                    AND (src.is_active = 1 OR {held_sql}) AND src.status = 'INDEXED'
+                    AND (
+                        ((src.is_active = 1 OR {held_sql}) AND src.status = 'INDEXED')
+                        OR (src.is_active = 0 AND src.status = 'CHUNKED')
+                    )
                     AND {access_predicate}
                     AND {not_document_summary}
             """,
@@ -4014,6 +4026,10 @@ class OracleClient:
                 ),
                 binds,
             )
+            if cloned == 0:
+                raise IngestionUserError(
+                    "索引対象の Chunk が見つかりません。Chunk 作成から再開してください。"
+                )
             _execute(
                 connection,
                 """
@@ -13224,6 +13240,14 @@ def _raise_if_job_fence_lost(
 def _held_candidate_sql(prefix: str = "") -> str:
     """確認待ちの候補（``ACTIVATION_HOLD_KEY`` の印のある chunk_set）の述語（#4170）。"""
     return f"JSON_EXISTS({prefix}metrics_json, '$.{ACTIVATION_HOLD_KEY}')"
+
+
+def _chunked_result_sql(prefix: str) -> str:
+    """索引の前の分割結果の述語。複製の途中で失敗して残った、chunk の無い行は除く（#7133）。"""
+    return (
+        f"({prefix}status = 'CHUNKED' AND EXISTS ("
+        f"SELECT 1 FROM rag_chunks chunked WHERE chunked.chunk_set_id = {prefix}chunk_set_id))"
+    )
 
 
 def _discarded_candidate_sql(prefix: str = "") -> str:

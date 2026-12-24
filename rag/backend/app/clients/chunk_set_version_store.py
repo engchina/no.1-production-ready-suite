@@ -25,6 +25,7 @@ from app.clients.oracle import (
     OracleClient,
     OracleConnectionProtocol,
     RecipeActivationConflictError,
+    _chunked_result_sql,
     _delete_chunk_set_outputs,
     _delete_unpublished_chunk_sets,
     _discarded_candidate_sql,
@@ -512,10 +513,10 @@ def _remove_candidate(
     extraction_id = candidate["extraction_recipe_id"]
     chunked = _fetch_one(
         connection,
-        """
+        f"""
         SELECT chunk_set_id FROM rag_chunk_sets
         WHERE recipe_id = :recipe_id AND extraction_recipe_id = :extraction_recipe_id
-          AND status = 'CHUNKED' AND is_active = 0
+          AND {_chunked_result_sql("rag_chunk_sets.")} AND is_active = 0
         FETCH FIRST 1 ROWS ONLY
         """,
         {"recipe_id": recipe_id, "extraction_recipe_id": extraction_id},

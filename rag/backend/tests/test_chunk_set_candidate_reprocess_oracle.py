@@ -13,8 +13,10 @@ import pytest
 
 from app.api.routes import documents as documents_route
 from app.clients.object_storage import ObjectStorageClient
-from app.clients.oracle import RecipeActivationFencedError
+from app.clients.oracle import OracleClient, RecipeActivationFencedError
+from app.config import get_settings
 from app.rag.ingestion import IngestionCancelledError, IngestionPipeline, IngestionUserError
+from app.rag.published_language import initialized_release_store
 from app.schemas.document import (
     DocumentProcessingConfig,
     IngestionJob,
@@ -262,6 +264,95 @@ async def test_discarding_keeps_chunks_waiting_to_be_indexed(
 
     used, text = await _input_of_held(case)
     assert used == extraction and "cand" in text
+
+
+async def _chunked_before_a_new_release(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> tuple[_Case, str]:
+    """Chunk 作成で止めた後に、言語資源の公開版が（内容は同じまま）変わったレシピ（#7133）。"""
+    case = await _case(name)
+    await _make_readable(case, f"ex_base_{case.suffix}", "base")
+    await _execute_sql(
+        case.client,
+        "UPDATE rag_documents SET content_sha256 = :sha WHERE document_id = :d",
+        {"sha": uuid4().hex * 2, "d": case.document_id},
+    )
+    monkeypatch.setattr(get_settings(), "rag_auto_index_after_chunk_enabled", False)
+    assert await _job_status(case, await _run(case, _CHUNK)) == IngestionJobStatus.SUCCEEDED
+    chunked = str((await case.recipe())["pending_chunk_set_id"])
+    store = await initialized_release_store(case.client)
+    state = await store.state()
+    await store.restore(
+        state.current.id,
+        expected_revision=state.draft_revision,
+        expected_current_id=state.current.id,
+    )
+    return case, chunked
+
+
+async def _assert_indexed_from_the_chunks(case: _Case, chunked: str) -> None:
+    """分割結果とは別の版として索引まで終わり、検索に出ている。"""
+    recipe = await case.recipe()
+    active = str(recipe["active_chunk_set_id"])
+    assert recipe["status"] == "INDEXED" and active not in {case.base, chunked}
+    chunks = await case.client.list_chunk_set_chunks(active)
+    assert ["base" in chunk.text for chunk in chunks] == [True]
+    assert recipe["pending_chunk_set_id"] is None
+
+
+async def test_chunks_saved_before_a_new_release_can_be_indexed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case, chunked = await _chunked_before_a_new_release(monkeypatch, "release")
+
+    job_id = await _run(case, _INDEX)
+
+    assert await _job_status(case, job_id) == IngestionJobStatus.SUCCEEDED
+    await _assert_indexed_from_the_chunks(case, chunked)
+
+
+async def _fail_to_copy(monkeypatch: pytest.MonkeyPatch, case: _Case) -> None:
+    """索引の job の複製が 0 件で失敗し、chunk の無い分割結果が残った状態にする。"""
+    clone = case.client.clone_recipe_chunk_set_chunks
+
+    async def missing(_client: OracleClient, **kwargs: str) -> None:
+        await clone(**{**kwargs, "source_chunk_set_id": f"missing_{case.suffix}"})
+
+    with monkeypatch.context() as patched:
+        patched.setattr(OracleClient, "clone_recipe_chunk_set_chunks", missing)
+        failed = await case.client.get_ingestion_job(await _run(case, _INDEX))
+    assert failed is not None and failed.status == IngestionJobStatus.FAILED
+    assert "Chunk 作成から再開してください" in str(failed.error_message)
+    left = await case.client.list_document_chunk_sets(case.document_id)
+    assert [row["chunk_count"] for row in left if row["status"] == "CHUNKED"][-1] == 0
+
+
+async def test_failed_copies_do_not_hide_the_saved_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """空の分割結果が残っても、画面と次の索引は保存した分割結果を使う。"""
+    case, chunked = await _chunked_before_a_new_release(monkeypatch, "retry-copy")
+    await _fail_to_copy(monkeypatch, case)
+    assert (await case.recipe())["pending_chunk_set_id"] == chunked
+    [listed] = await case.client.list_document_recipes(case.document_id)
+    assert listed["pending_chunk_set_id"] == chunked
+
+    job_id = await _run(case, _INDEX)
+
+    assert await _job_status(case, job_id) == IngestionJobStatus.SUCCEEDED
+    await _assert_indexed_from_the_chunks(case, chunked)
+
+
+async def test_discarding_after_a_failed_copy_uses_the_serving_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """空の分割結果を「候補の後の分割結果」と数えると、抽出と Chunk の組が崩れる。"""
+    case, candidate, _ = await _waiting_case("discard-copy")
+    await _fail_to_copy(monkeypatch, case)
+    await case.store.discard_candidate(case.document_id, case.recipe_id, candidate)
+
+    await _run(case, _INDEX)
+
+    used, text = await _input_of_held(case)
+    assert used == f"ex_base_{case.suffix}" and "合成の本文" in text
 
 
 @pytest.mark.parametrize("outcome", ["failed", "cancelled", "stopped"])
