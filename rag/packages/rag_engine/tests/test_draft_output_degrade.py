@@ -210,10 +210,10 @@ def test_generation_failure_keeps_the_validator_message_but_not_the_model_output
     from tests.test_full_answer_wire import catalog
 
     units, _unit = catalog()
-    body = "合成の本文ZZ[E1.9]"
+    body = "合成の本文ZZ"
     with pytest.raises(ValidationError) as raised:
         full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})
     detail = grounded.generation_failure_detail(raised.value)
     assert detail["validation_error_types"] == {"value_error": 1}
-    assert len(detail["validation_messages"]) == 1 and "今回の根拠に無い" in detail["validation_messages"][0]
+    assert len(detail["validation_messages"]) == 1 and "根拠のラベルが 1 つもありません" in detail["validation_messages"][0]
     assert "ZZ" not in json.dumps(detail, ensure_ascii=False)

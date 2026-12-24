@@ -104,12 +104,26 @@ def test_a_conditional_answer_also_needs_a_citation() -> None:
     assert len(response.generation_trace["citation_lines"]) == 1
 
 
-def test_an_unknown_unit_label_keeps_the_existing_failure_and_resend() -> None:
-    """未知の単位のラベルは従来どおり同じ入力で送り直し、最後も不合格なら生成の失敗にする。"""
+def test_an_answer_with_only_unknown_unit_labels_keeps_the_body() -> None:
+    """根拠に無い行のラベルだけの本文は引用の欠落と同じに扱い、最後も同じなら印だけを消して本文を保つ（D-4714・#5693）。"""
     response, calls, prompts = _run_traced(QUESTION, _context(), _reply(mark="[E1.9]", cited_from=0))
     assert calls == ["FullAnswerWire", "FullAnswerWire"]
-    assert prompts[1] == prompts[0]
-    assert response.generation_trace["generation_failure"]["stage"] == "answer.generate"
+    assert CITATION_MISSING_MESSAGE in prompts[1]
+    assert response.answer_text == BODY
+    assert response.confidence == "low"
+    assert response.generation_trace["citation_missing"] is True
+    assert "generation_failure" not in response.generation_trace
+    assert not response.cited_evidence
+
+
+def test_an_unknown_unit_label_next_to_a_real_one_is_not_resent() -> None:
+    """実在する引用があれば 1 回で終え、根拠に無い行の印だけを消す（D-4714・#5693）。"""
+    response, calls, _prompts = _run_traced(QUESTION, _context(), _reply(mark="[E1.9][{unit}]", cited_from=0))
+    assert calls == ["FullAnswerWire"]
+    assert response.answer_text.startswith(BODY)
+    assert "E1.9" not in response.answer_text
+    assert response.confidence == "high"
+    assert len(response.generation_trace["citation_lines"]) == 1
     assert "citation_missing" not in response.generation_trace
 
 
