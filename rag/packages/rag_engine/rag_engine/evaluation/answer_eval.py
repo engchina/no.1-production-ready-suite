@@ -492,10 +492,12 @@ def read_stated_verdict(payload: dict[str, Any], verdicts: list[str], settings: 
         )
     except EvaluationInputTooLarge:
         return dict(status="input_too_large", message="質問・生成回答が入力上限を超えています。回答は保存されています。")
-    chosen = output.verdict_id.strip()
+    stated = output.model_dump()
+    chosen = str(stated["verdict_id"]).strip()
+    refs: list[str] = stated["answer_ids"]
     if not chosen:
         return dict(status="completed", verdict=None, evidence="")
     passages = {row["id"]: row["text"] for response in responses for row in response["answer"]}
-    if chosen not in options or not output.answer_ids or any(ref not in passages for ref in output.answer_ids):
+    if chosen not in options or not refs or any(ref not in passages for ref in refs):
         raise InvalidJudgeReference
-    return dict(status="completed", verdict=options[chosen], evidence=_quote(_reference_text(output.answer_ids, passages)))
+    return dict(status="completed", verdict=options[chosen], evidence=_quote(_reference_text(refs, passages)))
