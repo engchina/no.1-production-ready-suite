@@ -11,11 +11,13 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from openai import APIError
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
@@ -1741,6 +1743,45 @@ def test_permission_error_of_judge_stops_job(monkeypatch: MonkeyPatch, agent: No
     assert first.error and "権限" in first.error
     assert (second.status, third.status) == (CaseStatus.CANCELLED, CaseStatus.CANCELLED)
     assert model.counts == {"answer": 1, "judge": 1}
+
+
+def _provider_failure(code: str) -> Exception:
+    """上流が code を付けた失敗の応答を、組み込み Runtime が送出する例外にする。"""
+    error = SimpleNamespace(code=code, message="合成の失敗")
+    with pytest.raises(APIError) as raised:
+        builtin_runtime._raise_provider_failure(SimpleNamespace(error=error))
+    return raised.value
+
+
+@pytest.mark.parametrize(
+    ("code", "job_status", "case_status", "judge_calls", "error"),
+    [
+        ("rate_limit_exceeded", JobStatus.COMPLETED, CaseStatus.JUDGED, 2, None),
+        ("invalid_prompt", JobStatus.COMPLETED, CaseStatus.JUDGE_FAILED, 1, "invalid_prompt"),
+        ("insufficient_quota", JobStatus.FAILED, CaseStatus.JUDGE_FAILED, 1, "割り当て"),
+    ],
+)
+def test_judge_provider_failure_follows_the_same_rules_as_http(
+    monkeypatch: MonkeyPatch,
+    agent: None,
+    code: str,
+    job_status: JobStatus,
+    case_status: CaseStatus,
+    judge_calls: int,
+    error: str | None,
+) -> None:
+    """失敗の応答の error code は、判定でも HTTP の失敗と同じ規則で扱い、理由を残す（#7118）。"""
+    del agent
+    model, _targets = _routed(monkeypatch, {"質問1": "回答1"}, [_provider_failure(code)])
+    job = _job(_case("c1", "質問1", "回答1"))
+
+    anyio.run(run_evaluation_job, job.id)
+
+    finished = evaluation_store.get(job.id)
+    (result,) = finished.results
+    assert (finished.status, result.status) == (job_status, case_status)
+    assert model.counts["judge"] == judge_calls
+    assert (error in (result.error or "")) if error else result.error is None
 
 
 def test_judge_retry_lowers_reasoning_effort_when_the_limit_cannot_widen(
