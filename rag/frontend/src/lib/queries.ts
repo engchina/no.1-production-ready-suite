@@ -26,7 +26,6 @@ import {
   type BatchUploadFailedItem,
   type BatchUploadResult,
   type KnowledgeBaseSummary,
-  type DocumentApproveRequest,
   type DocumentChunkPreviewRequest,
   type DocumentReviewEditsRequest,
   type DocumentDetail,
@@ -804,7 +803,7 @@ export function useApproveDocumentRecipe() {
     }: {
       id: string;
       recipeId: string;
-      payload?: DocumentApproveRequest;
+      payload?: DocumentReviewEditsRequest;
     }) => api.approveDocumentRecipe(id, recipeId, payload),
     onSuccess: (_job, variables) =>
       invalidateDocumentRecipeQueries(qc, variables.id),

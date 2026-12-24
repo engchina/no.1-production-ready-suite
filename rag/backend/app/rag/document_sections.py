@@ -90,13 +90,16 @@ def stored_sections(raw: object) -> list[DocumentSection]:
 
 
 def stored_sections_payload(raw: object) -> tuple[list[DocumentSection], set[str]]:
-    """保存済みの章節と、人が消した抽出の章節の id(#721)。古い形(一覧だけ)も読む。"""
-    if isinstance(raw, Mapping):
-        removed = raw.get("removed_source_ids")
-        return stored_sections(raw.get("sections")), (
-            {str(item) for item in removed if item} if isinstance(removed, list) else set()
-        )
-    return stored_sections(raw), set()
+    """保存済みの章節と、人が消した抽出の章節の id(#721)。形が違えば ValueError。
+
+    空の一覧として読むと、次の保存で人の修正を失うため、読み替えずに止める(#4194)。
+    """
+    if not isinstance(raw, Mapping) or not isinstance(raw.get("sections"), list):
+        raise ValueError("保存済みの章節の形式が正しくありません。")
+    removed = raw.get("removed_source_ids")
+    return stored_sections(raw["sections"]), (
+        {str(item) for item in removed if item} if isinstance(removed, list) else set()
+    )
 
 
 def add_new_extraction(

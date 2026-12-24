@@ -668,7 +668,7 @@ async def test_candidate_mode_isolates_document_state_and_serving(monkeypatch: M
             settings=settings,
         )
 
-        # 通常取込で serving chunk_set を作り、配信に確定する(reconcile 相当)。
+        # 通常取込で chunk_set を作り、レシピの active な版に切り替える。
         serving_cs = "cs_serving_aaaaaaaa"
         await oracle.upsert_chunk_set(
             chunk_set_id=serving_cs, document_id=document.id, recipe_id=str(recipe["recipe_id"])
@@ -688,8 +688,10 @@ async def test_candidate_mode_isolates_document_state_and_serving(monkeypatch: M
             chunk_count=await oracle.count_chunk_set_chunks(serving_cs),
             vector_count=await oracle.count_chunk_set_chunks(serving_cs),
         )
-        await oracle.set_document_serving_chunk_set(
-            document_id=document.id, chunk_set_id=serving_cs
+        await oracle.activate_recipe_chunk_set(
+            recipe_id=str(recipe["recipe_id"]),
+            chunk_set_id=serving_cs,
+            expected_base_chunk_set_id=None,
         )
         assert (await oracle.get_document(document.id)).status == FileStatus.INDEXED  # type: ignore[union-attr]
 
@@ -714,26 +716,23 @@ async def test_candidate_mode_isolates_document_state_and_serving(monkeypatch: M
             manage_document_state=False,
             record_outcome=False,
         )
-        # job handler 相当: 候補 chunk_set 行を確定し、現 serving を再アサート(候補を demote)。
+        # job handler 相当: 候補 chunk_set 行を確定する(切り替えない)。
         await oracle.upsert_chunk_set(chunk_set_id=candidate_cs, document_id=document.id)
         await oracle.mark_chunk_set_indexed(
             chunk_set_id=candidate_cs,
             chunk_count=await oracle.count_chunk_set_chunks(candidate_cs),
             vector_count=await oracle.count_chunk_set_chunks(candidate_cs),
         )
-        await oracle.set_document_serving_chunk_set(
-            document_id=document.id, chunk_set_id=serving_cs
-        )
 
-        # 文書 status は INDEXED のまま、serving は元の chunk_set、候補は is_serving=0。
+        # 文書 status は INDEXED のまま、配信中は元の chunk_set のまま。
         reloaded = await oracle.get_document(document.id)
         assert reloaded is not None and reloaded.status == FileStatus.INDEXED
         assert await oracle.count_chunk_set_chunks(serving_cs) > 0
         assert await oracle.count_chunk_set_chunks(candidate_cs) > 0
         serving_row = await oracle.get_chunk_set(serving_cs)
         candidate_row = await oracle.get_chunk_set(candidate_cs)
-        assert serving_row is not None and int(str(serving_row["is_serving"])) == 1
-        assert candidate_row is not None and int(str(candidate_row["is_serving"])) == 0
+        assert serving_row is not None and int(str(serving_row["is_active"])) == 1
+        assert candidate_row is not None and int(str(candidate_row["is_active"])) == 0
         assert serving_row["recipe_id"] == candidate_row["recipe_id"] == recipe["recipe_id"]
         saved_recipe = await oracle.get_document_recipe(document.id, str(recipe["recipe_id"]))
         assert saved_recipe is not None and saved_recipe["active_extraction_recipe_id"]

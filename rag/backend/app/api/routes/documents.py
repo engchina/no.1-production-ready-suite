@@ -184,7 +184,6 @@ from app.schemas.document import (
     BatchUploadResult,
     BulkIngestionRequest,
     BulkIngestionResult,
-    DocumentApproveRequest,
     DocumentChunkPreviewRequest,
     DocumentChunkPreviewResponse,
     DocumentChunkPreviewStats,
@@ -2716,7 +2715,7 @@ async def approve_document_recipe(
     http_request: Request,
     document_id: str,
     recipe_id: str,
-    body: DocumentApproveRequest | None = None,
+    body: DocumentReviewEditsRequest | None = None,
 ) -> ApiResponse[IngestionJob]:
     """選択レシピの確認待ち工程を承認して次工程を投入する。"""
     enforce_rate_limit("ingest", http_request)
@@ -2728,9 +2727,7 @@ async def approve_document_recipe(
     if status == FileStatus.PREPROCESSED:
         phase = IngestionJobPhase.EXTRACT
     elif status == FileStatus.REVIEW:
-        if body is not None and (
-            body.element_edits or body.table_cell_edits or body.raw_text is not None
-        ):
+        if body is not None and (body.element_edits or body.table_cell_edits):
             await _apply_recipe_review_text_edits(document_id, recipe_id, body)
         phase = IngestionJobPhase.CHUNK
     elif status == FileStatus.CHUNKED:
@@ -4185,7 +4182,7 @@ def _reviewed_extraction_write(
 async def _apply_recipe_review_text_edits(
     document_id: str,
     recipe_id: str,
-    edits: DocumentReviewEditsRequest | DocumentApproveRequest,
+    edits: DocumentReviewEditsRequest,
 ) -> None:
     """選択レシピの extraction artifact だけを構造保持で修正する。
 
@@ -4231,7 +4228,7 @@ async def _apply_recipe_review_text_edits(
 
 def _reviewed_extraction_with_edits(
     extraction: StructuredExtraction,
-    edits: DocumentReviewEditsRequest | DocumentApproveRequest,
+    edits: DocumentReviewEditsRequest,
 ) -> StructuredExtraction:
     """構造・bbox を維持し、許可されたテキストだけを差し替える。
 
@@ -4293,13 +4290,7 @@ def _reviewed_extraction_with_edits(
         extraction = extraction.model_copy(update={"elements": updated_elements})
     if edits.table_cell_edits:
         extraction = _apply_table_cell_edits(extraction, edits.table_cell_edits)
-    normalized = _canonicalize_reviewed_extraction(extraction)
-    # 旧クライアントの approve(raw_text) は受理を継続する。新しい保存 API は構造編集のみ。
-    if isinstance(edits, DocumentApproveRequest) and edits.raw_text is not None:
-        normalized = StructuredExtraction.model_validate(
-            normalized.model_copy(update={"raw_text": edits.raw_text}).model_dump()
-        )
-    return normalized
+    return _canonicalize_reviewed_extraction(extraction)
 
 
 def _canonicalize_reviewed_extraction(

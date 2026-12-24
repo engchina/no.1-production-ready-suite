@@ -2,7 +2,7 @@
 
 検索対象の chunk 数は、所属する INDEXED の文書の配信中の chunk_set(``_SERVED_CHUNK_SET_SQL``)の
 chunk だけを数える。再取込で作っている途中の候補(#4115)・INDEXED でない文書・別の KB の文書・
-利用範囲の外の文書は数えず、レシピの無い旧データの ``is_serving = 1`` の chunk_set は数える。
+利用範囲の外の文書・レシピの無い chunk_set(#4194)は数えない。
 合成の文書だけを使い、未到達なら oracle_db fixture が skip し、作成行は後始末する(AI は使わない)。
 """
 
@@ -105,10 +105,9 @@ async def test_detail_counts_only_chunks_of_served_chunk_sets_in_scope() -> None
     )
     await _chunk_set(client, served_id, served_recipe, 2)
     await client.update_document_status(served_id, FileStatus.INDEXED)
-    # レシピの無い旧データの chunk_set は is_serving = 1 なら数える(4 件)。
+    # レシピの無い chunk_set(4 件)は、列 is_serving が既定の 1 でも数えない(#4194)。
     legacy_id, _, _ = await _document(client, kb.id)
-    legacy_set = await _chunk_set(client, legacy_id, None, 4)
-    await client.set_document_serving_chunk_set(document_id=legacy_id, chunk_set_id=legacy_set)
+    await _chunk_set(client, legacy_id, None, 4)
     await client.update_document_status(legacy_id, FileStatus.INDEXED)
     # INDEXED でない文書(5 件)と、別の KB の文書(6 件)は数えない。
     await _served_document(client, kb.id, 5, status=FileStatus.ERROR)
@@ -116,7 +115,7 @@ async def test_detail_counts_only_chunks_of_served_chunk_sets_in_scope() -> None
 
     detail = await client.get_knowledge_base(kb.id)
     assert detail is not None
-    assert detail.searchable_chunk_count == 3 + 4
+    assert detail.searchable_chunk_count == 3
     assert detail.document_count == 3
     assert detail.indexed_document_count == 2
     other = await client.get_knowledge_base(other_kb.id)

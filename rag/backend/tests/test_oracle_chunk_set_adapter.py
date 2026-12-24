@@ -1,7 +1,7 @@
-"""chunk_set 永続化の実 Oracle 統合テスト(3 層モデル: 文書単位 serving)。
+"""chunk_set 永続化の実 Oracle 統合テスト。
 
-実 Oracle AI Database を使い、文書単位 serving(is_serving)の確定/付け替え、所属 KB の
-membership 由来導出、save_index の chunk_set スコープ、抽出 artifact の永続化を検証する。
+実 Oracle AI Database を使い、配信中の chunk_set と所属 KB の membership 由来導出、
+save_index の chunk_set スコープ、抽出 artifact の永続化を検証する。
 未到達なら oracle_db fixture が skip し、作成行は cleanup_to_baseline で後始末する。
 """
 
@@ -49,38 +49,14 @@ async def _new_document(client: OracleClient) -> str:
 
 
 @pytest.mark.usefixtures("oracle_db")
-async def test_set_document_serving_chunk_set_marks_exactly_one_serving() -> None:
-    """3 層モデル: set_document_serving_chunk_set は指定 1 つだけ is_serving=1、他は 0。"""
-    client = OracleClient()
-    document_id = await _new_document(client)
-    cs_a = _unique_id("cs_serving")
-    cs_b = _unique_id("cs_serving")
-    await client.upsert_chunk_set(chunk_set_id=cs_a, document_id=document_id)
-    await client.upsert_chunk_set(chunk_set_id=cs_b, document_id=document_id)
-
-    # 既定は両方 serving(DEFAULT 1)。cs_a を serving に確定すると cs_b は 0 になる。
-    await client.set_document_serving_chunk_set(document_id=document_id, chunk_set_id=cs_a)
-    got_a = await client.get_chunk_set(cs_a)
-    got_b = await client.get_chunk_set(cs_b)
-    assert got_a is not None and int(str(got_a["is_serving"])) == 1
-    assert got_b is not None and int(str(got_b["is_serving"])) == 0
-
-    # serving を cs_b へ付け替える(Phase 3 の昇格相当)と入れ替わる。
-    await client.set_document_serving_chunk_set(document_id=document_id, chunk_set_id=cs_b)
-    swapped_a = await client.get_chunk_set(cs_a)
-    swapped_b = await client.get_chunk_set(cs_b)
-    assert swapped_a is not None and int(str(swapped_a["is_serving"])) == 0
-    assert swapped_b is not None and int(str(swapped_b["is_serving"])) == 1
-
-
-@pytest.mark.usefixtures("oracle_db")
 async def test_list_document_chunk_sets_derives_membership_and_serving() -> None:
-    """3 層モデル: 所属 KB は文書 membership、配信は cs.is_serving から導出する(binding 非依存)。"""
+    """所属 KB は文書 membership、配信はレシピの active な版から導出する(binding 非依存)。"""
     client = OracleClient()
     document_id = await _new_document(client)
     cs_a = _unique_id("cs_list")
     cs_b = _unique_id("cs_list")
-    await client.upsert_chunk_set(chunk_set_id=cs_a, document_id=document_id)
+    recipe_id = str((await client.ensure_default_document_recipe(document_id))["recipe_id"])
+    await client.upsert_chunk_set(chunk_set_id=cs_a, document_id=document_id, recipe_id=recipe_id)
     await client.upsert_chunk_set(chunk_set_id=cs_b, document_id=document_id)
 
     kb_1 = await client.create_knowledge_base(name="一覧KB-1")
@@ -88,8 +64,13 @@ async def test_list_document_chunk_sets_derives_membership_and_serving() -> None
     await client.assign_documents_to_knowledge_base(kb_1.id, [document_id])
     await client.assign_documents_to_knowledge_base(kb_2.id, [document_id])
 
-    # cs_a を serving に確定(cs_b は demote)。
-    await client.set_document_serving_chunk_set(document_id=document_id, chunk_set_id=cs_a)
+    # cs_a だけを配信に出す。レシピの無い cs_b は、列 is_serving が既定の 1 でも配信中に
+    # しない(#4194)。
+    await client.mark_chunk_set_indexed(chunk_set_id=cs_a, chunk_count=0, vector_count=0)
+    await client.mark_chunk_set_indexed(chunk_set_id=cs_b, chunk_count=0, vector_count=0)
+    await client.activate_recipe_chunk_set(
+        recipe_id=recipe_id, chunk_set_id=cs_a, expected_base_chunk_set_id=None
+    )
 
     rows = {
         str(row["chunk_set_id"]): row for row in await client.list_document_chunk_sets(document_id)

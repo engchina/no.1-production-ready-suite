@@ -648,7 +648,7 @@ class IngestionPipeline:
         # 再構築の識別子（job と試行）。検索に出している版の抽出を上書きしないために使う（#4115）。
         self._build_id = build_id
         # ``record_outcome=False`` で索引まで終えた取込の、記録していない成功の内容(#504)。
-        # 公開の工程(ingest / index_reviewed / chunk_reviewed / index_chunked)の開始で空に戻す。
+        # 公開の工程(ingest / chunk_reviewed / index_chunked)の開始で空に戻す。
         self.deferred_success_outcome: IngestionSuccessOutcome | None = None
         self._vlm = vlm or OciEnterpriseAiClient(settings=self._settings)
         self._genai = genai or OciGenAiClient(settings=self._settings)
@@ -1927,95 +1927,6 @@ class IngestionPipeline:
             raise IngestionUserError("索引対象の抽出結果が見つかりません。")
         return _validate_structured_extraction_payload(payload)
 
-    async def index_reviewed(
-        self,
-        document_id: str,
-        *,
-        chunk_set_id: str | None = None,
-        record_outcome: bool = True,
-        cancel_checker: Callable[[], Awaitable[bool]] | None = None,
-    ) -> DocumentDetail:
-        """保存済み抽出から chunk→embed→index を一括実行する legacy 後段。
-
-        前段(parse/抽出)は再実行せず、保存済み抽出本文を再利用する。
-        review gate 無効時や旧互換の複数 chunk_set materialization で使う。
-        """
-        self.deferred_success_outcome = None
-        started_at = now()
-        trace_id = new_trace_id()
-        detail = await self._oracle.get_document(document_id)
-        if detail is None:
-            raise IngestionUserError("ドキュメントが見つかりません。")
-        # 原本 bytes は読まないため、監査には文書に記録済みの原本の hash とサイズを使う(#504)。
-        source_sha256 = detail.content_sha256
-        source_size = detail.file_size_bytes
-        extraction = await self._load_reviewed_extraction(detail)
-        quality_report = _require_saved_quality_report(extraction)
-        # 開始時の status も cancel を確かめてから書く(#305)。
-        await _raise_if_cancelled(cancel_checker)
-        if self._recipe_id is not None:
-            await self._oracle.update_document_recipe_status(
-                recipe_id=self._recipe_id,
-                status=FileStatus.INDEXING,
-            )
-        else:
-            await self._oracle.update_document_status(document_id, FileStatus.INDEXING)
-        checkpoint_segments = await self._safe_list_ingestion_segments(document_id)
-        try:
-            return await self._run_index_phase(
-                trace_id=trace_id,
-                document_id=document_id,
-                extraction=extraction,
-                quality_report=quality_report,
-                parser_profile=quality_report.parser_profile,
-                checkpoint_segments=checkpoint_segments,
-                source_bytes=b"",
-                started_at=started_at,
-                chunk_set_id=chunk_set_id,
-                record_outcome=record_outcome,
-                manage_document_state=self._recipe_id is None,
-                cancel_checker=cancel_checker,
-                document_title=detail.file_name,
-                source_sha256=source_sha256,
-                source_size=source_size,
-            )
-        except IngestionCancelledError as exc:
-            record_ingestion("cancelled", 0)
-            record_rag_ingestion_audit(
-                trace_id=trace_id,
-                document_id=document_id,
-                outcome="error",
-                source_bytes=b"",
-                segment_count=len(checkpoint_segments),
-                failed_segment_count=_failed_checkpoint_count(checkpoint_segments),
-                elapsed_ms=elapsed_ms(started_at),
-                error=exc,
-                source_sha256=source_sha256,
-                source_size=source_size,
-            )
-            raise
-        except Exception as exc:
-            record_ingestion("error", 0)
-            if self._recipe_id is None:
-                await self._oracle.update_document_status(
-                    document_id,
-                    FileStatus.ERROR,
-                    _safe_persistent_error_message(exc),
-                )
-            record_rag_ingestion_audit(
-                trace_id=trace_id,
-                document_id=document_id,
-                outcome="error",
-                source_bytes=b"",
-                segment_count=len(checkpoint_segments),
-                failed_segment_count=_failed_checkpoint_count(checkpoint_segments),
-                elapsed_ms=elapsed_ms(started_at),
-                error=exc,
-                source_sha256=source_sha256,
-                source_size=source_size,
-            )
-            raise
-
     async def chunk_reviewed(
         self,
         document_id: str,
@@ -2378,7 +2289,7 @@ class IngestionPipeline:
         ``manage_document_state=False``(candidate モード)では文書 status を INDEXED へ
         遷移させない(配信中文書を乱さない)。
 
-        例外はそのまま呼び出し側(ingest / index_reviewed)の except へ伝播させる。
+        例外はそのまま呼び出し側(ingest / chunk_reviewed)の except へ伝播させる。
         """
         chunks = await self._build_chunks_for_extraction(
             trace_id=trace_id,
