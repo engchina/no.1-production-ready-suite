@@ -52,8 +52,9 @@ function documentDetail(status: string) {
 }
 
 function recipeView(state: MockState) {
-  const extract = state.processing ? "RUNNING" : "SUCCEEDED";
-  const rest = state.processing ? "PENDING" : "SUCCEEDED";
+  const processing = state.processing && !state.indexedBeforeJobEnds;
+  const extract = processing ? "RUNNING" : "SUCCEEDED";
+  const rest = processing ? "PENDING" : "SUCCEEDED";
   const step = (phase: string, status: string) => ({
     phase,
     status,
@@ -65,7 +66,7 @@ function recipeView(state: MockState) {
     recipe_id: "recipe-1",
     document_id: DOC_ID,
     slot_no: 1 as const,
-    status: state.processing ? "INGESTING" : "INDEXED",
+    status: processing ? "INGESTING" : "INDEXED",
     failed_phase: null,
     processing_config: {},
     effective_processing_config: {},
@@ -84,6 +85,23 @@ function recipeView(state: MockState) {
     updated_at: "2026-06-18T00:00:05Z",
     started_at: null,
     finished_at: null,
+  };
+}
+
+function ingestionJob(state: MockState) {
+  return {
+    id: "job-1",
+    document_id: DOC_ID,
+    recipe_id: "recipe-1",
+    status: state.processing ? "RUNNING" : "SUCCEEDED",
+    phase: "EXTRACT",
+    parser_profile: "generic",
+    attempt_count: 1,
+    max_attempts: 1,
+    error_message: null,
+    queued_at: "2026-06-18T00:00:00Z",
+    started_at: "2026-06-18T00:00:01Z",
+    finished_at: state.processing ? null : "2026-06-18T00:00:05Z",
   };
 }
 
@@ -121,6 +139,7 @@ function versionHistory(state: MockState) {
     switch_blocked_reason: state.processing ? "processing" : null,
     retention_days: 7,
     retained_versions: 1,
+    discards_unpublished_result: state.discardsUnpublished,
   };
 }
 
@@ -128,12 +147,15 @@ interface MockState {
   active: string;
   processing: boolean;
   conflict: boolean;
+  /** 切替でレシピが索引済みになり、job だけがまだ RUNNING の間。 */
+  indexedBeforeJobEnds: boolean;
+  discardsUnpublished: boolean;
   activations: { path: string; body: unknown }[];
   searches: { query: string; filters: Record<string, string>; retrieval_only: boolean }[];
 }
 
 function newState(overrides: Partial<MockState> = {}): MockState {
-  return { active: "cs-3", processing: false, conflict: false, activations: [], searches: [], ...overrides };
+  return { active: "cs-3", processing: false, conflict: false, indexedBeforeJobEnds: false, discardsUnpublished: false, activations: [], searches: [], ...overrides };
 }
 
 async function mockWorkspace(page: Page, state: MockState) {
@@ -183,6 +205,7 @@ async function mockWorkspace(page: Page, state: MockState) {
       return route.fulfill(ok(recipeView(state)));
     }
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipeView(state)]));
+    if (path.endsWith("/ingestion-jobs")) return route.fulfill(ok([ingestionJob(state)]));
     if (/\/(ingestion-jobs|ingestion-segments|chunk-sets|chunks|knowledge-bases)$/.test(path)) {
       return route.fulfill(ok([]));
     }
@@ -303,5 +326,71 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await expect(sheet).toContainText("取込の処理中は戻せません");
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
     await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeDisabled();
+  });
+
+  test("履歴を開いたまま再取込が終わると、使用中の版と戻す操作が今の状態になる", async ({ page }) => {
+    const state = newState({ active: "cs-2", processing: true });
+    await mockWorkspace(page, state);
+    const sheet = await openHistory(page);
+    await expect(sheet).toContainText("取込の処理中は戻せません");
+    await expect(sheet.getByRole("row").filter({ hasText: "版 2" })).toContainText("検索に使用中");
+
+    // レシピは切替で先に索引済みになり、job の完了は少し後に書かれる。
+    const versionReads: number[] = [];
+    page.on("response", (response) => {
+      if (response.url().endsWith("/versions")) versionReads.push(response.status());
+    });
+    state.active = "cs-3";
+    state.indexedBeforeJobEnds = true;
+    await expect(sheet.getByRole("row").filter({ hasText: "版 3" })).toContainText("検索に使用中");
+    await expect(sheet).toContainText("取込の処理中は戻せません");
+    state.processing = false;
+    await expect(sheet).not.toContainText("取込の処理中は戻せません");
+    await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
+    await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeEnabled();
+    // 状態が変わったときだけ読み直す（一定の間隔では読まない）。
+    expect(versionReads.length).toBeLessThanOrEqual(4);
+  });
+
+  test("比べた結果を出したまま戻しても、使用中の表示が今の版に付く", async ({ page }) => {
+    await mockWorkspace(page, newState());
+    const sheet = await openHistory(page);
+    await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
+    await page.getByRole("menuitem", { name: "使用中の版と比べる" }).click();
+    const comparison = sheet.getByTestId("recipe-version-comparison");
+    await comparison.getByLabel("比較する質問").fill("見出しの説明は何ですか？");
+    await comparison.getByRole("button", { name: "比較", exact: true }).click();
+    await expect(comparison.getByRole("heading", { name: "版 3（検索に使用中）", exact: true })).toBeVisible();
+
+    await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
+    await page.getByRole("menuitem", { name: "この版に戻す" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "この版に戻す" }).click();
+
+    await expect(comparison.getByRole("heading", { name: "版 2（検索に使用中）", exact: true })).toBeVisible();
+    await expect(comparison.getByRole("heading", { name: "版 3", exact: true })).toBeVisible();
+    await expect(comparison).toContainText("cs-3 の本文");
+  });
+
+  test("未公開の結果を使わなくなるときだけ、戻す確認で知らせる", async ({ page }) => {
+    const state = newState();
+    await mockWorkspace(page, state);
+    const note = "作成中だった新しい版の結果は使わなくなります";
+    const sheet = await openHistory(page);
+    const openConfirm = async () => {
+      await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
+      await page.getByRole("menuitem", { name: "この版に戻す" }).click();
+      return page.getByRole("alertdialog");
+    };
+    let dialog = await openConfirm();
+    await expect(dialog).toContainText("処理設定は変わりません");
+    await expect(dialog).not.toContainText(note);
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+
+    state.discardsUnpublished = true;
+    await page.reload();
+    await clickHistory(page);
+    dialog = await openConfirm();
+    await expect(dialog).toContainText(note);
+    await expect(dialog).toContainText("修正の履歴に残ります");
   });
 });

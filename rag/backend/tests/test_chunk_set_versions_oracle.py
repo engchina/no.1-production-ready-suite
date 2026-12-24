@@ -11,6 +11,7 @@ from app.clients.chunk_set_version_store import (
     ChunkSetVersionStore,
     VersionExpiredError,
     VersionSwitchBlockedError,
+    discards_unpublished_result,
     recipe_version_summaries,
 )
 from app.clients.oracle import OracleClient, RecipeActivationConflictError, _execute
@@ -36,6 +37,7 @@ from tests.test_chunk_set_retention_oracle import (
     _two_versions,
     _version,
 )
+from tests.test_extraction_revisions_oracle import _parse, _save
 
 pytestmark = pytest.mark.usefixtures("oracle_db")
 
@@ -71,6 +73,12 @@ async def _history(
     return recipe_version_summaries(
         rows, await client.list_recipe_version_log(document_id, recipe_id)
     )
+
+
+async def _discards(client: OracleClient, document_id: str, recipe_id: str) -> bool:
+    recipe = await client.get_document_recipe(document_id, recipe_id)
+    assert recipe is not None
+    return discards_unpublished_result(recipe, await client.recipe_served_extraction_ids(recipe_id))
 
 
 async def _execute_sql(client: OracleClient, statement: str, binds: dict[str, object]) -> None:
@@ -262,6 +270,37 @@ async def test_restore_keeps_results_awaiting_review_but_recovers_from_a_failure
     assert recipe is not None
     assert (recipe["active_chunk_set_id"], recipe["status"]) == (old_set, "INDEXED")
     assert (recipe["failed_phase"], recipe["error_message"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("status", "failed_phase"),
+    [
+        # 修正を承認した後の Chunk 作成が失敗した・取り消された（取消はレシピを INDEXED に戻す）。
+        (FileStatus.ERROR, IngestionJobPhase.CHUNK),
+        (FileStatus.INDEXED, None),
+    ],
+)
+async def test_restore_leaves_unpublished_edits_only_in_their_history(
+    status: FileStatus, failed_phase: IngestionJobPhase | None
+) -> None:
+    """未公開の修正があるときに戻すと、作業中の抽出から外れて修正の履歴だけに残る。"""
+    client = OracleClient()
+    document_id, recipe_id, old_set, new_set, *_ = await _two_versions(client, "unpublished")
+    assert not await _discards(client, document_id, recipe_id)
+    await _parse(client, document_id, recipe_id, "A0")
+    edited = await _save(client, document_id, recipe_id, "A1")
+    await client.update_document_recipe_status(
+        recipe_id=recipe_id, status=status, failed_phase=failed_phase
+    )
+    assert (await _state(client, document_id, recipe_id))[3] == edited
+    assert await _discards(client, document_id, recipe_id)
+
+    await _restore(client, document_id, recipe_id, old_set, new_set)
+
+    assert not await _discards(client, document_id, recipe_id)
+    assert (await _state(client, document_id, recipe_id))[3] != edited
+    revisions = await client.list_document_recipe_extraction_revisions(recipe_id)
+    assert revisions[0]["extraction_recipe_id"] == edited
 
 
 async def test_history_keeps_removed_versions_and_versions_before_the_log() -> None:

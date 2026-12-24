@@ -70,7 +70,7 @@ export function ServingVersionNotice({
   documentId: string;
   recipe: DocumentRecipeView;
 }) {
-  const history = useDocumentRecipeVersions(documentId, recipe.recipe_id, true);
+  const history = useDocumentRecipeVersions(documentId, recipe, true);
   const serving = history.data?.versions.find((version) => version.state === "serving");
   return (
     <div className="space-y-1">
@@ -104,7 +104,7 @@ export function RecipeVersionHistory({
 }) {
   const recipeId = recipe.recipe_id;
   const confirm = useConfirm();
-  const history = useDocumentRecipeVersions(documentId, recipeId, open);
+  const history = useDocumentRecipeVersions(documentId, recipe, open);
   const activate = useActivateDocumentRecipeVersion();
   const [comparedId, setComparedId] = useState<string | null>(null);
   const paging = useClientListPaging("documents.recipeVersionsPaging", `${documentId}:${recipeId}`);
@@ -119,7 +119,10 @@ export function RecipeVersionHistory({
     if (!data?.active_chunk_set_id || !serving) return;
     const ok = await confirm({
       title: t("documents.versions.restoreTitle", { version: versionLabel(version) }),
-      description: t("documents.versions.restoreDescription", { current: versionLabel(serving) }),
+      description: [
+        t("documents.versions.restoreDescription", { current: versionLabel(serving) }),
+        data.discards_unpublished_result ? t("documents.versions.restoreDiscards") : "",
+      ].join(""),
       confirmLabel: t("documents.versions.restore"),
       tone: "warning",
     });
@@ -225,7 +228,8 @@ export function RecipeVersionHistory({
                 label: t("documents.versions.restore"),
                 icon: RotateCcw,
                 visible: version.state === "retained",
-                disabled: data?.switch_blocked_reason != null || activate.isPending,
+                disabled:
+                  data?.switch_blocked_reason != null || history.isPlaceholderData || activate.isPending,
                 loading: restoring,
                 onSelect: () => void runRestore(version),
               },
@@ -350,10 +354,8 @@ function VersionComparison({
         documentId={documentId}
         targets={versions.map((version) => ({
           id: version.chunk_set_id,
-          label:
-            version.state === "serving"
-              ? `${versionLabel(version)}（${t("documents.versions.state.serving")}）`
-              : versionLabel(version),
+          label: versionLabel(version),
+          note: version.state === "serving" ? `（${t("documents.versions.state.serving")}）` : "",
           chunkSetId: version.chunk_set_id,
         }))}
         leftLabel={t("documents.versions.compareLeft")}

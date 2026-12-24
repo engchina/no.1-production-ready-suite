@@ -476,6 +476,8 @@ export interface RecipeVersionHistory {
   switch_blocked_reason: "processing" | "awaiting_review" | null;
   retention_days: number;
   retained_versions: number;
+  /** 今戻すと、検索に出していない結果か抽出の修正を使わなくなる。 */
+  discards_unpublished_result: boolean;
 }
 
 export interface IngestionJob {

@@ -50,6 +50,7 @@ from app.clients.chunk_set_version_store import (
     ChunkSetVersionStore,
     VersionExpiredError,
     VersionSwitchBlockedError,
+    discards_unpublished_result,
     recipe_version_summaries,
 )
 from app.clients.document_cleanup_store import DocumentCleanupStore, DocumentCleanupTargets
@@ -2819,14 +2820,17 @@ async def list_document_recipe_extraction_revisions(
         if revisions and current_id and detail.content_sha256
         else None
     )
+    restored = False
     if revisions and current is None:
         # 索引を前の版へ戻した後は、解析のやり直しではなく、その版の抽出が今の版になる(#4170)。
+        # 修正の無い版へ戻したときは、その抽出は修正の版の一覧に無い。
         last_switch = next(iter(await oracle.list_recipe_version_log(document_id, recipe_id)), None)
-        if (
+        restored = (
             last_switch is not None
             and last_switch["operation"] == RecipeVersionOperation.ROLLBACK.value
             and last_switch["extraction_recipe_id"] == current_id
-        ):
+        )
+        if restored:
             current = next(
                 (item for item in revisions if item["extraction_recipe_id"] == current_id), None
             )
@@ -2846,7 +2850,7 @@ async def list_document_recipe_extraction_revisions(
                 for revision in revisions
             ],
             current_revision_no=current_no,
-            reparsed_since_last_revision=bool(revisions) and current is None,
+            reparsed_since_last_revision=bool(revisions) and current is None and not restored,
             max_revisions=max_extraction_revisions(),
         )
     )
@@ -3025,6 +3029,9 @@ async def list_document_recipe_versions(
             ),
             retention_days=settings.rag_chunk_set_retention_days,
             retained_versions=settings.rag_chunk_set_retained_versions,
+            discards_unpublished_result=discards_unpublished_result(
+                recipe, await oracle.recipe_served_extraction_ids(recipe_id)
+            ),
         )
     )
 

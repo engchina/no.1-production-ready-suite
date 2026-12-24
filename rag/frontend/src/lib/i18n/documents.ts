@@ -213,6 +213,8 @@ export const documentsJa = {
   "documents.versions.restoreTitle": "{version} に戻しますか？",
   "documents.versions.restoreDescription":
     "検索と回答に使う版が、すぐに切り替わります。処理設定は変わりません。{current} は、保持期間の間は戻せます。",
+  "documents.versions.restoreDiscards":
+    "作成中だった新しい版の結果は使わなくなります（抽出の修正は、修正の履歴に残ります）。",
   "documents.versions.restored": "{version} に戻しました。",
   "documents.versions.restoreError": "前の版に戻せませんでした。",
   "documents.versions.servingNow": "検索に使用中: {version}（Chunk {count} 件）",

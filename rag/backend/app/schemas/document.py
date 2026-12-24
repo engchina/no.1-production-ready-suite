@@ -949,6 +949,8 @@ class RecipeVersionHistory(BaseModel):
     switch_blocked_reason: Literal["processing", "awaiting_review"] | None = None
     retention_days: int = Field(ge=0)
     retained_versions: int = Field(ge=0)
+    # 今戻すと、検索に出していない結果か抽出の修正を使わなくなる(戻す前に知らせる)。
+    discards_unpublished_result: bool
 
 
 class RecipeVersionActivateRequest(BaseModel):

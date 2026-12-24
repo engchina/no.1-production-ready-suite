@@ -21,6 +21,8 @@ import { t } from "@/lib/i18n";
 export interface RetrievalComparisonTarget {
   id: string;
   label: string;
+  /** 名前の後に添える今の状態。検索の結果には残さず、表示のときの値を使う。 */
+  note?: string;
   chunkSetId: string;
 }
 
@@ -49,11 +51,17 @@ export function RetrievalComparison({
   const [rightId, setRightId] = useState(initialRightId ?? targets[1]?.id ?? "");
   const [query, setQuery] = useState("");
   // 見出しは検索したときの対象。結果を出した後に選び直しても、別の対象の結果として見せない。
-  const [results, setResults] = useState<{ label: string; result: SearchResponse }[] | null>(null);
+  const [results, setResults] = useState<
+    { id: string; label: string; result: SearchResponse }[] | null
+  >(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
-  const options = targets.map((target) => ({ value: target.id, label: target.label }));
+  const noteOf = (id: string) => targets.find((target) => target.id === id)?.note ?? "";
+  const options = targets.map((target) => ({
+    value: target.id,
+    label: `${target.label}${target.note ?? ""}`,
+  }));
   const left = targets.find((target) => target.id === leftId) ?? targets[0];
   const right = targets.find((target) => target.id === rightId) ?? targets[1] ?? targets[0];
 
@@ -67,6 +75,7 @@ export function RetrievalComparison({
       setResults(
         await Promise.all(
           [left, right].map(async (target) => ({
+            id: target.id,
             label: target.label,
             result: await api.search({
               query: query.trim(),
@@ -134,8 +143,8 @@ export function RetrievalComparison({
       {error ? <FormStatus tone="danger" message={error} /> : null}
       {results ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          {results.map(({ label, result }) => (
-            <ComparisonColumn key={label} title={label} result={result} />
+          {results.map(({ id, label, result }) => (
+            <ComparisonColumn key={id} title={`${label}${noteOf(id)}`} result={result} />
           ))}
         </div>
       ) : null}

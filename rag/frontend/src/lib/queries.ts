@@ -37,6 +37,7 @@ import {
   type DocumentKnowledgeBaseReplaceRequest,
   type DocumentSupersededByRequest,
   type DocumentProcessingConfig,
+  type DocumentRecipeView,
   type DocumentExtractionExportFormat,
   type EvaluationJob,
   type EvaluationRunRequestBody,
@@ -835,14 +836,28 @@ export function useSaveDocumentRecipeReviewEdits() {
   });
 }
 
-/** 抽出の修正の履歴（#2644）。保存・復元で読み直す（`documents/{id}/recipes` の下のキー）。 */
-/** レシピの索引の版の履歴（#4170）。取込の完了で変わるので、開くたびに読み直す。 */
-export function useDocumentRecipeVersions(id: string, recipeId: string, enabled: boolean) {
+/**
+ * レシピの索引の版の履歴（#4170）。レシピか最新の job の状態が変わったら読み直す（どちらも文書の画面が
+ * 読み直しているので、この一覧のための定期の読み直しはしない）。読み直す間は、同じレシピの前の内容を出す。
+ */
+export function useDocumentRecipeVersions(id: string, recipe: DocumentRecipeView, enabled: boolean) {
+  const jobs = useDocumentIngestionJobs(id);
+  const recipeId = recipe.recipe_id;
+  // 切替でレシピが索引済みになった後に job が終わるので、job の状態も見る。
+  const job = jobs.data?.find((item) => item.recipe_id === recipeId);
   return useQuery({
-    queryKey: queryKeys.documentRecipeVersions(id, recipeId),
+    queryKey: [
+      ...queryKeys.documentRecipeVersions(id, recipeId),
+      recipe.status,
+      recipe.active_chunk_set_id,
+      job?.id,
+      job?.status,
+    ],
     queryFn: () => api.listDocumentRecipeVersions(id, recipeId),
     enabled,
     staleTime: 0,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === id && query.queryKey[3] === recipeId ? previous : undefined,
     retry: retryUnlessNotFound,
   });
 }
@@ -861,16 +876,12 @@ export function useActivateDocumentRecipeVersion() {
       chunkSetId: string;
       expectedActiveChunkSetId: string;
     }) => api.activateDocumentRecipeVersion(id, recipeId, chunkSetId, expectedActiveChunkSetId),
-    onSuccess: (_recipe, variables) => invalidateDocumentRecipeQueries(qc, variables.id),
-    // 409（ほかの切り替え・取込が先に入った、期限を過ぎた）は今の状態を読み込み直す。
-    onError: (error, variables) => {
-      if (error instanceof ApiError && error.status === 409) {
-        invalidateDocumentRecipeQueries(qc, variables.id);
-      }
-    },
+    // 失敗でも読み直す（ほかの切り替えが先に入った・期限を過ぎた・応答だけが届かなかった）。
+    onSettled: (_recipe, _error, variables) => invalidateDocumentRecipeQueries(qc, variables.id),
   });
 }
 
+/** 抽出の修正の履歴（#2644）。保存・復元で読み直す（`documents/{id}/recipes` の下のキー）。 */
 export function useDocumentRecipeExtractionRevisions(
   id: string,
   recipeId: string | null,

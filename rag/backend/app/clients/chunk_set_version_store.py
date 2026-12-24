@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
 
 from app.clients.chunk_set_retention_store import _DUE_SQL
@@ -241,6 +241,20 @@ def _blocked_reason(recipe_status: str, *, job_active: bool) -> SwitchBlockedRea
     if job_active:
         return "processing"
     return "awaiting_review" if recipe_status in _AWAITING_REVIEW_STATUSES else None
+
+
+def discards_unpublished_result(
+    recipe: Mapping[str, object], served_extraction_ids: Collection[str]
+) -> bool:
+    """今戻すと、検索に出していない結果か抽出の修正を使わなくなるか。
+
+    修正の承認の後の job が失敗・取消になると、レシピは確認待ちでなくなり戻せるが、作業中の抽出は
+    未公開のまま。戻すとレシピは戻した版の抽出を指し、未公開の分割の候補は消える。
+    """
+    working = _optional_str(recipe.get("active_extraction_recipe_id"))
+    return bool(recipe.get("pending_chunk_set_id")) or bool(
+        working and served_extraction_ids and working not in served_extraction_ids
+    )
 
 
 def _restored_revision(
