@@ -6145,6 +6145,26 @@ def evaluate_answer_record(
     return score_answer_evaluation(evaluation, settings=settings)
 
 
+def read_answer_verdict(
+    evaluation_input: Mapping[str, Any],
+    verdicts: Sequence[str],
+    settings: Settings,
+    *,
+    judge_model_id: str,
+) -> dict[str, Any]:
+    """回答が述べた判定を、判定のモデルで読む（標準回答は渡さない）。
+
+    `evaluate_answer_record` と同じく同期関数で、失敗は元の例外のまま送出する。
+    """
+    from rag_engine.evaluation.answer_eval import read_stated_verdict
+
+    with tempfile.TemporaryDirectory(prefix="rag-engine-eval-") as work:
+        engine_settings = build_engine_settings(
+            settings, output_dir=Path(work), answer_model_id=judge_model_id
+        )
+        return read_stated_verdict(dict(evaluation_input), list(verdicts), engine_settings)
+
+
 def _mark_graph_origins(
     citations: list[RetrievedChunk], graph: GraphAnswer | None, handoff: GraphHandoff | None
 ) -> None:

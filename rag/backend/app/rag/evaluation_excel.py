@@ -23,6 +23,7 @@ from openpyxl.worksheet.datavalidation import DataValidation  # type: ignore[imp
 from pydantic import ValidationError
 
 from app.schemas.evaluation import (
+    EVALUATION_LABEL_MAX_CHARS,
     EVIDENCE_LABEL_MAX_CHARS,
     EVIDENCE_SECTION_MAX_CHARS,
     EVIDENCE_TEXT_MAX_CHARS,
@@ -58,6 +59,9 @@ QUESTION_HEADER = "質問"
 EVIDENCE_HEADER = "期待する根拠"
 STANDARD_ANSWER_HEADER = "標準回答"
 SCREENS_HEADER = "必須の回答要点"
+# 質問への答えになる判定（正しい / 誤り など）と、自由な分類（#7147）。
+VERDICT_HEADER = "期待する判定"
+GROUP_HEADER = "分類"
 # 担当者の記録用の列（#5789）。テンプレートには置くが、取り込みでは読まない。
 PROCESS_HEADER = "回答の過程"
 HEADERS = (
@@ -65,6 +69,8 @@ HEADERS = (
     EVIDENCE_HEADER,
     STANDARD_ANSWER_HEADER,
     SCREENS_HEADER,
+    VERDICT_HEADER,
+    GROUP_HEADER,
     PROCESS_HEADER,
 )
 TEMPLATE_FILE_NAME = "evaluation_request_template.xlsx"
@@ -92,12 +98,16 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
         "standard_answer",
     ),
     "screens": (SCREENS_HEADER, "required_answer_points"),
+    "verdict": (VERDICT_HEADER, "expected_verdict"),
+    "group": (GROUP_HEADER,),
 }
 _COLUMN_LABELS = {
     "question": QUESTION_HEADER,
     "evidence": EVIDENCE_HEADER,
     "standard_answer": STANDARD_ANSWER_HEADER,
     "screens": SCREENS_HEADER,
+    "verdict": VERDICT_HEADER,
+    "group": GROUP_HEADER,
 }
 # 画面の別名の接頭辞と、別名の区切り（読点・カンマ）。
 _ALIAS_PREFIXES = ("別名", "alias", "aliases")
@@ -215,6 +225,8 @@ class EvaluationExcelRow:
     # 案内すべき画面と、書いた元の行（#2402）。
     screens: tuple[EvaluationScreen, ...] = ()
     screen_lines: tuple[str, ...] = ()
+    expected_verdict: str | None = None
+    group: str | None = None
 
     @property
     def case_id(self) -> str:
@@ -435,6 +447,13 @@ def _parse_row(
             f"標準回答は {STANDARD_ANSWER_MAX_CHARS} 文字以内にしてください"
             f"（{len(standard_answer)} 文字）。",
         )
+    for column in ("verdict", "group"):
+        if len(cells.get(column, "")) > EVALUATION_LABEL_MAX_CHARS:
+            issue(
+                column,
+                f"{_COLUMN_LABELS[column]}は {EVALUATION_LABEL_MAX_CHARS} 文字以内にしてください"
+                f"（{len(cells[column])} 文字）。",
+            )
     screen_lines = [line.strip() for line in cells.get("screens", "").split("\n") if line.strip()]
     screens: list[EvaluationScreen] = []
     lines = [line.strip() for line in cells.get("evidence", "").split("\n") if line.strip()]
@@ -462,6 +481,8 @@ def _parse_row(
             standard_answer=standard_answer,
             screens=tuple(screens),
             screen_lines=tuple(screen_lines),
+            expected_verdict=cells.get("verdict") or None,
+            group=cells.get("group") or None,
         ),
         [],
     )
@@ -770,6 +791,8 @@ def build_evaluation_cases(
                     required_evidence=required,
                     standard_answer=row.standard_answer,
                     required_answer_points=list(row.screen_lines),
+                    expected_verdict=row.expected_verdict,
+                    group=row.group,
                 )
             )
         except ValidationError as exc:
@@ -902,12 +925,17 @@ _HEADER_NOTES = {
         "任意。回答で説明すべき必須要点を 1 行に 1 つ書きます。"
         "標準回答がある行の参考の網羅率に使い、正確性の採点や合否には使いません。"
     ),
+    VERDICT_HEADER: (
+        "任意。答えが決まった値の 1 つになる質問で、期待する値を書きます（例: 正しい、誤り）。"
+        "同じ意味には同じ語を使い、期待する値の全種類の行を入れます。合否には使いません。"
+    ),
+    GROUP_HEADER: "任意。業務の分野などを自由に書きます。分類ごとの結果を出します。",
     PROCESS_HEADER: (
         "任意。回答の過程（回答の手順・確認事項・検索する資料と頁など）を書きます。"
         "担当者の記録用で、評価・取り込みでは読みません。"
     ),
 }
-_COLUMN_WIDTHS = (48, 56, 64, 48, 64)
+_COLUMN_WIDTHS = (48, 56, 64, 48, 18, 18, 64)
 _GUIDE_HEADINGS = frozenset(
     {
         "指標と必要な入力",
@@ -955,6 +983,22 @@ _GUIDE_ROWS: tuple[tuple[str, ...], ...] = (
         "意味上の正確性の比較に使います。",
     ),
     (
+        VERDICT_HEADER,
+        "任意",
+        "「正しい / 誤り」「該当する / しない」のように、答えが決まった値の 1 つになる質問の答え。"
+        "回答が述べた判定と一致するかを測ります。",
+        f"{EVALUATION_LABEL_MAX_CHARS} 文字まで。値は自由に決め、同じ意味には同じ語を使います。"
+        "回答の読み取りでは、このファイルに書いた値の全部から選びます。"
+        "1 種類の値だけでは誤りを見分けにくいので、2 種類以上の値の行を入れます。",
+    ),
+    (
+        GROUP_HEADER,
+        "任意",
+        "業務の分野・制度の種類など、結果を分けて見る単位。",
+        f"{EVALUATION_LABEL_MAX_CHARS} 文字まで。同じ分類には同じ語を使います。"
+        "採点の方法は変わりません。",
+    ),
+    (
         PROCESS_HEADER,
         "任意",
         "担当者が書いた回答の過程（回答の手順・必要な確認事項・検索する資料と頁・検索の語・補足）。",
@@ -981,6 +1025,13 @@ _GUIDE_ROWS: tuple[tuple[str, ...], ...] = (
         "標準回答。必須の回答要点は参考の網羅率に使います。",
         "標準回答と意味上合うかを判定します。"
         "100% でも回答の完全性や標準回答にない補足の正しさは保証しません。",
+    ),
+    (
+        "回答",
+        "判定の正解率・F1（参考）",
+        "期待する判定。標準回答が無くても測ります。",
+        "回答が述べた判定と期待する判定の一致。F1 は判定の値ごとに計算し、その平均も出します。"
+        "どの判定も述べていない回答は不一致です。合否には使いません。",
     ),
     (),
     ("合否と未評価",),
@@ -1117,8 +1168,19 @@ _EXAMPLE_ROWS: tuple[tuple[str, ...], ...] = (
         "",
         "必須要点と回答の過程を書く例。回答の過程は記録用で、評価には使いません。",
         "設定画面を開く\n通知を有効にする",
+        "",
+        "",
         "【回答の手順】\n1. 設定画面を開く\n2. 通知を有効にする\n"
         "【検索する資料】\n操作手順.docx p.8",
+    ),
+    (
+        "次の説明は正しいですか？「保証の期間は購入日から数えます。」",
+        "製品マニュアル.pdf | p.20",
+        "誤りです。保証の期間は納品日から数えます。",
+        "正誤を判定する質問の例。期待する判定と分類を書きます。",
+        "",
+        "誤り",
+        "保証",
     ),
     (
         "操作対象を指定せずに変更を依頼した場合はどうしますか？",
@@ -1184,12 +1246,14 @@ def template_xlsx(documents: Sequence[EvaluationDocumentRef] = ()) -> bytes:
 
 @dataclass(frozen=True)
 class EvaluationTemplateRow:
-    """既存テンプレート四列。位置のある根拠は reader が受け付ける原文行のまま保持する。"""
+    """テンプレートの列（回答の過程を除く）。根拠は reader が受け付ける原文行のまま保持する。"""
 
     question: str
     evidence: Sequence[str] = ()
     standard_answer: str | None = None
     required_answer_points: Sequence[str] = ()
+    expected_verdict: str | None = None
+    group: str | None = None
 
 
 def evaluation_cases_xlsx(
@@ -1211,6 +1275,8 @@ def evaluation_cases_xlsx(
                 "\n".join(row.evidence),
                 row.standard_answer or "",
                 "\n".join(row.required_answer_points),
+                row.expected_verdict or "",
+                row.group or "",
             ],
         )
     _set_widths(sheet, _COLUMN_WIDTHS)
@@ -1248,7 +1314,7 @@ def evaluation_cases_xlsx(
     _set_widths(guide, (28, 32, 64, 56))
 
     examples = book.create_sheet(EXAMPLES_SHEET_TITLE)
-    # 説明の列だけを挟み、五つのケース列の値をすべて保持する。
+    # 説明の列だけを挟み、ケースの列の値をすべて保持する。
     _write_header(examples, (*HEADERS[:3], _EXAMPLE_NOTE_HEADER, *HEADERS[3:]))
     for example in _EXAMPLE_ROWS:
         _append_text_row(examples, example)

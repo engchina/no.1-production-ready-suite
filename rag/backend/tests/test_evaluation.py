@@ -164,6 +164,8 @@ async def test_evaluation_runner_computes_metrics_by_perspective() -> None:
     assert metrics.metric_case_counts == {
         # 網羅は判定の記録が値を返したケースだけ（この偽の判定は返さない）。
         "answer_coverage": 0,
+        # 期待する判定の無いケース。
+        "verdict_accuracy": 0,
         "precision_at_10": 1,
         "ndcg_at_3": 1,
         "ndcg_at_10": 1,

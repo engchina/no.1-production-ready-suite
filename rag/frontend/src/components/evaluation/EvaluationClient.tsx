@@ -61,6 +61,8 @@ import {
   type EvaluationAnswerJudgement,
   type EvaluationCaseResult,
   type EvaluationCategorySummary,
+  type EvaluationGroupSummary,
+  type EvaluationVerdictReading,
   type EvaluationImportResult,
   type EvaluationMetricName,
   type EvaluationMetrics,
@@ -1107,7 +1109,9 @@ function EvaluationResult({
           />
         ))}
 
+        <VerdictMetrics metrics={metrics} />
         <ReferenceMetrics metrics={metrics} />
+        <GroupBreakdown metrics={metrics} />
         <CategoryBreakdown metrics={metrics} />
 
         {failureReasons.length ? (
@@ -1208,6 +1212,54 @@ function MetricGroup({
           );
         })}
       </div>
+    </section>
+  );
+}
+
+/** 判定の一致（#7147）。期待する判定のあるケースが無い評価では出さない。 */
+function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
+  const readings = metrics.case_results.flatMap((item) => item.verdict_reading ?? []);
+  if (!readings.length) return null;
+  const summary = metrics.verdict_summary;
+  const incomplete = readings.filter((reading) => reading.status !== "completed").length;
+  const titleId = "evaluation-perspective-verdict";
+  return (
+    <section aria-labelledby={titleId} className="space-y-2" data-testid={titleId}>
+      <div>
+        <h3 id={titleId} className="text-sm font-semibold text-fg">{t("evaluation.verdict.title")}</h3>
+        <p className="text-xs text-fg-muted">{t("evaluation.verdict.description")}</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {([["macroF1", summary?.macro_f1], ["accuracy", summary?.accuracy]] as const).map(([key, value]) => (
+          <Card key={key} data-testid={`evaluation-verdict-${key}`}>
+            <CardContent className="space-y-1.5 pt-5">
+              <p className="text-xs font-medium text-fg-muted">{t(`evaluation.verdict.${key}`)}</p>
+              <p className="tnum text-xl font-semibold text-fg">{formatMetricValue(value)}</p>
+              <p className="tnum flex flex-wrap gap-x-2 text-xs text-fg-muted">
+                <span>{t("evaluation.metric.caseCount", { count: summary?.case_count ?? 0 })}</span>
+                {summary?.unstated_count ? <span>{t("evaluation.verdict.unstated", { count: summary.unstated_count })}</span> : null}
+                {incomplete ? <span>{t("evaluation.verdict.incomplete", { count: incomplete })}</span> : null}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      {summary ? (
+        <DataTable visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} stickyHeader
+          ariaLabel={t("evaluation.verdict.byValue")}
+          rows={summary.scores}
+          getRowKey={(row) => row.verdict}
+          columns={[
+            { key: "verdict", header: t("evaluation.verdict.column.value"), rowHeader: true, render: (row) => row.verdict },
+            { key: "expected", header: t("evaluation.verdict.column.expected"), className: "tnum", render: (row) => String(row.expected_count) },
+            { key: "stated", header: t("evaluation.verdict.column.stated"), className: "tnum", render: (row) => String(row.stated_count) },
+            ...(["precision", "recall", "f1"] as const).map((key) => ({
+              key, header: t(`evaluation.verdict.column.${key}`), className: "tnum whitespace-nowrap",
+              render: (row: (typeof summary.scores)[number]) => row[key] === null ? "—" : formatMetricValue(row[key]),
+            })),
+          ]}
+        />
+      ) : null}
     </section>
   );
 }
@@ -1435,6 +1487,30 @@ function CaseQuestionCell({
           generationFallback={result.failure_reasons.includes(ANSWER_GENERATION_FALLBACK)}
         />
       ) : null}
+      {result.verdict_reading ? <CaseVerdict reading={result.verdict_reading} /> : null}
+    </div>
+  );
+}
+
+/** 期待する判定と回答が述べた判定（#7147）。一致は文字のバッジで示す。 */
+function CaseVerdict({ reading }: { reading: EvaluationVerdictReading }) {
+  const completed = reading.status === "completed";
+  const match = completed && reading.stated === reading.expected;
+  return (
+    <div className="grid min-w-0 gap-1 text-xs font-normal text-fg-muted" data-testid="evaluation-case-verdict">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span>{t("evaluation.case.verdict")}</span>
+        <StatusBadge
+          variant={completed ? (match ? "success" : "danger") : "neutral"}
+          label={t(completed ? (match ? "evaluation.case.verdict.match" : "evaluation.case.verdict.mismatch") : "evaluation.case.judgement.incomplete")}
+        />
+      </div>
+      <p className="break-words">
+        {completed
+          ? t("evaluation.case.verdict.detail", { expected: reading.expected, stated: reading.stated ?? t("evaluation.case.verdict.none") })
+          : reading.message}
+      </p>
+      {reading.evidence ? <p className="break-words">「{reading.evidence}」</p> : null}
     </div>
   );
 }
@@ -1605,7 +1681,46 @@ function PassedBadge({ passed }: { passed: boolean | null }) {
   );
 }
 
-/** 分類ごとの結果（#1226）。ケースに分類があるときだけ出す。 */
+/** 自由な分類ごとの結果（#7147）。ケースに分類があるときだけ出す。判定の列は測れた分類があるときだけ。 */
+function GroupBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
+  const rows = Object.entries(metrics.group_breakdown ?? {})
+    .filter((entry): entry is [string, EvaluationGroupSummary] => Boolean(entry[1]))
+    .map(([name, summary]) => ({ name, ...summary }));
+  if (!rows.length) return null;
+  const className = "tnum whitespace-nowrap";
+  return (
+    <div className="space-y-2" data-testid="evaluation-group-breakdown">
+      <p className="text-sm font-medium text-fg">{t("evaluation.group.title")}</p>
+      <DataTable visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} stickyHeader
+        ariaLabel={t("evaluation.group.title")}
+        rows={rows}
+        getRowKey={(row) => row.name}
+        columns={[
+          { key: "group", header: t("evaluation.group.column"), rowHeader: true, render: (row) => row.name || t("evaluation.group.none") },
+          { key: "count", header: t("evaluation.category.column.count"), className: "tnum", render: breakdownCount },
+          ...(rows.some((row) => row.verdict_macro_f1 !== null)
+            ? [
+                { key: "accuracy", header: t("evaluation.verdict.accuracy"), className, render: (row: (typeof rows)[number]) => formatMetricValue(row.metrics.verdict_accuracy) },
+                { key: "macroF1", header: t("evaluation.verdict.macroF1"), className, render: (row: (typeof rows)[number]) => formatMetricValue(row.verdict_macro_f1) },
+              ]
+            : []),
+          ...EVALUATION_PERSPECTIVES.flatMap(group => group.metrics.map(metric => ({
+            key: metric, header: `${perspectiveLabel(group.id)}: ${metricLabel(metric)}`, className,
+            render: (row: (typeof rows)[number]) => formatMetricValue(row.metrics[metric]),
+          }))),
+        ]}
+      />
+    </div>
+  );
+}
+
+function breakdownCount(row: EvaluationCategorySummary): string {
+  return row.error_count
+    ? t("evaluation.category.countWithErrors", { count: row.case_count, errors: row.error_count })
+    : String(row.case_count);
+}
+
+/** 質問の種類（固定の 5 種）ごとの結果（#1226）。ケースに種類があるときだけ出す。 */
 function CategoryBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
   const rows = Object.entries(metrics.category_breakdown ?? {})
     .filter((entry): entry is [string, EvaluationCategorySummary] => Boolean(entry[1]))
@@ -1628,10 +1743,7 @@ function CategoryBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
             key: "count",
             header: t("evaluation.category.column.count"),
             className: "tnum",
-            render: (row) =>
-              row.error_count
-                ? t("evaluation.category.countWithErrors", { count: row.case_count, errors: row.error_count })
-                : String(row.case_count),
+            render: breakdownCount,
           },
           ...EVALUATION_PERSPECTIVES.flatMap(group => group.metrics.map(metric => ({
             key: metric, header: `${perspectiveLabel(group.id)}: ${metricLabel(metric)}`,
