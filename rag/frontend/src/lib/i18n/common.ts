@@ -100,7 +100,7 @@ export const commonJa = {
   "imagePurpose.label": "画像の用途",
   "imagePurpose.record": "実データ・記録",
   "imagePurpose.example": "画面例・説明用",
-  "imagePurpose.hint": "画像の値や状態を、実際の記録として読むか、説明用の例として読むかを選びます。次の再解析から反映されます。",
+  "imagePurpose.hint": "「画面例・説明用」は画像の値を例として読み取ります。次の再解析から反映されます。",
   "common.action.refreshed": "最新の状態に更新しました。",
   "pager.prev": "前へ",
   "pager.next": "次へ",
