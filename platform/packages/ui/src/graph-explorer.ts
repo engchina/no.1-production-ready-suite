@@ -13,6 +13,7 @@ export {
   type GraphMultiSelectLabels,
   DEFAULT_GRAPH_MULTI_SELECT_LABELS,
 } from "./components/graph/graph-explorer";
+export { GraphInspector, GraphInspectorHeader, type GraphInspectorHeaderProps, type GraphInspectorProps } from "./components/graph/graph-inspector";
 export { GraphLegend, GraphLegendSwatch } from "./components/graph/graph-legend";
 export { firstGraphNode, nearestGraphNodeInDirection, seedGraphPositions, wrapGraphLabel, type GraphDirection } from "./lib/graph-explorer-model";
 export { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport } from "./lib/graph-viewport";

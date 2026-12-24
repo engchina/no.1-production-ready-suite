@@ -464,6 +464,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const cyRef = useRef<Core | null>(null);
   const laidOut = useRef<string | null>(null);
   const syncingSelection = useRef(false);
+  // 押した選択を、ダブルクリックでないと決まるまで呼び出し側へ知らせずに待っている間（下の tap）。
+  const holding = useRef(false);
   const [localHidden, setLocalHidden] = useState<ReadonlySet<string>>(() => new Set());
   const hiddenEdgeKinds = edgeFilter?.hidden ?? localHidden;
   const setHiddenEdgeKinds = edgeFilter?.onChange ?? setLocalHidden;
@@ -688,6 +690,12 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 範囲選択などで続けて届く通知を 1 回にまとめ、次の操作の前に呼び出し側へ渡す（古い選択で上書きさせない）。
     let pending = false;
     let alive = true;
+    // 詳細を閉じた図で押したノードは、ダブルクリックでないと決まってから呼び出し側へ知らせる。すぐに知らせると、1 回目で
+    // 開いた詳細が 2 回目を受けたり、詳細に隠れるノードが動いて 2 回目が外れたりする（#7142）。選択の見た目はすぐに変える。
+    const detailsClosed = () => {
+      const workspace = container.closest(".pr-graph-workspace");
+      return Boolean(workspace) && !workspace!.querySelector(".pr-graph-inspector, .pr-sql-graph-detail:not([hidden])");
+    };
     const emitSelection = () => {
       if (syncingSelection.current || pending) return;
       pending = true;
@@ -697,15 +705,22 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         const ids = cy.elements(":selected").map((element) => element.id());
         setSelection(ids);
         emphasize();
-        latest.current.onSelectionChange?.(ids);
+        if (!holding.current) latest.current.onSelectionChange?.(ids);
       });
     };
     cy.on("select unselect", emitSelection);
+    // 選んであるノードを押したときも知らせる（閉じた詳細を開き直せる。#7143）。
+    cy.on("onetap dbltap", () => {
+      if (!holding.current) return;
+      holding.current = false;
+      emitSelection(); // 2 回目の押しの選択は dbltap の後に変わるので、変わった後の選択を知らせる。
+    });
     cy.on("tap", "node", (event) => {
       const node = event.target as NodeSingular;
       const id = node.id();
       setActive(id);
       setMenu(null);
+      holding.current = detailsClosed();
       // 選択は tap の後に変わる（複数選択のモードでは外すこともある）ので、変わった後の状態で読み上げる。
       queueMicrotask(() => {
         if (!alive) return;
@@ -714,7 +729,11 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       });
     });
     cy.on("tap", (event) => { if (event.target === cy) setMenu(null); });
-    cy.on("dbltap", "node", (event) => latest.current.onExpand?.((event.target as NodeSingular).id()));
+    // 上で待たせた選択の通知の後に展開する（狭い幅で、選択で開くシートが、展開した図を覆わない。#7142）。
+    cy.on("dbltap", "node", (event) => {
+      const id = (event.target as NodeSingular).id();
+      queueMicrotask(() => { if (alive) latest.current.onExpand?.(id); });
+    });
     cy.on("cxttap", "node", (event) => {
       const node = event.target as NodeSingular;
       if (!node.selected()) {
@@ -736,7 +755,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     });
     cy.on("mouseout", "node", () => { hovered.current = null; emphasize(); setHover(null); });
     cy.on("dragfree", "node", () => routeDetours(cy));
-    cy.on("pan zoom drag", () => { setMenu(null); setHover(null); });
+    // 詳細の開閉に合わせて図の位置を直している間（下の resize）。右クリックで開いたメニューを閉じない。
+    let settling = false;
+    cy.on("pan zoom drag", () => { if (!settling) setMenu(null); setHover(null); });
     // 文字を出す・隠すの境の縮尺をまたいだときだけ、文字の出し方を付け直す。
     let textScale = "";
     cy.on("zoom", () => {
@@ -752,17 +773,54 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       emphasize();
     });
     // 全体を収めたまま（利用者が動かしていない）なら、画布の大きさが変わったときに収め直す（隠れていた画布が
-    // 見えたとき・全画面・詳細の開閉）。
+    // 見えたとき・全画面・ウィンドウの大きさ）。
     let previousSize = { width: container.clientWidth, height: container.clientHeight };
+    // 図の領域と、その中の画布の位置。領域の幅が同じで画布の幅だけが変わったら、横の詳細の開閉と分かる。
+    const workspace = container.closest<HTMLElement>(".pr-graph-workspace");
+    const placeInWorkspace = () => {
+      if (!workspace) return null;
+      const outer = workspace.getBoundingClientRect();
+      const inner = container.getBoundingClientRect();
+      return { width: outer.width, left: inner.left - outer.left + workspace.scrollLeft, top: inner.top - outer.top + workspace.scrollTop };
+    };
+    let previousPlace = placeInWorkspace();
+    let wasHidden = !previousSize.width;
     cy.on("resize", () => {
       // 非表示のタブでは最後に見えていた寸法を保ち、戻ったときに中心を補正する。
-      if (!container.clientWidth || !container.clientHeight) return;
+      if (!container.clientWidth || !container.clientHeight) { wasHidden = true; return; }
+      const revealed = wasHidden;
+      wasHidden = false;
       const before = previousSize;
       previousSize = { width: container.clientWidth, height: container.clientHeight };
+      const place = placeInWorkspace();
+      const from = previousPlace;
+      previousPlace = place;
+      // 画布の位置だけが動いた通知（下の syncPlacement）では、図を動かさない。
+      // 隠れていた画布が見えたときは、隠れている間に足したノードも収め直す。
+      if (!revealed && before.width === previousSize.width && before.height === previousSize.height) return;
       const target = edgeFit.current;
       if (target && target.view.zoom === cy.zoom() && target.view.x === cy.pan().x && target.view.y === cy.pan().y) {
         fitTo(target.ids, 1, GRAPH_OVERVIEW_MIN_ZOOM, true);
         target.view = { ...cy.pan(), zoom: cy.zoom() };
+      } else if (!revealed && place && from?.width === place.width && before.width && before.width !== previousSize.width) {
+        // 詳細の開閉では、ノードを画面の上で動かさない。動かすと、選んだ直後のダブルクリックの 2 回目が外れる
+        // （#7142）。ツールバーの折り返しで画布の上端が動いた分も戻す。
+        const fitted = stillFitted();
+        const start = { ...cy.pan() };
+        settling = true;
+        cy.panBy({ x: from.left - place.left, y: from.top - place.top });
+        // 選んだものが詳細に隠れるときだけ、見えるところまで動かす。
+        const chosen = cy.elements(":selected").not(".hidden");
+        if (chosen.length) {
+          const box = chosen.renderedBoundingBox({ includeLabels: true });
+          if (box.w <= cy.width() - 32) cy.panBy({ x: Math.min(0, cy.width() - 16 - box.x2), y: 0 });
+        }
+        settling = false;
+        // 開いているメニューは、押したノード（操作の行から開いたものは、右端に付くボタン）と一緒に動かす。
+        const moved = { x: cy.pan().x - start.x, y: cy.pan().y - start.y };
+        const widened = previousSize.width - before.width;
+        setMenu((old) => old && (old.fromButton ? { ...old, x: old.x + widened } : { ...old, x: old.x + moved.x, y: old.y + moved.y }));
+        if (fitted && allFitted.current) allFitted.current = { ...allFitted.current, ...cy.pan() };
       } else if (stillFitted()) fitAll(allFitted.current?.overview);
       else if (before.width && before.height && previousSize.width && previousSize.height) {
         cy.panBy({ x: (previousSize.width - before.width) / 2, y: (previousSize.height - before.height) / 2 });
@@ -961,7 +1019,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   // 選択を外から合わせる（一覧・詳細から選んだとき）。
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy || !selectedIds) return;
+    if (!cy || !selectedIds || holding.current) return;
     const wanted = new Set(selectedIds);
     const current = cy.elements(":selected").map((element) => element.id());
     if (current.length === wanted.size && current.every((id) => wanted.has(id))) return;

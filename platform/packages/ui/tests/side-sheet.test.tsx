@@ -367,4 +367,19 @@ describe("SideSheet の中の操作メニュー（#7066）", () => {
     click(opener());
     expect(menu()).toBeNull();
   });
+
+  it("headerHidden では見出しの行を出さず、ダイアログの名前は title のまま", () => {
+    act(() => {
+      root.render(
+        <SideSheet open onClose={() => {}} title="詳細" closeLabel="詳細を閉じる" headerHidden data-testid="sheet">
+          <h2>対象の名前</h2>
+        </SideSheet>,
+      );
+    });
+    const panel = document.querySelector('[role="dialog"]')!;
+    expect(panel.getAttribute("aria-label")).toBe("詳細");
+    expect(panel.hasAttribute("aria-labelledby")).toBe(false);
+    expect([...panel.querySelectorAll("h2")].map((item) => item.textContent)).toEqual(["対象の名前"]);
+    expect(panel.querySelector('button[aria-label="詳細を閉じる"]')).toBeNull();
+  });
 });

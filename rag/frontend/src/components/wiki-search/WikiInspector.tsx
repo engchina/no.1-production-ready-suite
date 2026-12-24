@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Info, Minus, Plus } from "lucide-react";
 import { Banner, Button, ExcerptContent, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
+import { GraphInspectorHeader } from "@production-ready/ui/graph-explorer";
 import { t } from "@/lib/i18n";
 import { type WikiGraphRelation, type WikiGraphRelationItem } from "@/lib/api";
 import { WikiRelationLabel, wikiRelationText } from "@/components/knowledge-bases/wiki-graph-labels";
@@ -37,9 +38,9 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
     retry: false,
   });
   return (
-    <div className="grid min-h-0 gap-3 overflow-y-auto overscroll-contain p-3" data-testid="wiki-edge-detail">
-      <p className="text-xs text-fg-muted">{t("wiki.graph.relation")}</p>
-      <h3 className="text-base font-semibold">{group.map(edgeName).join("・")}</h3>
+    <>
+    <GraphInspectorHeader kind={t("wiki.graph.relation")} title={group.map(edgeName).join("・")} />
+    <div className="pr-graph-inspector-body grid content-start gap-3" data-testid="wiki-edge-detail">
       <dl className="grid min-w-0 gap-2 text-sm">
         {edge.scope && <div className="grid gap-1"><dt className="text-fg-muted">{t("wiki.graph.scope")}</dt><dd>{t(`wiki.graph.scope.${edge.scope}`)}</dd></div>}
         {group.map((item) => item.count !== undefined && <div key={item.id} className="grid gap-1"><dt className="text-fg-muted">{edgeName(item)}</dt><dd>{t("wiki.graph.linkCount", { count: item.count })}</dd></div>)}
@@ -72,14 +73,16 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
         </div>
       )}
     </div>
+    </>
   );
 }
 
 /** 複数の選択（範囲選択・Shift のクリック）。 */
 export function SelectionSummary({ nodes, onPick }: { nodes: WikiGraphNode[]; onPick: (node: WikiGraphNode) => void }) {
   return (
-    <div className="grid gap-2 p-3">
-      <h3 className="text-base font-semibold">{t("wiki.graph.multiSelected", { count: nodes.length })}</h3>
+    <>
+    <GraphInspectorHeader title={t("wiki.graph.multiSelected", { count: nodes.length })} />
+    <div className="pr-graph-inspector-body">
       <ListScrollRegion label={t("wiki.graph.multiSelected", { count: nodes.length })}>
         <ul className="divide-y divide-border">
           {nodes.map((node) => (
@@ -92,6 +95,7 @@ export function SelectionSummary({ nodes, onPick }: { nodes: WikiGraphNode[]; on
         </ul>
       </ListScrollRegion>
     </div>
+    </>
   );
 }
 
@@ -113,8 +117,43 @@ interface Props {
   outsideGraph?: boolean;
 }
 
-/** 選んだノードの詳細。単位は原文・関係・案内、文書と章節は構成、「さらに展開」は残りの件数。 */
-export function WikiInspector({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph = false }: Props) {
+function useOriginal(scope: WikiScope, node: WikiGraphNode) {
+  return useQuery({
+    queryKey: ["wiki-explorer", scope, "original", node.id],
+    queryFn: ({ signal }) => wikiApi.original(scope, node.id, signal),
+    enabled: node.kind === "unit",
+    retry: false,
+  });
+}
+
+/**
+ * 選んだノードの詳細。単位は原文・関係・案内、文書と章節は構成、「さらに展開」は残りの件数。
+ * 見出し（前へ / 次へを含む）は項目を移っても作り直さず、フォーカスを保つ。タブとページは項目ごとに初めに戻す（#7143）。
+ */
+export function WikiInspector(props: Props) {
+  const { scope, node, remaining, expand } = props;
+  const original = useOriginal(scope, node);
+  if (node.kind === "more") {
+    return (
+      <>
+        <GraphInspectorHeader title={t("wiki.graph.kind.more")} />
+        <p className="pr-graph-inspector-body text-sm">{remaining ? t("wiki.graph.moreDetail", { count: remaining }) : t("wiki.graph.moreNodeUnknown")}</p>
+        {expand && <div className="pr-graph-inspector-foot"><Button variant="secondary" size="sm" icon={GitFork} onClick={expand}>{t("wiki.graph.expandMore")}</Button></div>}
+      </>
+    );
+  }
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="wiki-node-detail">
+      <GraphInspectorHeader title={node.label}
+        kind={[t(`wiki.graph.kind.${node.kind}`), node.references && t("wiki.graph.references", { count: node.references })].filter(Boolean).join(" · ")}
+        // 題名と同じ文書名は重ねない（文書のノード・題名がファイル名の単位。#6244）。
+        meta={[node.document_name === node.label ? "" : node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")} />
+      <WikiInspectorBody key={node.id} {...props} />
+    </div>
+  );
+}
+
+function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph = false }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)", false);
   const idPrefix = mobile ? "wiki-sheet-tabs" : "wiki-detail-tabs";
   const unit = node.kind === "unit";
@@ -123,12 +162,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
   const [filter, setFilter] = useState<{ relation: WikiGraphRelation; direction: WikiDirection } | null>(null);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
-  const original = useQuery({
-    queryKey: ["wiki-explorer", scope, "original", node.id],
-    queryFn: ({ signal }) => wikiApi.original(scope, node.id, signal),
-    enabled: unit,
-    retry: false,
-  });
+  const original = useOriginal(scope, node);
   // 関係は「関係」のタブを開いたときに読む（選ぶたびに読むと、原文・線の照会と重なって DB の読み取りの
   // 上限に当たる。#5966）。展開は別に読み、同じ鍵の結果を使い回す。
   const relations = useQuery({
@@ -158,16 +192,6 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
   const outside = scope.kind === "kb" ? t("wiki.graph.outsideKnowledgeBase") : t("wiki.graph.outsideScope");
   const changeFilter = (next: typeof filter) => { setFilter(next); setOffset(0); };
 
-  if (node.kind === "more") {
-    return (
-      <div className="grid gap-3 p-3">
-        <p className="text-xs text-fg-muted">{t("wiki.graph.kind.more")}</p>
-        <p className="text-sm">{remaining ? t("wiki.graph.moreDetail", { count: remaining }) : t("wiki.graph.moreNodeUnknown")}</p>
-        {expand && <Button variant="secondary" size="sm" icon={GitFork} className="w-fit" onClick={expand}>{t("wiki.graph.expandMore")}</Button>}
-      </div>
-    );
-  }
-
   function relationRow(row: WikiGraphRelationItem, index: number) {
     const target = relationTarget(row);
     return (
@@ -195,20 +219,9 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
     : [{ id: "children", label: t("wiki.search.children") }];
   const loading = (rows: number) => <div className="grid gap-2" aria-hidden>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="wiki-node-detail">
-      <div className="shrink-0 space-y-1 px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
-          <span className="font-medium">{t(`wiki.graph.kind.${node.kind}`)}</span>
-          {node.references ? <span>· {t("wiki.graph.references", { count: node.references })}</span> : null}
-        </div>
-        <h3 className="text-base font-semibold leading-snug">{node.label}</h3>
-        <p className="text-xs leading-relaxed text-fg-muted">
-          {/* 題名と同じ文書名は重ねない（文書のノード・題名がファイル名の単位。#6244）。 */}
-          {[node.document_name === node.label ? "" : node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")}
-        </p>
-      </div>
-      <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="shrink-0 px-3" />
-      <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
+    <>
+      <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="pr-graph-inspector-tabs" />
+      <div className="pr-graph-inspector-body relative space-y-3">
         {outsideGraph && (
           <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
@@ -322,7 +335,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
           </TabPanel>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2">
+      <div className="pr-graph-inspector-foot">
         {focus && <Button variant="secondary" size="sm" icon={Focus} onClick={focus}>{t("wiki.search.focus")}</Button>}
         {unit && toggle && original.data && (
           <Button variant="secondary" size="sm" icon={chosen ? Minus : Plus} disabled={!validAdd}
@@ -342,6 +355,6 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
           <p id={limitId} className="w-full text-xs text-fg-muted">{t("wiki.search.selectionLimit", { count: selectionLimit })}</p>
         )}
       </div>
-    </div>
+    </>
   );
 }

@@ -6,11 +6,50 @@
   min-width: 0;
   min-height: 0;
   flex: 1;
-  overflow: hidden;
+  /* hidden はスクロールの箱になり、下の操作がページの表示範囲に付かない。 */
+  overflow: clip;
 }
 .pr-graph-workspace:has(.pr-graph-surface:where(:not([hidden] *))) > .pr-graph-inspector {
   contain: size;
   align-self: stretch;
+}
+/* 詳細の左右の余白と、図と区切り線の間は同じ値にする。見出し・タブの枠・本文・操作の左端がそろう（#7143）。 */
+.pr-graph-inspector-head,
+.pr-graph-inspector-tabs,
+.pr-graph-inspector-body,
+.pr-graph-inspector-foot {
+  padding-inline: var(--space-4);
+}
+.pr-graph-main:has(+ .pr-graph-inspector-panel) { padding-right: var(--space-4); }
+.pr-graph-inspector-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-block: var(--space-3) var(--space-2);
+}
+.pr-graph-inspector-tabs { flex: none; }
+/* 低い画面でも本文の数行を残す。入りきらない分は外側（シート・全画面の詳細）がスクロールする。 */
+.pr-graph-inspector-body {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 7rem;
+  padding-block: var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 図が画面より高いときも、操作をページの表示範囲の下端に残す。 */
+.pr-graph-inspector-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-surface);
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
 }
 @media (min-width: 80rem) {
   /* ツールバーと凡例が折り返しても、行の残りを画布に配分する。 */

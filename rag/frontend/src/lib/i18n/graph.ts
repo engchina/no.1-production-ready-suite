@@ -246,6 +246,7 @@ export const graphJa = {
   "graph.descriptionQuote": "公開済みの説明（原文から引用）",
   "graph.descriptionUnavailable": "現在の原文と一致する公開済みの説明はありません。",
   "graph.details": "詳細",
+  "graph.overview": "概要",
   "graph.source": "文書 {document} ・ チャンク {chunk}",
   "graph.open": "詳細を表示",
   "graph.stats": "エンティティ {nodes} 件 ・ 関係 {edges} 件 ・ 原文 {evidence} 件",
