@@ -1,10 +1,10 @@
 ---
 title: "デザインシステム / UI の規則"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # デザインシステム / UI の規則
@@ -50,7 +50,7 @@ updated: 2026-12-22
 
 - この構成を外れた画面は review で差し戻す。`PageHeader` の `actions` は配列で渡す（JSX を渡さない。danger → utility → secondary → primary の順に並び、右端が primary）。画面を移るだけの操作は `ButtonLink`（`<Link className={buttonVariants(...)}>` に手書きしない）。
 - **詳細・作成・編集の画面**: 「一覧へ戻る」は `PageHeader` の `back`。「作成」「保存」（primary）と「変更を破棄」（その右）はフォームの末尾の `FormActionBar` に置き、左端を入力欄の左端にそろえる（`PageHeader` の右端に置かない。画面の下端に貼り付けない。#1786 / #2715）。一覧の「新規作成」は `PageHeader` のまま。対象への操作は最初のブロックの `ObjectActionBar` 1 か所で、そのブロックは 3 製品で共有の `Card`（`CardHeader` に見出しと `ObjectActionBar`。#4538）。保存の失敗は確定の行の直上の `SaveErrorBanner`。例外を含む正本は README §4「詳細・作成・編集の画面の操作」。
-- **画面の説明は消せるなら消し、残すなら短く書く**（#6264。D-6264）。読まなくても利用者が誤らない文は書かない。副題は見出しの言い換えなら無し、カードの説明は 1 文まで、欄の補足は 1 行。実装の説明・内部の処理の順序・毎回同じ免責・開発の経緯は書かない（[messaging.md §4.4](../../platform/docs/ux-contracts/messaging.md)）。
+- **画面の説明とメッセージは消せるなら消し、残すなら短く書く**（#6264・#7120。D-6264）。読まなくても利用者が誤らない文は書かない。副題は見出しの言い換えなら無し、カードの説明は 1 文まで、欄の補足は 1 行、確認のダイアログ・エラー・通知の本文は 2 文まで、状態のバッジと表のセルは語句。サーバーが返して画面に出る文も同じ。撮影を利用者に見せる前に、足した文言を並べて削れる文を消す。実装の説明・内部の処理の順序・毎回同じ免責・開発の経緯は書かない（[messaging.md §4.4](../../platform/docs/ux-contracts/messaging.md)）。
 - **フォームの操作の並びは「保存 → 変更を破棄 → 既定に戻す」**（#5458）。保存は `FormActionBar` の `primaryActions`、「変更を破棄」は `secondaryActions`、フォーム全体を既定に戻す操作（「既定に戻す」「全体の既定に戻す」など。文言は意味に合わせたまま）は `restoreDefaultsAction` に渡し、並びと間隔は部品に任せる（`secondaryActions` の並びや手書きのボタンで置き場所を決めない）。既定に戻すは既定値をフォームに入れるだけで、「保存」で確定する（確認のダイアログは出さない。戻す先を継承する画面は、戻した後に編集せずに保存したら写しではなく保存した定義を消す）。欄ごとの「既定に戻す」（言語資源の欄など）はフォームの操作ではないので対象外。接続テスト・起動・追加などのほかの操作は `secondaryActions` の「変更を破棄」の後ろに置く（#6314）。**設定のカードのフォーム**（system-settings の各画面・製品の設定のカード）は、確定の行に必ず「保存 → 変更を破棄」を置き、変更が無いときは両方を押せず、変更があるときは `status` に「未保存の変更があります。」を出す（system-settings の `discardChangesAction` / `settingsFormStatus`。#6312・#6313）。
 - `PageHeader` と `PageBody` の `wide` は必ず同じ値にする（1920px で左端がずれる）。
 - **空の表示（`EmptyState`）は、箱（`Card`）を足さずにそのまま置く**（#6251）。白い面の外では自分で白い箱になり、中では枠も面も持たない。入れ物の面は `bg-surface` の utility で塗る（style 属性で塗らない）。3 製品の e2e はテストの終わりに自動で確かめる（`findEmptyStatesOffSurface`。正本は decisions-layout.md）。
@@ -70,7 +70,7 @@ updated: 2026-12-22
   - **配置に頼る語（「右の」「左の」「上の」「下の」「右側」など）と、隣のボタンの名前の繰り返し（「取得ボタンで取得します」）を書かない**（#6301）。画面の幅で並びが変わり（375px では欄の横のボタンが欄の下へ回る）、文が事実と合わなくなる。対象を指すときはラベル・ボタンの名前で指す。
   - **読み取り専用の値の直し方（`.env` の変数）の置き場所**（#6301）: 常設の `helper` には書かない。未設定で操作できない状態のときだけ、その状態の警告（「何が起きたか + どうするか」の `FormStatus`）に変数の名前を書き、設定済みの値を変える手順は配備の文書（[terraform/README.md](../../terraform/README.md)「設定ファイル」）に書く。サーバーの中の保存先（秘密鍵・Wallet の path）は画面に出さない。
   - **状態で変わる文の置き場所**（#6308）: 保存値が候補に無い（選び直しが要る）ときは欄のエラー（`SelectField` の `error`。モデルの設定のリージョンと同じ）、読み取り専用の値が未設定・読み取れないときは区画の警告（`FormStatus` の warning）に出す。`helper` を値の有無で出し分けない。
-  - **検査**: 共有の設定の画面（`platform/packages/system-settings` の `tests/copy-rules.test.ts`）と 3 製品の i18n の辞書の単体テストが、すべての文に配置の語が無いこと（`@production-ready/ui` の `PLACEMENT_WORDS`。文書の構造を指す「節の下の区分」のような語を除く判定は [messaging.md §4.4](../../platform/docs/ux-contracts/messaging.md#44-説明の長さと中身6264d-6264)「配置の語の判定」）と和欧の空き（§4）を確かめる。共有の設定の画面は、説明の key〔helper / help / hint〕に `.env`・環境変数の名前が無いことも確かめる。
+  - **検査**: 共有の設定の画面（`platform/packages/system-settings` の `tests/copy-rules.test.ts`）と 3 製品の i18n の辞書の単体テストが、すべての文に配置の語が無いこと（`@production-ready/ui` の `PLACEMENT_WORDS`。文書の構造を指す「節の下の区分」のような語を除く判定は [messaging.md §4.4](../../platform/docs/ux-contracts/messaging.md)「配置の語の判定」）と和欧の空き（§4）を確かめる。共有の設定の画面は、説明の key〔helper / help / hint〕に `.env`・環境変数の名前が無いことも確かめる。
 - **コンパクトなファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つで、中の文を切らない**（#6296）（アイコン・主な文・形式／操作の表示を 1 行に並べたコンパクトなファイルの選択欄。RAG の文書のアップロード・評価の Excel のような縦に積む大きなアップロード領域は対象外）。製品で別の実装を作らない。主な文と形式・操作の表示は、1 行に入る幅では 1 行（入力欄と同じ md の高さ）、入らない幅（375px・狭い列・長いファイル名）では形式・操作の表示を主な文の下へ回し、それでも入らない文は枠の中で折り返して高さを伸ばす（画面の幅ではなく、置いた場所の幅と文の長さで決まる）。`truncate`・固定の高さ・固定の最大幅を付けない。3 製品の e2e はテストの終わりに自動で確かめる（`findClippedFileDropzoneTexts`。正本は decisions-controls.md「ファイルのドロップ領域」）。
 - **placeholder は欄の幅に収める**（収まらなければ短い例にし、説明は `helper` へ）。e2e は共通の `findClippedPlaceholders`（`platform/packages/ui/e2e/layout-checks.ts`）で確かめる。
 - **製品で書かない**: `touchTarget`、操作部品への `h-*` / `min-h-*`、欄への `w-*` / `max-w-*`（lint が検出する）。

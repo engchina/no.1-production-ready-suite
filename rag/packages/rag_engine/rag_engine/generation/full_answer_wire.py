@@ -157,11 +157,15 @@ def _has_text(value: str) -> bool:
 
 
 def _cited_labels(run: str, marker: re.Pattern[str], catalog: SentUnitCatalog) -> tuple[str, ...]:
-    """印の並びが指す単位のラベル。根拠のラベルはその根拠のすべての単位を指す。"""
+    """印の並びが指す、実在する単位のラベル。根拠のラベルはその根拠のすべての単位を指す。
+
+    送った根拠に無い行のラベル（``[E1.9]``）は何も指さない。描画は印だけを消し、本文は保つ（D-4714・#5693）。
+    """
     labels: list[str] = []
     for match in marker.finditer(run):
         block, index = match.group(1), match.group(2)
-        labels.extend(catalog.block_units(block) if index is None else [unit_label(block, int(index))])
+        units = catalog.block_units(block)
+        labels.extend(units if index is None else [name for name in [unit_label(block, int(index))] if name in units])
     return tuple(dict.fromkeys(labels))
 
 
@@ -198,37 +202,23 @@ def full_answer_repair_step(error: Exception) -> str | None:
 
 
 def lacks_citation(body: str, response_kind: str, catalog: SentUnitCatalog) -> bool:
-    """資料で答えた種別の本文に、今回送った根拠を指す印が 1 つも無いか（根拠の目録が空なら求めない）。"""
+    """資料で答えた種別の本文に、今回送った根拠の実在する行を指す印が 1 つも無いか（根拠の目録が空なら求めない）。"""
     marker = citation_marker(catalog)
-    return marker is not None and response_kind in CITED_RESPONSE_KINDS and marker.search(body) is None
+    return marker is not None and response_kind in CITED_RESPONSE_KINDS and not _cited_labels(body, marker, catalog)
 
 
 def full_answer_model(catalog: SentUnitCatalog, *, question: str | None = None) -> type[BaseModel]:
     """引用は本文の印だけで受ける。印が指せるのは、この入力に実際に提示した根拠と単位だけ。
 
-    資料で答えた種別（``answered``・``conditional``）の本文に印が 1 つも無ければ、形式の不合格として既存の再試行に
-    渡す（#5391）。最後の試行（検証の context の ``FINAL_ATTEMPT_CONTEXT_KEY``）では不合格にせず本文を保持し、
-    呼び出し側が引用の欠落として扱う。
+    根拠に無い行のラベルは本文の不合格にせず、描画で印だけを消す（D-4714・#5693）。
+
+    資料で答えた種別（``answered``・``conditional``）の本文に、実在する行を指す印が 1 つも無ければ、
+    形式の不合格として既存の再試行に渡す（#5391）。最後の試行（検証の context の ``FINAL_ATTEMPT_CONTEXT_KEY``）では
+    不合格にせず本文を保持し、呼び出し側が引用の欠落として扱う。
     """
-    marker = citation_marker(catalog)
 
     def bare_labels(value: str) -> str:
         return bracket_bare_labels(value, catalog, question)
-
-    def known_units(value: str) -> str:
-        if marker is None:
-            return value
-        unknown = [
-            match.group(0)
-            for match in marker.finditer(value)
-            if match.group(2) is not None and unit_label(match.group(1), int(match.group(2))) not in catalog.unit_labels
-        ]
-        if unknown:
-            raise ValueError(
-                f"answer_body の {'、'.join(dict.fromkeys(unknown))} は今回の根拠に無い行のラベルです。"
-                "引用には根拠の各行に示したラベルか、根拠のラベルをそのまま書いてください。"
-            )
-        return value
 
     def cites_evidence(value: Any, info: ValidationInfo) -> Any:
         if (info.context or {}).get(FINAL_ATTEMPT_CONTEXT_KEY):
@@ -237,10 +227,9 @@ def full_answer_model(catalog: SentUnitCatalog, *, question: str | None = None) 
             raise CitationMissing()
         return value
 
-    # 括弧の無いラベルを印の形にそろえてから、単位の確認・引用の有無を見る（#5750）。
+    # 括弧の無いラベルを印の形にそろえてから、引用の有無を見る（#5750）。
     validators: dict[str, Any] = {
         "bare_labels": field_validator("answer_body")(bare_labels),
-        "known_units": field_validator("answer_body")(known_units),
         "cites_evidence": model_validator(mode="after")(cites_evidence),
     }
     # question は括弧の無いラベルと同じ字が質問にあるかの確認だけに使う（本文はモデルが完成させる文章。#5806・#5750）。
@@ -258,7 +247,7 @@ def canonical_full_answer(value: BaseModel, catalog: SentUnitCatalog) -> Grounde
         for run in _marker_run(marker).finditer(body):
             labels = _cited_labels(run.group(0), marker, catalog)
             key = ",".join(labels)
-            if key in groups:
+            if not labels or key in groups:
                 continue
             selected = catalog.bind(labels)
             groups[key] = tuple(range(len(bindings), len(bindings) + len(selected)))
@@ -329,7 +318,11 @@ def render_full_answer(draft: GroundedDraft, checked: Sequence[Any]) -> Any:
 
         def source_names(match: re.Match[str]) -> str:
             cite(match.group(0))
-            blocks = dict.fromkeys(found.group(1) for found in marker.finditer(match.group(0)))
+            # 根拠に無い行のラベルは資料名にも置き換えず、印だけを消す（#5693）。
+            marks = [found for found in marker.finditer(match.group(0)) if _cited_labels(found.group(0), marker, catalog)]
+            if not marks:
+                return ""
+            blocks = dict.fromkeys(found.group(1) for found in marks)
             return "、".join(sources[block].strip() for block in blocks if block in sources) or match.group(0)
 
         def replace_marker(match: re.Match[str]) -> str:

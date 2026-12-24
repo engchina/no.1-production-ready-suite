@@ -7,6 +7,7 @@ from rag_engine.generation import grounded
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.full_answer_wire import (
     canonical_full_answer,
+    citation_missing_error,
     full_answer_model,
     render_full_answer,
 )
@@ -77,11 +78,31 @@ def test_citation_list_outside_the_body_is_not_part_of_the_contract() -> None:
     assert "citations" not in full_answer_model(units).model_json_schema()["properties"]
 
 
-def test_unavailable_unit_is_a_format_failure() -> None:
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("合成の回答です[E1.9]。続きの説明です[E1.1]。", "合成の回答です。続きの説明です。"),
+        ("合成の回答です[E1.9][E1.1]。", "合成の回答です。"),
+        ("合成の回答です（[E1.9]）。続きです[E1.1]。", "合成の回答です。続きです。"),
+        # 字のある括弧でも、無い行の印を実在の資料名に置き換えない。
+        ("合成の回答です（資料[E1.9]による）。続きです[E1.1]。", "合成の回答です（資料による）。続きです。"),
+        ("合成の回答です［　E1.9　］。続きです[E1.1]。", "合成の回答です。続きです。"),
+    ],
+    ids=["alone", "next-to-a-real-mark", "in-parentheses", "in-parentheses-with-text", "padded-full-width"],
+)
+def test_only_the_mark_of_a_line_not_sent_is_removed(body: str, expected: str) -> None:
+    """根拠に無い行のラベルは印だけを消し、本文と実在する引用を保つ。作り直さない（D-4714・#5693）。"""
     units, _unit = catalog()
-    with pytest.raises(ValidationError) as rejected:
-        full_answer_model(units).model_validate({"answer_body": "合成の回答[E1.9]", "response_kind": "answered", "confidence": "high"})
-    assert "[E1.9]" in str(rejected.value)
+    # 最後の試行の印（context）が無い 1 回目の検証でも通る。
+    wire = full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})
+    draft = canonical_full_answer(wire, units)
+    assert len(draft.items) == 1
+    checked, dropped = grounded.verify("合成の質問", draft, [snapshot.span() for snapshot in units.snapshots])
+    rendered = render_full_answer(draft, checked)
+    assert dropped == []
+    assert rendered.text.splitlines()[0] == expected
+    assert "E1.9" not in rendered.text
+    assert len(rendered.citation_lines) == 1
 
 
 def test_label_of_evidence_not_sent_stays_as_text() -> None:
@@ -240,11 +261,6 @@ def test_full_width_brackets_are_read_as_the_same_label_marks() -> None:
         assert dropped == []
         assert not any(mark in rendered.text for mark in ("E2", "E3", "【", "［"))
         assert len(rendered.citation_lines) == 2
-    # 存在しない行のラベルは、全角でも形式の誤りとして拒む。
-    with pytest.raises(ValidationError):
-        full_answer_model(units).model_validate(
-            {"answer_body": "合成の値です。【E1.999】", "response_kind": "answered", "confidence": "high"}
-        )
 
 
 def test_unit_labels_are_named_by_the_block_and_do_not_reuse_document_numbers() -> None:
@@ -306,12 +322,13 @@ def test_marks_with_spaces_or_format_characters_inside_brackets_bind_the_same_un
     assert len(rendered.citation_lines) == 2
 
 
-def test_padded_marks_still_reject_units_not_sent_and_keep_labels_not_sent_as_text() -> None:
-    """空白を許しても、今回の根拠に無い行のラベルは形式の誤り、送っていない根拠のラベルは本文の字のまま（#5186）。"""
+def test_padded_marks_of_units_not_sent_are_not_citations_and_labels_not_sent_stay_as_text() -> None:
+    """空白を許しても、根拠に無い行のラベルだけの本文は引用が無いのと同じ、送っていない根拠のラベルは本文の字のまま（#5186）。"""
     units, _unit = catalog()
     for body in ("合成の回答[ E1.9 ]", "合成の回答[​E1.9]", "合成の回答［　E1.9　］"):
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as rejected:
             full_answer_model(units).model_validate({"answer_body": body, "response_kind": "answered", "confidence": "high"})
+        assert citation_missing_error(rejected.value)
     wire = full_answer_model(units).model_validate(
         {"answer_body": "合成の回答[ E7 ]", "response_kind": "answered", "confidence": "high"}, context=FINAL
     )
@@ -553,3 +570,13 @@ def test_same_reference_is_displayed_once_per_passage_and_retained_in_next_passa
     rendered = render_full_answer(draft, checked)
     assert len(rendered.citation_lines) == 2
     assert all(line["scope_source_ids"] == ["child-a"] for line in rendered.citation_lines)
+
+
+def test_a_damaged_paragraph_with_only_an_unknown_mark_is_sent_to_the_paragraph_repair() -> None:
+    """無い行のラベルしか無い段落の置換文字も、照合する原文が無いだけで、段落の取り直しに渡す（#5693）。"""
+    from rag_engine.generation.paragraph_repair import ParagraphRepair
+
+    units, _unit = catalog()
+    repair = ParagraphRepair(units)
+    assert repair.damaged("合成の回�です[E1.9]。")
+    assert not repair.damaged("合成の回答です[E1.9]。")
