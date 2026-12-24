@@ -37,22 +37,7 @@
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "9edf667cbe776eeb38f9989bea2fce6418c47d4840d3475d1c2d0e86e17ae00c",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "7236d2ec31f4673acf48e5e49a366aeef537855d3895605efa385a658779fbc9",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-dark-mobile-linux.png": "c94960eec7bff1fa9a22444581b16905f17f596ba5f2371e1efa6521a39fd0eb",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-light-mobile-linux.png": "0696989ca61b24321a42549db67b4f404d870ced090465b7c0a009dd21ac6e42",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "195acb4214d0d7ca9d94076a9bacad2a229116b9cb9dcb611efc3c7b79720c25",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "a66d89b1eb38e318c5ff785eb097a329751960b514a618a7b9505a3541eb219c",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "c244d71fb83f5067ead21fcd3fc1f28e54c0f5ef7634eabcabf8ef6eaf958185",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "27958b4f6222e0cf65c1adad42d856018fa4d6e320bd0ac2346c7ddd219b292f",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "fae71c3977422f6e0b91ea90d0226cd7c9aa1938a443ef1b665db9d54ffbe75d",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "331b68fc056635f403619c8219bd5d76ca2ead6684365bda36f432aec308a901"
-    }
-  },
-  {
-    "issue": 6869,
-    "date": "2026-12-17",
-    "scope": "Graph 検索のデスクトップ表示（高精細描画）",
-    "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "37d77a72a9e093a91eb3a5cc1dcad64fe085255f6ecf4ddae2dee896e964d741",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "3e9b251d3374bda9bda456adcf73c948b9d2c780d099a9e7e30646358df760c0"
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-light-mobile-linux.png": "0696989ca61b24321a42549db67b4f404d870ced090465b7c0a009dd21ac6e42"
     }
   },
   {
@@ -122,6 +107,21 @@
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "8d9cb2fb3584e836e35592a1755f2c3fe90c207a322ccc7648010f00791e95ba",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "8f7179b25bb0db3b8f1f46cf423730269776b38425269198976cd600c574066d",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "0dbd75b9b0571f3c0b88e6722223130305f33e72023dc057802fae56108decc0"
+    }
+  },
+  {
+    "issue": 7144,
+    "date": "2026-12-25",
+    "scope": "Wiki 検索のページと、図の道具（Graph 検索・Wiki の図の明暗。desktop・mobile）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "6fcaab3c799473484b8ada01cbe71679c0cb3b663336bc7849511705695a5978",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "68c444bc2bfa28365bdb05c2970db09f9955121c7f23c020f2484d4c78181b91",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "439dad521be2ed16adfe09ac47bff843d554f2b4bef8ab32f03ae4ec0efc0220",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "9e644bdc11b34188124c85990e30e9b9e9eb3666d3b07d79d8e5b959bc52564c",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "69c9cc6a9f907c97551aa1d870ab868205f8fe8408d7462592adbed6dffd4dc3",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "ad623ebcdaf501be823ef1eb3f2c2fcba4a7d67f52c97aa32d79019c6681241f",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "dded2cced04d4896395ff3701e86892907af86552e053c99374efe4564364265",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "7383480f30ee7e3918b42809e579a8587e5f135f565a6c781fee570745df8978"
     }
   }
 ]
