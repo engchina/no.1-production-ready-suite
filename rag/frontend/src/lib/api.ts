@@ -403,10 +403,6 @@ export interface DocumentReviewEditsRequest {
   table_cell_edits?: DocumentTableCellTextEdit[];
 }
 
-export interface DocumentApproveRequest extends DocumentReviewEditsRequest {
-  raw_text?: string | null;
-}
-
 /** 抽出の修訂の版 1 件（#2644）。 */
 export interface ExtractionRevisionSummary {
   revision_no: number;
@@ -3732,7 +3728,7 @@ export const api = {
   approveDocumentRecipe: (
     id: string,
     recipeId: string,
-    payload?: DocumentApproveRequest,
+    payload?: DocumentReviewEditsRequest,
   ) =>
     request<IngestionJob>(
       `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(

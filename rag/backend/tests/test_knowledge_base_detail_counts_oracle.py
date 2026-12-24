@@ -2,7 +2,7 @@
 
 検索対象の chunk 数は、所属する INDEXED の文書の配信中の chunk_set(``_SERVED_CHUNK_SET_SQL``)の
 chunk だけを数える。再取込で作っている途中の候補(#4115)・INDEXED でない文書・別の KB の文書・
-利用範囲の外の文書は数えず、レシピの無い旧データの ``is_serving = 1`` の chunk_set は数える。
+利用範囲の外の文書・レシピの無い chunk_set(#4194)は数えない。
 合成の文書だけを使い、未到達なら oracle_db fixture が skip し、作成行は後始末する(AI は使わない)。
 """
 
@@ -105,34 +105,35 @@ async def test_detail_counts_only_chunks_of_served_chunk_sets_in_scope() -> None
     )
     await _chunk_set(client, served_id, served_recipe, 2)
     await client.update_document_status(served_id, FileStatus.INDEXED)
-    # レシピの無い旧データの chunk_set は is_serving = 1 なら数える(4 件)。
+    # レシピの無い chunk_set(4 件)は、列 is_serving が既定の 1 でも数えない(#4194)。
     legacy_id, _, _ = await _document(client, kb.id)
-    legacy_set = await _chunk_set(client, legacy_id, None, 4)
-    await client.set_document_serving_chunk_set(document_id=legacy_id, chunk_set_id=legacy_set)
+    await _chunk_set(client, legacy_id, None, 4)
     await client.update_document_status(legacy_id, FileStatus.INDEXED)
+    # 利用範囲の確認に使う、配信中の別の文書(7 件)。
+    in_scope_id = await _served_document(client, kb.id, 7, status=FileStatus.INDEXED)
     # INDEXED でない文書(5 件)と、別の KB の文書(6 件)は数えない。
     await _served_document(client, kb.id, 5, status=FileStatus.ERROR)
     await _served_document(client, other_kb.id, 6, status=FileStatus.INDEXED)
 
     detail = await client.get_knowledge_base(kb.id)
     assert detail is not None
-    assert detail.searchable_chunk_count == 3 + 4
-    assert detail.document_count == 3
-    assert detail.indexed_document_count == 2
+    assert detail.searchable_chunk_count == 3 + 7
+    assert detail.document_count == 4
+    assert detail.indexed_document_count == 3
     other = await client.get_knowledge_base(other_kb.id)
     assert other is not None
     assert other.searchable_chunk_count == 6
 
     # 利用範囲の外の文書の chunk は数えない。
     token = set_audit_request_context(
-        replace(current_audit_request_context(), allowed_document_ids=frozenset({legacy_id}))
+        replace(current_audit_request_context(), allowed_document_ids=frozenset({in_scope_id}))
     )
     try:
         scoped = await client.get_knowledge_base(kb.id)
     finally:
         reset_audit_request_context(token)
     assert scoped is not None
-    assert scoped.searchable_chunk_count == 4
+    assert scoped.searchable_chunk_count == 7
 
     empty = await client.create_knowledge_base(name=f"synthetic-count-{uuid4().hex[:8]}")
     empty_detail = await client.get_knowledge_base(empty.id)

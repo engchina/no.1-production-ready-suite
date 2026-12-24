@@ -187,8 +187,6 @@ def _anchor(chunk_id: str, *, index: int, chunk_set_id: str | None) -> Retrieved
     metadata: dict[str, Any] = {"chunk_index": index, "chunk_group_id": f"grp-{chunk_id}"}
     if chunk_set_id is not None:
         metadata["chunk_set_id"] = chunk_set_id
-    else:
-        metadata["recipe_id"] = "recipe-legacy"
     return RetrievedChunk(
         document_id="doc-1", chunk_id=chunk_id, text=chunk_id, score=0.5, metadata=metadata
     )
@@ -218,10 +216,8 @@ async def test_context_group_siblings_batch_keeps_anchor_order(
     """起点をまとめて 1 回の SQL で読み、返す順は起点の順・起点ごとの順位のまま(#1490)。
 
     行は sibling の chunk ごとに 1 行で、複数の起点の sibling になる chunk も 1 行(#1498)。
-    chunk_set の無い起点(レシピ導入前)は 1 件ずつ読む。
     """
     anchors = [_anchor(f"a{index}", index=100, chunk_set_id="set-a") for index in range(160)]
-    anchors.insert(30, _anchor("legacy", index=100, chunk_set_id=None))
     client = OracleClient(settings=Settings.model_construct())
     statements: list[tuple[str, dict[str, object]]] = []
 
@@ -230,37 +226,31 @@ async def test_context_group_siblings_batch_keeps_anchor_order(
     ) -> list[dict[str, object]]:
         binds = dict(binds or {})
         statements.append((statement, binds))
-        if "anchor_positions" in statement:
-            # 起点 n の sibling は「自分の +1」と、隣の起点と共有する「shared+(n // 2)」(順位 2)。
-            positions: dict[str, list[str]] = {}
-            for ordinal in range(oracle_module._CONTEXT_ANCHOR_BATCH_SIZE):
-                anchor_id = binds[f"ca_chunk_{ordinal}"]
-                if anchor_id is None:
-                    continue
-                positions.setdefault(f"{anchor_id}+1", []).append(f"{ordinal}:1")
-                positions.setdefault(f"shared+{ordinal // 2}", []).append(f"{ordinal}:2")
-            rows = [
-                _sibling_row(sibling, anchor_positions=",".join(items))
-                for sibling, items in positions.items()
-            ]
-            # SQL の並びに頼らず、起点の位置と順位で組み立て直すこと。
-            return list(reversed(rows))
-        return [_sibling_row(f"{binds['anchor_chunk_id']}+{offset}") for offset in (1, 2)]
+        # 起点 n の sibling は「自分の +1」と、隣の起点と共有する「shared+(n // 2)」(順位 2)。
+        positions: dict[str, list[str]] = {}
+        for ordinal in range(oracle_module._CONTEXT_ANCHOR_BATCH_SIZE):
+            anchor_id = binds[f"ca_chunk_{ordinal}"]
+            if anchor_id is None:
+                continue
+            positions.setdefault(f"{anchor_id}+1", []).append(f"{ordinal}:1")
+            positions.setdefault(f"shared+{ordinal // 2}", []).append(f"{ordinal}:2")
+        rows = [
+            _sibling_row(sibling, anchor_positions=",".join(items))
+            for sibling, items in positions.items()
+        ]
+        # SQL の並びに頼らず、起点の位置と順位で組み立て直すこと。
+        return list(reversed(rows))
 
     monkeypatch.setattr(client, "_fetch_all", fake_fetch_all)
 
     siblings = await client.context_group_siblings(anchors, max_chunks_per_group=2)
 
-    # 160 件の chunk_set の起点は 150 件ずつ 2 回、レシピ導入前の起点は 1 回。
-    assert len(statements) == 3
-    assert sum("anchor_positions" in statement for statement, _ in statements) == 2
+    # 160 件の起点は 150 件ずつ 2 回。
+    assert len(statements) == 2
+    assert all("anchor_positions" in statement for statement, _ in statements)
     expected: list[str] = []
-    batched = [anchor for anchor in anchors if anchor.metadata.get("chunk_set_id")]
-    for anchor in anchors:
-        if not anchor.metadata.get("chunk_set_id"):
-            expected.extend(f"{anchor.chunk_id}+{offset}" for offset in (1, 2))
-            continue
-        ordinal = batched.index(anchor) % oracle_module._CONTEXT_ANCHOR_BATCH_SIZE
+    for position, anchor in enumerate(anchors):
+        ordinal = position % oracle_module._CONTEXT_ANCHOR_BATCH_SIZE
         expected.extend([f"{anchor.chunk_id}+1", f"shared+{ordinal // 2}"])
     assert [chunk.chunk_id for chunk in siblings] == expected
     assert [chunk.metadata["context_anchor_chunk_id"] for chunk in siblings] == [
@@ -277,6 +267,25 @@ async def test_context_group_siblings_batch_keeps_anchor_order(
     ]
     assert {chunk.text for chunk in shared} == {"shared+0 の本文"}
     assert all(chunk.score == 0.5 for chunk in siblings)
+
+
+async def test_context_group_siblings_rejects_an_anchor_without_chunk_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """chunk_set の印の無い起点は、別の版の chunk を混ぜて読まずに止める(#4194)。"""
+    client = OracleClient(settings=Settings.model_construct())
+
+    async def refuse_fetch(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
+        raise AssertionError("起点の版が決まらないまま SQL を実行した")
+
+    monkeypatch.setattr(client, "_fetch_all", refuse_fetch)
+    anchors = [
+        _anchor("a", index=1, chunk_set_id="set-a"),
+        _anchor("untagged", index=1, chunk_set_id=None),
+    ]
+
+    with pytest.raises(ValueError, match="chunk_set_id"):
+        await client.context_group_siblings(anchors, max_chunks_per_group=2)
 
 
 async def test_context_group_siblings_batches_are_read_concurrently(

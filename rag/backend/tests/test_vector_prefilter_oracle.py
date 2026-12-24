@@ -3,7 +3,7 @@
 合成の文書(架空の手順書)で、問に近い chunk を再取込の途中の chunk_set(active でない)に置き、
 vector の索引を使わせる hint を付けた近似の検索が、exact の検索と同じ行を k 件返すことを確かめる。
 条件の書き換え(``_ACTIVE_CHUNK_PREFILTER_SQL``)が、従来の EXISTS の条件と同じ行を選ぶこと
-(レシピの無い文書の未タグの chunk は使い、レシピのある文書に残った未タグの chunk は使わない)も
+(chunk_set の印の無い chunk は、文書のレシピの有無に関わらず使わない。#4194)も
 同じ DB で比べる。未到達なら oracle_db fixture が skip し、作成行は後始末する(AI は使わない)。
 """
 
@@ -140,7 +140,7 @@ async def test_vector_search_with_the_index_is_not_starved_by_inactive_chunk_set
     )
     await client.update_document_status(current_id, FileStatus.INDEXED)
 
-    # レシピの無い文書の未タグの chunk(旧 schema)は検索に使う。
+    # レシピの無い文書の、chunk_set の印の無い chunk は使わない(#4194)。
     legacy_id, _legacy_recipe = await _document(client, kb.id, "legacy")
     await client._run_transaction(_drop_recipes(legacy_id))
     await client.save_index(
@@ -148,7 +148,7 @@ async def test_vector_search_with_the_index_is_not_starved_by_inactive_chunk_set
     )
     await client.update_document_status(legacy_id, FileStatus.INDEXED)
 
-    # レシピのある文書に残った未タグの chunk は使わない(従来の条件と同じ)。
+    # レシピのある文書に残った、chunk_set の印の無い chunk も使わない。
     residue_id, residue_recipe = await _document(client, kb.id, "residue")
     await client.save_index(
         residue_id, _EXTRACTION, _chunks(3, "residue"), [_near(rng, query, 0.2) for _ in range(3)]
@@ -203,11 +203,10 @@ async def test_vector_search_with_the_index_is_not_starved_by_inactive_chunk_set
     assert set(approx) == set(reference)
     assert {str(row["chunk_id"]) for row in forced_rows} == set(reference)
     # 索引を使う計画でも、active でない chunk に k 件を取られない(従来の条件では k 件に満たない)。
-    # 従来の条件と同じく、レシピの無い文書の未タグの chunk は使う。
     rows = await client._fetch_all(
         exact_sql.replace(f"FIRST {_TOP_K} ROWS", "FIRST 50 ROWS"), binds
     )
     documents = {str(row["document_id"]) for row in rows}
-    assert legacy_id in documents
+    assert documents == {current_id, residue_id}
     chunk_sets = {row["chunk_set_id"] for row in rows if str(row["document_id"]) == residue_id}
     assert None not in chunk_sets

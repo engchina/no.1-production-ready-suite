@@ -187,10 +187,7 @@ ORACLE_TEXT_STOP_WORDS = (
 )
 SEARCHABLE_FILE_STATUSES = {FileStatus.INDEXED}
 # 検索に出している chunk_set（``cs``）。再取込で作っている途中の候補は含めない（#4115）。
-# レシピの無い旧データだけ is_serving で見る。
-_SERVED_CHUNK_SET_SQL = (
-    "((cs.is_active = 1 AND cs.status = 'INDEXED') OR (cs.recipe_id IS NULL AND cs.is_serving = 1))"
-)
+_SERVED_CHUNK_SET_SQL = "(cs.is_active = 1 AND cs.status = 'INDEXED')"
 type MetadataValue = JsonValue
 type DbCallRunner = Callable[[Callable[[], Any]], Awaitable[Any]]
 T = TypeVar("T")
@@ -3467,33 +3464,6 @@ class OracleClient:
 
         await self._run_transaction(operation)
 
-    async def set_document_serving_chunk_set(
-        self,
-        *,
-        document_id: str,
-        chunk_set_id: str,
-    ) -> None:
-        """文書の serving chunk_set を指定の 1 つに設定する(他は is_serving=0)。
-
-        3 層モデル: serving は文書単位で 1 つ。retrieval はこの chunk_set だけを検索対象にする
-        (Phase 3 の「別レシピで試す→昇格」も serving の付け替えで表現する)。
-        """
-        binds = {"document_id": document_id, "chunk_set_id": chunk_set_id}
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                """
-                UPDATE rag_chunk_sets
-                SET is_serving = CASE WHEN chunk_set_id = :chunk_set_id THEN 1 ELSE 0 END,
-                    updated_at = SYSTIMESTAMP
-                WHERE document_id = :document_id
-                """,
-                binds,
-            )
-
-        await self._run_transaction(operation)
-
     async def mark_chunk_set_chunked(
         self,
         *,
@@ -3975,8 +3945,8 @@ class OracleClient:
 
         3 層モデル: chunk_set は文書単位(KB 非依存)。所属 KB は文書の membership
         (rag_document_knowledge_bases)で全 chunk_set 共通。配信中かは検索・件数と同じ
-        ``_SERVED_CHUNK_SET_SQL`` で決める(レシピの版は active かつ索引済み、レシピの無い旧データ
-        だけ is_serving。退役した版・取込途中の版は配信中にしない。#5694)。
+        ``_SERVED_CHUNK_SET_SQL`` で決める(active かつ索引済み。退役した版・取込途中の版は
+        配信中にしない。#5694)。
         created_at 昇順で安定。
         """
         rows = await self._fetch_all(
@@ -4814,8 +4784,8 @@ class OracleClient:
         if isinstance(sections, str):
             sections = json.loads(sections)
         return {
-            # 章節の一覧(古い形)か、{sections, removed_source_ids}(#721)。
-            "sections": sections if isinstance(sections, list | dict) else [],
+            # {sections, removed_source_ids}(#721)。
+            "sections": sections,
             "revision": int(cast(int, row.get("revision") or 1)),
             "updated_at": row.get("updated_at"),
             "base_extraction_recipe_id": _optional_str(row.get("base_extraction_recipe_id")),
@@ -8888,11 +8858,9 @@ class OracleClient:
 
         親子は同じ親 group、非親子は同じ chunk_set の前後を独立した上限で読む。
 
-        chunk_set を持つ起点は ``_CONTEXT_ANCHOR_BATCH_SIZE`` 件ずつ 1 回の SQL にまとめ(#1490)、
-        sibling の本文は chunk ごとに 1 回だけ読む(#1498)。
-        起点ごとの条件・並び・件数は 1 件ずつ読むとき(``_context_group_siblings_for_anchor``)と
-        同じで、返す順も起点の順・起点ごとの並びのまま。chunk_set の無い起点(レシピ導入前の文書)
-        だけは 1 件ずつ読む。
+        起点は ``_CONTEXT_ANCHOR_BATCH_SIZE`` 件ずつ 1 回の SQL にまとめ(#1490)、sibling の本文は
+        chunk ごとに 1 回だけ読む(#1498)。返す順は起点の順・起点ごとの並びのまま。chunk_set の
+        印の無い起点は、別の版を混ぜないよう ValueError にする(#4194)。
         """
         if max_chunks_per_group <= 0:
             return []
@@ -8909,11 +8877,9 @@ class OracleClient:
                 continue
             targets.append((anchor, group_id, anchor_index))
         rows_by_target: dict[int, list[dict[str, object]]] = {}
-        batched = [
-            (position, target)
-            for position, target in enumerate(targets)
-            if _metadata_str(target[0].metadata.get("chunk_set_id")) is not None
-        ]
+        if any(_metadata_str(a.metadata.get("chunk_set_id")) is None for a, _, _ in targets):
+            raise ValueError("前後の文脈を読む起点に chunk_set_id がありません。")
+        batched = list(enumerate(targets))
         batches = [
             batched[start : start + _CONTEXT_ANCHOR_BATCH_SIZE]
             for start in range(0, len(batched), _CONTEXT_ANCHOR_BATCH_SIZE)
@@ -8950,15 +8916,6 @@ class OracleClient:
                         ),
                     )
                 ]
-        for position, (anchor, group_id, anchor_index) in enumerate(targets):
-            if _metadata_str(anchor.metadata.get("chunk_set_id")) is None:
-                rows_by_target[position] = await self._context_group_siblings_for_anchor(
-                    anchor,
-                    group_id=group_id,
-                    anchor_index=anchor_index,
-                    max_chunks_per_group=max_chunks_per_group,
-                    neighbor_child_count=neighbor_child_count,
-                )
         siblings: list[RetrievedChunk] = []
         for position, (anchor, group_id, anchor_index) in enumerate(targets):
             for row in rows_by_target.get(position, ()):
@@ -8975,71 +8932,6 @@ class OracleClient:
                     )
                 )
         return siblings
-
-    async def _context_group_siblings_for_anchor(
-        self,
-        anchor: RetrievedChunk,
-        *,
-        group_id: str,
-        anchor_index: int,
-        max_chunks_per_group: int,
-        neighbor_child_count: int | None = None,
-    ) -> list[dict[str, object]]:
-        """1 つの起点と同じ chunk group の sibling の行を、起点に近い順に読む。"""
-        where_sql, binds = _context_anchor_retrieval_where(anchor)
-        binds.update(
-            {
-                "chunk_group_id": group_id,
-                "anchor_index": anchor_index,
-                "anchor_chunk_id": anchor.chunk_id,
-                "max_chunks_per_group": max_chunks_per_group,
-                "neighbor_child_count": (
-                    (max_chunks_per_group + 1) // 2
-                    if neighbor_child_count is None
-                    else max(0, neighbor_child_count)
-                ),
-            }
-        )
-        return await self._fetch_all(
-            _render_sql(
-                """
-            SELECT *
-            FROM (
-                SELECT
-                    c.document_id,
-                    c.chunk_id,
-                    c.chunk_text,
-                    c.metadata_json,
-                    c.chunk_index,
-                    c.chunk_set_id,
-                    d.file_name,
-                    d.category_name,
-                    d.superseded_by_document_id,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY CASE WHEN :chunk_group_id IS NOT NULL
-                                     OR c.chunk_index < :anchor_index THEN 0 ELSE 1 END
-                        ORDER BY ABS(c.chunk_index - :anchor_index), c.chunk_index, c.chunk_id
-                    ) AS context_rank,
-                    0 AS score
-                FROM rag_chunks c
-                JOIN rag_documents d ON d.document_id = c.document_id
-                WHERE {where_sql}
-                  AND (:chunk_group_id IS NULL
-                       OR JSON_VALUE(c.metadata_json, '$.chunk_group_id') = :chunk_group_id)
-                  AND c.chunk_id <> :anchor_chunk_id
-                ORDER BY
-                    ABS(c.chunk_index - :anchor_index) ASC,
-                    c.chunk_index ASC,
-                    c.chunk_id ASC
-            )
-            WHERE context_rank <= CASE WHEN :chunk_group_id IS NULL
-                                      THEN :neighbor_child_count
-                                      ELSE :max_chunks_per_group END
-            """,
-                where_sql=where_sql,
-            ),
-            binds,
-        )
 
     async def _create_document_with_oracle(
         self,
@@ -15342,35 +15234,22 @@ def _oracle_retrieval_where_split(
     return " AND ".join(document) or "1 = 1", " AND ".join(chunk) or "1 = 1", binds
 
 
-# 検索する chunk(各レシピの active な chunk_set と、レシピの無い文書の未タグの chunk)を、
-# vector の索引の前で絞れる形にした条件(vector の検索だけが使う。#2592)。下の EXISTS ... OR ... と
-# 同じ行を選ぶ。相関の副問い合わせを OR で結ぶと、Oracle は条件を vector の索引の前の絞り込み
-# (PRE-FILTER)に入れられず、索引が近い順に k 件を返した後で捨てる。再取込の途中の chunk_set
-# (active でない)が問に近いと k 件のうち数件しか残らない(合成の 5 千 chunk で、索引を使った
-# 計画の再現率は文書 1 件の範囲で 0.72、絞り込みなしで最小 0.7)。
-# OR を使わず、1 つの列だけの式の IN / NOT IN にする(2 つの列を使う式・OR は PRE-FILTER に
-# 入らない。Oracle Database 23.9 で確かめた):
-# - active な chunk_set か、未タグ(印の値 ``_UNTAGGED_CHUNK_SET``。生成される chunk_set の ID は
-#   ``#`` を含まない)。
-# - レシピのある文書に残った未タグの chunk(旧 schema の残り)ではない。
-_UNTAGGED_CHUNK_SET = "#untagged"
-_ACTIVE_CHUNK_PREFILTER_SQL = f"""
-            NVL(c.chunk_set_id, '{_UNTAGGED_CHUNK_SET}') IN (
+# 検索する chunk(各レシピの active な chunk_set)を、vector の索引の前で絞れる形にした条件
+# (vector の検索だけが使う。#2592)。下の EXISTS と同じ行を選ぶ。相関の副問い合わせを OR で結ぶ
+# 以前の条件では、Oracle は条件を vector の索引の前の絞り込み(PRE-FILTER)に入れられず、索引が
+# 近い順に k 件を返した後で捨てる。再取込の途中の chunk_set(active でない)が問に近いと k 件の
+# うち数件しか残らない(合成の 5 千 chunk で、索引を使った計画の再現率は文書 1 件の範囲で 0.72、
+# 絞り込みなしで最小 0.7)。
+# OR を使わず、1 つの列だけの IN にする(2 つの列を使う式・OR は PRE-FILTER に入らない。
+# Oracle Database 23.9 で確かめた)。
+_ACTIVE_CHUNK_PREFILTER_SQL = """
+            c.chunk_set_id IN (
                 SELECT active_cs.chunk_set_id
                 FROM rag_chunk_sets active_cs
                 JOIN rag_document_recipes active_r
                   ON active_r.recipe_id = active_cs.recipe_id
                 WHERE active_cs.is_active = 1
                   AND active_cs.status = 'INDEXED'
-                UNION ALL
-                SELECT '{_UNTAGGED_CHUNK_SET}' FROM dual
-            )
-            AND c.chunk_id NOT IN (
-                SELECT residue_c.chunk_id
-                FROM rag_chunks residue_c
-                JOIN rag_document_recipes residue_r
-                  ON residue_r.document_id = residue_c.document_id
-                WHERE residue_c.chunk_set_id IS NULL
             )
             """
 
@@ -15384,13 +15263,12 @@ def _oracle_retrieval_clauses(
 ) -> tuple[list[str], dict[str, object]]:
     clauses = ["d.status = 'INDEXED'", *_oracle_access_predicates(alias="d")]
     binds = _with_tenant_bind({}, alias="d")
-    # 実験: chunk_set_id を明示すると is_serving に関係なくその chunk_set だけを検索する。
+    # 実験: chunk_set_id を明示すると、検索に出しているかに関係なくその chunk_set だけを検索する。
     explicit_chunk_set_id = (filters.get("chunk_set_id") or "").strip()
     if not explicit_chunk_set_id and vector_prefilter:
         clauses.append(_ACTIVE_CHUNK_PREFILTER_SQL)
     elif not explicit_chunk_set_id:
         # 1 文書 1〜3 レシピ: 各レシピの直近成功出力だけを常に融合検索する。
-        # 旧 schema の未タグ chunk はレシピ行がまだ無い文書に限り後方互換で採用する。
         # include_retired は ID で根拠を読む経路だけ。退役した版は検索・回答・件数に出さない
         # (#4168)。
         served_sql = (
@@ -15399,23 +15277,14 @@ def _oracle_retrieval_clauses(
             else "active_cs.is_active = 1"
         )
         clauses.append(f"""
-            (
-                EXISTS (
-                    SELECT 1
-                    FROM rag_chunk_sets active_cs
-                    JOIN rag_document_recipes active_r
-                      ON active_r.recipe_id = active_cs.recipe_id
-                    WHERE active_cs.chunk_set_id = c.chunk_set_id
-                      AND {served_sql}
-                      AND active_cs.status = 'INDEXED'
-                )
-                OR (
-                    c.chunk_set_id IS NULL
-                    AND NOT EXISTS (
-                        SELECT 1 FROM rag_document_recipes legacy_r
-                        WHERE legacy_r.document_id = c.document_id
-                    )
-                )
+            EXISTS (
+                SELECT 1
+                FROM rag_chunk_sets active_cs
+                JOIN rag_document_recipes active_r
+                  ON active_r.recipe_id = active_cs.recipe_id
+                WHERE active_cs.chunk_set_id = c.chunk_set_id
+                  AND {served_sql}
+                  AND active_cs.status = 'INDEXED'
             )
             """)
     knowledge_base_ids = _filter_id_values(filters.get("knowledge_base_id"))
@@ -15802,11 +15671,10 @@ def _context_group_siblings_batch_sql(
     max_chunks_per_group: int,
     neighbor_child_count: int | None = None,
 ) -> tuple[str, dict[str, object]]:
-    """chunk_set を持つ起点の sibling を 1 回で読む SQL と bind(#1490)。
+    """起点の sibling を 1 回で読む SQL と bind(#1490)。
 
-    起点ごとの条件は ``_context_anchor_retrieval_where``(文書と chunk_set で絞る)と同じで、
-    文書と chunk_set の値だけを起点の表(``a``)から読む。起点ごとの並び
-    (起点からの距離 → chunk_index → chunk_id)と件数の上限も同じ。
+    起点ごとに文書と chunk_set で絞り、その値を起点の表(``a``)から読む。起点ごとの並びは
+    起点からの距離 → chunk_index → chunk_id で、件数の上限も起点ごとに当てる。
 
     行は sibling の chunk ごとに 1 行(本文と metadata は 1 回だけ読む。#1498)。
     ``anchor_positions`` は、その chunk を sibling に持つ起点の ``起点の位置:起点の中の順位`` を
@@ -15949,43 +15817,6 @@ def _anchor_positions(value: object) -> list[tuple[int, int]]:
         anchor_ord, _, context_rank = item.partition(":")
         positions.append((int(anchor_ord), int(context_rank)))
     return positions
-
-
-def _context_anchor_retrieval_where(
-    anchor: RetrievedChunk,
-) -> tuple[str, dict[str, object]]:
-    """context 補完を anchor と同じ recipe lineage に限定する。
-
-    有効期間は起点を選んだ検索で当て済み(同じ文書)なので絞り直さない(#3268)。
-    """
-    chunk_set_id = _metadata_str(anchor.metadata.get("chunk_set_id"))
-    filters = {"document_id": anchor.document_id}
-    if chunk_set_id is not None:
-        filters["chunk_set_id"] = chunk_set_id
-        return _oracle_retrieval_where(filters, effective_period=False)
-
-    where_sql, binds = _oracle_retrieval_where(filters, effective_period=False)
-    recipe_id = _metadata_str(anchor.metadata.get("recipe_id"))
-    if recipe_id is not None:
-        binds["anchor_recipe_id"] = recipe_id
-        return (
-            f"{where_sql} AND EXISTS ("
-            "SELECT 1 FROM rag_chunk_sets anchor_cs "
-            "WHERE anchor_cs.chunk_set_id = c.chunk_set_id "
-            "AND anchor_cs.recipe_id = :anchor_recipe_id "
-            "AND anchor_cs.is_active = 1 AND anchor_cs.status = 'INDEXED'"
-            ")",
-            binds,
-        )
-
-    # recipe 導入前の未タグ文書だけを許可し、複数 active recipe の横断混入を防ぐ。
-    return (
-        f"{where_sql} AND c.chunk_set_id IS NULL AND NOT EXISTS ("
-        "SELECT 1 FROM rag_document_recipes anchor_legacy_r "
-        "WHERE anchor_legacy_r.document_id = c.document_id"
-        ")",
-        binds,
-    )
 
 
 def _parse_filter_datetime(value: str, *, end_of_day: bool) -> datetime:

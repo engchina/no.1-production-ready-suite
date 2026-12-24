@@ -17,12 +17,12 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.api.routes import documents as documents_route
 from app.api.routes.documents import _apply_recipe_review_text_edits
 from app.clients.oracle import DocumentReviewEditConflictError, ReviewedExtractionWrite
 from app.schemas.document import (
-    DocumentApproveRequest,
     DocumentDetail,
     DocumentElementTextEdit,
     DocumentReviewEditsRequest,
@@ -313,7 +313,7 @@ async def test_save_after_approval_is_rejected(store: _ReviewStore) -> None:
 
 async def test_concurrent_save_and_approval_edits_keep_both(store: _ReviewStore) -> None:
     """下書きの保存と、修正を伴う承認の保存は同じ直列化で、別要素の修正を両方残す。"""
-    approve = DocumentApproveRequest(
+    approve = DocumentReviewEditsRequest(
         element_edits=[DocumentElementTextEdit(element_id="el-b", text="B1", base_text="B0")]
     )
 
@@ -322,3 +322,9 @@ async def test_concurrent_save_and_approval_edits_keep_both(store: _ReviewStore)
     assert errors == [None, None]
     texts = store.texts()
     assert (texts["el-a"], texts["el-b"]) == ("A1", "B1")
+
+
+def test_review_edits_reject_an_unknown_field() -> None:
+    """本文全体の差し替え(raw_text)などの項目は、修正を黙って捨てず検証エラーにする(#4194)。"""
+    with pytest.raises(ValidationError, match="raw_text"):
+        DocumentReviewEditsRequest.model_validate({"raw_text": "本文"})

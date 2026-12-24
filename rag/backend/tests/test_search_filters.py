@@ -116,6 +116,8 @@ def test_retrieval_where_adds_active_recipe_filter_for_kb_scope() -> None:
     assert "active_cs.status = 'INDEXED'" in sql
     assert "active_cs.chunk_set_id = c.chunk_set_id" in sql
     assert "JOIN rag_document_recipes active_r" in sql
+    # chunk_set の印の無い chunk は、文書のレシピの有無に関わらず検索に出さない(#4194)。
+    assert "chunk_set_id IS NULL" not in sql
     assert any(name.startswith("filter_knowledge_base_id") for name in binds)
 
 

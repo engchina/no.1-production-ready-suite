@@ -195,34 +195,23 @@ def test_section_chunks_of_answer_search_keep_its_as_of() -> None:
     assert binds["filter_as_of"] == "2025-04-01"
 
 
-@pytest.mark.parametrize("chunk_set_id", ["set-a", None], ids=["chunk-set", "legacy-recipe"])
-def test_context_siblings_do_not_filter_by_effective_period(chunk_set_id: str | None) -> None:
+def test_context_siblings_do_not_filter_by_effective_period() -> None:
     """前後の文脈は起点と同じ文書で、有効期間は起点を選んだ検索で当て済み(#3268)。
 
     過去の基準日の検索で、起点の前後が今日の日付で落ちないこと。
     """
-    from app.clients.oracle import (
-        _context_anchor_retrieval_where,
-        _context_group_siblings_batch_sql,
-    )
+    from app.clients.oracle import _context_group_siblings_batch_sql
     from app.schemas.search import RetrievedChunk
 
-    metadata: dict[str, Any] = {"chunk_index": 1, "chunk_group_id": "grp-a"}
-    if chunk_set_id is not None:
-        metadata["chunk_set_id"] = chunk_set_id
-    else:
-        metadata["recipe_id"] = "recipe-legacy"
+    metadata = {"chunk_index": 1, "chunk_group_id": "grp-a", "chunk_set_id": "set-a"}
     anchor = RetrievedChunk(
         document_id="doc-1", chunk_id="a", text="a", score=0.5, metadata=metadata
     )
 
-    for sql, binds in (
-        _context_anchor_retrieval_where(anchor),
-        _context_group_siblings_batch_sql([(anchor, "grp-a", 1)], max_chunks_per_group=4),
-    ):
-        assert "effective_to" not in sql
-        assert "filter_as_of" not in binds
-        assert "d.status = 'INDEXED'" in sql
+    sql, binds = _context_group_siblings_batch_sql([(anchor, "grp-a", 1)], max_chunks_per_group=4)
+    assert "effective_to" not in sql
+    assert "filter_as_of" not in binds
+    assert "d.status = 'INDEXED'" in sql
 
 
 @pytest.mark.parametrize(

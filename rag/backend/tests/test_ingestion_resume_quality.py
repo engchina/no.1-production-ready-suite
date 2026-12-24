@@ -72,7 +72,7 @@ def saved_payload(state: str) -> dict[str, Any]:
     return payload
 
 
-@pytest.mark.parametrize("method", ["index_reviewed", "chunk_reviewed", "index_chunked"])
+@pytest.mark.parametrize("method", ["chunk_reviewed", "index_chunked"])
 @pytest.mark.parametrize("recipe", [False, True], ids=["legacy-document", "recipe"])
 @pytest.mark.parametrize("state", ["absent", "null", "normal", "low-confidence", "review-warning"])
 async def test_saved_resume_never_reconstructs_a_missing_quality_report(

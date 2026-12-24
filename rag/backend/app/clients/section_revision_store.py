@@ -16,8 +16,8 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
+from typing import cast
 
 from pr_backend_core.version_retention import versions_to_prune
 
@@ -103,10 +103,9 @@ def section_revision_row(row: Mapping[str, object]) -> dict[str, object]:
 
 
 def stored_payload(raw: object) -> dict[str, object]:
-    """保存値を版の内容の形にする（古い形の一覧も ``{sections, removed_source_ids}`` にする）。"""
-    if isinstance(raw, Mapping):
-        return {str(key): value for key, value in raw.items()}
-    return {"sections": raw if isinstance(raw, list) else [], "removed_source_ids": []}
+    """保存値を版の内容（``{sections, removed_source_ids}``）として返す。形が違えば ValueError。"""
+    stored_sections_payload(raw)
+    return dict(cast(Mapping[str, object], raw))
 
 
 def _lock_document(connection: OracleConnectionProtocol, document_id: str) -> None:
@@ -132,11 +131,8 @@ def _current_row(
     )
     if row is None:
         return None
-    raw = row["sections_json"]
-    # 古い形（章節の一覧）も読む（#721）。
-    decoded = json.loads(raw) if isinstance(raw, str) else raw
     return {
-        "sections_json": decoded if isinstance(decoded, list) else _json_loads(decoded),
+        "sections_json": _json_loads(row["sections_json"]),
         "revision": _int_value(row["revision"]),
     }
 

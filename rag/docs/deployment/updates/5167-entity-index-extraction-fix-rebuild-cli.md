@@ -14,7 +14,7 @@
 **保存済みの実体の行は、更新しただけでは変わらない**（取込の索引の工程でだけ作る）。取込済みの文書は、実体・別名索引だけを
 作り直す CLI（#5178。`app/rag/entity_index_cli.py`）で直す。分割・embedding・全文検索の索引は変えず、LLM も使わない。
 
-- 対象は検索に出している chunk_set（有効な `INDEXED` の版と、レシピの無い旧データの配信中の版）。作っている途中の候補は
+- 対象は検索に出している chunk_set（有効な `INDEXED` の版）。作っている途中の候補は
   対象にしない（索引の工程で新しい規則で作られる）。
 - chunk_set ごとに、文書レシピの有効な設定（全体の既定 `RAG_ENTITY_INDEX_ENABLED` → 形式別の既定 → レシピの
   `entity_index_enabled`・`entity_name_columns`・`entity_attribute_columns`）に従う。実体・別名索引を使う chunk_set は保存済みの

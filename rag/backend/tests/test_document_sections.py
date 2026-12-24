@@ -12,7 +12,11 @@ from rag_parser_core.extraction import (
 from app.api.routes import documents as documents_route
 from app.clients.oracle import DocumentSectionsConflictError
 from app.main import app
-from app.rag.document_sections import section_errors, sections_from_navigation
+from app.rag.document_sections import (
+    section_errors,
+    sections_from_navigation,
+    stored_sections_payload,
+)
 from app.schemas.document import DocumentSection
 from tests.support import AsgiTestClient
 
@@ -318,3 +322,10 @@ def test_sections_api_strips_formatting_lines_from_stored_navigation(
         ("nav-1", "Chapter 1"),
         ("nav-2", "Section が"),
     ]
+
+
+@pytest.mark.parametrize("raw", [None, [], [{"title": "章"}], {}, {"sections": None}])
+def test_stored_sections_of_another_shape_are_not_read_as_empty(raw: object) -> None:
+    """形の違う保存値を空の一覧と読むと、次の保存で人の修正を失うので止める(#4194)。"""
+    with pytest.raises(ValueError, match="保存済みの章節の形式"):
+        stored_sections_payload(raw)

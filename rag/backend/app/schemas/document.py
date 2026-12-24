@@ -838,18 +838,17 @@ class DocumentTableCellTextEdit(BaseModel):
 
 
 class DocumentReviewEditsRequest(BaseModel):
-    """REVIEW 中に保存する構造化要素・表セルのテキスト修正。"""
+    """REVIEW 中に保存・承認する構造化要素・表セルのテキスト修正。
+
+    定義に無い項目は、修正を黙って捨てないよう 422 にする(#4194)。
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     element_edits: list[DocumentElementTextEdit] = Field(default_factory=list, max_length=5000)
     table_cell_edits: list[DocumentTableCellTextEdit] = Field(
         default_factory=list, max_length=20000
     )
-
-
-class DocumentApproveRequest(DocumentReviewEditsRequest):
-    """承認リクエスト。raw_text は旧クライアントとの後方互換用。"""
-
-    raw_text: str | None = Field(default=None, max_length=2000000)
 
 
 class ExtractionRevisionSummary(BaseModel):
