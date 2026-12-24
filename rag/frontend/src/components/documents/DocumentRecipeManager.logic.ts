@@ -8,7 +8,9 @@ import type {
 
 import { SMALL_TO_BIG_PARAMS } from "@/lib/chunking";
 import { t, type I18nKey } from "@/lib/i18n";
+import { queueWaitLabel } from "@/lib/ingestion-queue";
 import { parserBackendLabel } from "@/lib/source-profile-labels";
+import { phaseLabelKey } from "./DocumentWorkspace.logic";
 import { RECIPE_CONFIG_ITEMS } from "./DocumentProcessingConfigPanel.logic";
 
 const recipeFieldLabels = new Map<string, I18nKey>([
@@ -74,6 +76,32 @@ export function resolveSelectedRecipe(
 
 export function recipeIsActive(recipe: DocumentRecipeView) {
   return recipe.steps.some((step) => step.status === "QUEUED" || step.status === "RUNNING");
+}
+
+/** 検索に使う版を残したまま、次の版を作っている（処理中・順番待ち・確認待ち。#4170）。 */
+export function recipeHasVersionInProgress(recipe: DocumentRecipeView) {
+  return recipe.searchable && buildingStep(recipe) !== undefined;
+}
+
+function buildingStep(recipe: DocumentRecipeView) {
+  return (
+    recipe.steps.find((step) => step.status === "QUEUED" || step.status === "RUNNING") ??
+    recipe.steps.find((step) => step.status === "NEEDS_REVIEW")
+  );
+}
+
+/** 作成中の版の説明。どの工程にいるかと、検索に使う版がいつ切り替わるかを示す。 */
+export function buildingVersionText(recipe: DocumentRecipeView) {
+  const step = buildingStep(recipe);
+  if (!step) return "";
+  const phase = t(phaseLabelKey(step.phase));
+  if (step.status === "NEEDS_REVIEW") return t("documents.versions.buildingReview", { phase });
+  return t("documents.versions.building", {
+    progress:
+      step.status === "QUEUED"
+        ? queueWaitLabel(step.phase)
+        : t("documents.versions.buildingRunning", { phase }),
+  });
 }
 
 const EDITABLE_STATUSES: DocumentRecipeView["status"][] = ["UPLOADED", "INDEXED", "ERROR"];

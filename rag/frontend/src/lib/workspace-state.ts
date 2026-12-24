@@ -70,6 +70,7 @@ export type WorkspaceField =
   | "supportGuides.listPaging"
   | "supportGuides.revisionsPaging"
   | "documents.extractionRevisionsPaging"
+  | "documents.recipeVersionsPaging"
   | "documents.sectionRevisionsPaging"
   | "runtimeKnowledge.listPaging"
   | "approvedFaqs.listPaging"

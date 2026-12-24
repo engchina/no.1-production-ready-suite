@@ -448,6 +448,38 @@ export interface ExtractionRevisionDiff {
   changes: ExtractionRevisionElementChange[];
 }
 
+/** レシピの索引の版 1 件（#4170）。 */
+export interface RecipeVersionSummary {
+  version_no: number;
+  chunk_set_id: string;
+  /** serving: 検索に使っている。retained: 戻せる。expired: 保持期間を過ぎた。 */
+  state: "serving" | "retained" | "expired";
+  /** この版への最後の切り替え。履歴を取り始める前の版は null。 */
+  operation: "INITIAL" | "REPROCESS" | "ROLLBACK" | null;
+  activated_at: string | null;
+  restorable_until: string | null;
+  chunk_count: number | null;
+  /** 本文の文字数。版の中身を消した後は null。 */
+  text_chars: number | null;
+  quality: {
+    risk_level: string;
+    page_count: number;
+    failed_segment_count: number;
+    low_confidence_count: number;
+  } | null;
+}
+
+export interface RecipeVersionHistory {
+  versions: RecipeVersionSummary[];
+  active_chunk_set_id: string | null;
+  /** 今は版を切り替えられない理由。 */
+  switch_blocked_reason: "processing" | "awaiting_review" | null;
+  retention_days: number;
+  retained_versions: number;
+  /** 今戻すと、検索に出していない結果か抽出の修正を使わなくなる。 */
+  discards_unpublished_result: boolean;
+}
+
 export interface IngestionJob {
   id: string;
   document_id: string;
@@ -3787,6 +3819,22 @@ export const api = {
         recipeId,
       )}/extraction-revisions/${revisionNo}/restore`,
       jsonBody({ expected_extraction_recipe_id: expectedExtractionRecipeId }),
+    ),
+  listDocumentRecipeVersions: (id: string, recipeId: string) =>
+    request<RecipeVersionHistory>(
+      `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}/versions`,
+    ),
+  activateDocumentRecipeVersion: (
+    id: string,
+    recipeId: string,
+    chunkSetId: string,
+    expectedActiveChunkSetId: string,
+  ) =>
+    request<DocumentRecipeView>(
+      `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(
+        recipeId,
+      )}/versions/${encodeURIComponent(chunkSetId)}/activate`,
+      jsonBody({ expected_active_chunk_set_id: expectedActiveChunkSetId }),
     ),
   getIngestionJob: (id: string) =>
     request<IngestionJob>(

@@ -7,6 +7,7 @@ import {
   Clock3,
   Copy,
   Eye,
+  History,
   Play,
   Plus,
   RefreshCw,
@@ -19,11 +20,11 @@ import {
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DocumentProcessingConfigPanel } from "./DocumentProcessingConfigPanel";
-import { EmptyState } from "@/components/StateViews";
 import {
   canAddRecipe,
   canDeleteRecipe,
   recipeConfigLocked,
+  recipeHasVersionInProgress,
   recipeIsActive,
   recipeReprocessingReason,
   recipeLayerRebuildSummary,
@@ -33,8 +34,9 @@ import {
 } from "./DocumentRecipeManager.logic";
 import { phaseLabelKey } from "./DocumentWorkspace.logic";
 import { useRecipeOperationError } from "./recipe-operation-error";
+import { RecipeVersionHistory, ServingVersionNotice } from "./RecipeVersionHistory";
+import { RetrievalComparison } from "./RetrievalComparison";
 import { operationErrorMessage } from "@/lib/operation-error";
-import { CitationCard } from "@/components/search/CitationCard";
 import {
   queueAheadText,
   queueElapsedText,
@@ -49,11 +51,7 @@ import {
   CombinedBanner,
   Button,
   type EntityAction,
-  FieldActionRow,
-  FormGrid,
   FormStatus,
-  INFORMATION_CARD_LIST_SCROLL_CLASS,
-  INFORMATION_TABLE_FOCUS_CLASS,
   InfoTip,
   ObjectActionBar,
   RadioOptionGroup,
@@ -61,13 +59,12 @@ import {
   Skeleton,
   Spinner,
   TimedLoadingState,
-  TextareaField,
   surfaceTintFor,
+  useMediaQuery,
 } from "@production-ready/ui";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   ApiError,
-  api,
   type DocumentChunkSet,
   type DocumentProcessingConfigData,
   type DocumentLayerRebuildInput,
@@ -75,7 +72,6 @@ import {
   type DocumentRecipeStep,
   type DocumentRecipeView,
   type IngestionJobPhase,
-  type SearchResponse,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
@@ -167,6 +163,12 @@ export function DocumentRecipeManager({
   const confirm = useConfirm();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [addMode, setAddMode] = useState<AddMode>("clone");
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  // 操作のボタンが縦に積まれる幅（sm 未満）では、段を増やさないように履歴をメニューに入れる。
+  const narrow = useMediaQuery("(max-width: 639px)", false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  // メニューの項目は閉じると消えるので、履歴を閉じたときはメニューのボタンへ戻す（ボタンで開いたときは null）。
+  const versionsReturnFocusRef = useRef<HTMLElement | null>(null);
   const configData = useMemo(
     () => (selected ? recipeConfigData(selected) : null),
     [selected]
@@ -346,6 +348,19 @@ export function DocumentRecipeManager({
         (approveBlocked && ["PREPROCESSED", "REVIEW", "CHUNKED"].includes(selected.status)),
       onSelect: handleProcess,
     },
+    {
+      id: "versions",
+      label: t("documents.versions.open"),
+      visible: selected.active_chunk_set_id != null,
+      menuOnly: narrow,
+      icon: History,
+      onSelect: () => {
+        versionsReturnFocusRef.current = narrow
+          ? (actionsRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null)
+          : null;
+        setVersionsOpen(true);
+      },
+    },
     ...reprocessActions,
     {
       id: "delete",
@@ -433,12 +448,14 @@ export function DocumentRecipeManager({
               {t("documents.recipes.updated", { time: formatDateTime(selected.updated_at) })}
             </p>
           </div>
-          <ObjectActionBar
-            actions={recipeActions}
-            ariaLabel={t("common.objectActions.aria", { name: recipeName(selected) })}
-            moreLabel={t("common.objectActions.more")}
-            testId="document-recipe-actions"
-          />
+          <div ref={actionsRef}>
+            <ObjectActionBar
+              actions={recipeActions}
+              ariaLabel={t("common.objectActions.aria", { name: recipeName(selected) })}
+              moreLabel={t("common.objectActions.more")}
+              testId="document-recipe-actions"
+            />
+          </div>
         </div>
 
         <RecipeSteps recipe={selected} />
@@ -452,6 +469,14 @@ export function DocumentRecipeManager({
         <CombinedBanner
           className="mt-3"
           items={[
+            recipeHasVersionInProgress(selected)
+              ? {
+                  id: "version-in-progress",
+                  severity: "info",
+                  testId: "recipe-version-in-progress",
+                  children: <ServingVersionNotice documentId={documentId} recipe={selected} />,
+                }
+              : null,
             layerRebuild.layers.length
               ? {
                   id: "layer-rebuild",
@@ -501,6 +526,14 @@ export function DocumentRecipeManager({
       </div>
 
       {createDialog}
+      <RecipeVersionHistory
+        key={selected.recipe_id}
+        documentId={documentId}
+        recipe={selected}
+        open={versionsOpen}
+        onClose={() => setVersionsOpen(false)}
+        returnFocusRef={versionsReturnFocusRef}
+      />
     </section>
   );
 }
@@ -847,59 +880,12 @@ function RecipeComparison({
   documentId: string;
   recipes: DocumentRecipeView[];
 }) {
-  const searchable = recipes.filter((recipe) => recipe.searchable && recipe.active_chunk_set_id);
   const [open, setOpen] = useState(false);
-  const [leftId, setLeftId] = useState(searchable[0]?.recipe_id ?? "");
-  const [rightId, setRightId] = useState(searchable[1]?.recipe_id ?? "");
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<{
-    left: SearchResponse;
-    right: SearchResponse;
-  } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-
-  const options = searchable.map((recipe) => ({
-    value: recipe.recipe_id,
-    label: recipeName(recipe),
-  }));
-  const left = searchable.find((recipe) => recipe.recipe_id === leftId) ?? searchable[0];
-  const right =
-    searchable.find((recipe) => recipe.recipe_id === rightId) ?? searchable[1] ?? searchable[0];
-
-  const run = async () => {
-    if (pending || !left?.active_chunk_set_id || !right?.active_chunk_set_id || !query.trim()) {
-      return;
-    }
-    setPending(true);
-    setError("");
-    setResults(null);
-    try {
-      // 引用の候補を比べるので、回答は作らずに検索だけを行う（LLM を呼ばない。#593）。
-      const [leftResult, rightResult] = await Promise.all([
-        api.search({
-          query: query.trim(),
-          top_k: 5,
-          retrieval_only: true,
-          filters: { document_id: documentId, chunk_set_id: left.active_chunk_set_id },
-        }),
-        api.search({
-          query: query.trim(),
-          top_k: 5,
-          retrieval_only: true,
-          filters: { document_id: documentId, chunk_set_id: right.active_chunk_set_id },
-        }),
-      ]);
-      setResults({ left: leftResult, right: rightResult });
-    } catch (reason) {
-      setError(
-        reason instanceof ApiError ? reason.message : t("documents.experiment.compare.error")
-      );
-    } finally {
-      setPending(false);
-    }
-  };
-
+  const targets = recipes.flatMap((recipe) =>
+    recipe.searchable && recipe.active_chunk_set_id
+      ? [{ id: recipe.recipe_id, label: recipeName(recipe), chunkSetId: recipe.active_chunk_set_id }]
+      : []
+  );
   return (
     <div className="mt-4 border-t border-border pt-4">
       <Button
@@ -907,105 +893,23 @@ function RecipeComparison({
         variant="ghost"
         size="sm"
         onClick={() => setOpen((value) => !value)}
-        disabled={searchable.length < 2} icon={Search}>
+        disabled={targets.length < 2} icon={Search}>
         {t("documents.experiment.compare.title")}
       </Button>
-      {searchable.length < 2 ? (
+      {targets.length < 2 ? (
         <p className="mt-1 text-xs text-fg-muted">{t("documents.recipes.compareNeedsTwo")}</p>
       ) : null}
       {open ? (
-        <div className="mt-3 space-y-3">
-          {/* 比べる 2 つの処理レシピは対象の選択のペア（lg。#1891）。 */}
-          <FormGrid>
-            <SelectField
-              id={`recipe-compare-left-${documentId}`}
-              width="lg"
-              label={t("documents.recipes.compareLeft")}
-              value={left?.recipe_id ?? ""}
-              options={options}
-              onValueChange={setLeftId}
-            />
-            <SelectField
-              id={`recipe-compare-right-${documentId}`}
-              width="lg"
-              label={t("documents.recipes.compareRight")}
-              value={right?.recipe_id ?? ""}
-              options={options}
-              onValueChange={setRightId}
-            />
-          </FormGrid>
-          {/* 質問の欄とその実行は FieldActionRow（操作は欄の下端にそろえ、375px では欄の下に全幅。#1891）。 */}
-          <FieldActionRow
-            actions={
-              <Button
-                type="button"
-                icon={Play}
-                onClick={() => void run()}
-                loading={pending}
-                disabled={!query.trim() || left?.recipe_id === right?.recipe_id}
-              >
-                {t("documents.experiment.compare.run")}
-              </Button>
-            }
-          >
-            <TextareaField
-              id="recipe-compare-query"
-              rows={3}
-              width="full"
-              label={t("documents.experiment.compare.queryLabel")}
-              required
-              value={query}
-              onValueChange={setQuery}
-              placeholder={t("documents.experiment.compare.placeholder")}
-            />
-          </FieldActionRow>
-          {error ? <FormStatus tone="danger" message={error} /> : null}
-          {results ? (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <ComparisonColumn
-                title={left ? recipeName(left) : ""}
-                result={results.left}
-              />
-              <ComparisonColumn
-                title={right ? recipeName(right) : ""}
-                result={results.right}
-              />
-            </div>
-          ) : null}
+        <div className="mt-3">
+          <RetrievalComparison
+            idPrefix="recipe-compare"
+            documentId={documentId}
+            targets={targets}
+            leftLabel={t("documents.recipes.compareLeft")}
+            rightLabel={t("documents.recipes.compareRight")}
+          />
         </div>
       ) : null}
     </div>
   );
 }
-
-function ComparisonColumn({ title, result }: { title: string; result: SearchResponse }) {
-  const chunks = result.citations;
-  return (
-    <section className="min-w-0">
-      <h4 className="mb-2 text-sm font-semibold text-fg">{title}</h4>
-      {chunks.length ? (
-        <ol
-          aria-label={title}
-          tabIndex={0}
-          className={`space-y-2 ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
-        >
-          {chunks.map((chunk, index) => (
-            <CitationCard
-              key={`${chunk.chunk_id}-${index}`}
-              chunk={chunk}
-              index={index}
-            />
-          ))}
-        </ol>
-      ) : (
-        <div aria-live="polite">
-          <EmptyState
-            title={t("search.noResults")}
-            hint={result.answer || t("search.noResultsHint")}
-          />
-        </div>
-      )}
-    </section>
-  );
-}
-

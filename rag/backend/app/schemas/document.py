@@ -923,6 +923,54 @@ class ExtractionRevisionRestoreRequest(BaseModel):
     expected_extraction_recipe_id: str = Field(min_length=1, max_length=64)
 
 
+class RecipeVersionQuality(BaseModel):
+    """版を作った抽出の品質の要約(#4170)。"""
+
+    risk_level: str
+    page_count: int = Field(default=0, ge=0)
+    failed_segment_count: int = Field(default=0, ge=0)
+    low_confidence_count: int = Field(default=0, ge=0)
+
+
+class RecipeVersionSummary(BaseModel):
+    """レシピの索引の版(chunk_set)1 件(#4170)。"""
+
+    version_no: int = Field(ge=1)
+    chunk_set_id: str
+    # serving: 検索に出している。retained: 戻せる。expired: 保持を過ぎた(履歴だけの版を含む)。
+    state: Literal["serving", "retained", "expired"]
+    # この版への最後の切替。履歴を取り始める前に作った版は null。
+    operation: Literal["INITIAL", "REPROCESS", "ROLLBACK"] | None = None
+    activated_at: UtcDatetime | None = None
+    # 戻せる期限。retained の版だけ。
+    restorable_until: UtcDatetime | None = None
+    # 文書全体の要約を除いた chunk の数。記録の無い版は null。
+    chunk_count: int | None = Field(default=None, ge=0)
+    # chunk の本文の文字数の合計。版の中身を消した後は null。
+    text_chars: int | None = Field(default=None, ge=0)
+    quality: RecipeVersionQuality | None = None
+
+
+class RecipeVersionHistory(BaseModel):
+    """レシピの索引の版の履歴。新しい版から並べる(#4170)。"""
+
+    versions: list[RecipeVersionSummary]
+    active_chunk_set_id: str | None = None
+    # 今は版を切り替えられない理由。processing: 取込中。awaiting_review: 作成中の結果の確認待ち。
+    switch_blocked_reason: Literal["processing", "awaiting_review"] | None = None
+    retention_days: int = Field(ge=0)
+    retained_versions: int = Field(ge=0)
+    # 今戻すと、検索に出していない結果か抽出の修正を使わなくなる(戻す前に知らせる)。
+    discards_unpublished_result: bool
+
+
+class RecipeVersionActivateRequest(BaseModel):
+    """検索に出す版の切り替え(#4170)。"""
+
+    # 画面が読んだ、検索に出している版。違えばほかの切替が先に入っているので 409。
+    expected_active_chunk_set_id: str = Field(min_length=1, max_length=64)
+
+
 class DocumentDeleteResult(BaseModel):
     """ドキュメント削除結果。"""
 

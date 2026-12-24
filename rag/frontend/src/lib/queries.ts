@@ -37,6 +37,7 @@ import {
   type DocumentKnowledgeBaseReplaceRequest,
   type DocumentSupersededByRequest,
   type DocumentProcessingConfig,
+  type DocumentRecipeView,
   type DocumentExtractionExportFormat,
   type EvaluationJob,
   type EvaluationRunRequestBody,
@@ -130,6 +131,8 @@ export const queryKeys = {
   ) => ["documents", id, "preview-pages", recipeId ?? "", variant, chunkSetId ?? ""] as const,
   documentRecipeChunks: (id: string, recipeId: string) =>
     ["documents", id, "recipes", recipeId, "chunks"] as const,
+  documentRecipeVersions: (id: string, recipeId: string) =>
+    ["documents", id, "recipes", recipeId, "versions"] as const,
   documentRecipeExtractionRevisions: (id: string, recipeId: string) =>
     ["documents", id, "recipes", recipeId, "extraction-revisions"] as const,
   documentRecipeExtractionExport: (
@@ -830,6 +833,51 @@ export function useSaveDocumentRecipeReviewEdits() {
         invalidateDocumentRecipeQueries(qc, variables.id);
       }
     },
+  });
+}
+
+/**
+ * レシピの索引の版の履歴（#4170）。レシピか最新の job の状態が変わったら読み直す（どちらも文書の画面が
+ * 読み直しているので、この一覧のための定期の読み直しはしない）。読み直す間は、同じレシピの前の内容を出す。
+ */
+export function useDocumentRecipeVersions(id: string, recipe: DocumentRecipeView, enabled: boolean) {
+  const jobs = useDocumentIngestionJobs(id);
+  const recipeId = recipe.recipe_id;
+  // 切替でレシピが索引済みになった後に job が終わるので、job の状態も見る。
+  const job = jobs.data?.find((item) => item.recipe_id === recipeId);
+  return useQuery({
+    queryKey: [
+      ...queryKeys.documentRecipeVersions(id, recipeId),
+      recipe.status,
+      recipe.active_chunk_set_id,
+      job?.id,
+      job?.status,
+    ],
+    queryFn: () => api.listDocumentRecipeVersions(id, recipeId),
+    enabled,
+    staleTime: 0,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === id && query.queryKey[3] === recipeId ? previous : undefined,
+    retry: retryUnlessNotFound,
+  });
+}
+
+export function useActivateDocumentRecipeVersion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      recipeId,
+      chunkSetId,
+      expectedActiveChunkSetId,
+    }: {
+      id: string;
+      recipeId: string;
+      chunkSetId: string;
+      expectedActiveChunkSetId: string;
+    }) => api.activateDocumentRecipeVersion(id, recipeId, chunkSetId, expectedActiveChunkSetId),
+    // 失敗でも読み直す（ほかの切り替えが先に入った・期限を過ぎた・応答だけが届かなかった）。
+    onSettled: (_recipe, _error, variables) => invalidateDocumentRecipeQueries(qc, variables.id),
   });
 }
 

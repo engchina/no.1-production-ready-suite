@@ -87,6 +87,7 @@ class _Oracle:
         self.served = served or set()
         self.restore_calls: list[dict[str, Any]] = []
         self.restore_error: Exception | None = None
+        self.version_log: list[dict[str, object]] = []
 
     async def get_document_recipe(self, document_id: str, recipe_id: str) -> dict[str, object]:
         return {
@@ -126,6 +127,11 @@ class _Oracle:
 
     async def recipe_served_extraction_ids(self, recipe_id: str) -> set[str]:
         return self.served
+
+    async def list_recipe_version_log(
+        self, document_id: str, recipe_id: str
+    ) -> list[dict[str, object]]:
+        return self.version_log
 
     async def restore_document_recipe_extraction_revision(self, **kwargs: Any) -> int:
         self.restore_calls.append(kwargs)
@@ -224,6 +230,64 @@ async def test_reparse_under_the_id_of_an_old_parse_is_not_that_revision(
     assert history.current_revision_no is None
     assert history.reparsed_since_last_revision is True
     assert [row.is_current for row in history.revisions] == [False, False]
+
+
+async def test_restoring_an_index_version_is_not_a_reparse(
+    use_oracle: Callable[[_Oracle], _Oracle],
+) -> None:
+    """索引を前の版へ戻すと、その版の抽出が今の版になる（解析のやり直しとして見せない。#4170）。"""
+    fake = use_oracle(
+        _Oracle(
+            [
+                _revision(2, parent=1, base=1, extraction_id="er-edited"),
+                _revision(1, kind="PARSED", base=1, extraction_id="er-parse"),
+            ],
+            current="er-parse",
+            served={"er-parse"},
+        )
+    )
+    fake.version_log = [{"operation": "ROLLBACK", "extraction_recipe_id": "er-parse"}]
+
+    history = (
+        await documents_route.list_document_recipe_extraction_revisions(_DOCUMENT_ID, _RECIPE_ID)
+    ).data
+
+    assert history is not None
+    assert history.current_revision_no == 1
+    assert history.reparsed_since_last_revision is False
+    assert [row.is_current for row in history.revisions] == [False, True]
+
+
+async def test_restoring_an_index_version_without_revisions_is_not_a_reparse(
+    use_oracle: Callable[[_Oracle], _Oracle],
+) -> None:
+    """修正の無い版へ戻すと、その抽出は修正の版の一覧に無い。それでも解析のやり直しではない（#4170）。"""
+    fake = use_oracle(
+        _Oracle(
+            [
+                _revision(2, parent=1, base=1, extraction_id="er-edited"),
+                _revision(1, kind="PARSED", base=1, extraction_id="er-parse-2"),
+            ],
+            current="er-parse-1",
+            served={"er-parse-1"},
+        )
+    )
+    fake.version_log = [{"operation": "ROLLBACK", "extraction_recipe_id": "er-parse-1"}]
+
+    history = (
+        await documents_route.list_document_recipe_extraction_revisions(_DOCUMENT_ID, _RECIPE_ID)
+    ).data
+    assert history is not None
+    assert history.current_revision_no is None
+    assert history.reparsed_since_last_revision is False
+
+    # 戻した後に解析をやり直したときは、今までどおり案内する。
+    fake.current = "er-parse-3"
+    history = (
+        await documents_route.list_document_recipe_extraction_revisions(_DOCUMENT_ID, _RECIPE_ID)
+    ).data
+    assert history is not None
+    assert history.reparsed_since_last_revision is True
 
 
 async def test_history_without_revisions_is_not_a_reparse(

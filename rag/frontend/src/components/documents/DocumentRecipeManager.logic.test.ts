@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildingVersionText,
   canAddRecipe,
   canDeleteRecipe,
   recipeConfigLocked,
+  recipeHasVersionInProgress,
   recipeIsActive,
   recipeLayerRebuildSummary,
   recipeLayerStatuses,
@@ -239,5 +241,38 @@ describe("recipeLayerRebuildSummary", () => {
 
     expect(statuses[0]?.rebuildRequired).toBe(false);
     expect(recipeLayerRebuildSummary(statuses)).toEqual({ layers: [], inputs: [] });
+  });
+});
+
+describe("検索に使用中の版と作成中の版", () => {
+  const withStep = (
+    stepStatus: DocumentRecipeView["steps"][number]["status"],
+    searchable = true
+  ): DocumentRecipeView => ({
+    ...recipe("r", 1),
+    searchable,
+    steps: (["PREPROCESS", "EXTRACT", "CHUNK", "INDEX"] as const).map((phase, index) => ({
+      phase,
+      status: index === 0 ? "SUCCEEDED" : index === 1 ? stepStatus : "PENDING",
+      started_at: null,
+      finished_at: null,
+      error_message: null,
+    })),
+  });
+
+  it("検索に使う版を残して処理中・順番待ち・確認待ちのときだけ出す", () => {
+    expect(recipeHasVersionInProgress(withStep("RUNNING"))).toBe(true);
+    expect(recipeHasVersionInProgress(withStep("QUEUED"))).toBe(true);
+    expect(recipeHasVersionInProgress(withStep("NEEDS_REVIEW"))).toBe(true);
+    expect(recipeHasVersionInProgress(withStep("FAILED"))).toBe(false);
+    expect(recipeHasVersionInProgress(withStep("SUCCEEDED"))).toBe(false);
+    // 最初の取込は、残している版が無い。
+    expect(recipeHasVersionInProgress(withStep("RUNNING", false))).toBe(false);
+  });
+
+  it("作成中の版がいる工程を示す", () => {
+    expect(buildingVersionText(withStep("RUNNING"))).toContain("抽出を処理中");
+    expect(buildingVersionText(withStep("QUEUED"))).toContain("抽出の順番待ち");
+    expect(buildingVersionText(withStep("NEEDS_REVIEW"))).toContain("抽出の確認待ち");
   });
 });

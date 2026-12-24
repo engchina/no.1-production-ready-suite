@@ -47,6 +47,13 @@ from app.api.errors import (
 )
 from app.clients.ai_calls import ai_call_attempt_gate
 from app.clients.chunk_carryover_store import ChunkCarryoverStore
+from app.clients.chunk_set_version_store import (
+    ChunkSetVersionStore,
+    VersionExpiredError,
+    VersionSwitchBlockedError,
+    discards_unpublished_result,
+    recipe_version_summaries,
+)
 from app.clients.document_cleanup_store import DocumentCleanupStore, DocumentCleanupTargets
 from app.clients.document_summary_store import DocumentSummaryStore
 from app.clients.extraction_revision_store import max_extraction_revisions
@@ -66,6 +73,7 @@ from app.clients.oracle import (
     oracle_error_log_fields,
 )
 from app.clients.oracle_bulk_ingestion_store import OracleBulkIngestionStore
+from app.clients.recipe_version_log import RecipeVersionOperation
 from app.clients.section_revision_store import max_section_revisions
 from app.config import (
     CHUNK_SEPARATOR_STRATEGIES,
@@ -242,6 +250,8 @@ from app.schemas.document import (
     IngestionQueueWait,
     IngestionSegment,
     ParserSourceNotice,
+    RecipeVersionActivateRequest,
+    RecipeVersionHistory,
     SourceProfile,
     UploadPolicy,
     UploadResult,
@@ -2812,6 +2822,20 @@ async def list_document_recipe_extraction_revisions(
         if revisions and current_id and detail.content_sha256
         else None
     )
+    restored = False
+    if revisions and current is None:
+        # 索引を前の版へ戻した後は、解析のやり直しではなく、その版の抽出が今の版になる(#4170)。
+        # 修正の無い版へ戻したときは、その抽出は修正の版の一覧に無い。
+        last_switch = next(iter(await oracle.list_recipe_version_log(document_id, recipe_id)), None)
+        restored = (
+            last_switch is not None
+            and last_switch["operation"] == RecipeVersionOperation.ROLLBACK.value
+            and last_switch["extraction_recipe_id"] == current_id
+        )
+        if restored:
+            current = next(
+                (item for item in revisions if item["extraction_recipe_id"] == current_id), None
+            )
     served = await oracle.recipe_served_extraction_ids(recipe_id) if revisions else set()
     current_no = _optional_revision_no(current["revision_no"]) if current else None
     current_base = _optional_revision_no(current["base_revision_no"]) if current else None
@@ -2828,7 +2852,7 @@ async def list_document_recipe_extraction_revisions(
                 for revision in revisions
             ],
             current_revision_no=current_no,
-            reparsed_since_last_revision=bool(revisions) and current is None,
+            reparsed_since_last_revision=bool(revisions) and current is None and not restored,
             max_revisions=max_extraction_revisions(),
         )
     )
@@ -2958,6 +2982,115 @@ async def restore_document_recipe_extraction_revision(
         raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
     except DocumentReviewEditConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    row = await oracle.get_document_recipe(document_id, recipe_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="レシピが見つかりません。")
+    return ApiResponse(data=await _document_recipe_view(oracle, row))
+
+
+_VERSION_SWITCH_BLOCKED_MESSAGES = {
+    "processing": "取込の処理が終わるまで戻せません。",
+    "awaiting_review": "作成中の版の確認が終わるまで戻せません。",
+}
+# 走っている間に task が回収されないように持つ。
+_version_restore_tasks: set[asyncio.Task[bool]] = set()
+
+
+@router.get(
+    "/{document_id}/recipes/{recipe_id}/versions",
+    response_model=ApiResponse[RecipeVersionHistory],
+)
+async def list_document_recipe_versions(
+    document_id: str, recipe_id: str
+) -> ApiResponse[RecipeVersionHistory]:
+    """レシピの索引の版を新しい順に返す(検索に出している版・戻せる版・履歴だけの版。#4170)。"""
+    oracle = OracleClient()
+    settings = get_settings()
+    recipe = await oracle.get_document_recipe(document_id, recipe_id)
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="レシピが見つかりません。")
+    store = ChunkSetVersionStore(oracle)
+    rows = await store.list_versions(
+        document_id,
+        recipe_id,
+        retention_days=settings.rag_chunk_set_retention_days,
+        retained_versions=settings.rag_chunk_set_retained_versions,
+    )
+    log = await oracle.list_recipe_version_log(document_id, recipe_id)
+    return ApiResponse(
+        data=RecipeVersionHistory(
+            versions=recipe_version_summaries(rows, log),
+            active_chunk_set_id=cast("str | None", recipe["active_chunk_set_id"]),
+            switch_blocked_reason=await store.switch_blocked_reason(
+                recipe_id, str(recipe["status"])
+            ),
+            retention_days=settings.rag_chunk_set_retention_days,
+            retained_versions=settings.rag_chunk_set_retained_versions,
+            discards_unpublished_result=discards_unpublished_result(
+                recipe, await oracle.recipe_served_extraction_ids(recipe_id)
+            ),
+        )
+    )
+
+
+@router.post(
+    "/{document_id}/recipes/{recipe_id}/versions/{chunk_set_id}/activate",
+    response_model=ApiResponse[DocumentRecipeView],
+)
+async def activate_document_recipe_version(
+    http_request: Request,
+    document_id: str,
+    recipe_id: str,
+    chunk_set_id: str,
+    body: RecipeVersionActivateRequest,
+) -> ApiResponse[DocumentRecipeView]:
+    """保持している版を、検索に出す版へ戻す(今の版は退役し、保持の間は再び戻せる。#4170)。"""
+    enforce_rate_limit("ingest", http_request)
+    oracle = OracleClient()
+    settings = get_settings()
+    detail = await oracle.get_document(document_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="レシピが見つかりません。")
+    try:
+        prepared = await chunk_set_prepared_artifact(oracle, detail, document_id, chunk_set_id)
+    except VersionSourceUnknownError:
+        prepared = None
+    try:
+        await ChunkSetVersionStore(oracle).restore_version(
+            document_id,
+            recipe_id,
+            chunk_set_id,
+            expected_active_chunk_set_id=body.expected_active_chunk_set_id,
+            prepared_artifact=prepared,
+            retention_days=settings.rag_chunk_set_retention_days,
+            retained_versions=settings.rag_chunk_set_retained_versions,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except VersionSwitchBlockedError as exc:
+        raise HTTPException(
+            status_code=409, detail=_VERSION_SWITCH_BLOCKED_MESSAGES[exc.reason]
+        ) from exc
+    except VersionExpiredError as exc:
+        raise HTTPException(status_code=409, detail="期限が切れたため戻せません。") from exc
+    except RecipeActivationConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="検索に使う版が変わりました。履歴を開き直してください。",
+        ) from exc
+    # 取込の切替と同じ後段。章節の対応はここで作り、LLM を呼び得る要約は待たせない。
+    await refresh_document_section_map(document_id, oracle=oracle, reason="version_restored")
+    task = asyncio.create_task(
+        refresh_document_summary(
+            document_id,
+            oracle=oracle,
+            settings=settings,
+            reason="version_restored",
+            recipe_id=recipe_id,
+        )
+    )
+    _version_restore_tasks.add(task)
+    task.add_done_callback(_version_restore_tasks.discard)
     row = await oracle.get_document_recipe(document_id, recipe_id)
     if row is None:
         raise HTTPException(status_code=404, detail="レシピが見つかりません。")
