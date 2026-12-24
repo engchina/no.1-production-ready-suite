@@ -905,6 +905,17 @@ class ExtractionRevisionDiff(BaseModel):
     changes: list[ExtractionRevisionElementChange]
 
 
+class ChunkSetDiff(BaseModel):
+    """同じレシピの 2 つの版の、chunk の本文の差の件数(#4169)。"""
+
+    base_chunk_set_id: str
+    target_chunk_set_id: str
+    # target にだけある chunk・base にだけある chunk・本文が同じ chunk の数。
+    added: int = Field(ge=0)
+    removed: int = Field(ge=0)
+    unchanged: int = Field(ge=0)
+
+
 class ExtractionRevisionRestoreRequest(BaseModel):
     """旧版の復元(#2644)。"""
 

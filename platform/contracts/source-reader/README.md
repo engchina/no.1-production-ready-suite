@@ -33,6 +33,11 @@ JSON の `data` は共有 UI の `EvidenceReadingWindow` に対応する:
 文書に章節がない場合は章節操作を無効にする。旧記録に要素 ID がない場合は引用だけ表示し、
 全文検索で似た文字を別の位置へ結び直さない。
 
+`reader`・`source-map`・プレビューの署名 URL は、指定した版だけを読む（別の版へ付け替えない）。引用した版が消えたときの
+引き継ぎは、URL を作る前の「根拠を ID で読む」操作（`GET /api/documents/{id}/chunks/{chunk_id}`、MCP の `rag_read_source`）だけが
+行う。今の版で本文の SHA-256 が 1 件だけ一致した chunk を `carried_over_from_chunk_id` を付けて返し、画面はその chunk で
+原文を開き直して、引用した版ではないことを示す。
+
 `reader` の位置は**抽出本文の Unicode codepoint**で、原 JSON のバイト位置や JS の UTF-16 index ではない。
 完全な原本は別操作で取得できる。
 

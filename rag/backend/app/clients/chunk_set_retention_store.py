@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import uuid4
 
+from app.clients.chunk_carryover_store import record_retired_chunk_hashes
 from app.clients.document_cleanup_store import (
     DocumentCleanupTargets,
     DocumentCleanupTask,
@@ -154,6 +155,11 @@ class ChunkSetRetentionStore:
             if not due:
                 return ExpiredRecipeVersions(recipe_id=recipe_id)
             paths = _derived_paths(connection, document_id, due)
+            # 旧版の引用を今の版の同じ本文で開けるように、消す前に本文の hash を残す（#4169）。
+            for row in due:
+                record_retired_chunk_hashes(
+                    connection, recipe_id=recipe_id, chunk_set_id=str(row["chunk_set_id"])
+                )
             _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=due)
             orphans = _unreferenced_paths(
                 connection,

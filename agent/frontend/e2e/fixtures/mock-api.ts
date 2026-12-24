@@ -2140,6 +2140,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           bbox: "[60, 80, 300, 200]",
           bbox_unit: "absolute",
         },
+        carried_over: false,
         expires_at: "2026-06-28T00:05:00+00:00",
         expires_in_seconds: 300,
         ...override,

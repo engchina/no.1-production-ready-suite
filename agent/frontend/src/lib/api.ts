@@ -1023,6 +1023,8 @@ export interface RunSourcePreview {
   content_url: string;
   /** 強調する位置を決める根拠の metadata（頁・bbox・要素の表示領域）。 */
   highlight_metadata: Record<string, unknown>;
+  /** 引用した版が消えていて、今の版で本文が同じ箇所を表示しているか（#4169）。 */
+  carried_over: boolean;
   expires_at: string;
   expires_in_seconds: number;
 }

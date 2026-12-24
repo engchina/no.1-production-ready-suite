@@ -27,6 +27,7 @@ _FIELDS = {
     "document_id": "doc",
     "chunk_id": "chunk",
     "evidence_id": "chunk",
+    "carried_over_from_chunk_id": "chunk",
     "section_id": "section",
     "root_section_id": "section",
     "parent_section_id": "section",

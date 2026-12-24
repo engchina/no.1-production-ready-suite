@@ -5,6 +5,7 @@ import {
   EvidenceReader,
   type EvidenceReadingInput,
   type EvidenceReadingWindow,
+  SourceCarriedOverNotice,
   SourceVersionStaleNotice,
   documentPreviewLabels,
   evidencePreviewFocus,
@@ -29,7 +30,8 @@ const MIN_REFRESH_MS = 30_000;
  * データは Agent の backend から取る（画面を見ている利用者として RAG が作る、利用者・根拠・版に縛った短命の署名つきの
  * URL。RAG の画面用の Cookie の API は呼ばない）。URL は保存せず、パネルを開いている間は期限の前に取り直す。
  * 出せない根拠（権限が無い・ファイルが無い）は backend の理由と再試行を出す。資料の再処理で版が失効した根拠は、取り直しても
- * 変わらないので案内を出す（RAG と同じ `SourceVersionStaleNotice`。#4092）。
+ * 変わらないので案内を出す（RAG と同じ `SourceVersionStaleNotice`。#4092）。今の版の同じ本文で開いたときは、引用した版では
+ * ないことを原文の上に示す（`SourceCarriedOverNotice`。#4169）。
  */
 export function RagSourcePreview({
   runId,
@@ -93,8 +95,9 @@ export function RagSourcePreview({
       />
     );
   }
-  if (data.kind === "text") return <EvidenceReader key={`${documentId}:${chunkId}`} readingKey={`${documentId}:${chunkId}`} loadWindow={loadWindow} enabled={open} downloadUrl={`${data.content_url}?disposition=attachment`} />;
-  return (
+  const body = data.kind === "text" ? (
+    <EvidenceReader key={`${documentId}:${chunkId}`} readingKey={`${documentId}:${chunkId}`} loadWindow={loadWindow} enabled={open} downloadUrl={`${data.content_url}?disposition=attachment`} />
+  ) : (
     <DocumentPreview
       kind={data.kind}
       fileName={data.file_name || fileName}
@@ -116,6 +119,8 @@ export function RagSourcePreview({
       className="min-h-0 flex-1"
     />
   );
+  if (!data.carried_over) return body;
+  return <div className="flex min-h-0 flex-1 flex-col gap-3"><SourceCarriedOverNotice />{body}</div>;
 }
 
 /** プレビューのページの一覧 → 共通のプレビューのページの状態（画像の URL はひな形に番号と dpi を入れる）。 */

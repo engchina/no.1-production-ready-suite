@@ -46,6 +46,7 @@ from app.api.errors import (
     SourceVersionStaleError,
 )
 from app.clients.ai_calls import ai_call_attempt_gate
+from app.clients.chunk_carryover_store import ChunkCarryoverStore
 from app.clients.chunk_set_version_store import (
     ChunkSetVersionStore,
     VersionExpiredError,
@@ -192,6 +193,7 @@ from app.schemas.document import (
     BatchUploadResult,
     BulkIngestionRequest,
     BulkIngestionResult,
+    ChunkSetDiff,
     DocumentChunkPreviewRequest,
     DocumentChunkPreviewResponse,
     DocumentChunkPreviewStats,
@@ -270,7 +272,7 @@ from app.schemas.knowledge_base import (
     KnowledgeBaseRef,
 )
 from app.schemas.language_pack_release import LanguagePackDocumentStatus
-from app.schemas.search import RetrievedChunk, normalize_search_id_list
+from app.schemas.search import CitationChunk, normalize_search_id_list
 from app.services.document_inspection import extraction_window, text_window
 from app.services.document_preview_cache import DocumentPreviewCache
 from app.services.recipe_inspection import chunk_inspection_version
@@ -3184,6 +3186,27 @@ async def list_document_chunk_sets(document_id: str) -> ApiResponse[list[Documen
             )
         chunk_sets.append(chunk_set)
     return ApiResponse(data=chunk_sets)
+
+
+@router.get(
+    "/{document_id}/recipes/{recipe_id}/chunk-set-diff", response_model=ApiResponse[ChunkSetDiff]
+)
+async def diff_document_recipe_chunk_sets(
+    document_id: str,
+    recipe_id: str,
+    base_chunk_set_id: Annotated[str, Query(min_length=1, max_length=64)],
+    target_chunk_set_id: Annotated[str, Query(min_length=1, max_length=64)],
+) -> ApiResponse[ChunkSetDiff]:
+    """同じレシピの 2 つの版の、増えた・消えた・本文が同じ chunk の数を返す(#4169)。"""
+    diff = await ChunkCarryoverStore(OracleClient()).chunk_set_diff(
+        document_id,
+        recipe_id,
+        base_chunk_set_id=base_chunk_set_id,
+        target_chunk_set_id=target_chunk_set_id,
+    )
+    if diff is None:
+        raise HTTPException(status_code=404, detail="比べる版が見つかりません。")
+    return ApiResponse(data=diff)
 
 
 @dataclass(frozen=True)
@@ -6881,16 +6904,28 @@ def _normalize_upload_knowledge_base_ids(values: list[str] | None) -> list[str]:
     return normalize_search_id_list(expanded)
 
 
-@router.get("/{document_id}/chunks/{chunk_id}", response_model=ApiResponse[RetrievedChunk])
+@router.get("/{document_id}/chunks/{chunk_id}", response_model=ApiResponse[CitationChunk])
 async def get_document_citation_chunk(
     document_id: str, chunk_id: str
-) -> ApiResponse[RetrievedChunk]:
-    """閲覧可能な根拠（保持の間の旧版を含む）を ID で読み、原文の位置を返す。検索は行わない。"""
+) -> ApiResponse[CitationChunk]:
+    """閲覧可能な根拠（保持の間の旧版を含む）を ID で読み、原文の位置を返す。検索は行わない。
+
+    清掃で消えた版の根拠は、今の版で本文が同じ chunk が 1 件だけならそれを返し、
+    ``carried_over_from_chunk_id`` で示す（#4169）。図の画像は同じとは限らないので引き継がない。
+    """
     oracle = OracleClient()
     chunk = await oracle.readable_version_chunk(document_id, chunk_id)
-    if chunk is None:
-        # 見られる文書の今は無い chunk は版の失効（#4092）。見られない文書は 404 のまま。
-        if await oracle.accessible_document_exists(document_id):
-            raise SourceVersionStaleError("資料の版が変わりました。")
+    if chunk is not None:
+        return ApiResponse(data=CitationChunk(**chunk.model_dump()))
+    # 見られる文書の今は無い chunk は版の失効（#4092）。見られない文書は 404 のまま。
+    if not await oracle.accessible_document_exists(document_id):
         raise HTTPException(status_code=404, detail="この根拠は現在の閲覧範囲では表示できません。")
-    return ApiResponse(data=chunk)
+    carried = await ChunkCarryoverStore(oracle).carried_over_chunk(document_id, chunk_id)
+    if carried is None:
+        raise SourceVersionStaleError("資料の版が変わりました。")
+    return ApiResponse(
+        data=CitationChunk(
+            **{**carried.model_dump(), "figure_image_available": False},
+            carried_over_from_chunk_id=chunk_id,
+        )
+    )

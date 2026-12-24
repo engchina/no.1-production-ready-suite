@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.clients.chunk_carryover_store import retired_chunk_hash_schema_sql
 from app.clients.document_category_store import oracle_document_category_schema_sql
 from app.clients.document_cleanup_store import oracle_document_cleanup_schema_sql
 from app.clients.document_summary_store import oracle_document_summary_schema_sql
@@ -416,6 +417,12 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             name="recipe_version_log",
             table_name="rag_recipe_version_log",
             sql=recipe_version_log_schema_sql(),
+        ),
+        # 清掃で消した版の chunk の本文の hash（#4169）。文書とレシピを参照する。
+        OracleSchemaSection(
+            name="retired_chunk_hashes",
+            table_name="rag_retired_chunk_hashes",
+            sql=retired_chunk_hash_schema_sql(),
         ),
         # Wiki の構築（#4941）。解析済みの原文を参照し、本文の処理方式を変えない。
         OracleSchemaSection(
@@ -1578,6 +1585,16 @@ END;
                 "キーワード（RAG_SEARCH_ANSWER_PROFILE_KNOWLEDGE の KIND が domain_keywords の"
                 "行）をすべて削除します。登録済み Q&A・用語・同義語・業務ガイドは変えません。"
                 "残す必要があれば、適用前に同じ行を export してください。削除後は復元できません。"
+            ),
+        )
+    )
+    # 清掃で消した版の chunk の本文の hash（#4169）。無い表と索引だけを作る。
+    sections.append(
+        OracleSchemaSection(
+            name="20261224_4169_retired_chunk_hashes",
+            table_name="rag_retired_chunk_hashes",
+            sql=_create_missing_objects_sql(
+                retired_chunk_hash_schema_sql(), "清掃で消した版の本文の hash"
             ),
         )
     )

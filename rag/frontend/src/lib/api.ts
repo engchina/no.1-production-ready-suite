@@ -1640,6 +1640,12 @@ export interface RetrievedChunk {
   metadata: Record<string, JsonValue>;
 }
 
+/** 引用した根拠を ID で読んだ結果。 */
+export interface CitationChunk extends RetrievedChunk {
+  /** 引用した版が消えていて、今の版で本文が同じ箇所を返したときの、引用した chunk の ID（#4169）。 */
+  carried_over_from_chunk_id?: string | null;
+}
+
 // --- チャット（会話 / マルチモデル比較）---
 export type ConversationStatus = "ACTIVE" | "ARCHIVED";
 export type MessageRole = "USER" | "ASSISTANT" | "SYSTEM";
@@ -3438,7 +3444,7 @@ export const api = {
   enqueueLanguagePackReprocessing: (expected_release_id: string, targets: { document_id: string; recipe_id: string; phase: IngestionJobPhase; expected_config_revision: number }[]) =>
     request<LanguagePackReprocessingResult>("/api/documents/language-pack/reprocessing-jobs", jsonBody({ expected_release_id, targets })),
   getDocumentCitationChunk: (id: string, chunkId: string) =>
-    request<RetrievedChunk>(`/api/documents/${encodeURIComponent(id)}/chunks/${encodeURIComponent(chunkId)}`),
+    request<CitationChunk>(`/api/documents/${encodeURIComponent(id)}/chunks/${encodeURIComponent(chunkId)}`),
   getDocument: (id: string) =>
     request<DocumentDetail>(`/api/documents/${encodeURIComponent(id)}`),
   getDocumentContentSummary: (id: string) =>

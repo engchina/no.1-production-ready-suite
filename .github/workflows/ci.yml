@@ -529,6 +529,7 @@ jobs:
               - "rag/backend/app/clients/recipe_version_log.py"
               - "rag/backend/app/clients/chunk_set_retention_store.py"
               - "rag/backend/app/clients/chunk_set_version_store.py"
+              - "rag/backend/app/clients/chunk_carryover_store.py"
               - "rag/backend/app/rag/chunk_set_retention.py"
               - "rag/backend/app/clients/extraction_revision_store.py"
               - "rag/backend/app/clients/section_revision_store.py"

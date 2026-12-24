@@ -16,9 +16,9 @@ from app.rag.oracle_schema import (
 
 def test_migration_is_registered_as_destructive() -> None:
     """画面が止まることと消す範囲を承認の前に伝える（決定 D-619・D-7057）。"""
-    section = oracle_schema_migration_sections()[-1]
+    name = "20261223_7057_retire_domain_keywords"
+    section = next(item for item in oracle_schema_migration_sections() if item.name == name)
 
-    assert section.name == "20261223_7057_retire_domain_keywords"
     assert section.sql == retired_domain_keywords_sql()
     assert "domain_keywords" in section.destructive_note
     # 新しい環境の表にも種別を持たない。

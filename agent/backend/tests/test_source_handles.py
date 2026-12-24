@@ -54,6 +54,21 @@ def test_roundtrip_original_text_repeat_and_versions() -> None:
     assert compacted["evidence"][0]["citation"] == "[[cite:1]]"
 
 
+def test_carried_over_source_keeps_the_original_reference_hidden() -> None:
+    """引き継いだ根拠は、渡した chunk と返った chunk を別の短い ID で示す（#4169）。"""
+    metadata: dict[str, Any] = {}
+    handles.register_output(metadata, "rag", {"evidence": [evidence()]}, tool="rag_search")
+    output = {
+        **evidence(chunk="doc-a:set-b:1"),
+        "text": "原文",
+        "carried_over_from_chunk_id": "doc-a:set-a:1",
+    }
+    handles.register_output(metadata, "rag", output, tool="rag_read_source")
+    encoded = handles.encode_output(metadata, "rag", output)
+    assert encoded["chunk_id"] == "chunk://2"
+    assert encoded["carried_over_from_chunk_id"] == "chunk://1"
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
