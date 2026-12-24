@@ -312,7 +312,7 @@ def test_missing_builtin_agents_are_added_on_storage_load_and_keep_user_changes(
 
 
 def test_rag_only_skills_declare_the_final_answer_tool() -> None:
-    """RAG だけのスキルは RAG の回答をそのまま返す（データつきのスキルは宣言しない）。"""
+    """RAG だけのスキルは RAG の回答をそのまま返す（データつきのスキルは宣言しない。D-2651）。"""
     finals = {
         skill_id: (skill.final_answer_tools if (skill := skill_registry.get(skill_id)) else None)
         for skill_id in (

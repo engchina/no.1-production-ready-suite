@@ -54,6 +54,7 @@ from tests.test_security_scope import _captured_knowledge_base_ids, _install_sea
 
 client = AsgiTestClient(app)
 SECRET = "rag-mcp-test-secret-0123456789abcdef"  # nosec B105 - テスト用
+# 根拠だけを返す検索のツール（`rag_retrieve_evidence`）は足さない（D-2651）。
 ALL_TOOLS = [
     "rag_list_search_answer_profiles",
     "rag_recommend_search_answer_profile",

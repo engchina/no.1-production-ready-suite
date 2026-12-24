@@ -1,4 +1,4 @@
-"""RAG の回答をそのまま Run の回答にするスキルと、消えたスキル・ツールの扱い（#5342）。"""
+"""RAG の回答をそのまま Run の回答にするスキルと、消えたスキル・ツールの扱い（#5342。D-2651）。"""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from app.features.agent.builtin_runtime import (
     final_answer_tool_names,
     rag_final_answer,
 )
+from app.features.agent.report_contract import ReportOutputContract
 from app.features.agent.runtime import (
     AgentProfile,
     RunCreateRequest,
@@ -169,8 +170,10 @@ def _script(monkeypatch: MonkeyPatch, *steps: Any) -> ScriptedModel:
     return model
 
 
-def _run(skill_ids: list[str]) -> RunState:
-    runtime_repository.create_agent(AgentProfile(id=AGENT_ID, name=AGENT_ID, skill_ids=skill_ids))
+def _run(skill_ids: list[str], **profile: Any) -> RunState:
+    runtime_repository.create_agent(
+        AgentProfile(id=AGENT_ID, name=AGENT_ID, skill_ids=skill_ids, **profile)
+    )
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(goal="合成の質問", agent_id=AGENT_ID, draft=True),
         created_by_user_uuid=USER_UUID,
@@ -207,6 +210,30 @@ def test_rag_only_skill_returns_the_rag_answer_without_another_model_turn(
     assert isinstance(evidence.content, dict)
     used = [item["used_in_answer"] for item in DEFAULT_OUTPUTS["rag_chat"]["evidence"]]
     assert [item["cited"] for item in evidence.content["items"]] == used
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        {"output_fields": [{"key": "result", "label": "結果", "type": "text"}]},
+        {"output_contract": ReportOutputContract()},
+    ],
+    ids=["output_fields", "report"],
+)
+def test_model_continues_after_the_rag_answer_when_the_agent_has_an_output_shape(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, profile: dict[str, Any]
+) -> None:
+    """出力の項目・参照付きレポートの Agent は、RAG の回答で Run を終えない（D-2651 の例外）。"""
+    model = _script(
+        monkeypatch,
+        [function_call("rag__rag_chat", {"query": "合成の質問"}, call_id="call-1")],
+        *([[assistant_message("合成の回答")]] * 4),
+    )
+
+    _run([FINAL_SKILL], **profile)
+
+    assert len(model.calls) > 1
+    assert any(RAG_ANSWER in output for output in _tool_outputs(model, 1))
 
 
 def _answers_by_query(mcp: FakeProductMcp) -> None:
