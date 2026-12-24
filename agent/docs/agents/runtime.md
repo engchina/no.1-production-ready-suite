@@ -70,7 +70,7 @@ updated: 2026-12-07
     - 使えない（オフ・未設定・Project で無効・権限なし・OCI に接続できない）間は渡さず、Run は続ける（イベントに理由を残す。渡していないツールの理由は `unavailable`）。設定は「実行環境」の画面で管理者が変え、定義の保存先（種類 `sandbox`）に残す。
     - sandbox は Run に 1 つで、表示名 `agent-run-<Run の ID>` で引く（対応表を持たない）。呼び出しのたびに、その後 30 分は残るように期限を延ばすので、承認・確認を待つ間も残る。残っていなければ作り直し、前のファイルが無いことを結果の `notice` で伝える。
     - Run の完了・失敗・取消で止めて消す。止め漏れは、起動時と 5 分ごとの後始末（`run_sandbox_sweeper`）と期限が止める。設定で Project かリージョンを変えたら、前の Project に残る sandbox をその場で止める。OCI の SDK の再試行は使わない（既定では 10 分まで続き、Run の開始・取消を止める）。この Agent の保存先に無い Run の sandbox は触らない（同じ Project を使う別の環境のもの）。
-    - ファイルの受け渡し（#5130。`sandbox_files.py`・[D-5130](../decisions/D-5130-sandbox-files.md)）: `input_files`（`attachment_id` と `file_name`）で、その会話の添付だけを `/workspace/input/` に置く。名前が添付と違えば実行の前に断る（承認の画面に出した名前と、渡すものをそろえる）。`output_files` の名前で `/workspace/output/` から読み、終了コードが 0 のときだけ、ほかのファイルのツールと同じ検査・個数の上限（`MAX_FILES_PER_RUN`）で Run の成果物にする。受け取れなかったものは `file_errors` に理由を残し、ツールの失敗にしない。1 回の書き込みは 8 MB までに分ける。
+    - ファイルの受け渡し（#5130。`sandbox_files.py`・[D-5130](../decisions/D-5130-sandbox-files.md)）: `input_files`（`attachment_id` と `file_name`）で、その会話の添付だけを `/workspace/input/` に置く。名前が添付と違えば実行の前に断る（承認の画面に出した名前と、渡すものをそろえる）。`output_files` の名前で `/workspace/output/` から読み、終了コードが 0 のときだけ、ほかのファイルのツールと同じ検査・個数の上限（`MAX_FILES_PER_RUN`）で Run の成果物にする。失敗した実行が書き換えた出力は消す（作りかけを次の実行の成果物と取り違えない）。受け取れなかったものは `file_errors` に理由を残し、ツールの失敗にしない。1 回の書き込みは 8 MB までに分ける。
     - 外部通信を拒否した Project でも Excel を読み書きできるように、backend の openpyxl を zip にして sandbox に置く（`PYTHONPATH`）。標準のイメージには無い。
     - 添付を渡して成功した実行は、添付を調べたと数える（`tool_grounding`。根拠を確かめていない注意を付けない）。
     - 結果は `exit_code`・`timed_out`・`stdout`・`stderr`（それぞれ 20,000 バイトまで）・`truncated`・`duration_ms`・`sandbox_id`。終了コードが 0 以外でもツールの失敗にしない。書けるのは `/workspace` だけ（`/tmp` は読み取り専用）。

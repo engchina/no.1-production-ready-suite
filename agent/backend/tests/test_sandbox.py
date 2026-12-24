@@ -731,7 +731,7 @@ def test_only_a_successful_run_with_an_attachment_counts_as_grounding() -> None:
 
 
 def test_failed_command_discards_its_partial_outputs(tmp_path: Any) -> None:
-    """失敗した実行の作りかけのファイルを消す（シェルで実際に動かす。成功なら残す）。"""
+    """失敗した実行が書き換えた出力だけを消す（シェルで実際に動かす）。"""
 
     def run(command: str) -> int:
         wrapped = sandbox._wrapped(command, 5, ["集計 1.csv"]).replace("/workspace", str(tmp_path))
@@ -740,8 +740,11 @@ def test_failed_command_discards_its_partial_outputs(tmp_path: Any) -> None:
     (tmp_path / "output").mkdir()
     kept, target = tmp_path / "output/ほか.csv", tmp_path / "output/集計 1.csv"
     kept.write_text("1")
-    write = f"echo 1 > '{target}'"
+    write = f"sleep 0.05; echo 1 > '{target}'"
     assert run(f"{write}; exit 3") == 3
     assert kept.exists() and not target.exists()
     assert run(write) == 0
+    assert target.exists()
+    # 前の実行で作り終えたファイルは、読むだけの実行が失敗しても残す。
+    assert run(f"cat '{target}'; exit 1") == 1
     assert target.exists()

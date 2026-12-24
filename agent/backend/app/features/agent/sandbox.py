@@ -377,18 +377,20 @@ def _extend(api: Any, sandbox: Any) -> None:
 def _wrapped(command: str, timeout_seconds: int, outputs: Sequence[str]) -> str:
     """時間の上限を付け、出力をファイルに受けて上限までを返すコマンド（終了コードは元のまま）。
 
-    失敗したら、受け取るはずだった作りかけのファイルを消す（次の実行の成果物と取り違えない）。
+    失敗したら、受け取るはずのファイルのうち、今回書き換えた作りかけのものだけを消す（次の実行の
+    成果物と取り違えない。前の呼び出しで作り終えたファイルは残す）。
     """
-    discard = " ".join(shlex.quote(f"{OUTPUT_DIR}/{name}") for name in outputs)
     # 書けるのは作業の場所（/workspace）だけ（/tmp は読み取り専用）。`$$` は並行の呼び出しの分離。
     limit = MAX_OUTPUT_BYTES + 1
+    paths = " ".join(shlex.quote(f"{OUTPUT_DIR}/{name}") for name in outputs)
+    discard = f'for f in {paths}; do [ "$f" -nt "$m" ] && rm -f "$f"; done; ' if paths else ""
     return (
         f"export PYTHONPATH={LIBRARY_PATH}; mkdir -p {INPUT_DIR} {OUTPUT_DIR}; "
-        f"o=/workspace/.agent-out-$$; e=/workspace/.agent-err-$$; "
+        f"o=/workspace/.agent-out-$$; e=/workspace/.agent-err-$$; m=/workspace/.agent-start-$$; "
+        f': >"$m"; '
         f'timeout -k 2 {timeout_seconds} /bin/sh -c {shlex.quote(command)} >"$o" 2>"$e"; '
-        f'code=$?; head -c {limit} "$o"; head -c {limit} "$e" >&2; rm -f "$o" "$e"; '
-        + (f"[ $code -eq 0 ] || rm -f {discard}; " if discard else "")
-        + "exit $code"
+        f'code=$?; head -c {limit} "$o"; head -c {limit} "$e" >&2; '
+        f'[ $code -eq 0 ] || {{ {discard or ":; "}}}; rm -f "$o" "$e" "$m"; exit $code'
     )
 
 
