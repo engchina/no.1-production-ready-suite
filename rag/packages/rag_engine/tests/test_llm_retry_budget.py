@@ -22,6 +22,7 @@ from rag_engine.config import Settings, get_settings
 from rag_engine.models.llm import TextOutput
 from rag_engine.resources.deadline import Deadline, DeadlineExceeded, bind_deadline
 from rag_engine.resources.llm_usage import LlmUsage, llm_usage
+from rag_engine.resources.structured_failures import structured_failure_details
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY
 from tests.test_llm_stall_resend import PROVIDER, USAGE, _Client, _Clock, _script
 
@@ -352,3 +353,39 @@ def test_retry_count_is_configurable_and_defaults_to_one(monkeypatch: pytest.Mon
         with pytest.raises(TimeoutError):
             oci._parse_with_retry(failing, "synthetic", settings)
         assert len(calls) == retries + 1
+
+
+@pytest.mark.parametrize("shape", ["response.failed", "error"])
+@pytest.mark.parametrize(
+    ("code", "kind", "sends"),
+    [
+        ("rate_limit_exceeded", "rate_limited", 2),
+        ("server_error", "server_error", 2),
+        ("insufficient_quota", "quota_exhausted", 1),
+        ("invalid_prompt", "bad_request", 1),
+        # code の無い event は種類を推測しない（従来どおり送り直す）。
+        (None, "unknown", 2),
+    ],
+)
+def test_the_code_of_a_failed_event_decides_the_kind_and_the_resend(
+    monkeypatch: pytest.MonkeyPatch, shape: str, code: str | None, kind: str, sends: int
+) -> None:
+    """失敗の event の構造化した code を、SDK の例外と同じ分類に渡す（#4855）。"""
+    error = SimpleNamespace(code=code, message="synthetic")
+    event = (
+        SimpleNamespace(type="error", code=code, message="synthetic", param=None)
+        if shape == "error"
+        else SimpleNamespace(type="response.failed", response=SimpleNamespace(error=error))
+    )
+    clock = _Clock()
+    client = _Client(clock, [_script(1, 200.0, final=event) for _ in range(3)])
+    monkeypatch.setattr(time, "monotonic", clock)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *args, **kwargs: client)
+    settings = replace(get_settings(environ={}, dotenv_path=None), llm_stall_detection=True)
+    with bind_deadline(Deadline(600)), pytest.raises(oci.LlmStreamFailed) as raised:
+        oci._parse_with_retry(lambda: oci._openai_parsed([], settings, TextOutput, PROVIDER), "synthetic", settings)
+    assert len(client.streams) == sends
+    details = structured_failure_details(raised.value)
+    assert details["provider_error_kind"] == kind
+    assert "provider_http_status" not in details

@@ -1478,7 +1478,8 @@ def _stream_parsed(
                 elif kind in {"response.completed", "response.incomplete"}:
                     final = _value(event, "response")
                 elif kind in {"response.failed", "error"}:
-                    raise LlmStreamFailed(f"LLM の応答が失敗の event（{kind}）で終わりました: {_stream_error_message(event)}", timing)
+                    error = _stream_event_error(event)
+                    raise LlmStreamFailed(f"LLM の応答が失敗の event（{kind}）で終わりました: {error.message[:300]}", timing) from error
                 check_deadline()
                 if elapsed >= total:
                     raise TimeoutError(f"LLM の応答が {total:.0f} 秒で終わりませんでした。")
@@ -1532,9 +1533,18 @@ def _is_read_timeout(exc: BaseException) -> bool:
     return isinstance(exc, (httpx.TimeoutException, APITimeoutError))
 
 
-def _stream_error_message(event: Any) -> str:
-    error = _value(_value(event, "response"), "error") or _value(event, "error") or _value(event, "message")
-    return str(_value(error, "message") or error or "不明")[:300]
+def _stream_event_error(event: Any) -> Any:
+    """失敗の event（``response.failed``・``error``）を、SDK が stream の error で送出するのと同じ ``APIError`` にする（#4855）。
+
+    構造化した code を ``body`` に残し、再試行・診断・利用者への案内が SDK の例外と同じ分類（`classify_error`）を使う。
+    code の無い event の種類は推測しない。
+    """
+    from openai import APIError
+
+    # `error` の event は code と message を event の直下に、`response.failed` は応答の error に持つ。
+    error = _value(_value(event, "response"), "error") or _value(event, "error") or event
+    body = {"code": _value(error, "code"), "type": _value(error, "type"), "message": str(_value(error, "message") or "不明")}
+    return APIError(body["message"], cast(Any, None), body=body)
 
 
 _logger = logging.getLogger(__name__)

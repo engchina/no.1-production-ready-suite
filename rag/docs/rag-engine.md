@@ -401,7 +401,9 @@ log に最初の event までの秒（`llm_first_event_seconds`）・出力の�
 **stream の受け方（#4197）**: SDK の組み立て（`responses.stream`）を通さず、`responses.create(stream=True)` の event をそのまま読む。
 delta は無音の検出と途中経過の記録にだけ使い、応答は完了の event（`response.completed` / `response.incomplete`）が持つ全体を
 使う。本文の検証は応答の状態を確かめてからコードで行うので、provider の event の順（項目の開始より前の content_part・delta など）
-では失敗しない。順の違いは `llm_unordered_events` と WARNING（本文なし）に残す。完了の event に本文も拒否も無いときは
+では失敗しない。失敗の event（`response.failed`・`error`）は、SDK が stream の error で送出するのと同じ `APIError` を原因に持つ
+`LlmStreamFailed` にし、構造化した code（`rate_limit_exceeded`・`invalid_prompt` など）を共通の分類（`classify_error`）に渡す（#4855）。
+入力の誤り・割り当ての使い切りは送り直さない。code の無い event は種類を推測せず、理由が無いことを利用者に伝える。順の違いは `llm_unordered_events` と WARNING（本文なし）に残す。完了の event に本文も拒否も無いときは
 `LlmStreamOutputMissing` で送り直し、尽きたら原文の提示へ退避して、`generation_failure` の `category=stream_output_missing` と
 `stream_trace`（event の type・番号の並びと最終の出力の種類。本文なし）に残す。
 

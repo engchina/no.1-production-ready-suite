@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from openai import APIError
 from pr_backend_core.bounded_calls import (
     KIND_LABELS,
     NETWORK_FAILURE_CAUSE_LABELS,
@@ -273,6 +274,9 @@ def describe_answer_api_failure(exc: BaseException) -> AnswerApiFailure | None:
     cause = network_failure_cause(exc) if kind is ErrorKind.NETWORK else None
     if cause is not None:
         label = NETWORK_FAILURE_CAUSE_LABELS[cause]
+    elif isinstance(api_error, APIError) and kind is ErrorKind.UNKNOWN and not provider_code:
+        # 呼び先が status も code も返さなかった失敗。流量の制限などと推測しない（#4855）。
+        label = "AI の提供元が理由を示さずに失敗を返しました"
     advice = (
         "管理者に AI の接続先サービスと接続状態を確かめてもらってください。"
         if cause in UNREACHED_NETWORK_FAILURE_CAUSES
