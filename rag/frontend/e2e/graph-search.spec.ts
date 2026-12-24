@@ -1166,6 +1166,9 @@ test("狭い幅でシートを閉じた後も、選んだままのノードを�
   const last = await settledNode(canvas, "n1");
   await page.mouse.dblclick(last.x, last.y, { delay: 40 });
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/neighbors")).map((call) => call.body.node_id)).toEqual(["n1"]);
+  // 展開した図を、シートで覆わない。
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "9");
+  await expect(sheet).toHaveCount(0);
 });
 
 test("一覧で隣接を展開してから関係図に戻ると、足したノードも収め直す（#7142）", async ({ page, isMobile }) => {
