@@ -69,7 +69,7 @@ export function GraphSearchClient() {
       {profiles.isSuccess && !profiles.data.items.length ?
         <Card><CardContent className="pt-5"><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
         <GraphScreen picker={picker} notes={notes}
-          guide={!profiles.isError && !scope.isError && !(profile && scope.isSuccess && !kbs.length)}
+          guide={!profiles.isError && !scope.isError && !unavailable && !(profile && scope.isSuccess && !kbs.length)}
           workspace={valid ? {
             key: JSON.stringify([profileId, kb?.id, selectAi, citeAi, scope.data.source_recommendation, scope.data.vector, scope.data.answer_limit, kbs.map((k) => k.id)]),
             recommend: scope.data.source_recommendation === true, citeAi, names: new Map((kb ? [kb] : kbs).map((item) => [item.id, item.name])),
@@ -95,19 +95,21 @@ function GraphScreen({ picker, notes, guide, workspace }: {
   const citation = face === "citation";
   const asking = !citation && face !== "covered";
   const { key, ...props } = workspace ?? { key: "" };
+  // 全画面の間に対象が失効したら、選ぶ欄と理由を全画面の中に出す。
+  const setup = !screen.full || !workspace;
   return <section {...screen.attributes} aria-label={t(citation ? "graph.citationResult.title" : "nav.graphSearch")} className="min-w-0 space-y-3">
     {(screen.full || citation) && <div className="pr-graph-screen-bar">
       <strong className="truncate">{screen.full ? workspace?.scope.name : t("graph.citationResult.title")}</strong>
       {!citation && <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>}
       {screen.action}
     </div>}
-    {(asking || (picker && !screen.full)) && <Card className="pr-graph-question">
+    {(asking || (picker && setup)) && <Card className="pr-graph-question">
       <CardContent className="space-y-3 pt-3">
         <div className="flex flex-wrap items-end gap-3">
-          {!screen.full && picker}
+          {setup && picker}
           <div ref={setControls} className="contents" />
         </div>
-        {!screen.full && notes}
+        {setup && notes}
         {asking && <FieldActionRow actions={workspace ? <div ref={setAction} className="contents" /> :
           <Button type="button" size="lg" icon={Search} disabled>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden className="space-y-0" width="full" rows={guide && face === "start" ? 3.5 : 2} maxLength={4096}

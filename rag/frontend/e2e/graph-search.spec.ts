@@ -2,7 +2,7 @@ import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitFo
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile } from "./_helpers";
+import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -198,6 +198,7 @@ test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展�
   if (!await download.isVisible()) await root.locator(".pr-graph-tools-toggle").click();
   const downloaded = page.waitForEvent("download");
   await exportAs(download, "JSON");
+  await expect(download).toBeFocused();
   const data = JSON.parse(await readFile(await (await downloaded).path(), "utf8"));
   expect(data.nodes).toEqual(expect.arrayContaining([expect.objectContaining({ id: "n8" }), expect.objectContaining({ id: "n9" })]));
   expect(data.edges).toEqual(expect.arrayContaining([expect.objectContaining({ id: "e6" }), expect.objectContaining({ id: "e9" })]));
@@ -2902,11 +2903,19 @@ test("開いた直後から質問の欄と案内を出し、対象を選ぶま�
   await expect(page.getByText("図や一覧で対象を選ぶと、関係と根拠の原文を確かめられます。")).toBeVisible();
   await input.fill("研修計画");
   await expect(run).toBeDisabled();
+  const height = async () => Math.round((await run.boundingBox())!.height);
+  // Wiki 検索のボタンと同じ大きさ。対象を選ぶ前後で変わらない。
+  expect(await height()).toBe(await expectedControlHeight(page, "lg"));
+  const card = page.locator(".pr-graph-question");
+  await expect(card).toHaveCount(1);
+  await expect(card.locator("#graph-input")).toBeVisible();
+  await expect(card.getByRole("button", { name: /検索・回答プロファイル/ })).toBeVisible();
   await input.press("Enter");
   expect(calls).toHaveLength(0);
   // 先に書いた質問は、対象を選んでも変えても残る。
   await selectSearchAnswerProfile(page, "検索設定 A");
   await expect(run).toBeEnabled();
+  expect(await height()).toBe(await expectedControlHeight(page, "lg"));
   await expect(input).toHaveValue("研修計画");
   await page.locator("#graph-kb").click();
   await page.getByRole("option", { name: "ナレッジベース A" }).click();
@@ -2948,4 +2957,25 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
   await expect(canvas).toBeVisible();
   await button("出力").click();
   await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV", "PNG"]);
+});
+
+test("全画面の間に対象が範囲から外れたら、理由と選び直す欄を全画面の中に出す（#7146）", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await page.locator("#graph-input").fill("研修計画");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  await page.getByTestId("graph-fullscreen").click();
+  const screen = page.locator("[data-graph-screen]");
+  await expect(screen).toBeVisible();
+  await expect(page.locator("#graph-kb")).toHaveCount(0);
+  scenario.kbs = scenario.kbs.slice(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(screen.getByText(/対象を選び直してください/)).toBeVisible();
+  await expect(screen.locator("#graph-kb")).toBeVisible();
+  await expect(page.locator("#graph-input")).toHaveValue("研修計画");
+  await expect(page.getByText("図や一覧で対象を選ぶと、関係と根拠の原文を確かめられます。")).toHaveCount(0);
 });

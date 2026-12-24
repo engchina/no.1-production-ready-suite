@@ -199,7 +199,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       </span>
       <div className="min-w-0 flex-1">
         <Button type="button" size="sm" variant="ghost" wrap className="w-full justify-start break-all text-left" onClick={() => choose([e.id])}>{other?.label}</Button>
-        {/* 別のナレッジベースの相手と、確認の記録がある関係だけ、補足を出す。 */}
+        {/* 別のナレッジベースの相手と、確認の記録がある関係だけ、補足を出す。補足が無いものは「記録なし・照合不可」で、「概要」に出る。 */}
         {(e.same_identity || assessments.get(e.id)) && <p className="px-2 text-xs text-fg-muted">{e.same_identity ? other?.kb_name : edgeScope(e)}</p>}
       </div>
     </li>;

@@ -258,7 +258,7 @@ export function ObjectActionBar({
       {overflow.length > 0 ? (
         // 読み上げ名に対象（ariaLabel）を足し、ページの「その他の操作」と区別する（#582）。
         <ActionMenuButton label={moreLabel} ariaLabel={contextualMenuLabel(moreLabel, ariaLabel)} actions={overflow}
-          className="min-w-52" testId={testId ? `${testId}-more` : undefined} />
+          className="min-w-52" testId={testId ? `${testId}-more` : undefined} restoreFocusOnSelect={false} />
       ) : null}
     </div>
   );
@@ -274,6 +274,7 @@ export function ActionMenuButton({
   loading = false,
   className,
   testId,
+  restoreFocusOnSelect = true,
 }: {
   label: string;
   /** ボタンとメニューの読み上げ名（既定は `label`。見えている文言を先頭に含める）。 */
@@ -285,6 +286,8 @@ export function ActionMenuButton({
   /** メニューの追加 class。 */
   className?: string;
   testId?: string;
+  /** 項目を選んだ後もボタンへフォーカスを戻す。項目がダイアログを開く・対象を消すときは、移動先を呼び出し側が決める。 */
+  restoreFocusOnSelect?: boolean;
 }) {
   const menuId = useId();
   const { open, setOpen, close, containerRef, triggerRef, menuRef, handleMenuKeyDown } = useActionMenu();
@@ -318,7 +321,7 @@ export function ActionMenuButton({
           className={className}
           onKeyDown={handleMenuKeyDown}
         >
-          <MenuItems actions={visibleEntityActions(actions)} onClose={close} />
+          <MenuItems actions={visibleEntityActions(actions)} onClose={() => close(restoreFocusOnSelect)} />
         </FloatingActionMenu>
       ) : null}
     </div>
