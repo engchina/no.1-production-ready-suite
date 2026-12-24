@@ -383,7 +383,8 @@ def _wrapped(command: str, timeout_seconds: int, outputs: Sequence[str]) -> str:
     # 書けるのは作業の場所（/workspace）だけ（/tmp は読み取り専用）。`$$` は並行の呼び出しの分離。
     limit = MAX_OUTPUT_BYTES + 1
     paths = " ".join(shlex.quote(f"{OUTPUT_DIR}/{name}") for name in outputs)
-    discard = f'for f in {paths}; do [ "$f" -nt "$m" ] && rm -f "$f"; done; ' if paths else ""
+    # 印と同じ時刻のもの（時刻は数 ms 単位）は、今回書いたものとみなす。
+    discard = f'for f in {paths}; do [ "$f" -ot "$m" ] || rm -f "$f"; done; ' if paths else ""
     return (
         f"export PYTHONPATH={LIBRARY_PATH}; mkdir -p {INPUT_DIR} {OUTPUT_DIR}; "
         f"o=/workspace/.agent-out-$$; e=/workspace/.agent-err-$$; m=/workspace/.agent-start-$$; "
