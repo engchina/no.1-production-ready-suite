@@ -122,10 +122,13 @@ def search_overflow_requests(
         and left.max_chunks > 0
         and left.deadline_seconds > 0
     ):
-        split_started = clock()
-        targets, trace["split"] = _split_requests(question, split)
-        trace["split"]["elapsed_ms"] = int(max(0.0, clock() - split_started) * 1000)
-        trace["llm_calls"] = int(trace["split"]["status"] != "single_part")
+        if out_of_time():
+            trace["split"] = {"status": "no_time"}
+        else:
+            split_started = clock()
+            targets, trace["split"] = _split_requests(question, split)
+            trace["split"]["elapsed_ms"] = int(max(0.0, clock() - split_started) * 1000)
+            trace["llm_calls"] = int(trace["split"]["status"] != "single_part")
     targets = targets or coverage_targets(question, lambda text: tokenize(text).tokens)
     started = clock()
     rows = trace["requests"]

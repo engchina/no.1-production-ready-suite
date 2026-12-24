@@ -203,7 +203,7 @@ def test_failed_or_empty_split_keeps_the_current_flow() -> None:
 
 def test_requests_stop_when_only_the_generation_time_is_left() -> None:
     """回答の期限の残りが生成の予約だけになったら、残りの要求の検索を始めない（#3667）。"""
-    left = iter([False, True])
+    left = iter([False, False, True])
     _, trace = search_overflow_requests(
         QUESTION,
         tokenize=lambda text: replace(_tokens(text), truncated_count=int(text == QUESTION)),
@@ -215,6 +215,28 @@ def test_requests_stop_when_only_the_generation_time_is_left() -> None:
         out_of_time=lambda: next(left),
     )
     assert [row["status"] for row in trace["requests"]] == ["no_candidates", "unsearched_deadline"]
+
+
+def test_model_is_not_called_when_only_the_generation_time_is_left() -> None:
+    """呼ばなかった分割を、失敗・モデルの呼び出しとして数えない。"""
+
+    def split(parts: Sequence[str]) -> list[list[int]]:
+        raise AssertionError("呼び出さない")
+
+    with patch("rag_engine.retrieval.query_overflow.report_degraded") as degraded:
+        _, trace = search_overflow_requests(
+            QUESTION,
+            tokenize=lambda text: replace(_tokens(text), truncated_count=1),
+            retrieve=lambda text, top_k: None,
+            extra_budget=ExtraRetrievalBudget(8),
+            coverage_budget=CoverageBudget(),
+            usage=CoverageUsage(),
+            split=split,
+            out_of_time=lambda: True,
+        )
+    degraded.assert_not_called()
+    assert trace["split"] == {"status": "no_time"} and trace["llm_calls"] == 0
+    assert [row["status"] for row in trace["requests"]] == ["unsearched_deadline"]
 
 
 def test_held_queries_are_left_for_the_guide_steps() -> None:

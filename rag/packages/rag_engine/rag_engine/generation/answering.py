@@ -3873,7 +3873,9 @@ def _expand_evidence(
             if split_status := (overflow_trace.get("split") or {}).get("status"):
                 overflow_step.field(
                     "質問の分割",
-                    {"split": "要求に分けた", "failed": "失敗（元の質問のまま続行）"}.get(split_status, "分けていない"),
+                    {"split": "要求に分けた", "failed": "失敗（元の質問のまま続行）", "no_time": "回答の残り時間が足りない"}.get(
+                        split_status, "分けていない"
+                    ),
                 )
             overflow_step.field("追加検索の残り", str(extra_budget.remaining))
             overflow_step.field("未検索", str(sum(status.startswith("unsearched_") for status in statuses)))

@@ -5,6 +5,7 @@ decided: 2026-12-24
 issue: 3667
 guards:
   - rag/packages/rag_engine/tests/test_query_overflow.py
+  - rag/packages/rag_engine/tests/test_supplement_merge.py
   - rag/backend/tests/test_question_requests.py
 ---
 
@@ -43,4 +44,5 @@ D-4714 は回答の前の「小問の事前計画」も持たないと決めて�
 ## 守るテスト
 
 - `rag/packages/rag_engine/tests/test_query_overflow.py`: 検索文が原文の断片から作られる、範囲外の番号を捨てる、すべての要求が既定の枠で検索される、失敗・空・上限内で今の流れを保つ。
+- `rag/packages/rag_engine/tests/test_supplement_merge.py`: 注入した分割が回答の流れに届き、業務ガイドの任意の手順の検索の回数が残る。
 - `rag/backend/tests/test_question_requests.py`: モデルが受け取る形、文を書いた出力を受け取らない、期限の不足で呼ばない。
