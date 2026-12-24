@@ -479,17 +479,35 @@ export async function expandSidebarSections(sidebar: Locator, ...titles: string[
   }
 }
 
-/** 文書一覧は 375px では 3 つの絞り込みを共有シートへまとめる。 */
+/**
+ * 文書一覧は 375px では 3 つの絞り込みを共有シートへまとめる。
+ * シートは閉じる動きの間も見えるので、開閉は `isVisible()` ではなく `data-state` で判定する（#7110）。
+ */
+async function fileListFiltersSheetOpen(page: Page) {
+  return (await page.locator('[data-testid="file-list-toolbar-filters-sheet"][data-state="open"]').count()) > 0;
+}
+
 export async function openFileListFilters(page: Page) {
   const toolbar = page.getByTestId("file-list-toolbar");
-  if ((await toolbar.getAttribute("data-list-toolbar-filters-layout")) === "sheet" && !(await page.getByTestId("file-list-toolbar-filters-sheet").isVisible())) {
+  if ((await toolbar.getAttribute("data-list-toolbar-filters-layout")) === "sheet" && !(await fileListFiltersSheetOpen(page))) {
     await toolbar.getByRole("button", { name: /^絞り込み/ }).click();
   }
 }
 
 export async function closeFileListFilters(page: Page) {
-  const sheet = page.getByTestId("file-list-toolbar-filters-sheet");
-  if (await sheet.isVisible()) await sheet.getByRole("button", { name: "絞り込みを閉じる" }).click();
+  if (await fileListFiltersSheetOpen(page)) {
+    await page.getByTestId("file-list-toolbar-filters-sheet").getByRole("button", { name: "絞り込みを閉じる" }).click();
+  }
+}
+
+/**
+ * `panel`（シート・ダイアログ）の中にフォーカスがあるのを待ってから Escape を押す。
+ * 押したボタンがエラーの表示などに替わると、フォーカスは一度 `body` へ落ちて次のタスクで戻る
+ * （`useKeepFocusInPanel`）。その前の Escape は panel に届かない（#7110）。
+ */
+export async function pressEscapeIn(page: Page, panel: Locator) {
+  await expect.poll(() => panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
 }
 
 /** 文書詳細の処理レシピの「その他の操作」を開き、メニューを返す（工程からの再処理と削除。#5478）。 */

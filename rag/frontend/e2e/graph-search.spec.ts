@@ -2,7 +2,7 @@ import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitFo
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
+import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -937,7 +937,7 @@ for (const role of ["edit", "publish"] as const) {
       await confirm.click();
       await expect(dialog.getByText(/オフラインです/)).toBeVisible();
       expect(writes).toEqual([]);
-      await page.keyboard.press("Escape");
+      await pressEscapeIn(page, dialog);
       await expect(dialog).toHaveCount(0);
     } finally {
       await page.context().setOffline(false);
@@ -2243,7 +2243,7 @@ for (const action of ["確認待ちの保存", "公開", "原文の指定"] as c
       await dialog.getByRole("button", { name, exact: true }).click();
       await expect(dialog.getByText(/オフラインです/)).toBeVisible();
       expect(writes).toEqual([]);
-      await page.keyboard.press("Escape");
+      await pressEscapeIn(page, dialog);
       await expect(dialog).toHaveCount(0);
     } finally {
       await page.context().setOffline(false);
