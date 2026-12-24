@@ -461,28 +461,55 @@ async def test_empty_or_reference_free_or_wrong_type_patch_fails_with_usage(
 @pytest.mark.parametrize(
     "replacement", ["", "説明だけ", "【根拠: nonexistent】", "[[cell:T1:R1:C1]]"]
 )
-async def test_source_patch_requires_actual_known_source_not_data_or_fake_canonical(
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("保持 [[cite:99]] 終了 [[cite:1]]", "保持  終了 [[cite:1]]"),
+        ("[[cite:99]]", None),
+        ("保持 [[cite:99]] [[cell:bad]]", None),
+        ("[[cell:bad]] 保持 [[cite:99]]", "[[cell:T1:R1:C1]] 保持 "),
+    ],
+    ids=["mark-only", "nothing-left", "bad-data", "data-repaired"],
+)
+async def test_unrepaired_source_patch_drops_only_the_mark(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
+    text: str,
+    expected: str | None,
 ) -> None:
+    """直らない引用は偽の参照に替えず印だけを消す。数値の参照の不正は失敗のまま（#7124）。"""
     from app.features.agent import builtin_runtime as runtime
     from app.features.agent.runtime import runtime_repository
 
     current = current_with_data_and_source()
-    original = sdk_result("保持 [[cite:99]] 終了")
+    original = sdk_result(text)
+    calls: list[int] = []
+    # 数値の参照が先にある回答では、数値だけが直って引用が直らない。
+    replacements = [replacement]
+    if text.startswith("[[cell:"):
+        replacements = ["[[cell:T1:R1:C1]]", replacement]
 
     async def run_sdk(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
         result = sdk_result("patch")
         result.final_output = ReferencePatches(
-            patches=[ReferencePatch(target_id="P1", replacement=replacement)]
+            patches=[
+                ReferencePatch(target_id=f"P{number}", replacement=value)
+                for number, value in enumerate(replacements, start=1)
+            ]
         )
         return result
 
     monkeypatch.setattr(runtime_repository, "get_run", lambda _: current)
     monkeypatch.setattr(runtime_repository, "record_tool_grounding", lambda *args: None)
     monkeypatch.setattr(runtime, "_run_sdk", run_sdk)
-    with pytest.raises(DataReferenceError, match="取得済み参照"):
-        await runtime._require_data_references(current, Agent(name="合成"), original, None)
+    repair = runtime._require_data_references(current, Agent(name="合成"), original, None)
+    if expected is None:
+        with pytest.raises(DataReferenceError):
+            await repair
+    else:
+        assert (await repair).final_output == expected
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("replacement", ["[[cite:1]]", "【根拠: chunk-a】"])
@@ -523,3 +550,58 @@ def test_invalid_table_cannot_disappear_or_drop_its_reference_kind() -> None:
             plan.apply(
                 response(plan, [replacement]), current_answer=matrix, references=accepted_references
             )
+
+
+@pytest.mark.parametrize(
+    ("text", "replacement", "expected"),
+    [
+        # 引用の書き方だけが誤った、数値の無い表。
+        (
+            "| 項目 | 根拠 |\n|---|---|\n| 合成 | [[cite:1, 2]] |",
+            "",
+            "| 項目 | 根拠 |\n|---|---|\n| 合成 |  |",
+        ),
+        # 数値と引用の両方が誤った表。数値だけを直し、戻せない引用を外した。
+        ("| 値 | 根拠 |\n|---|---|\n| 99 | [[cite:99]] |", "[[table:T1]]", "[[table:T1]]"),
+        # 戻せる引用が元の表にあれば、外した修正は受け付けない。
+        ("| 値 | 根拠 |\n|---|---|\n| 99 | [[cite:1]] [[cite:99]] |", "[[table:T1]]", None),
+        # 参照でない数値が残る表は、引用の印を消しても出さない。
+        ("| 値 | 根拠 |\n|---|---|\n| 99 | [[cite:99]] |", "", None),
+    ],
+    ids=["text-table", "data-repaired", "valid-citation-lost", "literal-number"],
+)
+def test_tables_with_unresolved_citations(
+    text: str, replacement: str, expected: str | None
+) -> None:
+    from app.features.agent import source_handles
+    from app.features.agent.answer_data import data_index, has_data_reference
+
+    current = current_with_data_and_source()
+    index = data_index(current.steps, current.metadata, trusted_sources=frozenset({"chunk-a"}))
+
+    def source(value: str) -> str:
+        return source_handles.render_citations(current.metadata, value)
+
+    def references(value: str) -> frozenset[str]:
+        index.render(source(value))
+        kinds = {"data"} if has_data_reference(value) else set()
+        return frozenset(kinds | ({"source"} if "[[cite:" in value else set()))
+
+    plan = plan_patches(text, index.render, validate_source=source)
+    value = response(plan, [replacement])
+
+    def apply() -> str:
+        return plan.apply(
+            value,
+            current_answer=text,
+            references=references,
+            drop_citations=lambda part: source_handles.drop_unresolved_citations(
+                current.metadata, part
+            ),
+        )
+
+    if expected is None:
+        with pytest.raises(DataReferenceError):
+            apply()
+    else:
+        assert apply() == expected

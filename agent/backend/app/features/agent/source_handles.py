@@ -37,6 +37,9 @@ _CONTENT = frozenset({"text", "excerpt", "answer", "parent_text"})
 _SCHEMES = ("doc://", "chunk://", "section://")
 _HANDLE = re.compile(r"(?:doc|chunk|section)://[1-9][0-9]*\Z")
 _CITATION = re.compile(r"\[\[cite:([1-9][0-9]*)\]\]")
+# 引用のつもりの印（番号の誤り・閉じ忘れを含む）。閉じた印は中身ごと、閉じていない印は番号までとし、
+# 後の本文は含めない。
+_CITATION_LIKE = re.compile(r"\[\[cite:(?:[^\[\]\r\n]*\]\]|[0-9A-Za-z_-]*\]?)")
 
 SOURCE_INSTRUCTIONS = (
     "## Step 1: 取得した根拠を読む\n"
@@ -259,3 +262,25 @@ def render_citations(
         return "【根拠: " + str(entry["value"]) + "】"
 
     return _CITATION.sub(replace, answer)
+
+
+def drop_unresolved_citations(
+    metadata: Mapping[str, Any],
+    answer: str,
+    *,
+    available_sources: Collection[tuple[str, str]] | None = None,
+) -> str:
+    """取得した根拠に戻せない引用の印だけを消す（D-4714）。本文とほかの引用は変えない。
+
+    別の根拠には付け替えない。対応表の破損は印の誤りではないので、例外のまま返す。
+    """
+    _entries(metadata)
+
+    def keep(match: re.Match[str]) -> str:
+        try:
+            render_citations(metadata, match[0], available_sources=available_sources)
+        except SourceHandleError:
+            return ""
+        return match[0]
+
+    return _CITATION_LIKE.sub(keep, answer)

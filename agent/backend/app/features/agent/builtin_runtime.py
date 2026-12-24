@@ -58,6 +58,7 @@ from agents import (
     ToolsToFinalOutputResult,
     set_tracing_disabled,
 )
+from agents.exceptions import ModelBehaviorError
 from agents.items import ModelResponse
 from agents.run_config import (
     CallModelData,
@@ -5387,10 +5388,31 @@ async def _require_output(
 
 def _render_source_citations(run: Any, answer: str) -> str:
     """保存した番号と、現在の実行結果から復元できる根拠の両方を照合する。"""
-    available = {
+    return source_handles.render_citations(
+        run.metadata, answer, available_sources=_passed_source_ids(run)
+    )
+
+
+def _passed_source_ids(run: Any) -> set[tuple[str, str]]:
+    return {
         (item["document_id"], item["chunk_id"]) for item in passed_evidence(run.steps, limit=None)
     }
-    return source_handles.render_citations(run.metadata, answer, available_sources=available)
+
+
+def _without_unresolved_citations(run: Any, text: str) -> str:
+    """根拠に戻せない引用の印だけを消し、回答を失敗にしない（#7124。D-4714）。"""
+    kept = source_handles.drop_unresolved_citations(
+        run.metadata, text, available_sources=_passed_source_ids(run)
+    )
+    if kept != text:
+        logger.warning("builtin_runtime_unresolved_citations_dropped", extra={"run_id": run.id})
+    return kept
+
+
+def _require_answer_left(answer: str) -> str:
+    if not answer.strip():
+        raise source_handles.SourceHandleError("根拠に戻せない引用のほかに回答がありません。")
+    return answer
 
 
 def _citable_source_ids(run: Any) -> frozenset[str]:
@@ -5431,7 +5453,10 @@ def _citable_source_ids(run: Any) -> frozenset[str]:
 async def _require_data_references(
     run: Any, sdk_agent: Agent[Any], result: Any, data_scopes: data_scope.AgentDataScopes | None
 ) -> Any:
-    """数値表とデータ参照の形式を検証し、不正な形式だけ一度差し戻す。"""
+    """数値表・データ参照・根拠の引用を検証し、不正な形式だけ一度差し戻す。
+
+    差し戻しても直らない根拠の引用は印だけを消す（D-4714）。数値の参照の不正は失敗のまま。
+    """
     from app.features.agent.runtime import runtime_repository
 
     if list(getattr(result, "interruptions", []) or []):
@@ -5474,26 +5499,32 @@ async def _require_data_references(
     repair_agent = copy(sdk_agent)
     repair_agent.tools = []
     repair_agent.output_type = ReferencePatches
-    repaired = await _run_sdk(
-        run.id,
-        repair_agent,
-        tool_grounding.retry_input(
-            result.to_input_list(),
-            "",
-            head=PATCH_INSTRUCTIONS + "\n" + json.dumps(plan.payload(), ensure_ascii=False),
-        ),
-        context=context,
-    )
+    try:
+        repaired = await _run_sdk(
+            run.id,
+            repair_agent,
+            tool_grounding.retry_input(
+                result.to_input_list(),
+                "",
+                head=PATCH_INSTRUCTIONS + "\n" + json.dumps(plan.payload(), ensure_ascii=False),
+            ),
+            context=context,
+        )
+        response = ReferencePatches.model_validate(repaired.final_output)
+    except (ModelBehaviorError, ValueError):
+        # 応答が契約の JSON でない。修正が無いのと同じ（数値の参照の不正は apply が失敗にする）。
+        repaired = copy(result)
+        repaired.context_wrapper = context
+        response = ReferencePatches(patches=[])
     # 適用時に失敗しても、修正呼び出しの累計usageを失わない。
     result.context_wrapper = repaired.context_wrapper
-    try:
-        response = ReferencePatches.model_validate(repaired.final_output)
-    except ValueError as exc:
-        raise DataReferenceError("参照修正の応答形式が不正です。") from exc
     patched = plan.apply(
-        response, current_answer=_answer_text(result.final_output), references=validate
+        response,
+        current_answer=_answer_text(result.final_output),
+        references=validate,
+        drop_citations=lambda text: _without_unresolved_citations(current, text),
     )
-    validate(patched)
+    validate(_require_answer_left(patched))
     return applied_result(result, repaired, patched)
 
 
@@ -5765,6 +5796,9 @@ async def _finish(
         return
     answer = _answer_text(result.final_output)
     data_run = runtime_repository.get_run(run_id)
+    kept = _without_unresolved_citations(data_run, answer)
+    if kept != answer:
+        answer = _require_answer_left(kept)
     answer = _render_source_citations(data_run, answer)
     answer = data_index(
         data_run.steps,
