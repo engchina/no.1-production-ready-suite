@@ -101,7 +101,8 @@ def test_unknown_citation_fails_closed(answer: str) -> None:
         ("前 [[cite:1, 2]]後", "前 後"),
         ("前 [[cite:1] 後の本文", "前  後の本文"),
         ("前 [[cite:1 後の本文\n次の行 [[cite:1]]", "前  後の本文\n次の行 [[cite:1]]"),
-        ("前 [[cite:後の本文]]", "前 後の本文]]"),
+        ("前 [[cite:1、2]]後", "前 後"),
+        ("前 [[cite:別の書き方]]後", "前 後"),
         ("前 [[cell:bad]] [[cite:1]]", "前 [[cell:bad]] [[cite:1]]"),
     ],
 )
@@ -142,7 +143,7 @@ def test_a_link_is_readable_but_not_citable_until_its_source_is_returned() -> No
 
 
 @pytest.mark.parametrize("approval", [False, True])
-@pytest.mark.parametrize("invalid_replies", [0, 1, 2])
+@pytest.mark.parametrize("invalid_replies", [0, 1, 2, 3])
 def test_runtime_decodes_before_mcp_and_retains_real_source_after_approval(
     monkeypatch: pytest.MonkeyPatch, approval: bool, invalid_replies: int
 ) -> None:
@@ -200,6 +201,8 @@ def test_runtime_decodes_before_mcp_and_retains_real_source_after_approval(
     if invalid_replies:
         replacement = "[[cite:1]]" if invalid_replies == 1 else "[[cite:99]]"
         last = json.dumps({"patches": [{"target_id": "P1", "replacement": replacement}]})
+        if invalid_replies == 3:  # 修正の応答が契約の JSON でない。
+            last = "修正できません。"
         answers = [[assistant_message("根拠 [[cite:99]]")], [assistant_message(last)]]
     model = _script(
         monkeypatch,
@@ -247,7 +250,7 @@ def test_runtime_decodes_before_mcp_and_retains_real_source_after_approval(
         assert len(fake.calls_of("rag_read_source")) == 1
         if invalid_replies:
             assert not model.calls[-1].tools
-        if invalid_replies == 2:
+        if invalid_replies >= 2:
             # 直らない引用は印だけを消し、回答を残す（#7124。D-4714）。根拠には付け替えない。
             assert actual.status.value == "completed"
             assert (run_answer_text(actual) or "").strip() == "根拠"

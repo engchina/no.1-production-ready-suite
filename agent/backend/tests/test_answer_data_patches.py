@@ -550,3 +550,58 @@ def test_invalid_table_cannot_disappear_or_drop_its_reference_kind() -> None:
             plan.apply(
                 response(plan, [replacement]), current_answer=matrix, references=accepted_references
             )
+
+
+@pytest.mark.parametrize(
+    ("text", "replacement", "expected"),
+    [
+        # 引用の書き方だけが誤った、数値の無い表。
+        (
+            "| 項目 | 根拠 |\n|---|---|\n| 合成 | [[cite:1, 2]] |",
+            "",
+            "| 項目 | 根拠 |\n|---|---|\n| 合成 |  |",
+        ),
+        # 数値と引用の両方が誤った表。数値だけを直し、戻せない引用を外した。
+        ("| 値 | 根拠 |\n|---|---|\n| 99 | [[cite:99]] |", "[[table:T1]]", "[[table:T1]]"),
+        # 戻せる引用が元の表にあれば、外した修正は受け付けない。
+        ("| 値 | 根拠 |\n|---|---|\n| 99 | [[cite:1]] [[cite:99]] |", "[[table:T1]]", None),
+        # 参照でない数値が残る表は、引用の印を消しても出さない。
+        ("| 値 | 根拠 |\n|---|---|\n| 99 | [[cite:99]] |", "", None),
+    ],
+    ids=["text-table", "data-repaired", "valid-citation-lost", "literal-number"],
+)
+def test_tables_with_unresolved_citations(
+    text: str, replacement: str, expected: str | None
+) -> None:
+    from app.features.agent import source_handles
+    from app.features.agent.answer_data import data_index, has_data_reference
+
+    current = current_with_data_and_source()
+    index = data_index(current.steps, current.metadata, trusted_sources=frozenset({"chunk-a"}))
+
+    def source(value: str) -> str:
+        return source_handles.render_citations(current.metadata, value)
+
+    def references(value: str) -> frozenset[str]:
+        index.render(source(value))
+        kinds = {"data"} if has_data_reference(value) else set()
+        return frozenset(kinds | ({"source"} if "[[cite:" in value else set()))
+
+    plan = plan_patches(text, index.render, validate_source=source)
+    value = response(plan, [replacement])
+
+    def apply() -> str:
+        return plan.apply(
+            value,
+            current_answer=text,
+            references=references,
+            drop_citations=lambda part: source_handles.drop_unresolved_citations(
+                current.metadata, part
+            ),
+        )
+
+    if expected is None:
+        with pytest.raises(DataReferenceError):
+            apply()
+    else:
+        assert apply() == expected

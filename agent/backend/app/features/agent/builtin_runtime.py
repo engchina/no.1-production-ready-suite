@@ -58,6 +58,7 @@ from agents import (
     ToolsToFinalOutputResult,
     set_tracing_disabled,
 )
+from agents.exceptions import ModelBehaviorError
 from agents.items import ModelResponse
 from agents.run_config import (
     CallModelData,
@@ -5478,23 +5479,25 @@ async def _require_data_references(
     repair_agent = copy(sdk_agent)
     repair_agent.tools = []
     repair_agent.output_type = ReferencePatches
-    repaired = await _run_sdk(
-        run.id,
-        repair_agent,
-        tool_grounding.retry_input(
-            result.to_input_list(),
-            "",
-            head=PATCH_INSTRUCTIONS + "\n" + json.dumps(plan.payload(), ensure_ascii=False),
-        ),
-        context=context,
-    )
+    try:
+        repaired = await _run_sdk(
+            run.id,
+            repair_agent,
+            tool_grounding.retry_input(
+                result.to_input_list(),
+                "",
+                head=PATCH_INSTRUCTIONS + "\n" + json.dumps(plan.payload(), ensure_ascii=False),
+            ),
+            context=context,
+        )
+        response = ReferencePatches.model_validate(repaired.final_output)
+    except (ModelBehaviorError, ValueError):
+        # 応答が契約の JSON でない。修正が無いのと同じ（数値の参照の不正は apply が失敗にする）。
+        repaired = copy(result)
+        repaired.context_wrapper = context
+        response = ReferencePatches(patches=[])
     # 適用時に失敗しても、修正呼び出しの累計usageを失わない。
     result.context_wrapper = repaired.context_wrapper
-    try:
-        response = ReferencePatches.model_validate(repaired.final_output)
-    except ValueError:
-        # 修正が 1 件も無いのと同じ。数値の参照が不正なら apply が失敗にする。
-        response = ReferencePatches(patches=[])
     patched = plan.apply(
         response,
         current_answer=_answer_text(result.final_output),

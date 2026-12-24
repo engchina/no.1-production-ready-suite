@@ -37,8 +37,9 @@ _CONTENT = frozenset({"text", "excerpt", "answer", "parent_text"})
 _SCHEMES = ("doc://", "chunk://", "section://")
 _HANDLE = re.compile(r"(?:doc|chunk|section)://[1-9][0-9]*\Z")
 _CITATION = re.compile(r"\[\[cite:([1-9][0-9]*)\]\]")
-# 引用のつもりの印（番号の誤り・閉じ忘れを含む）。閉じていない印の後の本文は含めない。
-_CITATION_LIKE = re.compile(r"\[\[cite:(?:[0-9A-Za-z_,;:/.# -]*\]\]|[0-9A-Za-z_-]*\]?)")
+# 引用のつもりの印（番号の誤り・閉じ忘れを含む）。閉じた印は中身ごと、閉じていない印は番号までとし、
+# 後の本文は含めない。
+_CITATION_LIKE = re.compile(r"\[\[cite:(?:[^\[\]\r\n]*\]\]|[0-9A-Za-z_-]*\]?)")
 
 SOURCE_INSTRUCTIONS = (
     "## Step 1: 取得した根拠を読む\n"

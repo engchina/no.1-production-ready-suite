@@ -100,12 +100,14 @@ class PatchPlan:
                 raise DataReferenceError("参照修正の対象の範囲が一致しません。")
             replacement = patches.get(target.target_id, "")
             if not replacement.strip() or not accepted(replacement, target.required_references):
-                data_only = set(target.required_references) - {"source"}
-                for text in (target.text, replacement):
-                    dropped = drop_citations(text)
-                    if dropped != text and accepted(dropped, data_only):
-                        replacement = dropped
-                        break
+                kept = drop_citations(target.text)
+                repaired = drop_citations(replacement)
+                if kept != target.text and accepted(kept, ()):
+                    # 誤りは引用だけ。元の文から、その印だけを消す。
+                    replacement = kept
+                elif accepted(repaired, {"data", *_required_references(kept, failed=frozenset())}):
+                    # 数値の参照は直った。戻せる引用が元の文にあれば、修正にも求める。
+                    replacement = repaired
                 else:
                     raise DataReferenceError(
                         "修正箇所には対応する種類の取得済み参照を残してください。"
