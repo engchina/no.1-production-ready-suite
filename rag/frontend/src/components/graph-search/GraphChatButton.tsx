@@ -9,17 +9,17 @@ import { APP_ROUTES } from "@/lib/routes";
 import { removeWorkspace, useWorkspaceState, writeWorkspace } from "@/lib/workspace-state";
 import type { Result } from "./graph";
 
-type Draft = { profileId: string; id: string; documentId: string; chunkId: string };
+type Draft = { profileId: string; id: string; documentId: string; chunkId: string; name: string };
 
 function isDraft(value: unknown): value is Draft | null {
   if (value === null) return true;
   if (!value || typeof value !== "object") return false;
   const data = value as Partial<Draft>;
-  return [data.id, data.profileId, data.documentId, data.chunkId].every((v) => typeof v === "string" && v.length > 0);
+  return [data.id, data.profileId, data.documentId, data.chunkId, data.name].every((v) => typeof v === "string" && v.length > 0);
 }
 
-export function GraphChatButton({ profileId, evidence, question }: {
-  profileId?: string; evidence: Result["evidence"][number]; question?: string;
+export function GraphChatButton({ profileId, evidence, name, question }: {
+  profileId?: string; evidence: Result["evidence"][number]; name: string; question?: string;
 }) {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -27,8 +27,8 @@ export function GraphChatButton({ profileId, evidence, question }: {
   if (!profileId || !auth.hasPermission(MENU_PERMISSIONS.chat) || !auth.hasPermission(MENU_PERMISSIONS.graphSearch)) return null;
   function open() {
     if (!profileId) return;
-    // 本文は保存しない。送信時にサーバーが原文と閲覧権限を確認する。
-    const draft: Draft = { profileId, id: evidence.id, documentId: evidence.document_id, chunkId: evidence.chunk_id };
+    // 本文は保存しない。見出しは表示だけに使う（#7152）。送信時にサーバーが原文と閲覧権限を確認する。
+    const draft: Draft = { profileId, id: evidence.id, documentId: evidence.document_id, chunkId: evidence.chunk_id, name };
     if (!writeWorkspace("chat.graphSource", draft)) {
       setError(true);
       return;
@@ -51,7 +51,7 @@ export function useGraphDraft(profileId: string | null) {
   function options(disabled: boolean, focus: () => void) {
     if (!active) return undefined;
     return <div className="min-w-0" data-testid="chat-graph-source">
-      <SelectedSources label={t("graph.only")} items={[{ id: active.id, name: active.documentId, location: active.chunkId }]}
+      <SelectedSources label={t("graph.only")} items={[{ id: active.id, name: active.name }]}
         removeLabel={(name) => t("fileReview.remove", { name })} onRemove={clear} disabled={disabled} focusAfterLast={focus} />
     </div>;
   }

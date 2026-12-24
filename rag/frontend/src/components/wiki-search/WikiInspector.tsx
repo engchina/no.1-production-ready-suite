@@ -9,7 +9,7 @@ import { WikiRelationLabel, wikiRelationText } from "@/components/knowledge-base
 import { ApiErrorState } from "@/components/StateViews";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
-import { relationTarget, relationsKey, treeNode } from "./wiki-graph-loaders";
+import { originalQuery, relationTarget, relationsQuery, treeNode } from "./wiki-graph-loaders";
 import type { WikiGraphEdge, WikiGraphNode } from "./wiki-graph-model";
 import { wikiNodeTitle } from "./WikiGraphView";
 import {
@@ -32,8 +32,7 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
   const group = relation ? [...edges.values()].filter((item) => item.source === edge.source && item.target === edge.target && item.kind !== "contains" && item.kind !== "more") : [edge];
   const source = nodes.get(edge.source);
   const original = useQuery({
-    queryKey: ["wiki-explorer", scope, "original", edge.source],
-    queryFn: ({ signal }) => wikiApi.original(scope, edge.source, signal),
+    ...originalQuery(scope, edge.source),
     enabled: relation && source?.kind === "unit",
     retry: false,
   });
@@ -119,8 +118,7 @@ interface Props {
 
 function useOriginal(scope: WikiScope, node: WikiGraphNode) {
   return useQuery({
-    queryKey: ["wiki-explorer", scope, "original", node.id],
-    queryFn: ({ signal }) => wikiApi.original(scope, node.id, signal),
+    ...originalQuery(scope, node.id),
     enabled: node.kind === "unit",
     retry: false,
   });
@@ -166,9 +164,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
   // 関係は「関係」のタブを開いたときに読む（選ぶたびに読むと、原文・線の照会と重なって DB の読み取りの
   // 上限に当たる。#5966）。展開は別に読み、同じ鍵の結果を使い回す。
   const relations = useQuery({
-    queryKey: relationsKey(scope, node.id),
-    queryFn: ({ signal }) => wikiApi.allRelations(scope, node.id, signal),
-    staleTime: 60_000,
+    ...relationsQuery(scope, node.id),
     enabled: unit && tab === "relations",
     retry: false,
   });
@@ -266,7 +262,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
               <ApiErrorState error={relations.error} fallback={t("wiki.graph.error")} onRetry={() => void relations.refetch()} />
             ) : (
               <div className="space-y-2">
-                {groups.size > 0 && (
+                {groups.size > 1 && (
                   <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("wiki.search.directRelations")}>
                     {[...groups.values()].map((group) => {
                       const active = filter?.relation === group.relation && filter.direction === group.direction;

@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import type { WikiGraphRelation, WikiGraphRelationItem, WikiGraphTreeNode } from "@/lib/api";
 import { WIKI_GRAPH_SETTINGS } from "./wiki-graph-settings";
 import { edgeKey, type WikiExpansion, type WikiGraphEdge, type WikiGraphNode, type WikiNeighbor } from "./wiki-graph-model";
@@ -10,9 +10,19 @@ export const WIKI_RELATION_KINDS: readonly WikiGraphRelation[] = ["reference", "
 export const relationsKey = (scope: WikiScope, id: string) => ["wiki-explorer", scope, "all-relations", id] as const;
 export const documentNeighborsKey = (scope: WikiScope, id: string) => ["wiki-explorer", scope, "document-neighbors", id] as const;
 
+/*
+ * 詳細（useQuery）と、選択・展開（fetchQuery）が使い回す照会。`signal` は使わない: 使うと、詳細が別の項目へ移って観測する
+ * 部品がなくなったときに通信が取り消され、同じ通信を待つ fetchQuery も CancelledError で失敗する（#7151）。オフラインの保留も取り消されるので、
+ * `networkMode: "always"` で保留にせず、通信の失敗として出す。
+ */
+export const originalQuery = (scope: WikiScope, id: string) =>
+  queryOptions({ queryKey: ["wiki-explorer", scope, "original", id], queryFn: () => wikiApi.original(scope, id), staleTime: 60_000, networkMode: "always" });
+export const relationsQuery = (scope: WikiScope, id: string) =>
+  queryOptions({ queryKey: relationsKey(scope, id), queryFn: () => wikiApi.allRelations(scope, id), staleTime: 60_000, networkMode: "always" });
+
 /** 単位の関係を 1 回で取り切り、同じ単位では使い回す（図と詳細で共有。#5916）。 */
 export function fetchAllRelations(client: QueryClient, scope: WikiScope, id: string): Promise<WikiRelations> {
-  return client.fetchQuery({ queryKey: relationsKey(scope, id), queryFn: ({ signal }) => wikiApi.allRelations(scope, id, signal), staleTime: 60_000 });
+  return client.fetchQuery(relationsQuery(scope, id));
 }
 
 export function unitNode(unit: { id: string; label: string; document_id: string; document_name: string; path?: string[] }): WikiGraphNode {

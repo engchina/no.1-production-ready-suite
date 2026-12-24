@@ -44,7 +44,7 @@ export const wikiJa = {
   "wiki.empty": "検索可能な文書を追加すると構築が始まります。",
   "wiki.search.subtitle": "原文と関連資料を検索します。",
   "wiki.search.kb": "ナレッジベース",
-  "wiki.search.allKb": "すべてのナレッジベース",
+  "wiki.search.allKb": "すべて",
   "wiki.search.results": "検索結果と関係",
   "wiki.search.hits": "検索結果",
   "wiki.search.documents": "文書一覧",

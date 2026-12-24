@@ -128,9 +128,6 @@
   .wiki-explorer-split[data-inspector="open"][data-view="list"] {
     grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem);
   }
-  .wiki-explorer-split[data-inspector="open"][data-view="list"] {
-    align-items: start;
-  }
   .wiki-explorer-split[data-inspector="open"][data-view="graph"] > .wiki-explorer-detail {
     margin-bottom: 0.75rem;
   }

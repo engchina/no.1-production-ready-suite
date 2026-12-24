@@ -6,7 +6,7 @@ import type { CitationResult } from "./GraphCitationResults";
 export type CitationOrigin = { id: string; kb_id: string };
 type View =
   | { kind: "loading" }
-  | { kind: "failed"; reason: "offline" | "stale" | "manualFailed" | "suggestLimit" | "suggestFailed" | "unavailable" | "failed" }
+  | { kind: "failed"; reason: "offline" | "stale" | "manualFailed" | "suggestLimit" | "suggestFailed" | "tooMany" | "unavailable" | "failed" }
   | { kind: "result"; data: CitationResult; question?: string };
 
 export function useGraphCitations(profileId: string | undefined, names: Map<string, string>, stale: () => void) {
@@ -52,7 +52,9 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
       }
       setView({ kind: "failed", reason: suggest
         ? error instanceof ApiError && error.status === 422 ? "suggestLimit" : "suggestFailed"
-        : !question ? "manualFailed" :
+        : !question
+        // もう絞れないときは、絞る案内を出さない（#7153）。
+        ? names.size > 1 ? "manualFailed" : error instanceof ApiError && error.status === 422 ? "tooMany" : "failed" :
         error instanceof ApiError && error.status === 422 ? "unavailable" : "failed" });
     } finally {
       active.current = null;

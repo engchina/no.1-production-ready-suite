@@ -91,7 +91,8 @@ test("対象の検索・回答プロファイルは 1 つを選ぶ欄で、検�
   await page.goto("/search");
 
   const trigger = page.getByRole("button", { name: /検索・回答プロファイル/ });
-  await expect(trigger).toContainText("未選択");
+  // ラベルを見せない欄は、何を選ぶ欄かを値の位置に出す（#7153）。
+  await expect(trigger).toContainText("検索・回答プロファイルを選択");
   // 必須はラベルの「必須」のタグで読み上げる（ボタンは aria-required を持てない。#1595。compact は値の後ろに必須を置く。#6115）。
   await expect(trigger).not.toHaveAttribute("aria-required");
   await expect(trigger).toHaveAccessibleName(/検索・回答プロファイル.*必須/);
@@ -369,13 +370,13 @@ for (const viewport of [
     await mockAnswerHistory(page, 0);
     await mockChat(page, "bv-1");
 
-    const measure = async () => {
+    const measure = async (placeholder: string) => {
       const trigger = page.getByRole("button", { name: /検索・回答プロファイル/ });
       await expect(trigger).toBeVisible();
-      await expect(trigger).toContainText("未選択");
+      await expect(trigger).toContainText(placeholder);
       await expect(trigger).not.toHaveAttribute("aria-required");
-      // compact（チャット）は「ラベル 値 必須」、上のラベルの欄（検索）は「ラベル 必須 値」（#4560）。
-      await expect(trigger).toHaveAccessibleName(/^検索・回答プロファイル\s*(必須\s*未選択|未選択\s*必須)$/);
+      // compact は「ラベル 値 必須」（#4560）。
+      await expect(trigger).toHaveAccessibleName(new RegExp(`^検索・回答プロファイル\\s*${placeholder}\\s*必須$`));
       await expect(page.getByText("選んだ検索・回答プロファイルが参照するナレッジベースを検索し")).toHaveCount(0);
       const box = await trigger.evaluate((button) => {
         const container = button.parentElement!.parentElement!;
@@ -398,9 +399,9 @@ for (const viewport of [
     };
 
     await page.goto("/search");
-    const search = await measure();
+    const search = await measure("検索・回答プロファイルを選択");
     await page.goto("/chat");
-    const chat = await measure();
+    const chat = await measure("未選択");
     // 未選択の「必須」は値の直後に共有の間隔で置き、矢印だけを右端に残す（値と矢印の中ほどに浮かせない。#5384）。
     const badgeLayout = await page.getByRole("button", { name: /検索・回答プロファイル/ }).evaluate((button) => {
       const badge = button.querySelector<HTMLElement>("[id$='-required']")!;

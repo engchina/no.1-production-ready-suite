@@ -1,5 +1,5 @@
 import {
-  Button, Card, CombinedBanner, CursorPagination, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
+  ActionMenuButton, Button, Card, CombinedBanner, CursorPagination, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
   ListScrollRegion, Pagination, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, RowTitleButton, SelectField, Skeleton,
   staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
 } from "@production-ready/ui";
@@ -136,7 +136,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   const item = node ?? edge;
   const condition = edge && publishedAssessment(result, edge)?.condition;
   const conditionFiltered = !!edge && !!assessments.get(edge.id)?.condition && !condition;
-  const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
+  const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : [];
   const description = item && !edge?.same_identity && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
   function changeKinds(next: ReadonlySet<string>) {
@@ -207,13 +207,21 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" value={direction}
     {...(view === "paths" ? { size: "md" } : { size: "sm", labelPlacement: "inline" })}
     onValueChange={setDirection} options={([ "both", "out", "in" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />;
+  const edit = () => {
+    if (!item || !onEdit) return;
+    setSheet(false);
+    onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
+      label: "label" in item ? item.label : edgeLabel(item) });
+  };
   const detail = !item ? <>
     <GraphInspectorHeader as="h2" />
     <p className="pr-graph-inspector-body text-sm text-fg-muted">{t("graph.choose")}</p>
   </> : <>
     <GraphInspectorHeader as="h2" kind={typeLabel(item)} title={node?.label ?? (edge && edgeLabel(edge))} />
     <Tabs className="pr-graph-inspector-tabs" idPrefix="graph-inspector" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
-      { id: "detail", label: t("graph.overview") }, { id: "links", label: t("graph.relations"), count: connected.length },
+      { id: "detail", label: t("graph.overview") },
+      // 関係の始点と終点は「概要」に出すので、関係を選んだときは出さない（#7153）。
+      ...(node ? [{ id: "links", label: t("graph.relations"), count: connected.length }] : []),
       { id: "evidence", label: t("graph.evidence"), count: evidence.length },
     ]} />
     <div className="pr-graph-inspector-body text-sm">
@@ -236,15 +244,10 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
           {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
           {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) :
             isDirected(edge) ? t(i ? "graph.to" : "graph.from") : t("graph.edge.endpoint"), id + i))}
-          {!edge?.same_identity && <div className="border-t border-border pt-3 text-xs text-fg-muted">
-            <p>{t("graph.version")}</p><p className="font-mono">{item.build_id}</p>
-          </div>}
         </div>
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="links" value={tab}>
-        {!connected.length ? t("graph.emptyRelations") : node ?
-          <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> :
-          connected.map((e) => row(e.id, edgeLabel(e), edgeScope(e)))}
+        {node && (connected.length ? <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> : t("graph.emptyRelations"))}
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
@@ -259,7 +262,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
             onClick={() => onCite(e)}>{t("graph.cite.open")}</Button>}
           {onSuggest && tab === "evidence" && <Button size="sm" variant="secondary" wrap icon={Route} disabled={busy}
             onClick={() => onSuggest(e)}>{t("graph.suggest.open")}</Button>}
-          <GraphChatButton profileId={profileId} evidence={e} question={question} />
+          <GraphChatButton profileId={profileId} evidence={e} question={question} name={sourceLabels.headings.get(e.id) ?? t("graph.evidence")} />
           </div>
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
@@ -268,22 +271,20 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       {node && <>
         {view !== "paths" && directionField}
         <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
-        <Button size="sm" wrap variant="secondary" disabled={busy || loaded.nodes.length >= 300}
-          onClick={() => expand(node.id, true)}>{t("graph.expandEvidence")}</Button>
         {branch?.expandedDirection === direction && branch.next_cursor &&
           <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
             onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
-        {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
-        <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
-        {view === "graph" && <Button size="sm" variant="secondary" icon={Focus} onClick={() => {
-          camera.current?.centerNode(node.id); setSheet(false);
-        }}>{t("wiki.graph.focusSelection")}</Button>}
+        <ActionMenuButton label={t("common.objectActions.more")} ariaLabel={`${t("common.objectActions.more")}（${node.label}）`} testId="graph-node-actions" actions={[
+          { id: "evidence", label: t("graph.expandEvidence"), disabled: busy || loaded.nodes.length >= 300, onSelect: () => expand(node.id, true) },
+          { id: "collapse", label: t("wiki.graph.collapse"), visible: layers.additions.has(node.id), disabled: busy, onSelect: () => onCollapse(node.id) },
+          { id: "path", label: t("graph.findPath"), icon: Route, onSelect: () => path(selected.filter((id) => byId.has(id))) },
+          { id: "focus", label: t("wiki.graph.focusSelection"), icon: Focus, visible: view === "graph", onSelect: () => {
+            camera.current?.centerNode(node.id); setSheet(false);
+          } },
+          { id: "edit", label: t("graph.corrections"), visible: !!onEdit, disabled: busy, onSelect: edit },
+        ]} />
       </>}
-      {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
-        setSheet(false);
-        onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
-          label: "label" in item ? item.label : edgeLabel(item) });
-      }}>{t("graph.corrections")}</Button>}
+      {edge && <Button size="sm" variant="secondary" disabled={busy} onClick={edit}>{t("graph.corrections")}</Button>}
     </div>}
   </>;
   const inspectorFrame = <GraphInspector label={t("graph.details")} closeLabel={t("wiki.search.closeDetail")} narrow={narrow}
@@ -318,6 +319,11 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       </div>
     </Card>;
   }
+  // 検索結果のページ送りは件数の行に置く。結果が 0 件のページでも前へ戻れるようにする（#7153）。
+  const pager = <CursorPagination depth={(layers.base.page ?? 1) - 1} count={layers.base.nodes.length}
+    nextCursor={layers.base.next_cursor} disabled={busy} ariaLabel={t("graph.pages")} className="ml-auto w-40"
+    onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
+    onNext={(cursor) => onPage(cursor, view)} />;
   return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
@@ -342,23 +348,19 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         {action}
       </div>
     </div>
-    <CursorPagination depth={(layers.base.page ?? 1) - 1} count={layers.base.nodes.length}
-      nextCursor={layers.base.next_cursor} disabled={busy} ariaLabel={t("graph.pages")}
-      className="border-b border-border px-3 py-1"
-      onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
-      onNext={(cursor) => onPage(cursor, view)} />
+    {!loaded.nodes.length && <div className="px-3 py-1 empty:hidden">{pager}</div>}
     {progress || (start && question ? <GraphStartChoice start={start} question={question} narrow={narrow} notices={notices}
       nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> :
-      <CombinedBanner className="m-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
+      <CombinedBanner className="mx-3 mt-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
         title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
         children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
     {!loaded.nodes.length ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
-          <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+          <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
             <span>{t("graph.method", { method: t(`graph.${result.strategy}`) })}</span>
-          </div>
+          </div>{pager}</div>
           <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
             <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
