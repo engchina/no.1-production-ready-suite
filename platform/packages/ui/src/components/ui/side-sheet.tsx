@@ -46,6 +46,11 @@ export interface SideSheetProps {
   /** 見出しの行の右（閉じるボタンの左）に置く操作。 */
   headerActions?: ReactNode;
   /**
+   * 見出しの行を出さない（#7143。`GraphInspector`）。中身が見出しと閉じるボタンを持つときだけ使う。
+   * ダイアログの名前は `title` のまま。
+   */
+  headerHidden?: boolean;
+  /**
    * 見出しの行の「前へ / 次へ」（#2281。一覧の前後の項目の詳細へシートを開いたまま移る）。
    * 見出しの右・`headerActions` の左に置く。
    */
@@ -89,6 +94,7 @@ export function SideSheet({
   id,
   returnFocusRef,
   headerActions,
+  headerHidden = false,
   pager,
   initialFocus = "first",
   initialFocusRef,
@@ -165,7 +171,8 @@ export function SideSheet({
         id={sheetId}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={headerHidden ? undefined : titleId}
+        aria-label={headerHidden ? title : undefined}
         tabIndex={-1}
         inert={open ? undefined : true}
         data-state={open ? "open" : "closed"}
@@ -193,14 +200,14 @@ export function SideSheet({
         )}
         onKeyDown={onPanelKeyDown}
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-border py-2 pl-4 pr-2">
+        {headerHidden ? null : <div className="flex shrink-0 items-center gap-2 border-b border-border py-2 pl-4 pr-2">
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-semibold text-fg">
             {title}
           </h2>
           {pager ? <ListDetailPager {...pager} /> : null}
           {headerActions}
           <Button type="button" variant="ghost" size="sm" iconOnly icon={X} aria-label={closeLabel} onClick={onClose} />
-        </div>
+        </div>}
         <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-3", bodyClassName)}>
           {children}
         </div>

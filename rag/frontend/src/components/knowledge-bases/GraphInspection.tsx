@@ -34,7 +34,7 @@ export function GraphInspection({ id, build, canCancel, disabled }: { id: string
       {t("knowledgeBases.graph.inspect")}
     </Button>
     <SideSheet side={narrow ? "bottom" : "right"} open={open} size="md" title={t("knowledgeBases.graph.inspection")}
-      closeLabel={t("wiki.search.closeDetail")} onClose={() => setOpen(false)} initialFocus="dialog" returnFocusRef={button}>
+      closeLabel={t("wiki.search.closeDetail")} onClose={() => setOpen(false)} initialFocus="dialog" returnFocusRef={button} bodyClassName="px-4">
       {open && <InspectionContents id={id} build={build} canCancel={canCancel} />}
     </SideSheet>
   </>;
@@ -52,7 +52,7 @@ function InspectionContents({ id, build, canCancel }: { id: string; build: strin
       return data;
     },
   });
-  if (isOutdatedReview(query.error)) return <div className="min-h-0 overflow-auto p-4">
+  if (isOutdatedReview(query.error)) return <div className="min-h-0 overflow-auto">
     <GraphReviewNotice canCancel={canCancel} />
   </div>;
   const data = query.data;
@@ -61,12 +61,12 @@ function InspectionContents({ id, build, canCancel }: { id: string; build: strin
       onRetry={() => void query.refetch()} retrying={query.isFetching} /> :
       query.isFetching || !data ? <TimedLoadingState operationKey={url} label={t("knowledgeBases.graph.inspectionLoading")}>
         <ListSkeleton rows={3} /></TimedLoadingState> : <>
-        <p className="px-4 py-3 text-sm text-fg-muted">{t("knowledgeBases.graph.inspectionHint")}</p>
+        <p className="pb-3 text-sm text-fg-muted">{t("knowledgeBases.graph.inspectionHint")}</p>
         <Tabs idPrefix={prefix} value={tab} onChange={(next) => setTab(next === "relations" ? "relations" : "entities")} ariaLabel={t("knowledgeBases.graph.inspection")} items={[
           { id: "entities", label: t("knowledgeBases.graph.inspectionEntities"), count: data.entity_count },
           { id: "relations", label: t("knowledgeBases.graph.inspectionRelations"), count: data.relation_count },
         ]} />
-        <TabPanel key={tab} idPrefix={prefix} id={tab} value={tab} className="min-h-0 flex-1 overflow-auto p-4 text-sm">
+        <TabPanel key={tab} idPrefix={prefix} id={tab} value={tab} className="min-h-0 flex-1 overflow-auto py-3 text-sm">
           <Items items={data[tab]} total={tab === "entities" ? data.entity_count : data.relation_count} />
         </TabPanel>
       </>}

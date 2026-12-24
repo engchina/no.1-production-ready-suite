@@ -706,6 +706,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       const id = node.id();
       setActive(id);
       setMenu(null);
+      // 選んであるノードをもう一度押したときも知らせる（閉じた詳細を開き直せる。#7143）。
+      if (node.selected()) emitSelection();
       // 選択は tap の後に変わる（複数選択のモードでは外すこともある）ので、変わった後の状態で読み上げる。
       queueMicrotask(() => {
         if (!alive) return;
@@ -736,7 +738,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     });
     cy.on("mouseout", "node", () => { hovered.current = null; emphasize(); setHover(null); });
     cy.on("dragfree", "node", () => routeDetours(cy));
-    cy.on("pan zoom drag", () => { setMenu(null); setHover(null); });
+    // 詳細の開閉に合わせて図の位置を直している間（下の resize）。右クリックで開いたメニューを閉じない。
+    let settling = false;
+    cy.on("pan zoom drag", () => { if (!settling) setMenu(null); setHover(null); });
     // 文字を出す・隠すの境の縮尺をまたいだときだけ、文字の出し方を付け直す。
     let textScale = "";
     cy.on("zoom", () => {
@@ -752,17 +756,50 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       emphasize();
     });
     // 全体を収めたまま（利用者が動かしていない）なら、画布の大きさが変わったときに収め直す（隠れていた画布が
-    // 見えたとき・全画面・詳細の開閉）。
+    // 見えたとき・全画面・ウィンドウの大きさ）。
     let previousSize = { width: container.clientWidth, height: container.clientHeight };
+    // 図の領域と、その中の画布の位置。領域の幅が同じで画布の幅だけが変わったら、横の詳細の開閉と分かる。
+    const workspace = container.closest<HTMLElement>(".pr-graph-workspace");
+    const placeInWorkspace = () => {
+      if (!workspace) return null;
+      const outer = workspace.getBoundingClientRect();
+      const inner = container.getBoundingClientRect();
+      return { width: outer.width, left: inner.left - outer.left + workspace.scrollLeft, top: inner.top - outer.top + workspace.scrollTop };
+    };
+    let previousPlace = placeInWorkspace();
     cy.on("resize", () => {
       // 非表示のタブでは最後に見えていた寸法を保ち、戻ったときに中心を補正する。
       if (!container.clientWidth || !container.clientHeight) return;
       const before = previousSize;
       previousSize = { width: container.clientWidth, height: container.clientHeight };
+      const place = placeInWorkspace();
+      const from = previousPlace;
+      previousPlace = place;
+      // 画布の位置だけが動いた通知（下の syncPlacement）では、図を動かさない。
+      if (before.width === previousSize.width && before.height === previousSize.height) return;
       const target = edgeFit.current;
       if (target && target.view.zoom === cy.zoom() && target.view.x === cy.pan().x && target.view.y === cy.pan().y) {
         fitTo(target.ids, 1, GRAPH_OVERVIEW_MIN_ZOOM, true);
         target.view = { ...cy.pan(), zoom: cy.zoom() };
+      } else if (place && from?.width === place.width && before.width && before.width !== previousSize.width) {
+        // 詳細の開閉では、ノードを画面の上で動かさない。動かすと、選んだ直後のダブルクリックの 2 回目が外れる
+        // （#7142）。ツールバーの折り返しで画布の上端が動いた分も戻す。
+        const fitted = stillFitted();
+        const start = { ...cy.pan() };
+        settling = true;
+        cy.panBy({ x: from.left - place.left, y: from.top - place.top });
+        // 選んだものが詳細に隠れるときだけ、見えるところまで動かす。
+        const chosen = cy.elements(":selected").not(".hidden");
+        if (chosen.length) {
+          const box = chosen.renderedBoundingBox({ includeLabels: true });
+          if (box.w <= cy.width() - 32) cy.panBy({ x: Math.min(0, cy.width() - 16 - box.x2), y: 0 });
+        }
+        settling = false;
+        // 開いているメニューは、押したノード（操作の行から開いたものは、右端に付くボタン）と一緒に動かす。
+        const moved = { x: cy.pan().x - start.x, y: cy.pan().y - start.y };
+        const widened = previousSize.width - before.width;
+        setMenu((old) => old && (old.fromButton ? { ...old, x: old.x + widened } : { ...old, x: old.x + moved.x, y: old.y + moved.y }));
+        if (fitted && allFitted.current) allFitted.current = { ...allFitted.current, ...cy.pan() };
       } else if (stillFitted()) fitAll(allFitted.current?.overview);
       else if (before.width && before.height && previousSize.width && previousSize.height) {
         cy.panBy({ x: (previousSize.width - before.width) / 2, y: (previousSize.height - before.height) / 2 });

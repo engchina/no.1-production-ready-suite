@@ -1064,6 +1064,131 @@ test("旧版の根拠のない別名は残せるが、改名や重複は再確�
   await expect(save).toBeDisabled();
 });
 
+/** 図のノードの、画面の上の中心。 */
+const nodeOnScreen = (canvas: Locator, id: string) => canvas.evaluate((el, target) => {
+  type Core = { container(): HTMLElement; getElementById(id: string): { renderedPosition(): { x: number; y: number } } };
+  const cy = [el, ...el.querySelectorAll("*")].map((item) => (item as unknown as { _cyreg?: { cy: Core } })._cyreg?.cy).find(Boolean)!;
+  const box = cy.container().getBoundingClientRect();
+  const at = cy.getElementById(target).renderedPosition();
+  return { x: box.left + at.x, y: box.top + at.y };
+}, id);
+/** 画布を画面の中央に出し、ノードが止まってからの位置。続くクリックを前のクリックとのダブルクリックにしない間も空ける。 */
+async function settledNode(canvas: Locator, id: string) {
+  await canvas.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  let last = { x: 0, y: 0 };
+  await expect.poll(async () => {
+    const at = await nodeOnScreen(canvas, id);
+    const still = Math.hypot(at.x - last.x, at.y - last.y) < 0.5;
+    last = at;
+    return still;
+  }, { intervals: [300] }).toBe(true);
+  return last;
+}
+async function searchedGraph(page: Page) {
+  const setup = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  const canvas = page.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  await settledNode(canvas, "n1");
+  return { ...setup, canvas };
+}
+
+test("詳細を閉じたままノードをダブルクリックすると、図を動かさずに隣接を展開する（#7142）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅の詳細は図に重なるシートで、画布の幅を変えない");
+  const { calls, canvas } = await searchedGraph(page);
+  const details = page.getByRole("complementary", { name: "詳細" });
+  await expect(details).toHaveCount(0);
+  const before = await nodeOnScreen(canvas, "n1");
+  await page.mouse.click(before.x, before.y);
+  await expect(details).toBeVisible();
+  await expect.poll(async () => {
+    const at = await nodeOnScreen(canvas, "n1");
+    return Math.hypot(at.x - before.x, at.y - before.y);
+  }).toBeLessThan(1.5);
+  await page.getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(details).toHaveCount(0);
+  // 閉じるボタンを押すためのページのスクロールは除き、左右だけを比べる。
+  expect(Math.abs((await nodeOnScreen(canvas, "n1")).x - before.x)).toBeLessThan(1.5);
+  const closed = await settledNode(canvas, "n1");
+  // 選んだままのノードを 1 回押しても、詳細を開き直す。
+  await page.mouse.click(closed.x, closed.y);
+  await expect(details).toBeVisible();
+  await page.getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(details).toHaveCount(0);
+  // 詳細を閉じた状態からのダブルクリック。1 回目で詳細が開いても、2 回目が同じノードに当たる。
+  const last = await settledNode(canvas, "n1");
+  await page.mouse.dblclick(last.x, last.y, { delay: 40 });
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/neighbors")).map((call) => call.body.node_id)).toEqual(["n1"]);
+});
+
+test("詳細を閉じたままノードを右クリックしても、開いたメニューを閉じない（#7142）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅の詳細は図に重なるシートで、画布の幅を変えない");
+  const { canvas } = await searchedGraph(page);
+  const at = await nodeOnScreen(canvas, "n1");
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expect(page.getByRole("complementary", { name: "詳細" })).toBeVisible();
+  await page.waitForTimeout(300); // 画布の幅の変化が図に届くまで。
+  await expect(page.getByRole("menuitem", { name: "位置を固定", exact: true })).toBeVisible();
+});
+
+test("詳細に隠れるノードを選んだときだけ、見えるところまで図を動かす（#7142）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅の詳細は図に重なるシートで、画布の幅を変えない");
+  const { canvas } = await searchedGraph(page);
+  const box = (await canvas.boundingBox())!;
+  // n1 を画布の右端の近く（詳細が開くと隠れる所）へ、図ごと動かす。
+  await canvas.evaluate((el, x) => {
+    type Core = { getElementById(id: string): { renderedPosition(): { x: number } }; panBy(by: { x: number; y: number }): void };
+    const cy = [el, ...el.querySelectorAll("*")].map((item) => (item as unknown as { _cyreg?: { cy: Core } })._cyreg?.cy).find(Boolean)!;
+    cy.panBy({ x: x - cy.getElementById("n1").renderedPosition().x, y: 0 });
+  }, box.width - 80);
+  const before = await nodeOnScreen(canvas, "n1");
+  await page.mouse.click(before.x, before.y);
+  const details = page.getByRole("complementary", { name: "詳細" });
+  await expect(details).toBeVisible();
+  await expect.poll(async () => (await nodeOnScreen(canvas, "n1")).x).toBeLessThan((await details.boundingBox())!.x);
+  expect(Math.abs((await nodeOnScreen(canvas, "n1")).y - before.y)).toBeLessThan(1.5);
+});
+
+test("詳細の見出しは選んだ対象の名前で、見出し・タブ・本文・操作の左端がそろう（#7143）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { canvas } = await searchedGraph(page);
+  const at = await nodeOnScreen(canvas, "n1");
+  await page.mouse.click(at.x, at.y);
+  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "詳細" });
+  await expect(details.getByRole("heading", { level: 2, name: "担当者 A" })).toBeVisible();
+  await expect(details.getByRole("tab")).toHaveText([/^概要/, /^関係/, /^根拠の原文/]);
+  const layout = () => details.evaluate((el) => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const left = el.getBoundingClientRect().left + el.clientLeft;
+    const inset = (selector: string) => {
+      const target = el.querySelector(selector)!;
+      const style = getComputedStyle(target);
+      return Math.round((target.getBoundingClientRect().left + parseFloat(style.paddingLeft) - left) / rem * 100) / 100;
+    };
+    const surface = document.querySelector(".pr-graph-workspace .pr-graph-surface")!.getBoundingClientRect();
+    return {
+      insets: ["head", "tabs", "body", "foot"].map((part) => inset(".pr-graph-inspector-" + part)),
+      gap: Math.round((el.getBoundingClientRect().left - surface.right) / rem * 100) / 100,
+    };
+  });
+  await expect.poll(async () => (await layout()).insets).toEqual([1, 1, 1, 1]);
+  if (!isMobile) expect((await layout()).gap).toBeCloseTo(1, 1);
+  // 操作は、どのタブでも下に見える。
+  for (const name of [/^関係/, /^根拠の原文/, /^概要/]) {
+    await details.getByRole("tab", { name }).click();
+    await expect(details.getByRole("button", { name: "隣接を展開" })).toBeInViewport();
+  }
+  await expectNoPageOverflow(page);
+  if (isMobile) return;
+  // 選択を外しても開いたままで、タブの無い案内だけになる。
+  await canvas.focus();
+  await page.keyboard.press("Escape");
+  await expect(details.getByRole("heading", { level: 2, name: "詳細" })).toBeVisible();
+  await expect(details.getByRole("tab")).toHaveCount(0);
+});
+
 test("種類が多い場合も図の高さを保ち、凡例の最後までキーボードで操作できる", { tag: "@responsive" }, async ({ page, isMobile }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.manyKinds = true;
@@ -1108,6 +1233,9 @@ test("全画面の一覧と経路では右の詳細と下端をそろえ、長�
     const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
     await expect.poll(() => list.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(48);
     if (!isMobile) {
+      // 選んだものが無い間は閉じている。開いた後は、表示を切り替えても開いたまま。
+      const show = root.getByRole("button", { name: "詳細を表示", exact: true });
+      if (await show.isVisible()) await show.click();
       const details = root.locator(".pr-graph-inspector");
       await expect.poll(() => details.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(36);
     }
@@ -1279,7 +1407,7 @@ test("原文の参照がない場合と取得失敗を区別し、閉じた後�
   await open.click();
   await expect(page.getByText(/この原文に明記された参照先はありません/)).toBeVisible();
   resume();
-  await page.getByRole("tab", { name: "詳細", exact: true }).click();
+  await page.getByRole("tab", { name: "概要", exact: true }).click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
   await expect(open).toBeVisible();
   await expect(page.getByText(/原文 2 の「別紙」/)).toHaveCount(0);

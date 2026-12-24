@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: ページの骨格"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-17
+updated: 2026-12-24
 ---
 
 # 共有 UI の部品の参照: ページの骨格
@@ -276,6 +276,8 @@ export interface SideSheetProps {
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   /** 見出しの行の右（閉じるボタンの左）に置く操作。 */
   headerActions?: React.ReactNode;
+  /** 見出しの行を出さない（#7143。中身が見出しと閉じるボタンを持つ `GraphInspector` だけ）。ダイアログの名前は title のまま。 */
+  headerHidden?: boolean;
   /** 見出しの行の「前へ / 次へ」（ListDetailPager の props。#2281）。headerActions の左に置く。 */
   pager?: ListDetailPagerProps;
   /**
@@ -306,6 +308,28 @@ export interface SideSheetProps {
 ```
 
 - 単体テストは `packages/ui/tests/side-sheet.test.tsx`・`list-picker-sheet.test.tsx`、実ブラウザは RAG の `e2e/chat.spec.ts`（375px の開閉・Esc・外側・フォーカスの戻り）と `e2e/knowledge-bases.spec.ts`（「文書を追加」のシート）。
+
+---
+
+## GraphInspector / GraphInspectorHeader — **新規**（#7143）
+
+図の横の詳細の枠と見出し（`@production-ready/ui/graph-explorer`）。広い幅は図の右の `aside`、並べられない幅は下からの `SideSheet`（`narrow`）。
+
+```tsx
+<GraphInspector label="詳細" closeLabel="詳細を閉じる" open={open} narrow={narrow} onClose={close} className="pr-graph-inspector border-l border-border">
+  <GraphInspectorHeader as="h2" kind="担当者" title="担当者 A" />
+  <Tabs className="pr-graph-inspector-tabs" … />
+  <div className="pr-graph-inspector-body">…</div>
+  <div className="pr-graph-inspector-foot">…操作…</div>
+</GraphInspector>
+```
+
+- **並び**: 見出し（対象の種類と名前。右に前へ / 次へ・閉じる）→ タブ → 本文（ここだけスクロール）→ 操作。操作はどのタブでも見え、図が画面より高いときも表示範囲の下端に残る。
+- **見出しは選んだ対象の名前。** 領域の名前（`label`）は `aria-label` に置き、見える見出しにするのは何も選んでいないときだけ（`title` を省く）。同じ名前をタブに付けない。
+- **何も選んでいないときは、タブを出さず案内を 1 文だけ出す。**
+- **左右の余白は `structure/graph-workspace.css` が 1 か所で持つ**（1rem。図と区切り線の間も同じ）。見出し・タブの枠・本文・操作に `px-*` を足さない。図の側の列には `pr-graph-main` を付ける。
+- **初めは閉じる。** 図と、図にあるものの一覧は、選んだものが無い間は閉じて図を広く使い、選ぶと開く。開いた後は、選択を外しても利用者が閉じるまで開いておく。検索結果の一覧の横で読む詳細（Wiki 検索の「検索結果」）は初めから開く。
+- **開閉でノードを画面の上で動かさない**（`GraphExplorer`。#7142）。選んだノードが詳細に隠れるときだけ、見えるところまで動かす。
 
 ---
 
@@ -390,7 +414,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 | `ListDetailLayout` の分割線 | 一覧の列の幅を変える | クリック・Enter / Space で既定（20rem）→ 最も広い → 最も狭い（16rem）の段を切り替える（`nextListWidthPreset`）。Home で既定。開閉ボタンで一覧を畳む |
 | `GraphCanvasControls`（React Flow）・`GraphExplorer`（Cytoscape） | 図の表示の範囲を動かす（パン） | 操作の行の移動のボタン（`GraphPanButtons`。左・上・下・右。1 回で画布の 25%。前の表示に戻るの履歴に残す）・拡大 / 縮小・全体表示・選択を中心に表示 |
 | `GraphExplorer`（Cytoscape） | 背景のドラッグの範囲選択（と、修飾キー + クリックの複数選択）で、任意の複数のノードを選ぶ | 操作の行の先頭の「複数選択」（`aria-pressed` の切り替え）。オンの間は、修飾キーなしのクリック・タップでノードを選択に加える・外す（Cytoscape の `selectionType: "additive"`）。凡例の種類は今の選択に加え、右クリックのメニューは押したノードを加えて開く。キーボードは矢印で選択を変えずに移り（いまのノードを破線の外枠で示す）、Space で加える・外す。オフに戻しても今の選択は残す（#6317） |
-| 図と詳細（#6498） | 図と並べて情報を読む | `pr-graph-workspace` の画布（`pr-graph-surface`）で高さを決め、右欄（`pr-graph-inspector`）の下端を揃える。共有の Tabs を固定し内容をスクロールする。狭い画面は SideSheet の bottom。Wiki・KB 内 Wiki・Graph 検索・KB Graph・NL2SQL で共用し、各機能の内容と権限は分離する。一覧からの明示的な移動は `revealEdge` に渡し、選択と戻り先を変えない。 |
+| 図と詳細（#6498・#7143） | 図と並べて情報を読む | `pr-graph-workspace` の画布（`pr-graph-surface`）で高さを決め、右欄（`pr-graph-inspector`）の下端を揃える。詳細の枠と並びは下の「GraphInspector」に従う。Wiki・KB 内 Wiki・Graph 検索・KB Graph・NL2SQL で共用し、各機能の内容と権限は分離する。一覧からの明示的な移動は `revealEdge` に渡し、選択と戻り先を変えない。 |
 | 図の全画面（#6500） | 図を広げて探索する | 検索し直しても残る外枠に `useGraphFullscreen` の attributes と accessible name を渡し、右上に action を置く。通常の画布はデスクトップで 720px 以上、スマートフォンの縦向きで 65svh（360px 以上）。全画面では上の操作を除いた残りを使う。ブラウザーが全画面を許可しない場合もページ内で広げる。 |
 | `GraphExplorer`（#6492） | 配置の切り替え・位置の固定 | `layouts` 指定時に共通の `SelectField` で力学・階層・放射状・円形を選ぶ。放射状は中心を 1 点選んでから使う。経路順は呼び出し元が渡した順序付きの経路の辺がすべて見える場合だけ。位置を固定する操作と解除はノードのメニューに置く。展開時は既存の位置を保ち、再配置でも固定点を動かさない。保存するのは利用者・製品・画面ごとの配置名だけ。経路と中心の ID は保存しない。 |
 | `GraphCanvasControls`・`GraphExplorer` | ノードの位置を動かす | 位置は内容・保存の結果を変えない見え方の調整なので、配置し直す（`relayout` / `reset`）と選択を中心に表示で代える（位置そのものを決める操作は持たない） |

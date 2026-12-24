@@ -1,8 +1,8 @@
 import {
-  CombinedBanner, Button, Card, ListScrollRegion, resolveContentLang, SideSheet, TabPanel, Tabs, useMediaQuery,
+  CombinedBanner, Button, Card, ListScrollRegion, resolveContentLang, TabPanel, Tabs, useMediaQuery,
 } from "@production-ready/ui";
-import { GraphExplorer, graphRoleColors } from "@production-ready/ui/graph-explorer";
-import { ArrowLeft, List, Network, PanelRightOpen, X } from "lucide-react";
+import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors } from "@production-ready/ui/graph-explorer";
+import { ArrowLeft, List, Network, PanelRightOpen } from "lucide-react";
 import { useMemo, useState } from "react";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -86,24 +86,33 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
   function choose(ids: string[]) {
     setSelected(ids);
     if (ids.length) {
-      setTab("original");
+      if (ids.join() !== selected.join()) setTab("original");
       setInspector(true);
       if (narrow) setSheet(true);
     }
   }
 
-  const detail = <>
-    <Tabs idPrefix="citation-detail" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
+  const origin = originals.length === 1 ? originals[0] : undefined;
+  const name = (item: { index: number }) => item.index === 0 ? t("graph.references.start", { name: number(0) }) : number(item.index);
+  const detail = !originals.length ? <>
+    <GraphInspectorHeader as="h2" />
+    <p className="pr-graph-inspector-body text-sm text-fg-muted">{t("graph.choose")}</p>
+  </> : <>
+    {edge ? <GraphInspectorHeader as="h2" kind={t("graph.citationResult.reference")} title={edge.title} /> : origin ?
+      <GraphInspectorHeader as="h2" kind={t("graph.citationResult.original")} title={name(origin)}
+        meta={<span lang={resolveContentLang(undefined, origin.heading)}>{origin.heading}</span>} /> :
+      <GraphInspectorHeader as="h2" title={t("wiki.graph.multiSelected", { count: originals.length })} />}
+    <Tabs className="pr-graph-inspector-tabs" idPrefix="citation-detail" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
       { id: "original", label: t("graph.citationResult.original") },
       { id: "relations", label: t("graph.relations"), count: edges.length },
     ]} />
-    <div key={JSON.stringify([tab, selected])} className="min-h-0 flex-1 overflow-auto p-3 text-sm [overflow-wrap:anywhere]">
+    <div key={JSON.stringify([tab, selected])} className="pr-graph-inspector-body text-sm [overflow-wrap:anywhere]">
       <TabPanel idPrefix="citation-detail" id="original" value={tab} className="space-y-3">
-        {edge && <strong>{edge.title}</strong>}
-        {!originals.length && <p className="text-fg-muted">{t("graph.choose")}</p>}
         {originals.map((item) => <article key={item.id} className="space-y-2 border-b border-border pb-3 last:border-0">
-          <strong>{item.index === 0 ? t("graph.references.start", { name: number(0) }) : number(item.index)}</strong>
-          <p lang={resolveContentLang(undefined, item.heading)} className="text-xs text-fg-muted">{item.heading}</p>
+          {!origin && <>
+            <strong>{name(item)}</strong>
+            <p lang={resolveContentLang(undefined, item.heading)} className="text-xs text-fg-muted">{item.heading}</p>
+          </>}
           <p lang={resolveContentLang(undefined, item.text)} className="whitespace-pre-wrap leading-relaxed">{passage && edge && item.index === 0
             ? <>{passage.slice(0, edge.start).join("")}<mark>{passage.slice(edge.start, edge.end).join("")}</mark>{passage.slice(edge.end).join("")}</>
             : item.text}</p>
@@ -123,7 +132,11 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
     </div>
   </>;
 
-  return <Card className={`min-w-0 overflow-hidden ${column}`}>
+  const inspectorFrame = <GraphInspector label={t("graph.details")} closeLabel={t("wiki.search.closeDetail")} narrow={narrow}
+    open={narrow ? sheet : inspector} onClose={() => narrow ? setSheet(false) : setInspector(false)}
+    className={`pr-graph-inspector border-l border-border ${full || view === "graph" ? "" : "min-h-72 max-h-[75dvh]"}`}>{detail}</GraphInspector>;
+
+  return <Card className={`min-w-0 overflow-clip ${column}`}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="citation-results" ariaLabel={t("graph.citationResult.title")} value={view} onChange={setView} items={[
         { id: "graph", label: t("wiki.search.graph"), icon: Network },
@@ -138,13 +151,15 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
         <Button type="button" variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>{t("graph.citationResult.back")}</Button>
       </div>
     </div>
-    <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
-      <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
+    <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+      <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
           <span>{t("graph.citationResult.stats", { sources: nodes.length, edges: edges.length })}</span>
           <span>{t(`graph.citationResult.${data.strategy}`)}</span>
           {data.counts && <span role="status">{t("graph.suggest.counts", data.counts)}</span>}
           {!!data.unresolved.length && <Button type="button" variant="secondary" size="sm" onClick={() => {
+            // 番号に対応する原文が無い参照は、起点の原文の「関係」に出す。
+            if (!originals.length) setSelected(["0"]);
             setTab("relations");
             if (narrow) setSheet(true);
             else setInspector(true);
@@ -173,15 +188,8 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
           </ListScrollRegion>
         </TabPanel>
       </div>
-      {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" || fill ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>
-        <div className="flex items-center justify-between border-b border-border px-3 py-1">
-          <strong className="text-sm">{t("graph.details")}</strong>
-          <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
-        </div>
-        {detail}
-      </aside>}
+      {!narrow && inspectorFrame}
     </div>
-    {narrow && <SideSheet inGraphScreen side="bottom" title={t("graph.details")} closeLabel={t("wiki.search.closeDetail")}
-      open={sheet} onClose={() => setSheet(false)} initialFocus="dialog">{sheet && detail}</SideSheet>}
+    {narrow && inspectorFrame}
   </Card>;
 }

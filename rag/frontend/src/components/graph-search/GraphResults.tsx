@@ -1,9 +1,9 @@
 import {
-  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, SelectField, SideSheet, Skeleton,
+  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, SelectField, Skeleton,
   staleContentClass, TabPanel, Tabs, useMediaQuery, type CombinedBannerItem,
 } from "@production-ready/ui";
-import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
-import { Focus, List, Network, PanelRightOpen, Route, X } from "lucide-react";
+import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
+import { Focus, List, Network, PanelRightOpen, Route } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
@@ -65,7 +65,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   // 一覧や経路で開いたときは、図を初めて表示するまで画布を作らない。
   const [graphOpened, setGraphOpened] = useState(view === "graph");
   const [selected, setSelected] = useState<string[]>([]);
-  const [inspector, setInspector] = useState(true);
+  // 選んだものが無い間は閉じて図を広く使い、選ぶと開く。開いた後は選択を外しても閉じない（#7143）。
+  const [inspector, setInspector] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState("detail");
   const [direction, setDirection] = useState<Direction>(pathRequest?.direction ?? "both");
@@ -140,7 +141,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   function choose(ids: string[]) {
     setSelected(ids);
     if (ids.length) {
-      setTab("detail");
+      if (ids.join() !== selected.join()) setTab("detail");
       setInspector(true);
       if (narrow) setSheet(true);
     }
@@ -169,44 +170,27 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       <span className="min-w-0"><span className="block text-xs font-normal text-fg-muted">{subtitle}</span>{name}</span>
     </Button>;
   }
-  const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" size={view === "paths" ? "md" : "sm"} value={direction}
+  const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" value={direction}
+    {...(view === "paths" ? { size: "md" } : { size: "sm", labelPlacement: "inline" })}
     onValueChange={setDirection} options={([ "both", "out", "in" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />;
-  const detail = <>
-    <Tabs idPrefix="graph-inspector" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
-      { id: "detail", label: t("graph.details") }, { id: "links", label: t("graph.relations"), count: connected.length },
+  const detail = !item ? <>
+    <GraphInspectorHeader as="h2" />
+    <p className="pr-graph-inspector-body text-sm text-fg-muted">{t("graph.choose")}</p>
+  </> : <>
+    <GraphInspectorHeader as="h2" kind={typeLabel(item)} title={node?.label ?? (edge && edgeLabel(edge))} />
+    <Tabs className="pr-graph-inspector-tabs" idPrefix="graph-inspector" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
+      { id: "detail", label: t("graph.overview") }, { id: "links", label: t("graph.relations"), count: connected.length },
       { id: "evidence", label: t("graph.evidence"), count: evidence.length },
     ]} />
-    <div className="min-h-0 flex-1 overflow-auto p-3 text-sm">
+    <div className="pr-graph-inspector-body text-sm">
       <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
-        {item ? <div className="space-y-3 break-all">
-          <div><p className="text-xs text-fg-muted">{typeLabel(item)}</p><strong>{node?.label ?? (edge && edgeLabel(edge))}</strong></div>
+        <div className="space-y-3 break-all">
           {!edge?.same_identity && (description ? <div className="space-y-1">
             <p className="font-semibold">{t("graph.descriptionQuote")}</p>
             <p className="whitespace-pre-wrap">{description.text}</p>
             <GraphSource heading={sourceLabels.headings.get(description.source.id)} source={description.source} />
           </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
-          {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
-            setSheet(false);
-            onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
-              label: "label" in item ? item.label : edgeLabel(item) });
-          }}>{t("graph.corrections")}</Button>}
-          {node && <>
-            {node.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
-            {view !== "paths" && directionField}
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
-              <Button size="sm" wrap variant="secondary" disabled={busy || loaded.nodes.length >= 300}
-                onClick={() => expand(node.id, true)}>{t("graph.expandEvidence")}</Button>
-              {branch?.expandedDirection === direction && branch.next_cursor &&
-                <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
-                  onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
-              {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
-              <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
-              {view === "graph" && <Button size="sm" variant="secondary" icon={Focus} onClick={() => {
-                camera.current?.centerNode(node.id); setSheet(false);
-              }}>{t("wiki.graph.focusSelection")}</Button>}
-            </div>
-          </>}
+          {node?.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
           {edge && <p>{directionLabel(edge)}</p>}
           {edge && !edge.same_identity && <p>{t("graph.review.filter")} · {t(`graph.review.${assessments.get(edge.id)?.status ?? "unknown"}`)}</p>}
           {conditionFiltered && <p className="text-sm text-fg-muted">{t("graph.review.filtered")}</p>}
@@ -221,7 +205,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
           {!edge?.same_identity && <div className="border-t border-border pt-3 text-xs text-fg-muted">
             <p>{t("graph.version")}</p><p className="font-mono">{item.build_id}</p>
           </div>}
-        </div> : <p className="text-fg-muted">{t("graph.choose")}</p>}
+        </div>
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="links" value={tab}>
         {connected.length ? connected.map((e) => row(e.id, edgeLabel(e), edgeScope(e))) : t("graph.emptyRelations")}
@@ -232,7 +216,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
           <p className="whitespace-pre-wrap">{condition && condition.source === e
             ? <>{condition.before}<mark>{condition.text}</mark>{condition.after}</> : description && description.source === e
             ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
-          {profileId && tab === "evidence" && <GraphReferences key={JSON.stringify([profileId, item?.id, e.id, e.build_id])}
+          {profileId && tab === "evidence" && <GraphReferences key={JSON.stringify([profileId, item.id, e.id, e.build_id])}
             profileId={profileId} evidence={e} onStale={() => onStale("references")} />}
           {onCite && tab === "evidence" && <Button size="sm" variant="secondary" icon={Network} disabled={busy}
             onClick={() => onCite(e)}>{t("graph.cite.open")}</Button>}
@@ -242,7 +226,31 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>
+    {(node || (onEdit && !edge?.same_identity)) && <div className="pr-graph-inspector-foot">
+      {node && <>
+        {view !== "paths" && directionField}
+        <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
+        <Button size="sm" wrap variant="secondary" disabled={busy || loaded.nodes.length >= 300}
+          onClick={() => expand(node.id, true)}>{t("graph.expandEvidence")}</Button>
+        {branch?.expandedDirection === direction && branch.next_cursor &&
+          <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
+            onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
+        {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
+        <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
+        {view === "graph" && <Button size="sm" variant="secondary" icon={Focus} onClick={() => {
+          camera.current?.centerNode(node.id); setSheet(false);
+        }}>{t("wiki.graph.focusSelection")}</Button>}
+      </>}
+      {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
+        setSheet(false);
+        onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
+          label: "label" in item ? item.label : edgeLabel(item) });
+      }}>{t("graph.corrections")}</Button>}
+    </div>}
   </>;
+  const inspectorFrame = <GraphInspector label={t("graph.details")} closeLabel={t("wiki.search.closeDetail")} narrow={narrow}
+    open={narrow ? sheet : inspector} onClose={() => narrow ? setSheet(false) : setInspector(false)}
+    className={`pr-graph-inspector border-l border-border ${full || view === "graph" ? "" : "min-h-72 max-h-[75dvh]"}`}>{detail}</GraphInspector>;
   const open = !narrow && inspector;
   // 一覧と経路には画布がないため、全画面のときだけ残りの高さを左右に配分する。
   const fill = full && view !== "graph";
@@ -272,7 +280,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       </div>
     </Card>;
   }
-  return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
+  return <Card className={`min-w-0 overflow-clip ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
         if (next === "graph") setGraphOpened(true);
@@ -307,8 +315,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
         children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
     {!loaded.nodes.length ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
-      <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
-        <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
+      <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+        <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
             <span>{t("graph.method", { method: t(`graph.${result.strategy}`) })}</span>
@@ -359,15 +367,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
             </ListScrollRegion>}
           </TabPanel>
         </div>
-        {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" || fill ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>
-          <div className="flex items-center justify-between border-b border-border px-3 py-1">
-            <strong className="text-sm">{t("graph.details")}</strong>
-            <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
-          </div>
-          {detail}
-        </aside>}
+        {!narrow && inspectorFrame}
       </div>}
-    {narrow && <SideSheet inGraphScreen side="bottom" title={t("graph.details")} closeLabel={t("wiki.search.closeDetail")}
-      open={sheet} onClose={() => setSheet(false)} initialFocus="dialog">{sheet && detail}</SideSheet>}
+    {narrow && inspectorFrame}
   </Card>;
 }

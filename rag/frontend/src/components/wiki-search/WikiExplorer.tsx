@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Search, X } from "lucide-react";
-import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
+import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Search } from "lucide-react";
+import { GraphInspector, GraphInspectorHeader, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
   Button,
   Card,
@@ -17,7 +17,6 @@ import {
   resolveContentLang,
   RowTitleButton,
   SearchField,
-  SideSheet,
   Skeleton,
   TabPanel,
   Tabs,
@@ -112,7 +111,9 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   const [pageSize, setPageSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
   const [listSize, setListSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
   const [selection, setSelection] = useState<string[]>(initialSelection ? [initialSelection] : []);
-  const [inspector, setInspector] = useState(true);
+  // 図と一覧は、選んだものが無い間は詳細を閉じ、選ぶと開く。開いた後は選択を外しても閉じない。検索結果は一覧の横で
+  // 読む画面なので、利用者が閉じるまで開いておく（#7143）。
+  const [inspector, setInspector] = useState<boolean | null>(initialSelection ? true : null);
   const [sheet, setSheet] = useState(false);
   const [find, setFind] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -244,6 +245,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
 
   function choose(ids: string[], shown?: WikiGraphNode) {
     setSelection(ids);
+    if (ids.length) setInspector(true);
     const unit = ids.length === 1 ? shown ?? known(ids[0]) : undefined;
     onSelectUnit(unit?.kind === "unit" ? unit.id : "");
   }
@@ -257,7 +259,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
       else add([item], []);
     }
     choose([item.id], item);
-    setInspector(true);
     if (narrow) setSheet(true);
     requestAnimationFrame(() => camera.current?.focusNode(item.id));
   }
@@ -317,7 +318,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     : found.isFetching ? t("wiki.graph.searching")
     : graph.pending ? t("wiki.graph.expanding") : undefined;
   const title = searchMode ? t("wiki.search.results") : t("wiki.graph.browseTitle");
-  const showInspector = !narrow && inspector;
+  const showInspector = !narrow && (inspector ?? view === "results");
   const navItems = useMemo(
     () => (view === "results" ? hitRows : view === "list" ? listPaging.pageItems.map((row) => row.node) : []),
     [hitRows, listPaging.pageItems, view],
@@ -353,7 +354,24 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   ) : selectedNodes.length > 1 ? (
     <SelectionSummary nodes={selectedNodes} onPick={pick} />
   ) : (
-    <p className="p-3 text-sm text-fg-muted">{t("wiki.search.selectHint")}</p>
+    <>
+      <GraphInspectorHeader />
+      <p className="pr-graph-inspector-body text-sm text-fg-muted">{t("wiki.search.selectHint")}</p>
+    </>
+  );
+
+  const inspectorFrame = (
+    <GraphInspector label={t("wiki.search.detail")} closeLabel={t("wiki.search.closeDetail")} narrow={narrow}
+      open={narrow ? sheet : showInspector} onClose={() => (narrow ? setSheet(false) : setInspector(false))}
+      className={`wiki-explorer-detail bg-surface ${view === "graph" ? "pr-graph-inspector" : ""}`}
+      actions={!narrow && navItems.length > 1 && navIndex >= 0 && (
+        <>
+          <Button iconOnly icon={ArrowUp} size="sm" variant="ghost" aria-label={t("wiki.search.previousItem")} disabled={navIndex <= 0} onClick={() => moveNav(-1)} />
+          <Button iconOnly icon={ArrowDown} size="sm" variant="ghost" aria-label={t("wiki.search.nextItem")} disabled={navIndex >= navItems.length - 1} onClick={() => moveNav(1)} />
+        </>
+      )}>
+      {detail}
+    </GraphInspector>
   );
 
   const toolbar = knowledgeBase && !searchMode ? (
@@ -416,7 +434,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
             // 「選択したノードだけ残す」は、選んだ原文をまとめて選択から外すことになるので、Wiki 検索の図では出さない。
             onKeepOnly={searchMode ? undefined : graph.keep}
             onConnect={graph.connect}
-            onOpen={(id) => { choose([id]); setInspector(true); if (narrow) setSheet(true); }}
+            onOpen={(id) => { choose([id]); if (narrow) setSheet(true); }}
             toolbar={toolbar}
             markPicked={searchMode}
             hitIds={searchMode ? hitIds : undefined}
@@ -599,7 +617,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
                 { id: "graph", label: t("wiki.search.graph"), icon: Network, count: searchMode ? (picks?.length ?? 0) : (nodes.size || undefined) },
                 { id: "list", label: t("wiki.search.list"), icon: List, count: searchMode ? rows.length : (rows.length || undefined) },
               ]} />
-            {!narrow && !inspector && (
+            {!narrow && !showInspector && (
               <Button variant="ghost" size="sm" iconOnly icon={PanelRight} aria-label={t("wiki.search.openDetail")} onClick={() => setInspector(true)} />
             )}
             {fullscreenAction}
@@ -618,28 +636,12 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
           data-mode={knowledgeBase ? "embedded" : "standalone"}
           data-full={full ? "true" : undefined}
         >
-          <div className="wiki-explorer-main p-3">
+          <div className="wiki-explorer-main pr-graph-main p-3">
             {searchMode && <TabPanel id="results" value={view} idPrefix="wiki-view" className="wiki-explorer-results-tabpanel">{resultsPanel}</TabPanel>}
             <TabPanel id="graph" value={view} idPrefix="wiki-view">{graphPanel}</TabPanel>
             <TabPanel id="list" value={view} idPrefix="wiki-view">{listPanel}</TabPanel>
           </div>
-          {showInspector && (
-            <aside aria-label={t("wiki.search.detail")} className={`wiki-explorer-detail bg-surface ${view === "graph" ? "pr-graph-inspector" : ""}`}>
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-                <strong className="text-sm font-semibold">{t("wiki.search.detail")}</strong>
-                <div className="flex items-center gap-0.5">
-                  {navItems.length > 1 && navIndex >= 0 && (
-                    <>
-                      <Button iconOnly icon={ArrowUp} size="sm" variant="ghost" aria-label={t("wiki.search.previousItem")} disabled={navIndex <= 0} onClick={() => moveNav(-1)} />
-                      <Button iconOnly icon={ArrowDown} size="sm" variant="ghost" aria-label={t("wiki.search.nextItem")} disabled={navIndex >= navItems.length - 1} onClick={() => moveNav(1)} />
-                    </>
-                  )}
-                  <Button iconOnly icon={X} size="sm" variant="ghost" aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
-                </div>
-              </div>
-              {detail}
-            </aside>
-          )}
+          {!narrow && inspectorFrame}
         </div>
         {/* シートを開いている間も描いたままにする（消すと、閉じたときにフォーカスを戻す先の「詳細を開く」が無い。#6066）。 */}
         {narrow && (node || selectedEdge || selectedNodes.length > 1) && (
@@ -653,12 +655,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
             {footer}
           </div>
         )}
-        {narrow && (
-          <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog" title={t("wiki.search.detail")}
-            closeLabel={t("wiki.search.closeDetail")} bodyClassName="p-0">
-            {sheet && detail}
-          </SideSheet>
-        )}
+        {narrow && inspectorFrame}
       </div>
     </Card>
   );
