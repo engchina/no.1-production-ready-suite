@@ -17,7 +17,7 @@ import re
 from typing import Any, Literal
 
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from rag_engine.dependencies import parse_text_response
 from rag_engine.generation.answer_labels import LEGACY_UNVERIFIED_SECTION, answer_labels
@@ -109,12 +109,13 @@ ID が付くのは、標準回答の各文、各要点、実際の回答の各�
 RUBRIC_VERSION = 47
 
 
-class StatedVerdictOutput(BaseModel):
-    """回答が結論として述べた判定（番号で指させ、正誤は付けさせない）。"""
-
-    model_config = ConfigDict(extra="forbid")
-    answer_ids: list[str] = Field(description="結論を述べた段落の id（A1 など）。結論が無ければ空。")
-    verdict_id: str = Field(description="結論と同じ意味の判定の id（V1 など）。無ければ空文字。")
+StatedVerdictOutput = create_model(
+    "StatedVerdictOutput",
+    __config__=ConfigDict(extra="forbid"),
+    __doc__="回答が結論として述べた判定（番号で指させ、正誤は付けさせない）。",
+    answer_ids=(list[str], Field(description="結論を述べた段落の id（A1 など）。結論が無ければ空。")),
+    verdict_id=(str, Field(description="結論と同じ意味の判定の id（V1 など）。無ければ空文字。")),
+)
 
 
 VERDICT_PROMPT = """## Step 1: 渡された JSON の各項目を読む
@@ -187,7 +188,8 @@ def _parse_checked[OutputT: BaseModel](
     if size > max_input_bytes:
         raise EvaluationInputTooLarge
     raw = call_with_model_purpose("evaluation.judge", parse_text_response, system, _json(inputs), settings, schema, provider_id=provider_id)
-    return schema.model_validate(raw.model_dump())
+    checked: OutputT = schema.model_validate(raw.model_dump())
+    return checked
 
 
 _REFERENCE_LABEL = re.compile(r"^[^\s:：。．]{1,12}[:：]\s*")
