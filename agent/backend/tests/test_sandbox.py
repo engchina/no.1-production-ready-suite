@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -229,21 +230,24 @@ def test_run_waits_for_approval_keeps_sandbox_and_stops_at_the_end(
     assert len(api.commands) == 2
     assert api.stopped == ["sbx-1"]
     assert api.sandboxes == {}
-    output = run.steps[-1].tool_result.output if run.steps[-1].tool_result else {}
-    assert output["stdout"] == "42\n"
-    assert output["exit_code"] == 0
+    result = run.steps[-1].tool_result
+    assert result is not None and result.output is not None
+    assert result.output["stdout"] == "42\n"
+    assert result.output["exit_code"] == 0
 
 
-@pytest.mark.parametrize("off", ["switch", "project", "forbidden"])
+@pytest.mark.parametrize("off", ["switch", "not_configured", "project", "forbidden", "unreachable"])
 def test_unavailable_sandbox_hides_the_tool_and_the_run_continues(
     api: FakeSandboxApi, monkeypatch: MonkeyPatch, off: str
 ) -> None:
     if off == "switch":
         runtime_config_store.set_sandbox(CONFIG.model_copy(update={"enabled": False}))
+    elif off == "not_configured":
+        runtime_config_store.set_sandbox(SandboxRuntimeConfig(enabled=True))
     elif off == "project":
         api.enabled = False
     else:
-        api.error = FakeOciError(404)
+        api.error = FakeOciError(404) if off == "forbidden" else ConnectionError("down")
     model = _script(monkeypatch, [assistant_message("コマンドの実行は使えません。")])
     run_id = _run_id()
     anyio.run(builtin_runtime.execute_run, run_id)
@@ -434,3 +438,72 @@ def test_progress_shows_command_and_output_separately() -> None:
     fields = {item["label"]: item["value"] for item in dumped["fields"]}
     assert fields["終了コード"] == "3（失敗）"
     assert "切れています" in fields["出力"]
+
+
+@pytest.mark.parametrize(("failures", "success"), [(2, True), (3, False)])
+def test_polling_tolerates_a_few_transient_errors(
+    api: FakeSandboxApi, monkeypatch: MonkeyPatch, failures: int, success: bool
+) -> None:
+    remaining = [failures]
+    original = api.get_command
+
+    def flaky(*args: Any) -> Any:
+        if remaining[0]:
+            remaining[0] -= 1
+            raise FakeOciError(503)
+        return original(*args)
+
+    monkeypatch.setattr(api, "get_command", flaky)
+    assert _invoke(_run_id()).success is success
+
+
+def test_unreachable_status_is_reused_for_a_short_time(
+    api: FakeSandboxApi, monkeypatch: MonkeyPatch
+) -> None:
+    """OCI に届かない間、Run の開始のたびに待たせない。直ったら短い時間で使えるようにする。"""
+    now = [1000.0]
+    monkeypatch.setattr("app.features.agent.sandbox.time.monotonic", lambda: now[0])
+    api.error = ConnectionError("down")
+    assert sandbox.unavailable_reason()
+    api.error = None
+    assert sandbox.unavailable_reason()
+    now[0] += 31
+    assert sandbox.unavailable_reason() is None
+
+
+def test_sdk_clients_do_not_retry(monkeypatch: MonkeyPatch) -> None:
+    """SDK の既定の再試行（10 分まで）を使わず、作成の期限は最初のコマンドの後も 30 分残す。"""
+    created: list[dict[str, Any]] = []
+
+    class Client:
+        def __init__(self, _auth: object, **kwargs: Any) -> None:
+            created.append(kwargs)
+
+        def get_generative_ai_project(self, _project: str) -> Any:
+            return SimpleNamespace(data=SimpleNamespace(sandbox_config=None))
+
+        def create_sandbox(self, _project: str, details: Any) -> Any:
+            return SimpleNamespace(data=details)
+
+    monkeypatch.setattr("oci.generative_ai.GenerativeAiClient", Client)
+    monkeypatch.setattr("oci.generative_ai_sandbox.GenerativeAiSandboxClient", Client)
+    monkeypatch.setattr(sandbox, "load_oci_config_without_prompt", lambda *_a, **_k: {})
+    sdk = sandbox.OciSandboxApi(CONFIG)
+    sdk.project_config()
+    assert [type(item["retry_strategy"]).__name__ for item in created] == ["NoneRetryStrategy"] * 2
+    assert sdk.create("agent-run-x").expires_in_minutes == 35
+
+
+def test_changing_the_project_stops_sandboxes_left_in_the_old_one(api: FakeSandboxApi) -> None:
+    """Project を変えたら、待っている Run の sandbox も止める。別の環境のものは触らない。"""
+    api.add(f"agent-run-{_run_id()}")
+    other = api.add("agent-run-of-another-environment")
+    response = client.put("/api/runtime/sandbox", json={"enabled": False})
+    assert response.status_code == 200
+    for _ in range(100):
+        if api.stopped:
+            break
+        client.get("/api/health")
+        time.sleep(0.01)
+    assert api.stopped == ["sbx-1"]
+    assert list(api.sandboxes) == [other.id]

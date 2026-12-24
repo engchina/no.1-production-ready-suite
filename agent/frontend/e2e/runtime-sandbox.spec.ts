@@ -125,6 +125,43 @@ function seedApproval(mockApi: MockApi) {
   });
 }
 
+for (const [name, path, bar] of [
+  ["実行の詳細", "/runs?id=run-sandbox", "run-object-actions"],
+  ["承認の画面", "/approvals?id=approval-sandbox", "approval-object-actions"],
+] as const) {
+  test(`${name}: 承認の確認の中で、コマンドを読んでから判断できる`, { tag: "@responsive" }, async ({ page, mockApi }) => {
+    seedApproval(mockApi);
+    await page.goto(path);
+    await expect(page.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+    const actions = page.getByTestId(bar);
+    await expect(actions).toBeVisible();
+    const direct = actions.getByRole("button", { name: "承認", exact: true });
+    if (await direct.count()) await direct.click();
+    else {
+      await actions.getByRole("button", { name: /その他の操作/ }).click();
+      await page.getByRole("menuitem", { name: "承認", exact: true }).click();
+    }
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+    await expect(dialog.getByText("全 3 行")).toBeVisible();
+    await dialog.getByRole("button", { name: "承認", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => mockApi.requests.some((item) => item.method === "POST" && item.path.includes("approval-sandbox/decision")))
+      .toBe(true);
+  });
+}
+
+test("実行履歴の一覧: 行の操作から承認するときも、確認の中にコマンドを出す", async ({ page, mockApi }) => {
+  seedApproval(mockApi);
+  await page.goto("/runs");
+  const row = page.getByRole("row").filter({ hasText: "合計を計算して" });
+  await row.getByRole("button", { name: /操作/ }).last().click();
+  await page.getByRole("menuitem", { name: "承認", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+});
+
 test("承認の画面とチャットに、コマンドを改行のまま出す", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedApproval(mockApi);
   await page.goto("/approvals?id=approval-sandbox");

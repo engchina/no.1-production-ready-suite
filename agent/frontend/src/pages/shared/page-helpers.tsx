@@ -41,12 +41,15 @@ export function JsonPreview({ value, label }: { value: unknown; label?: string }
   );
 }
 
+/** 引数（コマンド）を読まずに判断させないツール。名前だけの確認で承認できる画面は、確認の中に引数を出す（#5131）。 */
+export const isCommandTool = (name: string) => name === "sandbox_run";
+
 /**
  * 承認するツールの呼び出しの引数。`sandbox_run` はコマンドを改行のまま等幅で出し（承認する人が読んで判断する。
  * #5131）、ほかのツールは JSON で出す。
  */
 export function ToolCallArguments({ name, value }: { name: string; value: Record<string, unknown> | null | undefined }) {
-  const command = name === "sandbox_run" ? value?.command : undefined;
+  const command = isCommandTool(name) ? value?.command : undefined;
   if (typeof command !== "string") return <JsonPreview value={value ?? {}} label={t("approval.arguments")} />;
   return (
     <div className="min-w-0 space-y-1">

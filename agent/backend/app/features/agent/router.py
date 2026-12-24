@@ -1835,8 +1835,14 @@ async def put_runtime_sandbox(
     _: None = Depends(require_admin),
 ) -> ApiResponse[SandboxData]:
     config = SandboxRuntimeConfig(**patch.model_dump())
+    previous = runtime_config_store.get_sandbox()
     _persist(lambda: control_plane_store.save_sandbox(config))
     runtime_config_store.set_sandbox(config)
+    if (previous.project_ocid, previous.region) != (config.project_ocid, config.region):
+        # 変えた後は前の Project を見に行かないので、残っている sandbox をここで止める（#5129）。
+        task = asyncio.create_task(sandbox.stop_abandoned_sandboxes(previous))
+        _builtin_tasks.add(task)
+        task.add_done_callback(_builtin_tasks.discard)
     return ApiResponse(data=await _sandbox_data(admin=True, refresh=True))
 
 

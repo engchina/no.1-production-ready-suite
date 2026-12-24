@@ -61,9 +61,12 @@ MAX_COMMAND_CHARS = 20_000
 MAX_OUTPUT_BYTES = 20_000
 _START_TIMEOUT_SECONDS = 60.0
 _POLL_SECONDS = 0.5
+_MAX_POLL_FAILURES = 3
 # OCI の側の時間切れは、sandbox の中の `timeout` が部分の出力を返した後に効くようにする。
 _OUTER_TIMEOUT_MARGIN_SECONDS = 15
 _STATUS_TTL_SECONDS = 300.0
+# OCI に届かない結果を使い回す時間（届かない間、Run の開始のたびに待たせない）。
+_UNREACHABLE_TTL_SECONDS = 30.0
 SWEEP_INTERVAL_SECONDS = 300.0
 _LIVE_STATES = frozenset({"CREATING", "RUNNING", "UPDATING"})
 # 終わった Run の状態（`RunStatus` の値）。
@@ -107,6 +110,8 @@ class OciSandboxApi:
         sandbox_sdk: Any = import_module("oci.generative_ai_sandbox")
 
         settings = get_settings()
+        # SDK の既定の再試行は 8 回・10 分まで続き、Run の開始・取消・後始末を止める。使わない。
+        self._no_retry = oci.retry.NoneRetryStrategy()
         self.project = config.project_ocid
         self._models = sandbox_sdk.models
         self._auth = load_oci_config_without_prompt(
@@ -115,12 +120,13 @@ class OciSandboxApi:
         self._client = sandbox_sdk.GenerativeAiSandboxClient(
             self._auth,
             service_endpoint=f"https://inference.generativeai.{config.region}.oci.oraclecloud.com",
-            timeout=(10, 60),
+            timeout=(5, 20),
+            retry_strategy=self._no_retry,
         )
 
     def project_config(self) -> Any:
         sdk: Any = import_module("oci.generative_ai")
-        client = sdk.GenerativeAiClient(self._auth, timeout=(5, 15))
+        client = sdk.GenerativeAiClient(self._auth, timeout=(5, 15), retry_strategy=self._no_retry)
         return client.get_generative_ai_project(self.project).data.sandbox_config
 
     def list(self, **filters: Any) -> list[Any]:
@@ -136,7 +142,8 @@ class OciSandboxApi:
             display_name=name,
             runtime=RUNTIME,
             shape=SHAPE,
-            expires_in_minutes=LIFETIME_MINUTES,
+            # 最初のコマンドが上限まで掛かっても、その後 `LIFETIME_MINUTES` 残す。
+            expires_in_minutes=LIFETIME_MINUTES + MAX_COMMAND_TIMEOUT_SECONDS // 60,
         )
         return self._client.create_sandbox(self.project, details).data
 
@@ -193,15 +200,17 @@ def sandbox_status(*, refresh: bool = False) -> SandboxStatus:
             not refresh
             and cached is not None
             and cached[0] == config
-            and time.monotonic() - cached[1] < _STATUS_TTL_SECONDS
+            and time.monotonic() - cached[1]
+            < (
+                _UNREACHABLE_TTL_SECONDS
+                if cached[2].reason == "unreachable"
+                else _STATUS_TTL_SECONDS
+            )
         ):
             return cached[2]
     status = _check_status(config)
     with _status_lock:
-        # 通信の失敗は使い回さない（直ったらすぐ使えるようにする）。
-        _status_cache = (
-            None if status.reason == "unreachable" else (config, time.monotonic(), status)
-        )
+        _status_cache = (config, time.monotonic(), status)
     return status
 
 
@@ -269,7 +278,9 @@ def _live(api: Any, run_id: str) -> Any | None:
 
 def _sandbox_for(api: Any, run_id: str) -> str:
     """この Run の sandbox（無ければ作る）。動いているものは期限を延ばして返す。"""
-    with _sandbox_lock:
+    while not _sandbox_lock.acquire(timeout=_POLL_SECONDS):
+        _raise_if_aborted()
+    try:
         found = _live(api, run_id)
         sandbox: Any = found or api.create(f"{DISPLAY_NAME_PREFIX}{run_id}")
         sandbox_id = str(sandbox.id)
@@ -283,6 +294,8 @@ def _sandbox_for(api: Any, run_id: str) -> str:
                 )
             _sleep(_POLL_SECONDS)
             sandbox = api.get(sandbox_id)
+    finally:
+        _sandbox_lock.release()
     if found is not None:
         _extend(api, sandbox)
     return sandbox_id
@@ -328,6 +341,7 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
         timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS,
     )
     deadline = started + timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS * 2
+    failures = 0
     while True:
         try:
             _raise_if_aborted()
@@ -335,7 +349,16 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
             with suppress(Exception):
                 api.cancel_command(sandbox_id, command_id)
             raise
-        record = api.get_command(sandbox_id, command_id)
+        try:
+            record = api.get_command(sandbox_id, command_id)
+            failures = 0
+        except Exception:
+            # 動いているコマンドを、一時的な通信の失敗だけで失敗にしない。
+            failures += 1
+            if failures >= _MAX_POLL_FAILURES:
+                raise
+            _sleep(_POLL_SECONDS)
+            continue
         if record.time_finished is not None or record.exit_code is not None:
             break
         if time.monotonic() > deadline:
@@ -426,7 +449,7 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
     )
     if _files_lost(context.run_id, sandbox_id):
         result["notice"] = (
-            "前の Sandbox は期限が切れたため、新しい Sandbox で実行しました。"
+            "前の Sandbox が残っていないため、新しい Sandbox で実行しました。"
             "前の呼び出しで作ったファイルは消えています。必要なら作り直してください。"
         )
     return result
@@ -552,14 +575,17 @@ async def stop_run_sandbox(run_id: str) -> None:
         )
 
 
-def sweep_sandboxes() -> int:
+def sweep_sandboxes(config: SandboxRuntimeConfig | None = None) -> int:
     """終わった Run の、止め漏れた sandbox を止める（止めた数）。
 
-    この Agent の保存先に無い Run の sandbox は触らない（同じ Project を使う別の環境のもの）。
+    `config` を渡すと、その Project に残る、この Agent のすべての Run の sandbox を止める（設定で
+    Project を変えた後は、もう使わない）。この Agent の保存先に無い Run の sandbox は触らない
+    （同じ Project を使う別の環境のもの）。
     """
     from app.features.agent.runtime import runtime_repository
 
-    config = runtime_config_store.get_sandbox()
+    abandoned = config is not None
+    config = config or runtime_config_store.get_sandbox()
     if not config.project_ocid or not config.region:
         return 0
     api = api_factory(config)
@@ -572,10 +598,24 @@ def sweep_sandboxes() -> int:
             run = runtime_repository.get_run(name.removeprefix(DISPLAY_NAME_PREFIX))
         except KeyError:
             continue
-        if run.status.value in _TERMINAL_STATUSES:
-            _remove(api, str(item.id))
-            stopped += 1
+        if abandoned or run.status.value in _TERMINAL_STATUSES:
+            try:
+                _remove(api, str(item.id))
+                stopped += 1
+            except Exception as exc:  # 1 つの失敗で、残りを止めずに終わらない
+                logger.warning(
+                    "agent_sandbox_stop_failed",
+                    extra={"run_id": run.id, **safe_exception_fields(exc)},
+                )
     return stopped
+
+
+async def stop_abandoned_sandboxes(previous: SandboxRuntimeConfig) -> None:
+    """変える前の設定の Project に残る sandbox を止める（止められなければ期限で止まる）。"""
+    try:
+        await asyncio.to_thread(sweep_sandboxes, previous)
+    except Exception as exc:  # 設定の保存は済んでいる
+        logger.warning("agent_sandbox_sweep_failed", extra=safe_exception_fields(exc))
 
 
 async def run_sandbox_sweeper() -> None:

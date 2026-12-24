@@ -28,6 +28,8 @@ import { MessageText } from "./message-text";
 export interface ConfirmOptions {
   title: string;
   description?: string;
+  /** 説明の下に出す、確かめてから決める中身（例: 承認するコマンド）。渡すとダイアログを広げる。 */
+  content?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   /** confirm ボタンのトーン。破壊的操作は "danger"。 */
@@ -199,7 +201,10 @@ function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className="animate-dialog-in max-h-[90dvh] w-full max-w-md overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-surface-overlay p-5 shadow-[var(--shadow-dialog)]"
+        className={cn(
+          "animate-dialog-in max-h-[90dvh] w-full overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-surface-overlay p-5 shadow-[var(--shadow-dialog)]",
+          options.content ? "max-w-2xl" : "max-w-md"
+        )}
       >
         <div className="flex items-start gap-3">
           <span
@@ -224,6 +229,7 @@ function ConfirmDialog({
             ) : null}
           </div>
         </div>
+        {options.content ? <div className="mt-3 min-w-0">{options.content}</div> : null}
         <div className="mt-5 flex justify-end gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
             {options.cancelLabel ?? labels.cancel}

@@ -76,7 +76,7 @@ import { isNullableString, isOneOf, isString, useWorkspaceState } from "@/lib/wo
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { RunDetail, runCapabilities, runSummaryCapabilities } from "@/pages/runs/RunDetail";
 import { type RunCommandKind, useRunEventSource } from "@/pages/runs/run-event-stream";
-import { focusField } from "@/pages/shared/page-helpers";
+import { ToolCallArguments, focusField, isCommandTool } from "@/pages/shared/page-helpers";
 import { isOwnDecision } from "@/pages/shared/approval-decision";
 import { useAuth } from "@/components/security/AuthProvider";
 import { useViewSwitchFocus } from "@/pages/shared/view-switch-focus";
@@ -379,33 +379,40 @@ export function RunsPage() {
   }
 
   async function decideRunApproval(run: RunRow, approval: { id: string; toolName: string }, approved: boolean) {
+    // 確認中に状態が変わっていたら（他の操作者の判断・実行の取消）、古い状態で送らない（#919）。
+    // 一覧は要約だけを持つため、その実行 1 件を読み直して確かめる（#1897）。
+    const readPending = async () => {
+      let latestRun: RunState;
+      try {
+        latestRun = await queryClient.fetchQuery({
+          queryKey: ["runs", "detail", run.id],
+          queryFn: () => agentApi.getRun(run.id),
+          staleTime: 0,
+        });
+      } catch (error) {
+        toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
+        return undefined;
+      }
+      const latest = latestRun.approvals.find((item) => item.id === approval.id);
+      if (latest?.status === "pending") return latest;
+      toast.info(t("approval.changedDuringReview"));
+      void queryClient.invalidateQueries({ queryKey: ["runs", "list"] });
+      return undefined;
+    };
+    // コマンドは、読んでから判断できるように確認の中に出す（#5131）。
+    const command = isCommandTool(approval.toolName) ? await readPending() : undefined;
+    if (isCommandTool(approval.toolName) && !command) return;
     const ok = await confirm({
       title: approved ? t("run.approveTitle") : t("run.rejectTitle"),
       description: approval.toolName,
+      content: command ? <ToolCallArguments name={command.tool_call.name} value={command.tool_call.arguments} /> : undefined,
       confirmLabel: approved ? t("common.approve") : t("common.reject"),
       cancelLabel: t("common.cancel"),
       tone: approved ? "info" : "danger",
     });
     if (!ok) return;
-    // 確認中に状態が変わっていたら（他の操作者の判断・実行の取消）、古い状態で送らない（#919）。
-    // 一覧は要約だけを持つため、その実行 1 件を読み直して確かめる（#1897）。
-    let latestRun: RunState;
-    try {
-      latestRun = await queryClient.fetchQuery({
-        queryKey: ["runs", "detail", run.id],
-        queryFn: () => agentApi.getRun(run.id),
-        staleTime: 0,
-      });
-    } catch (error) {
-      toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
-      return;
-    }
-    const latest = latestRun.approvals.find((item) => item.id === approval.id);
-    if (!latest || latest.status !== "pending") {
-      toast.info(t("approval.changedDuringReview"));
-      void queryClient.invalidateQueries({ queryKey: ["runs", "list"] });
-      return;
-    }
+    const latest = await readPending();
+    if (!latest) return;
     decideApproval.mutate({ runId: run.id, approvalId: latest.id, approved });
   }
 
