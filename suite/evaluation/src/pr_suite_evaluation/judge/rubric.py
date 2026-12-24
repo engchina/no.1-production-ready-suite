@@ -1,9 +1,9 @@
 """判定の基準（rubric）: LLM による判定の観点・ラベル・指示（版と hash を記録する。#3418）。
 
 rubric は JSON のファイルで、判定の指示（`instructions`）・観点（`aspects`）・ラベル（`labels`）を
-持つ。既定は platform の `pr_evaluation_scoring` に同梱の `rubrics/answer_quality_v1.json`（RAG の
-判定の校正の画面と同じ基準。#3578）。内容の sha256 を判定の結果と校正の結果に記録し、
-rubric を変えたら校正をやり直す（hash が違う校正の結果では、判定を合否に使わない）。
+持つ。既定は platform の `pr_evaluation_scoring` に同梱の `rubrics/answer_quality_v1.json`。
+内容の sha256 を判定の結果と校正の結果に記録し、rubric を変えたら校正をやり直す（hash が違う
+校正の結果では、判定を合否に使わない）。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, Self
 
-# ラベルは platform の共有の定義（記入用のブック・RAG の画面と同じ。#3578）。
+# ラベルは platform の定義（記入用のブックと同じ）。
 from pr_evaluation_scoring.labeling import CANNOT_JUDGE as CANNOT_JUDGE
 from pr_evaluation_scoring.labeling import FAIL as FAIL
 from pr_evaluation_scoring.labeling import PASS as PASS
