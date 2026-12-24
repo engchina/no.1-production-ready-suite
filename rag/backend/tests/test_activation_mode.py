@@ -12,10 +12,13 @@ import pytest
 
 from app.api.routes import documents as documents_route
 from app.clients.chunk_set_version_store import (
+    ChunkSetVersionStore,
     holds_for_confirmation,
     recipe_version_summaries,
     version_issues,
 )
+from app.config import get_settings
+from app.main import app
 from app.rag.kb_adapter_config import KnowledgeBaseIngestionConfig
 from app.rag.variant_keys import compute_chunk_set_id
 from app.schemas.document import (
@@ -24,8 +27,12 @@ from app.schemas.document import (
     VersionIssue,
 )
 from app.security.permissions import ROUTE_PERMISSIONS
+from tests.security_support import enable_production_auth, login
+from tests.support import AsgiTestClient
 from tests.test_chunk_set_versions import _log, _row
-from tests.test_file_type_defaults import _recipe_row, _view
+from tests.test_file_type_defaults import _recipe_row, _snapshot, _view
+
+client = AsgiTestClient(app)
 
 
 @pytest.mark.parametrize(
@@ -90,6 +97,44 @@ def test_discarding_needs_the_same_permission_as_switching() -> None:
     assert ROUTE_PERMISSIONS[("DELETE", path)] == ROUTE_PERMISSIONS[("POST", f"{path}/activate")]
 
 
+def test_discard_route_reports_the_recipe_or_why_nothing_was_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """取込中でも破棄できるので、409 は無い。無い版・無いレシピは 404、権限が無ければ 403。"""
+    discarded: list[tuple[str, ...]] = []
+
+    class Oracle:
+        async def get_document_recipe(self, *_args: str) -> dict[str, object]:
+            return _recipe_row()
+
+        async def list_document_ingestion_jobs(
+            self, *_args: object, **_kwargs: object
+        ) -> list[object]:
+            return []
+
+    async def discard(_store: object, *args: str) -> None:
+        if args[2] == "missing":
+            raise KeyError("指定の版が見つかりません。")
+        discarded.append(args)
+
+    monkeypatch.setattr(documents_route, "OracleClient", Oracle)
+    monkeypatch.setattr(ChunkSetVersionStore, "discard_candidate", discard)
+    path = "/api/documents/doc-a/recipes/recipe-a/versions"
+
+    done = client.delete(f"{path}/cs-3")
+    assert done.status_code == 200, done.text
+    assert done.json()["data"]["active_chunk_set_id"] == "chunk-set-a"
+    assert done.json()["data"]["candidate_chunk_set_id"] is None
+    missing = client.delete(f"{path}/missing")
+    assert missing.status_code == 404 and "指定の版が見つかりません。" in missing.text
+    assert discarded == [("doc-a", "recipe-a", "cs-3")]
+
+    auth = enable_production_auth(monkeypatch)
+    auth.user_with_permissions("denied", ["menu.settings_chunking"])
+    assert client.delete(f"{path}/cs-3", headers=login(client, "denied")).status_code == 403
+    assert len(discarded) == 1
+
+
 def test_candidate_takes_the_next_number_and_keeps_its_issues() -> None:
     hold = {"activation_hold": {"chunk_set_id": "cs-3", "issues": ["text_decreased"]}}
     rows = [{**_row("cs-3"), "metrics_json": hold}, _row("cs-1"), _row("cs-2", active=True)]
@@ -122,3 +167,22 @@ def test_waiting_for_confirmation_is_not_shown_as_needing_reprocessing() -> None
     assert (waiting.needs_reprocessing, waiting.candidate_chunk_set_id) == (False, "cs-3")
     outdated = _view(_reprocessing_row({"chunk_set_id": "cs-3", "recipe_revision": 2}))
     assert (outdated.needs_reprocessing, outdated.candidate_chunk_set_id) == (True, "cs-3")
+
+
+def test_changed_defaults_after_the_candidate_need_reprocessing() -> None:
+    """設定の版が同じでも、候補を作った後に全体の既定が変われば再処理が要る。"""
+    settings = get_settings()
+    settings.rag_parser_adapter_backend = "docling"
+    settings.rag_preprocess_profile = "passthrough"
+    settings.rag_chunking_strategy = "small_to_big"
+    row = {
+        **_reprocessing_row({"chunk_set_id": "cs-3", "recipe_revision": 3}),
+        # 使用中の版は旧い既定で作ってある。比べるのは候補。
+        "active_recipe_subset": _snapshot(parser_adapter_backend="unstructured"),
+        "candidate_recipe_subset": _snapshot(),
+    }
+    assert not _view(row).needs_reprocessing
+    settings.rag_parser_adapter_backend = "unstructured"
+    changed = _view(row)
+    assert changed.needs_reprocessing
+    assert changed.reprocessing_changed_fields == ["parser_adapter_backend"]

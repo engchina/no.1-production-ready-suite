@@ -1474,8 +1474,12 @@ async def _document_recipe_view(
             and saved.get(key) != current.get(key)
         )
     if hold.get("recipe_revision") == config_revision:
-        # 今の設定で作った版が確認を待っている。必要なのは再処理ではなく確認(#4170)。
-        revision_changed, changed_fields = False, []
+        # 今の設定で作った版が確認を待っている。必要なのは再処理ではなく確認(#4170)。その後で全体の
+        # 既定が変わっていれば、使用中の版ではなく待っている版との差を示す。
+        revision_changed = False
+        changed_fields = _recipe_processing_defaults_drift(
+            {**row, "active_recipe_subset": row.get("candidate_recipe_subset")}, effective
+        )
     return DocumentRecipeView(
         recipe_id=recipe_id,
         document_id=str(row["document_id"]),
@@ -3301,6 +3305,14 @@ async def _materialize_experiment_candidate(
     recipe_at_start = await oracle.get_document_recipe(job.document_id, recipe_id)
     active_at_start = recipe_at_start.get("active_chunk_set_id") if recipe_at_start else None
     expected_base_chunk_set_id = str(active_at_start) if active_at_start else None
+    hold_at_start = (recipe_at_start or {}).get("activation_hold")
+    waiting = hold_at_start if isinstance(hold_at_start, Mapping) else {}
+    if waiting.get("job_id") == job.id:
+        # この job は候補を確認待ちにした後、成功を書く前に止まった。作り直さずに終える(#4170)。
+        await oracle.update_document_recipe_status(recipe_id=recipe_id, status=FileStatus.INDEXED)
+        return _RecipeJobResult(switched=False)
+    if waiting:
+        await ChunkSetVersionStore(oracle).resume_from_candidate(job.document_id, recipe_id)
     await oracle.update_document_recipe_status(
         recipe_id=recipe_id,
         status=_PHASE_TO_RUNNING_STATUS[job.phase],
@@ -3350,8 +3362,13 @@ async def _materialize_experiment_candidate(
             active=False,
         )
         if pending is None:
-            active = await oracle.get_latest_recipe_chunk_set(
-                recipe_id, status="INDEXED", active=True
+            # 確認待ちの版があれば、その Chunk から作る(#4170)。
+            active = await (
+                oracle.get_latest_recipe_chunk_set(
+                    recipe_id, status="INDEXED", chunk_set_id=str(waiting["chunk_set_id"])
+                )
+                if waiting
+                else oracle.get_latest_recipe_chunk_set(recipe_id, status="INDEXED", active=True)
             )
             if active is None:
                 raise IngestionUserError(

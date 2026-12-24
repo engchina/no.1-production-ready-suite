@@ -2773,7 +2773,13 @@ class OracleClient:
                     WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
                       AND h.retired_at IS NULL AND {held_sql}
                     FETCH FIRST 1 ROWS ONLY
-                ) AS activation_hold
+                ) AS activation_hold,
+                (
+                    SELECT h.recipe_subset FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS candidate_recipe_subset
             FROM rag_document_recipes r
             LEFT JOIN rag_chunk_sets cs
               ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2822,7 +2828,13 @@ class OracleClient:
                     WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
                       AND h.retired_at IS NULL AND {held_sql}
                     FETCH FIRST 1 ROWS ONLY
-                ) AS activation_hold
+                ) AS activation_hold,
+                (
+                    SELECT h.recipe_subset FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS candidate_recipe_subset
             FROM rag_document_recipes r
             LEFT JOIN rag_chunk_sets cs
               ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2846,10 +2858,14 @@ class OracleClient:
         *,
         status: str | None = None,
         active: bool | None = None,
+        chunk_set_id: str | None = None,
     ) -> dict[str, object] | None:
         """レシピの最新 chunk_set を工程再開用に返す。"""
         clauses = ["recipe_id = :recipe_id"]
         binds: dict[str, object] = {"recipe_id": recipe_id}
+        if chunk_set_id is not None:
+            clauses.append("chunk_set_id = :chunk_set_id")
+            binds["chunk_set_id"] = chunk_set_id
         if status is not None:
             clauses.append("status = :status")
             binds["status"] = status
@@ -3939,7 +3955,7 @@ class OracleClient:
     async def clone_recipe_chunk_set_chunks(
         self, *, recipe_id: str, source_chunk_set_id: str, target_chunk_set_id: str
     ) -> None:
-        """有効なレシピの Chunk を別候補へ複製し、embedding を作り直す。"""
+        """有効な版か確認待ちの版（#4170）の Chunk を別候補へ複製し、embedding を作り直す。"""
         binds = _with_tenant_bind(
             {
                 "recipe_id": recipe_id,
@@ -3970,11 +3986,12 @@ class OracleClient:
                     AND dst.recipe_id = src.recipe_id AND dst.document_id = src.document_id
                 JOIN rag_documents d ON d.document_id = c.document_id
                 WHERE src.chunk_set_id = :source AND src.recipe_id = :recipe_id
-                    AND src.is_active = 1 AND src.status = 'INDEXED'
+                    AND (src.is_active = 1 OR {held_sql}) AND src.status = 'INDEXED'
                     AND {access_predicate}
                     AND {not_document_summary}
             """,
                     access_predicate=_oracle_access_predicate_sql(alias="d"),
+                    held_sql=_held_candidate_sql("src."),
                     # 文書全体の要約の chunk は複製しない（切替の後の後段が入れ直す。#4793）。
                     not_document_summary=_NOT_DOCUMENT_SUMMARY_CHUNK_SQL,
                 ),
@@ -16819,6 +16836,7 @@ def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
         "document_content_type": _optional_str(normalized.get("document_content_type")),
         "pending_chunk_set_id": _optional_str(normalized.get("pending_chunk_set_id")),
         "activation_hold": _json_loads(normalized.get("activation_hold")) or None,
+        "candidate_recipe_subset": _json_loads(normalized.get("candidate_recipe_subset")) or None,
         "config_revision": max(1, _int_value(normalized.get("config_revision")) or 1),
         "materialized_revision": _optional_int(normalized.get("materialized_revision")),
         "error_message": _optional_str(normalized.get("error_message")),

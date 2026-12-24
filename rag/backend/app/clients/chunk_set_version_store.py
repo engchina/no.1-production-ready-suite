@@ -190,8 +190,9 @@ class ChunkSetVersionStore:
 
         確認と競合の扱いは job の切替と同じ（``RecipeActivationFencedError`` /
         ``RecipeActivationConflictError``。どちらも何も変えない）。レシピの行の抽出とファイル
-        （``serving_artifact``）は検索に出している版にそろえ、文書の画面と続きの工程が、切り替えて
-        いない版を今の版として扱わないようにする。
+        （``serving_artifact``）は検索に出している版にそろえ、文書の画面が、切り替えていない版を
+        今の版として扱わないようにする。続きの工程が候補から作れるように、候補の抽出とファイルは
+        印に残す（``resume_from_candidate``）。
         """
 
         def operation(connection: OracleConnectionProtocol) -> None:
@@ -201,6 +202,20 @@ class ChunkSetVersionStore:
                 expected_base_chunk_set_id=base_chunk_set_id,
                 job_fence=job_fence,
             )
+            built = (
+                _fetch_one(
+                    connection,
+                    """
+                    SELECT r.preprocess_artifact, cs.extraction_recipe_id
+                    FROM rag_document_recipes r
+                    JOIN rag_chunk_sets cs ON cs.recipe_id = r.recipe_id
+                    WHERE r.recipe_id = :recipe_id AND cs.chunk_set_id = :chunk_set_id
+                    """,
+                    {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+                )
+                or {}
+            )
+            serving_file = serving_artifact.model_dump(mode="json") if serving_artifact else None
             _execute(
                 connection,
                 """
@@ -221,6 +236,10 @@ class ChunkSetVersionStore:
                                 "chunk_set_input_id": chunk_set_input_id,
                                 "job_id": job_fence.job_id,
                                 "issues": list(issues),
+                                "extraction_recipe_id": built.get("extraction_recipe_id"),
+                                "preprocess_artifact": _json_loads(built.get("preprocess_artifact"))
+                                or None,
+                                "serving_preprocess_artifact": serving_file,
                             }
                         }
                     ),
@@ -248,9 +267,7 @@ class ChunkSetVersionStore:
                 """,
                 {
                     "recipe_id": recipe_id,
-                    "preprocess_artifact": _json_bind(
-                        serving_artifact.model_dump(mode="json") if serving_artifact else None
-                    ),
+                    "preprocess_artifact": _json_bind(serving_file),
                 },
                 input_sizes=_json_input_sizes("preprocess_artifact"),
             )
@@ -263,19 +280,80 @@ class ChunkSetVersionStore:
 
         await self._oracle._run_transaction(operation, retry_deadlocks=True)
 
-    async def discard_candidate(self, document_id: str, recipe_id: str, chunk_set_id: str) -> None:
-        """確認待ちの候補を消す。確認待ちでない版は消さない（``KeyError``）。
+    async def resume_from_candidate(self, document_id: str, recipe_id: str) -> None:
+        """待ちの間の job の始めに、レシピの行の抽出とファイルを候補の側へ向ける。
 
-        レシピの行は確認待ちにしたときから検索に出している版を指しているので変えない。取込中・
-        失敗の後でも消せる（作業中の抽出と、検索に出している版には触れない）。
+        自動で切り替えたときと同じく、途中の工程が直近に作った版から続くようにする。候補ごとに 1 回
+        だけ行い、その後の job が作った新しい抽出とファイルは置き換えない。
         """
 
         def operation(connection: OracleConnectionProtocol) -> None:
             if _select_document_recipe_for_update(connection, document_id, recipe_id) is None:
+                return
+            candidate = _held_candidate(connection, document_id, recipe_id)
+            hold = _hold_of(candidate) if candidate is not None else None
+            if candidate is None or hold is None or hold.get("resumed"):
+                return
+            _execute(
+                connection,
+                "UPDATE rag_chunk_sets SET metrics_json = :metrics_json WHERE chunk_set_id = :id",
+                {
+                    "id": candidate["chunk_set_id"],
+                    "metrics_json": _json_bind({ACTIVATION_HOLD_KEY: {**hold, "resumed": True}}),
+                },
+                input_sizes=_json_input_sizes("metrics_json"),
+            )
+            _point_recipe_at(
+                connection,
+                recipe_id,
+                extraction_recipe_id=_optional_str(hold.get("extraction_recipe_id")),
+                preprocess_artifact=hold.get("preprocess_artifact"),
+            )
+
+        await self._oracle._run_transaction(operation, retry_deadlocks=True)
+
+    async def discard_candidate(self, document_id: str, recipe_id: str, chunk_set_id: str) -> None:
+        """確認待ちの候補を消す。確認待ちでない版は消さない（``KeyError``）。
+
+        取込中・失敗の後でも消せる。レシピの行が候補の抽出・ファイルを指していれば検索に出している
+        版へ戻し、続きの工程が破棄した版から作らないようにする。候補より新しい作業中の結果と、実行中の
+        job の入力は変えない。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            locked = _select_document_recipe_for_update(connection, document_id, recipe_id)
+            if locked is None:
                 raise KeyError("レシピが見つかりません。")
             candidate = _held_candidate(connection, document_id, recipe_id)
             if candidate is None or candidate["chunk_set_id"] != chunk_set_id:
                 raise KeyError("指定の版が見つかりません。")
+            if _fetch_one(connection, _ACTIVE_JOB_SQL, {"recipe_id": recipe_id}) is None:
+                recipe = _document_recipe_row(locked)
+                hold = _hold_of(candidate) or {}
+                serving = _fetch_one(
+                    connection,
+                    """
+                    SELECT extraction_recipe_id FROM rag_chunk_sets
+                    WHERE recipe_id = :recipe_id AND is_active = 1
+                    """,
+                    {"recipe_id": recipe_id},
+                )
+                reads_candidate = (
+                    recipe["active_extraction_recipe_id"] == candidate["extraction_recipe_id"]
+                )
+                same_file = recipe["preprocess_artifact"] == hold.get("preprocess_artifact")
+                _point_recipe_at(
+                    connection,
+                    recipe_id,
+                    extraction_recipe_id=(
+                        _optional_str((serving or {}).get("extraction_recipe_id"))
+                        if reads_candidate
+                        else None
+                    ),
+                    preprocess_artifact=(
+                        hold.get("serving_preprocess_artifact") if same_file else None
+                    ),
+                )
             _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=[candidate])
 
         await self._oracle._run_transaction(operation, retry_deadlocks=True)
@@ -399,6 +477,33 @@ def _hold_of(row: Mapping[str, object]) -> Mapping[str, object] | None:
     return hold if isinstance(hold, Mapping) else None
 
 
+def _point_recipe_at(
+    connection: OracleConnectionProtocol,
+    recipe_id: str,
+    *,
+    extraction_recipe_id: str | None,
+    preprocess_artifact: object,
+) -> None:
+    """レシピの行の、続きの工程が読む抽出とファイルを替える（None の項目は変えない）。"""
+    _execute(
+        connection,
+        """
+        UPDATE rag_document_recipes
+        SET active_extraction_recipe_id = COALESCE(
+                :extraction_recipe_id, active_extraction_recipe_id
+            ),
+            preprocess_artifact = COALESCE(JSON(:preprocess_artifact), preprocess_artifact)
+        WHERE recipe_id = :recipe_id
+        """,
+        {
+            "recipe_id": recipe_id,
+            "extraction_recipe_id": extraction_recipe_id,
+            "preprocess_artifact": _json_bind(preprocess_artifact),
+        },
+        input_sizes=_json_input_sizes("preprocess_artifact"),
+    )
+
+
 def _apply_switch(candidate: Mapping[str, object], *, current: str | None) -> _Switch:
     """確認待ちの候補の適用。候補を作った job の値を使う。
 
@@ -514,9 +619,13 @@ def discards_unpublished_result(
     """今戻すと、検索に出していない結果か抽出の修正を使わなくなるか。
 
     修正の承認の後の job が失敗・取消になると、レシピは確認待ちでなくなり戻せるが、作業中の抽出は
-    未公開のまま。戻すとレシピは戻した版の抽出を指し、未公開の分割の候補は消える。
+    未公開のまま。戻すとレシピは戻した版の抽出を指し、未公開の分割の候補は消える。確認待ちの候補の
+    抽出は、適用しても失わないので数えない。
     """
     working = _optional_str(recipe.get("active_extraction_recipe_id"))
+    hold = recipe.get("activation_hold")
+    if isinstance(hold, Mapping) and working == hold.get("extraction_recipe_id"):
+        working = None
     return bool(recipe.get("pending_chunk_set_id")) or bool(
         working and served_extraction_ids and working not in served_extraction_ids
     )
