@@ -17,6 +17,8 @@ const MAX_JSON_CHARS = 200_000;
 /** 保存してよい field の allowlist。新しい field はここへ明示登録する。 */
 export type WorkspaceField =
   | "wiki.search"
+  // Graph 検索の入力（結果は残さない。#7155）
+  | "graph.search"
   | "chat.wikiSources"
   | "chat.graphSource"
   | "search.query"

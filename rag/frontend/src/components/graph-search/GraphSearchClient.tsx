@@ -13,16 +13,28 @@ import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
+import { isOneOf, sameShape, useWorkspaceState } from "@/lib/workspace-state";
 import { collapse, expand, searchGraph, type Layers, type Scope, type Search as Operation, type Start } from "./graph";
 import { GraphGovernance, type GovernanceItem } from "./GraphGovernance";
 import { GraphCitationResults } from "./GraphCitationResults";
 import { useGraphCitations } from "./useGraphCitations";
 import { GraphResults } from "./GraphResults";
 
+const MODES = ["question", "entity"] as const;
+const STRATEGIES = ["keyword", "sql", "pgq", "vector", "hybrid", "select_ai", "citation"] as const;
+type Method = { mode: (typeof MODES)[number]; strategy: (typeof STRATEGIES)[number] };
+const firstMethod: Method = { mode: "question", strategy: "keyword" };
+/** 画面を離れても残す入力。戻っても検索は送り直さない（RAG 検索・Wiki 検索と同じ。#7155）。 */
+type SavedInput = Method & { profileId: string; kbId: string; query: string };
+const firstInput: SavedInput = { ...firstMethod, profileId: "", kbId: "", query: "" };
+const isSavedInput = (value: unknown): value is SavedInput => sameShape(value, firstInput) &&
+  isOneOf(MODES)((value as SavedInput).mode) && isOneOf(STRATEGIES)((value as SavedInput).strategy);
+
 export function GraphSearchClient() {
   const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" });
-  const [profileId, setProfile] = useState("");
-  const [kbId, setKb] = useState("");
+  const [input, setInput] = useWorkspaceState("graph.search", firstInput, isSavedInput);
+  const { profileId, kbId } = input;
+  const patch = (next: Partial<SavedInput>) => setInput((old) => ({ ...old, ...next }));
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
     queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
@@ -31,7 +43,7 @@ export function GraphSearchClient() {
   });
   const kbs = scope.data?.knowledge_bases ?? [];
   const kb = kbs.find((item) => item.id === kbId);
-  const unavailable = !!kbId && !kb;
+  const unavailable = scope.isSuccess && !!kbId && !kb;
   const planKb = kb ?? (kbs.length === 1 ? kbs[0] : undefined);
   const selectAi = !!planKb?.select_ai;
   const citeAi = (!!kb || kbs.length <= 200) && !!(kb ? kb.citation_select_ai : scope.data?.citation_select_ai);
@@ -41,7 +53,7 @@ export function GraphSearchClient() {
       profiles.isError ? <ApiErrorState error={profiles.error} fallback={t("search.searchAnswerProfileError")} onRetry={() => void profiles.refetch()} /> :
       <div className="min-w-0 flex-1 basis-52 sm:max-w-[var(--searchable-field-max-width)]">
         <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null}
-          onChange={(id) => { setProfile(id); setKb(""); }} />
+          onChange={(id) => patch({ ...firstMethod, profileId: id, kbId: "" })} />
       </div>}
     {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
       scope.isPending ? <Skeleton className="h-9 w-48" /> :
@@ -51,7 +63,7 @@ export function GraphSearchClient() {
             { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({
               value: k.id, label: k.name, badge: k.select_ai || k.citation_select_ai ? t("graph.planAvailable") : undefined,
             }))]}
-          onValueChange={setKb} />)}
+          onValueChange={(id) => patch({ ...firstMethod, kbId: id })} />)}
   </>;
   const notes = <>
     {valid && !kb && kbs.length > 200 && <p className="min-w-0 text-sm text-fg-muted">{t("graph.cite.limit")}</p>}
@@ -68,7 +80,7 @@ export function GraphSearchClient() {
     <PageBody wide>
       {profiles.isSuccess && !profiles.data.items.length ?
         <Card><CardContent className="pt-5"><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
-        <GraphScreen picker={picker} notes={notes}
+        <GraphScreen picker={picker} notes={notes} saved={input} onSave={patch}
           guide={!profiles.isError && !scope.isError && !unavailable && !(profile && scope.isSuccess && !kbs.length)}
           workspace={valid ? {
             key: JSON.stringify([profileId, kb?.id, selectAi, citeAi, scope.data.source_recommendation, scope.data.vector, scope.data.answer_limit, kbs.map((k) => k.id)]),
@@ -82,11 +94,12 @@ export function GraphSearchClient() {
 type Workspace = { scope: Scope; citeAi?: boolean; recommend?: boolean; names?: Map<string, string> };
 
 /** 質問の欄（1 枚のカード）と結果。欄は対象を選ぶ前から出し、対象を変えても質問の文とフォーカスを保つ（#7146）。 */
-function GraphScreen({ picker, notes, guide, workspace }: {
+function GraphScreen({ picker, notes, guide, workspace, saved, onSave }: {
   picker?: ReactNode; notes?: ReactNode; guide?: boolean; workspace?: Workspace & { key: string };
+  saved?: SavedInput; onSave?: (next: Partial<SavedInput>) => void;
 }) {
   const screen = useGraphFullscreen();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(saved?.query ?? "");
   const [showForm, setShowForm] = useState(false);
   const [face, setFace] = useState<Face>("start");
   const [controls, setControls] = useState<HTMLElement | null>(null);
@@ -113,7 +126,7 @@ function GraphScreen({ picker, notes, guide, workspace }: {
         {asking && <FieldActionRow actions={workspace ? <div ref={setAction} className="contents" /> :
           <Button type="button" size="lg" icon={Search} disabled>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden className="space-y-0" width="full" rows={guide && face === "start" ? 3.5 : 2} maxLength={4096}
-            value={query} placeholder={t("graph.input")} onChange={(e) => { search.current?.edited(); setQuery(e.target.value); }}
+            value={query} placeholder={t("graph.input")} onChange={(e) => { search.current?.edited(); setQuery(e.target.value); onSave?.({ query: e.target.value }); }}
             onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); search.current?.submit(); } }} />
         </FieldActionRow>}
       </CardContent>
@@ -122,7 +135,7 @@ function GraphScreen({ picker, notes, guide, workspace }: {
       <EmptyState title={t("graph.subtitle")} hint={t("graph.startHint")} />
     </CardContent></Card>}
     {workspace && <GraphWorkspace ref={search} key={key} {...props} scope={workspace.scope} screen={screen}
-      form={{ query, controls, action, shown: showForm, setShown: setShowForm, setFace }} />}
+      form={{ query, controls, action, shown: showForm, setShown: setShowForm, setFace, method: saved, onMethod: onSave }} />}
   </section>;
 }
 
@@ -141,6 +154,7 @@ type Face = "start" | "results" | "covered" | "citation";
 type QuestionForm = {
   query: string; controls: HTMLElement | null; action: HTMLElement | null;
   shown: boolean; setShown: (shown: boolean) => void; setFace: (face: Face) => void;
+  method?: Method; onMethod?: (method: Method) => void;
 };
 /** 質問の欄（カード側）から、検索の実行と文の変更を伝える。 */
 type SearchHandle = { submit: () => void; edited: () => void };
@@ -152,8 +166,13 @@ function GraphWorkspace({ ref, scope, citeAi, recommend, names = new Map<string,
   const [editing, edit] = useState<{ item?: GovernanceItem }>();
   const access = useGraphPermissions(scope.kbId);
   const kb = scope.profileId || !access.governance ? undefined : scope.kbId;
-  const [mode, setMode] = useState<"question" | "entity">("question");
-  const [strategy, setStrategy] = useState<"keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" | "citation">("keyword");
+  const [{ mode, strategy }, setMethod] = useState<Method>(() => {
+    const { mode, strategy } = form.method ?? firstMethod;
+    // 残した検索方法が今の対象で使えなければ、既定の方法にする。
+    const usable = ["keyword", "sql", "pgq"].includes(strategy) || (mode === "question" &&
+      (strategy === "citation" ? !!citeAi : strategy === "select_ai" ? !!scope.selectAi : !!scope.vector));
+    return { mode, strategy: usable ? strategy : "keyword" };
+  });
   const [useAliases, setUseAliases] = useState(false);
   const [documentId, setDocumentId] = useState("");
   const documents = useQuery({
@@ -228,6 +247,11 @@ function GraphWorkspace({ ref, scope, citeAi, recommend, names = new Map<string,
   const previous = search.variables?.op === "search" || retryPath ? search.variables : lastSearch;
   // モデルを呼ぶ検索は、失敗しても同じ要求を送り直すボタンを出さない。
   const usesModel = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
+  function changeMethod(next: Method) {
+    setAllowStarts(false);
+    setMethod(next);
+    form.onMethod?.(next);
+  }
   function changeDocument(id: string) {
     setAllowStarts(false);
     setDocumentId(id);
@@ -294,11 +318,11 @@ function GraphWorkspace({ ref, scope, citeAi, recommend, names = new Map<string,
   }
   return <>
     {form.controls && createPortal(<>
-          <SelectField id="graph-mode-input" width="sm" size="sm" labelPlacement="inline" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setMode(value);
+          <SelectField id="graph-mode-input" width="sm" size="sm" labelPlacement="inline" label={t("graph.mode")} value={mode} onValueChange={(value) => changeMethod({ mode: value,
             // 選んだ検索方法は、次の検索対象でも使えるなら保つ。
-            if (value === "entity" && !["keyword", "sql", "pgq"].includes(strategy)) setStrategy("keyword"); }}
+            strategy: value === "entity" && !["keyword", "sql", "pgq"].includes(strategy) ? "keyword" : strategy })}
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
-          <SelectField id="graph-strategy" width="md" size="sm" labelPlacement="inline" label={t("graph.strategy")} value={strategy} onValueChange={(value) => { setAllowStarts(false); setStrategy(value); }}
+          <SelectField id="graph-strategy" width="md" size="sm" labelPlacement="inline" label={t("graph.strategy")} value={strategy} onValueChange={(value) => changeMethod({ mode, strategy: value })}
             options={[{ value: "keyword", label: t("graph.keyword") },
               { value: "sql", label: t("graph.sql") }, { value: "pgq", label: t("graph.pgq") },
               ...(scope.vector && mode === "question" ? [

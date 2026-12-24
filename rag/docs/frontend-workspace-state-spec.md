@@ -40,6 +40,7 @@ updated: 2026-12-23
 |---|---|---|
 | RAG 検索 | 質問（`search.query`）、対象の検索・回答プロファイル（`search.searchAnswerProfileId`）、詳細条件（文書の分類と基準日 `search.classification`・抽出項目の値の条件 `search.extractionFields`（#549）・開閉 `search.advancedOpen`）、「LLM で回答を生成する」のオン / オフ（`search.generateAnswer`。#649） | sessionStorage |
 | Wiki 検索 | 入力（`wiki.search`。Wiki 検索の画面は入力だけを保ち、戻っても検索を送り直さず、結果と選んだ原文は初期化する。#6132。ナレッジベース詳細の Wiki はナレッジベースごとに選んだ原文も保つ）、チャットへ渡す原文の選択（`chat.wikiSources`。チャットの「Wiki 検索に戻る」で戻ったときだけ選択を戻す） | sessionStorage |
+| Graph 検索 | 入力（`graph.search`。検索・回答プロファイル、ナレッジベース、質問、検索対象、検索方法。戻っても検索を送り直さず、図と一覧は残さない。ナレッジベース詳細の「公開中の Graph」では残さない。#7155） | sessionStorage |
 | チャット | 選択中の検索・回答プロファイル、選択中の会話、入力中のメッセージ、会話の一覧のページ、lg 以上の会話の履歴のパネルの開閉（`chat.historyOpen`、既定は閉じる。#664）、回答の前に出した類似の登録済みQ&Aの候補（`chat.faqChoice`。#702）と確認の質問（`chat.clarifyChoice`。#717）、Wiki 検索から渡された原文の選択（`chat.wikiSources`） | sessionStorage（URL の `search_answer_profile_id` / `conversation_id` を優先）。lg 未満の会話の履歴のシート（モーダル）の開閉は保存しない（戻ったとき・再読込で画面を塞がない） |
 | 検索・回答プロファイル | 絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | 検索・回答プロファイル | 編集対象 | URL の `?id=`（なし / `new` / `<id>`。[frontend-page-archetypes-spec.md §1.1](./frontend-page-archetypes-spec.md)）。#132 の `searchAnswerProfiles.view.editingId` は使わず、保存値に残っていても読み捨てる |
