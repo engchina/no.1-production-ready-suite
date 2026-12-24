@@ -1,4 +1,4 @@
-import { Banner, Button, SelectField, SideSheet, useMediaQuery } from "@production-ready/ui";
+import { ActionMenuButton, Banner, Button, SideSheet, useMediaQuery } from "@production-ready/ui";
 import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import { Download, Info } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -14,15 +14,13 @@ type Props = {
 };
 
 export function GraphExport({ scope, result, busy, camera, onStale, ids, graph }: Props) {
-  const [format, setFormat] = useState<Format>("json");
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [writing, setWriting] = useState(false);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), [result]);
-  const current = format === "png" && !graph ? "json" : format;
-  async function download() {
+  async function download(format: Format) {
     if (active.current || busy) return;
     const controller = new AbortController();
     active.current = controller;
@@ -30,13 +28,13 @@ export function GraphExport({ scope, result, busy, camera, onStale, ids, graph }
     setFailed(false);
     try {
       // 図と一覧を切り替えても、クリックした時点の表示範囲と画素を一組で照合する。
-      const view = graph ? camera.current?.snapshot(current === "png") : { ids };
+      const view = graph ? camera.current?.snapshot(format === "png") : { ids };
       if (!view) throw new Error("unavailable");
-      const checked = await revalidate(scope, result, view.ids, current, controller.signal);
+      const checked = await revalidate(scope, result, view.ids, format, controller.signal);
       if (controller.signal.aborted) return;
-      const blob = current === "png" ? view.image : exportData(checked, current);
+      const blob = format === "png" ? view.image : exportData(checked, format);
       if (!blob) throw new Error("unavailable");
-      saveDownloadedFile({ blob, fileName: "graph." + current });
+      saveDownloadedFile({ blob, fileName: "graph." + format });
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof ExportChanged || (error instanceof ApiError && [401, 403, 404, 409].includes(error.status))) onStale();
@@ -53,11 +51,12 @@ export function GraphExport({ scope, result, busy, camera, onStale, ids, graph }
   const paths = result.paths.filter((path) => [...path.nodes, ...path.edges].every((id) => selected.has(id)));
   return <>
     <Button size="sm" variant="ghost" icon={Info} onClick={() => setOpen(true)}>{t("graph.diagnostics")}</Button>
-    <SelectField id="graph-export" width="sm" size="sm" label={t("graph.format")} labelHidden value={current}
-      disabled={writing || busy} onValueChange={setFormat} options={([ "json", "csv", "png" ] as const)
-        .filter((v) => v !== "png" || graph).map((value) => ({ value, label: value.toUpperCase() }))} />
-    <Button size="sm" variant="secondary" icon={Download} loading={writing} disabled={busy || !ids.length || tooLarge}
-      onClick={() => void download()}>{t("graph.export")}</Button>
+    <ActionMenuButton label={t("graph.export")} icon={Download} loading={writing} disabled={busy || !ids.length || tooLarge}
+      actions={[
+        { id: "json", label: "JSON", onSelect: () => download("json") },
+        { id: "csv", label: "CSV", onSelect: () => download("csv") },
+        { id: "png", label: "PNG", visible: graph, onSelect: () => download("png") },
+      ]} />
     {(tooLarge || failed) && <Banner severity="warning" title={t(tooLarge ? "graph.exportLimit" : "graph.exportRetry")} />}
     <SideSheet open={open} onClose={() => setOpen(false)} inGraphScreen side={narrow ? "bottom" : "right"}
       title={t("graph.diagnostics")} closeLabel={t("wiki.search.closeDetail")}>

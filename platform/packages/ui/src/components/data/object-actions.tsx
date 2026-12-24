@@ -224,14 +224,11 @@ export function ObjectActionBar({
   testId?: string;
 }) {
   const { inline, overflow } = useMemo(() => splitObjectActions(actions), [actions]);
-  const menuId = useId();
-  const { open, setOpen, close, containerRef, triggerRef, menuRef, handleMenuKeyDown } = useActionMenu();
 
   if (inline.length === 0 && overflow.length === 0) return null;
 
   return (
     <div
-      ref={containerRef}
       className="relative flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:justify-end"
       role="group"
       aria-label={ariaLabel}
@@ -259,37 +256,70 @@ export function ObjectActionBar({
         );
       })}
       {overflow.length > 0 ? (
-        <>
-          <Button
-            ref={triggerRef}
-            type="button"
-            variant="secondary"
-            size="sm"
-            aria-expanded={open}
-            aria-controls={menuId}
-            aria-haspopup="menu"
-            // 読み上げ名に対象（ariaLabel）を足し、ページの「その他の操作」と区別する（#582）。
-            aria-label={contextualMenuLabel(moreLabel, ariaLabel)}
-            data-testid={testId ? `${testId}-more` : undefined}
-            onClick={() => setOpen((current) => !current)}
-          >
-            <span>{moreLabel}</span>
-            <DisclosureChevron expanded={open} size={16} />
-          </Button>
-          {open ? (
-            <FloatingActionMenu
-              id={menuId}
-              open={open}
-              triggerRef={triggerRef}
-              menuRef={menuRef}
-              ariaLabel={contextualMenuLabel(moreLabel, ariaLabel)}
-              className="min-w-52"
-              onKeyDown={handleMenuKeyDown}
-            >
-              <MenuItems actions={overflow} onClose={close} />
-            </FloatingActionMenu>
-          ) : null}
-        </>
+        // 読み上げ名に対象（ariaLabel）を足し、ページの「その他の操作」と区別する（#582）。
+        <ActionMenuButton label={moreLabel} ariaLabel={contextualMenuLabel(moreLabel, ariaLabel)} actions={overflow}
+          className="min-w-52" testId={testId ? `${testId}-more` : undefined} />
+      ) : null}
+    </div>
+  );
+}
+
+/** 文言つきのボタンで開く操作のメニュー（例「出力」→ 形式。#7146）。 */
+export function ActionMenuButton({
+  label,
+  ariaLabel,
+  icon,
+  actions,
+  disabled = false,
+  loading = false,
+  className,
+  testId,
+}: {
+  label: string;
+  /** ボタンとメニューの読み上げ名（既定は `label`。見えている文言を先頭に含める）。 */
+  ariaLabel?: string;
+  icon?: EntityAction["icon"];
+  actions: readonly EntityAction[];
+  disabled?: boolean;
+  loading?: boolean;
+  /** メニューの追加 class。 */
+  className?: string;
+  testId?: string;
+}) {
+  const menuId = useId();
+  const { open, setOpen, close, containerRef, triggerRef, menuRef, handleMenuKeyDown } = useActionMenu();
+  return (
+    <div ref={containerRef} className="contents">
+      <Button
+        ref={triggerRef}
+        type="button"
+        variant="secondary"
+        size="sm"
+        icon={icon}
+        loading={loading}
+        disabled={disabled}
+        aria-expanded={open}
+        aria-controls={menuId}
+        aria-haspopup="menu"
+        aria-label={ariaLabel}
+        data-testid={testId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span>{label}</span>
+        <DisclosureChevron expanded={open} size={16} />
+      </Button>
+      {open ? (
+        <FloatingActionMenu
+          id={menuId}
+          open={open}
+          triggerRef={triggerRef}
+          menuRef={menuRef}
+          ariaLabel={ariaLabel ?? label}
+          className={className}
+          onKeyDown={handleMenuKeyDown}
+        >
+          <MenuItems actions={visibleEntityActions(actions)} onClose={close} />
+        </FloatingActionMenu>
       ) : null}
     </div>
   );

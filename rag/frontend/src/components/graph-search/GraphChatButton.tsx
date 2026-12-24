@@ -1,5 +1,5 @@
 import { Banner, Button, SelectedSources } from "@production-ready/ui";
-import { MessageSquare } from "lucide-react";
+import { MessagesSquare } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -38,7 +38,7 @@ export function GraphChatButton({ profileId, evidence, question }: {
     navigate(APP_ROUTES.chat + "?search_answer_profile_id=" + encodeURIComponent(profileId));
   }
   return <>
-    <Button size="sm" variant="ghost" icon={MessageSquare} onClick={open}>{t("graph.askChat")}</Button>
+    <Button size="sm" variant="secondary" icon={MessagesSquare} onClick={open}>{t("graph.askChat")}</Button>
     {error && <Banner severity="warning" title={t("graph.transferError")} />}
   </>;
 }

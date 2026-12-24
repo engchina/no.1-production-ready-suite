@@ -120,6 +120,14 @@ async function setupGraphSearch(page: Page) {
   return { calls, scenario };
 }
 
+/** 「図の一覧」のエンティティの行（関係の行は「A → 種類 → B」なので除く）。 */
+const listItem = (page: Page, name: string) => page.getByTestId("graph-list").getByRole("button", { name: new RegExp("^" + name + "(?! [→—])") });
+/** 「出力」を押して形式を選ぶ。 */
+async function exportAs(button: Locator, format: string) {
+  await button.click();
+  await button.page().getByRole("menuitem", { name: format, exact: true }).click();
+}
+
 test("検索範囲を越えて同名のエンティティを統合せず、根拠と経路を確認する", { tag: "@responsive" }, async ({ page }) => {
   const { calls, scenario } = await setupGraphSearch(page);
   await page.goto("/graph-search");
@@ -132,7 +140,7 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await expectNoPageOverflow(page);
   expect(calls[0]).toMatchObject({ path: "/api/graph/search", body: { mode: "question", profile_id: "p-A", max_hops: 2 } });
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
   await expect(page.getByText(/企画部の担当者 A は/)).toBeVisible();
   await expect(page.locator("article mark")).toHaveCount(0);
@@ -161,7 +169,7 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByText(/対象を選び直してください/)).toBeVisible();
   await expect(canvas).toHaveCount(0);
-  await expect(page.locator("#graph-input")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "検索", exact: true })).toBeDisabled();
 });
 
 test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展開・折りたたみと全画面の切り替えを行う", { tag: "@responsive" }, async ({ page }) => {
@@ -186,10 +194,10 @@ test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展�
   await page.getByRole("button", { name: "隣接の続きを表示" }).click();
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
   expect(calls.at(-1)?.body).toMatchObject({ cursor: "continue", node_id: "n0" });
-  const download = root.getByRole("button", { name: "表示範囲を出力" });
+  const download = root.getByRole("button", { name: "出力", exact: true });
   if (!await download.isVisible()) await root.locator(".pr-graph-tools-toggle").click();
   const downloaded = page.waitForEvent("download");
-  await download.click();
+  await exportAs(download, "JSON");
   const data = JSON.parse(await readFile(await (await downloaded).path(), "utf8"));
   expect(data.nodes).toEqual(expect.arrayContaining([expect.objectContaining({ id: "n8" }), expect.objectContaining({ id: "n9" })]));
   expect(data.edges).toEqual(expect.arrayContaining([expect.objectContaining({ id: "e6" }), expect.objectContaining({ id: "e9" })]));
@@ -314,7 +322,7 @@ test("ベクトルと併用検索は選んだ方法を次の検索でも保つ",
     await page.getByRole("option", { name, exact: true }).click();
     await page.getByRole("button", { name: "検索", exact: true }).click();
     await expect.poll(() => calls.at(-1)?.body.strategy).toBe(value);
-    await expect(page.locator("#graph-strategy")).toHaveText(name);
+    await expect(page.locator("#graph-strategy")).toContainText(name);
   }
 });
 
@@ -381,7 +389,7 @@ for (const full of [false, true]) test(`KB の訂正は下書きと公開を分�
     await expect(root.locator("[data-graph-screen]")).toBeVisible();
   }
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.locator("#edit-name").fill("新しい企画部");
@@ -467,9 +475,9 @@ test("Graph の原文を新しいチャットに持ち込み、解除できる",
   await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
-  await page.getByRole("button", { name: "この原文でチャットに質問" }).click();
+  await page.getByRole("button", { name: "チャットで質問" }).click();
   await expect(page).toHaveURL(/chat[?]search_answer_profile_id=p-A/);
   const source = page.getByTestId("chat-graph-source");
   await expect(source.getByText("Graph で選んだ原文だけを使用")).toBeVisible();
@@ -520,16 +528,14 @@ test("表示中の図を照合して出力し、権限の失効時は図を閉�
   await page.getByRole("button", { name: "全体を表示" }).click();
   const canvas = page.getByTestId("semantic-graph-canvas");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
-  const download = page.getByRole("button", { name: "表示範囲を出力" });
+  const download = page.getByRole("button", { name: "出力", exact: true });
   if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
   await page.getByRole("button", { name: "検索の詳細", exact: true }).click();
   await expect(page.getByRole("dialog").getByText(/52 ミリ秒/)).toBeVisible();
   await page.keyboard.press("Escape");
   for (const format of ["png", "csv", "json"]) {
-    await page.locator("#graph-export").click();
-    await page.getByRole("option", { name: format.toUpperCase() }).click();
     const downloaded = page.waitForEvent("download");
-    await download.click();
+    await exportAs(download, format.toUpperCase());
     const file = await downloaded;
     expect(file.suggestedFilename()).toBe("graph." + format);
     const bytes = await readFile(await file.path());
@@ -540,17 +546,17 @@ test("表示中の図を照合して出力し、権限の失効時は図を閉�
     expect(JSON.stringify(calls.at(-1)?.body)).not.toContain("研修計画");
   }
   await page.route("**/graph/export", (route) => route.fulfill({ status: 503, json: apiEnvelope(null) }), { times: 1 });
-  await download.click();
+  await exportAs(download, "JSON");
   await expect(page.getByText(/出力できませんでした/)).toBeVisible();
   await expect(canvas).toBeVisible();
   await page.route("**/graph/export", (route) => route.fulfill({ json: apiEnvelope({ nodes: [], edges: [] }) }), { times: 1 });
-  await download.click();
+  await exportAs(download, "JSON");
   await expect(canvas).toHaveCount(0);
   await page.getByRole("button", { name: "全体を表示" }).click();
   await expect(canvas).toBeVisible();
   if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
   scenario.error = true;
-  await download.click();
+  await exportAs(download, "JSON");
   await expect(page.getByText(/出力対象を確認できませんでした/)).toBeVisible();
   await expect(canvas).toHaveCount(0);
   await expectNoPageOverflow(page);
@@ -587,7 +593,7 @@ test("訂正画面で統合先を確認して分離し、裏付けた識別子�
   await root.locator("summary").click();
   await root.getByRole("button", { name: "全体を表示" }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.getByText("エンティティの統合と識別子").click();
@@ -641,7 +647,7 @@ test("識別子が一致しても両方の所属先と根拠を残す", { tag: "
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await expect(page.getByTestId("semantic-graph-canvas")).toHaveAttribute("data-graph-nodes", "8");
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /ナレッジベース A ↔ ナレッジベース B.*同一の対象/ }).click();
+  await page.getByRole("button", { name: /同一の対象/ }).click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
   await expect(page.getByText(/企画部の担当者 A は/)).toBeVisible();
   await expect(page.getByText(/研修計画は月次報告/)).toBeVisible();
@@ -685,7 +691,7 @@ async function setupEdge(page: Page, mode: "references" | "manual" | "automatic"
     await expect(root.locator("[data-graph-screen]")).toBeVisible();
   }
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   const add = dialog.getByRole("button", { name: "関係を追加" });
@@ -1176,9 +1182,9 @@ test("一覧で隣接を展開してから関係図に戻ると、足したノ�
   const { canvas } = await searchedGraph(page);
   await expect(canvas).toHaveAttribute("data-graph-contained", "true");
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("complementary", { name: "詳細" }).getByRole("button", { name: "隣接を展開" }).click();
-  await expect(page.getByRole("button", { name: /日程.*開催予定/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^開催予定/ })).toBeVisible();
   await page.getByRole("tab", { name: "関係図", exact: true }).click();
   await expect(canvas).toHaveAttribute("data-graph-nodes", "9");
   await expect(canvas).toHaveAttribute("data-graph-contained", "true");
@@ -1273,8 +1279,11 @@ test("全画面の一覧と経路では右の詳細と下端をそろえ、長�
   for (const title of ["図の一覧", "経路"]) {
     await root.getByRole("tab", { name: title, exact: true }).click();
     await expect(root.locator("#graph-type")).toBeVisible();
-    const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
-    await expect.poll(() => list.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(48);
+    const list = root.locator(".pr-graph-workspace [data-list-scroll-region], [data-testid=graph-list]");
+    // 一覧の下にはページ送りがあるので、結果の枠の下端で確かめる。
+    const pane = root.locator(".pr-graph-main");
+    await expect.poll(() => pane.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(36);
+    expect(await pane.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     if (!isMobile) {
       // 選んだものが無い間は閉じている。開いた後は、表示を切り替えても開いたまま。
       const show = root.getByRole("button", { name: "詳細を表示", exact: true });
@@ -1312,7 +1321,7 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
   await page.getByRole("tab", { name: "経路", exact: true }).click();
   await expect(page.getByText("経路 1", { exact: true })).toHaveCount(0);
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
+  const list = page.getByTestId("graph-list");
   await expect(list.getByText(/所属/)).toHaveCount(0);
   await list.getByRole("button", { name: /企画部/ }).first().click();
   await expect(page.getByRole("tab", { name: /関係.*0/ })).toBeVisible();
@@ -1330,7 +1339,7 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
   await expect(list.getByRole("button")).toHaveCount(3);
   await expect(list).not.toContainText("ナレッジベース A");
   const ready = page.waitForEvent("download");
-  await page.getByRole("button", { name: "表示範囲を出力" }).click();
+  await exportAs(page.getByRole("button", { name: "出力", exact: true }), "JSON");
   const output = JSON.parse(await readFile(await (await ready).path(), "utf8"));
   expect(output.evidence.map((e: { chunk_id: string }) => e.chunk_id)).toEqual(["02"]);
   expect(output.nodes.find((n: { id: string }) => n.id === "n6").evidence_ids).toEqual([output.evidence[0].id]);
@@ -1355,7 +1364,7 @@ test("公開済みの説明を表示する際に新しい検索を行わない",
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await expect(page.getByText("公開済みの説明（原文から引用）")).toBeVisible();
   await expect(page.locator("summary").filter({ hasText: /合成資料-.*#1.*ナレッジベース A/ })).toBeVisible();
   const original = "企画部の担当者 A は研修計画を作成し、申請書を提出します。";
@@ -1383,7 +1392,7 @@ async function openGraphEvidence(page: Page) {
   await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
   return page.getByRole("button", { name: "原文の参照先を確認" });
 }
@@ -1474,7 +1483,7 @@ test("原文の失効後に遅れて届いた検索結果を破棄し、次の�
   await search.click();
   await sent;
   if (sheet) {
-    await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+    await listItem(page, "企画部").click();
     await page.getByRole("tab", { name: /根拠の原文/ }).click();
   }
   await open.click();
@@ -1506,7 +1515,7 @@ test("確認状態で対象の関係と両端を残し、照合済みの適用�
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("semantic-graph-canvas")).toHaveAttribute("data-graph-nodes", "2");
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
+  const list = page.getByTestId("graph-list");
   await expect(list.getByRole("button")).toHaveCount(3);
   await list.getByRole("button", { name: /人が確認済み/ }).click();
   await expect(page.getByText("適用条件（原文）", { exact: true })).toBeVisible();
@@ -1529,10 +1538,10 @@ test("条件の原文を絞り込んでも関係の確認状態を保ち、解�
   await page.getByRole("option", { name: "人が確認済み" }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
+  const list = page.getByTestId("graph-list");
   await expect(list.getByRole("button")).toHaveCount(3);
   const ready = page.waitForEvent("download");
-  await page.getByRole("button", { name: "表示範囲を出力" }).click();
+  await exportAs(page.getByRole("button", { name: "出力", exact: true }), "JSON");
   const output = JSON.parse(await readFile(await (await ready).path(), "utf8"));
   expect(output.evidence.map((e: { chunk_id: string }) => e.chunk_id)).toEqual(["01"]);
   expect(JSON.stringify(output)).not.toContain("対象期間内のみ");
@@ -1557,8 +1566,9 @@ test("条件の原文が取得できない関係を確認済みや絞り込み�
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.getByRole("button", { name: "全体を表示" }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
-  await list.getByRole("button", { name: /記録なし・照合不可.*所属/ }).click();
+  const list = page.getByTestId("graph-list");
+  await list.getByRole("button", { name: /→ 所属 →/ }).click();
+  await expect(page.getByText(/関係の確認状況 · 記録なし・照合不可/)).toBeVisible();
   await expect(page.locator("body")).not.toContainText("人が確認済み");
   await expect(page.locator("body")).not.toContainText("対象期間内のみ");
   await expect(page.getByText("適用条件の原文は絞り込みの対象外です。")).toHaveCount(0);
@@ -1807,7 +1817,7 @@ test("訂正履歴の 51 件目と先頭を移動しても編集中の値は変�
   await root.locator("summary").click();
   await root.getByRole("button", { name: "全体を表示" }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.locator("#edit-name").fill("編集中の名称");
@@ -1841,7 +1851,7 @@ test("一覧の補足と回答の原文はポインターを重ねても読み�
     const report = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
     expect(report.violations.flatMap((rule) => rule.nodes)).toEqual([]);
   };
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).first().hover();
+  await listItem(page, "企画部").hover();
   await checkContrast();
   await page.getByRole("button", { name: "回答を作成", exact: true }).click();
   const source = page.getByRole("dialog", { name: "選んだ原文から回答を作成" }).locator("summary").first();
@@ -2602,7 +2612,7 @@ test("他のナレッジベースへの候補がない場合と閲覧範囲の�
   await page.getByRole("button", { name: "検索に戻る" }).click();
   await page.route("**/api/graph/citations/suggestions", (route) => route.fulfill({ status: 404, json: apiEnvelope(null) }));
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
   await page.getByRole("button", { name: "他のナレッジベースへの参照候補" }).click();
   await expect(page.getByText(/原文の版や閲覧範囲が変わった/)).toBeVisible();
@@ -2618,7 +2628,7 @@ test("対象を一つに絞ったときは他のナレッジベースの候補�
   await page.locator("#graph-input").fill("担当部署");
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await listItem(page, "企画部").click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
   await expect(page.getByRole("button", { name: "この原文から参照図を開く" })).toBeVisible();
   await expect(page.getByRole("button", { name: "他のナレッジベースへの参照候補" })).toHaveCount(0);
@@ -2656,7 +2666,7 @@ for (const inKnowledgeBase of [false, true]) {
     const initial = inKnowledgeBase ? 6 : 8;
     await expect(canvas).toHaveAttribute("data-graph-nodes", String(initial));
     await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-    const item = page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ });
+    const item = listItem(page, "企画部");
     await item.click();
     const direction = page.locator("#graph-direction");
     await direction.click();
@@ -2882,4 +2892,60 @@ test("経路の検索中も前の案内と「ありません」を残さず、�
   await expect(run).toBeFocused();
   release();
   await expect(none.first()).toBeVisible();
+});
+
+test("開いた直後から質問の欄と案内を出し、対象を選ぶまで検索できない（#7146）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  const input = page.locator("#graph-input");
+  const run = page.getByRole("button", { name: "検索", exact: true });
+  await expect(page.getByText("図や一覧で対象を選ぶと、関係と根拠の原文を確かめられます。")).toBeVisible();
+  await input.fill("研修計画");
+  await expect(run).toBeDisabled();
+  await input.press("Enter");
+  expect(calls).toHaveLength(0);
+  // 先に書いた質問は、対象を選んでも変えても残る。
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await expect(run).toBeEnabled();
+  await expect(input).toHaveValue("研修計画");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await expect(input).toHaveValue("研修計画");
+  await input.press("Enter");
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  expect(calls[0].body).toMatchObject({ question: "研修計画", profile_id: "p-A", kb_ids: ["kb-A"] });
+  await expectNoPageOverflow(page);
+});
+
+test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki 検索と同じ幅で開く（#7146）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い幅では折り返し、詳細はシートで開く");
+  const { canvas } = await searchedGraph(page);
+  const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return box.y + box.height / 2; };
+  const row = async (targets: Locator[]) => {
+    const at = await Promise.all(targets.map(middle));
+    expect(Math.max(...at) - Math.min(...at)).toBeLessThan(2);
+  };
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await row([page.locator("#graph-profile"), page.locator("#graph-kb"), page.locator("#graph-mode-input"), page.locator("#graph-strategy"), button("全体を表示")]);
+  await row([page.locator("#graph-type"), button("出典と関係で絞り込む"), page.getByTestId("semantic-graph-layout"), button("検索の詳細"), button("出力")]);
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await expect(page.getByTestId("semantic-graph-layout")).toBeHidden();
+  await listItem(page, "企画部").click();
+  await expect(page.getByTestId("graph-list").getByRole("row", { name: /企画部/ }).first()).toHaveAttribute("aria-current", "true");
+  const details = page.getByRole("complementary", { name: "詳細" });
+  // 26rem（ルートは 14px）。
+  expect(Math.round((await details.boundingBox())!.width)).toBe(364);
+  // 関係は向き・種類・相手の名前の 1 行で、押すとその関係の詳細を開く。
+  await details.getByRole("tab", { name: /^関係/ }).click();
+  await expect(details.getByRole("listitem")).toHaveText(/出る関係\s*所属\s*担当者 A/);
+  await details.getByRole("listitem").getByRole("button", { name: "担当者 A" }).click();
+  await expect(details.getByRole("heading", { level: 2 })).toHaveText("企画部 → 所属 → 担当者 A");
+  await button("出力").click();
+  await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV"]);
+  await page.keyboard.press("Escape");
+  await expect(button("出力")).toBeFocused();
+  await page.getByRole("tab", { name: "関係図", exact: true }).click();
+  await expect(canvas).toBeVisible();
+  await button("出力").click();
+  await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV", "PNG"]);
 });

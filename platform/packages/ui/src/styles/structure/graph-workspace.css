@@ -85,6 +85,8 @@
   min-width: 0;
 }
 .pr-graph-screen-bar > strong { margin-inline-end: auto; }
+/* 詳細の開閉で操作の行が折り返しても、図の側でノードの位置を戻す。ブラウザーのスクロール位置の調整と重ねない（#7146）。 */
+.pr-graph-workspace { overflow-anchor: none; }
 .pr-graph-workspace[data-collapsed] { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 48rem) {
   .pr-graph-workspace .pr-graph-surface { min-height: 720px; }
