@@ -5,7 +5,6 @@ import { useSearchParams } from "react-router-dom";
 import { ClipboardList, Download, Eye, FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   FieldSkeleton,
-  Banner,
   Button,
   Card,
   CardContent,
@@ -42,6 +41,9 @@ import {
   type DataTableColumn,
   type EntityAction,
   type StatusVariant,
+  ApiErrorDetailList,
+  CombinedBanner,
+  presentApiError,
   ApiErrorState,
   apiErrorMessage,
   adjacentListItems,
@@ -584,6 +586,8 @@ function EvaluationOverview({
           </TimedLoadingState>
         ) : job.data ? (
           <JobView
+            // 評価を切り替えたら作り直す（前の評価のダウンロードの失敗・ファイル名を引き継がない）。
+            key={job.data.id}
             job={job.data}
             cancelling={cancel.isPending}
             onCancel={() => cancel.mutate(job.data.id)}
@@ -784,6 +788,16 @@ function JobView({
 }) {
   const active = ACTIVE.has(job.status);
   const { summary } = job;
+  const download = useMutation({
+    mutationFn: () => agentApi.downloadEvaluationResultsXlsx(job.id),
+    onSuccess: (blob) => {
+      downloadBlob(blob, t("evaluation.results.fileName", { name: job.set_name || job.id }));
+      toast.success(t("evaluation.results.downloaded"));
+    },
+  });
+  const downloadFailure = download.error
+    ? presentApiError(download.error, t("evaluation.results.downloadRetryHint"))
+    : null;
   return (
     <div className="space-y-4">
       {active ? (
@@ -816,9 +830,16 @@ function JobView({
 
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>{t("evaluation.summary.title")}</CardTitle>
-            <StatusBadge variant={jobStatusVariant(job.status)} label={t(`evaluation.jobStatus.${job.status}` as I18nKey)} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <CardTitle>{t("evaluation.summary.title")}</CardTitle>
+              <StatusBadge variant={jobStatusVariant(job.status)} label={t(`evaluation.jobStatus.${job.status}` as I18nKey)} />
+            </div>
+            {active ? null : (
+              <Button size="sm" variant="secondary" icon={Download} loading={download.isPending} onClick={() => download.mutate()}>
+                {t("evaluation.results.download")}
+              </Button>
+            )}
           </div>
           <CardDescription>
             {t("evaluation.summary.description", {
@@ -830,19 +851,43 @@ function JobView({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {job.status === "failed" ? (
-            // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
-            <Banner severity="danger" title={t("evaluation.summary.failed")}>
-              <div className="min-w-0 space-y-2">
-                <p>{t("evaluation.summary.failedHint")}</p>
-                {job.error ? (
-                  <Disclosure variant="plain" size="sm" summary={t("evaluation.summary.failedDetails")} defaultOpen>
-                    <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{job.error}</p>
-                  </Disclosure>
-                ) : null}
-              </div>
-            </Banner>
-          ) : null}
+          {/* ダウンロードの失敗と評価の失敗は、このカードの 1 つの枠に並べる（messaging.md §3.4.3）。 */}
+          <CombinedBanner
+            items={[
+              downloadFailure
+                ? {
+                    id: "download",
+                    severity: "danger",
+                    title: t("evaluation.results.downloadFailed"),
+                    testId: "evaluation-results-download-error",
+                    children: (
+                      <div className="min-w-0 space-y-2">
+                        <p>{[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")}</p>
+                        <ApiErrorDetailList details={downloadFailure.details} />
+                      </div>
+                    ),
+                  }
+                : null,
+              job.status === "failed"
+                ? {
+                    // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
+                    id: "job",
+                    severity: "danger",
+                    title: t("evaluation.summary.failed"),
+                    children: (
+                      <div className="min-w-0 space-y-2">
+                        <p>{t("evaluation.summary.failedHint")}</p>
+                        {job.error ? (
+                          <Disclosure variant="plain" size="sm" summary={t("evaluation.summary.failedDetails")} defaultOpen>
+                            <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{job.error}</p>
+                          </Disclosure>
+                        ) : null}
+                      </div>
+                    ),
+                  }
+                : null,
+            ]}
+          />
           <SummaryMetrics summary={summary} previous={job.previous_summary} />
           <p className="text-xs text-fg-muted" data-testid="evaluation-previous">
             {/* どの版どうしを比べたかを出す（同じ評価ケースの前回とだけ比べる。#810）。 */}

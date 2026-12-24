@@ -179,6 +179,7 @@ from app.features.agent.drafting import (
     suggest_agent_draft,
 )
 from app.features.agent.evaluation import (
+    ACTIVE_JOB_STATUSES,
     EVALUATION_EXPECTED_MAX_CHARS,
     EVALUATION_EXPECTED_TOOLS_MAX,
     EVALUATION_JOBS_PAGE_SIZE,
@@ -218,6 +219,7 @@ from app.features.agent.evaluation_ablation import ablation_report
 from app.features.agent.evaluation_excel import (
     EXCEL_MAX_BYTES,
     EvaluationExcelError,
+    export_results_xlsx,
     export_set_xlsx,
     parse_cases_xlsx,
     template_xlsx,
@@ -3247,6 +3249,21 @@ async def evaluation_ablation(
 async def get_evaluation(job_id: str, request: Request) -> ApiResponse[EvaluationJob]:
     """評価の結果（同じ評価セットの前回の概要を添える）。"""
     return ApiResponse(data=evaluation_store.with_previous(_evaluation_for_actor(request, job_id)))
+
+
+@router.get("/evaluations/{job_id}/results.xlsx")
+async def export_evaluation_results(job_id: str, request: Request) -> Response:
+    """終わった評価の結果の Excel（見える範囲は `get_evaluation` と同じ。#4221）。"""
+    job = _evaluation_for_actor(request, job_id)
+    if job.status in ACTIVE_JOB_STATUSES:
+        raise HTTPException(
+            status_code=409, detail="評価が終わっていないため、結果の Excel を作れません。"
+        )
+    return Response(
+        content=await run_in_threadpool(export_results_xlsx, job),
+        media_type=_XLSX_MEDIA_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{job.id}.xlsx"'},
+    )
 
 
 @router.post("/evaluations/{job_id}/cancel", response_model=ApiResponse[EvaluationJob])

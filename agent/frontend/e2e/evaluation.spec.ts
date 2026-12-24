@@ -511,6 +511,47 @@ test("Excel から評価ケースを取り込み（確認して置き換え）�
   await expect.poll(() => mockApi.lastRequest("GET", "/api/evaluation-sets/template.xlsx")).toBeDefined();
 });
 
+test("終わった評価は結果の Excel をダウンロードでき、失敗したら知らせる。実行中は出さない (#4221)", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  const button = page.getByRole("button", { name: "結果 Excel をダウンロード" });
+  const downloading = page.waitForEvent("download");
+  await button.click();
+  expect((await downloading).suggestedFilename()).toBe("経理の評価_結果.xlsx");
+  expect(mockApi.lastRequest("GET", "/api/evaluations/eval-latest/results.xlsx")).toBeDefined();
+  await expectNoPageHorizontalOverflow(page);
+  await page.screenshot({ path: test.info().outputPath("evaluation-results-download.png"), fullPage: true });
+
+  await page.route("**/api/evaluations/eval-latest/results.xlsx", (route) =>
+    route.fulfill({ status: 409, json: { detail: "評価が終わっていないため、結果の Excel を作れません。" } }));
+  await button.click();
+  const failure = page.getByTestId("evaluation-results-download-error");
+  await expect(failure).toContainText("結果の Excel をダウンロードできませんでした。");
+  await expect(failure).toContainText("評価が終わっていないため、結果の Excel を作れません。");
+  // 別の評価へ切り替えたら、前の評価の失敗は残さない。
+  await page.getByTestId("evaluation-row-actions-eval-previous").click();
+  await page.getByRole("menuitem", { name: "結果を表示" }).click();
+  await expect(failure).toHaveCount(0);
+
+  // 失敗した評価でダウンロードも失敗したら、同じカードの 1 つの枠に並べる。
+  await page.route("**/api/evaluations/eval-previous/results.xlsx", (route) => route.abort());
+  mockApi.state.evaluations[1].status = "failed";
+  await page.reload();
+  await button.click();
+  const banner = page.getByRole("alert").filter({ has: failure });
+  await expect(banner).toContainText("評価を続けられませんでした");
+  await expect(banner.getByRole("listitem")).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath("evaluation-results-download-failed.png") });
+  await expectNoPageHorizontalOverflow(page);
+
+  mockApi.state.evaluationPollsUntilDone = 1_000;
+  mockApi.state.evaluations[0].status = "running";
+  await page.getByTestId("evaluation-row-actions-eval-latest").click();
+  await page.getByRole("menuitem", { name: "結果を表示" }).click();
+  await expect(page.getByTestId("evaluation-progress")).toBeVisible();
+  await expect(button).toHaveCount(0);
+});
+
 test("取り込んだ評価ケースが上限を超えたら、操作の行の直下に共有の FormStatus で知らせる（#6183）", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedSet(mockApi);
   mockApi.state.parsedCases = Array.from({ length: 51 }, (_, index) => ({

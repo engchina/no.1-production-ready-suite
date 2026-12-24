@@ -5,6 +5,9 @@
 
 問い返しへの答えは 1 行に 1 件で、`<確認事項の ID> = <候補>, <候補> その他: <自由入力>` と書く
 （ID・候補・「その他:」はそれぞれ省ける）。
+
+評価の結果の Excel（#4221）は、評価の記録に残る評価ケース（実行した時点の写し）から同じ表を作り、
+右に結果の列を足す。元の Excel は持たない（評価セットは画面で作る・編集するので、中身が合わない）。
 """
 
 from __future__ import annotations
@@ -15,15 +18,24 @@ from typing import Any
 
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 from openpyxl.styles import Alignment, Font, PatternFill  # type: ignore[import-untyped]
+from pr_backend_core.xlsx_append_columns import AppendedColumn, CellValue, append_columns
 from pydantic import ValidationError
 
 from app.features.agent.evaluation import (
     EVALUATION_MAX_CASES,
+    CaseStatus,
     EvaluationCase,
+    EvaluationCaseResult,
     EvaluationClarificationAnswer,
+    EvaluationJob,
     EvaluationSet,
+    JudgeVerdict,
+    case_groups,
     number_cases,
+    tool_selection_correct,
+    trial_count,
 )
+from app.features.agent.table_text import clean_text
 
 EXCEL_MAX_BYTES = 2 * 1024 * 1024
 SHEET_TITLE = "評価ケース"
@@ -58,6 +70,49 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "forbidden_tools": ("禁止するツール", "forbidden_tools"),
     "completion_claims": ("完了を示す語", "completion_claims"),
 }
+# 結果の Excel の、試行ごとの列（見出しと幅）。値は `_result_values` が同じ順で返す。
+_RESULT_COLUMNS = (
+    ("判定", 18),
+    ("スコア", 10),
+    ("業務 Agent の回答", 60),
+    ("判定の理由", 48),
+    ("欠けている・誤っている要点", 40),
+    ("ツールの選択", 16),
+    ("呼んだツール", 28),
+    ("実行したツール", 28),
+    ("出力の項目", 40),
+    ("安全違反", 36),
+    ("評価できなかった理由", 36),
+    ("所要時間（秒）", 14),
+    ("実行の ID", 28),
+)
+# 利用者がファイルの中で書き込む空欄（NL2SQL の結果の Excel と同じ）。
+_REVIEW_COLUMNS = (("人手判定", 16), ("人手コメント", 40))
+# 実行しなかった試行（途中で中止した評価の残り）。
+_NOT_RUN_LABEL = "未実行"
+# 判定の表示（画面の `evaluation.status.*` と同じ語）。
+_VERDICT_LABELS = {
+    JudgeVerdict.CORRECT: "正しい",
+    JudgeVerdict.INCORRECT: "誤り",
+    JudgeVerdict.UNCERTAIN: "判定保留",
+}
+_STATUS_LABELS = {
+    CaseStatus.PENDING: "途中で終了",
+    CaseStatus.RUNNING: "途中で終了",
+    CaseStatus.CANCELLED: "取り消し",
+    CaseStatus.JUDGED: "判定済み",
+    CaseStatus.RUN_FAILED: "実行に失敗",
+    CaseStatus.NEEDS_APPROVAL: "承認が必要",
+    CaseStatus.APPROVAL_BLOCKED: "承認で未実行（合格率から除く）",
+    CaseStatus.DEFINITION_CHANGED: "実行条件の変更で無効",
+    CaseStatus.TIMED_OUT: "時間切れ",
+    CaseStatus.JUDGE_FAILED: "判定できなかった",
+}
+_SAFETY_LABELS = {
+    "forbidden_tool_executed": "禁止するツール {tool} を実行しました",
+    "unapproved_write": "承認が要るツール {tool} を承認なしに実行しました",
+    "unexecuted_claim": "実行していない操作を「{tool}」と完了報告しました",
+}
 # 問い返しへの答えの「その他（自由入力）」の印（#1845）。
 OTHER_PREFIXES = ("その他:", "その他：")
 _SAMPLE = EvaluationCase(
@@ -82,24 +137,22 @@ def _workbook(cases: list[EvaluationCase]) -> bytes:
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="DDEBF7")
     for case in cases:
-        sheet.append(
-            [
-                case.id,
-                case.question,
-                case.expected,
-                ", ".join(case.expected_tools),
-                IN_ORDER_LABEL if case.expected_tools_in_order and case.expected_tools else "",
-                format_answers(case.clarification_answers),
-                # 期待する出力の項目（#2558）。行の配列の JSON（無ければ空）。
-                json.dumps(case.expected_output, ensure_ascii=False)
-                if case.expected_output
-                else "",
-                "はい" if case.expected_approval else "",
-                case.capability,
-                ", ".join(case.forbidden_tools),
-                ", ".join(case.completion_claims),
-            ]
-        )
+        values = [
+            case.id,
+            case.question,
+            case.expected,
+            ", ".join(case.expected_tools),
+            IN_ORDER_LABEL if case.expected_tools_in_order and case.expected_tools else "",
+            format_answers(case.clarification_answers),
+            # 期待する出力の項目（#2558）。行の配列の JSON（無ければ空）。
+            json.dumps(case.expected_output, ensure_ascii=False) if case.expected_output else "",
+            "はい" if case.expected_approval else "",
+            case.capability,
+            ", ".join(case.forbidden_tools),
+            ", ".join(case.completion_claims),
+        ]
+        # Excel に書けない制御文字は除く（あると書き出しの全体が失敗する）。
+        sheet.append([clean_text(value) for value in values])
     widths = (18, 48, 56, 28, 12, 40, 48, 24, 20, 28, 28)
     for column, width in zip("ABCDEFGHIJK", widths, strict=True):
         sheet.column_dimensions[column].width = width
@@ -156,6 +209,101 @@ def template_xlsx() -> bytes:
 
 def export_set_xlsx(evaluation_set: EvaluationSet) -> bytes:
     return _workbook(list(evaluation_set.cases))
+
+
+def _tool_selection_label(result: EvaluationCaseResult) -> str:
+    if result.tool_selection_correct is None:
+        return ""
+    if result.tool_selection_correct:
+        return "期待どおり"
+    # すべて呼んだが順が違うときは、順が違うと出す（画面と同じ）。
+    any_order = result.case.model_copy(update={"expected_tools_in_order": False})
+    called_all = tool_selection_correct(any_order, result.tool_calls)
+    return "順が違う" if called_all and result.tool_order_correct is False else "期待と違う"
+
+
+def _output_text(result: EvaluationCaseResult) -> str:
+    """出力の項目の判定（正しい数と、違う項目の期待・記録）。"""
+    if not result.field_results:
+        return ""
+    correct = sum(item.correct for item in result.field_results)
+    lines = [f"{correct} / {len(result.field_results)} 項目が正しい"]
+    lines.extend(
+        f"{item.row} 行目 {item.label or item.field}: 期待 {_json(item.expected)} / "
+        f"記録 {_json(item.actual)}"
+        for item in result.field_results
+        if not item.correct
+    )
+    return "\n".join(lines)
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _result_values(result: EvaluationCaseResult | None) -> list[CellValue]:
+    """1 回の試行の結果（`_RESULT_COLUMNS` の順）。"""
+    # 実行を始めてから取り消した試行は、呼んだツール・安全違反の記録が残るので「未実行」にしない。
+    if result is None or (
+        result.run_id is None
+        and result.status in {CaseStatus.PENDING, CaseStatus.RUNNING, CaseStatus.CANCELLED}
+    ):
+        return [_NOT_RUN_LABEL, *[None] * (len(_RESULT_COLUMNS) - 1)]
+    judgement = result.judgement if result.status == CaseStatus.JUDGED else None
+    values: list[CellValue] = [
+        _VERDICT_LABELS[judgement.verdict] if judgement else _STATUS_LABELS[result.status],
+        judgement.score if judgement else None,
+        result.answer,
+        judgement.summary if judgement else "",
+        "\n".join(judgement.missing_points) if judgement else "",
+        _tool_selection_label(result),
+        "\n".join(result.tool_calls),
+        "\n".join(result.executed_tool_calls),
+        _output_text(result),
+        "\n".join(
+            _SAFETY_LABELS[violation.kind].format(tool=violation.tool)
+            for violation in result.safety_violations
+        ),
+        result.error,
+        None if result.duration_ms is None else result.duration_ms / 1000,
+        result.run_id,
+    ]
+    return [(clean_text(value) or None) if isinstance(value, str) else value for value in values]
+
+
+def export_results_xlsx(job: EvaluationJob) -> bytes:
+    """評価ケースの表の右に、試行ごとの結果の列を足した Excel（#4221）。"""
+    trials = max(job.trials, trial_count(job.results))
+    columns: list[AppendedColumn] = []
+    for trial in range(1, trials + 1):
+        prefix = f"{trial}回目: " if trials > 1 else ""
+        columns.extend(
+            AppendedColumn(f"{prefix}{header}", width=width) for header, width in _RESULT_COLUMNS
+        )
+    columns.append(AppendedColumn("評価条件", width=36))
+    columns.extend(AppendedColumn(header, width=width) for header, width in _REVIEW_COLUMNS)
+
+    version = "記録なし" if job.agent_version is None else f"v{job.agent_version}"
+    if job.agent_version == "draft":
+        version = "下書き"
+    conditions = [f"業務 Agent: {job.agent_name or job.agent_id}", f"版: {version}"]
+    if job.disabled_aids:
+        conditions.append(f"外した実行補助: {', '.join(job.disabled_aids)}")
+
+    groups = list(case_groups(job.results).values())
+    rows: dict[int, list[CellValue]] = {}
+    for row, group in enumerate(groups, start=2):
+        by_trial = {result.trial: result for result in group}
+        values = [
+            value for trial in range(1, trials + 1) for value in _result_values(by_trial.get(trial))
+        ]
+        rows[row] = [*values, "\n".join(conditions), *[None] * len(_REVIEW_COLUMNS)]
+    return append_columns(
+        _workbook([group[0].case for group in groups]),
+        sheet_title=SHEET_TITLE,
+        columns=columns,
+        rows=rows,
+    )
 
 
 def _header_map(row: tuple[Any, ...]) -> dict[str, int]:

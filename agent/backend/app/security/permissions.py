@@ -508,6 +508,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/evaluations/compare"): _any(MENU_EVALUATION),
     ("GET", "/evaluations/ablation"): _any(MENU_EVALUATION),
     ("GET", "/evaluations/{job_id}"): _any(MENU_EVALUATION),
+    ("GET", "/evaluations/{job_id}/results.xlsx"): _any(MENU_EVALUATION),
     ("POST", "/evaluations/{job_id}/cancel"): _any(MENU_EVALUATION),
     ("DELETE", "/evaluations/{job_id}"): _any(MENU_EVALUATION),
     # チャットの回答への評価（#774。会話をした利用者だけ。router が作成者を確かめる）。

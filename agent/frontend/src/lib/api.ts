@@ -2344,6 +2344,9 @@ export const agentApi = {
   downloadEvaluationTemplate: () => requestBlob("/api/evaluation-sets/template.xlsx"),
   downloadEvaluationSetXlsx: (setId: string) =>
     requestBlob(`/api/evaluation-sets/${encodeURIComponent(setId)}/cases.xlsx`),
+  /** 終わった評価の結果の Excel（評価ケースの表の右に結果の列。#4221）。 */
+  downloadEvaluationResultsXlsx: (jobId: string) =>
+    requestBlob(`/api/evaluations/${encodeURIComponent(jobId)}/results.xlsx`),
   /** Run（フィードバック・Run の詳細）から評価ケースの下書きを作る（#810）。 */
   getRunEvaluationCase: (runId: string) =>
     request<EvaluationCaseDraft>(`/api/runs/${encodeURIComponent(runId)}/evaluation-case`),

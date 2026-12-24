@@ -26,6 +26,8 @@ dependencies = [
   "openai-agents==0.27.0",
   # 品質評価の評価セットの Excel の取り込み・書き出し（NL2SQL と同じ。#776）。
   "openpyxl>=3.1",
+  # 評価の結果の Excel に列を足す共通の部品（`pr_backend_core.xlsx_append_columns`。#4221）が使う。
+  "lxml>=6.1,<7",
   # 業務 Agent のツール `docx_create` が Word のファイルを作る（#5837。NL2SQL と同じ package）。
   "python-docx>=1.2",
   # 業務 Agent のツール `pptx_create` が PowerPoint のファイル（グラフを含む）を作る（#5837）。
