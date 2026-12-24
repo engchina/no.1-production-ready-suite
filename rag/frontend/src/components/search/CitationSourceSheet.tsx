@@ -1,10 +1,11 @@
-import { useCallback, type ReactNode } from "react";
-import { EvidenceSourceSheet, EvidenceReader, Skeleton, TimedLoadingState, FormStatus, SourceVersionStaleNotice, isSourceVersionStale, evidencePreviewFocus, type EvidenceReadingInput } from "@production-ready/ui";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { EvidenceSourceSheet, EvidenceReader, Skeleton, TimedLoadingState, FormStatus, SourceCarriedOverNotice, SourceVersionStaleNotice, isSourceVersionStale, evidencePreviewFocus, type EvidenceReadingInput } from "@production-ready/ui";
 
 import { ApiErrorState } from "@/components/StateViews";
 import { DocumentPreview } from "@/components/documents/DocumentPreview";
 import type { CitationPosition } from "@/lib/answer-text";
-import { api, type RetrievedChunk } from "@/lib/api";
+import { api, type CitationChunk } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useDocumentPreviewSource } from "@/lib/queries";
 import { firstMetadataToken } from "@/lib/table-cell-focus";
@@ -31,7 +32,7 @@ export function CitationSourceSheet({
   showScores,
   title,
 }: {
-  chunk: RetrievedChunk | null;
+  chunk: CitationChunk | null;
   /** 原文表示を開く元に合わせた見出し。未指定は既存の回答/検索の見出し。 */
   title?: string;
   /** 根拠の位置を取得中、または現在は閲覧できない場合の状態。 */
@@ -66,26 +67,68 @@ export function CitationSourceSheet({
 }
 
 /**
+ * 引用した版が消えていれば、今の版で本文が同じ箇所を 1 回だけ探して開く（#4169）。引き継いだときは引用した版ではない
+ * ことを必ず示し、決まらなければ版の失効の案内にする。
+ */
+function CitationSourcePreview({ chunk, open, highlight }: { chunk: CitationChunk; open: boolean; highlight: boolean }) {
+  const [staleIds, setStaleIds] = useState<string[]>([]);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setStaleIds([]);
+  }
+  const onStale = useCallback((chunkId: string) => setStaleIds((ids) => (ids.includes(chunkId) ? ids : [...ids, chunkId])), []);
+  const searching = staleIds.includes(chunk.chunk_id) && !chunk.carried_over_from_chunk_id;
+  const carried = useQuery({
+    queryKey: ["citation-carried-over", chunk.document_id, chunk.chunk_id],
+    queryFn: () => api.getDocumentCitationChunk(chunk.document_id, chunk.chunk_id),
+    enabled: open && searching,
+    retry: false,
+  });
+  if (searching && carried.isPending) return <TimedLoadingState label={t("search.carriedOver.loading")} operationKey={`citation-carried-over-${chunk.chunk_id}`}><Skeleton className="h-24 w-full" /></TimedLoadingState>;
+  if (searching && carried.isError && !isSourceVersionStale(carried.error)) {
+    return <ApiErrorState error={carried.error} fallback={t("search.carriedOver.error")} onRetry={() => { void carried.refetch(); }} />;
+  }
+  const shown = searching && carried.data?.carried_over_from_chunk_id ? carried.data : chunk;
+  if (staleIds.includes(shown.chunk_id)) return <SourceVersionStaleNotice />;
+  const body = <CitationSourceBody key={shown.chunk_id} chunk={shown} open={open} highlight={highlight} onStale={onStale} />;
+  if (!shown.carried_over_from_chunk_id) return body;
+  return <div className="flex min-h-0 flex-1 flex-col gap-3"><SourceCarriedOverNotice />{body}</div>;
+}
+
+/**
  * 原文のプレビュー（Office 原本は変換済みの PDF。要素の表示領域を要素ごとに強調する。#349。テキストの原本は抜粋の
  * 箇所を強調する。#2512）。強調の計算は Agent の根拠のパネルと同じ共通の `evidencePreviewFocus`（#2389）。
  */
-function CitationSourcePreview({
+function CitationSourceBody({
   chunk,
   open,
   highlight,
+  onStale,
 }: {
-  chunk: RetrievedChunk;
+  chunk: CitationChunk;
   open: boolean;
   /** 箇所を強調するか。位置の決まらない根拠の行から開いたときは頁へ移るだけにする（#2710）。 */
   highlight: boolean;
+  /** 版の失効が分かったとき（画面の切替は呼び出し側が行う）。 */
+  onStale: (chunkId: string) => void;
 }) {
-  const loadWindow = useCallback((input: EvidenceReadingInput, signal: AbortSignal) => api.documentReader(chunk.document_id, chunk.chunk_id, input, signal), [chunk.document_id, chunk.chunk_id]);
+  const loadWindow = useCallback(async (input: EvidenceReadingInput, signal: AbortSignal) => {
+    try {
+      return await api.documentReader(chunk.document_id, chunk.chunk_id, input, signal);
+    } catch (error) {
+      if (isSourceVersionStale(error)) onStale(chunk.chunk_id);
+      throw error;
+    }
+  }, [chunk.document_id, chunk.chunk_id, onStale]);
   const previewFileName = chunk.file_name ?? chunk.document_id;
   const recipeId = firstMetadataToken(chunk.metadata.recipe_id);
   // 切替の後も、引用した版のファイルの頁を出す（bbox はその版のファイルの座標。#4168）。
   const chunkSetId = firstMetadataToken(chunk.metadata.chunk_set_id);
   const office = /\.(?:docx?|pptx?|xlsx?)$/i.test(previewFileName);
   const source = useDocumentPreviewSource(open && office ? chunk.document_id : null, recipeId, chunkSetId);
+  const sourceStale = source.isError && isSourceVersionStale(source.error);
+  useEffect(() => { if (sourceStale) onStale(chunk.chunk_id); }, [chunk.chunk_id, onStale, sourceStale]);
   const focus = evidencePreviewFocus(chunk.metadata);
   if (source.data?.is_structured_records || /\.(?:txt|csv|tsv|md|markdown|json|jsonl|xml|html?|eml|log)$/i.test(previewFileName)) {
     // 回答行の対応と原文内の位置は別に判定する。reader の確認済み範囲を表示する。
@@ -95,7 +138,7 @@ function CitationSourcePreview({
     if (!recipeId || !chunkSetId) return <FormStatus tone="warning" message={t("search.previewSource.missing")} />;
     if (source.isPending) return <TimedLoadingState label={t("search.previewSource.loading")} operationKey={`citation-source-${chunk.chunk_id}`}><Skeleton className="h-24 w-full" /></TimedLoadingState>;
     if (source.isError) {
-      if (isSourceVersionStale(source.error)) return <SourceVersionStaleNotice />;
+      if (sourceStale) return <SourceVersionStaleNotice />;
       return <ApiErrorState error={source.error} fallback={t("search.previewSource.error")} onRetry={() => { void source.refetch(); }} />;
     }
   }

@@ -30,7 +30,8 @@ async def test_source_preserves_original_ids_and_position(monkeypatch: pytest.Mo
     monkeypatch.setattr(documents, "OracleClient", Oracle)
     response = await documents.get_document_citation_chunk("document-a", "document-a:set-a:7")
     assert calls == [("document-a", "document-a:set-a:7")]
-    assert response.data == source
+    assert response.data is not None
+    assert response.data.model_dump() == {**source.model_dump(), "carried_over_from_chunk_id": None}
 
 
 @pytest.mark.asyncio
@@ -50,6 +51,10 @@ async def test_source_does_not_substitute_a_hidden_or_obsolete_chunk(
 
         async def accessible_document_exists(self, document_id: str) -> bool:
             return readable
+
+        async def _fetch_one(self, statement: str, binds: object) -> None:
+            # 清掃で消した版の hash の記録が無い（#4169）。見られない文書では読まない。
+            assert readable
 
     monkeypatch.setattr(documents, "OracleClient", Oracle)
     with pytest.raises(HTTPException) as error:

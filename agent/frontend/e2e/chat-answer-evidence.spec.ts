@@ -548,6 +548,7 @@ for (const viewport of VIEWPORTS) {
     await expect(viewer.getByTestId("preview-page-status")).toHaveText("1 / 2");
     // 根拠の bbox を強調し、「p.N の M か所を強調しています」。
     await expect(viewer.getByTestId("preview-highlight-status")).toContainText("p.1 の 1 か所を強調しています");
+    await expect(preview.getByTestId("source-carried-over-notice")).toHaveCount(0);
     const overlay = viewer.getByTestId("bbox-content-overlay");
     await expect(overlay).toHaveCount(1);
     await expect(overlay).toHaveAttribute("data-highlight-tone", "primary");
@@ -643,6 +644,28 @@ test("引用の版が無い根拠は案内を出し、エラーと再試行を�
     await expect(sheet.getByTestId("evidence-source-summary")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`agent-stale-citation-${index}-${testInfo.project.name}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
+});
+
+// #4169: 今の版の同じ本文で開いたときは、RAG と同じ案内を PDF と本文のどちらの原文の上にも出す。
+test("今の版へ引き継いだ根拠は、原文の上に案内を出す", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedRun(mockApi);
+  await serveSourcePreviews(page, '{"合成": "本文"}');
+  mockApi.state.sourcePreviews[CHUNK_A] = { carried_over: true };
+  mockApi.state.sourcePreviews[CHUNK_B] = { kind: "text", file_name: "合成の文書.json", pages: [], page_url_template: null, highlight_metadata: {}, carried_over: true };
+  await page.goto("/chat");
+  await openThread(page);
+  const links = page.getByTestId(`chat-turn-${RUN_ID}`).getByTestId("answer-citation-link");
+  const sheet = page.getByRole("dialog", { name: "回答の根拠" });
+  const preview = sheet.getByTestId("evidence-source-preview");
+  for (const [index, body] of ["bbox-content-overlay", "evidence-reader-content"].entries()) {
+    await links.nth(index).click();
+    await expect(preview.getByTestId("source-carried-over-notice")).toContainText("資料が再処理されたため、現在の版で本文が同じ箇所を表示しています。");
+    await expect(preview.getByTestId(body)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`agent-carried-over-${index}-${testInfo.project.name}.png`) });
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   }

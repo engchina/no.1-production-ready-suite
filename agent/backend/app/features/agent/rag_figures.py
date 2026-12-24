@@ -125,6 +125,10 @@ class RunSourcePreviewData(BaseModel):
     highlight_metadata: dict[str, Any] = Field(
         default_factory=dict, description="強調する位置を決める根拠の metadata（頁・bbox など）。"
     )
+    carried_over: bool = Field(
+        default=False,
+        description="引用した版が消えていて、今の版で本文が同じ箇所を表示しているか。",
+    )
     expires_at: str = Field(description="URL の期限（ISO 8601、UTC）。")
     expires_in_seconds: int = Field(description="発行からの有効な秒数。")
 
@@ -333,6 +337,7 @@ def issue_run_source_preview(
                 **preview,
                 "page_url_template": page_url_template,
                 "content_url": content_url,
+                "carried_over": output.get("carried_over_from_chunk_id") is not None,
             }
         )
     except ValueError:

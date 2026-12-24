@@ -1056,6 +1056,7 @@ export * from "./lib/text-quote";
 export {
   DEFAULT_DOCUMENT_PREVIEW_LABELS,
   documentPreviewLabels,
+  SOURCE_CARRIED_OVER_MESSAGE,
   SOURCE_VERSION_STALE_MESSAGE,
   type DocumentPreviewLabels,
 } from "./components/document-preview/labels";
@@ -1104,7 +1105,7 @@ export { ViewportScrollRegion } from "./components/data/viewport-scroll-region";
 
 export { TraceExplorer, DEFAULT_TRACE_EXPLORER_LABELS, type TraceExplorerLabels } from "./components/data/trace-explorer";
 export { EvidenceReader, type EvidenceReadingInput, type EvidenceReadingWindow } from "./components/document-preview/evidence-reader";
-export { SourceVersionStaleNotice } from "./components/document-preview/source-version-stale-notice";
+export { SourceCarriedOverNotice, SourceVersionStaleNotice } from "./components/document-preview/source-version-stale-notice";
 
 export { OriginalSourcePanel, type OriginalSourceInput, type OriginalSourceWindow, type OriginalSourceLoader } from "./components/document-preview/original-source-panel";
 

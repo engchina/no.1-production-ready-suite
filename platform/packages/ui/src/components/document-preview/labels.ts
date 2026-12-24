@@ -91,6 +91,9 @@ export const DEFAULT_DOCUMENT_PREVIEW_LABELS: DocumentPreviewLabels = documentPr
 /** 引用の版を表示できないときの案内（3 製品で同じ文言）。 */
 export const SOURCE_VERSION_STALE_MESSAGE = "資料が再処理されたため、回答時点の引用の版は表示できません。";
 
+/** 引用の版が消え、今の版の同じ本文の箇所を表示しているときの案内（3 製品で同じ文言。#4169）。 */
+export const SOURCE_CARRIED_OVER_MESSAGE = "資料が再処理されたため、現在の版で本文が同じ箇所を表示しています。";
+
 /** 原本対応の表示文言。RAGとAgentが同じリソースを使用する。 */
 export function originalSourceLabels() {
   return {

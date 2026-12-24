@@ -968,6 +968,8 @@ test("フィードバックの根拠を同じ右側パネルの該当ページ�
     return route.fulfill({ json: { data: {
       document_id: "doc-1", chunk_id: "doc-1:0", file_name: "合成文書.pdf", text: "合成の原文", score: 0, rerank_score: null,
       category_name: null, metadata: { page_start: 2, page_width: 612, page_height: 792, bbox: [61, 79, 306, 158], bbox_unit: "absolute" },
+      // 引用した版は消えていて、今の版の同じ本文を開く（#4169）。
+      carried_over_from_chunk_id: "doc-1:old:0",
     }, error_messages: [], warning_messages: [] } });
   });
   await page.route("**/api/documents/doc-1", route => route.fulfill({ json: { data: { document_id: "doc-1", file_name: "合成文書.pdf", preprocess_artifact: null }, error_messages: [], warning_messages: [] } }));
@@ -987,6 +989,7 @@ test("フィードバックの根拠を同じ右側パネルの該当ページ�
   const sheet = page.getByRole("dialog", { name: "回答の根拠", exact: true });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByTestId("bbox-content-overlay")).toHaveCount(1);
+  await expect(sheet.getByTestId("source-carried-over-notice")).toBeVisible();
   await expect.poll(() => imagePages.some(url => /preview-pages\/2(?:\?|$)/.test(url))).toBe(true);
   expect(chunkReads).toBe(1);
   expect(page.url()).toBe(originalUrl);

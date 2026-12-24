@@ -105,6 +105,7 @@ from app.api.errors import DocumentFileMissingError
 from app.api.routes import documents as documents_route
 from app.api.routes import search as search_route
 from app.api.routes import search_answer_profiles as search_answer_profiles_route
+from app.clients.chunk_carryover_store import ChunkCarryoverStore
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient
 from app.clients.section_map_store import GrepChunkRow, SectionChunkRow, SectionMapStore
@@ -1969,6 +1970,14 @@ class ReadSourceOutput(VersionedOutput):
     superseded: bool = Field(
         default=False, description="新しい版に置き換えた文書（旧版）の根拠か。"
     )
+    carried_over_from_chunk_id: str | None = Field(
+        default=None,
+        description=(
+            "指定した chunk_id の版が消えていて、文書の今の版で本文が完全に同じ根拠を返したとき、"
+            "指定した chunk_id。このとき evidence_id・chunk_id・locator は今の版の根拠のもの。"
+            "指定した根拠そのものを返したときは null。"
+        ),
+    )
     references: list[EvidenceReference] = Field(
         default_factory=list,
         description="本文が参照する節・文書（続きは rag_search で参照先を検索する）。",
@@ -3714,12 +3723,29 @@ async def read_source(
 
     図の画像（include_image）も、読むたびに同じ条件で chunk を読み直してから切り出す。
     図を開く URL（include_image_url。#1311）は、同じ条件で見える図の根拠にだけ作る。
+
+    消えた版の chunk_id は、今の版で本文が同じ chunk が 1 件だけならそれを読み、
+    carried_over_from_chunk_id で示す（#4169）。本文が同じでも図の画像は同じとは限らないので、
+    画像を求める呼び出しでは引き継がず、image_ref も返さない。
     """
     oracle = OracleClient()
+    carried_over_from: str | None = None
     if arguments.locator is not None:
         chunk = await readable_element_chunk(oracle, arguments.document_id, arguments.locator)
     else:
-        chunk = await readable_chunk(oracle, arguments.document_id, arguments.chunk_id or "")
+        chunk_id = arguments.chunk_id or ""
+        try:
+            chunk = await readable_chunk(oracle, arguments.document_id, chunk_id)
+        except McpToolError as exc:
+            wants_image = arguments.include_image or arguments.include_image_url
+            if exc.code != SOURCE_STALE_CODE or wants_image:
+                raise
+            carried = await ChunkCarryoverStore(oracle).carried_over_chunk(
+                arguments.document_id, chunk_id
+            )
+            if carried is None:
+                raise
+            chunk, carried_over_from = carried, chunk_id
         chunk = (await _with_extraction_recipe_ids(oracle, [chunk]))[0]
     metadata = dict(chunk.metadata)
     piece = read_source_window(
@@ -3734,7 +3760,7 @@ async def read_source(
         if isinstance(parent, str) and parent.strip()
         else None
     )
-    region = figure_region(metadata)
+    region = figure_region(metadata) if carried_over_from is None else None
     image: EvidenceImage | None = None
     image_url: EvidenceImageUrl | None = None
     preview: EvidencePreview | None = None
@@ -3769,6 +3795,7 @@ async def read_source(
         parent_text=parent_piece.text if parent_piece is not None else None,
         parent_truncated=parent_piece is not None and parent_piece.next_offset is not None,
         superseded=metadata.get("document_superseded") is True,
+        carried_over_from_chunk_id=carried_over_from,
         references=_references(metadata),
     )
     return McpToolResult(output=output, content=blocks) if blocks else output
