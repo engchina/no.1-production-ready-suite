@@ -58,12 +58,12 @@
     bottom: 0;
     z-index: var(--z-sticky);
   }
-  /* 全画面では、詳細が欄の上に収まるか、画面ごとスクロールするので、ずらさない。 */
-  .wiki-explorer-shell[data-mode="standalone"]:not([data-graph-screen] *) .pr-graph-inspector-foot {
+  /* 全画面の関係図だけは、詳細が欄の上に収まって自分の中でスクロールするので、ずらさない。 */
+  .wiki-explorer-shell[data-mode="standalone"] .pr-graph-inspector-foot:not([data-graph-screen] [data-view="graph"] *) {
     bottom: var(--wiki-selected-height, 0px);
   }
   /* 固定した欄の下にフォーカスを隠さない（WCAG 2.2 の 2.4.11）。 */
-  .wiki-explorer-shell[data-mode="standalone"] .wiki-explorer-split :focus-visible {
+  .wiki-explorer-shell[data-mode="standalone"] :focus-visible:not(.wiki-selected-footer *) {
     scroll-margin-bottom: calc(var(--wiki-selected-height, 0px) + var(--space-2));
   }
 }

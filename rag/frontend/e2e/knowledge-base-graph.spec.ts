@@ -755,8 +755,27 @@ test("原文を選ぶと「チャットで質問」が画面の下端に出て�
   for (const name of [/^関係図/, /^図の一覧/, /^検索結果/]) {
     await page.getByRole("tab", { name }).click();
     await expect(page.getByRole("button", { name: "チャットで質問" })).toBeInViewport({ ratio: 1 });
+    if (phone || !name.test("図の一覧")) continue;
+    // 詳細の本文が画面より高くても、詳細の操作は欄に隠れない。
+    await nodeList(page).getByRole("button", { name: /合成の原文 1(?!\d)/ }).click();
+    await detail(page, phone).getByRole("tab", { name: "関係" }).click();
+    await expect(detail(page, phone).getByRole("listitem").nth(9)).toBeAttached();
+    const gap = () => page.evaluate(() => document.querySelector(".wiki-selected-footer")!.getBoundingClientRect().top
+      - document.querySelector(".pr-graph-inspector-foot")!.getBoundingClientRect().bottom);
+    await expect.poll(gap).toBeGreaterThanOrEqual(-1);
   }
   await page.getByTestId("graph-fullscreen").click();
+  if (phone) {
+    // 行を開いて閉じた後に出る「詳細を開く」も、Tab で移ると欄の上に出る。
+    await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
+    await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
+    const reopen = page.getByRole("button", { name: "詳細を開く" });
+    await page.getByRole("navigation", { name: "検索結果の一覧" }).getByRole("button", { name: "次へ", exact: true }).focus();
+    for (let i = 0; i < 4 && !(await reopen.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+    await expect(reopen).toBeFocused();
+    await expect.poll(() => reopen.evaluate((el) => document.querySelector(".wiki-selected-footer")!.getBoundingClientRect().top
+      - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-1);
+  }
   // 低い画面（拡大表示を含む）では、内容を覆わないように固定しない。
   await page.setViewportSize({ width: phone ? 375 : 1366, height: 400 });
   await expect(page.locator(".wiki-selected-footer")).toHaveCSS("position", "static");
