@@ -275,7 +275,11 @@ def test_command_is_quoted_as_one_argument(api: FakeSandboxApi) -> None:
     assert "timeout -k 2 7 /bin/sh -c 'echo '\"'\"'a'\"'\"' ) ; rm x' >" in api.commands[0]
 
 
-def test_cancel_stops_the_command(api: FakeSandboxApi, monkeypatch: MonkeyPatch) -> None:
+@pytest.mark.parametrize("read_fails", [False, True])
+def test_cancel_stops_the_command(
+    api: FakeSandboxApi, monkeypatch: MonkeyPatch, read_fails: bool
+) -> None:
+    """実行中の取消。状態の読み取りが失敗し続けていても、すぐ止める。"""
     api.running_forever = True
     run_id = _run_id()
     with bind_call_abort(run_id) as abort:
@@ -283,6 +287,8 @@ def test_cancel_stops_the_command(api: FakeSandboxApi, monkeypatch: MonkeyPatch)
 
         def aborting(*args: Any) -> Any:
             abort.abort("run_cancelled")
+            if read_fails:
+                raise FakeOciError(503)
             return original(*args)
 
         monkeypatch.setattr(api, "get_command", aborting)

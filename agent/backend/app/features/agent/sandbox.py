@@ -340,6 +340,7 @@ def _read(call: Any, *args: Any) -> Any:
             return call(*args)
         except Exception:
             _sleep(_POLL_SECONDS)
+            _raise_if_aborted()
     return call(*args)
 
 
@@ -354,11 +355,12 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
     while True:
         try:
             _raise_if_aborted()
-        except ExternalToolError:
+            record = _read(api.get_command, sandbox_id, command_id)
+        except Exception:
+            # 取消したときも、状態を読めなくなったときも、コマンドを動かしたままにしない。
             with suppress(Exception):
                 api.cancel_command(sandbox_id, command_id)
             raise
-        record = _read(api.get_command, sandbox_id, command_id)
         if record.time_finished is not None or record.exit_code is not None:
             break
         if time.monotonic() > deadline:
