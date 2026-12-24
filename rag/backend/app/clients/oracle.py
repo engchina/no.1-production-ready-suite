@@ -3109,7 +3109,7 @@ class OracleClient:
 
         旧版の行は消さない。保持を超えた版は清掃（``chunk_set_retention``）が消す（#4168）。
         一度も active にならなかった候補は、切替で読み手がいなくなるのでここで消す。
-        戻す操作（#4170）で退役した版を選ぶと、その版の退役の時刻を消す。
+        直前の版へ戻す操作は ``ChunkSetVersionStore`` が同じ切替を使う（#4170）。
 
         ``expected_base_chunk_set_id`` は呼び出し側が作り始める前に読んだ active（無ければ None）。
         違えば ``RecipeActivationConflictError``（#4167。Iceberg の check-and-put）。
@@ -3157,98 +3157,22 @@ class OracleClient:
             )
             if selected is None:
                 raise ValueError("索引済みの出力のみ active にできます。")
-            _execute(
+            _switch_active_chunk_set(
                 connection,
-                """
-                UPDATE rag_chunk_sets
-                SET recipe_id = :recipe_id, updated_at = SYSTIMESTAMP
-                WHERE chunk_set_id = :chunk_set_id
-                """,
-                {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+                document_id=document_id,
+                recipe_id=recipe_id,
+                chunk_set_id=chunk_set_id,
+                current_chunk_set_id=current_chunk_set_id,
+                operation=(
+                    RecipeVersionOperation.INITIAL
+                    if current_chunk_set_id is None
+                    else RecipeVersionOperation.REPROCESS
+                ),
+                extraction_recipe_id=extraction_recipe_id,
+                materialized_revision=materialized_revision,
+                chunk_set_input_id=chunk_set_input_id,
+                job_id=job_fence.job_id if job_fence is not None else None,
             )
-            _execute(
-                connection,
-                """
-                UPDATE rag_chunk_sets
-                SET is_active = CASE WHEN chunk_set_id = :chunk_set_id THEN 1 ELSE 0 END,
-                    retired_at = CASE
-                        WHEN chunk_set_id = :chunk_set_id THEN NULL
-                        WHEN is_active = 1 THEN SYSTIMESTAMP
-                        ELSE retired_at
-                    END,
-                    updated_at = SYSTIMESTAMP
-                WHERE recipe_id = :recipe_id
-                """,
-                {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
-            )
-            # None の bind は VARCHAR2 として送られ、NUMBER 列との COALESCE が ORA-00932 に
-            # なるため NUMBER へ CAST する。省略時は config_revision を記録する(#568)。
-            _execute(
-                connection,
-                """
-                UPDATE rag_document_recipes
-                SET status = 'INDEXED',
-                    failed_phase = NULL,
-                    error_message = NULL,
-                    active_extraction_recipe_id = COALESCE(
-                        :extraction_recipe_id, active_extraction_recipe_id
-                    ),
-                    materialized_revision = COALESCE(
-                        CAST(:materialized_revision AS NUMBER), config_revision
-                    ),
-                    finished_at = SYSTIMESTAMP,
-                    updated_at = SYSTIMESTAMP
-                WHERE recipe_id = :recipe_id
-                """,
-                {
-                    "recipe_id": recipe_id,
-                    "extraction_recipe_id": extraction_recipe_id,
-                    "materialized_revision": materialized_revision,
-                },
-            )
-            # 文書の一覧の集約状態も同じ transaction で切り替える（少なくとも 1 レシピが検索可能なら
-            # INDEXED。#4115）。
-            _execute(
-                connection,
-                """
-                UPDATE rag_documents
-                SET status = 'INDEXED', error_message = NULL, indexed_at = SYSTIMESTAMP
-                WHERE document_id = :document_id
-                """,
-                {"document_id": document_id},
-            )
-            # 切替が起きたときだけ履歴を足す（#4167）。
-            if current_chunk_set_id != chunk_set_id:
-                _execute(
-                    connection,
-                    INSERT_RECIPE_VERSION_LOG_SQL,
-                    {
-                        "log_id": uuid4().hex,
-                        "recipe_id": recipe_id,
-                        "chunk_set_id": chunk_set_id,
-                        "parent_chunk_set_id": current_chunk_set_id,
-                        "operation": (
-                            RecipeVersionOperation.INITIAL
-                            if current_chunk_set_id is None
-                            else RecipeVersionOperation.REPROCESS
-                        ).value,
-                        "extraction_recipe_id": extraction_recipe_id,
-                        "chunk_set_input_id": chunk_set_input_id,
-                        "job_id": job_fence.job_id if job_fence is not None else None,
-                    },
-                )
-            never_served = _fetch_all(
-                connection,
-                """
-                SELECT chunk_set_id, extraction_recipe_id FROM rag_chunk_sets
-                WHERE recipe_id = :recipe_id
-                  AND chunk_set_id <> :chunk_set_id
-                  AND is_active = 0
-                  AND retired_at IS NULL
-                """,
-                {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
-            )
-            _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=never_served)
 
         # 全体を rollback した後は基線の照合から最初の状態でやり直せる(#4628)。
         await self._run_transaction(operation, retry_deadlocks=True)
@@ -13257,6 +13181,113 @@ def _raise_if_job_fence_lost(
         or _optional_str(row["lease_owner"]) != fence.lease_owner
     ):
         raise RecipeActivationFencedError()
+
+
+def _switch_active_chunk_set(
+    connection: OracleConnectionProtocol,
+    *,
+    document_id: str,
+    recipe_id: str,
+    chunk_set_id: str,
+    current_chunk_set_id: str | None,
+    operation: RecipeVersionOperation,
+    extraction_recipe_id: str | None,
+    materialized_revision: int | None,
+    chunk_set_input_id: str | None,
+    job_id: str | None,
+) -> None:
+    """レシピの検索に出す版を切り替え、履歴を残す（#4167・#4168。job の切替と戻す操作で共通）。
+
+    呼び出し側がレシピの行を lock し、基線と対象の版を確かめてから呼ぶ。
+    """
+    _execute(
+        connection,
+        """
+        UPDATE rag_chunk_sets
+        SET recipe_id = :recipe_id, updated_at = SYSTIMESTAMP
+        WHERE chunk_set_id = :chunk_set_id
+        """,
+        {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+    )
+    _execute(
+        connection,
+        """
+        UPDATE rag_chunk_sets
+        SET is_active = CASE WHEN chunk_set_id = :chunk_set_id THEN 1 ELSE 0 END,
+            retired_at = CASE
+                WHEN chunk_set_id = :chunk_set_id THEN NULL
+                WHEN is_active = 1 THEN SYSTIMESTAMP
+                ELSE retired_at
+            END,
+            updated_at = SYSTIMESTAMP
+        WHERE recipe_id = :recipe_id
+        """,
+        {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+    )
+    # None の bind は VARCHAR2 として送られ、NUMBER 列との COALESCE が ORA-00932 に
+    # なるため NUMBER へ CAST する。省略時は config_revision を記録する(#568)。
+    _execute(
+        connection,
+        """
+        UPDATE rag_document_recipes
+        SET status = 'INDEXED',
+            failed_phase = NULL,
+            error_message = NULL,
+            active_extraction_recipe_id = COALESCE(
+                :extraction_recipe_id, active_extraction_recipe_id
+            ),
+            materialized_revision = COALESCE(
+                CAST(:materialized_revision AS NUMBER), config_revision
+            ),
+            finished_at = SYSTIMESTAMP,
+            updated_at = SYSTIMESTAMP
+        WHERE recipe_id = :recipe_id
+        """,
+        {
+            "recipe_id": recipe_id,
+            "extraction_recipe_id": extraction_recipe_id,
+            "materialized_revision": materialized_revision,
+        },
+    )
+    # 文書の一覧の集約状態も同じ transaction で切り替える（少なくとも 1 レシピが検索可能なら
+    # INDEXED。#4115）。
+    _execute(
+        connection,
+        """
+        UPDATE rag_documents
+        SET status = 'INDEXED', error_message = NULL, indexed_at = SYSTIMESTAMP
+        WHERE document_id = :document_id
+        """,
+        {"document_id": document_id},
+    )
+    # 切替が起きたときだけ履歴を足す（#4167）。
+    if current_chunk_set_id != chunk_set_id:
+        _execute(
+            connection,
+            INSERT_RECIPE_VERSION_LOG_SQL,
+            {
+                "log_id": uuid4().hex,
+                "recipe_id": recipe_id,
+                "chunk_set_id": chunk_set_id,
+                "parent_chunk_set_id": current_chunk_set_id,
+                "operation": operation.value,
+                "extraction_recipe_id": extraction_recipe_id,
+                "chunk_set_input_id": chunk_set_input_id,
+                "job_id": job_id,
+            },
+        )
+    never_served = _fetch_all(
+        connection,
+        """
+        SELECT chunk_set_id, extraction_recipe_id FROM rag_chunk_sets
+        WHERE recipe_id = :recipe_id
+          AND chunk_set_id <> :chunk_set_id
+          AND is_active = 0
+          AND retired_at IS NULL
+        """,
+        {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+    )
+    _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=never_served)
 
 
 def _delete_chunk_set_outputs(

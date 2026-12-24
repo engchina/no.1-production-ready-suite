@@ -130,6 +130,8 @@ export const queryKeys = {
   ) => ["documents", id, "preview-pages", recipeId ?? "", variant, chunkSetId ?? ""] as const,
   documentRecipeChunks: (id: string, recipeId: string) =>
     ["documents", id, "recipes", recipeId, "chunks"] as const,
+  documentRecipeVersions: (id: string, recipeId: string) =>
+    ["documents", id, "recipes", recipeId, "versions"] as const,
   documentRecipeExtractionRevisions: (id: string, recipeId: string) =>
     ["documents", id, "recipes", recipeId, "extraction-revisions"] as const,
   documentRecipeExtractionExport: (
@@ -834,6 +836,41 @@ export function useSaveDocumentRecipeReviewEdits() {
 }
 
 /** 抽出の修正の履歴（#2644）。保存・復元で読み直す（`documents/{id}/recipes` の下のキー）。 */
+/** レシピの索引の版の履歴（#4170）。取込の完了で変わるので、開くたびに読み直す。 */
+export function useDocumentRecipeVersions(id: string, recipeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.documentRecipeVersions(id, recipeId),
+    queryFn: () => api.listDocumentRecipeVersions(id, recipeId),
+    enabled,
+    staleTime: 0,
+    retry: retryUnlessNotFound,
+  });
+}
+
+export function useActivateDocumentRecipeVersion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      recipeId,
+      chunkSetId,
+      expectedActiveChunkSetId,
+    }: {
+      id: string;
+      recipeId: string;
+      chunkSetId: string;
+      expectedActiveChunkSetId: string;
+    }) => api.activateDocumentRecipeVersion(id, recipeId, chunkSetId, expectedActiveChunkSetId),
+    onSuccess: (_recipe, variables) => invalidateDocumentRecipeQueries(qc, variables.id),
+    // 409（ほかの切り替え・取込が先に入った、期限を過ぎた）は今の状態を読み込み直す。
+    onError: (error, variables) => {
+      if (error instanceof ApiError && error.status === 409) {
+        invalidateDocumentRecipeQueries(qc, variables.id);
+      }
+    },
+  });
+}
+
 export function useDocumentRecipeExtractionRevisions(
   id: string,
   recipeId: string | null,
