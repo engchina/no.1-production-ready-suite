@@ -1,5 +1,6 @@
 import { formatDisplayDateTime } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
+import { sandboxFileNames } from "@/lib/run-history";
 // 複数の画面で使う小さな表示の部品と helper（旧 AgentRuntimePages.tsx から分けた。#818）。
 
 
@@ -51,6 +52,7 @@ export const isCommandTool = (name: string) => name === "sandbox_run";
 export function ToolCallArguments({ name, value }: { name: string; value: Record<string, unknown> | null | undefined }) {
   const command = isCommandTool(name) ? value?.command : undefined;
   if (typeof command !== "string") return <JsonPreview value={value ?? {}} label={t("approval.arguments")} />;
+  const files = sandboxFileNames(value);
   return (
     <div className="min-w-0 space-y-1">
       <pre
@@ -68,6 +70,25 @@ export function ToolCallArguments({ name, value }: { name: string; value: Record
           <span>{t("approval.commandTimeout", { seconds: value.timeout_seconds })}</span>
         ) : null}
       </p>
+      <CommandFiles label={t("approval.inputFiles")} names={files.input} />
+      <CommandFiles label={t("approval.outputFiles")} names={files.output} />
+    </div>
+  );
+}
+
+/** コマンドに渡す・コマンドから受け取るファイルの名前（#5130）。無ければ何も出さない。 */
+function CommandFiles({ label, names }: { label: string; names: string[] }) {
+  if (!names.length) return null;
+  return (
+    <div className="pt-1 text-xs">
+      <p className="text-fg-muted">{label}</p>
+      <ul className="list-disc pl-5" aria-label={label}>
+        {names.map((name, index) => (
+          <li key={index} className="break-all text-fg">
+            {name}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

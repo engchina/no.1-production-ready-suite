@@ -28,6 +28,9 @@ const TYPE_ICON: Record<FileArtifactType, LucideIcon> = {
   docx: FileText,
   pptx: Presentation,
   md: FileCode,
+  csv: FileSpreadsheet,
+  json: FileCode,
+  txt: FileText,
   other: File,
 };
 

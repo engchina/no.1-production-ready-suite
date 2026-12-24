@@ -10,6 +10,7 @@
   止める（#5129）。
 - 出力は sandbox の中のファイルに受けて上限までを読む（大きい stdout をそのまま返させると、OCI の
   API が出力を失い、コマンドも時間切れまで終わらない）。
+- ファイル（#5130。`sandbox_files.py`）: 会話の添付を渡し、作ったファイルを Run の成果物にする。
 - sandbox に secret・API キー・環境変数を渡さない（`environment_variables` を使わない）。
 """
 
@@ -36,6 +37,23 @@ from app.features.agent.call_abort import (
     current_call_abort,
 )
 from app.features.agent.config import SandboxRuntimeConfig, runtime_config_store
+from app.features.agent.file_tool_support import (
+    FILE_OUTPUT_SCHEMA,
+    MAX_FILES_PER_RUN,
+    running_run,
+)
+from app.features.agent.sandbox_files import (
+    INPUT_DIR,
+    LIBRARY_PATH,
+    MAX_INPUT_FILES,
+    OUTPUT_DIR,
+    OUTPUT_EXTENSIONS,
+    SandboxFileTooLarge,
+    input_files,
+    output_names,
+    python_library,
+    save_outputs,
+)
 from app.features.agent.tools import (
     ExternalToolError,
     ToolDefinition,
@@ -61,7 +79,9 @@ MAX_COMMAND_CHARS = 20_000
 MAX_OUTPUT_BYTES = 20_000
 _START_TIMEOUT_SECONDS = 60.0
 _POLL_SECONDS = 0.5
-_MAX_READ_FAILURES = 3
+_MAX_FAILURES = 3
+# 1 回に書ける大きさ（実測: 10 MB は通り、20 MB は 400）。
+_MAX_WRITE_BYTES = 8 * 1024 * 1024
 # OCI の側の時間切れは、sandbox の中の `timeout` が部分の出力を返した後に効くようにする。
 _OUTER_TIMEOUT_MARGIN_SECONDS = 15
 _STATUS_TTL_SECONDS = 300.0
@@ -117,12 +137,21 @@ class OciSandboxApi:
         self._auth = load_oci_config_without_prompt(
             oci.config, settings.oci_config_file, settings.oci_config_profile, region=config.region
         )
-        self._client = sandbox_sdk.GenerativeAiSandboxClient(
-            self._auth,
-            service_endpoint=f"https://inference.generativeai.{config.region}.oci.oraclecloud.com",
-            timeout=(5, 20),
-            retry_strategy=self._no_retry,
-        )
+
+        def client(read_timeout: int) -> Any:
+            return sandbox_sdk.GenerativeAiSandboxClient(
+                self._auth,
+                service_endpoint=(
+                    f"https://inference.generativeai.{config.region}.oci.oraclecloud.com"
+                ),
+                timeout=(5, read_timeout),
+                retry_strategy=self._no_retry,
+            )
+
+        self._client = client(20)
+        # SDK の `write_sandbox_file` は Content-Type を付けず、400 になる（2.191 で確認）。
+        self._files = client(60)
+        self._files.base_client.session.headers["content-type"] = "application/octet-stream"
 
     def project_config(self) -> Any:
         sdk: Any = import_module("oci.generative_ai")
@@ -177,6 +206,22 @@ class OciSandboxApi:
         self._client.cancel_sandbox_command(
             sandbox_id, command_id, self._models.CancelSandboxCommandDetails(signal="SIGTERM")
         )
+
+    def write_file(self, sandbox_id: str, path: str, data: bytes) -> None:
+        self._files.write_sandbox_file(sandbox_id, path, data)
+
+    def read_file(self, sandbox_id: str, path: str, max_bytes: int) -> bytes:
+        """ファイルの中身（上限を超えたら、全体を読まずに `SandboxFileTooLarge`）。"""
+        response = self._files.read_sandbox_file(sandbox_id, path).data
+        data = bytearray()
+        try:
+            for chunk in response.iter_content(1024 * 1024):
+                data += chunk
+                if len(data) > max_bytes:
+                    raise SandboxFileTooLarge
+        finally:
+            response.close()
+        return bytes(data)
 
 
 api_factory: Callable[[SandboxRuntimeConfig], Any] = OciSandboxApi
@@ -294,11 +339,25 @@ def _sandbox_for(api: Any, run_id: str) -> str:
                 )
             _sleep(_POLL_SECONDS)
             sandbox = api.get(sandbox_id)
+        if found is None or not _has_library(api, sandbox_id):
+            _retried(api.write_file, sandbox_id, LIBRARY_PATH, python_library())
     finally:
         _sandbox_lock.release()
     if found is not None:
         _extend(api, sandbox)
     return sandbox_id
+
+
+def _has_library(api: Any, sandbox_id: str) -> bool:
+    """library を置き終えた sandbox か（置く前に失敗・中断したものを、次の呼び出しで直す）。"""
+    try:
+        _retried(api.read_file, sandbox_id, LIBRARY_PATH, 0)
+    except SandboxFileTooLarge:
+        return True
+    except Exception as exc:
+        if getattr(exc, "status", None) != 404:
+            raise
+    return False
 
 
 def _extend(api: Any, sandbox: Any) -> None:
@@ -320,6 +379,7 @@ def _wrapped(command: str, timeout_seconds: int) -> str:
     # 書けるのは作業の場所（/workspace）だけ（/tmp は読み取り専用）。`$$` は並行の呼び出しの分離。
     limit = MAX_OUTPUT_BYTES + 1
     return (
+        f"export PYTHONPATH={LIBRARY_PATH}; mkdir -p {INPUT_DIR} {OUTPUT_DIR}; "
         f"o=/workspace/.agent-out-$$; e=/workspace/.agent-err-$$; "
         f'timeout -k 2 {timeout_seconds} /bin/sh -c {shlex.quote(command)} >"$o" 2>"$e"; '
         f'code=$?; head -c {limit} "$o"; head -c {limit} "$e" >&2; rm -f "$o" "$e"; exit $code'
@@ -333,12 +393,16 @@ def _clipped(text: str) -> tuple[str, bool]:
     return data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore"), True
 
 
-def _read(call: Any, *args: Any) -> Any:
-    """読むだけの呼び出し。動いている・終わったコマンドを、一時的な通信の失敗だけで失敗にしない。"""
-    for _ in range(_MAX_READ_FAILURES - 1):
+def _retried(call: Any, *args: Any) -> Any:
+    """繰り返しても結果が同じ呼び出し（読み取り・ファイルの上書き）を、一時的な失敗で諦めない。"""
+    for _ in range(_MAX_FAILURES - 1):
         try:
             return call(*args)
-        except Exception:
+        except SandboxFileTooLarge:
+            raise
+        except Exception as exc:
+            if getattr(exc, "status", None) in {400, 401, 403, 404}:
+                raise
             _sleep(_POLL_SECONDS)
             _raise_if_aborted()
     return call(*args)
@@ -355,7 +419,7 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
     while True:
         try:
             _raise_if_aborted()
-            record = _read(api.get_command, sandbox_id, command_id)
+            record = _retried(api.get_command, sandbox_id, command_id)
         except Exception:
             # 取消したときも、状態を読めなくなったときも、コマンドを動かしたままにしない。
             with suppress(Exception):
@@ -369,7 +433,7 @@ def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> d
             break
         _sleep(_POLL_SECONDS)
     elapsed = time.monotonic() - started
-    output = _read(api.command_output, sandbox_id, command_id)
+    output = _retried(api.command_output, sandbox_id, command_id)
     stdout, stdout_cut = _clipped(output.stdout or "")
     stderr, stderr_cut = _clipped(output.stderr or "")
     exit_code = record.exit_code
@@ -403,6 +467,23 @@ def _files_lost(run_id: str, sandbox_id: str) -> bool:
     return False
 
 
+def _put_input(api: Any, sandbox_id: str, path: str, data: bytes) -> None:
+    """添付を置く。1 回に書ける大きさを超えるものは、分けて置いてからつなぐ。"""
+    if len(data) <= _MAX_WRITE_BYTES:
+        _raise_if_aborted()
+        _retried(api.write_file, sandbox_id, path, data)
+        return
+    parts: list[str] = []
+    for start in range(0, len(data), _MAX_WRITE_BYTES):
+        _raise_if_aborted()
+        parts.append(f"/workspace/.agent-part-{len(parts)}")
+        _retried(api.write_file, sandbox_id, parts[-1], data[start : start + _MAX_WRITE_BYTES])
+    names = " ".join(parts)
+    joined = _execute(api, sandbox_id, f"cat {names} > {shlex.quote(path)} && rm {names}", 60)
+    if joined["exit_code"] != 0:
+        raise ExternalToolError("sandbox.input_file", "添付を Sandbox に置けませんでした。")
+
+
 def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> dict[str, Any]:
     if reason := unavailable_reason():
         raise ExternalToolError("sandbox.unavailable", reason)
@@ -410,12 +491,26 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
         raise ExternalToolError(
             "sandbox.run_required", "Sandbox は業務 Agent の実行の中だけで使えます。"
         )
+    run = running_run(context.run_id)
+    inputs = input_files(arguments, run.thread_id)
+    outputs = output_names(arguments, run)
     timeout_seconds = int(arguments.get("timeout_seconds") or DEFAULT_COMMAND_TIMEOUT_SECONDS)
     outcome = "error"
     try:
         api = api_factory(runtime_config_store.get_sandbox())
         sandbox_id = _sandbox_for(api, context.run_id)
+        for name, data in inputs:
+            _put_input(api, sandbox_id, f"{INPUT_DIR}/{name}", data)
         result = _execute(api, sandbox_id, str(arguments["command"]), timeout_seconds)
+        if outputs and result["exit_code"] == 0:
+
+            def read(path: str, limit: int) -> bytes:
+                _raise_if_aborted()
+                return bytes(_retried(api.read_file, sandbox_id, path, limit))
+
+            result["files"], file_errors = save_outputs(context.run_id, outputs, read)
+            if file_errors:
+                result["file_errors"] = file_errors
         outcome = (
             "timeout" if result["timed_out"] else "ok" if result["exit_code"] == 0 else "nonzero"
         )
@@ -447,6 +542,8 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
             "exit_code": result["exit_code"],
             "timed_out": result["timed_out"],
             "duration_ms": result["duration_ms"],
+            "input_files": len(inputs),
+            "output_files": len(result.get("files", [])),
         },
     )
     if _files_lost(context.run_id, sandbox_id):
@@ -464,10 +561,15 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
         "隔離された Linux の環境（Sandbox）で、シェルのコマンドを実行する。計算・データの変換・"
         "コードの動作の確認に使う。\n\n"
         "## Step 1: コマンドを渡す\n"
-        "Python 3.11（標準ライブラリだけ）とシェルの基本のコマンドが使える。作業の場所は "
-        "/workspace。複数行のコードはヒアドキュメントで渡す。入力のデータはコマンドの中に書く。"
+        "Python 3.11（標準ライブラリと、Excel を読み書きする openpyxl だけ）とシェルの基本の"
+        "コマンドが使える。作業の場所は /workspace。複数行のコードはヒアドキュメントで渡す。"
         "パスワード・API キーなどの秘密の値を書かない。\n\n"
-        "## Step 2: 結果を確かめる\n"
+        "## Step 2: ファイルを受け渡す\n"
+        "利用者が添付したファイルを使うときは input_files に書く。"
+        f"{INPUT_DIR}/<file_name> に置かれる。利用者に渡すファイルは {OUTPUT_DIR}/ に作り、"
+        "その名前を output_files に書く。exit_code が 0 のときだけ保存し、保存したものを files、"
+        "保存できなかったものと理由を file_errors で返す。\n\n"
+        "## Step 3: 結果を確かめる\n"
         "exit_code が 0 以外なら失敗。stderr を見て直す。timed_out が true なら時間切れ。"
         "truncated が true なら、stdout・stderr はそれぞれ "
         f"{MAX_OUTPUT_BYTES} バイトで切れている。\n\n"
@@ -488,6 +590,34 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
                 "maximum": MAX_COMMAND_TIMEOUT_SECONDS,
                 "description": f"時間の上限（秒）。省略すると {DEFAULT_COMMAND_TIMEOUT_SECONDS}",
             },
+            "input_files": {
+                "type": "array",
+                "maxItems": MAX_INPUT_FILES,
+                "description": "Sandbox に渡す添付（この会話で利用者が添付したファイルだけ）",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "attachment_id": {"type": "string", "minLength": 1},
+                        "file_name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "添付の名前（承認する人に見せる。索引のとおりに書く）",
+                        },
+                    },
+                    "required": ["attachment_id", "file_name"],
+                    "additionalProperties": False,
+                },
+            },
+            "output_files": {
+                "type": "array",
+                "maxItems": MAX_FILES_PER_RUN,
+                "uniqueItems": True,
+                "description": (
+                    f"利用者に渡すファイルの名前（{OUTPUT_DIR}/ の中。フォルダーは付けない）。"
+                    f"形式は {' / '.join(OUTPUT_EXTENSIONS)}"
+                ),
+                "items": {"type": "string", "maxLength": 120},
+            },
         },
         "required": ["command"],
         "additionalProperties": False,
@@ -503,12 +633,23 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
             "duration_ms": {"type": "integer"},
             "sandbox_id": {"type": "string"},
             "notice": {"type": "string"},
+            "files": {"type": "array", "items": FILE_OUTPUT_SCHEMA},
+            "file_errors": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "file_name": {"type": "string"},
+                        "message": {"type": "string"},
+                    },
+                },
+            },
         },
     },
     permission_level=ToolPermissionLevel.SENSITIVE,
     side_effects=True,
-    # SDK の時間切れはこの 2 倍。sandbox の開始・コマンドの上限・後の読み取りを収める。
-    timeout_seconds=_START_TIMEOUT_SECONDS + MAX_COMMAND_TIMEOUT_SECONDS + 60,
+    # SDK の時間切れはこの 2 倍。sandbox の開始・コマンドの上限・ファイルの受け渡しを収める。
+    timeout_seconds=_START_TIMEOUT_SECONDS + MAX_COMMAND_TIMEOUT_SECONDS + 180,
     audit_tags=["sandbox", "code"],
 )
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -16,13 +18,18 @@ from typing import Any
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from pr_system_settings.chat_attachments import (
+    ChatAttachmentService,
+    InMemoryChatAttachmentStore,
+)
 from pytest import MonkeyPatch
 from security_support import client
 
-from app.features.agent import builtin_runtime, control_plane_store, sandbox
+from app.features.agent import builtin_runtime, control_plane_store, sandbox, sandbox_files
 from app.features.agent import router as agent_api
 from app.features.agent.builtin_runtime import ModelTarget
 from app.features.agent.call_abort import TOOL_CALL_ABORTED_CODE, bind_call_abort
+from app.features.agent.chat_attachments import set_chat_attachment_service
 from app.features.agent.chat_progress import tool_details
 from app.features.agent.config import SandboxRuntimeConfig, runtime_config_store
 from app.features.agent.runtime import (
@@ -32,7 +39,9 @@ from app.features.agent.runtime import (
     RunStatus,
     runtime_repository,
 )
+from app.features.agent.sandbox_files import LIBRARY_PATH, SandboxFileTooLarge
 from app.features.agent.skills import COMMAND_RUN_SKILL_ID
+from app.features.agent.tool_grounding import grounding_used
 from app.features.agent.tools import (
     ToolCall,
     ToolInvocationContext,
@@ -59,6 +68,7 @@ class FakeSandboxApi:
     def __init__(self) -> None:
         self.sandboxes: dict[str, SimpleNamespace] = {}
         self.commands: list[str] = []
+        self.files: dict[str, bytes] = {}
         self.cancelled: list[str] = []
         self.extended: list[int] = []
         self.stopped: list[str] = []
@@ -133,6 +143,16 @@ class FakeSandboxApi:
 
     def cancel_command(self, _sandbox_id: str, command_id: str) -> None:
         self.cancelled.append(command_id)
+
+    def write_file(self, _sandbox_id: str, path: str, data: bytes) -> None:
+        self.files[path] = data
+
+    def read_file(self, _sandbox_id: str, path: str, max_bytes: int) -> bytes:
+        if path not in self.files:
+            raise FakeOciError(404)
+        if len(self.files[path]) > max_bytes:
+            raise SandboxFileTooLarge
+        return self.files[path]
 
 
 @pytest.fixture
@@ -307,9 +327,8 @@ def test_expired_sandbox_is_recreated_with_a_notice(
     assert "notice" not in (first.output or {})
     run = runtime_repository.get_run(run_id)
     step = SimpleNamespace(tool_call=ToolCall(name="sandbox_run"), tool_result=first)
-    monkeypatch.setattr(
-        runtime_repository, "get_run", lambda _id: SimpleNamespace(steps=[step], status=run.status)
-    )
+    lost = SimpleNamespace(steps=[step], status=run.status, thread_id=None)
+    monkeypatch.setattr(runtime_repository, "get_run", lambda _id: lost)
     api.sandboxes["sbx-1"].lifecycle_state = "FAILED"
     second = _invoke(run_id)
     assert (second.output or {})["sandbox_id"] == "sbx-2"
@@ -489,6 +508,7 @@ def test_sdk_clients_do_not_retry(monkeypatch: MonkeyPatch) -> None:
     class Client:
         def __init__(self, _auth: object, **kwargs: Any) -> None:
             created.append(kwargs)
+            self.base_client = SimpleNamespace(session=SimpleNamespace(headers={}))
 
         def get_generative_ai_project(self, _project: str) -> Any:
             return SimpleNamespace(data=SimpleNamespace(sandbox_config=None))
@@ -501,7 +521,7 @@ def test_sdk_clients_do_not_retry(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(sandbox, "load_oci_config_without_prompt", lambda *_a, **_k: {})
     sdk = sandbox.OciSandboxApi(CONFIG)
     sdk.project_config()
-    assert [type(item["retry_strategy"]).__name__ for item in created] == ["NoneRetryStrategy"] * 2
+    assert [type(item["retry_strategy"]).__name__ for item in created] == ["NoneRetryStrategy"] * 3
     assert sdk.create("agent-run-x").expires_in_minutes == 35
 
 
@@ -519,3 +539,163 @@ def test_changing_the_project_stops_sandboxes_left_in_the_old_one(api: FakeSandb
         time.sleep(0.01)
     assert api.stopped == ["sbx-1", "sbx-2"]
     assert list(api.sandboxes) == [other.id]
+
+
+# ---- ファイルの受け渡し（#5130。D-5130） ----
+
+
+@pytest.fixture
+def attachments(monkeypatch: MonkeyPatch) -> Iterator[dict[str, str]]:
+    """会話「mine」と「other」に、合成の添付を 1 つずつ送った状態（名前 → ID）。"""
+    service = ChatAttachmentService(
+        InMemoryChatAttachmentStore(), product="agent", settings=lambda: SimpleNamespace()
+    )
+    set_chat_attachment_service(service)
+    owner = SimpleNamespace(user_uuid=USER_UUID, is_system_admin=False)
+    ids: dict[str, str] = {}
+    for thread_id, name in ((THREAD_ID, "売上 1.csv"), (f"thread_{'b' * 32}", "ほか.csv")):
+        record = asyncio.run(service.upload(owner, file_name=name, data=b"a,b\n1,2\n"))
+        references = service.prepare_attachments(
+            owner, [record.attachment_id], conversation_id=thread_id
+        )
+        service.bind_references(references, conversation_id=thread_id, owner_user_uuid=USER_UUID)
+        ids[name] = record.attachment_id
+    try:
+        yield ids
+    finally:
+        set_chat_attachment_service(None)
+
+
+THREAD_ID = f"thread_{'a' * 32}"
+
+
+def _thread_run() -> str:
+    run_id = _run_id()
+    repository: Any = runtime_repository
+    with repository._lock:
+        repository._runs[run_id].thread_id = THREAD_ID
+    return run_id
+
+
+def test_attachment_goes_in_and_the_output_becomes_an_artifact(
+    api: FakeSandboxApi, attachments: dict[str, str]
+) -> None:
+    api.files["/workspace/output/集計.csv"] = "合計\n3\n".encode()
+    run_id = _thread_run()
+    result = _invoke(
+        run_id,
+        input_files=[{"attachment_id": attachments["売上 1.csv"], "file_name": "売上 1.csv"}],
+        output_files=["集計.csv", "無い.txt"],
+    )
+    assert result.success and result.output is not None
+    assert api.files["/workspace/input/売上 1.csv"] == b"a,b\n1,2\n"
+    [saved] = result.output["files"]
+    assert saved["file_name"] == "集計.csv" and saved["mime_type"] == "text/csv; charset=utf-8"
+    [error] = result.output["file_errors"]
+    assert error["file_name"] == "無い.txt"
+    run = runtime_repository.get_run(run_id)
+    [artifact] = [item for item in run.artifacts if item.kind == "file"]
+    file = runtime_repository.read_artifact_file(run_id, artifact.id)
+    assert file.data == "合計\n3\n".encode()
+
+
+def test_large_attachment_is_written_in_parts(
+    api: FakeSandboxApi, attachments: dict[str, str], monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sandbox, "_MAX_WRITE_BYTES", 5)
+    given = [{"attachment_id": attachments["売上 1.csv"], "file_name": "売上 1.csv"}]
+    assert _invoke(_thread_run(), input_files=given).success
+    parts = [api.files[f"/workspace/.agent-part-{index}"] for index in range(2)]
+    assert b"".join(parts) == b"a,b\n1,2\n"
+    assert "/workspace/input/売上 1.csv" in api.commands[0] and len(api.commands) == 2
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"), [("ほか.csv", "ほか.csv"), ("売上 1.csv", "別の名前.csv")]
+)
+def test_other_attachments_and_wrong_names_are_refused_before_running(
+    api: FakeSandboxApi, attachments: dict[str, str], owner: str, name: str
+) -> None:
+    """ほかの会話の添付と、承認の画面に出した名前と違う添付は渡さない。"""
+    result = _invoke(
+        _thread_run(), input_files=[{"attachment_id": attachments[owner], "file_name": name}]
+    )
+    assert not result.success
+    assert api.commands == [] and api.sandboxes == {}
+
+
+@pytest.mark.parametrize(
+    "name", ["../秘密.txt", "/etc/passwd.txt", "a/b.csv", "図.png", "a.csv\n", 'a"b.csv']
+)
+def test_output_names_outside_the_folder_are_refused(api: FakeSandboxApi, name: str) -> None:
+    result = _invoke(_run_id(), output_files=[name])
+    assert not result.success and result.error_code == "sandbox.output_file"
+    assert api.commands == [] and api.sandboxes == {}
+
+
+def test_large_undecodable_and_failed_outputs_are_not_saved(
+    api: FakeSandboxApi, monkeypatch: MonkeyPatch
+) -> None:
+    limit = SimpleNamespace(agent_artifact_file_max_bytes=10)
+    monkeypatch.setattr(sandbox_files, "get_settings", lambda: limit)
+    api.files["/workspace/output/大.csv"] = b"x" * 11
+    api.files["/workspace/output/文字.txt"] = "値".encode("cp932")
+    run_id = _run_id()
+    result = _invoke(run_id, output_files=["大.csv", "文字.txt"])
+    assert result.output is not None and result.output["files"] == []
+    messages = [item["message"] for item in result.output["file_errors"]]
+    assert "大きすぎます" in messages[0] and "UTF-8" in messages[1]
+
+    api.files["/workspace/output/小.csv"] = b"1"
+    api.result["exit_code"] = 1
+    failed = _invoke(run_id, output_files=["小.csv"])
+    assert failed.success and failed.output is not None and "files" not in failed.output
+    assert not runtime_repository.get_run(run_id).artifacts
+
+
+def test_file_limit_is_checked_before_running(
+    api: FakeSandboxApi, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sandbox_files, "MAX_FILES_PER_RUN", 1)
+    api.files["/workspace/output/a.csv"] = b"1"
+    run_id = _run_id()
+    assert _invoke(run_id, output_files=["a.csv"]).success
+    assert not _invoke(run_id, output_files=["a.csv"]).success
+    assert len(api.commands) == 1
+
+
+def test_library_works_from_the_zip_and_is_restored(api: FakeSandboxApi, tmp_path: Any) -> None:
+    """標準ライブラリだけの Python でも、置いた zip で Excel を読み書きできる。"""
+    run_id = _run_id()
+    assert _invoke(run_id).success
+    library = tmp_path / "library.zip"
+    library.write_bytes(api.files.pop(LIBRARY_PATH))
+    assert _invoke(run_id).success
+    assert LIBRARY_PATH in api.files
+    code = (
+        "import io,openpyxl; b=io.BytesIO(); w=openpyxl.Workbook(); w.active.append([42]); "
+        "w.save(b); b.seek(0); print(openpyxl.load_workbook(b).active['A1'].value)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-S", "-c", code],
+        env={"PYTHONPATH": str(library)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "42"
+
+
+def test_running_an_attachment_counts_as_grounding() -> None:
+    """添付を渡した実行は、添付を調べたと数える（渡さない計算・失敗した実行は数えない）。"""
+
+    def used(arguments: dict[str, Any], exit_code: int) -> bool:
+        call = ToolCall(name="sandbox_run", arguments={"command": "x", **arguments})
+        result = ToolResult(name=call.name, success=True, output={"exit_code": exit_code})
+        step: Any = SimpleNamespace(tool_call=call, tool_result=result, status="completed")
+        return grounding_used([step])
+
+    given = {"input_files": [{"attachment_id": "a", "file_name": "a.csv"}]}
+    assert used(given, 0)
+    assert not used(given, 1)
+    assert not used({}, 0)

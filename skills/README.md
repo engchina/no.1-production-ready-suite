@@ -13,7 +13,7 @@ Production Ready RAG・NL2SQL の MCP を使って調べるスキルと、Agent 
 | [`docx-create`](./docx-create/SKILL.md)（Word 作成） | なし（Agent の業務 Agent のツール `docx_create`） | 利用者の依頼に応じて Word のファイル（.docx。グラフを含む）を新しく作る。**Agent の業務 Agent だけで使える**（#5837） |
 | [`pptx-create`](./pptx-create/SKILL.md)（PowerPoint 作成） | なし（Agent の業務 Agent のツール `pptx_create`） | 利用者の依頼に応じて PowerPoint のファイル（.pptx。グラフを含む）を新しく作る。**Agent の業務 Agent だけで使える**（#5837） |
 | [`markdown-create`](./markdown-create/SKILL.md)（Markdown 作成） | なし（Agent の業務 Agent のツール `markdown_create`） | 利用者の依頼に応じて Markdown のファイル（.md。表・コードブロック・脚注・Mermaid の図を含む）を新しく作る。**Agent の業務 Agent だけで使える**（#5867） |
-| [`command-run`](./command-run/SKILL.md)（コマンドの実行） | なし（Agent の業務 Agent のツール `sandbox_run`） | 計算・集計・変換・コードの確認を、隔離された環境（OCI の Sandboxes）で実行する。**Agent の業務 Agent だけが使える**（管理者が「実行環境」で Sandbox をオンにしているとき） |
+| [`command-run`](./command-run/SKILL.md)（コマンドの実行） | なし（Agent の業務 Agent のツール `sandbox_run`） | 計算・集計・変換・添付ファイルの加工・コードの確認を、隔離された環境（OCI の Sandboxes）で実行する。**Agent の業務 Agent だけが使える**（管理者が「実行環境」で Sandbox をオンにしているとき） |
 | [`aidp-agent`](./aidp-agent/SKILL.md)（AI Data Platform の Agent） | なし（Agent の接続 `aidp` のツール `send_message`。A2A） | Oracle AI Data Platform に配備した Agent にテキストの依頼を送り、その応答で答える。**Agent の業務 Agent だけで使える**。Oracle AI Data Platform を配備した構成（`PLATFORM_AIDP_OCID` がある）にだけ登録され、接続 `aidp` に Agent の endpoint の URL を設定するまでは使えない（#5932） |
 
 RAG だけのスキル（`rag-chat`・`rag-search`）は metadata の `production-ready-final-answer-tools` に回答のツールを宣言し、組み込みの Agent はそのツールの回答（登録済み Q&A の候補・業務ガイドの確認を含む）をそのまま Run の回答にする（回答の書き方は RAG の検索・回答プロファイルで設定する）。

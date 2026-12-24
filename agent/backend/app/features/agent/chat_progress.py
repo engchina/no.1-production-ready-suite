@@ -265,7 +265,12 @@ def _sandbox_details(
 ]:
     """`sandbox_run` の詳細（#5131）。JSON にせず、コマンドと出力を改行のまま分けて出す。"""
     output = result.output if result is not None and isinstance(result.output, dict) else {}
-    fields: list[tuple[str, object]] = []
+    fields: list[tuple[str, object]] = [
+        ("渡すファイル", item.get("file_name"))
+        for item in call.arguments.get("input_files") or []
+        if isinstance(item, dict)
+    ]
+    fields += [("受け取るファイル", name) for name in call.arguments.get("output_files") or []]
     if output:
         exit_code = output.get("exit_code")
         if output.get("timed_out"):
@@ -277,6 +282,10 @@ def _sandbox_details(
             fields.append(("実行の時間", f"{duration / 1000:.1f} 秒"))
         if output.get("truncated"):
             fields.append(("出力", "上限を超えたため、途中で切れています。"))
+        for item in output.get("file_errors") or []:
+            fields.append(
+                ("保存できなかったファイル", f"{item.get('file_name')}: {item.get('message')}")
+            )
         if output.get("notice"):
             fields.append(("お知らせ", output["notice"]))
     texts = (
