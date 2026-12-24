@@ -464,6 +464,8 @@ def test_reading_a_command_tolerates_a_few_transient_errors(
     monkeypatch.setattr(api, method, flaky)
     assert _invoke(_run_id()).success is success
     assert len(api.commands) == 1
+    # 状態を読めなくなったら止める。終わった後の出力の読み取りでは止めない。
+    assert api.cancelled == (["cmd-1"] if method == "get_command" and not success else [])
 
 
 def test_unreachable_status_is_reused_for_a_short_time(
