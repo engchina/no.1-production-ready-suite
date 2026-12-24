@@ -131,8 +131,8 @@ class ChunkCarryoverStore:
     ) -> ChunkSetDiff | None:
         """同じレシピの 2 つの版の、chunk の本文の差の件数。どちらかの版が無ければ None。
 
-        同じ本文が複数あれば数の差も数える。hash の無い chunk は同じと数えない。文書全体の要約の
-        chunk は切替の後に入れるので、どちらの版でも数えない。
+        同じ本文が複数あれば数の差も数える。hash の無い chunk は同じと数えず、``comparable`` を
+        False にする。文書全体の要約の chunk は切替の後に入れるので、どちらの版でも数えない。
         """
         binds: dict[str, object] = {
             "base_chunk_set_id": base_chunk_set_id,
@@ -160,13 +160,16 @@ class ChunkCarryoverStore:
             SELECT
                 NVL(SUM(GREATEST(target_count - base_count, 0)), 0) AS added,
                 NVL(SUM(GREATEST(base_count - target_count, 0)), 0) AS removed,
-                NVL(SUM(LEAST(base_count, target_count)), 0) AS unchanged
+                NVL(SUM(LEAST(base_count, target_count)), 0) AS unchanged,
+                NVL(SUM(hash_missing), 0) AS hash_missing
             FROM (
                 SELECT
+                    MAX(hash_missing) AS hash_missing,
                     COUNT(CASE WHEN chunk_set_id = :base_chunk_set_id THEN 1 END) AS base_count,
                     COUNT(CASE WHEN chunk_set_id = :target_chunk_set_id THEN 1 END) AS target_count
                 FROM (
-                    SELECT c.chunk_set_id, NVL({_TEXT_HASH_SQL}, c.chunk_id) AS text_key
+                    SELECT c.chunk_set_id, NVL({_TEXT_HASH_SQL}, c.chunk_id) AS text_key,
+                        CASE WHEN {_TEXT_HASH_SQL} IS NULL THEN 1 ELSE 0 END AS hash_missing
                     FROM rag_chunks c
                     WHERE c.chunk_set_id IN (:base_chunk_set_id, :target_chunk_set_id)
                       AND {_NOT_DOCUMENT_SUMMARY_CHUNK_SQL}
@@ -183,6 +186,7 @@ class ChunkCarryoverStore:
             added=_int_value(counts.get("added", 0)),
             removed=_int_value(counts.get("removed", 0)),
             unchanged=_int_value(counts.get("unchanged", 0)),
+            comparable=not _int_value(counts.get("hash_missing", 0)),
         )
 
 

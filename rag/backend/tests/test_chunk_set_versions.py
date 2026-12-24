@@ -181,7 +181,7 @@ def activation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def view(_oracle: object, row: Mapping[str, object]) -> dict[str, object]:
         return dict(row)
 
-    monkeypatch.setattr(ChunkSetVersionStore, "restore_version", restore)
+    monkeypatch.setattr(ChunkSetVersionStore, "activate_version", restore)
     monkeypatch.setattr(documents_route, "OracleClient", _Oracle)
     monkeypatch.setattr(documents_route, "chunk_set_prepared_artifact", prepared)
     monkeypatch.setattr(documents_route, "refresh_document_section_map", sections)
@@ -215,7 +215,7 @@ async def test_restoring_a_version_runs_the_same_follow_up_as_a_switch(
     assert kwargs["prepared_artifact"] is activation["artifact"]
     # 章節の対応は応答の前に作り、LLM を呼び得る要約は待たせない。
     assert activation["after"] == [("sections", "doc-1")]
-    await asyncio.gather(*documents_route._version_restore_tasks)
+    await asyncio.gather(*documents_route._version_switch_tasks)
     assert activation["after"][-1] == ("summary", "doc-1", "recipe-1")
 
 
@@ -224,6 +224,7 @@ async def test_restoring_a_version_runs_the_same_follow_up_as_a_switch(
     [
         (KeyError("指定の版が見つかりません。"), 404, "指定の版が見つかりません"),
         (VersionSwitchBlockedError("processing"), 409, "取込の処理が終わるまで"),
+        (VersionSwitchBlockedError("candidate"), 409, "確認待ちの版がある"),
         (VersionSwitchBlockedError("awaiting_review"), 409, "作成中の版の確認が終わるまで"),
         (VersionExpiredError(), 409, "期限が切れた"),
         (

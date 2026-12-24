@@ -33,6 +33,7 @@ const RECIPE_DEFAULTS = {
   field_extraction_enabled: false,
   navigation_summary_enabled: false,
   section_rules_mode: "parser",
+  activation_mode: "auto",
 };
 
 /** `/api/settings/pipeline` の GET / PATCH。PATCH の payload を記録する（#528）。 */
@@ -161,7 +162,7 @@ test("サイドバーの取込・検索・回答設定の名前と順番は設�
   expect(sidebarNames).toEqual(cardNames);
 });
 
-// #528: レシピ 13 項目を、選択中レシピの設定と同じ処理順で出す（実体・別名索引は #1388）。
+// #528: レシピ 14 項目を、選択中レシピの設定と同じ処理順で出す（実体・別名索引は #1388）。
 const PROCESSING_ORDER = [
   "preprocess_profile",
   "auto_parse_after_preprocess_enabled",
@@ -176,10 +177,11 @@ const PROCESSING_ORDER = [
   "auto_index_after_chunk_enabled",
   "vector_index",
   "entity_index_enabled",
+  "activation_mode",
 ];
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`取込の流れは検索インデックスと 13 項目の全体の既定を処理順に出し、工程の間のスイッチで自動進行を保存する (${scheme})`, async ({
+  test(`取込の流れは検索インデックスと 14 項目の全体の既定を処理順に出し、工程の間のスイッチで自動進行を保存する (${scheme})`, async ({
     page,
   }, testInfo) => {
     await page.addInitScript((theme) => {

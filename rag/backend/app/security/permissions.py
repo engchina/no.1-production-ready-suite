@@ -492,6 +492,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", f"{_R}/extraction-revisions/{{revision_no}}/restore"): _DOCUMENT_WORKSPACE,
     ("GET", f"{_R}/versions"): _DOCUMENT_WORKSPACE,
     ("POST", f"{_R}/versions/{{chunk_set_id}}/activate"): _DOCUMENT_WORKSPACE,
+    ("DELETE", f"{_R}/versions/{{chunk_set_id}}"): _DOCUMENT_WORKSPACE,
     ("GET", f"{_D}/chunk-sets"): _DOCUMENT_WORKSPACE,
     ("GET", f"{_R}/chunk-set-diff"): _DOCUMENT_WORKSPACE,
     ("GET", f"{_D}/sections"): _DOCUMENT_WORKSPACE,

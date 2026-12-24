@@ -662,6 +662,11 @@ class DocumentChunkPreviewResponse(BaseModel):
 SectionRulesMode = Literal["parser", "legal", "official", "numbered", "custom"]
 
 
+# 索引まで終えた新しい版を検索に出す方法(#4170)。auto: すぐ切り替える。confirm_on_issue: 切替の前の
+# 検査で問題があるときだけ確認を待つ。confirm: いつも確認を待つ。使用中の版が無い初回は待たない。
+ActivationMode = Literal["auto", "confirm_on_issue", "confirm"]
+
+
 class DocumentProcessingConfig(KnowledgeBaseIngestionConfig):
     """文書単位の処理レシピ上書き。None は global 既定を継承する。"""
 
@@ -681,6 +686,10 @@ class DocumentProcessingConfig(KnowledgeBaseIngestionConfig):
 
     # 章節の抽出規則の方式。章節の表示と、取込時に要約する章節に適用する。
     section_rules_mode: SectionRulesMode | None = None
+
+    # 新しい版への切り替え(None は auto)。版の中身を変えないので、chunk_set の ID・処理設定の改訂・
+    # 「再処理が必要」の判定に入れない(#4170)。
+    activation_mode: ActivationMode | None = None
 
 
 class DocumentProcessingConfigInput(DocumentProcessingConfig):
@@ -737,6 +746,8 @@ class DocumentRecipeView(BaseModel):
     active_chunk_set_id: str | None = None
     # Embedding / 索引の前の保存済み chunk_set(最新の CHUNKED。INDEX の再実行が使う。#2467)。
     pending_chunk_set_id: str | None = None
+    # 索引済みで、検索に出す前の確認を待っている版(#4170)。
+    candidate_chunk_set_id: str | None = None
     chunk_count: int = Field(default=0, ge=0)
     vector_count: int = Field(default=0, ge=0)
     config_revision: int = Field(default=1, ge=1)
@@ -914,6 +925,8 @@ class ChunkSetDiff(BaseModel):
     added: int = Field(ge=0)
     removed: int = Field(ge=0)
     unchanged: int = Field(ge=0)
+    # 本文の hash の記録が無い chunk(#4169 より前の版)があり、件数を比べられないとき False。
+    comparable: bool = True
 
 
 class ExtractionRevisionRestoreRequest(BaseModel):
@@ -932,13 +945,20 @@ class RecipeVersionQuality(BaseModel):
     low_confidence_count: int = Field(default=0, ge=0)
 
 
+# 切替の前の検査で挙げる問題(#4170)。
+VersionIssue = Literal["no_chunks", "text_decreased", "failed_segments", "high_risk"]
+
+
 class RecipeVersionSummary(BaseModel):
     """レシピの索引の版(chunk_set)1 件(#4170)。"""
 
     version_no: int = Field(ge=1)
     chunk_set_id: str
-    # serving: 検索に出している。retained: 戻せる。expired: 保持を過ぎた(履歴だけの版を含む)。
-    state: Literal["serving", "retained", "expired"]
+    # candidate: 確認待ち。serving: 検索に出している。retained: 戻せる。
+    # expired: 保持を過ぎた(履歴だけの版を含む)。
+    state: Literal["candidate", "serving", "retained", "expired"]
+    # 切替の前の検査で見つかった問題。candidate の版だけ。
+    issues: list[VersionIssue] = Field(default_factory=list)
     # この版への最後の切替。履歴を取り始める前に作った版は null。
     operation: Literal["INITIAL", "REPROCESS", "ROLLBACK"] | None = None
     activated_at: UtcDatetime | None = None

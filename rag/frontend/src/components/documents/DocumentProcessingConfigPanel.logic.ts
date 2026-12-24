@@ -25,6 +25,7 @@ import { SETTINGS_ANCHORS } from "@/lib/settings-anchors";
  *   → 「Chunk 後に Embedding / 索引へ進む」のゲート（CHUNKED で止まり、
  *   `rag_auto_index_after_chunk_enabled` なら INDEX の job を積む）
  * - INDEX: embedding と索引の保存の後に実体・別名索引（`_save_entity_index_if_enabled`。#1362）を作る
+ *   → 新しい版への切り替え（`_hold_for_confirmation`。#4170）
  */
 
 type SelectConfigField =
@@ -32,7 +33,8 @@ type SelectConfigField =
   | "preprocess_profile"
   | "parser_adapter_backend"
   | "chunking_strategy"
-  | "section_rules_mode";
+  | "section_rules_mode"
+  | "activation_mode";
 
 type BooleanConfigField =
   | "auto_parse_after_preprocess_enabled"
@@ -176,6 +178,14 @@ export const RECIPE_CONFIG_ITEMS = [
     label: "knowledgeBases.adapter.field.entityIndex",
     phase: "INDEX",
     globalSettings: { route: APP_ROUTES.settingsEntityIndex },
+  },
+  // 索引を作り終えた後、検索に使う版を切り替えるか確認を待つか（#4170）。レシピだけの設定で、全体の既定の画面は無い。
+  {
+    field: "activation_mode",
+    kind: "select",
+    label: "documents.activationMode.label",
+    phase: "INDEX",
+    globalSettings: null,
   },
 ] as const satisfies readonly RecipeConfigItem[];
 

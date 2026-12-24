@@ -171,6 +171,8 @@ _FINGERPRINT_EXEMPT_FIELDS = frozenset(
         "rag_answer_record_retention_days",
         "rag_chunk_set_retention_days",
         "rag_chunk_set_retained_versions",
+        # 切替の前の検査の閾値。回答に効くのは切り替えた版で、版は評価の条件に別に残る（#4170）。
+        "rag_chunk_set_min_text_ratio",
         "rag_answer_timeout_seconds",
         # DB の呼出し 1 回の上限（#5381）。超えたときの縮退は回答の degraded_steps に残る。
         "rag_db_call_timeout_seconds",

@@ -1,41 +1,55 @@
-"""レシピの索引の版（chunk_set）の一覧と、保持している版へ戻す切替の Oracle の読み書き（#4170）。
+"""レシピの索引の版（chunk_set）の一覧と、人の操作による切替の Oracle の読み書き（#4170）。
 
-戻す操作は job の切替と同じ ``_switch_active_chunk_set`` を、レシピの行を lock した transaction の
-中で使う。戻せる版は、同じ文書・同じレシピで検索に出したことがあり、保持を超えていない版だけ。
-保持の判定は清掃（``chunk_set_retention_store``）と同じ条件で、行が残っていても期限の後は戻さない。
+- 確認待ち: 索引まで終えた候補を切り替えずに残す（``hold_candidate``）。印は候補の
+  ``rag_chunk_sets.metrics_json`` に書き、レシピごとに 1 件だけ。期限は無い。
+- 切替: 確認待ちの候補の適用と、保持している版へ戻す操作（``activate_version``）。
+- 破棄: 確認待ちの候補を消す（``discard_candidate``）。
+
+人の操作の切替は job の切替と同じ ``_switch_active_chunk_set`` を、レシピの行を lock した
+transaction の中で使う。戻せる版は、同じ文書・同じレシピで検索に出したことがあり、保持を超えて
+いない版だけ。保持の判定は清掃（``chunk_set_retention_store``）と同じ条件で、行が残っていても期限の
+後は戻さない。
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Literal
+from typing import Literal, TypedDict, cast
 
 from app.clients.chunk_set_retention_store import _DUE_SQL
 from app.clients.oracle import (
     _NOT_DOCUMENT_SUMMARY_CHUNK_SQL,
+    ACTIVATION_HOLD_KEY,
+    IngestionJobFence,
     OracleClient,
     OracleConnectionProtocol,
     RecipeActivationConflictError,
+    _delete_chunk_set_outputs,
+    _delete_unpublished_chunk_sets,
     _document_recipe_row,
     _execute,
     _fetch_one,
+    _held_candidate_sql,
     _int_value,
     _json_bind,
     _json_input_sizes,
     _json_loads,
+    _lock_recipe_at_base,
     _optional_datetime,
     _optional_int,
     _optional_str,
+    _output_config,
     _select_document_recipe_for_update,
     _switch_active_chunk_set,
 )
 from app.clients.recipe_version_log import RecipeVersionOperation
 from app.schemas.document import (
+    ActivationMode,
     DocumentPreprocessArtifact,
-    DocumentProcessingConfig,
     FileStatus,
     RecipeVersionQuality,
     RecipeVersionSummary,
+    VersionIssue,
 )
 
 SwitchBlockedReason = Literal["processing", "awaiting_review"]
@@ -52,9 +66,9 @@ FETCH FIRST 1 ROWS ONLY
 
 
 class VersionSwitchBlockedError(RuntimeError):
-    """取込中か確認待ちなので、版を切り替えなかった。"""
+    """取込中か、確認を待っている結果があるので、版を切り替えなかった。"""
 
-    def __init__(self, reason: SwitchBlockedReason) -> None:
+    def __init__(self, reason: SwitchBlockedReason | Literal["candidate"]) -> None:
         super().__init__(reason)
         self.reason = reason
 
@@ -77,15 +91,22 @@ class ChunkSetVersionStore:
         return _blocked_reason(recipe_status, job_active=job is not None)
 
     async def list_versions(
-        self, document_id: str, recipe_id: str, *, retention_days: int, retained_versions: int
+        self,
+        document_id: str,
+        recipe_id: str,
+        *,
+        retention_days: int,
+        retained_versions: int,
+        candidate_chunk_set_id: str | None = None,
     ) -> list[dict[str, object]]:
-        """検索に出している版と退役した版（行が残っているもの）を、件数・本文の量・品質と返す。
+        """検索に出している版・退役した版・確認待ちの候補を、件数・本文の量・品質と返す。
 
-        件数と本文の量は、切替の後に足す文書全体の要約の chunk を除く（版の間で比べるため）。
+        行が残っている版だけ。件数と本文の量は、切替の後に足す文書全体の要約の chunk を除く
+        （版の間で比べるため）。``candidate_chunk_set_id`` は、まだ印の無い候補も足す（検査）。
         """
         return await self._oracle._fetch_all(
             f"""
-            SELECT v.chunk_set_id, v.is_active, v.retired_at, v.created_at,
+            SELECT v.chunk_set_id, v.is_active, v.retired_at, v.created_at, v.metrics_json,
                 v.retired_at + NUMTODSINTERVAL(:retention_days, 'DAY') AS restorable_until,
                 CASE WHEN v.is_active = 0 AND {_DUE_SQL} THEN 1 ELSE 0 END AS expired,
                 NVL(stats.chunk_count, 0) AS chunk_count,
@@ -99,13 +120,15 @@ class ChunkSetVersionStore:
                     RETURNING NUMBER) AS low_confidence_count
             FROM (
                 SELECT cs.chunk_set_id, cs.document_id, cs.extraction_recipe_id, cs.is_active,
-                    cs.retired_at, cs.created_at,
+                    cs.retired_at, cs.created_at, cs.metrics_json,
                     ROW_NUMBER() OVER (
-                        PARTITION BY cs.is_active ORDER BY cs.retired_at DESC, cs.chunk_set_id
+                        ORDER BY cs.retired_at DESC NULLS LAST, cs.chunk_set_id
                     ) AS retired_rank
                 FROM rag_chunk_sets cs
                 WHERE cs.document_id = :document_id AND cs.recipe_id = :recipe_id
-                  AND (cs.is_active = 1 OR cs.retired_at IS NOT NULL)
+                  AND (cs.is_active = 1 OR cs.retired_at IS NOT NULL
+                       OR {_held_candidate_sql("cs.")}
+                       OR cs.chunk_set_id = :candidate_chunk_set_id)
             ) v
             LEFT JOIN (
                 SELECT c.chunk_set_id, COUNT(*) AS chunk_count,
@@ -123,10 +146,141 @@ class ChunkSetVersionStore:
                 "recipe_id": recipe_id,
                 "retention_days": int(retention_days),
                 "retained_versions": int(retained_versions),
+                "candidate_chunk_set_id": candidate_chunk_set_id,
             },
         )
 
-    async def restore_version(
+    async def inspect_candidate(
+        self,
+        document_id: str,
+        recipe_id: str,
+        chunk_set_id: str,
+        *,
+        base_chunk_set_id: str,
+        min_text_ratio: float,
+    ) -> list[VersionIssue]:
+        """索引まで終えた候補を、検索に出している版と比べて問題を挙げる（切替の前の検査）。"""
+        rows = {
+            str(row["chunk_set_id"]): row
+            for row in await self.list_versions(
+                document_id,
+                recipe_id,
+                retention_days=0,
+                retained_versions=0,
+                candidate_chunk_set_id=chunk_set_id,
+            )
+        }
+        return version_issues(
+            rows[chunk_set_id], rows.get(base_chunk_set_id), min_text_ratio=min_text_ratio
+        )
+
+    async def hold_candidate(
+        self,
+        recipe_id: str,
+        chunk_set_id: str,
+        *,
+        base_chunk_set_id: str,
+        job_fence: IngestionJobFence,
+        recipe_revision: int | None,
+        chunk_set_input_id: str,
+        issues: Sequence[VersionIssue],
+        serving_artifact: DocumentPreprocessArtifact | None,
+    ) -> None:
+        """索引まで終えた候補を切り替えずに残し、確認待ちにする。前の候補は置き換える。
+
+        確認と競合の扱いは job の切替と同じ（``RecipeActivationFencedError`` /
+        ``RecipeActivationConflictError``。どちらも何も変えない）。レシピの行の抽出とファイル
+        （``serving_artifact``）は検索に出している版にそろえ、文書の画面と続きの工程が、切り替えて
+        いない版を今の版として扱わないようにする。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            document_id = _lock_recipe_at_base(
+                connection,
+                recipe_id=recipe_id,
+                expected_base_chunk_set_id=base_chunk_set_id,
+                job_fence=job_fence,
+            )
+            _execute(
+                connection,
+                """
+                UPDATE rag_chunk_sets
+                SET metrics_json = :metrics_json, updated_at = SYSTIMESTAMP
+                WHERE chunk_set_id = :chunk_set_id AND recipe_id = :recipe_id
+                  AND status = 'INDEXED' AND is_active = 0 AND retired_at IS NULL
+                """,
+                {
+                    "recipe_id": recipe_id,
+                    "chunk_set_id": chunk_set_id,
+                    "metrics_json": _json_bind(
+                        {
+                            ACTIVATION_HOLD_KEY: {
+                                "chunk_set_id": chunk_set_id,
+                                "base_chunk_set_id": base_chunk_set_id,
+                                "recipe_revision": recipe_revision,
+                                "chunk_set_input_id": chunk_set_input_id,
+                                "job_id": job_fence.job_id,
+                                "issues": list(issues),
+                            }
+                        }
+                    ),
+                },
+                input_sizes=_json_input_sizes("metrics_json"),
+            )
+            _execute(
+                connection,
+                """
+                UPDATE rag_document_recipes r
+                SET status = 'INDEXED',
+                    failed_phase = NULL,
+                    error_message = NULL,
+                    active_extraction_recipe_id = COALESCE(
+                        (
+                            SELECT cs.extraction_recipe_id FROM rag_chunk_sets cs
+                            WHERE cs.recipe_id = r.recipe_id AND cs.is_active = 1
+                        ),
+                        active_extraction_recipe_id
+                    ),
+                    preprocess_artifact = COALESCE(JSON(:preprocess_artifact), preprocess_artifact),
+                    finished_at = SYSTIMESTAMP,
+                    updated_at = SYSTIMESTAMP
+                WHERE recipe_id = :recipe_id
+                """,
+                {
+                    "recipe_id": recipe_id,
+                    "preprocess_artifact": _json_bind(
+                        serving_artifact.model_dump(mode="json") if serving_artifact else None
+                    ),
+                },
+                input_sizes=_json_input_sizes("preprocess_artifact"),
+            )
+            _delete_unpublished_chunk_sets(
+                connection,
+                document_id=document_id,
+                recipe_id=recipe_id,
+                keep_chunk_set_id=chunk_set_id,
+            )
+
+        await self._oracle._run_transaction(operation, retry_deadlocks=True)
+
+    async def discard_candidate(self, document_id: str, recipe_id: str, chunk_set_id: str) -> None:
+        """確認待ちの候補を消す。確認待ちでない版は消さない（``KeyError``）。
+
+        レシピの行は確認待ちにしたときから検索に出している版を指しているので変えない。取込中・
+        失敗の後でも消せる（作業中の抽出と、検索に出している版には触れない）。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            if _select_document_recipe_for_update(connection, document_id, recipe_id) is None:
+                raise KeyError("レシピが見つかりません。")
+            candidate = _held_candidate(connection, document_id, recipe_id)
+            if candidate is None or candidate["chunk_set_id"] != chunk_set_id:
+                raise KeyError("指定の版が見つかりません。")
+            _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=[candidate])
+
+        await self._oracle._run_transaction(operation, retry_deadlocks=True)
+
+    async def activate_version(
         self,
         document_id: str,
         recipe_id: str,
@@ -137,10 +291,11 @@ class ChunkSetVersionStore:
         retention_days: int,
         retained_versions: int,
     ) -> None:
-        """保持している版を検索に出す版へ戻し、今の版を退役させる。
+        """確認待ちの候補を適用するか、保持している版へ戻し、今の版を退役させる。
 
-        ``prepared_artifact`` は戻す版が解析したファイル。レシピの行のファイルもこの版にそろえ、
-        確認の画面が別の版のファイルに要素の位置を重ねないようにする（分からなければ変えない）。
+        確認待ちの候補がある間は、前の版へ戻さない（切替が候補を消すため）。
+        ``prepared_artifact`` は切り替える版が解析したファイル。レシピの行のファイルもこの版に
+        そろえ、確認の画面が別の版のファイルに要素の位置を重ねないようにする（分からなければ変えない）。
         """
 
         def operation(connection: OracleConnectionProtocol) -> None:
@@ -166,57 +321,32 @@ class ChunkSetVersionStore:
                 raise RecipeActivationConflictError(
                     expected=expected_active_chunk_set_id, current=current
                 )
-            target = _fetch_one(
-                connection,
-                f"""
-                SELECT chunk_set_id, extraction_recipe_id, recipe_subset,
-                    CASE WHEN {_DUE_SQL} THEN 1 ELSE 0 END AS expired
-                FROM (
-                    SELECT cs.chunk_set_id, cs.extraction_recipe_id, cs.recipe_subset,
-                        cs.retired_at,
-                        ROW_NUMBER() OVER (
-                            ORDER BY cs.retired_at DESC, cs.chunk_set_id
-                        ) AS retired_rank
-                    FROM rag_chunk_sets cs
-                    WHERE cs.document_id = :document_id AND cs.recipe_id = :recipe_id
-                      AND cs.status = 'INDEXED' AND cs.is_active = 0
-                      AND cs.retired_at IS NOT NULL
+            candidate = _held_candidate(connection, document_id, recipe_id)
+            if candidate is not None and candidate["chunk_set_id"] == chunk_set_id:
+                switch = _apply_switch(candidate, current=current)
+                # 待ちが終わる。印を残すと、切り替えた版を候補として数える。
+                _execute(
+                    connection,
+                    "UPDATE rag_chunk_sets SET metrics_json = NULL WHERE chunk_set_id = :id",
+                    {"id": chunk_set_id},
                 )
-                WHERE chunk_set_id = :chunk_set_id
-                """,  # nosec B608 - 値はすべて bind。
-                {
-                    "document_id": document_id,
-                    "recipe_id": recipe_id,
-                    "chunk_set_id": chunk_set_id,
-                    "retention_days": int(retention_days),
-                    "retained_versions": int(retained_versions),
-                },
-            )
-            if target is None:
-                raise KeyError("指定の版が見つかりません。")
-            if _int_value(target["expired"]):
-                raise VersionExpiredError
-            logged = _fetch_one(
-                connection,
-                """
-                SELECT recipe_revision, chunk_set_input_id FROM rag_recipe_version_log
-                WHERE recipe_id = :recipe_id AND chunk_set_id = :chunk_set_id
-                ORDER BY activated_at DESC, log_id DESC
-                FETCH FIRST 1 ROWS ONLY
-                """,
-                {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
-            )
+            elif candidate is not None:
+                raise VersionSwitchBlockedError("candidate")
+            else:
+                switch = _restore_switch(
+                    connection,
+                    recipe,
+                    chunk_set_id,
+                    retention_days=retention_days,
+                    retained_versions=retained_versions,
+                )
             _switch_active_chunk_set(
                 connection,
                 document_id=document_id,
                 recipe_id=recipe_id,
                 chunk_set_id=chunk_set_id,
                 current_chunk_set_id=current,
-                operation=RecipeVersionOperation.ROLLBACK,
-                extraction_recipe_id=_optional_str(target.get("extraction_recipe_id")),
-                materialized_revision=_restored_revision(recipe, target, logged),
-                chunk_set_input_id=_optional_str((logged or {}).get("chunk_set_input_id")),
-                job_id=None,
+                **switch,
             )
             if prepared_artifact is not None:
                 _execute(
@@ -235,6 +365,141 @@ class ChunkSetVersionStore:
                 )
 
         await self._oracle._run_transaction(operation, retry_deadlocks=True)
+
+
+class _Switch(TypedDict):
+    """切替の履歴とレシピの行に書く、切り替える版の値。"""
+
+    operation: RecipeVersionOperation
+    extraction_recipe_id: str | None
+    materialized_revision: int | None
+    chunk_set_input_id: str | None
+    job_id: str | None
+
+
+def _held_candidate(
+    connection: OracleConnectionProtocol, document_id: str, recipe_id: str
+) -> dict[str, object] | None:
+    """レシピの確認待ちの候補。行の lock を取った transaction の中で読む。"""
+    row = _fetch_one(
+        connection,
+        f"""
+        SELECT chunk_set_id, extraction_recipe_id, metrics_json FROM rag_chunk_sets
+        WHERE document_id = :document_id AND recipe_id = :recipe_id
+          AND status = 'INDEXED' AND is_active = 0 AND retired_at IS NULL
+          AND {_held_candidate_sql()}
+        """,  # nosec B608 - 値はすべて bind。組み立てるのは固定の条件だけ。
+        {"document_id": document_id, "recipe_id": recipe_id},
+    )
+    return dict(row) if row is not None else None
+
+
+def _hold_of(row: Mapping[str, object]) -> Mapping[str, object] | None:
+    hold = _json_loads(row.get("metrics_json")).get(ACTIVATION_HOLD_KEY)
+    return hold if isinstance(hold, Mapping) else None
+
+
+def _apply_switch(candidate: Mapping[str, object], *, current: str | None) -> _Switch:
+    """確認待ちの候補の適用。候補を作った job の値を使う。
+
+    候補の後で設定を変えていれば、適用の後も「再処理が必要」に残る。
+    """
+    hold = _hold_of(candidate) or {}
+    base = _optional_str(hold.get("base_chunk_set_id"))
+    if base != current:
+        # 比べた版が変わっている。検査の結果も比較もこの切替に合わない。
+        raise RecipeActivationConflictError(expected=base, current=current)
+    return _Switch(
+        operation=RecipeVersionOperation.REPROCESS,
+        extraction_recipe_id=_optional_str(candidate.get("extraction_recipe_id")),
+        materialized_revision=_optional_int(hold.get("recipe_revision")),
+        chunk_set_input_id=_optional_str(hold.get("chunk_set_input_id")),
+        job_id=_optional_str(hold.get("job_id")),
+    )
+
+
+def _restore_switch(
+    connection: OracleConnectionProtocol,
+    recipe: Mapping[str, object],
+    chunk_set_id: str,
+    *,
+    retention_days: int,
+    retained_versions: int,
+) -> _Switch:
+    """保持している版へ戻す。別の文書・レシピの版と、保持を超えた版は断る。"""
+    recipe_id = str(recipe["recipe_id"])
+    target = _fetch_one(
+        connection,
+        f"""
+        SELECT chunk_set_id, extraction_recipe_id, recipe_subset,
+            CASE WHEN {_DUE_SQL} THEN 1 ELSE 0 END AS expired
+        FROM (
+            SELECT cs.chunk_set_id, cs.extraction_recipe_id, cs.recipe_subset,
+                cs.retired_at,
+                ROW_NUMBER() OVER (
+                    ORDER BY cs.retired_at DESC, cs.chunk_set_id
+                ) AS retired_rank
+            FROM rag_chunk_sets cs
+            WHERE cs.document_id = :document_id AND cs.recipe_id = :recipe_id
+              AND cs.status = 'INDEXED' AND cs.is_active = 0
+              AND cs.retired_at IS NOT NULL
+        )
+        WHERE chunk_set_id = :chunk_set_id
+        """,  # nosec B608 - 値はすべて bind。
+        {
+            "document_id": str(recipe["document_id"]),
+            "recipe_id": recipe_id,
+            "chunk_set_id": chunk_set_id,
+            "retention_days": int(retention_days),
+            "retained_versions": int(retained_versions),
+        },
+    )
+    if target is None:
+        raise KeyError("指定の版が見つかりません。")
+    if _int_value(target["expired"]):
+        raise VersionExpiredError
+    logged = _fetch_one(
+        connection,
+        """
+        SELECT recipe_revision, chunk_set_input_id FROM rag_recipe_version_log
+        WHERE recipe_id = :recipe_id AND chunk_set_id = :chunk_set_id
+        ORDER BY activated_at DESC, log_id DESC
+        FETCH FIRST 1 ROWS ONLY
+        """,
+        {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+    )
+    return _Switch(
+        operation=RecipeVersionOperation.ROLLBACK,
+        extraction_recipe_id=_optional_str(target.get("extraction_recipe_id")),
+        materialized_revision=_restored_revision(recipe, target, logged),
+        chunk_set_input_id=_optional_str((logged or {}).get("chunk_set_input_id")),
+        job_id=None,
+    )
+
+
+def holds_for_confirmation(mode: ActivationMode, issues: Sequence[VersionIssue]) -> bool:
+    """検索に出している版があるときに、切り替えずに確認を待つか。"""
+    return mode == "confirm" or (mode == "confirm_on_issue" and bool(issues))
+
+
+def version_issues(
+    candidate: Mapping[str, object], base: Mapping[str, object] | None, *, min_text_ratio: float
+) -> list[VersionIssue]:
+    """切替の前の検査。候補の件数・抽出の品質・本文の量の減り方から、確かめるべき点を挙げる。"""
+    if not _int_value(candidate["chunk_count"]):
+        # 本文の量も 0 なので、減ったことは重ねて挙げない。
+        issues: list[VersionIssue] = ["no_chunks"]
+    elif base is not None and _int_value(candidate["text_chars"]) < min_text_ratio * _int_value(
+        base["text_chars"]
+    ):
+        issues = ["text_decreased"]
+    else:
+        issues = []
+    if _int_value(candidate.get("failed_segment_count")):
+        issues.append("failed_segments")
+    if candidate.get("risk_level") == "high":
+        issues.append("high_risk")
+    return issues
 
 
 def _blocked_reason(recipe_status: str, *, job_active: bool) -> SwitchBlockedReason | None:
@@ -273,11 +538,7 @@ def _restored_revision(
     subset = _json_loads(target.get("recipe_subset"))
     saved = subset.get("processing_config")
     current = recipe["processing_config"]
-    if (
-        isinstance(saved, Mapping)
-        and isinstance(current, Mapping)
-        and all(saved.get(key) == current.get(key) for key in DocumentProcessingConfig.model_fields)
-    ):
+    if isinstance(saved, Mapping) and _output_config(saved) == _output_config(current):
         return config_revision
     return max(1, config_revision - 1)
 
@@ -288,8 +549,10 @@ def recipe_version_summaries(
     """残っている版の行（``list_versions``）と切替の履歴（新しい順）から、新しい版から順の一覧を作る。
 
     番号は、履歴を古い順に見て親の版 → 切り替えた版の順で初めて出た順に付ける。履歴（#4167）より前の
-    版は次の切替の親として番号を持つので、後から番号が変わらない。
+    版は次の切替の親として番号を持つので、後から番号が変わらない。確認待ちの候補は次の番号で、適用
+    しても変わらない。
     """
+    holds = {str(row["chunk_set_id"]): hold for row in rows if (hold := _hold_of(row))}
     kept = {str(row["chunk_set_id"]): row for row in rows}
     logged = dict.fromkeys(
         str(value)
@@ -298,7 +561,11 @@ def recipe_version_summaries(
         if value
     )
     # 履歴にまだ出ない版は、履歴を取り始める前からある。
-    order = [*(value for value in kept if value not in logged), *logged]
+    order = [
+        *(value for value in kept if value not in logged and value not in holds),
+        *logged,
+        *holds,
+    ]
     latest: dict[str, Mapping[str, object]] = {}
     first: dict[str, Mapping[str, object]] = {}
     for entry in log:
@@ -308,8 +575,10 @@ def recipe_version_summaries(
     for number, chunk_set_id in enumerate(order, 1):
         row = kept.get(chunk_set_id)
         switched = latest.get(chunk_set_id)
-        state: Literal["serving", "retained", "expired"] = "expired"
-        if row is not None and _int_value(row["is_active"]):
+        state: Literal["candidate", "serving", "retained", "expired"] = "expired"
+        if chunk_set_id in holds:
+            state = "candidate"
+        elif row is not None and _int_value(row["is_active"]):
             state = "serving"
         elif row is not None and not _int_value(row["expired"]):
             state = "retained"
@@ -318,6 +587,7 @@ def recipe_version_summaries(
                 version_no=number,
                 chunk_set_id=chunk_set_id,
                 state=state,
+                issues=cast("list[VersionIssue]", holds.get(chunk_set_id, {}).get("issues", [])),
                 operation=(
                     RecipeVersionOperation(str(switched["operation"])).value if switched else None
                 ),

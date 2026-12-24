@@ -73,6 +73,7 @@ function recipeView(state: MockState) {
     preprocess_artifact: null,
     active_extraction_recipe_id: "er-1",
     active_chunk_set_id: state.active,
+    candidate_chunk_set_id: state.candidate ? "cs-4" : null,
     chunk_count: 12,
     vector_count: 12,
     config_revision: 1,
@@ -124,6 +125,19 @@ function versionHistory(state: MockState) {
   };
   return {
     versions: [
+      ...(state.candidate
+        ? [
+            {
+              ...row(4, 5, 500),
+              state: "candidate",
+              operation: null,
+              activated_at: null,
+              restorable_until: null,
+              issues: ["text_decreased", "failed_segments", "high_risk"],
+            },
+          ]
+        : []),
+      ...(state.active === "cs-4" ? [row(4, 5, 500)] : []),
       row(3, 12, 1200),
       row(2, 15, 1500),
       {
@@ -150,12 +164,17 @@ interface MockState {
   /** 切替でレシピが索引済みになり、job だけがまだ RUNNING の間。 */
   indexedBeforeJobEnds: boolean;
   discardsUnpublished: boolean;
+  /** 切り替えの確認を待つ版 4 がある。 */
+  candidate: boolean;
+  comparable: boolean;
+  discards: string[];
+  diffs: string[];
   activations: { path: string; body: unknown }[];
   searches: { query: string; filters: Record<string, string>; retrieval_only: boolean }[];
 }
 
 function newState(overrides: Partial<MockState> = {}): MockState {
-  return { active: "cs-3", processing: false, conflict: false, indexedBeforeJobEnds: false, discardsUnpublished: false, activations: [], searches: [], ...overrides };
+  return { active: "cs-3", processing: false, conflict: false, indexedBeforeJobEnds: false, discardsUnpublished: false, candidate: false, comparable: true, discards: [], diffs: [], activations: [], searches: [], ...overrides };
 }
 
 async function mockWorkspace(page: Page, state: MockState) {
@@ -193,6 +212,22 @@ async function mockWorkspace(page: Page, state: MockState) {
   await page.route(`**/api/documents/${DOC_ID}**`, async (route: Route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/versions")) return route.fulfill(ok(versionHistory(state)));
+    if (path.endsWith("/chunk-set-diff")) {
+      const query = new URL(route.request().url()).searchParams;
+      state.diffs.push(`${query.get("base_chunk_set_id")}→${query.get("target_chunk_set_id")}`);
+      return route.fulfill(ok({ added: 1, removed: 8, unchanged: 4, comparable: state.comparable }));
+    }
+    if (route.request().method() === "DELETE") {
+      state.discards.push(path);
+      if (state.conflict) {
+        return route.fulfill({
+          status: 404,
+          json: { data: null, error_messages: ["指定の版が見つかりません。"], warning_messages: [] },
+        });
+      }
+      state.candidate = false;
+      return route.fulfill(ok(recipeView(state)));
+    }
     if (path.endsWith("/activate")) {
       state.activations.push({ path, body: route.request().postDataJSON() });
       if (state.conflict) {
@@ -202,6 +237,7 @@ async function mockWorkspace(page: Page, state: MockState) {
         });
       }
       state.active = path.split("/").at(-2) as string;
+      state.candidate = false;
       return route.fulfill(ok(recipeView(state)));
     }
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipeView(state)]));
@@ -242,6 +278,11 @@ async function expectNoHorizontalOverflow(page: Page) {
     return dialog ? dialog.scrollWidth - dialog.clientWidth : 0;
   });
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function chooseVersionAction(page: Page, version: number, name: string) {
+  await page.getByTestId(`recipe-version-actions-${version}`).getByRole("button").click();
+  await page.getByRole("menuitem", { name }).click();
 }
 
 test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
@@ -333,7 +374,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
 
     await clickHistory(page);
     const sheet = page.getByRole("dialog", { name: "索引の版の履歴" });
-    await expect(sheet).toContainText("取込の処理が終わるまで戻せません");
+    await expect(sheet).toContainText("取込の処理が終わるまで切り替えられません");
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
     await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeDisabled();
   });
@@ -342,7 +383,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     const state = newState({ active: "cs-2", processing: true });
     await mockWorkspace(page, state);
     const sheet = await openHistory(page);
-    await expect(sheet).toContainText("取込の処理が終わるまで戻せません");
+    await expect(sheet).toContainText("取込の処理が終わるまで切り替えられません");
     await expect(sheet.getByRole("row").filter({ hasText: "版 2" })).toContainText("検索に使用中");
 
     // レシピは切替で先に索引済みになり、job の完了は少し後に書かれる。
@@ -353,9 +394,9 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     state.active = "cs-3";
     state.indexedBeforeJobEnds = true;
     await expect(sheet.getByRole("row").filter({ hasText: "版 3" })).toContainText("検索に使用中");
-    await expect(sheet).toContainText("取込の処理が終わるまで戻せません");
+    await expect(sheet).toContainText("取込の処理が終わるまで切り替えられません");
     state.processing = false;
-    await expect(sheet).not.toContainText("取込の処理が終わるまで戻せません");
+    await expect(sheet).not.toContainText("取込の処理が終わるまで切り替えられません");
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
     await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeEnabled();
     // 状態が変わったときだけ読み直す（一定の間隔では読まない）。
@@ -401,5 +442,124 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await clickHistory(page);
     dialog = await openConfirm();
     await expect(dialog).toContainText(note);
+  });
+
+  test("確認待ちの版と検査の問題を示し、確認の後に切り替える", async ({ page }) => {
+    const state = newState({ candidate: true });
+    await mockWorkspace(page, state);
+    await page.goto(`/documents/${DOC_ID}`);
+    const notice = page.getByTestId("recipe-version-in-progress");
+    await expect(notice).toContainText("検索に使用中: 版 3（Chunk 12 件）");
+    await expect(notice).toContainText("確認待ち: 版 4（Chunk 5 件）");
+    await expect(notice).toContainText("本文が大幅に減少、失敗した区間あり、品質のリスクが高い");
+    // 問題の語句の途中で折り返さない。
+    expect(
+      await notice
+        .locator(".whitespace-nowrap")
+        .evaluateAll((items) => items.filter((item) => item.getClientRects().length > 1).length),
+    ).toBe(0);
+
+    await notice.getByRole("button", { name: "版を確認" }).click();
+    const sheet = page.getByRole("dialog", { name: "索引の版の履歴" });
+    const row = sheet.getByRole("row").filter({ hasText: "版 4" });
+    await expect(row).toContainText("確認待ち");
+    await expect(row).toContainText("本文が大幅に減少");
+    await expect(sheet).toContainText("確認待ちの版があるため戻せません。");
+    await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
+    await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expectNoHorizontalOverflow(page);
+
+    await chooseVersionAction(page, 4, "この版に切り替える");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("版 4 に切り替えますか？");
+    await expect(dialog).toContainText("検索に使う版がすぐに切り替わります。");
+    expect(state.activations).toEqual([]);
+    await dialog.getByRole("button", { name: "この版に切り替える" }).click();
+    await expect(row).toContainText("検索に使用中");
+    expect(state.activations).toEqual([
+      {
+        path: `/api/documents/${DOC_ID}/recipes/recipe-1/versions/cs-4/activate`,
+        body: { expected_active_chunk_set_id: "cs-3" },
+      },
+    ]);
+    await expect(sheet).not.toContainText("確認待ち");
+    // 開いたボタンは無くなるので、フォーカスはレシピの操作へ戻る。
+    await sheet.getByRole("button", { name: "閉じる" }).first().click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByTestId("document-recipe-actions").locator(":focus")).toHaveCount(1);
+    await clickHistory(page);
+    await expect(sheet.getByTestId("recipe-version-scroll-region")).toBeInViewport({ ratio: 1 });
+  });
+
+  test("確認待ちの版を、確認の後に破棄する", async ({ page }) => {
+    const state = newState({ candidate: true });
+    await mockWorkspace(page, state);
+    const sheet = await openHistory(page);
+    await chooseVersionAction(page, 4, "この版を破棄");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("版 4 を破棄しますか？");
+    await expect(dialog).toContainText("元に戻せません。");
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    expect(state.discards).toEqual([]);
+
+    await chooseVersionAction(page, 4, "この版を破棄");
+    await dialog.getByRole("button", { name: "この版を破棄" }).click();
+    await expect(sheet.getByRole("row").filter({ hasText: "版 4" })).toHaveCount(0);
+    expect(state.discards).toEqual([`/api/documents/${DOC_ID}/recipes/recipe-1/versions/cs-4`]);
+    await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
+    await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeEnabled();
+  });
+
+  test("切り替えと破棄の失敗を履歴の中に示す", async ({ page }) => {
+    await mockWorkspace(page, newState({ candidate: true, conflict: true }));
+    const sheet = await openHistory(page);
+    await chooseVersionAction(page, 4, "この版に切り替える");
+    await page.getByRole("alertdialog").getByRole("button", { name: "この版に切り替える" }).click();
+    await expect(sheet.getByRole("alert")).toContainText("検索に使う版が変わりました");
+    await chooseVersionAction(page, 4, "この版を破棄");
+    await page.getByRole("alertdialog").getByRole("button", { name: "この版を破棄" }).click();
+    // 前の操作の失敗は残さない。
+    await expect(sheet.getByRole("alert")).toHaveCount(1);
+    await expect(sheet.getByRole("alert")).toContainText("指定の版が見つかりません。");
+  });
+
+  test("再取込の間は確認待ちの版へ切り替えず、破棄はできる", async ({ page }) => {
+    await mockWorkspace(page, newState({ candidate: true, processing: true }));
+    await page.goto(`/documents/${DOC_ID}`);
+    const notice = page.getByTestId("recipe-version-in-progress");
+    await expect(notice).toContainText("確認待ち: 版 4（Chunk 5 件）");
+    await expect(notice).toContainText("作成中: 新しい版（抽出を処理中）");
+    await clickHistory(page);
+    await page.getByTestId("recipe-version-actions-4").getByRole("button").click();
+    await expect(page.getByRole("menuitem", { name: "この版に切り替える" })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "この版を破棄" })).toBeEnabled();
+  });
+
+  test("確認待ちの版と使用中の版の、増えた・消えた・同じ Chunk の数を比べる", async ({ page }) => {
+    const state = newState({ candidate: true });
+    await mockWorkspace(page, state);
+    const sheet = await openHistory(page);
+    await chooseVersionAction(page, 4, "使用中の版と比べる");
+    const comparison = sheet.getByTestId("recipe-version-comparison");
+    const value = (label: string) =>
+      comparison.getByRole("row").filter({ hasText: label }).getByRole("cell").last();
+    await expect(value("増えた Chunk")).toHaveText("1");
+    await expect(value("消えた Chunk")).toHaveText("8");
+    await expect(value("同じ Chunk")).toHaveText("4");
+    expect(state.diffs).toEqual(["cs-3→cs-4"]);
+    await comparison.getByLabel("比較する質問").fill("見出しの説明は何ですか？");
+    await comparison.getByRole("button", { name: "比較", exact: true }).click();
+    await expect(comparison.getByRole("heading", { name: "版 4（確認待ち）", exact: true })).toBeVisible();
+    await expect(comparison).toContainText("cs-4 の本文");
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("本文の記録が無い版では、Chunk の差を記録なしにする", async ({ page }) => {
+    await mockWorkspace(page, newState({ candidate: true, comparable: false }));
+    const sheet = await openHistory(page);
+    await chooseVersionAction(page, 4, "使用中の版と比べる");
+    const row = sheet.getByRole("row").filter({ hasText: "増えた Chunk" });
+    await expect(row).toContainText("記録なし");
   });
 });

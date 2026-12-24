@@ -27,6 +27,7 @@ from app.clients.oracle import (
     _execute,
     _fetch_all,
     _fetch_one,
+    _held_candidate_sql,
     _int_value,
     _json_bind,
     _json_input_sizes,
@@ -278,15 +279,27 @@ def commit_extraction_revision(
     return revision_no
 
 
-def _served_extraction_ids(connection: OracleConnectionProtocol, recipe_id: str) -> set[str]:
-    rows = _fetch_all(connection, SERVED_EXTRACTIONS_OF_RECIPE_SQL, {"recipe_id": recipe_id})
+def _used_extraction_ids(connection: OracleConnectionProtocol, recipe_id: str) -> set[str]:
+    """検索に出している版と確認待ちの候補（#4170）が読む抽出の ID。"""
+    rows = _fetch_all(
+        connection,
+        f"""
+        SELECT extraction_recipe_id FROM rag_chunk_sets
+        WHERE recipe_id = :recipe_id AND status = 'INDEXED'
+          AND (is_active = 1 OR {_held_candidate_sql()})
+          AND extraction_recipe_id IS NOT NULL
+        """,
+        {"recipe_id": recipe_id},
+    )
     return {str(_summary_row(row)["extraction_recipe_id"]) for row in rows}
 
 
 def _prune_revisions(
     connection: OracleConnectionProtocol, recipe_id: str, *, keep: tuple[int, ...]
 ) -> None:
-    """上限を超えた古い版を消す（今の版・基の解析の版・検索に出している版は残す。番号は振り直さない）。
+    """上限を超えた古い版を消す（番号は振り直さない）。
+
+    今の版・基の解析の版・検索に出している版・確認待ちの候補の版は残す。
 
     親の版の番号は番号だけを持ち、FK は無いので、親の版を消しても子の版は残る。
     """
@@ -301,13 +314,11 @@ def _prune_revisions(
             {"recipe_id": recipe_id},
         )
     ]
-    served = _served_extraction_ids(connection, recipe_id)
-    serving = (
-        _int_value(row["revision_no"]) for row in rows if row["extraction_recipe_id"] in served
-    )
+    used = _used_extraction_ids(connection, recipe_id)
+    in_use = (_int_value(row["revision_no"]) for row in rows if row["extraction_recipe_id"] in used)
     for revision_no in versions_to_prune(
         (_int_value(row["revision_no"]) for row in rows),
-        keep=(*keep, *serving),
+        keep=(*keep, *in_use),
         limit=max_extraction_revisions(),
     ):
         _execute(

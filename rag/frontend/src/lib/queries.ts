@@ -850,6 +850,7 @@ export function useDocumentRecipeVersions(id: string, recipe: DocumentRecipeView
       ...queryKeys.documentRecipeVersions(id, recipeId),
       recipe.status,
       recipe.active_chunk_set_id,
+      recipe.candidate_chunk_set_id,
       job?.id,
       job?.status,
     ],
@@ -878,6 +879,31 @@ export function useActivateDocumentRecipeVersion() {
     }) => api.activateDocumentRecipeVersion(id, recipeId, chunkSetId, expectedActiveChunkSetId),
     // 失敗でも読み直す（ほかの切り替えが先に入った・期限を過ぎた・応答だけが届かなかった）。
     onSettled: (_recipe, _error, variables) => invalidateDocumentRecipeQueries(qc, variables.id),
+  });
+}
+
+/** 確認待ちの版の破棄（#4170）。 */
+export function useDiscardDocumentRecipeVersion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, recipeId, chunkSetId }: { id: string; recipeId: string; chunkSetId: string }) =>
+      api.discardDocumentRecipeVersion(id, recipeId, chunkSetId),
+    // 失敗でも読み直す（ほかの操作か再処理で、確認待ちが先に終わった）。
+    onSettled: (_recipe, _error, variables) => invalidateDocumentRecipeQueries(qc, variables.id),
+  });
+}
+
+/** 2 つの版の Chunk の差（#4170）。版の中身は変わらないので、画面を開いている間は読み直さない。 */
+export function useDocumentChunkSetDiff(
+  id: string,
+  recipeId: string,
+  baseId: string,
+  targetId: string
+) {
+  return useQuery({
+    queryKey: [...queryKeys.documentRecipeVersions(id, recipeId), "diff", baseId, targetId],
+    queryFn: () => api.getDocumentChunkSetDiff(id, recipeId, baseId, targetId),
+    retry: retryUnlessNotFound,
   });
 }
 

@@ -108,7 +108,8 @@ async def test_existing_recipe_put_preserves_revision_and_active_job_guard(
     assert writes[0].statement.lstrip().startswith("UPDATE rag_document_recipes")
     assert writes[0].parameters["recipe_id"] == recipe_id
     assert writes[0].parameters["document_id"] == "doc-1"
-    assert "config_revision = config_revision + 1" in writes[0].statement
+    assert "config_revision = config_revision + :revision_step" in writes[0].statement
+    assert writes[0].parameters["revision_step"] == 1
     assert any("FOR UPDATE" in call.statement for call in connection.calls)
     assert connection.commits == 1
 

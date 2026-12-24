@@ -51,6 +51,7 @@ import {
   type RecipeConfigItem,
 } from "./DocumentProcessingConfigPanel.logic";
 import {
+  ACTIVATION_MODE_OPTIONS,
   IMAGE_PURPOSE_OPTIONS,
   CHUNKING_OPTIONS,
   SECTION_RULES_OPTIONS,
@@ -86,6 +87,7 @@ function emptyConfig(): DocumentProcessingConfig {
     entity_name_columns: null,
     entity_attribute_columns: null,
     section_rules_mode: null,
+    activation_mode: null,
     field_extraction_enabled: null,
     navigation_summary_enabled: null,
     auto_parse_after_preprocess_enabled: null,
@@ -113,6 +115,7 @@ const EDITOR_ID_SUFFIX: Record<RecipeConfigField, string> = {
   auto_index_after_chunk_enabled: "auto-index",
   entity_index_enabled: "entity-index",
   section_rules_mode: "section-rules",
+  activation_mode: "activation-mode",
 };
 
 const CONFIG_GROUPS = recipeConfigGroups();
@@ -302,6 +305,29 @@ export function DocumentProcessingConfigPanel({
             onChange={(value) => update({ section_rules_mode: value })}
           />
         );
+      case "activation_mode": {
+        const effective = configs.effective.activation_mode ?? "auto";
+        return (
+          <SelectRow
+            key={item.field}
+            field={item.field}
+            id={id}
+            label={label}
+            globalHref={globalHref}
+            value={form.activation_mode ?? null}
+            effectiveValue={effective}
+            options={ACTIVATION_MODE_OPTIONS}
+            defaultValue="auto"
+            disabled={disabled}
+            onChange={(value) => update({ activation_mode: value })}
+            hint={
+              (form.activation_mode ?? effective) === "confirm_on_issue"
+                ? t("documents.activationMode.issueHint")
+                : null
+            }
+          />
+        );
+      }
       default: {
         const field = item.field;
         return (

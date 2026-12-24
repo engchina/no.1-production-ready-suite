@@ -452,8 +452,8 @@ export interface ExtractionRevisionDiff {
 export interface RecipeVersionSummary {
   version_no: number;
   chunk_set_id: string;
-  /** serving: 検索に使っている。retained: 戻せる。expired: 保持期間を過ぎた。 */
-  state: "serving" | "retained" | "expired";
+  /** candidate: 切り替えの確認待ち。serving: 検索に使っている。retained: 戻せる。expired: 保持期間を過ぎた。 */
+  state: "candidate" | "serving" | "retained" | "expired";
   /** この版への最後の切り替え。履歴を取り始める前の版は null。 */
   operation: "INITIAL" | "REPROCESS" | "ROLLBACK" | null;
   activated_at: string | null;
@@ -467,6 +467,21 @@ export interface RecipeVersionSummary {
     failed_segment_count: number;
     low_confidence_count: number;
   } | null;
+  /** 切り替えの前の検査で見つけた問題。確認待ちの版だけが持つ。 */
+  issues?: RecipeVersionIssue[];
+}
+
+export type RecipeVersionIssue = "no_chunks" | "text_decreased" | "failed_segments" | "high_risk";
+
+/** 同じレシピの 2 つの版の、本文で比べた Chunk の件数（#4169）。 */
+export interface ChunkSetDiff {
+  base_chunk_set_id: string;
+  target_chunk_set_id: string;
+  added: number;
+  removed: number;
+  unchanged: number;
+  /** 本文の記録が無い版で、件数を比べられないとき false。 */
+  comparable: boolean;
 }
 
 export interface RecipeVersionHistory {
@@ -1497,7 +1512,12 @@ export interface DocumentProcessingConfigData {
 export interface DocumentProcessingConfig extends KnowledgeBaseIngestionConfig {
   /** 章節の抽出規則の方式（#715）。null は全体の既定に従う。 */
   section_rules_mode?: SectionRulesMode | null;
+  /** 再処理でできた新しい版への切り替え方（#4170）。null は自動。 */
+  activation_mode?: ActivationMode | null;
 }
+
+/** auto: 自動。confirm_on_issue: 検査で問題があるときだけ確認する。confirm: 必ず確認する。 */
+export type ActivationMode = "auto" | "confirm_on_issue" | "confirm";
 
 /** 章節の抽出規則（#715）。parser は解析エンジンの見出し、custom は独自の規則。 */
 export type SectionRulesMode = "parser" | "legal" | "official" | "numbered" | "custom";
@@ -1550,6 +1570,8 @@ export interface DocumentRecipeView {
   active_chunk_set_id: string | null;
   /** Embedding / 索引の前の保存済み chunk_set(最新の CHUNKED)。INDEX の再実行が使う(#2467)。 */
   pending_chunk_set_id?: string | null;
+  /** 切り替えの確認を待っている版（#4170）。 */
+  candidate_chunk_set_id?: string | null;
   chunk_count: number;
   vector_count: number;
   config_revision: number;
@@ -3835,6 +3857,22 @@ export const api = {
         recipeId,
       )}/versions/${encodeURIComponent(chunkSetId)}/activate`,
       jsonBody({ expected_active_chunk_set_id: expectedActiveChunkSetId }),
+    ),
+  discardDocumentRecipeVersion: (id: string, recipeId: string, chunkSetId: string) =>
+    request<DocumentRecipeView>(
+      `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(
+        recipeId,
+      )}/versions/${encodeURIComponent(chunkSetId)}`,
+      { method: "DELETE" },
+    ),
+  getDocumentChunkSetDiff: (id: string, recipeId: string, baseId: string, targetId: string) =>
+    request<ChunkSetDiff>(
+      `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(
+        recipeId,
+      )}/chunk-set-diff?${new URLSearchParams({
+        base_chunk_set_id: baseId,
+        target_chunk_set_id: targetId,
+      })}`,
     ),
   getIngestionJob: (id: string) =>
     request<IngestionJob>(

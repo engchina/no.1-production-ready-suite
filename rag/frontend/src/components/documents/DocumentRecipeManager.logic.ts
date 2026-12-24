@@ -78,9 +78,12 @@ export function recipeIsActive(recipe: DocumentRecipeView) {
   return recipe.steps.some((step) => step.status === "QUEUED" || step.status === "RUNNING");
 }
 
-/** 検索に使う版を残したまま、次の版を作っている（処理中・順番待ち・確認待ち。#4170）。 */
+/** 検索に使う版のほかに、作っている版か切り替えを待つ版がある（#4170）。 */
 export function recipeHasVersionInProgress(recipe: DocumentRecipeView) {
-  return recipe.searchable && buildingStep(recipe) !== undefined;
+  return (
+    recipe.searchable &&
+    (buildingStep(recipe) !== undefined || recipe.candidate_chunk_set_id != null)
+  );
 }
 
 function buildingStep(recipe: DocumentRecipeView) {
