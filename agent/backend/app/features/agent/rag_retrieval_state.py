@@ -9,9 +9,8 @@ RAG のまま）。
 - モデルへのツールの結果の案内（`retrieval_notice`）: 根拠が 0 件で、安全チェックが完了して
   いない・補助の処理が失敗したときは、0 件が「資料に記載が無い」ことを意味しないと伝える
   （状態で変わる案内はツールの結果に置く。docs/agents/prompts.md）。
-- 回答の対応（`answer_outcome`）: 縮退・安全チェックの未完了で 0 件になった `rag_search` を、
-  資料に答えが無いと結論した回答（`absence_conclusion`）の根拠に数えない。縮退した検索を使った
-  ことを、記録だけのシグナルに残す。
+- 回答の対応（`answer_outcome`）: 縮退した検索を使ったことを、対応の値を変えない記録だけの
+  シグナル（`rag_degraded`）に残す。
 - 観測（`agent_get_run_observation`）: ツールの呼び出しごとの縮退・0 件の段を写す
   （`run_observation`）。
 

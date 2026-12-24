@@ -462,3 +462,22 @@ OUT_OF_SCOPE_REFUSAL = "\n".join(
 OUT_OF_SCOPE_ADVICE = (
     "天気予報は社内の範囲外の情報なので、一般的な気象情報サイトなどでご確認ください。"
 )
+
+
+@pytest.mark.parametrize(
+    ("state", "signals"),
+    [
+        ({"degraded_steps": [{"kind": "rerank", "count": 1}]}, ["rag_degraded"]),
+        ({"guardrail_degraded": True}, ["rag_degraded"]),
+        ({}, []),
+    ],
+    ids=["degraded-steps", "guardrail", "none"],
+)
+def test_degraded_rag_search_is_recorded_without_changing_the_outcome(
+    state: dict[str, Any], signals: list[str]
+) -> None:
+    """縮退した検索を使ったことは記録だけに残し、回答の対応は変えない（#3546・#3262）。"""
+    search = _step("rag__rag_search", {"outcome": "answered", "evidence": EVIDENCE, **state})
+    content = answer_outcome("契約の更新は 30 日前までに申し出ます。", steps=[search])
+    assert (content["value"], content["basis"]) == ("answered", "rag_search")
+    assert content["signals"] == signals

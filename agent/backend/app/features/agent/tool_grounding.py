@@ -71,7 +71,7 @@
   調べずに決めてよいとは書かない。Run の経過（イベントの `declined`）と拒答の回答の対応の basis
   （`declined_without_tools`）で、ツールで確かめずに答えた回答の拒答（`no_tool_grounding`）と分ける。
   調べた結果として根拠が無かった拒答は、ツールを呼んでいるのでここの対象ではない（basis は
-  `answer_outcome` の `absence_conclusion` など）。品質評価は両者を `refusal_stage` で分けて数える。
+  `answer_outcome` が決める）。品質評価は両者を `refusal_stage` で分けて数える。
 - 差し戻しの文の曖昧な質問の扱いは、その Run でモデルに回答前の確認のツール
   （`ask_user_confirmation`）を渡したかで分ける（#1881）。渡したときは、まず資料・業務データの
   ツールで調べる（業務ガイド・NL2SQL が確認事項を返せば、それが確認のカードになる）か、
