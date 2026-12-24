@@ -69,6 +69,7 @@ from agents.tool import FunctionToolResult
 from agents.tool_context import ToolContext
 from openai import (
     DEFAULT_MAX_RETRIES,
+    APIError,
     APIStatusError,
     AsyncOpenAI,
     BadRequestError,
@@ -640,6 +641,20 @@ def model_error_code(exc: BaseException) -> str | None:
     return None
 
 
+def _raise_provider_failure(source: Any) -> None:
+    """上流が error code を付けた失敗を、SDK の stream の error と同じ `APIError` にする（#7118）。
+
+    HTTP の失敗と同じ経路（`_model_failure_detail`・`classify_error`）で code を Run とログに残す。
+    `source` は失敗の応答（`error` を持つ）か `error` の event（code を直下に持つ）。
+    code が無ければ種類を推測せず、呼び出し元の案内のまま失敗させる。
+    """
+    error = getattr(source, "error", None) or source
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code:
+        message = str(getattr(error, "message", None) or "")
+        raise APIError(message, cast(Any, None), body={"code": code, "message": message})
+
+
 MODEL_OUTPUT_INCOMPLETE_CODE = "runtime.model_output_incomplete"
 
 
@@ -982,9 +997,12 @@ class _OciResponses:
                     request_id = getattr(raw_response, "headers", {}).get("x-request-id")
                     terminal = None
                     terminal_kind = ""
+                    error_event = None
                     try:
                         async for event in stream:
                             events.append(event)
+                            if getattr(event, "type", "") == "error":
+                                error_event = event
                             if getattr(event, "type", "") in {
                                 "response.completed",
                                 "response.incomplete",
@@ -1007,6 +1025,7 @@ class _OciResponses:
                         budget = _ACTIVE_RUN_BUDGET.get() if self._online_policy else None
                         if budget is not None:
                             budget.settle_failed(_provider_usage(response))
+                        _raise_provider_failure(error_event or response)
                         raise BuiltinRuntimeError(
                             "runtime.model_stream_failed",
                             "モデルの応答を最後まで受信できませんでした。時間をおいてもう一度お試しください。",
@@ -1026,6 +1045,7 @@ class _OciResponses:
                     budget = _ACTIVE_RUN_BUDGET.get() if self._online_policy else None
                     if budget is not None:
                         budget.settle_failed(_provider_usage(response))
+                    _raise_provider_failure(response)
                     raise BuiltinRuntimeError(
                         "runtime.model_failed",
                         "モデルの応答が失敗しました。時間をおいてもう一度お試しください。",
@@ -6110,10 +6130,7 @@ def _record_failure(run_id: str, exc: Exception) -> None:
         code = "runtime.model_failed"
         # OCI の error code（`invalid_value` など）・Messages API の失敗の種類・HTTP status・
         # API の誤りの種類まで残す（型名だけでは原因が分からない。#1215・#5590）。
-        reason = type(exc).__name__
-        if detail := _model_failure_detail(exc):
-            reason = f"{reason}: {detail}"
-        message = f"モデルの呼び出しに失敗しました（{reason}）。"
+        message = f"モデルの呼び出しに失敗しました（{model_failure_reason(exc)}）。"
     anthropic_failure = exc if isinstance(exc, AnthropicMessagesError) else None
     logger.warning(
         "builtin_runtime_failed",
@@ -6136,6 +6153,12 @@ def _record_failure(run_id: str, exc: Exception) -> None:
         },
     )
     runtime_repository.fail_builtin_run(run_id, code=code, detail=message)
+
+
+def model_failure_reason(exc: BaseException) -> str:
+    """失敗の文に出す、例外の型名と分類（応答の本文・秘密の値は入れない）。"""
+    detail = _model_failure_detail(exc)
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
 
 
 def _model_failure_detail(exc: BaseException) -> str:

@@ -10,6 +10,7 @@ from typing import Any
 
 import anyio
 import pytest
+from openai import APIError
 from pr_system_settings.model import EnterpriseAiConfiguredModel
 
 from app.features.agent import builtin_runtime
@@ -377,6 +378,75 @@ def test_failed_or_unterminated_stream_never_publishes_partial_tools(terminal: s
         anyio.run(call)
     assert raised.value.code == "runtime.model_stream_failed"
     assert len(inner.requests) == 1 and stream.closed
+
+
+@pytest.mark.parametrize("shape", ["response.failed", "error", "non_streaming"])
+@pytest.mark.parametrize("code", ["rate_limit_exceeded", "invalid_prompt", None])
+def test_provider_failure_code_reaches_the_run_failure(
+    monkeypatch: pytest.MonkeyPatch, shape: str, code: str | None
+) -> None:
+    """上流が付けた error code は Run の失敗に残り、無ければ種類を推測しない（#7118）。"""
+    from types import SimpleNamespace
+
+    from app.features.agent import runtime
+    from app.features.agent.run_budget import RunBudget, RunBudgetLimits
+
+    error = {"code": code, "message": "SECRET provider text"}
+    failed = SimpleNamespace(status="failed", error=SimpleNamespace(**error), usage=None)
+    event = (
+        SimpleNamespace(type="error", **error)
+        if shape == "error"
+        else SimpleNamespace(type="response.failed", response=failed)
+    )
+
+    class Stream:
+        def __init__(self) -> None:
+            self.events = iter([event])
+            self.closed = False
+
+        async def __anext__(self) -> Any:
+            value = next(self.events, None)
+            if value is None:
+                raise StopAsyncIteration
+            return value
+
+        async def close(self) -> None:
+            self.closed = True
+
+    stream = Stream()
+    inner = _Sequence(failed if shape == "non_streaming" else stream)
+    responses = builtin_runtime._OciResponses(inner, max_output_tokens=65536)
+    budget = RunBudget(RunBudgetLimits(model_calls=2))
+    recorded: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        runtime.runtime_repository,
+        "fail_builtin_run",
+        lambda _run_id, *, code, detail: recorded.append((code, detail)),
+    )
+
+    async def call() -> None:
+        token = builtin_runtime._ACTIVE_RUN_BUDGET.set(budget)
+        try:
+            await responses.create(
+                model="m", input=[], max_output_tokens=65536, stream=shape != "non_streaming"
+            )
+        finally:
+            builtin_runtime._ACTIVE_RUN_BUDGET.reset(token)
+
+    with pytest.raises((APIError, BuiltinRuntimeError)) as raised:
+        anyio.run(call)
+    builtin_runtime._record_failure("run-1", raised.value)
+
+    ((run_code, detail),) = recorded
+    assert "SECRET" not in detail
+    assert len(inner.requests) == 1 and len(budget.failed_usage_records) == 1
+    assert stream.closed or shape == "non_streaming"
+    if code:
+        assert run_code == "runtime.model_failed" and code in detail
+    else:
+        assert isinstance(raised.value, BuiltinRuntimeError)
+        assert (run_code, detail) == (raised.value.code, raised.value.message)
+        assert "時間をおいてもう一度" in detail
 
 
 def test_sdk_streaming_response_manager_uses_single_budget_and_preserves_request_id(

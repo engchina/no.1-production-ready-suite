@@ -2751,12 +2751,17 @@ async def _run_case(
         cause = exc.__cause__ if isinstance(exc, JudgeCallError) and exc.__cause__ else exc
         logger.warning(
             "agent_evaluation_judge_failed",
-            extra={"job_id": job.id, "error_type": type(cause).__name__},
+            extra={
+                "job_id": job.id,
+                "error_type": type(cause).__name__,
+                "model_error_code": builtin_runtime.model_error_code(cause),
+            },
         )
         message = (
             cause.message
             if isinstance(cause, builtin_runtime.BuiltinRuntimeError)
-            else f"判定のモデルの呼び出しに失敗しました（{type(cause).__name__}）。"
+            else "判定のモデルの呼び出しに失敗しました"
+            f"（{builtin_runtime.model_failure_reason(cause)}）。"
         )
         finish(
             CaseStatus.JUDGE_FAILED,
