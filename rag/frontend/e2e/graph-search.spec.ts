@@ -2981,9 +2981,14 @@ test("画面の往復と再読込の後も入力が残り、検索は送り直�
   await page.getByRole("option", { name: /ナレッジベース A/ }).click();
   await page.locator("#graph-strategy").click();
   await page.getByRole("option", { name: /Select AI/ }).click();
+  // 同じ対象を選び直しても、選んだ検索方法は残る。
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: /ナレッジベース A/ }).click();
+  await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
 
-  const restored = async (strategy: string) => {
+  const restored = async (strategy: string, mode = "質問") => {
+    await expect(page.locator("#graph-mode-input")).toContainText(mode);
     await expect(page.locator("#graph-profile")).toContainText("検索設定 A");
     await expect(page.locator("#graph-kb")).toContainText("ナレッジベース A");
     await expect(page.locator("#graph-strategy")).toContainText(strategy);
@@ -3002,10 +3007,18 @@ test("画面の往復と再読込の後も入力が残り、検索は送り直�
   scenario.kbs = scenario.kbs.map((kb) => ({ ...kb, select_ai: false }));
   await page.reload();
   await restored("キーワード");
+  await page.locator("#graph-mode-input").click();
+  await page.getByRole("option", { name: "エンティティ" }).click();
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: "固定 SQL", exact: true }).click();
+  await page.reload();
+  await restored("固定 SQL", "エンティティ");
   expect(calls).toHaveLength(0);
-  // 対象を変えると、ナレッジベースと検索方法は初めに戻り、質問は残る。
+  // 対象を変えると、ナレッジベース・検索対象・検索方法は初めに戻り、質問は残る。
   await selectSearchAnswerProfile(page, "検索設定 B");
   await expect(page.locator("#graph-kb")).toContainText("すべて");
+  await expect(page.locator("#graph-mode-input")).toContainText("質問");
+  await expect(page.locator("#graph-strategy")).toContainText("キーワード");
   await expect(page.locator("#graph-input")).toHaveValue("研修計画の担当者は誰ですか");
 });
 

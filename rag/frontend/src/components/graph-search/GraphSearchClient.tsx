@@ -34,6 +34,7 @@ export function GraphSearchClient() {
   const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" });
   const [input, setInput] = useWorkspaceState("graph.search", firstInput, isSavedInput);
   const { profileId, kbId } = input;
+  // 選択欄は同じ項目を選び直しても知らせるので、対象が変わったときだけ検索対象・検索方法を初めに戻す。
   const patch = (next: Partial<SavedInput>) => setInput((old) => ({ ...old, ...next }));
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
@@ -53,7 +54,7 @@ export function GraphSearchClient() {
       profiles.isError ? <ApiErrorState error={profiles.error} fallback={t("search.searchAnswerProfileError")} onRetry={() => void profiles.refetch()} /> :
       <div className="min-w-0 flex-1 basis-52 sm:max-w-[var(--searchable-field-max-width)]">
         <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null}
-          onChange={(id) => patch({ ...firstMethod, profileId: id, kbId: "" })} />
+          onChange={(id) => { if (id !== profileId) patch({ ...firstMethod, profileId: id, kbId: "" }); }} />
       </div>}
     {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
       scope.isPending ? <Skeleton className="h-9 w-48" /> :
@@ -63,7 +64,7 @@ export function GraphSearchClient() {
             { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({
               value: k.id, label: k.name, badge: k.select_ai || k.citation_select_ai ? t("graph.planAvailable") : undefined,
             }))]}
-          onValueChange={(id) => patch({ ...firstMethod, kbId: id })} />)}
+          onValueChange={(id) => { if (id !== kbId) patch({ ...firstMethod, kbId: id }); }} />)}
   </>;
   const notes = <>
     {valid && !kb && kbs.length > 200 && <p className="min-w-0 text-sm text-fg-muted">{t("graph.cite.limit")}</p>}
