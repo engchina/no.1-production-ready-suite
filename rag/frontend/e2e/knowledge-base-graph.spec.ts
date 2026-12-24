@@ -748,6 +748,15 @@ test("原文を選ぶと「チャットで質問」が画面の下端に出て�
     await expect(pager).toBeInViewport({ ratio: 1 });
     expect((await pager.boundingBox())!.y + (await pager.boundingBox())!.height).toBeLessThanOrEqual((await page.locator(".wiki-selected-footer").boundingBox())!.y + 1);
   }
+  // 全画面でも、どのタブを開いても欄が見える（詳細の本文が画面より高くても流れない）。
+  if (!phone) await page.setViewportSize({ width: 1366, height: 560 });
+  await page.getByTestId("graph-fullscreen").click();
+  await expect(page.locator("[data-graph-screen]")).toBeVisible();
+  for (const name of [/^関係図/, /^図の一覧/, /^検索結果/]) {
+    await page.getByRole("tab", { name }).click();
+    await expect(page.getByRole("button", { name: "チャットで質問" })).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByTestId("graph-fullscreen").click();
   // 低い画面（拡大表示を含む）では、内容を覆わないように固定しない。
   await page.setViewportSize({ width: phone ? 375 : 1366, height: 400 });
   await expect(page.locator(".wiki-selected-footer")).toHaveCSS("position", "static");
