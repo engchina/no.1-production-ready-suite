@@ -144,6 +144,7 @@ def test_api_changes_are_saved_and_restored(file_store: Path) -> None:
     assert restored == {
         "mcp_connection": 2,
         "tool_policy": 1,
+        "sandbox": 0,
         "skill": 1,
         # 自動実行（#784）は tests/test_automations.py で確かめる。
         "automation": 0,

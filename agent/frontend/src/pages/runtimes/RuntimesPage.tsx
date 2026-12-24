@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Database, HardDrive, RefreshCw, Server, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Database, HardDrive, RefreshCw, Server, SlidersHorizontal, SquareTerminal, type LucideIcon } from "lucide-react";
 import {
   notifyRefreshSuccess,
   Banner,
@@ -25,6 +25,7 @@ import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { useAuth } from "@/components/security/AuthProvider";
+import { SANDBOX_QUERY_KEY, SandboxCard } from "@/pages/runtimes/SandboxCard";
 
 /** 保存先をデータベースにする設定（agent/backend/.env。既定の auto なら要らない。#764 / #839）。 */
 const PERSISTENT_STORAGE_SETTING = "AGENT_RUNTIME_REPOSITORY_BACKEND=oracle_checkpoint";
@@ -41,6 +42,8 @@ export function RuntimesPage() {
   const { hasPermission } = useAuth();
   const status = useQuery({ queryKey: ["runtime-status"], queryFn: agentApi.getRuntimeStatus });
   const storage = useRuntimeStorage();
+  // OCI への確認があり遅いことがあるので、ほかの 2 枚のカードを待たせない（#5128）。
+  const sandbox = useQuery({ queryKey: SANDBOX_QUERY_KEY, queryFn: agentApi.getSandbox });
   // 「最新情報を取得」は押した取り直しの間だけ回す（定期の取り直し・他の操作の後の invalidate・条件の切り替えでは回さない。#819）。
   const manualRefresh = useActionPending();
   const data = status.data;
@@ -60,7 +63,7 @@ export function RuntimesPage() {
             icon: RefreshCw,
             loading: manualRefresh.pending,
             onClick: () => void manualRefresh.track(() => notifyRefreshSuccess(
-              t("common.action.refreshed"), status.refetch(), storage.refetch(),
+              t("common.action.refreshed"), status.refetch(), storage.refetch(), sandbox.refetch(),
             )),
           },
         ]}
@@ -149,6 +152,20 @@ export function RuntimesPage() {
             </QueryState>
             <QueryState query={storage} loadingLabel={t("loading.runtimes")} skeleton={null}>
               {storage.data ? <StorageCard status={storage.data} /> : null}
+            </QueryState>
+            <QueryState
+              query={sandbox}
+              loadingLabel={t("loading.runtimes")}
+              skeleton={
+                <RuntimeCardSkeleton
+                  icon={SquareTerminal}
+                  title={t("sandbox.title")}
+                  terms={[]}
+                  testId="sandbox-card-skeleton"
+                />
+              }
+            >
+              {sandbox.data ? <SandboxCard data={sandbox.data} /> : null}
             </QueryState>
           </>
         )}

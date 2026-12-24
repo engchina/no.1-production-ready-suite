@@ -239,6 +239,41 @@ export function progressRunSteps(events: readonly ChatProgressEvent[], steps: re
 }
 
 /**
+ * `sandbox_run` の詳細（#5131）。JSON にせず、終了コードなどの項目と、改行のままのコマンド・出力に分ける。
+ * 実行中のイベントの詳細（backend の `_sandbox_details`）と同じ形にする。
+ */
+function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code: RunStepDetailCode[] } {
+  const output = (step.tool_result?.output ?? undefined) as Record<string, unknown> | undefined;
+  const fields: RunStepDetailField[] = [];
+  if (output) {
+    const exitCode = output.exit_code === 0 ? "0" : t("chat.progress.sandbox.failed", { code: String(output.exit_code) });
+    fields.push({
+      label: t("chat.progress.sandbox.exitCode"),
+      value: output.timed_out ? t("chat.progress.sandbox.timedOut") : exitCode,
+    });
+    if (typeof output.duration_ms === "number") {
+      const seconds = (output.duration_ms / 1000).toFixed(1);
+      fields.push({ label: t("chat.progress.sandbox.duration"), value: t("chat.progress.sandbox.seconds", { seconds }) });
+    }
+    if (output.truncated) {
+      fields.push({ label: t("chat.progress.sandbox.output"), value: t("chat.progress.sandbox.truncated") });
+    }
+    if (typeof output.notice === "string") {
+      fields.push({ label: t("chat.progress.sandbox.notice"), value: output.notice });
+    }
+  }
+  const texts = [
+    [t("chat.progress.sandbox.command"), step.tool_call?.arguments?.command],
+    [t("chat.progress.sandbox.stdout"), output?.stdout],
+    [t("chat.progress.sandbox.stderr"), output?.stderr],
+  ] as const;
+  const code = texts.flatMap(([label, text]): RunStepDetailCode[] =>
+    typeof text === "string" && text ? [{ label, language: "text", text }] : []
+  );
+  return { fields, code };
+}
+
+/**
  * ツールの段の詳細（ツールの内部名・データの範囲の記録・エラー・引数と結果の JSON。#2294）。チャットの処理の経過で
  * 段を開いて見る。段の名前は表示名（MCP の `title`）のことがあるので、調べる用に内部名を先頭に出す（#2324）。
  * 長い JSON は先頭だけにして省略の印を付ける。ツールの呼び出しでなければ undefined（段に開閉のボタンを付けない）。
@@ -248,14 +283,15 @@ export function toolStepDetails(step: RunStep): RunStepDetails | undefined {
   const error = step.tool_result?.error;
   const args = step.tool_call?.arguments;
   const output = step.tool_result?.output;
-  const code: RunStepDetailCode[] = [];
+  const sandbox = step.tool_call?.name === "sandbox_run" ? sandboxStepDetails(step) : undefined;
+  const code: RunStepDetailCode[] = sandbox?.code ?? [];
   let truncated = false;
-  if (args && Object.keys(args).length > 0) {
+  if (!sandbox && args && Object.keys(args).length > 0) {
     const json = runStepDetailsJson(args);
     truncated ||= json.truncated;
     code.push({ label: t("chat.progress.details.arguments"), language: "json", text: json.text });
   }
-  if (output != null) {
+  if (!sandbox && output != null) {
     const json = runStepDetailsJson(output);
     truncated ||= json.truncated;
     code.push({ label: t("chat.progress.details.result"), language: "json", text: json.text });
@@ -266,6 +302,7 @@ export function toolStepDetails(step: RunStep): RunStepDetails | undefined {
   const fields: RunStepDetailField[] = [];
   if (name) fields.push({ label: t("chat.progress.details.tool"), value: name, mono: true });
   if (error) fields.push({ label: t("chat.progress.details.error"), value: error });
+  fields.push(...(sandbox?.fields ?? []));
   if (fields.length) details.fields = fields;
   if (lines.length) details.lines = lines;
   if (code.length) details.code = code;

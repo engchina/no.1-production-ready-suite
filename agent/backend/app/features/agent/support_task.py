@@ -105,6 +105,9 @@ NL2SQL_QUERY = "nl2sql_query"
 # （nl2sql_get_job）で返る（#6030）。その結果は元の nl2sql_query の引数で読む。
 NL2SQL_GET_JOB = "nl2sql_get_job"
 NL2SQL_NEEDS_CLARIFICATION = "needs_clarification"
+# Sandbox でのコマンドの実行（#5128。`sandbox.SANDBOX_RUN_TOOL`）。
+SANDBOX_RUN = "sandbox_run"
+KIND_SANDBOX = "sandbox"
 # Run ごとの上限に数えるツール（予算の種類 → ツールの素の名前）。1 回が重い呼び出しだけを数える。
 # NL2SQL は SQL の生成・実行のジョブを始める nl2sql_query だけで、結果の取得（nl2sql_get_job）・
 # プロファイルの一覧・推薦は数えない（タスクの通しの上限には数える）。上限は種類ごとに
@@ -112,11 +115,13 @@ NL2SQL_NEEDS_CLARIFICATION = "needs_clarification"
 RUN_BUDGET_TOOLS: dict[str, frozenset[str]] = {
     KIND_RAG: RAG_BUDGET_TOOLS,
     KIND_NL2SQL: frozenset({NL2SQL_QUERY}),
+    KIND_SANDBOX: frozenset({SANDBOX_RUN}),
 }
 # 予算の上限で呼ばなかったことをモデルに伝える文の、種類ごとの呼び出しの名前。
 _RUN_BUDGET_LABELS: dict[str, str] = {
     KIND_RAG: "RAG の呼び出し",
     KIND_NL2SQL: "NL2SQL の問い合わせ",
+    KIND_SANDBOX: "Sandbox でのコマンドの実行",
 }
 # 前の Run で使ったプロファイル（#1880）: プロファイルを引数に取るツール → 種類と引数の名前。
 # 成功した呼び出しの値を、MCP 接続ごとに最後の値として状態の `profiles` に残す（会話の続きの

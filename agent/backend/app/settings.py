@@ -275,6 +275,8 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # Run ごとの NL2SQL の問い合わせ（nl2sql_query。1 回が SQL の生成と実行のジョブ）。結果の取得
     # （nl2sql_get_job）・プロファイルの一覧・推薦は数えない（ツールの呼び出しの上限には数える）。
     agent_max_nl2sql_calls_per_run: int = 30
+    # Run ごとの Sandbox でのコマンドの実行（sandbox_run。#5128）。
+    agent_max_sandbox_calls_per_run: int = 30
     # 同じ会話（thread）の通しのツールの呼び出し。前の Run の支援タスクの状態に積む。
     agent_max_tool_calls_per_task: int = 1000
     # Run 全体の実行予算（#2599。`run_budget`）。最初の実行・差し戻し・承認や確認の後の再開を通した

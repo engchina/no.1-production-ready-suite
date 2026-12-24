@@ -1803,6 +1803,32 @@ export interface BuiltinRuntimeStatus {
   ungrounded_notice?: string;
 }
 
+/** Sandbox を使えるか（`GET /api/runtime/sandbox` の `status`。#5128）。 */
+export interface SandboxStatus {
+  usable: boolean;
+  reason: "not_configured" | "disabled" | "forbidden" | "unreachable" | null;
+  project_enabled: boolean | null;
+  /** 外部通信の方針（`ALLOW_ALL`・`DENY_ALL`・`ALLOW`〔宛先を指定した許可〕・`CUSTOM`〔自分のネットワーク〕）。 */
+  network_mode: string | null;
+  accessible: boolean | null;
+}
+
+export interface SandboxSettings {
+  enabled: boolean;
+  project_ocid: string;
+  region: string;
+}
+
+export interface SandboxData {
+  enabled: boolean;
+  /** 管理者以外には返らない（null）。 */
+  project_ocid: string | null;
+  region: string | null;
+  regions: string[];
+  /** オフの間は確かめない（null）。 */
+  status: SandboxStatus | null;
+}
+
 /**
  * 業務 Agent・スキル・MCP 接続・実行などの保存先（#839）。`persistent` が false なら再起動で消える。
  * `reason`: `memory_backend` は DB は設定済みで保存先にメモリを明示、`restart_required` は既定（auto）で DB も
@@ -2148,6 +2174,10 @@ export const agentApi = {
   // 組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル。#754）。
   getRuntimeStatus: () => request<BuiltinRuntimeStatus>("/api/runtime/status"),
   getRuntimeStorage: () => request<RuntimeStorageStatus>("/api/runtime/storage"),
+  /** Sandbox の設定と状態（#5128。設定の値は管理者にだけ返る）。 */
+  getSandbox: () => request<SandboxData>("/api/runtime/sandbox"),
+  putSandbox: (payload: SandboxSettings) =>
+    request<SandboxData>("/api/runtime/sandbox", { method: "PUT", body: JSON.stringify(payload) }),
   /** 実行履歴の一覧（サーバー側のページングと絞り込み。行は要約。#1897）。 */
   listRuns: (filters: RunListFilters) => request<RunsPage>(`/api/runs${listQuery(filters)}`),
   /** 承認の一覧（サーバー側のページングと絞り込み。#1897）。 */

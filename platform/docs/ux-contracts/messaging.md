@@ -275,6 +275,8 @@ DB ゲートは、DB が使えない理由を利用者が取り違えないよ�
 ```ts
 const ok = await confirm({
   title, description,
+  content, // 任意。読んでから決める中身（例: 承認するコマンド）。渡すとダイアログを広げる
+  returnFocus, // 任意。confirm() の前に待つ処理があるとき、その前に confirmReturnFocus() で決めて渡す
   confirmLabel, cancelLabel,
   tone: "danger" | "warning" | "info",
 });

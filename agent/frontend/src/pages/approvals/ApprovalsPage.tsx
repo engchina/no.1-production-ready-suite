@@ -23,6 +23,7 @@ import {
   apiErrorMessage,
   toast,
   useActionPending,
+  confirmReturnFocus,
   useConfirm,
   type DataTableColumn,
   type EntityAction,
@@ -49,7 +50,7 @@ import { t } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
 import { approvalStatusView, runStatusView } from "@/lib/status-labels";
 import { isNullableString, isOneOf, useWorkspaceState } from "@/lib/workspace-state";
-import { JsonPreview } from "@/pages/shared/page-helpers";
+import { ToolCallArguments, isCommandTool } from "@/pages/shared/page-helpers";
 import { isOwnDecision } from "@/pages/shared/approval-decision";
 import { actorDisplayName } from "@/pages/shared/user-names";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -222,6 +223,28 @@ export function ApprovalsPage() {
       goal: approval.goal,
       id: approval.id,
     });
+    // 確認中に他の操作者が判断した・実行が取り消された場合は、古い状態で送らない（その承認 1 件を読み直す。#1897）。
+    const readPending = async () => {
+      let latest: ApprovalDetail;
+      try {
+        latest = await queryClient.fetchQuery({
+          queryKey: ["approvals", "detail", approval.id],
+          queryFn: () => agentApi.getApproval(approval.id),
+          staleTime: 0,
+        });
+      } catch (error) {
+        toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
+        return undefined;
+      }
+      if (latest.approval.status === "pending") return latest.approval;
+      toast.info(t("approval.changedDuringReview"));
+      void queryClient.invalidateQueries({ queryKey: ["approvals", "list"] });
+      return undefined;
+    };
+    // コマンドは、読んでから判断できるように確認の中に出す（#5131）。読む間にメニューが閉じるので、戻り先を先に決める。
+    const returnFocus = confirmReturnFocus();
+    const command = isCommandTool(approval.toolName) ? await readPending() : undefined;
+    if (isCommandTool(approval.toolName) && !command) return;
     // 「今後は自動」はポリシーが変わること（全体に効くこと・戻し方）を確認のダイアログで示す（#1832）。
     const ok = await confirm({
       title: alwaysAllow
@@ -232,30 +255,13 @@ export function ApprovalsPage() {
       description: alwaysAllow
         ? `${t("approval.approveAlwaysDescription", { tool: approval.toolName })} ${context}`
         : context,
+      returnFocus,
+      content: command ? <ToolCallArguments name={command.tool_call.name} value={command.tool_call.arguments} /> : undefined,
       confirmLabel: alwaysAllow ? t("approval.approveAlways") : approved ? t("common.approve") : t("common.reject"),
       cancelLabel: t("common.cancel"),
       tone: alwaysAllow ? "warning" : approved ? "info" : "danger",
     });
-    if (ok) {
-      // 確認中に他の操作者が判断した・実行が取り消された場合は、古い状態で送らない（その承認 1 件を読み直す。#1897）。
-      let latest: ApprovalDetail;
-      try {
-        latest = await queryClient.fetchQuery({
-          queryKey: ["approvals", "detail", approval.id],
-          queryFn: () => agentApi.getApproval(approval.id),
-          staleTime: 0,
-        });
-      } catch (error) {
-        toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
-        return;
-      }
-      if (latest.approval.status !== "pending") {
-        toast.info(t("approval.changedDuringReview"));
-        void queryClient.invalidateQueries({ queryKey: ["approvals", "list"] });
-        return;
-      }
-      decide.mutate({ approval, approved, alwaysAllow });
-    }
+    if (ok && (await readPending())) decide.mutate({ approval, approved, alwaysAllow });
   }
 
   // 一覧の行と詳細で同じ定義を使う。処理中は押した対象の操作だけを回す。
@@ -485,7 +491,7 @@ export function ApprovalsPage() {
                     <CardDescription>{t("approval.argumentsDescription")}</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <JsonPreview value={selected.approval.tool_call.arguments} />
+                    <ToolCallArguments name={selected.approval.tool_call.name} value={selected.approval.tool_call.arguments} />
                   </CardContent>
                 </Card>
                 {selected.approval.status !== "pending" ? (

@@ -28,10 +28,17 @@ import { MessageText } from "./message-text";
 export interface ConfirmOptions {
   title: string;
   description?: string;
+  /** 説明の下に出す、確かめてから決める中身（例: 承認するコマンド）。渡すとダイアログを広げる。 */
+  content?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   /** confirm ボタンのトーン。破壊的操作は "danger"。 */
   tone?: Extract<FeedbackTone, "danger" | "warning" | "info">;
+  /**
+   * 閉じたあとのフォーカスの戻り先。`confirm()` の前に待つ処理があるときだけ、その前に
+   * `confirmReturnFocus()` で決めて渡す（待つ間にメニューが閉じ、戻り先が分からなくなる）。
+   */
+  returnFocus?: HTMLElement | null;
   /** オーバーレイクリックでキャンセルを許可（既定 true）。誤操作防止で false にできる。 */
   dismissOnOverlay?: boolean;
 }
@@ -68,7 +75,7 @@ interface DialogState {
  * （メニュー項目はダイアログが開く前に unmount されるため、マウント時の activeElement では body になる）。
  * メニューの中から開いた場合は、`aria-controls` でそのメニューを指すトリガーへ戻す。
  */
-function confirmReturnFocus(active: Element | null): HTMLElement | null {
+export function confirmReturnFocus(active: Element | null = document.activeElement): HTMLElement | null {
   if (!(active instanceof HTMLElement)) return null;
   const menu = active.closest<HTMLElement>('[role="menu"]');
   if (menu?.id) {
@@ -98,7 +105,7 @@ export function ConfirmProvider({
 
   const confirm = useCallback<ConfirmFn>((options) => {
     return new Promise<boolean>((resolve) => {
-      setState({ options, resolve, returnFocus: confirmReturnFocus(document.activeElement) });
+      setState({ options, resolve, returnFocus: options.returnFocus ?? confirmReturnFocus() });
     });
   }, []);
 
@@ -199,7 +206,10 @@ function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className="animate-dialog-in max-h-[90dvh] w-full max-w-md overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-surface-overlay p-5 shadow-[var(--shadow-dialog)]"
+        className={cn(
+          "animate-dialog-in max-h-[90dvh] w-full overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-surface-overlay p-5 shadow-[var(--shadow-dialog)]",
+          options.content ? "max-w-2xl" : "max-w-md"
+        )}
       >
         <div className="flex items-start gap-3">
           <span
@@ -224,6 +234,7 @@ function ConfirmDialog({
             ) : null}
           </div>
         </div>
+        {options.content ? <div className="mt-3 min-w-0">{options.content}</div> : null}
         <div className="mt-5 flex justify-end gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
             {options.cancelLabel ?? labels.cancel}

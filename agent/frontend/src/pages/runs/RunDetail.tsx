@@ -93,7 +93,7 @@ import {
   stepStatusView,
 } from "@/lib/status-labels";
 import { type RunEventSourceState } from "@/pages/runs/run-event-stream";
-import { JsonPreview, MetricPill, formatDate } from "@/pages/shared/page-helpers";
+import { JsonPreview, MetricPill, ToolCallArguments, formatDate, isCommandTool } from "@/pages/shared/page-helpers";
 
 /** Run の取消・再開の可否。一覧の行メニューと詳細の ObjectActionBar で同じ判定を使う。 */
 export function runCapabilities(run: RunState): {
@@ -470,6 +470,11 @@ function ApprovalsSection({ run }: { run: RunState }) {
               ) : null}
             </div>
             <StatusBadge {...approvalStatusView(approval.status)} />
+            {approval.status === "pending" && isCommandTool(approval.tool_call.name) ? (
+              <div className="min-w-0 basis-full">
+                <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

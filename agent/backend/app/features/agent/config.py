@@ -135,6 +135,14 @@ class ToolPolicyRuntimeConfig(BaseModel):
     deny: set[str] = Field(default_factory=set)
 
 
+class SandboxRuntimeConfig(BaseModel):
+    """Sandbox の設定（#5128。「実行環境」の画面で管理者が変える。既定はオフ）。"""
+
+    enabled: bool = False
+    project_ocid: str = ""
+    region: str = ""
+
+
 def _product_connections() -> list[McpConnectionConfig]:
     """標準の接続（RAG / NL2SQL）。配備が URL を与えたら、その URL に固定する（#1325）。
 
@@ -190,6 +198,15 @@ class AgentRuntimeConfigStore:
     def __init__(self) -> None:
         self._lock = Lock()
         self._mcp_servers, self._tool_policy = _declared_state()
+        self._sandbox = SandboxRuntimeConfig()
+
+    def get_sandbox(self) -> SandboxRuntimeConfig:
+        with self._lock:
+            return self._sandbox.model_copy()
+
+    def set_sandbox(self, config: SandboxRuntimeConfig) -> None:
+        with self._lock:
+            self._sandbox = config.model_copy()
 
     def get_mcp(self, server_id: str) -> McpConnectionConfig:
         with self._lock:
@@ -279,6 +296,7 @@ class AgentRuntimeConfigStore:
         self,
         mcp_servers: list[McpConnectionConfig],
         tool_policy: ToolPolicyRuntimeConfig | None,
+        sandbox: SandboxRuntimeConfig | None = None,
     ) -> None:
         """宣言（RAG / NL2SQL・`.env`）に、保存先の接続とツール権限を重ねた状態へ置き換える。
 
@@ -291,6 +309,7 @@ class AgentRuntimeConfigStore:
         with self._lock:
             self._mcp_servers = servers
             self._tool_policy = tool_policy.model_copy(deep=True) if tool_policy else policy
+            self._sandbox = sandbox.model_copy() if sandbox else SandboxRuntimeConfig()
 
     def remove_mcp_server(self, server_id: str) -> None:
         """画面・API で追加した接続だけを削除する（RAG / NL2SQL・宣言の接続は不可）。"""

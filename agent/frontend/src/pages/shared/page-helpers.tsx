@@ -1,4 +1,5 @@
 import { formatDisplayDateTime } from "@production-ready/ui";
+import { t } from "@/lib/i18n";
 // 複数の画面で使う小さな表示の部品と helper（旧 AgentRuntimePages.tsx から分けた。#818）。
 
 
@@ -37,6 +38,37 @@ export function JsonPreview({ value, label }: { value: unknown; label?: string }
     >
       {JSON.stringify(value, null, 2)}
     </pre>
+  );
+}
+
+/** 引数（コマンド）を読まずに判断させないツール。名前だけの確認で承認できる画面は、確認の中に引数を出す（#5131）。 */
+export const isCommandTool = (name: string) => name === "sandbox_run";
+
+/**
+ * 承認するツールの呼び出しの引数。`sandbox_run` はコマンドを改行のまま等幅で出し（承認する人が読んで判断する。
+ * #5131）、ほかのツールは JSON で出す。
+ */
+export function ToolCallArguments({ name, value }: { name: string; value: Record<string, unknown> | null | undefined }) {
+  const command = isCommandTool(name) ? value?.command : undefined;
+  if (typeof command !== "string") return <JsonPreview value={value ?? {}} label={t("approval.arguments")} />;
+  return (
+    <div className="min-w-0 space-y-1">
+      <pre
+        tabIndex={0}
+        role="region"
+        aria-label={t("approval.command")}
+        className="mt-2 max-h-96 w-full min-w-0 max-w-full overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-xs leading-5 text-fg"
+      >
+        {command}
+      </pre>
+      {/* 枠の中で切れて見える長いコマンドも、続きがあると分かるように行数を出す。 */}
+      <p className="flex flex-wrap gap-x-4 text-xs text-fg-muted">
+        <span>{t("approval.commandLines", { lines: command.trimEnd().split("\n").length })}</span>
+        {typeof value?.timeout_seconds === "number" ? (
+          <span>{t("approval.commandTimeout", { seconds: value.timeout_seconds })}</span>
+        ) : null}
+      </p>
+    </div>
   );
 }
 

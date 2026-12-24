@@ -108,6 +108,13 @@ UNDECLARED_TOOL_CALLS_TOTAL = Counter(
     "Agent tool calls to names not exposed to the run (not executed).",
     ("reason",),
 )
+# Sandbox でのコマンドの実行（#5128）。outcome は ok / nonzero（終了コードが 0 以外）/ timeout /
+# cancelled / error（Sandbox を使えない・OCI の失敗）。
+SANDBOX_COMMANDS_TOTAL = Counter(
+    "agent_sandbox_commands_total",
+    "Agent commands executed in OCI sandboxes.",
+    ("outcome",),
+)
 ARTIFACTS_TOTAL = Counter(
     "agent_artifacts_total",
     "Agent artifact count.",

@@ -100,6 +100,7 @@ import { agentPaginationLabels } from "@/components/ListViews";
 import { AnswerBody, OutputResultTable, ToolResultTable } from "@/components/chat/ResultTables";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
+import { ToolCallArguments } from "@/pages/shared/page-helpers";
 import { processFailureLabels, runFailure } from "@/lib/process-failure";
 import { useCapabilities } from "@/lib/permissions";
 import { answerNoticeText, runFileArtifacts } from "@/lib/run-artifacts";
@@ -1390,9 +1391,7 @@ function RunChatTurn({
                 <p className="break-words">
                   {t("chat.approval.message", { tool: approval.tool_call.name })}
                 </p>
-                <pre tabIndex={0} role="region" aria-label={t("approval.arguments")} className="max-h-40 overflow-auto rounded-md border border-border bg-surface-sunken p-2 text-xs">
-                  {JSON.stringify(approval.tool_call.arguments ?? {}, null, 2)}
-                </pre>
+                <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
                 {canDecide ? (
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" icon={Check} disabled={deciding} onClick={() => onDecide(approval, true)}>

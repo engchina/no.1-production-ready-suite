@@ -114,7 +114,7 @@ from pr_system_settings.trusted_ca import build_trusted_ca_router
 from pr_system_settings.upload_storage import (
     build_upload_storage_router,
 )
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
 import app.settings as app_settings
@@ -123,6 +123,7 @@ from app.features.agent import (
     control_plane_store,
     external_writes,
     run_facts_store,
+    sandbox,
 )
 from app.features.agent.a2a import is_aidp_gateway_host
 from app.features.agent.approval_transaction import approval_stack
@@ -149,6 +150,7 @@ from app.features.agent.config import (
     McpAuthMode,
     McpConnectionConfig,
     McpConnectionProtocol,
+    SandboxRuntimeConfig,
     aidp_deployed,
     aidp_gateway_host,
     runtime_config_store,
@@ -1766,6 +1768,84 @@ async def get_builtin_runtime_status() -> ApiResponse[BuiltinRuntimeStatus]:
     return ApiResponse(data=BuiltinRuntimeStatus.model_validate(builtin_runtime.runtime_status()))
 
 
+class SandboxSettingsPatch(BaseModel):
+    enabled: bool
+    project_ocid: str = Field(default="", max_length=255)
+    region: str = Field(default="", max_length=64)
+
+    @model_validator(mode="after")
+    def _check(self) -> SandboxSettingsPatch:
+        self.project_ocid = self.project_ocid.strip()
+        self.region = self.region.strip()
+        if self.project_ocid and not self.project_ocid.startswith("ocid1.generativeaiproject."):
+            raise ValueError(
+                "Project OCID は ocid1.generativeaiproject. で始まる値を入れてください。"
+            )
+        if self.region and self.region not in sandbox.SANDBOX_REGIONS:
+            raise ValueError("Sandbox に対応したリージョンを選んでください。")
+        if self.enabled and not (self.project_ocid and self.region):
+            raise ValueError("Project OCID とリージョンを入れてください。")
+        return self
+
+
+class SandboxData(BaseModel):
+    """Sandbox の設定と状態（#5128。「実行環境」の画面）。Project OCID は管理者にだけ返す。"""
+
+    enabled: bool
+    project_ocid: str | None = None
+    region: str | None = None
+    regions: list[str] = Field(default_factory=list)
+    # オフの間は確かめない（None）。
+    status: sandbox.SandboxStatus | None = None
+
+
+async def _sandbox_data(*, admin: bool, refresh: bool) -> SandboxData:
+    config = runtime_config_store.get_sandbox()
+    status = (
+        await run_in_threadpool(partial(sandbox.sandbox_status, refresh=refresh))
+        if config.enabled
+        else None
+    )
+    return SandboxData(
+        enabled=config.enabled,
+        status=status,
+        **(
+            {
+                "project_ocid": config.project_ocid,
+                "region": config.region,
+                "regions": list(sandbox.SANDBOX_REGIONS),
+            }
+            if admin
+            else {}
+        ),
+    )
+
+
+@router.get("/runtime/sandbox", response_model=ApiResponse[SandboxData])
+async def get_runtime_sandbox(request: Request) -> ApiResponse[SandboxData]:
+    """Sandbox の状態（画面を開く・「最新情報を取得」のたびに OCI へ読むだけの確認をする）。"""
+    return ApiResponse(
+        data=await _sandbox_data(admin="admin" in _actor_policy(request).roles, refresh=True)
+    )
+
+
+@router.put("/runtime/sandbox", response_model=ApiResponse[SandboxData])
+async def put_runtime_sandbox(
+    patch: SandboxSettingsPatch,
+    _: None = Depends(require_admin),
+) -> ApiResponse[SandboxData]:
+    config = SandboxRuntimeConfig(**patch.model_dump())
+    previous = runtime_config_store.get_sandbox()
+    _persist(lambda: control_plane_store.save_sandbox(config))
+    runtime_config_store.set_sandbox(config)
+    if (previous.project_ocid, previous.region) != (config.project_ocid, config.region):
+        # 変えた後は前の Project を見に行かないので、残っている sandbox をここで止める（#5129）。
+        task = asyncio.create_task(sandbox.stop_abandoned_sandboxes(previous))
+        _builtin_tasks.add(task)
+        task.add_done_callback(_builtin_tasks.discard)
+    return ApiResponse(data=await _sandbox_data(admin=True, refresh=True))
+
+
 @router.get("/runtime/storage", response_model=ApiResponse[RuntimeStorageStatus])
 async def get_runtime_storage_status() -> ApiResponse[RuntimeStorageStatus]:
     """Run・業務 Agent と画面で変えた定義の保存先（再起動で消えるか。#839）。接続先は返さない。
@@ -1816,9 +1896,14 @@ def _schedule_nl2sql_job_cancel(before: RunStatus, run: RunState) -> None:
         or run.runtime_id != BUILTIN_RUNTIME_ID
     ):
         return
-    task = asyncio.get_running_loop().create_task(builtin_runtime.cancel_run_nl2sql_jobs(run.id))
-    _builtin_tasks.add(task)
-    task.add_done_callback(_builtin_tasks.discard)
+    for cleanup in (
+        builtin_runtime.cancel_run_nl2sql_jobs(run.id),
+        # 承認を待つ間に残していた sandbox を止める（#5129）。
+        sandbox.stop_run_sandbox(run.id),
+    ):
+        task = asyncio.get_running_loop().create_task(cleanup)
+        _builtin_tasks.add(task)
+        task.add_done_callback(_builtin_tasks.discard)
 
 
 # 実行履歴・承認の一覧のページング（`limit` / `offset`。上限を超えると 422。#1266・#1897）。

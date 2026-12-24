@@ -442,6 +442,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/runtime/status"): _any(MENU_RUNTIMES, MENU_AGENTS, RUNS_OPERATE),
     # 保存先の状態（#839）。再起動で消えることを、定義・実行を作る画面と運用設定の画面が出す。
     ("GET", "/runtime/storage"): _RUNTIME_STORAGE_READ,
+    # Sandbox（#5128）。状態は「実行環境」の画面、設定の変更は管理者だけ。
+    ("GET", "/runtime/sandbox"): _any(MENU_RUNTIMES),
+    ("PUT", "/runtime/sandbox"): _ADMIN_ONLY,
     ("GET", "/runs"): _RUN_LIST,
     ("POST", "/runs"): _OPERATE,
     # チャットの会話（#768）。会話は作った利用者だけが読む（handler が利用者で絞る）。

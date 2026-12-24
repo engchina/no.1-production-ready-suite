@@ -185,6 +185,23 @@ export const RUNTIME_STORAGE_MEMORY = {
   reason: "memory_backend",
 };
 
+/** `GET /api/runtime/sandbox`（#5128）。既定はオフ。OCID は合成の値。 */
+export const RUNTIME_SANDBOX_OFF = {
+  enabled: false,
+  project_ocid: "",
+  region: "",
+  regions: ["ap-osaka-1", "us-chicago-1"],
+  status: null,
+};
+
+export const SANDBOX_STATUS_READY = {
+  usable: true,
+  reason: null,
+  project_enabled: true,
+  network_mode: "DENY_ALL",
+  accessible: true,
+};
+
 /** `GET /api/runtime/status`（組み込み Runtime。#754）の既定の応答。 */
 export const BUILTIN_RUNTIME_STATUS = {
   id: "builtin",
@@ -774,6 +791,8 @@ function createState() {
   return {
     health: d.health as Json,
     // 組み込み Runtime の状態（#754）。既定は実行できる状態。
+    runtimeSandbox: clone(RUNTIME_SANDBOX_OFF) as Json,
+    sandboxStatus: clone(SANDBOX_STATUS_READY) as Json,
     runtimeStatus: clone(BUILTIN_RUNTIME_STATUS) as Json,
     // 保存先（`GET /api/runtime/storage`。#839）。既定は Oracle に保存している状態。
     runtimeStorage: clone(RUNTIME_STORAGE_PERSISTENT) as Json,
@@ -1739,6 +1758,15 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   // --- 組み込み Runtime（#754） ---
   if (method === "GET" && at("runtime", "status")) return state.runtimeStatus;
   if (method === "GET" && at("runtime", "storage")) return state.runtimeStorage;
+  if (method === "GET" && at("runtime", "sandbox")) return state.runtimeSandbox;
+  if (method === "PUT" && at("runtime", "sandbox")) {
+    state.runtimeSandbox = {
+      ...(state.runtimeSandbox as object),
+      ...(body as object),
+      status: body.enabled ? state.sandboxStatus : null,
+    } as Json;
+    return state.runtimeSandbox;
+  }
 
   // --- Run / 承認 / 監査 ---
   // 一覧は利用者の対象範囲の業務 Agent の Run だけ（backend の `_filter_runs_for_actor`）。行は要約で、

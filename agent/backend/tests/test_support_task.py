@@ -400,6 +400,7 @@ def test_rag_calls_over_the_run_budget_return_budget_exceeded(
     assert state["budget"]["limits"] == {
         "rag_calls_per_run": 1,
         "nl2sql_calls_per_run": 30,
+        "sandbox_calls_per_run": 30,
         "tool_calls_per_task": 1000,
     }
     # 業務ガイドの項目の無い（#1238 より前の）RAG の出力でも状態を作る。
@@ -503,6 +504,7 @@ def _default_budget() -> SupportTaskBudget:
         run_limits={
             "rag": settings.agent_max_rag_calls_per_run,
             "nl2sql": settings.agent_max_nl2sql_calls_per_run,
+            "sandbox": settings.agent_max_sandbox_calls_per_run,
         },
         max_tool_calls_per_task=settings.agent_max_tool_calls_per_task,
     )
@@ -526,7 +528,7 @@ def test_default_nl2sql_budget_allows_thirty_queries_per_run() -> None:
     assert budget.reserve("nl2sql__nl2sql_get_job") is None
     assert budget.reserve("nl2sql__nl2sql_list_profiles") is None
     assert budget.reserve("rag__rag_chat") is None
-    assert budget.run_calls == {"rag": 1, "nl2sql": 30}
+    assert budget.run_calls == {"rag": 1, "nl2sql": 30, "sandbox": 0}
     assert budget.run_tool_calls == 63
 
 
@@ -631,9 +633,11 @@ def test_resume_after_approval_keeps_the_consumption(monkeypatch: MonkeyPatch, e
         "tool_calls": 2,
         "rag_calls": 0,
         "nl2sql_calls": 0,
+        "sandbox_calls": 0,
         "tool_seconds": state["budget"]["task"]["tool_seconds"],
         "rag_seconds": 0.0,
         "nl2sql_seconds": 0.0,
+        "sandbox_seconds": 0.0,
     }
 
 
