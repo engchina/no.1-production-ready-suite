@@ -1,10 +1,10 @@
 ---
 title: "検索・回答の能力の一覧（必須 / 任意と縮退）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-10-25
-updated: 2026-12-16
+updated: 2026-12-24
 ---
 
 # 検索・回答の能力の一覧（必須 / 任意と縮退）
@@ -20,9 +20,9 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 #3284・#3286 で、例外の文を診断に残していた経路と、`DS` に入っていなかった縮退を直し、該当の行を更新した（コードの静的確認と決定論のスタブの pytest。実 Oracle・実 LLM では未確認）。
 
-#5332 で経路を 2 つに分けた: RAG 検索（`POST /api/search`・`/stream`・検索だけ）は基本の経路で、登録済みQ&A・業務ガイドの照合・根拠の拡張（参照の展開・目次からの章節の選択・実体・章節の拡張・検索上限の要求別補完・業務ガイドの手順ごとの検索）の行の能力を使わない。チャット・MCP は拡張の経路で、下の行の能力をすべて使う。品質評価は回答の方法（#5340）で経路を選ぶ（チャット＝拡張、RAG 検索＝基本）。
+#5332 で経路を 2 つに分けた: RAG 検索（`POST /api/search`・`/stream`・検索だけ）は基本の経路で、登録済みQ&A・業務ガイドの照合・根拠の拡張（参照の展開・目次からの章節の選択・実体・章節の拡張・検索上限の要求別補完・業務ガイドの手順ごとの検索）の行の能力を使わない。チャット（MCP の `rag_chat` を含む）は拡張の経路で、下の行の能力をすべて使う。MCP の `rag_search` は基本の経路。品質評価は回答の方法（#5340）で経路を選ぶ（チャット＝拡張、RAG 検索＝基本）。
 
-この文書は現状の一覧で、契約（どの能力を必須にするか）は決めない。契約の差分は #3262 の後の段（#3250〜#3253 の後）で決める。
+この文書は現状の一覧。公開の契約（MCP の `degraded_steps`・`zero_evidence`・`guardrail_degraded`・行とセルの座標）は #3340・#3408・#3432・#3550・#3553 で入れ、完了条件との照合は #3262 で終えた（2026-12-24。静的な照合と決定論のテスト）。
 
 ## 記録の場所（略号）
 
@@ -37,7 +37,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | `RT` | rag_engine の結果の trace だけ（backend の診断に写していない） | `rag/packages/rag_engine/rag_engine/generation/answering.py` |
 | `LOG` | ログだけ（診断では「無効・該当なし」と同じ値） | — |
 
-- MCP の応答（`rag_search`・`rag_chat`）は `DS` の処理の種類と回数を `degraded_steps` に出す（例外の型の名前は出さない。#3262。`rag/backend/app/mcp/tools.py::_degraded_steps`）。`ZE` は段と件数だけを `zero_evidence`（`stage`・`candidate_count`・`rejected_count`。検索の条件の項目・値・検索の記録は出さない）に、`GD` を `guardrail_degraded` に出す（#3546。`rag/backend/app/mcp/tools.py::_zero_evidence`・`_guardrail_degraded`）。Agent の組み込み Runtime は、根拠 0 件で `guardrail_degraded` か `degraded_steps` があるとき、モデルへのツールの結果に案内（`retrieval_notice`）を足し、回答の対応の `absence_conclusion` に数えない。`agent_get_run_observation` はツールの呼び出しごとに `degraded_steps`・`guardrail_degraded`・`zero_evidence_stage` を写す（`agent/backend/app/features/agent/run_observation.py`）。MCP は回答の診断の `needs_human_review` から `outcome=conditional` を決める（`rag/backend/app/mcp/tools.py::_answer_fields`）。
+- MCP の応答（`rag_search`・`rag_chat`）は `DS` の処理の種類と回数を `degraded_steps` に出す（例外の型の名前は出さない。#3262。`rag/backend/app/mcp/tools.py::_degraded_steps`）。`ZE` は段と件数だけを `zero_evidence`（`stage`・`candidate_count`・`rejected_count`。検索の条件の項目・値・検索の記録は出さない）に、`GD` を `guardrail_degraded` に出す（#3546。`rag/backend/app/mcp/tools.py::_zero_evidence`・`_guardrail_degraded`）。Agent の組み込み Runtime は、根拠 0 件で `guardrail_degraded` か `degraded_steps` があるとき、モデルへのツールの結果に案内（`retrieval_notice`）を足す。`agent_get_run_observation` はツールの呼び出しごとに `degraded_steps`・`guardrail_degraded`・`zero_evidence_stage` を写す（`agent/backend/app/features/agent/run_observation.py`）。MCP は回答の診断の `needs_human_review` から `outcome=conditional` を決める（`rag/backend/app/mcp/tools.py::_answer_fields`）。
 - `SearchDiagnostics.answer` は自由な dict で、REST の schema には `DS` などの形を持たない。
 
 ## 能力の一覧
@@ -60,8 +60,8 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 |---|---|---|---|---|---|
 | 質問の embedding（OCI Generative AI） | 任意（全文検索へ縮退。#4663） | 失敗 → どの検索文も全文のみで検索する。全文検索が 1 本も走らないときはエラーにせず 0 件にし、根拠 0 件の経路で終える。失敗は 1 回の回答の中で覚え、検索のたびに呼び直さない | `DS`（`query_embedding`）。検索だけの経路（`retrieval_only`）は `diagnostics.answer.degraded_steps` | 見せない（回答の本文に注意書きを出さない） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._search`・`rag/backend/app/rag/answer_engine.py::AnswerEngine._query_embeddings` |
 | Wiki の検索の経路（OCI Enterprise AI・Oracle AI Database。#4941） | 任意（検索・回答プロファイルの「Wiki を使用する」が ON のときだけ） | 失敗・時間切れ → Wiki の原文を足さず、通常検索の根拠だけで回答する。未準備（案内の公開が無い）は失敗にしない。回答のモデルを呼ぶ前の照合で指定・所属・権限・原文の版が変わっていれば回答を作らない | `DS`（`wiki`）・回答の診断の `wiki`（状態・呼出し数・選んだ件数） | 見せない（回答の本文に注意書きを出さない） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._wiki_sources`・`rag/backend/app/rag/wiki_retrieval.py::WikiRetriever` |
-| vector 検索（Oracle AI Vector Search） | 必須 | 例外を送出 → **エラー** | `SP` | 見せない | `rag/backend/app/clients/oracle.py::OracleClient.search_many`・`_read_vector_branch` |
-| 全文検索（Oracle Text） | 必須（hybrid の方式で検索するとき） | SQL の失敗は例外を送出 → **エラー**。質問から検索語が作れないとき（`_oracle_text_query` が `None`）は全文検索を飛ばす（失敗ではない） | `SP` | 見せない | `rag/backend/app/clients/oracle.py::_read_keyword_branch`・`_oracle_text_query` |
+| vector 検索（Oracle AI Vector Search） | 必須 | 検索の一覧（検索文 × 方式）の一部だけが失敗したら残りの一覧で続け、全部失敗したら例外を送出 → **エラー** | `SP`・`DS`（`retrieval`） | 見せない | `rag/backend/app/clients/oracle.py::OracleClient.search_many`・`_read_vector_branch` |
+| 全文検索（Oracle Text） | 必須（hybrid の方式で検索するとき） | 一覧の一部だけの失敗は残りの一覧で続け、全部失敗したら例外を送出 → **エラー**。質問から検索語が作れないとき（`_oracle_text_query` が `None`）は全文検索を飛ばす（失敗ではない） | `SP` | 見せない | `rag/backend/app/clients/oracle.py::_read_keyword_branch`・`_oracle_text_query` |
 | 全文検索の語の分割（Sudachi） | 任意 | Sudachi・辞書が使えない・分割に失敗 → 文字種の区切りだけで検索語を作る | `DS`（`text_search_tokenizer`。使えないときは回答ごとに 1 回、分割の失敗は 1 回ごと）。使えるかの確認は process ごとに 1 回（例外を cache する） | 見せない（縮退は `DS` で分かる） | `rag/packages/rag_engine/rag_engine/retrieval/text_search_tokenizer.py::_sudachi_failure`・`sudachi_unavailable`・`_content_terms`・`rag/packages/rag_engine/rag_engine/generation/answering.py::answer_question_result` |
 | 全文検索の語の trace（工程の詳細） | 任意 | 作れない → 工程の詳細に「抽出に失敗（型の名前）」 | `ST` | 見せない（表示だけの trace。実際の検索語は backend が作る） | `rag/packages/rag_engine/rag_engine/generation/answering.py::build_question_text_search_info` |
 | 文脈の補完の親・前後の文脈（#5168。章節で補う根拠は前後を読まない。所有の章節を読めなかった根拠は前後か親で補う。#5173） | 必須 | 例外を送出 → **エラー** | `SP`・`ST` | 見せる | `rag/backend/app/rag/answer_engine.py::AnswerEngine._context_chunks` |
@@ -109,7 +109,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 | 能力 | (a) | (b) 使えない・失敗のとき | (c) 記録 | (d) 精密に見せるか | コード |
 |---|---|---|---|---|---|
-| 回答の生成（OCI Enterprise AI） | 必須 | 生成の失敗・回答の期限切れ → 質問に関係する資料の記載だけを示す（エラーにしない） | `SP`・`DX`（`generation_failure`） | 見せない（期限で切れた回答は時間切れの回答として示す） | `rag/packages/rag_engine/rag_engine/generation/answering.py` |
+| 回答の生成（OCI Enterprise AI） | 必須 | 回答の期限切れ・出力の形の誤り・入力の予算の超過 → 質問に関係する資料の記載だけを示す（エラーにしない）。AI の API の失敗など、ほかの失敗は **エラー** | `SP`・`DX`（`generation_failure`） | 見せない（期限で切れた回答は時間切れの回答として示す） | `rag/packages/rag_engine/rag_engine/generation/answering.py` |
 | 根拠の画像の添付 | 任意（回答モデルが「画像入力に対応」のときだけ。設定の項目は無い。#3444） | 回答モデルが画像を読めない・画像ファイルが無い → 添付せず、取り込み時の図の説明（根拠の本文）で答える。添付した生成の出力が壊れた → 同じモデルで画像なしで作り直す。どの場合も既定の Vision モデルへは切り替えない | `ST`（工程「回答に添付する画像」）・`DX`（`models.attached_images`）・`RT`（`image_fallback`） | 見出しに「（画像も参照）」（添付した回答だけ） | `rag/packages/rag_engine/rag_engine/generation/answer_images.py::_image_prompt_mode`・`rag/backend/app/rag/answer_engine.py::answer_model_reads_images`・`AnswerEngine._materialize_image_evidence` |
 | 回答の注意書きの設定 | 任意 | 読めない → 既定の注意書き | `LOG` | 見せない | `rag/backend/app/rag/answer_notice.py::current_answer_notice` |
 | 回答の記録の保存 | 任意（回答は返す） | 失敗 → 応答の `storage_failures` に残す | `SP`（`ANSWER_RECORD_SAVE_STAGE` が `error`）・応答の `storage_failures` | 見せない | `rag/backend/app/rag/pipeline.py::RagPipeline._run_engine` |
@@ -160,7 +160,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 ## 一覧から分かったこと
 
-- **必須の能力**（失敗すると回答がエラー・拒否になる）: 有効なときの安全チェック（入力・出力。fail-closed）、vector 検索（embedding を作れたとき）、全文検索の SQL、前後の文脈・1 頁目の読み込み、派生の chunk の原文の読み込み、入力の正規化、回答の生成の 1 組目、生成の監査（期限の打ち切りを除く）。主の検索（Oracle の SQL）の失敗は 0 件にせずエラーにする（#3259 のテスト）。質問の embedding の失敗はエラーにせず全文検索へ縮退する（#4663）。
+- **必須の能力**（失敗すると回答がエラー・拒否になる）: 有効なときの安全チェック（入力・出力。fail-closed）、vector 検索（embedding を作れたとき）、全文検索の SQL、前後の文脈・1 頁目の読み込み、派生の chunk の原文の読み込み、入力の正規化、回答の生成（期限切れ・出力の形の誤り・入力の予算の超過を除く）。主の検索（Oracle の SQL）がすべて失敗したら 0 件にせずエラーにし、一部の一覧だけの失敗は残りで続けて `retrieval` を記録する（#3259・#3262 のテスト）。質問の embedding の失敗はエラーにせず全文検索へ縮退する（#4663）。
 - **任意の能力**は、上の表のとおり縮退して回答を続ける。縮退した結果を「確かめた」「精密な位置」として見せる経路は、静的確認の範囲では見当たらない。`models.rerank` は rerank が失敗したとき空にした（#3286）。
 - **記録が足りない縮退**: #3286 の表の処理（rerank・追加の検索文の rerank・会話の書き換え・会話の添付・Sudachi・章節の子の並べ替え）は `DS` に入れた。例外ではない縮退（書き換えの安全チェックの拒否・呼び出し元の検索文の拒否）は `DS` に入れない。
 - **診断に例外の文が残る経路**: 要求ごとの根拠の探し直しと、用語・同義語の読み込みは、例外の型の名前だけにした（#3284）。
@@ -170,5 +170,5 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 - 実 Oracle・実 LLM での失敗の振る舞い（すべて静的確認）。
 - chat の入口（`rag/backend/app/api/routes/chat.py`）の質問の安全チェックの工程の span。
-- 1 行の記録の根拠を複数並べたとき（表計算・CSV の 1 行 = 1 chunk）に、別の行の値の取り違えを根拠をまたいで照合すること（今の検査は 1 つの根拠の本文の中の表だけを見る。`not_checkable` で示す。同じ行・セルの照合の効果は #2594 で測る）。
-- PDF・HTML・画像の表の根拠は、解析が組み立てた表の格子の行（`row_basis=parsed_table`。原本の座標ではない。#3429・#3547）までで、原本の表の行・列には結び付けない。Word の表のセルの座標（まとまりが複数の行を含むので、行の範囲だけを出す。1 行 = 1 記録にするかは #2594 の比較で決める）。
+- 1 行の記録の根拠を複数並べたとき（表計算・CSV の 1 行 = 1 chunk）に、別の行の値の取り違えを根拠をまたいで照合すること（回答の後の照合は持たない。D-4714）。
+- PDF・HTML・画像の表の根拠は、解析が組み立てた表の格子の行（`row_basis=parsed_table`。原本の座標ではない。#3429・#3547）までで、原本の表の行・列には結び付けない。Word の表のセルの座標（まとまりが複数の行を含むので、行の範囲だけを出す。1 行 = 1 記録にする案は採らない。#2594）。

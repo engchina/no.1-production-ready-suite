@@ -584,6 +584,43 @@ async def test_query_embedding_failure_keeps_oracle_failure_as_error() -> None:
     assert {step["kind"] for step in state.degraded_steps()} == {"query_embedding", "retrieval"}
 
 
+class _VectorSearchFails(_SearchLog):
+    """ベクトル検索の一覧だけが失敗する。"""
+
+    async def hybrid_search(
+        self,
+        query: str,
+        embedding: list[float],
+        top_k: int,
+        mode: SearchMode = SearchMode.HYBRID,
+        filters: dict[str, str] | None = None,
+    ) -> list[RetrievedChunk]:
+        hits = await super().hybrid_search(query, embedding, top_k, mode, filters)
+        if mode is not SearchMode.VECTOR:
+            return hits
+        failed = SearchHits()
+        failed.status, failed.failure = "failed", Boom(SECRET)
+        return failed
+
+
+async def test_failure_of_one_search_list_continues_with_the_rest_and_is_recorded() -> None:
+    """検索の一覧の一部だけが失敗したら、残りの一覧で続け、縮退として記録する（#3262）。"""
+    oracle = _VectorSearchFails()
+    state = _SearchState()
+
+    result = await _engine(oracle, rag_hybrid_search_backend="oracle_separate_sql")._search(
+        SearchRequest(query="原質問"),
+        state,
+        retrieval_queries=["原質問"],
+        settings=_QUERY_SOURCES,
+        expand_references=False,
+    )
+
+    assert {mode for _, mode, _ in oracle.searches} == {"vector", "keyword"}
+    assert [child.chunk_uid for child in result.child_chunks] == ["doc-1:c1"]
+    _assert_degraded(state, "retrieval")
+
+
 async def _run_with_failing_embedding(
     monkeypatch: pytest.MonkeyPatch, oracle: _SearchLog
 ) -> tuple[Any, _EmbedFails]:
