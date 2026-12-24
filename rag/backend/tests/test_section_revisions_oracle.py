@@ -235,23 +235,47 @@ async def check_reset_keeps_history_and_numbers(client: OracleClient) -> str:
     return document_id
 
 
-async def check_edits_before_history_are_recorded(client: OracleClient) -> str:
-    """履歴の表より前の修正は、次の保存のときに基の記録なしの版にする（古い形も読む）。"""
-    document_id = await _new_document(client)
-    legacy = [_section("old", "A0").model_dump()]
+async def _insert_current_sections(
+    client: OracleClient, document_id: str, sections: object
+) -> None:
+    """履歴を残さずに、今の章節（版 5）の行だけを入れる。"""
 
-    def insert_legacy(connection: OracleConnectionProtocol) -> None:
+    def insert(connection: OracleConnectionProtocol) -> None:
         _execute(
             connection,
             """
             INSERT INTO rag_document_sections (document_id, sections_json, revision)
             VALUES (:document_id, :sections_json, 5)
             """,
-            {"document_id": document_id, "sections_json": _json_bind(legacy)},
+            {"document_id": document_id, "sections_json": _json_bind(sections)},
             input_sizes=_json_input_sizes("sections_json"),
         )
 
-    await client._run_transaction(insert_legacy)
+    await client._run_transaction(insert)
+
+
+async def check_save_over_another_shape_changes_nothing(client: OracleClient) -> str:
+    """一覧だけの形の保存値は空として読まず、保存を止めて行も版も変えない（#4194）。"""
+    document_id = await _new_document(client)
+    await _insert_current_sections(client, document_id, [_section("old", "A0").model_dump()])
+
+    with pytest.raises(ValueError, match="保存済みの章節の形式"):
+        await client.save_document_sections(
+            document_id, _payload("A1"), base_revision=5, extraction_base=_base()
+        )
+
+    assert await _kinds(client, document_id) == []
+    stored = await client.get_document_sections(document_id)
+    assert stored is not None
+    assert stored["revision"] == 5
+    assert isinstance(stored["sections"], list)
+    return document_id
+
+
+async def check_edits_before_history_are_recorded(client: OracleClient) -> str:
+    """履歴の表より前の修正は、次の保存のときに基の記録なしの版にする。"""
+    document_id = await _new_document(client)
+    await _insert_current_sections(client, document_id, _payload("A0"))
     stored = await client.get_document_sections(document_id)
     assert stored is not None
     assert stored["base_extraction_recipe_id"] is None
@@ -310,6 +334,7 @@ SCENARIOS = (
     check_restore_is_a_new_revision,
     check_reset_keeps_history_and_numbers,
     check_edits_before_history_are_recorded,
+    check_save_over_another_shape_changes_nothing,
     check_deleting_the_document_deletes_revisions,
 )
 
