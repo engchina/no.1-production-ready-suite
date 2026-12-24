@@ -10,7 +10,7 @@
 | `retrieval` | 正解の文書の順位の逆数（`reciprocal_rank`）・取れた文書（`document_hits`）・外れも残した順位列での `precision_at_k`・`ndcg_at_k`・`average_precision` |
 | `overlap` | 回答と標準回答の語の重なり（`bleu`・`rouge_n`・`rouge_l`）。token 列を受け取り、合否に使わない参考値 |
 | `aggregate` | 測れたケースだけの平均と分母（`MetricAggregate`）、閾値の判定（`threshold_failures`）、合否（`overall_passed`） |
-| `agreement` | 人手の判定と評価器の判定の一致（`agreement`: 一致率・Cohen の κ・混同行列・誤合格 / 誤不合格）と、評価器の校正の合否（`CalibrationThresholds`・`calibration_failures`: holdout の件数・判定率・κ・誤合格の率）。suite の LLM による判定が校正の基準に使う（#3418） |
+| `agreement` | 人手の判定と評価器の判定の一致（`agreement`: 一致率・Cohen の κ・混同行列・誤合格 / 誤不合格）と、評価器の校正の合否（`CalibrationThresholds`・`calibration_failures`: holdout の件数・判定率・κ・誤合格の率）。suite の LLM による判定（#3418）と Agent の品質評価の評価者の校正（`app.cli.judge_calibration`。#2600）が同じ基準で使う |
 | `labeling` | 人手の判定を集める部品（区分 `assign_splits`・誤りの型と目標 `ERROR_TYPES`・記入者の間の一致 `agreed_label` / `pairwise_agreement`・判定の揺れ `label_variance`・LabelSet の項目の名前）。suite の記入用のブックが使う |
 | `paired` | 同じケースを 2 条件で評価した対応のある比較（`paired_bootstrap_interval`: ケースごとの差の平均の配対 bootstrap の percentile 区間。ケースを単位に復元抽出し、`seed`・反復数で再現できる。`exact_sign_test`: 改善・悪化の件数の両側の正確な二項検定〔二値の指標では McNemar の正確検定〕）。RAG の評価の比較が使う（#2576） |
 | `perturbation` | 故意に壊した回答（合成の対照）の壊し方と選び方（`perturb_items`） |
