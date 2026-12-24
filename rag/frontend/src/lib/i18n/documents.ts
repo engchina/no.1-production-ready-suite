@@ -168,10 +168,8 @@ export const documentsJa = {
   "documents.recipes.phase.index": "索引",
   "documents.versions.open": "索引の版の履歴",
   "documents.versions.title": "索引の版の履歴",
-  "documents.versions.retention":
-    "検索に使わなくなった版は、直前の {versions} 版を {days} 日間残します。残っている版には戻せます。",
-  "documents.versions.retentionNone":
-    "検索に使わなくなった版を残さない設定のため、前の版には戻せません。",
+  "documents.versions.retention": "直前の {versions} 版に、{days} 日以内なら戻せます。",
+  "documents.versions.retentionNone": "前の版を残さない設定です。",
   "documents.versions.loading": "索引の版の履歴を読み込んでいます",
   "documents.versions.loadError": "索引の版の履歴を読み込めませんでした。",
   "documents.versions.empty": "索引の版がまだありません。",
@@ -199,11 +197,9 @@ export const documentsJa = {
   "documents.versions.failedSegments": "失敗した区間",
   "documents.versions.lowConfidence": "信頼度の低い要素",
   "documents.versions.restorableUntil": "{time} まで",
-  "documents.versions.expiredReason": "保持期間を過ぎたため戻せません",
-  "documents.versions.blocked.processing":
-    "取込の処理中は戻せません。処理が終わってから戻してください。",
-  "documents.versions.blocked.awaiting_review":
-    "作成中の版が確認待ちのため戻せません。先に確認と処理を終えてください。",
+  "documents.versions.expiredReason": "期限切れ",
+  "documents.versions.blocked.processing": "取込の処理が終わるまで戻せません。",
+  "documents.versions.blocked.awaiting_review": "作成中の版の確認が終わるまで戻せません。",
   "documents.versions.compareWithServing": "使用中の版と比べる",
   "documents.versions.compareTitle": "版の比較",
   "documents.versions.compareLeft": "比較元の版",
@@ -211,19 +207,15 @@ export const documentsJa = {
   "documents.versions.metricsLabel": "版ごとの件数と品質",
   "documents.versions.restore": "この版に戻す",
   "documents.versions.restoreTitle": "{version} に戻しますか？",
-  "documents.versions.restoreDescription":
-    "検索と回答に使う版が、すぐに切り替わります。処理設定は変わりません。{current} は、保持期間の間は戻せます。",
-  "documents.versions.restoreDiscards":
-    "作成中だった新しい版の結果は使わなくなります（抽出の修正は、修正の履歴に残ります）。",
+  "documents.versions.restoreDescription": "検索に使う版がすぐに切り替わります。",
+  "documents.versions.restoreDiscards": "作成中の版は破棄され、元に戻せません。",
   "documents.versions.restored": "{version} に戻しました。",
   "documents.versions.restoreError": "前の版に戻せませんでした。",
   "documents.versions.servingNow": "検索に使用中: {version}（Chunk {count} 件）",
   "documents.versions.servingNowUnnumbered": "検索に使用中: 前回作成した版",
-  "documents.versions.building":
-    "作成中: 新しい版（{progress}）。索引が終わると、検索に使う版が切り替わります。",
+  "documents.versions.building": "作成中: 新しい版（{progress}）",
   "documents.versions.buildingRunning": "{phase}を処理中",
-  "documents.versions.buildingReview":
-    "作成中: 新しい版（{phase}の確認待ち）。確認後に索引が終わると、検索に使う版が切り替わります。",
+  "documents.versions.buildingReview": "作成中: 新しい版（{phase}の確認待ち）",
   "documents.experiment.compare.title": "検索結果を横並びで比較",
   "documents.experiment.compare.queryLabel": "比較する質問",
   "documents.experiment.compare.placeholder": "この文書で試したい質問を入力",

@@ -5,7 +5,7 @@ import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
 // 索引の版の履歴（#4170）。版の一覧・前の版へ戻す操作・版どうしの比較と、再取込の間の案内を確かめる。
 
 const DOC_ID = "doc-recipe-versions";
-const CONFLICT = "読み込んだ後に、検索に使う版が変わりました。履歴を読み込み直してください。";
+const CONFLICT = "検索に使う版が変わりました。履歴を開き直してください。";
 
 const ok = (data: unknown) => ({ json: { data, error_messages: [], warning_messages: [] } });
 
@@ -251,10 +251,20 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     const rows = sheet.getByRole("row");
     await expect(rows.filter({ hasText: "版 3" })).toContainText("検索に使用中");
     await expect(rows.filter({ hasText: "版 2" })).toContainText("戻せます");
-    await expect(rows.filter({ hasText: "版 1" })).toContainText("保持期間を過ぎたため戻せません");
+    await expect(rows.filter({ hasText: "版 1" })).toContainText("期限切れ");
     await expect(sheet.getByTestId("recipe-version-actions-1")).toHaveCount(0);
     await expect(sheet.getByTestId("recipe-version-actions-3")).toHaveCount(0);
-    await expect(sheet).toContainText("直前の 1 版を 7 日間残します");
+    await expect(sheet).toContainText("直前の 1 版に、7 日以内なら戻せます。");
+    // 狭い幅の補足は、項目の途中で折り返さない（1 項目 = 1 行の矩形）。表も横にはみ出さない。
+    const brokenItems = await sheet
+      .locator("[data-table-narrow-summary-item] > .tnum")
+      .evaluateAll((items) => items.filter((item) => item.getClientRects().length > 1).length);
+    expect(brokenItems).toBe(0);
+    const table = await sheet.getByRole("table").evaluate((element) => {
+      const scroller = element.parentElement!;
+      return scroller.scrollWidth - scroller.clientWidth;
+    });
+    expect(table).toBeLessThanOrEqual(1);
     await expectNoHorizontalOverflow(page);
     // 閉じたら、履歴を開いた操作へフォーカスを戻す。
     await page.keyboard.press("Escape");
@@ -272,7 +282,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
     await page.getByRole("menuitem", { name: "この版に戻す" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("版 3 は、保持期間の間は戻せます");
+    await expect(dialog).toContainText("検索に使う版がすぐに切り替わります。");
     expect(state.activations).toEqual([]);
     await dialog.getByRole("button", { name: "この版に戻す" }).click();
 
@@ -323,7 +333,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
 
     await clickHistory(page);
     const sheet = page.getByRole("dialog", { name: "索引の版の履歴" });
-    await expect(sheet).toContainText("取込の処理中は戻せません");
+    await expect(sheet).toContainText("取込の処理が終わるまで戻せません");
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
     await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeDisabled();
   });
@@ -332,7 +342,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     const state = newState({ active: "cs-2", processing: true });
     await mockWorkspace(page, state);
     const sheet = await openHistory(page);
-    await expect(sheet).toContainText("取込の処理中は戻せません");
+    await expect(sheet).toContainText("取込の処理が終わるまで戻せません");
     await expect(sheet.getByRole("row").filter({ hasText: "版 2" })).toContainText("検索に使用中");
 
     // レシピは切替で先に索引済みになり、job の完了は少し後に書かれる。
@@ -343,9 +353,9 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     state.active = "cs-3";
     state.indexedBeforeJobEnds = true;
     await expect(sheet.getByRole("row").filter({ hasText: "版 3" })).toContainText("検索に使用中");
-    await expect(sheet).toContainText("取込の処理中は戻せません");
+    await expect(sheet).toContainText("取込の処理が終わるまで戻せません");
     state.processing = false;
-    await expect(sheet).not.toContainText("取込の処理中は戻せません");
+    await expect(sheet).not.toContainText("取込の処理が終わるまで戻せません");
     await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
     await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeEnabled();
     // 状態が変わったときだけ読み直す（一定の間隔では読まない）。
@@ -374,7 +384,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
   test("未公開の結果を使わなくなるときだけ、戻す確認で知らせる", async ({ page }) => {
     const state = newState();
     await mockWorkspace(page, state);
-    const note = "作成中だった新しい版の結果は使わなくなります";
+    const note = "作成中の版は破棄され、元に戻せません";
     const sheet = await openHistory(page);
     const openConfirm = async () => {
       await sheet.getByTestId("recipe-version-actions-2").getByRole("button").click();
@@ -382,7 +392,7 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
       return page.getByRole("alertdialog");
     };
     let dialog = await openConfirm();
-    await expect(dialog).toContainText("処理設定は変わりません");
+    await expect(dialog).toContainText("検索に使う版がすぐに切り替わります");
     await expect(dialog).not.toContainText(note);
     await dialog.getByRole("button", { name: "キャンセル" }).click();
 
@@ -391,6 +401,5 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await clickHistory(page);
     dialog = await openConfirm();
     await expect(dialog).toContainText(note);
-    await expect(dialog).toContainText("修正の履歴に残ります");
   });
 });

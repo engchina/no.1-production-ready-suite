@@ -56,6 +56,11 @@ function countText(value: number | null) {
   return value == null ? t("documents.versions.unknown") : formatNumber(value);
 }
 
+/** 狭い幅の補足の 1 項目。項目の途中では折り返さず、区切りの後で折る。 */
+function summaryItem(text: string) {
+  return <span className="tnum whitespace-nowrap">{text}</span>;
+}
+
 function riskText(version: RecipeVersionSummary) {
   if (!version.quality) return t("documents.versions.unknown");
   const key = RISK_LABEL[version.quality.risk_level];
@@ -120,7 +125,7 @@ export function RecipeVersionHistory({
     const ok = await confirm({
       title: t("documents.versions.restoreTitle", { version: versionLabel(version) }),
       description: [
-        t("documents.versions.restoreDescription", { current: versionLabel(serving) }),
+        t("documents.versions.restoreDescription"),
         data.discards_unpublished_result ? t("documents.versions.restoreDiscards") : "",
       ].join(""),
       confirmLabel: t("documents.versions.restore"),
@@ -174,15 +179,17 @@ export function RecipeVersionHistory({
       header: t("documents.versions.chunks"),
       align: "right",
       narrow: "summary",
-      summaryLabel: true,
       render: (version) => <span className="tnum">{countText(version.chunk_count)}</span>,
+      renderSummary: (version) =>
+        summaryItem(`${t("documents.versions.chunks")} ${countText(version.chunk_count)}`),
     },
     {
       key: "risk",
       header: t("documents.versions.risk"),
       narrow: "summary",
-      summaryLabel: true,
       render: riskText,
+      renderSummary: (version) =>
+        summaryItem(`${t("documents.versions.risk")} ${riskText(version)}`),
     },
     {
       key: "note",
@@ -200,13 +207,15 @@ export function RecipeVersionHistory({
         </span>
       ),
       renderSummary: (version) =>
-        version.state === "serving" ? null : version.state === "retained" ? (
-          <span className="tnum">
-            {t("documents.versions.restorableUntil", { time: formatDateTime(version.restorable_until) })}
-          </span>
-        ) : (
-          t("documents.versions.expiredReason")
-        ),
+        version.state === "serving"
+          ? null
+          : summaryItem(
+              version.state === "retained"
+                ? t("documents.versions.restorableUntil", {
+                    time: formatDateTime(version.restorable_until),
+                  })
+                : t("documents.versions.expiredReason")
+            ),
     },
     {
       key: "actions",

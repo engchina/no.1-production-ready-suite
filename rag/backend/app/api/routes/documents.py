@@ -2989,13 +2989,8 @@ async def restore_document_recipe_extraction_revision(
 
 
 _VERSION_SWITCH_BLOCKED_MESSAGES = {
-    "processing": (
-        "取込の処理中は、検索に使う版を切り替えられません。処理が終わってから戻してください。"
-    ),
-    "awaiting_review": (
-        "作成中の結果が確認待ちのため、検索に使う版を切り替えられません。"
-        "先に確認と処理を終えてください。"
-    ),
+    "processing": "取込の処理が終わるまで戻せません。",
+    "awaiting_review": "作成中の版の確認が終わるまで戻せません。",
 }
 # 走っている間に task が回収されないように持つ。
 _version_restore_tasks: set[asyncio.Task[bool]] = set()
@@ -3077,13 +3072,11 @@ async def activate_document_recipe_version(
             status_code=409, detail=_VERSION_SWITCH_BLOCKED_MESSAGES[exc.reason]
         ) from exc
     except VersionExpiredError as exc:
-        raise HTTPException(
-            status_code=409, detail="保持期間を過ぎたため、この版には戻せません。"
-        ) from exc
+        raise HTTPException(status_code=409, detail="期限が切れたため戻せません。") from exc
     except RecipeActivationConflictError as exc:
         raise HTTPException(
             status_code=409,
-            detail="読み込んだ後に、検索に使う版が変わりました。履歴を読み込み直してください。",
+            detail="検索に使う版が変わりました。履歴を開き直してください。",
         ) from exc
     # 取込の切替と同じ後段。章節の対応はここで作り、LLM を呼び得る要約は待たせない。
     await refresh_document_section_map(document_id, oracle=oracle, reason="version_restored")

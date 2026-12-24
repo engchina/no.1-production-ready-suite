@@ -20,6 +20,7 @@ from app.clients.chunk_set_version_store import (
     VersionExpiredError,
     VersionSwitchBlockedError,
     _restored_revision,
+    discards_unpublished_result,
     recipe_version_summaries,
 )
 from app.clients.oracle import RecipeActivationConflictError
@@ -77,6 +78,23 @@ def test_versions_are_numbered_by_first_appearance_and_keep_removed_ones() -> No
     assert two.activated_at == _NOW + timedelta(minutes=30) and two.restorable_until is None
     assert (one.version_no, one.state, one.operation) == (1, "expired", "ROLLBACK")
     assert (one.chunk_count, one.text_chars, one.quality) == (10, None, None)
+
+
+@pytest.mark.parametrize(
+    ("working", "pending", "expected"),
+    [
+        ("er-served", None, False),
+        (None, None, False),
+        ("er-edited", None, True),
+        ("er-served", "cs-candidate", True),
+    ],
+)
+def test_unpublished_result_is_reported_before_restoring(
+    working: str | None, pending: str | None, expected: bool
+) -> None:
+    """検索に出している版の抽出でない作業中の抽出か、未公開の分割の候補があるときだけ知らせる。"""
+    recipe = {"active_extraction_recipe_id": working, "pending_chunk_set_id": pending}
+    assert discards_unpublished_result(recipe, {"er-served"}) is expected
 
 
 def test_versions_before_the_log_are_listed_without_a_switch_record() -> None:
@@ -205,9 +223,9 @@ async def test_restoring_a_version_runs_the_same_follow_up_as_a_switch(
     ("error", "status", "words"),
     [
         (KeyError("指定の版が見つかりません。"), 404, "指定の版が見つかりません"),
-        (VersionSwitchBlockedError("processing"), 409, "取込の処理中"),
-        (VersionSwitchBlockedError("awaiting_review"), 409, "確認待ち"),
-        (VersionExpiredError(), 409, "保持期間を過ぎた"),
+        (VersionSwitchBlockedError("processing"), 409, "取込の処理が終わるまで"),
+        (VersionSwitchBlockedError("awaiting_review"), 409, "作成中の版の確認が終わるまで"),
+        (VersionExpiredError(), 409, "期限が切れた"),
         (
             RecipeActivationConflictError(expected="cs-new", current="cs-newer"),
             409,
