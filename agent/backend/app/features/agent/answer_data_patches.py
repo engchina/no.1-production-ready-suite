@@ -71,14 +71,24 @@ class PatchPlan:
         *,
         current_answer: str,
         references: Callable[[str], Collection[str]],
+        drop_citations: Callable[[str], str] = lambda text: text,
     ) -> str:
+        """修正を当てる。直らない根拠の引用だけは `drop_citations` で印を消して続ける（D-4714）。"""
         if hashlib.sha256(current_answer.encode("utf-8")).hexdigest() != self.sha256:
             raise DataReferenceError("参照修正の対象の回答が一致しません。")
         patches = {item.target_id: item.replacement for item in response.patches}
         if len(patches) != len(response.patches) or set(patches) != {
             target.target_id for target in self.targets
         }:
-            raise DataReferenceError("参照修正の対象を重複・追加・省略できません。")
+            # 対応の分からない修正は当てない（下の検証で、数値の参照は失敗になる）。
+            patches = {}
+
+        def accepted(text: str, required: Collection[str]) -> bool:
+            try:
+                return set(required).issubset(references(text))
+            except DataReferenceError:
+                return False
+
         cursor = 0
         parts: list[str] = []
         for target in self.targets:
@@ -88,11 +98,18 @@ class PatchPlan:
                 or self.answer[target.start : target.end] != target.text
             ):
                 raise DataReferenceError("参照修正の対象の範囲が一致しません。")
-            replacement = patches[target.target_id]
-            if not replacement.strip() or not set(target.required_references).issubset(
-                references(replacement)
-            ):
-                raise DataReferenceError("修正箇所には対応する種類の取得済み参照を残してください。")
+            replacement = patches.get(target.target_id, "")
+            if not replacement.strip() or not accepted(replacement, target.required_references):
+                data_only = set(target.required_references) - {"source"}
+                for text in (target.text, replacement):
+                    dropped = drop_citations(text)
+                    if dropped != text and accepted(dropped, data_only):
+                        replacement = dropped
+                        break
+                else:
+                    raise DataReferenceError(
+                        "修正箇所には対応する種類の取得済み参照を残してください。"
+                    )
             parts.extend((self.answer[cursor : target.start], replacement))
             cursor = target.end
         return "".join([*parts, self.answer[cursor:]])

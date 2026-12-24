@@ -461,28 +461,55 @@ async def test_empty_or_reference_free_or_wrong_type_patch_fails_with_usage(
 @pytest.mark.parametrize(
     "replacement", ["", "説明だけ", "【根拠: nonexistent】", "[[cell:T1:R1:C1]]"]
 )
-async def test_source_patch_requires_actual_known_source_not_data_or_fake_canonical(
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("保持 [[cite:99]] 終了 [[cite:1]]", "保持  終了 [[cite:1]]"),
+        ("[[cite:99]]", None),
+        ("保持 [[cite:99]] [[cell:bad]]", None),
+        ("[[cell:bad]] 保持 [[cite:99]]", "[[cell:T1:R1:C1]] 保持 "),
+    ],
+    ids=["mark-only", "nothing-left", "bad-data", "data-repaired"],
+)
+async def test_unrepaired_source_patch_drops_only_the_mark(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
+    text: str,
+    expected: str | None,
 ) -> None:
+    """直らない引用は偽の参照に替えず印だけを消す。数値の参照の不正は失敗のまま（#7124）。"""
     from app.features.agent import builtin_runtime as runtime
     from app.features.agent.runtime import runtime_repository
 
     current = current_with_data_and_source()
-    original = sdk_result("保持 [[cite:99]] 終了")
+    original = sdk_result(text)
+    calls: list[int] = []
+    # 数値の参照が先にある回答では、数値だけが直って引用が直らない。
+    replacements = [replacement]
+    if text.startswith("[[cell:"):
+        replacements = ["[[cell:T1:R1:C1]]", replacement]
 
     async def run_sdk(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
         result = sdk_result("patch")
         result.final_output = ReferencePatches(
-            patches=[ReferencePatch(target_id="P1", replacement=replacement)]
+            patches=[
+                ReferencePatch(target_id=f"P{number}", replacement=value)
+                for number, value in enumerate(replacements, start=1)
+            ]
         )
         return result
 
     monkeypatch.setattr(runtime_repository, "get_run", lambda _: current)
     monkeypatch.setattr(runtime_repository, "record_tool_grounding", lambda *args: None)
     monkeypatch.setattr(runtime, "_run_sdk", run_sdk)
-    with pytest.raises(DataReferenceError, match="取得済み参照"):
-        await runtime._require_data_references(current, Agent(name="合成"), original, None)
+    repair = runtime._require_data_references(current, Agent(name="合成"), original, None)
+    if expected is None:
+        with pytest.raises(DataReferenceError):
+            await repair
+    else:
+        assert (await repair).final_output == expected
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("replacement", ["[[cite:1]]", "【根拠: chunk-a】"])
