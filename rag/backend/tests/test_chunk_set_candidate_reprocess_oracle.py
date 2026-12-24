@@ -1,30 +1,29 @@
 """確認待ちの候補があるレシピの、途中の工程からの再処理（#4170。実 Oracle と実際の worker の処理）。
 
-embedding・Object Storage・章節と要約の後段だけを置き換える。
+Object Storage・章節と要約の後段だけを置き換える（embedding は conftest のスタブ）。
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
 from app.api.routes import documents as documents_route
 from app.clients.object_storage import ObjectStorageClient
-from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import RecipeActivationFencedError
-from app.config import get_settings
+from app.rag.ingestion import IngestionCancelledError, IngestionPipeline, IngestionUserError
 from app.schemas.document import (
     DocumentProcessingConfig,
-    FileStatus,
     IngestionJob,
     IngestionJobPhase,
     IngestionJobStatus,
 )
 from app.schemas.extraction import IngestionQualityReport, StructuredExtraction
 from tests.test_chunk_set_candidate_oracle import _artifact, _Case, _case
-from tests.test_chunk_set_versions_oracle import _discards, _execute_sql
+from tests.test_chunk_set_versions_oracle import _discards, _execute_sql, _history
 from tests.test_extraction_revisions_oracle import _parse, _save
 
 pytestmark = pytest.mark.usefixtures("oracle_db")
@@ -37,9 +36,6 @@ def read_files(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """工程が読もうとした処理後ファイル。中身は返さず、解析の手前で job を失敗させる。"""
     paths: list[str] = []
 
-    async def embed(_client: object, texts: list[str], **_kwargs: object) -> list[list[float]]:
-        return [[0.1] * get_settings().oci_genai_embedding_dim for _ in texts]
-
     async def get(_client: object, path: str, **_kwargs: object) -> bytes:
         paths.append(path)
         raise FileNotFoundError(path)
@@ -47,7 +43,6 @@ def read_files(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def yes(*_args: object, **_kwargs: object) -> bool:
         return True
 
-    monkeypatch.setattr(OciGenAiClient, "embed", embed)
     monkeypatch.setattr(ObjectStorageClient, "get", get)
     for name in (
         "artifact_language_compatible",
@@ -248,28 +243,69 @@ async def test_after_discarding_reprocessing_uses_the_serving_version(
     assert (await _input_of_held(case))[0] == f"ex_base_{case.suffix}"
 
 
-async def test_discarding_during_a_job_does_not_change_its_input() -> None:
-    """実行中の工程が読む抽出は、候補を破棄しても替わらない。"""
-    case, candidate, extraction = await _waiting_case("discard-running")
-    await _run(case, IngestionJobPhase.EXTRACT)
-    await case.client.create_ingestion_job(
-        IngestionJob(
-            id=f"job-{uuid4().hex[:16]}",
-            document_id=case.document_id,
-            recipe_id=case.recipe_id,
-            recipe_revision=1,
-            parser_profile="generic",
-            status=IngestionJobStatus.QUEUED,
-            phase=_CHUNK,
-            queued_at=datetime.now(UTC),
-        )
-    )
-    await case.client.update_document_recipe_status(
-        recipe_id=case.recipe_id, status=FileStatus.CHUNKING
-    )
+async def test_discarding_keeps_chunks_waiting_to_be_indexed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """候補の後に作った分割結果があれば、破棄の後の索引もその分割結果と抽出を組にして使う。"""
+    case, candidate, extraction = await _waiting_case("chunked")
+
+    async def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise IngestionUserError("合成の失敗です。")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(IngestionPipeline, "index_chunked", unavailable)
+        await _run(case, _CHUNK)
+    assert (await case.recipe())["pending_chunk_set_id"]
     await case.store.discard_candidate(case.document_id, case.recipe_id, candidate)
-    assert await case.held() is None
-    assert (await case.recipe())["active_extraction_recipe_id"] == extraction
-    assert await case.client.get_document_extraction_artifact(
-        document_id=case.document_id, extraction_recipe_id=extraction
-    )
+
+    await _run(case, _INDEX)
+
+    used, text = await _input_of_held(case)
+    assert used == extraction and "cand" in text
+
+
+@pytest.mark.parametrize("outcome", ["failed", "cancelled", "stopped"])
+async def test_discarding_during_a_job_takes_effect_after_it(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    """実行中の工程が読む抽出は替えず、job の後は使用中の版から作る。"""
+    case, candidate, extraction = await _waiting_case("discard-running")
+    chunk = IngestionPipeline.chunk_reviewed
+
+    async def discard_then_end(
+        pipeline: IngestionPipeline, document_id: str, **kwargs: Any
+    ) -> object:
+        await case.store.discard_candidate(case.document_id, case.recipe_id, candidate)
+        recipe = await case.recipe()
+        assert await case.held() is None
+        assert recipe["active_extraction_recipe_id"] == extraction
+        versions = await _history(case.client, case.document_id, case.recipe_id)
+        assert candidate not in {version.chunk_set_id for version in versions}
+        await chunk(pipeline, document_id, **kwargs)
+        if outcome == "failed":
+            raise IngestionUserError("合成の失敗です。")
+        # 止まった worker の job は、利用者が取り消しても後始末が走らない。
+        await _execute_sql(
+            case.client,
+            "UPDATE rag_ingestion_jobs SET status = 'CANCELLED' WHERE recipe_id = :r"
+            " AND status = 'RUNNING'",
+            {"r": case.recipe_id},
+        )
+        raise IngestionCancelledError if outcome == "cancelled" else KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(IngestionPipeline, "chunk_reviewed", discard_then_end)
+        if outcome == "stopped":
+            with pytest.raises(KeyboardInterrupt):
+                await _run(case, _CHUNK)
+        else:
+            await _run(case, _CHUNK)
+            recipe = await case.recipe()
+            assert recipe["active_extraction_recipe_id"] == f"ex_base_{case.suffix}"
+            assert await case.client.get_chunk_set(candidate) is None
+
+    await _run(case, _CHUNK)
+
+    used, text = await _input_of_held(case)
+    assert used == f"ex_base_{case.suffix}" and "base" in text
+    assert await case.client.get_chunk_set(candidate) is None

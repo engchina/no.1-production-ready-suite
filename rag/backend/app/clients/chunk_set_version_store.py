@@ -20,12 +20,14 @@ from app.clients.chunk_set_retention_store import _DUE_SQL
 from app.clients.oracle import (
     _NOT_DOCUMENT_SUMMARY_CHUNK_SQL,
     ACTIVATION_HOLD_KEY,
+    DISCARDED_HOLD_KEY,
     IngestionJobFence,
     OracleClient,
     OracleConnectionProtocol,
     RecipeActivationConflictError,
     _delete_chunk_set_outputs,
     _delete_unpublished_chunk_sets,
+    _discarded_candidate_sql,
     _document_recipe_row,
     _execute,
     _fetch_one,
@@ -59,7 +61,7 @@ _AWAITING_REVIEW_STATUSES = frozenset(
     {FileStatus.PREPROCESSED.value, FileStatus.REVIEW.value, FileStatus.CHUNKED.value}
 )
 _ACTIVE_JOB_SQL = """
-SELECT 1 AS running FROM rag_ingestion_jobs
+SELECT job_id FROM rag_ingestion_jobs
 WHERE recipe_id = :recipe_id AND status IN ('QUEUED', 'RUNNING')
 FETCH FIRST 1 ROWS ONLY
 """
@@ -294,14 +296,10 @@ class ChunkSetVersionStore:
             hold = _hold_of(candidate) if candidate is not None else None
             if candidate is None or hold is None or hold.get("resumed"):
                 return
-            _execute(
+            _write_metrics(
                 connection,
-                "UPDATE rag_chunk_sets SET metrics_json = :metrics_json WHERE chunk_set_id = :id",
-                {
-                    "id": candidate["chunk_set_id"],
-                    "metrics_json": _json_bind({ACTIVATION_HOLD_KEY: {**hold, "resumed": True}}),
-                },
-                input_sizes=_json_input_sizes("metrics_json"),
+                str(candidate["chunk_set_id"]),
+                {ACTIVATION_HOLD_KEY: {**hold, "resumed": True}},
             )
             _point_recipe_at(
                 connection,
@@ -315,9 +313,8 @@ class ChunkSetVersionStore:
     async def discard_candidate(self, document_id: str, recipe_id: str, chunk_set_id: str) -> None:
         """確認待ちの候補を消す。確認待ちでない版は消さない（``KeyError``）。
 
-        取込中・失敗の後でも消せる。レシピの行が候補の抽出・ファイルを指していれば検索に出している
-        版へ戻し、続きの工程が破棄した版から作らないようにする。候補より新しい作業中の結果と、実行中の
-        job の入力は変えない。
+        取込中・失敗の後でも消せる。実行中の job は候補の抽出を読んでいるので、取込中は確認待ちから
+        外すだけにし、job の後で消す（``remove_discarded``）。
         """
 
         def operation(connection: OracleConnectionProtocol) -> None:
@@ -327,34 +324,46 @@ class ChunkSetVersionStore:
             candidate = _held_candidate(connection, document_id, recipe_id)
             if candidate is None or candidate["chunk_set_id"] != chunk_set_id:
                 raise KeyError("指定の版が見つかりません。")
+            hold = _hold_of(candidate) or {}
             if _fetch_one(connection, _ACTIVE_JOB_SQL, {"recipe_id": recipe_id}) is None:
-                recipe = _document_recipe_row(locked)
-                hold = _hold_of(candidate) or {}
-                serving = _fetch_one(
+                _remove_candidate(connection, _document_recipe_row(locked), candidate, hold)
+            else:
+                _write_metrics(connection, chunk_set_id, {DISCARDED_HOLD_KEY: dict(hold)})
+
+        await self._oracle._run_transaction(operation, retry_deadlocks=True)
+
+    async def remove_discarded(
+        self, document_id: str, recipe_id: str, *, starting_job_id: str | None = None
+    ) -> None:
+        """取込中に破棄した候補を、job の終わりか次の job の始めに消す。
+
+        候補の抽出を読み得る job（始めようとしている job を除く）があれば、その job に任せる。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            locked = _select_document_recipe_for_update(connection, document_id, recipe_id)
+            if locked is None:
+                return
+            job = _fetch_one(connection, _ACTIVE_JOB_SQL, {"recipe_id": recipe_id})
+            if job is not None and job["job_id"] != starting_job_id:
+                return
+            discarded = _fetch_one(
+                connection,
+                f"""
+                SELECT chunk_set_id, extraction_recipe_id, metrics_json FROM rag_chunk_sets
+                WHERE recipe_id = :recipe_id AND is_active = 0 AND retired_at IS NULL
+                  AND {_discarded_candidate_sql()}
+                """,  # nosec B608 - 値はすべて bind。組み立てるのは固定の条件だけ。
+                {"recipe_id": recipe_id},
+            )
+            if discarded is not None:
+                hold = _json_loads(discarded.get("metrics_json")).get(DISCARDED_HOLD_KEY)
+                _remove_candidate(
                     connection,
-                    """
-                    SELECT extraction_recipe_id FROM rag_chunk_sets
-                    WHERE recipe_id = :recipe_id AND is_active = 1
-                    """,
-                    {"recipe_id": recipe_id},
+                    _document_recipe_row(locked),
+                    discarded,
+                    hold if isinstance(hold, Mapping) else {},
                 )
-                reads_candidate = (
-                    recipe["active_extraction_recipe_id"] == candidate["extraction_recipe_id"]
-                )
-                same_file = recipe["preprocess_artifact"] == hold.get("preprocess_artifact")
-                _point_recipe_at(
-                    connection,
-                    recipe_id,
-                    extraction_recipe_id=(
-                        _optional_str((serving or {}).get("extraction_recipe_id"))
-                        if reads_candidate
-                        else None
-                    ),
-                    preprocess_artifact=(
-                        hold.get("serving_preprocess_artifact") if same_file else None
-                    ),
-                )
-            _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=[candidate])
 
         await self._oracle._run_transaction(operation, retry_deadlocks=True)
 
@@ -475,6 +484,66 @@ def _held_candidate(
 def _hold_of(row: Mapping[str, object]) -> Mapping[str, object] | None:
     hold = _json_loads(row.get("metrics_json")).get(ACTIVATION_HOLD_KEY)
     return hold if isinstance(hold, Mapping) else None
+
+
+def _write_metrics(
+    connection: OracleConnectionProtocol, chunk_set_id: str, metrics: Mapping[str, object]
+) -> None:
+    _execute(
+        connection,
+        "UPDATE rag_chunk_sets SET metrics_json = :metrics_json WHERE chunk_set_id = :id",
+        {"id": chunk_set_id, "metrics_json": _json_bind(metrics)},
+        input_sizes=_json_input_sizes("metrics_json"),
+    )
+
+
+def _remove_candidate(
+    connection: OracleConnectionProtocol,
+    recipe: Mapping[str, object],
+    candidate: Mapping[str, object],
+    hold: Mapping[str, object],
+) -> None:
+    """破棄した候補を消し、続きの工程が破棄した版から作らないようにする。
+
+    レシピの行が候補の抽出・ファイルを指していれば、検索に出している版へ戻す。候補より新しい作業中の
+    結果（別の抽出・ファイルと、候補の抽出から作った索引の前の分割結果）があれば変えない。
+    """
+    recipe_id = str(recipe["recipe_id"])
+    extraction_id = candidate["extraction_recipe_id"]
+    chunked = _fetch_one(
+        connection,
+        """
+        SELECT chunk_set_id FROM rag_chunk_sets
+        WHERE recipe_id = :recipe_id AND extraction_recipe_id = :extraction_recipe_id
+          AND status = 'CHUNKED' AND is_active = 0
+        FETCH FIRST 1 ROWS ONLY
+        """,
+        {"recipe_id": recipe_id, "extraction_recipe_id": extraction_id},
+    )
+    if chunked is None:
+        serving = _fetch_one(
+            connection,
+            """
+            SELECT extraction_recipe_id FROM rag_chunk_sets
+            WHERE recipe_id = :recipe_id AND is_active = 1
+            """,
+            {"recipe_id": recipe_id},
+        )
+        reads_candidate = recipe["active_extraction_recipe_id"] == extraction_id
+        same_file = recipe["preprocess_artifact"] == hold.get("preprocess_artifact")
+        _point_recipe_at(
+            connection,
+            recipe_id,
+            extraction_recipe_id=(
+                _optional_str((serving or {}).get("extraction_recipe_id"))
+                if reads_candidate
+                else None
+            ),
+            preprocess_artifact=hold.get("serving_preprocess_artifact") if same_file else None,
+        )
+    _delete_chunk_set_outputs(
+        connection, document_id=str(recipe["document_id"]), chunk_sets=[candidate]
+    )
 
 
 def _point_recipe_at(

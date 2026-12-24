@@ -191,6 +191,8 @@ _SERVED_CHUNK_SET_SQL = "(cs.is_active = 1 AND cs.status = 'INDEXED')"
 # 索引済みで、検索に出す前の確認を待っている候補（#4170）。``metrics_json`` の印で、同じく検索に
 # 出していない途中の job の残骸と区別する。印はレシピごとに 1 件だけ（``ChunkSetVersionStore``）。
 ACTIVATION_HOLD_KEY = "activation_hold"
+# 取込中に破棄した候補の印。確認待ちとしては扱わず、job の後で消す（#4170）。
+DISCARDED_HOLD_KEY = "discarded_hold"
 type MetadataValue = JsonValue
 type DbCallRunner = Callable[[Callable[[], Any]], Awaitable[Any]]
 T = TypeVar("T")
@@ -2779,7 +2781,13 @@ class OracleClient:
                     WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
                       AND h.retired_at IS NULL AND {held_sql}
                     FETCH FIRST 1 ROWS ONLY
-                ) AS candidate_recipe_subset
+                ) AS candidate_recipe_subset,
+                (
+                    SELECT h.chunk_set_id FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {discarded_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS discarded_chunk_set_id
             FROM rag_document_recipes r
             LEFT JOIN rag_chunk_sets cs
               ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2790,6 +2798,7 @@ class OracleClient:
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 held_sql=_held_candidate_sql("h."),
+                discarded_sql=_discarded_candidate_sql("h."),
             ),
             _with_tenant_bind({"document_id": document_id}),
         )
@@ -2834,7 +2843,13 @@ class OracleClient:
                     WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
                       AND h.retired_at IS NULL AND {held_sql}
                     FETCH FIRST 1 ROWS ONLY
-                ) AS candidate_recipe_subset
+                ) AS candidate_recipe_subset,
+                (
+                    SELECT h.chunk_set_id FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {discarded_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS discarded_chunk_set_id
             FROM rag_document_recipes r
             LEFT JOIN rag_chunk_sets cs
               ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2845,6 +2860,7 @@ class OracleClient:
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 held_sql=_held_candidate_sql("h."),
+                discarded_sql=_discarded_candidate_sql("h."),
             ),
             _with_tenant_bind({"document_id": document_id, "recipe_id": recipe_id}),
         )
@@ -13209,6 +13225,11 @@ def _held_candidate_sql(prefix: str = "") -> str:
     return f"JSON_EXISTS({prefix}metrics_json, '$.{ACTIVATION_HOLD_KEY}')"
 
 
+def _discarded_candidate_sql(prefix: str = "") -> str:
+    """取込中に破棄した候補（``DISCARDED_HOLD_KEY`` の印のある chunk_set）の述語（#4170）。"""
+    return f"JSON_EXISTS({prefix}metrics_json, '$.{DISCARDED_HOLD_KEY}')"
+
+
 def _readable_version_sql(prefix: str = "") -> str:
     """ID で読める版（検索に出している版・退役した版・確認待ちの候補）の述語（#4168・#4170）。"""
     return (
@@ -16837,6 +16858,7 @@ def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
         "pending_chunk_set_id": _optional_str(normalized.get("pending_chunk_set_id")),
         "activation_hold": _json_loads(normalized.get("activation_hold")) or None,
         "candidate_recipe_subset": _json_loads(normalized.get("candidate_recipe_subset")) or None,
+        "discarded_chunk_set_id": _optional_str(normalized.get("discarded_chunk_set_id")),
         "config_revision": max(1, _int_value(normalized.get("config_revision")) or 1),
         "materialized_revision": _optional_int(normalized.get("materialized_revision")),
         "error_message": _optional_str(normalized.get("error_message")),

@@ -3313,6 +3313,7 @@ async def _materialize_experiment_candidate(
         return _RecipeJobResult(switched=False)
     if waiting:
         await ChunkSetVersionStore(oracle).resume_from_candidate(job.document_id, recipe_id)
+    await _remove_discarded_candidate(oracle, recipe_at_start, starting_job_id=job.id)
     await oracle.update_document_recipe_status(
         recipe_id=recipe_id,
         status=_PHASE_TO_RUNNING_STATUS[job.phase],
@@ -6486,6 +6487,20 @@ async def _mark_recipe_job_failed(
         failed_phase=failed_phase,
         error_message=error_message[:2000],
     )
+    await _remove_discarded_candidate(oracle, row)
+
+
+async def _remove_discarded_candidate(
+    oracle: OracleClient,
+    recipe: Mapping[str, object] | None,
+    *,
+    starting_job_id: str | None = None,
+) -> None:
+    """取込中に破棄した確認待ちの版があれば消し、レシピの行を検索に出している版へ戻す(#4170)。"""
+    if recipe is not None and recipe.get("discarded_chunk_set_id"):
+        await ChunkSetVersionStore(oracle).remove_discarded(
+            str(recipe["document_id"]), str(recipe["recipe_id"]), starting_job_id=starting_job_id
+        )
 
 
 async def _restore_recipe_status_after_cancel(
@@ -6508,6 +6523,7 @@ async def _restore_recipe_status_after_cancel(
             else _restore_recipe_status_for_cancelled_phase(job.phase)
         ),
     )
+    await _remove_discarded_candidate(oracle, row)
 
 
 def _safe_ingestion_job_error_message(error: Exception) -> str:
