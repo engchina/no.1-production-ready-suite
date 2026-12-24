@@ -3303,13 +3303,14 @@ class OracleClient:
     async def served_extraction_ids(self, document_id: str) -> set[str]:
         """検索に出している版・退役した版・確認待ちの候補が読む抽出の ID。
 
-        再構築で上書きしない（#4115・#4168・#4170）。
+        再構築で上書きしない（#4115・#4168・#4170）。取込中に破棄した候補の分も含め、実行中の job の
+        新しい解析の結果を別の ID にして、破棄した版のものと区別する。
         """
         rows = await self._fetch_all(
             f"""
             SELECT DISTINCT extraction_recipe_id FROM rag_chunk_sets
             WHERE document_id = :document_id
-              AND {_readable_version_sql()}
+              AND ({_readable_version_sql()} OR {_discarded_candidate_sql()})
               AND status = 'INDEXED'
               AND extraction_recipe_id IS NOT NULL
             """,

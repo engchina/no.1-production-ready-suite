@@ -309,3 +309,48 @@ async def test_discarding_during_a_job_takes_effect_after_it(
     used, text = await _input_of_held(case)
     assert used == f"ex_base_{case.suffix}" and "base" in text
     assert await case.client.get_chunk_set(candidate) is None
+
+
+async def test_discarding_during_extraction_keeps_the_new_extraction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同じ設定で解析し直す間に破棄しても、新しい解析の結果とそのファイルを続きの工程が使う。"""
+    case, *_ = await _waiting_case("discard-extract")
+    # 解析の結果を実際の ID で持つ候補にする。
+    monkeypatch.setattr(ObjectStorageClient, "get", _return_text)
+    await _run_to_review(case)
+    await _run(case, _CHUNK)
+    candidate = str(await case.held())
+    extraction, _ = await _input_of_held(case)
+
+    async def discard_then_read(_client: object, _path: str, **_kwargs: object) -> bytes:
+        await case.store.discard_candidate(case.document_id, case.recipe_id, candidate)
+        return "破棄の後に解析した合成の本文です。".encode()
+
+    monkeypatch.setattr(ObjectStorageClient, "get", discard_then_read)
+    await _run_to_review(case)
+    newer = (await case.recipe())["active_extraction_recipe_id"]
+    assert newer not in {extraction, f"ex_base_{case.suffix}"}
+
+    await _run(case, _CHUNK)
+
+    used, text = await _input_of_held(case)
+    assert used == newer and "破棄の後に解析した" in text
+    hold = (await case.recipe())["activation_hold"]
+    assert isinstance(hold, dict)
+    assert hold["preprocess_artifact"]["file_name"] == _artifact("cand").file_name
+
+
+async def _return_text(_client: object, _path: str, **_kwargs: object) -> bytes:
+    return "候補を作った合成の本文です。".encode()
+
+
+async def _run_to_review(case: _Case) -> None:
+    """文書解析から再処理し、自動で投入された Chunk 作成の job は取り消して、確認の手前に戻す。"""
+    job_id = await _run(case, IngestionJobPhase.EXTRACT)
+    assert await _job_status(case, job_id) == IngestionJobStatus.SUCCEEDED
+    await _execute_sql(
+        case.client,
+        "DELETE FROM rag_ingestion_jobs WHERE recipe_id = :r AND status = 'QUEUED'",
+        {"r": case.recipe_id},
+    )

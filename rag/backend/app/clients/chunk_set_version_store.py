@@ -505,8 +505,8 @@ def _remove_candidate(
 ) -> None:
     """破棄した候補を消し、続きの工程が破棄した版から作らないようにする。
 
-    レシピの行が候補の抽出・ファイルを指していれば、検索に出している版へ戻す。候補より新しい作業中の
-    結果（別の抽出・ファイルと、候補の抽出から作った索引の前の分割結果）があれば変えない。
+    レシピの行が候補の抽出を指していれば、抽出とファイルを検索に出している版へ戻す。候補より新しい
+    作業中の結果（別の抽出、用意し直したファイル、候補の抽出から作った索引の前の分割結果）は変えない。
     """
     recipe_id = str(recipe["recipe_id"])
     extraction_id = candidate["extraction_recipe_id"]
@@ -520,7 +520,7 @@ def _remove_candidate(
         """,
         {"recipe_id": recipe_id, "extraction_recipe_id": extraction_id},
     )
-    if chunked is None:
+    if chunked is None and recipe["active_extraction_recipe_id"] == extraction_id:
         serving = _fetch_one(
             connection,
             """
@@ -529,16 +529,11 @@ def _remove_candidate(
             """,
             {"recipe_id": recipe_id},
         )
-        reads_candidate = recipe["active_extraction_recipe_id"] == extraction_id
         same_file = recipe["preprocess_artifact"] == hold.get("preprocess_artifact")
         _point_recipe_at(
             connection,
             recipe_id,
-            extraction_recipe_id=(
-                _optional_str((serving or {}).get("extraction_recipe_id"))
-                if reads_candidate
-                else None
-            ),
+            extraction_recipe_id=_optional_str((serving or {}).get("extraction_recipe_id")),
             preprocess_artifact=hold.get("serving_preprocess_artifact") if same_file else None,
         )
     _delete_chunk_set_outputs(
