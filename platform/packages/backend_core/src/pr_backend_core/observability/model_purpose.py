@@ -27,6 +27,7 @@ MODEL_CALL_PURPOSES = frozenset(
         "query.conditions",
         "query.subjects",
         "query.subject_roles",
+        "query.split",
         "query.embed",
         "document.embed",
         "sql.generate",

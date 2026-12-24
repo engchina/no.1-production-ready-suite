@@ -88,6 +88,9 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.stage.outline_sections": "起点の文書の目次から読む章節を選ぶ",
   "settings.answerPrompts.stage.outline_sections.condition":
     "検索方法の「起点の文書の目次から章節をモデルが選ぶ」を有効にしたとき（回答ごとに 1 回）",
+  "settings.answerPrompts.stage.question_requests": "長い質問を別々に調べる要求に分ける",
+  "settings.answerPrompts.stage.question_requests.condition":
+    "質問が全文検索の語の上限を超えたとき（回答ごとに 1 回）",
   "settings.answerPrompts.stage.small_talk": "挨拶・雑談への応答",
   "settings.answerPrompts.stage.small_talk.condition": "会話を踏まえた質問の書き換えが、発話を挨拶・雑談と分けたとき（検索しない）",
   "settings.answerPrompts.stage.generation": "回答の生成",

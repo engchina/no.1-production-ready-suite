@@ -1171,6 +1171,8 @@ class AnswerEngine:
                 if self._expand
                 else None
             ),
+            # 語の上限を超えた質問を要求に分ける(#3667)。要求別の補完(Chat の経路だけ)が使う。
+            split_question=lambda parts: run_async(lambda: self._split_question(state, parts)),
             # 長い根拠を分ける区切りに使う今の章節(#4682)。章節の拡張の設定には関係なく読む。
             current_section_paths=lambda chunk_ids: run_async(
                 lambda: self._current_section_paths(state, chunk_ids)
@@ -3807,6 +3809,43 @@ class AnswerEngine:
             discarded_ids=result.discarded[:50],
         )
         return result
+
+    async def _split_question(self, state: _SearchState, parts: Sequence[str]) -> list[list[int]]:
+        """質問の断片を回答のモデルに 1 回だけ渡し、要求ごとの断片の番号を返す(#3667)。
+
+        期限の扱いは章節の選択(``_choose_sections``)と同じ。失敗は例外のまま返し、呼び出し元の
+        rag_engine が縮退を記録して元の質問のまま続ける。
+        """
+        from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
+
+        from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
+        from app.rag.question_requests import (
+            QUESTION_REQUESTS_PROMPT,
+            QuestionRequests,
+            numbered_parts,
+        )
+
+        left = state.deadline.remaining() if state.deadline is not None else None
+        reserve = _reference_generation_reserve_seconds(self._settings)
+        if left is not None and left <= reserve:
+            raise TimeoutError("回答の期限の残りが生成の予約より少ない")
+        llm = self._reference_llm or OciEnterpriseAiClient(
+            settings=self._settings,
+            model_id=self._answer_model_id or enterprise_ai_default_model_id(self._settings),
+        )
+        text = await asyncio.wait_for(
+            async_call_with_model_purpose(
+                "query.split",
+                llm.generate,
+                numbered_parts(parts),
+                "",
+                system_prompt=QUESTION_REQUESTS_PROMPT,
+                response_schema=QuestionRequests.model_json_schema(),
+                response_schema_name="question_requests",
+            ),
+            None if left is None else left - reserve,
+        )
+        return [row.parts for row in QuestionRequests.model_validate_json(text).requests]
 
     def _outline_limit_chars(self) -> int:
         """目次の字数と選んだ章節 1 つの大きさの上限(#5816)。

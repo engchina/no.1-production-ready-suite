@@ -186,6 +186,12 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "retrieval",
         (("system", "app.rag.reference_sections:OUTLINE_SECTION_PROMPT"),),
     ),
+    # 全文検索の語の上限を超えた質問の断片を、別々に調べる要求に分ける（#3667）。
+    PromptStage(
+        "question_requests",
+        "retrieval",
+        (("system", "app.rag.question_requests:QUESTION_REQUESTS_PROMPT"),),
+    ),
     # 検索の要らない発話（挨拶・雑談）への根拠なしの短い応答（#5774）。
     PromptStage(
         "small_talk",

@@ -134,7 +134,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | `wiki` | Wiki の検索の経路（検索・回答プロファイルで使用を ON にしたときだけ。未準備は縮退にしない。失敗・時間切れ・原文の版や所属の変更なら Wiki の原文を足さず、通常検索の根拠だけで続行。#4941） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._wiki_sources` |
 | `evidence_section_paths` | 長い根拠を分ける区切りに使う今の章節の読み出しに失敗し、取込の章節で区切って続行 | `rag/backend/app/rag/answer_engine.py` |
 | `runtime_terms` | 登録用語の照合に失敗し、全文検索の文に語を足さずに続行 | `rag/packages/rag_engine/rag_engine/generation/answering.py::_prepare_term_context` |
-| `query_overflow` | 全文検索の超限補完に使う語の抽出（失敗は未検索として保存し、既存根拠を維持する） | `rag/packages/rag_engine/rag_engine/retrieval/query_overflow.py::search_overflow_requests` |
+| `query_overflow` | 全文検索の超限補完に使う語の抽出と、質問を要求に分ける回答のモデルの呼び出し（#3667。失敗は未検索として保存し、既存根拠を維持する） | `rag/packages/rag_engine/rag_engine/retrieval/query_overflow.py::search_overflow_requests` |
 | `entity_expansion` | 実体の拡張 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._entity_expansion` |
 | `graph` | 公開 Graph の原文の取得（失敗時は通常検索を続行。統合後の失効は回答を停止） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._search` |
 | `reference_graph` | 原文の参照経路の探索 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._graph_expansion` |

@@ -14,10 +14,10 @@ from rag_engine.retrieval.answer_requirements import answer_requirements
 class CoverageBudget:
     """全文検索の語数上限を超えた質問の、要求別の補完の予算（根拠の数・期限。回数は追加の検索の共有の枠で数える）。"""
 
-    # 補完で回答の材料に足す根拠の数の合計（要求ごとの検索の top_k は、これを要求の数で割った件数。#5173）。
-    max_chunks: int = 4
+    # 補完で回答の材料に足す根拠の数の合計（要求ごとの検索の top_k は、残りを残りの要求の数で割った件数。#5173・#3667）。
+    max_chunks: int = 8
     # 補完の全体の期限（秒）。期限を過ぎたら次の要求の検索を始めない（実行中の 1 回は中断しない）。
-    deadline_seconds: float = 10.0
+    deadline_seconds: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,8 @@ class CoverageUsage:
     chunks: int = 0
     elapsed_seconds: float = 0.0
     searched_queries: list[str] = field(default_factory=list)
+    # 今の要求の後に、まだ検索していない要求の数。要約のヒットの検索し直しが、その回数を奪わないために使う（#3667）。
+    pending: int = 0
 
     def remaining(self, budget: CoverageBudget) -> CoverageBudget:
         return replace(

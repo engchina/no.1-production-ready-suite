@@ -16,6 +16,7 @@ import pytest
 from rag_parser_core.extraction import DOCUMENT_SUMMARY_CONTENT_KIND
 
 from rag_engine.config import get_settings
+from rag_engine.dependencies import AnswerDependencies, bind_dependencies
 from rag_engine.generation import answering as a
 from rag_engine.generation.answer_records import _stored_chunk_answer_record
 from rag_engine.models.llm import RerankTextRank
@@ -219,6 +220,50 @@ def test_request_supplements_fill_the_cut_when_all_top_candidates_are_main_evide
     assert _keeps_main_evidence(_evidence(result))
     assert {"F1", "F2"} <= set(_evidence(result)) and "F3" in _evidence(result)
     assert trace["added_chunk_ids"] == ["F1", "F2"]
+
+
+def _split_dependencies(split: Any) -> AnswerDependencies:
+    """質問の分割だけを注入する（検索・rerank は ``_run`` のスタブ）。"""
+
+    def unused(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("呼び出さない")
+
+    return AnswerDependencies(unused, unused, unused, unused, unused, split_question=split)
+
+
+def test_answer_flow_searches_each_request_of_the_split_question(monkeypatch: pytest.MonkeyPatch) -> None:
+    """注入した分割が回答の流れから呼ばれ、要求ごとの検索の根拠が足される（決定 D-3667）。"""
+    harness = Harness({QUESTION: ["A2", "C2"], "(1)": ["E1"], "(2)": ["F1"]}, SCORES)
+    calls: list[list[str]] = []
+
+    def split(parts: Any) -> list[list[int]]:
+        calls.append(list(parts))
+        return [[1, 2], [1, 3]]
+
+    with bind_dependencies(_split_dependencies(split)):
+        result = _run(monkeypatch, harness)
+
+    assert calls == [["対象は合成A。", "(1) 合成の手順を教えてください。", "(2) 合成の設定を教えてください。"]]
+    trace = result.generation_trace["query_overflow"]
+    assert trace["split"]["status"] == "split"
+    assert [(row["request_id"], row["status"]) for row in trace["requests"]] == [("Q1.1", "candidate_found"), ("Q1.2", "candidate_found")]
+    assert trace["added_chunk_ids"] == ["E1", "F1"]
+    assert _step(result, "検索上限の要求別補完")["質問の分割"] == "要求に分けた"
+    assert _keeps_main_evidence(_evidence(result))
+
+
+def test_split_requests_leave_the_searches_of_the_guide_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """要求の検索が共有の枠を使い切らず、業務ガイドの任意の手順の検索が残る（決定 D-3667）。"""
+    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "合成の工程", "retrieval_hints": ["工程F"], "required": False}])
+    assert guide is not None
+    harness = Harness({"工程F": ["F1"], "(1)": ["E1"], "(2)": ["D2"], QUESTION: ["A2", "C2"]}, SCORES)
+
+    with bind_dependencies(_split_dependencies(lambda parts: [[1, 2], [1, 3]])):
+        result = _run(monkeypatch, harness, guide=guide, extra_retrieval_max_queries=2)
+
+    trace = result.generation_trace["query_overflow"]
+    assert [row["status"] for row in trace["requests"]] == ["candidate_found", "unsearched_budget"]
+    assert [query for query, _ in harness.searches if "工程F" in query]
 
 
 def test_guide_step_supplements_use_the_same_cut_and_merge(monkeypatch: pytest.MonkeyPatch) -> None:

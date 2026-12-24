@@ -1566,22 +1566,22 @@ class Settings(
         ),
     )
     rag_request_coverage_max_chunks: int = Field(
-        default=4,
+        default=8,
         ge=0,
         le=12,
         description=(
             "全文検索の語数上限を超えた質問の要求別の補完で、回答の材料に足す根拠の数の上限"
-            "(#1279)。要求ごとの検索は、これを要求の数で割った件数(切り上げ)で rerank・関連度の"
-            "下限の後に切る(#5173)。"
+            "(#1279)。要求ごとの検索は、残りをまだ検索していない要求の数で割った件数(切り上げ)で"
+            " rerank・関連度の下限の後に切る(#5173・#3667)。"
         ),
     )
     rag_request_coverage_deadline_seconds: float = Field(
-        default=10.0,
+        default=60.0,
         ge=0,
         le=60,
         description=(
             "全文検索の語数上限を超えた質問の要求別の補完の期限(秒)。過ぎたら次の要求の検索を"
-            "始めない(#1279)。"
+            "始めない(#1279)。質問を要求に分けるモデルの呼び出しの時間は含めない(#3667)。"
         ),
     )
     rag_extra_retrieval_max_queries: int = Field(

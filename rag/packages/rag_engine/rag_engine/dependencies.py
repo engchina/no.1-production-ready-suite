@@ -64,6 +64,8 @@ class AnswerDependencies:
     search_expansions: Callable[..., Sequence[Any]] | None = None
     # 独立の経路（Wiki。#4941）の原文。通常検索の候補を渡さず、根拠の最後に集合として足す。
     additional_sources: Callable[[], Sequence[Any]] | None = None
+    # 全文検索の語の上限を超えた質問の断片（文字列の列）を、要求ごとの断片の番号（1 から）の列に分ける（#3667）。
+    split_question: Callable[[Sequence[str]], Sequence[Sequence[int]]] | None = None
 
 
 _active: ContextVar[AnswerDependencies | None] = ContextVar("rag_engine_answer_dependencies", default=None)
@@ -120,6 +122,20 @@ def injected_additional_sources() -> list[Any]:
     """注入された独立の経路の原文（#4941）。注入が無ければ空。"""
     current = _active.get()
     return [] if current is None or current.additional_sources is None else list(current.additional_sources())
+
+
+def injected_question_split() -> Callable[[Sequence[str]], Sequence[Sequence[int]]] | None:
+    """注入された、質問の断片を要求に分けるモデルの呼び出し（#3667）。呼出回数を数える。注入が無ければ None（分けない）。"""
+    current = _active.get()
+    if current is None or current.split_question is None:
+        return None
+    split = current.split_question
+
+    def call(parts: Sequence[str]) -> Sequence[Sequence[int]]:
+        _count_llm_call()
+        return split(parts)
+
+    return call
 
 
 def injected_context_references(*, seeds: Mapping[str, str], present: Sequence[str]) -> list[Any] | None:

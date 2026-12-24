@@ -39,6 +39,7 @@ from rag_engine.dependencies import (
     check_adb_hybrid_search_ready,
     injected_context_chunks,
     injected_embedder,
+    injected_question_split,
     injected_search_expansions,
     parse_multimodal_response,
     parse_text_response,
@@ -195,7 +196,7 @@ from rag_engine.knowledge.runtime_knowledge import (
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.models.storage import AdbHybridSearchUnavailable
 from rag_engine.resources.context_expansion_trace import bind_context_read_receipt
-from rag_engine.resources.deadline import deadline_cut_short
+from rag_engine.resources.deadline import deadline_cut_short, remaining_seconds
 from rag_engine.resources.rerank_diagnostics import bind_rerank_context
 from rag_engine.resources.runtime import resolve_prompt
 from rag_engine.resources.structured_failures import structured_failure_details
@@ -2551,6 +2552,14 @@ def _context_owner_keys(context: AnswerContext) -> dict[str, str]:
     return owners
 
 
+def _optional_guide_plan(plan: GuidePlan) -> GuidePlan:
+    """必須参照の取得後に、通常の枠から実行する手順（参照なしの補助検索と任意の手順）だけの計画。"""
+    return replace(
+        plan,
+        steps=tuple(replace(step, references=()) if step.required else step for step in plan.steps if not step.required or step.references),
+    )
+
+
 def _search_guide_steps(
     question: str,
     context: AnswerContext,
@@ -2629,11 +2638,7 @@ def _search_guide_steps(
             summary_research=summary_research,
         )
 
-    # 必須参照の取得後、参照なしの補助検索と任意手順だけを通常の枠から実行する。
-    optional_steps = tuple(
-        replace(step, references=()) if step.required else step for step in plan.steps if not step.required or step.references
-    )
-    optional_plan = replace(plan, steps=optional_steps)
+    optional_plan = _optional_guide_plan(plan)
     kind_limit = int(getattr(settings, "guide_step_max_queries", 0) or 0)
     if summary_research is not None:
         # 必須の取得の間の検索し直しは、この後の任意の手順の検索の回数（枠の残りで決まる）を奪わない。
@@ -3751,6 +3756,14 @@ def _expand_evidence(
     coverage_usage = CoverageUsage()
     # 補いの検索で当たった文書全体の要約を、その文書の本文の根拠に置き換える検索し直しの枠と記録（#5244）。
     summary_research = SummaryHitResearch(budget=extra_budget, reserve_seconds=_generation_reserve_seconds(settings))
+    # 要求別の補完は業務ガイドの手順より先に動くので、任意の手順の検索の回数を残す。要約のヒットの検索し直しは、
+    # それに加えて、まだ検索していない要求の回数も残す（#3667）。
+    guide_held = (
+        len(planned_searches(_optional_guide_plan(guide_plan), extra_budget.allowance(settings.guide_step_max_queries)))
+        if guide_plan is not None and settings.guide_step_retrieval_enabled
+        else 0
+    )
+    summary_research.held = lambda: coverage_usage.pending + guide_held
     section_state: dict[str, Any] = {}
     # 業務ガイドの手順が参照する文書と頁（#2828）。章節の拡張はこの範囲の起点を先に広げ、回答の「回答に未反映の
     # 関連章節」はこの文書の章節を残す。
@@ -3796,9 +3809,7 @@ def _expand_evidence(
             summary_research=summary_research,
         )
 
-    with _execution_step(
-        "検索上限の要求別補完", "全文検索の語数上限に達した質問を、元の要求と共通条件に分けて検索します。"
-    ) as overflow_step:
+    with _execution_step("検索上限の要求別補完", "全文検索の語数上限に達した質問を、別々に調べる要求に分けて検索します。") as overflow_step:
         overflow_step.input(
             lambda: {
                 "原質問": request_text,
@@ -3828,6 +3839,9 @@ def _expand_evidence(
             existing_keys=main_keys,
             initial_query_overflowed=any(item.get("truncated") for item in text_search_info.tokenization_traces),
             allow_split=not settings.original_query_only,
+            split=injected_question_split(),
+            held_queries=guide_held,
+            out_of_time=lambda: (left := remaining_seconds()) is not None and left <= _generation_reserve_seconds(settings),
         )
         for result in overflow_results:
             supplement_pool.extend(result.context.expansion_records)
@@ -3856,6 +3870,11 @@ def _expand_evidence(
                 f"要求 {len(statuses)} 件、合わせる根拠 {len(overflow_candidates)} 件"
                 f"（主の検索の根拠と重複して除いた候補 {covered_count} 件）"
             )
+            if split_status := (overflow_trace.get("split") or {}).get("status"):
+                overflow_step.field(
+                    "質問の分割",
+                    {"split": "要求に分けた", "failed": "失敗（元の質問のまま続行）"}.get(split_status, "分けていない"),
+                )
             overflow_step.field("追加検索の残り", str(extra_budget.remaining))
             overflow_step.field("未検索", str(sum(status.startswith("unsearched_") for status in statuses)))
             overflow_step.field("失敗", str(statuses.count("failed")))
@@ -4178,7 +4197,6 @@ def _expand_context_by_sections(
     """
     from rag_engine.dependencies import section_dependencies
     from rag_engine.generation import section_expansion as sections
-    from rag_engine.resources.deadline import remaining_seconds
 
     ports = section_dependencies()
     if state is None:

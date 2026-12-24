@@ -1,6 +1,9 @@
-"""検索超限の要求 ID・実行事実・共有予算を守る回帰。"""
+"""検索超限の要求 ID・実行事実・共有予算を守る回帰。
 
-from collections.abc import Callable
+決定 D-3667（rag/docs/decisions/D-3667-split-overflowed-question-by-model.md）を確かめる。
+"""
+
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -111,30 +114,135 @@ def test_no_overflow_does_not_run_extra_search() -> None:
     assert budget.remaining == 8
 
 
-def test_original_request_and_shared_preamble_are_used_without_model() -> None:
-    question = "対象は ID-123、版は v2.3 です。\n(1) 接続の手順を教えてください。\n(2) 設定の確認方法を教えてください。"
-    queries: list[str] = []
+QUESTION = "対象は ID-123、版は v2.3 です。\n(1) 接続の手順を教えてください。\n(2) 設定の確認方法を教えてください。"
+
+
+def _run_split(
+    split: Callable[[Sequence[str]], Sequence[Sequence[int]]] | None,
+    *,
+    question: str = QUESTION,
+    truncated: bool = True,
+    searched: Sequence[str] = (QUESTION,),
+    maximum: int = 8,
+    max_chunks: int = 8,
+) -> tuple[list[tuple[str, int]], dict[str, Any]]:
+    """質問の分割を渡して補いの検索を流し、実行した検索（文, top_k）と記録を返す。"""
+    calls: list[tuple[str, int]] = []
 
     def retrieve(text: str, top_k: int) -> SimpleNamespace:
-        queries.append(text)
-        return SimpleNamespace(records=[])
+        calls.append((text, top_k))
+        return SimpleNamespace(records=[_uid(f"{text}-{n}") for n in range(top_k)])
 
-    def tokenize(text: str) -> TextSearchTokenizationResult:
-        return TextSearchTokenizationResult(tokens=("語",), oracle_text_query="{語}", truncated_count=int(text == question))
-
-    results, trace = search_overflow_requests(
+    _, trace = search_overflow_requests(
         question,
-        tokenize=tokenize,
+        tokenize=lambda text: replace(_tokens(text), truncated_count=int(truncated and text == question)),
         retrieve=retrieve,
+        extra_budget=ExtraRetrievalBudget(maximum),
+        coverage_budget=CoverageBudget(max_chunks=max_chunks),
+        usage=CoverageUsage(),
+        searched_queries=searched,
+        initial_query_overflowed=not truncated,
+        split=split,
+    )
+    return calls, trace
+
+
+def test_overflowed_question_is_searched_by_the_original_text_of_each_request() -> None:
+    """モデルは断片の番号だけを返し、検索文は原文の断片から作る。範囲外・重複・空の番号は使わない（#3667）。"""
+    received: list[Sequence[str]] = []
+
+    def split(parts: Sequence[str]) -> list[list[int]]:
+        received.append(parts)
+        return [[3, 1, 2, 99], [1, 2, 4, 0, -1], [2, 1, 3], [99], []]
+
+    calls, trace = _run_split(split)
+    assert received == [["対象は ID-123、", "版は v2.3 です。", "(1) 接続の手順を教えてください。", "(2) 設定の確認方法を教えてください。"]]
+    assert calls == [
+        ("対象は ID-123、版は v2.3 です。 (1) 接続の手順を教えてください。", 4),
+        ("対象は ID-123、版は v2.3 です。 (2) 設定の確認方法を教えてください。", 4),
+    ]
+    assert [row["request_id"] for row in trace["requests"]] == ["Q1.1", "Q1.2"]
+    assert trace["split"].pop("elapsed_ms") >= 0
+    assert trace["split"] == {"status": "split", "parts": 4, "requests": 2}
+    assert trace["llm_calls"] == 1
+
+
+def test_one_request_with_every_part_is_the_searched_question() -> None:
+    """全部の断片を 1 件で返したら元の質問と同じ文になり、検索し直さない（改行を含む質問でも。#5160）。"""
+    calls, trace = _run_split(lambda parts: [[1, 2, 3, 4]])
+    assert calls == []
+    assert [row["status"] for row in trace["requests"]] == ["already_searched"]
+
+
+def test_parts_do_not_cut_numbers() -> None:
+    received: list[Sequence[str]] = []
+    _run_split(lambda parts: received.append(parts) or [], question="金額は 1,000.5 円、版は 2.3. Then explain, briefly")
+    assert received == [["金額は 1,000.5 円、", "版は 2.3.", "Then explain,", "briefly"]]
+
+
+@pytest.mark.parametrize("count", [5, 8])
+def test_every_request_is_searched_within_the_default_budget(count: int) -> None:
+    """足す根拠の合計の既定で、要求が枠を取り合って検索されないことがない（#3667）。"""
+    question = "".join(f"項目{n}。" for n in range(count))
+    calls, trace = _run_split(lambda parts: [[n] for n in range(1, count + 1)], question=question, max_chunks=CoverageBudget().max_chunks)
+    assert len(calls) == count and sum(top_k for _, top_k in calls) == 8
+    assert {row["status"] for row in trace["requests"]} == {"candidate_found"}
+
+
+def test_failed_or_empty_split_keeps_the_current_flow() -> None:
+    def fail(parts: Sequence[str]) -> list[list[int]]:
+        raise TimeoutError("秘密の詳細")
+
+    for split, status in ((fail, "failed"), (lambda parts: [], "not_split"), (lambda parts: [[99]], "not_split")):
+        calls, trace = _run_split(split)
+        assert calls == []
+        assert trace["split"]["status"] == status and trace["llm_calls"] == 1
+        assert [(row["request_id"], row["status"]) for row in trace["requests"]] == [("Q1", "already_searched")]
+        assert "秘密" not in str(trace)
+
+
+def test_requests_stop_when_only_the_generation_time_is_left() -> None:
+    """回答の期限の残りが生成の予約だけになったら、残りの要求の検索を始めない（#3667）。"""
+    left = iter([False, True])
+    _, trace = search_overflow_requests(
+        QUESTION,
+        tokenize=lambda text: replace(_tokens(text), truncated_count=int(text == QUESTION)),
+        retrieve=lambda text, top_k: SimpleNamespace(records=[]),
         extra_budget=ExtraRetrievalBudget(8),
         coverage_budget=CoverageBudget(),
         usage=CoverageUsage(),
+        split=lambda parts: [[1, 3], [1, 4]],
+        out_of_time=lambda: next(left),
     )
-    assert len(results) == 1
-    assert [result.request_id for result in results] == ["Q1"]
-    assert queries == [question]
-    assert all("ID-123" in query and "v2.3" in query for query in queries)
-    assert trace["llm_calls"] == 0
+    assert [row["status"] for row in trace["requests"]] == ["no_candidates", "unsearched_deadline"]
+
+
+def test_held_queries_are_left_for_the_guide_steps() -> None:
+    budget = ExtraRetrievalBudget(5)
+    _, trace = search_overflow_requests(
+        QUESTION,
+        tokenize=lambda text: replace(_tokens(text), truncated_count=int(text == QUESTION)),
+        retrieve=lambda text, top_k: SimpleNamespace(records=[]),
+        extra_budget=budget,
+        coverage_budget=CoverageBudget(),
+        usage=CoverageUsage(),
+        split=lambda parts: [[1, 3], [1, 4]],
+        held_queries=4,
+    )
+    assert [row["status"] for row in trace["requests"]] == ["no_candidates", "unsearched_budget"]
+    assert budget.remaining == 4
+
+
+def test_model_is_not_called_when_the_split_cannot_be_used() -> None:
+    """質問自体が上限を超えない・断片が 1 つ・追加の検索の枠が無いときは、モデルを呼ばない（#3667）。"""
+
+    def split(parts: Sequence[str]) -> list[list[int]]:
+        raise AssertionError("呼び出さない")
+
+    cases: list[dict[str, Any]] = [{"truncated": False}, {"question": "断片が 1 つの質問"}, {"maximum": 0}, {"max_chunks": 0}]
+    for options in cases:
+        _, trace = _run_split(split, **options)
+        assert trace["llm_calls"] == 0
 
 
 def _uid(name: str) -> SimpleNamespace:
@@ -142,7 +250,7 @@ def _uid(name: str) -> SimpleNamespace:
 
 
 def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit() -> None:
-    """要求ごとの検索の top_k は、足す根拠の上限を要求の数で割った件数（切り上げ）と残りの小さい方（#5173）。"""
+    """要求ごとの検索の top_k は、足す根拠の上限の残りを、残りの要求の数で割った件数（切り上げ。#5173・#3667）。"""
     cuts = []
 
     def retrieve(query: str, top_k: int) -> SimpleNamespace:
@@ -161,11 +269,11 @@ def test_each_request_search_is_cut_to_its_share_of_the_chunk_limit() -> None:
             coverage_budget=CoverageBudget(max_chunks=4),
             usage=usage,
         )
-    # 4 件を 3 要求で割って 2 件ずつ。3 つ目は残りの 0 件で検索しない。
-    assert cuts == [("要求A", 2), ("要求B", 2)]
-    assert [row["status"] for row in trace["requests"]] == ["candidate_found", "candidate_found", "unsearched_evidence_budget"]
-    assert [row["top_k"] for row in trace["requests"][:2]] == [2, 2]
-    assert usage.chunks == 4 and len(results) == 2
+    # 4 件を 3 要求で分ける。先の要求が枠を使い切らず、3 つ目も 1 件を採る。
+    assert cuts == [("要求A", 2), ("要求B", 1), ("要求C", 1)]
+    assert [row["status"] for row in trace["requests"]] == ["candidate_found"] * 3
+    assert [row["top_k"] for row in trace["requests"]] == [2, 1, 1]
+    assert usage.chunks == 4 and len(results) == 3
 
 
 def test_candidates_already_in_the_main_evidence_do_not_use_the_chunk_limit() -> None:
@@ -185,9 +293,10 @@ def test_candidates_already_in_the_main_evidence_do_not_use_the_chunk_limit() ->
             usage=usage,
             existing_keys={"run:old"},
         )
-    assert [row["new_candidates"] for row in trace["requests"]] == [0, 0]
-    assert [row["top_k"] for row in trace["requests"]] == [1, 1]
-    assert usage.chunks == 0
+    # 要求A が使わなかった枠は、残りの要求B が使う。
+    assert [row["new_candidates"] for row in trace["requests"]] == [0, 1]
+    assert [row["top_k"] for row in trace["requests"]] == [1, 2]
+    assert usage.chunks == 1
 
 
 def test_answer_flow_does_not_search_multiline_question_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -263,7 +372,7 @@ def test_original_query_only_is_not_implicitly_expanded() -> None:
 
 
 def test_exhausted_evidence_budget_does_not_spend_queries() -> None:
-    results, trace, budget, _ = _run([_target("Q1", "新検索")], usage=CoverageUsage(chunks=4))
+    results, trace, budget, _ = _run([_target("Q1", "新検索")], usage=CoverageUsage(chunks=8))
     assert not results
     assert trace["requests"][0]["status"] == "unsearched_evidence_budget"
     assert budget.remaining == 8

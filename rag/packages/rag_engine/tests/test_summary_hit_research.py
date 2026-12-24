@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from rag_parser_core.extraction import DOCUMENT_SUMMARY_CONTENT_KIND
 
+from rag_engine.generation import answering
 from rag_engine.resources.deadline import Deadline, bind_deadline
 from rag_engine.retrieval.extra_retrieval import SUMMARY_BODY_KIND, ExtraRetrievalBudget
 from rag_engine.retrieval.guide_steps import GuidePlan
@@ -110,6 +111,8 @@ def test_summary_hit_is_not_searched_again_without_the_answer_deadline_reserve(m
         scoped={"(1)": ["DS", "D7"]},
     )
 
+    # 要求の検索を始めた後に期限の残りが減った場合（要求の検索そのものは、残りが生成の予約より多いときに始める。#3667）。
+    monkeypatch.setattr(answering, "remaining_seconds", lambda: None)
     with bind_deadline(Deadline(5.0)):
         result = _run(monkeypatch, harness, request_coverage_max_chunks=2)
 
