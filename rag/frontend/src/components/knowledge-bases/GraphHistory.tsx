@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
-import { confirmReturnFocus, useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ApiError, request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -81,24 +81,17 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
     },
     onSettled: () => cache.invalidateQueries({ queryKey: ["kb-graph-history", id] }),
   });
-  // 処理の間は起点のボタンを押せず、確認を閉じてもフォーカスが戻れない。押せるようになってから戻す（#7139）。
-  const trigger = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (action.isPending) return;
-    if (document.activeElement === document.body) trigger.current?.focus();
-    trigger.current = null;
-  }, [action.isPending]);
+  // 押したボタンは処理中の表示にする（押せなくすると、確認を閉じた後のフォーカスが戻らない。#7139）。
+  const running = (row: Build, operation: Action) =>
+    action.isPending && action.variables.buildId === row.build_id && action.variables.operation === operation;
   async function execute(row: Build, operation: Action) {
-    const returnFocus = confirmReturnFocus();
     const accepted = await confirm({
       title: t(`knowledgeBases.graph.${operation}Title`),
       description: t(archived && operation === "cancel" ? "knowledgeBases.graph.cancelArchivedHint" : `knowledgeBases.graph.${operation}Hint`, { date: formatDateTime(row.created_at), revision: row.config_revision }),
       confirmLabel: t(`knowledgeBases.graph.${operation}`),
       tone: operation === "cancel" ? "danger" : "warning", dismissOnOverlay: false,
     });
-    if (!accepted) return;
-    trigger.current = returnFocus;
-    action.mutate({ buildId: row.build_id, operation });
+    if (accepted) action.mutate({ buildId: row.build_id, operation });
   }
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -145,9 +138,11 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
               <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
               {(canPublish(row) || canCancel(row)) && <div className="mt-2 flex flex-wrap gap-2">
                 {canPublish(row) && <GraphInspection key={row.build_id} id={id} build={row.build_id} canCancel={canCancel(row)} disabled={action.isPending} />}
-                {canPublish(row) && <Button type="button" icon={Upload} disabled={action.isPending}
+                {canPublish(row) && <Button type="button" icon={Upload} loading={running(row, "publish")}
+                  disabled={action.isPending && !running(row, "publish")}
                   onClick={() => void execute(row, "publish")}>{t("knowledgeBases.graph.publish")}</Button>}
-                {canCancel(row) && <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
+                {canCancel(row) && <Button type="button" variant="secondary" icon={X} loading={running(row, "cancel")}
+                  disabled={action.isPending && !running(row, "cancel")}
                   onClick={() => void execute(row, "cancel")}>{t("knowledgeBases.graph.cancel")}</Button>}
               </div>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}

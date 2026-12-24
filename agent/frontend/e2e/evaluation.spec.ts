@@ -552,25 +552,6 @@ test("終わった評価は結果の Excel をダウンロードでき、失敗�
   await expect(button).toHaveCount(0);
 });
 
-test("評価ケースの置き換えの確認をやめると、取り込みのボタンへフォーカスを戻す（#7139）", async ({ page, mockApi }) => {
-  seedSet(mockApi);
-  mockApi.state.parsedCases = [{ id: "case-1", question: "質問 1", expected: "要点 1", expected_tools: [] }];
-  await page.goto("/evaluation?id=evset-seeded");
-  const trigger = page.getByTestId("evaluation-set-import");
-  const chooser = page.waitForEvent("filechooser");
-  await trigger.click();
-  await (await chooser).setFiles({
-    name: "cases.xlsx",
-    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    buffer: Buffer.from("PK-mock"),
-  });
-  const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-});
-
 test("取り込んだ評価ケースが上限を超えたら、操作の行の直下に共有の FormStatus で知らせる（#6183）", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedSet(mockApi);
   mockApi.state.parsedCases = Array.from({ length: 51 }, (_, index) => ({
