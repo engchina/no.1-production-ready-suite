@@ -5628,3 +5628,37 @@ BEGIN
         || 'CHECK (kind IN (''approved_faq'', ''runtime_knowledge''))';
 END;
 /
+
+-- migration: 20261224_4169_retired_chunk_hashes
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_RETIRED_CHUNK_HASHES';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_retired_chunk_hashes ( '
+            || 'chunk_id       VARCHAR2(128) PRIMARY KEY, '
+            || 'document_id    VARCHAR2(64) NOT NULL, '
+            || 'recipe_id      VARCHAR2(64) NOT NULL, '
+            || 'content_sha256 CHAR(64) NOT NULL, '
+            || 'recorded_at    TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
+            || 'CONSTRAINT rag_retired_chunk_hashes_doc_fk '
+            || 'FOREIGN KEY (document_id) REFERENCES rag_documents (document_id) ON DELETE CASCADE, '
+            || 'CONSTRAINT rag_retired_chunk_hashes_rcp_fk '
+            || 'FOREIGN KEY (recipe_id) REFERENCES rag_document_recipes (recipe_id) ON DELETE CASCADE '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'RAG_RETIRED_CHUNK_HASHES_DOC_IDX';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE INDEX rag_retired_chunk_hashes_doc_idx '
+            || 'ON rag_retired_chunk_hashes (document_id)';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'RAG_RETIRED_CHUNK_HASHES_RCP_IDX';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE INDEX rag_retired_chunk_hashes_rcp_idx '
+            || 'ON rag_retired_chunk_hashes (recipe_id)';
+    END IF;
+END;
+/

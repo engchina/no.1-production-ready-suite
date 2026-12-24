@@ -188,6 +188,26 @@ def test_viewer_gets_preview_issued_as_viewer(
     assert same_origin["content_url"] == f"/rag{TOKEN_PATH}/content"
 
 
+def test_preview_tells_when_the_source_was_carried_over(
+    auth: ProductionAuth, seeded_run: RunState, monkeypatch: MonkeyPatch
+) -> None:
+    """RAG が今の版の同じ本文を返したら、画面が案内を出せるように伝える（#4169）。"""
+    _owner_viewer(auth, seeded_run)
+    headers = login("preview-viewer")
+    carried_from: str | None = None
+
+    def output(argument: Any) -> dict[str, Any]:
+        return {**_read_source_output(argument), "carried_over_from_chunk_id": carried_from}
+
+    fake_product_mcp(monkeypatch, outputs={"rag_read_source": output})
+    assert client.get(_url(), headers=headers).json()["data"]["carried_over"] is False
+    carried_from = "c-1"
+    data = client.get(_url(), headers=headers).json()["data"]
+    assert data["carried_over"] is True
+    # 実の chunk の ID は画面へ渡さない。
+    assert "carried_over_from_chunk_id" not in data
+
+
 def test_only_evidence_in_the_run_and_own_runs_can_be_previewed(
     auth: ProductionAuth, rag: FakeProductMcp, seeded_run: RunState
 ) -> None:

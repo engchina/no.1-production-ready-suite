@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -52,7 +53,9 @@ async def _version(
     extraction_id: str,
     *,
     derived_path: str | None = None,
+    texts: tuple[str, ...] | None = None,
 ) -> str:
+    texts = texts or (chunk_set_id,)
     payload = StructuredExtraction(raw_text=chunk_set_id).to_document_payload()
     if derived_path is not None:
         payload["parser_artifacts"] = {"source_derivation": {"derived_object_path": derived_path}}
@@ -72,11 +75,22 @@ async def _version(
     await client.save_chunk_preview(
         document_id,
         StructuredExtraction(raw_text=chunk_set_id),
-        [Chunk(index=0, text=chunk_set_id, start_offset=0, end_offset=len(chunk_set_id))],
+        [
+            Chunk(
+                index=index,
+                text=text,
+                start_offset=0,
+                end_offset=len(text),
+                metadata={"text_sha256": sha256(text.encode()).hexdigest()},
+            )
+            for index, text in enumerate(texts)
+        ],
         chunk_set_id=chunk_set_id,
     )
-    await client.mark_chunk_set_indexed(chunk_set_id=chunk_set_id, chunk_count=1, vector_count=0)
-    [chunk] = await client.list_chunk_set_chunks(chunk_set_id)
+    await client.mark_chunk_set_indexed(
+        chunk_set_id=chunk_set_id, chunk_count=len(texts), vector_count=0
+    )
+    [chunk, *_] = await client.list_chunk_set_chunks(chunk_set_id)
     return chunk.chunk_id
 
 

@@ -6319,6 +6319,19 @@
             "title": "Superseded",
             "type": "boolean"
           },
+          "carried_over_from_chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "指定した chunk_id の版が消えていて、文書の今の版で本文が完全に同じ根拠を返したとき、指定した chunk_id。このとき evidence_id・chunk_id・locator は今の版の根拠のもの。指定した根拠そのものを返したときは null。",
+            "title": "Carried Over From Chunk Id"
+          },
           "references": {
             "description": "本文が参照する節・文書（続きは rag_search で参照先を検索する）。",
             "items": {

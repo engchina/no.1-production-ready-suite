@@ -402,6 +402,14 @@ class RetrievedChunk(BaseModel):
         return self
 
 
+class CitationChunk(RetrievedChunk):
+    """引用した根拠を ID で読んだ結果。"""
+
+    # 指定した chunk の版が消えていて、今の版で本文が同じ chunk を返したときの、指定した chunk の ID
+    # （#4169）。画面は、引用した版ではないことを必ず示す。
+    carried_over_from_chunk_id: str | None = None
+
+
 class SearchDiagnostics(BaseModel):
     """検索・回答の再現と調査に使う非機密の診断。
 

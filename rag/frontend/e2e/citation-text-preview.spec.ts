@@ -128,6 +128,8 @@ test("引用の版が無い根拠は案内を出し、障害はエラーと再�
   await search(page);
   let failure = { status: 409, json: { data: null, error_messages: ["資料の版が変わりました。"], warning_messages: [], error_code: "source_stale" } as object };
   await page.route("**/api/documents/doc-a/reader?**", route => route.fulfill(failure));
+  // 今の版に同じ本文が 1 件だけある、とは決まらなかった（#4169）。
+  await page.route("**/api/documents/doc-a/chunks/**", route => route.fulfill(failure));
   await page.getByTestId("evidence-card").getByRole("button", { name: "文書 A.json の根拠を表示" }).click();
   const sheet = page.getByRole("dialog", { name: "検索で見つかった箇所" });
   const preview = sheet.getByTestId("evidence-source-preview");
@@ -149,6 +151,45 @@ test("引用の版が無い根拠は案内を出し、障害はエラーと再�
   await expect(preview.getByRole("alert")).toContainText("合成の障害です。");
   await expect(preview.getByRole("button", { name: "再試行" })).toBeVisible();
   await expect(preview.getByTestId("source-version-stale-notice")).toHaveCount(0);
+});
+
+// #4169: 消えた版の引用は、今の版の同じ本文で開き、引用した版ではないことを必ず示す。
+test("引用の版が消えても今の版の同じ本文を開いて案内を出し、確認の失敗は再試行できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await search(page);
+  const old = CITATIONS[0].chunk_id;
+  const current = "doc-a:cs-2:4";
+  const stale = { status: 409, json: { data: null, error_messages: ["資料の版が変わりました。"], warning_messages: [], error_code: "source_stale" } };
+  let failed = false;
+  let currentStale = false;
+  await page.route("**/api/documents/doc-a/reader?**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    return route.fulfill(params.get("chunk_id") === old || currentStale ? stale : { json: { data: readerWindow(EXCERPT, params) } });
+  });
+  await page.route("**/api/documents/doc-a/chunks/**", route => {
+    if (!failed) {
+      failed = true;
+      return route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の障害です。"], warning_messages: [] } });
+    }
+    return route.fulfill({ json: { data: { ...CITATIONS[0], chunk_id: current, carried_over_from_chunk_id: old }, error_messages: [], warning_messages: [] } });
+  });
+  const open = page.getByTestId("evidence-card").getByRole("button", { name: "文書 A.json の根拠を表示" });
+  await open.click();
+  const sheet = page.getByRole("dialog", { name: "検索で見つかった箇所" });
+  const preview = sheet.getByTestId("evidence-source-preview");
+  await expect(preview.getByRole("alert")).toContainText("合成の障害です。");
+  await preview.getByRole("button", { name: "再試行" }).click();
+  await expect(preview.getByTestId("source-carried-over-notice")).toContainText("資料が再処理されたため、現在の版で本文が同じ箇所を表示しています。");
+  await expect(preview.getByTestId("source-carried-over-notice").getByRole("status")).toBeInViewport();
+  await expect(preview.locator("mark")).toContainText(LINES[49]);
+  await expect(preview.getByTestId("source-version-stale-notice")).toHaveCount(0);
+  await expect(preview.getByRole("alert")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath(`rag-carried-over-${testInfo.project.name}.png`) });
+  // 開いている間に今の版も変わったら、失効の案内だけにする。
+  currentStale = true;
+  await preview.getByRole("button", { name: "後文を読む", exact: true }).click();
+  await expect(preview.getByTestId("source-version-stale-notice")).toBeVisible();
+  await expect(preview.getByTestId("source-carried-over-notice")).toHaveCount(0);
 });
 
 function readerWindow(quote: string, params: URLSearchParams) {
