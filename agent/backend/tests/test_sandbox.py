@@ -41,7 +41,7 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.sandbox_files import LIBRARY_PATH, SandboxFileTooLarge
 from app.features.agent.skills import COMMAND_RUN_SKILL_ID
-from app.features.agent.tool_grounding import grounding_used
+from app.features.agent.tool_grounding import grounding_used, needs_grounding
 from app.features.agent.tools import (
     ToolCall,
     ToolInvocationContext,
@@ -708,16 +708,40 @@ def test_library_works_from_the_zip_and_is_restored(api: FakeSandboxApi, tmp_pat
     assert done.stdout.strip() == "42"
 
 
-def test_running_an_attachment_counts_as_grounding() -> None:
-    """添付を渡した実行は、添付を調べたと数える（渡さない計算・失敗した実行は数えない）。"""
+def test_only_a_successful_run_with_an_attachment_counts_as_grounding() -> None:
+    """添付を渡して成功した実行だけを、添付を調べたと数える（失敗・却下では注意を消さない）。"""
 
-    def used(arguments: dict[str, Any], exit_code: int) -> bool:
+    def unverified(arguments: dict[str, Any], exit_code: int | None) -> bool:
         call = ToolCall(name="sandbox_run", arguments={"command": "x", **arguments})
-        result = ToolResult(name=call.name, success=True, output={"exit_code": exit_code})
-        step: Any = SimpleNamespace(tool_call=call, tool_result=result, status="completed")
-        return grounding_used([step])
+        output = None if exit_code is None else {"exit_code": exit_code}
+        result = ToolResult(name=call.name, success=output is not None, output=output)
+        status = "failed" if output is None else "completed"
+        step: Any = SimpleNamespace(id="s", tool_call=call, tool_result=result, status=status)
+        needs = needs_grounding(
+            "合計は 3 です。", steps=[step], tool_names=["rag__rag_search", "sandbox_run"]
+        )
+        assert needs != grounding_used([step])
+        return needs
 
     given = {"input_files": [{"attachment_id": "a", "file_name": "a.csv"}]}
-    assert used(given, 0)
-    assert not used(given, 1)
-    assert not used({}, 0)
+    assert not unverified(given, 0)
+    assert unverified(given, 1)
+    assert unverified(given, None)
+    assert unverified({}, 0)
+
+
+def test_failed_command_discards_its_partial_outputs(tmp_path: Any) -> None:
+    """失敗した実行の作りかけのファイルを消す（シェルで実際に動かす。成功なら残す）。"""
+
+    def run(command: str) -> int:
+        wrapped = sandbox._wrapped(command, 5, ["集計 1.csv"]).replace("/workspace", str(tmp_path))
+        return subprocess.run(["/bin/sh", "-c", wrapped], check=False).returncode
+
+    (tmp_path / "output").mkdir()
+    kept, target = tmp_path / "output/ほか.csv", tmp_path / "output/集計 1.csv"
+    kept.write_text("1")
+    write = f"echo 1 > '{target}'"
+    assert run(f"{write}; exit 3") == 3
+    assert kept.exists() and not target.exists()
+    assert run(write) == 0
+    assert target.exists()

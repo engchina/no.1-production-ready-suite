@@ -20,7 +20,7 @@ import asyncio
 import logging
 import shlex
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from importlib import import_module
@@ -374,15 +374,21 @@ def _extend(api: Any, sandbox: Any) -> None:
         logger.warning("agent_sandbox_extend_failed", extra=safe_exception_fields(exc))
 
 
-def _wrapped(command: str, timeout_seconds: int) -> str:
-    """時間の上限を付け、出力をファイルに受けて上限までを返すコマンド（終了コードは元のまま）。"""
+def _wrapped(command: str, timeout_seconds: int, outputs: Sequence[str]) -> str:
+    """時間の上限を付け、出力をファイルに受けて上限までを返すコマンド（終了コードは元のまま）。
+
+    失敗したら、受け取るはずだった作りかけのファイルを消す（次の実行の成果物と取り違えない）。
+    """
+    discard = " ".join(shlex.quote(f"{OUTPUT_DIR}/{name}") for name in outputs)
     # 書けるのは作業の場所（/workspace）だけ（/tmp は読み取り専用）。`$$` は並行の呼び出しの分離。
     limit = MAX_OUTPUT_BYTES + 1
     return (
         f"export PYTHONPATH={LIBRARY_PATH}; mkdir -p {INPUT_DIR} {OUTPUT_DIR}; "
         f"o=/workspace/.agent-out-$$; e=/workspace/.agent-err-$$; "
         f'timeout -k 2 {timeout_seconds} /bin/sh -c {shlex.quote(command)} >"$o" 2>"$e"; '
-        f'code=$?; head -c {limit} "$o"; head -c {limit} "$e" >&2; rm -f "$o" "$e"; exit $code'
+        f'code=$?; head -c {limit} "$o"; head -c {limit} "$e" >&2; rm -f "$o" "$e"; '
+        + (f"[ $code -eq 0 ] || rm -f {discard}; " if discard else "")
+        + "exit $code"
     )
 
 
@@ -408,11 +414,13 @@ def _retried(call: Any, *args: Any) -> Any:
     return call(*args)
 
 
-def _execute(api: Any, sandbox_id: str, command: str, timeout_seconds: int) -> dict[str, Any]:
+def _execute(
+    api: Any, sandbox_id: str, command: str, timeout_seconds: int, outputs: Sequence[str] = ()
+) -> dict[str, Any]:
     started = time.monotonic()
     command_id = api.start_command(
         sandbox_id,
-        _wrapped(command, timeout_seconds),
+        _wrapped(command, timeout_seconds, outputs),
         timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS,
     )
     deadline = started + timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS * 2
@@ -501,7 +509,7 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
         sandbox_id = _sandbox_for(api, context.run_id)
         for name, data in inputs:
             _put_input(api, sandbox_id, f"{INPUT_DIR}/{name}", data)
-        result = _execute(api, sandbox_id, str(arguments["command"]), timeout_seconds)
+        result = _execute(api, sandbox_id, str(arguments["command"]), timeout_seconds, outputs)
         if outputs and result["exit_code"] == 0:
 
             def read(path: str, limit: int) -> bytes:

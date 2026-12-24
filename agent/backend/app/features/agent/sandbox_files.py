@@ -81,7 +81,7 @@ def input_files(arguments: dict[str, Any], thread_id: str | None) -> list[tuple[
 
 
 def output_names(arguments: dict[str, Any], run: Any) -> list[str]:
-    """受け取るファイルの名前（使えない名前・残っていない個数は、実行の前に断る）。
+    """受け取るファイルの名前（使えない名前・上限まで作った後の呼び出しは、実行の前に断る）。
 
     名前の形は引数の schema の `pattern` にしない。出力の形を強制するモデルが、正規表現に合うだけの
     でたらめな名前を作る（grok-4.7 で確認）。

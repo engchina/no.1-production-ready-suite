@@ -171,6 +171,8 @@ test("実行履歴の一覧: 行の操作から承認するときも、確認の
   await page.getByRole("menuitem", { name: "承認", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
+  // 開いた直後の Escape は、ダイアログがフォーカスを受け取る前だと届かない。
+  await expect(dialog.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
