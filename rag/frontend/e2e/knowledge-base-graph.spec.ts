@@ -289,7 +289,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await begin(page);
   // 検索の後は「検索結果」のタブ（先頭）を開く。サーバー側のページングの結果（全件数・順位・ナレッジベースの名前）。
   const tabs = page.getByRole("tablist", { name: "検索結果と関係" }).getByRole("tab");
-  await expect(tabs).toHaveText([/^検索結果\s*60$/, /^関係図\s*0$/, /^一覧\s*0$/]);
+  await expect(tabs).toHaveText([/^検索結果\s*60$/, /^関係図\s*0$/, /^図の一覧$/]);
   await expect(page.getByRole("tab", { name: "検索結果" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("全 60 件")).toBeVisible();
   const list = results(page);
@@ -301,12 +301,12 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   expect(hitArea!.width).toBeGreaterThanOrEqual(44);
   expect(hitArea!.height).toBeGreaterThanOrEqual(44);
   await shot(page, info, "wiki-list");
-  // 1 件も選んでいないときは、図の場所に案内を出す（「一覧」も同じ）。
+  // 1 件も選んでいないときは、図の場所に案内を出す（「図の一覧」も同じ）。
   await page.getByRole("tab", { name: "関係図" }).click();
   await expect(page.getByText("検索結果から原文を選ぶと、選んだ原文とその関係を図に表示します。")).toBeVisible();
   await expect(canvasOf(page)).toHaveCount(0);
   await shot(page, info, "wiki-graph-empty");
-  await page.getByRole("tab", { name: "一覧" }).click();
+  await page.getByRole("tab", { name: "図の一覧" }).click();
   await expect(page.getByText("検索結果から原文を選ぶと、選んだ原文とその関係を図に表示します。")).toBeVisible();
   await page.getByRole("button", { name: "検索結果を表示" }).click();
   await expect(page.getByRole("tab", { name: "検索結果" })).toHaveAttribute("aria-selected", "true");
@@ -370,8 +370,8 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expectOpensReadable(page, canvas);
   await page.getByRole("button", { name: "図全体を収める", exact: true }).click();
   await expect.poll(() => graphContained(canvas)).toBe("true");
-  // 「一覧」は図と同じノード（「さらに展開」の点は含まない）。選んだ原文は種類で分かる。
-  await page.getByRole("tab", { name: "一覧" }).click();
+  // 「図の一覧」は図と同じノード（「さらに展開」の点は含まない）。選んだ原文は種類で分かる。
+  await page.getByRole("tab", { name: "図の一覧" }).click();
   await expect(page.getByText("全 13 件")).toBeVisible();
   await expect(nodeList(page).getByRole("row", { name: /合成の原文 1(?!\d)/ })).toContainText("選んだ原文");
   await shot(page, info, "wiki-node-list");
@@ -379,8 +379,8 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await nodeList(page).getByRole("button", { name: /^合成の原文 3(?!\d)/ }).click();
   const panel = detail(page, phone);
   await expect(panel.getByText("照合済みの合成原文 3。")).toBeVisible();
-  await panel.getByRole("button", { name: "質問に追加" }).click();
-  await expect(panel.getByRole("button", { name: "質問から外す" })).toBeVisible();
+  await panel.getByRole("button", { name: "原文を選ぶ" }).click();
+  await expect(panel.getByRole("button", { name: "選択から外す" })).toBeVisible();
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(page.getByTestId("selected-sources-count")).toHaveText("4 / 10 件");
   await expect(nodeList(page).getByRole("row", { name: /合成の原文 3(?!\d)/ })).toContainText("選んだ原文");
@@ -416,7 +416,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expectNoPageOverflow(page);
 });
 
-test("上限に達すると、選んでいない行のチェックボックスと詳細の「質問に追加」を押せなくして理由を出す", { tag: "@responsive" }, async ({ page }, info) => {
+test("上限に達すると、選んでいない行のチェックボックスと詳細の「原文を選ぶ」を押せなくして理由を出す", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   // 上限は backend が返す値（合成では 3 件）。
   await data(page, { calls: [], limit: 3 });
@@ -432,10 +432,10 @@ test("上限に達すると、選んでいない行のチェックボックス�
   await expect(rowCheckbox(page, 4)).toHaveAccessibleDescription(/一度に選べる原文は 3 件までです。/);
   await expect(rowCheckbox(page, 1)).toBeEnabled();
   await shot(page, info, "wiki-limit");
-  // 詳細の「質問に追加」も押せず、同じ理由を出す。
+  // 詳細の「原文を選ぶ」も押せず、同じ理由を出す。
   await list.getByRole("button", { name: /合成の原文 4 / }).click();
   const panel = detail(page, phone);
-  await expect(panel.getByRole("button", { name: "質問に追加" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "原文を選ぶ" })).toBeDisabled();
   await expect(panel.getByText("一度に選べる原文は 3 件までです。")).toBeVisible();
   await shot(page, info, "wiki-limit-detail");
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
@@ -542,14 +542,14 @@ test("ナレッジベース詳細の図から選ぶ原文にも、上限と件�
   const panel = detail(page, phone);
   if (phone) await page.getByRole("button", { name: "詳細を開く" }).click();
   await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
-  await panel.getByRole("button", { name: "質問に追加" }).click();
+  await panel.getByRole("button", { name: "原文を選ぶ" }).click();
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(area.getByTestId("selected-sources-count")).toHaveText("1 / 1 件");
-  // 上限に達したら、ほかの原文の「質問に追加」は押せず、理由を出す。
+  // 上限に達したら、ほかの原文の「原文を選ぶ」は押せず、理由を出す。
   await area.getByRole("button", { name: "次の一致へ" }).click();
   if (phone) await page.getByRole("button", { name: "詳細を開く" }).click();
   await expect(panel.getByText("照合済みの合成原文 2。")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "質問に追加" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "原文を選ぶ" })).toBeDisabled();
   await expect(panel.getByText("一度に選べる原文は 1 件までです。")).toBeVisible();
 });
 
@@ -619,7 +619,7 @@ test("ナレッジベース詳細は参照の多い文書の見本で開き、�
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await shot(page, info, "kb-find");
   // 「一覧」はいま図にあるノード（文書の見本・展開で足したノード・当たりの原文）で、種類・所属の文書・関係の数を出す。
-  await page.getByRole("tab", { name: "一覧" }).click();
+  await page.getByRole("tab", { name: "図の一覧" }).click();
   const firstHit = nodeList(page).getByRole("row", { name: /合成の原文 1(?!\d)/ });
   await expect(firstHit).toBeVisible();
   // 原文 1 は、章節からの構成と、原文 2 との関係（connections）の 2 本。
@@ -632,7 +632,7 @@ test("ナレッジベース詳細は参照の多い文書の見本で開き、�
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(0);
   await expect(area.getByText(/図は空です/)).toBeVisible();
   // 図を空にすると「一覧」も空になる（同じ集合）。
-  await page.getByRole("tab", { name: "一覧" }).click();
+  await page.getByRole("tab", { name: "図の一覧" }).click();
   await expect(nodeList(page)).toHaveCount(0);
   await expect(area.getByText(/図は空です/)).toBeVisible();
   await expectNoPageOverflow(page);
@@ -670,7 +670,7 @@ test("関係の多い図は全体が画布に収まり、辺の文字は選ん�
   await expect.poll(() => edgeLabels(canvas)).toBe("all");
   await expect(area.getByTestId("wiki-graph-edge-kinds-reference")).toHaveAttribute("aria-pressed", "false");
   // 「一覧」の関係の数は、図に出ている関係（絞り込みの前の全部）の数。
-  await page.getByRole("tab", { name: "一覧" }).click();
+  await page.getByRole("tab", { name: "図の一覧" }).click();
   await expect(area.getByText("全 25 件")).toBeVisible();
   await expectNoPageOverflow(page);
 });
@@ -682,14 +682,14 @@ test("原文の関係は 1 回で取り切り、選んだ原文の次の段は 1
   await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
   const panel = detail(page, phone);
   // 関係は「関係」のタブを開くまで読まない（選ぶたびに読むと、原文・線の照会と重なる。#5966）。
-  await expect(panel.getByRole("button", { name: "質問に追加" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "原文を選ぶ" })).toBeVisible();
   expect(relationCalls(control)).toHaveLength(0);
   // 図に無い原文からは展開しない（図は選んだ原文とその次の段だけ。選ぶと図に入る）。
   await expect(panel.getByRole("button", { name: "関連を展開" })).toHaveCount(0);
   await panel.getByRole("tab", { name: "関係", exact: true }).click();
   // 関係の一覧は詳細の中でも共通のページング（25 件）。
   await expect(panel.getByRole("region", { name: "関係の一覧" }).getByRole("listitem")).toHaveCount(25);
-  await panel.getByRole("button", { name: "質問に追加" }).click();
+  await panel.getByRole("button", { name: "原文を選ぶ" }).click();
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
@@ -699,12 +699,104 @@ test("原文の関係は 1 回で取り切り、選んだ原文の次の段は 1
   expect(relationCalls(control).length).toBeGreaterThan(0);
   expect(relationCalls(control).every((u) => u.searchParams.get("limit") === "500" && u.searchParams.get("offset") === "0")).toBe(true);
   // 選んだ原文から「さらに展開」で残りを出す（既存の展開。1 回 25 件まで）。
-  await page.getByRole("tab", { name: "一覧" }).click();
+  await page.getByRole("tab", { name: "図の一覧" }).click();
   await nodeList(page).getByRole("button", { name: /^合成の原文 1(?!\d)/ }).click();
   await panel.getByRole("button", { name: "さらに展開" }).click();
   await expect(page.getByRole("tab", { name: "関係図" })).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(31);
   await expectNoPageOverflow(page);
+});
+
+test("原文を選ぶと「チャットで質問」が画面の下端に出て、結果の枠とフォーカスはその上に収まる（#7144）", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await data(page);
+  for (const size of phone ? [{ width: 375, height: 812 }] : [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(size);
+    await begin(page);
+    for (const n of [1, 2, 3]) await rowCheckbox(page, n).check();
+    const bar = page.locator(".wiki-selected-footer");
+    // スクロールしなくても、欄の全部が表示範囲に入る（toBeInViewport は動かさずに測る）。
+    await expect(page.getByRole("button", { name: "チャットで質問" })).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeInViewport({ ratio: 0.99 }); // 1px 未満の端数は許す
+    // Tab で結果の行とページ送りへ移っても、固定した欄の下に隠れない（WCAG 2.2 の 2.4.11）。
+    await rowCheckbox(page, 1).focus();
+    const pager = page.getByRole("navigation", { name: "検索結果の一覧" });
+    for (let i = 0; i < 60; i += 1) {
+      await page.keyboard.press("Tab");
+      const state = await page.evaluate(() => {
+        const el = document.activeElement!;
+        const footer = document.querySelector(".wiki-selected-footer")!;
+        return { inBar: footer.contains(el), below: el.getBoundingClientRect().bottom - footer.getBoundingClientRect().top };
+      });
+      if (state.inBar) break;
+      expect(state.below, `${size.width}px の ${i + 1} 回目の Tab`).toBeLessThanOrEqual(1);
+    }
+    await expect(pager.getByRole("button", { name: "次へ", exact: true })).toBeVisible();
+    await expectNoPageOverflow(page);
+  }
+  if (phone) {
+    // タブ 3 つと全画面のボタンが 1 段に収まり、横に切れない。
+    const tablist = page.getByRole("tablist", { name: "検索結果と関係" });
+    expect(await tablist.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const [tabs, full] = [await tablist.boundingBox(), await page.getByRole("button", { name: "全画面で表示" }).boundingBox()];
+    expect(full!.y).toBeLessThan(tabs!.y + tabs!.height);
+    expect(full!.x).toBeGreaterThanOrEqual(tabs!.x + tabs!.width);
+  } else {
+    // 1080px の高さでは、結果の枠の下端（ページ送り）も欄の上に見える。
+    const pager = page.getByRole("navigation", { name: "検索結果の一覧" });
+    await page.evaluate(() => { for (const el of document.querySelectorAll("*")) el.scrollTop = 0; });
+    await expect(pager).toBeInViewport({ ratio: 1 });
+    expect((await pager.boundingBox())!.y + (await pager.boundingBox())!.height).toBeLessThanOrEqual((await page.locator(".wiki-selected-footer").boundingBox())!.y + 1);
+  }
+  // 全画面でも、どのタブを開いても欄が見える（詳細の本文が画面より高くても流れない）。
+  if (!phone) await page.setViewportSize({ width: 1366, height: 560 });
+  await page.getByTestId("graph-fullscreen").click();
+  await expect(page.locator("[data-graph-screen]")).toBeVisible();
+  for (const name of [/^関係図/, /^図の一覧/, /^検索結果/]) {
+    await page.getByRole("tab", { name }).click();
+    await expect(page.getByRole("button", { name: "チャットで質問" })).toBeInViewport({ ratio: 1 });
+    if (phone || !name.test("図の一覧")) continue;
+    // 詳細の本文が画面より高くても、詳細の操作は欄に隠れない。
+    await nodeList(page).getByRole("button", { name: /合成の原文 1(?!\d)/ }).click();
+    await detail(page, phone).getByRole("tab", { name: "関係" }).click();
+    await expect(detail(page, phone).getByRole("listitem").nth(9)).toBeAttached();
+    const gap = () => page.evaluate(() => document.querySelector(".wiki-selected-footer")!.getBoundingClientRect().top
+      - document.querySelector(".pr-graph-inspector-foot")!.getBoundingClientRect().bottom);
+    await expect.poll(gap).toBeGreaterThanOrEqual(-1);
+  }
+  await page.getByTestId("graph-fullscreen").click();
+  if (phone) {
+    // 行を開いて閉じた後に出る「詳細を開く」も、Tab で移ると欄の上に出る。
+    await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
+    await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
+    const reopen = page.getByRole("button", { name: "詳細を開く" });
+    await page.getByRole("navigation", { name: "検索結果の一覧" }).getByRole("button", { name: "次へ", exact: true }).focus();
+    for (let i = 0; i < 4 && !(await reopen.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+    await expect(reopen).toBeFocused();
+    await expect.poll(() => reopen.evaluate((el) => document.querySelector(".wiki-selected-footer")!.getBoundingClientRect().top
+      - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-1);
+  }
+  // 低い画面（拡大表示を含む）では、内容を覆わないように固定しない。
+  await page.setViewportSize({ width: phone ? 375 : 1366, height: 400 });
+  await expect(page.locator(".wiki-selected-footer")).toHaveCSS("position", "static");
+});
+
+test("関係の一覧は種類と名前を 1 行に並べ、文書名は別の文書のときだけ出す（#7144）", { tag: "@responsive" }, async ({ page }, info) => {
+  await data(page);
+  const [same, other] = [unit(1), unit(UNITS_PER_DOC)];
+  await page.route(/\/relations(?:\?.*)?$/, (route) => route.fulfill({ json: ok({ items: [same, other].map((item) => ({ unit: item, scope: "same_document", direction: "outgoing", relation: "reference" })), total: 2, offset: 0, counts: {}, preview: [], has_more: false }) }));
+  await begin(page);
+  await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
+  const panel = detail(page, info.project.name === "mobile");
+  await panel.getByRole("tab", { name: "関係", exact: true }).click();
+  const rows = panel.getByRole("region", { name: "関係の一覧" }).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  const [kind, name] = [await rows.first().getByText("参照", { exact: true }).boundingBox(), await rows.first().getByRole("button").boundingBox()];
+  expect(kind!.y).toBeGreaterThanOrEqual(name!.y - 1);
+  expect(kind!.y + kind!.height).toBeLessThanOrEqual(name!.y + name!.height + 1);
+  expect(name!.x).toBeGreaterThan(kind!.x + kind!.width);
+  await expect(rows.first()).not.toContainText(same.document_name);
+  await expect(rows.last()).toContainText(other.document_name);
 });
 
 test("種類を選んで展開した続きを開いても別の種類は増えない", { tag: "@responsive" }, async ({ page }) => {
@@ -1364,7 +1456,7 @@ test("同じ 2 点の間の種類の違う関係は 1 本の線にまとめ、�
   await panel.getByRole("tab", { name: "関係", exact: true }).click();
   // 章節に当たらない参照は、文書（と原文の章節の表記）として開ける。
   await expect(panel.getByRole("button", { name: `${target.name} · 第 9 条` })).toBeVisible();
-  await panel.getByRole("button", { name: "質問に追加" }).click();
+  await panel.getByRole("button", { name: "原文を選ぶ" }).click();
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
@@ -1385,7 +1477,7 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
   if (!phone) expect(kbBox!.x - (profileBox!.x + profileBox!.width)).toBeLessThan(40);
   await shot(page, info, "restore-before");
   await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
-  await detail(page, phone).getByRole("button", { name: "質問に追加" }).click();
+  await detail(page, phone).getByRole("button", { name: "原文を選ぶ" }).click();
   if (phone) await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(page.getByTestId("wiki-selected")).toBeVisible();
   const searches = () => control.calls.filter(isMainSearch).length;
@@ -1531,7 +1623,7 @@ test("全画面が許可されなくても図と一覧を切り替え、元の�
   const full = page.locator('[data-graph-screen="page"]');
   await expect(full).toBeVisible();
   await expect.poll(() => surface.evaluate(el => innerHeight - el.getBoundingClientRect().bottom)).toBeLessThan(180);
-  await full.getByRole("tab", { name: "一覧" }).click();
+  await full.getByRole("tab", { name: "図の一覧" }).click();
   await full.getByRole("tab", { name: "関係図" }).click();
   await page.keyboard.press("Escape");
   await expect(full).toHaveCount(0);

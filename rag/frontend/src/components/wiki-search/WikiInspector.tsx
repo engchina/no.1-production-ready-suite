@@ -194,18 +194,26 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
 
   function relationRow(row: WikiGraphRelationItem, index: number) {
     const target = relationTarget(row);
+    const name = target ? (row.unit ? target.label : [target.label, row.target_section].filter(Boolean).join(" · "))
+      : [row.target_name, row.target_section].filter(Boolean).join(" · ");
     return (
-      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="grid gap-1 py-1.5">
-        <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
+      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="relative flex min-w-0 items-start gap-2 py-1">
+        <span className="inline-flex min-h-[var(--control-height-sm)] shrink-0 items-center gap-1 text-xs text-fg-muted">
           {row.direction === "outgoing" ? <ArrowRight size={14} aria-hidden /> : <ArrowLeft size={14} aria-hidden />}
+          <span className="sr-only">{t(row.direction === "outgoing" ? "wiki.search.outgoing" : "wiki.search.incoming")}</span>
           <WikiRelationLabel relation={row.relation} />
         </span>
-        {target ? (
-          <Button variant="ghost" size="sm" wrap className="w-full justify-start" onClick={() => select(target)}>{row.unit ? target.label : [target.label, row.target_section].filter(Boolean).join(" · ")}</Button>
-        ) : (
-          <p className="text-sm">{[row.target_name, row.target_section].filter(Boolean).join(" · ")} · {outside}</p>
-        )}
-        {row.unit && row.unit.document_name !== target?.label && <p title={row.unit.document_name} className="truncate text-xs text-fg-muted">{row.unit.document_name}</p>}
+        <div className="min-w-0 flex-1">
+          {target ? (
+            <Button variant="ghost" size="sm" wrap className="w-full justify-start" onClick={() => select(target)}>{name}</Button>
+          ) : (
+            <p className="px-2 py-1 text-sm">{name} · {outside}</p>
+          )}
+          {/* 文書名は、見ている原文と別の文書のときだけ出す（#7144）。 */}
+          {row.unit && row.unit.document_id !== node.document_id && row.unit.document_name !== target?.label && (
+            <p title={row.unit.document_name} className="truncate px-2 text-xs text-fg-muted">{row.unit.document_name}</p>
+          )}
+        </div>
       </li>
     );
   }

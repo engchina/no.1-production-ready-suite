@@ -140,6 +140,25 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     return () => observer.disconnect();
   }, []);
 
+  // 下端に固定する欄の高さ。結果の枠・詳細の操作・フォーカスの位置を、この欄の上に収める（globals.css。#7144）。
+  const selectedBar = useRef<HTMLDivElement>(null);
+  const hasFooter = Boolean(footer);
+  useLayoutEffect(() => {
+    const shell = box.current;
+    const bar = selectedBar.current;
+    if (!shell || !bar) return;
+    const apply = () => shell.style.setProperty("--wiki-selected-height", `${bar.offsetHeight}px`);
+    // 高さを変えるとほかの枠の大きさも変わるので、次の描画で書く（同じ描画の中で測り直しを繰り返させない）。
+    let frame = 0;
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(apply); });
+    apply();
+    observer.observe(bar);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      shell.style.removeProperty("--wiki-selected-height");
+    };
+  }, [hasFooter]);
 
   // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
   const recordedSearch = useRef(false);
@@ -534,8 +553,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
           {hitRows.map((row, index) => {
             const hit = hits.data.items[index];
             const active = selection.includes(row.id);
-            const isPicked = picked.has(row.id);
-            const checked = isPicked || picking.includes(row.id);
+            const checked = picked.has(row.id) || picking.includes(row.id);
             const blocked = !checked && selectionFull;
             const matchLabel = hitMatchLabel(hit.vector_rank, hit.keyword_rank);
             const kbNames = showKbMeta || hit.knowledge_base_ids.length > 1 ? hit.knowledge_base_ids : [];
@@ -567,9 +585,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
                     <span className="flex min-w-0 items-baseline gap-2">
                       <span className="shrink-0 text-xs tabular-nums text-fg-muted">{offset + index + 1}</span>
                       <strong className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{row.label}</strong>
-                      {isPicked && (
-                        <span className="shrink-0 text-xs font-medium text-accent-fg">{t("wiki.search.pickedBadge")}</span>
-                      )}
                     </span>
                     {hit.excerpt && (
                       <span lang={resolveContentLang(undefined, hit.excerpt)} className="line-clamp-2 text-xs font-normal leading-relaxed text-fg-muted">
@@ -605,17 +620,18 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
 
   return (
     <Card>
-      <div ref={box} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "min-h-0 flex-1 overflow-auto" : ""}`}>
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 pt-2">
-          <h2 className="font-semibold">{title}</h2>
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
-            <Tabs idPrefix="wiki-view" ariaLabel={title} value={view} onChange={setView}
-              // Wiki 検索は一覧から始めるので、「検索結果」を先頭に置く（最初に開くタブ = 先頭。選ぶ → 図を見るの順）。
-              items={[
-                ...(searchMode ? [{ id: "results", label: t("wiki.search.hits"), icon: Search, count: hits.data?.total }] : []),
-                { id: "graph", label: t("wiki.search.graph"), icon: Network, count: searchMode ? (picks?.length ?? 0) : (nodes.size || undefined) },
-                { id: "list", label: t("wiki.search.list"), icon: List, count: searchMode ? rows.length : (rows.length || undefined) },
-              ]} />
+      <div ref={box} data-mode={knowledgeBase ? "embedded" : "standalone"} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "min-h-0 flex-1 overflow-auto" : ""}`}>
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 pt-2">
+          <h2 className="sr-only">{title}</h2>
+          <Tabs idPrefix="wiki-view" ariaLabel={title} value={view} onChange={setView} className="min-w-0"
+            // Wiki 検索は一覧から始めるので、「検索結果」を先頭に置く（最初に開くタブ = 先頭。選ぶ → 図を見るの順）。
+            // 狭い幅は、3 つのタブと全画面のボタンが 1 段に入るようにアイコンを出さない（#7144）。
+            items={[
+              ...(searchMode ? [{ id: "results", label: t("wiki.search.hits"), icon: narrow ? undefined : Search, count: hits.data?.total }] : []),
+              { id: "graph", label: t("wiki.search.graph"), icon: narrow ? undefined : Network, count: searchMode ? (picks?.length ?? 0) : (nodes.size || undefined) },
+              { id: "list", label: t("wiki.search.list"), icon: narrow ? undefined : List, count: rows.length || undefined },
+            ]} />
+          <div className="flex shrink-0 items-center gap-1">
             {!narrow && !showInspector && (
               <Button variant="ghost" size="sm" iconOnly icon={PanelRight} aria-label={t("wiki.search.openDetail")} onClick={() => setInspector(true)} />
             )}
@@ -632,7 +648,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
           className={view === "graph" ? "wiki-explorer-split pr-graph-workspace" : "wiki-explorer-split"}
           data-view={view}
           data-inspector={showInspector ? "open" : "closed"}
-          data-mode={knowledgeBase ? "embedded" : "standalone"}
           data-full={full ? "true" : undefined}
         >
           <div className="wiki-explorer-main pr-graph-main p-3">
@@ -650,7 +665,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
           </div>
         )}
         {footer && (
-          <div className="wiki-selected-footer shrink-0 border-t border-border bg-surface px-3 py-2.5">
+          <div ref={selectedBar} className="wiki-selected-footer shrink-0 border-t border-border bg-surface px-3 py-2.5">
             {footer}
           </div>
         )}
