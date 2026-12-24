@@ -266,6 +266,10 @@ describe("検索に使用中の版と作成中の版", () => {
     expect(recipeHasVersionInProgress(withStep("NEEDS_REVIEW"))).toBe(true);
     expect(recipeHasVersionInProgress(withStep("FAILED"))).toBe(false);
     expect(recipeHasVersionInProgress(withStep("SUCCEEDED"))).toBe(false);
+    // 索引まで終わった新しい版が、切り替えの確認を待っている。
+    expect(
+      recipeHasVersionInProgress({ ...withStep("SUCCEEDED"), candidate_chunk_set_id: "cs-2" })
+    ).toBe(true);
     // 最初の取込は、残している版が無い。
     expect(recipeHasVersionInProgress(withStep("RUNNING", false))).toBe(false);
   });
@@ -274,5 +278,6 @@ describe("検索に使用中の版と作成中の版", () => {
     expect(buildingVersionText(withStep("RUNNING"))).toContain("抽出を処理中");
     expect(buildingVersionText(withStep("QUEUED"))).toContain("抽出の順番待ち");
     expect(buildingVersionText(withStep("NEEDS_REVIEW"))).toContain("抽出の確認待ち");
+    expect(buildingVersionText(withStep("SUCCEEDED"))).toBe("");
   });
 });

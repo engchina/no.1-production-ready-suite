@@ -167,8 +167,10 @@ export function DocumentRecipeManager({
   // 操作のボタンが縦に積まれる幅（sm 未満）では、段を増やさないように履歴をメニューに入れる。
   const narrow = useMediaQuery("(max-width: 639px)", false);
   const actionsRef = useRef<HTMLDivElement>(null);
-  // メニューの項目は閉じると消えるので、履歴を閉じたときはメニューのボタンへ戻す（ボタンで開いたときは null）。
+  // メニューの項目は閉じると消えるので、履歴を閉じたときはメニューのボタンへ戻す（操作のボタンで開いたときは null）。
   const versionsReturnFocusRef = useRef<HTMLElement | null>(null);
+  const actionsMenuButton = () =>
+    actionsRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
   const configData = useMemo(
     () => (selected ? recipeConfigData(selected) : null),
     [selected]
@@ -355,9 +357,7 @@ export function DocumentRecipeManager({
       menuOnly: narrow,
       icon: History,
       onSelect: () => {
-        versionsReturnFocusRef.current = narrow
-          ? (actionsRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null)
-          : null;
+        versionsReturnFocusRef.current = narrow ? actionsMenuButton() : null;
         setVersionsOpen(true);
       },
     },
@@ -472,9 +472,23 @@ export function DocumentRecipeManager({
             recipeHasVersionInProgress(selected)
               ? {
                   id: "version-in-progress",
-                  severity: "info",
+                  severity: selected.candidate_chunk_set_id ? "warning" : "info",
                   testId: "recipe-version-in-progress",
                   children: <ServingVersionNotice documentId={documentId} recipe={selected} />,
+                  action: selected.candidate_chunk_set_id ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      icon={History}
+                      onClick={(event) => {
+                        versionsReturnFocusRef.current = event.currentTarget;
+                        setVersionsOpen(true);
+                      }}
+                    >
+                      {t("documents.versions.review")}
+                    </Button>
+                  ) : undefined,
                 }
               : null,
             layerRebuild.layers.length
@@ -531,7 +545,13 @@ export function DocumentRecipeManager({
         documentId={documentId}
         recipe={selected}
         open={versionsOpen}
-        onClose={() => setVersionsOpen(false)}
+        onClose={() => {
+          // 確認待ちの案内のボタンは、版を切り替えるか破棄すると無くなる。そのときはメニューへ戻す。
+          if (versionsReturnFocusRef.current?.isConnected === false) {
+            versionsReturnFocusRef.current = actionsMenuButton();
+          }
+          setVersionsOpen(false);
+        }}
         returnFocusRef={versionsReturnFocusRef}
       />
     </section>
@@ -815,6 +835,14 @@ function recipeStatus(recipe: DocumentRecipeView) {
   if (["PREPROCESSED", "REVIEW", "CHUNKED"].includes(recipe.status)) {
     return {
       text: t("documents.recipes.status.review"),
+      icon: Clock3,
+      className: "bg-warning-subtle text-warning-fg",
+      spin: false,
+    };
+  }
+  if (recipe.searchable && recipe.candidate_chunk_set_id) {
+    return {
+      text: t("documents.versions.state.candidate"),
       icon: Clock3,
       className: "bg-warning-subtle text-warning-fg",
       spin: false,

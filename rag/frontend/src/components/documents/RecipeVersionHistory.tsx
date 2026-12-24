@@ -1,5 +1,5 @@
-import { ArrowLeftRight, RotateCcw } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Check, RotateCcw, Trash2 } from "lucide-react";
+import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 
 import {
   Banner,
@@ -25,12 +25,18 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
-import { useActivateDocumentRecipeVersion, useDocumentRecipeVersions } from "@/lib/queries";
+import {
+  useActivateDocumentRecipeVersion,
+  useDiscardDocumentRecipeVersion,
+  useDocumentChunkSetDiff,
+  useDocumentRecipeVersions,
+} from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import { buildingVersionText } from "./DocumentRecipeManager.logic";
 import { RetrievalComparison } from "./RetrievalComparison";
 
 const STATE_BADGE: Record<RecipeVersionSummary["state"], { variant: StatusVariant; label: I18nKey }> = {
+  candidate: { variant: "warning", label: "documents.versions.state.candidate" },
   serving: { variant: "success", label: "documents.versions.state.serving" },
   retained: { variant: "info", label: "documents.versions.state.retained" },
   expired: { variant: "neutral", label: "documents.versions.state.expired" },
@@ -61,13 +67,23 @@ function summaryItem(text: string) {
   return <span className="tnum whitespace-nowrap">{text}</span>;
 }
 
+/** 切り替えの前の検査で見つけた問題。語句の途中では折り返さない。 */
+function versionIssues(version: RecipeVersionSummary) {
+  return version.issues?.map((issue, index) => (
+    <Fragment key={issue}>
+      {index > 0 ? t("documents.recipes.layerRebuildJoin") : null}
+      <span className="whitespace-nowrap">{t(`documents.versions.issue.${issue}`)}</span>
+    </Fragment>
+  ));
+}
+
 function riskText(version: RecipeVersionSummary) {
   if (!version.quality) return t("documents.versions.unknown");
   const key = RISK_LABEL[version.quality.risk_level];
   return key ? t(key) : version.quality.risk_level;
 }
 
-/** 再取込の間に、検索に使っている版と作成中の版を分けて示す（#4170）。 */
+/** 検索に使っている版を、確認待ちの版・作成中の版と分けて示す（#4170）。 */
 export function ServingVersionNotice({
   documentId,
   recipe,
@@ -77,6 +93,8 @@ export function ServingVersionNotice({
 }) {
   const history = useDocumentRecipeVersions(documentId, recipe, true);
   const serving = history.data?.versions.find((version) => version.state === "serving");
+  const candidate = history.data?.versions.find((version) => version.state === "candidate");
+  const building = buildingVersionText(recipe);
   return (
     <div className="space-y-1">
       <p>
@@ -87,7 +105,16 @@ export function ServingVersionNotice({
             })
           : t("documents.versions.servingNowUnnumbered")}
       </p>
-      <p>{buildingVersionText(recipe)}</p>
+      {candidate ? (
+        <p>
+          {t("documents.versions.waitingNow", {
+            version: versionLabel(candidate),
+            count: countText(candidate.chunk_count),
+          })}
+        </p>
+      ) : null}
+      {candidate?.issues?.length ? <p>{versionIssues(candidate)}</p> : null}
+      {building ? <p>{building}</p> : null}
     </div>
   );
 }
@@ -111,27 +138,35 @@ export function RecipeVersionHistory({
   const confirm = useConfirm();
   const history = useDocumentRecipeVersions(documentId, recipe, open);
   const activate = useActivateDocumentRecipeVersion();
+  const discard = useDiscardDocumentRecipeVersion();
   const [comparedId, setComparedId] = useState<string | null>(null);
   const paging = useClientListPaging("documents.recipeVersionsPaging", `${documentId}:${recipeId}`);
   const data = history.data;
   const versions = data?.versions ?? [];
   const serving = versions.find((version) => version.state === "serving") ?? null;
+  const candidate = versions.find((version) => version.state === "candidate") ?? null;
+  const blockedReason = data?.switch_blocked_reason ?? null;
+  const switching = history.isPlaceholderData || activate.isPending || discard.isPending;
   // 行の中身が残っている版だけを比べられる。
   const comparable = versions.filter((version) => version.state !== "expired");
   const compared = comparable.find((version) => version.chunk_set_id === comparedId) ?? null;
 
-  const runRestore = async (version: RecipeVersionSummary) => {
+  /** 確認待ちの版へ切り替えるか、保持している版へ戻す。 */
+  const runSwitch = async (version: RecipeVersionSummary) => {
     if (!data?.active_chunk_set_id || !serving) return;
+    const applying = version.state === "candidate";
+    const name = { version: versionLabel(version) };
     const ok = await confirm({
-      title: t("documents.versions.restoreTitle", { version: versionLabel(version) }),
+      title: t(applying ? "documents.versions.applyTitle" : "documents.versions.restoreTitle", name),
       description: [
         t("documents.versions.restoreDescription"),
         data.discards_unpublished_result ? t("documents.versions.restoreDiscards") : "",
       ].join(""),
-      confirmLabel: t("documents.versions.restore"),
+      confirmLabel: t(applying ? "documents.versions.apply" : "documents.versions.restore"),
       tone: "warning",
     });
     if (!ok) return;
+    discard.reset();
     activate.mutate(
       {
         id: documentId,
@@ -141,8 +176,24 @@ export function RecipeVersionHistory({
       },
       {
         onSuccess: () =>
-          toast.success(t("documents.versions.restored", { version: versionLabel(version) })),
+          toast.success(t(applying ? "documents.versions.applied" : "documents.versions.restored", name)),
       }
+    );
+  };
+
+  const runDiscard = async (version: RecipeVersionSummary) => {
+    const name = { version: versionLabel(version) };
+    const ok = await confirm({
+      title: t("documents.versions.discardTitle", name),
+      description: t("documents.versions.discardDescription"),
+      confirmLabel: t("documents.versions.discard"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    activate.reset();
+    discard.mutate(
+      { id: documentId, recipeId, chunkSetId: version.chunk_set_id },
+      { onSuccess: () => toast.success(t("documents.versions.discarded", name)) }
     );
   };
 
@@ -160,7 +211,9 @@ export function RecipeVersionHistory({
               <StatusBadge variant={badge.variant} label={t(badge.label)} />
             </span>
             <span className="block text-xs font-normal text-fg-muted">
-              {version.operation ? (
+              {version.state === "candidate" ? (
+                versionIssues(version)
+              ) : version.operation ? (
                 <>
                   {t(OPERATION_LABEL[version.operation])}
                   {" ・ "}
@@ -197,7 +250,7 @@ export function RecipeVersionHistory({
       narrow: "summary",
       render: (version) => (
         <span className="text-xs">
-          {version.state === "serving"
+          {version.state === "serving" || version.state === "candidate"
             ? "—"
             : version.state === "retained"
               ? t("documents.versions.restorableUntil", {
@@ -207,7 +260,7 @@ export function RecipeVersionHistory({
         </span>
       ),
       renderSummary: (version) =>
-        version.state === "serving"
+        version.state === "serving" || version.state === "candidate"
           ? null
           : summaryItem(
               version.state === "retained"
@@ -221,7 +274,10 @@ export function RecipeVersionHistory({
       key: "actions",
       header: t("documents.versions.col.actions"),
       render: (version) => {
-        const restoring = activate.isPending && activate.variables?.chunkSetId === version.chunk_set_id;
+        const pending =
+          (activate.isPending && activate.variables?.chunkSetId === version.chunk_set_id) ||
+          (discard.isPending && discard.variables?.chunkSetId === version.chunk_set_id);
+        const waiting = version.state === "candidate";
         return (
           <RowActionMenu
             actions={[
@@ -229,22 +285,37 @@ export function RecipeVersionHistory({
                 id: "compare",
                 label: t("documents.versions.compareWithServing"),
                 icon: ArrowLeftRight,
-                visible: version.state === "retained" && serving != null,
+                visible: (waiting || version.state === "retained") && serving != null,
                 onSelect: () => setComparedId(version.chunk_set_id),
+              },
+              {
+                id: "apply",
+                label: t("documents.versions.apply"),
+                icon: Check,
+                visible: waiting && serving != null,
+                disabled: blockedReason != null || switching,
+                onSelect: () => void runSwitch(version),
               },
               {
                 id: "restore",
                 label: t("documents.versions.restore"),
                 icon: RotateCcw,
                 visible: version.state === "retained",
-                disabled:
-                  data?.switch_blocked_reason != null || history.isPlaceholderData || activate.isPending,
-                loading: restoring,
-                onSelect: () => void runRestore(version),
+                disabled: blockedReason != null || candidate != null || switching,
+                onSelect: () => void runSwitch(version),
+              },
+              {
+                id: "discard",
+                label: t("documents.versions.discard"),
+                icon: Trash2,
+                tone: "danger",
+                visible: waiting,
+                disabled: switching,
+                onSelect: () => void runDiscard(version),
               },
             ]}
             ariaLabel={t("common.objectActions.aria", { name: versionLabel(version) })}
-            loading={restoring}
+            loading={pending}
             testId={`recipe-version-actions-${version.version_no}`}
           />
         );
@@ -275,11 +346,16 @@ export function RecipeVersionHistory({
               : t("documents.versions.retentionNone")}
           </p>
         ) : null}
-        {data?.switch_blocked_reason ? (
-          <Banner severity="info" title={t(`documents.versions.blocked.${data.switch_blocked_reason}`)} />
+        {blockedReason ? (
+          <Banner severity="info" title={t(`documents.versions.blocked.${blockedReason}`)} />
+        ) : candidate && versions.some((version) => version.state === "retained") ? (
+          <Banner severity="info" title={t("documents.versions.blocked.candidate")} />
         ) : null}
         {activate.isError ? (
-          <ApiErrorState error={activate.error} fallback={t("documents.versions.restoreError")} />
+          <ApiErrorState error={activate.error} fallback={t("documents.versions.applyError")} />
+        ) : null}
+        {discard.isError ? (
+          <ApiErrorState error={discard.error} fallback={t("documents.versions.discardError")} />
         ) : null}
         {open && history.isPending ? (
           <div className="space-y-2">
@@ -324,6 +400,7 @@ export function RecipeVersionHistory({
           <VersionComparison
             key={compared.chunk_set_id}
             documentId={documentId}
+            recipeId={recipeId}
             versions={comparable}
             pair={compared.version_no < serving.version_no ? [compared, serving] : [serving, compared]}
           />
@@ -335,10 +412,12 @@ export function RecipeVersionHistory({
 
 function VersionComparison({
   documentId,
+  recipeId,
   versions,
   pair,
 }: {
   documentId: string;
+  recipeId: string;
   versions: RecipeVersionSummary[];
   /** 最初に比べる 2 つの版（古い版・新しい版）。 */
   pair: [RecipeVersionSummary, RecipeVersionSummary];
@@ -364,7 +443,8 @@ function VersionComparison({
         targets={versions.map((version) => ({
           id: version.chunk_set_id,
           label: versionLabel(version),
-          note: version.state === "serving" ? `（${t("documents.versions.state.serving")}）` : "",
+          note:
+            version.state === "retained" ? "" : `（${t(STATE_BADGE[version.state].label)}）`,
           chunkSetId: version.chunk_set_id,
         }))}
         leftLabel={t("documents.versions.compareLeft")}
@@ -375,7 +455,9 @@ function VersionComparison({
         {(leftId, rightId) => {
           const left = versions.find((version) => version.chunk_set_id === leftId);
           const right = versions.find((version) => version.chunk_set_id === rightId);
-          return left && right ? <VersionMetrics left={left} right={right} /> : null;
+          return left && right ? (
+            <VersionMetrics documentId={documentId} recipeId={recipeId} left={left} right={right} />
+          ) : null;
         }}
       </RetrievalComparison>
     </section>
@@ -406,9 +488,31 @@ function metricRow(
 }
 
 /** 2 つの版の件数・本文の量・抽出の品質。右の版に、左の版との差を添える。 */
-function VersionMetrics({ left, right }: { left: RecipeVersionSummary; right: RecipeVersionSummary }) {
+function VersionMetrics({
+  documentId,
+  recipeId,
+  left,
+  right,
+}: {
+  documentId: string;
+  recipeId: string;
+  left: RecipeVersionSummary;
+  right: RecipeVersionSummary;
+}) {
+  const diff = useDocumentChunkSetDiff(documentId, recipeId, left.chunk_set_id, right.chunk_set_id);
+  const diffRow = (key: "added" | "removed" | "unchanged", label: I18nKey): MetricRow => ({
+    key,
+    label: t(label),
+    left: "—",
+    right: diff.data
+      ? countText(diff.data.comparable ? diff.data[key] : null)
+      : t(diff.isError ? "documents.versions.unknown" : "documents.versions.diffLoading"),
+  });
   const rows: MetricRow[] = [
     metricRow("chunks", "documents.versions.chunks", left.chunk_count, right.chunk_count),
+    diffRow("added", "documents.versions.addedChunks"),
+    diffRow("removed", "documents.versions.removedChunks"),
+    diffRow("unchanged", "documents.versions.sameChunks"),
     metricRow("text", "documents.versions.textChars", left.text_chars, right.text_chars),
     { key: "risk", label: t("documents.versions.risk"), left: riskText(left), right: riskText(right) },
     metricRow(
@@ -425,19 +529,28 @@ function VersionMetrics({ left, right }: { left: RecipeVersionSummary; right: Re
     ),
   ];
   return (
-    <DataTable<MetricRow>
-      columns={[
-        { key: "label", header: t("documents.versions.col.metric"), rowHeader: true },
-        { key: "left", header: versionLabel(left), align: "right", className: "tnum" },
-        { key: "right", header: versionLabel(right), align: "right", className: "tnum" },
-      ]}
-      rows={rows}
-      getRowKey={(row) => row.key}
-      dense
-      stickyHeader
-      visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-      ariaLabel={t("documents.versions.metricsLabel")}
-      scrollAriaLabel={t("documents.versions.metricsLabel")}
-    />
+    <>
+      {diff.isError ? (
+        <ApiErrorState
+          error={diff.error}
+          fallback={t("documents.versions.diffError")}
+          onRetry={() => void diff.refetch()}
+        />
+      ) : null}
+      <DataTable<MetricRow>
+        columns={[
+          { key: "label", header: t("documents.versions.col.metric"), rowHeader: true },
+          { key: "left", header: versionLabel(left), align: "right", className: "tnum" },
+          { key: "right", header: versionLabel(right), align: "right", className: "tnum" },
+        ]}
+        rows={rows}
+        getRowKey={(row) => row.key}
+        dense
+        stickyHeader
+        visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+        ariaLabel={t("documents.versions.metricsLabel")}
+        scrollAriaLabel={t("documents.versions.metricsLabel")}
+      />
+    </>
   );
 }

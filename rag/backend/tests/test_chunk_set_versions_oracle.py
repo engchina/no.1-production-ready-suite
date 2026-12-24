@@ -53,7 +53,7 @@ async def _restore(
     days: int = 7,
     versions: int = 1,
 ) -> None:
-    await ChunkSetVersionStore(client).restore_version(
+    await ChunkSetVersionStore(client).activate_version(
         document_id,
         recipe_id,
         chunk_set_id,

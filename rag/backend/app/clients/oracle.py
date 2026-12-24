@@ -188,6 +188,11 @@ ORACLE_TEXT_STOP_WORDS = (
 SEARCHABLE_FILE_STATUSES = {FileStatus.INDEXED}
 # 検索に出している chunk_set（``cs``）。再取込で作っている途中の候補は含めない（#4115）。
 _SERVED_CHUNK_SET_SQL = "(cs.is_active = 1 AND cs.status = 'INDEXED')"
+# 索引済みで、検索に出す前の確認を待っている候補（#4170）。``metrics_json`` の印で、同じく検索に
+# 出していない途中の job の残骸と区別する。印はレシピごとに 1 件だけ（``ChunkSetVersionStore``）。
+ACTIVATION_HOLD_KEY = "activation_hold"
+# 取込中に破棄した候補の印。確認待ちとしては扱わず、job の後で消す（#4170）。
+DISCARDED_HOLD_KEY = "discarded_hold"
 type MetadataValue = JsonValue
 type DbCallRunner = Callable[[Callable[[], Any]], Awaitable[Any]]
 T = TypeVar("T")
@@ -2764,7 +2769,25 @@ class OracleClient:
                     WHERE p.recipe_id = r.recipe_id AND p.status = 'CHUNKED' AND p.is_active = 0
                     ORDER BY p.updated_at DESC, p.chunk_set_id DESC
                     FETCH FIRST 1 ROWS ONLY
-                ) AS pending_chunk_set_id
+                ) AS pending_chunk_set_id,
+                (
+                    SELECT JSON_QUERY(h.metrics_json, '$.activation_hold') FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS activation_hold,
+                (
+                    SELECT h.recipe_subset FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS candidate_recipe_subset,
+                (
+                    SELECT h.chunk_set_id FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {discarded_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS discarded_chunk_set_id
             FROM rag_document_recipes r
             LEFT JOIN rag_chunk_sets cs
               ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2772,7 +2795,11 @@ class OracleClient:
             WHERE r.document_id = :document_id
               AND {document_access_sql}
             ORDER BY r.slot_no
-            """.format(document_access_sql=_oracle_access_predicate_sql(alias="d")),
+            """.format(
+                document_access_sql=_oracle_access_predicate_sql(alias="d"),
+                held_sql=_held_candidate_sql("h."),
+                discarded_sql=_discarded_candidate_sql("h."),
+            ),
             _with_tenant_bind({"document_id": document_id}),
         )
         if rows:
@@ -2804,7 +2831,25 @@ class OracleClient:
                     WHERE p.recipe_id = r.recipe_id AND p.status = 'CHUNKED' AND p.is_active = 0
                     ORDER BY p.updated_at DESC, p.chunk_set_id DESC
                     FETCH FIRST 1 ROWS ONLY
-                ) AS pending_chunk_set_id
+                ) AS pending_chunk_set_id,
+                (
+                    SELECT JSON_QUERY(h.metrics_json, '$.activation_hold') FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS activation_hold,
+                (
+                    SELECT h.recipe_subset FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS candidate_recipe_subset,
+                (
+                    SELECT h.chunk_set_id FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {discarded_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS discarded_chunk_set_id
             FROM rag_document_recipes r
             LEFT JOIN rag_chunk_sets cs
               ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2812,7 +2857,11 @@ class OracleClient:
             WHERE r.document_id = :document_id
               AND r.recipe_id = :recipe_id
               AND {document_access_sql}
-            """.format(document_access_sql=_oracle_access_predicate_sql(alias="d")),
+            """.format(
+                document_access_sql=_oracle_access_predicate_sql(alias="d"),
+                held_sql=_held_candidate_sql("h."),
+                discarded_sql=_discarded_candidate_sql("h."),
+            ),
             _with_tenant_bind({"document_id": document_id, "recipe_id": recipe_id}),
         )
         if row is not None:
@@ -2825,10 +2874,14 @@ class OracleClient:
         *,
         status: str | None = None,
         active: bool | None = None,
+        chunk_set_id: str | None = None,
     ) -> dict[str, object] | None:
         """レシピの最新 chunk_set を工程再開用に返す。"""
         clauses = ["recipe_id = :recipe_id"]
         binds: dict[str, object] = {"recipe_id": recipe_id}
+        if chunk_set_id is not None:
+            clauses.append("chunk_set_id = :chunk_set_id")
+            binds["chunk_set_id"] = chunk_set_id
         if status is not None:
             clauses.append("status = :status")
             binds["status"] = status
@@ -2940,12 +2993,16 @@ class OracleClient:
             )
             if active is not None:
                 raise ValueError("処理中または待機中のレシピは編集できません。")
+            # 切り替えの方法は成果物を変えない。それだけの変更で「再処理が必要」にしない(#4170)。
+            saved = config.model_dump(mode="json", exclude_none=True)
+            previous = _document_recipe_row(recipe)["processing_config"]
+            switch_only = saved != previous and _output_config(saved) == _output_config(previous)
             _execute(
                 connection,
                 """
                 UPDATE rag_document_recipes
                 SET processing_config = :processing_config,
-                    config_revision = config_revision + 1,
+                    config_revision = config_revision + :revision_step,
                     error_message = NULL,
                     failed_phase = NULL,
                     updated_at = SYSTIMESTAMP
@@ -2954,9 +3011,8 @@ class OracleClient:
                 {
                     "recipe_id": recipe_id,
                     "document_id": document_id,
-                    "processing_config": _json_bind(
-                        config.model_dump(mode="json", exclude_none=True)
-                    ),
+                    "processing_config": _json_bind(saved),
+                    "revision_step": 0 if switch_only else 1,
                 },
                 input_sizes=_json_input_sizes("processing_config"),
             )
@@ -3118,35 +3174,12 @@ class OracleClient:
         """
 
         def operation(connection: OracleConnectionProtocol) -> None:
-            locked_recipe = _fetch_one(
+            document_id = _lock_recipe_at_base(
                 connection,
-                """
-                SELECT recipe_id, document_id FROM rag_document_recipes
-                WHERE recipe_id = :recipe_id
-                FOR UPDATE
-                """,
-                {"recipe_id": recipe_id},
+                recipe_id=recipe_id,
+                expected_base_chunk_set_id=expected_base_chunk_set_id,
+                job_fence=job_fence,
             )
-            if locked_recipe is None:
-                raise KeyError("レシピが見つかりません。")
-            document_id = str(locked_recipe["document_id"])
-            if job_fence is not None:
-                _raise_if_job_fence_lost(connection, job_fence)
-            current_row = _fetch_one(
-                connection,
-                """
-                SELECT chunk_set_id FROM rag_chunk_sets
-                WHERE recipe_id = :recipe_id AND is_active = 1
-                """,
-                {"recipe_id": recipe_id},
-            )
-            current_chunk_set_id = (
-                _optional_str(current_row["chunk_set_id"]) if current_row else None
-            )
-            if current_chunk_set_id != expected_base_chunk_set_id:
-                raise RecipeActivationConflictError(
-                    expected=expected_base_chunk_set_id, current=current_chunk_set_id
-                )
             selected = _fetch_one(
                 connection,
                 """
@@ -3162,10 +3195,10 @@ class OracleClient:
                 document_id=document_id,
                 recipe_id=recipe_id,
                 chunk_set_id=chunk_set_id,
-                current_chunk_set_id=current_chunk_set_id,
+                current_chunk_set_id=expected_base_chunk_set_id,
                 operation=(
                     RecipeVersionOperation.INITIAL
-                    if current_chunk_set_id is None
+                    if expected_base_chunk_set_id is None
                     else RecipeVersionOperation.REPROCESS
                 ),
                 extraction_recipe_id=extraction_recipe_id,
@@ -3268,12 +3301,16 @@ class OracleClient:
         return row is not None
 
     async def served_extraction_ids(self, document_id: str) -> set[str]:
-        """検索に出している版と退役した版が読む抽出の ID（再構築で上書きしない。#4115・#4168）。"""
+        """検索に出している版・退役した版・確認待ちの候補が読む抽出の ID。
+
+        再構築で上書きしない（#4115・#4168・#4170）。取込中に破棄した候補の分も含め、実行中の job の
+        新しい解析の結果を別の ID にして、破棄した版のものと区別する。
+        """
         rows = await self._fetch_all(
-            """
+            f"""
             SELECT DISTINCT extraction_recipe_id FROM rag_chunk_sets
             WHERE document_id = :document_id
-              AND (is_active = 1 OR retired_at IS NOT NULL)
+              AND ({_readable_version_sql()} OR {_discarded_candidate_sql()})
               AND status = 'INDEXED'
               AND extraction_recipe_id IS NOT NULL
             """,
@@ -3479,15 +3516,15 @@ class OracleClient:
     async def recipe_version_exists(
         self, *, document_id: str, recipe_id: str, chunk_set_id: str
     ) -> bool:
-        """検索に出している版か退役した版か（候補と消えた版は False。#4168）。"""
+        """ID で読める版か（作成の途中の候補と消えた版は False。#4168・#4170）。"""
         row = await self._fetch_one(
-            """
+            f"""
             SELECT 1 AS found FROM rag_chunk_sets
             WHERE chunk_set_id = :chunk_set_id
               AND document_id = :document_id
               AND recipe_id = :recipe_id
               AND status = 'INDEXED'
-              AND (is_active = 1 OR retired_at IS NOT NULL)
+              AND {_readable_version_sql()}
             """,
             {"chunk_set_id": chunk_set_id, "document_id": document_id, "recipe_id": recipe_id},
         )
@@ -3935,7 +3972,7 @@ class OracleClient:
     async def clone_recipe_chunk_set_chunks(
         self, *, recipe_id: str, source_chunk_set_id: str, target_chunk_set_id: str
     ) -> None:
-        """有効なレシピの Chunk を別候補へ複製し、embedding を作り直す。"""
+        """有効な版か確認待ちの版（#4170）の Chunk を別候補へ複製し、embedding を作り直す。"""
         binds = _with_tenant_bind(
             {
                 "recipe_id": recipe_id,
@@ -3966,11 +4003,12 @@ class OracleClient:
                     AND dst.recipe_id = src.recipe_id AND dst.document_id = src.document_id
                 JOIN rag_documents d ON d.document_id = c.document_id
                 WHERE src.chunk_set_id = :source AND src.recipe_id = :recipe_id
-                    AND src.is_active = 1 AND src.status = 'INDEXED'
+                    AND (src.is_active = 1 OR {held_sql}) AND src.status = 'INDEXED'
                     AND {access_predicate}
                     AND {not_document_summary}
             """,
                     access_predicate=_oracle_access_predicate_sql(alias="d"),
+                    held_sql=_held_candidate_sql("src."),
                     # 文書全体の要約の chunk は複製しない（切替の後の後段が入れ直す。#4793）。
                     not_document_summary=_NOT_DOCUMENT_SUMMARY_CHUNK_SQL,
                 ),
@@ -13183,6 +13221,64 @@ def _raise_if_job_fence_lost(
         raise RecipeActivationFencedError()
 
 
+def _held_candidate_sql(prefix: str = "") -> str:
+    """確認待ちの候補（``ACTIVATION_HOLD_KEY`` の印のある chunk_set）の述語（#4170）。"""
+    return f"JSON_EXISTS({prefix}metrics_json, '$.{ACTIVATION_HOLD_KEY}')"
+
+
+def _discarded_candidate_sql(prefix: str = "") -> str:
+    """取込中に破棄した候補（``DISCARDED_HOLD_KEY`` の印のある chunk_set）の述語（#4170）。"""
+    return f"JSON_EXISTS({prefix}metrics_json, '$.{DISCARDED_HOLD_KEY}')"
+
+
+def _readable_version_sql(prefix: str = "") -> str:
+    """ID で読める版（検索に出している版・退役した版・確認待ちの候補）の述語（#4168・#4170）。"""
+    return (
+        f"({prefix}is_active = 1 OR {prefix}retired_at IS NOT NULL"
+        f" OR {_held_candidate_sql(prefix)})"
+    )
+
+
+def _lock_recipe_at_base(
+    connection: OracleConnectionProtocol,
+    *,
+    recipe_id: str,
+    expected_base_chunk_set_id: str | None,
+    job_fence: IngestionJobFence | None,
+) -> str:
+    """レシピの行を lock し、job の実行と基線を確かめて、文書の ID を返す（#4167）。
+
+    job の切替と、候補を確認待ちにする処理（#4170）が、同じ確認の後にだけ書き込む。
+    """
+    locked_recipe = _fetch_one(
+        connection,
+        """
+        SELECT recipe_id, document_id FROM rag_document_recipes
+        WHERE recipe_id = :recipe_id
+        FOR UPDATE
+        """,
+        {"recipe_id": recipe_id},
+    )
+    if locked_recipe is None:
+        raise KeyError("レシピが見つかりません。")
+    if job_fence is not None:
+        _raise_if_job_fence_lost(connection, job_fence)
+    current_row = _fetch_one(
+        connection,
+        """
+        SELECT chunk_set_id FROM rag_chunk_sets
+        WHERE recipe_id = :recipe_id AND is_active = 1
+        """,
+        {"recipe_id": recipe_id},
+    )
+    current_chunk_set_id = _optional_str(current_row["chunk_set_id"]) if current_row else None
+    if current_chunk_set_id != expected_base_chunk_set_id:
+        raise RecipeActivationConflictError(
+            expected=expected_base_chunk_set_id, current=current_chunk_set_id
+        )
+    return str(locked_recipe["document_id"])
+
+
 def _switch_active_chunk_set(
     connection: OracleConnectionProtocol,
     *,
@@ -13276,6 +13372,22 @@ def _switch_active_chunk_set(
                 "job_id": job_id,
             },
         )
+    _delete_unpublished_chunk_sets(
+        connection, document_id=document_id, recipe_id=recipe_id, keep_chunk_set_id=chunk_set_id
+    )
+
+
+def _delete_unpublished_chunk_sets(
+    connection: OracleConnectionProtocol,
+    *,
+    document_id: str,
+    recipe_id: str,
+    keep_chunk_set_id: str,
+) -> None:
+    """一度も検索に出していない版（途中の job の残骸と前の候補）を消す。
+
+    ``keep_chunk_set_id`` は残す。
+    """
     never_served = _fetch_all(
         connection,
         """
@@ -13285,7 +13397,7 @@ def _switch_active_chunk_set(
           AND is_active = 0
           AND retired_at IS NULL
         """,
-        {"recipe_id": recipe_id, "chunk_set_id": chunk_set_id},
+        {"recipe_id": recipe_id, "chunk_set_id": keep_chunk_set_id},
     )
     _delete_chunk_set_outputs(connection, document_id=document_id, chunk_sets=never_served)
 
@@ -15229,7 +15341,10 @@ _CHUNK_SIDE_CLAUSE = re.compile(r"(?<![\w.$])(?:c|cs|r)\.")
 
 
 def _version_read_where() -> tuple[str, dict[str, object]]:
-    """ID で根拠を読む経路の条件: 旧版の文書も、有効期間の外も、退役した版も読む(#4168)。"""
+    """ID で根拠を読む経路の条件: 旧版の文書・有効期間の外・退役した版・確認待ちの候補も読む。
+
+    退役した版は #4168、確認待ちの候補(比較の検索結果から原文を開く)は #4170。
+    """
     return _oracle_retrieval_where(
         {INCLUDE_SUPERSEDED_FILTER_KEY: "true"}, effective_period=False, include_retired=True
     )
@@ -15300,12 +15415,10 @@ def _oracle_retrieval_clauses(
         clauses.append(_ACTIVE_CHUNK_PREFILTER_SQL)
     elif not explicit_chunk_set_id:
         # 1 文書 1〜3 レシピ: 各レシピの直近成功出力だけを常に融合検索する。
-        # include_retired は ID で根拠を読む経路だけ。退役した版は検索・回答・件数に出さない
-        # (#4168)。
+        # include_retired は ID で根拠を読む経路だけ。退役した版と確認待ちの候補は検索・回答・件数に
+        # 出さない(#4168・#4170)。
         served_sql = (
-            "(active_cs.is_active = 1 OR active_cs.retired_at IS NOT NULL)"
-            if include_retired
-            else "active_cs.is_active = 1"
+            _readable_version_sql("active_cs.") if include_retired else "active_cs.is_active = 1"
         )
         clauses.append(f"""
             EXISTS (
@@ -16714,6 +16827,16 @@ def _ingestion_segment_from_row(row: Mapping[str, object]) -> IngestionSegment:
     )
 
 
+def _output_config(config: object) -> dict[str, object]:
+    """処理設定のうち、版の中身を決める項目（切り替えの方法を除く。#4170）。"""
+    values = config if isinstance(config, Mapping) else {}
+    return {
+        str(key): value
+        for key, value in values.items()
+        if key != "activation_mode" and value is not None
+    }
+
+
 def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
     """Oracle のレシピ行を API 組み立て用の小文字 dict へ正規化する。"""
     normalized = {str(key).lower(): value for key, value in row.items()}
@@ -16734,6 +16857,9 @@ def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
         "document_file_name": _optional_str(normalized.get("document_file_name")),
         "document_content_type": _optional_str(normalized.get("document_content_type")),
         "pending_chunk_set_id": _optional_str(normalized.get("pending_chunk_set_id")),
+        "activation_hold": _json_loads(normalized.get("activation_hold")) or None,
+        "candidate_recipe_subset": _json_loads(normalized.get("candidate_recipe_subset")) or None,
+        "discarded_chunk_set_id": _optional_str(normalized.get("discarded_chunk_set_id")),
         "config_revision": max(1, _int_value(normalized.get("config_revision")) or 1),
         "materialized_revision": _optional_int(normalized.get("materialized_revision")),
         "error_message": _optional_str(normalized.get("error_message")),

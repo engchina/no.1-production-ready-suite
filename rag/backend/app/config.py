@@ -2304,6 +2304,15 @@ class Settings(
             "清掃で消す。"
         ),
     )
+    rag_chunk_set_min_text_ratio: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "切替の前の検査(#4170)で、新しい版の本文の文字数が使用中の版のこの割合を下回ると問題に"
+            "する。0 は量を確かめない。"
+        ),
+    )
     rag_extraction_artifact_cache_enabled: bool = Field(
         default=True,
         description="構造化抽出 JSON artifact を chunk/embedding 前に Object Storage へ保存する。",

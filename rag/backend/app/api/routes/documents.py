@@ -52,6 +52,7 @@ from app.clients.chunk_set_version_store import (
     VersionExpiredError,
     VersionSwitchBlockedError,
     discards_unpublished_result,
+    holds_for_confirmation,
     recipe_version_summaries,
 )
 from app.clients.document_cleanup_store import DocumentCleanupStore, DocumentCleanupTargets
@@ -189,6 +190,7 @@ from app.schemas.common import ApiResponse, Page
 from app.schemas.document import (
     BULK_INGESTION_MAX_DOCUMENTS,
     INGESTION_HEAVY_PHASES,
+    ActivationMode,
     BatchUploadFailedItem,
     BatchUploadResult,
     BulkIngestionRequest,
@@ -1455,6 +1457,8 @@ async def _document_recipe_view(
         if row.get("materialized_revision") is not None
         else None
     )
+    hold = row.get("activation_hold")
+    hold = hold if isinstance(hold, Mapping) else {}
     revision_changed = (
         materialized_revision is not None and config_revision != materialized_revision
     )
@@ -1466,7 +1470,15 @@ async def _document_recipe_view(
         changed_fields.extend(
             key
             for key in DocumentProcessingConfig.model_fields
-            if key not in changed_fields and saved.get(key) != current.get(key)
+            if key not in {*changed_fields, "activation_mode"}
+            and saved.get(key) != current.get(key)
+        )
+    if hold.get("recipe_revision") == config_revision:
+        # 今の設定で作った版が確認を待っている。必要なのは再処理ではなく確認(#4170)。その後で全体の
+        # 既定が変わっていれば、使用中の版ではなく待っている版との差を示す。
+        revision_changed = False
+        changed_fields = _recipe_processing_defaults_drift(
+            {**row, "active_recipe_subset": row.get("candidate_recipe_subset")}, effective
         )
     return DocumentRecipeView(
         recipe_id=recipe_id,
@@ -1494,6 +1506,7 @@ async def _document_recipe_view(
         pending_chunk_set_id=(
             str(row["pending_chunk_set_id"]) if row.get("pending_chunk_set_id") else None
         ),
+        candidate_chunk_set_id=str(hold["chunk_set_id"]) if hold else None,
         chunk_count=int(str(row.get("chunk_count") or 0)),
         vector_count=int(str(row.get("vector_count") or 0)),
         config_revision=config_revision,
@@ -2989,11 +3002,12 @@ async def restore_document_recipe_extraction_revision(
 
 
 _VERSION_SWITCH_BLOCKED_MESSAGES = {
-    "processing": "取込の処理が終わるまで戻せません。",
-    "awaiting_review": "作成中の版の確認が終わるまで戻せません。",
+    "processing": "取込の処理が終わるまで切り替えられません。",
+    "awaiting_review": "作成中の版の確認が終わるまで切り替えられません。",
+    "candidate": "確認待ちの版があるため戻せません。先に切り替えるか破棄してください。",
 }
 # 走っている間に task が回収されないように持つ。
-_version_restore_tasks: set[asyncio.Task[bool]] = set()
+_version_switch_tasks: set[asyncio.Task[bool]] = set()
 
 
 @router.get(
@@ -3003,7 +3017,7 @@ _version_restore_tasks: set[asyncio.Task[bool]] = set()
 async def list_document_recipe_versions(
     document_id: str, recipe_id: str
 ) -> ApiResponse[RecipeVersionHistory]:
-    """レシピの索引の版を新しい順に返す(検索に出している版・戻せる版・履歴だけの版。#4170)。"""
+    """レシピの索引の版を新しい順に返す(確認待ち・検索に出している版・戻せる版・履歴だけの版。#4170)。"""
     oracle = OracleClient()
     settings = get_settings()
     recipe = await oracle.get_document_recipe(document_id, recipe_id)
@@ -3044,7 +3058,7 @@ async def activate_document_recipe_version(
     chunk_set_id: str,
     body: RecipeVersionActivateRequest,
 ) -> ApiResponse[DocumentRecipeView]:
-    """保持している版を、検索に出す版へ戻す(今の版は退役し、保持の間は再び戻せる。#4170)。"""
+    """確認待ちの版を適用するか、保持している版へ戻す(今の版は退役し、保持の間は戻せる。#4170)。"""
     enforce_rate_limit("ingest", http_request)
     oracle = OracleClient()
     settings = get_settings()
@@ -3056,7 +3070,7 @@ async def activate_document_recipe_version(
     except VersionSourceUnknownError:
         prepared = None
     try:
-        await ChunkSetVersionStore(oracle).restore_version(
+        await ChunkSetVersionStore(oracle).activate_version(
             document_id,
             recipe_id,
             chunk_set_id,
@@ -3079,18 +3093,37 @@ async def activate_document_recipe_version(
             detail="検索に使う版が変わりました。履歴を開き直してください。",
         ) from exc
     # 取込の切替と同じ後段。章節の対応はここで作り、LLM を呼び得る要約は待たせない。
-    await refresh_document_section_map(document_id, oracle=oracle, reason="version_restored")
+    await refresh_document_section_map(document_id, oracle=oracle, reason="version_switched")
     task = asyncio.create_task(
         refresh_document_summary(
             document_id,
             oracle=oracle,
             settings=settings,
-            reason="version_restored",
+            reason="version_switched",
             recipe_id=recipe_id,
         )
     )
-    _version_restore_tasks.add(task)
-    task.add_done_callback(_version_restore_tasks.discard)
+    _version_switch_tasks.add(task)
+    task.add_done_callback(_version_switch_tasks.discard)
+    row = await oracle.get_document_recipe(document_id, recipe_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="レシピが見つかりません。")
+    return ApiResponse(data=await _document_recipe_view(oracle, row))
+
+
+@router.delete(
+    "/{document_id}/recipes/{recipe_id}/versions/{chunk_set_id}",
+    response_model=ApiResponse[DocumentRecipeView],
+)
+async def discard_document_recipe_version(
+    document_id: str, recipe_id: str, chunk_set_id: str
+) -> ApiResponse[DocumentRecipeView]:
+    """確認待ちの版を破棄する(検索に出している版と、戻せる版は消さない。#4170)。"""
+    oracle = OracleClient()
+    try:
+        await ChunkSetVersionStore(oracle).discard_candidate(document_id, recipe_id, chunk_set_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
     row = await oracle.get_document_recipe(document_id, recipe_id)
     if row is None:
         raise HTTPException(status_code=404, detail="レシピが見つかりません。")
@@ -3207,12 +3240,14 @@ class _RecipeJobResult:
     """レシピの job の工程の結果。どちらも呼び出し側が job を SUCCEEDED にできた後に使う。
 
     ``next_phase`` は現在ジョブ完了後に自動投入すべき次フェーズ(不要なら ``None``)。
-    ``success_outcome`` は active への切り替えまで終えた job の、まだ記録していない成功の
+    ``success_outcome`` は索引まで終えた job の、まだ記録していない成功の
     監査・metric(索引まで進まなかった job は ``None``。#504 / #514)。
+    ``switched`` は検索に出す版を切り替えたか(確認待ちで止めた job は False。#4170)。
     """
 
     next_phase: IngestionJobPhase | None = None
     success_outcome: IngestionSuccessOutcome | None = None
+    switched: bool = True
 
 
 async def _materialize_experiment_candidate(
@@ -3270,6 +3305,15 @@ async def _materialize_experiment_candidate(
     recipe_at_start = await oracle.get_document_recipe(job.document_id, recipe_id)
     active_at_start = recipe_at_start.get("active_chunk_set_id") if recipe_at_start else None
     expected_base_chunk_set_id = str(active_at_start) if active_at_start else None
+    hold_at_start = (recipe_at_start or {}).get("activation_hold")
+    waiting = hold_at_start if isinstance(hold_at_start, Mapping) else {}
+    if waiting.get("job_id") == job.id:
+        # この job は候補を確認待ちにした後、成功を書く前に止まった。作り直さずに終える(#4170)。
+        await oracle.update_document_recipe_status(recipe_id=recipe_id, status=FileStatus.INDEXED)
+        return _RecipeJobResult(switched=False)
+    if waiting:
+        await ChunkSetVersionStore(oracle).resume_from_candidate(job.document_id, recipe_id)
+    await _remove_discarded_candidate(oracle, recipe_at_start, starting_job_id=job.id)
     await oracle.update_document_recipe_status(
         recipe_id=recipe_id,
         status=_PHASE_TO_RUNNING_STATUS[job.phase],
@@ -3319,8 +3363,13 @@ async def _materialize_experiment_candidate(
             active=False,
         )
         if pending is None:
-            active = await oracle.get_latest_recipe_chunk_set(
-                recipe_id, status="INDEXED", active=True
+            # 確認待ちの版があれば、その Chunk から作る(#4170)。
+            active = await (
+                oracle.get_latest_recipe_chunk_set(
+                    recipe_id, status="INDEXED", chunk_set_id=str(waiting["chunk_set_id"])
+                )
+                if waiting
+                else oracle.get_latest_recipe_chunk_set(recipe_id, status="INDEXED", active=True)
             )
             if active is None:
                 raise IngestionUserError(
@@ -3509,18 +3558,31 @@ async def _materialize_experiment_candidate(
         extraction_recipe_id=extraction_recipe_id,
         settings=candidate_settings,
     )
+    job_fence = IngestionJobFence(
+        job_id=job.id, attempt_count=job.attempt_count, lease_owner=lease_owner
+    )
     try:
-        await oracle.activate_recipe_chunk_set(
-            recipe_id=recipe_id,
+        held = expected_base_chunk_set_id is not None and await _hold_for_confirmation(
+            oracle,
+            detail,
+            job,
+            mode=candidate_config.activation_mode or "auto",
             chunk_set_id=candidate_chunk_set_id,
-            expected_base_chunk_set_id=expected_base_chunk_set_id,
-            extraction_recipe_id=extraction_recipe_id,
-            materialized_revision=job.recipe_revision,
-            job_fence=IngestionJobFence(
-                job_id=job.id, attempt_count=job.attempt_count, lease_owner=lease_owner
-            ),
+            serving_chunk_set_id=expected_base_chunk_set_id,
+            job_fence=job_fence,
             chunk_set_input_id=base_chunk_set_id,
+            min_text_ratio=candidate_settings.rag_chunk_set_min_text_ratio,
         )
+        if not held:
+            await oracle.activate_recipe_chunk_set(
+                recipe_id=recipe_id,
+                chunk_set_id=candidate_chunk_set_id,
+                expected_base_chunk_set_id=expected_base_chunk_set_id,
+                extraction_recipe_id=extraction_recipe_id,
+                materialized_revision=job.recipe_revision,
+                job_fence=job_fence,
+                chunk_set_input_id=base_chunk_set_id,
+            )
     except RecipeActivationFencedError as exc:
         # 手前の確認の後に取り消し・lease の喪失・claim し直しが起きた。後始末は取り消しと同じ
         # (lease を失っていれば何も戻さない)。候補は次の切替で消える。
@@ -3535,7 +3597,54 @@ async def _materialize_experiment_candidate(
     # 成功の監査・metric はここでは記録せず、呼び出し側が job を SUCCEEDED にできた後に記録する。
     # この後の status の更新の失敗や SUCCEEDED を書く直前の取り消しで、成功しなかった job の
     # 成功の監査が残らないようにする(#504 / #514)。
-    return _RecipeJobResult(success_outcome=pipeline.deferred_success_outcome)
+    return _RecipeJobResult(success_outcome=pipeline.deferred_success_outcome, switched=not held)
+
+
+async def _hold_for_confirmation(
+    oracle: OracleClient,
+    detail: DocumentDetail,
+    job: IngestionJob,
+    *,
+    mode: ActivationMode,
+    chunk_set_id: str,
+    serving_chunk_set_id: str,
+    job_fence: IngestionJobFence,
+    chunk_set_input_id: str,
+    min_text_ratio: float,
+) -> bool:
+    """処理レシピの切り替えの方法に従い、索引まで終えた版を確認待ちにする(#4170)。
+
+    切り替えてよければ何もせず False。検索に出している版が無い初回では呼ばない。
+    """
+    if mode == "auto" or job.recipe_id is None:
+        return False
+    store = ChunkSetVersionStore(oracle)
+    issues = await store.inspect_candidate(
+        job.document_id,
+        job.recipe_id,
+        chunk_set_id,
+        base_chunk_set_id=serving_chunk_set_id,
+        min_text_ratio=min_text_ratio,
+    )
+    if not holds_for_confirmation(mode, issues):
+        return False
+    try:
+        serving = await chunk_set_prepared_artifact(
+            oracle, detail, job.document_id, serving_chunk_set_id
+        )
+    except VersionSourceUnknownError:
+        serving = None
+    await store.hold_candidate(
+        job.recipe_id,
+        chunk_set_id,
+        base_chunk_set_id=serving_chunk_set_id,
+        job_fence=job_fence,
+        recipe_revision=job.recipe_revision,
+        chunk_set_input_id=chunk_set_input_id,
+        issues=issues,
+        serving_artifact=serving,
+    )
+    return True
 
 
 async def _materialization_plan_for_document(
@@ -3875,6 +3984,8 @@ def _merge_document_processing_config(
             "chunk_separators": effective_settings.rag_chunk_separators,
             # 章節の抽出規則の方式は Settings ではなく全体の既定のファイルが持つ(#715)。
             "section_rules_mode": config.section_rules_mode or load_section_rules().mode,
+            # 新しい版への切り替えはレシピだけの設定。全体の既定は無く、常に auto(#4170)。
+            "activation_mode": config.activation_mode or "auto",
         }
     )
 
@@ -5920,6 +6031,7 @@ async def _run_pinned_ingestion_job(
     next_recipe_phase: IngestionJobPhase | None = None
     # レシピ経路で、job を SUCCEEDED にできた後に記録する成功の監査・metric(#514)。
     recipe_success_outcome: IngestionSuccessOutcome | None = None
+    switched = True
     try:
         # job の中で作る AI の実行器は、各試行の送信の前に取消・lease を確かめる(#5696)。
         with (
@@ -5940,6 +6052,7 @@ async def _run_pinned_ingestion_job(
                 )
                 next_recipe_phase = recipe_result.next_phase
                 recipe_success_outcome = recipe_result.success_outcome
+                switched = recipe_result.switched
     except HTTPException as exc:
         await _fail_ingestion_job(oracle, job, str(exc.detail), lease_owner=lease_owner)
         logger.info(
@@ -6045,6 +6158,7 @@ async def _run_pinned_ingestion_job(
         await refresh_document_section_map(job.document_id, oracle=oracle, reason="ingestion")
         if recipe_success_outcome is not None:
             _record_recipe_success_outcome(job, recipe_success_outcome)
+        if recipe_success_outcome is not None and switched:
             # 索引まで終えて検索に出した job の後段: 文書全体の要約を 1 回の LLM で作り、要約の
             # chunk を索引に入れる（#4793。失敗・時間切れでも job は成功のまま。理由は文書の要約の
             # 行に残り、文書の詳細から作り直せる）。
@@ -6373,6 +6487,20 @@ async def _mark_recipe_job_failed(
         failed_phase=failed_phase,
         error_message=error_message[:2000],
     )
+    await _remove_discarded_candidate(oracle, row)
+
+
+async def _remove_discarded_candidate(
+    oracle: OracleClient,
+    recipe: Mapping[str, object] | None,
+    *,
+    starting_job_id: str | None = None,
+) -> None:
+    """取込中に破棄した確認待ちの版があれば消し、レシピの行を検索に出している版へ戻す(#4170)。"""
+    if recipe is not None and recipe.get("discarded_chunk_set_id"):
+        await ChunkSetVersionStore(oracle).remove_discarded(
+            str(recipe["document_id"]), str(recipe["recipe_id"]), starting_job_id=starting_job_id
+        )
 
 
 async def _restore_recipe_status_after_cancel(
@@ -6395,6 +6523,7 @@ async def _restore_recipe_status_after_cancel(
             else _restore_recipe_status_for_cancelled_phase(job.phase)
         ),
     )
+    await _remove_discarded_candidate(oracle, row)
 
 
 def _safe_ingestion_job_error_message(error: Exception) -> str:

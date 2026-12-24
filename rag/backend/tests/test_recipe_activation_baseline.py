@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from app.api.routes import documents as documents_route
+from app.clients.chunk_set_version_store import ChunkSetVersionStore
 from app.clients.oracle import (
     IngestionJobFence,
     OracleClient,
@@ -27,6 +28,8 @@ from app.clients.recipe_version_log import (
 from app.config import Settings
 from app.rag import oracle_schema
 from app.schemas.document import (
+    ActivationMode,
+    DocumentPreprocessArtifact,
     FileStatus,
     IngestionJob,
     IngestionJobLease,
@@ -466,3 +469,115 @@ async def test_skip_reason_is_written_with_the_transition(
     assert binds["fence_attempt_count"] == 2
     assert binds["fence_lease_owner"] == "worker-a"
     assert binds["skip_reason"] == documents_route.INGESTION_SKIP_REASON_SUPERSEDED
+
+
+# --- 切り替えずに確認を待つ（#4170） ---
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """検査・待ち・要約を記録に置き換える。``issues`` が検査の結果、``error`` は待ちの失敗。"""
+    calls: dict[str, Any] = {"issues": [], "holds": [], "summaries": [], "error": None}
+    artifact = DocumentPreprocessArtifact(
+        derivation_id="d-1", profile="passthrough", file_name="serving.pdf"
+    )
+    calls["artifact"] = artifact
+
+    async def inspect(_store: object, *args: object, **kwargs: object) -> list[str]:
+        calls["inspected"] = (args, kwargs)
+        return list(calls["issues"])
+
+    async def hold(_store: object, *args: object, **kwargs: object) -> None:
+        if calls["error"] is not None:
+            raise calls["error"]
+        calls["holds"].append((args, kwargs))
+
+    async def prepared(*args: object) -> DocumentPreprocessArtifact:
+        calls["prepared_of"] = args[-1]
+        return artifact
+
+    async def summary(document_id: str, **_kwargs: object) -> bool:
+        calls["summaries"].append(document_id)
+        return True
+
+    monkeypatch.setattr(ChunkSetVersionStore, "inspect_candidate", inspect)
+    monkeypatch.setattr(ChunkSetVersionStore, "hold_candidate", hold)
+    monkeypatch.setattr(documents_route, "chunk_set_prepared_artifact", prepared)
+    monkeypatch.setattr(documents_route, "refresh_document_summary", summary)
+    return calls
+
+
+def _set_mode(oracle: _LeaseOracle, mode: ActivationMode | None) -> None:
+    config = {} if mode is None else {"activation_mode": mode}
+    oracle.jobs["job-1"] = oracle.jobs["job-1"].model_copy(
+        update={"settings_overrides": {"processing_config": config}}
+    )
+
+
+async def _run() -> None:
+    await documents_route._run_ingestion_job("job-1", lease_owner="worker-a")
+
+
+@pytest.mark.parametrize("mode", [None, "auto", "confirm_on_issue"])
+async def test_default_and_clean_versions_switch_at_once(
+    lease_oracle: _LeaseOracle,
+    held: dict[str, Any],
+    mode: ActivationMode | None,
+) -> None:
+    _set_mode(lease_oracle, mode)
+    await _run()
+    assert lease_oracle.active == "chunk-set-pending"
+    assert held["holds"] == [] and held["summaries"] == ["doc-1"]
+    assert ("inspected" in held) is (mode == "confirm_on_issue")
+
+
+@pytest.mark.parametrize(
+    ("mode", "issues"), [("confirm", []), ("confirm_on_issue", ["text_decreased"])]
+)
+async def test_version_to_confirm_waits_and_the_job_succeeds(
+    lease_oracle: _LeaseOracle,
+    held: dict[str, Any],
+    mode: ActivationMode,
+    issues: list[str],
+) -> None:
+    held["issues"] = issues
+    _set_mode(lease_oracle, mode)
+    await _run()
+
+    assert lease_oracle.active == "cs-base" and lease_oracle.activation_kwargs == []
+    [(args, kwargs)] = held["holds"]
+    assert args == ("recipe-1", "chunk-set-pending")
+    assert (kwargs["base_chunk_set_id"], kwargs["issues"]) == ("cs-base", issues)
+    assert kwargs["job_fence"] == IngestionJobFence(
+        job_id="job-1", attempt_count=1, lease_owner="worker-a"
+    )
+    assert kwargs["recipe_revision"] == 1 and kwargs["chunk_set_input_id"]
+    assert (held["prepared_of"], kwargs["serving_artifact"]) == ("cs-base", held["artifact"])
+    # 取込は成功として記録する。検索に出していないので、文書の要約は作り直さない。
+    assert lease_oracle.jobs["job-1"].status == IngestionJobStatus.SUCCEEDED
+    assert "success" in _RecordingRecipePipeline.events
+    assert held["summaries"] == []
+
+
+async def test_first_version_never_waits(
+    lease_oracle: _LeaseOracle,
+    held: dict[str, Any],
+) -> None:
+    lease_oracle.active = None
+    held["issues"] = ["high_risk"]
+    _set_mode(lease_oracle, "confirm")
+    await _run()
+    assert lease_oracle.active == "chunk-set-pending"
+    assert held["holds"] == []
+
+
+async def test_conflict_while_waiting_discards_only_the_new_version(
+    lease_oracle: _LeaseOracle,
+    held: dict[str, Any],
+) -> None:
+    held["error"] = RecipeActivationConflictError(expected="cs-base", current="cs-newer")
+    _set_mode(lease_oracle, "confirm")
+    await _run()
+    assert lease_oracle.discarded == ["chunk-set-pending"]
+    assert lease_oracle.jobs["job-1"].status == IngestionJobStatus.SKIPPED
+    assert lease_oracle.recipe_statuses[-1] == FileStatus.INDEXED

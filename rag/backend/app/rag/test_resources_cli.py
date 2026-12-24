@@ -241,6 +241,8 @@ class Rebuilder:
                         current["status"] == "INDEXED"
                         and current["searchable"]
                         and not current["needs_reprocessing"]
+                        # 新しい版が確認待ちなら、検索に出ているのは前の版(#4170)。
+                        and not current.get("candidate_chunk_set_id")
                     ):
                         chunks, vectors = current["chunk_count"], current["vector_count"]
                         if chunks > 0 and chunks == vectors and current["active_chunk_set_id"]:

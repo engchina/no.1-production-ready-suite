@@ -73,6 +73,7 @@ const effectiveBase: DocumentProcessingConfig = {
   heading_level_inference_enabled: false,
   navigation_summary_enabled: false,
   section_rules_mode: "parser",
+  activation_mode: "auto",
   auto_parse_after_preprocess_enabled: true,
   auto_chunk_after_extract_enabled: true,
   auto_index_after_chunk_enabled: true,
@@ -612,6 +613,31 @@ test("実体・別名索引は全体が有効なら継承し、列の上書き�
   await expect(summary.locator('[data-config-field="entity_index_enabled"]')).toContainText("無効");
 });
 
+test("新しい版への切り替え方をレシピごとに保存する", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockWorkspace(page);
+  await page.goto("/documents/doc-1");
+  const panel = page.getByRole("region", { name: "処理レシピ", exact: true });
+  const summary = panel.locator(
+    '[data-testid="document-processing-config-summary"] [data-config-field="activation_mode"]'
+  );
+  await expect(summary).toContainText("自動で切り替える");
+
+  await panel.getByRole("button", { name: "処理設定を編集" }).click();
+  const row = panel.locator(
+    '[data-testid="document-processing-config-editor-items"] [data-config-field="activation_mode"]'
+  );
+  const hint = "本文の大幅な減少などを問題とします";
+  await row.getByText("上書き", { exact: true }).click();
+  await expect(row).not.toContainText(hint);
+  await row.getByRole("combobox", { name: "新しい版への切り替え" }).click();
+  await page.getByRole("option", { name: "問題があるときは確認する" }).click();
+  await expect(row).toContainText(hint);
+  await expectNoPageOverflow(page);
+  await panel.getByRole("button", { name: "構築設定を保存" }).click();
+  await expect.poll(() => state.saved()).toMatchObject({ activation_mode: "confirm_on_issue" });
+  await expect(summary).toContainText("問題があるときは確認する");
+});
+
 // 要約と上書きの一覧は、同じ項目を取込の処理順に並べる(#523)。
 const PROCESSING_ORDER = [
   "preprocess_profile",
@@ -627,9 +653,10 @@ const PROCESSING_ORDER = [
   "chunking_strategy",
   "auto_index_after_chunk_enabled",
   "entity_index_enabled",
+  "activation_mode",
 ];
-// 実体・別名索引も専用画面への導線を持つ。
-const GLOBAL_LINK_COUNT = PROCESSING_ORDER.length;
+// 新しい版への切り替え（#4170）だけは、全体の既定を変える画面が無い。
+const GLOBAL_LINK_COUNT = PROCESSING_ORDER.length - 1;
 // 上書きの一覧は、実体・別名索引が有効（全体の既定）のとき、その右に「実体・別名索引の列」の行を出す。
 const EDITOR_ORDER = PROCESSING_ORDER.flatMap((field) =>
   field === "entity_index_enabled" ? [field, "entity_columns"] : [field]
