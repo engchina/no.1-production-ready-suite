@@ -495,15 +495,16 @@ def test_sdk_clients_do_not_retry(monkeypatch: MonkeyPatch) -> None:
 
 
 def test_changing_the_project_stops_sandboxes_left_in_the_old_one(api: FakeSandboxApi) -> None:
-    """Project を変えたら、待っている Run の sandbox も止める。別の環境のものは触らない。"""
+    """Project を変えたら、待っている Run・作成中の sandbox も止める。別の環境のものは触らない。"""
     api.add(f"agent-run-{_run_id()}")
+    api.add(f"agent-run-{_run_id()}", "CREATING")
     other = api.add("agent-run-of-another-environment")
     response = client.put("/api/runtime/sandbox", json={"enabled": False})
     assert response.status_code == 200
     for _ in range(100):
-        if api.stopped:
+        if len(api.sandboxes) == 1:
             break
         client.get("/api/health")
         time.sleep(0.01)
-    assert api.stopped == ["sbx-1"]
+    assert api.stopped == ["sbx-1", "sbx-2"]
     assert list(api.sandboxes) == [other.id]

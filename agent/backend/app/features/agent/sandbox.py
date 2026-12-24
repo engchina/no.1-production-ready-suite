@@ -590,9 +590,10 @@ def sweep_sandboxes(config: SandboxRuntimeConfig | None = None) -> int:
         return 0
     api = api_factory(config)
     stopped = 0
-    for item in api.list(lifecycle_state="RUNNING"):
+    # 変える前の Project は後で見に行かないので、作成中のものも待って止める。
+    for item in api.list(**({} if abandoned else {"lifecycle_state": "RUNNING"})):
         name = str(item.display_name or "")
-        if not name.startswith(DISPLAY_NAME_PREFIX):
+        if item.lifecycle_state not in _LIVE_STATES or not name.startswith(DISPLAY_NAME_PREFIX):
             continue
         try:
             run = runtime_repository.get_run(name.removeprefix(DISPLAY_NAME_PREFIX))
