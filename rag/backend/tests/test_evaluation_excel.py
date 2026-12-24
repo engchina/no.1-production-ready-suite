@@ -748,6 +748,15 @@ def test_import_ignores_answer_process_column_like_other_unknown_columns(
     assert "answer_process" not in data["rows"][0]
 
 
+def test_import_ignores_generic_label_and_group_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """管理用に使われやすい見出しの列を、判定・分類として読まない。"""
+    monkeypatch.setattr(evaluation_route, "OracleClient", _FakeOracle)
+    header: list[object] = ["質問", "label", "group", "期待する判定", "分類"]
+    book = _workbook([["質問 A", "A-001", "G-1", "可", "甲"]], header=header)
+    data = _upload(book).json()["data"]
+    assert (data["cases"][0]["expected_verdict"], data["cases"][0]["group"]) == ("可", "甲")
+
+
 def test_import_reads_expected_verdict_and_group_as_free_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

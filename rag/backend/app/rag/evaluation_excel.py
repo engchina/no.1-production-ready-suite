@@ -98,8 +98,8 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
         "standard_answer",
     ),
     "screens": (SCREENS_HEADER, "required_answer_points"),
-    "verdict": (VERDICT_HEADER, "expected_verdict", "label"),
-    "group": (GROUP_HEADER, "group"),
+    "verdict": (VERDICT_HEADER, "expected_verdict"),
+    "group": (GROUP_HEADER,),
 }
 _COLUMN_LABELS = {
     "question": QUESTION_HEADER,

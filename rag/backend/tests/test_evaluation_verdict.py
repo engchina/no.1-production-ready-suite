@@ -122,7 +122,10 @@ async def test_reversed_conclusion_changes_the_verdict_match_but_not_the_pass() 
 
 
 async def test_reader_never_receives_the_expected_verdict_or_standard_answer() -> None:
-    """渡すのは質問・回答と、その評価の判定の全部（値の順）だけ。期待する判定の無い問は呼ばない。"""
+    """渡すのは質問・回答と、その評価の判定の全部（値の順）だけ。期待する判定の無い問は呼ばない。
+
+    決定 D-7147 を確かめる。
+    """
     reader = _Reader()
     await _run(
         [

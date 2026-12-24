@@ -27,6 +27,7 @@ def _read(output: dict[str, Any], payload: dict[str, Any] = PAYLOAD) -> tuple[di
 
 
 def test_input_has_only_the_question_the_choices_and_the_answer() -> None:
+    """決定 D-7147 を確かめる。"""
     result, inputs = _read({"answer_ids": ["A2"], "verdict_id": "V2"})
     assert result == {"status": "completed", "verdict": "否", "evidence": "そのため認められません。"}
     assert set(inputs) == {"question", "verdicts", "actual_responses"}
