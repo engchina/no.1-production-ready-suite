@@ -114,14 +114,21 @@
     "date": "2026-12-25",
     "scope": "Wiki 検索のページと、図の道具（Graph 検索・Wiki の図の明暗。desktop・mobile）",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "6fcaab3c799473484b8ada01cbe71679c0cb3b663336bc7849511705695a5978",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "68c444bc2bfa28365bdb05c2970db09f9955121c7f23c020f2484d4c78181b91",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "439dad521be2ed16adfe09ac47bff843d554f2b4bef8ab32f03ae4ec0efc0220",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "9e644bdc11b34188124c85990e30e9b9e9eb3666d3b07d79d8e5b959bc52564c",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "69c9cc6a9f907c97551aa1d870ab868205f8fe8408d7462592adbed6dffd4dc3",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "ad623ebcdaf501be823ef1eb3f2c2fcba4a7d67f52c97aa32d79019c6681241f",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "dded2cced04d4896395ff3701e86892907af86552e053c99374efe4564364265",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "7383480f30ee7e3918b42809e579a8587e5f135f565a6c781fee570745df8978"
+    }
+  },
+  {
+    "issue": 7146,
+    "date": "2026-12-25",
+    "scope": "Graph 検索を Wiki 検索にそろえた画面（明暗。desktop）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "6c1f6b9611565bfa30b04542a4c0b7e960471e20336f2d010c608cdd84c83520",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "2e099e6b40538bd14a59ae281d8e3ad24d69964e075c731d1dd205ab783d5409"
     }
   }
 ]
