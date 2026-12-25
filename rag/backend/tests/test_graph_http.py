@@ -22,6 +22,7 @@ from app.clients.graph_authorized import (
     Evidence,
 )
 from app.clients.graph_query import GraphHead, GraphRebuildRequired, GraphSource
+from app.config import get_settings
 from app.rag import graph_lookup as lookup
 from app.rag.graph_lookup import Found, Named
 from app.rag.graph_search import _id
@@ -316,7 +317,7 @@ def _ring(size: int) -> AuthorizedGraph:
 def many(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """エンティティ 9 件。最初 3・続き 2・図の上限 8。"""
     for name, value in (("initial", 3), ("expand", 2), ("max", 8)):
-        monkeypatch.setattr(api.get_settings(), f"graph_display_{name}_nodes", value)
+        monkeypatch.setattr(get_settings(), f"graph_display_{name}_nodes", value)
     whole = _ring(9)
 
     def load(

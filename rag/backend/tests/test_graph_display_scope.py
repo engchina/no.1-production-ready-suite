@@ -18,6 +18,7 @@ from app.api.routes import graph_search as api
 from app.clients import graph_authorized as auth
 from app.clients import graph_query as query
 from app.clients.graph_query import GraphHead, GraphSource
+from app.config import get_settings
 from app.mcp import graph_tools as tools
 from app.rag import graph_answer as answer
 from app.rag import graph_lookup as lookup
@@ -152,7 +153,7 @@ def post(store: Store, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
         return fn(Mock())
 
     for name, value in (("initial", 3), ("expand", 2), ("max", 8)):
-        monkeypatch.setattr(api.get_settings(), f"graph_display_{name}_nodes", value)
+        monkeypatch.setattr(get_settings(), f"graph_display_{name}_nodes", value)
     monkeypatch.setattr(api, "GraphJobs", Mock(return_value=Mock(active=True)))
     monkeypatch.setattr(api, "OracleClient", lambda: Mock(_run_transaction=transaction))
     app = FastAPI()
@@ -291,7 +292,7 @@ def test_the_evidence_limit_is_reported_as_truncated_not_as_a_failed_scope(
     integration: component
     """
     store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 4)}
-    original = api.load_authorized_graph
+    original = auth.load_authorized_graph
     monkeypatch.setattr(
         api,
         "load_authorized_graph",
@@ -464,14 +465,13 @@ def test_a_rebuild_makes_the_given_node_unavailable(
         nodes = {"source_id": start, "target_id": end}
         post(operation, status=404, **({"node_id": start} if operation == "neighbors" else nodes))
         return
-    scope = {"search_answer_profile_id": "p"}
     args: tools.Scope
     if operation == "neighbors":
-        args = tools.Neighbors(**scope, node_id=start)
+        args = tools.Neighbors(search_answer_profile_id="p", node_id=start)
     elif operation == "entity":
-        args = tools.Entity(**scope, node_id=start)
+        args = tools.Entity(search_answer_profile_id="p", node_id=start)
     else:
-        args = tools.Paths(**scope, source_id=start, target_id=end)
+        args = tools.Paths(search_answer_profile_id="p", source_id=start, target_id=end)
     with pytest.raises(KeyError):
         tools._read(Mock(), args)
 

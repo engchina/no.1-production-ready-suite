@@ -794,7 +794,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
         {
             "test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty",
             "test_expansion_checks_current_scope",
-            "test_export_rechecks_content_and_scope",
             "test_graph_details_hide_admin_metrics",
             "test_graph_question_is_checked_before_lookup",
             "test_graph_run_failure_omits_inaccessible_profile",

@@ -392,7 +392,7 @@ async def test_source_labels_only_reach_the_current_display(
     req = GraphSearchRequest(mode="browse", profile_id=None if scope else "p")
     graph = auth.load_authorized_graph(db, knowledge_base_ids=["A"])
     plain = search_graph(graph, req)
-    order = [node.id for node in plain.nodes]
+    order: list[str] = [node.id for node in plain.nodes]
     response = await routes._explore(req, "search", scope)
     assert response.data
     presented = response.data
