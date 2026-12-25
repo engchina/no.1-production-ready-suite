@@ -237,23 +237,26 @@ class WikiGraphStore:
             graph_offset=offset,
             graph_limit=limit,
         )
-        rows = await self.oracle._fetch_all(
-            f"""SELECT n.node_id,n.path_depth,n.child_count,n.unit_count,d.file_name,
-                (SELECT MAX(last_node.sibling_index)+1 FROM rag_wiki_graph_nodes last_node
-                 WHERE last_node.document_id=n.document_id
-                 AND last_node.parent_id=n.parent_id) AS total,
-                JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING CLOB) AS section_path,
-                CASE WHEN n.path_depth=-1 THEN JSON_VALUE(p.page_json,'$.unit.title') END AS title,
-                CASE WHEN n.path_depth=-1 THEN DBMS_LOB.SUBSTR(c.chunk_text,160,1) END AS excerpt,
-                CASE WHEN n.path_depth=-1 THEN c.metadata_json END AS source_metadata,
-                CASE WHEN n.path_depth=-1 THEN JSON_VALUE(p.page_json,'$.navigation.context')
-                END AS summary
-                {WIKI_PAGE_FROM} JOIN rag_wiki_graph_nodes n ON n.page_id=p.page_id
-                WHERE n.document_id=:graph_doc AND n.parent_id=:graph_parent
-                AND n.sibling_index>=:graph_offset AND {where}
-                ORDER BY n.sibling_index FETCH NEXT :graph_limit ROWS ONLY""",
-            binds,
-        )
+        with read_lobs_as_values():
+            rows = await self.oracle._fetch_all(
+                f"""SELECT n.node_id,n.path_depth,n.child_count,n.unit_count,d.file_name,
+                    (SELECT MAX(last_node.sibling_index)+1 FROM rag_wiki_graph_nodes last_node
+                     WHERE last_node.document_id=n.document_id
+                     AND last_node.parent_id=n.parent_id) AS total,
+                    JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING CLOB) AS section_path,
+                    CASE WHEN n.path_depth=-1 THEN JSON_VALUE(p.page_json,'$.unit.title')
+                    END AS title,
+                    CASE WHEN n.path_depth=-1 THEN DBMS_LOB.SUBSTR(c.chunk_text,160,1)
+                    END AS excerpt,
+                    CASE WHEN n.path_depth=-1 THEN c.metadata_json END AS source_metadata,
+                    CASE WHEN n.path_depth=-1 THEN JSON_VALUE(p.page_json,'$.navigation.context')
+                    END AS summary
+                    {WIKI_PAGE_FROM} JOIN rag_wiki_graph_nodes n ON n.page_id=p.page_id
+                    WHERE n.document_id=:graph_doc AND n.parent_id=:graph_parent
+                    AND n.sibling_index>=:graph_offset AND {where}
+                    ORDER BY n.sibling_index FETCH NEXT :graph_limit ROWS ONLY""",
+                binds,
+            )
         if not rows and not offset:
             raise KeyError(parent_id or document_id)
         items = []
@@ -309,127 +312,200 @@ class WikiGraphStore:
 
     # ---- 検索 ----
 
+    async def _direct_links(
+        self, scope: GraphScope, unit_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """範囲内の単位ごとの直接の関係を、単位の数によらず同じ本数の照会でまとめて読む。
+
+        相手は案内（``page_id``）か、章節に当たらない参照先の文書（``document_id``）。どちらも無い
+        行は、参照先が範囲に無い（開けない）参照。
+        """
+        in_scope = {uid: scope.units[uid] for uid in unit_ids if uid in scope.units}
+        links: dict[str, list[dict[str, Any]]] = {uid: [] for uid in in_scope}
+        if not in_scope:
+            return links
+        page_to_unit = {page_id: uid for uid, (page_id, _) in in_scope.items()}
+        page_ids = list(page_to_unit)
+        names = scope.names
+        target_docs = sorted({doc_id for _, doc_id in in_scope.values()})
+        dep_out_clause, dep_out_binds = _oracle_in_predicate("page_id", "graph_hit_do", page_ids)
+        dep_in_clause, dep_in_binds = _oracle_in_predicate(
+            "target_unit_id", "graph_hit_di", list(in_scope)
+        )
+        ref_out_clause, ref_out_binds = _oracle_in_predicate("page_id", "graph_hit_ro", page_ids)
+        queries = [
+            self.oracle._fetch_all(
+                f"""SELECT 'outgoing' AS direction,page_id,target_unit_id,relation
+                FROM rag_wiki_graph_deps WHERE {dep_out_clause}
+                UNION ALL
+                SELECT 'incoming' AS direction,page_id,target_unit_id,relation
+                FROM rag_wiki_graph_deps WHERE {dep_in_clause}""",
+                {**dep_out_binds, **dep_in_binds},
+            ),
+            self.oracle._fetch_all(
+                f"""SELECT page_id,target_name,target_section,relation
+                FROM rag_wiki_references WHERE {ref_out_clause}""",
+                ref_out_binds,
+            ),
+        ]
+        if keys := scope.stored_keys_to(target_docs):
+            clause, key_binds = _oracle_in_predicate("r.target_key", "graph_hit_rk", keys)
+            queries.append(
+                self.oracle._fetch_all(
+                    f"""SELECT r.target_name,r.target_section,r.page_id,r.relation
+                    FROM rag_wiki_references r WHERE {clause}""",
+                    key_binds,
+                )
+            )
+        dep_rows, ref_out_rows, *rest = await asyncio.gather(*queries)
+        incoming_rows = rest[0] if rest else []
+
+        for row in dep_rows:
+            # 相手は範囲の中の同じ文書の案内だけ（自分への依存は除く）。
+            outgoing = row["direction"] == "outgoing"
+            uid = page_to_unit.get(str(row["page_id"])) if outgoing else str(row["target_unit_id"])
+            if uid not in in_scope:
+                continue
+            page_id, doc_id = in_scope[uid]
+            if outgoing:
+                found = scope.units.get(str(row["target_unit_id"]))
+                other = found[0] if found and found[1] == doc_id else None
+            else:
+                other = str(row["page_id"])
+                found = scope.pages.get(other)
+                other = other if found and found[1] == doc_id else None
+            if other and other != page_id:
+                links[uid].append(
+                    {
+                        "direction": row["direction"],
+                        "scope": "same_document",
+                        "relation": row["relation"],
+                        "page_id": other,
+                    }
+                )
+
+        outgoing_refs = [
+            (row, uid, names.resolve(str(row["target_name"]), exclude=in_scope[uid][1]))
+            for row in ref_out_rows
+            if (uid := page_to_unit.get(str(row["page_id"])))
+        ]
+        # 入る向きの参照は自分の文書の章節で解く。
+        wanted = {doc for _, _, docs in outgoing_refs for doc in docs}
+        if incoming_rows:
+            wanted.update(target_docs)
+        paths = await self._reference_targets(scope, sorted(wanted))
+        for row, uid, docs in outgoing_refs:
+            matches: list[str | None] = [*docs] or [None]
+            for target in matches:
+                section = str(row.get("target_section") or "")
+                links[uid].append(
+                    {
+                        "direction": "outgoing",
+                        "scope": "cross_document",
+                        "relation": row["relation"],
+                        "page_id": paths.resolve(target, section) if target else None,
+                        "document_id": target,
+                    }
+                )
+        for row in incoming_rows:
+            source = scope.pages.get(str(row["page_id"]))
+            if source is None:
+                continue
+            section = str(row.get("target_section") or "")
+            for target_doc in names.resolve(str(row["target_name"]), exclude=source[1]):
+                resolved = paths.resolve(target_doc, section) if target_doc in wanted else None
+                if resolved in page_to_unit:
+                    links[page_to_unit[resolved]].append(
+                        {
+                            "direction": "incoming",
+                            "scope": "cross_document",
+                            "relation": row["relation"],
+                            "page_id": str(row["page_id"]),
+                        }
+                    )
+        return links
+
     async def hit_summaries(self, kb_id: str, unit_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
         """検索結果 1 ページ分の各単位の原文抜粋と、範囲内の直接関係件数をまとめて返す。"""
         ids = list(dict.fromkeys(unit_ids))
         if not ids:
             return {}
         scope = await self._scope(kb_id)
-        in_scope = {uid: scope.units[uid] for uid in ids if uid in scope.units}
-        if not in_scope:
+        page_ids = [scope.units[uid][0] for uid in ids if uid in scope.units]
+        if not page_ids:
             return {}
-        page_to_unit = {page_id: uid for uid, (page_id, _) in in_scope.items()}
-        page_ids = list(page_to_unit)
-        scoped_unit_ids = list(in_scope)
-        names = scope.names
-
-        excerpt_clause, excerpt_binds = _oracle_in_predicate("p.page_id", "graph_hit_ex", page_ids)
-        dep_out_clause, dep_out_binds = _oracle_in_predicate("page_id", "graph_hit_do", page_ids)
-        dep_in_clause, dep_in_binds = _oracle_in_predicate(
-            "target_unit_id", "graph_hit_di", scoped_unit_ids
+        clause, binds = _oracle_in_predicate("p.page_id", "graph_hit_ex", page_ids)
+        excerpt_rows, links = await asyncio.gather(
+            self.oracle._fetch_all(
+                f"""SELECT p.unit_id,DBMS_LOB.SUBSTR(c.chunk_text,200,1) AS excerpt
+                FROM rag_wiki_pages p JOIN rag_chunks c ON c.chunk_id=p.source_chunk_id
+                WHERE {clause}""",
+                binds,
+            ),
+            self._direct_links(scope, ids),
         )
-        ref_out_clause, ref_out_binds = _oracle_in_predicate("page_id", "graph_hit_ro", page_ids)
-
-        target_docs = sorted({doc_id for _, doc_id in in_scope.values()})
-
-        incoming_query: Awaitable[list[dict[str, Any]]] | None = None
-        if keys := scope.stored_keys_to(target_docs):
-            clause, key_binds = _oracle_in_predicate("r.target_key", "graph_hit_rk", keys)
-            incoming_query = self.oracle._fetch_all(
-                f"""SELECT r.target_name,r.target_section,r.page_id
-                FROM rag_wiki_references r WHERE {clause}""",
-                key_binds,
-            )
-
-        excerpt_query = self.oracle._fetch_all(
-            f"""SELECT p.unit_id,DBMS_LOB.SUBSTR(c.chunk_text,200,1) AS excerpt
-            FROM rag_wiki_pages p JOIN rag_chunks c ON c.chunk_id=p.source_chunk_id
-            WHERE {excerpt_clause}""",
-            excerpt_binds,
-        )
-        deps_query = self.oracle._fetch_all(
-            f"""SELECT 'outgoing' AS direction,page_id,target_unit_id
-            FROM rag_wiki_graph_deps WHERE {dep_out_clause}
-            UNION ALL
-            SELECT 'incoming' AS direction,page_id,target_unit_id
-            FROM rag_wiki_graph_deps WHERE {dep_in_clause}""",
-            {**dep_out_binds, **dep_in_binds},
-        )
-        ref_out_query = self.oracle._fetch_all(
-            f"""SELECT page_id,target_name FROM rag_wiki_references WHERE {ref_out_clause}""",
-            ref_out_binds,
-        )
-
-        if incoming_query is None:
-            excerpt_rows, dep_rows, ref_out_rows = await asyncio.gather(
-                excerpt_query, deps_query, ref_out_query
-            )
-            incoming_rows: list[dict[str, Any]] = []
-            paths: ReferenceTargets | None = None
-        else:
-            excerpt_rows, dep_rows, ref_out_rows, incoming_rows, paths = await asyncio.gather(
-                excerpt_query,
-                deps_query,
-                ref_out_query,
-                incoming_query,
-                self._reference_targets(scope, target_docs),
-            )
-
-        excerpts: dict[str, str] = {}
-        for row in excerpt_rows:
-            raw = str(row.get("excerpt") or "")
-            excerpts[str(row["unit_id"])] = " ".join(raw.split())
-
-        counts: Counter[str] = Counter()
-        for row in dep_rows:
-            if row["direction"] == "outgoing":
-                src_page = str(row["page_id"])
-                uid = page_to_unit.get(src_page)
-                if uid is None:
-                    continue
-                _, doc_id = in_scope[uid]
-                target = str(row["target_unit_id"])
-                found = scope.units.get(target)
-                if found is not None and found[1] == doc_id and target != uid:
-                    counts[uid] += 1
-            else:
-                uid = str(row["target_unit_id"])
-                if uid not in in_scope:
-                    continue
-                page_id, doc_id = in_scope[uid]
-                src_page = str(row["page_id"])
-                found = scope.pages.get(src_page)
-                if found is not None and found[1] == doc_id and src_page != page_id:
-                    counts[uid] += 1
-
-        for row in ref_out_rows:
-            src_page = str(row["page_id"])
-            uid = page_to_unit.get(src_page)
-            if uid is None:
-                continue
-            _, doc_id = in_scope[uid]
-            docs = names.resolve(str(row["target_name"]), exclude=doc_id)
-            counts[uid] += len(docs) or 1
-
-        if paths is not None and incoming_rows:
-            target_doc_set = set(target_docs)
-            for row in incoming_rows:
-                src_page = str(row["page_id"])
-                src_info = scope.pages.get(src_page)
-                if src_info is None:
-                    continue
-                src_doc = src_info[1]
-                section = str(row.get("target_section") or "")
-                for target_doc in names.resolve(str(row["target_name"]), exclude=src_doc):
-                    if target_doc not in target_doc_set:
-                        continue
-                    resolved_page = paths.resolve(target_doc, section)
-                    if resolved_page and resolved_page in page_to_unit:
-                        counts[page_to_unit[resolved_page]] += 1
-
+        excerpts = {
+            str(row["unit_id"]): " ".join(str(row.get("excerpt") or "").split())
+            for row in excerpt_rows
+        }
         return {
-            uid: {"excerpt": excerpts.get(uid, ""), "relation_count": counts[uid]}
-            for uid in in_scope
+            uid: {"excerpt": excerpts.get(uid, ""), "relation_count": len(items)}
+            for uid, items in links.items()
+        }
+
+    async def neighborhood(self, kb_id: str, unit_ids: Sequence[str]) -> dict[str, Any]:
+        """渡した単位（関連の高い順）と、その直接の隣を、図に出す順に並べて返す（#7177）。
+
+        先に渡した単位をすべて並べ、続けて隣を渡した単位の順に並べる（重複は最初の 1 つ）。
+        ``owner_id`` は隣を最初に連れてきた単位。隣を単位ごとに照会しないので、往復は 1 回。
+        """
+        scope = await self._scope(kb_id)
+        ids = [uid for uid in dict.fromkeys(unit_ids) if uid in scope.units]
+        links = await self._direct_links(scope, ids)
+        # 相手の案内 ID・文書 ID → 最初に連れてきた単位（順序つき）。
+        hits = {scope.units[uid][0] for uid in ids}
+        owners: dict[str, str] = {}
+        for uid in ids:
+            for link in links[uid]:
+                other = link["page_id"] or link.get("document_id")
+                if other and other not in hits:
+                    owners.setdefault(other, uid)
+        refs = await self._unit_refs(
+            scope, [*hits, *(other for other in owners if other in scope.pages)]
+        )
+
+        def node(key: str, owner: str | None) -> dict[str, Any]:
+            if key in refs:
+                return {**refs[key], "kind": "unit", "owner_id": owner}
+            name = scope.names.files.get(key, "")
+            return {
+                "id": key,
+                "kind": "document",
+                "label": name,
+                "document_id": key,
+                "document_name": name,
+                "owner_id": owner,
+            }
+
+        nodes = [node(scope.units[uid][0], None) for uid in ids]
+        nodes += [node(key, owner) for key, owner in owners.items()]
+        edges: dict[tuple[str, str, str], str] = {}
+        for uid in ids:
+            for link in links[uid]:
+                other = link["page_id"] or link.get("document_id")
+                if not other:
+                    continue
+                other_id = scope.pages[other][0] if other in scope.pages else other
+                source, target = (
+                    (uid, other_id) if link["direction"] == "outgoing" else (other_id, uid)
+                )
+                edges.setdefault((source, target, str(link["relation"])), link["scope"])
+        return {
+            "nodes": nodes,
+            "connections": [
+                {"source_id": source, "target_id": target, "relation": relation, "scope": way}
+                for (source, target, relation), way in edges.items()
+            ],
         }
 
     async def search(
@@ -742,15 +818,11 @@ class WikiGraphStore:
 
     # ---- 図の操作（Neo4j Browser / Bloom 相当の探索。#5916） ----
 
-    async def document_graph(
-        self, kb_id: str, *, offset: int, limit: int, document: str | None = None
-    ) -> dict[str, Any]:
-        """文書の間の参照（別の文書への参照を文書の名前で解いた結果）の多い文書の順の見本。
+    async def _document_links(self, scope: GraphScope) -> Counter[tuple[str, str, str]]:
+        """範囲の文書の間の参照（別の文書への参照を文書の名前で解いた結果）。
 
-        ``document`` を渡すと、その文書と参照でつながる文書を参照の多い順に返す。
-        返す文書（と ``document``）の間の参照は、向きと種類ごとの件数にまとめて返す。
+        （参照元、参照先、種類）ごとの件数。
         """
-        scope = await self._scope(kb_id)
         names = scope.names
         documents = sorted({document for _, document in scope.pages.values()})
         rows: list[dict[str, Any]] = []
@@ -769,6 +841,19 @@ class WikiGraphStore:
             source = scope.pages[str(row["page_id"])][1]
             for target in names.resolve(str(row["target_name"]), exclude=source):
                 links[(source, target, str(row["relation"]))] += 1
+        return links
+
+    async def document_graph(
+        self, kb_id: str, *, offset: int, limit: int, document: str | None = None
+    ) -> dict[str, Any]:
+        """文書を、別の文書との参照の多い順に ``offset`` から ``limit`` 件返す。
+
+        ``document`` を渡すと、その文書と参照でつながる文書を参照の多い順に返す。
+        返す文書と、それより前の文書（と ``document``）の間の参照は、向きと種類ごとの件数に
+        まとめて返す。続きを足すと、足した文書と図にある文書の間の線もそろう（#7177）。
+        """
+        scope = await self._scope(kb_id)
+        links = await self._document_links(scope)
         degree: Counter[str] = Counter()
         neighbors: Counter[str] = Counter()
         for (source, target, _), count in links.items():
@@ -776,14 +861,15 @@ class WikiGraphStore:
             degree[target] += count
             if document is not None and document in (source, target):
                 neighbors[target if source == document else source] += count
-        files = names.files
+        files = scope.names.files
         if document is not None and document not in files:
             raise KeyError(document)
         pool = list(neighbors) if document is not None else list(files)
         weight = neighbors if document is not None else degree
         ordered = sorted(pool, key=lambda did: (-weight[did], files.get(did, ""), did))
         page = ordered[offset : offset + limit]
-        shown = set(page) | ({document} if document is not None else set())
+        added = set(page)
+        shown = set(ordered[: offset + limit]) | ({document} if document is not None else set())
         return {
             "documents": [
                 {
@@ -797,12 +883,24 @@ class WikiGraphStore:
             "links": [
                 {"source_id": source, "target_id": target, "relation": relation, "count": count}
                 for (source, target, relation), count in sorted(links.items())
-                if source in shown and target in shown
+                if source in shown and target in shown and (source in added or target in added)
             ],
             "total": len(ordered),
             "offset": offset,
             "has_more": len(ordered) > offset + limit,
         }
+
+    async def document_links(self, kb_id: str, documents: Sequence[str]) -> list[dict[str, Any]]:
+        """選んだ文書の間の参照（向きと種類ごとの件数）。"""
+        wanted = set(documents)
+        if len(wanted) < 2:
+            return []
+        links = await self._document_links(await self._scope(kb_id))
+        return [
+            {"source_id": source, "target_id": target, "relation": relation, "count": count}
+            for (source, target, relation), count in sorted(links.items())
+            if source in wanted and target in wanted
+        ]
 
     async def connections(self, kb_id: str, unit_ids: Sequence[str]) -> list[dict[str, Any]]:
         """選んだ単位の間の関係（同じ文書の依存と、別の文書への参照）。範囲の外の単位は引かない。"""
@@ -934,18 +1032,22 @@ class WikiGraphStore:
     async def _unit_refs(
         self, scope: GraphScope, page_ids: Sequence[str]
     ) -> dict[str, dict[str, Any]]:
-        """図に出す単位の見出し。範囲の版の中で、案内ごとに 1 回だけ読む。"""
+        """図に出す単位の見出し。範囲の版の中で、案内ごとに 1 回だけ読む。
+
+        章節の CLOB は値として読む（1 行ごとに往復すると、460 件で 7 秒かかった。#7177）。
+        """
         missing = sorted({page for page in page_ids if page not in scope.refs})
         if missing:
             clause, binds = _oracle_in_predicate("p.page_id", "graph_pages", missing)
-            rows = await self.oracle._fetch_all(
-                f"""SELECT p.page_id,p.unit_id,p.document_id,d.file_name,
-                JSON_VALUE(p.page_json,'$.unit.title') AS title,
-                JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING CLOB) AS section_path
-                FROM rag_wiki_pages p JOIN rag_documents d ON d.document_id=p.document_id
-                WHERE {clause}""",
-                binds,
-            )
+            with read_lobs_as_values():
+                rows = await self.oracle._fetch_all(
+                    f"""SELECT p.page_id,p.unit_id,p.document_id,d.file_name,
+                    JSON_VALUE(p.page_json,'$.unit.title') AS title,
+                    JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING CLOB) AS section_path
+                    FROM rag_wiki_pages p JOIN rag_documents d ON d.document_id=p.document_id
+                    WHERE {clause}""",
+                    binds,
+                )
             for row in rows:
                 scope.refs[str(row["page_id"])] = {
                     "id": row["unit_id"],

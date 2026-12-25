@@ -11,7 +11,7 @@ import itertools
 import json
 import sys
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -164,18 +164,33 @@ class FakeOracle:
                         continue
                     if src in out_pages:
                         result.append(
-                            {"direction": "outgoing", "page_id": src, "target_unit_id": dst}
+                            {
+                                "direction": "outgoing",
+                                "page_id": src,
+                                "target_unit_id": dst,
+                                "relation": dep.relation,
+                            }
                         )
                     if dst in in_units:
                         result.append(
-                            {"direction": "incoming", "page_id": src, "target_unit_id": dst}
+                            {
+                                "direction": "incoming",
+                                "page_id": src,
+                                "target_unit_id": dst,
+                                "relation": dep.relation,
+                            }
                         )
             return result
         if any(key.startswith("graph_hit_ro") for key in binds):
             wanted = {v for k, v in binds.items() if k.startswith("graph_hit_ro")}
             return [
-                {"page_id": source, "target_name": name}
-                for source, name, _, _ in REFERENCES
+                {
+                    "page_id": source,
+                    "target_name": name,
+                    "target_section": section,
+                    "relation": relation,
+                }
+                for source, name, section, relation in REFERENCES
                 if source in wanted
             ]
         if "SELECT DISTINCT target_key,target_name" in statement:
@@ -190,8 +205,9 @@ class FakeOracle:
                     "page_id": source,
                     "target_name": name,
                     "target_section": section,
+                    "relation": relation,
                 }
-                for source, name, section, _ in REFERENCES
+                for source, name, section, relation in REFERENCES
                 if _stored_key(name) in keys
             ]
         if any(key.startswith("graph_conn_p") for key in binds):
@@ -521,6 +537,12 @@ async def test_document_graph_ranks_documents_by_references_and_links_them() -> 
     assert sample["total"] == 2 and not sample["has_more"]
     first = await store.document_graph(KB, offset=0, limit=1)
     assert first["has_more"] and first["links"] == []
+    # 続きは、足す文書と、それより前に出した文書の間の線も返す（図に足すと線がそろう。#7177）。
+    rest = await store.document_graph(KB, offset=1, limit=1)
+    assert [d["id"] for d in rest["documents"]] == ["doc-b"] and rest["links"] == sample["links"]
+    # 選んだ文書の間の参照は、文書ごとに照会せずに 1 回で返す。
+    assert await store.document_links(KB, ["doc-a", "doc-b", "doc-c"]) == sample["links"]
+    assert await store.document_links(KB, ["doc-a"]) == []
     around = await store.document_graph(KB, offset=0, limit=25, document="doc-b")
     assert [d["id"] for d in around["documents"]] == ["doc-a"] and len(around["links"]) == 2
     with pytest.raises(KeyError):
@@ -695,10 +717,25 @@ async def test_explore_routes_serve_document_graph_connections_and_locate() -> N
     ) as client:
         sample = (await client.get("/explore/document-graph")).json()["data"]
         assert [d["id"] for d in sample["documents"]] == ["doc-a", "doc-b"]
-        ids = ",".join([U["a1"], U["a2"]])
-        found = (await client.get("/explore/connections", params={"ids": ids})).json()["data"]
+        asked = {"unit_ids": [U["a1"], U["a2"]], "document_ids": ["doc-a", "doc-b"]}
+        found = (await client.post("/explore/connections", json=asked)).json()["data"]
         assert found["connections"][0]["scope"] == "same_document"
-        assert (await client.get("/explore/connections", params={"ids": "x,y"})).status_code == 422
+        assert len(found["document_links"]) == 2
+        for path in ("connections", "neighborhood"):
+            wrong = await client.post(f"/explore/{path}", json={"unit_ids": ["x", "y"]})
+            assert wrong.status_code == 422
+        around = await client.post("/explore/neighborhood", json={"unit_ids": [U["a1"]]})
+        assert around.json()["data"]["nodes"][0]["id"] == U["a1"]
+        # 図の件数は共通の設定の値を画面へ返す（#7177）。
+        settings = get_settings()
+        assert (await client.get("/explore/scope")).json()["data"]["graph_display"] == {
+            "initial_nodes": settings.graph_display_initial_nodes,
+            "expand_nodes": settings.graph_display_expand_nodes,
+            "max_nodes": settings.graph_display_max_nodes,
+        }
+        # 設定で許す数まで 1 回で読める。
+        assert (await client.get("/explore/document-graph?limit=5000")).status_code == 200
+        assert (await client.get("/explore/document-graph?limit=5001")).status_code == 422
         located = await client.get("/explore/documents/doc-a/locate", params={"node": U["a2"]})
         assert located.json()["data"]["path"][-1] == {"id": U["a2"], "index": 1}
         missing = await client.get("/explore/documents/doc-a/locate", params={"node": U["c1"]})
@@ -723,3 +760,52 @@ async def test_hit_summaries_match_relations_total_and_normalize_excerpt() -> No
         assert "\n" not in summary["excerpt"]
         assert summary["excerpt"].endswith("合成の原文。")
     assert await store.hit_summaries(KB, []) == {}
+
+
+async def test_neighborhood_lists_hits_first_then_their_neighbors_in_one_round() -> None:
+    store = WikiGraphStore(cast(Any, FakeOracle()))
+    found = await store.neighborhood(KB, [U["b1"], U["a1"], U["c1"]])
+    # 当たった単位を渡した順に、続けて隣を当たった単位の順に並べる。範囲の外の c1 は出さない。
+    assert [(n["id"], n["kind"], n["owner_id"]) for n in found["nodes"]] == [
+        (U["b1"], "unit", None),
+        (U["a1"], "unit", None),
+        (U["a3"], "unit", U["b1"]),
+        (U["a2"], "unit", U["a1"]),
+    ]
+    assert {(c["source_id"], c["target_id"], c["relation"]) for c in found["connections"]} == {
+        (U["b1"], U["a3"], "prerequisite"),
+        (U["a1"], U["b1"], "exception"),
+        (U["a1"], U["a2"], "exception"),
+        (U["a3"], U["a1"], "prerequisite"),
+    }
+    # 関係の行は「関係」の照会と同じ（単位ごとに照会したときと食い違わない）。
+    for uid in (U["a1"], U["b1"]):
+        items = (await store.relations(KB, uid, 0, 500))["items"]
+        others = {item["unit"]["id"] for item in items if item["unit"]}
+        linked = {
+            c["target_id"] if c["source_id"] == uid else c["source_id"]
+            for c in found["connections"]
+            if uid in (c["source_id"], c["target_id"])
+        }
+        assert linked == others
+    # 照会の本数は、当たった単位の数で増えない。
+    counts = []
+    for ids in ([U["a1"]], [U["a1"], U["a2"], U["a3"], U["a4"], U["b1"]]):
+        fresh = FakeOracle()
+        await WikiGraphStore(cast(Any, fresh)).neighborhood(KB, ids)
+        counts.append(len(fresh.statements))
+    assert counts[0] == counts[1]
+
+
+async def test_neighborhood_links_a_reference_without_a_section_to_the_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        sys.modules[__name__], "REFERENCES", [(U["a4"], "synthetic-b.pdf", "", "reference")]
+    )
+    found = await WikiGraphStore(cast(Any, FakeOracle())).neighborhood(KB, [U["a4"]])
+    assert [(n["id"], n["kind"], n["label"]) for n in found["nodes"]] == [
+        (U["a4"], "unit", "単位 a4"),
+        ("doc-b", "document", "synthetic-b.pdf"),
+    ]
+    assert [(c["source_id"], c["target_id"]) for c in found["connections"]] == [(U["a4"], "doc-b")]
