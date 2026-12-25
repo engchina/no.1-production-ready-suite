@@ -7,6 +7,7 @@ export const searchJa = {
   "search.answerModel.helpTextOnly": "図や画像は取込時の説明文を使って回答します。",
   "search.answerModel.helpTextVision": "根拠の図や画像もモデルに送って回答します。",
 
+  "search.error.questionRequired": "質問を入力してください。",
   "search.error.failed": "検索に失敗しました。再度お試しください。",
   "search.placeholder": "例：社内規程の申請フローは？（Enter で検索 / Shift+Enter で改行）",
   "search.button": "検索",

@@ -2,7 +2,14 @@ import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitFo
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
+import { expandSidebarSections, openSidebarNav, LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
+
+/** 検索対象と検索方法は「詳細条件」の中（#7159）。ナレッジベース詳細の図は折りたたまない。 */
+async function openConditions(page: Page) {
+  const toggle = page.getByTestId("graph-advanced-toggle");
+  await expect(toggle.or(page.locator("#graph-mode-input")).first()).toBeVisible();
+  if (await toggle.count() && !await page.locator("#graph-mode-input").isVisible()) await toggle.click();
+}
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -165,6 +172,7 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await expect(canvas).toHaveCount(0);
   await page.locator("#graph-kb").click();
   await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await openConditions(page);
   await page.locator("#graph-mode-input").click();
   await page.getByRole("option", { name: "エンティティ" }).click();
   await page.locator("#graph-input").fill("企画部");
@@ -250,6 +258,7 @@ test("Select AI は対象を一つに絞った質問だけで使い、選んだ�
   await selectSearchAnswerProfile(page, "検索設定 A");
   const select = page.locator("#graph-strategy");
   const option = page.getByRole("option", { name: "Select AI" });
+  await openConditions(page);
   await select.click();
   await expect(option).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -269,7 +278,14 @@ test("Select AI は対象を一つに絞った質問だけで使い、選んだ�
   expect(calls.at(-1)?.body.strategy).toBe("keyword");
   expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(2);
   await expect(select).toContainText("Select AI");
+  // 閉じると、既定から変えていることを見出しに出す。
+  const advanced = page.getByTestId("graph-advanced");
+  await advanced.locator("summary").click();
+  await expect(select).toHaveCount(0);
+  await expect(advanced.getByText("設定中")).toBeVisible();
   // 単語の検索では使えない方法なので、使える既定の方法に戻す。
+  await openConditions(page);
+  await expect(advanced.getByText("設定中")).toHaveCount(0);
   await page.locator("#graph-mode-input").click();
   await page.getByRole("option").last().click();
   await expect(select).toContainText("キーワード");
@@ -289,6 +305,7 @@ for (const [reason, message] of [
     await page.locator("#graph-kb").click();
     await page.getByRole("option", { name: "ナレッジベース A" }).click();
     const method = page.locator("#graph-strategy");
+    await openConditions(page);
     await expect(method).toContainText("キーワード");
     await method.click();
     await page.getByRole("option", { name: "Select AI" }).click();
@@ -307,6 +324,7 @@ test("固定の SQL と SQL/PGQ ではモデルを選ばず検索する", async 
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("合成の質問");
   for (const [label, strategy] of [["固定 SQL", "sql"], ["固定 SQL/PGQ", "pgq"]]) {
+    await openConditions(page);
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name: label, exact: true }).click();
     await expect(page.getByText(/AI は呼び出しません/)).toBeVisible();
@@ -325,6 +343,7 @@ test("ベクトルと併用検索は選んだ方法を次の検索でも保つ",
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("合成の質問");
   for (const [name, value] of [["ベクトル", "vector"], ["ベクトル＋キーワード", "hybrid"]]) {
+    await openConditions(page);
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name, exact: true }).click();
     await page.getByRole("button", { name: "検索", exact: true }).click();
@@ -1002,6 +1021,7 @@ async function setupAliasSearch(page: Page) {
   });
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
+  await openConditions(page);
   const toggle = page.getByRole("button", { name: "文書内の別名を使う" });
   await expect(page.locator("#graph-input")).toBeVisible();
   await expect(toggle).toHaveCount(0);
@@ -1762,7 +1782,7 @@ test("Select AI の対象と操作は今の範囲で使えるときだけ案内�
   await selectSearchAnswerProfile(page, "検索設定 A");
   const kb = page.locator("#graph-kb");
   const choose = page.getByText("Select AI を使うには、対応するナレッジベースを 1 つ選びます。");
-  const ready = page.getByText("Select AI for Property Graphs は「質問」の検索方法で選べます。");
+  const ready = page.getByText("Select AI for Property Graphs は「詳細条件」の検索方法で選べます。");
   await expect(choose).toBeVisible();
   await kb.press("Enter");
   const enabled = page.getByRole("option").filter({ hasText: "Select AI 対応" });
@@ -1774,6 +1794,7 @@ test("Select AI の対象と操作は今の範囲で使えるときだけ案内�
   await kb.press("Enter");
   await expect(ready).toBeVisible();
   await expect(choose).toHaveCount(0);
+  await openConditions(page);
   await expect(page.locator("#graph-strategy")).toContainText("キーワード");
   await page.locator("#graph-strategy").click();
   await expect(page.getByRole("option", { name: "Select AI", exact: true })).toBeVisible();
@@ -1799,6 +1820,7 @@ test("Select AI に対応する対象がなければ案内しない", async ({ p
   await expect(page.getByRole("option", { name: "ナレッジベース B" })).toBeVisible();
   await expect(page.getByRole("option").filter({ hasText: /Select AI/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await openConditions(page);
   await page.locator("#graph-strategy").click();
   await expect(page.getByRole("option", { name: "キーワード", exact: true })).toBeVisible();
   await expect(page.getByRole("option", { name: /自動/ })).toHaveCount(0);
@@ -2032,6 +2054,7 @@ async function startCandidates(page: Page, single = false, shared?: "ranges" | "
   if (!single) {
     await page.locator("#graph-kb").click();
     await page.getByRole("option", { name: /ナレッジベース A/ }).click();
+    await openConditions(page);
     await page.getByRole("button", { name: "文書内の別名を使う" }).click();
     await page.locator("#graph-alias-doc").click();
     await page.getByRole("option", { name: /合成の文書 A/ }).click();
@@ -2039,6 +2062,7 @@ async function startCandidates(page: Page, single = false, shared?: "ranges" | "
   const question = page.locator("#graph-input");
   await question.fill("研修計画の担当者は誰ですか");
   async function submit() {
+    await openConditions(page);
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name: "Select AI", exact: true }).click();
     await page.getByRole("button", { name: "検索", exact: true }).click();
@@ -2255,6 +2279,7 @@ for (const manual of [false, true]) {
       await open.click();
       await sheet.getByRole("radio").first().check();
     } else {
+      await openConditions(page);
       await page.locator("#graph-strategy").click();
       await page.getByRole("option", { name: "Select AI", exact: true }).click();
     }
@@ -2327,6 +2352,7 @@ test("Select AI の経路順から手動で配置を変更しても再検索し�
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-kb").click();
   await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await openConditions(page);
   await page.locator("#graph-strategy").click();
   await page.getByRole("option", { name: "Select AI", exact: true }).click();
   await page.locator("#graph-input").fill("企画部の担当者が作る資料は何ですか");
@@ -2466,6 +2492,7 @@ test("検索範囲全体から原文を選ぶ質問は検索を押したとき�
   });
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
+  await openConditions(page);
   await page.locator("#graph-strategy").click();
   await page.getByRole("option", { name: /原文の参照図/ }).click();
   const field = page.locator("#graph-input");
@@ -2500,6 +2527,7 @@ test("検索範囲全体から原文を選ぶ質問は検索を押したとき�
   await expectNoPageOverflow(page);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "検索に戻る" }).click();
+  await openConditions(page);
   await expect(page.locator("#graph-strategy")).toContainText("原文の参照図");
   await expect(field).toHaveValue("合成資料 A 第 2 節");
   expect(sent).toHaveLength(1);
@@ -2545,6 +2573,7 @@ for (const reason of ["識別子なし", "形式不正", "識別子重複", "回
     }));
     await page.goto("/graph-search");
     await selectSearchAnswerProfile(page, "検索設定 A");
+    await openConditions(page);
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name: /原文の参照図/ }).click();
     await page.locator("#graph-input").fill("合成資料 A 第 1 節");
@@ -2580,6 +2609,7 @@ test("参照図の未送信と送信後の失敗を区別し、自動で再送�
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   for (const n of [0, 1, 2]) {
+    await openConditions(page);
     await page.locator("#graph-strategy").click();
     await page.getByRole("option", { name: /原文の参照図/ }).click();
     await page.locator("#graph-input").fill("合成資料の第 1 節");
@@ -2908,14 +2938,32 @@ test("経路の検索中も前の案内と「ありません」を残さず、�
   await expect(none.first()).toBeVisible();
 });
 
-test("開いた直後から質問の欄と案内を出し、対象を選ぶまで検索できない（#7146）", { tag: "@responsive" }, async ({ page }) => {
+test("開いた直後から質問の欄と案内を出し、足りない欄は「検索」を押したときに欄の下で知らせる（#7146・#7159）", { tag: "@responsive" }, async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
   await page.goto("/graph-search");
   const input = page.locator("#graph-input");
   const run = page.getByRole("button", { name: "検索", exact: true });
-  await expect(page.getByText("図や一覧で対象を選ぶと、関係と根拠の原文を確かめられます。")).toBeVisible();
+  await expect(page.getByText("質問を入力して「検索」を押してください。")).toBeVisible();
+  const noProfile = page.getByText("対象の検索・回答プロファイルを選択してください。");
+  const noQuestion = page.getByText("質問を入力してください。");
+  await expect(noProfile.or(noQuestion)).toHaveCount(0);
+  // 両方とも足りなければ両方に出し、先の欄へフォーカスを移す。
+  await run.click();
+  await expect(noProfile).toBeVisible();
+  await expect(noQuestion).toBeVisible();
+  await expect(page.locator("#graph-profile")).toBeFocused();
+  await expect(page.locator("#graph-profile")).toHaveAttribute("aria-invalid", "true");
+  await expectNoPageOverflow(page);
+  // 理由の文を足しても、押したボタンと欄の下端はそろったまま。
+  const bottom = async (target: Locator) => { const box = (await target.boundingBox())!; return Math.round(box.y + box.height); };
+  if ((page.viewportSize()?.width ?? 0) >= 640) expect(await bottom(run)).toBe(await bottom(input));
   await input.fill("研修計画");
-  await expect(run).toBeDisabled();
+  await expect(noQuestion).toHaveCount(0);
+  await expect(noProfile).toBeVisible();
+  // 書き直そうと消しただけでは、もう一度出さない。
+  await input.fill("");
+  await expect(noQuestion).toHaveCount(0);
+  await input.fill("研修計画");
   const height = async () => Math.round((await run.boundingBox())!.height);
   // Wiki 検索のボタンと同じ大きさ。対象を選ぶ前後で変わらない。
   expect(await height()).toBe(await expectedControlHeight(page, "lg"));
@@ -2924,12 +2972,25 @@ test("開いた直後から質問の欄と案内を出し、対象を選ぶま�
   await expect(card.locator("#graph-input")).toBeVisible();
   await expect(card.getByRole("button", { name: /検索・回答プロファイル/ })).toBeVisible();
   await input.press("Enter");
+  await expect(page.locator("#graph-profile")).toBeFocused();
   expect(calls).toHaveLength(0);
   // 先に書いた質問は、対象を選んでも変えても残る。
   await selectSearchAnswerProfile(page, "検索設定 A");
+  await expect(noProfile).toHaveCount(0);
   await expect(run).toBeEnabled();
   expect(await height()).toBe(await expectedControlHeight(page, "lg"));
   await expect(input).toHaveValue("研修計画");
+  await input.fill("  ");
+  await run.click();
+  await expect(noQuestion).toBeVisible();
+  await expect(input).toBeFocused();
+  expect(calls).toHaveLength(0);
+  // 「全体を表示」は質問が要らない。
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  await expect(noQuestion).toHaveCount(0);
+  calls.length = 0;
+  await input.fill("研修計画");
   await page.locator("#graph-kb").click();
   await page.getByRole("option", { name: "ナレッジベース A" }).click();
   await expect(input).toHaveValue("研修計画");
@@ -2948,7 +3009,10 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
     expect(Math.max(...at) - Math.min(...at)).toBeLessThan(2);
   };
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await row([page.locator("#graph-profile"), page.locator("#graph-kb"), page.locator("#graph-mode-input"), page.locator("#graph-strategy"), button("全体を表示")]);
+  await row([page.locator("#graph-profile"), page.locator("#graph-kb"), button("全体を表示")]);
+  await openConditions(page);
+  await row([page.locator("#graph-mode-input"), page.locator("#graph-strategy")]);
+  await page.getByTestId("graph-advanced-toggle").click();
   await row([page.locator("#graph-type"), button("出典と関係で絞り込む"), page.getByTestId("semantic-graph-layout"), button("検索の詳細"), button("出力")]);
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await expect(page.getByTestId("semantic-graph-layout")).toBeHidden();
@@ -2970,6 +3034,60 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
   await expect(canvas).toBeVisible();
   await button("出力").click();
   await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV", "PNG"]);
+});
+
+test("画面の往復と再読込の後も入力が残り、検索は送り直さない（#7155）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  scenario.kbs = scenario.kbs.map((kb) => kb.id === "kb-A" ? { ...kb, select_ai: true } : kb);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: /ナレッジベース A/ }).click();
+  await openConditions(page);
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: /Select AI/ }).click();
+  // 同じ対象を選び直しても、選んだ検索方法は残る。
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: /ナレッジベース A/ }).click();
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+
+  const restored = async (strategy: string, mode = "質問") => {
+    await openConditions(page);
+    await expect(page.locator("#graph-mode-input")).toContainText(mode);
+    await expect(page.locator("#graph-profile")).toContainText("検索設定 A");
+    await expect(page.locator("#graph-kb")).toContainText("ナレッジベース A");
+    await expect(page.locator("#graph-strategy")).toContainText(strategy);
+    await expect(page.locator("#graph-input")).toHaveValue("研修計画の担当者は誰ですか");
+  };
+  // 画面の部品を外してから戻る（同じ文書の中の移動。再読込とは別の経路）。
+  const sidebar = await openSidebarNav(page);
+  await expandSidebarSections(sidebar);
+  await sidebar.getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page.locator("#graph-input")).toHaveCount(0);
+  await page.goBack();
+  await restored("Select AI");
+  await page.reload();
+  await restored("Select AI");
+  // 残した検索方法が使えなくなったら、既定の方法にする。
+  scenario.kbs = scenario.kbs.map((kb) => ({ ...kb, select_ai: false }));
+  await page.reload();
+  await restored("キーワード");
+  await openConditions(page);
+  await page.locator("#graph-mode-input").click();
+  await page.getByRole("option", { name: "エンティティ" }).click();
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: "固定 SQL", exact: true }).click();
+  await page.reload();
+  await restored("固定 SQL", "エンティティ");
+  expect(calls).toHaveLength(0);
+  // 対象を変えると、ナレッジベース・検索対象・検索方法は初めに戻り、質問は残る。
+  await selectSearchAnswerProfile(page, "検索設定 B");
+  await expect(page.locator("#graph-kb")).toContainText("すべて");
+  await openConditions(page);
+  await expect(page.locator("#graph-mode-input")).toContainText("質問");
+  await expect(page.locator("#graph-strategy")).toContainText("キーワード");
+  await expect(page.locator("#graph-input")).toHaveValue("研修計画の担当者は誰ですか");
 });
 
 test("結果が 0 件のページからも前のページへ戻れる（#7153）", { tag: "@responsive" }, async ({ page }) => {
@@ -3056,5 +3174,5 @@ test("全画面の間に対象が範囲から外れたら、理由と選び直�
   await expect(screen.getByText(/対象を選び直してください/)).toBeVisible();
   await expect(screen.locator("#graph-kb")).toBeVisible();
   await expect(page.locator("#graph-input")).toHaveValue("研修計画");
-  await expect(page.getByText("図や一覧で対象を選ぶと、関係と根拠の原文を確かめられます。")).toHaveCount(0);
+  await expect(page.getByText("質問を入力して「検索」を押してください。")).toHaveCount(0);
 });
