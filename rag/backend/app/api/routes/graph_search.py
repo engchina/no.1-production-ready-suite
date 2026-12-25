@@ -438,7 +438,6 @@ async def _execute_search(
                 conn,
                 keys,
                 start or "",
-                direction=request.direction,
                 hops=request.max_hops,
                 end=request.target_id if operation == "paths" else None,
             )

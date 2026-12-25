@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 import oracledb
 
@@ -20,8 +20,6 @@ from app.rag.graph_search import item_key
 _TOPK = {"topk_entities": 10, "topk_relationships": 20}
 # 1 回の `GRAPH_TABLE` で読む経路の数。読めない関係はこの後で外れる。
 _MAX_WALKS = 2000
-
-Direction = Literal["both", "out", "in"]
 
 
 class GraphRebuildRequired(RuntimeError):
@@ -45,8 +43,6 @@ class GraphHead:
     knowledge_base_id: str
     build_id: str
     name: str
-    # 「向きを区別しない」関係の種類がある。プロパティ・グラフは格納した向きしか持たない。
-    undirected: bool = False
 
 
 @dataclass(frozen=True)
@@ -62,13 +58,8 @@ class GraphHits:
 def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> GraphHead | None:
     head = _fetch_one(
         connection,
-        """SELECT b.graph_name,b.build_id,
-            CASE WHEN JSON_EXISTS(c.config_json,'$.relation_types[*]?(@.directed==false)')
-                THEN 1 ELSE 0 END AS undirected
-        FROM rag_kb_graph_heads h JOIN rag_kb_graph_builds b
+        """SELECT b.graph_name,b.build_id FROM rag_kb_graph_heads h JOIN rag_kb_graph_builds b
             ON b.knowledge_base_id=h.knowledge_base_id AND b.build_id=h.build_id
-        JOIN rag_kb_graph_configs c
-            ON c.knowledge_base_id=b.knowledge_base_id AND c.revision=b.config_revision
         WHERE h.knowledge_base_id=:kb AND b.state='PUBLISHED'""",
         {"kb": knowledge_base_id},
     )
@@ -77,7 +68,7 @@ def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> 
     name = str(head["graph_name"])
     if not re.fullmatch(r"RAG_G_[0-9A-F]{20}", name):
         raise ValueError("Graph の名前を確認できません。")
-    return GraphHead(knowledge_base_id, str(head["build_id"]), name, bool(head["undirected"]))
+    return GraphHead(knowledge_base_id, str(head["build_id"]), name)
 
 
 def _sources(
@@ -215,11 +206,14 @@ def walk(
     head: GraphHead,
     starts: set[int],
     *,
-    direction: Direction,
     hops: int,
     ends: set[int] | None = None,
 ) -> tuple[set[int], bool]:
-    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティと、読み切れなかったか。"""
+    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティと、読み切れなかったか。
+
+    プロパティ・グラフは格納した向きしか持たず、向きを区別しない種類を見分けられない。
+    ここでは両向きに集め、向きは読み直した後の探索（`search_graph`）が種類ごとに確かめる。
+    """
     if type(hops) is not int or not 1 <= hops <= 4:
         raise ValueError("たどる段数を確認できません。")
     name = property_graph(head.name)
@@ -229,10 +223,6 @@ def walk(
         {"name": name},
     ):
         raise GraphRebuildRequired
-    # 向きを区別しない関係は逆向きにもたどる。種類ごとの向きは、読み直した後の探索が確かめる。
-    if head.undirected:
-        direction = "both"
-    left, right = {"out": ("-", "->"), "in": ("<-", "-"), "both": ("-", "-")}[direction]
     ids = "SELECT id FROM JSON_TABLE(:{},'$[*]' COLUMNS (id NUMBER PATH '$'))"
     binds = {"starts": json.dumps(sorted(starts))}
     if ends is not None:
@@ -241,9 +231,7 @@ def walk(
     truncated = False
     # 段ごとに固定の形で読み、途中のエンティティもすべて返す。同じ所へ戻る経路は読まない。
     for length in range(1, hops + 1):
-        steps = "".join(
-            f"{left}[r{i} IS relation]{right}(v{i} IS entity)" for i in range(1, length + 1)
-        )
+        steps = "".join(f"-[r{i} IS relation]-(v{i} IS entity)" for i in range(1, length + 1))
         columns = ",".join(f"v{i}.entity_id AS n{i}" for i in range(length + 1))
         where = [f"n0 IN ({ids.format('starts')})"]
         if ends is not None:
