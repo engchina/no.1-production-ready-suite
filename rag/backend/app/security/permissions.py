@@ -94,7 +94,8 @@ MENU_SETTINGS_TRACE_RECORDING = "menu.settings_trace_recording"
 MENU_SETTINGS_CHAT_ATTACHMENTS = "menu.settings_chat_attachments"
 # 回答の注意書き（設定は製品ごと。運用設定のチャットの添付の下。#2405・#2449・#2546）。
 MENU_SETTINGS_ANSWER_NOTICE = "menu.settings_answer_notice"
-# Graph の構築に使う DB の中の OCI 資格証明（NL2SQL の Select AI Credential と同じ位置。#7005）。
+# Graph の構築と検索に使う DB の中の OCI 資格証明。
+# 位置は NL2SQL の Select AI Credential と同じ（#7005）。
 MENU_SETTINGS_GRAPH_CREDENTIAL = "menu.settings_graph_credential"
 MENU_SECURITY_USERS = "menu.security_users"
 MENU_SECURITY_ROLES = "menu.security_roles"
@@ -712,6 +713,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # 回答の注意書き（設定は製品ごと。#2449）。
     ("GET", "/settings/graph-credential"): _any(MENU_SETTINGS_GRAPH_CREDENTIAL),
     ("POST", "/settings/graph-credential"): _any(MENU_SETTINGS_GRAPH_CREDENTIAL),
+    ("POST", "/settings/graph-credential/check"): _any(MENU_SETTINGS_GRAPH_CREDENTIAL),
     ("GET", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     ("PUT", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     # チャットの添付を使うか（設定は製品ごと。#2517）。

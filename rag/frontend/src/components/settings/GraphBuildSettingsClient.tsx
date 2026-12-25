@@ -70,6 +70,7 @@ function BlockedNotice({ data }: { data: Status }) {
   const canModel = canOpenRoute(APP_ROUTES.settingsModel, hasPermission);
   const causes = [
     data.reasons.includes("DATABASE_UNAVAILABLE") && t("settings.graph.database"),
+    data.reasons.includes("MISSING_PROPERTY_GRAPH_PRIVILEGE") && t("settings.graph.privilege"),
     credential && t(canCredential ? "settings.graph.credential" : "settings.graph.credentialAsk"),
     model && !data.policy.generation_model && t("settings.graph.modelMissing"),
     embedding && t(canModel ? "settings.graph.embeddingMissing" : "settings.graph.embeddingAsk"),

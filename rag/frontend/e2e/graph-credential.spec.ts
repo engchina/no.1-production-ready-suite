@@ -61,7 +61,7 @@ test("確認語を入れて作成し、続けて再作成できる", { tag: "@re
 
   const recreate = card.getByRole("button", { name: "Credential を再作成" });
   await expect(recreate).toBeDisabled();
-  await expect(card.getByText(/実行中の Graph の構築は失敗することがあります/)).toBeVisible();
+  await expect(card.getByText(/実行中の Graph の構築と検索は失敗することがあります/)).toBeVisible();
   await card.getByRole("textbox").fill("ADMIN_EXECUTE");
   await recreate.click();
   await expect.poll(() => writes).toEqual([
@@ -99,4 +99,52 @@ test("権限が無ければ画面を開けない", async ({ page }) => {
   await page.goto(PATH);
   await expect(page.getByTestId("graph-credential-card")).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test("作成済みなら接続を確認でき、失敗は直し方と一緒に出す（D-7199）", { tag: "@responsive" }, async ({ page }) => {
+  const { state } = await mockCredential(page, { exists: true });
+  let status = "DENIED";
+  let calls = 0;
+  await page.route("**/api/settings/graph-credential/check", async (route) => {
+    calls += 1;
+    await route.fulfill({ json: apiEnvelope({ status, elapsed_ms: 812 }) });
+  });
+  await page.goto(PATH);
+  const card = page.getByTestId("graph-credential-card");
+  const check = card.getByRole("button", { name: "接続を確認" });
+  const result = card.getByTestId("graph-credential-check-result");
+  await expect(check).toBeVisible();
+  // 押すまで呼ばない（OCI の利用料がかかる）。
+  expect(calls).toBe(0);
+  await expect(card.getByText("処理が完了しました")).toHaveCount(0);
+
+  await check.click();
+  await expect(result).toContainText("OCI に認証を拒否されました。");
+  await expect(result).toContainText("Credential を再作成してください。");
+  await expectNoPageOverflow(page);
+
+  // 作り直したら、前の結果を残さない。
+  await card.getByRole("textbox").fill("ADMIN_EXECUTE");
+  await card.getByRole("button", { name: "Credential を再作成" }).click();
+  await expect(card.getByTestId("graph-credential-success")).toBeVisible();
+  await expect(result).toHaveCount(0);
+
+  status = "OK";
+  await check.click();
+  await expect(result).toHaveAttribute("data-tone", "success");
+
+  // 再作成に失敗したら、消えた認証情報の成功を残さない。
+  state.fail = true;
+  await card.getByRole("textbox").fill("ADMIN_EXECUTE");
+  await card.getByRole("button", { name: "Credential を再作成" }).click();
+  await expect(card.getByText("Graph Credential を Oracle に作成できませんでした。")).toBeVisible();
+  await expect(result).toHaveCount(0);
+
+  // 確認の間に消えていたら、状態も取り直す。
+  state.exists = false;
+  status = "MISSING";
+  await check.click();
+  await expect(result).toContainText("Graph Credential が作成されていません。");
+  await expect(card.getByText("未作成", { exact: true })).toBeVisible();
+  await expect(check).toHaveCount(0);
 });

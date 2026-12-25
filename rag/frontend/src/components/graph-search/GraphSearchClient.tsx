@@ -1,20 +1,24 @@
 import {
-  Banner, Button, Card, CardContent, FieldActionRow, FilterSelect, PageBody, PageHeader,
+  ApiErrorDetailList, Banner, Button, ButtonLink, Card, CardContent, ErrorState, FieldActionRow, FilterSelect, PageBody, PageHeader, presentApiError,
   Skeleton, TextareaField, TimedLoadingState, useGraphFullscreen,
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Network, Search } from "lucide-react";
+import { FileKey, Network, Search } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useFileScope, type FileCount, type FileScope, type PickedFile } from "@/components/search/file-scope";
 import { FileScopeBar } from "@/components/search/FileScopeBar";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
+import { useAuth } from "@/components/security/AuthProvider";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
+import { canOpenRoute } from "@/lib/route-permissions";
+import { APP_ROUTES } from "@/lib/routes";
 import { sameShape, useWorkspaceState } from "@/lib/workspace-state";
 import { addFound, clearFound, collapse, combine, expand, grow, hide, restore, searchGraph, visible, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
 import { GraphResults } from "./GraphResults";
@@ -169,6 +173,19 @@ function transient(error: unknown) {
   return error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500);
 }
 
+/** 検索の失敗。認証情報が原因と分かるときだけ、直し方を権限に合わせて出す（messaging.md §3.4.1）。 */
+function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { hasPermission } = useAuth();
+  if (!(error instanceof ApiError && error.errorCode === "GRAPH_CREDENTIAL_UNAVAILABLE"))
+    return <ApiErrorState error={error} fallback={t("graph.error")} onRetry={onRetry} />;
+  const canFix = canOpenRoute(APP_ROUTES.settingsGraphCredential, hasPermission);
+  return <ErrorState message={t("graph.credentialError") + t(canFix ? "graph.credentialFix" : "graph.credentialAsk")}
+    onRetry={onRetry} retryLabel={t("common.retry")}
+    details={<ApiErrorDetailList details={presentApiError(error, "").details} />}
+    action={canFix && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={FileKey}
+      to={APP_ROUTES.settingsGraphCredential}>{t("settings.graph.openCredential")}</ButtonLink>} />;
+}
+
 /** 検索の実行と結果。`form` が無ければ（ナレッジベースの図）、開いたときに全体を読む。 */
 function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, screen, form }: Workspace & {
   ref?: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form?: QuestionForm;
@@ -288,7 +305,7 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
     {!layers && (search.isError || search.isPending) && control && files.files.length + candidates.length > 0 &&
       <Card><FileScopeBar {...control} /></Card>}
     {search.isError && !layers ? <>
-      <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => run(previous ?? search.variables)} />
+      <SearchFailure error={search.error} onRetry={() => run(previous ?? search.variables)} />
       {retryPath && back}
     </> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :

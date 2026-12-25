@@ -45,6 +45,8 @@ export interface OracleCredentialCardProps {
   messages?: Partial<OracleCredentialMessages>;
   /** 要約の横に置く製品だけの欄。値を変えたら `onEdit` を呼ぶ（確認語と前の結果を消す）。 */
   renderField?: (onEdit: () => void) => ReactNode;
+  /** 使えるかを確かめる操作と結果（製品だけの欄。OCI 認証材料の状態の下に置く）。 */
+  check?: ReactNode;
 }
 
 /** Oracle の中の OCI 資格証明を、管理者の明示の操作だけで作成・再作成する運用カード（NL2SQL・RAG 共通。#7005）。 */
@@ -57,6 +59,7 @@ export function OracleCredentialCard({
   errorMessage,
   messages,
   renderField,
+  check,
 }: OracleCredentialCardProps) {
   const copy = { ...ORACLE_CREDENTIAL_MESSAGES, ...messages };
   const m = (key: keyof OracleCredentialMessages, fields = "") =>
@@ -187,6 +190,8 @@ export function OracleCredentialCard({
                 {!status.error ? refreshButton(m("refresh")) : null}
               </div>
             )}
+
+            {check}
 
             <ExecutionConfirmationField
               value={confirmation}

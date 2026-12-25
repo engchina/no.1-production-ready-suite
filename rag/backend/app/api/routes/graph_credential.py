@@ -2,7 +2,7 @@
 
 確認・作成・エラーの処理は NL2SQL の Select AI Credential と共通
 （`pr_system_settings.oracle_credential`）。RAG は `DBMS_VECTOR_CHAIN` で作る。
-Graph の構築と埋め込みに使う。
+Graph の構築と、質問の検索に使う。
 """
 
 from contextlib import closing
@@ -20,11 +20,14 @@ from pr_system_settings.oracle_credential import (
     credential_status,
     read_credential,
 )
+from pydantic import BaseModel
 
 from app.api.errors import CodedApiError
+from app.clients.graph_credential import CheckStatus, check_credential
 from app.clients.graph_limits import GRAPH_CREDENTIAL_NAME
 from app.clients.oracle import OracleClient
 from app.config import get_settings
+from app.db_read_failures import database_read_failure
 from app.schemas.common import ApiResponse
 
 router = APIRouter()
@@ -79,6 +82,21 @@ def get_graph_credential() -> ApiResponse[OracleCredentialData]:
         )
     except OracleCredentialError as exc:
         raise _api_error(exc) from exc
+
+
+class CredentialCheck(BaseModel):
+    status: CheckStatus
+    elapsed_ms: int
+
+
+@router.post("/graph-credential/check")
+def check_graph_credential() -> ApiResponse[CredentialCheck]:
+    """DB の中から短い文を 1 回埋め込み、認証情報が使えるかを確かめる（#7199）。"""
+    try:
+        status, elapsed_ms = check_credential(OracleClient(), get_settings())
+    except Exception as exc:
+        raise database_read_failure(exc) from exc
+    return ApiResponse(data=CredentialCheck(status=status, elapsed_ms=elapsed_ms))
 
 
 @router.post("/graph-credential")

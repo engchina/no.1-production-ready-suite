@@ -14,7 +14,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, partial: false, truncated: false, kbs };
+  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -43,6 +43,8 @@ async function setupGraphSearch(page: Page) {
       input_characters: 100, can_start: true, blocking_reason: null });
     const body = req.postDataJSON();
     calls.push({ path, body });
+    if (scenario.credential) return route.fulfill({ status: 503, json: { data: null, error_code: "GRAPH_CREDENTIAL_UNAVAILABLE",
+      error_messages: ["Graph の認証情報を使えないため、質問を検索できません。"], warning_messages: [] } });
     if (scenario.error) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"], warning_messages: [] } });
     const second = !!body.profile_id && !body.kb_ids;
     const more = path.endsWith("/neighbors");
@@ -777,6 +779,33 @@ test("取得失敗と検索結果なしで前の原文を残さない", async ({
   await browse.click();
   await expect(page.getByRole("button", { name: "再試行" })).toBeVisible();
   await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
+});
+
+test("認証情報が原因の失敗は、開ける人には導線を、開けない人には依頼を案内する（D-7199）", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.credential = true;
+  const search = async () => {
+    await page.goto("/graph-search");
+    await selectSearchAnswerProfile(page, "検索設定 A");
+    await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+  };
+  await search();
+  const failure = page.getByRole("alert").filter({ hasText: "Graph の認証情報を使えないため" });
+  await expect(failure.getByRole("link", { name: "Graph Credential を開く" })).toHaveAttribute("href", "/settings/graph-credential");
+  await expectNoPageOverflow(page);
+  // 連絡に使う技術的な情報は、閉じた「詳細」に残す。
+  await failure.getByText("詳細", { exact: true }).click();
+  await expect(failure).toContainText("GRAPH_CREDENTIAL_UNAVAILABLE");
+  scenario.credential = false;
+  await failure.getByRole("button", { name: "再試行" }).click();
+  await expect(page.getByRole("tab", { name: /^原文/ })).toBeVisible();
+
+  scenario.credential = true;
+  await mockAuthUser(page, dbUser({ permissions: ["menu.graph_search"] }));
+  await search();
+  await expect(failure).toContainText("システム管理者に連絡して");
+  await expect(failure.getByRole("link")).toHaveCount(0);
 });
 
 test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) => {

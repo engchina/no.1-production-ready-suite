@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
+from app.clients import graph_credential
 from app.clients.graph_authorized import (
     AuthorizedEdge,
     AuthorizedGraph,
@@ -321,6 +322,37 @@ def test_one_failed_graph_keeps_the_others(
         assert data["partial"] and len(data["sources"]) == 1
     else:
         assert response.status_code >= 500
+
+
+@pytest.mark.parametrize(
+    ("codes", "registered", "expected"),
+    [
+        ("ORA-20003 ORA-20002 ORA-20401", 1, True),
+        ("ORA-20003 ORA-20002 ORA-20001", 0, True),
+        # 認証情報があるのに出た `ORA-20001` と、モデルが無い失敗は、認証情報のせいと書かない。
+        ("ORA-20003 ORA-20002 ORA-20001", 1, False),
+        ("ORA-20003 ORA-20002 ORA-20404", 0, False),
+        ("ORA-20401", 0, False),
+    ],
+)
+def test_credential_failure_is_named_only_when_certain(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    codes: str,
+    registered: int,
+    expected: bool,
+) -> None:
+    """認証情報が原因と確かめられたときだけ、そう書く（D-7199）。
+
+    integration: component
+    """
+    error = RuntimeError(codes + " https://example.invalid/secret")
+    monkeypatch.setattr(api, "find", lambda *_a, **_k: Found(error=error))
+    monkeypatch.setattr(graph_credential, "_fetch_one", lambda _c, _s, binds: {"found": registered})
+    response = client.post("/graph/search", json={"profile_id": "p", "question": "合成"})
+    assert response.status_code >= 500
+    assert ("Graph の認証情報" in response.text) is expected
+    assert "ORA-" not in response.text and "example.invalid" not in response.text
 
 
 @pytest.mark.parametrize("operation", ["neighbors", "paths"])
