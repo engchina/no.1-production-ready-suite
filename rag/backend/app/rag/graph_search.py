@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections import defaultdict, deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Protocol
@@ -71,6 +71,8 @@ class AuthorizedGraph(Protocol):
     def edges(self) -> Sequence[Edge]: ...
     @property
     def partial(self) -> bool: ...
+    @property
+    def truncated(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,7 @@ def _id(item: Item, kind: str, *keys: object) -> str:
 
 
 def _duplicate_mentions(
-    nodes: dict[str, Node], edges: Sequence[Edge], deadline: float
+    nodes: Mapping[str, Node], edges: Sequence[Edge], deadline: float
 ) -> dict[str, str]:
     """全出典の同じ一箇所に由来する重複だけを、認可済みの範囲内でまとめる。"""
     groups: dict[tuple[object, ...], list[str]] = defaultdict(list)
@@ -345,6 +347,9 @@ def search_graph(
         partial=graph.partial,
         strategy="graph" if found is not None else "browse" if browse else "traversal",
     )
+    # 根拠の行の上限で読んでいない残りがある。読めなかった KB（`partial`）とは分けて知らせる。
+    if graph.truncated:
+        result._stops.add("evidence")
     index = _Index()
     deadline = monotonic() + limits.seconds
     try:

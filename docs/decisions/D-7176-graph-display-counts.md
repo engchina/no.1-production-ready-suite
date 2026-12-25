@@ -6,6 +6,7 @@ issue: 7176
 guards:
   - platform/packages/backend_core/tests/test_graph_display.py
   - rag/backend/tests/test_graph_http.py
+  - rag/backend/tests/test_graph_display_scope.py
   - rag/frontend/e2e/graph-search.spec.ts
   - rag/frontend/e2e/graph-settings.spec.ts
 ---
@@ -43,4 +44,5 @@ guards:
 
 - `platform/packages/backend_core/tests/test_graph_display.py` で、設定の既定と範囲を確かめる。
 - `rag/backend/tests/test_graph_http.py` で、続きが上限まで伸びること、件数だけでは打ち切りと知らせないこと、名前の検索が図に無いものも見つけること、やめた API が無いことを確かめる。
+- `rag/backend/tests/test_graph_display_scope.py` で、同じ名前のエンティティも最後まで出て総数が変わらないこと、読めない関係が並び・件数・相手のどれからも分からないことを確かめる。
 - `rag/frontend/e2e/graph-search.spec.ts` で、続き・上限の案内・名前の検索・放射状の待ちを、`rag/frontend/e2e/graph-settings.spec.ts` で、版が替わったときの読み直しを確かめる。

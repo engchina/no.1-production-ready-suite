@@ -77,7 +77,10 @@ class AuthorizedEdge(_Item):
 class AuthorizedGraph:
     nodes: tuple[AuthorizedNode, ...]
     edges: tuple[AuthorizedEdge, ...]
+    # 読めなかった KB がある。
     partial: bool
+    # 根拠の行の上限に達し、残りを読んでいない。
+    truncated: bool = False
     # 出典の表示は画面専用。各項目の署名に使う Evidence は変更しない。
     labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = field(
         default_factory=dict, kw_only=True, repr=False
@@ -174,7 +177,7 @@ def _rows(
     after: tuple[int, int] | None = None,
     ids: bool = False,
 ) -> list[dict[str, object]]:
-    """読める項目の根拠の行。`ids` ならノードの番号と名前だけを、原文を読まずに全件返す。"""
+    """読める項目の根拠の行。`ids` なら番号と、名前か両端だけを、原文を読まずに全件返す。"""
     if only_ids is not None and not only_ids:
         return []
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
@@ -221,7 +224,8 @@ def _rows(
     columns, tail = "*", "ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY"
     limits = {"row_limit": remaining}
     if ids:
-        columns, tail, limits = "item_id,title", "AND seq=1", {}
+        columns = "item_id," + ("source_id,target_id" if edge else "title,type_name")
+        tail, limits = "AND seq=1", {}
     return _fetch_all(
         connection,
         f"""
@@ -283,35 +287,50 @@ def _rows(
 
 
 class ReadableNode(NamedTuple):
-    """つながる関係の数は並べる順にだけ使う。読めない関係も数えるので、応答には出さない。"""
-
-    relations: int
     title: str
+    type_name: str | None
 
 
-def readable_nodes(connection: OracleConnectionProtocol, kb: str) -> dict[int, ReadableNode]:
-    """公開中の Graph の、今の権限で根拠を全部読めるノード。"""
+@dataclass(frozen=True)
+class ReadableGraph:
+    """公開中の Graph の、今の権限で根拠を全部読めるノードと関係。原文は持たない。
+
+    読めない関係は数にも入れない。並びや件数から、あることが分かってしまう。
+    """
+
+    nodes: dict[int, ReadableNode]
+    # 関係の両端の番号。
+    edges: tuple[tuple[int, int], ...]
+    build_id: str
+    # 「同じエンティティをまとめる」がオンの設定で構築したか。
+    normalize: bool
+
+
+def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGraph | None:
     head = _head(connection, kb)
     if head is None:
-        return {}
+        return None
+    try:
+        normalize = _settings(head).config.normalize_entities
+    except (ValueError, RuntimeError):
+        # 設定を確認できない KB は、この後の読み取りが一部の失敗として知らせる。
+        return None
     build = str(head["build_id"])
-    rows = _rows(connection, kb, build, {}, edge=False, remaining=0, ids=True)
-    degrees = _fetch_all(
-        connection,
-        """SELECT id,COUNT(*) AS relations FROM (
-            SELECT source_id AS id FROM rag_kb_graph_edges
-                WHERE knowledge_base_id=:kb AND build_id=:build
-            UNION ALL SELECT target_id FROM rag_kb_graph_edges
-                WHERE knowledge_base_id=:kb AND build_id=:build) GROUP BY id""",
-        {"kb": kb, "build": build},
-    )
-    counts = {_int_value(row["id"]): _int_value(row["relations"]) for row in degrees}
-    return {
-        (key := _int_value(row["item_id"])): ReadableNode(
-            counts.get(key, 0), str(row["title"] or "")
+    nodes = {
+        _int_value(row["item_id"]): ReadableNode(
+            str(row["title"] or ""), str(row["type_name"]) if row["type_name"] else None
         )
-        for row in rows
+        for row in _rows(connection, kb, build, {}, edge=False, remaining=0, ids=True)
     }
+    edges = _rows(
+        connection, kb, build, {}, edge=True, remaining=0, node_ids=tuple(nodes), ids=True
+    )
+    return ReadableGraph(
+        nodes,
+        tuple((_int_value(row["source_id"]), _int_value(row["target_id"])) for row in edges),
+        build,
+        normalize,
+    )
 
 
 def _evidence(row: dict[str, object]) -> Evidence | None:
@@ -519,6 +538,7 @@ def load_authorized_graph(
     return AuthorizedGraph(
         tuple(node for kb in keys for node in graphs[kb].nodes),
         tuple(edge for kb in keys for edge in graphs[kb].edges),
-        remaining <= 0 or any(graph.partial for graph in graphs.values()),
+        any(graph.partial for graph in graphs.values()),
+        remaining <= 0,
         labels={key: label for graph in graphs.values() for key, label in graph.labels.items()},
     )

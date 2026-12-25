@@ -131,7 +131,7 @@ def _within_files(graph: AuthorizedGraph, selection: FileSelection | None) -> Au
             (e.knowledge_base_id, e.build_id, end) in keys for end in (e.source_id, e.target_id)
         )
     )
-    return AuthorizedGraph(nodes, edges, graph.partial)
+    return AuthorizedGraph(nodes, edges, graph.partial, graph.truncated)
 
 
 def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:

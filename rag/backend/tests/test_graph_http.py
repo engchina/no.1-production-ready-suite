@@ -86,6 +86,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     ) -> tuple[dict[str, set[int]], list[str], int]:
         return {key: {1} for key in keys}, [_id(_node(key), "n", 1) for key in keys], 0
 
+    monkeypatch.setattr(api, "graph_head", lambda _c, kb: GraphHead(kb, "build", "G"))
     monkeypatch.setattr(api, "find", find)
     monkeypatch.setattr(api, "overview", overview)
     monkeypatch.setattr(api, "reach", lambda *a, **kw: (located(*a, **kw), False))
@@ -394,12 +395,13 @@ def test_names_are_found_beyond_the_displayed_nodes(
     keys = [_id(nodes[i - 1], "n", i) for i in range(1, 10)]
     calls: list[tuple[str, int]] = []
 
-    def named(conn: object, kb: str, name: str, limit: int) -> Named:
+    def named(conn: object, kb: str, name: str, limit: int, most: int) -> Named:
+        assert most == 8
         calls.append((name, limit))
         # 9 と 8 が当たり、1 は直接つながるだけ。
         shown = [9, 8][:limit]
         order = [keys[i - 1] for i in (*shown, 1)]
-        return Named({"a": {*shown, 1}}, order, {keys[8], keys[7]}, 2 - len(shown))
+        return Named({"a": {*shown, 1}}, order, set(order[:-1]), 2 - len(shown))
 
     monkeypatch.setattr(api, "named", named)
     data = many.post(url, json={"name": " 合成 ", "limit": 1}).json()["data"]

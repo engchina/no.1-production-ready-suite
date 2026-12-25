@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.graph_job_store import GraphJobs
-from app.clients.graph_query import GraphRebuildRequired
+from app.clients.graph_query import GraphRebuildRequired, graph_head
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
@@ -20,6 +20,7 @@ from app.rag.graph_lookup import (
     QUESTION_TIMEOUT_SECONDS,
     REBUILD_REQUIRED,
     Found,
+    Named,
     find,
     named,
     overview,
@@ -289,6 +290,25 @@ def _with_sources(
     return result.model_copy(update={"evidence": list(evidence.values()), "sources": order})
 
 
+def _same_build[T](conn: OracleConnectionProtocol, keys: list[str], read: Callable[[], T]) -> T:
+    """番号を選んでから中身を読むまでに版が替わったら、1 回だけ読み直す。
+
+    番号は版ごとに振るので、別の版の中身を読むと、空や別のノードの図になる。
+    """
+
+    def builds() -> dict[str, str]:
+        return {kb: head.build_id for kb in keys if (head := graph_head(conn, kb))}
+
+    before = builds()
+    for _ in range(2):
+        value = read()
+        after = builds()
+        if after == before:
+            return value
+        before = after
+    raise KeyError
+
+
 def _browse(
     conn: OracleConnectionProtocol,
     request: GraphSearchRequest,
@@ -301,21 +321,26 @@ def _browse(
     step, most = settings.graph_display_expand_nodes, settings.graph_display_max_nodes
     first = settings.graph_display_initial_nodes if operation == "search" else step
     limit = min(request.limit if "limit" in request.model_fields_set else first, most)
-    truncated, waiting = False, 0
-    order: list[str] | None = None
-    if operation == "search":
-        only, order, waiting = overview(conn, keys, limit)
-    else:
-        start = request.node_id if operation == "neighbors" else request.source_id
-        only, truncated = reach(
-            conn,
-            keys,
-            start or "",
-            direction=request.direction,
-            hops=request.max_hops,
-            end=request.target_id if operation == "paths" else None,
-        )
-    graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
+
+    def read() -> tuple[dict[str, set[int]], list[str] | None, int, bool, AuthorizedGraph]:
+        order: list[str] | None = None
+        truncated, waiting = False, 0
+        if operation == "search":
+            only, order, waiting = overview(conn, keys, limit)
+        else:
+            start = request.node_id if operation == "neighbors" else request.source_id
+            only, truncated = reach(
+                conn,
+                keys,
+                start or "",
+                direction=request.direction,
+                hops=request.max_hops,
+                end=request.target_id if operation == "paths" else None,
+            )
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
+        return only, order, waiting, truncated, graph
+
+    only, order, waiting, truncated, graph = _same_build(conn, keys, read)
     # 隣は起点を除いて数える。経路は経路の数で分け、エンティティは図の上限まで入れる。
     nodes = most if operation == "paths" else limit + int(operation == "neighbors")
     limits = replace(_DISPLAY_LIMITS, paths=limit) if operation == "paths" else _DISPLAY_LIMITS
@@ -402,12 +427,20 @@ async def kb_find(
 
     def run(conn: OracleConnectionProtocol) -> GraphDisplayResult:
         keys = _resolve(conn, scope, knowledge_base_id)
-        found = named(conn, knowledge_base_id, request.name, limit)
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+
+        def read() -> tuple[Named, AuthorizedGraph]:
+            found = named(conn, knowledge_base_id, request.name, limit, most)
+            return found, load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+
+        found, graph = _same_build(conn, keys, read)
         shown = scope.model_copy(update={"limit": _MANY})
-        result = _details(
-            graph, search_graph(graph, shown, limits=_DISPLAY_LIMITS, order=found.order)
-        )
+        result = search_graph(graph, shown, limits=_DISPLAY_LIMITS, order=found.order)
+        # 関係を返さない相手は出さない。読めない関係があることが分かってしまう。
+        keep = found.matched | {end for edge in result.edges for end in (edge.source, edge.target)}
+        result.nodes = [node for node in result.nodes if node.id in keep]
+        refs = {ref for item in (*result.nodes, *result.edges) for ref in item.evidence_ids}
+        result.evidence = [ref for ref in result.evidence if ref.id in refs]
+        result = _details(graph, result)
         _verify_snapshot(conn, scope, knowledge_base_id, keys, graph, found.only)
         hits = [node.id for node in result.nodes if node.id in found.matched]
         return GraphDisplayResult(

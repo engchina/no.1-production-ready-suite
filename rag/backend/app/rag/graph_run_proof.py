@@ -97,6 +97,7 @@ def _select(graph: AuthorizedGraph, items: dict[str, str]) -> GraphSearchResult:
         evidence=[index.evidence[key] for key in refs],
         strategy="browse",
         partial=graph.partial,
+        truncated=graph.truncated,
     )
     if _fingerprints(result) != items:
         raise KeyError

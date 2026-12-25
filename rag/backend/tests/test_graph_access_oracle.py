@@ -331,6 +331,58 @@ async def test_names_find_only_readable_items_with_their_relations(graph: Graph)
     assert (await find(graph.hidden)).status_code == 404
 
 
+async def test_an_unreadable_relation_between_readable_items_leaves_no_trace(graph: Graph) -> None:
+    """両端は読めるが関係は読めないとき、並び・件数・相手のどれからも分からない（D-7176）。"""
+    nodes = {
+        node["label"]: node["id"]
+        for node in (await graph.read(kb_ids=[graph.b], limit=30))["nodes"]
+    }
+    center, other = nodes[f"{graph.hidden}-4"], nodes[f"{graph.hidden}-3"]
+
+    async def responses() -> list[dict[str, Any]]:
+        find = await graph.client.post(
+            f"/knowledge-bases/{graph.b}/graph/find", json={"name": f"{graph.hidden}-4"}
+        )
+        return [
+            await graph.read(kb_ids=[graph.b], limit=2),
+            await graph.read(kb_ids=[graph.b], limit=30),
+            find.json()["data"],
+            await graph.read(endpoint="neighbors", node_id=center),
+            await graph.read(endpoint="paths", source_id=center, target_id=other),
+        ]
+
+    before = await responses()
+
+    def hide(conn: OracleConnectionProtocol) -> None:
+        row = _fetch_one(
+            conn,
+            """SELECT build_id,JSON_SERIALIZE(edge_json) AS payload FROM rag_kb_graph_edges
+            WHERE knowledge_base_id=:kb AND edge_id=1""",
+            {"kb": graph.b},
+        )
+        assert row
+        payload = json.loads(str(row["payload"]))
+        # 根拠の 1 つが、今は読めない原文を指す関係。
+        payload["evidence"].append({**payload["evidence"][0], "chunk_id": uuid4().hex})
+        for number in range(2, 6):
+            _execute(
+                conn,
+                """INSERT INTO rag_kb_graph_edges
+            (knowledge_base_id,build_id,edge_id,source_id,target_id,edge_json)
+            VALUES(:kb,:job,:id,4,3,JSON(:payload))""",
+                {
+                    "kb": graph.b,
+                    "job": row["build_id"],
+                    "id": number,
+                    "payload": json.dumps(payload),
+                },
+            )
+
+    await OracleClient()._run_transaction(hide)
+    assert await responses() == before
+    assert [node["id"] for node in before[2]["nodes"]] == [center]
+
+
 async def test_undirected_relation_is_followed_against_its_stored_direction(graph: Graph) -> None:
     """向きを区別しない種類は、保存した設定から判定して逆向きにもたどる（#7171）。"""
     edge = (await graph.read(kb_ids=[graph.b], limit=30))["edges"][0]

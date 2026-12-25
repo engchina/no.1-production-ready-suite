@@ -5,16 +5,16 @@
 
 import logging
 import unicodedata
-from collections import defaultdict
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from math import inf
 
-from app.clients.graph_authorized import readable_nodes
+from app.clients.graph_authorized import ReadableGraph, load_authorized_graph, readable_graph
 from app.clients.graph_query import (
     Direction,
     GraphHead,
     GraphSource,
-    adjacent,
     graph_head,
     has_undirected,
     locate,
@@ -24,7 +24,7 @@ from app.clients.graph_query import (
 )
 from app.clients.oracle import OracleConnectionProtocol, oracle_error_log_fields
 from app.rag.candidate_cap import CANDIDATE_FETCH_FACTOR
-from app.rag.graph_search import item_key
+from app.rag.graph_search import _duplicate_mentions, _id, item_key
 
 logger = logging.getLogger(__name__)
 
@@ -93,28 +93,62 @@ def find(
     return result
 
 
+def _same_names(graph: ReadableGraph, numbers: Iterable[int]) -> set[int]:
+    """まとめるかの判定が全体の表示と同じになるように、同じ名前と型のノードを足す。"""
+    if not graph.normalize:
+        return set(numbers)
+    names = {graph.nodes[number] for number in numbers}
+    return {number for number, node in graph.nodes.items() if node in names}
+
+
+def _merged(
+    conn: OracleConnectionProtocol, graphs: Mapping[str, ReadableGraph]
+) -> dict[tuple[str, int], int]:
+    """(KB, 番号) → 図で 1 つにまとめる代表の番号。まとめないノードは入れない。
+
+    同じ名前でも別のエンティティのことがあるので、図と同じ規則で原文を確かめて決める。
+    """
+    only = {}
+    for kb, graph in graphs.items():
+        names = Counter(graph.nodes.values())
+        numbers = {number for number, node in graph.nodes.items() if names[node] > 1}
+        if graph.normalize and numbers:
+            only[kb] = numbers
+    if not only:
+        return {}
+    # ponytail: 同じ名前のノードが根拠の行の上限を超えて多いと、読めた分だけをまとめて数える。
+    found = load_authorized_graph(conn, knowledge_base_ids=list(only), only=only)
+    nodes = {_id(node, "n", node.item_id): node for node in found.nodes}
+    return {
+        (nodes[member].knowledge_base_id, nodes[member].item_id): nodes[owner].item_id
+        for member, owner in _duplicate_mentions(nodes, found.edges, inf).items()
+    }
+
+
+def _ends(kb: str, graph: ReadableGraph, merged: Mapping[tuple[str, int], int]) -> list[set[int]]:
+    """関係ごとの両端。まとめるノードは代表に寄せる。自己ループは 1 つになる。"""
+    return [{merged.get((kb, number), number) for number in edge} for edge in graph.edges]
+
+
 def overview(
     conn: OracleConnectionProtocol, keys: Sequence[str], limit: int
 ) -> tuple[dict[str, set[int]], list[str], int]:
     """つながりの多い順に選んだノードの番号・その ID（並びの順）と、まだ選んでいない数。"""
-    heads = {kb: head for kb in sorted(set(keys)) if (head := graph_head(conn, kb)) is not None}
-    readable = {kb: readable_nodes(conn, kb) for kb in heads}
-    ranked = sorted(
-        (-node.relations, kb, number)
-        for kb, nodes in readable.items()
-        for number, node in nodes.items()
-    )
+    graphs = {kb: found for kb in sorted(set(keys)) if (found := readable_graph(conn, kb))}
+    merged = _merged(conn, graphs)
+    ranked = []
+    for kb, graph in graphs.items():
+        weights = Counter(end for ends in _ends(kb, graph, merged) for end in ends)
+        ranked += [(-weights[n], kb, n) for n in graph.nodes if (kb, n) not in merged]
+    ranked.sort()
     chosen: dict[str, set[int]] = defaultdict(set)
-    order = []
     for _, kb, number in ranked[:limit]:
         chosen[kb].add(number)
-        order.append(item_key(kb, heads[kb].build_id, "n", number))
-    # 同じ名前のノードは 1 つにまとめて出すので、読む数に含めて残りから除く。
-    only = {
-        kb: with_same_names(conn, heads[kb], numbers) & readable[kb].keys()
-        for kb, numbers in chosen.items()
-    }
-    return only, order, len(ranked) - sum(map(len, only.values()))
+    return (
+        {kb: _same_names(graphs[kb], numbers) for kb, numbers in chosen.items()},
+        [item_key(kb, graphs[kb].build_id, "n", number) for _, kb, number in ranked[:limit]],
+        max(0, len(ranked) - limit),
+    )
 
 
 def _plain(text: str) -> str:
@@ -127,45 +161,52 @@ class Named:
 
     only: dict[str, set[int]] = field(default_factory=dict)
     order: list[str] = field(default_factory=list)
-    # 名前が当たったノードの ID（まだ選んでいないものを含む）。
+    # 選んだ当たりの ID と、まだ選んでいない当たりの数。
     matched: set[str] = field(default_factory=set)
     waiting: int = 0
 
 
-def named(conn: OracleConnectionProtocol, kb: str, name: str, limit: int) -> Named:
-    """名前に語を全部含むノードを、一致の近い順・つながりの多い順に選ぶ。モデルは呼ばない。"""
-    head = graph_head(conn, kb)
+def named(conn: OracleConnectionProtocol, kb: str, name: str, limit: int, most: int) -> Named:
+    """名前に語を全部含むノードを、一致の近い順・つながりの多い順に選ぶ。モデルは呼ばない。
+
+    直接つながるノードも、当たりと合わせて `most` 件まで選ぶ。
+    """
     words = _plain(name).split()
-    if head is None or not words:
+    graph = readable_graph(conn, kb) if words else None
+    if graph is None:
         return Named()
     # ponytail: 読めるノードの名前を全部読んで比べる。数万件で遅ければ索引で探す。
-    nodes = readable_nodes(conn, kb)
-    titles = {number: _plain(node.title) for number, node in nodes.items()}
+    titles = {number: _plain(node.title) for number, node in graph.nodes.items()}
     whole = " ".join(words)
-    hits = sorted(
-        (number for number, title in titles.items() if all(word in title for word in words)),
+    hits = {number for number, title in titles.items() if all(word in title for word in words)}
+    merged = _merged(conn, {kb: replace(graph, nodes={n: graph.nodes[n] for n in hits})})
+    edges = _ends(kb, graph, merged)
+    weights = Counter(end for ends in edges for end in ends)
+    ranked = sorted(
+        (number for number in hits if (kb, number) not in merged),
         key=lambda number: (
             titles[number] != whole,
             not titles[number].startswith(whole),
-            -nodes[number].relations,
+            -weights[number],
             number,
         ),
     )
-    if not hits:
-        return Named()
-    chosen = with_same_names(conn, head, hits[:limit]) & nodes.keys()
+    chosen = ranked[:limit]
     # 図に出ているノードとの関係も出せるように、直接つながるノードを一緒に読む。
-    around = with_same_names(conn, head, adjacent(conn, head, chosen)) & nodes.keys()
-    numbers = [*hits[:limit], *sorted((chosen | around) - set(hits[:limit]))]
+    picked = set(chosen)
+    around = sorted(
+        {end for ends in edges if ends & picked for end in ends} - picked,
+        key=lambda number: (-weights[number], number),
+    )[: max(0, most - len(chosen))]
 
     def key(number: int) -> str:
-        return item_key(kb, head.build_id, "n", number)
+        return item_key(kb, graph.build_id, "n", number)
 
     return Named(
-        {kb: chosen | around},
-        [key(number) for number in numbers],
-        {key(number) for number in hits},
-        len(set(hits) - chosen - around),
+        {kb: _same_names(graph, [*chosen, *around])},
+        [key(number) for number in (*chosen, *around)],
+        {key(number) for number in chosen},
+        len(ranked) - len(chosen),
     )
 
 
