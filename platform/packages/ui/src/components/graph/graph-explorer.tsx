@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import cytoscape, { type Core, type ElementDefinition, type LayoutOptions, type NodeSingular, type StylesheetJson } from "cytoscape";
 import fcose from "cytoscape-fcose";
 import { ChevronRight, CopyCheck, Ellipsis, Focus, Maximize2, Minus, Plus, RotateCcw, Undo2 } from "lucide-react";
@@ -1222,17 +1223,20 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const legendKinds = nodeKinds.filter((kind) => !kind.legendHidden && kindCounts.get(kind.id));
   const presentEdgeKinds = edgeKinds.filter((kind) => edges.some((edge) => (edge.kinds ?? [edge.kind]).includes(kind.id) && nodeById.has(edge.source) && nodeById.has(edge.target)));
 
+  const layoutField = layoutLabelsResolved && <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
+    label={layoutLabelsResolved.label} value={mode} onValueChange={changeLayout} disabled={!nodes.length}
+    options={modes.map((value) => ({ value, label: layoutLabelsResolved[value],
+      disabled: value === "radial" && selectedNodes.length !== 1,
+      disabledReason: value === "radial" ? layoutLabelsResolved.needsCenter : undefined }))}
+    data-testid={testId ? `${testId}-layout` : undefined} />;
+
   return (
     <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>
-      {(toolbar || layouts) && <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
+      {(toolbar || (layoutField && layouts?.container === undefined)) && <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
         {toolbar}
-        {layoutLabelsResolved && <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
-          label={layoutLabelsResolved.label} value={mode} onValueChange={changeLayout} disabled={!nodes.length}
-          options={modes.map((value) => ({ value, label: layoutLabelsResolved[value],
-            disabled: value === "radial" && selectedNodes.length !== 1,
-            disabledReason: value === "radial" ? layoutLabelsResolved.needsCenter : undefined }))}
-          data-testid={testId ? `${testId}-layout` : undefined} />}
+        {layouts?.container === undefined && layoutField}
       </div>}
+      {layouts?.container && createPortal(layoutField, layouts.container)}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
         <div className="pr-graph-tools pr-graph-kind-list flex min-w-0 flex-wrap items-center gap-2">
           {legendKinds.length > 0 && (

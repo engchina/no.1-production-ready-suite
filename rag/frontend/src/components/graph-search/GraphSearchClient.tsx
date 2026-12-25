@@ -4,7 +4,8 @@ import {
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Network, Search } from "lucide-react";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
@@ -35,40 +36,94 @@ export function GraphSearchClient() {
   const selectAi = !!planKb?.select_ai;
   const citeAi = (!!kb || kbs.length <= 200) && !!(kb ? kb.citation_select_ai : scope.data?.citation_select_ai);
   const valid = profiles.isSuccess && profile && scope.isSuccess && kbs.length > 0 && !unavailable;
+  const picker = <>
+    {profiles.isPending ? <SearchAnswerProfileSelectSkeleton compact /> :
+      profiles.isError ? <ApiErrorState error={profiles.error} fallback={t("search.searchAnswerProfileError")} onRetry={() => void profiles.refetch()} /> :
+      <div className="min-w-0 flex-1 basis-52 sm:max-w-[var(--searchable-field-max-width)]">
+        <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null}
+          onChange={(id) => { setProfile(id); setKb(""); }} />
+      </div>}
+    {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
+      scope.isPending ? <Skeleton className="h-9 w-48" /> :
+      kbs.length === 0 ? <Banner severity="warning" title={t("graph.noScope")} /> :
+        <FilterSelect id="graph-kb" label={t("wiki.search.kb")} value={kbId} defaultValue="" size="sm" width="md"
+          options={[...(unavailable ? [{ value: kbId, label: t("graph.select"), disabled: true }] : []),
+            { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({
+              value: k.id, label: k.name, badge: k.select_ai || k.citation_select_ai ? t("graph.planAvailable") : undefined,
+            }))]}
+          onValueChange={setKb} />)}
+  </>;
+  const notes = <>
+    {valid && !kb && kbs.length > 200 && <p className="min-w-0 text-sm text-fg-muted">{t("graph.cite.limit")}</p>}
+    {valid && citeAi && <p className="min-w-0 text-sm text-fg-muted">{t("graph.cite.hint")}</p>}
+    {valid && !citeAi && (selectAi || (!kb && kbs.some((item) => item.select_ai))) && (
+      <p className="min-w-0 text-sm text-fg-muted">
+        {t(selectAi ? "graph.planReady" : "graph.planChoose")}
+      </p>
+    )}
+    {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
+  </>;
   return <>
     <PageHeader wide title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
     <PageBody wide>
-      <Card><CardContent className="flex flex-wrap items-end gap-3 pt-4">
-        {profiles.isPending ? <SearchAnswerProfileSelectSkeleton compact /> :
-          profiles.isError ? <ApiErrorState error={profiles.error} fallback={t("search.searchAnswerProfileError")} onRetry={() => void profiles.refetch()} /> :
-          !profiles.data.items.length ? <EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /> :
-          <div className="min-w-0 flex-1 basis-60 sm:max-w-[var(--searchable-field-max-width)]">
-            <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null}
-              onChange={(id) => { setProfile(id); setKb(""); }} />
-          </div>}
-        {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
-          scope.isPending ? <Skeleton className="h-9 w-48" /> :
-          kbs.length === 0 ? <Banner severity="warning" title={t("graph.noScope")} /> :
-            <FilterSelect id="graph-kb" label={t("wiki.search.kb")} value={kbId} defaultValue="" size="sm" width="md"
-              options={[...(unavailable ? [{ value: kbId, label: t("graph.select"), disabled: true }] : []),
-                { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({
-                  value: k.id, label: k.name, badge: k.select_ai || k.citation_select_ai ? t("graph.planAvailable") : undefined,
-                }))]}
-              onValueChange={setKb} />)}
-        {valid && !kb && kbs.length > 200 && <p className="min-w-0 text-sm text-fg-muted">{t("graph.cite.limit")}</p>}
-        {valid && citeAi && <p className="min-w-0 text-sm text-fg-muted">{t("graph.cite.hint")}</p>}
-        {valid && !citeAi && (selectAi || (!kb && kbs.some((item) => item.select_ai))) && (
-          <p className="min-w-0 text-sm text-fg-muted">
-            {t(selectAi ? "graph.planReady" : "graph.planChoose")}
-          </p>
-        )}
-        {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
-      </CardContent></Card>
-      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, citeAi, scope.data.source_recommendation, scope.data.vector, scope.data.answer_limit, kbs.map((k) => k.id)])}
-        recommend={scope.data.source_recommendation === true} citeAi={citeAi} names={new Map((kb ? [kb] : kbs).map((item) => [item.id, item.name]))}
-        scope={{ profileId, answerLimit: scope.data.answer_limit, selectAi, planKbId: planKb?.id, vector: scope.data.vector, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
+      {profiles.isSuccess && !profiles.data.items.length ?
+        <Card><CardContent className="pt-5"><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
+        <GraphScreen picker={picker} notes={notes}
+          guide={!profiles.isError && !scope.isError && !unavailable && !(profile && scope.isSuccess && !kbs.length)}
+          workspace={valid ? {
+            key: JSON.stringify([profileId, kb?.id, selectAi, citeAi, scope.data.source_recommendation, scope.data.vector, scope.data.answer_limit, kbs.map((k) => k.id)]),
+            recommend: scope.data.source_recommendation === true, citeAi, names: new Map((kb ? [kb] : kbs).map((item) => [item.id, item.name])),
+            scope: { profileId, answerLimit: scope.data.answer_limit, selectAi, planKbId: planKb?.id, vector: scope.data.vector, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") },
+          } : undefined} />}
     </PageBody>
   </>;
+}
+
+type Workspace = { scope: Scope; citeAi?: boolean; recommend?: boolean; names?: Map<string, string> };
+
+/** 質問の欄（1 枚のカード）と結果。欄は対象を選ぶ前から出し、対象を変えても質問の文とフォーカスを保つ（#7146）。 */
+function GraphScreen({ picker, notes, guide, workspace }: {
+  picker?: ReactNode; notes?: ReactNode; guide?: boolean; workspace?: Workspace & { key: string };
+}) {
+  const screen = useGraphFullscreen();
+  const [query, setQuery] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [face, setFace] = useState<Face>("start");
+  const [controls, setControls] = useState<HTMLElement | null>(null);
+  const [action, setAction] = useState<HTMLElement | null>(null);
+  const search = useRef<SearchHandle>(null);
+  const citation = face === "citation";
+  const asking = !citation && face !== "covered";
+  const { key, ...props } = workspace ?? { key: "" };
+  // 全画面の間に対象が失効したら、選ぶ欄と理由を全画面の中に出す。
+  const setup = !screen.full || !workspace;
+  return <section {...screen.attributes} aria-label={t(citation ? "graph.citationResult.title" : "nav.graphSearch")} className="min-w-0 space-y-3">
+    {(screen.full || citation) && <div className="pr-graph-screen-bar">
+      <strong className="truncate">{screen.full ? workspace?.scope.name : t("graph.citationResult.title")}</strong>
+      {!citation && <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>}
+      {screen.action}
+    </div>}
+    {(asking || (picker && setup)) && <Card className="pr-graph-question">
+      <CardContent className="space-y-3 pt-3">
+        <div className="flex flex-wrap items-end gap-3">
+          {setup && picker}
+          <div ref={setControls} className="contents" />
+        </div>
+        {setup && notes}
+        {asking && <FieldActionRow actions={workspace ? <div ref={setAction} className="contents" /> :
+          <Button type="button" size="lg" icon={Search} disabled>{t("search.button")}</Button>}>
+          <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden className="space-y-0" width="full" rows={guide && face === "start" ? 3.5 : 2} maxLength={4096}
+            value={query} placeholder={t("graph.input")} onChange={(e) => { search.current?.edited(); setQuery(e.target.value); }}
+            onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); search.current?.submit(); } }} />
+        </FieldActionRow>}
+      </CardContent>
+    </Card>}
+    {guide && face === "start" && <Card><CardContent className="pt-5">
+      <EmptyState title={t("graph.subtitle")} hint={t("graph.startHint")} />
+    </CardContent></Card>}
+    {workspace && <GraphWorkspace ref={search} key={key} {...props} scope={workspace.scope} screen={screen}
+      form={{ query, controls, action, shown: showForm, setShown: setShowForm, setFace }} />}
+  </section>;
 }
 
 export function PublishedGraph({ id, name, publishedBuild }: { id: string; name: string; publishedBuild?: string }) {
@@ -77,19 +132,28 @@ export function PublishedGraph({ id, name, publishedBuild }: { id: string; name:
   if (!access.any) return null;
   return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
     data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
-    {open && <GraphWorkspace key={JSON.stringify([id, publishedBuild])} scope={{ kbId: id, name }} />}
+    {open && <GraphScreen workspace={{ key: JSON.stringify([id, publishedBuild]), scope: { kbId: id, name } }} />}
   </Disclosure>;
 }
 
-function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, string>() }: { scope: Scope; citeAi?: boolean; recommend?: boolean; names?: Map<string, string> }) {
-  const screen = useGraphFullscreen();
+/** 質問の欄の見せ方。start: 検索の前、results: 欄と結果、covered: 全画面で欄を閉じている、citation: 原文の参照関係。 */
+type Face = "start" | "results" | "covered" | "citation";
+type QuestionForm = {
+  query: string; controls: HTMLElement | null; action: HTMLElement | null;
+  shown: boolean; setShown: (shown: boolean) => void; setFace: (face: Face) => void;
+};
+/** 質問の欄（カード側）から、検索の実行と文の変更を伝える。 */
+type SearchHandle = { submit: () => void; edited: () => void };
+
+function GraphWorkspace({ ref, scope, citeAi, recommend, names = new Map<string, string>(), screen, form }: Workspace & {
+  ref: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form: QuestionForm;
+}) {
+  const { query, setFace } = form;
   const [editing, edit] = useState<{ item?: GovernanceItem }>();
   const access = useGraphPermissions(scope.kbId);
   const kb = scope.profileId || !access.governance ? undefined : scope.kbId;
-  const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
   const [strategy, setStrategy] = useState<"keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" | "citation">("keyword");
-  const [query, setQuery] = useState("");
   const [useAliases, setUseAliases] = useState(false);
   const [documentId, setDocumentId] = useState("");
   const documents = useQuery({
@@ -128,7 +192,7 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     onSuccess: ({ result, input }, _sent, started) => {
       if (started !== revision.current) return;
       setExpired(false);
-      setShowForm(false);
+      form.setShown(false);
       if (input.op === "search") setLastSearch(input);
       if (input.op === "neighbors" && layers && (!input.cursor || layers.additions.has(input.node_id))) {
         const updated = expand(layers, input.node_id, result, input.direction, input.cursor, input.prefer_new_evidence);
@@ -198,19 +262,22 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     } } : undefined;
   // 展開・ページ送りは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
-  const formOpen = !screen.full || showForm || !layers?.base.nodes.length || invalidDoc;
+  const formOpen = !screen.full || form.shown || !layers?.base.nodes.length || invalidDoc;
   const paths = sent?.op === "paths" && !sent.cursor;
   // スピナーは押したボタンが担う。質問の欄を閉じていて検索ボタンが無いときだけ表示の側で回す（§3.7）。
   const searching = paths ? { label: t("graph.paths.running"), spinner: false, paths } :
     sent?.op !== "search" || sent.cursor ? undefined :
     { label: t(sent.start ? "graph.start.running" : "graph.searching"), spinner: !formOpen, paths };
+  const face: Face = citation.view ? "citation" : !formOpen ? "covered" :
+    layers || search.isPending || search.isError || expired || invalidDoc ? "results" : "start";
+  useLayoutEffect(() => {
+    setFace(face);
+    return () => setFace("start");
+  }, [face, setFace]);
+  useImperativeHandle(ref, () => ({ submit: () => submit(false), edited: () => setAllowStarts(false) }));
   if (citation.view) {
     const { view } = citation;
-    return <section {...screen.attributes} aria-label={t("graph.citationResult.title")} className="min-w-0 space-y-3">
-      <div className="pr-graph-screen-bar">
-        <strong className="truncate">{screen.full ? scope.name : t("graph.citationResult.title")}</strong>
-        {screen.action}
-      </div>
+    return <>
       {view.kind === "loading" && <TimedLoadingState operationKey="graph-citations" label={t("graph.cite.loading")}><Skeleton className="h-48 w-full" /></TimedLoadingState>}
       {view.kind === "failed" && <>
         <Banner severity="warning" title={view.reason === "offline" ? t("graph.searchOffline") :
@@ -223,22 +290,15 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
           profileId={scope.profileId} answerLimit={scope.answerLimit} question={view.question ??
             (lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined)} />
       </>}
-    </section>;
+    </>;
   }
-  return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className="min-w-0 space-y-3">
-    {screen.full && <div className="pr-graph-screen-bar">
-      <strong className="truncate">{scope.name}</strong>
-      <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
-      {screen.action}
-    </div>}
-    {formOpen && <Card className="pr-graph-question">
-      <CardContent className="space-y-3 pt-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setMode(value);
+  return <>
+    {form.controls && createPortal(<>
+          <SelectField id="graph-mode-input" width="sm" size="sm" labelPlacement="inline" label={t("graph.mode")} value={mode} onValueChange={(value) => { setAllowStarts(false); setMode(value);
             // 選んだ検索方法は、次の検索対象でも使えるなら保つ。
             if (value === "entity" && !["keyword", "sql", "pgq"].includes(strategy)) setStrategy("keyword"); }}
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
-          <SelectField id="graph-strategy" width="md" label={t("graph.strategy")} value={strategy} onValueChange={(value) => { setAllowStarts(false); setStrategy(value); }}
+          <SelectField id="graph-strategy" width="md" size="sm" labelPlacement="inline" label={t("graph.strategy")} value={strategy} onValueChange={(value) => { setAllowStarts(false); setStrategy(value); }}
             options={[{ value: "keyword", label: t("graph.keyword") },
               { value: "sql", label: t("graph.sql") }, { value: "pgq", label: t("graph.pgq") },
               ...(scope.vector && mode === "question" ? [
@@ -246,13 +306,13 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
                 { value: "hybrid" as const, label: t("graph.hybrid") }] : []),
               ...(citeAi && mode === "question" && !documentId ? [{ value: "citation" as const, label: t("graph.cite.strategy") }] : []),
               ...(usePlan ? [{ value: "select_ai" as const, label: t("graph.select_ai") }] : [])]} />
-          {scope.kbId && strategy !== "citation" && <Button variant="secondary" aria-pressed={useAliases} disabled={search.isPending}
+          {scope.kbId && strategy !== "citation" && <Button size="sm" variant="secondary" aria-pressed={useAliases} disabled={search.isPending}
             onClick={() => { setAllowStarts(false); setUseAliases(!useAliases); if (documentId) changeDocument(""); }}>
             {t("graph.alias.context")}
           </Button>}
-          {kb && <Button variant="secondary" disabled={search.isPending} onClick={() => edit({})}>{t("graph.changeList")}</Button>}
-          <Button type="button" variant="secondary" icon={Network} disabled={strategy === "citation" || search.isPending || invalidDoc || checkingDoc} onClick={() => submit(true)}>{t("graph.browse")}</Button>
-        </div>
+          {kb && <Button size="sm" variant="secondary" disabled={search.isPending} onClick={() => edit({})}>{t("graph.changeList")}</Button>}
+          <Button type="button" size="sm" variant="secondary" icon={Network} disabled={strategy === "citation" || search.isPending || invalidDoc || checkingDoc} onClick={() => submit(true)}>{t("graph.browse")}</Button>
+      <div className="w-full space-y-3 empty:hidden">
         {strategy !== "citation" && useAliases && !documents.isFetching && (documents.isError || invalidDoc) && <>
           <Banner severity="warning" title={t("graph.alias.unavailable")} />
           <div className="flex flex-wrap gap-2">
@@ -273,14 +333,10 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
               {documents.data.partial && <Banner severity="warning" title={t("graph.alias.partial")} />}
             </>)}
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
-        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending && !paths} disabled={paths || invalidDoc || checkingDoc || !query.trim()}
-          onClick={() => submit(false)}>{t("search.button")}</Button>}>
-          <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
-            value={query} placeholder={t("graph.input")} onChange={(e) => { setAllowStarts(false); setQuery(e.target.value); }}
-            onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); submit(false); } }} />
-        </FieldActionRow>
-      </CardContent>
-    </Card>}
+      </div>
+    </>, form.controls)}
+    {form.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths || invalidDoc || checkingDoc || !query.trim()}
+      onClick={() => submit(false)}>{t("search.button")}</Button>, form.action)}
     {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
     {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={usesModel || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
@@ -303,5 +359,5 @@ function GraphWorkspace({ scope, citeAi, recommend, names = new Map<string, stri
     </p>
     {kb && editing && <GraphGovernance kbId={kb} item={editing.item} onClose={() => edit(undefined)}
       onPublish={() => invalidate(false)} />}
-  </section>;
+  </>;
 }

@@ -9,6 +9,8 @@ import { useAuth } from "@/components/security/AuthProvider";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
 import { t } from "@/lib/i18n";
+import { INSPECTOR_COLUMNS } from "./GraphResults";
+import { SourceQuote } from "./GraphSource";
 
 export type CitationResult = {
   strategy: "manual" | "select_ai" | "suggestions";
@@ -113,9 +115,9 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
             <strong>{name(item)}</strong>
             <p lang={resolveContentLang(undefined, item.heading)} className="text-xs text-fg-muted">{item.heading}</p>
           </>}
-          <p lang={resolveContentLang(undefined, item.text)} className="whitespace-pre-wrap leading-relaxed">{passage && edge && item.index === 0
+          <SourceQuote lang={resolveContentLang(undefined, item.text)}>{passage && edge && item.index === 0
             ? <>{passage.slice(0, edge.start).join("")}<mark>{passage.slice(edge.start, edge.end).join("")}</mark>{passage.slice(edge.end).join("")}</>
-            : item.text}</p>
+            : item.text}</SourceQuote>
         </article>)}
       </TabPanel>
       <TabPanel idPrefix="citation-detail" id="relations" value={tab} className="space-y-2">
@@ -136,7 +138,7 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
     open={narrow ? sheet : inspector} onClose={() => narrow ? setSheet(false) : setInspector(false)}
     className={`pr-graph-inspector border-l border-border ${full || view === "graph" ? "" : "min-h-72 max-h-[75dvh]"}`}>{detail}</GraphInspector>;
 
-  return <Card className={`min-w-0 overflow-clip ${column}`}>
+  return <Card className={`@container min-w-0 overflow-clip ${column}`}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="citation-results" ariaLabel={t("graph.citationResult.title")} value={view} onChange={setView} items={[
         { id: "graph", label: t("wiki.search.graph"), icon: Network },
@@ -151,7 +153,7 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
         <Button type="button" variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>{t("graph.citationResult.back")}</Button>
       </div>
     </div>
-    <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+    <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
       <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
           <span>{t("graph.citationResult.stats", { sources: nodes.length, edges: edges.length })}</span>

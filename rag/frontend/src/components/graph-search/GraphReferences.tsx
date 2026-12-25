@@ -49,7 +49,7 @@ export function GraphReferences({ profileId, evidence, onStale }: Props) {
   }
 
   return <div className="min-w-0">
-    <Button size="sm" variant="ghost" icon={BookOpen} aria-expanded={open} aria-controls={id}
+    <Button size="sm" variant="secondary" icon={BookOpen} aria-expanded={open} aria-controls={id}
       onClick={() => void toggle()}>{t(open ? "graph.references.close" : "graph.references.open")}</Button>
     <div id={id} hidden={!open} className="space-y-2 py-2 [overflow-wrap:anywhere]">
       {state === "loading" && <p role="status">{t("graph.references.loading")}</p>}

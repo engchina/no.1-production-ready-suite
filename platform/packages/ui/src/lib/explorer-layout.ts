@@ -10,6 +10,8 @@ export interface ExplorerLayouts {
   /** 検索側で確定した経路だけを順に渡す。 */
   path?: readonly string[];
   modes?: readonly ExplorerLayout[];
+  /** 図の外の操作の行に配置の選択を置くときの場所（#7146）。未指定なら図の上に置き、null の間は出さない。 */
+  container?: HTMLElement | null;
 }
 
 export function validPath(path: readonly string[], ids: readonly string[], edges: readonly GraphLayoutEdge[]) {

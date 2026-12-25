@@ -775,6 +775,7 @@ export {
   type ClampedTextMaxLines,
 } from "./components/data/clamped-text";
 export {
+  ActionMenuButton,
   RowActionMenu,
   ObjectActionBar,
   splitObjectActions,

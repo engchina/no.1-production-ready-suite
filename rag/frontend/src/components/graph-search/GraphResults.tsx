@@ -1,16 +1,18 @@
 import {
-  Button, Card, CombinedBanner, CursorPagination, ListScrollRegion, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, SelectField, Skeleton,
-  staleContentClass, TabPanel, Tabs, useMediaQuery, type CombinedBannerItem,
+  Button, Card, CombinedBanner, CursorPagination, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
+  ListScrollRegion, Pagination, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, RowTitleButton, SelectField, Skeleton,
+  staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
-import { Focus, List, Network, PanelRightOpen, Route } from "lucide-react";
+import { ArrowLeft, ArrowRight, Focus, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
+import { paginationLabels } from "@/lib/pagination-labels";
 import type { GovernanceItem } from "./GraphGovernance";
-import { GraphSource, sourceHeadings } from "./GraphSource";
+import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
 import { GraphStartChoice, type StartChoice } from "./GraphStartChoice";
 import { GraphReferences } from "./GraphReferences";
@@ -25,6 +27,9 @@ import { GraphChatButton } from "./GraphChatButton";
 
 const labels = explorerLabels(t("graph.title"));
 const empty = { value: "", label: t("graph.select") };
+const LIST_PAGE_SIZES = [10, 25, 50, 100];
+/** 右の詳細の幅。Wiki 検索と同じ（広い画面で 26rem。#7146）。 */
+export const INSPECTOR_COLUMNS = "grid-cols-[minmax(0,1fr)_22rem] @min-[78rem]:grid-cols-[minmax(0,1fr)_26rem]";
 function compactName(name: string) {
   const parts = Array.from(name);
   return parts.length > 5 ? parts.slice(0, 4).join("") + "…" : name;
@@ -76,6 +81,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(new Set());
   const [sources, setSources] = useState(allSources);
+  const [listSize, setListSize] = useState(25);
+  const [layoutSlot, setLayoutSlot] = useState<HTMLElement | null>(null);
   const loaded = useMemo(() => combine(layers), [layers]);
   const sourceLabels = useMemo(() => sourceHeadings(loaded), [loaded]);
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
@@ -170,6 +177,33 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       <span className="min-w-0"><span className="block text-xs font-normal text-fg-muted">{subtitle}</span>{name}</span>
     </Button>;
   }
+  // 一覧はエンティティの後に関係を並べる。確認状況は記録がある関係だけに出す。
+  const listRows = [
+    ...nodes.map((n) => ({ id: n.id, name: n.label, kind: n.type_name || t("graph.entity"), kb: n.kb_name, review: "",
+      relations: edges.filter((e) => e.source === n.id || e.target === n.id).length as number | undefined })),
+    ...edges.map((e) => ({ id: e.id, name: edgeLabel(e), kind: e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"),
+      kb: e.same_identity ? edgeScope(e) : e.kb_name, review: assessments.get(e.id) ? t(`graph.review.${assessments.get(e.id)!.status}`) : "",
+      relations: undefined })),
+  ];
+  const paging = usePagination(listRows, listSize, { resetKey: JSON.stringify([filter, sources, [...hiddenKinds], hidden.size]) });
+  // ノードの関係は、Wiki 検索と同じ「向き・種類・相手の名前」の 1 行にする（#7146）。
+  function relationRow(e: Edge, from: Node) {
+    const other = byId.get(e.source === from.id ? e.target : e.source);
+    const outgoing = e.source === from.id;
+    const Icon = !isDirected(e) ? Minus : outgoing ? ArrowRight : ArrowLeft;
+    return <li key={e.id} className="relative flex min-w-0 items-start gap-2 py-1">
+      <span className="inline-flex min-h-[var(--control-height-sm)] max-w-[50%] shrink-0 items-center gap-1 break-all text-xs text-fg-muted">
+        <Icon size={14} aria-hidden className="shrink-0" />
+        <span className="sr-only">{isDirected(e) ? t(outgoing ? "wiki.search.outgoing" : "wiki.search.incoming") : directionLabel(e)}</span>
+        {e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations")}
+      </span>
+      <div className="min-w-0 flex-1">
+        <Button type="button" size="sm" variant="ghost" wrap className="w-full justify-start break-all text-left" onClick={() => choose([e.id])}>{other?.label}</Button>
+        {/* 別のナレッジベースの相手と、確認の記録がある関係だけ、補足を出す。補足が無いものは「記録なし・照合不可」で、「概要」に出る。 */}
+        {(e.same_identity || assessments.get(e.id)) && <p className="px-2 text-xs text-fg-muted">{e.same_identity ? other?.kb_name : edgeScope(e)}</p>}
+      </div>
+    </li>;
+  }
   const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" value={direction}
     {...(view === "paths" ? { size: "md" } : { size: "sm", labelPlacement: "inline" })}
     onValueChange={setDirection} options={([ "both", "out", "in" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />;
@@ -187,7 +221,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         <div className="space-y-3 break-all">
           {!edge?.same_identity && (description ? <div className="space-y-1">
             <p className="font-semibold">{t("graph.descriptionQuote")}</p>
-            <p className="whitespace-pre-wrap">{description.text}</p>
+            <SourceQuote>{description.text}</SourceQuote>
             <GraphSource heading={sourceLabels.headings.get(description.source.id)} source={description.source} />
           </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
           {node?.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
@@ -196,7 +230,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
           {conditionFiltered && <p className="text-sm text-fg-muted">{t("graph.review.filtered")}</p>}
           {condition && <div className="space-y-1">
             <strong>{t("graph.review.condition")}</strong>
-            <p className="whitespace-pre-wrap">{condition.text}</p>
+            <SourceQuote>{condition.text}</SourceQuote>
             <GraphSource heading={sourceLabels.headings.get(condition.source.id)} source={condition.source} />
           </div>}
           {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
@@ -208,14 +242,17 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         </div>
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="links" value={tab}>
-        {connected.length ? connected.map((e) => row(e.id, edgeLabel(e), edgeScope(e))) : t("graph.emptyRelations")}
+        {!connected.length ? t("graph.emptyRelations") : node ?
+          <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> :
+          connected.map((e) => row(e.id, edgeLabel(e), edgeScope(e)))}
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
-          <p className="whitespace-pre-wrap">{condition && condition.source === e
+          <SourceQuote>{condition && condition.source === e
             ? <>{condition.before}<mark>{condition.text}</mark>{condition.after}</> : description && description.source === e
-            ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
+            ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</SourceQuote>
+          <div className="flex flex-wrap gap-2">
           {profileId && tab === "evidence" && <GraphReferences key={JSON.stringify([profileId, item.id, e.id, e.build_id])}
             profileId={profileId} evidence={e} onStale={() => onStale("references")} />}
           {onCite && tab === "evidence" && <Button size="sm" variant="secondary" icon={Network} disabled={busy}
@@ -223,6 +260,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
           {onSuggest && tab === "evidence" && <Button size="sm" variant="secondary" wrap icon={Route} disabled={busy}
             onClick={() => onSuggest(e)}>{t("graph.suggest.open")}</Button>}
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
+          </div>
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>
@@ -280,7 +318,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
       </div>
     </Card>;
   }
-  return <Card className={`min-w-0 overflow-clip ${column}`} aria-busy={busy}>
+  return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
         if (next === "graph") setGraphOpened(true);
@@ -315,7 +353,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
         children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
     {!loaded.nodes.length ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
-      <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+      <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
@@ -327,6 +365,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
               onValueChange={(value) => { setFilter(value); choose([]); }} />
             <GraphFilters result={loaded} labels={sourceLabels} value={sources} onChange={(value) => { setSources(value); choose([]); }}
               kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
+            {/* 配置の選択は図の部品が描く。図以外の表示では出さない。 */}
+            <div ref={setLayoutSlot} className={view === "graph" ? "contents" : "hidden"} />
             <GraphExport scope={scope} camera={camera} result={result} graph={view === "graph"}
               ids={view === "paths" ? [...new Set(paths.flatMap((p) => [...p.nodes, ...p.edges]))] : [...nodes, ...edges].map((item) => item.id)} onStale={onStale} busy={busy} />
             {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
@@ -334,7 +374,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
           {!nodes.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
-              layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
+              layouts={{ labels: layoutLabels, defaultMode: "hierarchy", container: layoutSlot,
                 path: layoutPath(result.strategy, paths, edges),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
@@ -342,10 +382,25 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="list" value={view} className={column}>
-            <ListScrollRegion className={region} label={t("wiki.search.list")}>
-              {nodes.map((n) => row(n.id, n.label, typeLabel(n)))}
-              {edges.map((e) => row(e.id, edgeLabel(e), edgeScope(e)))}
-            </ListScrollRegion>
+            {!!listRows.length && <div className={`space-y-2 ${column}`}>
+              <ListCount total={listRows.length} />
+              <DataTable
+                ariaLabel={t("wiki.search.list")} scrollAriaLabel={t("wiki.search.list")} scrollTestId="graph-list" className={region}
+                rows={paging.pageItems} getRowKey={(item) => item.id} onRowClick={(item) => choose([item.id])}
+                selectedRowKey={selected.length === 1 ? selected[0] : null} isRowSelected={(item) => selected.includes(item.id)}
+                rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
+                stickyHeader visibleRows={fill ? undefined : INFORMATION_TABLE_VISIBLE_ROWS} tableClassName="w-full"
+                columns={[
+                  { key: "name", header: t("wiki.graph.name"), rowHeader: true, render: (item) => <RowTitleButton title={item.name}
+                    subtitle={<><span className="md:hidden">{[item.kind, item.kb].join(" · ")}{item.review && " · "}</span>{item.review}</>}
+                    current={selected.includes(item.id)} onClick={() => choose([item.id])} /> },
+                  { key: "kind", header: t("wiki.graph.kind"), narrow: "hidden", className: "[overflow-wrap:anywhere]", render: (item) => item.kind },
+                  { key: "kb", header: t("wiki.search.kb"), narrow: "hidden", className: "[overflow-wrap:anywhere]", render: (item) => item.kb },
+                  { key: "relations", header: t("wiki.graph.relationCount"), align: "right", className: "tnum whitespace-nowrap", render: (item) => item.relations ?? "—" },
+                ]} />
+              <Pagination page={paging.page} totalPages={paging.totalPages} onPageChange={paging.setPage} range={paging.range}
+                pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={LIST_PAGE_SIZES} labels={paginationLabels()} ariaLabel={t("wiki.search.list")} />
+            </div>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="paths" value={view} className={`space-y-3 ${column}`}>
             <div className="flex flex-wrap items-end gap-2">

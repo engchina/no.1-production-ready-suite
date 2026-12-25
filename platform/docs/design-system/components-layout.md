@@ -59,7 +59,7 @@ Playwright では、`data-testid` の `nav-drawer-bar` / `nav-drawer-trigger` / 
 |---|---|
 | 左右はボタンの右端にそろえる（従来の位置）。右端揃えで画面（左右 8px の余白の内側）に入らず、左端揃えなら入るときは左端にそろえる。どちらも入らなければ画面の内側にずらす。そろえた端は `data-floating-menu-align`（`start` / `end`） | ボタンがどこにあっても全項目が見えて押せる。E2E が向きを確かめられる |
 | 上下は `SelectField` と同じ（下に入らなければ上に反転、どちらも入らなければ広い側で内部スクロール） | 位置の計算は `computeFloatingMenuLayout` 1 か所にまとめる |
-| 左右の反転は `FloatingActionMenu` を使うすべてのメニュー（`RowActionMenu`・`ObjectActionBar`・`FormActionBar`）に効く。`SelectField`（`stretch`）は反転せず、画面に入らなければ左へずらす | 同じ問題を同じ仕組みで直す。一覧の左端はトリガーにそろえ、広い一覧だけを画面の内側へ寄せる |
+| 左右の反転は `FloatingActionMenu` を使うすべてのメニュー（`RowActionMenu`・`ObjectActionBar`・`ActionMenuButton`・`FormActionBar`）に効く。`SelectField`（`stretch`）は反転せず、画面に入らなければ左へずらす | 同じ問題を同じ仕組みで直す。一覧の左端はトリガーにそろえ、広い一覧だけを画面の内側へ寄せる |
 | 外側クリックの判定は、ボタン側とメニューの両方を内側とみなす | メニューは DOM 上ヘッダーの外にある |
 | Tab はメニューを閉じてボタンの次の要素へ、Shift+Tab はボタンへ戻す。開く・矢印 / Home / End・Escape（ボタンへ戻る）は従来どおり | メニューは body の末尾にあるため、既定の Tab では文書の末尾へ抜けてしまう |
 
