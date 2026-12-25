@@ -21,6 +21,12 @@ export function filterSources(result: Result, { kb, document, chunk }: SourceFil
   return { ...result, nodes: restrict(result.nodes), edges: restrict(result.edges), evidence };
 }
 
+/** `id` を隠している出典の絞り込みだけを、狭いものから順に解く。 */
+export function revealing(result: Result, value: SourceFilter, id: string): SourceFilter {
+  return [value, { ...value, chunk: "" }, { ...value, document: "", chunk: "" }]
+    .find((next) => filterSources(result, next).nodes.some((node) => node.id === id)) ?? allSources;
+}
+
 type Props = {
   labels: ReturnType<typeof sourceHeadings>; result: Result; value: SourceFilter; onChange: (value: SourceFilter) => void;
   kinds: { id: string; label: string }[]; hidden: ReadonlySet<string>;

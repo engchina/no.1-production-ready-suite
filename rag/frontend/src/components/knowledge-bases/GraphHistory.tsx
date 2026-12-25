@@ -21,7 +21,7 @@ const status: Record<Build["state"], StatusVariant> = {
   PUBLISHED: "success", FAILED: "danger", CANCELLED: "neutral", STALE: "warning", DELETED: "neutral",
 };
 
-export function GraphHistory({ id, denied, onPublished }: { id: string; denied: boolean; onPublished: (build: string) => void }) {
+export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
   const confirm = useConfirm();
   const access = useGraphPermissions(id);
   const canCancel = (row: Build) => !denied && access.build && ["QUEUED", "RUNNING"].includes(row.state);
@@ -52,15 +52,15 @@ export function GraphHistory({ id, denied, onPublished }: { id: string; denied: 
     refetchInterval: ({ state }) => state.data?.items.some((b) =>
       ["RUNNING", "QUEUED", "CANCELLING"].includes(b.state)) ? 5000 : false,
   });
-  // 公開は履歴で遷移を確認した時点で反映する。過去の公開行を開いただけでは図を消さない。
+  // 履歴で公開を確認した時点で、公開中の版（下の図）も読み直す。
   const previous = useRef<Build[]>([]);
   useEffect(() => {
     if (!query.data) return;
     const published = query.data.items.find((build) => build.state === "PUBLISHED" &&
       previous.current.some((row) => row.build_id === build.build_id && row.state !== "PUBLISHED"));
     previous.current = query.data.items;
-    if (published) onPublished(published.build_id);
-  }, [query.data, onPublished]);
+    if (published) void cache.invalidateQueries({ queryKey: ["kb-graph-overview", id] });
+  }, [query.data, cache, id]);
   if (query.isPending) return <TimedLoadingState operationKey={`graph-history-${id}`} label={t("knowledgeBases.graph.historyLoading")}>
     <ListSkeleton rows={3} /></TimedLoadingState>;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.historyError")} onRetry={() => void query.refetch()} />;

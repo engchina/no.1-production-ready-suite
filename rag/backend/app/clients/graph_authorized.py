@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from hashlib import sha256
 from itertools import groupby
+from typing import NamedTuple
 
 from rag_parser_core.extraction import is_derived_content
 
@@ -29,8 +30,9 @@ from app.clients.oracle_read_stats import read_lobs_as_values, read_rows_per_rou
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
 from app.schemas.graph_search import SourceLabel
 
-# 1 回に読む根拠の行数の上限。
-MAX_EVIDENCE_ROWS = 5000
+# 1 回に読む根拠の行数の上限。図に出せる 1,000 ノードと間の関係が入る。
+# 820 ノードで約 3,000 行（#7176）。
+MAX_EVIDENCE_ROWS = 20_000
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,10 @@ class AuthorizedEdge(_Item):
 class AuthorizedGraph:
     nodes: tuple[AuthorizedNode, ...]
     edges: tuple[AuthorizedEdge, ...]
+    # 読めなかった KB がある。
     partial: bool
+    # 根拠の行の上限に達し、残りを読んでいない。
+    truncated: bool = False
     # 出典の表示は画面専用。各項目の署名に使う Evidence は変更しない。
     labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = field(
         default_factory=dict, kw_only=True, repr=False
@@ -170,7 +175,9 @@ def _rows(
     node_ids: Sequence[int] = (),
     only_ids: set[int] | None = None,
     after: tuple[int, int] | None = None,
+    ids: bool = False,
 ) -> list[dict[str, object]]:
+    """読める項目の根拠の行。`ids` なら番号と、名前か両端だけを、原文を読まずに全件返す。"""
     if only_ids is not None and not only_ids:
         return []
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
@@ -213,6 +220,12 @@ def _rows(
         if edge
         else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
     )
+    # 根拠の件数の比較は両方で同じ。番号と名前だけなら、本文を選ばないので LOB を読まない。
+    columns, tail = "*", "ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY"
+    limits = {"row_limit": remaining}
+    if ids:
+        columns = "item_id," + ("source_id,target_id" if edge else "title,type_name")
+        tail, limits = "AND seq=1", {}
     return _fetch_all(
         connection,
         f"""
@@ -268,9 +281,55 @@ def _rows(
         LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job {restrict}
         )
-        SELECT * FROM checked WHERE visible_count=ref_count {resume}
-        ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY""",
-        _with_tenant_bind({"kb": kb, "job": build, "row_limit": remaining, **binds}),
+        SELECT {columns} FROM checked WHERE visible_count=ref_count {resume} {tail}""",
+        _with_tenant_bind({"kb": kb, "job": build, **limits, **binds}),
+    )
+
+
+class ReadableNode(NamedTuple):
+    title: str
+    type_name: str | None
+
+
+@dataclass(frozen=True)
+class ReadableGraph:
+    """公開中の Graph の、今の権限で根拠を全部読めるノードと関係。原文は持たない。
+
+    読めない関係は数にも入れない。並びや件数から、あることが分かってしまう。
+    """
+
+    nodes: dict[int, ReadableNode]
+    # 関係の両端の番号。
+    edges: tuple[tuple[int, int], ...]
+    build_id: str
+    # 「同じエンティティをまとめる」がオンの設定で構築したか。
+    normalize: bool
+
+
+def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGraph | None:
+    head = _head(connection, kb)
+    if head is None:
+        return None
+    try:
+        normalize = _settings(head).config.normalize_entities
+    except (ValueError, RuntimeError):
+        # 設定を確認できない KB は、この後の読み取りが一部の失敗として知らせる。
+        return None
+    build = str(head["build_id"])
+    nodes = {
+        _int_value(row["item_id"]): ReadableNode(
+            str(row["title"] or ""), str(row["type_name"]) if row["type_name"] else None
+        )
+        for row in _rows(connection, kb, build, {}, edge=False, remaining=0, ids=True)
+    }
+    edges = _rows(
+        connection, kb, build, {}, edge=True, remaining=0, node_ids=tuple(nodes), ids=True
+    )
+    return ReadableGraph(
+        nodes,
+        tuple((_int_value(row["source_id"]), _int_value(row["target_id"])) for row in edges),
+        build,
+        normalize,
     )
 
 
@@ -479,6 +538,7 @@ def load_authorized_graph(
     return AuthorizedGraph(
         tuple(node for kb in keys for node in graphs[kb].nodes),
         tuple(edge for kb in keys for edge in graphs[kb].edges),
-        remaining <= 0 or any(graph.partial for graph in graphs.values()),
+        any(graph.partial for graph in graphs.values()),
+        remaining <= 0,
         labels={key: label for graph in graphs.values() for key, label in graph.labels.items()},
     )

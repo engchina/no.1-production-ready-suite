@@ -1,7 +1,6 @@
 import { Button, CombinedBanner, Skeleton, StatusBadge } from "@production-ready/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useRef } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -28,9 +27,20 @@ function count(value: number | null) {
   return value == null ? t("knowledgeBases.graph.unknown") : t("knowledgeBases.graph.overview.count", { value });
 }
 
-export function GraphOverview({ id, revision, onPublished }: {
-  id: string; revision: number; onPublished: (key: string) => void;
-}) {
+/** 公開中の版。構築の途中は読み直し、終わりを知る。 */
+export function useGraphOverview(id: string, revision: number, enabled = true) {
+  return useQuery({
+    queryKey: ["kb-graph-overview", id, revision], enabled,
+    queryFn: ({ signal }) => request<Overview>(`${graphPath(id)}/overview`, { signal }),
+    retry: false,
+    refetchOnMount: "always",
+    refetchInterval: ({ state }) => state.data?.active_build ? 5000 : false,
+    // 設定を保存しても、読み直すまで下の図を消さない。
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function GraphOverview({ id, revision }: { id: string; revision: number }) {
   const access = useGraphPermissions(id);
   const cache = useQueryClient();
   const confirm = useConfirm();
@@ -43,20 +53,7 @@ export function GraphOverview({ id, revision, onPublished }: {
     onSettled: () => Promise.all(["overview", "estimate", "history"].map((name) =>
       cache.invalidateQueries({ queryKey: [`kb-graph-${name}`, id] }))),
   });
-  const query = useQuery({
-    queryKey: ["kb-graph-overview", id, revision],
-    queryFn: ({ signal }) => request<Overview>(`${graphPath(id)}/overview`, { signal }),
-    retry: false,
-    refetchOnMount: "always",
-    refetchInterval: ({ state }) => state.data?.active_build ? 5000 : false,
-  });
-  // 構築履歴を開いていない間に終わった構築も、ほかの画面での削除も、下の図に反映する。
-  const shown = useRef<string | null>(undefined);
-  const live = query.data && (query.data.published?.build_id ?? null);
-  useEffect(() => {
-    if (live !== undefined && shown.current !== undefined && live !== shown.current) onPublished(live ?? `deleted-${shown.current}`);
-    shown.current = live;
-  }, [live, onPublished]);
+  const query = useGraphOverview(id, revision);
   if (query.isPending) return <Skeleton className="h-24 w-full" />;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.overview.error")} onRetry={() => void query.refetch()} />;
   const { published, change_reasons: changes, active_build: active } = query.data;

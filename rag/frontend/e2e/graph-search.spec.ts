@@ -1,6 +1,5 @@
 import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import AxeBuilder from "@axe-core/playwright";
-import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { expandSidebarSections, openSidebarNav, LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
 
@@ -31,11 +30,22 @@ async function setupGraphSearch(page: Page) {
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
     if (path.endsWith("/scope")) return ok({ knowledge_bases: scenario.kbs });
+    if (path.endsWith("/graph/overview")) return ok({
+      published: { build_id: "build-a", generation: 1, config_revision: 1, published_at: now, document_count: 3, node_count: 6, edge_count: 5 },
+      active_build: null, document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
+    });
+    if (path.endsWith("/graph/config")) return ok({ revision: 1, display_revision: 1, display: { roles: [] }, config: {
+      schema_version: 1, mode: "automatic", normalize_entities: true, entity_types: [], relation_types: [], entity_mappings: [],
+      relation_mappings: [], language: null, extraction_model_ref: null, embedding_model_ref: null } });
+    if (path.endsWith("/graph/estimates")) return ok({
+      document_count: 3, max_documents: 1000, ready_count: 3, blocked_document_ids: [], config_revision: 1, generation: 1,
+      manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64), extraction_model: "model-a", embedding_model: "model-b",
+      input_characters: 100, can_start: true, blocking_reason: null });
     const body = req.postDataJSON();
     calls.push({ path, body });
     if (scenario.error) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"], warning_messages: [] } });
     const second = !!body.profile_id && !body.kb_ids;
-    const more = path.endsWith("/neighbors") || (path.endsWith("/export") && !!body.items.n8);
+    const more = path.endsWith("/neighbors");
     const source = { kb_id: kbs[0].id, kb_name: kbs[0].name, build_id: "build-a", evidence_ids: ["s_" + "1".repeat(64)] };
     const nodes = ["企画部", "担当者 A", "研修計画", "申請書", "運用手順", "承認者", "研修計画", "月次報告", "開催予定"].map((label, i) => ({
       ...source, id: "n" + i, label, ranks: i === 0 && body.mode === "question" ? { graph: 1 } : {}, type_id: null, type_name: ["部署", "担当者", "資料", "資料", "資料", "担当者", "資料", "資料", "日程"][i],
@@ -68,27 +78,16 @@ async function setupGraphSearch(page: Page) {
       evidence.push(extra);
       nodes[6].evidence_ids = [...nodes[6].evidence_ids, extra.id];
     }
-    if (more && (body.cursor === "continue" || body.items?.n9)) {
-      // 続きのページでは最初のページだけにある点と線を返さない。
-      if (body.cursor === "continue") {
-        nodes.pop();
-        edges.pop();
-      }
+    // 隣は、件数を増やした要求（続き）で残りの 1 件も返す。
+    if (more && body.limit) {
       nodes.push({ ...nodes[0], id: "n9", label: "追加資料" });
       edges.push({ ...edges[0], id: "e9", target: "n9" });
     }
     if (scenario.many) for (let i = 0; i < 50; i++) edges.push({ ...edges[1], id: "extra-" + i });
-    if (path.endsWith("/export")) {
-      const visible = [...nodes, ...edges].filter((item) => Object.hasOwn(body.items, item.id));
-      const refs = new Set(visible.flatMap((row) => row.evidence_ids));
-      return ok({ nodes: nodes.filter((n) => visible.includes(n)), edges: edges.filter((e) => visible.includes(e)),
-        paths: [], evidence: evidence.filter((ref) => refs.has(ref.id)), strategy: "browse", partial: false, truncated: false });
-    }
-    const fingerprints = Object.fromEntries([...nodes, ...edges].map((item) => [item.id, "a".repeat(64)]));
     const source_labels = scenario.sourceName ? Object.fromEntries(evidence.map((ref, i) => [
       ref.id, { file_name: scenario.sourceName, chunk_index: i },
     ])) : undefined;
-    return ok({ source_labels, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
+    return ok({ source_labels, max_nodes: 1000, total: more ? nodes.length - (body.limit ? 1 : 0) : body.mode === "browse" ? nodes.length : null, next_limit: more && !body.limit ? 200 : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: scenario.truncated,
       sources: body.mode === "question" && !scenario.empty ? evidence.map((ref) => ref.id) : [],
@@ -99,10 +98,13 @@ async function setupGraphSearch(page: Page) {
 
 /** 「図の一覧」のエンティティの行（関係の行は「A → 種類 → B」なので除く）。 */
 const listItem = (page: Page, name: string) => page.getByTestId("graph-list").getByRole("button", { name: new RegExp("^" + name + "(?! [→—])") });
-/** 「出力」を押して形式を選ぶ。 */
-async function exportAs(button: Locator, format: string) {
-  await button.click();
-  await button.page().getByRole("menuitem", { name: format, exact: true }).click();
+/** ナレッジベース詳細の「Graph の図」を開く。開くだけで全体を読む（D-7176）。 */
+async function openKbGraph(page: Page) {
+  await page.goto("/knowledge-bases/kb-A");
+  await page.getByTestId("knowledge-base-graph-settings").locator("summary").first().click();
+  const root = page.getByTestId("kb-graph-figure");
+  await root.locator("summary").first().click();
+  return root;
 }
 
 /** 詳細の下の「その他の操作」から選ぶ（#7153）。 */
@@ -119,10 +121,10 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await page.getByRole("button", { name: "検索", exact: true }).click();
   const canvas = page.getByTestId("semantic-graph-canvas");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
-  await expect(page.getByTestId("semantic-graph-layout")).toContainText("階層");
+  await expect(page.getByTestId("semantic-graph-layout")).toContainText("力学");
   await expectNoPageOverflow(page);
   // 余分な項目を送ると 422 になる（#7174）。
-  expect(calls[0]).toEqual({ path: "/api/graph/search", body: { mode: "question", question: "研修計画の担当者は誰ですか", profile_id: "p-A", max_hops: 2, limit: 50 } });
+  expect(calls[0]).toEqual({ path: "/api/graph/search", body: { mode: "question", question: "研修計画の担当者は誰ですか", profile_id: "p-A", max_hops: 2 } });
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await listItem(page, "企画部").click();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
@@ -154,59 +156,458 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await expect(page.getByRole("button", { name: "検索", exact: true })).toBeDisabled();
 });
 
-test("KB の中で原文だけが見つかっても、見出しに KB の ID を出さない", async ({ page }) => {
-  await setupGraphSearch(page);
-  await page.route("**/api/knowledge-bases/kb-A/graph/search", async (route) => {
-    const ref = { id: "s_" + "c".repeat(64), kb_id: "kb-A", build_id: "b1", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "c1", text: "合成の原文です。", element_ids: [] };
-    await route.fulfill({ json: apiEnvelope({ nodes: [], edges: [], paths: [], evidence: [ref], sources: [ref.id], fingerprints: {},
-      source_labels: { [ref.id]: { file_name: "合成資料.md", chunk_index: 0 } }, partial: false, truncated: false, strategy: "graph", elapsed_ms: 1 }) });
-  });
-  await page.goto("/knowledge-bases/kb-A");
-  const root = page.getByTestId("kb-published-graph");
-  await root.locator("summary").click();
-  await root.locator("#graph-input").fill("合成の質問");
-  await root.getByRole("button", { name: "検索", exact: true }).click();
-  await expect(root.getByText(/合成資料\.md/).first()).toBeVisible();
-  await expect(root.getByText(/kb-A/)).toHaveCount(0);
-});
-
-test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展開・折りたたみと全画面の切り替えを行う", { tag: "@responsive" }, async ({ page }) => {
+// 決定 D-7176（docs/decisions/D-7176-graph-display-counts.md）を確かめる。
+test("Graph の図は開くだけで全体を出し、隣接の展開・続き・折りたたみと全画面の切り替えを行う", { tag: "@responsive" }, async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
   await page.goto("/knowledge-bases/kb-A");
-  const root = page.getByTestId("kb-published-graph");
-  await root.locator("summary").click();
-  await root.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByTestId("knowledge-base-graph-settings").locator("summary").first().click();
+  const root = page.getByTestId("kb-graph-figure");
+  await expect(root).toBeVisible();
+  // 閉じている間は読まない。
+  expect(calls).toHaveLength(0);
+  await root.locator("summary").first().click();
   const canvas = root.getByTestId("semantic-graph-canvas");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
-  expect(calls[0].path).toBe("/api/knowledge-bases/kb-A/graph/search");
-  expect(calls[0].body).not.toHaveProperty("profile_id");
+  expect(calls[0]).toEqual({ path: "/api/knowledge-bases/kb-A/graph/search", body: { mode: "browse", question: "", max_hops: 2 } });
+  await expect(root.locator("#graph-input")).toHaveCount(0);
+  await expect(root.getByRole("button", { name: /^(検索|全体を表示|出力|検索の詳細)$/ })).toHaveCount(0);
+  await expect(root.getByRole("link", { name: /質問|チャット/ })).toHaveCount(0);
   await root.getByTestId("graph-fullscreen").click();
   await expect(root.locator("[data-graph-screen]")).toBeVisible();
   if (!await root.getByTestId("semantic-graph-node-kinds").isVisible()) await root.locator(".pr-graph-tools-toggle").click();
   await root.getByTestId("semantic-graph-node-kinds").getByRole("button", { name: /部署/ }).click();
   await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
   await expect(canvas).toHaveAttribute("data-graph-nodes", "7");
-  expect(calls.at(-1)?.body).toMatchObject({ node_id: "n0", max_hops: 1 });
+  expect(calls.at(-1)?.body).toEqual({ node_id: "n0", direction: "both", max_hops: 1 });
   const detail = root.getByRole("button", { name: "詳細を表示" });
   if (await detail.isVisible()) await detail.click();
-  await page.getByRole("button", { name: "隣接の続きを表示" }).click();
+  await page.getByRole("button", { name: "さらに展開（残り 1 件）" }).click();
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
-  expect(calls.at(-1)?.body).toMatchObject({ cursor: "continue", node_id: "n0" });
-  const download = root.getByRole("button", { name: "出力", exact: true });
-  if (!await download.isVisible()) await root.locator(".pr-graph-tools-toggle").click();
-  const downloaded = page.waitForEvent("download");
-  await exportAs(download, "JSON");
-  await expect(download).toBeFocused();
-  const data = JSON.parse(await readFile(await (await downloaded).path(), "utf8"));
-  expect(data.nodes).toEqual(expect.arrayContaining([expect.objectContaining({ id: "n8" }), expect.objectContaining({ id: "n9" })]));
-  expect(data.edges).toEqual(expect.arrayContaining([expect.objectContaining({ id: "e6" }), expect.objectContaining({ id: "e9" })]));
+  expect(calls.at(-1)?.body).toEqual({ node_id: "n0", direction: "both", max_hops: 1, limit: 200 });
   if (await detail.isVisible()) await detail.click();
-  await expect(page.getByRole("button", { name: "隣接の続きを表示" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /さらに展開/ })).toHaveCount(0);
   await moreAction(page, "展開を折りたたむ");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
   await page.keyboard.press("Escape");
   if (await root.locator("[data-graph-screen]").isVisible()) await root.getByTestId("graph-fullscreen").click();
   await expect(root.locator("[data-graph-screen]")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("Graph の図を読めなければ「再試行」で読み直す（D-7176）", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.error = true;
+  const root = await openKbGraph(page);
+  const retry = root.getByRole("button", { name: "再試行" });
+  await expect(retry).toBeVisible();
+  scenario.error = false;
+  await retry.click();
+  await expect(root.getByTestId("semantic-graph-canvas")).toHaveAttribute("data-graph-nodes", "6");
+});
+
+/** 隣と経路の応答を、版が替わった後のもの（渡した ID が見つからない 0 件）にする。 */
+const nothing = { nodes: [], edges: [], evidence: [], paths: [], partial: false, truncated: false, strategy: "traversal",
+  total: null, next_limit: null, max_nodes: 1000 };
+
+test("Graph の図で経路を検索しても、全体の図に戻れる（D-7176）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  const root = await openKbGraph(page);
+  const canvas = root.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  const back = root.getByRole("button", { name: "全体の図に戻る" });
+  await expect(back).toHaveCount(0);
+  for (const empty of [false, true]) {
+    await root.getByRole("tab", { name: "経路", exact: true }).click();
+    for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "申請書"]]) {
+      await page.locator("#" + id).click();
+      await page.getByRole("option", { name: new RegExp(label) }).click();
+    }
+    scenario.empty = empty;
+    await root.getByRole("button", { name: "経路を検索", exact: true }).click();
+    await expect(back).toBeVisible();
+    // 経路が 0 件なら、タブも図も無い。
+    await expect(root.getByRole("tab", { name: "関係図", exact: true })).toHaveCount(empty ? 0 : 1);
+    await expectNoPageOverflow(page);
+    scenario.empty = false;
+    await back.focus();
+    await back.press("Enter");
+    await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+    await expect(canvas).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await expect(page.locator("#graph-stats")).toBeFocused();
+    expect(calls.at(-1)?.body).toMatchObject({ mode: "browse" });
+  }
+  // 経路の検索が通信の失敗で終わっても戻れる。
+  await root.getByRole("tab", { name: "経路", exact: true }).click();
+  for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "申請書"]]) {
+    await page.locator("#" + id).click();
+    await page.getByRole("option", { name: new RegExp(label) }).click();
+  }
+  await page.route("**/graph/paths", (route) => route.fulfill({
+    status: 503, json: { data: null, error_messages: ["一時的なエラーです。"], warning_messages: [] } }));
+  await root.getByRole("button", { name: "経路を検索", exact: true }).click();
+  await expect(root.getByRole("button", { name: "再試行" })).toBeVisible();
+  await back.click();
+  await expect(canvas).toBeVisible();
+});
+
+test("Graph の図は、版が替わった後の展開と名前の検索で全体を読み直す（D-7176）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "幅によって変わらない。狭い幅の名前の検索は次のテストで確かめる");
+  const { calls } = await setupGraphSearch(page);
+  let version = "build-a";
+  await page.route("**/graph/{search,neighbors,find}", async (route) => {
+    const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    const body = route.request().postDataJSON();
+    calls.push({ path, body });
+    const item = (n: number) => ({ id: version + n, label: version + " の項目 " + n, kb_id: "kb-A", kb_name: "A", build_id: version,
+      type_id: null, type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: [] });
+    const known = path !== "neighbors" || body.node_id.startsWith(version);
+    return route.fulfill({ json: apiEnvelope({ ...nothing, strategy: path === "neighbors" ? "traversal" : "browse",
+      nodes: !known ? [] : path === "find" ? [item(9)] : [1, 2, 3].map(item), hits: path === "find" ? [version + 9] : [],
+      total: path === "find" ? 1 : 4 }) });
+  });
+  const root = await openKbGraph(page);
+  const canvas = root.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "3");
+  calls.length = 0;
+  version = "build-b";
+  await root.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await listItem(page, "build-a の項目 1").click();
+  await root.getByRole("button", { name: "隣接を展開", exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "3");
+  await root.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await expect(listItem(page, "build-b の項目 2")).toBeVisible();
+  expect(calls.map((call) => call.path)).toEqual(["neighbors", "search"]);
+  await root.getByRole("tab", { name: "関係図", exact: true }).click();
+  version = "build-c";
+  await root.getByRole("searchbox").fill("項目");
+  // 全体を読み直し、探していた名前の当たりを足す。
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "4");
+  await expect(root.getByTestId("graph-find-nav")).toContainText("1 / 1");
+  await expect(root.getByRole("searchbox")).toHaveValue("項目");
+  await expect(root.getByRole("searchbox")).toBeFocused();
+  await expect(root.getByRole("complementary", { name: "詳細" })).toContainText("build-c の項目 9");
+});
+
+test("絞り込みや「図から外す」で隠れた当たりは、隠しているものだけを解いて見せる（D-7176）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右クリックのメニューで確かめる");
+  await setupGraphSearch(page);
+  await page.route("**/graph/find", (route) => {
+    const name = route.request().postDataJSON().name;
+    const id = { 企画: "n0", 研修: "n2" }[name as string]!;
+    return route.fulfill({ json: apiEnvelope({ ...nothing, strategy: "browse", hits: [id], total: 1, nodes: [{ id,
+      label: id === "n0" ? "企画部" : "研修計画", kb_id: "kb-A", kb_name: "ナレッジベース A", build_id: "build-a", type_id: null,
+      type_name: id === "n0" ? "部署" : "資料", color_role: id === "n0" ? "primary" : "group", ranks: {}, evidence_ids: ["s_" + "1".repeat(64)] }] }) });
+  });
+  const root = await openKbGraph(page);
+  const canvas = root.getByTestId("semantic-graph-canvas");
+  const detail = root.getByRole("complementary", { name: "詳細" });
+  const find = root.getByRole("searchbox");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: /担当者/ }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "2");
+  await find.fill("企画");
+  await expect(detail).toContainText("企画部");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  await expect(page.locator("#graph-type")).toContainText("すべて");
+  // 図から外したものは、当たったものだけを戻す。
+  for (const id of ["n0", "n4"]) {
+    await root.getByRole("button", { name: "図全体を収める" }).click();
+    await canvas.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const at = await settledNode(canvas, id);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByRole("menuitem", { name: "このノードを外す" }).click();
+  }
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "4");
+  await root.getByTestId("graph-find-nav").getByRole("button", { name: "次の一致へ" }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "5");
+  await expect(detail).toContainText("企画部");
+  // 絞り込みを替えて選択を外した後は、戻しても前の当たりを選び直さない。
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: /担当者/ }).click();
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: "すべて" }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "5");
+  await expect(detail).toContainText("図または一覧でエンティティや関係を選んでください。");
+  expect(await canvas.evaluate((el) => (el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } })._cyreg.cy.$(":selected").length)).toBe(0);
+});
+
+test("上限で戻せない当たりは選ばず、理由を出す（D-7176）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右クリックのメニューで確かめる");
+  await setupGraphSearch(page);
+  const item = (id: string) => ({ id, label: "合成 " + id, kb_id: "kb-A", kb_name: "A", build_id: "v1", type_id: null, type_name: id === "s0" ? "部署" : "資料",
+    color_role: "group", ranks: {}, evidence_ids: [] });
+  await page.route("**/graph/{search,neighbors,find}", (route) => {
+    const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    const nodes = { search: ["s0", "s1", "s2"], neighbors: ["s1", "far"], find: ["s0"] }[path]!.map(item);
+    return route.fulfill({ json: apiEnvelope({ ...nothing, strategy: path === "neighbors" ? "traversal" : "browse", nodes, max_nodes: 3,
+      total: { search: 4, neighbors: 1, find: 1 }[path], hits: path === "find" ? ["s0"] : [] }) });
+  });
+  const root = await openKbGraph(page);
+  const canvas = root.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "3");
+  await canvas.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  for (const [id, name, count] of [["s0", "このノードを外す", "2"], ["s1", "隣接を展開", "3"]]) {
+    const at = await settledNode(canvas, id);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByRole("menuitem", { name, exact: true }).click();
+    await expect(canvas).toHaveAttribute("data-graph-nodes", count);
+  }
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: /資料/ }).click();
+  await root.getByRole("searchbox").fill("s0");
+  await expect(root.getByTestId("graph-find-nav")).toContainText("1 / 1");
+  await expect(root.getByText(/図に出せるのは 3 件まで/)).toBeVisible();
+  // 見せられないものは選ばず、絞り込みも解かない。
+  await expect(page.locator("#graph-type")).toContainText("資料");
+  await expect(root.getByRole("complementary", { name: "詳細" })).toContainText("図または一覧でエンティティや関係を選んでください。");
+});
+
+test("続きが通信障害で失敗しても図と選択を残し、「再試行」で足せる（D-7176）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  await setupGraphSearch(page);
+  let status = 200;
+  const sent: unknown[] = [];
+  await page.route("**/graph/search", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body.limit);
+    if (status !== 200) return route.fulfill({ status, json: { data: null, error_messages: ["合成のエラーです。"], warning_messages: [] } });
+    const nodes = Array.from({ length: body.limit ?? 3 }, (_, i) => ({ id: "s" + i, label: "合成 " + i, kb_id: "kb-A", kb_name: "A",
+      build_id: "v1", type_id: null, type_name: i % 2 ? "資料" : "部署", color_role: i % 2 ? "group" : "primary", ranks: {}, evidence_ids: [] }));
+    return route.fulfill({ json: apiEnvelope({ ...nothing, strategy: "browse", nodes, total: 9, next_limit: nodes.length < 9 ? nodes.length + 3 : null }) });
+  });
+  const root = await openKbGraph(page);
+  const list = root.getByRole("tab", { name: "図の一覧", exact: true });
+  await list.click();
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: /部署/ }).click();
+  await listItem(page, "合成 2").click();
+  if (isMobile) await page.getByRole("dialog", { name: "詳細" }).getByRole("button", { name: "詳細を閉じる" }).click();
+  const more = root.getByRole("button", { name: /^さらに表示/ });
+  const retry = root.getByRole("button", { name: "再試行" });
+  status = 503;
+  sent.length = 0;
+  await more.click();
+  await expect(retry).toBeVisible();
+  await expect(list).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#graph-type")).toContainText("部署");
+  await expect(listItem(page, "合成 2")).toBeVisible();
+  if (!isMobile) await expect(root.getByRole("complementary", { name: "詳細" })).toContainText("合成 2");
+  await expectNoPageOverflow(page);
+  status = 200;
+  await retry.focus();
+  await retry.press("Enter");
+  await expect(listItem(page, "合成 4")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(page.locator("#graph-stats")).toBeFocused();
+  expect(sent).toEqual([6, 6]);
+  // 続きが無くなってボタンが消えるときは、件数の行へフォーカスを移す。
+  await more.focus();
+  await more.press("Enter");
+  await expect(more).toHaveCount(0);
+  await expect(page.locator("#graph-stats")).toBeFocused();
+  // 権限の失効では、これまでどおり図を消す。
+  status = 403;
+  await list.click();
+  await listItem(page, "合成 2").click();
+  await page.route("**/graph/neighbors", (route) => route.fulfill({
+    status: 403, json: { data: null, error_messages: ["権限がありません。"], warning_messages: [] } }));
+  await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
+  await expect(retry).toBeVisible();
+  await expect(root.getByTestId("graph-list")).toHaveCount(0);
+});
+
+test("力学の配置では、固定したノードがあっても足したノードの位置がずれない（D-7176）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右クリックのメニューで確かめる");
+  const { canvas } = await searchedGraph(page);
+  await page.getByTestId("semantic-graph-layout").click();
+  await page.getByRole("option", { name: "力学", exact: true }).click();
+  const menu = async (name: string) => {
+    const at = await settledNode(canvas, "n0");
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  const place = () => canvas.evaluate((el) => {
+    const cy = (el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } })._cyreg.cy;
+    const { x, y } = cy.getElementById("n8").position();
+    return [Math.round(x), Math.round(y)];
+  });
+  const expanded = async () => {
+    await menu("隣接を展開");
+    await expect(canvas).toHaveAttribute("data-graph-nodes", "9");
+    return place();
+  };
+  const free = await expanded();
+  await menu("展開を折りたたむ");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  await menu("位置を固定");
+  expect(await expanded()).toEqual(free);
+});
+
+test("隣を出し終えたエンティティを「展開できます」と案内しない（D-7176）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右クリックのメニューで確かめる");
+  const { canvas } = await searchedGraph(page);
+  const menu = async () => {
+    const at = await settledNode(canvas, "n0");
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    return page.getByRole("menuitem", { name: "隣接を展開", exact: true });
+  };
+  await (await menu()).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "9");
+  // 続きがある間は出す。
+  await (await menu()).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "10");
+  await expect(await menu()).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "展開を折りたたむ", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // 向きを変えれば、まだ展開していない。
+  await page.locator("#graph-direction").click();
+  await page.getByRole("option", { name: "入る関係" }).click();
+  await expect(await menu()).toBeVisible();
+});
+
+test("Graph の図の中で名前を探し、図に無いエンティティも足して寄せる（D-7176）", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/knowledge-bases/kb-A/graph/find", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    const item = (id: string, label: string) => ({ id, label, kb_id: "kb-A", kb_name: "ナレッジベース A", build_id: "build-a",
+      type_id: null, type_name: "資料", color_role: "group", ranks: {}, evidence_ids: [] });
+    const none = body.name === "該当なし";
+    const hits = none ? [] : ["n1", "h1", ...(body.limit ? ["h2"] : [])];
+    return route.fulfill({ json: apiEnvelope({
+      nodes: none ? [] : [item("n1", "担当者 A"), item("h1", "担当の合成 1"), ...(body.limit ? [item("h2", "担当の合成 2")] : []), item("z", "つながる相手")],
+      edges: none ? [] : [{ ...item("x1", ""), source: "h1", target: "n0" }, { ...item("x2", ""), source: "h1", target: "z" }],
+      evidence: [], paths: [], partial: false, truncated: false, strategy: "browse", hits,
+      total: none ? 0 : 3, next_limit: none || body.limit ? null : 100, max_nodes: 1000,
+    }) });
+  });
+  const root = await openKbGraph(page);
+  const canvas = root.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  const find = root.getByTestId("graph-find").getByRole("searchbox");
+  if (!await find.isVisible()) await root.locator(".pr-graph-tools-toggle").click();
+  await find.fill("担当");
+  const nav = root.getByTestId("graph-find-nav");
+  await expect(nav).toContainText("1 / 3");
+  // 図に無い当たりは足し、当たっていない相手は足さない。
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "7");
+  await nav.getByRole("button", { name: "次の一致へ" }).click();
+  await expect(nav).toContainText("2 / 3");
+  // 読んでいない当たりは、続きを読んでから移る。
+  const next = nav.getByRole("button", { name: "次の一致へ" });
+  await next.focus();
+  await next.press("Enter");
+  await expect(nav).toContainText("3 / 3");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  await expect(next).toBeFocused();
+  expect(sent).toEqual([{ name: "担当" }, { name: "担当", limit: 100 }]);
+  await expect(page.getByRole("dialog", { name: "詳細" })).toHaveCount(0);
+  await find.fill("該当なし");
+  await expect(nav).toContainText("一致なし");
+  // 名前を消したら、足した分も外す。
+  await find.fill("");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  await expectNoPageOverflow(page);
+});
+
+/** 全部で 9 件・最初 3 件・続き 2 件・上限 7 件の図を開き、1 件の隣を展開する（合わせて 4 件）。 */
+async function openLimitedGraph(page: Page) {
+  await setupGraphSearch(page);
+  const sent: Record<string, unknown>[] = [];
+  const server = { version: "v1" };
+  await page.route("**/api/graph/search", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    const count = body.limit ?? 3;
+    return route.fulfill({ json: apiEnvelope({
+      nodes: Array.from({ length: count }, (_, i) => ({ id: "s" + i, label: "合成 " + i, kb_id: "kb-A", kb_name: "A", build_id: server.version,
+        type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: ["s"] })),
+      edges: Array.from({ length: count - 1 }, (_, i) => ({ id: "l" + i, source: "s0", target: "s" + (i + 1), kb_id: "kb-A", kb_name: "A",
+        build_id: server.version, type_name: "参照", evidence_ids: ["s"] })),
+      evidence: [{ id: "s", kb_id: "kb-A", build_id: server.version, document_id: "d", chunk_set_id: "c", chunk_id: "x", text: "合成の原文", element_ids: [] }],
+      paths: [], strategy: "browse", truncated: false, partial: false, total: 9, max_nodes: 7, next_limit: count < 7 ? count + 2 : null,
+    }) });
+  });
+  await page.route("**/api/graph/neighbors", (route) => route.fulfill({ json: apiEnvelope({
+    nodes: ["s1", "far"].map((id) => ({ id, label: id === "far" ? "合成の隣" : "合成 1", kb_id: "kb-A", kb_name: "A", build_id: "v1",
+      type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: [] })),
+    edges: [{ id: "f", source: "s1", target: "far", kb_id: "kb-A", kb_name: "A", build_id: "v1", type_name: "参照", evidence_ids: [] }],
+    evidence: [], paths: [], strategy: "traversal", truncated: false, partial: false, total: 1, max_nodes: 7, next_limit: null,
+  }) }));
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  const canvas = page.getByTestId("semantic-graph-canvas");
+  const stats = page.locator(".pr-graph-hint");
+  await expect(stats).toHaveText("エンティティ 9 件中 3 件 ・ 関係 2 件 ・ 原文 1 件");
+  const more = page.getByRole("button", { name: /^さらに表示/ });
+  await expect(more).toHaveText("さらに表示（残り 6 件）");
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await listItem(page, "合成 1").click();
+  await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
+  await expect(listItem(page, "合成の隣")).toBeVisible();
+  await page.getByRole("tab", { name: "関係図", exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "4");
+  return { canvas, more, stats, sent, server };
+}
+
+test("続きは件数を増やして図に足し、展開した枝と前からあるノードの位置を保つ（D-7176）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { canvas, more, stats, sent } = await openLimitedGraph(page);
+  // 続きのボタンだけの段を作らず、件数と同じ段に置く。
+  const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return box.y + box.height / 2; };
+  if (!isMobile) expect(Math.abs(await middle(more) - await middle(stats))).toBeLessThan(2);
+  // 力学の配置でも、足した後に前からあるノードを動かさない。
+  await page.getByTestId("semantic-graph-layout").click();
+  await page.getByRole("option", { name: "力学", exact: true }).click();
+  await settledNode(canvas, "far");
+  const positions = () => canvas.evaluate((el) => {
+    const cy = (el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } })._cyreg.cy;
+    return ["s0", "s1", "s2", "far"].map((id) => ({ ...cy.getElementById(id).position() }));
+  });
+  const before = await positions();
+  await more.click();
+  await expect(stats).toContainText("9 件中 6 件");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  expect(await positions()).toEqual(before);
+  expect(sent.at(-1)).toMatchObject({ mode: "browse", limit: 5 });
+});
+
+test("図の上限までの空きの分だけ足し、理由を出す。枝を折りたたむかノードを外すと続けられる（D-7176）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { canvas, more, stats, server } = await openLimitedGraph(page);
+  await more.click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
+  await more.click();
+  const limit = page.getByText("図に出せるのは 7 件までです。枝を折りたたむかノードを外すと、続きを表示できます。");
+  await expect(limit).toBeVisible();
+  await expect(page.getByText("一部を読み切れなかったため")).toHaveCount(0);
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "7");
+  await expect(more).toHaveText("さらに表示（残り 2 件）");
+  await expect(more).toBeDisabled();
+  await expect(more).toHaveAccessibleDescription(/図に出せるのは 7 件まで/);
+  await expect(page.locator("#graph-stats")).toBeFocused();
+  if (!isMobile) {
+    const at = await settledNode(canvas, "far");
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByRole("menuitem", { name: "このノードを外す" }).click();
+    await expect(limit).toHaveCount(0);
+    await expect(more).toBeEnabled();
+    await page.getByRole("button", { name: "非表示の項目を戻す" }).click();
+    await expect(more).toBeDisabled();
+  }
+  // 版が替わったら混ぜずに作り直す。
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await listItem(page, "合成 1").click();
+  await moreAction(page, "展開を折りたたむ");
+  if (isMobile) await page.getByRole("dialog", { name: "詳細" }).getByRole("button", { name: "詳細を閉じる" }).click();
+  await page.getByRole("tab", { name: "関係図", exact: true }).click();
+  await expect(more).toBeEnabled();
+  server.version = "v2";
+  await more.click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "7");
+  await expect(stats).toContainText("9 件中 7 件");
+  await expect(more).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
 
@@ -235,46 +636,6 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
   expect(calls).toEqual([]);
 });
 
-test("表示の続きを取得し、範囲が変わると前の原文を消す", async ({ page, isMobile }) => {
-  await setupGraphSearch(page);
-  await page.route("**/api/graph/search", (route) => {
-    const body = route.request().postDataJSON();
-    if (body.cursor === "back") return route.fulfill({ status: 409, json: { data: null, error_messages: ["表示範囲が変わりました。"] } });
-    const number = body.cursor === "second" ? 2 : 1;
-    return route.fulfill({ json: apiEnvelope({
-      page: number, next_cursor: number === 1 ? "second" : null, previous_cursor: number === 1 ? null : "back",
-      nodes: [{ id: "n" + number, label: "合成 " + number, kb_id: "kb-A", kb_name: "A", build_id: "v",
-        type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: ["s"] }],
-      evidence: [{ id: "s", kb_id: "kb-A", build_id: "v", document_id: "d", chunk_set_id: "c", chunk_id: "x", text: "合成の原文", element_ids: [] }],
-      source_labels: number === 1 ? { s: { file_name: "旧表示名.md", chunk_index: 4 } } : undefined,
-      paths: [], edges: [], strategy: "browse", truncated: false, partial: false,
-    }) });
-  });
-  await page.goto("/graph-search");
-  await selectSearchAnswerProfile(page, "検索設定 A");
-  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
-  const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
-  await expect(controls.getByText("1 ページ目")).toBeVisible();
-  // ページ送りだけの段を作らず、件数と同じ段に置く（#7153）。
-  const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return box.y + box.height / 2; };
-  if (!isMobile) expect(Math.abs(await middle(controls) - await middle(page.locator(".pr-graph-hint")))).toBeLessThan(2);
-  const checkTitle = async (first: boolean) => {
-    await page.getByRole("button", { name: /出典と関係で絞り込む/ }).click();
-    await page.locator("#graph-source-chunk").click();
-    await expect(page.getByRole("option", { name: first ? /旧表示名.md.*#5/ : /原文 1.*合成の原文/ })).toBeVisible();
-    if (!first) await expect(page.getByRole("option", { name: /旧表示名.md/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-  };
-  await checkTitle(true);
-  await controls.getByRole("button", { name: "次へ" }).click();
-  await expect(controls.getByText("2 ページ目")).toBeVisible();
-  await checkTitle(false);
-  await controls.getByRole("button", { name: "前へ" }).click();
-  await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
-  await expect(controls).toHaveCount(0);
-});
-
 test("Graph の原文を新しいチャットに持ち込み、解除できる", { tag: "@responsive" }, async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.sourceName = "合成資料.md";
@@ -301,47 +662,6 @@ test("Graph の原文を新しいチャットに持ち込み、解除できる",
   await expect(source).toHaveCount(0);
 });
 
-test("表示中の図を照合して出力し、権限の失効時は図を閉じる", { tag: "@responsive" }, async ({ page }) => {
-  const { scenario, calls } = await setupGraphSearch(page);
-  await page.goto("/graph-search");
-  await selectSearchAnswerProfile(page, "検索設定 A");
-  await page.getByRole("button", { name: "全体を表示" }).click();
-  const canvas = page.getByTestId("semantic-graph-canvas");
-  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
-  const download = page.getByRole("button", { name: "出力", exact: true });
-  if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
-  await page.getByRole("button", { name: "検索の詳細", exact: true }).click();
-  await expect(page.getByRole("dialog").getByText(/52 ミリ秒/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  for (const format of ["png", "csv", "json"]) {
-    const downloaded = page.waitForEvent("download");
-    await exportAs(download, format.toUpperCase());
-    const file = await downloaded;
-    expect(file.suggestedFilename()).toBe("graph." + format);
-    const bytes = await readFile(await file.path());
-    if (format === "png") expect(bytes.subarray(1, 4).toString()).toBe("PNG");
-    if (format === "csv") expect(bytes.toString()).toContain("研修計画");
-    if (format === "json") expect(JSON.parse(bytes.toString()).nodes).toHaveLength(8);
-    expect(calls.at(-1)?.body).toMatchObject({ profile_id: "p-A", format });
-    expect(JSON.stringify(calls.at(-1)?.body)).not.toContain("研修計画");
-  }
-  await page.route("**/graph/export", (route) => route.fulfill({ status: 503, json: apiEnvelope(null) }), { times: 1 });
-  await exportAs(download, "JSON");
-  await expect(page.getByText(/出力できませんでした/)).toBeVisible();
-  await expect(canvas).toBeVisible();
-  await page.route("**/graph/export", (route) => route.fulfill({ json: apiEnvelope({ nodes: [], edges: [] }) }), { times: 1 });
-  await exportAs(download, "JSON");
-  await expect(canvas).toHaveCount(0);
-  await page.getByRole("button", { name: "全体を表示" }).click();
-  await expect(canvas).toBeVisible();
-  if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
-  scenario.error = true;
-  await exportAs(download, "JSON");
-  await expect(page.getByText(/出力対象を確認できませんでした/)).toBeVisible();
-  await expect(canvas).toHaveCount(0);
-  await expectNoPageOverflow(page);
-});
-
 test("経路が多いときは検索条件を残して一覧だけを送れる", async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.many = true;
@@ -357,10 +677,7 @@ test("経路が多いときは検索条件を残して一覧だけを送れる",
 test("無向の関係は片方向の矢印と始点・終点を使わずに表示する", { tag: "@responsive" }, async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.undirected = true;
-  await page.goto("/knowledge-bases/kb-A");
-  const root = page.getByTestId("kb-published-graph");
-  await root.locator("summary").click();
-  await root.getByRole("button", { name: "全体を表示" }).click();
+  await openKbGraph(page);
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await expect(page.getByRole("button", { name: /担当者 A → 作成 → 研修計画/ })).toBeVisible();
   await page.getByRole("button", { name: /企画部 — 所属 — 担当者 A/ }).click();
@@ -512,6 +829,62 @@ test("詳細に隠れるノードを選んだときだけ、見えるところ�
   expect(Math.abs((await nodeOnScreen(canvas, "n1")).y - before.y)).toBeLessThan(1.5);
 });
 
+test("放射状は中心が決まるまで並びを保って右の説明で待ち、1 つ選ぶと並べる（D-7176）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { canvas } = await searchedGraph(page);
+  const layout = page.getByTestId("semantic-graph-layout");
+  const hint = page.getByTestId("semantic-graph-layout-hint");
+  const positions = () => canvas.evaluate((el) => {
+    const cy = (el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } })._cyreg.cy;
+    return cy.nodes().map((node) => [node.id(), Math.round(node.position().x), Math.round(node.position().y)]);
+  });
+  const pick = async () => {
+    await layout.click();
+    const option = page.getByRole("option", { name: "放射状", exact: true });
+    // 一覧には名前だけを出し、いつでも選べる。
+    await expect(option).toHaveText("放射状");
+    await expect(option).toBeEnabled();
+    await option.click();
+  };
+  const select = async (id: string) => {
+    const at = await settledNode(canvas, id);
+    await page.mouse.click(at.x, at.y);
+    if (!isMobile) return;
+    const sheet = page.getByRole("dialog", { name: "詳細" });
+    await sheet.getByRole("button", { name: "詳細を閉じる" }).click();
+    await expect(sheet).toHaveCount(0);
+  };
+  const before = await positions();
+  await pick();
+  await expect(layout).toContainText("放射状");
+  await expect(hint).toBeVisible();
+  await expect(page.getByRole("status").filter({ has: hint })).toHaveCount(1);
+  await expect(layout).toHaveAccessibleDescription(await hint.innerText());
+  expect(await positions()).toEqual(before);
+  if (!isMobile) {
+    const [field, text] = [(await layout.boundingBox())!, (await hint.boundingBox())!];
+    expect(text.x).toBeGreaterThan(field.x + field.width);
+    expect(Math.abs(text.y + text.height / 2 - field.y - field.height / 2)).toBeLessThan(3);
+  }
+  await expectNoPageOverflow(page);
+  await select("n1");
+  await expect(hint).toHaveCount(0);
+  await expect.poll(positions).not.toEqual(before);
+  await settledNode(canvas, "n1");
+  const first = await positions();
+  // 並んだ後は、ほかを選んでも中心を変えない。「放射状」を選び直すと替わる。
+  await select("n0");
+  await settledNode(canvas, "n0");
+  expect(await positions()).toEqual(first);
+  await pick();
+  await expect.poll(positions).not.toEqual(first);
+  await expect(hint).toHaveCount(0);
+  // 開き直したときも、中心が決まるまで同じ説明で待つ。
+  await page.reload();
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(layout).toContainText("放射状");
+  await expect(hint).toBeVisible();
+});
+
 test("詳細の見出しは選んだ対象の名前で、見出し・タブ・本文・操作の左端がそろう（#7143）", { tag: "@responsive" }, async ({ page, isMobile }) => {
   const { canvas } = await searchedGraph(page);
   const at = await nodeOnScreen(canvas, "n1");
@@ -540,10 +913,7 @@ test("種類が多い場合も図の高さを保ち、凡例の最後までキ�
   const { scenario } = await setupGraphSearch(page);
   scenario.manyKinds = true;
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1366, height: 768 });
-  await page.goto("/knowledge-bases/kb-A");
-  const root = page.getByTestId("kb-published-graph");
-  await root.locator("summary").click();
-  await root.getByRole("button", { name: "全体を表示" }).click();
+  const root = await openKbGraph(page);
   const surface = root.locator(".pr-graph-surface");
   const height = () => surface.evaluate((el) => el.getBoundingClientRect().height);
   await expect.poll(height).toBeGreaterThanOrEqual(isMobile ? 360 : 720);
@@ -567,10 +937,7 @@ test("全画面の一覧と経路では右の詳細と下端をそろえ、長�
   const { scenario } = await setupGraphSearch(page);
   scenario.many = true;
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 1080 });
-  await page.goto("/knowledge-bases/kb-A");
-  const root = page.getByTestId("kb-published-graph");
-  await root.locator("summary").click();
-  await root.getByRole("button", { name: "全体を表示" }).click();
+  const root = await openKbGraph(page);
   const full = root.getByTestId("graph-fullscreen");
   await full.click();
   await expect(root.locator("[data-graph-screen]")).toBeVisible();
@@ -636,11 +1003,6 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
   await page.keyboard.press("Escape");
   await expect(list.getByRole("button")).toHaveCount(3);
   await expect(list).not.toContainText("ナレッジベース A");
-  const ready = page.waitForEvent("download");
-  await exportAs(page.getByRole("button", { name: "出力", exact: true }), "JSON");
-  const output = JSON.parse(await readFile(await (await ready).path(), "utf8"));
-  expect(output.evidence.map((e: { chunk_id: string }) => e.chunk_id)).toEqual(["02"]);
-  expect(output.nodes.find((n: { id: string }) => n.id === "n6").evidence_ids).toEqual([output.evidence[0].id]);
   await page.getByRole("tab", { name: "関係図", exact: true }).click();
   await expect(graph).toHaveAttribute("data-graph-nodes", "2");
   await filters.click();
@@ -651,7 +1013,7 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
   await page.getByRole("tab", { name: "経路", exact: true }).click();
   await expect(page.getByText("経路 1", { exact: true })).toBeVisible();
   await expectNoPageOverflow(page);
-  expect(calls.map((call) => call.path)).toEqual(["/api/graph/search", "/api/graph/export"]);
+  expect(calls.map((call) => call.path)).toEqual(["/api/graph/search"]);
 });
 
 test("根拠の原文の出典の ID は、見出しを開いたときだけ出す", { tag: "@responsive" }, async ({ page }) => {
@@ -674,45 +1036,6 @@ test("根拠の原文の出典の ID は、見出しを開いたときだけ出�
   await expect(ids).toBeHidden();
   expect(calls).toHaveLength(1);
   await expectNoPageOverflow(page);
-});
-
-test("出力の照合で失効した後に遅れて届いた検索結果を破棄し、次の検索だけを表示する", async ({ page }) => {
-  await searchedGraph(page);
-  const pause = () => {
-    let resume!: () => void;
-    return { wait: new Promise<void>((resolve) => { resume = resolve; }), resume };
-  };
-  const exporting = pause(), searching = pause();
-  await page.route("**/api/graph/export", async (route) => {
-    await exporting.wait;
-    await route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"] } });
-  });
-  await page.route("**/api/graph/search", async (route) => {
-    await searching.wait;
-    await route.fallback();
-  }, { times: 1 });
-  const list = page.getByRole("tab", { name: "図の一覧", exact: true });
-  await list.click();
-  const exported = page.waitForRequest("**/api/graph/export");
-  await exportAs(page.getByRole("button", { name: "出力", exact: true }), "JSON");
-  await exported;
-  const search = page.getByRole("button", { name: "検索", exact: true });
-  const sent = page.waitForRequest("**/api/graph/search");
-  await search.click();
-  await sent;
-  exporting.resume();
-  const expired = page.getByText(/出力対象を確認できませんでした/);
-  await expect(expired).toBeVisible();
-  const late = page.waitForResponse("**/api/graph/search");
-  searching.resume();
-  await (await late).finished();
-  await expect(search).toBeEnabled();
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  await expect(expired).toBeVisible();
-  await expect(list).toHaveCount(0);
-  await search.click();
-  await expect(list).toBeVisible();
-  await expect(expired).toHaveCount(0);
 });
 
 test("大きい円形の図を収めた後も手動で縮める下限を守る", { tag: "@responsive" }, async ({ page }) => {
@@ -752,6 +1075,8 @@ test("大きい円形の図を収めた後も手動で縮める下限を守る",
 });
 
 test("図から一覧と経路に移っても固定位置と視野を保ち、再検索で破棄する", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  // 力学の並びは毎回変わり、「→」の先にノードが無いことがあるので、乱数をそろえる。
+  await page.addInitScript(seedVisualLayout);
   const { calls } = await setupGraphSearch(page);
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
@@ -835,16 +1160,14 @@ test("Graph 検索で対象を一つに絞っても、配置は公開済み Grap
   const { calls } = await setupGraphSearch(page);
   const layout = page.getByTestId("semantic-graph-layout");
   const show = async (inKb: boolean, expected: string) => {
-    if (inKb) {
-      await page.goto("/knowledge-bases/kb-A");
-      await page.getByTestId("kb-published-graph").locator("summary").click();
-    } else {
+    if (inKb) await openKbGraph(page);
+    else {
       await page.goto("/graph-search");
       await selectSearchAnswerProfile(page, "検索設定 A");
       await page.locator("#graph-kb").click();
       await page.getByRole("option", { name: "ナレッジベース A" }).click();
+      await page.getByRole("button", { name: "全体を表示" }).click();
     }
-    await page.getByRole("button", { name: "全体を表示" }).click();
     await expect(layout).toContainText(expected);
   };
   const change = async (name: string) => {
@@ -854,15 +1177,20 @@ test("Graph 検索で対象を一つに絞っても、配置は公開済み Grap
     await expect(layout).toContainText(name);
     expect(calls).toHaveLength(count);
   };
-  await show(false, "階層");
+  const saved = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("graph.layout.")).map(([, value]) => value));
+  // 既定は力学（D-7176）。既定のままなら、選んだ値として保存しない。
+  await show(false, "力学");
+  expect(await saved()).toEqual([]);
   await change("円形");
-  await show(true, "階層");
-  await change("力学");
-  await show(false, "円形");
   await show(true, "力学");
-  await mockAuthUser(page, { ...LOCAL_CURRENT_USER, user_uuid: "00000000-0000-0000-0000-000000000002" });
+  // 前の既定と同じ「階層」も、選んだものなら残す。
+  await change("階層");
+  expect((await saved()).sort()).toEqual(["circle", "hierarchy"]);
+  await show(false, "円形");
   await show(true, "階層");
-  await show(false, "階層");
+  await mockAuthUser(page, { ...LOCAL_CURRENT_USER, user_uuid: "00000000-0000-0000-0000-000000000002" });
+  await show(true, "力学");
+  await show(false, "力学");
 });
 
 test("経路が空なら旧ラベルを消し、同じ端点で方向を変えて再検索できる", { tag: "@responsive" }, async ({ page }) => {
@@ -946,10 +1274,10 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   await run.click();
   const card = page.locator('[role="tablist"][aria-label="エンティティと関係"]').locator("xpath=ancestor::*[@aria-busy][1]");
   const frames = card.locator(":scope > [data-surface-tint]");
-  // 一部だけの範囲・件数の上限の 2 件が同じ枠に入る。
+  // 一部だけの範囲・読み切れなかった分の 2 件が同じ枠に入る。
   await expect(frames).toHaveCount(1);
   await expect(frames.getByRole("listitem")).toHaveCount(2);
-  await expect(frames.getByText("表示件数の上限に達しました。検索条件を絞ってください。")).toBeVisible();
+  await expect(frames.getByText("一部を読み切れなかったため、途中までを表示しています。")).toBeVisible();
   async function gaps(target: Locator) {
     const [frame, outer, header, content] = await Promise.all(
       [target, card, card.locator(":scope > *").first(), card.locator(".pr-graph-hint")].map((item) => item.boundingBox()));
@@ -1053,51 +1381,30 @@ test("検索中の表示は、案内と「ありません」にはすぐ入れ�
   expect(calls).toHaveLength(4);
 });
 
-for (const inKnowledgeBase of [false, true]) {
-  test("別の原文を優先する展開だけが 2 段と同じ方向を続きにも指定する " + (inKnowledgeBase ? "公開図" : "検索"), { tag: "@responsive" }, async ({ page, isMobile }) => {
-    const { calls } = await setupGraphSearch(page);
-    if (inKnowledgeBase) {
-      await page.goto("/knowledge-bases/kb-A");
-      const root = page.getByTestId("kb-published-graph");
-      await root.locator("summary").click();
-      await root.getByRole("button", { name: "全体を表示" }).click();
-    } else {
-      await page.goto("/graph-search");
-      await selectSearchAnswerProfile(page, "検索設定 A");
-      await page.getByRole("button", { name: "全体を表示" }).click();
-    }
-    const canvas = page.getByTestId("semantic-graph-canvas");
-    const initial = inKnowledgeBase ? 6 : 8;
-    await expect(canvas).toHaveAttribute("data-graph-nodes", String(initial));
-    await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-    const item = listItem(page, "企画部");
-    await item.click();
-    const direction = page.locator("#graph-direction");
+test("隣の続きは、展開したときと同じ方向のときだけ出す（D-7176）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { calls } = await searchedGraph(page);
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  const item = listItem(page, "企画部");
+  const direction = page.locator("#graph-direction");
+  const choose = async (name: string) => {
     await direction.click();
-    await page.getByRole("option", { name: "出る関係" }).click();
-    await moreAction(page, "別の原文を優先して 2 段展開");
-    const path = inKnowledgeBase ? "/api/knowledge-bases/kb-A/graph/neighbors" : "/api/graph/neighbors";
-    const body = { node_id: "n0", direction: "out", max_hops: 2, limit: 20, prefer_new_evidence: true,
-      ...(!inKnowledgeBase && { profile_id: "p-A" }) };
-    await expect.poll(() => calls.at(-1)).toEqual({ path, body });
-    if (isMobile) await item.click();
-    const more = page.getByRole("button", { name: "2 段展開の続きを表示" });
-    await expect(more).toBeVisible();
-    await direction.click();
-    await page.getByRole("option", { name: "入る関係" }).click();
-    await expect(more).toHaveCount(0);
-    await direction.click();
-    await page.getByRole("option", { name: "出る関係" }).click();
-    await more.click();
-    await expect.poll(() => calls.at(-1)).toEqual({ path, body: { ...body, cursor: "continue" } });
-    if (isMobile) await item.click();
-    await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
-    await expect.poll(() => calls.at(-1)?.body.max_hops).toBe(1);
-    expect(calls.at(-1)?.body).not.toHaveProperty("prefer_new_evidence");
-    expect(calls.at(-1)?.body).not.toHaveProperty("cursor");
-    await expectNoPageOverflow(page);
-  });
-}
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await item.click();
+  await choose("出る関係");
+  await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
+  const body = { node_id: "n0", direction: "out", max_hops: 1, profile_id: "p-A" };
+  await expect.poll(() => calls.at(-1)).toEqual({ path: "/api/graph/neighbors", body });
+  if (isMobile) await item.click();
+  const more = page.getByRole("button", { name: "さらに展開（残り 1 件）" });
+  await expect(more).toBeVisible();
+  await choose("入る関係");
+  await expect(more).toHaveCount(0);
+  await choose("出る関係");
+  await more.click();
+  await expect.poll(() => calls.at(-1)?.body).toEqual({ ...body, limit: 200 });
+  await expectNoPageOverflow(page);
+});
 
 test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
   test.use({ deviceScaleFactor: 2, reducedMotion: "reduce" });
@@ -1150,7 +1457,7 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
         });
         await canvas.evaluate(waitForGraphViewport);
       }
-      await canvas.evaluate(stabilizeGraph);
+      await canvas.evaluate(stabilizeGraph, false);
       await expect(page).toHaveScreenshot(`graph-${theme}.png`, visualOptions);
     });
   }
@@ -1276,7 +1583,7 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
   };
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await row([page.locator("#graph-profile"), page.locator("#graph-kb"), button("全体を表示")]);
-  await row([page.locator("#graph-type"), button("出典と関係で絞り込む"), page.getByTestId("semantic-graph-layout"), button("検索の詳細"), button("出力")]);
+  await row([page.locator("#graph-type"), button("出典と関係で絞り込む"), page.getByTestId("semantic-graph-layout")]);
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await expect(page.getByTestId("semantic-graph-layout")).toBeHidden();
   await listItem(page, "企画部").click();
@@ -1289,14 +1596,8 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
   await expect(details.getByRole("listitem")).toHaveText(/出る関係\s*所属\s*担当者 A/);
   await details.getByRole("listitem").getByRole("button", { name: "担当者 A" }).click();
   await expect(details.getByRole("heading", { level: 2 })).toHaveText("企画部 → 所属 → 担当者 A");
-  await button("出力").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV"]);
-  await page.keyboard.press("Escape");
-  await expect(button("出力")).toBeFocused();
   await page.getByRole("tab", { name: "関係図", exact: true }).click();
   await expect(canvas).toBeVisible();
-  await button("出力").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV", "PNG"]);
 });
 
 test("画面の往復と再読込の後も入力が残り、検索は送り直さない（#7155）", { tag: "@responsive" }, async ({ page }) => {
@@ -1330,28 +1631,6 @@ test("画面の往復と再読込の後も入力が残り、検索は送り直�
   await expect(page.locator("#graph-input")).toHaveValue("研修計画の担当者は誰ですか");
 });
 
-test("結果が 0 件のページからも前のページへ戻れる（#7153）", { tag: "@responsive" }, async ({ page }) => {
-  await setupGraphSearch(page);
-  await page.route("**/api/graph/search", (route) => {
-    const second = route.request().postDataJSON().cursor === "second";
-    return route.fulfill({ json: apiEnvelope({
-      page: second ? 2 : 1, next_cursor: second ? null : "second", previous_cursor: second ? "first" : null,
-      nodes: second ? [] : [{ id: "n1", label: "合成 1", kb_id: "kb-A", kb_name: "A", build_id: "v", type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: [] }],
-      evidence: [], paths: [], edges: [], strategy: "browse", truncated: false, partial: false,
-    }) });
-  });
-  await page.goto("/graph-search");
-  await selectSearchAnswerProfile(page, "検索設定 A");
-  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
-  const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
-  await controls.getByRole("button", { name: "次へ" }).click();
-  await expect(controls.getByText("2 ページ目")).toBeVisible();
-  await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
-  await controls.getByRole("button", { name: "前へ" }).click();
-  await expect(controls.getByText("1 ページ目")).toBeVisible();
-  await expect(page.getByTestId("semantic-graph-canvas")).toHaveAttribute("data-graph-nodes", "1");
-});
-
 test("詳細の下は主な操作とメニューだけにし、関係の詳細には「関係」のタブを出さない（#7153）", { tag: "@responsive" }, async ({ page, isMobile }) => {
   await searchedGraph(page);
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
@@ -1361,7 +1640,7 @@ test("詳細の下は主な操作とメニューだけにし、関係の詳細�
   await more.focus();
   await page.keyboard.press("Enter");
   // 図以外の表示では、中心に置く操作を出さない。
-  await expect(page.getByRole("menuitem")).toHaveText(["別の原文を優先して 2 段展開", "経路を検索"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["経路を検索"]);
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   await expect(details.getByText("構築 ID")).toHaveCount(0);

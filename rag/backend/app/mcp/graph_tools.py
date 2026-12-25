@@ -30,7 +30,14 @@ from app.mcp.file_selection import FileSelection
 from app.mcp.profile_scope import ProfileScope, check_search, within_profile_scope
 from app.rag.file_review import scoped_filters
 from app.rag.graph_answer import _current, graph_evidence, readable
-from app.rag.graph_lookup import QUESTION_TIMEOUT_SECONDS, REBUILD_REQUIRED, find, reach
+from app.rag.graph_lookup import (
+    QUESTION_TIMEOUT_SECONDS,
+    REBUILD_REQUIRED,
+    Found,
+    find,
+    reach,
+    same_build,
+)
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.rate_limit import enforce_rate_limit
@@ -131,7 +138,7 @@ def _within_files(graph: AuthorizedGraph, selection: FileSelection | None) -> Au
             (e.knowledge_base_id, e.build_id, end) in keys for end in (e.source_id, e.target_id)
         )
     )
-    return AuthorizedGraph(nodes, edges, graph.partial)
+    return AuthorizedGraph(nodes, edges, graph.partial, graph.truncated)
 
 
 def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
@@ -177,10 +184,15 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
     truncated = False
     if isinstance(args, Search):
         request.limit = args.limit
-        found = find(conn, keys, args.query, limit=args.limit)
+        query, limit = args.query, args.limit
+
+        def search() -> tuple[Found, AuthorizedGraph]:
+            found = find(conn, keys, query, limit=limit)
+            return found, load(found.only)
+
+        found, graph = same_build(conn, keys, search)
         only = found.only
-        graph = load(only)
-        output = search_graph(graph, request, found=found.nodes)
+        output = search_graph(graph, request, found=found.nodes(graph))
         current = _current(conn, [hit.chunk_id for hit in found.sources], current_filters)
         result.sources = [
             source_key(head, hit) for hit, head in found.sources.items() if readable(current, hit)
@@ -207,10 +219,14 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
                 request.limit = args.limit
         else:
             raise TypeError
-        only, truncated = reach(
-            conn, keys, start, direction=request.direction, hops=request.max_hops, end=end
-        )
-        graph = load(only)
+
+        def explore() -> tuple[dict[str, set[int]], bool, AuthorizedGraph]:
+            only, truncated = reach(
+                conn, keys, start, direction=request.direction, hops=request.max_hops, end=end
+            )
+            return only, truncated, load(only)
+
+        only, truncated, graph = same_build(conn, keys, explore, lost=lambda value: not value[0])
         output = search_graph(graph, request, operation=operation)
     result.nodes = output.nodes
     result.edges = output.edges

@@ -150,8 +150,28 @@ def test_default_budget_reads_every_relation_of_a_small_knowledge_base(db: Mock)
 
     db.rows.side_effect = fetch
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
-    assert not graph.partial
+    assert not graph.partial and not graph.truncated
     assert (len(graph.nodes), len(graph.edges)) == (1600, 1600)
+
+
+def test_counts_only_use_readable_nodes_and_relations(db: Mock) -> None:
+    """並びに使う関係も、両端と根拠を読めるものだけにする（D-7176）。"""
+    db.rows.side_effect = [
+        [
+            {"item_id": 1, "title": "甲", "type_name": None},
+            {"item_id": 2, "title": "乙"} | {"type_name": "型"},
+        ],
+        [{"item_id": 7, "source_id": 1, "target_id": 2}],
+    ]
+    graph = auth.readable_graph(Mock(), "a")
+    assert graph == auth.ReadableGraph(
+        {1: auth.ReadableNode("甲", None), 2: auth.ReadableNode("乙", "型")}, ((1, 2),), "b", True
+    )
+    nodes, edges = (call.kwargs for call in db.rows.call_args_list)
+    assert nodes["ids"] and not nodes["edge"]
+    assert edges["ids"] and edges["edge"] and edges["node_ids"] == (1, 2)
+    db.head.return_value = {**db.head.return_value, "config_digest": "changed"}
+    assert auth.readable_graph(Mock(), "a") is None
 
 
 def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
@@ -159,7 +179,8 @@ def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
     graph = auth.load_authorized_graph(
         Mock(), knowledge_base_ids=["a", "b", "c"], max_evidence_rows=3
     )
-    assert graph.partial
+    # どの KB も読めたが、上限で残りを読んでいない（D-7176）。
+    assert graph.truncated and not graph.partial
     assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("b", 2)]
     assert [c.kwargs["remaining"] for c in db.rows.call_args_list] == [1, 1, 1]
     assert db.head.call_count == 6
@@ -315,7 +336,7 @@ def test_share_and_resume_at_the_next_source(db: Mock, keys: str) -> None:
 
     db.rows.side_effect = fetch
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=list(keys), max_evidence_rows=4)
-    assert graph.partial and used == 4
+    assert graph.truncated and not graph.partial and used == 4
     assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("a", 2), ("b", 1)]
     assert [e.chunk_id for e in graph.nodes[1].evidence] == ["c", "other"]
 
@@ -344,8 +365,7 @@ async def test_source_labels_only_reach_the_current_display(
     from dataclasses import replace
 
     from app.api.routes import graph_search as routes
-    from app.rag import graph_run_proof
-    from app.rag.graph_export import ExportScope, fingerprints, select_export
+    from app.rag import graph_lookup, graph_run_proof
     from app.rag.graph_search import search_graph
     from app.schemas.common import ApiResponse
     from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
@@ -357,6 +377,8 @@ async def test_source_labels_only_reach_the_current_display(
 
     monkeypatch.setattr(routes, "_read", read)
     monkeypatch.setattr(routes, "_resolve", lambda *_: ["A"])
+    monkeypatch.setattr(graph_lookup, "graph_head", lambda *_: None)
+    monkeypatch.setattr(routes, "overview", lambda *_: ({"A": {1, 2}}, order, 0))
     a = _row(
         1,
         direct_member=1,
@@ -370,6 +392,7 @@ async def test_source_labels_only_reach_the_current_display(
     req = GraphSearchRequest(mode="browse", profile_id=None if scope else "p")
     graph = auth.load_authorized_graph(db, knowledge_base_ids=["A"])
     plain = search_graph(graph, req)
+    order: list[str] = [node.id for node in plain.nodes]
     response = await routes._explore(req, "search", scope)
     assert response.data
     presented = response.data
@@ -378,12 +401,10 @@ async def test_source_labels_only_reach_the_current_display(
         key: {"file_name": "合成.txt", "chunk_index": 0}
     }
     assert "複製.txt" not in response.model_dump_json()
-    assert fingerprints(plain) == presented.fingerprints
     proof = graph_run_proof.capture(presented)
     assert proof == graph_run_proof.capture(plain)
     restored = graph_run_proof.restore(graph, proof)
-    exported = select_export(graph, ExportScope(format="json", items=presented.fingerprints))
-    for transient in (plain, restored, exported, routes._details(graph, plain)):
+    for transient in (plain, restored, routes._details(graph, plain)):
         assert "合成.txt" not in transient.model_dump_json()
         assert "source_labels" not in transient.model_dump()
     assert not routes._details(replace(graph, partial=True), plain)._source_labels

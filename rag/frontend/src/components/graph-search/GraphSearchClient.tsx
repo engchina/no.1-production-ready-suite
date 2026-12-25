@@ -1,21 +1,20 @@
 import {
-  Banner, Button, Card, CardContent, Disclosure, FieldActionRow, FilterSelect, PageBody, PageHeader,
+  Banner, Button, Card, CardContent, FieldActionRow, FilterSelect, PageBody, PageHeader,
   Skeleton, TextareaField, TimedLoadingState, useGraphFullscreen,
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Network, Search } from "lucide-react";
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
-import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { sameShape, useWorkspaceState } from "@/lib/workspace-state";
-import { collapse, expand, searchGraph, type Layers, type Scope, type Search as Operation } from "./graph";
+import { addFound, clearFound, collapse, combine, expand, grow, hide, restore, searchGraph, visible, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
 import { GraphResults } from "./GraphResults";
 
 /** 画面を離れても残す入力。戻っても検索は送り直さない（RAG 検索・Wiki 検索と同じ。#7155）。 */
@@ -78,15 +77,15 @@ type Workspace = { scope: Scope; names?: Map<string, string> };
 
 /** 質問の欄（1 枚のカード）と結果。欄は対象を選ぶ前から出し、対象を変えても質問の文とフォーカスを保つ（#7146）。 */
 function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required, waiting }: {
-  picker?: ReactNode; notes?: ReactNode; guide?: boolean; workspace?: Workspace & { key: string };
-  saved?: SavedInput; onSave?: (next: Partial<SavedInput>) => void;
-  /** 未選択のプロファイルと空の質問の確認（Graph 検索の画面だけ）。 */
-  required?: ReturnType<typeof useRequiredSearchInputs>;
+  picker: ReactNode; notes: ReactNode; guide: boolean; workspace?: Workspace & { key: string };
+  saved: SavedInput; onSave: (next: Partial<SavedInput>) => void;
+  /** 未選択のプロファイルと空の質問の確認。 */
+  required: ReturnType<typeof useRequiredSearchInputs>;
   /** 対象の読み込み中か、選んだ対象では検索できない（理由は別に表示している）。 */
-  waiting?: boolean;
+  waiting: boolean;
 }) {
   const screen = useGraphFullscreen();
-  const [query, setQuery] = useState(saved?.query ?? "");
+  const [query, setQuery] = useState(saved.query);
   const [showForm, setShowForm] = useState(false);
   const [face, setFace] = useState<Face>("start");
   const [controls, setControls] = useState<HTMLElement | null>(null);
@@ -96,24 +95,24 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
   const { key, ...props } = workspace ?? { key: "" };
   // 全画面の間に対象が失効したら、選ぶ欄と理由を全画面の中に出す。
   const setup = !screen.full || !workspace;
-  const submit = () => { if (!required || required.check()) search.current?.submit(); };
+  const submit = () => { if (required.check()) search.current?.submit(); };
   return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className={`min-w-0 ${guide && face === "start" && !screen.full ? "space-y-6" : "space-y-3"}`}>
     {screen.full && <div className="pr-graph-screen-bar">
       <strong className="truncate">{workspace?.scope.name}</strong>
       <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
       {screen.action}
     </div>}
-    {(asking || (picker && setup)) && <Card className="pr-graph-question">
-      <CardContent className={`space-y-3 ${picker ? "pt-4" : "pt-3"}`}>
-        <div className={`flex flex-wrap gap-3 ${picker ? "items-start" : "items-end"}`}>
+    {(asking || setup) && <Card className="pr-graph-question">
+      <CardContent className="space-y-3 pt-4">
+        <div className="flex flex-wrap items-start gap-3">
           {setup && picker}
           <div ref={setControls} className="contents" />
         </div>
         {setup && notes}
-        {asking && <div className={picker && setup ? "border-t border-border pt-3" : undefined}><FieldActionRow footer={required?.questionError} actions={workspace ? <div ref={setAction} className="contents" /> :
+        {asking && <div className={setup ? "border-t border-border pt-3" : undefined}><FieldActionRow footer={required.questionError} actions={workspace ? <div ref={setAction} className="contents" /> :
           <Button type="button" size="lg" icon={Search} disabled={waiting} onClick={submit}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden className="space-y-0" width="full" rows={guide && face === "start" ? 3.5 : 2} maxLength={4096}
-            {...required?.questionProps} value={query} placeholder={t("graph.input")} onChange={(e) => { setQuery(e.target.value); onSave?.({ query: e.target.value }); }}
+            {...required.questionProps} value={query} placeholder={t("graph.input")} onChange={(e) => { setQuery(e.target.value); onSave({ query: e.target.value }); }}
             onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); submit(); } }} />
         </FieldActionRow></div>}
       </CardContent>
@@ -126,39 +125,54 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
   </section>;
 }
 
-export function PublishedGraph({ id, name, publishedBuild }: { id: string; name: string; publishedBuild?: string }) {
-  const [open, setOpen] = useState(false);
-  const access = useGraphPermissions(id);
-  if (!access.any) return null;
-  return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
-    data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
-    {open && <GraphScreen workspace={{ key: JSON.stringify([id, publishedBuild]), names: new Map([[id, name]]), scope: { kbId: id, name } }} />}
-  </Disclosure>;
+/** ナレッジベースの公開中の Graph の図。開いたらすぐ全体を読み、中は名前で探す（D-7176）。 */
+export function GraphFigure({ id, name }: { id: string; name: string }) {
+  const screen = useGraphFullscreen();
+  return <section {...screen.attributes} aria-label={t("graph.figure")} className="min-w-0 space-y-3">
+    {screen.full && <div className="pr-graph-screen-bar">
+      <strong className="truncate">{name}</strong>
+      {screen.action}
+    </div>}
+    <GraphWorkspace scope={{ kbId: id, name }} names={new Map([[id, name]])} screen={screen} />
+  </section>;
 }
 
 /** 質問の欄の見せ方。start: 検索の前、results: 欄と結果、covered: 全画面で欄を閉じている。 */
 type Face = "start" | "results" | "covered";
 type QuestionForm = {
   query: string; submit: () => void;
-  /** あれば、空の質問は押したときに欄の下で知らせる。 */
-  required?: ReturnType<typeof useRequiredSearchInputs>;
+  required: ReturnType<typeof useRequiredSearchInputs>;
   controls: HTMLElement | null; action: HTMLElement | null;
   shown: boolean; setShown: (shown: boolean) => void; setFace: (face: Face) => void;
 };
 /** 質問の欄（カード側）から、検索を実行する。 */
 type SearchHandle = { submit: () => void };
 
+const browse: Operation = { op: "search", mode: "browse", question: "" };
+
+/** 同じ検索の続き（件数だけを増やした要求）か。 */
+function continues(base: Operation | undefined, input: Operation) {
+  return !!input.limit && JSON.stringify({ ...base, limit: 0 }) === JSON.stringify({ ...input, limit: 0 });
+}
+
+/** 通信障害（権限の失効ではないので、読んである図を残して再試行できる）。 */
+function transient(error: unknown) {
+  return error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500);
+}
+
+/** 検索の実行と結果。`form` が無ければ（ナレッジベースの図）、開いたときに全体を読む。 */
 function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen, form }: Workspace & {
-  ref: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form: QuestionForm;
+  ref?: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form?: QuestionForm;
 }) {
-  const { query, setFace } = form;
-  const [expired, setExpired] = useState(false);
+  const setFace = form?.setFace;
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
-  const [pageView, setPageView] = useState<string>();
   const [baseInput, setBaseInput] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
-  const revision = useRef(0);
+  // 図を読み直して名前の欄を作り直すときに、探していた名前を引き継ぐ。
+  const [name, setName] = useState("");
+  // 押したボタンが結果と入れ替わって消えたときに、フォーカスを移す先。
+  const landing = useRef<string>(undefined);
   const search = useMutation({
     // オフライン中の要求を保留すると、対象を変えた後の再接続でも実行される。
     networkMode: "always",
@@ -168,84 +182,105 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
       return { result: await searchGraph(scope, input), input };
     },
     retry: false,
-    onMutate: () => revision.current,
-    onError: (_error, _input, started) => {
-      if (started === revision.current) setLayers(undefined);
+    onError: (error, input) => {
+      if (!transient(error) || !(input.op === "neighbors" || continues(baseInput, input))) setLayers(undefined);
     },
-    onSuccess: ({ result, input }, _sent, started) => {
-      if (started !== revision.current) return;
-      setExpired(false);
-      form.setShown(false);
+    onSuccess: ({ result, input }) => {
+      form?.setShown(false);
       if (input.op === "search") setLastSearch(input);
-      if (input.op === "neighbors" && layers && (!input.cursor || layers.additions.has(input.node_id))) {
-        const updated = expand(layers, input.node_id, result, input.direction, input.cursor, input.prefer_new_evidence);
-        if (updated.base === result) {
-          setBaseInput(input);
-          setPageView(undefined);
-          setGeneration((n) => n + 1);
-        }
-        setLayers(updated);
-      } else {
-        if (!input.cursor) setPageView(undefined);
+      const more = continues(baseInput, input);
+      const updated = !layers ? undefined : more ? grow(layers, result) :
+        input.op === "neighbors" ? expand(layers, input.node_id, result, input.direction, input.limit) : undefined;
+      // 版が替わっていて足せない隣を、図の代わりに出さない。
+      if (layers && !updated && input.op === "neighbors" && whole) {
+        run(whole);
+        return;
+      }
+      if (!updated) {
         setBaseInput(input);
-        setLayers({ base: result, additions: new Map() });
         setGeneration((n) => n + 1);
       }
+      setLayers(updated ?? { base: result, additions: new Map() });
     },
   });
-  function invalidate() {
-    // 失効の前に開始した検索・隣接展開・ページ移動の応答で古い図を復元しない。
-    revision.current += 1;
-    search.reset();
-    setLayers(undefined);
-    setLastSearch(undefined);
-    setBaseInput(undefined);
-    setPageView(undefined);
-    setExpired(true);
+  const mutate: (input: Operation) => void = search.mutate;
+  const kbFigure = !form;
+  useEffect(() => { if (kbFigure) mutate(browse); }, [kbFigure, mutate]);
+  // 全体を出している（か、経路の前に出していた）ときの、読み直しの要求。読み足した件数を保つ。
+  const whole = lastSearch?.op === "search" && lastSearch.mode === "browse" ? lastSearch : undefined;
+  function receive(name: string, result?: Result, focus?: string) {
+    if (!layers) return;
+    setName(name);
+    const next = result ? addFound(layers, result, focus) : clearFound(layers);
+    if (!next) {
+      run(whole ?? browse, "graph-find");
+      return;
+    }
+    setLayers(next);
+    // 上限で図に出せなかった当たりへは移らない。
+    return visible(next).some((node) => node.id === focus) ? combine(next) : undefined;
   }
+  /** 結果の中の操作。終わったときに押したボタンが無ければ、件数の行か、読み直す前の名前の欄へフォーカスを移す。 */
+  function run(input: Operation, focus = "graph-stats") {
+    landing.current = focus;
+    mutate(input);
+  }
+  useEffect(() => {
+    if (search.isPending || !landing.current) return;
+    const lost = document.activeElement === document.body || document.activeElement?.matches(":disabled");
+    if (lost) document.getElementById(landing.current)?.focus();
+    landing.current = undefined;
+  }, [search.isPending]);
   // 通信障害なら経路だけを再取得する。端点が失効した場合は元の検索に戻す。
-  const retryPath = search.variables?.op === "paths" && search.error instanceof ApiError &&
-    (search.error.status === 0 || search.error.status === 408 || search.error.status >= 500);
+  const retryPath = search.variables?.op === "paths" && transient(search.error);
   const previous = search.variables?.op === "search" || retryPath ? search.variables : lastSearch;
-  function submit(browse: boolean) {
-    if (search.isPending || (!browse && !query.trim())) return;
-    if (browse) form.required?.clear();
-    search.mutate({ op: "search", mode: browse ? "browse" : "question", question: browse ? "" : query.trim() });
+  function submit(whole: boolean) {
+    if (!form || search.isPending || (!whole && !form.query.trim())) return;
+    if (whole) form.required.clear();
+    mutate(whole ? browse : { op: "search", mode: "question", question: form.query.trim() });
   }
-  // 展開・ページ送りは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
+  // 展開と続きは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
-  const formOpen = !screen.full || form.shown || !(layers?.base.nodes.length || layers?.base.sources?.length);
-  const paths = sent?.op === "paths" && !sent.cursor;
+  const growing = !!layers && !!sent && continues(baseInput, sent);
+  const formOpen = !form || !screen.full || form.shown || !(layers?.base.nodes.length || layers?.base.sources?.length);
+  const paths = sent?.op === "paths" && !growing;
   // スピナーは押したボタンが担う。質問の欄を閉じていて検索ボタンが無いときだけ表示の側で回す（§3.7）。
   const searching = paths ? { label: t("graph.paths.running"), spinner: false, paths } :
-    sent?.op !== "search" || sent.cursor ? undefined :
+    sent?.op !== "search" || growing ? undefined :
     { label: t("graph.searching"), spinner: !formOpen, paths };
   const face: Face = !formOpen ? "covered" :
-    layers || search.isPending || search.isError || expired ? "results" : "start";
+    layers || search.isPending || search.isError ? "results" : "start";
   useLayoutEffect(() => {
-    setFace(face);
-    return () => setFace("start");
+    setFace?.(face);
+    return () => setFace?.("start");
   }, [face, setFace]);
   useImperativeHandle(ref, () => ({ submit: () => submit(false) }));
+  const back = kbFigure && <Button size="sm" variant="secondary" icon={Network} loading={sent?.op === "search"}
+    disabled={search.isPending && sent?.op !== "search"} onClick={() => run(whole ?? browse)}>{t("graph.backToWhole")}</Button>;
   return <>
-    {form.controls && createPortal(<Button type="button" size="sm" variant="secondary" icon={Network} disabled={search.isPending}
+    {form?.controls && createPortal(<Button type="button" size="sm" variant="secondary" icon={Network} disabled={search.isPending}
       onClick={() => submit(true)}>{t("graph.browse")}</Button>, form.controls)}
-    {form.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths || (!form.required && !query.trim())}
+    {form?.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths}
       onClick={form.submit}>{t("search.button")}</Button>, form.action)}
-    {expired && <Banner severity="warning" title={t("graph.exportFailed")} />}
-    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
+    {search.isError && !layers ? <>
+      <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => run(previous ?? search.variables)} />
+      {retryPath && back}
+    </> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults
-        names={names} searching={searching} full={screen.full} scope={scope} onStale={invalidate} key={generation} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
-        initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
-        onPage={(cursor, view) => {
-          if (baseInput && !search.isPending) {
-            setPageView(view);
-            search.mutate({ ...baseInput, cursor });
-          }
+        names={names} searching={searching} full={screen.full} key={generation} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        pathRequest={baseInput?.op === "paths" ? baseInput : undefined} growing={growing}
+        find={form ? undefined : { kbId: scope.kbId!, initialName: name, onFound: receive }}
+        failure={search.isError ? { error: search.error, onRetry: () => run(search.variables) } : undefined}
+        back={baseInput?.op === "paths" && back}
+        onMore={(limit) => { if (baseInput && !search.isPending) run({ ...baseInput, limit }); }}
+        onSearch={(input) => { 
+          if (search.isPending) return;
+          if (input.op === "paths") setName("");
+          run(input);
         }}
-        onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
-        onCollapse={(id) => setLayers(collapse(layers, id))} />}
+        onCollapse={(id) => setLayers(collapse(layers, id))}
+        onHide={(ids) => setLayers(hide(layers, ids))} onRestore={() => setLayers(restore(layers))} />}
     <p role="status" className="sr-only">
       {search.isSuccess && baseInput?.op === "paths" && layers?.base.nodes.length === 0 && t("graph.noPath")}
     </p>

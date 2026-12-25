@@ -46,6 +46,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-history", id] });
+      void cache.invalidateQueries({ queryKey: ["kb-graph-overview", id] });
       toast.success(t("knowledgeBases.graph.accepted"));
       onStarted();
     },

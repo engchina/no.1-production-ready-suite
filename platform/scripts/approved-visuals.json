@@ -102,17 +102,6 @@
     }
   },
   {
-    "issue": 7171,
-    "date": "2026-12-25",
-    "scope": "Graph 検索の「原文」のタブと「チャットで質問する」（明暗。desktop・mobile）",
-    "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "e44b3aeb96281b231bface012e648e651efa62eb658bff9eda65135a21d54462",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "88c8e4ff3deaa62bd77d25d3fe6b9f90dcaab520ecbd8d7e9ab346f62fbfb01a",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "f0999dd777d4743959c13f4b34673ee7d86b8c7cb187b6cd335835886df8d478",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "dd66f76683276bb5af96d8ddd799e62954e6154e5db2cf00ca995f562a258f4e"
-    }
-  },
-  {
     "issue": 7143,
     "date": "2026-12-25",
     "scope": "NL2SQL の図の横の詳細",
@@ -125,6 +114,17 @@
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "be58b19be0bc66718a6d8da74de9d80f142074922f9db99e60d81d09a08916ca",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "b801381ac1459a32018d82f0f861f7af8565170925c9e3a148aaa64ee201412f",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "5dec0e679cbc0698c353511902d975123541abb2fa8241d9c37f6323dae80bad"
+    }
+  },
+  {
+    "issue": 7176,
+    "date": "2026-12-25",
+    "scope": "Graph 検索の図の配置の既定を力学にし、「検索の詳細」「出力」を削除（明暗。desktop・mobile）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "5cddcecfb4ff33881afe272da04a8181ba17ececc07da33db80bf93cefd1f731",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "7e76c691e051e1e2733f9e10dd5dcb612bcc6b92913b627727d5b8f06697651e",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "e8c68e66c059058f9a1f6a787dd4af86fe54edd853317e062c1e51153f07cdcc",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "769fb620642a4c1cba337706f7bd217e44c91eccaf0e0020a9055e39569fccb8"
     }
   },
   {
