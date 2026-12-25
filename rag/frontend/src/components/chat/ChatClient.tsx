@@ -1780,10 +1780,12 @@ export function ChatClient() {
               />
             ) : (
               <div className="space-y-4">
-                {/* RAG 検索と同じ部品・文言・幅（#635）。 */}
+                {/* RAG 検索と同じ部品（#635）。 */}
                 <SearchAnswerProfileSelect
                   id="chat-search-answer-profile"
                   compact
+                  // 狭い幅で切れない短い表示にする（#4560）。何を選ぶかは会話の領域の案内が示す。
+                  placeholder={t("searchAnswerProfileSelect.placeholder")}
                   items={searchAnswerProfiles}
                   value={searchAnswerProfileId}
                   onChange={(id) => { if (id !== searchAnswerProfileId) { setWikiDraft(null); graphDraft.clear(); } setSearchAnswerProfileId(id); }}

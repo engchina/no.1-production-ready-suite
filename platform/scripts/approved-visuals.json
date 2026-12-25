@@ -114,8 +114,6 @@
     "date": "2026-12-25",
     "scope": "Wiki 検索のページと、図の道具（Graph 検索・Wiki の図の明暗。desktop・mobile）",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "68c444bc2bfa28365bdb05c2970db09f9955121c7f23c020f2484d4c78181b91",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "9e644bdc11b34188124c85990e30e9b9e9eb3666d3b07d79d8e5b959bc52564c",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "69c9cc6a9f907c97551aa1d870ab868205f8fe8408d7462592adbed6dffd4dc3",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "ad623ebcdaf501be823ef1eb3f2c2fcba4a7d67f52c97aa32d79019c6681241f",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "dded2cced04d4896395ff3701e86892907af86552e053c99374efe4564364265",
@@ -123,12 +121,14 @@
     }
   },
   {
-    "issue": 7146,
+    "issue": 7153,
     "date": "2026-12-25",
-    "scope": "Graph 検索を Wiki 検索にそろえた画面（明暗。desktop）",
+    "scope": "Graph 検索の初めの値・詳細の操作（明暗。desktop・mobile）",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "6c1f6b9611565bfa30b04542a4c0b7e960471e20336f2d010c608cdd84c83520",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "2e099e6b40538bd14a59ae281d8e3ad24d69964e075c731d1dd205ab783d5409"
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "537826e720a69dfa92949100d4b8038f62ab0d88addaae5ee6879aac82a8b432",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "9c2c012df529de1f56ac113c09a1e839f2552b7feabd3ed846f47f1227eb8141",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "2b211f2dd5334d739b871bd9499353bd278de7e7b527218e111457d4c5397b8c",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "86f22b3959c08c6776d85bfb0c7b22603ce1cb79bb026e44f3d1b393f613e897"
     }
   }
 ]

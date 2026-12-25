@@ -29,7 +29,7 @@ import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
 import { moreId, remainingNeighbors, wikiGraphRows, type WikiGraphNode, type WikiGraphRow } from "./wiki-graph-model";
-import { documentLinks, documentNode, unitNode } from "./wiki-graph-loaders";
+import { documentLinks, documentNode, originalQuery, unitNode } from "./wiki-graph-loaders";
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
@@ -299,7 +299,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     // ほかの行を選ぶときは前の行の失敗を消す。同じ行の再試行では照合が終わるまで残す。
     setPickFailure((old) => (old?.id === row.id ? old : null));
     setPicking((old) => [...old, row.id]);
-    client.fetchQuery({ queryKey: ["wiki-explorer", scope, "original", row.id], queryFn: ({ signal }) => wikiApi.original(scope, row.id, signal), staleTime: 60_000 })
+    client.fetchQuery(originalQuery(scope, row.id))
       .then(
         (original) => {
           setPickFailure((old) => (old?.id === row.id ? null : old));

@@ -128,6 +128,12 @@ async function exportAs(button: Locator, format: string) {
   await button.page().getByRole("menuitem", { name: format, exact: true }).click();
 }
 
+/** 詳細の下の「その他の操作」から選ぶ（#7153）。 */
+async function moreAction(page: Page, name: string) {
+  await page.getByTestId("graph-node-actions").click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 test("検索範囲を越えて同名のエンティティを統合せず、根拠と経路を確認する", { tag: "@responsive" }, async ({ page }) => {
   const { calls, scenario } = await setupGraphSearch(page);
   await page.goto("/graph-search");
@@ -204,7 +210,7 @@ test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展�
   expect(data.edges).toEqual(expect.arrayContaining([expect.objectContaining({ id: "e6" }), expect.objectContaining({ id: "e9" })]));
   if (await detail.isVisible()) await detail.click();
   await expect(page.getByRole("button", { name: "隣接の続きを表示" })).toHaveCount(0);
-  await page.getByRole("button", { name: "展開を折りたたむ" }).click();
+  await moreAction(page, "展開を折りたたむ");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
   await page.keyboard.press("Escape");
   if (await root.locator("[data-graph-screen]").isVisible()) await root.getByTestId("graph-fullscreen").click();
@@ -327,7 +333,7 @@ test("ベクトルと併用検索は選んだ方法を次の検索でも保つ",
   }
 });
 
-test("表示の続きを取得し、範囲が変わると前の原文を消す", async ({ page }) => {
+test("表示の続きを取得し、範囲が変わると前の原文を消す", async ({ page, isMobile }) => {
   await setupGraphSearch(page);
   await page.route("**/api/graph/search", (route) => {
     const body = route.request().postDataJSON();
@@ -347,6 +353,9 @@ test("表示の続きを取得し、範囲が変わると前の原文を消す",
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
   await expect(controls.getByText("1 ページ目")).toBeVisible();
+  // ページ送りだけの段を作らず、件数と同じ段に置く（#7153）。
+  const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return box.y + box.height / 2; };
+  if (!isMobile) expect(Math.abs(await middle(controls) - await middle(page.locator(".pr-graph-hint")))).toBeLessThan(2);
   const checkTitle = async (first: boolean) => {
     await page.getByRole("button", { name: /出典と関係で絞り込む/ }).click();
     await page.locator("#graph-source-chunk").click();
@@ -391,7 +400,7 @@ for (const full of [false, true]) test(`KB の訂正は下書きと公開を分�
   }
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await listItem(page, "企画部").click();
-  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  await moreAction(page, "訂正と履歴");
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.locator("#edit-name").fill("新しい企画部");
   await dialog.locator("#edit-aliases").fill("企画\n担当部門");
@@ -467,7 +476,8 @@ test("非表示の関係を訂正一覧から開き直し、競合時に古い�
 });
 
 test("Graph の原文を新しいチャットに持ち込み、解除できる", { tag: "@responsive" }, async ({ page }) => {
-  await setupGraphSearch(page);
+  const { scenario } = await setupGraphSearch(page);
+  scenario.sourceName = "合成資料.md";
   await page.route("**/api/chat/conversations**", (route) => route.fulfill({
     json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }),
   }));
@@ -484,7 +494,10 @@ test("Graph の原文を新しいチャットに持ち込み、解除できる",
   await expect(source.getByText("Graph で選んだ原文だけを使用")).toBeVisible();
   await expect(page.getByTestId("chat-wiki-sources")).toHaveCount(0);
   await expectNoPageOverflow(page);
-  await source.getByRole("button", { name: /doc-A.*を外す/ }).click();
+  // 内部の ID ではなく、Graph 検索で見ていた原文の見出しを出す（#7152）。
+  await expect(source.getByText(/合成資料\.md · #1 · ナレッジベース A/)).toBeVisible();
+  await expect(source.getByText(/doc-A|chunk/)).toHaveCount(0);
+  await source.getByRole("button", { name: /合成資料\.md.*を外す/ }).click();
   await expect(source).toHaveCount(0);
 });
 
@@ -595,7 +608,7 @@ test("訂正画面で統合先を確認して分離し、裏付けた識別子�
   await root.getByRole("button", { name: "全体を表示" }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await listItem(page, "企画部").click();
-  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  await moreAction(page, "訂正と履歴");
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.getByText("エンティティの統合と識別子").click();
   const save = dialog.getByRole("button", { name: /保存して公開/ });
@@ -693,7 +706,7 @@ async function setupEdge(page: Page, mode: "references" | "manual" | "automatic"
   }
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await listItem(page, "企画部").click();
-  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  await moreAction(page, "訂正と履歴");
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   const add = dialog.getByRole("button", { name: "関係を追加" });
   const review = dialog.getByRole("button", { name: "追加内容を確認" });
@@ -1819,7 +1832,7 @@ test("訂正履歴の 51 件目と先頭を移動しても編集中の値は変�
   await root.getByRole("button", { name: "全体を表示" }).click();
   await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
   await listItem(page, "企画部").click();
-  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  await moreAction(page, "訂正と履歴");
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.locator("#edit-name").fill("編集中の名称");
   await expect(dialog.getByText("合成の変更 #51", { exact: true })).toBeVisible();
@@ -2672,7 +2685,7 @@ for (const inKnowledgeBase of [false, true]) {
     const direction = page.locator("#graph-direction");
     await direction.click();
     await page.getByRole("option", { name: "出る関係" }).click();
-    await page.getByRole("button", { name: "別の原文を優先して 2 段展開" }).click();
+    await moreAction(page, "別の原文を優先して 2 段展開");
     const path = inKnowledgeBase ? "/api/knowledge-bases/kb-A/graph/neighbors" : "/api/graph/neighbors";
     const body = { node_id: "n0", direction: "out", max_hops: 2, limit: 20, prefer_new_evidence: true,
       ...(!inKnowledgeBase && { profile_id: "p-A" }) };
@@ -2958,6 +2971,72 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
   await button("出力").click();
   await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV", "PNG"]);
 });
+
+test("結果が 0 件のページからも前のページへ戻れる（#7153）", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  await page.route("**/api/graph/search", (route) => {
+    const second = route.request().postDataJSON().cursor === "second";
+    return route.fulfill({ json: apiEnvelope({
+      page: second ? 2 : 1, next_cursor: second ? null : "second", previous_cursor: second ? "first" : null,
+      nodes: second ? [] : [{ id: "n1", label: "合成 1", kb_id: "kb-A", kb_name: "A", build_id: "v", type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: [] }],
+      evidence: [], paths: [], edges: [], strategy: "browse", truncated: false, partial: false,
+    }) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
+  await controls.getByRole("button", { name: "次へ" }).click();
+  await expect(controls.getByText("2 ページ目")).toBeVisible();
+  await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
+  await controls.getByRole("button", { name: "前へ" }).click();
+  await expect(controls.getByText("1 ページ目")).toBeVisible();
+  await expect(page.getByTestId("semantic-graph-canvas")).toHaveAttribute("data-graph-nodes", "1");
+});
+
+test("詳細の下は主な操作とメニューだけにし、関係の詳細には「関係」のタブを出さない（#7153）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  await searchedGraph(page);
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await listItem(page, "企画部").click();
+  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "詳細" });
+  const more = details.getByRole("button", { name: "その他の操作（企画部）" });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  // 図以外の表示では、中心に置く操作を出さない。
+  await expect(page.getByRole("menuitem")).toHaveText(["別の原文を優先して 2 段展開", "経路を検索"]);
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await expect(details.getByText("構築 ID")).toHaveCount(0);
+  await details.getByRole("tab", { name: /^関係/ }).click();
+  await details.getByRole("listitem").getByRole("button", { name: "担当者 A" }).click();
+  await expect(details.getByRole("tab")).toHaveText([/^概要/, /^根拠の原文/]);
+  await expect(details.getByRole("button", { name: "企画部" })).toBeVisible();
+  await expect(more).toHaveCount(0);
+});
+
+for (const [single, status, message] of [
+  [false, 422, /ナレッジベースを絞ってお試しください/],
+  [true, 422, "このナレッジベースは原文が多いため、参照図を開けません。"],
+  [true, 503, "参照図を取得できませんでした。"],
+] as const) {
+  test(`参照図を開けないときは、絞れる場合だけ絞る案内を出す（#7153） ${single ? "1 つ" : "複数"} ${status}`, async ({ page }) => {
+    const { scenario } = await setupGraphSearch(page);
+    if (single) scenario.kbs = scenario.kbs.slice(0, 1);
+    await page.route("**/api/graph/citations", (route) => route.fulfill({ status, json: { data: null, error_messages: ["失敗"] } }));
+    await page.goto("/graph-search");
+    // ラベルを見せない欄は、何を選ぶ欄かを値の位置に出す。
+    await expect(page.locator("#graph-profile")).toContainText("検索・回答プロファイルを選択");
+    await selectSearchAnswerProfile(page, "検索設定 A");
+    await expect(page.locator("#graph-kb")).toHaveText(/^ナレッジベース:\s*すべて$/);
+    await page.locator("#graph-input").fill("研修計画");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+    await listItem(page, "企画部").click();
+    await page.getByRole("tab", { name: /^根拠の原文/ }).click();
+    await page.getByRole("button", { name: "この原文から参照図を開く" }).first().click();
+    await expect(page.getByText(message)).toBeVisible();
+  });
+}
 
 test("全画面の間に対象が範囲から外れたら、理由と選び直す欄を全画面の中に出す（#7146）", { tag: "@responsive" }, async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);

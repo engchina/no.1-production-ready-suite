@@ -701,6 +701,13 @@ test("原文の関係は 1 回で取り切り、選んだ原文の次の段は 1
   // 選んだ原文から「さらに展開」で残りを出す（既存の展開。1 回 25 件まで）。
   await page.getByRole("tab", { name: "図の一覧" }).click();
   await nodeList(page).getByRole("button", { name: /^合成の原文 1(?!\d)/ }).click();
+  // 関係の種類（種類 2 × 向き 2）が 2 つ以上のときは、種類で絞り込める。一覧の横の詳細は、一覧と同じ高さにする（#7153）。
+  await panel.getByRole("tab", { name: /^関係/ }).click();
+  await expect(panel.getByRole("group", { name: "直接の関係" }).getByRole("button")).toHaveCount(4);
+  if (info.project.name !== "mobile") {
+    const bottom = async (name: string) => { const box = (await page.locator(name).boundingBox())!; return box.y + box.height; };
+    expect(Math.abs(await bottom(".wiki-explorer-main") - await bottom(".wiki-explorer-detail"))).toBeLessThan(1);
+  }
   await panel.getByRole("button", { name: "さらに展開" }).click();
   await expect(page.getByRole("tab", { name: "関係図" })).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(31);
@@ -791,6 +798,8 @@ test("関係の一覧は種類と名前を 1 行に並べ、文書名は別の�
   await panel.getByRole("tab", { name: "関係", exact: true }).click();
   const rows = panel.getByRole("region", { name: "関係の一覧" }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
+  // 関係の種類が 1 つだけなら、絞り込みは出さない（#7153）。
+  await expect(panel.getByRole("group", { name: "直接の関係" })).toHaveCount(0);
   const [kind, name] = [await rows.first().getByText("参照", { exact: true }).boundingBox(), await rows.first().getByRole("button").boundingBox()];
   expect(kind!.y).toBeGreaterThanOrEqual(name!.y - 1);
   expect(kind!.y + kind!.height).toBeLessThanOrEqual(name!.y + name!.height + 1);
@@ -872,6 +881,24 @@ test("原文の照合の失敗の「再試行」の間は失敗の表示を残�
   await expect(failure).toHaveCount(0);
   await expect(rowCheckbox(page, 1)).toBeChecked();
   await expect(page.getByTestId("selected-sources-count")).toHaveText("1 / 10 件");
+});
+
+test("原文の読み込み中に詳細を別の行へ移しても、選んだ原文が選択に入る (#7151)", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "一覧と詳細を並べて出す幅で確かめる");
+  await data(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(new RegExp(`/units/${hash(1)}(?:\\?|$)`), async (r) => { await held; return r.fallback(); });
+  await begin(page);
+  // 詳細が原文を読み始めてから同じ原文を選び、読み終わる前に詳細を別の行へ移す。
+  await results(page).getByRole("button", { name: /合成の原文 1(?!\d)/ }).click();
+  await rowCheckbox(page, 1).click();
+  await results(page).getByRole("button", { name: /合成の原文 2(?!\d)/ }).click();
+  await expect(page.getByRole("complementary", { name: "詳細" }).getByRole("heading", { name: "合成の原文 2", exact: true })).toBeVisible();
+  release();
+  await expect(rowCheckbox(page, 1)).toBeChecked();
+  await expect(page.getByTestId("selected-sources-count")).toHaveText("1 / 10 件");
+  await expect(page.locator("[data-failure-layout]")).toHaveCount(0);
 });
 
 test("検索中の回転は 1 つだけで、検索の条件の行のボタンは「検索」だけ", { tag: "@responsive" }, async ({ page }, info) => {

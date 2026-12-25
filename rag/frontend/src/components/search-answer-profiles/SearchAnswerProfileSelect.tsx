@@ -30,8 +30,11 @@ export function SearchAnswerProfileSelect({
   error,
   label,
   compact = false,
+  placeholder = t(compact ? "searchAnswerProfileSelect.compactPlaceholder" : "searchAnswerProfileSelect.placeholder"),
 }: {
   compact?: boolean;
+  /** 選ぶ前の表示。ラベルを見せない欄（compact）は、何を選ぶ欄かを示す（#7153）。 */
+  placeholder?: string;
   id: string;
   items: SearchAnswerProfileSummary[];
   value: string | null;
@@ -65,7 +68,7 @@ export function SearchAnswerProfileSelect({
       onValueChange={(next) => {
         if (!disabled) onChange(next);
       }}
-      placeholder={t("searchAnswerProfileSelect.placeholder")}
+      placeholder={placeholder}
       error={error || undefined}
       disabled={disabled}
       width="full"

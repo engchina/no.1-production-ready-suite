@@ -142,6 +142,7 @@ export const commonJa = {
   "listPicker.clearSelection": "選択をすべて解除",
   "listPicker.keyboardHint": "上下の矢印キーで移動し、Space キーで選択を切り替えます。",
   "searchAnswerProfileSelect.placeholder": "未選択",
+  "searchAnswerProfileSelect.compactPlaceholder": "検索・回答プロファイルを選択",
   "searchAnswerProfileSelect.searchPlaceholder": "検索・回答プロファイルの名前・説明で検索…",
   "searchAnswerProfileSelect.count": "{shown} / {total} 件",
   "searchAnswerProfileSelect.knowledgeBaseCount": "参照 KB {count} 件",
