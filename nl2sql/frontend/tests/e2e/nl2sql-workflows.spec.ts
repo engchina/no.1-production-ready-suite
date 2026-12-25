@@ -1,6 +1,6 @@
 import { expectFileDropzoneKeepsText } from "../../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 import { countIdentifiers, findIdentifierWrapViolations } from "../../../../platform/packages/ui/e2e/identifier-checks";
-import { findClippedFileDropzoneTexts } from "../../../../platform/packages/ui/e2e/layout-checks";
+import { findClippedFileDropzoneTexts, findOffCenterEmptyStates } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { progressCardLayout } from "../../../../platform/packages/ui/e2e/progress-card-checks";
 import { inspectTraceStep } from "../../../../platform/packages/ui/e2e/trace-explorer";
 import {timelineSnapshot, timelineTypography} from "../../../../platform/packages/ui/e2e/timeline-snapshot";
@@ -11472,6 +11472,11 @@ test("feedback missing-table warning hides the Oracle physical table name", asyn
   await expect(page.getByTestId("feedback-management-entry-sql")).toHaveCount(0);
   await expect(page.getByTestId("feedback-management-entry-detail").locator(".bg-code")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
+  // 一覧と詳細が横に並び、一覧の幅が表の最小の幅より狭くなる幅でも、空の表示は中央に出す（#7185）。
+  if (page.viewportSize()!.width >= 1280) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(await findOffCenterEmptyStates(page)).toEqual([]);
+  }
 });
 
 test("Select AI feedback reserves the master-detail workspace during initial loading", async ({ page }, testInfo) => {

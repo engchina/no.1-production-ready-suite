@@ -599,6 +599,8 @@ export function DataTable<T>({
         // 無いと包含ブロックが表の外になり、横スクロールで隠れた列のラベルが本文（main）を横にはみ出させる。
         // 外枠と角丸を持つ白い箱（灰色の地・ほかの箱の上で、表の範囲が分かるように。#6241）。
         "relative rounded-md border border-border bg-surface",
+        // 空の表示を、見えている幅（`100cqw`）に合わせるための入れ物（#7185）。
+        showEmpty && "@container",
         scrollWithinParent ? "overflow-visible" : scrollable ? "overflow-auto [scrollbar-gutter:stable]" : "overflow-x-auto",
         scrollAriaLabel && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
         className
@@ -738,7 +740,8 @@ export function DataTable<T>({
           {showEmpty ? (
             <tr>
               <td colSpan={Math.max(visibleColumns.length, 1)} className="px-3 py-6 text-center text-fg-muted">
-                {empty}
+                {/* 見出しの行が横にあふれても、見えている領域の中央に出す（左右の余白は td の px-3。#7185）。 */}
+                <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{empty}</div>
               </td>
             </tr>
           ) : null}

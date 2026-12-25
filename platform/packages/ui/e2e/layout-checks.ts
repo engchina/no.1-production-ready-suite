@@ -20,6 +20,7 @@
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
  *   なっていない `<fieldset>`（箱を作らない `contents` の fieldset も含む。#6065・#6083・#6339）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
+ * - `findOffCenterEmptyStates`: 左右の中央に無い空の表示（`EmptyState`。#7185）
  * - `findClippedFileDropzoneTexts`: ファイルのドロップ領域（`FileDropzone`）の中で、切れた・枠の外へ出た文（#6296）
  * - `measureFileDropzones`: 見えているファイルのドロップ領域の高さ・最小の高さと、形式・操作の表示が主な文の下へ
  *   回っているか（#6296）
@@ -1113,6 +1114,62 @@ export async function findEmptyStatesOffSurface(page: EvaluatePage): Promise<Emp
         problem: boxed ? "double" : "canvas",
         behind: label(behind),
       });
+    }
+    return results;
+  }, undefined);
+}
+
+/** 左右の中央に無い空の表示（`findOffCenterEmptyStates`）。 */
+export interface OffCenterEmptyState {
+  /** 空の表示の文（先頭 40 文字）。 */
+  text: string;
+  /** 左の空きから右の空きを引いた幅（px）。負なら左に寄っている。 */
+  px: number;
+  /** 中を片側に寄せている入れ物（`data-testid` か、タグと先頭のクラス）。 */
+  container: string;
+}
+
+/**
+ * 見えている空の表示（共有の `EmptyState`）のうち、置いた領域の左右の中央に無いものを返す（#7185）。
+ * `EmptyState` は幅いっぱいに広がって中を中央にそろえるので、入れ物が `justify-items-start`・`items-start` などで
+ * 幅を縮めると片側に寄る。面を塗った入れ物か `main` まで外へたどり、左右の空きを比べる。横に並ぶ要素がある段は、
+ * そこまでが空の表示の領域なので、それより外は見ない。
+ * 直し方: 寄せたい部品（ボタンなど）だけに `justify-self-start` / `justify-self-end` を付ける。表の中は、共有の
+ * `DataTable` の `empty` に渡せば見えている幅の中央に出る。
+ */
+export async function findOffCenterEmptyStates(page: EvaluatePage): Promise<OffCenterEmptyState[]> {
+  return page.evaluate(() => {
+    const results: { text: string; px: number; container: string }[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-empty-state]"))) {
+      if (!el.checkVisibility()) continue;
+      for (let node: HTMLElement = el, parent = el.parentElement; parent; node = parent, parent = parent.parentElement) {
+        // 横に固定した要素（表の空の行）は、広い親ではなく、見えているスクロール領域と比べる。
+        if (getComputedStyle(node).position === "sticky") {
+          while (parent.parentElement && getComputedStyle(parent).overflowX === "visible") parent = parent.parentElement;
+        }
+        const box = node.getBoundingClientRect();
+        const beside = Array.from(parent.children).some((other) => {
+          if (other.contains(node) || !other.checkVisibility()) return false;
+          const at = other.getBoundingClientRect();
+          return at.width > 0 && at.top < box.bottom - 1 && at.bottom > box.top + 1;
+        });
+        if (beside) break;
+        const css = getComputedStyle(parent);
+        const outer = parent.getBoundingClientRect();
+        const left = outer.left + parent.clientLeft + parseFloat(css.paddingLeft);
+        const right = outer.left + parent.clientLeft + parent.clientWidth - parseFloat(css.paddingRight);
+        const px = Math.round(box.left - left - (right - box.right));
+        // `display: contents` は箱を持たない。
+        if (css.display !== "contents" && Math.abs(px) > 2) {
+          results.push({
+            text: (el.textContent ?? "").trim().slice(0, 40),
+            px,
+            container: parent.getAttribute("data-testid") ?? `${parent.tagName.toLowerCase()}.${(parent.getAttribute("class") ?? "").split(/\s+/)[0]}`,
+          });
+          break;
+        }
+        if (parent.tagName === "MAIN" || !/(,|\/)\s*0\)$|^transparent$/.test(css.backgroundColor)) break;
+      }
     }
     return results;
   }, undefined);
