@@ -335,7 +335,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
         ...(loaded.sources?.length ? [{ id: "sources", label: t("graph.sources"), icon: FileText, count: originals.length }] : []), { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 py-1">
         {profileId && recommendKbIds?.length && onCite && !busy && auth.hasPermission(MENU_PERMISSIONS.chat) ?
           <GraphRecommendation key={JSON.stringify([owner, profileId, recommendKbIds, question, [...visibleEvidence]])}
             profileId={profileId} kbIds={recommendKbIds} question={question} narrow={narrow} onCite={onCite}

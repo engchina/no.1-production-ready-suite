@@ -113,14 +113,14 @@
     }
   },
   {
-    "issue": 7153,
+    "issue": 7171,
     "date": "2026-12-25",
-    "scope": "Graph 検索の初めの値・詳細の操作（明暗。desktop・mobile）",
+    "scope": "Graph 検索の「原文」のタブと「チャットで質問する」（明暗。desktop・mobile）",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "537826e720a69dfa92949100d4b8038f62ab0d88addaae5ee6879aac82a8b432",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "9c2c012df529de1f56ac113c09a1e839f2552b7feabd3ed846f47f1227eb8141",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "2b211f2dd5334d739b871bd9499353bd278de7e7b527218e111457d4c5397b8c",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "86f22b3959c08c6776d85bfb0c7b22603ce1cb79bb026e44f3d1b393f613e897"
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "e44b3aeb96281b231bface012e648e651efa62eb658bff9eda65135a21d54462",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "88c8e4ff3deaa62bd77d25d3fe6b9f90dcaab520ecbd8d7e9ab346f62fbfb01a",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "f0999dd777d4743959c13f4b34673ee7d86b8c7cb187b6cd335835886df8d478",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "dd66f76683276bb5af96d8ddd799e62954e6154e5db2cf00ca995f562a258f4e"
     }
   },
   {
