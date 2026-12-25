@@ -813,12 +813,11 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "rag/backend/tests/test_graph_http.py": frozenset(
         {
-            "test_answer_requires_explicit_selection_and_both_permissions",
             "test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty",
             "test_citation_scope",
+            "test_every_original_has_its_file_name_when_a_knowledge_base_is_unreadable",
             "test_expansion_checks_current_scope",
             "test_export_rechecks_content_and_scope",
-            "test_fixed_sql_paths",
             "test_graph_details_hide_admin_metrics",
             "test_graph_question_is_checked_before_lookup",
             "test_graph_run_failure_omits_inaccessible_profile",
@@ -829,12 +828,16 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_input_validation",
             "test_kb_cannot_switch_to_profile",
             "test_kb_scope_lost_before_response",
+            "test_old_graph_asks_for_a_rebuild",
+            "test_one_failed_graph_keeps_the_others",
             "test_plan_only_on_explicit_profile_question",
             "test_plan_rechecks_access",
+            "test_question_returns_originals_in_rank_order_without_an_answer",
+            "test_removed_methods_are_rejected",
             "test_scope_and_selection",
             "test_scope_change_disappears",
             "test_source_changed_during_read",
-            "test_vector_request",
+            "test_unread_routes_are_reported",
         }
     ),
     "rag/backend/tests/test_graph_quality.py": frozenset(

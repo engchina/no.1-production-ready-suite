@@ -132,6 +132,17 @@ def _verify(
     return Candidate(name, scope, fragments, entities, relationships)
 
 
+def create_property_graph(cursor: Any, name: str) -> None:
+    """つながりをたどる GRAPH_TABLE の定義。データは写さず、Graph の表をそのまま使う。"""
+    cursor.execute(f"""CREATE PROPERTY GRAPH "{property_graph(name)}"
+        VERTEX TABLES ("AI$GRAPH$ENT_{name}" AS entity KEY (entity_id)
+            LABEL entity PROPERTIES (entity_id,entity_title,entity_type))
+        EDGE TABLES ("AI$GRAPH$REL_{name}" AS relation KEY (relationship_id)
+            SOURCE KEY (source_entity_id) REFERENCES entity (entity_id)
+            DESTINATION KEY (target_entity_id) REFERENCES entity (entity_id)
+            LABEL relation PROPERTIES (relationship_id,relationship_type))""")
+
+
 def build_candidate(
     connection: Any,
     *,
@@ -226,14 +237,7 @@ def build_candidate(
             )
             created = True
             result = _verify(cursor, name, scope, rows, chunks)
-            # つながりをたどる GRAPH_TABLE の定義。データは写さず、Graph の表をそのまま使う。
-            cursor.execute(f"""CREATE PROPERTY GRAPH "{property_graph(name)}"
-                VERTEX TABLES ("AI$GRAPH$ENT_{name}" AS entity KEY (entity_id)
-                    LABEL entity PROPERTIES (entity_id,entity_title,entity_type))
-                EDGE TABLES ("AI$GRAPH$REL_{name}" AS relation KEY (relationship_id)
-                    SOURCE KEY (source_entity_id) REFERENCES entity (entity_id)
-                    DESTINATION KEY (target_entity_id) REFERENCES entity (entity_id)
-                    LABEL relation PROPERTIES (relationship_id,relationship_type))""")
+            create_property_graph(cursor, name)
             reservation.check_lease()
             return result
         except Exception as exc:
