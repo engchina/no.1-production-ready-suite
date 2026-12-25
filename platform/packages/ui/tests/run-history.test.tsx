@@ -432,11 +432,11 @@ describe("RunHistoryToolbar", () => {
     );
     expect(container.querySelector("[data-list-toolbar-clear]")).toBeNull();
     expect(container.querySelectorAll("[data-filter-active]")).toHaveLength(2);
-    expect(container.textContent).toContain("過去 7 日");
+    expect(container.textContent).toContain("過去 24 時間");
   });
 
-  it("期間の既定は 3 製品で共通の過去 7 日で、「すべて」を選ぶと既定からの変更として数える（#3386）", () => {
-    expect(DEFAULT_RUN_PERIOD).toBe("7d");
+  it("期間の既定は 3 製品で共通の過去 24 時間で、「すべて」を選ぶと既定からの変更として数える（#7189）", () => {
+    expect(DEFAULT_RUN_PERIOD).toBe("24h");
     render(<RunHistoryToolbar period={{ value: "all", onChange: () => {} }} onClearFilters={() => {}} />);
     expect(container.querySelector("[data-list-toolbar-clear]")).not.toBeNull();
     expect(container.querySelector<HTMLElement>("[data-filter-active]")?.dataset.filterActive).toBe("true");

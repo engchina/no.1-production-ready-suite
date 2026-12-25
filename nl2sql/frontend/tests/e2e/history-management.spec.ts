@@ -113,7 +113,7 @@ const historyItems: HistoryRecord[] = [
     engine: "select_ai",
     generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
     executable_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
-    created_at: "2026-06-21T10:00:00.000Z",
+    created_at: "2026-06-22T09:00:00.000Z",
     elapsed_ms: 120,
     feedback_rating: "bad",
     profile_id: "default",
@@ -147,10 +147,10 @@ const historyItems: HistoryRecord[] = [
     engine: "select_ai",
     generated_sql: "DELETE FROM AUDIT_LOG",
     executable_sql: "",
-    created_at: "2026-06-20T10:00:00.000Z",
+    created_at: "2026-06-22T08:00:00.000Z",
     elapsed_ms: 30,
     progress_events: jobProgressEvents("history-old", {
-      at: "2026-06-20T10:00:00.030Z",
+      at: "2026-06-22T08:00:00.030Z",
       terminal: "failed",
       steps: { queue: "done", prepare_context: "done", generate_sql: "done", safety_check: "failed", execute_sql: "skipped", format_results: "done" },
     }),
@@ -175,7 +175,7 @@ const historyItems: HistoryRecord[] = [
  * モックの backend の今の時刻（#3386）。画面は端末の今の時刻から期間の開始（since）を求めるので、モックは
  * 「今から何 ms 前か」を受け取り、この時刻から同じ幅だけ前を期間の開始として比べる（記録の日時は固定のまま）。
  */
-const MOCK_HISTORY_NOW = Date.parse("2026-06-25T00:00:00.000Z");
+const MOCK_HISTORY_NOW = Date.parse("2026-06-22T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function mockSince(since: string | null): string | null {
@@ -188,8 +188,8 @@ function manyItems(count: number): HistoryRecord[] {
     ...historyItems[1],
     id: `history-${String(index + 1).padStart(3, "0")}`,
     question: `ページ確認の質問 ${index + 1}`,
-    // 期間の既定（過去 7 日）に入る日時（MOCK_HISTORY_NOW の前日）。
-    created_at: new Date(Date.UTC(2026, 5, 24, 0, 0, count - index)).toISOString(),
+    // 期間の既定（過去 24 時間）に入る日時（MOCK_HISTORY_NOW と同じ日）。
+    created_at: new Date(Date.UTC(2026, 5, 22, 0, 0, count - index)).toISOString(),
   }));
 }
 
@@ -309,7 +309,7 @@ test("実行履歴は共通の表で質問・状態・種類・開始日時・�
   await page.goto("/history");
   await expect(page.getByRole("heading", { level: 1, name: "実行履歴" })).toBeVisible();
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  // 期間の既定は過去 7 日（#3386）。期間で絞っているので件数は「N 件（全 M 件）」。
+  // 期間の既定は過去 24 時間（#7189）。期間で絞っているので件数は「N 件（全 M 件）」。
   await expect(page.getByTestId("history-list-count")).toHaveText("3 件（全 3 件）");
 
   const newRow = row(page, "history-new");
@@ -444,10 +444,10 @@ test("検索・状態・種類・期間の絞り込みはサーバーへ渡し�
   await mockHistory(page, { requests });
   await page.goto("/history");
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  // 期間の既定は 3 製品で共通の過去 7 日（#3386）。既定のままなら「条件をクリア」を出さない。
+  // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。既定のままなら「条件をクリア」を出さない。
   const since = requests.at(-1)?.searchParams.get("since");
-  expect(Date.now() - Date.parse(String(since))).toBeGreaterThan(7 * DAY_MS - 60 * 60 * 1000);
-  expect(Date.now() - Date.parse(String(since))).toBeLessThan(7 * DAY_MS + 60 * 60 * 1000);
+  expect(Date.now() - Date.parse(String(since))).toBeGreaterThan(DAY_MS - 60 * 60 * 1000);
+  expect(Date.now() - Date.parse(String(since))).toBeLessThan(DAY_MS + 60 * 60 * 1000);
   await expect(page.getByRole("button", { name: "条件をクリア", exact: true })).toHaveCount(0);
 
   await chooseFilter(page, "status", "blocked");
@@ -460,19 +460,21 @@ test("検索・状態・種類・期間の絞り込みはサーバーへ渡し�
   await expect.poll(() => requests.at(-1)?.searchParams.get("kind")).toBe("chat");
   await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
 
-  // 期間は今の時刻からの ISO 8601（since）。モックの記録は過去 24 時間より古いので 0 件になる。
-  await chooseFilter(page, "period", "24h");
+  // 期間は今の時刻からの ISO 8601（since）。
+  await chooseFilter(page, "period", "7d");
   await expect
     .poll(() => Date.now() - Date.parse(String(requests.at(-1)?.searchParams.get("since"))))
-    .toBeLessThan(DAY_MS + 60 * 60 * 1000);
+    .toBeGreaterThan(7 * DAY_MS - 60 * 60 * 1000);
+  await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
+  await chooseFilter(page, "status", "blocked");
   await expect(page.getByText("条件に一致する実行がありません")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("history-no-results.png"), fullPage: true });
   // 0 件の取り直しの間も、絞り込みの欄を残す（スケルトンに置き換えない。#739）。
   await expect(page.getByTestId("history-toolbar")).toBeVisible();
   await page.getByRole("button", { name: "条件をクリア" }).first().click();
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  // 「条件をクリア」は期間を既定（過去 7 日）、種類を既定（品質評価以外。#1986）へ戻す。
-  expect(Date.now() - Date.parse(String(requests.at(-1)?.searchParams.get("since")))).toBeGreaterThan(7 * DAY_MS - 60 * 60 * 1000);
+  // 「条件をクリア」は期間を既定（過去 24 時間）、種類を既定（品質評価以外。#1986）へ戻す。
+  expect(Date.now() - Date.parse(String(requests.at(-1)?.searchParams.get("since")))).toBeGreaterThan(DAY_MS - 60 * 60 * 1000);
   expect(requests.at(-1)?.searchParams.get("kind")).toBe("not_evaluation");
 
   // 「すべて」は既定からの変更として数え、since を送らない。
@@ -487,7 +489,7 @@ test("検索・状態・種類・期間の絞り込みはサーバーへ渡し�
   await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
 });
 
-test("過去 7 日に実行が無く、それより前にはあるときは、期間を「すべて」にする操作を出す（#3386）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("過去 24 時間に実行が無く、それより前にはあるときは、期間を「すべて」にする操作を出す（#3386）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const requests: URL[] = [];
   const old = historyItems.map((item, index) => ({
     ...item,
@@ -496,7 +498,7 @@ test("過去 7 日に実行が無く、それより前にはあるときは、�
   await mockHistory(page, { items: old, requests });
   await page.goto("/history");
   const empty = page.getByTestId("history-period-empty");
-  await expect(empty).toContainText("過去 7 日の実行はありません");
+  await expect(empty).toContainText("過去 24 時間の実行はありません");
   await expect(empty).toContainText("期間を「すべて」にすると表示します");
   await expect(page.getByTestId("history-empty")).toHaveCount(0);
   await expect(page.getByTestId("history-toolbar")).toBeVisible();

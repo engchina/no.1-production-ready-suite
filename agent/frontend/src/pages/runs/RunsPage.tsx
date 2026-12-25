@@ -145,7 +145,7 @@ export function RunsPage() {
     DEFAULT_AGENT_RUN_KIND as AgentRunKindFilter,
     isRunKindFilter
   );
-  // 期間の既定は 3 製品で共通の過去 7 日（#3386）。明示に選んだ「すべて」は作業状態に残す。
+  // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。明示に選んだ「すべて」は作業状態に残す。
   const [periodFilter, setPeriodFilter] = useWorkspaceState(
     "listFilter",
     "runsPeriod",
@@ -294,13 +294,13 @@ export function RunsPage() {
     statusFilter !== "all" ||
     kindFilter !== DEFAULT_AGENT_RUN_KIND ||
     executorFilter !== "all";
-  // 既定（期間は過去 7 日）と違う絞り込みがあるか（「条件をクリア」の文言）。
+  // 既定（期間は過去 24 時間）と違う絞り込みがあるか（「条件をクリア」の文言）。
   const filtersActive =
     statusFilter !== "all" ||
     kindFilter !== DEFAULT_AGENT_RUN_KIND ||
     periodFilter !== DEFAULT_RUN_PERIOD ||
     executorFilter !== "all";
-  // 一覧が全件より狭いか（件数の「N 件（全 M 件）」）。既定の過去 7 日も期間で絞っているので数える（#3386）。
+  // 一覧が全件より狭いか（件数の「N 件（全 M 件）」）。既定の過去 24 時間も期間で絞っているので数える（#3386）。
   const listNarrowed = otherFiltersActive || periodFilter !== "all";
   const clearRunFilters = () => {
     setRunQuery("");
@@ -735,7 +735,7 @@ export function RunsPage() {
                 }
                 empty={
                   runs.data.unfiltered_total && !otherFiltersActive && periodFilter !== "all" ? (
-                    // 期間（既定は過去 7 日）だけで絞り、その中に実行が無くそれより前にはある: 期間を広げる操作を出す（#3386）。
+                    // 期間（既定は過去 24 時間）だけで絞り、その中に実行が無くそれより前にはある: 期間を広げる操作を出す（#3386）。
                     <RunHistoryPeriodEmptyState
                       period={periodFilter}
                       onShowAll={() => changeFilter(setPeriodFilter)("all")}
