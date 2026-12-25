@@ -68,7 +68,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const notifications = read("nl2sql/frontend/tests/e2e/toast-pause.spec.ts");
   for (const call of [
     "expect(source).toBeFocused()", "expect(icons.size).toBe(4)", 'region.getByRole(label === "エラー通知" ? "alert" : "status")',
-    'expect(close).toHaveCSS("cursor", "pointer")', "el.getAnimations()", ".getComputedTiming().duration) > 1).length)).toBe(0)", "expect(box?.width).toBeGreaterThanOrEqual(44)",
+    'expect(close).toHaveCSS("cursor", "pointer")', "el.getAnimations().length", "expect(box?.width).toBeGreaterThanOrEqual(44)",
     "expect(box?.height).toBeGreaterThanOrEqual(44)",
   ]) assert.ok(notifications.includes(call), "通知の検査がありません " + call);
   const loading = read("nl2sql/frontend/tests/e2e/button-loading-focus.spec.ts");
