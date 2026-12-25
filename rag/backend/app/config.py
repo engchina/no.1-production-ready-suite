@@ -42,6 +42,13 @@ from pr_backend_core.config import (
     product_settings_config,
     settings_env_name,
 )
+from pr_backend_core.graph_display import (
+    GRAPH_DISPLAY_DEFAULT_EXPAND_NODES,
+    GRAPH_DISPLAY_DEFAULT_INITIAL_NODES,
+    GRAPH_DISPLAY_DEFAULT_MAX_NODES,
+    GRAPH_DISPLAY_NODES_LIMIT,
+    GRAPH_DISPLAY_NODES_MIN,
+)
 from pr_backend_core.oci_genai_regions import DEFAULT_GENAI_REGION, GenAiRegion
 from pr_backend_core.output_budget import DEFAULT_ONLINE_MAX_OUTPUT_TOKENS
 from pr_backend_core.timezones import local_today
@@ -684,6 +691,22 @@ class Settings(
         default=CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
         ge=CHAT_ATTACHMENT_MAX_FILES_MIN,
         le=CHAT_ATTACHMENT_MAX_FILES_MAX,
+    )
+    # 図に出す数（共通の設定。#7176）。上限で打ち切らず、続きは 1 回ずつ足す。
+    graph_display_initial_nodes: int = Field(
+        default=GRAPH_DISPLAY_DEFAULT_INITIAL_NODES,
+        ge=GRAPH_DISPLAY_NODES_MIN,
+        le=GRAPH_DISPLAY_NODES_LIMIT,
+    )
+    graph_display_expand_nodes: int = Field(
+        default=GRAPH_DISPLAY_DEFAULT_EXPAND_NODES,
+        ge=GRAPH_DISPLAY_NODES_MIN,
+        le=GRAPH_DISPLAY_NODES_LIMIT,
+    )
+    graph_display_max_nodes: int = Field(
+        default=GRAPH_DISPLAY_DEFAULT_MAX_NODES,
+        ge=GRAPH_DISPLAY_NODES_MIN,
+        le=GRAPH_DISPLAY_NODES_LIMIT,
     )
 
     # --- OCI Generative AI（埋め込み / リランク）---

@@ -6,13 +6,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Network, Play, RotateCcw, Save, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
+import { GraphFigure } from "@/components/graph-search/GraphSearchClient";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { GraphBuildPanel } from "./GraphBuildPanel";
 import { GraphHistory } from "./GraphHistory";
-import { GraphOverview } from "./GraphOverview";
+import { GraphOverview, useGraphOverview } from "./GraphOverview";
 import { GraphTypes } from "./GraphTypes";
 import { graphPath, saveGraphSettings, validationError, type GraphSettings } from "./kb-graph";
 
@@ -24,19 +25,29 @@ const modes = (["automatic", "guided", "strict"] as const).map((value) => ({
   value, label: t(`knowledgeBases.graph.${value}`),
 }));
 
-type WorkspaceProps = { id: string; editable: boolean; onPublished: (build: string) => void };
+/** 公開中の Graph の図。Wiki の図と同じ形でカードの一番下に置き、開いている間だけ読む（D-7176）。 */
+function Figure({ id, name, build }: { id: string; name: string; build: string }) {
+  const [open, setOpen] = useState(false);
+  return <Disclosure surface="sunken" icon={Network} summary={t("graph.figure")} description={t("graph.figureHint")}
+    open={open} onOpenChange={setOpen} data-testid="kb-graph-figure">
+    {/* 版が替わったら、開いたまま新しい図を読む。 */}
+    {open && <GraphFigure key={build} id={id} name={name} />}
+  </Disclosure>;
+}
 
-export function KnowledgeBaseGraph({ id, editable, count, onPublished }: WorkspaceProps & { count: number }) {
+type WorkspaceProps = { id: string; name: string; editable: boolean };
+
+export function KnowledgeBaseGraph({ id, name, editable, count }: WorkspaceProps & { count: number }) {
   const [visited, setVisited] = useState(false);
   const access = useGraphPermissions(id);
   if (!access.any) return null;
   return <Disclosure icon={Network} summary={t("knowledgeBases.graph.title")} data-testid="knowledge-base-graph-settings"
     description={t("knowledgeBases.graph.scope", { count })} onOpenChange={(open) => { if (open) setVisited(true); }}>
-    {visited && <GraphWorkspace id={id} editable={editable} onPublished={onPublished} />}
+    {visited && <GraphWorkspace id={id} name={name} editable={editable} />}
   </Disclosure>;
 }
 
-function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
+function GraphWorkspace({ id, name, editable }: WorkspaceProps) {
   const access = useGraphPermissions(id);
   const [tab, setTab] = useState("build");
   const cache = useQueryClient();
@@ -72,6 +83,9 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
   const conflict = save.error instanceof ApiError && save.error.status === 409;
   const denied = unavailable(query.error) || unavailable(save.error);
   const title = t("knowledgeBases.graph.settings");
+  // どのタブにいても、構築が終わったら図を新しい版に替える。
+  const overview = useGraphOverview(id, query.data?.revision ?? 0, !denied);
+  const published = editable && !denied && overview.data?.published?.build_id;
   return <>
     <Tabs idPrefix="kb-graph" ariaLabel={t("knowledgeBases.graph.title")} value={tab} onChange={setTab} items={[
       { id: "build", label: t("knowledgeBases.graph.build"), icon: Play },
@@ -119,7 +133,7 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
     </TabPanel>
     <TabPanel idPrefix="kb-graph" id="build" value={tab}>
       <div className="min-w-0 space-y-4">
-        {!denied && <GraphOverview id={id} revision={query.data?.revision ?? 0} onPublished={onPublished} />}
+        {!denied && <GraphOverview id={id} revision={query.data?.revision ?? 0} />}
         {access.build && (!editable ? <Banner severity="warning" title={t("knowledgeBases.graph.archived")} /> :
           dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :
           query.isPending ? null :
@@ -127,6 +141,7 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
             <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />)}
       </div>
     </TabPanel>
-    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} denied={denied} onPublished={onPublished} /></TabPanel>}
+    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} denied={denied} /></TabPanel>}
+    {published && <Figure id={id} name={name} build={published} />}
   </>;
 }

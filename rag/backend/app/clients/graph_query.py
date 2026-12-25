@@ -7,7 +7,7 @@
 import json
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import oracledb
@@ -50,12 +50,14 @@ class GraphHead:
 
 @dataclass(frozen=True)
 class GraphHits:
-    """関数が返した順の ID。`entities` は見つかった関係の両端を含む。"""
+    """関数が返した順の ID。"""
 
     sources: list[GraphSource]
     entities: list[int]
     # 関係の番号 → 抽出のときにモデルが書いた短い説明。型を決めない構築では関係の型が無い。
     relations: dict[int, str]
+    # 関係の番号 → 両端のエンティティ。関係を読めるかは、呼び出し側が確かめる。
+    ends: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
 def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> GraphHead | None:
@@ -122,13 +124,15 @@ def query_graph(
     # 1 つの原文は 400 字ごとの断片に分かれて返る。最初に出た断片の順位を原文の順位にする。
     ids = list(dict.fromkeys(int(c["source"]["source_key"]["ID"]) for c in found["chunks"]))
     rows = _sources(connection, head, ids)
-    entities = [int(e["entity_id"]) for e in found.get("entities") or ()]
     relations = found.get("relationships") or ()
-    ends = [int(r[key]) for r in relations for key in ("source_entity_id", "target_entity_id")]
     return GraphHits(
         [rows[key] for key in ids if key in rows],
-        list(dict.fromkeys([*entities, *ends])),
+        list(dict.fromkeys(int(e["entity_id"]) for e in found.get("entities") or ())),
         {int(r["relationship_id"]): str(r.get("relationship_summary") or "") for r in relations},
+        {
+            int(r["relationship_id"]): (int(r["source_entity_id"]), int(r["target_entity_id"]))
+            for r in relations
+        },
     )
 
 

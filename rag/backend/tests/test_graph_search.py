@@ -38,7 +38,7 @@ def _graph(kb: str = "A", *, build: str = "v1", hidden: tuple[int, ...] = ()) ->
         item(i, source_id=a, target_id=b)
         for i, (a, b) in enumerate(((1, 2), (1, 3), (2, 4), (3, 4), (4, 1)), 1)
     ]
-    return SimpleNamespace(nodes=nodes, edges=edges, partial=False)
+    return SimpleNamespace(nodes=nodes, edges=edges, partial=False, truncated=False)
 
 
 def _ids(graph: SimpleNamespace) -> dict[str, str]:
@@ -47,7 +47,9 @@ def _ids(graph: SimpleNamespace) -> dict[str, str]:
 
 def test_kb_filter_precedes_top_k_and_never_merges_same_names() -> None:
     a, b = _graph(), _graph("B")
-    graph = SimpleNamespace(nodes=a.nodes + b.nodes, edges=a.edges + b.edges, partial=True)
+    graph = SimpleNamespace(
+        nodes=a.nodes + b.nodes, edges=a.edges + b.edges, partial=True, truncated=False
+    )
     result = search_graph(graph, Request(mode="browse"))
     assert result.partial and len(result.nodes) == 8 and len({n.id for n in result.nodes}) == 8
     assert {n.color_role for n in result.nodes} == {"primary", "group"}
@@ -171,7 +173,7 @@ def test_bounded_expansion_and_no_cycles() -> None:
         {"max_hops": 5},
         {"limit": True},
         {"limit": 0},
-        {"limit": 101},
+        {"limit": 5001},
         {"sql": "x"},
         {"strategy": "unsupported"},
     ],
