@@ -57,7 +57,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
 import { pickedFileName, useFileScope } from "@/components/search/file-scope";
-import { ExcludedSources, SelectedSources, fileScopeLabel } from "@production-ready/ui";
+import { ExcludedSources, MessageText, SelectedSources, fileScopeLabel } from "@production-ready/ui";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations } from "@/components/search/CitationList";
 import { answerNoticeItems } from "@/components/search/AnswerDetailsPanel";
