@@ -748,7 +748,9 @@ function OntologyFlow({
             const chosen = selectedNodeIdRef.current ? layoutPositionsRef.current.get(selectedNodeIdRef.current) : undefined;
             const left = chosen ? chosen.x * view.zoom + x : 0;
             const right = left + NODE_WIDTH * view.zoom;
-            const covered = chosen && left < previous.width && right > size.width - 16 && NODE_WIDTH * view.zoom <= size.width - 32;
+            const top = chosen ? chosen.y * view.zoom + view.y : 0;
+            const seen = left < previous.width && top < previous.height && top + NODE_HEIGHT * view.zoom > 0;
+            const covered = chosen && seen && right > size.width - 16 && NODE_WIDTH * view.zoom <= size.width - 32;
             void flow.setViewport({ ...view, x: x - (covered && size.width < previous.width ? right - size.width + 16 : 0), y: view.y + previous.top - size.top });
           }
         } else {

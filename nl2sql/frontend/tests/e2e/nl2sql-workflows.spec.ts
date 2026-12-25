@@ -7526,6 +7526,19 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
     return Math.abs(node.x + node.width / 2 - graph.x - graph.width / 2);
   }).toBeLessThanOrEqual(3);
   expect(await zoomOf()).toBeGreaterThanOrEqual(Math.max(0.9, zoom) - 0.01);
+  // 選んだノードが上へ外れているときも、開き直して図を横に動かさない。
+  await toggleDetails.click();
+  await expect(details).toHaveCount(0);
+  const pan = (name: string) => panel.getByTestId("ontology-graph-canvas").getByRole("button", { name, exact: true }).click();
+  const rightEdge = async () => { const box = await nodeBox("project-table"); return box.x + box.width; };
+  const wideGraph = await graphBox();
+  for (let i = 0; i < 30 && await rightEdge() < wideGraph.x + wideGraph.width - 40; i++) await pan("左へ移動");
+  for (let i = 0; i < 30 && (await nodeBox("project-table")).y + (await nodeBox("project-table")).height > wideGraph.y; i++) await pan("下へ移動");
+  await expect.poll(async () => { const box = await nodeBox("project-table"); return box.y + box.height; }).toBeLessThanOrEqual(wideGraph.y);
+  const aboveX = (await nodeBox("project-table")).x;
+  await toggleDetails.click();
+  await expect(details).toBeVisible();
+  await expect.poll(async () => Math.abs((await nodeBox("project-table")).x - aboveX)).toBeLessThanOrEqual(1);
   await clickOntologyEdge(page, panel.locator('.react-flow__edge[data-id="department-employee-join"]'));
   await expect(details.getByRole("heading", { name: "部署と従業員の Join", exact: true })).toBeVisible();
   await expect(details.getByTestId("ontology-edge-details")).toContainText("結合のキー（Join Key）");
