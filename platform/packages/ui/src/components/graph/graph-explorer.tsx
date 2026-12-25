@@ -532,7 +532,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const node = byId.get(id);
     if (!node) return "";
     const kind = kinds.find((item) => item.id === node.kind)?.label ?? "";
-    const state = node.expanded ? text.expandedState : node.expandable ? text.expandableState : "";
+    const state = node.expandable ? text.expandableState : node.expanded ? text.expandedState : "";
     return [kind, node.title ?? node.label, state].filter(Boolean).join("、");
   }, []);
 

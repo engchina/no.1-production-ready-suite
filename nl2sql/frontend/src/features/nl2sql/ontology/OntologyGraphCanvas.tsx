@@ -377,7 +377,6 @@ function OntologyFlow({
   // 旧方式の 13 種類の値が会話の保存に残っていても、絞り込まずに全体を出す（#6458）。
   const conceptKind = (conceptKinds as readonly string[]).includes(storedConceptKind) ? storedConceptKind : "";
   const [searchCursor, setSearchCursor] = useState(0);
-  const [showDetails, setShowDetails] = useState(false);
   const [disabledLegendGroups, setDisabledLegendGroups] = useState<Set<string>>(new Set());
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -394,6 +393,9 @@ function OntologyFlow({
     defaultViewMode ?? "all"
   );
   const currentViewMode = viewMode ?? internalViewMode;
+  // 列・列挙値は、全体では最初から出し、物理 ER と接地パスでは畳む（#7178）。利用者が選んだ後は、どの表示でもその選択に従う。
+  const [detailsChoice, setShowDetails] = useState<boolean>();
+  const showDetails = detailsChoice ?? currentViewMode === "all";
   const viewTabsId = useId();
   const cameras = useRef(new Map<OntologyGraphViewMode, {
     viewport?: Viewport;
@@ -473,7 +475,8 @@ function OntologyFlow({
       showDetails || detailCount === 0,
       forcedDetails
     );
-    if (disabledKinds.size === 0) return withDetails;
+    // 凡例での絞り込みは、凡例のある物理 ER・接地パスだけ。全体には戻す操作が無い（#7178）。
+    if (disabledKinds.size === 0 || currentViewMode === "all") return withDetails;
     const keep = new Set(
       withDetails.nodes.filter((node) => !disabledKinds.has(node.kind)).map((node) => node.id)
     );
@@ -493,22 +496,23 @@ function OntologyFlow({
     showDetails,
     detailCount,
     disabledKinds,
+    currentViewMode,
   ]);
 
   // 全体の表示は Cytoscape の探索の画布（OntologyConceptExplorer）が隣接のまとめと展開を持つ（#5922）。
   // 物理 ER と接地の表示は表・接地の対象を隠さない（#5908）。
   const visibleGraph = filteredGraph;
   const explorerPinned = useMemo(() => {
-    const keep = new Set([...(highlightNodeIds ?? []), ...searchMatchedNodeIds]);
-    if (selectedNodeId) keep.add(selectedNodeId);
-    for (const edge of filteredGraph.edges) {
-      if (edge.id === selectedEdgeId || (highlightEdgeIds ?? []).includes(edge.id) || (query && normalize(edge.relationship_name_ja).includes(query))) {
-        keep.add(edge.source_node_id);
-        keep.add(edge.target_node_id);
-      }
-    }
+    const keep = new Set(selectedNodeId ? [selectedNodeId] : []);
+    const pinnedEdges = new Set([selectedEdgeId, ...(highlightEdgeIds ?? [])]);
+    for (const edge of filteredGraph.edges) if (pinnedEdges.has(edge.id)) keep.add(edge.source_node_id).add(edge.target_node_id);
+    for (const id of highlightNodeIds ?? []) keep.add(id);
     return keep;
-  }, [filteredGraph.edges, highlightNodeIds, highlightEdgeIds, searchMatchedNodeIds, selectedNodeId, selectedEdgeId, query]);
+  }, [filteredGraph.edges, highlightNodeIds, highlightEdgeIds, selectedNodeId, selectedEdgeId]);
+  const explorerFound = useMemo(() => new Set([
+    ...searchMatchedNodeIds,
+    ...scopedGraph.edges.filter((edge) => query && normalize(edge.relationship_name_ja).includes(query)).flatMap((edge) => [edge.source_node_id, edge.target_node_id]),
+  ]), [scopedGraph.edges, searchMatchedNodeIds, query]);
   const explorer = useRef<GraphExplorerHandle>(null);
   const conceptView = currentViewMode === "all";
   const displayed = visibleGraph.edges.some((edge) => edge.id === selectedEdgeId);
@@ -1077,6 +1081,7 @@ function OntologyFlow({
             graph={visibleGraph}
             matched={new Set([...emphasis.searchNodes, ...emphasis.highlightNodes])}
             pinned={explorerPinned}
+            found={explorerFound}
             selectedNodeId={selectedNodeId}
             selectedEdgeId={selectedEdgeId}
             onSelectNode={onSelectNode}

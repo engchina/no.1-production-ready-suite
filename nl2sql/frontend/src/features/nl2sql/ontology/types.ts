@@ -205,9 +205,17 @@ export interface OntologyEdge {
   metadata?: Record<string, OntologyJsonValue>;
 }
 
+/** 図に出すノードの数（共通の設定 `PLATFORM_GRAPH_DISPLAY_*`。#7176）。 */
+export interface OntologyGraphDisplayLimits {
+  initial: number;
+  expand: number;
+  max: number;
+}
+
 export interface OntologyGraph {
   revision_id?: string;
   revision?: OntologyRevision;
+  display_limits?: OntologyGraphDisplayLimits;
   nodes: OntologyNode[];
   edges: OntologyEdge[];
 }

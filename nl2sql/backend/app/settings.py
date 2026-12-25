@@ -31,6 +31,13 @@ from pr_backend_core.config import (
     product_env_file,
     product_settings_config,
 )
+from pr_backend_core.graph_display import (
+    GRAPH_DISPLAY_DEFAULT_EXPAND_NODES,
+    GRAPH_DISPLAY_DEFAULT_INITIAL_NODES,
+    GRAPH_DISPLAY_DEFAULT_MAX_NODES,
+    GRAPH_DISPLAY_NODES_LIMIT,
+    GRAPH_DISPLAY_NODES_MIN,
+)
 from pr_backend_core.oci_genai_regions import DEFAULT_GENAI_REGION, GenAiRegion
 from pr_backend_core.output_budget import DEFAULT_ONLINE_MAX_OUTPUT_TOKENS
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
@@ -171,6 +178,22 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 解釈は pr_backend_core.chat_history_window（最後の更新が直近 N 日の会話だけを一覧に出す）。
     chat_history_days: int = Field(
         default=CHAT_HISTORY_DEFAULT_DAYS, ge=0, le=CHAT_HISTORY_DAYS_LIMIT
+    )
+    # 図に出すノードの数（共通の設定。#7176・#7178）。最初・1 回の展開で足す数・図の上限。
+    graph_display_initial_nodes: int = Field(
+        default=GRAPH_DISPLAY_DEFAULT_INITIAL_NODES,
+        ge=GRAPH_DISPLAY_NODES_MIN,
+        le=GRAPH_DISPLAY_NODES_LIMIT,
+    )
+    graph_display_expand_nodes: int = Field(
+        default=GRAPH_DISPLAY_DEFAULT_EXPAND_NODES,
+        ge=GRAPH_DISPLAY_NODES_MIN,
+        le=GRAPH_DISPLAY_NODES_LIMIT,
+    )
+    graph_display_max_nodes: int = Field(
+        default=GRAPH_DISPLAY_DEFAULT_MAX_NODES,
+        ge=GRAPH_DISPLAY_NODES_MIN,
+        le=GRAPH_DISPLAY_NODES_LIMIT,
     )
     # 会話の添付（共通の設定。#2517）。解釈は pr_system_settings.chat_attachments.limits。
     chat_attachment_ttl_hours: int = Field(

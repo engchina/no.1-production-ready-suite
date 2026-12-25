@@ -1,4 +1,5 @@
-import type { OntologyCardinality, OntologyGraph } from "./types";
+import { kindOf } from "./graphPalette";
+import type { OntologyCardinality, OntologyGraph, OntologyGraphDisplayLimits } from "./types";
 
 export type OntologyGraphViewMode = "grounding" | "all" | "physical_er";
 
@@ -131,4 +132,69 @@ export function ontologyGraphWithDetailVisibility(
         .map((node) => node.id)
     )
   );
+}
+
+/** 概念図の「全体」で、利用者が足したノード（shown）と、外した・折りたたんだノード（hidden）。 */
+export interface ConceptChanges {
+  shown: ReadonlySet<string>;
+  hidden: ReadonlySet<string>;
+}
+
+/**
+ * 図に足す・図から外す操作を記録する。`show` には操作したノード自身も入れる（選択や検索だけで出ていたノードが、
+ * 選択を外した・検索を消したときに消えないように）。新しく足したものが先で、上限では古いものから外れる。
+ */
+export function changeConcept({ shown, hidden }: ConceptChanges, show: readonly string[], hide: readonly string[] = []): ConceptChanges {
+  const added = new Set(show), dropped = new Set(hide);
+  return {
+    shown: new Set([...added, ...[...shown].filter((id) => !dropped.has(id))]),
+    hidden: new Set([...hidden, ...dropped].filter((id) => !added.has(id))),
+  };
+}
+
+/** 種類の優先（業務概念と表が先）。同じ優先の中は渡された順のまま。 */
+const isOverviewNode = (node: OntologyGraph["nodes"][number]) => ["business", "physical"].includes(kindOf(node.kind));
+
+/**
+ * 概念図の「全体」に出すノード（#7178）。最初は全部で、`initial` 件を超えるときだけ業務概念と表を先に選ぶ。
+ * `pinned`（選択・接地）を先に、`found`（検索の一致）は空いた分に出す。図に同時に出すのは `max` 件まで。
+ */
+export function conceptNodeIds(
+  nodes: OntologyGraph["nodes"], limits: OntologyGraphDisplayLimits, { shown, hidden }: ConceptChanges,
+  pinned: ReadonlySet<string> = new Set(), found: ReadonlySet<string> = new Set(),
+): Set<string> {
+  const present = new Set(nodes.map((node) => node.id));
+  const first = [...nodes.filter(isOverviewNode), ...nodes.filter((node) => !isOverviewNode(node))].slice(0, limits.initial).map((node) => node.id);
+  const ids = [...pinned, ...[...first, ...shown].filter((id) => !hidden.has(id)), ...found].filter((id) => present.has(id));
+  return new Set([...new Set(ids)].slice(0, limits.max));
+}
+
+/** 続きの 1 回分。まだ出していないノードが先で、利用者が外した・折りたたんだノードは最後。`among` は隣だけに絞る。 */
+export function nextConceptNodes(
+  nodes: OntologyGraph["nodes"], limits: OntologyGraphDisplayLimits, visible: ReadonlySet<string>, hidden: ReadonlySet<string>, among?: ReadonlySet<string>,
+): string[] {
+  const rank = (node: OntologyGraph["nodes"][number]) => (hidden.has(node.id) ? 2 : 0) + (isOverviewNode(node) ? 0 : 1);
+  return nodes.filter((node) => !visible.has(node.id) && (!among || among.has(node.id)))
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, Math.max(0, Math.min(limits.expand, limits.max - visible.size)))
+    .map((node) => node.id);
+}
+
+/** ノードの隣（向きと種類は区別しない）。 */
+export function conceptNeighbors(graph: OntologyGraph): ReadonlyMap<string, ReadonlySet<OntologyGraph["nodes"][number]>> {
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const neighbors = new Map(graph.nodes.map((node) => [node.id, new Set<OntologyGraph["nodes"][number]>()]));
+  for (const { source_node_id: from, target_node_id: to } of graph.edges) {
+    const source = nodes.get(from), target = nodes.get(to);
+    if (!source || !target || source === target) continue;
+    neighbors.get(from)!.add(target);
+    neighbors.get(to)!.add(source);
+  }
+  return neighbors;
+}
+
+/** 折りたたむと図から外す隣。業務概念と表以外と、図の中でこのノードにだけつながるもの。 */
+export function collapsibleNeighbors(id: string, neighbors: ReturnType<typeof conceptNeighbors>, visible: ReadonlySet<string>): string[] {
+  return [...neighbors.get(id) ?? []].filter((node) => visible.has(node.id)
+    && (!isOverviewNode(node) || [...neighbors.get(node.id)!].every((other) => other.id === id || !visible.has(other.id)))).map((node) => node.id);
 }

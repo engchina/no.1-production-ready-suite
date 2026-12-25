@@ -110,9 +110,7 @@
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "29b8648ee61f93af09b11cb2fc95ac77a82a3c3fb805a70f24342d7cc32c07b9",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "484d0845c398422782ec4d9a7e1538ea6bfcd24d7a589d168ce8df8f0a3d9069",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "dd036aa90b6ece0f305c7db5ed92f66ee716092a590f5a5c306695e27a54dae6",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "7ba8f74c5889068882383b93909bb055908a40cadcee0144a751ca59101c1e19",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "be58b19be0bc66718a6d8da74de9d80f142074922f9db99e60d81d09a08916ca",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "b801381ac1459a32018d82f0f861f7af8565170925c9e3a148aaa64ee201412f",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "5dec0e679cbc0698c353511902d975123541abb2fa8241d9c37f6323dae80bad"
     }
   },
@@ -136,6 +134,15 @@
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "6e0b0a2d3152a06b85035f766fd8447cd87b2bacba6210e2afa0e8af26e4e655",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "4783d1fa55ce0090629d6b7980a9273c057b62684947ee8bbf4fcd84cbb01a6a",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "fc995a0d7efb7a386bdd4df5260661df772d7b297cdb70a9b6f84ede56a33854"
+    }
+  },
+  {
+    "issue": 7178,
+    "date": "2026-12-25",
+    "scope": "概念図の「全体」に列・列挙値まで最初から出す（明暗。desktop）",
+    "files": {
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "377ea38b64ac42d274f1cfd63a764ec22475a6feb62b6360d6d6b0c2057d30c3",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "e931ab56cbb23f8a9efcee1b6362857ebe6d4788614e3168d83f12f8213dadfd"
     }
   }
 ]

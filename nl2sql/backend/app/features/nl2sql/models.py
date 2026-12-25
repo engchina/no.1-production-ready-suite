@@ -34,7 +34,7 @@ from pydantic import (
 )
 
 from .object_identity import normalize_object_part, qualified_object_name
-from .ontology_models import OntologySqlGenerationContext
+from .ontology_models import DisplayedGraph, OntologySqlGenerationContext
 
 _CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]")
 _MAX_SQL_ROW_LIMIT = 100000
@@ -1568,7 +1568,7 @@ class Nl2SqlSqlInterpretation(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-class Nl2SqlOntologyGraphSnapshot(BaseModel):
+class Nl2SqlOntologyGraphSnapshot(DisplayedGraph):
     """SQL 生成結果に同梱する profile-scoped Ontology graph snapshot。"""
 
     generation_projection: bool = False
