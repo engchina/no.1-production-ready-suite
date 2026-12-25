@@ -9,9 +9,11 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from app.clients.graph_query import (
+    Direction,
     GraphHead,
     GraphSource,
     graph_head,
+    has_undirected,
     locate,
     query_graph,
     walk,
@@ -93,6 +95,7 @@ def reach(
     keys: Sequence[str],
     start: str,
     *,
+    direction: Direction,
     hops: int,
     end: str | None = None,
 ) -> tuple[dict[str, set[int]], bool]:
@@ -115,7 +118,10 @@ def reach(
         ends = with_same_names(conn, head, ends)
     if not hops:
         return {kb: numbers}, False
-    reached, truncated = walk(conn, head, numbers, hops=hops, ends=ends)
+    # 無向の関係は格納した向きと逆にもたどる。種類ごとの向きは、読み直した後の探索が確かめる。
+    if direction != "both" and has_undirected(conn, head):
+        direction = "both"
+    reached, truncated = walk(conn, head, numbers, direction=direction, hops=hops, ends=ends)
     return {kb: with_same_names(conn, head, reached | (ends or set()))}, truncated
 
 

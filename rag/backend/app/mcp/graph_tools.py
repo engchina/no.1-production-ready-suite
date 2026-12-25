@@ -207,7 +207,9 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
                 request.limit = args.limit
         else:
             raise TypeError
-        only, truncated = reach(conn, keys, start, hops=request.max_hops, end=end)
+        only, truncated = reach(
+            conn, keys, start, direction=request.direction, hops=request.max_hops, end=end
+        )
         graph = load(only)
         output = search_graph(graph, request, operation=operation)
     result.nodes = output.nodes

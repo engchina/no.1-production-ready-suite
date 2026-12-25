@@ -8,11 +8,12 @@ import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import oracledb
 
 from app.clients.graph_candidate_cleanup import property_graph
+from app.clients.graph_config_store import _settings
 from app.clients.oracle import OracleConnectionProtocol, _fetch_all, _fetch_one, _int_value
 from app.rag.graph_search import item_key
 
@@ -20,6 +21,8 @@ from app.rag.graph_search import item_key
 _TOPK = {"topk_entities": 10, "topk_relationships": 20}
 # 1 回の `GRAPH_TABLE` で読む経路の数。読めない関係はこの後で外れる。
 _MAX_WALKS = 2000
+
+Direction = Literal["both", "out", "in"]
 
 
 class GraphRebuildRequired(RuntimeError):
@@ -201,19 +204,29 @@ def source_key(head: GraphHead, source: GraphSource) -> str:
     )
 
 
+def has_undirected(connection: OracleConnectionProtocol, head: GraphHead) -> bool:
+    """「向きを区別しない」関係の種類があるか。プロパティ・グラフは格納した向きしか持たない。"""
+    row = _fetch_one(
+        connection,
+        """SELECT c.revision,c.config_json,c.config_digest FROM rag_kb_graph_builds b
+        JOIN rag_kb_graph_configs c
+            ON c.knowledge_base_id=b.knowledge_base_id AND c.revision=b.config_revision
+        WHERE b.knowledge_base_id=:kb AND b.build_id=:build""",
+        {"kb": head.knowledge_base_id, "build": head.build_id},
+    )
+    return row is not None and any(not t.directed for t in _settings(row).config.relation_types)
+
+
 def walk(
     connection: OracleConnectionProtocol,
     head: GraphHead,
     starts: set[int],
     *,
+    direction: Direction,
     hops: int,
     ends: set[int] | None = None,
 ) -> tuple[set[int], bool]:
-    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティと、読み切れなかったか。
-
-    プロパティ・グラフは格納した向きしか持たず、向きを区別しない種類を見分けられない。
-    ここでは両向きに集め、向きは読み直した後の探索（`search_graph`）が種類ごとに確かめる。
-    """
+    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティと、読み切れなかったか。"""
     if type(hops) is not int or not 1 <= hops <= 4:
         raise ValueError("たどる段数を確認できません。")
     name = property_graph(head.name)
@@ -223,6 +236,7 @@ def walk(
         {"name": name},
     ):
         raise GraphRebuildRequired
+    left, right = {"out": ("-", "->"), "in": ("<-", "-"), "both": ("-", "-")}[direction]
     ids = "SELECT id FROM JSON_TABLE(:{},'$[*]' COLUMNS (id NUMBER PATH '$'))"
     binds = {"starts": json.dumps(sorted(starts))}
     if ends is not None:
@@ -231,7 +245,9 @@ def walk(
     truncated = False
     # 段ごとに固定の形で読み、途中のエンティティもすべて返す。同じ所へ戻る経路は読まない。
     for length in range(1, hops + 1):
-        steps = "".join(f"-[r{i} IS relation]-(v{i} IS entity)" for i in range(1, length + 1))
+        steps = "".join(
+            f"{left}[r{i} IS relation]{right}(v{i} IS entity)" for i in range(1, length + 1)
+        )
         columns = ",".join(f"v{i}.entity_id AS n{i}" for i in range(length + 1))
         where = [f"n0 IN ({ids.format('starts')})"]
         if ends is not None:
