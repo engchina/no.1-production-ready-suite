@@ -474,3 +474,31 @@ def test_a_rebuild_makes_the_given_node_unavailable(
         args = tools.Paths(**scope, source_id=start, target_id=end)
     with pytest.raises(KeyError):
         tools._read(Mock(), args)
+
+
+def test_a_rebuild_of_another_scope_keeps_the_neighbors(
+    store: Store, ask: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """起点の無いナレッジベースだけが再構築されたときは、読み直して答える。
+
+    integration: component
+    """
+    other = "b1"
+
+    def head(_conn: object, kb: str) -> GraphHead:
+        return GraphHead(kb, store.build if kb == "a" else other, "RAG_G_" + "A" * 20)
+
+    def rebuild() -> None:
+        nonlocal other
+        other = "b2"
+
+    monkeypatch.setattr(lookup, "graph_head", head)
+    monkeypatch.setattr(tools, "get_profile_scope", lambda *_a, **_kw: {"a": "A", "b": "B"})
+    store.normalize = False
+    store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 3)}
+    store.edges = {1: (1, 2)}
+    store.on_load = rebuild
+    result = tools._read(
+        Mock(), tools.Neighbors(search_answer_profile_id="p", node_id=store.key(1))
+    )
+    assert [node.label for node in result.nodes] == ["名前1", "名前2"]

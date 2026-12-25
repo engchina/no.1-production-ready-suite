@@ -323,7 +323,7 @@ def _browse(
         return only, order, waiting, truncated, graph
 
     only, order, waiting, truncated, graph = same_build(
-        conn, keys, read, again=operation == "search"
+        conn, keys, read, lost=lambda value: operation != "search" and not value[0]
     )
     # 隣は起点を除いて数える。経路は経路の数で分け、エンティティは図の上限まで入れる。
     nodes = most if operation == "paths" else limit + int(operation == "neighbors")

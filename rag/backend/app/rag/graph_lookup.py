@@ -77,22 +77,28 @@ class Found:
 
 
 def same_build[T](
-    conn: OracleConnectionProtocol, keys: list[str], read: Callable[[], T], *, again: bool = True
+    conn: OracleConnectionProtocol,
+    keys: list[str],
+    read: Callable[[], T],
+    *,
+    lost: Callable[[T], bool] | None = None,
 ) -> T:
     """番号を選んでから中身を読むまでに版が替わったら、1 回だけ読み直す。
 
     番号は版ごとに振るので、別の版の中身を読むと、空や別のノードの図になる。
-    ノードの ID を受け取る操作は `again=False` にする。ID は版を含み、読み直しても見つからない。
+    ノードの ID は版を含むので、読み直すと見つからないことがある（`lost`）。0 件の成功にしない。
     """
 
     def builds() -> dict[str, str]:
         return {kb: head.build_id for kb in keys if (head := graph_head(conn, kb))}
 
     before = builds()
-    for _ in range(1 + again):
+    for again in range(2):
         value = read()
         after = builds()
         if after == before:
+            if again and lost and lost(value):
+                break
             return value
         before = after
     raise KeyError

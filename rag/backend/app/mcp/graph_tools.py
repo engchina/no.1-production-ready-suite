@@ -226,7 +226,7 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
             )
             return only, truncated, load(only)
 
-        only, truncated, graph = same_build(conn, keys, explore, again=False)
+        only, truncated, graph = same_build(conn, keys, explore, lost=lambda value: not value[0])
         output = search_graph(graph, request, operation=operation)
     result.nodes = output.nodes
     result.edges = output.edges
