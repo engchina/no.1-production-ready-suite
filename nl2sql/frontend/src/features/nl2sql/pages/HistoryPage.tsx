@@ -255,7 +255,7 @@ function HistoryList({
   }, [requestSignature, abortAll]);
 
   const filtered = hasActiveHistoryFilters(filters);
-  // 件数の「N 件（全 M 件）」は既定の過去 7 日でも出す（7 日より前の実行があることを伝える。#3386）。
+  // 件数の「N 件（全 M 件）」は既定の過去 24 時間でも出す（それより前の実行があることを伝える。#3386）。
   const narrowed = isHistoryListNarrowed(filters);
   // 期間だけで絞り、その中に実行が無くそれより前にはある（期間を広げる操作を出す。#3386）。
   const periodOnlyEmpty = !hasActiveNonPeriodHistoryFilters(filters) && filters.period !== "all" && unfilteredTotal > 0;

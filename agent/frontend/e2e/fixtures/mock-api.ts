@@ -1782,7 +1782,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     const kind = query.get("kind");
     const since = query.get("since");
     // 画面は端末の今の時刻から期間の開始を求める。モックの記録は MOCK_NOW の時刻なので、backend の時計が
-    // MOCK_NOW にあるとみなし、今から同じ幅だけ前を期間の開始として比べる（既定の過去 7 日。#3386）。
+    // MOCK_NOW にあるとみなし、今から同じ幅だけ前を期間の開始として比べる（既定の過去 24 時間。#7189）。
     const sinceMs = since ? Date.parse(MOCK_NOW) - (Date.now() - Date.parse(since)) : null;
     const matched = visible.filter(
       (run) =>

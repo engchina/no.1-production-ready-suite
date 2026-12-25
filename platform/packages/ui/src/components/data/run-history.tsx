@@ -212,17 +212,17 @@ export function runListUsage(
 // ---------------------------------------------------------------------------
 // 絞り込みの値（部品は #1933 の `FilterSelect` を使う。ここは 3 製品で同じ選択肢と既定の文言）
 
-/** 期間の絞り込み。既定は `DEFAULT_RUN_PERIOD`（過去 7 日）。 */
+/** 期間の絞り込み。既定は `DEFAULT_RUN_PERIOD`（過去 24 時間）。 */
 export type RunPeriod = "all" | "24h" | "7d" | "30d";
 
 export const RUN_PERIODS: readonly RunPeriod[] = ["all", "24h", "7d", "30d"] as const;
 
 /**
- * 期間の既定（#3386）。3 製品の実行履歴の初期値・「条件をクリア」の戻り先・「既定と違う条件か」の基準。
- * 直近の実行を見る一覧なので過去 7 日にし、それより前は「すべて」を選ぶと出す（件数の「N 件（全 M 件）」と
+ * 期間の既定（#3386・#7189）。3 製品の実行履歴の初期値・「条件をクリア」の戻り先・「既定と違う条件か」の基準。
+ * 直近の実行を見る一覧なので過去 24 時間にし、それより前は「すべて」を選ぶと出す（件数の「N 件（全 M 件）」と
  * `RunHistoryPeriodEmptyState` で、隠れている実行があることを伝える）。
  */
-export const DEFAULT_RUN_PERIOD: RunPeriod = "7d";
+export const DEFAULT_RUN_PERIOD: RunPeriod = "24h";
 
 export const DEFAULT_RUN_PERIOD_LABELS: Record<RunPeriod, string> = {
   all: "すべて",

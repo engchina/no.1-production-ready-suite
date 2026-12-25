@@ -57,13 +57,13 @@ export const DEFAULT_HISTORY_FILTERS: HistoryFilters = {
   search: "",
   status: "all",
   kind: DEFAULT_HISTORY_KIND,
-  // 期間の既定は 3 製品で共通の過去 7 日（#3386）。明示に選んだ「すべて」は作業状態に残す。
+  // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。明示に選んだ「すべて」は作業状態に残す。
   period: DEFAULT_RUN_PERIOD,
   executor: "all",
 };
 
 /**
- * 保存していた値が壊れていても（古い版の `mine` など）、既定（種類は「品質評価以外」、期間は過去 7 日、ほかは
+ * 保存していた値が壊れていても（古い版の `mine` など）、既定（種類は「品質評価以外」、期間は過去 24 時間、ほかは
  * 「すべて」）として読む。
  */
 export function normalizeHistoryFilters(value: unknown): HistoryFilters {
@@ -89,12 +89,12 @@ export function hasActiveNonPeriodHistoryFilters(filters: HistoryFilters) {
   );
 }
 
-/** 検索語か絞り込みのどれかが既定（期間は過去 7 日）と違う（「条件をクリア」）。 */
+/** 検索語か絞り込みのどれかが既定（期間は過去 24 時間）と違う（「条件をクリア」）。 */
 export function hasActiveHistoryFilters(filters: HistoryFilters) {
   return hasActiveNonPeriodHistoryFilters(filters) || filters.period !== DEFAULT_RUN_PERIOD;
 }
 
-/** 一覧が全件より狭いか（件数の「N 件（全 M 件）」）。既定の過去 7 日も期間で絞っているので数える（#3386）。 */
+/** 一覧が全件より狭いか（件数の「N 件（全 M 件）」）。既定の過去 24 時間も期間で絞っているので数える（#3386）。 */
 export function isHistoryListNarrowed(filters: HistoryFilters) {
   return hasActiveNonPeriodHistoryFilters(filters) || filters.period !== "all";
 }
