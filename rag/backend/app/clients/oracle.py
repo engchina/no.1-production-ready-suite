@@ -14670,7 +14670,19 @@ def _ensure_default_knowledge_base(
         created_at=now,
         updated_at=now,
     )
-    _insert_knowledge_base(connection, knowledge_base)
+    try:
+        _insert_knowledge_base(connection, knowledge_base)
+    except Exception as exc:
+        # 同時に開いた別の要求が先に作った（#7204）。Oracle は失敗した文だけを戻すので、
+        # 同じ transaction で作られた行を読む。
+        created = (
+            _select_knowledge_base_by_name(connection, name)
+            if _is_unique_constraint_violation(exc)
+            else None
+        )
+        if created is None:
+            raise
+        return created
     return knowledge_base
 
 
@@ -14693,7 +14705,20 @@ def _ensure_default_search_answer_profile(
             created_at=now,
             updated_at=now,
         )
-        _insert_search_answer_profile(connection, view)
+        try:
+            _insert_search_answer_profile(connection, view)
+        except Exception as exc:
+            # ナレッジベースと同じく、先に作られた行を読む（#7204）。
+            created = (
+                _select_search_answer_profile_by_name(
+                    connection, DEFAULT_SEARCH_ANSWER_PROFILE_NAME
+                )
+                if _is_unique_constraint_violation(exc)
+                else None
+            )
+            if created is None:
+                raise
+            return _to_search_answer_profile_detail(created)
         return _to_search_answer_profile_detail(view)
 
     config = parse_search_answer_profile_config(existing.profile_config)
