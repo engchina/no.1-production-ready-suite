@@ -16,6 +16,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import {
+  MessageText,
   Banner,
   CombinedBanner,
   Button,
@@ -1422,7 +1423,7 @@ function SupportGuideForm({
         </div>
         {detail && dirty && !archived ? (
           <p className="text-xs text-fg-muted" data-testid="support-guide-save-first">
-            {t("supportGuides.saveFirst")}
+            <MessageText text={t("supportGuides.saveFirst")} />
           </p>
         ) : detail && !dirty && !archived && !detail.has_unpublished_changes ? (
           <p className="text-xs text-fg-muted">{t("supportGuides.upToDate")}</p>
@@ -1536,7 +1537,7 @@ function FormSection({ title, help, children }: { title: string; help: string; c
     <section className="min-w-0 space-y-3">
       <div className="space-y-0.5">
         <h5 className="text-sm font-semibold text-fg">{title}</h5>
-        <p className="text-xs leading-relaxed text-fg-muted">{help}</p>
+        <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={help} /></p>
       </div>
       {children}
     </section>

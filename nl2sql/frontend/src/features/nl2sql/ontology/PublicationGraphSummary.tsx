@@ -1,4 +1,4 @@
-import { Disclosure, ListScrollRegion } from "@production-ready/ui";
+import { MessageText, Disclosure, ListScrollRegion } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 import { summarizeOntologyGraph, type PublicationDefinition } from "./publicationSummary";
 import { listScrollLabel } from "@/lib/pagination-labels";
@@ -23,7 +23,7 @@ export function PublicationGraphSummary({ definitions }: { definitions: Publicat
         <dd className="tnum text-xl font-semibold">{count.value}</dd>
       </div>)}
     </dl>
-    {summary.objectCount > 0 && summary.linkCount === 0 && <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.graph.noLinks")}</p>}
+    {summary.objectCount > 0 && summary.linkCount === 0 && <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("markdownOntology.graph.noLinks")} /></p>}
     {/* オブジェクトの数（≒表の数）だけ増えるので、高い行の一覧の高さで止める（件数は上の dl。#4636）。 */}
     {summary.objects.length > 0 && <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.graph.objectList"))}><ul className="grid min-w-0 gap-2" aria-label={t("markdownOntology.graph.objectList")}>
       {summary.objects.map(object => <li key={object.apiName} className="min-w-0">

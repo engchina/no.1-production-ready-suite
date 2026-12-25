@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Database, HardDrive, RefreshCw, Server, SlidersHorizontal, SquareTerminal, type LucideIcon } from "lucide-react";
 import {
+  MessageText,
   notifyRefreshSuccess,
   Banner,
   CombinedBanner,
@@ -215,7 +216,7 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
               <dt className="text-fg-muted">{t("storage.card.repairedRuns")}</dt>
               <dd data-testid="runtime-storage-repaired">
                 <p>{t("storage.card.count", { count: repairedRuns })}</p>
-                <p className="text-fg-muted">{t("storage.card.repairedRunsHint")}</p>
+                <p className="text-fg-muted"><MessageText text={t("storage.card.repairedRunsHint")} /></p>
               </dd>
             </>
           ) : null}
@@ -230,8 +231,8 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
                   title: t("storage.skipped.title"),
                   children: (
                     <div className="space-y-2" data-testid="runtime-storage-skipped">
-                      <p>{t("storage.skipped.body", { runs: skippedRuns, agents: skippedAgents })}</p>
-                      <p>{t("storage.skipped.fix")}</p>
+                      <p><MessageText text={t("storage.skipped.body", { runs: skippedRuns, agents: skippedAgents })} /></p>
+                      <p><MessageText text={t("storage.skipped.fix")} /></p>
                     </div>
                   ),
                 }

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw } from "lucide-react";
 import {
+  MessageText,
   notifyRefreshSuccess,
   compareNames,
   Button,
@@ -470,7 +471,7 @@ function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
           <div className="space-y-1">
             {record.guardrail_warnings.map((warning) => (
               <p key={warning} className="text-xs text-warning-fg [overflow-wrap:anywhere]">
-                {warning}
+                <MessageText text={warning} />
               </p>
             ))}
           </div>

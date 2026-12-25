@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   InfoChip,
   Button,
   Card,
@@ -71,9 +72,9 @@ export function KnowledgeBaseExtractionFields({
     body = (
       <div className="space-y-3">
         <p className="text-sm text-fg-muted">
-          {inherits
+          <MessageText text={inherits
             ? t("knowledgeBases.extractionFields.inherited", { count: fields.length })
-            : t("knowledgeBases.extractionFields.own", { count: fields.length })}
+            : t("knowledgeBases.extractionFields.own", { count: fields.length })} />
         </p>
         {fields.length > 0 ? (
           <ul

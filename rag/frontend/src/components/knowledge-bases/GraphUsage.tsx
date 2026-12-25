@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { SideSheet, useMediaQuery } from "@production-ready/ui";
+import { MessageText, SideSheet, useMediaQuery } from "@production-ready/ui";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Build } from "./kb-graph";
@@ -24,7 +24,7 @@ function UsageDetails({ row }: { row: Build }) {
           <dd className="tnum">{usage.document_count == null ? missing : formatNumber(usage.document_count)}</dd></div>
         <div><dt className="text-xs text-fg-muted">{t("knowledgeBases.graph.usageChars")}</dt>
           <dd className="tnum">{usage.input_characters == null ? missing : formatNumber(usage.input_characters)}</dd>
-          <dd className="text-xs text-fg-muted">{t("knowledgeBases.graph.usageEstimate")}</dd></div>
+          <dd className="text-xs text-fg-muted"><MessageText text={t("knowledgeBases.graph.usageEstimate")} /></dd></div>
         <div><dt className="text-xs text-fg-muted">{t("knowledgeBases.graph.usageExtraction")}</dt>
           <dd className="break-all">{usage.extraction_model?.trim() || missing}</dd></div>
         <div><dt className="text-xs text-fg-muted">{t("knowledgeBases.graph.usageEmbedding")}</dt>

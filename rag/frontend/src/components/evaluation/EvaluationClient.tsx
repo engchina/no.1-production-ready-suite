@@ -1,4 +1,5 @@
 import {
+  MessageText,
   InfoChip,
   PageBody,
   PageHeader,
@@ -1162,7 +1163,7 @@ function MetricGroup({
         <h3 id={titleId} className="text-sm font-semibold text-fg">
           {title}
         </h3>
-        <p className="text-xs text-fg-muted">{description}</p>
+        <p className="text-xs text-fg-muted"><MessageText text={description} /></p>
       </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {metricNames.map((metric) => {
@@ -1227,7 +1228,7 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
     <section aria-labelledby={titleId} className="space-y-2" data-testid={titleId}>
       <div>
         <h3 id={titleId} className="text-sm font-semibold text-fg">{t("evaluation.verdict.title")}</h3>
-        <p className="text-xs text-fg-muted">{t("evaluation.verdict.description")}</p>
+        <p className="text-xs text-fg-muted"><MessageText text={t("evaluation.verdict.description")} /></p>
       </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {([["macroF1", summary?.macro_f1], ["accuracy", summary?.accuracy]] as const).map(([key, value]) => (
@@ -1359,11 +1360,11 @@ function CaseTable({
       </div>
       {exportContext ? (
         <p className="mb-2 text-xs text-fg-muted" data-testid="evaluation-export-helper">
-          {t(
+          <MessageText text={t(
             exportContext.hasSourceWorkbook
               ? "evaluation.export.helperUploaded"
               : "evaluation.export.helperGenerated"
-          )}
+          )} />
         </p>
       ) : null}
       {downloadError ? <Banner severity="danger">{downloadError}</Banner> : null}
@@ -1478,7 +1479,7 @@ function CaseQuestionCell({
               </span>
             ) : null}
           </div>
-          <p className="break-words text-xs font-normal text-fg-muted">{error.message}</p>
+          <p className="break-words text-xs font-normal text-fg-muted"><MessageText text={error.message} /></p>
         </div>
       ) : null}
       {result.answer_evaluation ? (
@@ -1562,7 +1563,7 @@ function CaseJudgement({
         <Disclosure variant="plain" size="sm" summary={t("evaluation.case.judgement.reason")}
           summaryProps={{ "data-testid": "evaluation-case-judgement-toggle" }}>
           <div className="grid min-w-0 gap-2 text-xs font-normal text-fg-muted">
-            {legacy ? <p>{t("evaluation.case.judgement.legacyNote")}</p> : null}
+            {legacy ? <p><MessageText text={t("evaluation.case.judgement.legacyNote")} /></p> : null}
             {reasons.length ? (
               <ul className="grid gap-1" data-testid="evaluation-case-judgement-reason">
                 {/* 食い違いの項目は「N. 回答: …」の次の行に字下げした「標準回答: …」が続く。字下げを保つ（#6100）。 */}

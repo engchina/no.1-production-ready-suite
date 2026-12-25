@@ -11,6 +11,7 @@ import {
 import { cn } from "../../lib/utils";
 import { DisclosureChevron } from "./disclosure-chevron";
 import { TEXT_ICON_SIZE } from "./text-icon";
+import { MessageText } from "./message-text";
 
 export type DisclosureVariant = "card" | "plain";
 export type DisclosureSurface = "surface" | "sunken";
@@ -190,7 +191,7 @@ export function Disclosure({
           {summary}
           {card && description ? (
             <span className="mt-0.5 block text-xs font-normal leading-relaxed text-fg-muted">
-              {description}
+              <MessageText text={description} />
             </span>
           ) : null}
         </span>

@@ -1,6 +1,6 @@
 "use client";
 
-import { PageBody } from "@production-ready/ui";
+import { MessageText, PageBody } from "@production-ready/ui";
 import { useId } from "react";
 import { Link } from "react-router-dom";
 
@@ -91,7 +91,7 @@ function PhaseGroup({
     <section className="space-y-3" aria-label={title}>
       <div>
         <h2 className="text-sm font-semibold text-fg">{title}</h2>
-        <p className="mt-0.5 text-xs text-fg-muted">{hint}</p>
+        <p className="mt-0.5 text-xs text-fg-muted"><MessageText text={hint} /></p>
       </div>
       <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {stages.map((item, index) => (

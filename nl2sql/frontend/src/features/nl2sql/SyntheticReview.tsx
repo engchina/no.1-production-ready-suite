@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Trash2 } from "lucide-react";
 import {
+  MessageText,
   apiErrorMessage,
   CombinedBanner,
   toast,
@@ -85,7 +86,7 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
         { id: "partial", severity: "warning", children: t("syntheticPreview.partial") },
     ]} />
     {!['applied', 'discarded'].includes(run.review_status ?? '') && <>
-      <p className="text-sm text-fg-muted">{t(expired ? "syntheticPreview.expired" : "syntheticPreview.retention")}</p>
+      <p className="text-sm text-fg-muted"><MessageText text={t(expired ? "syntheticPreview.expired" : "syntheticPreview.retention")} /></p>
       {canApply && <>
         <p className="text-sm">{t("syntheticPreview.viewed", { count: run.targets.filter(target => previews[target.table_name]).length, total: run.targets.length })}</p>
         <ExecutionConfirmationField value={confirmation} onChange={setConfirmation}

@@ -1,4 +1,4 @@
-import { Disclosure, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
+import { MessageText, Disclosure, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 import { DefinitionFields, TechnicalDetails } from "./ontologyResultPresentation";
 import { conceptLabel } from "./unifiedConcepts";
@@ -68,11 +68,11 @@ export function PublicationChanges({ differences, findings, definitions }: {
   return <section className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" aria-label={t("markdownOntology.changes.title")} data-testid="ontology-publication-differences">
     <h4 className="text-sm font-semibold">{t("markdownOntology.changes.title")}</h4>
     <p className="tnum break-words text-sm" data-testid="ontology-publication-change-summary">
-      {summary.total === 0
+      <MessageText text={summary.total === 0
         ? t("markdownOntology.changes.nothing")
         : summary.first
           ? t("markdownOntology.changes.first", { count: summary.total })
-          : t("markdownOntology.changes.summary", summary.counts)}
+          : t("markdownOntology.changes.summary", summary.counts)} />
     </p>
     {summary.total > 0 && <div className="grid min-w-0 gap-2">
       <h5 className="text-sm font-semibold">{t("markdownOntology.changes.review")}</h5>
@@ -84,7 +84,7 @@ export function PublicationChanges({ differences, findings, definitions }: {
             <ul className="grid min-w-0 gap-3" aria-label={t("markdownOntology.changes.review")}>{summary.review.map(row => <ChangeItem key={row.id} row={row} />)}</ul>
           </ListScrollRegion>
         </>
-        : <p className="text-sm text-fg-muted">{t("markdownOntology.changes.noReview")}</p>}
+        : <p className="text-sm text-fg-muted"><MessageText text={t("markdownOntology.changes.noReview")} /></p>}
     </div>}
     {!summary.first && summary.others.length > 0 && <Disclosure data-testid="ontology-publication-unchanged-issues"
       summary={t("markdownOntology.changes.ok")}

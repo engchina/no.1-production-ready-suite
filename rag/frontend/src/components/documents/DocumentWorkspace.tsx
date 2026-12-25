@@ -93,6 +93,7 @@ import { KnowledgeBaseScopePicker } from "@/components/knowledge-bases/Knowledge
 import { contentKindLabel } from "@/components/search/citation-evidence";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
+  MessageText,
   InfoChip,
   ApiErrorState,
   Banner,
@@ -1984,7 +1985,7 @@ export function DocumentWorkspace({
                 ))}
                 {extractionPaging}
                 {!extractionJsonQuery.data?.complete && extractionJsonQuery.data?.text_total && extractionJsonQuery.data.text_total > 8192 ? <section aria-label={t("flow.inspector.longElement")}>
-                  <p className="text-xs text-fg-muted">{t("flow.inspector.longElement")}</p>
+                  <p className="text-xs text-fg-muted"><MessageText text={t("flow.inspector.longElement")} /></p>
                   <InspectionContinuation offset={elementTextOffset} total={extractionJsonQuery.data.text_total} limit={8192} disabled={hasReviewEdits} onOffset={setElementTextOffset} />
                 </section> : null}
                 {!extractionJsonQuery.data?.complete && extractionJsonQuery.data?.cell_total && extractionJsonQuery.data.cell_total > 25 ? <section aria-label={t("flow.extraction.tableCells")}>
@@ -2052,7 +2053,7 @@ export function DocumentWorkspace({
                   {!chunkPreview.data && (chunkWindowQuery.data?.unlocated_total ?? 0) > 0 ? (
                     <section aria-labelledby="unlocated-chunks-title" data-testid="document-unlocated-chunks" className="space-y-3">
                       <h3 id="unlocated-chunks-title" className="text-sm font-semibold">{t("flow.chunks.unlocatedTitle")}</h3>
-                      <p className="text-sm text-fg-muted">{t("flow.chunks.unlocatedDescription")}</p>
+                      <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.unlocatedDescription")} /></p>
                       <InspectionContinuation offset={unlocatedOffset} total={chunkWindowQuery.data!.unlocated_total!} limit={25} rangeLabel={t("flow.chunks.unlocatedRange", {start: unlocatedOffset + 1, end: Math.min(unlocatedOffset + 25, chunkWindowQuery.data!.unlocated_total!), total: chunkWindowQuery.data!.unlocated_total!})} disabled={chunkWindowQuery.isFetching} onOffset={setUnlocatedOffset} />
                       <DocumentChunksPanel chunks={unlocatedChunks} loading={false} error={false}
                         selectedChunkId={selectedChunkId} testId="document-unlocated-chunk-list"
@@ -3025,7 +3026,7 @@ function ChunkPreviewControls({
             {t("flow.chunkPreview.title")}
           </h4>
           <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-            {t("flow.chunkPreview.description")}
+            <MessageText text={t("flow.chunkPreview.description")} />
           </p>
         </div>
         <Button
@@ -3701,7 +3702,7 @@ function DocumentClassificationEditor({
       contentClassName="space-y-3"
       data-testid="document-classification"
     >
-      <p className="text-xs text-fg-muted">{t("documents.classification.description")}</p>
+      <p className="text-xs text-fg-muted"><MessageText text={t("documents.classification.description")} /></p>
       <DocumentClassificationFields
         idPrefix="document-classification"
         value={form}
@@ -3825,7 +3826,7 @@ function DerivedChunkCard({ item, selected, focusOnOpen, onSource, children }: {
           </div>
           <p className="whitespace-pre-wrap break-words text-sm">{item.text}</p>
           {item.content_kind === "document_summary" ? (
-            <p className="text-sm text-fg-muted">{t("flow.chunks.wholeDocument")} {t("documents.summary.unmatched")}</p>
+            <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.wholeDocument")} /> <MessageText text={t("documents.summary.unmatched")} /></p>
           ) : !item.sources.length ? (
             <p className="text-sm text-fg-muted">{t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")}</p>
           ) : (

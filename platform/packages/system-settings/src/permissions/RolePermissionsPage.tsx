@@ -10,6 +10,7 @@ import {
 import { LockKeyhole, Plus, RefreshCw, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
+  MessageText,
   compareNames,
   Banner,
   CombinedBanner,
@@ -769,7 +770,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                           })}
                     </span>
                   </CardTitle>
-                  <p className="text-sm text-fg-muted">{m.permissionsHint}</p>
+                  <p className="text-sm text-fg-muted"><MessageText text={m.permissionsHint} /></p>
                 </div>
                 {roleManagementPath ? (
                   <ButtonLink
@@ -799,7 +800,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                     ) : null}
                     {permissionGroups.length === 0 ? (
                       <p className="rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
-                        {m.empty}
+                        <MessageText text={m.empty} />
                       </p>
                     ) : (
                       <div className="grid gap-3 lg:grid-cols-2">
@@ -1089,7 +1090,7 @@ function TargetFieldset<R extends PermissionRole>({
         {tm.title}
       </legend>
       <div data-fieldset-body className="grid gap-3">
-        {tm.hint ? <p className="text-sm text-fg-muted">{tm.hint}</p> : null}
+        {tm.hint ? <p className="text-sm text-fg-muted"><MessageText text={tm.hint} /></p> : null}
         {grantsAll ? (
           <Banner severity="info">{systemAdmin ? tm.grantsAllSystemAdmin : tm.grantsAllByPermission}</Banner>
         ) : (
@@ -1375,7 +1376,7 @@ function CustomTargetIdField({
             <div className={cn("space-y-1.5", rowWidth.footer)}>
               {options.hint ? (
                 <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-                  {options.hint}
+                  <MessageText text={options.hint} />
                 </p>
               ) : null}
               <FieldError id={errorId} message={error} />

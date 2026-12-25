@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   Card,
@@ -1702,16 +1703,16 @@ function ModelCatalogEditor({
         contentClassName="space-y-3 border-t border-border p-3"
       >
         <p id={REASONING_EFFORT_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.reasoningEffortHelp")}
+          <MessageText text={t("settings.model.enterprise.reasoningEffortHelp")} />
         </p>
         <p id={MAX_INPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.maxInputTokensHelp")}
+          <MessageText text={t("settings.model.enterprise.maxInputTokensHelp")} />
         </p>
         <p id={MAX_OUTPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.maxOutputTokensHelp")}
+          <MessageText text={t("settings.model.enterprise.maxOutputTokensHelp")} />
         </p>
         <p id={IMAGE_INPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.imageInputTokensHelp")}
+          <MessageText text={t("settings.model.enterprise.imageInputTokensHelp")} />
           {defaultImageInputTokens === undefined
             ? null
             : t("settings.model.enterprise.imageInputTokensDefaultHelp", {

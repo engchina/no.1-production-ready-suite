@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  MessageText,
   toast,
   Banner,
   ErrorState,
@@ -821,7 +822,7 @@ function ConfigTestStages({ stages }: { stages: readonly OciConfigTestStage[] })
             </span>
           </span>
           <span className="min-w-0 break-words text-xs leading-relaxed text-fg-muted">
-            {stage.message}
+            <MessageText text={stage.message} />
           </span>
         </li>
       ))}

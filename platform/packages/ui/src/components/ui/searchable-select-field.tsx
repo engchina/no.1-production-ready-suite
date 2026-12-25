@@ -32,6 +32,7 @@ import {
 import { Spinner } from "./spinner";
 import { isInsideAny, nearestScrollTop, selectPortalContainer } from "./select-field";
 import { SelectListEmpty } from "./select-list-empty";
+import { MessageText } from "./message-text";
 
 /** 一覧の下端からこの距離（px）まで来たら続きを読む。 */
 const LOAD_MORE_THRESHOLD_PX = 48;
@@ -518,7 +519,7 @@ export function SearchableSelectField({
       {popover}
       {helper ? (
         <p id={hintId} className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)}>
-          {helper}
+          <MessageText text={helper} />
         </p>
       ) : null}
       <FieldError id={errorId} message={error} className={widthClasses.text} />

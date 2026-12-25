@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Fieldset } from "./field-label";
 import { Skeleton } from "./skeleton";
+import { MessageText } from "./message-text";
 
 export interface RadioOption<T extends string = string> {
   value: T;
@@ -162,7 +163,7 @@ export function RadioOptionGroup<T extends string = string>({
                   </span>
                   {option.description ? (
                     <span id={descriptionId} className="break-words text-xs leading-5 text-fg-muted">
-                      {option.description}
+                      <MessageText text={option.description} />
                     </span>
                   ) : null}
                 </span>

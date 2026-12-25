@@ -12,6 +12,7 @@ import { SourceRecordView, type SourceRecordViewData } from "./source-record-vie
 import { SourceVersionStaleNotice } from "./source-version-stale-notice";
 import { isSourceVersionStale } from "../../lib/api-error";
 import { resolveContentLang } from "../../lib/content-lang";
+import { MessageText } from "../ui/message-text";
 
 export interface EvidenceReadingInput {
   occurrence?: string;
@@ -179,7 +180,7 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, downloa
       <TextField id={`citation-occurrence-${readingKey}`} name="occurrence" label={labels.candidates} helper={`候補は ${current.occurrence_count} 件です。`} type="number" min={1} max={current.occurrence_count} defaultValue={1} />
       <Button type="submit" variant="secondary" size="sm">選んだ位置を読む</Button>
     </form> : null}
-    {current && !current.occurrence_count && (current.anchor_status !== "exact" || !highlight) ? <p className="text-sm text-fg-muted" role="status">{current.anchor_status === "unresolved" || !highlight ? labels.unresolved : purpose === "selection" ? "保存された要素の範囲を表示しています。" : labels.approximate}</p> : null}
+    {current && !current.occurrence_count && (current.anchor_status !== "exact" || !highlight) ? <p className="text-sm text-fg-muted" role="status"><MessageText text={current.anchor_status === "unresolved" || !highlight ? labels.unresolved : purpose === "selection" ? "保存された要素の範囲を表示しています。" : labels.approximate} /></p> : null}
     {current?.outline.length ? <Disclosure summary={labels.outline} className="shrink-0" open={outline.key === readingKey && outline.open} onOpenChange={open => setOutline({ key: readingKey, open })} summaryProps={{ "data-testid": "evidence-reader-outline-toggle" }} contentClassName="max-h-[min(12rem,20dvh)] overflow-y-auto overscroll-contain" data-testid="evidence-reader-outline">
       <nav aria-label={labels.outline} className="flex flex-col items-start gap-1">
         {current.outline.map(item => <Button key={item.id} variant="ghost" size="sm" className="max-w-full whitespace-normal text-left" disabled={state.pending} onClick={() => read({ scope: "section", section_id: item.id })}>{item.title}</Button>)}
@@ -213,7 +214,7 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, downloa
           </div>)}
         </section>;
       })}
-      {!blocks.length && !state.pending && !state.error ? <p className="text-sm text-fg-muted">{labels.empty}</p> : null}
+      {!blocks.length && !state.pending && !state.error ? <p className="text-sm text-fg-muted"><MessageText text={labels.empty} /></p> : null}
     </div>
     <Button variant="secondary" size="sm" disabled={!last?.next_cursor || state.pending} onClick={() => read({ cursor: last!.next_cursor!, direction: "after" })}>{labels.after}<ArrowRight size={14} aria-hidden /></Button>
   </div>;

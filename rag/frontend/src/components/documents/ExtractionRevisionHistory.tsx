@@ -2,6 +2,7 @@ import { ArrowLeftRight, History, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  MessageText,
   Banner,
   Button,
   DEFAULT_PAGE_SIZE,
@@ -287,7 +288,7 @@ function RevisionNote({ row }: { row: ExtractionRevisionSummary }) {
     <span className="block min-w-[9rem] space-y-0.5 text-xs">
       {notes.map((note) => (
         <span key={note} className="block break-words">
-          {note}
+          <MessageText text={note} />
         </span>
       ))}
     </span>
@@ -417,7 +418,7 @@ function RevisionChange({ change }: { change: ExtractionRevisionElementChange })
         <RevisionText label={t("flow.review.revisions.after")} text={change.after} />
       </div>
       {change.truncated ? (
-        <p className="text-xs text-fg-muted">{t("flow.review.revisions.truncated")}</p>
+        <p className="text-xs text-fg-muted"><MessageText text={t("flow.review.revisions.truncated")} /></p>
       ) : null}
     </li>
   );

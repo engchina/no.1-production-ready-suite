@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   DataTable,
@@ -111,7 +112,7 @@ export function EvaluationRequestUpload({
           </Button>
         </div>
         <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-          {t("evaluation.input.description")}
+          <MessageText text={t("evaluation.input.description")} />
         </p>
         {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
       </div>
@@ -150,9 +151,9 @@ export function EvaluationRequestUpload({
       >
         <FileSpreadsheet size={20} className="text-accent-fg" aria-hidden />
         <p id={`${EVALUATION_UPLOAD_ID}-text`} className="break-all text-sm font-medium text-fg">
-          {fileName
+          <MessageText text={fileName
             ? t("evaluation.import.dropzoneReplace", { name: fileName })
-            : t("evaluation.import.dropzone")}
+            : t("evaluation.import.dropzone")} />
         </p>
         <p id={`${EVALUATION_UPLOAD_ID}-hint`} className="text-xs text-fg-muted">
           {t("evaluation.import.dropzoneHint", { rows: maxRows, size: maxMegabytes })}
@@ -182,7 +183,7 @@ export function EvaluationRequestUpload({
         summary={t("evaluation.import.guideSummary")}
         data-testid="evaluation-excel-guide"
       >
-        <p className="text-xs leading-relaxed text-fg-muted">{t("evaluation.import.templateHint")}</p>
+        <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("evaluation.import.templateHint")} /></p>
       </Disclosure>
 
       {notice ? <Banner severity="info">{notice}</Banner> : null}
@@ -288,7 +289,7 @@ function EvaluationImportSummary({ result }: { result: EvaluationImportResult })
             severity="warning"
             title={t("evaluation.import.warningsTitle", { file: result.file_name, count: warningCount })}
           >
-            <p>{t("evaluation.import.warningsHint")}</p>
+            <p><MessageText text={t("evaluation.import.warningsHint")} /></p>
             {warnings.length < warningCount ? (
               <p>
                 {t("evaluation.import.errorsTruncated", { shown: warnings.length, count: warningCount })}

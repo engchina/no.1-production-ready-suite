@@ -2,6 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  MessageText,
   Banner,
   toast,
   Button,
@@ -153,7 +154,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       <p className="text-sm text-fg-muted" data-testid="synthetic-run-checked">
         {t("syntheticRun.checkedAt", { time: formatDateTime(run.checked_at) })}
       </p>
-      {run.status === "unknown" && <p className="text-sm text-fg-muted">{t("syntheticRun.unknownHint")}</p>}
+      {run.status === "unknown" && <p className="text-sm text-fg-muted"><MessageText text={t("syntheticRun.unknownHint")} /></p>}
       {!runFinished(run) && !error && run.status !== "unknown" && <p className="text-sm text-fg-muted">{t("syntheticRun.continues")}</p>}
       <p className="text-xs text-fg-muted">{t("syntheticRun.targetCount", { count: run.targets.length })}</p>
       <div
@@ -190,7 +191,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       width="lg"
       className="min-w-0"
     />}
-    {(!run || run.preview) && <p className="text-xs text-fg-muted">{t("syntheticPreview.retention")}</p>}
+    {(!run || run.preview) && <p className="text-xs text-fg-muted"><MessageText text={t("syntheticPreview.retention")} /></p>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="secondary" size="sm" loading={feedback?.pending} icon={RefreshCw} onClick={() => void refreshStatus()}>{t("syntheticRun.refresh")}</Button>
     </div>

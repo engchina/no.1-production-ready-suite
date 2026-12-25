@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   PageBody,
   PageHeader,
   Button,
@@ -571,11 +572,11 @@ function UploadKnowledgeBasePicker({
           />
         ) : required ? (
           <p className="text-sm text-fg-muted">
-            {t("upload.knowledgeBases.emptyRestrictedHint")}
+            <MessageText text={t("upload.knowledgeBases.emptyRestrictedHint")} />
           </p>
         ) : (
           <div className="flex flex-col gap-3 text-sm text-fg-muted sm:flex-row sm:items-center sm:justify-between">
-            <span>{t("upload.knowledgeBases.emptyHint")}</span>
+            <span><MessageText text={t("upload.knowledgeBases.emptyHint")} /></span>
             {canManageKnowledgeBases ? (
               <ButtonLink
                 to={APP_ROUTES.knowledgeBases}

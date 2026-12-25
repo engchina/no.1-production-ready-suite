@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useSearchParams } from "react-router-dom";
 import { ClipboardList, Download, Eye, FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
 import {
+  MessageText,
   FieldSkeleton,
   Button,
   Card,
@@ -574,7 +575,7 @@ function EvaluationOverview({
                     onDelete={(item) => void confirmDeleteSet(item)}
                   />
                 )}
-                {running ? <p className="text-xs text-fg-muted">{t("evaluation.form.busy")}</p> : null}
+                {running ? <p className="text-xs text-fg-muted"><MessageText text={t("evaluation.form.busy")} /></p> : null}
               </>
             )}
           </CardContent>

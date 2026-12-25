@@ -28,6 +28,7 @@ import { RUN_FACT_IDENTIFIER_CLASS } from "./run-fact-identifier";
 import { formatRunDateTime, formatRunDuration, formatRunTokens } from "./run-history";
 import { hasRunStepDetails, RunStepDetailsView, runStepContent, type RunStepDetails } from "./run-step-details";
 import { DEFAULT_RUN_STATUS_LABELS, RunStatusBadge, type RunStatus, type RunStatusLabels } from "./run-status";
+import { MessageText } from "../ui/message-text";
 
 /*
  * 実行履歴の詳細（#1955）。3 製品の詳細を同じ順の節にそろえる:
@@ -523,7 +524,7 @@ export function RunProcessDetails({
       data-testid={testId}
     >
       <section aria-label={typeof title === "string" ? title : DEFAULT_RUN_DETAIL_LABELS.processDetails} className="grid min-w-0 gap-1">
-      {description ? <p className="text-xs text-fg-muted">{description}</p> : null}
+      {description ? <p className="text-xs text-fg-muted"><MessageText text={description} /></p> : null}
       {metadata ? <>
         <ProcessIdentifierRow label="Trace ID" value={traceId ?? null} trace />
         <ProcessIdentifierRow label={(traceLabels.processMetadata ?? DEFAULT_TRACE_DETAILS_LABELS.processMetadata!).conversationId} value={metadata.conversationId} />
@@ -1278,7 +1279,7 @@ function TraceSegmentContent({ summary, labels }: { summary: unknown; labels: Tr
   const trace = traceTimeline(summary, labels);
   const notSampled = summary && typeof summary === "object" && "sampled" in summary && summary.sampled === false;
   return trace ? <div className="grid min-w-0 gap-2">
-    <p className="text-xs text-fg-muted">{trace.steps.length === 0 ? labels.empty : trace.partial ? labels.partial : labels.measured}</p>
+    <p className="text-xs text-fg-muted"><MessageText text={trace.steps.length === 0 ? labels.empty : trace.partial ? labels.partial : labels.measured} /></p>
     {notSampled ? <p className="text-xs text-fg-muted">{labels.notSampled}</p> : null}
     {trace.traceId ? <TraceIdRow traceId={trace.traceId} labels={labels} /> : null}
     <RunTimeline steps={trace.steps} />
@@ -1302,7 +1303,7 @@ export function TraceDetails({ summary }: { summary: unknown }) {
     : [summary];
   return <Disclosure variant="plain" size="sm" summary={labels.title} open={open} onOpenChange={setOpen} summaryProps={{ "data-testid": "trace-details-toggle" }}>
     {open ? <div className="grid min-w-0 grid-cols-1 gap-3" data-testid="trace-details">
-      {segments.length === 0 ? <p className="text-xs text-fg-muted">{labels.empty}</p> : null}
+      {segments.length === 0 ? <p className="text-xs text-fg-muted"><MessageText text={labels.empty} /></p> : null}
       {segments.length === 1 ? <TraceSegmentContent summary={segments[0]} labels={labels} /> : segments.map((segment, index) => <div key={segment && typeof segment === "object" && "root_span_id" in segment && typeof segment.root_span_id === "string" ? segment.root_span_id : index}>
         <TraceSegmentDetails summary={segment} labels={labels} title={labels.segment(index + 1, segments.length)} defaultOpen={index === segments.length - 1} />
       </div>)}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlugZap, Plus, RotateCcw, RefreshCw, Save, Trash2 } from "lucide-react";
 import {
+  MessageText,
   Banner,
   Button,
   Card,
@@ -160,7 +161,7 @@ function McpSharedCredentialStatus({ connection }: { connection: McpConnectionSe
         <li key={row.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-0.5 pr-break-anywhere">
             <p className="text-sm font-medium text-fg">{row.label}</p>
-            <p className="text-xs leading-5 text-fg-muted">{row.hint}</p>
+            <p className="text-xs leading-5 text-fg-muted"><MessageText text={row.hint} /></p>
           </div>
           <StatusBadge
             className="shrink-0 self-start"
@@ -1091,7 +1092,7 @@ function McpConnectionEditor({
                           {t(a2a ? "settings.mcpConnections.trustA2a" : "settings.mcpConnections.trustAnnotations")}
                         </label>
                         <p id="mcp-trust-annotations-helper" className="text-xs leading-5 text-fg-muted">
-                          {t(
+                          <MessageText text={t(
                             a2a
                               ? builtin
                                 ? "settings.mcpConnections.trustA2aBuiltin"
@@ -1099,7 +1100,7 @@ function McpConnectionEditor({
                               : builtin
                                 ? "settings.mcpConnections.trustAnnotationsBuiltin"
                                 : "settings.mcpConnections.trustAnnotationsHelper"
-                          )}
+                          )} />
                         </p>
                       </div>
                     </FormGrid>

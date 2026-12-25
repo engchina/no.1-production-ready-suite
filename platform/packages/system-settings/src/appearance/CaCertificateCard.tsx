@@ -1,4 +1,5 @@
 import {
+  MessageText,
   ButtonLink,
   Card,
   CardContent,
@@ -109,7 +110,7 @@ export function CaCertificateCard({ messages: m, url = CA_CERTIFICATE_PATH, prob
                   </div>
                 ))}
               </dl>
-              <p className="mt-3 text-sm text-fg-muted">{m.caCertificateStepsAfter}</p>
+              <p className="mt-3 text-sm text-fg-muted"><MessageText text={m.caCertificateStepsAfter} /></p>
             </Disclosure>
           </div>
         ) : (

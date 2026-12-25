@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CalendarClock, History, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from "lucide-react";
 import {
+  MessageText,
   FieldSkeleton,
   Banner,
   Button,
@@ -958,12 +959,12 @@ function ApprovalToolsNotice({
                   </li>
                 ))}
               </ul>
-              <p>{t("automation.approvalTools.body")}</p>
+              <p><MessageText text={t("automation.approvalTools.body")} /></p>
               {canOpenToolPolicy ? null : <p>{t("automation.approvalTools.askAdmin")}</p>}
             </>
           ) : null}
           {data.warnings.map((warning) => (
-            <p key={warning}>{warning}</p>
+            <p key={warning}><MessageText text={warning} /></p>
           ))}
         </div>
       </Banner>

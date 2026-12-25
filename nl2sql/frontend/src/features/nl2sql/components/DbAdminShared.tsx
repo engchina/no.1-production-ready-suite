@@ -1,5 +1,6 @@
 import { useWorkspaceState, useResetExecutionConsent } from "@/components/WorkspaceState";
 import {
+  MessageText,
   apiErrorMessage,
   CopyButton,
   Button,
@@ -177,7 +178,7 @@ export function ManagementPanelHeader({
           </span>
           <span className="min-w-0">{title}</span>
         </h2>
-        {description && <p className="mt-1 text-sm text-fg-muted">{description}</p>}
+        {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
       </div>
       {action && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
     </div>
@@ -518,7 +519,7 @@ function SqlRecoveryExamples({ examples }: { examples: { label: string; sql: str
   return (
     <section className="grid min-w-0 gap-3" aria-label={t("dbAdmin.result.error.examples")}>
       <p className="text-xs font-semibold text-danger-fg">{t("dbAdmin.result.error.examples")}</p>
-      <p className="text-sm leading-6 text-fg/90">{t("dbAdmin.result.error.examples.hint")}</p>
+      <p className="text-sm leading-6 text-fg/90"><MessageText text={t("dbAdmin.result.error.examples.hint")} /></p>
       {examples.map((example) => (
         <div key={example.label} className="grid min-w-0 gap-2 rounded-md border border-border bg-surface p-3">
           <ContentActionBar ariaLabel={example.label} title={example.label}>
@@ -873,7 +874,7 @@ export function StatementRunnerCard({
         <Code2 size={20} aria-hidden="true" />
         {title}
       </h2>
-      {description && <p className="mt-1 text-sm text-fg-muted">{description}</p>}
+      {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
     </div>
   ) : (
     <CardTitle className="flex items-center gap-2">

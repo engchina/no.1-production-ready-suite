@@ -17,6 +17,7 @@ import { LoadMoreFooter } from "./load-more-footer";
 import { formatRunDuration } from "./run-history";
 import { RUN_TIMELINE_CHEVRON_SIZE, runTimelineHasChildren, resolveRunDetailLabels, RunStepStatusIcon, stepDurationMs, RunTimelineViewport, type RunDetailLabelsInput, type RunTimelineStep } from "./run-detail";
 import { RunStepDetailsView, RunStepTiming, runStepContent, runStepTechnicalFields } from "./run-step-details";
+import { MessageText } from "../ui/message-text";
 
 
 const CATEGORY_ICON = { model: Bot, tool: Wrench, stage: Layers };
@@ -128,7 +129,7 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
     <Tabs idPrefix={`${id}-order`} value={order} onChange={value => { setOrder(value as TraceOrder); setLimit(50); }} ariaLabel={labels.order} items={[{id: "hierarchy", label: labels.hierarchy}, {id: "time", label: labels.time}]} />
     </div>
     <TabPanel idPrefix={`${id}-order`} id={order} value={order}>
-      {!filtered.length ? <div className="grid gap-2 rounded-md border border-border p-4 text-sm"><p role="status">{labels.empty}</p>{hasFilters ? <Button variant="secondary" onClick={reset}>{labels.reset}</Button> : null}</div> :
+      {!filtered.length ? <div className="grid gap-2 rounded-md border border-border p-4 text-sm"><p role="status"><MessageText text={labels.empty} /></p>{hasFilters ? <Button variant="secondary" onClick={reset}>{labels.reset}</Button> : null}</div> :
         <div className="grid min-w-0 items-start gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className={cn("min-w-0 gap-2", mobileDetail ? "hidden @4xl:grid" : "grid")}>
             <div data-trace-list-scroll="" className={cn(INFORMATION_CARD_LIST_SCROLL_CLASS, "rounded-md border border-border bg-surface")}>

@@ -1,4 +1,4 @@
-import { TEXT_ICON_SIZE, toneIcon, toneText } from "@production-ready/ui";
+import { MessageText, TEXT_ICON_SIZE, toneIcon, toneText } from "@production-ready/ui";
 
 import {
   headingLevelInferenceNotice,
@@ -29,7 +29,7 @@ export function HeadingLevelInferenceNote({
           <WarningIcon size={TEXT_ICON_SIZE.xs} aria-hidden />
         </span>
       ) : null}
-      <span className="min-w-0">{notice.message}</span>
+      <span className="min-w-0"><MessageText text={notice.message} /></span>
     </p>
   );
 }

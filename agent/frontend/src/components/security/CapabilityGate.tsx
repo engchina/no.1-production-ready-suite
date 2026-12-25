@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Banner, PageBody, PageHeader } from "@production-ready/ui";
+import { MessageText, Banner, PageBody, PageHeader } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 
@@ -27,7 +27,7 @@ export function CapabilityGate({
       <PageHeader wide title={title} />
       <PageBody wide>
         <Banner severity="warning" title={t("capability.required.title")}>
-          <span data-testid="capability-required">{t("capability.required.description", { requirement })}</span>
+          <span data-testid="capability-required"><MessageText text={t("capability.required.description", { requirement })} /></span>
         </Banner>
       </PageBody>
     </>

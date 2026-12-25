@@ -33,6 +33,7 @@ import {
 import { SearchablePopover, useSearchablePopoverPosition } from "./searchable-popover";
 import { isInsideAny, nearestScrollTop, selectPortalContainer } from "./select-field";
 import { SelectListEmpty } from "./select-list-empty";
+import { MessageText } from "./message-text";
 
 /** ボタンの要約に名前を出す件数。残りは「他 N 件」にする（#5267）。 */
 export const SEARCHABLE_MULTI_SUMMARY_NAMES = 2;
@@ -629,7 +630,7 @@ export function SearchableMultiSelect({
       {popover}
       {helper ? (
         <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-          {helper}
+          <MessageText text={helper} />
         </p>
       ) : null}
       <FieldError id={errorId} message={error} />

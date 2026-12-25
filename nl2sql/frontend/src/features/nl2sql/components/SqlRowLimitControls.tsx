@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { FieldError, TextField } from "@production-ready/ui";
+import { MessageText, FieldError, TextField } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 
 export const DEFAULT_SQL_ROW_LIMIT = 100;
@@ -58,7 +58,7 @@ export function RowLimitField({
       />
       {/* sm 以上は 1 行。375px では折り返す（横スクロールの領域にするとキーボードで届かない。WCAG 2.1.1。#1671）。 */}
       <p id={helperId} className="text-xs leading-5 text-fg-muted sm:overflow-x-auto sm:whitespace-nowrap">
-        {helper}
+        <MessageText text={helper} />
       </p>
       <FieldError id={errorId} message={error} />
     </div>

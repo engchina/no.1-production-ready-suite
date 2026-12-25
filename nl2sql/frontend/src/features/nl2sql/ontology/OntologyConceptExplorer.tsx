@@ -1,6 +1,6 @@
 import { useAuth } from "@/features/security/AuthProvider";
 import { forwardRef, useMemo, useRef, useState } from "react";
-import { Button } from "@production-ready/ui";
+import { MessageText, Button } from "@production-ready/ui";
 import {
   GraphExplorer,
   graphRoleColors,
@@ -203,7 +203,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
         toolbar={
           <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden" aria-live="polite">
             {full ? (
-              <p className="text-sm text-fg-muted" data-testid="ontology-graph-full">{t("nl2sql.ontology.graphFull", { max: limits.max.toLocaleString("ja-JP"), count: remaining.toLocaleString("ja-JP") })}</p>
+              <p className="text-sm text-fg-muted" data-testid="ontology-graph-full"><MessageText text={t("nl2sql.ontology.graphFull", { max: limits.max.toLocaleString("ja-JP"), count: remaining.toLocaleString("ja-JP") })} /></p>
             ) : remaining > 0 ? (
               <Button type="button" size="sm" variant="secondary" onClick={showMore} data-testid="ontology-graph-more">
                 {t("nl2sql.ontology.graphMoreCount", { count: remaining.toLocaleString("ja-JP") })}

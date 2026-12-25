@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   Card,
@@ -154,7 +155,7 @@ export function TraceRecordingSettingsPage({
                     {m.enabledLabel}
                   </p>
                   <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
-                    {m.enabledHint}
+                    <MessageText text={m.enabledHint} />
                   </p>
                 </div>
                 <Switch
@@ -182,7 +183,7 @@ export function TraceRecordingSettingsPage({
                   ))}
                 </dl>
               </section>
-              <p className="text-xs leading-relaxed text-fg-muted">{m.historyHint}</p>
+              <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={m.historyHint} /></p>
                 </div>
               </fieldset>
               <FormActionBar

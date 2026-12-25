@@ -10,6 +10,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Database, Eye, FileSpreadsheet, Play, RefreshCw, Table2, Trash2, Upload, X } from "lucide-react";
 
 import {
+  MessageText,
   apiErrorMessage as sharedApiErrorMessage,
   compareNames,
   Button,
@@ -1327,7 +1328,7 @@ export function DataManagementPage() {
             {syntheticDataResults && <Banner severity={syntheticDataResults.results.rows.length === 0 ? "warning" : "info"}>
               <p>{t(selectedRun?.preview ? "syntheticPreview.resultHint" : "syntheticRun.currentData")}</p>
               <p>{t("syntheticRun.queryTime", { time: formatDateTime(syntheticQueryTime) })}</p>
-              {syntheticDataResults.results.rows.length === 0 && <p>{t(resultGeneratedRows === null ? "syntheticRun.unverifiedResult" : resultGeneratedRows > 0 ? "syntheticRun.mismatch" : "syntheticRun.zero")}</p>}
+              {syntheticDataResults.results.rows.length === 0 && <p><MessageText text={t(resultGeneratedRows === null ? "syntheticRun.unverifiedResult" : resultGeneratedRows > 0 ? "syntheticRun.mismatch" : "syntheticRun.zero")} /></p>}
             </Banner>}
             {selectedRun?.preview && <SyntheticReview key={selectedRun.run_id} run={selectedRun} previews={viewedPreviews}
               stale={Boolean(syntheticRuns.error || historicalRun.error)}
@@ -1899,7 +1900,7 @@ function CsvUploadWorkspace({
               </div>
             )}
             {result.hint && (
-              <p data-surface-tint="accent" className="rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2 text-accent-fg">{result.hint}</p>
+              <p data-surface-tint="accent" className="rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2 text-accent-fg"><MessageText text={result.hint} /></p>
             )}
             {result.sample_rows.length > 0 && (
               <div className="grid gap-1">

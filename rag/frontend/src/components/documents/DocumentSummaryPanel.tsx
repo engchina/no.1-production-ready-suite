@@ -1,4 +1,4 @@
-import { Button, CopyButton, CombinedBanner, ProcessingIndicator, Skeleton, StatusBadge, TimedLoadingState } from "@production-ready/ui";
+import { MessageText, Button, CopyButton, CombinedBanner, ProcessingIndicator, Skeleton, StatusBadge, TimedLoadingState } from "@production-ready/ui";
 import { RefreshCw, Sparkles } from "lucide-react";
 
 import { ApiErrorState } from "@/components/StateViews";
@@ -109,7 +109,7 @@ export function DocumentSummaryPanel({
                     children: (
                       <div className="space-y-1">
                         <p>{t(view.failure)}</p>
-                        {state.enabled && canRegenerate ? <p>{t("documents.summary.failedHint")}</p> : null}
+                        {state.enabled && canRegenerate ? <p><MessageText text={t("documents.summary.failedHint")} /></p> : null}
                       </div>
                     ),
                   }
@@ -140,11 +140,11 @@ export function DocumentSummaryPanel({
             </div>
           ) : view.kind === "failed" ? null : view.kind === "empty" && !busy ? (
             <p className="text-sm text-fg-muted" data-testid="document-summary-empty">
-              {!state.enabled
+              <MessageText text={!state.enabled
                 ? t("documents.summary.disabled")
                 : canRegenerate
                   ? t("documents.summary.empty")
-                  : t("documents.summary.emptyBeforeIndex")}
+                  : t("documents.summary.emptyBeforeIndex")} />
             </p>
           ) : null}
         </>

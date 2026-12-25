@@ -1,4 +1,5 @@
 import {
+  MessageText,
   CombinedBanner,
   Disclosure,
   FormActionBar,
@@ -93,7 +94,7 @@ export function DocumentVersionEditor({ document: doc }: { document: DocumentDet
       contentClassName="space-y-3"
       data-testid="document-version"
     >
-      <p className="text-sm text-fg-muted">{t("documents.version.description")}</p>
+      <p className="text-sm text-fg-muted"><MessageText text={t("documents.version.description")} /></p>
       {superseded ? (
         <p className="break-words text-sm text-fg" data-testid="document-version-superseded-by">
           {t("documents.version.replacedBy")}{" "}

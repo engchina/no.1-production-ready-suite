@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner, ButtonLink, Card, CardContent, CardHeader, CardTitle, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
   SaveErrorBanner, SelectField, TextField, TimedLoadingState, toast,
 } from "@production-ready/ui";
@@ -150,9 +151,9 @@ function PolicyForm() {
             options={REASONING_EFFORT_OPTIONS} helper={t("settings.graph.reasoningEffortHelp")}
             onValueChange={(reasoning_effort) => change({ ...value, reasoning_effort })} />
         </FormGrid>
-        <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{t("settings.graph.embedding", {
+        <p className="text-sm text-fg-muted [overflow-wrap:anywhere]"><MessageText text={t("settings.graph.embedding", {
           model: data.embedding_model || t("settings.graph.unset"), region: data.embedding_region,
-        })}</p>
+        })} /></p>
         <h3 className="border-t border-border pt-4 text-sm font-semibold">{t("settings.graph.limits")}</h3>
         <FormGrid>
           {fields.map((name) => <TextField key={name} id={`graph-${name}`} width="sm" label={t(`settings.graph.${name}`)}

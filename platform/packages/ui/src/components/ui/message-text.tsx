@@ -1,10 +1,11 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 
 /** 句読点優先で折り返すメッセージ本文。 */
 export interface MessageTextProps {
-  text: string;
+  /** 文字列は文末で折り返す。文字列でない内容（要素など）は、渡されたまま描く（#7190）。 */
+  text: ReactNode;
   className?: string;
 }
 
@@ -121,6 +122,7 @@ export function segmentMessageText(text: string, locale = "ja"): MessageTextSegm
  * 横方向へはみ出さない。
  */
 export function MessageText({ text, className }: MessageTextProps) {
+  if (typeof text !== "string") return <>{text}</>;
   const segments = segmentMessageText(text);
   if (segments.length === 0) return null;
 

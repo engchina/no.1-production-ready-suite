@@ -1,4 +1,4 @@
-import { RunProgressCard, callBodyPath, CollapsedListToggle, useCollapsedList, CombinedBanner } from "@production-ready/ui";
+import { MessageText, RunProgressCard, callBodyPath, CollapsedListToggle, useCollapsedList, CombinedBanner } from "@production-ready/ui";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, ListChecks, Play, Sparkles } from "lucide-react";
@@ -730,20 +730,20 @@ function DbAdminChatTurn({
             data-testid={`${TEST_ID}-run-all-region`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="min-w-0 text-sm text-fg-muted">{t("dbAdminChat.runAll.hint", { count: total })}</p>
+              <p className="min-w-0 text-sm text-fg-muted"><MessageText text={t("dbAdminChat.runAll.hint", { count: total })} /></p>
               {/* 確認語の要る「すべて実行」のボタンは確認語の欄の横に出す。 */}
               {readOnly || (plan.requires_confirmation && !plan.blocked) ? null : runAllButton}
             </div>
             {plan.blocked ? (
               // 止める文を黙って飛ばさない: 「すべて実行」は押せず、理由をボタンの直下に出す。
               <p className="text-xs text-fg-muted" data-testid={`${TEST_ID}-run-all-blocked`}>
-                {t("dbAdminChat.runAll.blocked", { statements: dbAdminChatBlockedStatementLabels(plan) })}
+                <MessageText text={t("dbAdminChat.runAll.blocked", { statements: dbAdminChatBlockedStatementLabels(plan) })} />
               </p>
             ) : null}
             {plan.requires_confirmation && !plan.blocked && !readOnly ? (
               <>
                 <Banner severity="warning">
-                  <p>{t("dbAdminChat.runAll.transaction")}</p>
+                  <p><MessageText text={t("dbAdminChat.runAll.transaction")} /></p>
                   {plan.implicit_commit ? <p className="mt-1">{t("dbAdminChat.warning.implicitCommit")}</p> : null}
                 </Banner>
                 <ExecutionConfirmationField
@@ -997,7 +997,7 @@ function DbAdminChatStatement({
                 severity: "warning",
                 children: (
                   <>
-                    <p>{t("dbAdminChat.warning.mutation")}</p>
+                    <p><MessageText text={t("dbAdminChat.warning.mutation")} /></p>
                     {statement.implicit_commit ? <p className="mt-1">{t("dbAdminChat.warning.implicitCommit")}</p> : null}
                   </>
                 ),

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Bot, FlaskConical, Rocket, RotateCcw, Save } from "lucide-react";
 import {
+  MessageText,
   FieldSkeleton,
   Banner,
   CombinedBanner,
@@ -646,7 +647,7 @@ export function AgentEditorView({
               </div>
               {publishBlocked ? (
                 <p className="text-xs text-fg-muted" data-testid="agent-save-before-publish">
-                  {t("agent.version.saveBeforePublish")}
+                  <MessageText text={t("agent.version.saveBeforePublish")} />
                 </p>
               ) : null}
               {/* 公開の状態の案内は版の区画の 1 つの枠（messaging.md §3.4.3。#5183）。 */}
