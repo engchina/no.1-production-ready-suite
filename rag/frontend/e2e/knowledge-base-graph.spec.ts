@@ -1015,14 +1015,28 @@ test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再
   await expect(progress).toContainText(WIKI_STAGES[5]);
 });
 
-test("検索前の案内は白い箱（見出しと補足）で、プロファイルが無いときは作成の導線を出す (#6243)", { tag: "@responsive" }, async ({ page }) => {
+test("検索前の案内は RAG 検索と同じ箱と文で、プロファイルが無いときは作成の導線を出す (#6243・#7159)", { tag: "@responsive" }, async ({ page }) => {
   await data(page);
   await page.goto("/wiki-search");
-  // プロファイルが未選択でも、検索前の案内（見出し = 画面の説明、補足 = 原文を選ぶとできること）を白い箱の中に出す。
-  const guide = page.locator("[data-card]").filter({ hasText: "原文と関連資料を検索します。" });
-  await expect(guide).toContainText("原文を選ぶと、関係を図で確かめたり、選んだ原文でチャットに質問したりできます。");
+  // プロファイルが未選択でも、検索前の案内を白い箱の中に出す。
+  const guide = page.locator("[data-card]").filter({ hasText: "質問を入力して「検索」を押してください。" });
+  await expect(guide).toBeVisible();
+  // 足りない欄は「検索」を押したときに欄の下で知らせ、先の欄へフォーカスを移す。
+  const run = page.getByRole("button", { name: "検索", exact: true });
+  const noProfile = page.getByText("対象の検索・回答プロファイルを選択してください。");
+  const noQuestion = page.getByText("質問を入力してください。");
+  await expect(noProfile.or(noQuestion)).toHaveCount(0);
+  await run.click();
+  await expect(noProfile).toBeVisible();
+  await expect(noQuestion).toBeVisible();
+  await expect(page.locator("#wiki-search-profile")).toBeFocused();
+  await expectNoPageOverflow(page);
   await selectSearchAnswerProfile(page, profiles[0].name);
-  await expect(guide).toContainText("原文を選ぶと、関係を図で確かめたり、選んだ原文でチャットに質問したりできます。");
+  await expect(noProfile).toHaveCount(0);
+  await page.locator("#wiki-question").press("Enter");
+  await expect(noQuestion).toBeVisible();
+  await expect(page.locator("#wiki-question")).toBeFocused();
+  await expect(guide).toBeVisible();
   // プロファイルが 1 件も無いときは、質問の欄を出さず、RAG 検索と同じ案内と作成の導線だけを出す。
   await page.route("**/api/search-answer-profiles**", (r) => r.fulfill({ json: ok(paged([])) }));
   await page.reload();
