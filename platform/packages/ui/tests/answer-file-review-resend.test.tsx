@@ -139,11 +139,11 @@ describe("AnswerFileReview の資料を選んで送り直す面（#6053・#6057�
     expect(labelled(names[6], "checkbox")!.disabled).toBe(false);
   });
 
-  it("上限は 2 つの方法の両方に掛かり、状態が上限を持たないときは予備の値で止める", async () => {
-    expect(FILE_REVIEW_DEFAULT_SELECTION_LIMIT).toBe(5);
+  it("上限は 2 つの方法の両方に掛かり、状態が上限を持たないときは予備の値を使う", async () => {
+    expect(FILE_REVIEW_DEFAULT_SELECTION_LIMIT).toBe(50);
     expect(selectionLimit({ selection_limit: 3 })).toBe(3);
-    for (const value of [null, 0, -1, 2.5, Number.NaN]) expect(selectionLimit({ selection_limit: value })).toBe(5);
-    await open(snapshot({}, null));
+    for (const value of [null, 0, -1, 2.5, Number.NaN]) expect(selectionLimit({ selection_limit: value })).toBe(50);
+    await open(snapshot());
     await click(labelled(MIX, "radio")!);
     for (const name of names.slice(0, 5)) await click(labelled(name, "checkbox")!);
     expect(labelled(names[5], "checkbox")!.disabled).toBe(true);
