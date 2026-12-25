@@ -24,6 +24,7 @@ import {
   StatusBadge,
   TimedLoadingState,
   toast,
+  notifyRefreshSuccess,
   useActionPending,
   type CombinedBannerItem,
   INFORMATION_TABLE_ROW_CLASS,
@@ -383,8 +384,7 @@ export function SystemTablesCard({
     setRecreateInput("");
     setOperationError(null);
     setRestartNotice(null);
-    const result = await manualRefresh.track(() => statusQuery.refetch());
-    if (!result.error) toast.success(text("settings.database.systemTables.refreshed"));
+    await manualRefresh.track(() => notifyRefreshSuccess(text("settings.database.systemTables.refreshed"), statusQuery.refetch()));
   };
 
   const statusLabel = (status: SystemTableSchemaStatus) =>

@@ -1,4 +1,4 @@
-import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState } from "@production-ready/ui";
+import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState, notifyRefreshSuccess, useActionPending } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, RefreshCw } from "lucide-react";
 import { ApiErrorState } from "@/components/StateViews";
@@ -23,18 +23,24 @@ type Estimate = {
   blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "DOCUMENT_LIMIT" | "CONCURRENCY_LIMIT" | null;
 };
 
-export function GraphBuildPanel({ id, settings, onStarted }: {
-  id: string; settings: GraphSettings; onStarted: () => void;
+const estimateQuery = (id: string, revision: number) => ({
+  queryKey: ["kb-graph-estimate", id, revision],
+  queryFn: async ({ signal }: { signal: AbortSignal }) => ({
+    ...await graphPost<Estimate>(id, "estimates", {}, signal),
+    // 同じ確認内容の再送には同じキーを使う。
+    request_key: requestKey(),
+  }),
+  retry: false, gcTime: 0,
+});
+
+export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: {
+  id: string; settings: GraphSettings;
+  onRefreshSettings: () => Promise<{ isSuccess: boolean; data?: GraphSettings }>; onStarted: () => void;
 }) {
   const cache = useQueryClient();
   const query = useQuery({
-    queryKey: ["kb-graph-estimate", id, settings.revision],
-    queryFn: async ({ signal }) => ({
-      ...await graphPost<Estimate>(id, "estimates", {}, signal),
-      // 同じ確認内容の再送には同じキーを使う。
-      request_key: requestKey(),
-    }),
-    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    ...estimateQuery(id, settings.revision),
+    refetchOnWindowFocus: false,
     // 構築が終わったら、開いたままでも再構築できるようにする（#7170）。
     refetchInterval: ({ state }) => state.data?.blocking_reason === "BUSY" ? 5000 : false,
   });
@@ -51,14 +57,19 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       onStarted();
     },
   });
-  const refresh = () => {
+  const manualRefresh = useActionPending();
+  const recheck = async () => {
     start.reset();
-    void cache.invalidateQueries({ queryKey: ["kb-graph-settings", id] });
-    void query.refetch();
+    // 見積もりは設定の版ごと。設定を待ってから今の版で取り、両方の成功で成功とする（#7185）。
+    const { isSuccess, data: latest } = await onRefreshSettings();
+    if (!isSuccess || !latest) return { isSuccess: false };
+    return cache.fetchQuery(estimateQuery(id, latest.revision))
+      .then(() => ({ isSuccess: true }), () => ({ isSuccess: false }));
   };
   if (query.isPending) return <TimedLoadingState operationKey={`graph-estimate-${id}`} label={t("knowledgeBases.graph.checking")}>
     <FormSkeleton fields={2} /></TimedLoadingState>;
-  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} onRetry={refresh} />;
+  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} 
+    retrying={manualRefresh.pending} onRetry={() => void manualRefresh.track(recheck)} />;
   const data = query.data;
   const stale = data.config_revision !== settings.revision || (start.error instanceof ApiError && start.error.status === 409);
   const reason = data.blocking_reason ?? (!data.can_start || !data.policy_digest ? "WORKER_UNAVAILABLE" : null);
@@ -72,13 +83,21 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
     [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unknown")],
     [t("knowledgeBases.graph.mode"), t(`knowledgeBases.graph.${config.mode}`)],
   ];
-  return <div className="min-w-0 space-y-4">
-    <dl className="grid grid-cols-1 gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 lg:grid-cols-3">
-      {summary.map(([label, value]) => <div key={label} className="min-w-0">
-        <dt className="text-xs text-fg-muted">{label}</dt>
-        <dd className="mt-1 break-all text-sm font-medium">{value}</dd>
-      </div>)}
-    </dl>
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <section aria-label={t("knowledgeBases.graph.target")} className="space-y-3 rounded-lg border border-border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.target")}</h3>
+        <Button type="button" variant="secondary" size="sm" className="sm:ml-auto" icon={RefreshCw} disabled={start.isPending}
+          loading={manualRefresh.pending}
+          onClick={() => void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), recheck()))}>{t("knowledgeBases.graph.recheck")}</Button>
+      </div>
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {summary.map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="text-xs text-fg-muted">{label}</dt>
+          <dd className="mt-1 break-all text-sm font-medium">{value}</dd>
+        </div>)}
+      </dl>
+    </section>
     {stale ? <Banner severity="warning" title={t("knowledgeBases.graph.stale")} /> :
       reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`, {
         count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
@@ -86,11 +105,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
         { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
-    <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
-        onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
-      <Button type="button" icon={RefreshCw} variant="secondary" disabled={start.isPending} loading={query.isFetching}
-        onClick={refresh}>{t("knowledgeBases.graph.recheck")}</Button>
-    </div>
+    <Button type="button" className="justify-self-start" icon={Play} disabled={stale || !!reason || query.isFetching || manualRefresh.pending} loading={start.isPending}
+      onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
   </div>;
 }

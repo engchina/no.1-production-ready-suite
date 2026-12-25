@@ -1,4 +1,4 @@
-import { Button, CombinedBanner, Skeleton, StatusBadge } from "@production-ready/ui";
+import { Button, CombinedBanner, Skeleton, StatusBadge, notifyRefreshSuccess, useActionPending } from "@production-ready/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Trash2 } from "lucide-react";
 import { ApiErrorState } from "@/components/StateViews";
@@ -54,6 +54,7 @@ export function GraphOverview({ id, revision }: { id: string; revision: number }
       cache.invalidateQueries({ queryKey: [`kb-graph-${name}`, id] }))),
   });
   const query = useGraphOverview(id, revision);
+  const manualRefresh = useActionPending();
   if (query.isPending) return <Skeleton className="h-24 w-full" />;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.overview.error")} onRetry={() => void query.refetch()} />;
   const { published, change_reasons: changes, active_build: active } = query.data;
@@ -79,8 +80,8 @@ export function GraphOverview({ id, revision }: { id: string; revision: number }
       <div className="ml-auto flex flex-wrap gap-2">
         {published && access.publish && <Button size="sm" variant="danger" icon={Trash2} loading={remove.isPending}
           onClick={() => void askDelete()}>{t("knowledgeBases.graph.delete")}</Button>}
-        <Button size="sm" variant="secondary" icon={RefreshCw} loading={query.isFetching && !remove.isPending}
-          onClick={() => { remove.reset(); void query.refetch(); }}>{t("knowledgeBases.graph.overview.refresh")}</Button>
+        <Button size="sm" variant="secondary" icon={RefreshCw} loading={manualRefresh.pending}
+          onClick={() => { remove.reset(); void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), query.refetch())); }}>{t("knowledgeBases.graph.overview.refresh")}</Button>
       </div>
     </div>
     {stats && <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">

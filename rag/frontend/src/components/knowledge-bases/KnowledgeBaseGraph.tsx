@@ -130,7 +130,7 @@ function GraphWorkspace({ id, name, editable }: WorkspaceProps) {
           dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :
           query.isPending ? null :
           !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
-            <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />)}
+            <GraphBuildPanel id={id} settings={query.data} onRefreshSettings={() => query.refetch()} onStarted={() => setTab("history")} />)}
       </div>
     </TabPanel>
     {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} denied={denied} /></TabPanel>}
