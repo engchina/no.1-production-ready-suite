@@ -2,7 +2,7 @@ import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitFo
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
+import { expandSidebarSections, openSidebarNav, LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, pressEscapeIn, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -2970,6 +2970,56 @@ test("入力と図の上の操作はそれぞれ 1 段に並び、詳細は Wiki
   await expect(canvas).toBeVisible();
   await button("出力").click();
   await expect(page.getByRole("menuitem")).toHaveText(["JSON", "CSV", "PNG"]);
+});
+
+test("画面の往復と再読込の後も入力が残り、検索は送り直さない（#7155）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  scenario.kbs = scenario.kbs.map((kb) => kb.id === "kb-A" ? { ...kb, select_ai: true } : kb);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: /ナレッジベース A/ }).click();
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: /Select AI/ }).click();
+  // 同じ対象を選び直しても、選んだ検索方法は残る。
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: /ナレッジベース A/ }).click();
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+
+  const restored = async (strategy: string, mode = "質問") => {
+    await expect(page.locator("#graph-mode-input")).toContainText(mode);
+    await expect(page.locator("#graph-profile")).toContainText("検索設定 A");
+    await expect(page.locator("#graph-kb")).toContainText("ナレッジベース A");
+    await expect(page.locator("#graph-strategy")).toContainText(strategy);
+    await expect(page.locator("#graph-input")).toHaveValue("研修計画の担当者は誰ですか");
+  };
+  // 画面の部品を外してから戻る（同じ文書の中の移動。再読込とは別の経路）。
+  const sidebar = await openSidebarNav(page);
+  await expandSidebarSections(sidebar);
+  await sidebar.getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page.locator("#graph-input")).toHaveCount(0);
+  await page.goBack();
+  await restored("Select AI");
+  await page.reload();
+  await restored("Select AI");
+  // 残した検索方法が使えなくなったら、既定の方法にする。
+  scenario.kbs = scenario.kbs.map((kb) => ({ ...kb, select_ai: false }));
+  await page.reload();
+  await restored("キーワード");
+  await page.locator("#graph-mode-input").click();
+  await page.getByRole("option", { name: "エンティティ" }).click();
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: "固定 SQL", exact: true }).click();
+  await page.reload();
+  await restored("固定 SQL", "エンティティ");
+  expect(calls).toHaveLength(0);
+  // 対象を変えると、ナレッジベース・検索対象・検索方法は初めに戻り、質問は残る。
+  await selectSearchAnswerProfile(page, "検索設定 B");
+  await expect(page.locator("#graph-kb")).toContainText("すべて");
+  await expect(page.locator("#graph-mode-input")).toContainText("質問");
+  await expect(page.locator("#graph-strategy")).toContainText("キーワード");
+  await expect(page.locator("#graph-input")).toHaveValue("研修計画の担当者は誰ですか");
 });
 
 test("結果が 0 件のページからも前のページへ戻れる（#7153）", { tag: "@responsive" }, async ({ page }) => {
