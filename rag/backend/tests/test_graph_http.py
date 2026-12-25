@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
+from app.clients import graph_credential
 from app.clients.graph_authorized import (
     AuthorizedEdge,
     AuthorizedGraph,
@@ -24,8 +25,9 @@ from app.clients.graph_authorized import (
 from app.clients.graph_query import GraphHead, GraphRebuildRequired, GraphSource
 from app.config import get_settings
 from app.rag import graph_lookup as lookup
-from app.rag.graph_lookup import Found, Named
+from app.rag.graph_lookup import Found, Named, Overview
 from app.rag.graph_search import _id
+from app.schemas.file_scope import FileCount
 from app.schemas.search import RetrievedChunk
 from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
@@ -55,7 +57,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         keys = [key for key in knowledge_base_ids if only is None or key in only]
         return AuthorizedGraph(tuple(_node(key) for key in keys), (), False)
 
-    def find(conn: object, keys: list[str], question: str, *, limit: int) -> Found:
+    def find(
+        conn: object, keys: list[str], question: str, *, limit: int, documents: set[str]
+    ) -> Found:
         return Found(
             sources={
                 GraphSource(
@@ -83,10 +87,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             for key in filters["knowledge_base_id"].split(",")
         }
 
-    def overview(
-        conn: object, keys: list[str], limit: int
-    ) -> tuple[dict[str, set[int]], list[str], int]:
-        return {key: {1} for key in keys}, [_id(_node(key), "n", 1) for key in keys], 0
+    def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
+        order = [_id(_node(key), "n", 1) for key in keys]
+        return Overview({key: {1} for key in keys}, order, 0, [])
 
     monkeypatch.setattr(lookup, "graph_head", lambda _c, kb: GraphHead(kb, "build", "G"))
     monkeypatch.setattr(api, "find", find)
@@ -145,7 +148,10 @@ def test_routes_have_separate_permissions(operation: str) -> None:
 
 def test_scope_and_selection(client: TestClient) -> None:
     data = client.get("/graph/profiles/p/scope").json()["data"]
-    assert data == {"knowledge_bases": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]}
+    assert data == {
+        "knowledge_bases": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}],
+        "file_limit": 50,
+    }
     payload = {"mode": "browse", "profile_id": "p"}
     for selection, expected in (
         ({}, {"a", "b"}),
@@ -158,6 +164,64 @@ def test_scope_and_selection(client: TestClient) -> None:
     assert (
         client.post("/graph/search", json={**payload, "kb_ids": ["a", "hidden"]}).status_code == 404
     )
+
+
+def test_files_narrow_the_search_and_are_limited(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """選んだファイルを検索に渡し、当たった全部のファイルを候補に返す（D-7187）。"""
+    asked: list[Any] = []
+    near = ""
+
+    def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
+        asked.append(documents)
+        return Overview({}, [], 0, [FileCount(id="x", name="合成.txt", count=3)])
+
+    find: Any = api.__dict__["find"]
+
+    def found(*args: Any, documents: set[str], **kwargs: Any) -> Found:
+        asked.append(documents)
+        result: Found = find(*args, documents=documents, **kwargs)
+        # 絞ると a の原文だけが残る。
+        result.everywhere = list(result.sources)
+        result.sources = {k: v for k, v in result.sources.items() if k.document_id in documents}
+        if near:
+            result.everywhere = [hit for hit in result.everywhere if hit.document_id == near]
+        # 絞ると、選ぶ前の当たりに無かった a の原文も見つかる。
+        text = sha256("合成原文a2".encode()).hexdigest()
+        result.sources[GraphSource("a", "version", "chunka2", text)] = GraphHead("a", "build", "G")
+        return result
+
+    read: Any = api.__dict__["_current"]
+
+    def current(*args: Any) -> dict[str, RetrievedChunk]:
+        chunks: dict[str, RetrievedChunk] = read(*args)
+        more = chunks["chunka"].model_copy(update={"chunk_id": "chunka2", "text": "合成原文a2"})
+        return {**chunks, "chunka2": more}
+
+    monkeypatch.setattr(api, "overview", overview)
+    monkeypatch.setattr(api, "find", found)
+    monkeypatch.setattr(api, "_current", current)
+    base = {"profile_id": "p", "document_ids": ["a"]}
+    data = client.post("/graph/search", json={**base, "mode": "browse"}).json()["data"]
+    assert data["files"] == [{"id": "x", "name": "合成.txt", "count": 3}]
+    data = client.post("/graph/search", json={**base, "question": "合成"}).json()["data"]
+    assert len(data["sources"]) == 2
+    # 件数は、絞った後の 2 件ではなく、選ぶ前の 1 件のまま。
+    assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 1), ("b", 1)}
+    assert asked == [{"a"}, {"a"}]
+    # 選ぶ前の当たりに無いファイルを選んだときだけ、絞った結果の件数を足す。
+    near = "b"
+    data = client.post("/graph/search", json={**base, "question": "合成"}).json()["data"]
+    assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 2), ("b", 1)}
+    # 同じファイルの重複は 1 件に数える。
+    twice = {**base, "mode": "browse", "document_ids": ["a"] * 51}
+    assert client.post("/graph/search", json=twice).status_code == 200
+    assert asked[2:] == [{"a"}, {"a"}]
+    many = {"profile_id": "p", "mode": "browse", "document_ids": [str(i) for i in range(51)]}
+    assert client.post("/graph/search", json=many).status_code == 422
+    assert client.post("/graph/neighbors", json={**base, "node_id": "n"}).status_code == 422
+    assert len(asked) == 4
 
 
 def test_scope_change_disappears(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -246,8 +310,8 @@ def test_one_failed_graph_keeps_the_others(
     """integration: component"""
     original: Any = api.__dict__["find"]
 
-    def find(conn: Any, keys: list[str], question: str, *, limit: int) -> Found:
-        found: Found = original(conn, keys[:1] if found_any else [], question, limit=limit)
+    def find(conn: Any, keys: list[str], question: str, **kw: Any) -> Found:
+        found: Found = original(conn, keys[:1] if found_any else [], question, **kw)
         found.error = RuntimeError("合成の失敗")
         return found
 
@@ -258,6 +322,37 @@ def test_one_failed_graph_keeps_the_others(
         assert data["partial"] and len(data["sources"]) == 1
     else:
         assert response.status_code >= 500
+
+
+@pytest.mark.parametrize(
+    ("codes", "registered", "expected"),
+    [
+        ("ORA-20003 ORA-20002 ORA-20401", 1, True),
+        ("ORA-20003 ORA-20002 ORA-20001", 0, True),
+        # 認証情報があるのに出た `ORA-20001` と、モデルが無い失敗は、認証情報のせいと書かない。
+        ("ORA-20003 ORA-20002 ORA-20001", 1, False),
+        ("ORA-20003 ORA-20002 ORA-20404", 0, False),
+        ("ORA-20401", 0, False),
+    ],
+)
+def test_credential_failure_is_named_only_when_certain(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    codes: str,
+    registered: int,
+    expected: bool,
+) -> None:
+    """認証情報が原因と確かめられたときだけ、そう書く（D-7199）。
+
+    integration: component
+    """
+    error = RuntimeError(codes + " https://example.invalid/secret")
+    monkeypatch.setattr(api, "find", lambda *_a, **_k: Found(error=error))
+    monkeypatch.setattr(graph_credential, "_fetch_one", lambda _c, _s, binds: {"found": registered})
+    response = client.post("/graph/search", json={"profile_id": "p", "question": "合成"})
+    assert response.status_code >= 500
+    assert ("Graph の認証情報" in response.text) is expected
+    assert "ORA-" not in response.text and "example.invalid" not in response.text
 
 
 @pytest.mark.parametrize("operation", ["neighbors", "paths"])
@@ -330,11 +425,10 @@ def many(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             False,
         )
 
-    def overview(
-        conn: object, keys: list[str], limit: int
-    ) -> tuple[dict[str, set[int]], list[str], int]:
+    def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
         chosen = list(range(1, 10))[:limit]
-        return {"a": set(chosen)}, [_id(whole.nodes[i - 1], "n", i) for i in chosen], 9 - limit
+        order = [_id(whole.nodes[i - 1], "n", i) for i in chosen]
+        return Overview({"a": set(chosen)}, order, 9 - limit, [])
 
     monkeypatch.setattr(api, "load_authorized_graph", load)
     monkeypatch.setattr(api, "overview", overview)
@@ -493,7 +587,7 @@ def test_graph_run_filter_and_aggregate_detail(
         # やめた検索方法の記録も読める（#7171）。
         metrics.update(strategy="hybrid", mode="entity")
     else:
-        metrics.update(requested_strategy="select_ai", fallback_reason="budget")
+        metrics.update(files=3, requested_strategy="select_ai", fallback_reason="budget")
     _capture(
         monkeypatch,
         [
@@ -512,7 +606,13 @@ def test_graph_run_filter_and_aggregate_detail(
     detail = client.get("/api/history/runs/run-graph", headers=viewer)
     assert detail.status_code == 200, detail.text
     data = detail.json()["data"]
-    assert data["graph_search"] == {"requested_strategy": None, "fallback_reason": None, **metrics}
+    # 絞ったファイルの数を残す前の記録は 0 として読む（#7187）。
+    assert data["graph_search"] == {
+        "requested_strategy": None,
+        "fallback_reason": None,
+        "files": 0,
+        **metrics,
+    }
     assert data["wiki_search"] is None
     assert data["citations"] == []
 

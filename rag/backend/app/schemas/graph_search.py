@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.rag.graph_build_config import ColorRole
+from app.schemas.file_scope import FileCount
 
 # `graph` は公式の関数での検索（D-7164）。
 ExecutedStrategy = Literal["graph", "traversal", "browse"]
@@ -27,6 +28,8 @@ class GraphSearchRequest(BaseModel):
     node_id: _Key | None = None
     source_id: _Key | None = None
     target_id: _Key | None = None
+    # 検索をこのファイルに絞る（#7187）。無ければ全部。隣と経路では使わない。
+    document_ids: list[_Key] = Field(default_factory=list)
 
 
 class _Item(BaseModel):
@@ -93,6 +96,8 @@ class GraphSearchResult(BaseModel):
     # 件数で切る前の数。全体の表示はエンティティ、近傍は起点を除く隣。経路では数えない。
     _total: int | None = None
     _next_limit: int | None = None
+    # 絞り込みの候補（選んでいないファイルも含む）。
+    _files: list[FileCount] = []
     nodes: list[GraphNode] = Field(default_factory=list)
     edges: list[GraphEdge] = Field(default_factory=list)
     paths: list[GraphPath] = Field(default_factory=list)
@@ -110,5 +115,6 @@ class GraphDisplayResult(GraphSearchResult):
     # 続きを出すときに渡す `limit`。無ければ、全部を出したか上限に達している。
     next_limit: int | None = None
     max_nodes: int
+    files: list[FileCount] = Field(default_factory=list)
     # 名前で探したときに当たったエンティティ。ほかは直接つながる相手。
     hits: list[str] = Field(default_factory=list)

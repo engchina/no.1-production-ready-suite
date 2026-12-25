@@ -15,7 +15,9 @@ export const settingsJa = {
   "settings.graph.embeddingMissing": "モデル設定で埋め込みモデルを設定してください。",
   "settings.graph.embeddingAsk": "システム管理者に連絡して、モデル設定で埋め込みモデルを設定するよう依頼してください。",
   "settings.graph.openModel": "モデル設定を開く",
-  "settings.graph.database": "データベースで Graph の機能または認証情報を利用できません。",
+  "settings.graph.database": "データベースで Graph の機能を利用できません。",
+  "settings.graph.privilege":
+    "RAG の DB ユーザーに、システム権限 CREATE PROPERTY GRAPH がありません。データベース管理者に付与を依頼してください。",
   "settings.graph.other": "実行環境の設定を確認してください。",
   "settings.graph.model": "抽出モデル ID",
   "settings.graph.region": "抽出先のリージョン",
@@ -479,13 +481,28 @@ export const settingsJa = {
   "settings.evaluation.actions.unsaved": "未保存の変更があります。",
   "settings.evaluation.loadError": "評価の基準を取得できませんでした。",
   "settings.evaluation.saveError": "評価の基準を保存できませんでした。",
-  "settings.graphCredential.subtitle": "Graph の構築に使う OCI 認証情報を管理します。",
+  "settings.graphCredential.subtitle": "Graph の構築と検索に使う OCI 認証情報を管理します。",
   "settings.graphCredential.ociReady":
     "サーバーの OCI 認証材料を利用できます。作成した後に OCI 認証設定かコンパートメントを変えたら、再作成してください。",
   "settings.graphCredential.ociMissing":
     "OCI 認証材料を準備できません（不足・要修正: {fields}）。OCI 認証設定とサーバーの設定を直してから、状態を再取得してください。",
   "settings.graphCredential.recreateHelper":
-    "再作成するには確認語 {phrase} を入力してください。既存 Credential は置き換えられ、実行中の Graph の構築は失敗することがあります。",
+    "再作成するには確認語 {phrase} を入力してください。既存 Credential は置き換えられ、実行中の Graph の構築と検索は失敗することがあります。",
+  "settings.graphCredential.check": "接続を確認",
+  "settings.graphCredential.checking": "OCI への接続を確認しています",
+  "settings.graphCredential.checkError": "接続を確認できませんでした。",
+  "settings.graphCredential.check.OK": "OCI に接続し、埋め込みモデルを利用できました。",
+  "settings.graphCredential.check.MISSING": "Graph Credential が作成されていません。",
+  "settings.graphCredential.check.DENIED": "OCI に認証を拒否されました。",
+  "settings.graphCredential.check.DENIED.help": "OCI 認証設定を直してから、Credential を再作成してください。",
+  "settings.graphCredential.check.MODEL_UNSET": "埋め込みモデルが設定されていないため、接続を確認できません。",
+  "settings.graphCredential.check.MODEL_UNSET.help": "モデル設定で埋め込みモデルを設定してください。",
+  "settings.graphCredential.check.MODEL": "OCI で埋め込みモデルを利用できませんでした。",
+  "settings.graphCredential.check.MODEL.help":
+    "モデル設定の埋め込みモデル ID とリージョン、OCI の IAM policy を確認してください。",
+  "settings.graphCredential.check.UNKNOWN": "接続を確認できませんでした。",
+  "settings.graphCredential.check.UNKNOWN.help":
+    "時間をおいてもう一度確認してください。続く場合は、サーバーのログを確認してください。",
   "settings.answerNotice.subtitle": "回答の末尾に添える注意書きを設定します。",
   "settings.answerNotice.description":
     "チャットと検索の回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",

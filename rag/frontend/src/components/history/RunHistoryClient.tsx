@@ -713,6 +713,7 @@ function graphFacts(run: RunDetail, admin: boolean): RunFact[] {
     { id: "graphRange", label: t("history.graph.range"), value: t("graph.stats", {
       nodes: data.nodes, edges: data.edges, evidence: data.evidence,
     }) },
+    ...fileFacts(data.files),
     // 質問の検索は経路を返さない。経路のある以前の記録だけに出す（#7171）。
     ...(data.paths ? [{ id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
       count: data.paths, hops: data.max_hops,
@@ -742,7 +743,13 @@ function wikiFacts(run: RunDetail): RunFact[] {
       value: total == null ? t("history.detail.errorStageNotRecorded") : formatNumber(total),
       tabular: total != null,
     },
+    ...fileFacts(run.wiki_search?.files),
   ];
+}
+
+/** 検索を絞ったファイルの数（絞っていない実行では出さない。#7187）。 */
+function fileFacts(count: number | undefined): RunFact[] {
+  return count ? [{ id: "fileScope", label: t("history.detail.fileScope"), value: t("fileScope.count", { count: formatNumber(count) }), tabular: true }] : [];
 }
 
 /** Wiki 検索の上位の原文（記録した unit の題名とファイル。#6128）。今の権限で見られない原文は数だけ（#3252）。 */

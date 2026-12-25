@@ -1748,15 +1748,6 @@ export interface ConversationUpdateBody {
 }
 
 export interface ChatMessageRequestBody {
-  graph_source_id?: string;
-  wiki_sources?: {unit_id: string; source_hash: string}[];
-  /**
-   * 選んだ原文の使い方（#5981）。only（既定）= 選んだ原文と、その文書の先頭の chunk だけを根拠にする（検索しない）。
-   * mix = 選んだ原文に通常の検索の結果を足す。`wiki_sources` があるときだけ送る。
-   */
-  wiki_source_mode?: "only" | "mix";
-  /** 原文を選んだ Wiki 検索の実行（実行履歴の run id。#6128）。`wiki_sources` と送る。 */
-  wiki_run_id?: string;
   content: string;
   question_context_token?: string;
   model_ids?: string[];
@@ -3466,6 +3457,12 @@ export interface SettingsRequestOptions {
   signal?: AbortSignal;
 }
 
+/** Graph Credential で DB の中から OCI に接続できるかの確認（#7199）。 */
+export type GraphCredentialCheckData = {
+  status: "OK" | "MISSING" | "DENIED" | "MODEL_UNSET" | "MODEL" | "UNKNOWN";
+  elapsed_ms: number;
+};
+
 export const api = {
   // 認証・ユーザー / ロール・権限管理は securityApi（lib/security-api.ts。#214）。
 
@@ -4627,6 +4624,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  checkGraphCredential: () =>
+    request<GraphCredentialCheckData>("/api/settings/graph-credential/check", { method: "POST" }),
+
   // 設定: 回答の注意書き（3 製品で共通の文。#2405）
   getAnswerNoticeSettings: (options: SettingsRequestOptions = {}) =>
     request<AnswerNoticeSettingsData>("/api/settings/answer-notice", { signal: options.signal }),
@@ -5440,6 +5440,8 @@ export interface RunDetail extends RunSummary {
     requested_strategy?: GraphRecordedStrategy | null;
     fallback_reason?: GraphFallbackReason | null;
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
+    /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
+    files?: number;
   } | null;
   /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   wiki_search?: RunWikiSearch | null;
@@ -5459,6 +5461,8 @@ export type RunModelUsage = RunModelUsageRecord;
 export interface RunWikiSearch {
   knowledge_bases: { id: string; name: string }[];
   total: number | null;
+  /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
+  files?: number;
 }
 
 /** RAG 検索の実行の条件（#3309）。`filters` は画面が送れる絞り込み（分類・基準日・抽出項目の値）だけ。 */

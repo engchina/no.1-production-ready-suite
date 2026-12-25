@@ -86,6 +86,8 @@ class RunWikiSearch(BaseModel):
     knowledge_bases: list[KnowledgeBaseRef] = Field(default_factory=list)
     # 該当した原文の数（記録した原文は上位の一部だけ）。
     total: int | None = None
+    # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
+    files: int = 0
 
 
 # やめた検索方法（#7171・#7174）の記録も読めるように、以前の値を残す。
@@ -122,6 +124,8 @@ class RunGraphSearch(BaseModel):
     max_hops: int
     truncated: bool
     partial: bool
+    # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
+    files: int = 0
 
 
 class GraphDiagnostics(BaseModel):
@@ -166,7 +170,7 @@ class RunDetail(RunSummary):
     graph_diagnostics: GraphDiagnostics | None = None
     # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     wiki_search: RunWikiSearch | None = None
-    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。
+    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#7188 より前の記録だけ）。
     wiki_run_id: str | None = None
     # モデルの呼び出しの回数と利用量（#3419）。この機能より前の記録・trace の始まる前に失敗した
     # 実行は None（画面は「未計測」）。LLM を呼ばなかった実行は requests=0 の実測。

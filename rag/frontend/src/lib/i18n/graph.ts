@@ -1,8 +1,4 @@
 export const graphJa = {
-  "graph.askChat": "チャットで質問する",
-  "graph.askSource": "この原文だけで質問する",
-  "graph.transferError": "選んだ原文を保存できません。ブラウザーの設定を確認してください。",
-  "graph.only": "Graph で選んだ原文だけを使用",
   "graph.selected": "Graph で選択",
   "graph.retrieved": "Graph 検索",
   "graph.subtitle": "質問に関係する原文と、エンティティのつながりを探します。",
@@ -19,6 +15,9 @@ export const graphJa = {
   "graph.noResult": "該当する原文とエンティティがありません。",
   "graph.noResultHint": "質問を変えるか、公開中の Graph があるか確認してください。",
   "graph.error": "Graph を検索できませんでした。",
+  "graph.credentialError": "Graph の認証情報を使えないため、質問を検索できませんでした。",
+  "graph.credentialFix": "運用設定の「Graph Credential」で接続を確認してください。",
+  "graph.credentialAsk": "システム管理者に連絡して、運用設定の「Graph Credential」を確認するよう依頼してください。",
   "graph.searching": "Graph を検索しています",
   "graph.paths.running": "経路を検索しています",
   "graph.partial": "一部のナレッジベースの結果を取得できませんでした。",

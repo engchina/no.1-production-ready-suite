@@ -111,8 +111,6 @@ class RunRecorder:
     # 該当件数。#6128）。チャットは持たない。
     conditions: Mapping[str, object] | None = None
     graph_proof: Mapping[str, object] | None = None
-    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（詳細から辿る。#6128）。
-    wiki_run_id: str | None = None
     # 終わった段（止まった段を決める。保存しない）。
     stages: list[dict[str, object]] = field(default_factory=list)
     # 安全チェックの後の質問（pipeline が受け取った時点で入れる。失敗の記録に使う）。
@@ -195,7 +193,6 @@ class RunRecorder:
                 # 実行の条件（詳細の「RAG 検索で開く」が画面に戻す。#3309）。
                 **({"conditions": dict(self.conditions)} if self.conditions else {}),
                 **({"graph_proof": dict(self.graph_proof)} if self.graph_proof else {}),
-                **({"wiki_run_id": self.wiki_run_id} if self.wiki_run_id else {}),
                 # モデルの呼び出しの回数と利用量（概要の「モデル」「token」「モデルの呼び出し」。
                 # #3419）。
                 **({"usage": usage} if usage is not None else {}),

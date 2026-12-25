@@ -72,6 +72,8 @@ export interface SearchableMultiSelectProps {
   /** 選択中の値（選んだ順）。 */
   value: readonly string[];
   onValueChange: (value: string[]) => void;
+  /** 一覧を開いた・閉じたとき。選び終えてから 1 回だけ反映する画面（検索し直すなど）で使う（#7187）。 */
+  onOpenChange?: (open: boolean) => void;
   /**
    * chip とボタンの要約に出す選択済みの候補（任意）。`options`（検索結果のページ）に無い選択済みも名前と状態で
    * 出すために渡す。どちらにも無い値は値そのものを名前として出す（外せるように）。
@@ -120,6 +122,7 @@ export function SearchableMultiSelect({
   options,
   value,
   onValueChange,
+  onOpenChange,
   selectedOptions,
   onQueryChange,
   remote,
@@ -154,6 +157,8 @@ export function SearchableMultiSelect({
   // 外側のクリック（document の pointerdown。開いたときに登録する）から閉じるときも、今の検索語を消す。
   const queryRef = useRef(query);
   queryRef.current = query;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
   const [draft, setDraft] = useState("");
   const [hideHideable, setHideHideable] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -247,10 +252,12 @@ export function SearchableMultiSelect({
     setPortalContainer(selectPortalContainer(buttonRef.current));
     openRef.current = true;
     setOpen(true);
+    onOpenChangeRef.current?.(true);
   }
 
   /** popover を閉じる。検索語は次に開いたとき残さない（SearchableSelectField と同じ）。 */
   function close(returnFocus: boolean) {
+    const wasOpen = openRef.current;
     openRef.current = false;
     setOpen(false);
     setActiveIndex(0);
@@ -260,6 +267,7 @@ export function SearchableMultiSelect({
       onQueryChange?.("");
     }
     if (returnFocus) buttonRef.current?.focus({ preventScroll: true });
+    if (wasOpen) onOpenChangeRef.current?.(false);
   }
 
   function toggle(optionValue: string) {

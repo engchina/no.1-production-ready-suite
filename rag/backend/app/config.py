@@ -1335,15 +1335,6 @@ class Settings(
         le=999,
         description="Wiki の検索で、同じ文書の依存を辿って足す原文単位の数の上限（全段の合計）。",
     )
-    rag_wiki_selection_max_units: int = Field(
-        default=10,
-        ge=1,
-        le=200,
-        description=(
-            "Wiki 検索で選んでチャットへ渡せる原文単位の数の上限。backend が検証し、画面へ返す"
-            "（`scope` の `selection_limit`）。"
-        ),
-    )
     rag_wiki_query_timeout_seconds: float = Field(
         default=180.0,
         ge=10.0,
@@ -2405,11 +2396,12 @@ class Settings(
 
     # --- 回答の後の資料の選び直し ---
     rag_file_review_max_files: int = Field(
-        default=5,
+        default=50,
         ge=1,
         le=50,
         description=(
-            "回答の下の「資料を選んで再検索」で一度に選べる資料（ファイル）の数の上限（#5981）。"
+            "一度に選べるファイルの数の上限（#5981・#7187）。Graph 検索・Wiki 検索の絞り込みと、"
+            "回答の下の「資料を選んで再検索」で共通。再検索では"
             "「選んだ資料だけで回答」「選んだ資料に追加して探す」と候補の確認に掛け、"
             "「別の資料を探す」には掛けない。資料を選び直す面の状態の応答（selection_limit）で"
             "画面へ返し、Agent の同じ面にも MCP の内部のツールで渡す。"

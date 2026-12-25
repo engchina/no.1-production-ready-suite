@@ -221,8 +221,13 @@ def _rows(
     columns, tail = "*", "ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY"
     limits = {"row_limit": remaining}
     if ids:
-        columns = "item_id," + ("source_id,target_id" if edge else "title,type_name")
-        tail, limits = "AND seq=1", {}
+        # ノードは、根拠のファイルごとに 1 行を返す（ファイルでの絞り込みと候補に使う。#7187）。
+        columns = (
+            "item_id,source_id,target_id"
+            if edge
+            else "DISTINCT item_id,title,type_name,document_id,document_name,direct_member"
+        )
+        tail, limits = "AND seq=1" if edge else "", {}
     return _fetch_all(
         connection,
         f"""
@@ -286,6 +291,8 @@ def _rows(
 class ReadableNode(NamedTuple):
     title: str
     type_name: str | None
+    # 根拠のファイル。
+    documents: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -299,6 +306,8 @@ class ReadableGraph:
     # 関係の両端の番号。
     edges: tuple[tuple[int, int], ...]
     build_id: str
+    # 根拠のファイルの名前。表示できないものは None。
+    files: dict[str, str | None]
 
 
 def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGraph | None:
@@ -311,12 +320,18 @@ def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGra
         # 設定を確認できない KB は、この後の読み取りが一部の失敗として知らせる。
         return None
     build = str(head["build_id"])
-    nodes = {
-        _int_value(row["item_id"]): ReadableNode(
-            str(row["title"] or ""), str(row["type_name"]) if row["type_name"] else None
+    files: dict[str, str | None] = {}
+    nodes: dict[int, ReadableNode] = {}
+    for row in _rows(connection, kb, build, {}, edge=False, remaining=0, ids=True):
+        document, number = str(row["document_id"]), _int_value(row["item_id"])
+        label = _label(row)
+        files[document] = label.file_name if label else None
+        known = nodes[number].documents if number in nodes else frozenset()
+        nodes[number] = ReadableNode(
+            str(row["title"] or ""),
+            str(row["type_name"]) if row["type_name"] else None,
+            known | {document},
         )
-        for row in _rows(connection, kb, build, {}, edge=False, remaining=0, ids=True)
-    }
     edges = _rows(
         connection, kb, build, {}, edge=True, remaining=0, node_ids=tuple(nodes), ids=True
     )
@@ -324,6 +339,7 @@ def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGra
         nodes,
         tuple((_int_value(row["source_id"]), _int_value(row["target_id"])) for row in edges),
         build,
+        files,
     )
 
 

@@ -1,18 +1,25 @@
 import {
-  Banner, Button, Card, CardContent, FieldActionRow, FilterSelect, PageBody, PageHeader,
+  ApiErrorDetailList, Banner, Button, ButtonLink, Card, CardContent, ErrorState, FieldActionRow, FilterSelect, PageBody, PageHeader, presentApiError,
   Skeleton, TextareaField, TimedLoadingState, useGraphFullscreen,
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Network, Search } from "lucide-react";
+import { FileKey, Network, Search } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
+import { useFileScope, type FileCount, type FileScope, type PickedFile } from "@/components/search/file-scope";
+import { AskChatButton } from "@/components/search/AskChatButton";
+import { FileScopeBar } from "@/components/search/FileScopeBar";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
+import { useAuth } from "@/components/security/AuthProvider";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
+import { canOpenRoute } from "@/lib/route-permissions";
+import { APP_ROUTES } from "@/lib/routes";
 import { sameShape, useWorkspaceState } from "@/lib/workspace-state";
 import { addFound, clearFound, collapse, combine, expand, grow, hide, restore, searchGraph, visible, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
 import { GraphResults } from "./GraphResults";
@@ -31,9 +38,10 @@ export function GraphSearchClient() {
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
     queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
-    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string }[] }>(
+    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string }[]; file_limit: number }>(
       `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
   });
+  const files = useFileScope(profileId, scope.data?.file_limit);
   const kbs = scope.data?.knowledge_bases ?? [];
   const kb = kbs.find((item) => item.id === kbId);
   const unavailable = scope.isSuccess && !!kbId && !kb;
@@ -66,6 +74,7 @@ export function GraphSearchClient() {
           guide={!profiles.isError && !scope.isError && !unavailable && !(profile && scope.isSuccess && !kbs.length)}
           workspace={valid ? {
             key: JSON.stringify([profileId, kb?.id, kbs.map((k) => k.id)]),
+            files,
             names: new Map((kb ? [kb] : kbs).map((item) => [item.id, item.name])),
             scope: { profileId, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") },
           } : undefined} />}
@@ -73,7 +82,7 @@ export function GraphSearchClient() {
   </>;
 }
 
-type Workspace = { scope: Scope; names?: Map<string, string> };
+type Workspace = { scope: Scope; names?: Map<string, string>; files?: FileScope };
 
 /** 質問の欄（1 枚のカード）と結果。欄は対象を選ぶ前から出し、対象を変えても質問の文とフォーカスを保つ（#7146）。 */
 function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required, waiting }: {
@@ -148,7 +157,12 @@ type QuestionForm = {
 /** 質問の欄（カード側）から、検索を実行する。 */
 type SearchHandle = { submit: () => void };
 
-const browse: Operation = { op: "search", mode: "browse", question: "" };
+const browse: Extract<Operation, { op: "search" }> = { op: "search", mode: "browse", question: "" };
+
+/** `ids` のファイルに絞った検索（空なら全部）。続きの件数は引き継がない。 */
+function within(input: Extract<Operation, { op: "search" }>, ids: string[]): Operation {
+  return { op: "search", mode: input.mode, question: input.question, ...(ids.length && { document_ids: ids }) };
+}
 
 /** 同じ検索の続き（件数だけを増やした要求）か。 */
 function continues(base: Operation | undefined, input: Operation) {
@@ -160,8 +174,21 @@ function transient(error: unknown) {
   return error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500);
 }
 
+/** 検索の失敗。認証情報が原因と分かるときだけ、直し方を権限に合わせて出す（messaging.md §3.4.1）。 */
+function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { hasPermission } = useAuth();
+  if (!(error instanceof ApiError && error.errorCode === "GRAPH_CREDENTIAL_UNAVAILABLE"))
+    return <ApiErrorState error={error} fallback={t("graph.error")} onRetry={onRetry} />;
+  const canFix = canOpenRoute(APP_ROUTES.settingsGraphCredential, hasPermission);
+  return <ErrorState message={t("graph.credentialError") + t(canFix ? "graph.credentialFix" : "graph.credentialAsk")}
+    onRetry={onRetry} retryLabel={t("common.retry")}
+    details={<ApiErrorDetailList details={presentApiError(error, "").details} defaultOpen={false} />}
+    action={canFix && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={FileKey}
+      to={APP_ROUTES.settingsGraphCredential}>{t("settings.graph.openCredential")}</ButtonLink>} />;
+}
+
 /** 検索の実行と結果。`form` が無ければ（ナレッジベースの図）、開いたときに全体を読む。 */
-function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen, form }: Workspace & {
+function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, screen, form }: Workspace & {
   ref?: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form?: QuestionForm;
 }) {
   const setFace = form?.setFace;
@@ -169,6 +196,8 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
   const [lastSearch, setLastSearch] = useState<Operation>();
   const [baseInput, setBaseInput] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
+  // 対象を変えるとこの部品ごと捨てる。前の対象の応答が遅れて届いても、今の候補を替えない。
+  const [candidates, setCandidates] = useState<FileCount[]>([]);
   // 図を読み直して名前の欄を作り直すときに、探していた名前を引き継ぐ。
   const [name, setName] = useState("");
   // 押したボタンが結果と入れ替わって消えたときに、フォーカスを移す先。
@@ -187,7 +216,10 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
     },
     onSuccess: ({ result, input }) => {
       form?.setShown(false);
-      if (input.op === "search") setLastSearch(input);
+      if (input.op === "search") {
+        setLastSearch(input);
+        setCandidates(result.files ?? []);
+      }
       const more = continues(baseInput, input);
       const updated = !layers ? undefined : more ? grow(layers, result) :
         input.op === "neighbors" ? expand(layers, input.node_id, result, input.direction, input.limit) : undefined;
@@ -237,8 +269,18 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
   function submit(whole: boolean) {
     if (!form || search.isPending || (!whole && !form.query.trim())) return;
     if (whole) form.required.clear();
-    mutate(whole ? browse : { op: "search", mode: "question", question: form.query.trim() });
+    mutate(within(whole ? browse : { op: "search", mode: "question", question: form.query.trim() }, files?.ids ?? []));
   }
+  /** 選んだファイルで、直前の検索をやり直す。経路を出していたときも、元の検索に戻る。 */
+  function changeFiles(next: PickedFile[]) {
+    const last = search.variables?.op === "search" ? search.variables : lastSearch;
+    if (!files || search.isPending) return;
+    files.set(next);
+    if (last?.op === "search") mutate(within(last, next.map((file) => file.id)));
+  }
+  const asked = previous?.op === "search" && previous.mode === "question" ? previous.question : undefined;
+  const control = files && { scope: files, candidates, onChange: changeFiles, busy: search.isPending,
+    action: scope.profileId && <AskChatButton profileId={scope.profileId} question={asked} /> };
   // 展開と続きは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
   const growing = !!layers && !!sent && continues(baseInput, sent);
@@ -262,13 +304,16 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
       onClick={() => submit(true)}>{t("graph.browse")}</Button>, form.controls)}
     {form?.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths}
       onClick={form.submit}>{t("search.button")}</Button>, form.action)}
+    {/* 結果が無い間も欄を残す。検索中に消すと、続けて失敗したときにフォーカスを失う。 */}
+    {!layers && (search.isError || search.isPending) && control && files.files.length + candidates.length > 0 &&
+      <Card><FileScopeBar {...control} /></Card>}
     {search.isError && !layers ? <>
-      <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => run(previous ?? search.variables)} />
+      <SearchFailure error={search.error} onRetry={() => run(previous ?? search.variables)} />
       {retryPath && back}
     </> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults
-        names={names} searching={searching} full={screen.full} key={generation} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        names={names} files={control} searching={searching} full={screen.full} key={generation} profileId={scope.profileId} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         pathRequest={baseInput?.op === "paths" ? baseInput : undefined} growing={growing}
         find={form ? undefined : { kbId: scope.kbId!, initialName: name, onFound: receive }}
         failure={search.isError ? { error: search.error, onRetry: () => run(search.variables) } : undefined}

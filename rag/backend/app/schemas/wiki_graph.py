@@ -2,10 +2,12 @@
 
 from typing import Annotated, Literal
 
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT
 from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
 from pydantic import BaseModel, Field
 
 from app.rag.wiki_models import WikiRelation
+from app.schemas.file_scope import FileCount
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 
@@ -99,6 +101,8 @@ class WikiSearchHits(BaseModel):
     offset: int
     # 当たった原文単位の全部（関連の高い順）。図は一覧のページに関係なくこの順で出す（#7177）。
     hit_ids: list[str] = Field(default_factory=list)
+    # 当たったファイル。ファイルで絞ったときも、選んでいないファイルを含む（#7187）。
+    files: list[FileCount] = Field(default_factory=list)
     # キーワード・意味のどちらかの候補がこの件数で切れたとき、その件数（切れていなければ None）。
     candidate_limit: int | None = None
     # 実行履歴に記録した検索の run id（検索ボタンの 1 回だけ。#6128）。
@@ -115,8 +119,8 @@ class GraphDisplay(BaseModel):
 
 class WikiSearchScope(BaseModel):
     knowledge_bases: list[KnowledgeBaseRef]
-    # 選んでチャットへ渡せる原文単位の数の上限（`RAG_WIKI_SELECTION_MAX_UNITS`。#5981）。
-    selection_limit: int
+    # 絞り込みで一度に選べるファイルの数（`RAG_FILE_REVIEW_MAX_FILES`。#7187）。
+    file_limit: int
     graph_display: GraphDisplay
 
 
@@ -205,7 +209,6 @@ class WikiGraphUnitDetail(BaseModel):
 
 class WikiOriginal(WikiGraphUnitRef):
     parent_id: str | None = None
-    source: WikiSourceRef
     chunks: list[RetrievedChunk]
     context: str
     possible_questions: list[str]
@@ -253,6 +256,18 @@ class WikiConnectionQuery(BaseModel):
 class WikiUnitConnections(BaseModel):
     connections: list[WikiUnitConnection] = Field(default_factory=list)
     document_links: list[WikiDocumentLink] = Field(default_factory=list)
+
+
+class WikiSearchQuery(BaseModel):
+    """Wiki 検索の質問と範囲。URL の長さの上限に当たらないよう、本文で受け取る（#7195）。"""
+
+    question: str = Field(min_length=1, max_length=8000)
+    # 検索を絞るファイル（#7187）。
+    document_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+        default_factory=list
+    )
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=DEFAULT_PAGE_LIMIT, ge=1, le=100)
 
 
 class WikiNeighborhoodQuery(BaseModel):

@@ -6,7 +6,7 @@
 
 import json
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -17,7 +17,9 @@ from app.clients.oracle import OracleConnectionProtocol, _fetch_all, _fetch_one,
 from app.rag.graph_search import item_key
 
 # チャット・画面・MCP で同じ件数にする。件数を渡さないと、関数は関係を返さない（実機で確認）。
-_TOPK = {"topk_entities": 10, "topk_relationships": 20}
+TOPK = {"topk_entities": 10, "topk_relationships": 20}
+# ファイルで絞るときに受け取る数。Graph の全部が入り、多くしても速さは変わらない（実機で確認）。
+WIDE = 100_000
 # 1 回の `GRAPH_TABLE` で読む経路の数。読めない関係はこの後で外れる。
 _MAX_WALKS = 2000
 
@@ -100,7 +102,12 @@ def _sources(
 
 
 def query_graph(
-    connection: OracleConnectionProtocol, head: GraphHead, question: str, *, limit: int
+    connection: OracleConnectionProtocol,
+    head: GraphHead,
+    question: str,
+    *,
+    limit: int,
+    topk: Mapping[str, int] = TOPK,
 ) -> GraphHits:
     """質問に近い原文・エンティティ・関係。`generate_answer` は、読めない原文も使うので使わない。"""
     cursor: Any = connection.cursor()
@@ -115,7 +122,7 @@ def query_graph(
                 "result": out,
                 "name": head.name,
                 "question": question,
-                "params": json.dumps({"topk_chunks": limit, **_TOPK}),
+                "params": json.dumps({"topk_chunks": limit, **topk}),
             },
         )
         value = out.getvalue()

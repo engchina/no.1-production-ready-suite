@@ -1,9 +1,9 @@
 """Graph の構築の共通設定と上限。上限は受付と同じトランザクションで確かめる。"""
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import oracledb
-from pr_backend_core.oci_genai_regions import SELECTABLE_GENAI_REGIONS
+from pr_backend_core.oci_genai_regions import SELECTABLE_GENAI_REGIONS, genai_endpoint
 from pr_system_settings.model import reasoning_effort_to_send
 
 from app.clients.graph_job_store import BuildConflict, GraphJobs, _graph_manifest_sql
@@ -63,8 +63,26 @@ def chat_request(config: GraphPolicy, max_tokens: int) -> dict[str, Any]:
     return {"maxTokens": max_tokens, **({"reasoningEffort": effort.upper()} if effort else {})}
 
 
-def prerequisites(conn: OracleConnectionProtocol) -> tuple[bool, bool]:
-    """（`RAG_OCI_CRED` があるか, 構築に要る Oracle の package と権限を使えるか）。"""
+def embedding_params(settings: Settings) -> dict[str, Any]:
+    """Graph の構築と質問の埋め込みに使う、DB の中からの呼び出しの条件。"""
+    return {
+        "provider": "ocigenai",
+        "credential_name": GRAPH_CREDENTIAL_NAME,
+        "model": settings.oci_genai_embedding_model.strip(),
+        "url": genai_endpoint(settings.oci_genai_embedding_region) + "/20231130/actions/embedText",
+    }
+
+
+class Prerequisites(NamedTuple):
+    """構築に要るものがそろっているか。"""
+
+    credential: bool
+    packages: bool
+    property_graph: bool
+
+
+def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
+    """`RAG_OCI_CRED`・Oracle の package・システム権限 `CREATE PROPERTY GRAPH` の有無。"""
     try:
         row = _fetch_one(
             conn,
@@ -78,9 +96,11 @@ def prerequisites(conn: OracleConnectionProtocol) -> tuple[bool, bool]:
             {"credential": GRAPH_CREDENTIAL_NAME},
         )
     except oracledb.DatabaseError:
-        return False, False
-    return bool(row and row["credentials"]), bool(
-        row and row["packages"] == 2 and row["property_graph"]
+        return Prerequisites(False, False, False)
+    if not row:
+        return Prerequisites(False, False, False)
+    return Prerequisites(
+        bool(row["credentials"]), row["packages"] == 2, bool(row["property_graph"])
     )
 
 
@@ -114,12 +134,15 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
             input_sizes=_json_input_sizes("payload"),
         )
     embed = settings.oci_genai_embedding_model.strip()
-    credential, ready = prerequisites(conn)
+    ready = prerequisites(conn)
     reasons = []
-    if not ready:
+    if not ready.packages:
         reasons.append("DATABASE_UNAVAILABLE")
-    elif not credential:
-        reasons.append("MISSING_CREDENTIAL")
+    else:
+        if not ready.property_graph:
+            reasons.append("MISSING_PROPERTY_GRAPH_PRIVILEGE")
+        if not ready.credential:
+            reasons.append("MISSING_CREDENTIAL")
     if not config.generation_model or not embed:
         reasons.append("MISSING_MODEL")
     return PolicyStatus(
@@ -128,8 +151,8 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         generation_regions=list(SELECTABLE_GENAI_REGIONS),
         embedding_model=embed,
         embedding_region=settings.oci_genai_embedding_region,
-        credential_configured=credential,
-        database_ready=ready,
+        credential_configured=ready.credential,
+        database_ready=ready.packages and ready.property_graph,
         can_start=not reasons,
         reasons=reasons,
     )

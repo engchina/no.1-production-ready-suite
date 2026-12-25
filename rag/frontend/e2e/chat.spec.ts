@@ -944,6 +944,17 @@ test("解決しなかったを直ちに保存し、資料を選んで同じ質�
   await expect(page.getByText(firstAnswer, { exact: true })).toBeVisible();
   await expect(page.getByTestId("chat-file-scope")).toHaveText("選んだ資料 1 件だけで再検索");
   expect(legacyReads).toBe(0);
+  // 選んだ資料は「選んだファイル」にもなり、次の質問にも使う（D-7188）。
+  const selectedFiles = page.getByTestId("chat-selected-files");
+  await expect(selectedFiles.getByRole("listitem")).toHaveText(["操作ガイド A.pdf"]);
+  await page.locator("#chat-composer").fill("合成の次の質問");
+  await page.getByTestId("chat-run-stop").click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({
+    content: "合成の次の質問",
+    file_scope: { method: "only", selected: [{ document_id: "doc-a", file_name: "操作ガイド A.pdf" }], excluded: [] },
+  });
+  await expect(page.getByTestId("chat-file-scope")).toHaveText("選んだファイル 1 件の中だけを検索");
   // 外した資料は会話の全体に効くので、入力欄の上に出し、そこから戻せる。
   const notice = page.getByTestId("chat-excluded-sources");
   await expect(notice).toContainText("この会話では 1 件の資料を外しています");
@@ -1013,6 +1024,8 @@ test("資料を選ぶ面は選べる資料を上限までにし、「ほかの�
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ content: reviewQuestion, file_scope: { method: "mix", selected: [{ document_id: "doc-1" }] } });
   expect((sent[0].file_scope as { excluded: unknown[] }).excluded).toHaveLength(6);
+  // ほかの資料も探す指定なので、次の質問は選んだファイルに絞らない（D-7188）。
+  await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);
   await expect(page.getByText(firstAnswer, { exact: true })).toBeVisible();
 });
 

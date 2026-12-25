@@ -8,7 +8,7 @@ import {
 } from "@production-ready/ui";
 import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import { ArrowLeft, ArrowRight, ChevronsDown, FileText, Focus, Info, List, Network, PanelRightOpen, Route } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
@@ -20,7 +20,8 @@ import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources, revealing } from "./GraphFilters";
 import { GraphFind } from "./GraphFind";
 import { combine, layoutPath, type Direction, type Edge, type Layers, type Node, type Result, type Search } from "./graph";
-import { GraphChatButton } from "./GraphChatButton";
+import type { FileScopeControl } from "@/components/search/file-scope";
+import { FileScopeBar, PickFileButton } from "@/components/search/FileScopeBar";
 
 const labels = explorerLabels(t("graph.title"));
 const empty = { value: "", label: t("graph.select") };
@@ -30,7 +31,9 @@ function compactName(name: string) {
   const parts = Array.from(name);
   return parts.length > 5 ? parts.slice(0, 4).join("") + "…" : name;
 }
-function kind(n: Node) {
+/** 選んでいないファイルだけに根拠があるエンティティの種類（凡例と、種類の絞り込みに出す）。 */
+const OUTSIDE = "outside";
+function typeKey(n: Node) {
   return encodeURIComponent(JSON.stringify([n.kb_id, n.type_id, n.type_name, n.color_role]));
 }
 function relation(e: Edge) {
@@ -41,7 +44,9 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  /** 検索を絞るファイル（Graph 検索だけ）。 */
+  files?: FileScopeControl;
+  profileId?: string; names?: Map<string, string>; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
   searching?: { label: string; spinner: boolean; paths: boolean };
   pathRequest?: Extract<Search, { op: "paths" }>;
@@ -56,7 +61,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void; onHide: (ids: readonly string[]) => void; onRestore: () => void;
 };
 
-export function GraphResults({ names, searching, full, profileId, question, layers, busy, action, pathRequest, onMore, growing, find, failure, back, onSearch, onCollapse, onHide, onRestore }: Props) {
+export function GraphResults({ names, files, searching, full, profileId, layers, busy, action, pathRequest, onMore, growing, find, failure, back, onSearch, onCollapse, onHide, onRestore }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -89,10 +94,18 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
   // 質問に近い順の原文。図に出たエンティティや関係の根拠でない原文も含む。
   const originals = (loaded.sources ?? []).flatMap((id) => result.evidence.filter((ref) => ref.id === id));
-  const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
+  const outside = files?.scope.outside;
+  const outsiders = useMemo(() => {
+    const documents = new Map(loaded.evidence.map((ref) => [ref.id, ref.document_id]));
+    return new Set(loaded.nodes.filter((n) => outside?.(n.evidence_ids.map((id) => documents.get(id)!))).map((n) => n.id));
+  }, [loaded, outside]);
+  const kind = useCallback((n: Node) => outsiders.has(n.id) ? OUTSIDE : typeKey(n), [outsiders]);
+  const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), outsiders.has(n.id) ? {
+    id: OUTSIDE, label: t("fileScope.outside"), size: 34, color: "--color-graph-default", lineColor: "--color-graph-default-line", dashed: true,
+  } : {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
-  }])).values()], [loaded]);
-  const nodes = useMemo(() => result.nodes.filter((n) => !removed?.has(n.id) && (!filter || kind(n) === filter)), [result, removed, filter]);
+  }])).values()], [loaded, kind, outsiders]);
+  const nodes = useMemo(() => result.nodes.filter((n) => !removed?.has(n.id) && (!filter || kind(n) === filter)), [result, removed, filter, kind]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const graphEdges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
   const edges = useMemo(() => graphEdges.filter((e) => !hiddenKinds.has(relation(e))), [graphEdges, hiddenKinds]);
@@ -107,12 +120,12 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const drawnNodes = useMemo(() => nodes.map((n) => {
     const branch = layers.additions.get(n.id);
     return {
-      id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
+      id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n), outsiders.has(n.id) && t("fileScope.outside")].filter(Boolean).join(" · "),
       matched: Object.keys(n.ranks).length > 0 || hits.has(n.id),
       // 選んでいる向きの隣を出し終えたら、展開できるとは案内しない。
       expandable: !busy && !filled && (branch?.expandedDirection !== direction || !!branch.next_limit), expanded: !!branch,
     };
-  }), [nodes, busy, layers, filled, hits, direction]);
+  }), [nodes, busy, layers, filled, hits, direction, kind, outsiders]);
   const paths = useMemo(() => {
     const visibleEdges = new Set(edges.map((e) => e.id));
     return result.paths.filter((p) => p.nodes.every((id) => byId.has(id)) && p.edges.every((id) => visibleEdges.has(id)));
@@ -197,7 +210,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const edgeById = new Map(edges.map((e) => [e.id, e]));
   // 一覧はエンティティの後に関係を並べる。
   const listRows = [
-    ...nodes.map((n) => ({ id: n.id, name: n.label, kind: n.type_name || t("graph.entity"), kb: n.kb_name,
+    ...nodes.map((n) => ({ id: n.id, name: n.label, kind: [n.type_name || t("graph.entity"), outsiders.has(n.id) && t("fileScope.outside")].filter(Boolean).join(" · "), kb: n.kb_name,
       relations: (relationCounts.get(n.id) ?? 0) as number | undefined })),
     ...edges.map((e) => ({ id: e.id, name: edgeLabel(e), kind: e.type_name || t("graph.relations"), kb: e.kb_name, relations: undefined })),
   ];
@@ -219,6 +232,8 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" value={direction}
     {...(view === "paths" ? { size: "md" } : { size: "sm", labelPlacement: "inline" })}
     onValueChange={setDirection} options={([ "both", "out", "in" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />;
+  const pickFile = (ref: Result["evidence"][number]) => files && <PickFileButton control={files}
+    file={{ id: ref.document_id, name: loaded.source_labels?.[ref.id]?.file_name ?? null }} />;
   const detail = !item ? <>
     <GraphInspectorHeader as="h2" />
     <p className="pr-graph-inspector-body text-sm text-fg-muted">{t("graph.choose")}</p>
@@ -243,7 +258,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
           <SourceQuote>{e.text}</SourceQuote>
-          <GraphChatButton profileId={profileId} evidence={e} question={question} name={sourceLabels.headings.get(e.id) ?? t("graph.evidence")} />
+          {pickFile(e)}
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>
@@ -285,6 +300,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   if (pathRequest && !loaded.nodes.length) {
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
       {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
+      {files && <FileScopeBar {...files} />}
       {progress || <CombinedBanner className="m-3" items={limits} />}
       {searching ? <Skeleton className="mx-3 h-36" /> : <div id="graph-stats" tabIndex={-1}><EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} /></div>}
       {/* 押したボタンを検索中も残し、フォーカスを保つ。 */}
@@ -304,7 +320,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     {remaining == null ? t("graph.morePaths") : t("graph.more", { count: formatNumber(remaining) })}</Button>;
   const counts = { nodes: formatNumber(nodes.length), edges: formatNumber(edges.length), evidence: formatNumber(visibleEvidence.size) };
   return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
+    <div className="flex min-w-0 items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
         if (next === "graph") setGraphOpened(true);
         setView(next);
@@ -313,15 +329,15 @@ export function GraphResults({ names, searching, full, profileId, question, laye
         ...(loaded.sources?.length ? [{ id: "sources", label: t("graph.sources"), icon: FileText, count: originals.length }] : []), { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 py-1">
-        {question && <GraphChatButton profileId={profileId} question={question} />}
+      <div className="ml-auto flex shrink-0 items-center gap-1 py-1">
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}
       </div>
     </div>
+    {files && <FileScopeBar {...files} />}
     {progress || <CombinedBanner className="mx-3 mt-3" items={limits} />}
-    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : t("graph.noResultHint")} /> :
+    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : t(files?.scope.files.length ? "fileScope.noResultHint" : "graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
@@ -339,7 +355,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
               onValueChange={(value) => { setFilter(value); choose([]); }} />}
             <GraphFilters result={loaded} labels={sourceLabels} value={sources} onChange={(value) => { setSources(value); choose([]); }}
-              kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
+              kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} withoutDocument={!!files} />
             {/* 配置の選択は図の部品が描く。図以外の表示では出さない。 */}
             <div ref={setLayoutSlot} className={view === "graph" ? "contents" : "hidden"} />
             {!!removed?.size && <Button variant="secondary" size="sm" onClick={onRestore}>{t("graph.restore")}</Button>}
@@ -360,7 +376,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
               {originals.map((ref) => <article key={ref.id} className="space-y-2 break-words border-b border-border py-3 last:border-0">
                 <GraphSource heading={sourceLabels.headings.get(ref.id)} source={ref} />
                 <SourceQuote>{ref.text}</SourceQuote>
-                <GraphChatButton profileId={profileId} evidence={ref} question={question} name={sourceLabels.headings.get(ref.id) ?? t("graph.evidence")} />
+                {pickFile(ref)}
               </article>)}
             </ListScrollRegion>
             {!originals.length && <p role="status" className="text-sm text-fg-muted"><MessageText text={t("graph.noneMatching")} /></p>}

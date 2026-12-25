@@ -141,6 +141,23 @@ describe("filterSearchableOptions", () => {
 });
 
 describe("SearchableMultiSelect", () => {
+  it("onOpenChange は開いたときと閉じたときに 1 回ずつ呼び、選んでいる間は呼ばない（#7187）", () => {
+    const onOpenChange = vi.fn();
+    const button = mountMulti({ onOpenChange });
+    openMulti(button);
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+    click(document.querySelectorAll<HTMLElement>('[role="option"]')[0]);
+    click(document.querySelectorAll<HTMLElement>('[role="option"]')[1]);
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    click(buttonByText("完了"));
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+    // 外側を押して閉じたときも同じ。閉じている間に外側を押しても呼ばない。
+    openMulti(button);
+    act(() => void document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    act(() => void document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(onOpenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
+  });
+
   it("creatable は候補に無い検索語を選択の末尾に足し、検索語を消す（#4733）", () => {
     const onChange = vi.fn();
     const input = openMulti(mountMulti({ creatable: true, initial: ["kb-1"], onChange }));

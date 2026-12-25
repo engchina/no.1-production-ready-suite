@@ -99,7 +99,7 @@ async def test_only_hand_picked_sources_depend_on_the_published_graph(
 ) -> None:
     """自動の検索で見つけた根拠は、Graph の再構築・削除の後も文書の権限だけで見せる（D-7164）。"""
     from app.rag.answer_engine import _mark_graph_origins
-    from app.rag.graph_answer import GraphAnswer, GraphHandoff
+    from app.rag.graph_answer import GraphAnswer
 
     db = Mock(spec=OracleClient)
     db.accessible_document_ids = AsyncMock(return_value={"d"})
@@ -107,12 +107,16 @@ async def test_only_hand_picked_sources_depend_on_the_published_graph(
     key = item_key("kb", "b", "s", "d", "v", "c")
     graph = RetrievedChunk(document_id="d", chunk_id="c", text="原文", score=1)
     regular = graph.model_copy(deep=True)
-    _mark_graph_origins(
-        [graph],
-        None if manual else GraphAnswer({}, [graph]),
-        GraphHandoff("p", (key,), (graph,), {"c": key}) if manual else None,
-    )
-    assert graph.metadata["graph_origin"] == ("selected" if manual else "retrieved")
+    if manual:
+        # 原文を選んで質問できた頃（#7188 より前）の会話に保存された印。
+        graph.metadata |= {
+            "graph_origin": "selected",
+            "graph_profile_id": "p",
+            "graph_source_id": key,
+        }
+    else:
+        _mark_graph_origins([graph], GraphAnswer({}, [graph]))
+        assert graph.metadata["graph_origin"] == "retrieved"
     saved = stored_citation(graph)
     monkeypatch.setattr(history, "get_profile_scope", Mock(return_value={"kb": "KB"}))
     _published(monkeypatch, GraphHead("kb", "b", "G"), "原文")

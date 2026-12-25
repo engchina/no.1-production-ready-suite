@@ -41,6 +41,7 @@ import {
   FileSearch,
   RotateCcw,
   Square,
+  X,
 } from "lucide-react";
 import {
   useEffect,
@@ -54,10 +55,9 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
-import { FileScopeContext, type FileScopeActions } from "@/components/feedback/file-scope";
-import { ExcludedSources, MessageText, RadioOptionGroup, SelectedSources, fileScopeLabel } from "@production-ready/ui";
-import { useGraphDraft } from "@/components/graph-search/GraphChatButton";
-import { isWikiDraft, WIKI_RETURN_STATE, wikiSelectionLimit, type WikiDraft, type WikiSourceMode } from "@/components/wiki-search/wiki-api";
+import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
+import { pickedFileName, useFileScope } from "@/components/search/file-scope";
+import { ExcludedSources, MessageText, SelectedSources, fileScopeLabel } from "@production-ready/ui";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations } from "@/components/search/CitationList";
 import { answerNoticeItems } from "@/components/search/AnswerDetailsPanel";
@@ -96,7 +96,7 @@ import {
   type ChatColumn,
   type ChatStreamHandlers,
 } from "@/lib/chat-stream";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { answerAttachedImages, answerFromApprovedFaq, answerModelHeading, answerOtherResponseModels, unreadSectionLinks } from "@/lib/answer-diagnostics";
 import { canOpenDocumentDetail } from "@/lib/route-permissions";
 import { t } from "@/lib/i18n";
@@ -113,7 +113,7 @@ import {
   useDeleteConversation,
   queryKeys,
 } from "@/lib/queries";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -649,7 +649,7 @@ function MessageTurn({
       attachmentsLabel={t("chat.attachments.list")}
       testId={testId}
     >
-      {/* 資料を選んで送り直した質問の検索の範囲（#6053）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
+      {/* ファイルを選んだ質問と、資料を選んで送り直した質問の検索の範囲（D-7188・#6053）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
       {user.file_scope ? (
         <p
           className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted"
@@ -658,11 +658,13 @@ function MessageTurn({
         >
           <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            {fileScopeLabel(t, {
-              method: user.file_scope.method,
-              selected: user.file_scope.selected.length,
-              excluded: user.file_scope.excluded_count,
-            })}
+            {user.file_scope.method === "only" && !user.file_scope.excluded_count
+              ? t("fileScope.chatRecord", { count: formatNumber(user.file_scope.selected.length) })
+              : fileScopeLabel(t, {
+                  method: user.file_scope.method,
+                  selected: user.file_scope.selected.length,
+                  excluded: user.file_scope.excluded_count,
+                })}
           </span>
         </p>
       ) : null}
@@ -855,15 +857,9 @@ export function ChatClient() {
   const modelLabels = new Map(compareModels.map((model) => [model.model_id, model.display_name]));
 
   const [composer, setComposer] = useWorkspaceState("chat.composer", "");
-  const graphDraft = useGraphDraft(searchAnswerProfileId);
-  const [wikiDraft, setWikiDraft] = useWorkspaceState<WikiDraft | null>("chat.wikiSources", null,
-    (value): value is WikiDraft | null => value === null || isWikiDraft(value));
-  // 選べる数の上限は Wiki 検索が渡した値（backend の `selection_limit`）。超える分は送らない（backend は 422 にする）。
-  const wikiLimit = wikiSelectionLimit(wikiDraft?.selectionLimit);
-  const wikiItems = !graphDraft.active && auth.hasPermission(MENU_PERMISSIONS.wikiSearch) && wikiDraft?.profileId === searchAnswerProfileId ? wikiDraft.items.slice(0, wikiLimit) : [];
-  // 選んだ原文（とその文書の先頭の chunk）だけを根拠にする（既定）か、通常の検索の結果に足すか。次の 1 問だけに効く
-  // （送ると選んだ原文と一緒に消える。#5981）。
-  const wikiMode: WikiSourceMode = wikiDraft?.mode ?? "only";
+  // Graph 検索・Wiki 検索と共有する「選んだファイル」。送った後も残し、次の質問にも使う（D-7188）。
+  const fileLimits = useQuery(fileScopeLimitsQuery);
+  const selectedFiles = useFileScope(searchAnswerProfileId ?? "", fileLimits.data?.selection_limit);
   // 回答の前に選ぶ類似の登録済みQ&A（選ぶまで送らない。#684）。選ぶ前に画面を離れても、戻ったとき・
   // 再読込で同じ質問と候補を出す（作業状態。#702）。検索・回答プロファイルを変えたら消す。
   const [faqChoice, setFaqChoice] = useWorkspaceState<FaqChoice | null>(
@@ -1072,8 +1068,6 @@ export function ChatClient() {
   }, [liveStreaming]);
 
   function selectConversation(id: string) {
-    setWikiDraft(null);
-    graphDraft.clear();
     // lg 未満のシートは、会話を選んだら閉じる（開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
     conversationSelectionVersionRef.current += 1;
@@ -1089,8 +1083,6 @@ export function ChatClient() {
   }
 
   async function startNewConversation() {
-    setWikiDraft(null);
-    graphDraft.clear();
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
     setCreateError(null);
@@ -1223,13 +1215,14 @@ export function ChatClient() {
     outgoingAttachmentsRef.current =
       retryContent === undefined ? chatAttachments.take() : { ids: [], items: [] };
     if (retryContent === undefined) setComposer("");
-    setLiveTurn(newLiveTurn({ content }));
+    setLiveTurn(newLiveTurn(withSelectedFiles(content)));
     // 送った質問は会話の欄の末尾に出す。上を読んでいても末尾へ戻る（messaging.md §11.1）。
     autoScroll.scrollToLatest();
     // Q&A の照会は会話の履歴で補完した質問で行うので、先に会話を確定する（#5107）。
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
-    if (graphDraft.active || wikiItems.length) {
+    // ファイルを選んだ質問は、その中の原文から答える（登録済み Q&A の候補を出さない）。
+    if (selectedFiles.files.length) {
       await clarifyOrDeliver(content, controller);
       return;
     }
@@ -1267,7 +1260,7 @@ export function ChatClient() {
     }
     const controller = new AbortController();
     abortRef.current = controller;
-    setLiveTurn(newLiveTurn({ content }));
+    setLiveTurn(newLiveTurn(withSelectedFiles(content)));
     void clarifyOrDeliver(content, controller, retryContent, questionContextToken);
   }
 
@@ -1314,6 +1307,11 @@ export function ChatClient() {
     if (!searchAnswerProfileId) return;
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
+    if (selectedFiles.files.length) {
+      // ファイルを選んだ質問には業務ガイドを当てないので、確認の質問も出さない（D-7188）。
+      await deliver({ ...withSelectedFiles(content), questionContextToken: preparedToken }, controller);
+      return;
+    }
     let suggestion: ClarificationSuggestionData | null = null;
     let questionContextToken = preparedToken;
     try {
@@ -1335,7 +1333,7 @@ export function ChatClient() {
       releaseController(controller);
       return;
     }
-    await deliver({ content, questionContextToken }, controller);
+    await deliver({ ...withSelectedFiles(content), questionContextToken }, controller);
   }
 
   /** 確認の答えを確定して送る（`answer` が無ければ「確認せずに回答」。前提を示して回答する。#1839）。 */
@@ -1346,13 +1344,20 @@ export function ChatClient() {
     setSending(true);
     void deliver(
       answer
-        ? { content, clarification: answer, questionContextToken }
-        : { content, skippedGuideConditionId: suggestion.guide_condition_id, questionContextToken }
+        ? { ...withSelectedFiles(content), clarification: answer, questionContextToken }
+        : { ...withSelectedFiles(content), skippedGuideConditionId: suggestion.guide_condition_id, questionContextToken }
     );
+  }
+
+  /** 選んだファイルがあれば、その中だけを探す質問にする（D-7188）。 */
+  function withSelectedFiles(content: string): DeliverRequest {
+    const selected = selectedFiles.files.map((file) => ({ document_id: file.id, file_name: file.name ?? "" }));
+    return selected.length ? { content, fileScope: { method: "only", selected, excluded: [] } } : { content };
   }
 
   /**
    * 資料を選んで、同じ質問を送り直す（#6053）。通常の送信と同じ経路で会話の末尾に出し、検索の範囲だけを変える。
+   * 選んだ資料は次の質問にも使う。ほかの資料も探す指定では、選択を外して次の質問を全体から探す（D-7188）。
    * 類似問・確認は聞き直さない。送れないときは理由を throw する（面の外に出る）。
    */
   function resendWithScope(question: string, fileScope: FileScopeBody) {
@@ -1369,6 +1374,10 @@ export function ChatClient() {
     ) {
       throw new Error(t("chat.fileScope.unavailable"));
     }
+    // 会話の添付は検索の画面で選べないので、共有の選択には入れない。
+    selectedFiles.set(fileScope.method === "only"
+      ? fileScope.selected.filter((file) => !file.document_id.startsWith("attachment:"))
+        .map((file) => ({ id: file.document_id, name: file.file_name || null })) : []);
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
@@ -1390,21 +1399,27 @@ export function ChatClient() {
     return Object.fromEntries(remaining.map((item) => [item.document_id, item.file_name]));
   }
 
-  /** 送信できなかった質問を、同じ条件でもう一度送る（類似問・確認は聞き直さない。#907）。 */
+  /** 送信できなかった質問を、もう一度送る（類似問・確認は聞き直さない。#907）。 */
   function resend() {
     if (!liveTurn || sending || pendingChoice) return;
     setSending(true);
     setCreateError(null);
     // 同じ質問（同じ localId）を送信中に戻す。経過時間は 0 から数え直す。
     const pending = withOptimisticChatStatus(liveTurn.pending, "sending");
+    // 「選んだファイル」は、いま入力欄の上に出ている選択で送る（見られなくなったファイルを外して送り直せる）。
+    // 回答の下で資料を選んだ送り直しは、その範囲のまま。
+    const { fileScope, ...rest } = liveTurn.request;
+    const request = fileScope && !fileScope.source_trace_id
+      ? { ...rest, ...withSelectedFiles(rest.content) } : liveTurn.request;
     setLiveTurn({
       ...liveTurn,
+      request,
       pending,
       user: null,
       columns: placeholderColumns(pending.sentAtMs),
       failureMessage: null,
     });
-    void deliver(liveTurn.request);
+    void deliver(request);
   }
 
   async function deliver(request: DeliverRequest, existingController?: AbortController) {
@@ -1437,8 +1452,6 @@ export function ChatClient() {
     stampNow(streamActivityAtRef);
     const handlers: ChatStreamHandlers = {
       onStart: ({ user_message, columns }) => {
-        setWikiDraft(null);
-        graphDraft.clear();
         started = true;
         // 送った会話は一覧の先頭へ移るので、1 ページ目に戻して選択中の行を見せる（#403）。
         setConversationOffset(0);
@@ -1540,9 +1553,6 @@ export function ChatClient() {
         ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
         model_ids: [],
         client_message_id: clientMessageId,
-        // 資料を選んだ送り直しは、Wiki で選んだ原文を付けない（検索の範囲はその資料で決まる）。
-        ...(graphDraft.active && !fileScope ? { graph_source_id: graphDraft.active.id } : {}),
-        ...(wikiItems.length && !fileScope ? { wiki_sources: wikiItems.map(item => item.source), wiki_source_mode: wikiMode, ...(wikiDraft?.runId ? { wiki_run_id: wikiDraft.runId } : {}) } : {}),
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),
@@ -1788,7 +1798,7 @@ export function ChatClient() {
                   placeholder={t("searchAnswerProfileSelect.placeholder")}
                   items={searchAnswerProfiles}
                   value={searchAnswerProfileId}
-                  onChange={(id) => { if (id !== searchAnswerProfileId) { setWikiDraft(null); graphDraft.clear(); } setSearchAnswerProfileId(id); }}
+                  onChange={setSearchAnswerProfileId}
                 />
               </div>
             )}
@@ -1899,31 +1909,28 @@ export function ChatClient() {
                       testId="chat-excluded-sources"
                     />
                   }
-                  options={wikiItems.length ? (
-                    <div className="grid min-w-0 flex-1 gap-2" data-testid="chat-wiki-sources">
-                      <SelectedSources items={wikiItems} label={t("wiki.search.selected")} count={t("wiki.search.selectedCount", { count: wikiItems.length, limit: wikiLimit })}
-                        removeLabel={(name) => t("fileReview.remove", {name})}
+                  options={selectedFiles.files.length ? (
+                    <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
+                      <SelectedSources
+                        items={selectedFiles.files.map((file) => ({ id: file.id, name: pickedFileName(file) }))}
+                        label={t("fileScope.chatLabel")}
+                        count={selectedFiles.limit === undefined
+                          ? t("fileScope.count", { count: formatNumber(selectedFiles.files.length) })
+                          : t("fileScope.selected", { count: formatNumber(selectedFiles.files.length), limit: formatNumber(selectedFiles.limit) })}
+                        removeLabel={(name) => t("fileReview.remove", { name })}
                         disabled={answerInProgress || sending}
                         focusAfterLast={() => composerRef.current?.focus()}
-                        onRemove={(id) => setWikiDraft(previous => previous && ({...previous, items:previous.items.filter(item=>item.id!==id)}))}
-                        // 狭い画面では戻る操作をタグの下の行へ回す（タグの欄を全幅に使い、名前を切らない）。
-                        action={<div className="flex justify-end max-sm:w-full"><Button variant="ghost" size="sm" onClick={() => navigate(wikiDraft?.knowledgeBaseId ? APP_ROUTES.knowledgeBases + "/" + encodeURIComponent(wikiDraft.knowledgeBaseId) + "#wiki-graph" : APP_ROUTES.wikiSearch, { state: { [WIKI_RETURN_STATE]: true } })}>{t(wikiDraft?.knowledgeBaseId ? "wiki.search.returnToKnowledgeBase" : "wiki.search.return")}</Button></div>} />
-                      <RadioOptionGroup<WikiSourceMode>
-                        id="chat-wiki-source-mode"
-                        legend={t("wiki.search.sourceMode")}
-                        // 狭い画面でも 2 つを横に並べる（縦に積むと入力欄の領域が高くなり、会話の領域が残らない）。
-                        className="max-sm:[&_[data-field-width-exempt]]:grid-cols-2"
-                        options={[
-                          // 狭い画面では 2 行に折り返すので、文節で折り返す（語の途中で切らない）。
-                          { value: "only", label: <MessageText text={t("wiki.search.sourceMode.only")} /> },
-                          { value: "mix", label: <MessageText text={t("wiki.search.sourceMode.mix")} /> },
-                        ]}
-                        value={wikiMode}
-                        disabled={answerInProgress || sending}
-                        onValueChange={(mode) => setWikiDraft(previous => previous && ({ ...previous, mode }))}
+                        onRemove={(id) => selectedFiles.set(selectedFiles.files.filter((file) => file.id !== id))}
+                        action={
+                          <Button variant="ghost" size="sm" icon={X} disabled={answerInProgress || sending}
+                            onClick={() => { selectedFiles.set([]); composerRef.current?.focus(); }}>
+                            {t("fileScope.clear")}
+                          </Button>
+                        }
                       />
+                      <p className="text-xs text-fg-muted">{t("fileScope.chatNote")}</p>
                     </div>
-                  ) : graphDraft.options(answerInProgress || sending, () => composerRef.current?.focus())}
+                  ) : undefined}
                   textareaRef={composerRef}
                   value={composer}
                   onValueChange={setComposer}
@@ -1986,8 +1993,8 @@ export function ChatClient() {
             ) : !searchAnswerProfileId ? (
               <EmptyState title={t("chat.searchAnswerProfile.required")} />
             ) : turns.length === 0 && !liveTurn && !pendingChoice ? (
-              scopeWarning ? null : graphDraft.active || wikiItems.length ? (
-                // Wiki で選んだ原文の欄がある間は入力欄の領域が高く、会話の領域が狭い（375px では 1 行分）。空の案内は
+              scopeWarning ? null : selectedFiles.files.length ? (
+                // 選んだファイルの欄がある間は入力欄の領域が高く、会話の領域が狭い（375px では 1 行分）。空の案内は
                 // 文字だけにし（アイコンと上下の余白を持たない）、狭い画面では補足の行も出さず、途中から切れないようにする（#5981）。
                 <div className="grid gap-1 text-center sm:py-10" data-testid="chat-empty-compact">
                   <p className="text-sm leading-relaxed text-fg">{t("chat.messages.empty")}</p>

@@ -1,21 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "react-router-dom";
-import { MessagesSquare, Plus, Search, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Plus, Search } from "lucide-react";
 import {
   Button,
   Card,
   CardContent,
   FieldActionRow,
-  FieldSkeleton,
   FilterSelect,
   Skeleton,
   TimedLoadingState,
   PageBody,
   PageHeader,
-  SelectedSources,
   useGraphFullscreen,
-  SelectField,
   TextareaField,
 } from "@production-ready/ui";
 import {
@@ -25,27 +22,17 @@ import {
 import { AnswerProcess } from "@/components/search/AnswerProcess";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
-import { useAuth } from "@/components/security/AuthProvider";
+import { AskChatButton } from "@/components/search/AskChatButton";
 import { searchProcessSteps } from "@/lib/answer-process";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { t } from "@/lib/i18n";
-import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 import { useRagTraceProgress } from "@/lib/trace-progress";
-import { readWorkspace, removeWorkspace, writeWorkspace } from "@/lib/workspace-state";
-import { request } from "@/lib/api";
+import { readWorkspace, writeWorkspace } from "@/lib/workspace-state";
+import { useFileScope, type FileCount, type PickedFile } from "@/components/search/file-scope";
 import { WikiExplorer, type WikiRunUpdate } from "./WikiExplorer";
-import {
-  isWikiDraft,
-  WIKI_RETURN_STATE,
-  wikiApi,
-  wikiSelectionLimit,
-  type WikiDraft,
-  type WikiKb,
-  type WikiPick,
-  type WikiScope,
-} from "./wiki-api";
+import { wikiApi, type WikiScope } from "./wiki-api";
 
 interface SearchState {
   profileId: string;
@@ -56,9 +43,6 @@ interface SearchState {
   appliedKb?: string;
   offset?: number;
   selectedUnit?: string;
-  /** 最後に記録した Wiki 検索の実行（チャットへ渡す。#6128）。 */
-  runId?: string;
-  items: WikiPick[];
 }
 const initial: SearchState = {
   profileId: "",
@@ -66,15 +50,16 @@ const initial: SearchState = {
   query: "",
   submitted: "",
   root: "",
-  items: [],
 };
 function isSearch(value: unknown): value is SearchState {
   return (
-    isWikiDraft(value) &&
+    !!value &&
+    typeof value === "object" &&
+    "profileId" in value &&
+    typeof value.profileId === "string" &&
     (!("selectedUnit" in value) || typeof value.selectedUnit === "string") &&
     (!("offset" in value) || (typeof value.offset === "number" && Number.isSafeInteger(value.offset) && value.offset >= 0)) &&
     (!("appliedKb" in value) || typeof value.appliedKb === "string") &&
-    (!("runId" in value) || value.runId === undefined || typeof value.runId === "string") &&
     "kb" in value &&
     typeof value.kb === "string" &&
     "query" in value &&
@@ -92,23 +77,14 @@ function inputsOnly(state: SearchState): SearchState {
 export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: string; kbName?: string }) {
   const screen = useGraphFullscreen();
   const [showQuestion, setShowQuestion] = useState(false);
-  const auth = useAuth();
   const navigate = useNavigate();
   const client = useQueryClient();
   const manual = !knowledgeBaseId;
-  const canChat =
-    auth.hasPermission(MENU_PERMISSIONS.chat) && auth.hasPermission(MENU_PERMISSIONS.wikiSearch);
-  const location = useLocation();
   // Wiki 検索は RAG 検索と同じく、戻ったときは入力（質問・プロファイル・ナレッジベースの範囲）だけを戻し、
-  // 検索は送り直さない（結果・選んだ原文・チャットへ渡す選択は初期化。#6132）。ナレッジベース詳細は全部を戻す。
-  // チャットの「Wiki 検索に戻る」で戻ったときだけ、チャットへ渡した原文の選択を戻す（選び直すための操作）。
+  // 検索は送り直さない（結果は初期化。#6132）。ナレッジベース詳細は全部を戻す。
   const [state, setState] = useState(() => {
     const saved = readWorkspace("wiki.search", initial, isSearch, knowledgeBaseId);
-    if (!manual) return saved;
-    const inputs = inputsOnly(saved);
-    const returned = (location.state as Record<string, unknown> | null)?.[WIKI_RETURN_STATE] === true;
-    const draft = returned ? readWorkspace<WikiDraft | null>("chat.wikiSources", null, (v): v is WikiDraft | null => v === null || isWikiDraft(v)) : null;
-    return draft && !draft.knowledgeBaseId && draft.profileId === inputs.profileId ? { ...inputs, items: draft.items } : inputs;
+    return manual ? inputsOnly(saved) : saved;
   });
   const [run, setRun] = useState(0);
   // 記録する検索（検索ボタンの 1 回）の処理の経過（RAG 検索と同じ部品・同じ仕組み。#6247）。`seq` は検索の回（`run`）。
@@ -133,7 +109,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     enabled: manual && !!profileId,
     retry: false,
   });
-  // 一度に選べる原文の上限（#5981）と図に出す数（#7177）は、範囲の応答で受け取る。
+  // 選べるファイルの上限（#7187）と図に出す数（#7177）は、範囲の応答で受け取る。
   const kbScope = useQuery({
     queryKey: ["wiki-kb-scope", knowledgeBaseId],
     queryFn: ({ signal }) => wikiApi.scope({ kind: "kb", id: knowledgeBaseId! }, signal),
@@ -141,31 +117,15 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     retry: false,
   });
   const limits = manual ? available.data : kbScope.data;
-  const limitKnown = Boolean(limits);
-  const selectionLimit = wikiSelectionLimit(limits?.selection_limit);
-  // 保存済みの選択が上限を超えていたら、先頭から上限までにする（画面・保存・チャットへ渡す内容のすべて）。
-  const items = useMemo(
-    () => (limitKnown && state.items.length > selectionLimit ? state.items.slice(0, selectionLimit) : state.items),
-    [limitKnown, selectionLimit, state.items],
-  );
-  const chatProfiles = useQuery({
-    queryKey: ["wiki-chat-profiles", knowledgeBaseId],
-    queryFn: ({ signal }) =>
-      request<WikiKb[]>(`/api/wiki-search/profiles-for-kb/${encodeURIComponent(knowledgeBaseId!)}`, {
-        signal,
-      }),
-    enabled: !manual && canChat && items.length > 0,
-    retry: false,
-  });
+  const files = useFileScope(manual ? profileId : "", limits?.file_limit);
+  // 検索し直すと結果の部品は作り直されるので、候補はここで保つ。
+  const [found, setFound] = useState<{ profileId: string; files: FileCount[] }>({ profileId: "", files: [] });
+  const receiveFiles = useCallback((next: FileCount[]) => setFound({ profileId, files: next }), [profileId]);
   const isSearching = useIsFetching({ queryKey: ["wiki-explorer", scope, state.submitted ? "search" : "docs"] }) > 0;
   const scopePending = manual && !!profileId && available.isPending && !profiles.isPending;
-  const kbProfiles = chatProfiles.data ?? [];
-  const chatProfile = manual
-    ? profileId
-    : (kbProfiles.find((p) => p.id === profileId)?.id ?? (kbProfiles.length === 1 ? kbProfiles[0].id : ""));
   useEffect(() => {
-    writeWorkspace("wiki.search", manual ? inputsOnly(state) : { ...state, items }, knowledgeBaseId);
-  }, [state, items, knowledgeBaseId, manual]);
+    writeWorkspace("wiki.search", manual ? inputsOnly(state) : state, knowledgeBaseId);
+  }, [state, knowledgeBaseId, manual]);
   useEffect(() => {
     // 検索を実行したときだけ、画面下に隠れた経過時間または結果の見出しへ移動する。
     const region = resultsRef.current;
@@ -187,12 +147,22 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     // 検索し直したら、詳細の関係・原文も読み直す（検索と図は検索の回ごとに読む）。
     void client.invalidateQueries({ queryKey: ["wiki-explorer"], refetchType: "none" });
     if (screen.full) setShowQuestion(false);
-    patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
-      ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
+    patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb });
+    start();
+  };
+  /** 次の回の検索を始める（Wiki 検索では実行履歴に残し、処理の経過を出す）。 */
+  function start() {
     recordNext.current = manual;
     if (manual) setProgress({ seq: run + 1, runId: null, phase: "streaming", startedAtMs: Date.now(), endedAtMs: null });
     setRun(run + 1);
-  };
+  }
+  /** 選んだファイルで、直前の検索をやり直す（#7187）。 */
+  function changeFiles(next: PickedFile[]) {
+    if (isSearching) return;
+    files.set(next);
+    patch({ root: "", selectedUnit: "", offset: 0 });
+    start();
+  }
   // 前の検索の配信が後から終わっても、今の検索の経過を書き換えない（`seq` で見分ける）。
   const onRun = (seq: number) => (update: WikiRunUpdate) => {
     const at = Date.now();
@@ -230,100 +200,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       testId="wiki-run-progress"
     />
   ) : null;
-  // 選ぶ・外す。上限に達している間は足さない（自動で入れ替えない）。
-  const pick = (p: WikiPick) =>
-    setState((s) => {
-      const kept = s.items.slice(0, selectionLimit);
-      if (kept.some((x) => x.id === p.id)) return { ...s, items: kept.filter((x) => x.id !== p.id) };
-      return kept.length < selectionLimit ? { ...s, items: [...kept, p] } : s;
-    });
-  const unpick = (ids: readonly string[]) =>
-    setState((s) => ({ ...s, items: s.items.slice(0, selectionLimit).filter((x) => !ids.includes(x.id)) }));
-  function chat() {
-    if (!canChat || !chatProfile || !items.length) return;
-    const draft: WikiDraft = { profileId: chatProfile, items, knowledgeBaseId, selectionLimit, ...(manual && state.runId ? { runId: state.runId } : {}) };
-    removeWorkspace("chat.graphSource");
-    writeWorkspace("chat.wikiSources", draft);
-    writeWorkspace("chat.composer", state.submitted);
-    for (const f of ["chat.conversationId", "chat.faqChoice", "chat.clarifyChoice"] as const)
-      removeWorkspace(f);
-    navigate(`${APP_ROUTES.chat}?search_answer_profile_id=${encodeURIComponent(chatProfile)}`);
-  }
   const availableKbs = available.data?.knowledge_bases ?? [];
   const showResults = Boolean(scope.id && limits && (!manual || state.submitted));
-  const displayItems = useMemo(
-    () =>
-      items.map((item) => ({
-        ...item,
-        location:
-          item.label && item.label !== item.location
-            ? [item.label, item.location].filter(Boolean).join(" · ")
-            : item.location,
-      })),
-    [items],
-  );
-  const selectedFooter =
-    (manual || canChat) && items.length > 0 ? (
-      <div className="space-y-2" data-testid="wiki-selected">
-        {!manual && chatProfiles.isPending && (
-          <TimedLoadingState label={t("wiki.search.loadingProfiles")} operationKey={knowledgeBaseId}>
-            <FieldSkeleton />
-          </TimedLoadingState>
-        )}
-        {!manual && kbProfiles.length > 1 && (
-          <SelectField
-            id="wiki-chat-profile"
-            label={t("searchAnswerProfiles.scope.label")}
-            placeholder={t("searchAnswerProfileSelect.placeholder")}
-            value={chatProfile}
-            required
-            options={kbProfiles.map((k) => ({ value: k.id, label: k.name }))}
-            onValueChange={(id) => patch({ profileId: id })}
-          />
-        )}
-        {!manual && chatProfiles.isError && (
-          <ApiErrorState
-            error={chatProfiles.error}
-            fallback={t("search.searchAnswerProfileError")}
-            onRetry={() => void chatProfiles.refetch()}
-          />
-        )}
-        {!manual && chatProfiles.isSuccess && kbProfiles.length === 0 && (
-          <p className="text-sm text-fg-muted">{t("wiki.search.noChatProfile")}</p>
-        )}
-        <SelectedSources
-          items={displayItems}
-          label={t("wiki.search.selected")}
-          count={t("wiki.search.selectedCount", { count: items.length, limit: selectionLimit })}
-          removeLabel={(name) => t("fileReview.remove", { name })}
-          focusAfterLast={() => document.getElementById("wiki-question")?.focus()}
-          onRemove={(id) => unpick([id])}
-          action={
-            // 狭い画面では操作を 1 行にまとめてタグの下へ回す（タグの欄を全幅に使う）。
-            <div className="flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
-              {/* 「すべて外す」は Wiki 検索だけ（ナレッジベース詳細の欄は、件数と上限のほかは変えない）。 */}
-              {manual && (
-                <Button
-                  variant="ghost"
-                  icon={X}
-                  onClick={() => {
-                    patch({ items: [] });
-                    document.getElementById("wiki-question")?.focus();
-                  }}
-                >
-                  {t("wiki.search.removeAll")}
-                </Button>
-              )}
-              {canChat && (
-                <Button icon={MessagesSquare} disabled={!chatProfile} onClick={chat}>
-                  {t("wiki.search.ask")}
-                </Button>
-              )}
-            </div>
-          }
-        />
-      </div>
-    ) : undefined;
   const scopeName = manual ? profiles.data?.items.find((item) => item.id === profileId)?.name : kbName;
   const inputs = (
     <div className="space-y-3">
@@ -477,21 +355,20 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
             question={manual ? state.submitted : ""}
             initialOffset={state.offset ?? 0}
             onOffset={(offset) => patch({ offset, root: "", selectedUnit: "" })}
-            picks={items}
-            // ナレッジベース詳細は、チャットへ渡せるときだけ選ぶ操作を出す。
-            toggle={manual || canChat ? pick : undefined}
-            selectionLimit={selectionLimit}
             display={limits.graph_display}
             initialSelection={state.selectedUnit}
             onSelectUnit={(selectedUnit) => patch({ selectedUnit })}
             searchButtonBusy={isSearching}
-            footer={selectedFooter}
+            onFiles={manual ? receiveFiles : undefined}
+            files={manual ? {
+              scope: files, candidates: found.profileId === profileId ? found.files : [], onChange: changeFiles, busy: isSearching,
+              action: <AskChatButton profileId={profileId} question={state.submitted} />,
+            } : undefined}
             takeRecord={() => {
               const record = recordNext.current;
               recordNext.current = false;
               return record;
             }}
-            onRecorded={(runId) => patch({ runId })}
             onRun={onRun(run)}
             // 失敗した検索の再試行も 1 回の検索として記録し、処理の経過を始め直す（RAG 検索の再試行と同じ）。
             onRetrySearch={manual ? () => {
@@ -503,16 +380,12 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
         </div>
       ) : (
         manual && !profiles.isPending && !profiles.isError && !scopePending && !available.isError && (
-          <>
-            {/* 検索前の案内は RAG 検索と同じ箱と文にする。プロファイルが未選択でも同じ案内を出す（#6243・#7159）。 */}
-            <Card>
-              <CardContent className="pt-5">
-                <EmptyState title={t("search.initialPrompt")} />
-              </CardContent>
-            </Card>
-            {/* チャットから戻ったときの選択は、検索する前でも見て外したりチャットへ渡したりできる（#6132）。 */}
-            {selectedFooter && <Card><CardContent className="pt-3">{selectedFooter}</CardContent></Card>}
-          </>
+          // 検索前の案内は RAG 検索と同じ箱と文にする。プロファイルが未選択でも同じ案内を出す（#6243・#7159）。
+          <Card>
+            <CardContent className="pt-5">
+              <EmptyState title={t("search.initialPrompt")} />
+            </CardContent>
+          </Card>
         )
       )}
     </section>

@@ -1,7 +1,6 @@
 import { AnswerFileReview, fileScopeDocuments, type FileReviewState, type ReviewCitation } from "@production-ready/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  api,
   ApiError,
   type FeedbackContentSnapshot,
   type FeedbackSourceSurface,
@@ -12,10 +11,7 @@ import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadState
 import { useCurrentFeedback, useSubmitFeedback } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import { FEEDBACK_ANSWER_REASONS, FEEDBACK_REASON_LABEL_KEYS } from "./FeedbackClient.logic";
-import { useFileScope } from "./file-scope";
-
-/** 面で一度に選べる資料の数の上限（RAG の設定。#5981）。回答ごとに読まず、画面で 1 回だけ読む。 */
-const FILE_SCOPE_LIMITS = ["file-scope-limits"] as const;
+import { fileScopeLimitsQuery, useFileScope } from "./file-scope";
 
 interface FeedbackControlsProps {
   traceId: string | null | undefined;
@@ -65,11 +61,7 @@ export function FeedbackControls({
   });
   const selectionLimit = async () =>
     (
-      await queryClient.fetchQuery({
-        queryKey: FILE_SCOPE_LIMITS,
-        queryFn: api.getFileScopeLimits,
-        staleTime: 5 * 60_000,
-      })
+      await queryClient.fetchQuery(fileScopeLimitsQuery)
     ).selection_limit;
   const load = async () => reviewState(fileScope?.excluded ?? {}, await selectionLimit());
   return (

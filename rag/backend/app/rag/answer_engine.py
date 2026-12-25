@@ -45,7 +45,6 @@ from pr_backend_core.oci_genai_regions import genai_endpoint
 from pr_backend_core.output_budget import configured_online_output_tokens
 from pr_backend_core.timezones import configured_timezone_name
 from rag_engine.generation.answer_models import ANSWER_USES, with_question_suffix
-from rag_engine.generation.document_inputs import FIRST_CHUNK
 from rag_engine.resources.context_expansion_trace import context_read_receipt
 from rag_engine.resources.deadline import Deadline, check_deadline, current_deadline
 from rag_engine.resources.runtime import saved_prompt_overrides
@@ -141,7 +140,7 @@ from app.rag.entity_expansion import (
     expansion_metadata,
     plan_entity_expansion,
 )
-from app.rag.graph_answer import GraphAnswer, GraphHandoff, graph_answer
+from app.rag.graph_answer import GraphAnswer, graph_answer
 from app.rag.loop_calls import submit_to_loop
 from app.rag.reference_sections import OUTLINE_SELECTION_KEY, SKIP_SECTION_OVER_LIMIT
 from app.rag.step_details import step_details_payload
@@ -162,7 +161,6 @@ T = TypeVar("T")
 
 if TYPE_CHECKING:
     from app.rag.reference_graph import Walk
-    from app.rag.wiki_explorer import WikiHandoff
 
 logger = logging.getLogger(__name__)
 
@@ -756,7 +754,6 @@ class AnswerEngine:
         entity_store: EntityExpansionStore | None = None,
         attachment_chunks: Sequence[RetrievedChunk] = (),
         selected_chunks: Sequence[RetrievedChunk] = (),
-        wiki_handoff: WikiHandoff | GraphHandoff | None = None,
         degraded: DegradedSteps | None = None,
         materialize_images: bool = True,
         expand: bool = True,
@@ -769,10 +766,9 @@ class AnswerEngine:
         self._oracle = oracle
         # チャットの会話の添付から選んだ根拠の候補（#2517。`app.rag.chat_attachments`）。検索の
         # 結果の先頭に足し、rerank・文脈・引用は検索の chunk と同じに扱う。
-        self._wiki_handoff = wiki_handoff
         self._attachment_chunks = list(attachment_chunks)
         # 必ず根拠に渡す chunk（資料の再検索で選んだ資料に絞った検索の根拠。#6051）。検索の結果に
-        # 関わらず、Wiki の選んだ原文と同じ場所で根拠に足す。
+        # 関わらず根拠に足す。
         self._selected_chunks = [_without_answer_marks(chunk) for chunk in selected_chunks]
         # 実体の表を読む SQL(#1362)。None は Oracle(``EntityStore``)。テストは同じ規則の表を渡す。
         self._entity_store = entity_store
@@ -800,10 +796,7 @@ class AnswerEngine:
         # ⑦ 根拠の拡張をするか(#5332。``RagPipeline`` の経路が expanded のとき)。しないとき
         # (RAG 検索の経路)は切った起点からの検索拡張(参照の展開・目次からの章節の選択・実体)
         # を呼ばず、rag_engine の ``_expand_evidence`` も呼ばない。⑤⑥ と ⑧ は同じ。
-        # Wiki 検索で選んだ原文だけで答えるとき(#5981)は、検索・自動の Wiki 検索・検索拡張・根拠の
-        # 拡張をしない(根拠は選んだ原文そのものだけ)。
-        self._selected_only = wiki_handoff is not None and wiki_handoff.only
-        self._expand = expand and not self._selected_only
+        self._expand = expand
 
     async def run(
         self, request: SearchRequest, *, step_callback: StepCallback | None = None
@@ -856,8 +849,6 @@ class AnswerEngine:
             )
         if state.graph_answer:
             await state.graph_answer.recheck(self._oracle)
-        if isinstance(self._wiki_handoff, GraphHandoff):
-            await self._wiki_handoff.recheck(self._oracle, request.filters)
         outcome = _outcome_from_result(result, state)
         from rag_parser_core.language import current_pack
 
@@ -925,30 +916,7 @@ class AnswerEngine:
                 "unresolved_count": sum(1 for hit in hits if not hit["source_chunk_ids"]),
                 "chunks": hits[:_REFERENCE_DIAGNOSTICS_LIMIT],
             }
-        manual_graph = isinstance(self._wiki_handoff, GraphHandoff)
-        _mark_graph_origins(
-            outcome.citations,
-            state.graph_answer,
-            self._wiki_handoff if isinstance(self._wiki_handoff, GraphHandoff) else None,
-        )
-        if self._wiki_handoff and not manual_graph:
-            selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
-            # 文書の先頭は背景として足したもので、検索の結果ではない(#7056)。検索の候補に入っても
-            # 根拠に残らず足し直したものがあるので、候補ではなく根拠に入れた理由で決める(#7072)。
-            head_ids = {
-                child["chunk_id"]
-                for parent in outcome.diagnostics["evidence_tree"]
-                for child in parent["children"]
-                if child["reason"] == FIRST_CHUNK
-            }
-            for citation in outcome.citations:
-                citation.metadata["wiki_handoff_origin"] = (
-                    "selected"
-                    if citation.chunk_id in selected_ids
-                    else "document_head"
-                    if citation.chunk_id in head_ids
-                    else "additional"
-                )
+        _mark_graph_origins(outcome.citations, state.graph_answer)
         if self._selected_chunks:
             # 必ず根拠に渡した chunk の数と、その文書の数（#6051）。
             outcome.diagnostics["selected_documents"] = {
@@ -1061,9 +1029,6 @@ class AnswerEngine:
             照合し直す(#4941)。"""
 
             def call(*args: Any, **kwargs: Any) -> Any:
-                if self._wiki_handoff:
-                    handoff = self._wiki_handoff
-                    run_async(lambda: handoff.recheck(self._oracle, request.filters))
                 if state.graph_answer:
                     graph = state.graph_answer
                     run_async(lambda: graph.recheck(self._oracle))
@@ -1086,18 +1051,6 @@ class AnswerEngine:
         )
 
         selected_sources = []
-        if self._wiki_handoff:
-            for chunk in self._wiki_handoff.chunks:
-                state.chunks.setdefault(chunk.chunk_id, chunk)
-                selected_sources.append(
-                    _stored_child(
-                        chunk,
-                        rrf_score=0.0,
-                        retrieval_channels={
-                            "graph" if isinstance(self._wiki_handoff, GraphHandoff) else "wiki"
-                        },
-                    )
-                )
         for chunk in self._selected_chunks:
             if chunk.chunk_id not in state.chunks:
                 state.chunks[chunk.chunk_id] = chunk
@@ -1254,8 +1207,7 @@ class AnswerEngine:
         from rag_engine.retrieval.weighted_rrf import unique_queries
 
         queries = unique_queries(retrieval_queries)
-        if not queries or self._selected_only:
-            # 選んだ原文だけで答えるときは検索しない(#5981)。原文は ``additional_sources`` で足す。
+        if not queries:
             return HybridSearchResult(child_chunks=[], all_chunks=[])
         await self._ensure_search_filters(request, state)
         assert state.filters is not None
@@ -4225,7 +4177,6 @@ class AnswerEngine:
             state,
             _effective_search_filters(request, state),
             spans,
-            include_first_page=not self._selected_only,
         )
         return [
             {
@@ -6172,18 +6123,10 @@ def read_answer_verdict(
         return read_stated_verdict(dict(evaluation_input), list(verdicts), engine_settings)
 
 
-def _mark_graph_origins(
-    citations: list[RetrievedChunk], graph: GraphAnswer | None, handoff: GraphHandoff | None
-) -> None:
+def _mark_graph_origins(citations: list[RetrievedChunk], graph: GraphAnswer | None) -> None:
     graph_ids = {c.chunk_id for c in graph.chunks} if graph else set()
     for citation in citations:
         for proof_key in ("graph_origin", "graph_source_id", "graph_profile_id"):
             citation.metadata.pop(proof_key, None)
-        if isinstance(handoff, GraphHandoff) and citation.chunk_id in handoff.chunk_sources:
-            citation.metadata.update(
-                graph_origin="selected",
-                graph_profile_id=handoff.profile_id,
-                graph_source_id=handoff.chunk_sources[citation.chunk_id],
-            )
-        elif graph and citation.chunk_id in graph_ids:
+        if citation.chunk_id in graph_ids:
             citation.metadata["graph_origin"] = "retrieved"

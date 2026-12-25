@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Plus, Search } from "lucide-react";
 import { GraphInspector, GraphInspectorHeader, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
@@ -30,11 +30,13 @@ import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
 import { moreId, remainingNeighbors, rootCounts, wikiGraphRows, type WikiGraphNode, type WikiGraphRow } from "./wiki-graph-model";
-import { documentRoots, hitRoots, originalQuery, unitNode } from "./wiki-graph-loaders";
+import { documentRoots, hitRoots, unitNode } from "./wiki-graph-loaders";
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
-import { sourcePick, wikiApi, type GraphDisplay, type WikiHits, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
+import type { FileCount, FileScopeControl } from "@/components/search/file-scope";
+import { FileScopeBar, PickFileButton } from "@/components/search/FileScopeBar";
+import { wikiApi, type GraphDisplay, type WikiHits, type WikiKb, type WikiScope } from "./wiki-api";
 
 /** 記録する Wiki 検索の進み。`runId` は配信の最初に届く（届く前の失敗は空）。 */
 export interface WikiRunUpdate {
@@ -47,10 +49,6 @@ interface Props {
   scope: WikiScope;
   question: string;
   kbs: WikiKb[];
-  picks?: WikiPick[];
-  toggle?: (p: WikiPick) => void;
-  /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
-  selectionLimit: number;
   /** 図に出すノードの数（共通の設定。範囲の応答の `graph_display`）。 */
   display: GraphDisplay;
   initialSelection?: string;
@@ -59,14 +57,15 @@ interface Props {
   onOffset: (offset: number) => void;
   /** 検索のボタンが同じ読み込みで loading のとき（経過の行の回転を止める。buttons.md §8）。 */
   searchButtonBusy?: boolean;
-  /** カード下端に固定表示するフッター（選んだ原文バーなど）。 */
-  footer?: ReactNode;
+  /** 検索を絞るファイル（Wiki 検索だけ）。 */
+  files?: FileScopeControl;
+  /** 検索に当たったファイル（絞り込みの候補）を受け取る。 */
+  onFiles?: (files: FileCount[]) => void;
   /**
-   * 次の検索の読み出しを実行履歴に残すか（検索ボタンの 1 回だけ true を返す。#6128）。残した実行の id は
-   * `onRecorded` に渡す。ページ送り・図内検索の読み出しでは呼ばない・残さない。
+   * 次の検索の読み出しを実行履歴に残すか（検索ボタンの 1 回だけ true を返す。#6128）。ページ送り・図内検索の
+   * 読み出しでは呼ばない・残さない。
    */
   takeRecord?: () => boolean;
-  onRecorded?: (runId: string) => void;
   /** 記録する検索の進み（実行の id が届いた・終わった・失敗した）。親が処理の経過を出す（#6247）。 */
   onRun?: (run: WikiRunUpdate) => void;
   /** 親が処理の経過を出している間は、検索中の 1 行の表示を重ねない。 */
@@ -92,12 +91,11 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  * Graph / Table。画布の内容を読み上げで追える。#5953）。
  *
  * - ナレッジベース詳細: 参照の多い文書から始め、図内検索の当たりを足す。
- * - Wiki 検索: 当たった原文を関連の高い順に、続けてその隣を図に出す。原文を選ぶ（上限は backend の
- *   `selection_limit`）のはチャットへ渡すためで、図には印だけを付ける（#7177）。
+ * - Wiki 検索: 当たった原文を関連の高い順に、続けてその隣を図に出す。絞り込みはファイルで行う（D-7188）。
  *
  * どちらも「関係図」から始め、「さらに表示」で続きを足す。数は共通の設定（`display`）。
  */
-export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, selectionLimit, display, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
+export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, display, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, files, onFiles, takeRecord, onRun, processShown = false, onRetrySearch }: Props) {
   const base = ["wiki-explorer", scope] as const;
   // 検索・図の読み出しは、開いた回・検索の回ごとに読み直す（前の回の結果で図を始めない。#7177）。
   const [visit] = useState(() => (visits += 1));
@@ -120,17 +118,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   const [cursor, setCursor] = useState(0);
   // 図に無くても詳細に出す原文（検索結果の行・詳細の関係の相手・上限で図に入らない当たり）。
   const [inspected, setInspected] = useState<WikiGraphNode | null>(null);
-  // チェックボックスで選ぶ途中（原文を照合している）の行と、その失敗。
-  const [picking, setPicking] = useState<readonly string[]>([]);
-  // 失敗は行ごと（`id`）に持ち、その行の再試行の間は失敗の表示を残して「再試行」を回す（#5955）。
-  const [pickFailure, setPickFailure] = useState<{ id: string; error: unknown; retry: () => void } | null>(null);
-  const limitId = useId();
   const maxId = useId();
-  const client = useQueryClient();
   const graph = useWikiGraph(scope, display);
-  const picked = useMemo(() => new Set((picks ?? []).map((item) => item.id)), [picks]);
-  // 照合の途中の行も数える（上限の直前で続けて押しても、上限を超えて足さない）。
-  const selectionFull = (picks?.length ?? 0) + picking.length >= selectionLimit;
 
   useLayoutEffect(() => {
     const panel = box.current;
@@ -142,33 +131,14 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     return () => observer.disconnect();
   }, []);
 
-  // 下端に固定する欄の高さ。結果の枠・詳細の操作・フォーカスの位置を、この欄の上に収める（globals.css。#7144）。
-  const selectedBar = useRef<HTMLDivElement>(null);
-  const hasFooter = Boolean(footer);
-  useLayoutEffect(() => {
-    const shell = box.current;
-    const bar = selectedBar.current;
-    if (!shell || !bar) return;
-    const apply = () => shell.style.setProperty("--wiki-selected-height", `${bar.offsetHeight}px`);
-    // 高さを変えるとほかの枠の大きさも変わるので、次の描画で書く（同じ描画の中で測り直しを繰り返させない）。
-    let frame = 0;
-    const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(apply); });
-    apply();
-    observer.observe(bar);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      shell.style.removeProperty("--wiki-selected-height");
-    };
-  }, [hasFooter]);
-
+  const documents = files?.scope.ids;
   // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
   const recordedSearch = useRef(false);
   const hits = useQuery({
     queryKey: [...base, "search", visit, question, offset, pageSize],
     queryFn: async (context) => {
       recordedSearch.current = takeRecord?.() ?? false;
-      if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal);
+      if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal, documents);
       // 記録する読み出しは取り消さない（直後に表示件数などで key が変わっても、記録した実行の id を受け取る）。
       // `context.signal` も読まない: 読むと、観測する部品が外れたとき（開発時の StrictMode の再マウントを含む）に query が
       // 取り消され、記録しない検索に置き換わる（配信だけが裏で続き、失敗しても結果が出る）。
@@ -178,9 +148,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
         const data = await wikiApi.recordedHits(scope, question, offset, pageSize, (id) => {
           runId = id;
           onRun?.({ runId: id, phase: "streaming" });
-        });
+        }, documents);
         onRun?.({ runId: data.run_id ?? runId, phase: "done" });
-        if (data.run_id) onRecorded?.(data.run_id);
         return data;
       } catch (error) {
         onRun?.({ runId, phase: "error" });
@@ -191,6 +160,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     enabled: searchMode,
     retry: false,
   });
+  useEffect(() => { if (hits.data) onFiles?.(hits.data.files); }, [hits.data, onFiles]);
   // 図の候補の先頭。Wiki 検索は当たった原文の全部（一覧のページに関係なく同じ）とその隣を 1 回で、
   // ナレッジベース詳細は参照の多い文書を読む（#7177）。
   // 図は検索 1 回に 1 つ。最初に読めた当たりで決め、一覧のページ送りの結果や失敗では変えない。
@@ -282,41 +252,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     if (narrow) setSheet(true);
     requestAnimationFrame(() => camera.current?.focusNode(item.id));
   }
-  /**
-   * 検索結果の行のチェックボックス（#5981）。選ぶときは原文を照合してから選択に足す（詳細と同じ照会を使い回す）。
-   * 上限に達している間は足さない（自動で入れ替えない）。
-   */
-  const latestPicked = useRef(picked);
-  const latestSelection = useRef(selection);
-  const latestNarrow = useRef(narrow);
-  useEffect(() => { latestPicked.current = picked; }, [picked]);
-  useEffect(() => { latestSelection.current = selection; }, [selection]);
-  useEffect(() => { latestNarrow.current = narrow; }, [narrow]);
-  function togglePick(row: WikiGraphNode) {
-    if (!toggle) return;
-    const chosen = picks?.find((item) => item.id === row.id);
-    if (chosen) return toggle(chosen);
-    if (selectionFull || picking.includes(row.id)) return;
-    // ほかの行を選ぶときは前の行の失敗を消す。同じ行の再試行では照合が終わるまで残す。
-    setPickFailure((old) => (old?.id === row.id ? old : null));
-    setPicking((old) => [...old, row.id]);
-    client.fetchQuery(originalQuery(scope, row.id))
-      .then(
-        (original) => {
-          setPickFailure((old) => (old?.id === row.id ? null : old));
-          if (!latestPicked.current.has(row.id)) {
-            toggle(sourcePick(original));
-            if (!latestNarrow.current && latestSelection.current.length === 0) {
-              setInspected(row);
-              choose([row.id], row);
-              setInspector(true);
-            }
-          }
-        },
-        (error: unknown) => setPickFailure({ id: row.id, error, retry: () => togglePick(row) }),
-      )
-      .finally(() => setPicking((old) => old.filter((id) => id !== row.id)));
-  }
   function changePage(next: number) {
     setOffset(next);
     onOffset(next);
@@ -359,10 +294,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
       select={pick}
       expand={() => { if (!nodes.has(node.id) && node.kind !== "more") add([node]); graph.expand(node.kind === "more" ? moreId(node.owner!) : node.id); setView("graph"); if (narrow) setSheet(false); }}
       collapse={() => graph.collapse(node.id)}
-      picks={picks}
-      toggle={toggle}
-      selectionLimit={selectionLimit}
       outsideGraph={outsideGraph}
+      pickFile={files && node.kind !== "more" && <PickFileButton control={files} file={{ id: node.document_id, name: node.document_name || null }} />}
     />
   ) : selectedNodes.length > 1 ? (
     <SelectionSummary nodes={selectedNodes} onPick={pick} />
@@ -416,7 +349,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
       void hits.refetch();
     }} />
   ) : hits.data.total === 0 ? (
-    <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
+    <EmptyState title={t("search.noResults")} hint={t(documents?.length ? "fileScope.noResultHint" : "search.noResultsHint")} />
   ) : null;
   const candidateLimit = figureHits?.candidate_limit ? <p className="text-xs text-fg-muted">{t("wiki.search.candidateLimit", { count: figureHits.candidate_limit })}</p> : null;
   // 図の候補を読み込んで、最初に置くまで（当たりが決まった後の一覧の失敗は、図に出さない）。
@@ -476,7 +409,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
             onConnect={graph.connect}
             onOpen={(id) => { choose([id]); if (narrow) setSheet(true); }}
             toolbar={toolbar}
-            picked={picked}
+            outside={documents?.length ? files?.scope.outside : undefined}
           />
         </>
       )}
@@ -484,8 +417,10 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   );
 
   // 「一覧」: いま図にある節点の表。行を選ぶと図と同じ節点が選ばれ、詳細が出る。
-  // 選んだ原文は図と同じ「選んだ原文」の種類で出す（図の印を一覧でも読める）。
-  const kindLabel = (node: WikiGraphNode) => t(node.kind === "unit" && picked.has(node.id) ? "wiki.graph.kind.picked" : `wiki.graph.kind.${node.kind}`);
+  const kindLabel = (node: WikiGraphNode) => [
+    t(`wiki.graph.kind.${node.kind}`),
+    files?.scope.outside([node.document_id]) && t("fileScope.outside"),
+  ].filter(Boolean).join(" · ");
   const listPanel = figureFallback(<ListSkeleton rows={{ base: 5, md: 8 }} />) ?? (!rows.length ? (
     <EmptyState title={t(!searchMode && first.data?.total === 0 ? "wiki.graph.empty" : searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")} />
   ) : (
@@ -520,7 +455,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
               />
             ),
           },
-          { key: "kind", header: t("wiki.graph.kind"), narrow: "hidden", className: "whitespace-nowrap", render: (row) => kindLabel(row.node) },
+          { key: "kind", header: t("wiki.graph.kind"), narrow: "hidden", render: (row) => kindLabel(row.node) },
           {
             key: "document",
             header: t("wiki.graph.memberDocument"),
@@ -539,42 +474,24 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     </div>
   ));
 
-  // 「検索結果」（Wiki 検索だけ）: サーバー側のページングの結果の一覧。行のチェックボックスで原文を選び、行を押すと詳細を開く。
+  // 「検索結果」（Wiki 検索だけ）: サーバー側のページングの結果の一覧。行を押すと詳細を開く。
   const showKbMeta = kbs.length > 1;
   const resultsPanel = !hits.data?.total ? hitsFallback(<ListSkeleton rows={{ base: 6, md: 8 }} />) : (
     <div className={`wiki-explorer-results-panel grid gap-2 ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
       <ListCount total={hits.data.total} />
       {candidateLimit}
-      {/* 押せない理由は常に出す（吹き出しに隠さない。messaging.md §3.8）。上限に達しても自動で入れ替えない。 */}
-      {toggle && selectionFull && (
-        <p id={limitId} role="status" className="flex items-start gap-1 text-xs text-fg-muted" data-testid="wiki-selection-limit">
-          <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-          <span>{t("wiki.search.selectionLimit", { count: selectionLimit })}{t("wiki.search.selectionLimitHint")}</span>
-        </p>
-      )}
-      {pickFailure && <DataLoadFailure error={pickFailure.error} fallback={t("wiki.graph.sourceError")} onRetry={pickFailure.retry} retrying={picking.includes(pickFailure.id)} />}
       <ListScrollRegion label={t("wiki.search.resultsList")} testId="wiki-result-list" className="wiki-explorer-results-scroll">
         <ul ref={resultsListRef} className="divide-y divide-border">
           {hitRows.map((row, index) => {
             const hit = hits.data.items[index];
             const active = selection.includes(row.id);
-            const checked = picked.has(row.id) || picking.includes(row.id);
-            const blocked = !checked && selectionFull;
             const matchLabel = hitMatchLabel(hit.vector_rank, hit.keyword_rank);
             const kbNames = showKbMeta || hit.knowledge_base_ids.length > 1 ? hit.knowledge_base_ids : [];
             return (
               <li key={row.id} data-surface-tint={active ? "accent" : undefined}
                 className={`flex min-w-0 items-stretch border-l-2 ${active ? "border-l-accent-fg bg-accent-muted" : "border-l-transparent hover:bg-surface-hover"}`}>
-                {toggle && (
-                  // チェックボックスの押せる範囲は、行の高さ × タッチの最小の幅（44px）。
-                  <label className="flex min-w-[var(--control-height-touch)] shrink-0 cursor-pointer items-start justify-center pt-3 has-[:disabled]:cursor-not-allowed">
-                    <input type="checkbox" checked={checked} disabled={blocked} aria-busy={picking.includes(row.id) || undefined}
-                      aria-label={t("wiki.search.pickRow", { name: row.label })} aria-describedby={blocked ? limitId : undefined}
-                      className="cursor-pointer accent-accent-emphasis disabled:cursor-not-allowed" onChange={() => togglePick(row)} />
-                  </label>
-                )}
                 <button type="button" aria-pressed={active}
-                  className={`grid min-w-0 flex-1 gap-0.5 py-2 pr-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring ${toggle ? "" : "pl-3"}`}
+                  className="grid min-w-0 flex-1 gap-0.5 px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                   onClick={() => pick(row)}
                   onKeyDown={(event) => {
                     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -643,6 +560,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
             {fullscreenAction}
           </div>
         </header>
+        {files && <FileScopeBar {...files} />}
         {workingLabel && !(narrow && sheet) && !(processShown && mainQuery.isFetching) && (
           <div className="shrink-0 px-3 pt-3">
             <ProcessingIndicator active label={workingLabel} testId="wiki-wait-results" reserveSlowLine={false}
@@ -667,11 +585,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
             <Button size="sm" variant="secondary" icon={Search} className="shrink-0" onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
-          </div>
-        )}
-        {footer && (
-          <div ref={selectedBar} className="wiki-selected-footer shrink-0 border-t border-border bg-surface px-3 py-2.5">
-            {footer}
           </div>
         )}
         {narrow && inspectorFrame}

@@ -19,7 +19,7 @@ from app.rag.request_context import (
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.rag.span_display import ANSWER_STEP_DISPLAY_NAMES
-from app.rag.wiki_explorer import WikiExplorer, WikiHandoff
+from app.rag.wiki_explorer import WikiExplorer
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import WikiSourceRef
@@ -57,7 +57,9 @@ async def test_profile_access_and_manual_search_ignore_automatic_switches() -> N
             assert exc.value.status_code == 404
     finally:
         reset_audit_request_context(token)
-    assert ROUTE_PERMISSIONS["GET", "/wiki-search/profiles/{scope_id}/search"] == {MENU_WIKI_SEARCH}
+    assert ROUTE_PERMISSIONS["POST", "/wiki-search/profiles/{scope_id}/search"] == {
+        MENU_WIKI_SEARCH
+    }
 
 
 async def test_search_fuses_both_channels_with_scoped_memberships(
@@ -142,9 +144,23 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     keyword.return_value = {"items": items, "total": 2}
     vector.return_value = pages * depth
     assert (await explorer.search("質問", 0, 5)).candidate_limit == depth
+    # ファイルで絞ると、そのファイルだけを探し直す。候補には選んでいないファイルも残す（D-7187）。
+    # 絞ると、選ぶ前の当たりに無かった doc-a の単位も見つかる。件数は選ぶ前の 1 件のまま。
+    more = "f" * 64
+    in_a = {"items": [items[1], {**items[1], "id": more}], "total": 2}
+    keyword.side_effect = [in_a, {"items": items, "total": 2}]
+    vector.side_effect = [pages[:1], pages]
+    embed.reset_mock()
+    narrowed = await explorer.search("質問", 0, 5, documents=["doc-a"])
+    assert narrowed.hit_ids == [U["a1"], more] and narrowed.total == 2
+    assert {(f.id, f.count) for f in narrowed.files} == {("doc-a", 1), ("doc-b", 1)}
+    assert [c.kwargs["filters"].get("include_document_ids") for c in keyword.await_args_list][
+        -2:
+    ] == ['["doc-a"]', None]
+    embed.assert_awaited_once()
 
 
-async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
+async def test_reading_originals_checks_hash_bytes_and_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     page = PAGES["a1"]
@@ -166,9 +182,6 @@ async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
     assert first.chunks[0].text == page.unit.text and first.context != page.unit.text
     assert await scope.selected([ref], {"knowledge_base_id": "a,b"}) == [chunk]
     originals.assert_awaited_with([page], {"knowledge_base_id": "a"})
-    handoff = WikiHandoff("p", (ref,), (chunk,))
-    monkeypatch.setattr(WikiExplorer, "for_profile", AsyncMock(return_value=scope))
-    await handoff.recheck(scope.oracle, {"knowledge_base_id": "a"})
     for stale, filters, source_chunks in [
         (ref.model_copy(update={"source_hash": "f" * 64}), {}, [chunk]),
         (ref, {"knowledge_base_id": "b"}, [chunk]),
@@ -180,4 +193,4 @@ async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
         assert exc.value.status_code == 409
     rows.return_value = {}
     with pytest.raises(HTTPException):
-        await handoff.recheck(scope.oracle, {})
+        await scope.selected([ref], {})
