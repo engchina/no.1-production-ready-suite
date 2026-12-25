@@ -13,7 +13,6 @@ from typing import Any, Literal
 import oracledb
 
 from app.clients.graph_candidate_cleanup import property_graph
-from app.clients.graph_config_store import _settings
 from app.clients.oracle import OracleConnectionProtocol, _fetch_all, _fetch_one, _int_value
 from app.rag.graph_search import item_key
 
@@ -160,30 +159,6 @@ def locate(
     return found
 
 
-def with_same_names(
-    connection: OracleConnectionProtocol, head: GraphHead, nodes: Iterable[int]
-) -> set[int]:
-    """同じ名前と型のノードを足す。図では、同じ原文の重複を 1 つにまとめて出す。"""
-    rows = _fetch_all(
-        connection,
-        """SELECT DISTINCT o.node_id FROM rag_kb_graph_nodes s
-        JOIN JSON_TABLE(:ids,'$[*]' COLUMNS (id NUMBER PATH '$')) x ON x.id=s.node_id
-        JOIN rag_kb_graph_nodes o
-            ON o.knowledge_base_id=s.knowledge_base_id AND o.build_id=s.build_id
-            AND JSON_VALUE(o.node_json,'$.title' RETURNING VARCHAR2(4000))
-                =JSON_VALUE(s.node_json,'$.title' RETURNING VARCHAR2(4000))
-            AND DECODE(JSON_VALUE(o.node_json,'$.type_name'),
-                JSON_VALUE(s.node_json,'$.type_name'),1,0)=1
-        WHERE s.knowledge_base_id=:kb AND s.build_id=:build""",
-        {
-            "ids": json.dumps(sorted(nodes)),
-            "kb": head.knowledge_base_id,
-            "build": head.build_id,
-        },
-    )
-    return {_int_value(row["node_id"]) for row in rows}
-
-
 def locate_sources(
     connection: OracleConnectionProtocol, heads: Iterable[GraphHead], keys: Iterable[str]
 ) -> dict[str, tuple[GraphHead, GraphSource]]:
@@ -206,19 +181,6 @@ def source_key(head: GraphHead, source: GraphSource) -> str:
         source.chunk_set_id,
         source.chunk_id,
     )
-
-
-def has_undirected(connection: OracleConnectionProtocol, head: GraphHead) -> bool:
-    """「向きを区別しない」関係の種類があるか。プロパティ・グラフは格納した向きしか持たない。"""
-    row = _fetch_one(
-        connection,
-        """SELECT c.revision,c.config_json,c.config_digest FROM rag_kb_graph_builds b
-        JOIN rag_kb_graph_configs c
-            ON c.knowledge_base_id=b.knowledge_base_id AND c.revision=b.config_revision
-        WHERE b.knowledge_base_id=:kb AND b.build_id=:build""",
-        {"kb": head.knowledge_base_id, "build": head.build_id},
-    )
-    return row is not None and any(not t.directed for t in _settings(row).config.relation_types)
 
 
 def walk(

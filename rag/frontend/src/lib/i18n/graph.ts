@@ -1,7 +1,4 @@
 export const graphJa = {
-  "graph.edge.directed": "有向",
-  "graph.edge.undirected": "無向",
-  "graph.edge.endpoint": "関係する対象",
   "graph.askChat": "チャットで質問する",
   "graph.askSource": "この原文だけで質問する",
   "graph.transferError": "選んだ原文を保存できません。ブラウザーの設定を確認してください。",

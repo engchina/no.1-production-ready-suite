@@ -9,7 +9,7 @@ import pytest
 from app.clients import graph_publication as publication
 from app.clients.graph_job_store import BuildConflict
 from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
-from app.rag.graph_build_config import EntityType, GraphBuildConfig, RelationType
+from app.rag.graph_build_config import EntityType, GraphBuildConfig
 from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope
 from app.rag.oracle_schema import oracle_schema_migration_sections, split_sql_statements
 from app.rag.system_schema import MANAGED_INDEXES, MANAGED_TABLES
@@ -32,11 +32,8 @@ def test_publication_migration_only_adds_managed_tables_and_indexes() -> None:
 def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     config = GraphBuildConfig(
         schema_version=1,
-        mode="strict",
+        mode="typed",
         entity_types=(EntityType(id="a", name="甲"), EntityType(id="b", name="乙")),
-        relation_types=(
-            RelationType(id="r", name="関係", source_types=("a",), target_types=("b",)),
-        ),
     )
     name = "RAG_G_" + "A" * 20
     scope = GraphSourceScope("tenant", "kb", "job", "owner", name + "_S", 1)
@@ -64,7 +61,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         for i, t in enumerate(("甲", "乙", "未定義"), 1)
     ]
     edges = [
-        dict(relationship_id=i, relationship_type="関係", source_entity_id=a, target_entity_id=b)
+        dict(relationship_id=i, relationship_type=None, source_entity_id=a, target_entity_id=b)
         for i, (a, b) in enumerate(((1, 2), (2, 1), (1, 3)), 1)
     ]
     refs = [
@@ -115,19 +112,28 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return SimpleNamespace(**locals())
 
 
-def test_only_verified_types_endpoints_and_evidence_are_written(setup: SimpleNamespace) -> None:
+def test_only_listed_types_and_relations_between_them_are_written(setup: SimpleNamespace) -> None:
+    """型を指定しても関係は残る。Oracle は関係の種類を付けない（#7184）。"""
     assert setup.call() == "PUBLISHED"
     node_call, edge_call = setup.write.call_args_list
     nodes, edges = node_call.args[2], edge_call.args[2]
     assert [v["item"] for v in nodes] == [1, 2]
-    assert [(v["src"], v["tgt"]) for v in edges] == [(1, 2)]
-    assert [json.loads(v["payload"])["type_id"] for v in nodes + edges] == ["a", "b", "r"]
+    assert [(v["src"], v["tgt"]) for v in edges] == [(1, 2), (2, 1)]
+    assert [json.loads(v["payload"])["type_id"] for v in nodes + edges] == ["a", "b", None, None]
     for item in nodes + edges:
         (ref,) = json.loads(item["payload"])["evidence"]
         assert ref["chunk_pk"] == 7 and ref["chunk_id"] == "chunk" and ref["element_ids"] == ["one"]
         assert "合成本文" not in item["payload"]
     assert setup.update.call_args.args[2] == dict(kb="kb", job="job", actor="publisher", expected=1)
     setup.jobs._event.assert_called_once_with("job", "PUBLISHED")
+
+
+def test_every_type_is_kept_when_types_are_not_specified(setup: SimpleNamespace) -> None:
+    setup.inputs.config = GraphBuildConfig(schema_version=1, mode="automatic")
+    setup.candidate["config_digest"] = setup.inputs.config.digest
+    assert setup.call() == "PUBLISHED"
+    nodes, edges = (call.args[2] for call in setup.write.call_args_list)
+    assert [v["item"] for v in nodes] == [1, 2, 3] and len(edges) == 3
 
 
 @pytest.mark.parametrize(

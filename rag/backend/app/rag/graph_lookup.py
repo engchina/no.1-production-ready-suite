@@ -6,14 +6,11 @@
 import logging
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
-from math import inf
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 
 from app.clients.graph_authorized import (
     AuthorizedGraph,
-    ReadableGraph,
-    load_authorized_graph,
     readable_graph,
 )
 from app.clients.graph_query import (
@@ -21,15 +18,13 @@ from app.clients.graph_query import (
     GraphHead,
     GraphSource,
     graph_head,
-    has_undirected,
     locate,
     query_graph,
     walk,
-    with_same_names,
 )
 from app.clients.oracle import OracleConnectionProtocol, oracle_error_log_fields
 from app.rag.candidate_cap import CANDIDATE_FETCH_FACTOR
-from app.rag.graph_search import _duplicate_mentions, _id, item_key
+from app.rag.graph_search import _id, item_key
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +115,7 @@ def find(
             hits = query_graph(conn, head, question, limit=limit * CANDIDATE_FETCH_FACTOR)
             found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
             found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
-            result.only[kb] = with_same_names(conn, head, {number for number, _ in found})
+            result.only[kb] = {number for number, _ in found}
         except Exception as exc:
             # 呼び出し側は種類と回数だけを残す。どの KB のどの失敗かは、ここでしか残せない。
             logger.warning(
@@ -146,59 +141,21 @@ def find(
     return result
 
 
-def _same_names(graph: ReadableGraph, numbers: Iterable[int]) -> set[int]:
-    """まとめるかの判定が全体の表示と同じになるように、同じ名前と型のノードを足す。"""
-    if not graph.normalize:
-        return set(numbers)
-    names = {graph.nodes[number] for number in numbers}
-    return {number for number, node in graph.nodes.items() if node in names}
-
-
-def _merged(
-    conn: OracleConnectionProtocol, graphs: Mapping[str, ReadableGraph]
-) -> dict[tuple[str, int], int]:
-    """(KB, 番号) → 図で 1 つにまとめる代表の番号。まとめないノードは入れない。
-
-    同じ名前でも別のエンティティのことがあるので、図と同じ規則で原文を確かめて決める。
-    """
-    only = {}
-    for kb, graph in graphs.items():
-        names = Counter(graph.nodes.values())
-        numbers = {number for number, node in graph.nodes.items() if names[node] > 1}
-        if graph.normalize and numbers:
-            only[kb] = numbers
-    if not only:
-        return {}
-    # ponytail: 同じ名前のノードが根拠の行の上限を超えて多いと、読めた分だけをまとめて数える。
-    found = load_authorized_graph(conn, knowledge_base_ids=list(only), only=only)
-    nodes = {_id(node, "n", node.item_id): node for node in found.nodes}
-    return {
-        (nodes[member].knowledge_base_id, nodes[member].item_id): nodes[owner].item_id
-        for member, owner in _duplicate_mentions(nodes, found.edges, inf).items()
-    }
-
-
-def _ends(kb: str, graph: ReadableGraph, merged: Mapping[tuple[str, int], int]) -> list[set[int]]:
-    """関係ごとの両端。まとめるノードは代表に寄せる。自己ループは 1 つになる。"""
-    return [{merged.get((kb, number), number) for number in edge} for edge in graph.edges]
-
-
 def overview(
     conn: OracleConnectionProtocol, keys: Sequence[str], limit: int
 ) -> tuple[dict[str, set[int]], list[str], int]:
     """つながりの多い順に選んだノードの番号・その ID（並びの順）と、まだ選んでいない数。"""
     graphs = {kb: found for kb in sorted(set(keys)) if (found := readable_graph(conn, kb))}
-    merged = _merged(conn, graphs)
     ranked = []
     for kb, graph in graphs.items():
-        weights = Counter(end for ends in _ends(kb, graph, merged) for end in ends)
-        ranked += [(-weights[n], kb, n) for n in graph.nodes if (kb, n) not in merged]
+        weights = Counter(end for ends in graph.edges for end in set(ends))
+        ranked += [(-weights[n], kb, n) for n in graph.nodes]
     ranked.sort()
     chosen: dict[str, set[int]] = defaultdict(set)
     for _, kb, number in ranked[:limit]:
         chosen[kb].add(number)
     return (
-        {kb: _same_names(graphs[kb], numbers) for kb, numbers in chosen.items()},
+        dict(chosen),
         [item_key(kb, graphs[kb].build_id, "n", number) for _, kb, number in ranked[:limit]],
         max(0, len(ranked) - limit),
     )
@@ -232,11 +189,10 @@ def named(conn: OracleConnectionProtocol, kb: str, name: str, limit: int, most: 
     titles = {number: _plain(node.title) for number, node in graph.nodes.items()}
     whole = " ".join(words)
     hits = {number for number, title in titles.items() if all(word in title for word in words)}
-    merged = _merged(conn, {kb: replace(graph, nodes={n: graph.nodes[n] for n in hits})})
-    edges = _ends(kb, graph, merged)
+    edges = [set(ends) for ends in graph.edges]
     weights = Counter(end for ends in edges for end in ends)
     ranked = sorted(
-        (number for number in hits if (kb, number) not in merged),
+        hits,
         key=lambda number: (
             titles[number] != whole,
             not titles[number].startswith(whole),
@@ -256,7 +212,7 @@ def named(conn: OracleConnectionProtocol, kb: str, name: str, limit: int, most: 
         return item_key(kb, graph.build_id, "n", number)
 
     return Named(
-        {kb: _same_names(graph, [*chosen, *around])},
+        {kb: {*chosen, *around}},
         [key(number) for number in (*chosen, *around)],
         {key(number) for number in chosen},
         len(ranked) - len(chosen),
@@ -282,20 +238,15 @@ def reach(
         return {}, False
     kb, numbers = next(iter(starts.items()))
     head = heads[kb]
-    numbers = with_same_names(conn, head, numbers)
     ends = None
     if end is not None:
         ends = locate(conn, [head], [end]).get(kb)
         if not ends:
             return {}, False
-        ends = with_same_names(conn, head, ends)
     if not hops:
         return {kb: numbers}, False
-    # 無向の関係は格納した向きと逆にもたどる。種類ごとの向きは、読み直した後の探索が確かめる。
-    if direction != "both" and has_undirected(conn, head):
-        direction = "both"
     reached, truncated = walk(conn, head, numbers, direction=direction, hops=hops, ends=ends)
-    return {kb: with_same_names(conn, head, reached | (ends or set()))}, truncated
+    return {kb: reached | (ends or set())}, truncated
 
 
 def selected(
@@ -303,5 +254,4 @@ def selected(
 ) -> dict[str, set[int]]:
     """履歴が持つノードの ID から、読み直すノードの番号を求める。"""
     heads = {kb: head for kb in keys if (head := graph_head(conn, kb)) is not None}
-    found = locate(conn, heads.values(), items)
-    return {kb: with_same_names(conn, heads[kb], numbers) for kb, numbers in found.items()}
+    return locate(conn, heads.values(), items)

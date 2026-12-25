@@ -119,10 +119,17 @@
     "date": "2026-12-25",
     "scope": "Graph 検索の図の配置の既定を力学にし、「検索の詳細」「出力」を削除（明暗。desktop・mobile）",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "5cddcecfb4ff33881afe272da04a8181ba17ececc07da33db80bf93cefd1f731",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "7e76c691e051e1e2733f9e10dd5dcb612bcc6b92913b627727d5b8f06697651e",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "e8c68e66c059058f9a1f6a787dd4af86fe54edd853317e062c1e51153f07cdcc",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "769fb620642a4c1cba337706f7bd217e44c91eccaf0e0020a9055e39569fccb8"
+    }
+  },
+  {
+    "issue": 7184,
+    "date": "2026-12-25",
+    "scope": "Graph の図の凡例から、区別にならない「・有向」を外す（明暗。desktop）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "3ce5aa586338dba13b616820baac0ade7bc4f7680ede5ac070f323992ae8d6ec",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "4d8a7ad2f22333017220ee1712432c4ee6c01341763064a115d8e9393a321f51"
     }
   },
   {

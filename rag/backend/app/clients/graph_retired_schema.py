@@ -1,4 +1,4 @@
-"""廃止した Graph の訂正・公開待ち・Select AI・推薦の保存先（#7174）。"""
+"""廃止した Graph の訂正・公開待ち・Select AI・推薦の保存先（#7174）と、設定の項目（#7184）。"""
 
 from typing import Any
 
@@ -43,7 +43,13 @@ RETIRED_GRAPH_EXTRA_TABLES = (
     "RAG_GLOBAL_GRAPH_REC_CALLS",
 )
 # 構築の設定から廃止した項目。
-RETIRED_CONFIG_FIELDS = ("publication", "map_relations")
+RETIRED_CONFIG_FIELDS = (
+    "publication",
+    "map_relations",
+    "relation_types",
+    "relation_mappings",
+    "normalize_entities",
+)
 # 型の説明と例。型の提案だけが使っていた。
 RETIRED_TYPE_FIELDS = ("description", "examples")
 
@@ -102,11 +108,13 @@ def remove_retired_graph_config_fields(connection: Any) -> None:
         saved: Any = _json_loads(row["config_json"])
         config = saved["config"]
         kept = {key: value for key, value in config.items() if key not in RETIRED_CONFIG_FIELDS}
-        for types in ("entity_types", "relation_types"):
-            kept[types] = [
-                {key: value for key, value in item.items() if key not in RETIRED_TYPE_FIELDS}
-                for item in config.get(types, ())
-            ]
+        # 「型を指定」と「厳密」は 1 つになった（#7184）。
+        if kept.get("mode") in ("guided", "strict"):
+            kept["mode"] = "typed"
+        kept["entity_types"] = [
+            {key: value for key, value in item.items() if key not in RETIRED_TYPE_FIELDS}
+            for item in config.get("entity_types", ())
+        ]
         if kept == config:
             continue
         data = GraphConfigData.model_validate({**saved, "config": kept})

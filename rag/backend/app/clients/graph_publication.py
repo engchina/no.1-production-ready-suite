@@ -21,7 +21,6 @@ from app.clients.oracle import (
 )
 from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope
-from app.rag.graph_type_policy import Entity, Relation, TypeReview, review_types
 from app.schemas.document import DocumentChunkView
 from app.schemas.graph_jobs import GraphBuild
 
@@ -120,85 +119,69 @@ def _type(value: object) -> str | None:
     return str(value) if value is not None else None
 
 
-def _extracted(
-    conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs
-) -> tuple[
-    list[dict[str, object]],
-    list[Entity],
-    list[Relation],
-    dict[tuple[str, int], list[dict[str, object]]],
-    TypeReview,
-]:
-    name = scope.source.removesuffix("_S")
-    rows = _sources(conn, scope, inputs)
-    refs = _evidence(conn, name, rows)
-    raw = _fetch_all(
-        conn, f'SELECT entity_id,entity_type,entity_title FROM "AI$GRAPH$ENT_{name}"', {}
-    )
-    entities = [Entity(scope, _int_value(r["entity_id"]), _type(r["entity_type"])) for r in raw]
-    relations = [
-        Relation(
-            scope,
-            _int_value(r["relationship_id"]),
-            _type(r["relationship_type"]),
-            _int_value(r["source_entity_id"]),
-            _int_value(r["target_entity_id"]),
-        )
-        for r in _fetch_all(
-            conn,
-            f"""SELECT relationship_id,relationship_type,source_entity_id,target_entity_id
-        FROM "AI$GRAPH$REL_{name}" """,
-            {},
-        )
-    ]
-    review = review_types(scope, inputs.config, entities, relations)
-    return raw, entities, relations, refs, review
-
-
 def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs) -> None:
-    raw, entities, relations, refs, review = _extracted(conn, scope, inputs)
+    """抽出の結果を写す。型を指定したときは、その型のエンティティと、その間の関係だけを残す。
+
+    Oracle には型の一覧を抽出の目安としてしか渡せないので、外れた型はここで除く。関係の種類は
+    渡せず、結果にも付かないので、条件に使わない（#7184）。
+    """
+    name = scope.source.removesuffix("_S")
+    refs = _evidence(conn, name, _sources(conn, scope, inputs))
+    types = inputs.config.type_ids
+    typed = inputs.config.mode == "typed"
     binds = {"kb": scope.knowledge_base_id, "job": scope.build_id}
+    kept: set[int] = set()
     nodes = []
     edges = []
-    for entity, item in zip(entities, raw, strict=True):
-        decision = review.entities[entity.key]
-        if not decision.allowed:
+    for item in _fetch_all(
+        conn, f'SELECT entity_id,entity_type,entity_title FROM "AI$GRAPH$ENT_{name}"', {}
+    ):
+        key, type_name = _int_value(item["entity_id"]), _type(item["entity_type"])
+        type_id = types.get(type_name or "")
+        if typed and not type_id:
             continue
-        if not refs["N", entity.key] or not str(item["entity_title"] or "").strip():
+        if not refs["N", key] or not str(item["entity_title"] or "").strip():
             raise BuildConflict
+        kept.add(key)
         nodes.append(
             {
                 **binds,
-                "item": entity.key,
+                "item": key,
                 "payload": _json_bind(
                     {
                         "title": item["entity_title"],
-                        "type_id": decision.type_id,
-                        "type_name": entity.type_name,
-                        "evidence": refs["N", entity.key],
+                        "type_id": type_id,
+                        "type_name": type_name,
+                        "evidence": refs["N", key],
                     }
                 ),
             }
         )
     if not nodes:
         raise BuildConflict
-    for relation in relations:
-        decision = review.relations[relation.key]
-        if not decision.allowed:
+    for item in _fetch_all(
+        conn,
+        f"""SELECT relationship_id,relationship_type,source_entity_id,target_entity_id
+        FROM "AI$GRAPH$REL_{name}" """,
+        {},
+    ):
+        key = _int_value(item["relationship_id"])
+        source, target = _int_value(item["source_entity_id"]), _int_value(item["target_entity_id"])
+        if not {source, target} <= kept:
             continue
-        if not refs["E", relation.key]:
+        if not refs["E", key]:
             raise BuildConflict
         edges.append(
             {
                 **binds,
-                "item": relation.key,
-                "src": relation.source,
-                "tgt": relation.target,
+                "item": key,
+                "src": source,
+                "tgt": target,
                 "payload": _json_bind(
                     {
-                        "type_id": decision.type_id,
-                        "type_name": relation.type_name,
-                        "evidence": refs["E", relation.key],
+                        "type_id": None,
+                        "type_name": _type(item["relationship_type"]),
+                        "evidence": refs["E", key],
                     }
                 ),
             }

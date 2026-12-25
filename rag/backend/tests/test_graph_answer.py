@@ -70,7 +70,6 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(ga, "_oracle_retrieval_where", Mock(return_value=("1=1", {})))
     monkeypatch.setattr(graph_lookup, "graph_head", data.head)
     monkeypatch.setattr(graph_lookup, "query_graph", data.query)
-    monkeypatch.setattr(graph_lookup, "with_same_names", lambda _conn, _head, nodes: set(nodes))
     copied = {i: _hit(i) for i in (1, 2)}
     monkeypatch.setattr(graph_query, "_sources", lambda _conn, _head, ids=None: copied)
 

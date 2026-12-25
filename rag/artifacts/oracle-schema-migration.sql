@@ -5689,3 +5689,9 @@ BEGIN
     END LOOP;
 END;
 /
+
+-- migration: 20261225_7184_retire_graph_relation_types
+BEGIN
+    NULL;
+END;
+/
