@@ -6,7 +6,7 @@ import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
 // #5837: 業務 Agent のツールが作ったファイル（成果物 `file`）を、チャットの回答の下と実行の詳細の「成果物」から
 // ダウンロードする。成果物はファイル名・形式・大きさだけを持ち、中身はダウンロードの API から取る。
-// Markdown（.md。#5867）も同じ行で、プレビューはしない。
+// Markdown（.md。#5867）・PDF（.pdf。#7197）も同じ行で、プレビューはしない。
 
 const THREAD_ID = `thread_${"c".repeat(32)}`;
 const RUN_ID = "run-file-artifacts";
@@ -45,6 +45,7 @@ function seedRun(mockApi: MockApi) {
       fileArtifact("artifact-xlsx", "合成の集計.xlsx", XLSX, 2048),
       fileArtifact("artifact-pptx", LONG_NAME, PPTX, 3 * 1024 * 1024),
       fileArtifact("artifact-md", "合成の手順.md", MARKDOWN, 512),
+      fileArtifact("artifact-pdf", "合成の報告.pdf", "application/pdf", 64 * 1024),
       { id: "answer", name: "回答", kind: "answer", content: { text: "合成のファイルを作りました。" }, created_at: MOCK_NOW },
     ],
     pending_tool_calls: [],
@@ -110,9 +111,12 @@ for (const viewport of VIEWPORTS) {
         const md = files.getByTestId(`chat-files-${RUN_ID}-artifact-md`);
         await expect(md).toContainText("合成の手順.md");
         await expect(md).toContainText("Markdown（.md）・512 B");
+        const pdf = files.getByTestId(`chat-files-${RUN_ID}-artifact-pdf`);
+        await expect(pdf).toContainText("合成の報告.pdf");
+        await expect(pdf).toContainText("PDF（.pdf）・64 KB");
         // 長い名前は折り返し、行と画面を横にあふれさせない。
         await expectNoPageHorizontalOverflow(page);
-        for (const row of [xlsx, pptx, md]) {
+        for (const row of [xlsx, pptx, md, pdf]) {
           const [rowBox, buttonBox] = await Promise.all([
             row.boundingBox(),
             row.getByRole("button", { name: /をダウンロード$/ }).boundingBox(),
@@ -231,7 +235,7 @@ test("実行中はファイルの行を出さず、完了してから出す", as
   const files = turn.getByRole("region", { name: "作成したファイル" });
   await expect(files).toBeVisible({ timeout: 30_000 });
   await expect(turn.getByTestId(`chat-answer-${RUN_ID}`)).toContainText("合成のファイルを作りました。");
-  await expect(files.getByRole("button", { name: /をダウンロード$/ })).toHaveCount(3);
+  await expect(files.getByRole("button", { name: /をダウンロード$/ })).toHaveCount(4);
   await turn.screenshot({ path: testInfo.outputPath("chat-files-completed.png") });
   expect(requested).toEqual([]);
 });

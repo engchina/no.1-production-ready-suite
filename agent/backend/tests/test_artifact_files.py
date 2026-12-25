@@ -24,6 +24,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 from uuid import uuid4
@@ -84,7 +85,7 @@ from app.security.permissions import AUDIT_VIEW, RUNS_OPERATE, RUNS_VIEW
 from app.security.service import set_security_service
 from app.settings import get_settings
 
-XLSX, DOCX, PPTX, MARKDOWN, *_ = FILE_ARTIFACT_EXTENSIONS
+XLSX, DOCX, PPTX, PDF, MARKDOWN, *_ = FILE_ARTIFACT_EXTENSIONS
 MARKER = b"synthetic-file-marker-5837"
 # 合成のファイル（zip の署名で始まる。中身は目印の繰り返し）。
 DATA = b"PK\x03\x04" + MARKER * 64
@@ -115,6 +116,7 @@ def _leaks(text: str) -> bool:
         ("line1\r\nline2\t.xlsx", XLSX, "line1 line2.xlsx"),
         ("", XLSX, "file.xlsx"),
         (" . ", PPTX, "file.pptx"),
+        ("報告.PDF", PDF, "報告.pdf"),
         ("手順.md", MARKDOWN, "手順.md"),
         ("notes.MD", MARKDOWN, "notes.md"),
         ("report.xlsx", MARKDOWN, "report.md"),
@@ -130,6 +132,7 @@ def _leaks(text: str) -> bool:
         "newline",
         "empty",
         "dots-only",
+        "pdf",
         "markdown",
         "markdown-upper",
         "markdown-from-office",
@@ -146,13 +149,13 @@ def test_safe_file_name_limits_the_length() -> None:
     assert name.endswith(".xlsx")
 
 
-def test_only_the_office_and_text_formats_are_allowed() -> None:
+def test_only_the_office_pdf_and_text_formats_are_allowed() -> None:
     assert set(FILE_ARTIFACT_EXTENSIONS.values()) == {
-        *(".docx", ".pptx", ".xlsx"),
+        *(".docx", ".pdf", ".pptx", ".xlsx"),
         *(".csv", ".json", ".md", ".txt"),
     }
     assert MARKDOWN == "text/markdown; charset=utf-8"
-    for mime_type in ("application/pdf", "text/html", "application/zip", "text/markdown", ""):
+    for mime_type in ("image/png", "text/html", "application/zip", "text/markdown", ""):
         with pytest.raises(ArtifactFileError) as error:
             checked_file("a", mime_type, DATA, max_bytes=1_000_000)
         assert error.value.code == "artifact.file_type_not_allowed"
@@ -169,6 +172,13 @@ def test_too_large_and_invalid_content_are_rejected() -> None:
         with pytest.raises(ArtifactFileError) as invalid:
             checked_file("a", XLSX, data, max_bytes=1_000_000)
         assert invalid.value.code == "artifact.file_invalid"
+
+
+def test_pdf_is_checked_by_its_signature() -> None:
+    """PDF（#7197）は先頭の署名を確かめる。"""
+    assert checked_file("a", PDF, b"%PDF-1.7", max_bytes=100).file_name == "a.pdf"
+    with pytest.raises(ArtifactFileError):
+        checked_file("a", PDF, DATA, max_bytes=1_000_000)
 
 
 def test_markdown_is_not_checked_as_zip() -> None:
@@ -282,6 +292,39 @@ def test_finished_run_does_not_accept_files() -> None:
     assert repository._artifact_files == {}
 
 
+def test_replacing_a_file_survives_a_failed_run_write(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """入れ替えた後の Run の書き込みが失敗しても、成功として続け、次の書き込みで残す（#7197）。"""
+    path = tmp_path / "runs.json"
+    repository = AgentRuntimeRepository(snapshot_path=path)
+    run_id = _running_run(repository)
+    source = repository.save_file_artifact(run_id, file_name="a", mime_type=DOCX, data=DATA)
+    write = repository._write_staged
+    failures: list[int] = []
+
+    def fail_once(batch: Any) -> None:
+        if not failures:
+            failures.append(1)
+            raise ConnectionError("synthetic")
+        write(batch)
+
+    monkeypatch.setattr(repository, "_write_staged", fail_once)
+    pdf = repository.save_file_artifact(
+        run_id, file_name="a", mime_type=PDF, data=b"%PDF-1.7", replaces=source.id
+    )
+
+    assert failures == [1]
+    assert [item.id for item in repository.get_run(run_id).artifacts] == [pdf.id]
+    # 書けるまで、保存先の Run が指す元の中身は消さない。
+    assert source.id in path.read_text(encoding="utf-8")
+    assert (run_id, source.id) in repository._artifact_files
+    repository.flush_writes()
+    saved = path.read_text(encoding="utf-8")
+    assert f'"id":"{pdf.id}"' in saved.replace('": "', '":"')
+    assert f'"id":"{source.id}"' not in saved.replace('": "', '":"')
+
+
 def test_only_file_artifacts_with_matching_content_are_read() -> None:
     repository = AgentRuntimeRepository()
     run_id = _running_run(repository)
@@ -374,7 +417,7 @@ def test_tool_handler_saves_a_file_and_returns_only_the_reference(memory_run: st
 
 
 def test_tool_handler_fails_instead_of_succeeding_without_a_file(memory_run: str) -> None:
-    definition, handler = _file_tool("application/pdf")
+    definition, handler = _file_tool("application/zip")
 
     result = tool_registry.invoke(
         ToolCall(name=definition.name),

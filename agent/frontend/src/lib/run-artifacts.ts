@@ -22,12 +22,13 @@ export const USER_OUTPUT_ARTIFACT_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /** ファイルの形式（backend の `FILE_ARTIFACT_EXTENSIONS` と同じ。それ以外は `other`）。 */
-export type FileArtifactType = "xlsx" | "docx" | "pptx" | "md" | "csv" | "json" | "txt" | "other";
+export type FileArtifactType = "xlsx" | "docx" | "pptx" | "pdf" | "md" | "csv" | "json" | "txt" | "other";
 
 const FILE_ARTIFACT_TYPES: Record<string, FileArtifactType> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "application/pdf": "pdf",
   // Markdown（#5867。backend の `MARKDOWN_MIME_TYPE`）。画面ではプレビューせず、ダウンロードだけ。
   "text/markdown; charset=utf-8": "md",
   // Sandbox で作ったファイル（#5130）。

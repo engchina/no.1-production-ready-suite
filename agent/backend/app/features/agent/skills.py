@@ -273,6 +273,7 @@ class AgentSkillListOutput(BaseModel):
 # データ照会（#5342。業務 RAG 調査・資料とデータの横断調査・条の目録から根拠を探すは消した）→
 # Excel 作成 → Word 作成 → PowerPoint 作成（#5837。Control Plane のツール `xlsx_create`・
 # `docx_create`・`pptx_create` を宣言する）→ Markdown 作成（#5867。`markdown_create`）→
+# PDF 作成（#7197。`docx_create`・`pptx_create`・`pdf_create`）→
 # コマンドの実行（#5128。`sandbox_run`。Sandbox を使えない間はツールを渡さない）。
 RAG_CHAT_SKILL_ID = "rag-chat"
 RAG_SEARCH_SKILL_ID = "rag-search"
@@ -283,6 +284,7 @@ XLSX_CREATE_SKILL_ID = "xlsx-create"
 DOCX_CREATE_SKILL_ID = "docx-create"
 PPTX_CREATE_SKILL_ID = "pptx-create"
 MARKDOWN_CREATE_SKILL_ID = "markdown-create"
+PDF_CREATE_SKILL_ID = "pdf-create"
 COMMAND_RUN_SKILL_ID = "command-run"
 BUILTIN_SKILL_IDS: tuple[str, ...] = (
     RAG_CHAT_SKILL_ID,
@@ -294,6 +296,7 @@ BUILTIN_SKILL_IDS: tuple[str, ...] = (
     DOCX_CREATE_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
+    PDF_CREATE_SKILL_ID,
     COMMAND_RUN_SKILL_ID,
 )
 # AIDP を配備した構成（`PLATFORM_AIDP_OCID` がある）にだけ出す組み込みのスキル（#5932）。組み込みの
