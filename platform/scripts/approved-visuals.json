@@ -102,17 +102,6 @@
     }
   },
   {
-    "issue": 7144,
-    "date": "2026-12-25",
-    "scope": "Wiki 検索のページと、図の道具（Graph 検索・Wiki の図の明暗。desktop・mobile）",
-    "files": {
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "69c9cc6a9f907c97551aa1d870ab868205f8fe8408d7462592adbed6dffd4dc3",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "ad623ebcdaf501be823ef1eb3f2c2fcba4a7d67f52c97aa32d79019c6681241f",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "dded2cced04d4896395ff3701e86892907af86552e053c99374efe4564364265",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "7383480f30ee7e3918b42809e579a8587e5f135f565a6c781fee570745df8978"
-    }
-  },
-  {
     "issue": 7171,
     "date": "2026-12-25",
     "scope": "Graph 検索の「原文」のタブと「チャットで質問する」（明暗。desktop・mobile）",
@@ -136,6 +125,17 @@
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "be58b19be0bc66718a6d8da74de9d80f142074922f9db99e60d81d09a08916ca",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "b801381ac1459a32018d82f0f861f7af8565170925c9e3a148aaa64ee201412f",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "5dec0e679cbc0698c353511902d975123541abb2fa8241d9c37f6323dae80bad"
+    }
+  },
+  {
+    "issue": 7177,
+    "date": "2026-12-25",
+    "scope": "Wiki 検索を図から始める（明暗。desktop・mobile）",
+    "files": {
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "86c6354704c6fd09f3fe1d0e7950745d3030090f528d7d5cb685cf7976c077d9",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "56b995d17469a689322804ac617f8b48b78dec0ddd898dda593f42df07e22f94",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "ad0da00d2bdace4ebde2a6d414bb3eca66ee88044924607fe8e375c3472322ec",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "4d4b81b82bc556aed5a944be5b22174628bc02a43498b2b084e65bfdd2ef81bd"
     }
   }
 ]
