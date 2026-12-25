@@ -96,7 +96,10 @@ run_as_app_user_in_dir() {
 
 # Agent が使う OS の package（Nginx・firewalld は platform/deploy/suite-init.sh が入れる）。
 # gcc・make は wheel の無い Python の依存を build するため。curl は image にある。
-SYSTEM_PACKAGES=(ca-certificates gcc gcc-c++ git make openssl tar unzip)
+# LibreOffice（Writer・Impress）と Noto Sans CJK は、業務 Agent のツール `pdf_create` が使う（#7197。RAG の前処理と
+# 同じ package。Agent だけの配備でも PDF を作れるように、ここでも入れる）。
+SYSTEM_PACKAGES=(ca-certificates gcc gcc-c++ git make openssl tar unzip
+  libreoffice-core libreoffice-writer libreoffice-impress google-noto-sans-cjk-ttc-fonts)
 
 install_system_packages() {
   log "Installing system packages: ${SYSTEM_PACKAGES[*]}"
@@ -337,7 +340,7 @@ install_runtime_env() {
 # 組み込みのスキル（Agent Skills の形式。repo 直下の skills/<name>/SKILL.md）は backend が起動時に読む。
 # repo を丸ごと配備するので通常はあるが、欠けると backend が起動で止まるため、配備の途中で先に知らせる（#1816）。
 BUILTIN_SKILLS_DIR="${SUITE_REPO_DIR}/skills"
-BUILTIN_SKILL_NAMES=(rag-chat rag-search rag-chat-and-data rag-search-and-data structured-data-query xlsx-create docx-create pptx-create markdown-create command-run)
+BUILTIN_SKILL_NAMES=(rag-chat rag-search rag-chat-and-data rag-search-and-data structured-data-query xlsx-create docx-create pptx-create markdown-create pdf-create command-run)
 
 check_builtin_skills() {
   local name

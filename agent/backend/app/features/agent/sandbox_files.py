@@ -24,7 +24,11 @@ from typing import Any
 from pr_backend_core.logging import safe_exception_fields
 from pr_system_settings.chat_attachments import ChatAttachmentToolError
 
-from app.features.agent.artifact_file_store import FILE_ARTIFACT_EXTENSIONS, safe_file_name
+from app.features.agent.artifact_file_store import (
+    FILE_ARTIFACT_EXTENSIONS,
+    PDF_MIME_TYPE,
+    safe_file_name,
+)
 from app.features.agent.call_abort import TOOL_CALL_ABORTED_CODE
 from app.features.agent.chat_attachments import thread_attachment_toolset
 from app.features.agent.file_tool_support import MAX_FILES_PER_RUN, check_file_count, save_run_file
@@ -37,7 +41,10 @@ INPUT_DIR = "/workspace/input"
 OUTPUT_DIR = "/workspace/output"
 MAX_INPUT_FILES = 10
 LIBRARY_PATH = "/workspace/.agent-python.zip"
-_OUTPUT_MIME_TYPES = {extension: mime for mime, extension in FILE_ARTIFACT_EXTENSIONS.items()}
+# PDF は Sandbox から受け取らない（D-5130 の形式だけ。PDF は `pdf_create` が作る。#7197）。
+_OUTPUT_MIME_TYPES = {
+    extension: mime for mime, extension in FILE_ARTIFACT_EXTENSIONS.items() if mime != PDF_MIME_TYPE
+}
 OUTPUT_EXTENSIONS = tuple(_OUTPUT_MIME_TYPES)
 
 

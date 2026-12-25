@@ -52,6 +52,7 @@ def test_builtin_skill_ids_are_in_display_order() -> None:
         "docx-create",
         "pptx-create",
         "markdown-create",
+        "pdf-create",
         "command-run",
     )
 
