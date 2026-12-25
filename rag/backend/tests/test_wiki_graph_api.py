@@ -377,12 +377,11 @@ class FakeOracle:
         raise AssertionError(statement)
 
 
-def test_scope_reads_saved_guidance_of_kb_documents_without_requiring_enabled_build() -> None:
+def test_scope_reads_saved_guidance_of_kb_documents() -> None:
     where, binds = graph_scope(KB)
-    # 所属・権限は検索と同じ判定（KB の ID を束縛）。Wiki の構築の指定は条件にしない。
+    # 所属・権限は検索と同じ判定（KB の ID を束縛）。
     assert KB in binds.values()
     assert "rag_document_knowledge_bases" in where
-    assert "wiki_build_enabled" not in where
     # 公開済みで今の原文の保存版の案内だけ。構築の条件の指紋（モデル）は問わない。
     assert "w.published_fingerprint=w.source_fingerprint" in where
     assert "current_set.is_active=1" in where

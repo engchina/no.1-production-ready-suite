@@ -886,11 +886,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_preprocess_service_passes_options_only_to_converters_that_take_them",
         }
     ),
-    "rag/backend/tests/test_wiki_api.py": frozenset(
-        {
-            "test_document_retry_preserves_kb_actor_and_does_not_notify_whole_kb",
-        }
-    ),
     "rag/backend/tests/test_wiki_graph_api.py": frozenset(
         {
             "test_explore_routes_serve_document_graph_connections_and_locate",

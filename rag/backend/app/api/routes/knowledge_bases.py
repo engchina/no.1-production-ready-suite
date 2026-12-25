@@ -35,12 +35,8 @@ ADAPTER_CONFIG_REJECTED_MESSAGE = (
     "adapter_config は指定できません。ナレッジベースは文書の所属だけを持ちます。"
     "文書の処理は文書のレシピ、検索・回答の設定は検索・回答プロファイルで指定してください。"
 )
-# `retrieval_config` はサーバーが管理する保存値(Wiki の構築の指定)。作成・更新で JSON の全体を
-# 置き換えると、Wiki の入口(構築を指定した利用者の記録・構築の通知)を通らずに指定が変わる(#6189)。
-RETRIEVAL_CONFIG_REJECTED_MESSAGE = (
-    "retrieval_config は指定できません。Wiki の構築の指定は "
-    "PUT /api/knowledge-bases/{knowledge_base_id}/wiki で変えてください。"
-)
+# `retrieval_config` は使っていない保存値。作成・更新では受け付けない(#6189・#7162)。
+RETRIEVAL_CONFIG_REJECTED_MESSAGE = "retrieval_config は指定できません。"
 # ID で絞るときの上限(検索・回答プロファイル・評価の参照 KB の上限と同じ)。
 MAX_KNOWLEDGE_BASE_ID_FILTER = 200
 

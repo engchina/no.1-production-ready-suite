@@ -1012,7 +1012,7 @@ function SearchAnswerProfileEditor({
                       className="shrink-0"
                     />
                   </div>
-                  {/* Wiki の検索の経路（#4941）。KB の「Wiki を自動構築する」とは別の指定。 */}
+                  {/* Wiki の検索の経路（#4941）。KB で構築した案内をチャットで使うかの指定。 */}
                   <div
                     className="flex items-start justify-between gap-4 rounded-lg border border-border p-3"
                     data-testid="search-answer-profile-wiki-search"

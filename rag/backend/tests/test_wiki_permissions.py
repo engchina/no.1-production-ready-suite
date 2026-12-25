@@ -17,7 +17,7 @@ from tests.security_support import enable_production_auth, login
 from tests.support import AsgiTestClient
 
 BASE = "/api/knowledge-bases/kb-a/wiki"
-WRITES = [("PUT", BASE), ("POST", f"{BASE}/retry"), ("POST", f"{BASE}/documents/doc-a/retry")]
+WRITES = [f"{BASE}/build", f"{BASE}/documents/doc-a/build"]
 
 
 def test_roles_are_not_broadened() -> None:
@@ -47,8 +47,8 @@ def test_build_needs_both_permissions_and_state_needs_only_the_menu(
     for name, read, write in [("viewer", 404, 403), ("alone", 403, 403), ("builder", 404, 404)]:
         headers = login(client, name)
         assert client.get(BASE, headers=headers).status_code == read
-        for method, url in WRITES:
-            response = client.request(method, url, headers=headers, json={"enabled": True})
+        for url in WRITES:
+            response = client.post(url, headers=headers)
             assert response.status_code == write, (name, url)
 
 

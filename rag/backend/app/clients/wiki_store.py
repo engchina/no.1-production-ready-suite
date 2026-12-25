@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql
 from pr_system_settings.auth.domain import CONFIGURED_SYSTEM_ADMIN_USER_UUID
 from rag_parser_core.extraction import is_derived_content
@@ -39,7 +40,6 @@ from app.clients.wiki_reference_index import index_references
 from app.rag.cross_references import REFERENCE_TARGETS_KEY
 from app.rag.request_context import current_audit_request_context
 from app.rag.wiki_models import (
-    WIKI_BUILD_KEY,
     WikiPage,
     WikiUnit,
     fingerprint,
@@ -51,6 +51,15 @@ logger = logging.getLogger(__name__)
 
 # 文書の名前の自然順（数は数値の順。#2765）。
 _DOCUMENT_STATUS_ORDER = name_order_by_sql("file_name", "document_id")
+
+
+def build_pending(state: Mapping[str, object]) -> bool:
+    """始めた構築の続きを進めてよい状態か（`pending_builds` の SQL と同じ条件）。"""
+    return (
+        state["status"] == "QUEUED"
+        or (state["status"] == "RUNNING" and not state.get("leased"))
+        or (state["status"] == "FAILED" and state.get("failure_code") == "interrupted")
+    )
 
 
 def wiki_schema_sql() -> str:
@@ -228,9 +237,7 @@ def _document_identity(row: dict[str, Any]) -> dict[str, str]:
     return identity
 
 
-def wiki_scope(
-    filters: dict[str, str], *, require_build_enabled: bool = True
-) -> tuple[str, dict[str, object]]:
+def wiki_scope(filters: dict[str, str]) -> tuple[str, dict[str, object]]:
     """元の検索条件に、有効な KB からの Wiki 利用という条件だけを加える。"""
     # 明示した版を現在の版に読み替えない。退役版の指定では Wiki は使わない。
     selected = dict(filters)
@@ -247,14 +254,8 @@ def wiki_scope(
     )
     binds.update(extra)
     # 重複の文書の正本を検索できる既存の membership と同じ対応を使う。
-    build = (
-        f"AND JSON_VALUE(kb.retrieval_config, '$.{WIKI_BUILD_KEY}')='true'"
-        if require_build_enabled
-        else ""
-    )
     member_kb = f"""kb.status='ACTIVE' AND {requested}
-          AND {_oracle_knowledge_base_access_predicate_sql(alias="kb")}
-          {build}"""
+          AND {_oracle_knowledge_base_access_predicate_sql(alias="kb")}"""
     # 所属する文書と、所属する重複の文書の正本の集合（chunk の行と相関させない）。相関の
     # 副問い合わせの OR（所属する文書か、重複の正本か）は semi join にできず、案内の行ごとに
     # 所属を結び直して、検証環境で範囲の照合 1 回が 4 秒近くかかった（#6020）。
@@ -336,48 +337,56 @@ class WikiStore:
     def __init__(self, oracle: OracleClient) -> None:
         self.oracle = oracle
 
-    async def set_enabled(self, kb_id: str, enabled: bool) -> None:
-        """KB の指定を保存し、構築を指定した利用者を操作した利用者にする。
+    async def queue_build(self, kb_id: str, document_id: str | None = None) -> int:
+        """未構築・要更新・失敗の文書だけを待機に入れ、件数を返す（#7162）。
 
-        担当は空にしない（空の KB は照合で毎回飛ばされ、構築が止まる。#5746）。操作した利用者を
-        確かめられないときは、保存済みの担当を残し、それも無ければ構成管理者にする。
+        構築は背景の照合が、ここで記録した利用者（操作した利用者）の権限で進める。案内は文書ごとに
+        1 部なので、別の KB で準備済みの文書は対象にならない。画面の件数（`status_counts`）と同じ
+        条件で選び、新しい版に置き換えた旧版は含めない。操作した利用者を確かめられないときは
+        構成管理者にする（担当が空の待機は進められない。#5746）。
         """
+        filters = {"knowledge_base_id": kb_id}
+        if document_id:
+            filters["document_id"] = document_id
+        states, binds = self._document_states_sql(filters)
+        actor = current_audit_request_context().user_uuid
+        if not actor:
+            actor = CONFIGURED_SYSTEM_ADMIN_USER_UUID
+            logger.warning("wiki_build_actor_missing")
 
-        def operation(connection: Any) -> None:
-            kb = _fetch_one(
+        def operation(connection: Any) -> int:
+            # KB の行を押さえ、同じ KB の同時の操作が同じ文書の行を二重に作らないようにする。
+            if not _fetch_one(
                 connection,
-                f"""SELECT knowledge_base_id,retrieval_config,wiki_build_actor_uuid
-                FROM rag_knowledge_bases WHERE knowledge_base_id=:kb_id
+                f"""SELECT knowledge_base_id FROM rag_knowledge_bases WHERE knowledge_base_id=:kb_id
                 AND {_oracle_knowledge_base_access_predicate_sql()} FOR UPDATE""",
                 _with_tenant_bind({"kb_id": kb_id}),
-            )
-            if not kb:
+            ):
                 raise KeyError("ナレッジベースが見つかりません。")
             _require_active_knowledge_base(connection, kb_id)
-            settings = dict(_json_loads(kb.get("retrieval_config")) or {})
-            settings[WIKI_BUILD_KEY] = enabled
-            actor = current_audit_request_context().user_uuid
-            if not actor:
-                saved = str(kb.get("wiki_build_actor_uuid") or "")
-                actor = saved or CONFIGURED_SYSTEM_ADMIN_USER_UUID
-                logger.warning(
-                    "wiki_build_actor_missing",
-                    extra={"fallback": "saved_actor" if saved else "configured_system_admin"},
-                )
-            _execute(
+            # 新しい行の指紋は仮の値。構築の開始（`enqueue`）が今の原文の指紋に置き換える。
+            return _execute_count(
                 connection,
-                """UPDATE rag_knowledge_bases SET retrieval_config=:settings,
-                wiki_build_actor_uuid=:actor,
-                updated_at=SYSTIMESTAMP WHERE knowledge_base_id=:kb_id""",
-                {
-                    "kb_id": kb_id,
-                    "settings": _json_bind(settings),
-                    "actor": actor,
-                },
-                input_sizes=_json_input_sizes("settings"),
+                f"""MERGE INTO rag_wiki_documents target
+                USING (SELECT document_id FROM ({states})
+                    WHERE state IN ('NOT_BUILT','STALE','FAILED')) source
+                ON (target.document_id=source.document_id)
+                WHEN MATCHED THEN UPDATE SET status='QUEUED',failure_code=NULL,
+                    lease_token=NULL,lease_until=NULL,build_started_at=NULL,
+                    owner_user_uuid=:build_actor,updated_at=SYSTIMESTAMP
+                WHEN NOT MATCHED THEN INSERT
+                    (document_id,source_fingerprint,owner_user_uuid,status)
+                    VALUES (source.document_id,RPAD('0',64,'0'),:build_actor,'QUEUED')""",
+                {**binds, "build_actor": actor},
             )
 
-        await self.oracle._run_transaction(operation)
+        try:
+            return await self.oracle._run_transaction(operation)
+        except Exception as error:
+            if "ORA-00001" not in oracle_error_codes(error):
+                raise
+            # 同じ文書を含む別の KB と同時に押した。もう一度選ぶと、相手の待機の行は対象から外れる。
+            return await self.oracle._run_transaction(operation)
 
     async def document_ids(self, filters: dict[str, str]) -> list[str]:
         where, binds = wiki_scope(filters)
@@ -392,22 +401,40 @@ class WikiStore:
     async def prompt_overrides(self) -> dict[str, str]:
         return await self.oracle.answer_prompt_overrides()
 
-    async def enabled_knowledge_bases(self) -> list[tuple[str, str | None]]:
+    async def pending_builds(self) -> list[tuple[str, str | None]]:
+        """始めた構築の続き（待機・中断・lease の切れた構築中）の文書と、構築する利用者。"""
         rows = await self.oracle._fetch_all(
-            f"""SELECT kb.knowledge_base_id,
-            kb.wiki_build_actor_uuid FROM rag_knowledge_bases kb
-            WHERE kb.status='ACTIVE' AND {_oracle_knowledge_base_access_predicate_sql(alias="kb")}
-            AND JSON_VALUE(kb.retrieval_config,'$.{WIKI_BUILD_KEY}')='true'
-            ORDER BY kb.knowledge_base_id""",
-            _with_tenant_bind({}),
+            """SELECT document_id,owner_user_uuid FROM rag_wiki_documents
+            WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=SYSTIMESTAMP)
+               OR (status='FAILED' AND failure_code='interrupted')
+            ORDER BY updated_at,document_id""",
+            {},
         )
         return [
             (
-                str(row["knowledge_base_id"]),
-                str(row["wiki_build_actor_uuid"]) if row.get("wiki_build_actor_uuid") else None,
+                str(row["document_id"]),
+                str(row["owner_user_uuid"]) if row.get("owner_user_uuid") else None,
             )
             for row in rows
         ]
+
+    async def reject_build(self, document_id: str, owner: str | None) -> None:
+        """担当の利用者が原文を読めない構築を失敗にする。画面のボタンで構築し直せる（#7162）。"""
+
+        def operation(connection: Any) -> None:
+            # 読んだ後に別の利用者が構築し直した行・始まった構築は変えない。
+            _execute(
+                connection,
+                """UPDATE rag_wiki_documents SET status='FAILED',
+                failure_code='authorization_changed',lease_token=NULL,lease_until=NULL,
+                updated_at=SYSTIMESTAMP
+                WHERE document_id=:id AND DECODE(owner_user_uuid,:owner,1,0)=1
+                  AND (status='QUEUED' OR (status='RUNNING' AND lease_until<=SYSTIMESTAMP)
+                    OR (status='FAILED' AND failure_code='interrupted'))""",
+                {"id": document_id, "owner": owner},
+            )
+
+        await self.oracle._run_transaction(operation)
 
     async def revision_fingerprint(self, document_id: str) -> str | None:
         where, binds = wiki_scope({"document_id": document_id, "include_superseded": "true"})
@@ -493,58 +520,6 @@ class WikiStore:
             f"SELECT state,COUNT(*) AS n FROM ({states}) GROUP BY state", binds
         )
         return {str(row["state"]): int(str(row["n"])) for row in rows}
-
-    async def requeue_failed(self, filters: dict[str, str]) -> None:
-        """再試行の要る失敗を待機へ戻す。構築は次の照合が進める（#5466）。"""
-        where, binds = _oracle_retrieval_where(
-            {key: value for key, value in filters.items() if key != "chunk_set_id"}
-        )
-
-        def operation(connection: Any) -> None:
-            _execute(
-                connection,
-                f"""UPDATE rag_wiki_documents SET status='QUEUED',failure_code=NULL,
-                lease_token=NULL,lease_until=NULL,build_started_at=NULL,updated_at=SYSTIMESTAMP
-                WHERE status='FAILED' AND document_id IN (SELECT c.document_id
-                FROM rag_chunks c JOIN rag_documents d ON d.document_id=c.document_id
-                WHERE {where})""",
-                binds,
-            )
-
-        await self.oracle._run_transaction(operation)
-
-    async def requeue_failed_document_pages(
-        self, knowledge_base_id: str, document_id: str, revision: str
-    ) -> bool:
-        """指定した有効な KB の失敗した文書一件の案内だけを待機に戻す。"""
-        where, binds = wiki_scope(
-            {"knowledge_base_id": knowledge_base_id, "document_id": document_id}
-        )
-        target = f"""w.document_id=:target AND w.status='FAILED' AND EXISTS (
-            SELECT 1 FROM rag_chunks c JOIN rag_documents d ON d.document_id=c.document_id
-            WHERE c.document_id=w.document_id AND {where})"""
-        scoped = {**binds, "target": document_id}
-
-        def operation(connection: Any) -> bool:
-            changed = _execute_count(
-                connection,
-                f"""UPDATE rag_wiki_documents w SET status='QUEUED',failure_code=NULL,
-                lease_token=NULL,lease_until=NULL,build_started_at=NULL,updated_at=SYSTIMESTAMP
-                WHERE {target} AND w.revision_fingerprint=:revision""",
-                {**scoped, "revision": revision},
-            )
-            if changed:
-                return True
-            row = _fetch_one(
-                connection,
-                f"SELECT w.revision_fingerprint FROM rag_wiki_documents w WHERE {target}",
-                scoped,
-            )
-            if row and row["revision_fingerprint"] != revision:
-                raise ValueError("Wiki の原文の版が変わりました。")
-            return False
-
-        return await self.oracle._run_transaction(operation)
 
     async def source_units(self, document_id: str) -> WikiSnapshot | None:
         where, binds = wiki_scope({"document_id": document_id, "include_superseded": "true"})
@@ -640,8 +615,9 @@ class WikiStore:
                 return False
             prior = _fetch_one(
                 connection,
-                """SELECT source_fingerprint,status
-                FROM rag_wiki_documents WHERE document_id=:id""",
+                """SELECT source_fingerprint,status,failure_code,
+                CASE WHEN lease_until>SYSTIMESTAMP THEN 1 ELSE 0 END AS leased
+                FROM rag_wiki_documents WHERE document_id=:id FOR UPDATE""",
                 {"id": snapshot.document_id},
             )
             if (
@@ -655,6 +631,9 @@ class WikiStore:
                     WHERE document_id=:id""",
                     {"id": snapshot.document_id, "revision": snapshot.revision_fingerprint},
                 )
+                return False
+            # 別の process が終えた・始めた構築は、原文が変わっていても作り直さない（#7162）。
+            if prior and not build_pending(prior):
                 return False
             _execute(
                 connection,
@@ -700,7 +679,7 @@ class WikiStore:
                 not row
                 or row["source_fingerprint"] != snapshot.source_fingerprint
                 or (row["status"] == "RUNNING" and row["leased"])
-                or row["status"] == "READY"
+                or row["status"] in {"READY", "FAILED"}
             ):
                 return None
             _execute(
@@ -879,13 +858,11 @@ class WikiStore:
         self,
         pages: Sequence[WikiPage],
         filters: dict[str, str],
-        *,
-        require_build_enabled: bool = True,
     ) -> list[RetrievedChunk]:
         if not pages:
             return []
         ids = list(dict.fromkeys(sid for page in pages for sid in page.unit.source_chunk_ids))
-        where, binds = wiki_scope(filters, require_build_enabled=require_build_enabled)
+        where, binds = wiki_scope(filters)
         condition, values = _oracle_in_predicate("c.chunk_id", "wiki_source", ids)
         rows = await self.oracle._fetch_all(
             f"""SELECT c.document_id,c.chunk_id,c.chunk_text,
@@ -910,16 +887,14 @@ class WikiStore:
                 valid.update(unit.source_chunk_ids)
         return [_retrieved_chunk_from_row(found[sid]) for sid in ids if sid in valid]
 
-    async def resolve(
-        self, filters: dict[str, str], *, require_build_enabled: bool = True
-    ) -> WikiScope:
+    async def resolve(self, filters: dict[str, str]) -> WikiScope:
         """検索の範囲を 1 回の SQL で決める（#5499）。
 
         今の検索範囲（有効な KB・利用者の権限）と、公開済み・今の原文の保存版の
         条件で、検索に使える案内のある文書の目録（タイトルと保存版の版の属性）と、案内の
         （文書 ID, chunk_set ID, 公開の指紋）の集合を返す。後の読取はこの集合の中だけを読む。
         """
-        where, binds = wiki_scope(filters, require_build_enabled=require_build_enabled)
+        where, binds = wiki_scope(filters)
         identities = ",".join(
             f"""JSON_VALUE(ex.extraction_json,
             '$.parser_artifacts.{XML_TREE_DOCUMENT_ARTIFACT_KEY}.{path}') {name}"""

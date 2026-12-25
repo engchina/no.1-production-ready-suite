@@ -28,4 +28,4 @@ guards:
 
 ## 守るテスト
 
-- `rag/backend/tests/test_wiki_store_oracle.py::test_shared_document_cache_requires_enabled_current_membership_and_cascades`（D-5481。名前の順の 1 ページ分。実 Oracle が要る）
+- `rag/backend/tests/test_wiki_store_oracle.py::test_shared_document_cache_requires_current_membership_and_cascades`（D-5481。名前の順の 1 ページ分。実 Oracle が要る）

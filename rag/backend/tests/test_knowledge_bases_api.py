@@ -652,7 +652,7 @@ def test_knowledge_base_has_no_query_config(
     assert "legacy_query_config_ignored" not in reloaded
 
 
-@pytest.mark.parametrize("retrieval_config", [{"wiki_build_enabled": True}, {}, None])
+@pytest.mark.parametrize("retrieval_config", [{"synthetic_setting": True}, {}, None])
 def test_create_knowledge_base_rejects_retrieval_config(
     fake_oracle: FakeKnowledgeBaseOracle,
     retrieval_config: object,
@@ -668,16 +668,16 @@ def test_create_knowledge_base_rejects_retrieval_config(
     assert fake_oracle.knowledge_bases == {}
 
 
-@pytest.mark.parametrize("retrieval_config", [{"wiki_build_enabled": False}, {}, None])
+@pytest.mark.parametrize("retrieval_config", [{"synthetic_setting": False}, {}, None])
 def test_patch_knowledge_base_rejects_retrieval_config(
     fake_oracle: FakeKnowledgeBaseOracle,
     retrieval_config: object,
 ) -> None:
-    """PATCH で retrieval_config を指定すると 422 にし、Wiki の構築の指定を変えない(#6189)。"""
+    """PATCH で retrieval_config を指定すると 422 にし、サーバーの保存値を変えない(#6189)。"""
     created = client.post(
         "/api/knowledge-bases", json={"name": "KB A", "description": "説明"}
     ).json()["data"]
-    _store_retrieval_config(fake_oracle, created["id"], {"wiki_build_enabled": True})
+    _store_retrieval_config(fake_oracle, created["id"], {"synthetic_setting": True})
 
     resp = client.patch(
         f"/api/knowledge-bases/{created['id']}",
@@ -687,22 +687,22 @@ def test_patch_knowledge_base_rejects_retrieval_config(
     assert resp.status_code == 422
     reloaded = client.get(f"/api/knowledge-bases/{created['id']}").json()["data"]
     assert reloaded["description"] == "説明"
-    assert reloaded["retrieval_config"] == {"wiki_build_enabled": True}
+    assert reloaded["retrieval_config"] == {"synthetic_setting": True}
 
 
 def test_patch_knowledge_base_keeps_stored_retrieval_config(
     fake_oracle: FakeKnowledgeBaseOracle,
 ) -> None:
-    """名前・説明の更新は、保存済みの Wiki の構築の指定を変えない(#6189)。"""
+    """名前・説明の更新は、保存済みの サーバーの保存値を変えない(#6189)。"""
     created = client.post(
         "/api/knowledge-bases", json={"name": "KB A", "description": "説明"}
     ).json()["data"]
-    _store_retrieval_config(fake_oracle, created["id"], {"wiki_build_enabled": True})
+    _store_retrieval_config(fake_oracle, created["id"], {"synthetic_setting": True})
 
     resp = client.patch(f"/api/knowledge-bases/{created['id']}", json={"description": "更新"})
 
     assert resp.status_code == 200
-    assert resp.json()["data"]["retrieval_config"] == {"wiki_build_enabled": True}
+    assert resp.json()["data"]["retrieval_config"] == {"synthetic_setting": True}
 
 
 def test_list_knowledge_bases_filters_by_ids_including_archived(
