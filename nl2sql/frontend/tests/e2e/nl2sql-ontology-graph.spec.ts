@@ -502,6 +502,7 @@ type MockApiOptions = {
   ontologyGraph?: {
     nodes: unknown[];
     edges: unknown[];
+    display_limits?: { initial: number; expand: number; max: number };
   };
 };
 
@@ -561,6 +562,7 @@ async function mockApi(page: Page, options: MockApiOptions = {}) {
         },
         nodes: ontologyGraph.nodes,
         edges: ontologyGraph.edges,
+        display_limits: options.ontologyGraph?.display_limits,
       },
     })
   );
@@ -2016,7 +2018,7 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
   await page.screenshot({ path: testInfo.outputPath("node-details.png") });
 });
 
-test("256 節点の全体は探索の画布で隣接 12 件から始め、Enter で 25 件ずつ足し、開いた直後は名前を読める縮尺で、全体表示は図の全体を収める", { tag: "@responsive" }, async ({ page }, info) => {
+test("256 節点の全体は最初から全部を出し（#7178）、開いた直後は名前を読める縮尺で、全体表示は図の全体を収める", { tag: "@responsive" }, async ({ page }, info) => {
   test.setTimeout(75000);
   const synthetic = Array.from({ length: 256 }, (_, i) => ({
     id: "n" + i, kind: "table", business_name_ja: "合成の対象 " + i, technical_name: "T_" + i,
@@ -2038,25 +2040,25 @@ test("256 節点の全体は探索の画布で隣接 12 件から始め、Enter 
   // 全体の表示は Cytoscape の探索の画布（#5922）。canvas の中は属性で数える。
   const canvas = area.getByTestId("ontology-concept-graph-canvas");
   const count = (key: "graphNodes" | "graphEdges" | "graphZoom") => canvas.evaluate((el, name) => Number((el as HTMLElement).dataset[name] ?? 0), key);
-  // n0 と同じ種類の隣接 12 件と「さらに展開」の点（隣接 255 件を 0 件にして消さない。#5908）。
-  await expect.poll(() => count("graphNodes")).toBe(14);
+  // 応答の数（300 件）を超えないので、隣接 255 件も最初から全部を出し、続きの操作は出さない。
+  await expect.poll(() => count("graphNodes")).toBe(256);
+  await expect(area.getByTestId("ontology-graph-more")).toHaveCount(0);
   // 開いた直後は節点の名前を読める縮尺（0.65 以上）で表示する。その縮尺で収まらない図（狭い画面など）は中央を
   // 表示し、下の「グラフ全体を表示」で全体を収める（#5973。収まる図は開いた直後から全体が収まる。#5953）。
   const contained = () => canvas.evaluate((el) => (el as HTMLElement).dataset.graphContained);
   await expect.poll(() => count("graphZoom")).toBeGreaterThanOrEqual(0.65);
-  await expect(area.getByTestId("ontology-concept-graph-node-kinds")).toContainText("物理表・ビュー 13");
+  await expect(area.getByTestId("ontology-concept-graph-node-kinds")).toContainText("物理表・ビュー 256");
   await expect(area.getByTestId("ontology-neighbors")).toHaveCount(0);
-  // 図内検索で n0 を選び、Enter で隣接を 25 件足す。
+  // 図内検索で n0 を選ぶ。
   await area.getByTestId("ontology-graph-search").fill("合成の対象 0");
   await area.getByTestId("ontology-graph-search-next").click();
   await expect(area.getByTestId("ontology-graph-selection-announcement")).toContainText("合成の対象 0");
   await canvas.focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => count("graphNodes")).toBe(14 + 25);
-  // 右クリック（Shift+F10）のメニュー。
+  // 右クリック（Shift+F10）のメニュー。隣は全部出ているので、折りたたみだけがある。
   await page.keyboard.press("Shift+F10");
   const menu = area.getByRole("menu", { name: "ノードの操作" });
-  await expect(menu.getByRole("menuitem", { name: /関係の種類を選んで展開/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /展開を折りたたむ/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /関係の種類を選んで展開/ })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "選択したノードだけ残す" })).toBeVisible();
   await page.keyboard.press("Escape");
   // 全体表示は図の全体を画布に収める（探索の画布は手で縮める下限まで縮めてよい。#5953。表のカードの図は読める縮尺のまま）。
@@ -2070,6 +2072,64 @@ test("256 節点の全体は探索の画布で隣接 12 件から始め、Enter 
   await expect(area.getByTestId("ontology-group-point")).toHaveCount(0);
   await ontologyViewTab(area, "全体").click();
   await expect(area.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
+});
+
+test("全体が最初の数を超えると表を先に出し、「さらに展開」で足し、上限に達すると折りたたみを案内する（#7178）", { tag: "@responsive" }, async ({ page }) => {
+  const tables = Array.from({ length: 3 }, (_, t) => ({ id: `t${t}`, kind: "table", business_name_ja: `合成の表 ${t}`, technical_name: `T_${t}`, review_status: "approved" }));
+  const columns = tables.flatMap((table, t) => Array.from({ length: 10 }, (_, c) => ({ id: `${table.id}-c${c}`, kind: "column", business_name_ja: `合成の列 ${t}-${c}`, technical_name: `T_${t}.C_${c}`, review_status: "approved" })));
+  const links = columns.map((column) => ({ id: `k-${column.id}`, kind: "physical_contains", source_node_id: column.id.slice(0, 2), target_node_id: column.id, relationship_name_ja: "列" }));
+  await mockApi(page, { ontologyGraph: { nodes: [...columns, ...tables], edges: links, display_limits: { initial: 12, expand: 8, max: 24 } } });
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const area = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await openGraphIfCollapsed(page, area);
+  await ontologyViewTab(area, "全体").click();
+  const canvas = area.getByTestId("ontology-concept-graph-canvas");
+  const count = () => canvas.evaluate((el) => Number(el.dataset.graphNodes ?? 0));
+  const kinds = area.getByTestId("ontology-concept-graph-node-kinds");
+  await expect.poll(count).toBe(12);
+  await expect(kinds).toContainText("物理表・ビュー 3");
+  await expect(area.getByTestId("ontology-graph-details-toggle")).toBeChecked();
+  const more = area.getByTestId("ontology-graph-more");
+  await expect(more).toHaveText("さらに展開（残り 21 件）");
+  const positions = () => canvas.evaluate((el) => {
+    const cy = (el.firstElementChild as HTMLElement & { _cyreg?: { cy: { nodes: () => { map: <T>(f: (node: { id: () => string; position: () => { x: number; y: number } }) => T) => T[] } } } })._cyreg!.cy;
+    const at = new Map(cy.nodes().map((node) => [node.id(), { ...node.position() }]));
+    const origin = at.get("t0")!;
+    return Object.fromEntries([...at].map(([id, p]) => [id, [Math.round(p.x - origin.x), Math.round(p.y - origin.y)]]));
+  });
+  const before = await positions();
+  await more.click();
+  await expect.poll(count).toBe(20);
+  // 足しても、前からあるノードどうしの位置は変わらない。
+  expect(await positions()).toMatchObject(before);
+  await expect(more).toHaveText("さらに展開（残り 13 件）");
+  await expect(more).toBeFocused();
+  // 上限の 24 件で止まり、残りの数と続け方を示す。フォーカスは図へ移る。
+  await more.click();
+  await expect.poll(count).toBe(24);
+  await expect(more).toHaveCount(0);
+  await expect(area.getByTestId("ontology-graph-full")).toHaveText("図の上限の 24 件です（残り 9 件）。展開を折りたたむと、続きを表示できます。");
+  await expect(canvas).toBeFocused();
+  await expectNoHorizontalScroll(page);
+  // 表 0 の列 10 件を折りたたむと、まだ出していない列から足せる。
+  await area.getByTestId("ontology-graph-search").fill("合成の表 0");
+  await area.getByTestId("ontology-graph-search-next").click();
+  await canvas.focus();
+  await page.keyboard.press("Shift+F10");
+  await area.getByRole("menuitem", { name: "展開を折りたたむ" }).click();
+  await expect.poll(count).toBe(14);
+  await expect(more).toHaveText("さらに展開（残り 19 件）");
+  await more.click();
+  await expect.poll(count).toBe(22);
+  // 表 0 の列は、Enter の展開で戻せる（上限まで）。
+  await canvas.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(count).toBe(24);
+  // 物理 ER は列を畳んだままで、続きの操作を持たない。
+  await ontologyViewTab(area, "物理 ER").click();
+  await expect(area.locator(".react-flow__node")).toHaveCount(3);
+  await expect(area.getByTestId("ontology-graph-details-toggle")).not.toBeChecked();
 });
 
 test("確認欄は図と下端が揃い、絞り込み・戻り先を保ち、明示したときだけ全体へ移る", { tag: "@responsive" }, async ({ page }) => {

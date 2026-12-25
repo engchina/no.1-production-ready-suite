@@ -1,6 +1,6 @@
 import { useAuth } from "@/features/security/AuthProvider";
-import { forwardRef, useMemo, useState, type ReactNode } from "react";
-import { expandedGraphNeighborhood, graphNeighborGroups } from "@production-ready/ui/graph";
+import { forwardRef, useMemo, useRef, useState } from "react";
+import { Button } from "@production-ready/ui";
 import {
   GraphExplorer,
   graphRoleColors,
@@ -13,13 +13,14 @@ import {
 } from "@production-ready/ui/graph-explorer";
 import { t } from "@/lib/i18n";
 import { kindOf } from "./graphPalette";
+import { collapsibleNeighbors, conceptNeighbors, conceptNodeIds, nextConceptNodes, type ConceptChanges } from "./graphView";
 import { graphValidationMark, ontologyNodeDisplay } from "./nodeDisplay";
 import { ontologyRelationshipKindLabel } from "./relationshipKind";
-import type { OntologyGraph } from "./types";
+import type { OntologyGraph, OntologyGraphDisplayLimits } from "./types";
 
-/** 最初に出す同じ種類の隣接の数（残りは「さらに展開」の点）と、1 回の展開で足す数。 */
-const FIRST_BATCH = 12;
-const EXPAND_BATCH = 25;
+/** 応答に数が無いときは、続きに分けずに全部を出す（数の既定は backend の共通の設定が持つ）。 */
+const NO_LIMITS: OntologyGraphDisplayLimits = { initial: Infinity, expand: Infinity, max: Infinity };
+const NO_CHANGES: ConceptChanges = { shown: new Set(), hidden: new Set() };
 
 function nodeKinds(): GraphExplorerNodeKind[] {
   return [
@@ -28,13 +29,12 @@ function nodeKinds(): GraphExplorerNodeKind[] {
     { id: "attribute", label: t("nl2sql.ontology.legend.attribute"), ...graphRoleColors.detail, size: 28 },
     { id: "metric", label: t("nl2sql.ontology.legend.metric"), ...graphRoleColors.group, size: 36, shape: "round-diamond" },
     { id: "other", label: t("nl2sql.ontology.legend.other"), color: "--color-graph-default", lineColor: "--color-graph-default-line", size: 30 },
-    { id: "more", label: t("nl2sql.ontology.graphMore"), color: "--color-graph-default", lineColor: "--color-graph-default-line", size: 26, shape: "round-rectangle", dashed: true, legendHidden: true },
   ];
 }
 
 /** 包含は実線で文字なし（数が多い）、ほかは種類の文字。物理への対応は点線で、外部キーの実線と区別する。 */
 const SOLID_KINDS = new Set(["contains", "physical_contains", "foreign_key", "joins"]);
-const UNLABELLED_KINDS = new Set(["contains", "physical_contains", "more"]);
+const UNLABELLED_KINDS = new Set(["contains", "physical_contains"]);
 
 function labels(): GraphExplorerLabels {
   return {
@@ -72,153 +72,142 @@ interface Props {
   graph: OntologyGraph;
   /** 検索の一致・接地の強調（外側の輪）。 */
   matched: ReadonlySet<string>;
-  /** 隠さないノード（選択・検索の一致・接地）。 */
+  /** 隠さないノード（選択・接地）。 */
   pinned: ReadonlySet<string>;
+  /** 図内の検索の一致。図の上限まで足す。 */
+  found: ReadonlySet<string>;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   revealEdge?: { id: string } | null;
   onEdgeVisibility?: (shown: boolean) => void;
   onSelectNode?: (id: string | null) => void;
   onSelectEdge?: (id: string, members?: readonly string[]) => void;
-  toolbar?: ReactNode;
   layoutKey: string;
 }
 
 /**
- * 概念図の「全体」（Cytoscape の探索の画布。#5922）。同じ種類の隣接が多いノードは最初に 12 件を出し、
- * 残りは「さらに展開」の点にする。ダブルクリック・Enter・メニューで 25 件ずつ足し、外したノードは
- * 「選択したノードだけ残す」などで減らせる。物理 ER と接地の経路は React Flow のまま。
+ * 概念図の「全体」（Cytoscape の探索の画布。#5922）。最初から全部のノードを出し、共通の設定の数を超えるときだけ、
+ * 業務概念と表を先に出して続きを「さらに展開」で足す（#7178）。物理 ER と接地の経路は React Flow のまま。
  */
 export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(function OntologyConceptExplorer(
-  { graph, matched, pinned, revealEdge, onEdgeVisibility, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, toolbar, layoutKey },
+  { graph, matched, pinned, found, revealEdge, onEdgeVisibility, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, layoutKey },
   ref,
 ) {
   const owner = useAuth().user?.user_uuid;
   const kinds = useMemo(nodeKinds, []);
   const text = useMemo(labels, []);
-  const [limits, setLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
-  const [extraEdges, setExtraEdges] = useState<ReadonlySet<string>>(() => new Set());
-  const groups = useMemo(() => graphNeighborGroups(graph.edges.map((e) => ({ source: e.source_node_id, target: e.target_node_id, kind: groupKind(e) })), FIRST_BATCH), [graph.edges]);
-  const limitOf = (id: string) => limits.get(id) ?? FIRST_BATCH;
+  const frame = useRef<HTMLDivElement>(null);
+  const [changes, setChanges] = useState(NO_CHANGES);
+  const limits = graph.display_limits ?? NO_LIMITS;
+  const neighbors = useMemo(() => conceptNeighbors(graph), [graph]);
   const visible = useMemo(() => {
-    const shown = new Map(groups.map((g) => [g.id, limits.get(g.id) ?? FIRST_BATCH]));
-    const { nodes: ids, showsRelation } = expandedGraphNeighborhood(graph.nodes.map((n) => n.id), groups, shown, pinned);
-    for (const id of removed) if (!pinned.has(id)) ids.delete(id);
-    const nodes = graph.nodes.filter((n) => ids.has(n.id));
-    const edges = graph.edges.filter((e) => ids.has(e.source_node_id) && ids.has(e.target_node_id)
-      && (revealEdge?.id === e.id || extraEdges.has(e.id) || showsRelation(e.source_node_id, e.target_node_id, groupKind(e))));
-    return { nodes, edges, ids };
-  }, [graph, groups, limits, pinned, removed, extraEdges, revealEdge]);
-  const more = groups.flatMap((group) => {
-    if (!visible.ids.has(group.owner)) return [];
-    const remaining = group.neighbors.filter((id) => !visible.ids.has(id)).length;
-    return remaining > 0 ? [{ group, remaining }] : [];
+    const ids = conceptNodeIds(graph.nodes, limits, changes, pinned, found);
+    return {
+      ids,
+      nodes: graph.nodes.filter((n) => ids.has(n.id)),
+      edges: graph.edges.filter((e) => ids.has(e.source_node_id) && ids.has(e.target_node_id)),
+    };
+  }, [graph, limits, changes, pinned, found]);
+  const remaining = graph.nodes.length - visible.nodes.length;
+  const full = remaining > 0 && visible.nodes.length >= limits.max;
+  const nodes: GraphExplorerNode[] = visible.nodes.map((node) => {
+    const display = ontologyNodeDisplay(node);
+    return {
+      id: node.id,
+      kind: kindOf(node.kind),
+      label: graphValidationMark(node.validation_status, display.primaryLabel),
+      title: display.ariaLabel,
+      matched: matched.has(node.id),
+      expandable: [...neighbors.get(node.id)!].some((other) => !visible.ids.has(other.id)),
+      expanded: collapsibleNeighbors(node.id, neighbors, visible.ids).length > 0,
+      tone: node.validation_status === "blocked" ? "danger" as const : node.validation_status === "warning" ? "warning" as const : undefined,
+    };
   });
-  const owners = new Set(more.map((item) => item.group.owner));
-  const expandedOwners = new Set(groups.filter((g) => limitOf(g.id) > FIRST_BATCH).map((g) => g.owner));
-  const nodes: GraphExplorerNode[] = [
-    ...visible.nodes.map((node) => {
-      const display = ontologyNodeDisplay(node);
-      return {
-        id: node.id,
-        kind: kindOf(node.kind),
-        label: graphValidationMark(node.validation_status, display.primaryLabel),
-        title: display.ariaLabel,
-        matched: matched.has(node.id),
-        expandable: owners.has(node.id),
-        expanded: expandedOwners.has(node.id),
-        tone: node.validation_status === "blocked" ? "danger" as const : node.validation_status === "warning" ? "warning" as const : undefined,
-      };
-    }),
-    ...more.map(({ group, remaining }) => ({
-      id: `more:${group.id}`,
-      kind: "more",
-      label: t("nl2sql.ontology.graphMoreCount", { count: remaining }),
-      title: t(group.outgoing ? "nl2sql.ontology.graphGroupOut" : "nl2sql.ontology.graphGroupIn", {
-        name: ontologyNodeDisplay(graph.nodes.find((n) => n.id === group.owner)!).primaryLabel,
-        relation: ontologyRelationshipKindLabel(group.kind, group.kind), count: remaining,
-      }),
-    })),
-  ];
-  const edges: GraphExplorerEdge[] = [
-    ...visible.edges.map((edge) => ({ id: edge.id, source: edge.source_node_id, target: edge.target_node_id, kind: edge.kind || "other", notice: graphValidationMark(edge.validation_status), strong: edge.validation_status === "blocked" })),
-    ...more.map(({ group }) => ({ id: `more-edge:${group.id}`, source: group.owner, target: `more:${group.id}`, kind: "more" })),
-  ];
-  const edgeKinds: GraphExplorerEdgeKind[] = useMemo(() => {
-    const present = [...new Set(graph.edges.map((e) => e.kind || "other"))];
-    return [...present, "more"].map((kind) => ({
-      id: kind,
-      label: kind === "more" ? t("nl2sql.ontology.graphMore") : kind === "other" ? t("ontologyPlayground.inspector.edgeKindFallback") : ontologyRelationshipKindLabel(kind),
-      dashed: !SOLID_KINDS.has(kind),
-      labelled: !UNLABELLED_KINDS.has(kind),
-    }));
-  }, [graph.edges]);
+  const edges: GraphExplorerEdge[] = visible.edges.map((edge) => ({ id: edge.id, source: edge.source_node_id, target: edge.target_node_id, kind: edge.kind || "other", notice: graphValidationMark(edge.validation_status), strong: edge.validation_status === "blocked" }));
+  const edgeKinds: GraphExplorerEdgeKind[] = useMemo(() => [...new Set(graph.edges.map((e) => e.kind || "other"))].map((kind) => ({
+    id: kind,
+    label: kind === "other" ? t("ontologyPlayground.inspector.edgeKindFallback") : ontologyRelationshipKindLabel(kind),
+    dashed: !SOLID_KINDS.has(kind),
+    labelled: !UNLABELLED_KINDS.has(kind),
+  })), [graph.edges]);
 
-  function expand(id: string, onlyKinds?: readonly string[]) {
-    const targets = id.startsWith("more:")
-      ? groups.filter((g) => `more:${g.id}` === id)
-      : groups.filter((g) => g.owner === id && (!onlyKinds || onlyKinds.includes(g.kind)));
-    if (!targets.length) return;
-    setLimits((old) => {
-      const next = new Map(old);
-      for (const g of targets) next.set(g.id, Math.min(g.neighbors.length, (old.get(g.id) ?? FIRST_BATCH) + EXPAND_BATCH));
-      return next;
-    });
-    setRemoved((old) => new Set([...old].filter((removedId) => !targets.some((g) => g.neighbors.includes(removedId)))));
+  function show(ids: readonly string[]) {
+    setChanges((old) => ({ shown: new Set([...old.shown, ...ids]), hidden: new Set([...old.hidden].filter((id) => !ids.includes(id))) }));
   }
-  function collapse(id: string) {
-    setLimits((old) => {
-      const next = new Map(old);
-      for (const g of groups) if (g.owner === id) next.delete(g.id);
-      return next;
-    });
+  function hide(ids: readonly string[]) {
+    setChanges((old) => ({ shown: new Set([...old.shown].filter((id) => !ids.includes(id))), hidden: new Set([...old.hidden, ...ids]) }));
+  }
+  /** 図に無い隣（`onlyKinds` は「関係の種類を選んで展開」で選んだ種類だけ）。 */
+  function hiddenNeighbors(id: string, onlyKinds?: readonly string[]) {
+    return new Set(graph.edges.flatMap((edge) => {
+      if (onlyKinds && !onlyKinds.includes(groupKind(edge))) return [];
+      const other = edge.source_node_id === id ? edge.target_node_id : edge.target_node_id === id ? edge.source_node_id : id;
+      return other === id || visible.ids.has(other) ? [] : [other];
+    }));
+  }
+  function showMore() {
+    const ids = nextConceptNodes(graph.nodes, limits, visible.ids, changes.hidden);
+    // 押した後にボタンが無くなるときは、フォーカスを図へ移す（body へ外さない）。
+    if (ids.length === remaining || visible.ids.size + ids.length >= limits.max) frame.current?.querySelector<HTMLElement>("[data-graph-explorer]")?.focus();
+    show(ids);
   }
 
   return (
-    <GraphExplorer
-      layouts={{
-        labels: {
-          label: t("nl2sql.ontology.graphLayout.label"),
-          force: t("nl2sql.ontology.graphLayout.force"),
-          hierarchy: t("nl2sql.ontology.graphLayout.hierarchy"),
-          radial: t("nl2sql.ontology.graphLayout.radial"),
-          circle: t("nl2sql.ontology.graphLayout.circle"),
-          path: t("nl2sql.ontology.graphLayout.path"),
-          needsCenter: t("nl2sql.ontology.graphLayout.needsCenter"),
-          pin: t("nl2sql.ontology.graphLayout.pin"),
-          unpin: t("nl2sql.ontology.graphLayout.unpin"),
-        },
-        preferenceKey: owner ? `nl2sql.concept.${owner}` : undefined,
-      }}
-      ref={ref}
-      revealEdge={revealEdge}
-      onSelectedEdgeVisibility={onEdgeVisibility}
-      testId="ontology-concept-graph"
-      nodes={nodes}
-      edges={edges}
-      nodeKinds={kinds}
-      edgeKinds={edgeKinds}
-      labels={text}
-      layoutKey={layoutKey}
-      selectedIds={selectedEdgeId ? [selectedEdgeId] : selectedNodeId ? [selectedNodeId] : []}
-      onSelectionChange={(ids) => {
-        const nodeId = ids.find((id) => visible.ids.has(id));
-        const edgeId = ids.find((id) => visible.edges.some((e) => e.id === id));
-        if (ids.length === 1 && edgeId) onSelectEdge?.(edgeId);
-        else if (ids.length === 1 && nodeId) onSelectNode?.(nodeId);
-        else if (!ids.length) onSelectNode?.(null);
-      }}
-      onExpand={expand}
-      onCollapse={collapse}
-      onRemove={(ids) => setRemoved((old) => new Set([...old, ...ids]))}
-      onKeepOnly={(ids) => setRemoved(new Set(visible.nodes.map((n) => n.id).filter((id) => !ids.includes(id))))}
-      onConnect={(ids) => setExtraEdges((old) => new Set([...old, ...graph.edges.filter((e) => ids.includes(e.source_node_id) && ids.includes(e.target_node_id)).map((e) => e.id)]))}
-      expandOptions={(id) => {
-        const owned = groups.filter((g) => g.owner === id && g.neighbors.some((n) => !visible.ids.has(n)));
-        return [...new Set(owned.map((g) => g.kind))].map((kind) => ({ id: kind, label: ontologyRelationshipKindLabel(kind, kind) }));
-      }}
-      toolbar={toolbar}
-    />
+    <div ref={frame}>
+      <GraphExplorer
+        layouts={{
+          labels: {
+            label: t("nl2sql.ontology.graphLayout.label"),
+            force: t("nl2sql.ontology.graphLayout.force"),
+            hierarchy: t("nl2sql.ontology.graphLayout.hierarchy"),
+            radial: t("nl2sql.ontology.graphLayout.radial"),
+            circle: t("nl2sql.ontology.graphLayout.circle"),
+            path: t("nl2sql.ontology.graphLayout.path"),
+            needsCenter: t("nl2sql.ontology.graphLayout.needsCenter"),
+            pin: t("nl2sql.ontology.graphLayout.pin"),
+            unpin: t("nl2sql.ontology.graphLayout.unpin"),
+          },
+          preferenceKey: owner ? `nl2sql.concept.${owner}` : undefined,
+        }}
+        ref={ref}
+        revealEdge={revealEdge}
+        onSelectedEdgeVisibility={onEdgeVisibility}
+        testId="ontology-concept-graph"
+        nodes={nodes}
+        edges={edges}
+        nodeKinds={kinds}
+        edgeKinds={edgeKinds}
+        labels={text}
+        layoutKey={layoutKey}
+        selectedIds={selectedEdgeId ? [selectedEdgeId] : selectedNodeId ? [selectedNodeId] : []}
+        onSelectionChange={(ids) => {
+          const nodeId = ids.find((id) => visible.ids.has(id));
+          const edgeId = ids.find((id) => visible.edges.some((e) => e.id === id));
+          if (ids.length === 1 && edgeId) onSelectEdge?.(edgeId);
+          else if (ids.length === 1 && nodeId) onSelectNode?.(nodeId);
+          else if (!ids.length) onSelectNode?.(null);
+        }}
+        onExpand={(id, onlyKinds) => show(nextConceptNodes(graph.nodes, limits, visible.ids, changes.hidden, hiddenNeighbors(id, onlyKinds)))}
+        onCollapse={(id) => hide(collapsibleNeighbors(id, neighbors, visible.ids))}
+        onRemove={hide}
+        onKeepOnly={(ids) => hide([...visible.ids].filter((id) => !ids.includes(id)))}
+        expandOptions={(id) => {
+          const hidden = hiddenNeighbors(id);
+          const found = graph.edges.filter((e) => (e.source_node_id === id && hidden.has(e.target_node_id)) || (e.target_node_id === id && hidden.has(e.source_node_id)));
+          return [...new Set(found.map(groupKind))].map((kind) => ({ id: kind, label: ontologyRelationshipKindLabel(kind, kind) }));
+        }}
+        toolbar={
+          <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden" aria-live="polite">
+            {full ? (
+              <p className="text-sm text-fg-muted" data-testid="ontology-graph-full">{t("nl2sql.ontology.graphFull", { max: limits.max.toLocaleString("ja-JP"), count: remaining.toLocaleString("ja-JP") })}</p>
+            ) : remaining > 0 ? (
+              <Button type="button" size="sm" variant="secondary" onClick={showMore} data-testid="ontology-graph-more">
+                {t("nl2sql.ontology.graphMoreCount", { count: remaining.toLocaleString("ja-JP") })}
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+    </div>
   );
 });

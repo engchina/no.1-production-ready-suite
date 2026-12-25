@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import test from "node:test";
 
+import { edgeStroke, graphStatusEdge } from "../src/features/nl2sql/ontology/graphPalette.ts";
 import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
-
-const require = createRequire(import.meta.url);
-const {
+import {
   cardinalityShortLabel,
+  collapsibleNeighbors,
+  conceptNeighbors,
+  conceptNodeIds,
   isOntologyContainmentEdge,
   isOntologyJoinEdge,
   isOntologyMappingEdge,
+  nextConceptNodes,
   ontologyGraphForViewMode,
   ontologyGraphWithDetailVisibility,
-} = require("../src/features/nl2sql/ontology/graphView.ts") as typeof import("../src/features/nl2sql/ontology/graphView.ts");
+} from "../src/features/nl2sql/ontology/graphView.ts";
 
 const graph: OntologyGraph = {
   nodes: [
@@ -129,11 +131,89 @@ test("mapping/join エッジ判定は kind と join_conditions で決まる", ()
 });
 
 test("束の代表以外にある警告とブロックも線と読み上げに反映する", () => {
-  const { graphStatusEdge, edgeStroke } = require("../src/features/nl2sql/ontology/graphPalette.ts") as typeof import("../src/features/nl2sql/ontology/graphPalette.ts");
   const first = { ...graph.edges[0], validation_status: "passed" as const };
   const warning = { ...first, validation_status: "warning" as const };
   const blocked = { ...first, validation_status: "blocked" as const };
   assert.equal(graphStatusEdge([first, warning, blocked], first), blocked);
   assert.equal(graphStatusEdge([first, warning], first), warning);
   assert.equal(edgeStroke(graphStatusEdge([first], first)), "var(--color-graph-line)");
+});
+
+/** 表 `tables` 個に列を `columns` 個ずつ。列を先に並べ、業務概念と表の優先が渡した順に依らないことを確かめる。 */
+function conceptFixture(tables: number, columns: number): OntologyGraph {
+  const nodes: OntologyGraph["nodes"] = [];
+  const edges: OntologyGraph["edges"] = [];
+  for (let t = 0; t < tables; t++) {
+    for (let c = 0; c < columns; c++) {
+      nodes.push({ id: `c${t}-${c}`, kind: "column", business_name_ja: `列 ${t}-${c}` });
+      edges.push({ id: `k${t}-${c}`, kind: "physical_contains", source_node_id: `t${t}`, target_node_id: `c${t}-${c}`, relationship_name_ja: "列" });
+    }
+    nodes.push({ id: `t${t}`, kind: "table", business_name_ja: `表 ${t}` });
+    if (t) edges.push({ id: `f${t}`, kind: "foreign_key", source_node_id: `t${t}`, target_node_id: "t0", relationship_name_ja: "参照" });
+  }
+  return { nodes, edges };
+}
+const LIMITS = { initial: 300, expand: 100, max: 1000 };
+const none = { shown: new Set<string>(), hidden: new Set<string>() };
+
+test("概念図の全体は 300 件までは最初から全部を出す（#7178）", () => {
+  const { nodes } = conceptFixture(10, 29);
+  assert.equal(conceptNodeIds(nodes, LIMITS, none).size, 300);
+});
+
+test("300 件を超えると業務概念と表を先に出し、100 件ずつで最後の 1 件まで届く（#7178）", () => {
+  const { nodes } = conceptFixture(20, 30);
+  let changes = none;
+  let visible = conceptNodeIds(nodes, LIMITS, changes);
+  assert.equal(visible.size, 300);
+  assert.ok(nodes.filter((node) => node.kind === "table").every((node) => visible.has(node.id)));
+  const sizes = [];
+  while (visible.size < nodes.length) {
+    const before = visible;
+    changes = { ...changes, shown: new Set([...changes.shown, ...nextConceptNodes(nodes, LIMITS, visible, changes.hidden)]) };
+    visible = conceptNodeIds(nodes, LIMITS, changes);
+    assert.ok([...before].every((id) => visible.has(id)));
+    sizes.push(visible.size);
+  }
+  assert.deepEqual(sizes, [400, 500, 600, 620]);
+  // 業務概念と表だけで 300 件を超えるときも、続きがある。
+  const tables = conceptFixture(320, 1).nodes;
+  const first = conceptNodeIds(tables, LIMITS, none);
+  const next = nextConceptNodes(tables, LIMITS, first, new Set());
+  assert.equal(first.size, 300);
+  assert.equal(next.length, 100);
+  assert.equal(next.filter((id) => id.startsWith("t")).length, 20);
+});
+
+test("図の上限で足すのを止め、折りたたむと続きを足せる。選んだノードは上限を超えていても出す（#7178）", () => {
+  const limits = { initial: 8, expand: 5, max: 10 };
+  const graph = conceptFixture(2, 10);
+  const neighbors = conceptNeighbors(graph);
+  const first = conceptNodeIds(graph.nodes, limits, none);
+  const shown = new Set(nextConceptNodes(graph.nodes, limits, first, new Set()));
+  assert.equal(shown.size, 2);
+  const full = conceptNodeIds(graph.nodes, limits, { shown, hidden: new Set() });
+  assert.equal(full.size, 10);
+  assert.deepEqual(nextConceptNodes(graph.nodes, limits, full, new Set()), []);
+  const pinned = conceptNodeIds(graph.nodes, limits, { shown, hidden: new Set() }, new Set(["c1-9"]));
+  assert.ok(pinned.has("c1-9"));
+  assert.equal(pinned.size, 10);
+  // 検索の一致が上限より多くても、選んだノードと表は残る。
+  const found = conceptNodeIds(graph.nodes, limits, none, new Set(["c1-9"]), new Set(graph.nodes.filter((node) => node.kind === "column").map((node) => node.id)));
+  assert.equal(found.size, 10);
+  assert.ok(["c1-9", "t0", "t1"].every((id) => found.has(id)));
+  // 折りたたむと列だけが外れ（ほかの表は残る）、空いた分に、まだ出していない列が先に入る。
+  const hidden = new Set(collapsibleNeighbors("t0", neighbors, full).filter((id) => id.startsWith("c")));
+  const folded = conceptNodeIds(graph.nodes, limits, { shown: new Set([...shown].filter((id) => !hidden.has(id))), hidden });
+  assert.deepEqual([...folded].sort(), ["t0", "t1"]);
+  assert.deepEqual(nextConceptNodes(graph.nodes, limits, folded, hidden), ["c0-8", "c0-9", "c1-0", "c1-1", "c1-2"]);
+});
+
+test("折りたたむ隣は、ほかの表につながる表を残す（#7178）", () => {
+  const graph = conceptFixture(3, 1);
+  const neighbors = conceptNeighbors(graph);
+  const all = new Set(graph.nodes.map((node) => node.id));
+  // t1 は列 c1-0 が図にあるので残り、c1-0 が無ければ t0 にだけつながるので外れる。
+  assert.deepEqual(collapsibleNeighbors("t0", neighbors, all), ["c0-0"]);
+  assert.deepEqual(collapsibleNeighbors("t0", neighbors, new Set(["t0", "t1", "c0-0"])).sort(), ["c0-0", "t1"]);
 });
