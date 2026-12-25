@@ -198,9 +198,9 @@ export function grow(previous: Layers, result: Result): Layers | undefined {
   return fitted(old, { ...old, base: result });
 }
 
-/** 隣を足す。起点が見つからない（版が替わったなど）・一部を読めないときは undefined（図を作り直す）。 */
+/** 隣を足す。起点が見つからない（版が替わったなど）ときは undefined（図を作り直す）。 */
 export function expand(previous: Layers, id: string, result: Result, direction?: Direction, limit?: number): Layers | undefined {
-  if (result.partial || !result.nodes.some((node) => node.id === id) || republished(previous, result)) return undefined;
+  if (!result.nodes.some((node) => node.id === id) || republished(previous, result)) return undefined;
   const old = refreshed(previous, result);
   const branch = { ...result, expandedDirection: direction, expandedLimit: limit };
   return fitted(old, { ...old, additions: new Map(old.additions).set(id, branch) });

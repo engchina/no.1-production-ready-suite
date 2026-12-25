@@ -28,6 +28,12 @@ describe("Graph の隣接の展開", () => {
     expect(ids(back)).toEqual(["a", "b", "c"]);
   });
 
+  it("一部のナレッジベースを読めなくても、読めた隣は足す", () => {
+    const base = { ...result("a", "b"), partial: true };
+    const open = expand({ base, additions: new Map() }, "a", { ...result("a", "x"), partial: true });
+    expect(open && ids(open)).toEqual(["a", "b", "x"]);
+  });
+
   it("続きは件数を増やした結果に置き換え、展開したときの条件を残す", () => {
     const first = opened({ base: result("a"), additions: new Map() }, "a", { ...result("a", "b"), total: 2, next_limit: 200 }, "out");
     const next = opened(first, "a", { ...result("a", "b", "c"), total: 2, next_limit: null }, "out", 200);

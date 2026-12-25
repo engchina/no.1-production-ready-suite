@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { sameShape, useWorkspaceState } from "@/lib/workspace-state";
-import { addFound, clearFound, collapse, combine, expand, grow, hide, restore, searchGraph, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
+import { addFound, clearFound, collapse, combine, expand, grow, hide, restore, searchGraph, visible, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
 import { GraphResults } from "./GraphResults";
 
 /** 画面を離れても残す入力。戻っても検索は送り直さない（RAG 検索・Wiki 検索と同じ。#7155）。 */
@@ -217,7 +217,8 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
       return;
     }
     setLayers(next);
-    return combine(next);
+    // 上限で図に出せなかった当たりへは移らない。
+    return visible(next).some((node) => node.id === focus) ? combine(next) : undefined;
   }
   /** 結果の中の操作。終わったときに押したボタンが無ければ、件数の行か、読み直す前の名前の欄へフォーカスを移す。 */
   function run(input: Operation, focus = "graph-stats") {

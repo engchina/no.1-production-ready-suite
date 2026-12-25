@@ -108,10 +108,10 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     return {
       id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
       matched: Object.keys(n.ranks).length > 0 || hits.has(n.id),
-      // 隣を出し終えたら、展開できるとは案内しない。
-      expandable: !busy && !filled && (!branch || !!branch.next_limit), expanded: !!branch,
+      // 選んでいる向きの隣を出し終えたら、展開できるとは案内しない。
+      expandable: !busy && !filled && (branch?.expandedDirection !== direction || !!branch.next_limit), expanded: !!branch,
     };
-  }), [nodes, busy, layers, filled, hits]);
+  }), [nodes, busy, layers, filled, hits, direction]);
   const paths = useMemo(() => {
     const visibleEdges = new Set(edges.map((e) => e.id));
     return result.paths.filter((p) => p.nodes.every((id) => byId.has(id)) && p.edges.every((id) => visibleEdges.has(id)));
@@ -348,7 +348,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               toolbar={find && <GraphFind kbId={find.kbId} initialName={find.initialName} onFound={receive} />}
-              layouts={{ labels: layoutLabels, defaultMode: "hierarchy", container: layoutSlot,
+              layouts={{ labels: layoutLabels, container: layoutSlot,
                 path: layoutPath(result.strategy, paths),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}

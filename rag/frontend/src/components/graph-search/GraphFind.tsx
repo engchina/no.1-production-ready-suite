@@ -52,8 +52,8 @@ export function GraphFind({ kbId, initialName, onFound }: {
         onSearch={(value) => { setName(value.trim()); setLimit(undefined); setCursor(0); if (!value.trim()) onFound(""); }}
         placeholder={t("graph.find")} clearLabel={t("wiki.search.clearFind")} aria-describedby="graph-find-scope" />
     </div>
-    {name && data && <div className="flex items-center gap-1" data-testid="graph-find-nav">
-      <span className="px-1 text-xs tabular-nums text-fg-muted" aria-live="polite">
+    {name && data && <div className="flex flex-wrap items-center gap-1" data-testid="graph-find-nav">
+      <span className="whitespace-nowrap px-1 text-xs tabular-nums text-fg-muted max-sm:w-full" aria-live="polite">
         {hits.length ? `${Math.min(cursor + 1, hits.length)} / ${data.total}` : t("wiki.graph.noMatch")}
       </span>
       <Button size="md" variant="secondary" icon={ChevronUp} disabled={!hits.length || found.isFetching} onClick={() => move(-1)}>{t("wiki.graph.previousMatch")}</Button>

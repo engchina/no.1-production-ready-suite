@@ -121,7 +121,7 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await page.getByRole("button", { name: "検索", exact: true }).click();
   const canvas = page.getByTestId("semantic-graph-canvas");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
-  await expect(page.getByTestId("semantic-graph-layout")).toContainText("階層");
+  await expect(page.getByTestId("semantic-graph-layout")).toContainText("力学");
   await expectNoPageOverflow(page);
   // 余分な項目を送ると 422 になる（#7174）。
   expect(calls[0]).toEqual({ path: "/api/graph/search", body: { mode: "question", question: "研修計画の担当者は誰ですか", profile_id: "p-A", max_hops: 2 } });
@@ -333,6 +333,37 @@ test("絞り込みや「図から外す」で隠れた当たりは、隠して�
   expect(await canvas.evaluate((el) => (el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } })._cyreg.cy.$(":selected").length)).toBe(0);
 });
 
+test("上限で戻せない当たりは選ばず、理由を出す（D-7176）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右クリックのメニューで確かめる");
+  await setupGraphSearch(page);
+  const item = (id: string) => ({ id, label: "合成 " + id, kb_id: "kb-A", kb_name: "A", build_id: "v1", type_id: null, type_name: id === "s0" ? "部署" : "資料",
+    color_role: "group", ranks: {}, evidence_ids: [] });
+  await page.route("**/graph/{search,neighbors,find}", (route) => {
+    const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    const nodes = { search: ["s0", "s1", "s2"], neighbors: ["s1", "far"], find: ["s0"] }[path]!.map(item);
+    return route.fulfill({ json: apiEnvelope({ ...nothing, strategy: path === "neighbors" ? "traversal" : "browse", nodes, max_nodes: 3,
+      total: { search: 5, neighbors: 1, find: 1 }[path], hits: path === "find" ? ["s0"] : [] }) });
+  });
+  const root = await openKbGraph(page);
+  const canvas = root.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "3");
+  await canvas.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  for (const [id, name, count] of [["s0", "このノードを外す", "2"], ["s1", "隣接を展開", "3"]]) {
+    const at = await settledNode(canvas, id);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByRole("menuitem", { name, exact: true }).click();
+    await expect(canvas).toHaveAttribute("data-graph-nodes", count);
+  }
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: /資料/ }).click();
+  await root.getByRole("searchbox").fill("s0");
+  await expect(root.getByTestId("graph-find-nav")).toContainText("1 / 1");
+  await expect(root.getByText(/図に出せるのは 3 件まで/)).toBeVisible();
+  // 見せられないものは選ばず、絞り込みも解かない。
+  await expect(page.locator("#graph-type")).toContainText("資料");
+  await expect(root.getByRole("complementary", { name: "詳細" })).toContainText("図または一覧でエンティティや関係を選んでください。");
+});
+
 test("続きが通信障害で失敗しても図と選択を残し、「再試行」で足せる（D-7176）", { tag: "@responsive" }, async ({ page, isMobile }) => {
   await setupGraphSearch(page);
   let status = 200;
@@ -428,6 +459,11 @@ test("隣を出し終えたエンティティを「展開できます」と案�
   await expect(canvas).toHaveAttribute("data-graph-nodes", "10");
   await expect(await menu()).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "展開を折りたたむ", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // 向きを変えれば、まだ展開していない。
+  await page.locator("#graph-direction").click();
+  await page.getByRole("option", { name: "入る関係" }).click();
+  await expect(await menu()).toBeVisible();
 });
 
 test("Graph の図の中で名前を探し、図に無いエンティティも足して寄せる（D-7176）", { tag: "@responsive" }, async ({ page }) => {
@@ -1039,6 +1075,8 @@ test("大きい円形の図を収めた後も手動で縮める下限を守る",
 });
 
 test("図から一覧と経路に移っても固定位置と視野を保ち、再検索で破棄する", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  // 力学の並びは毎回変わり、「→」の先にノードが無いことがあるので、乱数をそろえる。
+  await page.addInitScript(seedVisualLayout);
   const { calls } = await setupGraphSearch(page);
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
@@ -1139,15 +1177,20 @@ test("Graph 検索で対象を一つに絞っても、配置は公開済み Grap
     await expect(layout).toContainText(name);
     expect(calls).toHaveLength(count);
   };
-  await show(false, "階層");
+  const saved = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("graph.layout.")).map(([, value]) => value));
+  // 既定は力学（D-7176）。既定のままなら、選んだ値として保存しない。
+  await show(false, "力学");
+  expect(await saved()).toEqual([]);
   await change("円形");
-  await show(true, "階層");
-  await change("力学");
-  await show(false, "円形");
   await show(true, "力学");
-  await mockAuthUser(page, { ...LOCAL_CURRENT_USER, user_uuid: "00000000-0000-0000-0000-000000000002" });
+  // 前の既定と同じ「階層」も、選んだものなら残す。
+  await change("階層");
+  expect((await saved()).sort()).toEqual(["circle", "hierarchy"]);
+  await show(false, "円形");
   await show(true, "階層");
-  await show(false, "階層");
+  await mockAuthUser(page, { ...LOCAL_CURRENT_USER, user_uuid: "00000000-0000-0000-0000-000000000002" });
+  await show(true, "力学");
+  await show(false, "力学");
 });
 
 test("経路が空なら旧ラベルを消し、同じ端点で方向を変えて再検索できる", { tag: "@responsive" }, async ({ page }) => {
