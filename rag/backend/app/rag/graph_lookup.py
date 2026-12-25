@@ -97,12 +97,15 @@ def reach(
     direction: Direction,
     hops: int,
     end: str | None = None,
-) -> dict[str, set[int]]:
-    """起点の隣、または 2 点間の経路に入るノードの番号。別の KB の 2 点はつながらない。"""
+) -> tuple[dict[str, set[int]], bool]:
+    """起点の隣、または 2 点間の経路に入るノードの番号と、読み切れなかったか。
+
+    別の KB の 2 点はつながらない。
+    """
     heads = {kb: head for kb in keys if (head := graph_head(conn, kb)) is not None}
     starts = locate(conn, heads.values(), [start])
     if not starts:
-        return {}
+        return {}, False
     kb, numbers = next(iter(starts.items()))
     head = heads[kb]
     numbers = with_same_names(conn, head, numbers)
@@ -110,12 +113,12 @@ def reach(
     if end is not None:
         ends = locate(conn, [head], [end]).get(kb)
         if not ends:
-            return {}
+            return {}, False
         ends = with_same_names(conn, head, ends)
     if not hops:
-        return {kb: numbers}
-    reached = walk(conn, head, numbers, direction=direction, hops=hops, ends=ends)
-    return {kb: with_same_names(conn, head, reached | (ends or set()))}
+        return {kb: numbers}, False
+    reached, truncated = walk(conn, head, numbers, direction=direction, hops=hops, ends=ends)
+    return {kb: with_same_names(conn, head, reached | (ends or set()))}, truncated
 
 
 def selected(

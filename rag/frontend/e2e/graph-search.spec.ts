@@ -168,6 +168,22 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await expect(page.getByRole("button", { name: "検索", exact: true })).toBeDisabled();
 });
 
+test("KB の中で原文だけが見つかっても、見出しに KB の ID を出さない", async ({ page }) => {
+  await setupGraphSearch(page);
+  await page.route("**/api/knowledge-bases/kb-A/graph/search", async (route) => {
+    const ref = { id: "s_" + "c".repeat(64), kb_id: "kb-A", build_id: "b1", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "c1", text: "合成の原文です。", element_ids: [] };
+    await route.fulfill({ json: apiEnvelope({ nodes: [], edges: [], paths: [], evidence: [ref], sources: [ref.id], fingerprints: {},
+      source_labels: { [ref.id]: { file_name: "合成資料.md", chunk_index: 0 } }, partial: false, truncated: false, strategy: "graph", elapsed_ms: 1 }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.locator("#graph-input").fill("合成の質問");
+  await root.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(root.getByText(/合成資料\.md/).first()).toBeVisible();
+  await expect(root.getByText(/kb-A/)).toHaveCount(0);
+});
+
 test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展開・折りたたみと全画面の切り替えを行う", { tag: "@responsive" }, async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
   await page.goto("/knowledge-bases/kb-A");

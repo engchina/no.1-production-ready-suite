@@ -174,6 +174,7 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
             raise KeyError
         return result
     request = GraphSearchRequest(profile_id=profile, kb_ids=keys)
+    truncated = False
     if isinstance(args, Search):
         request.limit = args.limit
         found = find(conn, keys, args.query, limit=args.limit)
@@ -206,13 +207,15 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
                 request.limit = args.limit
         else:
             raise TypeError
-        only = reach(conn, keys, start, direction=request.direction, hops=request.max_hops, end=end)
+        only, truncated = reach(
+            conn, keys, start, direction=request.direction, hops=request.max_hops, end=end
+        )
         graph = load(only)
         output = search_graph(graph, request, operation=operation)
     result.nodes = output.nodes
     result.edges = output.edges
     result.paths = output.paths
-    result.truncated = output.truncated
+    result.truncated = output.truncated or truncated
     result.partial = result.partial or graph.partial
     # 対象外のファイルだけが変わっても応答は変えない。
     if load(only) != graph or not set(keys).issubset(get_profile_scope(conn, profile)):

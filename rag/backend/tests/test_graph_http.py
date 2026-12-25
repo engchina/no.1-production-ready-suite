@@ -80,7 +80,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         }
 
     monkeypatch.setattr(api, "find", find)
-    monkeypatch.setattr(api, "reach", located)
+    monkeypatch.setattr(api, "reach", lambda *a, **kw: (located(*a, **kw), False))
     monkeypatch.setattr(api, "selected", located)
     monkeypatch.setattr(api, "_current", current)
 
@@ -93,6 +93,28 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {"a": "A", "b": "B"})
     monkeypatch.setattr(api, "load_authorized_graph", load)
     return TestClient(app)
+
+
+def test_every_original_has_its_file_name_when_a_knowledge_base_is_unreadable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """未構築の KB があって一部だけの結果でも、原文の見出しを欠かさない（#7171）。"""
+    monkeypatch.setattr(
+        api,
+        "load_authorized_graph",
+        lambda c, *, knowledge_base_ids, only=None: AuthorizedGraph((_node("a"),), (), True),
+    )
+    data = client.post("/graph/search", json={"profile_id": "p", "question": "質問"}).json()["data"]
+    assert data["partial"] and len(data["sources"]) == 2
+    assert set(data["source_labels"]) == set(data["sources"])
+
+
+def test_unread_routes_are_reported(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """読み切れなかった経路を「無い」と見せない（#7171）。"""
+    monkeypatch.setattr(api, "reach", lambda *a, **kw: ({"a": {1}}, True))
+    body = {"profile_id": "p", "source_id": "x", "target_id": "y"}
+    data = client.post("/graph/paths", json=body).json()["data"]
+    assert data["paths"] == [] and data["truncated"]
 
 
 @pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])

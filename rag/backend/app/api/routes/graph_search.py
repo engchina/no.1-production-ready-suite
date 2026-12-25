@@ -394,11 +394,15 @@ def _with_sources(
             continue
         ref = graph_evidence(head, chunk)
         order.append(ref.id)
-        if evidence.setdefault(ref.id, ref) is ref:
-            index = chunk.metadata.get("chunk_index")
-            result._source_labels[ref.id] = SourceLabel(
+        evidence.setdefault(ref.id, ref)
+        # 一部の KB を読めないと `_details` は名前を付けない。原文の一覧は全件に付ける。
+        index = chunk.metadata.get("chunk_index")
+        result._source_labels.setdefault(
+            ref.id,
+            SourceLabel(
                 file_name=chunk.file_name, chunk_index=index if isinstance(index, int) else None
-            )
+            ),
+        )
     return result.model_copy(update={"evidence": list(evidence.values()), "sources": order})
 
 
@@ -427,10 +431,10 @@ async def _execute_search(
             result._embedding_calls = found.searched
             _verify_snapshot(conn, request, kb, keys, graph, found.only)
             return result
-        only = None
+        only, truncated = None, False
         if operation != "search":
             start = request.node_id if operation == "neighbors" else request.source_id
-            only = reach(
+            only, truncated = reach(
                 conn,
                 keys,
                 start or "",
@@ -443,6 +447,7 @@ async def _execute_search(
             graph, request, operation, keys, secret=get_settings().app_service_token_secret
         )
         _verify_snapshot(conn, request, kb, keys, graph, only)
+        result.truncated |= truncated
         return _details(graph, result)
 
     return await _read(run, QUESTION_TIMEOUT_SECONDS if question else None)

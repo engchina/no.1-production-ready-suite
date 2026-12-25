@@ -1,6 +1,7 @@
 """公式の関数と GRAPH_TABLE の呼び方、KB ごとの候補の合わせ方（D-7164）。"""
 
 import json
+from dataclasses import replace
 from typing import Any
 from unittest.mock import MagicMock, Mock
 
@@ -56,7 +57,7 @@ def test_official_function_returns_originals_entities_and_relations(
 
 
 def test_only_a_published_graph_with_a_known_name_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
-    fetch = Mock(return_value={"graph_name": NAME, "build_id": "build"})
+    fetch = Mock(return_value={"graph_name": NAME, "build_id": "build", "undirected": 0})
     monkeypatch.setattr(query, "_fetch_one", fetch)
     assert query.graph_head(Mock(), "kb") == HEAD
     fetch.return_value = None
@@ -80,11 +81,33 @@ def test_walk_reads_each_length_with_fixed_graph_table_sql(
     monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
     fetch = Mock(side_effect=[[{"n0": 1, "n1": 2}], [{"n0": 1, "n1": 2, "n2": 3}]])
     monkeypatch.setattr(query, "_fetch_all", fetch)
-    assert query.walk(Mock(), HEAD, {1}, direction=direction, hops=2, ends={3}) == {1, 2, 3}
+    assert query.walk(Mock(), HEAD, {1}, direction=direction, hops=2, ends={3}) == (
+        {1, 2, 3},
+        False,
+    )
     (_, one, binds), (_, two, _) = (call.args for call in fetch.call_args_list)
     assert f'GRAPH_TABLE ("{NAME}_P"' in one and pattern in one
     # 番号は bind で渡し、同じエンティティへ戻る経路は読まない。
     assert binds == {"starts": "[1]", "ends": "[3]"} and "n0<>n2" in two and "n1<>n2" in two
+
+
+def test_walk_ignores_the_stored_direction_when_a_type_is_undirected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
+    fetch = Mock(return_value=[{"n0": 1, "n1": 2}])
+    monkeypatch.setattr(query, "_fetch_all", fetch)
+    query.walk(Mock(), replace(HEAD, undirected=True), {1}, direction="out", hops=1)
+    assert "(v0 IS entity)-[r1 IS relation]-(v1 IS entity)" in fetch.call_args.args[1]
+
+
+def test_walk_reports_when_it_could_not_read_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
+    monkeypatch.setattr(query, "_MAX_WALKS", 1)
+    monkeypatch.setattr(
+        query, "_fetch_all", Mock(return_value=[{"n0": 1, "n1": 2}, {"n0": 1, "n1": 3}])
+    )
+    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=1) == ({1, 2}, True)
 
 
 def test_walk_needs_the_property_graph_and_a_bounded_length(
@@ -137,12 +160,18 @@ def test_two_points_in_different_graphs_are_never_connected(
     graphs.update(A=None, B=None)
     keys = {kb: item_key(kb, "b", "n", 1) for kb in "AB"}
     monkeypatch.setattr(query, "_fetch_all", Mock(return_value=[{"node_id": 1}, {"node_id": 2}]))
-    walk = Mock(return_value={1, 2})
+    walk = Mock(return_value=({1, 2}, True))
     monkeypatch.setattr(lookup, "walk", walk)
     conn = Mock()
-    assert lookup.reach(conn, ["A", "B"], keys["A"], direction="both", hops=2, end=keys["B"]) == {}
+    assert lookup.reach(conn, ["A", "B"], keys["A"], direction="both", hops=2, end=keys["B"]) == (
+        {},
+        False,
+    )
     # 範囲の外の KB の ID を渡しても、起点は見つからない。
-    assert lookup.reach(conn, ["B"], keys["A"], direction="both", hops=1) == {}
+    assert lookup.reach(conn, ["B"], keys["A"], direction="both", hops=1) == ({}, False)
     walk.assert_not_called()
-    assert lookup.reach(conn, ["A"], keys["A"], direction="both", hops=1) == {"A": {1, 2, 99}}
+    assert lookup.reach(conn, ["A"], keys["A"], direction="both", hops=1) == (
+        {"A": {1, 2, 99}},
+        True,
+    )
     assert lookup.selected(conn, ["A", "B"], [keys["B"]]) == {"B": {1, 99}}

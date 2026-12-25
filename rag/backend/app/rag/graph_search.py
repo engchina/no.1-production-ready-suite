@@ -273,9 +273,9 @@ class _Index:
                     evidence_ids=self._refs(node),
                 )
             )
-        if not graph.partial and any(
-            getattr(n, "normalize_mention", False) for n in mentions.values()
-        ):
+        # 読み切れなかったときも同じ規則でまとめる。番号の小さい順に読むので代表は変わらず、
+        # 全体の表示で得た ID を、少数だけ読む展開・経路・出力にそのまま使える（#7171）。
+        if any(getattr(n, "normalize_mention", False) for n in mentions.values()):
             merges.update(_duplicate_mentions(mentions, graph.edges, merges, deadline))
         # 認可済みの同じ版に両方が現れた組だけを代表の下にまとめる。原文と関係は保持する。
         for member, owner in merges.items():

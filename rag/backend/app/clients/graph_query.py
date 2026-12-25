@@ -45,6 +45,8 @@ class GraphHead:
     knowledge_base_id: str
     build_id: str
     name: str
+    # 「向きを区別しない」関係の種類がある。プロパティ・グラフは格納した向きしか持たない。
+    undirected: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,8 +62,13 @@ class GraphHits:
 def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> GraphHead | None:
     head = _fetch_one(
         connection,
-        """SELECT b.graph_name,b.build_id FROM rag_kb_graph_heads h JOIN rag_kb_graph_builds b
+        """SELECT b.graph_name,b.build_id,
+            CASE WHEN JSON_EXISTS(c.config_json,'$.relation_types[*]?(@.directed==false)')
+                THEN 1 ELSE 0 END AS undirected
+        FROM rag_kb_graph_heads h JOIN rag_kb_graph_builds b
             ON b.knowledge_base_id=h.knowledge_base_id AND b.build_id=h.build_id
+        JOIN rag_kb_graph_configs c
+            ON c.knowledge_base_id=b.knowledge_base_id AND c.revision=b.config_revision
         WHERE h.knowledge_base_id=:kb AND b.state='PUBLISHED'""",
         {"kb": knowledge_base_id},
     )
@@ -70,7 +77,7 @@ def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> 
     name = str(head["graph_name"])
     if not re.fullmatch(r"RAG_G_[0-9A-F]{20}", name):
         raise ValueError("Graph の名前を確認できません。")
-    return GraphHead(knowledge_base_id, str(head["build_id"]), name)
+    return GraphHead(knowledge_base_id, str(head["build_id"]), name, bool(head["undirected"]))
 
 
 def _sources(
@@ -211,8 +218,8 @@ def walk(
     direction: Direction,
     hops: int,
     ends: set[int] | None = None,
-) -> set[int]:
-    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティを選ぶ。"""
+) -> tuple[set[int], bool]:
+    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティと、読み切れなかったか。"""
     if type(hops) is not int or not 1 <= hops <= 4:
         raise ValueError("たどる段数を確認できません。")
     name = property_graph(head.name)
@@ -222,12 +229,16 @@ def walk(
         {"name": name},
     ):
         raise GraphRebuildRequired
+    # 向きを区別しない関係は逆向きにもたどる。種類ごとの向きは、読み直した後の探索が確かめる。
+    if head.undirected:
+        direction = "both"
     left, right = {"out": ("-", "->"), "in": ("<-", "-"), "both": ("-", "-")}[direction]
     ids = "SELECT id FROM JSON_TABLE(:{},'$[*]' COLUMNS (id NUMBER PATH '$'))"
     binds = {"starts": json.dumps(sorted(starts))}
     if ends is not None:
         binds["ends"] = json.dumps(sorted(ends))
     found = set(starts)
+    truncated = False
     # 段ごとに固定の形で読み、途中のエンティティもすべて返す。同じ所へ戻る経路は読まない。
     for length in range(1, hops + 1):
         steps = "".join(
@@ -238,12 +249,14 @@ def walk(
         if ends is not None:
             where.append(f"n{length} IN ({ids.format('ends')})")
         where += [f"n{i}<>n{j}" for j in range(1, length + 1) for i in range(j)]
-        for row in _fetch_all(
+        rows = _fetch_all(
             connection,
             f"""SELECT * FROM GRAPH_TABLE ("{name}"
                 MATCH (v0 IS entity){steps} COLUMNS ({columns}))
-                WHERE {" AND ".join(where)} FETCH FIRST {_MAX_WALKS} ROWS ONLY""",
+                WHERE {" AND ".join(where)} FETCH FIRST {_MAX_WALKS + 1} ROWS ONLY""",
             binds,
-        ):
+        )
+        truncated |= len(rows) > _MAX_WALKS
+        for row in rows[:_MAX_WALKS]:
             found.update(_int_value(row[f"n{i}"]) for i in range(length + 1))
-    return found
+    return found, truncated

@@ -139,7 +139,7 @@ export function PublishedGraph({ id, name, publishedBuild }: { id: string; name:
   if (!access.any) return null;
   return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
     data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
-    {open && <GraphScreen workspace={{ key: JSON.stringify([id, publishedBuild]), scope: { kbId: id, name } }} />}
+    {open && <GraphScreen workspace={{ key: JSON.stringify([id, publishedBuild]), names: new Map([[id, name]]), scope: { kbId: id, name } }} />}
   </Disclosure>;
 }
 

@@ -3097,7 +3097,7 @@ def test_graph_tools_check_scope_on_every_read(
     ids = [item_key("kb", "job", "n", i) for i in (1, 2)]
     found = Found(sources={hit: head}, nodes=ids, only=both)
     monkeypatch.setattr(graph, "find", lambda *a, **kw: found)
-    monkeypatch.setattr(graph, "reach", lambda *a, **kw: both)
+    monkeypatch.setattr(graph, "reach", lambda *a, **kw: (both, False))
     monkeypatch.setattr(graph, "graph_head", lambda *a: head)
     monkeypatch.setattr(graph_query, "_sources", lambda *a: {1: hit})
     readable = True
@@ -3184,7 +3184,7 @@ def test_graph_tools_check_scope_on_every_read(
     monkeypatch.setattr(graph, "reach", Mock(side_effect=graph_query.GraphRebuildRequired))
     denied = _call("rag_graph_neighbors", {**args, "node_id": start}, headers)
     assert denied["structuredContent"]["status"] == 409
-    monkeypatch.setattr(graph, "reach", lambda *a, **kw: both)
+    monkeypatch.setattr(graph, "reach", lambda *a, **kw: (both, False))
     # 探索の途中で所属が変わった場合も同じ。
     monkeypatch.setattr(
         graph,
