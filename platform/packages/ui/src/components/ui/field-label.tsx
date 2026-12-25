@@ -3,6 +3,7 @@ import { type ReactNode, useId } from "react";
 import { cn } from "../../lib/utils";
 
 import { FieldError } from "./field-error";
+import { focusPickerFromLabel } from "./label-focus";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 
 /**
@@ -32,6 +33,7 @@ type RequiredProps = {
  * 入力のラベル（`<label htmlFor>`）。必須のときは RequiredBadge を添える。
  * 対応する入力には `aria-required`（または `required`）を付ける。付けられない独自の入力（グリッド選択など）では
  * `requiredAnnouncedByControl={false}` でタグを読み上げ対象に残す。
+ * 結んだ先が選択欄のボタンなら、押しても一覧を開かずフォーカスだけ移す（#7182）。
  */
 export function FieldLabel({
   id,
@@ -52,7 +54,12 @@ export function FieldLabel({
   children?: ReactNode;
 } & RequiredProps) {
   return (
-    <label id={id} htmlFor={htmlFor} className={cn("text-sm font-medium text-fg", className)}>
+    <label
+      id={id}
+      htmlFor={htmlFor}
+      onClick={focusPickerFromLabel}
+      className={cn("text-sm font-medium text-fg", className)}
+    >
       {label}
       {required ? (
         <RequiredBadge

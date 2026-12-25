@@ -16,6 +16,7 @@ import { cn } from "../../lib/utils";
 import { useFieldWidthScope } from "./field-width-scope";
 import { CONTROL_MIN_HEIGHT_CLASS, type ControlSize, type FieldWidth, labeledFieldWidthClasses } from "./control-size";
 import { FieldError } from "./field-error";
+import { focusPickerFromLabel } from "./label-focus";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 import { SearchablePopover, useSearchablePopoverPosition } from "./searchable-popover";
 import {
@@ -427,6 +428,11 @@ export function SearchableSelectField({
       <label
         id={labelId}
         htmlFor={id}
+        onClick={(event) => {
+          // 開いているときは閉じて、フォーカスを欄に置く（標準の select と同じ）。
+          if (open) close(false);
+          focusPickerFromLabel(event);
+        }}
         className={cn("flex items-center gap-2 text-sm font-medium text-fg", inlineLabel && "sr-only")}
       >
         {label}
