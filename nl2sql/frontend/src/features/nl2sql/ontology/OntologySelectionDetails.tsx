@@ -1,6 +1,5 @@
 import { useId, useMemo, type ReactNode } from "react";
-import { Info } from "lucide-react";
-import { SelectField, StatusBadge } from "@production-ready/ui";
+import { GraphInspectorHeader, SelectField, StatusBadge } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import { DbObjectName } from "../components/DbObjectName";
@@ -17,7 +16,8 @@ import {
 } from "./types";
 
 /**
- * グラフで選んだノード・線（関係）の詳細。ノードも線も同じ 1 つのパネルに出し、見出しを選んだものに合わせる（#1788）。
+ * グラフで選んだノード・線（関係）の詳細。ノードも線も同じ 1 つのパネルに出し、見出しを選んだものの種類と名前にする
+ * （#1788・#7143）。種類と名前は見出しだけに出し、本文では繰り返さない。
  * オントロジー構築の接地確認と、SQL 生成の結果の接地確認の両方で使う。
  */
 
@@ -57,22 +57,16 @@ function strings(value: unknown): string[] {
 function OntologyNodeDetails({ node, graph }: { node: OntologyNode; graph: OntologyGraph }) {
   const children = new Set(graph.edges.filter((edge) => edge.kind === "contains" && edge.source_node_id === node.id).map((edge) => edge.target_node_id));
   const attributes = graph.nodes.filter((item) => children.has(item.id) && item.kind === "property");
-  const display = ontologyNodeDisplay(node);
   const definition = plainDefinition(node);
   const description = node.description_ja || node.description || definitionString(definition, "description_ja");
   return (
     <div className="grid gap-2" data-testid="ontology-node-details">
       <div className="flex flex-wrap gap-2">
-        <StatusBadge icon={false} variant="info" label={display.kindLabel} />
         <StatusBadge
           variant={ontologyValidationVariant(node.validation_status ?? "unreviewed")}
           label={ontologyValidationLabel(node.validation_status ?? "unreviewed")}
         />
       </div>
-      <p className="break-words text-sm font-semibold text-fg">{node.business_name_ja}</p>
-      {display.secondaryLabel ? (
-        <p className="break-all font-mono text-xs leading-5 text-fg-muted">{display.secondaryLabel}</p>
-      ) : null}
       {definition ? (
         <DefinitionFields definition={definition} hideEmpty omitKeys={TITLE_DEFINITION_KEYS} />
       ) : null}
@@ -116,7 +110,7 @@ function edgeKindLabel(edge: OntologyEdge, definition: Record<string, unknown> |
   return ontologyRelationshipKindLabel(kind);
 }
 
-function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: OntologyEdge }) {
+function OntologyEdgeDetails({ graph, edge, badges }: { graph: OntologyGraph; edge: OntologyEdge; badges?: ReactNode }) {
   const row = useMemo(() => ontologyRelationshipRows({ ...graph, edges: [edge] })[0], [graph, edge]);
   const definition = plainDefinition(edge);
   const left = strings(edge.metadata?.source_columns);
@@ -164,13 +158,12 @@ function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: Onto
   }
   return (
     <div className="grid gap-2" data-testid="ontology-edge-details">
-      <div className="flex flex-wrap gap-2">
-        <StatusBadge icon={false} variant="info" label={edgeKindLabel(edge, definition)} />
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        {badges}
         {(typeof edge.metadata?.verified !== "boolean" || validationStatus === "blocked" || validationStatus === "warning") && (
           <StatusBadge variant={ontologyValidationVariant(validationStatus)} label={ontologyValidationLabel(validationStatus)} />
         )}
       </div>
-      <p className="break-words text-sm font-semibold text-fg">{edge.relationship_name_ja}</p>
       <DetailFieldList items={summary} />
       {evidence.length > 0 && (
         <div>
@@ -188,8 +181,18 @@ function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: Onto
   );
 }
 
+/** 詳細の見出し。選んだ対象の種類と名前、ノードは対応先の表の名前を出す。何も選んでいないときは「詳細」。 */
+export function OntologySelectionHeader({ node, edge }: { node: OntologyNode | null; edge: OntologyEdge | null }) {
+  if (node) {
+    const display = ontologyNodeDisplay(node);
+    return <GraphInspectorHeader kind={display.kindLabel} title={node.business_name_ja} meta={display.secondaryLabel} />;
+  }
+  if (edge) return <GraphInspectorHeader kind={edgeKindLabel(edge, plainDefinition(edge))} title={edge.relationship_name_ja} />;
+  return <GraphInspectorHeader />;
+}
+
 /**
- * 選んだノード・線の詳細のパネル。何も選んでいないときは `emptyContent` を出す。
+ * 選んだノード・線の詳細の本文。何も選んでいないときは `emptyContent` を出す。見出しは `OntologySelectionHeader`。
  * ノードと線が両方選ばれているとき（質問の接地の直後）はノードを出す。クリックで選ぶ側は、片方を選んだら他方を外す。
  */
 export function OntologySelectionDetailsPanel({
@@ -197,7 +200,6 @@ export function OntologySelectionDetailsPanel({
   node,
   edge,
   emptyContent,
-  embedded = false,
   members,
   sqlMatches,
   onSelectEdge,
@@ -207,49 +209,36 @@ export function OntologySelectionDetailsPanel({
   node: OntologyNode | null;
   edge: OntologyEdge | null;
   emptyContent?: ReactNode;
-  embedded?: boolean;
   members?: readonly string[];
   sqlMatches?: readonly string[];
   onSelectEdge?: (id: string, members?: readonly string[]) => void;
   testId?: string;
 }) {
-  const titleId = useId();
+  const id = useId();
   const parallel = useMemo(() => {
     if (!edge || node || !members?.includes(edge.id)) return [];
     const ids = new Set(members);
     return graph.edges.filter((item) => ids.has(item.id));
   }, [graph.edges, edge, node, members]);
   const sqlLabel = (id: string) => t(sqlMatches?.includes(id) ? "nl2sql.ontology.sqlRelationMatched" : "nl2sql.ontology.sqlRelationContext");
-  const title = node
-    ? t("ontologyPlayground.inspector.nodeDetails")
-    : edge
-      ? t("ontologyPlayground.inspector.edgeDetails")
-      : t("ontologyPlayground.inspector.details");
   return (
-    <section
-      className={embedded ? "grid min-w-0 gap-3 p-3" : "grid gap-3 rounded-md border border-border bg-surface p-3"}
-      aria-labelledby={titleId}
+    <div
+      className="grid min-w-0 gap-3"
       data-testid={testId}
       data-selection-kind={node ? "node" : edge ? "edge" : "none"}
     >
-      <div className={embedded && !node && !edge ? "sr-only" : "flex items-center gap-2"}>
-        <Info size={16} className="text-accent-fg" aria-hidden="true" />
-        <h3 id={titleId} className="text-sm font-semibold text-fg">
-          {title}
-        </h3>
-        {edge && !node && sqlMatches && <StatusBadge icon={false} variant={sqlMatches.includes(edge.id) ? "info" : "neutral"} label={sqlLabel(edge.id)} />}
-      </div>
-      {edge && parallel.length > 1 && onSelectEdge && <SelectField id={titleId + "-relations"} label={t("nl2sql.ontology.graphBundle", { count: parallel.length })}
+      {edge && parallel.length > 1 && onSelectEdge && <SelectField id={id + "-relations"} label={t("nl2sql.ontology.graphBundle", { count: parallel.length })}
         value={edge.id} width="full" onValueChange={(id) => onSelectEdge(id, members)} options={parallel.map((item) => ({
           value: item.id, label: [item.relationship_name_ja, cardinalityShortLabel(item.cardinality), sqlMatches ? sqlLabel(item.id) : null].filter(Boolean).join(" · "),
         }))} />}
       {node ? (
         <OntologyNodeDetails node={node} graph={graph} />
       ) : edge ? (
-        <OntologyEdgeDetails graph={graph} edge={edge} />
+        <OntologyEdgeDetails graph={graph} edge={edge}
+          badges={sqlMatches && <StatusBadge icon={false} variant={sqlMatches.includes(edge.id) ? "info" : "neutral"} label={sqlLabel(edge.id)} />} />
       ) : (
         emptyContent
       )}
-    </section>
+    </div>
   );
 }

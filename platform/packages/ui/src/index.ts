@@ -1123,3 +1123,4 @@ export * from "./components/feedback/file-review-model";
 export { AnswerFileReview, type AnswerFileReviewDetails } from "./components/feedback/answer-file-review";
 export { ExcludedSources, type ExcludedSource, type ExcludedSourcesLabels } from "./components/feedback/excluded-sources";
 export { useGraphFullscreen } from "./components/graph/graph-fullscreen";
+export { GraphInspector, GraphInspectorHeader, type GraphInspectorHeaderProps, type GraphInspectorProps } from "./components/graph/graph-inspector";

@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 import {
-  Tabs, TabPanel, SideSheet, useMediaQuery, useGraphFullscreen,
+  GraphInspector, Tabs, TabPanel, useMediaQuery, useGraphFullscreen,
   apiErrorMessage,
   Button,
   Banner,
@@ -55,6 +55,7 @@ import {
 import { isOntologyDetailNodeKind, type OntologyGraphViewMode } from "./graphView";
 import {
   OntologySelectionDetailsPanel,
+  OntologySelectionHeader,
   ontologyValidationLabel,
   ontologyValidationVariant,
 } from "./OntologySelectionDetails";
@@ -378,7 +379,7 @@ function OntologyGroundingPathPanel({
     [nodeById, result]
   );
   return (
-    <section className="grid min-w-0 gap-3 p-3" data-testid="ontology-grounding-path-panel">
+    <section className="grid min-w-0 gap-3" data-testid="ontology-grounding-path-panel">
       <div className="flex items-center gap-2">
         <Route size={16} className="text-accent-fg" aria-hidden="true" />
         <h3 className="text-sm font-semibold text-fg">
@@ -460,7 +461,6 @@ function OntologyDetailsPanel({
   );
   return (
     <OntologySelectionDetailsPanel
-      embedded
       graph={graph}
       node={node}
       edge={edge}
@@ -517,7 +517,7 @@ function OntologyRelationshipListPanel({
   onSelectEdge: (edgeId: string) => void;
 }) {
   return (
-    <section className="grid min-w-0 gap-3 p-3" data-testid="ontology-inspector-relationships">
+    <section className="grid min-w-0 gap-3" data-testid="ontology-inspector-relationships">
       {rows.length === 0 ? (
         <Banner severity="info">{t("ontologyPlayground.inspector.relationshipsEmpty")}</Banner>
       ) : (
@@ -582,7 +582,8 @@ export function OntologyQueryPlayground({
   const tabsId = useId();
   const screen = useGraphFullscreen();
   const [showQuestion, setShowQuestion] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  // 何も選んでいない間は詳細を閉じて図を広く使う。選ぶと開き、選択を外しても開いたままにする（#7143）。
+  const [collapsed, setCollapsed] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState("details");
   const [returnTab, setReturnTab] = useState<string | null>(null);
@@ -600,6 +601,13 @@ export function OntologyQueryPlayground({
   useLayoutEffect(() => {
     if (inspectorBody.current) inspectorBody.current.scrollTop = scroll.current[tab] ?? 0;
   }, [tab, sheet, narrow]);
+  const toggleId = `${tabsId}-toggle`;
+  const closeInspector = () => {
+    if (narrow) return setSheet(false);
+    setCollapsed(true);
+    // 閉じるボタンごと消えるので、フォーカスは開くボタンへ戻す。
+    document.getElementById(toggleId)?.focus({ preventScroll: true });
+  };
   const resetInspector = () => {
     setAnchor(null);
     setFiltered(false);
@@ -616,6 +624,7 @@ export function OntologyQueryPlayground({
   const revisionChanged = useValuesChanged([profileId, graphRevisionId]);
   if (revisionChanged) {
     resetInspector();
+    setCollapsed(true);
     setResult(null);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
@@ -690,7 +699,7 @@ export function OntologyQueryPlayground({
     switchTab("path");
     scroll.current.path = 0;
     if (tab === "path") inspectorBody.current?.scrollTo(0, 0);
-    if (openPath) setCollapsed(false);
+    setCollapsed(false);
     if (narrow && openPath) setSheet(true);
     setGraphViewMode("grounding");
     setSelectedNodeId(nextResult.highlightNodeIds[0] ?? null);
@@ -795,59 +804,63 @@ export function OntologyQueryPlayground({
     : browseRows, [filtered, anchorNode, browseRows]);
   const fromRelationship = (id: string) => selectEdge(id, undefined, true);
   const inspector = graph && (
-    <aside className="pr-graph-inspector rounded-md border border-border bg-surface"
-      aria-label={t("ontologyPlayground.inspector.title")} data-testid="ontology-playground-inspector">
-      <Tabs idPrefix={tabsId} value={tab} onChange={switchTab} className="shrink-0 px-2"
-        ariaLabel={t("ontologyPlayground.inspector.title")}
-        items={[
-          { id: "details", label: t("ontologyPlayground.inspector.details") },
-          { id: "relationships", label: t("ontologyPlayground.inspector.relationships"), count: shownRows.length },
-          { id: "path", label: t("ontologyPlayground.inspector.groundingPath") },
-        ]} />
-      <div ref={inspectorBody} data-testid="ontology-inspector-scroll" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
-        <TabPanel idPrefix={tabsId} id="details" value={tab}>
-          {returnTab && <Button type="button" size="sm" variant="secondary" onClick={() => {
-            switchTab(returnTab);
-            document.getElementById(tabsId + "-tab-" + returnTab)?.focus({ preventScroll: true });
-          }}>{t(returnTab === "path" ? "ontologyPlayground.inspector.backPath" : "ontologyPlayground.inspector.backList")}</Button>}
-          {selectedEdge && !selectedNode && (
-            <div className="grid gap-2 p-3">
-              {!edgeVisible && <p className="text-sm text-fg-muted">{t("ontologyPlayground.inspector.outside")}</p>}
-              <Button type="button" size="sm" variant="secondary" onClick={() => {
-                locateControls.current?.reveal();
-                setLocate({ id: selectedEdge.id });
-                setGraphViewMode("all");
-                setMobileGraphOpen(true);
-                setSheet(false);
-                if (narrow) requestAnimationFrame(() => document.getElementById("ontology-playground-graph-region")?.scrollIntoView({ block: "center" }));
-              }}>{t("ontologyPlayground.inspector.locate")}</Button>
+    <GraphInspector label={t("ontologyPlayground.inspector.details")} closeLabel={t("ontologyPlayground.inspector.close")}
+      narrow={narrow} open={narrow ? sheet : !collapsed} onClose={closeInspector}
+      className="pr-graph-inspector border-l border-border">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="ontology-playground-inspector">
+        <OntologySelectionHeader node={selectedNode} edge={selectedEdge} />
+        <Tabs idPrefix={tabsId} value={tab} onChange={switchTab} className="pr-graph-inspector-tabs"
+          ariaLabel={t("ontologyPlayground.inspector.details")}
+          items={[
+            { id: "details", label: t("ontologyPlayground.inspector.overview") },
+            { id: "relationships", label: t("ontologyPlayground.inspector.relationships"), count: shownRows.length },
+            { id: "path", label: t("ontologyPlayground.inspector.groundingPath") },
+          ]} />
+        <div ref={inspectorBody} data-testid="ontology-inspector-scroll" tabIndex={-1} className="pr-graph-inspector-body">
+          <TabPanel idPrefix={tabsId} id="details" value={tab}>
+            <div className="space-y-3">
+              {selectedEdge && !selectedNode && !edgeVisible && <p className="text-sm text-fg-muted">{t("ontologyPlayground.inspector.outside")}</p>}
+              <div className="flex flex-wrap gap-2 empty:hidden">
+                {returnTab && <Button type="button" size="sm" variant="secondary" onClick={() => {
+                  switchTab(returnTab);
+                  document.getElementById(tabsId + "-tab-" + returnTab)?.focus({ preventScroll: true });
+                }}>{t(returnTab === "path" ? "ontologyPlayground.inspector.backPath" : "ontologyPlayground.inspector.backList")}</Button>}
+                {selectedEdge && !selectedNode && <Button type="button" size="sm" variant="secondary" onClick={() => {
+                  locateControls.current?.reveal();
+                  setLocate({ id: selectedEdge.id });
+                  setGraphViewMode("all");
+                  setMobileGraphOpen(true);
+                  setSheet(false);
+                  if (narrow) requestAnimationFrame(() => document.getElementById("ontology-playground-graph-region")?.scrollIntoView({ block: "center" }));
+                }}>{t("ontologyPlayground.inspector.locate")}</Button>}
+              </div>
+              <OntologyDetailsPanel graph={graph} node={selectedNode} edge={selectedEdge} members={selectedMembers}
+                onSelectEdge={selectEdge} onSelectNode={(id) => selectNode(id, true)} />
+              {erDetails && <Disclosure key={selectedNodeId} defaultOpen summary={t("ontologyPlayground.inspector.physical")}>
+                <OntologyErDetailsPanel details={erDetails} />
+              </Disclosure>}
             </div>
-          )}
-          <OntologyDetailsPanel graph={graph} node={selectedNode} edge={selectedEdge} members={selectedMembers}
-            onSelectEdge={selectEdge} onSelectNode={(id) => selectNode(id, true)} />
-          {erDetails && <Disclosure key={selectedNodeId} defaultOpen summary={t("ontologyPlayground.inspector.physical")}>
-            <OntologyErDetailsPanel details={erDetails} />
-          </Disclosure>}
-        </TabPanel>
-        <TabPanel idPrefix={tabsId} id="relationships" value={tab}>
-          <div className="grid gap-2 px-3 pt-3 text-sm">
-            <p role="status">{t("ontologyPlayground.inspector.scope", { total: browseRows.length, count: shownRows.length })}</p>
-            {anchorNode && <label className="flex items-center gap-2">
-              <input type="checkbox" checked={filtered} onChange={(event) => {
-                setFiltered(event.target.checked);
-                inspectorBody.current?.scrollTo(0, 0);
-              }} />
-              {t("ontologyPlayground.inspector.related", { name: ontologyNodeDisplay(anchorNode).primaryLabel })}
-            </label>}
-          </div>
-          <OntologyRelationshipListPanel rows={shownRows} selectedEdgeId={selectedEdgeId} onSelectEdge={fromRelationship} />
-        </TabPanel>
-        <TabPanel idPrefix={tabsId} id="path" value={tab}>
-          <OntologyGroundingPathPanel graph={graph} result={result} rows={groundedRows}
-            onSelectNode={(id) => selectNode(id, true)} onSelectEdge={fromRelationship} />
-        </TabPanel>
+          </TabPanel>
+          <TabPanel idPrefix={tabsId} id="relationships" value={tab}>
+            <div className="grid gap-2 pb-3 text-sm">
+              <p role="status">{t("ontologyPlayground.inspector.scope", { total: browseRows.length, count: shownRows.length })}</p>
+              {anchorNode && <label className="flex items-center gap-2">
+                <input type="checkbox" checked={filtered} onChange={(event) => {
+                  setFiltered(event.target.checked);
+                  inspectorBody.current?.scrollTo(0, 0);
+                }} />
+                {t("ontologyPlayground.inspector.related", { name: ontologyNodeDisplay(anchorNode).primaryLabel })}
+              </label>}
+            </div>
+            <OntologyRelationshipListPanel rows={shownRows} selectedEdgeId={selectedEdgeId} onSelectEdge={fromRelationship} />
+          </TabPanel>
+          <TabPanel idPrefix={tabsId} id="path" value={tab}>
+            <OntologyGroundingPathPanel graph={graph} result={result} rows={groundedRows}
+              onSelectNode={(id) => selectNode(id, true)} onSelectEdge={fromRelationship} />
+          </TabPanel>
+        </div>
       </div>
-    </aside>
+    </GraphInspector>
   );
 
   return (
@@ -922,7 +935,7 @@ export function OntologyQueryPlayground({
           <div className="pr-graph-screen-bar">
             {screen.full && <strong className="truncate">{profileName}</strong>}
             {screen.full && <Button type="button" size="sm" variant="secondary" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("ontologyPlayground.questionLabel")}</Button>}
-            {!narrow && <Button type="button" size="sm" variant="ghost" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>}
+            {!narrow && <Button type="button" size="sm" variant="ghost" id={toggleId} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>}
             {screen.action}
           </div>
           <div className="pr-graph-question" hidden={screen.full && !showQuestion}>
@@ -1037,7 +1050,7 @@ export function OntologyQueryPlayground({
           ) : null}
           </div>
           {graph ? (
-            <div data-collapsed={collapsed || undefined} className="pr-graph-workspace grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
+            <div data-collapsed={collapsed || undefined} className="pr-graph-workspace grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
               <section className="grid min-w-0 content-start gap-2" aria-label={t("ontologyPlayground.graphSection")}>
                 <div className="flex items-center justify-between gap-2 xl:hidden">
                   <Button type="button" size="sm" variant="secondary" onClick={() => setSheet(true)} data-testid="ontology-open-inspector">
@@ -1092,6 +1105,7 @@ export function OntologyQueryPlayground({
                       viewMode={graphViewMode}
                       onViewModeChange={setGraphViewMode}
                       onSearchNode={(id) => {
+                        setCollapsed(false);
                         setSelectedNodeId(id);
                         setSelectedEdgeId(null);
                         setAnchor(id);
@@ -1111,12 +1125,7 @@ export function OntologyQueryPlayground({
                   </Suspense>
                 </div>
               </section>
-              {narrow ? (
-                <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog"
-                  title={t("ontologyPlayground.inspector.title")} closeLabel={t("ontologyPlayground.inspector.close")} bodyClassName="p-0">
-                  {sheet && inspector}
-                </SideSheet>
-              ) : !collapsed && inspector}
+              {inspector}
             </div>
           ) : null}
         </div>

@@ -7480,10 +7480,67 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
 
   // 線（関係）とノードの詳細は、オントロジー構築と同じ 1 つの詳細のパネルに出す（#1788）。
   const details = panel.getByTestId("nl2sql-sql-grounding-details");
-  await expect(details.getByRole("heading", { name: "詳細", exact: true })).toBeVisible();
+  // 何も選んでいない間は閉じて図を広く使い、選ぶと開く（#7143）。
+  await expect(details).toHaveCount(0);
+  // 開いてもノードは画面の上で動かず、詳細に隠れる右端のノードを選んだときだけ見えるところへ動く（#7143）。
+  const nodeBox = async (id: string) => (await panel.locator(`.react-flow__node[data-id="${id}"]`).boundingBox())!;
+  const graphBox = async () => (await panel.getByTestId("ontology-graph-canvas").boundingBox())!;
+  const pressNode = async (id: string) => {
+    const node = panel.locator(`.react-flow__node[data-id="${id}"]`);
+    await node.focus();
+    await node.press("Enter");
+    await expect(details).toBeVisible();
+  };
+  const employeeOffset = async () => (await nodeBox("employee-table")).x;
+  const initialX = await employeeOffset();
+  await pressNode("employee-table");
+  await expect.poll(async () => Math.abs(await employeeOffset() - initialX)).toBeLessThanOrEqual(1);
+  await details.getByRole("button", { name: "詳細を閉じる", exact: true }).click();
+  await expect(details).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await employeeOffset() - initialX)).toBeLessThanOrEqual(1);
+  await pressNode("project-table");
+  await expect.poll(async () => {
+    const [node, graph] = [await nodeBox("project-table"), await graphBox()];
+    return node.x >= graph.x - 1 && node.x + node.width <= graph.x + graph.width + 1;
+  }).toBe(true);
+  // 選んだノードを画面の外へ送った後に開閉しても、見ている場所と倍率は変わらない。
+  const viewport = panel.getByTestId("ontology-graph-canvas").locator(".react-flow__viewport");
+  const zoomOf = () => viewport.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const graphNow = await graphBox();
+  for (let i = 0; i < 30 && (await nodeBox("project-table")).x + (await nodeBox("project-table")).width > graphNow.x; i++) {
+    await panel.getByTestId("ontology-graph-canvas").getByRole("button", { name: "右へ移動", exact: true }).click();
+  }
+  await expect.poll(async () => { const box = await nodeBox("project-table"); return box.x + box.width; }).toBeLessThanOrEqual(graphNow.x);
+  const away = (await nodeBox("project-table")).x;
+  const zoom = await zoomOf();
+  const toggleDetails = panel.getByRole("button", { name: "詳細", exact: true });
+  await toggleDetails.click();
+  await expect(details).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await nodeBox("project-table")).x - away)).toBeLessThanOrEqual(1);
+  // 詳細を閉じたまま検索しても、一致したノードを中央へ寄せて読める大きさにする。
+  await panel.getByTestId("ontology-graph-search").fill("プロジェクト情報");
+  await panel.getByTestId("ontology-graph-search-next").click();
+  await expect(details).toBeVisible();
+  await expect.poll(async () => {
+    const [node, graph] = [await nodeBox("project-table"), await graphBox()];
+    return Math.abs(node.x + node.width / 2 - graph.x - graph.width / 2);
+  }).toBeLessThanOrEqual(3);
+  expect(await zoomOf()).toBeGreaterThanOrEqual(Math.max(0.9, zoom) - 0.01);
+  // 選んだノードが上へ外れているときも、開き直して図を横に動かさない。
+  await toggleDetails.click();
+  await expect(details).toHaveCount(0);
+  const pan = (name: string) => panel.getByTestId("ontology-graph-canvas").getByRole("button", { name, exact: true }).click();
+  const rightEdge = async () => { const box = await nodeBox("project-table"); return box.x + box.width; };
+  const wideGraph = await graphBox();
+  for (let i = 0; i < 30 && await rightEdge() < wideGraph.x + wideGraph.width - 40; i++) await pan("左へ移動");
+  for (let i = 0; i < 30 && (await nodeBox("project-table")).y + (await nodeBox("project-table")).height > wideGraph.y; i++) await pan("下へ移動");
+  await expect.poll(async () => { const box = await nodeBox("project-table"); return box.y + box.height; }).toBeLessThanOrEqual(wideGraph.y);
+  const aboveX = (await nodeBox("project-table")).x;
+  await toggleDetails.click();
+  await expect(details).toBeVisible();
+  await expect.poll(async () => Math.abs((await nodeBox("project-table")).x - aboveX)).toBeLessThanOrEqual(1);
   await clickOntologyEdge(page, panel.locator('.react-flow__edge[data-id="department-employee-join"]'));
-  await expect(details.getByRole("heading", { name: "関係の詳細", exact: true })).toBeVisible();
-  await expect(details.getByTestId("ontology-edge-details")).toContainText("部署と従業員の Join");
+  await expect(details.getByRole("heading", { name: "部署と従業員の Join", exact: true })).toBeVisible();
   await expect(details.getByTestId("ontology-edge-details")).toContainText("結合のキー（Join Key）");
   await expect(details.getByTestId("ontology-edge-details")).toContainText("部署情報");
   await expect(details.getByTestId("ontology-edge-details")).not.toContainText("未設定");
@@ -7507,8 +7564,7 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   const employeeNode = canvas.locator('.react-flow__node[data-id="employee-table"]');
   await employeeNode.focus();
   await employeeNode.press("Enter");
-  await expect(details.getByRole("heading", { name: "ノード詳細", exact: true })).toBeVisible();
-  await expect(details.getByTestId("ontology-node-details")).toContainText("従業員情報");
+  await expect(details.getByRole("heading", { name: "従業員情報", exact: true })).toBeVisible();
   await expect(details.getByTestId("ontology-edge-details")).toHaveCount(0);
 
   const camera = () => canvas.locator(".react-flow__viewport").evaluate(el => (el as HTMLElement).style.transform);
@@ -7541,7 +7597,7 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   }
   await ontologyViewTab(panel, "接地パス").click();
   await expect.poll(camera).toBe(groundingCamera);
-  await expect(details.getByTestId("ontology-node-details")).toContainText("従業員情報");
+  await expect(details.getByRole("heading", { name: "従業員情報", exact: true })).toBeVisible();
   await expect(er).toHaveCount(0);
 
   await page.setViewportSize({ width: 375, height: 900 });
