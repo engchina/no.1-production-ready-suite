@@ -2,6 +2,7 @@ import { ArrowLeftRight, Check, RotateCcw, Trash2 } from "lucide-react";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 
 import {
+  MessageText,
   Banner,
   DataTable,
   type DataTableColumn,
@@ -113,8 +114,8 @@ export function ServingVersionNotice({
           })}
         </p>
       ) : null}
-      {candidate?.issues?.length ? <p>{versionIssues(candidate)}</p> : null}
-      {building ? <p>{building}</p> : null}
+      {candidate?.issues?.length ? <p><MessageText text={versionIssues(candidate)} /></p> : null}
+      {building ? <p><MessageText text={building} /></p> : null}
     </div>
   );
 }

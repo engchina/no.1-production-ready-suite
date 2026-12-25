@@ -1,4 +1,4 @@
-import { Button, Card, CardContent, CardHeader, CardTitle, DataTable, Disclosure, FormSkeleton, FormStatus, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, OffsetPagination, PAGE_SIZE_OPTIONS, StatusBadge, TimedLoadingState, type StatusVariant } from "@production-ready/ui";
+import { MessageText, Button, Card, CardContent, CardHeader, CardTitle, DataTable, Disclosure, FormSkeleton, FormStatus, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, OffsetPagination, PAGE_SIZE_OPTIONS, StatusBadge, TimedLoadingState, type StatusVariant } from "@production-ready/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, CircleCheck, Clock, FileText, History, Hourglass, type LucideIcon } from "lucide-react";
 
@@ -81,7 +81,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
           <div id={`wiki-build-help-${id}`} className="space-y-1 text-xs text-fg-muted">
             <p>{t("wiki.buildHelp")}</p>
             {canBuild ? null : <p>{t("wiki.buildDenied")}</p>}
-            {total > 0 ? <p className="tnum">{targets > 0 ? t("wiki.buildTargets", { count: targets }) : t(activeCount(data) > 0 ? "wiki.buildActive" : "wiki.buildNoTargets")}</p> : null}
+            {total > 0 ? <p className="tnum"><MessageText text={targets > 0 ? t("wiki.buildTargets", { count: targets }) : t(activeCount(data) > 0 ? "wiki.buildActive" : "wiki.buildNoTargets")} /></p> : null}
           </div>
           <div>
             <Button variant="secondary" size="sm" icon={BookOpen} aria-describedby={`wiki-build-help-${id}`} loading={build.isPending} disabled={!editable || !canBuild || (targets === 0 && !build.isPending)} onClick={() => build.mutate()}>{t("wiki.build")}</Button>

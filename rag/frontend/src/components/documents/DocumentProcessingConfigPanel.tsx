@@ -5,6 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { Link } from "react-router-dom";
 
 import {
+  MessageText,
   Banner,
   Button,
   DisclosureChevron,
@@ -411,7 +412,7 @@ export function DocumentProcessingConfigPanel({
       ) : error ? (
         <Banner severity="warning" title={t("flow.buildConfig.loadError")} className="mt-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p>{error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")}</p>
+            <p><MessageText text={error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")} /></p>
             <Button type="button" variant="secondary" size="sm" onClick={onRetry} icon={RotateCcw}>
               {t("common.retry")}
             </Button>
@@ -458,7 +459,7 @@ export function DocumentProcessingConfigPanel({
           {expanded ? (
             <div id="document-processing-config-editor" className="mt-4 space-y-4 border-t border-border pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-fg-muted">{t("documents.processingConfig.editHint")}</p>
+                <p className="text-xs text-fg-muted"><MessageText text={t("documents.processingConfig.editHint")} /></p>
                 <span data-surface-tint="neutral" className="rounded-md bg-surface-hover px-2 py-1 text-xs font-medium text-fg-muted">
                   {overrideCount > 0
                     ? t("knowledgeBases.adapter.overrideCount", {
@@ -664,7 +665,7 @@ function SelectRow<T extends string>({
           globalHref={globalHref}
         />
       )}
-      {hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
+      {hint ? <p className="text-xs text-fg-muted"><MessageText text={hint} /></p> : null}
       {warning ? <FormStatus tone="warning" size="xs" message={warning} /> : null}
     </div>
   );
@@ -732,7 +733,7 @@ function BooleanRow({
       ) : (
         <InheritResolved value={boolLabel(effectiveValue)} label={label} globalHref={globalHref} />
       )}
-      {hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
+      {hint ? <p className="text-xs text-fg-muted"><MessageText text={hint} /></p> : null}
       {warning ? <FormStatus tone="warning" size="xs" message={warning} /> : null}
     </div>
   );
@@ -795,7 +796,7 @@ function ChunkDelimiterRow({
           globalHref={null}
         />
       )}
-      <p className="text-xs text-fg-muted">{t("settings.chunking.params.delimiterHint")}</p>
+      <p className="text-xs text-fg-muted"><MessageText text={t("settings.chunking.params.delimiterHint")} /></p>
     </div>
   );
 }

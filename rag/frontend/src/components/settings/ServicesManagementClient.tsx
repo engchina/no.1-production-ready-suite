@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   notifyRefreshSuccess,
   ApiErrorBanner,
   PageBody,
@@ -529,11 +530,11 @@ function ServiceRow({
           {notInstalled || failed ? (
             <p className="mt-1 flex items-center gap-1 text-xs text-fg-muted">
               <AlertTriangle size={14} aria-hidden />
-              {t(notInstalled ? "settings.services.notInstalledHint" : "settings.services.failedHint")}
+              <MessageText text={t(notInstalled ? "settings.services.notInstalledHint" : "settings.services.failedHint")} />
             </p>
           ) : null}
           {stoppedHintKey ? (
-            <p className="mt-1 text-xs text-fg-muted">{t(stoppedHintKey)}</p>
+            <p className="mt-1 text-xs text-fg-muted"><MessageText text={t(stoppedHintKey)} /></p>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">

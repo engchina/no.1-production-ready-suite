@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MessageSquareText, ThumbsDown, ThumbsUp } from "lucide-react";
 
 import {
+  MessageText,
   apiErrorMessage,
   Button,
   Card,
@@ -120,7 +121,7 @@ export function SelectAiFeedbackAddPanel({
             <MessageSquareText size={20} aria-hidden="true" />
             {t("nl2sql.selectAiFeedbackAdd.title")}
           </CardTitle>
-          <p className="text-sm text-fg-muted">{t("nl2sql.selectAiFeedbackAdd.description")}</p>
+          <p className="text-sm text-fg-muted"><MessageText text={t("nl2sql.selectAiFeedbackAdd.description")} /></p>
         </div>
         {history?.feedback_rating && (
           <div className="flex flex-wrap justify-end gap-2">

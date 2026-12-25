@@ -1,4 +1,5 @@
 import {
+  MessageText,
   AnswerNotice,
   Banner,
   Button,
@@ -270,7 +271,7 @@ export function AnswerNoticeSettingsPage({
                         {m.enabledLabel}
                       </p>
                       <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
-                        {m.enabledHint}
+                        <MessageText text={m.enabledHint} />
                       </p>
                     </div>
                     <Switch
@@ -362,7 +363,7 @@ export function AnswerNoticeSettingsPage({
               {form.enabled ? (
                 <AnswerNotice notice={previewText} label={m.noticeLabel} testId="answer-notice-preview-notice" />
               ) : (
-                <p className="text-xs text-fg-muted">{m.previewDisabled}</p>
+                <p className="text-xs text-fg-muted"><MessageText text={m.previewDisabled} /></p>
               )}
             </ChatAnswer>
           </CardContent>

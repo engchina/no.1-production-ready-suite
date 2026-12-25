@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { Banner } from "../ui/banner";
 import { Skeleton } from "../ui/skeleton";
 import { TimedLoadingState } from "../feedback/processing-state";
+import { MessageText } from "../ui/message-text";
 
 export const DEFAULT_CALL_BODY_LABELS = {
   preview: "長い記録はプレビューで表示しています。",
@@ -80,7 +81,7 @@ export function useCallBodyContent(content: CallContent, spanId: string | undefi
   const visible = content.status !== "withheld" && content.status !== "not_recorded" && Boolean(reference || incomplete || content.status === "truncated");
   const controls = !visible ? null : <div className="grid min-w-0 gap-2" data-call-full-body="">
     {state?.denied ? null : incomplete ? <Banner severity="warning" title={labels.incomplete}>{reason ? labels.reasons[reason] ?? labels.reasons.body_unavailable : labels.reasons.body_unavailable}</Banner> : null}
-    {content.status === "truncated" ? <p className="text-xs text-fg-muted">{labels.truncated}</p> : null}
+    {content.status === "truncated" ? <p className="text-xs text-fg-muted"><MessageText text={labels.truncated} /></p> : null}
     {reference && !state?.denied ? <>
       <p ref={statusRef} tabIndex={-1} className="flex min-w-0 items-start gap-1.5 text-xs text-fg-muted" role="status"><span className="pr-icon-line"><Info size={14} aria-hidden="true" /></span><span className="min-w-0">{incomplete ? labels.availableOnly : state?.status === "complete" ? labels.loaded(state.end, reference.character_count) : state?.status === "pending" && !state.error ? labels.pending : labels.preview}</span></p>
       {state?.error ? <Banner severity="danger">{labels.unavailable}</Banner> : null}

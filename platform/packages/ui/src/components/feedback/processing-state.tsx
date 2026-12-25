@@ -8,6 +8,7 @@ import {
   type OperationTimestamp,
 } from "../../lib/operation-timing";
 import { Button } from "../ui/button";
+import { MessageText } from "../ui/message-text";
 import { Spinner } from "../ui/spinner";
 import { TEXT_ICON_SIZE } from "../ui/text-icon";
 
@@ -294,7 +295,7 @@ export function ProcessingIndicator({
           <span className="grid min-w-0">
             {/* e2e は見える処理の名前を data-processing-label で探す（class で探さない。直下の案内の行と区別する）。 */}
             <span className="min-w-0 break-words" data-processing-label="true">
-              {displayLabel}
+              <MessageText text={displayLabel} />
             </span>
             {/*
               遅延の案内は処理の名前の直下（#2426）。行は最初から置き、遅延するまでは同じ文言を見えない状態で高さだけ

@@ -22,6 +22,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 
 import {
+  MessageText,
   apiErrorMessage,
   Button,
   ClampedText,
@@ -2198,7 +2199,7 @@ function SimilarityConfigField({
         {...numberDraft}
       />
       <span id={hintId} className="text-xs font-normal leading-5 text-fg-muted">
-        {hint}
+        <MessageText text={hint} />
       </span>
     </fieldset>
   );
@@ -2256,7 +2257,7 @@ function CompactFact({ label, value, hint }: { label: string; value: string; hin
     <div className="min-w-0 rounded-md border border-border bg-surface p-3">
       <p className="text-xs font-medium text-fg-muted">{label}</p>
       <p className="mt-1 break-words text-sm font-semibold text-fg">{value}</p>
-      {hint ? <p className="mt-1 text-xs leading-5 text-fg-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs leading-5 text-fg-muted"><MessageText text={hint} /></p> : null}
     </div>
   );
 }

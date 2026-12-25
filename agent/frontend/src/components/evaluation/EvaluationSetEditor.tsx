@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Download, FileDown, FlaskConical, Plus, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import {
+  MessageText,
   Button,
   Card,
   CardContent,
@@ -672,7 +673,7 @@ export function EvaluationSetEditor({
                           {t("evaluation.set.expectedToolsInOrder")}
                         </label>
                         <p id={`${item.key}-tools-order-helper`} className="text-xs text-fg-muted">
-                          {t("evaluation.set.expectedToolsInOrderHelper")}
+                          <MessageText text={t("evaluation.set.expectedToolsInOrderHelper")} />
                         </p>
                       </div>
                       <div className="space-y-1">

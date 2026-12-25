@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { fieldControlClassName } from "./control-size";
 import { IdentifierText } from "./identifier-text";
 import { RequiredBadge } from "./required-badge";
+import { MessageText } from "./message-text";
 
 /** 確認語欄の文言。製品は翻訳済みの文字列を渡す（未指定の項目は既定の日本語）。 */
 export interface ExecutionConfirmationLabels {
@@ -153,7 +154,7 @@ export function ExecutionConfirmationField({
         spellCheck={false}
       />
       <p id={helperId} className={cn("break-words text-xs leading-5", mismatch ? "text-danger-fg" : "text-fg-muted")}>
-        {helper}
+        <MessageText text={helper} />
       </p>
       {actions ? (
         <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center">

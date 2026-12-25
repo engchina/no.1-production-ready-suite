@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import {
+  MessageText,
   compareNames,
   Button,
   Banner,
@@ -358,7 +359,7 @@ export function DbObjectPanelHeader({
           <Icon size={20} aria-hidden="true" />
           {title}
         </h2>
-        {description && <p className="mt-1 text-sm text-fg-muted">{description}</p>}
+        {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
       </div>
       {action && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
     </div>
@@ -1569,7 +1570,7 @@ export function DropDbObjectDialog({
             <h2 id="drop-db-object-dialog-title" className="text-base font-semibold text-danger-fg">
               {labels.title}
             </h2>
-            <p className="mt-1 text-sm text-fg-muted">{labels.subtitle}</p>
+            <p className="mt-1 text-sm text-fg-muted"><MessageText text={labels.subtitle} /></p>
           </div>
           <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={close} icon={X}>
             <span>{labels.close}</span>

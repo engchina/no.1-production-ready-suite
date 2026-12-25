@@ -1,4 +1,5 @@
 import {
+  MessageText,
   displayDateTimeFormat,
   Button,
   Card,
@@ -1231,7 +1232,7 @@ function AdbOperationLog({ entries }: { entries: AdbOperationLogEntry[] }) {
               variant={ADB_OPERATION_STATUS_VARIANT[entry.status] ?? "warning"}
               label={adbOperationStatusLabel(entry.status)}
             />
-            <span className="text-fg">{entry.message}</span>
+            <span className="text-fg"><MessageText text={entry.message} /></span>
           </li>
         ))}
       </ul>

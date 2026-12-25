@@ -2,6 +2,7 @@ import { INFORMATION_TABLE_VISIBLE_ROWS } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
 import { CONTROL_HEIGHT_CLASS, labeledFieldWidthClasses, type ControlSize, type FieldWidth } from "./control-size";
 import { useFieldWidthScope } from "./field-width-scope";
+import { MessageText } from "./message-text";
 
 /**
  * 読み込み中のプレースホルダの見た目（3 製品で共通、#265）。
@@ -225,7 +226,7 @@ export function FieldSkeleton({
       <Skeleton className={cn(CONTROL_HEIGHT_CLASS[size], searchable && "w-[min(100%,var(--searchable-field-max-width))]", widthClasses.control)} />
       {helperText ? (
         <p className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)} aria-hidden="true">
-          {helperText}
+          <MessageText text={helperText} />
         </p>
       ) : helperLines ? (
         <Skeleton className={cn("w-3/4 text-xs leading-relaxed", FIELD_HELPER_LINE_CLASS[helperLines], widthClasses.text)} />

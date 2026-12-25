@@ -21,6 +21,7 @@
  *   なっていない `<fieldset>`（箱を作らない `contents` の fieldset も含む。#6065・#6083・#6339）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
  * - `findOffCenterEmptyStates`: 左右の中央に無い空の表示（`EmptyState`。#7185）
+ * - `findMidSentenceWraps`: 1 行に入らないのに、文末（。）の後で改行していない文（#7190）
  * - `findClippedFileDropzoneTexts`: ファイルのドロップ領域（`FileDropzone`）の中で、切れた・枠の外へ出た文（#6296）
  * - `measureFileDropzones`: 見えているファイルのドロップ領域の高さ・最小の高さと、形式・操作の表示が主な文の下へ
  *   回っているか（#6296）
@@ -1169,6 +1170,67 @@ export async function findOffCenterEmptyStates(page: EvaluatePage): Promise<OffC
           break;
         }
         if (parent.tagName === "MAIN" || !/(,|\/)\s*0\)$|^transparent$/.test(css.backgroundColor)) break;
+      }
+    }
+    return results;
+  }, undefined);
+}
+
+/** 文末の後で改行していない文（`findMidSentenceWraps`）。 */
+export interface MidSentenceWrap {
+  /** 描かれている文の全体（空白は 1 つにそろえる）。 */
+  text: string;
+  /** 途中で折り返した 2 文目以降の文。 */
+  sentence: string;
+  /** 直接の入れ物（タグと先頭のクラス）。 */
+  container: string;
+}
+
+/**
+ * 見えている文のうち、「。」の後の文が同じ行から始まって途中で折り返しているものを返す（#7190。messaging.md §4.1）。
+ * 1 行に入る 2 文・2 文目が次の行に収まる文は返さない。表のセル・ボタン・入力欄・コード・ログ・改行を保つ原文（pre-wrap）は見ない。
+ * 半角の文末と、文の境目で text node が分かれている文も見ない。
+ * 画面の文言か利用者のデータかは分けないので、呼ぶ側が選ぶ（`sentence-wrap-fixture.ts`）。
+ * 直し方: 説明文を共有の `<MessageText text={...} />` で描く。
+ */
+export async function findMidSentenceWraps(page: EvaluatePage): Promise<MidSentenceWrap[]> {
+  return page.evaluate(() => {
+    const results: { text: string; sentence: string; container: string }[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const line = (node: Text, start: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+      return { first: rects[0], last: rects[rects.length - 1] };
+    };
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const value = node.data;
+      const ends = Array.from(value.matchAll(/[。！？]+(?![」』）]+[ぁ-ん])[」』）]*(?=[\s\S]*\S)/g), (match) => match.index + match[0].length)
+        .filter((end) => value.slice(end).trim() !== "");
+      const parent = node.parentElement;
+      if (ends.length === 0 || !parent || !parent.checkVisibility({ visibilityProperty: true })) continue;
+      if (parent.closest("td, th, button, pre, code, textarea, option, [role=log]")) continue;
+      // 改行に意味がある原文の置き場所（pre-wrap など）。
+      if (getComputedStyle(parent).whiteSpace.startsWith("pre")) continue;
+      const box = parent.getBoundingClientRect();
+      // 読み上げだけの文（sr-only）。
+      if (box.width <= 1 || box.height <= 1) continue;
+      for (const [index, end] of ends.entries()) {
+        const start = end + (value.slice(end).length - value.slice(end).trimStart().length);
+        const stop = ends[index + 1] ?? value.trimEnd().length;
+        const before = line(node, end - 1, end).last;
+        const next = line(node, start, stop);
+        if (!before || !next.first || !next.last) continue;
+        if (Math.abs(before.top - next.first.top) < 2 && next.last.top - next.first.top > 2) {
+          results.push({
+            text: value.replace(/\s+/g, " ").trim(),
+            sentence: value.slice(start, stop).trim(),
+            container: `${parent.tagName.toLowerCase()}.${(parent.getAttribute("class") ?? "").split(/\s+/)[0]}`,
+          });
+          break;
+        }
       }
     }
     return results;

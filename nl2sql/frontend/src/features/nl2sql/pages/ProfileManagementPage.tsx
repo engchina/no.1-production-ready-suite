@@ -13,6 +13,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
+  MessageText,
   compareNames,
   Button,
   Card,
@@ -577,7 +578,7 @@ function SelectAiConfigFields({
       {/* 共通のモデル設定のうち Select AI に効くもの・効かないものの違い（#1434）。保存の影響なので常設する
           （messaging.md §3.8）。推論の量は AI profile に属性がなく効かない。 */}
       <p className="text-xs leading-relaxed text-fg-muted" data-testid="profile-select-ai-reasoning-note">
-        {t("profiles.selectAi.reasoningNote")}
+        <MessageText text={t("profiles.selectAi.reasoningNote")} />
       </p>
       {/* 欄は値の種類の幅（リージョン sm・モデル lg・数値 xs。#1891）で、FormGrid（最大 60rem）に並べる。 */}
       <FormGrid>
@@ -1220,7 +1221,7 @@ function ProfileEditor({
                 <h3 id="profile-engine-assets-heading" className="text-sm font-semibold text-fg">
                   {t("profiles.oracle.assets.title")}
                 </h3>
-                <p className="mt-1 text-sm text-fg-muted">{t("profiles.oracle.assets.hint")}</p>
+                <p className="mt-1 text-sm text-fg-muted"><MessageText text={t("profiles.oracle.assets.hint")} /></p>
               </div>
               <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface p-3 text-sm text-fg">
                 <input

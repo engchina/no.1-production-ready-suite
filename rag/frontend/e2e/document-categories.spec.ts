@@ -1,3 +1,4 @@
+import { sentencesPattern } from "../../../platform/packages/ui/e2e/sentence-wrap-fixture";
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test, type Page, type Route } from "./fixtures/test";
@@ -241,7 +242,7 @@ for (const { name, children, documents, reason } of [
 
     const item = page.getByRole("menuitem", { name: "削除" });
     await expect(item).toBeDisabled();
-    await expect(item).toHaveAccessibleDescription(reason);
+    await expect(item).toHaveAccessibleDescription(sentencesPattern(reason));
     const text = page.getByText(reason);
     await expect(text).toBeInViewport({ ratio: 1 });
     // End で最後の項目（削除）へ届く。Enter・クリックでは何も起きず、メニューも閉じない。

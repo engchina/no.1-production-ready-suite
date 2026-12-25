@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Database, HardDrive, RefreshCw, Server, SlidersHorizontal, SquareTerminal, type LucideIcon } from "lucide-react";
 import {
+  MessageText,
   notifyRefreshSuccess,
   Banner,
   CombinedBanner,
@@ -129,7 +130,7 @@ export function RuntimesPage() {
                       // 実行できない理由と、直す場所を出す（モデルの設定はシステム設定の権限がある利用者だけが開ける）。
                       <Banner severity="warning" title={t("runtime.builtin.notReadyTitle")}>
                         <div className="space-y-3">
-                          <p>{data.message ?? t("runtime.builtin.notReadyDefault")}</p>
+                          <p><MessageText text={data.message ?? t("runtime.builtin.notReadyDefault")} /></p>
                           {hasPermission(MENU_PERMISSIONS.settingsModel) ? (
                             <ButtonLink
                               to={APP_ROUTES.settingsModel}
@@ -215,7 +216,7 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
               <dt className="text-fg-muted">{t("storage.card.repairedRuns")}</dt>
               <dd data-testid="runtime-storage-repaired">
                 <p>{t("storage.card.count", { count: repairedRuns })}</p>
-                <p className="text-fg-muted">{t("storage.card.repairedRunsHint")}</p>
+                <p className="text-fg-muted"><MessageText text={t("storage.card.repairedRunsHint")} /></p>
               </dd>
             </>
           ) : null}
@@ -230,8 +231,8 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
                   title: t("storage.skipped.title"),
                   children: (
                     <div className="space-y-2" data-testid="runtime-storage-skipped">
-                      <p>{t("storage.skipped.body", { runs: skippedRuns, agents: skippedAgents })}</p>
-                      <p>{t("storage.skipped.fix")}</p>
+                      <p><MessageText text={t("storage.skipped.body", { runs: skippedRuns, agents: skippedAgents })} /></p>
+                      <p><MessageText text={t("storage.skipped.fix")} /></p>
                     </div>
                   ),
                 }
@@ -255,8 +256,8 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
                     ) : undefined,
                   children: (
                     <div className="space-y-2" data-testid="runtime-storage-fix">
-                      <p>{t(storageReasonKey(status))}</p>
-                      <p>{t(storageFixKey(status))}</p>
+                      <p><MessageText text={t(storageReasonKey(status))} /></p>
+                      <p><MessageText text={t(storageFixKey(status))} /></p>
                       {/* 既定（auto）なら設定は要らない。メモリなどを明示しているときだけ、直す値を出す。 */}
                       {status.configured_backend !== "auto" && status.reason !== "restart_required" ? (
                         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

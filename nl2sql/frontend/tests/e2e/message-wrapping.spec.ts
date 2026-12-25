@@ -2,6 +2,8 @@ import { expect, test, type Locator, type Page } from "./_helpers/test";
 
 import { expectToastPlacement } from "./_helpers/toast";
 import { FIXTURE_BASE_URL } from "./_helpers/web-server";
+import { isScreenCopy } from "../../../../platform/packages/ui/e2e/sentence-wrap-fixture";
+import { findMidSentenceWraps } from "../../../../platform/packages/ui/e2e/layout-checks";
 
 // `tests/fixtures/*.tsx` を `/@react-refresh` と一緒に読み込むので、dev server の変換が要る。preview（PR の CI）でも
 // fixture 用の dev server を開く（tests/e2e/_helpers/web-server.ts。#1583）。
@@ -129,3 +131,23 @@ for (const theme of ["light", "dark"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   });
 }
+
+// #7190: 3 製品の e2e の終わりに使う検査（sentence-wrap-fixture.ts）が、見つけるべき折り返しだけを見つける。
+test("「。」の後で改行していない説明文だけを見つける", async ({ page }) => {
+  const long = "一つ目の文は短い。二つ目の文は一行目の残りに入らないので、途中で折り返してしまう。";
+  const sentences = long.split(/(?<=。)(?=.)/);
+  await page.setContent(`<html lang="ja"><body style="margin:0;font:16px sans-serif">
+    <p id="bad" style="width:320px">${long}</p>
+    <p id="split" style="width:320px">${sentences.map((text) => `<span style="display:inline-block">${text}</span>`).join("")}</p>
+    <p id="one-line" style="width:1200px;white-space:nowrap">${long}</p>
+    <table><tbody><tr><td style="width:320px;max-width:320px">${long}</td></tr></tbody></table>
+    <p style="width:320px;white-space:pre-wrap">${long}</p>
+    <button style="width:320px">${long}</button>
+    <p style="position:absolute;width:1px;height:1px;overflow:hidden">${long}</p>
+  </body></html>`);
+  expect(await findMidSentenceWraps(page)).toEqual([{ text: long, sentence: sentences[1], container: "p." }]);
+  // 画面の文言だけを対象にする（差し込みはどの値でもよい。利用者のデータと回答は対象にしない）。
+  expect(isScreenCopy("1〜100000 の整数。取得上限を明示してください。")).toBe(true);
+  expect(isScreenCopy("公開しませんでした（3 件）。理由は次のとおりです。")).toBe(false);
+  expect(isScreenCopy(long)).toBe(false);
+});

@@ -3,6 +3,7 @@
 
 import { searchProcessSteps } from "@/lib/answer-process";
 import {
+  MessageText,
   InfoChip,
   AnswerFooter,
   Disclosure,
@@ -712,7 +713,7 @@ export function SearchClient() {
                       {extractionOpen ? (
                         <div id="search-extraction-field-filters" className="space-y-3 p-3">
                           <p className="text-xs leading-relaxed text-fg-muted">
-                            {t("search.filters.fields.helper")}
+                            <MessageText text={t("search.filters.fields.helper")} />
                           </p>
                           {!searchAnswerProfileId ? (
                             <p className="text-sm text-fg-muted">{t("search.filters.fields.chooseScope")}</p>
@@ -925,14 +926,14 @@ export function SearchClient() {
                     {processView}
                     {conditionChips}
                     {answer ? <Banner severity="warning">{answer}</Banner> : null}
-                    {phase === "cancelled" ? <p className="text-sm text-fg-muted">{t("search.cancelledHint")}</p> : null}
+                    {phase === "cancelled" ? <p className="text-sm text-fg-muted"><MessageText text={t("search.cancelledHint")} /></p> : null}
                 </>
               ) : (
                 // 実行の前（類似問の提示の間を含む）: 検索の条件だけ。
                 <div className="space-y-3 empty:hidden">
                   {conditionChips}
                   {answer ? <Banner severity="warning">{answer}</Banner> : null}
-                  {phase === "cancelled" ? <p className="text-sm text-fg-muted">{t("search.cancelledHint")}</p> : null}
+                  {phase === "cancelled" ? <p className="text-sm text-fg-muted"><MessageText text={t("search.cancelledHint")} /></p> : null}
                 </div>
               )}
 

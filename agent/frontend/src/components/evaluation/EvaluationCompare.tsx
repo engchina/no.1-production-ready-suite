@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  MessageText,
   FieldSkeleton,
   ApiErrorState,
   Banner,
@@ -150,7 +151,7 @@ function PairedSummary({ comparison }: { comparison: EvaluationComparison }) {
           <Banner severity="warning">
             <ul className="list-disc space-y-1 pl-5">
               {warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
+                <li key={warning}><MessageText text={warning} /></li>
               ))}
             </ul>
           </Banner>
@@ -302,13 +303,13 @@ export function EvaluationCompare({
             ) : comparison.data ? (
               <div className="grid min-w-0 gap-3">
                 <p className="text-sm text-fg" data-testid="evaluation-compare-summary">
-                  {t("evaluation.compare.summary", {
+                  <MessageText text={t("evaluation.compare.summary", {
                     base: formatRate(comparison.data.base.summary.pass_rate),
                     target: formatRate(comparison.data.target.summary.pass_rate),
                     improved: comparison.data.improved,
                     regressed: comparison.data.regressed,
                     unchanged: comparison.data.unchanged,
-                  })}
+                  })} />
                   {comparison.data.base_only || comparison.data.target_only
                     ? t("evaluation.compare.unmatched", {
                         base: comparison.data.base_only,

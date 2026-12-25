@@ -2,6 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  MessageText,
   Banner,
   toast,
   Button,
@@ -128,7 +129,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
   return <section aria-label={t("syntheticRun.title")} className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken p-4" data-testid="synthetic-run-panel">
     <h3 className="font-semibold">{t("syntheticRun.title")}</h3>
     {submitting && <ProcessingIndicator active label={t("syntheticRun.submitting")} activityIcon="none" placement="action" surface="plain" testId="synthetic-submitting" />}
-    {error && !feedback?.failed && <Banner severity="warning">{t("syntheticRun.stale")}{run?.checked_at ? ` ${formatDateTime(run.checked_at)}` : ""}</Banner>}
+    {error && !feedback?.failed && <Banner severity="warning">{t("syntheticRun.stale") + (run?.checked_at ? ` ${formatDateTime(run.checked_at)}` : "")}</Banner>}
     {submitting ? null : !run ? !error && <p className="text-sm text-fg-muted">{t("syntheticRun.notStarted")}</p> : <>
       <div role="status" data-testid="synthetic-run-status">
         <StatusBadge className="max-w-full whitespace-normal text-left" variant={run.status === "completed" ? "success" : run.status === "failed" ? "danger" : error || ["unknown", "partial", "no_data"].includes(run.status) ? "warning" : "info"} label={runLabel(run)} />
@@ -153,7 +154,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       <p className="text-sm text-fg-muted" data-testid="synthetic-run-checked">
         {t("syntheticRun.checkedAt", { time: formatDateTime(run.checked_at) })}
       </p>
-      {run.status === "unknown" && <p className="text-sm text-fg-muted">{t("syntheticRun.unknownHint")}</p>}
+      {run.status === "unknown" && <p className="text-sm text-fg-muted"><MessageText text={t("syntheticRun.unknownHint")} /></p>}
       {!runFinished(run) && !error && run.status !== "unknown" && <p className="text-sm text-fg-muted">{t("syntheticRun.continues")}</p>}
       <p className="text-xs text-fg-muted">{t("syntheticRun.targetCount", { count: run.targets.length })}</p>
       <div
@@ -190,7 +191,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       width="lg"
       className="min-w-0"
     />}
-    {(!run || run.preview) && <p className="text-xs text-fg-muted">{t("syntheticPreview.retention")}</p>}
+    {(!run || run.preview) && <p className="text-xs text-fg-muted"><MessageText text={t("syntheticPreview.retention")} /></p>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="secondary" size="sm" loading={feedback?.pending} icon={RefreshCw} onClick={() => void refreshStatus()}>{t("syntheticRun.refresh")}</Button>
     </div>

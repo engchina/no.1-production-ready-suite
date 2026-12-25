@@ -2,6 +2,7 @@ import { Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
+  MessageText,
   Button,
   EmptyState,
   FieldLabel,
@@ -99,7 +100,7 @@ export function ApprovedFaqManager({
     <div className="space-y-5">
       {/* 見える範囲（プロファイルの権限だけで判定する。#5107）。 */}
       <p className="text-xs leading-relaxed text-fg-muted" data-testid="approved-faq-visibility">
-        {t("searchAnswerProfiles.faq.visibility")}
+        <MessageText text={t("searchAnswerProfiles.faq.visibility")} />
       </p>
       {/* 回答の前に関連するQ&Aを提示するか（検索・回答プロファイルごと。既定はオン。#684・#5107）。 */}
       <div className="flex items-start justify-between gap-3">
@@ -489,7 +490,7 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
       data-testid="approved-faq-import-sheet"
     >
       <p className="text-xs leading-relaxed text-fg-muted" data-testid="approved-faq-import-help">
-        {t("searchAnswerProfiles.faq.importHelp")}
+        <MessageText text={t("searchAnswerProfiles.faq.importHelp")} />
       </p>
       {/* 品質評価の「テンプレートをダウンロード」と同じ部品・形（QUESTION・ANSWER の 2 列だけ。#5107）。 */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">

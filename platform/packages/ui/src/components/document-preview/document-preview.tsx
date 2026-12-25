@@ -24,6 +24,7 @@ import { Skeleton } from "../ui/skeleton";
 import { CodepointHighlight } from "./codepoint-highlight";
 import { DEFAULT_DOCUMENT_PREVIEW_LABELS, type DocumentPreviewLabels } from "./labels";
 import { bboxOverlayStyle, PreviewViewer, type PreviewSizing, type PreviewViewerPage } from "./preview-viewer";
+import { MessageText } from "../ui/message-text";
 
 /**
  * 原文のプレビューの種類。`pdf` はページの画像のビューア（Office は製品が変換済みの PDF を渡す）、`image` は画像 1 枚、
@@ -509,7 +510,7 @@ function UnsupportedPreview({
   return (
     <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-md border border-border bg-surface p-4 text-center text-fg-muted">
       <FileQuestion size={24} aria-hidden />
-      <p className="text-sm">{message}</p>
+      <p className="text-sm"><MessageText text={message} /></p>
       {url ? (
         <a href={url} download={fileName} className={buttonVariants({ variant: "secondary", size: "md" })}>
           <Download size={16} aria-hidden />

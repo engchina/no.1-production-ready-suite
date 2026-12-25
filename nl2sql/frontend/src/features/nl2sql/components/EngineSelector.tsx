@@ -1,7 +1,7 @@
 import { Bot, Check, DatabaseZap, Sparkles } from "lucide-react";
 import { useId } from "react";
 
-import { Button } from "@production-ready/ui";
+import { MessageText, Button } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import type { Nl2SqlEngine } from "../types";
@@ -66,7 +66,7 @@ export function EngineSelector({
               </span>
               <span className="grid min-w-0 flex-1 gap-1 text-left">
                 <span className="text-base font-semibold">{option.label}</span>
-                <span className="text-sm font-normal leading-relaxed opacity-80">{option.description}</span>
+                <span className="text-sm font-normal leading-relaxed opacity-80"><MessageText text={option.description} /></span>
               </span>
               {selected ? (
                 <span className="pr-icon-line ml-auto text-base">

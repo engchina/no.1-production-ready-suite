@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { FieldLegend } from "../ui/field-label";
 import { TextareaField } from "../ui/textarea-field";
 import { ToggleChip } from "../ui/toggle-chip";
+import { MessageText } from "../ui/message-text";
 
 export type FeedbackRating = "helpful" | "not_helpful";
 
@@ -263,7 +264,7 @@ export function FeedbackControls<R extends string = string>({
 
       {error ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-danger-fg" role="alert">
-          <span>{error}</span>
+          <span><MessageText text={error} /></span>
           {lastSubmission ? (
             <Button
               type="button"

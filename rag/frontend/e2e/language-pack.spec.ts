@@ -1,3 +1,4 @@
+import { sentencesPattern } from "../../../platform/packages/ui/e2e/sentence-wrap-fixture";
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test, type Page } from "./fixtures/test";
@@ -329,7 +330,7 @@ test("言語資源は使い道の組と節の 2 段のタブで開き、項目�
   await page.getByRole("searchbox", { name: "項目を探す" }).fill(acquisitionLabel);
   const acquisition = page.getByLabel(acquisitionLabel, { exact: true });
   await expect(acquisition).toHaveValue(acquisitionNotice);
-  await expect(acquisition).toHaveAccessibleDescription(t("settings.language.field.guide_acquisition_incomplete_template.help"));
+  await expect(acquisition).toHaveAccessibleDescription(sentencesPattern(t("settings.language.field.guide_acquisition_incomplete_template.help")));
   await expectNoPageOverflow(page);
   await page.screenshot({ path: test.info().outputPath("required-acquisition-template.png"), fullPage: true });
   await page.getByRole("searchbox", { name: "項目を探す" }).fill("見つからない語");
@@ -518,7 +519,7 @@ test("導出結論の見出しと質問条件の確認案内はラベルと説�
     const field = page.getByLabel(t(`settings.language.field.${key}`), { exact: true });
     await expect(field).toHaveCount(1);
     await expect(field).toHaveValue(value);
-    await expect(field).toHaveAccessibleDescription(t(`settings.language.field.${key}.help`));
+    await expect(field).toHaveAccessibleDescription(sentencesPattern(t(`settings.language.field.${key}.help`)));
   }
   await page.getByLabel("導いた結論の見出し", { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath("applications-section-setting.png"), fullPage: true });

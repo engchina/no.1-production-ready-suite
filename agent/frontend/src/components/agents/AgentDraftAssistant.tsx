@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { WandSparkles } from "lucide-react";
-import { ApiErrorBanner, Banner, Button, Card, CardContent, Section, TextareaField } from "@production-ready/ui";
+import { MessageText, ApiErrorBanner, Banner, Button, Card, CardContent, Section, TextareaField } from "@production-ready/ui";
 
 import { agentApi, type AgentDraftSuggestion } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -78,7 +78,7 @@ export function AgentDraftAssistant({
               <Banner severity="info" title={t("agent.draftAssistant.noticesTitle")}>
                 <ul className="list-disc space-y-0.5 pl-5">
                   {notices.map((notice) => (
-                    <li key={notice}>{notice}</li>
+                    <li key={notice}><MessageText text={notice} /></li>
                   ))}
                 </ul>
               </Banner>

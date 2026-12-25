@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeySquare } from "lucide-react";
 import {
+  MessageText,
   ApiErrorState,
   Banner,
   Card,
@@ -276,7 +277,7 @@ export function MyApiKeysPanel({
             </Fieldset>
           ) : agentSelected ? (
             <p className="text-xs leading-5 text-fg-muted" data-testid="api-key-agent-scope-elsewhere">
-              {t("apiKeys.create.agentScope.elsewhere")}
+              <MessageText text={t("apiKeys.create.agentScope.elsewhere")} />
             </p>
           ) : null}
           <FormActionBar
@@ -422,7 +423,7 @@ function McpEndpointsCard({
         </dl>
         {caUrl ? (
           <p className="break-words text-xs leading-5 text-fg-muted" data-testid="api-keys-ca-note">
-            {t("apiKeys.endpoint.caNote")} <code className="break-all font-mono">{caUrl}</code>
+            <MessageText text={t("apiKeys.endpoint.caNote")} /> <code className="break-all font-mono">{caUrl}</code>
           </p>
         ) : null}
         <Disclosure summary={t("apiKeys.endpoint.example")} surface="sunken">
@@ -431,10 +432,10 @@ function McpEndpointsCard({
               {example}
             </pre>
             <div className="grid min-w-0 gap-1 break-words text-xs leading-5 text-fg-muted" data-testid="api-keys-example-note">
-              <p>{t("apiKeys.endpoint.exampleNote")}</p>
-              <p>{t("apiKeys.endpoint.exampleTimeoutNote")}</p>
-              {mcpRegistrationCaUrl(rows) ? <p data-testid="api-keys-example-ca-note">{t("apiKeys.endpoint.exampleCaNote")}</p> : null}
-              <p>{t("apiKeys.endpoint.exampleExportNote")}</p>
+              <p><MessageText text={t("apiKeys.endpoint.exampleNote")} /></p>
+              <p><MessageText text={t("apiKeys.endpoint.exampleTimeoutNote")} /></p>
+              {mcpRegistrationCaUrl(rows) ? <p data-testid="api-keys-example-ca-note"><MessageText text={t("apiKeys.endpoint.exampleCaNote")} /></p> : null}
+              <p><MessageText text={t("apiKeys.endpoint.exampleExportNote")} /></p>
             </div>
           </div>
         </Disclosure>

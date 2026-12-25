@@ -23,6 +23,7 @@ import {
   type SystemTablesCardProps,
   type SystemTablesStatusData,
 } from "../src";
+import { withoutMessageSpans } from "./message-html";
 
 const PHRASE = "RECREATE_DEMO_SYSTEM_TABLES";
 const routes = { databaseSettings: "/settings/database#adb-management", systemTables: "/settings/system-tables" };
@@ -85,7 +86,7 @@ function recreateButton(html: string): string {
 }
 
 function renderCard(client: QueryClient, props: Partial<SystemTablesCardProps> = {}) {
-  return renderToStaticMarkup(
+  return withoutMessageSpans(renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SystemTablesCard
@@ -98,7 +99,7 @@ function renderCard(client: QueryClient, props: Partial<SystemTablesCardProps> =
       </MemoryRouter>
     </QueryClientProvider>,
     // 識別子は区切りの後に折り返しの位置（<wbr>）を持つ（IdentifierText。#6299）。文字は変わらないので、文の照合では取り除く。
-  ).replaceAll("<wbr/>", "");
+  ).replaceAll("<wbr/>", ""));
 }
 
 describe("判定の helper", () => {

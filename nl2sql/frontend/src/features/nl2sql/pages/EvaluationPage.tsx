@@ -1,4 +1,5 @@
 import {
+  MessageText,
   ApiErrorBanner,
   apiErrorMessage,
   Button,
@@ -543,7 +544,7 @@ export function EvaluationPage() {
                 {/* 実行エンジンは 1 つ以上の選択が必要（engine_required）。 */}
                 <FieldLegend required>{t("qualityEvaluation.engines.label")}</FieldLegend>
                 <p id="quality-engines-hint" className="mt-1 text-xs leading-5 text-fg-muted">
-                  {t("qualityEvaluation.engines.hint")}
+                  <MessageText text={t("qualityEvaluation.engines.hint")} />
                 </p>
                 {availableEngineIds.length > 0 ? (
                   <BulkSelectionActions
