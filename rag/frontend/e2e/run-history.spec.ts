@@ -88,7 +88,7 @@ interface RunRow {
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
   graph_proof_available?: boolean;
   graph_diagnostics?: { seeds: number; duplicate_refs: number; generation_calls: number | null; embedding_calls: number; stops: string[] };
-  graph_search?: { mode: string; strategy: string; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
+  graph_search?: { mode: string; strategy: string; files?: number; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   wiki_run_id?: string | null;
