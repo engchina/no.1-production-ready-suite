@@ -1,19 +1,13 @@
 """別名の宣言、出典と文書選択。"""
 
 from dataclasses import replace
-from unittest.mock import Mock
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.api.routes import graph_search as api
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
-from app.mcp import graph_tools as mcp
-from app.mcp.file_selection import FileSelection
 from app.rag.graph_aliases import for_save, rebind, verified
 from app.rag.graph_search import _id
 from app.schemas.graph_governance import AliasProof, GraphEdit
-from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 from tests.test_graph_http import client as client
 
 SOURCE = Evidence("d", "v", "c", "🍎略称", (), 1, 1, "合成文書")
@@ -68,49 +62,3 @@ def test_rekey_build_verifies_the_new_chunk_again() -> None:
     assert verified(new, updated) == {"略称": "d"}
     with pytest.raises(ValueError):
         rebind(NODE, replace(new, evidence=(replace(SOURCE, text="変更"),)), EDIT)
-
-
-def test_document_choices_and_lookup_are_scoped(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(api, "load_authorized_graph", Mock(return_value=GRAPH))
-    endpoint = "/graph/alias-documents"
-    assert ROUTE_PERMISSIONS["GET", endpoint] == {MENU_GRAPH_SEARCH}
-    assert ROUTE_PERMISSIONS["GET", "/knowledge-bases/{knowledge_base_id}" + endpoint] == frozenset(
-        GRAPH_ACTIONS
-    )
-    url = endpoint + "?profile_id=p&kb_id=a"
-    expected = {"items": [{"id": "d", "name": "合成文書"}], "partial": False}
-    assert client.get(url).json()["data"] == expected
-    assert client.get("/knowledge-bases/a" + endpoint).json()["data"] == expected
-    assert client.get(url + "x").status_code == 404
-    payload = {"mode": "entity", "question": "略称", "profile_id": "p", "kb_ids": ["a"]}
-    assert not client.post("/graph/search", json=payload).json()["data"]["nodes"]
-    payload["alias_document_id"] = "d"
-    assert (
-        client.post("/graph/search", json=payload).json()["data"]["nodes"][0]["label"] == "対象名"
-    )
-    assert client.post("/graph/search", json={**payload, "kb_ids": ["a", "b"]}).status_code == 422
-    payload["alias_document_id"] = "other"
-    assert not client.post("/graph/search", json=payload).json()["data"]["nodes"]
-    monkeypatch.setattr(
-        api, "load_authorized_graph", Mock(side_effect=[GRAPH, AuthorizedGraph((), (), False)])
-    )
-    denied = client.get(url)
-    assert denied.status_code == 404 and "合成文書" not in denied.text
-
-
-def test_mcp_requires_both_single_kb_and_single_document(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mcp, "load_authorized_graph", Mock(return_value=GRAPH))
-    monkeypatch.setattr(mcp, "get_profile_scope", Mock(return_value={"a": "A", "b": "B"}))
-    args = mcp.Search(
-        search_answer_profile_id="p", query="略称", mode="entity", knowledge_base_ids=["a"]
-    )
-    assert not mcp._read(Mock(), args).nodes
-    args.file_selection = FileSelection(include=["d"])
-    assert mcp._read(Mock(), args).nodes
-    args.knowledge_base_ids = None
-    assert not mcp._read(Mock(), args).nodes
-    args.knowledge_base_ids = ["a"]
-    args.file_selection = FileSelection(include=["d"], exclude=["d"])
-    assert not mcp._read(Mock(), args).nodes

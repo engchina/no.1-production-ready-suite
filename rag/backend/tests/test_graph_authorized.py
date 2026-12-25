@@ -354,7 +354,7 @@ async def test_published_description_ranges_are_exclusive_to_current_ui_results(
     edge = _row(3, chunk_id="edge", source_id=1, target_id=2, edit_json={"description": "原文"})
 
     async def read(
-        operation: Callable[[Mock], GraphSearchResult],
+        operation: Callable[[Mock], GraphSearchResult], timeout: float | None = None
     ) -> ApiResponse[GraphSearchResult]:
         return ApiResponse(data=operation(db))
 
@@ -474,7 +474,7 @@ async def test_source_labels_only_reach_the_current_display(
     from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 
     async def read(
-        operation: Callable[[Mock], GraphSearchResult],
+        operation: Callable[[Mock], GraphSearchResult], timeout: float | None = None
     ) -> ApiResponse[GraphSearchResult]:
         return ApiResponse(data=operation(db))
 

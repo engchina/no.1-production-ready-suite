@@ -18,9 +18,7 @@ import app.rag.pipeline as pipeline_module
 from app.api.routes import search as search_route
 from app.config import Settings, get_settings
 from app.main import app
-from app.rag import graph_answer
 from app.rag.evaluation import EvaluationRunner
-from app.rag.graph_answer import GraphHandoff
 from app.rag.pipeline import RagPipeline
 from app.rag.search_answer_profile_config import (
     SearchAnswerProfileConfig,
@@ -166,37 +164,16 @@ async def test_evaluation_runs_cases_with_answer_engine() -> None:
     assert metrics.required_evidence_recall is None
 
 
-@pytest.mark.parametrize(
-    ("path", "body"),
-    [
-        ("/api/search", {"search_answer_profile_id": "bv-1", "query": "受注の登録方法は？"}),
-        (
-            "/api/graph/answer",
-            {
-                "profile_id": "bv-1",
-                "question": "受注の登録方法は？",
-                "source_ids": ["s_" + "0" * 64],
-            },
-        ),
-    ],
-    ids=["search", "graph-answer"],
-)
-def test_published_answer_labels_reach_answer(
-    monkeypatch: MonkeyPatch, path: str, body: dict[str, Any]
-) -> None:
+def test_published_answer_labels_reach_answer(monkeypatch: MonkeyPatch) -> None:
     """公開した言語資源の見出しが、本物の回答フローの回答に出る(#7096。D-2181)。"""
-    oracle = _install_real_pipeline(
+    _install_real_pipeline(
         monkeypatch, {"bv-1": SearchAnswerProfileConfig(knowledge_base_ids=["kb-1"])}
     )
-
-    async def selected(*_args: object) -> GraphHandoff:
-        return GraphHandoff("bv-1", ("s_" + "0" * 64,), tuple(oracle.chunks), {})
-
-    monkeypatch.setattr(search_route, "select_graph_sources", selected)
-    monkeypatch.setattr(graph_answer, "select_graph_sources", selected)
     install_published_language(monkeypatch, {"answer_labels": {"citation_prefix": "合成の出典＝"}})
 
-    response = client.post(path, json=body)
+    response = client.post(
+        "/api/search", json={"search_answer_profile_id": "bv-1", "query": "受注の登録方法は？"}
+    )
 
     assert response.status_code == 200, response.text
     answer = response.json()["data"]["answer"]

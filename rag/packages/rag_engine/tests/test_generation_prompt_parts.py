@@ -52,7 +52,7 @@ def test_only_marks_present_on_the_evidence_are_explained() -> None:
 def test_word_based_evidence_tags_are_not_part_of_the_reading_rules() -> None:
     """語の一致で付ける印はやめた。形から分かる読み方だけが残る（#4668）。"""
     keys = grounded.reading_line_keys(grounded.EVIDENCE_READING_PROMPT)
-    assert keys == ["image_generated", "補助情報", "wiki_relations", "画面の値", "表の値", "回答候補"]
+    assert keys == ["image_generated", "補助情報", "wiki_relations", "graph_relations", "画面の値", "表の値", "回答候補"]
     assert not any(tag in " ".join(keys) for tag in ("definition", "operation_entry", "completion", "constraint", "multi_condition"))
     assert "aggregate_only" not in " ".join(keys)
     tagged = grounded.tag_spans(
@@ -103,6 +103,13 @@ def test_wiki_relations_are_explained_only_when_a_source_carries_them() -> None:
     line = next(line for line in grounded.EVIDENCE_READING_PROMPT.splitlines() if line.startswith("- wiki_relations: "))
     assert "優先" not in line  # どちらを適用するかの判断はこの行に書かない
     assert "wiki_relations" not in grounded.generation_system_prompt()
+
+
+def test_graph_relations_are_explained_only_when_a_source_carries_them() -> None:
+    context = {"document_name": "synthetic.pdf", "graph_relations": ["対象A -> 対象B: 合成の関係"]}
+    assert "- graph_relations: " not in reading_part([span()])
+    assert reading_part([span(source_context=context)]).count("- graph_relations: ") == 1
+    assert "graph_relations" not in grounded.generation_system_prompt()
 
 
 def test_screen_values_are_explained_for_image_evidence_or_attached_images() -> None:

@@ -4,7 +4,7 @@ import {
   staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
-import { ArrowLeft, ArrowRight, Focus, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, Focus, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
@@ -14,7 +14,6 @@ import { paginationLabels } from "@/lib/pagination-labels";
 import type { GovernanceItem } from "./GraphGovernance";
 import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
-import { GraphStartChoice, type StartChoice } from "./GraphStartChoice";
 import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
@@ -22,7 +21,6 @@ import { combine, layoutPath, publishedAssessment, publishedDescription, type Sc
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphRecommendation } from "./GraphRecommendation";
-import { GraphAnswerPanel } from "./GraphAnswerPanel";
 import { GraphChatButton } from "./GraphChatButton";
 
 const labels = explorerLabels(t("graph.title"));
@@ -50,23 +48,23 @@ type Props = {
   recommendKbIds?: string[];
   onSuggest?: (source: { id: string; kb_id: string }) => void;
   onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
-  scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  scope: Scope; onStale: (reason?: "references") => void; profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
   searching?: { label: string; spinner: boolean; paths: boolean };
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
-  start?: StartChoice;
   pathRequest?: Extract<Search, { op: "paths" }>;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searching, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searching, full, scope, onStale, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
-  const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" : "graph"));
+  const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" :
+    !layers.base.nodes.length && layers.base.sources?.length ? "sources" : "graph"));
   // 一覧や経路で開いたときは、図を初めて表示するまで画布を作らない。
   const [graphOpened, setGraphOpened] = useState(view === "graph");
   const [selected, setSelected] = useState<string[]>([]);
@@ -84,8 +82,10 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   const [listSize, setListSize] = useState(25);
   const [layoutSlot, setLayoutSlot] = useState<HTMLElement | null>(null);
   const loaded = useMemo(() => combine(layers), [layers]);
-  const sourceLabels = useMemo(() => sourceHeadings(loaded), [loaded]);
+  const sourceLabels = useMemo(() => sourceHeadings(loaded, names), [loaded, names]);
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
+  // 質問に近い順の原文。図に出たエンティティや関係の根拠でない原文も含む。
+  const originals = (loaded.sources ?? []).flatMap((id) => result.evidence.filter((ref) => ref.id === id));
   const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
   }])).values()], [loaded]);
@@ -143,7 +143,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
     setHiddenKinds(next);
     if (edge && next.has(relation(edge))) choose([]);
   }
-  const visibleEvidence = new Set([...nodes, ...edges].flatMap((item) => item.evidence_ids));
+  const visibleEvidence = new Set([...[...nodes, ...edges].flatMap((item) => item.evidence_ids), ...originals.map((ref) => ref.id)]);
   const endpoints = [empty, ...nodes.map((n) => ({ value: n.id, label: [n.label, n.kb_name].join(" · ") }))];
   function choose(ids: string[]) {
     setSelected(ids);
@@ -232,7 +232,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
             <SourceQuote>{description.text}</SourceQuote>
             <GraphSource heading={sourceLabels.headings.get(description.source.id)} source={description.source} />
           </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
-          {node?.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
+          {node?.ranks.graph != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.graph })}</p>}
           {edge && <p>{directionLabel(edge)}</p>}
           {edge && !edge.same_identity && <p>{t("graph.review.filter")} · {t(`graph.review.${assessments.get(edge.id)?.status ?? "unknown"}`)}</p>}
           {conditionFiltered && <p className="text-sm text-fg-muted">{t("graph.review.filtered")}</p>}
@@ -302,7 +302,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
   ];
   const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
   // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
-  const replaces = !loaded.nodes.length || !!(start || result.fallback_reason) || notices.some(Boolean) || (view === "paths" && !paths.length);
+  const none = !loaded.nodes.length && !loaded.sources?.length;
+  const replaces = none || notices.some(Boolean) || (view === "paths" && !paths.length);
   const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
     activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={replaces ? 0 : REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
@@ -330,7 +331,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
         if (next === "graph") setGraphOpened(true);
         setView(next);
       }} items={[
-        { id: "graph", label: t("wiki.search.graph"), icon: Network }, { id: "list", label: t("wiki.search.list"), icon: List },
+        { id: "graph", label: t("wiki.search.graph"), icon: Network },
+        ...(loaded.sources?.length ? [{ id: "sources", label: t("graph.sources"), icon: FileText, count: originals.length }] : []), { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -339,32 +341,25 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
             profileId={profileId} kbIds={recommendKbIds} question={question} narrow={narrow} onCite={onCite}
             onStale={() => onStale("references")} headings={sourceLabels.headings}
             evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id) && recommendKbIds.includes(ref.kb_id))} /> : null}
-        {profileId && !!answerLimit && auth.hasPermission(MENU_PERMISSIONS.chat) &&
-          <GraphAnswerPanel key={JSON.stringify([profileId, question, answerLimit, [...visibleEvidence]])}
-            profileId={profileId} question={question} limit={answerLimit} narrow={narrow} disabled={busy}
-            headings={sourceLabels.headings} evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id))} />}
+        {question && <GraphChatButton profileId={profileId} question={question} />}
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}
       </div>
     </div>
-    {!loaded.nodes.length && <div className="px-3 py-1 empty:hidden">{pager}</div>}
-    {progress || (start && question ? <GraphStartChoice start={start} question={question} narrow={narrow} notices={notices}
-      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> :
-      <CombinedBanner className="mx-3 mt-3" items={[result.fallback_reason && { id: "fallback", severity: "info",
-        title: t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback"),
-        children: t(`graph.reason.${result.fallback_reason}`) }, ...notices]} />)}
-    {!loaded.nodes.length ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
+    {none && <div className="px-3 py-1 empty:hidden">{pager}</div>}
+    {progress || <CombinedBanner className="mx-3 mt-3" items={notices} />}
+    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
-            <span>{t("graph.method", { method: t(`graph.${result.strategy}`) })}</span>
           </div>{pager}</div>
           <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
-            <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
+            {/* 種類はエンティティの絞り込みなので、原文の一覧では出さない。 */}
+            {view !== "sources" && <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
-              onValueChange={(value) => { setFilter(value); choose([]); }} />
+              onValueChange={(value) => { setFilter(value); choose([]); }} />}
             <GraphFilters result={loaded} labels={sourceLabels} value={sources} onChange={(value) => { setSources(value); choose([]); }}
               kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
             {/* 配置の選択は図の部品が描く。図以外の表示では出さない。 */}
@@ -373,7 +368,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
               ids={view === "paths" ? [...new Set(paths.flatMap((p) => [...p.nodes, ...p.edges]))] : [...nodes, ...edges].map((item) => item.id)} onStale={onStale} busy={busy} />
             {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
           </div>
-          {!nodes.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
+          {!nodes.length && !!loaded.nodes.length && view !== "sources" && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy", container: layoutSlot,
@@ -382,6 +377,16 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, start, searchi
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
+          </TabPanel>
+          <TabPanel idPrefix="graph-results" id="sources" value={view} className={column}>
+            <ListScrollRegion className={region} label={t("graph.sources")}>
+              {originals.map((ref) => <article key={ref.id} className="space-y-2 break-words border-b border-border py-3 last:border-0">
+                <GraphSource heading={sourceLabels.headings.get(ref.id)} source={ref} />
+                <SourceQuote>{ref.text}</SourceQuote>
+                <GraphChatButton profileId={profileId} evidence={ref} question={question} name={sourceLabels.headings.get(ref.id) ?? t("graph.evidence")} />
+              </article>)}
+            </ListScrollRegion>
+            {!originals.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="list" value={view} className={column}>
             {!!listRows.length && <div className={`space-y-2 ${column}`}>

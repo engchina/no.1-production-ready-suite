@@ -5405,8 +5405,9 @@ export interface StorageFailure {
   error_code: string | null;
 }
 
-export type GraphExecutedStrategy = "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
-export type GraphRequestedStrategy = "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
+export type GraphExecutedStrategy = "graph" | "keyword" | "traversal" | "browse" | "select_ai";
+/** 実行の記録に残る検索方法。やめた方法の記録も読める（#7171）。 */
+export type GraphRecordedStrategy = GraphExecutedStrategy | "sql" | "pgq" | "vector" | "hybrid";
 export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "start_invalid" | "start_mismatch" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
 
 export interface RunDetail extends RunSummary {
@@ -5440,8 +5441,8 @@ export interface RunDetail extends RunSummary {
     stops: ("seeds" | "time" | "visits" | "fanout" | "nodes" | "edges" | "evidence" | "paths")[];
   } | null;
   graph_search?: {
-    mode: "question" | "entity"; strategy: GraphExecutedStrategy; nodes: number; edges: number;
-    requested_strategy?: GraphRequestedStrategy | null;
+    mode: "question" | "entity"; strategy: GraphRecordedStrategy; nodes: number; edges: number;
+    requested_strategy?: GraphRecordedStrategy | null;
     fallback_reason?: GraphFallbackReason | null;
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
   } | null;

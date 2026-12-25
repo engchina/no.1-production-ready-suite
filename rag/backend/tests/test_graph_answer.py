@@ -2,19 +2,21 @@
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from hashlib import sha256
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from app.clients import graph_authorized as auth
 from app.clients import graph_query
-from app.clients.graph_query import GraphSource
+from app.clients.graph_query import GraphHead, GraphHits, GraphSource, source_key
 from app.clients.oracle import SearchHits
 from app.config import Settings
 from app.rag import answer_engine as engine
 from app.rag import graph_answer as ga
+from app.rag import graph_lookup
 from app.schemas.search import RetrievedChunk, SearchRequest
 
 
@@ -33,20 +35,21 @@ def _hit(i: int) -> GraphSource:
     return GraphSource(f"doc{i}", "v", f"chunk{i}", sha256(f"原文{i}".encode()).hexdigest())
 
 
+def _head(kb: str) -> GraphHead:
+    return GraphHead(kb, "b", "G")
+
+
+def _key(i: int) -> str:
+    return source_key(_head("A"), _hit(i))
+
+
 @pytest.fixture
 def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     data = Mock()
     data.scope.return_value = {"A": "合成", "C": "他"}
-
-    def refs(i: int) -> tuple[auth.Evidence, ...]:
-        return (auth.Evidence("doc" + str(i), "v", "chunk" + str(i), "原文" + str(i), (), i, i),)
-
-    nodes = tuple(
-        auth.AuthorizedNode("A", "合成", "b", i, None, None, refs(i), label, "primary")
-        for i, label in enumerate(("起点", "終点"), 1)
-    )
-    edge = auth.AuthorizedEdge("A", "合成", "b", 1, None, None, refs(1), 1, 2)
-    data.load.return_value = auth.AuthorizedGraph(nodes, (edge,), False)
+    refs = {i: auth.Evidence(f"doc{i}", "v", f"chunk{i}", f"原文{i}", (), i, i) for i in (1, 2)}
+    data.edge = auth.AuthorizedEdge("A", "合成", "b", 7, None, None, (refs[1],), 1, 2)
+    data.load.return_value = auth.AuthorizedGraph((), (data.edge,), False)
     data.rows.return_value = [
         dict(
             chunk_id=r.chunk_id,
@@ -56,14 +59,20 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
             chunk_index=0,
             metadata_json={},
         )
-        for r in (refs(2)[0], refs(1)[0])
+        for r in (refs[2], refs[1])
     ]
+    data.head.side_effect = lambda _conn, kb: _head(kb) if kb != "C" else None
+    data.query.return_value = GraphHits([_hit(1), _hit(2)], [], {})
     monkeypatch.setattr(ga, "get_profile_scope", data.scope)
     monkeypatch.setattr(ga, "load_authorized_graph", data.load)
-    data.query.return_value = [_hit(1), _hit(2)]
-    monkeypatch.setattr(ga, "query_graph", data.query)
+    monkeypatch.setattr(ga, "graph_head", data.head)
     monkeypatch.setattr(ga, "_fetch_all", data.rows)
     monkeypatch.setattr(ga, "_oracle_retrieval_where", Mock(return_value=("1=1", {})))
+    monkeypatch.setattr(graph_lookup, "graph_head", data.head)
+    monkeypatch.setattr(graph_lookup, "query_graph", data.query)
+    monkeypatch.setattr(graph_lookup, "with_same_names", lambda _conn, _head, nodes: set(nodes))
+    copied = {i: _hit(i) for i in (1, 2)}
+    monkeypatch.setattr(graph_query, "_sources", lambda _conn, _head, ids=None: copied)
 
     async def transaction(op: Callable[..., Any]) -> Any:
         return op(data.conn)
@@ -78,7 +87,7 @@ async def test_finds_originals_in_the_profile_and_requested_scope_only(db: Mock)
     assert [r.text for r in result.chunks] == ["原文1", "原文2"]
     db.scope.assert_called_once_with(db.conn, "profile", for_answer=True)
     # 要求（A・B）とプロファイル（A・C）の積だけを、KB ごとに 1 回探す。
-    db.query.assert_called_once_with(db.conn, "A", "起点", limit=40)
+    db.query.assert_called_once_with(db.conn, _head("A"), "起点", limit=40)
     await result.recheck(db)
     db.query.assert_called_once()
     del db.rows.return_value[0]
@@ -129,51 +138,56 @@ async def test_graphs_are_merged_by_rank_and_one_failure_keeps_the_others(
     db: Mock, caplog: pytest.LogCaptureFixture
 ) -> None:
     db.scope.return_value = {"A": "合成", "B": "合成"}
-    db.query.side_effect = [[_hit(1), _hit(2)], [_hit(2)]]
+    db.query.side_effect = [
+        GraphHits([_hit(1), _hit(2)], [], {}),
+        GraphHits([_hit(2)], [], {}),
+    ]
     result = await ga.graph_answer(db, _request(), depth=5, per_document=0)
     assert result and [r.chunk_id for r in result.chunks] == ["chunk2", "chunk1"]
     failure = RuntimeError("合成の失敗")
-    db.query.side_effect = [failure, [_hit(1)]]
+    db.query.side_effect = [failure, GraphHits([_hit(1)], [], {})]
     result = await ga.graph_answer(db, _request(), depth=5, per_document=0)
     assert result and [r.chunk_id for r in result.chunks] == ["chunk1"]
     assert result.error is failure
     [record] = [r for r in caplog.records if r.message == "graph_query_failed"]
     assert record.__dict__["knowledge_base_id"] == "A"
-    db.query.side_effect = [failure, []]
+    db.query.side_effect = [failure, GraphHits([], [], {})]
     with pytest.raises(RuntimeError):
         await ga.graph_answer(db, _request(), depth=5, per_document=0)
 
 
-def test_official_query_maps_fragments_to_originals_in_rank_order(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    name = "RAG_G_" + "A" * 20
-    head = Mock(return_value={"graph_name": name})
-    found = [{"source": {"source_key": {"ID": i}}} for i in (7, 3, 7, 9)]
-    rows = [
-        dict(id=i, document_id=f"doc{i}", chunk_set_id="v", chunk_id=f"c{i}", text_sha256="h")
-        for i in (3, 7)
-    ]
-    fetch = Mock(return_value=rows)
-    monkeypatch.setattr(graph_query, "_fetch_one", head)
-    monkeypatch.setattr(graph_query, "_fetch_all", fetch)
-    cursor = MagicMock()
-    cursor.__enter__.return_value = cursor
-    cursor.var.return_value.getvalue.return_value = json.dumps({"chunks": found})
-    conn = Mock()
-    conn.cursor.return_value = cursor
-    hits = graph_query.query_graph(conn, "A", "合成の質問", limit=8)
-    assert [hit.chunk_id for hit in hits] == ["c7", "c3"]
-    sql, binds = cursor.execute.call_args.args
-    # 読めない原文も使って回答を作る `generate_answer` は使わない。
-    assert "generate_answer=>FALSE" in sql and "search_type=>'HYBRID'" in sql
-    assert binds["name"] == name and json.loads(binds["params"]) == {"topk_chunks": 8}
-    head.return_value = {"graph_name": "RAG_G_X"}
-    with pytest.raises(ValueError):
-        graph_query.query_graph(conn, "A", "合成の質問", limit=8)
-    head.return_value = None
-    assert graph_query.query_graph(conn, "A", "合成の質問", limit=8) == []
-    cursor.execute.assert_called_once()
+@pytest.mark.parametrize("case", ["ok", "unreadable", "hidden_edge", "beyond_depth"])
+async def test_relations_reach_the_chat_only_with_readable_originals(db: Mock, case: str) -> None:
+    """見つかった関係は、根拠の原文を今も全部読めるときだけ渡す（D-7164）。"""
+    text = "起点 -> 終点: 合成の関係"
+    db.query.return_value = GraphHits([_hit(1)], [1, 2], {7: text, 8: "見えない関係"})
+    both = (*db.edge.evidence, auth.Evidence("doc2", "v", "chunk2", "原文2", (), 2, 2))
+    db.load.return_value = auth.AuthorizedGraph((), (replace(db.edge, evidence=both),), False)
+    if case == "unreadable":
+        del db.rows.return_value[0]
+    if case == "hidden_edge":
+        db.load.return_value = auth.AuthorizedGraph((), (), False)
+    depth = 1 if case == "beyond_depth" else 5
+    result = await ga.graph_answer(db, _request(), depth=depth, per_document=0)
+    assert result
+    db.load.assert_called_once_with(db.conn, knowledge_base_ids=["A"], only={"A": {1, 2}})
+    given = {c.chunk_id: c.metadata.get("graph_relations") for c in result.chunks}
+    assert (
+        given
+        == {
+            # 関係の根拠の原文も候補に足し、両方に関係を付ける。
+            "ok": {"chunk1": [text], "chunk2": [text]},
+            "unreadable": {"chunk1": None},
+            "hidden_edge": {"chunk1": None},
+            "beyond_depth": {"chunk1": [text]},
+        }[case]
+    )
+    await result.recheck(db)
+    if case == "beyond_depth":
+        # 候補に入らなかった根拠も、回答の前に読み直す。
+        del db.rows.return_value[0]
+        with pytest.raises(ga.GraphSourcesChanged):
+            await result.recheck(db)
 
 
 def test_saved_profile_switch_must_be_true(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -238,7 +252,7 @@ async def test_engine_records_a_partial_graph_failure_and_keeps_the_found_source
     db: Mock,
 ) -> None:
     db.scope.return_value = {"A": "合成", "B": "合成"}
-    db.query.side_effect = [RuntimeError("合成の失敗"), [_hit(2)]]
+    db.query.side_effect = [RuntimeError("合成の失敗"), GraphHits([_hit(2)], [], {})]
     db.search_many = AsyncMock(return_value=[SearchHits([])])
     genai = Mock()
     genai.embed = AsyncMock(return_value=[[1.0]])
@@ -260,10 +274,9 @@ async def test_engine_records_a_partial_graph_failure_and_keeps_the_found_source
 async def test_selected_version_is_reread_and_not_subject_to_automatic_switch(db: Mock) -> None:
     from fastapi import HTTPException
 
-    from app.rag.graph_search import _id
     from app.schemas.chat import ChatMessageRequest
 
-    source_id = _id(db.load.return_value.nodes[0], "s", "doc1", "v", "chunk1")
+    source_id = _key(1)
     request = ChatMessageRequest(content="合成", graph_source_id=source_id)
     assert request.graph_source_id == source_id
     filters = _request().filters
@@ -344,12 +357,7 @@ async def test_chat_rejects_unauthorized_or_conflicting_graph_selection(
 async def test_selected_graph_sources_require_every_original(db: Mock) -> None:
     from fastapi import HTTPException
 
-    from app.rag.graph_search import _id
-
-    keys = tuple(
-        _id(node, "s", node.evidence[0].document_id, "v", node.evidence[0].chunk_id)
-        for node in db.load.return_value.nodes
-    )
+    keys = (_key(1), _key(2))
     selected = await ga.select_graph_sources(db, "profile", keys, _request().filters)
     assert [c.chunk_id for c in selected.chunks] == ["chunk1", "chunk2"]
     assert selected.chunk_sources == {"chunk1": keys[0], "chunk2": keys[1]}
@@ -363,7 +371,6 @@ async def test_selected_graph_sources_require_every_original(db: Mock) -> None:
 
 async def test_handoff_and_automatic_sources_use_one_lob_mode(db: Mock) -> None:
     from app.clients.oracle_read_stats import lobs_as_values_enabled, read_lobs_as_values
-    from app.rag.graph_search import _id
 
     modes: list[bool] = []
 
@@ -373,7 +380,7 @@ async def test_handoff_and_automatic_sources_use_one_lob_mode(db: Mock) -> None:
 
     db.rows.side_effect = fetch
     req = _request()
-    source_id = _id(db.load.return_value.nodes[0], "s", "doc1", "v", "chunk1")
+    source_id = _key(1)
     before = lobs_as_values_enabled()
     chosen = await ga.select_graph_source(db, "profile", source_id, req.filters)
     with read_lobs_as_values():

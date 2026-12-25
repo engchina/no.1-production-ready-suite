@@ -98,7 +98,7 @@ count_of() {
 assert_not_contains "${site_all_https}" "graph/suggestions" "RAG の消した API（Graph の型の提案。#6998）の経路を残さない"
 assert_not_contains "${site_all_https}" "graph/previews" "RAG の消した API（Graph の試し抽出。#6998）の経路を残さない"
 assert_contains "${site_all_https}" "search-answer-profiles/[^/]+/support-guides/[^/]+/try|" "RAG の業務ガイドを試すは長い timeout"
-assert_contains "${site_all_https}" "graph/answer|" "Graph の選択原文からの回答も長い timeout（#6565）"
+assert_not_contains "${site_all_https}" "graph/answer" "RAG の消した API（Graph の選択原文からの回答。#7171）の経路を残さない"
 assert_not_contains "${site_all_https}" "search/answers/" "RAG の消した API（資料を選び直す回答し直し。#6053）の経路を残さない"
 assert_contains "${site_all_https}" "location ~ ^/nl2sql/api/(nl2sql/analyze|nl2sql/reverse/deep|" "NL2SQL の LLM の同期の API は長い timeout"
 assert_contains "${site_all_https}" "nl2sql/db-admin-chat/conversations/[^/]+/turns/[^/]+/analyze-error" "保存したターンの分析は長い timeout"

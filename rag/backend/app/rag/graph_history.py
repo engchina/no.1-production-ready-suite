@@ -7,9 +7,10 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
+from app.clients.graph_authorized import get_profile_scope
+from app.clients.graph_query import graph_head, locate_sources
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
-from app.rag.graph_search import _id
+from app.rag.graph_answer import _current, readable
 from app.schemas.search import RetrievedChunk
 
 
@@ -62,15 +63,17 @@ def _verify(conn: OracleConnectionProtocol, groups: dict[str, set[Proof]]) -> se
             continue
         if not keys:
             continue
-        graph = load_authorized_graph(conn, knowledge_base_ids=sorted(keys))
-        for items in (graph.nodes, graph.edges):
-            for item in items:
-                for source in item.evidence:
-                    key = _id(item, "s", source.document_id, source.chunk_set_id, source.chunk_id)
-                    proof = Proof(profile, key, source.document_id, source.chunk_id, source.text)
-                    if proof in expected:
-                        verified.add(proof)
-    return verified
+        heads = [head for key in sorted(keys) if (head := graph_head(conn, key))]
+        found = locate_sources(conn, heads, {proof.source for proof in expected})
+        current = _current(
+            conn,
+            [hit.chunk_id for _, hit in found.values()],
+            {"knowledge_base_id": ",".join(sorted(keys))},
+        )
+        for key, (_, hit) in found.items():
+            if chunk := readable(current, hit):
+                verified.add(Proof(profile, key, chunk.document_id, chunk.chunk_id, chunk.text))
+    return verified & {proof for group in groups.values() for proof in group}
 
 
 async def verified_documents(

@@ -1,0 +1,148 @@
+"""公式の関数と GRAPH_TABLE の呼び方、KB ごとの候補の合わせ方（D-7164）。"""
+
+import json
+from typing import Any
+from unittest.mock import MagicMock, Mock
+
+import pytest
+
+from app.clients import graph_query as query
+from app.clients.graph_query import GraphHead, GraphHits, GraphSource
+from app.rag import graph_lookup as lookup
+from app.rag.graph_search import item_key
+
+NAME = "RAG_G_" + "A" * 20
+HEAD = GraphHead("kb", "build", NAME)
+
+
+def _source(i: int) -> dict[str, object]:
+    return dict(id=i, document_id=f"doc{i}", chunk_set_id="v", chunk_id=f"c{i}", text_sha256="h")
+
+
+def test_official_function_returns_originals_entities_and_relations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found = {
+        "chunks": [{"source": {"source_key": {"ID": i}}} for i in (7, 3, 7, 9)],
+        "entities": [{"entity_id": 2}],
+        "relationships": [
+            {
+                "relationship_id": 5,
+                "source_entity_id": 2,
+                "target_entity_id": 4,
+                "relationship_summary": "合成の関係",
+            }
+        ],
+    }
+    monkeypatch.setattr(query, "_fetch_all", Mock(return_value=[_source(3), _source(7)]))
+    cursor = MagicMock()
+    cursor.__enter__.return_value = cursor
+    cursor.var.return_value.getvalue.return_value = json.dumps(found)
+    conn = Mock()
+    conn.cursor.return_value = cursor
+    hits = query.query_graph(conn, HEAD, "合成の質問", limit=8)
+    assert [hit.chunk_id for hit in hits.sources] == ["c7", "c3"]
+    # 見つかった関係の両端も、図に出すノードに含める。
+    assert hits.entities == [2, 4] and hits.relations == {5: "合成の関係"}
+    sql, binds = cursor.execute.call_args.args
+    # 読めない原文も使って回答を作る `generate_answer` は使わない。
+    assert "generate_answer=>FALSE" in sql and "search_type=>'HYBRID'" in sql
+    assert binds["name"] == NAME and "合成の質問" not in sql
+    assert json.loads(binds["params"]) == {
+        "topk_chunks": 8,
+        "topk_entities": 10,
+        "topk_relationships": 20,
+    }
+
+
+def test_only_a_published_graph_with_a_known_name_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    fetch = Mock(return_value={"graph_name": NAME, "build_id": "build"})
+    monkeypatch.setattr(query, "_fetch_one", fetch)
+    assert query.graph_head(Mock(), "kb") == HEAD
+    fetch.return_value = None
+    assert query.graph_head(Mock(), "kb") is None
+    fetch.return_value = {"graph_name": NAME + '" X', "build_id": "build"}
+    with pytest.raises(ValueError):
+        query.graph_head(Mock(), "kb")
+
+
+@pytest.mark.parametrize(
+    ("direction", "pattern"),
+    [
+        ("out", "(v0 IS entity)-[r1 IS relation]->(v1 IS entity)"),
+        ("in", "(v0 IS entity)<-[r1 IS relation]-(v1 IS entity)"),
+        ("both", "(v0 IS entity)-[r1 IS relation]-(v1 IS entity)"),
+    ],
+)
+def test_walk_reads_each_length_with_fixed_graph_table_sql(
+    monkeypatch: pytest.MonkeyPatch, direction: Any, pattern: str
+) -> None:
+    monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
+    fetch = Mock(side_effect=[[{"n0": 1, "n1": 2}], [{"n0": 1, "n1": 2, "n2": 3}]])
+    monkeypatch.setattr(query, "_fetch_all", fetch)
+    assert query.walk(Mock(), HEAD, {1}, direction=direction, hops=2, ends={3}) == {1, 2, 3}
+    (_, one, binds), (_, two, _) = (call.args for call in fetch.call_args_list)
+    assert f'GRAPH_TABLE ("{NAME}_P"' in one and pattern in one
+    # 番号は bind で渡し、同じエンティティへ戻る経路は読まない。
+    assert binds == {"starts": "[1]", "ends": "[3]"} and "n0<>n2" in two and "n1<>n2" in two
+
+
+def test_walk_needs_the_property_graph_and_a_bounded_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(query, "_fetch_one", Mock(return_value=None))
+    with pytest.raises(query.GraphRebuildRequired):
+        query.walk(Mock(), HEAD, {1}, direction="both", hops=1)
+    for hops in (0, 5):
+        with pytest.raises(ValueError):
+            query.walk(Mock(), HEAD, {1}, direction="both", hops=hops)
+
+
+@pytest.fixture
+def graphs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    hits: dict[str, Any] = {}
+    monkeypatch.setattr(
+        lookup, "graph_head", lambda _c, kb: GraphHead(kb, "b", NAME) if kb in hits else None
+    )
+
+    def run(_conn: object, head: GraphHead, _question: str, *, limit: int) -> GraphHits:
+        value = hits[head.knowledge_base_id]
+        if isinstance(value, Exception):
+            raise value
+        assert isinstance(value, GraphHits)
+        return value
+
+    monkeypatch.setattr(lookup, "query_graph", run)
+    monkeypatch.setattr(lookup, "with_same_names", lambda _c, _h, nodes: {*nodes, 99})
+    return hits
+
+
+def test_graphs_are_merged_by_rank_and_failures_are_kept(graphs: dict[str, Any]) -> None:
+    a, b = (GraphSource(f"doc{i}", "v", f"c{i}", "h") for i in (1, 2))
+    graphs["A"] = GraphHits([a, b], [1], {5: "関係"})
+    graphs["B"] = GraphHits([b], [1], {})
+    graphs["C"] = RuntimeError("合成の失敗")
+    found = lookup.find(Mock(), ["C", "B", "A", "none"], "質問", limit=5)
+    assert list(found.sources) == [b, a] and found.searched == 2
+    assert found.only == {"A": {1, 99}, "B": {1, 99}}
+    # 同じ番号でも KB と版が違えば別のノード・関係として扱う。
+    assert set(found.nodes) == {item_key(kb, "b", "n", 1) for kb in "AB"}
+    assert found.relations == {("A", "b", 5): "関係"}
+    assert isinstance(found.error, RuntimeError)
+
+
+def test_two_points_in_different_graphs_are_never_connected(
+    graphs: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    graphs.update(A=None, B=None)
+    keys = {kb: item_key(kb, "b", "n", 1) for kb in "AB"}
+    monkeypatch.setattr(query, "_fetch_all", Mock(return_value=[{"node_id": 1}, {"node_id": 2}]))
+    walk = Mock(return_value={1, 2})
+    monkeypatch.setattr(lookup, "walk", walk)
+    conn = Mock()
+    assert lookup.reach(conn, ["A", "B"], keys["A"], direction="both", hops=2, end=keys["B"]) == {}
+    # 範囲の外の KB の ID を渡しても、起点は見つからない。
+    assert lookup.reach(conn, ["B"], keys["A"], direction="both", hops=1) == {}
+    walk.assert_not_called()
+    assert lookup.reach(conn, ["A"], keys["A"], direction="both", hops=1) == {"A": {1, 2, 99}}
+    assert lookup.selected(conn, ["A", "B"], [keys["B"]]) == {"B": {1, 99}}

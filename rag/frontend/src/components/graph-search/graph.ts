@@ -1,6 +1,6 @@
-import { request, type GraphExecutedStrategy, type GraphRequestedStrategy, type GraphFallbackReason } from "@/lib/api";
+import { request, type GraphExecutedStrategy } from "@/lib/api";
 
-export type Scope = { answerLimit?: number; name: string; selectAi?: boolean; planKbId?: string; vector?: boolean; profileId?: string; kbId?: string };
+export type Scope = { name: string; profileId?: string; kbId?: string };
 type Item = {
   id: string; kb_id: string; kb_name: string; build_id: string;
   type_id: string | null; type_name: string | null; evidence_ids: string[];
@@ -26,7 +26,8 @@ export type Result = {
   paths: { nodes: string[]; edges: string[] }[];
   partial: boolean; truncated: boolean; page?: number; previous_cursor?: string | null; next_cursor?: string | null;
   strategy: GraphExecutedStrategy;
-  fallback_reason?: GraphFallbackReason | null;
+  /** 質問に近い順の原文の ID（`evidence` にある）。 */
+  sources?: string[];
 };
 export function publishedDescription(result: Result, item: Item) {
   return quote(result, item, result.description_ranges?.[item.id]);
@@ -55,24 +56,21 @@ function quote(result: Result, item: Item, span?: Span) {
 
 export type Direction = "both" | "out" | "in";
 export type Search = { cursor?: string } & (
-  | { op: "search"; alias_document_id?: string; mode: "question" | "entity" | "browse"; question: string; strategy: GraphRequestedStrategy }
+  | { op: "search"; mode: "question" | "browse"; question: string }
   | { op: "neighbors"; node_id: string; direction: Direction; prefer_new_evidence?: true }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 
-export type Start = { select_ai_start_id: string; select_ai_start_token: string };
-type Response = Result & { select_ai_start_ids?: string[]; select_ai_start_token?: string | null };
-
-export function searchGraph(scope: Scope, { op, ...input }: Search, start?: Start) {
+export function searchGraph(scope: Scope, { op, ...input }: Search) {
   const base = scope.profileId ? "/api/graph" : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph`;
-  const kb = "strategy" in input && input.strategy === "select_ai" ? scope.planKbId : scope.kbId;
-  const profile = scope.profileId ? { profile_id: scope.profileId, kb_ids: kb ? [kb] : undefined } : {};
+  const profile = scope.profileId ? { profile_id: scope.profileId, kb_ids: scope.kbId ? [scope.kbId] : undefined } : {};
   const limits = { search: [2, 50], neighbors: [1, 20], paths: [4, 50] };
   const [defaultHops, limit] = limits[op];
   const max_hops = "prefer_new_evidence" in input && input.prefer_new_evidence ? 2 : defaultHops;
-  return request<Response>(`${base}/${op}`, {
+  return request<Result>(`${base}/${op}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...profile, ...input, ...start, max_hops, limit }),
-  }, "strategy" in input && ["vector", "hybrid", "select_ai"].includes(input.strategy) ? { timeoutMs: 270_000 } : {});
+    body: JSON.stringify({ ...profile, ...input, max_hops, limit }),
+    // 質問の検索はサーバー側で 60 秒まで待つ。
+  }, "mode" in input && input.mode === "question" ? { timeoutMs: 70_000 } : {});
 }
 
 export type Layers = { base: Result; additions: Map<string, Result>; limitReached?: boolean };

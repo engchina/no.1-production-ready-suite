@@ -1287,7 +1287,6 @@ class Settings(
         le=12000,
         description="Wiki の埋め込みの入力に添える原文の文字数。引用に使う原文は切らない。",
     )
-    graph_vector_enabled: bool = False
     graph_select_ai_policy_json: str = ""
     graph_citation_policy_json: str = ""
     graph_recommend_hourly_calls: int = Field(default=0, ge=0, le=10000)

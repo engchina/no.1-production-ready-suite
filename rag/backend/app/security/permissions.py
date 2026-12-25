@@ -400,9 +400,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/graph/citations/recommend"): _any(MENU_GRAPH_SEARCH),
     ("POST", "/graph/citations"): _any(MENU_GRAPH_SEARCH),
     ("POST", "/graph/citations/suggestions"): _any(MENU_GRAPH_SEARCH),
-    ("POST", "/graph/answer"): _any(MENU_GRAPH_SEARCH),
-    ("GET", "/graph/alias-documents"): _any(MENU_GRAPH_SEARCH),
-    ("GET", f"{_KB}/graph/alias-documents"): _any(*GRAPH_ACTIONS),
     ("GET", "/graph/profiles/{profile_id}/scope"): _any(MENU_GRAPH_SEARCH),
     **{
         ("POST", prefix + path): permissions

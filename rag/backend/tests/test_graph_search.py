@@ -206,7 +206,7 @@ def test_exact_names_take_precedence_over_expansion_across_kbs() -> None:
 
 @pytest.mark.parametrize("direction", ["in", "out", "both"])
 def test_undirected_traversal_is_symmetric_but_preserves_original_endpoints(direction: str) -> None:
-    from app.rag.graph_search import VectorRanking, _Index
+    from app.rag.graph_search import _Index
 
     graph = _graph()
     graph.edges = graph.edges[:1]
@@ -222,13 +222,7 @@ def test_undirected_traversal_is_symmetric_but_preserves_original_endpoints(dire
         assert [(e.source, e.target, e.directed) for e in result.edges] == [(source, target, False)]
         result = search_graph(graph, req.model_copy(update={"node_id": a}), operation="neighbors")
         assert b in [n.id for n in result.nodes]
-    index = _Index()
-    index.load(graph, req, float("inf"))
-    key = next(iter(index.edges))
-    ranked = index.rerank(
-        [], VectorRanking({}, {key: 1}, (1, 1), 60), hybrid=False, direction=direction, hops=1
-    )
-    assert set(ranked) == {source, target}
+    key = result.edges[0].id
     graph.edges[0].target_id = 1
     loop = _Index()
     loop.load(graph, req, float("inf"))

@@ -1,39 +1,38 @@
 """検索・回答プロファイルの探索と KB 詳細の探索は権限も対象も分ける。"""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from time import monotonic, perf_counter
-from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel
 
-from app.api.errors import (
-    DatabaseReadFailedError,
-    DatabaseReadTimeoutError,
-    DatabaseUnavailableError,
-)
-from app.api.routes.search import _run_search_with_timeout, _search_run_recorder
-from app.clients import graph_vectors
-from app.clients.graph_adjacency import adjacency, pgq_available
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.graph_job_store import GraphJobs
-from app.clients.oci_genai import OciGenAiClient
+from app.clients.graph_query import GraphRebuildRequired
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag import graph_citation_plan, graph_recommend, graph_run_proof
+from app.rag.graph_answer import _current, graph_evidence, readable
 from app.rag.graph_citations import CitationQuestion, CitationResult, ManualCitation, citations
 from app.rag.graph_cross_kb_suggestions import Suggestions, suggest
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
+from app.rag.graph_lookup import (
+    QUESTION_TIMEOUT_SECONDS,
+    REBUILD_REQUIRED,
+    Found,
+    find,
+    reach,
+    selected,
+)
 from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
 from app.rag.graph_references import ReferenceInput, ReferencePreview, preview_references
 from app.rag.graph_search import _id, search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.observability import new_trace_id
-from app.rag.pipeline import BASIC_FLOW
 from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
@@ -43,11 +42,14 @@ from app.schemas.graph_search import (
     GraphSearchRequest,
     GraphSearchResult,
     Operation,
+    SourceLabel,
 )
 from app.schemas.history import GraphDiagnostics
-from app.schemas.search import SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
 from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH, MENU_HISTORY
+
+# 画面に一度に出す原文の数。
+_MAX_SOURCES = 100
 
 router = APIRouter(prefix="/graph")
 kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
@@ -58,15 +60,6 @@ class ScopeItem(BaseModel):
     select_ai: bool = False
     id: str
     name: str
-
-
-class AnswerInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    profile_id: str = Field(min_length=1, max_length=128)
-    question: str = Field(min_length=1, max_length=4096)
-    source_ids: list[Annotated[str, StringConstraints(pattern=r"^s_[0-9a-f]{64}$")]] = Field(
-        min_length=1, max_length=200
-    )
 
 
 @router.post("/references")
@@ -81,27 +74,6 @@ async def references(
             log_label="graph_references",
         )
     )
-
-
-@router.post("/answer")
-async def answer(http_request: Request, request: AnswerInput) -> ApiResponse[SearchResponse]:
-    principal = current_principal(http_request)
-    if not all(principal.has_permission(p) for p in (MENU_GRAPH_SEARCH, MENU_CHAT)):
-        raise HTTPException(403, "Graph 検索とチャットの権限が必要です。")
-    settings = get_settings()
-    if not settings.rag_chat_enabled:
-        raise HTTPException(404, "チャットは無効です。")
-    enforce_rate_limit("search", http_request)
-    keys = tuple(request.source_ids)
-    if len(set(keys)) != len(keys) or len(keys) > settings.rag_search_top_k_default:
-        raise HTTPException(422, "選んだ原文の件数を確認してください。")
-    search = SearchRequest(
-        query=request.question, search_answer_profile_id=request.profile_id, generate_answer=True
-    )
-    result = await _run_search_with_timeout(
-        search, flow=BASIC_FLOW, run_recorder=_search_run_recorder(search), graph_sources=keys
-    )
-    return ApiResponse(data=result)
 
 
 def _recommend_access(http_request: Request) -> bool:
@@ -128,21 +100,25 @@ async def recommend_sources(
 class GraphScope(BaseModel):
     source_recommendation: bool = False
     citation_select_ai: bool = False
-    vector: bool = False
-    answer_limit: int
     knowledge_bases: list[ScopeItem]
 
 
-async def _read[T](operation: Callable[[OracleConnectionProtocol], T]) -> ApiResponse[T]:
+async def _read[T](
+    operation: Callable[[OracleConnectionProtocol], T], timeout: float | None = None
+) -> ApiResponse[T]:
     async def load() -> T:
         try:
             return await OracleClient()._run_transaction(operation)
         except KeyError as exc:
             raise HTTPException(404, "対象が見つかりません。") from exc
+        except GraphRebuildRequired as exc:
+            raise HTTPException(409, REBUILD_REQUIRED) from exc
 
     return ApiResponse(
         data=await read_or_raise(
-            load, timeout_seconds=get_settings().db_read_timeout_seconds, log_label="graph_search"
+            load,
+            timeout_seconds=timeout or get_settings().db_read_timeout_seconds,
+            log_label="graph_search",
         )
     )
 
@@ -159,8 +135,6 @@ async def profile_scope(profile_id: str, http_request: Request) -> ApiResponse[G
             and _recommend_access(http_request)
             and graph_recommend.enabled(conn),
             citation_select_ai=bool(enabled) and enabled == scope.keys(),
-            vector=settings.graph_vector_enabled,
-            answer_limit=settings.rag_search_top_k_default if settings.rag_chat_enabled else 0,
             knowledge_bases=[
                 ScopeItem(
                     id=key,
@@ -202,66 +176,21 @@ def _verify_snapshot(
     kb: str | None,
     keys: list[str],
     snapshot: AuthorizedGraph,
+    only: Mapping[str, set[int]] | None = None,
 ) -> None:
     # 探索中の所属解除・原文の差し替え・公開版の変更は KB の一覧だけでは分からない。
     # 経路や順位にも影響するため、変わった項目だけを取り除かず結果全体を破棄する。
-    if snapshot != load_authorized_graph(conn, knowledge_base_ids=keys):
+    if snapshot != load_authorized_graph(conn, knowledge_base_ids=keys, only=only):
         raise KeyError
     if keys != _resolve(conn, request, kb):
         raise KeyError
 
 
-class AliasDocument(BaseModel):
-    id: str
-    name: str
-
-
-class AliasDocuments(BaseModel):
-    items: list[AliasDocument]
-    partial: bool
-
-
-def _alias_documents(
-    conn: OracleConnectionProtocol, request: GraphSearchRequest, kb: str | None
-) -> AliasDocuments:
-    keys = _resolve(conn, request, kb)
-    if len(keys) != 1:
-        raise KeyError
-    graph = load_authorized_graph(conn, knowledge_base_ids=keys)
-    names: dict[str, str] = {}
-    for node in graph.nodes:
-        local = {doc for doc, _ in node.document_aliases}
-        for source in node.evidence:
-            if source.document_id in local:
-                names[source.document_id] = source.document_name or source.document_id
-    _verify_snapshot(conn, request, kb, keys, graph)
-    return AliasDocuments(
-        items=[
-            AliasDocument(id=k, name=v) for k, v in sorted(names.items(), key=lambda pair: pair[1])
-        ],
-        partial=graph.partial,
-    )
-
-
-@router.get("/alias-documents")
-async def alias_documents(
-    profile_id: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)
-    ],
-    kb_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)],
-) -> ApiResponse[AliasDocuments]:
-    request = GraphSearchRequest(profile_id=profile_id, kb_ids=[kb_id])
-    return await _read(lambda conn: _alias_documents(conn, request, None))
-
-
-@kb_router.get("/alias-documents")
-async def kb_alias_documents(knowledge_base_id: str) -> ApiResponse[AliasDocuments]:
-    return await _read(lambda conn: _alias_documents(conn, GraphSearchRequest(), knowledge_base_id))
-
-
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphDisplayResult]:
+    if request.mode == "entity":
+        raise HTTPException(422, "検索の種類を確認してください。")
     if request.prefer_new_evidence and operation != "neighbors":
         raise HTTPException(422, "別の原文を優先できるのは近傍探索だけです。")
     if (request.select_ai_start_id is None) != (request.select_ai_start_token is None):
@@ -450,40 +379,73 @@ def _diagnostics(result: GraphSearchResult) -> GraphDiagnostics:
     )
 
 
+def _with_sources(
+    conn: OracleConnectionProtocol, keys: list[str], found: Found, result: GraphSearchResult
+) -> GraphSearchResult:
+    """関数が返した原文のうち今も読めるものを、近い順に足す。"""
+    current = _current(
+        conn, [hit.chunk_id for hit in found.sources], {"knowledge_base_id": ",".join(keys)}
+    )
+    evidence = {ref.id: ref for ref in result.evidence}
+    order: list[str] = []
+    for hit, head in found.sources.items():
+        chunk = readable(current, hit)
+        if chunk is None or len(order) >= _MAX_SOURCES:
+            continue
+        ref = graph_evidence(head, chunk)
+        order.append(ref.id)
+        if evidence.setdefault(ref.id, ref) is ref:
+            index = chunk.metadata.get("chunk_index")
+            result._source_labels[ref.id] = SourceLabel(
+                file_name=chunk.file_name, chunk_index=index if isinstance(index, int) else None
+            )
+    return result.model_copy(update={"evidence": list(evidence.values()), "sources": order})
+
+
 async def _execute_search(
     request: GraphSearchRequest, operation: Operation, kb: str | None
 ) -> ApiResponse[GraphSearchResult]:
-    if request.cursor and request.strategy in ("vector", "hybrid", "select_ai"):
-        raise HTTPException(422, "この検索方法では続きを取得できません。")
-    if request.strategy in ("vector", "hybrid"):
-        if kb is not None or operation != "search" or request.mode != "question":
-            raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
-        return await _semantic(request)
+    question = operation == "search" and request.mode == "question"
     if request.strategy == "select_ai":
-        if kb is not None or operation != "search" or request.mode != "question":
+        if kb is not None or not question or request.cursor:
             raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
         return await _plan(request)
+    if question and request.cursor:
+        raise HTTPException(422, "この検索では続きを取得できません。")
 
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
         keys = _resolve(conn, request, kb)
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
-        snapshot = graph
-        fixed = request.strategy in ("sql", "pgq")
-        if fixed:
-            if operation != "search" or request.mode == "browse":
-                raise HTTPException(422, "質問またはエンティティの検索で指定してください。")
-            if request.strategy == "pgq" and not pgq_available(conn):
-                raise HTTPException(503, "SQL/PGQ を利用できません。検索方法を変更してください。")
-            graph = adjacency(conn, graph, "pgq" if request.strategy == "pgq" else "sql")
+        if question:
+            found = find(conn, keys, request.question, limit=request.limit)
+            graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+            result = _details(graph, search_graph(graph, request, found=found.nodes))
+            result = _with_sources(conn, keys, found, result)
+            if found.error:
+                if not result.nodes and not result.sources:
+                    raise found.error
+                result = result.model_copy(update={"partial": True})
+            result._embedding_calls = found.searched
+            _verify_snapshot(conn, request, kb, keys, graph, found.only)
+            return result
+        only = None
+        if operation != "search":
+            start = request.node_id if operation == "neighbors" else request.source_id
+            only = reach(
+                conn,
+                keys,
+                start or "",
+                direction=request.direction,
+                hops=request.max_hops,
+                end=request.target_id if operation == "paths" else None,
+            )
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
         result = page(
             graph, request, operation, keys, secret=get_settings().app_service_token_secret
         )
-        if fixed:
-            result = result.model_copy(update={"strategy": request.strategy})
-        _verify_snapshot(conn, request, kb, keys, snapshot)
-        return _details(snapshot, result)
+        _verify_snapshot(conn, request, kb, keys, graph, only)
+        return _details(graph, result)
 
-    return await _read(run)
+    return await _read(run, QUESTION_TIMEOUT_SECONDS if question else None)
 
 
 @router.post("/search")
@@ -572,103 +534,18 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
     return response
 
 
-async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
-    settings = get_settings()
-    model = settings.oci_genai_embedding_model.strip()
-
-    def load(
-        conn: OracleConnectionProtocol,
-    ) -> tuple[list[str], AuthorizedGraph, tuple[graph_vectors.VectorSource, ...]]:
-        keys = _resolve(conn, request, None)
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
-        targets = graph_vectors.sources(conn, graph, model) if settings.graph_vector_enabled else ()
-        if keys != _resolve(conn, request, None):
-            raise KeyError
-        return keys, graph, targets
-
-    initial = await _read(load)
-    assert initial.data is not None
-    keys, graph, targets = initial.data
-    vector: list[float] = []
-    calls: int | None = 0
-    if targets:
-        try:
-            client = OciGenAiClient(settings)
-            vector = (await client.embed([request.question], input_type="SEARCH_QUERY"))[0]
-            calls = client.embedding_requests
-        except Exception:
-            # タイムアウトした SDK の処理はまだ継続していることがある。
-            calls = None
-            vector = []
-
-    def fallback(conn: OracleConnectionProtocol) -> GraphSearchResult:
-        # ベクトル表の読取に失敗した接続の結果を再利用しない。
-        allowed = _resolve(conn, request, None)
-        visible = load_authorized_graph(conn, knowledge_base_ids=allowed)
-        result = search_graph(visible, request).model_copy(
-            update={"fallback_reason": "vector_read"}
-        )
-        _verify_snapshot(conn, request, None, allowed, visible)
-        return _details(visible, result)
-
-    def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
-        current_keys, current, live = load(conn)
-        if not get_settings().graph_vector_enabled:
-            reason = "disabled"
-        elif (
-            current_keys != keys
-            or current != graph
-            or targets != live
-            or model != get_settings().oci_genai_embedding_model.strip()
-        ):
-            reason = "changed"
-        elif not targets:
-            reason = "incompatible"
-        elif not vector:
-            reason = "embedding"
-        else:
-            try:
-                ranking = graph_vectors.ranks(
-                    conn,
-                    current,
-                    targets,
-                    vector,
-                    dimension=settings.oci_genai_embedding_dim,
-                    minimum=settings.rag_min_similarity,
-                    limit=settings.rag_retrieval_query_limit,
-                    weights=settings.rag_rrf_method_ratio,
-                    k=settings.rag_rrf_k,
-                )
-            except (ValueError, OverflowError):
-                reason = "incompatible"
-            else:
-                result = search_graph(current, request, ranking=ranking)
-                _verify_snapshot(conn, request, None, current_keys, current)
-                return _details(current, result)
-        result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
-        _verify_snapshot(conn, request, None, current_keys, current)
-        return _details(current, result)
-
-    try:
-        response = await _read(finalize)
-    except (DatabaseReadFailedError, DatabaseReadTimeoutError, DatabaseUnavailableError):
-        response = await _read(fallback)
-    if response.data is not None:
-        response.data._embedding_calls = calls
-    return response
-
-
 async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[GraphSearchResult]:
     request = GraphSearchRequest(profile_id=body.profile_id, kb_ids=body.kb_ids)
 
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
         keys = _resolve(conn, request, kb)
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        only = selected(conn, keys, body.items)
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
         try:
             result = select_export(graph, body)
         except ExportChanged as exc:
             raise HTTPException(409, "表示している図を読み直してください。") from exc
-        _verify_snapshot(conn, request, kb, keys, graph)
+        _verify_snapshot(conn, request, kb, keys, graph, only)
         return result
 
     success = False
@@ -716,9 +593,10 @@ async def graph_run_evidence(http_request: Request, run_id: str) -> ApiResponse[
         request = GraphSearchRequest(
             profile_id=profile, kb_ids=keys if proof.selected is not None else None
         )
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        only = selected(conn, keys, proof.items)
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
         result = graph_run_proof.restore(graph, proof)
-        _verify_snapshot(conn, request, None, keys, graph)
+        _verify_snapshot(conn, request, None, keys, graph, only)
         return result
 
     return await _read(run)

@@ -84,9 +84,13 @@ class SearchLimits:
     evidence: int = 200
 
 
-def _id(item: Item, kind: str, *keys: object) -> str:
-    data = json.dumps([item.knowledge_base_id, item.build_id, kind, *keys], separators=(",", ":"))
+def item_key(knowledge_base_id: str, build_id: str, kind: str, *keys: object) -> str:
+    data = json.dumps([knowledge_base_id, build_id, kind, *keys], separators=(",", ":"))
     return kind + "_" + hashlib.sha256(data.encode()).hexdigest()
+
+
+def _id(item: Item, kind: str, *keys: object) -> str:
+    return item_key(item.knowledge_base_id, item.build_id, kind, *keys)
 
 
 def verified_source(node: Item, proof: VerifiedIdentifier) -> bool:
@@ -177,14 +181,6 @@ def _terms(text: str) -> set[str]:
         else:
             terms.update(part[i : i + 2] for i in range(len(part) - 1))
     return terms
-
-
-@dataclass
-class VectorRanking:
-    nodes: dict[str, int]
-    edges: dict[str, int]
-    weights: tuple[float, float]
-    k: int
 
 
 class _IdentityLimit(TimeoutError):
@@ -359,49 +355,6 @@ class _Index:
         for links in self.adjacent.values():
             links.sort()
 
-    def rerank(
-        self, seeds: list[str], ranking: VectorRanking, *, hybrid: bool, direction: str, hops: int
-    ) -> list[str]:
-        # 関係が近い場合は、指定した向きでその関係をたどれる端点を候補にする。
-        keys = set(seeds)
-        # 元の実体の順位を認可済みの代表に寄せ、最も高い順位だけを一度使う。
-        for original, rank in ranking.nodes.items():
-            key = self.projected.get(original, original)
-            if key in self.nodes:
-                ranks = self.nodes[key].ranks
-                ranks["vector"] = min(ranks.get("vector", rank), rank)
-                keys.add(key)
-        if hops:
-            for key, rank in ranking.edges.items():
-                edge = self.edges.get(key)
-                if not edge:
-                    continue
-                edge.vector_rank = rank
-                for endpoint in (edge.source, edge.target):
-                    if edge.directed and (
-                        direction == "out"
-                        and endpoint != edge.source
-                        or direction == "in"
-                        and endpoint != edge.target
-                    ):
-                        continue
-                    ranks = self.nodes[endpoint].ranks
-                    ranks["relation"] = min(ranks.get("relation", rank), rank)
-                    keys.add(endpoint)
-            for links in self.adjacent.values():
-                links.sort(key=lambda link: ranking.edges.get(link[1], len(ranking.edges) + 1))
-
-        def score(key: str) -> float:
-            ranks = self.nodes[key].ranks
-            vector_rank = min((ranks[x] for x in ("vector", "relation") if x in ranks), default=0)
-            vw, kw = ranking.weights
-            score = (vw if hybrid else 1.0) / (ranking.k + vector_rank) if vector_rank else 0.0
-            if hybrid and "keyword" in ranks:
-                score += kw / (ranking.k + ranks["keyword"])
-            return score
-
-        return sorted((key for key in keys if score(key) > 0), key=lambda key: (-score(key), key))
-
     def seeds(self, req: GraphSearchRequest, operation: Operation, deadline: float) -> list[str]:
         if operation != "search":
             start = req.node_id if operation == "neighbors" else req.source_id
@@ -525,33 +478,35 @@ def search_graph(
     *,
     operation: Operation = "search",
     limits: SearchLimits = SearchLimits(),
-    ranking: VectorRanking | None = None,
+    found: Sequence[str] | None = None,
     named_roots_only: bool = False,
 ) -> GraphSearchResult:
-    """認可後に順位を付け、経路ごとに閉路を除外する。別の経路の同一根拠は一度だけ返す。"""
-    browse = operation == "search" and request.mode == "browse"
+    """認可後に順位を付け、経路ごとに閉路を除外する。別の経路の同一根拠は一度だけ返す。
+
+    `found` は公式の関数が返した順のノードの ID。渡すと、その順に関係とともに並べる（D-7164）。
+    """
+    browse = operation == "search" and (request.mode == "browse" or found is not None)
     result = GraphSearchResult(
         partial=graph.partial,
-        strategy="browse" if browse else "keyword" if operation == "search" else "traversal",
+        strategy="graph"
+        if found is not None
+        else "browse"
+        if browse
+        else "keyword"
+        if operation == "search"
+        else "traversal",
     )
     index = _Index()
     deadline = monotonic() + limits.seconds
     try:
         index.load(graph, request, deadline, limits.visits)
-        if (
-            ranking is not None
-            and operation == "search"
-            and not browse
-            and request.strategy in ("hybrid", "vector")
-        ):
-            hybrid = request.strategy == "hybrid"
-            keyword = index.seeds(request, operation, deadline) if hybrid else []
-            seeds = index.rerank(
-                keyword, ranking, hybrid=hybrid, direction=request.direction, hops=request.max_hops
-            )
-            result.strategy = request.strategy
-        else:
+        if found is None:
             seeds = index.seeds(request, operation, deadline)
+        else:
+            owners = (index.projected.get(key, key) for key in found)
+            seeds = list(dict.fromkeys(key for key in owners if key in index.nodes))
+            for rank, key in enumerate(seeds, 1):
+                index.nodes[key].ranks["graph"] = rank
     except TimeoutError as exc:
         # どちらの上限でも、不完全な索引には続きのページを発行しない。
         result._timed_out = True

@@ -5,9 +5,6 @@ import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors } 
 import { ArrowLeft, List, Network, PanelRightOpen } from "lucide-react";
 import { useMemo, useState } from "react";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
-import { useAuth } from "@/components/security/AuthProvider";
-import { MENU_PERMISSIONS } from "@/lib/permissions";
-import { GraphAnswerPanel } from "./GraphAnswerPanel";
 import { t } from "@/lib/i18n";
 import { INSPECTOR_COLUMNS } from "./GraphResults";
 import { SourceQuote } from "./GraphSource";
@@ -23,7 +20,6 @@ export type CitationResult = {
 
 type Props = {
   data: CitationResult; names: Map<string, string>; full: boolean; onBack: () => void;
-  profileId?: string; answerLimit?: number; question?: string;
 };
 
 const labels = explorerLabels(t("graph.citationResult.title"));
@@ -53,21 +49,7 @@ function citationGraph(data: CitationResult, names: Map<string, string>) {
   return { nodes, edges };
 }
 
-// 応答内の番号は図の表示専用。原文の識別子が欠けた場合も図と一覧は閲覧できる。
-function answerSources(data: CitationResult, nodes: { title: string }[]) {
-  const headings = new Map<string, string>();
-  const evidence = [];
-  for (const [i, source] of data.sources.entries()) {
-    const id = source.source_id;
-    if (!id || !/^s_[0-9a-f]{64}$/.test(id) || headings.has(id)) return;
-    headings.set(id, nodes[i].title);
-    evidence.push({ id, text: source.text });
-  }
-  if (evidence.length) return { evidence, headings };
-}
-
-export function GraphCitationResults({ data, names, full, onBack, profileId, answerLimit, question }: Props) {
-  const auth = useAuth();
+export function GraphCitationResults({ data, names, full, onBack }: Props) {
   const narrow = useMediaQuery("(max-width: 64rem)");
   const [view, setView] = useState("graph");
   const [selected, setSelected] = useState<string[]>(["0"]);
@@ -75,7 +57,6 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState("original");
   const { nodes, edges } = useMemo(() => citationGraph(data, names), [data, names]);
-  const sources = useMemo(() => answerSources(data, nodes), [data, nodes]);
   const edge = edges.find((item) => item.id === selected[0]);
   const originals = (edge ? [edge.source, edge.target] : selected)
     .flatMap((id) => nodes.filter((node) => node.id === id));
@@ -145,9 +126,6 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
         { id: "list", label: t("wiki.search.list"), icon: List, count: nodes.length },
       ]} />
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-        {profileId && answerLimit && answerLimit > 0 && auth.hasPermission(MENU_PERMISSIONS.chat) && sources ?
-          <GraphAnswerPanel profileId={profileId} question={question} limit={answerLimit}
-            {...sources} narrow={narrow} disabled={false} /> : null}
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         <Button type="button" variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>{t("graph.citationResult.back")}</Button>

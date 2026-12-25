@@ -1434,7 +1434,7 @@
         "description": "RAG チャットの経路の回答と根拠。",
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1695,7 +1695,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1890,18 +1890,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "vector_rank": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Vector Rank"
-              },
               "manual": {
                 "default": false,
                 "title": "Manual",
@@ -2126,7 +2114,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2149,6 +2137,14 @@
               "$ref": "#/$defs/GraphPath"
             },
             "title": "Paths",
+            "type": "array"
+          },
+          "sources": {
+            "description": "質問に近い順の、原文の ID（evidence_id）。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "evidence": {
@@ -2340,18 +2336,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "vector_rank": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Vector Rank"
-              },
               "manual": {
                 "default": false,
                 "title": "Manual",
@@ -2576,7 +2560,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2599,6 +2583,14 @@
               "$ref": "#/$defs/GraphPath"
             },
             "title": "Paths",
+            "type": "array"
+          },
+          "sources": {
+            "description": "質問に近い順の、原文の ID（evidence_id）。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "evidence": {
@@ -2641,7 +2633,7 @@
     },
     {
       "name": "rag_graph_get_evidence",
-      "description": "関係や実体の根拠となる原文を読みます。",
+      "description": "探索で見つけた原文を読みます。",
       "inputSchema": {
         "$defs": {
           "FileSelection": {
@@ -2724,7 +2716,7 @@
             "title": "Knowledge Base Ids"
           },
           "evidence_id": {
-            "description": "ノードまたは関係の evidence_ids に含まれる ID。",
+            "description": "探索結果の sources、またはノードか関係の evidence_ids に含まれる ID。",
             "maxLength": 128,
             "minLength": 1,
             "title": "Evidence Id",
@@ -2796,18 +2788,6 @@
                 },
                 "title": "Evidence Ids",
                 "type": "array"
-              },
-              "vector_rank": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Vector Rank"
               },
               "manual": {
                 "default": false,
@@ -3033,7 +3013,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3056,6 +3036,14 @@
               "$ref": "#/$defs/GraphPath"
             },
             "title": "Paths",
+            "type": "array"
+          },
+          "sources": {
+            "description": "質問に近い順の、原文の ID（evidence_id）。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "evidence": {
@@ -3264,18 +3252,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "vector_rank": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Vector Rank"
-              },
               "manual": {
                 "default": false,
                 "title": "Manual",
@@ -3500,7 +3476,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3523,6 +3499,14 @@
               "$ref": "#/$defs/GraphPath"
             },
             "title": "Paths",
+            "type": "array"
+          },
+          "sources": {
+            "description": "質問に近い順の、原文の ID（evidence_id）。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "evidence": {
@@ -3565,7 +3549,7 @@
     },
     {
       "name": "rag_graph_search",
-      "description": "質問や名前から公開された Graph の実体と関係を探します。",
+      "description": "質問や名前に近い原文と、公開された Graph の実体と関係を探します。",
       "inputSchema": {
         "$defs": {
           "FileSelection": {
@@ -3654,27 +3638,11 @@
             "title": "Query",
             "type": "string"
           },
-          "mode": {
-            "default": "question",
-            "enum": [
-              "question",
-              "entity"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
           "limit": {
             "default": 10,
             "maximum": 30,
             "minimum": 1,
             "title": "Limit",
-            "type": "integer"
-          },
-          "max_hops": {
-            "default": 2,
-            "maximum": 4,
-            "minimum": 0,
-            "title": "Max Hops",
             "type": "integer"
           }
         },
@@ -3736,18 +3704,6 @@
                 },
                 "title": "Evidence Ids",
                 "type": "array"
-              },
-              "vector_rank": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Vector Rank"
               },
               "manual": {
                 "default": false,
@@ -3973,7 +3929,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3996,6 +3952,14 @@
               "$ref": "#/$defs/GraphPath"
             },
             "title": "Paths",
+            "type": "array"
+          },
+          "sources": {
+            "description": "質問に近い順の、原文の ID（evidence_id）。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "evidence": {
@@ -4149,7 +4113,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4270,7 +4234,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4458,7 +4422,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4870,7 +4834,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -5339,7 +5303,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6126,7 +6090,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6388,7 +6352,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6522,7 +6486,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -7747,7 +7711,7 @@
         "description": "rag_search の回答と根拠（基本の検索）。",
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -8097,7 +8061,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 47,
+            "default": 48,
             "title": "Schema Version",
             "type": "integer"
           },
