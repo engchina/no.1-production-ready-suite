@@ -12,7 +12,15 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from pr_backend_core.observability.model_usage import RunModelUsage, parse_run_usage
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+from app.settings import get_settings
 
 from .ontology_definitions import BusinessDefinition, ConceptCoverage, DefinitionPhase
 
@@ -27,6 +35,35 @@ class OntologyContract(BaseModel):
     """不明な mutation field を黙って受理しない共通契約。"""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class GraphDisplayLimits(BaseModel):
+    """画面の図に出すノードの数（共通の設定 `PLATFORM_GRAPH_DISPLAY_*`。#7178）。"""
+
+    initial: int
+    expand: int
+    max: int
+
+
+def _current_graph_display_limits() -> GraphDisplayLimits:
+    settings = get_settings()
+    return GraphDisplayLimits(
+        initial=settings.graph_display_initial_nodes,
+        expand=settings.graph_display_expand_nodes,
+        max=settings.graph_display_max_nodes,
+    )
+
+
+class DisplayedGraph(BaseModel):
+    """画面が図に描く graph の応答。"""
+
+    display_limits: GraphDisplayLimits = Field(default_factory=_current_graph_display_limits)
+
+    @field_validator("display_limits", mode="before")
+    @classmethod
+    def _use_current_limits(cls, _value: object) -> GraphDisplayLimits:
+        """保存した結果を読み直しても、保存した時の数ではなく今の設定の数にする。"""
+        return _current_graph_display_limits()
 
 
 class OntologyRevisionStatus(StrEnum):

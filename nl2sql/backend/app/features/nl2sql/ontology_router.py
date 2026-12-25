@@ -85,6 +85,7 @@ from .ontology_mermaid import render_mermaid_er
 from .ontology_models import (
     ClarificationMode,
     ColumnQueryPolicy,
+    DisplayedGraph,
     GraphPatch,
     MetricDefinition,
     OntologyBuildJob,
@@ -575,7 +576,7 @@ class QueryRuntimeContext(OntologyContract):
     attachment_ids: list[str] = Field(default_factory=list)
 
 
-class OntologyGraphData(OntologyContract):
+class OntologyGraphData(DisplayedGraph, OntologyContract):
     revision: OntologyRevision
     nodes: list[OntologyNode] = Field(default_factory=list)
     edges: list[OntologyEdge] = Field(default_factory=list)
