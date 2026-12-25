@@ -15,6 +15,12 @@ import { t } from "@/lib/i18n";
 import { openSseStream, readSseStream, streamError, type SearchStreamErrorPayload } from "@/lib/search-stream";
 
 export type WikiScope = { kind: "profile" | "kb"; id: string; kb?: string };
+/** 図に出すノードの数（共通の設定 `PLATFORM_GRAPH_DISPLAY_*`。最初・1 回に足す数・図の上限）。 */
+export interface GraphDisplay {
+  initial_nodes: number;
+  expand_nodes: number;
+  max_nodes: number;
+}
 export type WikiKb = { id: string; name: string };
 export type WikiHit = WikiGraphSearchItem & {
   knowledge_base_ids: string[];
@@ -74,10 +80,13 @@ export interface WikiUnitConnection {
   relation: WikiGraphRelation;
   scope: WikiGraphRelationItem["scope"];
 }
-/** 単位の関係は 1 回で取り切る（#5916）。 */
+/** 検索に当たった原文とその直接の隣（図に出す順。`owner_id` は隣を連れてきた原文。#7177）。 */
+export interface WikiNeighborhood {
+  nodes: (WikiGraphUnitRef & { kind: "unit" | "document"; owner_id: string | null })[];
+  connections: WikiUnitConnection[];
+}
+/** 単位の関係を 1 回の要求で読む数（backend の上限）。超える分は続けて読む。 */
 export const WIKI_RELATIONS_LIMIT = 500;
-/** `connections` が 1 回で受け付ける単位の数（backend の上限）。 */
-export const WIKI_CONNECTIONS_LIMIT = 200;
 /** 選んだ原文（とその文書の先頭の chunk）だけを根拠にする（only。既定）か、通常の検索の結果に足す（mix）か（#5981）。 */
 export type WikiSourceMode = "only" | "mix";
 /** チャットの「Wiki 検索に戻る」で戻ったことを示す遷移の state（選んだ原文を戻す。#6132）。 */
@@ -140,9 +149,20 @@ function scopePath(scope: WikiScope, path: string, params: Record<string, string
 function get<T>(scope: WikiScope, path: string, params: Record<string, string> = {}, signal?: AbortSignal) {
   return request<T>(scopePath(scope, path, params), { signal });
 }
-export type WikiHits = { items: WikiHit[]; total: number; run_id?: string | null };
+function post<T>(scope: WikiScope, path: string, body: unknown, signal?: AbortSignal) {
+  return request<T>(scopePath(scope, path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+}
+export interface WikiHits {
+  items: WikiHit[];
+  total: number;
+  /** 当たった原文の全部（関連の高い順。一覧のページに関係なく同じ）。 */
+  hit_ids: string[];
+  /** 候補がこの件数で切れたとき、その件数。 */
+  candidate_limit: number | null;
+  run_id?: string | null;
+}
 export const wikiApi = {
-  scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number }>(s, "scope", {}, signal),
+  scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number; graph_display: GraphDisplay }>(s, "scope", {}, signal),
   /** ページ送り・図内検索・ナレッジベース詳細の読み出し（実行履歴に残さない）。 */
   hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal) =>
     get<WikiHits>(s, "search", { q, offset: String(offset), limit: String(limit) }, signal),
@@ -205,12 +225,23 @@ export const wikiApi = {
       { ...(group ? { relation: group } : {}), ...(direction ? { direction } : {}), offset: String(offset), limit: String(limit) },
       signal,
     ),
-  allRelations: (s: WikiScope, id: string, signal?: AbortSignal) =>
-    get<WikiRelations>(s, `units/${encodeURIComponent(id)}/relations`, { offset: "0", limit: String(WIKI_RELATIONS_LIMIT) }, signal),
+  allRelations: async (s: WikiScope, id: string): Promise<WikiRelations> => {
+    const first = await wikiApi.relations(s, id, "", 0, WIKI_RELATIONS_LIMIT);
+    const items = [...first.items];
+    for (let more = first.has_more; more; ) {
+      const next = await wikiApi.relations(s, id, "", items.length, WIKI_RELATIONS_LIMIT);
+      items.push(...next.items);
+      more = next.has_more && next.items.length > 0;
+    }
+    return { ...first, items, has_more: false };
+  },
   documentGraph: (s: WikiScope, offset: number, limit: number, document?: string, signal?: AbortSignal) =>
     get<WikiDocumentGraph>(s, "document-graph", { offset: String(offset), limit: String(limit), ...(document ? { document } : {}) }, signal),
-  connections: (s: WikiScope, ids: readonly string[], signal?: AbortSignal) =>
-    get<{ connections: WikiUnitConnection[] }>(s, "connections", { ids: ids.join(",") }, signal),
+  neighborhood: (s: WikiScope, ids: readonly string[], signal?: AbortSignal) =>
+    post<WikiNeighborhood>(s, "neighborhood", { unit_ids: ids }, signal),
+  /** 図にある原文の間の関係と、文書の間の参照。 */
+  connections: (s: WikiScope, units: readonly string[], documents: readonly string[] = []) =>
+    post<{ connections: WikiUnitConnection[]; document_links: WikiDocumentGraph["links"] }>(s, "connections", { unit_ids: units, document_ids: documents }),
   locate: (s: WikiScope, document: string, node: string, signal?: AbortSignal) =>
     get<WikiGraphLocation>(s, `documents/${encodeURIComponent(document)}/locate`, { node }, signal),
 };

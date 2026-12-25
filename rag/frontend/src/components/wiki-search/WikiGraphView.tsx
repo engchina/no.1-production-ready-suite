@@ -78,33 +78,32 @@ interface Props {
   onConnect: (ids: readonly string[]) => void;
   onOpen?: (id: string) => void;
   toolbar?: ReactNode;
-  /** 強調した原文（`state.matched`）を「選んだ原文」の種類で描く（Wiki 検索の図）。 */
-  markPicked?: boolean;
-  hitIds?: ReadonlySet<string>;
+  /** 選んだ原文。「選んだ原文」の種類で描く（印だけで、図のノードは変わらない。#7177）。 */
+  picked?: ReadonlySet<string>;
 }
 
 /** Wiki の図（Cytoscape の共有画布）。状態は呼び出し側の `useWikiGraph` が持つ。 */
 export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function WikiGraphView(
-  { scope, state, selected, onSelect, onExpand, onCollapse, onRemove, onKeepOnly, onConnect, onOpen, toolbar, markPicked = false, hitIds },
+  { scope, state, selected, onSelect, onExpand, onCollapse, onRemove, onKeepOnly, onConnect, onOpen, toolbar, picked },
   ref,
 ) {
   const owner = useAuth().user?.user_uuid;
   const client = useQueryClient();
   const labels = useMemo(() => explorerLabels(t("wiki.graph.canvas")), []);
   const drawn = useMemo(() => drawnWikiGraph(state), [state]);
-  const nodes: GraphExplorerNode[] = useMemo(() => drawn.nodes.map((node) => {
+  const nodes: GraphExplorerNode[] = useMemo(() => { const owners = new Set(state.owners.values()); return drawn.nodes.map((node) => {
     const expansion = state.expansions.get(node.id);
-    const picked = markPicked && node.kind === "unit" && state.matched.has(node.id);
+    const chosen = node.kind === "unit" && Boolean(picked?.has(node.id));
     return {
       id: node.id,
-      kind: picked ? PICKED_KIND : node.kind,
-      label: picked ? `✓ ${node.label}` : node.kind === "more" ? wikiNodeTitle(node) : node.label,
+      kind: chosen ? PICKED_KIND : node.kind,
+      label: chosen ? `✓ ${node.label}` : node.kind === "more" ? wikiNodeTitle(node) : node.label,
       title: wikiNodeTitle(node),
-      matched: hitIds ? hitIds.has(node.id) : state.matched.has(node.id),
+      matched: state.matched.has(node.id),
       expandable: node.kind !== "more" && (!expansion || !expansion.complete || expansion.neighbors.some((item) => !state.nodes.has(item.node.id))),
-      expanded: Boolean(expansion && [...state.owners.values()].includes(node.id)),
+      expanded: owners.has(node.id),
     };
-  }), [drawn, hitIds, markPicked, state]);
+  }); }, [drawn, picked, state]);
   const edges = useMemo(() => mergedWikiEdges(drawn.edges), [drawn]);
   return (
     <GraphExplorer

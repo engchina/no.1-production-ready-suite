@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addToWikiGraph,
+  capWikiGraph,
   collapseWikiNode,
   drawnWikiGraph,
   edgeKey,
@@ -11,9 +12,10 @@ import {
   remainingNeighbors,
   removeWikiNodes,
   replaceWikiGraph,
+  rootCounts,
   showNeighbors,
+  takeRoots,
   unitsToConnect,
-  unpickWikiNode,
   wikiGraphRows,
   type WikiGraphNode,
   type WikiNeighbor,
@@ -36,15 +38,15 @@ describe("wiki graph model", () => {
     expect(drawnWikiGraph(state).nodes.some((item) => item.kind === "more")).toBe(false);
   });
 
-  it("種類ごとに展開の枠を分け、続きで残りを表示する", () => {
+  it("1 回分を種類から順に取り、足りない種類の分はほかの種類で埋める", () => {
     let state = replaceWikiGraph(emptyWikiGraph(), [node("root")], []);
     const neighbors = Array.from({ length: 5 }, (_, i) => neighbor("root", "n" + i));
     const extra = neighbor("root", "other");
     extra.edge.kind = "exception";
     state = recordNeighbors(state, "root", [...neighbors, extra], true);
-    state = showNeighbors(state, "root", 4, true);
-    expect([...state.nodes.keys()]).toEqual(["root", "n0", "n1", "other"]);
-    state = showNeighbors(state, "root", 4, true);
+    state = showNeighbors(state, "root", 4);
+    expect([...state.nodes.keys()]).toEqual(["root", "n0", "other", "n1", "n2"]);
+    state = showNeighbors(state, "root", 4);
     expect(remainingNeighbors(state, "root")).toBe(0);
   });
 
@@ -115,32 +117,29 @@ describe("wiki graph model", () => {
     expect(replaceWikiGraph(state, [node("x")], []).linked.size).toBe(0);
   });
 
-  it("unpicking a selected unit removes its next hop but keeps what another selected unit still links to", () => {
-    // 選んだ原文 a・b（強調 = matched）。a の次の段は x・shared、b の次の段は shared・y。
-    let state = addToWikiGraph(emptyWikiGraph(), [node("a"), node("b")], [], { matched: ["a", "b"] });
-    state = showNeighbors(recordNeighbors(state, "a", [neighbor("a", "x"), neighbor("a", "shared")], true), "a", 10);
-    state = showNeighbors(recordNeighbors(state, "b", [neighbor("b", "shared"), neighbor("b", "y")], true), "b", 10);
-    expect([...state.nodes.keys()].sort()).toEqual(["a", "b", "shared", "x", "y"]);
-    // a を外すと、a と a だけの次の段（x）が消え、b の次の段でもある shared は残る。
-    const withoutA = unpickWikiNode(state, "a");
-    expect([...withoutA.nodes.keys()].sort()).toEqual(["b", "shared", "y"]);
-    expect(withoutA.matched.has("a")).toBe(false);
-    expect(withoutA.owners.get("shared")).toBe("b");
-    // 続けて b を外すと、図は空になる。
-    expect(unpickWikiNode(withoutA, "b").nodes.size).toBe(0);
+  it("候補を順に 1 回分ずつ出し、図に既にある候補は数えずに済ませ、残りを正しく数える", () => {
+    // 文書 7 件のうち 5 件まで読んだ。d6 は展開で先に図へ入っている。
+    const docs = Array.from({ length: 7 }, (_, i) => node("d" + i, "document"));
+    const base = addToWikiGraph(emptyWikiGraph(), [docs[1], docs[6]], []);
+    const taken = takeRoots(base, { seen: new Set(), waiting: docs.slice(0, 5), total: 7 }, 2);
+    expect(taken.nodes.map((item) => item.id)).toEqual(["d0", "d2"]);
+    let state = { ...addToWikiGraph(base, taken.nodes, []), roots: taken.roots };
+    // 残りは d3・d4・d5（d6 はもう図にある）。
+    expect(rootCounts(state)).toEqual({ shown: 4, remaining: 3 });
+    // 外した候補は「さらに表示」で戻さず、続きへ進む。
+    state = removeWikiNodes(state, ["d0"]);
+    expect(rootCounts(state)).toEqual({ shown: 3, remaining: 3 });
+    const next = takeRoots(state, state.roots, 2);
+    expect(next.nodes.map((item) => item.id)).toEqual(["d3", "d4"]);
+    expect(next.roots.waiting).toHaveLength(0);
   });
 
-  it("an unpicked unit stays while it is the next hop of another selected unit, without its own next hop", () => {
-    // a を選び、次の段の n を選択に足して、n の次の段（m）も出した状態。
-    let state = addToWikiGraph(emptyWikiGraph(), [node("a")], [], { matched: ["a"] });
-    state = showNeighbors(recordNeighbors(state, "a", [neighbor("a", "n")], true), "a", 10);
-    state = addToWikiGraph(state, [], [], { matched: ["n"] });
-    state = showNeighbors(recordNeighbors(state, "n", [neighbor("n", "m")], true), "n", 10);
-    const next = unpickWikiNode(state, "n");
-    expect([...next.nodes.keys()].sort()).toEqual(["a", "n"]);
-    expect(next.expansions.has("n")).toBe(false);
-    // a を外すと、a の次の段でもある選んだ原文 n は残り、a だけが消える。
-    const dropped = unpickWikiNode(state, "a");
-    expect([...dropped.nodes.keys()].sort()).toEqual(["m", "n"]);
+  it("図の上限を超えた分は、後から足したノードから外し、折りたたむと空きができる", () => {
+    const hit = node("hit");
+    let state = addToWikiGraph(emptyWikiGraph(), [hit, { ...node("n0"), owner: "hit" }, { ...node("n1"), owner: "hit" }, node("late")], [], { matched: ["hit"] });
+    state = capWikiGraph(state, 3);
+    expect([...state.nodes.keys()]).toEqual(["hit", "n0", "n1"]);
+    // 検索の図の隣は、連れてきた原文から折りたためる。
+    expect([...collapseWikiNode(state, "hit").nodes.keys()]).toEqual(["hit"]);
   });
 });

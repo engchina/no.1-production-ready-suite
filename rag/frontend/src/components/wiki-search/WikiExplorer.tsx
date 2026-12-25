@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Plus, Search } from "lucide-react";
 import { GraphInspector, GraphInspectorHeader, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
   Button,
@@ -28,12 +28,12 @@ import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
-import { moreId, remainingNeighbors, wikiGraphRows, type WikiGraphNode, type WikiGraphRow } from "./wiki-graph-model";
-import { documentLinks, documentNode, originalQuery, unitNode } from "./wiki-graph-loaders";
+import { moreId, remainingNeighbors, rootCounts, wikiGraphRows, type WikiGraphNode, type WikiGraphRow } from "./wiki-graph-model";
+import { documentRoots, hitRoots, originalQuery, unitNode } from "./wiki-graph-loaders";
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
-import { sourcePick, wikiApi, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
+import { sourcePick, wikiApi, type GraphDisplay, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
 
 /** 記録する Wiki 検索の進み。`runId` は配信の最初に届く（届く前の失敗は空）。 */
 export interface WikiRunUpdate {
@@ -48,10 +48,10 @@ interface Props {
   kbs: WikiKb[];
   picks?: WikiPick[];
   toggle?: (p: WikiPick) => void;
-  /** 選んだ原文を id で外す（Wiki 検索の図で、選んだ原文のノードを外したとき）。 */
-  unpick?: (ids: readonly string[]) => void;
   /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
   selectionLimit: number;
+  /** 図に出すノードの数（共通の設定。範囲の応答の `graph_display`）。 */
+  display: GraphDisplay;
   initialSelection?: string;
   onSelectUnit: (id: string) => void;
   initialOffset: number;
@@ -77,11 +77,6 @@ interface Props {
 // 詳細を図の右に並べても図の操作領域を保てる幅。サイドバーを除いた実寸で判定する。
 const SPLIT_MIN_WIDTH = 768;
 
-/** 選んだ原文を図の節点にする（名前と文書は選んだときに控えたもの。無い値で図の節点の内容を上書きしない）。 */
-function pickNode(pick: WikiPick): WikiGraphNode {
-  return { id: pick.id, kind: "unit", label: pick.label ?? pick.location, document_id: pick.documentId ?? "", document_name: pick.name };
-}
-
 function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: number | null | undefined): string | null {
   if (vectorRank != null && keywordRank != null) return t("wiki.search.matchHybrid");
   if (vectorRank != null) return t("wiki.search.matchVector");
@@ -93,12 +88,13 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  * Wiki の関係図と一覧（#5922）。「一覧」はいま図にある節点の表で、関係図と同じ集合の別の見方（Neo4j Browser の
  * Graph / Table。画布の内容を読み上げで追える。#5953）。
  *
- * - ナレッジベース詳細: 参照の多い文書の見本から始め、図内検索の当たりを足す。
- * - Wiki 検索（#5981）: 「検索結果」の一覧から始める。行のチェックボックスで原文を選び（上限は backend の
- *   `selection_limit`）、「関係図」と「一覧」は選んだ原文とその次の段だけを出す。関係の照会は、図（関係図・一覧）を
- *   開いている間だけ行う（検索結果のタブにいる間は呼ばない。#5966）。
+ * - ナレッジベース詳細: 参照の多い文書から始め、図内検索の当たりを足す。
+ * - Wiki 検索: 当たった原文を関連の高い順に、続けてその隣を図に出す。原文を選ぶ（上限は backend の
+ *   `selection_limit`）のはチャットへ渡すためで、図には印だけを付ける（#7177）。
+ *
+ * どちらも「関係図」から始め、「さらに表示」で続きを足す。数は共通の設定（`display`）。
  */
-export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
+export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, selectionLimit, display, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
   const base = ["wiki-explorer", scope] as const;
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
@@ -106,7 +102,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   const camera = useRef<GraphExplorerHandle>(null);
   const resultsListRef = useRef<HTMLUListElement>(null);
   const [narrow, setNarrow] = useState(false);
-  const [view, setView] = useState(searchMode ? "results" : "graph");
+  const [view, setView] = useState("graph");
   const [offset, setOffset] = useState(initialOffset);
   const [pageSize, setPageSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
   const [listSize, setListSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
@@ -124,8 +120,9 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   // 失敗は行ごと（`id`）に持ち、その行の再試行の間は失敗の表示を残して「再試行」を回す（#5955）。
   const [pickFailure, setPickFailure] = useState<{ id: string; error: unknown; retry: () => void } | null>(null);
   const limitId = useId();
+  const maxId = useId();
   const client = useQueryClient();
-  const graph = useWikiGraph(scope);
+  const graph = useWikiGraph(scope, display);
   const picked = useMemo(() => new Set((picks ?? []).map((item) => item.id)), [picks]);
   // 照合の途中の行も数える（上限の直前で続けて押しても、上限を超えて足さない）。
   const selectionFull = (picks?.length ?? 0) + picking.length >= selectionLimit;
@@ -189,10 +186,14 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     enabled: searchMode,
     retry: false,
   });
-  const sample = useQuery({
-    queryKey: [...base, "document-sample", WIKI_GRAPH_SETTINGS.sampleDocuments],
-    queryFn: ({ signal }) => wikiApi.documentGraph(scope, 0, WIKI_GRAPH_SETTINGS.sampleDocuments, undefined, signal),
-    enabled: !searchMode,
+  // 図の候補の先頭。Wiki 検索は当たった原文の全部（一覧のページに関係なく同じ）とその隣を 1 回で、
+  // ナレッジベース詳細は参照の多い文書を読む（#7177）。
+  const hitIds = hits.data?.hit_ids ?? [];
+  const first = useQuery({
+    queryKey: [...base, "figure", searchMode ? hitIds : null],
+    queryFn: async ({ signal }) => searchMode ? hitRoots(await wikiApi.neighborhood(scope, hitIds, signal))
+      : documentRoots(await wikiApi.documentGraph(scope, 0, display.initial_nodes, undefined, signal)),
+    enabled: !searchMode || (!hits.isFetching && hitIds.length > 0),
     retry: false,
   });
   const found = useQuery({
@@ -202,21 +203,13 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     retry: false,
   });
 
-  // Wiki 検索の図は、選んだ原文とその次の段（#5981）。図（関係図・一覧）を開いている間だけ足し、検索結果の
-  // タブにいる間は関係を照会しない（選ぶたびに読むと、原文の照合と重なって DB の読み取りの上限に当たる。#5966）。
-  // 選択から外した原文は、どのタブにいてもすぐ図から外す。
-  const placed = useRef("");
-  const { replace, add, place, run, reveal, syncPicked } = graph;
-  const figureOpen = view !== "results";
+  const { add, place, run, reveal, start } = graph;
+  const placed = useRef(false);
   useEffect(() => {
-    if (searchMode) syncPicked((picks ?? []).map(pickNode), figureOpen);
-  }, [figureOpen, picks, searchMode, syncPicked]);
-  // ナレッジベース詳細は、参照の多い文書の見本とその間の参照で開く。
-  useEffect(() => {
-    if (searchMode || !sample.data || placed.current === "sample") return;
-    placed.current = "sample";
-    replace(sample.data.documents.map(documentNode), documentLinks(sample.data));
-  }, [replace, sample.data, searchMode]);
+    if (!first.data || placed.current) return;
+    placed.current = true;
+    void start(first.data, hits.data?.hit_ids);
+  }, [first.data, hits.data, start]);
   // 図内検索の当たりを今の図に足し、強調する（ナレッジベース詳細。#5881 で消えた検索）。当たりと図にある原文の
   // 間の関係も一緒に引く（#5953）。
   const added = useRef("");
@@ -228,7 +221,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     // 足した当たりが画面の外に出ないように、全体を収めた表示にしてから足す（画布は、全体を収めたままなら足した後も収め直す）。
     camera.current?.fit();
     void run(async () => {
-      await place(nodes, WIKI_GRAPH_SETTINGS.knowledgeBaseSearch, nodes.map((node) => node.id));
+      await place(nodes, WIKI_GRAPH_SETTINGS.knowledgeBaseSearch, { matched: nodes.map((node) => node.id) });
       if (!nodes[0]) return;
       await reveal(nodes[0]);
       camera.current?.focusNode(nodes[0].id);
@@ -248,11 +241,6 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   const nodes = graph.state.nodes;
   const hitRows: WikiGraphNode[] = useMemo(() => (hits.data?.items ?? []).map((hit) => unitNode(hit)), [hits.data]);
   // 選択は図の節点。Wiki 検索は、図に無い原文（検索結果の行・詳細から開いた関係の相手）も詳細に出せる。
-  // 親は範囲・検索の実行・質問ごとに再マウントする。ページを移っても取得済みの一致を残す。
-  const [hitIds, setHitIds] = useState<ReadonlySet<string>>(() => new Set());
-  if (searchMode && !hits.isPlaceholderData && hitRows.some((row) => !hitIds.has(row.id))) {
-    setHitIds(new Set([...hitIds, ...hitRows.map((row) => row.id)]));
-  }
   const known = (id: string) => nodes.get(id) ?? (inspected?.id === id ? inspected : undefined) ?? (searchMode ? hitRows.find((row) => row.id === id) : undefined);
   const selectedNodes = selection.map((id) => known(id) ?? (id.startsWith("more:") ? moreNode(id) : undefined)).filter((node): node is WikiGraphNode => Boolean(node));
   const selectedEdge = selection.length === 1 ? graph.state.edges.get(selection[0]) : undefined;
@@ -269,13 +257,13 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     onSelectUnit(unit?.kind === "unit" ? unit.id : "");
   }
   /**
-   * 一覧・詳細から選ぶ。ナレッジベース詳細は、図に無ければ足してから選ぶ。Wiki 検索は図に足さず（図は選んだ原文と
-   * その次の段だけ）、詳細にだけ出す。
+   * 一覧・詳細から選ぶ。ナレッジベース詳細は、図に無ければ足してから選ぶ。Wiki 検索は図に足さず、
+   * 詳細にだけ出す（図に足すのは「関連を展開」）。
    */
   function pick(item: WikiGraphNode) {
     if (!nodes.has(item.id)) {
       if (searchMode) setInspected(item);
-      else add([item], []);
+      else add([item]);
     }
     choose([item.id], item);
     if (narrow) setSheet(true);
@@ -326,16 +314,10 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   // 「一覧」はいま図にある節点（名前の順）。図を置き換えたときだけ 1 ページ目へ戻す。
   const rows = useMemo(() => wikiGraphRows(graph.state), [graph.state]);
   const listPaging = usePagination(rows, listSize, { resetKey: graph.state.generation });
-  const mainQuery = searchMode ? hits : sample;
-  // Wiki 検索の図（関係図・一覧）は、選んだ原文が無ければ案内を出す。
-  const figureEmpty = searchMode && !picks?.length;
-  const figureGuide = (
-    <EmptyState title={t("wiki.search.figureEmpty")}
-      action={<Button variant="secondary" icon={Search} onClick={() => setView("results")}>{t("wiki.search.showHits")}</Button>} />
-  );
+  const mainQuery = searchMode ? hits : first;
   const workingLabel = mainQuery.isFetching ? t(searchMode ? "wiki.search.loadingHits" : "wiki.graph.loadingSample")
     : found.isFetching ? t("wiki.graph.searching")
-    : graph.pending ? t("wiki.graph.expanding") : undefined;
+    : graph.pending || first.isFetching ? t("wiki.graph.expanding") : undefined;
   const title = searchMode ? t("wiki.search.results") : t("wiki.graph.browseTitle");
   const showInspector = !narrow && (inspector ?? view === "results");
   const navItems = useMemo(
@@ -360,9 +342,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
       // 「選択を中心に表示」は、見えているノードも中心に置く（ツールバーの同じ名前のボタンと同じ動き。#6055）。
       focus={view === "graph" && nodes.has(node.id) ? () => { camera.current?.centerNode(node.id); if (narrow) setSheet(false); } : undefined}
       select={pick}
-      // Wiki 検索の図は選んだ原文とその次の段だけなので、図に無い原文からは展開しない（選ぶと図に入る）。
-      expand={searchMode && node.kind !== "more" && !nodes.has(node.id) ? undefined
-        : () => { if (!nodes.has(node.id) && node.kind !== "more") add([node], []); graph.expand(node.kind === "more" ? moreId(node.owner!) : node.id); setView("graph"); if (narrow) setSheet(false); }}
+      expand={() => { if (!nodes.has(node.id) && node.kind !== "more") add([node]); graph.expand(node.kind === "more" ? moreId(node.owner!) : node.id); setView("graph"); if (narrow) setSheet(false); }}
       collapse={() => graph.collapse(node.id)}
       picks={picks}
       toggle={toggle}
@@ -413,27 +393,59 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     </>
   ) : null;
 
-  const graphPanel = figureEmpty ? figureGuide : !searchMode && sample.isPending ? (
+  // 検索が終わるまで・当たりが無いときの面（検索結果・関係図・図の一覧で同じ）。
+  const hitsFallback = (skeleton: ReactNode) => hits.isPending ? skeleton : hits.isError && !hits.data ? (
+    <ApiErrorState error={hits.error} fallback={t("wiki.graph.error")} onRetry={() => {
+      // 記録する検索の失敗だけ、記録する検索としてやり直す（ページ送りの読み出しの失敗は記録しない）。
+      if (recordedSearch.current) onRetrySearch?.();
+      void hits.refetch();
+    }} />
+  ) : hits.data.total === 0 ? (
+    <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
+  ) : null;
+  const candidateLimit = hits.data?.candidate_limit ? <p className="text-xs text-fg-muted">{t("wiki.search.candidateLimit", { count: hits.data.candidate_limit })}</p> : null;
+  // 図の候補を読み込んで、最初に置くまで。
+  const figureFallback = (skeleton: ReactNode) => (searchMode ? hitsFallback(skeleton) : null) ?? (first.isError && !first.data ? (
+    <ApiErrorState error={first.error} fallback={t("wiki.graph.error")} onRetry={() => void first.refetch()} />
+  ) : graph.state.generation === 0 ? skeleton : null);
+  const counts = rootCounts(graph.state);
+  const atLimit = nodes.size >= display.max_nodes;
+  // 狭い幅の Wiki 検索は、タブが 3 つで段からあふれるので図の件数を付けない（件数は図と一覧の上にも出る）。
+  const figureCount = narrow && searchMode ? undefined : nodes.size || undefined;
+
+  const graphPanel = figureFallback(
     // 読み込み中は画布の形の Skeleton（凡例の行と画布）。
     <div className="grid gap-2" aria-hidden data-testid="wiki-graph-skeleton">
       <Skeleton className="h-9 w-2/3 max-w-[32rem]" />
       <Skeleton className="pr-graph-surface h-[40rem] w-full max-sm:h-[65dvh]" />
-    </div>
-  ) : !searchMode && sample.isError && !sample.data ? (
-    <ApiErrorState error={sample.error} fallback={t("wiki.graph.error")} onRetry={() => void sample.refetch()} />
-  ) : (
+    </div>,
+  ) ?? (
     <div className="grid gap-2">
-      {!searchMode && sample.data && sample.data.total > 0 && (
-        <p className="pr-graph-hint text-xs text-fg-muted">{t("wiki.graph.sampleHint", { count: sample.data.documents.length, total: sample.data.total })}</p>
+      {counts.shown + counts.remaining > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="pr-graph-hint min-w-0 text-xs text-fg-muted" data-testid="wiki-graph-range">
+            <p>{t(searchMode ? "wiki.search.figureHint" : "wiki.graph.sampleHint", { count: counts.shown, total: graph.state.roots.total })}</p>
+            {candidateLimit}
+          </div>
+          {counts.remaining > 0 && (
+            <Button size="sm" variant="secondary" icon={Plus} loading={graph.pending} disabled={atLimit} aria-describedby={atLimit ? maxId : undefined}
+              onClick={() => void graph.showMore()}>{t("wiki.graph.showMore", { count: counts.remaining })}</Button>
+          )}
+        </div>
       )}
-      {searchMode && <p className="pr-graph-hint text-xs text-fg-muted">{t("wiki.search.figureHint", { count: WIKI_GRAPH_SETTINGS.selectedNeighbors })}</p>}
+      {atLimit && (
+        <p id={maxId} role="status" className="flex items-start gap-1 text-xs text-fg-muted" data-testid="wiki-graph-max">
+          <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{t("wiki.graph.maxNodes", { count: display.max_nodes })}</span>
+        </p>
+      )}
       {graph.failure && <DataLoadFailure error={graph.failure.error} fallback={t("wiki.graph.expandError")} onRetry={graph.failure.retry} />}
       {found.isError && <DataLoadFailure error={found.error} fallback={t("wiki.graph.searchError")} onRetry={() => void found.refetch()} />}
-      {!nodes.size && !searchMode && sample.data?.total === 0 ? (
+      {!nodes.size && !searchMode && first.data?.total === 0 ? (
         <EmptyState title={t("wiki.graph.empty")} />
       ) : (
         <>
-          {!nodes.size && !searchMode && <p className="text-sm text-fg-muted">{t("wiki.graph.cleared")}</p>}
+          {!nodes.size && <p className="text-sm text-fg-muted">{t(searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")}</p>}
           <WikiGraphView
             ref={camera}
             scope={scope}
@@ -443,19 +455,14 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
             onExpand={graph.expand}
             onCollapse={graph.collapse}
             onRemove={(ids) => {
-              // Wiki 検索の図で選んだ原文を外すと、選択からも外す（図は選択に合わせて、その次の段も外す）。
-              const chosen = searchMode ? ids.filter((id) => picked.has(id)) : [];
-              if (chosen.length) unpick?.(chosen);
-              graph.remove(ids.filter((id) => !chosen.includes(id)));
+              graph.remove(ids);
               setSelection((old) => old.filter((id) => !ids.includes(id)));
             }}
-            // 「選択したノードだけ残す」は、選んだ原文をまとめて選択から外すことになるので、Wiki 検索の図では出さない。
-            onKeepOnly={searchMode ? undefined : graph.keep}
+            onKeepOnly={graph.keep}
             onConnect={graph.connect}
             onOpen={(id) => { choose([id]); if (narrow) setSheet(true); }}
             toolbar={toolbar}
-            markPicked={searchMode}
-            hitIds={searchMode ? hitIds : undefined}
+            picked={picked}
           />
         </>
       )}
@@ -463,17 +470,10 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   );
 
   // 「一覧」: いま図にある節点の表。行を選ぶと図と同じ節点が選ばれ、詳細が出る。
-  // Wiki 検索は、選んだ原文を図と同じ「選んだ原文」の種類で出す（図の印を一覧でも読める）。
-  const kindLabel = (node: WikiGraphNode) => t(searchMode && node.kind === "unit" && graph.state.matched.has(node.id) ? "wiki.graph.kind.picked" : `wiki.graph.kind.${node.kind}`);
-  const listPanel = figureEmpty ? figureGuide : searchMode && !rows.length ? (
-    // 選んだ原文を図に置く前の一瞬。
-    <ListSkeleton rows={{ base: 5, md: 8 }} />
-  ) : !searchMode && sample.isPending ? (
-    <ListSkeleton rows={{ base: 5, md: 8 }} />
-  ) : !searchMode && sample.isError && !sample.data ? (
-    <ApiErrorState error={sample.error} fallback={t("wiki.graph.error")} onRetry={() => void sample.refetch()} />
-  ) : !rows.length ? (
-    <EmptyState title={t(sample.data?.total === 0 ? "wiki.graph.empty" : "wiki.graph.cleared")} />
+  // 選んだ原文は図と同じ「選んだ原文」の種類で出す（図の印を一覧でも読める）。
+  const kindLabel = (node: WikiGraphNode) => t(node.kind === "unit" && picked.has(node.id) ? "wiki.graph.kind.picked" : `wiki.graph.kind.${node.kind}`);
+  const listPanel = figureFallback(<ListSkeleton rows={{ base: 5, md: 8 }} />) ?? (!rows.length ? (
+    <EmptyState title={t(!searchMode && first.data?.total === 0 ? "wiki.graph.empty" : searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")} />
   ) : (
     <div className="grid gap-2">
       {searchMode && graph.failure && <DataLoadFailure error={graph.failure.error} fallback={t("wiki.graph.expandError")} onRetry={graph.failure.retry} />}
@@ -523,23 +523,14 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
       <Pagination page={listPaging.page} totalPages={listPaging.totalPages} onPageChange={listPaging.setPage} range={listPaging.range}
         pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} labels={paginationLabels()} ariaLabel={t("wiki.graph.nodesList")} />
     </div>
-  );
+  ));
 
   // 「検索結果」（Wiki 検索だけ）: サーバー側のページングの結果の一覧。行のチェックボックスで原文を選び、行を押すと詳細を開く。
   const showKbMeta = kbs.length > 1;
-  const resultsPanel = hits.isPending ? (
-    <ListSkeleton rows={{ base: 6, md: 8 }} />
-  ) : hits.isError && !hits.data ? (
-    <ApiErrorState error={hits.error} fallback={t("wiki.graph.error")} onRetry={() => {
-      // 記録する検索の失敗だけ、記録する検索としてやり直す（ページ送りの読み出しの失敗は記録しない）。
-      if (recordedSearch.current) onRetrySearch?.();
-      void hits.refetch();
-    }} />
-  ) : !hitRows.length ? (
-    <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
-  ) : (
+  const resultsPanel = !hits.data?.total ? hitsFallback(<ListSkeleton rows={{ base: 6, md: 8 }} />) : (
     <div className={`wiki-explorer-results-panel grid gap-2 ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
       <ListCount total={hits.data.total} />
+      {candidateLimit}
       {/* 押せない理由は常に出す（吹き出しに隠さない。messaging.md §3.8）。上限に達しても自動で入れ替えない。 */}
       {toggle && selectionFull && (
         <p id={limitId} role="status" className="flex items-start gap-1 text-xs text-fg-muted" data-testid="wiki-selection-limit">
@@ -624,12 +615,12 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 pt-2">
           <h2 className="sr-only">{title}</h2>
           <Tabs idPrefix="wiki-view" ariaLabel={title} value={view} onChange={setView} className="min-w-0"
-            // Wiki 検索は一覧から始めるので、「検索結果」を先頭に置く（最初に開くタブ = 先頭。選ぶ → 図を見るの順）。
-            // 狭い幅は、3 つのタブと全画面のボタンが 1 段に入るようにアイコンを出さない（#7144）。
+            // 最初に開く「関係図」を先頭に置く。
+            // 狭い幅は、3 つのタブと全画面のボタンが 1 段に入るようにアイコンと図の件数を出さない（#7144・#7177）。
             items={[
+              { id: "graph", label: t("wiki.search.graph"), icon: narrow ? undefined : Network, count: figureCount },
               ...(searchMode ? [{ id: "results", label: t("wiki.search.hits"), icon: narrow ? undefined : Search, count: hits.data?.total }] : []),
-              { id: "graph", label: t("wiki.search.graph"), icon: narrow ? undefined : Network, count: searchMode ? (picks?.length ?? 0) : (nodes.size || undefined) },
-              { id: "list", label: t("wiki.search.list"), icon: narrow ? undefined : List, count: rows.length || undefined },
+              { id: "list", label: t("wiki.search.list"), icon: narrow ? undefined : List, count: figureCount },
             ]} />
           <div className="flex shrink-0 items-center gap-1">
             {!narrow && !showInspector && (
