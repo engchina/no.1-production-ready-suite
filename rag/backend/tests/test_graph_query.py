@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from app.clients import graph_query as query
+from app.clients.graph_authorized import ReadableNode
 from app.clients.graph_query import GraphHead, GraphHits, GraphSource
 from app.rag import graph_lookup as lookup
 from app.rag.graph_build_config import (
@@ -205,3 +206,51 @@ def test_undirected_types_in_the_saved_config_open_both_directions(
     monkeypatch.setattr(lookup, "walk", walk)
     lookup.reach(Mock(), ["A"], item_key("A", "b", "n", 1), direction="out", hops=1)
     assert walk.call_args.kwargs["direction"] == expected
+
+
+def test_overview_picks_the_most_connected_readable_nodes(
+    graphs: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """読めるノードだけから、つながりの多い順に選ぶ。件数を増やしても前の順は変わらない（D-7176）。"""
+    graphs["A"] = graphs["B"] = GraphHits([], [], {})
+    # 99 は同じ名前のノード。読めない KB では足さない。
+    readable = {
+        kb: {number: ReadableNode(relations, "") for number, relations in nodes.items()}
+        for kb, nodes in {"A": {1: 2, 2: 9, 99: 0}, "B": {1: 5, 3: 0}}.items()
+    }
+    monkeypatch.setattr(lookup, "readable_nodes", lambda _c, kb: readable[kb])
+    only, order, waiting = lookup.overview(Mock(), ["B", "A", "none"], 2)
+    assert order == [item_key("A", "b", "n", 2), item_key("B", "b", "n", 1)]
+    assert only == {"A": {2, 99}, "B": {1}} and waiting == 2
+    more = lookup.overview(Mock(), ["A", "B"], 9)
+    assert more[1][:2] == order and more[2] == 0
+
+
+def test_names_are_matched_without_a_model_and_ordered_by_closeness(
+    graphs: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """読めるノードの名前だけを、表記の幅と大文字・小文字をそろえて比べる（D-7176）。"""
+    graphs["A"] = GraphHits([], [], {})
+    titles = {1: "合成 ABC 装置", 2: "ＡＢＣ", 3: "abc 部品", 4: "ABC 部品 2", 5: "別の名前"}
+    monkeypatch.setattr(
+        lookup,
+        "readable_nodes",
+        lambda _c, _kb: {n: ReadableNode(n, title) for n, title in titles.items()},
+    )
+    # 5 は直接つながるノード、7 は読めないノード。
+    monkeypatch.setattr(lookup, "adjacent", lambda _c, _h, _n: {5, 7})
+    run = Mock(side_effect=AssertionError("モデルを呼ばない"))
+    monkeypatch.setattr(lookup, "query_graph", run)
+
+    def key(number: int) -> str:
+        return item_key("A", "b", "n", number)
+
+    found = lookup.named(Mock(), "A", "abc", 2)
+    # 名前が同じもの、前方が一致するもの（つながりの多い順）の順。
+    assert found.order == [key(n) for n in (2, 4, 5)]
+    assert found.only == {"A": {2, 4, 5}} and found.waiting == 2
+    assert found.matched == {key(n) for n in (1, 2, 3, 4)}
+    assert lookup.named(Mock(), "A", "部品 ABC", 9).order == [key(n) for n in (4, 3, 5)]
+    for name in ("無い名前", " "):
+        assert lookup.named(Mock(), "A", name, 9) == lookup.Named()
+    assert lookup.named(Mock(), "none", "abc", 9) == lookup.Named()

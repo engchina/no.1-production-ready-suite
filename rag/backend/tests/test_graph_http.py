@@ -1,6 +1,7 @@
 """合成した二つの KB で公開先の経路と認可の境界を検証する。
 
-決定 D-7174（rag/docs/decisions/D-7174-graph-without-review.md）を守る。
+決定 D-7174（rag/docs/decisions/D-7174-graph-without-review.md）と
+D-7176（docs/decisions/D-7176-graph-display-counts.md）を守る。
 """
 
 from collections.abc import Callable
@@ -14,12 +15,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
-from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
+from app.clients.graph_authorized import (
+    AuthorizedEdge,
+    AuthorizedGraph,
+    AuthorizedNode,
+    Evidence,
+)
 from app.clients.graph_query import GraphHead, GraphRebuildRequired, GraphSource
-from app.rag.graph_lookup import Found
+from app.rag.graph_lookup import Found, Named
 from app.rag.graph_search import _id
-from app.schemas.common import ApiResponse
-from app.schemas.graph_search import GraphSearchResult
 from app.schemas.search import RetrievedChunk
 from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
@@ -77,7 +81,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             for key in filters["knowledge_base_id"].split(",")
         }
 
+    def overview(
+        conn: object, keys: list[str], limit: int
+    ) -> tuple[dict[str, set[int]], list[str], int]:
+        return {key: {1} for key in keys}, [_id(_node(key), "n", 1) for key in keys], 0
+
     monkeypatch.setattr(api, "find", find)
+    monkeypatch.setattr(api, "overview", overview)
     monkeypatch.setattr(api, "reach", lambda *a, **kw: (located(*a, **kw), False))
     monkeypatch.setattr(api, "selected", located)
     monkeypatch.setattr(api, "_current", current)
@@ -121,7 +131,7 @@ def test_unread_routes_are_reported(client: TestClient, monkeypatch: pytest.Monk
     assert data["paths"] == [] and data["truncated"]
 
 
-@pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])
+@pytest.mark.parametrize("operation", ["search", "neighbors", "paths"])
 def test_routes_have_separate_permissions(operation: str) -> None:
     assert ROUTE_PERMISSIONS["POST", "/graph/" + operation] == {MENU_GRAPH_SEARCH}
     assert ROUTE_PERMISSIONS[
@@ -156,7 +166,7 @@ def test_scope_change_disappears(client: TestClient, monkeypatch: pytest.MonkeyP
 
 def test_kb_cannot_switch_to_profile(client: TestClient) -> None:
     url = "/knowledge-bases/a/graph/search"
-    payload = {"question": "合成"}
+    payload = {"mode": "browse"}
     result = client.post(url, json=payload).json()["data"]
     assert [n["kb_id"] for n in result["nodes"]] == ["a"]
     override: dict[str, Any]
@@ -269,48 +279,151 @@ def test_old_graph_asks_for_a_rebuild(
         {"mode": "entity"},
         {"alias_document_id": "d"},
         {"select_ai_start_id": "n_" + "0" * 64},
+        {"cursor": "g1.x.y"},
+        {"prefer_new_evidence": True},
     ],
 )
 def test_removed_methods_are_rejected(client: TestClient, removed: dict[str, str]) -> None:
-    """やめた検索方法と訂正の項目は受け付けない（#7171・#7174）。
+    """やめた検索方法・訂正・ページ送り・出力は受け付けない（#7171・#7174・D-7176）。
 
     integration: component
     """
     body = {"profile_id": "p", "question": "合成", **removed}
     assert client.post("/graph/search", json=body).status_code == 422
     prefix = "/knowledge-bases/{knowledge_base_id}/graph/"
-    for path in ("/graph/answer", "/graph/citations", "/graph/references"):
+    for path in ("/graph/answer", "/graph/citations", "/graph/references", "/graph/export"):
         assert ("POST", path) not in ROUTE_PERMISSIONS
     assert not any(
-        path.startswith(prefix) and path.endswith(("/publish", "/inspection"))
+        path.startswith(prefix) and path.endswith(("/publish", "/inspection", "/export"))
         for _, path in ROUTE_PERMISSIONS
     )
     assert not any("/graph/governance" in path for _, path in ROUTE_PERMISSIONS)
 
 
-def test_export_rechecks_content_and_scope(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    payload = {"profile_id": "p", "mode": "browse"}
-    data = client.post("/graph/search", json=payload).json()["data"]
-    node = data["nodes"][0]
-    item = {node["id"]: data["fingerprints"][node["id"]]}
-    body = {"profile_id": "p", "format": "json", "items": item}
-    exported = client.post("/graph/export", json=body).json()["data"]
-    assert exported["nodes"] == [node]
-    assert len(exported["evidence"]) == 1
-    assert client.post("/graph/export", json={**body, "text": "x"}).status_code == 422
-    assert client.post("/graph/export", json={**body, "kb_ids": ["b"]}).status_code == 409
-    url = "/knowledge-bases/a/graph/export"
-    assert client.post(url, json=body).status_code == 422
-    assert client.post(url, json={"format": "png", "items": item}).status_code == 200
-    monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {"b": "B"})
-    assert client.post("/graph/export", json=body).status_code == 409
-    changed = replace(_node("a"), title="変更後")
-    monkeypatch.setattr(
-        api, "load_authorized_graph", lambda *a, **kw: AuthorizedGraph((changed,), (), False)
+def _ring(size: int) -> AuthorizedGraph:
+    """番号 1 とほかの全部をつないだ合成の Graph。"""
+    ref = _node("a").evidence
+    nodes = tuple(replace(_node("a"), item_id=i, title=f"合成{i}") for i in range(1, size + 1))
+    edges = tuple(
+        AuthorizedEdge("a", "a", "build", i, None, "関係", ref, 1, i) for i in range(2, size + 1)
     )
-    assert client.post(url, json={"format": "csv", "items": item}).status_code == 409
+    return AuthorizedGraph(nodes, edges, False)
+
+
+@pytest.fixture
+def many(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """エンティティ 9 件。最初 3・続き 2・図の上限 8。"""
+    for name, value in (("initial", 3), ("expand", 2), ("max", 8)):
+        monkeypatch.setattr(api.get_settings(), f"graph_display_{name}_nodes", value)
+    whole = _ring(9)
+
+    def load(
+        conn: object, *, knowledge_base_ids: list[str], only: dict[str, set[int]]
+    ) -> AuthorizedGraph:
+        kept = only.get("a", set())
+        return AuthorizedGraph(
+            tuple(n for n in whole.nodes if n.item_id in kept),
+            tuple(e for e in whole.edges if {e.source_id, e.target_id} <= kept),
+            False,
+        )
+
+    def overview(
+        conn: object, keys: list[str], limit: int
+    ) -> tuple[dict[str, set[int]], list[str], int]:
+        chosen = list(range(1, 10))[:limit]
+        return {"a": set(chosen)}, [_id(whole.nodes[i - 1], "n", i) for i in chosen], 9 - limit
+
+    monkeypatch.setattr(api, "load_authorized_graph", load)
+    monkeypatch.setattr(api, "overview", overview)
+    monkeypatch.setattr(api, "reach", lambda *a, **kw: ({"a": set(range(1, 10))}, False))
+    return client
+
+
+def test_browse_grows_to_the_display_limit_without_a_warning(many: TestClient) -> None:
+    """最初の数から続きを足し、前に出したものは残る。件数だけでは警告しない（D-7176）。
+
+    integration: component
+    """
+    url = "/knowledge-bases/a/graph/search"
+    body: dict[str, Any] = {"mode": "browse"}
+    shown: list[list[str]] = []
+    while True:
+        data = many.post(url, json=body).json()["data"]
+        ids = [node["id"] for node in data["nodes"]]
+        assert not shown or ids[: len(shown[-1])] == shown[-1]
+        shown.append(ids)
+        # 関係は件数で切らない。端点が両方あるものだけを出す。
+        assert len(data["edges"]) == len(ids) - 1
+        assert data["total"] == 9 and data["max_nodes"] == 8 and not data["truncated"]
+        if data["next_limit"] is None:
+            break
+        body["limit"] = data["next_limit"]
+    assert [len(ids) for ids in shown] == [3, 5, 7, 8]
+    # 上限より大きい件数を求めても、設定の上限までしか読まない。
+    assert len(many.post(url, json={**body, "limit": 5000}).json()["data"]["nodes"]) == 8
+
+
+def test_neighbors_and_paths_continue_from_the_same_request(many: TestClient) -> None:
+    """integration: component"""
+    prefix = "/knowledge-bases/a/graph/"
+    start = _id(_ring(1).nodes[0], "n", 1)
+    body: dict[str, Any] = {"node_id": start, "max_hops": 1}
+    sizes = []
+    while True:
+        data = many.post(prefix + "neighbors", json=body).json()["data"]
+        sizes.append(len(data["nodes"]) - 1)
+        assert data["total"] == 8 and not data["truncated"]
+        if data["next_limit"] is None:
+            break
+        body["limit"] = data["next_limit"]
+    assert sizes == [2, 4, 6, 8]
+    end = _id(replace(_node("a"), item_id=2), "n", 2)
+    data = many.post(prefix + "paths", json={"source_id": start, "target_id": end}).json()["data"]
+    assert len(data["paths"]) == 1 and data["total"] is None and not data["truncated"]
+
+
+def test_names_are_found_beyond_the_displayed_nodes(
+    many: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """図に出ていないエンティティも名前で見つけ、当たりの総数を伝える（D-7176）。
+
+    integration: component
+    """
+    url = "/knowledge-bases/a/graph/find"
+    nodes = _ring(9).nodes
+    keys = [_id(nodes[i - 1], "n", i) for i in range(1, 10)]
+    calls: list[tuple[str, int]] = []
+
+    def named(conn: object, kb: str, name: str, limit: int) -> Named:
+        calls.append((name, limit))
+        # 9 と 8 が当たり、1 は直接つながるだけ。
+        shown = [9, 8][:limit]
+        order = [keys[i - 1] for i in (*shown, 1)]
+        return Named({"a": {*shown, 1}}, order, {keys[8], keys[7]}, 2 - len(shown))
+
+    monkeypatch.setattr(api, "named", named)
+    data = many.post(url, json={"name": " 合成 ", "limit": 1}).json()["data"]
+    assert data["hits"] == [keys[8]] and data["total"] == 2 and data["next_limit"] == 3
+    assert {(e["source"], e["target"]) for e in data["edges"]} == {(keys[0], keys[8])}
+    data = many.post(url, json={"name": "合成"}).json()["data"]
+    assert data["hits"] == [keys[8], keys[7]] and data["next_limit"] is None
+    assert calls == [("合成", 1), ("合成", 2)] and not data["truncated"]
+    for bad in ({"name": " "}, {"name": "x", "question": "y"}, {}):
+        assert many.post(url, json=bad).status_code == 422
+    monkeypatch.setattr(api, "GraphJobs", Mock(return_value=Mock(active=False)))
+    assert many.post(url, json={"name": "合成"}).status_code == 404
+
+
+def test_only_unread_results_are_reported_as_incomplete(
+    many: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """件数ではなく、読み切れなかったときだけ知らせる（D-7176）。
+
+    integration: component
+    """
+    monkeypatch.setattr(api, "_DISPLAY_LIMITS", replace(api._DISPLAY_LIMITS, evidence=0))
+    data = many.post("/knowledge-bases/a/graph/search", json={"mode": "browse"}).json()["data"]
+    assert data["truncated"]
 
 
 def test_graph_runs_only_store_checked_questions_and_metrics(
@@ -325,37 +438,24 @@ def test_graph_runs_only_store_checked_questions_and_metrics(
     body = {"profile_id": "p", "mode": "browse"}
     client.post("/graph/search", json=body).raise_for_status()
     store.save_run.assert_not_awaited()
-    for url, payload in (
-        ("/graph/search", {"profile_id": "p"}),
-        ("/knowledge-bases/a/graph/search", {}),
-    ):
-        client.post(url, json={**payload, "question": "確認前"}).raise_for_status()
-        record = store.save_run.await_args.args[0]
-        assert record["surface"] == "graph" and record["question"] == "合成"
-        assert record["search_answer_profile_id"] == payload.get("profile_id")
-        assert record["stages"]["conditions"]["nodes"] == (2 if payload else 1)
-        assert record["stages"]["conditions"]["strategy"] == "graph"
-        assert not record["citations"] and "合成原文" not in str(record)
-    assert store.save_run.await_count == 2
+    # ナレッジベースの画面では質問の検索を受け付けず、確認も記録もしない（D-7176）。
+    for body in ({"question": "確認前"}, {"mode": "question", "question": "確認前"}):
+        assert client.post("/knowledge-bases/a/graph/search", json=body).status_code == 422
+    check.assert_not_awaited()
+    client.post("/graph/search", json={"profile_id": "p", "question": "確認前"}).raise_for_status()
+    record = store.save_run.await_args.args[0]
+    assert record["surface"] == "graph" and record["question"] == "合成"
+    assert record["search_answer_profile_id"] == "p"
+    assert record["stages"]["conditions"]["nodes"] == 2
+    assert record["stages"]["conditions"]["strategy"] == "graph"
+    assert not record["citations"] and "合成原文" not in str(record)
+    assert store.save_run.await_count == 1
     check.return_value = Mock(allowed=False, backend_degraded=False)
     assert (
         client.post("/graph/search", json={"profile_id": "p", "question": "拒否"}).status_code
         == 422
     )
-    assert store.save_run.await_count == 2
-
-
-def test_graph_run_does_not_store_fingerprints(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store = AsyncMock()
-    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
-    response = ApiResponse[GraphSearchResult](
-        data=GraphSearchResult(strategy="graph", fingerprints={"A": "非公開"})
-    )
-    monkeypatch.setattr(api, "_execute_search", AsyncMock(return_value=response))
-    client.post("/graph/search", json={"profile_id": "p", "question": "合成"}).raise_for_status()
-    assert "非公開" not in str(store.save_run.await_args.args[0])
+    assert store.save_run.await_count == 1
 
 
 @pytest.mark.parametrize("legacy", [True, False])
@@ -433,7 +533,7 @@ def test_graph_run_failure_omits_inaccessible_profile(
         assert record["search_answer_profile_id"] is None
 
 
-@pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])
+@pytest.mark.parametrize("operation", ["search", "neighbors", "paths"])
 @pytest.mark.parametrize("lost", ["archive", "permission"])
 def test_kb_scope_lost_before_response(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, operation: str, lost: str
@@ -445,7 +545,6 @@ def test_kb_scope_lost_before_response(
         "search": {"mode": "browse"},
         "neighbors": {"node_id": key},
         "paths": {"source_id": key, "target_id": key},
-        "export": {"format": "json", "items": page["fingerprints"]},
     }[operation]
     revoked = Mock(active=False) if lost == "archive" else KeyError()
     access = Mock(side_effect=[Mock(active=True), revoked])
@@ -469,7 +568,7 @@ def test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty(
     assert result.status_code == 200 and result.json()["data"]["nodes"] == []
 
 
-@pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])
+@pytest.mark.parametrize("operation", ["search", "neighbors", "paths"])
 @pytest.mark.parametrize("profile", [True, False])
 def test_source_changed_during_read(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, operation: str, profile: bool
@@ -482,7 +581,6 @@ def test_source_changed_during_read(
         "search": {"mode": "browse"},
         "neighbors": {"node_id": key},
         "paths": {"source_id": key, "target_id": key},
-        "export": {"format": "json", "items": page["fingerprints"]},
     }[operation]
     node = _node("a")
     changed = replace(node, evidence=(replace(node.evidence[0], text="更新後"),))
@@ -498,8 +596,6 @@ def test_source_changed_during_read(
 def test_history_rechecks_graph_paths_and_evidence(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.clients.graph_authorized import AuthorizedEdge
-
     store = AsyncMock()
     monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
     principal = Mock()
@@ -548,13 +644,11 @@ def test_history_rechecks_graph_paths_and_evidence(
     with monkeypatch.context() as patch:
         from app.rag import graph_run_proof
 
-        patch.setattr(graph_run_proof, "select_export", Mock(side_effect=TimeoutError))
+        patch.setattr(graph_run_proof, "_select", Mock(side_effect=TimeoutError))
         assert client.get(url).status_code == 503
     assert {ref["chunk_id"] for ref in restored["evidence"]} == {"chunka"}
     load.return_value = replace(graph, nodes=(replace(one, color_role="group"), two))
     assert client.get(url).json()["data"]["paths"] == [path]
-    export = {"format": "json", "profile_id": "p", "items": result["fingerprints"]}
-    assert client.post("/graph/export", json=export).status_code == 409
     assert store.save_run.await_count == 1
     for invalid in (
         None,

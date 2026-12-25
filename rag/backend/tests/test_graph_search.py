@@ -171,7 +171,7 @@ def test_bounded_expansion_and_no_cycles() -> None:
         {"max_hops": 5},
         {"limit": True},
         {"limit": 0},
-        {"limit": 101},
+        {"limit": 5001},
         {"sql": "x"},
         {"strategy": "unsupported"},
     ],

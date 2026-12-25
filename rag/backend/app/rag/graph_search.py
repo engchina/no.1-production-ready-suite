@@ -79,6 +79,9 @@ class SearchLimits:
     visits: int = 2000
     seconds: float = 2.0
     evidence: int = 200
+    # 関係と経路の数。無ければエンティティと同じ数。
+    edges: int | None = None
+    paths: int | None = None
 
 
 def item_key(knowledge_base_id: str, build_id: str, kind: str, *keys: object) -> str:
@@ -276,6 +279,14 @@ class _Index:
             return [start] if start and start in self.nodes else []
         return sorted(self.nodes, key=lambda k: (-len(self.adjacent.get(k, ())), k))
 
+    def neighbors(self, start: str, hops: int) -> int:
+        """件数で切る前の、`hops` 段までにある隣の数。"""
+        seen = here = {start}
+        for _ in range(hops):
+            here = {target for key in here for target, _ in self.adjacent.get(key, ())} - seen
+            seen = seen | here
+        return len(seen) - 1
+
 
 @dataclass
 class _Selection:
@@ -300,11 +311,11 @@ class _Selection:
             for ref in item.evidence_ids
         }
         exceeded: set[GraphStop] = set()
-        if len(self.nodes.keys() | nodes.keys()) > limit:
+        if len(self.nodes) + len(nodes.keys() - self.nodes.keys()) > limit:
             exceeded.add("nodes")
-        if len(self.edges.keys() | edges.keys()) > limit:
+        if len(self.edges) + len(edges.keys() - self.edges.keys()) > (limits.edges or limit):
             exceeded.add("edges")
-        if len(self.evidence.keys() | refs.keys()) > limits.evidence:
+        if len(self.evidence) + len(refs.keys() - self.evidence.keys()) > limits.evidence:
             exceeded.add("evidence")
         if exceeded:
             stops.update(exceeded)
@@ -315,18 +326,6 @@ class _Selection:
         return True
 
 
-def _step_sources(index: _Index, path: GraphPath) -> set[tuple[str, str, str]]:
-    # 近傍探索では直前までの経路は採用済み。同じ原文の別 KB での公開は
-    # 順位の計算でのみ一つに数え、表示する根拠の所属はそのままにする。
-    refs = set(index.nodes[path.nodes[-1]].evidence_ids)
-    if path.edges:
-        refs.update(index.edges[path.edges[-1]].evidence_ids)
-    return {
-        (ref.document_id, ref.chunk_set_id, ref.chunk_id)
-        for ref in (index.evidence[key] for key in refs)
-    }
-
-
 def search_graph(
     graph: AuthorizedGraph,
     request: GraphSearchRequest,
@@ -334,10 +333,12 @@ def search_graph(
     operation: Operation = "search",
     limits: SearchLimits = SearchLimits(),
     found: Sequence[str] | None = None,
+    order: Sequence[str] | None = None,
 ) -> GraphSearchResult:
     """認可後に順位を付け、経路ごとに閉路を除外する。別の経路の同一根拠は一度だけ返す。
 
     `found` は公式の関数が返した順のノードの ID。渡すと、その順に関係とともに並べる（D-7164）。
+    `order` は全体の表示で選んだノードの ID。件数を増やしても、前に出したものが入れ替わらない。
     """
     browse = operation == "search"
     result = GraphSearchResult(
@@ -348,55 +349,45 @@ def search_graph(
     deadline = monotonic() + limits.seconds
     try:
         index.load(graph, request, deadline)
-        if found is None:
+        keys = found if found is not None else order
+        if keys is None:
             seeds = index.seeds(request, operation)
         else:
-            owners = (index.projected.get(key, key) for key in found)
+            owners = (index.projected.get(key, key) for key in keys)
             seeds = list(dict.fromkeys(key for key in owners if key in index.nodes))
+        if found is not None:
             for rank, key in enumerate(seeds, 1):
                 index.nodes[key].ranks["graph"] = rank
     except TimeoutError:
-        # 不完全な索引には続きのページを発行しない。
-        result._timed_out = True
         result._stops.add("time")
         result.truncated = True
         return result
     selected = _Selection()
     limit = request.limit
     result._seed_count = len(seeds)
+    if browse:
+        result._total = len(seeds)
+    elif operation == "neighbors" and seeds:
+        result._total = index.neighbors(seeds[0], request.max_hops)
     if len(seeds) > limit:
         result._stops.add("seeds")
     queue = deque(GraphPath(nodes=[key], edges=[]) for key in seeds[:limit])
-    deferred: deque[GraphPath] = deque()
-    prefer = operation == "neighbors" and request.prefer_new_evidence
-    seen_sources: set[tuple[str, str, str]] = set()
     visits = 0
-    while queue or deferred:
+    while queue:
         expired = monotonic() >= deadline
         if expired or visits >= limits.visits:
-            result._timed_out = expired
             result._stops.add("time" if expired else "visits")
             break
-        pending = bool(queue)
-        path = queue.popleft() if pending else deferred.popleft()
-        if prefer:
-            sources = _step_sources(index, path)
-            # 既出の原文だけの候補は一度だけ保留する。新しい原文に進めない
-            # ときは先に保留した順に戻り、その先の関係も通常どおり探索する。
-            if pending and path.edges and sources <= seen_sources:
-                deferred.append(path)
-                continue
+        path = queue.popleft()
         visits += 1
         here = path.nodes[-1]
         if operation != "paths" or here == request.target_id:
             if not selected.add(index, path, limit, limits, result._stops):
                 continue
-            if prefer:
-                seen_sources.update(sources)
             if path.edges:
                 result.paths.append(path)
-                if len(result.paths) >= limit:
-                    if bool(queue or deferred) or (
+                if len(result.paths) >= (limits.paths or limit):
+                    if queue or (
                         operation != "paths"
                         and len(path.edges) < request.max_hops
                         and any(n not in path.nodes for n, _ in index.adjacent.get(here, ()))
@@ -413,14 +404,13 @@ def search_graph(
         for target, link in links[: limits.fanout]:
             if target in path.nodes:
                 continue
-            if len(queue) + visits + (len(deferred) if prefer else 0) >= limits.visits:
+            if len(queue) + visits >= limits.visits:
                 result._stops.add("visits")
                 break
             queue.append(GraphPath(nodes=path.nodes + [target], edges=path.edges + [link]))
     if browse:
         for edge in index.edges.values():
             if monotonic() >= deadline:
-                result._timed_out = True
                 result._stops.add("time")
                 break
             if edge.source not in selected.nodes or edge.target not in selected.nodes:

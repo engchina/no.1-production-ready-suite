@@ -348,37 +348,21 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   await expect(start).toBeEnabled();
 });
 
-async function openPublishedGraph(page: Page) {
-  const graph = page.getByTestId("kb-published-graph");
-  let reads = 0;
-  await page.route("**/api/knowledge-bases/kb-a/graph/search", (route) => {
-    reads++;
-    return route.fulfill({ json: apiEnvelope({
-      nodes: [{ id: "n", kb_id: "kb-a", kb_name: "A", build_id: "old", label: "旧版の項目", ranks: {},
-        type_id: null, type_name: "属性", color_role: "detail", evidence_ids: [] }],
-      edges: [], paths: [], evidence: [], strategy: "browse", partial: false, truncated: false,
-    }) });
-  });
-  await graph.locator("summary").click();
-  await graph.getByRole("button", { name: "全体を表示" }).click();
+/** 「Graph の図」を開き、一覧に項目が出るまで待つ。 */
+async function openFigure(page: Page, label = () => "合成の項目") {
+  const graph = page.getByTestId("kb-graph-figure");
+  await page.route("**/api/knowledge-bases/kb-a/graph/search", (route) => route.fulfill({ json: apiEnvelope({
+    nodes: [{ id: "n", kb_id: "kb-a", kb_name: "A", build_id: "old", label: label(), ranks: {},
+      type_id: null, type_name: "属性", color_role: "detail", evidence_ids: [] }],
+    edges: [], paths: [], evidence: [], strategy: "browse", partial: false, truncated: false, total: 1, next_limit: null, max_nodes: 1000,
+  }) }));
+  await graph.locator("summary").first().click();
   await graph.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  const old = graph.getByText("旧版の項目");
-  await expect(old).toBeVisible();
-  return { old, reads: () => reads };
+  await expect(graph.getByText(label())).toBeVisible();
+  return graph;
 }
 
-test("履歴の更新で公開済みへの変化を確認したら旧版の図だけを消す", { tag: "@responsive" }, async ({ page }) => {
-  const { root, scenario } = await setupActions(page, "RUNNING");
-  await root.getByRole("tab", { name: "構築履歴" }).click();
-  const { old, reads } = await openPublishedGraph(page);
-  scenario.state = "PUBLISHED";
-  await root.getByRole("button", { name: "履歴を更新" }).click();
-  await expect(root.getByText("公開済み")).toBeVisible();
-  await expect(old).toHaveCount(0);
-  expect(reads()).toBe(1);
-});
-
-test("「構築」のタブで待っていても、構築の終わりが状況・ボタン・下の図に反映される（#7167）", async ({ page }) => {
+test("「構築」のタブで待っていても、構築の終わりが状況とボタンに反映される（#7167）", async ({ page }) => {
   const { root, scenario, build, start } = await setupActions(page);
   const server = { done: false };
   await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => route.fulfill({ json: apiEnvelope({
@@ -395,6 +379,34 @@ test("「構築」のタブで待っていても、構築の終わりが状況�
   scenario.reason = "";
   await expect(root.getByText("構築済み（第 3 版）")).toBeVisible({ timeout: 9000 });
   await expect(start).toBeEnabled({ timeout: 9000 });
+});
+
+test("別のタブにいても、構築が終わったら図を新しい版に替える（D-7176）", { tag: "@responsive" }, async ({ page }) => {
+  const { root } = await setupActions(page, "RUNNING");
+  const server = { done: false };
+  await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => route.fulfill({ json: apiEnvelope({
+    published: { build_id: server.done ? "build-b" : "build-a", generation: server.done ? 3 : 2, config_revision: 3,
+      published_at: "2026-06-15T00:00:00Z", document_count: 3, node_count: 1, edge_count: 0 },
+    active_build: server.done ? null : { build_id: "build-b", state: "RUNNING" },
+    document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
+  }) }));
+  await openTab(root, "構築");
+  await expect(root.getByText("構築中", { exact: true })).toBeVisible();
+  await openTab(root, "構築設定");
+  const figure = await openFigure(page, () => server.done ? "新しい項目" : "前の項目");
+  server.done = true;
+  // 開いたまま、前の版の図を捨てて新しい図を読む。
+  await expect(figure.getByText("前の項目")).toHaveCount(0, { timeout: 9000 });
+  await figure.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await expect(figure.getByText("新しい項目")).toBeVisible();
+  await expectNoPageOverflow(page);
+});
+
+test("公開中の Graph が無ければ、図を出さない（D-7176）", async ({ page }) => {
+  const { root } = await setupGraph(page, { initial: true });
+  await root.locator("summary").first().click();
+  await expect(root.getByText("未構築", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("kb-graph-figure")).toHaveCount(0);
 });
 
 test("削除の応答を受け取れなくても、状況と下の図は未構築に変わる（#7167）", async ({ page }) => {
@@ -476,7 +488,7 @@ test("構築履歴で 0 と不明な使用量を区別する", { tag: "@responsi
 test("個別の Graph 権限があっても KB の対象外なら Graph を取得しない", async ({ page }) => {
   const { root, requests } = await setupGraph(page, { role: "edit", other: true });
   await expect(root).toHaveCount(0);
-  await expect(page.getByTestId("kb-published-graph")).toHaveCount(0);
+  await expect(page.getByTestId("kb-graph-figure")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 

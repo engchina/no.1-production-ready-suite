@@ -403,8 +403,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
             ("/graph", _any(MENU_GRAPH_SEARCH)),
             (f"{_KB}/graph", _any(*GRAPH_ACTIONS)),
         )
-        for path in ("/search", "/neighbors", "/paths", "/export")
+        for path in ("/search", "/neighbors", "/paths")
     },
+    ("POST", f"{_KB}/graph/find"): _any(*GRAPH_ACTIONS),
     ("GET", "/wiki-search/profiles-for-kb/{kb_id}"): _any(MENU_WIKI_SEARCH),
     # 記録した Wiki 検索の処理の経過（Wiki 検索の画面と同じ権限。#6247）。
     ("GET", "/wiki-search/runs/{run_id}/trace"): _any(MENU_WIKI_SEARCH),

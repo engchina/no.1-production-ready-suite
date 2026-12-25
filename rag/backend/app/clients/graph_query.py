@@ -180,6 +180,25 @@ def with_same_names(
     return {_int_value(row["node_id"]) for row in rows}
 
 
+def adjacent(
+    connection: OracleConnectionProtocol, head: GraphHead, nodes: Iterable[int]
+) -> set[int]:
+    """関係で直接つながるノード。"""
+    chosen = "SELECT id FROM JSON_TABLE(:ids,'$[*]' COLUMNS (id NUMBER PATH '$'))"
+    rows = _fetch_all(
+        connection,
+        f"""SELECT source_id,target_id FROM rag_kb_graph_edges
+        WHERE knowledge_base_id=:kb AND build_id=:build
+            AND (source_id IN ({chosen}) OR target_id IN ({chosen}))""",
+        {
+            "ids": json.dumps(sorted(nodes)),
+            "kb": head.knowledge_base_id,
+            "build": head.build_id,
+        },
+    )
+    return {_int_value(row[key]) for row in rows for key in ("source_id", "target_id")}
+
+
 def locate_sources(
     connection: OracleConnectionProtocol, heads: Iterable[GraphHead], keys: Iterable[str]
 ) -> dict[str, tuple[GraphHead, GraphSource]]:

@@ -1,8 +1,8 @@
 """検索・回答プロファイルの探索と KB 詳細の探索は権限も対象も分ける。"""
 
-import logging
 from collections.abc import Callable, Mapping
-from time import monotonic, perf_counter
+from dataclasses import replace
+from time import perf_counter
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -16,26 +16,27 @@ from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag import graph_run_proof
 from app.rag.graph_answer import _current, graph_evidence, readable
-from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_lookup import (
     QUESTION_TIMEOUT_SECONDS,
     REBUILD_REQUIRED,
     Found,
     find,
+    named,
+    overview,
     reach,
     selected,
 )
-from app.rag.graph_pages import page
-from app.rag.graph_search import _id, search_graph
+from app.rag.graph_search import SearchLimits, _id, search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.observability import new_trace_id
-from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import (
     GraphDisplayResult,
+    GraphNameRequest,
     GraphSearchRequest,
     GraphSearchResult,
+    GraphStop,
     Operation,
     SourceLabel,
 )
@@ -43,8 +44,14 @@ from app.schemas.history import GraphDiagnostics
 from app.security.dependencies import current_principal
 from app.security.permissions import MENU_GRAPH_SEARCH, MENU_HISTORY
 
-# 画面に一度に出す原文の数。
+# 質問で探す原文の数と、画面に一度に出す原文の数。
+_QUESTION_SOURCES = 50
 _MAX_SOURCES = 100
+# 画面は件数で切らず、エンティティ（経路では経路）の数だけで続きに分ける（D-7176）。
+_MANY = 20_000
+_DISPLAY_LIMITS = SearchLimits(fanout=_MANY, visits=_MANY, evidence=_MANY, edges=_MANY, paths=_MANY)
+# 続きを出せる打ち切り。ほかの打ち切りは、読み切れなかったと知らせる。
+_PAGED: dict[Operation, GraphStop] = {"search": "seeds", "neighbors": "nodes", "paths": "paths"}
 
 router = APIRouter(prefix="/graph")
 kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
@@ -130,17 +137,14 @@ def _verify_snapshot(
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphDisplayResult]:
-    if request.prefer_new_evidence and operation != "neighbors":
-        raise HTTPException(422, "別の原文を優先できるのは近傍探索だけです。")
-    started = monotonic()
     response = await _retrieve(request, operation, kb)
-    if response.data is not None:
-        response.data.fingerprints = fingerprints(response.data)
-        response.data.elapsed_ms = int((monotonic() - started) * 1000)
     return ApiResponse(
         data=GraphDisplayResult(
             **dict(response.data),
             source_labels=response.data._source_labels,
+            total=response.data._total,
+            next_limit=response.data._next_limit,
+            max_nodes=get_settings().graph_display_max_nodes,
         )
         if response.data is not None
         else None,
@@ -166,7 +170,7 @@ async def _retrieve(
     if operation == "paths" and not (request.source_id and request.target_id):
         raise HTTPException(422, "起点と終点を選択してください。")
 
-    if operation != "search" or request.mode == "browse" or request.cursor:
+    if operation != "search" or request.mode == "browse":
         return await _execute_search(request, operation, kb)
 
     # 質問の安全確認を通した検索だけを記録する。図を開く、展開するなどの操作は含めない。
@@ -192,8 +196,7 @@ async def _retrieve(
         raise
     result = response.data
     if result is not None:
-        if kb is None and request.profile_id:
-            recorder.graph_proof = graph_run_proof.capture(result, request.kb_ids)
+        recorder.graph_proof = graph_run_proof.capture(result, request.kb_ids)
         recorder.conditions = {
             "mode": request.mode,
             "strategy": result.strategy,
@@ -218,12 +221,12 @@ async def _retrieve(
 
 
 def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchResult:
-    # 詳細は閲覧画面だけに添える。順位、回答、エクスポートには渡さない。
+    # 詳細は閲覧画面だけに添える。順位と回答には渡さない。
     if graph.partial or result.partial:
         return result
     if not getattr(graph, "labels", None):
         return result
-    # 同じ原文でも KB と公開版をまたいで名称を流用しない。ページ外の出典は渡さない。
+    # 同じ原文でも KB と公開版をまたいで名称を流用しない。結果に無い出典は渡さない。
     evidence = {ref.id: ref for ref in result.evidence}
     labels = {}
     for entry in (*graph.nodes, *graph.edges):
@@ -248,7 +251,7 @@ def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchRe
 
 
 def _diagnostics(result: GraphSearchResult) -> GraphDiagnostics:
-    # 先頭ページに表示する各実体・関係からの参照を数える。KB と版をまたいで同一視しない。
+    # 表示する各実体・関係からの参照を数える。KB と版をまたいで同一視しない。
     refs = [ref for item in (*result.nodes, *result.edges) for ref in item.evidence_ids]
     return GraphDiagnostics(
         seeds=result._seed_count,
@@ -286,45 +289,79 @@ def _with_sources(
     return result.model_copy(update={"evidence": list(evidence.values()), "sources": order})
 
 
+def _browse(
+    conn: OracleConnectionProtocol,
+    request: GraphSearchRequest,
+    operation: Operation,
+    kb: str | None,
+    keys: list[str],
+) -> GraphSearchResult:
+    """全体の表示・隣・経路。続きは、件数を増やした同じ要求で今の権限から読み直す（D-7176）。"""
+    settings = get_settings()
+    step, most = settings.graph_display_expand_nodes, settings.graph_display_max_nodes
+    first = settings.graph_display_initial_nodes if operation == "search" else step
+    limit = min(request.limit if "limit" in request.model_fields_set else first, most)
+    truncated, waiting = False, 0
+    order: list[str] | None = None
+    if operation == "search":
+        only, order, waiting = overview(conn, keys, limit)
+    else:
+        start = request.node_id if operation == "neighbors" else request.source_id
+        only, truncated = reach(
+            conn,
+            keys,
+            start or "",
+            direction=request.direction,
+            hops=request.max_hops,
+            end=request.target_id if operation == "paths" else None,
+        )
+    graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
+    # 隣は起点を除いて数える。経路は経路の数で分け、エンティティは図の上限まで入れる。
+    nodes = most if operation == "paths" else limit + int(operation == "neighbors")
+    limits = replace(_DISPLAY_LIMITS, paths=limit) if operation == "paths" else _DISPLAY_LIMITS
+    result = search_graph(
+        graph,
+        request.model_copy(update={"limit": nodes}),
+        operation=operation,
+        limits=limits,
+        order=order,
+    )
+    _verify_snapshot(conn, request, kb, keys, graph, only)
+    result = _details(graph, result)
+    paged = _PAGED[operation]
+    result.truncated = truncated or bool(result._stops - {paged})
+    if result._total is not None:
+        result._total += waiting
+    if limit < most and (waiting or paged in result._stops):
+        result._next_limit = min(limit + step, most)
+    return result
+
+
 async def _execute_search(
     request: GraphSearchRequest, operation: Operation, kb: str | None
 ) -> ApiResponse[GraphSearchResult]:
     question = operation == "search" and request.mode == "question"
-    if question and request.cursor:
-        raise HTTPException(422, "この検索では続きを取得できません。")
 
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
         keys = _resolve(conn, request, kb)
-        if question:
-            found = find(conn, keys, request.question, limit=request.limit)
-            graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
-            result = _details(graph, search_graph(graph, request, found=found.nodes))
-            result = _with_sources(conn, keys, found, result)
-            if found.error:
-                if not result.nodes and not result.sources:
-                    raise found.error
-                result = result.model_copy(update={"partial": True})
-            result._embedding_calls = found.searched
-            _verify_snapshot(conn, request, kb, keys, graph, found.only)
-            return result
-        only, truncated = None, False
-        if operation != "search":
-            start = request.node_id if operation == "neighbors" else request.source_id
-            only, truncated = reach(
-                conn,
-                keys,
-                start or "",
-                direction=request.direction,
-                hops=request.max_hops,
-                end=request.target_id if operation == "paths" else None,
-            )
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
-        result = page(
-            graph, request, operation, keys, secret=get_settings().app_service_token_secret
+        if not question:
+            return _browse(conn, request, operation, kb, keys)
+        sources = request.limit if "limit" in request.model_fields_set else _QUESTION_SOURCES
+        found = find(conn, keys, request.question, limit=min(sources, _MAX_SOURCES))
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+        # 関数が選んだ関連の高いものだけを出し、隣で埋めない。
+        shown = request.model_copy(update={"limit": get_settings().graph_display_max_nodes})
+        result = _details(
+            graph, search_graph(graph, shown, limits=_DISPLAY_LIMITS, found=found.nodes)
         )
-        _verify_snapshot(conn, request, kb, keys, graph, only)
-        result.truncated |= truncated
-        return _details(graph, result)
+        result = _with_sources(conn, keys, found, result)
+        if found.error:
+            if not result.nodes and not result.sources:
+                raise found.error
+            result = result.model_copy(update={"partial": True})
+        result._embedding_calls = found.searched
+        _verify_snapshot(conn, request, kb, keys, graph, found.only)
+        return result
 
     return await _read(run, QUESTION_TIMEOUT_SECONDS if question else None)
 
@@ -348,7 +385,41 @@ async def paths(request: GraphSearchRequest) -> ApiResponse[GraphDisplayResult]:
 async def kb_search(
     knowledge_base_id: str, request: GraphSearchRequest
 ) -> ApiResponse[GraphDisplayResult]:
+    # 質問の検索は「Graph 検索」の画面だけに置く（D-7176）。
+    if request.mode != "browse":
+        raise HTTPException(422, "ナレッジベースの Graph では、質問の検索を使えません。")
     return await _explore(request, "search", knowledge_base_id)
+
+
+@kb_router.post("/find")
+async def kb_find(
+    knowledge_base_id: str, request: GraphNameRequest
+) -> ApiResponse[GraphDisplayResult]:
+    settings = get_settings()
+    step, most = settings.graph_display_expand_nodes, settings.graph_display_max_nodes
+    limit = min(request.limit or step, most)
+    scope = GraphSearchRequest(mode="browse")
+
+    def run(conn: OracleConnectionProtocol) -> GraphDisplayResult:
+        keys = _resolve(conn, scope, knowledge_base_id)
+        found = named(conn, knowledge_base_id, request.name, limit)
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+        shown = scope.model_copy(update={"limit": _MANY})
+        result = _details(
+            graph, search_graph(graph, shown, limits=_DISPLAY_LIMITS, order=found.order)
+        )
+        _verify_snapshot(conn, scope, knowledge_base_id, keys, graph, found.only)
+        hits = [node.id for node in result.nodes if node.id in found.matched]
+        return GraphDisplayResult(
+            **dict(result),
+            source_labels=result._source_labels,
+            total=len(hits) + found.waiting,
+            next_limit=min(limit + step, most) if found.waiting and limit < most else None,
+            max_nodes=most,
+            hits=hits,
+        )
+
+    return await _read(run)
 
 
 @kb_router.post("/neighbors")
@@ -363,38 +434,6 @@ async def kb_paths(
     knowledge_base_id: str, request: GraphSearchRequest
 ) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "paths", knowledge_base_id)
-
-
-async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[GraphSearchResult]:
-    request = GraphSearchRequest(profile_id=body.profile_id, kb_ids=body.kb_ids)
-
-    def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
-        keys = _resolve(conn, request, kb)
-        only = selected(conn, keys, body.items)
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
-        try:
-            result = select_export(graph, body)
-        except ExportChanged as exc:
-            raise HTTPException(409, "表示している図を読み直してください。") from exc
-        _verify_snapshot(conn, request, kb, keys, graph, only)
-        return result
-
-    success = False
-    try:
-        response = await _read(run)
-        success = True
-        return response
-    finally:
-        context = current_audit_request_context()
-        logging.getLogger(__name__).info(
-            "graph_export request_id=%s user_id_hash=%s scope=%s format=%s count=%d authorized=%s",
-            context.request_id,
-            context.user_id_hash,
-            "kb" if kb else "profile",
-            body.format,
-            len(body.items),
-            success,
-        )
 
 
 @router.get("/runs/{run_id}/evidence")
@@ -431,15 +470,3 @@ async def graph_run_evidence(http_request: Request, run_id: str) -> ApiResponse[
         return result
 
     return await _read(run)
-
-
-@router.post("/export")
-async def export_graph(request: ExportScope) -> ApiResponse[GraphSearchResult]:
-    return await _export(request)
-
-
-@kb_router.post("/export")
-async def export_kb_graph(
-    knowledge_base_id: str, request: ExportScope
-) -> ApiResponse[GraphSearchResult]:
-    return await _export(request, knowledge_base_id)

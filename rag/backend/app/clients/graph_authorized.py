@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from hashlib import sha256
 from itertools import groupby
+from typing import NamedTuple
 
 from rag_parser_core.extraction import is_derived_content
 
@@ -29,8 +30,9 @@ from app.clients.oracle_read_stats import read_lobs_as_values, read_rows_per_rou
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
 from app.schemas.graph_search import SourceLabel
 
-# 1 回に読む根拠の行数の上限。
-MAX_EVIDENCE_ROWS = 5000
+# 1 回に読む根拠の行数の上限。図に出せる 1,000 ノードと間の関係が入る。
+# 820 ノードで約 3,000 行（#7176）。
+MAX_EVIDENCE_ROWS = 20_000
 
 
 @dataclass(frozen=True)
@@ -170,7 +172,9 @@ def _rows(
     node_ids: Sequence[int] = (),
     only_ids: set[int] | None = None,
     after: tuple[int, int] | None = None,
+    ids: bool = False,
 ) -> list[dict[str, object]]:
+    """読める項目の根拠の行。`ids` ならノードの番号と名前だけを、原文を読まずに全件返す。"""
     if only_ids is not None and not only_ids:
         return []
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
@@ -213,6 +217,11 @@ def _rows(
         if edge
         else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
     )
+    # 根拠の件数の比較は両方で同じ。番号と名前だけなら、本文を選ばないので LOB を読まない。
+    columns, tail = "*", "ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY"
+    limits = {"row_limit": remaining}
+    if ids:
+        columns, tail, limits = "item_id,title", "AND seq=1", {}
     return _fetch_all(
         connection,
         f"""
@@ -268,10 +277,41 @@ def _rows(
         LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job {restrict}
         )
-        SELECT * FROM checked WHERE visible_count=ref_count {resume}
-        ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY""",
-        _with_tenant_bind({"kb": kb, "job": build, "row_limit": remaining, **binds}),
+        SELECT {columns} FROM checked WHERE visible_count=ref_count {resume} {tail}""",
+        _with_tenant_bind({"kb": kb, "job": build, **limits, **binds}),
     )
+
+
+class ReadableNode(NamedTuple):
+    """つながる関係の数は並べる順にだけ使う。読めない関係も数えるので、応答には出さない。"""
+
+    relations: int
+    title: str
+
+
+def readable_nodes(connection: OracleConnectionProtocol, kb: str) -> dict[int, ReadableNode]:
+    """公開中の Graph の、今の権限で根拠を全部読めるノード。"""
+    head = _head(connection, kb)
+    if head is None:
+        return {}
+    build = str(head["build_id"])
+    rows = _rows(connection, kb, build, {}, edge=False, remaining=0, ids=True)
+    degrees = _fetch_all(
+        connection,
+        """SELECT id,COUNT(*) AS relations FROM (
+            SELECT source_id AS id FROM rag_kb_graph_edges
+                WHERE knowledge_base_id=:kb AND build_id=:build
+            UNION ALL SELECT target_id FROM rag_kb_graph_edges
+                WHERE knowledge_base_id=:kb AND build_id=:build) GROUP BY id""",
+        {"kb": kb, "build": build},
+    )
+    counts = {_int_value(row["id"]): _int_value(row["relations"]) for row in degrees}
+    return {
+        (key := _int_value(row["item_id"])): ReadableNode(
+            counts.get(key, 0), str(row["title"] or "")
+        )
+        for row in rows
+    }
 
 
 def _evidence(row: dict[str, object]) -> Evidence | None:

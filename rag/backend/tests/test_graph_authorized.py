@@ -345,7 +345,6 @@ async def test_source_labels_only_reach_the_current_display(
 
     from app.api.routes import graph_search as routes
     from app.rag import graph_run_proof
-    from app.rag.graph_export import ExportScope, fingerprints, select_export
     from app.rag.graph_search import search_graph
     from app.schemas.common import ApiResponse
     from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
@@ -357,6 +356,7 @@ async def test_source_labels_only_reach_the_current_display(
 
     monkeypatch.setattr(routes, "_read", read)
     monkeypatch.setattr(routes, "_resolve", lambda *_: ["A"])
+    monkeypatch.setattr(routes, "overview", lambda *_: ({"A": {1, 2}}, order, 0))
     a = _row(
         1,
         direct_member=1,
@@ -370,6 +370,7 @@ async def test_source_labels_only_reach_the_current_display(
     req = GraphSearchRequest(mode="browse", profile_id=None if scope else "p")
     graph = auth.load_authorized_graph(db, knowledge_base_ids=["A"])
     plain = search_graph(graph, req)
+    order = [node.id for node in plain.nodes]
     response = await routes._explore(req, "search", scope)
     assert response.data
     presented = response.data
@@ -378,12 +379,10 @@ async def test_source_labels_only_reach_the_current_display(
         key: {"file_name": "合成.txt", "chunk_index": 0}
     }
     assert "複製.txt" not in response.model_dump_json()
-    assert fingerprints(plain) == presented.fingerprints
     proof = graph_run_proof.capture(presented)
     assert proof == graph_run_proof.capture(plain)
     restored = graph_run_proof.restore(graph, proof)
-    exported = select_export(graph, ExportScope(format="json", items=presented.fingerprints))
-    for transient in (plain, restored, exported, routes._details(graph, plain)):
+    for transient in (plain, restored, routes._details(graph, plain)):
         assert "合成.txt" not in transient.model_dump_json()
         assert "source_labels" not in transient.model_dump()
     assert not routes._details(replace(graph, partial=True), plain)._source_labels

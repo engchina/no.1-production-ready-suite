@@ -1,21 +1,22 @@
 import {
-  ActionMenuButton, Button, Card, CombinedBanner, CursorPagination, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
+  ActionMenuButton, Button, Card, CombinedBanner, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
   ListScrollRegion, Pagination, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, RowTitleButton, SelectField, Skeleton,
   staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
-import { ArrowLeft, ArrowRight, FileText, Focus, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, ChevronsDown, FileText, Focus, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
+import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
-import { GraphExport } from "./GraphExport";
+import { GraphFind } from "./GraphFind";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, layoutPath, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { combine, layoutPath, type Direction, type Edge, type Layers, type Node, type Result, type Search } from "./graph";
 import { GraphChatButton } from "./GraphChatButton";
 
 const labels = explorerLabels(t("graph.title"));
@@ -38,21 +39,23 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  scope: Scope; onStale: () => void; profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
   searching?: { label: string; spinner: boolean; paths: boolean };
-  initialView?: string;
   pathRequest?: Extract<Search, { op: "paths" }>;
-  onPage: (cursor: string, view: string) => void;
+  /** 同じ検索の続き（件数を `limit` まで増やす）を足す。 */
+  onMore: (limit: number) => void; growing: boolean;
+  /** 名前で探す対象（ナレッジベースの図だけ）と、見つけた分を足す先。 */
+  find?: { kbId: string; onFound: (result: Result) => void };
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ names, searching, full, scope, onStale, profileId, question, layers, busy, action, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ names, searching, full, profileId, question, layers, busy, action, pathRequest, onMore, growing, find, onSearch, onCollapse }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
-  const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" :
-    !layers.base.nodes.length && layers.base.sources?.length ? "sources" : "graph"));
+  const [view, setView] = useState(layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" :
+    !layers.base.nodes.length && layers.base.sources?.length ? "sources" : "graph");
   // 一覧や経路で開いたときは、図を初めて表示するまで画布を作らない。
   const [graphOpened, setGraphOpened] = useState(view === "graph");
   const [selected, setSelected] = useState<string[]>([]);
@@ -69,7 +72,11 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
   const [sources, setSources] = useState(allSources);
   const [listSize, setListSize] = useState(25);
   const [layoutSlot, setLayoutSlot] = useState<HTMLElement | null>(null);
+  const [hits, setHits] = useState<ReadonlySet<string>>(new Set());
+  const [target, setTarget] = useState<{ id: string }>();
   const loaded = useMemo(() => combine(layers), [layers]);
+  const { max_nodes: most, total, next_limit: nextLimit } = layers.base;
+  const filled = loaded.nodes.length >= most;
   const sourceLabels = useMemo(() => sourceHeadings(loaded, names), [loaded, names]);
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
   // 質問に近い順の原文。図に出たエンティティや関係の根拠でない原文も含む。
@@ -92,20 +99,21 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
   }, [loaded]);
   const drawnNodes = useMemo(() => nodes.map((n) => ({
     id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
-    matched: Object.keys(n.ranks).length > 0, expandable: !busy && loaded.nodes.length < 300, expanded: layers.additions.has(n.id),
-  })), [nodes, busy, layers, loaded.nodes.length]);
+    matched: Object.keys(n.ranks).length > 0 || hits.has(n.id), expandable: !busy && !filled, expanded: layers.additions.has(n.id),
+  })), [nodes, busy, layers, filled, hits]);
   const paths = useMemo(() => {
     const visibleEdges = new Set(edges.map((e) => e.id));
     return result.paths.filter((p) => p.nodes.every((id) => byId.has(id)) && p.edges.every((id) => visibleEdges.has(id)));
   }, [result.paths, edges, byId]);
+  const onPath = useMemo(() => new Set(paths.flatMap((p) => p.edges)), [paths]);
   const drawnEdges = useMemo(() => graphEdges.map((e) => ({
     id: e.id, source: e.source, target: e.target, kind: relation(e), undirected: !isDirected(e),
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
     title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(connector(e)),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
       ? compactName(e.type_name || t("graph.relations")) : undefined,
-    strong: paths.some((p) => p.edges.includes(e.id)),
-  })), [graphEdges, paths, byId, selected]);
+    strong: onPath.has(e.id),
+  })), [graphEdges, onPath, byId, selected]);
   const node = byId.get(selected[0]);
   const branch = node && layers.additions.get(node.id);
   const edge = edges.find((e) => e.id === selected[0]);
@@ -126,11 +134,33 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
       if (narrow) setSheet(true);
     }
   }
-  function expand(id: string, preferNewEvidence = false, cursor?: string) {
-    if (busy || loaded.nodes.length >= 300) return;
+  /** 隣を足す。展開してあるエンティティでは、同じ方向の続きを足す。 */
+  function expand(id: string) {
+    if (busy || filled) return;
     setSheet(false);
-    onSearch({ op: "neighbors", node_id: id, direction, cursor, ...(preferNewEvidence ? { prefer_new_evidence: true } : {}) });
+    const old = layers.additions.get(id);
+    const limit = old?.expandedDirection === direction ? old.next_limit ?? old.expandedLimit : undefined;
+    onSearch({ op: "neighbors", node_id: id, direction, limit });
   }
+  // 名前で探した当たりを選んで寄せる。狭い画面では、図を覆う詳細のシートを開かない。
+  const show = useCallback((id: string) => {
+    setSelected([id]);
+    setInspector(true);
+    setTarget({ id });
+  }, []);
+  const addFound = find?.onFound;
+  const receive = useCallback((result?: Result, focus?: string) => {
+    if (result) addFound?.(result);
+    setHits(new Set(result?.hits));
+    if (focus) show(focus);
+  }, [addFound, show]);
+  // 足した当たりを図が置いた後に、1 度だけ寄せる。
+  const centered = useRef<typeof target>(undefined);
+  useEffect(() => {
+    if (!target || centered.current === target || !byId.has(target.id)) return;
+    centered.current = target;
+    camera.current?.centerNode(target.id, { notify: false });
+  }, [target, byId]);
   function path(ids: readonly string[]) {
     setFrom(ids[0] ?? "");
     setTo(ids[1] ?? "");
@@ -146,10 +176,13 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
       <span className="min-w-0"><span className="block text-xs font-normal text-fg-muted">{subtitle}</span>{name}</span>
     </Button>;
   }
+  const relationCounts = new Map<string, number>();
+  for (const id of edges.flatMap((e) => e.source === e.target ? [e.source] : [e.source, e.target])) relationCounts.set(id, (relationCounts.get(id) ?? 0) + 1);
+  const edgeById = new Map(edges.map((e) => [e.id, e]));
   // 一覧はエンティティの後に関係を並べる。
   const listRows = [
     ...nodes.map((n) => ({ id: n.id, name: n.label, kind: n.type_name || t("graph.entity"), kb: n.kb_name,
-      relations: edges.filter((e) => e.source === n.id || e.target === n.id).length as number | undefined })),
+      relations: (relationCounts.get(n.id) ?? 0) as number | undefined })),
     ...edges.map((e) => ({ id: e.id, name: edgeLabel(e), kind: e.type_name || t("graph.relations"), kb: e.kb_name, relations: undefined })),
   ];
   const paging = usePagination(listRows, listSize, { resetKey: JSON.stringify([filter, sources, [...hiddenKinds], hidden.size]) });
@@ -201,12 +234,10 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
     </div>
     {node && <div className="pr-graph-inspector-foot">
       {view !== "paths" && directionField}
-      <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
-      {branch?.expandedDirection === direction && branch.next_cursor &&
-        <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
-          onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
+      <Button size="sm" variant="secondary" disabled={busy || filled} onClick={() => expand(node.id)}>
+        {branch?.next_limit && branch.expandedDirection === direction
+          ? t("graph.expandMore", { count: formatNumber((branch.total ?? 0) - branch.nodes.length + 1) }) : t("wiki.graph.expandNeighbors")}</Button>
       <ActionMenuButton label={t("common.objectActions.more")} ariaLabel={`${t("common.objectActions.more")}（${node.label}）`} testId="graph-node-actions" actions={[
-        { id: "evidence", label: t("graph.expandEvidence"), disabled: busy || loaded.nodes.length >= 300, onSelect: () => expand(node.id, true) },
         { id: "collapse", label: t("wiki.graph.collapse"), visible: layers.additions.has(node.id), disabled: busy, onSelect: () => onCollapse(node.id) },
         { id: "path", label: t("graph.findPath"), icon: Route, onSelect: () => path(selected.filter((id) => byId.has(id))) },
         { id: "focus", label: t("wiki.graph.focusSelection"), icon: Focus, visible: view === "graph", onSelect: () => {
@@ -228,7 +259,7 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
     result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
     result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
   ];
-  const notices = [...limits, (layers.limitReached || loaded.nodes.length >= 300) && { id: "max", severity: "warning" as const, title: t("graph.max") }];
+  const notices = [...limits, (layers.limitReached || (filled && total !== loaded.nodes.length)) && { id: "max", severity: "info" as const, title: t("graph.max", { max: formatNumber(most) }) }];
   // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
   const none = !loaded.nodes.length && !loaded.sources?.length;
   const replaces = none || notices.some(Boolean) || (view === "paths" && !paths.length);
@@ -248,11 +279,13 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
       </div>
     </Card>;
   }
-  // 検索結果のページ送りは件数の行に置く。結果が 0 件のページでも前へ戻れるようにする（#7153）。
-  const pager = <CursorPagination depth={(layers.base.page ?? 1) - 1} count={layers.base.nodes.length}
-    nextCursor={layers.base.next_cursor} disabled={busy} ariaLabel={t("graph.pages")} className="ml-auto w-40"
-    onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
-    onNext={(cursor) => onPage(cursor, view)} />;
+  // 続きは件数の行に置く。経路は全体の数を数えないので、残りを出さない。
+  // 隣の数は起点を含まない。
+  const remaining = total == null ? undefined : total - loaded.nodes.length + (layers.base.strategy === "traversal" ? 1 : 0);
+  const more = !!nextLimit && (remaining == null || remaining > 0) && <Button className="ml-auto" size="sm" variant="secondary" icon={ChevronsDown}
+    loading={growing} disabled={busy && !growing} onClick={() => onMore(nextLimit)}>
+    {remaining == null ? t("graph.morePaths") : t("graph.more", { count: formatNumber(remaining) })}</Button>;
+  const counts = { nodes: formatNumber(nodes.length), edges: formatNumber(edges.length), evidence: formatNumber(visibleEvidence.size) };
   return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
@@ -270,14 +303,14 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
         {action}
       </div>
     </div>
-    {none && <div className="px-3 py-1 empty:hidden">{pager}</div>}
     {progress || <CombinedBanner className="mx-3 mt-3" items={notices} />}
-    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
+    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : t("graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-            <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
-          </div>{pager}</div>
+            <span>{layers.base.strategy === "browse" && total != null && total > nodes.length
+              ? t("graph.statsOf", { ...counts, total: formatNumber(total) }) : t("graph.stats", counts)}</span>
+          </div>{more}</div>
           <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
             {/* 種類はエンティティの絞り込みなので、原文の一覧では出さない。 */}
             {view !== "sources" && <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
@@ -287,13 +320,12 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
               kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
             {/* 配置の選択は図の部品が描く。図以外の表示では出さない。 */}
             <div ref={setLayoutSlot} className={view === "graph" ? "contents" : "hidden"} />
-            <GraphExport scope={scope} camera={camera} result={result} graph={view === "graph"}
-              ids={view === "paths" ? [...new Set(paths.flatMap((p) => [...p.nodes, ...p.edges]))] : [...nodes, ...edges].map((item) => item.id)} onStale={onStale} busy={busy} />
             {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
           </div>
           {!nodes.length && !!loaded.nodes.length && view !== "sources" && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
+              toolbar={find && <GraphFind kbId={find.kbId} onFound={receive} onShow={show} />}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy", container: layoutSlot,
                 path: layoutPath(result.strategy, paths),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
@@ -345,7 +377,7 @@ export function GraphResults({ names, searching, full, scope, onStale, profileId
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
               {p.edges.map((id) => {
-                const e = edges.find((e) => e.id === id);
+                const e = edgeById.get(id);
                 return e && row(e.id, edgeLabel(e), e.kb_name);
               })}
             </div>)}

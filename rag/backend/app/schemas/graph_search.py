@@ -16,20 +16,14 @@ Operation = Literal["search", "neighbors", "paths"]
 class GraphSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    cursor: str | None = Field(
-        default=None, min_length=1, max_length=1024, pattern=r"^[A-Za-z0-9._-]+$"
-    )
     profile_id: _Key | None = None
     kb_ids: list[_Key] | None = None
     mode: Literal["question", "browse"] = "question"
     question: str = Field(default="", max_length=4096)
     max_hops: int = Field(default=2, ge=0, le=4, strict=True)
-    limit: int = Field(default=30, ge=1, le=100, strict=True)
+    # 画面は最初は省き（件数はサーバーの設定）、続きは応答の `next_limit` を渡す（D-7176）。
+    limit: int = Field(default=30, ge=1, le=5000, strict=True)
     direction: Literal["both", "out", "in"] = "both"
-    # 既定の検索条件で発行済みのページ署名を変えない。
-    prefer_new_evidence: bool = Field(
-        default=False, strict=True, exclude_if=lambda value: not value
-    )
     node_id: _Key | None = None
     source_id: _Key | None = None
     target_id: _Key | None = None
@@ -82,16 +76,24 @@ class SourceLabel(BaseModel):
     chunk_index: int | None = Field(ge=0)
 
 
+class GraphNameRequest(BaseModel):
+    """公開中の Graph のエンティティを名前で探す。質問の検索と違い、モデルを呼ばない。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=400)
+    limit: int | None = Field(default=None, ge=1, le=5000, strict=True)
+
+
 class GraphSearchResult(BaseModel):
     # 画面の応答に変換するまでは署名・履歴・ツールに含めない。
     _source_labels: dict[str, SourceLabel] = {}
-    # 公開応答、ページ署名、エクスポートには含めない。実行履歴専用の集計。
+    # 公開応答には含めない。実行履歴専用の集計。
     _seed_count: int | None = None
     _stops: set[GraphStop] = set()
     _embedding_calls: int = 0
-    _timed_out: bool = False
-    fingerprints: dict[str, str] = Field(default_factory=dict)
-    elapsed_ms: int = 0
+    # 件数で切る前の数。全体の表示はエンティティ、近傍は起点を除く隣。経路では数えない。
+    _total: int | None = None
+    _next_limit: int | None = None
     nodes: list[GraphNode] = Field(default_factory=list)
     edges: list[GraphEdge] = Field(default_factory=list)
     paths: list[GraphPath] = Field(default_factory=list)
@@ -100,11 +102,14 @@ class GraphSearchResult(BaseModel):
     sources: list[str] = Field(default_factory=list)
     partial: bool = False
     truncated: bool = False
-    next_cursor: str | None = None
-    previous_cursor: str | None = None
-    page: int = 1
     strategy: ExecutedStrategy
 
 
 class GraphDisplayResult(GraphSearchResult):
     source_labels: dict[str, SourceLabel] = Field(default_factory=dict)
+    total: int | None = None
+    # 続きを出すときに渡す `limit`。無ければ、全部を出したか上限に達している。
+    next_limit: int | None = None
+    max_nodes: int
+    # 名前で探したときに当たったエンティティ。ほかは直接つながる相手。
+    hits: list[str] = Field(default_factory=list)

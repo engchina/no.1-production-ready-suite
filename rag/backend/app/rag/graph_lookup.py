@@ -4,14 +4,17 @@
 """
 
 import logging
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
+from app.clients.graph_authorized import readable_nodes
 from app.clients.graph_query import (
     Direction,
     GraphHead,
     GraphSource,
+    adjacent,
     graph_head,
     has_undirected,
     locate,
@@ -90,6 +93,82 @@ def find(
     return result
 
 
+def overview(
+    conn: OracleConnectionProtocol, keys: Sequence[str], limit: int
+) -> tuple[dict[str, set[int]], list[str], int]:
+    """つながりの多い順に選んだノードの番号・その ID（並びの順）と、まだ選んでいない数。"""
+    heads = {kb: head for kb in sorted(set(keys)) if (head := graph_head(conn, kb)) is not None}
+    readable = {kb: readable_nodes(conn, kb) for kb in heads}
+    ranked = sorted(
+        (-node.relations, kb, number)
+        for kb, nodes in readable.items()
+        for number, node in nodes.items()
+    )
+    chosen: dict[str, set[int]] = defaultdict(set)
+    order = []
+    for _, kb, number in ranked[:limit]:
+        chosen[kb].add(number)
+        order.append(item_key(kb, heads[kb].build_id, "n", number))
+    # 同じ名前のノードは 1 つにまとめて出すので、読む数に含めて残りから除く。
+    only = {
+        kb: with_same_names(conn, heads[kb], numbers) & readable[kb].keys()
+        for kb, numbers in chosen.items()
+    }
+    return only, order, len(ranked) - sum(map(len, only.values()))
+
+
+def _plain(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+@dataclass
+class Named:
+    """名前で見つけたノード。`order` は、当たりに続けて直接つながるノードを並べる。"""
+
+    only: dict[str, set[int]] = field(default_factory=dict)
+    order: list[str] = field(default_factory=list)
+    # 名前が当たったノードの ID（まだ選んでいないものを含む）。
+    matched: set[str] = field(default_factory=set)
+    waiting: int = 0
+
+
+def named(conn: OracleConnectionProtocol, kb: str, name: str, limit: int) -> Named:
+    """名前に語を全部含むノードを、一致の近い順・つながりの多い順に選ぶ。モデルは呼ばない。"""
+    head = graph_head(conn, kb)
+    words = _plain(name).split()
+    if head is None or not words:
+        return Named()
+    # ponytail: 読めるノードの名前を全部読んで比べる。数万件で遅ければ索引で探す。
+    nodes = readable_nodes(conn, kb)
+    titles = {number: _plain(node.title) for number, node in nodes.items()}
+    whole = " ".join(words)
+    hits = sorted(
+        (number for number, title in titles.items() if all(word in title for word in words)),
+        key=lambda number: (
+            titles[number] != whole,
+            not titles[number].startswith(whole),
+            -nodes[number].relations,
+            number,
+        ),
+    )
+    if not hits:
+        return Named()
+    chosen = with_same_names(conn, head, hits[:limit]) & nodes.keys()
+    # 図に出ているノードとの関係も出せるように、直接つながるノードを一緒に読む。
+    around = with_same_names(conn, head, adjacent(conn, head, chosen)) & nodes.keys()
+    numbers = [*hits[:limit], *sorted((chosen | around) - set(hits[:limit]))]
+
+    def key(number: int) -> str:
+        return item_key(kb, head.build_id, "n", number)
+
+    return Named(
+        {kb: chosen | around},
+        [key(number) for number in numbers],
+        {key(number) for number in hits},
+        len(set(hits) - chosen - around),
+    )
+
+
 def reach(
     conn: OracleConnectionProtocol,
     keys: Sequence[str],
@@ -128,7 +207,7 @@ def reach(
 def selected(
     conn: OracleConnectionProtocol, keys: Sequence[str], items: Iterable[str]
 ) -> dict[str, set[int]]:
-    """出力・履歴が持つノードの ID から、読み直すノードの番号を求める。"""
+    """履歴が持つノードの ID から、読み直すノードの番号を求める。"""
     heads = {kb: head for kb in keys if (head := graph_head(conn, kb)) is not None}
     found = locate(conn, heads.values(), items)
     return {kb: with_same_names(conn, heads[kb], numbers) for kb, numbers in found.items()}

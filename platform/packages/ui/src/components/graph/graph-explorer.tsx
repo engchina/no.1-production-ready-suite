@@ -180,8 +180,6 @@ export interface GraphExplorerHandle {
   centerNode: (id: string, options?: { notify?: boolean }) => void;
   /** 図の全体を画布に収める。 */
   fit: () => void;
-  /** 表示中の要素と任意の画像を一度に取得する。ファイルへの保存と出力権限の照合は呼び出し側で行う。 */
-  snapshot: (png: boolean) => { ids: string[]; image?: Blob } | undefined;
 }
 
 export interface GraphExplorerProps {
@@ -667,24 +665,6 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     focusNode: (id: string, options?: { notify?: boolean }) => { chooseNode(id, options?.notify); centerOn(id); },
     centerNode: (id: string, options?: { notify?: boolean }) => { chooseNode(id, options?.notify); remember(); fitTo([id]); },
     fit: () => { remember(); fitAll(true); },
-    snapshot: (png: boolean) => {
-      const cy = cyRef.current;
-      if (!cy || cy.destroyed()) return undefined;
-      const ids = cy.elements().not(".hidden").map((item) => item.id());
-      if (!png) return { ids };
-      // PNG は画面と異なる縮尺で描く。画面専用の点を拡大して出力しない。
-      const overview = cy.nodes(".overview");
-      try {
-        overview.removeClass("overview");
-        const image = cy.png({
-          output: "blob", full: true, maxWidth: 4096, maxHeight: 4096,
-          bg: getComputedStyle(frame.current ?? cy.container()!).backgroundColor,
-        });
-        return { ids, image };
-      } finally {
-        overview.addClass("overview");
-      }
-    },
   }), [centerOn, chooseNode, fitAll, fitTo, remember]);
 
   // 画布を作る（1 度だけ）。

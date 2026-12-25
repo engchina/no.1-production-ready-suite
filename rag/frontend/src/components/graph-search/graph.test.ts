@@ -1,34 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { sourceHeadings } from "./GraphSource";
-import { collapse, combine, expand, layoutPath, type Result } from "./graph";
+import { addFound, collapse, combine, expand, grow, layoutPath, type Layers, type Result } from "./graph";
 
 function result(...ids: string[]): Result {
   return {
     nodes: ids.map((id) => ({ id, label: id, kb_id: "a", kb_name: "A", build_id: "1", type_id: null, type_name: null,
       color_role: "primary", evidence_ids: [], ranks: {} })),
-    edges: [], evidence: [], paths: [], partial: false, truncated: false, strategy: "browse",
+    edges: [], evidence: [], paths: [], partial: false, truncated: false, strategy: "browse", max_nodes: 1000,
   };
+}
+const ids = (layers: Layers) => combine(layers).nodes.map((n) => n.id);
+function edge(source: string, target: string): Result["edges"][number] {
+  return { id: `${source}-${target}`, source, target, kb_id: "a", kb_name: "A", build_id: "1", type_id: null, type_name: null, evidence_ids: [] };
 }
 
 describe("Graph の隣接の展開", () => {
-  it("展開方法を戻しても到達できなくなった枝と続きは復活しない", () => {
-    const first = expand({ base: result("a"), additions: new Map() }, "a", result("a", "b", "c"), "out", undefined, true);
-    const child = expand(first, "c", { ...result("c", "d"), next_cursor: "more" });
-    const short = expand(child, "a", result("a", "b"), "out");
+  it("条件を変えて到達できなくなった枝は、条件を戻しても復活しない", () => {
+    const first = expand({ base: result("a"), additions: new Map() }, "a", result("a", "b", "c"), "out");
+    const child = expand(first, "c", result("c", "d"));
+    const short = expand(child, "a", result("a", "b"), "in");
     expect(short.additions.has("c")).toBe(false);
-    const back = expand(short, "a", result("a", "b", "c"), "out", undefined, true);
-    expect(combine(back).nodes.map((n) => n.id)).toEqual(["a", "b", "c"]);
+    const back = expand(short, "a", result("a", "b", "c"), "out");
+    expect(ids(back)).toEqual(["a", "b", "c"]);
   });
 
-  it("方向が同じでも隣接展開と原文優先の続きは混ぜない", () => {
-    const first = expand({ base: result("a"), additions: new Map() }, "a",
-      { ...result("a", "b"), next_cursor: "more" }, "out", undefined, true);
-    const next = expand(first, "a", result("a", "c"), "out", "more", true);
-    expect(combine(next).nodes.map((n) => n.id)).toEqual(["a", "b", "c"]);
-    expect(next.additions.get("a")?.preferNewEvidence).toBe(true);
-    const reset = expand(first, "a", result("a", "d"), "out", "more");
-    expect(combine(reset).nodes.map((n) => n.id)).toEqual(["a", "d"]);
-    expect(reset.additions.get("a")?.preferNewEvidence).toBe(false);
+  it("続きは件数を増やした結果に置き換え、展開したときの条件を残す", () => {
+    const first = expand({ base: result("a"), additions: new Map() }, "a", { ...result("a", "b"), total: 2, next_limit: 200 }, "out");
+    const next = expand(first, "a", { ...result("a", "b", "c"), total: 2, next_limit: null }, "out", 200);
+    expect(ids(next)).toEqual(["a", "b", "c"]);
+    expect(next.additions.get("a")).toMatchObject({ expandedDirection: "out", expandedLimit: 200, next_limit: null });
   });
 
   it("折りたたむ枝の下だけにある展開を破棄し、再展開しても勝手に復元しない", () => {
@@ -39,18 +39,9 @@ describe("Graph の隣接の展開", () => {
     expect(combine(expand(folded, "a", result("a", "b"))).nodes.map((n) => n.id)).toEqual(["a", "b"]);
   });
 
-  it("隣接の続きを開いても前のページの照合値と診断情報を失わない", () => {
-    const first = expand({ base: result("a"), additions: new Map() }, "a",
-      { ...result("a", "b"), fingerprints: { a: "1", b: "2" }, elapsed_ms: 7, truncated: true, next_cursor: "more" }, "both");
-    const next = expand(first, "a",
-      { ...result("a", "c"), fingerprints: { a: "1", c: "3" }, elapsed_ms: 8, next_cursor: null }, "both", "more");
-    expect(combine(next)).toMatchObject({ fingerprints: { a: "1", b: "2", c: "3" }, elapsed_ms: 15, truncated: true });
-    expect(next.additions.get("a")?.next_cursor).toBeNull();
-  });
-
   it("展開を上限で止めても検索結果を切り詰めた扱いにはしない", () => {
     const layers = { base: result("a"), additions: new Map([["a", result("a", "b")]]) };
-    const next = expand(layers, "b", result("b", ...Array.from({ length: 300 }, (_, i) => String(i))));
+    const next = expand(layers, "b", result("b", ...Array.from({ length: 999 }, (_, i) => String(i))));
     expect(next.limitReached).toBe(true);
     expect(next.base.truncated).toBe(false);
     expect(collapse(next, "a").limitReached).toBeFalsy();
@@ -61,6 +52,38 @@ describe("Graph の隣接の展開", () => {
       ["b", result("b", "c")], ["a", result("a", "b")], ["d", result("d", "b")],
     ]) };
     expect(combine(collapse(layers, "a")).nodes.map((n) => n.id)).toEqual(["a", "d", "b", "c"]);
+  });
+});
+
+describe("Graph の続きと名前の検索", () => {
+  it("続きを足しても、展開した枝と見つけた項目を残す", () => {
+    const open = expand({ base: result("a"), additions: new Map() }, "a", result("a", "x"));
+    const found = addFound(open, { ...result("h", "y"), hits: ["h"] })!;
+    const more = grow(found, { ...result("a", "b"), total: 9 })!;
+    expect(ids(more)).toEqual(["a", "b", "h", "x"]);
+    expect(combine(more).total).toBe(9);
+  });
+
+  it("版が替わったら混ぜず、上限を超える分は足さずに知らせる", () => {
+    const layers = { base: result("a"), additions: new Map() };
+    const newer = result("a");
+    newer.nodes[0].build_id = "2";
+    expect(grow(layers, newer)).toBeUndefined();
+    expect(addFound(layers, newer)).toBeUndefined();
+    const full = grow(layers, { ...result("a", "b", "c"), max_nodes: 2 })!;
+    expect(full.limitReached).toBe(true);
+    expect(ids(full)).toEqual(["a"]);
+  });
+
+  it("見つけた項目と図にある項目の関係だけを出し、相手が後で図に出たら関係も出す", () => {
+    const hit = { ...result("h", "a", "z"), edges: [edge("h", "a"), edge("h", "z")], hits: ["h"] };
+    const found = addFound({ base: result("a"), additions: new Map() }, hit)!;
+    expect(ids(found)).toEqual(["a", "h"]);
+    expect(combine(found).edges.map((e) => e.id)).toEqual(["h-a"]);
+    const more = grow(found, result("a", "z"))!;
+    expect(combine(more).edges.map((e) => e.id)).toEqual(["h-a", "h-z"]);
+    // 続けて別の名前で探しても、前の当たりを残す。
+    expect(ids(addFound(found, { ...result("k"), hits: ["k"] })!)).toEqual(["a", "h", "k"]);
   });
 });
 
@@ -84,11 +107,11 @@ describe("原文の表示名", () => {
     expect(new Set(headings.values()).size).toBe(3);
   });
 
-  it("原文の表示名を続きのページにも引き継ぎ、再照合できない表示名は折りたたみ後にも戻さない", () => {
+  it("原文の表示名を続きにも引き継ぎ、再照合できない表示名は折りたたみ後にも戻さない", () => {
     const label = { file_name: "合成資料.md", chunk_index: 0 };
     const original = { ...sample(), source_labels: { s: label } };
-    const layers = expand({ base: original, additions: new Map() }, "a", { ...original, next_cursor: "more" });
-    const next = expand(layers, "a", { ...sample(), evidence: [] }, undefined, "more");
+    const layers = expand({ base: original, additions: new Map() }, "a", original);
+    const next = grow(layers, { ...original, evidence: [], source_labels: {} })!;
     expect(combine(next).source_labels.s).toEqual(label);
     const missing = expand(next, "a", sample());
     expect(combine(missing).source_labels.s).toBeUndefined();
