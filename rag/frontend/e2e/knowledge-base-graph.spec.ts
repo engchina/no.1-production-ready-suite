@@ -683,6 +683,37 @@ test("Wiki で選んだファイルをチャットでもそのまま使い、送
   expect(await send()).not.toHaveProperty("file_scope");
 });
 
+test("選んだファイルが見られなくなって送れなかった質問は、外してから再送信できる (D-7188)", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await mockChatSend(page);
+  const clarify: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/clarifications/suggest")) clarify.push(request.url()); });
+  await search(page);
+  await page.locator("#file-scope").click();
+  for (const n of [0, 1]) await page.getByRole("listbox", { name: "ファイル" }).getByRole("option").nth(n).click();
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await page.getByRole("button", { name: "チャットで質問する" }).click();
+  const scopes: unknown[] = [];
+  const reason = "選んだファイルは、見られなくなったか、この会話で外しています。";
+  await page.route("**/messages/stream", (r) => {
+    scopes.push((r.request().postDataJSON() as { file_scope?: { selected: { document_id: string }[] } }).file_scope?.selected.map((file) => file.document_id));
+    return r.fulfill({ status: 422, json: { data: null, error_messages: [reason], warning_messages: [] } });
+  });
+  await page.getByTestId("chat-run-stop").click();
+  await expect(page.getByText(reason)).toBeVisible();
+  // 再送信は、いま出ている選択で送る。業務ガイドの確認は聞かない。
+  const selected = page.getByTestId("chat-selected-files");
+  await selected.getByRole("button", { name: files[0].name + "を外す" }).click();
+  await page.getByRole("button", { name: "再送信" }).click();
+  await expect.poll(() => scopes).toEqual([["doc-0", "doc-1"], ["doc-1"]]);
+  await expect(page.getByText(reason)).toBeVisible();
+  await selected.getByRole("button", { name: "すべて外す" }).click();
+  await page.getByRole("button", { name: "再送信" }).click();
+  await expect.poll(() => scopes.length).toBe(3);
+  expect(scopes[2]).toBeUndefined();
+  expect(clarify).toEqual([]);
+});
+
 test("チャットで検索・回答プロファイルを変えると、選んだファイルを外す (D-7188)", async ({ page }, info) => {
   test.skip(info.project.name === "mobile", "動きは幅で変わらない");
   await data(page);

@@ -25,9 +25,6 @@ from app.rag.graph_search import item_key
 from app.schemas.graph_search import GraphEvidence
 from app.schemas.search import RetrievedChunk, SearchRequest
 
-# 手で選んだ原文は、図の探索と同じ条件だけで読み直す。
-_SUPPORTED = {"knowledge_base_id", "as_of", "large_category", "middle_category", "small_category"}
-
 
 class GraphSourcesChanged(RuntimeError):
     """回答候補に加えた後の失効。古い原文をモデル・呼び出し元に渡さない。"""

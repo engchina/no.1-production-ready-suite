@@ -13,8 +13,6 @@ import { toast } from "@/lib/toast";
 import { FEEDBACK_ANSWER_REASONS, FEEDBACK_REASON_LABEL_KEYS } from "./FeedbackClient.logic";
 import { fileScopeLimitsQuery, useFileScope } from "./file-scope";
 
-/** 面で一度に選べる資料の数の上限（RAG の設定。#5981）。回答ごとに読まず、画面で 1 回だけ読む。 */
-
 interface FeedbackControlsProps {
   traceId: string | null | undefined;
   searchAnswerProfileId: string | null | undefined;

@@ -1747,15 +1747,6 @@ export interface ConversationUpdateBody {
 }
 
 export interface ChatMessageRequestBody {
-  graph_source_id?: string;
-  wiki_sources?: {unit_id: string; source_hash: string}[];
-  /**
-   * 選んだ原文の使い方（#5981）。only（既定）= 選んだ原文と、その文書の先頭の chunk だけを根拠にする（検索しない）。
-   * mix = 選んだ原文に通常の検索の結果を足す。`wiki_sources` があるときだけ送る。
-   */
-  wiki_source_mode?: "only" | "mix";
-  /** 原文を選んだ Wiki 検索の実行（実行履歴の run id。#6128）。`wiki_sources` と送る。 */
-  wiki_run_id?: string;
   content: string;
   question_context_token?: string;
   model_ids?: string[];

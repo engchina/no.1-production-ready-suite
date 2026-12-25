@@ -1307,6 +1307,11 @@ export function ChatClient() {
     if (!searchAnswerProfileId) return;
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
+    if (selectedFiles.files.length) {
+      // ファイルを選んだ質問には業務ガイドを当てないので、確認の質問も出さない（D-7188）。
+      await deliver({ ...withSelectedFiles(content), questionContextToken: preparedToken }, controller);
+      return;
+    }
     let suggestion: ClarificationSuggestionData | null = null;
     let questionContextToken = preparedToken;
     try {
@@ -1369,8 +1374,10 @@ export function ChatClient() {
     ) {
       throw new Error(t("chat.fileScope.unavailable"));
     }
+    // 会話の添付は検索の画面で選べないので、共有の選択には入れない。
     selectedFiles.set(fileScope.method === "only"
-      ? fileScope.selected.map((file) => ({ id: file.document_id, name: file.file_name || null })) : []);
+      ? fileScope.selected.filter((file) => !file.document_id.startsWith("attachment:"))
+        .map((file) => ({ id: file.document_id, name: file.file_name || null })) : []);
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
@@ -1392,21 +1399,27 @@ export function ChatClient() {
     return Object.fromEntries(remaining.map((item) => [item.document_id, item.file_name]));
   }
 
-  /** 送信できなかった質問を、同じ条件でもう一度送る（類似問・確認は聞き直さない。#907）。 */
+  /** 送信できなかった質問を、もう一度送る（類似問・確認は聞き直さない。#907）。 */
   function resend() {
     if (!liveTurn || sending || pendingChoice) return;
     setSending(true);
     setCreateError(null);
     // 同じ質問（同じ localId）を送信中に戻す。経過時間は 0 から数え直す。
     const pending = withOptimisticChatStatus(liveTurn.pending, "sending");
+    // 「選んだファイル」は、いま入力欄の上に出ている選択で送る（見られなくなったファイルを外して送り直せる）。
+    // 回答の下で資料を選んだ送り直しは、その範囲のまま。
+    const { fileScope, ...rest } = liveTurn.request;
+    const request = fileScope && !fileScope.source_trace_id
+      ? { ...rest, ...withSelectedFiles(rest.content) } : liveTurn.request;
     setLiveTurn({
       ...liveTurn,
+      request,
       pending,
       user: null,
       columns: placeholderColumns(pending.sentAtMs),
       failureMessage: null,
     });
-    void deliver(liveTurn.request);
+    void deliver(request);
   }
 
   async function deliver(request: DeliverRequest, existingController?: AbortController) {

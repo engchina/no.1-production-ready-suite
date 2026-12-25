@@ -1208,7 +1208,6 @@ class AnswerEngine:
 
         queries = unique_queries(retrieval_queries)
         if not queries:
-            # 選んだ原文だけで答えるときは検索しない(#5981)。原文は ``additional_sources`` で足す。
             return HybridSearchResult(child_chunks=[], all_chunks=[])
         await self._ensure_search_filters(request, state)
         assert state.filters is not None

@@ -73,7 +73,11 @@ from app.rag.chat_answer_runs import (
     chat_answer_termination_progress,
     get_chat_answer_run_service,
 )
-from app.rag.chat_attachments import attach_to_conversation, delete_conversation_attachments
+from app.rag.chat_attachments import (
+    ATTACHMENT_DOCUMENT_PREFIX,
+    attach_to_conversation,
+    delete_conversation_attachments,
+)
 from app.rag.chat_question_token import (
     context_digest,
     issue_question_token,
@@ -1100,18 +1104,36 @@ async def _prepare_chat_turn(
             if item.document_id not in excluded
         }
         excluded = {**excluded, **added}
-        usable = await oracle.accessible_document_ids(
-            [item.document_id for item in file_scope.selected if item.document_id not in excluded]
-        )
-        chosen = [item for item in file_scope.selected if item.document_id in usable]
+        kept = [item for item in file_scope.selected if item.document_id not in excluded]
+        # 会話の添付は文書の表に無い。読めるかは、この会話の添付だけを読む側が確かめる（#2517）。
+        documents = [
+            item.document_id
+            for item in kept
+            if not item.document_id.startswith(ATTACHMENT_DOCUMENT_PREFIX)
+        ]
+        usable = await oracle.accessible_document_ids(documents) if documents else set()
+        chosen = [
+            item for item in kept if item.document_id in usable or item.document_id not in documents
+        ]
         if file_scope.method == "only" and not chosen:
             raise HTTPException(status_code=422, detail=NO_USABLE_FILE_MESSAGE)
         if added:
             await oracle.set_conversation_excluded_documents(conversation_id, excluded)
         selected_ids = [item.document_id for item in chosen]
-        scope_filters = scoped_filters(
-            {}, selected_ids if file_scope.method == "only" else [], sorted(excluded)
-        )
+        searched_ids = selected_ids if file_scope.method == "only" else []
+        if searched_ids and file_scope.source_trace_id is None:
+            # 「選んだファイル」は資料の検索の範囲。会話に付けた添付は、選ばなくても使う（D-7188）。
+            searched_ids = [
+                *searched_ids,
+                *(
+                    ATTACHMENT_DOCUMENT_PREFIX + item.attachment_id
+                    for item in [
+                        *(attachments or []),
+                        *(item for sent in prior_messages for item in _saved_attachments(sent)),
+                    ]
+                ),
+            ]
+        scope_filters = scoped_filters({}, searched_ids, sorted(excluded))
         required_documents = selected_ids if file_scope.method == "mix" else []
         file_scope_record = ChatFileScopeRecord(
             method=file_scope.method,

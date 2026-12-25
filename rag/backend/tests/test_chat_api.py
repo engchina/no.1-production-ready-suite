@@ -112,7 +112,12 @@ class FakeChatOracle:
         self.unreadable_documents: set[str] = set()
 
     async def accessible_document_ids(self, document_ids: Sequence[str]) -> set[str]:
-        return {item for item in document_ids if item not in self.unreadable_documents}
+        # 会話の添付は文書の表に無い（本物は文書だけを返す）。
+        return {
+            item
+            for item in document_ids
+            if item not in self.unreadable_documents and not item.startswith("attachment:")
+        }
 
     async def get_search_answer_profile(self, search_answer_profile_id: str) -> object | None:
         if search_answer_profile_id not in self.search_answer_profiles:
@@ -1018,6 +1023,48 @@ def test_selected_files_limit_every_question_and_unreadable_files_are_not_used(
     assert refused.status_code == 422 and "ファイルを選び直す" in refused.text
     assert len(filters) == sent and not fake.excluded_documents.get("conv-files")
     assert "合成 B.md" not in refused.text
+
+
+def test_conversation_attachments_stay_usable_with_selected_files(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """選んだファイルは資料の検索だけを絞る。添付を選んだ送り直しは、選んだ添付だけを使う。
+
+    決定 D-7188（docs/decisions/D-7188-chat-uses-selected-files.md）を確かめる。
+    """
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-attached")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, _requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-attached/messages/stream"
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    attached: list[dict[str, object]] = [
+        {"attachment_id": key, "file_name": "合成の添付.txt", "kind": "text"}
+        for key in ("a1", "a2")
+    ]
+    fake.messages.setdefault("conv-attached", []).append(
+        StoredMessage(
+            id="u-attached",
+            conversation_id="conv-attached",
+            role="USER",
+            content="合成の質問",
+            status="COMPLETE",
+            created_at=now,
+            attachments=attached,
+        )
+    )
+
+    def send(selected: list[dict[str, str]], **scope: object) -> int:
+        body = {"method": "only", "selected": selected, "excluded": [], **scope}
+        return client.post(url, json={"content": "合成の質問 2", "file_scope": body}).status_code
+
+    assert send([_doc("A")]) == 200
+    assert _scope(filters[-1])[0] == ["A", "attachment:a1", "attachment:a2"]
+    one = {"document_id": "attachment:a1", "file_name": "合成の添付.txt"}
+    assert send([one], source_trace_id="trace-first") == 200
+    assert _scope(filters[-1])[0] == ["attachment:a1"]
+    assert send([_doc("A"), one], source_trace_id="trace-first") == 200
+    assert _scope(filters[-1])[0] == ["A", "attachment:a1"]
 
 
 @pytest.mark.parametrize(
