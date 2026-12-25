@@ -1605,7 +1605,7 @@ test("関係の読み込みの表示が消えて図が上へ動いた後も、�
   }
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(18);
   type Point = { x: number; y: number };
-  type Node = { id(): string; renderedPosition(): Point; position(): Point; selected(): boolean };
+  type Node = { id(): string; renderedPosition(): Point; position(): Point; selected(): boolean; renderedOuterWidth(): number };
   type Cy = { width(): number; height(): number; zoom(): number; pan(): Point; nodes(): { filter(f: (n: Node) => boolean): Node[] }; getElementById(id: string): Node };
   const nodeAt = (id?: string) => host.evaluate((el, wanted) => {
     const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
@@ -1623,16 +1623,29 @@ test("関係の読み込みの表示が消えて図が上へ動いた後も、�
   // 読み込みの表示が消えた分だけ、図は上へ動いている。
   expect(loading.y - frame.y).toBeGreaterThan(20);
   await shot(page, info, "wiki-drag-before");
+  // 力学の配置は毎回変わる。置いた先に別のノードが重なると、クリックは上のノードを選ぶ（正しい動き）ので、空いた所へ動かす（#7196）。
+  const move = (await host.evaluate((el, id) => {
+    const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
+    const node = cy.getElementById(id);
+    const from = node.renderedPosition();
+    const others = cy.nodes().filter((n) => n.id() !== id);
+    return [[90, 60], [90, -60], [-90, 60], [-90, -60], [0, 110], [0, -110], [110, 0], [-110, 0]].map(([x, y]) => ({ x, y })).find((by) => {
+      const to = { x: from.x + by.x, y: from.y + by.y };
+      return to.x > 40 && to.y > 100 && to.x < cy.width() - 40 && to.y < cy.height() - 40
+        && others.every((n) => Math.hypot(n.renderedPosition().x - to.x, n.renderedPosition().y - to.y) > (n.renderedOuterWidth() + node.renderedOuterWidth()) / 2 + 8);
+    });
+  }, settled.id))!;
+  expect(move, "重ならずに置ける場所").toBeTruthy();
   await page.mouse.move(frame.x + settled.x, frame.y + settled.y);
   await page.mouse.down();
-  await page.mouse.move(frame.x + settled.x + 90, frame.y + settled.y + 60, { steps: 8 });
+  await page.mouse.move(frame.x + settled.x + move.x, frame.y + settled.y + move.y, { steps: 8 });
   await page.mouse.up();
   const moved = await nodeAt(settled.id);
   await shot(page, info, "wiki-drag-after");
   // 図の全体は動かず（背景をつかんでいない）、つかんだノードだけが、ポインターを動かした分だけ動く。
   expect(moved.pan).toEqual(settled.pan);
-  expect(Math.abs(moved.model.x - settled.model.x - 90 / settled.zoom)).toBeLessThan(3);
-  expect(Math.abs(moved.model.y - settled.model.y - 60 / settled.zoom)).toBeLessThan(3);
+  expect(Math.abs(moved.model.x - settled.model.x - move.x / settled.zoom)).toBeLessThan(3);
+  expect(Math.abs(moved.model.y - settled.model.y - move.y / settled.zoom)).toBeLessThan(3);
   // 見えている位置のクリックは、そのノードを選ぶ。
   await page.mouse.click(frame.x + moved.x, frame.y + moved.y);
   await expect.poll(async () => (await nodeAt(settled.id)).selected).toBe(true);
