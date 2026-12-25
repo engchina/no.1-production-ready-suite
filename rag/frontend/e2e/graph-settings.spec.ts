@@ -262,7 +262,7 @@ test("構築対象の再取得は、変わった設定の版で確かめてか�
     if (failed) return route.fulfill({ status: 500, json: { data: null, error_messages: ["失敗"], warning_messages: [] } });
     if (scenario.revision === 4) await new Promise((resolve) => setTimeout(resolve, 600));
     return route.fulfill({ json: apiEnvelope({ revision: scenario.revision, display_revision: 1, display: { roles: [] }, config: {
-      schema_version: 1, mode: "auto", entity_types: [], entity_mappings: [], language: null,
+      schema_version: 1, mode: "automatic", entity_types: [], entity_mappings: [], language: null,
       extraction_model_ref: null, embedding_model_ref: null,
     } }) });
   });
