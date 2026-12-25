@@ -3,6 +3,7 @@
 決定 D-7167（rag/docs/decisions/D-7167-graph-delete.md）を守る。
 """
 
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -12,6 +13,11 @@ from app.clients import graph_rematch
 from app.clients.graph_authorized import AuthorizedGraph
 from app.clients.graph_job_store import GraphJobs
 from app.clients.oracle import OracleClient, OracleConnectionProtocol, _execute
+from app.rag.request_context import (
+    current_audit_request_context,
+    reset_audit_request_context,
+    set_audit_request_context,
+)
 
 
 class _Rollback(Exception):
@@ -64,10 +70,15 @@ async def test_previous_version_is_never_a_deleted_one(
         graph_rematch._match(jobs, set(), None, inspect=True)
         raise _Rollback
 
+    # 統合テストの共通の context には利用者が付かない。Graph の操作は利用者を必要とする。
+    token = set_audit_request_context(
+        replace(current_audit_request_context(), user_uuid=uuid4().hex)
+    )
     try:
         with pytest.raises(_Rollback):
             await db._run_transaction(check)
     finally:
+        reset_audit_request_context(token)
         await db._run_transaction(
             lambda c: _execute(
                 c, "DELETE FROM rag_knowledge_bases WHERE knowledge_base_id=:kb", {"kb": kb}
