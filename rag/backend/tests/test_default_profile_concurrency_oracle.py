@@ -14,6 +14,7 @@ from app.rag.request_context import (
     reset_audit_request_context,
     set_audit_request_context,
 )
+from app.schemas.knowledge_base import DEFAULT_KNOWLEDGE_BASE_NAME
 from tests._oracle_test_db import _connect
 
 
@@ -37,7 +38,7 @@ async def test_concurrent_first_reads_create_one_default_profile(
     try:
         if knowledge_base_exists:
             await client.create_knowledge_base(
-                name=oracle.DEFAULT_KNOWLEDGE_BASE_NAME, description="合成の説明"
+                name=DEFAULT_KNOWLEDGE_BASE_NAME, description="合成の説明"
             )
         # 2 本とも「無い」と判定してから作らせる（読み直しは行が見つかるので待たない）。
         select = getattr(oracle, select_name)
