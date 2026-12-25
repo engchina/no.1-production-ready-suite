@@ -60,6 +60,9 @@ def test_reingestion_invalidates_wiki_and_deletion_removes_rebuilt_pages() -> No
         )
         assert not asyncio.run(wiki.pages(scope))
         assert asyncio.run(graph.document_count(kb.id)) == {"total": 0}
+        # 原文を更新しても「要更新」のままで、ボタンで待機へ戻してから作り直す（#7162）。
+        assert asyncio.run(wiki.status_counts(filters)) == {"STALE": 1}
+        assert asyncio.run(wiki.queue_build(kb.id)) == 1
         new, _ = asyncio.run(_publish(wiki, did, "更新後の案内"))
         assert new.source_fingerprint != old.source_fingerprint
         current = asyncio.run(wiki.resolve(filters))
