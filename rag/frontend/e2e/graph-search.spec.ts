@@ -406,12 +406,11 @@ test("続きが通信障害で失敗しても図と選択を残し、「再試�
   await more.press("Enter");
   await expect(more).toHaveCount(0);
   await expect(page.locator("#graph-stats")).toBeFocused();
-  // 権限の失効では、これまでどおり図を消す。
-  status = 403;
+  // 対象の範囲外になったら、図を消す（画面そのものの権限を失ったときは、アプリが「権限がありません」の画面へ移す）。
   await list.click();
   await listItem(page, "合成 2").click();
   await page.route("**/graph/neighbors", (route) => route.fulfill({
-    status: 403, json: { data: null, error_messages: ["権限がありません。"], warning_messages: [] } }));
+    status: 403, json: { data: null, error_code: "RAG_SCOPE_FORBIDDEN", error_messages: ["対象の範囲外です。"], warning_messages: [] } }));
   await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
   await expect(retry).toBeVisible();
   await expect(root.getByTestId("graph-list")).toHaveCount(0);
