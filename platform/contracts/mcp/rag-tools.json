@@ -1434,7 +1434,7 @@
         "description": "RAG チャットの経路の回答と根拠。",
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1695,7 +1695,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1890,44 +1890,10 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "manual": {
-                "default": false,
-                "title": "Manual",
-                "type": "boolean"
-              },
               "directed": {
                 "default": true,
                 "title": "Directed",
                 "type": "boolean"
-              },
-              "same_identity": {
-                "default": false,
-                "title": "Same Identity",
-                "type": "boolean"
-              },
-              "peer_kb_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Kb Id"
-              },
-              "peer_build_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -2114,7 +2080,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2336,44 +2302,10 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "manual": {
-                "default": false,
-                "title": "Manual",
-                "type": "boolean"
-              },
               "directed": {
                 "default": true,
                 "title": "Directed",
                 "type": "boolean"
-              },
-              "same_identity": {
-                "default": false,
-                "title": "Same Identity",
-                "type": "boolean"
-              },
-              "peer_kb_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Kb Id"
-              },
-              "peer_build_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -2560,7 +2492,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2789,44 +2721,10 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "manual": {
-                "default": false,
-                "title": "Manual",
-                "type": "boolean"
-              },
               "directed": {
                 "default": true,
                 "title": "Directed",
                 "type": "boolean"
-              },
-              "same_identity": {
-                "default": false,
-                "title": "Same Identity",
-                "type": "boolean"
-              },
-              "peer_kb_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Kb Id"
-              },
-              "peer_build_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -3013,7 +2911,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3252,44 +3150,10 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "manual": {
-                "default": false,
-                "title": "Manual",
-                "type": "boolean"
-              },
               "directed": {
                 "default": true,
                 "title": "Directed",
                 "type": "boolean"
-              },
-              "same_identity": {
-                "default": false,
-                "title": "Same Identity",
-                "type": "boolean"
-              },
-              "peer_kb_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Kb Id"
-              },
-              "peer_build_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -3476,7 +3340,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3705,44 +3569,10 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "manual": {
-                "default": false,
-                "title": "Manual",
-                "type": "boolean"
-              },
               "directed": {
                 "default": true,
                 "title": "Directed",
                 "type": "boolean"
-              },
-              "same_identity": {
-                "default": false,
-                "title": "Same Identity",
-                "type": "boolean"
-              },
-              "peer_kb_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Kb Id"
-              },
-              "peer_build_id": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -3929,7 +3759,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -4113,7 +3943,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4234,7 +4064,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4422,7 +4252,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4834,7 +4664,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -5303,7 +5133,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6090,7 +5920,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6352,7 +6182,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6486,7 +6316,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -7711,7 +7541,7 @@
         "description": "rag_search の回答と根拠（基本の検索）。",
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -8061,7 +7891,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 48,
+            "default": 49,
             "title": "Schema Version",
             "type": "integer"
           },

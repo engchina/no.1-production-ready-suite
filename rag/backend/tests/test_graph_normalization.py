@@ -68,11 +68,7 @@ def test_truncated_graph_uses_the_same_representative() -> None:
     assert whole.nodes[0].id == _id(NODE, "n", 1)
 
 
-def test_distinct_endpoints_and_manual_decisions_take_priority() -> None:
+def test_distinct_endpoints_and_untyped_mentions_are_kept() -> None:
     assert len(_browse(NODE, COPY, edges=(replace(EDGE, target_id=1),)).nodes) == 2
     assert len(_browse(replace(NODE, type_name=None), replace(COPY, type_name=None)).nodes) == 2
     assert len(_browse(NODE, COPY, replace(COPY, item_id=3, normalize_mention=False)).nodes) == 3
-    member = replace(
-        COPY, item_id=3, title="合成乙", merge_into=_id(NODE, "n", 1), normalize_mention=False
-    )
-    assert len(_browse(NODE, COPY, member).nodes) == 2

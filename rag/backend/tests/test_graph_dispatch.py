@@ -17,7 +17,6 @@ from app.config import Settings
 from app.rag import graph_dispatch as worker
 from app.schemas.graph_jobs import BuildConfirmation, GraphEstimate
 from app.schemas.graph_limits import GraphPolicy
-from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH
 
 
 def confirmation(**kw: Any) -> BuildConfirmation:
@@ -38,7 +37,7 @@ def test_confirmation_rejects_model_override_and_retired_consent() -> None:
 
 @pytest.fixture
 def policy() -> gate.Execution:
-    return gate.Execution({"model": "a"}, {"model": "b"}, True, "b" * 64, "c" * 64)
+    return gate.Execution({"model": "a"}, {"model": "b"}, "b" * 64, "c" * 64)
 
 
 def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -55,10 +54,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     config = SimpleNamespace(
         extraction_model_ref=None,
         embedding_model_ref=None,
-        publication="manual",
         digest="d",
-        map_relations=True,
-        relation_types=(),
     )
     fetch = Mock(return_value={"revision": 1})
     monkeypatch.setattr(gate, "get_settings", lambda: settings)
@@ -71,7 +67,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert gate.execution(jobs) is None
     fetch.return_value = {"revision": 1}
     first = gate.execution(jobs)
-    assert first and not first.automatic
+    assert first
     assert first.generation["credential_name"] == "RAG_OCI_CRED"
     assert "RAG_OCI_CRED" not in str(first.summary())
     assert first.generation["chatRequest"] == {"maxTokens": 4000, "reasoningEffort": "LOW"}
@@ -84,15 +80,6 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         unspecified = gate.execution(jobs)
     assert unspecified and unspecified.generation["chatRequest"] == {"maxTokens": 4000}
     assert unspecified.digest != first.digest
-    config.relation_types = ("r",)
-    fetch.side_effect = [{"revision": 1}, None]
-    assert gate.execution(jobs) is None
-    fetch.side_effect = None
-    mapped = gate.execution(jobs)
-    assert mapped and mapped.relation_mapping_max_calls == 1 and mapped.digest != first.digest
-    assert first.summary()["relation_mapping_max_candidates"] == 0
-    assert mapped.summary()["relation_mapping_max_candidates"] == 24
-    config.relation_types = ()
     settings.graph_generation_model = "m3"
     second = gate.execution(jobs)
     assert second and second.digest != first.digest
@@ -127,10 +114,7 @@ def test_limits_change_only_the_acceptance_digest(
     config = SimpleNamespace(
         extraction_model_ref=None,
         embedding_model_ref=None,
-        publication="manual",
         digest="config",
-        map_relations=False,
-        relation_types=(),
     )
     limits = GraphPolicy(
         generation_model="model",
@@ -187,7 +171,7 @@ async def test_running_build_ignores_only_limits(
     change: dict[str, Any],
     continued: bool,
 ) -> None:
-    """抽出の間に設定が変わったときの、worker に渡す確認と自動公開（#7062）。"""
+    """抽出の間に設定が変わったときの、worker に渡す確認（#7062）。"""
 
     async def transaction(fn: Callable[..., Any]) -> Any:
         return fn(Mock())
@@ -200,18 +184,15 @@ async def test_running_build_ignores_only_limits(
         seen.append(await authorize())
         current = replace(policy, **change)
         seen.append(await authorize())
-        return Mock(state="REVIEW")
+        return Mock(state="PUBLISHED")
 
-    publish = Mock()
     monkeypatch.setattr(worker, "OracleClient", lambda: Mock(_run_transaction=transaction))
     monkeypatch.setattr(worker, "GraphJobs", Mock())
     monkeypatch.setattr(worker, "execution", lambda _: current)
     monkeypatch.setattr(worker, "_authorized", AsyncMock(return_value=True))
     monkeypatch.setattr(worker, "run_graph_build", build)
-    monkeypatch.setattr(worker, "publish_review", publish)
     await worker._dispatch("kb", Mock(actor_uuid="actor", build_id="job"), policy)
     assert seen == [True, continued]
-    assert publish.called == continued
 
 
 @pytest.mark.parametrize("digest", [None, "c" * 64])
@@ -273,64 +254,29 @@ def test_expiration_does_not_retry(monkeypatch: pytest.MonkeyPatch, state: str) 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "automatic,authorized,state,published",
-    [
-        (True, True, "REVIEW", True),
-        (False, True, "REVIEW", False),
-        (True, False, "REVIEW", False),
-        (True, True, "CANCELLED", False),
-        (True, True, "TIMEOUT", False),
-    ],
-)
-@pytest.mark.parametrize("can_publish", [True, False])
+@pytest.mark.parametrize("authorized,timeout", [(True, False), (False, False), (True, True)])
 async def test_dispatch(
-    can_publish: bool,
-    monkeypatch: pytest.MonkeyPatch,
-    policy: gate.Execution,
-    automatic: bool,
-    authorized: bool,
-    state: str,
-    published: bool,
+    monkeypatch: pytest.MonkeyPatch, policy: gate.Execution, authorized: bool, timeout: bool
 ) -> None:
     async def transaction(fn: Callable[..., Any]) -> Any:
         return fn(Mock())
 
-    db = Mock()
-    db._run_transaction = transaction
-    job = Mock(actor_uuid="actor", build_id="job")
-    approved = gate.Execution(
-        policy.generation,
-        policy.embedding,
-        automatic,
-        policy.digest,
-        policy.result_digest,
-        0 if state == "TIMEOUT" else 60,
-    )
-    monkeypatch.setattr(worker, "OracleClient", lambda: db)
+    approved = replace(policy, timeout_seconds=0 if timeout else 60)
+    monkeypatch.setattr(worker, "OracleClient", lambda: Mock(_run_transaction=transaction))
     monkeypatch.setattr(worker, "GraphJobs", Mock())
     monkeypatch.setattr(worker, "execution", lambda _: approved)
+    monkeypatch.setattr(worker, "_authorized", AsyncMock(return_value=authorized))
 
-    async def allowed(actor: str, action: str = GRAPH_BUILD) -> bool:
-        return authorized and (action == GRAPH_BUILD or (action == GRAPH_PUBLISH and can_publish))
-
-    monkeypatch.setattr(worker, "_authorized", allowed)
-
-    async def slow_build(*args: Any, **kwargs: Any) -> Mock:
+    async def build(*args: Any, **kwargs: Any) -> Mock:
         await asyncio.sleep(0)
-        return Mock(state="REVIEW")
+        return Mock(state="PUBLISHED")
 
-    run = AsyncMock(
-        side_effect=slow_build if state == "TIMEOUT" else None, return_value=Mock(state=state)
-    )
-    publish, fail = Mock(), Mock()
+    run, fail = AsyncMock(side_effect=build), Mock()
     monkeypatch.setattr(worker, "run_graph_build", run)
-    monkeypatch.setattr(worker, "publish_review", publish)
     monkeypatch.setattr(worker, "fail_pending", fail)
-    await worker._dispatch("kb", job, approved)
-    assert publish.called == (published and can_publish)
+    await worker._dispatch("kb", Mock(actor_uuid="actor", build_id="job"), approved)
     assert run.called == authorized
-    assert fail.called == (not authorized or state == "TIMEOUT")
+    assert fail.called == (not authorized or timeout)
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,7 @@ async def run(report: Callable[[str], None]) -> int:
     )
     from app.clients.oci_genai import OciGenAiClient
     from app.config import get_settings
-    from app.rag.graph_search import search_graph
+    from app.rag.graph_search import item_key, search_graph
     from app.rag.wiki_compiler import compile_pages
     from app.rag.wiki_models import WikiPage, WikiUnit, fingerprint
     from app.schemas.graph_search import GraphSearchRequest
@@ -141,7 +141,8 @@ async def run(report: Callable[[str], None]) -> int:
         edge = AuthorizedEdge("a", "A", "v", 1, None, None, refs, 1, 2)
         result = search_graph(
             AuthorizedGraph(nodes, (edge,), False),
-            GraphSearchRequest(question=question, strategy="keyword", direction="out"),
+            GraphSearchRequest(question=question),
+            found=[item_key("a", "v", "n", i) for i in (1, 2)],
         )
         (link,) = result.edges
         (ref,) = result.evidence

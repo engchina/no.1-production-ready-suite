@@ -24,7 +24,7 @@ from app.clients.oracle_read_stats import read_lobs_as_values
 from app.rag.candidate_cap import cap_candidates_per_document
 from app.rag.graph_lookup import find
 from app.rag.graph_search import item_key
-from app.schemas.graph_search import GraphEvidence, GraphSearchResult
+from app.schemas.graph_search import GraphEvidence
 from app.schemas.search import RetrievedChunk, SearchRequest
 
 # 手で選んだ原文は、図の探索と同じ条件だけで読み直す。
@@ -164,23 +164,6 @@ def _current(
             {**binds, "graph_ids": json.dumps(chunk_ids)},
         )
     return {str(row["chunk_id"]): _retrieved_chunk_from_row(row) for row in rows}
-
-
-def _originals(
-    conn: OracleConnectionProtocol, result: GraphSearchResult, filters: dict[str, str]
-) -> list[RetrievedChunk]:
-    expected = {ref.chunk_id: ref for ref in result.evidence}
-    found = _current(conn, list(expected), filters)
-    for ref in result.evidence:
-        chunk = found.get(ref.chunk_id)
-        if (
-            not chunk
-            or chunk.document_id != ref.document_id
-            or chunk.text != ref.text
-            or chunk.metadata.get("chunk_set_id") != ref.chunk_set_id
-        ):
-            raise GraphSourcesChanged("Graph の原文を現在の検索条件で確認できません。")
-    return [found[key] for key in expected]
 
 
 async def graph_answer(

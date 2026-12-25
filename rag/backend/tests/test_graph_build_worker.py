@@ -1,4 +1,7 @@
-"""D-6494 の KB 全体と実行者・リースの境界。"""
+"""D-6494 の KB 全体と実行者・リースの境界。
+
+決定 D-7174（rag/docs/decisions/D-7174-graph-without-review.md）を守る。
+"""
 
 import asyncio
 from collections.abc import Callable
@@ -43,6 +46,8 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> Mock:
     control.jobs.heartbeat.return_value = True
     control.authorize = AsyncMock(return_value=True)
     control.jobs.finish.return_value.state = "REVIEW"
+    control.publish.return_value.state = "PUBLISHED"
+    control.jobs.reject.return_value.state = "FAILED"
 
     async def transaction(callback: Callable[..., Any]) -> Any:
         return callback(control.conn)
@@ -53,6 +58,7 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(worker, "load_graph_inputs", control.load)
     monkeypatch.setattr(worker, "build_candidate", control.extract)
     monkeypatch.setattr(worker, "reclaim_candidate", control.reclaim)
+    monkeypatch.setattr(worker, "publish", control.publish)
     return control
 
 
@@ -74,7 +80,7 @@ async def test_heartbeat_during_model_and_no_replay(harness: Mock) -> None:
 
     harness.jobs.heartbeat.side_effect = heartbeat
     harness.extract.side_effect = lambda *args, **kw: renewed.wait(3)
-    assert await _build(harness) == "REVIEW" and renewed.is_set()
+    assert await _build(harness) == "PUBLISHED" and renewed.is_set()
     assert harness.authorize.await_count == 2
     harness.extract.assert_called_once()
     harness.jobs.finish.assert_called_once_with(
@@ -82,6 +88,21 @@ async def test_heartbeat_during_model_and_no_replay(harness: Mock) -> None:
     )
     harness.db.open_dedicated_connection.return_value.close.assert_called_once()
     harness.reclaim.assert_not_called()
+    # 終わりの記録と公開は同じトランザクションで行い、公開待ちを残さない（#7174）。
+    harness.publish.assert_called_once_with(
+        harness.conn, knowledge_base_id="kb", build_id="build", load_inputs=harness.load
+    )
+    harness.jobs.reject.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_failed_publication_ends_the_build(harness: Mock) -> None:
+    """公開できなければ失敗で終わらせ、候補を片付ける。次の構築を止めない（#7174）。"""
+    harness.publish.side_effect = BuildConflict
+    assert await _build(harness) == "FAILED"
+    harness.jobs.reject.assert_called_once_with("build")
+    harness.extract.assert_called_once()
+    harness.reclaim.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -102,6 +123,7 @@ async def test_fail_closed_without_automatic_retry(harness: Mock, reason: str) -
         harness.jobs.finish.side_effect = BuildConflict
         harness.jobs.get.return_value.state = expected
     assert await _build(harness) == expected
+    harness.publish.assert_not_called()
     if reason in ("source", "permission", "lease"):
         assert harness.jobs.finish.call_args.kwargs["failure_code"] == (
             BuildFailure.INPUT_CHECK_FAILED if reason == "source" else BuildFailure.ACCESS_OR_LEASE
@@ -264,29 +286,6 @@ async def test_last_model_call_is_followed_by_another_grant_check(
     harness.jobs.finish.return_value.state = "FAILED"
     assert await _build(harness) == "FAILED"
     harness.extract.assert_called_once()
-    harness.jobs.finish.assert_called_once_with(
-        "build", "token", failed=True, failure_code=BuildFailure.ACCESS_OR_LEASE
-    )
-    harness.reclaim.assert_called_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("lost_after", ["extraction", "suggestion"])
-async def test_mapping_must_keep_build_permission(
-    harness: Mock, monkeypatch: pytest.MonkeyPatch, lost_after: str
-) -> None:
-    suggestion = Mock()
-    monkeypatch.setattr(worker, "suggest", suggestion)
-
-    async def authorized() -> bool:
-        return not (harness.extract.called if lost_after == "extraction" else suggestion.called)
-
-    harness.jobs.finish.return_value.state = "FAILED"
-    result = await worker.run_graph_build(
-        "kb", "build", generation={}, embedding={}, authorize=authorized, mapping_policy="digest"
-    )
-    assert result.state == "FAILED"
-    assert suggestion.call_count == int(lost_after == "suggestion")
     harness.jobs.finish.assert_called_once_with(
         "build", "token", failed=True, failure_code=BuildFailure.ACCESS_OR_LEASE
     )

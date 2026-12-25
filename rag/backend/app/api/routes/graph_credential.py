@@ -2,7 +2,7 @@
 
 確認・作成・エラーの処理は NL2SQL の Select AI Credential と共通
 （`pr_system_settings.oracle_credential`）。RAG は `DBMS_VECTOR_CHAIN` で作る。
-Graph の構築・埋め込みに加えて、Select AI のプロファイルからも使える。
+Graph の構築と埋め込みに使う。
 """
 
 from contextlib import closing

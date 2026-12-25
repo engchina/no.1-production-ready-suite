@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _exclusive, _Job, _reclaim
 from app.clients.oracle import OracleConnectionProtocol, _execute, _fetch_all, _fetch_one
 
-# 直前版の物化行は訂正の再照合で使う。置き換え済みの Oracle のグラフは新しい
-# 探索・再照合で使わない。新しい公開から 1 時間は切り替えに重なった読み取りに残す。
+# 置き換え済みの版は新しい探索で使わない。新しい公開から 1 時間は、切り替えに重なった
+# 読み取りのために Oracle のグラフも行も残す。
 _TABLES = """FROM rag_kb_graph_builds b
 JOIN rag_knowledge_bases k ON k.knowledge_base_id=b.knowledge_base_id
 LEFT JOIN rag_kb_graph_heads h ON h.knowledge_base_id=b.knowledge_base_id"""
@@ -22,7 +22,6 @@ DELETED = """b.state='PUBLISHED' AND EXISTS (SELECT 1 FROM rag_kb_graph_build_ev
     AND d.step_code='GRAPH_DELETED')"""
 _CANDIDATE = f"""b.graph_name IS NOT NULL AND (
     b.state IN ('FAILED','CANCELLED','STALE') OR ({_OLD}) OR ({DELETED}))"""
-_ROWS = f"""({_OLD}) AND h.generation > b.expected_generation+2"""
 
 
 @dataclass(frozen=True)
@@ -44,7 +43,7 @@ def pending(conn: OracleConnectionProtocol, after: tuple[str, str] | None) -> li
     # 確認できない候補が残っても後続を妨げないよう、巡回の開始点を移動する。
     kb, build = after or (None, None)
     objects = f"({_CANDIDATE}) AND {_remaining('CANDIDATE_RECLAIMED')}"
-    rows = f"({_ROWS}) AND {_remaining('MATERIALIZATION_RECLAIMED')}"
+    rows = f"({_OLD}) AND {_remaining('MATERIALIZATION_RECLAIMED')}"
     result = _fetch_all(
         conn,
         f"""SELECT * FROM (
@@ -101,7 +100,7 @@ class _MaintenanceJob(_Job):
 
     def retire_rows(self) -> None:
         with _exclusive(self):
-            self._check(_ROWS)
+            self._check(_OLD)
             if self.recorded("MATERIALIZATION_RECLAIMED"):
                 return
             # 複合外部キーの CASCADE により当該版の辺も削除される。
@@ -115,7 +114,7 @@ class _MaintenanceJob(_Job):
 
 
 def retire(conn: OracleConnectionProtocol, target: Retired) -> None:
-    """1 件ずつ独立した専用接続を使う。履歴、訂正、KB 所属、元文書は保持する。"""
+    """1 件ずつ独立した専用接続を使う。履歴、KB 所属、元文書は保持する。"""
     job = _MaintenanceJob(conn, target.tenant, target.kb, target.build)
     if target.rows:
         job.retire_rows()

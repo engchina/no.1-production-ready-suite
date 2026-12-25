@@ -42,13 +42,7 @@ _COLUMNS = """build_id,CASE WHEN state='PUBLISHED' AND EXISTS (
               JSON_VALUE(usage_json,'$.document_count' RETURNING NUMBER) AS document_count,
               JSON_VALUE(usage_json,'$.input_characters' RETURNING NUMBER) AS input_characters,
               JSON_VALUE(usage_json,'$.extraction_model') AS extraction_model,
-              JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model,
-              JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER)
-                AS relation_mapping_calls,
-              NVL(JSON_VALUE(usage_json,'$.relation_mapping_status'),'NOT_REQUESTED')
-                AS relation_mapping_status,
-              JSON_VALUE(usage_json,'$.relation_mapping_proposed' RETURNING NUMBER)
-                AS relation_mapping_proposed"""
+              JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
 
 
@@ -61,6 +55,7 @@ class BuildFailure(StrEnum):
     ORACLE = "ORACLE"
     CREATION_UNKNOWN = "CREATION_UNKNOWN"
     ACCESS_OR_LEASE = "ACCESS_OR_LEASE"
+    PUBLISH_FAILED = "PUBLISH_FAILED"
 
 
 class BuildConflict(Exception):
@@ -125,7 +120,7 @@ class GraphJobs:
             raise RuntimeError("書き込みには KB のロックが必要です。")
 
     def _views(self, rows: list[dict[str, object]]) -> list[GraphBuild]:
-        # 本文・提案・原文のハッシュを含む JSON 全体は取得しない。
+        # 原文のハッシュを含む JSON 全体は取得しない。
         builds = [GraphBuild.model_validate(r) for r in rows]
         if not builds:
             return builds
@@ -141,16 +136,13 @@ class GraphJobs:
             except KeyError:
                 pass
         for build, row in zip(builds, rows, strict=True):
-            if digest and digest == row.get("manifest_digest"):
-                if any(row.get(field) is not None for field in GraphBuildUsage.model_fields):
-                    build.usage = GraphBuildUsage.model_validate(row)
-                    continue
-                if build.relation_mapping_status != "NOT_REQUESTED":
-                    continue
-            # 未記録と失効を区別せず、回数からも対象外の関係の有無を推測させない。
-            build.relation_mapping_status = "REDACTED"
-            build.relation_mapping_calls = None
-            build.relation_mapping_proposed = None
+            # 未記録と失効を区別せず、対象外の文書の有無を推測させない。
+            if (
+                digest
+                and digest == row.get("manifest_digest")
+                and any(row.get(field) is not None for field in GraphBuildUsage.model_fields)
+            ):
+                build.usage = GraphBuildUsage.model_validate(row)
         return builds
 
     def history(self, limit: int, offset: int) -> Page[GraphBuild]:
@@ -286,7 +278,7 @@ class GraphJobs:
         current = self.get(build_id)
         if current.state in ("CANCELLING", "CANCELLED"):
             return current
-        if current.state not in ("QUEUED", "RUNNING", "REVIEW"):
+        if current.state not in ("QUEUED", "RUNNING"):
             raise BuildConflict
         step = "CANCELLING" if current.state == "RUNNING" else "CANCELLED"
         _execute(
@@ -393,7 +385,10 @@ class GraphJobs:
         failed: bool = False,
         failure_code: BuildFailure = BuildFailure.BUILD_FAILED,
     ) -> GraphBuild:
-        """公開は別の操作。取消要求を優先し、古い作業者は終了状態を変更できない。"""
+        """REVIEW なら、呼び出し元が同じトランザクションで公開か失敗を確定する。
+
+        取消要求を優先し、古い作業者は終了状態を変更できない。
+        """
         self._writing()
         rows: list[dict[str, object]] = []
         changed = _execute_count(
@@ -436,6 +431,24 @@ class GraphJobs:
             )
         self._event(build_id, result.state)
         return result
+
+    def reject(self, build_id: str) -> GraphBuild:
+        """公開できなかった構築を失敗で終わらせる。公開中の Graph は変えない。"""
+        self._writing()
+        if not _execute_count(
+            self.conn,
+            """UPDATE rag_kb_graph_builds SET state='FAILED',finished_at=SYSTIMESTAMP,
+            error_code=:failure_code
+            WHERE knowledge_base_id=:kb AND build_id=:id AND state='REVIEW'""",
+            {
+                "kb": self.kb_id,
+                "id": build_id,
+                "failure_code": BuildFailure.PUBLISH_FAILED.value,
+            },
+        ):
+            raise BuildConflict
+        self._event(build_id, "FAILED")
+        return self.get(build_id)
 
     def expire(self, build_id: str) -> bool:
         """課金済みの可能性があるため、期限切れを自動で再実行しない。"""

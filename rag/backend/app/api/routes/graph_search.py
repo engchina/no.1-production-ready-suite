@@ -14,10 +14,8 @@ from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
-from app.rag import graph_citation_plan, graph_recommend, graph_run_proof
+from app.rag import graph_run_proof
 from app.rag.graph_answer import _current, graph_evidence, readable
-from app.rag.graph_citations import CitationQuestion, CitationResult, ManualCitation, citations
-from app.rag.graph_cross_kb_suggestions import Suggestions, suggest
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_lookup import (
     QUESTION_TIMEOUT_SECONDS,
@@ -28,12 +26,9 @@ from app.rag.graph_lookup import (
     selected,
 )
 from app.rag.graph_pages import page
-from app.rag.graph_plan import capable, generate, policy_for
-from app.rag.graph_references import ReferenceInput, ReferencePreview, preview_references
 from app.rag.graph_search import _id, search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.observability import new_trace_id
-from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
@@ -46,7 +41,7 @@ from app.schemas.graph_search import (
 )
 from app.schemas.history import GraphDiagnostics
 from app.security.dependencies import current_principal
-from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH, MENU_HISTORY
+from app.security.permissions import MENU_GRAPH_SEARCH, MENU_HISTORY
 
 # 画面に一度に出す原文の数。
 _MAX_SOURCES = 100
@@ -56,50 +51,11 @@ kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
 
 
 class ScopeItem(BaseModel):
-    citation_select_ai: bool = False
-    select_ai: bool = False
     id: str
     name: str
 
 
-@router.post("/references")
-async def references(
-    http_request: Request, request: ReferenceInput
-) -> ApiResponse[ReferencePreview]:
-    enforce_rate_limit("search", http_request)
-    return ApiResponse(
-        data=await read_or_raise(
-            lambda: preview_references(request),
-            timeout_seconds=get_settings().db_read_timeout_seconds,
-            log_label="graph_references",
-        )
-    )
-
-
-def _recommend_access(http_request: Request) -> bool:
-    principal = current_principal(http_request)
-    return all(principal.has_permission(p) for p in (MENU_GRAPH_SEARCH, MENU_CHAT))
-
-
-def _require_recommend_access(http_request: Request) -> None:
-    if not _recommend_access(http_request) or not get_settings().rag_chat_enabled:
-        raise HTTPException(403, "Graph 検索とチャットの権限が必要です。")
-    if not get_settings().graph_recommend_hourly_calls:
-        raise HTTPException(404, "原文による候補の推薦は無効です。")
-    enforce_rate_limit("search", http_request)
-
-
-@router.post("/citations/recommend")
-async def recommend_sources(
-    http_request: Request, request: graph_recommend.Selection
-) -> ApiResponse[graph_recommend.Recommendation]:
-    _require_recommend_access(http_request)
-    return ApiResponse(data=await graph_recommend.recommend(request))
-
-
 class GraphScope(BaseModel):
-    source_recommendation: bool = False
-    citation_select_ai: bool = False
     knowledge_bases: list[ScopeItem]
 
 
@@ -124,26 +80,11 @@ async def _read[T](
 
 
 @router.get("/profiles/{profile_id}/scope")
-async def profile_scope(profile_id: str, http_request: Request) -> ApiResponse[GraphScope]:
+async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
     def load(conn: OracleConnectionProtocol) -> GraphScope:
         scope = get_profile_scope(conn, profile_id)
-        enabled = graph_citation_plan.capable_scope(conn, profile_id, list(scope))
-        settings = get_settings()
         return GraphScope(
-            source_recommendation=bool(scope)
-            and settings.graph_recommend_hourly_calls > 0
-            and _recommend_access(http_request)
-            and graph_recommend.enabled(conn),
-            citation_select_ai=bool(enabled) and enabled == scope.keys(),
-            knowledge_bases=[
-                ScopeItem(
-                    id=key,
-                    name=name,
-                    select_ai=capable(conn, key),
-                    citation_select_ai=enabled == {key},
-                )
-                for key, name in scope.items()
-            ],
+            knowledge_bases=[ScopeItem(id=key, name=name) for key, name in scope.items()]
         )
 
     return await _read(load)
@@ -189,33 +130,8 @@ def _verify_snapshot(
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphDisplayResult]:
-    if request.mode == "entity":
-        raise HTTPException(422, "検索の種類を確認してください。")
     if request.prefer_new_evidence and operation != "neighbors":
         raise HTTPException(422, "別の原文を優先できるのは近傍探索だけです。")
-    if (request.select_ai_start_id is None) != (request.select_ai_start_token is None):
-        raise HTTPException(422, "表示した候補から起点を選び直してください。")
-    if request.select_ai_start_id is not None and (
-        kb is not None
-        or operation != "search"
-        or request.mode != "question"
-        or request.strategy != "select_ai"
-        or not request.profile_id
-        or not request.kb_ids
-        or len(request.kb_ids) != 1
-        or request.cursor
-        or request.source_id
-        or request.target_id
-        or request.node_id
-    ):
-        raise HTTPException(
-            422, "起点を選ぶには一つのナレッジベースで Select AI の質問を実行してください。"
-        )
-    if request.alias_document_id:
-        if kb and request.kb_ids is None:
-            request = request.model_copy(update={"kb_ids": [kb]})
-        if not request.kb_ids or len(request.kb_ids) != 1:
-            raise HTTPException(422, "文書内の別名を使うにはナレッジベースを一つ指定してください。")
     started = monotonic()
     response = await _retrieve(request, operation, kb)
     if response.data is not None:
@@ -225,8 +141,6 @@ async def _explore(
         data=GraphDisplayResult(
             **dict(response.data),
             source_labels=response.data._source_labels,
-            select_ai_start_ids=response.data._select_ai_start_ids,
-            select_ai_start_token=response.data._select_ai_start_token,
         )
         if response.data is not None
         else None,
@@ -239,7 +153,7 @@ async def _retrieve(
     request: GraphSearchRequest, operation: Operation, kb: str | None
 ) -> ApiResponse[GraphSearchResult]:
     if operation == "search" and request.mode != "browse" and not request.question.strip():
-        raise HTTPException(422, "質問またはエンティティ名を入力してください。")
+        raise HTTPException(422, "質問を入力してください。")
     if operation == "search" and request.mode != "browse":
         checked = await check_question_text(request.question, get_settings())
         if checked.backend_degraded:
@@ -283,8 +197,6 @@ async def _retrieve(
         recorder.conditions = {
             "mode": request.mode,
             "strategy": result.strategy,
-            "requested_strategy": request.strategy,
-            "fallback_reason": result.fallback_reason,
             "nodes": len(result.nodes),
             "edges": len(result.edges),
             "evidence": len(result.evidence),
@@ -309,41 +221,8 @@ def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchRe
     # 詳細は閲覧画面だけに添える。順位、回答、エクスポートには渡さない。
     if graph.partial or result.partial:
         return result
-    visible = {row.id: row for row in (*result.nodes, *result.edges)}
-    sources = {ref.id for ref in result.evidence}
-    ranges = {}
-    for kind, items in (("n", graph.nodes), ("e", graph.edges)):
-        for item in items:
-            span = getattr(item, "description_range", None)
-            if span is None:
-                continue
-            key = _id(item, kind, item.item_id)
-            row = visible.get(key)
-            if row and span.source_id in row.evidence_ids and span.source_id in sources:
-                ranges[key] = span
-    assessments = {}
-    edges = {row.id: row for row in result.edges}
-    for edge in graph.edges:
-        detail = getattr(edge, "assessment", None)
-        if detail is None:
-            continue
-        key = _id(edge, "e", edge.item_id)
-        link = edges.get(key)
-        if (
-            not link
-            or link.same_identity
-            or link.source != _id(edge, "n", edge.source_id)
-            or link.target != _id(edge, "n", edge.target_id)
-        ):
-            continue
-        if detail.condition is None or (
-            detail.condition.source_id in link.evidence_ids
-            and detail.condition.source_id in sources
-        ):
-            assessments[key] = detail
-    display = result.model_copy(update={"description_ranges": ranges, "assessments": assessments})
     if not getattr(graph, "labels", None):
-        return display
+        return result
     # 同じ原文でも KB と公開版をまたいで名称を流用しない。ページ外の出典は渡さない。
     evidence = {ref.id: ref for ref in result.evidence}
     labels = {}
@@ -363,6 +242,7 @@ def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchRe
                 and tuple(ref.element_ids) == source.element_ids
             ):
                 labels[key] = label
+    display = result.model_copy()
     display._source_labels = labels
     return display
 
@@ -374,7 +254,7 @@ def _diagnostics(result: GraphSearchResult) -> GraphDiagnostics:
         seeds=result._seed_count,
         duplicate_refs=len(refs) - len(set(refs)),
         stops=sorted(result._stops),
-        generation_calls=result._generation_calls,
+        generation_calls=0,
         embedding_calls=result._embedding_calls,
     )
 
@@ -410,10 +290,6 @@ async def _execute_search(
     request: GraphSearchRequest, operation: Operation, kb: str | None
 ) -> ApiResponse[GraphSearchResult]:
     question = operation == "search" and request.mode == "question"
-    if request.strategy == "select_ai":
-        if kb is not None or not question or request.cursor:
-            raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
-        return await _plan(request)
     if question and request.cursor:
         raise HTTPException(422, "この検索では続きを取得できません。")
 
@@ -487,56 +363,6 @@ async def kb_paths(
     knowledge_base_id: str, request: GraphSearchRequest
 ) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "paths", knowledge_base_id)
-
-
-async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
-    def load(conn: OracleConnectionProtocol) -> tuple[list[str], AuthorizedGraph]:
-        keys = _resolve(conn, request, None)
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
-        if keys != _resolve(conn, request, None):
-            raise KeyError
-        return keys, graph
-
-    snapshot = await _read(load)
-    assert snapshot.data is not None
-    keys, graph = snapshot.data
-    policy = policy_for(keys)
-    failure = "unavailable" if policy else "disabled"
-    try:
-        outcome = (
-            await generate(
-                graph, request, policy, still_current=lambda conn: load(conn) == (keys, graph)
-            )
-            if policy
-            else None
-        )
-    except TimeoutError:
-        outcome = None
-        failure = "timeout"
-
-    def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
-        # モデルを待つ間に所属・原文・公開版が変わった場合は、古い結果を返さない。
-        current_keys, current = load(conn)
-        if current_keys != keys or current != graph or policy != policy_for(current_keys):
-            reason = "changed"
-        elif outcome is not None:
-            result = _details(current, outcome.result)
-            if outcome.fallback_reason:
-                return result.model_copy(update={"fallback_reason": outcome.fallback_reason})
-            return result.model_copy(update={"strategy": "select_ai"})
-        else:
-            reason = failure
-        result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
-        _verify_snapshot(conn, request, None, current_keys, current)
-        return _details(current, result)
-
-    response = await _read(finalize)
-    if response.data is not None:
-        # 専用スレッドの結果が返らなければ予約の有無から呼出回数を推測しない。
-        response.data._generation_calls = (
-            outcome.model_calls if outcome is not None else (None if policy else 0)
-        )
-    return response
 
 
 async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[GraphSearchResult]:
@@ -617,33 +443,3 @@ async def export_kb_graph(
     knowledge_base_id: str, request: ExportScope
 ) -> ApiResponse[GraphSearchResult]:
     return await _export(request, knowledge_base_id)
-
-
-@router.post("/citations")
-async def search_citations(
-    http_request: Request, request: ManualCitation | CitationQuestion
-) -> ApiResponse[CitationResult]:
-    enforce_rate_limit("search", http_request)
-    settings = get_settings()
-    timeout = settings.db_read_timeout_seconds
-    if isinstance(request, CitationQuestion):
-        timeout += settings.graph_select_ai_timeout_seconds
-    return ApiResponse(
-        data=await read_or_raise(
-            lambda: citations(request), timeout_seconds=timeout, log_label="graph_citations"
-        )
-    )
-
-
-@router.post("/citations/suggestions")
-async def cross_kb_suggestions(
-    http_request: Request, request: ManualCitation
-) -> ApiResponse[Suggestions]:
-    enforce_rate_limit("search", http_request)
-    return ApiResponse(
-        data=await read_or_raise(
-            lambda: suggest(request),
-            timeout_seconds=get_settings().db_read_timeout_seconds,
-            log_label="graph_cross_kb_suggestions",
-        )
-    )

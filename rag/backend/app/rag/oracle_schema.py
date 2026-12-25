@@ -23,16 +23,21 @@ from app.clients.evaluation_testset_store import oracle_evaluation_testset_schem
 from app.clients.evaluation_workbook_store import oracle_evaluation_source_workbook_schema_sql
 from app.clients.extraction_revision_store import oracle_extraction_revision_schema_sql
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
-from app.clients.graph_edit_schema import GRAPH_EDIT_SCHEMA
 from app.clients.graph_limit_schema import (
     GRAPH_LIMIT_SCHEMA,
     RETIRED_GRAPH_RESERVATION_SCHEMA,
     removed_graph_cost_settings_sql,
     removed_graph_limits_sql,
 )
-from app.clients.graph_plan_quota import GRAPH_PLAN_QUOTA_SCHEMA
 from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
-from app.clients.graph_recommend_quota import GRAPH_RECOMMEND_QUOTA_SCHEMA
+from app.clients.graph_retired_schema import (
+    RETIRED_GRAPH_EDIT_SCHEMA,
+    RETIRED_GRAPH_EXTRA_TABLES,
+    RETIRED_GRAPH_PLAN_QUOTA_SCHEMA,
+    RETIRED_GRAPH_RECOMMEND_QUOTA_SCHEMA,
+    remove_retired_graph_config_fields,
+    retire_graph_extras_sql,
+)
 from app.clients.graph_trial_schema import GRAPH_TRIAL_SCHEMA
 from app.clients.language_pack_release_store import language_pack_release_statements
 from app.clients.native_hybrid_schema import (
@@ -442,20 +447,7 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             name="graph_publication", table_name="rag_kb_graph_nodes", sql=GRAPH_PUBLICATION_SCHEMA
         ),
         OracleSchemaSection(
-            name="graph_edits", table_name="rag_kb_graph_edits", sql=GRAPH_EDIT_SCHEMA
-        ),
-        OracleSchemaSection(
             name="graph_limits", table_name="rag_global_graph_policy", sql=GRAPH_LIMIT_SCHEMA
-        ),
-        OracleSchemaSection(
-            name="graph_plan_calls",
-            table_name="rag_global_graph_plan_calls",
-            sql=GRAPH_PLAN_QUOTA_SCHEMA,
-        ),
-        OracleSchemaSection(
-            name="graph_rec_calls",
-            table_name="rag_global_graph_rec_calls",
-            sql=GRAPH_RECOMMEND_QUOTA_SCHEMA,
         ),
         # 文書全体の要約（#4793）。文書を参照する。
         OracleSchemaSection(
@@ -1479,7 +1471,7 @@ END;
         OracleSchemaSection(
             name="20261216_6545_graph_edits",
             table_name="rag_kb_graph_edits",
-            sql=_create_missing_objects_sql(GRAPH_EDIT_SCHEMA, "Graph の修正履歴"),
+            sql=_create_missing_objects_sql(RETIRED_GRAPH_EDIT_SCHEMA, "Graph の修正履歴"),
         )
     )
     sections.append(
@@ -1509,14 +1501,16 @@ END;
         OracleSchemaSection(
             name="20261217_6611_graph_plan_calls",
             table_name="rag_global_graph_plan_calls",
-            sql=_create_missing_objects_sql(GRAPH_PLAN_QUOTA_SCHEMA, "Select AI の実行枠"),
+            sql=_create_missing_objects_sql(RETIRED_GRAPH_PLAN_QUOTA_SCHEMA, "Select AI の実行枠"),
         )
     )
     sections.append(
         OracleSchemaSection(
             name="20261217_6846_graph_rec_calls",
             table_name="rag_global_graph_rec_calls",
-            sql=_create_missing_objects_sql(GRAPH_RECOMMEND_QUOTA_SCHEMA, "原文の推薦の実行枠"),
+            sql=_create_missing_objects_sql(
+                RETIRED_GRAPH_RECOMMEND_QUOTA_SCHEMA, "原文の推薦の実行枠"
+            ),
         )
     )
     sections.append(
@@ -1596,6 +1590,25 @@ END;
             sql=_create_missing_objects_sql(
                 retired_chunk_hash_schema_sql(), "清掃で消した版の本文の hash"
             ),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261225_7174_retire_graph_extras",
+            table_name="rag_kb_graph_edges",
+            # 設定の指紋は SQL で計算できないので data_step で直す。
+            sql=retire_graph_extras_sql(),
+            destructive_note=(
+                "Graph の「訂正と審査」「公開待ち」「型の提案」「Select AI の検索」「原文の推薦」を"
+                "廃止したため、訂正の履歴と呼び出し回数の表（"
+                + "・".join(RETIRED_GRAPH_EXTRA_TABLES)
+                + "）を行ごと削除し、公開した Graph から手で足した関係と未承認の提案を削除します。"
+                "訂正した名前・種類・非表示・統合は、抽出したときの内容に戻ります。公開待ちの構築は"
+                "「取り消し」にします。保存済みの構築の設定からは、公開の方法と関係の種類の提案の"
+                "項目を削除します。公開済みの Graph・構築の履歴・ほかの設定は残り、再構築は"
+                "不要です。削除後は復元できません。"
+            ),
+            data_step=remove_retired_graph_config_fields,
         )
     )
     return sections

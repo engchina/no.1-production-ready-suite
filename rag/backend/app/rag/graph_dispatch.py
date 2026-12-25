@@ -5,10 +5,8 @@ import logging
 
 from pr_system_settings.auth.visibility import can_view_all_users_data
 
-from app.clients.graph_build_inputs import load_graph_inputs
 from app.clients.graph_dispatch import Execution, execution, fail_pending
 from app.clients.graph_job_store import GraphJobs
-from app.clients.graph_publication import publish
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.rag.graph_build_worker import run_graph_build
@@ -18,43 +16,26 @@ from app.rag.request_context import (
 )
 from app.schemas.graph_jobs import GraphBuild
 from app.security.domain import as_principal
-from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH, MENU_KNOWLEDGE_BASES
+from app.security.permissions import GRAPH_BUILD, MENU_KNOWLEDGE_BASES
 from app.security.service import get_security_service
 
 _tasks: set[asyncio.Task[None]] = set()
 _log = logging.getLogger(__name__)
 
 
-def publish_review(
-    jobs: GraphJobs,
-    build_id: str,
-    restore_unmatched: str | None = None,
-    acknowledge_drafts: str | None = None,
-) -> GraphBuild:
-    return publish(
-        jobs.conn,
-        knowledge_base_id=jobs.kb_id,
-        build_id=build_id,
-        load_inputs=load_graph_inputs,
-        restore_unmatched=restore_unmatched,
-        acknowledge_drafts=acknowledge_drafts,
-    )
-
-
-async def _authorized(actor: str, action: str = GRAPH_BUILD) -> bool:
+async def _authorized(actor: str) -> bool:
     context = current_audit_request_context()
     if context.user_uuid != actor:
         return False
     settings = get_settings()
     if settings.local_debug_enabled:
         return True
-    # 受付後に付与された公開権限で、審査を予定していた候補を自動公開しない。
-    if action not in context.graph_actions:
+    if GRAPH_BUILD not in context.graph_actions:
         return False
     principal = as_principal(
         await asyncio.to_thread(get_security_service().principal_for_worker, actor)
     )
-    if not {action, MENU_KNOWLEDGE_BASES} <= principal.permissions:
+    if not {GRAPH_BUILD, MENU_KNOWLEDGE_BASES} <= principal.permissions:
         return False
     fresh = audit_request_context_for_principal(
         {},
@@ -88,26 +69,15 @@ async def _dispatch(kb: str, build: GraphBuild, policy: Execution) -> None:
             raise PermissionError
         # Oracle に渡した処理は中断できない。終了を待って失敗にし、公開や再送をしない。
         async with asyncio.timeout(policy.timeout_seconds):
-            result = await run_graph_build(
+            await run_graph_build(
                 kb,
                 build.build_id,
                 generation=policy.generation,
                 embedding=policy.embedding,
                 authorize=authorize,
-                mapping_policy=policy.digest if policy.relation_mapping_max_calls else None,
-            )
-        if (
-            result.state == "REVIEW"
-            and policy.automatic
-            and await authorize()
-            and await _authorized(build.actor_uuid, GRAPH_PUBLISH)
-        ):
-            await db._run_transaction(
-                lambda c: publish_review(GraphJobs(c, kb, write=True), build.build_id)
             )
     except Exception:
-        # 公開前の失敗は REVIEW のまま残し、管理者が再確認できるようにする。
-        _log.warning("Graph の起動または自動公開に失敗しました。")
+        _log.warning("Graph の構築の起動に失敗しました。")
         try:
             await db._run_transaction(
                 lambda c: fail_pending(GraphJobs(c, kb, write=True), build.build_id)

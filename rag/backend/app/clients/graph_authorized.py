@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from decimal import Decimal
 from hashlib import sha256
 from itertools import groupby
@@ -26,13 +26,10 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.clients.oracle_read_stats import read_lobs_as_values, read_rows_per_round_trip
-from app.rag.graph_aliases import verified
-from app.rag.graph_search import _id
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
-from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
-from app.schemas.graph_search import AssessmentDetail, DescriptionRange, SourceLabel
+from app.schemas.graph_search import SourceLabel
 
-# 1 回に読む根拠の行数の上限。検索と管理の画面で同じ値を使い、図に出た項目を編集できるようにする。
+# 1 回に読む根拠の行数の上限。
 MAX_EVIDENCE_ROWS = 5000
 
 
@@ -57,31 +54,21 @@ class _Item:
     type_id: str | None
     type_name: str | None
     evidence: tuple[Evidence, ...]
-    description_range: DescriptionRange | None = field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True)
 class AuthorizedNode(_Item):
     title: str
     color_role: str
-    aliases: tuple[str, ...] = ()
-    merge_into: str | None = None
-    identifier: VerifiedIdentifier | None = None
     tenant_id_hash: str | None = None
     normalize_mention: bool = False
-    revision: int = field(default=0, kw_only=True)
-    document_aliases: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
 class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
-    requires_proof: bool = field(default=False, kw_only=True)
-    manual: bool = False
     directed: bool = True
-    mapping: bool = False
-    assessment: AssessmentDetail | None = field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True)
@@ -114,21 +101,6 @@ def _label(row: Mapping[str, object]) -> SourceLabel | None:
     if not name and index is None:
         return None
     return SourceLabel(file_name=name or None, chunk_index=index)
-
-
-def _description(item: _Item, edit: GraphEdit) -> DescriptionRange | None:
-    # 自由記述の訂正には出典の指定がない。完全一致する原文の範囲だけを返す。
-    if not edit.description or not edit.description.strip():
-        return None
-    for ref in item.evidence:
-        start = ref.text.find(edit.description)
-        if start >= 0:
-            return DescriptionRange(
-                source_id=_id(item, "s", ref.document_id, ref.chunk_set_id, ref.chunk_id),
-                start=start,
-                end=start + len(edit.description),
-            )
-    return None
 
 
 def get_profile_scope(
@@ -167,9 +139,6 @@ def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | 
     return _fetch_one(
         connection,
         f"""SELECT k.name,k.tenant_id_hash,h.build_id,h.generation,
-        (SELECT COUNT(*) FROM rag_kb_graph_edits changes
-         WHERE changes.knowledge_base_id=h.knowledge_base_id AND changes.build_id=h.build_id
-           AND changes.state='PUBLISHED') AS edit_count,
         c.revision,c.config_json,c.config_digest,latest.revision AS latest_revision,
         latest.config_json AS latest_json,latest.config_digest AS latest_digest
         FROM rag_knowledge_bases k
@@ -199,7 +168,6 @@ def _rows(
     edge: bool,
     remaining: int,
     node_ids: Sequence[int] = (),
-    review: bool = False,
     only_ids: set[int] | None = None,
     after: tuple[int, int] | None = None,
 ) -> list[dict[str, object]]:
@@ -235,41 +203,13 @@ def _rows(
                    JOIN visible_nodes tgt ON tgt.id=g.target_id"""
     restrict = ""
     if only_ids is not None:
-        binds["review_ids"] = json.dumps(sorted(only_ids))
+        binds["only_ids"] = json.dumps(sorted(only_ids))
         restrict = (
             f"AND g.{kind}_id IN (SELECT id FROM "
-            "JSON_TABLE(:review_ids,'$[*]' COLUMNS (id NUMBER PATH '$')))"
-        )
-    # 下書きの根拠は管理用の読み取りだけに渡す。旧版の通常検索にも現れない形で保管する。
-    document = f"g.{kind}_json"
-    if edge and review:
-        document = (
-            "CASE WHEN JSON_EXISTS(g.edge_json,'$.pending_access') THEN "
-            "JSON_QUERY(g.edge_json,'$.pending_access' RETURNING JSON) "
-            "WHEN JSON_EXISTS(g.edge_json,'$.review') THEN "
-            "JSON_QUERY(g.edge_json,'$.review' RETURNING JSON) ELSE g.edge_json END"
-        )
-    if edge:
-        # 厳格な型で除外された関係の根拠は、承認済みの型がある間だけ検索へ渡す。
-        approved = (
-            ""
-            if review
-            else (
-                "AND JSON_VALUE(correction.edit_json,'$.type_id') IS NOT NULL "
-                "AND JSON_VALUE(correction.edit_json,'$.hidden')='false' "
-            )
-        )
-        document = (
-            "CASE WHEN JSON_VALUE(g.edge_json,'$.origin')='mapping' "
-            "AND JSON_EXISTS(g.edge_json,'$.suggestion') "
-            + approved
-            + "THEN JSON_QUERY(g.edge_json,'$.suggestion' RETURNING JSON) ELSE "
-            + document
-            + " END"
+            "JSON_TABLE(:only_ids,'$[*]' COLUMNS (id NUMBER PATH '$')))"
         )
     extra = (
-        "g.source_id,g.target_id,JSON_VALUE(g.edge_json,'$.origin') AS edge_origin,"
-        "CASE WHEN JSON_EXISTS(g.edge_json,'$.pending_access') THEN 1 ELSE 0 END AS pending_access"
+        "g.source_id,g.target_id"
         if edge
         else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
     )
@@ -317,15 +257,10 @@ def _rows(
             COUNT(r.chunk_id) OVER (PARTITION BY g.{kind}_id) AS visible_count,
             JSON_VALUE(g.{kind}_json,'$.type_id') AS type_id,
             JSON_VALUE(g.{kind}_json,'$.type_name') AS type_name,
-            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,correction.edit_json,
-            correction.revision AS edit_revision,r.*
+            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,r.*
         FROM rag_kb_graph_{kind}s g
         {joins}
-        OUTER APPLY (SELECT edit_json,revision FROM rag_kb_graph_edits v
-            WHERE v.knowledge_base_id=g.knowledge_base_id AND v.build_id=g.build_id
-            AND v.item_kind='{"e" if edge else "n"}' AND v.item_id=g.{kind}_id
-            AND v.state='PUBLISHED' ORDER BY v.revision DESC FETCH FIRST 1 ROW ONLY) correction
-        CROSS APPLY JSON_TABLE({document},'$.evidence[*]' COLUMNS (
+        CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
             seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',
             doc VARCHAR2(256) PATH '$.document_id', ver VARCHAR2(256) PATH '$.chunk_set_id',
             cid VARCHAR2(256) PATH '$.chunk_id', element_ids CLOB FORMAT JSON PATH '$.element_ids',
@@ -371,32 +306,12 @@ class _Budget:
     remaining: int
 
 
-def _read(
-    connection: OracleConnectionProtocol,
-    kb: str,
-    filters: Mapping[str, str],
-    budget: _Budget,
-    *,
-    original: bool = False,
-    previous_build: str | None = None,
-    only: tuple[set[int], set[int] | None] | None = None,
-) -> AuthorizedGraph:
-    # 管理系の単一 KB 読み取りは追加配分をせず、一度で完結する。
-    stream = _projection(
-        connection, kb, filters, budget, original=original, previous_build=previous_build, only=only
-    )
-    return next(graph for graph in stream if graph is not None)
-
-
 def _projection(
     connection: OracleConnectionProtocol,
     kb: str,
     filters: Mapping[str, str],
     budget: _Budget,
-    *,
-    original: bool = False,
-    previous_build: str | None = None,
-    only: tuple[set[int], set[int] | None] | None = None,
+    only: set[int] | None = None,
 ) -> Iterator[AuthorizedGraph | None]:
     head = _head(connection, kb)
     if not head:
@@ -415,12 +330,7 @@ def _projection(
         )
         roles.update(latest.display.for_types(latest.config))
     directions = {r.id: r.directed for r in settings.config.relation_types}
-    type_names = {
-        t.id: t.name for t in (*settings.config.entity_types, *settings.config.relation_types)
-    }
-    if previous_build and not original:
-        raise ValueError
-    build = previous_build or str(head["build_id"])
+    build = str(head["build_id"])
     labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = {}
     nodes: dict[int, AuthorizedNode] = {}
     edges = []
@@ -438,9 +348,8 @@ def _projection(
                 edge=edge,
                 remaining=budget.remaining,
                 node_ids=tuple(nodes),
-                review=original,
+                only_ids=None if edge else only,
                 after=after,
-                **({"only_ids": only[int(edge)]} if only is not None else {}),
             )
             rows.extend(batch)
             budget.remaining -= len(batch)
@@ -462,14 +371,6 @@ def _projection(
                 continue
             type_id = str(row["type_id"]) if row["type_id"] else None
             type_name = str(row["type_name"]) if row["type_name"] else None
-            edit = GraphEdit()
-            if not original and row.get("edit_json") is not None:
-                edit = GraphEdit.model_validate(_json_loads(row["edit_json"]))
-                if edit.hidden:
-                    continue
-                if edit.type_id:
-                    type_id = edit.type_id
-                    type_name = type_names[type_id]
             for ref, source in zip(refs, items, strict=True):
                 identity = (kb, build, ref.document_id, ref.chunk_set_id, ref.chunk_id)
                 label = _label(source)
@@ -485,45 +386,13 @@ def _projection(
                     type_id,
                     type_name,
                     refs,
-                    edit.name or str(row["title"]),
+                    str(row["title"]),
                     roles.get(type_id or "", "primary"),
-                    (),
-                    edit.merge_into,
-                    edit.identifier,
                     str(head["tenant_id_hash"]) if head.get("tenant_id_hash") else None,
-                    # 空の訂正も管理者による分離になり得る。下書きと表示設定は判定に使わない。
-                    normalize_mention=(
-                        not original
-                        and settings.config.normalize_entities
-                        and row.get("edit_json") is None
-                    ),
+                    settings.config.normalize_entities,
                 )
-                if row.get("edit_revision") and not original:
-                    nodes[key] = replace(nodes[key], revision=_int_value(row["edit_revision"]))
-                if edit.description:
-                    nodes[key] = replace(
-                        nodes[key], description_range=_description(nodes[key], edit)
-                    )
-                if edit.alias_proofs:
-                    node = nodes[key]
-                    try:
-                        docs = verified(node, edit)
-                    except ValueError:
-                        continue
-                    nodes[key] = replace(
-                        node,
-                        aliases=tuple(p.value for p in edit.alias_proofs if p.scope == "kb"),
-                        document_aliases=tuple(
-                            (docs[p.value], p.value)
-                            for p in edit.alias_proofs
-                            if p.scope == "document"
-                        ),
-                    )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
-                pending = bool(row.get("pending_access"))
-                if pending and (not original or row.get("edge_origin") != "manual"):
-                    continue
                 if src in nodes and tgt in nodes:
                     edges.append(
                         AuthorizedEdge(
@@ -533,29 +402,17 @@ def _projection(
                             key,
                             type_id,
                             type_name,
-                            () if pending else refs,
+                            refs,
                             src,
                             tgt,
-                            row.get("edge_origin") == "manual",
-                            directed=directions.get(type_id, True) if type_id else True,
-                            requires_proof=pending,
-                            mapping=row.get("edge_origin") == "mapping",
+                            directions.get(type_id, True) if type_id else True,
                         )
                     )
-                    if edit.description:
-                        edges[-1] = replace(
-                            edges[-1], description_range=_description(edges[-1], edit)
-                        )
-                    if edit.assessment:
-                        from app.clients.graph_assessment import checked
-
-                        edges[-1] = replace(edges[-1], assessment=checked(edges[-1], nodes, edit))
     current = _head(connection, kb)
     if (
         not current
         or current["generation"] != head["generation"]
         or current["build_id"] != head["build_id"]
-        or current.get("edit_count") != head.get("edit_count")
     ):
         yield AuthorizedGraph((), (), True)
         return
@@ -583,7 +440,7 @@ def load_authorized_graph(
             kb,
             filters or {},
             budgets[kb],
-            only=None if only is None else (only.get(kb, set()), None),
+            None if only is None else only.get(kb, set()),
         )
         for kb in keys
     }

@@ -9,8 +9,6 @@ from fastapi import HTTPException
 
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
 from app.rag import graph_pages as pages
-from app.rag.graph_search import _id
-from app.schemas.graph_governance import VerifiedIdentifier
 from app.schemas.graph_search import GraphSearchRequest
 
 
@@ -118,33 +116,3 @@ def test_timeout_does_not_issue_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
             _graph(), req.model_copy(update={"cursor": cursor}), "search", ["k"], secret=secret
         )
     assert exc.value.status_code == 503
-
-
-def test_verified_identifier_is_signed_across_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        pages, "current_audit_request_context", lambda: Mock(user_uuid="a", tenant_id_hash="t")
-    )
-    req = GraphSearchRequest(profile_id="p", mode="browse", limit=3)
-    graph = _graph()
-    first = graph.nodes[0]
-    proof = VerifiedIdentifier(
-        namespace="example",
-        value="1",
-        source_id=_id(first, "s", "1", "v", "1"),
-        start=len("合成の原文"),
-        confirmed=True,
-    )
-    graph = replace(graph, nodes=(replace(first, identifier=proof), *graph.nodes[1:]))
-    secret = secrets.token_hex(32)
-    cursor = pages.page(graph, req, "search", ["k"], secret=secret).next_cursor
-    assert cursor
-    req = req.model_copy(update={"cursor": cursor})
-    assert pages.page(graph, req, "search", ["k"], secret=secret).page == 2
-
-    # 表示される項目が変わらなくても、確認済みの番号の名前空間が変われば無効。
-    changed = replace(first, identifier=proof.model_copy(update={"namespace": "other"}))
-    with pytest.raises(HTTPException) as exc:
-        pages.page(
-            replace(graph, nodes=(changed, *graph.nodes[1:])), req, "search", ["k"], secret=secret
-        )
-    assert exc.value.status_code == 409

@@ -1,27 +1,20 @@
 """KB の管理者による Graph の全件構築確認、履歴、取り消し。"""
 
 from collections.abc import Callable
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pr_backend_core.api import OffsetParams, offset_params
-from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from app.api.errors import GraphReviewOutdatedError
-from app.clients.graph_build_inputs import ReviewOutdated
 from app.clients.graph_delete import delete_graph
 from app.clients.graph_dispatch import prepare, reconcile
-from app.clients.graph_draft_review import DraftReview
-from app.clients.graph_hidden import HiddenReview
-from app.clients.graph_inspection import inspect_build
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_overview import overview
 from app.clients.oracle import OracleClient
-from app.rag.graph_dispatch import cleanup, publish_review, schedule
+from app.rag.graph_dispatch import cleanup, schedule
 from app.rag.graph_retention import reclaim
 from app.schemas.common import ApiResponse, Page
-from app.schemas.graph_inspection import GraphInspection
 from app.schemas.graph_jobs import (
     BuildConfirmation,
     FullBuild,
@@ -40,7 +33,6 @@ async def _run[T](
     operation: Callable[[GraphJobs], T],
     *,
     write: bool = False,
-    explain_review: bool = False,
 ) -> ApiResponse[T]:
     try:
         result = await OracleClient()._run_transaction(
@@ -48,11 +40,7 @@ async def _run[T](
         )
     except KeyError as exc:
         raise HTTPException(404, "ナレッジベースまたは構築履歴が見つかりません。") from exc
-    except (HiddenReview, DraftReview):
-        raise
     except BuildConflict as exc:
-        if explain_review and isinstance(exc, ReviewOutdated):
-            raise GraphReviewOutdatedError from exc
         raise HTTPException(
             409, "構築を進められません。最新の対象と状態を確認してください。"
         ) from exc
@@ -95,13 +83,6 @@ async def read_build(knowledge_base_id: str, build_id: str) -> ApiResponse[Graph
     return await _run(knowledge_base_id, lambda jobs: jobs.get(build_id))
 
 
-@router.get("/builds/{build_id}/inspection")
-async def inspect_candidate(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphInspection]:
-    return await _run(
-        knowledge_base_id, lambda jobs: inspect_build(jobs, build_id), explain_review=True
-    )
-
-
 @router.post("/builds")
 async def start_build(
     knowledge_base_id: str, request: BuildConfirmation
@@ -112,61 +93,6 @@ async def start_build(
     if policy is not None:
         schedule(knowledge_base_id, build, policy)
     return ApiResponse(data=build)
-
-
-class RestoreConfirmation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    acknowledge_drafts: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    restore_unmatched: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-
-
-class HiddenReviewRequired(BaseModel):
-    state: Literal["REVIEW"] = "REVIEW"
-    build_id: str
-    restore_confirmation: str | None = None
-    draft_confirmation: str | None = None
-    incomplete: bool
-    all_hidden: bool
-
-
-@router.post("/builds/{build_id}/publish")
-async def publish_build(
-    knowledge_base_id: str, build_id: str, confirmation: RestoreConfirmation | None = None
-) -> ApiResponse[GraphBuild | HiddenReviewRequired]:
-    token = confirmation.restore_unmatched if confirmation else None
-    drafts = confirmation.acknowledge_drafts if confirmation else None
-    try:
-        response = await _run(
-            knowledge_base_id,
-            lambda jobs: publish_review(jobs, build_id, token, drafts),
-            write=True,
-            explain_review=not (token or drafts),
-        )
-    except (HiddenReview, DraftReview) as exc:
-        if token or drafts:
-            raise HTTPException(
-                409, "確認後に状態が変わりました。もう一度公開内容を確認してください。"
-            ) from exc
-        if isinstance(exc, DraftReview):
-            risk = exc.hidden
-            return ApiResponse(
-                data=HiddenReviewRequired(
-                    build_id=build_id,
-                    draft_confirmation=exc.token,
-                    restore_confirmation=risk.confirmation if risk else None,
-                    incomplete=risk.incomplete if risk else False,
-                    all_hidden=risk.all_hidden if risk else False,
-                )
-            )
-        return ApiResponse(
-            data=HiddenReviewRequired(
-                build_id=build_id,
-                restore_confirmation=exc.confirmation,
-                incomplete=exc.incomplete,
-                all_hidden=exc.all_hidden,
-            )
-        )
-    return ApiResponse(data=response.data)
 
 
 @router.post("/builds/{build_id}/cancel")

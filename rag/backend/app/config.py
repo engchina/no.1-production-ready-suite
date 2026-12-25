@@ -1287,11 +1287,6 @@ class Settings(
         le=12000,
         description="Wiki の埋め込みの入力に添える原文の文字数。引用に使う原文は切らない。",
     )
-    graph_select_ai_policy_json: str = ""
-    graph_citation_policy_json: str = ""
-    graph_recommend_hourly_calls: int = Field(default=0, ge=0, le=10000)
-    graph_select_ai_hourly_calls: int = Field(default=0, ge=0, le=10000)
-    graph_select_ai_timeout_seconds: int = Field(default=180, ge=1, le=240)
     rag_graph_search_enabled: bool = Field(
         default=False, description="KB の Graph でも原文を探し、明示参照を二段まで辿る。"
     )

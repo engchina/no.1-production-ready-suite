@@ -5662,3 +5662,30 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261225_7174_retire_graph_extras
+BEGIN
+    UPDATE rag_kb_graph_builds SET state = 'CANCELLED', finished_at = SYSTIMESTAMP
+    WHERE state = 'REVIEW';
+
+    DELETE FROM rag_kb_graph_edges
+    WHERE JSON_VALUE(edge_json, '$.origin') = 'manual'
+       OR JSON_EXISTS(edge_json, '$.suggestion')
+       OR JSON_EXISTS(edge_json, '$.review')
+       OR JSON_EXISTS(edge_json, '$.pending_access');
+
+    UPDATE rag_kb_graph_builds
+    SET usage_json = JSON_TRANSFORM(usage_json,
+            REMOVE '$.relation_mapping_calls', REMOVE '$.relation_mapping_status',
+            REMOVE '$.relation_mapping_proposed', REMOVE '$.relation_mapping_digest',
+            REMOVE '$.relation_mapping_pairs', REMOVE '$.relation_mapping_max_calls',
+            REMOVE '$.relation_mapping_max_candidates')
+    WHERE JSON_EXISTS(usage_json, '$.relation_mapping_max_calls');
+
+    FOR retired IN (
+        SELECT table_name FROM user_tables WHERE table_name IN ('RAG_KB_GRAPH_EDITS', 'RAG_GLOBAL_GRAPH_PLAN_CALLS', 'RAG_GLOBAL_GRAPH_REC_CALLS') ORDER BY table_name
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
+    END LOOP;
+END;
+/
