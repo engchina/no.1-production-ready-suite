@@ -52,10 +52,11 @@ export async function stabilizeGraph(root: Element, integralScale?: boolean) {
   cy.viewport({ zoom, pan: { x: (cy.width() - width * zoom) / 2, y: (cy.height() - height * zoom) / 2 } });
   // 固定前の自動配置に由来する線の迂回情報を、ドラッグ完了時と同じ処理で更新する。
   nodes[0].emit("dragfree");
-  if (integralScale !== undefined) {
+  if (integralScale === false) {
     // 同じ文字の画像は、最初に描いた線の位置のまま使い回される。最初に描く時点は配信の方法（dev・preview）で変わるので、
     // 固定前の位置で作った画像を捨てて作り直す（#7177）。
-    // ponytail: 値を渡さない NL2SQL の図は今の基準で安定しているので対象外。同じ揺れが出たら、この条件を外して基準を取り直す。
+    // ponytail: 値を渡さない NL2SQL の図は今の基準で安定しているので対象外。Wiki（true）は基準と一緒に #7177 で足し、
+    // 条件は `integralScale !== undefined` になる。
     const caches = cy.renderer().data;
     for (const name of ["eleTxrCache", "lblTxrCache", "slbTxrCache", "tlbTxrCache"]) {
       const cache = caches[name];
