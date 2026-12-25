@@ -58,8 +58,8 @@ export function findGraph(kbId: string, name: string, limit: number | undefined,
   });
 }
 
-/** 図の元になる結果に、展開した枝（起点の ID ごと）と、名前で探して足した分を重ねる。 */
-export type Layers = { base: Result; additions: Map<string, Result>; found?: Result; limitReached?: boolean };
+/** 図の元になる結果に、展開した枝（起点の ID ごと）と、名前で探して足した分を重ねる。`removed` は「図から外す」で外したもの。 */
+export type Layers = { base: Result; additions: Map<string, Result>; found?: Result; removed?: ReadonlySet<string> };
 
 /** 結果を ID で重ねる。名前ではなく版と KB を含む ID で照合する。 */
 function stack(base: Result) {
@@ -106,10 +106,30 @@ export function combine({ base, additions, found }: Layers) {
   return result();
 }
 
-export function collapse({ base, additions: old, found }: Layers, id: string): Layers {
-  const additions = new Map(old);
+/** 図に出すノード。外したものは、上限の件数にも数えない。 */
+export function visible(layers: Layers) {
+  return combine(layers).nodes.filter((node) => !layers.removed?.has(node.id));
+}
+
+export function hide(layers: Layers, ids: readonly string[]): Layers {
+  return { ...layers, removed: new Set([...layers.removed ?? [], ...ids]) };
+}
+
+/** 外したものを戻す。上限に入りきらない分は外したまま残す。 */
+export function restore(layers: Layers): Layers {
+  return fitted(layers, { ...layers, removed: undefined });
+}
+
+export function collapse(layers: Layers, id: string): Layers {
+  const additions = new Map(layers.additions);
   additions.delete(id);
-  return { base, found, additions: reachable({ base, found, additions }) };
+  return { ...layers, additions: reachable({ ...layers, additions }) };
+}
+
+/** 名前で探して足した分を外す。 */
+export function clearFound(layers: Layers): Layers {
+  const next = { ...layers, found: undefined };
+  return { ...next, additions: reachable(next) };
 }
 
 /** 起点が図から消えた枝を捨てる。 */
@@ -139,43 +159,63 @@ function refresh(layer: Result, result: Result): Result {
   }
   return { ...layer, source_labels };
 }
-function refreshed({ base, additions, found }: Layers, result: Result): Layers {
+function refreshed({ base, additions, found, removed }: Layers, result: Result): Layers {
   return {
-    base: refresh(base, result), found: found && refresh(found, result),
+    removed, base: refresh(base, result), found: found && refresh(found, result),
     additions: new Map([...additions].map(([key, layer]) => [key, refresh(layer, result)])),
   };
 }
 
-/** 図の上限を超えるなら足さずに知らせる。 */
-function fitted(previous: Layers, next: Layers, result: Result): Layers {
-  return combine(next).nodes.length > result.max_nodes ? { ...previous, limitReached: true } : { ...next, additions: reachable(next) };
+/** 前から出ているものを残し、上限までの空きの分だけ足す。足せなかった分は、空いた後に同じ件数の要求で足せるようにする。 */
+function fitted(previous: Layers, next: Layers): Layers {
+  const shown = new Set(visible(previous).map((node) => node.id));
+  const nodes = visible(next);
+  const fresh = nodes.filter((node) => !shown.has(node.id)).map((node) => node.id);
+  const over = new Set(fresh.slice(Math.max(0, next.base.max_nodes - nodes.length + fresh.length)));
+  if (!over.size) return { ...next, additions: reachable(next) };
+  // 外してあったものは外したままにし、新しく来たものは層から除く。
+  const known = new Set(combine(previous).nodes.map((node) => node.id));
+  const removed = new Set([...next.removed ?? [], ...[...over].filter((id) => known.has(id))]);
+  const dropped = new Set([...over].filter((id) => !known.has(id)));
+  const trim = (layer: Result, again: number | null | undefined): Result => layer.nodes.some((node) => dropped.has(node.id)) ? {
+    ...layer, next_limit: again,
+    nodes: layer.nodes.filter((node) => !dropped.has(node.id)),
+    edges: layer.edges.filter((edge) => !dropped.has(edge.source) && !dropped.has(edge.target)),
+    paths: layer.paths.filter((path) => !path.nodes.some((id) => dropped.has(id))),
+  } : layer;
+  const layers = {
+    removed, base: trim(next.base, previous.base.next_limit),
+    additions: new Map([...next.additions].map(([id, branch]) => [id, trim(branch, branch.nodes.length - 1)])),
+    found: next.found && { ...next.found, hits: next.found.hits?.filter((id) => !dropped.has(id)) },
+  };
+  return { ...layers, additions: reachable(layers) };
 }
 
 /** 件数を増やした同じ検索の結果に替える。展開した枝は残す。版が替わっていれば undefined（図を作り直す）。 */
 export function grow(previous: Layers, result: Result): Layers | undefined {
   if (republished(previous, result)) return undefined;
   const old = refreshed(previous, result);
-  return fitted(old, { ...old, base: result }, result);
+  return fitted(old, { ...old, base: result });
 }
 
-export function expand(previous: Layers, id: string, result: Result, direction?: Direction, limit?: number): Layers {
-  if (result.partial || !result.nodes.some((node) => node.id === id) || republished(previous, result)) {
-    return { base: result, additions: new Map() };
-  }
+/** 隣を足す。起点が見つからない（版が替わったなど）・一部を読めないときは undefined（図を作り直す）。 */
+export function expand(previous: Layers, id: string, result: Result, direction?: Direction, limit?: number): Layers | undefined {
+  if (result.partial || !result.nodes.some((node) => node.id === id) || republished(previous, result)) return undefined;
   const old = refreshed(previous, result);
   const branch = { ...result, expandedDirection: direction, expandedLimit: limit };
-  return fitted(old, { ...old, additions: new Map(old.additions).set(id, branch) }, result);
+  return fitted(old, { ...old, additions: new Map(old.additions).set(id, branch) });
 }
 
-/** 名前で探した結果を足す。前に足した分も残す。版が替わっていれば undefined。 */
-export function addFound(previous: Layers, result: Result): Layers | undefined {
+/** 名前で探した結果を足す。前に足した分も残し、移る先（`focus`）は外してあっても戻す。版が替わっていれば undefined。 */
+export function addFound(previous: Layers, result: Result, focus?: string): Layers | undefined {
   if (republished(previous, result)) return undefined;
   const old = refreshed(previous, result);
   // 当たりの相手だった項目も、あとで図に出たときに関係を引けるように残す。
   const merged = stack(old.found ?? result);
   merged.add(result);
   const hits = [...new Set([...old.found?.hits ?? [], ...result.hits ?? []])];
-  return fitted(old, { ...old, found: { ...merged.result(), hits } }, result);
+  const removed = new Set([...old.removed ?? []].filter((id) => id !== focus));
+  return fitted(old, { ...old, removed, found: { ...merged.result(), hits } });
 }
 
 /** 経路の検索では、先頭の経路の順に並べる。 */

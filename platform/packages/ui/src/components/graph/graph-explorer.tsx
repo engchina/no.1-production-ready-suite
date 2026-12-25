@@ -871,14 +871,17 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     cy.nodes(":locked").forEach((node) => { fixed.set(node.id(), { ...node.position() }); });
     if (fixed.size === cy.nodes().length) return routeDetours(cy);
     if (mode === "force") {
+      // 「位置を固定」したノードは配置でも動かず、下のずれを測れないので、配置の間だけ外す（#7176）。
+      const pinned = cy.nodes(":locked").unlock();
       cy.layout(layoutOptions(cy, fixed.size ? [...fixed].map(([nodeId, position]) => ({ nodeId, position })) : undefined)).run();
-      // fcose は固定した点も含めて全体を少しずらす。ずれを戻し、固定した点は元の位置にそろえる（#7176）。
+      // fcose は固定した点も含めて全体を少しずらす。ずれを戻し、固定した点は元の位置にそろえる。
       const [first] = fixed;
       if (first) {
         const moved = cy.getElementById(first[0]).position();
         const [x, y] = [moved.x - first[1].x, moved.y - first[1].y];
         cy.nodes().positions((node) => fixed.get(node.id()) ?? { x: node.position().x - x, y: node.position().y - y });
       }
+      pinned.lock();
     } else {
       const positions = explorerPositions(mode, cy.nodes().map((node) => node.id()), usableEdges, fixed, center, path);
       cy.nodes().positions((node) => positions.get(node.id())!);

@@ -1,5 +1,6 @@
 import { Button, SearchField } from "@production-ready/ui";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { t } from "@/lib/i18n";
@@ -9,14 +10,14 @@ import { findGraph, type Result } from "./graph";
  * ナレッジベースの図の中の検索。図に出ていないエンティティも名前で探し、当たりを図に足して順に寄せる
  * （Wiki の図の検索と同じ見た目と操作。D-7176）。続きは「次の一致へ」で読む。
  */
-export function GraphFind({ kbId, onFound, onShow }: {
+export function GraphFind({ kbId, initialName, onFound }: {
   kbId: string;
-  /** 新しい当たりを読んだとき（`focus` に寄せる）。名前を消したら undefined。 */
-  onFound: (result?: Result, focus?: string) => void;
-  /** 読んである当たりへ移るとき。 */
-  onShow: (id: string) => void;
+  /** 図を読み直す前に探していた名前。 */
+  initialName: string;
+  /** 当たりを足して `focus` に寄せる（読んだとき・当たりへ移るとき）。名前を消したら `result` は無い。 */
+  onFound: (name: string, result?: Result, focus?: string) => void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const [limit, setLimit] = useState<number>();
   const [cursor, setCursor] = useState(0);
   const found = useQuery({
@@ -32,8 +33,8 @@ export function GraphFind({ kbId, onFound, onShow }: {
   useEffect(() => {
     if (!data || isPlaceholderData || added.current === data) return;
     added.current = data;
-    onFound(data, data.hits?.[cursor]);
-  }, [data, isPlaceholderData, cursor, onFound]);
+    onFound(name, data, data.hits?.[cursor]);
+  }, [name, data, isPlaceholderData, cursor, onFound]);
   function move(step: number) {
     const next = cursor + step;
     if (next >= hits.length && data?.next_limit) {
@@ -43,21 +44,20 @@ export function GraphFind({ kbId, onFound, onShow }: {
     }
     const index = (next + hits.length) % hits.length;
     setCursor(index);
-    onShow(hits[index]);
+    onFound(name, data, hits[index]);
   }
-  const disabled = !hits.length || found.isFetching;
   return <>
     <div className="w-full min-w-0 sm:w-auto" data-testid="graph-find">
       <SearchField id="graph-find" label={t("graph.find")} width="lg" value={name} debounceMs={400}
-        onSearch={(value) => { setName(value.trim()); setLimit(undefined); setCursor(0); if (!value.trim()) onFound(); }}
+        onSearch={(value) => { setName(value.trim()); setLimit(undefined); setCursor(0); if (!value.trim()) onFound(""); }}
         placeholder={t("graph.find")} clearLabel={t("wiki.search.clearFind")} aria-describedby="graph-find-scope" />
     </div>
     {name && data && <div className="flex items-center gap-1" data-testid="graph-find-nav">
       <span className="px-1 text-xs tabular-nums text-fg-muted" aria-live="polite">
         {hits.length ? `${Math.min(cursor + 1, hits.length)} / ${data.total}` : t("wiki.graph.noMatch")}
       </span>
-      <Button size="md" variant="secondary" disabled={disabled} onClick={() => move(-1)}>{t("wiki.graph.previousMatch")}</Button>
-      <Button size="md" variant="secondary" disabled={disabled} onClick={() => move(1)}>{t("wiki.graph.nextMatch")}</Button>
+      <Button size="md" variant="secondary" icon={ChevronUp} disabled={!hits.length || found.isFetching} onClick={() => move(-1)}>{t("wiki.graph.previousMatch")}</Button>
+      <Button size="md" variant="secondary" icon={ChevronDown} disabled={!hits.length} loading={found.isFetching} onClick={() => move(1)}>{t("wiki.graph.nextMatch")}</Button>
     </div>}
     <p id="graph-find-scope" className="w-full text-xs text-fg-muted">{t("graph.findScope")}</p>
     {found.isError && <DataLoadFailure error={found.error} fallback={t("wiki.graph.searchError")} onRetry={() => void found.refetch()} />}

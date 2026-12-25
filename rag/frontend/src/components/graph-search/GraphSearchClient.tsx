@@ -4,7 +4,7 @@ import {
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Network, Search } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { sameShape, useWorkspaceState } from "@/lib/workspace-state";
-import { addFound, collapse, expand, grow, searchGraph, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
+import { addFound, clearFound, collapse, combine, expand, grow, hide, restore, searchGraph, type Layers, type Result, type Scope, type Search as Operation } from "./graph";
 import { GraphResults } from "./GraphResults";
 
 /** 画面を離れても残す入力。戻っても検索は送り直さない（RAG 検索・Wiki 検索と同じ。#7155）。 */
@@ -155,6 +155,11 @@ function continues(base: Operation | undefined, input: Operation) {
   return !!input.limit && JSON.stringify({ ...base, limit: 0 }) === JSON.stringify({ ...input, limit: 0 });
 }
 
+/** 通信障害（権限の失効ではないので、読んである図を残して再試行できる）。 */
+function transient(error: unknown) {
+  return error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500);
+}
+
 /** 検索の実行と結果。`form` が無ければ（ナレッジベースの図）、開いたときに全体を読む。 */
 function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen, form }: Workspace & {
   ref?: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form?: QuestionForm;
@@ -164,6 +169,10 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
   const [lastSearch, setLastSearch] = useState<Operation>();
   const [baseInput, setBaseInput] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
+  // 図を読み直して名前の欄を作り直すときに、探していた名前を引き継ぐ。
+  const [name, setName] = useState("");
+  // 押したボタンが結果と入れ替わって消えたときに、フォーカスを移す先。
+  const landing = useRef<string>(undefined);
   const search = useMutation({
     // オフライン中の要求を保留すると、対象を変えた後の再接続でも実行される。
     networkMode: "always",
@@ -173,30 +182,56 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
       return { result: await searchGraph(scope, input), input };
     },
     retry: false,
-    onError: () => setLayers(undefined),
+    onError: (error, input) => {
+      if (!transient(error) || !(input.op === "neighbors" || continues(baseInput, input))) setLayers(undefined);
+    },
     onSuccess: ({ result, input }) => {
       form?.setShown(false);
       if (input.op === "search") setLastSearch(input);
       const more = continues(baseInput, input);
       const updated = !layers ? undefined : more ? grow(layers, result) :
         input.op === "neighbors" ? expand(layers, input.node_id, result, input.direction, input.limit) : undefined;
-      if (more && updated && !updated.limitReached) setBaseInput(input);
-      if (!updated || (!more && updated.base === result)) {
+      // 版が替わっていて足せない隣を、図の代わりに出さない。
+      if (layers && !updated && input.op === "neighbors" && whole) {
+        run(whole);
+        return;
+      }
+      if (!updated) {
         setBaseInput(input);
         setGeneration((n) => n + 1);
       }
       setLayers(updated ?? { base: result, additions: new Map() });
     },
   });
-  const { mutate } = search;
+  const mutate: (input: Operation) => void = search.mutate;
   const kbFigure = !form;
   useEffect(() => { if (kbFigure) mutate(browse); }, [kbFigure, mutate]);
-  const receive = useCallback((result: Result) => setLayers((old) => old && (addFound(old, result) ??
-    // 版が替わっていたら、見つけた分だけの図にする。総数は当たりの数なので引き継がない。
-    { base: { ...result, total: null, next_limit: null }, additions: new Map() })), []);
+  // 全体を出している（か、経路の前に出していた）ときの、読み直しの要求。読み足した件数を保つ。
+  const whole = lastSearch?.op === "search" && lastSearch.mode === "browse" ? lastSearch : undefined;
+  function receive(name: string, result?: Result, focus?: string) {
+    if (!layers) return;
+    setName(name);
+    const next = result ? addFound(layers, result, focus) : clearFound(layers);
+    if (!next) {
+      run(whole ?? browse, "graph-find");
+      return;
+    }
+    setLayers(next);
+    return combine(next);
+  }
+  /** 結果の中の操作。終わったときに押したボタンが無ければ、件数の行か、読み直す前の名前の欄へフォーカスを移す。 */
+  function run(input: Operation, focus = "graph-stats") {
+    landing.current = focus;
+    mutate(input);
+  }
+  useEffect(() => {
+    if (search.isPending || !landing.current) return;
+    const lost = document.activeElement === document.body || document.activeElement?.matches(":disabled");
+    if (lost) document.getElementById(landing.current)?.focus();
+    landing.current = undefined;
+  }, [search.isPending]);
   // 通信障害なら経路だけを再取得する。端点が失効した場合は元の検索に戻す。
-  const retryPath = search.variables?.op === "paths" && search.error instanceof ApiError &&
-    (search.error.status === 0 || search.error.status === 408 || search.error.status >= 500);
+  const retryPath = search.variables?.op === "paths" && transient(search.error);
   const previous = search.variables?.op === "search" || retryPath ? search.variables : lastSearch;
   function submit(whole: boolean) {
     if (!form || search.isPending || (!whole && !form.query.trim())) return;
@@ -219,20 +254,32 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), screen,
     return () => setFace?.("start");
   }, [face, setFace]);
   useImperativeHandle(ref, () => ({ submit: () => submit(false) }));
+  const back = kbFigure && <Button size="sm" variant="secondary" icon={Network} loading={sent?.op === "search"}
+    disabled={search.isPending && sent?.op !== "search"} onClick={() => run(whole ?? browse)}>{t("graph.backToWhole")}</Button>;
   return <>
     {form?.controls && createPortal(<Button type="button" size="sm" variant="secondary" icon={Network} disabled={search.isPending}
       onClick={() => submit(true)}>{t("graph.browse")}</Button>, form.controls)}
     {form?.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths}
       onClick={form.submit}>{t("search.button")}</Button>, form.action)}
-    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => mutate(previous ?? search.variables)} /> :
+    {search.isError && !layers ? <>
+      <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => run(previous ?? search.variables)} />
+      {retryPath && back}
+    </> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults
         names={names} searching={searching} full={screen.full} key={generation} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         pathRequest={baseInput?.op === "paths" ? baseInput : undefined} growing={growing}
-        find={form ? undefined : { kbId: scope.kbId!, onFound: receive }}
-        onMore={(limit) => { if (baseInput && !search.isPending) mutate({ ...baseInput, limit }); }}
-        onSearch={(input) => { if (!search.isPending) mutate(input); }}
-        onCollapse={(id) => setLayers(collapse(layers, id))} />}
+        find={form ? undefined : { kbId: scope.kbId!, initialName: name, onFound: receive }}
+        failure={search.isError ? { error: search.error, onRetry: () => run(search.variables) } : undefined}
+        back={baseInput?.op === "paths" && back}
+        onMore={(limit) => { if (baseInput && !search.isPending) run({ ...baseInput, limit }); }}
+        onSearch={(input) => { 
+          if (search.isPending) return;
+          if (input.op === "paths") setName("");
+          run(input);
+        }}
+        onCollapse={(id) => setLayers(collapse(layers, id))}
+        onHide={(ids) => setLayers(hide(layers, ids))} onRestore={() => setLayers(restore(layers))} />}
     <p role="status" className="sr-only">
       {search.isSuccess && baseInput?.op === "paths" && layers?.base.nodes.length === 0 && t("graph.noPath")}
     </p>

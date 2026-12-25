@@ -4,8 +4,9 @@ import {
   staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
-import { ArrowLeft, ArrowRight, ChevronsDown, FileText, Focus, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, ChevronsDown, FileText, Focus, Info, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -13,7 +14,7 @@ import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
-import { GraphFilters, allSources, filterSources } from "./GraphFilters";
+import { GraphFilters, allSources, filterSources, revealing } from "./GraphFilters";
 import { GraphFind } from "./GraphFind";
 import { connector, directionLabel, isDirected } from "./direction";
 import { combine, layoutPath, type Direction, type Edge, type Layers, type Node, type Result, type Search } from "./graph";
@@ -45,12 +46,16 @@ type Props = {
   pathRequest?: Extract<Search, { op: "paths" }>;
   /** 同じ検索の続き（件数を `limit` まで増やす）を足す。 */
   onMore: (limit: number) => void; growing: boolean;
-  /** 名前で探す対象（ナレッジベースの図だけ）と、見つけた分を足す先。 */
-  find?: { kbId: string; onFound: (result: Result) => void };
-  onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
+  /** 名前で探す対象（ナレッジベースの図だけ）と、見つけた分を足す先。足した後の結果を返す（図を読み直すときは undefined）。 */
+  find?: { kbId: string; initialName: string; onFound: (name: string, result?: Result, focus?: string) => Result | undefined };
+  /** 展開・続きの失敗。図は残っている。 */
+  failure?: { error: unknown; onRetry: () => void };
+  /** 経路の結果から全体の図に戻るボタン（ナレッジベースの図だけ）。 */
+  back?: ReactNode;
+  onSearch: (operation: Search) => void; onCollapse: (id: string) => void; onHide: (ids: readonly string[]) => void; onRestore: () => void;
 };
 
-export function GraphResults({ names, searching, full, profileId, question, layers, busy, action, pathRequest, onMore, growing, find, onSearch, onCollapse }: Props) {
+export function GraphResults({ names, searching, full, profileId, question, layers, busy, action, pathRequest, onMore, growing, find, failure, back, onSearch, onCollapse, onHide, onRestore }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -67,7 +72,6 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const [from, setFrom] = useState(pathRequest?.source_id ?? "");
   const [to, setTo] = useState(pathRequest?.target_id ?? "");
   const [filter, setFilter] = useState("");
-  const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(new Set());
   const [sources, setSources] = useState(allSources);
   const [listSize, setListSize] = useState(25);
@@ -76,7 +80,9 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const [target, setTarget] = useState<{ id: string }>();
   const loaded = useMemo(() => combine(layers), [layers]);
   const { max_nodes: most, total, next_limit: nextLimit } = layers.base;
-  const filled = loaded.nodes.length >= most;
+  const { removed } = layers;
+  // 外したものは数えない。
+  const filled = loaded.nodes.filter((n) => !removed?.has(n.id)).length >= most;
   const sourceLabels = useMemo(() => sourceHeadings(loaded, names), [loaded, names]);
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
   // 質問に近い順の原文。図に出たエンティティや関係の根拠でない原文も含む。
@@ -84,7 +90,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
   }])).values()], [loaded]);
-  const nodes = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
+  const nodes = useMemo(() => result.nodes.filter((n) => !removed?.has(n.id) && (!filter || kind(n) === filter)), [result, removed, filter]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const graphEdges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
   const edges = useMemo(() => graphEdges.filter((e) => !hiddenKinds.has(relation(e))), [graphEdges, hiddenKinds]);
@@ -97,10 +103,15 @@ export function GraphResults({ names, searching, full, profileId, question, laye
       labelled: false,
     }));
   }, [loaded]);
-  const drawnNodes = useMemo(() => nodes.map((n) => ({
-    id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
-    matched: Object.keys(n.ranks).length > 0 || hits.has(n.id), expandable: !busy && !filled, expanded: layers.additions.has(n.id),
-  })), [nodes, busy, layers, filled, hits]);
+  const drawnNodes = useMemo(() => nodes.map((n) => {
+    const branch = layers.additions.get(n.id);
+    return {
+      id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
+      matched: Object.keys(n.ranks).length > 0 || hits.has(n.id),
+      // 隣を出し終えたら、展開できるとは案内しない。
+      expandable: !busy && !filled && (!branch || !!branch.next_limit), expanded: !!branch,
+    };
+  }), [nodes, busy, layers, filled, hits]);
   const paths = useMemo(() => {
     const visibleEdges = new Set(edges.map((e) => e.id));
     return result.paths.filter((p) => p.nodes.every((id) => byId.has(id)) && p.edges.every((id) => visibleEdges.has(id)));
@@ -128,6 +139,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const endpoints = [empty, ...nodes.map((n) => ({ value: n.id, label: [n.label, n.kb_name].join(" · ") }))];
   function choose(ids: string[]) {
     setSelected(ids);
+    setTarget(undefined);
     if (ids.length) {
       if (ids.join() !== selected.join()) setTab("detail");
       setInspector(true);
@@ -142,18 +154,21 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     const limit = old?.expandedDirection === direction ? old.next_limit ?? old.expandedLimit : undefined;
     onSearch({ op: "neighbors", node_id: id, direction, limit });
   }
-  // 名前で探した当たりを選んで寄せる。狭い画面では、図を覆う詳細のシートを開かない。
-  const show = useCallback((id: string) => {
-    setSelected([id]);
-    setInspector(true);
-    setTarget({ id });
-  }, []);
-  const addFound = find?.onFound;
-  const receive = useCallback((result?: Result, focus?: string) => {
-    if (result) addFound?.(result);
+  /** 名前で探した当たりを足し、選んで寄せる。狭い画面では、図を覆う詳細のシートを開かない。 */
+  function receive(name: string, result?: Result, focus?: string) {
+    const next = find?.onFound(name, result, focus);
     setHits(new Set(result?.hits));
-    if (focus) show(focus);
-  }, [addFound, show]);
+    if (!focus) return;
+    const hit = next?.nodes.find((n) => n.id === focus);
+    // 上限で足せなかった当たりは選ばない（理由は図の上に出ている）。
+    if (!next || !hit) return choose([]);
+    // 当たりを隠している絞り込みだけを解く。
+    if (filter && kind(hit) !== filter) setFilter("");
+    setSources(revealing(next, sources, focus));
+    setSelected([focus]);
+    setInspector(true);
+    setTarget({ id: focus });
+  }
   // 足した当たりを図が置いた後に、1 度だけ寄せる。
   const centered = useRef<typeof target>(undefined);
   useEffect(() => {
@@ -185,7 +200,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
       relations: (relationCounts.get(n.id) ?? 0) as number | undefined })),
     ...edges.map((e) => ({ id: e.id, name: edgeLabel(e), kind: e.type_name || t("graph.relations"), kb: e.kb_name, relations: undefined })),
   ];
-  const paging = usePagination(listRows, listSize, { resetKey: JSON.stringify([filter, sources, [...hiddenKinds], hidden.size]) });
+  const paging = usePagination(listRows, listSize, { resetKey: JSON.stringify([filter, sources, [...hiddenKinds], removed?.size]) });
   // ノードの関係は、Wiki 検索と同じ「向き・種類・相手の名前」の 1 行にする（#7146）。
   function relationRow(e: Edge, from: Node) {
     const other = byId.get(e.source === from.id ? e.target : e.source);
@@ -259,10 +274,11 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
     result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
   ];
-  const notices = [...limits, (layers.limitReached || (filled && total !== loaded.nodes.length)) && { id: "max", severity: "info" as const, title: t("graph.max", { max: formatNumber(most) }) }];
+  // 全部を出しきってちょうど上限になったときは案内しない。続きも枝も無ければ、空けても続きは出せない。
+  const atLimit = filled && total !== loaded.nodes.length;
   // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
   const none = !loaded.nodes.length && !loaded.sources?.length;
-  const replaces = none || notices.some(Boolean) || (view === "paths" && !paths.length);
+  const replaces = none || limits.some(Boolean) || (view === "paths" && !paths.length);
   const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
     activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={replaces ? 0 : REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
@@ -270,20 +286,21 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
       {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
       {progress || <CombinedBanner className="m-3" items={limits} />}
-      {searching ? <Skeleton className="mx-3 h-36" /> : <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} />}
+      {searching ? <Skeleton className="mx-3 h-36" /> : <div id="graph-stats" tabIndex={-1}><EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} /></div>}
       {/* 押したボタンを検索中も残し、フォーカスを保つ。 */}
       <div className="flex flex-wrap items-end justify-center gap-2 p-3">
         {directionField}
         <Button type="button" icon={Route} loading={!!searching?.paths} disabled={busy && !searching?.paths}
           onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
+        {back}
       </div>
     </Card>;
   }
   // 続きは件数の行に置く。経路は全体の数を数えないので、残りを出さない。
   // 隣の数は起点を含まない。
   const remaining = total == null ? undefined : total - loaded.nodes.length + (layers.base.strategy === "traversal" ? 1 : 0);
-  const more = !!nextLimit && (remaining == null || remaining > 0) && <Button className="ml-auto" size="sm" variant="secondary" icon={ChevronsDown}
-    loading={growing} disabled={busy && !growing} onClick={() => onMore(nextLimit)}>
+  const more = !!nextLimit && (remaining == null || remaining > 0) && <Button size="sm" variant="secondary" icon={ChevronsDown}
+    loading={growing} disabled={filled || (busy && !growing)} aria-describedby={atLimit ? "graph-max" : undefined} onClick={() => onMore(nextLimit)}>
     {remaining == null ? t("graph.morePaths") : t("graph.more", { count: formatNumber(remaining) })}</Button>;
   const counts = { nodes: formatNumber(nodes.length), edges: formatNumber(edges.length), evidence: formatNumber(visibleEvidence.size) };
   return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
@@ -303,14 +320,19 @@ export function GraphResults({ names, searching, full, profileId, question, laye
         {action}
       </div>
     </div>
-    {progress || <CombinedBanner className="mx-3 mt-3" items={notices} />}
+    {progress || <CombinedBanner className="mx-3 mt-3" items={limits} />}
     {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : t("graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-            <span>{layers.base.strategy === "browse" && total != null && total > nodes.length
+            <span id="graph-stats" tabIndex={-1}>{layers.base.strategy === "browse" && total != null && total > nodes.length
               ? t("graph.statsOf", { ...counts, total: formatNumber(total) }) : t("graph.stats", counts)}</span>
-          </div>{more}</div>
+          </div>{(more || back) && <div className="ml-auto flex flex-wrap gap-2">{more}{back}</div>}</div>
+          {atLimit && <p id="graph-max" role="status" className="flex items-start gap-1 text-xs text-fg-muted">
+            <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <span>{t(nextLimit || layers.additions.size || layers.found ? "graph.maxMore" : "graph.max", { max: formatNumber(most) })}</span>
+          </p>}
+          {failure && <DataLoadFailure error={failure.error} fallback={t("graph.growError")} onRetry={failure.onRetry} />}
           <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
             {/* 種類はエンティティの絞り込みなので、原文の一覧では出さない。 */}
             {view !== "sources" && <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
@@ -320,18 +342,18 @@ export function GraphResults({ names, searching, full, profileId, question, laye
               kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
             {/* 配置の選択は図の部品が描く。図以外の表示では出さない。 */}
             <div ref={setLayoutSlot} className={view === "graph" ? "contents" : "hidden"} />
-            {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
+            {!!removed?.size && <Button variant="secondary" size="sm" onClick={onRestore}>{t("graph.restore")}</Button>}
           </div>
           {!nodes.length && !!loaded.nodes.length && view !== "sources" && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
-              toolbar={find && <GraphFind kbId={find.kbId} onFound={receive} onShow={show} />}
+              toolbar={find && <GraphFind kbId={find.kbId} initialName={find.initialName} onFound={receive} />}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy", container: layoutSlot,
                 path: layoutPath(result.strategy, paths),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
-              onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
+              onRemove={(ids) => { onHide(ids); choose([]); }} />
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="sources" value={view} className={column}>
             <ListScrollRegion className={region} label={t("graph.sources")}>

@@ -80,6 +80,9 @@ export const graphJa = {
   "graph.restore": "非表示の項目を戻す",
   "graph.select": "選択してください",
   "graph.max": "図に出せるのは {max} 件までです。",
+  "graph.maxMore": "図に出せるのは {max} 件までです。枝を折りたたむかノードを外すと、続きを表示できます。",
+  "graph.growError": "続きを読み込めませんでした。",
+  "graph.backToWhole": "全体の図に戻る",
   // 実行履歴だけに出す、廃止した検索方法と切り替えた理由（以前の記録に残る。#7171・#7174）。
   "graph.sql": "固定 SQL（廃止）",
   "graph.pgq": "固定 SQL/PGQ（廃止）",
