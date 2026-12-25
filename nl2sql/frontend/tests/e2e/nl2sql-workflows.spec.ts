@@ -7607,6 +7607,15 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   }
   await ontologyViewTab(panel, "接地パス").click();
   await expect.poll(camera).toBe(groundingCamera);
+  // 「全体」から戻ると図は原点から始まる。範囲合わせが済む前に次の表示へ移っても、その位置を覚えない（#7169）。
+  await panel.getByRole("tablist", { name: "オントロジーグラフ表示モード" }).evaluate(async (list) => {
+    const [grounding, all, physical] = list.querySelectorAll<HTMLElement>('[role="tab"]');
+    for (const tab of [all, grounding, physical, grounding]) {
+      tab.click();
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  await expect.poll(camera).toBe(groundingCamera);
   await expect(details.getByRole("heading", { name: "従業員情報", exact: true })).toBeVisible();
   await expect(er).toHaveCount(0);
 

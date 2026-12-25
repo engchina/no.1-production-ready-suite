@@ -396,20 +396,24 @@ function OntologyFlow({
   const currentViewMode = viewMode ?? internalViewMode;
   const viewTabsId = useId();
   const cameras = useRef(new Map<OntologyGraphViewMode, {
-    viewport: Viewport;
+    viewport?: Viewport;
     node?: string | null;
     edge?: string | null;
     members?: readonly string[];
     positions: Map<string, GraphPoint>;
   }>());
   const switchingView = useRef(false);
+  // 表示を開いた後の範囲合わせ（か復元）が終わる時刻。それより前の位置は途中のものなので、保存しない（#7169）。
+  const settledAt = useRef(Infinity);
   const overview = useViewportStore((store) => store.transform[2] < 0.5);
   const changeViewMode = (nextMode: OntologyGraphViewMode) => {
     if (nextMode === currentViewMode) return;
     cameras.current.set(currentViewMode, {
-      viewport: flow.getViewport(), node: selectedNodeId, edge: selectedEdgeId,
+      viewport: performance.now() >= settledAt.current ? flow.getViewport() : cameras.current.get(currentViewMode)?.viewport,
+      node: selectedNodeId, edge: selectedEdgeId,
       members: selectedMembers, positions: positionOverrides,
     });
+    settledAt.current = Infinity;
     switchingView.current = true;
     const saved = cameras.current.get(nextMode);
     setPositionOverrides(saved?.positions ?? new Map());
@@ -689,10 +693,12 @@ function OntologyFlow({
     if (!canvasVisible) return;
     // React Flow が新しいノード集合を測り終えるのを待ってからフィットする
     const timer = window.setTimeout(() => {
-      const saved = switchingView.current ? cameras.current.get(currentViewMode) : undefined;
+      const saved = switchingView.current ? cameras.current.get(currentViewMode)?.viewport : undefined;
       switchingView.current = false;
+      const duration = saved || prefersReducedMotion() ? 0 : 300;
+      settledAt.current = performance.now() + duration;
       if (saved) {
-        void flow.setViewport(saved.viewport);
+        void flow.setViewport(saved);
         return;
       }
       const highlightTargets = (currentViewMode === "grounding" ? highlightNodeIdsRef.current ?? [] : []).filter((id) =>
@@ -703,9 +709,9 @@ function OntologyFlow({
         // 段の見出しも、読める縮尺で横に収まるときは含める。収まらない幅では、強調したノードを優先する（#7163）。
         const area = boundsWithLaneLabels(canvas, highlightTargets, new Set(highlightTargets.map((id) => laneByNodeIdRef.current.get(id))));
         const fits = area.width * GRAPH_READABLE_MIN_ZOOM <= canvas.clientWidth - 48;
-        readableFit({ ...(fits ? { bounds: area } : { nodes: highlightTargets }), padding: 24, duration: prefersReducedMotion() ? 0 : 300 });
+        readableFit({ ...(fits ? { bounds: area } : { nodes: highlightTargets }), padding: 24, duration });
       } else {
-        fitAll(prefersReducedMotion() ? 0 : 300);
+        fitAll(duration);
       }
     }, 80);
     return () => window.clearTimeout(timer);
