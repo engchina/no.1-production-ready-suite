@@ -2018,6 +2018,7 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
   await page.screenshot({ path: testInfo.outputPath("node-details.png") });
 });
 
+// 決定 D-7178 を確かめる。
 test("256 節点の全体は最初から全部を出し（#7178）、開いた直後は名前を読める縮尺で、全体表示は図の全体を収める", { tag: "@responsive" }, async ({ page }, info) => {
   test.setTimeout(75000);
   const synthetic = Array.from({ length: 256 }, (_, i) => ({
@@ -2074,6 +2075,7 @@ test("256 節点の全体は最初から全部を出し（#7178）、開いた�
   await expect(area.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
 });
 
+// 決定 D-7178 を確かめる。
 test("全体が最初の数を超えると表を先に出し、「さらに展開」で足し、上限に達すると折りたたみを案内する（#7178）", { tag: "@responsive" }, async ({ page }) => {
   const tables = Array.from({ length: 3 }, (_, t) => ({ id: `t${t}`, kind: "table", business_name_ja: `合成の表 ${t}`, technical_name: `T_${t}`, review_status: "approved" }));
   const columns = tables.flatMap((table, t) => Array.from({ length: 10 }, (_, c) => ({ id: `${table.id}-c${c}`, kind: "column", business_name_ja: `合成の列 ${t}-${c}`, technical_name: `T_${t}.C_${c}`, review_status: "approved" })));

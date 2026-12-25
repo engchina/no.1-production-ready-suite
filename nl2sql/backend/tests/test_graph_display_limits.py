@@ -1,4 +1,4 @@
-"""図に出すノードの数を、共通の設定から図の応答へ載せる（#7178）。"""
+"""図に出すノードの数を、共通の設定から図の応答へ載せる（#7178、決定 D-7178）。"""
 
 import pytest
 from pydantic import ValidationError

@@ -5,6 +5,8 @@ decided: 2026-12-25
 issue: 7178
 guards:
   - nl2sql/frontend/tests/graph-view.test.ts
+  - nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts
+  - nl2sql/backend/tests/test_graph_display_limits.py
 ---
 
 # D-7178 概念図の「全体」は最初から全部を出し、多いときだけ続きを足す
@@ -33,3 +35,5 @@ guards:
 ## 守るテスト
 
 - `nl2sql/frontend/tests/graph-view.test.ts` は、300 件までは全部を出すこと、業務概念と表が先に出ること、100 件ずつで最後の 1 件まで届くこと、上限と折りたたみの後の続きを確かめる。
+- `nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts` は、列が最初から出ること、残りの数と上限の案内、操作したノードが選択や検索を外しても残ることを確かめる。
+- `nl2sql/backend/tests/test_graph_display_limits.py` は、数が共通の設定から図の応答に載ることを確かめる。
