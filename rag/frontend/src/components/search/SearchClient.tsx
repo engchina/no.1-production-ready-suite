@@ -46,6 +46,7 @@ import {
 } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, type FileScopeActions } from "@/components/feedback/file-scope";
 import { ApiErrorState, EmptyState, ErrorState } from "@/components/StateViews";
+import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
 import {
   api,
   type RetrievedChunk,
@@ -210,7 +211,6 @@ export function SearchClient() {
     SEARCH_PREFILL_KEYS.forEach((key) => remaining.delete(key));
     setSearchParams(remaining, { replace: true });
   }, [searchParams, setSearchParams]);
-  const [scopeError, setScopeError] = useState("");
   const [run, setRun] = useState<SearchRun | null>(null);
   // 表示中の回答を生成したときの検索・回答プロファイル。回答・引用の評価はこの検索・回答プロファイルへ送る。
   // 検索後に選択を変えても、表示中の回答の評価先は変えない（#285）。
@@ -267,14 +267,17 @@ export function SearchClient() {
   const classificationVisible = classificationOpen;
   const hasAdvancedSettings = hasFilters;
 
+  const required = useRequiredSearchInputs({
+    profileId: searchAnswerProfileId,
+    profileInputId: SEARCH_ANSWER_PROFILE_SCOPE_INPUT_ID,
+    question: query,
+    questionInputId: "search-query",
+  });
+
   /** 入力欄・選択から検索の条件を作って送る（「検索」ボタンと Enter）。 */
   const runSubmit = async () => {
     const trimmed = query.trim();
-    if (!trimmed || phase === "streaming") return;
-    if (!searchAnswerProfileId) {
-      setScopeError(t("searchAnswerProfiles.scope.required"));
-      return;
-    }
+    if (phase === "streaming" || !required.check() || !searchAnswerProfileId) return;
     if (selectedWithoutKnowledgeBases) return;
     // 誤りのある項目の条件を黙って外して検索しない。条件を開いて最初の誤りへフォーカスする。
     const firstFieldError = extractionRows.find((row) => fieldFilter.errors[row.key]);
@@ -284,7 +287,6 @@ export function SearchClient() {
       requestAnimationFrame(() => document.getElementById(`${firstFieldError.key}-name`)?.focus());
       return;
     }
-    setScopeError("");
     // 入力欄からの検索は新しい質問。前の質問で外した資料は持ち越さない。
     setExcluded({});
     await runRequest({
@@ -584,12 +586,11 @@ export function SearchClient() {
                       value={searchAnswerProfileId}
                       onChange={(next) => {
                         setSearchAnswerProfileId(next);
-                        setScopeError("");
                         setPrefillProfileUnavailable(false);
                       }}
                       disabled={isStreaming}
                       error={
-                        scopeError ||
+                        required.profileError ||
                         (selectedWithoutKnowledgeBases ? t("searchAnswerProfiles.scope.noKnowledgeBases") : "")
                       }
                     />
@@ -779,7 +780,9 @@ export function SearchClient() {
                     width="full"
                     label={t("nav.search")}
                     labelHidden
+                    required
                     value={query}
+                    error={required.questionError || undefined}
                     onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={(event) => {
                       if (isSubmitEnter(event) && !event.shiftKey) {

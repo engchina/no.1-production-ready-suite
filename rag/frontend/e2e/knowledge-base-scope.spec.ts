@@ -23,6 +23,12 @@ test("狭い画面幅(375px)でも検索ページがページを横スクロー�
   await expect(page.getByRole("textbox", { name: "RAG 検索" })).toBeVisible();
   // 検索前(結果カラムが空)の初期表示で横はみ出しが無いこと。
   await expectNoPageOverflow(page);
+  // 足りない欄は「検索」を押したときに欄の下で知らせ、先の欄へフォーカスを移す（Wiki 検索・Graph 検索と同じ。#7159）。
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByText("対象の検索・回答プロファイルを選択してください。")).toBeVisible();
+  await expect(page.getByText("質問を入力してください。")).toBeVisible();
+  await expect(page.getByRole("button", { name: /検索・回答プロファイルを選択/ })).toBeFocused();
+  await expectNoPageOverflow(page);
 
   // 検索・回答プロファイルを選択してから検索する(検索は search answer profile 選択が前提)。
   await selectSearchAnswerProfile(page, /経理ビュー/);

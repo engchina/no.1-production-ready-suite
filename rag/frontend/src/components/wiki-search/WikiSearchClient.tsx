@@ -24,6 +24,7 @@ import {
 } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerProcess } from "@/components/search/AnswerProcess";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
 import { useAuth } from "@/components/security/AuthProvider";
 import { searchProcessSteps } from "@/lib/answer-process";
 import { isSubmitEnter } from "@/lib/keyboard";
@@ -175,10 +176,13 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   }, [run]);
   const noKbs = manual && !!profileId && available.isSuccess && !available.data.knowledge_bases.length;
   const patch = (next: Partial<SearchState>) => setState((s) => ({ ...s, ...next }));
+  const required = useRequiredSearchInputs({
+    profileId, profileInputId: "wiki-search-profile", question: state.query, questionInputId: "wiki-question",
+  });
   const search = () => {
-    // 検索ボタンの無効の条件と同じ（Enter の経路も通る）。検索できるナレッジベースが無いときは結果の欄が出ず、
-    // 始めた処理の経過を終える読み出しが走らない。
-    if (!scope.id || noKbs || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
+    if (isSearching || (manual && !required.check())) return;
+    // 検索できるナレッジベースが無いときは結果の欄が出ず、始めた処理の経過を終える読み出しが走らない。
+    if (!scope.id || noKbs || (manual && !available.isSuccess)) return;
     void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
     if (screen.full) setShowQuestion(false);
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
@@ -322,7 +326,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   const inputs = (
     <div className="space-y-3">
       {manual && !screen.full && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-start gap-2">
           {/* ナレッジベースの範囲はプロファイルを狭める条件なので、プロファイルの欄のすぐ右に置く（#6132）。 */}
           <div className="min-w-0 flex-1 basis-60 sm:max-w-[var(--searchable-field-max-width)]">
             {profiles.isPending ? (
@@ -339,6 +343,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
                 compact
                 items={profiles.data?.items ?? []}
                 value={profileId || null}
+                error={required.profileError || undefined}
                 onChange={(id) => {
                   setState({ ...initial, profileId: id, query: state.query });
                   // 前のプロファイルの検索の経過は持ち越さない（配信が続いていても、検索ボタンを止めない）。
@@ -364,6 +369,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           )}
         </div>
       )}
+      <div className={screen.full ? undefined : "border-t border-border pt-3"}>
       <FieldActionRow
         actions={
           <Button
@@ -371,7 +377,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
             icon={Search}
             // 処理の経過が今の工程を回して見せている間は、ボタンは回さず押せないだけにする（回転は 1 つ）。
             loading={isSearching && !processRunning}
-            disabled={!scope.id || noKbs || processRunning || (manual && (!state.query.trim() || !available.isSuccess))}
+            // 未選択と空の質問は、押したときに欄の下で知らせる。対象の読み込み中と失敗は、別に表示が出ている。
+            disabled={noKbs || processRunning || !profiles.isSuccess || (!!profileId && !available.isSuccess)}
             onClick={search}
           >
             {t("search.button")}
@@ -384,7 +391,9 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           labelHidden
           width="full"
           rows={manual ? (showResults ? 2 : 3.5) : 2}
+          required
           value={state.query}
+          error={required.questionError || undefined}
           placeholder={t("search.placeholder")}
           maxLength={8000}
           className="space-y-0"
@@ -392,11 +401,12 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           onKeyDown={(e) => {
             if (isSubmitEnter(e) && !e.shiftKey) {
               e.preventDefault();
-              if (!manual || state.query.trim()) search();
+              search();
             }
           }}
         />
       </FieldActionRow>
+      </div>
     </div>
   );
   // プロファイルが 1 件も無いときは、RAG 検索と同じ案内と作成の導線だけを出す（#6243）。
@@ -418,7 +428,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     );
   }
   return (
-    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className="space-y-3">
+    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className={manual && !showResults && !screen.full ? "space-y-6" : "space-y-3"}>
       {screen.full && (
         <div className="pr-graph-screen-bar">
           <strong className="truncate">{scopeName}</strong>
@@ -429,7 +439,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       {/* ナレッジベース詳細は図の上の欄でナレッジベースの中を検索する（#5922）。質問の欄は Wiki 検索だけ。 */}
       {manual && (!screen.full || showQuestion) && (
         <Card>
-          <CardContent className="pt-3">{inputs}</CardContent>
+          <CardContent className="pt-4">{inputs}</CardContent>
         </Card>
       )}
       {manual && (profiles.isPending || scopePending) && (
@@ -491,11 +501,10 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       ) : (
         manual && !profiles.isPending && !profiles.isError && !scopePending && !available.isError && (
           <>
-            {/* 検索前の案内は RAG 検索と同じ形（白い箱・見出し = 画面の説明・補足 = 入力すると起きること）。
-                プロファイルが未選択でも同じ案内を出す（#6243）。 */}
+            {/* 検索前の案内は RAG 検索と同じ箱と文にする。プロファイルが未選択でも同じ案内を出す（#6243・#7159）。 */}
             <Card>
               <CardContent className="pt-5">
-                <EmptyState title={t("wiki.search.subtitle")} hint={t("wiki.search.startHint")} />
+                <EmptyState title={t("search.initialPrompt")} />
               </CardContent>
             </Card>
             {/* チャットから戻ったときの選択は、検索する前でも見て外したりチャットへ渡したりできる（#6132）。 */}

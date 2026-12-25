@@ -174,7 +174,6 @@ export const graphJa = {
   "graph.entity": "エンティティ",
   "graph.sameIdentity": "同一の対象",
   "graph.input": "質問またはエンティティ名を入力（Enter で検索 / Shift+Enter で改行）",
-  "graph.startHint": "図や一覧で対象を選ぶと、関係と根拠の原文を確かめられます。",
   "graph.strategy": "検索方法",
   "graph.sql": "固定 SQL",
   "graph.pgq": "固定 SQL/PGQ",
