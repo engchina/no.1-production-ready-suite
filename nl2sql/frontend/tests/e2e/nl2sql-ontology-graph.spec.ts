@@ -2132,6 +2132,126 @@ test("全体が最初の数を超えると表を先に出し、「さらに展�
   await expect(area.getByTestId("ontology-graph-details-toggle")).not.toBeChecked();
 });
 
+test.describe("概念図の全体で、最初の数の外のノードを操作する（#7178）", { tag: "@responsive" }, () => {
+  const table = (id: string) => ({ id, kind: "table", business_name_ja: `合成の表 ${id}`, technical_name: id, review_status: "approved" });
+  const column = (id: string) => ({ id, kind: "column", business_name_ja: `合成の列 ${id}`, technical_name: id, review_status: "approved" });
+  const edge = (source: string, target: string, kind: string) => ({ id: `${source}-${target}`, kind, source_node_id: source, target_node_id: target, relationship_name_ja: kind });
+  // 最初に出るのは表 A だけ。表 A には表 B と列 A1〜A3 が、表 C には列 C1・C2 がつながる。
+  const graph = {
+    nodes: [table("A"), table("B"), table("C"), ...["A1", "A2", "A3", "C1", "C2"].map(column)],
+    edges: [edge("A", "B", "foreign_key"), ...["A1", "A2", "A3"].map((id) => edge("A", id, "physical_contains")), ...["C1", "C2"].map((id) => edge("C", id, "physical_contains"))],
+    display_limits: { initial: 1, expand: 10, max: 20 },
+  };
+  async function open(page: Page) {
+    await mockApi(page, { ontologyGraph: graph });
+    await page.goto("/ontology-build?profile=default");
+    await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+    const area = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+    await openGraphIfCollapsed(page, area);
+    await ontologyViewTab(area, "全体").click();
+    const canvas = area.getByTestId("ontology-concept-graph-canvas");
+    const count = () => canvas.evaluate((el) => Number(el.dataset.graphNodes ?? 0));
+    await expect.poll(count).toBe(1);
+    /** 図内の検索で選び、検索を消す（選択だけで図に出ている状態にする）。 */
+    const select = async (name: string) => {
+      await area.getByTestId("ontology-graph-search").fill(name);
+      await area.getByTestId("ontology-graph-search-next").click();
+      await expect(area.getByTestId("ontology-graph-selection-announcement")).toContainText(name);
+      await area.getByTestId("ontology-graph-search").fill("");
+      await canvas.focus();
+    };
+    return { area, canvas, count, select, menu: area.getByRole("menu") };
+  }
+
+  test("選択だけで出ているノードを展開すると、選択を外しても残る", async ({ page }) => {
+    const { count, select } = await open(page);
+    await select("合成の表 C");
+    await expect.poll(count).toBe(2);
+    await page.keyboard.press("Enter");
+    await expect.poll(count).toBe(4);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    expect(await count()).toBe(4);
+  });
+
+  test("選択だけで出ているノードだけを残すと、選択を外しても残る", async ({ page }) => {
+    const { area, count, select, menu } = await open(page);
+    await select("合成の表 C");
+    await page.keyboard.press("Shift+F10");
+    await menu.getByRole("menuitem", { name: "選択したノードだけ残す" }).click();
+    await expect.poll(count).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    expect(await count()).toBe(1);
+    await expect(area.getByTestId("ontology-graph-more")).toHaveText("さらに展開（残り 7 件）");
+  });
+
+  test("検索の一致から残したノードは検索を消しても残り、外したノードは次の検索で出る", async ({ page }) => {
+    const { area, canvas, count, menu } = await open(page);
+    const search = area.getByTestId("ontology-graph-search");
+    await search.fill("合成の列");
+    await expect.poll(count).toBe(6);
+    await area.getByTestId("ontology-graph-search-next").click();
+    await canvas.focus();
+    await page.keyboard.press("Shift+F10");
+    await menu.getByRole("menuitem", { name: "選択したノードだけ残す" }).click();
+    await expect.poll(count).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    expect(await count()).toBe(1);
+    await search.fill("");
+    await page.waitForTimeout(300);
+    expect(await count()).toBe(1);
+    await search.fill("合成の表");
+    await expect.poll(count).toBe(4);
+  });
+
+  test("選んだノードを外すと、図から消える", async ({ page }) => {
+    const { count, select, menu } = await open(page);
+    await select("合成の表 C");
+    await expect.poll(count).toBe(2);
+    await page.keyboard.press("Shift+F10");
+    await menu.getByRole("menuitem", { name: "このノードを外す" }).click();
+    await expect.poll(count).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await count()).toBe(1);
+  });
+
+  test("関係の種類を選んで展開すると、その種類の隣だけが増え、残りがある間は「展開できます」と読み上げる", async ({ page }) => {
+    const { area, count, select, menu } = await open(page);
+    const kinds = area.getByTestId("ontology-concept-graph-node-kinds");
+    const spoken = area.getByTestId("ontology-concept-graph-announcement");
+    await select("合成の表 A");
+    await page.keyboard.press("Shift+F10");
+    await menu.getByRole("menuitem", { name: "関係の種類を選んで展開" }).click();
+    await expect(menu.getByRole("menuitem")).toHaveCount(2);
+    await menu.getByRole("menuitem", { name: "外部キー" }).click();
+    await expect.poll(count).toBe(2);
+    await expect(kinds).toContainText("物理表・ビュー 2");
+    await expect(kinds).not.toContainText("属性・列");
+    // 表 B は表 A にだけつながるので折りたためるが、列が残っているので「展開できます」。
+    await select("合成の表 A");
+    await expect(spoken).toContainText("展開できます");
+    await page.keyboard.press("Enter");
+    await expect.poll(count).toBe(5);
+    await select("合成の表 A");
+    await expect(spoken).toContainText("展開済み");
+  });
+
+  test("物理 ER の凡例で外した種類は、全体では隠さず、物理 ER に戻ると外れたまま", async ({ page }) => {
+    const { area, count } = await open(page);
+    await ontologyViewTab(area, "物理 ER").click();
+    await expect(area.locator(".react-flow__node")).toHaveCount(3);
+    await area.getByTestId("ontology-graph-legend").getByRole("button", { name: "物理表・ビュー" }).click();
+    await expect(area.locator(".react-flow__node")).toHaveCount(0);
+    await ontologyViewTab(area, "全体").click();
+    await expect.poll(count).toBe(1);
+    await expect(area.getByTestId("ontology-graph-more")).toHaveText("さらに展開（残り 7 件）");
+    await ontologyViewTab(area, "物理 ER").click();
+    await expect(area.locator(".react-flow__node")).toHaveCount(0);
+  });
+});
+
 test("確認欄は図と下端が揃い、絞り込み・戻り先を保ち、明示したときだけ全体へ移る", { tag: "@responsive" }, async ({ page }) => {
   await mockApi(page);
   await page.goto("/ontology-build?profile=default");

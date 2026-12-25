@@ -13,7 +13,7 @@ import {
 } from "@production-ready/ui/graph-explorer";
 import { t } from "@/lib/i18n";
 import { kindOf } from "./graphPalette";
-import { collapsibleNeighbors, conceptNeighbors, conceptNodeIds, nextConceptNodes, type ConceptChanges } from "./graphView";
+import { changeConcept, collapsibleNeighbors, conceptNeighbors, conceptNodeIds, nextConceptNodes, type ConceptChanges } from "./graphView";
 import { graphValidationMark, ontologyNodeDisplay } from "./nodeDisplay";
 import { ontologyRelationshipKindLabel } from "./relationshipKind";
 import type { OntologyGraph, OntologyGraphDisplayLimits } from "./types";
@@ -98,16 +98,19 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
   const text = useMemo(labels, []);
   const frame = useRef<HTMLDivElement>(null);
   const [changes, setChanges] = useState(NO_CHANGES);
+  // 検索の一致は外したノードも出す。ただし、その検索の間に外したものは、検索を変えるまで出さない。
+  const [dismissed, setDismissed] = useState({ found, ids: new Set<string>() });
   const limits = graph.display_limits ?? NO_LIMITS;
   const neighbors = useMemo(() => conceptNeighbors(graph), [graph]);
   const visible = useMemo(() => {
-    const ids = conceptNodeIds(graph.nodes, limits, changes, pinned, found);
+    const matches = dismissed.found === found ? new Set([...found].filter((id) => !dismissed.ids.has(id))) : found;
+    const ids = conceptNodeIds(graph.nodes, limits, changes, pinned, matches);
     return {
       ids,
       nodes: graph.nodes.filter((n) => ids.has(n.id)),
       edges: graph.edges.filter((e) => ids.has(e.source_node_id) && ids.has(e.target_node_id)),
     };
-  }, [graph, limits, changes, pinned, found]);
+  }, [graph, limits, changes, pinned, found, dismissed]);
   const remaining = graph.nodes.length - visible.nodes.length;
   const full = remaining > 0 && visible.nodes.length >= limits.max;
   const nodes: GraphExplorerNode[] = visible.nodes.map((node) => {
@@ -131,11 +134,9 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
     labelled: !UNLABELLED_KINDS.has(kind),
   })), [graph.edges]);
 
-  function show(ids: readonly string[]) {
-    setChanges((old) => ({ shown: new Set([...old.shown, ...ids]), hidden: new Set([...old.hidden].filter((id) => !ids.includes(id))) }));
-  }
-  function hide(ids: readonly string[]) {
-    setChanges((old) => ({ shown: new Set([...old.shown].filter((id) => !ids.includes(id))), hidden: new Set([...old.hidden, ...ids]) }));
+  function change(show: readonly string[], hide: readonly string[] = []) {
+    setChanges((old) => changeConcept(old, show, hide));
+    setDismissed((old) => ({ found, ids: new Set([...(old.found === found ? old.ids : []), ...hide].filter((id) => !show.includes(id))) }));
   }
   /** 図に無い隣（`onlyKinds` は「関係の種類を選んで展開」で選んだ種類だけ）。 */
   function hiddenNeighbors(id: string, onlyKinds?: readonly string[]) {
@@ -149,7 +150,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
     const ids = nextConceptNodes(graph.nodes, limits, visible.ids, changes.hidden);
     // 押した後にボタンが無くなるときは、フォーカスを図へ移す（body へ外さない）。
     if (ids.length === remaining || visible.ids.size + ids.length >= limits.max) frame.current?.querySelector<HTMLElement>("[data-graph-explorer]")?.focus();
-    show(ids);
+    change(ids);
   }
 
   return (
@@ -187,10 +188,13 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
           else if (ids.length === 1 && nodeId) onSelectNode?.(nodeId);
           else if (!ids.length) onSelectNode?.(null);
         }}
-        onExpand={(id, onlyKinds) => show(nextConceptNodes(graph.nodes, limits, visible.ids, changes.hidden, hiddenNeighbors(id, onlyKinds)))}
-        onCollapse={(id) => hide(collapsibleNeighbors(id, neighbors, visible.ids))}
-        onRemove={hide}
-        onKeepOnly={(ids) => hide([...visible.ids].filter((id) => !ids.includes(id)))}
+        onExpand={(id, onlyKinds) => change([id, ...nextConceptNodes(graph.nodes, limits, visible.ids, changes.hidden, hiddenNeighbors(id, onlyKinds))])}
+        onCollapse={(id) => change([id], collapsibleNeighbors(id, neighbors, visible.ids))}
+        onRemove={(ids) => {
+          change([], ids);
+          onSelectNode?.(null); // 選んだノードは必ず出すので、選択も外さないと残る。
+        }}
+        onKeepOnly={(ids) => change(ids, [...visible.ids].filter((id) => !ids.includes(id)))}
         expandOptions={(id) => {
           const hidden = hiddenNeighbors(id);
           const found = graph.edges.filter((e) => (e.source_node_id === id && hidden.has(e.target_node_id)) || (e.target_node_id === id && hidden.has(e.source_node_id)));

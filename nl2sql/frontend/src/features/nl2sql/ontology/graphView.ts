@@ -140,6 +140,18 @@ export interface ConceptChanges {
   hidden: ReadonlySet<string>;
 }
 
+/**
+ * 図に足す・図から外す操作を記録する。`show` には操作したノード自身も入れる（選択や検索だけで出ていたノードが、
+ * 選択を外した・検索を消したときに消えないように）。新しく足したものが先で、上限では古いものから外れる。
+ */
+export function changeConcept({ shown, hidden }: ConceptChanges, show: readonly string[], hide: readonly string[] = []): ConceptChanges {
+  const added = new Set(show), dropped = new Set(hide);
+  return {
+    shown: new Set([...added, ...[...shown].filter((id) => !dropped.has(id))]),
+    hidden: new Set([...hidden, ...dropped].filter((id) => !added.has(id))),
+  };
+}
+
 /** 種類の優先（業務概念と表が先）。同じ優先の中は渡された順のまま。 */
 const isOverviewNode = (node: OntologyGraph["nodes"][number]) => ["business", "physical"].includes(kindOf(node.kind));
 

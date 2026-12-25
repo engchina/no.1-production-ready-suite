@@ -5,6 +5,7 @@ import { edgeStroke, graphStatusEdge } from "../src/features/nl2sql/ontology/gra
 import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
 import {
   cardinalityShortLabel,
+  changeConcept,
   collapsibleNeighbors,
   conceptNeighbors,
   conceptNodeIds,
@@ -139,6 +140,7 @@ test("束の代表以外にある警告とブロックも線と読み上げに�
   assert.equal(edgeStroke(graphStatusEdge([first], first)), "var(--color-graph-line)");
 });
 
+// 決定 D-7178（最初から全部・多いときだけ続き）を確かめる。
 /** 表 `tables` 個に列を `columns` 個ずつ。列を先に並べ、業務概念と表の優先が渡した順に依らないことを確かめる。 */
 function conceptFixture(tables: number, columns: number): OntologyGraph {
   const nodes: OntologyGraph["nodes"] = [];
@@ -216,4 +218,22 @@ test("折りたたむ隣は、ほかの表につながる表を残す（#7178）
   // t1 は列 c1-0 が図にあるので残り、c1-0 が無ければ t0 にだけつながるので外れる。
   assert.deepEqual(collapsibleNeighbors("t0", neighbors, all), ["c0-0"]);
   assert.deepEqual(collapsibleNeighbors("t0", neighbors, new Set(["t0", "t1", "c0-0"])).sort(), ["c0-0", "t1"]);
+});
+
+test("選択・検索だけで出ているノードを残す・展開すると、選択や検索を外しても残る（#7178）", () => {
+  const limits = { initial: 2, expand: 5, max: 10 };
+  const { nodes } = conceptFixture(2, 10);
+  const kept = ["c0-9", "c1-9"];
+  const found = new Set([...kept, "c1-8"]);
+  const visible = conceptNodeIds(nodes, limits, none, new Set(), found);
+  const changes = changeConcept(none, kept, [...visible].filter((id) => !kept.includes(id)));
+  assert.deepEqual([...conceptNodeIds(nodes, limits, changes)].sort(), kept);
+  // 外したノードも、次の検索で一致すれば出る。
+  assert.ok(conceptNodeIds(nodes, limits, changes, new Set(), new Set(["c0-1"])).has("c0-1"));
+  // 図が上限のときに、選択だけで出ているノードを展開しても、そのノードは残る（隣は足せない）。
+  const full = changeConcept(none, nextConceptNodes(nodes, { ...limits, expand: 8 }, conceptNodeIds(nodes, limits, none), new Set()));
+  assert.equal(conceptNodeIds(nodes, limits, full).size, 10);
+  const after = conceptNodeIds(nodes, limits, changeConcept(full, ["c1-9"]));
+  assert.equal(after.size, 10);
+  assert.ok(after.has("c1-9"));
 });

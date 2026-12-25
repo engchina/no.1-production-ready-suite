@@ -475,7 +475,8 @@ function OntologyFlow({
       showDetails || detailCount === 0,
       forcedDetails
     );
-    if (disabledKinds.size === 0) return withDetails;
+    // 凡例での絞り込みは、凡例のある物理 ER・接地パスだけ。全体には戻す操作が無い（#7178）。
+    if (disabledKinds.size === 0 || currentViewMode === "all") return withDetails;
     const keep = new Set(
       withDetails.nodes.filter((node) => !disabledKinds.has(node.kind)).map((node) => node.id)
     );
@@ -495,6 +496,7 @@ function OntologyFlow({
     showDetails,
     detailCount,
     disabledKinds,
+    currentViewMode,
   ]);
 
   // 全体の表示は Cytoscape の探索の画布（OntologyConceptExplorer）が隣接のまとめと展開を持つ（#5922）。
@@ -509,8 +511,8 @@ function OntologyFlow({
   }, [filteredGraph.edges, highlightNodeIds, highlightEdgeIds, selectedNodeId, selectedEdgeId]);
   const explorerFound = useMemo(() => new Set([
     ...searchMatchedNodeIds,
-    ...filteredGraph.edges.filter((edge) => query && normalize(edge.relationship_name_ja).includes(query)).flatMap((edge) => [edge.source_node_id, edge.target_node_id]),
-  ]), [filteredGraph.edges, searchMatchedNodeIds, query]);
+    ...scopedGraph.edges.filter((edge) => query && normalize(edge.relationship_name_ja).includes(query)).flatMap((edge) => [edge.source_node_id, edge.target_node_id]),
+  ]), [scopedGraph.edges, searchMatchedNodeIds, query]);
   const explorer = useRef<GraphExplorerHandle>(null);
   const conceptView = currentViewMode === "all";
   const displayed = visibleGraph.edges.some((edge) => edge.id === selectedEdgeId);
