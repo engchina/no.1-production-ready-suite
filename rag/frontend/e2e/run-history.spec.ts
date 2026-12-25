@@ -943,7 +943,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await mockRuns(page, [run(4, {
       run_id: "run-graph", surface: "graph", question: "合成の質問",
       answer_generated: false, citations: [], citation_count: 0,
-      graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2,
+      graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2, files: 3,
         paths: 0, max_hops: 0, partial: false, truncated: false, requested_strategy: "graph", fallback_reason: null },
       graph_diagnostics: { seeds: 7, duplicate_refs: 0, generation_calls: 0, embedding_calls: 1, stops: [] },
     })]);
@@ -951,6 +951,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const summary = page.getByTestId("run-history-summary");
     await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("Graph 検索");
     await expect(summary.locator('[data-run-fact="graphPaths"]')).toHaveCount(0);
+    // 検索を絞ったファイルの数（D-7187）。
+    await expect(summary.locator('[data-run-fact="fileScope"] dd')).toHaveText("3 件");
     await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("埋め込み 1 回");
   });
 

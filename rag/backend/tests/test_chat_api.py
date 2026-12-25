@@ -996,6 +996,7 @@ def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) 
     def resend(scope: Mapping[str, object]) -> Any:
         return client.post(url, json={"content": "合成の質問", "file_scope": scope})
 
+    monkeypatch.setattr(get_settings(), "rag_file_review_max_files", 5)
     six = [_doc(key) for key in "ABCDEF"]
     over = resend({"method": "mix", "selected": six, "excluded": [_doc("Z")]})
     assert over.status_code == 422
