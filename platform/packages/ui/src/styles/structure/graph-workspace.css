@@ -152,8 +152,9 @@
     flex: none;
   }
 }
-@container (min-width: 56rem) {
-  .pr-graph-workspace > .pr-sql-graph-detail { contain: size; overflow: auto; }
+/* 生成 SQL の接地確認は、狭い幅では詳細を図の上に中身の高さで置く。 */
+@container (width < 56rem) {
+  .pr-graph-workspace:has(.pr-graph-surface) > .pr-sql-graph-detail { contain: none; }
 }
 
 /* 全画面の操作部と詳細を画布から区別する。強制カラーとキーボードの輪郭は共通部品に任せる。 */

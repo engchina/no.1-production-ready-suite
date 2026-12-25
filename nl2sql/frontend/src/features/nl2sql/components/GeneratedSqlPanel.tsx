@@ -1,8 +1,8 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useId, useMemo, useState } from "react";
 import { FileText, ListOrdered, Network, Play } from "lucide-react";
 
 import {
-  CopyButton, useGraphFullscreen, useMediaQuery, SideSheet,
+  CopyButton, GraphInspector, useGraphFullscreen, useMediaQuery,
   Button,
   Banner,
   Disclosure,
@@ -25,7 +25,7 @@ import type { OntologyGraph, SqlSemanticGraph } from "../ontology/types";
 import { deriveOntologyErDetails } from "../ontology/erDetails";
 import type { OntologyGraphViewMode } from "../ontology/graphView";
 import { OntologyErDetailsPanel } from "../ontology/OntologyErDetailsPanel";
-import { OntologySelectionDetailsPanel } from "../ontology/OntologySelectionDetails";
+import { OntologySelectionDetailsPanel, OntologySelectionHeader } from "../ontology/OntologySelectionDetails";
 import type {
   GeneratedSqlPanelData,
   Nl2SqlInterpretationArtifact,
@@ -151,11 +151,20 @@ function SqlOntologyGroundingPanel({
 }) {
   const screen = useGraphFullscreen();
   const narrow = useMediaQuery("(width < 60rem)", false);
-  const [collapsed, setCollapsed] = useState(false);
+  // 何も選んでいない間は詳細を閉じて図を広く使う。選ぶと開き、選択を外しても開いたままにする（#7143）。
+  const [collapsed, setCollapsed] = useState(true);
   const [sheet, setSheet] = useState(false);
+  const inSheet = narrow && screen.full;
+  const toggleId = useId();
   function showDetails() {
     setCollapsed(false);
-    if (narrow && screen.full) setSheet(true);
+    if (inSheet) setSheet(true);
+  }
+  function hideDetails() {
+    if (inSheet) return setSheet(false);
+    setCollapsed(true);
+    // 閉じるボタンごと消えるので、フォーカスは開くボタンへ戻す。
+    document.getElementById(toggleId)?.focus({ preventScroll: true });
   }
   const [graphViewMode, setGraphViewMode] = useState<OntologyGraphViewMode>("grounding");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -191,23 +200,25 @@ function SqlOntologyGroundingPanel({
 
   if (!sqlGraph) return null;
   const details = ontologyGraph && (
-    <>
-                <OntologySelectionDetailsPanel
-                  graph={ontologyGraph}
-                  node={selectedNode}
-                  edge={selectedEdge}
-                  members={selectedMembers}
-                  sqlMatches={grounding.highlightEdgeIds}
-                  onSelectEdge={selectEdge}
-                  testId="nl2sql-sql-grounding-details"
-                  emptyContent={
-                    <p className="text-sm leading-6 text-fg-muted">
-                      {t("ontologyPlayground.inspector.nodeEmpty")}
-                    </p>
-                  }
-                />
-                {erDetails ? <OntologyErDetailsPanel details={erDetails} /> : null}
-    </>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="nl2sql-sql-grounding-details">
+      <OntologySelectionHeader node={selectedNode} edge={selectedEdge} />
+      <div className="pr-graph-inspector-body space-y-3">
+        <OntologySelectionDetailsPanel
+          graph={ontologyGraph}
+          node={selectedNode}
+          edge={selectedEdge}
+          members={selectedMembers}
+          sqlMatches={grounding.highlightEdgeIds}
+          onSelectEdge={selectEdge}
+          emptyContent={
+            <p className="text-sm leading-6 text-fg-muted">
+              {t("ontologyPlayground.inspector.nodeEmpty")}
+            </p>
+          }
+        />
+        {erDetails ? <OntologyErDetailsPanel details={erDetails} /> : null}
+      </div>
+    </div>
   );
 
   return (
@@ -272,10 +283,10 @@ function SqlOntologyGroundingPanel({
           <div {...screen.attributes} aria-label={t("nl2sql.interpretation.graphTitle")} className="@container min-w-0">
             <div className="pr-graph-screen-bar">
               {screen.full && <strong className="truncate" title={originalQuestion}>{profileName} · {originalQuestion}</strong>}
-              <Button type="button" aria-expanded={screen.full && narrow ? sheet : !collapsed} size="sm" variant="ghost" onClick={() => screen.full && narrow ? setSheet(true) : setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>
+              <Button type="button" id={toggleId} aria-expanded={inSheet ? sheet : !collapsed} size="sm" variant="ghost" onClick={() => inSheet ? setSheet(true) : setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>
               {screen.action}
             </div>
-            <div data-collapsed={collapsed || (screen.full && narrow) || undefined} className="pr-graph-workspace grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+            <div data-collapsed={collapsed || inSheet || undefined} className="pr-graph-workspace grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
               {/* eslint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <div className="order-2 min-w-0 overflow-hidden @4xl:order-1" data-testid="nl2sql-sql-grounding-graph">
                 <Suspense
@@ -305,15 +316,12 @@ function SqlOntologyGroundingPanel({
                   />
                 </Suspense>
               </div>
-              {/* eslint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。 */}
-              <div hidden={collapsed || (screen.full && narrow)} className="pr-sql-graph-detail order-1 min-w-0 space-y-3 @4xl:order-2">
-                {screen.full && narrow ? (
-                  <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)}
-                    title={t("ontologyPlayground.inspector.title")} closeLabel={t("ontologyPlayground.inspector.close")}>
-                    {sheet && details}
-                  </SideSheet>
-                ) : !collapsed && details}
-              </div>
+              <GraphInspector label={t("ontologyPlayground.inspector.details")} closeLabel={t("ontologyPlayground.inspector.close")}
+                narrow={inSheet} open={inSheet ? sheet : !collapsed} onClose={hideDetails}
+                // eslint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。
+                className="pr-graph-inspector pr-sql-graph-detail order-1 border-border @max-4xl:border-b @4xl:order-2 @4xl:border-l">
+                {details}
+              </GraphInspector>
             </div>
           </div>
           <div

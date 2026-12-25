@@ -371,21 +371,6 @@ function OntologyFlow({
     setCanvasElement(element);
     if (!element) setCanvasVisible(false);
   }, []);
-  useEffect(() => {
-    if (!canvasElement) return;
-    let previous: DOMRectReadOnly | undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      const size = entry.contentRect;
-      if (previous?.width && previous.height && size.width && size.height) {
-        const view = flow.getViewport();
-        void flow.setViewport({ ...view, x: view.x + (size.width - previous.width) / 2, y: view.y + (size.height - previous.height) / 2 });
-      }
-      previous = size;
-      setCanvasVisible(entry.contentRect.width > 0 && entry.contentRect.height > 0);
-    });
-    observer.observe(canvasElement);
-    return () => observer.disconnect();
-  }, [canvasElement, flow]);
   const stateKey = `ontology-graph:${workspaceKey}:${graph.revision?.id ?? graph.revision_id ?? "current"}`;
   const [search, setSearch] = useWorkspaceState(`${stateKey}:search`, "");
   const [storedConceptKind, setConceptKind] = useWorkspaceState(`${stateKey}:concept`, "");
@@ -711,9 +696,8 @@ function OntologyFlow({
 
   // インスペクタ等の外部選択で対象が画面外のときだけ、そのノードへセンタリングする
   // (fitView での全体リセットはしない。ズームは現状維持ベース)。
-  useEffect(() => {
-    if (!selectedNodeId || !canvasVisible || switchingView.current) return;
-    const position = layoutPositionsRef.current.get(selectedNodeId);
+  const revealNode = useCallback((nodeId?: string | null, wholeCard = false) => {
+    const position = nodeId ? layoutPositionsRef.current.get(nodeId) : undefined;
     const container = canvasRef.current;
     if (!position || !container) return;
     const { x, y, zoom } = flow.getViewport();
@@ -721,9 +705,10 @@ function OntologyFlow({
     const centerY = (position.y + NODE_HEIGHT / 2) * zoom + y;
     const rect = container.getBoundingClientRect();
     const margin = 24;
+    const marginX = wholeCard ? Math.min((NODE_WIDTH / 2) * zoom, rect.width / 2) : margin;
     const visible =
-      centerX >= margin &&
-      centerX <= rect.width - margin &&
+      centerX >= marginX &&
+      centerX <= rect.width - marginX &&
       centerY >= margin &&
       centerY <= rect.height - margin;
     if (visible) return;
@@ -731,7 +716,39 @@ function OntologyFlow({
       zoom: Math.max(flow.getZoom(), 0.8),
       duration: prefersReducedMotion() ? 0 : 250,
     });
-  }, [selectedNodeId, flow, canvasVisible]);
+  }, [flow]);
+  const selectedNodeIdRef = useRef(selectedNodeId);
+  useEffect(() => {
+    selectedNodeIdRef.current = selectedNodeId;
+    if (canvasVisible && !switchingView.current) revealNode(selectedNodeId);
+  }, [selectedNodeId, revealNode, canvasVisible]);
+
+  useEffect(() => {
+    if (!canvasElement) return;
+    const measure = () => {
+      const { left, top, width, height } = canvasElement.getBoundingClientRect();
+      const workspace = canvasElement.closest(".pr-graph-workspace")?.getBoundingClientRect();
+      return { left: left - (workspace?.left ?? 0), top: top - (workspace?.top ?? 0), width, height, workspace: workspace?.width };
+    };
+    let previous: ReturnType<typeof measure> | undefined;
+    const observer = new ResizeObserver(() => {
+      const size = measure();
+      if (previous?.width && previous.height && size.width && size.height) {
+        const view = flow.getViewport();
+        if (size.workspace && size.workspace === previous.workspace && size.width !== previous.width) {
+          // 詳細の開閉では、ノードを画面の上で動かさない（RAG の図と同じ。#7142・#7143）。選んだノードが詳細に隠れるときだけ寄せる。
+          void flow.setViewport({ ...view, x: view.x + previous.left - size.left, y: view.y + previous.top - size.top });
+          revealNode(selectedNodeIdRef.current, true);
+        } else {
+          void flow.setViewport({ ...view, x: view.x + (size.width - previous.width) / 2, y: view.y + (size.height - previous.height) / 2 });
+        }
+      }
+      previous = size;
+      setCanvasVisible(size.width > 0 && size.height > 0);
+    });
+    observer.observe(canvasElement);
+    return () => observer.disconnect();
+  }, [canvasElement, flow, revealNode]);
 
   // スクリーンリーダー向けの選択通知文(aria-live)。選択解除時は空にする
   const selectedNodeAnnouncement = useMemo(() => {

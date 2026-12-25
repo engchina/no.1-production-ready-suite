@@ -4122,7 +4122,7 @@ test("意味層の概念と結合の詳細を図内検索とキーボードで�
   const inspector = page.getByTestId("ontology-playground-inspector");
   await inspector.getByRole("tab", { name: /関係一覧/ }).click();
   await expect(inspector.getByTestId("ontology-inspector-relationships")).toContainText("実データ確認済み");
-  await inspector.getByRole("tab", { name: "詳細", exact: true }).click();
+  await inspector.getByRole("tab", { name: "概要", exact: true }).click();
   await expect(details).toContainText("異なるキーの含有率 100%");
   await expect(details).toContainText("名前と説明が対応");
   await details.scrollIntoViewIfNeeded();

@@ -695,7 +695,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 開いた詳細が 2 回目を受けたり、詳細に隠れるノードが動いて 2 回目が外れたりする（#7142）。選択の見た目はすぐに変える。
     const detailsClosed = () => {
       const workspace = container.closest(".pr-graph-workspace");
-      return Boolean(workspace) && !workspace!.querySelector(".pr-graph-inspector, .pr-sql-graph-detail:not([hidden])");
+      return Boolean(workspace) && !workspace!.querySelector(".pr-graph-inspector");
     };
     const emitSelection = () => {
       if (syncingSelection.current || pending) return;

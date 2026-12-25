@@ -108,7 +108,7 @@ test("Grounding graph tracks revision changes and supports reset", () => {
 
 test("Ontology node picker shares the bounded inspector scroll area", () => {
   assert.match(ontologyQueryPlayground, /ONTOLOGY_NODE_PICKER_MAX_ITEMS = 12/u);
-  assert.match(ontologyQueryPlayground, /data-testid="ontology-inspector-scroll"[^>]*overflow-y-auto/u);
+  assert.match(ontologyQueryPlayground, /data-testid="ontology-inspector-scroll"[^>]*pr-graph-inspector-body/u);
   assert.match(ontologyQueryPlayground, /INFORMATION_LIST_ROW_CLASS/u);
   assert.match(ontologyQueryPlayground, /INFORMATION_TABLE_FOCUS_CLASS/u);
   assert.match(ontologyQueryPlayground, /data-testid="ontology-inspector-node-picker-scroll-region"/u);
