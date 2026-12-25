@@ -7,7 +7,14 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from app.clients import graph_query as query
-from app.clients.graph_authorized import ReadableGraph, ReadableNode
+from app.clients.graph_authorized import (
+    AuthorizedEdge,
+    AuthorizedGraph,
+    AuthorizedNode,
+    Evidence,
+    ReadableGraph,
+    ReadableNode,
+)
 from app.clients.graph_query import GraphHead, GraphHits, GraphSource
 from app.rag import graph_lookup as lookup
 from app.rag.graph_build_config import (
@@ -50,8 +57,9 @@ def test_official_function_returns_originals_entities_and_relations(
     conn.cursor.return_value = cursor
     hits = query.query_graph(conn, HEAD, "合成の質問", limit=8)
     assert [hit.chunk_id for hit in hits.sources] == ["c7", "c3"]
-    # 見つかった関係の両端も、図に出すノードに含める。
-    assert hits.entities == [2, 4] and hits.relations == {5: "合成の関係"}
+    # 見つかった関係の両端は、関係を読めるときだけ出せるように分けて持つ。
+    assert hits.entities == [2] and hits.ends == {5: (2, 4)}
+    assert hits.relations == {5: "合成の関係"}
     sql, binds = cursor.execute.call_args.args
     # 読めない原文も使って回答を作る `generate_answer` は使わない。
     assert "generate_answer=>FALSE" in sql and "search_type=>'HYBRID'" in sql
@@ -139,14 +147,27 @@ def graphs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 def test_graphs_are_merged_by_rank_and_failures_are_kept(graphs: dict[str, Any]) -> None:
     a, b = (GraphSource(f"doc{i}", "v", f"c{i}", "h") for i in (1, 2))
-    graphs["A"] = GraphHits([a, b], [1], {5: "関係"})
-    graphs["B"] = GraphHits([b], [1], {})
+    graphs["A"] = GraphHits([a, b], [1], {5: "関係"}, {6: (7, 8), 5: (2, 1)})
+    graphs["B"] = GraphHits([b], [1, 3], {})
     graphs["C"] = RuntimeError("合成の失敗")
     found = lookup.find(Mock(), ["C", "B", "A", "none"], "質問", limit=5)
     assert list(found.sources) == [b, a] and found.searched == 2
-    assert found.only == {"A": {1, 99}, "B": {1, 99}}
+    assert found.only == {"A": {1, 2, 7, 8, 99}, "B": {1, 3, 99}}
     # 同じ番号でも KB と版が違えば別のノード・関係として扱う。
-    assert set(found.nodes) == {item_key(kb, "b", "n", 1) for kb in "AB"}
+    refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
+    graph = AuthorizedGraph(
+        tuple(
+            AuthorizedNode(kb, kb, "b", number, None, None, refs, "名前", "primary")
+            for kb, numbers in (("A", (1, 2, 7, 8)), ("B", (1, 3)))
+            for number in numbers
+        ),
+        (AuthorizedEdge("A", "A", "b", 5, None, None, refs, 2, 1),),
+        False,
+    )
+    shown = found.nodes(graph)
+    assert set(shown[:2]) == {item_key(kb, "b", "n", 1) for kb in "AB"}
+    # 読めない関係 6 の両端（7・8）は出さず、後ろの順位も下げない。
+    assert set(shown[2:]) == {item_key("A", "b", "n", 2), item_key("B", "b", "n", 3)}
     assert found.relations == {("A", "b", 5): "関係"}
     assert isinstance(found.error, RuntimeError)
 

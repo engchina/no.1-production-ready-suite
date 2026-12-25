@@ -6,11 +6,16 @@
 import logging
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from math import inf
 
-from app.clients.graph_authorized import ReadableGraph, load_authorized_graph, readable_graph
+from app.clients.graph_authorized import (
+    AuthorizedGraph,
+    ReadableGraph,
+    load_authorized_graph,
+    readable_graph,
+)
 from app.clients.graph_query import (
     Direction,
     GraphHead,
@@ -41,8 +46,9 @@ class Found:
     """全 KB の Graph から見つけた候補。並びは近い順。"""
 
     sources: dict[GraphSource, GraphHead] = field(default_factory=dict)
-    # ノードの ID（KB と版を含むダイジェスト）。見つかった関係の両端を含む。
-    nodes: list[str] = field(default_factory=list)
+    # KB ごとのノードの ID（KB と版を含むダイジェスト）。関係の端としてだけ見つかったものには、
+    # その関係の番号を付ける。
+    candidates: dict[str, list[tuple[str, int | None]]] = field(default_factory=dict)
     # (KB, 版, 関係の番号) → 関係の説明（抽出のときにモデルが書いた短い文）。
     relations: dict[tuple[str, str, int], str] = field(default_factory=dict)
     # KB ごとに読み直すノードの番号。
@@ -51,6 +57,43 @@ class Found:
     # 一部の KB だけ検索に失敗した。
     error: Exception | None = None
 
+    def nodes(self, graph: AuthorizedGraph) -> list[str]:
+        """読み直した `graph` にあるノードの ID を、近い順に返す。
+
+        関係の端としてだけ見つかったものは、その関係を読めるときだけ返す。そうしないと、
+        読めない関係があることが分かってしまう。順位も、読めるものだけで付ける。
+        """
+        readable = {_id(node, "n", node.item_id) for node in graph.nodes}
+        relations = {(edge.knowledge_base_id, edge.item_id) for edge in graph.edges}
+        ranks: dict[str, int] = {}
+        for kb, found in self.candidates.items():
+            keys = dict.fromkeys(
+                key
+                for key, relation in found
+                if key in readable and (relation is None or (kb, relation) in relations)
+            )
+            ranks.update((key, rank) for rank, key in enumerate(keys))
+        return sorted(ranks, key=lambda key: (ranks[key], key))
+
+
+def same_build[T](conn: OracleConnectionProtocol, keys: list[str], read: Callable[[], T]) -> T:
+    """番号を選んでから中身を読むまでに版が替わったら、1 回だけ読み直す。
+
+    番号は版ごとに振るので、別の版の中身を読むと、空や別のノードの図になる。
+    """
+
+    def builds() -> dict[str, str]:
+        return {kb: head.build_id for kb in keys if (head := graph_head(conn, kb))}
+
+    before = builds()
+    for _ in range(2):
+        value = read()
+        after = builds()
+        if after == before:
+            return value
+        before = after
+    raise KeyError
+
 
 def find(
     conn: OracleConnectionProtocol, keys: Sequence[str], question: str, *, limit: int
@@ -58,7 +101,6 @@ def find(
     """質問で KB ごとの Graph を探し、順位で合わせる。Graph の無い KB は飛ばす。"""
     result = Found()
     sources: dict[GraphSource, float] = defaultdict(float)
-    nodes: dict[str, int] = {}
     # ponytail: KB を順に探す（1 つ 0.2〜1 秒）。KB が多くて遅ければ、接続を分けて並行にする。
     for kb in sorted(set(keys)):
         try:
@@ -67,7 +109,9 @@ def find(
                 continue
             # 読めない原文と文書ごとの上限で減る分を見込んで、多めに取る。
             hits = query_graph(conn, head, question, limit=limit * CANDIDATE_FETCH_FACTOR)
-            result.only[kb] = with_same_names(conn, head, hits.entities)
+            found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
+            found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
+            result.only[kb] = with_same_names(conn, head, {number for number, _ in found})
         except Exception as exc:
             # 呼び出し側は種類と回数だけを残す。どの KB のどの失敗かは、ここでしか残せない。
             logger.warning(
@@ -81,15 +125,15 @@ def find(
         for rank, hit in enumerate(hits.sources, 1):
             sources[hit] += 1 / (_RRF_K + rank)
             result.sources.setdefault(hit, head)
-        for rank, number in enumerate(hits.entities, 1):
-            nodes[item_key(kb, head.build_id, "n", number)] = rank
+        result.candidates[kb] = [
+            (item_key(kb, head.build_id, "n", number), relation) for number, relation in found
+        ]
         for number, text in hits.relations.items():
             result.relations[kb, head.build_id, number] = text
     result.sources = {
         hit: result.sources[hit]
         for hit in sorted(sources, key=lambda hit: (-sources[hit], hit.chunk_id))
     }
-    result.nodes = sorted(nodes, key=lambda key: (nodes[key], key))
     return result
 
 

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.graph_job_store import GraphJobs
-from app.clients.graph_query import GraphRebuildRequired, graph_head
+from app.clients.graph_query import GraphRebuildRequired
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
@@ -25,6 +25,7 @@ from app.rag.graph_lookup import (
     named,
     overview,
     reach,
+    same_build,
     selected,
 )
 from app.rag.graph_search import SearchLimits, _id, search_graph
@@ -290,25 +291,6 @@ def _with_sources(
     return result.model_copy(update={"evidence": list(evidence.values()), "sources": order})
 
 
-def _same_build[T](conn: OracleConnectionProtocol, keys: list[str], read: Callable[[], T]) -> T:
-    """番号を選んでから中身を読むまでに版が替わったら、1 回だけ読み直す。
-
-    番号は版ごとに振るので、別の版の中身を読むと、空や別のノードの図になる。
-    """
-
-    def builds() -> dict[str, str]:
-        return {kb: head.build_id for kb in keys if (head := graph_head(conn, kb))}
-
-    before = builds()
-    for _ in range(2):
-        value = read()
-        after = builds()
-        if after == before:
-            return value
-        before = after
-    raise KeyError
-
-
 def _browse(
     conn: OracleConnectionProtocol,
     request: GraphSearchRequest,
@@ -340,7 +322,7 @@ def _browse(
         graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
         return only, order, waiting, truncated, graph
 
-    only, order, waiting, truncated, graph = _same_build(conn, keys, read)
+    only, order, waiting, truncated, graph = same_build(conn, keys, read)
     # 隣は起点を除いて数える。経路は経路の数で分け、エンティティは図の上限まで入れる。
     nodes = most if operation == "paths" else limit + int(operation == "neighbors")
     limits = replace(_DISPLAY_LIMITS, paths=limit) if operation == "paths" else _DISPLAY_LIMITS
@@ -372,19 +354,26 @@ async def _execute_search(
         if not question:
             return _browse(conn, request, operation, kb, keys)
         sources = request.limit if "limit" in request.model_fields_set else _QUESTION_SOURCES
-        found = find(conn, keys, request.question, limit=min(sources, _MAX_SOURCES))
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+        calls = 0
+
+        def read() -> tuple[Found, AuthorizedGraph]:
+            nonlocal calls
+            found = find(conn, keys, request.question, limit=min(sources, _MAX_SOURCES))
+            calls += found.searched
+            return found, load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
+
+        found, graph = same_build(conn, keys, read)
         # 関数が選んだ関連の高いものだけを出し、隣で埋めない。
         shown = request.model_copy(update={"limit": get_settings().graph_display_max_nodes})
         result = _details(
-            graph, search_graph(graph, shown, limits=_DISPLAY_LIMITS, found=found.nodes)
+            graph, search_graph(graph, shown, limits=_DISPLAY_LIMITS, found=found.nodes(graph))
         )
         result = _with_sources(conn, keys, found, result)
         if found.error:
             if not result.nodes and not result.sources:
                 raise found.error
             result = result.model_copy(update={"partial": True})
-        result._embedding_calls = found.searched
+        result._embedding_calls = calls
         _verify_snapshot(conn, request, kb, keys, graph, found.only)
         return result
 
@@ -432,7 +421,7 @@ async def kb_find(
             found = named(conn, knowledge_base_id, request.name, limit, most)
             return found, load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
 
-        found, graph = _same_build(conn, keys, read)
+        found, graph = same_build(conn, keys, read)
         shown = scope.model_copy(update={"limit": _MANY})
         result = search_graph(graph, shown, limits=_DISPLAY_LIMITS, order=found.order)
         # 関係を返さない相手は出さない。読めない関係があることが分かってしまう。

@@ -4,10 +4,11 @@
 なく、あること・数も応答から分からないようにする。
 """
 
+import json
 from collections.abc import Callable
 from hashlib import sha256
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -15,11 +16,15 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
 from app.clients import graph_authorized as auth
-from app.clients.graph_query import GraphHead
+from app.clients import graph_query as query
+from app.clients.graph_query import GraphHead, GraphSource
+from app.mcp import graph_tools as tools
+from app.rag import graph_answer as answer
 from app.rag import graph_lookup as lookup
 from app.rag.graph_build_config import GraphBuildConfig, GraphDisplayConfig
 from app.rag.graph_search import item_key
 from app.schemas.graph_config import GraphConfigData
+from app.schemas.search import RetrievedChunk, SearchRequest
 
 
 class Store:
@@ -33,7 +38,9 @@ class Store:
         # 番号 → (起点, 終点)
         self.edges: dict[int, tuple[int, int]] = {}
         self.hidden: set[int] = set()
+        # 中身を読む直前と、質問で見つけた直後。
         self.on_load: Callable[[], None] = lambda: None
+        self.on_found: Callable[[], None] = lambda: None
 
     def key(self, number: int) -> str:
         return item_key("a", self.build, "n", number)
@@ -123,6 +130,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
         return GraphHead(kb, store.build, "RAG_G_" + "A" * 20)
 
     def same(_conn: object, _head: object, numbers: set[int]) -> set[int]:
+        store.on_found()
         titles = {store.nodes[n][0] for n in numbers if n in store.nodes}
         return {n for n, (title, _) in store.nodes.items() if title in titles}
 
@@ -133,7 +141,6 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     monkeypatch.setattr(lookup, "has_undirected", lambda *_: False)
     monkeypatch.setattr(lookup, "locate", lambda *_: {"a": {1}})
     monkeypatch.setattr(lookup, "walk", lambda *_a, **_kw: (set(store.nodes), False))
-    monkeypatch.setattr(api, "graph_head", head)
     return store
 
 
@@ -297,3 +304,123 @@ def test_the_evidence_limit_is_reported_as_truncated_not_as_a_failed_scope(
         data = post(path, **args)
         assert data["truncated"] and not data["partial"] and len(data["nodes"]) == 2
         assert len(data["source_labels"]) == 2
+
+
+@pytest.fixture
+def ask(store: Store, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
+    """質問の検索を、画面・MCP・チャットの経路で呼ぶ。公式の関数の戻り値だけを固定する。"""
+    original = "合成の原文"
+    source = GraphSource("d", "v", "c", sha256(original.encode()).hexdigest())
+    chunk = RetrievedChunk(
+        document_id="d", chunk_id="c", text=original, score=0, metadata={"chunk_set_id": "v"}
+    )
+    # 関係の根拠。チャットは、根拠を今も読める関係だけを渡す。
+    proof = chunk.model_copy(update={"chunk_id": "関係", "text": "原文 関係。"})
+    monkeypatch.setattr(query, "_sources", lambda *_: {1: source})
+    for module in (api, tools, answer):
+        monkeypatch.setattr(module, "get_profile_scope", lambda *_a, **_kw: {"a": "合成 KB"})
+        monkeypatch.setattr(module, "_current", lambda *_: {"c": chunk, "関係": proof})
+    guard = Mock(backend_degraded=False, allowed=True, sanitized_text="質問")
+    monkeypatch.setattr(api, "check_question_text", AsyncMock(return_value=guard))
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: AsyncMock())
+
+    def call(path: str, entities: list[int], relations: list[int], limit: int = 10) -> Any:
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.var.return_value.getvalue.return_value = json.dumps(
+            {
+                "chunks": [{"source": {"source_key": {"ID": 1}}}],
+                "entities": [{"entity_id": number} for number in entities],
+                "relationships": [
+                    {
+                        "relationship_id": number,
+                        "source_entity_id": store.edges[number][0],
+                        "target_entity_id": store.edges[number][1],
+                        "relationship_summary": f"関係の説明{number}",
+                    }
+                    for number in relations
+                ],
+            }
+        )
+        conn = Mock()
+        conn.cursor.return_value = cursor
+        if path == "mcp":
+            args = tools.Search(search_answer_profile_id="p", query="質問", limit=limit)
+            return tools._read(conn, args).model_dump()
+        if path == "chat":
+            request = SearchRequest(
+                query="質問", search_answer_profile_id="p", filters={"knowledge_base_id": "a"}
+            )
+            found = answer._read(conn, request, limit, 0)
+            assert found
+            return [c.metadata.get("graph_relations") for c in found.chunks]
+
+        async def transaction(fn: Callable[..., Any]) -> Any:
+            return fn(conn)
+
+        monkeypatch.setattr(api, "OracleClient", lambda: Mock(_run_transaction=transaction))
+        app = FastAPI()
+        app.include_router(api.router)
+        response = TestClient(app).post(
+            "/graph/search", json={"profile_id": "p", "question": "質問"}
+        )
+        if response.status_code == 404:
+            raise KeyError
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    return call
+
+
+@pytest.mark.parametrize("path", ["page", "mcp"])
+def test_a_question_does_not_reveal_an_unreadable_relation(
+    store: Store, ask: Callable[..., Any], path: str
+) -> None:
+    """関数が返した関係の両端は、その関係を読めるときだけ出す。
+
+    integration: component
+    """
+    store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 7)}
+    store.edges = {1: (5, 6), 2: (1, 3), 3: (4, 2)}
+    store.hidden = {2, 3}
+    data = ask(path, [1], [2, 3, 1])
+    assert [node["label"] for node in data["nodes"]] == ["名前1", "名前5", "名前6"]
+    assert len(data["edges"]) == 1
+    # 読めない関係が見つかっても、見つからなかったときと同じ応答になる。
+    assert data == ask(path, [1], [1])
+    # 関数がエンティティとしても返したものは、読める範囲で出す。
+    data = ask(path, [1, 3], [2])
+    assert [node["label"] for node in data["nodes"]] == ["名前1", "名前3"] and not data["edges"]
+
+
+@pytest.mark.parametrize("path", ["page", "mcp", "chat"])
+@pytest.mark.parametrize("rebuilds", [1, 2])
+def test_a_rebuild_during_a_question_is_read_again_once(
+    store: Store, ask: Callable[..., Any], path: str, rebuilds: int
+) -> None:
+    """見つけた番号と中身の版が違うまま、空の結果を返さない。
+
+    integration: component
+    """
+    store.normalize = False
+    store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 4)}
+    store.edges = {1: (1, 2)}
+    left = rebuilds
+
+    def rebuild() -> None:
+        nonlocal left
+        if left:
+            left -= 1
+            store.build += "+"
+
+    store.on_found = rebuild
+    if rebuilds == 2:
+        with pytest.raises(KeyError):
+            ask(path, [3], [1])
+        return
+    data = ask(path, [3], [1])
+    if path == "chat":
+        assert data == [None, ["関係の説明1"]]
+        return
+    assert [node["label"] for node in data["nodes"]] == ["名前3", "名前1", "名前2"]
+    assert {node["build_id"] for node in data["nodes"]} == {"b1+"} and len(data["edges"]) == 1

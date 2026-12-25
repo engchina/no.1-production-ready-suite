@@ -22,6 +22,7 @@ from app.clients.graph_authorized import (
     Evidence,
 )
 from app.clients.graph_query import GraphHead, GraphRebuildRequired, GraphSource
+from app.rag import graph_lookup as lookup
 from app.rag.graph_lookup import Found, Named
 from app.rag.graph_search import _id
 from app.schemas.search import RetrievedChunk
@@ -61,7 +62,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
                 ): GraphHead(key, "build", "G")
                 for key in keys
             },
-            nodes=[_id(_node(key), "n", 1) for key in keys],
+            candidates={key: [(_id(_node(key), "n", 1), None)] for key in keys},
             only={key: {1} for key in keys},
             searched=len(keys),
         )
@@ -86,7 +87,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     ) -> tuple[dict[str, set[int]], list[str], int]:
         return {key: {1} for key in keys}, [_id(_node(key), "n", 1) for key in keys], 0
 
-    monkeypatch.setattr(api, "graph_head", lambda _c, kb: GraphHead(kb, "build", "G"))
+    monkeypatch.setattr(lookup, "graph_head", lambda _c, kb: GraphHead(kb, "build", "G"))
     monkeypatch.setattr(api, "find", find)
     monkeypatch.setattr(api, "overview", overview)
     monkeypatch.setattr(api, "reach", lambda *a, **kw: (located(*a, **kw), False))
@@ -611,7 +612,13 @@ def test_history_rechecks_graph_paths_and_evidence(
     load = Mock(return_value=graph)
     monkeypatch.setattr(api, "load_authorized_graph", load)
     ids = [_id(node, "n", node.item_id) for node in (one, two)]
-    monkeypatch.setattr(api, "find", Mock(return_value=Found(nodes=ids, only={"a": {1, 2}})))
+    monkeypatch.setattr(
+        api,
+        "find",
+        Mock(
+            return_value=Found(candidates={"a": [(key, None) for key in ids]}, only={"a": {1, 2}})
+        ),
+    )
     monkeypatch.setattr(
         api,
         "check_question_text",

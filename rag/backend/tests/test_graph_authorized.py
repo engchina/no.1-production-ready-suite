@@ -365,7 +365,7 @@ async def test_source_labels_only_reach_the_current_display(
     from dataclasses import replace
 
     from app.api.routes import graph_search as routes
-    from app.rag import graph_run_proof
+    from app.rag import graph_lookup, graph_run_proof
     from app.rag.graph_search import search_graph
     from app.schemas.common import ApiResponse
     from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
@@ -377,7 +377,7 @@ async def test_source_labels_only_reach_the_current_display(
 
     monkeypatch.setattr(routes, "_read", read)
     monkeypatch.setattr(routes, "_resolve", lambda *_: ["A"])
-    monkeypatch.setattr(routes, "graph_head", lambda *_: None)
+    monkeypatch.setattr(graph_lookup, "graph_head", lambda *_: None)
     monkeypatch.setattr(routes, "overview", lambda *_: ({"A": {1, 2}}, order, 0))
     a = _row(
         1,
