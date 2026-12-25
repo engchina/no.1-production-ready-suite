@@ -126,7 +126,7 @@ def graphs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         lookup, "graph_head", lambda _c, kb: GraphHead(kb, "b", NAME) if kb in hits else None
     )
 
-    def run(_conn: object, head: GraphHead, _question: str, *, limit: int) -> GraphHits:
+    def run(_conn: object, head: GraphHead, _question: str, *, limit: int, **_: Any) -> GraphHits:
         value = hits[head.knowledge_base_id]
         if isinstance(value, Exception):
             raise value
@@ -187,9 +187,18 @@ def test_two_points_in_different_graphs_are_never_connected(
     assert lookup.selected(conn, ["A", "B"], [keys["B"]]) == {"B": {1}}
 
 
-def _readable(titles: dict[int, str], *edges: tuple[int, int]) -> ReadableGraph:
-    nodes = {number: ReadableNode(title, "型") for number, title in titles.items()}
-    return ReadableGraph(nodes, edges, "b")
+def _readable(
+    titles: dict[int, str], *edges: tuple[int, int], files: dict[int, str] | None = None
+) -> ReadableGraph:
+    """`files` は、根拠のファイルの 1 文字の ID を並べたもの（無ければ全部 `d`）。"""
+    nodes = {
+        number: ReadableNode(title, "型", frozenset((files or {}).get(number, "d")))
+        for number, title in titles.items()
+    }
+    names: dict[str, str | None] = {
+        key: f"{key}.txt" for node in nodes.values() for key in node.documents
+    }
+    return ReadableGraph(nodes, edges, "b", names)
 
 
 def test_overview_picks_the_most_connected_readable_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -200,12 +209,90 @@ def test_overview_picks_the_most_connected_readable_nodes(monkeypatch: pytest.Mo
         "B": _readable({1: "甲", 3: "丙"}, (1, 3)),
     }
     monkeypatch.setattr(lookup, "readable_graph", lambda _c, kb: readable.get(kb))
-    only, order, waiting = lookup.overview(Mock(), ["B", "A", "none"], 2)
-    assert order == [item_key("A", "b", "n", 2), item_key("A", "b", "n", 1)]
-    assert only == {"A": {1, 2}} and waiting == 3
+    first = lookup.overview(Mock(), ["B", "A", "none"], 2)
+    assert first.order == [item_key("A", "b", "n", 2), item_key("A", "b", "n", 1)]
+    assert first.only == {"A": {1, 2}} and first.waiting == 3
     more = lookup.overview(Mock(), ["A", "B"], 9)
-    assert more[1][:2] == order and len(more[1]) == 5 and more[2] == 0
-    assert more[0] == {"A": {1, 2, 99}, "B": {1, 3}}
+    assert more.order[:2] == first.order and len(more.order) == 5 and more.waiting == 0
+    assert more.only == {"A": {1, 2, 99}, "B": {1, 3}}
+
+
+def test_overview_of_files_puts_their_nodes_before_the_neighbors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """選んだファイルのノードを先に、別のファイルの隣を後ろに出す（D-7187）。"""
+    # 1・4 は x、2・3 は y、5 は両方。3 は x のどのノードともつながらない。
+    graph = _readable(
+        dict.fromkeys(range(1, 6), "名前"),
+        (1, 2),
+        (2, 5),
+        (2, 3),
+        (2, 3),
+        files={1: "x", 2: "y", 3: "y", 4: "x", 5: "xy"},
+    )
+    hidden = ReadableGraph({}, (), "b", {"x": None})
+    graphs = {"A": graph, "B": hidden}
+    monkeypatch.setattr(lookup, "readable_graph", lambda _c, kb: graphs[kb])
+
+    def key(number: int) -> str:
+        return item_key("A", "b", "n", number)
+
+    whole = lookup.overview(Mock(), ["A", "B"], 9, {"x"})
+    assert whole.order == [key(n) for n in (1, 5, 4, 2)] and whole.waiting == 0
+    # 総数・続きは、絞った後の数で数え直す。
+    part = lookup.overview(Mock(), ["A", "B"], 3, {"x"})
+    assert part.order == whole.order[:3] and part.waiting == 1
+    # 候補の件数は、選択で変わらない。別の KB の「名前なし」で名前を消さない。
+    everything = lookup.overview(Mock(), ["A", "B"], 9)
+    assert whole.files == everything.files
+    assert {(f.id, f.name, f.count) for f in whole.files} == {("x", "x.txt", 3), ("y", "y.txt", 3)}
+    # 読めないファイルを選んでも、あることを示さない。
+    unknown = lookup.overview(Mock(), ["A", "B"], 9, {"secret"})
+    assert not unknown.order and not unknown.waiting and unknown.files == everything.files
+
+
+def test_question_in_files_keeps_their_originals_and_relations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """関数の結果をファイルで絞る。関係は、片方の端がファイルにあれば残す（D-7187）。"""
+    x, y, far = (GraphSource(key, "v", key, "h") for key in ("x", "y", "z"))
+    hits = GraphHits(
+        [y, x, far],
+        [2, 1],
+        {7: "残す", 8: "別", 9: "読めない"},
+        {7: (2, 1), 8: (2, 3), 9: (4, 1)},
+    )
+    # 件数を変えると並びも変わるので、候補は選ばないときと同じ検索で求める。
+    whole = GraphHits([y, x], [3], {})
+    graph = _readable({1: "甲", 2: "乙", 3: "丙"}, (1, 2), (2, 3), files={1: "x", 2: "y", 3: "y"})
+    monkeypatch.setattr(lookup, "readable_graph", lambda *_: graph)
+    monkeypatch.setattr(lookup, "graph_head", lambda _c, kb: GraphHead(kb, "b", NAME))
+    call = Mock(side_effect=lambda *_, limit, **__: hits if limit == query.WIDE else whole)
+    monkeypatch.setattr(lookup, "query_graph", call)
+    found = lookup.find(Mock(), ["A"], "質問", limit=5, documents={"x"})
+    assert list(found.sources) == [x] and found.everywhere == [y, x]
+    assert found.relations == {("A", "b", 7): "残す", ("A", "b", 9): "読めない"}
+    # 関係の先を読めなければ、図を読むときに落ちる（ここでは番号だけを渡す）。
+    assert found.only == {"A": {1, 2, 4}}
+    # 選んだファイルのノードを先に、関係の相手を後に並べる。
+    refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
+    shown = AuthorizedGraph(
+        tuple(
+            AuthorizedNode("A", "A", "b", n, None, None, refs, "名前", "primary") for n in (1, 2, 4)
+        ),
+        tuple(
+            AuthorizedEdge("A", "A", "b", n, None, None, refs, *ends)
+            for n, ends in ((7, (2, 1)), (9, (4, 1)))
+        ),
+        False,
+    )
+    found.candidates["A"].sort(key=lambda item: item[1] is None)
+    assert found.nodes(shown) == [item_key("A", "b", "n", n) for n in (1, 2, 4)]
+    # 絞ると減るので、Graph の全部を受け取る。
+    assert [c.kwargs["limit"] for c in call.call_args_list] == [20, query.WIDE]
+    assert set(call.call_args.kwargs["topk"].values()) == {query.WIDE}
+    lookup.find(Mock(), ["A"], "質問", limit=5)
+    assert call.call_args.kwargs == {"limit": 20}
 
 
 def test_names_are_matched_without_a_model_and_ordered_by_closeness(

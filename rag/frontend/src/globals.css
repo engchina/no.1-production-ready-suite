@@ -91,6 +91,10 @@
     grid-template-columns: minmax(20rem, 27rem) minmax(0, 1fr);
     height: max(28rem, calc(100dvh - 28rem - var(--wiki-selected-height, 0px)));
   }
+  /* Wiki 検索には「ファイル」の欄が 1 段ある（#7187）。その分を引き、ページ送りを固定した欄の上に収める。 */
+  .wiki-explorer-shell[data-mode="standalone"] .wiki-explorer-split[data-inspector="open"][data-view="results"]:not([data-full="true"]) {
+    height: max(28rem, calc(100dvh - 29rem - var(--control-height-md) - var(--wiki-selected-height, 0px)));
+  }
   .wiki-explorer-split[data-inspector="open"][data-view="results"][data-full="true"] {
     height: auto;
     flex: 1 1 0%;

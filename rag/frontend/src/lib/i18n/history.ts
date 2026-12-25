@@ -102,6 +102,7 @@ export const historyJa = {
   "history.detail.openWikiRunLabel": "元の Wiki 検索を開く（この回答の原文を選んだ検索の実行）",
   "history.detail.wikiKnowledgeBases": "ナレッジベース",
   "history.detail.wikiTotal": "該当した原文",
+  "history.detail.fileScope": "絞り込んだファイル",
   "history.result.wikiHits": "上位の原文",
   "history.result.wikiHitsEmpty": "該当した原文はありません。",
   "history.wikiHits.col.rank": "順位",

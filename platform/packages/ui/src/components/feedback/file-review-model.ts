@@ -34,7 +34,7 @@ export interface FileReviewAction {
   method: FileReviewMethod;
 }
 /** 状態が上限を持たないとき（RAG から読めなかった Agent の応答）に使う予備の値。 */
-export const FILE_REVIEW_DEFAULT_SELECTION_LIMIT = 5;
+export const FILE_REVIEW_DEFAULT_SELECTION_LIMIT = 50;
 /** 資料を選び直す面で一度に選べる資料の数。 */
 export function selectionLimit(state: Pick<FileReviewState, "selection_limit"> | null | undefined) {
   const limit = state?.selection_limit;

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Info, Minus, Plus } from "lucide-react";
 import { MessageText, Banner, Button, ExcerptContent, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
@@ -110,6 +110,8 @@ interface Props {
   collapse: () => void;
   picks?: WikiPick[];
   toggle?: (pick: WikiPick) => void;
+  /** このファイルを選ぶ・外すボタン（Wiki 検索だけ）。 */
+  pickFile?: ReactNode;
   /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
   selectionLimit: number;
   /** 図（関係図・一覧）を開いている間に、図に無いものを表示しているときの案内。 */
@@ -151,7 +153,7 @@ export function WikiInspector(props: Props) {
   );
 }
 
-function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph }: Props) {
+function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph, pickFile }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)", false);
   const idPrefix = mobile ? "wiki-sheet-tabs" : "wiki-detail-tabs";
   const unit = node.kind === "unit";
@@ -340,6 +342,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
         )}
       </div>
       <div className="pr-graph-inspector-foot">
+        {pickFile}
         {focus && <Button variant="secondary" size="sm" icon={Focus} onClick={focus}>{t("wiki.search.focus")}</Button>}
         {unit && toggle && original.data && (
           <Button variant="secondary" size="sm" icon={chosen ? Minus : Plus} disabled={!validAdd}

@@ -8,7 +8,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from time import perf_counter
 from typing import Annotated, Literal
 
@@ -22,6 +22,7 @@ from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.answer_failure import describe_answer_failure
+from app.rag.file_review import ensure_selection_within_limit
 from app.rag.observability import new_trace_id
 from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
@@ -67,9 +68,17 @@ FigureSize = Annotated[int, Query(ge=1, le=GRAPH_DISPLAY_NODES_LIMIT)]
 RelationPageSize = Annotated[int, Query(ge=1, le=500)]
 # 単位・章節の ID（sha256 の 16 進）。
 NodeId = Annotated[str, Query(min_length=64, max_length=64, pattern="^[a-f0-9]+$")]
+# 検索を絞るファイル（同じ名前のパラメーターを繰り返す。#7187）。
+Documents = Annotated[list[Annotated[str, Query(min_length=1, max_length=128)]] | None, Query()]
 ScopeDependency = Callable[..., Awaitable[WikiExplorer]]
 # 実行履歴に残す上位の原文の数（#6128）。
 RECORDED_HITS = 10
+
+
+def _documents(values: list[str] | None) -> list[str]:
+    documents = list(dict.fromkeys(values or ()))
+    ensure_selection_within_limit(len(documents))
+    return documents
 
 
 async def _read[T](load: Callable[[], Awaitable[T]]) -> T:
@@ -128,7 +137,12 @@ async def run_trace(run_id: str) -> ApiResponse[TraceSnapshot]:
 
 @capture_trace_bodies
 async def _recorded_search(
-    scope: WikiExplorer, question: str, offset: int, limit: int, run_id: str
+    scope: WikiExplorer,
+    question: str,
+    offset: int,
+    limit: int,
+    run_id: str,
+    documents: Sequence[str] = (),
 ) -> WikiSearchHits:
     """検索して、実行履歴に Wiki 検索の 1 件を残す（#6128）。記録の失敗は検索を止めない。
 
@@ -143,7 +157,10 @@ async def _recorded_search(
         surface="wiki",
         settings=scope.settings,
         store=RunHistoryStore(scope.oracle),
-        conditions={"knowledge_bases": [kb.model_dump() for kb in scope.knowledge_bases]},
+        conditions={
+            "knowledge_bases": [kb.model_dump() for kb in scope.knowledge_bases],
+            "files": len(documents),
+        },
         trace_source=trace.record,
         usage_source=trace.model_usage,
     )
@@ -158,7 +175,7 @@ async def _recorded_search(
         ),
     ):
         try:
-            hits = await scope.search(question, offset, limit)
+            hits = await scope.search(question, offset, limit, documents=documents)
         except Exception as exc:
             # 実行を確定して（root の span を閉じる）、失敗の実行として残す。
             await recorder.record(
@@ -199,7 +216,7 @@ def _sse_event(event: str, data: object) -> str:
 
 
 async def _search_events(
-    scope: WikiExplorer, question: str, offset: int, limit: int
+    scope: WikiExplorer, question: str, offset: int, limit: int, documents: Sequence[str] = ()
 ) -> AsyncIterator[str]:
     """最初に実行の id（`run`）を送り、結果（`result`）か失敗（`error`）で終える。
 
@@ -209,7 +226,7 @@ async def _search_events(
     run_id = new_trace_id()
     yield _sse_event("run", {"trace_id": run_id})
     try:
-        hits = await _recorded_search(scope, question, offset, limit, run_id)
+        hits = await _recorded_search(scope, question, offset, limit, run_id, documents)
     except HTTPException as exc:
         yield _sse_event(
             "error",
@@ -242,6 +259,7 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
             data=WikiSearchScope(
                 knowledge_bases=scope.knowledge_bases,
                 selection_limit=settings.rag_wiki_selection_max_units,
+                file_limit=settings.rag_file_review_max_files,
                 graph_display=GraphDisplay(
                     initial_nodes=settings.graph_display_initial_nodes,
                     expand_nodes=settings.graph_display_expand_nodes,
@@ -256,11 +274,13 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         scope: WikiExplorer = resolve_scope,
         offset: Offset = 0,
         limit: PageSize = 25,
+        document: Documents = None,
     ) -> ApiResponse[WikiSearchHits]:
         """ページ送り・図内検索・KB の範囲の読み出し（実行履歴に残さない）。"""
         if not q.strip():
             raise HTTPException(422, "質問を入力してください。")
-        return ApiResponse(data=await scope.search(q.strip(), offset, limit))
+        documents = _documents(document)
+        return ApiResponse(data=await scope.search(q.strip(), offset, limit, documents=documents))
 
     @router.get("/search/stream")
     async def search_stream(
@@ -268,6 +288,7 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         scope: WikiExplorer = resolve_scope,
         offset: Offset = 0,
         limit: PageSize = 25,
+        document: Documents = None,
     ) -> StreamingResponse:
         """検索ボタンの 1 回。プロファイルの範囲だけにあり、実行履歴に残す（#6128・#6247）。"""
         if not q.strip():
@@ -275,7 +296,7 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         if not scope.profile_id:
             raise HTTPException(404, "対象が見つかりません。")
         return StreamingResponse(
-            _search_events(scope, q.strip(), offset, limit),
+            _search_events(scope, q.strip(), offset, limit, _documents(document)),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

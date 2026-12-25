@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { MessagesSquare, Plus, Search, X } from "lucide-react";
@@ -35,6 +35,7 @@ import { APP_ROUTES } from "@/lib/routes";
 import { useRagTraceProgress } from "@/lib/trace-progress";
 import { readWorkspace, removeWorkspace, writeWorkspace } from "@/lib/workspace-state";
 import { request } from "@/lib/api";
+import { useFileScope, type FileCount, type PickedFile } from "@/components/search/file-scope";
 import { WikiExplorer, type WikiRunUpdate } from "./WikiExplorer";
 import {
   isWikiDraft,
@@ -143,6 +144,10 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   const limits = manual ? available.data : kbScope.data;
   const limitKnown = Boolean(limits);
   const selectionLimit = wikiSelectionLimit(limits?.selection_limit);
+  const files = useFileScope(manual ? profileId : "", limits?.file_limit);
+  // 検索し直すと結果の部品は作り直されるので、候補はここで保つ。
+  const [found, setFound] = useState<{ profileId: string; files: FileCount[] }>({ profileId: "", files: [] });
+  const receiveFiles = useCallback((next: FileCount[]) => setFound({ profileId, files: next }), [profileId]);
   // 保存済みの選択が上限を超えていたら、先頭から上限までにする（画面・保存・チャットへ渡す内容のすべて）。
   const items = useMemo(
     () => (limitKnown && state.items.length > selectionLimit ? state.items.slice(0, selectionLimit) : state.items),
@@ -189,10 +194,21 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     if (screen.full) setShowQuestion(false);
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
+    start();
+  };
+  /** 次の回の検索を始める（Wiki 検索では実行履歴に残し、処理の経過を出す）。 */
+  function start() {
     recordNext.current = manual;
     if (manual) setProgress({ seq: run + 1, runId: null, phase: "streaming", startedAtMs: Date.now(), endedAtMs: null });
     setRun(run + 1);
-  };
+  }
+  /** 選んだファイルで、直前の検索をやり直す（#7187）。 */
+  function changeFiles(next: PickedFile[]) {
+    if (isSearching) return;
+    files.set(next);
+    patch({ root: "", selectedUnit: "", offset: 0 });
+    start();
+  }
   // 前の検索の配信が後から終わっても、今の検索の経過を書き換えない（`seq` で見分ける）。
   const onRun = (seq: number) => (update: WikiRunUpdate) => {
     const at = Date.now();
@@ -486,6 +502,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
             onSelectUnit={(selectedUnit) => patch({ selectedUnit })}
             searchButtonBusy={isSearching}
             footer={selectedFooter}
+            onFiles={manual ? receiveFiles : undefined}
+            files={manual ? { scope: files, candidates: found.profileId === profileId ? found.files : [], onChange: changeFiles, busy: isSearching } : undefined}
             takeRecord={() => {
               const record = recordNext.current;
               recordNext.current = false;

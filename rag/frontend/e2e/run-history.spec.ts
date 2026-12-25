@@ -88,7 +88,7 @@ interface RunRow {
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
   graph_proof_available?: boolean;
   graph_diagnostics?: { seeds: number; duplicate_refs: number; generation_calls: number | null; embedding_calls: number; stops: string[] };
-  graph_search?: { mode: string; strategy: string; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
+  graph_search?: { mode: string; strategy: string; files?: number; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   wiki_run_id?: string | null;
@@ -944,7 +944,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await mockRuns(page, [run(4, {
       run_id: "run-graph", surface: "graph", question: "合成の質問",
       answer_generated: false, citations: [], citation_count: 0,
-      graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2,
+      graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2, files: 3,
         paths: 0, max_hops: 0, partial: false, truncated: false, requested_strategy: "graph", fallback_reason: null },
       graph_diagnostics: { seeds: 7, duplicate_refs: 0, generation_calls: 0, embedding_calls: 1, stops: [] },
     })]);
@@ -952,6 +952,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const summary = page.getByTestId("run-history-summary");
     await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("Graph 検索");
     await expect(summary.locator('[data-run-fact="graphPaths"]')).toHaveCount(0);
+    // 検索を絞ったファイルの数（D-7187）。
+    await expect(summary.locator('[data-run-fact="fileScope"] dd')).toHaveText("3 件");
     await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("埋め込み 1 回");
   });
 

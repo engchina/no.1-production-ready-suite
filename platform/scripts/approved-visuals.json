@@ -97,41 +97,27 @@
     }
   },
   {
-    "issue": 7176,
-    "date": "2026-12-25",
-    "scope": "Graph 検索の図の配置の既定を力学にし、「検索の詳細」「出力」を削除（明暗。desktop・mobile）",
-    "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "7e76c691e051e1e2733f9e10dd5dcb612bcc6b92913b627727d5b8f06697651e",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "769fb620642a4c1cba337706f7bd217e44c91eccaf0e0020a9055e39569fccb8"
-    }
-  },
-  {
-    "issue": 7184,
-    "date": "2026-12-25",
-    "scope": "Graph の図の凡例から、区別にならない「・有向」を外す（明暗。desktop）",
-    "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "3ce5aa586338dba13b616820baac0ade7bc4f7680ede5ac070f323992ae8d6ec",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "4d8a7ad2f22333017220ee1712432c4ee6c01341763064a115d8e9393a321f51"
-    }
-  },
-  {
-    "issue": 7177,
-    "date": "2026-12-25",
-    "scope": "Wiki 検索を図から始める（明暗。desktop・mobile）",
-    "files": {
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "8233529e2001a5defc4fd804448b02e517f9ae84e6fb45a064201e4323af258b",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "6e0b0a2d3152a06b85035f766fd8447cd87b2bacba6210e2afa0e8af26e4e655",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "4783d1fa55ce0090629d6b7980a9273c057b62684947ee8bbf4fcd84cbb01a6a",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "fc995a0d7efb7a386bdd4df5260661df772d7b297cdb70a9b6f84ede56a33854"
-    }
-  },
-  {
     "issue": 7178,
     "date": "2026-12-25",
     "scope": "概念図の「全体」に列・列挙値まで最初から出す（明暗。desktop）",
     "files": {
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "377ea38b64ac42d274f1cfd63a764ec22475a6feb62b6360d6d6b0c2057d30c3",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "e931ab56cbb23f8a9efcee1b6362857ebe6d4788614e3168d83f12f8213dadfd"
+    }
+  },
+  {
+    "issue": 7187,
+    "date": "2026-12-25",
+    "scope": "Graph 検索と Wiki 検索の結果に「ファイル」の絞り込みの欄を足す（明暗。desktop・mobile）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "61fdb382ddb9f5a7ec86f382e2362a2d15bf47eb57fe5ecb821d0dbe845a314b",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "b7eb65872d90fa16bf5fa4bb4635e264d1a320c686fd966829e8bf62b259d638",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "e54f0089b68f8d9940708fdcb73377d2515bddcfff5f8c9b1b620377d558ad19",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "37315a0d70822d012dd4ef3ade1a724a9923d13033dd83ce54d96754584483fe",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "7d8d39f7a7aa522f70d553662db35bd05fb0421c1242ecca434367ae6dd9eb92",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "b52d81003c6e21c04233b76c321be50e2c9fa7eca80d1c56df2f3c7ee2096431",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "01ddf5647c0e359ab7b4a8bea11b22aacd71509561dbeb74fa1980da768c301a",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "d4d5135c07da6cbc18317e321954f374c7385dea918a4f34baf0ac052daf202f"
     }
   },
   {

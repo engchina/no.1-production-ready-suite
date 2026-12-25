@@ -1,3 +1,4 @@
+import type { FileCount } from "@/components/search/file-scope";
 import { passagePageLabel } from "@production-ready/ui";
 import {
   request,
@@ -138,12 +139,13 @@ function validLimit(value: unknown): value is number {
 export function wikiSelectionLimit(value: unknown): number {
   return validLimit(value) ? value : WIKI_SELECTION_LIMIT_FALLBACK;
 }
-function scopePath(scope: WikiScope, path: string, params: Record<string, string> = {}) {
+function scopePath(scope: WikiScope, path: string, params: Record<string, string> = {}, documents: readonly string[] = []) {
   const id = encodeURIComponent(scope.id);
   const base =
     scope.kind === "profile" ? `/api/wiki-search/profiles/${id}` : `/api/knowledge-bases/${id}/wiki/explore`;
   const query = new URLSearchParams(params);
   if (scope.kb && scope.kind === "profile") query.set("kb", scope.kb);
+  for (const id of documents) query.append("document", id);
   return `${base}/${path}?${query}`;
 }
 function get<T>(scope: WikiScope, path: string, params: Record<string, string> = {}, signal?: AbortSignal) {
@@ -159,19 +161,21 @@ export interface WikiHits {
   hit_ids: string[];
   /** 候補がこの件数で切れたとき、その件数。 */
   candidate_limit: number | null;
+  /** 当たったファイル（選んでいないものも含む）。 */
+  files: FileCount[];
   run_id?: string | null;
 }
 export const wikiApi = {
-  scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number; graph_display: GraphDisplay }>(s, "scope", {}, signal),
+  scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number; file_limit?: number; graph_display: GraphDisplay }>(s, "scope", {}, signal),
   /** ページ送り・図内検索・ナレッジベース詳細の読み出し（実行履歴に残さない）。 */
-  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal) =>
-    get<WikiHits>(s, "search", { q, offset: String(offset), limit: String(limit) }, signal),
+  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal, documents?: readonly string[]) =>
+    request<WikiHits>(scopePath(s, "search", { q, offset: String(offset), limit: String(limit) }, documents), { signal }),
   /**
    * 検索ボタンの 1 回（実行履歴に残す。#6128）。配信の最初に実行の id（`onRun`）が届き、画面はその id で処理の経過を
    * 読む（RAG 検索と同じ仕組み。#6247）。結果は配信の `result`。
    */
-  recordedHits: async (s: WikiScope, q: string, offset: number, limit: number, onRun: (runId: string) => void): Promise<WikiHits> => {
-    const path = scopePath(s, "search/stream", { q, offset: String(offset), limit: String(limit) });
+  recordedHits: async (s: WikiScope, q: string, offset: number, limit: number, onRun: (runId: string) => void, documents?: readonly string[]): Promise<WikiHits> => {
+    const path = scopePath(s, "search/stream", { q, offset: String(offset), limit: String(limit) }, documents);
     const res = await openSseStream("GET", path);
     let hits: WikiHits | null = null;
     const outcome = await readSseStream<"done" | (SearchStreamErrorPayload & { status?: number })>(

@@ -1,3 +1,4 @@
+import type { FileCount } from "@/components/search/file-scope";
 import { request, type GraphExecutedStrategy } from "@/lib/api";
 
 export type Scope = { name: string; profileId?: string; kbId?: string };
@@ -30,13 +31,15 @@ export type Result = {
   strategy: GraphExecutedStrategy;
   /** 質問に近い順の原文の ID（`evidence` にある）。 */
   sources?: string[];
+  /** 検索に当たったファイル（選んでいないものも含む）。検索だけが返す。 */
+  files?: FileCount[];
   /** 名前で探したときに当たったエンティティ。ほかの `nodes` は、つながる相手。 */
   hits?: string[];
 };
 
 export type Direction = "both" | "out" | "in";
 export type Search = { limit?: number } & (
-  | { op: "search"; mode: "question" | "browse"; question: string }
+  | { op: "search"; mode: "question" | "browse"; question: string; document_ids?: string[] }
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 

@@ -572,6 +572,7 @@ import { SearchableMultiSelect, SearchableSelectField } from "@production-ready/
   onValueChange={setSelectedIds}
   selectedOptions={chips}           // 候補のページに無い選択済みの名前・状態（任意）
   onQueryChange={setQ}              // 確定した検索語（300ms・Enter・IME の確定後）
+  onOpenChange={onOpenChange}       // 開いた・閉じたとき（任意）。選び終えてから 1 回だけ検索し直す画面で使う（#7187）
   remote={many ? { total, hasMore, loadingMore, searching, onLoadMore } : undefined}
   labels={{ searchPlaceholder: "ナレッジベースを検索して追加…" /* ほか */ }}
 />

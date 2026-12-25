@@ -276,6 +276,7 @@ def _wiki_search(value: object) -> RunWikiSearch:
     conditions = value if isinstance(value, dict) else {}
     kbs = conditions.get("knowledge_bases")
     total = conditions.get("total")
+    files = conditions.get("files")
     return RunWikiSearch(
         knowledge_bases=[
             KnowledgeBaseRef.model_validate(item)
@@ -283,6 +284,7 @@ def _wiki_search(value: object) -> RunWikiSearch:
             if isinstance(item, dict) and item.get("id")
         ],
         total=total if isinstance(total, int) and not isinstance(total, bool) else None,
+        files=files if isinstance(files, int) else 0,
     )
 
 

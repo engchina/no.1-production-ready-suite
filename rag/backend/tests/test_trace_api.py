@@ -629,7 +629,7 @@ async def test_wiki_search_run_starts_a_new_trace_inside_the_http_span(
 ) -> None:
     """Wiki 検索の実行も、画面の要求の HTTP の span を親にしない（新しい trace。#6247）。"""
 
-    async def search(_question: str, _offset: int, _limit: int) -> object:
+    async def search(_question: str, _offset: int, _limit: int, **_: object) -> object:
         return SimpleNamespace(items=[], total=0, model_copy=lambda update: update)
 
     store = RecordingStore()

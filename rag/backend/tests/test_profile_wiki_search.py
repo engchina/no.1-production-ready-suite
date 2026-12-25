@@ -142,6 +142,20 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     keyword.return_value = {"items": items, "total": 2}
     vector.return_value = pages * depth
     assert (await explorer.search("質問", 0, 5)).candidate_limit == depth
+    # ファイルで絞ると、そのファイルだけを探し直す。候補には選んでいないファイルも残す（D-7187）。
+    # 絞ると、選ぶ前の当たりに無かった doc-a の単位も見つかる。件数は選ぶ前の 1 件のまま。
+    more = "f" * 64
+    in_a = {"items": [items[1], {**items[1], "id": more}], "total": 2}
+    keyword.side_effect = [in_a, {"items": items, "total": 2}]
+    vector.side_effect = [pages[:1], pages]
+    embed.reset_mock()
+    narrowed = await explorer.search("質問", 0, 5, documents=["doc-a"])
+    assert narrowed.hit_ids == [U["a1"], more] and narrowed.total == 2
+    assert {(f.id, f.count) for f in narrowed.files} == {("doc-a", 1), ("doc-b", 1)}
+    assert [c.kwargs["filters"].get("include_document_ids") for c in keyword.await_args_list][
+        -2:
+    ] == ['["doc-a"]', None]
+    embed.assert_awaited_once()
 
 
 async def test_handoff_rechecks_hash_bytes_and_access_after_selection(

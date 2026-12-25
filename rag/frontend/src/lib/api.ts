@@ -5439,6 +5439,8 @@ export interface RunDetail extends RunSummary {
     requested_strategy?: GraphRecordedStrategy | null;
     fallback_reason?: GraphFallbackReason | null;
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
+    /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
+    files?: number;
   } | null;
   /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   wiki_search?: RunWikiSearch | null;
@@ -5458,6 +5460,8 @@ export type RunModelUsage = RunModelUsageRecord;
 export interface RunWikiSearch {
   knowledge_bases: { id: string; name: string }[];
   total: number | null;
+  /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
+  files?: number;
 }
 
 /** RAG 検索の実行の条件（#3309）。`filters` は画面が送れる絞り込み（分類・基準日・抽出項目の値）だけ。 */
