@@ -37,7 +37,7 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.accepted": "構築を受け付けました。",
   "knowledgeBases.graph.startError": "受付状況を確認できませんでした。構築履歴を確認してください。",
   "knowledgeBases.graph.actionError": "操作の結果を確認できませんでした。履歴を更新して状態を確認してください。",
-  "knowledgeBases.graph.publishFailed": "検索に反映できませんでした。前の Graph があれば使い続けます。もう一度構築してください。",
+  "knowledgeBases.graph.publishFailed": "検索に反映できませんでした。前の Graph があれば使い続けます。型を指定しているときは型の名前を見直し、もう一度構築してください。",
   "knowledgeBases.graph.cancel": "取り消す",
   "knowledgeBases.graph.cancelTitle": "この構築を取り消しますか？",
   "knowledgeBases.graph.cancelHint": "{date} に受け付けた構築（設定の版 {revision}）を取り消します。",
