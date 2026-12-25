@@ -7443,6 +7443,16 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   await expect(page.getByText("入力と生成 SQL の対応")).toHaveCount(0);
   await expect(page.getByText("入力テンプレート")).toHaveCount(0);
   await expect(page.getByText("生成 SQL の意味")).toHaveCount(0);
+  // 最初の表示で、段の見出しを途中で切らない（#7163）。広い幅では全部を図の中に出す。
+  const laneLabels = panel.locator("[data-ontology-lane-label]");
+  await expect(laneLabels).toHaveCount(4);
+  await expect.poll(() => laneLabels.evaluateAll((labels) => {
+    const frame = labels[0].closest(".react-flow")!.getBoundingClientRect();
+    return labels.map((label) => {
+      const { left, right } = label.getBoundingClientRect();
+      return left >= frame.left && right <= frame.right ? "見える" : right <= frame.left ? "図の外" : "切れる";
+    });
+  })).toEqual(Array(4).fill((page.viewportSize()?.width ?? 0) >= 1024 ? "見える" : "図の外"));
   await expect(page.getByTestId("ontology-node-card-department-table")).toContainText("部署情報");
   await expect(page.getByTestId("ontology-node-card-employee-table")).toContainText("従業員情報");
   await expect(panel.getByTestId("nl2sql-sql-grounding-list")).toContainText("ADMIN.DEPARTMENT");
@@ -7596,6 +7606,15 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
     await canvas.screenshot({ path: process.env.GRAPH_ACCEPTANCE_DIR + "/physical-er-" + testInfo.project.name + ".png" });
   }
   await ontologyViewTab(panel, "接地パス").click();
+  await expect.poll(camera).toBe(groundingCamera);
+  // 「全体」から戻ると図は原点から始まる。範囲合わせが済む前に次の表示へ移っても、その位置を覚えない（#7169）。
+  await panel.getByRole("tablist", { name: "オントロジーグラフ表示モード" }).evaluate(async (list) => {
+    const [grounding, all, physical] = list.querySelectorAll<HTMLElement>('[role="tab"]');
+    for (const tab of [all, grounding, physical, grounding]) {
+      tab.click();
+      await new Promise(requestAnimationFrame);
+    }
+  });
   await expect.poll(camera).toBe(groundingCamera);
   await expect(details.getByRole("heading", { name: "従業員情報", exact: true })).toBeVisible();
   await expect(er).toHaveCount(0);

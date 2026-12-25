@@ -33,7 +33,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { Button, fieldControlClassName, CollapsedListToggle, TabPanel, Tabs, useCollapsedList } from "@production-ready/ui";
-import { GRAPH_OVERVIEW_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, useGraphReadableFit, type GraphEdgeHandleSelection, type GraphNodeDimensions } from "@production-ready/ui/graph";
+import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, useGraphReadableFit, type GraphEdgeHandleSelection, type GraphNodeDimensions } from "@production-ready/ui/graph";
 import { useValuesChanged } from "@/lib/render-sync";
 
 import { t } from "@/lib/i18n";
@@ -334,7 +334,7 @@ function LaneOverlays({ lanes }: { lanes: OntologyGraphSemanticLane[] }) {
             width: 176,
           }}
         >
-          <span data-ontology-lane-label data-graph-detail-only className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-semibold leading-4 text-fg-muted shadow-sm">
+          <span data-ontology-lane-label={lane.id} data-graph-detail-only className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-semibold leading-4 text-fg-muted shadow-sm">
             {t(LANE_LABEL_KEYS[lane.id])}
           </span>
         </div>
@@ -396,20 +396,24 @@ function OntologyFlow({
   const currentViewMode = viewMode ?? internalViewMode;
   const viewTabsId = useId();
   const cameras = useRef(new Map<OntologyGraphViewMode, {
-    viewport: Viewport;
+    viewport?: Viewport;
     node?: string | null;
     edge?: string | null;
     members?: readonly string[];
     positions: Map<string, GraphPoint>;
   }>());
   const switchingView = useRef(false);
+  // 表示を開いた後の範囲合わせ（か復元）が終わる時刻。それより前の位置は途中のものなので、保存しない（#7169）。
+  const settledAt = useRef(Infinity);
   const overview = useViewportStore((store) => store.transform[2] < 0.5);
   const changeViewMode = (nextMode: OntologyGraphViewMode) => {
     if (nextMode === currentViewMode) return;
     cameras.current.set(currentViewMode, {
-      viewport: flow.getViewport(), node: selectedNodeId, edge: selectedEdgeId,
+      viewport: performance.now() >= settledAt.current ? flow.getViewport() : cameras.current.get(currentViewMode)?.viewport,
+      node: selectedNodeId, edge: selectedEdgeId,
       members: selectedMembers, positions: positionOverrides,
     });
+    settledAt.current = Infinity;
     switchingView.current = true;
     const saved = cameras.current.get(nextMode);
     setPositionOverrides(saved?.positions ?? new Map());
@@ -543,15 +547,14 @@ function OntologyFlow({
     setPositionOverrides((current) => applyGraphNodePositionChanges(current, changes));
     setMeasuredById((current) => applyGraphNodeDimensionChanges(current, changes));
   }, []);
-  const fitAll = useCallback((duration = 0, overview = false) => {
-    const canvas = canvasRef.current;
-    const visibleNodes = flow.getNodes();
-    if (!canvas || visibleNodes.length === 0) return;
-    const bounds = flow.getNodesBounds(visibleNodes);
+  /** ノードと段の見出しを含む範囲。lanes を渡すと、その段の見出しだけを加える。 */
+  const boundsWithLaneLabels = useCallback((canvas: HTMLElement, nodes: (string | Node)[], lanes?: ReadonlySet<string | undefined>) => {
+    const bounds = flow.getNodesBounds(nodes);
     let left = bounds.x, top = bounds.y;
     let right = bounds.x + bounds.width, bottom = bounds.y + bounds.height;
     // ViewportPortal のラベルは fitView の対象外。実測範囲を graph 座標に戻して加える。
-    for (const label of canvas.querySelectorAll("[data-ontology-lane-label]")) {
+    for (const label of canvas.querySelectorAll<HTMLElement>("[data-ontology-lane-label]")) {
+      if (lanes && !lanes.has(label.dataset.ontologyLaneLabel)) continue;
       const rect = label.getBoundingClientRect();
       const start = flow.screenToFlowPosition({ x: rect.left, y: rect.top }, { snapToGrid: false });
       const end = flow.screenToFlowPosition({ x: rect.right, y: rect.bottom }, { snapToGrid: false });
@@ -560,7 +563,13 @@ function OntologyFlow({
       right = Math.max(right, end.x);
       bottom = Math.max(bottom, end.y);
     }
-    const area = { x: left, y: top, width: right - left, height: bottom - top };
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }, [flow]);
+  const fitAll = useCallback((duration = 0, overview = false) => {
+    const canvas = canvasRef.current;
+    const visibleNodes = flow.getNodes();
+    if (!canvas || visibleNodes.length === 0) return;
+    const area = boundsWithLaneLabels(canvas, visibleNodes);
     const frame = canvas.querySelector(".react-flow")?.getBoundingClientRect();
     if (!overview || !frame) {
       readableFit({ bounds: area, padding: 24, duration });
@@ -579,7 +588,7 @@ function OntologyFlow({
     void flow.setViewport(graphReadableViewport({
       bounds: area, frame, padding, minZoom: GRAPH_OVERVIEW_MIN_ZOOM,
     }));
-  }, [flow, readableFit]);
+  }, [flow, readableFit, boundsWithLaneLabels]);
   const resetLayout = () => {
     setPositionOverrides(new Map());
     // 上書きクリアの再レンダ後にフィットする(即時だと旧座標でフィットしてしまう)
@@ -673,32 +682,40 @@ function OntologyFlow({
   );
   const layoutPositionsRef = useRef(effectivePositions);
   const highlightNodeIdsRef = useRef(highlightNodeIds);
+  const laneByNodeIdRef = useRef(semanticLayout.laneByNodeId);
   // 最新の配置とハイライトを commit 時に入れる（render 中に ref を書かない）。
   useLayoutEffect(() => {
     layoutPositionsRef.current = effectivePositions;
     highlightNodeIdsRef.current = highlightNodeIds;
+    laneByNodeIdRef.current = semanticLayout.laneByNodeId;
   });
   useEffect(() => {
     if (!canvasVisible) return;
     // React Flow が新しいノード集合を測り終えるのを待ってからフィットする
     const timer = window.setTimeout(() => {
-      const saved = switchingView.current ? cameras.current.get(currentViewMode) : undefined;
+      const saved = switchingView.current ? cameras.current.get(currentViewMode)?.viewport : undefined;
       switchingView.current = false;
+      const duration = saved || prefersReducedMotion() ? 0 : 300;
+      settledAt.current = performance.now() + duration;
       if (saved) {
-        void flow.setViewport(saved.viewport);
+        void flow.setViewport(saved);
         return;
       }
       const highlightTargets = (currentViewMode === "grounding" ? highlightNodeIdsRef.current ?? [] : []).filter((id) =>
         layoutPositionsRef.current.has(id)
       );
-      if (highlightTargets.length > 0) {
-        readableFit({ nodes: highlightTargets, padding: 24, duration: prefersReducedMotion() ? 0 : 300 });
+      const canvas = canvasRef.current;
+      if (canvas && highlightTargets.length > 0) {
+        // 段の見出しも、読める縮尺で横に収まるときは含める。収まらない幅では、強調したノードを優先する（#7163）。
+        const area = boundsWithLaneLabels(canvas, highlightTargets, new Set(highlightTargets.map((id) => laneByNodeIdRef.current.get(id))));
+        const fits = area.width * GRAPH_READABLE_MIN_ZOOM <= canvas.clientWidth - 48;
+        readableFit({ ...(fits ? { bounds: area } : { nodes: highlightTargets }), padding: 24, duration });
       } else {
-        fitAll(prefersReducedMotion() ? 0 : 300);
+        fitAll(duration);
       }
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [currentViewMode, stateKey, highlightSignature, flow, canvasVisible, fitAll, readableFit]);
+  }, [currentViewMode, stateKey, highlightSignature, flow, canvasVisible, fitAll, readableFit, boundsWithLaneLabels]);
 
   // インスペクタ等の外部選択で対象が画面外のときだけ、そのノードへセンタリングする
   // (fitView での全体リセットはしない。ズームは現状維持ベース)。
