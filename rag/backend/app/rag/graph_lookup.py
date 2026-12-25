@@ -76,17 +76,20 @@ class Found:
         return sorted(ranks, key=lambda key: (ranks[key], key))
 
 
-def same_build[T](conn: OracleConnectionProtocol, keys: list[str], read: Callable[[], T]) -> T:
+def same_build[T](
+    conn: OracleConnectionProtocol, keys: list[str], read: Callable[[], T], *, again: bool = True
+) -> T:
     """番号を選んでから中身を読むまでに版が替わったら、1 回だけ読み直す。
 
     番号は版ごとに振るので、別の版の中身を読むと、空や別のノードの図になる。
+    ノードの ID を受け取る操作は `again=False` にする。ID は版を含み、読み直しても見つからない。
     """
 
     def builds() -> dict[str, str]:
         return {kb: head.build_id for kb in keys if (head := graph_head(conn, kb))}
 
     before = builds()
-    for _ in range(2):
+    for _ in range(1 + again):
         value = read()
         after = builds()
         if after == before:

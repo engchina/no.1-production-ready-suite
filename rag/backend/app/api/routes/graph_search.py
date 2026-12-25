@@ -322,7 +322,9 @@ def _browse(
         graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
         return only, order, waiting, truncated, graph
 
-    only, order, waiting, truncated, graph = same_build(conn, keys, read)
+    only, order, waiting, truncated, graph = same_build(
+        conn, keys, read, again=operation == "search"
+    )
     # 隣は起点を除いて数える。経路は経路の数で分け、エンティティは図の上限まで入れる。
     nodes = most if operation == "paths" else limit + int(operation == "neighbors")
     limits = replace(_DISPLAY_LIMITS, paths=limit) if operation == "paths" else _DISPLAY_LIMITS

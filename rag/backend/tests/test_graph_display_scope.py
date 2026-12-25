@@ -254,7 +254,7 @@ def test_names_read_a_bounded_number_of_related_items(
     assert len(data["nodes"]) == 8 and not data["truncated"]
 
 
-@pytest.mark.parametrize("path", ["search", "find", "neighbors"])
+@pytest.mark.parametrize("path", ["search", "find"])
 @pytest.mark.parametrize("rebuilds", [1, 2])
 def test_a_rebuild_between_the_reads_is_read_again_once(
     store: Store, post: Callable[..., Any], path: str, rebuilds: int
@@ -275,10 +275,7 @@ def test_a_rebuild_between_the_reads_is_read_again_once(
             store.build += "+"
 
     store.on_load = rebuild
-    args = {"find": {"name": "名前"}, "neighbors": {"node_id": "n", "max_hops": 1}}.get(path, {})
-    # 隣は、読み直した版でも起点が見つかる形にする（ID は版を含むので、実際は見つからない）。
-    if path == "neighbors":
-        args["node_id"] = item_key("a", "b1+", "n", 1)
+    args = {"find": {"name": "名前"}}.get(path, {})
     if rebuilds == 2:
         post(path, status=404, **args)
         return
@@ -424,3 +421,56 @@ def test_a_rebuild_during_a_question_is_read_again_once(
         return
     assert [node["label"] for node in data["nodes"]] == ["名前3", "名前1", "名前2"]
     assert {node["build_id"] for node in data["nodes"]} == {"b1+"} and len(data["edges"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "operation"),
+    [
+        ("page", "neighbors"),
+        ("page", "paths"),
+        ("mcp", "neighbors"),
+        ("mcp", "paths"),
+        ("mcp", "entity"),
+    ],
+)
+def test_a_rebuild_makes_the_given_node_unavailable(
+    store: Store,
+    post: Callable[..., Any],
+    ask: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    operation: str,
+) -> None:
+    """ID は版を含むので、読み直しても見つからない。「つながりが無い」と答えずに失敗にする。
+
+    integration: component
+    """
+
+    def locate(_conn: object, _heads: object, items: list[str]) -> dict[str, set[int]]:
+        found = {n for n in store.nodes if store.key(n) in items}
+        return {"a": found} if found else {}
+
+    monkeypatch.setattr(lookup, "locate", locate)
+    store.normalize = False
+    store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 4)}
+    store.edges = {1: (1, 2)}
+    start, end = store.key(1), store.key(2)
+
+    def rebuild() -> None:
+        store.build = "b1+"
+
+    store.on_load = rebuild
+    if path == "page":
+        nodes = {"source_id": start, "target_id": end}
+        post(operation, status=404, **({"node_id": start} if operation == "neighbors" else nodes))
+        return
+    scope = {"search_answer_profile_id": "p"}
+    args: tools.Scope
+    if operation == "neighbors":
+        args = tools.Neighbors(**scope, node_id=start)
+    elif operation == "entity":
+        args = tools.Entity(**scope, node_id=start)
+    else:
+        args = tools.Paths(**scope, source_id=start, target_id=end)
+    with pytest.raises(KeyError):
+        tools._read(Mock(), args)
