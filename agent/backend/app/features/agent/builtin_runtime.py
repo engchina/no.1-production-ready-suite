@@ -135,6 +135,7 @@ from app.features.agent import (
     data_scope,
     external_writes,
     file_scope,
+    pdf_convert,
     report_fields,
     report_runtime,
     run_budget,
@@ -268,6 +269,7 @@ from app.features.agent.output_fields import (
     record_output_tool,
     without_output_record_sections,
 )
+from app.features.agent.pdf_tool import PDF_CREATE_TOOL, pdf_create_tool
 from app.features.agent.pptx_tool import pptx_create_tool
 from app.features.agent.rag_retrieval_state import retrieval_notice
 from app.features.agent.report_contract import AnswerPlan, FinalSelection, ReportOutputContract
@@ -399,6 +401,7 @@ tool_registry.register(*xlsx_create_tool())
 tool_registry.register(*docx_create_tool())
 tool_registry.register(*pptx_create_tool())
 tool_registry.register(*markdown_create_tool())
+tool_registry.register(*pdf_create_tool())
 tool_registry.register(*sandbox.sandbox_run_tool())
 # 業務データを含む trace を外部（OpenAI）へ送らない。
 set_tracing_disabled(True)
@@ -2997,6 +3000,15 @@ def rag_lookup_instructions(
     return "\n".join(lines)
 
 
+def _tool_unavailable_reason(name: str) -> str | None:
+    """サーバーの設定・部品が足りず、いま渡せないツールの理由（渡せるなら None）。"""
+    if name == sandbox.SANDBOX_RUN_TOOL:
+        return sandbox.unavailable_reason()
+    if name == PDF_CREATE_TOOL:
+        return pdf_convert.unavailable_reason()
+    return None
+
+
 def build_function_tools(
     run_id: str,
     tool_names: list[str],
@@ -3069,11 +3081,11 @@ def build_function_tools(
         if decision == ToolPolicyDecision.DENY:
             recorder.excluded[definition.name] = UNDECLARED_CALL_POLICY_DENIED
             continue
-        if definition.name == sandbox.SANDBOX_RUN_TOOL and (reason := sandbox.unavailable_reason()):
-            # Sandbox を使えない間は渡さない（#5128。ほかのツールで答えられるので Run は続ける）。
+        if reason := _tool_unavailable_reason(definition.name):
+            # いま使えないツールは渡さない（#5128・#7197。Run はほかのツールで続ける）。
             recorder.excluded[definition.name] = UNDECLARED_CALL_UNAVAILABLE
             runtime_repository.note_builtin_warning(
-                run_id, f"{reason}コマンドの実行のツールを使わずに実行します。"
+                run_id, f"{reason}「{definition.title}」のツールを使わずに実行します。"
             )
             continue
 

@@ -150,7 +150,7 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 ツールを使う。組み込み Runtime は、Agent の選択 Skill が要求するツールの和集合だけをモデルに渡す（指示への列挙だけで
 権限を表現せず、渡すツールの一覧を実体として絞る）。
 
-組み込みの Skill と初期の業務 Agent（#1573・#5342・#5837・#5867）:
+組み込みの Skill と初期の業務 Agent（#1573・#5342・#5837・#5867・#7197）:
 
 | Skill の ID | 名前 | 使うツール |
 |---|---|---|
@@ -163,6 +163,7 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `docx-create` | Word 作成 | Control Plane のツール `docx_create`（#5837。Word のファイルを新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `pptx-create` | PowerPoint 作成 | Control Plane のツール `pptx_create`（#5837。PowerPoint のファイルを新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `markdown-create` | Markdown 作成 | Control Plane のツール `markdown_create`（#5867。Markdown のファイル（.md）を新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
+| `pdf-create` | PDF 作成 | Control Plane のツール `docx_create`・`pptx_create`・`pdf_create`（#7197。Word・PowerPoint のファイルを作り、PDF に変換する。サーバーに LibreOffice と字体があるときだけ `pdf_create` が渡る。外部の Agent では使えない） |
 | `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。会話の添付を渡し、作ったファイルを受け取れる〔#5130〕。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
 | `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
@@ -194,7 +195,7 @@ Agent では、モデルが回答を書く（#5867）。
   読まれなかった。#1846）。
 - 仕様の検証は公式の `skills-ref`（`tests/test_skill_md_spec.py`）。`metadata` のツールが RAG / NL2SQL の MCP の契約
   （`platform/contracts/mcp/`）にあることも確かめる。Control Plane のツールを宣言するスキル（`control-plane:<ツール>`。
-  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`command-run`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
+  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`command-run`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
   schema）にあることを確かめる。`description` に MCP サーバーの名前は要らず、`compatibility` に業務 Agent 専用であることを
   書く。第三者の資料を元にするスキルは、許諾の全文（`LICENSE.txt`）と出典・変更点（`NOTICE`）をフォルダに置く
   （読み込みは無視し、書き出しの zip には入れる）。
@@ -230,9 +231,9 @@ Agent では、モデルが回答を書く（#5867）。
 | `rag-search` | RAG 検索アシスタント | `rag-search` |
 | `rag-search-data` | RAG 検索＋データアシスタント | `rag-search-and-data` |
 | `data-query` | データ照会アシスタント | `structured-data-query` |
-| `file-create` | ファイル作成アシスタント | `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create` |
+| `file-create` | ファイル作成アシスタント | `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create` |
 
-ファイル作成アシスタント（#5837・#5867）は、ファイルを作る 4 つのスキル（Excel・Word・PowerPoint・Markdown）を
+ファイル作成アシスタント（#5837・#5867・#7197）は、ファイルを作る 5 つのスキル（Excel・Word・PowerPoint・Markdown・PDF）を
 すべて持ち、どの形式で作るかはモデルが選ぶ（コードで振り分けない）。MCP 接続（RAG・NL2SQL）を使わず、ファイルの
 内容を会話と添付だけから取る。調べるスキル（RAG・データ）とファイルを作るスキルの組み合わせは組み込みにせず、
 利用者がスキルを選んで業務 Agent を作る（RAG だけのスキルと組み合わせると、RAG の回答で Run を終えずにモデルが
@@ -249,8 +250,9 @@ Agent では、モデルが回答を書く（#5867）。
 
 6 個は builtin（`runtime.BUILTIN_AGENT_IDS`）で、削除できず、保存済みの snapshot に無ければ読み込みで足す（v1 を公開
 した状態。前の分だけを保存した環境にも、足りない分が入る。Oracle の保存先では、読み込みで足した業務 Agent の行は
-内容を変えたときに書く）。組み込みの業務 Agent に後からスキルを足しても、保存済みの業務 Agent のスキルの一覧は
-読み込みで書き換えない（未リリースのため、その移行は持たない）。保存済みの `default` が前の組み込みの内容（名前が「汎用業務 Agent」のまま、か #5342 より前の「資料・データ横断
+内容を変えたときに書く）。保存済みの `file-create` が、PDF 作成のスキルを足す前の内容のままなら、新しい
+内容を次の版として公開する（#7197）。今の内容の版が既にあれば、利用者が前の版へ戻したものとして変えない。組み込みの内容を
+変えるときは、前の値を `runtime._PREVIOUS_BUILTIN_FIELDS` に残す。保存済みの `default` が前の組み込みの内容（名前が「汎用業務 Agent」のまま、か #5342 より前の「資料・データ横断
 アシスタント」の内容）のままなら、新しい内容を次の版として公開する（前の版は残す。冪等。利用者が変えた内容は残す）。
 廃止した `rag-research`（資料調査アシスタント。#5342）は、下書きとすべての版が前の組み込みの内容のままなら読み込みで
 外して削除の印を付け、変えていたら組織の業務 Agent（由来 `runtime`）として残す（`runtime._migrate_builtin_agent`）。
