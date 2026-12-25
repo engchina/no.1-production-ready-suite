@@ -13,8 +13,9 @@ from app.schemas.graph_search import GraphEdge, GraphPath, GraphSearchRequest, G
 # 1 件の履歴に残す実体と関係の数。超えた検索は、件数だけを残して見直しの対象にしない。
 _MAX_ITEMS = 2000
 
-# 廃止した項目（#7174）。以前の実行履歴の指紋と照合できるように、当時の既定値で計算する。
+# 廃止した項目（#7174・#7184）。以前の実行履歴の指紋と照合できるように、当時の既定値で計算する。
 _RETIRED_EDGE = {
+    "directed": True,
     "manual": False,
     "same_identity": False,
     "peer_kb_id": None,
