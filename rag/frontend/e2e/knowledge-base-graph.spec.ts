@@ -476,6 +476,7 @@ test("ナレッジベース詳細の図は 300 件で始まり、100 件ずつ�
   const canvas = canvasOf(page);
   await expect.poll(() => graphCount(canvas, "nodes"), { timeout: 15_000 }).toBe(300);
   await expect(page.getByTestId("wiki-graph-range")).toContainText("（460 件中 300 件）");
+  await page.getByTestId("wiki-graph-layout").evaluate((el) => el.scrollIntoView({ block: "center" }));
   await shot(page, info, "kb-300");
   await area.getByRole("button", { name: "さらに表示（残り 160 件）" }).click();
   await expect.poll(() => graphCount(canvas, "nodes"), { timeout: 15_000 }).toBe(400);
@@ -486,6 +487,7 @@ test("ナレッジベース詳細の図は 300 件で始まり、100 件ずつ�
   await expect(page.getByTestId("wiki-graph-max")).toContainText("図に出せるのは 450 件までです。枝を折りたたむかノードを外すと、続きを表示できます。");
   const more = area.getByRole("button", { name: "さらに表示（残り 10 件）" });
   await expect(more).toBeDisabled();
+  await page.getByTestId("wiki-graph-layout").evaluate((el) => el.scrollIntoView({ block: "center" }));
   await shot(page, info, "kb-max");
   // ノードを外して空きを作ると、続きを足せる。外した文書は戻さない。
   await page.locator("[data-graph-explorer] > div").first().evaluate((el) => {
