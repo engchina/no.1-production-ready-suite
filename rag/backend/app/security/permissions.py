@@ -417,9 +417,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
         )
         for method, path in (
             ("GET", "/scope"),
-            ("GET", "/search"),
+            # 質問を URL に載せないよう、読み取りでも本文で受け取る（#7195）。
+            ("POST", "/search"),
             # 記録する検索の配信（ナレッジベース詳細の範囲は記録しないので 404。#6247）。
-            ("GET", "/search/stream"),
+            ("POST", "/search/stream"),
             ("GET", "/documents"),
             ("GET", "/document-count"),
             ("GET", "/documents/{document_id}/tree"),

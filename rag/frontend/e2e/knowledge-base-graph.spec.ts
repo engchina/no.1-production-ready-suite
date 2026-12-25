@@ -166,9 +166,18 @@ async function data(page: Page, options: Partial<Controls> = {}) {
   );
   await page.route(/\/api\/(?:wiki-search\/profiles\/[^/]+|knowledge-bases\/[^/]+\/wiki\/explore)\//, (r) => {
     const url = new URL(r.request().url());
-    controls.calls.push(url);
     const parts = url.pathname.split("/");
     const end = parts.at(-1);
+    if (end === "search" || end === "stream") {
+      // 質問は本文で受け取る（#7195）。`calls` では、ほかの照会と同じ形で読めるように URL の値として残す。
+      expect(url.search).not.toMatch(/[?&](q|question|document)=/);
+      const body = r.request().postDataJSON() as { question: string; offset: number; limit: number; document_ids: string[] };
+      url.searchParams.set("q", body.question);
+      url.searchParams.set("offset", String(body.offset));
+      url.searchParams.set("limit", String(body.limit));
+      for (const id of body.document_ids) url.searchParams.append("document", id);
+    }
+    controls.calls.push(url);
     const q = url.searchParams;
     const offset = Number(q.get("offset") ?? 0);
     const limit = Number(q.get("limit") ?? 25);
@@ -983,7 +992,7 @@ test("検索中の回転は 1 つだけで、検索の条件の行のボタン�
   await data(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream\?/, async (r) => { await pending; return r.fallback(); });
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream/, async (r) => { await pending; return r.fallback(); });
   await page.goto("/wiki-search");
   await selectSearchAnswerProfile(page, profiles[0].name);
   await page.locator("#wiki-question").fill("資料の確認方法");
@@ -1027,8 +1036,8 @@ test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わっ�
   await expect(progress).toBeVisible();
   // ページ送りの読み出しが失敗しても、「再試行」は記録しない読み出しのまま（実行履歴に 2 件目を作らない）。
   let failNext = true;
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\?.*offset=50/, (r) => {
-    if (!failNext) return r.fallback();
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search(?:\?|$)/, (r) => {
+    if (!failNext || (r.request().postDataJSON() as { offset: number }).offset !== 50) return r.fallback();
     failNext = false;
     return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
   });
@@ -1063,7 +1072,7 @@ test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再
   // 1 回目の配信は失敗し、再試行の配信は成功する（trace も送った回に合わせる）。
   let streams = 0;
   await mockTraceApi(page, () => savedSpanProgress(WIKI_RUN_ID, streams > 1 ? wikiRunSpans() : wikiRunSpans(2, "failed"), { terminal: streams > 1 ? "done" : "failed" }));
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream\?/, (r) => {
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream/, (r) => {
     streams += 1;
     if (streams > 1) return r.fallback();
     return r.fulfill({

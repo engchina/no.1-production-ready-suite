@@ -257,6 +257,18 @@ class WikiUnitConnections(BaseModel):
     document_links: list[WikiDocumentLink] = Field(default_factory=list)
 
 
+class WikiSearchQuery(BaseModel):
+    """Wiki 検索の質問と範囲。URL の長さの上限に当たらないよう、本文で受け取る（#7195）。"""
+
+    question: str = Field(min_length=1, max_length=8000)
+    # 検索を絞るファイル（#7187）。
+    document_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+        default_factory=list
+    )
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
 class WikiNeighborhoodQuery(BaseModel):
     """検索に当たった単位（関連の高い順）。"""
 
