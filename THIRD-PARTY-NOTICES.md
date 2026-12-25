@@ -348,10 +348,10 @@ Copyright 2019 Kenneth Reitz
 
 | package | 入れるもの | ライセンス（Oracle Linux の package の記載の要約） |
 |---|---|---|
-| `libreoffice-core`・`libreoffice-writer`・`libreoffice-impress`・`libreoffice-calc` | RAG の前処理（Office → PDF、`.doc` → `.docx`）。別の process で起動する | (MPLv1.1 or LGPLv3+) and LGPLv3 and LGPLv2+ and BSD and MPLv2.0 ほか |
+| `libreoffice-core`・`libreoffice-writer`・`libreoffice-impress`・`libreoffice-calc` | RAG の前処理（Office → PDF、`.doc` → `.docx`）と、Agent の PDF のファイルの作成（Writer・Impress。#7197）。別の process で起動する | (MPLv1.1 or LGPLv3+) and LGPLv3 and LGPLv2+ and BSD and MPLv2.0 ほか |
 | `poppler-utils` | RAG の parser（`parser-unstructured` の PDF の画像化） | (GPLv2 or GPLv3) and GPLv2+ and LGPLv2+ and MIT。別の process のコマンドとして起動する |
 | `tesseract`・`tesseract-langpack-eng`・`tesseract-langpack-jpn` | RAG の parser の OCR | ASL 2.0（Apache-2.0） |
-| `google-noto-sans-cjk-ttc-fonts`・`google-noto-serif-cjk-ttc-fonts` | LibreOffice の PDF 化の書体 | OFL（OFL-1.1） |
+| `google-noto-sans-cjk-ttc-fonts`・`google-noto-serif-cjk-ttc-fonts` | LibreOffice の PDF 化の書体（Agent は Sans だけ） | OFL（OFL-1.1） |
 | `nginx`・`firewalld`・`git`・`openssl`・`policycoreutils-python-utils`・`gcc`・`gcc-c++`・`make` ほか | 配信・firewall・配備の道具（`SUITE_OS_PACKAGES`・`BASE_SYSTEM_PACKAGES`） | 各 package の記載のとおり |
 
 ## 任意の部品（配備は入れない）
@@ -371,6 +371,7 @@ Copyright 2019 Kenneth Reitz
 | `skills/xlsx-create/` | Apache-2.0 | 組み込みのスキル「Excel 作成」（#5837）。`anthropics/skills` の `skills/xlsx/SKILL.md`（commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba`）の指針を元に、Agent のツール `xlsx_create` 向けに日本語で書き直した。スクリプト・コードの実行の記述は含まない。許諾の全文 `LICENSE.txt` と、出典・変更点を書いた `NOTICE` を同じディレクトリに置く（スキルの書き出しの zip と、Claude Code の plugin の配布にも入る） |
 | `skills/docx-create/` | Apache-2.0 | 組み込みのスキル「Word 作成」（#5837）。`anthropics/skills` の `skills/docx/SKILL.md`（commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba`）の指針を元に、Agent のツール `docx_create` 向けに日本語で書き直した。スクリプト・コードの実行・既存のファイルの編集の記述は含まない。許諾の全文 `LICENSE.txt` と、出典・変更点を書いた `NOTICE` を同じディレクトリに置く（スキルの書き出しの zip と、Claude Code の plugin の配布にも入る） |
 | `skills/pptx-create/` | Apache-2.0 | 組み込みのスキル「PowerPoint 作成」（#5837）。`anthropics/skills` の `skills/pptx/SKILL.md`（commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba`）の指針を元に、Agent のツール `pptx_create` 向けに日本語で書き直した。スクリプト・コードの実行・既存のファイルとテンプレートの編集・配色と画像の記述は含まない。許諾の全文 `LICENSE.txt` と、出典・変更点を書いた `NOTICE` を同じディレクトリに置く（スキルの書き出しの zip と、Claude Code の plugin の配布にも入る） |
+| `skills/pdf-create/` | Apache-2.0 | 組み込みのスキル「PDF 作成」（#7197）。上の `skills/docx-create/`・`skills/pptx-create/` の指針（元は `anthropics/skills` の `skills/docx`・`skills/pptx`、commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba`）を元に、Agent のツール `pdf_create` 向けに書いた。許諾の全文 `LICENSE.txt` と、出典・変更点を書いた `NOTICE` を同じフォルダに置く |
 | `skills/markdown-create/` | Apache-2.0 と MIT | 組み込みのスキル「Markdown 作成」（#5867）。`K-Dense-AI/claude-scientific-skills` の `skills/markdown-mermaid-writing/`（commit `a92663a0214b3b9fa1ba6b958284ffd919c00a0c`。Apache-2.0。元の出典は `SuperiorByteWorks-LLC/agent-project`）と、`github/awesome-copilot` の `instructions/markdown.instructions.md`・`instructions/markdown-gfm.instructions.md`（commit `b1537c6d96f660d54bcb5a9c6a40ab0a4518448e`。MIT）の指針を元に、Agent のツール `markdown_create` 向けに日本語の業務文書の書き方として書き直した。見出しの絵文字・テンプレート・Mermaid CLI での描画の確認の記述は含まない。Apache-2.0 の全文 `LICENSE.txt` と、MIT の全文と出典・変更点を書いた `NOTICE` を同じディレクトリに置く（スキルの書き出しの zip と、Claude Code の plugin の配布にも入る） |
 
 ### NVIDIA/auto-ontology の LICENSE 全文

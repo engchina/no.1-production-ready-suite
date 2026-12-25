@@ -32,6 +32,8 @@ dependencies = [
   "python-docx>=1.2",
   # 業務 Agent のツール `pptx_create` が PowerPoint のファイル（グラフを含む）を作る（#5837）。
   "python-pptx>=1.0.2",
+  # 業務 Agent のツール `pdf_create` が、作った PDF を確かめる（#7197。system_settings_backend が既に使う版）。
+  "pypdf>=7.2,<8",
   # ツールの引数を input schema で検証する（#2630）。openai-agents → mcp が既に使う版を直接の依存に
   # する（新しい package は入れない）。
   "jsonschema>=4.26,<5",

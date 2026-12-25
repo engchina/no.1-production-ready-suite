@@ -1960,10 +1960,18 @@ jobs:
           path: agent/backend/.mypy_cache
           lockfile: agent/backend/uv.lock
 
+      # 業務 Agent のツール pdf_create の実物の変換を確かめる（#7197。字体の置き換えは偽の soffice では確かめられない）。
+      - name: Install LibreOffice and the PDF font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libreoffice-writer libreoffice-impress fontconfig fonts-noto-cjk
+
       # ruff format / ruff check / mypy / pytest / 検証 evidence の dry-run / release chain の rehearsal / bandit / pip-audit。
       - name: Run backend checks
         run: scripts/check-all.sh
         env:
+          AGENT_TEST_REQUIRE_LIBREOFFICE: "1"
           SKIP_FRONTEND: "1"
           SKIP_AUDIT: ${{ needs.changes.outputs.agent_deps == 'true' && '0' || '1' }}
           UV_SYNC_ARGS: "--locked --dev"
