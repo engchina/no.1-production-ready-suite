@@ -1,7 +1,6 @@
-import { Banner, Button, Card, CardContent, CardHeader, CardTitle, DataTable, Disclosure, FormSkeleton, FormStatus, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, OffsetPagination, PAGE_SIZE_OPTIONS, SaveErrorBanner, StatusBadge, Switch, TimedLoadingState, type StatusVariant } from "@production-ready/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle, DataTable, Disclosure, FormSkeleton, FormStatus, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, OffsetPagination, PAGE_SIZE_OPTIONS, StatusBadge, TimedLoadingState, type StatusVariant } from "@production-ready/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, CircleCheck, Clock, FileText, History, Hourglass, RotateCcw, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { BookOpen, CircleCheck, Clock, FileText, History, Hourglass, type LucideIcon } from "lucide-react";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -29,6 +28,11 @@ function WikiStatusBadge({ status, count }: { status: string; count?: number }) 
   return <StatusBadge variant={badge.variant} icon={badge.icon} label={count == null ? label : t("wiki.legendItem", { label, count })} />;
 }
 
+/** 待機・構築中の文書の数。 */
+function activeCount(data: KnowledgeBaseWikiData | undefined): number {
+  return (data?.counts.QUEUED ?? 0) + (data?.counts.RUNNING ?? 0);
+}
+
 function failureReason(code: string | null | undefined): string {
   if (!code) return "—";
   const key = `wiki.failure.${code}`;
@@ -36,7 +40,7 @@ function failureReason(code: string | null | undefined): string {
   return t((["timeout", "build_failed", "authorization_changed"].includes(code) ? key : "wiki.failure.build_failed") as I18nKey);
 }
 
-/** KB ごとの Wiki の背景構築の指定と、所属文書の構築状態（#4941・#5466）と、最下部の Wiki の図（#5502）。 */
+/** KB の Wiki の構築の操作（#7162）と、所属文書の構築状態（#5466）と、最下部の Wiki の図（#5502）。 */
 export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: string; editable: boolean }) {
   const cache = useQueryClient();
   const canBuild = useAuth().hasPermission(CAPABILITY_PERMISSIONS.wikiBuild);
@@ -49,28 +53,20 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
     queryKey: key,
     queryFn: () => api.getKnowledgeBaseWiki(id, offset, limit),
     placeholderData: keepPreviousData,
-    // 構築は背景で進むので、有効な間だけ状態を読み直す。
-    refetchInterval: (current) => (current.state.data?.enabled ? 5000 : false),
+    // 構築は背景で進むので、待機・構築中の文書がある間だけ状態を読み直す。
+    refetchInterval: (current) => (activeCount(current.state.data) > 0 ? 5000 : false),
   });
-  const [retryStatus, setRetryStatus] = useState<{ tone: "success" | "danger"; message: string } | null>(null);
-  const saved = (data: KnowledgeBaseWikiData) => cache.setQueryData(key, data);
-  const update = useMutation({ mutationFn: (enabled: boolean) => api.setKnowledgeBaseWiki(id, enabled, offset, limit), onSuccess: saved });
-  const retry = useMutation({
-    mutationFn: () => api.retryKnowledgeBaseWiki(id, offset, limit),
-    // 応答は待機へ戻した後の状態。押した直後に一覧と件数が変わり、結果を起点のボタンの直下に出す。
-    onSuccess: (data, failed: number) => {
-      saved(data);
-      setRetryStatus({ tone: "success", message: failed > 0 ? t("wiki.retryQueued", { count: failed }) : t("wiki.retryResumed") });
-    },
-    onError: () => setRetryStatus({ tone: "danger", message: t("wiki.retryError") }),
+  const build = useMutation({
+    mutationFn: () => api.buildKnowledgeBaseWiki(id, offset, limit),
+    // 応答は待機に入れた後の状態。押した直後に件数と一覧が変わる。
+    onSuccess: (data, _count: number) => cache.setQueryData(key, data),
   });
   const data = query.data;
   const counts = data?.counts ?? {};
   const failed = counts.FAILED ?? 0;
   const ready = counts.READY ?? 0;
   const total = data?.documents?.total ?? 0;
-  const blocked = data?.blocked_reason === "actor_unavailable";
-  const showRetry = canBuild && Boolean(data?.enabled) && (failed > 0 || blocked || retry.isPending || retryStatus != null);
+  const targets = (counts.NOT_BUILT ?? 0) + (counts.STALE ?? 0) + failed;
   const progressLabel = failed > 0 ? t("wiki.progressFailed", { ready, total, failed }) : t("wiki.progress", { ready, total });
   return <Card data-testid="knowledge-base-wiki">
     <CardHeader><CardTitle className="flex items-center gap-2 text-base"><BookOpen className="size-4 text-fg-muted" aria-hidden />{t("wiki.title")}</CardTitle></CardHeader>
@@ -78,18 +74,18 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
       {!data && query.isPending ? <TimedLoadingState label={t("wiki.loading")}><FormSkeleton fields={1} actions={false} /></TimedLoadingState> : null}
       {!data && query.isError ? <DataLoadFailure error={query.error} fallback={t("wiki.loadError")} onRetry={() => void query.refetch()} retrying={query.isFetching} /> : null}
       {data ? <>
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <p className="text-sm font-medium">{t("wiki.build")}</p>
-            <p id={`wiki-build-help-${id}`} className="text-xs text-fg-muted">{t("wiki.buildHelp")}</p>
-            {canBuild ? null : <p id={`wiki-build-denied-${id}`} className="text-xs text-fg-muted">{t("wiki.buildDenied")}</p>}
+        <div className="space-y-2">
+          <div id={`wiki-build-help-${id}`} className="space-y-1 text-xs text-fg-muted">
+            <p>{t("wiki.buildHelp")}</p>
+            {canBuild ? null : <p>{t("wiki.buildDenied")}</p>}
+            {total > 0 ? <p className="tnum">{targets > 0 ? t("wiki.buildTargets", { count: targets }) : t("wiki.buildNoTargets")}</p> : null}
           </div>
-          <Switch aria-label={t("wiki.build")} aria-describedby={`wiki-build-help-${id}${canBuild ? "" : ` wiki-build-denied-${id}`}`} checked={data.enabled} onCheckedChange={(enabled) => { retry.reset(); setRetryStatus(null); update.mutate(enabled); }} disabled={!editable || !canBuild || update.isPending} className="shrink-0" />
+          <div>
+            <Button variant="secondary" size="sm" icon={BookOpen} aria-describedby={`wiki-build-help-${id}`} loading={build.isPending} disabled={!editable || !canBuild || (targets === 0 && !build.isPending)} onClick={() => build.mutate(targets)}>{t("wiki.build")}</Button>
+          </div>
+          {build.isSuccess ? <FormStatus tone="success" message={t("wiki.buildQueued", { count: build.variables })} /> : null}
+          {build.isError ? <FormStatus tone="danger" message={t("wiki.buildError")} /> : null}
         </div>
-        {/* 切り替えの失敗は、押したスイッチの行の直下に出す（カードの末尾へ送らない。messaging.md §10.1。#6212）。 */}
-        <SaveErrorBanner testId="knowledge-base-wiki-save-error" message={update.error ? t("wiki.saveError") : null} attemptKey={update.submittedAt} />
-        <p aria-live="polite" className="text-sm text-fg-muted">{t(data.enabled ? "wiki.enabled" : "wiki.disabled")}</p>
-        {data.enabled && blocked ? <Banner severity="warning" title={t("wiki.blocked.title")}>{t("wiki.blocked.actor")}</Banner> : null}
         {total === 0 ? <p className="text-sm text-fg-muted">{t("wiki.empty")}</p> : (
           <div className="space-y-2 rounded-md border border-border bg-surface-sunken px-3 py-2" data-testid="knowledge-base-wiki-progress">
             <p aria-live="polite" className="tnum text-xs font-medium text-fg">{progressLabel}</p>
@@ -99,14 +95,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
             </ul>
           </div>
         )}
-        {showRetry ? <div className="min-w-0 space-y-2" data-testid="knowledge-base-wiki-retry">
-          {blocked ? <p className="text-xs leading-relaxed text-fg-muted">{t("wiki.retryHelpBlocked")}</p> : null}
-          <div>
-            <Button variant="secondary" size="sm" icon={RotateCcw} loading={retry.isPending} disabled={!editable || (failed === 0 && !blocked && !retry.isPending)} onClick={() => { update.reset(); setRetryStatus(null); retry.mutate(failed); }}>{t("wiki.retry")}</Button>
-          </div>
-          {retryStatus ? <FormStatus tone={retryStatus.tone} message={retryStatus.message} /> : null}
-        </div> : null}
-        {total > 0 && data.documents ? <WikiDocuments page={data.documents} paging={paging} expanded={failed > 0 || retryStatus != null} /> : null}
+        {total > 0 && data.documents ? <WikiDocuments page={data.documents} paging={paging} expanded={failed > 0 || !build.isIdle} /> : null}
       </> : null}
       {/* Wiki の図はカードの最下部に常に置く。構築の状態の読み込みと別に、開いたときだけ読む（#5502）。 */}
       <KnowledgeBaseGraphView knowledgeBaseId={id} name={name} />
@@ -115,7 +104,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
 }
 
 /**
- * 文書ごとの構築状態。失敗があるとき・再試行の結果を出しているときは開いた状態で出す（再試行で失敗が待機に
+ * 文書ごとの構築状態。失敗があるとき・構築を始めた後は開いた状態で出す（構築し直して失敗が待機に
  * 変わっても畳まず、変わった行を見せ続ける）。表は状態色の面に置かず、失敗は行の状態と理由・進捗の件数で示す。
  */
 function WikiDocuments({ page, paging, expanded }: { page: Page<KnowledgeBaseWikiDocument>; paging: ReturnType<typeof useClientListPaging>; expanded: boolean }) {

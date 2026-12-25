@@ -74,7 +74,7 @@ DDL の正本は `rag/artifacts/oracle-schema.sql` の `-- section: knowledge_ba
 
 | 表 | 主な列 |
 |---|---|
-| `rag_knowledge_bases` | `knowledge_base_id`・`tenant_id_hash`・`name`（tenant の中で大文字小文字を区別せず一意）・`description`・`status`（`ACTIVE` / `ARCHIVED`）・`extraction_fields`（項目抽出の定義。§8.4.1a）・`wiki_build_actor_uuid`（Wiki の構築を始めた利用者）・`created_at`・`updated_at`・`archived_at`。`retrieval_config`（JSON。Wiki の構築の指定 `wiki_build_enabled` を持つ。§6.1）。`default_search_mode` は保存値を返すだけで、検索には使わない |
+| `rag_knowledge_bases` | `knowledge_base_id`・`tenant_id_hash`・`name`（tenant の中で大文字小文字を区別せず一意）・`description`・`status`（`ACTIVE` / `ARCHIVED`）・`extraction_fields`（項目抽出の定義。§8.4.1a）・`wiki_build_actor_uuid`（使っていない。Wiki の構築の実行者は `rag_wiki_documents.owner_user_uuid`。#7162）・`created_at`・`updated_at`・`archived_at`。`retrieval_config`（JSON。使っていない。§6.1）。`default_search_mode` は保存値を返すだけで、検索には使わない |
 | `rag_document_knowledge_bases` | `knowledge_base_id`・`document_id`（2 つで主キー）・`tenant_id_hash`・`assigned_at`・`assigned_by_user_id_hash`。索引は `(document_id, knowledge_base_id)` と `(tenant_id_hash, knowledge_base_id, assigned_at DESC)` |
 | `rag_role_knowledge_bases` | ロールが使えるナレッジベース（対象範囲。§7.1） |
 
@@ -113,7 +113,7 @@ migration `20260930_001_default_descriptions` も説明が空の DEFAULT に同�
 - アーカイブ済みの KB でも所属文書の一覧（`GET /api/documents?knowledge_base_id=`）は所属を返す。検索対象から外すのは検索の SQL だけ（#282）。
 - アーカイブ済みの KB は変更しない。`PATCH`・文書の追加（`POST .../documents`）・外す（`DELETE .../documents/{document_id}`）・項目抽出の定義の保存は 409 を返す（画面の読み取り専用と同じ。#961）。
 - `POST` / `PATCH` の `adapter_config` は受け付けない（#302）。指定すると（`null` や `{}` でも）422「adapter_config は指定できません。…」を返し、何も保存しない。KB は取込・検索の設定を持たない（[agents/settings-responsibility.md](./agents/settings-responsibility.md)）。応答の `adapter_config` と `default_search_mode` は保存値を読み取り用に返すだけで、取込・検索のどちらでも使わない（`default_search_mode` は書き込みも受けるが、動作は変わらない）。
-- `retrieval_config` は KB の Wiki の構築の指定（`wiki_build_enabled`。`app/rag/wiki_models.py` の `WIKI_BUILD_KEY`）を持つ JSON。Wiki の指定は `PUT /api/knowledge-bases/{knowledge_base_id}/wiki` で変える（構築を指定した利用者も記録する）。`POST` / `PATCH` の `retrieval_config` は受け付けない（#6189）。指定すると（`null` や `{}` でも）422「retrieval_config は指定できません。…」を返し、何も保存しない。作成した KB の `retrieval_config` は空で、`PATCH` はこの列を書かない。応答（`KnowledgeBaseDetail.retrieval_config`）は保存値を返す。
+- `retrieval_config` は使っていない JSON の列。以前の Wiki の構築の指定（`wiki_build_enabled`）が残っていても読まない（#7162）。`POST` / `PATCH` の `retrieval_config` は受け付けない（#6189）。指定すると（`null` や `{}` でも）422「retrieval_config は指定できません。…」を返し、何も保存しない。作成した KB の `retrieval_config` は空で、`PATCH` はこの列を書かない。応答（`KnowledgeBaseDetail.retrieval_config`）は保存値を返す。
 
 作成 payload:
 

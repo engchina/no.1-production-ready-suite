@@ -1279,7 +1279,7 @@ class Settings(
         default=30.0,
         ge=1.0,
         le=3600.0,
-        description="Wiki の構築の対象を照合する間隔（秒）。通知の漏れと再起動から回復する。",
+        description="始めた Wiki の構築の続きを拾う間隔（秒）。通知の漏れと再起動から回復する。",
     )
     rag_wiki_embedding_source_chars: int = Field(
         default=4096,

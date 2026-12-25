@@ -229,8 +229,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             (
                 WIKI_BUILD,
                 "Wiki の構築の実行",
-                "Wiki の自動構築の有効・無効の切り替えと再試行ができます。"
-                "構築にはモデルの利用料金がかかります。",
+                "Wiki を構築できます。構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_EDIT,
@@ -242,7 +241,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
                 GRAPH_BUILD,
                 "Graph の構築の実行",
                 "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。"
-                "構築にはモデルの利用料金がかかります。",
+                "Wiki を構築できます。構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_PUBLISH,

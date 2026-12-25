@@ -29,7 +29,7 @@ async function setupGraphSearch(page: Page) {
   await page.route("**/api/documents**", (route) => route.fulfill({ json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }) }));
   await page.route("**/api/knowledge-bases/kb-A**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/wiki")) return route.fulfill({ json: apiEnvelope({ enabled: false, counts: {}, documents: { items: [], total: 0 } }) });
+    if (path.endsWith("/wiki")) return route.fulfill({ json: apiEnvelope({ counts: {}, documents: { items: [], total: 0 } }) });
     if (path.endsWith("/extraction-fields")) return route.fulfill({ json: apiEnvelope({ fields: [], inherits_default: true }) });
     return route.fulfill({ json: apiEnvelope(kb) });
   });
