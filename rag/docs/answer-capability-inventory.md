@@ -1,10 +1,10 @@
 ---
 title: "検索・回答の能力の一覧（必須 / 任意と縮退）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: rag
 created: 2026-10-25
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # 検索・回答の能力の一覧（必須 / 任意と縮退）
@@ -136,7 +136,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | `runtime_terms` | 登録用語の照合に失敗し、全文検索の文に語を足さずに続行 | `rag/packages/rag_engine/rag_engine/generation/answering.py::_prepare_term_context` |
 | `query_overflow` | 全文検索の超限補完に使う語の抽出（失敗は未検索として保存し、既存根拠を維持する） | `rag/packages/rag_engine/rag_engine/retrieval/query_overflow.py::search_overflow_requests` |
 | `entity_expansion` | 実体の拡張 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._entity_expansion` |
-| `graph` | 公開 Graph の原文の取得（失敗時は通常検索を続行。統合後の失効は回答を停止） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._search` |
+| `graph` | 公開 Graph の原文の取得（一部の KB の失敗は残りの結果で、全部の失敗は通常検索だけで続行。統合後の失効は回答を停止） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._search` |
 | `reference_graph` | 原文の参照経路の探索 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._graph_expansion` |
 | `reference_resolve` | 参照先の解決 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._reference_expansion` |
 | `reference_load` | 参照先の chunk の読み込み | `rag/backend/app/rag/answer_engine.py::AnswerEngine._reference_expansion` |
