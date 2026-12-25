@@ -850,7 +850,7 @@ class WikiGraphStore:
 
         ``document`` を渡すと、その文書と参照でつながる文書を参照の多い順に返す。
         返す文書と、それより前の文書（と ``document``）の間の参照は、向きと種類ごとの件数に
-        まとめて返す。続きを足すと、足した文書と図にある文書の間の線もそろう（#7177）。
+        まとめて返す。展開で先に図へ入った文書との間は ``document_links`` で引く（#7177）。
         """
         scope = await self._scope(kb_id)
         links = await self._document_links(scope)

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Plus, Search } from "lucide-react";
 import { GraphInspector, GraphInspectorHeader, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
@@ -33,7 +33,7 @@ import { documentRoots, hitRoots, originalQuery, unitNode } from "./wiki-graph-l
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
-import { sourcePick, wikiApi, type GraphDisplay, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
+import { sourcePick, wikiApi, type GraphDisplay, type WikiHits, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
 
 /** 記録する Wiki 検索の進み。`runId` は配信の最初に届く（届く前の失敗は空）。 */
 export interface WikiRunUpdate {
@@ -76,6 +76,8 @@ interface Props {
 
 // 詳細を図の右に並べても図の操作領域を保てる幅。サイドバーを除いた実寸で判定する。
 const SPLIT_MIN_WIDTH = 768;
+/** 画面を開いた・検索した回の番号（読み出しの key に入れ、前の回の結果を使い回さない）。 */
+let visits = 0;
 
 function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: number | null | undefined): string | null {
   if (vectorRank != null && keywordRank != null) return t("wiki.search.matchHybrid");
@@ -96,6 +98,8 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  */
 export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, selectionLimit, display, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
   const base = ["wiki-explorer", scope] as const;
+  // 検索・図の読み出しは、開いた回・検索の回ごとに読み直す（前の回の結果で図を始めない。#7177）。
+  const [visit] = useState(() => (visits += 1));
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
   const box = useRef<HTMLDivElement>(null);
@@ -113,7 +117,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   const [sheet, setSheet] = useState(false);
   const [find, setFind] = useState("");
   const [cursor, setCursor] = useState(0);
-  // 図に無いが詳細に出している原文（Wiki 検索の検索結果の行・詳細の関係の相手。図には足さない）。
+  // 図に無くても詳細に出す原文（検索結果の行・詳細の関係の相手・上限で図に入らない当たり）。
   const [inspected, setInspected] = useState<WikiGraphNode | null>(null);
   // チェックボックスで選ぶ途中（原文を照合している）の行と、その失敗。
   const [picking, setPicking] = useState<readonly string[]>([]);
@@ -160,7 +164,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
   const recordedSearch = useRef(false);
   const hits = useQuery({
-    queryKey: [...base, "search", question, offset, pageSize],
+    queryKey: [...base, "search", visit, question, offset, pageSize],
     queryFn: async (context) => {
       recordedSearch.current = takeRecord?.() ?? false;
       if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal);
@@ -188,16 +192,18 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   });
   // 図の候補の先頭。Wiki 検索は当たった原文の全部（一覧のページに関係なく同じ）とその隣を 1 回で、
   // ナレッジベース詳細は参照の多い文書を読む（#7177）。
-  const hitIds = hits.data?.hit_ids ?? [];
+  // 図は検索 1 回に 1 つ。最初に読めた当たりで決め、一覧のページ送りの結果や失敗では変えない。
+  const [figureHits, setFigureHits] = useState<WikiHits | null>(null);
+  if (hits.data && !figureHits) setFigureHits(hits.data);
   const first = useQuery({
-    queryKey: [...base, "figure", searchMode ? hitIds : null],
-    queryFn: async ({ signal }) => searchMode ? hitRoots(await wikiApi.neighborhood(scope, hitIds, signal))
+    queryKey: [...base, "figure", visit],
+    queryFn: async ({ signal }) => searchMode ? hitRoots(await wikiApi.neighborhood(scope, figureHits!.hit_ids, signal))
       : documentRoots(await wikiApi.documentGraph(scope, 0, display.initial_nodes, undefined, signal)),
-    enabled: !searchMode || (!hits.isFetching && hitIds.length > 0),
+    enabled: !searchMode || Boolean(figureHits?.hit_ids.length),
     retry: false,
   });
   const found = useQuery({
-    queryKey: [...base, "find", find],
+    queryKey: [...base, "find", visit, find],
     queryFn: ({ signal }) => wikiApi.hits(scope, find, 0, WIKI_GRAPH_SETTINGS.resultPage, signal),
     enabled: knowledgeBase && !searchMode && Boolean(find.trim()),
     retry: false,
@@ -208,8 +214,18 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   useEffect(() => {
     if (!first.data || placed.current) return;
     placed.current = true;
-    void start(first.data, hits.data?.hit_ids);
-  }, [first.data, hits.data, start]);
+    void start(first.data, figureHits?.hit_ids);
+  }, [figureHits, first.data, start]);
+  // 図内検索の当たりへ移る。図が上限で入らない当たりは、詳細を開いて見せる（#7177）。
+  const showMatch = useCallback(async (node: WikiGraphNode) => {
+    const drawn = await reveal(node);
+    camera.current?.focusNode(node.id);
+    setInspected(node);
+    setSelection([node.id]);
+    if (drawn) return;
+    setInspector(true);
+    if (narrow) setSheet(true);
+  }, [narrow, reveal]);
   // 図内検索の当たりを今の図に足し、強調する（ナレッジベース詳細。#5881 で消えた検索）。当たりと図にある原文の
   // 間の関係も一緒に引く（#5953）。
   const added = useRef("");
@@ -222,25 +238,21 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     camera.current?.fit();
     void run(async () => {
       await place(nodes, WIKI_GRAPH_SETTINGS.knowledgeBaseSearch, { matched: nodes.map((node) => node.id) });
-      if (!nodes[0]) return;
-      await reveal(nodes[0]);
-      camera.current?.focusNode(nodes[0].id);
-      setSelection([nodes[0].id]);
+      if (nodes[0]) await showMatch(nodes[0]);
     });
-  }, [find, found.data, place, reveal, run]);
+  }, [find, found.data, place, run, showMatch]);
 
   function moveMatch(step: number) {
     const items = found.data?.items ?? [];
     if (!items.length) return;
     const next = (cursor + step + items.length) % items.length;
     setCursor(next);
-    const node = unitNode(items[next]);
-    void run(async () => { await reveal(node); camera.current?.focusNode(node.id); setSelection([node.id]); });
+    void run(() => showMatch(unitNode(items[next])));
   }
 
   const nodes = graph.state.nodes;
   const hitRows: WikiGraphNode[] = useMemo(() => (hits.data?.items ?? []).map((hit) => unitNode(hit)), [hits.data]);
-  // 選択は図の節点。Wiki 検索は、図に無い原文（検索結果の行・詳細から開いた関係の相手）も詳細に出せる。
+  // 選択は図の節点。図に無い原文（検索結果の行・詳細から開いた関係の相手・上限で入らない当たり）も詳細に出せる。
   const known = (id: string) => nodes.get(id) ?? (inspected?.id === id ? inspected : undefined) ?? (searchMode ? hitRows.find((row) => row.id === id) : undefined);
   const selectedNodes = selection.map((id) => known(id) ?? (id.startsWith("more:") ? moreNode(id) : undefined)).filter((node): node is WikiGraphNode => Boolean(node));
   const selectedEdge = selection.length === 1 ? graph.state.edges.get(selection[0]) : undefined;
@@ -257,13 +269,13 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     onSelectUnit(unit?.kind === "unit" ? unit.id : "");
   }
   /**
-   * 一覧・詳細から選ぶ。ナレッジベース詳細は、図に無ければ足してから選ぶ。Wiki 検索は図に足さず、
-   * 詳細にだけ出す（図に足すのは「関連を展開」）。
+   * 一覧・詳細から選ぶ。図に無いものも詳細に出す。ナレッジベース詳細は図にも足す（上限なら詳細だけ）。
+   * Wiki 検索は図に足さない（図に足すのは「関連を展開」）。
    */
   function pick(item: WikiGraphNode) {
     if (!nodes.has(item.id)) {
-      if (searchMode) setInspected(item);
-      else add([item]);
+      setInspected(item);
+      if (!searchMode) add([item]);
     }
     choose([item.id], item);
     if (narrow) setSheet(true);
@@ -329,7 +341,9 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     const next = navItems[navIndex + delta];
     if (next) pick(next);
   }
-  const outsideGraph = Boolean(searchMode && view !== "results" && node && node.kind === "unit" && !nodes.has(node.id));
+  const atLimit = nodes.size >= display.max_nodes;
+  const outsideGraph = view !== "results" && node && node.kind !== "more" && !nodes.has(node.id)
+    ? t(atLimit ? "wiki.search.outsideGraphFull" : "wiki.search.outsideGraphNotice") : undefined;
 
   const detail = selectedEdge ? (
     <RelationInspector scope={scope} edge={selectedEdge} edges={graph.state.edges} nodes={nodes} onPick={pick} />
@@ -403,13 +417,12 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   ) : hits.data.total === 0 ? (
     <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
   ) : null;
-  const candidateLimit = hits.data?.candidate_limit ? <p className="text-xs text-fg-muted">{t("wiki.search.candidateLimit", { count: hits.data.candidate_limit })}</p> : null;
-  // 図の候補を読み込んで、最初に置くまで。
-  const figureFallback = (skeleton: ReactNode) => (searchMode ? hitsFallback(skeleton) : null) ?? (first.isError && !first.data ? (
+  const candidateLimit = figureHits?.candidate_limit ? <p className="text-xs text-fg-muted">{t("wiki.search.candidateLimit", { count: figureHits.candidate_limit })}</p> : null;
+  // 図の候補を読み込んで、最初に置くまで（当たりが決まった後の一覧の失敗は、図に出さない）。
+  const figureFallback = (skeleton: ReactNode) => (searchMode && !figureHits?.total ? hitsFallback(skeleton) : null) ?? (first.isError && !first.data ? (
     <ApiErrorState error={first.error} fallback={t("wiki.graph.error")} onRetry={() => void first.refetch()} />
   ) : graph.state.generation === 0 ? skeleton : null);
   const counts = rootCounts(graph.state);
-  const atLimit = nodes.size >= display.max_nodes;
   // 狭い幅の Wiki 検索は、タブが 3 つで段からあふれるので図の件数を付けない（件数は図と一覧の上にも出る）。
   const figureCount = narrow && searchMode ? undefined : nodes.size || undefined;
 

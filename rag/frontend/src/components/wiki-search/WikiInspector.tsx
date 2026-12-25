@@ -112,8 +112,8 @@ interface Props {
   toggle?: (pick: WikiPick) => void;
   /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
   selectionLimit: number;
-  /** 図（関係図・一覧）を開いている間に、図に含まれない検索結果の原文を表示しているか。 */
-  outsideGraph?: boolean;
+  /** 図（関係図・一覧）を開いている間に、図に無いものを表示しているときの案内。 */
+  outsideGraph?: string;
 }
 
 function useOriginal(scope: WikiScope, node: WikiGraphNode) {
@@ -151,7 +151,7 @@ export function WikiInspector(props: Props) {
   );
 }
 
-function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph = false }: Props) {
+function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)", false);
   const idPrefix = mobile ? "wiki-sheet-tabs" : "wiki-detail-tabs";
   const unit = node.kind === "unit";
@@ -229,7 +229,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
         {outsideGraph && (
           <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{t("wiki.search.outsideGraphNotice")}</span>
+            <span>{outsideGraph}</span>
           </p>
         )}
         {unit && (

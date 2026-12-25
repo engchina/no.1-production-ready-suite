@@ -60,7 +60,7 @@ export interface WikiGraphState {
   owners: Map<string, string>;
   /** 強調する節点（ナレッジベース詳細は図内検索の当たり、Wiki 検索は検索の当たり）。折りたたんでも残す。 */
   matched: Set<string>;
-  /** 図にあるほかの原文との関係を照会した原文（足した原文だけを次に照会する。#5953）。 */
+  /** 図にあるほかの原文・文書との関係を照会した原文と文書（足したものだけを次に照会する。#5953）。 */
   linked: Set<string>;
   /** 「さらに表示」で図に順に足す候補。 */
   roots: WikiRoots;
@@ -89,7 +89,7 @@ export function replaceWikiGraph(state: WikiGraphState, nodes: readonly WikiGrap
   return addToWikiGraph(next, nodes, edges, { matched });
 }
 
-/** ノードと線を足す（既にあるノードは内容だけ更新し、展開元は変えない）。`linked` は関係を照会した原文。 */
+/** ノードと線を足す（既にあるノードは内容だけ更新し、展開元は変えない）。`linked` は関係を照会した原文と文書。 */
 export function addToWikiGraph(
   state: WikiGraphState,
   nodes: readonly WikiGraphNode[],
@@ -278,14 +278,18 @@ export function wikiGraphRows(state: WikiGraphState): WikiGraphRow[] {
 }
 
 /**
- * 関係を照会する原文（#5953）。`adding`（これから足す原文）と、まだ照会していない図の原文を先頭に、図の原文を
- * `limit` 件（API の上限）まで返す。新しい原文が無い・原文が合わせて 1 件以下なら空（照会しない）。
+ * 関係を照会する原文と文書（#5953・#7177）。種類ごとに、これから足すもの（`adding`）と、まだ照会していない図のものを先頭に、
+ * 図にあるものを `limit` 件（API の上限）まで返す。新しいものが無い・合わせて 1 件以下なら空（照会しない）。
  */
-export function unitsToConnect(state: WikiGraphState, limit: number, adding: readonly string[] = []): string[] {
-  const present = [...state.nodes.values()].filter((node) => node.kind === "unit").map((node) => node.id);
-  const fresh = [...new Set([...adding, ...present.filter((id) => !state.linked.has(id))])];
-  const ids = [...new Set([...fresh, ...present])];
-  return fresh.length && ids.length > 1 ? ids.slice(0, limit) : [];
+export function nodesToConnect(state: WikiGraphState, limit: number, adding: readonly WikiGraphNode[] = []): { units: string[]; documents: string[] } {
+  const pick = (kind: WikiNodeKind) => {
+    const idsOf = (nodes: Iterable<WikiGraphNode>) => [...nodes].filter((node) => node.kind === kind).map((node) => node.id);
+    const present = idsOf(state.nodes.values());
+    const fresh = [...idsOf(adding), ...present.filter((id) => !state.linked.has(id))];
+    const ids = [...new Set([...fresh, ...present])];
+    return fresh.length && ids.length > 1 ? ids.slice(0, limit) : [];
+  };
+  return { units: pick("unit"), documents: pick("document") };
 }
 
 /** 描く図。両端がある線だけ、まだ出していない隣接は展開元に「さらに展開」の点を付ける。 */

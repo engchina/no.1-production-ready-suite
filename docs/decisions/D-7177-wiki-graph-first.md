@@ -42,7 +42,7 @@ guards:
 
 ## 守るテスト
 
-- `rag/frontend/e2e/knowledge-base-graph.spec.ts`: 選ばなくても図に出ること、選んでも図が変わらないこと、続き・上限の案内（D-7177）
+- `rag/frontend/e2e/knowledge-base-graph.spec.ts`: 選ばなくても図に出ること、選んでも図が変わらないこと、続き・上限の案内、検索し直すと図を作り直すこと、一覧の失敗で図が消えないこと（D-7177）
 - `rag/backend/tests/test_wiki_graph_api.py`: 当たり・隣の順と、照会の本数が原文の数で増えないこと（D-7177）
 - `rag/backend/tests/test_wiki_answer_sources.py::test_selected_only_answers_without_search_or_expansion`・`test_selection_over_the_limit_is_rejected`・`test_selected_only_keeps_the_first_chunk_of_the_document`（D-7177）
 - `rag/backend/tests/test_answer_file_review.py`（D-7177。資料の数の上限）

@@ -7,6 +7,7 @@ import {
   edgeKey,
   emptyWikiGraph,
   keepWikiNodes,
+  nodesToConnect,
   moreId,
   recordNeighbors,
   remainingNeighbors,
@@ -15,7 +16,6 @@ import {
   rootCounts,
   showNeighbors,
   takeRoots,
-  unitsToConnect,
   wikiGraphRows,
   type WikiGraphNode,
   type WikiNeighbor,
@@ -98,19 +98,21 @@ describe("wiki graph model", () => {
     expect(wikiGraphRows(state).some((row) => row.node.kind === "more")).toBe(false);
   });
 
-  it("asks for connections once per newly added unit, new units first, within the API limit", () => {
-    let state = replaceWikiGraph(emptyWikiGraph(), [node("doc", "document"), node("u1")], []);
-    // 原文が 1 件だけなら照会しない。
-    expect(unitsToConnect(state, 200)).toEqual([]);
-    // これから足す原文（図内検索の当たり）と、図にある原文を合わせて照会する。
-    expect(unitsToConnect(state, 200, ["u2", "u3"])).toEqual(["u2", "u3", "u1"]);
-    state = addToWikiGraph(state, [node("u2"), node("u3")], [], { linked: ["u1", "u2", "u3"] });
-    // 照会済みの原文だけなら照会しない。
-    expect(unitsToConnect(state, 200)).toEqual([]);
-    // 展開で足した原文を先頭に、上限まで。文書・章節は含めない。
+  it("asks for connections once per newly added unit or document, new ones first, within the API limit", () => {
+    const none = { units: [], documents: [] };
+    let state = replaceWikiGraph(emptyWikiGraph(), [node("d1", "document"), node("u1")], []);
+    // 種類ごとに 1 件だけなら照会しない。
+    expect(nodesToConnect(state, 200)).toEqual(none);
+    // これから足すもの（図内検索の当たり・「さらに表示」の文書）と、図にあるものを合わせて照会する。
+    expect(nodesToConnect(state, 200, [node("u2"), node("u3"), node("d2", "document")])).toEqual({ units: ["u2", "u3", "u1"], documents: ["d2", "d1"] });
+    state = addToWikiGraph(state, [node("u2"), node("u3")], [], { linked: ["u1", "u2", "u3", "d1"] });
+    // 照会済みのものだけなら照会しない。
+    expect(nodesToConnect(state, 200)).toEqual(none);
+    // 展開で足したものを先頭に、上限まで。章節は含めない。
     state = addToWikiGraph(state, [node("u4"), node("sec", "section")], []);
-    expect(unitsToConnect(state, 200)).toEqual(["u4", "u1", "u2", "u3"]);
-    expect(unitsToConnect(state, 2)).toEqual(["u4", "u1"]);
+    expect(nodesToConnect(state, 200)).toEqual({ units: ["u4", "u1", "u2", "u3"], documents: [] });
+    expect(nodesToConnect(state, 2).units).toEqual(["u4", "u1"]);
+    expect(nodesToConnect(addToWikiGraph(state, [node("d2", "document")], []), 200).documents).toEqual(["d2", "d1"]);
     // 外した原文は照会の記録からも消える（足し直したらもう一度照会する）。図を置き換えると記録は空になる。
     state = removeWikiNodes(addToWikiGraph(state, [], [], { linked: ["u4"] }), ["u4"]);
     expect(state.linked.has("u4")).toBe(false);

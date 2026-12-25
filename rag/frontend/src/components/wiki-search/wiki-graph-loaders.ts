@@ -74,26 +74,35 @@ export interface WikiRootPage {
   nodes: WikiGraphNode[];
   edges: WikiGraphEdge[];
   total: number;
+  /** `edges` に、候補どうしの関係がすべて入っている（図を始めるときに照会し直さない）。 */
+  connected: boolean;
 }
 export function documentRoots(graph: WikiDocumentGraph): WikiRootPage {
-  return { nodes: graph.documents.map(documentNode), edges: documentLinks(graph), total: graph.total };
+  return { nodes: graph.documents.map(documentNode), edges: documentLinks(graph), total: graph.total, connected: true };
 }
 export function hitRoots(found: WikiNeighborhood): WikiRootPage {
   const nodes = found.nodes.map((item) => ({
     ...(item.kind === "document" ? documentNode({ id: item.id, document_id: item.document_id, name: item.document_name }) : unitNode(item)),
     owner: item.owner_id ?? undefined,
   }));
-  return { nodes, edges: connectionEdges(found.connections), total: nodes.length };
+  return { nodes, edges: connectionEdges(found.connections), total: nodes.length, connected: false };
 }
 
-/**
- * 文書の参照の相手（文書の展開と、図内検索で足した文書の線で使い回す）。
- * ponytail: 参照の多い順に図の上限の件数まで。1 つの文書の相手がそれを超えたら、続きを読む形にする。
- */
-export function fetchDocumentNeighbors(client: QueryClient, scope: WikiScope, id: string, limit: number): Promise<WikiDocumentGraph> {
+/** 文書の参照の相手を、`page` 件ずつ最後まで読む（文書の展開で使い回す）。 */
+export function fetchDocumentNeighbors(client: QueryClient, scope: WikiScope, id: string, page: number): Promise<Pick<WikiDocumentGraph, "documents" | "links">> {
   return client.fetchQuery({
     queryKey: documentNeighborsKey(scope, id),
-    queryFn: ({ signal }) => wikiApi.documentGraph(scope, 0, limit, id, signal),
+    queryFn: async ({ signal }) => {
+      const documents: WikiDocumentGraph["documents"] = [];
+      const links: WikiDocumentGraph["links"] = [];
+      for (let more = true; more; ) {
+        const next = await wikiApi.documentGraph(scope, documents.length, page, id, signal);
+        documents.push(...next.documents);
+        links.push(...next.links);
+        more = next.has_more && next.documents.length > 0;
+      }
+      return { documents, links };
+    },
     staleTime: 60_000,
   });
 }

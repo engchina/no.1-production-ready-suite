@@ -184,7 +184,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     if (isSearching || (manual && !required.check())) return;
     // 検索できるナレッジベースが無いときは結果の欄が出ず、始めた処理の経過を終える読み出しが走らない。
     if (!scope.id || noKbs || (manual && !available.isSuccess)) return;
-    void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
+    // 検索し直したら、詳細の関係・原文も読み直す（検索と図は検索の回ごとに読む）。
+    void client.invalidateQueries({ queryKey: ["wiki-explorer"], refetchType: "none" });
     if (screen.full) setShowQuestion(false);
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
