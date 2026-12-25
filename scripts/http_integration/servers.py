@@ -8,6 +8,7 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
@@ -52,7 +53,13 @@ def shutdown(proc: subprocess.Popen[bytes]) -> None:
 def running_servers(
     directory: Path, browser: str = "", database: dict[str, str] | None = None
 ) -> Iterator[Client]:
+    def report_errors() -> None:
+        # 呼び出し側の検査が先に失敗しても、落ちた要求を CI のログに残す（#7204）。
+        for path in sorted(directory.glob("server-error-*")):
+            print(path.name, path.read_text(), sep="\n", file=sys.stderr)
+
     with ExitStack() as stack:
+        stack.callback(report_errors)
         patch = stack.enter_context(pytest.MonkeyPatch.context())
         patch.delenv("PYTHONOPTIMIZE", raising=False)
         for name in list(os.environ):
