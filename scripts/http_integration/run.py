@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import socket
 import sys
@@ -14,6 +15,7 @@ from typing import Any
 uvicorn = importlib.import_module("uvicorn")
 support = importlib.import_module("boundary_support")
 config_module = importlib.import_module("pr_backend_core.config")
+logging_module = importlib.import_module("pr_backend_core.logging")
 
 
 def main() -> None:
@@ -44,19 +46,23 @@ def main() -> None:
             await send({"type": "http.response.body", "body": b""})
             return
 
-        def mark_error() -> None:
-            (support.shared_dir() / ("server-error-" + product)).touch()
+        def mark_error(detail: str) -> None:
+            # 失敗した要求を後から特定できるよう、method・path と状態だけを残す（#7204）。
+            # query・本文・例外の文言は、認証情報や質問を含み得るので残さない。
+            request = f"{scope.get('method', scope['type'])} {scope.get('path', '')}"
+            with (support.shared_dir() / ("server-error-" + product)).open("a") as log:
+                log.write(f"{request} {detail}\n")
 
         async def checked_send(message: Any) -> None:
             if message.get("status", 0) >= 500:
-                mark_error()
+                mark_error(str(message["status"]))
             await send(message)
 
         try:
             support.apply_changes(product)
             await app(scope, receive, checked_send)
-        except Exception:
-            mark_error()
+        except Exception as error:
+            mark_error(json.dumps(logging_module.safe_exception_fields(error)))
             raise
 
     sock = socket.socket(fileno=int(sys.argv[3]))
