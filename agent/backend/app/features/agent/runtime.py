@@ -123,6 +123,7 @@ from app.features.agent.run_claim import RunClaim
 from app.features.agent.skills import (
     DOCX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
+    PDF_CREATE_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     RAG_CHAT_AND_DATA_SKILL_ID,
     RAG_CHAT_SKILL_ID,
@@ -1695,6 +1696,7 @@ class AgentRuntimeRepositoryContract(Protocol):
     def save_file_artifact(
         self, run_id: str, *, file_name: str, mime_type: str, data: bytes
     ) -> Artifact: ...
+    def discard_file_artifact(self, run_id: str, artifact_id: str) -> None: ...
     def read_artifact_file(self, run_id: str, artifact_id: str) -> ArtifactFile: ...
     def save_file_link(self, hashed: str, link: mcp_file_url.FileLink) -> None: ...
     def file_link(self, hashed: str) -> mcp_file_url.FileLink | None: ...
@@ -2312,6 +2314,48 @@ class AgentRuntimeRepository:
                 self._discard_artifact_file(run_id, artifact.id)
             raise ArtifactFileError(FILE_RUN_CLOSED, "終わった実行にはファイルを保存できません。")
         return artifact.model_copy(deep=True)
+
+    def discard_file_artifact(self, run_id: str, artifact_id: str) -> None:
+        """ファイルの成果物を Run から外し、中身を消す（PDF に置き換えた元のファイル。#7197）。
+
+        無い成果物・終わった Run では何もしない。
+        """
+        with self._lock:
+            run = self._require_run(run_id)
+            kept = [
+                item
+                for item in run.artifacts
+                if item.id != artifact_id or item.kind != FILE_ARTIFACT_KIND
+            ]
+            if _is_terminal(run.status) or len(kept) == len(run.artifacts):
+                return
+            run.artifacts = kept
+            self._append_event(
+                run,
+                RunEventType.RUNTIME_EVENT,
+                "PDF に置き換えた元のファイルを外しました。",
+                {"artifact_id": artifact_id},
+            )
+            run.updated_at = _now()
+            self._mark_run_changed(run)
+            self._persist_locked()
+        self._discard_artifact_files(run_id, [artifact_id])
+
+    def _discard_artifact_files(self, run_id: str, artifact_ids: Sequence[str]) -> None:
+        """Run から外した成果物の中身を消す（I/O。lock の外で呼ぶ）。
+
+        成果物はもう Run に無いので、消せなくても読めない（残った中身は Run の行を消すときに
+        消える）。
+        """
+        for artifact_id in artifact_ids:
+            try:
+                self._discard_artifact_file(run_id, artifact_id)
+            except Exception:  # 中身の後始末の失敗で処理を止めない
+                logger.warning(
+                    "agent_artifact_file_discard_failed",
+                    extra={"run_id": run_id, "artifact_id": artifact_id},
+                    exc_info=True,
+                )
 
     def read_artifact_file(self, run_id: str, artifact_id: str) -> ArtifactFile:
         """成果物のファイル（ダウンロード）。ファイルの成果物でない・中身が無い・合わないなら
@@ -4345,17 +4389,7 @@ class AgentRuntimeRepository:
             )
             run.updated_at = _now()
             self._persist_locked()
-        # 中身の削除（I/O）は lock の外で行う。成果物はもう Run に無いので、消せなくても読めない
-        # （残った中身は Run の行を消すときに消える）。
-        for artifact_id in dropped_files:
-            try:
-                self._discard_artifact_file(run_id, artifact_id)
-            except Exception:  # noqa: BLE001 - 中身の後始末の失敗で拒答を止めない
-                logger.warning(
-                    "agent_artifact_file_discard_failed",
-                    extra={"run_id": run_id, "artifact_id": artifact_id},
-                    exc_info=True,
-                )
+        self._discard_artifact_files(run_id, dropped_files)
 
     def record_context_compaction(self, run_id: str, payload: JsonObject) -> None:
         """モデルの入力の上限に収めるためにツールの結果を縮めたことをイベントに残す（#2383）。
@@ -7040,13 +7074,14 @@ BUILTIN_AGENT_IDS: tuple[str, ...] = (
     DATA_QUERY_AGENT_ID,
     FILE_CREATE_AGENT_ID,
 )
-# ファイルを作るスキル（#5837・#5867。Excel・Word・PowerPoint・Markdown。Control Plane のツール
-# だけを使う）。どの形式で作るかはモデルが選ぶ（コードで振り分けない）。
+# ファイルを作るスキル（#5837・#5867・#7197。Excel・Word・PowerPoint・Markdown・PDF。
+# Control Plane のツールだけを使う）。どの形式で作るかはモデルが選ぶ（コードで振り分けない）。
 _FILE_CREATE_SKILL_IDS: tuple[str, ...] = (
     XLSX_CREATE_SKILL_ID,
     DOCX_CREATE_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
+    PDF_CREATE_SKILL_ID,
 )
 # データつきの組み込みの業務 Agent の指示（資料と業務データの使い分け）。
 _SOURCE_CHOICE_STEP = (
@@ -7085,23 +7120,42 @@ _PREVIOUS_RAG_RESEARCH_CONTENT: dict[str, Any] = {
 }
 
 
-# 説明の和欧の空きを直す前（#6323）の rag-chat・rag-search の説明。保存済みの組み込みの Agent は
-# 読み込んだ内容（snapshot）を使うので、下書きと公開中の版がこの説明のままなら新しい説明にする。
-_PREVIOUS_BUILTIN_DESCRIPTIONS: dict[str, str] = {
-    RAG_CHAT_AGENT_ID: (
-        "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
-        "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
-    ),
-    RAG_SEARCH_AGENT_ID: (
-        "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
-        "回答と根拠をそのまま返す業務 Agent。"
-    ),
+# 組み込みの内容を直す前の、違っていた項目の値。保存済みの組み込みの Agent は読み込んだ内容
+# （snapshot）を使うので、下書きと公開中の版が前の内容のままなら新しい内容にする。
+# - rag-chat・rag-search: 説明の和欧の空きを直す前（#6323）。
+# - file-create: PDF 作成のスキルを足す前（#7197）。
+_PREVIOUS_BUILTIN_FIELDS: dict[str, dict[str, Any]] = {
+    RAG_CHAT_AGENT_ID: {
+        "description": (
+            "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+            "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
+        )
+    },
+    RAG_SEARCH_AGENT_ID: {
+        "description": (
+            "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+            "回答と根拠をそのまま返す業務 Agent。"
+        )
+    },
+    FILE_CREATE_AGENT_ID: {
+        "description": (
+            "会話と添付の内容から、Word・Excel・PowerPoint・Markdown のファイルを作る"
+            "業務 Agent。社内の資料の検索と業務データの照会はしない。"
+        ),
+        "skill_ids": [
+            XLSX_CREATE_SKILL_ID,
+            DOCX_CREATE_SKILL_ID,
+            PPTX_CREATE_SKILL_ID,
+            MARKDOWN_CREATE_SKILL_ID,
+        ],
+    },
 }
-# 移行で足す版の注記（default は #5342 の見直し、ほかは説明の表記の見直し）。
+# 移行で足す版の注記。
 _BUILTIN_MIGRATION_NOTES: dict[str, str] = {
     DEFAULT_AGENT_ID: "組み込みの業務 Agent の見直し（RAG チャット＋データ）",
     RAG_CHAT_AGENT_ID: "組み込みの業務 Agent の説明の表記の見直し",
     RAG_SEARCH_AGENT_ID: "組み込みの業務 Agent の説明の表記の見直し",
+    FILE_CREATE_AGENT_ID: "PDF 作成のスキルの追加",
 }
 
 
@@ -7173,7 +7227,7 @@ def _builtin_agents() -> list[AgentProfile]:
             id=FILE_CREATE_AGENT_ID,
             name="ファイル作成アシスタント",
             description=(
-                "会話と添付の内容から、Word・Excel・PowerPoint・Markdown のファイルを作る"
+                "会話と添付の内容から、Word・Excel・PowerPoint・Markdown・PDF のファイルを作る"
                 "業務 Agent。社内の資料の検索と業務データの照会はしない。"
             ),
             instructions=(
@@ -7201,11 +7255,8 @@ def _is_previous_builtin(
             item.name == _LEGACY_DEFAULT_AGENT_NAME
             or _content_of(item) == _PREVIOUS_DEFAULT_CONTENT
         )
-    previous_description = _PREVIOUS_BUILTIN_DESCRIPTIONS.get(agent_id)
-    return previous_description is not None and _content_of(item) == {
-        **_content_of(builtin),
-        "description": previous_description,
-    }
+    previous = _PREVIOUS_BUILTIN_FIELDS.get(agent_id)
+    return previous is not None and _content_of(item) == {**_content_of(builtin), **previous}
 
 
 def _migrate_loaded_agents(
@@ -7232,6 +7283,7 @@ def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
       内容なら次の版として公開する（前の版は残す）。利用者が変えた内容・モデル・データの範囲は残す。
     - rag-chat・rag-search（#6323）: 下書きが説明の表記を直す前の組み込みの内容のままなら、default
       と同じ形で新しい説明にし、公開中の版も前の内容なら次の版として公開する。
+    - file-create（#7197）: PDF 作成のスキルを足す前の内容のままなら、同じ形で新しい内容にする。
     - rag-research（#5342 で廃止）: 下書きとすべての版が前の組み込みの内容のままなら外し、変えて
       いたら組織の業務 Agent（由来 runtime）として残す（消えたスキルは画面が示す）。
     """

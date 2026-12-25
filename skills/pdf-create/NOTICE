@@ -1,0 +1,17 @@
+This skill (skills/pdf-create) reuses guidance of skills/docx-create and skills/pptx-create in
+this repository, which are based on the "docx" and "pptx" skills of anthropics/skills:
+
+  Repository: https://github.com/anthropics/skills
+  Paths:      skills/docx/SKILL.md, skills/pptx/SKILL.md
+  Revision:   e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+  License:    Apache License 2.0 (the LICENSE.txt in those directories; a copy is in LICENSE.txt here)
+
+Changes made for this project:
+
+- SKILL.md is written in Japanese for the pdf_create tool of Production Ready Agent, which turns a
+  file made by docx_create or pptx_create into a PDF. From the originals, only one message per
+  slide is kept. The choice between a document and slides, how the values of a table are passed,
+  and the handling of the results are written for this project.
+- The "pdf" skill of anthropics/skills (writing code with reportlab, and merging, splitting or
+  reading existing PDF files) is not used.
+- The scripts, running code and editing existing files are not included.

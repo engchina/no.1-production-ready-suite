@@ -889,6 +889,7 @@ project と policy は Terraform state の管理外です。stack の更新・�
 | firewall | `firewalld`。HTTPS が on なら `https_port` だけ、off なら `http_port` だけを `--permanent` で開ける（on のときに `http_port` が開いていれば閉じる。#1638） |
 | SELinux | enforcing のまま（無効にしない）。`suite-init.sh` の `configure_selinux` が次を設定する |
 | RAG の前処理 / parser の OS の依存 | LibreOffice（`libreoffice-core` / `-writer` / `-impress` / `-calc`、AppStream の 7.1）・`google-noto-sans-cjk-ttc-fonts` / `google-noto-serif-cjk-ttc-fonts`・`poppler-utils`・`tesseract` / `tesseract-langpack-eng` / `tesseract-langpack-jpn` |
+| Agent の PDF のファイルの作成（`pdf_create`）の OS の依存 | LibreOffice（`libreoffice-core` / `-writer` / `-impress`）・`google-noto-sans-cjk-ttc-fonts`。RAG と同じ package で、Agent だけの配備では Agent が入れる（約 480 MB。#7197） |
 
 SELinux の設定（`semanage` は `policycoreutils-python-utils`）:
 

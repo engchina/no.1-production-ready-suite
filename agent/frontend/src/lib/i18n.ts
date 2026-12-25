@@ -738,6 +738,7 @@ const agentJa = {
   "chat.files.type.xlsx": "Excel（.xlsx）",
   "chat.files.type.docx": "Word（.docx）",
   "chat.files.type.pptx": "PowerPoint（.pptx）",
+  "chat.files.type.pdf": "PDF（.pdf）",
   "chat.files.type.md": "Markdown（.md）",
   "chat.files.type.csv": "CSV（.csv）",
   "chat.files.type.json": "JSON（.json）",
