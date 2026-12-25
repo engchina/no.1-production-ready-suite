@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ListRestart, RefreshCw } from "lucide-react";
-import { Banner, Button, CombinedBanner, Card, CardContent, CardHeader, CardTitle, DataTable, DEFAULT_PAGE_SIZE, FormStatus, INFORMATION_TABLE_VISIBLE_ROWS, SideSheet, ListToolbar, Pagination, SelectField, Skeleton, TimedLoadingState, useConfirm, usePagination } from "@production-ready/ui";
+import { MessageText, Banner, Button, CombinedBanner, Card, CardContent, CardHeader, CardTitle, DataTable, DEFAULT_PAGE_SIZE, FormStatus, INFORMATION_TABLE_VISIBLE_ROWS, SideSheet, ListToolbar, Pagination, SelectField, Skeleton, TimedLoadingState, useConfirm, usePagination } from "@production-ready/ui";
 
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState } from "@/components/StateViews";
@@ -82,7 +82,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
         {reviewed ? <>{/* 見比べた結果の案内は 1 つの枠（messaging.md §3.4.3。#5183）。 */}<CombinedBanner items={[
           selectedRows.some(row => !row.used_release_id) ? { id: "unrecorded", severity: "warning", title: t("settings.language.release.relation.unrecorded"), children: t("settings.language.release.unrecordedHelp") } : null,
           unreadableRows.length ? { id: "unreadable", severity: "warning", title: t("settings.language.release.unreadableBulkTitle", { count: unreadableRows.length }), children: <>
-            <p>{t("settings.language.release.unreadableBulkHelp")}</p>
+            <p><MessageText text={t("settings.language.release.unreadableBulkHelp")} /></p>
             <p className="mt-2 break-words text-xs">{unreadableRows.map(row => `${row.file_name} / ${t("documents.recipes.name", { slot: row.slot_no })}`).join("、")}</p>
           </> } : null,
         ]} />{comparisons.data?.results.map(comparison => <section key={comparison.before_id} className="space-y-3" aria-label={t("settings.language.release.diff")}>

@@ -1,4 +1,5 @@
 import {
+  MessageText,
   ActionMenuButton, Button, Card, CombinedBanner, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
   ListScrollRegion, Pagination, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, RowTitleButton, SelectField, Skeleton,
   staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
@@ -328,7 +329,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
           </div>{(more || back) && <div className="ml-auto flex flex-wrap gap-2">{more}{back}</div>}</div>
           {atLimit && <p id="graph-max" role="status" className="flex items-start gap-1 text-xs text-fg-muted">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{t(nextLimit || layers.additions.size || layers.found ? "graph.maxMore" : "graph.max", { max: formatNumber(most) })}</span>
+            <span><MessageText text={t(nextLimit || layers.additions.size || layers.found ? "graph.maxMore" : "graph.max", { max: formatNumber(most) })} /></span>
           </p>}
           {failure && <DataLoadFailure error={failure.error} fallback={t("graph.growError")} onRetry={failure.onRetry} />}
           <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
@@ -342,7 +343,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
             <div ref={setLayoutSlot} className={view === "graph" ? "contents" : "hidden"} />
             {!!removed?.size && <Button variant="secondary" size="sm" onClick={onRestore}>{t("graph.restore")}</Button>}
           </div>
-          {!nodes.length && !!loaded.nodes.length && view !== "sources" && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
+          {!nodes.length && !!loaded.nodes.length && view !== "sources" && <p role="status" className="text-sm text-fg-muted"><MessageText text={t("graph.noneMatching")} /></p>}
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               toolbar={find && <GraphFind kbId={find.kbId} initialName={find.initialName} onFound={receive} />}
@@ -361,7 +362,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
                 <GraphChatButton profileId={profileId} evidence={ref} question={question} name={sourceLabels.headings.get(ref.id) ?? t("graph.evidence")} />
               </article>)}
             </ListScrollRegion>
-            {!originals.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
+            {!originals.length && <p role="status" className="text-sm text-fg-muted"><MessageText text={t("graph.noneMatching")} /></p>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="list" value={view} className={column}>
             {!!listRows.length && <div className={`space-y-2 ${column}`}>
@@ -392,7 +393,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
               <Button type="button" icon={Route} loading={!!searching?.paths} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
                 disabled={(busy && !searching?.paths) || !byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
-            {!paths.length && !searching && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
+            {!paths.length && !searching && <p className="text-sm text-fg-muted"><MessageText text={t("graph.emptyPaths")} /></p>}
             {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>

@@ -1,4 +1,4 @@
-import { CombinedBanner, type CombinedBannerItem } from "@production-ready/ui";
+import { MessageText, CombinedBanner, type CombinedBannerItem } from "@production-ready/ui";
 
 type Warnings = readonly string[] | null | undefined;
 
@@ -16,7 +16,7 @@ export function warningsBannerItem(warnings: Warnings): CombinedBannerItem | nul
         <ul className="grid list-disc gap-1 pl-5">
           {items.map((warning) => (
             <li key={warning} className="pr-break-anywhere">
-              {warning}
+              <MessageText text={warning} />
             </li>
           ))}
         </ul>

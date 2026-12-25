@@ -15,6 +15,7 @@ import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { MessageText } from "../ui/message-text";
 
 /** 添付の種類（backend の `pr_system_settings.chat_attachments` の `kind`）。 */
 export type ChatAttachmentKind = "pdf" | "word" | "powerpoint" | "excel" | "csv" | "text" | "image";
@@ -249,7 +250,7 @@ export function ChatComposerAttachmentArea({
         >
           <span>{attachments.labels.add}</span>
         </Button>
-        {attachments.hint ? <span className="min-w-0 text-xs text-fg-muted">{attachments.hint}</span> : null}
+        {attachments.hint ? <span className="min-w-0 text-xs text-fg-muted"><MessageText text={attachments.hint} /></span> : null}
         {/* ファイルの選択はネイティブの input（共有部品で表せない）。見せずにボタンから開く。 */}
         <input
           ref={inputRef}

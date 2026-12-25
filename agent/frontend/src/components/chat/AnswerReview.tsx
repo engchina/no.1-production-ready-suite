@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Info, ShieldCheck } from "lucide-react";
-import { Disclosure, StatusBadge, TEXT_ICON_SIZE, type StatusVariant } from "@production-ready/ui";
+import { MessageText, Disclosure, StatusBadge, TEXT_ICON_SIZE, type StatusVariant } from "@production-ready/ui";
 
 import type { AnswerReview, ConditionSource, ReviewOutcome } from "@/lib/answer-review";
 import { t, type I18nKey } from "@/lib/i18n";
@@ -141,7 +141,7 @@ function LimitNote({ testId }: { testId: string }) {
       <span className="pr-icon-line">
         <Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" />
       </span>
-      <span className="min-w-0 break-words">{t("chat.review.limitReached")}</span>
+      <span className="min-w-0 break-words"><MessageText text={t("chat.review.limitReached")} /></span>
     </p>
   );
 }

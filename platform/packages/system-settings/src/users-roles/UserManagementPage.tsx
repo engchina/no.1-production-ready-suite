@@ -1,4 +1,5 @@
 import {
+  MessageText,
   apiErrorMessage,
   compareNames,
   Banner,
@@ -847,7 +848,7 @@ export function UserManagementPage({
   // ロールの欄の見出しと補足（system_admin を割り当てられない案内は補足として欄に結ぶ）。
   const roleLegend = t("security.users.roles");
   const roleHelper = systemAdminRoleHidden ? (
-    <span data-testid="security-users-role-system-admin-note">{t("security.users.systemAdminConfigOnly")}</span>
+    <span data-testid="security-users-role-system-admin-note"><MessageText text={t("security.users.systemAdminConfigOnly")} /></span>
   ) : undefined;
   const back = { label: t("security.common.backToList"), onClick: () => void returnToList(), disabled: operationBusy, testId: "security-users-back" };
 
@@ -996,7 +997,7 @@ export function UserManagementPage({
                       required={!userFormReadOnly}
                       error={fieldErrors.selectedRoleId}
                     >
-                      <p className="text-sm text-fg-muted">{t("security.users.noRole")}</p>
+                      <p className="text-sm text-fg-muted"><MessageText text={t("security.users.noRole")} /></p>
                     </Fieldset>
                   ) : (
                     // 保存のエラーのときは、最初の選べるロールへフォーカスを移す（focusFirstFieldError）。

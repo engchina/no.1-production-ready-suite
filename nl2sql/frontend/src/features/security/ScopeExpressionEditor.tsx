@@ -1,6 +1,7 @@
 import { useWorkspaceActive } from "@/components/WorkspaceState";
 import { useDatabaseStatus } from "@/lib/queries";
 import {
+  MessageText,
   FieldError,
   Button,
   ProcessingIndicator,
@@ -549,7 +550,7 @@ function RelatedEditor({
       </legend>
       <p className="text-xs text-fg-muted">{text("expression.sameRecord")}</p>
       <p className="text-xs text-fg-muted">
-        {text("expression.protectedRelated")}
+        <MessageText text={text("expression.protectedRelated")} />
       </p>
       <QueryStatus loading={profiles.isLoading || catalog.isLoading || detail.isLoading} />
       <SearchableSelectField
@@ -854,7 +855,7 @@ export function ScopeExpressionEditor({
       <p className="break-words text-sm" data-testid="scope-expression-summary">
         {text("expression.summary")}: {expressionSummary(expression.root, text)}
       </p>
-      <p className="text-xs text-fg-muted">{text("expression.union")}</p>
+      <p className="text-xs text-fg-muted"><MessageText text={text("expression.union")} /></p>
     </fieldset>
   );
 }

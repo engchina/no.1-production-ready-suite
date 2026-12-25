@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   Button,
   FormGrid,
   SearchField,
@@ -122,7 +123,7 @@ export function LanguagePackFieldsPanel({
         }))}
       />
       <TabPanel idPrefix={idPrefix} id={current} value={current}>
-        <p className="mb-4 text-xs text-fg-muted">{t(`settings.language.section.${current}.help` as I18nKey)}</p>
+        <p className="mb-4 text-xs text-fg-muted"><MessageText text={t(`settings.language.section.${current}.help` as I18nKey)} /></p>
         <FormGrid>{fields.map(renderField)}</FormGrid>
       </TabPanel>
     </>

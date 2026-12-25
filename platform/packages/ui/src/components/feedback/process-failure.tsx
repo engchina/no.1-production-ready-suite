@@ -6,6 +6,7 @@ import type { RunFact } from "../data/run-detail";
 import { formatRunDateTime } from "../data/run-history";
 import { Banner, type CombinedBannerItem } from "../ui/banner";
 import { ApiErrorDetailList } from "./api-error-banner";
+import { MessageText } from "../ui/message-text";
 
 /*
  * 処理の失敗の表示（3 製品共通。#2342。UX 契約 messaging.md §9 / §10.3「処理の失敗のカード」）。
@@ -201,8 +202,8 @@ export function processFailureBannerItem({
               {cause}
             </p>
           ) : null}
-          {explanation ? <p data-process-failure-explanation="">{explanation}</p> : null}
-          {next ? <p data-process-failure-next="">{next}</p> : null}
+          {explanation ? <p data-process-failure-explanation=""><MessageText text={explanation} /></p> : null}
+          {next ? <p data-process-failure-next=""><MessageText text={next} /></p> : null}
           <ApiErrorDetailList
             details={details}
             label={resolved.details}

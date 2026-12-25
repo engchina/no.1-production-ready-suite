@@ -37,7 +37,7 @@ describe("SecretField", () => {
     const keep = "空欄のまま保存すると、保存済みの値を保持します。";
     const clear = { label: "保存済み API key を削除する", onCheckedChange: noop };
     const saved = render({ hasSavedSecret: true, helper: "Bearer 認証で使います。", clearOption: { ...clear, checked: false } });
-    expect(saved).toContain(`>Bearer 認証で使います。${keep}</p>`);
+    expect(saved.replace(/<\/?span[^>]*>/g, "")).toContain(`>Bearer 認証で使います。${keep}</p>`);
     expect(secretInput(saved)).toContain('aria-describedby="api-key-hint"');
     // helper が無くても保存済みなら出す（説明の段は aria-describedby で結ぶ）。
     expect(secretInput(render({ hasSavedSecret: true }))).toContain('aria-describedby="api-key-hint"');
@@ -65,7 +65,7 @@ describe("SecretField", () => {
     expect(toggleButton(html)).toContain('type="button"');
     expect(toggleButton(html)).toContain('aria-label="API key を表示"');
     expect(html).toContain("lucide-eye");
-    expect(html).toContain('<p id="api-key-hint" class="text-xs leading-relaxed text-fg-muted">Bearer 認証で使います。</p>');
+    expect(html.replace(/<\/?span[^>]*>/g, "")).toContain('<p id="api-key-hint" class="text-xs leading-relaxed text-fg-muted">Bearer 認証で使います。</p>');
     // 保存済みの値がないときは削除の指定を出さない。
     expect(html).not.toContain('type="checkbox"');
   });

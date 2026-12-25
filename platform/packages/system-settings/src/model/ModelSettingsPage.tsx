@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   Card,
@@ -1239,9 +1240,9 @@ function ConnectionTabContent({
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
-          {messages
+          <MessageText text={messages
             ? t(messages.description)
-            : t("settings.model.connection.primaryDescription")}
+            : t("settings.model.connection.primaryDescription")} />
         </p>
         {primary ? null : (
           <Button
@@ -1702,16 +1703,16 @@ function ModelCatalogEditor({
         contentClassName="space-y-3 border-t border-border p-3"
       >
         <p id={REASONING_EFFORT_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.reasoningEffortHelp")}
+          <MessageText text={t("settings.model.enterprise.reasoningEffortHelp")} />
         </p>
         <p id={MAX_INPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.maxInputTokensHelp")}
+          <MessageText text={t("settings.model.enterprise.maxInputTokensHelp")} />
         </p>
         <p id={MAX_OUTPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.maxOutputTokensHelp")}
+          <MessageText text={t("settings.model.enterprise.maxOutputTokensHelp")} />
         </p>
         <p id={IMAGE_INPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.enterprise.imageInputTokensHelp")}
+          <MessageText text={t("settings.model.enterprise.imageInputTokensHelp")} />
           {defaultImageInputTokens === undefined
             ? null
             : t("settings.model.enterprise.imageInputTokensDefaultHelp", {

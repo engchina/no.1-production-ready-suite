@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Banner } from "../ui/banner";
 import { Button } from "../ui/button";
 import { SideSheet } from "../ui/side-sheet";
+import { MessageText } from "../ui/message-text";
 
 export interface ExcludedSource {
   id: string;
@@ -107,7 +108,7 @@ export function ExcludedSources({ items, labels, onRestore, disabled, testId = "
           </div>
         }
       >
-        <p className="shrink-0 text-sm text-fg-muted">{labels.help}</p>
+        <p className="shrink-0 text-sm text-fg-muted"><MessageText text={labels.help} /></p>
         <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain" aria-label={labels.title}>
           {items.map((item) => (
             <li key={item.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface p-2">

@@ -1,4 +1,4 @@
-import { AnswerPlainText, Banner, Button, Disclosure, FormActionBar, FormGrid, FormStatus, PageBody, PageHeader, SaveErrorBanner, Section, SearchableMultiSelect, StatusBadge, Tabs, TextareaField, TextField, apiErrorMessage, useConfirm, useMediaQuery, SearchableSelectField } from "@production-ready/ui";
+import { MessageText, AnswerPlainText, Banner, Button, Disclosure, FormActionBar, FormGrid, FormStatus, PageBody, PageHeader, SaveErrorBanner, Section, SearchableMultiSelect, StatusBadge, Tabs, TextareaField, TextField, apiErrorMessage, useConfirm, useMediaQuery, SearchableSelectField } from "@production-ready/ui";
 import { Check, ChevronLeft, ChevronRight, Download, FolderOpen, Play, Plus, Save, Trash2 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -66,7 +66,7 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
           </div>
         </div>
         <OperationErrorBanner error={batchSave.isError ? batchSave.error : null} operation={t("evaluation.testsets.batchError")} testId="testset-batch-error" />
-        <p className="text-xs text-fg-muted">{t("evaluation.testsets.pendingHelp")}</p>
+        <p className="text-xs text-fg-muted"><MessageText text={t("evaluation.testsets.pendingHelp")} /></p>
       </div>
       <div className="testset-mobile-tools"><SearchableSelectField labels={searchableSelectLabels()} width="full" id="testset-item-picker" label={t("evaluation.testsets.itemSelector")} value={selected} onValueChange={choose} options={draft.items.map((value, i) => ({ value: value.item_id, label: `${i + 1}. ${value.question || t("evaluation.testsets.missingQuestion")} · ${t(value.confirmed ? "evaluation.testsets.isConfirmed" : "evaluation.testsets.unconfirmed")}` }))} /><Tabs idPrefix="testset-mobile" ariaLabel={t("evaluation.testsets.itemSelector")} value={tab} onChange={value => { remember(); setTab(value); }} items={[{ id: "edit", label: t("evaluation.testsets.editTab") }, { id: "reference", label: t("evaluation.testsets.referenceTab") }]} /></div>
       <div className="testset-review-workspace" data-testid="testset-editor">

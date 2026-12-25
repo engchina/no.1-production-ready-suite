@@ -228,7 +228,7 @@ describe("ApiErrorBanner / ApiErrorDetailList", () => {
     const transport = renderToStaticMarkup(
       <ApiErrorBanner error={networkFailure()} fallback="既定" summary="作成できませんでした。" />,
     );
-    expect(transport).toContain("<p>サーバーに接続できませんでした。");
+    expect(transport).toMatch(/<p><span[^>]*><span[^>]*>サーバーに接続できませんでした。/);
     expect(transport).toContain("ネットワークの接続");
     const builtin = renderToStaticMarkup(
       <ApiErrorBanner error={new TypeError("x is not a function")} fallback="作成できませんでした。" summary="作成できませんでした。" />,
@@ -237,11 +237,11 @@ describe("ApiErrorBanner / ApiErrorDetailList", () => {
     const hint = renderToStaticMarkup(
       <ApiErrorBanner error={new TypeError("x is not a function")} fallback="時間をおいて試してください。" summary="作成できませんでした。" />,
     );
-    expect(hint).toContain("<p>時間をおいて試してください。</p>");
+    expect(hint).toMatch(/<p><span[^>]*><span[^>]*>時間をおいて試してください。<\/span>/);
     const replaced = renderToStaticMarkup(
       <ApiErrorBanner error={new ProductApiError(409, ["同じ名前があります。"])} fallback="既定" summary="見出し" nextAction="渡した文" />,
     );
-    expect(replaced).toContain("<p>渡した文</p>");
+    expect(replaced).toMatch(/<p><span[^>]*><span[^>]*>渡した文<\/span>/);
     expect(replaced).not.toContain("同じ名前があります。");
   });
 

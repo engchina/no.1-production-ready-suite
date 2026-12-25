@@ -18,6 +18,7 @@ import {
   fieldControlClass,
   labeledFieldWidthClasses,
 } from "./control-size";
+import { MessageText } from "./message-text";
 
 /**
  * 保存済みのとき helper の末尾に出す、空欄で保存したときの扱い。3 製品の secret の欄で同じ文にそろえるため
@@ -239,7 +240,7 @@ export function SecretField({
       </div>
       {hasHint ? (
         <p id={hintId} className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)}>
-          {helper}
+          <MessageText text={helper} />
           {keepHint ? SECRET_KEEP_HINT : null}
         </p>
       ) : null}

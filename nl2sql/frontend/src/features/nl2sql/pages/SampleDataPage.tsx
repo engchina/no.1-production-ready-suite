@@ -4,6 +4,7 @@ import { useValuesChanged } from "@/lib/render-sync";
 import { Database, FileSpreadsheet, RefreshCw, Trash2 } from "lucide-react";
 
 import {
+  MessageText,
   apiErrorMessage,
   Banner,
   Button,
@@ -383,8 +384,8 @@ export function SampleDataPage() {
             className="min-w-0"
           />
           <div className="grid min-w-0 gap-1 lg:min-h-11 lg:content-center">
-            <p id="sample-data-dataset-description" className="text-sm text-fg-muted">{t(`dataTools.sample.dataset.${dataset}.description`)}</p>
-            <p className="text-sm text-fg-muted">{t(`dataTools.sample.dataset.${dataset}.example`)}</p>
+            <p id="sample-data-dataset-description" className="text-sm text-fg-muted"><MessageText text={t(`dataTools.sample.dataset.${dataset}.description`)} /></p>
+            <p className="text-sm text-fg-muted"><MessageText text={t(`dataTools.sample.dataset.${dataset}.example`)} /></p>
           </div>
         </section>
 

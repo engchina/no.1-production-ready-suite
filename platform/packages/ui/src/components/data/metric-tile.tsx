@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { MessageText } from "../ui/message-text";
 
 export interface MetricTileProps {
   /** 指標の名前（例:「質問の解決率」）。切らずに折り返す。 */
@@ -31,7 +32,7 @@ export function MetricTile({ label, value, detail, secondaryDetail, className, t
         {label}
       </p>
       <p className="mt-0.5 text-xl font-semibold tabular-nums text-fg">{value}</p>
-      <p className="mt-0.5 min-h-4 text-xs tabular-nums text-fg-muted">{detail ?? " "}</p>
+      <p className="mt-0.5 min-h-4 text-xs tabular-nums text-fg-muted">{detail ? <MessageText text={detail} /> : " "}</p>
       {secondaryDetail ? <p className="text-xs tabular-nums text-fg-muted">{secondaryDetail}</p> : null}
     </div>
   );

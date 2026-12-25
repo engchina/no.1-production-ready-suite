@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { FormGrid, SelectField, TextField, ToggleChip, type SelectFieldOption } from "@production-ready/ui";
+import { MessageText, FormGrid, SelectField, TextField, ToggleChip, type SelectFieldOption } from "@production-ready/ui";
 import type { ExcelColumnRoleSetting, ExcelOptions } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
@@ -337,7 +337,7 @@ export function ExcelOptionsRow({
                 {t("documents.excelOptions.splitTables.whole")}
               </ToggleChip>
             </div>
-            <p className="text-xs text-fg-muted">{t("documents.excelOptions.splitTables.hint")}</p>
+            <p className="text-xs text-fg-muted"><MessageText text={t("documents.excelOptions.splitTables.hint")} /></p>
           </div>
           {current.split_tables ? (
             <>

@@ -1,6 +1,7 @@
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { useWorkspaceState, useWorkspaceRevalidation, useWorkspaceDraftWriter, useWorkspaceActive, useTransientDraftGuard, WorkspaceResultNotice } from "@/components/WorkspaceState";
 import {
+  MessageText,
   apiErrorMessage,
   Button,
   ChatGuardrailNotice,
@@ -1760,7 +1761,7 @@ function ExecutableNl2SqlWorkbench() {
                               className="grid gap-3 border-t border-border p-3"
                             >
                                 <p className="text-xs leading-5 text-fg-muted">
-                                  {t("nl2sql.selectAiOverrides.hint")}
+                                  <MessageText text={t("nl2sql.selectAiOverrides.hint")} />
                                 </p>
                                 {/* Select AI への指示の文なので、プロンプトの編集と同じく区画の全幅を使う（#4847・#5851）。 */}
                                 <FormGrid columns={1} width="full">

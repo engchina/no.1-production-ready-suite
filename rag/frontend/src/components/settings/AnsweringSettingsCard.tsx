@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Card,
   CardContent,
   CardDescription,
@@ -427,7 +428,7 @@ function SwitchRow({
       <div className="min-w-0">
         <div className="text-sm font-medium text-fg">{label}</div>
         <p id={descriptionId} className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-          {description}
+          <MessageText text={description} />
         </p>
       </div>
       <Switch

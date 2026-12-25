@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, MessageSquareText, Pencil, Plus, RotateCcw } from "lucide-react";
 
 import {
+  MessageText,
   ApiErrorBanner,
   Banner,
   CombinedBanner,
@@ -997,7 +998,7 @@ export function RequirementItemsList({ controller }: { controller: RequirementSe
         summaryProps={{ "data-testid": "nl2sql-clarification-requirements-toggle" }}
         contentClassName="space-y-2 p-3"
       >
-        <p className="text-xs leading-5 text-fg-muted">{t("nl2sql.clarification.requirementsHint")}</p>
+        <p className="text-xs leading-5 text-fg-muted"><MessageText text={t("nl2sql.clarification.requirementsHint")} /></p>
         {overview.listed.length > 0 ? (
           <ul className="grid min-w-0 divide-y divide-border">
             {overview.listed.map(({ item, kind }) => {
@@ -1156,7 +1157,7 @@ export function RequirementItemsList({ controller }: { controller: RequirementSe
           <Disclosure summary={t("nl2sql.clarification.warnings")} size="sm">
             <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-fg-muted">
               {draft.warnings_ja.map((warning) => (
-                <li key={warning}>{warning}</li>
+                <li key={warning}><MessageText text={warning} /></li>
               ))}
             </ul>
           </Disclosure>
@@ -1208,7 +1209,7 @@ export function RequirementSummary({
         >
           {state.sql_skeleton}
         </pre>
-        <p className="text-xs leading-5 text-fg-muted">{t("nl2sql.clarification.skeletonNote")}</p>
+        <p className="text-xs leading-5 text-fg-muted"><MessageText text={t("nl2sql.clarification.skeletonNote")} /></p>
       </div>
     </section>
   );

@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Info, Minus, Plus } from "lucide-react";
-import { Banner, Button, ExcerptContent, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
+import { MessageText, Banner, Button, ExcerptContent, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
 import { GraphInspectorHeader } from "@production-ready/ui/graph-explorer";
 import { t } from "@/lib/i18n";
 import { type WikiGraphRelation, type WikiGraphRelationItem } from "@/lib/api";
@@ -229,7 +229,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
         {outsideGraph && (
           <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{outsideGraph}</span>
+            <span><MessageText text={outsideGraph} /></span>
           </p>
         )}
         {unit && (

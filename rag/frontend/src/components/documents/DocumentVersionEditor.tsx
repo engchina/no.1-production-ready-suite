@@ -1,4 +1,5 @@
 import {
+  MessageText,
   CombinedBanner,
   Disclosure,
   FormActionBar,
@@ -93,7 +94,7 @@ export function DocumentVersionEditor({ document: doc }: { document: DocumentDet
       contentClassName="space-y-3"
       data-testid="document-version"
     >
-      <p className="text-sm text-fg-muted">{t("documents.version.description")}</p>
+      <p className="text-sm text-fg-muted"><MessageText text={t("documents.version.description")} /></p>
       {superseded ? (
         <p className="break-words text-sm text-fg" data-testid="document-version-superseded-by">
           {t("documents.version.replacedBy")}{" "}
@@ -239,9 +240,9 @@ function ReplacementImpact({ document, replacementId }: { document: DocumentDeta
             <li key={kb.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="min-w-0 break-words font-medium">{kb.name}</span>
               <span className="text-fg-muted">
-                {!replacement
+                <MessageText text={!replacement
                   ? t(detail.isError ? "documents.version.unknown" : "documents.version.checking")
-                  : t(memberIds.has(kb.id) ? "documents.version.member" : "documents.version.missing")}
+                  : t(memberIds.has(kb.id) ? "documents.version.member" : "documents.version.missing")} />
               </span>
             </li>
           ))}

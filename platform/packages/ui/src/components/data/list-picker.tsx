@@ -30,6 +30,7 @@ import { ToggleChip } from "../ui/toggle-chip";
 import { ListToolbar } from "./list-toolbar";
 import { StatusBadge } from "./status-badge";
 import { LoadMoreFooter } from "./load-more-footer";
+import { MessageText } from "../ui/message-text";
 
 /** 候補の 1 行。 */
 export interface ListPickerItem {
@@ -753,7 +754,7 @@ export function ListPicker({
               {title}
             </Heading>
           ) : null}
-          {description ? <p className="text-xs leading-5 text-fg-muted">{description}</p> : null}
+          {description ? <p className="text-xs leading-5 text-fg-muted"><MessageText text={description} /></p> : null}
         </div>
       ) : null}
       <ListToolbar

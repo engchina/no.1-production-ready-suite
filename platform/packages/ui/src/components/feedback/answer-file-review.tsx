@@ -31,6 +31,7 @@ import {
   type FileReviewState,
   type ReviewText,
 } from "./file-review-model";
+import { MessageText } from "../ui/message-text";
 
 type Mode = FileReviewMethod;
 type Activity = "restore" | "open" | "reload" | "original" | "vote" | "details";
@@ -488,7 +489,7 @@ export function AnswerFileReview({
                 className="min-h-32 flex-1 space-y-2 overflow-y-auto overscroll-contain rounded-md border border-border bg-surface-sunken p-2"
               >
                 {!matching.length && (
-                  <p className="text-sm text-fg-muted">{t(query ? "fileReview.noMatch" : "fileReview.none")}</p>
+                  <p className="text-sm text-fg-muted"><MessageText text={t(query ? "fileReview.noMatch" : "fileReview.none")} /></p>
                 )}
                 {matching.map((f) => {
                   const selected = checked.includes(f.id);

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   DataTable,
   FormActionBar,
   FormStatus,
@@ -122,11 +123,11 @@ export function FileTypeDefaultsSettingsClient() {
     <PageBody wide>
       <Section>
         <p className="text-sm text-fg-muted">
-          {t("settings.fileTypeDefaults.summary", {
+          <MessageText text={t("settings.fileTypeDefaults.summary", {
             preprocess: preprocessLabel(globals.preprocess_profile),
             parser: parserBackendLabel(globals.parser_adapter_backend),
             chunking: chunkingLabel(globals.chunking_strategy),
-          })}
+          })} />
         </p>
         {/* Section は grid なので、min-w-0 が無いと表が 375px で親を押し広げる（表の中で横スクロールする）。 */}
         <div className="min-w-0 space-y-4">

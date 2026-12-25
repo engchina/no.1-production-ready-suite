@@ -1,4 +1,5 @@
 import {
+  MessageText,
   FormActionBar,
   FormGrid,
   FormStatus,
@@ -312,7 +313,7 @@ function ConnectionTestFeedback({
       ) : null}
       {dirty ? (
         <p className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.parserAdapters.connection.saveBeforeTest")}
+          <MessageText text={t("settings.parserAdapters.connection.saveBeforeTest")} />
         </p>
       ) : null}
       {/* 結果は操作の行の下に全幅で出し、入力を変えたら消す（messaging.md §10）。 */}

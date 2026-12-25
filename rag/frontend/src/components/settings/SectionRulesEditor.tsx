@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Button,
   Disclosure,
   FormActionBar,
@@ -172,7 +173,7 @@ export function SectionRulesEditor() {
         />
 
         {current.mode === "parser" ? (
-          <p className="text-sm text-fg-muted">{t("sectionRules.parserHint")}</p>
+          <p className="text-sm text-fg-muted"><MessageText text={t("sectionRules.parserHint")} /></p>
         ) : current.mode !== "custom" ? (
           <div className="space-y-2">
             <p className="text-sm text-fg-muted">{t("sectionRules.presetHint")}</p>
@@ -198,7 +199,7 @@ export function SectionRulesEditor() {
         ) : (
           <Disclosure summary={t("sectionRules.customDetails")} defaultOpen>
           <div className="space-y-2">
-            <p className="text-sm text-fg-muted">{t("sectionRules.customHint")}</p>
+            <p className="text-sm text-fg-muted"><MessageText text={t("sectionRules.customHint")} /></p>
             {current.rules.length > 0 ? (
               // 1 行に 1 規則の欄を並べる表の形の編集の行（名前 sm・パターンは残りの幅・階層 xs）なので、欄の幅の段の
               // 検査（findFieldsOffWidthScale）の対象から外す（表の中の欄と同じ扱い。#1891）。
@@ -267,7 +268,7 @@ export function SectionRulesEditor() {
               </ol>
               </ListScrollRegion>
             ) : (
-              <p className="text-sm text-fg-muted">{t("sectionRules.empty")}</p>
+              <p className="text-sm text-fg-muted"><MessageText text={t("sectionRules.empty")} /></p>
             )}
             <Button
               type="button"

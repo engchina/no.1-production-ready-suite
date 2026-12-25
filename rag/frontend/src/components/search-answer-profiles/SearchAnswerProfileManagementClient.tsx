@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   PageBody,
   PageHeader,
   Banner,
@@ -1000,7 +1001,7 @@ function SearchAnswerProfileEditor({
                         {t("searchAnswerProfiles.field.guideEnabled")}
                       </h3>
                       <p id="search-answer-profile-guide-enabled-helper" className="text-xs leading-relaxed text-fg-muted">
-                        {t("searchAnswerProfiles.field.guideEnabledHelper")}
+                        <MessageText text={t("searchAnswerProfiles.field.guideEnabledHelper")} />
                       </p>
                     </div>
                     <Switch
@@ -1020,7 +1021,7 @@ function SearchAnswerProfileEditor({
                     <div className="min-w-0 space-y-1">
                       <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.wikiSearch")}</h3>
                       <p id="search-answer-profile-wiki-search-helper" className="text-xs leading-relaxed text-fg-muted">
-                        {t("searchAnswerProfiles.field.wikiSearchHelper")}
+                        <MessageText text={t("searchAnswerProfiles.field.wikiSearchHelper")} />
                       </p>
                     </div>
                     <Switch
@@ -1039,7 +1040,7 @@ function SearchAnswerProfileEditor({
                     <div className="min-w-0 space-y-1">
                       <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.graphSearch")}</h3>
                       <p id="search-answer-profile-graph-search-helper" className="text-xs leading-relaxed text-fg-muted">
-                        {t("searchAnswerProfiles.field.graphSearchHelper")}
+                        <MessageText text={t("searchAnswerProfiles.field.graphSearchHelper")} />
                       </p>
                     </div>
                     <Switch
@@ -1190,16 +1191,16 @@ function KnowledgeBaseIssuesBanner({
         ) : null}
         {missing.length > 0 ? (
           <p className="break-words">
-            {t("searchAnswerProfiles.knowledgeBaseIssues.missing", {
+            <MessageText text={t("searchAnswerProfiles.knowledgeBaseIssues.missing", {
               count: missing.length,
               names: issueNames(missing.map((item) => item.id)),
-            })}
+            })} />
           </p>
         ) : null}
         {allUnavailable ? (
           <p className="font-medium">{t("searchAnswerProfiles.knowledgeBaseIssues.allUnavailable")}</p>
         ) : null}
-        <p>{t("searchAnswerProfiles.knowledgeBaseIssues.hint")}</p>
+        <p><MessageText text={t("searchAnswerProfiles.knowledgeBaseIssues.hint")} /></p>
       </div>
     </Banner>
   );
@@ -1268,7 +1269,7 @@ function QuerySelectRow<T extends string>({
             {t("searchAnswerProfiles.override")}
           </ToggleChip>
         </div>
-        {helper ? <p className="text-xs text-fg-muted">{helper}</p> : null}
+        {helper ? <p className="text-xs text-fg-muted"><MessageText text={helper} /></p> : null}
         {overriding && searchable ? (
           <SearchableSelectField
             labels={searchableSelectLabels()}

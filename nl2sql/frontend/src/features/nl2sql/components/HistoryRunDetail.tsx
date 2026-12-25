@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
+  MessageText,
   CopyButton,
   Banner,
   Button,
@@ -218,7 +219,7 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
         evidence={
           unexecutedReason ? (
             <RunDetailSection title={t("history.detail.sqlSection")} testId="history-detail-sql">
-              <p className="text-sm text-fg-muted">{unexecutedReason}</p>
+              <p className="text-sm text-fg-muted"><MessageText text={unexecutedReason} /></p>
             </RunDetailSection>
           ) : unexecuted ? null : (
           <RunDetailSection

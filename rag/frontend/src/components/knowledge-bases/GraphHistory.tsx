@@ -1,5 +1,6 @@
 import { deletedUserLabel } from "@production-ready/system-settings";
 import {
+  MessageText,
   Banner, Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
   ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, notifyRefreshSuccess, type StatusVariant, useActionPending,
 } from "@production-ready/ui";
@@ -86,7 +87,7 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
                 <Button type="button" variant="secondary" icon={X} loading={cancelling(row)}
                   disabled={cancel.isPending && !cancelling(row)} onClick={() => void askCancel(row)}>{t("knowledgeBases.graph.cancel")}</Button>
               </div>}
-              {row.error_code === "PUBLISH_FAILED" && <p>{t("knowledgeBases.graph.publishFailed")}</p>}
+              {row.error_code === "PUBLISH_FAILED" && <p><MessageText text={t("knowledgeBases.graph.publishFailed")} /></p>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}
             </> },
             { key: "revision", header: t("knowledgeBases.graph.revision"), render: (row) => row.config_revision },

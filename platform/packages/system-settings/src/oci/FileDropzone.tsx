@@ -14,7 +14,7 @@ import {
 
 import { t } from "./messages";
 import { validateFileDropzoneSelection, type FileDropzoneRejectReason } from "./fileDropzone";
-import { cn, ClearActionButton, ProcessingIndicator } from "@production-ready/ui";
+import { MessageText, cn, ClearActionButton, ProcessingIndicator } from "@production-ready/ui";
 import {
   FieldError,
   FieldLabel,
@@ -339,7 +339,7 @@ export function FileDropzone({
       ) : null}
       {hint ? (
         <p id={hintId} className="text-xs font-normal leading-5 text-fg-muted">
-          {hint}
+          <MessageText text={hint} />
         </p>
       ) : null}
       <FieldError id={errorId} message={visibleError} />

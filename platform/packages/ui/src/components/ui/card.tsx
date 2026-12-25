@@ -1,6 +1,7 @@
 import type { HTMLAttributes } from "react";
 
 import { cn } from "../../lib/utils";
+import { MessageText } from "./message-text";
 
 /** カード（shadcn/ui 流のプリミティブ）。 */
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -30,9 +31,14 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
 
 export function CardDescription({
   className,
+  children,
   ...props
 }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("min-w-0 text-xs text-fg-muted [overflow-wrap:anywhere]", className)} {...props} />;
+  return (
+    <p className={cn("min-w-0 text-xs text-fg-muted [overflow-wrap:anywhere]", className)} {...props}>
+      <MessageText text={children} />
+    </p>
+  );
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {

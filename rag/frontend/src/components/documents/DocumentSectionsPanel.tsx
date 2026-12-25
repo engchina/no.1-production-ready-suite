@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   Disclosure,
@@ -229,7 +230,7 @@ export function DocumentSectionsPanel({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-fg-muted">
-              {sections.length > 0 ? t("sections.hint.view") : t("sections.empty")}
+              <MessageText text={sections.length > 0 ? t("sections.hint.view") : t("sections.empty")} />
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -305,9 +306,9 @@ export function DocumentSectionsPanel({
       ) : (
         <div className="space-y-3" data-testid="sections-editor">
           <p className="text-xs text-fg-muted">
-            {pageCount !== null
+            <MessageText text={pageCount !== null
               ? t("sections.hint.edit", { pages: pageCount })
-              : t("sections.hint.editNoPages")}
+              : t("sections.hint.editNoPages")} />
           </p>
           {draft.length > 0 ? (
             <div aria-hidden className={`${EDIT_ROW_GRID} text-xs font-medium text-fg-muted`}>
@@ -382,7 +383,7 @@ export function DocumentSectionsPanel({
               })}
             </ol>
           ) : (
-            <p className="text-sm text-fg-muted">{t("sections.editor.empty")}</p>
+            <p className="text-sm text-fg-muted"><MessageText text={t("sections.editor.empty")} /></p>
           )}
           <FormActionBar
             ariaLabel={t("sections.actions.form")}

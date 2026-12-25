@@ -14,6 +14,7 @@
  */
 
 import {
+  MessageText,
   notifyRefreshSuccess,
   AnswerNotice,
   Banner,
@@ -629,8 +630,8 @@ function RunDetailView({ run }: { run: RunDetail }) {
           <RunDetailSection title={t("history.graph.summary")} testId="run-history-graph">
             {run.graph_proof_available && hasPermission(MENU_PERMISSIONS.graphSearch)
               ? <GraphRunEvidence key={run.run_id} runId={run.run_id} />
-              : <p className="text-sm text-fg-muted">{t("history.graph.note")}</p>}
-            {seesAllUsers && run.graph_diagnostics && <p className="text-sm text-fg-muted">{t("history.graph.billing")}</p>}
+              : <p className="text-sm text-fg-muted"><MessageText text={t("history.graph.note")} /></p>}
+            {seesAllUsers && run.graph_diagnostics && <p className="text-sm text-fg-muted"><MessageText text={t("history.graph.billing")} /></p>}
             {run.graph_search?.partial && <p className="text-sm">{t("graph.partial")}</p>}
             {run.graph_search?.truncated && <p className="text-sm">{t("graph.truncated")}</p>}
           </RunDetailSection>

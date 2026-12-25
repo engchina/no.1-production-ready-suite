@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  MessageText,
   RunProgressCard,
   AnswerFooter,
   Banner,
@@ -1343,7 +1344,7 @@ function RunChatTurn({
             <span className="pr-icon-line">
               <Square size={14} aria-hidden="true" />
             </span>
-            <span className="min-w-0">{t("chat.cancelled")}</span>
+            <span className="min-w-0"><MessageText text={t("chat.cancelled")} /></span>
           </p>
         ) : null}
 
@@ -1389,7 +1390,7 @@ function RunChatTurn({
             children: (
               <div className="space-y-2">
                 <p className="break-words">
-                  {t("chat.approval.message", { tool: approval.tool_call.name })}
+                  <MessageText text={t("chat.approval.message", { tool: approval.tool_call.name })} />
                 </p>
                 <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
                 {canDecide ? (

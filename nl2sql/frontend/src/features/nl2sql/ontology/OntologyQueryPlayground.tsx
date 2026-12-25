@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import {
+  MessageText,
   GraphInspector, Tabs, TabPanel, useMediaQuery, useGraphFullscreen,
   apiErrorMessage,
   Button,
@@ -220,7 +221,7 @@ function ServerSearchResultPanel({
           </div>
           {comparison.serverOnly.length > 0 ? (
             <p className="text-xs leading-5 text-fg-muted">
-              {t("ontologyPlayground.serverSearch.compareHint")}
+              <MessageText text={t("ontologyPlayground.serverSearch.compareHint")} />
             </p>
           ) : null}
         </div>
@@ -880,11 +881,11 @@ export function OntologyQueryPlayground({
           <div data-testid="profile-ontology-unresolved">
             <Banner severity="warning" title={t("profiles.ontology.unresolvedTitle")}>
               <div className="min-w-0 space-y-2">
-                <p>{t("profiles.ontology.unresolvedAfterRefreshHint")}</p>
+                <p><MessageText text={t("profiles.ontology.unresolvedAfterRefreshHint")} /></p>
                 <ul className="grid gap-1 pl-4">
               {warningsJa.map((warning) => (
                 <li key={warning} className="list-disc break-words">
-                  {warning}
+                  <MessageText text={warning} />
                 </li>
               ))}
             </ul>
@@ -900,7 +901,7 @@ export function OntologyQueryPlayground({
             <ul className="grid gap-1 pl-4">
               {warningsJa.map((warning) => (
                 <li key={warning} className="list-disc break-words">
-                  {warning}
+                  <MessageText text={warning} />
                 </li>
               ))}
             </ul>

@@ -1,4 +1,4 @@
-import { Button, SelectField, SideSheet, ToggleChip, useMediaQuery } from "@production-ready/ui";
+import { MessageText, Button, SelectField, SideSheet, ToggleChip, useMediaQuery } from "@production-ready/ui";
 import { ListFilter } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
@@ -52,7 +52,7 @@ export function GraphFilters({ result, labels, value, onChange, kinds, hidden, o
     <SideSheet open={open} inGraphScreen side={narrow ? "bottom" : "right"} onClose={() => setOpen(false)}
       title={t("graph.filter")} closeLabel={t("wiki.search.closeDetail")}>
       <div className="space-y-3 overflow-auto p-4">
-        <p className="text-sm text-fg-muted">{t("graph.filterHint")}</p>
+        <p className="text-sm text-fg-muted"><MessageText text={t("graph.filterHint")} /></p>
         <SelectField wrapOptions id="graph-source-kb" label={t("graph.sourceKB")} width="full" value={value.kb}
           options={[all, ...Array.from(names, ([value, label]) => ({ value, label }))]}
           onValueChange={(kb) => onChange({ ...allSources, kb })} />
@@ -60,13 +60,13 @@ export function GraphFilters({ result, labels, value, onChange, kinds, hidden, o
           options={[all, ...Array.from(docs.keys(), value => ({ value, label: documents.get(value)! }))]}
           onValueChange={(document) => onChange({ ...value, document, chunk: "" })} />
         {value.document && (document ? <GraphSource heading={documents.get(value.document)} source={document} documentOnly /> :
-          <p className="text-xs text-fg-muted">{t("graph.sourceMissing")}</p>)}
+          <p className="text-xs text-fg-muted"><MessageText text={t("graph.sourceMissing")} /></p>)}
         <SelectField wrapOptions id="graph-source-chunk" label={t("graph.sourceChunk")} width="full" value={value.chunk}
           options={[all, ...chunks.map((ref) => ({ value: ref.id,
             label: [headings.get(ref.id), Array.from(ref.text).slice(0, 28).join("")].join(" · ") }))]}
           onValueChange={(chunk) => onChange({ ...value, chunk })} />
         {value.chunk && (current ? <GraphSource heading={headings.get(current.id)} source={current} /> :
-          <p className="text-xs text-fg-muted">{t("graph.sourceMissing")}</p>)}
+          <p className="text-xs text-fg-muted"><MessageText text={t("graph.sourceMissing")} /></p>)}
         <p className="text-sm font-semibold">{t("graph.visibleRelations")}</p>
         <div className="flex flex-wrap gap-2">
           {kinds.map(({ id, label }) => <ToggleChip key={id} selected={!hidden.has(id)}

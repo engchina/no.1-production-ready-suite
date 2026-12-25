@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   Card,
@@ -174,7 +175,7 @@ export function ChatAttachmentSettingsPage({
                     {m.enabledLabel}
                   </p>
                   <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
-                    {CHAT_ATTACHMENTS_ROADMAP ? m.roadmapHint : m.enabledHint}
+                    <MessageText text={CHAT_ATTACHMENTS_ROADMAP ? m.roadmapHint : m.enabledHint} />
                   </p>
                 </div>
                 <Switch

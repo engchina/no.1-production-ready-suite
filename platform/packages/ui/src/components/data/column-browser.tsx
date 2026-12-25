@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { Button } from "../ui/button";
 import { topInPage } from "./data-table";
+import { MessageText } from "../ui/message-text";
 
 /** カラムブラウザの 1 行（1 つの項目）。 */
 export interface ColumnBrowserItem {
@@ -274,7 +275,7 @@ export function ColumnBrowser({
                 <>
                   {column.before}
                   {column.items.length === 0 ? (
-                    column.empty ? <div className="px-3 py-4">{column.empty}</div> : null
+                    column.empty ? <div className="px-3 py-4"><MessageText text={column.empty} /></div> : null
                   ) : (
                     <ul
                       aria-labelledby={headingId}

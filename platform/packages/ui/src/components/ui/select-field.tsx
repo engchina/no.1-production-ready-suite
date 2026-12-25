@@ -19,6 +19,7 @@ import { FieldError } from "./field-error";
 import { focusPickerFromLabel } from "./label-focus";
 import { selectPortalContainer, useFloatingMenuPosition } from "./floating-menu";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
+import { MessageText } from "./message-text";
 
 export interface SelectFieldOption<T extends string = string> {
   value: T;
@@ -527,7 +528,7 @@ export function SelectField<T extends string>({
                     {disabledReason ? (
                       // 理由は読める濃さ（fg-muted。4.5:1）にし、折り返して全文を見せる（一覧の中では Tooltip を出せない）。
                       <span className="mt-0.5 block w-0 min-w-full whitespace-normal text-xs font-normal text-fg-muted" data-option-disabled-reason="">
-                        {disabledReason}
+                        <MessageText text={disabledReason} />
                       </span>
                     ) : null}
                   </span>
@@ -635,7 +636,7 @@ export function SelectField<T extends string>({
       </div>
       {helper ? (
         <p id={hintId} className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)}>
-          {helper}
+          <MessageText text={helper} />
         </p>
       ) : null}
       <FieldError id={errorId} message={error} className={widthClasses.text} />
