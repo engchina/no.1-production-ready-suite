@@ -466,17 +466,17 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seedFinishedJobs(mockApi);
     const [latest] = mockApi.state.evaluations;
-    for (let index = 0; index < 27; index += 1) {
+    for (let index = 0; index < 102; index += 1) {
       mockApi.state.evaluations.push({ ...latest, id: `eval-old-${index}`, previous_job_id: null, previous_summary: null });
     }
     await page.goto("/evaluation");
 
     const pager = page.getByTestId("evaluation-jobs-pagination");
-    await expect(pager).toContainText("1–25 / 29 件");
+    await expect(pager).toContainText("1–100 / 104 件");
     await pager.getByRole("button", { name: "次へ" }).click();
-    await expect(pager).toContainText("26–29 / 29 件");
+    await expect(pager).toContainText("101–104 / 104 件");
     const request = mockApi.lastRequest("GET", "/api/evaluations");
-    expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["25", "25"]);
+    expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["100", "100"]);
     // 表示している評価は最新の評価のまま（2 ページ目を見ても変わらない）。
     await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
     await expectNoPageHorizontalOverflow(page);
@@ -784,11 +784,12 @@ test("ケースを削除して足しても保存でき、ID の重複は欄で�
   expect((saved?.cases as { id: string }[]).map((item) => item.id)).toEqual(["case-2", "case-3", "case-4"]);
 });
 
-test("別のページのケースが未入力なら、保存でそのページへ移ってエラーを出す", async ({ page, mockApi }) => {
+test("画面の外のケースが未入力なら、保存でそのケースまで動いてエラーを出す", async ({ page, mockApi }) => {
+  // ケースは上限（50 件）まで 1 ページに出す（#7208）。
   mockApi.state.evaluationSets.push({
     ...structuredClone(SET),
     id: "evset-many",
-    cases: Array.from({ length: 26 }, (_, index) => ({
+    cases: Array.from({ length: 50 }, (_, index) => ({
       id: `case-${index + 1}`,
       question: `質問 ${index + 1}`,
       expected: "要点",
@@ -796,14 +797,15 @@ test("別のページのケースが未入力なら、保存でそのページ�
     })),
   });
   await page.goto("/evaluation?id=evset-many");
-  await page.getByTestId("evaluation-case-1").getByLabel("質問").fill("");
-  const pager = page.getByTestId("evaluation-cases-pagination");
-  await pager.getByRole("button", { name: "次へ" }).click();
-  await expect(page.getByTestId("evaluation-case-26")).toBeVisible();
+  await expect(page.getByTestId("evaluation-case-50")).toBeAttached();
+  const invalid = page.getByTestId("evaluation-case-26");
+  await invalid.getByLabel("質問").fill("");
+  await page.getByTestId("evaluation-case-1").scrollIntoViewIfNeeded();
+  await expect(invalid).not.toBeInViewport();
 
   await page.getByRole("button", { name: "保存", exact: true }).first().click();
-  await expect(page.getByTestId("evaluation-case-1")).toContainText("質問を入力してください。");
-  await expect(pager).toContainText("1–25 / 26 件");
+  await expect(invalid).toContainText("質問を入力してください。");
+  await expect(invalid).toBeInViewport();
   expect(mockApi.requests.filter((request) => request.method === "PUT")).toHaveLength(0);
 });
 

@@ -14,9 +14,9 @@ import {
 
 // ナレッジベースが数百件でも、検索して選べる（#578）。
 // - 200 件以下は全件を 1 回で読み、画面側で絞り込む。
-// - 201 件以上はサーバー側の検索（GET /api/knowledge-bases?q=）に切り替え、50 件ずつ続きを読む（全件を読まない）。
+// - 201 件以上はサーバー側の検索（GET /api/knowledge-bases?q=）に切り替え、100 件ずつ続きを読む（全件を読まない）。
 const MANY = 300;
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 100;
 
 interface KnowledgeBaseRequest {
   q: string | null;
@@ -101,7 +101,7 @@ test("検索で選んだ KB は、検索語を消して候補のページに無�
   await listbox.getByRole("option", { name: /ナレッジベース-288/ }).click();
   await combobox.fill("");
 
-  // 先頭のページ（50 件）に無い KB でも、ID で引いた名前を chip とボタンの要約に出す。
+  // 先頭のページ（100 件）に無い KB でも、ID で引いた名前を chip とボタンの要約に出す。
   const chips = page.getByRole("list", { name: "選択中のナレッジベース" });
   await expect(chips.getByLabel("ナレッジベース-288 を選択から外す")).toBeAttached();
   await expect(searchableMultiSelectTrigger(page, "参照するナレッジベース")).toContainText("ナレッジベース-288");
@@ -450,7 +450,7 @@ async function mockKnowledgeBases(page: Page, count: number): Promise<KnowledgeB
     const url = new URL(route.request().url());
     const q = url.searchParams.get("q");
     const ids = url.searchParams.getAll("ids");
-    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     requests.push({ q, limit, offset, ids });
     const matched = all.filter(

@@ -240,9 +240,9 @@ for (const viewport of [
   );
 }
 
-test("過去の評価の一覧は 25 件ずつページを送れる", async ({ page }) => {
+test("過去の評価の一覧は 100 件ずつページを送れる", async ({ page }) => {
   await mockEvaluationScreen(page);
-  const many = Array.from({ length: 30 }, (_, index) =>
+  const many = Array.from({ length: 130 }, (_, index) =>
     summary({
       job_id: `jobpage${index}`,
       status: "SUCCEEDED",
@@ -263,8 +263,8 @@ test("過去の評価の一覧は 25 件ずつページを送れる", async ({ p
   });
   await page.goto("/evaluation");
   const history = page.getByTestId("evaluation-history");
-  await expect(history.getByRole("row")).toHaveCount(26);
+  await expect(history.getByRole("row")).toHaveCount(101);
   await page.getByTestId("evaluation-history-pagination").getByRole("button", { name: /次/ }).click();
-  await expect(history.getByRole("row")).toHaveCount(6);
-  expect(offsets).toEqual(["0:25", "25:25"]);
+  await expect(history.getByRole("row")).toHaveCount(31);
+  expect(offsets).toEqual(["0:100", "100:100"]);
 });

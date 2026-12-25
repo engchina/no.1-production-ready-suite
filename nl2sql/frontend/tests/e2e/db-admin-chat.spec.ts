@@ -261,7 +261,7 @@ async function setup(
     const parts = url.pathname.split("/conversations")[1]!.split("/").filter(Boolean).map(decodeURIComponent);
     if (parts.length === 0) {
       const offset = Number(url.searchParams.get("offset") ?? "0");
-      const limit = Number(url.searchParams.get("limit") ?? "25");
+      const limit = Number(url.searchParams.get("limit") ?? "100");
       const items = mock.conversations.slice(offset, offset + limit).map(summary);
       return route.fulfill({
         json: {
@@ -1197,7 +1197,7 @@ for (const targetIndex of [1, 2, 3]) {
   });
 }
 
-for (const count of [14, 26]) {
+for (const count of [14, 101]) {
   test(`DB 管理の結果 ${count} 行のシートを開くとページ送りと範囲が見える`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await setup(page, {
       responses: [generated(plan("SELECT 1 FROM DUAL"))],
@@ -1214,12 +1214,12 @@ for (const count of [14, 26]) {
     await turn.getByRole("button", { name: "すべての行を見る" }).click();
     const sheet = page.getByRole("dialog", { name: `実行結果（${count} 行）` });
     const pagination = sheet.locator("nav[data-pagination]");
-    await expect(pagination).toContainText(`1–${Math.min(count, 25)} / ${count} 件`);
+    await expect(pagination).toContainText(`1–${Math.min(count, 100)} / ${count} 件`);
     await expect(pagination.getByRole("button", { name: "次へ" })).toBeInViewport();
-    await expect(sheet.locator("tbody tr")).toHaveCount(Math.min(count, 25));
-    if (count > 25) {
+    await expect(sheet.locator("tbody tr")).toHaveCount(Math.min(count, 100));
+    if (count > 100) {
       await pagination.getByRole("button", { name: "次へ" }).click();
-      await expect(pagination).toContainText("26–26 / 26 件");
+      await expect(pagination).toContainText("101–101 / 101 件");
       await expect(sheet.locator("tbody tr")).toHaveCount(1);
     } else {
       await expect(pagination.getByRole("button", { name: "次へ" })).toBeDisabled();

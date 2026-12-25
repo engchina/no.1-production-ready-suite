@@ -330,14 +330,16 @@ test("送信のジョブが実行まで行い、結果の行を 1 回だけ受�
 test("「すべての行を見る」は広いシートでページを送り、CSV は取得した行を書き出す", { tag: "@responsive" }, async ({
   page,
 }, testInfo) => {
-  await setup(page);
+  const state = await setup(page);
+  // シートの既定の 1 ページ（100 行）を超える行数。
+  state.jobExecution = () => execution(210);
   const turn = await sendQuestion(page);
   const region = turn.getByTestId("sql-chat-execution");
-  await expect(region.getByTestId("sql-chat-result-summary")).toHaveText("60 行・8 列・0.8 秒");
+  await expect(region.getByTestId("sql-chat-result-summary")).toHaveText("210 行・8 列・0.8 秒");
 
   const viewAll = region.getByRole("button", { name: "すべての行を見る" });
   await viewAll.click();
-  const sheet = page.getByRole("dialog", { name: "実行結果（60 行）" });
+  const sheet = page.getByRole("dialog", { name: "実行結果（210 行）" });
   await expect(sheet).toBeVisible();
   const longCell = sheet.getByTestId("sql-chat-result-all-table").locator("tbody tr").first().locator("td").last();
   const expand = longCell.getByRole("button", { name: "全文を表示" });
@@ -365,12 +367,12 @@ test("「すべての行を見る」は広いシートでページを送り、CS
   if (viewport.width < 640) expect(sheetBox.width).toBeGreaterThanOrEqual(viewport.width - 1);
   else expect(sheetBox.width).toBeGreaterThan(viewport.width * 0.6);
   const pagination = sheet.getByTestId("sql-chat-result-all-pagination");
-  await expect(pagination).toContainText("1–25 / 60 件");
+  await expect(pagination).toContainText("1–100 / 210 件");
   expect((await pagination.boundingBox())!.y).toBeGreaterThan((await sheet.getByTestId("sql-chat-result-all-scroll").boundingBox())!.y);
   await expect(pagination.getByRole("button", { name: "次へ" })).toBeInViewport();
-  await expect(sheet.getByTestId("sql-chat-result-all-table").locator("tbody tr")).toHaveCount(25);
+  await expect(sheet.getByTestId("sql-chat-result-all-table").locator("tbody tr")).toHaveCount(100);
   await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("26–50 / 60 件");
+  await expect(pagination).toContainText("101–200 / 210 件");
   // 1 ページの行数を選べる（ページングで描く行を絞る。仮想化はしない）。
   // 表示件数は表の下の共通ページ送りに置く。狭い画面でも操作できる。
   await expect(pagination.getByRole("combobox", { name: "表示件数" })).toBeInViewport();
@@ -380,7 +382,7 @@ test("「すべての行を見る」は広いシートでページを送り、CS
   }
   await sheet.getByRole("combobox", { name: "表示件数" }).click();
   await page.getByRole("option", { name: "50 件" }).click();
-  await expect(pagination).toContainText("1–50 / 60 件");
+  await expect(pagination).toContainText("1–50 / 210 件");
   // 全行の表はシートの本文でスクロールする（プレビューの高さを引き継がない）。
   const allScroll = sheet.getByTestId("sql-chat-result-all-scroll");
   expect(await allScroll.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
@@ -399,7 +401,7 @@ test("「すべての行を見る」は広いシートでページを送り、CS
   const csv = await readFile((await download.path())!, "utf8");
   const lines = csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n");
   expect(lines[0]).toBe(COLUMNS.join(","));
-  expect(lines).toHaveLength(61);
+  expect(lines).toHaveLength(211);
   expect(lines[1]).toContain("1,カテゴリ1,1000,,顧客 1");
 
   await page.keyboard.press("Escape");

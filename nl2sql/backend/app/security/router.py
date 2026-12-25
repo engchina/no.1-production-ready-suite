@@ -103,7 +103,7 @@ def update_role_permissions(
 
 
 # 権限管理の「利用できる対象」の候補の 1 ページの上限（#608）。
-# 画面は 50 件ずつ読み、選択済みの名前は `ids` で読む。
+# 画面は 100 件ずつ読み、選択済みの名前は `ids` で読む。
 
 
 def _matches_profile_query(query: str, *values: str) -> bool:

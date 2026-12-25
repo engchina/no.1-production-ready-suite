@@ -193,18 +193,18 @@ test("未保存の編集の離脱に確認を出し、キャンセルで入力�
   await expect(page.locator("#testset-standard")).toHaveValue("未保存の合成回答");
 });
 
-test("候補を25件でページングして選択をページ間で保つ", { tag: "@responsive" }, async ({ page }) => {
-  const state = await mockTestSetPage(page, 28);
+test("候補を100件でページングして選択をページ間で保つ", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockTestSetPage(page, 128);
   await page.goto("/evaluation?tab=testsets&set=new");
   await page.locator("#testset-name").fill("合成の多数項目セット");
   await page.getByTestId("testset-sources").getByRole("checkbox").first().check();
   await page.getByTestId("testset-sources").getByRole("checkbox").last().check();
   await page.getByRole("button", { name: "評価の項目を表示する" }).click();
   const candidates = page.getByTestId("testset-candidates");
-  await expect(candidates.getByRole("checkbox")).toHaveCount(25);
+  await expect(candidates.getByRole("checkbox")).toHaveCount(100);
   await candidates.getByRole("checkbox").first().check();
   await jumpToPage(page.getByRole("navigation", { name: "収録候補" }), 2);
-  await expect(candidates.getByRole("checkbox")).toHaveCount(3);
+  await expect(candidates.getByRole("checkbox")).toHaveCount(28);
   await candidates.getByRole("checkbox").last().check();
   await page.getByRole("button", { name: "テストセットを保存", exact: true }).click();
   await expect(page.getByTestId("testset-editor")).toBeVisible();

@@ -72,7 +72,7 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
     const names = [
       ["number-2", "2_検証"], ["number-10", "10_検証"], ["number-20", "20_検証"], ["number-21", "21_検証"],
       ["latin-2", "Skill 2"], ["latin-10", "Skill 10"], ["kana", "あいう"],
-      ...Array.from({ length: 30 }, (_, index) => index + 1).flatMap((number) => {
+      ...Array.from({ length: 105 }, (_, index) => index + 1).flatMap((number) => {
         const row = [`skill-${number}`, `検証スキル ${number}`];
         return number === 10 ? [["aa-same", row[1]], row, ["zz-same", row[1]]] : [row];
       }),
@@ -86,10 +86,10 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
     await page.goto("/skills");
     const pager = page.getByRole("navigation", { name: "ページ送り", exact: true });
     const expected = ordered.map((row) => row.id);
-    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(0, 25));
-    await expect(pager).toContainText("1–25 / 39 件");
+    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(0, 100));
+    await expect(pager).toContainText("1–100 / 114 件");
     await pager.getByRole("button", { name: "次へ", exact: true }).click();
-    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(25));
+    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(100));
 
     mockApi.state.skills.reverse();
     const reloaded = page.waitForResponse((response) => response.url().endsWith("/api/skills") && response.request().method() === "GET");
@@ -100,14 +100,14 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
       await page.getByRole("menuitem", { name: "最新情報を取得", exact: true }).click();
     }
     await reloaded;
-    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(25));
+    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(100));
     await page.reload();
-    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(25));
+    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(100));
     await page.getByRole("searchbox").fill("絞込タグ");
     await expect.poll(() => listedSkillIds(page)).toEqual(["number-2", "number-10"]);
     await expect(pager).toHaveCount(0);
     await page.getByRole("searchbox").fill("");
-    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(0, 25));
+    await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(0, 100));
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: test.info().outputPath("skill-name-order.png"), fullPage: true });
   });

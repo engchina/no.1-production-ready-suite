@@ -140,7 +140,7 @@ async function mockFeedbackApi(page: Page, options: MockOptions = {}) {
     if (options.items) {
       const everything = options.items();
       const all = everything.filter((item) => !q || item.question.includes(q));
-      const limit = Number(url.searchParams.get("limit") ?? "25");
+      const limit = Number(url.searchParams.get("limit") ?? "100");
       const offset = Number(url.searchParams.get("offset") ?? "0");
       const items = all.slice(offset, offset + limit);
       return envelope(route, {
@@ -155,7 +155,7 @@ async function mockFeedbackApi(page: Page, options: MockOptions = {}) {
     return envelope(route, {
       items: [feedbackItem("hist-sales-1", q ? `${q} の推移を確認したい` : "売上の推移を確認したい")],
       total: 1,
-      limit: 25,
+      limit: 100,
       offset: 0,
       has_next: false,
       unfiltered_total: 1,
@@ -353,15 +353,15 @@ test("フィードバック履歴は全幅の表で、desktop は質問・評価
   await page.screenshot({ path: testInfo.outputPath("feedback-history-rows.png"), fullPage: true });
 });
 
-test("フィードバック履歴は 26 件以上で 25 件ずつのページを一覧の直下で移り、ページを作業状態に残す (#1764)", { tag: "@responsive" }, async ({ page }) => {
-  const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(27) });
+test("フィードバック履歴は 101 件以上で 100 件ずつのページを一覧の直下で移り、ページを作業状態に残す (#1764)", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(102) });
   await page.goto("/feedback-management?tab=appFeedback");
   const pane = historyList(page);
   const rows = pane.getByTestId("feedback-history-row");
   const pagination = pane.getByTestId("app-feedback-pagination");
-  await expect(rows).toHaveCount(25);
-  expect(state.feedbackRequests[0]?.searchParams.get("limit")).toBe("25");
-  await expect(pagination).toContainText("1–25 / 27 件");
+  await expect(rows).toHaveCount(100);
+  expect(state.feedbackRequests[0]?.searchParams.get("limit")).toBe("100");
+  await expect(pagination).toContainText("1–100 / 102 件");
   await expect(pagination).toContainText("1 / 2 ページ");
   // ページ送りは一覧の表の直下。
   const surface = await box(pane.getByTestId("feedback-history-list"));
@@ -371,107 +371,107 @@ test("フィードバック履歴は 26 件以上で 25 件ずつのページを
 
   await pagination.getByRole("button", { name: "次へ" }).click();
   await expect(rows).toHaveCount(2);
-  await expect(pagination).toContainText("26–27 / 27 件");
+  await expect(pagination).toContainText("101–102 / 102 件");
   // 先頭の行を自動で選ばない（#2283）。
   await expect(rows.first()).not.toHaveAttribute("aria-current", /.*/);
   await rows.first().click();
-  await expect(page.getByTestId("app-feedback-selected-question")).toContainText("26:");
+  await expect(page.getByTestId("app-feedback-selected-question")).toContainText("101:");
   await page.getByTestId("app-feedback-detail-back").click();
 
   await page.reload();
   await expect(rows).toHaveCount(2);
   await expect(pagination).toContainText("2 / 2 ページ");
-  expect(state.feedbackRequests.at(-1)?.searchParams.get("offset")).toBe("25");
+  expect(state.feedbackRequests.at(-1)?.searchParams.get("offset")).toBe("100");
   // 件数は一覧のツールバーの右の 1 か所（ListCount。#1891）。
-  await expect(pane.getByTestId("app-feedback-list-count")).toHaveText("全 27 件");
+  await expect(pane.getByTestId("app-feedback-list-count")).toHaveText("全 102 件");
 
   // ページ番号を入れて移る（#1891）。
   await jumpToPage(pagination, 1);
-  await expect(rows).toHaveCount(25);
-  await expect(pagination).toContainText("1–25 / 27 件");
+  await expect(rows).toHaveCount(100);
+  await expect(pagination).toContainText("1–100 / 102 件");
   expect(state.feedbackRequests.at(-1)?.searchParams.get("offset")).toBe("0");
 
   // 絞り込みを変えたら先頭のページへ戻り、件数は「N 件（全 M 件）」。
-  await pane.getByRole("searchbox", { name: "履歴検索" }).fill("sales");
-  await expect(rows).toHaveCount(9);
+  await pane.getByRole("searchbox", { name: "履歴検索" }).fill("101:");
+  await expect(rows).toHaveCount(1);
   await expect(pagination).toHaveCount(0);
-  await expect(pane.getByTestId("app-feedback-list-count")).toHaveText("9 件（全 27 件）");
+  await expect(pane.getByTestId("app-feedback-list-count")).toHaveText("1 件（全 102 件）");
   expect(state.feedbackRequests.at(-1)?.searchParams.get("offset")).toBe("0");
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   expect(await findClippedPlaceholders(page)).toEqual([]);
 });
 
-test("Select AI feedback はサーバー側で 25 件ずつのページを取り、ページと表示件数を作業状態に残す (#1891)", { tag: "@responsive" }, async ({ page }) => {
-  const state = await mockFeedbackApi(page, { selectAiEntryCount: 27 });
+test("Select AI feedback はサーバー側で 100 件ずつのページを取り、ページと表示件数を作業状態に残す (#1891)", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockFeedbackApi(page, { selectAiEntryCount: 102 });
   await page.goto("/feedback-management?tab=entries");
   const table = page.getByTestId("feedback-management-entries-scroll-region");
   const rows = table.locator("tbody tr");
   const pagination = page.getByTestId("feedback-management-entries-pagination");
   const detail = page.getByTestId("feedback-management-entry-detail");
-  await expect(rows).toHaveCount(25);
-  // API には 1 ページ分だけを求める（以前は先頭の 50 件を取り、画面の中でページを送っていた）。既定は 25 件。
+  await expect(rows).toHaveCount(100);
+  // API には 1 ページ分だけを求める（以前は先頭の 50 件を取り、画面の中でページを送っていた）。既定は 100 件。
   const first = state.selectAiFeedbackRequests.at(-1);
-  expect(first?.searchParams.get("limit")).toBe("25");
+  expect(first?.searchParams.get("limit")).toBe("100");
   expect(first?.searchParams.get("offset")).toBe("0");
   // 件数は API の総数（全件）を一覧の上の 1 か所に出す。
-  await expect(page.getByTestId("feedback-management-entry-count")).toHaveText("全 27 件");
-  await expect(pagination).toContainText("1–25 / 27 件");
+  await expect(page.getByTestId("feedback-management-entry-count")).toHaveText("全 102 件");
+  await expect(pagination).toContainText("1–100 / 102 件");
   await expect(pagination).toContainText("1 / 2 ページ");
 
   // ページ番号を入れて移ると、そのページを API から取り、先頭の行を選ぶ。
   await jumpToPage(pagination, 2);
   await expect(rows).toHaveCount(2);
-  await expect(pagination).toContainText("26–27 / 27 件");
-  expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("offset")).toBe("25");
-  await expect(detail).toContainText("select ai showsql 確認 26");
+  await expect(pagination).toContainText("101–102 / 102 件");
+  expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("offset")).toBe("100");
+  await expect(detail).toContainText("select ai showsql 確認 101");
 
   // 再読込のあとも同じページに戻る（作業状態）。
   await page.reload();
   await expect(rows).toHaveCount(2);
   await expect(pagination).toContainText("2 / 2 ページ");
-  expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("offset")).toBe("25");
+  expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("offset")).toBe("100");
 
   // 表示件数を変えると 1 ページ目へ戻り、件数を API に渡す。
   await chooseSelectFieldOption(pagination.getByRole("combobox", { name: "表示件数" }), "10");
   await expect(rows).toHaveCount(10);
-  await expect(pagination).toContainText("1–10 / 27 件");
+  await expect(pagination).toContainText("1–10 / 102 件");
   expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("limit")).toBe("10");
   expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("offset")).toBe("0");
-  await jumpToPage(pagination, 3);
-  await expect(rows).toHaveCount(7);
+  await jumpToPage(pagination, 11);
+  await expect(rows).toHaveCount(2);
   await page.reload();
-  await expect(rows).toHaveCount(7);
-  await expect(pagination).toContainText("21–27 / 27 件");
+  await expect(rows).toHaveCount(2);
+  await expect(pagination).toContainText("101–102 / 102 件");
   expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("limit")).toBe("10");
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
 
 test("フィードバック履歴は表示件数を変えると 1 ページ目に戻り、件数を作業状態に残す (#1891)", { tag: "@responsive" }, async ({ page }) => {
-  const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(60) });
+  const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(210) });
   await page.goto("/feedback-management?tab=appFeedback");
   const pane = historyList(page);
   const rows = pane.getByTestId("feedback-history-row");
   const pagination = pane.getByTestId("app-feedback-pagination");
-  await expect(rows).toHaveCount(25);
+  await expect(rows).toHaveCount(100);
   await jumpToPage(pagination, 3);
-  await expect(pagination).toContainText("51–60 / 60 件");
+  await expect(pagination).toContainText("201–210 / 210 件");
   await chooseSelectFieldOption(pagination.getByRole("combobox", { name: "表示件数" }), "50");
   await expect(rows).toHaveCount(50);
-  await expect(pagination).toContainText("1–50 / 60 件");
+  await expect(pagination).toContainText("1–50 / 210 件");
   expect(state.feedbackRequests.at(-1)?.searchParams.get("limit")).toBe("50");
   expect(state.feedbackRequests.at(-1)?.searchParams.get("offset")).toBe("0");
   await page.reload();
   await expect(rows).toHaveCount(50);
-  await expect(pagination).toContainText("1 / 2 ページ");
+  await expect(pagination).toContainText("1 / 5 ページ");
 });
 
 test("フィードバック履歴はページ送りの取得の間、前のページを出したまま処理中を示す (#1764)", { tag: "@responsive" }, async ({ page }) => {
   let release: (() => void) | undefined;
   const gate: { pending?: Promise<void> } = {};
-  await mockFeedbackApi(page, { items: () => manyFeedbackItems(26), feedbackGate: () => gate.pending });
+  await mockFeedbackApi(page, { items: () => manyFeedbackItems(101), feedbackGate: () => gate.pending });
   await page.goto("/feedback-management?tab=appFeedback");
   const rows = page.getByTestId("feedback-history-row");
-  await expect(rows).toHaveCount(25);
+  await expect(rows).toHaveCount(100);
 
   gate.pending = new Promise<void>((resolve) => { release = resolve; });
   const pagination = page.getByTestId("app-feedback-pagination");
@@ -479,7 +479,7 @@ test("フィードバック履歴はページ送りの取得の間、前のペ�
   const processing = page.getByTestId("app-feedback-load-processing");
   await expect(processing).toBeVisible();
   await expect(processing).toContainText("フィードバック履歴を読み込んでいます");
-  await expect(rows).toHaveCount(25);
+  await expect(rows).toHaveCount(100);
   await expect(rows.first()).toBeDisabled();
   release?.();
   await expect(rows).toHaveCount(1);

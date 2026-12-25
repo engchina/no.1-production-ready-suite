@@ -40,7 +40,7 @@ async function seed(page: Page, count: number) {
   await page.route("**/api/nl2sql/history?**", (route) => {
     const query = new URL(route.request().url()).searchParams;
     const offset = Number(query.get("offset") ?? 0);
-    const limit = Number(query.get("limit") ?? 25);
+    const limit = Number(query.get("limit") ?? 100);
     return route.fulfill(
       json({ items: history.slice(offset, offset + limit), total: count, limit, offset, has_next: offset + limit < count, unfiltered_total: count, others_visible: false, hidden_evaluation_total: 0 })
     );

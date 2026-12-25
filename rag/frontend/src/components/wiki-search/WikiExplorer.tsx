@@ -205,7 +205,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
   });
   const found = useQuery({
     queryKey: [...base, "find", visit, find],
-    queryFn: ({ signal }) => wikiApi.hits(scope, find, 0, WIKI_GRAPH_SETTINGS.resultPage, signal),
+    queryFn: ({ signal }) => wikiApi.hits(scope, find, 0, WIKI_GRAPH_SETTINGS.figureFind, signal),
     enabled: knowledgeBase && !searchMode && Boolean(find.trim()),
     retry: false,
   });

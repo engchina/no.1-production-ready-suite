@@ -70,7 +70,7 @@ function targetQuery(fetchTargets: AccessTargetFetcher, kind: AccessTargetKind) 
     fetchTargets(kind, query, signal).then((page) => ({ items: page.items.map(toTargetItem), total: page.total }));
 }
 
-/** 検索・回答プロファイル / KB の対象範囲（RolePermissionsPage の targets）。候補はサーバー側で検索し、50 件ずつ読む。 */
+/** 検索・回答プロファイル / KB の対象範囲（RolePermissionsPage の targets）。候補はサーバー側で検索し、100 件ずつ読む。 */
 export function ragPermissionTargets(fetchTargets: AccessTargetFetcher): RolePermissionTargetSection<SecurityRole>[] {
   return [
     {

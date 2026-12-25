@@ -292,7 +292,7 @@ export function isEvaluationJobListUrl(url: URL): boolean {
 }
 
 /** 過去の評価の一覧の 1 ページ（#4811。offset 型の `Page`）。 */
-export function evaluationJobPage(items: Record<string, unknown>[], offset = 0, limit = 25) {
+export function evaluationJobPage(items: Record<string, unknown>[], offset = 0, limit = 100) {
   return {
     items: items.slice(offset, offset + limit),
     total: items.length,
@@ -309,7 +309,7 @@ export async function mockEvaluationJobList(page: Page, items: Record<string, un
     const url = new URL(route.request().url());
     requests.push(url);
     const offset = Number(url.searchParams.get("offset") ?? 0);
-    const limit = Number(url.searchParams.get("limit") ?? 25);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     await route.fulfill({
       json: { data: evaluationJobPage(items, offset, limit), error_messages: [], warning_messages: [] },
     });

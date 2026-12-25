@@ -21,8 +21,8 @@ const ROLE = {
   allowed_profile_ids: [],
 };
 
-// 1 ページ（既定 25 件）を超える件数。3 件目は無効（読み取り専用のエディタになる）。
-const USERS = Array.from({ length: 30 }, (_, index) => {
+// 1 ページ（既定 100 件）を超える件数。3 件目は無効（読み取り専用のエディタになる）。
+const USERS = Array.from({ length: 110 }, (_, index) => {
   const sequence = String(index + 1).padStart(2, "0");
   return {
     user_uuid: `list-user-${sequence}`,
@@ -86,8 +86,8 @@ test.describe("ユーザー・ロール・権限管理の一覧 → 全幅のエ
     await expect(userLink(page, "03")).toHaveAttribute("href", "?user=list-user-03");
     await expect(userLink(page, "01").locator("code")).toHaveText("list.user.01");
     await expect(userLink(page, "01").locator("code")).toHaveClass(/font-mono/u);
-    // 1 ページ目は 25 件で、ページ送りがある（前へ / 次へで対象を移る詳細の pager は無い）。
-    await expect(grid.locator("tbody tr")).toHaveCount(25);
+    // 1 ページ目は 100 件で、ページ送りがある（前へ / 次へで対象を移る詳細の pager は無い）。
+    await expect(grid.locator("tbody tr")).toHaveCount(100);
     await expect(page.getByTestId("security-users-pagination")).toBeVisible();
     await expect(page.getByTestId("security-users-detail-pager-next")).toHaveCount(0);
     expect(await findClippedPlaceholders(page)).toEqual([]);
@@ -147,13 +147,13 @@ test.describe("ユーザー・ロール・権限管理の一覧 → 全幅のエ
   test("「一覧へ戻る」は行のあったページへ戻り、その行の名前へフォーカスを戻す", { tag: "@responsive" }, async ({ page }) => {
     await mockSecurity(page);
     // URL から 2 ページ目の行のエディタを直接開く。
-    await page.goto("/settings/security/users?user=list-user-27");
-    await expect(page.getByRole("heading", { level: 1, name: "一覧ユーザー 27", exact: true })).toBeVisible();
+    await page.goto("/settings/security/users?user=list-user-102");
+    await expect(page.getByRole("heading", { level: 1, name: "一覧ユーザー 102", exact: true })).toBeVisible();
     await page.getByTestId("security-users-back").click();
     await expect(page).not.toHaveURL(/user=/u);
     await expect(page.getByTestId("security-users-grid")).toBeVisible();
-    await expect(userLink(page, "27")).toBeVisible();
-    await expect(userLink(page, "27")).toBeFocused();
+    await expect(userLink(page, "102")).toBeVisible();
+    await expect(userLink(page, "102")).toBeFocused();
     await expect(userLink(page, "01")).toHaveCount(0);
 
     // 1 ページ目へ移って開き直し、戻ると 1 ページ目のその行へフォーカスを戻す。

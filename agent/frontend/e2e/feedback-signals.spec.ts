@@ -183,8 +183,8 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seedSignals(
       mockApi,
-      Array.from({ length: 53 }, (_, index) =>
-        signalItem(`run-${String(index).padStart(2, "0")}`, index === 52 ? ["run_failed"] : ["tool_failed"], {
+      Array.from({ length: 203 }, (_, index) =>
+        signalItem(`run-${String(index).padStart(3, "0")}`, index === 202 ? ["run_failed"] : ["tool_failed"], {
           tool_failures: 1,
         })
       )
@@ -192,34 +192,34 @@ for (const viewport of VIEWPORTS) {
     await page.goto("/feedback");
 
     const table = page.getByRole("table", { name: "確かめるべき実行の一覧" });
-    await expect(table.getByRole("row", { name: /run-00/ })).toBeVisible();
+    await expect(table.getByRole("row", { name: /run-000/ })).toBeVisible();
     const pager = page.getByTestId("signals-pagination");
-    await expect(pager).toContainText("1–25 / 53 件");
+    await expect(pager).toContainText("1–100 / 203 件");
     await expect(page.locator("[data-list-detail-card]").getByTestId("signals-pagination")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`signals-paginated-${viewport.name}.png`), fullPage: true });
     await pager.getByRole("button", { name: "次へ" }).click();
-    await expect(table.getByRole("row", { name: /run-25/ })).toBeVisible();
-    await expect(pager).toContainText("26–50 / 53 件");
+    await expect(table.getByRole("row", { name: /run-100/ })).toBeVisible();
+    await expect(pager).toContainText("101–200 / 203 件");
     let request = mockApi.lastRequest("GET", "/api/feedback/signals");
-    expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["25", "25"]);
+    expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["100", "100"]);
 
     // 見方とページは作業状態に残す（再読込しても 2 ページ目）。
     await page.reload();
-    await expect(page.getByTestId("signals-pagination")).toContainText("26–50 / 53 件");
-    const selected = table.getByRole("button", { name: /run-25 の質問/ });
+    await expect(page.getByTestId("signals-pagination")).toContainText("101–200 / 203 件");
+    const selected = table.getByRole("button", { name: /run-100 の質問/ });
     await selected.click();
     await expect(page.getByTestId("signals-detail")).toBeVisible();
     await page.getByTestId("feedback-detail-back").click();
     await expect(selected).toBeFocused();
-    await expect(pager).toContainText("26–50 / 53 件");
+    await expect(pager).toContainText("101–200 / 203 件");
 
     // 種類で絞ると 1 ページ目から読み直す（1 ページなら pager を出さない）。
     await withListFilters(page.getByTestId("signals-filters"), async (filters) => {
       await filters.locator("#feedback-signal").click();
       await page.getByRole("option", { name: "実行の失敗・取り消し" }).click();
     });
-    await expect(table.getByRole("row", { name: /run-52/ })).toBeVisible();
-    await expect(table.getByRole("row", { name: /run-00/ })).toHaveCount(0);
+    await expect(table.getByRole("row", { name: /run-202/ })).toBeVisible();
+    await expect(table.getByRole("row", { name: /run-000/ })).toHaveCount(0);
     request = mockApi.lastRequest("GET", "/api/feedback/signals");
     expect([request?.searchParams.get("kind"), request?.searchParams.get("offset")]).toEqual(["run_failed", null]);
     await expectNoHorizontalOverflow(page);

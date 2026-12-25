@@ -54,7 +54,7 @@ updated: 2026-12-23
 | ナレッジベース | 作成 / 詳細の名前・説明の未保存の下書き | sessionStorage の `knowledgeBases.draft:<new または KB の ID>`。同じ対象を開き直すと復元する。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す（#555） |
 | 品質評価 | 検索・回答プロファイル（`evaluation.profileId`）、比べるプロファイルの有無と対象（`evaluation.compareEnabled`・`evaluation.compareProfileId`）、回答のモデル（`evaluation.answerModelId`）と回答の方法（`evaluation.answerMode`。#5340）、実行時の主条件の名前（`evaluation.runProfileName`）、結果の出力に使う実行時の入力（`evaluation.runInput`。保存上限は取込と同じ）、検証した評価リクエストの Excel の結果（ケース・プレビュー・ファイル名。`evaluation.import`。200,000 文字を超えると保存しない。選んだファイルそのものはメモリだけ）、読み込んだケースのページ（`evaluation.previewPaging`）、評価の job id（`evaluation.runJobId`。戻ったらこの id でサーバーの状態を確かめる。#390）と、その評価のケースの見出し（質問・期待する根拠。`evaluation.runCaseLabels`。#2065）と、見出しを残した評価の job id（`evaluation.runLabelsJobId`。別の評価を開いたら見出しを使わない。#4811）、過去の評価の一覧のページと表示件数（`evaluation.historyPaging`。#4811）。表示する評価の正本は URL の `?job=<評価 ID>`（一覧で選ぶ・評価を実行すると変わる。共有・別のブラウザーで同じ評価を開く。#4811）で、`evaluation.runJobId` は URL に無いときの同じタブの続き | URL / sessionStorage |
 | 実行履歴（#1890・#1955） | 検索・状態・種類・期間・実行者の絞り込み・ページ・表示件数・最後に開いた行（`history.view`。#1891）。詳細はパスの `:runId` | sessionStorage |
-| フィードバック | 期間・絞り込み・検索・並べ替え・ページ・表示件数（`size`。10 / 25 / 50 / 100、既定 25。#1891・#1952）・選んだ行（`feedback`） | URL の検索パラメータ。サイドナビでパラメータなしの URL に戻ったときは `RememberedSearchParams` が直前の URL を復元 |
+| フィードバック | 期間・絞り込み・検索・並べ替え・ページ・表示件数（`size`。10 / 25 / 50 / 100、既定 100。#1891・#7208）・選んだ行（`feedback`） | URL の検索パラメータ。サイドナビでパラメータなしの URL に戻ったときは `RememberedSearchParams` が直前の URL を復元 |
 
 保存しないもの：回答・引用・評価結果などのサーバー応答、結果行、秘密情報（token・API key）、文書インデックスの行の選択（一括削除につながるため、ページを離れたら解除）、確認ダイアログと確認語。戻っただけで検索・チャット・評価を送り直さない。
 

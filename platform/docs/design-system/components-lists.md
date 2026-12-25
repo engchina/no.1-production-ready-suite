@@ -17,22 +17,22 @@ updated: 2026-12-23
 > `page` / `onPageChange`（制御式。ページ番号を作業状態に保持する。再取得で items が変わってもページを戻さない）と
 > `resetKey`（この値が変わったときだけ 1 ページ目へ戻す）を足した。省略時は従来どおり items が変わると 1 ページ目へ戻る。
 > サーバー側のページング（offset / limit / total）は `offsetPagination({ offset, limit, total, count })` で
-> `page` / `totalPages` / `range` に直し、ページの移動は `offsetForPage(page, limit)` で offset に戻す。既定は `DEFAULT_PAGE_SIZE`（25。#1952 で 10 から変えた）。
+> `page` / `totalPages` / `range` に直し、ページの移動は `offsetForPage(page, limit)` で offset に戻す。既定は `DEFAULT_PAGE_SIZE`（100。#7208 で 25 から変えた）。
 
 > **packages/ui の変更（#1891。advanced pagination）。** 最初の参照実装（前へ・「N / M ページ」・次へ。保管した）は、次の形に置き換えた。
 > 既存の props の `summary` / `prevLabel` / `nextLabel` / `pageIndicator`（翻訳済みの文字列）は**削除**し、文言は `labels`
 > （`Partial<PaginationLabels>`。製品は `paginationLabels()`）と `range` だけで渡す。
 >
 > ```text
-> [1–25 / 123 件] [表示件数 25 件▾]            [«] [‹ 前へ] [ 1 ] / 5 ページ [次へ ›] [»]
+> [1–100 / 123 件] [表示件数 100 件▾]            [«] [‹ 前へ] [ 1 ] / 2 ページ [次へ ›] [»]
 >                                                      1〜5 のページ番号を入力してください（範囲の外のときだけ）
 > ```
 >
 > ```ts
 > <Pagination
 >   page totalPages onPageChange          // 1-based
->   range?                                 // 左の「1–25 / 123 件」（区切りは en dash、桁区切り）
->   pageSize? pageSizeOptions? onPageSizeChange?  // 渡したときだけ表示件数の選択（選択肢 10 / 25 / 50 / 100・既定 25）
+>   range?                                 // 左の「1–100 / 123 件」（区切りは en dash、桁区切り）
+>   pageSize? pageSizeOptions? onPageSizeChange?  // 渡したときだけ表示件数の選択（選択肢 10 / 25 / 50 / 100・既定 100）
 >   mode?: "advanced" | "cursor"           // 既定 advanced。cursor は前へ・「N / M ページ」か「N ページ目」・次へ
 >   disabled? labels? ariaLabel? testId? className? />
 > <OffsetPagination offset limit total count onPageChange onPageSizeChange? pageSizeOptions? disabled? … />
@@ -51,7 +51,7 @@ updated: 2026-12-23
 > - 20rem 未満（`ListDetailLayout` の一覧の列の下端）では前へ・次への文字を `sr-only` にしてアイコンだけで出す（#2282）。
 > - 1 ページ以下はページ送りを出さない。表示件数の選択があり、件数が最も少ない段より多いときだけ範囲と選択を出す
 >   （`shouldShowPageSize`）。件数そのものは `ListToolbar` の `count`（`ListCount`）が出す。
-> - `PAGE_SIZE_OPTIONS` は 10 / 25 / 50 / 100（以前は 10 / 50 / 100）。既定の表示件数 `DEFAULT_PAGE_SIZE` は 25（#1952）。`PageSizeSelect` の既定のラベルは「表示件数」、
+> - `PAGE_SIZE_OPTIONS` は 10 / 25 / 50 / 100（以前は 10 / 50 / 100）。既定の表示件数 `DEFAULT_PAGE_SIZE` は 100（#7208）。`PageSizeSelect` の既定のラベルは「表示件数」、
 >   幅は `xs`（以前は「1 ページの件数」・`sm`）。
 
 ---

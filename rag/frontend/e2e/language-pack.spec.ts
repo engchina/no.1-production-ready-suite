@@ -414,12 +414,12 @@ test("公開版の履歴はサーバーのページ条件で読み、表示件�
   await page.route("**/api/settings/language-pack/releases?*", async route => {
     const url = new URL(route.request().url()); requests.push(url.search);
     const offset = Number(url.searchParams.get("offset")); const limit = Number(url.searchParams.get("limit"));
-    const releases = Array.from({ length: Math.min(limit, 35 - offset) }, (_, index) => ({ id: `v${35-offset-index}`, version: 35-offset-index, effective: BUILTIN, hash: "a", ingest_hash: "a", published_at: "2026-10-17T09:00:00Z", published_by: null, previous_id: null, restored_from: null, change_note: "合成の変更" }));
-    await route.fulfill({ json: envelope({ releases: releases.map(releaseMetadata), total: 35 }) });
+    const releases = Array.from({ length: Math.min(limit, 135 - offset) }, (_, index) => ({ id: `v${135-offset-index}`, version: 135-offset-index, effective: BUILTIN, hash: "a", ingest_hash: "a", published_at: "2026-10-17T09:00:00Z", published_by: null, previous_id: null, restored_from: null, change_note: "合成の変更" }));
+    await route.fulfill({ json: envelope({ releases: releases.map(releaseMetadata), total: 135 }) });
   });
   await page.goto("/settings/language-pack");
   await page.getByRole("button", { name: "次へ", exact: true }).click();
-  await expect.poll(() => requests.at(-1)).toBe("?offset=25&limit=25");
+  await expect.poll(() => requests.at(-1)).toBe("?offset=100&limit=100");
   await page.getByRole("combobox", { name: "表示件数", exact: true }).click();
   await page.getByRole("option", { name: "50 件", exact: true }).click();
   await expect.poll(() => requests.at(-1)).toBe("?offset=0&limit=50");

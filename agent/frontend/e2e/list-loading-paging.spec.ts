@@ -4,7 +4,7 @@
  * - 読み込み中: 「〜を読み込んでいます」と経過時間（TimedLoadingState）＋ 内容の形の Skeleton。
  * - 読み込み中に「未設定」などの誤った警告を出さない。
  * - 一覧: 表頭の固定と、md 未満 5 行・md 以上 8 行で表の中の縦スクロール。
- * - ページング: 共通の Pagination（既定 25 件/ページ。#1952）。ページ番号は作業状態に残り、5 秒ごとの再取得でも戻らない。
+ * - ページング: 共通の Pagination（既定 100 件/ページ。#7208）。ページ番号は作業状態に残り、5 秒ごとの再取得でも戻らない。
  */
 import type { Page, Route } from "@playwright/test";
 
@@ -33,8 +33,8 @@ async function holdResponses(page: Page, pattern: string) {
 function seedAgents(mockApi: MockApi, count: number) {
   const base = mockApi.state.agents[0];
   for (let index = 1; index <= count; index += 1) {
-    const id = `agent-${String(index).padStart(2, "0")}`;
-    mockApi.state.agents.push({ ...base, id, name: `検証 Agent ${String(index).padStart(2, "0")}`, source: "runtime" });
+    const id = `agent-${String(index).padStart(3, "0")}`;
+    mockApi.state.agents.push({ ...base, id, name: `検証 Agent ${String(index).padStart(3, "0")}`, source: "runtime" });
   }
 }
 
@@ -66,10 +66,10 @@ function seedAgentVersions(mockApi: MockApi, count: number) {
 
 function seedRuns(mockApi: MockApi, count: number) {
   for (let index = 1; index <= count; index += 1) {
-    const id = `run-${String(index).padStart(2, "0")}`;
+    const id = `run-${String(index).padStart(3, "0")}`;
     mockApi.state.runs.push({
       id,
-      goal: `検証の実行 ${String(index).padStart(2, "0")}`,
+      goal: `検証の実行 ${String(index).padStart(3, "0")}`,
       agent_id: "default",
       runtime_id: "legacy-native",
       status: "completed",
@@ -89,7 +89,7 @@ function seedAuditRecords(mockApi: MockApi, count: number) {
   for (let index = 1; index <= count; index += 1) {
     mockApi.state.auditRecords.push({
       run_id: `run-${index}`,
-      run_goal: `監査の対象 ${String(index).padStart(2, "0")}`,
+      run_goal: `監査の対象 ${String(index).padStart(3, "0")}`,
       run_status: "completed",
       run_created_at: MOCK_NOW,
       step_id: `step-${index}`,
@@ -124,7 +124,7 @@ async function expectScrollsInsideTable(page: Page, regionName: string, visibleR
       stickyHeader: header ? getComputedStyle(header).position : "",
     };
   }, visibleRows);
-  expect(metrics.rowCount).toBe(25);
+  expect(metrics.rowCount).toBe(100);
   expect(metrics.stickyHeader).toBe("sticky");
   expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
   // 名前順で先頭の行が変わる。折り返しで行高が違うため、表示する N 行の実際の高さを合計する。
@@ -144,7 +144,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("業務 Agent: 読み込み中は形の Skeleton と経過時間を出す", async ({ page, mockApi }) => {
-      seedAgents(mockApi, 52);
+      seedAgents(mockApi, 202);
       const releaseAgents = await holdResponses(page, "**/api/agents");
       await page.goto("/agents");
 
@@ -159,41 +159,41 @@ for (const viewport of VIEWPORTS) {
       await expectSpinnerStable(loading.locator(".pr-spinner"));
 
       releaseAgents();
-      await expect(page.getByTestId("agent-row-agent-01")).toBeVisible();
+      await expect(page.getByTestId("agent-row-agent-001")).toBeVisible();
 
       await expectScrollsInsideTable(page, "業務 Agent 一覧。スクロールできます。", viewport.visibleRows);
       const pager = page.getByTestId("agent-list-pagination");
-      await expect(pager).toContainText("1–25 / 57 件");
+      await expect(pager).toContainText("1–100 / 207 件");
       await expect(pager).toContainText("1 / 3 ページ");
       await expectNoHorizontalOverflow(page);
     });
 
     test("業務 Agent: ページはエディタとの往復と再読込で保つ", async ({ page, mockApi }) => {
-      seedAgents(mockApi, 52);
+      seedAgents(mockApi, 202);
       await page.goto("/agents");
       const pager = page.getByTestId("agent-list-pagination");
       await pager.getByRole("button", { name: "次へ" }).click();
-      await expect(pager).toContainText("26–50 / 57 件");
+      await expect(pager).toContainText("101–200 / 207 件");
 
-      await page.getByRole("link", { name: /^検証 Agent 30 agent-30/ }).click();
-      await expect(page).toHaveURL(/\/agents\?id=agent-30$/);
+      await page.getByRole("link", { name: /^検証 Agent 150 agent-150/ }).click();
+      await expect(page).toHaveURL(/\/agents\?id=agent-150$/);
       // 375px ではヘッダーの操作がメニューに入るため、ブラウザの戻るで一覧へ戻る。
       await page.goBack();
       await expect(page).toHaveURL(/\/agents$/);
-      await expect(pager).toContainText("26–50 / 57 件");
+      await expect(pager).toContainText("101–200 / 207 件");
 
       await page.reload();
-      await expect(pager).toContainText("26–50 / 57 件");
-      await expect(page.getByRole("link", { name: /^検証 Agent 30 agent-30/ })).toBeVisible();
+      await expect(pager).toContainText("101–200 / 207 件");
+      await expect(page.getByRole("link", { name: /^検証 Agent 150 agent-150/ })).toBeVisible();
     });
 
     test("業務 Agent: ページ番号を入れて移り、範囲の外は直前のページに戻す (#1891)", async ({ page, mockApi }) => {
-      seedAgents(mockApi, 52);
+      seedAgents(mockApi, 202);
       await page.goto("/agents");
       const pager = page.getByTestId("agent-list-pagination");
-      await expect(pager).toContainText("1–25 / 57 件");
+      await expect(pager).toContainText("1–100 / 207 件");
       await jumpToPage(pager, 3);
-      await expect(pager).toContainText("51–57 / 57 件");
+      await expect(pager).toContainText("201–207 / 207 件");
       await expect(pager).toContainText("3 / 3 ページ");
       await jumpToPage(pager, 0);
       await expect(pager.getByRole("textbox", { name: "ページ番号" })).toHaveValue("3");
@@ -206,38 +206,38 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("業務 Agent の版の履歴: 表の中を縦スクロールにし、直下でページを送る (#2135)", async ({ page, mockApi }) => {
-      seedAgentVersions(mockApi, 30);
+      seedAgentVersions(mockApi, 105);
       await page.goto("/agents?id=agent-versions");
       await expect(page.getByRole("heading", { name: "版の多い Agent", level: 1 })).toBeVisible();
       await expectScrollsInsideTable(page, "版の履歴。スクロールできます。", viewport.visibleRows);
       const pager = page.getByTestId("agent-version-pagination");
-      await expect(pager).toContainText("1–25 / 30 件");
+      await expect(pager).toContainText("1–100 / 105 件");
       await pager.getByRole("button", { name: "次へ" }).click();
-      await expect(pager).toContainText("26–30 / 30 件");
+      await expect(pager).toContainText("101–105 / 105 件");
       expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     });
 
     test("実行履歴: 再取得で行が増えてもページが戻らない", async ({ page, mockApi }) => {
-      seedRuns(mockApi, 53);
+      seedRuns(mockApi, 203);
       await page.goto("/runs");
       const pager = page.getByTestId("run-history-pagination");
-      await expect(pager).toContainText("1–25 / 53 件");
+      await expect(pager).toContainText("1–100 / 203 件");
       // 実行履歴は共通の RunHistoryTable（スクロールの領域の名前は表と同じ。#1955）。
       await expectScrollsInsideTable(page, "実行履歴", viewport.visibleRows);
       await pager.getByRole("button", { name: "次へ" }).click();
-      await expect(pager).toContainText("26–50 / 53 件");
+      await expect(pager).toContainText("101–200 / 203 件");
 
       // 5 秒ごとの再取得と同じく、一覧を取り直す（行も増える）。
       seedRuns(mockApi, 1);
       const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/runs");
       await page.getByRole("button", { name: "最新情報を取得" }).click();
       await refetched;
-      await expect(pager).toContainText("26–50 / 54 件");
+      await expect(pager).toContainText("101–200 / 204 件");
       await expect(pager).toContainText("2 / 3 ページ");
     });
 
     test("監査: API の offset でページを送り、読み込み中は表の形の Skeleton を出す", async ({ page, mockApi }) => {
-      seedAuditRecords(mockApi, 55);
+      seedAuditRecords(mockApi, 205);
       const release = await holdResponses(page, "**/api/audit/tool-calls?**");
       await page.goto("/audit");
       const loading = page.getByTestId("query-loading");
@@ -246,28 +246,28 @@ for (const viewport of VIEWPORTS) {
       release();
 
       const pager = page.getByTestId("audit-pagination");
-      await expect(pager).toContainText("1–25 / 55 件");
-      await expect.poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("limit")).toBe("25");
+      await expect(pager).toContainText("1–100 / 205 件");
+      await expect.poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("limit")).toBe("100");
       await expectScrollsInsideTable(page, "監査レコード。スクロールできます。", viewport.visibleRows);
 
       await pager.getByRole("button", { name: "次へ" }).click();
-      await expect(pager).toContainText("26–50 / 55 件");
+      await expect(pager).toContainText("101–200 / 205 件");
       await expect
         .poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("offset"))
-        .toBe("25");
-      await expect(page.getByText("監査の対象 26")).toBeVisible();
+        .toBe("100");
+      await expect(page.getByText("監査の対象 101")).toBeVisible();
 
       // ページも作業状態に残る。
       await page.reload();
-      await expect(pager).toContainText("26–50 / 55 件");
+      await expect(pager).toContainText("101–200 / 205 件");
       await expectNoHorizontalOverflow(page);
     });
 
     test("監査: 「フィルター適用」と「最新情報を取得」は押した側だけが回り、ページの切り替えではどちらも回さない（#819）", async ({ page, mockApi }) => {
-      seedAuditRecords(mockApi, 55);
+      seedAuditRecords(mockApi, 205);
       await page.goto("/audit");
       const pager = page.getByTestId("audit-pagination");
-      await expect(pager).toContainText("1–25 / 55 件");
+      await expect(pager).toContainText("1–100 / 205 件");
       const apply = page.getByRole("button", { name: "フィルター適用", exact: true });
       const refresh = page.getByRole("button", { name: "最新情報を取得" });
 
@@ -285,14 +285,14 @@ for (const viewport of VIEWPORTS) {
       const nextPageRequested = page.waitForRequest(
         (request) =>
           new URL(request.url()).pathname === "/api/audit/tool-calls" &&
-          new URL(request.url()).searchParams.get("offset") === "25"
+          new URL(request.url()).searchParams.get("offset") === "100"
       );
       await pager.getByRole("button", { name: "次へ" }).click();
       await nextPageRequested;
       await expect(apply).not.toHaveAttribute("aria-busy", /.*/);
       await expect(refresh).not.toHaveAttribute("aria-busy", /.*/);
       release();
-      await expect(pager).toContainText("26–50 / 55 件");
+      await expect(pager).toContainText("101–200 / 205 件");
 
       // 最新情報を取得: 最新情報を取得だけが回り、フィルター適用は押せないだけ。
       release = await holdResponses(page, "**/api/audit/tool-calls?**");

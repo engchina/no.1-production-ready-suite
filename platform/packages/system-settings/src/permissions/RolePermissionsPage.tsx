@@ -1049,7 +1049,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
 /**
  * 利用できる対象 1 種類分の選択欄。全件が対象（SYSTEM_ADMIN・管理権限）のときは説明だけを出す。
  * 候補の一覧は、大量の候補から選ぶ共通の `ListPicker`（#600）: 左に検索、選択の行（表示中の一括選択・解除・
- * 「選択中だけ表示」）、名前と説明の行の listbox。候補はサーバー側で検索し、50 件ずつ「さらに読み込む」で足す（#608）。
+ * 「選択中だけ表示」）、名前と説明の行の listbox。候補はサーバー側で検索し、100 件ずつ「さらに読み込む」で足す（#608）。
  */
 function TargetFieldset<R extends PermissionRole>({
   target,

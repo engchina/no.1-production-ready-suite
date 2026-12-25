@@ -22,7 +22,7 @@ test("業務 Agent は全件を名前の自然順・同名は ID 順にしてか
   const names = [
     ["number-2", "2_検証"], ["number-10", "10_検証"], ["number-20", "20_検証"], ["number-21", "21_検証"],
     ["latin-2", "Agent 2"], ["latin-10", "Agent 10"], ["kana", "あいう"],
-    ...Array.from({ length: 30 }, (_, index) => index + 1).flatMap((number) => {
+    ...Array.from({ length: 105 }, (_, index) => index + 1).flatMap((number) => {
       const row = [`agent-${number}`, `検証 Agent ${number}`];
       if (number === 10) return [["aa-same", row[1]], row, ["zz-same", row[1]]];
       return number === 21 ? [row, ["default", row[1]]] : [row];
@@ -35,21 +35,21 @@ test("業務 Agent は全件を名前の自然順・同名は ID 順にしてか
   const pager = page.getByTestId("agent-list-pagination");
   const rowIds = () => table.locator("tbody tr").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-testid")));
   const expected = ordered.map((row) => `agent-row-${row.id}`);
-  await expect.poll(rowIds).toEqual(expected.slice(0, 25));
-  await expect(pager).toContainText("1–25 / 40 件");
+  await expect.poll(rowIds).toEqual(expected.slice(0, 100));
+  await expect(pager).toContainText("1–100 / 115 件");
   await pager.getByRole("button", { name: "次へ", exact: true }).click();
-  await expect.poll(rowIds).toEqual(expected.slice(25));
+  await expect.poll(rowIds).toEqual(expected.slice(100));
 
   // 取得順が変わっても同名の順とページ境界を保つ。
   mockApi.state.agents.reverse();
   await page.reload();
-  await expect.poll(rowIds).toEqual(expected.slice(25));
+  await expect.poll(rowIds).toEqual(expected.slice(100));
   await page.locator("#agent-search").fill("10_検証");
   await expect.poll(rowIds).toEqual(["agent-row-number-10"]);
-  await expect(page.getByTestId("agent-list-toolbar")).toContainText("1 件（全 40 件）");
+  await expect(page.getByTestId("agent-list-toolbar")).toContainText("1 件（全 115 件）");
   await expect(pager).toHaveCount(0);
   await page.locator("#agent-search").fill("");
-  await expect.poll(rowIds).toEqual(expected.slice(0, 25));
+  await expect.poll(rowIds).toEqual(expected.slice(0, 100));
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: test.info().outputPath("agent-name-order.png"), fullPage: true });
 });
@@ -141,11 +141,11 @@ for (const viewport of VIEWPORTS) {
       page,
       mockApi,
     }, testInfo) => {
-      seedAgents(mockApi, 29);
+      seedAgents(mockApi, 104);
       await page.goto("/agents");
       const table = page.getByRole("table", { name: "業務 Agent 一覧" });
       const toolbar = page.getByTestId("agent-list-toolbar");
-      await expect(toolbar).toContainText("全 34 件");
+      await expect(toolbar).toContainText("全 109 件");
       // 検索ボタンは置かない（入力に合わせて絞り込む）。
       await expect(toolbar.getByRole("button", { name: /^検索$|絞り込み$/ })).toHaveCount(0);
 
@@ -156,16 +156,16 @@ for (const viewport of VIEWPORTS) {
 
       const search = page.locator("#agent-search");
       await search.fill("経理 Agent 1");
-      await expect(toolbar).toContainText("12 件（全 34 件）");
-      await expect(table.getByRole("link", { name: /経理 Agent 10/ })).toBeVisible();
-      // 1 ページ目へ戻り、1 ページに収まるのでページ送りは出さない（12 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
-      await expect(pagination).toContainText("1–12 / 12 件");
+      await expect(toolbar).toContainText("24 件（全 109 件）");
+      await expect(table.getByRole("link", { name: /経理 Agent 10 / })).toBeVisible();
+      // 1 ページ目へ戻り、1 ページに収まるのでページ送りは出さない（24 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
+      await expect(pagination).toContainText("1–24 / 24 件");
       await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
 
       // 再読込しても検索語が残る（作業状態）。
       await page.reload();
       await expect(page.locator("#agent-search")).toHaveValue("経理 Agent 1");
-      await expect(page.getByTestId("agent-list-toolbar")).toContainText("12 件（全 34 件）");
+      await expect(page.getByTestId("agent-list-toolbar")).toContainText("24 件（全 109 件）");
 
       // 0 件は「検索に一致する業務 Agent がありません」と「検索語をクリア」。
       await page.locator("#agent-search").fill("存在しない名前");
@@ -176,7 +176,7 @@ for (const viewport of VIEWPORTS) {
       await expectNoHorizontalOverflow(page);
       await page.screenshot({ path: testInfo.outputPath(`agents-no-match-${viewport.name}.png`), fullPage: true });
       await page.getByRole("button", { name: "検索語をクリア" }).last().click();
-      await expect(page.getByTestId("agent-list-toolbar")).toContainText("全 34 件");
+      await expect(page.getByTestId("agent-list-toolbar")).toContainText("全 109 件");
       await expect(page.locator("#agent-search")).toHaveValue("");
     });
 
@@ -312,7 +312,7 @@ test("/agents の主一覧は表示領域に合わせて伸び、小画面は標
   })));
   await page.goto("/agents");
   const scroll = page.getByTestId("agents-scroll-region");
-  await expect(scroll.locator("tbody tr")).toHaveCount(25);
+  await expect(scroll.locator("tbody tr")).toHaveCount(35);
   const delta = () => scroll.evaluate((node) => {
     const count = window.matchMedia("(min-width: 768px)").matches ? 8 : 5;
     return node.getBoundingClientRect().bottom - node.querySelectorAll("tbody tr")[count - 1].getBoundingClientRect().bottom;
@@ -336,7 +336,7 @@ test("/skills の主一覧は表示領域に合わせて伸び、小画面は標
   })));
   await page.goto("/skills");
   const scroll = page.getByTestId("skills-scroll-region");
-  await expect(scroll.locator("tbody tr")).toHaveCount(25);
+  await expect(scroll.locator("tbody tr")).toHaveCount(35);
   const delta = () => scroll.evaluate((node) => {
     const count = window.matchMedia("(min-width: 768px)").matches ? 8 : 5;
     return node.getBoundingClientRect().bottom - node.querySelectorAll("tbody tr")[count - 1].getBoundingClientRect().bottom;

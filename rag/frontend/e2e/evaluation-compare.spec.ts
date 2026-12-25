@@ -34,7 +34,7 @@ test("候補の後続ページの失敗から再試行し、末尾を主条件�
   await page.route("**/api/search-answer-profiles**", route => {
     const url = new URL(route.request().url());
     const offset = Number(url.searchParams.get("offset") ?? 0);
-    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     offsets.push(offset);
     if (failing && offset > 0) return route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の後続ページの失敗"] } });
     return route.fulfill({ json: envelope({ items: items.slice(offset, offset + limit), offset, limit, total: items.length, has_next: offset + limit < items.length }) });

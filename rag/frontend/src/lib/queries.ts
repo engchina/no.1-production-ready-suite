@@ -1391,7 +1391,7 @@ export const KNOWLEDGE_BASE_LOCAL_FILTER_LIMIT = 200;
  *
  * - まず先頭の 200 件（`KNOWLEDGE_BASE_LOCAL_FILTER_LIMIT`）を 1 回で取る。全件がそこに収まれば、
  *   選択肢は手元の全件で、検索は画面側で絞り込む（`remote: false`。1 文字ごとに問い合わせない）。
- * - 収まらない（201 件以上）ときは、検索語 `q` でサーバー側を検索し、50 件ずつ続きを読む（`remote: true`）。
+ * - 収まらない（201 件以上）ときは、検索語 `q` でサーバー側を検索し、100 件ずつ続きを読む（`remote: true`）。
  *   全件をページ送りで読み切らない（数百件でも最初の表示と検索が遅くならない）。
  */
 export function useKnowledgeBaseChoices(params: { status?: KnowledgeBaseStatus; q: string }) {

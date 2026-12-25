@@ -21,8 +21,8 @@ function envelope(route: Route, data: unknown) {
   });
 }
 
-const TERM_COUNT = 137;
-const RULE_COUNT = 84;
+const TERM_COUNT = 337;
+const RULE_COUNT = 284;
 
 async function mockMaterial(page: Page) {
   await mockDatabaseGateReady(page);
@@ -76,18 +76,18 @@ for (const list of LISTS) {
     const toolbar = page.getByTestId(list.toolbar);
     const pagination = page.getByTestId(list.pagination);
     await expect(toolbar.getByRole("status")).toHaveText(`全 ${list.total} 件`);
-    await expect(pagination).toContainText(`1–25 / ${list.total} 件`);
+    await expect(pagination).toContainText(`1–100 / ${list.total} 件`);
     await expect(page.getByTestId(list.rowNumber).first()).toHaveText("1");
 
     // ページ番号を入れて移る（行番号は全体の通し番号）。
     await jumpToPage(pagination, 3);
-    await expect(pagination).toContainText(`3 / ${Math.ceil(list.total / 25)} ページ`);
-    await expect(page.getByTestId(list.rowNumber).first()).toHaveText("51");
+    await expect(pagination).toContainText(`3 / ${Math.ceil(list.total / 100)} ページ`);
+    await expect(page.getByTestId(list.rowNumber).first()).toHaveText("201");
 
     // 再読込のあとも同じページに戻る（作業状態）。
     await page.reload();
-    await expect(pagination).toContainText(`3 / ${Math.ceil(list.total / 25)} ページ`);
-    await expect(page.getByTestId(list.rowNumber).first()).toHaveText("51");
+    await expect(pagination).toContainText(`3 / ${Math.ceil(list.total / 100)} ページ`);
+    await expect(page.getByTestId(list.rowNumber).first()).toHaveText("201");
 
     // 表示件数を変えると 1 ページ目へ戻る。
     const pageSize = pagination.getByRole("combobox", { name: "表示件数" });
@@ -101,7 +101,7 @@ for (const list of LISTS) {
 
     // 表示件数も作業状態に残る。
     await page.reload();
-    await expect(pagination).toContainText(`51–${Math.min(100, list.total)} / ${list.total} 件`);
+    await expect(pagination).toContainText(`51–100 / ${list.total} 件`);
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
 }

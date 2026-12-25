@@ -57,7 +57,7 @@ def paging_data() -> Iterator[PagingData]:
     agent_id = f"agent-paging-{uuid4().hex[:12]}"
     runtime_repository.create_agent(AgentProfile(id=agent_id, name="ページング確認の業務"))
     try:
-        completed = [_run(agent_id, f"一覧の確認 {index}", approval=False) for index in range(27)]
+        completed = [_run(agent_id, f"一覧の確認 {index}", approval=False) for index in range(102)]
         waiting = _run(agent_id, "承認の確認 ＡＢＣ", approval=True)
         yield PagingData(agent_id=agent_id, completed=completed, waiting=waiting)
     finally:
@@ -74,9 +74,14 @@ def _runs(**params: Any) -> dict[str, Any]:
 
 def test_run_list_is_paged_summaries(paging_data: PagingData) -> None:
     first = _runs(q=paging_data.agent_id)
-    assert (first["total"], first["limit"], first["offset"], first["has_next"]) == (28, 25, 0, True)
+    assert (first["total"], first["limit"], first["offset"], first["has_next"]) == (
+        103,
+        100,
+        0,
+        True,
+    )
     items = first["items"]
-    assert isinstance(items, list) and len(items) == 25
+    assert isinstance(items, list) and len(items) == 100
     # 新しい順。一覧の行は要約だけで、step・Event・成果物を持たない。
     assert items[0]["id"] == paging_data.waiting.id
     assert {"steps", "events", "artifacts", "approvals", "metadata"}.isdisjoint(items[0])
@@ -84,9 +89,9 @@ def test_run_list_is_paged_summaries(paging_data: PagingData) -> None:
     assert (items[0]["source"], items[0]["api_key_name"]) == ("user", None)
     assert items[0]["pending_approval"]["tool_name"] == APPROVAL_TOOL
     assert items[0]["pending_approval"]["id"] == paging_data.waiting.approvals[0].id
-    assert isinstance(first["unfiltered_total"], int) and first["unfiltered_total"] >= 28
+    assert isinstance(first["unfiltered_total"], int) and first["unfiltered_total"] >= 103
 
-    second = _runs(q=paging_data.agent_id, offset=25)
+    second = _runs(q=paging_data.agent_id, offset=100)
     second_items = second["items"]
     assert isinstance(second_items, list) and len(second_items) == 3
     assert second["has_next"] is False
@@ -99,7 +104,7 @@ def test_run_list_filters_by_status_and_search(paging_data: PagingData) -> None:
     assert [item["id"] for item in waiting["items"]] == [paging_data.waiting.id]
     # 「実行中・待機中」は queued / running / waiting_confirmation（作っただけの Run は queued）。
     active = _runs(q=paging_data.agent_id, status="active")
-    assert active["total"] == 27
+    assert active["total"] == 102
     # 検索は全角・半角と大文字・小文字を区別せず、空白区切りの語をすべて含む Run。
     # 業務 Agent の名前でも探せる。
     # 「abc」だけでは Run の ID（16 進）にも当たりうるので、goal にしか無い語を足す（#1952）。
@@ -118,13 +123,13 @@ def test_run_list_filters_by_kind_period_and_waiting(paging_data: PagingData) ->
     waiting = _runs(q=paging_data.agent_id, status="waiting")
     assert [item["id"] for item in waiting["items"]] == [paging_data.waiting.id]
     # 種類は `run_source`（画面で作った Run は user）。
-    assert _runs(q=paging_data.agent_id, kind="user")["total"] == 28
+    assert _runs(q=paging_data.agent_id, kind="user")["total"] == 103
     assert _runs(q=paging_data.agent_id, kind="automation")["total"] == 0
     assert client.get("/api/runs", params={"kind": "unknown"}).status_code == 422
     # 期間は `since` 以後に始めた Run（ISO 8601。タイムゾーンの無い値は UTC）。
     past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     future = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None).isoformat()
-    assert _runs(q=paging_data.agent_id, since=past)["total"] == 28
+    assert _runs(q=paging_data.agent_id, since=past)["total"] == 103
     assert _runs(q=paging_data.agent_id, since=future)["total"] == 0
     assert client.get("/api/runs", params={"since": "yesterday"}).status_code == 422
 
@@ -139,11 +144,11 @@ def test_run_list_hides_evaluation_runs_with_not_evaluation(paging_data: PagingD
         RunCreateRequest(goal="品質評価のケース", agent_id=paging_data.agent_id, metadata=metadata)
     )
     everything = _runs(q=paging_data.agent_id)
-    assert everything["total"] == 29
+    assert everything["total"] == 104
     assert evaluation.id in {item["id"] for item in everything["items"]}
 
     default = _runs(q=paging_data.agent_id, kind="not_evaluation", limit=100)
-    assert default["total"] == 28
+    assert default["total"] == 103
     assert evaluation.id not in {item["id"] for item in default["items"]}
     only = _runs(q=paging_data.agent_id, kind="evaluation")
     listed = [(item["id"], item["source"]) for item in only["items"]]
@@ -161,7 +166,7 @@ def test_run_list_hides_evaluation_runs_with_not_evaluation(paging_data: PagingD
 
 def test_run_summary_has_duration_and_tokens(paging_data: PagingData) -> None:
     """終わった Run だけ終了日時と所要時間を持つ（実行中・待ちは None。#1955）。"""
-    run = paging_data.completed[0]
+    run = paging_data.completed[-1]
     assert runtime_repository.begin_builtin_run(run.id) is not None
     runtime_repository.complete_builtin_run(run.id, "回答")
     rows = {item["id"]: item for item in _runs(q=paging_data.agent_id, limit=100)["items"]}

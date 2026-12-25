@@ -1,5 +1,5 @@
 import { openFileListFilters, closeFileListFilters } from "./_helpers";
-import { expect, type Page, test } from "./fixtures/test";
+import { expect, type Locator, type Page, test } from "./fixtures/test";
 import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import {
   findClippedPlaceholders,
@@ -18,8 +18,8 @@ import {
 // （findToolbarMisalignment / findToolbarFieldWidthMismatch）。実行履歴も #1955 の共通の部品で対象にする。
 
 const NOW = "2026-10-15T00:00:00Z";
-// 既定の 25 件/ページ（#1952）で 3 ページになる件数。
-const TOTAL = 55;
+// 既定の 100 件/ページ（#7208）で 3 ページになる件数。
+const TOTAL = 210;
 
 type Theme = "light" | "dark";
 
@@ -52,7 +52,7 @@ async function mockPagedList<T>(
     const filtered = Boolean(q) || filterParams.some((name) => url.searchParams.get(name));
     const all = url.searchParams.get("status") ? items : [...items, ...archived];
     const rows = filtered ? items.slice(0, filteredTotal) : all;
-    const limit = Number(url.searchParams.get("limit") ?? 25);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     await route.fulfill(
       envelope({
@@ -129,23 +129,23 @@ const runs = Array.from({ length: TOTAL }, (_, index) => ({
   executor_display_name: "ローカル利用者",
 }));
 
-async function mockLists(page: Page) {
-  await mockPagedList(page, "**/api/documents**", "/api/documents", documents, {
+async function mockLists(page: Page, total = TOTAL) {
+  await mockPagedList(page, "**/api/documents**", "/api/documents", documents.slice(0, total), {
     filterParams: ["status", "knowledge_base_id"],
   });
   // 既定の絞り込みは「有効」（status=ACTIVE）。状態を外すとアーカイブ済みの 3 件が加わる。
-  await mockPagedList(page, "**/api/knowledge-bases**", "/api/knowledge-bases", knowledgeBases, {
+  await mockPagedList(page, "**/api/knowledge-bases**", "/api/knowledge-bases", knowledgeBases.slice(0, total), {
     archived: knowledgeBases.slice(0, 3).map((item, index) => ({ ...item, id: `kb-archived-${index}`, status: "ARCHIVED" })),
   });
-  await mockPagedList(page, "**/api/search-answer-profiles**", "/api/search-answer-profiles", profiles, {
+  await mockPagedList(page, "**/api/search-answer-profiles**", "/api/search-answer-profiles", profiles.slice(0, total), {
     archived: profiles.slice(0, 3).map((item, index) => ({ ...item, id: `bv-archived-${index}`, status: "ARCHIVED" })),
   });
-  await mockPagedList(page, "**/api/history/runs**", "/api/history/runs", runs, {
+  await mockPagedList(page, "**/api/history/runs**", "/api/history/runs", runs.slice(0, total), {
     filterParams: ["status", "surface"],
   });
   await page.route("**/api/feedback**", async (route) => {
     const url = new URL(route.request().url());
-    const limit = Number(url.searchParams.get("limit") ?? 25);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     const total = url.searchParams.get("period_days") || url.searchParams.get("rating") ? 40 : 120;
     const items = Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, index) => ({
@@ -205,7 +205,7 @@ interface ListScreen {
 }
 
 const SCREENS: ListScreen[] = [
-  { name: "文書一覧", path: "/file-list", toolbar: "file-list-toolbar", filtersMigrated: true, pagination: "file-list-pagination", count: "全 55 件" },
+  { name: "文書一覧", path: "/file-list", toolbar: "file-list-toolbar", filtersMigrated: true, pagination: "file-list-pagination", count: "全 210 件" },
   {
     name: "ナレッジベース",
     path: "/knowledge-bases",
@@ -213,7 +213,7 @@ const SCREENS: ListScreen[] = [
     filtersMigrated: true,
     pagination: "knowledge-bases-pagination",
     // 既定は「有効」だけ（アーカイブ済みを除く）の絞り込み。
-    count: "55 件（全 58 件）",
+    count: "210 件（全 213 件）",
   },
   {
     name: "検索・回答プロファイル",
@@ -221,7 +221,7 @@ const SCREENS: ListScreen[] = [
     toolbar: "search-answer-profile-list-toolbar",
     filtersMigrated: true,
     pagination: "search-answer-profiles-pagination",
-    count: "55 件（全 58 件）",
+    count: "210 件（全 213 件）",
   },
   {
     name: "実行履歴",
@@ -230,7 +230,7 @@ const SCREENS: ListScreen[] = [
     // 共通の RunHistoryToolbar（#1955）。
     filtersMigrated: true,
     pagination: "run-history-pagination",
-    count: "全 55 件",
+    count: "全 210 件",
   },
 ];
 
@@ -269,7 +269,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
         for (const screen of SCREENS) {
           await page.goto(screen.path);
           const pagination = page.getByTestId(screen.pagination);
-          await expect(pagination, screen.name).toContainText("1–25 / 55 件");
+          await expect(pagination, screen.name).toContainText("1–100 / 210 件");
           await expect(page.getByTestId(screen.toolbar), screen.name).toContainText(screen.count);
           // 表示件数（10 / 25 / 50 / 100）はページ送りの左。
           await expect(pagination.getByRole("combobox", { name: "表示件数" }), screen.name).toBeVisible();
@@ -294,16 +294,31 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
   }
 
   test("ページ番号を入れて移り、表示件数を変えると 1 ページ目へ戻り、再読込でも残る", async ({ page }) => {
+    const choose = async (pagination: Locator, option: string) => {
+      await pagination.getByRole("combobox", { name: "表示件数" }).click();
+      await page.getByRole("option", { name: option }).click();
+    };
+    for (const screen of SCREENS) {
+      await page.goto(screen.path);
+      const pagination = page.getByTestId(screen.pagination);
+      await expect(pagination, screen.name).toContainText("1–100 / 210 件");
+      await jumpToPage(pagination, 3);
+      await expect(pagination, screen.name).toContainText("201–210 / 210 件");
+
+      await choose(pagination, "25 件");
+      await expect(pagination, screen.name).toContainText("1–25 / 210 件");
+
+      await page.reload();
+      await expect(page.getByTestId(screen.pagination), screen.name).toContainText("1–25 / 210 件");
+    }
+
+    // 1 ページに収まると、ページ送りは範囲と表示件数だけを出す（戻せるように）。件数を 55 件に減らして確かめる。
+    await mockLists(page, 55);
     for (const screen of SCREENS) {
       await page.goto(screen.path);
       const pagination = page.getByTestId(screen.pagination);
       await expect(pagination, screen.name).toContainText("1–25 / 55 件");
-      await jumpToPage(pagination, 3);
-      await expect(pagination, screen.name).toContainText("51–55 / 55 件");
-
-      await pagination.getByRole("combobox", { name: "表示件数" }).click();
-      await page.getByRole("option", { name: "100 件" }).click();
-      // 1 ページに収まると、ページ送りは範囲と表示件数だけを出す（戻せるように）。
+      await choose(pagination, "100 件");
       await expect(pagination, screen.name).toContainText("1–55 / 55 件");
       await expect(pagination.getByRole("textbox", { name: "ページ番号" })).toHaveCount(0);
 
@@ -315,20 +330,20 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
   test("絞り込むと件数は「N 件（全 M 件）」になる", async ({ page }) => {
     await page.goto("/file-list");
     const toolbar = page.getByTestId("file-list-toolbar");
-    await expect(toolbar).toContainText("全 55 件");
+    await expect(toolbar).toContainText("全 210 件");
     await page.getByRole("searchbox", { name: "ファイル名で検索" }).fill("doc");
-    await expect(toolbar).toContainText("5 件（全 55 件）");
+    await expect(toolbar).toContainText("5 件（全 210 件）");
 
     await page.goto("/history");
     const history = page.getByTestId("run-history-toolbar");
-    await expect(history).toContainText("全 55 件");
+    await expect(history).toContainText("全 210 件");
     // 4 つの絞り込み（#1955）は 375px で「絞り込み」のシートにまとまる。
     const sheet = (await history.getAttribute("data-list-toolbar-filters-layout")) === "sheet";
     if (sheet) await history.getByRole("button", { name: /^絞り込み/ }).click();
     await page.getByRole("combobox", { name: "状態" }).click();
     await page.getByRole("option", { name: "失敗", exact: true }).click();
     if (sheet) await page.getByRole("button", { name: "絞り込みを閉じる" }).click();
-    await expect(history).toContainText("5 件（全 55 件）");
+    await expect(history).toContainText("5 件（全 210 件）");
 
     await page.goto("/feedback?period=all&sort=newest&size=10&page=1&rating=not_helpful");
     await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("40 件（全 120 件）");
@@ -356,7 +371,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
     await status.click();
     await page.getByRole("option", { name: "索引済み" }).click();
     await closeFileListFilters(page);
-    await expect(toolbar).toContainText("5 件（全 55 件）");
+    await expect(toolbar).toContainText("5 件（全 210 件）");
     // 既定以外は値を強調する（文字でも分かる）。
     if (testInfo.project.name === "mobile") await expect(toolbar.getByRole("button", { name: "絞り込み（1）" })).toBeVisible();
     else await expect(toolbar.locator('[data-filter-active="true"]')).toHaveCount(1);
@@ -376,7 +391,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
     await expect(page.getByRole("combobox", { name: "状態" })).toHaveAttribute("data-value", "ALL");
     await closeFileListFilters(page);
     await expect(page.getByRole("searchbox", { name: "ファイル名で検索" })).toHaveValue("");
-    await expect(toolbar).toContainText("全 55 件");
+    await expect(toolbar).toContainText("全 210 件");
     await expect(toolbar.getByRole("button", { name: "条件をクリア" })).toHaveCount(0);
   });
 

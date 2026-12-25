@@ -94,19 +94,19 @@ test("文書種別は未分類でも原本の PDF・Word・Excel を表示する
 });
 
 test("最後のページの最後の 1 件を削除したら、1 つ前のページへ戻る", async ({ page }) => {
-  const documents = Array.from({ length: 51 }, (_, index) =>
+  const documents = Array.from({ length: 201 }, (_, index) =>
     documentSummary(`doc-${index + 1}`, `file-${String(index + 1).padStart(2, "0")}.txt`, "INDEXED")
   );
   await mockFileListApi(page, documents);
 
   await page.goto("/file-list");
-  // 共通の Pagination（25 件/ページ、#265・#1952）。3 ページ目へ移る。
+  // 共通の Pagination（100 件/ページ、#265・#7208）。3 ページ目へ移る。
   const pagination = page.getByTestId("file-list-pagination");
   await pagination.getByRole("button", { name: "次へ" }).click();
   await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("51–51 / 51 件");
+  await expect(pagination).toContainText("201–201 / 201 件");
 
-  const last = documents[50];
+  const last = documents[200];
   await page.getByRole("button", { name: `${last.file_name} の操作` }).click();
   await page.getByRole("menuitem", { name: `${last.file_name} を削除` }).click();
   await page
@@ -115,8 +115,8 @@ test("最後のページの最後の 1 件を削除したら、1 つ前のペー
     .click();
 
   // 空の 3 ページ目に「該当なし」とだけ出してページ送りが消える状態にしない。
-  await expect(pagination).toContainText("26–50 / 50 件");
-  await expect(page.getByRole("link", { name: "file-26.txt" })).toBeVisible();
+  await expect(pagination).toContainText("101–200 / 200 件");
+  await expect(page.getByRole("link", { name: "file-101.txt" })).toBeVisible();
   await expect(page.getByText("該当するドキュメントがありません。")).toHaveCount(0);
 });
 
@@ -245,7 +245,7 @@ test(
   "表示中をすべて選んだら、条件に一致する全件を 1 回の操作で投入できる",
   { tag: "@responsive" },
   async ({ page }) => {
-    const documents = Array.from({ length: 60 }, (_, index) =>
+    const documents = Array.from({ length: 150 }, (_, index) =>
       documentSummary(`doc-${index + 1}`, `file-${String(index + 1).padStart(2, "0")}.txt`, "UPLOADED")
     );
     const bulkRequests: string[][] = [];
@@ -254,20 +254,20 @@ test(
     await page.goto("/file-list");
     const bulkActions = page.getByTestId("file-list-bulk-actions");
     await page.getByRole("checkbox", { name: "すべて選択" }).check();
-    await expect(bulkActions).toContainText("25 件選択中");
-    await bulkActions.getByRole("button", { name: "条件に一致する 60 件をすべて選択" }).click();
+    await expect(bulkActions).toContainText("100 件選択中");
+    await bulkActions.getByRole("button", { name: "条件に一致する 150 件をすべて選択" }).click();
 
-    await expect(bulkActions).toContainText("条件に一致する 60 件をすべて選択中");
+    await expect(bulkActions).toContainText("条件に一致する 150 件をすべて選択中");
     // 全ページを選んだ間は一括投入だけ（削除は表示中の行を選んで行う）。
     await expect(bulkActions.getByRole("button", { name: /一括削除/ })).toBeDisabled();
     await expectNoPageOverflow(page);
-    await bulkActions.getByRole("button", { name: "一括投入 (60)" }).click();
+    await bulkActions.getByRole("button", { name: "一括投入 (150)" }).click();
 
     await expect(
-      page.getByText("60 件のファイル準備を受け付けました。").first()
+      page.getByText("150 件のファイル準備を受け付けました。").first()
     ).toBeVisible();
     expect(bulkRequests).toHaveLength(1);
-    expect(bulkRequests[0]).toHaveLength(60);
+    expect(bulkRequests[0]).toHaveLength(150);
     expect(new Set(bulkRequests[0])).toEqual(new Set(documents.map((item) => item.id)));
     await expect(bulkActions).toContainText("行を選ぶと、まとめて取込・削除できます。");
     await expect(page.getByTestId("file-list-bulk-ingest-result")).toHaveCount(0);
@@ -279,7 +279,7 @@ test(
   { tag: "@responsive" },
   async ({ page }) => {
     const documents = [
-      ...Array.from({ length: 40 }, (_, index) =>
+      ...Array.from({ length: 120 }, (_, index) =>
         documentSummary(`doc-u-${index + 1}`, `upload-${String(index + 1).padStart(2, "0")}.txt`, "UPLOADED")
       ),
       ...Array.from({ length: 20 }, (_, index) =>
@@ -301,8 +301,8 @@ test(
     const bulkActions = page.getByTestId("file-list-bulk-actions");
     const selectAll = page.getByRole("checkbox", { name: "すべて選択" });
     await selectAll.check();
-    await bulkActions.getByRole("button", { name: "条件に一致する 60 件をすべて選択" }).click();
-    await expect(bulkActions).toContainText("条件に一致する 60 件をすべて選択中");
+    await bulkActions.getByRole("button", { name: "条件に一致する 140 件をすべて選択" }).click();
+    await expect(bulkActions).toContainText("条件に一致する 140 件をすべて選択中");
 
     // 条件を変えたら全件の選択を解除し、新しい一覧を読み込む間は前の条件の件数を出さず、押せない。
     await openFileListFilters(page);
@@ -310,23 +310,23 @@ test(
     await page.getByRole("option", { name: "ファイル準備待ち", exact: true }).click();
     await closeFileListFilters(page);
     await expect(bulkActions).toContainText("新しい条件の一覧を読み込んでいます。");
-    await expect(bulkActions).not.toContainText("60 件");
+    await expect(bulkActions).not.toContainText("140 件");
     await expect(bulkActions.getByTestId("file-list-select-all-matching")).toHaveCount(0);
     // 未選択・読込中は Contextual Bulk Bar の一括操作ボタンを出さない（#6116）。
     await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toHaveCount(0);
     await expect(bulkActions.getByRole("button", { name: /一括削除/ })).toHaveCount(0);
     await expect(selectAll).toBeDisabled();
-    await expect(page.getByTestId("file-list-toolbar")).not.toContainText("60 件");
+    await expect(page.getByTestId("file-list-toolbar")).not.toContainText("140 件");
     await expectNoPageOverflow(page);
 
     releaseFiltered();
-    await expect(page.getByTestId("file-list-toolbar")).toContainText("40 件（全 60 件）");
+    await expect(page.getByTestId("file-list-toolbar")).toContainText("120 件（全 140 件）");
     await expect(bulkActions).toContainText("行を選ぶと、まとめて取込・削除できます。");
     await selectAll.check();
-    await bulkActions.getByRole("button", { name: "条件に一致する 40 件をすべて選択" }).click();
-    await bulkActions.getByRole("button", { name: "一括投入 (40)" }).click();
+    await bulkActions.getByRole("button", { name: "条件に一致する 120 件をすべて選択" }).click();
+    await bulkActions.getByRole("button", { name: "一括投入 (120)" }).click();
 
-    await expect(page.getByText("40 件のファイル準備を受け付けました。").first()).toBeVisible();
+    await expect(page.getByText("120 件のファイル準備を受け付けました。").first()).toBeVisible();
     expect(bulkRequests).toHaveLength(1);
     expect(new Set(bulkRequests[0])).toEqual(
       new Set(documents.filter((item) => item.status === "UPLOADED").map((item) => item.id))
@@ -351,7 +351,7 @@ test("一括投入の結果を確かめられないときは選択を残し、�
 });
 
 test("検索欄から focus を外しただけでは選択とページを解除しない", async ({ page }) => {
-  const documents = Array.from({ length: 51 }, (_, index) =>
+  const documents = Array.from({ length: 201 }, (_, index) =>
     documentSummary(`doc-${index + 1}`, `file-${String(index + 1).padStart(2, "0")}.txt`, "UPLOADED")
   );
   await mockFileListApi(page, documents);
@@ -360,8 +360,8 @@ test("検索欄から focus を外しただけでは選択とページを解除�
   const pagination = page.getByTestId("file-list-pagination");
   await pagination.getByRole("button", { name: "次へ" }).click();
   await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("51–51 / 51 件");
-  await page.locator("tbody tr").filter({ hasText: "file-51.txt" }).getByRole("checkbox").check();
+  await expect(pagination).toContainText("201–201 / 201 件");
+  await page.locator("tbody tr").filter({ hasText: "file-201.txt" }).getByRole("checkbox").check();
   await expect(page.getByText("1 件選択中")).toBeVisible();
 
   const search = page.getByRole("searchbox", { name: "ファイル名で検索" });
@@ -369,7 +369,7 @@ test("検索欄から focus を外しただけでは選択とページを解除�
   await search.blur();
 
   await expect(page.getByText("1 件選択中")).toBeVisible();
-  await expect(pagination).toContainText("51–51 / 51 件");
+  await expect(pagination).toContainText("201–201 / 201 件");
   await expect(search).toHaveAttribute("maxlength", "200");
 });
 
@@ -533,7 +533,7 @@ async function mockFileListApi(
       await options.delayList?.(url);
       const status = url.searchParams.get("status");
       const languagePackStatus = options.filterLanguagePackStatus ? url.searchParams.get("language_pack_status") : null;
-      const limit = Number(url.searchParams.get("limit") ?? "25");
+      const limit = Number(url.searchParams.get("limit") ?? "100");
       const offset = Number(url.searchParams.get("offset") ?? "0");
       const filtered = documents.filter((document) => (!status || document.status === status)
         && (!languagePackStatus || (document.language_pack as { status?: string } | null | undefined)?.status === languagePackStatus));
@@ -802,14 +802,14 @@ for (const width of [1280, 375]) {
 }
 
 test("主一覧は高い画面の余白へ拡張し、ページ送りを維持する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockFileListApi(page, Array.from({ length: 60 }, (_, i) => documentSummary(`viewport-${i}`, `sample-${i}.pdf`, "INDEXED")));
+  await mockFileListApi(page, Array.from({ length: 210 }, (_, i) => documentSummary(`viewport-${i}`, `sample-${i}.pdf`, "INDEXED")));
   await page.goto("/file-list");
   await expectGrowingList(page, testInfo, "file-list");
 });
 
 
 test("言語資源の対象条件を維持し、使用版の判定を単一ラベルで表示する", { tag: "@responsive" }, async ({ page }) => {
-  const documents = Array.from({ length: 30 }, (_, index) => ({
+  const documents = Array.from({ length: 130 }, (_, index) => ({
     ...documentSummary(`release-doc-${index}`, `sample-${index}.txt`, "INDEXED"), category_name: null,
     language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "different", recipes: [
       { recipe_id: "recipe-1", chunk_set_id: "chunks-1", release_id: "release-old", version: 1, ingest_hash: "old", relation: "different", built_at: null, job_id: null, target_release_id: null, target_version: null },
@@ -830,7 +830,7 @@ test("言語資源の対象条件を維持し、使用版の判定を単一ラ�
   await expect(page.getByText("複数の版", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "使用版と差分" })).toHaveCount(0);
   await page.getByTestId("file-list-pagination").getByRole("button", { name: "次へ", exact: true }).click();
-  await expect.poll(() => requests.filter(url => url.searchParams.get("language_pack_status") === "different").at(-1)?.searchParams.get("offset")).toBe("25");
+  await expect.poll(() => requests.filter(url => url.searchParams.get("language_pack_status") === "different").at(-1)?.searchParams.get("offset")).toBe("100");
   await expectNoPageOverflow(page);
   await page.screenshot({ path: test.info().outputPath("document-language-versions.png"), fullPage: true });
 });
@@ -944,18 +944,18 @@ for (const admin of [true, false]) {
 }
 
 test("ページをまたぐ選択から実在のレシピを確認し、固定版と設定版で一括再処理して部分失敗を残す", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const documents = Array.from({ length: 30 }, (_, index) => ({ ...documentSummary(`batch-doc-${index}`, `sample-${index}.txt`, "INDEXED"), category_name: null, language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "not_built", recipes: [] } }));
+  const documents = Array.from({ length: 130 }, (_, index) => ({ ...documentSummary(`batch-doc-${index}`, `sample-${index}.txt`, "INDEXED"), category_name: null, language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "not_built", recipes: [] } }));
   await mockFileListApi(page, documents);
   const submissions: Record<string, unknown>[] = [];
   const idsQueries: URL[] = [];
   page.on("request", request => { if (new URL(request.url()).pathname.endsWith("/documents/ids")) idsQueries.push(new URL(request.url())); });
   await page.route("**/api/documents/language-pack/reprocessing-targets", async route => {
     const payload = route.request().postDataJSON();
-    expect(payload.document_ids).toHaveLength(30); expect(payload.expected_release_id).toBe("release-current");
+    expect(payload.document_ids).toHaveLength(130); expect(payload.expected_release_id).toBe("release-current");
     await route.fulfill({ json: { data: { current_release: { id: "release-current", version: 3, effective: {}, hash: "current", ingest_hash: "current", published_at: "2026-10-17T00:00:00Z", published_by: null, previous_id: null, restored_from: null, change_note: "" }, targets: [
       { document_id: "batch-doc-0", file_name: "sample-0.txt", recipe_id: "recipe-2", slot_no: 2, config_revision: 4, used_release_id: "release-old", used_ingest_hash: "old", relation: "different" },
-      { document_id: "batch-doc-29", file_name: "sample-29.txt", recipe_id: "recipe-3", slot_no: 3, config_revision: 7, used_release_id: "release-old", used_ingest_hash: "old", relation: "different" },
-    ], unavailable_count: 28 }, error_messages: [], warning_messages: [] } });
+      { document_id: "batch-doc-129", file_name: "sample-129.txt", recipe_id: "recipe-3", slot_no: 3, config_revision: 7, used_release_id: "release-old", used_ingest_hash: "old", relation: "different" },
+    ], unavailable_count: 128 }, error_messages: [], warning_messages: [] } });
   });
   const comparisons: URL[] = [];
   await page.route("**/api/settings/language-pack/releases/compare?*", async route => {
@@ -966,25 +966,25 @@ test("ページをまたぐ選択から実在のレシピを確認し、固定�
     submissions.push(route.request().postDataJSON());
     await route.fulfill({ json: { data: { accepted_count: 1, rejected_count: 1, items: [
       { document_id: "batch-doc-0", recipe_id: "recipe-2", job_id: "job-accepted", outcome: "accepted", reason: null },
-      { document_id: "batch-doc-29", recipe_id: "recipe-3", job_id: null, outcome: "rejected", reason: "レシピの設定版が更新されました。" },
+      { document_id: "batch-doc-129", recipe_id: "recipe-3", job_id: null, outcome: "rejected", reason: "レシピの設定版が更新されました。" },
     ] }, error_messages: [], warning_messages: [] } });
   });
   await page.goto("/file-list?language_pack_status=different&current_release_id=release-current");
   await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
-  await page.getByRole("button", { name: "条件に一致する 30 件をすべて選択", exact: true }).click();
+  await page.getByRole("button", { name: "条件に一致する 130 件をすべて選択", exact: true }).click();
   const panel = page.getByTestId("language-pack-bulk-reprocess");
   await page.getByRole("button", { name: "一括再処理", exact: true }).click();
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("role", "dialog");
   await panel.screenshot({path: testInfo.outputPath("bulk-reprocess-sheet.png")});
-  await expect(panel.getByText("対象を確認できない文書 28 件")).toBeVisible();
+  await expect(panel.getByText("対象を確認できない文書 128 件")).toBeVisible();
   expect(idsQueries.at(-1)?.searchParams.get("language_pack_status")).toBe("different");
   expect(idsQueries.at(-1)?.searchParams.get("current_release_id")).toBe("release-current");
   const targets = panel.getByRole("table", { name: "再処理するレシピを選ぶ" });
   await expect(targets.getByRole("checkbox", { checked: true })).toHaveCount(0);
   await targets.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
   await panel.getByRole("button", { name: "選択レシピの差分と影響を確認する" }).click();
-  await expect(panel.getByText("sample-0.txt / レシピ2、sample-29.txt / レシピ3", { exact: true })).toBeVisible();
+  await expect(panel.getByText("sample-0.txt / レシピ2、sample-129.txt / レシピ3", { exact: true })).toBeVisible();
   expect(comparisons).toHaveLength(1);
   expect(comparisons[0].searchParams.get("before_id")).toBe("release-old");
   expect(comparisons[0].searchParams.get("after_id")).toBe("release-current");
@@ -995,10 +995,10 @@ test("ページをまたぐ選択から実在のレシピを確認し、固定�
   await dialog.getByRole("button", { name: "再処理する", exact: true }).click();
   await expect.poll(() => submissions).toEqual([{ expected_release_id: "release-current", targets: [
     { document_id: "batch-doc-0", recipe_id: "recipe-2", phase: "CHUNK", expected_config_revision: 4 },
-    { document_id: "batch-doc-29", recipe_id: "recipe-3", phase: "CHUNK", expected_config_revision: 7 },
+    { document_id: "batch-doc-129", recipe_id: "recipe-3", phase: "CHUNK", expected_config_revision: 7 },
   ] }]);
   await expect(panel.getByText("受付 1 レシピ・受付不可 1 レシピ。処理結果は各文書の状態で確認してください。", { exact: true })).toBeVisible();
-  await expect(panel.getByText("sample-29.txt: レシピの設定版が更新されました。", { exact: true })).toBeVisible();
+  await expect(panel.getByText("sample-129.txt: レシピの設定版が更新されました。", { exact: true })).toBeVisible();
   await panel.screenshot({path: testInfo.outputPath("bulk-reprocess-result.png")});
   await panel.getByRole("button", {name:"閉じる", exact:true}).click();
   await expect(panel).not.toBeVisible();

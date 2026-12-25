@@ -185,25 +185,31 @@ for (const layout of LAYOUTS) {
 }
 
 test.describe("一覧の件数と表示件数（#1891）", () => {
-  test("業務 Agent: 件数はツールバーの 1 か所、表示件数を 100 件にすると 1 ページに収まり、再読込でも残る", async ({ page, mockApi }) => {
+  test("業務 Agent: 件数はツールバーの 1 か所、既定の 100 件で 1 ページに収まり、表示件数を変えると 1 ページ目に戻って再読込でも残る", async ({ page, mockApi }) => {
     seedAgents(mockApi, 52);
     await page.goto("/agents");
     const toolbar = page.getByTestId("agent-list-toolbar");
     await expect(toolbar.locator("[data-list-count]")).toHaveText("全 57 件");
     const pagination = page.getByTestId("agent-list-pagination");
+    // 既定は 100 件（#7208）。1 ページに収まるのでページ送りのボタンは出さない（範囲と表示件数だけ）。
+    await expect(pagination).toContainText("1–57 / 57 件");
+    await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
+    const rows = page.getByRole("table", { name: "業務 Agent 一覧" }).locator("tbody tr");
+    await expect(rows).toHaveCount(57);
+
+    await pagination.getByRole("combobox", { name: "表示件数" }).click();
+    await page.getByRole("option", { name: "25 件" }).click();
     await expect(pagination).toContainText("1–25 / 57 件");
     await jumpToPage(pagination, 3);
     await expect(pagination).toContainText("51–57 / 57 件");
-
+    // 表示件数を変えると 1 ページ目へ戻る。
     await pagination.getByRole("combobox", { name: "表示件数" }).click();
-    await page.getByRole("option", { name: "100 件" }).click();
-    // 表示件数を変えると 1 ページ目へ戻り、1 ページに収まるのでページ送りのボタンは出さない（範囲と表示件数だけ）。
-    await expect(pagination).toContainText("1–57 / 57 件");
-    await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
-    await expect(page.getByRole("table", { name: "業務 Agent 一覧" }).locator("tbody tr")).toHaveCount(57);
+    await page.getByRole("option", { name: "50 件" }).click();
+    await expect(pagination).toContainText("1–50 / 57 件");
+    await expect(rows).toHaveCount(50);
 
     await page.reload();
-    await expect(page.getByTestId("agent-list-pagination")).toContainText("1–57 / 57 件");
+    await expect(page.getByTestId("agent-list-pagination")).toContainText("1–50 / 57 件");
 
     // 絞り込み中は「N 件（全 M 件）」。
     await page.locator("#agent-search").fill("検証 Agent 1");

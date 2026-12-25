@@ -94,7 +94,7 @@ test(`ナレッジベース詳細の所属文書は多くても高さ固定で�
 for (const viewport of VIEWPORTS) {
 test(`評価のケース結果は多くても高さ固定・ヘッダー固定でスクロールする (${viewport.name})`, { tag: "@responsive" }, async ({ page }) => {
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
-  const CASE_COUNT = 40;
+  const CASE_COUNT = 140;
   await page.route("**/api/knowledge-bases**", async (route) => {
     await route.fulfill({
       json: {
@@ -136,11 +136,11 @@ test(`評価のケース結果は多くても高さ固定・ヘッダー固定�
     .evaluate((el) => getComputedStyle(el).position);
   expect(headerPosition).toBe("sticky");
   const pager=page.getByTestId("evaluation-case-pagination");
-  await expect(table.getByRole("row")).toHaveCount(26);
-  await expect(pager).toContainText("1–25 / 40 件");
+  await expect(table.getByRole("row")).toHaveCount(101);
+  await expect(pager).toContainText("1–100 / 140 件");
   await jumpToPage(pager,2);
-  await expect(table.getByRole("row")).toHaveCount(16);
-  await expect(table).toContainText("case-26");
+  await expect(table.getByRole("row")).toHaveCount(41);
+  await expect(table).toContainText("case-101");
   await pager.getByRole("combobox",{name:"表示件数"}).click();
   await page.getByRole("option",{name:"10 件",exact:true}).click();
   await expect(table.getByRole("row")).toHaveCount(11);
@@ -149,7 +149,7 @@ test(`評価のケース結果は多くても高さ固定・ヘッダー固定�
   await expect(table).toContainText("case-21");
   await page.reload();
   await expect(page.getByTestId("evaluation-case-scroll-region")).toContainText("case-21");
-  await expect(pager).toContainText("21–30 / 40 件");
+  await expect(pager).toContainText("21–30 / 140 件");
 
 
   await expectNoPageOverflow(page);

@@ -1,14 +1,14 @@
 ---
 id: D-1952
-status: approved
+status: superseded
 decided: 2026-10-15
 issue: 1952
-guards:
-  - platform/packages/backend_core/tests/test_pagination.py
-  - platform/packages/ui/tests/pagination.test.tsx
+guards: []
 ---
 
 # D-1952 一覧の既定の表示件数は 25 件、選択肢は 10 / 25 / 50 / 100
+
+> この決定は [D-7208](./D-7208-list-default-page-size-100.md) に置き換えた（選択肢が 10 / 25 / 50 / 100 であることは D-7208 が引き継ぐ）。
 
 ## 決定
 
@@ -30,5 +30,4 @@ guards:
 
 ## 守るテスト
 
-- `platform/packages/backend_core/tests/test_pagination.py::test_default_page_limit_is_25`（D-1952）
-- `platform/packages/ui/tests/pagination.test.tsx`（D-1952。`DEFAULT_PAGE_SIZE` と `PAGE_SIZE_OPTIONS`）
+- D-7208 を見る。

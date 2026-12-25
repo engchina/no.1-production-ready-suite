@@ -84,7 +84,7 @@ const isPageSize: WorkspaceValidator<number> = (value): value is number =>
   typeof value === "number" && (PAGE_SIZE_OPTIONS as readonly number[]).includes(value);
 
 /**
- * 作業状態に残す一覧の表示件数（`listPageSize` の field。10 / 25 / 50 / 100、既定 100。#1891・#1952）。
+ * 作業状態に残す一覧の表示件数（`listPageSize` の field。10 / 25 / 50 / 100、既定 100。#1891・#7208）。
  * 選択肢に無い値（壊れた・古い値）は既定に戻す。
  */
 export function usePersistedPageSize(key: ListPageSizeKey): [number, (size: number) => void] {

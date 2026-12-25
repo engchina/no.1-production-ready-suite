@@ -130,7 +130,7 @@ for (const viewport of VIEWPORTS) {
       expect([...(second.permissions as string[])].sort()).toEqual(["agent.admin", "agent.runs.operate", "menu.agents"]);
     });
 
-    test("業務 Agentが大量でも全件を読まず、サーバー側で検索して 50 件ずつ読む（#608）", async ({ page, mockApi }) => {
+    test("業務 Agentが大量でも全件を読まず、サーバー側で検索して 100 件ずつ読む（#608）", async ({ page, mockApi }) => {
       mockApi.state.security.accessTargets.agents = Array.from({ length: 180 }, (_, index) => ({
         id: `agent-${String(index + 1).padStart(3, "0")}`,
         name: `業務 Agent ${String(index + 1).padStart(3, "0")}`,
@@ -143,10 +143,11 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Agent 実行担当", level: 1 })).toBeVisible();
       await expect(page.getByTestId("security-permissions-editor")).toBeVisible();
       const agents = page.getByTestId("security-roles-agent-access-list");
-      await expect(agents.getByRole("option")).toHaveCount(50);
-      await expect(agents).toContainText("50 / 180 件、選択 1 件");
-      await agents.getByRole("button", { name: "さらに読み込む" }).click();
       await expect(agents.getByRole("option")).toHaveCount(100);
+      await expect(agents).toContainText("100 / 180 件、選択 1 件");
+      await agents.getByRole("button", { name: "さらに読み込む" }).click();
+      // 100 件を超えると見える行だけを描くので、読み込んだ件数はフッターで確かめる。
+      await expect(agents).toContainText("180 / 180 件、選択 1 件");
       await agents.getByRole("searchbox").fill("177");
       await expect(agents.getByRole("option")).toHaveCount(1);
       const searched = mockApi.requests.filter((request) => request.path === "/api/security/access-targets/agents").at(-1);
