@@ -1,8 +1,8 @@
 """プロファイルと KB の Wiki から同じ公開済みの索引・原文を読む。
 
-検索ボタンの 1 回（``GET …/search/stream``）だけを実行履歴に Wiki 検索として残す（#6128）。処理の
+検索ボタンの 1 回（``POST …/search/stream``）だけを実行履歴に Wiki 検索として残す（#6128）。処理の
 経過は RAG 検索と同じ仕組みで記録し、配信の最初に実行の id を送る（#6247）。ページ送り・図の操作・
-図内検索の読み出し（``GET …/search``）は残さない。
+図内検索の読み出し（``POST …/search``）は残さない。
 """
 
 import asyncio
@@ -51,6 +51,7 @@ from app.schemas.wiki_graph import (
     WikiOriginal,
     WikiRelationGroups,
     WikiSearchHits,
+    WikiSearchQuery,
     WikiSearchScope,
     WikiUnitConnections,
 )
@@ -60,24 +61,25 @@ STREAM_ERROR_MESSAGE = "Wiki の検索中にエラーが発生しました。"
 
 profile_router = APIRouter()
 Offset = Annotated[int, Query(ge=0)]
-PageSize = Annotated[int, Query(ge=1, le=100)]
 # 図に足す数。画面は共通の設定（`PLATFORM_GRAPH_DISPLAY_*`）の値を `scope` で受け取って送る。
 FigureSize = Annotated[int, Query(ge=1, le=GRAPH_DISPLAY_NODES_LIMIT)]
 # 関係は単位ごとに 1 回で取り切る（画面でページ送り・絞り込みをする。#5916）。
 RelationPageSize = Annotated[int, Query(ge=1, le=500)]
 # 単位・章節の ID（sha256 の 16 進）。
 NodeId = Annotated[str, Query(min_length=64, max_length=64, pattern="^[a-f0-9]+$")]
-# 検索を絞るファイル（同じ名前のパラメーターを繰り返す。#7187）。
-Documents = Annotated[list[Annotated[str, Query(min_length=1, max_length=128)]] | None, Query()]
 ScopeDependency = Callable[..., Awaitable[WikiExplorer]]
 # 実行履歴に残す上位の原文の数（#6128）。
 RECORDED_HITS = 10
 
 
-def _documents(values: list[str] | None) -> list[str]:
-    documents = list(dict.fromkeys(values or ()))
+def _search_input(payload: WikiSearchQuery) -> tuple[str, list[str]]:
+    """前後の空白を除いた質問と、重複を除いた「絞るファイル」。"""
+    question = payload.question.strip()
+    if not question:
+        raise HTTPException(422, "質問を入力してください。")
+    documents = list(dict.fromkeys(payload.document_ids))
     ensure_selection_within_limit(len(documents))
-    return documents
+    return question, documents
 
 
 async def _read[T](load: Callable[[], Awaitable[T]]) -> T:
@@ -254,35 +256,26 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
             )
         )
 
-    @router.get("/search")
+    @router.post("/search")
     async def search(
-        q: Annotated[str, Query(min_length=1, max_length=8000)],
-        scope: WikiExplorer = resolve_scope,
-        offset: Offset = 0,
-        limit: PageSize = 25,
-        document: Documents = None,
+        payload: WikiSearchQuery, scope: WikiExplorer = resolve_scope
     ) -> ApiResponse[WikiSearchHits]:
         """ページ送り・図内検索・KB の範囲の読み出し（実行履歴に残さない）。"""
-        if not q.strip():
-            raise HTTPException(422, "質問を入力してください。")
-        documents = _documents(document)
-        return ApiResponse(data=await scope.search(q.strip(), offset, limit, documents=documents))
+        question, documents = _search_input(payload)
+        return ApiResponse(
+            data=await scope.search(question, payload.offset, payload.limit, documents=documents)
+        )
 
-    @router.get("/search/stream")
+    @router.post("/search/stream")
     async def search_stream(
-        q: Annotated[str, Query(min_length=1, max_length=8000)],
-        scope: WikiExplorer = resolve_scope,
-        offset: Offset = 0,
-        limit: PageSize = 25,
-        document: Documents = None,
+        payload: WikiSearchQuery, scope: WikiExplorer = resolve_scope
     ) -> StreamingResponse:
         """検索ボタンの 1 回。プロファイルの範囲だけにあり、実行履歴に残す（#6128・#6247）。"""
-        if not q.strip():
-            raise HTTPException(422, "質問を入力してください。")
+        question, documents = _search_input(payload)
         if not scope.profile_id:
             raise HTTPException(404, "対象が見つかりません。")
         return StreamingResponse(
-            _search_events(scope, q.strip(), offset, limit, _documents(document)),
+            _search_events(scope, question, payload.offset, payload.limit, documents),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

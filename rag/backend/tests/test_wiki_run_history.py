@@ -1,7 +1,7 @@
 """Wiki 検索の実行履歴（#6128）。
 
-- 検索ボタンの 1 回（``GET …/search/stream``）だけを Wiki 検索として 1 件残す。ページ送り・図内
-  検索の読み出し（``GET …/search``）は残さず、KB の範囲（プロファイルの無い Wiki）に配信は無い。
+- 検索ボタンの 1 回（``POST …/search/stream``）だけを Wiki 検索として 1 件残す。ページ送り・図内
+  検索の読み出し（``POST …/search``）は残さず、KB の範囲（プロファイルの無い Wiki）に配信は無い。
 - 記録: 質問・プロファイル・KB の範囲・該当件数・所要時間・状態・上位 10 件の原文・処理の経過
   （trace と利用量。#6247）。配信は最初に実行の id を送る。
 - Wiki で選んだ原文からのチャットの実行は、元の Wiki 検索の run id を持つ。
@@ -80,8 +80,9 @@ def store(monkeypatch: MonkeyPatch) -> RecordingStore:
 
 def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
     scope = _scope()
-    response = _app(scope).get(
-        "/wiki/search/stream", params={"q": " 合成の質問 ", "document": ["d1", "d2", "d1"]}
+    response = _app(scope).post(
+        "/wiki/search/stream",
+        json={"question": " 合成の質問 ", "document_ids": ["d1", "d2", "d1"]},
     )
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/event-stream")
@@ -118,21 +119,34 @@ def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
 def test_too_many_files_are_rejected(store: RecordingStore) -> None:
     """絞り込みの上限（D-7187）は API でも守る。"""
     scope = _scope()
-    params = {"q": "合成", "document": [str(i) for i in range(51)]}
+    body = {"question": "合成", "document_ids": [str(i) for i in range(51)]}
     for path in ("/wiki/search", "/wiki/search/stream"):
-        assert _app(scope).get(path, params=params).status_code == 422
+        assert _app(scope).post(path, json=body).status_code == 422
     scope.search.assert_not_awaited()
     assert not store.records
 
 
+@pytest.mark.parametrize("path", ["/wiki/search", "/wiki/search/stream"])
+def test_question_is_accepted_only_in_the_body(store: RecordingStore, path: str) -> None:
+    """長い質問が URL の上限に当たらず、アクセスログにも残らない（#7195）。"""
+    scope = _scope()
+    app = _app(scope)
+    longest = "あ" * 8000
+    assert app.post(path, json={"question": longest}).status_code == 200
+    scope.search.assert_awaited_once_with(longest, 0, 25, documents=[])
+    for rejected in (longest + "あ", " ", ""):
+        assert app.post(path, json={"question": rejected}).status_code == 422
+    assert app.get(path, params={"q": "合成"}).status_code == 405
+
+
 @pytest.mark.parametrize(
-    "params",
-    [{"q": "合成の質問", "offset": "25"}, {"q": "合成の質問"}],
+    "body",
+    [{"question": "合成の質問", "offset": 25}, {"question": "合成の質問"}],
     ids=["page", "first-page"],
 )
-def test_plain_reads_record_nothing(store: RecordingStore, params: dict[str, str]) -> None:
+def test_plain_reads_record_nothing(store: RecordingStore, body: dict[str, object]) -> None:
     """ページ送り・図内検索の読み出し（配信でない読み出し）は残さない。"""
-    response = _app(_scope()).get("/wiki/search", params=params)
+    response = _app(_scope()).post("/wiki/search", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["data"]["run_id"] is None
     assert store.records == []
@@ -140,14 +154,16 @@ def test_plain_reads_record_nothing(store: RecordingStore, params: dict[str, str
 
 def test_kb_scope_has_no_recorded_search(store: RecordingStore) -> None:
     """KB の範囲の Wiki（プロファイルが無い）に、記録する検索は無い。"""
-    response = _app(_scope(profile_id=None)).get("/wiki/search/stream", params={"q": "合成の質問"})
+    response = _app(_scope(profile_id=None)).post(
+        "/wiki/search/stream", json={"question": "合成の質問"}
+    )
     assert response.status_code == 404
     assert store.records == []
 
 
 def test_failed_search_records_an_error_run(store: RecordingStore) -> None:
     scope = _scope(search=AsyncMock(side_effect=RuntimeError("合成の失敗")))
-    response = _app(scope).get("/wiki/search/stream", params={"q": "合成の質問"})
+    response = _app(scope).post("/wiki/search/stream", json={"question": "合成の質問"})
     assert response.status_code == 200
     (first, run), (last, error) = _events(response.text)
     assert (first, last) == ("run", "error")

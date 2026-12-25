@@ -57,7 +57,9 @@ async def test_profile_access_and_manual_search_ignore_automatic_switches() -> N
             assert exc.value.status_code == 404
     finally:
         reset_audit_request_context(token)
-    assert ROUTE_PERMISSIONS["GET", "/wiki-search/profiles/{scope_id}/search"] == {MENU_WIKI_SEARCH}
+    assert ROUTE_PERMISSIONS["POST", "/wiki-search/profiles/{scope_id}/search"] == {
+        MENU_WIKI_SEARCH
+    }
 
 
 async def test_search_fuses_both_channels_with_scoped_memberships(

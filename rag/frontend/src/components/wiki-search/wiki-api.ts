@@ -73,13 +73,12 @@ export interface WikiNeighborhood {
 }
 /** 単位の関係を 1 回の要求で読む数（backend の上限）。超える分は続けて読む。 */
 export const WIKI_RELATIONS_LIMIT = 500;
-function scopePath(scope: WikiScope, path: string, params: Record<string, string> = {}, documents: readonly string[] = []) {
+function scopePath(scope: WikiScope, path: string, params: Record<string, string> = {}) {
   const id = encodeURIComponent(scope.id);
   const base =
     scope.kind === "profile" ? `/api/wiki-search/profiles/${id}` : `/api/knowledge-bases/${id}/wiki/explore`;
   const query = new URLSearchParams(params);
   if (scope.kb && scope.kind === "profile") query.set("kb", scope.kb);
-  for (const id of documents) query.append("document", id);
   return `${base}/${path}?${query}`;
 }
 function get<T>(scope: WikiScope, path: string, params: Record<string, string> = {}, signal?: AbortSignal) {
@@ -87,6 +86,10 @@ function get<T>(scope: WikiScope, path: string, params: Record<string, string> =
 }
 function post<T>(scope: WikiScope, path: string, body: unknown, signal?: AbortSignal) {
   return request<T>(scopePath(scope, path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+}
+/** 検索の要求。質問が長くても URL の長さの上限に当たらないよう、本文で送る（#7195）。 */
+function searchBody(question: string, offset: number, limit: number, documents: readonly string[] = []) {
+  return { question, offset, limit, document_ids: documents };
 }
 export interface WikiHits {
   items: WikiHit[];
@@ -103,19 +106,18 @@ export const wikiApi = {
   scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; file_limit?: number; graph_display: GraphDisplay }>(s, "scope", {}, signal),
   /** ページ送り・図内検索・ナレッジベース詳細の読み出し（実行履歴に残さない）。 */
   hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal, documents?: readonly string[]) =>
-    request<WikiHits>(scopePath(s, "search", { q, offset: String(offset), limit: String(limit) }, documents), { signal }),
+    post<WikiHits>(s, "search", searchBody(q, offset, limit, documents), signal),
   /**
    * 検索ボタンの 1 回（実行履歴に残す。#6128）。配信の最初に実行の id（`onRun`）が届き、画面はその id で処理の経過を
    * 読む（RAG 検索と同じ仕組み。#6247）。結果は配信の `result`。
    */
   recordedHits: async (s: WikiScope, q: string, offset: number, limit: number, onRun: (runId: string) => void, documents?: readonly string[]): Promise<WikiHits> => {
-    const path = scopePath(s, "search/stream", { q, offset: String(offset), limit: String(limit) }, documents);
-    const res = await openSseStream("GET", path);
+    const path = scopePath(s, "search/stream");
+    const res = await openSseStream("POST", path, { body: JSON.stringify(searchBody(q, offset, limit, documents)) });
     let hits: WikiHits | null = null;
     const outcome = await readSseStream<"done" | (SearchStreamErrorPayload & { status?: number })>(
       res,
-      // エラーの表示に質問（query string）を出さない。
-      { method: "GET", path: path.split("?")[0] },
+      { method: "POST", path: path.split("?")[0] },
       (event, payload) => {
         if (event === "run") {
           const id = (payload as { trace_id?: unknown } | null)?.trace_id;
