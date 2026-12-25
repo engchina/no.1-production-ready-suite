@@ -684,9 +684,11 @@ function graphDiagnostics(data: NonNullable<RunDetail["graph_diagnostics"]>): Ru
     { id: "graphSeeds", label: t("history.graph.seeds"), value: data.seeds == null
       ? t("history.graph.unknown") : t("history.graph.count", { n: data.seeds }) },
     { id: "graphDuplicates", label: t("history.graph.duplicates"), value: t("history.graph.count", { n: data.duplicate_refs }) },
-    { id: "graphCalls", label: t("history.graph.calls"), wide: true, value: t("history.graph.attempts", {
-      generation: calls(data.generation_calls), embedding: calls(data.embedding_calls),
-    }) },
+    { id: "graphCalls", label: t("history.graph.calls"), wide: true, value: [
+      // Select AI は廃止した。呼び出した（または不明の）以前の記録だけに出す（#7174）。
+      ...(data.generation_calls === 0 ? [] : [t("history.graph.generationCalls", { calls: calls(data.generation_calls) })]),
+      t("history.graph.embeddingCalls", { calls: calls(data.embedding_calls) }),
+    ].join(" ・ ") },
     ...(data.stops.length ? [{ id: "graphStops", label: t("history.graph.stops"), wide: true,
       value: data.stops.map((reason) => t(`history.graph.stop.${reason}`)).join("、") }] : []),
   ];

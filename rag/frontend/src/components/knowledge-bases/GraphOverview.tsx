@@ -50,7 +50,7 @@ export function GraphOverview({ id, revision, onPublished }: {
     refetchOnMount: "always",
     refetchInterval: ({ state }) => state.data?.active_build ? 5000 : false,
   });
-  // 構築履歴を開いていない間に終わった構築も、ほかの画面での削除も、下の図と品質確認に反映する。
+  // 構築履歴を開いていない間に終わった構築も、ほかの画面での削除も、下の図に反映する。
   const shown = useRef<string | null>(undefined);
   const live = query.data && (query.data.published?.build_id ?? null);
   useEffect(() => {
@@ -78,7 +78,7 @@ export function GraphOverview({ id, revision, onPublished }: {
       <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.overview.title")}</h3>
       {published ? <StatusBadge icon variant="success" label={t("knowledgeBases.graph.overview.live", { version: published.generation })} />
         : <StatusBadge icon variant="neutral" label={t("knowledgeBases.graph.overview.empty")} />}
-      {active && <StatusBadge icon variant={active.state === "REVIEW" ? "warning" : "info"} label={t(`knowledgeBases.graph.state.${active.state}`)} />}
+      {active && <StatusBadge icon variant="info" label={t(`knowledgeBases.graph.state.${active.state}`)} />}
       <div className="ml-auto flex flex-wrap gap-2">
         {published && access.publish && <Button size="sm" variant="danger" icon={Trash2} loading={remove.isPending}
           onClick={() => void askDelete()}>{t("knowledgeBases.graph.delete")}</Button>}

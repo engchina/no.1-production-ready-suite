@@ -6,7 +6,6 @@ import { ApiError } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
-import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { graphPost, requestKey, type Build, type GraphSettings } from "./kb-graph";
 
 type Estimate = {
@@ -17,8 +16,6 @@ type Estimate = {
   config_revision: number;
   generation: number;
   manifest_digest: string;
-  relation_mapping_max_calls?: 0 | 1;
-  relation_mapping_max_candidates?: number;
   policy_digest: string | null;
   extraction_model: string | null;
   embedding_model: string | null;
@@ -29,7 +26,6 @@ type Estimate = {
 export function GraphBuildPanel({ id, settings, onStarted }: {
   id: string; settings: GraphSettings; onStarted: () => void;
 }) {
-  const access = useGraphPermissions(id);
   const cache = useQueryClient();
   const query = useQuery({
     queryKey: ["kb-graph-estimate", id, settings.revision],
@@ -71,7 +67,6 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
     [t("knowledgeBases.graph.volume"), data.input_characters == null ? t("knowledgeBases.graph.unknown")
       : t("knowledgeBases.graph.characters", { count: formatNumber(data.input_characters) })],
     [t("knowledgeBases.graph.settings"), t("knowledgeBases.graph.version", { version: settings.revision })],
-    [t("knowledgeBases.graph.publication"), t(access.publish && config.publication === "automatic" ? "knowledgeBases.graph.autoPublish" : "knowledgeBases.graph.manualPublish")],
     [t("knowledgeBases.graph.extractModel"), data.extraction_model ?? t("knowledgeBases.graph.unknown")],
     [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unknown")],
     [t("knowledgeBases.graph.mode"), t(`knowledgeBases.graph.${config.mode}`)],
@@ -88,11 +83,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
         count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
       })} /> : <CombinedBanner items={[
         config.mode === "strict" && !config.relation_types.length && { id: "entities", severity: "warning", title: t("knowledgeBases.graph.entitiesOnly") },
-        !access.publish && { id: "review", severity: "info", title: t("knowledgeBases.graph.buildReview") },
         { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
-        data.relation_mapping_max_calls === 1 && { id: "mapping", severity: "info", title: data.relation_mapping_max_candidates == null
-          ? t("knowledgeBases.graph.mappingLegacy")
-          : t("knowledgeBases.graph.mappingNotice", { count: data.relation_mapping_max_candidates }) },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
     <div className="flex flex-wrap items-center gap-2">

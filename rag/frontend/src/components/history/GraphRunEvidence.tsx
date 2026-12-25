@@ -52,7 +52,7 @@ export function GraphRunEvidence({ runId }: { runId: string }) {
             return node && <li key={step}>
               {edge && <p className="text-fg-muted">
                 {!isDirected(edge) ? "—" : edge.target === key ? "↓" : "↑"}{" "}
-                {edge.same_identity ? t("graph.sameIdentity") : edge.type_name || t("graph.relations")} {labels(edge.evidence_ids)}
+                {edge.type_name || t("graph.relations")} {labels(edge.evidence_ids)}
               </p>}
               <strong>{node.label}</strong> · {node.kb_name} {labels(node.evidence_ids)}
             </li>;

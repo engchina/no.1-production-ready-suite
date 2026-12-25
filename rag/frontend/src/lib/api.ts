@@ -5398,9 +5398,10 @@ export interface StorageFailure {
   error_code: string | null;
 }
 
-export type GraphExecutedStrategy = "graph" | "keyword" | "traversal" | "browse" | "select_ai";
-/** 実行の記録に残る検索方法。やめた方法の記録も読める（#7171）。 */
-export type GraphRecordedStrategy = GraphExecutedStrategy | "sql" | "pgq" | "vector" | "hybrid";
+export type GraphExecutedStrategy = "graph" | "traversal" | "browse";
+/** 実行の記録に残る検索方法。やめた方法の記録も読める（#7171・#7174）。 */
+export type GraphRecordedStrategy = GraphExecutedStrategy | "select_ai" | "keyword" | "sql" | "pgq" | "vector" | "hybrid";
+/** 以前の記録にだけ残る、検索方法を切り替えた理由（#7174）。 */
 export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "start_invalid" | "start_mismatch" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
 
 export interface RunDetail extends RunSummary {

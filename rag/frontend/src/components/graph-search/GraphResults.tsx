@@ -11,16 +11,11 @@ import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
-import type { GovernanceItem } from "./GraphGovernance";
 import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
-import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, layoutPath, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
-
-import { MENU_PERMISSIONS } from "@/lib/permissions";
-import { GraphRecommendation } from "./GraphRecommendation";
+import { combine, layoutPath, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 import { GraphChatButton } from "./GraphChatButton";
 
 const labels = explorerLabels(t("graph.title"));
@@ -36,31 +31,24 @@ function kind(n: Node) {
   return encodeURIComponent(JSON.stringify([n.kb_id, n.type_id, n.type_name, n.color_role]));
 }
 function relation(e: Edge) {
-  if (e.same_identity) return "same-identity";
   return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name, isDirected(e)]));
 }
 function typeLabel(n: Node | Edge) {
-  if ("same_identity" in n && n.same_identity) return t("graph.sameIdentity");
   return [n.type_name || ("label" in n ? t("graph.entity") : t("graph.relations")), n.kb_name].join(" · ");
 }
 
 type Props = {
-  recommendKbIds?: string[];
-  onSuggest?: (source: { id: string; kb_id: string }) => void;
-  onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
-  scope: Scope; onStale: (reason?: "references") => void; profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  scope: Scope; onStale: () => void; profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
   searching?: { label: string; spinner: boolean; paths: boolean };
-  onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   pathRequest?: Extract<Search, { op: "paths" }>;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searching, full, scope, onStale, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
-  const auth = useAuth();
-  const owner = auth.user?.user_uuid;
+export function GraphResults({ names, searching, full, scope, onStale, profileId, question, layers, busy, action, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+  const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" :
@@ -89,28 +77,16 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
   const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
   }])).values()], [loaded]);
-  const candidates = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
-  // 確認状態は認可済みの読み込み範囲で照合し、条件の引用だけを表示中の出典に限る。
-  const assessments = useMemo(() => new Map(loaded.edges.map((edge) => [edge.id, publishedAssessment(loaded, edge)])), [loaded]);
-  const matching = useMemo(() => !sources.status ? result.edges : result.edges.filter((edge) =>
-    !edge.same_identity && (assessments.get(edge.id)?.status ?? "unknown") === sources.status), [result, sources.status, assessments]);
-  const nodes = useMemo(() => {
-    if (!sources.status) return candidates;
-    const allowed = new Set(candidates.map((n) => n.id));
-    const ids = new Set(matching.filter((e) => allowed.has(e.source) && allowed.has(e.target)
-      && !hiddenKinds.has(relation(e))).flatMap((e) => [e.source, e.target]));
-    return candidates.filter((n) => ids.has(n.id));
-  }, [sources.status, candidates, matching, hiddenKinds]);
+  const nodes = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const graphEdges = useMemo(() => matching.filter((e) => byId.has(e.source) && byId.has(e.target)), [matching, byId]);
+  const graphEdges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
   const edges = useMemo(() => graphEdges.filter((e) => !hiddenKinds.has(relation(e))), [graphEdges, hiddenKinds]);
   const edgeKinds = useMemo(() => {
     const keys = new Map(loaded.edges.map((e) => [relation(e), e]));
     const names = [...keys.values()].map((e) => e.type_name);
     return [...keys].map(([id, e]) => ({
-      id, label: e.same_identity ? t("graph.sameIdentity") :
-        [names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
-          directionLabel(e)].join(" · "),
+      id, label: [names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
+        directionLabel(e)].join(" · "),
       labelled: false,
     }));
   }, [loaded]);
@@ -127,17 +103,14 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
     title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(connector(e)),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
-      ? compactName(e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations")) : undefined,
+      ? compactName(e.type_name || t("graph.relations")) : undefined,
     strong: paths.some((p) => p.edges.includes(e.id)),
   })), [graphEdges, paths, byId, selected]);
   const node = byId.get(selected[0]);
   const branch = node && layers.additions.get(node.id);
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
-  const condition = edge && publishedAssessment(result, edge)?.condition;
-  const conditionFiltered = !!edge && !!assessments.get(edge.id)?.condition && !condition;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : [];
-  const description = item && !edge?.same_identity && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
   function changeKinds(next: ReadonlySet<string>) {
     setHiddenKinds(next);
@@ -164,12 +137,8 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
     setView("paths");
     setSheet(false);
   }
-  function edgeScope(e: Edge) {
-    if (e.same_identity) return [byId.get(e.source)?.kb_name, byId.get(e.target)?.kb_name].join(" ↔ ");
-    return [e.kb_name, t(`graph.review.${assessments.get(e.id)?.status ?? "unknown"}`)].join(" · ");
-  }
   function edgeLabel(e: Edge) {
-    return [byId.get(e.source)?.label, e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(connector(e));
+    return [byId.get(e.source)?.label, e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(connector(e));
   }
   function row(id: string, name: string, subtitle: string, key = id) {
     return <Button type="button" key={key} variant="ghost" data-surface-tint-hover="neutral" wrap className="w-full justify-start whitespace-normal break-all text-left"
@@ -177,13 +146,11 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
       <span className="min-w-0"><span className="block text-xs font-normal text-fg-muted">{subtitle}</span>{name}</span>
     </Button>;
   }
-  // 一覧はエンティティの後に関係を並べる。確認状況は記録がある関係だけに出す。
+  // 一覧はエンティティの後に関係を並べる。
   const listRows = [
-    ...nodes.map((n) => ({ id: n.id, name: n.label, kind: n.type_name || t("graph.entity"), kb: n.kb_name, review: "",
+    ...nodes.map((n) => ({ id: n.id, name: n.label, kind: n.type_name || t("graph.entity"), kb: n.kb_name,
       relations: edges.filter((e) => e.source === n.id || e.target === n.id).length as number | undefined })),
-    ...edges.map((e) => ({ id: e.id, name: edgeLabel(e), kind: e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"),
-      kb: e.same_identity ? edgeScope(e) : e.kb_name, review: assessments.get(e.id) ? t(`graph.review.${assessments.get(e.id)!.status}`) : "",
-      relations: undefined })),
+    ...edges.map((e) => ({ id: e.id, name: edgeLabel(e), kind: e.type_name || t("graph.relations"), kb: e.kb_name, relations: undefined })),
   ];
   const paging = usePagination(listRows, listSize, { resetKey: JSON.stringify([filter, sources, [...hiddenKinds], hidden.size]) });
   // ノードの関係は、Wiki 検索と同じ「向き・種類・相手の名前」の 1 行にする（#7146）。
@@ -195,96 +162,57 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
       <span className="inline-flex min-h-[var(--control-height-sm)] max-w-[50%] shrink-0 items-center gap-1 break-all text-xs text-fg-muted">
         <Icon size={14} aria-hidden className="shrink-0" />
         <span className="sr-only">{isDirected(e) ? t(outgoing ? "wiki.search.outgoing" : "wiki.search.incoming") : directionLabel(e)}</span>
-        {e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations")}
+        {e.type_name || t("graph.relations")}
       </span>
-      <div className="min-w-0 flex-1">
-        <Button type="button" size="sm" variant="ghost" wrap className="w-full justify-start break-all text-left" onClick={() => choose([e.id])}>{other?.label}</Button>
-        {/* 別のナレッジベースの相手と、確認の記録がある関係だけ、補足を出す。補足が無いものは「記録なし・照合不可」で、「概要」に出る。 */}
-        {(e.same_identity || assessments.get(e.id)) && <p className="px-2 text-xs text-fg-muted">{e.same_identity ? other?.kb_name : edgeScope(e)}</p>}
-      </div>
+      <Button type="button" size="sm" variant="ghost" wrap className="min-w-0 flex-1 justify-start break-all text-left" onClick={() => choose([e.id])}>{other?.label}</Button>
     </li>;
   }
   const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" value={direction}
     {...(view === "paths" ? { size: "md" } : { size: "sm", labelPlacement: "inline" })}
     onValueChange={setDirection} options={([ "both", "out", "in" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />;
-  const edit = () => {
-    if (!item || !onEdit) return;
-    setSheet(false);
-    onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
-      label: "label" in item ? item.label : edgeLabel(item) });
-  };
   const detail = !item ? <>
     <GraphInspectorHeader as="h2" />
     <p className="pr-graph-inspector-body text-sm text-fg-muted">{t("graph.choose")}</p>
   </> : <>
     <GraphInspectorHeader as="h2" kind={typeLabel(item)} title={node?.label ?? (edge && edgeLabel(edge))} />
     <Tabs className="pr-graph-inspector-tabs" idPrefix="graph-inspector" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
-      { id: "detail", label: t("graph.overview") },
-      // 関係の始点と終点は「概要」に出すので、関係を選んだときは出さない（#7153）。
-      ...(node ? [{ id: "links", label: t("graph.relations"), count: connected.length }] : []),
+      // 関係の始点と終点は「概要」に出すので、関係を選んだときは「関係」を出さない（#7153）。
+      node ? { id: "detail", label: t("graph.relations"), count: connected.length } : { id: "detail", label: t("graph.overview") },
       { id: "evidence", label: t("graph.evidence"), count: evidence.length },
     ]} />
     <div className="pr-graph-inspector-body text-sm">
       <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
-        <div className="space-y-3 break-all">
-          {!edge?.same_identity && (description ? <div className="space-y-1">
-            <p className="font-semibold">{t("graph.descriptionQuote")}</p>
-            <SourceQuote>{description.text}</SourceQuote>
-            <GraphSource heading={sourceLabels.headings.get(description.source.id)} source={description.source} />
-          </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
-          {node?.ranks.graph != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.graph })}</p>}
-          {edge && <p>{directionLabel(edge)}</p>}
-          {edge && !edge.same_identity && <p>{t("graph.review.filter")} · {t(`graph.review.${assessments.get(edge.id)?.status ?? "unknown"}`)}</p>}
-          {conditionFiltered && <p className="text-sm text-fg-muted">{t("graph.review.filtered")}</p>}
-          {condition && <div className="space-y-1">
-            <strong>{t("graph.review.condition")}</strong>
-            <SourceQuote>{condition.text}</SourceQuote>
-            <GraphSource heading={sourceLabels.headings.get(condition.source.id)} source={condition.source} />
-          </div>}
-          {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
-          {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) :
+        {node ? <>
+          {node.ranks.graph != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.graph })}</p>}
+          {connected.length ? <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> : t("graph.emptyRelations")}
+        </> : edge && <div className="space-y-3 break-all">
+          <p>{directionLabel(edge)}</p>
+          {[edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id,
             isDirected(edge) ? t(i ? "graph.to" : "graph.from") : t("graph.edge.endpoint"), id + i))}
-        </div>
-      </TabPanel>
-      <TabPanel idPrefix="graph-inspector" id="links" value={tab}>
-        {node && (connected.length ? <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> : t("graph.emptyRelations"))}
+        </div>}
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
-          <SourceQuote>{condition && condition.source === e
-            ? <>{condition.before}<mark>{condition.text}</mark>{condition.after}</> : description && description.source === e
-            ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</SourceQuote>
-          <div className="flex flex-wrap gap-2">
-          {profileId && tab === "evidence" && <GraphReferences key={JSON.stringify([profileId, item.id, e.id, e.build_id])}
-            profileId={profileId} evidence={e} onStale={() => onStale("references")} />}
-          {onCite && tab === "evidence" && <Button size="sm" variant="secondary" icon={Network} disabled={busy}
-            onClick={() => onCite(e)}>{t("graph.cite.open")}</Button>}
-          {onSuggest && tab === "evidence" && <Button size="sm" variant="secondary" wrap icon={Route} disabled={busy}
-            onClick={() => onSuggest(e)}>{t("graph.suggest.open")}</Button>}
+          <SourceQuote>{e.text}</SourceQuote>
           <GraphChatButton profileId={profileId} evidence={e} question={question} name={sourceLabels.headings.get(e.id) ?? t("graph.evidence")} />
-          </div>
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>
-    {(node || (onEdit && !edge?.same_identity)) && <div className="pr-graph-inspector-foot">
-      {node && <>
-        {view !== "paths" && directionField}
-        <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
-        {branch?.expandedDirection === direction && branch.next_cursor &&
-          <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
-            onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
-        <ActionMenuButton label={t("common.objectActions.more")} ariaLabel={`${t("common.objectActions.more")}（${node.label}）`} testId="graph-node-actions" actions={[
-          { id: "evidence", label: t("graph.expandEvidence"), disabled: busy || loaded.nodes.length >= 300, onSelect: () => expand(node.id, true) },
-          { id: "collapse", label: t("wiki.graph.collapse"), visible: layers.additions.has(node.id), disabled: busy, onSelect: () => onCollapse(node.id) },
-          { id: "path", label: t("graph.findPath"), icon: Route, onSelect: () => path(selected.filter((id) => byId.has(id))) },
-          { id: "focus", label: t("wiki.graph.focusSelection"), icon: Focus, visible: view === "graph", onSelect: () => {
-            camera.current?.centerNode(node.id); setSheet(false);
-          } },
-          { id: "edit", label: t("graph.corrections"), visible: !!onEdit, disabled: busy, onSelect: edit },
-        ]} />
-      </>}
-      {edge && <Button size="sm" variant="secondary" disabled={busy} onClick={edit}>{t("graph.corrections")}</Button>}
+    {node && <div className="pr-graph-inspector-foot">
+      {view !== "paths" && directionField}
+      <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
+      {branch?.expandedDirection === direction && branch.next_cursor &&
+        <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
+          onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
+      <ActionMenuButton label={t("common.objectActions.more")} ariaLabel={`${t("common.objectActions.more")}（${node.label}）`} testId="graph-node-actions" actions={[
+        { id: "evidence", label: t("graph.expandEvidence"), disabled: busy || loaded.nodes.length >= 300, onSelect: () => expand(node.id, true) },
+        { id: "collapse", label: t("wiki.graph.collapse"), visible: layers.additions.has(node.id), disabled: busy, onSelect: () => onCollapse(node.id) },
+        { id: "path", label: t("graph.findPath"), icon: Route, onSelect: () => path(selected.filter((id) => byId.has(id))) },
+        { id: "focus", label: t("wiki.graph.focusSelection"), icon: Focus, visible: view === "graph", onSelect: () => {
+          camera.current?.centerNode(node.id); setSheet(false);
+        } },
+      ]} />
     </div>}
   </>;
   const inspectorFrame = <GraphInspector label={t("graph.details")} closeLabel={t("wiki.search.closeDetail")} narrow={narrow}
@@ -336,11 +264,6 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 py-1">
-        {profileId && recommendKbIds?.length && onCite && !busy && auth.hasPermission(MENU_PERMISSIONS.chat) ?
-          <GraphRecommendation key={JSON.stringify([owner, profileId, recommendKbIds, question, [...visibleEvidence]])}
-            profileId={profileId} kbIds={recommendKbIds} question={question} narrow={narrow} onCite={onCite}
-            onStale={() => onStale("references")} headings={sourceLabels.headings}
-            evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id) && recommendKbIds.includes(ref.kb_id))} /> : null}
         {question && <GraphChatButton profileId={profileId} question={question} />}
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
@@ -372,7 +295,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy", container: layoutSlot,
-                path: layoutPath(result.strategy, paths, edges),
+                path: layoutPath(result.strategy, paths),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
@@ -399,7 +322,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
                 stickyHeader visibleRows={fill ? undefined : INFORMATION_TABLE_VISIBLE_ROWS} tableClassName="w-full"
                 columns={[
                   { key: "name", header: t("wiki.graph.name"), rowHeader: true, render: (item) => <RowTitleButton title={item.name}
-                    subtitle={<><span className="md:hidden">{[item.kind, item.kb].join(" · ")}{item.review && " · "}</span>{item.review}</>}
+                    subtitle={<span className="md:hidden">{[item.kind, item.kb].join(" · ")}</span>}
                     current={selected.includes(item.id)} onClick={() => choose([item.id])} /> },
                   { key: "kind", header: t("wiki.graph.kind"), narrow: "hidden", className: "[overflow-wrap:anywhere]", render: (item) => item.kind },
                   { key: "kb", header: t("wiki.search.kb"), narrow: "hidden", className: "[overflow-wrap:anywhere]", render: (item) => item.kb },
@@ -423,7 +346,7 @@ export function GraphResults({ recommendKbIds, onSuggest, onCite, names, searchi
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
               {p.edges.map((id) => {
                 const e = edges.find((e) => e.id === id);
-                return e && row(e.id, edgeLabel(e), edgeScope(e));
+                return e && row(e.id, edgeLabel(e), e.kb_name);
               })}
             </div>)}
             </ListScrollRegion>}
