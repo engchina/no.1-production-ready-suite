@@ -735,6 +735,15 @@ test("最後のファイルを外した検索が失敗しても、ファイル�
   await expect(page.getByText("対象がありません。")).toBeVisible();
   await expect(field).toHaveText(/すべてのファイル/);
   await expect(field).toBeFocused();
+  // 失敗した画面で選び直して、もう一度失敗しても同じ。
+  await field.click();
+  await page.getByRole("option", { name: /合成の手引き/ }).click();
+  const again = page.waitForResponse((response) => response.url().endsWith("/graph/search"));
+  await page.keyboard.press("Escape");
+  await again;
+  await expect(field).toHaveText(/合成の手引き/);
+  await expect(field).toBeEnabled();
+  await expect(field).toBeFocused();
 });
 
 test("上限に達すると別のファイルを選べず、理由を出す（D-7187）", async ({ page }) => {

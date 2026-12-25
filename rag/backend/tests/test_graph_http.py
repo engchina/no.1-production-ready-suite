@@ -186,21 +186,33 @@ def test_files_narrow_the_search_and_are_limited(
         result.sources = {k: v for k, v in result.sources.items() if k.document_id in documents}
         if near:
             result.everywhere = [hit for hit in result.everywhere if hit.document_id == near]
+        # 絞ると、選ぶ前の当たりに無かった a の原文も見つかる。
+        text = sha256("合成原文a2".encode()).hexdigest()
+        result.sources[GraphSource("a", "version", "chunka2", text)] = GraphHead("a", "build", "G")
         return result
+
+    read: Any = api.__dict__["_current"]
+
+    def current(*args: Any) -> dict[str, RetrievedChunk]:
+        chunks: dict[str, RetrievedChunk] = read(*args)
+        more = chunks["chunka"].model_copy(update={"chunk_id": "chunka2", "text": "合成原文a2"})
+        return {**chunks, "chunka2": more}
 
     monkeypatch.setattr(api, "overview", overview)
     monkeypatch.setattr(api, "find", found)
+    monkeypatch.setattr(api, "_current", current)
     base = {"profile_id": "p", "document_ids": ["a"]}
     data = client.post("/graph/search", json={**base, "mode": "browse"}).json()["data"]
     assert data["files"] == [{"id": "x", "name": "合成.txt", "count": 3}]
     data = client.post("/graph/search", json={**base, "question": "合成"}).json()["data"]
-    assert len(data["sources"]) == 1
+    assert len(data["sources"]) == 2
+    # 件数は、絞った後の 2 件ではなく、選ぶ前の 1 件のまま。
     assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 1), ("b", 1)}
     assert asked == [{"a"}, {"a"}]
     # 選ぶ前の当たりに無いファイルを選んだときだけ、絞った結果の件数を足す。
     near = "b"
     data = client.post("/graph/search", json={**base, "question": "合成"}).json()["data"]
-    assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 1), ("b", 1)}
+    assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 2), ("b", 1)}
     # 同じファイルの重複は 1 件に数える。
     twice = {**base, "mode": "browse", "document_ids": ["a"] * 51}
     assert client.post("/graph/search", json=twice).status_code == 200

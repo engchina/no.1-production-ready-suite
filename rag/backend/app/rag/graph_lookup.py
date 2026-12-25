@@ -156,15 +156,14 @@ def find(
                 continue
             # 読めない原文と文書ごとの上限で減る分を見込んで、多めに取る。
             depth = limit * CANDIDATE_FETCH_FACTOR
+            hits = query_graph(conn, head, question, limit=depth)
+            # 件数を変えると後ろの並びも変わる（実機で確認）。
+            # 候補は、選ばないときと同じ検索で求める。
+            result.everywhere += hits.sources
             if documents:
                 hits = query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
-                # 関数の件数は断片の数。選ばないときに受け取る分と同じ原文にする。
-                result.everywhere += [hit for hit in hits.sources if hits.places[hit] < depth]
                 hits, own = _within(conn, kb, hits, documents, depth)
                 result.own |= {item_key(kb, head.build_id, "n", number) for number in own}
-            else:
-                hits = query_graph(conn, head, question, limit=depth)
-                result.everywhere += hits.sources
             found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
             found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
             result.only[kb] = {number for number, _ in found}

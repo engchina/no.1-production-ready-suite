@@ -50,8 +50,6 @@ def test_official_function_returns_originals_entities_and_relations(
     conn.cursor.return_value = cursor
     hits = query.query_graph(conn, HEAD, "合成の質問", limit=8)
     assert [hit.chunk_id for hit in hits.sources] == ["c7", "c3"]
-    # 件数は断片の数なので、原文が最初に出た断片の順位も持つ。
-    assert [hits.places[hit] for hit in hits.sources] == [0, 1]
     # 見つかった関係の両端は、関係を読めるときだけ出せるように分けて持つ。
     assert hits.entities == [2] and hits.ends == {5: (2, 4)}
     assert hits.relations == {5: "合成の関係"}
@@ -258,18 +256,18 @@ def test_question_in_files_keeps_their_originals_and_relations(
 ) -> None:
     """関数の結果をファイルで絞る。関係は、片方の端がファイルにあれば残す（D-7187）。"""
     x, y, far = (GraphSource(key, "v", key, "h") for key in ("x", "y", "z"))
-    # 選ばないときは断片 20 個（5 件 × 4）を受け取る。21 個目に初めて出る原文は候補に入れない。
     hits = GraphHits(
         [y, x, far],
         [2, 1],
         {7: "残す", 8: "別", 9: "読めない"},
         {7: (2, 1), 8: (2, 3), 9: (4, 1)},
-        {y: 0, x: 19, far: 20},
     )
+    # 件数を変えると並びも変わるので、候補は選ばないときと同じ検索で求める。
+    whole = GraphHits([y, x], [3], {})
     graph = _readable({1: "甲", 2: "乙", 3: "丙"}, (1, 2), (2, 3), files={1: "x", 2: "y", 3: "y"})
     monkeypatch.setattr(lookup, "readable_graph", lambda *_: graph)
     monkeypatch.setattr(lookup, "graph_head", lambda _c, kb: GraphHead(kb, "b", NAME))
-    call = Mock(return_value=hits)
+    call = Mock(side_effect=lambda *_, limit, **__: hits if limit == query.WIDE else whole)
     monkeypatch.setattr(lookup, "query_graph", call)
     found = lookup.find(Mock(), ["A"], "質問", limit=5, documents={"x"})
     assert list(found.sources) == [x] and found.everywhere == [y, x]
@@ -291,7 +289,7 @@ def test_question_in_files_keeps_their_originals_and_relations(
     found.candidates["A"].sort(key=lambda item: item[1] is None)
     assert found.nodes(shown) == [item_key("A", "b", "n", n) for n in (1, 2, 4)]
     # 絞ると減るので、Graph の全部を受け取る。
-    assert call.call_args.kwargs["limit"] == query.WIDE
+    assert [c.kwargs["limit"] for c in call.call_args_list] == [20, query.WIDE]
     assert set(call.call_args.kwargs["topk"].values()) == {query.WIDE}
     lookup.find(Mock(), ["A"], "質問", limit=5)
     assert call.call_args.kwargs == {"limit": 20}

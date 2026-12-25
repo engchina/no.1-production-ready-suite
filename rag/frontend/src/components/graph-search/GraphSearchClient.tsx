@@ -284,8 +284,10 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
       onClick={() => submit(true)}>{t("graph.browse")}</Button>, form.controls)}
     {form?.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths}
       onClick={form.submit}>{t("search.button")}</Button>, form.action)}
+    {/* 結果が無い間も欄を残す。検索中に消すと、続けて失敗したときにフォーカスを失う。 */}
+    {!layers && (search.isError || search.isPending) && control && files.files.length + candidates.length > 0 &&
+      <Card><FileScopeBar {...control} /></Card>}
     {search.isError && !layers ? <>
-      {control && files.files.length + candidates.length > 0 && <Card><FileScopeBar {...control} /></Card>}
       <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => run(previous ?? search.variables)} />
       {retryPath && back}
     </> :

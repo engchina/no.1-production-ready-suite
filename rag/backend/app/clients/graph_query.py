@@ -59,9 +59,6 @@ class GraphHits:
     relations: dict[int, str]
     # 関係の番号 → 両端のエンティティ。関係を読めるかは、呼び出し側が確かめる。
     ends: dict[int, tuple[int, int]] = field(default_factory=dict)
-    # 原文 → 最初の断片の順位（0 から）。関数の件数は断片の数なので、少ない件数で受け取った結果を
-    # 多く受け取った結果から求めるときに使う。
-    places: dict[GraphSource, int] = field(default_factory=dict)
 
 
 def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> GraphHead | None:
@@ -131,21 +128,17 @@ def query_graph(
         value = out.getvalue()
     found = json.loads(value.read() if hasattr(value, "read") else value)
     # 1 つの原文は 400 字ごとの断片に分かれて返る。最初に出た断片の順位を原文の順位にする。
-    first: dict[int, int] = {}
-    for place, chunk in enumerate(found["chunks"]):
-        first.setdefault(int(chunk["source"]["source_key"]["ID"]), place)
-    rows = _sources(connection, head, list(first))
-    places = {rows[key]: place for key, place in first.items() if key in rows}
+    ids = list(dict.fromkeys(int(c["source"]["source_key"]["ID"]) for c in found["chunks"]))
+    rows = _sources(connection, head, ids)
     relations = found.get("relationships") or ()
     return GraphHits(
-        list(places),
+        [rows[key] for key in ids if key in rows],
         list(dict.fromkeys(int(e["entity_id"]) for e in found.get("entities") or ())),
         {int(r["relationship_id"]): str(r.get("relationship_summary") or "") for r in relations},
         {
             int(r["relationship_id"]): (int(r["source_entity_id"]), int(r["target_entity_id"]))
             for r in relations
         },
-        places,
     )
 
 
