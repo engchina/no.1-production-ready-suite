@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.search import SEARCH_TOP_K_MAX, RetrievedChunk
 from app.schemas.search_answer_profile_knowledge import GuideConditionAnswer
-from app.schemas.wiki_graph import WikiSourceRef
 from app.search_defaults import search_top_k_default, search_top_k_schema
 
 
@@ -74,7 +73,10 @@ class ChatFileScopeDocument(BaseModel):
 
 
 class ChatFileScope(BaseModel):
-    """資料を選んで送り直す質問の検索の範囲（#6053）。処理は通常の送信と同じで、範囲だけが変わる。"""
+    """選んだファイル（#7188）と、資料を選んで送り直す質問（#6053）の検索の範囲。
+
+    処理は通常の送信と同じで、範囲だけが変わる。
+    """
 
     # only = 選んだ資料の中だけを探す / mix = 選んだ資料は必ず使い、外していない残りからも探す。
     method: Literal["only", "mix"]
@@ -239,18 +241,7 @@ class ChatMessageRequest(BaseModel):
     """会話へのメッセージ送信リクエスト。"""
 
     content: str = Field(..., min_length=1, max_length=8000)
-    # Wiki 検索で選んだ原文（#5880）。数の上限は設定（`RAG_WIKI_SELECTION_MAX_UNITS`）で、route が
-    # 検証する。
-    graph_source_id: str | None = Field(default=None, pattern=r"^s_[a-f0-9]{64}$")
-    wiki_sources: list[WikiSourceRef] = Field(default_factory=list, max_length=200)
-    # 選んだ原文の使い方（#5981）。`only` = 選んだ原文だけを根拠にする（検索しない）、`mix` = 選んだ
-    # 原文に検索の結果を足す。`wiki_sources` が無いときは使わない。
-    wiki_source_mode: Literal["only", "mix"] = "only"
-    # 原文を選んだ Wiki 検索の実行（実行履歴の run id。#6128）。`wiki_sources` と送る。
-    wiki_run_id: str | None = Field(
-        default=None, min_length=1, max_length=64, pattern="^[A-Za-z0-9_-]+$"
-    )
-    # 資料を選んで送り直すときの検索の範囲（#6053）。通常の質問は付けない。
+    # 選んだファイルか、資料を選んで送り直すときの検索の範囲（#7188・#6053）。無ければ全体を探す。
     file_scope: ChatFileScope | None = None
     question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)
     # 複数指定でマルチモデル比較(設定済み OCI モデル間)。空なら既定モデル 1 系統。未登録のモデルが

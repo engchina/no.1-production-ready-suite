@@ -1,8 +1,4 @@
 export const graphJa = {
-  "graph.askChat": "チャットで質問する",
-  "graph.askSource": "この原文だけで質問する",
-  "graph.transferError": "選んだ原文を保存できません。ブラウザーの設定を確認してください。",
-  "graph.only": "Graph で選んだ原文だけを使用",
   "graph.selected": "Graph で選択",
   "graph.retrieved": "Graph 検索",
   "graph.subtitle": "質問に関係する原文と、エンティティのつながりを探します。",

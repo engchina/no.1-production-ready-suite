@@ -112,7 +112,12 @@ class FakeChatOracle:
         self.unreadable_documents: set[str] = set()
 
     async def accessible_document_ids(self, document_ids: Sequence[str]) -> set[str]:
-        return {item for item in document_ids if item not in self.unreadable_documents}
+        # 会話の添付は文書の表に無い（本物は文書だけを返す）。
+        return {
+            item
+            for item in document_ids
+            if item not in self.unreadable_documents and not item.startswith("attachment:")
+        }
 
     async def get_search_answer_profile(self, search_answer_profile_id: str) -> object | None:
         if search_answer_profile_id not in self.search_answer_profiles:
@@ -985,6 +990,94 @@ def test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conver
     )
 
 
+def test_selected_files_limit_every_question_and_unreadable_files_are_not_used(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """選んだファイルは質問ごとに同じ範囲で効き、見られないファイルは使わない。
+
+    決定 D-7188（docs/decisions/D-7188-chat-uses-selected-files.md）を確かめる。
+    """
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-files")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-files/messages/stream"
+
+    def send(*files: str, excluded: str = "") -> Any:
+        scope = {
+            "method": "only",
+            "selected": [_doc(key) for key in files],
+            "excluded": [_doc(key) for key in excluded],
+        }
+        return client.post(url, json={"content": "合成の質問", "file_scope": scope})
+
+    for _ in range(2):
+        assert send("A", "B").status_code == 200
+        assert _scope(filters[-1]) == (["A", "B"], []) and requireds[-1] == []
+    fake.unreadable_documents = {"B"}
+    assert send("A", "B").status_code == 200
+    assert _scope(filters[-1]) == (["A"], [])
+    # 使えるファイルが 1 つも無ければ、全体を探さずに断る。会話の除外も変えない。
+    sent = len(filters)
+    refused = send("B", excluded="C")
+    assert refused.status_code == 422 and "ファイルを選び直す" in refused.text
+    assert len(filters) == sent and not fake.excluded_documents.get("conv-files")
+    assert "合成 B.md" not in refused.text
+
+
+def test_conversation_attachments_stay_usable_with_selected_files(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """選んだファイルは資料の検索だけを絞る。添付を選んだ送り直しは、選んだ添付だけを使う。
+
+    決定 D-7188（docs/decisions/D-7188-chat-uses-selected-files.md）を確かめる。
+    """
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-attached")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, _requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-attached/messages/stream"
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    attached: list[dict[str, object]] = [
+        {"attachment_id": key, "file_name": "合成の添付.txt", "kind": "text"}
+        for key in ("a1", "a2")
+    ]
+    fake.messages.setdefault("conv-attached", []).append(
+        StoredMessage(
+            id="u-attached",
+            conversation_id="conv-attached",
+            role="USER",
+            content="合成の質問",
+            status="COMPLETE",
+            created_at=now,
+            attachments=attached,
+        )
+    )
+
+    def send(selected: list[dict[str, str]], **scope: object) -> int:
+        body = {"method": "only", "selected": selected, "excluded": [], **scope}
+        return client.post(url, json={"content": "合成の質問 2", "file_scope": body}).status_code
+
+    assert send([_doc("A")]) == 200
+    assert _scope(filters[-1])[0] == ["A", "attachment:a1", "attachment:a2"]
+    one = {"document_id": "attachment:a1", "file_name": "合成の添付.txt"}
+    assert send([one], source_trace_id="trace-first") == 200
+    assert _scope(filters[-1])[0] == ["attachment:a1"]
+    assert send([_doc("A"), one], source_trace_id="trace-first") == 200
+    assert _scope(filters[-1])[0] == ["A", "attachment:a1"]
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["wiki_sources", "wiki_source_mode", "wiki_run_id", "graph_source_id"],
+)
+def test_original_selection_is_not_part_of_the_chat_request(field: str) -> None:
+    """原文を選ぶ引数は持たない（D-7188）。"""
+    from app.schemas.chat import ChatMessageRequest
+
+    assert field not in ChatMessageRequest.model_fields
+
+
 def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) -> None:
     """選べる資料の数の上限と、絞る資料が無い送り直しは 422（検索も保存もしない。#5981・#6053）。"""
     fake = FakeChatOracle()
@@ -1007,7 +1100,7 @@ def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) 
     # すでに会話で外している資料だけを選んだ「選んだ資料だけで回答」は、絞る資料が無い。
     fake.excluded_documents["conv-limit"] = {"A": "合成 A.md"}
     stale = resend({"method": "only", "selected": [_doc("A")], "excluded": []})
-    assert stale.status_code == 422 and "回答に使う資料を選んでください。" in stale.text
+    assert stale.status_code == 422 and "この会話で外しています" in stale.text
     assert filters == [] and fake.messages["conv-limit"] == []
     # 上限を超えた要求は、外す資料も会話に足さない。
     assert fake.excluded_documents["conv-limit"] == {"A": "合成 A.md"}

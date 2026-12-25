@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from time import perf_counter, time
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 
 from pr_backend_core.chat_history import (
     ChatHistoryBudget,
@@ -95,7 +95,6 @@ from app.rag.span_display import (
     ANSWER_STEP_FAILED_STATUS,
     ANSWER_STEP_KIND,
     PIPELINE_STEP_KINDS,
-    WIKI_SOURCE_READ_STEP,
     answer_step_details,
     answer_step_params,
     failure_details,
@@ -125,10 +124,6 @@ from app.schemas.search import (
     StorageFailure,
     StorageFailureStep,
 )
-
-if TYPE_CHECKING:
-    from app.rag.graph_answer import GraphHandoff
-    from app.rag.wiki_explorer import WikiHandoff, WikiHandoffOptions
 
 logger = logging.getLogger(__name__)
 
@@ -445,7 +440,6 @@ class RagPipeline:
         run_recorder: RunRecorder | None = None,
         answer_notice: AnswerNoticeSource | None = None,
         attachment_conversation_id: str | None = None,
-        wiki_handoff: "WikiHandoff | GraphHandoff | None" = None,
         history_question_prepared: bool = False,
         prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,
@@ -473,7 +467,6 @@ class RagPipeline:
         # （品質評価・確かめのスクリプトは渡さない）。
         self._answer_notice = answer_notice
         # チャットの会話（#2517）。会話の添付の節・行を、質問の根拠の候補として検索の結果に足す。
-        self._wiki_handoff = wiki_handoff
         self._attachment_conversation_id = attachment_conversation_id
         self._history_question_prepared = history_question_prepared
         self._prepared_history_rewrite = (
@@ -532,8 +525,6 @@ class RagPipeline:
             # 送信の前の別の要求で済ませた工程（登録済みQ&Aの候補・確認の候補。#5776）。
             for prepared in deferred_prepared_stages():
                 _record_prepared_stage(prepared)
-            if self._wiki_handoff is not None and self._wiki_handoff.read_window is not None:
-                _record_wiki_source_read(self._wiki_handoff.read_window)
             response = await self._run(
                 request,
                 trace_id,
@@ -742,7 +733,7 @@ class RagPipeline:
         # 生成を通さず、FAQ の回答を原文のまま返す（モデルを呼ばない）。
         faq_outcome: AnswerOutcome | None = None
         selected_faq = self._settings.rag_approved_faq_selected
-        if selected_faq and request.generate_answer and not self._wiki_handoff:
+        if selected_faq and request.generate_answer:
             faq_outcome = await _observe_stage(
                 trace_id,
                 APPROVED_FAQ_ANSWER_STAGE,
@@ -762,7 +753,6 @@ class RagPipeline:
             and history is not None
             and request.generate_answer
             and self._scope is None
-            and not self._wiki_handoff
             and skips_retrieval(self._history_intent)
         ):
             intent = self._history_intent
@@ -835,9 +825,6 @@ class RagPipeline:
         effective_scope = scope_with_history_confirmations(
             self._scope, self._selected_history_facts
         )
-        handoff: WikiHandoffOptions = (
-            {"wiki_handoff": self._wiki_handoff} if self._wiki_handoff else {}
-        )
 
         def answer_engine(
             attachments: Sequence[RetrievedChunk], selected: Sequence[RetrievedChunk] = ()
@@ -851,7 +838,6 @@ class RagPipeline:
                 scope=effective_scope,
                 attachment_chunks=attachments,
                 selected_chunks=selected,
-                **handoff,
                 degraded=degraded,
                 materialize_images=self._materialize_images,
                 expand=self._flow == EXPANDED_FLOW,
@@ -862,7 +848,7 @@ class RagPipeline:
             if required := set(request.required_document_ids):
                 # 必ず根拠に渡す文書（資料の再検索の「選んだ資料に追加して探す」。#6051）。
                 # その文書に絞った同じ検索（回答は作らない）を先に流し、根拠を本体の検索の根拠に
-                # 足す（足す場所は Wiki の選んだ原文と同じ）。工程の知らせは本体の検索だけが出す。
+                # 足す。工程の知らせは本体の検索だけが出す。
                 # ponytail: 直列に流す。遅ければ Wiki の経路と同じく本体の検索と並行にする。
                 found = await answer_engine(
                     [chunk for chunk in attachment_chunks if chunk.document_id in required]
@@ -1454,22 +1440,6 @@ def _record_prepared_stage(prepared: PreparedStage) -> None:
         end_time_ns=prepared.window[1],
     ):
         record_model_calls(prepared.calls)
-
-
-def _record_wiki_source_read(window: tuple[int, int]) -> None:
-    """Wiki で選んだ原文の読み直しを、実行した時刻のまま回答の工程として残す（#6247）。
-
-    読み直しは回答の記録を始める前に済ませる（選んだ原文が無効なら回答を始めない）ので、
-    時刻（epoch のナノ秒）を受け取って後から書く。
-    """
-    with observed_span(
-        "rag.engine.stage",
-        attributes={"pr.stage": WIKI_SOURCE_READ_STEP},
-        display=SpanDisplay(kind=ANSWER_STEP_KIND, params={"name": WIKI_SOURCE_READ_STEP}),
-        start_time_ns=window[0],
-        end_time_ns=window[1],
-    ):
-        pass
 
 
 async def _recorded[T](value: T, calls: Sequence[SpanUpdate]) -> T:

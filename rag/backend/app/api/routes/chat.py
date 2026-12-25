@@ -73,7 +73,11 @@ from app.rag.chat_answer_runs import (
     chat_answer_termination_progress,
     get_chat_answer_run_service,
 )
-from app.rag.chat_attachments import attach_to_conversation, delete_conversation_attachments
+from app.rag.chat_attachments import (
+    ATTACHMENT_DOCUMENT_PREFIX,
+    attach_to_conversation,
+    delete_conversation_attachments,
+)
 from app.rag.chat_question_token import (
     context_digest,
     issue_question_token,
@@ -83,7 +87,6 @@ from app.rag.chat_question_token import (
     read_question_context,
 )
 from app.rag.file_review import ensure_selection_within_limit, scoped_filters
-from app.rag.graph_answer import GraphHandoff, select_graph_source
 from app.rag.history_question import HistoryConfirmation, HistoryIntent
 from app.rag.input_guardrail import combine_question_results
 from app.rag.model_call_record import (
@@ -125,12 +128,6 @@ from app.rag.support_guide_runtime import (
 )
 from app.rag.trace_bodies import capture_trace_bodies, read_saved_trace_body
 from app.rag.trace_store import AnswerTrace, TraceSnapshot, TraceTerminal, trace_snapshot
-from app.rag.wiki_explorer import (
-    WikiExplorer,
-    WikiHandoff,
-    WikiHandoffOptions,
-    require_selection_within_limit,
-)
 from app.schemas.chat import (
     ChatAnswerCancelResult,
     ChatClarificationRecord,
@@ -150,7 +147,6 @@ from app.schemas.chat import (
 from app.schemas.common import ApiResponse, Page
 from app.schemas.search import RetrievedChunk, SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
-from app.security.permissions import MENU_GRAPH_SEARCH, MENU_WIKI_SEARCH
 from app.security.user_names import display_names_by_user_hash
 
 router = APIRouter()
@@ -162,6 +158,10 @@ CHAT_DISABLED_MESSAGE = "チャット機能は現在無効です。"
 CONVERSATION_NOT_FOUND_MESSAGE = "会話が見つかりません。"
 SEARCH_ANSWER_PROFILE_NOT_FOUND_MESSAGE = "検索・回答プロファイルが見つかりません。"
 HISTORY_PROMPT_LIMIT = 40
+NO_USABLE_FILE_MESSAGE = (
+    "選んだファイルは、見られなくなったか、この会話で外しています。"
+    "ファイルを選び直すか、外している資料を戻してください。"
+)
 BLOCKED_MESSAGE_PLACEHOLDER = "安全ポリシーにより内容を保存しませんでした。"
 ANSWER_STREAM_NOT_FOUND_MESSAGE = (
     "回答の配信を再開できません。保存済みの会話から回答を取り直してください。"
@@ -595,23 +595,6 @@ async def stream_message(
     ensure_answer_models_registered(request.model_ids, settings)
     oracle = OracleClient()
     conversation = await _load_sendable_conversation(oracle, conversation_id)
-    if request.graph_source_id:
-        if not current_principal(http_request).has_permission(MENU_GRAPH_SEARCH):
-            raise HTTPException(403, "Graph 検索を利用する権限がありません。")
-        if (
-            request.wiki_sources
-            or request.wiki_run_id
-            or request.approved_faq_id
-            or request.file_scope
-        ):
-            raise HTTPException(422, "Graph で選んだ原文は単独で指定してください。")
-    if request.wiki_sources and not current_principal(http_request).has_permission(
-        MENU_WIKI_SEARCH
-    ):
-        raise HTTPException(403, "Wiki 検索を利用する権限がありません。")
-    if request.wiki_sources and request.approved_faq_id:
-        raise HTTPException(422, "選んだ原文を使う場合は登録済み Q&A を同時に指定できません。")
-    require_selection_within_limit(len(request.wiki_sources), settings)
     context = current_audit_request_context()
     try:
         get_chat_answer_run_service().ensure_capacity(
@@ -950,7 +933,6 @@ class PreparedChatTurn:
     query_guardrail: GuardrailResult
     history: list[ChatTurn]
     user_message: StoredMessage
-    wiki_handoff: WikiHandoff | GraphHandoff | None = None
     # 利用者が確認の質問で選んだ条件と対象範囲(#717)。
     scope: AnswerScope | None = None
     history_question_prepared: bool = False
@@ -1105,9 +1087,10 @@ async def _prepare_chat_turn(
             update={"query": query_guardrail.sanitized_text, "original_question": content}
         )
 
-    # 会話で外している資料は、送り直しにも新しい質問にも使わない（#6053）。送り直し
-    # （``file_scope``）は、一覧で選ばなかった資料を会話の除外に足し、その 1 回だけ「選んだ資料の
-    # 中だけを探す」か「選んだ資料を必ず根拠に渡す」を掛ける。ほかは通常の送信と同じ。
+    # 会話で外している資料は、送り直しにも新しい質問にも使わない（#6053）。``file_scope`` は
+    # 「選んだファイル」（#7188。次の質問にも同じものを送る）と、回答の下の「資料を選んで再検索」が
+    # 使う。その質問だけに「選んだ資料の中だけを探す」か「選んだ資料を必ず根拠に渡す」を掛け、一覧で
+    # 選ばなかった資料は会話の除外に足す。ほかは通常の送信と同じ。
     excluded = await oracle.conversation_excluded_documents(conversation_id)
     file_scope = request.file_scope
     scope_filters: dict[str, str] = {}
@@ -1120,16 +1103,37 @@ async def _prepare_chat_turn(
             for item in file_scope.excluded
             if item.document_id not in excluded
         }
-        if added:
-            excluded = {**excluded, **added}
-            await oracle.set_conversation_excluded_documents(conversation_id, excluded)
-        chosen = [item for item in file_scope.selected if item.document_id not in excluded]
+        excluded = {**excluded, **added}
+        kept = [item for item in file_scope.selected if item.document_id not in excluded]
+        # 会話の添付は文書の表に無い。読めるかは、この会話の添付だけを読む側が確かめる（#2517）。
+        documents = [
+            item.document_id
+            for item in kept
+            if not item.document_id.startswith(ATTACHMENT_DOCUMENT_PREFIX)
+        ]
+        usable = await oracle.accessible_document_ids(documents) if documents else set()
+        chosen = [
+            item for item in kept if item.document_id in usable or item.document_id not in documents
+        ]
         if file_scope.method == "only" and not chosen:
-            raise HTTPException(status_code=422, detail="回答に使う資料を選んでください。")
+            raise HTTPException(status_code=422, detail=NO_USABLE_FILE_MESSAGE)
+        if added:
+            await oracle.set_conversation_excluded_documents(conversation_id, excluded)
         selected_ids = [item.document_id for item in chosen]
-        scope_filters = scoped_filters(
-            {}, selected_ids if file_scope.method == "only" else [], sorted(excluded)
-        )
+        searched_ids = selected_ids if file_scope.method == "only" else []
+        if searched_ids and file_scope.source_trace_id is None:
+            # 「選んだファイル」は資料の検索の範囲。会話に付けた添付は、選ばなくても使う（D-7188）。
+            searched_ids = [
+                *searched_ids,
+                *(
+                    ATTACHMENT_DOCUMENT_PREFIX + item.attachment_id
+                    for item in [
+                        *(attachments or []),
+                        *(item for sent in prior_messages for item in _saved_attachments(sent)),
+                    ]
+                ),
+            ]
+        scope_filters = scoped_filters({}, searched_ids, sorted(excluded))
         required_documents = selected_ids if file_scope.method == "mix" else []
         file_scope_record = ChatFileScopeRecord(
             method=file_scope.method,
@@ -1202,23 +1206,6 @@ async def _prepare_chat_turn(
             for turn in history
         ]
     now = datetime.now(UTC)
-    wiki_handoff: WikiHandoff | GraphHandoff | None = None
-    if request.graph_source_id and query_guardrail.allowed:
-        wiki_handoff = await select_graph_source(
-            oracle, search_answer_profile_id, request.graph_source_id, effective_request.filters
-        )
-    if request.wiki_sources and query_guardrail.allowed:
-        wiki_read_started = time_ns()
-        explorer = await WikiExplorer.for_profile(oracle, search_answer_profile_id)
-        chunks = await explorer.selected(request.wiki_sources, effective_request.filters)
-        wiki_handoff = WikiHandoff(
-            search_answer_profile_id,
-            tuple(request.wiki_sources),
-            tuple(chunks),
-            only=request.wiki_source_mode == "only",
-            run_id=request.wiki_run_id,
-            read_window=(wiki_read_started, time_ns()),
-        )
     user_message = await oracle.append_message(
         StoredMessage(
             # 画面が決めた id（#1175）。送信の直後の停止をこの id で取り消せる。
@@ -1246,7 +1233,6 @@ async def _prepare_chat_turn(
         query_guardrail=query_guardrail,
         history=history,
         user_message=user_message,
-        wiki_handoff=wiki_handoff,
         # 補完は送信の準備で済ませる（#5100）。回答の工程では補完し直さない。
         history_question_prepared=True,
         prepared_history_rewrite=prepared_history_rewrite,
@@ -1296,17 +1282,12 @@ async def _generate_chat_answer(
         # 実行履歴の詳細の処理の経過（会話の回答と同じ trace。#3226）とモデルの利用量（#3419）。
         trace_source=trace.record if trace is not None else None,
         usage_source=trace.model_usage if trace is not None else None,
-        # 原文を選んだ Wiki 検索（#6128）。
-        wiki_run_id=turn.wiki_handoff.run_id if turn.wiki_handoff else None,
     )
     started_at = perf_counter()
     try:
         llm = OciEnterpriseAiClient(settings=turn.settings, model_id=model_id or None)
         # llm は会話履歴による質問の書き換えに使う。回答は回答エンジンが自分でモデルを呼ぶので、
         # 列のモデルを別に渡す(#593)。
-        handoff: WikiHandoffOptions = (
-            {"wiki_handoff": turn.wiki_handoff} if turn.wiki_handoff else {}
-        )
         pipeline = RagPipeline(
             settings=turn.settings,
             llm=llm,
@@ -1317,7 +1298,6 @@ async def _generate_chat_answer(
             answer_notice=current_answer_notice,
             # 会話の添付（#2517）の節・行を根拠の候補に足す。
             attachment_conversation_id=turn.conversation_id,
-            **handoff,
             history_question_prepared=turn.history_question_prepared,
             prepared_history_rewrite=turn.prepared_history_rewrite,
             flow=EXPANDED_FLOW,

@@ -15,6 +15,7 @@ async function setupGraphSearch(page: Page) {
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, kbs };
+  await page.route("**/api/search/file-scope", (route) => route.fulfill({ json: apiEnvelope({ selection_limit: 50 }) }));
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -819,7 +820,7 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
   expect(calls).toEqual([]);
 });
 
-test("Graph の原文を新しいチャットに持ち込み、解除できる", { tag: "@responsive" }, async ({ page }) => {
+test("Graph で選んだファイルを新しいチャットに持ち込み、外せる（D-7188）", { tag: "@responsive" }, async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.sourceName = "合成資料.md";
   await page.route("**/api/chat/conversations**", (route) => route.fulfill({
@@ -829,20 +830,18 @@ test("Graph の原文を新しいチャットに持ち込み、解除できる",
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
   await page.getByRole("button", { name: "検索", exact: true }).click();
-  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await listItem(page, "企画部").click();
-  await page.getByRole("tab", { name: /根拠の原文/ }).click();
-  await page.getByRole("button", { name: "この原文だけで質問する" }).click();
+  await page.locator("#file-scope").click();
+  await page.getByRole("listbox", { name: "ファイル" }).getByRole("option", { name: /合成の手引き\.md/ }).click();
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await expect(page.locator("#file-scope")).toHaveText(/合成の手引き\.md/);
+  await page.getByRole("button", { name: "チャットで質問する" }).click();
   await expect(page).toHaveURL(/chat[?]search_answer_profile_id=p-A/);
-  const source = page.getByTestId("chat-graph-source");
-  await expect(source.getByText("Graph で選んだ原文だけを使用")).toBeVisible();
-  await expect(page.getByTestId("chat-wiki-sources")).toHaveCount(0);
+  const selected = page.getByTestId("chat-selected-files");
+  await expect(selected.getByRole("listitem")).toHaveText(["合成の手引き.md"]);
+  await expect(selected.getByTestId("selected-sources-count")).toHaveText("1 / 50 件");
   await expectNoPageOverflow(page);
-  // 内部の ID ではなく、Graph 検索で見ていた原文の見出しを出す（#7152）。
-  await expect(source.getByText(/合成資料\.md · #1 · ナレッジベース A/)).toBeVisible();
-  await expect(source.getByText(/doc-A|chunk/)).toHaveCount(0);
-  await source.getByRole("button", { name: /合成資料\.md.*を外す/ }).click();
-  await expect(source).toHaveCount(0);
+  await selected.getByRole("button", { name: "合成の手引き.mdを外す" }).click();
+  await expect(selected).toHaveCount(0);
 });
 
 test("経路が多いときは検索条件を残して一覧だけを送れる", async ({ page }) => {
@@ -1489,8 +1488,8 @@ test("検索した原文を近い順に並べ、質問とプロファイルだ�
   await page.getByRole("button", { name: "チャットで質問する", exact: true }).click();
   await expect(page).toHaveURL(/chat[?]search_answer_profile_id=p-A/);
   await expect(page.getByRole("textbox", { name: /質問/ }).first()).toHaveValue("研修計画の担当者は誰ですか");
-  // 原文を選んでいないので、通常の検索と Graph 検索の両方で答える。
-  await expect(page.getByTestId("chat-graph-source")).toHaveCount(0);
+  // ファイルを選んでいないので、通常の検索と Graph 検索の両方で答える。
+  await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);
 });
 
 test("検索中の表示は、案内と「ありません」にはすぐ入れ替わり、案内の無い結果では 300ms 待つ（#7059）", async ({ page }) => {

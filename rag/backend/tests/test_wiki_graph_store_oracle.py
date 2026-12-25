@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiContext, WikiDependency, WikiPage, fingerprint
 from app.schemas.knowledge_base import KnowledgeBaseRef
+from app.schemas.wiki_graph import WikiSourceRef
 from tests.test_document_summary_oracle import _EMBEDDING, _indexed_document
 from tests.test_wiki_store_oracle import annotate_references
 
@@ -197,7 +198,9 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links(
     assert {h.document_id for h in hits.items} == {a, b, c}
     assert [kb.id] in [h.knowledge_base_ids for h in hits.items]
     original = await explorer.original(first_a)
-    assert original.chunks and await explorer.selected([original.source])
+    unit = (await graph.pages_by_unit(explorer.ids, [first_a]))[first_a]["page"].unit
+    ref = WikiSourceRef(unit_id=first_a, source_hash=unit.source_hash)
+    assert original.chunks and await explorer.selected([ref])
     groups = await graph.relations(explorer.ids, first_a, 0, 1, grouped=True)
     assert len(groups["items"]) == 1 and sum(groups["counts"].values()) == groups["total"]
     # 検索結果の抜粋と直接関係件数が relations の total と一致することを実 Oracle で確認する。

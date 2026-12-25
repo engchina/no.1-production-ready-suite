@@ -23,7 +23,6 @@ import {
   runSurfaceLabel,
   toRunStatus,
 } from "./run-history-view";
-import { isWikiDraft } from "@/components/wiki-search/wiki-api";
 
 describe("実行履歴の表示の対応表", () => {
   it("RAG の状態を共通の状態に写し、絞り込みは API の値へ戻す", () => {
@@ -42,11 +41,6 @@ describe("実行履歴の表示の対応表", () => {
     expect(runSurfaceLabel("wiki")).toBe("Wiki 検索");
     expect(runSurfaceLabel("chat")).toBe("チャット");
     expect(runSurfaceLabel("search")).toBe("RAG 検索");
-  });
-
-  it("チャットへ渡す Wiki の下書きは元の Wiki 検索の run id を持てる", () => {
-    expect(isWikiDraft({ profileId: "p", items: [], runId: "a".repeat(32) })).toBe(true);
-    expect(isWikiDraft({ profileId: "p", items: [], runId: 1 })).toBe(false);
   });
 
   it("実行者の絞り込みは共通の self を RAG の mine にする", () => {

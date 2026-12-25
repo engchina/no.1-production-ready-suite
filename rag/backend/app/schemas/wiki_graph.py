@@ -118,8 +118,6 @@ class GraphDisplay(BaseModel):
 
 class WikiSearchScope(BaseModel):
     knowledge_bases: list[KnowledgeBaseRef]
-    # 選んでチャットへ渡せる原文単位の数の上限（`RAG_WIKI_SELECTION_MAX_UNITS`。#5981）。
-    selection_limit: int
     # 絞り込みで一度に選べるファイルの数（`RAG_FILE_REVIEW_MAX_FILES`。#7187）。
     file_limit: int
     graph_display: GraphDisplay
@@ -210,7 +208,6 @@ class WikiGraphUnitDetail(BaseModel):
 
 class WikiOriginal(WikiGraphUnitRef):
     parent_id: str | None = None
-    source: WikiSourceRef
     chunks: list[RetrievedChunk]
     context: str
     possible_questions: list[str]

@@ -4,6 +4,11 @@
  */
 export const fileScopeJa = {
   "fileScope.label": "ファイル",
+  "fileScope.askChat": "チャットで質問する",
+  "fileScope.chatLabel": "選んだファイル",
+  "fileScope.chatNote": "選んだファイルの中だけを探して回答します。",
+  "fileScope.chatRecord": "選んだファイル {count} 件の中だけを検索",
+  "fileScope.clear": "すべて外す",
   "fileScope.all": "すべてのファイル",
   "fileScope.search": "ファイル名で探す…",
   "fileScope.unnamed": "ファイル名なし",

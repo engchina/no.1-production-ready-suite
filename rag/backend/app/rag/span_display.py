@@ -127,8 +127,6 @@ ANSWER_STEP_DISPLAY_NAMES: dict[str, str] = {
     "Wiki: 原文の読み込み": "Wiki: 原文の読み込み",
     "Wiki: 要約と関係の読み込み": "Wiki: 要約と関係の読み込み",
 }
-# Wiki で選んだ原文の読み込みの段（チャットの Wiki の経路と、選んだ原文からのチャットで同じ名前）。
-WIKI_SOURCE_READ_STEP = "Wiki: 原文の読み込み"
 _STEP_ATTEMPT = re.compile(r"（(\d+)回目）$")
 ANSWER_STAGE_BEFORE_START_LABEL = "検索の準備"
 ANSWER_STAGE_UNKNOWN_LABEL = "処理"

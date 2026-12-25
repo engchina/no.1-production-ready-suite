@@ -3,11 +3,10 @@ import { FileText, Info, Minus, Plus } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import type { FileScopeControl, PickedFile } from "./file-scope";
+import { pickedFileName as nameOf, type FileScopeControl, type PickedFile } from "./file-scope";
 
 const FIELD = "file-scope";
 const LIMIT = "file-scope-limit";
-const nameOf = (file: PickedFile) => file.name || t("fileScope.unnamed");
 
 function LimitNote({ id, limit, status }: { id: string; limit: number; status?: boolean }) {
   return <p id={id} role={status ? "status" : undefined} className="flex items-start gap-1 text-xs text-fg-muted">
@@ -17,7 +16,7 @@ function LimitNote({ id, limit, status }: { id: string; limit: number; status?: 
 }
 
 /** 結果のすぐ上の「ファイル」の欄。選び終えて一覧を閉じたときに、1 回だけ検索し直す（D-7187）。 */
-export function FileScopeBar({ scope, candidates, onChange, busy }: FileScopeControl) {
+export function FileScopeBar({ scope, candidates, onChange, busy, action }: FileScopeControl) {
   const { files, limit, takeFocus } = scope;
   // 一覧を開いている間の選択。閉じている間は、反映済みの選択を出す。
   const [draft, setDraft] = useState<string[]>();
@@ -64,6 +63,7 @@ export function FileScopeBar({ scope, candidates, onChange, busy }: FileScopeCon
         }} />
       {full && <LimitNote id={LIMIT} limit={limit} status />}
     </div>
+    {action}
   </div>;
 }
 
