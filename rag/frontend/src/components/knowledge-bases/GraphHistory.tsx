@@ -20,7 +20,7 @@ import { graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
   QUEUED: "neutral", RUNNING: "info", CANCELLING: "warning", REVIEW: "warning",
-  PUBLISHED: "success", FAILED: "danger", CANCELLED: "neutral", STALE: "warning",
+  PUBLISHED: "success", FAILED: "danger", CANCELLED: "neutral", STALE: "warning", DELETED: "neutral",
 };
 
 type PublishReview = {
@@ -99,8 +99,9 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
     queryKey: ["kb-graph-history", id, offset, limit],
     queryFn: ({ signal }) => request<{ items: Build[]; total: number }>(
       `${graphPath(id)}/builds?offset=${offset}&limit=${limit}`, { signal }),
+    // 自動公開では、公開が終わるまでの間だけ確認待ちになる。そこで更新を止めない（#7170）。
     refetchInterval: ({ state }) => state.data?.items.some((b) =>
-      ["RUNNING", "QUEUED", "CANCELLING"].includes(b.state)) ? 5000 : false,
+      ["RUNNING", "QUEUED", "CANCELLING", "REVIEW"].includes(b.state)) ? 5000 : false,
   });
   // 自動公開も履歴で遷移を確認した時点で反映する。過去の公開行を開いただけでは図を消さない。
   const previous = useRef<Build[]>([]);

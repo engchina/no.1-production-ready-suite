@@ -64,7 +64,7 @@ def chat_request(config: GraphPolicy, max_tokens: int) -> dict[str, Any]:
 
 
 def prerequisites(conn: OracleConnectionProtocol) -> tuple[bool, bool]:
-    """（`RAG_OCI_CRED` があるか, 構築に要る Oracle の package を使えるか）。"""
+    """（`RAG_OCI_CRED` があるか, 構築に要る Oracle の package と権限を使えるか）。"""
     try:
         row = _fetch_one(
             conn,
@@ -72,12 +72,16 @@ def prerequisites(conn: OracleConnectionProtocol) -> tuple[bool, bool]:
               WHERE credential_name=:credential) AS credentials,
           (SELECT COUNT(DISTINCT object_name) FROM all_objects
            WHERE object_type='PACKAGE' AND status='VALID'
-           AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK')) AS packages FROM dual""",
+           AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK')) AS packages,
+          (SELECT COUNT(*) FROM session_privs
+           WHERE privilege='CREATE PROPERTY GRAPH') AS property_graph FROM dual""",
             {"credential": GRAPH_CREDENTIAL_NAME},
         )
     except oracledb.DatabaseError:
         return False, False
-    return bool(row and row["credentials"]), bool(row and row["packages"] == 2)
+    return bool(row and row["credentials"]), bool(
+        row and row["packages"] == 2 and row["property_graph"]
+    )
 
 
 def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -> PolicyStatus:

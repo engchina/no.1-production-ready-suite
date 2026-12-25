@@ -10,7 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field
 RELATION_MAPPING_LIMIT = 24
 
 BuildState = Literal[
-    "QUEUED", "RUNNING", "CANCELLING", "REVIEW", "PUBLISHED", "FAILED", "CANCELLED", "STALE"
+    "QUEUED",
+    "RUNNING",
+    "CANCELLING",
+    "REVIEW",
+    "PUBLISHED",
+    "FAILED",
+    "CANCELLED",
+    "STALE",
+    # 表には無い値。利用者が Graph を削除した公開済みの構築を、履歴でこう読む。
+    "DELETED",
 ]
 Blocked = Literal[
     "NO_CONFIG",
@@ -49,6 +58,12 @@ class GraphBuild(BaseModel):
         "NOT_REQUESTED", "NO_CANDIDATES", "PROPOSED", "NO_MATCH", "FAILED", "REDACTED"
     ] = "NOT_REQUESTED"
     relation_mapping_proposed: int | None = None
+
+
+class GraphDeletion(BaseModel):
+    """remaining は、まだ消せていない Oracle の Graph の数。定期の回収が続けて消す。"""
+
+    remaining: int
 
 
 class FullBuild(BaseModel):

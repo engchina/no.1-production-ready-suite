@@ -33,12 +33,17 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
-    if (path.includes("/graph/")) requests.push(req.method());
+    if (path.includes("/graph/") && !path.endsWith("/estimates")) requests.push(req.method());
     if (path.endsWith("/overview")) return ok({
       published: options.initial ? null : { build_id: "build-a", generation: 2, config_revision: 2, published_at: now,
         document_count: 2, node_count: scenario.countsVisible ? 12 : null, edge_count: scenario.countsVisible ? 0 : null },
       active_build: null, document_count: 3, ready_count: 3, added_count: 1, removed_count: 0, changed_count: 1,
       change_reasons: options.initial ? [] : ["MEMBERSHIP", "CONTENT", "CONFIG"], publication: "automatic",
+    });
+    if (path.endsWith("/estimates")) return ok({
+      document_count: 3, ready_count: 3, blocked_document_ids: [], config_revision: saved.revision, generation: options.initial ? 0 : 2,
+      manifest_digest: "a".repeat(64), policy_digest: null, extraction_model: "model-a", embedding_model: "model-b", input_characters: 100,
+      can_start: false, blocking_reason: "WORKER_UNAVAILABLE",
     });
     if (path.endsWith("/config")) {
       if (req.method() === "PUT") {
@@ -71,15 +76,28 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
   return { root: page.getByTestId("knowledge-base-graph-settings"), requests, changes, scenario };
 }
 
+async function openTab(root: Locator, name: string) {
+  await root.getByRole("tab", { name, exact: true }).click();
+}
+
+/** 最初に出るのは「構築」のタブ。設定を確かめるテストは「構築設定」へ移る。 */
+async function openSettings(root: Locator) {
+  await root.locator("summary").first().click();
+  await openTab(root, "構築設定");
+}
+
 async function setupActions(page: Page, state = "QUEUED", role?: string, archived = false) {
   const { root } = await setupGraph(page, { role, archived });
+  // 対象の確認は「構築」のタブを開くたびに送るので、利用者の操作とは分けて数える。
+  const estimates: unknown[] = [];
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const scenario = { state, mapping: undefined as 0 | 1 | undefined, candidates: 24 as number | undefined, redacted: false, hidden: false, drafts: false, invalidReview: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
-    if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
+    if (path === "estimates") estimates.push(req.postDataJSON());
+    else if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
     if (path === "estimates") return ok({
       relation_mapping_max_calls: scenario.mapping, relation_mapping_max_candidates: scenario.candidates,
       document_count: scenario.reason === "DOCUMENT_LIMIT" ? 1001 : 3, max_documents: 1000,
@@ -104,16 +122,54 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
       attempt: 1, actor_uuid: "actor-a", started_at: null, finished_at: null, error_code: null };
     return ok(req.method() === "POST" ? build : { items: [build], total: 1 });
   });
-  await root.locator("summary").first().click();
+  await openSettings(root);
   await expect(root.getByText("設定の版 3")).toBeVisible();
-  return { root, scenario, calls, build: root.getByRole("tab", { name: "全件構築" }),
-    start: root.getByRole("button", { name: "構築を開始" }) };
+  return { root, scenario, calls, estimates, build: root.getByRole("tab", { name: "構築", exact: true }),
+    start: root.getByRole("button", { name: "Graph を再構築" }) };
 }
+
+// 決定 D-7167（rag/docs/decisions/D-7167-graph-delete.md）を確かめる。
+test("Graph を削除すると未構築に戻り、もう一度構築できる", { tag: "@responsive" }, async ({ page }) => {
+  const { root, build, start } = await setupActions(page, "PUBLISHED");
+  const server = { deleted: false, status: 409, remaining: 0, requests: 0 };
+  await page.route("**/api/knowledge-bases/kb-a/graph", (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    server.requests++;
+    if (server.status !== 200) return route.fulfill({ status: server.status, json: { data: null, error_messages: ["競合"], warning_messages: [] } });
+    server.deleted = true;
+    return route.fulfill({ json: apiEnvelope({ remaining: server.remaining }) });
+  });
+  await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => server.deleted ? route.fulfill({ json: apiEnvelope({
+    published: null, active_build: null, document_count: 3, ready_count: 3, added_count: null, removed_count: null, changed_count: null,
+    change_reasons: [], publication: "automatic",
+  }) }) : route.fallback());
+  await build.click();
+  const remove = root.getByRole("button", { name: "Graph を削除" });
+  const dialog = page.getByRole("alertdialog");
+  await expect(start).toBeEnabled();
+  await remove.click();
+  await expect(dialog).toContainText("文書・構築設定・構築履歴は残ります");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(server.requests).toBe(0);
+  await remove.click();
+  await dialog.getByRole("button", { name: "Graph を削除" }).click();
+  await expect(root.getByText(/構築中のため削除できません/)).toBeVisible();
+  await expect(root.getByText("構築済み（第 2 版）")).toBeVisible();
+  server.status = 200;
+  server.remaining = 1;
+  await remove.click();
+  await dialog.getByRole("button", { name: "Graph を削除" }).click();
+  await expect(root.getByText("未構築", { exact: true })).toBeVisible();
+  await expect(root.getByText(/残った 1 件は、自動で続けて削除/)).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
 
 test("Graph の型と色を版付きで保存し、履歴と切り替えても編集を保つ", { tag: "@responsive" }, async ({ page }) => {
   const { root, changes, requests } = await setupGraph(page);
   expect(requests).toEqual([]);
-  await root.locator("summary").first().click();
+  await openSettings(root);
   const save = root.getByRole("button", { name: "保存", exact: true });
   await expect(save).toBeDisabled();
   await root.getByRole("button", { name: "エンティティ型を追加" }).click();
@@ -148,7 +204,7 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
 
 test("説明と例は AI で関係の型を提案するときの関係型だけに出し、隠しても保存済みの値を保つ", { tag: "@responsive" }, async ({ page }) => {
   const { root, changes } = await setupGraph(page);
-  await root.locator("summary").first().click();
+  await openSettings(root);
   await expect(root.getByRole("textbox", { name: /型の名前/ })).toHaveCount(1);
   const extra = root.getByText("説明と例", { exact: true });
   await expect(extra).toHaveCount(0);
@@ -185,7 +241,7 @@ test("説明と例は AI で関係の型を提案するときの関係型だけ�
 
 test("Graph の保存が競合したら下書きを残し、破棄で最新の設定へ戻る", async ({ page }) => {
   const { root } = await setupGraph(page, { conflict: true, empty: true });
-  await root.locator("summary").first().click();
+  await openSettings(root);
   const name = root.getByRole("textbox", { name: /型の名前/ });
   await name.fill("下書き");
   await root.getByRole("button", { name: "保存", exact: true }).click();
@@ -207,7 +263,7 @@ test("KB の管理権限なしでは Graph 設定と履歴を読み込まない"
 
 test("既定値の自動抽出を変更せずに初回の設定を作成できる", async ({ page }) => {
   const { root, changes } = await setupGraph(page, { initial: true });
-  await root.locator("summary").first().click();
+  await openSettings(root);
   await root.getByRole("button", { name: "設定を作成" }).click();
   await expect(root.getByText("Graph の設定を保存しました。")).toBeVisible();
   expect(changes).toMatchObject([{ expected_revision: 0, expected_display_revision: 0, config: { mode: "automatic", entity_types: [] } }]);
@@ -215,7 +271,7 @@ test("既定値の自動抽出を変更せずに初回の設定を作成でき�
 
 test("対象が見つからない場合は再取得に成功するまで以前の設定や下書きを出さない", async ({ page }) => {
   const { root } = await setupGraph(page, { revoked: 404 });
-  await root.locator("summary").first().click();
+  await openSettings(root);
   const name = root.getByRole("textbox", { name: /型の名前/ });
   await name.fill("下書き");
   await root.getByRole("button", { name: "保存", exact: true }).click();
@@ -228,7 +284,7 @@ test("対象が見つからない場合は再取得に成功するまで以前�
 
 test("保存の権限が失われた場合は共通の権限エラー画面に切り替える", async ({ page }) => {
   const { root } = await setupGraph(page, { revoked: 403 });
-  await root.locator("summary").first().click();
+  await openSettings(root);
   await root.getByRole("textbox", { name: /型の名前/ }).fill("下書き");
   await root.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("この機能を利用する権限がありません")).toBeVisible();
@@ -238,9 +294,10 @@ test("保存の権限が失われた場合は共通の権限エラー画面に�
 test("公開中の版と変更点を併記し、試し抽出と設定の取り込みの欄を出さない", { tag: "@responsive" }, async ({ page }) => {
   const { root } = await setupGraph(page);
   await root.locator("summary").first().click();
-  await expect(root.getByText("第 2 版を公開中")).toBeVisible();
-  await expect(root.getByText(/追加 1 件、除外 0 件、更新 1 件/)).toBeVisible();
+  await expect(root.getByText("構築済み（第 2 版）")).toBeVisible();
+  await expect(root.getByText(/追加 1 件・削除 0 件・更新 1 件/)).toBeVisible();
   await expect(root.getByText("0 件", { exact: true })).toBeVisible();
+  await openTab(root, "構築設定");
   // #6998 で削除した。未保存の変更があっても、設定の途中に操作できない欄と警告を出さない。
   await root.getByRole("textbox", { name: /型の名前/ }).fill("下書き");
   await expect(root.getByText("未保存の変更があります。")).toBeVisible();
@@ -256,7 +313,7 @@ test("非公開の件数は不明と表示する", async ({ page }) => {
 });
 
 test("全件の対象を示して構築し、通信失敗の再送では同じキーを使う", { tag: "@responsive" }, async ({ page }) => {
-  const { root, scenario, calls, build, start } = await setupActions(page);
+  const { root, scenario, calls, estimates, build, start } = await setupActions(page);
   await build.click();
   await expect(root.getByText("3 / 3 件")).toBeVisible();
   await expect(root.getByText("構築にはモデルの利用料金がかかります。")).toHaveCount(1);
@@ -269,7 +326,7 @@ test("全件の対象を示して構築し、通信失敗の再送では同じ�
   await start.click();
   await expect(root.getByText("待機中")).toBeVisible();
   const starts = calls.filter((call) => call.path === "builds");
-  expect(calls[0]).toEqual({ path: "estimates", body: {} });
+  expect(estimates[0]).toEqual({});
   expect(starts).toEqual(Array(2).fill({ path: "builds", body: {
     config_revision: 3, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
     request_key: expect.any(String),
@@ -281,11 +338,12 @@ test("全件の対象を示して構築し、通信失敗の再送では同じ�
   expect(calls.at(-1)?.path).toBe("builds/candidate-a/cancel");
 });
 
-test("構築設定が未保存なら確認要求も送らない", async ({ page }) => {
-  const { root, build, calls } = await setupActions(page);
+test("構築設定が未保存なら構築できない", async ({ page }) => {
+  const { root, build, start, calls } = await setupActions(page);
   await root.getByRole("textbox", { name: /型の名前/ }).fill("下書き");
   await build.click();
   await expect(root.getByText(/構築設定の変更を保存/)).toBeVisible();
+  await expect(start).toHaveCount(0);
   expect(calls).toEqual([]);
 });
 
@@ -384,6 +442,69 @@ test("履歴の更新で自動公開を確認したら旧版の図だけを消�
   await expect(root.getByText("公開済み")).toBeVisible();
   await expect(old).toHaveCount(0);
   expect(reads()).toBe(1);
+});
+
+test("「構築」のタブで待っていても、構築の終わりが状況・ボタン・下の図に反映される（#7167）", async ({ page }) => {
+  const { root, scenario, build, start } = await setupActions(page);
+  const server = { done: false };
+  await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => route.fulfill({ json: apiEnvelope({
+    published: { build_id: server.done ? "build-b" : "build-a", generation: server.done ? 3 : 2, config_revision: 3,
+      published_at: "2026-06-15T00:00:00Z", document_count: 3, node_count: 1, edge_count: 0 },
+    active_build: server.done ? null : { build_id: "build-b", state: "RUNNING" },
+    document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [], publication: "automatic",
+  }) }));
+  await page.route("**/graph/governance/quality**", (route) => route.fulfill({ status: 500, json: { data: null, error_messages: ["失敗"], warning_messages: [] } }));
+  scenario.reason = "BUSY";
+  await build.click();
+  await expect(start).toBeDisabled();
+  await expect(root.getByText("構築中", { exact: true })).toBeVisible();
+  // 新しい版が出たら作り直すので、開いていた品質確認は閉じる。
+  const quality = page.getByTestId("graph-quality");
+  await quality.locator("summary").first().click();
+  await expect(quality).toHaveAttribute("open", "");
+  server.done = true;
+  scenario.reason = "";
+  await expect(root.getByText("構築済み（第 3 版）")).toBeVisible({ timeout: 9000 });
+  await expect(start).toBeEnabled({ timeout: 9000 });
+  await expect(quality).not.toHaveAttribute("open", "");
+});
+
+test("削除の応答を受け取れなくても、状況と下の図は未構築に変わる（#7167）", async ({ page }) => {
+  const { root, build } = await setupActions(page, "PUBLISHED");
+  const server = { deleted: false };
+  await page.route("**/graph/governance/quality**", (route) => route.fulfill({ status: 500, json: { data: null, error_messages: ["失敗"], warning_messages: [] } }));
+  await page.route("**/api/knowledge-bases/kb-a/graph", (route) => { server.deleted = true; return route.abort(); });
+  await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => server.deleted ? route.fulfill({ json: apiEnvelope({
+    published: null, active_build: null, document_count: 3, ready_count: 3, added_count: null, removed_count: null, changed_count: null,
+    change_reasons: [], publication: "automatic",
+  }) }) : route.fallback());
+  await build.click();
+  const quality = page.getByTestId("graph-quality");
+  await quality.locator("summary").first().click();
+  await expect(quality).toHaveAttribute("open", "");
+  await root.getByRole("button", { name: "Graph を削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Graph を削除" }).click();
+  await expect(root.getByText("未構築", { exact: true })).toBeVisible();
+  await expect(root.getByText(/削除の結果を確認できませんでした/)).toBeVisible();
+  await expect(quality).not.toHaveAttribute("open", "");
+});
+
+test("自動公開が終わるまでの確認待ちに当たっても、操作なしで公開済みに変わる（#7170）", async ({ page }) => {
+  const { root, scenario } = await setupActions(page, "REVIEW");
+  await openTab(root, "構築履歴");
+  await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();
+  scenario.state = "PUBLISHED";
+  await expect(root.getByText("公開済み", { exact: true })).toBeVisible({ timeout: 9000 });
+});
+
+test("構築が終わると、開いたままでも再構築できる（#7170）", async ({ page }) => {
+  const { root, scenario, build, start } = await setupActions(page);
+  scenario.reason = "BUSY";
+  await build.click();
+  await expect(root.getByText(/構築中または確認待ちです/)).toBeVisible();
+  await expect(start).toBeDisabled();
+  scenario.reason = "";
+  await expect(start).toBeEnabled({ timeout: 9000 });
 });
 
 test("確認待ちの履歴から明示的に公開すると履歴を再取得する", { tag: "@responsive" }, async ({ page }) => {
@@ -551,13 +672,15 @@ test("公開条件が変わったときは公開担当者に構築担当者へ�
   await publish();
   await expect(root.getByText(/構築権限を持つ担当者/)).toBeVisible();
   await expect(cancel).toHaveCount(0);
-  await expect(root.getByRole("tab", { name: "全件構築" })).toHaveCount(0);
+  await openTab(root, "構築");
+  await expect(root.getByText("構築済み（第 2 版）")).toBeVisible();
+  await expect(root.getByRole("button", { name: "Graph を再構築" })).toHaveCount(0);
   await expectNoPageOverflow(page);
   expect(calls.map(c => c.path)).toEqual(["builds/candidate-a/publish"]);
 });
 
 test("公開条件が変わった候補は明示的に取り消し、再申請には対象を再確認する", { tag: "@responsive" }, async ({ page }) => {
-  const { root, scenario, build, start, calls, history, dialog, cancel, publish } = await setupOutdated(page, "manager");
+  const { root, scenario, build, start, calls, estimates, history, dialog, cancel, publish } = await setupOutdated(page, "manager");
   scenario.mapping = 1;
   await build.click();
   await expect(start).toBeEnabled();
@@ -572,11 +695,11 @@ test("公開条件が変わった候補は明示的に取り消し、再申請�
   await dialog.getByRole("button", { name: "取り消す", exact: true }).click();
   await expect(root.getByText("取消済み", { exact: true })).toBeVisible();
   await expect(root.getByText(/対象を改めて確認/)).toHaveCount(0);
-  const before = calls.filter(c => c.path === "estimates").length;
+  const before = estimates.length;
   await build.click();
-  await expect.poll(() => calls.filter(c => c.path === "estimates").length).toBeGreaterThan(before);
+  await expect.poll(() => estimates.length).toBeGreaterThan(before);
   await expect(start).toBeEnabled();
-  expect(calls.filter(c => c.path !== "estimates").map(c => c.path)).toEqual(["builds/candidate-a/publish", "builds/candidate-a/cancel"]);
+  expect(calls.map(c => c.path)).toEqual(["builds/candidate-a/publish", "builds/candidate-a/cancel"]);
 });
 
 test("公開前の確認エラーと版競合では自動で再送しない", { tag: "@responsive" }, async ({ page }) => {
@@ -802,16 +925,19 @@ for (const role of ["manager", "edit", "display", "build", "publish"]) {
     });
     const { root, changes } = await setupGraph(page, { role });
     await root.locator("summary").first().click();
+    await expect(root.getByText("構築済み（第 2 版）")).toBeVisible();
+    await expect(root.getByRole("button", { name: "対象を再確認" })).toHaveCount(Number(role === "manager" || role === "build"));
+    await expect(root.getByRole("button", { name: "Graph を削除" })).toHaveCount(Number(role === "manager" || role === "publish"));
+    await openTab(root, "構築設定");
     await expect(root.getByText("設定の版 3")).toBeVisible();
     const can = (...keys: string[]) => role === "manager" || keys.includes(role);
-    await expect(root.getByRole("tab", { name: "全件構築" })).toHaveCount(Number(can("build")));
     await expect(root.getByRole("tab", { name: "構築履歴" })).toHaveCount(Number(can("build", "publish")));
     await expect(page.getByTestId("graph-quality")).toHaveCount(Number(can("edit", "publish")));
     await expect(root.locator("#graph-mode")).toBeEnabled({ enabled: can("edit") });
     await expect(root.locator("#graph-publication")).toBeEnabled({ enabled: role === "manager" });
     await expect(root.locator("#graph-role-entity-a")).toBeEnabled({ enabled: can("display") });
     await expect(root.getByRole("button", { name: "保存", exact: true })).toHaveCount(Number(can("edit", "display")));
-    expect(paths.filter((p) => !["overview", "config"].includes(p))).toEqual([]);
+    expect(paths.filter((p) => !["overview", "config", ...(can("build") ? ["estimates"] : [])].includes(p))).toEqual([]);
     if (role === "display") {
       await root.locator("#graph-role-entity-a").click();
       await page.getByRole("option", { name: "詳細（青緑）" }).click();
@@ -826,7 +952,7 @@ for (const role of ["manager", "edit", "display", "build", "publish"]) {
 
 for (const role of ["build", "publish"]) {
   test("Graph の構築と公開を別々に許可する " + role, async ({ page }) => {
-    const { root, build, calls } = await setupActions(page, "REVIEW", role);
+    const { root, build, calls, estimates } = await setupActions(page, "REVIEW", role);
     if (role === "build") {
       await build.click();
       await expect(root.getByText(/自動では公開されません/)).toBeVisible();
@@ -834,13 +960,14 @@ for (const role of ["build", "publish"]) {
     await root.getByRole("tab", { name: "構築履歴" }).click();
     await expect(root.getByRole("button", { name: role === "publish" ? "公開する" : "取り消す" })).toBeVisible();
     await expect(root.getByRole("button", { name: role === "publish" ? "取り消す" : "公開する" })).toHaveCount(0);
-    expect([...new Set(calls.map((c) => c.path))]).toEqual(role === "build" ? ["estimates"] : []);
+    expect(calls).toEqual([]);
+    expect(estimates.length > 0).toBe(role === "build");
   });
 }
 
 test("表示担当ごとの初期設定は読み取り専用で新規構築を許可しない", async ({ page }) => {
   const { root } = await setupGraph(page, { initial: true, role: "display" });
-  await root.locator("summary").first().click();
+  await openSettings(root);
   await expect(root.locator("#graph-mode")).toBeDisabled();
   await expect(root.getByRole("button", { name: "設定を作成" })).toHaveCount(0);
 });

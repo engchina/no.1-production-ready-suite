@@ -15,8 +15,13 @@ _TERMINAL = """b.finished_at IS NOT NULL AND b.lease_token IS NULL AND b.lease_u
 _OLD = """b.state='PUBLISHED'
     AND h.published_at <= SYSTIMESTAMP-INTERVAL '1' HOUR
     AND h.generation > b.expected_generation+1"""
+# 利用者が Graph を削除した版。行は履歴のため公開済みのまま残し、世代は 1 から数え直す。
+# 公開から 1 時間を待たずに回収する。
+DELETED = """b.state='PUBLISHED' AND EXISTS (SELECT 1 FROM rag_kb_graph_build_events d
+    WHERE d.knowledge_base_id=b.knowledge_base_id AND d.build_id=b.build_id
+    AND d.step_code='GRAPH_DELETED')"""
 _CANDIDATE = f"""b.graph_name IS NOT NULL AND (
-    b.state IN ('FAILED','CANCELLED','STALE') OR ({_OLD}))"""
+    b.state IN ('FAILED','CANCELLED','STALE') OR ({_OLD}) OR ({DELETED}))"""
 _ROWS = f"""({_OLD}) AND h.generation > b.expected_generation+2"""
 
 

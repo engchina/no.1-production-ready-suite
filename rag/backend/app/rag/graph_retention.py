@@ -18,6 +18,18 @@ def _run(target: Retired) -> None:
         retire(conn, target)
 
 
+async def reclaim(targets: list[Retired]) -> int:
+    """対象をすぐに回収し、残った数を返す。残りは run_graph_retention が続ける。"""
+    remaining = 0
+    for target in targets:
+        try:
+            await asyncio.to_thread(_run, target)
+        except Exception as exc:
+            remaining += 1
+            _LOG.warning("Graph の回収を保留しました（%s）。", type(exc).__name__)
+    return remaining
+
+
 async def run_graph_retention(stop: asyncio.Event) -> None:
     after: tuple[str, str] | None = None
     with system_access_context():
@@ -40,7 +52,4 @@ async def run_graph_retention(stop: asyncio.Event) -> None:
                 if stop.is_set():
                     return
                 after = target.kb, target.build
-                try:
-                    await asyncio.to_thread(_run, target)
-                except Exception as exc:
-                    _LOG.warning("Graph の回収を保留しました（%s）。", type(exc).__name__)
+                await reclaim([target])
