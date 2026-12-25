@@ -101,6 +101,10 @@ async def test_archived_or_invisible_kb_does_not_start_a_build(api: Any) -> None
 
 
 async def test_document_build_queues_only_a_member_document(api: Any) -> None:
+    """ルーターを通して、所属する文書だけを待機に入れる。
+
+    integration: component
+    """
     prefix = "/knowledge-bases/{knowledge_base_id}/wiki"
     for path in ("/build", "/documents/{document_id}/build"):
         assert permission_for_route("POST", prefix + path) == frozenset({WIKI_BUILD})

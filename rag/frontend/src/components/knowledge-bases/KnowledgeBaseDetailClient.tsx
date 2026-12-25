@@ -120,7 +120,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
       {/* 項目抽出で取り出す項目の定義。無ければ全体の既定を使う。 */}
       <KnowledgeBaseExtractionFields knowledgeBaseId={kb.id} editable={isActive} />
 
-      {/* Wiki の背景構築の指定（#4941）と、カードの最下部の Wiki の図（#5502）。 */}
+      {/* Wiki の構築（#7162）と、カードの最下部の Wiki の図（#5502）。 */}
       <KnowledgeBaseWiki key={`wiki-${kb.id}`} id={kb.id} name={kb.name} editable={isActive} />
       <KnowledgeBaseGraph key={`graph-${kb.id}`} id={kb.id} editable={isActive} count={kb.document_count} onPublished={setPublishedBuild} />
       {isActive && <GraphQuality key={JSON.stringify([kb.id, publishedBuild])} id={kb.id} onPublish={() => setCorrection((n) => n + 1)} />}

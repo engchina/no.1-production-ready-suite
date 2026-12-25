@@ -31,7 +31,8 @@ function WikiStatusBadge({ status, count }: { status: string; count?: number }) 
 
 /** 待機・構築中の文書の数。 */
 function activeCount(data: KnowledgeBaseWikiData | undefined): number {
-  return (data?.counts.QUEUED ?? 0) + (data?.counts.RUNNING ?? 0);
+  const counts = data?.counts ?? {};
+  return (counts.QUEUED ?? 0) + (counts.RUNNING ?? 0);
 }
 
 function failureReason(code: string | null | undefined): string {
@@ -54,8 +55,9 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
     queryKey: key,
     queryFn: () => api.getKnowledgeBaseWiki(id, offset, limit),
     placeholderData: keepPreviousData,
-    // 構築は背景で進むので、待機・構築中の文書がある間だけ状態を読み直す。
-    refetchInterval: (current) => (activeCount(current.state.data) > 0 ? 5000 : false),
+    // 構築は背景で進むので、待機・構築中の文書がある間は短い間隔で読み直す。無い間も、取込を終えた
+    // 文書が対象に入り、ボタンを押せるようになるよう、長い間隔で読み直す（構築は始めない）。
+    refetchInterval: (current) => (activeCount(current.state.data) > 0 ? 5000 : 30000),
   });
   const build = useMutation({
     mutationFn: () => api.buildKnowledgeBaseWiki(id, offset, limit),

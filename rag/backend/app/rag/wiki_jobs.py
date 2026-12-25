@@ -17,7 +17,7 @@ from app.clients.ai_calls import make_ai_caller
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient, config_from_settings
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient
-from app.clients.wiki_store import WikiStore
+from app.clients.wiki_store import WikiStore, build_pending
 from app.config import (
     Settings,
     enterprise_ai_default_model_id,
@@ -209,6 +209,13 @@ class WikiJobs:
         snapshot, lease, context_token = None, None, None
         phase = "prepare_document"
         try:
+            # 順番を待つ間に、別の process が終えたか、利用者が押し直したかもしれない。原文が
+            # 変わっていても待機でない文書は作り直さず、担当も今の行の利用者を使う（#7162）。
+            state = await store.document_state(document_id)
+            if state is None or not build_pending(state):
+                return False
+            current_owner = state["owner_user_uuid"]
+            owner = str(current_owner) if current_owner else None
             try:
                 context = await self.actor(owner, settings)
             except (SecurityApiError, PermissionError) as error:
@@ -216,16 +223,7 @@ class WikiJobs:
                 await store.reject_build(document_id, owner)
                 return False
             context_token = set_audit_request_context(context)
-            state = await store.document_state(document_id)
-            # 失敗は、利用者がボタンで待機へ戻すまで作り直さない（#7162）。
-            if state and state["status"] == "FAILED" and state.get("failure_code") != "interrupted":
-                return False
             revision = await store.revision_fingerprint(document_id)
-            if state and revision and state["revision_fingerprint"] == revision:
-                if state["status"] == "READY":
-                    return True
-                if state["status"] == "RUNNING" and state["leased"]:
-                    return False
             raw = await store.source_units(document_id) if revision else None
             if raw is None:
                 # 担当の利用者が原文を読めない（所属・権限の変更、再処理中など）。待機で残さない。

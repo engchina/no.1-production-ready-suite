@@ -203,13 +203,11 @@ test("Wiki は「Wiki を構築」を押したときだけ、未構築・要更�
   const row = (id: string, status: string, failure_code: string | null = null) => ({ document_id: `doc-${id}`, file_name: `synthetic-${id}.pdf`, status, failure_code, updated_at: "2026-01-01T00:00:00Z" });
   const documents = [row("a", "READY"), row("b", "NOT_BUILT"), row("c", "STALE"), { ...row("d", "FAILED", "timeout"), file_name: "synthetic-d-with-a-very-long-file-name-for-wrapping.pdf" }];
   const writes: string[] = [];
-  let reads = 0;
   let release: () => void = () => undefined;
   await page.route("**/api/knowledge-bases/kb-1/wiki**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     let queued: number | undefined;
-    if (route.request().method() === "GET") reads += 1;
-    else {
+    if (route.request().method() === "POST") {
       writes.push(`${route.request().method()} ${path}`);
       // 押した直後はボタンが loading になることを確かめてから応答する。
       await new Promise<void>((resolve) => { release = resolve; });
@@ -234,16 +232,16 @@ test("Wiki は「Wiki を構築」を押したときだけ、未構築・要更�
   await expectNoPageOverflow(page);
   await panel.scrollIntoViewIfNeeded();
   await testInfo.attach("wiki-before-build", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
-  // 進んでいる構築が無い間は、読み直しも構築の開始もしない。
-  const settled = reads;
-  await page.clock.runFor(60_000);
-  expect(reads).toBe(settled);
+  // 取込を終えた文書は対象の件数に入るだけで、構築は始まらない。
+  documents.push(row("e", "NOT_BUILT"));
+  await page.clock.runFor(31_000);
+  await expect(panel).toContainText("未構築・要更新・失敗の 4 件を構築します。");
   expect(writes).toEqual([]);
 
   await build.click();
   await expect(build).toHaveAttribute("aria-busy", "true");
   release();
-  await expect(panel).toContainText("3 件の構築を開始しました。");
+  await expect(panel).toContainText("4 件の構築を開始しました。");
   await expect(panel).toContainText("構築を進めています。");
   await expect(rows.nth(3)).toContainText("待機");
   await expect(progress).not.toContainText("失敗");
@@ -251,15 +249,12 @@ test("Wiki は「Wiki を構築」を押したときだけ、未構築・要更�
   await expectNoPageOverflow(page);
   await testInfo.attach("wiki-queued", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 
-  // 構築中は状態を読み直し、終わったら止める。
+  // 構築中は短い間隔で状態を読み直す。
   for (const document of documents) document.status = "READY";
   await page.clock.runFor(6_000);
-  await expect(progress).toContainText("準備済み 4 / 4 件");
+  await expect(progress).toContainText("準備済み 5 / 5 件");
   await expect(panel).toContainText("構築が必要な文書はありません。");
   await expect(build).toBeDisabled();
-  const finished = reads;
-  await page.clock.runFor(60_000);
-  expect(reads).toBe(finished);
   expect(writes).toEqual(["POST /api/knowledge-bases/kb-1/wiki/build"]);
 });
 

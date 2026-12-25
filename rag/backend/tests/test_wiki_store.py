@@ -42,6 +42,18 @@ async def test_queue_build_targets_only_documents_that_need_it(
     assert binds["build_actor"]
 
 
+async def test_queue_build_selects_again_when_another_kb_queued_the_same_document() -> None:
+    """文書を共有する別の KB と同時に押した一意制約違反だけ、もう一度選び直す（#7162）。"""
+    run = AsyncMock(side_effect=[RuntimeError("ORA-00001: 合成の一意制約違反"), 1])
+    store = WikiStore(cast(Any, SimpleNamespace(_run_transaction=run)))
+    assert await store.queue_build("kb-a") == 1 and run.await_count == 2
+    run = AsyncMock(side_effect=RuntimeError("ORA-00942: 合成の失敗"))
+    store = WikiStore(cast(Any, SimpleNamespace(_run_transaction=run)))
+    with pytest.raises(RuntimeError, match="ORA-00942"):
+        await store.queue_build("kb-a")
+    assert run.await_count == 1
+
+
 @pytest.mark.asyncio
 async def test_later_reads_use_the_resolved_set_and_keep_chunk_row_filters() -> None:
     """範囲は resolve の 1 回で決め、後の読取は決めた集合と chunk の行の条件だけで絞る（#5499）。"""

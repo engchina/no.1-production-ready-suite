@@ -2071,6 +2071,7 @@ export function useAssignDocumentsToKnowledgeBase() {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["knowledge-bases"] });
       qc.invalidateQueries({ queryKey: ["documents"] });
+      qc.invalidateQueries({ queryKey: ["knowledge-base-wiki"] });
     },
   });
 }
@@ -2089,6 +2090,7 @@ export function useRemoveDocumentFromKnowledgeBase() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["knowledge-bases"] });
       qc.invalidateQueries({ queryKey: ["documents"] });
+      qc.invalidateQueries({ queryKey: ["knowledge-base-wiki"] });
     },
   });
 }

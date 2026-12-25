@@ -507,6 +507,18 @@ async def test_resolved_scope_reads_only_current_published_pages_in_scope() -> N
     # 古い保存版: 同じ単位で新しい保存版の案内を作って公開すると、決め直した範囲は新しい保存版の
     # 案内だけを読み、古い保存版の案内（表に残る）を読まない。
     renewed = replace(source_a, source_fingerprint=fingerprint(f"renewed-{token}"))
+    # 準備済みの文書は、待機へ戻すまで新しい保存版で作り直さない（#7162）。
+    assert not await store.enqueue(renewed)
+    assert await store.claim(renewed, lease_seconds=300) is None
+
+    def queue(connection: OracleConnectionProtocol) -> None:
+        _execute(
+            connection,
+            "UPDATE rag_wiki_documents SET status='QUEUED' WHERE document_id=:id",
+            {"id": a},
+        )
+
+    await oracle._run_transaction(queue)
     assert await store.enqueue(renewed)
     lease = await store.claim(renewed, lease_seconds=300)
     assert lease

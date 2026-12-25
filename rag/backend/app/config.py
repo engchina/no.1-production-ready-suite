@@ -1236,7 +1236,7 @@ class Settings(
             "超えたら要約なしとして記録し、取込は成功のままにする。"
         ),
     )
-    # Wiki の背景構築（#4941）。KB ごとの構築の指定（既定 OFF）で有効な文書だけを、
+    # Wiki の背景構築（#4941）。KB の「Wiki を構築」を押した文書だけを、
     # OCI Enterprise AI の案内と OCI Generative AI の埋め込みにして Oracle に保存する。
     rag_wiki_build_input_chars: int = Field(
         default=120000,
@@ -1257,7 +1257,7 @@ class Settings(
         description=(
             "Wiki の構築の 1 文書の時間の上限（秒。生成・埋め込み・保存を含む。#5748）。"
             "実際に構築を始めた時から数え、待機の時間は含めない。中断からの続きも同じ開始から数え、"
-            "超えたら失敗（timeout）にして再試行を待つ。案内と文書をまたぐ関連は別に数える。"
+            "超えたら失敗（timeout）にし、ボタンを押すまで作り直さない。案内と文書をまたぐ関連は別に数える。"
         ),
     )
     rag_wiki_build_workers: int = Field(

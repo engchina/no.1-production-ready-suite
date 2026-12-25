@@ -16,7 +16,7 @@ from app.clients import ai_calls
 from app.clients.wiki_store import WikiSnapshot
 from app.config import Settings
 from app.rag import wiki_jobs as module
-from app.rag.request_context import AuditRequestContext
+from app.rag.request_context import AuditRequestContext, current_audit_request_context
 from app.rag.wiki_diagnostics import failure_fields
 from app.rag.wiki_models import fingerprint
 from app.rag.wiki_paragraphs import Paragraph, SentenceTooLarge
@@ -105,7 +105,7 @@ async def test_embedding_http_failure_and_checkpoint_database_failure_have_disti
         503,
     )
     caplog.clear()
-    store.state = None
+    store.queue()
     embedder.embed.side_effect = None
     embedder.embed.return_value = [[1.0, 0.0]] * len(store.pages)
 
@@ -157,6 +157,7 @@ class Store:
         self.revision = "revision-a"
         self.source = WikiSnapshot("document-a", "source-a", tuple(units()))
         self.state: dict[str, Any] | None = None
+        self.queue()
         self.pages: list[Any] = []
         self.embedded: list[str] = []
         # 今ベクトルがある単位（原文の版ごと）と、その埋め込みの入力（#5734）。
@@ -173,9 +174,14 @@ class Store:
         self.renewed.append(lease_seconds)
         return True
 
-    def queue(self) -> None:
+    def queue(self, owner: str = "owner-a") -> None:
         """利用者がボタンを押した後の、仮の指紋の待機の行。"""
-        self.state = {"status": "QUEUED", "revision_fingerprint": None, "failure_code": None}
+        self.state = {
+            "status": "QUEUED",
+            "revision_fingerprint": None,
+            "failure_code": None,
+            "owner_user_uuid": owner,
+        }
 
     async def pending_builds(self) -> Any:
         state = self.state or {}
@@ -206,6 +212,7 @@ class Store:
             "compiler_fingerprint": snapshot.compiler_fingerprint,
             "revision_fingerprint": snapshot.revision_fingerprint,
             "failure_code": None,
+            "owner_user_uuid": current_audit_request_context().user_uuid,
         }
         return True
 
@@ -293,6 +300,7 @@ async def test_background_build_without_any_profile_and_cache_reuse(setup: Any) 
 async def test_added_or_updated_documents_are_not_built_until_the_user_starts(setup: Any) -> None:
     """文書を足しても原文を更新しても、ボタンを押すまで構築しない（D-7162）。"""
     jobs, store, model = setup
+    store.state = None
     await jobs.reconcile()
     assert not jobs.tasks and not model.calls
     store.queue()
@@ -302,6 +310,25 @@ async def test_added_or_updated_documents_are_not_built_until_the_user_starts(se
     store.revision = "revision-b"
     await jobs.reconcile()
     assert not jobs.tasks and len(model.calls) == 1
+    # 複数の process で順番を待っていた古い処理も、終わった文書は作り直さない。
+    await jobs.build("document-a", "owner-a")
+    assert store.state["status"] == "READY" and len(model.calls) == 1
+    await jobs.shutdown()
+
+
+async def test_waiting_build_uses_the_user_who_pressed_last(setup: Any) -> None:
+    """順番を待つ間に別の利用者が押し直したら、その利用者の権限で構築する（#7162）。"""
+    jobs, store, _ = setup
+    used: list[Any] = []
+
+    async def actor(owner: Any, settings: Any) -> Any:
+        used.append(owner)
+        return AuditRequestContext(user_uuid=owner)
+
+    jobs.actor = actor
+    store.queue("owner-b")
+    await jobs.build("document-a", "owner-a")
+    assert store.state["status"] == "READY" and set(used) == {"owner-b"}
     await jobs.shutdown()
 
 
@@ -357,6 +384,7 @@ async def test_new_source_rebuilds_and_preserves_current_version_bindings(setup:
         for unit in store.source.units
     ]
     store.source = replace(store.source, source_fingerprint="source-b", units=tuple(updated))
+    store.queue()
     await jobs.build("document-a", "owner-a")
     assert len(model.calls) == 2 and store.state["status"] == "READY"
     assert model.prompts[-1] == "合成の次回用指示"

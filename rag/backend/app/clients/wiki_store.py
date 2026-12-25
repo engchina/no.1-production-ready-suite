@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql
 from pr_system_settings.auth.domain import CONFIGURED_SYSTEM_ADMIN_USER_UUID
 from rag_parser_core.extraction import is_derived_content
@@ -50,6 +51,15 @@ logger = logging.getLogger(__name__)
 
 # 文書の名前の自然順（数は数値の順。#2765）。
 _DOCUMENT_STATUS_ORDER = name_order_by_sql("file_name", "document_id")
+
+
+def build_pending(state: Mapping[str, object]) -> bool:
+    """始めた構築の続きを進めてよい状態か（`pending_builds` の SQL と同じ条件）。"""
+    return (
+        state["status"] == "QUEUED"
+        or (state["status"] == "RUNNING" and not state.get("leased"))
+        or (state["status"] == "FAILED" and state.get("failure_code") == "interrupted")
+    )
 
 
 def wiki_schema_sql() -> str:
@@ -370,7 +380,13 @@ class WikiStore:
                 {**binds, "build_actor": actor},
             )
 
-        return await self.oracle._run_transaction(operation)
+        try:
+            return await self.oracle._run_transaction(operation)
+        except Exception as error:
+            if "ORA-00001" not in oracle_error_codes(error):
+                raise
+            # 同じ文書を含む別の KB と同時に押した。もう一度選ぶと、相手の待機の行は対象から外れる。
+            return await self.oracle._run_transaction(operation)
 
     async def document_ids(self, filters: dict[str, str]) -> list[str]:
         where, binds = wiki_scope(filters)
@@ -599,8 +615,9 @@ class WikiStore:
                 return False
             prior = _fetch_one(
                 connection,
-                """SELECT source_fingerprint,status
-                FROM rag_wiki_documents WHERE document_id=:id""",
+                """SELECT source_fingerprint,status,failure_code,
+                CASE WHEN lease_until>SYSTIMESTAMP THEN 1 ELSE 0 END AS leased
+                FROM rag_wiki_documents WHERE document_id=:id FOR UPDATE""",
                 {"id": snapshot.document_id},
             )
             if (
@@ -614,6 +631,9 @@ class WikiStore:
                     WHERE document_id=:id""",
                     {"id": snapshot.document_id, "revision": snapshot.revision_fingerprint},
                 )
+                return False
+            # 別の process が終えた・始めた構築は、原文が変わっていても作り直さない（#7162）。
+            if prior and not build_pending(prior):
                 return False
             _execute(
                 connection,
@@ -659,7 +679,7 @@ class WikiStore:
                 not row
                 or row["source_fingerprint"] != snapshot.source_fingerprint
                 or (row["status"] == "RUNNING" and row["leased"])
-                or row["status"] == "READY"
+                or row["status"] in {"READY", "FAILED"}
             ):
                 return None
             _execute(

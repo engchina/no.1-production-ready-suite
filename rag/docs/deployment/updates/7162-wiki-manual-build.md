@@ -9,7 +9,14 @@ Wiki の自動構築をやめ、ナレッジベースの「Wiki を構築」を�
 
 ## 更新
 
-[共通の更新手順](../../deployment.md) に従って更新する。更新の時に待機・構築中だった文書は、更新の後に続きから進む。
+[共通の更新手順](../../deployment.md) に従って更新する。更新の時に待機・構築中だった文書は、更新の後に続きから進む。**自動構築をオフにして止めていたナレッジベースの残りの待機も進み、モデルの利用料金がかかる。** 進めたくないときは、旧版を止めた後、新版を起動する前に、残りの待機を失敗にする（後から「Wiki を構築」で作り直せる）。
+
+```sql
+UPDATE rag_wiki_documents
+   SET status = 'FAILED', failure_code = 'build_failed', lease_token = NULL, lease_until = NULL
+ WHERE status IN ('QUEUED', 'RUNNING') OR failure_code = 'interrupted';
+COMMIT;
+```
 
 ## 確認
 
