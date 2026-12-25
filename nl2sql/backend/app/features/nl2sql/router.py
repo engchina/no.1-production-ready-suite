@@ -1146,7 +1146,7 @@ def list_profiles(
 def search_profiles(
     request: Request,
     response: Response,
-    paging: Annotated[CursorParams, Depends(cursor_params(default=50, max_limit=100))],
+    paging: Annotated[CursorParams, Depends(cursor_params(max_limit=100))],
     q: str = "",
     include_archived: bool = False,
     sort: str = "name",
@@ -3126,7 +3126,7 @@ def db_admin_tables() -> ApiResponse[DbAdminObjectsData]:
 @router.get("/db-admin/objects", response_model=ApiResponse[DbAdminObjectPage])
 def db_admin_objects(
     response: Response,
-    paging: Annotated[CursorParams, Depends(cursor_params(default=50, max_limit=100))],
+    paging: Annotated[CursorParams, Depends(cursor_params(max_limit=100))],
     q: str = "",
     owner: str = "",
     owner_prefix: str = "",

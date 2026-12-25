@@ -103,7 +103,7 @@ export function isHistoryListNarrowed(filters: HistoryFilters) {
 const EXECUTOR_PARAM: Record<RunExecutorFilter, string | null> = { all: null, self: "mine", others: "others" };
 
 /**
- * `GET /api/nl2sql/history` の URL。1 ページは表示件数（既定 25 件）、新しい順（サーバーが全件で並べる）。
+ * `GET /api/nl2sql/history` の URL。1 ページは表示件数（既定 100 件）、新しい順（サーバーが全件で並べる）。
  * 期間は今の時刻から `since`（ISO 8601）に直して渡す（`runPeriodSince`）。
  */
 export function historyRequestUrl(

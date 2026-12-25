@@ -10,6 +10,7 @@ import {
 import { LockKeyhole, Plus, RefreshCw, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
+  DEFAULT_PAGE_SIZE,
   MessageText,
   compareNames,
   Banner,
@@ -103,8 +104,8 @@ export function targetItemLabel(item: RolePermissionTargetItem) {
   return [item.name, item.secondary ? `(${item.secondary})` : ""].filter(Boolean).join(" ");
 }
 
-/** 候補の 1 ページの件数（#608。NL2SQL の追加読み込みと同じ 50 件ずつ）。 */
-export const TARGET_PAGE_SIZE = 50;
+/** 候補の 1 ページの件数（#608。一覧の既定と同じ 100 件ずつ。#7208）。 */
+export const TARGET_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 /** `ids` の問い合わせ 1 回で読む ID の数（3 製品の backend の上限 100）。 */
 const TARGET_IDS_PER_REQUEST = 100;
 
@@ -449,7 +450,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
       });
   }, [permissionByCode, roleSearchText, roles, search, sort]);
 
-  // 一覧は 25 件ずつのページ（表示件数は選べる）。検索語・並べ替えが変わったら 1 ページ目へ戻す（#1891）。
+  // 一覧は 100 件ずつのページ（表示件数は選べる）。検索語・並べ替えが変わったら 1 ページ目へ戻す（#1891）。
   const roleList = usePagedSelectionList({
     items: filteredRoles,
     getKey: (role) => role.role_id,

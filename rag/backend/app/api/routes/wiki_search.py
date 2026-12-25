@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT
 from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
 from pr_backend_core.observability.tracing import operation_trace
 
@@ -255,7 +256,7 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         q: Annotated[str, Query(min_length=1, max_length=8000)],
         scope: WikiExplorer = resolve_scope,
         offset: Offset = 0,
-        limit: PageSize = 25,
+        limit: PageSize = DEFAULT_PAGE_LIMIT,
     ) -> ApiResponse[WikiSearchHits]:
         """ページ送り・図内検索・KB の範囲の読み出し（実行履歴に残さない）。"""
         if not q.strip():
@@ -267,7 +268,7 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         q: Annotated[str, Query(min_length=1, max_length=8000)],
         scope: WikiExplorer = resolve_scope,
         offset: Offset = 0,
-        limit: PageSize = 25,
+        limit: PageSize = DEFAULT_PAGE_LIMIT,
     ) -> StreamingResponse:
         """検索ボタンの 1 回。プロファイルの範囲だけにあり、実行履歴に残す（#6128・#6247）。"""
         if not q.strip():

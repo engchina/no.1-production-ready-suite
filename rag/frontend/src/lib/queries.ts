@@ -6,7 +6,7 @@ import {
   DATABASE_STATUS_QUERY_KEY,
   SYSTEM_TABLES_QUERY_KEY,
 } from "@production-ready/system-settings";
-import { DEFAULT_RUN_PERIOD, retryDataLoad, runPeriodSince, type RunPeriod } from "@production-ready/ui";
+import { DEFAULT_PAGE_SIZE, DEFAULT_RUN_PERIOD, retryDataLoad, runPeriodSince, type RunPeriod } from "@production-ready/ui";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -1316,7 +1316,7 @@ export function useArchiveKnowledgeBase() {
 }
 
 /** 選択肢として 1 回に取得する KB の件数。これを超える分は「さらに表示」で次のページを取る。 */
-export const KNOWLEDGE_BASE_SEARCH_PAGE_SIZE = 50;
+export const KNOWLEDGE_BASE_SEARCH_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 /**
  * KB を選ぶ UI 用のサーバー側検索（名前・説明の部分一致 + ページング。#302）。

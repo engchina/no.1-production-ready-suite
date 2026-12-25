@@ -1843,7 +1843,7 @@ def test_thread_api_lists_and_continues_conversation(
     assert thread["run_count"] == 2
 
     assert listed.json()["data"]["total"] >= 1
-    assert listed.json()["data"]["limit"] == 25
+    assert listed.json()["data"]["limit"] == 100
     assert listed.json()["data"]["offset"] == 0
 
     detail = client.get(f"/api/threads/{thread_id}")

@@ -2,6 +2,7 @@ import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } 
 import { ScopeExpressionEditor } from "./ScopeExpressionEditor";
 import { canonicalExpression, entitlementExpression, expressionError, expressionCounts } from "./scope-expression";
 import {
+  DEFAULT_PAGE_SIZE,
   MessageText,
   apiErrorMessage,
   Button,
@@ -123,7 +124,7 @@ type ScrollPositionSnapshot = {
 
 const ADMIN_EXECUTE_CONFIRMATION = "ADMIN_EXECUTE";
 const ADMIN_RESET_CONFIRMATION = "ADMIN_RESET";
-const TARGET_OBJECT_PAGE_SIZE = 50;
+const TARGET_OBJECT_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 function loadErrorMessage(cause: unknown) {
   return cause instanceof Error && cause.message.trim()

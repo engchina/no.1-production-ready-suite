@@ -88,9 +88,7 @@ def _matches_target_query(query: str, *values: str | None) -> bool:
 @router.get("/security/access-targets/agents", response_model=ApiResponse[Page[AgentTargetData]])
 def list_agent_access_targets(
     request: Request,
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=50, max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))
-    ],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))],
     q: Annotated[str, Query(max_length=200)] = "",
     ids: Annotated[list[str] | None, Query(max_length=ACCESS_TARGET_PAGE_LIMIT_MAX)] = None,
 ) -> ApiResponse[Page[AgentTargetData]]:

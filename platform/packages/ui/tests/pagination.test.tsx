@@ -39,14 +39,14 @@ function probe(list: readonly string[], pageSize?: number, options?: UsePaginati
 }
 
 describe("usePagination", () => {
-  it("既定は 25 件/ページで 1 ページ目から", () => {
-    // 決定 D-1952（docs/decisions/D-1952-list-default-page-size-25.md）を確かめる。
-    expect(DEFAULT_PAGE_SIZE).toBe(25);
-    const result = probe(Array.from({ length: 60 }, (_, index) => `item-${index + 1}`));
+  it("既定は 100 件/ページで 1 ページ目から", () => {
+    // 決定 D-7208（docs/decisions/D-7208-list-default-page-size-100.md）を確かめる。
+    expect(DEFAULT_PAGE_SIZE).toBe(100);
+    const result = probe(Array.from({ length: 210 }, (_, index) => `item-${index + 1}`));
     expect(result.page).toBe(1);
     expect(result.totalPages).toBe(3);
-    expect(result.pageItems).toHaveLength(25);
-    expect(result.range).toEqual({ start: 1, end: 25, total: 60 });
+    expect(result.pageItems).toHaveLength(100);
+    expect(result.range).toEqual({ start: 1, end: 100, total: 210 });
   });
 
   it("制御式の page で保持したページを最初の描画から出す（作業状態の復元）", () => {
@@ -302,7 +302,7 @@ describe("PageSizeSelect", () => {
     expect(html).toContain("表示件数");
     expect(html).toContain("30 件");
     expect(html).toContain('data-value="30"');
-    // 決定 D-1952（docs/decisions/D-1952-list-default-page-size-25.md）を確かめる。
+    // 決定 D-7208（docs/decisions/D-7208-list-default-page-size-100.md）を確かめる。
     expect(PAGE_SIZE_OPTIONS).toEqual([10, 25, 50, 100]);
   });
 });

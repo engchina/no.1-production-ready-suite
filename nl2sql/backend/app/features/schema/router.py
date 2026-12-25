@@ -64,7 +64,7 @@ def catalog_head(
 @router.get("/objects", response_model=ApiResponse[SchemaObjectPage])
 def search_objects(
     response: Response,
-    paging: Annotated[CursorParams, Depends(cursor_params(default=50, max_limit=100))],
+    paging: Annotated[CursorParams, Depends(cursor_params(max_limit=100))],
     q: str = "",
     owner: str = "",
     type: str = "",  # noqa: A002 - public query parameter name

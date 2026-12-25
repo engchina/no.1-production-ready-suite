@@ -13,8 +13,8 @@ from app.schemas.common import ApiResponse
 from app.schemas.wiki import KnowledgeBaseWikiData, KnowledgeBaseWikiDocument
 
 router = APIRouter()
-# 文書ごとの状態の一覧のページ（画面の既定 25 件・選択肢 10/25/50/100）。
-Paging = Annotated[OffsetParams, Depends(offset_params(default=25, max_limit=100))]
+# 文書ごとの状態の一覧のページ（画面の既定 100 件・選択肢 10/25/50/100）。
+Paging = Annotated[OffsetParams, Depends(offset_params(max_limit=100))]
 
 
 @router.get("/{knowledge_base_id}/wiki", response_model=ApiResponse[KnowledgeBaseWikiData])

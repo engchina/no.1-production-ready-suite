@@ -78,7 +78,7 @@ def permission_catalog() -> ApiResponse[list[PermissionData]]:
 # 権限管理の「利用できる対象」の候補のページング（#608）。画面は 50 件ずつ読み、選択済みの名前は
 # `ids` で読む。1 ページの上限は 3 製品で同じ `ACCESS_TARGET_PAGE_LIMIT_MAX`（#1266）。
 AccessTargetPaging = Annotated[
-    OffsetParams, Depends(offset_params(default=50, max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))
+    OffsetParams, Depends(offset_params(max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))
 ]
 
 

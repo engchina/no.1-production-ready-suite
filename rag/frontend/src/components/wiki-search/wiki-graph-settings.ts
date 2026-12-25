@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "@production-ready/ui";
 /**
  * Wiki の図の操作の決め（#5922）。利用者の判断（2026-11-27）で決めた値を 1 か所に置き、変えるときはここだけを直す。
  *
@@ -14,9 +15,9 @@ export interface WikiGraphSettings {
 }
 
 export const WIKI_GRAPH_SETTINGS: Readonly<WikiGraphSettings> = {
-  resultPage: 25,
+  resultPage: DEFAULT_PAGE_SIZE,
   knowledgeBaseSearch: "add",
   activate: "expand",
 };
 
-export const WIKI_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+export const WIKI_PAGE_SIZE_OPTIONS = PAGE_SIZE_OPTIONS;

@@ -70,7 +70,7 @@ async def _display_names(items: list[GraphBuild]) -> None:
 @router.get("/builds")
 async def list_builds(
     knowledge_base_id: str,
-    paging: Annotated[OffsetParams, Depends(offset_params(default=20, max_limit=100))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=100))],
 ) -> ApiResponse[Page[GraphBuild]]:
     response = await _run(knowledge_base_id, lambda jobs: jobs.history(paging.limit, paging.offset))
     if response.data:

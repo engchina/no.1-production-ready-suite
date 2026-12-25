@@ -22,6 +22,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 
 import {
+  DEFAULT_PAGE_SIZE,
   MessageText,
   apiErrorMessage,
   Button,
@@ -149,8 +150,8 @@ type ActionResult = { origin: ActionResultOrigin; tone: FeedbackTone; message: s
 const DEFAULT_FEEDBACK_MANAGEMENT_VIEW: FeedbackManagementView = "appFeedback";
 /** フィードバック履歴の一覧 + 詳細（ListDetailLayout）の識別子（幅の保存 key と data-testid。#2283）。 */
 const APP_FEEDBACK_LIST_DETAIL_ID = "feedback-management";
-/** Select AI feedback の既定の表示件数（一覧の既定は 25 件。選択肢は 10 / 25 / 50 / 100。#1891）。 */
-const SELECT_AI_FEEDBACK_PAGE_SIZE = 25;
+/** Select AI feedback の既定の表示件数（一覧の既定は 100 件。選択肢は 10 / 25 / 50 / 100。#1891）。 */
+const SELECT_AI_FEEDBACK_PAGE_SIZE: number = DEFAULT_PAGE_SIZE;
 
 const FEEDBACK_MANAGEMENT_TABS: Array<DbObjectTab<FeedbackManagementView>> = [
   { id: "appFeedback", label: t("feedbackManagement.tabs.appFeedback"), icon: MessageSquareText },

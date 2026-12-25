@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT, offset_fetch_binds, offset_fetch_clause
 from pr_backend_core.observability.model_purpose import model_purpose_attributes
 from pr_backend_core.observability.model_usage import UNMEASURED_SOURCE_ATTRIBUTE
 from pr_backend_core.observability.tracing import observed_span
@@ -3113,7 +3113,7 @@ class OracleNl2SqlAdapter:
         return attributes
 
     def list_select_ai_feedback_entries(
-        self, *, profile_name: str, limit: int = 25, offset: int = 0
+        self, *, profile_name: str, limit: int = DEFAULT_PAGE_LIMIT, offset: int = 0
     ) -> dict[str, Any]:
         """List one offset page of a DBMS_CLOUD_AI profile feedback vector table.
 

@@ -1,4 +1,6 @@
 import {
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
   MessageText,
   ActionMenuButton, Button, Card, CombinedBanner, DataTable, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, ListCount,
   ListScrollRegion, Pagination, ProcessingIndicator, REFRESH_REVEAL_DELAY_MS, RowTitleButton, SelectField, Skeleton,
@@ -22,7 +24,6 @@ import { GraphChatButton } from "./GraphChatButton";
 
 const labels = explorerLabels(t("graph.title"));
 const empty = { value: "", label: t("graph.select") };
-const LIST_PAGE_SIZES = [10, 25, 50, 100];
 /** 右の詳細の幅。Wiki 検索と同じ（広い画面で 26rem。#7146）。 */
 export const INSPECTOR_COLUMNS = "grid-cols-[minmax(0,1fr)_22rem] @min-[78rem]:grid-cols-[minmax(0,1fr)_26rem]";
 function compactName(name: string) {
@@ -74,7 +75,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const [filter, setFilter] = useState("");
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(new Set());
   const [sources, setSources] = useState(allSources);
-  const [listSize, setListSize] = useState(25);
+  const [listSize, setListSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [layoutSlot, setLayoutSlot] = useState<HTMLElement | null>(null);
   const [hits, setHits] = useState<ReadonlySet<string>>(new Set());
   const [target, setTarget] = useState<{ id: string }>();
@@ -382,7 +383,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
                   { key: "relations", header: t("wiki.graph.relationCount"), align: "right", className: "tnum whitespace-nowrap", render: (item) => item.relations ?? "—" },
                 ]} />
               <Pagination page={paging.page} totalPages={paging.totalPages} onPageChange={paging.setPage} range={paging.range}
-                pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={LIST_PAGE_SIZES} labels={paginationLabels()} ariaLabel={t("wiki.search.list")} />
+                pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={PAGE_SIZE_OPTIONS} labels={paginationLabels()} ariaLabel={t("wiki.search.list")} />
             </div>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="paths" value={view} className={`space-y-3 ${column}`}>

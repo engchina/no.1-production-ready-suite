@@ -400,7 +400,7 @@ async def list_compare_models() -> ApiResponse[list[dict[str, str]]]:
 
 @router.get("/conversations", response_model=ApiResponse[ChatHistoryPage[ConversationSummary]])
 async def list_conversations(
-    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=200))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
     search_answer_profile_id: str | None = Query(default=None, max_length=128),
 ) -> ApiResponse[ChatHistoryPage[ConversationSummary]]:
     """会話一覧を返す。読み取りの失敗は API の失敗にする（#4217）。

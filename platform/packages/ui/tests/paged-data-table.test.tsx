@@ -6,7 +6,7 @@ import { INFORMATION_LIST_SCROLL_CLASS, INFORMATION_TABLE_ROW_CLASS } from "../s
 
 type Row = { id: string; name: string };
 
-const rows: Row[] = Array.from({ length: 53 }, (_, index) => ({ id: `r${index + 1}`, name: `ROW-${index + 1}` }));
+const rows: Row[] = Array.from({ length: 203 }, (_, index) => ({ id: `r${index + 1}`, name: `ROW-${index + 1}` }));
 
 const labels: Partial<PaginationLabels> = {
   summary: ({ start, end, total }) => `${start}–${end} / ${total} 件`,
@@ -29,25 +29,25 @@ function render(props: Partial<Parameters<typeof PagedDataTable<Row>>[0]> = {}) 
 }
 
 describe("PagedDataTable", () => {
-  it("既定は 25 件/ページで、表頭の固定・行の最小高さと、直下の Pagination を出す", () => {
+  it("既定は 100 件/ページで、表頭の固定・行の最小高さと、直下の Pagination を出す", () => {
     const html = render({ paginationTestId: "pager" });
     expect(html).toContain("ROW-1<");
-    expect(html).toContain("ROW-25<");
-    expect(html).not.toContain("ROW-26<");
+    expect(html).toContain("ROW-100<");
+    expect(html).not.toContain("ROW-101<");
     expect(html).toContain("sticky");
     expect(html).toContain(INFORMATION_TABLE_ROW_CLASS);
     expect(html).toContain('data-testid="pager"');
-    expect(html).toContain("1–25 / 53 件");
+    expect(html).toContain("1–100 / 203 件");
     expect(html).toContain("1 / 3 ページ");
     expect(html).toContain('aria-label="ページ送り"');
   });
 
   it("制御式の page で保持したページを出し、一覧ごとの aria-label で上書きできる", () => {
     const html = render({ page: 3, onPageChange: () => undefined, paginationAriaLabel: "Run のページ" });
-    expect(html).toContain("ROW-51<");
-    expect(html).toContain("ROW-53<");
-    expect(html).not.toContain("ROW-50<");
-    expect(html).toContain("51–53 / 53 件");
+    expect(html).toContain("ROW-201<");
+    expect(html).toContain("ROW-203<");
+    expect(html).not.toContain("ROW-200<");
+    expect(html).toContain("201–203 / 203 件");
     expect(html).toContain('aria-label="Run のページ"');
   });
 
@@ -66,7 +66,7 @@ describe("PagedDataTable", () => {
     expect(html).toContain("sticky");
     expect(html).toContain('role="region"');
     expect(html).toContain('tabindex="0"');
-    expect(html).toContain("1–25 / 53 件");
+    expect(html).toContain("1–100 / 203 件");
     expect(html).not.toContain("overflow-visible");
   });
 
