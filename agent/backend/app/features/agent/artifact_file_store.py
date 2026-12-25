@@ -9,16 +9,17 @@
   メモリ、Oracle は `AGENT_RUNTIME_ARTIFACT_FILES` の BLOB）。一覧・Run の snapshot・イベント・
   ログ・API の JSON・MCP の結果に中身（バイト列・base64）を載せない。
 - **検査**: 形式は `FILE_ARTIFACT_EXTENSIONS` だけ。大きさは設定
-  `AGENT_ARTIFACT_FILE_MAX_BYTES` まで。OOXML の 3 つは中身の zip の署名を、文字の形式（Markdown・
-  CSV・JSON・テキスト）は UTF-8 で読めることを確かめる（#5867・#5130）。ファイル名は安全な形に
-  直し（`safe_file_name`）、拡張子は MIME から決める。合わないファイルは保存せず
-  `ArtifactFileError`（成功にしない）。
+  `AGENT_ARTIFACT_FILE_MAX_BYTES` まで。OOXML の 3 つは中身の zip の署名を、PDF は PDF の署名を、
+  文字の形式（Markdown・CSV・JSON・テキスト）は UTF-8 で読めることを確かめる（#5867・#5130）。
+  ファイル名は安全な形に直し（`safe_file_name`）、拡張子は MIME から決める。
+  合わないファイルは保存せず `ArtifactFileError`（成功にしない）。
 - **読み出し**: ダウンロードの API だけが読む（Run の詳細と同じ認可）。保存した sha256 と合わない
   中身は返さない。
 - **消え方**: Run の行を消すとき（`runtime_checkpoint_store.write_entities` の削除の印）に、同じ
   transaction でその Run のファイルも消す。全再作成はテーブルごと消す。確かめていない回答を拒答に
   置き換える Run（業務 Agent の設定が拒答）は、その Run のファイルの成果物と中身を消す（#5912。
-  `runtime_repository.record_tool_grounding`）。
+  `runtime_repository.record_tool_grounding`）。PDF だけを渡すときの元のファイルも、PDF を保存した
+  後に消す（#7197。`runtime_repository.save_file_artifact` の `replaces`）。
 - **入口**: ツールの handler は `save_tool_file` を呼ぶ（参照だけを返す。失敗はツールのエラー）。
 """
 
@@ -39,6 +40,8 @@ ARTIFACT_FILE_TABLE = "AGENT_RUNTIME_ARTIFACT_FILES"
 FILE_ARTIFACT_KIND = "file"
 # Markdown のファイル（#5867。文字コードは UTF-8 だけ。ダウンロードの Content-Type にもなる）。
 MARKDOWN_MIME_TYPE = "text/markdown; charset=utf-8"
+# PDF のファイル（#7197。先頭の署名が違う中身は保存しない）。
+PDF_MIME_TYPE = "application/pdf"
 # OOXML の形式（zip の入れ物。先頭の署名が違う中身は保存しない）。
 _OOXML_EXTENSIONS: Mapping[str, str] = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
@@ -54,9 +57,10 @@ _TEXT_EXTENSIONS: Mapping[str, str] = {
 }
 # 保存できる形式（MIME → 拡張子）。足すときは画面の `FILE_ARTIFACT_KIND` の表示も確かめる。
 FILE_ARTIFACT_EXTENSIONS: Mapping[str, str] = MappingProxyType(
-    {**_OOXML_EXTENSIONS, **_TEXT_EXTENSIONS}
+    {**_OOXML_EXTENSIONS, PDF_MIME_TYPE: ".pdf", **_TEXT_EXTENSIONS}
 )
 _ZIP_SIGNATURE = b"PK\x03\x04"
+_PDF_SIGNATURE = b"%PDF-"
 # ファイル名の長さの上限（拡張子を含む文字数）と、名前が空になったときの名前。
 FILE_NAME_MAX_CHARS = 120
 DEFAULT_FILE_STEM = "file"
@@ -135,7 +139,9 @@ def checked_file(file_name: str, mime_type: str, data: bytes, *, max_bytes: int)
             f"ファイルが大きすぎます（{len(data)} バイト。上限は {max_bytes} バイト）。"
             "内容を減らして作り直してください。",
         )
-    if mime in _OOXML_EXTENSIONS and not data.startswith(_ZIP_SIGNATURE):
+    if (mime in _OOXML_EXTENSIONS and not data.startswith(_ZIP_SIGNATURE)) or (
+        mime == PDF_MIME_TYPE and not data.startswith(_PDF_SIGNATURE)
+    ):
         raise ArtifactFileError(FILE_INVALID, "ファイルの中身が形式と合いません。")
     if mime in _TEXT_EXTENSIONS:
         try:
@@ -178,13 +184,19 @@ def attachment_disposition(file_name: str) -> str:
 
 
 def save_tool_file(
-    run_id: str | None, *, file_name: str, mime_type: str, data: bytes
+    run_id: str | None,
+    *,
+    file_name: str,
+    mime_type: str,
+    data: bytes,
+    replaces: str | None = None,
 ) -> dict[str, Any]:
     """ツールの handler が、作ったファイルを Run の成果物として残す入口。
 
     成果物の参照（`artifact_id` とファイル名・MIME・大きさ・sha256）を返す。handler はこの参照を
     結果に入れて返し、中身を結果に入れない。保存できなければ `ExternalToolError`
-    （`tool_registry.invoke` が失敗の結果にする。成功にしない）。
+    （`tool_registry.invoke` が失敗の結果にする。成功にしない）。`replaces` は、このファイルと
+    入れ替えて外す成果物の ID。
     """
     from app.features.agent.runtime import runtime_repository
     from app.features.agent.tools import ExternalToolError
@@ -193,7 +205,7 @@ def save_tool_file(
         raise ExternalToolError(FILE_RUN_CLOSED, "実行の外ではファイルを保存できません。")
     try:
         artifact = runtime_repository.save_file_artifact(
-            run_id, file_name=file_name, mime_type=mime_type, data=data
+            run_id, file_name=file_name, mime_type=mime_type, data=data, replaces=replaces
         )
     except ArtifactFileError as exc:
         raise ExternalToolError(exc.code, str(exc)) from exc
@@ -278,6 +290,7 @@ __all__ = [
     "FILE_ARTIFACT_KIND",
     "FILE_NAME_MAX_CHARS",
     "MARKDOWN_MIME_TYPE",
+    "PDF_MIME_TYPE",
     "ArtifactFile",
     "ArtifactFileError",
     "attachment_disposition",

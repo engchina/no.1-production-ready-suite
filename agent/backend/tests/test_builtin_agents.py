@@ -14,6 +14,7 @@ from app.features.agent.builtin_runtime import agent_mcp_requirements, agent_too
 from app.features.agent.data_scope import AgentDataScope
 from app.features.agent.docx_tool import DOCX_CREATE_TOOL
 from app.features.agent.markdown_tool import MARKDOWN_CREATE_TOOL
+from app.features.agent.pdf_tool import PDF_CREATE_TOOL
 from app.features.agent.pptx_tool import PPTX_CREATE_TOOL
 from app.features.agent.runtime import (
     BUILTIN_AGENT_IDS,
@@ -29,6 +30,7 @@ from app.features.agent.runtime import (
 from app.features.agent.skills import (
     DOCX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
+    PDF_CREATE_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     RAG_CHAT_AND_DATA_SKILL_ID,
     RAG_CHAT_SKILL_ID,
@@ -84,8 +86,15 @@ FILE_CREATE_SKILL_IDS = [
     DOCX_CREATE_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
+    PDF_CREATE_SKILL_ID,
 ]
-FILE_CREATE_TOOLS = [XLSX_CREATE_TOOL, DOCX_CREATE_TOOL, PPTX_CREATE_TOOL, MARKDOWN_CREATE_TOOL]
+FILE_CREATE_TOOLS = [
+    XLSX_CREATE_TOOL,
+    DOCX_CREATE_TOOL,
+    PPTX_CREATE_TOOL,
+    MARKDOWN_CREATE_TOOL,
+    PDF_CREATE_TOOL,
+]
 SOURCE_CHOICE_STEP = (
     "## Step 1: 必要な情報源を選ぶ\n"
     "問いと途中の結果から、資料と業務データのどちらが要るかを判断してツールを呼ぶ。"
@@ -537,6 +546,67 @@ def test_changed_rag_agent_keeps_user_content(agent_id: str) -> None:
     assert _content(agent) == changed
     assert agent.published_version == 1
     assert len(agent.versions) == 1
+
+
+def _previous_file_agent() -> dict[str, Any]:
+    """#7197 で PDF 作成のスキルを足す前のファイル作成アシスタント。"""
+    current = _content(_agent(AgentRuntimeRepository(), "file-create"))
+    return {
+        **current,
+        "description": current["description"].replace("・PDF の", " の"),
+        "skill_ids": FILE_CREATE_SKILL_IDS[:-1],
+    }
+
+
+def test_unchanged_file_agent_gets_the_pdf_skill() -> None:
+    previous = _previous_file_agent()
+    repository = AgentRuntimeRepository()
+    load_state(repository, AgentRuntimeSnapshot(agents=[_builtin("file-create", previous)]))
+
+    agent = _agent(repository, "file-create")
+    assert agent.skill_ids == FILE_CREATE_SKILL_IDS
+    assert "PDF" in agent.description
+    assert agent.published_version == 2
+    assert [item.skill_ids for item in agent.versions] == [
+        FILE_CREATE_SKILL_IDS[:-1],
+        FILE_CREATE_SKILL_IDS,
+    ]
+    assert agent.unpublished_changes is False
+    # 保存し直して読み込んでも、版は増えない（冪等）。
+    load_state(repository, export_state(repository))
+    assert _agent(repository, "file-create").published_version == 2
+
+
+def test_file_agent_restored_to_the_previous_version_is_not_migrated_again() -> None:
+    """移した後に管理者が前の版へ戻したら、読み直しても PDF のスキルを足し直さない。"""
+    repository = AgentRuntimeRepository()
+    saved = _builtin("file-create", _previous_file_agent())
+    load_state(repository, AgentRuntimeSnapshot(agents=[saved]))
+    repository.restore_agent_version("file-create", 1)
+    before = _agent(repository, "file-create")
+    assert before.skill_ids == FILE_CREATE_SKILL_IDS[:-1]
+
+    load_state(repository, export_state(repository))
+
+    after = _agent(repository, "file-create")
+    assert _content(after) == _content(before)
+    assert after.published_version == before.published_version
+    assert len(after.versions) == len(before.versions)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"instructions": "利用者が変えた指示。"}, {"skill_ids": [XLSX_CREATE_SKILL_ID]}],
+    ids=["instructions", "skills"],
+)
+def test_changed_file_agent_keeps_user_content(change: dict[str, Any]) -> None:
+    changed = {**_previous_file_agent(), **change}
+    repository = AgentRuntimeRepository()
+    load_state(repository, AgentRuntimeSnapshot(agents=[_builtin("file-create", changed)]))
+
+    agent = _agent(repository, "file-create")
+    assert _content(agent) == changed
+    assert agent.published_version == 1
 
 
 @pytest.mark.parametrize("agent_id", BUILTIN_AGENT_IDS)
