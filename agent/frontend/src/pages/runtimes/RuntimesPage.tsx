@@ -130,7 +130,7 @@ export function RuntimesPage() {
                       // 実行できない理由と、直す場所を出す（モデルの設定はシステム設定の権限がある利用者だけが開ける）。
                       <Banner severity="warning" title={t("runtime.builtin.notReadyTitle")}>
                         <div className="space-y-3">
-                          <p>{data.message ?? t("runtime.builtin.notReadyDefault")}</p>
+                          <p><MessageText text={data.message ?? t("runtime.builtin.notReadyDefault")} /></p>
                           {hasPermission(MENU_PERMISSIONS.settingsModel) ? (
                             <ButtonLink
                               to={APP_ROUTES.settingsModel}
@@ -256,8 +256,8 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
                     ) : undefined,
                   children: (
                     <div className="space-y-2" data-testid="runtime-storage-fix">
-                      <p>{t(storageReasonKey(status))}</p>
-                      <p>{t(storageFixKey(status))}</p>
+                      <p><MessageText text={t(storageReasonKey(status))} /></p>
+                      <p><MessageText text={t(storageFixKey(status))} /></p>
                       {/* 既定（auto）なら設定は要らない。メモリなどを明示しているときだけ、直す値を出す。 */}
                       {status.configured_backend !== "auto" && status.reason !== "restart_required" ? (
                         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

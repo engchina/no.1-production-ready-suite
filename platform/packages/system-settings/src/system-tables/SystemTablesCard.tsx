@@ -920,7 +920,7 @@ function schemaNoticeItem({
       testId: "system-tables-destructive-migrations",
       children: (
         <>
-          <p>{text(`settings.database.systemTables.destructive.plan.${status}`, { count })}</p>
+          <p><MessageText text={text(`settings.database.systemTables.destructive.plan.${status}`, { count })} /></p>
           <DestructiveMigrationList migrations={destructiveMigrations} />
           {differences}
           <p className="mt-2">
@@ -938,7 +938,7 @@ function schemaNoticeItem({
     testId: "system-tables-schema-notice",
     children: (
       <>
-        <p>{text(`settings.database.systemTables.statusHint.${status}`)}</p>
+        <p><MessageText text={text(`settings.database.systemTables.statusHint.${status}`)} /></p>
         {differences}
       </>
     ),

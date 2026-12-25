@@ -985,7 +985,7 @@ function DbAdminChatStatement({
                   <>
                     <p className="break-words">{statement.blocked_reason}</p>
                     <p className="mt-2 text-xs">
-                      {t(unknownColumns ? "dbAdminChat.blocked.unknownColumnHint" : "dbAdminChat.blocked.hint")}
+                      <MessageText text={t(unknownColumns ? "dbAdminChat.blocked.unknownColumnHint" : "dbAdminChat.blocked.hint")} />
                     </p>
                   </>
                 ),

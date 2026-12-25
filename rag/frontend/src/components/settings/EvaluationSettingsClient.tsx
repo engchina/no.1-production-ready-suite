@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   PageBody,
   Card,
   RadioOptionGroup,
@@ -241,7 +242,7 @@ function SuiteMetrics({ suite }: { suite: EvaluationSuiteStatusData | null }) {
                     </span>
                   </dt>
                   <dd className="mt-1 space-y-1.5 text-xs leading-relaxed text-fg-muted">
-                    <p>{metricDescription(metric)}</p>
+                    <p><MessageText text={metricDescription(metric)} /></p>
                     {STANDARD_ANSWER_METRICS.has(metric) ? (
                       <StatusBadge
                         variant="info"

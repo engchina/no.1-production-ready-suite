@@ -1191,10 +1191,10 @@ function KnowledgeBaseIssuesBanner({
         ) : null}
         {missing.length > 0 ? (
           <p className="break-words">
-            {t("searchAnswerProfiles.knowledgeBaseIssues.missing", {
+            <MessageText text={t("searchAnswerProfiles.knowledgeBaseIssues.missing", {
               count: missing.length,
               names: issueNames(missing.map((item) => item.id)),
-            })}
+            })} />
           </p>
         ) : null}
         {allUnavailable ? (

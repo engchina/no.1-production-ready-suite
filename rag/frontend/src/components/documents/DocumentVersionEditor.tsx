@@ -240,9 +240,9 @@ function ReplacementImpact({ document, replacementId }: { document: DocumentDeta
             <li key={kb.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="min-w-0 break-words font-medium">{kb.name}</span>
               <span className="text-fg-muted">
-                {!replacement
+                <MessageText text={!replacement
                   ? t(detail.isError ? "documents.version.unknown" : "documents.version.checking")
-                  : t(memberIds.has(kb.id) ? "documents.version.member" : "documents.version.missing")}
+                  : t(memberIds.has(kb.id) ? "documents.version.member" : "documents.version.missing")} />
               </span>
             </li>
           ))}

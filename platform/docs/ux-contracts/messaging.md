@@ -388,7 +388,7 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
 ### 4.1 文末を優先した折り返し
 
 - Toast / Banner / FormStatus / FieldError / ConfirmDialog / ErrorState / EmptyState の文字列は、共有 UI の `<MessageText>` で描く。
-- **説明文も同じ**（#7190）：ページ・カード・区画の説明、入力欄の補足文、ファイルを置く欄の案内、画面に直接書く説明の `<p>` は、`<MessageText text={...} />` で描く。共有部品（`PageHeader`・`PageBody`・`CardDescription`・`TextField` などの `helper`）に文字列で渡せば、部品が描く。対象外は AI の回答・文書の原文・表のセル・ログ・ボタン・1 行に切り詰める選択肢の説明。3 製品の e2e はテストの終わりに、画面の文言が文の途中で折り返していないことを確かめる（`findMidSentenceWraps`）。
+- **説明文も同じ**（#7190）：ページ・カード・区画の説明、入力欄の補足文、ファイルを置く欄の案内、画面に直接書く説明の `<p>` は、`<MessageText text={...} />` で描く。共有部品（`PageHeader`・`PageBody`・`CardDescription`・`TextField` などの `helper`）に**文字列 1 つ**で渡せば、部品が描く（要素や複数の子で渡すと対象外になるので、中で `<MessageText>` を使う）。対象外は AI の回答・文書の原文・表のセル・ログ・ボタン・1 行に切り詰める選択肢の説明。3 製品の e2e はテストの終わりに、画面の文言が文の途中で折り返していないことを確かめる（`findMidSentenceWraps`）。前後に別の文字が付いた文、サーバーが返した文、テストの途中の画面は見つけられない。
 - 改行・タブ・連続した空白は 1 つの空白にし、`。！？；` と英語の `.?!` を文末の候補にする。小数・version・URL の中の `.` では分けない。
 - 文ごとに atomic inline box で描き、**幅が足りないときだけ文末を優先して折り返す**。文ごとに必ず改行してはならない。
 - 1 文の中で折り返すときは**文節で折り返し、語の途中で切らない**（「…完了しま / した。」にしない。#899）。メッセージの部品の本文は共有の CSS の `.pr-message-text`（`word-break: auto-phrase` / `text-wrap: pretty`）を持つ。Chrome / Edge 119+ で効き、Firefox・Safari は禁則処理つきの通常の折り返しのまま。製品でメッセージに `word-break` などを書かない。指定は本文全体（`body`）ではなくメッセージの部品だけにする（表・チップなどの狭い面で文節がはみ出すため。デザインシステム README §4「メッセージの本文の折り返し」）。

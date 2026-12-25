@@ -108,7 +108,7 @@ export function DocumentSummaryPanel({
                     title: t("documents.summary.failedTitle"),
                     children: (
                       <div className="space-y-1">
-                        <p>{t(view.failure)}</p>
+                        <p><MessageText text={t(view.failure)} /></p>
                         {state.enabled && canRegenerate ? <p><MessageText text={t("documents.summary.failedHint")} /></p> : null}
                       </div>
                     ),

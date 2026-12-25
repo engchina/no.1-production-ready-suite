@@ -3,6 +3,7 @@
  *
  * - 見るのは**製品と共有の画面の文言だけ**。ソースの文字列（i18n の辞書など）に同じ文があるものに限り、
  *   文書の原文・AI の回答・利用者が付けた名前と説明は見ない。`{name}` などの差し込みは、どの値でも同じ文とみなす。
+ * - 前後に別の文字が付いた文、サーバーが返した文、テストの途中の画面は見つけられない。
  * - 見るのはテストの `page` の、終わったときの画面だけ。失敗したテストには重ねない。閉じたページ・遷移の途中は見ない。
  * - 直し方: 説明文を共有の `<MessageText text={...} />` で描く。
  *
@@ -53,6 +54,11 @@ function copyMatchers(): RegExp[] {
   return matchers;
 }
 
+/** ソースにある 2 文以上の文言か（差し込みはどの値でもよい）。 */
+export function isScreenCopy(text: string): boolean {
+  return copyMatchers().some((matcher) => matcher.test(text));
+}
+
 export function withSentenceWrapCheck<T>(base: T): T {
   const sentenceWrapCheck: SentenceWrapFixture = [
     async ({ page }, use, testInfo) => {
@@ -66,7 +72,7 @@ export function withSentenceWrapCheck<T>(base: T): T {
         if (/closed|destroyed|navigat/i.test(String(error))) return;
         throw error;
       }
-      const copy = found.filter((item) => copyMatchers().some((matcher) => matcher.test(item.text)));
+      const copy = found.filter((item) => isScreenCopy(item.text));
       if (copy.length === 0) return;
       throw new Error(
         "説明文が 1 行に入らないのに、「。」の後で改行していません（#7190）。共有の <MessageText text={...} /> で描いてください: " +

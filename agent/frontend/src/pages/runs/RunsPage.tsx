@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, PlayCircle, RefreshCw, X } from "lucide-react";
 import {
+  MessageText,
   notifyRefreshSuccess,
   FieldSkeleton,
   Banner,
@@ -622,7 +623,7 @@ export function RunsPage() {
                               id: "runtime-not-ready",
                               severity: "warning",
                               title: t("runtime.builtin.notReadyTitle"),
-                              children: <p>{runtimeStatus.data.message ?? t("runtime.builtin.notReadyDefault")}</p>,
+                              children: <p><MessageText text={runtimeStatus.data.message ?? t("runtime.builtin.notReadyDefault")} /></p>,
                             }
                           : null,
                         !runnableAgents.length

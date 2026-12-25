@@ -408,7 +408,7 @@ function BatchUploadFailureList({
                     data-surface-tint="warning"
                     className="rounded-full border border-warning-border bg-warning-subtle px-2 py-0.5 text-warning-fg"
                   >
-                    {t(sourceWarningKey(warning))}
+                    <MessageText text={t(sourceWarningKey(warning))} />
                   </span>
                 ))}
               </div>

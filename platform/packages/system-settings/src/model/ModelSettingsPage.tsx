@@ -1240,9 +1240,9 @@ function ConnectionTabContent({
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
-          {messages
+          <MessageText text={messages
             ? t(messages.description)
-            : t("settings.model.connection.primaryDescription")}
+            : t("settings.model.connection.primaryDescription")} />
         </p>
         {primary ? null : (
           <Button

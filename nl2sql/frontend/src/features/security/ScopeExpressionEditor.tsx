@@ -1,6 +1,7 @@
 import { useWorkspaceActive } from "@/components/WorkspaceState";
 import { useDatabaseStatus } from "@/lib/queries";
 import {
+  MessageText,
   FieldError,
   Button,
   ProcessingIndicator,
@@ -549,7 +550,7 @@ function RelatedEditor({
       </legend>
       <p className="text-xs text-fg-muted">{text("expression.sameRecord")}</p>
       <p className="text-xs text-fg-muted">
-        {text("expression.protectedRelated")}
+        <MessageText text={text("expression.protectedRelated")} />
       </p>
       <QueryStatus loading={profiles.isLoading || catalog.isLoading || detail.isLoading} />
       <SearchableSelectField

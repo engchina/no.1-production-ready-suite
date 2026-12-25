@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner, Disclosure, FormActionBar, FormSkeleton, FormStatus, SaveErrorBanner, SelectField,
   TabPanel, Tabs, TimedLoadingState,
 } from "@production-ready/ui";
@@ -107,7 +108,7 @@ function GraphWorkspace({ id, name, editable }: WorkspaceProps) {
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />
           <p className="text-xs text-fg-muted">{data.revision ? t("knowledgeBases.graph.version", { version: data.revision }) : t("knowledgeBases.graph.initial")}</p>
         </div>
-        <p className="text-sm text-fg-muted">{t(`knowledgeBases.graph.hint.${data.config.mode}`)}</p>
+        <p className="text-sm text-fg-muted"><MessageText text={t(`knowledgeBases.graph.hint.${data.config.mode}`)} /></p>
         <GraphTypes data={data} change={change} disabled={disabled} colorDisabled={!canSave || !access.display || save.isPending} />
         {canSave && <>
           {error && <FormStatus tone="danger" message={error} />}

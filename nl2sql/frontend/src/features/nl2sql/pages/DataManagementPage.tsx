@@ -1326,7 +1326,7 @@ export function DataManagementPage() {
             />
             )}
             {syntheticDataResults && <Banner severity={syntheticDataResults.results.rows.length === 0 ? "warning" : "info"}>
-              <p>{t(selectedRun?.preview ? "syntheticPreview.resultHint" : "syntheticRun.currentData")}</p>
+              <p><MessageText text={t(selectedRun?.preview ? "syntheticPreview.resultHint" : "syntheticRun.currentData")} /></p>
               <p>{t("syntheticRun.queryTime", { time: formatDateTime(syntheticQueryTime) })}</p>
               {syntheticDataResults.results.rows.length === 0 && <p><MessageText text={t(resultGeneratedRows === null ? "syntheticRun.unverifiedResult" : resultGeneratedRows > 0 ? "syntheticRun.mismatch" : "syntheticRun.zero")} /></p>}
             </Banner>}

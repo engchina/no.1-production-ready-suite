@@ -17,7 +17,6 @@ import { RowTitleButton } from "./row-title-button";
 import { RUN_FACT_IDENTIFIER_CLASS } from "./run-fact-identifier";
 import { DEFAULT_RUN_STATUS_LABELS, RunStatusBadge, type RunStatus, type RunStatusLabels } from "./run-status";
 import type { SelectFieldOption } from "../ui/select-field";
-import { MessageText } from "../ui/message-text";
 
 /*
  * 実行履歴の一覧（#1955）。3 製品（RAG・NL2SQL・Agent）の「実行履歴」の一覧を同じ列・同じ順・同じ狭い画面の形にする。
@@ -767,13 +766,13 @@ export function RunHistoryTable<T>({
         const usage = toItem(row).usage;
         if (!usage || (usage.tokens == null && !usage.cost && !usage.note)) return labels.notRecorded;
         // 数の無い実行（未計測など）は注記だけを 1 行で出す（「—」と注記を重ねない）。
-        if (usage.tokens == null && !usage.cost) return <span data-run-usage-note=""><MessageText text={usage.note} /></span>;
+        if (usage.tokens == null && !usage.cost) return <span data-run-usage-note="">{usage.note}</span>;
         return (
           <span className="grid justify-items-end">
             <span>{usage.tokens == null || !Number.isFinite(usage.tokens) ? labels.notRecorded : formatPaginationNumber(usage.tokens)}</span>
             {usage.note ? (
               <span className="text-xs" data-run-usage-note="">
-                <MessageText text={usage.note} />
+                {usage.note}
               </span>
             ) : null}
             {usage.cost ? <span className="text-xs">{usage.cost}</span> : null}

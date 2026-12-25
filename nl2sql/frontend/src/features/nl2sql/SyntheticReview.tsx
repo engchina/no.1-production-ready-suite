@@ -88,7 +88,7 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
     {!['applied', 'discarded'].includes(run.review_status ?? '') && <>
       <p className="text-sm text-fg-muted"><MessageText text={t(expired ? "syntheticPreview.expired" : "syntheticPreview.retention")} /></p>
       {canApply && <>
-        <p className="text-sm">{t("syntheticPreview.viewed", { count: run.targets.filter(target => previews[target.table_name]).length, total: run.targets.length })}</p>
+        <p className="text-sm"><MessageText text={t("syntheticPreview.viewed", { count: run.targets.filter(target => previews[target.table_name]).length, total: run.targets.length })} /></p>
         <ExecutionConfirmationField value={confirmation} onChange={setConfirmation}
           confirmed={confirmation.trim() === expected} placeholder={expected} expectedLabel={expected}
           helper={t("syntheticPreview.confirmHint", { phrase: expected })} disabled={pending || stale || !allViewed} />

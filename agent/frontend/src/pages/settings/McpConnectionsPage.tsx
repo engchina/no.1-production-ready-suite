@@ -122,7 +122,7 @@ function McpConnectionNotice({ connection }: { connection: McpConnectionSettings
       {/* 環境変数名は長く区切りがないため、狭い幅では任意の位置で折り返す。 */}
       <ul className="list-disc space-y-1 pl-5 pr-break-anywhere">
         {missing.map((item) => (
-          <li key={item}>{item}</li>
+          <li key={item}><MessageText text={item} /></li>
         ))}
       </ul>
     </Banner>

@@ -863,7 +863,7 @@ function JobView({
                     testId: "evaluation-results-download-error",
                     children: (
                       <div className="min-w-0 space-y-2">
-                        <p>{[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")}</p>
+                        <p><MessageText text={[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")} /></p>
                         <ApiErrorDetailList details={downloadFailure.details} />
                       </div>
                     ),
@@ -1573,7 +1573,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
               <ul className="list-disc space-y-1 pl-5 text-danger-fg">
                 {result.safety_violations.map((violation, index) => (
                   <li key={`${violation.kind}-${violation.tool}-${index}`} className="break-words">
-                    {t(`evaluation.safety.kind.${violation.kind}` as I18nKey, { tool: violation.tool })}
+                    <MessageText text={t(`evaluation.safety.kind.${violation.kind}` as I18nKey, { tool: violation.tool })} />
                   </li>
                 ))}
               </ul>

@@ -1349,8 +1349,7 @@ function ModelTestPanel({
           <>
             {(prediction.inputQuestion !== question || prediction.modelVersion !== modelVersion) && (
               <Banner severity="info" title={t("workspace.previousResult")}>
-                {t("workspace.executedAt", { date: formatDateTime(prediction.finishedAt) })}
-                {" — "}{t("workspace.inputChanged")}
+                {`${t("workspace.executedAt", { date: formatDateTime(prediction.finishedAt) })} — ${t("workspace.inputChanged")}`}
               </Banner>
             )}
             <div className="flex flex-wrap gap-2">

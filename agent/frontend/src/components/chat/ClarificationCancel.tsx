@@ -1,5 +1,5 @@
 import { SearchX } from "lucide-react";
-import { Button } from "@production-ready/ui";
+import { MessageText, Button } from "@production-ready/ui";
 
 import type { ClarificationKind } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -56,7 +56,7 @@ export function ClarificationCancelNote({ kinds, testId }: { kinds: Clarificatio
       {kinds.map((kind) => (
         <li key={kind} className="flex items-center gap-1.5 text-sm text-fg-muted">
           <SearchX size={14} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{t(`chat.clarificationCancel.note.${kind}`)}</span>
+          <span className="min-w-0 break-words"><MessageText text={t(`chat.clarificationCancel.note.${kind}`)} /></span>
         </li>
       ))}
     </ul>

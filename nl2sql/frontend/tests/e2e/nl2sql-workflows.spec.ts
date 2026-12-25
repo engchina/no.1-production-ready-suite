@@ -88,9 +88,7 @@ async function expectBoundedRowLimit(input: Locator, action: Locator) {
   const label = input.locator("xpath=../../..");
   const helper = label.locator("p").first();
   await expect(helper).toContainText("1〜100000 の整数。");
-  // sm（640px）以上は 1 行、375px では折り返して横にスクロールさせない（#1671）。
-  const narrow = (input.page().viewportSize()?.width ?? 1280) < 640;
-  await expect(helper).toHaveCSS("white-space", narrow ? "normal" : "nowrap");
+  // 横にスクロールさせず（#1671）、1 行に入らないときは文の終わりで改行する（#7190。終わりの検査が確かめる）。
   expect(await helper.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   for (const value of ["", "0", "-1", "1.5", "100001"]) {
     await input.fill(value);
@@ -8934,9 +8932,9 @@ test("AI 活用の SELECT SQL 画面は通常 API だけを使用し、更新 SQ
 
   const sqlInput = directSqlInput(page);
   const rowLimitInput = directSql.getByLabel("取得件数上限");
-  const rowLimitHelper = directSql.getByText(
-    "1〜100000 の整数。直接 SQL 実行では取得上限を明示してください。"
-  );
+  const rowLimitHelper = directSql.locator("p").filter({
+    hasText: "1〜100000 の整数。直接 SQL 実行では取得上限を明示してください。",
+  });
   await expect(rowLimitInput).toHaveValue("100");
   await expect(rowLimitHelper).toBeVisible();
   await expect(directSql.getByRole("button", { name: "SQL 入力・結果をリセット" })).toBeDisabled();
@@ -8946,7 +8944,7 @@ test("AI 活用の SELECT SQL 画面は通常 API だけを使用し、更新 SQ
     const range = document.createRange();
     range.selectNodeContents(element);
     return {
-      lines: range.getClientRects().length,
+      lines: new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.bottom))).size,
       height: element.clientHeight,
       lineHeight: parseFloat(getComputedStyle(element).lineHeight),
       overflowX: element.scrollWidth > element.clientWidth,

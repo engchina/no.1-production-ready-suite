@@ -105,7 +105,7 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
     </div>
     <div className={cn("grid min-w-0 gap-3", mobileDetail && "hidden @4xl:grid")}>
     <div className="grid min-w-0 gap-2 rounded-md border border-border bg-surface p-3" data-trace-overview="">
-      <div className="flex items-center justify-between gap-2 text-xs text-fg-muted"><span>{labels.overview}</span><span className="tnum">0 — {formatRunDuration(timing.duration, runLabels.notRecorded)}</span></div>
+      <div className="flex items-center justify-between gap-2 text-xs text-fg-muted"><span><MessageText text={labels.overview} /></span><span className="tnum">0 — {formatRunDuration(timing.duration, runLabels.notRecorded)}</span></div>
       {(["stage", "model", "tool"] as const).map(type => {
         const Icon = CATEGORY_ICON[type];
         return <div key={type} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2">

@@ -412,7 +412,7 @@ export function DocumentProcessingConfigPanel({
       ) : error ? (
         <Banner severity="warning" title={t("flow.buildConfig.loadError")} className="mt-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p>{error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")}</p>
+            <p><MessageText text={error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")} /></p>
             <Button type="button" variant="secondary" size="sm" onClick={onRetry} icon={RotateCcw}>
               {t("common.retry")}
             </Button>

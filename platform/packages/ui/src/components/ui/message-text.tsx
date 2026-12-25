@@ -40,7 +40,7 @@ function skipWhile(text: string, start: number, chars: ReadonlySet<string>): num
  * 句読点の境界を 1 回の走査で求める。正規表現（`[.!?]+…(?=\s|$)`）は `!` の連続で
  * 開始位置ごとに読み直して O(n²) になるため、記号の連続の先頭からだけ読む。
  */
-function collectFallbackBoundaries(text: string): number[] {
+function collectBoundaries(text: string): number[] {
   const boundaries: number[] = [];
   let index = 0;
   while (index < text.length) {
@@ -60,34 +60,17 @@ function collectFallbackBoundaries(text: string): number[] {
   return boundaries;
 }
 
-function collectIntlBoundaries(text: string, locale: string): number[] {
-  if (!("Segmenter" in Intl)) return [];
-  try {
-    const segmenter = new Intl.Segmenter(locale, { granularity: "sentence" });
-    const boundaries: number[] = [];
-    for (const item of segmenter.segment(text)) {
-      let end = item.index + item.segment.length;
-      while (end > item.index && /\s/u.test(text[end - 1] ?? "")) end -= 1;
-      if (end > item.index && end < text.length) boundaries.push(end);
-    }
-    return boundaries;
-  } catch {
-    return [];
-  }
-}
-
 /**
- * 文末単位へ分割する。Intl.Segmenter の結果へ決定論的 fallback 境界を重ね、
- * 全角セミコロンや Segmenter 非対応環境でも同じ折返し機会を作る。
+ * 文末単位へ分割する。全角の文末の記号の後と、空白が続く半角の文末の記号の後だけで分ける。
+ * `Intl.Segmenter` は使わない（`シート名!42-45` や `1.」` の途中を文の終わりとみなすため。#7190）。
  */
-export function segmentMessageText(text: string, locale = "ja"): MessageTextSegment[] {
+export function segmentMessageText(text: string): MessageTextSegment[] {
   const normalized = normalizeMessageText(text);
   if (!normalized) return [];
 
   const boundaries = Array.from(
     new Set([
-      ...collectIntlBoundaries(normalized, locale),
-      ...collectFallbackBoundaries(normalized),
+      ...collectBoundaries(normalized),
       normalized.length,
     ].map((boundary) => {
       if (boundary === normalized.length) return boundary;

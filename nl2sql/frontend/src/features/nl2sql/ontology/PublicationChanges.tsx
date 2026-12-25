@@ -36,7 +36,7 @@ function ChangeItem({ row }: { row: ChangeRow }) {
       <span className="text-xs text-fg-muted">{conceptLabel(row.kind)}</span>
       <StatusBadge variant={STATUS_VARIANT[row.status]} label={t(`markdownOntology.changes.${row.status}`)} />
     </div>
-    <p className="break-words text-sm">{what}</p>
+    <p className="break-words text-sm"><MessageText text={what} /></p>
     {row.issues.map((issue, index) => <p key={`${issue.code ?? ""}-${index}`} className="whitespace-pre-wrap break-words text-sm text-fg-muted">
       {issue.message_ja || issue.message}
     </p>)}

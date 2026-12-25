@@ -1575,8 +1575,8 @@ export function DocumentWorkspace({
             severity: "info",
             body: languagePackBuild ? (
               <div className="space-y-1" data-testid="document-language-pack-building">
-                {processingWatchVisible ? <p>{t(phaseRunningMessageKey(currentProcessingPhase))}</p> : null}
-                <p>{languagePackBuildText(languagePackBuild)}</p>
+                {processingWatchVisible ? <p><MessageText text={t(phaseRunningMessageKey(currentProcessingPhase))} /></p> : null}
+                <p><MessageText text={languagePackBuildText(languagePackBuild)} /></p>
               </div>
             ) : (
               t(phaseRunningMessageKey(currentProcessingPhase))
@@ -1621,7 +1621,7 @@ export function DocumentWorkspace({
         {doc.duplicate_of_document_id ? (
           <Banner severity="warning">
             <div className="space-y-1">
-              <p>{duplicateMessage}</p>
+              <p><MessageText text={duplicateMessage} /></p>
               <p className="text-xs">{t("upload.duplicateForceHint")}</p>
             </div>
           </Banner>
@@ -3102,11 +3102,11 @@ function ChunkPreviewControls({
                 className="col-span-full"
               >
                 <p className="mb-3 text-xs leading-relaxed text-fg-muted">
-                  {t(
+                  <MessageText text={t(
                     form.chunking_strategy === "markdown_heading"
                       ? "settings.chunking.params.headingDescription"
                       : "settings.chunking.params.pageDescription"
-                  )}
+                  )} />
                 </p>
                 <FormGrid>
                   {chunkSizeField}
@@ -3510,7 +3510,7 @@ function SourceProfilePanel({ documentId, profile }: { documentId: string; profi
       {warnings.length > 0 ? (
         <ul className="mt-3 space-y-1 text-xs text-warning-fg">
           {warnings.map((warning) => (
-            <li key={warning}>{t(warning)}</li>
+            <li key={warning}><MessageText text={t(warning)} /></li>
           ))}
         </ul>
       ) : null}
@@ -3760,7 +3760,7 @@ function FailureMessage({ message, code: explicitCode }: { message: string; code
   const code = explicitCode || embeddedCode;
   return (
     <div className="space-y-2">
-      <p className="break-words">{text}</p>
+      <p className="break-words"><MessageText text={text} /></p>
       {code ? <ErrorCodeDetails code={code} open /> : null}
     </div>
   );
@@ -3828,7 +3828,7 @@ function DerivedChunkCard({ item, selected, focusOnOpen, onSource, children }: {
           {item.content_kind === "document_summary" ? (
             <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.wholeDocument")} /> <MessageText text={t("documents.summary.unmatched")} /></p>
           ) : !item.sources.length ? (
-            <p className="text-sm text-fg-muted">{t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")}</p>
+            <p className="text-sm text-fg-muted"><MessageText text={t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")} /></p>
           ) : (
             <>
               {item.sources.length < item.source_total ? (

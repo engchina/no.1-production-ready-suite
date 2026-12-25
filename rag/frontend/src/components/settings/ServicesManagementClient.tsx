@@ -534,7 +534,7 @@ function ServiceRow({
             </p>
           ) : null}
           {stoppedHintKey ? (
-            <p className="mt-1 text-xs text-fg-muted">{t(stoppedHintKey)}</p>
+            <p className="mt-1 text-xs text-fg-muted"><MessageText text={t(stoppedHintKey)} /></p>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">

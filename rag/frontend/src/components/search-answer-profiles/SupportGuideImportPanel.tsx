@@ -305,12 +305,12 @@ function SupportGuideImportDiffView({ diff, index }: { diff: SupportGuideImportD
         ) : null}
       </div>
       <p className="text-xs leading-relaxed text-fg-muted">
-        {t(
+        <MessageText text={t(
           diff.base === "published"
             ? "supportGuides.importPanel.diff.basePublished"
             : "supportGuides.importPanel.diff.baseDraft",
           { revision: diff.revision },
-        )}
+        )} />
         {t("supportGuides.path.separator")}
         {t("supportGuides.importPanel.diff.note")}
       </p>

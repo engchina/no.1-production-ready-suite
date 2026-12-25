@@ -1234,7 +1234,7 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
         {([["macroF1", summary?.macro_f1], ["accuracy", summary?.accuracy]] as const).map(([key, value]) => (
           <Card key={key} data-testid={`evaluation-verdict-${key}`}>
             <CardContent className="space-y-1.5 pt-5">
-              <p className="text-xs font-medium text-fg-muted">{t(`evaluation.verdict.${key}`)}</p>
+              <p className="text-xs font-medium text-fg-muted"><MessageText text={t(`evaluation.verdict.${key}`)} /></p>
               <p className="tnum text-xl font-semibold text-fg">{formatMetricValue(value)}</p>
               <p className="tnum flex flex-wrap gap-x-2 text-xs text-fg-muted">
                 <span>{t("evaluation.metric.caseCount", { count: summary?.case_count ?? 0 })}</span>

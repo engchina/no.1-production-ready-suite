@@ -1,3 +1,4 @@
+import { MessageText } from "@production-ready/ui";
 import type { ReactNode } from "react";
 
 import { t } from "@/lib/i18n";
@@ -33,12 +34,12 @@ export function ContactInheritanceHelper({
       {helper}
       {effective ? (
         <span className="mt-1 block text-fg" data-testid={`${testId}-effective`}>
-          {effective}
+          <MessageText text={effective} />
         </span>
       ) : null}
       {sameAs ? (
         <span className="mt-1 block" data-testid={`${testId}-same`}>
-          {sameAs}
+          <MessageText text={sameAs} />
         </span>
       ) : null}
     </>

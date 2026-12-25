@@ -12,6 +12,7 @@ import {
   type ClarificationLabels,
 } from "./clarification-labels";
 import { clarificationRecordAnswerText } from "./clarification-record";
+import { MessageText } from "../ui/message-text";
 
 /** 確認事項の選択肢。 */
 export interface ClarificationOption {
@@ -296,14 +297,14 @@ export function ClarificationCard({
           className="pr-clarification-heading flex items-center gap-2 text-sm font-semibold leading-6 text-fg"
         >
           <MessageCircleQuestion size={16} aria-hidden className="shrink-0 text-accent-fg" />
-          {labels.title}
+          <span className="min-w-0"><MessageText text={labels.title} /></span>
         </Heading>
         {lastRound && !confirming ? (
           <p className="flex items-start gap-1.5 text-xs leading-5 text-fg-muted" data-testid={`${testId}-last-round`}>
             <span className="pr-icon-line">
               <Info size={12} aria-hidden />
             </span>
-            {labels.lastRound}
+            <MessageText text={labels.lastRound} />
           </p>
         ) : null}
       </header>
@@ -528,7 +529,7 @@ function ClarificationItemFields({
             tabIndex={-1}
             className="pr-clarification-heading min-w-0 break-words text-sm font-medium leading-6 text-fg"
           >
-            {item.prompt}
+            <MessageText text={item.prompt} />
           </Prompt>
           {item.meta}
         </div>

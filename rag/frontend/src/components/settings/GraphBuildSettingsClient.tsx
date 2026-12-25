@@ -81,7 +81,7 @@ function BlockedNotice({ data }: { data: Status }) {
     {embedding && canModel && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={BrainCog}
       to={APP_ROUTES.settingsModel}>{t("settings.graph.openModel")}</ButtonLink>}
   </> : undefined}>
-    {causes.length ? causes.map((cause) => <p key={cause}>{cause}</p>) : <p>{t("settings.graph.other")}</p>}
+    {causes.length ? causes.map((cause) => <p key={cause}><MessageText text={cause} /></p>) : <p>{t("settings.graph.other")}</p>}
   </Banner>;
 }
 

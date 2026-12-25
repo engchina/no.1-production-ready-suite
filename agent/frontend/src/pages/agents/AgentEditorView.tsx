@@ -663,12 +663,12 @@ export function AgentEditorView({
                         children: (
                         <div className="min-w-0 space-y-2">
                           <p>
-                            {t("agent.version.skillsUpdatedHint", {
+                            <MessageText text={t("agent.version.skillsUpdatedHint", {
                               version: agent.published_version,
                               skills: agent.skill_updates
                                 .map((id) => availableSkills.find((skill) => skill.id === id)?.name ?? id)
                                 .join("、"),
-                            })}
+                            })} />
                           </p>
                           {/* 差分 → 評価で比べる → スキルの更新だけを公開（#1867）。 */}
                           <div className="flex flex-wrap items-center gap-2">

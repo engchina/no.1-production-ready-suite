@@ -215,7 +215,7 @@ function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload
         <ul className="list-disc space-y-1 pl-5" data-testid="support-guide-refused-issues">
           {failure.details.map((detailText, index) => (
             <li key={`${index}-${detailText}`} className="break-words">
-              {detailText}
+              <MessageText text={detailText} />
             </li>
           ))}
         </ul>
@@ -229,7 +229,7 @@ function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload
         <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
           {failure.details.map((detailText, index) => (
             <li key={`${index}-${detailText}`} className="break-words">
-              {detailText}
+              <MessageText text={detailText} />
             </li>
           ))}
         </ul>
@@ -1460,11 +1460,11 @@ function SupportGuideForm({
               />
               {check.issues.length > 0 ? (
                 <p className="text-xs text-fg-muted">
-                  {t(
+                  <MessageText text={t(
                     check.source === "validated"
                       ? "supportGuides.result.validatedAt"
                       : "supportGuides.result.savedCheck",
-                  )}
+                  )} />
                 </p>
               ) : null}
             </div>

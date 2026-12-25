@@ -1131,7 +1131,8 @@ export interface MidSentenceWrap {
 
 /**
  * 見えている文のうち、「。」の後の文が同じ行から始まって途中で折り返しているものを返す（#7190。messaging.md §4.1）。
- * 1 行に入る 2 文・2 文目が次の行に収まる文は返さない。表のセル・ボタン・入力欄・コード・ログは見ない。
+ * 1 行に入る 2 文・2 文目が次の行に収まる文は返さない。表のセル・ボタン・入力欄・コード・ログ・改行を保つ原文（pre-wrap）は見ない。
+ * 半角の文末と、文の境目で text node が分かれている文も見ない。
  * 画面の文言か利用者のデータかは分けないので、呼ぶ側が選ぶ（`sentence-wrap-fixture.ts`）。
  * 直し方: 説明文を共有の `<MessageText text={...} />` で描く。
  */
@@ -1154,6 +1155,8 @@ export async function findMidSentenceWraps(page: EvaluatePage): Promise<MidSente
       const parent = node.parentElement;
       if (ends.length === 0 || !parent || !parent.checkVisibility({ visibilityProperty: true })) continue;
       if (parent.closest("td, th, button, pre, code, textarea, option, [role=log]")) continue;
+      // 改行に意味がある原文の置き場所（pre-wrap など）。
+      if (getComputedStyle(parent).whiteSpace.startsWith("pre")) continue;
       const box = parent.getBoundingClientRect();
       // 読み上げだけの文（sr-only）。
       if (box.width <= 1 || box.height <= 1) continue;

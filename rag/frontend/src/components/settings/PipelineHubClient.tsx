@@ -125,7 +125,7 @@ function StageCard({ item, step }: { item: NavItem; step: number | null }) {
           {step === null ? null : <span className="tnum text-fg-muted">{step}.</span>} {name}
         </span>
         <span className="mt-0.5 block text-xs leading-relaxed text-fg-muted">
-          {stageDescription(item)}
+          <MessageText text={stageDescription(item)} />
         </span>
       </span>
     </Link>
