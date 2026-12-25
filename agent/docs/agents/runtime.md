@@ -42,7 +42,7 @@ updated: 2026-12-07
     - 検査: 形式は .xlsx / .docx / .pptx / .pdf / .md / .csv / .json / .txt（`FILE_ARTIFACT_EXTENSIONS`。.md は `text/markdown; charset=utf-8`。#5867・#5130）、1 つの上限は `AGENT_ARTIFACT_FILE_MAX_BYTES`（既定 20MB）。中身は形式ごとに確かめる（OOXML の 3 つは zip の署名、.pdf は PDF の署名、文字の形式は UTF-8 の文字）。ファイル名は安全な形に直し（パス区切り・制御文字を除く・長さの上限）、拡張子は MIME から決める。合わないファイル・終わった Run・保存の失敗はツールのエラーにする（成功にしない）。
     - 中身（バイト列・base64）は Run の JSON と分けて保存先に持ち、step・イベント・ログ・snapshot・API の JSON・MCP の結果に載せない。memory / file は repository のメモリ（再起動で消え、ダウンロードは 404）、Oracle は `AGENT_RUNTIME_ARTIFACT_FILES` の BLOB（migration 018。書いたらすぐ commit し、別のプロセスも Run・成果物の ID で読む）。
     - 読み出しは `GET /runs/{run_id}/artifacts/{artifact_id}/download` だけ。Run の詳細・成果物と同じ判定（`_readable_run`）を通し、`Content-Disposition: attachment`（RFC 5987 の `filename*`）・`X-Content-Type-Options: nosniff`・保存した MIME で返す。ファイルの成果物でない ID・無い ID・保存した sha256 と合わない中身は 404。作った文書は回答の本文と同じく資料から作った内容なので、根拠の文書ごとの再確認（#3252）の対象にしない。
-    - 消え方: Run の行を消す書き込み（`runtime_checkpoint_store.write_entities` の削除の印）が、同じ transaction でその Run のファイルも消す。全再作成は表ごと消す。PDF だけを渡すときの元の Word・PowerPoint は、PDF を保存した後に消す（`runtime_repository.discard_file_artifact`。#7197）。
+    - 消え方: Run の行を消す書き込み（`runtime_checkpoint_store.write_entities` の削除の印）が、同じ transaction でその Run のファイルも消す。全再作成は表ごと消す。PDF だけを渡すときの元の Word・PowerPoint は、PDF を保存した後に消す（`save_file_artifact` の `replaces`。足すのと外すのは 1 回の更新。#7197）。
   - Excel のファイルを作るツール `xlsx_create`（#5837。`xlsx_tool.py`・生成の本体は `xlsx_workbook.py`・グラフは `xlsx_chart.py`）: `tool_registry` に登録した Control Plane のツールで、スキルが `control-plane:xlsx_create` を宣言した業務 Agent の Run にだけ渡る（組み込みのスキル `xlsx-create`。業務 Agent・Run に暗黙に足さない）。登録は組み込み Runtime がする（Run を読むので、ツールの層 `tools.py` からは import しない）。
     - 既定は承認なし（Run の成果物を作るだけで外部へ書かないので、`record_output` と同じく副作用なしの宣言。ツール権限で「承認」「拒否」に変えられる。MCP から作った Run・無人の Run でも呼べる）。
     - 引数は構造化した内容（題・シート・列の型と書式・集計・グラフ）。表の値は、その Run で取得済みの表の参照（`source`。回答の表の参照と同じ番号 `T1` と行・列の指定。`answer_data.data_index`・`selected_positions` を使い、値は保存した step の結果からコードが写す。モデルは値を書かない）か、モデルが書いた小さい表（`rows`。`MAX_WRITTEN_ROWS` 行まで）。無い参照・範囲外・型に合わない値・Excel の精度を超える数値は、切り捨て・丸めをせずに `tool.invalid_arguments`（`argument_errors`。値を含まない）で返す。
@@ -70,7 +70,7 @@ updated: 2026-12-07
     - 引数は元のファイルの ID（`artifact_id`）と、元のファイルも渡すか（`keep_source`）だけ。変換してよいのは、同じ Run の `docx_create`・`pptx_create` の結果にあるファイルだけ（Run の step で確かめる）。添付・Sandbox の出力・ほかの Run のファイルは、外から来た内容を Agent のサーバーの LibreOffice で開くことになるので変換しない。
     - `keep_source` が false なら、PDF を保存した後に元のファイルを Run の成果物から外す。変換・保存に失敗したら元のファイルは残る。ファイルの数の上限は、外す元のファイルを除いて数える。
     - LibreOffice か字体が無いサーバーでは、ツールを渡さずに Run を続ける（イベントに理由を残す。`sandbox_run` と同じ形）。
-    - 変換は、変換ごとの新しいプロファイル（マクロは無効。終わったら消す）・最小の環境変数・別の process group で動かす。1 回 `CONVERT_TIMEOUT_SECONDS`、同時に `MAX_CONCURRENT_CONVERSIONS` 件まで。時間切れ・Run の取消では group ごと止める（`soffice` は子の process を起動するので、親だけ止めると残る）。
+    - 変換は、変換ごとの新しいプロファイル（マクロは無効。終わったら消す）・最小の環境変数・別の process group で動かす。LibreOffice の作業ファイルも、`TMPDIR` で変換ごとのフォルダに置いて消す。1 回 `CONVERT_TIMEOUT_SECONDS`、同時に `MAX_CONCURRENT_CONVERSIONS` 件まで。時間切れ・Run の取消では group ごと止める（`soffice` は子の process を起動するので、親だけ止めると残る）。
     - 体裁は元のファイルと同じ。字体だけは、プロファイルの置き換えの表で `PDF_FONT_NAME` にして埋め込む（元の字体 `游ゴシック` は Linux に無く、任せると中国語の字体などが混ざる）。渡す前に、開けること・ページがあること・字体が埋め込まれていることを確かめる。発表者ノートは入らない。パスワード・透かし・電子署名・PDF/A・既存の PDF の加工（#7198）はしない。
     - 結果は成果物の参照（`file`）・ページの数（`page_count`）・元のファイルを残したか（`source_kept`）だけ。
   - Sandbox でコマンドを実行するツール `sandbox_run`（#5128・#5129。`sandbox.py`）: スキルが `control-plane:sandbox_run` を宣言した業務 Agent の Run に、Sandbox を使えるときだけ渡す（組み込みのスキル `command-run`）。既定の判定は承認（1 回ごと）。Run ごとの上限は `AGENT_MAX_SANDBOX_CALLS_PER_RUN`。

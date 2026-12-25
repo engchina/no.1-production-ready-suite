@@ -140,16 +140,19 @@ def _create_pdf(arguments: dict[str, Any], context: ToolInvocationContext) -> di
     run = running_run(context.run_id)
     source = _source_artifact(run, str(arguments.get("artifact_id") or ""))
     keep_source = bool(arguments.get("keep_source"))
-    # 元のファイルを外すときは、保存した後に 1 つ減る（上限の数のままで置き換えられる）。
-    limit = MAX_FILES_PER_RUN + (0 if keep_source else 1)
-    check_file_count(run, limit)
+    # 元のファイルを外すときは入れ替えなので、上限の数でも作れる。
+    replaces = None if keep_source else source.id
+    check_file_count(run, MAX_FILES_PER_RUN, replaces=replaces)
     file = runtime_repository.read_artifact_file(run.id, source.id)
     converted = convert_to_pdf(file.data, FILE_ARTIFACT_EXTENSIONS[file.mime_type])
     reference = save_run_file(
-        run.id, limit, file_name=file.file_name, mime_type=PDF_MIME_TYPE, data=converted.data
+        run.id,
+        MAX_FILES_PER_RUN,
+        file_name=file.file_name,
+        mime_type=PDF_MIME_TYPE,
+        data=converted.data,
+        replaces=replaces,
     )
-    if not keep_source:
-        runtime_repository.discard_file_artifact(run.id, source.id)
     return {
         "file": reference,
         "page_count": converted.page_count,

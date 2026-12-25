@@ -19,7 +19,7 @@
   transaction でその Run のファイルも消す。全再作成はテーブルごと消す。確かめていない回答を拒答に
   置き換える Run（業務 Agent の設定が拒答）は、その Run のファイルの成果物と中身を消す（#5912。
   `runtime_repository.record_tool_grounding`）。PDF だけを渡すときの元のファイルも、PDF を保存した
-  後に消す（#7197。`runtime_repository.discard_file_artifact`）。
+  後に消す（#7197。`runtime_repository.save_file_artifact` の `replaces`）。
 - **入口**: ツールの handler は `save_tool_file` を呼ぶ（参照だけを返す。失敗はツールのエラー）。
 """
 
@@ -184,13 +184,19 @@ def attachment_disposition(file_name: str) -> str:
 
 
 def save_tool_file(
-    run_id: str | None, *, file_name: str, mime_type: str, data: bytes
+    run_id: str | None,
+    *,
+    file_name: str,
+    mime_type: str,
+    data: bytes,
+    replaces: str | None = None,
 ) -> dict[str, Any]:
     """ツールの handler が、作ったファイルを Run の成果物として残す入口。
 
     成果物の参照（`artifact_id` とファイル名・MIME・大きさ・sha256）を返す。handler はこの参照を
     結果に入れて返し、中身を結果に入れない。保存できなければ `ExternalToolError`
-    （`tool_registry.invoke` が失敗の結果にする。成功にしない）。
+    （`tool_registry.invoke` が失敗の結果にする。成功にしない）。`replaces` は、このファイルと
+    入れ替えて外す成果物の ID。
     """
     from app.features.agent.runtime import runtime_repository
     from app.features.agent.tools import ExternalToolError
@@ -199,7 +205,7 @@ def save_tool_file(
         raise ExternalToolError(FILE_RUN_CLOSED, "実行の外ではファイルを保存できません。")
     try:
         artifact = runtime_repository.save_file_artifact(
-            run_id, file_name=file_name, mime_type=mime_type, data=data
+            run_id, file_name=file_name, mime_type=mime_type, data=data, replaces=replaces
         )
     except ArtifactFileError as exc:
         raise ExternalToolError(exc.code, str(exc)) from exc

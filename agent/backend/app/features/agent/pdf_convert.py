@@ -162,7 +162,14 @@ def _run(command: list[str], *, cwd: Path) -> None:
     process = subprocess.Popen(  # nosec B603 - 固定の引数（ファイル名も固定）
         command,
         cwd=cwd,
-        env={"PATH": os.environ.get("PATH", os.defpath), "HOME": str(cwd), "LANG": "C.UTF-8"},
+        env={
+            "PATH": os.environ.get("PATH", os.defpath),
+            "HOME": str(cwd),
+            # 展開した本文の作業ファイル。強制終了では LibreOffice が消さないので、変換ごとの
+            # フォルダに置いて一緒に消す。
+            "TMPDIR": str(cwd),
+            "LANG": "C.UTF-8",
+        },
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

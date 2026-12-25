@@ -35,6 +35,8 @@ from app.features.agent.tools import ExternalToolError
 
 RUN_ID = "run-pdf-convert"
 REAL_UNAVAILABLE = pdf_convert.unavailable_reason()
+# CI の Agent / Backend が付ける（LibreOffice の導入に失敗しても、実物の変換を飛ばして通さない）。
+REAL_REQUIRED = os.environ.get("AGENT_TEST_REQUIRE_LIBREOFFICE") == "1"
 
 
 def _pdf(*, pages: int = 1, font: DictionaryObject | None = None) -> bytes:
@@ -116,6 +118,8 @@ def test_conversion_uses_a_fresh_profile_and_passes_no_secrets(
     assert f"<value>{FONT_NAME}</value>" in registry
     assert f"<value>{pdf_convert.PDF_FONT_NAME}</value>" in registry
     work = (out / "cwd").read_text().strip()
+    # 作業ファイルも変換ごとのフォルダに置く（強制終了しても /tmp に本文を残さない）。
+    assert f"TMPDIR={work}\n" in (out / "env").read_text()
     assert f"-env:UserInstallation=file://{work}/profile" in (out / "args").read_text()
     # 変換の後に、元のファイルとプロファイルを残さない。
     assert not Path(work).exists()
@@ -184,7 +188,9 @@ def test_missing_libreoffice_or_font_is_reported(
     assert _code() == pdf_convert.PDF_UNAVAILABLE
 
 
-@pytest.mark.skipif(REAL_UNAVAILABLE is not None, reason=str(REAL_UNAVAILABLE))
+@pytest.mark.skipif(
+    REAL_UNAVAILABLE is not None and not REAL_REQUIRED, reason=str(REAL_UNAVAILABLE)
+)
 def test_real_conversion_embeds_the_japanese_font() -> None:
     source = build_document(
         DocumentContent(title="合成の文書", blocks=[ParagraphBlock("合成の段落。")])

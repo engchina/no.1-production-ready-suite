@@ -354,9 +354,16 @@ def field_issues(
     return issues
 
 
-def check_file_count(run: Any, limit: int) -> None:
-    """その Run のファイルの成果物が `limit` 個に達していたら `ExternalToolError`。"""
-    count = sum(1 for artifact in run.artifacts if artifact.kind == FILE_ARTIFACT_KIND)
+def check_file_count(run: Any, limit: int, *, replaces: str | None = None) -> None:
+    """その Run のファイルの成果物が `limit` 個に達していたら `ExternalToolError`。
+
+    `replaces` は、新しいファイルと入れ替えて外す成果物の ID（数えない。#7197）。
+    """
+    count = sum(
+        1
+        for artifact in run.artifacts
+        if artifact.kind == FILE_ARTIFACT_KIND and artifact.id != replaces
+    )
     if count >= limit:
         raise ExternalToolError(
             FILE_LIMIT_CODE,
@@ -366,14 +373,25 @@ def check_file_count(run: Any, limit: int) -> None:
 
 
 def save_run_file(
-    run_id: str, limit: int, *, file_name: str, mime_type: str, data: bytes
+    run_id: str,
+    limit: int,
+    *,
+    file_name: str,
+    mime_type: str,
+    data: bytes,
+    replaces: str | None = None,
 ) -> dict[str, Any]:
-    """ファイルの数を確かめてから、Run の成果物として保存する（成果物の参照を返す）。"""
+    """ファイルの数を確かめてから、Run の成果物として保存する（成果物の参照を返す）。
+
+    `replaces` は、このファイルと入れ替えて外す成果物の ID。
+    """
     from app.features.agent.runtime import runtime_repository
 
     with _SAVE_LOCK:
-        check_file_count(runtime_repository.get_run(run_id), limit)
-        return save_tool_file(run_id, file_name=file_name, mime_type=mime_type, data=data)
+        check_file_count(runtime_repository.get_run(run_id), limit, replaces=replaces)
+        return save_tool_file(
+            run_id, file_name=file_name, mime_type=mime_type, data=data, replaces=replaces
+        )
 
 
 class _SpecError(Protocol):

@@ -577,6 +577,23 @@ def test_unchanged_file_agent_gets_the_pdf_skill() -> None:
     assert _agent(repository, "file-create").published_version == 2
 
 
+def test_file_agent_restored_to_the_previous_version_is_not_migrated_again() -> None:
+    """移した後に管理者が前の版へ戻したら、読み直しても PDF のスキルを足し直さない。"""
+    repository = AgentRuntimeRepository()
+    saved = _builtin("file-create", _previous_file_agent())
+    load_state(repository, AgentRuntimeSnapshot(agents=[saved]))
+    repository.restore_agent_version("file-create", 1)
+    before = _agent(repository, "file-create")
+    assert before.skill_ids == FILE_CREATE_SKILL_IDS[:-1]
+
+    load_state(repository, export_state(repository))
+
+    after = _agent(repository, "file-create")
+    assert _content(after) == _content(before)
+    assert after.published_version == before.published_version
+    assert len(after.versions) == len(before.versions)
+
+
 @pytest.mark.parametrize(
     "change",
     [{"instructions": "利用者が変えた指示。"}, {"skill_ids": [XLSX_CREATE_SKILL_ID]}],

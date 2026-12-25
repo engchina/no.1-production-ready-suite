@@ -1694,9 +1694,14 @@ class AgentRuntimeRepositoryContract(Protocol):
     def list_artifacts(self, run_id: str) -> list[Artifact]: ...
     def get_artifact(self, run_id: str, artifact_id: str) -> Artifact: ...
     def save_file_artifact(
-        self, run_id: str, *, file_name: str, mime_type: str, data: bytes
+        self,
+        run_id: str,
+        *,
+        file_name: str,
+        mime_type: str,
+        data: bytes,
+        replaces: str | None = None,
     ) -> Artifact: ...
-    def discard_file_artifact(self, run_id: str, artifact_id: str) -> None: ...
     def read_artifact_file(self, run_id: str, artifact_id: str) -> ArtifactFile: ...
     def save_file_link(self, hashed: str, link: mcp_file_url.FileLink) -> None: ...
     def file_link(self, hashed: str) -> mcp_file_url.FileLink | None: ...
@@ -2261,12 +2266,20 @@ class AgentRuntimeRepository:
     # ---- 成果物のファイル（#5837。規則は `artifact_file_store`） ----
 
     def save_file_artifact(
-        self, run_id: str, *, file_name: str, mime_type: str, data: bytes
+        self,
+        run_id: str,
+        *,
+        file_name: str,
+        mime_type: str,
+        data: bytes,
+        replaces: str | None = None,
     ) -> Artifact:
         """ツールが作ったファイルを Run の成果物として残す（参照とメタデータの成果物を返す）。
 
         形式・大きさ・名前を検査し、中身を保存先に書いてから、Run に成果物（中身は持たない）を
         足す。検査に合わない・終わった Run・保存できないときは `ArtifactFileError`（成功にしない）。
+        `replaces` は、このファイルと入れ替えて外すファイルの成果物の ID（PDF にした元のファイル。
+        #7197）。足すのと外すのを 1 回の更新で行い、保存できなければ外さない。
         """
         file = checked_file(
             file_name, mime_type, data, max_bytes=get_settings().agent_artifact_file_max_bytes
@@ -2294,16 +2307,27 @@ class AgentRuntimeRepository:
                     else ""
                 ),
             ) from exc
+        dropped: list[str] = []
         with self._lock:
             run = self._runs.get(run_id)
             saved = run is not None and not _is_terminal(run.status)
             if run is not None and saved:
+                dropped = [
+                    item.id
+                    for item in run.artifacts
+                    if item.id == replaces and item.kind == FILE_ARTIFACT_KIND
+                ]
+                run.artifacts = [item for item in run.artifacts if item.id not in dropped]
                 run.artifacts.append(artifact)
                 self._append_event(
                     run,
                     RunEventType.ARTIFACT_CREATED,
                     "ファイルを保存しました。",
-                    {"artifact_id": artifact.id, "kind": artifact.kind},
+                    {
+                        "artifact_id": artifact.id,
+                        "kind": artifact.kind,
+                        **({"replaced_artifact_ids": dropped} if dropped else {}),
+                    },
                 )
                 run.updated_at = _now()
                 self._mark_run_changed(run)
@@ -2313,33 +2337,8 @@ class AgentRuntimeRepository:
             with suppress(Exception):
                 self._discard_artifact_file(run_id, artifact.id)
             raise ArtifactFileError(FILE_RUN_CLOSED, "終わった実行にはファイルを保存できません。")
+        self._discard_artifact_files(run_id, dropped)
         return artifact.model_copy(deep=True)
-
-    def discard_file_artifact(self, run_id: str, artifact_id: str) -> None:
-        """ファイルの成果物を Run から外し、中身を消す（PDF に置き換えた元のファイル。#7197）。
-
-        無い成果物・終わった Run では何もしない。
-        """
-        with self._lock:
-            run = self._require_run(run_id)
-            kept = [
-                item
-                for item in run.artifacts
-                if item.id != artifact_id or item.kind != FILE_ARTIFACT_KIND
-            ]
-            if _is_terminal(run.status) or len(kept) == len(run.artifacts):
-                return
-            run.artifacts = kept
-            self._append_event(
-                run,
-                RunEventType.RUNTIME_EVENT,
-                "PDF に置き換えた元のファイルを外しました。",
-                {"artifact_id": artifact_id},
-            )
-            run.updated_at = _now()
-            self._mark_run_changed(run)
-            self._persist_locked()
-        self._discard_artifact_files(run_id, [artifact_id])
 
     def _discard_artifact_files(self, run_id: str, artifact_ids: Sequence[str]) -> None:
         """Run から外した成果物の中身を消す（I/O。lock の外で呼ぶ）。
@@ -7278,6 +7277,7 @@ def _migrate_loaded_agents(
 def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
     """保存済みの組み込みの業務 Agent を今の内容にする（冪等。None は外す）。
 
+    今の内容の版が既にあれば変えない（移した後に、利用者が前の版へ戻したもの。#7197）。
     - default（#1573・#5342）: 下書きが前の組み込みの内容（「汎用業務 Agent」の名前のままか、#5342
       より前の「資料・データ横断アシスタント」の内容）のままなら、新しい内容にし、公開中の版も前の
       内容なら次の版として公開する（前の版は残す）。利用者が変えた内容・モデル・データの範囲は残す。
@@ -7296,6 +7296,8 @@ def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
     if builtin is None or not _is_previous_builtin(agent.id, agent, builtin):
         return agent
     content = _content_of(builtin)
+    if any(_content_of(item) == content for item in agent.versions):
+        return agent
     published = agent.published()
     versions = [item.model_copy(deep=True) for item in agent.versions]
     published_version = agent.published_version

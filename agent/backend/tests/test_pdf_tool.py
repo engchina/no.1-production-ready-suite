@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import uuid4
 
@@ -227,8 +228,11 @@ def test_file_limit_counts_the_replaced_source_once(run_id: str, converted: list
     refused = _pdf(run_id, ids[0], keep_source=True)
     assert (refused.success, refused.error_code) == (False, FILE_LIMIT_CODE)
     assert converted == []
-    assert _pdf(run_id, ids[0]).success
-    assert len(_file_names(run_id)) == MAX_FILES_PER_RUN
+    # 並行に入れ替えても、上限の誤りにならない（足すのと外すのが 1 回の更新）。
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda artifact_id: _pdf(run_id, artifact_id), ids))
+    assert all(result.success for result in results), results
+    assert _file_names(run_id) == ["合成の文書.pdf"] * MAX_FILES_PER_RUN
 
 
 def _script(monkeypatch: MonkeyPatch, *steps: Any) -> ScriptedModel:
