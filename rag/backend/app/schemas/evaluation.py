@@ -1,9 +1,17 @@
 """RAG 評価スキーマ。"""
 
-from typing import Any, Literal, Self
+import unicodedata
+from typing import Annotated, Any, Literal, Self
 
 from pr_backend_core.timezones import UtcDatetime
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.config import EvaluationSuite, ReasoningEffortOverride
 from app.schemas.search import (
@@ -144,8 +152,10 @@ EVALUATION_METRIC_NAMES: tuple[EvaluationMetricName, ...] = (
 # 合否と閾値には使わない参考の指標（#4341）。
 # 順位の指標は引用の文書列で、語の重なりは標準回答との比較で計算する（#4714）。
 # 回答の網羅（answer_coverage）は覆った要点の割合で、平均だけを出す（#5262）。
+# 判定の正解率（verdict_accuracy）は、期待する判定と回答が述べた判定の一致の割合（#7147）。
 EVALUATION_REPORT_ONLY_METRIC_NAMES: tuple[str, ...] = (
     "answer_coverage",
+    "verdict_accuracy",
     "precision_at_10",
     "ndcg_at_3",
     "ndcg_at_10",
@@ -166,6 +176,18 @@ EVALUATION_MAX_STEP_ALTERNATIVES = 5
 def _clean_phrase_list(value: list[str]) -> list[str]:
     """前後の空白を除き、空の語を捨てる。"""
     return [item.strip() for item in value if item.strip()]
+
+
+def _clean_label(value: str | None) -> str | None:
+    """期待する判定・分類の表記をそろえる（NFKC・空白）。空なら無いものとして扱う。"""
+    return " ".join(unicodedata.normalize("NFKC", value or "").split()) or None
+
+
+# 期待する判定・分類（どちらも自由に書ける短い語。#7147）。
+EVALUATION_LABEL_MAX_CHARS = 100
+EvaluationLabel = Annotated[
+    str | None, Field(max_length=EVALUATION_LABEL_MAX_CHARS), AfterValidator(_clean_label)
+]
 
 
 def _clean_conditions(value: dict[str, str]) -> dict[str, str]:
@@ -372,6 +394,11 @@ class EvaluationCase(EvaluationHandlingExpectation):
     answerable: bool | None = None
     # 分類（任意。#1226）。結果の分類ごとの内訳に使う。採点の方法は変えない。
     category: EvaluationCaseCategory | None = None
+    # 質問への答えになる判定（任意。#7147）。「正しい」「該当しない」など、値は自由に書く。あれば、
+    # 回答がどの判定を述べたかを読んで比べる（合否には使わない）。
+    expected_verdict: EvaluationLabel = None
+    # 業務の分野などの自由な分類（任意。#7147）。固定の `category` とは別の内訳に使う。
+    group: EvaluationLabel = None
     # 区分（任意。#1284）。結果の区分ごとの内訳に使う。採点の方法は変えない。
     split: EvaluationCaseSplit | None = None
     # 質問と一緒に渡す既知の条件の値（条件の id → 値。#1284）。チャットの確認の答え・MCP の
@@ -550,6 +577,22 @@ class EvaluationAnswerJudgement(BaseModel):
     judge_model_id: str | None = None
 
 
+class EvaluationVerdictReading(BaseModel):
+    """期待する判定と、回答が述べた判定（#7147）。`status` は `EvaluationAnswerJudgement` と同じ。
+
+    完了したのに `stated` が無いのは、回答がどの判定も述べていないとき（不一致に数える）。
+    """
+
+    status: str
+    expected: str
+    stated: str | None = None
+    # 判定を述べた回答の原文。
+    evidence: str | None = None
+    message: str | None = None
+    error_type: str | None = Field(default=None, max_length=200)
+    judge_model_id: str | None = None
+
+
 class EvaluationTurnResult(BaseModel):
     """往復ごとの回答の記録（回答の自己申告の対応）。"""
 
@@ -566,6 +609,7 @@ class EvaluationCaseResult(BaseModel):
     case_id: str
     trace_id: str
     category: EvaluationCaseCategory | None = None
+    group: str | None = None
     split: EvaluationCaseSplit | None = None
     reasoning_type: EvaluationReasoningType | None = None
     hops: int | None = None
@@ -580,6 +624,7 @@ class EvaluationCaseResult(BaseModel):
     mrr: float | None = None
     answer_correctness: float | None = None
     answer_coverage: float | None = None
+    verdict_accuracy: float | None = None
     precision_at_10: float | None = None
     ndcg_at_3: float | None = None
     ndcg_at_10: float | None = None
@@ -595,6 +640,7 @@ class EvaluationCaseResult(BaseModel):
     missing_evidence: list[str] = Field(default_factory=list)
     turn_results: list[EvaluationTurnResult] = Field(default_factory=list)
     answer_evaluation: EvaluationAnswerJudgement | None = None
+    verdict_reading: EvaluationVerdictReading | None = None
     guardrail_warnings: list[str] = Field(default_factory=list)
     failure_reasons: list[str] = Field(default_factory=list)
     diagnostics: SearchDiagnostics = Field(default_factory=SearchDiagnostics)
@@ -619,6 +665,38 @@ class EvaluationCategorySummary(BaseModel):
     error_count: int = 0
     metrics: dict[str, float | None] = Field(default_factory=dict)
     metric_case_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class EvaluationGroupSummary(EvaluationCategorySummary):
+    """自由な分類ごとの指標と、判定の macro-F1（#7147。判定を読めたケースが無ければ None）。"""
+
+    verdict_macro_f1: float | None = None
+
+
+class EvaluationVerdictScore(BaseModel):
+    """判定の値ごとの適合率・再現率・F1（#7147）。分母が 0 の率は None。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    verdict: str
+    expected_count: int
+    stated_count: int
+    correct_count: int
+    precision: float | None
+    recall: float | None
+    f1: float
+
+
+class EvaluationVerdictSummary(BaseModel):
+    """判定の一致の集計（#7147）。`unstated_count` は、どの判定も述べていない回答の数。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    case_count: int
+    unstated_count: int
+    accuracy: float
+    macro_f1: float
+    scores: list[EvaluationVerdictScore]
 
 
 class EvaluationReasoningSummary(BaseModel):
@@ -666,6 +744,7 @@ class EvaluationMetrics(BaseModel):
     mrr: float | None = None
     answer_correctness: float | None = None
     answer_coverage: float | None = None
+    verdict_accuracy: float | None = None
     precision_at_10: float | None = None
     ndcg_at_3: float | None = None
     ndcg_at_10: float | None = None
@@ -681,6 +760,9 @@ class EvaluationMetrics(BaseModel):
     applied_thresholds: dict[str, float] = Field(default_factory=dict)
     threshold_failures: list[EvaluationThresholdFailure] = Field(default_factory=list)
     failure_reason_counts: dict[str, int] = Field(default_factory=dict)
+    # 期待する判定のあるケースの一致の集計と、自由な分類ごとの内訳（#7147。無ければ None・空）。
+    verdict_summary: EvaluationVerdictSummary | None = None
+    group_breakdown: dict[str, EvaluationGroupSummary] = Field(default_factory=dict)
     category_breakdown: dict[str, EvaluationCategorySummary] = Field(default_factory=dict)
     split_breakdown: dict[str, EvaluationSplitSummary] = Field(default_factory=dict)
     reasoning_type_breakdown: dict[str, EvaluationReasoningSummary] = Field(default_factory=dict)
@@ -1024,6 +1106,8 @@ class EvaluationImportRow(BaseModel):
     standard_answer_preview: str | None = None
     has_standard_answer: bool = False
     required_answer_points: list[str] = Field(default_factory=list)
+    expected_verdict: str | None = None
+    group: str | None = None
 
 
 class EvaluationImportResult(BaseModel):

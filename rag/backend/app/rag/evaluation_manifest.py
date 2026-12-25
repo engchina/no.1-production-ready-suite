@@ -39,7 +39,7 @@ from app.rag.answer_provenance import answer_prompt_version, search_answer_profi
 from app.rag.diagnostics import rag_config_fingerprint
 from app.rag.evaluation import evaluation_settings
 from app.rag.search_answer_profile_knowledge import RUNTIME_KNOWLEDGE_KIND
-from app.schemas.evaluation import EvaluationRunRequest
+from app.schemas.evaluation import EvaluationCase, EvaluationRunRequest
 
 # 3: request.answer_mode（回答の方法。#5340）を足した。
 # 4: profiles から domain_keywords_sha256 を外した（#7057）。
@@ -110,7 +110,7 @@ async def build_run_manifest(
         "as_of": as_of.isoformat(),
         "as_of_source": as_of_source,
         "evaluation_set": {
-            "sha256": _sha256([case.model_dump(mode="json") for case in request.cases]),
+            "sha256": _sha256([_case_identity(case) for case in request.cases]),
             "case_count": len(request.cases),
         },
         "request": {
@@ -261,6 +261,18 @@ async def _corpus(oracle: ManifestOracle, knowledge_base_ids: list[str]) -> dict
         "chunk_count": sum(int(str(row.get("chunk_count") or 0)) for row in rows),
         "vector_count": sum(int(str(row.get("vector_count") or 0)) for row in rows),
     }
+
+
+def _case_identity(case: EvaluationCase) -> dict[str, object]:
+    """ケースの中身。後から足した任意の項目（#7147）は、書いていなければ入れない。
+
+    前の版で保存した結果と、同じ評価セットの結果を比べられるようにする。
+    """
+    data = case.model_dump(mode="json")
+    for name in ("expected_verdict", "group"):
+        if data[name] is None:
+            del data[name]
+    return data
 
 
 def _sha256(payload: object) -> str:

@@ -229,12 +229,12 @@ test("回答の品質評価だけを評価の基準で読み取れる", { tag: "
   await expect(page.getByTestId("answer-prompt-stage-answer_validation")).toHaveCount(0);
   await stage.locator("summary").click();
   const fields = stage.getByRole("textbox");
-  // 評価の LLM 判定は正確性の 1 本だけ（#4781）。
+  // 評価の LLM の処理は、正確性の判定と、判定の読み取りの 2 つだけ（D-7147）。読み取り専用の段は 1 つの欄にまとめる。
   await expect(fields).toHaveCount(1);
   for (const field of await fields.all()) await expect(field).not.toBeEditable();
-  expect(await fields.evaluateAll((elements) => elements.map((element) => (element as HTMLTextAreaElement).value)))
-    .toEqual(["正確性の指示"]);
+  await expect(fields).toHaveValue(/正確性の指示[\s\S]*判定の読み取りの指示/);
   await expect(stage).toContainText("回答の正確性の判定");
+  await expect(stage).toContainText("回答が述べた判定の読み取り");
   await stage.getByRole("textbox").last().scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath("quality-evaluation-prompt.png") });
   await expectNoPageOverflow(page);

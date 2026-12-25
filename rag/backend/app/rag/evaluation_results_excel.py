@@ -34,6 +34,7 @@ METRICS = (
     ("mrr", "mrr", "正解文書の順位（MRR）"),
     ("answer_correctness", "answer_correctness", "回答の正確性"),
     ("answer_coverage", "answer_coverage", "回答の網羅（参考）"),
+    ("verdict_accuracy", "verdict_accuracy", "判定の正解率（参考）"),
     ("precision_at_10", "precision_at_10", "Precision@10（参考）"),
     ("ndcg_at_3", "ndcg_at_3", "NDCG@3（参考）"),
     ("ndcg_at_10", "ndcg_at_10", "NDCG@10（参考）"),
@@ -75,6 +76,11 @@ CASE_STATUSES = {"success": "成功", "error": "失敗"}
 ANSWER_MODE_LABELS: dict[EvaluationAnswerMode, str] = {"chat": "チャット", "search": "RAG 検索"}
 ANSWER_MODE_UNRECORDED_LABEL = "未記録"
 CONDITIONS_SHEET_TITLE = "評価の条件"
+BREAKDOWN_SHEET_TITLE = "判定と分類"
+VERDICT_MACRO_F1_LABEL = "判定の F1 の平均（参考）"
+STATED_VERDICT_LABEL = "回答が述べた判定"
+VERDICT_UNSTATED_LABEL = "述べていない"
+UNGROUPED_LABEL = "分類なし"
 NO_COMPARISON_LABEL = "なし"
 # この問の合否（正確性で決め、退避した問は不合格。#5262・#5320）。
 CASE_VERDICTS = {True: "合格", False: "不合格"}
@@ -128,6 +134,61 @@ def _judgement_values(item: EvaluationCaseResult) -> list[CellValue]:
         fallback = FAILURE_REASONS[ANSWER_GENERATION_FALLBACK]
         reason = f"{fallback}\n{reason}" if reason else fallback
     return [verdict, reason or None]
+
+
+def _stated_verdict(item: EvaluationCaseResult) -> CellValue:
+    """回答が述べた判定（#7147）。期待する判定の無い行は空欄、読めなかった行は理由。"""
+    reading = item.verdict_reading
+    if reading is None:
+        return None
+    if reading.status != "completed":
+        return f"{UNASSESSED_LABEL}（{reading.message}）" if reading.message else UNASSESSED_LABEL
+    return reading.stated or VERDICT_UNSTATED_LABEL
+
+
+def _write_breakdown(sheet: Any, groups: list[tuple[str, str, EvaluationMetrics]]) -> None:
+    """判定の値ごとの F1 と、分類ごとの結果（#7147）。"""
+
+    def rate(value: float | None) -> float | str:
+        return UNASSESSED_LABEL if value is None else value
+
+    _append(
+        sheet,
+        ["条件", "種類", "名前", "件数", "正解率・再現率", "適合率", "F1", "回答の正確性"],
+    )
+    for title, _profile, result in groups:
+        for score in result.verdict_summary.scores if result.verdict_summary else ():
+            _append(
+                sheet,
+                [
+                    title,
+                    "判定",
+                    score.verdict,
+                    score.expected_count,
+                    rate(score.recall),
+                    rate(score.precision),
+                    score.f1,
+                    None,
+                ],
+            )
+        for name, summary in result.group_breakdown.items():
+            _append(
+                sheet,
+                [
+                    title,
+                    "分類",
+                    name or UNGROUPED_LABEL,
+                    summary.case_count,
+                    rate(summary.metrics.get("verdict_accuracy")),
+                    None,
+                    rate(summary.verdict_macro_f1),
+                    rate(summary.metrics.get("answer_correctness")),
+                ],
+            )
+    _format(sheet, [16, 12, 36, 12, 18, 12, 12, 18])
+    for row in sheet.iter_rows(min_row=2, min_col=5):
+        for cell in row:
+            cell.number_format = "0.0%"
 
 
 def answer_mode_label(answer_mode: EvaluationAnswerMode | None) -> str:
@@ -199,6 +260,17 @@ def evaluation_results_xlsx(
                 ],
             ],
         )
+    if any(result.verdict_summary for _, _, result in groups):
+        _append(
+            overview,
+            [
+                VERDICT_MACRO_F1_LABEL,
+                *[
+                    result.verdict_summary.macro_f1 if result.verdict_summary else UNASSESSED_LABEL
+                    for _, _, result in groups
+                ],
+            ],
+        )
     if partial_of_total is not None:
         saved = metrics.case_count + (
             metrics.comparison.metrics.case_count if metrics.comparison else 0
@@ -210,6 +282,8 @@ def evaluation_results_xlsx(
     _append(conditions, ["比較対象", groups[1][1] if len(groups) > 1 else NO_COMPARISON_LABEL])
     _append(conditions, ["回答の方法", answer_mode_label(answer_mode)])
     _format(conditions, [24, 48])
+    if any(result.verdict_summary or result.group_breakdown for _, _, result in groups):
+        _write_breakdown(workbook.create_sheet(BREAKDOWN_SHEET_TITLE), groups)
     rows = {row.case_id: row for row in inputs.rows}
     cases = {case.id: case for case in inputs.cases}
     for title, _profile, result in groups:
@@ -230,6 +304,9 @@ def evaluation_results_xlsx(
                 "Trace",
                 "エラー",
                 "回答に使用した根拠",
+                "期待する判定",
+                STATED_VERDICT_LABEL,
+                "分類",
             ],
         )
         for item in result.case_results:
@@ -259,13 +336,20 @@ def evaluation_results_xlsx(
                     item.trace_id,
                     item.error_message or "",
                     (evidence or {}).get(item.trace_id, ""),
+                    item.verdict_reading.expected
+                    if item.verdict_reading
+                    else case.expected_verdict
+                    if case
+                    else None,
+                    _stated_verdict(item),
+                    item.group,
                 ],
             )
-            for cell in sheet[sheet.max_row][6 : 6 + len(METRICS)]:
+            for cell in sheet[sheet.max_row][5 : 5 + len(METRICS)]:
                 cell.number_format = "0.0%"
         _format(
             sheet,
-            [24, 48, 40, 60, 40, 60, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60],
+            [24, 48, 40, 60, 40, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
         )
     _format(overview, [36, *([36] * len(groups))])
     for row in overview.iter_rows(min_row=3, min_col=2):
@@ -290,6 +374,7 @@ def _result_columns(prefix: str) -> list[AppendedColumn]:
         AppendedColumn(f"{prefix}: Trace", width=_RESULT_COLUMN_WIDTHS["trace"]),
         AppendedColumn(f"{prefix}: エラー", width=_ERROR_COLUMN_WIDTH),
         AppendedColumn(f"{prefix}: 回答に使用した根拠", width=60),
+        AppendedColumn(f"{prefix}: {STATED_VERDICT_LABEL}", width=24),
     ]
 
 
@@ -299,7 +384,7 @@ def _result_values(
     if item is None:
         # 途中までの結果（#4208）で実行していない行。
         blank: list[CellValue] = [None] * (1 + len(METRICS) + 2)
-        return [*blank, NOT_RUN_LABEL, None, None, None, None]
+        return [*blank, NOT_RUN_LABEL, None, None, None, None, None]
     answer: str | None = answers.get(item.trace_id)
     if answer is None and item.status == "success":
         answer = ANSWER_RECORD_MISSING_LABEL
@@ -313,6 +398,7 @@ def _result_values(
         item.trace_id,
         item.error_message,
         evidence.get(item.trace_id) or None,
+        _stated_verdict(item),
     ]
 
 
