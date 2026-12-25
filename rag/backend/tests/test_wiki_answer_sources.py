@@ -314,7 +314,7 @@ def _selected(only: bool) -> AnswerEngine:
 
 @pytest.mark.asyncio
 async def test_selected_only_answers_without_search_or_expansion() -> None:
-    # 決定 D-5981（docs/decisions/D-5981-wiki-selection-limits.md）を確かめる。
+    # 決定 D-7177（docs/decisions/D-7177-wiki-graph-first.md）を確かめる。
     value = _selected(only=True)
     # 根拠の拡張（検索拡張・自動の Wiki 検索を含む）をしない。
     assert value._selected_only and not value._expand
@@ -366,7 +366,7 @@ async def test_selected_only_keeps_the_first_chunk_of_the_document(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("only", [True, False], ids=["only", "mix"])
 async def test_selected_only_never_reads_the_first_page(only: bool) -> None:
-    """選んだ原文だけで答えるときは、先頭ページの全文を渡さない（決定 D-5981。#7047）。
+    """選んだ原文だけで答えるときは、先頭ページの全文を渡さない（決定 D-7177。#7047）。
 
     先頭ページにある別の章が材料に入り、選んでいない原文で答えていた。
     """

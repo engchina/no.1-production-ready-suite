@@ -410,24 +410,26 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # 記録した Wiki 検索の処理の経過（Wiki 検索の画面と同じ権限。#6247）。
     ("GET", "/wiki-search/runs/{run_id}/trace"): _any(MENU_WIKI_SEARCH),
     **{
-        ("GET", prefix + path): _any(permission)
+        (method, prefix + path): _any(permission)
         for prefix, permission in (
             ("/wiki-search/profiles/{scope_id}", MENU_WIKI_SEARCH),
             ("/knowledge-bases/{scope_id}/wiki/explore", MENU_KNOWLEDGE_BASES),
         )
-        for path in (
-            "/scope",
-            "/search",
+        for method, path in (
+            ("GET", "/scope"),
+            ("GET", "/search"),
             # 記録する検索の配信（ナレッジベース詳細の範囲は記録しないので 404。#6247）。
-            "/search/stream",
-            "/documents",
-            "/document-count",
-            "/documents/{document_id}/tree",
-            "/units/{unit_id}",
-            "/units/{unit_id}/relations",
-            "/document-graph",
-            "/connections",
-            "/documents/{document_id}/locate",
+            ("GET", "/search/stream"),
+            ("GET", "/documents"),
+            ("GET", "/document-count"),
+            ("GET", "/documents/{document_id}/tree"),
+            ("GET", "/units/{unit_id}"),
+            ("GET", "/units/{unit_id}/relations"),
+            ("GET", "/document-graph"),
+            # 図の照会（読み取りだけ。ID が多いので本文で受け取る。#7177）。
+            ("POST", "/neighborhood"),
+            ("POST", "/connections"),
+            ("GET", "/documents/{document_id}/locate"),
         )
     },
     # ---- ナレッジ構築: 文書（アップロード・文書インデックス） ----

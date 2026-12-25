@@ -133,15 +133,16 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     enabled: manual && !!profileId,
     retry: false,
   });
-  // 一度に選べる原文の上限（#5981）。Wiki 検索は範囲の応答、ナレッジベース詳細は選ぶ操作を出す前に範囲を読む。
+  // 一度に選べる原文の上限（#5981）と図に出す数（#7177）は、範囲の応答で受け取る。
   const kbScope = useQuery({
     queryKey: ["wiki-kb-scope", knowledgeBaseId],
     queryFn: ({ signal }) => wikiApi.scope({ kind: "kb", id: knowledgeBaseId! }, signal),
-    enabled: !manual && canChat,
+    enabled: !manual,
     retry: false,
   });
-  const limitKnown = manual ? available.isSuccess : kbScope.isFetched;
-  const selectionLimit = wikiSelectionLimit((manual ? available.data : kbScope.data)?.selection_limit);
+  const limits = manual ? available.data : kbScope.data;
+  const limitKnown = Boolean(limits);
+  const selectionLimit = wikiSelectionLimit(limits?.selection_limit);
   // 保存済みの選択が上限を超えていたら、先頭から上限までにする（画面・保存・チャットへ渡す内容のすべて）。
   const items = useMemo(
     () => (limitKnown && state.items.length > selectionLimit ? state.items.slice(0, selectionLimit) : state.items),
@@ -183,7 +184,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     if (isSearching || (manual && !required.check())) return;
     // 検索できるナレッジベースが無いときは結果の欄が出ず、始めた処理の経過を終える読み出しが走らない。
     if (!scope.id || noKbs || (manual && !available.isSuccess)) return;
-    void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
+    // 検索し直したら、詳細の関係・原文も読み直す（検索と図は検索の回ごとに読む）。
+    void client.invalidateQueries({ queryKey: ["wiki-explorer"], refetchType: "none" });
     if (screen.full) setShowQuestion(false);
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
@@ -248,7 +250,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     navigate(`${APP_ROUTES.chat}?search_answer_profile_id=${encodeURIComponent(chatProfile)}`);
   }
   const availableKbs = available.data?.knowledge_bases ?? [];
-  const showResults = Boolean(scope.id && (!manual || (available.isSuccess && !!state.submitted)));
+  const showResults = Boolean(scope.id && limits && (!manual || state.submitted));
   const displayItems = useMemo(
     () =>
       items.map((item) => ({
@@ -447,20 +449,22 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           <Skeleton className="h-20 w-full" />
         </TimedLoadingState>
       )}
-      {available.isError && manual && (
+      {!manual && kbScope.isPending && <Skeleton className="h-64 w-full" />}
+      {[available, kbScope].map((query, index) => query.isError && (
         <ApiErrorState
-          error={available.error}
+          key={index}
+          error={query.error}
           fallback={t("wiki.graph.error")}
-          onRetry={() => void available.refetch()}
+          onRetry={() => void query.refetch()}
         />
-      )}
+      ))}
       {noKbs ? (
         <Card>
           <CardContent className="pt-5">
             <EmptyState title={t("wiki.search.noScope")} />
           </CardContent>
         </Card>
-      ) : showResults ? (
+      ) : showResults && limits ? (
         <div ref={resultsRef} className="wiki-screen-results scroll-mt-24 space-y-3">
           {/* 処理の経過は、RAG 検索と同じく結果の上の同じ場所に、実行中も終わった後も出す（#6247）。 */}
           {(!screen.full || showQuestion || processRunning) && processView}
@@ -474,11 +478,10 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
             initialOffset={state.offset ?? 0}
             onOffset={(offset) => patch({ offset, root: "", selectedUnit: "" })}
             picks={items}
-            // Wiki 検索の図は選んだ原文から作るので、チャットの権限が無くても選べる（チャットへ渡す操作だけ出さない）。
-            // ナレッジベース詳細は、チャットへ渡すときだけ選ぶ（上限を読んでから操作を出す）。
-            toggle={manual ? pick : canChat && limitKnown ? pick : undefined}
-            unpick={unpick}
+            // ナレッジベース詳細は、チャットへ渡せるときだけ選ぶ操作を出す。
+            toggle={manual || canChat ? pick : undefined}
             selectionLimit={selectionLimit}
+            display={limits.graph_display}
             initialSelection={state.selectedUnit}
             onSelectUnit={(selectedUnit) => patch({ selectedUnit })}
             searchButtonBusy={isSearching}

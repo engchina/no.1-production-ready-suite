@@ -102,17 +102,6 @@
     }
   },
   {
-    "issue": 7144,
-    "date": "2026-12-25",
-    "scope": "Wiki 検索のページと、図の道具（Graph 検索・Wiki の図の明暗。desktop・mobile）",
-    "files": {
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "69c9cc6a9f907c97551aa1d870ab868205f8fe8408d7462592adbed6dffd4dc3",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "ad623ebcdaf501be823ef1eb3f2c2fcba4a7d67f52c97aa32d79019c6681241f",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "dded2cced04d4896395ff3701e86892907af86552e053c99374efe4564364265",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "7383480f30ee7e3918b42809e579a8587e5f135f565a6c781fee570745df8978"
-    }
-  },
-  {
     "issue": 7143,
     "date": "2026-12-25",
     "scope": "NL2SQL の図の横の詳細",
@@ -136,6 +125,17 @@
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "7e76c691e051e1e2733f9e10dd5dcb612bcc6b92913b627727d5b8f06697651e",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "e8c68e66c059058f9a1f6a787dd4af86fe54edd853317e062c1e51153f07cdcc",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "769fb620642a4c1cba337706f7bd217e44c91eccaf0e0020a9055e39569fccb8"
+    }
+  },
+  {
+    "issue": 7177,
+    "date": "2026-12-25",
+    "scope": "Wiki 検索を図から始める（明暗。desktop・mobile）",
+    "files": {
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "8233529e2001a5defc4fd804448b02e517f9ae84e6fb45a064201e4323af258b",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "6e0b0a2d3152a06b85035f766fd8447cd87b2bacba6210e2afa0e8af26e4e655",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "4783d1fa55ce0090629d6b7980a9273c057b62684947ee8bbf4fcd84cbb01a6a",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "fc995a0d7efb7a386bdd4df5260661df772d7b297cdb70a9b6f84ede56a33854"
     }
   }
 ]

@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal
 
+from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
 from pydantic import BaseModel, Field
 
 from app.rag.wiki_models import WikiRelation
@@ -96,14 +97,27 @@ class WikiSearchHits(BaseModel):
     items: list[WikiSearchHit]
     total: int
     offset: int
+    # 当たった原文単位の全部（関連の高い順）。図は一覧のページに関係なくこの順で出す（#7177）。
+    hit_ids: list[str] = Field(default_factory=list)
+    # キーワード・意味のどちらかの候補がこの件数で切れたとき、その件数（切れていなければ None）。
+    candidate_limit: int | None = None
     # 実行履歴に記録した検索の run id（検索ボタンの 1 回だけ。#6128）。
     run_id: str | None = None
+
+
+class GraphDisplay(BaseModel):
+    """図に出すノードの数（共通の設定 `PLATFORM_GRAPH_DISPLAY_*`。#7176・#7177）。"""
+
+    initial_nodes: int
+    expand_nodes: int
+    max_nodes: int
 
 
 class WikiSearchScope(BaseModel):
     knowledge_bases: list[KnowledgeBaseRef]
     # 選んでチャットへ渡せる原文単位の数の上限（`RAG_WIKI_SELECTION_MAX_UNITS`。#5981）。
     selection_limit: int
+    graph_display: GraphDisplay
 
 
 class WikiGraphSearchPage(BaseModel):
@@ -225,5 +239,38 @@ class WikiUnitConnection(WikiNeighborConnection):
     scope: WikiGraphScope
 
 
+class WikiConnectionQuery(BaseModel):
+    """図にある単位・文書の間の関係の照会（図の上限の件数まで 1 回で送る）。"""
+
+    unit_ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(
+        default_factory=list, max_length=GRAPH_DISPLAY_NODES_LIMIT
+    )
+    document_ids: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list, max_length=GRAPH_DISPLAY_NODES_LIMIT
+    )
+
+
 class WikiUnitConnections(BaseModel):
+    connections: list[WikiUnitConnection] = Field(default_factory=list)
+    document_links: list[WikiDocumentLink] = Field(default_factory=list)
+
+
+class WikiNeighborhoodQuery(BaseModel):
+    """検索に当たった単位（関連の高い順）。"""
+
+    unit_ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(
+        min_length=1, max_length=GRAPH_DISPLAY_NODES_LIMIT
+    )
+
+
+class WikiNeighborhoodNode(WikiGraphUnitRef):
+    kind: Literal["unit", "document"]
+    # 隣を最初に連れてきた単位（当たった単位は None）。
+    owner_id: str | None = None
+
+
+class WikiNeighborhood(BaseModel):
+    """当たった単位とその直接の隣（図に出す順）と、その間の関係。"""
+
+    nodes: list[WikiNeighborhoodNode] = Field(default_factory=list)
     connections: list[WikiUnitConnection] = Field(default_factory=list)

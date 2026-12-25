@@ -20,7 +20,7 @@ export interface WikiGraphNode {
   line?: number | string | null;
   /** 文書の参照の件数（見本の並び）。 */
   references?: number;
-  /** 「さらに展開」の点の展開元と、まだ出していない件数。 */
+  /** 「さらに展開」の点の展開元（検索の図では、隣を連れてきた原文）と、まだ出していない件数。 */
   owner?: string;
   remaining?: number;
 }
@@ -58,10 +58,12 @@ export interface WikiGraphState {
   expansions: Map<string, WikiExpansion>;
   /** ノードを足した展開元（折りたたむ対象）。最初の表示・検索で足したノードは持たない。 */
   owners: Map<string, string>;
-  /** 強調する節点（ナレッジベース詳細は図内検索の当たり、Wiki 検索は選んだ原文）。折りたたんでも残す。 */
+  /** 強調する節点（ナレッジベース詳細は図内検索の当たり、Wiki 検索は検索の当たり）。折りたたんでも残す。 */
   matched: Set<string>;
-  /** 図にあるほかの原文との関係を照会した原文（足した原文だけを次に照会する。#5953）。 */
+  /** 図にあるほかの原文・文書との関係を照会した原文と文書（足したものだけを次に照会する。#5953）。 */
   linked: Set<string>;
+  /** 「さらに表示」で図に順に足す候補。 */
+  roots: WikiRoots;
   /** 図を置き換えた回数（配置をやり直す）。 */
   generation: number;
 }
@@ -70,7 +72,7 @@ export const edgeKey = (source: string, kind: string, target: string) => [source
 export const moreId = (owner: string) => `more:${owner}`;
 
 export function emptyWikiGraph(): WikiGraphState {
-  return { nodes: new Map(), edges: new Map(), expansions: new Map(), owners: new Map(), matched: new Set(), linked: new Set(), generation: 0 };
+  return { nodes: new Map(), edges: new Map(), expansions: new Map(), owners: new Map(), matched: new Set(), linked: new Set(), roots: { seen: new Set(), waiting: [], total: 0 }, generation: 0 };
 }
 
 function cloned(state: WikiGraphState): WikiGraphState {
@@ -87,7 +89,7 @@ export function replaceWikiGraph(state: WikiGraphState, nodes: readonly WikiGrap
   return addToWikiGraph(next, nodes, edges, { matched });
 }
 
-/** ノードと線を足す（既にあるノードは内容だけ更新し、展開元は変えない）。`linked` は関係を照会した原文。 */
+/** ノードと線を足す（既にあるノードは内容だけ更新し、展開元は変えない）。`linked` は関係を照会した原文と文書。 */
 export function addToWikiGraph(
   state: WikiGraphState,
   nodes: readonly WikiGraphNode[],
@@ -96,7 +98,8 @@ export function addToWikiGraph(
 ): WikiGraphState {
   const next = cloned(state);
   for (const node of nodes) {
-    if (!next.nodes.has(node.id) && options.owner) next.owners.set(node.id, options.owner);
+    const owner = options.owner ?? node.owner;
+    if (!next.nodes.has(node.id) && owner) next.owners.set(node.id, owner);
     next.nodes.set(node.id, { ...next.nodes.get(node.id), ...node });
   }
   for (const edge of edges) next.edges.set(edge.id, edge);
@@ -144,31 +147,74 @@ export function remainingNeighbors(state: WikiGraphState, owner: string): number
 }
 
 /**
- * 次の `batch` 件の隣接を出す。図にある隣接への線は件数に数えずに足す（つながりを常に見せる）。
- * 足したノードの展開元は `owner`。
+ * 次の `batch` 件の隣接を、関係の種類から 1 件ずつ順に出す（1 つの種類だけで埋めない）。
+ * 図にある隣接への線は件数に数えずに足す（つながりを常に見せる）。足したノードの展開元は `owner`。
  */
-export function showNeighbors(state: WikiGraphState, owner: string, batch: number, limitByKind = false): WikiGraphState {
+export function showNeighbors(state: WikiGraphState, owner: string, batch: number): WikiGraphState {
   const expansion = state.expansions.get(owner);
   if (!expansion) return state;
-  const nodes: WikiGraphNode[] = [];
-  const added = new Set<string>();
-  const byKind = new Map<WikiEdgeKind, number>();
-  const pendingKinds = new Set(expansion.neighbors.filter(({ node }) => !state.nodes.has(node.id)).map(({ edge }) => edge.kind));
-  const kindLimit = limitByKind ? Math.ceil(batch / Math.max(1, pendingKinds.size)) : batch;
+  const byKind = new Map<WikiEdgeKind, Map<string, WikiGraphNode>>();
+  const waiting = new Set<string>();
   for (const { node, edge } of expansion.neighbors) {
-    if (added.size >= batch) break;
-    if (state.nodes.has(node.id) || added.has(node.id)) continue;
-    const count = byKind.get(edge.kind) ?? 0;
-    if (count >= kindLimit) continue;
-    added.add(node.id);
-    byKind.set(edge.kind, count + 1);
-    nodes.push(node);
+    if (state.nodes.has(node.id) || waiting.has(node.id)) continue;
+    waiting.add(node.id);
+    byKind.set(edge.kind, (byKind.get(edge.kind) ?? new Map()).set(node.id, node));
   }
+  const queues = [...byKind.values()].map((group) => [...group.values()]);
+  const nodes: WikiGraphNode[] = [];
+  for (let turn = 0; nodes.length < Math.min(batch, waiting.size); turn += 1) {
+    for (const queue of queues) if (turn < queue.length && nodes.length < batch) nodes.push(queue[turn]);
+  }
+  const added = new Set(nodes.map((node) => node.id));
   // 同じ隣接へ異なる種類の線があるときは、表示順に関係なくすべて残す。
   const edges = expansion.neighbors.filter(({ node }) => state.nodes.has(node.id) || added.has(node.id)).map(({ edge }) => edge);
   const next = addToWikiGraph(state, nodes, edges, { owner });
   next.expansions.set(owner, { ...expansion, shown: expansion.shown + added.size });
   return next;
+}
+
+/**
+ * 図に順に足す候補（#7177）。ナレッジベース詳細は参照の多い順の文書、Wiki 検索は当たった原文とその隣（関連の高い順）。
+ * 順番が済んだ候補は `seen` に入れ、外す・折りたたむと「さらに表示」では戻さない（1,000 件に達した後に続きへ進める）。
+ */
+export interface WikiRoots {
+  seen: ReadonlySet<string>;
+  /** 読み込んだが、まだ順番が来ていない候補。 */
+  waiting: readonly WikiGraphNode[];
+  /** 候補の総数（まだ読んでいない文書を含む）。 */
+  total: number;
+}
+
+/** 候補を順に見て、図に無いものを `count` 件取る。図に既にあるものは、数えずに済みにする。 */
+export function takeRoots(state: WikiGraphState, roots: WikiRoots, count: number): { nodes: WikiGraphNode[]; roots: WikiRoots } {
+  const seen = new Set(roots.seen);
+  const nodes: WikiGraphNode[] = [];
+  let next = 0;
+  for (; next < roots.waiting.length; next += 1) {
+    const node = roots.waiting[next];
+    const present = state.nodes.has(node.id) || seen.has(node.id);
+    if (!present && nodes.length >= count) break;
+    if (!present) nodes.push(node);
+    seen.add(node.id);
+  }
+  return { nodes, roots: { ...roots, seen, waiting: roots.waiting.slice(next) } };
+}
+
+/** 候補のうち図にある数と、まだ順番が来ていない（図にも無い）数。 */
+export function rootCounts({ nodes, roots }: WikiGraphState): { shown: number; remaining: number } {
+  const known = new Set([...roots.seen, ...roots.waiting.map((node) => node.id)]);
+  // まだ読んでいない候補は文書だけ（Wiki 検索は全部を読み込む）。展開で先に図へ入った文書は残りに数えない。
+  const unread = roots.total - known.size;
+  const early = unread > 0 ? [...nodes.values()].filter((node) => node.kind === "document" && !known.has(node.id)).length : 0;
+  return {
+    shown: [...known].filter((id) => nodes.has(id)).length + early,
+    remaining: roots.waiting.filter((node) => !nodes.has(node.id)).length + unread - early,
+  };
+}
+
+/** 図の上限を超えた分を、後から足したノードから外す（どの足し方でも上限を超えない）。 */
+export function capWikiGraph(state: WikiGraphState, max: number): WikiGraphState {
+  return state.nodes.size > max ? removeWikiNodes(state, [...state.nodes.keys()].slice(max)) : state;
 }
 
 /** 展開元から足したノードを外す（その先で足したノードも外す。検索の一致は残す）。 */
@@ -187,47 +233,6 @@ export function collapseWikiNode(state: WikiGraphState, owner: string): WikiGrap
   const next = removeWikiNodes(state, [...removing]);
   next.expansions.delete(owner);
   return next;
-}
-
-/**
- * 選んだ原文を選択から外す（Wiki 検索の図。#5981）。その原文が足した次の段（その先も）を外し、原文そのものは、
- * ほかの節点の次の段として残っている場合だけ残す。外す節点のうち、図に残る展開元の隣接であるものは、その展開元の
- * 次の段として残す（2 つの選んだ原文に共通の次の段を、片方を外しただけで消さない）。
- */
-export function unpickWikiNode(state: WikiGraphState, id: string): WikiGraphState {
-  const next = cloned(state);
-  next.matched.delete(id);
-  if (!next.nodes.has(id)) return next;
-  const kept = new Map<string, string>();
-  let removing: Set<string>;
-  for (;;) {
-    removing = new Set<string>();
-    const queue = [id];
-    while (queue.length) {
-      const current = queue.shift()!;
-      for (const [node, by] of next.owners) {
-        if (by !== current || removing.has(node) || next.matched.has(node) || kept.has(node)) continue;
-        removing.add(node);
-        queue.push(node);
-      }
-    }
-    const addedBy = next.owners.get(id);
-    if (!kept.has(id) && !(addedBy && next.nodes.has(addedBy))) removing.add(id);
-    let rescued = false;
-    for (const [owner, expansion] of next.expansions) {
-      if (owner === id || removing.has(owner) || !next.nodes.has(owner)) continue;
-      for (const item of expansion.neighbors) {
-        if (!removing.has(item.node.id) || kept.has(item.node.id)) continue;
-        kept.set(item.node.id, owner);
-        rescued = true;
-      }
-    }
-    if (!rescued) break;
-  }
-  const result = removeWikiNodes(next, [...removing]);
-  for (const [node, owner] of kept) result.owners.set(node, owner);
-  result.expansions.delete(id);
-  return result;
 }
 
 /** ノードを外す（「このノードを外す」）。そのノードの展開の記録も消す。 */
@@ -273,14 +278,18 @@ export function wikiGraphRows(state: WikiGraphState): WikiGraphRow[] {
 }
 
 /**
- * 関係を照会する原文（#5953）。`adding`（これから足す原文）と、まだ照会していない図の原文を先頭に、図の原文を
- * `limit` 件（API の上限）まで返す。新しい原文が無い・原文が合わせて 1 件以下なら空（照会しない）。
+ * 関係を照会する原文と文書（#5953・#7177）。種類ごとに、これから足すもの（`adding`）と、まだ照会していない図のものを先頭に、
+ * 図にあるものを `limit` 件（API の上限）まで返す。新しいものが無い・合わせて 1 件以下なら空（照会しない）。
  */
-export function unitsToConnect(state: WikiGraphState, limit: number, adding: readonly string[] = []): string[] {
-  const present = [...state.nodes.values()].filter((node) => node.kind === "unit").map((node) => node.id);
-  const fresh = [...new Set([...adding, ...present.filter((id) => !state.linked.has(id))])];
-  const ids = [...new Set([...fresh, ...present])];
-  return fresh.length && ids.length > 1 ? ids.slice(0, limit) : [];
+export function nodesToConnect(state: WikiGraphState, limit: number, adding: readonly WikiGraphNode[] = []): { units: string[]; documents: string[] } {
+  const pick = (kind: WikiNodeKind) => {
+    const idsOf = (nodes: Iterable<WikiGraphNode>) => [...nodes].filter((node) => node.kind === kind).map((node) => node.id);
+    const present = idsOf(state.nodes.values());
+    const fresh = [...idsOf(adding), ...present.filter((id) => !state.linked.has(id))];
+    const ids = [...new Set([...fresh, ...present])];
+    return fresh.length && ids.length > 1 ? ids.slice(0, limit) : [];
+  };
+  return { units: pick("unit"), documents: pick("document") };
 }
 
 /** 描く図。両端がある線だけ、まだ出していない隣接は展開元に「さらに展開」の点を付ける。 */

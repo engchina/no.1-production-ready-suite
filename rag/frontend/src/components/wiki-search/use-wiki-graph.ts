@@ -1,42 +1,50 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { WIKI_GRAPH_SETTINGS } from "./wiki-graph-settings";
 import {
   addToWikiGraph,
+  capWikiGraph,
   collapseWikiNode,
   connectWikiGraph,
   edgeKey,
   emptyWikiGraph,
   keepWikiNodes,
+  nodesToConnect,
   recordNeighbors,
-  remainingNeighbors,
   removeWikiNodes,
   replaceWikiGraph,
   showNeighbors,
-  unitsToConnect,
-  unpickWikiNode,
+  takeRoots,
   type WikiGraphEdge,
   type WikiGraphNode,
   type WikiGraphState,
+  type WikiRoots,
 } from "./wiki-graph-model";
-import { connectionEdges, documentLinks, fetchDocumentNeighbors, loadNeighbors, treeNode } from "./wiki-graph-loaders";
-import { WIKI_CONNECTIONS_LIMIT, wikiApi, type WikiScope } from "./wiki-api";
+import { connectionEdges, documentLinks, documentRoots, loadNeighbors, treeNode, type WikiRootPage } from "./wiki-graph-loaders";
+import { wikiApi, type GraphDisplay, type WikiScope } from "./wiki-api";
+
+/** 図のものの間の関係を線にする（単位は同じ文書の依存と別の文書への参照、文書は文書の間の参照）。 */
+async function fetchConnections(scope: WikiScope, { units, documents }: ReturnType<typeof nodesToConnect>): Promise<WikiGraphEdge[]> {
+  if (!units.length && !documents.length) return [];
+  const found = await wikiApi.connections(scope, units, documents);
+  return [...connectionEdges(found.connections), ...documentLinks({ links: found.document_links })];
+}
 
 /**
- * Wiki の図の状態と操作（展開・折りたたみ・外す・残す・つなぐ・置き換え・足す・位置合わせ）。
+ * Wiki の図の状態と操作（最初の表示・さらに表示・展開・折りたたみ・外す・残す・つなぐ・足す・位置合わせ）。
+ * 図に出す数は共通の設定（`display`）に従い、どの操作でも図の上限を超えない（#7177）。
  * 読み込みの失敗は `failure` に置き、画面が同じ場所で再試行を出す。
- * 原文を足したら（検索の結果・図内検索の当たり・展開・詳細から足す）、図にある原文の間の関係を 1 回照会して
- * 線を足す（Neo4j Browser の「Connect result nodes」。#5953）。
+ * 原文・文書を足したら（検索の結果・図内検索の当たり・さらに表示・展開・詳細から足す）、図にあるものとの間の関係を
+ * 1 回照会して線を足す（Neo4j Browser の「Connect result nodes」。#5953・#7177）。
  */
-export function useWikiGraph(scope: WikiScope) {
+export function useWikiGraph(scope: WikiScope, display: GraphDisplay) {
   const client = useQueryClient();
   const [state, setState] = useState<WikiGraphState>(emptyWikiGraph);
   // 読み込みの中で最新の状態を読む（展開を続けて押しても古い状態に重ねない）。
   const current = useRef(state);
   const update = useCallback((change: (old: WikiGraphState) => WikiGraphState) => {
-    current.current = change(current.current);
+    current.current = capWikiGraph(change(current.current), display.max_nodes);
     setState(current.current);
-  }, []);
+  }, [display]);
   const [pending, setPending] = useState(0);
   const [failure, setFailure] = useState<{ error: unknown; retry: () => void } | null>(null);
 
@@ -60,117 +68,94 @@ export function useWikiGraph(scope: WikiScope) {
       const known = current.current.expansions.get(owner);
       const selectedKinds = id.startsWith("more:") ? known?.kinds : kinds;
       const sameKinds = known && JSON.stringify(known.kinds ?? null) === JSON.stringify(selectedKinds ?? null);
-      const known_remaining = sameKinds ? remainingNeighbors(current.current, owner) : 0;
       const loadedMissing = sameKinds ? known!.neighbors.filter((item) => !current.current.nodes.has(item.node.id)).length : 0;
-      if (!sameKinds || (loadedMissing === 0 && !known!.complete)) {
-        const loaded = await loadNeighbors(client, scope, node, sameKinds ? known : undefined, selectedKinds);
+      if (!sameKinds || (loadedMissing < display.expand_nodes && !known!.complete)) {
+        const loaded = await loadNeighbors(client, scope, display, node, sameKinds ? known : undefined, selectedKinds);
         update((old) => recordNeighbors(old, owner, loaded.neighbors, loaded.complete, selectedKinds, loaded.total));
-      } else if (!known_remaining) {
+      } else if (!loadedMissing) {
         return;
       }
-      update((old) => showNeighbors(old, owner, WIKI_GRAPH_SETTINGS.expandBatch, true));
+      update((old) => showNeighbors(old, owner, display.expand_nodes));
     });
-  }, [client, run, scope, update]);
+  }, [client, display, run, scope, update]);
 
   const collapse = useCallback((id: string) => update((old) => collapseWikiNode(old, id)), [update]);
   const remove = useCallback((ids: readonly string[]) => update((old) => removeWikiNodes(old, ids)), [update]);
   const keep = useCallback((ids: readonly string[]) => update((old) => keepWikiNodes(old, ids)), [update]);
-  const replace = useCallback((nodes: readonly WikiGraphNode[], edges: readonly WikiGraphEdge[], matched: readonly string[] = []) =>
-    update((old) => replaceWikiGraph(old, nodes, edges, matched)), [update]);
-  const add = useCallback((nodes: readonly WikiGraphNode[], edges: readonly WikiGraphEdge[], matched: readonly string[] = []) =>
-    update((old) => addToWikiGraph(old, nodes, edges, { matched })), [update]);
+  const add = useCallback((nodes: readonly WikiGraphNode[]) => update((old) => addToWikiGraph(old, nodes, [])), [update]);
   const clear = useCallback(() => update((old) => replaceWikiGraph(old, [], [])), [update]);
 
   /**
-   * 原文の当たり（検索の結果・図内検索）を図に出す。当たりと図にある原文の間の関係を先に 1 回照会し、節点と線を
-   * 一緒に出す（配置が線を考慮できる）。照会に失敗しても節点は出し、失敗は再試行に出す。
+   * 節点（候補・図内検索の当たり）を図に出す。足すものと図にあるものの間の関係を先に 1 回照会し、節点と線を
+   * 一緒に出す（配置が線を考慮できる）。照会に失敗しても節点は出し、失敗は再試行に出す。`connected` は、足すものの
+   * 間の関係が `edges` にそろっている（照会しない）。
    */
-  const place = useCallback(async (nodes: readonly WikiGraphNode[], mode: "replace" | "add", matched: readonly string[] = []) => {
-    const base = mode === "replace" ? emptyWikiGraph() : current.current;
-    const ids = unitsToConnect(base, WIKI_CONNECTIONS_LIMIT, nodes.filter((node) => node.kind === "unit").map((node) => node.id));
-    let edges: WikiGraphEdge[] = [];
+  const place = useCallback(async (nodes: readonly WikiGraphNode[], mode: "replace" | "add", { matched = [], edges: known = [], connected = false, roots }: {
+    matched?: readonly string[];
+    edges?: readonly WikiGraphEdge[];
+    connected?: boolean;
+    roots?: WikiRoots;
+  } = {}) => {
+    const wanted = nodesToConnect(mode === "replace" ? emptyWikiGraph() : current.current, display.max_nodes, connected ? [] : nodes);
+    let linked = connected ? nodes.map((node) => node.id) : [...wanted.units, ...wanted.documents];
+    let edges = known;
     let failed: { error: unknown } | null = null;
     try {
-      if (ids.length) edges = connectionEdges((await wikiApi.connections(scope, ids)).connections);
+      edges = [...known, ...await fetchConnections(scope, wanted)];
     } catch (error) {
       failed = { error };
+      linked = [];
     }
-    update((old) => addToWikiGraph(mode === "replace" ? replaceWikiGraph(old, [], []) : old, nodes, edges, { matched, linked: failed ? [] : ids }));
-    if (failed) throw failed.error;
-  }, [scope, update]);
-
-  /**
-   * Wiki 検索の図を、選んだ原文とその次の段にそろえる（#5981）。選んだ原文は強調（`matched`）して図に置き、外した
-   * 原文はその次の段と一緒に外す。次の段（関係の出る向き・入る向き）は、選んだ原文ごとに最初の
-   * `selectedNeighbors` 件を出し、残りは「さらに展開」の点にする。関係は 1 件ずつ順に読み、読み終えてからまとめて
-   * 図に足す（読み取りを重ねない。#5966）。足すのと関係を読むのは、図を見ている間（`open`）だけ。選択から外した
-   * 原文は、図を見ていなくてもすぐ外す（照会は要らない。詳細が、外した原文を図にあるものとして扱わない）。
-   * 図に無かった原文を選んだときは、次の段を足すときに配置を最初からやり直す（選んだ原文だけを先に詰めて置いた
-   * 位置のまま次の段を足すと、選んだ原文どうしが近すぎる）。図にある節点（次の段）を選んだときは動かさない。
-   */
-  const firstHop = useRef(new Set<string>());
-  const syncPicked = useCallback((picked: readonly WikiGraphNode[], open: boolean) => {
-    const wanted = new Set(picked.map((node) => node.id));
-    const dropped = [...current.current.matched].filter((id) => !wanted.has(id));
-    for (const id of dropped) firstHop.current.delete(id);
-    if (dropped.length) update((old) => dropped.reduce(unpickWikiNode, old));
-    if (!open) return;
-    const added = picked.filter((node) => !current.current.matched.has(node.id));
-    const relayout = added.some((node) => !current.current.nodes.has(node.id));
-    if (added.length) update((old) => addToWikiGraph(old, added, [], { matched: added.map((node) => node.id) }));
-    const waiting = picked.map((node) => node.id).filter((id) => !firstHop.current.has(id));
-    if (!waiting.length) return;
-    for (const id of waiting) firstHop.current.add(id);
-    void run(async () => {
-      const loaded: { id: string; neighbors: Awaited<ReturnType<typeof loadNeighbors>> }[] = [];
-      try {
-        for (const id of waiting) {
-          const node = current.current.nodes.get(id);
-          // 読む前に選択から外した原文と、既に展開してある原文（次の段の節点を展開してから選んだ）は読まない。
-          if (!node || !current.current.matched.has(id) || current.current.expansions.has(id)) continue;
-          loaded.push({ id, neighbors: await loadNeighbors(client, scope, node, undefined) });
-        }
-      } finally {
-        update((old) => {
-          const next = loaded.reduce((state, item) => {
-            if (!state.matched.has(item.id) || state.expansions.has(item.id)) return state;
-            const recorded = recordNeighbors(state, item.id, item.neighbors.neighbors, item.neighbors.complete, undefined, item.neighbors.total);
-            return showNeighbors(recorded, item.id, WIKI_GRAPH_SETTINGS.selectedNeighbors);
-          }, old);
-          return relayout && next.nodes.size > old.nodes.size ? { ...next, generation: next.generation + 1 } : next;
-        });
-      }
+    update((old) => {
+      const next = addToWikiGraph(mode === "replace" ? replaceWikiGraph(old, [], []) : old, nodes, edges, { matched, linked });
+      return roots ? { ...next, roots } : next;
     });
-  }, [client, run, scope, update]);
+    if (failed) throw failed.error;
+  }, [display, scope, update]);
 
-  /** 選んだノードの間の関係を足す（単位は同じ文書の依存と別の文書への参照、文書は文書の間の参照）。 */
+  /** 図を候補の先頭から始める（ナレッジベース詳細は参照の多い文書、Wiki 検索は当たった原文とその隣。#7177）。 */
+  const start = useCallback((page: WikiRootPage, matched: readonly string[] = []) => run(async () => {
+    const taken = takeRoots(emptyWikiGraph(), { seen: new Set(), waiting: page.nodes, total: page.total }, Math.min(display.initial_nodes, display.max_nodes));
+    await place(taken.nodes, "replace", { matched, edges: page.edges, connected: page.connected, roots: taken.roots });
+  }), [display, place, run]);
+
+  /** 候補の続きを、図の上限に達するまで 1 回分ずつ足す（「さらに表示」）。前からあるノードの位置は変えない。 */
+  const showMore = useCallback(() => run(async () => {
+    const { nodes, roots: known } = current.current;
+    const count = Math.min(display.expand_nodes, display.max_nodes - nodes.size);
+    if (count <= 0) return;
+    let roots = known;
+    // 文書の候補は続きを読む（検索の候補は読み込み済み）。図に既にある文書は数えない。
+    while (roots.waiting.filter((node) => !nodes.has(node.id)).length < count) {
+      const offset = roots.seen.size + roots.waiting.length;
+      if (offset >= roots.total) break;
+      const page = documentRoots(await wikiApi.documentGraph(scope, offset, display.expand_nodes));
+      roots = { ...roots, waiting: [...roots.waiting, ...page.nodes], total: page.nodes.length ? page.total : offset };
+    }
+    const taken = takeRoots(current.current, roots, count);
+    await place(taken.nodes, "add", { roots: taken.roots });
+  }), [display, place, run, scope]);
+
+  /** 選んだノードの間の関係を足す。 */
   const connect = useCallback((ids: readonly string[]) => {
     const nodes = ids.map((id) => current.current.nodes.get(id)).filter((node): node is WikiGraphNode => Boolean(node));
     const units = nodes.filter((node) => node.kind === "unit").map((node) => node.id);
     const documents = nodes.filter((node) => node.kind === "document").map((node) => node.id);
     void run(async () => {
-      const edges: WikiGraphEdge[] = [];
-      if (units.length > 1) {
-        const found = await wikiApi.connections(scope, units);
-        edges.push(...connectionEdges(found.connections));
-      }
-      const wanted = new Set(documents);
-      for (const id of documents.slice(0, WIKI_GRAPH_SETTINGS.sampleDocuments)) {
-        const graph = await wikiApi.documentGraph(scope, 0, 100, id);
-        edges.push(...documentLinks(graph).filter((edge) => wanted.has(edge.source) && wanted.has(edge.target)));
-      }
+      const edges = await fetchConnections(scope, { units, documents });
       update((old) => connectWikiGraph(old, edges));
     });
   }, [run, scope, update]);
 
-  /** 単位を、文書から章節をたどった位置に出す（図内検索で当たった単位。#5881 で消えた位置合わせ）。 */
+  /**
+   * 図内検索で当たった単位を、文書から章節をたどった位置に出す（#5881 で消えた位置合わせ）。上限で外れていた単位も、
+   * 空きがあれば先に足す。単位が図に入ったかを返す。
+   */
   const reveal = useCallback(async (unit: WikiGraphNode) => {
-    const nodes: WikiGraphNode[] = [];
+    const nodes: WikiGraphNode[] = [unit];
     const edges: WikiGraphEdge[] = [];
     if (!current.current.nodes.has(unit.document_id)) {
       nodes.push({ id: unit.document_id, kind: "document", label: unit.document_name, document_id: unit.document_id, document_name: unit.document_name });
-      // 足した文書と、図にある文書の間の参照も引く（相手が図に無い線は描かれない）。
-      edges.push(...documentLinks(await fetchDocumentNeighbors(client, scope, unit.document_id)));
     }
     const { path } = await wikiApi.locate(scope, unit.document_id, unit.id);
     let parent = unit.document_id;
@@ -183,20 +168,22 @@ export function useWikiGraph(scope: WikiScope) {
       edges.push({ id: edgeKey(parent, "contains", step.id), source: parent, target: step.id, kind: "contains" });
       parent = step.id;
     }
-    update((old) => addToWikiGraph(old, nodes, edges));
-  }, [client, scope, update]);
+    update((old) => addToWikiGraph(old, nodes, edges, { matched: [unit.id] }));
+    return current.current.nodes.has(unit.id);
+  }, [scope, update]);
 
-  // 展開・詳細から原文が図に入ったら、図にある原文との間の関係を 1 回照会して線を足す。
+  // 展開・位置合わせ・詳細から原文や文書が図に入ったら、図にあるものとの間の関係を 1 回照会して線を足す。
   useEffect(() => {
     // 最新の状態で判定する（照会済みの印を付けた直後にもう一度呼ばれても、同じ照会を重ねない）。
-    const ids = unitsToConnect(current.current, WIKI_CONNECTIONS_LIMIT);
-    if (!ids.length) return;
-    update((old) => addToWikiGraph(old, [], [], { linked: ids }));
+    const wanted = nodesToConnect(current.current, display.max_nodes);
+    const linked = [...wanted.units, ...wanted.documents];
+    if (!linked.length) return;
+    update((old) => addToWikiGraph(old, [], [], { linked }));
     void run(async () => {
-      const found = await wikiApi.connections(scope, ids);
-      update((old) => connectWikiGraph(old, connectionEdges(found.connections)));
+      const edges = await fetchConnections(scope, wanted);
+      update((old) => connectWikiGraph(old, edges));
     });
-  }, [run, scope, state, update]);
+  }, [display, run, scope, state, update]);
 
-  return { state, pending: pending > 0, failure, run, expand, collapse, remove, keep, connect, replace, add, place, clear, reveal, syncPicked };
+  return { state, pending: pending > 0, failure, run, start, showMore, expand, collapse, remove, keep, connect, add, place, clear, reveal };
 }

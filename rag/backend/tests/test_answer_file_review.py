@@ -1,6 +1,6 @@
 """資料を選んで質問を送り直すときの検索の範囲と、選べる資料の数の上限（#5981・#6053）。
 
-決定 D-5981（docs/decisions/D-5981-wiki-selection-limits.md）を確かめる。
+決定 D-7177（docs/decisions/D-7177-wiki-graph-first.md）を確かめる。
 """
 
 import json
