@@ -262,7 +262,7 @@ describe("SystemTablesCard の取得状態と操作可否の分離", () => {
     expect(html).toContain('data-processing-surface="framed"');
     // ボタンが loading を出すので、処理中の表示は印を出さない（動くスピナーは 1 つ）。
     expect(html).toContain('data-processing-activity-icon="none"');
-    expect(html).toMatch(/data-processing-label="true">作成・更新を実行中</);
+    expect(withoutMessageSpans(html)).toMatch(/data-processing-label="true">作成・更新を実行中</);
     // 経過は backend の開始時刻から共有の形式（mm:ss）で数え、開始の時刻は出さない。
     expect(html).toMatch(/data-testid="system-tables-operation-progress-timer"[^>]*>.*03:0[4-6]/);
     expect(html).not.toContain("開始 ");
@@ -285,7 +285,7 @@ describe("SystemTablesCard の取得状態と操作可否の分離", () => {
     expect(recreateButton(html)).not.toContain('disabled=""');
     expect(initializeButton(html)).toContain('disabled=""');
     expect(initializeButton(html)).not.toContain('aria-busy="true"');
-    expect(html).toMatch(/data-processing-label="true">すべて再作成を実行中</);
+    expect(withoutMessageSpans(html)).toMatch(/data-processing-label="true">すべて再作成を実行中</);
     expect(html).toMatch(/data-testid="system-tables-operation-progress-timer"[^>]*>.*00:1[0-2]/);
   });
 
