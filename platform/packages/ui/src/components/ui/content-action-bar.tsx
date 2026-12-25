@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { MessageText } from "./message-text";
 
 export function ContentActionBar({
   actionsClassName,
@@ -41,7 +42,7 @@ export function ContentActionBar({
         <div className={cn(infoClassName, "space-y-1")}>
           {title ? <div className="text-sm font-semibold text-fg">{title}</div> : null}
           {description ? (
-            <div className="text-sm leading-6 text-fg-muted">{description}</div>
+            <div className="text-sm leading-6 text-fg-muted"><MessageText text={description} /></div>
           ) : null}
           {meta ? <div className="text-xs leading-5 text-fg-muted">{meta}</div> : null}
         </div>

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Save, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import {
+  MessageText,
   apiErrorMessage,
   Banner,
   Card,
@@ -105,7 +106,7 @@ export function SandboxCard({ data }: { data: SandboxData }) {
                   {t("sandbox.enable")}
                 </p>
                 <p id="sandbox-enable-helper" className="text-xs leading-relaxed text-fg-muted">
-                  {t("sandbox.enableHelper")}
+                  <MessageText text={t("sandbox.enableHelper")} />
                 </p>
               </div>
               <Switch
@@ -194,7 +195,7 @@ function SandboxStatusSection({ status }: { status: SandboxStatus }) {
       ) : status.network_mode === "ALLOW_ALL" ? (
         <Banner severity="warning">
           <div className="space-y-1">
-            <p>{t("sandbox.openNetwork")}</p>
+            <p><MessageText text={t("sandbox.openNetwork")} /></p>
             <p>{t("sandbox.openNetworkFix")}</p>
           </div>
         </Banner>

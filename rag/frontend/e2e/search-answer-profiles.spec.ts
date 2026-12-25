@@ -459,7 +459,7 @@ for (const viewport of [
     await expect(suffix).toHaveValue("");
     await expect(instruction).toHaveValue("");
     await expect(suffix).toHaveAccessibleDescription(/この文をすべての質問の末尾に足して、検索と回答に使います。/);
-    await expect(instruction).toHaveAccessibleDescription(/この文を回答の書き方の指示に足します。検索には使いません。/);
+    await expect(instruction).toHaveAccessibleDescription(/この文を回答の書き方の指示に足します。\s*検索には使いません。/);
     await expect(suffix).toHaveAccessibleDescription(/0 \/ 500/);
     await expect(instruction).toHaveAccessibleDescription(/0 \/ 2,000/);
     expect(await findClippedPlaceholders(page)).toEqual([]);

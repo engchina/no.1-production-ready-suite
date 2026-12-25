@@ -1,4 +1,4 @@
-import { Disclosure, StatusBadge, ListScrollRegion } from "@production-ready/ui";
+import { MessageText, Disclosure, StatusBadge, ListScrollRegion } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 import { findingName, findingTarget, partitionFindings } from "./publicationSummary";
 import type { OntologyFinding } from "./types";
@@ -70,7 +70,7 @@ export function OntologyFindings({ findings, label, names }: {
       summary={t("markdownOntology.improvements")}
       meta={<span className="tnum text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: improvements.length })}</span>}
       summaryClassName="px-4 py-3 font-medium" contentClassName="space-y-4 p-4">
-      <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.improvementsHint")}</p>
+      <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("markdownOntology.improvementsHint")} /></p>
       <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.improvements"))}>
       <ul className="grid min-w-0 gap-3">
         {improvementGroups.map(group => <li key={group.message} className="grid min-w-0 gap-1">

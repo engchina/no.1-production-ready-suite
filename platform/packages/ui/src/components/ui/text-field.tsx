@@ -25,6 +25,7 @@ import {
 import { FieldError } from "./field-error";
 import { usePlaceholderFit } from "./placeholder-fit";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
+import { MessageText } from "./message-text";
 
 export { fieldControlClass };
 
@@ -309,7 +310,7 @@ export function TextField({
       </div>
       {helper ? (
         <p id={hintId} className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)}>
-          {helper}
+          <MessageText text={helper} />
         </p>
       ) : null}
       <FieldError id={errorId} message={error} className={widthClasses.text} />

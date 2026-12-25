@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Code2, Download, Eye, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 import {
+  MessageText,
   apiErrorMessage,
   Banner,
   Button,
@@ -170,7 +171,7 @@ function ViewJoinWherePanel({
             className={ddlError ? "text-warning-fg" : undefined}
             aria-live={ddlLoading || ddlError ? "polite" : undefined}
           >
-            {ddlStatus}
+            <MessageText text={ddlStatus} />
           </span>
         }
         actionsClassName="w-full sm:w-auto"

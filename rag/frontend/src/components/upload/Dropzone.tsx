@@ -1,5 +1,6 @@
 "use client";
 
+import { MessageText } from "@production-ready/ui";
 import { UploadCloud } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 
@@ -74,14 +75,14 @@ export function Dropzone({
       )}
     >
       <UploadCloud size={24} className="text-accent-fg" aria-hidden />
-      <p className="text-sm font-medium text-fg">{t(restricted || !allowedContentTypes ? "upload.dropzoneFiles" : "upload.dropzone")}</p>
+      <p className="text-sm font-medium text-fg"><MessageText text={t(restricted || !allowedContentTypes ? "upload.dropzoneFiles" : "upload.dropzone")} /></p>
       <p className="text-xs text-fg-muted">{t("upload.dropzoneHint", { size: formatByteSize(maxUploadBytes) })}</p>
       <p className="max-w-2xl break-words text-xs text-fg-muted">
         {uploadFormatsHint(allowedContentTypes, restricted)}
       </p>
       {allowedContentTypes && !restricted && (
         <p className="max-w-2xl text-xs text-fg-muted" data-testid="upload-dropzone-unsupported">
-          {t("upload.dropzoneUnsupported")}
+          <MessageText text={t("upload.dropzoneUnsupported")} />
         </p>
       )}
       <input

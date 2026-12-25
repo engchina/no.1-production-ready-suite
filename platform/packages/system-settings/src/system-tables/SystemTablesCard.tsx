@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { AlertTriangle, DatabaseZap, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import {
+  MessageText,
   displayDateTimeFormat,
   Banner,
   Button,
@@ -425,11 +426,11 @@ export function SystemTablesCard({
                   testId: "system-tables-stale-operation",
                   children: (
                     <p className="[overflow-wrap:anywhere]">
-                      {text("settings.database.systemTables.stale.detail", {
+                      <MessageText text={text("settings.database.systemTables.stale.detail", {
                         operation: operationKindLabel(data.operation_state, text),
                         startedAt: formatTime(data.operation_state.started_at),
                         expiresAt: formatTime(data.operation_state.lease_expires_at),
-                      })}
+                      })} />
                     </p>
                   ),
                 }
@@ -445,10 +446,10 @@ export function SystemTablesCard({
                       {/* 製品が失敗の原因と対処を返したときはそれを出す（vector memory の不足など。#5261）。
                           長い識別子（索引の名前・文書のパス）は 375px で折り返す。 */}
                       <p className="[overflow-wrap:anywhere]">
-                        {data.operation_state.last_error_detail ||
+                        <MessageText text={data.operation_state.last_error_detail ||
                           (data.operation_state.last_error_code === "ORA-00054"
                             ? text("settings.database.systemTables.previousFailureLockDetail")
-                            : text("settings.database.systemTables.previousFailureDetail"))}
+                            : text("settings.database.systemTables.previousFailureDetail"))} />
                       </p>
                       {data.operation_state.last_error_code ? (
                         <Disclosure
@@ -486,7 +487,7 @@ export function SystemTablesCard({
                 testId: "system-tables-orphaned-foreign-keys",
                 children: (
                   <>
-                    <p>{text("settings.database.systemTables.foreignKeys.orphaned")}</p>
+                    <p><MessageText text={text("settings.database.systemTables.foreignKeys.orphaned")} /></p>
                     {canDeleteOrphans ? (
                       <p className="mt-1">{text("settings.database.systemTables.foreignKeys.orphanedDeleteHint")}</p>
                     ) : null}
@@ -542,7 +543,7 @@ export function SystemTablesCard({
                 testId: "system-tables-restart-required",
                 children: (
                   <div className="space-y-1.5">
-                    <p>{restartNotice.restart.message}</p>
+                    <p><MessageText text={restartNotice.restart.message} /></p>
                     <p className="font-medium">{text("settings.database.systemTables.restartRequired.processes")}</p>
                     <ul className="list-disc space-y-1 pl-5">
                       {restartNotice.restart.processes.map((process) => (
@@ -722,7 +723,7 @@ export function SystemTablesCard({
                         {text("settings.database.systemTables.recreate.sectionTitle")}
                       </h3>
                       <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-                        {text("settings.database.systemTables.recreate.sectionDescription")}
+                        <MessageText text={text("settings.database.systemTables.recreate.sectionDescription")} />
                       </p>
                     </div>
                   </div>
@@ -857,7 +858,7 @@ function schemaNoticeItem({
     <>
       {missingColumns.length > 0 ? (
         <div className="mt-2" data-testid="system-tables-missing-columns">
-          <p>{text("settings.database.systemTables.columns.missing", { count: missingColumns.length })}</p>
+          <p><MessageText text={text("settings.database.systemTables.columns.missing", { count: missingColumns.length })} /></p>
           {/* スキーマが古いと件数が増えるので、行リストの高さで止める（#4636）。 */}
           <ListScrollRegion
             className="mt-1.5"
@@ -875,7 +876,7 @@ function schemaNoticeItem({
       ) : null}
       {missingForeignKeys.length > 0 ? (
         <div className="mt-2" data-testid="system-tables-missing-foreign-keys">
-          <p>{text("settings.database.systemTables.foreignKeys.missing", { count: missingForeignKeys.length })}</p>
+          <p><MessageText text={text("settings.database.systemTables.foreignKeys.missing", { count: missingForeignKeys.length })} /></p>
           <ForeignKeyList
             foreignKeys={missingForeignKeys}
             text={text}
@@ -886,7 +887,7 @@ function schemaNoticeItem({
       {mismatchedForeignKeys.length > 0 ? (
         <div className="mt-2" data-testid="system-tables-mismatched-foreign-keys">
           <p>
-            {text("settings.database.systemTables.foreignKeys.mismatched", { count: mismatchedForeignKeys.length })}
+            <MessageText text={text("settings.database.systemTables.foreignKeys.mismatched", { count: mismatchedForeignKeys.length })} />
           </p>
           <ForeignKeyList
             foreignKeys={mismatchedForeignKeys}
@@ -900,7 +901,7 @@ function schemaNoticeItem({
       ) : null}
       {disabledForeignKeys.length > 0 ? (
         <div className="mt-2" data-testid="system-tables-disabled-foreign-keys">
-          <p>{text("settings.database.systemTables.foreignKeys.disabled", { count: disabledForeignKeys.length })}</p>
+          <p><MessageText text={text("settings.database.systemTables.foreignKeys.disabled", { count: disabledForeignKeys.length })} /></p>
           <ForeignKeyList
             foreignKeys={disabledForeignKeys}
             text={text}
@@ -919,11 +920,11 @@ function schemaNoticeItem({
       testId: "system-tables-destructive-migrations",
       children: (
         <>
-          <p>{text(`settings.database.systemTables.destructive.plan.${status}`, { count })}</p>
+          <p><MessageText text={text(`settings.database.systemTables.destructive.plan.${status}`, { count })} /></p>
           <DestructiveMigrationList migrations={destructiveMigrations} />
           {differences}
           <p className="mt-2">
-            {text("settings.database.systemTables.destructive.irreversible")}
+            <MessageText text={text("settings.database.systemTables.destructive.irreversible")} />
             {showApprovalHint ? <> {text("settings.database.systemTables.destructive.approvalHint")}</> : null}
           </p>
         </>
@@ -937,7 +938,7 @@ function schemaNoticeItem({
     testId: "system-tables-schema-notice",
     children: (
       <>
-        <p>{text(`settings.database.systemTables.statusHint.${status}`)}</p>
+        <p><MessageText text={text(`settings.database.systemTables.statusHint.${status}`)} /></p>
         {differences}
       </>
     ),
@@ -1023,7 +1024,7 @@ function DestructiveMigrationList({ migrations }: { migrations: SystemTableDestr
       {migrations.map((migration) => (
         <li key={migration.name} className="min-w-0">
           <IdentifierText value={migration.name} className="block text-xs font-medium" />
-          <span className="block text-xs leading-relaxed">{migration.description}</span>
+          <span className="block text-xs leading-relaxed"><MessageText text={migration.description} /></span>
         </li>
       ))}
     </ul>
@@ -1069,7 +1070,7 @@ function SummaryItem({
           {descriptionIdentifier ? <IdentifierText value={description} /> : description}
         </p>
       ) : null}
-      {note ? <p className="mt-1 text-xs leading-relaxed text-fg-muted">{note}</p> : null}
+      {note ? <p className="mt-1 text-xs leading-relaxed text-fg-muted"><MessageText text={note} /></p> : null}
     </div>
   );
 }

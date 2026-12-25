@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { HardDrive } from "lucide-react";
-import { ButtonLink, CombinedBanner, type CombinedBannerItem } from "@production-ready/ui";
+import { MessageText, ButtonLink, CombinedBanner, type CombinedBannerItem } from "@production-ready/ui";
 
 import { useAuth } from "@/components/security/AuthProvider";
 import { agentApi, type RuntimeStorageStatus } from "@/lib/api";
@@ -75,7 +75,7 @@ export function useNonPersistentStorageNoticeItem(): CombinedBannerItem | null {
     ) : undefined,
     children: (
       <div className="space-y-1">
-        <p>{t(storageReasonKey(data))}</p>
+        <p><MessageText text={t(storageReasonKey(data))} /></p>
         {canOpenRuntime ? null : <p>{t("storage.notice.askAdmin")}</p>}
       </div>
     ),

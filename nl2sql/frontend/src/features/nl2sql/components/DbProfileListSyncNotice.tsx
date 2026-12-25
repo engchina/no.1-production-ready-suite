@@ -2,6 +2,7 @@ import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
+  MessageText,
   ApiErrorDetailList,
   Banner,
   Button,
@@ -131,7 +132,7 @@ export function DbProfileListSyncNotice({
       >
         {body || showDetails || children ? (
           <div className="min-w-0 space-y-2">
-            {body ? <p>{body}</p> : null}
+            {body ? <p><MessageText text={body} /></p> : null}
             {showDetails ? <ApiErrorDetailList details={details} /> : null}
             {children}
           </div>

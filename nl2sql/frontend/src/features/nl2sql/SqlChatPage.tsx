@@ -1202,7 +1202,7 @@ function SqlChatTurn({
               ) : null}
               {executable && !canExecuteSql && !readOnly ? (
                 <p className="text-xs text-fg-muted">
-                  {t("chat.execute.permissionRequired")}
+                  <MessageText text={t("chat.execute.permissionRequired")} />
                 </p>
               ) : null}
               {executable ? (

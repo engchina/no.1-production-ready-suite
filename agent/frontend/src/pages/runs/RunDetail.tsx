@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { FileText, PlayCircle, RefreshCw } from "lucide-react";
 import {
+  MessageText,
   AnswerNotice,
   Banner,
   CombinedBanner,
@@ -262,7 +263,7 @@ export function RunDetail({
                               {t("run.stream.reconnect")}
                             </Button>
                           ),
-                          children: <span data-testid="run-stream-stopped">{t("run.stream.sseFailed")}</span>,
+                          children: <span data-testid="run-stream-stopped"><MessageText text={t("run.stream.sseFailed")} /></span>,
                         }
                       : null,
                     waitingForExecutor
@@ -290,7 +291,7 @@ export function RunDetail({
                           testId: "run-outcome-unknown",
                           children: (
                             <>
-                              <p>{t("run.outcomeUnknown.detail")}</p>
+                              <p><MessageText text={t("run.outcomeUnknown.detail")} /></p>
                               <ul>
                                 {unknownWrites.map((item) => (
                                   <li key={item.stepId}>
@@ -726,7 +727,7 @@ function StructuredArtifactSummary({ artifact }: { artifact: Artifact }) {
         <Banner severity="warning">
           <div className="space-y-1">
             {warnings.map((warning) => (
-              <p key={warning}>{warning}</p>
+              <p key={warning}><MessageText text={warning} /></p>
             ))}
           </div>
         </Banner>

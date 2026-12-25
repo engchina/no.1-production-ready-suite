@@ -19,6 +19,7 @@ import {
   type DatabaseStatusApi,
   type DatabaseStatusData,
 } from "../src";
+import { withoutMessageSpans } from "./message-html";
 
 const routes = { databaseSettings: "/settings/database", systemTables: "/settings/system-tables" };
 const admin = { canManageDatabase: true, canManageSystemTables: true } as const;
@@ -47,7 +48,7 @@ function clientWith(data?: DatabaseStatusData, error = false) {
 }
 
 function renderGate(path: string, client: QueryClient, node: ReactNode = <p>業務画面</p>, extra: Partial<Parameters<typeof DatabaseGate>[0]> = {}) {
-  return renderToStaticMarkup(
+  return withoutMessageSpans(renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <DatabaseGate api={api} routes={routes} {...extra}>
@@ -55,7 +56,7 @@ function renderGate(path: string, client: QueryClient, node: ReactNode = <p>業�
         </DatabaseGate>
       </MemoryRouter>
     </QueryClientProvider>,
-  );
+  ));
 }
 
 describe("ゲートを通さない画面", () => {
@@ -325,11 +326,11 @@ describe("診断コード", () => {
   });
 
   it("補足のあるコードは補足とコードを出し、無いコードはコードだけを出す", () => {
-    const known = renderToStaticMarkup(
+    const known = withoutMessageSpans(renderToStaticMarkup(
       <MemoryRouter>
         <DatabaseUnavailableNotice routes={routes} status="not_configured" reasonCode="wallet_password_invalid" onRetry={() => undefined} />
       </MemoryRouter>,
-    );
+    ));
     expect(known).toContain(DATABASE_GATE_MESSAGES["dbGate.check.wallet_password_invalid"]);
     expect(known).toContain('<p role="status">診断コード: wallet_password_invalid</p>');
     const unknown = renderToStaticMarkup(

@@ -2,6 +2,7 @@ import { FileJson, ListChecks, Upload, X } from "lucide-react";
 import { useState } from "react";
 
 import {
+  MessageText,
   Banner,
   Button,
   FieldLabel,
@@ -164,7 +165,7 @@ function SupportGuideJsonImport({
 
   return (
     <div className="min-w-0 space-y-3" data-testid="support-guide-json-import">
-      <p className="text-xs leading-relaxed text-fg-muted">{t("supportGuides.importPanel.hint")}</p>
+      <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("supportGuides.importPanel.hint")} /></p>
       {/* ファイルと JSON の欄はフォームの最大幅まで（JSON は長い値なので full。#1891）。 */}
       <FormGrid columns={1}>
         <div className="space-y-1.5">
@@ -260,7 +261,7 @@ function SupportGuideJsonImport({
                     <SupportGuideImportDiffView diff={item.existing} index={item.index} />
                   ) : item.valid ? (
                     <p className="text-xs text-fg-muted" data-testid={`support-guide-import-new-${item.index}`}>
-                      {t("supportGuides.importPanel.diff.new")}
+                      <MessageText text={t("supportGuides.importPanel.diff.new")} />
                     </p>
                   ) : null}
                 </li>
@@ -304,12 +305,12 @@ function SupportGuideImportDiffView({ diff, index }: { diff: SupportGuideImportD
         ) : null}
       </div>
       <p className="text-xs leading-relaxed text-fg-muted">
-        {t(
+        <MessageText text={t(
           diff.base === "published"
             ? "supportGuides.importPanel.diff.basePublished"
             : "supportGuides.importPanel.diff.baseDraft",
           { revision: diff.revision },
-        )}
+        )} />
         {t("supportGuides.path.separator")}
         {t("supportGuides.importPanel.diff.note")}
       </p>

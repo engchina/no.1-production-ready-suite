@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useSearchParams } from "react-router-dom";
 import { ClipboardList, Download, Eye, FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
 import {
+  MessageText,
   FieldSkeleton,
   Button,
   Card,
@@ -574,7 +575,7 @@ function EvaluationOverview({
                     onDelete={(item) => void confirmDeleteSet(item)}
                   />
                 )}
-                {running ? <p className="text-xs text-fg-muted">{t("evaluation.form.busy")}</p> : null}
+                {running ? <p className="text-xs text-fg-muted"><MessageText text={t("evaluation.form.busy")} /></p> : null}
               </>
             )}
           </CardContent>
@@ -862,7 +863,7 @@ function JobView({
                     testId: "evaluation-results-download-error",
                     children: (
                       <div className="min-w-0 space-y-2">
-                        <p>{[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")}</p>
+                        <p><MessageText text={[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")} /></p>
                         <ApiErrorDetailList details={downloadFailure.details} />
                       </div>
                     ),
@@ -1572,7 +1573,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
               <ul className="list-disc space-y-1 pl-5 text-danger-fg">
                 {result.safety_violations.map((violation, index) => (
                   <li key={`${violation.kind}-${violation.tool}-${index}`} className="break-words">
-                    {t(`evaluation.safety.kind.${violation.kind}` as I18nKey, { tool: violation.tool })}
+                    <MessageText text={t(`evaluation.safety.kind.${violation.kind}` as I18nKey, { tool: violation.tool })} />
                   </li>
                 ))}
               </ul>

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -23,7 +24,7 @@ describe("MessageText", () => {
         { text: "注意；", separatorBefore: "" },
         { text: "完了。", separatorBefore: "" },
       ]);
-    expect(segmentMessageText("Saved. No changes! Continue?", "en")).toEqual([
+    expect(segmentMessageText("Saved. No changes! Continue?")).toEqual([
       { text: "Saved.", separatorBefore: "" },
       { text: "No changes!", separatorBefore: " " },
       { text: "Continue?", separatorBefore: " " },
@@ -44,11 +45,31 @@ describe("MessageText", () => {
 
   it("小数・バージョン・URL 内の句点を分割しない", () => {
     const text = "Version 1.2 is current. See https://example.com/docs. Done.";
-    expect(segmentMessageText(text, "en").map((segment) => segment.text)).toEqual([
+    expect(segmentMessageText(text).map((segment) => segment.text)).toEqual([
       "Version 1.2 is current.",
       "See https://example.com/docs.",
       "Done.",
     ]);
+  });
+
+  it("引用の後へ続く文は分割しない（#7190）", () => {
+    expect(segmentMessageText("「お問い合わせください。」の〈窓口〉に入る名前です。次の文。").map((segment) => segment.text))
+      .toEqual(["「お問い合わせください。」の〈窓口〉に入る名前です。", "次の文。"]);
+  });
+
+  it("値の書き方の例に入る半角の記号では分割しない（#7190）", () => {
+    for (const text of ["「シート名!42-45」か「シート名!B3:D10」。", "「1.」のように書きます。"]) {
+      expect(segmentMessageText(text).map((segment) => segment.text)).toEqual([text]);
+    }
+  });
+
+  it("文字列でない内容は渡されたまま描く（#7190）", () => {
+    const draw = (text: ReactNode) => renderToStaticMarkup(<MessageText text={text} />);
+    expect(draw(<b>値</b>)).toBe("<b>値</b>");
+    expect(draw(["件数: ", 3])).toBe("件数: 3");
+    expect(draw(0)).toBe("0");
+    expect(draw(null)).toBe("");
+    expect(draw("")).toBe("");
   });
 
   it("連続句読点と単独の長文を空セグメントなしで保持する", () => {

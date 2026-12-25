@@ -5,6 +5,7 @@ import { PublishedOntologyDiagnostics } from "./PublishedOntologyDiagnostics";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import {
+  MessageText,
   apiErrorMessage,
   CopyButton,
   ApiErrorBanner,
@@ -1335,7 +1336,7 @@ export function OntologyBuildSection({
         <ul className="grid gap-1 pl-4">
           {buildWarnings.map((warning) => (
             <li key={warning} className="list-disc">
-              {warning}
+              <MessageText text={warning} />
             </li>
           ))}
         </ul>

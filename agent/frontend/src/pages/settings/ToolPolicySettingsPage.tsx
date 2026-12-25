@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { PlugZap, RotateCcw, Save } from "lucide-react";
 import {
+  MessageText,
   FieldSkeleton,
   Banner,
   ButtonLink,
@@ -145,7 +146,7 @@ function ConnectionErrors({
               </li>
             ))}
           </ul>
-          <p>{t("settings.toolPolicy.connectionErrorsBody")}</p>
+          <p><MessageText text={t("settings.toolPolicy.connectionErrorsBody")} /></p>
         </div>
       </Banner>
     </div>

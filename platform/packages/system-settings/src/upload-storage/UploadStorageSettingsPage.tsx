@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   Button,
   Card,
@@ -544,7 +545,7 @@ function UploadStorageCheckContent({
               </span>
             </span>
             <span className="min-w-0 break-words text-xs leading-relaxed text-fg-muted">
-              {stage.message}
+              <MessageText text={stage.message} />
             </span>
           </li>
         ))}

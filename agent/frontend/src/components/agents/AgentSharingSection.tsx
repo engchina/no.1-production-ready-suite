@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Send, ShieldCheck, X } from "lucide-react";
 import {
+  MessageText,
   Banner,
   ButtonLink,
   Button,
@@ -103,7 +104,7 @@ export function AgentSharingSection({
     if (request?.status === "approved") return (
       <div data-testid="agent-share-approved-admin"><Banner severity="info">
         <div className="grid gap-3">
-          <p>{t("agent.share.approvedNeedsAssignment")}</p>
+          <p><MessageText text={t("agent.share.approvedNeedsAssignment")} /></p>
           {hasPermission(MENU_PERMISSIONS.securityPermissions) && (
             <ButtonLink to={APP_ROUTES.securityPermissions} linkComponent={Link} icon={ShieldCheck}>
               {t("agent.share.assignRoles")}

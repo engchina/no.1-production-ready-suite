@@ -1,5 +1,6 @@
 import { RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import {
+  MessageText,
   Banner,
   Button,
   Disclosure,
@@ -185,7 +186,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
             <OperationErrorBanner error={dataError} operation={t("markdownOntology.error.dataValidation")} testId="markdown-data-validation-error" />
             {value.data_report && <div className="grid min-w-0 gap-3 border-t border-border pt-4">
               <DefinitionFields definition={Object.fromEntries(["checked_at", "sample_limit", "instance_count", "errors", "acceptance_cases"].filter(key => key in value.data_report!).map(key => [key, value.data_report![key]]))} />
-              <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.sampledOnly")}</p>
+              <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("markdownOntology.sampledOnly")} /></p>
               <TechnicalDetails value={value.data_report} />
             </div>}
           </Disclosure>

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { useDocumentTitle } from "../app-shell/document-title";
 import { toneText, type FeedbackTone } from "../ui/feedback-tone";
+import { MessageText } from "../ui/message-text";
 
 const TONE_CHIP: Record<FeedbackTone, string> = {
   success: "bg-success-subtle",
@@ -71,7 +72,7 @@ export function BlockedPageNotice({
           {title}
         </h1>
         {message ? (
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg-muted">{message}</p>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg-muted"><MessageText text={message} /></p>
         ) : null}
         {details ? <div className="mt-2 space-y-1 text-xs leading-relaxed text-fg-muted">{details}</div> : null}
         {actions ? (

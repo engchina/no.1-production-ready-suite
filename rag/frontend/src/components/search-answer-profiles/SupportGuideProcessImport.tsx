@@ -2,6 +2,7 @@ import { Sparkles, Upload } from "lucide-react";
 import { useState } from "react";
 
 import {
+  MessageText,
   Banner,
   Button,
   Disclosure,
@@ -397,10 +398,10 @@ export function SupportGuideProcessImport({
             <div className="space-y-1">
               {readNotes.truncated && readNotes.next_start_row ? (
                 <p>
-                  {t("supportGuides.processImport.truncated", {
+                  <MessageText text={t("supportGuides.processImport.truncated", {
                     max: readNotes.max_rows,
                     next: readNotes.next_start_row,
-                  })}
+                  })} />
                 </p>
               ) : null}
               {readNotes.issues.length > 0 ? (
@@ -446,7 +447,7 @@ export function SupportGuideProcessImport({
               >
                 {t("supportGuides.processImport.save")}
               </Button>
-              <span className="text-xs text-fg-muted">{t("supportGuides.processImport.saveHint")}</span>
+              <span className="text-xs text-fg-muted"><MessageText text={t("supportGuides.processImport.saveHint")} /></span>
             </div>
             <OperationErrorBanner
               error={saveError}

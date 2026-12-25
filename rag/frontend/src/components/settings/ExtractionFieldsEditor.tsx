@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Button,
   FormActionBar,
   FormSkeleton,
@@ -227,11 +228,11 @@ export function ExtractionFieldsForm({
 
   return (
     <div className="space-y-3" data-testid={testId}>
-      <p className="text-xs leading-relaxed text-fg-muted">{description}</p>
+      <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={description} /></p>
       {notice}
       {rows.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-fg-muted">
-          {t("settings.extractionFields.none")}
+          <MessageText text={t("settings.extractionFields.none")} />
         </p>
       ) : (
         // 表形式の定義の行は全幅。名前は md・型は sm を保ち、説明に残りの幅を使う。
