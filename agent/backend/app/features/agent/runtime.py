@@ -2279,7 +2279,7 @@ class AgentRuntimeRepository:
         形式・大きさ・名前を検査し、中身を保存先に書いてから、Run に成果物（中身は持たない）を
         足す。検査に合わない・終わった Run・保存できないときは `ArtifactFileError`（成功にしない）。
         `replaces` は、このファイルと入れ替えて外すファイルの成果物の ID（PDF にした元のファイル。
-        #7197）。足すのと外すのを 1 回の更新で行い、保存できなければ外さない。
+        #7197）。足すのと外すのを 1 回の更新で行い、中身を保存できなければ外さない。
         """
         file = checked_file(
             file_name, mime_type, data, max_bytes=get_settings().agent_artifact_file_max_bytes
@@ -2308,30 +2308,43 @@ class AgentRuntimeRepository:
                 ),
             ) from exc
         dropped: list[str] = []
-        with self._lock:
-            run = self._runs.get(run_id)
-            saved = run is not None and not _is_terminal(run.status)
-            if run is not None and saved:
-                dropped = [
-                    item.id
-                    for item in run.artifacts
-                    if item.id == replaces and item.kind == FILE_ARTIFACT_KIND
-                ]
-                run.artifacts = [item for item in run.artifacts if item.id not in dropped]
-                run.artifacts.append(artifact)
-                self._append_event(
-                    run,
-                    RunEventType.ARTIFACT_CREATED,
-                    "ファイルを保存しました。",
-                    {
-                        "artifact_id": artifact.id,
-                        "kind": artifact.kind,
-                        **({"replaced_artifact_ids": dropped} if dropped else {}),
-                    },
-                )
-                run.updated_at = _now()
-                self._mark_run_changed(run)
-                self._persist_locked()
+        try:
+            with self._lock:
+                run = self._runs.get(run_id)
+                saved = run is not None and not _is_terminal(run.status)
+                if run is not None and saved:
+                    dropped = [
+                        item.id
+                        for item in run.artifacts
+                        if item.id == replaces and item.kind == FILE_ARTIFACT_KIND
+                    ]
+                    run.artifacts = [item for item in run.artifacts if item.id not in dropped]
+                    run.artifacts.append(artifact)
+                    self._append_event(
+                        run,
+                        RunEventType.ARTIFACT_CREATED,
+                        "ファイルを保存しました。",
+                        {
+                            "artifact_id": artifact.id,
+                            "kind": artifact.kind,
+                            **({"replaced_artifact_ids": dropped} if dropped else {}),
+                        },
+                    )
+                    run.updated_at = _now()
+                    self._mark_run_changed(run)
+                    self._persist_locked()
+        except Exception:
+            if not dropped:
+                raise
+            # 入れ替えた後の Run の書き込みの失敗。更新は保存の予定に残り、次の書き込みで
+            # 書き直す。失敗を返すと、外した元のファイルから作り直そうとする。元の中身は、
+            # 書けるまで要るので残す。
+            logger.warning(
+                "agent_artifact_file_replace_write_deferred",
+                extra={"run_id": run_id, "artifact_id": artifact.id},
+                exc_info=True,
+            )
+            return artifact.model_copy(deep=True)
         if not saved:
             # 書いている間に Run が終わった（取消など）。中身を残さない。
             with suppress(Exception):

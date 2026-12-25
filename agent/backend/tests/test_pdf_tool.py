@@ -223,6 +223,30 @@ def test_failed_conversion_keeps_the_source(
     assert _file_names(run_id) == ["合成の文書.docx"]
 
 
+def test_deferred_run_write_does_not_lose_the_pdf(
+    run_id: str, converted: list[str], monkeypatch: MonkeyPatch
+) -> None:
+    """入れ替えた後の Run の書き込みが 1 度失敗しても、成功として続け、次の書き込みで残す。"""
+    source_id = _docx(run_id)
+    lazy: Any = runtime_repository
+    write = lazy._write_staged
+    repository = write.__self__  # 遅延の入れ物ではなく、実体の書き込みを差し替える
+    failures: list[int] = []
+
+    def fail_when_replaced(batch: Any) -> None:
+        if not failures and _file_names(run_id) == ["合成の文書.pdf"]:
+            failures.append(1)
+            raise ConnectionError("synthetic")
+        write(batch)
+
+    monkeypatch.setattr(repository, "_write_staged", fail_when_replaced)
+    result = _pdf(run_id, source_id)
+    assert result.success, result
+    assert failures == [1]
+    assert _file_names(run_id) == ["合成の文書.pdf"]
+    assert repository.pending_writes() == 0
+
+
 def test_file_limit_counts_the_replaced_source_once(run_id: str, converted: list[str]) -> None:
     ids = [_docx(run_id) for _ in range(MAX_FILES_PER_RUN)]
     refused = _pdf(run_id, ids[0], keep_source=True)
