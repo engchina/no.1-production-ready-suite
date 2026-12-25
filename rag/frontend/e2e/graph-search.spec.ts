@@ -342,7 +342,7 @@ test("上限で戻せない当たりは選ばず、理由を出す（D-7176）",
     const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
     const nodes = { search: ["s0", "s1", "s2"], neighbors: ["s1", "far"], find: ["s0"] }[path]!.map(item);
     return route.fulfill({ json: apiEnvelope({ ...nothing, strategy: path === "neighbors" ? "traversal" : "browse", nodes, max_nodes: 3,
-      total: { search: 5, neighbors: 1, find: 1 }[path], hits: path === "find" ? ["s0"] : [] }) });
+      total: { search: 4, neighbors: 1, find: 1 }[path], hits: path === "find" ? ["s0"] : [] }) });
   });
   const root = await openKbGraph(page);
   const canvas = root.getByTestId("semantic-graph-canvas");
@@ -1457,7 +1457,7 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
         });
         await canvas.evaluate(waitForGraphViewport);
       }
-      await canvas.evaluate(stabilizeGraph);
+      await canvas.evaluate(stabilizeGraph, false);
       await expect(page).toHaveScreenshot(`graph-${theme}.png`, visualOptions);
     });
   }

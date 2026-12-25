@@ -82,7 +82,8 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   const { max_nodes: most, total, next_limit: nextLimit } = layers.base;
   const { removed } = layers;
   // 外したものは数えない。
-  const filled = loaded.nodes.filter((n) => !removed?.has(n.id)).length >= most;
+  const shown = loaded.nodes.filter((n) => !removed?.has(n.id)).length;
+  const filled = shown >= most;
   const sourceLabels = useMemo(() => sourceHeadings(loaded, names), [loaded, names]);
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
   // 質問に近い順の原文。図に出たエンティティや関係の根拠でない原文も含む。
@@ -275,7 +276,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
   ];
   // 全部を出しきってちょうど上限になったときは案内しない。続きも枝も無ければ、空けても続きは出せない。
-  const atLimit = filled && total !== loaded.nodes.length;
+  const atLimit = filled && total !== shown;
   // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
   const none = !loaded.nodes.length && !loaded.sources?.length;
   const replaces = none || limits.some(Boolean) || (view === "paths" && !paths.length);
