@@ -1,7 +1,7 @@
 import { CircleStop, Database } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { RunProgressCard, RunUsedModels, ChatProgress, Button, CombinedBanner, FormStatus } from "@production-ready/ui";
+import { RunProgressCard, RunUsedModels, ChatProgress, Button, CombinedBanner, FormStatus, MessageText } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import { CHAT_PROGRESS_LABELS, chatQueueProgressSteps, jobTracePath } from "../chatProgress";
@@ -167,7 +167,7 @@ export function OperationStatusStrip({
                 errorDetail={job.error_detail}
               />
               {job.status === "error" && catalogEmpty && !onImportSample && sampleImportUnavailableHint && (
-                <p className="text-xs text-fg-muted">{sampleImportUnavailableHint}</p>
+                <p className="text-xs text-fg-muted"><MessageText text={sampleImportUnavailableHint} /></p>
               )}
                       </>
                     ),

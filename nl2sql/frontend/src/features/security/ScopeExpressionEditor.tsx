@@ -855,7 +855,7 @@ export function ScopeExpressionEditor({
       <p className="break-words text-sm" data-testid="scope-expression-summary">
         {text("expression.summary")}: {expressionSummary(expression.root, text)}
       </p>
-      <p className="text-xs text-fg-muted">{text("expression.union")}</p>
+      <p className="text-xs text-fg-muted"><MessageText text={text("expression.union")} /></p>
     </fieldset>
   );
 }
