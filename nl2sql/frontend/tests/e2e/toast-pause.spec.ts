@@ -36,9 +36,12 @@ for (const theme of ["light", "dark"] as const) {
       const icon = card.locator('svg[aria-hidden="true"]').first();
       await expect(icon).toBeVisible();
       icons.add(await icon.innerHTML());
-      // 抑制は動きを 0.01ms にするだけで、出た直後の 1 コマは 1 件と数えられる。件数でなく長さを見る（#7201）。
-      expect(await card.evaluate((el) => el.getAnimations()
-        .filter((animation) => Number(animation.effect?.getComputedTiming().duration) > 1).length)).toBe(0);
+      // 抑制は動きを 0.01ms にするだけで、出た直後の 1 コマは 1 件と数えられる。それが終わってから数える（#7201）。
+      expect(await card.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().filter((animation) => Number(animation.effect?.getComputedTiming().duration) <= 1)
+          .map((animation) => animation.finished));
+        return el.getAnimations().length;
+      })).toBe(0);
       const close = card.getByRole("button", { name: "閉じる" });
       await expect(close).toHaveCSS("cursor", "pointer");
       const box = await close.boundingBox();
