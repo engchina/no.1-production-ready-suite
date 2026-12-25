@@ -22,7 +22,7 @@ Graph は、文書から抽出した実体と関係をたどり、根拠とな�
 
 ## データベースと権限を準備する
 
-1. [共通の配備・更新手順](./deployment.md) に従い、既存の構築が終わったことを確認します。「型の提案と試し抽出」がある版から更新するときは、[廃止の手順](./deployment/updates/6998-retire-graph-trials.md)で未回収の試行がないことも先に確認します。更新中は新規の開始を止めます。「訂正と審査」がある版から更新するときは、[訂正・公開待ち・Select AI などの廃止](./deployment/updates/7174-retire-graph-extras.md)で失われる内容を先に確認します。
+1. [共通の配備・更新手順](./deployment.md) に従い、既存の構築が終わったことを確認します。「型の提案と試し抽出」がある版から更新するときは、[廃止の手順](./deployment/updates/6998-retire-graph-trials.md)で未回収の試行がないことも先に確認します。更新中は新規の開始を止めます。「訂正と審査」がある版から更新するときは、[訂正・公開待ち・Select AI などの廃止](./deployment/updates/7174-retire-graph-extras.md)で失われる内容を先に確認します。「関係型」の設定がある版から更新するときは、[関係型・名寄せの廃止](./deployment/updates/7184-graph-extraction-settings.md)で変わる点を先に確認します。
 2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md)、[試行の廃止](./deployment/updates/6998-retire-graph-trials.md)、[費用の許可の廃止](./deployment/updates/7004-graph-cost-settings.md)、[資格証明の作り直し](./deployment/updates/7005-graph-credential.md)、[1 日の回数と文字数の上限の廃止](./deployment/updates/7043-graph-limits.md)、[設定の置き場所と権限の変更](./deployment/updates/7045-graph-build-settings-page.md)、[訂正・公開待ち・Select AI などの廃止](./deployment/updates/7174-retire-graph-extras.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
 3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 7 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
 
@@ -97,7 +97,7 @@ Graph は、KB の「Graph」→「構築」で「Graph を構築」「Graph を
 
 1. KB 内の Graph で、既存の解析済み原文と設定を確認します。Wiki の構築や公開は不要です。同じ文書を複数の KB に置くと、KB ごとに抽出します。[構築単位の決定](./decisions/D-6494-kb-graph-build.md)を参照してください。
 2. 最初は合成文書だけを入れた小さな KB を作り、構築して抽出内容を確かめます。一部の文書だけを試しに抽出する機能はありません。
-3. 抽出の方式を選びます。「型を指定しない」では Oracle に型の一覧を渡しません。型を指定する方式ではエンティティ型の名前を渡します。関係の型、方向、端点はアプリケーションの検査にも使います。厳格モードで関係型を空にすると、実体だけが対象です。
+3. 抽出方法を選びます。「型を指定しない」では Oracle に型の一覧を渡しません。「型を指定」ではエンティティ型の名前を渡します。Oracle は型の一覧を目安として扱うため、アプリケーションが一覧に無い型のエンティティを除き、残ったエンティティ同士の関係だけを使います。関係の種類と向きは指定できません（Oracle が作ったとおりに使います）。名前の表記が違うエンティティをまとめる処理もありません。[抽出方法の決定](./decisions/D-7184-graph-extraction-settings.md)を参照してください。
 4. KB 全体の対象件数、入力文字数、モデルを確認して構築します。準備できていない文書だけを除いて構築することはできません。文書や設定の変更だけでは新しい構築は始まりません。
 5. 構築が成功すると、同じ処理の中で検索に使う Graph が新しい版に替わります。確認や公開の操作はありません。抽出した内容を画面で直すことはできません。意図と違うときは、抽出の方式と型を変えて再構築します。失敗したときは、それまでの Graph を使い続けます。
 6. 検索・回答プロファイルに対象 KB を指定します。回答で Graph を使う場合だけ `query.graph_search_enabled` を有効にします。チャットは質問ごとに、対象の KB の公開版を 1 つずつ `DBMS_AI_GRAPHRAG.QUERY_KNOWLEDGE_GRAPH` で探します（質問の埋め込みを KB ごとに 1 回呼びます）。見つかった関係のうち、根拠の原文を今も全部読めるものだけを、原文と一緒に回答のモデルに渡します。引用元にするのは原文だけです。専用の Graph 検索、原文を手で選ぶ操作、Wiki の設定は独立しています。KB の所属や原文を変更した後も、現行版のうち現在の権限・所属・原文で確認できる範囲を検索できます。追加分が必要になった時点で再構築します。

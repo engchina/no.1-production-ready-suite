@@ -1612,6 +1612,21 @@ END;
             data_step=remove_retired_graph_config_fields,
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261225_7184_retire_graph_relation_types",
+            table_name="rag_kb_graph_configs",
+            # 設定の指紋は SQL で計算できないので、書き換えは data_step だけで行う。
+            sql="BEGIN\n    NULL;\nEND;\n/",
+            destructive_note=(
+                "Graph の構築設定から、結果に効かない「関係型」（名前・向き・始点・終点）と"
+                "「同じエンティティをまとめる」を廃止したため、保存済みの設定からこれらの項目を"
+                "削除します。抽出方法の「厳密」は「型を指定」に変わります。構築済みの Graph・"
+                "エンティティ型・色・構築の履歴は残り、再構築は不要です。削除後は復元できません。"
+            ),
+            data_step=remove_retired_graph_config_fields,
+        )
+    )
     return sections
 
 

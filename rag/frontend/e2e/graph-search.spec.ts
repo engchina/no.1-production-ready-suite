@@ -14,7 +14,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, multiSource: false, undirected: false, many: false, manyKinds: false, empty: false, error: false, partial: false, truncated: false, kbs };
+  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, partial: false, truncated: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -35,8 +35,8 @@ async function setupGraphSearch(page: Page) {
       active_build: null, document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
     });
     if (path.endsWith("/graph/config")) return ok({ revision: 1, display_revision: 1, display: { roles: [] }, config: {
-      schema_version: 1, mode: "automatic", normalize_entities: true, entity_types: [], relation_types: [], entity_mappings: [],
-      relation_mappings: [], language: null, extraction_model_ref: null, embedding_model_ref: null } });
+      schema_version: 1, mode: "automatic", entity_types: [], entity_mappings: [],
+      language: null, extraction_model_ref: null, embedding_model_ref: null } });
     if (path.endsWith("/graph/estimates")) return ok({
       document_count: 3, max_documents: 1000, ready_count: 3, blocked_document_ids: [], config_revision: 1, generation: 1,
       manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64), extraction_model: "model-a", embedding_model: "model-b",
@@ -54,7 +54,6 @@ async function setupGraphSearch(page: Page) {
     })).filter((_, i) => i < 6 || (i < 8 ? second : more));
     const edges = [[0, 1], [1, 2], [1, 3], [2, 4], [5, 3], [6, 7], [0, 8]].map(([a, b], i) => ({
       ...source, id: "e" + i, source: "n" + a, target: "n" + b, type_id: null, type_name: ["所属", "作成", "提出", "参照", "承認", "参照", "開催"][i],
-      ...(i === 0 && scenario.undirected ? { directed: false } : {}),
       ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
     if (scenario.largeCircle) {
@@ -671,17 +670,6 @@ test("経路が多いときは検索条件を残して一覧だけを送れる",
   const list = page.getByRole("region", { name: "経路", exact: true });
   await expect(list.getByText("経路 50")).toBeAttached();
   expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight && node.clientHeight < 1100)).toBe(true);
-});
-
-test("無向の関係は片方向の矢印と始点・終点を使わずに表示する", { tag: "@responsive" }, async ({ page }) => {
-  const { scenario } = await setupGraphSearch(page);
-  scenario.undirected = true;
-  await openKbGraph(page);
-  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
-  await expect(page.getByRole("button", { name: /担当者 A → 作成 → 研修計画/ })).toBeVisible();
-  await page.getByRole("button", { name: /企画部 — 所属 — 担当者 A/ }).click();
-  await expect(page.getByText("無向", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /関係する対象/ })).toHaveCount(2);
 });
 
 /** 図のノードの、画面の上の中心。 */

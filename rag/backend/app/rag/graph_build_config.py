@@ -5,10 +5,10 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 Text = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1)]
-Mode = Literal["automatic", "guided", "strict"]
+Mode = Literal["automatic", "typed"]
 ColorRole = Literal["primary", "detail", "group", "technical"]
 
 
@@ -16,19 +16,11 @@ class _Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
 
 
-class _TypeDefinition(_Settings):
+class EntityType(_Settings):
+    """抽出する型。Oracle の抽出が受け取るのは名前だけ。"""
+
     id: Text
     name: Text
-
-
-class EntityType(_TypeDefinition):
-    """関係の端点になれる型。Oracle の抽出が受け取るのは名前だけ。"""
-
-
-class RelationType(_TypeDefinition):
-    directed: bool = Field(default=True, strict=True)
-    source_types: tuple[Text, ...] = ()
-    target_types: tuple[Text, ...] = ()
 
 
 class TypeMapping(_Settings):
@@ -37,7 +29,7 @@ class TypeMapping(_Settings):
 
 
 def _check_mappings(items: tuple[TypeMapping, ...], ids: set[str]) -> None:
-    """型の対応は単一の終点へ辿れるものに限る。関係そのものの閉路は許す。"""
+    """型の対応は単一の終点へ辿れるものに限る。"""
     targets: dict[str, str] = {}
     for item in items:
         if item.source not in ids or item.target not in ids:
@@ -63,13 +55,10 @@ class GraphBuildConfig(_Settings):
     schema_version: Literal[1]
     mode: Mode
     entity_types: tuple[EntityType, ...] = ()
-    relation_types: tuple[RelationType, ...] = ()
     entity_mappings: tuple[TypeMapping, ...] = ()
-    relation_mappings: tuple[TypeMapping, ...] = ()
     extraction_model_ref: Text | None = None
     embedding_model_ref: Text | None = None
     language: Text | None = None
-    normalize_entities: bool = Field(default=True, strict=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -79,28 +68,19 @@ class GraphBuildConfig(_Settings):
         if type(data.get("schema_version")) is not int:
             raise ValueError("設定形式の版を整数で指定してください。")
         if "mode" not in data:
-            return {**data, "mode": "guided" if data.get("entity_types") else "automatic"}
+            return {**data, "mode": "typed" if data.get("entity_types") else "automatic"}
         return data
 
     @model_validator(mode="after")
     def validate_ontology(self) -> Self:
-        entities = {item.id for item in self.entity_types}
-        relations = {item.id for item in self.relation_types}
-        if len(entities | relations) != len(self.entity_types) + len(self.relation_types):
+        ids = {item.id for item in self.entity_types}
+        if len(ids) != len(self.entity_types):
             raise ValueError("型の識別子が重複しています。")
-        for types in (self.entity_types, self.relation_types):
-            if len({item.name for item in types}) != len(types):
-                raise ValueError("型の名前が重複しています。")
-        if self.mode != "automatic" and not entities:
+        if len({item.name for item in self.entity_types}) != len(ids):
+            raise ValueError("型の名前が重複しています。")
+        if self.mode == "typed" and not ids:
             raise ValueError("型を指定する場合はエンティティ型を定義してください。")
-        for relation in self.relation_types:
-            for ends in (relation.source_types, relation.target_types):
-                if not set(ends) <= entities:
-                    raise ValueError("関係の端点に未定義のエンティティ型があります。")
-                if len(set(ends)) != len(ends):
-                    raise ValueError("関係の端点の型が重複しています。")
-        _check_mappings(self.entity_mappings, entities)
-        _check_mappings(self.relation_mappings, relations)
+        _check_mappings(self.entity_mappings, ids)
         return self
 
     @property
@@ -111,8 +91,16 @@ class GraphBuildConfig(_Settings):
         return tuple(item.name for item in self.entity_types)
 
     @property
-    def entities_only(self) -> bool:
-        return self.mode == "strict" and not self.relation_types
+    def type_ids(self) -> dict[str, str]:
+        """型の名前から、対応をたどった先の型の識別子を引く。"""
+        links = {m.source: m.target for m in self.entity_mappings}
+
+        def end(key: str) -> str:
+            while key in links:
+                key = links[key]
+            return key
+
+        return {item.name: end(item.id) for item in self.entity_types}
 
     @property
     def digest(self) -> str:

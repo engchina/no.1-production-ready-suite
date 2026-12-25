@@ -2,7 +2,6 @@ import { Banner, Button, Disclosure } from "@production-ready/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BookOpen, Route } from "lucide-react";
-import { isDirected } from "@/components/graph-search/direction";
 import type { Result } from "@/components/graph-search/graph";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -51,7 +50,7 @@ export function GraphRunEvidence({ runId }: { runId: string }) {
             const edge = edges.get(path.edges[step - 1]);
             return node && <li key={step}>
               {edge && <p className="text-fg-muted">
-                {!isDirected(edge) ? "—" : edge.target === key ? "↓" : "↑"}{" "}
+                {edge.target === key ? "↓" : "↑"}{" "}
                 {edge.type_name || t("graph.relations")} {labels(edge.evidence_ids)}
               </p>}
               <strong>{node.label}</strong> · {node.kb_name} {labels(node.evidence_ids)}

@@ -16,9 +16,9 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
     archived_at: options.archived ? now : null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} },
   };
   const config = {
-    schema_version: 1, mode: "guided", normalize_entities: true,
+    schema_version: 1, mode: "typed",
     entity_types: [{ id: "entity-a", name: "組織" }],
-    relation_types: [], entity_mappings: [], relation_mappings: [], language: null,
+    entity_mappings: [], language: null,
     extraction_model_ref: null, embedding_model_ref: null,
   };
   let saved = options.initial
@@ -172,9 +172,6 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
   await name.fill("担当者");
   await root.locator("#graph-role-entity-a").click();
   await page.getByRole("option", { name: /グループ/ }).click();
-  await root.getByRole("button", { name: "関係型を追加" }).click();
-  await root.getByRole("textbox", { name: /型の名前/ }).last().fill("所属");
-  await root.getByRole("group", { name: "始点" }).getByRole("button", { name: "担当者" }).click();
   await expectNoPageOverflow(page);
   await root.getByRole("tab", { name: "構築履歴" }).click();
   await expect(root.getByText("公開済み")).toBeVisible();
@@ -188,7 +185,7 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
   await expect(root.getByText("Graph の設定を保存しました。")).toBeVisible();
   expect(changes).toMatchObject([{ expected_revision: 3, expected_display_revision: 1,
     display: { roles: [["entity-a", "group"]] },
-    config: { entity_types: [{ name: "組織" }, { name: "担当者" }], relation_types: [{ name: "所属", source_types: [expect.any(String)] }] },
+    config: { entity_types: [{ name: "組織" }, { name: "担当者" }] },
   }]);
   expect(requests).not.toContain("POST");
 });
@@ -201,9 +198,9 @@ test("設定の保存は、画面に無い型の説明と例をそのまま送�
   await expect.poll(() => changes.length).toBe(1);
   // 余分な項目を送ると 422 になるので、設定の全体を確かめる（#7174）。
   expect(changes[0].config).toEqual({
-    schema_version: 1, mode: "guided", normalize_entities: true,
+    schema_version: 1, mode: "typed",
     entity_types: [{ id: "entity-a", name: "部署" }],
-    relation_types: [], entity_mappings: [], relation_mappings: [], language: null,
+    entity_mappings: [], language: null,
     extraction_model_ref: null, embedding_model_ref: null,
   });
 });
@@ -265,6 +262,12 @@ test("KB の管理権限なしでは Graph 設定と履歴を読み込まない"
 test("既定値の自動抽出を変更せずに初回の設定を作成できる", async ({ page }) => {
   const { root, changes } = await setupGraph(page, { initial: true });
   await openSettings(root);
+  // 結果に効かない選択肢と欄を出さない（#7184）。
+  await root.locator("#graph-mode").click();
+  await expect(page.getByRole("option")).toHaveText(["型を指定しない", "型を指定"]);
+  await page.keyboard.press("Escape");
+  await expect(root.getByText("関係型")).toHaveCount(0);
+  await expect(root.getByRole("switch")).toHaveCount(0);
   await root.getByRole("button", { name: "設定を作成" }).click();
   await expect(root.getByText("Graph の設定を保存しました。")).toBeVisible();
   expect(changes).toMatchObject([{ expected_revision: 0, expected_display_revision: 0, config: { mode: "automatic", entity_types: [] } }]);
@@ -549,7 +552,7 @@ for (const role of ["manager", "edit", "display", "build", "publish"]) {
       await root.locator("#graph-role-entity-a").click();
       await page.getByRole("option", { name: "詳細（青緑）" }).click();
       await root.getByRole("button", { name: "保存", exact: true }).click();
-      await expect.poll(() => changes).toMatchObject([{ config: { mode: "guided" },
+      await expect.poll(() => changes).toMatchObject([{ config: { mode: "typed" },
         display: { roles: [["entity-a", "detail"]] } }]);
     }
   });

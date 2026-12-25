@@ -8,7 +8,7 @@ type Item = {
 export type Node = Item & {
   label: string; color_role: "primary" | "detail" | "group" | "technical"; ranks: Record<string, number>;
 };
-export type Edge = Item & { directed?: boolean; source: string; target: string };
+export type Edge = Item & { source: string; target: string };
 export type Result = {
   source_labels?: Record<string, { file_name: string | null; chunk_index: number | null }>;
   /** 展開したときの条件（枝だけが持つ）。 */

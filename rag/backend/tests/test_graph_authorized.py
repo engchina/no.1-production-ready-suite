@@ -122,7 +122,7 @@ def test_inaccessible_profile_never_degrades_to_global_scope(
 def test_color_changes_without_rebuilding_the_published_graph(db: Mock) -> None:
     entity = EntityType(id="entity", name="実体")
     current = GraphConfigData(
-        config=GraphBuildConfig(schema_version=1, mode="guided", entity_types=(entity,)),
+        config=GraphBuildConfig(schema_version=1, mode="typed", entity_types=(entity,)),
         display=GraphDisplayConfig(roles=(("entity", "detail"),)),
         revision=2,
         display_revision=1,
@@ -165,7 +165,7 @@ def test_counts_only_use_readable_nodes_and_relations(db: Mock) -> None:
     ]
     graph = auth.readable_graph(Mock(), "a")
     assert graph == auth.ReadableGraph(
-        {1: auth.ReadableNode("甲", None), 2: auth.ReadableNode("乙", "型")}, ((1, 2),), "b", True
+        {1: auth.ReadableNode("甲", None), 2: auth.ReadableNode("乙", "型")}, ((1, 2),), "b"
     )
     nodes, edges = (call.kwargs for call in db.rows.call_args_list)
     assert nodes["ids"] and not nodes["edge"]
@@ -227,57 +227,6 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
     assert "CROSS APPLY (" not in sql
     assert "r.chunk_set_id=e.ver" in sql and "s.is_active=1" in sql
     assert sql.index("visible_count=ref_count") < sql.index("FETCH FIRST :row_limit")
-
-
-def test_direction_uses_the_published_type(db: Mock) -> None:
-    from app.rag.graph_build_config import RelationType
-
-    settings = GraphConfigData(
-        config=GraphBuildConfig(
-            schema_version=1,
-            mode="guided",
-            entity_types=(EntityType(id="n", name="合成型"),),
-            relation_types=(
-                RelationType(id="r", name="相互", directed=False),
-                RelationType(id="s", name="一方向"),
-            ),
-        ),
-        display=GraphDisplayConfig(),
-        revision=1,
-        display_revision=1,
-    )
-    db.head.return_value.update(
-        config_json=settings.model_dump_json(), config_digest=settings.config.digest
-    )
-    db.rows.side_effect = [
-        [_row(1), _row(2)],
-        [
-            _row(1, source_id=1, target_id=2, type_id="r"),
-            _row(2, source_id=1, target_id=2, type_id="s"),
-            _row(3, source_id=1, target_id=2),
-        ],
-    ]
-    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
-    assert [e.directed for e in graph.edges] == [False, True, True]
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_normalization_uses_the_published_config(db: Mock, enabled: bool) -> None:
-    head = db.head.return_value
-    for revision, active, prefix in [(1, enabled, "config_"), (2, not enabled, "latest_")]:
-        data = GraphConfigData(
-            config=GraphBuildConfig(schema_version=1, mode="automatic", normalize_entities=active),
-            display=GraphDisplayConfig(),
-            revision=revision,
-            display_revision=1,
-        )
-        head.update(
-            {prefix + "json": data.model_dump_json(), prefix + "digest": data.config.digest}
-        )
-    head["latest_revision"] = 2
-    db.rows.side_effect = [[_row(1)], []]
-    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
-    assert [n.normalize_mention for n in graph.nodes] == [enabled]
 
 
 @pytest.mark.parametrize("size", [0, 1, 999, 1000, 1001, 1999])

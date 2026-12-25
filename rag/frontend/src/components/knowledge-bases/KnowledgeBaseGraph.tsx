@@ -1,6 +1,6 @@
 import {
   Banner, Disclosure, FormActionBar, FormSkeleton, FormStatus, SaveErrorBanner, SelectField,
-  Switch, TabPanel, Tabs, TimedLoadingState,
+  TabPanel, Tabs, TimedLoadingState,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Network, Play, RotateCcw, Save, Settings2 } from "lucide-react";
@@ -21,7 +21,7 @@ function unavailable(error: unknown) {
   return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
-const modes = (["automatic", "guided", "strict"] as const).map((value) => ({
+const modes = (["automatic", "typed"] as const).map((value) => ({
   value, label: t(`knowledgeBases.graph.${value}`),
 }));
 
@@ -108,15 +108,7 @@ function GraphWorkspace({ id, name, editable }: WorkspaceProps) {
           <p className="text-xs text-fg-muted">{data.revision ? t("knowledgeBases.graph.version", { version: data.revision }) : t("knowledgeBases.graph.initial")}</p>
         </div>
         <p className="text-sm text-fg-muted">{t(`knowledgeBases.graph.hint.${data.config.mode}`)}</p>
-        <label className="flex w-fit items-center gap-2 text-sm">
-          <Switch disabled={disabled} checked={data.config.normalize_entities}
-            onCheckedChange={(normalize_entities) => change({ ...data, config: { ...data.config, normalize_entities } })} />
-          {t("knowledgeBases.graph.normalize_entities")}
-        </label>
-        <GraphTypes data={data} change={change} relation={false} disabled={disabled} colorDisabled={!canSave || !access.display || save.isPending} />
-        <GraphTypes data={data} change={change} relation disabled={disabled} />
-        {data.config.mode === "strict" && !data.config.relation_types.length &&
-          <Banner severity="warning" title={t("knowledgeBases.graph.entitiesOnly")} />}
+        <GraphTypes data={data} change={change} disabled={disabled} colorDisabled={!canSave || !access.display || save.isPending} />
         {canSave && <>
           {error && <FormStatus tone="danger" message={error} />}
           <SaveErrorBanner message={conflict ? t("knowledgeBases.graph.conflict") : save.error instanceof ApiError

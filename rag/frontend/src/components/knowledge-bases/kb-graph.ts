@@ -3,16 +3,12 @@ import { t } from "@/lib/i18n";
 
 export type ColorRole = "primary" | "detail" | "group" | "technical";
 export type EntityType = { id: string; name: string };
-export type RelationType = EntityType & { directed: boolean; source_types: string[]; target_types: string[] };
 type Mapping = { source: string; target: string };
 export type GraphConfig = {
   schema_version: 1;
-  mode: "automatic" | "guided" | "strict";
+  mode: "automatic" | "typed";
   entity_types: EntityType[];
-  relation_types: RelationType[];
   entity_mappings: Mapping[];
-  relation_mappings: Mapping[];
-  normalize_entities: boolean;
   language: string | null;
   extraction_model_ref: string | null;
   embedding_model_ref: string | null;
@@ -48,29 +44,25 @@ export function graphPath(id: string) {
 }
 
 export function saveGraphSettings(id: string, { revision, display_revision, config, display }: GraphSettings) {
-  const clean = <T extends EntityType>(row: T) => ({ ...row, name: row.name.trim() });
   return request<GraphSettings>(`${graphPath(id)}/config`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       expected_revision: revision, expected_display_revision: display_revision, display,
-      config: { ...config, entity_types: config.entity_types.map(clean), relation_types: config.relation_types.map(clean) },
+      config: { ...config, entity_types: config.entity_types.map((row) => ({ ...row, name: row.name.trim() })) },
     }),
   });
 }
 
 export function validationError(config: GraphConfig) {
-  for (const rows of [config.entity_types, config.relation_types]) {
-    const names = rows.map((row) => row.name.trim());
-    if (names.includes("")) return t("knowledgeBases.graph.nameRequired");
-    if (new Set(names).size !== names.length) return t("knowledgeBases.graph.duplicate");
-  }
-  return config.mode !== "automatic" && !config.entity_types.length ? t("knowledgeBases.graph.requireEntity") : null;
+  const names = config.entity_types.map((row) => row.name.trim());
+  if (names.includes("")) return t("knowledgeBases.graph.nameRequired");
+  if (new Set(names).size !== names.length) return t("knowledgeBases.graph.duplicate");
+  return config.mode === "typed" && !config.entity_types.length ? t("knowledgeBases.graph.requireEntity") : null;
 }
 
 export function canRemove(config: GraphConfig, id: string) {
-  return ![...config.entity_mappings, ...config.relation_mappings].some((m) => m.source === id || m.target === id)
-    && !config.relation_types.some((r) => r.source_types.includes(id) || r.target_types.includes(id));
+  return !config.entity_mappings.some((m) => m.source === id || m.target === id);
 }
 
 export function requestKey() {

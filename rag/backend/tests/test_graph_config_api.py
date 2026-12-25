@@ -72,7 +72,7 @@ def test_initial_save_revision_and_display(api: dict[str, Any]) -> None:
     assert initial["config"]["mode"] == "automatic"
     assert initial["revision"] == initial["display_revision"] == 0
     saved = client.put(URL, json=UPDATE, headers=headers).json()["data"]
-    assert saved["revision"] == 1 and saved["config"]["mode"] == "guided"
+    assert saved["revision"] == 1 and saved["config"]["mode"] == "typed"
     assert client.get(URL, headers=headers).json()["data"] == saved
     assert client.put(URL, json=UPDATE, headers=headers).status_code == 409
     duplicate = {**UPDATE, "expected_revision": 1}
@@ -86,7 +86,7 @@ def test_initial_save_revision_and_display(api: dict[str, Any]) -> None:
     replace = {
         **color,
         "expected_display_revision": 1,
-        "config": {**saved["config"], "mode": "strict"},
+        "config": {**saved["config"], "mode": "automatic"},
     }
     result = client.put(URL, json=replace, headers=headers).json()["data"]
     assert result["revision"] == 2 and result["display_revision"] == 1
@@ -115,7 +115,7 @@ def test_archived(api: dict[str, Any]) -> None:
         {"expected_display_revision": -1},
         {"display": {"roles": [["b", "primary"]]}},
         {"display": {"roles": [["a", "red"]]}},
-        {"config": {"schema_version": 1, "mode": "strict"}},
+        {"config": {"schema_version": 1, "mode": "typed"}},
         {"actor_uuid": "other"},
     ],
 )

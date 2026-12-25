@@ -12,7 +12,6 @@ from app.rag.graph_build_config import (
 )
 
 TYPES = [{"id": "a", "name": "型 A"}, {"id": "b", "name": "型 B"}]
-RELATION = {"id": "r", "name": "関係 R", "source_types": ["a"], "target_types": ["b"]}
 
 
 def settings(**changes: object) -> GraphBuildConfig:
@@ -23,16 +22,13 @@ def test_mode_and_oracle_names() -> None:
     auto = settings(entity_types=[])
     assert auto.mode == "automatic"
     assert auto.entity_type_list is None
-    assert auto.normalize_entities
     assert settings(mode="automatic").entity_type_list is None
-    guided = settings(entity_types=[TYPES[0]])
-    assert guided.mode == "guided"
-    assert guided.entity_type_list == ("型 A",)
-    strict = settings(mode="strict")
-    assert strict.entity_type_list == ("型 A", "型 B")
-    assert strict.entities_only
-    assert not settings(mode="strict", relation_types=[RELATION]).entities_only
-    assert not guided.entities_only
+    typed = settings()
+    assert typed.mode == "typed"
+    assert typed.entity_type_list == ("型 A", "型 B")
+    assert typed.type_ids == {"型 A": "a", "型 B": "b"}
+    mapped = settings(entity_mappings=[{"source": "a", "target": "b"}])
+    assert mapped.type_ids == {"型 A": "b", "型 B": "b"}
 
 
 @pytest.mark.parametrize(
@@ -44,14 +40,13 @@ def test_mode_and_oracle_names() -> None:
         {"entity_types": [{"id": "x", "name": "  "}]},
         {"entity_types": [TYPES[0], {"id": " a ", "name": "型 C"}]},
         {"entity_types": [TYPES[0], {"id": "c", "name": "型 A "}]},
-        {"entity_types": [], "mode": "strict"},
-        {"entity_types": [], "mode": "guided"},
+        {"entity_types": [], "mode": "typed"},
+        # 廃止した抽出方法と項目（#7184）。
+        {"mode": "guided"},
+        {"mode": "strict"},
+        {"relation_types": []},
+        {"normalize_entities": True},
         {"entity_types": [{**TYPES[0], "secret": "x"}]},
-        {"relation_types": [{**RELATION, "id": "a"}]},
-        {"relation_types": [{**RELATION, "target_types": ["c"]}]},
-        {"relation_types": [{**RELATION, "source_types": ["a", "a"]}]},
-        {"relation_types": [{**RELATION, "directed": "false"}]},
-        {"relation_mappings": [{"source": "a", "target": "b"}]},
         {"entity_mappings": [{"source": "a", "target": "c"}]},
         {"entity_mappings": [{"source": "a", "target": "a"}]},
         {"entity_mappings": [{"source": "a", "target": "b"}, {"source": "b", "target": "a"}]},
@@ -71,7 +66,6 @@ def test_invalid_config(changes: dict[str, object]) -> None:
 
 def test_stable_digest_and_immutable_values() -> None:
     data = settings(
-        relation_types=[RELATION],
         entity_mappings=[{"source": "a", "target": "b"}],
     )
     decoded = json.loads(data.model_dump_json())
@@ -80,7 +74,7 @@ def test_stable_digest_and_immutable_values() -> None:
     assert clone.digest == data.digest
     assert len(data.digest) == 64
     assert data.digest != settings().digest
-    assert settings(mode="guided").digest == settings().digest
+    assert settings(mode="typed").digest == settings().digest
     with pytest.raises(ValidationError):
         data.entity_types[0].__setattr__("name", "変更")
 
@@ -103,10 +97,10 @@ def test_revisions_are_local_and_obsolete_edits_fail() -> None:
     assert first.revision == 1
     assert next_config_revision("A", settings(), current=first, expected_revision=1) is first
     changed = next_config_revision(
-        "A", settings(normalize_entities=False), current=first, expected_revision=1
+        "A", settings(mode="automatic"), current=first, expected_revision=1
     )
     assert changed.revision == 2
-    assert first.config.normalize_entities
+    assert first.config.mode == "typed"
     with pytest.raises(ValueError, match="版"):
         next_config_revision("A", data, current=changed, expected_revision=1)
     with pytest.raises(ValueError, match="ナレッジベース"):
