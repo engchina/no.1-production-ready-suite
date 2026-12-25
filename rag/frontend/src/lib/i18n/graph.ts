@@ -187,7 +187,7 @@ export const graphJa = {
   "graph.select_ai": "Select AI",
   "graph.planAvailable": "Select AI 対応",
   "graph.planChoose": "Select AI を使うには、対応するナレッジベースを 1 つ選びます。",
-  "graph.planReady": "Select AI for Property Graphs は「質問」の検索方法で選べます。",
+  "graph.planReady": "Select AI for Property Graphs は「詳細条件」の検索方法で選べます。",
   "graph.fallback": "指定した方法を利用できないため、キーワードで検索しました。",
   "graph.reason.disabled": "この範囲では指定した検索方法を利用できません。",
   "graph.reason.scope": "選択したグラフは経路の生成条件を満たしていません。",

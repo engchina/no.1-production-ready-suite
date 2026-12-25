@@ -1782,7 +1782,7 @@ test("Select AI の対象と操作は今の範囲で使えるときだけ案内�
   await selectSearchAnswerProfile(page, "検索設定 A");
   const kb = page.locator("#graph-kb");
   const choose = page.getByText("Select AI を使うには、対応するナレッジベースを 1 つ選びます。");
-  const ready = page.getByText("Select AI for Property Graphs は「質問」の検索方法で選べます。");
+  const ready = page.getByText("Select AI for Property Graphs は「詳細条件」の検索方法で選べます。");
   await expect(choose).toBeVisible();
   await kb.press("Enter");
   const enabled = page.getByRole("option").filter({ hasText: "Select AI 対応" });
@@ -2954,9 +2954,16 @@ test("開いた直後から質問の欄と案内を出し、足りない欄は�
   await expect(page.locator("#graph-profile")).toBeFocused();
   await expect(page.locator("#graph-profile")).toHaveAttribute("aria-invalid", "true");
   await expectNoPageOverflow(page);
+  // 理由の文を足しても、押したボタンと欄の下端はそろったまま。
+  const bottom = async (target: Locator) => { const box = (await target.boundingBox())!; return Math.round(box.y + box.height); };
+  if ((page.viewportSize()?.width ?? 0) >= 640) expect(await bottom(run)).toBe(await bottom(input));
   await input.fill("研修計画");
   await expect(noQuestion).toHaveCount(0);
   await expect(noProfile).toBeVisible();
+  // 書き直そうと消しただけでは、もう一度出さない。
+  await input.fill("");
+  await expect(noQuestion).toHaveCount(0);
+  await input.fill("研修計画");
   const height = async () => Math.round((await run.boundingBox())!.height);
   // Wiki 検索のボタンと同じ大きさ。対象を選ぶ前後で変わらない。
   expect(await height()).toBe(await expectedControlHeight(page, "lg"));
@@ -2978,8 +2985,12 @@ test("開いた直後から質問の欄と案内を出し、足りない欄は�
   await expect(noQuestion).toBeVisible();
   await expect(input).toBeFocused();
   expect(calls).toHaveLength(0);
-  await input.fill("研修計画");
+  // 「全体を表示」は質問が要らない。
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
   await expect(noQuestion).toHaveCount(0);
+  calls.length = 0;
+  await input.fill("研修計画");
   await page.locator("#graph-kb").click();
   await page.getByRole("option", { name: "ナレッジベース A" }).click();
   await expect(input).toHaveValue("研修計画");

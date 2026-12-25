@@ -762,6 +762,7 @@ export function SearchClient() {
                   実行中の Enter は submit が無視し、停止しない。 */}
               <div className="space-y-2 border-t border-border pt-3">
                 <FieldActionRow
+                  footer={required.questionError}
                   actions={
                     <RunStopButton
                       running={isStreaming}
@@ -780,9 +781,8 @@ export function SearchClient() {
                     width="full"
                     label={t("nav.search")}
                     labelHidden
-                    required
+                    {...required.questionProps}
                     value={query}
-                    error={required.questionError || undefined}
                     onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={(event) => {
                       if (isSubmitEnter(event) && !event.shiftKey) {

@@ -57,7 +57,7 @@ export function GraphSearchClient() {
     {profiles.isPending ? <SearchAnswerProfileSelectSkeleton compact /> :
       profiles.isError ? <ApiErrorState error={profiles.error} fallback={t("search.searchAnswerProfileError")} onRetry={() => void profiles.refetch()} /> :
       <div className="min-w-0 flex-1 basis-52 sm:max-w-[var(--searchable-field-max-width)]">
-        <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null} error={required.profileError || undefined}
+        <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null} error={required.profileError}
           onChange={(id) => { if (id !== profileId) patch({ ...firstMethod, profileId: id, kbId: "" }); }} />
       </div>}
     {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
@@ -134,10 +134,10 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
           <div ref={setControls} className="contents" />
         </div>
         {setup && notes}
-        {asking && <div className={picker && setup ? "border-t border-border pt-3" : undefined}><FieldActionRow actions={workspace ? <div ref={setAction} className="contents" /> :
+        {asking && <div className={picker && setup ? "border-t border-border pt-3" : undefined}><FieldActionRow footer={required?.questionError} actions={workspace ? <div ref={setAction} className="contents" /> :
           <Button type="button" size="lg" icon={Search} disabled={waiting} onClick={submit}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden className="space-y-0" width="full" rows={guide && face === "start" ? 3.5 : 2} maxLength={4096}
-            value={query} required={!!required} error={required?.questionError || undefined} placeholder={t("graph.input")} onChange={(e) => { search.current?.edited(); setQuery(e.target.value); onSave?.({ query: e.target.value }); }}
+            {...required?.questionProps} value={query} placeholder={t("graph.input")} onChange={(e) => { search.current?.edited(); setQuery(e.target.value); onSave?.({ query: e.target.value }); }}
             onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); submit(); } }} />
         </FieldActionRow></div>}
       </CardContent>
@@ -146,7 +146,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
       <EmptyState title={t("search.initialPrompt")} />
     </CardContent></Card>}
     {workspace && <GraphWorkspace ref={search} key={key} {...props} scope={workspace.scope} screen={screen}
-      form={{ query, submit, checked: !!required, advanced, setAdvanced, controls, action, shown: showForm, setShown: setShowForm, setFace, method: saved, onMethod: onSave }} />}
+      form={{ query, submit, required, advanced, setAdvanced, controls, action, shown: showForm, setShown: setShowForm, setFace, method: saved, onMethod: onSave }} />}
   </section>;
 }
 
@@ -164,8 +164,8 @@ export function PublishedGraph({ id, name, publishedBuild }: { id: string; name:
 type Face = "start" | "results" | "covered" | "citation";
 type QuestionForm = {
   query: string; submit: () => void;
-  /** 空の質問は、押したときに欄の下で知らせる。 */
-  checked: boolean;
+  /** あれば、空の質問は押したときに欄の下で知らせる。 */
+  required?: ReturnType<typeof useRequiredSearchInputs>;
   /** 「詳細条件」の開閉。対象を変えても保つ。 */
   advanced: boolean; setAdvanced: (open: boolean) => void;
   controls: HTMLElement | null; action: HTMLElement | null;
@@ -286,6 +286,7 @@ function GraphWorkspace({ ref, scope, citeAi, recommend, names = new Map<string,
       }
       return;
     }
+    if (browse) form.required?.clear();
     setAllowStarts(!browse && strategy === "select_ai");
     search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "keyword" : strategy,
       ...(!browse && documentId && { alias_document_id: documentId }) });
@@ -392,7 +393,7 @@ function GraphWorkspace({ ref, scope, citeAi, recommend, names = new Map<string,
         {!scope.profileId && methodDetails}
       </div>
     </>, form.controls)}
-    {form.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths || invalidDoc || checkingDoc || (!form.checked && !query.trim())}
+    {form.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths || invalidDoc || checkingDoc || (!form.required && !query.trim())}
       onClick={form.submit}>{t("search.button")}</Button>, form.action)}
     {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
     {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={usesModel || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :

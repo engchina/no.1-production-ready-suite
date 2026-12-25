@@ -102,7 +102,6 @@ export const wikiJa = {
   "wiki.search.loadingHits": "Wiki の原文を検索しています",
   "wiki.search.loadingSource": "原文を読み込んでいます",
   "wiki.search.loadingRelations": "関係を読み込んでいます",
-  // 検索前の案内の補足（見出しは画面の説明 `wiki.search.subtitle`。#6243）。
   "wiki.search.restorePosition": "自動配置に戻す",
   "wiki.search.unitNumber": "原文単位 {number}",
   "wiki.search.lines": "{range} 行",

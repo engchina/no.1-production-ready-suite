@@ -343,7 +343,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
                 compact
                 items={profiles.data?.items ?? []}
                 value={profileId || null}
-                error={required.profileError || undefined}
+                error={required.profileError}
                 onChange={(id) => {
                   setState({ ...initial, profileId: id, query: state.query });
                   // 前のプロファイルの検索の経過は持ち越さない（配信が続いていても、検索ボタンを止めない）。
@@ -371,6 +371,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       )}
       <div className={screen.full ? undefined : "border-t border-border pt-3"}>
       <FieldActionRow
+        footer={required.questionError}
         actions={
           <Button
             size="lg"
@@ -391,9 +392,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           labelHidden
           width="full"
           rows={manual ? (showResults ? 2 : 3.5) : 2}
-          required
+          {...required.questionProps}
           value={state.query}
-          error={required.questionError || undefined}
           placeholder={t("search.placeholder")}
           maxLength={8000}
           className="space-y-0"
