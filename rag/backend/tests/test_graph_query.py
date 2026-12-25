@@ -17,14 +17,7 @@ from app.clients.graph_authorized import (
 )
 from app.clients.graph_query import GraphHead, GraphHits, GraphSource
 from app.rag import graph_lookup as lookup
-from app.rag.graph_build_config import (
-    EntityType,
-    GraphBuildConfig,
-    GraphDisplayConfig,
-    RelationType,
-)
 from app.rag.graph_search import item_key
-from app.schemas.graph_config import GraphConfigData
 
 NAME = "RAG_G_" + "A" * 20
 HEAD = GraphHead("kb", "build", NAME)
@@ -141,7 +134,6 @@ def graphs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return value
 
     monkeypatch.setattr(lookup, "query_graph", run)
-    monkeypatch.setattr(lookup, "with_same_names", lambda _c, _h, nodes: {*nodes, 99})
     return hits
 
 
@@ -152,7 +144,7 @@ def test_graphs_are_merged_by_rank_and_failures_are_kept(graphs: dict[str, Any])
     graphs["C"] = RuntimeError("合成の失敗")
     found = lookup.find(Mock(), ["C", "B", "A", "none"], "質問", limit=5)
     assert list(found.sources) == [b, a] and found.searched == 2
-    assert found.only == {"A": {1, 2, 7, 8, 99}, "B": {1, 3, 99}}
+    assert found.only == {"A": {1, 2, 7, 8}, "B": {1, 3}}
     # 同じ番号でも KB と版が違えば別のノード・関係として扱う。
     refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
     graph = AuthorizedGraph(
@@ -189,49 +181,15 @@ def test_two_points_in_different_graphs_are_never_connected(
     assert lookup.reach(conn, ["B"], keys["A"], direction="both", hops=1) == ({}, False)
     walk.assert_not_called()
     assert lookup.reach(conn, ["A"], keys["A"], direction="both", hops=1) == (
-        {"A": {1, 2, 99}},
+        {"A": {1, 2}},
         True,
     )
-    assert lookup.selected(conn, ["A", "B"], [keys["B"]]) == {"B": {1, 99}}
-
-
-@pytest.mark.parametrize(("directed", "expected"), [((True, False), "both"), ((True,), "out")])
-def test_undirected_types_in_the_saved_config_open_both_directions(
-    graphs: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-    directed: tuple[bool, ...],
-    expected: str,
-) -> None:
-    """保存した設定の実際の形から判定する。無ければ指定の向きだけで枠を使う（#7171）。"""
-    graphs["A"] = None
-    config = GraphBuildConfig(
-        schema_version=1,
-        mode="guided",
-        entity_types=(EntityType(id="e", name="合成"),),
-        relation_types=tuple(
-            RelationType(id=f"r{i}", name=f"関係{i}", directed=value)
-            for i, value in enumerate(directed)
-        ),
-    )
-    data = GraphConfigData(
-        config=config, display=GraphDisplayConfig(), revision=1, display_revision=0
-    )
-    row = {
-        "revision": 1,
-        "config_json": data.model_dump_json(),
-        "config_digest": config.digest,
-    }
-    monkeypatch.setattr(query, "_fetch_one", Mock(return_value=row))
-    monkeypatch.setattr(query, "_fetch_all", Mock(return_value=[{"node_id": 1}]))
-    walk = Mock(return_value=({1}, False))
-    monkeypatch.setattr(lookup, "walk", walk)
-    lookup.reach(Mock(), ["A"], item_key("A", "b", "n", 1), direction="out", hops=1)
-    assert walk.call_args.kwargs["direction"] == expected
+    assert lookup.selected(conn, ["A", "B"], [keys["B"]]) == {"B": {1}}
 
 
 def _readable(titles: dict[int, str], *edges: tuple[int, int]) -> ReadableGraph:
     nodes = {number: ReadableNode(title, "型") for number, title in titles.items()}
-    return ReadableGraph(nodes, edges, "b", False)
+    return ReadableGraph(nodes, edges, "b")
 
 
 def test_overview_picks_the_most_connected_readable_nodes(monkeypatch: pytest.MonkeyPatch) -> None:

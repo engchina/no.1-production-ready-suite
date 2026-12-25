@@ -27,7 +27,7 @@ from tests import _oracle_test_db
 
 _CONFIG = GraphConfigData(
     config=GraphBuildConfig(
-        schema_version=1, mode="guided", entity_types=(EntityType(id="a", name="型 A"),)
+        schema_version=1, mode="typed", entity_types=(EntityType(id="a", name="型 A"),)
     ),
     display=GraphDisplayConfig(),
     revision=1,
@@ -72,7 +72,15 @@ def legacy(oracle_schema_locked: None) -> Iterator[tuple[Any, Any, str]]:
                 {"kb": kb},
             )
             saved = _CONFIG.model_dump(mode="json")
-            saved["config"] |= {"publication": "manual", "map_relations": True}
+            saved["config"] |= {
+                "publication": "manual",
+                "map_relations": True,
+                # #7184 で廃止した項目と抽出方法。
+                "mode": "strict",
+                "relation_types": [{"id": "r", "name": "関係", "directed": False}],
+                "relation_mappings": [],
+                "normalize_entities": True,
+            }
             saved["config"]["entity_types"][0] |= {"description": "説明", "examples": ["例"]}
             cursor.execute(
                 """INSERT INTO rag_kb_graph_configs

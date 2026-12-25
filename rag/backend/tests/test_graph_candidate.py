@@ -52,7 +52,7 @@ def build(db: MagicMock, **kwargs: Any) -> Candidate:
     )
 
 
-@pytest.mark.parametrize("mode", ["automatic", "guided", "strict"])
+@pytest.mark.parametrize("mode", ["automatic", "typed"])
 def test_isolated_build(db: MagicMock, mode: str) -> None:
     result = build(db, config={"mode": mode, "entity_types": [{"id": "a", "name": "種類"}]})
     cur = db.cursor.return_value.__enter__.return_value

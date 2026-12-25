@@ -33,7 +33,6 @@ class Store:
 
     def __init__(self) -> None:
         self.build = "b1"
-        self.normalize = True
         # 番号 → (名前, 原文の ID)
         self.nodes: dict[int, tuple[str, str]] = {}
         # 番号 → (起点, 終点)
@@ -48,9 +47,7 @@ class Store:
 
     def head(self, _conn: object, kb: str) -> dict[str, object]:
         config = GraphConfigData(
-            config=GraphBuildConfig(
-                schema_version=1, mode="automatic", normalize_entities=self.normalize
-            ),
+            config=GraphBuildConfig(schema_version=1, mode="automatic"),
             display=GraphDisplayConfig(),
             revision=1,
             display_revision=1,
@@ -130,16 +127,16 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     def head(_conn: object, kb: str) -> GraphHead:
         return GraphHead(kb, store.build, "RAG_G_" + "A" * 20)
 
-    def same(_conn: object, _head: object, numbers: set[int]) -> set[int]:
-        store.on_found()
-        titles = {store.nodes[n][0] for n in numbers if n in store.nodes}
-        return {n for n, (title, _) in store.nodes.items() if title in titles}
-
     monkeypatch.setattr(auth, "_head", store.head)
     monkeypatch.setattr(auth, "_rows", store.rows)
+
+    def found(*args: Any, **kwargs: Any) -> Any:
+        hits = query.query_graph(*args, **kwargs)
+        store.on_found()
+        return hits
+
+    monkeypatch.setattr(lookup, "query_graph", found)
     monkeypatch.setattr(lookup, "graph_head", head)
-    monkeypatch.setattr(lookup, "with_same_names", same)
-    monkeypatch.setattr(lookup, "has_undirected", lambda *_: False)
     monkeypatch.setattr(lookup, "locate", lambda *_: {"a": {1}})
     monkeypatch.setattr(lookup, "walk", lambda *_a, **_kw: (set(store.nodes), False))
     return store
@@ -170,31 +167,16 @@ def post(store: Store, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
     return call
 
 
-@pytest.mark.parametrize(
-    ("normalize", "chunks", "expected"),
-    [
-        # 名前が同じでも、別の原文に出た別のエンティティ。
-        (True, ("c1", "c2", "c3"), 7),
-        # 同じ箇所の重複だが、「同じエンティティをまとめる」がオフ。
-        (False, ("c1", "c1", "c1"), 7),
-        # 同じ箇所の重複は、代表の 1 つにまとまる。
-        (True, ("c1", "c1", "c1"), 5),
-    ],
-)
 def test_every_item_is_reached_with_a_stable_total(
     store: Store,
     post: Callable[..., Any],
-    normalize: bool,
-    chunks: tuple[str, str, str],
-    expected: int,
 ) -> None:
     """同じ名前のエンティティも最後まで出し、総数は続きの途中で変わらない。
 
     integration: component
     """
-    store.normalize = normalize
     store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(2, 6)}
-    store.nodes |= {n: ("同名", chunk) for n, chunk in zip((1, 6, 7), chunks, strict=True)}
+    store.nodes |= {n: ("同名", "c1") for n in (1, 6, 7)}
     store.edges = {1: (1, 2), 2: (1, 3), 3: (4, 5)}
     for path, args in (("search", {}), ("find", {"name": "名"})):
         shown: list[str] = []
@@ -202,11 +184,11 @@ def test_every_item_is_reached_with_a_stable_total(
         while True:
             data = post(path, **args, **({"limit": limit} if limit else {}))
             page = data["hits"] if path == "find" else [node["id"] for node in data["nodes"]]
-            assert page[: len(shown)] == shown and data["total"] == expected
+            assert page[: len(shown)] == shown and data["total"] == 7
             shown, limit = page, data["next_limit"]
             if limit is None:
                 break
-        assert len(set(shown)) == expected
+        assert len(set(shown)) == 7
 
 
 def test_unreadable_relations_do_not_change_the_order_or_the_first_page(
@@ -264,7 +246,6 @@ def test_a_rebuild_between_the_reads_is_read_again_once(
 
     integration: component
     """
-    store.normalize = False
     store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 6)}
     store.edges = {1: (1, 2)}
     left = rebuilds
@@ -400,7 +381,6 @@ def test_a_rebuild_during_a_question_is_read_again_once(
 
     integration: component
     """
-    store.normalize = False
     store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 4)}
     store.edges = {1: (1, 2)}
     left = rebuilds
@@ -452,7 +432,6 @@ def test_a_rebuild_makes_the_given_node_unavailable(
         return {"a": found} if found else {}
 
     monkeypatch.setattr(lookup, "locate", locate)
-    store.normalize = False
     store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 4)}
     store.edges = {1: (1, 2)}
     start, end = store.key(1), store.key(2)
@@ -494,7 +473,6 @@ def test_a_rebuild_of_another_scope_keeps_the_neighbors(
 
     monkeypatch.setattr(lookup, "graph_head", head)
     monkeypatch.setattr(tools, "get_profile_scope", lambda *_a, **_kw: {"a": "A", "b": "B"})
-    store.normalize = False
     store.nodes = {n: (f"名前{n}", f"n{n}") for n in range(1, 3)}
     store.edges = {1: (1, 2)}
     store.on_load = rebuild

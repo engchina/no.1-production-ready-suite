@@ -62,15 +62,12 @@ class _Item:
 class AuthorizedNode(_Item):
     title: str
     color_role: str
-    tenant_id_hash: str | None = None
-    normalize_mention: bool = False
 
 
 @dataclass(frozen=True)
 class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
-    directed: bool = True
 
 
 @dataclass(frozen=True)
@@ -302,8 +299,6 @@ class ReadableGraph:
     # 関係の両端の番号。
     edges: tuple[tuple[int, int], ...]
     build_id: str
-    # 「同じエンティティをまとめる」がオンの設定で構築したか。
-    normalize: bool
 
 
 def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGraph | None:
@@ -311,7 +306,7 @@ def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGra
     if head is None:
         return None
     try:
-        normalize = _settings(head).config.normalize_entities
+        _settings(head)
     except (ValueError, RuntimeError):
         # 設定を確認できない KB は、この後の読み取りが一部の失敗として知らせる。
         return None
@@ -329,7 +324,6 @@ def readable_graph(connection: OracleConnectionProtocol, kb: str) -> ReadableGra
         nodes,
         tuple((_int_value(row["source_id"]), _int_value(row["target_id"])) for row in edges),
         build,
-        normalize,
     )
 
 
@@ -388,7 +382,6 @@ def _projection(
             }
         )
         roles.update(latest.display.for_types(latest.config))
-    directions = {r.id: r.directed for r in settings.config.relation_types}
     build = str(head["build_id"])
     labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = {}
     nodes: dict[int, AuthorizedNode] = {}
@@ -447,8 +440,6 @@ def _projection(
                     refs,
                     str(row["title"]),
                     roles.get(type_id or "", "primary"),
-                    str(head["tenant_id_hash"]) if head.get("tenant_id_hash") else None,
-                    settings.config.normalize_entities,
                 )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
@@ -464,7 +455,6 @@ def _projection(
                             refs,
                             src,
                             tgt,
-                            directions.get(type_id, True) if type_id else True,
                         )
                     )
     current = _head(connection, kb)

@@ -28,10 +28,8 @@ from app.clients.oracle import (
 )
 from app.config import get_settings
 from app.rag.graph_build_config import (
-    EntityType,
     GraphBuildConfig,
     GraphDisplayConfig,
-    RelationType,
 )
 from app.rag.request_context import (
     AuditRequestContext,
@@ -381,47 +379,6 @@ async def test_an_unreadable_relation_between_readable_items_leaves_no_trace(gra
     await OracleClient()._run_transaction(hide)
     assert await responses() == before
     assert [node["id"] for node in before[2]["nodes"]] == [center]
-
-
-async def test_undirected_relation_is_followed_against_its_stored_direction(graph: Graph) -> None:
-    """向きを区別しない種類は、保存した設定から判定して逆向きにもたどる（#7171）。"""
-    edge = (await graph.read(kb_ids=[graph.b], limit=30))["edges"][0]
-    args = {"endpoint": "neighbors", "node_id": edge["target"], "direction": "out"}
-    assert not (await graph.read(**args))["edges"]
-    config = GraphConfigData(
-        config=GraphBuildConfig(
-            schema_version=1,
-            mode="guided",
-            entity_types=(EntityType(id="e", name="合成型"),),
-            relation_types=(RelationType(id="r", name="合成関係", directed=False),),
-        ),
-        display=GraphDisplayConfig(),
-        revision=1,
-        display_revision=0,
-    )
-
-    def change(conn: OracleConnectionProtocol) -> None:
-        _execute(
-            conn,
-            """UPDATE rag_kb_graph_configs SET config_digest=:digest,config_json=JSON(:payload)
-            WHERE knowledge_base_id=:kb""",
-            {
-                "kb": graph.b,
-                "digest": config.config.digest,
-                "payload": config.model_dump_json(),
-            },
-        )
-        _execute(
-            conn,
-            """UPDATE rag_kb_graph_edges
-            SET edge_json=JSON_TRANSFORM(edge_json,SET '$.type_id'='r')
-            WHERE knowledge_base_id=:kb""",
-            {"kb": graph.b},
-        )
-
-    await OracleClient()._run_transaction(change)
-    found = await graph.read(**args)
-    assert [item["id"] for item in found["edges"]] == [edge["id"]]
 
 
 async def test_profile_membership_change_rechecks_scope_in_oracle(graph: Graph) -> None:

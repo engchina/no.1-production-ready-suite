@@ -4,7 +4,7 @@ import {
   staleContentClass, TabPanel, Tabs, useMediaQuery, usePagination, type CombinedBannerItem,
 } from "@production-ready/ui";
 import { GraphExplorer, GraphInspector, GraphInspectorHeader, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
-import { ArrowLeft, ArrowRight, ChevronsDown, FileText, Focus, Info, List, Minus, Network, PanelRightOpen, Route } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronsDown, FileText, Focus, Info, List, Network, PanelRightOpen, Route } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
@@ -16,7 +16,6 @@ import { paginationLabels } from "@/lib/pagination-labels";
 import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources, revealing } from "./GraphFilters";
 import { GraphFind } from "./GraphFind";
-import { connector, directionLabel, isDirected } from "./direction";
 import { combine, layoutPath, type Direction, type Edge, type Layers, type Node, type Result, type Search } from "./graph";
 import { GraphChatButton } from "./GraphChatButton";
 
@@ -33,7 +32,7 @@ function kind(n: Node) {
   return encodeURIComponent(JSON.stringify([n.kb_id, n.type_id, n.type_name, n.color_role]));
 }
 function relation(e: Edge) {
-  return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name, isDirected(e)]));
+  return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name]));
 }
 function typeLabel(n: Node | Edge) {
   return [n.type_name || ("label" in n ? t("graph.entity") : t("graph.relations")), n.kb_name].join(" · ");
@@ -99,8 +98,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     const keys = new Map(loaded.edges.map((e) => [relation(e), e]));
     const names = [...keys.values()].map((e) => e.type_name);
     return [...keys].map(([id, e]) => ({
-      id, label: [names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
-        directionLabel(e)].join(" · "),
+      id, label: names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
       labelled: false,
     }));
   }, [loaded]);
@@ -119,9 +117,9 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   }, [result.paths, edges, byId]);
   const onPath = useMemo(() => new Set(paths.flatMap((p) => p.edges)), [paths]);
   const drawnEdges = useMemo(() => graphEdges.map((e) => ({
-    id: e.id, source: e.source, target: e.target, kind: relation(e), undirected: !isDirected(e),
+    id: e.id, source: e.source, target: e.target, kind: relation(e),
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
-    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(connector(e)),
+    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(" → "),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
       ? compactName(e.type_name || t("graph.relations")) : undefined,
     strong: onPath.has(e.id),
@@ -184,7 +182,7 @@ export function GraphResults({ names, searching, full, profileId, question, laye
     setSheet(false);
   }
   function edgeLabel(e: Edge) {
-    return [byId.get(e.source)?.label, e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(connector(e));
+    return [byId.get(e.source)?.label, e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(" → ");
   }
   function row(id: string, name: string, subtitle: string, key = id) {
     return <Button type="button" key={key} variant="ghost" data-surface-tint-hover="neutral" wrap className="w-full justify-start whitespace-normal break-all text-left"
@@ -206,11 +204,11 @@ export function GraphResults({ names, searching, full, profileId, question, laye
   function relationRow(e: Edge, from: Node) {
     const other = byId.get(e.source === from.id ? e.target : e.source);
     const outgoing = e.source === from.id;
-    const Icon = !isDirected(e) ? Minus : outgoing ? ArrowRight : ArrowLeft;
+    const Icon = outgoing ? ArrowRight : ArrowLeft;
     return <li key={e.id} className="relative flex min-w-0 items-start gap-2 py-1">
       <span className="inline-flex min-h-[var(--control-height-sm)] max-w-[50%] shrink-0 items-center gap-1 break-all text-xs text-fg-muted">
         <Icon size={14} aria-hidden className="shrink-0" />
-        <span className="sr-only">{isDirected(e) ? t(outgoing ? "wiki.search.outgoing" : "wiki.search.incoming") : directionLabel(e)}</span>
+        <span className="sr-only">{t(outgoing ? "wiki.search.outgoing" : "wiki.search.incoming")}</span>
         {e.type_name || t("graph.relations")}
       </span>
       <Button type="button" size="sm" variant="ghost" wrap className="min-w-0 flex-1 justify-start break-all text-left" onClick={() => choose([e.id])}>{other?.label}</Button>
@@ -235,9 +233,8 @@ export function GraphResults({ names, searching, full, profileId, question, laye
           {node.ranks.graph != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.graph })}</p>}
           {connected.length ? <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> : t("graph.emptyRelations")}
         </> : edge && <div className="space-y-3 break-all">
-          <p>{directionLabel(edge)}</p>
           {[edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id,
-            isDirected(edge) ? t(i ? "graph.to" : "graph.from") : t("graph.edge.endpoint"), id + i))}
+            t(i ? "graph.to" : "graph.from"), id + i))}
         </div>}
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>

@@ -1434,7 +1434,7 @@
         "description": "RAG チャットの経路の回答と根拠。",
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1695,7 +1695,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1890,11 +1890,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "directed": {
-                "default": true,
-                "title": "Directed",
-                "type": "boolean"
-              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -2080,7 +2075,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2302,11 +2297,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "directed": {
-                "default": true,
-                "title": "Directed",
-                "type": "boolean"
-              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -2492,7 +2482,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2721,11 +2711,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "directed": {
-                "default": true,
-                "title": "Directed",
-                "type": "boolean"
-              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -2911,7 +2896,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3150,11 +3135,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "directed": {
-                "default": true,
-                "title": "Directed",
-                "type": "boolean"
-              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -3340,7 +3320,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3569,11 +3549,6 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
-              "directed": {
-                "default": true,
-                "title": "Directed",
-                "type": "boolean"
-              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -3759,7 +3734,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3943,7 +3918,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4064,7 +4039,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4252,7 +4227,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4664,7 +4639,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -5133,7 +5108,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -5920,7 +5895,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6182,7 +6157,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6316,7 +6291,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -7541,7 +7516,7 @@
         "description": "rag_search の回答と根拠（基本の検索）。",
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -7891,7 +7866,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 49,
+            "default": 50,
             "title": "Schema Version",
             "type": "integer"
           },

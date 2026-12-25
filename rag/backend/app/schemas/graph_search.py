@@ -46,7 +46,6 @@ class GraphNode(_Item):
 
 
 class GraphEdge(_Item):
-    directed: bool = True
     source: str
     target: str
 

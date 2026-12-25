@@ -83,7 +83,6 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`, {
         count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
       })} /> : <CombinedBanner items={[
-        config.mode === "strict" && !config.relation_types.length && { id: "entities", severity: "warning", title: t("knowledgeBases.graph.entitiesOnly") },
         { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
