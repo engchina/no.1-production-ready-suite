@@ -40,5 +40,12 @@
     "reason": "「検査」の操作の結果を、起点の直下に 1 回だけ出す面なので緑の枠を残す",
     "file": "rag/frontend/src/components/search-answer-profiles/SupportGuideEditor.tsx",
     "hash": "fd451c7b20d5883d18eb1aa83a88bc09b38cd77b078c5837af5602e255089feb"
+  },
+  {
+    "issue": 7143,
+    "date": "2026-12-25",
+    "reason": "図と選択の詳細を幅で並べ替える前からの除外を、共通の詳細の部品へ移す（除外の数は変わらない）",
+    "file": "nl2sql/frontend/src/features/nl2sql/components/GeneratedSqlPanel.tsx",
+    "hash": "b125542f18b38226e4f8f9db72e6491716b944f854b90d6f828dfafdb716d8cb"
   }
 ]
