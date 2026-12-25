@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth } from "./_helpers";
+import { findOffCenterEmptyStates } from "../../../platform/packages/ui/e2e/layout-checks";
 
 async function setupGraph(page: Page, options: { role?: string; archived?: boolean; other?: boolean; conflict?: boolean; readOnly?: boolean; empty?: boolean; initial?: boolean; revoked?: 403 | 404 } = {}) {
   await mockLocalAuth(page);
@@ -222,6 +223,39 @@ test("Graph の保存が競合したら下書きを残し、破棄で最新の�
   await expect(root.getByText("構築履歴はありません")).toBeVisible();
 });
 
+test("構築履歴の再取得は一覧の右上に置き、空の表示は中央に出す（#7185）", { tag: "@responsive" }, async ({ page }) => {
+  const { root } = await setupGraph(page, { empty: true });
+  await openSettings(root);
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const empty = root.locator("[data-empty-state]").filter({ hasText: "構築履歴はありません" });
+  await expect(empty).toBeVisible();
+  expect(await findOffCenterEmptyStates(page)).toEqual([]);
+  const refresh = root.getByRole("button", { name: "構築履歴の最新情報を取得" });
+  const [button, body] = [(await refresh.boundingBox())!, (await empty.boundingBox())!];
+  expect(Math.abs(button.x + button.width - (body.x + body.width))).toBeLessThanOrEqual(2);
+  expect(button.y + button.height).toBeLessThanOrEqual(body.y);
+  // 検査そのものの確認: 以前の書き方（中を左に寄せる入れ物）に戻すと見つける。
+  await empty.evaluate((el) => { el.parentElement!.style.justifyItems = "start"; });
+  expect(await findOffCenterEmptyStates(page)).toHaveLength(1);
+  await empty.evaluate((el) => { el.parentElement!.style.justifyItems = ""; });
+});
+
+test("再取得のボタンを押したら、成功を 1 回だけ通知する（#7185）", async ({ page }) => {
+  const { root, build } = await setupActions(page);
+  await build.click();
+  const toast = page.getByText("最新の状態に更新しました。");
+  for (const name of ["Graph の最新情報を取得", "構築対象の最新情報を取得"]) {
+    await expect(toast).toHaveCount(0);
+    await root.getByRole("button", { name, exact: true }).click();
+    await expect(toast).toHaveCount(1);
+    await page.getByRole("button", { name: "閉じる" }).last().click();
+  }
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  await expect(toast).toHaveCount(0);
+  await root.getByRole("button", { name: "構築履歴の最新情報を取得" }).click();
+  await expect(toast).toHaveCount(1);
+});
+
 test("KB の管理権限なしでは Graph 設定と履歴を読み込まない", async ({ page }) => {
   const { root, requests } = await setupGraph(page, { readOnly: true });
   await expect(root).toHaveCount(0);
@@ -320,7 +354,7 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   await build.click();
   await expect(root.getByText("2 / 3 件")).toBeVisible();
   await expect(start).toBeDisabled();
-  const refresh = root.getByRole("button", { name: "対象を再確認" });
+  const refresh = root.getByRole("button", { name: "構築対象の最新情報を取得" });
   scenario.reason = "DOCUMENT_LIMIT";
   await refresh.click();
   await expect(root.getByText(/対象の文書が 1,001 件あり、1 回の文書数の上限（1,000 件）を超える/)).toBeVisible();
@@ -455,7 +489,7 @@ async function setupUsage(page: Page) {
 test("構築の結果を検索に反映できなかったら、失敗と次の操作を示す（#7174）", { tag: "@responsive" }, async ({ page }) => {
   const { root, history } = await setupUsage(page);
   history.row = { ...history.row, error_code: "PUBLISH_FAILED" };
-  await root.getByRole("button", { name: "履歴を更新" }).click();
+  await root.getByRole("button", { name: "構築履歴の最新情報を取得" }).click();
   await expect(root.getByText(/検索に反映できませんでした/)).toBeVisible();
   await expect(root.getByText("PUBLISH_FAILED", { exact: true })).toBeVisible();
   await expect(root.getByText("失敗", { exact: true })).toBeVisible();
@@ -478,7 +512,7 @@ test("構築履歴で 0 と不明な使用量を区別する", { tag: "@responsi
   await expect(open).toBeFocused();
   expect(history.reads).toBe(readsBeforeOpen);
   history.row = { ...history.row, usage: null };
-  await root.getByRole("button", { name: "履歴を更新" }).click();
+  await root.getByRole("button", { name: "構築履歴の最新情報を取得" }).click();
   await open.click();
   await expect(sheet.getByText("受付時の使用量を確認できません。")).toBeVisible();
   await expect(sheet.getByText(/model-xxx/)).toHaveCount(0);
@@ -501,7 +535,7 @@ for (const role of ["manager", "edit", "display", "build", "publish"]) {
     const { root, changes } = await setupGraph(page, { role });
     await root.locator("summary").first().click();
     await expect(root.getByText("構築済み（第 2 版）")).toBeVisible();
-    await expect(root.getByRole("button", { name: "対象を再確認" })).toHaveCount(Number(role === "manager" || role === "build"));
+    await expect(root.getByRole("button", { name: "構築対象の最新情報を取得" })).toHaveCount(Number(role === "manager" || role === "build"));
     await expect(root.getByRole("button", { name: "Graph を削除" })).toHaveCount(Number(role === "manager" || role === "publish"));
     await openTab(root, "構築設定");
     await expect(root.getByText("設定の版 3")).toBeVisible();

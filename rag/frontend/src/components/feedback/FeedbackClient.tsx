@@ -27,6 +27,7 @@ import {
   SearchField,
   TimedLoadingState,
   adjacentListItems,
+  useActionPending,
   useConfirm,
   ViewportScrollRegion,
   EvidenceSourceButton,
@@ -119,6 +120,7 @@ export function FeedbackClient() {
   const selectedId = selection.selectedId;
   const params = useMemo(() => feedbackListParams(urlState), [urlState]);
   const query = useFeedbackDashboard(params);
+  const manualRefresh = useActionPending();
   // 件数の「N 件（全 M 件）」の M（条件を外した、見える範囲の全件）。絞り込み中だけ 1 件ぶんの取得で数える（#1891）。
   const filtered = isFeedbackFiltered(urlState);
   const allTotal = useListTotal(
@@ -221,7 +223,7 @@ export function FeedbackClient() {
         wide
         title={t("feedback.page.title")}
         subtitle={t("feedback.page.subtitle")}
-        actions={selectedId ? [] : [{ id: "refresh", kind: "utility", label: t("feedback.page.refresh"), icon: RefreshCw, loading: query.isFetching, onClick: () => void notifyRefreshSuccess(t("common.action.refreshed"), query.refetch()) }]}
+        actions={selectedId ? [] : [{ id: "refresh", kind: "utility", label: t("feedback.page.refresh"), icon: RefreshCw, loading: manualRefresh.pending, onClick: () => void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), query.refetch())) }]}
         // 詳細を開いているときだけ、左上に「一覧へ戻る」（page-archetypes.md §1 B。#2283）。
         back={
           selectedId

@@ -26,6 +26,18 @@
         "design-system/restricted-syntax": [
           "error",
           {
+            "selector": "JSXElement:not(:has(JSXExpressionContainer[expression.property.name=/retry/i])):not(:has(JSXExpressionContainer[expression.arguments.0.value=/retry/i])) > JSXOpeningElement:has(JSXAttribute[name.name='icon'][value.expression.name='RefreshCw']) > JSXAttribute[name.name='loading'] MemberExpression[property.name='isFetching']",
+            "message": "再取得のボタンに query の isFetching を渡さない。自動の取り直しでも回る。押した取り直しを useActionPending の track で包み、pending を渡す（失敗の案内の「再試行」は対象外。UX 契約 buttons.md §8）。"
+          },
+          {
+            "selector": "CallExpression[callee.property.name='track'] > ArrowFunctionExpression > CallExpression.body[callee.property.name='refetch']",
+            "message": "押した取り直しの結果を捨てない。notifyRefreshSuccess で包み、成功したら「最新の状態に更新しました。」と通知する（失敗の案内の「再試行」は対象外。UX 契約 buttons.md §7）。"
+          },
+          {
+            "selector": "ObjectExpression:has(Property[key.name='icon'][value.name='RefreshCw']) > Property[key.name='loading'] MemberExpression[property.name='isFetching']",
+            "message": "再取得のボタンに query の isFetching を渡さない。自動の取り直しでも回る。押した取り直しを useActionPending の track で包み、pending を渡す（失敗の案内の「再試行」は対象外。UX 契約 buttons.md §8）。"
+          },
+          {
             "selector": "JSXAttribute[name.name='style'] Literal[value=/\\b\\d+px\\b/]",
             "message": "inline style に生の px を書かない。余白・寸法トークン（var(--space-*) / var(--button-height-*) 等）か Tailwind のユーティリティを使う。"
           },

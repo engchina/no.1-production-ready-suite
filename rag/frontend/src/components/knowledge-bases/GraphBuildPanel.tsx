@@ -1,4 +1,4 @@
-import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState } from "@production-ready/ui";
+import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState, notifyRefreshSuccess, useActionPending } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, RefreshCw } from "lucide-react";
 import { ApiErrorState } from "@/components/StateViews";
@@ -51,14 +51,15 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       onStarted();
     },
   });
-  const refresh = () => {
+  const manualRefresh = useActionPending();
+  const recheck = () => {
     start.reset();
     void cache.invalidateQueries({ queryKey: ["kb-graph-settings", id] });
-    void query.refetch();
+    return query.refetch();
   };
   if (query.isPending) return <TimedLoadingState operationKey={`graph-estimate-${id}`} label={t("knowledgeBases.graph.checking")}>
     <FormSkeleton fields={2} /></TimedLoadingState>;
-  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} onRetry={refresh} />;
+  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} onRetry={() => void recheck()} />;
   const data = query.data;
   const stale = data.config_revision !== settings.revision || (start.error instanceof ApiError && start.error.status === 409);
   const reason = data.blocking_reason ?? (!data.can_start || !data.policy_digest ? "WORKER_UNAVAILABLE" : null);
@@ -72,13 +73,21 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
     [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unknown")],
     [t("knowledgeBases.graph.mode"), t(`knowledgeBases.graph.${config.mode}`)],
   ];
-  return <div className="min-w-0 space-y-4">
-    <dl className="grid grid-cols-1 gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 lg:grid-cols-3">
-      {summary.map(([label, value]) => <div key={label} className="min-w-0">
-        <dt className="text-xs text-fg-muted">{label}</dt>
-        <dd className="mt-1 break-all text-sm font-medium">{value}</dd>
-      </div>)}
-    </dl>
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <section aria-label={t("knowledgeBases.graph.target")} className="space-y-3 rounded-lg border border-border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.target")}</h3>
+        <Button type="button" variant="secondary" size="sm" className="sm:ml-auto" icon={RefreshCw} disabled={start.isPending}
+          loading={manualRefresh.pending}
+          onClick={() => void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), recheck()))}>{t("knowledgeBases.graph.recheck")}</Button>
+      </div>
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {summary.map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="text-xs text-fg-muted">{label}</dt>
+          <dd className="mt-1 break-all text-sm font-medium">{value}</dd>
+        </div>)}
+      </dl>
+    </section>
     {stale ? <Banner severity="warning" title={t("knowledgeBases.graph.stale")} /> :
       reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`, {
         count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
@@ -87,11 +96,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
         { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
-    <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
-        onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
-      <Button type="button" icon={RefreshCw} variant="secondary" disabled={start.isPending} loading={query.isFetching}
-        onClick={refresh}>{t("knowledgeBases.graph.recheck")}</Button>
-    </div>
+    <Button type="button" className="justify-self-start" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
+      onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
   </div>;
 }

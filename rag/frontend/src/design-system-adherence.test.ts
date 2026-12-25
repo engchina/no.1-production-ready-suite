@@ -44,6 +44,8 @@ const TEXT_LG = "text-lg を使わない";
 const MIXED_OVERFLOW_WRAP = "break-words（overflow-wrap: break-word）と";
 const BARE_ROUNDED_BOLD = "接尾辞なしの rounded と font-bold";
 const VISUAL_ORDER = "見た目の順を CSS";
+const REFRESH_PENDING = "再取得のボタンに query の isFetching を渡さない";
+const REFRESH_TOAST = "押した取り直しの結果を捨てない";
 const METRIC_TILE = "集計の指標のタイル";
 
 async function lint(code: string) {
@@ -640,6 +642,32 @@ const d = <div className="border-l-2 border-border pl-3" />;
 const e = <div className="border-l-2 border-accent-emphasis pl-3.5" />;
 `);
     expect(linesWith(messages, METRIC_TILE)).toEqual([2, 3]);
+  });
+});
+
+describe("adherence: 再取得のボタンの loading（#7185）", () => {
+  it("RefreshCw のボタンに isFetching を渡したら検出し、押した間だけのものと「再試行」は許す", async () => {
+    const messages = await lint(`
+const a = <Button icon={RefreshCw} loading={query.isFetching}>{t("x.refresh")}</Button>;
+const b = <Button icon={RefreshCw} loading={query.isFetching && !busy}>{t("x.refresh")}</Button>;
+const c = [{ icon: RefreshCw, loading: query.isFetching }];
+const d = <Button icon={RefreshCw} loading={manualRefresh.pending}>{t("x.refresh")}</Button>;
+const e = <Button icon={RefreshCw} loading={query.isFetching}>{t("common.retry")}</Button>;
+const f = <Button icon={RefreshCw} loading={query.isFetching}>{m.retry}</Button>;
+const g = <Button icon={ChevronDown} loading={query.isFetching}>{t("x.next")}</Button>;
+`);
+    expect(linesWith(messages, REFRESH_PENDING)).toEqual([2, 3, 4]);
+  });
+});
+
+describe("adherence: 押した取り直しの成功の通知（#7185）", () => {
+  it("track に refetch をそのまま渡したら検出し、notifyRefreshSuccess で包んだものは許す", async () => {
+    const messages = await lint(`
+const a = () => void manualRefresh.track(() => query.refetch());
+const b = () => void manualRefresh.track(() => notifyRefreshSuccess(t("x"), query.refetch()));
+const c = () => void query.refetch();
+`);
+    expect(linesWith(messages, REFRESH_TOAST)).toEqual([2]);
   });
 });
 
