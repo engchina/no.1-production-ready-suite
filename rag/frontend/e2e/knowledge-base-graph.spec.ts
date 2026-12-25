@@ -139,7 +139,7 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
     r.fulfill({ json: ok({ inherits_default: true, fields: [] }) }),
   );
   await page.route(/\/api\/knowledge-bases\/kb-1\/wiki(?:\?.*)?$/, (r) =>
-    r.fulfill({ json: ok({ enabled: false, counts: { READY: files.length }, blocked_reason: null, documents: paged([]) }) }),
+    r.fulfill({ json: ok({ counts: { READY: files.length }, documents: paged([]) }) }),
   );
   await page.route(/\/api\/(?:wiki-search\/profiles\/[^/]+|knowledge-bases\/[^/]+\/wiki\/explore)\//, (r) => {
     const url = new URL(r.request().url());

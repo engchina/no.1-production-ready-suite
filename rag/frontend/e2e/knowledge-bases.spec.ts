@@ -110,6 +110,10 @@ test("ナレッジベース管理で作成、文書追加、文書解除、ア�
   await expect(page.getByText("1 件を追加しました。").first()).toBeVisible();
   await expect(addSheet).toBeHidden();
   await expect(page.getByRole("link", { name: "guide.txt" })).toBeVisible();
+  // 足した文書はすぐ Wiki の対象に入り、開き直さずに構築を始められる（#7162）。
+  const wiki = page.getByTestId("knowledge-base-wiki");
+  await expect(wiki).toContainText("未構築・要更新・失敗の 1 件を構築します。");
+  await expect(wiki.getByRole("button", { name: "Wiki を構築" })).toBeEnabled();
 
   // 詳細ページで文書を外す。
   const assignedDocument = page.locator("li").filter({ hasText: "guide.txt" });
@@ -121,6 +125,7 @@ test("ナレッジベース管理で作成、文書追加、文書解除、ア�
 
   await expect(page.getByText("文書をナレッジベースから外しました。").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "guide.txt" })).toHaveCount(0);
+  await expect(wiki).toContainText("検索可能な文書を追加すると構築できます。");
 
   // 一覧へ戻ってアーカイブする。
   await page.goto("/knowledge-bases");
@@ -397,6 +402,19 @@ async function mockKnowledgeBaseApi(
       await route.fulfill({
         json: {
           data: { ...knowledgeBase, retrieval_config: {} },
+          error_messages: [],
+          warning_messages: [],
+        },
+      });
+      return;
+    }
+
+    // Wiki の構築状態。所属文書はすべて未構築として返す（#7162）。
+    if (request.method() === "GET" && parts.length === 4 && parts[3] === "wiki") {
+      const total = state.documents.filter((document) => document.knowledge_bases.some((item) => item.id === id)).length;
+      await route.fulfill({
+        json: {
+          data: { counts: total ? { NOT_BUILT: total } : {}, documents: { items: [], total, limit: 25, offset: 0, has_next: false } },
           error_messages: [],
           warning_messages: [],
         },

@@ -14,12 +14,8 @@ DEFAULT_KNOWLEDGE_BASE_DESCRIPTION = (
     "ナレッジベースを指定せずにアップロードした文書が入る、既定のナレッジベースです。"
 )
 DESCRIPTION_REQUIRED_MESSAGE = "説明を入力してください。"
-# `retrieval_config` はサーバーが管理する保存値（Wiki の構築の指定）で、
-# 作成・更新では受け付けない（#6189）。
-RETRIEVAL_CONFIG_REMOVED_DESCRIPTION = (
-    "廃止(#6189)。指定すると 422。Wiki の構築の指定は "
-    "PUT /api/knowledge-bases/{knowledge_base_id}/wiki で変える。"
-)
+# `retrieval_config` は使っていない保存値で、作成・更新では受け付けない（#6189・#7162）。
+RETRIEVAL_CONFIG_REMOVED_DESCRIPTION = "廃止(#6189)。指定すると 422。"
 
 
 class KnowledgeBaseStatus(StrEnum):

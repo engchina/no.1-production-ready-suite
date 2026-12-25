@@ -116,7 +116,7 @@ GRAPH_ACTIONS = (
     GRAPH_BUILD,
     GRAPH_PUBLISH,
 )
-# Wiki の構築の開始・停止と再試行（画面の権限とは別。#7048）。
+# Wiki の構築の開始（画面の権限とは別。#7048・#7162）。
 WIKI_BUILD = "rag.wiki.build"
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
@@ -229,8 +229,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             (
                 WIKI_BUILD,
                 "Wiki の構築の実行",
-                "Wiki の自動構築の有効・無効の切り替えと再試行ができます。"
-                "構築にはモデルの利用料金がかかります。",
+                "Wiki を構築できます。構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_EDIT,
@@ -542,9 +541,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
-    ("PUT", f"{_KB}/wiki"): _any(WIKI_BUILD),
-    ("POST", f"{_KB}/wiki/retry"): _any(WIKI_BUILD),
-    ("POST", f"{_KB}/wiki/documents/{{document_id}}/retry"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/build"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/documents/{{document_id}}/build"): _any(WIKI_BUILD),
     # KB 詳細の Wiki の図（#5502）。
     ("GET", f"{_KB}/wiki/graph"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/document-count"): _any(MENU_KNOWLEDGE_BASES),

@@ -67,7 +67,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
       return ok({ items, total: items.length });
     }
     if (path.endsWith("/extraction-fields")) return ok({ fields: [], inherits_default: true });
-    if (path.endsWith("/wiki")) return ok({ enabled: false, counts: {}, documents: { items: [], total: 0 } });
+    if (path.endsWith("/wiki")) return ok({ counts: {}, documents: { items: [], total: 0 } });
     return ok(kb);
   });
   await page.route("**/api/documents**", (route) => route.fulfill({ json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }) }));

@@ -105,7 +105,7 @@ async def test_embedding_http_failure_and_checkpoint_database_failure_have_disti
         503,
     )
     caplog.clear()
-    store.state = None
+    store.queue()
     embedder.embed.side_effect = None
     embedder.embed.return_value = [[1.0, 0.0]] * len(store.pages)
 
@@ -157,6 +157,7 @@ class Store:
         self.revision = "revision-a"
         self.source = WikiSnapshot("document-a", "source-a", tuple(units()))
         self.state: dict[str, Any] | None = None
+        self.queue()
         self.pages: list[Any] = []
         self.embedded: list[str] = []
         # 今ベクトルがある単位（原文の版ごと）と、その埋め込みの入力（#5734）。
@@ -164,6 +165,7 @@ class Store:
         # 実際に構築を始めてからの秒数と、延ばした lease の秒数（#5748）。
         self.elapsed = 0.0
         self.renewed: list[int] = []
+        self.rejected: list[tuple[str, str | None]] = []
 
     async def build_elapsed_seconds(self, did: str) -> float:
         return self.elapsed
@@ -172,11 +174,24 @@ class Store:
         self.renewed.append(lease_seconds)
         return True
 
-    async def enabled_knowledge_bases(self) -> Any:
-        return [("kb-a", "owner-a")] if self.enabled else []
+    def queue(self, owner: str = "owner-a") -> None:
+        """利用者がボタンを押した後の、仮の指紋の待機の行。"""
+        self.state = {
+            "status": "QUEUED",
+            "revision_fingerprint": None,
+            "failure_code": None,
+            "owner_user_uuid": owner,
+        }
 
-    async def document_ids(self, filters: Any) -> Any:
-        return ["document-a"] if self.enabled else []
+    async def pending_builds(self) -> Any:
+        state = self.state or {}
+        pending = state.get("status") == "QUEUED" or state.get("failure_code") == "interrupted"
+        return [("document-a", "owner-a")] if pending else []
+
+    async def reject_build(self, did: str, owner: str | None) -> None:
+        self.rejected.append((did, owner))
+        if self.state is not None:
+            self.state.update(status="FAILED", failure_code="authorization_changed")
 
     async def revision_fingerprint(self, did: str) -> Any:
         return self.revision if self.enabled else None
@@ -197,6 +212,7 @@ class Store:
             "compiler_fingerprint": snapshot.compiler_fingerprint,
             "revision_fingerprint": snapshot.revision_fingerprint,
             "failure_code": None,
+            "owner_user_uuid": current_audit_request_context().user_uuid,
         }
         return True
 
@@ -267,6 +283,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> Any:
 async def test_background_build_without_any_profile_and_cache_reuse(setup: Any) -> None:
     jobs, store, model = setup
     store.prompts["wiki_build"] = "合成の編集済み指示"
+    store.queue()
     await jobs.reconcile()
     await asyncio.gather(*list(jobs.tasks.values()))
     assert store.state["status"] == "READY"
@@ -280,77 +297,73 @@ async def test_background_build_without_any_profile_and_cache_reuse(setup: Any) 
     await jobs.shutdown()
 
 
-@pytest.mark.asyncio
-async def test_disabled_build_does_not_instantiate_a_model(setup: Any) -> None:
+async def test_added_or_updated_documents_are_not_built_until_the_user_starts(setup: Any) -> None:
+    """文書を足しても原文を更新しても、ボタンを押すまで構築しない（D-7162）。"""
     jobs, store, model = setup
-    store.enabled = False
+    store.state = None
     await jobs.reconcile()
     assert not jobs.tasks and not model.calls
+    store.queue()
+    await jobs.reconcile()
+    await asyncio.gather(*list(jobs.tasks.values()))
+    assert store.state["status"] == "READY" and len(model.calls) == 1
+    store.revision = "revision-b"
+    await jobs.reconcile()
+    assert not jobs.tasks and len(model.calls) == 1
+    # 複数の process で順番を待っていた古い処理も、終わった文書は作り直さない。
+    await jobs.build("document-a", "owner-a")
+    assert store.state["status"] == "READY" and len(model.calls) == 1
     await jobs.shutdown()
 
 
-@pytest.mark.parametrize("change", ["none", "revision", "membership", "actor"])
-async def test_document_retry_shares_capacity_and_only_builds_authorized_pages(
-    setup: Any, monkeypatch: pytest.MonkeyPatch, change: str
-) -> None:
+async def test_waiting_build_uses_the_user_who_pressed_last(setup: Any) -> None:
+    """順番を待つ間に別の利用者が押し直したら、その利用者の権限で構築する（#7162）。"""
+    jobs, store, _ = setup
+    used: list[Any] = []
+
+    async def actor(owner: Any, settings: Any) -> Any:
+        used.append(owner)
+        return AuditRequestContext(user_uuid=owner)
+
+    jobs.actor = actor
+    store.queue("owner-b")
+    await jobs.build("document-a", "owner-a")
+    assert store.state["status"] == "READY" and set(used) == {"owner-b"}
+    await jobs.shutdown()
+
+
+@pytest.mark.parametrize("lost", ["permission", "source"])
+async def test_queued_build_fails_when_its_user_can_no_longer_read(setup: Any, lost: str) -> None:
+    """担当が権限を失った構築は待機に残さず失敗にし、ボタンで構築し直せるようにする。"""
     jobs, store, model = setup
-    store.state = {
-        "status": "FAILED",
-        "failure_code": "timeout",
-        "revision_fingerprint": store.revision,
-    }
-    scopes: list[frozenset[str] | None] = []
-    member = True
-    allowed = {"kb-a", "kb-b"}
 
-    async def actor(owner: str, settings: Settings) -> AuditRequestContext:
-        return AuditRequestContext(user_uuid=owner, allowed_knowledge_base_ids=frozenset(allowed))
+    async def denied(owner: Any, settings: Any) -> Any:
+        raise PermissionError("合成の権限の変更")
 
-    async def revision(did: str) -> str | None:
-        assert did == "document-a"
-        scopes.append(current_audit_request_context().allowed_knowledge_base_ids)
-        if not member and scopes[-1] == frozenset({"kb-a"}):
-            return None
-        return str(store.revision)
-
-    monkeypatch.setattr(jobs, "actor", actor)
-    monkeypatch.setattr(store, "revision_fingerprint", revision)
-    transitions = []
-
-    async def requeue(kb: str, did: str, expected: str) -> bool:
-        assert (kb, did, expected) == ("kb-a", "document-a", "revision-a")
-        if store.state["status"] != "FAILED":
-            return False
-        transitions.append(did)
-        store.state["status"] = "QUEUED"
-        return True
-
-    monkeypatch.setattr(store, "requeue_failed_document_pages", requeue, raising=False)
-    jobs.capacity = asyncio.Semaphore(0)
-    prior_finished = asyncio.Event()
-    jobs._schedule("document-a", prior_finished.wait)
-    with pytest.raises(KeyError):
-        await jobs.retry_document_pages("kb-a", "outside")
-    await jobs.retry_document_pages("kb-a", "document-a")
-    task = jobs.tasks["document-a"]
-    await jobs.retry_document_pages("kb-a", "document-a")
-    assert jobs.tasks["document-a"] is task and transitions == ["document-a"]
-    prior_finished.set()
-    await asyncio.sleep(0)
-    assert not task.done() and not model.calls
-    if change == "revision":
-        store.revision = "new"
-    elif change == "membership":
-        member = False
-    elif change == "actor":
-        allowed.remove("kb-a")
-    jobs.capacity.release()
-    await task
-    assert scopes[-1] == frozenset({"kb-a"})
-    if change != "none":
-        assert not store.pages and not model.calls
+    if lost == "permission":
+        jobs.actor = denied
     else:
-        assert store.state["status"] == "READY" and len(store.pages) == 4
+        store.enabled = False
+    store.queue()
+    await jobs.reconcile()
+    await asyncio.gather(*list(jobs.tasks.values()))
+    assert store.rejected == [("document-a", "owner-a")] and not model.calls
+    assert store.state["failure_code"] == "authorization_changed"
+    await jobs.reconcile()
+    assert not jobs.tasks
+    await jobs.shutdown()
+
+
+async def test_temporary_error_keeps_the_build_queued(setup: Any) -> None:
+    jobs, store, model = setup
+
+    async def unavailable(owner: Any, settings: Any) -> Any:
+        raise RuntimeError("合成の一時的な失敗")
+
+    jobs.actor = unavailable
+    store.queue()
+    await jobs.build("document-a", "owner-a")
+    assert store.state["status"] == "QUEUED" and not store.rejected and not model.calls
     await jobs.shutdown()
 
 
@@ -371,6 +384,7 @@ async def test_new_source_rebuilds_and_preserves_current_version_bindings(setup:
         for unit in store.source.units
     ]
     store.source = replace(store.source, source_fingerprint="source-b", units=tuple(updated))
+    store.queue()
     await jobs.build("document-a", "owner-a")
     assert len(model.calls) == 2 and store.state["status"] == "READY"
     assert model.prompts[-1] == "合成の次回用指示"

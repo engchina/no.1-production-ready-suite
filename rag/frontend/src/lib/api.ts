@@ -1269,7 +1269,7 @@ export interface KnowledgeBaseQueryConfig {
   max_anchors_per_document?: number | null;
   /** 業務ガイドの使用。未指定・null は OFF（全体の ON を継承しない）。 */
   support_guide_enabled?: boolean | null;
-  /** Wiki の検索の経路の使用（#4941）。未指定・null は OFF。KB の自動構築の指定とは独立。 */
+  /** Wiki の検索の経路の使用（#4941）。未指定・null は OFF。KB の Wiki の構築とは独立。 */
   wiki_search_enabled?: boolean | null;
   /** 原文の参照を二段まで辿る（#6490）。未指定・null は OFF。Wiki とは独立。 */
   graph_search_enabled?: boolean | null;
@@ -1290,7 +1290,7 @@ export interface KnowledgeBaseAdapterConfig {
   ingestion: KnowledgeBaseIngestionConfig;
 }
 
-/** 所属文書ごとの Wiki の構築状態（#5466）。`failure_code` は再試行の要る失敗だけに付く。 */
+/** 所属文書ごとの Wiki の構築状態（#5466）。`failure_code` は構築し直す必要がある失敗だけに付く。 */
 export interface KnowledgeBaseWikiDocument {
   document_id: string;
   file_name: string;
@@ -1299,15 +1299,14 @@ export interface KnowledgeBaseWikiDocument {
   updated_at?: string | null;
 }
 
-/** KB ごとの Wiki の背景構築の指定と、所属文書の構築状態（#4941・#5466）。 */
+/** KB の所属文書の Wiki の構築状態（#5466）。 */
 export interface KnowledgeBaseWikiData {
-  enabled: boolean;
   /** 状態ごとの件数（KB 全体）。 */
   counts: Record<string, number>;
   /** 名前の順の 1 ページ分（offset / limit）。 */
   documents: Page<KnowledgeBaseWikiDocument>;
-  /** 構築が進まない理由。`actor_unavailable` は自動構築を有効にした利用者が権限を失った。 */
-  blocked_reason?: "actor_unavailable" | null;
+  /** この要求で待機に入れた文書の数（構築の開始の応答だけ）。 */
+  queued_count?: number | null;
 }
 
 export interface KnowledgeBaseDetail extends KnowledgeBaseSummary {
@@ -4019,15 +4018,9 @@ export const api = {
     request<KnowledgeBaseDetail>(
       `/api/knowledge-bases/${encodeURIComponent(id)}`,
     ),
-  // 文書ごとの状態は offset / limit の 1 ページ分。変更・再試行の応答も同じページで返る。
+  // 文書ごとの状態は offset / limit の 1 ページ分。構築の開始の応答も同じページで返る。
   getKnowledgeBaseWiki: (id: string, offset = 0, limit = 25) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki?offset=${offset}&limit=${limit}`),
-  setKnowledgeBaseWiki: (id: string, enabled: boolean, offset = 0, limit = 25) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki?offset=${offset}&limit=${limit}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }),
-  retryKnowledgeBaseWiki: (id: string, offset = 0, limit = 25) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki/retry?offset=${offset}&limit=${limit}`, { method: "POST" }),
-  retryKnowledgeBaseWikiDocument: (id: string, documentId: string, offset = 0, limit = 25) =>
-    request<KnowledgeBaseWikiData>(
-      `/api/knowledge-bases/${encodeURIComponent(id)}/wiki/documents/${encodeURIComponent(documentId)}/retry?offset=${offset}&limit=${limit}`,
-      { method: "POST" },
-    ),
+  buildKnowledgeBaseWiki: (id: string, offset = 0, limit = 25) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki/build?offset=${offset}&limit=${limit}`, { method: "POST" }),
   getWikiGraphOverview: (id: string, offset = 0) =>
     request<WikiGraphOverview>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki/graph?offset=${offset}&limit=25`),
   getWikiGraphDocumentCount: (id: string) =>

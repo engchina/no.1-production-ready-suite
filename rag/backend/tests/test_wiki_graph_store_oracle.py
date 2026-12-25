@@ -73,8 +73,6 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links(
     # 範囲の外（別の KB だけに所属する）文書。
     c, _, _ = await _indexed_document(oracle, knowledge_base_id=other.id, token=f"{token}c")
     assert (await graph.overview(kb.id))["status"] == "empty"
-    await store.set_enabled(kb.id, True)
-    await store.set_enabled(other.id, True)
     # a → b と、範囲の外の文書 c への参照（取込の参照。#5784）。
     await annotate_references(oracle, a, [f"summary-{token}b.pdf", f"summary-{token}c.pdf"])
     _, pages_a = await _publish(store, a, "合成の案内 syntheticgraphalpha。", chain=True)
@@ -156,10 +154,8 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links(
     with pytest.raises(KeyError):
         await graph.unit(kb.id, first_c)
 
-    # Wiki の構築を無効にしても、保存済みの案内は図で見られる。
-    await store.set_enabled(kb.id, False)
     assert {doc["document_id"] for doc in (await graph.overview(kb.id))["documents"]} == {a, b}
-    # 2 KB を対象にした手動検索は構築停止後も保存済みの原文を読める。
+    # 2 KB を対象にした手動検索は保存済みの原文を読める。
     explorer = WikiExplorer(
         oracle, [KnowledgeBaseRef(id=k.id, name=k.name) for k in (kb, other)], get_settings()
     )

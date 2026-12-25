@@ -76,7 +76,7 @@ export const settingsAnswerPromptsJa = {
     "解析後の処理の「文書の要約」を有効にしたとき（文書ごとに 1 回。文書の詳細の「作り直す」でも使います）",
   "settings.answerPrompts.stage.wiki_build": "Wiki の案内の構築",
   "settings.answerPrompts.stage.wiki_build.condition":
-    "ナレッジベースの「Wiki を自動構築する」を有効にしたとき（原文の更新時にも作り直します）",
+    "ナレッジベースの「Wiki を構築」を押したとき",
   "settings.answerPrompts.stage.support_guide_conditions": "質問から業務ガイドの自由入力条件を読み取る",
   "settings.answerPrompts.stage.support_guide_conditions.condition":
     "回答・確認の対象に選んだ業務ガイドに、利用者が答える未確認の自由入力条件があるとき",

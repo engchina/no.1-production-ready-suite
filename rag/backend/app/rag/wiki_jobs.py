@@ -1,4 +1,4 @@
-"""KB の指定を現在の権限で読み、検索を待たせず Wiki を増分構築する。"""
+"""利用者が画面のボタンで始めた Wiki の構築を、その利用者の現在の権限で背景で進める。"""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from app.clients.ai_calls import make_ai_caller
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient, config_from_settings
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient
-from app.clients.wiki_store import WikiStore
+from app.clients.wiki_store import WikiStore, build_pending
 from app.config import (
     Settings,
     enterprise_ai_default_model_id,
@@ -31,7 +31,6 @@ from app.rag.request_context import (
     audit_request_context_from_headers,
     reset_audit_request_context,
     set_audit_request_context,
-    system_access_context,
 )
 from app.rag.wiki_compiler import WIKI_CONTEXT_PROMPT
 from app.rag.wiki_diagnostics import failure_fields
@@ -157,8 +156,8 @@ class WikiJobs:
         self.reconciliations: set[asyncio.Task[None]] = set()
         self.capacity: asyncio.Semaphore | None = None
 
-    def notify(self, kb_id: str | None = None) -> None:
-        task = asyncio.create_task(self.reconcile(kb_id))
+    def notify(self) -> None:
+        task = asyncio.create_task(self.reconcile())
         self.reconciliations.add(task)
         task.add_done_callback(self.reconciliations.discard)
 
@@ -166,19 +165,11 @@ class WikiJobs:
         self,
         document_id: str,
         run: Callable[[], Coroutine[Any, Any, None]],
-        *,
-        after_running: bool = False,
     ) -> None:
         prior = self.tasks.get(document_id)
-        if prior is not None and not prior.done() and not after_running:
+        if prior is not None and not prior.done():
             return
-
-        async def after_prior() -> None:
-            if prior is not None and not prior.done():
-                await asyncio.gather(prior, return_exceptions=True)
-            await run()
-
-        task = asyncio.create_task(after_prior())
+        task = asyncio.create_task(run())
         self.tasks[document_id] = task
 
         def finished(completed: asyncio.Task[None]) -> None:
@@ -192,85 +183,14 @@ class WikiJobs:
             self.capacity = asyncio.Semaphore(settings.rag_wiki_build_workers)
         return self.capacity
 
-    async def retry_document_pages(self, kb_id: str, document_id: str) -> None:
-        """操作した利用者と既存の構築担当の両方から見える一文書の案内を再試行する。"""
-        store = self.store_factory()
-        filters = {"knowledge_base_id": kb_id, "document_id": document_id}
-        if document_id not in await store.document_ids(filters):
-            raise KeyError(document_id)
-        owners = dict(await store.enabled_knowledge_bases())
-        if kb_id not in owners:
-            raise ValueError("Wiki の構築を有効にしてください。")
-        owner = owners[kb_id]
-        revision = await store.revision_fingerprint(document_id)
-        if not revision:
-            raise KeyError(document_id)
-
-        async def scoped_actor(user: str | None, settings: Settings) -> AuditRequestContext:
-            try:
-                context = await self.actor(user, settings)
-            except (SecurityApiError, PermissionError) as error:
-                raise PermissionError("Wiki の構築権限が変更されました。") from error
-            if (
-                context.allowed_knowledge_base_ids is not None
-                and kb_id not in context.allowed_knowledge_base_ids
-            ):
-                raise PermissionError("Wiki の構築権限が変更されました。")
-            # 別の KB で同じ資料が見えていても、指定した KB の所属・版を再確認する。
-            context = replace(context, allowed_knowledge_base_ids=frozenset({kb_id}))
-            token = set_audit_request_context(context)
-            try:
-                if await store.revision_fingerprint(document_id) != revision:
-                    raise PermissionError("Wiki の原文・所属が変更されました。")
-            finally:
-                reset_audit_request_context(token)
-            return context
-
-        await scoped_actor(owner, get_settings())
-        if not await store.requeue_failed_document_pages(kb_id, document_id, revision):
-            return
-
-        async def run() -> None:
-            settings = get_settings()
-            worker = WikiJobs(
-                store_factory=self.store_factory,
-                actor=scoped_actor,
-                model_factory=self.model_factory,
-                embedder_factory=self.embedder_factory,
-            )
-            async with self._worker_capacity(settings):
-                await worker._build_pages(document_id, owner, settings)
-
-        # 先行する照合が FAILED を見て終了する途中でも、今回受理した再試行を失わない。
-        self._schedule(document_id, run, after_running=True)
-
-    async def reconcile(self, kb_id: str | None = None) -> None:
+    async def reconcile(self) -> None:
+        """始めた構築の続きだけを進める。文書の追加・原文の更新では何も始めない（#7162）。"""
         if self.default_store and not get_settings().oracle_dsn.strip():
             return
         try:
-            store = self.store_factory()
-            # 起動後の復旧は ID と構築を指定した利用者だけを読み、本文はその利用者で読む。
-            with system_access_context():
-                policies = await store.enabled_knowledge_bases()
-            settings = get_settings()
-            for kb, owner in policies:
-                if kb_id is not None and kb != kb_id:
-                    continue
-                try:
-                    context = await self.actor(owner, settings)
-                except Exception as error:
-                    logger.warning(
-                        "wiki_actor_unavailable", extra={"error_type": type(error).__name__}
-                    )
-                    continue
-                token = set_audit_request_context(context)
-                try:
-                    for did in await store.document_ids(
-                        {"knowledge_base_id": kb, "include_superseded": "true"}
-                    ):
-                        self._schedule(did, partial(self.build, did, owner))
-                finally:
-                    reset_audit_request_context(token)
+            # ID と構築する利用者だけを読み、本文はその利用者で読む。
+            for did, owner in await self.store_factory().pending_builds():
+                self._schedule(did, partial(self.build, did, owner))
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -289,28 +209,25 @@ class WikiJobs:
         snapshot, lease, context_token = None, None, None
         phase = "prepare_document"
         try:
-            context_token = set_audit_request_context(await self.actor(owner, settings))
-            revision = await store.revision_fingerprint(document_id)
-            if revision is None:
-                return False
+            # 順番を待つ間に、別の process が終えたか、利用者が押し直したかもしれない。原文が
+            # 変わっていても待機でない文書は作り直さず、担当も今の行の利用者を使う（#7162）。
             state = await store.document_state(document_id)
-            if state and state["revision_fingerprint"] == revision:
-                if state["status"] == "READY":
-                    return True
-                if state["status"] == "RUNNING" and state["leased"]:
-                    return False
-                # 失敗は再試行の API（`requeue_failed`）が待機へ戻すまで作り直さない。
-                if (
-                    state["status"] == "FAILED"
-                    and state.get("failure_code") != "interrupted"
-                    and not (
-                        state.get("failure_code") == "authorization_changed"
-                        and state.get("owner_user_uuid") != owner
-                    )
-                ):
-                    return False
-            raw = await store.source_units(document_id)
+            if state is None or not build_pending(state):
+                return False
+            current_owner = state["owner_user_uuid"]
+            owner = str(current_owner) if current_owner else None
+            try:
+                context = await self.actor(owner, settings)
+            except (SecurityApiError, PermissionError) as error:
+                logger.warning("wiki_actor_unavailable", extra={"error_type": type(error).__name__})
+                await store.reject_build(document_id, owner)
+                return False
+            context_token = set_audit_request_context(context)
+            revision = await store.revision_fingerprint(document_id)
+            raw = await store.source_units(document_id) if revision else None
             if raw is None:
+                # 担当の利用者が原文を読めない（所属・権限の変更、再処理中など）。待機で残さない。
+                await store.reject_build(document_id, owner)
                 return False
             snapshot = replace(
                 raw,

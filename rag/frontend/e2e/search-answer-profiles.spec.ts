@@ -189,7 +189,7 @@ for (const viewport of [
     await expect(settings.getByRole("heading", { level: 3 })).toHaveText([
       "回答モデル",
       "業務ガイドを使用する",
-      // Wiki の検索の経路（#4941）。KB の自動構築とは別の指定。
+      // Wiki の検索の経路（#4941）。KB の構築とは別の指定。
       "Wiki を使用する",
       "グラフ検索を使用する",
     ]);
