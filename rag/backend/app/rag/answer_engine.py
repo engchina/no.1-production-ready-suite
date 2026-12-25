@@ -1509,6 +1509,11 @@ class AnswerEngine:
                         update={
                             "metadata": {
                                 **chunk.metadata,
+                                **{
+                                    key: hit.metadata[key]
+                                    for key in ("graph_relations",)
+                                    if key in hit.metadata
+                                },
                                 "rrf_score": fused[hit.chunk_id],
                                 "rrf_k": k,
                             }
@@ -4988,7 +4993,7 @@ def _stored_child(
     metadata["document_id"] = chunk.document_id
     # Wiki の経路の原文の印と、目録の文書の版の属性(#4941・#5044)、辿りで見た原文の間の関係
     # (#5500)。原文の本文・座標は変えない。
-    for key in _WIKI_MARK_KEYS:
+    for key in (*_WIKI_MARK_KEYS, "graph_relations"):
         if key in chunk.metadata:
             metadata[key] = chunk.metadata[key]
     if (wiki_score := chunk.metadata.get("wiki_rerank_score")) is not None:

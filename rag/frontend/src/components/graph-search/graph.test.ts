@@ -205,7 +205,7 @@ describe("たどった経路の配置", () => {
   });
   it("通常の経路探索では先頭を維持し、関連度検索と切り替え後の結果は使わない", () => {
     expect(layoutPath("traversal", paths, edges)).toEqual(short.nodes);
-    for (const mode of ["keyword", "hybrid", "browse"] as const) {
+    for (const mode of ["graph", "keyword", "browse"] as const) {
       expect(layoutPath(mode, paths, edges)).toBeUndefined();
     }
   });

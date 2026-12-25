@@ -707,13 +707,13 @@ function graphFacts(run: RunDetail, admin: boolean): RunFact[] {
         executed,
       }) : executed,
     },
-    { id: "graphMode", label: t("graph.mode"), value: t(data.mode === "question" ? "graph.question" : "graph.entity") },
     { id: "graphRange", label: t("history.graph.range"), value: t("graph.stats", {
       nodes: data.nodes, edges: data.edges, evidence: data.evidence,
     }) },
-    { id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
+    // 質問の検索は経路を返さない。経路のある以前の記録だけに出す（#7171）。
+    ...(data.paths ? [{ id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
       count: data.paths, hops: data.max_hops,
-    }) },
+    }) }] : []),
     ...(admin && run.graph_diagnostics ? graphDiagnostics(run.graph_diagnostics) : []),
     ...(data.fallback_reason ? [{
       id: "graphReason", label: t("history.graph.reason"), wide: true,

@@ -6,8 +6,10 @@ from unittest.mock import Mock
 import pytest
 
 from app.clients import graph_authorized as auth
+from app.clients.graph_query import GraphHead, GraphSource
 from app.mcp import graph_tools as tools
 from app.mcp.file_selection import FileSelection
+from app.rag.graph_lookup import Found
 
 
 @pytest.mark.parametrize("edge", [False, True])
@@ -39,6 +41,11 @@ def test_read_and_recheck_use_identical_selection(
     monkeypatch.setattr(tools, "get_profile_scope", lambda *args: {"kb": "合成"})
     load = Mock(return_value=auth.AuthorizedGraph((), (), False))
     monkeypatch.setattr(tools, "load_authorized_graph", load)
+    hit = GraphSource("doc-b", "v", "c", "hash")
+    found = Found({hit: GraphHead("kb", "job", "G")}, only={"kb": {1}})
+    monkeypatch.setattr(tools, "find", Mock(return_value=found))
+    current = Mock(return_value={})
+    monkeypatch.setattr(tools, "_current", current)
     selected = (
         FileSelection(required=["doc-c"])
         if required_only
@@ -50,8 +57,12 @@ def test_read_and_recheck_use_identical_selection(
         Mock(), tools.Search(search_answer_profile_id="p", query="合成", file_selection=selected)
     )
     assert load.call_count == 2
+    current.assert_called_once()
+    originals = current.call_args.args[2]
+    assert originals.pop("knowledge_base_id") == "kb"
     for call in load.call_args_list:
         assert call.kwargs["knowledge_base_ids"] == ["kb"]
+        assert originals == (call.kwargs.get("filters") or {})
         filters = call.kwargs.get("filters") or {}
         if required_only:
             assert not filters

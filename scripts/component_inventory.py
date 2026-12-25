@@ -813,12 +813,10 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "rag/backend/tests/test_graph_http.py": frozenset(
         {
-            "test_answer_requires_explicit_selection_and_both_permissions",
             "test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty",
             "test_citation_scope",
             "test_expansion_checks_current_scope",
             "test_export_rechecks_content_and_scope",
-            "test_fixed_sql_paths",
             "test_graph_details_hide_admin_metrics",
             "test_graph_question_is_checked_before_lookup",
             "test_graph_run_failure_omits_inaccessible_profile",
@@ -834,7 +832,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_scope_and_selection",
             "test_scope_change_disappears",
             "test_source_changed_during_read",
-            "test_vector_request",
         }
     ),
     "rag/backend/tests/test_graph_quality.py": frozenset(

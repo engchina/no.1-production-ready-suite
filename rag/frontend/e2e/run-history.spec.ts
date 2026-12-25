@@ -938,6 +938,20 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     });
   }
 
+  test("質問の Graph 検索は方法を 1 つだけ示し、経路の件数を出さない（#7171）", { tag: "@responsive" }, async ({ page }) => {
+    await mockLocalAuth(page);
+    await mockRuns(page, [run(4, {
+      run_id: "run-graph", surface: "graph", question: "合成の質問",
+      answer_generated: false, citations: [], citation_count: 0,
+      graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2,
+        paths: 0, max_hops: 0, partial: false, truncated: false, requested_strategy: "graph", fallback_reason: null },
+    })]);
+    await page.goto("/history/run-graph");
+    const summary = page.getByTestId("run-history-summary");
+    await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("Graph 検索");
+    await expect(summary.locator('[data-run-fact="graphPaths"]')).toHaveCount(0);
+  });
+
   test("Graph 検索の種類と集計を確認し、原文を再表示しない", { tag: "@responsive" }, async ({ page }) => {
     await mockLocalAuth(page);
     const { listRequests } = await mockRuns(page, [run(2), run(4, {

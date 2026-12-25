@@ -18,8 +18,9 @@ function isDraft(value: unknown): value is Draft | null {
   return [data.id, data.profileId, data.documentId, data.chunkId, data.name].every((v) => typeof v === "string" && v.length > 0);
 }
 
-export function GraphChatButton({ profileId, evidence, name, question }: {
-  profileId?: string; evidence: Result["evidence"][number]; name: string; question?: string;
+/** 質問とプロファイルをチャットに渡す。`evidence` を渡すと、その原文だけで答える。 */
+export function GraphChatButton({ profileId, evidence, name = "", question }: {
+  profileId?: string; evidence?: Result["evidence"][number]; name?: string; question?: string;
 }) {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -27,18 +28,20 @@ export function GraphChatButton({ profileId, evidence, name, question }: {
   if (!profileId || !auth.hasPermission(MENU_PERMISSIONS.chat) || !auth.hasPermission(MENU_PERMISSIONS.graphSearch)) return null;
   function open() {
     if (!profileId) return;
-    // 本文は保存しない。見出しは表示だけに使う（#7152）。送信時にサーバーが原文と閲覧権限を確認する。
-    const draft: Draft = { profileId, id: evidence.id, documentId: evidence.document_id, chunkId: evidence.chunk_id, name };
-    if (!writeWorkspace("chat.graphSource", draft)) {
-      setError(true);
-      return;
-    }
+    if (evidence) {
+      // 本文は保存しない。見出しは表示だけに使う（#7152）。送信時にサーバーが原文と閲覧権限を確認する。
+      const draft: Draft = { profileId, id: evidence.id, documentId: evidence.document_id, chunkId: evidence.chunk_id, name };
+      if (!writeWorkspace("chat.graphSource", draft)) {
+        setError(true);
+        return;
+      }
+    } else removeWorkspace("chat.graphSource");
     writeWorkspace("chat.composer", question ?? "");
     for (const key of ["chat.conversationId", "chat.faqChoice", "chat.clarifyChoice", "chat.wikiSources"] as const) removeWorkspace(key);
     navigate(APP_ROUTES.chat + "?search_answer_profile_id=" + encodeURIComponent(profileId));
   }
   return <>
-    <Button size="sm" variant="secondary" icon={MessagesSquare} onClick={open}>{t("graph.askChat")}</Button>
+    <Button size="sm" variant="secondary" icon={MessagesSquare} onClick={open}>{t(evidence ? "graph.askSource" : "graph.askChat")}</Button>
     {error && <Banner severity="warning" title={t("graph.transferError")} />}
   </>;
 }

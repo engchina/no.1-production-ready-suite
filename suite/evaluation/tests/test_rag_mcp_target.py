@@ -297,7 +297,7 @@ def test_profile_only_cases_are_passed_to_rag_chat() -> None:
             "include_superseded": True,
         }
     ]
-    assert record.provenance["target"]["output_schema_versions"] == {"rag_chat": 47}
+    assert record.provenance["target"]["output_schema_versions"] == {"rag_chat": 48}
     assert record.observations[0].turns[0].payload["rag_chat"]["trace_id"] == "trace-1"
     assert record.report.case_results[0].status == "success"
 

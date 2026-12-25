@@ -379,7 +379,7 @@ def _read(
     *,
     original: bool = False,
     previous_build: str | None = None,
-    only: tuple[set[int], set[int]] | None = None,
+    only: tuple[set[int], set[int] | None] | None = None,
 ) -> AuthorizedGraph:
     # 管理系の単一 KB 読み取りは追加配分をせず、一度で完結する。
     stream = _projection(
@@ -396,7 +396,7 @@ def _projection(
     *,
     original: bool = False,
     previous_build: str | None = None,
-    only: tuple[set[int], set[int]] | None = None,
+    only: tuple[set[int], set[int] | None] | None = None,
 ) -> Iterator[AuthorizedGraph | None]:
     head = _head(connection, kb)
     if not head:
@@ -568,12 +568,25 @@ def load_authorized_graph(
     knowledge_base_ids: Sequence[str],
     filters: Mapping[str, str] | None = None,
     max_evidence_rows: int = MAX_EVIDENCE_ROWS,
+    only: Mapping[str, set[int]] | None = None,
 ) -> AuthorizedGraph:
-    """呼び出し側がプロファイルと要求の積集合を渡す。空なら検索範囲を拡げない。"""
+    """呼び出し側がプロファイルと要求の積集合を渡す。空なら検索範囲を拡げない。
+
+    `only` は KB ごとのノードの番号。渡すと、大きい Graph でもそのノードと間の関係だけを読む。
+    """
     # 順序が異なる画面・回答・MCP で読取範囲を揃える。余りも同じ順に配る。
     keys = sorted(set(knowledge_base_ids))
     budgets = {kb: _Budget(0) for kb in keys}
-    streams = {kb: _projection(connection, kb, filters or {}, budgets[kb]) for kb in keys}
+    streams = {
+        kb: _projection(
+            connection,
+            kb,
+            filters or {},
+            budgets[kb],
+            only=None if only is None else (only.get(kb, set()), None),
+        )
+        for kb in keys
+    }
     graphs: dict[str, AuthorizedGraph] = {}
     remaining = max_evidence_rows
     active = keys

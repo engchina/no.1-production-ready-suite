@@ -29,6 +29,10 @@ def source_context(record: Any) -> dict[str, Any]:
     relations = metadata.get("wiki_relations")
     if isinstance(relations, list) and relations and all(isinstance(relation, dict) for relation in relations):
         context["wiki_relations"] = [dict(relation) for relation in relations]
+    # Graph の検索で見つけた、この原文から抽出した関係の説明（#7171）。引用の対象にしない。
+    statements = metadata.get("graph_relations")
+    if isinstance(statements, list) and statements and all(isinstance(text, str) for text in statements):
+        context["graph_relations"] = list(statements)
     header = metadata.get("context_header")
     if isinstance(header, str) and header.strip():
         context["search_context_header"] = header

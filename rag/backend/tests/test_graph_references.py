@@ -10,12 +10,14 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
 from app.clients.graph_authorized import AuthorizedGraph
+from app.clients.graph_query import GraphHead, GraphSource
 from app.clients.oracle import OracleClient
 from app.rag import graph_answer as ga
 from app.rag import graph_references as ref
 from app.rag.graph_search import search_graph
 from app.rag.reference_graph import Walk
 from app.schemas.graph_search import GraphSearchRequest
+from app.schemas.search import RetrievedChunk
 from app.security.permissions import MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 from tests.test_graph_http import _node
 from tests.test_reference_expansion_plan import chunk, target
@@ -44,19 +46,25 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict[str, str], 
         scope=Mock(return_value={"a": "A", "b": "B"}), current=AsyncMock(return_value=True)
     )
 
-    def load(
-        conn: object, *, knowledge_base_ids: list[str], filters: dict[str, str]
-    ) -> AuthorizedGraph:
-        assert knowledge_base_ids == ["a"] and filters == {"knowledge_base_id": "a"}
-        return graph
+    head, hit = GraphHead("a", "build", "G"), GraphSource("a", "v", "a", "hash")
+
+    def current(conn: object, ids: list[str], filters: dict[str, str]) -> dict[str, RetrievedChunk]:
+        assert filters == {"knowledge_base_id": "a"}
+        return {"a": root}
+
+    def located(conn: object, heads: list[GraphHead], keys: tuple[str, ...]) -> dict[str, Any]:
+        assert heads == [head]
+        return {source_id: (head, hit)} if source_id in keys else {}
 
     monkeypatch.setattr(db, "_run_transaction", transaction, raising=False)
     monkeypatch.setattr(db, "truncated", False, raising=False)
     monkeypatch.setattr(db, "graph_sources_current", checks.current)
     monkeypatch.setattr(ref, "_Reader", lambda: db)
     monkeypatch.setattr(ga, "get_profile_scope", checks.scope)
-    monkeypatch.setattr(ga, "load_authorized_graph", load)
-    monkeypatch.setattr(ga, "_originals", lambda *args: [root])
+    monkeypatch.setattr(ga, "graph_head", Mock(return_value=head))
+    monkeypatch.setattr(ga, "locate_sources", located)
+    monkeypatch.setattr(ga, "_current", current)
+    monkeypatch.setattr(ga, "readable", lambda found, _hit: found["a"])
     app = FastAPI()
     app.include_router(api.router)
     checks.db = db

@@ -1,6 +1,6 @@
 """公開版と原文を呼び出しごとに読み直す Graph の読み取り専用ツール。"""
 
-from time import monotonic
+from collections.abc import Mapping
 from typing import Annotated, Literal
 
 from fastapi import HTTPException, Request
@@ -16,6 +16,12 @@ from app.clients.graph_authorized import (
     get_profile_scope,
     load_authorized_graph,
 )
+from app.clients.graph_query import (
+    GraphRebuildRequired,
+    graph_head,
+    locate_sources,
+    source_key,
+)
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
@@ -23,7 +29,9 @@ from app.mcp import MCP_OUTPUT_SCHEMA_VERSION
 from app.mcp.file_selection import FileSelection
 from app.mcp.profile_scope import ProfileScope, check_search, within_profile_scope
 from app.rag.file_review import scoped_filters
-from app.rag.graph_search import SearchLimits, _Index, search_graph
+from app.rag.graph_answer import _current, graph_evidence, readable
+from app.rag.graph_lookup import QUESTION_TIMEOUT_SECONDS, REBUILD_REQUIRED, find, reach
+from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.rate_limit import enforce_rate_limit
 from app.schemas.graph_search import (
@@ -54,9 +62,7 @@ class Scope(BaseModel):
 
 class Search(Scope):
     query: str = Field(min_length=1, max_length=4096, description="利用者の質問または実体の名前。")
-    mode: Literal["question", "entity"] = "question"
     limit: int = Field(default=10, ge=1, le=30, strict=True)
-    max_hops: int = Field(default=2, ge=0, le=4, strict=True)
 
 
 class Entity(Scope):
@@ -76,7 +82,9 @@ class Paths(Scope):
 
 
 class Evidence(Scope):
-    evidence_id: Key = Field(description="ノードまたは関係の evidence_ids に含まれる ID。")
+    evidence_id: Key = Field(
+        description="探索結果の sources、またはノードか関係の evidence_ids に含まれる ID。"
+    )
     offset: int = Field(
         default=0, ge=0, strict=True, description="原文の続きを読むときの next_offset。"
     )
@@ -87,6 +95,9 @@ class Result(BaseModel):
     nodes: list[GraphNode] = Field(default_factory=list)
     edges: list[GraphEdge] = Field(default_factory=list)
     paths: list[GraphPath] = Field(default_factory=list)
+    sources: list[str] = Field(
+        default_factory=list, description="質問に近い順の、原文の ID（evidence_id）。"
+    )
     evidence: GraphEvidence | None = None
     next_offset: int | None = None
     partial: bool = False
@@ -137,67 +148,80 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
         else {}
     )
 
-    def load() -> AuthorizedGraph:
+    def load(only: Mapping[str, set[int]]) -> AuthorizedGraph:
         # 読取上限の適用前と取得後の両方で、同じ資料の範囲を確認する。
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys, filters=filters)
+        graph = load_authorized_graph(
+            conn, knowledge_base_ids=sorted(only), filters=filters, only=only
+        )
         return _within_files(graph, selection)
 
-    graph = load()
-    request = GraphSearchRequest(profile_id=profile, kb_ids=keys)
-    if (
-        requested
-        and len(keys) == 1
-        and args.file_selection
-        and len(args.file_selection.include) == 1
-    ):
-        request.alias_document_id = args.file_selection.include[0]
-    result = Result(partial=graph.partial)
+    # 原文は、選ばれた資料の範囲と今の版で読み直す。
+    current_filters = {**filters, "knowledge_base_id": ",".join(sorted(keys))}
+    result = Result()
     if isinstance(args, Evidence):
-        index = _Index()
-        index.load(graph, request, monotonic() + SearchLimits().seconds)
-        ref = index.evidence.get(args.evidence_id)
-        if ref is not None:
-            if args.offset >= len(ref.text):
+        heads = [head for kb in keys if (head := graph_head(conn, kb))]
+        for head, hit in locate_sources(conn, heads, [args.evidence_id]).values():
+            chunk = readable(_current(conn, [hit.chunk_id], current_filters), hit)
+            if chunk is None:
+                break
+            if args.offset >= len(chunk.text):
                 raise HTTPException(422, "原文の読み取り位置を確認してください。")
-            window = read_source_window(ref.text, offset=args.offset, max_chars=8000)
-            result.evidence = ref.model_copy(update={"text": window.text})
+            window = read_source_window(chunk.text, offset=args.offset, max_chars=8000)
+            result.evidence = graph_evidence(head, chunk).model_copy(update={"text": window.text})
             result.next_offset = window.next_offset
             result.truncated = window.truncated
+        if not set(keys).issubset(get_profile_scope(conn, profile)):
+            raise KeyError
+        return result
+    request = GraphSearchRequest(profile_id=profile, kb_ids=keys)
+    truncated = False
+    if isinstance(args, Search):
+        request.limit = args.limit
+        found = find(conn, keys, args.query, limit=args.limit)
+        only = found.only
+        graph = load(only)
+        output = search_graph(graph, request, found=found.nodes)
+        current = _current(conn, [hit.chunk_id for hit in found.sources], current_filters)
+        result.sources = [
+            source_key(head, hit) for hit, head in found.sources.items() if readable(current, hit)
+        ][: args.limit]
+        if found.error:
+            if not output.nodes and not result.sources:
+                raise found.error
+            result.partial = True
     else:
-        operation: Operation
-        if isinstance(args, Search):
-            operation = "search"
-            request.question = args.query
-            request.mode = args.mode
-            request.limit = args.limit
-            request.max_hops = args.max_hops
-        elif isinstance(args, Paths):
+        operation: Operation = "neighbors"
+        request.max_hops = 0
+        if isinstance(args, Paths):
             operation = "paths"
-            request.source_id = args.source_id
-            request.target_id = args.target_id
+            start, end = args.source_id, args.target_id
+            request.source_id, request.target_id = start, end
             request.direction = args.direction
             request.max_hops = args.max_hops
         elif isinstance(args, Entity):
-            operation = "neighbors"
-            request.node_id = args.node_id
-            request.max_hops = 0
+            start, end = args.node_id, None
+            request.node_id = start
             if isinstance(args, Neighbors):
                 request.max_hops = 1
                 request.direction = args.direction
                 request.limit = args.limit
         else:
             raise TypeError
-        found = search_graph(graph, request, operation=operation)
-        result.nodes = found.nodes
-        result.edges = found.edges
-        result.paths = found.paths
-        result.truncated = found.truncated
+        only, truncated = reach(
+            conn, keys, start, direction=request.direction, hops=request.max_hops, end=end
+        )
+        graph = load(only)
+        output = search_graph(graph, request, operation=operation)
+    result.nodes = output.nodes
+    result.edges = output.edges
+    result.paths = output.paths
+    result.truncated = output.truncated or truncated
+    result.partial = result.partial or graph.partial
     # 対象外のファイルだけが変わっても応答は変えない。
-    current = load()
-    if current != graph or not set(keys).issubset(get_profile_scope(conn, profile)):
+    if load(only) != graph or not set(keys).issubset(get_profile_scope(conn, profile)):
         raise KeyError
     if estimate_input_tokens(result.model_dump_json()) > SOURCE_TEXT_RESPONSE_BUDGET_TOKENS:
-        return Result(partial=graph.partial, truncated=True)
+        return Result(partial=result.partial, truncated=True)
     return result
 
 
@@ -217,18 +241,28 @@ def graph_tools(request: Request) -> list[McpTool]:
                 return await OracleClient()._run_transaction(lambda c: _read(c, args))
             except KeyError as exc:
                 raise HTTPException(404, "対象が見つかりません。") from exc
+            except GraphRebuildRequired as exc:
+                raise HTTPException(409, REBUILD_REQUIRED) from exc
 
         return await read_or_raise(
-            load, timeout_seconds=get_settings().db_read_timeout_seconds, log_label="mcp_graph"
+            load,
+            timeout_seconds=QUESTION_TIMEOUT_SECONDS
+            if isinstance(args, Search)
+            else get_settings().db_read_timeout_seconds,
+            log_label="mcp_graph",
         )
 
     handler = within_profile_scope(request, handle, _check)
     definitions: list[tuple[str, str, type[Scope]]] = [
-        ("rag_graph_search", "質問や名前から公開された Graph の実体と関係を探します。", Search),
+        (
+            "rag_graph_search",
+            "質問や名前に近い原文と、公開された Graph の実体と関係を探します。",
+            Search,
+        ),
         ("rag_graph_get_entity", "特定の実体とその原文の ID を確認します。", Entity),
         ("rag_graph_neighbors", "起点に直接つながる実体と関係を調べます。", Neighbors),
         ("rag_graph_find_paths", "二つの実体を結ぶ経路と関係を調べます。", Paths),
-        ("rag_graph_get_evidence", "関係や実体の根拠となる原文を読みます。", Evidence),
+        ("rag_graph_get_evidence", "探索で見つけた原文を読みます。", Evidence),
     ]
     return [
         McpTool(

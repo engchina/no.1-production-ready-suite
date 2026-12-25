@@ -61,9 +61,15 @@ def test_original_must_locate_one_unambiguous_mention(title: str, text: str) -> 
     assert len(_browse(node, replace(node, item_id=2)).nodes) == 2
 
 
-def test_distinct_endpoints_truncation_and_manual_decisions_take_priority() -> None:
+def test_truncated_graph_uses_the_same_representative() -> None:
+    """読み切れない全体の表示で得た ID が、少数だけ読む展開・出力でも同じになる（#7171）。"""
+    whole, part = _browse(NODE, COPY, partial=True), _browse(NODE, COPY)
+    assert whole.partial and [n.id for n in whole.nodes] == [n.id for n in part.nodes]
+    assert whole.nodes[0].id == _id(NODE, "n", 1)
+
+
+def test_distinct_endpoints_and_manual_decisions_take_priority() -> None:
     assert len(_browse(NODE, COPY, edges=(replace(EDGE, target_id=1),)).nodes) == 2
-    assert len(_browse(NODE, COPY, partial=True).nodes) == 2
     assert len(_browse(replace(NODE, type_name=None), replace(COPY, type_name=None)).nodes) == 2
     assert len(_browse(NODE, COPY, replace(COPY, item_id=3, normalize_mention=False)).nodes) == 3
     member = replace(

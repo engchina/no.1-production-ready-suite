@@ -166,7 +166,7 @@ def test_stale_or_incomplete_selection_does_not_reserve(
 @pytest.mark.parametrize(
     "changes",
     [
-        {"strategy": "keyword"},
+        {"strategy": "graph"},
         {"mode": "browse"},
         {"mode": "entity"},
         {"kb_ids": None},

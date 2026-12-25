@@ -1,15 +1,16 @@
 """履歴では、公開版を確かめられない Graph の根拠と診断を隠す。"""
 
-from dataclasses import replace
+from hashlib import sha256
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from app.clients import graph_authorized as auth
+from app.clients import graph_query
+from app.clients.graph_query import GraphHead, GraphSource
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.rag import graph_history as history
-from app.rag.graph_search import _id
+from app.rag.graph_search import item_key
 from app.rag.saved_evidence import withhold_saved_answer, withhold_unreadable
 from app.rag.search_answer_profile_config import (
     dump_search_answer_profile_config,
@@ -35,6 +36,17 @@ def test_profile_choices_are_independent(wiki: bool | None, graph: bool | None) 
     assert resolved.rag_graph_search_enabled is bool(graph)
 
 
+def _published(monkeypatch: pytest.MonkeyPatch, head: GraphHead, text: str) -> None:
+    """公開中の Graph が写した原文と、今読める原文。"""
+    hit = GraphSource("d", "v", "c", sha256("原文".encode()).hexdigest())
+    chunk = RetrievedChunk(
+        document_id="d", chunk_id="c", text=text, score=0, metadata={"chunk_set_id": "v"}
+    )
+    monkeypatch.setattr(history, "graph_head", Mock(return_value=head))
+    monkeypatch.setattr(graph_query, "_sources", Mock(return_value={1: hit}))
+    monkeypatch.setattr(history, "_current", Mock(return_value={"c": chunk}))
+
+
 @pytest.mark.parametrize(
     "failure", ["", "missing", "scope", "version", "text", "exception", "permissions"]
 )
@@ -46,9 +58,7 @@ async def test_saved_graph_sources_require_current_authorization(
         return_value={"d", "normal"} if failure != "permissions" else {"normal"}
     )
     db._run_transaction = AsyncMock(side_effect=lambda fn: fn(Mock()))
-    ref = auth.Evidence("d", "v", "c", "原文", (), 1, 1)
-    node = auth.AuthorizedNode("kb", "KB", "b", 1, None, None, (ref,), "対象", "primary")
-    source_id = _id(node, "s", "d", "v", "c")
+    source_id = item_key("kb", "b", "s", "d", "v", "c")
     graph = stored_citation(
         RetrievedChunk(
             document_id="d",
@@ -64,20 +74,14 @@ async def test_saved_graph_sources_require_current_authorization(
     )
     if failure == "missing":
         del graph.metadata["graph_source_id"]
-    if failure == "version":
-        node = replace(node, build_id="next")
-    if failure == "text":
-        node = replace(node, evidence=(replace(ref, text="更新後"),))
+    # 再構築で版が変わると、保存した原文の ID は見つからない。
+    head = GraphHead("kb", "next" if failure == "version" else "b", "G")
+    _published(monkeypatch, head, "更新後" if failure == "text" else "原文")
     if failure == "exception":
         db._run_transaction.side_effect = RuntimeError
     regular = RetrievedChunk(document_id="normal", chunk_id="2", text="通常", score=1)
     monkeypatch.setattr(
         history, "get_profile_scope", Mock(return_value={} if failure == "scope" else {"kb": "KB"})
-    )
-    monkeypatch.setattr(
-        history,
-        "load_authorized_graph",
-        Mock(return_value=auth.AuthorizedGraph((node,), (), False)),
     )
     rows = [graph, regular]
     expected = [regular] if failure else rows
@@ -100,9 +104,7 @@ async def test_only_hand_picked_sources_depend_on_the_published_graph(
     db = Mock(spec=OracleClient)
     db.accessible_document_ids = AsyncMock(return_value={"d"})
     db._run_transaction = AsyncMock(side_effect=lambda fn: fn(Mock()))
-    ref = auth.Evidence("d", "v", "c", "原文", (), 1, 1)
-    node = auth.AuthorizedNode("kb", "KB", "b", 1, None, None, (ref,), "対象", "primary")
-    key = _id(node, "s", "d", "v", "c")
+    key = item_key("kb", "b", "s", "d", "v", "c")
     graph = RetrievedChunk(document_id="d", chunk_id="c", text="原文", score=1)
     regular = graph.model_copy(deep=True)
     _mark_graph_origins(
@@ -113,10 +115,9 @@ async def test_only_hand_picked_sources_depend_on_the_published_graph(
     assert graph.metadata["graph_origin"] == ("selected" if manual else "retrieved")
     saved = stored_citation(graph)
     monkeypatch.setattr(history, "get_profile_scope", Mock(return_value={"kb": "KB"}))
-    load = Mock(return_value=auth.AuthorizedGraph((node,), (), False))
-    monkeypatch.setattr(history, "load_authorized_graph", load)
+    _published(monkeypatch, GraphHead("kb", "b", "G"), "原文")
     assert await withhold_unreadable(db, [saved, regular]) == ([saved, regular], 0)
-    load.return_value = auth.AuthorizedGraph((), (), False)
+    monkeypatch.setattr(history, "graph_head", Mock(return_value=None))
     expected = ([regular], 1) if manual else ([saved, regular], 0)
     assert await withhold_unreadable(db, [saved, regular]) == expected
     db.accessible_document_ids.return_value = set()

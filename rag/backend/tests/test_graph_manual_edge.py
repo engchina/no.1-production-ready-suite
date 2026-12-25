@@ -8,7 +8,6 @@ import pytest
 from pydantic import ValidationError
 
 from app.clients import graph_manual_edge as store
-from app.clients import graph_vectors
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
 from app.clients.graph_job_store import BuildConflict
 from app.rag.graph_build_config import EntityType, GraphBuildConfig, RelationType
@@ -152,25 +151,10 @@ def test_reverse_and_duplicate() -> None:
         store._check(config, B, A, "r", None, (LINK,))
 
 
-def test_search_and_vector(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_search() -> None:
     graph = AuthorizedGraph((A, B), (LINK,), False)
     result = search_graph(graph, GraphSearchRequest(mode="browse"))
     assert result.edges[0].manual and result.edges[0].evidence_ids
-    fetch = Mock(return_value=[{"item_id": i, "dimensions": 2, "distance": 0.1} for i in (1, 2)])
-    monkeypatch.setattr(graph_vectors, "_fetch_all", fetch)
-    graph_vectors.ranks(
-        Mock(),
-        graph,
-        (graph_vectors.VectorSource("kb", "b", "RAG_G_" + "A" * 20),),
-        [1.0, 0.0],
-        dimension=2,
-        minimum=0.75,
-        limit=3,
-        weights=(1.0, 1.0),
-        k=60,
-    )
-    fetch.assert_called_once()
-    assert json.loads(fetch.call_args.args[2]["allowed"]) == [1, 2]
 
 
 @pytest.mark.parametrize("mode", ["automatic", "manual"])

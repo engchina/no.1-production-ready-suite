@@ -1,16 +1,15 @@
 """公開 Graph を手掛かりに、回答の候補となる現在の原文を読み直す。"""
 
 import json
-import logging
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 
 from fastapi import HTTPException
 
 from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
-from app.clients.graph_query import GraphSource, query_graph
+from app.clients.graph_query import GraphHead, GraphSource, graph_head, locate_sources
 from app.clients.oracle import (
     _NATIVE_SCOPE_JOINS,
     _SEARCH_HIT_COLUMNS,
@@ -20,21 +19,16 @@ from app.clients.oracle import (
     _filter_id_values,
     _oracle_retrieval_where,
     _retrieved_chunk_from_row,
-    oracle_error_log_fields,
 )
 from app.clients.oracle_read_stats import read_lobs_as_values
-from app.rag.candidate_cap import CANDIDATE_FETCH_FACTOR, cap_candidates_per_document
-from app.rag.graph_search import find_source
-from app.schemas.graph_search import GraphSearchResult
+from app.rag.candidate_cap import cap_candidates_per_document
+from app.rag.graph_lookup import find
+from app.rag.graph_search import item_key
+from app.schemas.graph_search import GraphEvidence, GraphSearchResult
 from app.schemas.search import RetrievedChunk, SearchRequest
-
-logger = logging.getLogger(__name__)
 
 # 手で選んだ原文は、図の探索と同じ条件だけで読み直す。
 _SUPPORTED = {"knowledge_base_id", "as_of", "large_category", "middle_category", "small_category"}
-
-# KB ごとの順位を合わせる定数（順位の差をなだらかにする。通常の検索との合流は別）。
-_RRF_K = 60
 
 
 class GraphSourcesChanged(RuntimeError):
@@ -47,15 +41,49 @@ class GraphAnswer:
     chunks: list[RetrievedChunk]
     # 一部の KB だけ検索に失敗した。見つかった原文は使い、失敗は回答の記録に残す。
     error: Exception | None = None
+    # モデルに渡す関係の根拠のうち、`chunks` に入らなかった原文（chunk の ID → 本文）。
+    proofs: dict[str, str] = field(default_factory=dict)
 
     async def recheck(self, oracle: OracleClient) -> None:
+        expected = {**self.proofs, **{c.chunk_id: c.text for c in self.chunks}}
         current = await oracle._run_transaction(
-            lambda conn: _current(conn, [c.chunk_id for c in self.chunks], self.filters)
+            lambda conn: _current(conn, list(expected), self.filters)
         )
-        for chunk in self.chunks:
-            other = current.get(chunk.chunk_id)
-            if other is None or other.text != chunk.text:
+        for chunk_id, text in expected.items():
+            other = current.get(chunk_id)
+            if other is None or other.text != text:
                 raise GraphSourcesChanged("Graph の原文を現在の検索条件で確認できません。")
+
+
+def readable(current: Mapping[str, RetrievedChunk], hit: GraphSource) -> RetrievedChunk | None:
+    """構築のときと同じ原文だけを返す。外した・削除した・解析し直した原文は使わない（D-6494）。"""
+    chunk = current.get(hit.chunk_id)
+    if (
+        chunk
+        and chunk.document_id == hit.document_id
+        and chunk.metadata.get("chunk_set_id") == hit.chunk_set_id
+        and sha256(chunk.text.encode()).hexdigest() == hit.text_sha256
+    ):
+        return chunk
+    return None
+
+
+def graph_evidence(head: GraphHead, chunk: RetrievedChunk) -> GraphEvidence:
+    """Graph 検索の画面と MCP に出す原文。"""
+    elements = chunk.metadata.get("element_ids")
+    version = str(chunk.metadata["chunk_set_id"])
+    return GraphEvidence(
+        id=item_key(
+            head.knowledge_base_id, head.build_id, "s", chunk.document_id, version, chunk.chunk_id
+        ),
+        kb_id=head.knowledge_base_id,
+        build_id=head.build_id,
+        document_id=chunk.document_id,
+        chunk_set_id=version,
+        chunk_id=chunk.chunk_id,
+        element_ids=[str(key) for key in elements] if isinstance(elements, list) else [],
+        text=chunk.text,
+    )
 
 
 def _read(
@@ -68,42 +96,56 @@ def _read(
     kbs = set(scope).intersection(_filter_id_values(request.filters["knowledge_base_id"]))
     if request.knowledge_base_ids:
         kbs.intersection_update(request.knowledge_base_ids)
-    scores: dict[GraphSource, float] = defaultdict(float)
-    error: Exception | None = None
-    for kb in sorted(kbs):
-        try:
-            # 読めない原文と文書ごとの上限で減る分を見込んで、多めに取る。
-            hits = query_graph(conn, kb, request.query, limit=depth * CANDIDATE_FETCH_FACTOR)
-        except Exception as exc:
-            # 呼び出し側は種類と回数だけを残す。どの KB のどの失敗かは、ここでしか残せない。
-            logger.warning(
-                "graph_query_failed",
-                extra={"knowledge_base_id": kb, **oracle_error_log_fields(exc)},
-            )
-            error = exc
-            continue
-        # Graph ごとの点数は比べられないので、順位で合わせる。
-        for rank, hit in enumerate(hits, 1):
-            scores[hit] += 1 / (_RRF_K + rank)
+    found = find(conn, sorted(kbs), request.query, limit=depth)
     filters = {**request.filters, "knowledge_base_id": ",".join(sorted(kbs))}
-    ordered = sorted(scores, key=lambda hit: (-scores[hit], hit.chunk_id))
-    current = _current(conn, [hit.chunk_id for hit in ordered], filters) if ordered else {}
-    # 構築の後に外した・削除した・解析し直した原文と、権限の無い原文は使わない（D-6494）。
-    chunks = [
-        chunk
-        for hit in ordered
-        if (chunk := current.get(hit.chunk_id))
-        and chunk.document_id == hit.document_id
-        and chunk.metadata.get("chunk_set_id") == hit.chunk_set_id
-        and sha256(chunk.text.encode()).hexdigest() == hit.text_sha256
+    edges = (
+        [
+            (text, edge.evidence)
+            for edge in load_authorized_graph(
+                conn, knowledge_base_ids=sorted(found.only), only=found.only
+            ).edges
+            if (text := found.relations.get((edge.knowledge_base_id, edge.build_id, edge.item_id)))
+        ]
+        if found.relations
+        else []
+    )
+    ids = [
+        *(hit.chunk_id for hit in found.sources),
+        *(ref.chunk_id for _, refs in edges for ref in refs),
     ]
+    current = _current(conn, list(dict.fromkeys(ids)), filters) if ids else {}
+    chunks = {c.chunk_id: c for hit in found.sources if (c := readable(current, hit))}
+    # 根拠の原文を、この質問の検索条件でもすべて読める関係だけを渡す。
+    edges = [
+        (text, refs)
+        for text, refs in edges
+        if all((c := current.get(ref.chunk_id)) and c.text == ref.text for ref in refs)
+    ]
+    for _, refs in edges:
+        for ref in refs:
+            chunks.setdefault(ref.chunk_id, current[ref.chunk_id])
     if not chunks:
-        if error:
-            raise error
+        if found.error:
+            raise found.error
         return None
+    hits = list(chunks.values())
     if per_document:
-        chunks, _ = cap_candidates_per_document(chunks, max_per_document=per_document, limit=depth)
-    return GraphAnswer(filters, chunks[:depth], error)
+        hits, _ = cap_candidates_per_document(hits, max_per_document=per_document, limit=depth)
+    kept = {chunk.chunk_id: chunk for chunk in hits[:depth]}
+    relations: dict[str, list[str]] = defaultdict(list)
+    proofs: dict[str, str] = {}
+    for text, refs in edges:
+        for ref in refs:
+            if ref.chunk_id in kept and text not in relations[ref.chunk_id]:
+                relations[ref.chunk_id].append(text)
+                proofs.update((r.chunk_id, r.text) for r in refs)
+    hits = [
+        chunk.model_copy(update={"metadata": {**chunk.metadata, "graph_relations": texts}})
+        if (texts := relations.get(key))
+        else chunk
+        for key, chunk in kept.items()
+    ]
+    return GraphAnswer(filters, hits, found.error, proofs)
 
 
 def _current(
@@ -188,11 +230,22 @@ async def select_graph_sources(
         if not keys:
             raise KeyError
         narrowed = {**filters, "knowledge_base_id": ",".join(keys)}
-        graph = load_authorized_graph(conn, knowledge_base_ids=keys, filters=narrowed)
-        refs = [find_source(graph, key) for key in source_ids]
-        result = GraphSearchResult(strategy="browse", evidence=refs)
-        chunks = _originals(conn, result, narrowed)
-        return GraphHandoff(profile_id, source_ids, tuple(chunks), {r.chunk_id: r.id for r in refs})
+        heads = [head for key in keys if (head := graph_head(conn, key))]
+        found = locate_sources(conn, heads, source_ids)
+        if len(found) != len(source_ids):
+            raise KeyError
+        current = _current(conn, [hit.chunk_id for _, hit in found.values()], narrowed)
+        originals = {
+            key: chunk for key in source_ids if (chunk := readable(current, found[key][1]))
+        }
+        if len(originals) != len(source_ids):
+            raise GraphSourcesChanged("Graph の原文を現在の検索条件で確認できません。")
+        return GraphHandoff(
+            profile_id,
+            source_ids,
+            tuple(originals.values()),
+            {chunk.chunk_id: key for key, chunk in originals.items()},
+        )
 
     try:
         return await oracle._run_transaction(read)

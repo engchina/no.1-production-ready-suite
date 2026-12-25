@@ -34,7 +34,7 @@ def fingerprints(result: GraphSearchResult, *, include_color: bool = True) -> di
         for ref in result.evidence
     }
     # 履歴に表示色を保存しない。出力では画面に表示した色も照合する。
-    excluded = {"ranks", "vector_rank"}
+    excluded = {"ranks"}
     if not include_color:
         excluded.add("color_role")
     hashes = {}

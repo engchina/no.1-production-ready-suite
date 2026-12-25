@@ -413,7 +413,7 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
         generate.assert_not_called()
     else:
         generate.assert_called_once()
-        assert generate.call_args.args[2].strategy == "keyword"
+        assert generate.call_args.args[2].strategy == "graph"
         conn.close.assert_called_once()
         assert conn.call_timeout == 0
     assert result is (generate.return_value if case == "success" else None)
@@ -477,7 +477,9 @@ async def test_recheck_after_reservation(
             raise KeyError
         return {"kb": "KB"}
 
-    def visible(c: object, *, knowledge_base_ids: list[str]) -> SimpleNamespace:
+    def visible(
+        c: object, *, knowledge_base_ids: list[str], only: object = None
+    ) -> SimpleNamespace:
         assert knowledge_base_ids == ["kb"]
         if "locked" not in events:
             return original

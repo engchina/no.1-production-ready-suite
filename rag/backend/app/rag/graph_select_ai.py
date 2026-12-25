@@ -435,7 +435,7 @@ def select_ai_search(
     def fallback(reason: Reason) -> SelectAIResult:
         return SelectAIResult(search_graph(graph, request), reason, calls)
 
-    if not policy or not policy.enabled or request.strategy != "keyword":
+    if not policy or not policy.enabled or request.strategy != "graph":
         return fallback("disabled")
     if (
         not compatible(graph, policy)

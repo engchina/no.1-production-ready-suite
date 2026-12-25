@@ -130,7 +130,7 @@ async def generate(
             db_call_timeout(seconds),
             applied_call_timeout(conn),
         ):
-            query = request.model_copy(update={"strategy": "keyword"})
+            query = request.model_copy(update={"strategy": "graph"})
             outcome = select_ai_search(
                 conn, graph, query, policy=policy, reserve=lambda: reserve(conn)
             )

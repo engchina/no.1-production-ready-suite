@@ -17,9 +17,22 @@ import uvicorn
 from fastapi import Depends, FastAPI
 
 from app.api.routes.graph_search import router
-from app.clients.oracle import OracleClient, OracleConnectionProtocol, _execute, _fetch_one
+from app.clients.graph_candidate import create_property_graph
+from app.clients.graph_candidate_cleanup import property_graph
+from app.clients.oracle import (
+    OracleClient,
+    OracleConnectionProtocol,
+    _execute,
+    _fetch_all,
+    _fetch_one,
+)
 from app.config import get_settings
-from app.rag.graph_build_config import GraphBuildConfig, GraphDisplayConfig
+from app.rag.graph_build_config import (
+    EntityType,
+    GraphBuildConfig,
+    GraphDisplayConfig,
+    RelationType,
+)
 from app.rag.request_context import (
     AuditRequestContext,
     current_audit_request_context,
@@ -47,13 +60,14 @@ def _publish(conn: OracleConnectionProtocol, kb: str, doc: str, title: str) -> N
         {"kb": kb, "digest": config.config.digest, "payload": config.model_dump_json()},
     )
     keys = {"kb": kb, "job": uuid4().hex}
+    name = f"RAG_G_{uuid4().hex[:20].upper()}"
     _execute(
         conn,
         """INSERT INTO rag_kb_graph_builds
     (knowledge_base_id,build_id,request_key,config_revision,manifest_digest,
-    expected_generation,actor_uuid,state,finished_at)
-    VALUES (:kb,:job,:job,1,:digest,0,'fixture','PUBLISHED',SYSTIMESTAMP)""",
-        {**keys, "digest": sha256(doc.encode()).hexdigest()},
+    expected_generation,actor_uuid,state,finished_at,graph_name)
+    VALUES (:kb,:job,:job,1,:digest,0,'fixture','PUBLISHED',SYSTIMESTAMP,:name)""",
+        {**keys, "digest": sha256(doc.encode()).hexdigest(), "name": name},
     )
     _execute(
         conn,
@@ -90,6 +104,36 @@ def _publish(conn: OracleConnectionProtocol, kb: str, doc: str, title: str) -> N
     VALUES(:kb,:job,1,1,2,JSON(:payload))""",
         {**keys, "payload": json.dumps({"type_name": "合成関係", "evidence": proof})},
     )
+    # 公式の関数が作る表の代わり。つながりの定義は、構築と同じものを使う。
+    _execute(
+        conn,
+        f"""CREATE TABLE "AI$GRAPH$ENT_{name}" AS SELECT node_id AS entity_id,
+        JSON_VALUE(node_json,'$.title') AS entity_title,CAST(NULL AS VARCHAR2(100)) AS entity_type
+        FROM rag_kb_graph_nodes WHERE knowledge_base_id='{kb}'""",
+        {},
+    )
+    _execute(
+        conn,
+        f"""CREATE TABLE "AI$GRAPH$REL_{name}" AS SELECT edge_id AS relationship_id,
+        source_id AS source_entity_id,target_id AS target_entity_id,
+        CAST(NULL AS VARCHAR2(100)) AS relationship_type
+        FROM rag_kb_graph_edges WHERE knowledge_base_id='{kb}'""",
+        {},
+    )
+    with closing(conn.cursor()) as cursor:
+        create_property_graph(cursor, name)
+
+
+def _drop_graphs(conn: OracleConnectionProtocol, kbs: dict[str, str]) -> None:
+    for row in _fetch_all(
+        conn,
+        "SELECT graph_name FROM rag_kb_graph_builds WHERE knowledge_base_id IN (:a,:b)",
+        kbs,
+    ):
+        name = str(row["graph_name"])
+        _execute(conn, f'DROP PROPERTY GRAPH IF EXISTS "{property_graph(name)}"', {})
+        for part in ("REL", "ENT"):
+            _execute(conn, f'DROP TABLE IF EXISTS "AI$GRAPH${part}_{name}" PURGE', {})
 
 
 @dataclass
@@ -157,6 +201,7 @@ async def graph(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
         _publish(conn, right, docs[right], b)
 
     def cleanup(conn: OracleConnectionProtocol) -> None:
+        _drop_graphs(conn, {"a": left, "b": right})
         # KB の削除だけでは公開中の版を参照する外部キーが残る。
         for table in ("heads", "edges", "nodes", "builds", "configs"):
             _execute(
@@ -315,6 +360,47 @@ async def test_saved_endpoints_cannot_expose_revoked_relations(graph: Graph, end
     denied = await graph.read(endpoint=endpoint, **args)
     for key in ("nodes", "edges", "paths", "evidence", "source_labels", "fingerprints"):
         assert not denied[key]
+
+
+async def test_undirected_relation_is_followed_against_its_stored_direction(graph: Graph) -> None:
+    """向きを区別しない種類は、保存した設定から判定して逆向きにもたどる（#7171）。"""
+    edge = (await graph.read(kb_ids=[graph.b], limit=30))["edges"][0]
+    args = {"endpoint": "neighbors", "node_id": edge["target"], "direction": "out"}
+    assert not (await graph.read(**args))["edges"]
+    config = GraphConfigData(
+        config=GraphBuildConfig(
+            schema_version=1,
+            mode="guided",
+            entity_types=(EntityType(id="e", name="合成型"),),
+            relation_types=(RelationType(id="r", name="合成関係", directed=False),),
+        ),
+        display=GraphDisplayConfig(),
+        revision=1,
+        display_revision=0,
+    )
+
+    def change(conn: OracleConnectionProtocol) -> None:
+        _execute(
+            conn,
+            """UPDATE rag_kb_graph_configs SET config_digest=:digest,config_json=JSON(:payload)
+            WHERE knowledge_base_id=:kb""",
+            {
+                "kb": graph.b,
+                "digest": config.config.digest,
+                "payload": config.model_dump_json(),
+            },
+        )
+        _execute(
+            conn,
+            """UPDATE rag_kb_graph_edges
+            SET edge_json=JSON_TRANSFORM(edge_json,SET '$.type_id'='r')
+            WHERE knowledge_base_id=:kb""",
+            {"kb": graph.b},
+        )
+
+    await OracleClient()._run_transaction(change)
+    found = await graph.read(**args)
+    assert [item["id"] for item in found["edges"]] == [edge["id"]]
 
 
 async def test_profile_membership_change_rechecks_scope_in_oracle(graph: Graph) -> None:

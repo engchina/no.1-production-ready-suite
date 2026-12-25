@@ -6,8 +6,8 @@ import type { Result } from "./graph";
 type Evidence = Result["evidence"][number];
 export const docKey = (ref: Evidence) => JSON.stringify([ref.kb_id, ref.build_id, ref.document_id]);
 
-export function sourceHeadings(result: Result) {
-  const names = new Map([...result.nodes, ...result.edges].map((row) => [row.kb_id, row.kb_name]));
+export function sourceHeadings(result: Result, known: ReadonlyMap<string, string> = new Map()) {
+  const names = new Map([...known, ...[...result.nodes, ...result.edges].map((row) => [row.kb_id, row.kb_name] as const)]);
   const headings = new Map<string, string>();
   const documents = new Map<string, string>();
   const docNumbers = new Map<string, number>();

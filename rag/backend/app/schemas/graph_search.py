@@ -6,10 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.rag.graph_build_config import ColorRole
 
-RequestedStrategy = Literal["keyword", "sql", "pgq", "vector", "hybrid", "select_ai"]
-ExecutedStrategy = Literal[
-    "keyword", "traversal", "browse", "sql", "pgq", "vector", "hybrid", "select_ai"
-]
+# `graph` は公式の関数での検索（D-7164）。
+RequestedStrategy = Literal["graph", "select_ai"]
+ExecutedStrategy = Literal["graph", "keyword", "traversal", "browse", "select_ai"]
 FallbackReason = Literal[
     "disabled",
     "scope",
@@ -22,9 +21,6 @@ FallbackReason = Literal[
     "start_invalid",
     "start_mismatch",
     "changed",
-    "embedding",
-    "vector_read",
-    "incompatible",
 ]
 
 _Key = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
@@ -40,9 +36,10 @@ class GraphSearchRequest(BaseModel):
     profile_id: _Key | None = None
     alias_document_id: _Key | None = None
     kb_ids: list[_Key] | None = None
+    # `entity` は Select AI の処理の中だけで使う。
     mode: Literal["question", "entity", "browse"] = "question"
     question: str = Field(default="", max_length=4096)
-    strategy: RequestedStrategy = "keyword"
+    strategy: RequestedStrategy = "graph"
     max_hops: int = Field(default=2, ge=0, le=4, strict=True)
     limit: int = Field(default=30, ge=1, le=100, strict=True)
     direction: Literal["both", "out", "in"] = "both"
@@ -84,7 +81,6 @@ class GraphNode(_Item):
 
 
 class GraphEdge(_Item):
-    vector_rank: int | None = None
     manual: bool = False
     directed: bool = True
     same_identity: bool = False
@@ -155,6 +151,8 @@ class GraphSearchResult(BaseModel):
     edges: list[GraphEdge] = Field(default_factory=list)
     paths: list[GraphPath] = Field(default_factory=list)
     evidence: list[GraphEvidence] = Field(default_factory=list)
+    # 質問で見つけた原文の ID（近い順）。どのエンティティにも結び付かない原文も含む。
+    sources: list[str] = Field(default_factory=list)
     partial: bool = False
     truncated: bool = False
     next_cursor: str | None = None

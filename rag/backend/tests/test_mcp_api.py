@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import sys
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 
@@ -3056,13 +3057,18 @@ def test_unclassified_search_failure_stays_internal_error(
 def test_graph_tools_check_scope_on_every_read(
     auth: ProductionAuth, monkeypatch: MonkeyPatch
 ) -> None:
+    from app.clients import graph_query
     from app.clients.graph_authorized import (
         AuthorizedEdge,
         AuthorizedGraph,
         AuthorizedNode,
         Evidence,
     )
+    from app.clients.graph_query import GraphHead, GraphSource
     from app.mcp import graph_tools as graph
+    from app.rag.graph_lookup import Found
+    from app.rag.graph_search import item_key
+    from app.schemas.search import RetrievedChunk
 
     user = auth.user_with_permissions("graph", ["menu.graph_search"])
     headers = _token(user.user_uuid)
@@ -3084,6 +3090,33 @@ def test_graph_tools_check_scope_on_every_read(
     monkeypatch.setattr(graph, "OracleClient", Fake)
     monkeypatch.setattr(graph, "get_profile_scope", lambda conn, p: {"kb": "KB"})
     monkeypatch.setattr(graph, "load_authorized_graph", lambda *a, **kw: visible)
+    # 候補の番号を選ぶ処理（公式の関数・GRAPH_TABLE）だけを固定し、読み直しと範囲は実物を通す。
+    head = GraphHead("kb", "job", "G")
+    hit = GraphSource("doc", "v", "c", sha256(refs[0].text.encode()).hexdigest())
+    both = {"kb": {1, 2}}
+    ids = [item_key("kb", "job", "n", i) for i in (1, 2)]
+    found = Found(sources={hit: head}, nodes=ids, only=both)
+    monkeypatch.setattr(graph, "find", lambda *a, **kw: found)
+    monkeypatch.setattr(graph, "reach", lambda *a, **kw: (both, False))
+    monkeypatch.setattr(graph, "graph_head", lambda *a: head)
+    monkeypatch.setattr(graph_query, "_sources", lambda *a: {1: hit})
+    readable = True
+
+    def current(conn: Any, chunk_ids: list[str], filters: dict[str, str]) -> Any:
+        included = json.loads(filters.get("include_document_ids") or '["doc"]')
+        excluded = json.loads(filters.get("exclude_document_ids") or "[]")
+        if not readable or "doc" not in included or "doc" in excluded:
+            return {}
+        chunk = RetrievedChunk(
+            document_id="doc",
+            chunk_id="c",
+            text=refs[0].text,
+            score=0,
+            metadata={"chunk_set_id": "v"},
+        )
+        return {"c": chunk}
+
+    monkeypatch.setattr(graph, "_current", current)
     args = {"search_answer_profile_id": "p"}
 
     def call(name: str, **kwargs: Any) -> dict[str, Any]:
@@ -3103,6 +3136,8 @@ def test_graph_tools_check_scope_on_every_read(
     result = call("search", query="xxxx")
     assert len(result["nodes"]) == 2 and len(result["edges"]) == 1
     assert "合成原文" not in str(result)
+    # 質問に近い原文の ID は、そのまま get_evidence に渡せる。
+    assert result["sources"] == result["edges"][0]["evidence_ids"]
     link = result["edges"][0]
     start = link["source"]
     assert len(call("get_entity", node_id=start)["nodes"]) == 1
@@ -3117,7 +3152,8 @@ def test_graph_tools_check_scope_on_every_read(
         {"exclude": ["doc"]},
         {"include": ["doc"], "exclude": ["doc"]},
     ):
-        assert not call("search", query="合成項目", file_selection=selection)["nodes"]
+        narrowed = call("search", query="合成項目", file_selection=selection)
+        assert not narrowed["nodes"] and not narrowed["sources"]
         assert not call("neighbors", node_id=start, file_selection=selection)["nodes"]
         assert not call("get_entity", node_id=start, file_selection=selection)["nodes"]
         assert not call(
@@ -3133,16 +3169,29 @@ def test_graph_tools_check_scope_on_every_read(
     filtered = call("search", query="合成項目", file_selection={"exclude": ["other"]})
     assert len(filtered["nodes"]) == 1 and not filtered["edges"]
     visible = AuthorizedGraph((), (), False)
+    readable = False
     assert call("get_evidence", evidence_id=key)["evidence"] is None
+    readable = True
     assert not call("get_entity", node_id=start)["nodes"]
 
     # 原文を切り出した後に所属が解除された場合、切り出し済みの文字列も返さない。
+    monkeypatch.setattr(graph, "get_profile_scope", Mock(side_effect=[{"kb": "KB"}, {}]))
+    denied = _call("rag_graph_get_evidence", {**args, "evidence_id": key}, headers)
+    assert denied["structuredContent"]["status"] == 404
+    assert "合成原文" not in str(denied)
+    # プロパティ・グラフの無い公開版は、展開と経路だけ再構築を案内する（D-7164）。
+    monkeypatch.setattr(graph, "get_profile_scope", lambda conn, p: {"kb": "KB"})
+    monkeypatch.setattr(graph, "reach", Mock(side_effect=graph_query.GraphRebuildRequired))
+    denied = _call("rag_graph_neighbors", {**args, "node_id": start}, headers)
+    assert denied["structuredContent"]["status"] == 409
+    monkeypatch.setattr(graph, "reach", lambda *a, **kw: (both, False))
+    # 探索の途中で所属が変わった場合も同じ。
     monkeypatch.setattr(
         graph,
         "load_authorized_graph",
         Mock(side_effect=[AuthorizedGraph(nodes, (edge,), False), visible]),
     )
-    denied = _call("rag_graph_get_evidence", {**args, "evidence_id": key}, headers)
+    denied = _call("rag_graph_neighbors", {**args, "node_id": start}, headers)
     assert denied["structuredContent"]["status"] == 404
     assert "合成原文" not in str(denied)
 

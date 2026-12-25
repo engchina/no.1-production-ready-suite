@@ -204,6 +204,18 @@ def test_wiki_relations_reach_the_final_prompt_without_changing_the_quote() -> N
     assert "- wiki_relations: " in prompt and '"role_of": "this"' in prompt
 
 
+def test_graph_relations_reach_the_final_prompt_without_changing_the_quote() -> None:
+    """Graph で見つけた関係の説明（#7171）は、引用の本文を変えずに出典の補助情報として届き、読み方が付く。"""
+    base = make_record(1, ["通知"])
+    record = replace(base, metadata={**base.metadata, "graph_relations": ["対象A -> 対象B: 合成の関係"]})
+    ctx = AnswerContext(records=[record], text=record.text)
+    spans = _grounded_spans("説明", ctx, (), None)
+    prompt = _grounded_prompt("説明", spans, ctx, (), None, None)
+    span = next(s for s in spans if s["text"] == record.text)
+    assert span["text"] == base.text
+    assert "- graph_relations: " in prompt and prompt.count("対象A -> 対象B: 合成の関係") == 1
+
+
 def test_children_do_not_repeat_the_wiki_relations_of_their_block() -> None:
     from rag_engine.retrieval.source_context import prompt_source_context
 
