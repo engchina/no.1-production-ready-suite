@@ -98,7 +98,10 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_every_original_has_its_file_name_when_a_knowledge_base_is_unreadable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """未構築の KB があって一部だけの結果でも、原文の見出しを欠かさない（#7171）。"""
+    """未構築の KB があって一部だけの結果でも、原文の見出しを欠かさない（#7171）。
+
+    integration: component
+    """
     monkeypatch.setattr(
         api,
         "load_authorized_graph",
@@ -110,7 +113,10 @@ def test_every_original_has_its_file_name_when_a_knowledge_base_is_unreadable(
 
 
 def test_unread_routes_are_reported(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """読み切れなかった経路を「無い」と見せない（#7171）。"""
+    """読み切れなかった経路を「無い」と見せない（#7171）。
+
+    integration: component
+    """
     monkeypatch.setattr(api, "reach", lambda *a, **kw: ({"a": {1}}, True))
     body = {"profile_id": "p", "source_id": "x", "target_id": "y"}
     data = client.post("/graph/paths", json=body).json()["data"]
@@ -359,7 +365,10 @@ def test_plan_rechecks_access(
 def test_question_returns_originals_in_rank_order_without_an_answer(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """質問は公式の関数の順で原文と関係を返す。回答文は作らない（D-7164）。"""
+    """質問は公式の関数の順で原文と関係を返す。回答文は作らない（D-7164）。
+
+    integration: component
+    """
     data = client.post("/graph/search", json={"profile_id": "p", "question": "合成"}).json()["data"]
     assert data["strategy"] == "graph" and {n["ranks"]["graph"] for n in data["nodes"]} == {1, 2}
     texts = {ref["id"]: ref["text"] for ref in data["evidence"]}
@@ -374,6 +383,7 @@ def test_question_returns_originals_in_rank_order_without_an_answer(
 def test_one_failed_graph_keeps_the_others(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, found_any: bool
 ) -> None:
+    """integration: component"""
     original: Any = api.__dict__["find"]
 
     def find(conn: Any, keys: list[str], question: str, *, limit: int) -> Found:
@@ -394,7 +404,10 @@ def test_one_failed_graph_keeps_the_others(
 def test_old_graph_asks_for_a_rebuild(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    """プロパティ・グラフの無い公開版は、展開と経路だけ再構築を案内する（D-7164）。"""
+    """プロパティ・グラフの無い公開版は、展開と経路だけ再構築を案内する（D-7164）。
+
+    integration: component
+    """
     monkeypatch.setattr(api, "reach", Mock(side_effect=GraphRebuildRequired))
     key = "n_" + "0" * 64
     body = {"profile_id": "p", "node_id": key, "source_id": key, "target_id": key}
@@ -404,6 +417,7 @@ def test_old_graph_asks_for_a_rebuild(
 
 @pytest.mark.parametrize("strategy", ["keyword", "vector", "hybrid", "sql", "pgq"])
 def test_removed_methods_are_rejected(client: TestClient, strategy: str) -> None:
+    """integration: component"""
     body = {"profile_id": "p", "question": "合成", "strategy": strategy}
     assert client.post("/graph/search", json=body).status_code == 422
     assert ("POST", "/graph/answer") not in ROUTE_PERMISSIONS

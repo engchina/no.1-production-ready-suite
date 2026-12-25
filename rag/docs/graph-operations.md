@@ -46,7 +46,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
   AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK','DBMS_VECTOR_CHAIN');
 ```
 
-   構築ではプロパティ・グラフも作るため、システム権限 `CREATE PROPERTY GRAPH` も必要です。`PDB_DBA` と `RESOURCE` には含まれ、`DB_DEVELOPER_ROLE` には含まれません。足りないときは構築を始められません。管理者が `GRANT CREATE PROPERTY GRAPH TO <user>` で付与します。次の SQL が 1 件を返せば足りています。
+   構築ではプロパティ・グラフも作るため、システム権限 `CREATE PROPERTY GRAPH` も必要です。`PDB_DBA` と `RESOURCE` に含まれます。`DB_DEVELOPER_ROLE` も `RESOURCE` を通して持ちます（Oracle AI Database Free 23.26.3 で確認）。足りないときは構築を始められません。管理者が `GRANT CREATE PROPERTY GRAPH TO <user>` で付与します。次の SQL が 1 件を返せば足りています。
 
 ```sql
 SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
