@@ -42,7 +42,7 @@ export function KnowledgeBaseGraph({ id, editable, count, onPublished }: Workspa
 
 function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
   const access = useGraphPermissions(id);
-  const [tab, setTab] = useState("settings");
+  const [tab, setTab] = useState("build");
   const cache = useQueryClient();
   const key = ["kb-graph-settings", id];
   const query = useQuery({
@@ -78,8 +78,8 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
   const title = t("knowledgeBases.graph.settings");
   return <>
     <Tabs idPrefix="kb-graph" ariaLabel={t("knowledgeBases.graph.title")} value={tab} onChange={setTab} items={[
+      { id: "build", label: t("knowledgeBases.graph.build"), icon: Play },
       { id: "settings", label: title, icon: Settings2 },
-      ...(access.build ? [{ id: "build", label: t("knowledgeBases.graph.build"), icon: Play }] : []),
       ...(access.history ? [{ id: "history", label: t("knowledgeBases.graph.history"), icon: History }] : []),
     ]} />
     <TabPanel idPrefix="kb-graph" id="settings" value={tab}>
@@ -92,7 +92,6 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
             void query.refetch().then((result) => { if (result.isSuccess) save.reset(); });
           }} />
       ) : <div className="min-w-0 space-y-4">
-        <GraphOverview id={id} revision={query.data?.revision ?? data.revision} />
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode" label={t("knowledgeBases.graph.mode")} width="md" options={modes}
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />
@@ -124,12 +123,16 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
         </>}
       </div>}
     </TabPanel>
-    {access.build && <TabPanel idPrefix="kb-graph" id="build" value={tab}>
-      {!editable ? <Banner severity="warning" title={t("knowledgeBases.graph.archived")} /> :
-        dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :
-        !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
-          <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />}
-    </TabPanel>}
+    <TabPanel idPrefix="kb-graph" id="build" value={tab}>
+      <div className="min-w-0 space-y-4">
+        {!denied && <GraphOverview id={id} revision={query.data?.revision ?? 0} onPublished={onPublished} />}
+        {access.build && (!editable ? <Banner severity="warning" title={t("knowledgeBases.graph.archived")} /> :
+          dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :
+          query.isPending ? null :
+          !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
+            <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />)}
+      </div>
+    </TabPanel>
     {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} archived={!editable} denied={denied} onPublished={onPublished} /></TabPanel>}
   </>;
 }

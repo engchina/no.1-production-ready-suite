@@ -6,7 +6,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, reserve_candidate
+from app.clients.graph_candidate_cleanup import (
+    CandidateUnconfirmed,
+    property_graph,
+    reserve_candidate,
+)
 from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope, verify_graph_fragment
 from app.schemas.document import DocumentChunkView
@@ -222,6 +226,14 @@ def build_candidate(
             )
             created = True
             result = _verify(cursor, name, scope, rows, chunks)
+            # つながりをたどる GRAPH_TABLE の定義。データは写さず、Graph の表をそのまま使う。
+            cursor.execute(f"""CREATE PROPERTY GRAPH "{property_graph(name)}"
+                VERTEX TABLES ("AI$GRAPH$ENT_{name}" AS entity KEY (entity_id)
+                    LABEL entity PROPERTIES (entity_id,entity_title,entity_type))
+                EDGE TABLES ("AI$GRAPH$REL_{name}" AS relation KEY (relationship_id)
+                    SOURCE KEY (source_entity_id) REFERENCES entity (entity_id)
+                    DESTINATION KEY (target_entity_id) REFERENCES entity (entity_id)
+                    LABEL relation PROPERTIES (relationship_id,relationship_type))""")
             reservation.check_lease()
             return result
         except Exception as exc:

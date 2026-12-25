@@ -30,7 +30,12 @@ from app.schemas.graph_jobs import (
 )
 from app.schemas.graph_overview import member_digests
 
-_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,manifest_digest,
+_COLUMNS = """build_id,CASE WHEN state='PUBLISHED' AND EXISTS (
+                SELECT 1 FROM rag_kb_graph_build_events e
+                WHERE e.knowledge_base_id=rag_kb_graph_builds.knowledge_base_id
+                AND e.build_id=rag_kb_graph_builds.build_id AND e.step_code='GRAPH_DELETED')
+                THEN 'DELETED' ELSE state END AS state,
+              config_revision,attempt,actor_uuid,manifest_digest,
               SYS_EXTRACT_UTC(created_at) AS created_at,
               SYS_EXTRACT_UTC(started_at) AS started_at,
               SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,
@@ -181,9 +186,13 @@ class GraphJobs:
         return self._views([row])[0]
 
     def preview(
-        self, *, available: bool = False, capture: list[dict[str, object]] | None = None
+        self,
+        *,
+        available: bool = False,
+        capture: list[dict[str, object]] | None = None,
+        archived: bool = False,
     ) -> GraphEstimate:
-        if not self.active:
+        if not self.active and not archived:
             raise BuildConflict
         snapshot = _fetch_one(
             self.conn,

@@ -39,6 +39,8 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       request_key: requestKey(),
     }),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    // 構築が終わったら、開いたままでも再構築できるようにする（#7170）。
+    refetchInterval: ({ state }) => state.data?.blocking_reason === "BUSY" ? 5000 : false,
   });
   const start = useMutation({
     retry: false,
@@ -95,7 +97,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
       ]} />}
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
-        onClick={() => start.mutate(data)}>{t("knowledgeBases.graph.start")}</Button>
+        onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
       <Button type="button" icon={RefreshCw} variant="secondary" disabled={start.isPending} loading={query.isFetching}
         onClick={refresh}>{t("knowledgeBases.graph.recheck")}</Button>
     </div>

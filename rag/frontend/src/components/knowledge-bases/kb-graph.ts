@@ -29,7 +29,7 @@ export type GraphSettings = {
 export type Build = {
   build_id: string;
   config_revision: number;
-  state: "QUEUED" | "RUNNING" | "CANCELLING" | "REVIEW" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE";
+  state: "QUEUED" | "RUNNING" | "CANCELLING" | "REVIEW" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE" | "DELETED";
   attempt: number;
   relation_mapping_status?: "NOT_REQUESTED" | "NO_CANDIDATES" | "PROPOSED" | "NO_MATCH" | "FAILED" | "REDACTED";
   relation_mapping_calls?: 0 | 1 | null;

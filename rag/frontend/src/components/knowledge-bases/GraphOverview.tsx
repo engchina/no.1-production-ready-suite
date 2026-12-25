@@ -1,67 +1,107 @@
-import { Banner, Button, Skeleton, StatusBadge } from "@production-ready/ui";
-import { useQuery } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { Button, CombinedBanner, Skeleton, StatusBadge } from "@production-ready/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { ApiErrorState } from "@/components/StateViews";
-import { request } from "@/lib/api";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { ApiError, request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { toast } from "@/lib/toast";
 import { graphPath, type Build } from "./kb-graph";
 
 type Overview = {
   published: {
-    generation: number; config_revision: number; published_at: string;
+    build_id: string; generation: number; config_revision: number; published_at: string;
     document_count: number | null; node_count: number | null; edge_count: number | null;
   } | null;
-  ready_count: number; document_count: number;
   added_count: number | null; removed_count: number | null; changed_count: number | null;
   change_reasons: ("CONTENT" | "MEMBERSHIP" | "CONFIG" | "MANIFEST")[];
   active_build: Build | null;
 };
 
+/** 版ごとに DB の物を順に消してから応答するので、既定の 30 秒では打ち切られる。 */
+const DELETE_TIMEOUT_MS = 120_000;
+
 function count(value: number | null) {
   return value == null ? t("knowledgeBases.graph.unknown") : t("knowledgeBases.graph.overview.count", { value });
 }
 
-export function GraphOverview({ id, revision }: { id: string; revision: number }) {
+export function GraphOverview({ id, revision, onPublished }: {
+  id: string; revision: number; onPublished: (key: string) => void;
+}) {
+  const access = useGraphPermissions(id);
+  const cache = useQueryClient();
+  const confirm = useConfirm();
+  const remove = useMutation({
+    retry: false,
+    mutationFn: () => request<{ remaining: number }>(graphPath(id), { method: "DELETE" }, { timeoutMs: DELETE_TIMEOUT_MS }),
+    onSuccess: ({ remaining }) => {
+      if (!remaining) toast.success(t("knowledgeBases.graph.deleted"));
+    },
+    onSettled: () => Promise.all(["overview", "estimate", "history"].map((name) =>
+      cache.invalidateQueries({ queryKey: [`kb-graph-${name}`, id] }))),
+  });
   const query = useQuery({
     queryKey: ["kb-graph-overview", id, revision],
     queryFn: ({ signal }) => request<Overview>(`${graphPath(id)}/overview`, { signal }),
     retry: false,
     refetchOnMount: "always",
-    refetchInterval: ({ state }) => state.data?.active_build && state.data.active_build.state !== "REVIEW" ? 5000 : false,
+    refetchInterval: ({ state }) => state.data?.active_build ? 5000 : false,
   });
+  // 構築履歴を開いていない間に終わった構築も、ほかの画面での削除も、下の図と品質確認に反映する。
+  const shown = useRef<string | null>(undefined);
+  const live = query.data && (query.data.published?.build_id ?? null);
+  useEffect(() => {
+    if (live !== undefined && shown.current !== undefined && live !== shown.current) onPublished(live ?? `deleted-${shown.current}`);
+    shown.current = live;
+  }, [live, onPublished]);
   if (query.isPending) return <Skeleton className="h-24 w-full" />;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.overview.error")} onRetry={() => void query.refetch()} />;
   const { published, change_reasons: changes, active_build: active } = query.data;
-  const stats = [
-    [t("knowledgeBases.graph.overview.current"), t("knowledgeBases.graph.overview.ready", { ready: query.data.ready_count, total: query.data.document_count })],
-    ...(published ? [
-      [t("knowledgeBases.graph.overview.release"), formatDateTime(published.published_at)],
-      [t("knowledgeBases.graph.overview.revision"), String(published.config_revision)],
-      [t("knowledgeBases.graph.overview.documents"), count(published.document_count)],
-      [t("knowledgeBases.graph.overview.entities"), count(published.node_count)],
-      [t("knowledgeBases.graph.overview.relations"), count(published.edge_count)],
-    ] : []),
+  const stats = published && [
+    [t("knowledgeBases.graph.overview.release"), formatDateTime(published.published_at)],
+    [t("knowledgeBases.graph.overview.revision"), String(published.config_revision)],
+    [t("knowledgeBases.graph.overview.documents"), count(published.document_count)],
+    [t("knowledgeBases.graph.overview.entities"), count(published.node_count)],
+    [t("knowledgeBases.graph.overview.relations"), count(published.edge_count)],
   ];
+  const askDelete = async () => {
+    if (await confirm({
+      title: t("knowledgeBases.graph.deleteTitle"), description: t("knowledgeBases.graph.deleteHint"),
+      confirmLabel: t("knowledgeBases.graph.delete"), tone: "danger", dismissOnOverlay: false,
+    })) remove.mutate();
+  };
   return <section aria-label={t("knowledgeBases.graph.overview.title")} className="space-y-3 rounded-lg border border-border p-4">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.overview.title")}</h3>
       {published ? <StatusBadge icon variant="success" label={t("knowledgeBases.graph.overview.live", { version: published.generation })} />
         : <StatusBadge icon variant="neutral" label={t("knowledgeBases.graph.overview.empty")} />}
       {active && <StatusBadge icon variant={active.state === "REVIEW" ? "warning" : "info"} label={t(`knowledgeBases.graph.state.${active.state}`)} />}
-      <Button size="sm" className="ml-auto" variant="secondary" icon={RefreshCw} loading={query.isFetching}
-        onClick={() => void query.refetch()}>{t("knowledgeBases.graph.overview.refresh")}</Button>
+      <div className="ml-auto flex flex-wrap gap-2">
+        {published && access.publish && <Button size="sm" variant="danger" icon={Trash2} loading={remove.isPending}
+          onClick={() => void askDelete()}>{t("knowledgeBases.graph.delete")}</Button>}
+        <Button size="sm" variant="secondary" icon={RefreshCw} loading={query.isFetching && !remove.isPending}
+          onClick={() => { remove.reset(); void query.refetch(); }}>{t("knowledgeBases.graph.overview.refresh")}</Button>
+      </div>
     </div>
-    <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    {stats && <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       {stats.map(([label, value]) => <div key={label}>
         <dt className="text-xs text-fg-muted">{label}</dt>
         <dd className="tnum mt-1 text-sm font-medium">{value}</dd>
       </div>)}
-    </dl>
-    {published && changes.length > 0 && <Banner severity="warning" title={t("knowledgeBases.graph.overview.changed", {
-      changes: changes.map((reason) => t(`knowledgeBases.graph.overview.${reason}`)).join("・"),
-    })}>{t("knowledgeBases.graph.overview.hint", {
-      added: count(query.data.added_count), removed: count(query.data.removed_count), changed: count(query.data.changed_count),
-    })}</Banner>}
+    </dl>}
+    <CombinedBanner items={[
+      remove.isError && { id: "error", severity: "danger", title: t(remove.error instanceof ApiError && remove.error.status === 409
+        ? "knowledgeBases.graph.deleteBusy" : "knowledgeBases.graph.deleteError") },
+      !!remove.data?.remaining && { id: "remaining", severity: "info",
+        title: t("knowledgeBases.graph.deleteRemaining", { count: remove.data.remaining }) },
+      !!published && changes.length > 0 && { id: "changed", severity: "warning", title: t("knowledgeBases.graph.overview.changed", {
+        changes: changes.map((reason) => t(`knowledgeBases.graph.overview.${reason}`)).join("・"),
+      }), children: t("knowledgeBases.graph.overview.hint", {
+        added: count(query.data.added_count), removed: count(query.data.removed_count), changed: count(query.data.changed_count),
+      }) },
+    ]} />
   </section>;
 }

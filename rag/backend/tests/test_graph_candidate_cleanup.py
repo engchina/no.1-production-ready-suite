@@ -76,6 +76,10 @@ def db(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     def execute(conn: Any, sql: str, binds: dict[str, Any]) -> None:
         if "INSERT INTO rag_kb_graph_build_events" in sql:
             data["events"].append(binds["step"])
+        elif sql == f'DROP PROPERTY GRAPH IF EXISTS "{NAME}_P"':
+            # 元の表が先に消えると、残った定義の名前で回収が止まる。
+            assert data["graph"] is not None
+            data["drops"].append("property")
         elif "DROP_KNOWLEDGE_GRAPH" in sql:
             assert binds["kg"] == NAME
             data["drops"].append("graph")
@@ -127,7 +131,7 @@ def test_drop_in_order_once(db: dict[str, Any], state: str) -> None:
     db["state"] = state
     reclaim(db)
     reclaim(db)
-    assert db["drops"] == ["graph", "source"]
+    assert db["drops"] == ["property", "graph", "source"]
     assert db["events"].count("CANDIDATE_RECLAIMED") == 1
 
 
@@ -187,9 +191,9 @@ def test_lost_drop_response(db: dict[str, Any]) -> None:
     db["lost_drop_reply"] = True
     with pytest.raises(ConnectionError):
         reclaim(db)
-    assert db["drops"] == ["graph"]
+    assert db["drops"] == ["property", "graph"]
     reclaim(db)
-    assert db["drops"] == ["graph", "source"]
+    assert db["drops"] == ["property", "graph", "source"]
 
 
 def test_no_second_candidate(db: dict[str, Any]) -> None:
@@ -215,7 +219,7 @@ def test_changed_source_after_drop(db: dict[str, Any]) -> None:
     db["replace_source"] = True
     with pytest.raises(cleanup.CandidateUnconfirmed):
         reclaim(db)
-    assert db["drops"] == ["graph"]
+    assert db["drops"] == ["property", "graph"]
 
 
 def test_check_lease_releases_row_even_if_cancelled(db: dict[str, Any]) -> None:
