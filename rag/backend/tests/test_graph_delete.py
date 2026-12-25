@@ -62,22 +62,17 @@ def test_deletes_generated_data_and_keeps_history(monkeypatch: pytest.MonkeyPatc
                 _build("deleted", "PUBLISHED", reclaimed=1, deleted=1),
                 _build("failed", "FAILED"),
                 _build("never", "FAILED", None),
-                _build("review", "REVIEW"),
             ]
         ),
     )
     jobs = _jobs()
     targets = graph_delete.delete_graph(jobs)
-    assert targets == [
-        Retired("A", key, None, True, False) for key in ("current", "failed", "review")
-    ]
+    assert targets == [Retired("A", key, None, True, False) for key in ("current", "failed")]
     jobs._event.assert_called_once_with("current", "GRAPH_DELETED")
-    jobs.cancel.assert_called_once_with("review")
     sql = [call.args[1] for call in execute.call_args_list]
     assert {m[1] for s in sql if (m := re.match(r"DELETE FROM (\w+)", s))} == {
         "rag_kb_graph_heads",
         "rag_kb_graph_nodes",
-        "rag_kb_graph_edits",
     }
     assert all("knowledge_base_id=:kb" in s for s in sql)
     assert all(call.args[2] == {"kb": "A"} for call in execute.call_args_list)

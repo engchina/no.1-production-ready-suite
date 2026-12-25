@@ -25,7 +25,6 @@ Reason = Literal["MEMBERSHIP", "CONTENT", "CONFIG", "MANIFEST"]
 
 class GraphOverview(BaseModel):
     published: PublishedGraph | None = None
-    publication: Literal["manual", "automatic"]
     document_count: int
     ready_count: int
     change_reasons: list[Reason]

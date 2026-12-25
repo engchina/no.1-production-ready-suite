@@ -109,6 +109,7 @@ KNOWLEDGE_BASES_MANAGE = "rag.knowledge_bases.manage"
 GRAPH_EDIT = "rag.graph.edit"
 GRAPH_DISPLAY = "rag.graph.display"
 GRAPH_BUILD = "rag.graph.build"
+# 公開の操作をやめた後も、保存済みのロールのためにコードを変えない（用途は削除。#7174）。
 GRAPH_PUBLISH = "rag.graph.publish"
 GRAPH_ACTIONS = (
     GRAPH_EDIT,
@@ -233,20 +234,20 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             ),
             (
                 GRAPH_EDIT,
-                "Graph の編集",
-                "抽出設定と訂正を保存できます。公開権限がなければ、訂正は下書きになります。",
+                "Graph の抽出設定",
+                "構築に使う抽出設定を変更できます。",
             ),
             (GRAPH_DISPLAY, "Graph の色の設定", "エンティティの種類ごとの表示色を変更できます。"),
             (
                 GRAPH_BUILD,
                 "Graph の構築の実行",
-                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。"
+                "構築の見積もり・開始・取り消しができます。成功した結果は検索に使われます。"
                 "構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_PUBLISH,
-                "Graph の公開",
-                "構築結果と訂正の公開ができます。公開方式の変更には編集権限も必要です。",
+                "Graph の削除",
+                "構築した Graph を削除できます。構築の履歴も見られます。",
             ),
         )
     ),
@@ -395,10 +396,6 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
-    ("POST", "/graph/references"): _any(MENU_GRAPH_SEARCH),
-    ("POST", "/graph/citations/recommend"): _any(MENU_GRAPH_SEARCH),
-    ("POST", "/graph/citations"): _any(MENU_GRAPH_SEARCH),
-    ("POST", "/graph/citations/suggestions"): _any(MENU_GRAPH_SEARCH),
     ("GET", "/graph/profiles/{profile_id}/scope"): _any(MENU_GRAPH_SEARCH),
     **{
         ("POST", prefix + path): permissions
@@ -525,15 +522,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", _KB): _KNOWLEDGE_BASE_READ,
     ("GET", f"{_KB}/graph/overview"): _any(*GRAPH_ACTIONS),
     ("DELETE", f"{_KB}/graph"): _any(GRAPH_PUBLISH),
-    ("GET", f"{_KB}/graph/governance"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
-    ("GET", f"{_KB}/graph/governance/rematch"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
-    ("GET", f"{_KB}/graph/governance/changes"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
-    ("GET", f"{_KB}/graph/governance/quality"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
-    ("GET", f"{_KB}/graph/governance/quality/sources"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
-    ("POST", f"{_KB}/graph/governance"): _any(GRAPH_EDIT),
-    ("POST", f"{_KB}/graph/governance/reference-suggestions"): _any(GRAPH_EDIT),
-    ("POST", f"{_KB}/graph/governance/edges"): _any(GRAPH_EDIT),
-    ("POST", f"{_KB}/graph/governance/publish"): _any(GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/config"): _any(*GRAPH_ACTIONS),
     ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
@@ -552,8 +540,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/graph/builds"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
     ("POST", f"{_KB}/graph/builds"): _any(GRAPH_BUILD),
-    ("GET", f"{_KB}/graph/builds/{{build_id}}/inspection"): _any(GRAPH_PUBLISH),
-    ("POST", f"{_KB}/graph/builds/{{build_id}}/publish"): _any(GRAPH_PUBLISH),
     ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(GRAPH_BUILD),
     # KB ごとの項目抽出の定義（#548）。
     ("GET", f"{_KB}/extraction-fields"): _any(MENU_KNOWLEDGE_BASES),

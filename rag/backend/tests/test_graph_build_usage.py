@@ -50,18 +50,10 @@ def test_usage_requires_the_original_manifest_for_each_build(
         embedding_model="e",
         policy_digest="internal",
     )
-    mapped = recorded | dict(
-        relation_mapping_status="NO_CANDIDATES",
-        relation_mapping_calls=0,
-        relation_mapping_proposed=0,
-    )
-    previous = mapped | dict(manifest_digest="other")
-    old, other, plain, zero, *rest = store.GraphJobs._views(
-        jobs, [legacy, previous, recorded, mapped] + [mapped] * 96
-    )
+    previous = recorded | dict(manifest_digest="other")
+    old, other, plain, *rest = store.GraphJobs._views(jobs, [legacy, previous] + [recorded] * 98)
     assert read.call_count == int(scope != "inactive")
     assert old.usage is None and other.usage is None
-    assert old.relation_mapping_calls is None and other.relation_mapping_calls is None
     if scope == "current":
         assert plain.usage and plain.usage.model_dump() == dict(
             document_count=2,
@@ -70,9 +62,6 @@ def test_usage_requires_the_original_manifest_for_each_build(
             embedding_model="e",
         )
         assert "internal" not in plain.model_dump_json()
-        assert plain.relation_mapping_calls is None
-        assert zero.relation_mapping_calls == 0 and zero.relation_mapping_proposed == 0
-        assert all(item == zero for item in rest)
+        assert all(item == plain for item in rest)
     else:
-        assert old == other == plain == zero
-        assert zero.relation_mapping_status == "REDACTED" and zero.relation_mapping_proposed is None
+        assert old == other == plain

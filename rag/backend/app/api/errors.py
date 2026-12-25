@@ -30,16 +30,6 @@ class CodedApiError(HTTPException):
     code: str
 
 
-class GraphReviewOutdatedError(CodedApiError):
-    code = "graph_review_outdated"
-
-    def __init__(self) -> None:
-        super().__init__(
-            status_code=409,
-            detail="構築時と現在の対象または設定が異なります。再構築が必要か確認してください。",
-        )
-
-
 class DocumentRecipeConfigInvalidError(CodedApiError):
     """保存済みの処理レシピ設定が現在の入力契約に合わない（422）。"""
 

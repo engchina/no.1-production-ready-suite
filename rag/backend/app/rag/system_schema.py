@@ -46,6 +46,7 @@ from rag_engine.adapters.oracle.native_hybrid import (
     NATIVE_HYBRID_PREFERENCE,
 )
 
+from app.clients.graph_retired_schema import RETIRED_GRAPH_EXTRA_TABLES
 from app.clients.native_hybrid_schema import EMBEDDING_HYBRID_TRIGGER, NATIVE_HYBRID_TRIGGER
 from app.clients.native_maintenance_schema import MAINTENANCE_TRIGGER
 from app.clients.oracle import (
@@ -207,10 +208,7 @@ MANAGED_TABLES: tuple[str, ...] = (
     "RAG_KB_GRAPH_BUILD_EVENTS",
     "RAG_KB_GRAPH_NODES",
     "RAG_KB_GRAPH_EDGES",
-    "RAG_KB_GRAPH_EDITS",
     "RAG_GLOBAL_GRAPH_POLICY",
-    "RAG_GLOBAL_GRAPH_PLAN_CALLS",
-    "RAG_GLOBAL_GRAPH_REC_CALLS",
     "RAG_CITATION_FEEDBACK",
     "RAG_FEEDBACK_DETAILS",
     "RAG_EVALUATION_RUNS",
@@ -409,6 +407,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     *((name, "TABLE") for name in RETIRED_GRAPH_TRIAL_TABLES),
     # Graph の構築の当日の回数と文字数を数えた表（#7043）。
     ("RAG_GLOBAL_GRAPH_RESERVATIONS", "TABLE"),
+    # Graph の訂正・Select AI・推薦の表（#7174）。
+    *((name, "TABLE") for name in RETIRED_GRAPH_EXTRA_TABLES),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}

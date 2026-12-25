@@ -790,77 +790,23 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_workbook_snapshot_preserves_six_columns_and_survives_source_deletion",
         }
     ),
-    "rag/backend/tests/test_graph_citations.py": frozenset(
-        {
-            "test_changed_before_response",
-            "test_citation_source_key_is_returned",
-            "test_full_scope_and_checked_question",
-            "test_invalid_request",
-            "test_manual_can_narrow_without_model",
-            "test_no_guess_when_selection_invalid",
-            "test_reject_before_selection",
-            "test_revoked_during_selection",
-        }
-    ),
-    "rag/backend/tests/test_graph_cross_kb_suggestions.py": frozenset(
-        {
-            "test_closed",
-            "test_direct_only",
-            "test_no_suggestion",
-            "test_origin_selected_in_shared_source",
-            "test_transient_publication",
-        }
-    ),
     "rag/backend/tests/test_graph_http.py": frozenset(
         {
             "test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty",
-            "test_citation_scope",
             "test_expansion_checks_current_scope",
             "test_export_rechecks_content_and_scope",
             "test_graph_details_hide_admin_metrics",
             "test_graph_question_is_checked_before_lookup",
             "test_graph_run_failure_omits_inaccessible_profile",
             "test_graph_run_filter_and_aggregate_detail",
-            "test_graph_run_records_method_only",
             "test_graph_runs_only_store_checked_questions_and_metrics",
             "test_history_rechecks_graph_paths_and_evidence",
             "test_input_validation",
             "test_kb_cannot_switch_to_profile",
             "test_kb_scope_lost_before_response",
-            "test_plan_only_on_explicit_profile_question",
-            "test_plan_rechecks_access",
             "test_scope_and_selection",
             "test_scope_change_disappears",
             "test_source_changed_during_read",
-        }
-    ),
-    "rag/backend/tests/test_graph_quality.py": frozenset(
-        {
-            "test_require_management_and_validate_parameters",
-        }
-    ),
-    "rag/backend/tests/test_graph_recommend.py": frozenset(
-        {
-            "test_change_during_generation",
-            "test_database_failure_does_not_retry",
-            "test_failed_recommendation_records_only_category",
-            "test_malformed_model_result_is_not_an_empty_answer",
-            "test_model_order_does_not_accept_number_from_another_document",
-            "test_no_generation_after_change",
-            "test_only_selected_sources",
-            "test_same_heading_in_two_documents_of_one_kb",
-            "test_same_location_keeps_document_and_number",
-            "test_scope_offers_only_available_recommendation",
-            "test_separated_sources_in_same_document_share_group",
-            "test_too_large_or_untrusted_input",
-            "test_uses_the_shared_reasoning_effort",
-        }
-    ),
-    "rag/backend/tests/test_graph_references.py": frozenset(
-        {
-            "test_empty_and_no_caller_control_of_filters",
-            "test_only_selected_source_and_two_hops",
-            "test_stale_and_unknown_return_same_error",
         }
     ),
     "rag/backend/tests/test_published_prompt_dependency.py": frozenset(

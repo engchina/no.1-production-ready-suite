@@ -2,19 +2,17 @@ import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
 export type ColorRole = "primary" | "detail" | "group" | "technical";
-export type EntityType = { id: string; name: string; description: string | null; examples: string[] };
+export type EntityType = { id: string; name: string };
 export type RelationType = EntityType & { directed: boolean; source_types: string[]; target_types: string[] };
 type Mapping = { source: string; target: string };
 export type GraphConfig = {
   schema_version: 1;
   mode: "automatic" | "guided" | "strict";
-  publication: "automatic" | "manual";
   entity_types: EntityType[];
   relation_types: RelationType[];
   entity_mappings: Mapping[];
   relation_mappings: Mapping[];
   normalize_entities: boolean;
-  map_relations: boolean;
   language: string | null;
   extraction_model_ref: string | null;
   embedding_model_ref: string | null;
@@ -29,17 +27,15 @@ export type GraphSettings = {
 export type Build = {
   build_id: string;
   config_revision: number;
-  state: "QUEUED" | "RUNNING" | "CANCELLING" | "REVIEW" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE" | "DELETED";
+  state: "QUEUED" | "RUNNING" | "CANCELLING" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE" | "DELETED";
   attempt: number;
-  relation_mapping_status?: "NOT_REQUESTED" | "NO_CANDIDATES" | "PROPOSED" | "NO_MATCH" | "FAILED" | "REDACTED";
-  relation_mapping_calls?: 0 | 1 | null;
-  usage?: {
+  /** 今の閲覧範囲で確認できないときと、未記録のときは null。 */
+  usage: {
     document_count: number | null;
     input_characters: number | null;
     extraction_model: string | null;
     embedding_model: string | null;
   } | null;
-  relation_mapping_proposed?: number | null;
   actor_display_name: string | null;
   created_at: string;
   started_at: string | null;
@@ -52,10 +48,7 @@ export function graphPath(id: string) {
 }
 
 export function saveGraphSettings(id: string, { revision, display_revision, config, display }: GraphSettings) {
-  const clean = <T extends EntityType>(row: T) => ({
-    ...row, name: row.name.trim(), description: row.description?.trim() || null,
-    examples: row.examples.map((s) => s.trim()).filter(Boolean),
-  });
+  const clean = <T extends EntityType>(row: T) => ({ ...row, name: row.name.trim() });
   return request<GraphSettings>(`${graphPath(id)}/config`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -86,7 +79,7 @@ export function requestKey() {
 }
 
 export function newEntity(): EntityType {
-  return { id: requestKey(), name: "", description: null, examples: [] };
+  return { id: requestKey(), name: "" };
 }
 
 export function graphPost<T>(id: string, path: string, body: object = {}, signal?: AbortSignal) {

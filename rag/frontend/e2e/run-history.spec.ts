@@ -906,14 +906,14 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
   });
 
   for (const [requested, method, reason, message] of [
-    ["select_ai", "Select AI", "start_mismatch", "起点が指定と異なる"],
-    ["select_ai", "Select AI", "start_invalid", "AI は呼び出していません"],
-    ["select_ai", "Select AI", "start", "経路の起点を確認できませんでした。"],
-    ["select_ai", "Select AI", "changed", "検索時の条件を確認できなかったため"],
-    ["select_ai", "Select AI", "budget", "呼び出し回数の上限"],
-    ["select_ai", "Select AI", "timeout", "待ち時間を超えました"],
-    ["vector", "ベクトル", "embedding", "質問をベクトルに変換"],
-    ["keyword", "キーワード", null, ""],
+    ["select_ai", "Select AI（廃止）", "start_mismatch", "起点が指定と異なる"],
+    ["select_ai", "Select AI（廃止）", "start_invalid", "起点の有効期限が切れたか"],
+    ["select_ai", "Select AI（廃止）", "start", "経路の起点を確認できませんでした。"],
+    ["select_ai", "Select AI（廃止）", "changed", "検索時の条件を確認できなかったため"],
+    ["select_ai", "Select AI（廃止）", "budget", "呼び出し回数の上限"],
+    ["select_ai", "Select AI（廃止）", "timeout", "待ち時間を超えました"],
+    ["vector", "ベクトル（廃止）", "embedding", "質問をベクトルに変換"],
+    ["keyword", "キーワード（廃止）", null, ""],
   ] as const) {
     test(`Graph 検索で指定した方法と実際の方法を区別する ${reason ?? requested}`, { tag: "@responsive" }, async ({ page }) => {
       await mockLocalAuth(page);
@@ -926,10 +926,10 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       })]);
       await page.goto("/history/run-graph");
       const summary = page.getByTestId("run-history-summary");
-      await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(requested === "keyword" ? method : `${method} → キーワード`);
+      await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(requested === "keyword" ? method : `${method} → キーワード（廃止）`);
       await expect(summary.locator('[data-run-fact="graphSeeds"] dd')).toHaveText("7 件");
       await expect(summary.locator('[data-run-fact="graphDuplicates"] dd')).toHaveText("9 件");
-      await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("Select AI 不明 ・ 埋め込み 0 回");
+      await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("Select AI（廃止） 不明 ・ 埋め込み 0 回");
       await expect(summary.locator('[data-run-fact="graphStops"] dd')).toHaveText("制限時間、分岐数の上限");
       const why = summary.locator('[data-run-fact="graphReason"] dd');
       if (reason) await expect(why).toContainText(message);
@@ -945,11 +945,13 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       answer_generated: false, citations: [], citation_count: 0,
       graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2,
         paths: 0, max_hops: 0, partial: false, truncated: false, requested_strategy: "graph", fallback_reason: null },
+      graph_diagnostics: { seeds: 7, duplicate_refs: 0, generation_calls: 0, embedding_calls: 1, stops: [] },
     })]);
     await page.goto("/history/run-graph");
     const summary = page.getByTestId("run-history-summary");
     await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("Graph 検索");
     await expect(summary.locator('[data-run-fact="graphPaths"]')).toHaveCount(0);
+    await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("埋め込み 1 回");
   });
 
   test("Graph 検索の種類と集計を確認し、原文を再表示しない", { tag: "@responsive" }, async ({ page }) => {
@@ -968,7 +970,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(links).toHaveCount(1);
     await links.first().click();
     const summary = page.getByTestId("run-history-summary");
-    await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("キーワード");
+    await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("キーワード（廃止）");
     await expect(summary.locator('[data-run-fact="graphReason"]')).toHaveCount(0);
     await expect(summary.locator('[data-run-fact="graphRange"] dd')).toContainText("エンティティ 5 件");
     await expect(summary.locator('[data-run-fact="graphPaths"] dd')).toHaveText("3 件 ・ 最長 2 ホップ");

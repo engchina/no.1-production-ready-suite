@@ -13,10 +13,10 @@ from uuid import uuid4
 
 from app.clients import graph_build_inputs, graph_candidate_cleanup, graph_job_store
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
-from app.clients.graph_job_store import GraphJobs
+from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import OracleClient
+from app.rag import graph_build_worker
 from app.rag.graph_build_config import GraphBuildConfig, GraphDisplayConfig
-from app.rag.graph_build_worker import run_graph_build
 from app.rag.oracle_schema import split_sql_statements
 from app.rag.request_context import (
     AuditRequestContext,
@@ -140,23 +140,26 @@ async def check(generation: Mapping[str, Any], embedding: Mapping[str, Any]) -> 
                 available=True,
             )
             conn.commit()
-            result = await run_graph_build(
-                "A",
-                job.build_id,
-                generation=generation,
-                embedding=embedding,
-                authorize=authorize,
-                lease_seconds=30,
-            )
-            assert result.state == "REVIEW", result.state
+            versions: dict[tuple[str, str], int] = {}
+
+            def inspect(c: Any, *, load_inputs: Callable[..., Any], **keys: str) -> None:
+                """抽出の結果を確かめてから公開を断り、一時的な表だけで終える。"""
+                versions.update(load_inputs(c, **keys).versions)
+                raise BuildConflict
+
             try:
-                inputs = graph_build_inputs.load_graph_inputs(
-                    conn, knowledge_base_id="A", build_id=job.build_id
-                )
-                assert inputs.versions == {("a", "a"): 1, ("b", "b"): 1}
+                with patch.object(graph_build_worker, "publish", inspect):
+                    result = await graph_build_worker.run_graph_build(
+                        "A",
+                        job.build_id,
+                        generation=generation,
+                        embedding=embedding,
+                        authorize=authorize,
+                        lease_seconds=30,
+                    )
+                assert result.error_code == "PUBLISH_FAILED", result.state
+                assert versions == {("a", "a"): 1, ("b", "b"): 1}
             finally:
-                GraphJobs(conn, "A", write=True).cancel(job.build_id)
-                conn.commit()
                 graph_candidate_cleanup.reclaim_candidate(
                     conn, tenant_id_hash=tenant, knowledge_base_id="A", build_id=job.build_id
                 )

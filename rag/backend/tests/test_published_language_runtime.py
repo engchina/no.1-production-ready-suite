@@ -15,7 +15,6 @@ from app.api.routes import (
     documents,
     evaluation,
     feedback,
-    graph_governance,
     graph_search,
     mcp,
     search,
@@ -42,6 +41,7 @@ UNBOUND_ROUTERS = {
     "app.api.routes.graph_config",
     "app.api.routes.graph_credential",
     "app.api.routes.graph_limits",
+    "app.api.routes.graph_search",
     "app.api.routes.graph_search:kb_router",
     "app.api.routes.health",
     "app.api.routes.knowledge_graph_builds",
@@ -59,7 +59,6 @@ UNBOUND_ROUTERS = {
 # 言語資源は読むが、保存した指示を使うモデルの呼び出しが無い router。
 MODEL_FREE_ROUTERS = {
     feedback.__name__,
-    graph_governance.__name__,
     "app.api.routes.settings:language_router",
     wiki_graph.__name__,
     wiki_search.__name__,
@@ -97,8 +96,6 @@ def test_every_router_without_published_language_is_listed() -> None:
         chat.__name__,
         documents.__name__,
         evaluation.__name__,
-        graph_governance.__name__,
-        graph_search.__name__,
         mcp.__name__,
         search.__name__,
         *MODEL_FREE_ROUTERS,

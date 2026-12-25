@@ -48,7 +48,7 @@ def _ids(graph: SimpleNamespace) -> dict[str, str]:
 def test_kb_filter_precedes_top_k_and_never_merges_same_names() -> None:
     a, b = _graph(), _graph("B")
     graph = SimpleNamespace(nodes=a.nodes + b.nodes, edges=a.edges + b.edges, partial=True)
-    result = search_graph(graph, Request(question="始点の関連先は何ですか", direction="out"))
+    result = search_graph(graph, Request(mode="browse"))
     assert result.partial and len(result.nodes) == 8 and len({n.id for n in result.nodes}) == 8
     assert {n.color_role for n in result.nodes} == {"primary", "group"}
     assert len(result.evidence) == 2 and len({e.id for e in result.evidence}) == 2
@@ -56,8 +56,9 @@ def test_kb_filter_precedes_top_k_and_never_merges_same_names() -> None:
     assert all(by_id[e.source] == by_id[e.target] == e.kb_id for e in result.edges)
     assert not search_graph(graph, Request(mode="browse", kb_ids=[])).nodes
     req = Request(question="分岐", limit=1, kb_ids=["B"])
-    assert search_graph(graph, req).nodes == search_graph(b, req).nodes
-    assert search_graph(graph, req).nodes[0].ranks == {"keyword": 1}
+    found = [_ids(a)["分岐甲"], _ids(b)["分岐甲"], _ids(b)["分岐乙"]]
+    assert search_graph(graph, req, found=found).nodes == search_graph(b, req, found=found).nodes
+    assert search_graph(graph, req, found=found).nodes[0].ranks == {"graph": 1}
     assert not search_graph(
         graph, Request(source_id=_ids(a)["始点"], target_id=_ids(b)["終点"]), operation="paths"
     ).paths
@@ -90,11 +91,19 @@ def test_missing_middle_and_stale_ids_cannot_be_followed() -> None:
     assert len(search_graph(_graph(hidden=(3,)), req, operation="paths").paths) == 1
 
 
-def test_empty_question_does_not_trigger_browse_or_implicit_evidence_search() -> None:
+def test_question_keeps_the_order_of_the_official_function() -> None:
+    """見つかった順に、その間の関係だけを付ける。言葉の一致では足さない（D-7164）。"""
+    graph, ids = _graph(), _ids(_graph())
+    found = [ids["終点"], "n_missing", ids["始点"]]
+    result = search_graph(graph, Request(question="分岐甲"), found=found)
+    assert [n.label for n in result.nodes] == ["終点", "始点"]
+    assert [n.ranks for n in result.nodes] == [{"graph": 1}, {"graph": 2}]
+    assert len(result.edges) == 1 and not result.paths and result.strategy == "graph"
+    assert not search_graph(graph, Request(question="分岐甲"), found=[]).nodes
+
+
+def test_items_without_an_original_are_not_shown() -> None:
     graph = _graph()
-    assert not search_graph(graph, Request()).nodes
-    assert not search_graph(graph, Request(mode="entity", question="合成")).nodes
-    assert len(search_graph(graph, Request(question="合成", max_hops=0)).nodes) == 4
     assert len(search_graph(graph, Request(mode="browse")).edges) == 5
     graph.nodes[0].evidence = ()
     assert len(search_graph(graph, Request(mode="browse")).edges) == 2
@@ -136,9 +145,12 @@ def test_limits_never_return_edges_without_both_endpoints_or_evidence(limits: Se
 
 def test_bounded_expansion_and_no_cycles() -> None:
     graph = _graph()
-    result = search_graph(graph, Request(question="始点", max_hops=4, direction="out"))
+    start = _ids(graph)["始点"]
+    req = Request(node_id=start, max_hops=4, direction="out")
+    result = search_graph(graph, req, operation="neighbors")
     assert all(len(p.nodes) == len(set(p.nodes)) for p in result.paths)
-    result = search_graph(graph, Request(question="始点", max_hops=1, direction="out"))
+    req.max_hops = 1
+    result = search_graph(graph, req, operation="neighbors")
     assert {n.label for n in result.nodes} == {"始点", "分岐甲", "分岐乙"}
     assert not search_graph(
         graph,
@@ -167,41 +179,6 @@ def test_bounded_expansion_and_no_cycles() -> None:
 def test_invalid_parameters_are_rejected(payload: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Request.model_validate(payload)
-
-
-def test_sentence_matches_original_without_spaces_and_expands_before_limit() -> None:
-    graph = _graph()
-    result = search_graph(graph, Request(question="合成の原文について教えてください", limit=2))
-    assert len(result.nodes) == 2 and result.paths and result.truncated
-    assert result.nodes[0].ranks["keyword"] == 1
-
-
-def test_english_words_do_not_match_arbitrary_parts_of_names() -> None:
-    graph = _graph()
-    for node, title in zip(graph.nodes, ("Alpha", "Chair", "Dashboard", "Display"), strict=True):
-        node.title = title
-    req = Request(question="What is a chair?", max_hops=0)
-    assert [node.label for node in search_graph(graph, req).nodes] == ["Chair"]
-    result = search_graph(graph, Request(question=req.question, limit=2))
-    assert result.paths and result.nodes[0].label == "Chair"
-
-
-def test_common_fragments_alone_do_not_seed_unrelated_originals() -> None:
-    graph = _graph()
-    for i, node in enumerate(graph.nodes):
-        node.evidence[0].chunk_id = str(i)
-        node.evidence[0].text = "照会窓口です。" if not i else "別の場所です。"
-    graph.edges = []
-    result = search_graph(graph, Request(question="照会窓口はどこですか"))
-    assert [n.label for n in result.nodes] == ["始点"]
-
-
-def test_exact_names_take_precedence_over_expansion_across_kbs() -> None:
-    a, b = _graph(), _graph("B")
-    graph = SimpleNamespace(nodes=a.nodes + b.nodes, edges=a.edges + b.edges, partial=False)
-    result = search_graph(graph, Request(question="始点", limit=2))
-    assert {n.kb_id for n in result.nodes if n.label == "始点"} == {"A", "B"}
-    assert result.truncated
 
 
 @pytest.mark.parametrize("direction", ["in", "out", "both"])
@@ -265,9 +242,11 @@ def test_diagnostic_reasons_remain_private(limits: SearchLimits, stop: str) -> N
 def test_diagnostic_counts_only_authorized_candidates_and_returned_references() -> None:
     from app.api.routes.graph_search import _diagnostics
 
-    result = search_graph(_graph(), Request(question="分岐", limit=1))
+    ids = _ids(_graph())
+    found = [ids["分岐甲"], ids["分岐乙"]]
+    result = search_graph(_graph(), Request(question="分岐", limit=1), found=found)
     assert result._seed_count == 2 and "seeds" in result._stops
-    result = search_graph(_graph(hidden=(3,)), Request(question="分岐"))
+    result = search_graph(_graph(hidden=(3,)), Request(question="分岐"), found=found)
     metrics = _diagnostics(result)
     assert metrics.seeds == 1 and len(result.evidence) == 1
     assert metrics.duplicate_refs == len(result.nodes) + len(result.edges) - 1

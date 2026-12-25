@@ -1,4 +1,4 @@
-import { Button, Disclosure, SelectField, Switch, TextField, TextareaField, ToggleChip } from "@production-ready/ui";
+import { Button, SelectField, Switch, TextField, ToggleChip } from "@production-ready/ui";
 import { Plus, Trash2 } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { canRemove, newEntity, type ColorRole, type EntityType, type GraphSettings, type RelationType } from "./kb-graph";
@@ -62,15 +62,6 @@ export function GraphTypes({ data, change, disabled, relation, colorDisabled = d
 
   return <section aria-label={label} className="min-w-0 space-y-3 border-t border-border pt-4">
     <h3 className="text-sm font-semibold">{label} <span className="tnum text-fg-muted">{rows.length}</span></h3>
-    {/* 下の「説明と例」を出すスイッチなので、一覧より前に置く。関係型が無ければ効かないので出さない（#7102）。 */}
-    {relation && rows.length > 0 && <div className="space-y-1">
-      <label className="flex w-fit items-center gap-2 text-sm">
-        <Switch aria-describedby="graph-map-relations-help" disabled={disabled} checked={config.map_relations}
-          onCheckedChange={(map_relations) => change({ ...data, config: { ...config, map_relations } })} />
-        {t("knowledgeBases.graph.map_relations")}
-      </label>
-      <p id="graph-map-relations-help" className="text-xs text-fg-muted">{t("knowledgeBases.graph.mapRelationsHelp")}</p>
-    </div>}
     {rows.map((row, index) => {
       const edit = (patch: Partial<RelationType>) => change({ ...data, config: { ...config,
         [key]: rows.map((r) => r.id === row.id ? { ...r, ...patch } : r) } });
@@ -95,16 +86,6 @@ export function GraphTypes({ data, change, disabled, relation, colorDisabled = d
         {!removable && <p className="text-xs text-fg-muted">{t("knowledgeBases.graph.used")}</p>}
         {"directed" in row && config.entity_types.length > 0 &&
           <Endpoints row={row} edit={edit} types={config.entity_types} disabled={disabled} />}
-        {/* エンティティ型の説明と例は構築に使わないので欄を出さない。保存済みの値はそのまま送り返す（#7097）。 */}
-        {relation && config.map_relations && <Disclosure variant="plain" summary={t("knowledgeBases.graph.extra")}>
-          <p className="mb-3 text-xs text-fg-muted">{t("knowledgeBases.graph.extraHint")}</p>
-          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-            <TextareaField id={`graph-description-${row.id}`} label={t("knowledgeBases.graph.description")} rows={3}
-              width="full" disabled={disabled} value={row.description ?? ""} onValueChange={(description) => edit({ description: description || null })} />
-            <TextareaField id={`graph-examples-${row.id}`} label={t("knowledgeBases.graph.examples")} rows={3}
-              width="full" disabled={disabled} value={row.examples.join("\n")} onValueChange={(value) => edit({ examples: value ? value.split("\n") : [] })} />
-          </div>
-        </Disclosure>}
       </div>;
     })}
     <div className="flex flex-wrap items-center gap-3">

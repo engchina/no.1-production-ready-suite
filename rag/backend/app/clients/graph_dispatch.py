@@ -19,34 +19,22 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.config import get_settings
-from app.schemas.graph_jobs import (
-    RELATION_MAPPING_LIMIT,
-    BuildConfirmation,
-    GraphBuild,
-    GraphEstimate,
-)
+from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate
 
 
 @dataclass(frozen=True)
 class Execution:
     generation: dict[str, Any] = field(repr=False)
     embedding: dict[str, Any] = field(repr=False)
-    automatic: bool
     # 受付の条件。見積もりの後に変わったら構築を始めない（上限と設定の版を含む）。
     digest: str
     # 結果を決める条件。実行中に変わったら結果を使わない（上限と設定の版は含まない。#7062）。
     result_digest: str
     timeout_seconds: int = 3600
 
-    relation_mapping_max_calls: int = 0
-
-    def summary(self) -> dict[str, str | int]:
+    def summary(self) -> dict[str, str]:
         return {
             "policy_digest": self.digest,
-            "relation_mapping_max_calls": self.relation_mapping_max_calls,
-            "relation_mapping_max_candidates": RELATION_MAPPING_LIMIT
-            if self.relation_mapping_max_calls
-            else 0,
             "extraction_model": self.generation["model"],
             "embedding_model": self.embedding["model"],
         }
@@ -72,17 +60,6 @@ def execution(jobs: GraphJobs) -> Execution | None:
         embed,
     ):
         return None
-    mapping = int(config.map_relations and bool(config.relation_types))
-    try:
-        if mapping and not _fetch_one(
-            jobs.conn,
-            """SELECT 1 AS available FROM all_objects WHERE object_type='PACKAGE'
-            AND object_name='DBMS_VECTOR_CHAIN' AND status='VALID' FETCH FIRST 1 ROW ONLY""",
-            {},
-        ):
-            return None
-    except Exception:
-        return None
     if not all(graph_limits.prerequisites(jobs.conn)):
         return None
     common = {"provider": "ocigenai", "credential_name": graph_limits.GRAPH_CREDENTIAL_NAME}
@@ -103,17 +80,13 @@ def execution(jobs: GraphJobs) -> Execution | None:
         config.digest,
         generation,
         embedding,
-        mapping,
-        RELATION_MAPPING_LIMIT if mapping else 0,
     ]
     return Execution(
         generation,
         embedding,
-        config.publication == "automatic",
         _digest([*result, revision, limits.model_dump()]),
         _digest(result),
         limits.timeout_seconds,
-        mapping,
     )
 
 

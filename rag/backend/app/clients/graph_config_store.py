@@ -20,15 +20,13 @@ from app.rag.graph_build_config import (
 )
 from app.rag.request_context import current_audit_request_context
 from app.schemas.graph_config import GraphConfigData, GraphConfigUpdate
-from app.security.permissions import GRAPH_DISPLAY, GRAPH_EDIT, GRAPH_PUBLISH
+from app.security.permissions import GRAPH_DISPLAY, GRAPH_EDIT
 
 
 def _authorize_update(
     current: GraphConfigData, update: GraphConfigUpdate, actions: frozenset[str]
 ) -> None:
     if GRAPH_EDIT not in actions and (not current.revision or update.config != current.config):
-        raise PermissionError
-    if update.config.publication != current.config.publication and GRAPH_PUBLISH not in actions:
         raise PermissionError
     if GRAPH_DISPLAY not in actions:
         # 型の削除に伴う色の除去と、新しい型の初期色だけを許可する。

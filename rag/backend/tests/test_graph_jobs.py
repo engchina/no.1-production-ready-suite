@@ -381,7 +381,11 @@ def _check(conn: OracleConnectionProtocol) -> None:
             "policy_digest": "synthetic",
             "member_digests": member_digests(before),
         }
-        assert store.cancel(key).state == "CANCELLED"
+        # 公開できなかった構築は失敗で終わり、次の構築を受け付ける（#7174）。
+        rejected = store.reject(key)
+        assert (rejected.state, rejected.error_code) == ("FAILED", "PUBLISH_FAILED")
+        with pytest.raises(BuildConflict):
+            store.reject(key)
         assert not _fetch_one(
             conn, "SELECT 1 FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb", b
         )

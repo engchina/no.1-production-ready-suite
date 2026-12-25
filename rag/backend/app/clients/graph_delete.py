@@ -29,21 +29,17 @@ def delete_graph(jobs: GraphJobs) -> list[Retired]:
         raise BuildConflict
     _execute(jobs.conn, "DELETE FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb", binds)
     # 関係の行は、ノードの外部キーの CASCADE で一緒に消える。
-    for table in ("edits", "nodes"):
-        _execute(jobs.conn, f"DELETE FROM rag_kb_graph_{table} WHERE knowledge_base_id=:kb", binds)
+    _execute(jobs.conn, "DELETE FROM rag_kb_graph_nodes WHERE knowledge_base_id=:kb", binds)
     # 履歴に出す受付時の規模とモデルだけを残し、抽出の結果から作った値を消す。
     _execute(
         jobs.conn,
         """UPDATE rag_kb_graph_builds SET usage_json=JSON_TRANSFORM(usage_json,
-        REMOVE '$.member_digests', REMOVE '$.relation_mapping_pairs',
-        REMOVE '$.relation_mapping_digest')
+        REMOVE '$.member_digests')
         WHERE knowledge_base_id=:kb AND usage_json IS NOT NULL""",
         binds,
     )
     for row in builds:
-        if row["state"] == "REVIEW":
-            jobs.cancel(str(row["build_id"]))
-        elif row["state"] == "PUBLISHED" and not row["deleted"]:
+        if row["state"] == "PUBLISHED" and not row["deleted"]:
             jobs._event(str(row["build_id"]), "GRAPH_DELETED")
     return [
         Retired(

@@ -19,16 +19,10 @@ class _Settings(BaseModel):
 class _TypeDefinition(_Settings):
     id: Text
     name: Text
-    description: Text | None = None
-    examples: tuple[Text, ...] = ()
 
 
 class EntityType(_TypeDefinition):
-    """関係の端点になれる型。
-
-    説明と例は LLM に渡さない（Oracle の抽出が受け取るのは名前だけ）。
-    保存済みの設定の指紋に含まれるため、項目は残す。
-    """
+    """関係の端点になれる型。Oracle の抽出が受け取るのは名前だけ。"""
 
 
 class RelationType(_TypeDefinition):
@@ -75,9 +69,7 @@ class GraphBuildConfig(_Settings):
     extraction_model_ref: Text | None = None
     embedding_model_ref: Text | None = None
     language: Text | None = None
-    map_relations: bool = Field(default=True, strict=True)
     normalize_entities: bool = Field(default=True, strict=True)
-    publication: Literal["automatic", "manual"] = "automatic"
 
     @model_validator(mode="before")
     @classmethod

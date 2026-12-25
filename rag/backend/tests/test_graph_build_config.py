@@ -23,10 +23,9 @@ def test_mode_and_oracle_names() -> None:
     auto = settings(entity_types=[])
     assert auto.mode == "automatic"
     assert auto.entity_type_list is None
-    assert auto.publication == "automatic"
-    assert auto.map_relations and auto.normalize_entities
+    assert auto.normalize_entities
     assert settings(mode="automatic").entity_type_list is None
-    guided = settings(entity_types=[{**TYPES[0], "examples": ["例"], "description": "説明"}])
+    guided = settings(entity_types=[TYPES[0]])
     assert guided.mode == "guided"
     assert guided.entity_type_list == ("型 A",)
     strict = settings(mode="strict")
@@ -104,10 +103,10 @@ def test_revisions_are_local_and_obsolete_edits_fail() -> None:
     assert first.revision == 1
     assert next_config_revision("A", settings(), current=first, expected_revision=1) is first
     changed = next_config_revision(
-        "A", settings(publication="manual"), current=first, expected_revision=1
+        "A", settings(normalize_entities=False), current=first, expected_revision=1
     )
     assert changed.revision == 2
-    assert first.config.publication == "automatic"
+    assert first.config.normalize_entities
     with pytest.raises(ValueError, match="版"):
         next_config_revision("A", data, current=changed, expected_revision=1)
     with pytest.raises(ValueError, match="ナレッジベース"):

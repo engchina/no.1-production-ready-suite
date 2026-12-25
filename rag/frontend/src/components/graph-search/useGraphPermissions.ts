@@ -15,6 +15,6 @@ export function useGraphPermissions(id?: string) {
   return {
     edit, display, build, publish,
     any: edit || display || build || publish,
-    governance: edit || publish, history: build || publish,
+    history: build || publish,
   };
 }

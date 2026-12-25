@@ -23,10 +23,6 @@ function unavailable(error: unknown) {
 const modes = (["automatic", "guided", "strict"] as const).map((value) => ({
   value, label: t(`knowledgeBases.graph.${value}`),
 }));
-const publications = [
-  { value: "automatic" as const, label: t("knowledgeBases.graph.autoPublish") },
-  { value: "manual" as const, label: t("knowledgeBases.graph.manualPublish") },
-];
 
 type WorkspaceProps = { id: string; editable: boolean; onPublished: (build: string) => void };
 
@@ -95,8 +91,6 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode" label={t("knowledgeBases.graph.mode")} width="md" options={modes}
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />
-          <SelectField id="graph-publication" label={t("knowledgeBases.graph.publication")} width="md" options={publications}
-            disabled={disabled || !access.publish} value={data.config.publication} onValueChange={(publication) => change({ ...data, config: { ...data.config, publication } })} />
           <p className="text-xs text-fg-muted">{data.revision ? t("knowledgeBases.graph.version", { version: data.revision }) : t("knowledgeBases.graph.initial")}</p>
         </div>
         <p className="text-sm text-fg-muted">{t(`knowledgeBases.graph.hint.${data.config.mode}`)}</p>
@@ -133,6 +127,6 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
             <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />)}
       </div>
     </TabPanel>
-    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} archived={!editable} denied={denied} onPublished={onPublished} /></TabPanel>}
+    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} denied={denied} onPublished={onPublished} /></TabPanel>}
   </>;
 }

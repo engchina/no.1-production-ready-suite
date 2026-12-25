@@ -7,12 +7,11 @@ from typing import Literal
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field
 
-RELATION_MAPPING_LIMIT = 24
-
 BuildState = Literal[
     "QUEUED",
     "RUNNING",
     "CANCELLING",
+    # 抽出の後から公開までの内部の状態。同じトランザクションで公開か失敗に変わる。
     "REVIEW",
     "PUBLISHED",
     "FAILED",
@@ -53,11 +52,6 @@ class GraphBuild(BaseModel):
     finished_at: UtcDatetime | None
     error_code: str | None
     usage: GraphBuildUsage | None = None
-    relation_mapping_calls: Literal[0, 1] | None = None
-    relation_mapping_status: Literal[
-        "NOT_REQUESTED", "NO_CANDIDATES", "PROPOSED", "NO_MATCH", "FAILED", "REDACTED"
-    ] = "NOT_REQUESTED"
-    relation_mapping_proposed: int | None = None
 
 
 class GraphDeletion(BaseModel):
@@ -88,8 +82,6 @@ class GraphEstimate(BaseModel):
     manifest_digest: str
     generation: int
     policy_digest: str | None = None
-    relation_mapping_max_candidates: int = Field(default=0, ge=0, le=RELATION_MAPPING_LIMIT)
-    relation_mapping_max_calls: Literal[0, 1] = 0
     extraction_model: str | None = None
     embedding_model: str | None = None
     input_characters: int | None = None

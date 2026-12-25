@@ -1044,10 +1044,17 @@
       "sha256": "9392d10fd9559eeb4f06d3918ea6957823e4f19417ffe69d2a15c5da93bde49b",
       "statement_count": 1,
       "table_name": "rag_retired_chunk_hashes"
+    },
+    {
+      "destructive": true,
+      "name": "20261225_7174_retire_graph_extras",
+      "sha256": "cd5a069e0cb3f8a3db441e6f3349379d28dddd50ddf085ef170110b233777b0f",
+      "statement_count": 1,
+      "table_name": "rag_kb_graph_edges"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "2df88956e32c2ed37f9e40f292e2f9e94e9bfa84325b11983d2ee2dd414efff7",
-  "statement_count": 214
+  "sha256": "c585809e00f5dc3afcd36ca8c27753ccb763dc0ca30392f642e5904e6d798808",
+  "statement_count": 215
 }

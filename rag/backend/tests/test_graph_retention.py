@@ -28,7 +28,7 @@ def test_pending_uses_successor_not_archive_or_actor(monkeypatch: pytest.MonkeyP
           ('A','v1','PUBLISHED','old',0,1,NULL,NULL),
           ('A','v2','PUBLISHED','previous',1,1,NULL,NULL),
           ('A','v3','PUBLISHED','current',2,1,NULL,NULL),
-          ('A','v4','REVIEW','draft',3,NULL,NULL,NULL),
+          ('A','v4','RUNNING','draft',3,NULL,NULL,NULL),
           ('A','v5','FAILED','failed',3,1,NULL,NULL);
         """)
 
@@ -43,7 +43,7 @@ def test_pending_uses_successor_not_archive_or_actor(monkeypatch: pytest.MonkeyP
         failed = store.Retired("A", "v5", None, True, False)
         assert store.pending(MagicMock(), None) == [failed]
         db.execute("UPDATE rag_kb_graph_heads SET published_at=0")
-        previous = store.Retired("A", "v2", None, True, False)
+        previous = store.Retired("A", "v2", None, True, True)
         assert store.pending(MagicMock(), None) == [
             store.Retired("A", "v1", None, True, True),
             previous,

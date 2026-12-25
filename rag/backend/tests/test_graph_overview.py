@@ -58,9 +58,7 @@ def test_counts_require_access_to_original_sources(
             user_uuid="actor", allowed_knowledge_base_ids=frozenset({"kb"}) if restricted else None
         )
     )
-    result = GraphOverview(
-        publication="automatic", document_count=len(keys), ready_count=len(keys), change_reasons=[]
-    )
+    result = GraphOverview(document_count=len(keys), ready_count=len(keys), change_reasons=[])
     published = PublishedGraph(
         build_id="b", generation=1, config_revision=1, published_at=datetime.now(UTC)
     )
@@ -82,7 +80,6 @@ def test_old_publication_with_no_snapshot_distinguishes_unknown_from_zero(
         document_count=2, ready_count=1, generation=1, config_revision=2, manifest_digest="current"
     )
     config = Mock(revision=2)
-    config.config.publication = "manual"
     monkeypatch.setattr(service, "_settings", Mock(return_value=config))
     monkeypatch.setattr(
         service,
@@ -103,7 +100,7 @@ def test_old_publication_with_no_snapshot_distinguishes_unknown_from_zero(
         ),
     )
     result = service.overview(jobs)
-    assert result.publication == "manual" and result.change_reasons == ["CONFIG", "MANIFEST"]
+    assert result.change_reasons == ["CONFIG", "MANIFEST"]
     assert result.published is not None and result.published.node_count is None
     assert result.changed_count is None
 
@@ -125,7 +122,6 @@ def test_saved_snapshot_returns_additions_and_counts(monkeypatch: pytest.MonkeyP
     )
     jobs.preview.side_effect = preview
     config = Mock(revision=1)
-    config.config.publication = "manual"
     monkeypatch.setattr(service, "_settings", Mock(return_value=config))
     monkeypatch.setattr(
         service,

@@ -21,7 +21,6 @@ from app.security.permissions import (
     GRAPH_BUILD,
     GRAPH_DISPLAY,
     GRAPH_EDIT,
-    GRAPH_PUBLISH,
     KNOWLEDGE_BASES_MANAGE,
     MENU_GRAPH_SEARCH,
     MENU_KNOWLEDGE_BASES,
@@ -66,15 +65,13 @@ def test_each_role_needs_the_menu_and_only_the_selected_kb(
     headers = login(client, "delegated")
     assert client.get(url, headers=headers).status_code == 200
     assert client.get(url.replace("kb-a", "kb-b"), headers=headers).status_code == 404
-    for path, action in [
-        ("governance", GRAPH_EDIT),
-        ("governance/reference-suggestions", GRAPH_EDIT),
-        ("governance/publish", GRAPH_PUBLISH),
-        ("builds", GRAPH_BUILD),
+    for method, path, actions in [
+        ("PUT", "config", {GRAPH_EDIT, GRAPH_DISPLAY}),
+        ("POST", "builds", {GRAPH_BUILD}),
     ]:
         # 本文が空なので許可済みの操作は入力検証で止まる。モデルを呼び出さない。
-        response = client.post(BASE + path, headers=headers, json={})
-        assert response.status_code == (422 if action == code else 403)
+        response = client.request(method, BASE + path, headers=headers, json={})
+        assert response.status_code == (422 if code in actions else 403)
 
 
 def test_config_and_color_require_different_grants() -> None:
@@ -102,10 +99,6 @@ def test_config_and_color_require_different_grants() -> None:
     store._authorize_update(current, update(), frozenset({GRAPH_EDIT}))
     with pytest.raises(PermissionError):
         store._authorize_update(current, update(), frozenset({GRAPH_DISPLAY}))
-    payload["config"]["publication"] = "manual"
-    with pytest.raises(PermissionError):
-        store._authorize_update(current, update(), frozenset({GRAPH_EDIT}))
-    store._authorize_update(current, update(), frozenset({GRAPH_EDIT, GRAPH_PUBLISH}))
 
 
 @pytest.mark.asyncio
@@ -126,9 +119,12 @@ async def test_worker_fresh_grants_and_scope(monkeypatch: pytest.MonkeyPatch) ->
         settings=get_settings(),
     )
     monkeypatch.setattr(worker, "current_audit_request_context", Mock(return_value=context))
-    assert not await worker._authorized(actor, GRAPH_BUILD)
+    assert not await worker._authorized(actor)
     context = replace(context, graph_actions=frozenset(GRAPH_ACTIONS))
     monkeypatch.setattr(worker, "current_audit_request_context", Mock(return_value=context))
-    assert await worker._authorized(actor, GRAPH_BUILD)
-    assert not await worker._authorized(actor, GRAPH_PUBLISH)
-    assert not await worker._authorized("other", GRAPH_BUILD)
+    assert await worker._authorized(actor)
+    # 公開まで構築の権限だけで進む。構築の権限を外したら続けない（#7174）。
+    context = replace(context, graph_actions=frozenset(GRAPH_ACTIONS) - {GRAPH_BUILD})
+    monkeypatch.setattr(worker, "current_audit_request_context", Mock(return_value=context))
+    assert not await worker._authorized(actor)
+    assert not await worker._authorized("other")

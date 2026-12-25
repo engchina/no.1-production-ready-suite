@@ -8,9 +8,9 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.rag.graph_search import AuthorizedGraph, SearchLimits, _Index
-from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
+from app.schemas.graph_search import GraphEdge, GraphSearchRequest, GraphSearchResult
 
-_Id = Annotated[str, StringConstraints(pattern=r"^[nei]_[0-9a-f]{64}$")]
+_Id = Annotated[str, StringConstraints(pattern=r"^[ne]_[0-9a-f]{64}$")]
 _Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
@@ -22,6 +22,15 @@ class ExportScope(BaseModel):
     )
     format: Literal["json", "csv", "png"]
     items: dict[_Id, _Digest] = Field(min_length=1, max_length=1800)
+
+
+# 廃止した項目（#7174）。以前の実行履歴の指紋と照合できるように、当時の既定値で計算する。
+_RETIRED_EDGE = {
+    "manual": False,
+    "same_identity": False,
+    "peer_kb_id": None,
+    "peer_build_id": None,
+}
 
 
 class ExportChanged(Exception):
@@ -41,7 +50,8 @@ def fingerprints(result: GraphSearchResult, *, include_color: bool = True) -> di
     for item in (*result.nodes, *result.edges):
         encoded = json.dumps(
             [
-                item.model_dump(exclude=excluded),
+                item.model_dump(exclude=excluded)
+                | (_RETIRED_EDGE if isinstance(item, GraphEdge) else {}),
                 [evidence[key] for key in item.evidence_ids],
             ],
             sort_keys=True,

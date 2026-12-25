@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from pytest import CaptureFixture
 
+from app.clients import graph_retired_schema
 from app.rag import oracle_schema
 from app.schemas.knowledge_base import DEFAULT_KNOWLEDGE_BASE_DESCRIPTION
 from app.security.permissions import ALL_PERMISSION_CODES
@@ -148,10 +150,7 @@ def test_oracle_schema_manifest_is_deterministic() -> None:
         "wiki_references",
         "graph_builds",
         "graph_publication",
-        "graph_edits",
         "graph_limits",
-        "graph_plan_calls",
-        "graph_rec_calls",
         "document_summaries",
         "citation_feedback",
         "feedback_details",
@@ -525,7 +524,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 214
+    assert len(statements) == 215
     assert all(
         statement.startswith(
             (
@@ -720,6 +719,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261223_7043_graph_limits",
         "20261223_7057_retire_domain_keywords",
         "20261224_4169_retired_chunk_hashes",
+        "20261225_7174_retire_graph_extras",
     ]
 
 
@@ -1014,6 +1014,31 @@ def test_retired_graph_limits_drop_only_the_reservation_table() -> None:
     )
     current = {item.name: item.sql for item in oracle_schema.oracle_schema_sections()}
     assert "reservations" not in current["graph_limits"]
+
+
+_GRAPH_EXTRAS_SHA = {
+    "20261216_6545_graph_edits": "264d89f9c373bc10",
+    "20261217_6611_graph_plan_calls": "66be7bc980d0dce2",
+    "20261217_6846_graph_rec_calls": "8054bac74e3061ba",
+}
+
+
+def test_graph_extras_retirement_keeps_published_graphs_and_history() -> None:
+    """訂正・公開待ち・呼び出し回数だけを消し、公開した Graph と履歴の行は消さない（#7174）。"""
+    sections = {item.name: item for item in oracle_schema.oracle_schema_migration_sections()}
+    section = sections["20261225_7174_retire_graph_extras"]
+    assert section.destructive and section.data_step
+    for table in graph_retired_schema.RETIRED_GRAPH_EXTRA_TABLES:
+        assert table in section.destructive_note and f"'{table}'" in section.sql
+    assert re.findall(r"DELETE FROM (\w+)", section.sql) == ["rag_kb_graph_edges"]
+    # 適用済みの DB を outdated にしない。
+    for name in (
+        "20261216_6545_graph_edits",
+        "20261217_6611_graph_plan_calls",
+        "20261217_6846_graph_rec_calls",
+    ):
+        digest = hashlib.sha256(sections[name].sql.encode()).hexdigest()
+        assert digest.startswith(_GRAPH_EXTRAS_SHA[name])
 
 
 def test_ivf_migration_rebuilds_only_the_derived_index() -> None:

@@ -14,7 +14,7 @@ export function GraphUsage({ row, onClose, trigger }: { row?: Build; onClose: ()
 
 function UsageDetails({ row }: { row: Build }) {
   const date = formatDateTime(row.created_at);
-  const usage = row.relation_mapping_status === "REDACTED" ? null : row.usage;
+  const { usage } = row;
   const missing = t("knowledgeBases.graph.usageUnavailable");
   return <div className="min-h-0 space-y-4 overflow-auto p-4 text-sm">
     <p className="tnum text-fg-muted">{t("knowledgeBases.graph.usageBuild", { date, revision: row.config_revision, attempt: row.attempt })}</p>

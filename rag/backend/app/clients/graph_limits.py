@@ -167,7 +167,7 @@ def blocked(
         return "EMPTY"
     if documents > config.max_documents:
         return "DOCUMENT_LIMIT"
-    # 構築の枠はモデル利用が終わった時点で解放する。公開待ちは枠を使わない。
+    # 構築の枠はモデル利用が終わった時点で解放する。
     row = _fetch_one(
         conn,
         """SELECT COUNT(*) AS active FROM rag_kb_graph_builds

@@ -10,7 +10,7 @@ from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, Field
 
 from app.schemas.common import JsonValue
-from app.schemas.graph_search import ExecutedStrategy, FallbackReason, GraphStop
+from app.schemas.graph_search import ExecutedStrategy, GraphStop
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk, StorageFailure
 
@@ -88,19 +88,33 @@ class RunWikiSearch(BaseModel):
     total: int | None = None
 
 
-_RetiredStrategy = Literal["sql", "pgq", "vector", "hybrid"]
+# やめた検索方法（#7171・#7174）の記録も読めるように、以前の値を残す。
+_RetiredStrategy = Literal["sql", "pgq", "vector", "hybrid", "keyword", "select_ai"]
+_RetiredFallback = Literal[
+    "disabled",
+    "scope",
+    "unavailable",
+    "timeout",
+    "budget",
+    "generation",
+    "plan",
+    "start",
+    "start_invalid",
+    "start_mismatch",
+    "changed",
+    "embedding",
+    "vector_read",
+    "incompatible",
+]
 
 
 class RunGraphSearch(BaseModel):
     """検索の集計だけを残す。原文、名前、構築 ID は記録しない。"""
 
-    # やめた検索方法（#7171）の記録も読めるように、以前の値を残す。
     mode: Literal["question", "entity"]
     strategy: ExecutedStrategy | _RetiredStrategy
     requested_strategy: ExecutedStrategy | _RetiredStrategy | None = None
-    fallback_reason: FallbackReason | Literal["embedding", "vector_read", "incompatible"] | None = (
-        None
-    )
+    fallback_reason: _RetiredFallback | None = None
     nodes: int
     edges: int
     evidence: int

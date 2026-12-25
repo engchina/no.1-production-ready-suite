@@ -1,4 +1,4 @@
-"""受け付けた一件を原文から構築し、公開待ちで呼び出し元に返す。"""
+"""受け付けた一件を原文から構築し、成功したら公開する。"""
 
 import asyncio
 import logging
@@ -10,7 +10,7 @@ from app.clients.graph_build_inputs import GraphInputs, load_graph_inputs
 from app.clients.graph_candidate import Candidate, CandidateError, build_candidate
 from app.clients.graph_candidate_cleanup import reclaim_candidate
 from app.clients.graph_job_store import BuildConflict, BuildFailure, GraphJobs
-from app.clients.graph_relation_map import suggest
+from app.clients.graph_publication import publish
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.schemas.graph_jobs import GraphBuild
 
@@ -27,7 +27,6 @@ async def run_graph_build(
     embedding: Mapping[str, Any],
     authorize: Callable[[], Awaitable[bool]],
     lease_seconds: int = 180,
-    mapping_policy: str | None = None,
 ) -> GraphBuild:
     """要求者の監査コンテキストで実行。モデルの呼び出しは再試行しない。"""
     db = OracleClient()
@@ -65,10 +64,6 @@ async def run_graph_build(
                 embedding=embedding,
             )
 
-    def classify(candidate: Candidate, digest: str) -> None:
-        with closing(db.open_dedicated_connection()) as connection:
-            suggest(connection, candidate.scope, token, digest, generation)
-
     def reclaim(inputs: GraphInputs) -> None:
         with closing(db.open_dedicated_connection()) as connection:
             reclaim_candidate(
@@ -81,11 +76,25 @@ async def run_graph_build(
     def finish(conn: OracleConnectionProtocol) -> GraphBuild:
         store = jobs(conn)
         try:
-            return store.finish(build_id, token, failed=failed, failure_code=failure_code)
+            result = store.finish(build_id, token, failed=failed, failure_code=failure_code)
         except BuildConflict:
             if not store.expire(build_id):
                 raise
             return store.get(build_id)
+        if result.state != "REVIEW":
+            return result
+        try:
+            return publish(
+                conn,
+                knowledge_base_id=knowledge_base_id,
+                build_id=build_id,
+                load_inputs=load_graph_inputs,
+            )
+        except Exception as exc:
+            # 公開の途中の書き込みは savepoint まで戻っている。接続が切れていれば reject も失敗し、
+            # 全体が取り消されて、リースの期限切れとして扱われる。
+            _LOG.warning("Graph を公開できませんでした（%s）。", type(exc).__name__)
+            return store.reject(build_id)
 
     pulse = asyncio.create_task(heartbeat())
     failed = True
@@ -102,23 +111,11 @@ async def run_graph_build(
             # スレッドは取消で停止しない。Oracle の応答までリースと専用接続を保つ。
             task = asyncio.create_task(asyncio.to_thread(extract, inputs))
             try:
-                candidate = await asyncio.shield(task)
+                await asyncio.shield(task)
             except asyncio.CancelledError:
                 await asyncio.gather(task, return_exceptions=True)
                 raise
-            if mapping_policy:
-                if not await authorize() or not await renew() or pulse.done():
-                    failure_code = BuildFailure.ACCESS_OR_LEASE
-                    raise PermissionError
-                mapping = asyncio.create_task(
-                    asyncio.to_thread(classify, candidate, mapping_policy)
-                )
-                try:
-                    await asyncio.shield(mapping)
-                except asyncio.CancelledError:
-                    await asyncio.gather(mapping, return_exceptions=True)
-                    raise
-            # 長い外部処理の間に実行権限が変わる。手動公開でも審査待ちにする前に確かめる。
+            # 長い外部処理の間に実行権限が変わる。公開する前に確かめる。
             try:
                 if not await authorize():
                     raise PermissionError
