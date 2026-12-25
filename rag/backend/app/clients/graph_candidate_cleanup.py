@@ -123,6 +123,11 @@ def _exclusive(job: _Job) -> Iterator[None]:
         release()
 
 
+def property_graph(name: str) -> str:
+    """構築ごとの専用のプロパティ・グラフの名前。"""
+    return name + "_P"
+
+
 def _source(conn: OracleConnectionProtocol, name: str) -> str | None:
     row = _fetch_one(
         conn,
@@ -275,6 +280,7 @@ def _reclaim(job: _Job) -> None:
                 raise CandidateUnconfirmed
             # Graph の削除は実行中のトランザクションを拒否する。セッションの排他は残す。
             connection.rollback()
+            _execute(connection, f'DROP PROPERTY GRAPH IF EXISTS "{property_graph(name)}"', {})
             _execute(
                 connection,
                 "BEGIN DBMS_AI_GRAPHRAG.DROP_KNOWLEDGE_GRAPH(kg_name=>:kg); END;",

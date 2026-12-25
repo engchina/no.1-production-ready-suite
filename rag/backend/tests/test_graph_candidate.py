@@ -67,6 +67,10 @@ def test_isolated_build(db: MagicMock, mode: str) -> None:
     else:
         assert params["entity_type_list"] == ["種類"]
     assert not any("DROP" in c.args[0] for c in calls)
+    # 検証を終えた Graph の表に、つながりをたどる定義を付ける（#7167）。
+    last = calls[-1].args[0]
+    assert f'CREATE PROPERTY GRAPH "{result.name}_P"' in last
+    assert f'"AI$GRAPH$ENT_{result.name}"' in last and f'"AI$GRAPH$REL_{result.name}"' in last
     assert cur.executemany.call_args.args[1][0][:5] == (1, CHUNK.text, "doc", "v1", "c")
 
 
@@ -202,6 +206,19 @@ def test_null_tenant_is_distinct_from_named_tenant(db: MagicMock) -> None:
     result = build(db, tenant=None)
     assert result.scope.tenant_id_hash is None
     assert db.reserve.call_args.kwargs["tenant_id_hash"] is None
+
+
+def test_property_graph_failure_fails_the_build(db: MagicMock) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+
+    def execute(sql: str, *_: object) -> None:
+        if "CREATE PROPERTY GRAPH" in sql:
+            raise RuntimeError("ORA-01031")
+
+    cur.execute.side_effect = execute
+    with pytest.raises(CandidateError) as caught:
+        build(db)
+    assert (str(caught.value), caught.value.name) == ("oracle", "RAG_G_" + "A" * 20)
 
 
 def test_lost_lease_after_verification_does_not_drop_by_name(db: MagicMock) -> None:

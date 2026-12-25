@@ -11,6 +11,7 @@ from app.clients.graph_config_store import _settings
 from app.clients.graph_conflicts import Conflict, conflicts, labels
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_replay import Manual, collect
+from app.clients.graph_retention import DELETED
 from app.clients.oracle import _fetch_all, _fetch_one, _int_value, _json_loads
 from app.rag.graph_aliases import rebind
 from app.rag.graph_search import Item, _id
@@ -136,11 +137,11 @@ def _match(
     empty = Preview(build_id=current, items=[], partial=False)
     previous = _fetch_one(
         jobs.conn,
-        """SELECT b.build_id,c.config_digest FROM rag_kb_graph_builds b
+        f"""SELECT b.build_id,c.config_digest FROM rag_kb_graph_builds b
         JOIN rag_kb_graph_configs c ON c.knowledge_base_id=b.knowledge_base_id
             AND c.revision=b.config_revision
         WHERE b.knowledge_base_id=:kb AND b.state='PUBLISHED'
-            AND b.expected_generation=:generation - 2""",
+            AND b.expected_generation=:generation - 2 AND NOT ({DELETED})""",
         {"kb": jobs.kb_id, "generation": head["generation"]},
     )
     if not previous:

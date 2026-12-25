@@ -111,7 +111,11 @@ def test_old_publication_with_no_snapshot_distinguishes_unknown_from_zero(
 def test_saved_snapshot_returns_additions_and_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     jobs = Mock()
 
-    def preview(*, capture: list[dict[str, object]] | None = None) -> object:
+    def preview(
+        *, capture: list[dict[str, object]] | None = None, archived: bool = False
+    ) -> object:
+        # アーカイブした KB でも、残っている Graph の状況を読める（#7167）。
+        assert archived
         if capture is not None:
             capture.extend([_row("a"), _row("b")])
         return snapshot

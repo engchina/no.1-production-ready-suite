@@ -52,6 +52,14 @@ def test_pending_uses_successor_not_archive_or_actor(monkeypatch: pytest.MonkeyP
         db.execute("INSERT INTO rag_kb_graph_build_events VALUES ('A','v1','CANDIDATE_RECLAIMED')")
         assert store.pending(MagicMock(), None)[0] == store.Retired("A", "v1", None, False, True)
         assert store.pending(MagicMock(), ("A", "v1")) == [previous, failed]
+        # Graph を削除した KB は公開中の版が無く、1 時間も待たない。
+        db.execute("DELETE FROM rag_kb_graph_heads")
+        assert store.pending(MagicMock(), None) == [failed]
+        db.execute("INSERT INTO rag_kb_graph_build_events VALUES ('A','v3','GRAPH_DELETED')")
+        assert store.pending(MagicMock(), None) == [
+            store.Retired("A", "v3", None, True, False),
+            failed,
+        ]
 
 
 @pytest.mark.parametrize("rows", [False, True])

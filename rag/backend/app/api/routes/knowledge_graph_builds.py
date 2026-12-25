@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.errors import GraphReviewOutdatedError
 from app.clients.graph_build_inputs import ReviewOutdated
+from app.clients.graph_delete import delete_graph
 from app.clients.graph_dispatch import prepare, reconcile
 from app.clients.graph_draft_review import DraftReview
 from app.clients.graph_hidden import HiddenReview
@@ -18,9 +19,16 @@ from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_overview import overview
 from app.clients.oracle import OracleClient
 from app.rag.graph_dispatch import cleanup, publish_review, schedule
+from app.rag.graph_retention import reclaim
 from app.schemas.common import ApiResponse, Page
 from app.schemas.graph_inspection import GraphInspection
-from app.schemas.graph_jobs import BuildConfirmation, FullBuild, GraphBuild, GraphEstimate
+from app.schemas.graph_jobs import (
+    BuildConfirmation,
+    FullBuild,
+    GraphBuild,
+    GraphDeletion,
+    GraphEstimate,
+)
 from app.schemas.graph_overview import GraphOverview
 from app.security.user_names import user_display_names
 
@@ -167,6 +175,12 @@ async def cancel_build(knowledge_base_id: str, build_id: str) -> ApiResponse[Gra
     if result.data and result.data.state == "CANCELLED" and result.data.started_at:
         await cleanup(knowledge_base_id, build_id)
     return result
+
+
+@router.delete("")
+async def delete_knowledge_graph(knowledge_base_id: str) -> ApiResponse[GraphDeletion]:
+    result = await _run(knowledge_base_id, delete_graph, write=True)
+    return ApiResponse(data=GraphDeletion(remaining=await reclaim(result.data or [])))
 
 
 @router.get("/overview")

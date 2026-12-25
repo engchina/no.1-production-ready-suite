@@ -51,8 +51,9 @@ def _compare(
 
 
 def overview(jobs: GraphJobs) -> GraphOverview:
+    # アーカイブした KB でも、残っている Graph を見て削除できるようにする。
     rows: list[dict[str, object]] = []
-    snapshot = jobs.preview(capture=rows)
+    snapshot = jobs.preview(capture=rows, archived=True)
     conn, kb = jobs.conn, jobs.kb_id
     config = _fetch_one(conn, _read_sql(), _with_tenant_bind({"kb_id": kb}))
     if not config:
@@ -122,6 +123,6 @@ def overview(jobs: GraphJobs) -> GraphOverview:
             published.node_count = _int_value(counts["nodes"])
             published.edge_count = _int_value(counts["edges"])
     result.published = published
-    if jobs.preview() != snapshot:
+    if jobs.preview(archived=True) != snapshot:
         raise BuildConflict
     return result

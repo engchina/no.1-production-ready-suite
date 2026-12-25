@@ -64,9 +64,10 @@ def test_empty_model_stops_builds(
 @pytest.mark.parametrize(
     ("row", "reasons"),
     [
-        ({"credentials": 1, "packages": 2}, []),
-        ({"credentials": 0, "packages": 2}, ["MISSING_CREDENTIAL"]),
-        ({"credentials": 1, "packages": 1}, ["DATABASE_UNAVAILABLE"]),
+        ({"credentials": 1, "packages": 2, "property_graph": 1}, []),
+        ({"credentials": 1, "packages": 2, "property_graph": 0}, ["DATABASE_UNAVAILABLE"]),
+        ({"credentials": 0, "packages": 2, "property_graph": 1}, ["MISSING_CREDENTIAL"]),
+        ({"credentials": 1, "packages": 1, "property_graph": 1}, ["DATABASE_UNAVAILABLE"]),
         (oracledb.DatabaseError("synthetic"), ["DATABASE_UNAVAILABLE"]),
     ],
 )
