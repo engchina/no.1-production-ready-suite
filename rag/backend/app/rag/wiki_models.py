@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
-WIKI_BUILD_KEY = "wiki_build_enabled"
 WIKI_SCHEMA_VERSION = "1"
 
 

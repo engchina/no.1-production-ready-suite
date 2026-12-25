@@ -20,28 +20,21 @@ def test_explicit_version_is_not_replaced_with_current_version() -> None:
     assert "wiki_current_set.status='INDEXED'" in sql
 
 
-async def test_document_page_retry_filters_the_current_document_revision_and_enabled_kb(
+async def test_queue_build_targets_only_documents_that_need_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    connection = object()
-    oracle = AsyncMock()
+    connection, oracle = object(), AsyncMock()
     oracle._run_transaction.side_effect = lambda op: op(connection)
-    change = Mock(side_effect=[1, 0, 0])
-    remaining = Mock(side_effect=[None, {"revision_fingerprint": "older"}])
+    change = Mock(return_value=2)
     monkeypatch.setattr(module, "_execute_count", change)
-    monkeypatch.setattr(module, "_fetch_one", remaining)
-    store = WikiStore(oracle)
-    assert await store.requeue_failed_document_pages("kb-a", "doc-a", "current")
-    assert not await store.requeue_failed_document_pages("kb-a", "doc-a", "current")
-    with pytest.raises(ValueError, match="版"):
-        await store.requeue_failed_document_pages("kb-a", "doc-a", "current")
-    for call in change.call_args_list:
-        _, sql, binds = call.args
-        assert "UPDATE rag_wiki_documents" in sql and "rag_wiki_link" not in sql
-        assert "w.document_id=:target" in sql and "w.revision_fingerprint=:revision" in sql
-        assert "w.status='FAILED'" in sql and "wiki_build_enabled" in sql
-        assert binds["target"] == binds["filter_document_id"] == "doc-a"
-        assert "kb-a" in binds.values() and binds["revision"] == "current"
+    monkeypatch.setattr(module, "_fetch_one", Mock(return_value={"knowledge_base_id": "kb-a"}))
+    monkeypatch.setattr(module, "_require_active_knowledge_base", Mock())
+    assert await WikiStore(oracle).queue_build("kb-a", "doc-a") == 2
+    _, sql, binds = change.call_args.args
+    # 準備済み・待機・構築中の文書は対象にしない（D-7162）。
+    assert "WHERE state IN ('NOT_BUILT','STALE','FAILED')" in sql
+    assert "kb-a" in binds.values() and binds["filter_document_id"] == "doc-a"
+    assert binds["build_actor"]
 
 
 @pytest.mark.asyncio
@@ -95,7 +88,7 @@ async def test_changed_body_is_not_returned_as_the_cached_original() -> None:
 
     class Oracle:
         async def _fetch_all(self, sql: str, binds: Any) -> Any:
-            assert "wiki_build_enabled" in sql and "kb-a" in binds.values()
+            assert "rag_document_knowledge_bases" in sql and "kb-a" in binds.values()
             return [
                 {
                     "chunk_id": unit.source_chunk_ids[0],

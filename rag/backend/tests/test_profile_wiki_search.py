@@ -129,7 +129,7 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     assert by_id[U["b1"]].relation_count == 1
     summaries.assert_awaited_once_with("a,b", [u.id for u in result.items])
     embed.assert_awaited_once_with(["質問"], input_type="SEARCH_QUERY")
-    resolve.assert_awaited_once_with({"knowledge_base_id": "a,b"}, require_build_enabled=False)
+    resolve.assert_awaited_once_with({"knowledge_base_id": "a,b"})
     assert keyword.await_count == 1
 
 
@@ -154,7 +154,7 @@ async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
     first = await scope.original(ref.unit_id)
     assert first.chunks[0].text == page.unit.text and first.context != page.unit.text
     assert await scope.selected([ref], {"knowledge_base_id": "a,b"}) == [chunk]
-    originals.assert_awaited_with([page], {"knowledge_base_id": "a"}, require_build_enabled=False)
+    originals.assert_awaited_with([page], {"knowledge_base_id": "a"})
     handoff = WikiHandoff("p", (ref,), (chunk,))
     monkeypatch.setattr(WikiExplorer, "for_profile", AsyncMock(return_value=scope))
     await handoff.recheck(scope.oracle, {"knowledge_base_id": "a"})

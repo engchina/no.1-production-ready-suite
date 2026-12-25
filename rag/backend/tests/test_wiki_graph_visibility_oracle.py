@@ -33,7 +33,6 @@ async def test_same_access_change_gates_wiki_results_and_whole_graph_build() -> 
     try:
         kb = await db.create_knowledge_base(name=uuid4().hex)
         wiki = WikiStore(db)
-        await wiki.set_enabled(kb.id, True)
         docs = []
         for label in ("甲", "乙"):
             did, _, _ = await _indexed_document(db, knowledge_base_id=kb.id, token=uuid4().hex)

@@ -48,7 +48,6 @@ def test_reingestion_invalidates_wiki_and_deletion_removes_rebuilt_pages() -> No
         assert (
             _ingest_document(did, headers=NO_TENANT_HEADERS).json()["data"]["status"] == "INDEXED"
         )
-        asyncio.run(wiki.set_enabled(kb.id, True))
         old, _ = asyncio.run(_publish(wiki, did, "初回の案内"))
         filters = {"knowledge_base_id": kb.id}
         scope = asyncio.run(wiki.resolve(filters))

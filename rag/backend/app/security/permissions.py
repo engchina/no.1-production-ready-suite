@@ -541,9 +541,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
-    ("PUT", f"{_KB}/wiki"): _any(WIKI_BUILD),
-    ("POST", f"{_KB}/wiki/retry"): _any(WIKI_BUILD),
-    ("POST", f"{_KB}/wiki/documents/{{document_id}}/retry"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/build"): _any(WIKI_BUILD),
+    ("POST", f"{_KB}/wiki/documents/{{document_id}}/build"): _any(WIKI_BUILD),
     # KB 詳細の Wiki の図（#5502）。
     ("GET", f"{_KB}/wiki/graph"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/document-count"): _any(MENU_KNOWLEDGE_BASES),

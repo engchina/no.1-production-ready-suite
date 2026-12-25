@@ -9029,8 +9029,7 @@ class OracleClient:
     ) -> KnowledgeBaseDetail:
         """Oracle knowledge base table へ行を作成する。
 
-        `retrieval_config` は空で作る。サーバーが管理する保存値で、Wiki の構築の指定は
-        `WikiStore.set_enabled` だけが書く(#6189)。
+        `retrieval_config` は空で作る(サーバーが管理する保存値。#6189)。
         """
         now = datetime.now(UTC)
         knowledge_base = StoredKnowledgeBase(

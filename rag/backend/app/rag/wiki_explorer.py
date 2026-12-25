@@ -131,9 +131,7 @@ class WikiExplorer:
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
         store = WikiStore(self.oracle)
         with _stage("Wiki: 目録の読み込み"):
-            scope = await store.resolve(
-                {**(filters or {}), "knowledge_base_id": ids}, require_build_enabled=False
-            )
+            scope = await store.resolve({**(filters or {}), "knowledge_base_id": ids})
         if scope.sources:
             with _stage("Wiki: 質問のベクトル化"):
                 vector = (
@@ -239,7 +237,7 @@ class WikiExplorer:
                 raise HTTPException(409, "選択した原文を現在の検索範囲で確認できません。")
             ids = ",".join(sorted(permitted))
         chunks = await WikiStore(self.oracle).read_sources(
-            pages, {**filters, "knowledge_base_id": ids}, require_build_enabled=False
+            pages, {**filters, "knowledge_base_id": ids}
         )
         if {c.chunk_id for c in chunks} != {sid for p in pages for sid in p.unit.source_chunk_ids}:
             raise HTTPException(
