@@ -56,8 +56,8 @@ test("history request URL maps the common filters to the backend parameters", ()
   assert.equal(
     historyRequestUrl({ offset: 0, limit: 25, filters: DEFAULT_HISTORY_FILTERS }, now),
     // 種類の既定は「品質評価以外」（品質評価の Run が MCP で呼んだ実行を既定で隠す。#1986）。
-    // 期間の既定は 3 製品で共通の過去 7 日（#3386）。
-    "/api/nl2sql/history?limit=25&offset=0&kind=not_evaluation&since=2026-10-08T12%3A00%3A00.000Z"
+    // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。
+    "/api/nl2sql/history?limit=25&offset=0&kind=not_evaluation&since=2026-10-14T12%3A00%3A00.000Z"
   );
   assert.equal(
     historyRequestUrl({ offset: 0, limit: 25, filters: { ...DEFAULT_HISTORY_FILTERS, kind: "all", period: "all" } }, now),
@@ -92,12 +92,12 @@ test("stored filters fall back to the defaults when an old or broken value is re
   );
   assert.equal(hasActiveHistoryFilters(DEFAULT_HISTORY_FILTERS), false);
   assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, search: "  " }), false);
-  // 期間は既定（過去 7 日）が基準。「すべて」を選ぶと既定からの変更として数える（#3386）。
+  // 期間は既定（過去 24 時間）が基準。「すべて」を選ぶと既定からの変更として数える（#3386）。
   assert.equal(DEFAULT_HISTORY_FILTERS.period, DEFAULT_RUN_PERIOD);
-  assert.equal(DEFAULT_RUN_PERIOD, "7d");
-  assert.equal(normalizeHistoryFilters({}).period, "7d");
+  assert.equal(DEFAULT_RUN_PERIOD, "24h");
+  assert.equal(normalizeHistoryFilters({}).period, "24h");
   assert.equal(normalizeHistoryFilters({ period: "all" }).period, "all");
-  assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "7d" }), false);
+  assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "24h" }), false);
   assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "all" }), true);
   assert.equal(hasActiveNonPeriodHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "all" }), false);
   // 件数の「N 件（全 M 件）」は期間で絞っていれば既定の 7 日でも出し、「すべて」なら出さない。
