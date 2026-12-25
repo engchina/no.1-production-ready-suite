@@ -129,6 +129,7 @@ class WikiExplorer:
             )
         for rank, item in enumerate(keywords["items"], 1):
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
+        cut = keywords["total"] > depth
         store = WikiStore(self.oracle)
         with _stage("Wiki: 目録の読み込み"):
             scope = await store.resolve({**(filters or {}), "knowledge_base_id": ids})
@@ -144,6 +145,8 @@ class WikiExplorer:
                     min_similarity=self.settings.rag_min_similarity,
                     limit=depth,
                 )
+            # 意味の検索は総数を数えないので、上限まで返ったら切れたとみなす。
+            cut = cut or len(pages) >= depth
             names = {row["document_id"]: row["title"] for row in scope.catalog}
             for rank, page in enumerate(pages, 1):
                 unit = page.unit
@@ -157,7 +160,6 @@ class WikiExplorer:
                     ),
                 )
                 hit.vector_rank = rank
-        total = len(hits)
         weights = self.settings.rag_rrf_method_ratio
         k = self.settings.rag_rrf_k
 
@@ -169,9 +171,10 @@ class WikiExplorer:
             )
 
         with _stage("検索結果の統合（RRF）"):
-            ordered = sorted(
+            ranked = sorted(
                 hits.values(), key=lambda hit: (-score(hit), hit.vector_rank or depth + 1, hit.id)
-            )[offset : offset + limit]
+            )
+        ordered = ranked[offset : offset + limit]
         if ordered:
             with _stage("Wiki: 要約と関係の読み込み"):
                 memberships, summaries = await asyncio.gather(
@@ -187,7 +190,13 @@ class WikiExplorer:
                 if summary is not None:
                     hit.excerpt = str(summary.get("excerpt") or "")
                     hit.relation_count = int(summary.get("relation_count") or 0)
-        return WikiSearchHits(items=ordered, total=total, offset=offset)
+        return WikiSearchHits(
+            items=ordered,
+            total=len(ranked),
+            offset=offset,
+            hit_ids=[hit.id for hit in ranked],
+            candidate_limit=depth if cut else None,
+        )
 
     async def original(self, unit_id: str) -> WikiOriginal:
         row = (await self.graph.pages_by_unit(self.ids, [unit_id])).get(unit_id)

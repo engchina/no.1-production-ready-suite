@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
 
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient, _execute
@@ -146,6 +147,37 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links(
     assert (first_a, second_a, "same_document") in linked
     assert all(scope != "cross_document" for _, _, scope in linked)
     assert all(first_c not in (source, target) for source, target, _ in linked)
+    # 図の候補: 当たりが先、直接の隣が後。文書への参照は文書の節点（#7177）。
+    around_hit = await graph.neighborhood(kb.id, [first_a, first_c])
+    assert [(n["id"], n["kind"], n["owner_id"]) for n in around_hit["nodes"]][0] == (
+        first_a,
+        "unit",
+        None,
+    )
+    assert {(n["id"], n["owner_id"]) for n in around_hit["nodes"][1:]} == {
+        (second_a, first_a),
+        (b, first_a),
+    }
+    assert {(c["source_id"], c["target_id"]) for c in around_hit["connections"]} == {
+        (first_a, second_a),
+        (first_a, b),
+    }
+    # 図の件数の設定の上限（5,000 件）を渡しても、SQL の IN と bind の上限に当たらない。
+    scope = await graph._scope(kb.id)
+    fake = {uuid4().hex * 2: (uuid4().hex, a) for _ in range(GRAPH_DISPLAY_NODES_LIMIT)}
+    wide = replace(
+        scope,
+        units={**scope.units, **fake},
+        pages={**scope.pages, **{page: (uid, did) for uid, (page, did) in fake.items()}},
+        refs={},
+    )
+    links = await graph._direct_links(wide, [first_a, *fake])
+    assert len(links) == len(fake) + 1 and links[first_a]
+    refs = await graph._unit_refs(wide, [scope.units[first_a][0], *(p for p, _ in fake.values())])
+    assert [ref["id"] for ref in refs.values()] == [first_a]
+    assert {
+        (link["source_id"], link["target_id"]) for link in await graph.document_links(kb.id, [a, b])
+    } == {(a, b)}
     found = await graph.search(kb.id, "SyntheticGraphBeta", offset=0, limit=25)
     assert found["total"] == len(pages_b) and {i["document_id"] for i in found["items"]} == {b}
     assert (await graph.search(kb.id, "syntheticgraphgamma", offset=0, limit=25))["total"] == 0

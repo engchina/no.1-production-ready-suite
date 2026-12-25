@@ -1,4 +1,4 @@
-"""複数 KB の公開図を実 HTTP で再取得し、ページ間の閲覧範囲の変化を確かめる。"""
+"""複数 KB の公開図を実 HTTP で再取得し、続きの要求までの閲覧範囲の変化を確かめる。"""
 
 import asyncio
 import json
@@ -16,7 +16,7 @@ import pytest
 import uvicorn
 from fastapi import Depends, FastAPI
 
-from app.api.routes.graph_search import router
+from app.api.routes.graph_search import kb_router, router
 from app.clients.graph_candidate import create_property_graph
 from app.clients.graph_candidate_cleanup import property_graph
 from app.clients.oracle import (
@@ -195,6 +195,7 @@ async def graph(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
 
     app = FastAPI()
     app.include_router(router, dependencies=[Depends(scope)])
+    app.include_router(kb_router, dependencies=[Depends(scope)])
 
     def publish(conn: OracleConnectionProtocol) -> None:
         _publish(conn, left, docs[left], a)
@@ -242,107 +243,55 @@ async def graph(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
                 await db._run_transaction(cleanup)
 
 
-async def test_revocation_invalidates_cursor_and_filters_new_search(graph: Graph) -> None:
+async def test_growing_the_limit_reaches_every_readable_item(graph: Graph) -> None:
+    """続きは件数を増やした同じ要求で、最後まで届く。総数と順は変わらない（D-7176）。"""
+    whole = await graph.read(limit=30)
+    assert len(whole["nodes"]) == 8 and len(whole["edges"]) == 2
+    assert whole["total"] == 8 and whole["next_limit"] is None
+    shown: list[str] = []
+    for limit in (1, 3, 6, 8):
+        page = await graph.read(limit=limit)
+        ids = [node["id"] for node in page["nodes"]]
+        assert len(ids) == limit and ids[: len(shown)] == shown
+        assert page["total"] == 8 and not page["truncated"]
+        assert bool(page["next_limit"]) == (limit < 8)
+        shown = ids
+    for key in ("nodes", "edges", "evidence"):
+        assert page[key] == whole[key]
+
+
+async def test_revoked_kb_disappears_from_the_next_request_and_the_total(graph: Graph) -> None:
     original = graph.actor
-    other = replace(original, user_uuid=uuid4().hex)
-    graph.actor = other
-    unaffected = await graph.read()
-    assert unaffected["next_cursor"]
-    graph.actor = original
-    page = await graph.read()
-    assert page["next_cursor"]
+    assert (await graph.read())["total"] == 8
     graph.restrict()
-    await graph.read(409, cursor=page["next_cursor"])
     visible = await graph.read(limit=30)
+    assert visible["total"] == 4
     for key in ["nodes", "edges", "evidence"]:
         assert {x["kb_id"] for x in visible[key]} == {graph.a}
-    graph.actor = other
-    assert (await graph.read(cursor=unaffected["next_cursor"]))["page"] == 2
+    graph.actor = original
     assert graph.hidden in json.dumps(await graph.read(limit=30))
 
 
-async def test_unchanged_grants_round_trip_all_pages(graph: Graph) -> None:
-    whole = await graph.read(limit=30)
-    assert len(whole["nodes"]) == 8 and len(whole["edges"]) == 2
-    pages = [await graph.read()]
-    while cursor := pages[-1]["next_cursor"]:
-        assert len(pages) < 8
-        page = await graph.read(cursor=cursor)
-        assert page["page"] == len(pages) + 1
-        pages.append(page)
-    assert len(pages) > 1
-    for key in ("nodes", "edges", "evidence"):
-        assert {item["id"] for page in pages for item in page[key]} == {
-            item["id"] for item in whole[key]
-        }
-    previous = await graph.read(cursor=pages[-1]["previous_cursor"])
-    assert previous["nodes"] == pages[-2]["nodes"]
-
-
-async def test_previous_page_rechecks_document_access_with_both_kbs_granted(graph: Graph) -> None:
-    first = await graph.read()
-    second = await graph.read(cursor=first["next_cursor"])
-    assert second["previous_cursor"]
+async def test_unreadable_document_is_not_counted_with_both_kbs_granted(graph: Graph) -> None:
     graph.actor = replace(graph.actor, allowed_document_ids=frozenset({graph.doc}))
-    await graph.read(409, cursor=second["previous_cursor"])
     visible = await graph.read(limit=30)
     assert {ref["document_id"] for ref in visible["evidence"]} == {graph.doc}
-    assert graph.hidden not in json.dumps(visible)
+    assert visible["total"] == 4 and graph.hidden not in json.dumps(visible)
 
 
 async def test_lost_profile_access_outweighs_retained_kb_permissions(graph: Graph) -> None:
-    first = await graph.read()
-    assert first["next_cursor"]
+    await graph.read()
     graph.actor = replace(graph.actor, allowed_search_answer_profile_ids=frozenset())
-    await graph.read(404, cursor=first["next_cursor"])
+    await graph.read(404)
     await graph.read(404, kb_ids=[graph.a])
 
 
 async def test_explicit_revoked_scope_is_not_silently_narrowed(graph: Graph) -> None:
     selected = [graph.a, graph.b]
-    first = await graph.read(kb_ids=selected)
-    assert first["next_cursor"]
+    await graph.read(kb_ids=selected)
     graph.restrict()
-    await graph.read(404, cursor=first["next_cursor"], kb_ids=selected)
+    await graph.read(404, kb_ids=selected)
     await graph.read(404, kb_ids=[graph.b])
-
-
-async def test_revocation_outside_selected_kb_keeps_cursor_usable(graph: Graph) -> None:
-    first = await graph.read(kb_ids=[graph.a])
-    assert first["next_cursor"]
-    graph.restrict()
-    second = await graph.read(cursor=first["next_cursor"], kb_ids=[graph.a])
-    assert second["page"] == 2 and second["nodes"]
-
-
-async def test_expanded_grants_require_new_query_for_new_ranking(graph: Graph) -> None:
-    original = graph.actor
-    graph.restrict()
-    first = await graph.read()
-    assert first["next_cursor"]
-    graph.actor = original
-    await graph.read(409, cursor=first["next_cursor"])
-    assert graph.hidden in json.dumps(await graph.read(limit=30))
-
-
-async def test_cursor_is_personal_even_for_same_scope(graph: Graph) -> None:
-    first = await graph.read()
-    assert first["next_cursor"]
-    graph.actor = replace(graph.actor, user_uuid=uuid4().hex)
-    await graph.read(409, cursor=first["next_cursor"])
-    fresh = await graph.read()
-    assert fresh["nodes"] == first["nodes"]
-
-
-async def test_export_reauthorizes_all_items_without_partial_download(graph: Graph) -> None:
-    both = await graph.read(limit=30)
-    kept = await graph.read(kb_ids=[graph.a], limit=30)
-    exported = await graph.read(endpoint="export", format="json", items=both["fingerprints"])
-    assert len(exported["evidence"]) == 2
-    graph.restrict()
-    await graph.read(409, endpoint="export", format="json", items=both["fingerprints"])
-    allowed = await graph.read(endpoint="export", format="json", items=kept["fingerprints"])
-    assert allowed["evidence"] == kept["evidence"]
 
 
 @pytest.mark.parametrize("endpoint", ["neighbors", "paths"])
@@ -358,8 +307,80 @@ async def test_saved_endpoints_cannot_expose_revoked_relations(graph: Graph, end
     assert edge["id"] in {item["id"] for item in allowed["edges"]}
     graph.restrict()
     denied = await graph.read(endpoint=endpoint, **args)
-    for key in ("nodes", "edges", "paths", "evidence", "source_labels", "fingerprints"):
+    for key in ("nodes", "edges", "paths", "evidence", "source_labels"):
         assert not denied[key]
+
+
+async def test_names_find_only_readable_items_with_their_relations(graph: Graph) -> None:
+    """名前の検索は、図に出ていないものも見つけ、読めないものは件数にも出さない（D-7176）。"""
+    nodes = {node["id"]: node for node in (await graph.read(limit=30))["nodes"]}
+    url = f"/knowledge-bases/{graph.b}/graph/find"
+
+    async def find(name: str, **args: Any) -> httpx.Response:
+        return await graph.client.post(url, json={"name": name, **args})
+
+    data = (await find(f"{graph.hidden.upper()}-1", limit=1)).json()["data"]
+    assert [nodes[key]["label"] for key in data["hits"]] == [f"{graph.hidden}-1"]
+    assert data["total"] == 1 and len(data["nodes"]) == 2 and len(data["edges"]) == 1
+    data = (await find(graph.hidden, limit=3)).json()["data"]
+    assert data["total"] == 4 and data["next_limit"]
+    graph.actor = replace(graph.actor, allowed_document_ids=frozenset({graph.doc}))
+    data = (await find(graph.hidden)).json()["data"]
+    assert data["total"] == 0 and not data["nodes"]
+    graph.restrict()
+    assert (await find(graph.hidden)).status_code == 404
+
+
+async def test_an_unreadable_relation_between_readable_items_leaves_no_trace(graph: Graph) -> None:
+    """両端は読めるが関係は読めないとき、並び・件数・相手のどれからも分からない（D-7176）。"""
+    nodes = {
+        node["label"]: node["id"]
+        for node in (await graph.read(kb_ids=[graph.b], limit=30))["nodes"]
+    }
+    center, other = nodes[f"{graph.hidden}-4"], nodes[f"{graph.hidden}-3"]
+
+    async def responses() -> list[dict[str, Any]]:
+        find = await graph.client.post(
+            f"/knowledge-bases/{graph.b}/graph/find", json={"name": f"{graph.hidden}-4"}
+        )
+        return [
+            await graph.read(kb_ids=[graph.b], limit=2),
+            await graph.read(kb_ids=[graph.b], limit=30),
+            find.json()["data"],
+            await graph.read(endpoint="neighbors", node_id=center),
+            await graph.read(endpoint="paths", source_id=center, target_id=other),
+        ]
+
+    before = await responses()
+
+    def hide(conn: OracleConnectionProtocol) -> None:
+        row = _fetch_one(
+            conn,
+            """SELECT build_id,JSON_SERIALIZE(edge_json) AS payload FROM rag_kb_graph_edges
+            WHERE knowledge_base_id=:kb AND edge_id=1""",
+            {"kb": graph.b},
+        )
+        assert row
+        payload = json.loads(str(row["payload"]))
+        # 根拠の 1 つが、今は読めない原文を指す関係。
+        payload["evidence"].append({**payload["evidence"][0], "chunk_id": uuid4().hex})
+        for number in range(2, 6):
+            _execute(
+                conn,
+                """INSERT INTO rag_kb_graph_edges
+            (knowledge_base_id,build_id,edge_id,source_id,target_id,edge_json)
+            VALUES(:kb,:job,:id,4,3,JSON(:payload))""",
+                {
+                    "kb": graph.b,
+                    "job": row["build_id"],
+                    "id": number,
+                    "payload": json.dumps(payload),
+                },
+            )
+
+    await OracleClient()._run_transaction(hide)
+    assert await responses() == before
+    assert [node["id"] for node in before[2]["nodes"]] == [center]
 
 
 async def test_undirected_relation_is_followed_against_its_stored_direction(graph: Graph) -> None:
@@ -404,23 +425,20 @@ async def test_undirected_relation_is_followed_against_its_stored_direction(grap
 
 
 async def test_profile_membership_change_rechecks_scope_in_oracle(graph: Graph) -> None:
-    first = await graph.read()
-    assert first["next_cursor"]
+    await graph.read()
     await OracleClient().update_search_answer_profile(
         graph.profile,
         config=SearchAnswerProfileConfig(knowledge_base_ids=[graph.a]),
         update_fields={"config"},
     )
-    await graph.read(409, cursor=first["next_cursor"])
     await graph.read(404, kb_ids=[graph.b])
     assert {node["kb_id"] for node in (await graph.read(limit=30))["nodes"]} == {graph.a}
 
 
-async def test_archived_kb_cannot_be_reopened_with_saved_cursor(graph: Graph) -> None:
-    first = await graph.read(kb_ids=[graph.b])
-    assert first["next_cursor"]
+async def test_archived_kb_is_not_shown_again(graph: Graph) -> None:
+    await graph.read(kb_ids=[graph.b])
     await OracleClient().archive_knowledge_base(graph.b)
-    await graph.read(404, kb_ids=[graph.b], cursor=first["next_cursor"])
+    await graph.read(404, kb_ids=[graph.b])
     current = await graph.read(limit=30)
     assert graph.hidden not in json.dumps(current)
     assert len(current["nodes"]) == 4
@@ -429,10 +447,7 @@ async def test_archived_kb_cannot_be_reopened_with_saved_cursor(graph: Graph) ->
 async def test_superseded_document_drops_nodes_without_kb_revocation(graph: Graph) -> None:
     first = await graph.read(limit=30)
     old = next(ref["document_id"] for ref in first["evidence"] if ref["kb_id"] == graph.b)
-    page = await graph.read(kb_ids=[graph.b])
-    assert page["next_cursor"]
     await OracleClient().set_document_superseded_by(old, graph.doc)
-    await graph.read(409, kb_ids=[graph.b], cursor=page["next_cursor"])
     empty = await graph.read(kb_ids=[graph.b])
     assert not empty["nodes"] and not empty["edges"] and not empty["evidence"]
     assert graph.hidden not in json.dumps(empty)

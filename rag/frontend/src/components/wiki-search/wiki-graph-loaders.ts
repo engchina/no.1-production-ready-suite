@@ -1,8 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import type { WikiGraphRelation, WikiGraphRelationItem, WikiGraphTreeNode } from "@/lib/api";
-import { WIKI_GRAPH_SETTINGS } from "./wiki-graph-settings";
 import { edgeKey, type WikiExpansion, type WikiGraphEdge, type WikiGraphNode, type WikiNeighbor } from "./wiki-graph-model";
-import { wikiApi, type WikiDocumentGraph, type WikiRelations, type WikiScope, type WikiUnitConnection } from "./wiki-api";
+import { wikiApi, type GraphDisplay, type WikiDocumentGraph, type WikiNeighborhood, type WikiRelations, type WikiScope, type WikiUnitConnection } from "./wiki-api";
 
 /** 関係の種類（「構成」と、案内の依存・別の文書への参照の種類）。 */
 export const WIKI_RELATION_KINDS: readonly WikiGraphRelation[] = ["reference", "prerequisite", "exception", "continuation", "expected_result", "warning"];
@@ -56,7 +55,7 @@ export function relationNeighbors(owner: string, items: readonly WikiGraphRelati
 }
 
 /** 文書の間の参照を線にする（向き・種類ごとに件数をまとめた 1 本）。 */
-export function documentLinks(graph: WikiDocumentGraph): WikiGraphEdge[] {
+export function documentLinks(graph: Pick<WikiDocumentGraph, "links">): WikiGraphEdge[] {
   return graph.links.map((link) => ({
     id: edgeKey(link.source_id, link.relation, link.target_id), source: link.source_id, target: link.target_id,
     kind: link.relation, scope: "cross_document", count: link.count,
@@ -70,11 +69,40 @@ export function connectionEdges(links: readonly WikiUnitConnection[]): WikiGraph
   }));
 }
 
-/** 文書の参照の相手（文書の展開と、図内検索で足した文書の線で使い回す）。 */
-export function fetchDocumentNeighbors(client: QueryClient, scope: WikiScope, id: string): Promise<WikiDocumentGraph> {
+/** 図に順に足す候補の 1 回分（文書の一覧の 1 ページ、または検索に当たった原文とその隣の全部）。 */
+export interface WikiRootPage {
+  nodes: WikiGraphNode[];
+  edges: WikiGraphEdge[];
+  total: number;
+  /** `edges` に、候補どうしの関係がすべて入っている（図を始めるときに照会し直さない）。 */
+  connected: boolean;
+}
+export function documentRoots(graph: WikiDocumentGraph): WikiRootPage {
+  return { nodes: graph.documents.map(documentNode), edges: documentLinks(graph), total: graph.total, connected: true };
+}
+export function hitRoots(found: WikiNeighborhood): WikiRootPage {
+  const nodes = found.nodes.map((item) => ({
+    ...(item.kind === "document" ? documentNode({ id: item.id, document_id: item.document_id, name: item.document_name }) : unitNode(item)),
+    owner: item.owner_id ?? undefined,
+  }));
+  return { nodes, edges: connectionEdges(found.connections), total: nodes.length, connected: false };
+}
+
+/** 文書の参照の相手を、`page` 件ずつ最後まで読む（文書の展開で使い回す）。 */
+export function fetchDocumentNeighbors(client: QueryClient, scope: WikiScope, id: string, page: number): Promise<Pick<WikiDocumentGraph, "documents" | "links">> {
   return client.fetchQuery({
     queryKey: documentNeighborsKey(scope, id),
-    queryFn: ({ signal }) => wikiApi.documentGraph(scope, 0, 100, id, signal),
+    queryFn: async ({ signal }) => {
+      const documents: WikiDocumentGraph["documents"] = [];
+      const links: WikiDocumentGraph["links"] = [];
+      for (let more = true; more; ) {
+        const next = await wikiApi.documentGraph(scope, documents.length, page, id, signal);
+        documents.push(...next.documents);
+        links.push(...next.links);
+        more = next.has_more && next.documents.length > 0;
+      }
+      return { documents, links };
+    },
     staleTime: 60_000,
   });
 }
@@ -93,8 +121,7 @@ interface Loaded {
  * 展開元の隣接の次の分を読む。単位は関係を 1 回で取り切る。章節は構成を 1 段ずつ、文書は構成と
  * 参照でつながる文書（構成を読み終えてから）。`kinds` は「関係の種類を選んで展開」で選んだ種類。
  */
-export async function loadNeighbors(client: QueryClient, scope: WikiScope, node: WikiGraphNode, previous: WikiExpansion | undefined, kinds?: readonly string[]): Promise<Loaded> {
-  const batch = WIKI_GRAPH_SETTINGS.expandBatch;
+export async function loadNeighbors(client: QueryClient, scope: WikiScope, display: GraphDisplay, node: WikiGraphNode, previous: WikiExpansion | undefined, kinds?: readonly string[]): Promise<Loaded> {
   if (node.kind === "unit") {
     const relations = await fetchAllRelations(client, scope, node.id);
     const neighbors = relationNeighbors(node.id, relations.items, kinds);
@@ -103,11 +130,11 @@ export async function loadNeighbors(client: QueryClient, scope: WikiScope, node:
   const wantsContains = !kinds || kinds.includes("contains");
   const loadedChildren = previous?.neighbors.filter((item) => item.edge.kind === "contains").length ?? 0;
   let neighbors: WikiNeighbor[] = [];
-  // 構成は 1 段を 25 件ずつ読む（読み終えたかは前の展開の記録で分かる）。
+  // 構成は 1 段を 1 回の展開の件数ずつ読む（読み終えたかは前の展開の記録で分かる）。
   let treeComplete = !wantsContains || Boolean(previous?.complete);
   let total: number | undefined;
   if (wantsContains && !treeComplete) {
-    const page = await wikiApi.tree(scope, node.document_id, node.kind === "section" ? node.id : null, loadedChildren, batch);
+    const page = await wikiApi.tree(scope, node.document_id, node.kind === "section" ? node.id : null, loadedChildren, display.expand_nodes);
     neighbors = containsNeighbors(node.id, page.items);
     total = page.total;
     treeComplete = loadedChildren + page.items.length >= page.total || !page.items.length;
@@ -115,7 +142,7 @@ export async function loadNeighbors(client: QueryClient, scope: WikiScope, node:
   if (node.kind !== "document") return { neighbors, complete: treeComplete, total };
   const relationKinds = kinds?.filter((kind) => kind !== "contains");
   if (kinds && !relationKinds?.length) return { neighbors, complete: treeComplete, total };
-  const graph = await fetchDocumentNeighbors(client, scope, node.id);
+  const graph = await fetchDocumentNeighbors(client, scope, node.id, display.max_nodes);
   const docs = new Map(graph.documents.map((doc) => [doc.id, documentNode(doc)]));
   const linked = documentLinks(graph).flatMap((edge) => {
     if (relationKinds && !relationKinds.includes(edge.kind)) return [];

@@ -177,11 +177,9 @@ export interface GraphExplorerHandle {
    * ノードを選び、見えているかに関わらず中心に置いて、読める縮尺にする（#6055）。ツールバーの「選択を中心に表示」と
    * 同じ動き。詳細の「選択を中心に表示」のように、利用者が中心へ寄せることを求めた操作に使う。
    */
-  centerNode: (id: string) => void;
+  centerNode: (id: string, options?: { notify?: boolean }) => void;
   /** 図の全体を画布に収める。 */
   fit: () => void;
-  /** 表示中の要素と任意の画像を一度に取得する。ファイルへの保存と出力権限の照合は呼び出し側で行う。 */
-  snapshot: (png: boolean) => { ids: string[]; image?: Blob } | undefined;
 }
 
 export interface GraphExplorerProps {
@@ -486,7 +484,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const layoutId = useId();
   const layoutLabelsResolved = layouts?.labels;
   const storageKey = layouts?.preferenceKey ? "graph.layout." + layouts.preferenceKey : undefined;
-  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey, layouts?.defaultMode) }));
+  const [choice, setChoice] = useState<{ key?: string; mode: ExplorerLayout; held?: ExplorerLayout }>(
+    () => ({ key: storageKey, mode: readLayout(storageKey, layouts?.defaultMode) }));
   const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey, layouts?.defaultMode);
   const [radial, setRadial] = useState<{ key: string; id: string }>();
   const [pathOverride, setPathOverride] = useState<string>();
@@ -500,22 +499,32 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const pathKey = JSON.stringify([layoutKey, path]);
   const modes = (["force", "hierarchy", "radial", "circle", "path"] as const)
     .filter((value) => value === "force" || ((!layouts?.modes || layouts.modes.includes(value)) && (value !== "path" || path)));
-  const mode: ExplorerLayout = !layouts ? "force" : path && modes.includes("path") && pathOverride !== pathKey
-    ? "path" : modes.includes(preferred) && (preferred !== "radial" || center) ? preferred : "force";
+  const following = path && modes.includes("path") && pathOverride !== pathKey;
+  // 放射状は中心が決まるまで、今の並びのまま待つ（説明は選択欄の右）。まだ並べていない図は、選ぶ前か既定の配置で並べる。
+  const waiting = Boolean(layouts) && !following && preferred === "radial" && modes.includes("radial") && !center;
+  const asked = waiting ? choice.held ?? layouts?.defaultMode ?? "force" : preferred;
+  const mode: ExplorerLayout = !layouts ? "force" : following ? "path" : modes.includes(asked) ? asked : "force";
   const signature = JSON.stringify([mode, mode === "radial" && center, mode === "path" && path]);
   function changeLayout(next: ExplorerLayout) {
     setPathOverride(next === "path" ? undefined : pathKey);
     if (next === "path") return;
-    if (next === "radial") setRadial({ key: layoutKey, id: selectedNodes[0] });
-    setChoice({ key: storageKey, mode: next });
+    // 複数を選んでいるときは、中心が決まっていないものとして待つ。
+    if (next === "radial") setRadial(selectedNodes.length === 1 ? { key: layoutKey, id: selectedNodes[0] } : undefined);
+    setChoice({ key: storageKey, mode: next, held: mode === "radial" || mode === "path" ? undefined : mode });
     try { if (storageKey) localStorage.setItem(storageKey, next); } catch { /* 画面内の選択は保つ。 */ }
   }
 
+  const chosenCenter = selectedNodes.length === 1 ? selectedNodes[0] : undefined;
+  // `selection` は知らせるたびに作り直すので、ダブルクリックを待った後にも調べ直す。
+  useEffect(() => {
+    if (waiting && chosenCenter && !holding.current) setRadial({ key: layoutKey, id: chosenCenter });
+  }, [waiting, chosenCenter, layoutKey, selection]);
+
   // Cytoscape の購読は作り直さないので、最新の値とコールバックを読む。
   const multiText = { ...DEFAULT_GRAPH_MULTI_SELECT_LABELS, ...labels.multiSelect };
-  const latest = useRef({ onSelectionChange, onExpand, nodeById, labels, nodeKinds, multiText });
+  const latest = useRef({ onSelectionChange, onExpand, nodeById, labels, nodeKinds, multiText, waiting });
   useLayoutEffect(() => {
-    latest.current = { onSelectionChange, onExpand, nodeById, labels, nodeKinds, multiText };
+    latest.current = { onSelectionChange, onExpand, nodeById, labels, nodeKinds, multiText, waiting };
   });
 
   const describe = useCallback((id: string) => {
@@ -645,34 +654,18 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     setAnnouncement(latest.current.labels.announce(describe(id)));
   }, [describe]);
 
+  /** 呼び出し元が選択を更新済みの場合（`notify` が false）、図内検索の移動で詳細を開き直さない。 */
+  const chooseNode = useCallback((id: string, notify = true) => {
+    syncingSelection.current = !notify;
+    try { selectOnly(id); } finally { syncingSelection.current = false; }
+    if (!notify) { setSelection([id]); emphasize(); }
+  }, [selectOnly, emphasize]);
+
   useImperativeHandle(ref, () => ({
-    focusNode: (id: string, options?: { notify?: boolean }) => {
-      // 呼び出し元が選択を更新済みの場合、図内検索の移動で詳細を開き直さない。
-      syncingSelection.current = options?.notify === false;
-      try { selectOnly(id); } finally { syncingSelection.current = false; }
-      centerOn(id);
-    },
-    centerNode: (id: string) => { selectOnly(id); remember(); fitTo([id]); },
+    focusNode: (id: string, options?: { notify?: boolean }) => { chooseNode(id, options?.notify); centerOn(id); },
+    centerNode: (id: string, options?: { notify?: boolean }) => { chooseNode(id, options?.notify); remember(); fitTo([id]); },
     fit: () => { remember(); fitAll(true); },
-    snapshot: (png: boolean) => {
-      const cy = cyRef.current;
-      if (!cy || cy.destroyed()) return undefined;
-      const ids = cy.elements().not(".hidden").map((item) => item.id());
-      if (!png) return { ids };
-      // PNG は画面と異なる縮尺で描く。画面専用の点を拡大して出力しない。
-      const overview = cy.nodes(".overview");
-      try {
-        overview.removeClass("overview");
-        const image = cy.png({
-          output: "blob", full: true, maxWidth: 4096, maxHeight: 4096,
-          bg: getComputedStyle(frame.current ?? cy.container()!).backgroundColor,
-        });
-        return { ids, image };
-      } finally {
-        overview.addClass("overview");
-      }
-    },
-  }), [centerOn, fitAll, fitTo, remember, selectOnly]);
+  }), [centerOn, chooseNode, fitAll, fitTo, remember]);
 
   // 画布を作る（1 度だけ）。
   useEffect(() => {
@@ -721,7 +714,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       const id = node.id();
       setActive(id);
       setMenu(null);
-      holding.current = detailsClosed();
+      holding.current = detailsClosed() || latest.current.waiting;
       // 選択は tap の後に変わる（複数選択のモードでは外すこともある）ので、変わった後の状態で読み上げる。
       queueMicrotask(() => {
         if (!alive) return;
@@ -878,7 +871,17 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     cy.nodes(":locked").forEach((node) => { fixed.set(node.id(), { ...node.position() }); });
     if (fixed.size === cy.nodes().length) return routeDetours(cy);
     if (mode === "force") {
+      // 「位置を固定」したノードは配置でも動かず、下のずれを測れないので、配置の間だけ外す（#7176）。
+      const pinned = cy.nodes(":locked").unlock();
       cy.layout(layoutOptions(cy, fixed.size ? [...fixed].map(([nodeId, position]) => ({ nodeId, position })) : undefined)).run();
+      // fcose は固定した点も含めて全体を少しずらす。ずれを戻し、固定した点は元の位置にそろえる。
+      const [first] = fixed;
+      if (first) {
+        const moved = cy.getElementById(first[0]).position();
+        const [x, y] = [moved.x - first[1].x, moved.y - first[1].y];
+        cy.nodes().positions((node) => fixed.get(node.id()) ?? { x: node.position().x - x, y: node.position().y - y });
+      }
+      pinned.lock();
     } else {
       const positions = explorerPositions(mode, cy.nodes().map((node) => node.id()), usableEdges, fixed, center, path);
       cy.nodes().positions((node) => positions.get(node.id())!);
@@ -922,7 +925,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       laidOut.current = layoutKey;
       return;
     }
-    if (fresh || existing.size === 0 || applied.current !== signature) {
+    if (fresh || existing.size === 0 || (!waiting && applied.current !== signature)) {
       applied.current = signature;
       laidOut.current = layoutKey;
       arrange(cy);
@@ -953,7 +956,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       // 展開では拡大しない（今の縮尺を上限にして、足したノードが入るように動かす。読める縮尺より縮めない）。
       fitTo([...added, ...anchors], cy.zoom(), Math.min(cy.zoom(), GRAPH_READABLE_MIN_ZOOM));
     }
-  }, [nodes, edges, edgeKinds, layoutKey, nodeById, fitAll, fitTo, remember, stillFitted, hiddenEdgeKinds, signature, arrange]);
+  }, [nodes, edges, edgeKinds, layoutKey, nodeById, fitAll, fitTo, remember, stillFitted, hiddenEdgeKinds, signature, waiting, arrange]);
 
   // 関係の種類の絞り込み。
   useEffect(() => {
@@ -1223,12 +1226,19 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const legendKinds = nodeKinds.filter((kind) => !kind.legendHidden && kindCounts.get(kind.id));
   const presentEdgeKinds = edgeKinds.filter((kind) => edges.some((edge) => (edge.kinds ?? [edge.kind]).includes(kind.id) && nodeById.has(edge.source) && nodeById.has(edge.target)));
 
-  const layoutField = layoutLabelsResolved && <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
-    label={layoutLabelsResolved.label} value={mode} onValueChange={changeLayout} disabled={!nodes.length}
-    options={modes.map((value) => ({ value, label: layoutLabelsResolved[value],
-      disabled: value === "radial" && selectedNodes.length !== 1,
-      disabledReason: value === "radial" ? layoutLabelsResolved.needsCenter : undefined }))}
-    data-testid={testId ? `${testId}-layout` : undefined} />;
+  const layoutHintId = `${layoutId}-hint`;
+  const layoutHint = waiting && nodes.length > 0;
+  const layoutField = layoutLabelsResolved && <>
+    <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
+      label={layoutLabelsResolved.label} value={waiting ? "radial" : mode} onValueChange={changeLayout} disabled={!nodes.length}
+      options={modes.map((value) => ({ value, label: layoutLabelsResolved[value] }))}
+      describedBy={layoutHint ? layoutHintId : undefined}
+      data-testid={testId ? `${testId}-layout` : undefined} />
+    {/* 読み上げる領域は先に置き、文が無い間は幅も間隔も取らない。 */}
+    <span role="status" className="contents">
+      {layoutHint && <span id={layoutHintId} className="text-xs text-fg-muted" data-testid={testId ? `${testId}-layout-hint` : undefined}>{layoutLabelsResolved.needsCenter}</span>}
+    </span>
+  </>;
 
   return (
     <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>

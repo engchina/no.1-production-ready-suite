@@ -7,6 +7,14 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from app.clients import graph_query as query
+from app.clients.graph_authorized import (
+    AuthorizedEdge,
+    AuthorizedGraph,
+    AuthorizedNode,
+    Evidence,
+    ReadableGraph,
+    ReadableNode,
+)
 from app.clients.graph_query import GraphHead, GraphHits, GraphSource
 from app.rag import graph_lookup as lookup
 from app.rag.graph_build_config import (
@@ -49,8 +57,9 @@ def test_official_function_returns_originals_entities_and_relations(
     conn.cursor.return_value = cursor
     hits = query.query_graph(conn, HEAD, "合成の質問", limit=8)
     assert [hit.chunk_id for hit in hits.sources] == ["c7", "c3"]
-    # 見つかった関係の両端も、図に出すノードに含める。
-    assert hits.entities == [2, 4] and hits.relations == {5: "合成の関係"}
+    # 見つかった関係の両端は、関係を読めるときだけ出せるように分けて持つ。
+    assert hits.entities == [2] and hits.ends == {5: (2, 4)}
+    assert hits.relations == {5: "合成の関係"}
     sql, binds = cursor.execute.call_args.args
     # 読めない原文も使って回答を作る `generate_answer` は使わない。
     assert "generate_answer=>FALSE" in sql and "search_type=>'HYBRID'" in sql
@@ -138,14 +147,27 @@ def graphs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 def test_graphs_are_merged_by_rank_and_failures_are_kept(graphs: dict[str, Any]) -> None:
     a, b = (GraphSource(f"doc{i}", "v", f"c{i}", "h") for i in (1, 2))
-    graphs["A"] = GraphHits([a, b], [1], {5: "関係"})
-    graphs["B"] = GraphHits([b], [1], {})
+    graphs["A"] = GraphHits([a, b], [1], {5: "関係"}, {6: (7, 8), 5: (2, 1)})
+    graphs["B"] = GraphHits([b], [1, 3], {})
     graphs["C"] = RuntimeError("合成の失敗")
     found = lookup.find(Mock(), ["C", "B", "A", "none"], "質問", limit=5)
     assert list(found.sources) == [b, a] and found.searched == 2
-    assert found.only == {"A": {1, 99}, "B": {1, 99}}
+    assert found.only == {"A": {1, 2, 7, 8, 99}, "B": {1, 3, 99}}
     # 同じ番号でも KB と版が違えば別のノード・関係として扱う。
-    assert set(found.nodes) == {item_key(kb, "b", "n", 1) for kb in "AB"}
+    refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
+    graph = AuthorizedGraph(
+        tuple(
+            AuthorizedNode(kb, kb, "b", number, None, None, refs, "名前", "primary")
+            for kb, numbers in (("A", (1, 2, 7, 8)), ("B", (1, 3)))
+            for number in numbers
+        ),
+        (AuthorizedEdge("A", "A", "b", 5, None, None, refs, 2, 1),),
+        False,
+    )
+    shown = found.nodes(graph)
+    assert set(shown[:2]) == {item_key(kb, "b", "n", 1) for kb in "AB"}
+    # 読めない関係 6 の両端（7・8）は出さず、後ろの順位も下げない。
+    assert set(shown[2:]) == {item_key("A", "b", "n", 2), item_key("B", "b", "n", 3)}
     assert found.relations == {("A", "b", 5): "関係"}
     assert isinstance(found.error, RuntimeError)
 
@@ -205,3 +227,52 @@ def test_undirected_types_in_the_saved_config_open_both_directions(
     monkeypatch.setattr(lookup, "walk", walk)
     lookup.reach(Mock(), ["A"], item_key("A", "b", "n", 1), direction="out", hops=1)
     assert walk.call_args.kwargs["direction"] == expected
+
+
+def _readable(titles: dict[int, str], *edges: tuple[int, int]) -> ReadableGraph:
+    nodes = {number: ReadableNode(title, "型") for number, title in titles.items()}
+    return ReadableGraph(nodes, edges, "b", False)
+
+
+def test_overview_picks_the_most_connected_readable_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """読めるノードだけから、つながりの多い順に選ぶ。件数を増やしても前の順は変わらない（D-7176）。"""
+    # 99 は 2 と同じ名前の別のノード。黙って落とさず、残りに数える。
+    readable = {
+        "A": _readable({1: "甲", 2: "乙", 99: "乙"}, (2, 1), (2, 2), (2, 1)),
+        "B": _readable({1: "甲", 3: "丙"}, (1, 3)),
+    }
+    monkeypatch.setattr(lookup, "readable_graph", lambda _c, kb: readable.get(kb))
+    only, order, waiting = lookup.overview(Mock(), ["B", "A", "none"], 2)
+    assert order == [item_key("A", "b", "n", 2), item_key("A", "b", "n", 1)]
+    assert only == {"A": {1, 2}} and waiting == 3
+    more = lookup.overview(Mock(), ["A", "B"], 9)
+    assert more[1][:2] == order and len(more[1]) == 5 and more[2] == 0
+    assert more[0] == {"A": {1, 2, 99}, "B": {1, 3}}
+
+
+def test_names_are_matched_without_a_model_and_ordered_by_closeness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """読めるノードの名前だけを、表記の幅と大文字・小文字をそろえて比べる（D-7176）。"""
+    titles = {1: "合成 ABC 装置", 2: "ＡＢＣ", 3: "abc 部品", 4: "ABC 部品 2", 5: "別の名前"}
+    # 5 は 2 と 4 に直接つながる。4 は 3 よりつながりが多い。
+    graph = _readable(titles, (2, 5), (4, 5), (4, 4))
+    monkeypatch.setattr(lookup, "readable_graph", lambda _c, kb: graph if kb == "A" else None)
+    run = Mock(side_effect=AssertionError("モデルを呼ばない"))
+    monkeypatch.setattr(lookup, "query_graph", run)
+
+    def key(number: int) -> str:
+        return item_key("A", "b", "n", number)
+
+    found = lookup.named(Mock(), "A", "abc", 2, 9)
+    # 名前が同じもの、前方が一致するもの（つながりの多い順）の順。
+    assert found.order == [key(n) for n in (2, 4, 5)]
+    assert found.only == {"A": {2, 4, 5}} and found.waiting == 2
+    assert found.matched == {key(2), key(4)}
+    assert lookup.named(Mock(), "A", "部品 ABC", 9, 9).order == [key(n) for n in (4, 3, 5)]
+    # 直接つながるノードは、当たりと合わせた上限までにする。
+    assert lookup.named(Mock(), "A", "abc", 2, 2).order == [key(2), key(4)]
+    for name in ("無い名前", " "):
+        found = lookup.named(Mock(), "A", name, 9, 9)
+        assert not found.order and not found.matched and not found.waiting
+    assert lookup.named(Mock(), "none", "abc", 9, 9) == lookup.Named()

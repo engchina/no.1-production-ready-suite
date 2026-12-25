@@ -121,6 +121,8 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     ]
     assert set(stages) <= set(ANSWER_STEP_DISPLAY_NAMES)
     assert [u.id for u in result.items] == [U["a1"], U["b1"]]
+    # 図は一覧のページに関係なく、当たった単位の全部を同じ順で使う（#7177）。
+    assert result.hit_ids == [U["a1"], U["b1"]] and result.candidate_limit is None
     assert [u.knowledge_base_ids[0] for u in result.items] == ["a", "b"]
     by_id = {u.id: u for u in result.items}
     assert by_id[U["a1"]].excerpt == "合成の抜粋 a1。"
@@ -131,6 +133,15 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     embed.assert_awaited_once_with(["質問"], input_type="SEARCH_QUERY")
     resolve.assert_awaited_once_with({"knowledge_base_id": "a,b"})
     assert keyword.await_count == 1
+    second = await explorer.search("質問", 1, 1)
+    assert [u.id for u in second.items] == [U["b1"]] and second.hit_ids == result.hit_ids
+    # 候補の上限で切れたら、その件数を返す（総数を全部と見せない）。
+    depth = explorer.settings.rag_retrieval_query_limit
+    keyword.return_value = {"items": items, "total": depth + 1}
+    assert (await explorer.search("質問", 0, 5)).candidate_limit == depth
+    keyword.return_value = {"items": items, "total": 2}
+    vector.return_value = pages * depth
+    assert (await explorer.search("質問", 0, 5)).candidate_limit == depth
 
 
 async def test_handoff_rechecks_hash_bytes_and_access_after_selection(

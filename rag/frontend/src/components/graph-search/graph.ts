@@ -11,9 +11,8 @@ export type Node = Item & {
 export type Edge = Item & { directed?: boolean; source: string; target: string };
 export type Result = {
   source_labels?: Record<string, { file_name: string | null; chunk_index: number | null }>;
-  expandedDirection?: Direction;
-  preferNewEvidence?: boolean;
-  fingerprints?: Record<string, string>; elapsed_ms?: number;
+  /** 展開したときの条件（枝だけが持つ）。 */
+  expandedDirection?: Direction; expandedLimit?: number;
   nodes: Node[];
   edges: Edge[];
   evidence: {
@@ -21,115 +20,202 @@ export type Result = {
     chunk_id: string; element_ids: string[]; text: string;
   }[];
   paths: { nodes: string[]; edges: string[] }[];
-  partial: boolean; truncated: boolean; page?: number; previous_cursor?: string | null; next_cursor?: string | null;
+  partial: boolean; truncated: boolean;
+  /** 件数で切る前の数（全体の表示はエンティティ、隣は起点を除く数、名前の検索は当たり）。 */
+  total?: number | null;
+  /** 続きを出すときに渡す `limit`。無ければ、全部を出したか上限に達している。 */
+  next_limit?: number | null;
+  /** 図に同時に出せる数（サーバーの設定）。 */
+  max_nodes: number;
   strategy: GraphExecutedStrategy;
   /** 質問に近い順の原文の ID（`evidence` にある）。 */
   sources?: string[];
+  /** 名前で探したときに当たったエンティティ。ほかの `nodes` は、つながる相手。 */
+  hits?: string[];
 };
 
 export type Direction = "both" | "out" | "in";
-export type Search = { cursor?: string } & (
+export type Search = { limit?: number } & (
   | { op: "search"; mode: "question" | "browse"; question: string }
-  | { op: "neighbors"; node_id: string; direction: Direction; prefer_new_evidence?: true }
+  | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 
 export function searchGraph(scope: Scope, { op, ...input }: Search) {
   const base = scope.profileId ? "/api/graph" : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph`;
   const profile = scope.profileId ? { profile_id: scope.profileId, kb_ids: scope.kbId ? [scope.kbId] : undefined } : {};
-  const limits = { search: [2, 50], neighbors: [1, 20], paths: [4, 50] };
-  const [defaultHops, limit] = limits[op];
-  const max_hops = "prefer_new_evidence" in input && input.prefer_new_evidence ? 2 : defaultHops;
+  const max_hops = { search: 2, neighbors: 1, paths: 4 }[op];
   return request<Result>(`${base}/${op}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...profile, ...input, max_hops, limit }),
+    body: JSON.stringify({ ...profile, ...input, max_hops }),
     // 質問の検索はサーバー側で 60 秒まで待つ。
   }, "mode" in input && input.mode === "question" ? { timeoutMs: 70_000 } : {});
 }
 
-export type Layers = { base: Result; additions: Map<string, Result>; limitReached?: boolean };
+/** 公開中の Graph のエンティティを名前で探す（図に出ていないものも含む）。 */
+export function findGraph(kbId: string, name: string, limit: number | undefined, signal: AbortSignal) {
+  return request<Result>(`/api/knowledge-bases/${encodeURIComponent(kbId)}/graph/find`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, limit }), signal,
+  });
+}
 
-// 別の枝からも見える項目は、一方の枝を折りたたんでも残す。名前ではなく版と KB を含む ID で照合する。
-export function combine({ base, additions }: Layers) {
+/** 図の元になる結果に、展開した枝（起点の ID ごと）と、名前で探して足した分を重ねる。`removed` は「図から外す」で外したもの。 */
+export type Layers = { base: Result; additions: Map<string, Result>; found?: Result; removed?: ReadonlySet<string> };
+
+/** 結果を ID で重ねる。名前ではなく版と KB を含む ID で照合する。 */
+function stack(base: Result) {
   const nodes = new Map(base.nodes.map((n) => [n.id, n]));
   const edges = new Map(base.edges.map((e) => [e.id, e]));
   const evidence = new Map(base.evidence.map((e) => [e.id, e]));
   const source_labels = { ...base.source_labels };
-  const fingerprints = { ...base.fingerprints };
-  let elapsed = base.elapsed_ms;
-  let truncated = base.truncated, partial = base.partial;
+  let { truncated, partial } = base;
+  return {
+    nodes,
+    add(layer: Result) {
+      for (const node of layer.nodes) nodes.set(node.id, node);
+      for (const edge of layer.edges) edges.set(edge.id, edge);
+      for (const item of layer.evidence) {
+        evidence.set(item.id, item);
+        const label = layer.source_labels?.[item.id];
+        if (label) source_labels[item.id] = label;
+        else delete source_labels[item.id];
+      }
+      truncated ||= layer.truncated;
+      partial ||= layer.partial;
+    },
+    result: () => ({ ...base, source_labels, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial }),
+  };
+}
+
+// 別の枝からも見える項目は、一方の枝を折りたたんでも残す。
+export function combine({ base, additions, found }: Layers) {
+  const { nodes, add, result } = stack(base);
+  const hits = new Set(found?.hits);
+  for (const node of found?.nodes ?? []) if (hits.has(node.id)) nodes.set(node.id, node);
   // Map の走査中に末尾に加わるノードも調べる。各 ID は一度だけ走査し、枝の追加順に依存しない。
   for (const parent of nodes.keys()) {
     const branch = additions.get(parent);
-    if (!branch) continue;
-    for (const node of branch.nodes) nodes.set(node.id, node);
-    for (const edge of branch.edges) edges.set(edge.id, edge);
-    for (const item of branch.evidence) {
-      evidence.set(item.id, item);
-      const label = branch.source_labels?.[item.id];
-      if (label) source_labels[item.id] = label;
-      else delete source_labels[item.id];
-    }
-    Object.assign(fingerprints, branch.fingerprints);
-    if (branch.elapsed_ms != null) elapsed = (elapsed ?? 0) + branch.elapsed_ms;
-    truncated ||= branch.truncated;
-    partial ||= branch.partial;
+    if (branch) add(branch);
   }
-  return { ...base, source_labels, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
+  if (found) {
+    // 名前で探した分は、当たりと、いま図にあるものとの関係だけを出す。
+    const shown = found.nodes.filter((n) => hits.has(n.id));
+    const links = found.edges.filter((e) => nodes.has(e.source) && nodes.has(e.target));
+    const refs = new Set([...shown, ...links].flatMap((item) => item.evidence_ids));
+    add({ ...found, nodes: shown, edges: links, evidence: found.evidence.filter((ref) => refs.has(ref.id)) });
+  }
+  return result();
 }
 
-export function collapse(previous: Layers, id: string): Layers {
-  const additions = new Map(previous.additions);
+/** 図に出すノード。外したものは、上限の件数にも数えない。 */
+export function visible(layers: Layers) {
+  return combine(layers).nodes.filter((node) => !layers.removed?.has(node.id));
+}
+
+export function hide(layers: Layers, ids: readonly string[]): Layers {
+  return { ...layers, removed: new Set([...layers.removed ?? [], ...ids]) };
+}
+
+/** 外したものを戻す。上限に入りきらない分は外したまま残す。 */
+export function restore(layers: Layers): Layers {
+  return fitted(layers, { ...layers, removed: undefined });
+}
+
+export function collapse(layers: Layers, id: string): Layers {
+  const additions = new Map(layers.additions);
   additions.delete(id);
-  const reachable = new Set(combine({ ...previous, additions }).nodes.map((node) => node.id));
-  for (const parent of additions.keys()) if (!reachable.has(parent)) additions.delete(parent);
-  return { base: previous.base, additions };
+  return { ...layers, additions: reachable({ ...layers, additions }) };
 }
 
-export function expand(previous: Layers, id: string, result: Result, direction?: Direction, cursor?: string, preferNewEvidence = false): Layers {
+/** 名前で探して足した分を外す。 */
+export function clearFound(layers: Layers): Layers {
+  const next = { ...layers, found: undefined };
+  return { ...next, additions: reachable(next) };
+}
+
+/** 起点が図から消えた枝を捨てる。 */
+function reachable(layers: Layers) {
+  const shown = new Set(combine(layers).nodes.map((node) => node.id));
+  return new Map([...layers.additions].filter(([parent]) => shown.has(parent)));
+}
+
+/** 公開中の版が替わったか。別の版の項目は 1 つの図に混ぜない。 */
+function republished(previous: Layers, result: Result) {
   const versions = new Map(result.nodes.map((node) => [node.kb_id, node.build_id]));
-  if (result.partial || !result.nodes.some((node) => node.id === id)
-    || combine(previous).nodes.some((node) => versions.has(node.kb_id) && versions.get(node.kb_id) !== node.build_id)) {
-    return { base: result, additions: new Map() };
-  }
+  return combine(previous).nodes.some((node) => versions.has(node.kb_id) && versions.get(node.kb_id) !== node.build_id);
+}
+
+/** 原文が再取得されたら、以前の層も更新する。追加した枝を閉じても古い表示名を戻さない。 */
+function refresh(layer: Result, result: Result): Result {
   const incoming = new Map(result.evidence.map((e) => [e.id, e]));
-  function refresh(layer: Result): Result {
-    // 原文が再取得されたら、以前の層も更新する。追加した枝を閉じても古い表示名を戻さない。
-    const source_labels = { ...layer.source_labels };
-    for (const ref of layer.evidence) {
-      const current = incoming.get(ref.id);
-      if (!current) continue;
-      const label = result.source_labels?.[ref.id];
-      if (label && ref.kb_id === current.kb_id && ref.build_id === current.build_id && ref.document_id === current.document_id &&
-        ref.chunk_set_id === current.chunk_set_id && ref.chunk_id === current.chunk_id && ref.text === current.text) {
-        source_labels[ref.id] = label;
-      } else delete source_labels[ref.id];
-    }
-    return { ...layer, source_labels };
+  const source_labels = { ...layer.source_labels };
+  for (const ref of layer.evidence) {
+    const current = incoming.get(ref.id);
+    if (!current) continue;
+    const label = result.source_labels?.[ref.id];
+    if (label && ref.kb_id === current.kb_id && ref.build_id === current.build_id && ref.document_id === current.document_id &&
+      ref.chunk_set_id === current.chunk_set_id && ref.chunk_id === current.chunk_id && ref.text === current.text) {
+      source_labels[ref.id] = label;
+    } else delete source_labels[ref.id];
   }
-  const base = refresh(previous.base);
-  const additions = new Map([...previous.additions].map(([key, layer]) => [key, refresh(layer)]));
-  const prior = additions.get(id);
-  const branch = { ...result, expandedDirection: direction, preferNewEvidence };
-  if (cursor && prior?.next_cursor === cursor && prior.expandedDirection === direction && !!prior.preferNewEvidence === preferNewEvidence) {
-    const merged = combine({ base: prior, additions: new Map([[id, result]]) });
-    branch.nodes = merged.nodes;
-    branch.edges = merged.edges;
-    branch.evidence = merged.evidence;
-    branch.source_labels = merged.source_labels;
-    branch.fingerprints = merged.fingerprints;
-    branch.elapsed_ms = merged.elapsed_ms;
-    branch.truncated = merged.truncated;
-    branch.partial = merged.partial;
-    branch.paths = [...prior.paths, ...result.paths];
-  }
-  const next = { base, additions: new Map(additions).set(id, branch) };
-  const visible = combine(next).nodes;
-  if (visible.length > 300) return { base, additions, limitReached: true };
-  if (prior) {
-    const reachable = new Set(visible.map((node) => node.id));
-    for (const parent of next.additions.keys()) if (!reachable.has(parent)) next.additions.delete(parent);
-  }
-  return next;
+  return { ...layer, source_labels };
+}
+function refreshed({ base, additions, found, removed }: Layers, result: Result): Layers {
+  return {
+    removed, base: refresh(base, result), found: found && refresh(found, result),
+    additions: new Map([...additions].map(([key, layer]) => [key, refresh(layer, result)])),
+  };
+}
+
+/** 前から出ているものを残し、上限までの空きの分だけ足す。足せなかった分は、空いた後に同じ件数の要求で足せるようにする。 */
+function fitted(previous: Layers, next: Layers): Layers {
+  const shown = new Set(visible(previous).map((node) => node.id));
+  const nodes = visible(next);
+  const fresh = nodes.filter((node) => !shown.has(node.id)).map((node) => node.id);
+  const over = new Set(fresh.slice(Math.max(0, next.base.max_nodes - nodes.length + fresh.length)));
+  if (!over.size) return { ...next, additions: reachable(next) };
+  // 外してあったものは外したままにし、新しく来たものは層から除く。
+  const known = new Set(combine(previous).nodes.map((node) => node.id));
+  const removed = new Set([...next.removed ?? [], ...[...over].filter((id) => known.has(id))]);
+  const dropped = new Set([...over].filter((id) => !known.has(id)));
+  const trim = (layer: Result, again: number | null | undefined): Result => layer.nodes.some((node) => dropped.has(node.id)) ? {
+    ...layer, next_limit: again,
+    nodes: layer.nodes.filter((node) => !dropped.has(node.id)),
+    edges: layer.edges.filter((edge) => !dropped.has(edge.source) && !dropped.has(edge.target)),
+    paths: layer.paths.filter((path) => !path.nodes.some((id) => dropped.has(id))),
+  } : layer;
+  const layers = {
+    removed, base: trim(next.base, previous.base.next_limit),
+    additions: new Map([...next.additions].map(([id, branch]) => [id, trim(branch, branch.nodes.length - 1)])),
+    found: next.found && { ...next.found, hits: next.found.hits?.filter((id) => !dropped.has(id)) },
+  };
+  return { ...layers, additions: reachable(layers) };
+}
+
+/** 件数を増やした同じ検索の結果に替える。展開した枝は残す。版が替わっていれば undefined（図を作り直す）。 */
+export function grow(previous: Layers, result: Result): Layers | undefined {
+  if (republished(previous, result)) return undefined;
+  const old = refreshed(previous, result);
+  return fitted(old, { ...old, base: result });
+}
+
+/** 隣を足す。起点が見つからない（版が替わったなど）ときは undefined（図を作り直す）。 */
+export function expand(previous: Layers, id: string, result: Result, direction?: Direction, limit?: number): Layers | undefined {
+  if (!result.nodes.some((node) => node.id === id) || republished(previous, result)) return undefined;
+  const old = refreshed(previous, result);
+  const branch = { ...result, expandedDirection: direction, expandedLimit: limit };
+  return fitted(old, { ...old, additions: new Map(old.additions).set(id, branch) });
+}
+
+/** 名前で探した結果を足す。前に足した分も残し、移る先（`focus`）は外してあっても戻す。版が替わっていれば undefined。 */
+export function addFound(previous: Layers, result: Result, focus?: string): Layers | undefined {
+  if (republished(previous, result)) return undefined;
+  const old = refreshed(previous, result);
+  // 当たりの相手だった項目も、あとで図に出たときに関係を引けるように残す。
+  const merged = stack(old.found ?? result);
+  merged.add(result);
+  const hits = [...new Set([...old.found?.hits ?? [], ...result.hits ?? []])];
+  const removed = new Set([...old.removed ?? []].filter((id) => id !== focus));
+  return fitted(old, { ...old, removed, found: { ...merged.result(), hits } });
 }
 
 /** 経路の検索では、先頭の経路の順に並べる。 */

@@ -1,6 +1,6 @@
 ---
 id: D-5981
-status: approved
+status: superseded
 decided: 2026-11-28
 issue: 5981
 guards:
@@ -9,6 +9,8 @@ guards:
 ---
 
 # D-5981 Wiki 検索は一覧から選び、選べる数を絞り、既定は選んだ原文だけで回答する
+
+> この決定は [D-7177](./D-7177-wiki-graph-first.md) に置き換えた（選べる数の上限と、既定が「選んだ原文だけで回答」であることは D-7177 が引き継ぐ）。
 
 ## 決定
 

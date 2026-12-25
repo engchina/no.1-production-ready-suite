@@ -8,7 +8,7 @@ from hashlib import sha256
 
 from fastapi import HTTPException
 
-from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
+from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.graph_query import GraphHead, GraphSource, graph_head, locate_sources
 from app.clients.oracle import (
     _NATIVE_SCOPE_JOINS,
@@ -22,7 +22,7 @@ from app.clients.oracle import (
 )
 from app.clients.oracle_read_stats import read_lobs_as_values
 from app.rag.candidate_cap import cap_candidates_per_document
-from app.rag.graph_lookup import find
+from app.rag.graph_lookup import Found, find, same_build
 from app.rag.graph_search import item_key
 from app.schemas.graph_search import GraphEvidence
 from app.schemas.search import RetrievedChunk, SearchRequest
@@ -96,19 +96,22 @@ def _read(
     kbs = set(scope).intersection(_filter_id_values(request.filters["knowledge_base_id"]))
     if request.knowledge_base_ids:
         kbs.intersection_update(request.knowledge_base_ids)
-    found = find(conn, sorted(kbs), request.query, limit=depth)
+
+    def search() -> tuple[Found, AuthorizedGraph]:
+        found = find(conn, sorted(kbs), request.query, limit=depth)
+        if not found.relations:
+            return found, AuthorizedGraph((), (), False)
+        return found, load_authorized_graph(
+            conn, knowledge_base_ids=sorted(found.only), only=found.only
+        )
+
+    found, graph = same_build(conn, sorted(kbs), search)
     filters = {**request.filters, "knowledge_base_id": ",".join(sorted(kbs))}
-    edges = (
-        [
-            (text, edge.evidence)
-            for edge in load_authorized_graph(
-                conn, knowledge_base_ids=sorted(found.only), only=found.only
-            ).edges
-            if (text := found.relations.get((edge.knowledge_base_id, edge.build_id, edge.item_id)))
-        ]
-        if found.relations
-        else []
-    )
+    edges = [
+        (text, edge.evidence)
+        for edge in graph.edges
+        if (text := found.relations.get((edge.knowledge_base_id, edge.build_id, edge.item_id)))
+    ]
     ids = [
         *(hit.chunk_id for hit in found.sources),
         *(ref.chunk_id for _, refs in edges for ref in refs),

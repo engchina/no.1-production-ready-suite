@@ -9,6 +9,7 @@ from app.clients import graph_authorized as auth
 from app.clients.graph_query import GraphHead, GraphSource
 from app.mcp import graph_tools as tools
 from app.mcp.file_selection import FileSelection
+from app.rag import graph_lookup
 from app.rag.graph_lookup import Found
 
 
@@ -43,6 +44,7 @@ def test_read_and_recheck_use_identical_selection(
     monkeypatch.setattr(tools, "load_authorized_graph", load)
     hit = GraphSource("doc-b", "v", "c", "hash")
     found = Found({hit: GraphHead("kb", "job", "G")}, only={"kb": {1}})
+    monkeypatch.setattr(graph_lookup, "graph_head", lambda *_: None)
     monkeypatch.setattr(tools, "find", Mock(return_value=found))
     current = Mock(return_value={})
     monkeypatch.setattr(tools, "_current", current)

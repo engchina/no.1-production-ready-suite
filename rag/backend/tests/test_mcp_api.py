@@ -3066,6 +3066,7 @@ def test_graph_tools_check_scope_on_every_read(
     )
     from app.clients.graph_query import GraphHead, GraphSource
     from app.mcp import graph_tools as graph
+    from app.rag import graph_lookup
     from app.rag.graph_lookup import Found
     from app.rag.graph_search import item_key
     from app.schemas.search import RetrievedChunk
@@ -3095,7 +3096,8 @@ def test_graph_tools_check_scope_on_every_read(
     hit = GraphSource("doc", "v", "c", sha256(refs[0].text.encode()).hexdigest())
     both = {"kb": {1, 2}}
     ids = [item_key("kb", "job", "n", i) for i in (1, 2)]
-    found = Found(sources={hit: head}, nodes=ids, only=both)
+    found = Found(sources={hit: head}, candidates={"kb": [(key, None) for key in ids]}, only=both)
+    monkeypatch.setattr(graph_lookup, "graph_head", lambda *a: head)
     monkeypatch.setattr(graph, "find", lambda *a, **kw: found)
     monkeypatch.setattr(graph, "reach", lambda *a, **kw: (both, False))
     monkeypatch.setattr(graph, "graph_head", lambda *a: head)

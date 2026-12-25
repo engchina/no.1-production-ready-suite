@@ -5,6 +5,7 @@
 図内検索の読み出し（``GET …/search``）は残さない。
 """
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -13,6 +14,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
 from pr_backend_core.observability.tracing import operation_trace
 
 from app.clients.oracle import OracleClient
@@ -37,11 +39,15 @@ from app.schemas.common import ApiResponse
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import (
+    GraphDisplay,
+    WikiConnectionQuery,
     WikiDocumentGraph,
     WikiGraphDocumentCount,
     WikiGraphLocation,
     WikiGraphOverview,
     WikiGraphTreePage,
+    WikiNeighborhood,
+    WikiNeighborhoodQuery,
     WikiOriginal,
     WikiRelationGroups,
     WikiSearchHits,
@@ -55,6 +61,8 @@ STREAM_ERROR_MESSAGE = "Wiki の検索中にエラーが発生しました。"
 profile_router = APIRouter()
 Offset = Annotated[int, Query(ge=0)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
+# 図に足す数。画面は共通の設定（`PLATFORM_GRAPH_DISPLAY_*`）の値を `scope` で受け取って送る。
+FigureSize = Annotated[int, Query(ge=1, le=GRAPH_DISPLAY_NODES_LIMIT)]
 # 関係は単位ごとに 1 回で取り切る（画面でページ送り・絞り込みをする。#5916）。
 RelationPageSize = Annotated[int, Query(ge=1, le=500)]
 # 単位・章節の ID（sha256 の 16 進）。
@@ -229,10 +237,16 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
     async def scope_info(
         scope: WikiExplorer = resolve_scope,
     ) -> ApiResponse[WikiSearchScope]:
+        settings = get_settings()
         return ApiResponse(
             data=WikiSearchScope(
                 knowledge_bases=scope.knowledge_bases,
-                selection_limit=get_settings().rag_wiki_selection_max_units,
+                selection_limit=settings.rag_wiki_selection_max_units,
+                graph_display=GraphDisplay(
+                    initial_nodes=settings.graph_display_initial_nodes,
+                    expand_nodes=settings.graph_display_expand_nodes,
+                    max_nodes=settings.graph_display_max_nodes,
+                ),
             )
         )
 
@@ -291,7 +305,7 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         scope: WikiExplorer = resolve_scope,
         parent: str | None = None,
         offset: Offset = 0,
-        limit: PageSize = 25,
+        limit: FigureSize = 25,
     ) -> ApiResponse[WikiGraphTreePage]:
         data = await _read(
             lambda: scope.graph.children(
@@ -333,9 +347,9 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         scope: WikiExplorer = resolve_scope,
         document: str | None = None,
         offset: Offset = 0,
-        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        limit: FigureSize = 25,
     ) -> ApiResponse[WikiDocumentGraph]:
-        """参照の多い文書の見本と、その間の参照（``document`` はその文書の参照の相手）。"""
+        """参照の多い順の文書と、その間の参照（``document`` はその文書の参照の相手）。"""
         data = await _read(
             lambda: scope.graph.document_graph(
                 scope.ids, offset=offset, limit=limit, document=document
@@ -343,19 +357,26 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         )
         return ApiResponse(data=WikiDocumentGraph(**data))
 
-    @router.get("/connections")
+    @router.post("/neighborhood")
+    async def neighborhood(
+        payload: WikiNeighborhoodQuery, scope: WikiExplorer = resolve_scope
+    ) -> ApiResponse[WikiNeighborhood]:
+        """検索に当たった単位と、その直接の隣を 1 回で返す（検索の図。#7177）。"""
+        data = await _read(lambda: scope.graph.neighborhood(scope.ids, payload.unit_ids))
+        return ApiResponse(data=WikiNeighborhood(**data))
+
+    @router.post("/connections")
     async def connections(
-        ids: Annotated[str, Query(min_length=1, max_length=65 * 200)],
-        scope: WikiExplorer = resolve_scope,
+        payload: WikiConnectionQuery, scope: WikiExplorer = resolve_scope
     ) -> ApiResponse[WikiUnitConnections]:
-        """選んだ単位（カンマ区切り。200 件まで）の間の関係。"""
-        unit_ids = [value for value in ids.split(",") if value]
-        if len(unit_ids) > 200 or any(
-            len(value) != 64 or value.strip("0123456789abcdef") for value in unit_ids
-        ):
-            raise HTTPException(422, "単位の指定が正しくありません。")
-        data = await _read(lambda: scope.graph.connections(scope.ids, unit_ids))
-        return ApiResponse(data=WikiUnitConnections(connections=data))
+        """図にある単位の間の関係と、文書の間の参照（ID が多いので本文で受け取る）。"""
+        units, documents = await _read(
+            lambda: asyncio.gather(
+                scope.graph.connections(scope.ids, payload.unit_ids),
+                scope.graph.document_links(scope.ids, payload.document_ids),
+            )
+        )
+        return ApiResponse(data=WikiUnitConnections(connections=units, document_links=documents))
 
     @router.get("/documents/{document_id}/locate")
     async def locate(
