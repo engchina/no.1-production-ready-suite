@@ -1,7 +1,7 @@
 import { deletedUserLabel } from "@production-ready/system-settings";
 import {
   Banner, Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
-  ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, type StatusVariant,
+  ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, notifyRefreshSuccess, type StatusVariant, useActionPending,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
@@ -43,6 +43,7 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
     });
     if (accepted) cancel.mutate(row.build_id);
   }
+  const manualRefresh = useActionPending();
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
   const query = useQuery({
@@ -65,10 +66,10 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
     <ListSkeleton rows={3} /></TimedLoadingState>;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.historyError")} onRetry={() => void query.refetch()} />;
   const { items, total } = query.data;
-  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-3">
-    <Button type="button" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={() => {
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+    <Button type="button" variant="secondary" size="sm" className="justify-self-end" icon={RefreshCw} loading={manualRefresh.pending} onClick={() => {
       if (cancel.isError) cancel.reset();
-      void query.refetch();
+      void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), query.refetch()));
     }}>
       {t("knowledgeBases.graph.refresh")}
     </Button>

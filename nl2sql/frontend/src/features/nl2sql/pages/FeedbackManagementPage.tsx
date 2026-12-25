@@ -1835,7 +1835,7 @@ function FeedbackEntriesList({
         ariaLabel={t("feedbackManagement.entries.listAria")}
         testId="feedback-management-entries-table"
         scrollTestId="feedback-management-entries-scroll-region"
-        tableClassName="w-full min-w-[640px] table-fixed"
+        tableClassName="w-full table-fixed md:min-w-[640px]"
         stickyHeader
         visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
       />
