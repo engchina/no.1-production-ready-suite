@@ -203,7 +203,8 @@ class WikiExplorer:
                 self._candidates(question, narrowed, embed),
                 self._candidates(question, base, embed),
             )
-            files = {**_file_counts(everywhere), **_file_counts(hits)}
+            # 件数は選ぶ前の当たりで数え、選択で変えない。
+            files = {**_file_counts(hits), **_file_counts(everywhere)}
         else:
             hits, cut = await self._candidates(question, base, embed)
             files = _file_counts(hits)

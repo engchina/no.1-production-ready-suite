@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useWorkspaceState } from "@/lib/workspace-state";
 
 /** 原文のファイル。`id` は文書 ID（Graph・Wiki・チャットの引用で同じ）。名前を出せないときは null。 */
@@ -8,7 +8,6 @@ export type FileCount = PickedFile & { count: number };
 
 type Saved = { profileId: string; files: PickedFile[] };
 const none: Saved = { profileId: "", files: [] };
-const noCandidates: FileCount[] = [];
 function isSaved(value: unknown): value is Saved {
   const saved = value as Partial<Saved> | null;
   return typeof saved?.profileId === "string" && Array.isArray(saved.files) &&
@@ -21,7 +20,6 @@ function isSaved(value: unknown): value is Saved {
  */
 export function useFileScope(profileId: string, limit: number | undefined) {
   const [saved, setSaved] = useWorkspaceState("fileScope.selection", none, isSaved);
-  const [found, setFound] = useState<{ profileId: string; files: FileCount[] }>({ profileId: "", files: [] });
   // 選び直して検索したあと、作り直された欄へフォーカスを戻す。
   const returning = useRef<"changed" | "searching">(undefined);
   const stale = !!profileId && !!saved.profileId && saved.profileId !== profileId;
@@ -31,8 +29,6 @@ export function useFileScope(profileId: string, limit: number | undefined) {
   /** 選んでいないファイルだけのものか（何も選んでいなければ、いつも false）。 */
   const outside = useCallback((ids: readonly string[]) => chosen.size > 0 && ids.every((id) => !chosen.has(id)), [chosen]);
   const ids = useMemo(() => files.map((file) => file.id), [files]);
-  const candidates = found.profileId === profileId ? found.files : noCandidates;
-  const setCandidates = useCallback((next: FileCount[]) => setFound({ profileId, files: next }), [profileId]);
   /** 選択を変える。続く検索の後に、フォーカスを欄へ戻す。 */
   const set = (next: PickedFile[]) => {
     setSaved({ profileId, files: next });
@@ -45,8 +41,8 @@ export function useFileScope(profileId: string, limit: number | undefined) {
     returning.current = undefined;
     return true;
   }, []);
-  return { files, ids, chosen, outside, limit, candidates, setCandidates, set, takeFocus };
+  return { files, ids, chosen, outside, limit, set, takeFocus };
 }
 export type FileScope = ReturnType<typeof useFileScope>;
-/** 選択と、選択を変えて検索し直す操作。 */
-export type FileScopeControl = { scope: FileScope; onChange: (files: PickedFile[]) => void; busy: boolean };
+/** 選択と、選択を変えて検索し直す操作。`candidates` は、いまの対象で検索に当たったファイル。 */
+export type FileScopeControl = { scope: FileScope; candidates: FileCount[]; onChange: (files: PickedFile[]) => void; busy: boolean };

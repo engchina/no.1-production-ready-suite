@@ -1,6 +1,6 @@
 import { Button, SearchableMultiSelect } from "@production-ready/ui";
 import { FileText, Info, Minus, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { FileScopeControl, PickedFile } from "./file-scope";
@@ -9,16 +9,16 @@ const FIELD = "file-scope";
 const LIMIT = "file-scope-limit";
 const nameOf = (file: PickedFile) => file.name || t("fileScope.unnamed");
 
-function LimitNote({ id, limit }: { id: string; limit: number }) {
-  return <p id={id} role="status" className="flex items-start gap-1 text-xs text-fg-muted">
+function LimitNote({ id, limit, status }: { id: string; limit: number; status?: boolean }) {
+  return <p id={id} role={status ? "status" : undefined} className="flex items-start gap-1 text-xs text-fg-muted">
     <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
     <span>{t("fileScope.limit", { count: formatNumber(limit) })}</span>
   </p>;
 }
 
 /** 結果のすぐ上の「ファイル」の欄。選び終えて一覧を閉じたときに、1 回だけ検索し直す（D-7187）。 */
-export function FileScopeBar({ scope, onChange, busy }: FileScopeControl) {
-  const { files, candidates, limit, takeFocus } = scope;
+export function FileScopeBar({ scope, candidates, onChange, busy }: FileScopeControl) {
+  const { files, limit, takeFocus } = scope;
   // 一覧を開いている間の選択。閉じている間は、反映済みの選択を出す。
   const [draft, setDraft] = useState<string[]>();
   const value = draft ?? scope.ids;
@@ -62,7 +62,7 @@ export function FileScopeBar({ scope, onChange, busy }: FileScopeControl) {
           noneSelected: t("fileScope.all"), searchPlaceholder: t("fileScope.search"),
           selectedCount: (count) => t(full ? "fileScope.selectedFull" : "fileScope.selected", { count: formatNumber(count), limit: formatNumber(limit ?? 0) }),
         }} />
-      {full && <LimitNote id={LIMIT} limit={limit} />}
+      {full && <LimitNote id={LIMIT} limit={limit} status />}
     </div>
   </div>;
 }
@@ -71,7 +71,7 @@ export function FileScopeBar({ scope, onChange, busy }: FileScopeControl) {
 export function PickFileButton({ control: { scope, onChange, busy }, file }: { control: FileScopeControl; file: PickedFile }) {
   const on = scope.chosen.has(file.id);
   const full = !on && scope.limit !== undefined && scope.files.length >= scope.limit;
-  const note = `file-scope-limit-${file.id}`;
+  const note = useId(); // 同じファイルの原文が並ぶことがある。
   return <div className="space-y-1">
     <Button size="sm" variant="secondary" icon={on ? Minus : Plus} disabled={busy || full} aria-describedby={full ? note : undefined}
       aria-label={t(on ? "fileScope.removeNamed" : "fileScope.addNamed", { name: nameOf(file) })}

@@ -56,6 +56,8 @@ class Found:
     searched: int = 0
     # 絞り込む前に見つかった原文（ファイルの候補に使う）。
     everywhere: list[GraphSource] = field(default_factory=list)
+    # 選んだファイルに根拠があるノード。絞ったときだけ入り、相手のノードより先に並べる。
+    own: set[str] = field(default_factory=set)
     # 一部の KB だけ検索に失敗した。
     error: Exception | None = None
 
@@ -75,7 +77,7 @@ class Found:
                 if key in readable and (relation is None or (kb, relation) in relations)
             )
             ranks.update((key, rank) for rank, key in enumerate(keys))
-        return sorted(ranks, key=lambda key: (ranks[key], key))
+        return sorted(ranks, key=lambda key: (key not in self.own, ranks[key], key))
 
 
 def same_build[T](
@@ -112,8 +114,10 @@ def _within(
     hits: GraphHits,
     documents: AbstractSet[str],
     depth: int,
-) -> GraphHits:
+) -> tuple[GraphHits, set[int]]:
     """関数の結果を、近い順のまま `documents` に絞る。件数は絞らないときと同じにする。
+
+    `documents` に根拠があるノードの番号も返す。
 
     関係は、片方の端がこのファイルにあれば残す（相手は別のファイルの隣として出す。#7187）。
     """
@@ -121,12 +125,13 @@ def _within(
     own = {n for n, node in graph.nodes.items() if node.documents & documents} if graph else set()
     ends = [(key, pair) for key, pair in hits.ends.items() if own & set(pair)]
     ends = ends[: TOPK["topk_relationships"]]
-    return GraphHits(
+    narrowed = GraphHits(
         [hit for hit in hits.sources if hit.document_id in documents][:depth],
         [number for number in hits.entities if number in own][: TOPK["topk_entities"]],
         {key: hits.relations[key] for key, _ in ends},
         dict(ends),
     )
+    return narrowed, own
 
 
 def find(
@@ -153,8 +158,10 @@ def find(
             depth = limit * CANDIDATE_FETCH_FACTOR
             if documents:
                 hits = query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
-                result.everywhere += hits.sources[:depth]
-                hits = _within(conn, kb, hits, documents, depth)
+                # 関数の件数は断片の数。選ばないときに受け取る分と同じ原文にする。
+                result.everywhere += [hit for hit in hits.sources if hits.places[hit] < depth]
+                hits, own = _within(conn, kb, hits, documents, depth)
+                result.own |= {item_key(kb, head.build_id, "n", number) for number in own}
             else:
                 hits = query_graph(conn, head, question, limit=depth)
                 result.everywhere += hits.sources

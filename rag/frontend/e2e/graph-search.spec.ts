@@ -694,6 +694,49 @@ test("選んだファイルで見つからない・失敗したときも、フ�
   expect(calls.at(-1)!.body).not.toHaveProperty("document_ids");
 });
 
+test("前の対象の応答が遅れて届いても、いまの対象のファイルの候補を替えない（D-7187）", async ({ page }) => {
+  await setupGraphSearch(page);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => { release = resolve; });
+  let first = true;
+  await page.route("**/graph/search", async (route) => {
+    if (!first) return route.fallback();
+    first = false;
+    await pause;
+    return route.fulfill({ json: apiEnvelope({ source_labels: {}, files: [{ id: "old", name: "前の対象.md", count: 9 }], max_nodes: 1000, total: 0,
+      next_limit: null, nodes: [], edges: [], evidence: [], paths: [], partial: false, truncated: false, sources: [], strategy: "graph" }) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await selectSearchAnswerProfile(page, "検索設定 B");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  const late = page.waitForResponse((response) => response.url().endsWith("/graph/search"));
+  release();
+  await late;
+  await page.locator("#file-scope").click();
+  await expect(page.getByRole("option", { name: /合成の手引き/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /前の対象/ })).toHaveCount(0);
+});
+
+test("最後のファイルを外した検索が失敗しても、ファイルの欄とフォーカスが残る（D-7187）", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  const field = page.locator("#file-scope");
+  await field.click();
+  await page.getByRole("option", { name: /合成の手引き/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveText(/合成の手引き/);
+  scenario.error = true;
+  await page.getByTestId("file-scope").getByRole("button", { name: /合成の手引き.*外す/ }).click();
+  await expect(page.getByText("対象がありません。")).toBeVisible();
+  await expect(field).toHaveText(/すべてのファイル/);
+  await expect(field).toBeFocused();
+});
+
 test("上限に達すると別のファイルを選べず、理由を出す（D-7187）", async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
   await page.route("**/graph/profiles/**/scope", (route) => route.fulfill({ json: apiEnvelope({ knowledge_bases: [{ id: "kb-A", name: "ナレッジベース A" }, { id: "kb-B", name: "ナレッジベース B" }], file_limit: 1 }) }));

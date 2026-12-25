@@ -8,7 +8,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { createPortal } from "react-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
-import { useFileScope, type FileScope, type PickedFile } from "@/components/search/file-scope";
+import { useFileScope, type FileCount, type FileScope, type PickedFile } from "@/components/search/file-scope";
 import { FileScopeBar } from "@/components/search/FileScopeBar";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
 import { ApiError, request } from "@/lib/api";
@@ -178,6 +178,8 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
   const [lastSearch, setLastSearch] = useState<Operation>();
   const [baseInput, setBaseInput] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
+  // 対象を変えるとこの部品ごと捨てる。前の対象の応答が遅れて届いても、今の候補を替えない。
+  const [candidates, setCandidates] = useState<FileCount[]>([]);
   // 図を読み直して名前の欄を作り直すときに、探していた名前を引き継ぐ。
   const [name, setName] = useState("");
   // 押したボタンが結果と入れ替わって消えたときに、フォーカスを移す先。
@@ -198,7 +200,7 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
       form?.setShown(false);
       if (input.op === "search") {
         setLastSearch(input);
-        files?.setCandidates(result.files ?? []);
+        setCandidates(result.files ?? []);
       }
       const more = continues(baseInput, input);
       const updated = !layers ? undefined : more ? grow(layers, result) :
@@ -258,7 +260,7 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
     files.set(next);
     if (last?.op === "search") mutate(within(last, next.map((file) => file.id)));
   }
-  const control = files && { scope: files, onChange: changeFiles, busy: search.isPending };
+  const control = files && { scope: files, candidates, onChange: changeFiles, busy: search.isPending };
   // 展開と続きは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
   const growing = !!layers && !!sent && continues(baseInput, sent);
@@ -283,7 +285,7 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
     {form?.action && createPortal(<Button type="button" size="lg" icon={Search} loading={search.isPending && !paths} disabled={paths}
       onClick={form.submit}>{t("search.button")}</Button>, form.action)}
     {search.isError && !layers ? <>
-      {!!control?.scope.files.length && <Card><FileScopeBar {...control} /></Card>}
+      {control && files.files.length + candidates.length > 0 && <Card><FileScopeBar {...control} /></Card>}
       <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => run(previous ?? search.variables)} />
       {retryPath && back}
     </> :

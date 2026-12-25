@@ -170,6 +170,7 @@ def test_files_narrow_the_search_and_are_limited(
 ) -> None:
     """選んだファイルを検索に渡し、当たった全部のファイルを候補に返す（D-7187）。"""
     asked: list[Any] = []
+    near = ""
 
     def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
         asked.append(documents)
@@ -183,6 +184,8 @@ def test_files_narrow_the_search_and_are_limited(
         # 絞ると a の原文だけが残る。
         result.everywhere = list(result.sources)
         result.sources = {k: v for k, v in result.sources.items() if k.document_id in documents}
+        if near:
+            result.everywhere = [hit for hit in result.everywhere if hit.document_id == near]
         return result
 
     monkeypatch.setattr(api, "overview", overview)
@@ -194,10 +197,18 @@ def test_files_narrow_the_search_and_are_limited(
     assert len(data["sources"]) == 1
     assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 1), ("b", 1)}
     assert asked == [{"a"}, {"a"}]
+    # 選ぶ前の当たりに無いファイルを選んだときだけ、絞った結果の件数を足す。
+    near = "b"
+    data = client.post("/graph/search", json={**base, "question": "合成"}).json()["data"]
+    assert {(f["id"], f["count"]) for f in data["files"]} == {("a", 1), ("b", 1)}
+    # 同じファイルの重複は 1 件に数える。
+    twice = {**base, "mode": "browse", "document_ids": ["a"] * 51}
+    assert client.post("/graph/search", json=twice).status_code == 200
+    assert asked[2:] == [{"a"}, {"a"}]
     many = {"profile_id": "p", "mode": "browse", "document_ids": [str(i) for i in range(51)]}
     assert client.post("/graph/search", json=many).status_code == 422
     assert client.post("/graph/neighbors", json={**base, "node_id": "n"}).status_code == 422
-    assert len(asked) == 2
+    assert len(asked) == 4
 
 
 def test_scope_change_disappears(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

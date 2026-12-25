@@ -33,7 +33,7 @@ import { documentRoots, hitRoots, originalQuery, unitNode } from "./wiki-graph-l
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
-import type { FileScopeControl } from "@/components/search/file-scope";
+import type { FileCount, FileScopeControl } from "@/components/search/file-scope";
 import { FileScopeBar, PickFileButton } from "@/components/search/FileScopeBar";
 import { sourcePick, wikiApi, type GraphDisplay, type WikiHits, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
 
@@ -64,6 +64,8 @@ interface Props {
   footer?: ReactNode;
   /** 検索を絞るファイル（Wiki 検索だけ）。 */
   files?: FileScopeControl;
+  /** 検索に当たったファイル（絞り込みの候補）を受け取る。 */
+  onFiles?: (files: FileCount[]) => void;
   /**
    * 次の検索の読み出しを実行履歴に残すか（検索ボタンの 1 回だけ true を返す。#6128）。残した実行の id は
    * `onRecorded` に渡す。ページ送り・図内検索の読み出しでは呼ばない・残さない。
@@ -100,7 +102,7 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  *
  * どちらも「関係図」から始め、「さらに表示」で続きを足す。数は共通の設定（`display`）。
  */
-export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, selectionLimit, display, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, files, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
+export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, selectionLimit, display, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, files, onFiles, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
   const base = ["wiki-explorer", scope] as const;
   // 検索・図の読み出しは、開いた回・検索の回ごとに読み直す（前の回の結果で図を始めない。#7177）。
   const [visit] = useState(() => (visits += 1));
@@ -195,8 +197,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, pic
     enabled: searchMode,
     retry: false,
   });
-  const setCandidates = files?.scope.setCandidates;
-  useEffect(() => { if (hits.data) setCandidates?.(hits.data.files); }, [hits.data, setCandidates]);
+  useEffect(() => { if (hits.data) onFiles?.(hits.data.files); }, [hits.data, onFiles]);
   // 図の候補の先頭。Wiki 検索は当たった原文の全部（一覧のページに関係なく同じ）とその隣を 1 回で、
   // ナレッジベース詳細は参照の多い文書を読む（#7177）。
   // 図は検索 1 回に 1 つ。最初に読めた当たりで決め、一覧のページ送りの結果や失敗では変えない。

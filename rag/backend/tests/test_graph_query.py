@@ -50,6 +50,8 @@ def test_official_function_returns_originals_entities_and_relations(
     conn.cursor.return_value = cursor
     hits = query.query_graph(conn, HEAD, "合成の質問", limit=8)
     assert [hit.chunk_id for hit in hits.sources] == ["c7", "c3"]
+    # 件数は断片の数なので、原文が最初に出た断片の順位も持つ。
+    assert [hits.places[hit] for hit in hits.sources] == [0, 1]
     # 見つかった関係の両端は、関係を読めるときだけ出せるように分けて持つ。
     assert hits.entities == [2] and hits.ends == {5: (2, 4)}
     assert hits.relations == {5: "合成の関係"}
@@ -255,9 +257,14 @@ def test_question_in_files_keeps_their_originals_and_relations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """関数の結果をファイルで絞る。関係は、片方の端がファイルにあれば残す（D-7187）。"""
-    x, y = (GraphSource(key, "v", key, "h") for key in "xy")
+    x, y, far = (GraphSource(key, "v", key, "h") for key in ("x", "y", "z"))
+    # 選ばないときは断片 20 個（5 件 × 4）を受け取る。21 個目に初めて出る原文は候補に入れない。
     hits = GraphHits(
-        [y, x], [2, 1], {7: "残す", 8: "別", 9: "読めない"}, {7: (1, 2), 8: (2, 3), 9: (1, 4)}
+        [y, x, far],
+        [2, 1],
+        {7: "残す", 8: "別", 9: "読めない"},
+        {7: (2, 1), 8: (2, 3), 9: (4, 1)},
+        {y: 0, x: 19, far: 20},
     )
     graph = _readable({1: "甲", 2: "乙", 3: "丙"}, (1, 2), (2, 3), files={1: "x", 2: "y", 3: "y"})
     monkeypatch.setattr(lookup, "readable_graph", lambda *_: graph)
@@ -269,6 +276,20 @@ def test_question_in_files_keeps_their_originals_and_relations(
     assert found.relations == {("A", "b", 7): "残す", ("A", "b", 9): "読めない"}
     # 関係の先を読めなければ、図を読むときに落ちる（ここでは番号だけを渡す）。
     assert found.only == {"A": {1, 2, 4}}
+    # 選んだファイルのノードを先に、関係の相手を後に並べる。
+    refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
+    shown = AuthorizedGraph(
+        tuple(
+            AuthorizedNode("A", "A", "b", n, None, None, refs, "名前", "primary") for n in (1, 2, 4)
+        ),
+        tuple(
+            AuthorizedEdge("A", "A", "b", n, None, None, refs, *ends)
+            for n, ends in ((7, (2, 1)), (9, (4, 1)))
+        ),
+        False,
+    )
+    found.candidates["A"].sort(key=lambda item: item[1] is None)
+    assert found.nodes(shown) == [item_key("A", "b", "n", n) for n in (1, 2, 4)]
     # 絞ると減るので、Graph の全部を受け取る。
     assert call.call_args.kwargs["limit"] == query.WIDE
     assert set(call.call_args.kwargs["topk"].values()) == {query.WIDE}

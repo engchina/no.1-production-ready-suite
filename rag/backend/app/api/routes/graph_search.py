@@ -176,6 +176,7 @@ async def _retrieve(
         request = request.model_copy(update={"question": checked.sanitized_text})
     if request.document_ids and operation != "search":
         raise HTTPException(422, "隣と経路は、ファイルで絞れません。")
+    request = request.model_copy(update={"document_ids": list(dict.fromkeys(request.document_ids))})
     ensure_selection_within_limit(len(request.document_ids))
     if operation == "neighbors" and not request.node_id:
         raise HTTPException(422, "起点を選択してください。")
@@ -279,11 +280,17 @@ def _with_sources(
     conn: OracleConnectionProtocol, keys: list[str], found: Found, result: GraphSearchResult
 ) -> GraphSearchResult:
     """関数が返した原文のうち今も読めるものを、近い順に足す。"""
+    everywhere = {hit.document_id for hit in found.everywhere}
+    # 件数は選ぶ前の当たりで数え、選択で変えない。そこに無いファイルだけ、絞った結果で数える。
+    counted = {
+        *found.everywhere,
+        *(hit for hit in found.sources if hit.document_id not in everywhere),
+    }
     hits = dict.fromkeys([*found.everywhere, *found.sources])
     current = _current(conn, [hit.chunk_id for hit in hits], {"knowledge_base_id": ",".join(keys)})
     files: dict[str, FileCount] = {}
     for hit in hits:
-        if chunk := readable(current, hit):
+        if hit in counted and (chunk := readable(current, hit)):
             file = files.setdefault(
                 hit.document_id, FileCount(id=hit.document_id, name=chunk.file_name, count=0)
             )
