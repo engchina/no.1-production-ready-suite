@@ -167,6 +167,10 @@ PLATFORM_SETTING_FIELDS = frozenset(
         "chat_attachment_max_files",
         # 利用者の暦の時間帯（IANA の地域名。既定 UTC。#3255・#3274）
         "timezone",
+        # 図に出す数（最初・1 回の展開で足す数・図の上限。3 製品で同じ値。#7176）
+        "graph_display_initial_nodes",
+        "graph_display_expand_nodes",
+        "graph_display_max_nodes",
         # 安全チェック（OCI Guardrails）の入力・出力の検査（3 製品で同じ値。#5061）
         "guardrails_input_enabled",
         "guardrails_output_enabled",
