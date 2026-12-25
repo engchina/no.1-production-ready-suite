@@ -49,8 +49,7 @@ export function withEmptyStateSurfaceCheck<T>(base: T): T {
       if (offCenter.length > 0) {
         throw new Error(
           "空の表示（EmptyState）が左右の中央にありません（#7185）。入れ物の justify-items-start などをやめ、寄せたい部品だけに " +
-            "justify-self-start / justify-self-end を付けてください。横にスクロールする表の中なら、表の最小の幅（min-w-*）を " +
-            "空のときは付けないでください: " +
+            "justify-self-start / justify-self-end を付けてください: " +
             JSON.stringify(offCenter)
         );
       }

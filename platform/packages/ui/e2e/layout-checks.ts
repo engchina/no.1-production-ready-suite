@@ -1134,8 +1134,8 @@ export interface OffCenterEmptyState {
  * `EmptyState` は幅いっぱいに広がって中を中央にそろえるので、入れ物が `justify-items-start`・`items-start` などで
  * 幅を縮めると片側に寄る。面を塗った入れ物か `main` まで外へたどり、左右の空きを比べる。横に並ぶ要素がある段は、
  * そこまでが空の表示の領域なので、それより外は見ない。
- * 直し方: 寄せたい部品（ボタンなど）だけに `justify-self-start` / `justify-self-end` を付ける。横にスクロールする表の
- * 中なら、表の最小の幅（`min-w-*`）を空のときは付けない。
+ * 直し方: 寄せたい部品（ボタンなど）だけに `justify-self-start` / `justify-self-end` を付ける。表の中は、共有の
+ * `DataTable` の `empty` に渡せば見えている幅の中央に出る。
  */
 export async function findOffCenterEmptyStates(page: EvaluatePage): Promise<OffCenterEmptyState[]> {
   return page.evaluate(() => {
@@ -1143,9 +1143,13 @@ export async function findOffCenterEmptyStates(page: EvaluatePage): Promise<OffC
     for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-empty-state]"))) {
       if (!el.checkVisibility()) continue;
       for (let node: HTMLElement = el, parent = el.parentElement; parent; node = parent, parent = parent.parentElement) {
+        // 横に固定した要素（表の空の行）は、広い親ではなく、見えているスクロール領域と比べる。
+        if (getComputedStyle(node).position === "sticky") {
+          while (parent.parentElement && getComputedStyle(parent).overflowX === "visible") parent = parent.parentElement;
+        }
         const box = node.getBoundingClientRect();
         const beside = Array.from(parent.children).some((other) => {
-          if (other === node || !other.checkVisibility()) return false;
+          if (other.contains(node) || !other.checkVisibility()) return false;
           const at = other.getBoundingClientRect();
           return at.width > 0 && at.top < box.bottom - 1 && at.bottom > box.top + 1;
         });

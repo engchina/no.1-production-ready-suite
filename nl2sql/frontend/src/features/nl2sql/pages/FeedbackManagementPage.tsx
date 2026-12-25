@@ -22,7 +22,6 @@ import {
 import { useSearchParams } from "react-router-dom";
 
 import {
-  cn,
   apiErrorMessage,
   Button,
   ClampedText,
@@ -1836,8 +1835,7 @@ function FeedbackEntriesList({
         ariaLabel={t("feedbackManagement.entries.listAria")}
         testId="feedback-management-entries-table"
         scrollTestId="feedback-management-entries-scroll-region"
-        // 空のときは最小の幅を付けない。横にスクロールする表の中央は、見えている領域の中央にならない（#7185）。
-        tableClassName={cn("w-full table-fixed", entries.length > 0 && "md:min-w-[640px]")}
+        tableClassName="w-full table-fixed md:min-w-[640px]"
         stickyHeader
         visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
       />
