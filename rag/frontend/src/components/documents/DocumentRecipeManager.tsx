@@ -47,6 +47,7 @@ import {
 } from "@/lib/ingestion-queue";
 import { useNowMs } from "@/lib/use-now-ms";
 import {
+  MessageText,
   Banner,
   CombinedBanner,
   Button,
@@ -298,7 +299,7 @@ export function DocumentRecipeManager({
     return (
       <Banner severity="warning" title={t("documents.recipes.loadError")}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p>{error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")}</p>
+          <p><MessageText text={error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")} /></p>
           <Button type="button" variant="secondary" size="sm" onClick={onRetry} icon={RotateCcw}>
             {t("common.retry")}
           </Button>

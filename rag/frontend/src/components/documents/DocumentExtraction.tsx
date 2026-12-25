@@ -10,7 +10,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, type ReactNode, type Ref } from "react";
 
-import { InfoChip, OriginalSourcePanel, type OriginalSourceInput, Banner, CopyButton, Disclosure, excerptHasTable, excerptPlainText, IdentifierText, INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS, cn } from "@production-ready/ui";
+import { MessageText, InfoChip, OriginalSourcePanel, type OriginalSourceInput, Banner, CopyButton, Disclosure, excerptHasTable, excerptPlainText, IdentifierText, INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS, cn } from "@production-ready/ui";
 import { api } from "@/lib/api";
 import type {
   DocumentElement,
@@ -167,7 +167,7 @@ export function DocumentExtraction({
   }, [focusRequestKey, focusSelectedTableCell, selectedTableCellKey]);
 
   if (!hasSummary) {
-    return <p className="text-sm text-fg-muted">{t("flow.extraction.empty")}</p>;
+    return <p className="text-sm text-fg-muted"><MessageText text={t("flow.extraction.empty")} /></p>;
   }
 
   return (
@@ -188,7 +188,7 @@ export function DocumentExtraction({
           <div className="min-w-0 space-y-2" data-testid="extraction-warnings">
             <ul className="space-y-1">
               {warningView.messages.map((message) => (
-                <li key={message}>{message}</li>
+                <li key={message}><MessageText text={message} /></li>
               ))}
             </ul>
             {warningView.codes.length > 0 ? (

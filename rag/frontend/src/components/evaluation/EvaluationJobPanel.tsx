@@ -1,4 +1,5 @@
 import {
+  MessageText,
   ApiErrorDetailList,
   Banner,
   CombinedBanner,
@@ -156,7 +157,7 @@ function EvaluationJobFailureMessage({ message }: { message: string | null }) {
   const failure = splitEvaluationJobFailure(message);
   return (
     <div className="space-y-2">
-      {failure.message ? <p className="break-words">{failure.message}</p> : null}
+      {failure.message ? <p className="break-words"><MessageText text={failure.message} /></p> : null}
       {failure.errorType ? (
         <ApiErrorDetailList
           label={t("evaluation.job.failedDetails")}

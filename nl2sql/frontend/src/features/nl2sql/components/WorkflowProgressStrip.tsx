@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import {
+  MessageText,
   Button,
   Spinner,
   StatusBadge,
@@ -207,7 +208,7 @@ export function WorkflowProgressStrip({
               {headerExtra}
             </div>
             <p className="mt-1 text-sm text-fg" aria-live="polite">
-              {message}
+              <MessageText text={message} />
             </p>
           </div>
         </div>
@@ -310,7 +311,7 @@ export function WorkflowProgressStrip({
                   </summary>
                   {step.description ? (
                     <p className="mt-2 border-l border-border pl-3 text-xs leading-5 text-fg-muted">
-                      {step.description}
+                      <MessageText text={step.description} />
                     </p>
                   ) : null}
                   {step.content}

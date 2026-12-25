@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  MessageText,
   ApiErrorBanner,
   Button,
   Card,
@@ -440,7 +441,7 @@ export function SecurityPanelHeader({
           <Icon size={20} aria-hidden="true" />
           <span className="min-w-0 break-words">{title}</span>
         </h2>
-        {description ? <p className="mt-1 text-sm leading-6 text-fg-muted">{description}</p> : null}
+        {description ? <p className="mt-1 text-sm leading-6 text-fg-muted"><MessageText text={description} /></p> : null}
       </div>
       {action ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>

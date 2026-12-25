@@ -14,6 +14,7 @@ import { Disclosure } from "../ui/disclosure";
 import { SideSheet } from "../ui/side-sheet";
 import { TEXT_ICON_SIZE } from "../ui/text-icon";
 import { VirtualEvidenceList } from "./virtual-evidence-list";
+import { MessageText } from "../ui/message-text";
 
 /**
  * 回答の根拠（AI に渡した箇所の一覧。RAG のチャット・RAG 検索・Agent のチャットで共通。#2328）。
@@ -236,7 +237,7 @@ export function EvidenceWithheldNote({
       </span>
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="font-medium text-fg">{labels.withheld(withheld)}</span>
-        <span className="block text-xs">{labels.withheldNote}</span>
+        <span className="block text-xs"><MessageText text={labels.withheldNote} /></span>
       </span>
     </p>
   );

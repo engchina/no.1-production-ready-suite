@@ -1,4 +1,5 @@
 import {
+  MessageText,
   Banner,
   ButtonLink,
   Card,
@@ -106,7 +107,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
                       onChange={(event) => { save.reset(); setSelection({ ...selection, [side.key]: event.target.checked }); }} />
                     {side.label}
                   </label>
-                  <p id={side.id} className="mt-1 text-sm text-fg-muted">{side.description}</p>
+                  <p id={side.id} className="mt-1 text-sm text-fg-muted"><MessageText text={side.description} /></p>
                 </div>
               ))}
             </div>
@@ -119,7 +120,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
           </p>
           {/* 設定の範囲と効く時期は常設の補足（messaging.md §3.8）。案内の枠はカードに 1 つで、OCI の不足だけを出す
               （§3.4.3。#5183）。未保存の変更は確定の行の FormStatus（起点の状態。枠ではない）。 */}
-          <p className="text-sm leading-relaxed text-fg-muted">{m.overview}</p>
+          <p className="text-sm leading-relaxed text-fg-muted"><MessageText text={m.overview} /></p>
           {warning ? (
             <Banner
               severity="warning"

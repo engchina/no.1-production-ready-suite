@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   InfoChip,
   notifyRefreshSuccess,
   PageBody,
@@ -695,10 +696,10 @@ export function FileListClient() {
                   </Button>
                 ) : (
                   <span className="text-xs text-fg-muted" data-testid="file-list-select-all-over-limit">
-                    {t("fileList.selectAllMatchingOverLimit", {
+                    <MessageText text={t("fileList.selectAllMatchingOverLimit", {
                       count: formatNumber(matchingTotal),
                       limit: formatNumber(BULK_INGESTION_MAX_DOCUMENTS),
-                    })}
+                    })} />
                   </span>
                 )
               ) : null}
@@ -749,7 +750,7 @@ export function FileListClient() {
                 role="status"
                 data-testid="file-list-bulk-status"
               >
-                {listStale ? t("fileList.selectionLoading") : t("fileList.selectionHint")}
+                <MessageText text={listStale ? t("fileList.selectionLoading") : t("fileList.selectionHint")} />
               </span>
             </div>
           )
@@ -978,17 +979,17 @@ function BulkIngestResultBanner({
         ) : null}
         {notSent > 0 ? (
           <p className="mt-1">
-            {t("fileList.bulkQueue.result.notSent", {
+            <MessageText text={t("fileList.bulkQueue.result.notSent", {
               count: formatNumber(notSent),
               limit: formatNumber(BULK_INGESTION_MAX_DOCUMENTS),
-            })}
+            })} />
           </p>
         ) : null}
         {result.rejected_count > 0 ? (
-          <p className="mt-1">{t("fileList.bulkQueue.result.keptSelection")}</p>
+          <p className="mt-1"><MessageText text={t("fileList.bulkQueue.result.keptSelection")} /></p>
         ) : null}
         {result.accepted_count > 0 ? (
-          <p className="mt-1">{t("fileList.bulkQueue.backgroundHint")}</p>
+          <p className="mt-1"><MessageText text={t("fileList.bulkQueue.backgroundHint")} /></p>
         ) : null}
       </Banner>
     </div>

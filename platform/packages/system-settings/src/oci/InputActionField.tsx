@@ -1,6 +1,7 @@
 import type { ChangeEvent, InputHTMLAttributes, ReactNode } from "react";
 
 import {
+  MessageText,
   Button,
   type ButtonProps,
   cn,
@@ -136,7 +137,7 @@ export function InputActionField({
           <div className={cn("space-y-1.5", widthClasses.footer)}>
             {helper ? (
               <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-                {helper}
+                <MessageText text={helper} />
               </p>
             ) : null}
             <FieldError id={errorId} message={error} />

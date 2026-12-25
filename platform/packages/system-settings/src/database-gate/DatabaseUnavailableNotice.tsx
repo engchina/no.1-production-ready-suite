@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
+  MessageText,
   BlockedPageNotice,
   Button,
   ButtonLink,
@@ -498,7 +499,7 @@ function DatabaseUnavailableGate({
                 />
               </div>
             ) : null}
-            {codeMessageKey ? <p>{m[codeMessageKey]}</p> : null}
+            {codeMessageKey ? <p><MessageText text={m[codeMessageKey]} /></p> : null}
             {code ? <p role="status">{formatMessage(m["dbGate.reasonCode"], { code })}</p> : null}
           </>
         ) : undefined

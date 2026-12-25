@@ -11,6 +11,7 @@ import {
 import { ApiErrorState } from "../feedback/api-error-banner";
 import { TimedLoadingState } from "../feedback/processing-state";
 import { ListSkeleton } from "../ui/skeleton";
+import { MessageText } from "../ui/message-text";
 
 /** 履歴の 1 行（製品の会話・スレッドの型から写す）。 */
 export interface ChatHistoryItem {
@@ -144,7 +145,7 @@ export function ChatHistoryList({
   if (items.length === 0) {
     return (
       <>
-        <p className="px-1 text-sm text-fg-muted">{labels.empty}</p>
+        <p className="px-1 text-sm text-fg-muted"><MessageText text={labels.empty} /></p>
         {pagination ? <HistoryPagination pagination={pagination} testId={testIds?.pagination} /> : null}
       </>
     );

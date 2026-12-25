@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { MessageText } from "../ui/message-text";
 
 /**
  * 本文の計測コンテナ（最大幅 --content-max-width = 1440px で中央寄せ、左右ガター 1rem / 1.5rem / 2rem）。
@@ -87,7 +88,7 @@ export function Section({
                 {title}
               </h2>
             ) : null}
-            {description ? <p className="mt-1 text-sm text-fg-muted">{description}</p> : null}
+            {description ? <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p> : null}
           </div>
           {actions ? <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </div>

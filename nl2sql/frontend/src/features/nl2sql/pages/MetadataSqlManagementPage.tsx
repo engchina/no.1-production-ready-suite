@@ -10,6 +10,7 @@ import { Database,
 } from "lucide-react";
 
 import {
+  MessageText,
   apiErrorMessage,
   compareNames,
   ApiErrorDetailList,
@@ -1245,7 +1246,7 @@ function metadataFallbackItem(pageId: string, generated: MetadataSqlGenerateData
     title: objects.length > 0 ? t("metadataSql.fallback.partialTitle") : t("metadataSql.fallback.title"),
     children: (
       <div className="min-w-0 space-y-2">
-        <p>{t("metadataSql.fallback.body")}</p>
+        <p><MessageText text={t("metadataSql.fallback.body")} /></p>
         {objects.length > 0 ? (
           <p>{t("metadataSql.fallback.objects", { objects: objects.join(", ") })}</p>
         ) : null}
@@ -1325,7 +1326,7 @@ function SamplingRulesTable({
         <h3 id={`${pageId}-sampling-heading`} className="text-sm font-semibold text-fg">
           {t("metadataSql.sampling.title")}
         </h3>
-        <p className="text-sm text-fg-muted">{t("metadataSql.sampling.hint")}</p>
+        <p className="text-sm text-fg-muted"><MessageText text={t("metadataSql.sampling.hint")} /></p>
       </div>
       <DataTable
         columns={columns}
@@ -1396,7 +1397,7 @@ function annotationOverwritesItem(pageId: string, overwrites: AnnotationOverwrit
     title: t("metadataSql.overwrites.title", { count: overwrites.length }),
     children: (
       <div className="grid min-w-0 gap-2">
-        <p>{t("metadataSql.overwrites.body")}</p>
+        <p><MessageText text={t("metadataSql.overwrites.body")} /></p>
         <DataTable
           columns={columns}
           rows={overwrites}

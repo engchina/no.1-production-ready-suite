@@ -227,8 +227,8 @@ export function WorkspaceResultNotice({ result, inputSignature, finishedAt, rest
   const changed = snapshot.inputSignature !== inputSignature;
   if (!restored && previous !== result && !changed) return null;
   return <Banner severity="info" title={t("workspace.previousResult")}>
-    {t("workspace.executedAt", { date: formatDisplayDateTime(finishedAt || snapshot.at, DISPLAY_DATE_TIME_SECONDS) })}
-    {changed ? ` — ${t("workspace.inputChanged")}` : ""}
+    {t("workspace.executedAt", { date: formatDisplayDateTime(finishedAt || snapshot.at, DISPLAY_DATE_TIME_SECONDS) }) +
+      (changed ? ` — ${t("workspace.inputChanged")}` : "")}
   </Banner>;
 }
 

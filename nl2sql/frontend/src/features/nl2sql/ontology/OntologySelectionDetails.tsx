@@ -1,5 +1,5 @@
 import { useId, useMemo, type ReactNode } from "react";
-import { GraphInspectorHeader, SelectField, StatusBadge } from "@production-ready/ui";
+import { MessageText, GraphInspectorHeader, SelectField, StatusBadge } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import { DbObjectName } from "../components/DbObjectName";
@@ -70,7 +70,7 @@ function OntologyNodeDetails({ node, graph }: { node: OntologyNode; graph: Ontol
       {definition ? (
         <DefinitionFields definition={definition} hideEmpty omitKeys={TITLE_DEFINITION_KEYS} />
       ) : null}
-      {description ? <p className="text-sm leading-6 text-fg-muted">{description}</p> : null}
+      {description ? <p className="text-sm leading-6 text-fg-muted"><MessageText text={description} /></p> : null}
       {attributes.length > 0 && (
         <div>
           <h4 className="text-sm font-semibold text-fg">{t("ontologyPlayground.inspector.attributes")}</h4>
@@ -176,7 +176,7 @@ function OntologyEdgeDetails({ graph, edge, badges }: { graph: OntologyGraph; ed
       {definition ? (
         <DefinitionFields definition={definition} hideEmpty omitKeys={EDGE_SUMMARY_DEFINITION_KEYS} />
       ) : null}
-      {description ? <p className="text-sm leading-6 text-fg-muted">{description}</p> : null}
+      {description ? <p className="text-sm leading-6 text-fg-muted"><MessageText text={description} /></p> : null}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Plus, RefreshCw, Table2 } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 
 import {
+  MessageText,
   Button,
   Banner,
   EmptyState,
@@ -336,7 +337,7 @@ export function SchemaReferencePanel({
 
       {emptyCatalogFrame && (
         <div className="grid min-w-0 gap-3 rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
-          <p className="[overflow-wrap:anywhere]">{t("nl2sql.schema.emptyCatalog")}</p>
+          <p className="[overflow-wrap:anywhere]"><MessageText text={t("nl2sql.schema.emptyCatalog")} /></p>
           <div>
             <Button
               type="button"

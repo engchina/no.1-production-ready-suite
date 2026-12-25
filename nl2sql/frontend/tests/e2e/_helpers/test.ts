@@ -27,6 +27,7 @@ import { withEmptyStateSurfaceCheck } from "../../../../../platform/packages/ui/
 import { withFieldsetBoxCheck } from "../../../../../platform/packages/ui/e2e/fieldset-box-fixture";
 import { withMainListHeightCheck } from "../../../../../platform/packages/ui/e2e/main-list-height-fixture";
 import { withNarrowTableCheck } from "../../../../../platform/packages/ui/e2e/narrow-table-fixture";
+import { withSentenceWrapCheck } from "../../../../../platform/packages/ui/e2e/sentence-wrap-fixture";
 import { withFileDropzoneTextCheck } from "../../../../../platform/packages/ui/e2e/file-dropzone-text-fixture";
 import { withNameTextCheck } from "../../../../../platform/packages/ui/e2e/name-text-fixture";
 import { withToolbarLabelCheck } from "../../../../../platform/packages/ui/e2e/toolbar-label-fixture";
@@ -39,7 +40,7 @@ export const test = withNameTextCheck(
   withMainListHeightCheck(
     withNarrowTableCheck(
       withToolbarLabelCheck(
-        withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base)))))
+        withFileDropzoneTextCheck(withSentenceWrapCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base))))))
       )
     )
   )

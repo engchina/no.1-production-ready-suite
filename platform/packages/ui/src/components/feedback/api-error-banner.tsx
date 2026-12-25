@@ -10,6 +10,7 @@ import { cn } from "../../lib/utils";
 import { Banner } from "../ui/banner";
 import { Disclosure } from "../ui/disclosure";
 import { ErrorState, type ErrorStateLayout } from "./state-views";
+import { MessageText } from "../ui/message-text";
 
 export interface ApiErrorDetailListProps {
   details: readonly ApiErrorDetail[];
@@ -113,7 +114,7 @@ export function ApiErrorBanner({
       <Banner severity="danger" title={summary ?? presentation.summary} action={action}>
         {next || presentation.details.length > 0 ? (
           <div className="min-w-0 space-y-2">
-            {next ? <p>{next}</p> : null}
+            {next ? <p><MessageText text={next} /></p> : null}
             <ApiErrorDetailList details={presentation.details} label={labels.details} />
           </div>
         ) : null}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, RefreshCw, Rocket } from "lucide-react";
 import {
+  MessageText,
   Banner,
   Button,
   ButtonLink,
@@ -159,7 +160,7 @@ export function SkillUpdatesPanel({
         data-testid="agent-skill-updates-sheet"
       >
         <div className="space-y-4 text-sm">
-          <p className="text-fg-muted">{t("agent.skillUpdates.sheetHint")}</p>
+          <p className="text-fg-muted"><MessageText text={t("agent.skillUpdates.sheetHint")} /></p>
           {canManage ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button

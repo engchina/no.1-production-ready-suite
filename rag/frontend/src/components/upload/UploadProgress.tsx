@@ -1,4 +1,4 @@
-import { ProcessingIndicator } from "@production-ready/ui";
+import { MessageText, ProcessingIndicator } from "@production-ready/ui";
 import { ArrowUpCircle, CheckCircle2, Clock3 } from "lucide-react";
 
 import { t } from "@/lib/i18n";
@@ -69,7 +69,7 @@ export function UploadSendingState({
           </p>
           {percent >= 100 ? (
             <p className="text-xs text-fg-muted" data-testid="upload-progress-saving">
-              {t("upload.progress.saving")}
+              <MessageText text={t("upload.progress.saving")} />
             </p>
           ) : null}
           {files.length > 1 ? (

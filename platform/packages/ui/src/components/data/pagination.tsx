@@ -16,6 +16,7 @@ import { Button } from "../ui/button";
 import { CONTROL_MIN_HEIGHT_CLASS, fieldControlClass } from "../ui/control-size";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "./page-size";
 import { PageSizeSelect } from "./page-size-select";
+import { MessageText } from "../ui/message-text";
 
 export { DEFAULT_PAGE_SIZE };
 
@@ -628,7 +629,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
       </div>
       {/* 範囲の外を入れたときの理由（入力欄の補足。aria-describedby で結ぶ）。 */}
       <p id={messageId} className="text-right text-xs text-fg-muted empty:hidden" data-pagination-message="">
-        {message}
+        <MessageText text={message} />
       </p>
       {/*
         読み上げ（1 つの Pagination に 1 つだけの live region）。前へ・次へ・入力で移ったら今のページを、

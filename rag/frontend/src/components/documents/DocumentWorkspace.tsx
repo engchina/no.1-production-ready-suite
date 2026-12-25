@@ -93,6 +93,7 @@ import { KnowledgeBaseScopePicker } from "@/components/knowledge-bases/Knowledge
 import { contentKindLabel } from "@/components/search/citation-evidence";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
+  MessageText,
   InfoChip,
   ApiErrorState,
   Banner,
@@ -1574,8 +1575,8 @@ export function DocumentWorkspace({
             severity: "info",
             body: languagePackBuild ? (
               <div className="space-y-1" data-testid="document-language-pack-building">
-                {processingWatchVisible ? <p>{t(phaseRunningMessageKey(currentProcessingPhase))}</p> : null}
-                <p>{languagePackBuildText(languagePackBuild)}</p>
+                {processingWatchVisible ? <p><MessageText text={t(phaseRunningMessageKey(currentProcessingPhase))} /></p> : null}
+                <p><MessageText text={languagePackBuildText(languagePackBuild)} /></p>
               </div>
             ) : (
               t(phaseRunningMessageKey(currentProcessingPhase))
@@ -1620,7 +1621,7 @@ export function DocumentWorkspace({
         {doc.duplicate_of_document_id ? (
           <Banner severity="warning">
             <div className="space-y-1">
-              <p>{duplicateMessage}</p>
+              <p><MessageText text={duplicateMessage} /></p>
               <p className="text-xs">{t("upload.duplicateForceHint")}</p>
             </div>
           </Banner>
@@ -1984,7 +1985,7 @@ export function DocumentWorkspace({
                 ))}
                 {extractionPaging}
                 {!extractionJsonQuery.data?.complete && extractionJsonQuery.data?.text_total && extractionJsonQuery.data.text_total > 8192 ? <section aria-label={t("flow.inspector.longElement")}>
-                  <p className="text-xs text-fg-muted">{t("flow.inspector.longElement")}</p>
+                  <p className="text-xs text-fg-muted"><MessageText text={t("flow.inspector.longElement")} /></p>
                   <InspectionContinuation offset={elementTextOffset} total={extractionJsonQuery.data.text_total} limit={8192} disabled={hasReviewEdits} onOffset={setElementTextOffset} />
                 </section> : null}
                 {!extractionJsonQuery.data?.complete && extractionJsonQuery.data?.cell_total && extractionJsonQuery.data.cell_total > 25 ? <section aria-label={t("flow.extraction.tableCells")}>
@@ -2052,7 +2053,7 @@ export function DocumentWorkspace({
                   {!chunkPreview.data && (chunkWindowQuery.data?.unlocated_total ?? 0) > 0 ? (
                     <section aria-labelledby="unlocated-chunks-title" data-testid="document-unlocated-chunks" className="space-y-3">
                       <h3 id="unlocated-chunks-title" className="text-sm font-semibold">{t("flow.chunks.unlocatedTitle")}</h3>
-                      <p className="text-sm text-fg-muted">{t("flow.chunks.unlocatedDescription")}</p>
+                      <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.unlocatedDescription")} /></p>
                       <InspectionContinuation offset={unlocatedOffset} total={chunkWindowQuery.data!.unlocated_total!} limit={25} rangeLabel={t("flow.chunks.unlocatedRange", {start: unlocatedOffset + 1, end: Math.min(unlocatedOffset + 25, chunkWindowQuery.data!.unlocated_total!), total: chunkWindowQuery.data!.unlocated_total!})} disabled={chunkWindowQuery.isFetching} onOffset={setUnlocatedOffset} />
                       <DocumentChunksPanel chunks={unlocatedChunks} loading={false} error={false}
                         selectedChunkId={selectedChunkId} testId="document-unlocated-chunk-list"
@@ -2557,11 +2558,11 @@ function ExtractStageProgressView({
         ))}
       </ol>
       {view.waiting ? (
-        <p className="pr-message-text text-xs leading-relaxed text-fg-muted">{view.waiting}</p>
+        <p className="pr-message-text text-xs leading-relaxed text-fg-muted"><MessageText text={view.waiting} /></p>
       ) : null}
       {view.visionWaiting ? (
         <p className="pr-message-text text-xs leading-relaxed text-fg-muted">
-          {view.visionWaiting}
+          <MessageText text={view.visionWaiting} />
         </p>
       ) : null}
       {view.apiWaiting ? (
@@ -2569,12 +2570,12 @@ function ExtractStageProgressView({
           className="pr-message-text tnum text-xs leading-relaxed text-fg-muted"
           data-testid="extract-stage-api-waiting"
         >
-          {view.apiWaiting}
+          <MessageText text={view.apiWaiting} />
         </p>
       ) : null}
       {view.stalled ? (
         <p className="pr-message-text tnum text-xs leading-relaxed text-warning-fg">
-          {view.stalled}
+          <MessageText text={view.stalled} />
         </p>
       ) : null}
     </div>
@@ -3025,7 +3026,7 @@ function ChunkPreviewControls({
             {t("flow.chunkPreview.title")}
           </h4>
           <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-            {t("flow.chunkPreview.description")}
+            <MessageText text={t("flow.chunkPreview.description")} />
           </p>
         </div>
         <Button
@@ -3101,11 +3102,11 @@ function ChunkPreviewControls({
                 className="col-span-full"
               >
                 <p className="mb-3 text-xs leading-relaxed text-fg-muted">
-                  {t(
+                  <MessageText text={t(
                     form.chunking_strategy === "markdown_heading"
                       ? "settings.chunking.params.headingDescription"
                       : "settings.chunking.params.pageDescription"
-                  )}
+                  )} />
                 </p>
                 <FormGrid>
                   {chunkSizeField}
@@ -3509,7 +3510,7 @@ function SourceProfilePanel({ documentId, profile }: { documentId: string; profi
       {warnings.length > 0 ? (
         <ul className="mt-3 space-y-1 text-xs text-warning-fg">
           {warnings.map((warning) => (
-            <li key={warning}>{t(warning)}</li>
+            <li key={warning}><MessageText text={t(warning)} /></li>
           ))}
         </ul>
       ) : null}
@@ -3701,7 +3702,7 @@ function DocumentClassificationEditor({
       contentClassName="space-y-3"
       data-testid="document-classification"
     >
-      <p className="text-xs text-fg-muted">{t("documents.classification.description")}</p>
+      <p className="text-xs text-fg-muted"><MessageText text={t("documents.classification.description")} /></p>
       <DocumentClassificationFields
         idPrefix="document-classification"
         value={form}
@@ -3759,7 +3760,7 @@ function FailureMessage({ message, code: explicitCode }: { message: string; code
   const code = explicitCode || embeddedCode;
   return (
     <div className="space-y-2">
-      <p className="break-words">{text}</p>
+      <p className="break-words"><MessageText text={text} /></p>
       {code ? <ErrorCodeDetails code={code} open /> : null}
     </div>
   );
@@ -3825,9 +3826,9 @@ function DerivedChunkCard({ item, selected, focusOnOpen, onSource, children }: {
           </div>
           <p className="whitespace-pre-wrap break-words text-sm">{item.text}</p>
           {item.content_kind === "document_summary" ? (
-            <p className="text-sm text-fg-muted">{t("flow.chunks.wholeDocument")} {t("documents.summary.unmatched")}</p>
+            <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.wholeDocument")} /> <MessageText text={t("documents.summary.unmatched")} /></p>
           ) : !item.sources.length ? (
-            <p className="text-sm text-fg-muted">{t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")}</p>
+            <p className="text-sm text-fg-muted"><MessageText text={t(item.source_total ? "flow.chunks.staleSource" : "flow.chunks.noSource")} /></p>
           ) : (
             <>
               {item.sources.length < item.source_total ? (

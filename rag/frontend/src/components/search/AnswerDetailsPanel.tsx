@@ -1,4 +1,4 @@
-import { Banner, CombinedBanner, RunUsedModels, type CombinedBannerItem } from "@production-ready/ui";
+import { MessageText, Banner, CombinedBanner, RunUsedModels, type CombinedBannerItem } from "@production-ready/ui";
 import { answerCitationMissing, answerFromApprovedFaq, parseAnswerDiagnostics, responseModelsText } from "@/lib/answer-diagnostics";
 import { t } from "@/lib/i18n";
 
@@ -72,7 +72,7 @@ export function citationMissingNoticeItem(diagnostics: unknown, savedMessage: un
     severity: "warning",
     title: t("search.answerDetails.citationMissing.title"),
     testId: "answer-citation-missing",
-    children: <p>{t("search.answerDetails.citationMissing.body")}</p>,
+    children: <p><MessageText text={t("search.answerDetails.citationMissing.body")} /></p>,
   };
 }
 
@@ -101,7 +101,7 @@ export function answerNoticeItems(diagnostics: unknown, savedMessage: unknown = 
       severity: "warning",
       title: t("search.answerDetails.guideLoadFailed.title"),
       testId: "answer-guide-load-failed",
-      children: <p>{t("search.answerDetails.guideLoadFailed.body")}</p>,
+      children: <p><MessageText text={t("search.answerDetails.guideLoadFailed.body")} /></p>,
     });
   }
   if (data && (data.externalDataRequired || data.externalDataItems.length)) {
@@ -113,7 +113,7 @@ export function answerNoticeItems(diagnostics: unknown, savedMessage: unknown = 
       testId: "answer-external-data",
       children: (
         <>
-          <p>{t("search.answerDetails.externalData.hint")}</p>
+          <p><MessageText text={t("search.answerDetails.externalData.hint")} /></p>
           {data.externalDataItems.length ? (
             <ul className="mt-1 list-disc pl-5">
               {data.externalDataItems.map((item) => (

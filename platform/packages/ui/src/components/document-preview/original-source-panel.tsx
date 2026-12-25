@@ -9,6 +9,7 @@ import { Skeleton } from "../ui/skeleton";
 import { CodepointHighlight } from "./codepoint-highlight";
 import { originalSourceLabels } from "./labels";
 import { SourceVersionStaleNotice } from "./source-version-stale-notice";
+import { MessageText } from "../ui/message-text";
 
 export interface OriginalSourceInput {
   element_id: string;
@@ -72,11 +73,11 @@ export function OriginalSourcePanel({readingKey, elementId, revision, loadWindow
     {pending ? <TimedLoadingState label={labels.loading} operationKey={`${key}:${request.serial}`}><Skeleton className="h-16 w-full" /></TimedLoadingState> : null}
     {state.key === key && state.error ? stale ? <SourceVersionStaleNotice /> : <ApiErrorState error={state.error} fallback={labels.failed} onRetry={() => {move.current = true; setRequest(old => ({...(old.key === key ? old : {key}), serial:old.serial+1}));}} retryLabel={labels.retry} /> : null}
     {data && !stale ? <div ref={body} tabIndex={0} role="region" aria-label={labels.body} className="space-y-2" data-testid="original-source-content">
-      {data.status !== "exact" ? <p className="text-sm text-fg-muted" role="status">{data.status === "unrecorded" ? labels.unrecorded : data.status === "version_mismatch" ? labels.versionMismatch : labels.unresolved}</p> : <>
+      {data.status !== "exact" ? <p className="text-sm text-fg-muted" role="status"><MessageText text={data.status === "unrecorded" ? labels.unrecorded : data.status === "version_mismatch" ? labels.versionMismatch : labels.unresolved} /></p> : <>
         <p className="text-xs text-fg-muted">{data.variant === "prepared" ? labels.prepared : labels.original} · {(data.source_index ?? 0) + 1} / {data.source_count}</p>
         <p className="break-all font-mono text-xs">{data.pointer}</p>
-        <p className="text-xs text-fg-muted">{labels.note}</p>
-        {data.chunk_revision && data.anchor_status === "element" ? <p className="text-sm text-fg-muted" role="status">{labels.citationElement}</p> : null}
+        <p className="text-xs text-fg-muted"><MessageText text={labels.note} /></p>
+        {data.chunk_revision && data.anchor_status === "element" ? <p className="text-sm text-fg-muted" role="status"><MessageText text={labels.citationElement} /></p> : null}
         <pre tabIndex={0} role="region" aria-label={data.variant === "prepared" ? labels.prepared : labels.original} lang={resolveContentLang(undefined, data.text)} className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-relaxed"><CodepointHighlight text={data.text} ranges={data.highlights} /></pre>
         <div className="flex flex-wrap gap-2">
           {(data.source_count ?? 0) > 1 ? <><Button variant="secondary" size="sm" disabled={pending || !data.source_index} onClick={() => read((data.source_index ?? 0)-1)}>{labels.previousNode}</Button>

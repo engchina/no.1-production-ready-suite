@@ -12,6 +12,7 @@ import {
 } from "../schemaRefreshPresentation";
 import type { MutationSchemaSync } from "../useMutationSchemaSync";
 import {
+  MessageText,
   ApiErrorDetailList,
   Banner,
   Button,
@@ -160,7 +161,7 @@ export function SchemaSyncNotice({
       >
         {body || showDetails || children ? (
           <div className="min-w-0 space-y-2">
-            {body ? <p>{body}</p> : null}
+            {body ? <p><MessageText text={body} /></p> : null}
             {showDetails ? <ApiErrorDetailList details={details} /> : null}
             {children}
           </div>

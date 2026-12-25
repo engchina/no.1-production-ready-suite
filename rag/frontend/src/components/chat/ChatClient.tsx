@@ -2113,7 +2113,7 @@ export function ChatClient() {
                           data-testid="chat-stopped"
                         >
                           <Square size={14} aria-hidden="true" />
-                          {t("chat.send.stopped")}
+                          <MessageText text={t("chat.send.stopped")} />
                         </p>
                       ) : null
                     }

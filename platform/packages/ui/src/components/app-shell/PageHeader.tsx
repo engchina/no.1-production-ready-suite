@@ -16,6 +16,7 @@ import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
 import { useDocumentTitle } from "./document-title";
 import { measureClass } from "./PageBody";
 import { useStickyScrollPadding } from "./sticky-scroll-padding";
+import { MessageText } from "../ui/message-text";
 
 export interface PageHeaderAction {
   id: string;
@@ -370,7 +371,7 @@ export function PageHeader({
             <h1 className="min-w-0 text-2xl font-semibold text-fg [overflow-wrap:anywhere]">{title}</h1>
             {status}
           </div>
-          {subtitle ? <p className="mt-1 text-sm text-fg-muted [overflow-wrap:anywhere]">{subtitle}</p> : null}
+          {subtitle ? <p className="mt-1 text-sm text-fg-muted [overflow-wrap:anywhere]"><MessageText text={subtitle} /></p> : null}
           {meta ? <div className="mt-1 text-xs text-fg-muted">{meta}</div> : null}
         </div>
         {actionNodes ? (

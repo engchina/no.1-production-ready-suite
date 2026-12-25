@@ -2,6 +2,7 @@ import { ArrowLeftRight, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  MessageText,
   Banner,
   DEFAULT_PAGE_SIZE,
   type DataTableColumn,
@@ -273,7 +274,7 @@ function RevisionNote({ row }: { row: DocumentSectionRevisionSummary }) {
     <span className="block min-w-[9rem] space-y-0.5 text-xs">
       {notes.map((note) => (
         <span key={note} className="block break-words">
-          {note}
+          <MessageText text={note} />
         </span>
       ))}
     </span>

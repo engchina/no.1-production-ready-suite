@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  MessageText,
   PageBody,
   Card,
   CardContent,
@@ -329,7 +330,7 @@ function OverviewCard({
                     {roadmap ? (
                       <span className="block font-medium">{t("settings.parserAdapters.roadmap.reason")}</span>
                     ) : null}
-                    <span className="block">{t(backendDescriptionKey(backend))}</span>
+                    <span className="block"><MessageText text={t(backendDescriptionKey(backend))} /></span>
                     {supportedFormats ? (
                       <span className="mt-1 block">
                         {t("settings.parserAdapters.capabilities")}: {supportedFormats}

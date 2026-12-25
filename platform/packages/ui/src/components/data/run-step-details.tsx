@@ -14,6 +14,7 @@ import { Info } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { INFORMATION_TABLE_FIXED_VISIBLE_ROWS } from "../../lib/list-density";
 import { TEXT_ICON_SIZE } from "../ui/text-icon";
+import { MessageText } from "../ui/message-text";
 
 /*
  * 処理の経過の段の中身（#2294）。実行の詳細とチャットの「処理の経過」（`RunTimeline`）で、段を開いて見る詳細の
@@ -301,7 +302,7 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
           <span className="pr-icon-line">
             <Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" />
           </span>
-          <span className="min-w-0">{labels.truncated}</span>
+          <span className="min-w-0"><MessageText text={labels.truncated} /></span>
         </p>
       ) : null}
     </div>
@@ -343,7 +344,7 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
       ...(props.showTiming === false ? [] : [{ id: "timing", label: labels.timing }]),
     ]} />
     <TabPanel idPrefix={id} id={tab} value={tab}>
-      {tab === "overview" && overviewEmpty ? <p className="text-xs text-fg-muted">{props.stepStatus === "skipped" && !call ? labels.skipped : call?.capture_enabled === false ? labels.disabled : labels.notRecorded}</p> : tab === "overview" ? <RunStepDetailsBody {...props} details={{ ...props.details, fields: [...(props.details.fields ?? []), ...Object.entries(props.showStatistics === false ? {} : presentation?.stats ?? {}).flatMap(([key, value]) => callStatisticField(key, value, labels) ?? [])] }} testId={undefined} /> :
+      {tab === "overview" && overviewEmpty ? <p className="text-xs text-fg-muted"><MessageText text={props.stepStatus === "skipped" && !call ? labels.skipped : call?.capture_enabled === false ? labels.disabled : labels.notRecorded} /></p> : tab === "overview" ? <RunStepDetailsBody {...props} details={{ ...props.details, fields: [...(props.details.fields ?? []), ...Object.entries(props.showStatistics === false ? {} : presentation?.stats ?? {}).flatMap(([key, value]) => callStatisticField(key, value, labels) ?? [])] }} testId={undefined} /> :
         tab === "timing" ? <RunStepDetailsBody details={{ fields: [
           { label: labels.startedAt, value: props.timing?.startedAt ? formatRunDateTime(props.timing.startedAt, { seconds: true, timeZone: true }) : labels.notRecorded, mono: Boolean(props.timing?.startedAt) },
           { label: labels.finishedAt, value: props.timing?.finishedAt ? formatRunDateTime(props.timing.finishedAt, { seconds: true, timeZone: true }) : labels.notRecorded, mono: Boolean(props.timing?.finishedAt) },
@@ -352,11 +353,11 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
         props.stepStatus === "skipped" && content.status === "not_recorded" && call?.capture_enabled !== false ? <p className="text-xs text-fg-muted">{labels.skipped}</p> :
         tab === "reasoning" && props.reasoningApplicable === false ? <p className="text-xs text-fg-muted">{labels.notApplicable}</p> :
         content.status === "withheld" ? <p className="text-xs text-fg-muted">{labels.withheld}</p> :
-        call?.capture_enabled === false ? <p className="text-xs text-fg-muted">{labels.disabled}</p> :
+        call?.capture_enabled === false ? <p className="text-xs text-fg-muted"><MessageText text={labels.disabled} /></p> :
         content.status === "not_recorded" ? <p className="text-xs text-fg-muted">{labels.notRecorded}</p> :
         <div className="grid min-w-0 gap-3">
           {body.controls}
-          {(tab === "output" || tab === "reasoning") && presentation?.partial ? <p className="text-xs text-fg-muted">{labels.partial}</p> : null}
+          {(tab === "output" || tab === "reasoning") && presentation?.partial ? <p className="text-xs text-fg-muted"><MessageText text={labels.partial} /></p> : null}
           {semanticOutput && presentation ? <div className="grid min-w-0 gap-3" data-call-semantic="">
             {presentation.embeddings.length ? <>
               <p className="text-xs text-fg-muted">{labels.vectors}: {presentation.embeddings.length}</p>
@@ -371,7 +372,7 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
           {semanticOutput || blocks?.length || tab === "reasoning" ? <Disclosure summary={labels.raw} size="sm" variant="plain"><RunStepDetailsBody details={{ code: [{ text: content.text, language: "json", ariaLabel: labels.raw }] }} /></Disclosure> : null}
         </div>}
     </TabPanel>
-    <p className="flex min-w-0 items-start gap-1.5 text-xs text-fg-muted" data-call-snapshot-notice=""><span className="pr-icon-line"><Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" /></span><span className="min-w-0">{labels.snapshotNotice}</span></p>
+    <p className="flex min-w-0 items-start gap-1.5 text-xs text-fg-muted" data-call-snapshot-notice=""><span className="pr-icon-line"><Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" /></span><span className="min-w-0"><MessageText text={labels.snapshotNotice} /></span></p>
   </div>;
 }
 

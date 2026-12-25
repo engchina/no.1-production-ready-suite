@@ -16,6 +16,7 @@ import { Button } from "../ui/button";
 import { DisclosureChevron } from "../ui/disclosure-chevron";
 import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
 import { splitObjectActions, visibleEntityActions, type EntityAction } from "./object-actions-core";
+import { MessageText } from "../ui/message-text";
 
 export {
   splitObjectActions,
@@ -137,7 +138,7 @@ function MenuItems({
             </Button>
             {reasonId ? (
               <div id={reasonId} className="max-w-60 px-[var(--button-padding-sm)] pb-2 text-xs leading-relaxed break-words text-fg-muted">
-                {action.disabledReason}
+                <MessageText text={action.disabledReason} />
               </div>
             ) : null}
           </div>

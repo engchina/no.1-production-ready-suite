@@ -5,7 +5,7 @@ import { useWorkspaceActive } from "@/components/WorkspaceState";
 import { formatDateTime } from "@/lib/format";
 
 import { t } from "@/lib/i18n";
-import { useOperationTiming, type UseOperationTimingOptions, surfaceTintFor } from "@production-ready/ui";
+import { MessageText, useOperationTiming, type UseOperationTimingOptions, surfaceTintFor } from "@production-ready/ui";
 
 export type ExecutionActivityStatus = "running" | "success" | "error";
 type ExecutionActivityTone = "info" | "success" | "danger";
@@ -108,7 +108,7 @@ export function ExecutionActivityPanel({
             </h3>
             <p className="mt-0.5 break-words text-sm text-fg">{label}</p>
             {!active && finishedAt ? <p className="mt-1 text-xs text-fg-muted">{t("workspace.executedAt", { date: formatDateTime(new Date(finishedAt).toISOString()) })}</p> : null}
-            {inputChanged && !active ? <p className="mt-1 text-sm text-fg-muted">{t("workspace.inputChanged")}</p> : null}
+            {inputChanged && !active ? <p className="mt-1 text-sm text-fg-muted"><MessageText text={t("workspace.inputChanged")} /></p> : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">

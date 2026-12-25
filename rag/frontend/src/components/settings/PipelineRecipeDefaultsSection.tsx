@@ -1,4 +1,5 @@
 import {
+  MessageText,
   FormActionBar,
   FormStatus,
   Skeleton,
@@ -338,7 +339,7 @@ function GateConnector({
             {t(item.label)}
           </p>
           <p id={hintId} className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-            {t(`settings.pipeline.flow.gate.${item.field}` as I18nKey)}
+            <MessageText text={t(`settings.pipeline.flow.gate.${item.field}` as I18nKey)} />
           </p>
         </div>
         <Switch

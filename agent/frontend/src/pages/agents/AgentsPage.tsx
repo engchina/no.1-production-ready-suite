@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Power, PowerOff, Rocket, RotateCcw } from "lucide-react";
 import {
+  MessageText,
   Button,
   Banner,
   Card,
@@ -162,7 +163,7 @@ export function AgentsPage() {
             </Banner></div>
           ) : shareApprovals.length > 1 ? (
             <div data-testid="agent-share-approved-notice"><Banner severity="info">
-              <p>{t("agent.share.approvedNoticeMany", { count: shareApprovals.length })}</p>
+              <p><MessageText text={t("agent.share.approvedNoticeMany", { count: shareApprovals.length })} /></p>
               <ListScrollRegion label={listScrollLabel(t("agent.share.approvedList")) ?? ""} className="mt-2">
                 <ul className="list-disc space-y-1 pl-5">
                   {shareApprovals.map((notice) => <li key={notice.agent_id} className="break-words">{notice.name}</li>)}
@@ -241,7 +242,7 @@ export function AgentsPage() {
             {selectedApproval ? (
               <div data-testid="agent-share-approved-notice"><Banner severity="info">
                 <div className="grid gap-3">
-                  <p>{t("agent.share.approvedNotice", { name: selectedApproval.name })}</p>
+                  <p><MessageText text={t("agent.share.approvedNotice", { name: selectedApproval.name })} /></p>
                   <Button variant="secondary" icon={ArrowLeft} onClick={() => editor.backToList()}>
                     {t("common.backToList")}
                   </Button>

@@ -12,6 +12,7 @@ import { DataTable, type DataTableColumn } from "./data-table";
 import { PagedDataTable } from "./paged-data-table";
 import { DEFAULT_PAGE_SIZE, DEFAULT_PAGINATION_LABELS, type PaginationRange } from "./pagination";
 import { isClampedOverflow } from "./row-title-button";
+import { MessageText } from "../ui/message-text";
 
 /**
  * ResultTable（#1154 / #1178）— データの結果（読み取りだけの行と列）を出す部品。チャットの回答の吹き出しの中の
@@ -496,7 +497,7 @@ export function ResultTable({
       ) : null}
       {rowCount > previewRows ? (
         <p className="text-xs text-fg-muted" data-testid={testIdOf("preview-note")}>
-          {labels.previewNote(labels.formatCount(previewRows), labels.formatCount(rowCount))}
+          <MessageText text={labels.previewNote(labels.formatCount(previewRows), labels.formatCount(rowCount))} />
         </p>
       ) : null}
       {cellsTruncated ? (
@@ -571,7 +572,7 @@ export function ResultTable({
                 showSinglePagePagination
                 paginationTestId={testIdOf("all-pagination")}
               />
-              {truncated ? <p className="text-xs text-fg-muted">{notice}</p> : null}
+              {truncated ? <p className="text-xs text-fg-muted"><MessageText text={notice} /></p> : null}
             </>
           ) : null}
         </SideSheet>

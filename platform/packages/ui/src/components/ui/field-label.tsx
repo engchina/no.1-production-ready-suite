@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import { FieldError } from "./field-error";
 import { focusPickerFromLabel } from "./label-focus";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
+import { MessageText } from "./message-text";
 
 /**
  * TextField / SelectField / SecretField で表せない入力（textarea・ファイル選択・独自の入力・チェックボックスの群・
@@ -168,7 +169,7 @@ export function Fieldset({
       <div data-fieldset-body className="space-y-2">
         {helper ? (
           <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-            {helper}
+            <MessageText text={helper} />
           </p>
         ) : null}
         {children}

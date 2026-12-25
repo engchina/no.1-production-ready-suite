@@ -7,6 +7,7 @@ import { FieldError } from "./field-error";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 import { FIELD_ROW_UNEXTENDED_CLASS, type FieldWidth, fieldControlClass, labeledFieldWidthClasses } from "./control-size";
 import { usePlaceholderFit } from "./placeholder-fit";
+import { MessageText } from "./message-text";
 
 /** 文字数の既定の表示。上限があれば「12 / 1,000」、無ければ「12 文字」。 */
 export function defaultTextareaCount(count: number, maxLength?: number) {
@@ -150,7 +151,7 @@ export function TextareaField({
         <div className={cn("flex items-start justify-between gap-3", widthClasses.text)}>
           {helper ? (
             <p id={hintId} className="min-w-0 text-xs leading-relaxed text-fg-muted">
-              {helper}
+              <MessageText text={helper} />
             </p>
           ) : null}
           {countText ? (

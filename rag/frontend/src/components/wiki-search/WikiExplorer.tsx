@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Plus, Search } from "lucide-react";
 import { GraphInspector, GraphInspectorHeader, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
+  MessageText,
   Button,
   Card,
   DataTable,
@@ -370,7 +371,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
       {counts.shown + counts.remaining > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="pr-graph-hint min-w-0 text-xs text-fg-muted" data-testid="wiki-graph-range">
-            <p>{t(searchMode ? "wiki.search.figureHint" : "wiki.graph.sampleHint", { count: counts.shown, total: graph.state.roots.total })}</p>
+            <p><MessageText text={t(searchMode ? "wiki.search.figureHint" : "wiki.graph.sampleHint", { count: counts.shown, total: graph.state.roots.total })} /></p>
             {candidateLimit}
           </div>
           {counts.remaining > 0 && (
@@ -382,7 +383,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
       {atLimit && (
         <p id={maxId} role="status" className="flex items-start gap-1 text-xs text-fg-muted" data-testid="wiki-graph-max">
           <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-          <span>{t("wiki.graph.maxNodes", { count: display.max_nodes })}</span>
+          <span><MessageText text={t("wiki.graph.maxNodes", { count: display.max_nodes })} /></span>
         </p>
       )}
       {graph.failure && <DataLoadFailure error={graph.failure.error} fallback={t("wiki.graph.expandError")} onRetry={graph.failure.retry} />}
@@ -391,7 +392,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         <EmptyState title={t("wiki.graph.empty")} />
       ) : (
         <>
-          {!nodes.size && <p className="text-sm text-fg-muted">{t(searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")}</p>}
+          {!nodes.size && <p className="text-sm text-fg-muted"><MessageText text={t(searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")} /></p>}
           <WikiGraphView
             ref={camera}
             scope={scope}

@@ -1,4 +1,4 @@
-import { Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
+import { MessageText, Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
 import { FileText, Upload, X } from "lucide-react";
 
 import { t, type I18nKey } from "@/lib/i18n";
@@ -104,7 +104,7 @@ export function UploadSelectionList({
                 ) : null}
                 {problem && FORMAT_GUIDE[problem] && showConversionGuide ? (
                   <p className="mt-1 text-xs text-fg-muted" data-testid="upload-selection-guide">
-                    {t(FORMAT_GUIDE[problem])}
+                    <MessageText text={t(FORMAT_GUIDE[problem])} />
                   </p>
                 ) : null}
               </div>

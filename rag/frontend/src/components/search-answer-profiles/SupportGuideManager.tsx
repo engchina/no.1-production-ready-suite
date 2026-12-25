@@ -2,6 +2,7 @@ import { Download, FileJson, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
+  MessageText,
   Button,
   EmptyState,
   ListToolbar,
@@ -187,7 +188,7 @@ export function SupportGuideManager({ searchAnswerProfileId }: { searchAnswerPro
 
   return (
     <div className="space-y-5">
-      <p className="text-xs leading-relaxed text-fg-muted">{t("supportGuides.hint")}</p>
+      <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("supportGuides.hint")} /></p>
       <ListToolbar
         filters={
           <FilterChipGroup

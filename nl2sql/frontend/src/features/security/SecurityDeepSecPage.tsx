@@ -2,6 +2,7 @@ import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } 
 import { ScopeExpressionEditor } from "./ScopeExpressionEditor";
 import { canonicalExpression, entitlementExpression, expressionError, expressionCounts } from "./scope-expression";
 import {
+  MessageText,
   apiErrorMessage,
   Button,
   Banner,
@@ -615,7 +616,7 @@ function DeepSecPlanSteps({
               </span>
               <span className="min-w-0 break-words">{step.title}</span>
             </CardTitle>
-            <p className="mt-1 text-sm leading-6 text-fg-muted">{step.description}</p>
+            <p className="mt-1 text-sm leading-6 text-fg-muted"><MessageText text={step.description} /></p>
           </div>
           <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
             <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
@@ -636,7 +637,7 @@ function DeepSecPlanSteps({
         <CardContent className="space-y-4">
           {step.error_message ? <Banner severity="danger">{step.error_message}</Banner> : null}
           <Disclosure surface="sunken" summary={t("security.deepsec.sqlDetails")} contentClassName="space-y-4">
-              <p className="text-sm leading-6 text-fg-muted">{t("security.deepsec.sqlReadonly")}</p>
+              <p className="text-sm leading-6 text-fg-muted"><MessageText text={t("security.deepsec.sqlReadonly")} /></p>
               <div className="space-y-1">
                 <p className="text-xs font-medium text-fg-muted">{t("security.deepsec.checksum")}</p>
                 <code className="block break-all rounded-md bg-surface p-2 text-xs">{step.checksum}</code>

@@ -15,7 +15,7 @@
 import type { ReactNode } from "react";
 import { CheckCircle2, MessageSquareText, Sparkles } from "lucide-react";
 
-import { Banner, Button, ProcessingIndicator, StatusBadge } from "@production-ready/ui";
+import { MessageText, Banner, Button, ProcessingIndicator, StatusBadge } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 
@@ -114,7 +114,7 @@ export function RequirementClarificationView({
           {badge && !sessionEnded ? <StatusBadge variant={badge.variant} label={badge.label} /> : null}
         </div>
         <p className="mt-1 text-sm leading-6 text-fg-muted">
-          {state?.message_ja || t("nl2sql.clarification.description")}
+          <MessageText text={state?.message_ja || t("nl2sql.clarification.description")} />
         </p>
       </div>
 
@@ -185,7 +185,7 @@ export function RequirementClarificationView({
             <span className="pr-icon-line">
               <CheckCircle2 size={16} aria-hidden="true" />
             </span>
-            <span className="min-w-0">{t("chat.requirement.ready")}</span>
+            <span className="min-w-0"><MessageText text={t("chat.requirement.ready")} /></span>
           </p>
           <RequirementCard
             controller={controller}

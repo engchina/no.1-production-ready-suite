@@ -6,6 +6,7 @@ import { CopyButton } from "../ui/copy-button";
 import { FieldActionRow } from "../ui/field-action-row";
 import { FormStatus } from "../ui/form-status";
 import { TextField } from "../ui/text-field";
+import { MessageText } from "../ui/message-text";
 
 // 作成・発行の直後に 1 回だけ見せる秘密（API キー・Webhook の秘密。#790。Agent から共有へ移した。#1805）。
 // - 秘密は読み取り専用の入力欄だけに出す。Toast・console・Banner の本文には出さない
@@ -57,7 +58,7 @@ export function OneTimeSecret({
   return (
     <Banner severity="success" title={title}>
       <div className="space-y-3" data-testid={testId}>
-        <p>{description}</p>
+        <p><MessageText text={description} /></p>
         <FieldActionRow
           actions={
             <CopyButton

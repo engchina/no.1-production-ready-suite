@@ -2,6 +2,7 @@ import { FlaskConical, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import {
+  MessageText,
   ApiErrorBanner,
   Banner,
   Button,
@@ -87,7 +88,7 @@ export function SupportGuideDraftTry({
           {t("supportGuides.try.title")}
         </h5>
         <p className="text-xs leading-relaxed text-fg-muted">
-          {t("supportGuides.try.hint", { revision: detail.draft_revision })}
+          <MessageText text={t("supportGuides.try.hint", { revision: detail.draft_revision })} />
         </p>
       </div>
 
@@ -157,7 +158,7 @@ export function SupportGuideDraftTry({
             <FieldError id={`${inputId}-error`} message={queryError} />
           ) : dirty ? (
             <p className="text-xs text-fg-muted" data-testid="support-guide-try-save-first">
-              {t("supportGuides.try.saveFirst")}
+              <MessageText text={t("supportGuides.try.saveFirst")} />
             </p>
           ) : null
         }
