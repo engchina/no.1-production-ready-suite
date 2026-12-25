@@ -1498,6 +1498,8 @@ class AnswerEngine:
             except Exception as exc:
                 state.record_degraded("graph", exc)
             if state.graph_answer:
+                if state.graph_answer.error:
+                    state.record_degraded("graph", state.graph_answer.error)
                 for rank, hit in enumerate(state.graph_answer.chunks, 1):
                     state.add_search_hit(hit)
                     state.retrieval_channels.setdefault(hit.chunk_id, set()).add("graph")
@@ -6179,8 +6181,4 @@ def _mark_graph_origins(
                 graph_source_id=handoff.chunk_sources[citation.chunk_id],
             )
         elif graph and citation.chunk_id in graph_ids:
-            citation.metadata.update(
-                graph_origin="retrieved",
-                graph_profile_id=graph.request.search_answer_profile_id,
-                graph_source_id=graph.source_ids[citation.chunk_id],
-            )
+            citation.metadata["graph_origin"] = "retrieved"

@@ -90,12 +90,12 @@ async def test_saved_graph_sources_require_current_authorization(
 
 
 @pytest.mark.parametrize("manual", [False, True])
-async def test_saved_markers_round_trip_and_preserve_regular_copy(
+async def test_only_hand_picked_sources_depend_on_the_published_graph(
     monkeypatch: pytest.MonkeyPatch, manual: bool
 ) -> None:
+    """自動の検索で見つけた根拠は、Graph の再構築・削除の後も文書の権限だけで見せる（D-7164）。"""
     from app.rag.answer_engine import _mark_graph_origins
     from app.rag.graph_answer import GraphAnswer, GraphHandoff
-    from app.schemas.search import SearchRequest
 
     db = Mock(spec=OracleClient)
     db.accessible_document_ids = AsyncMock(return_value={"d"})
@@ -105,20 +105,19 @@ async def test_saved_markers_round_trip_and_preserve_regular_copy(
     key = _id(node, "s", "d", "v", "c")
     graph = RetrievedChunk(document_id="d", chunk_id="c", text="原文", score=1)
     regular = graph.model_copy(deep=True)
-    request = SearchRequest(query="合成", search_answer_profile_id="p")
     _mark_graph_origins(
         [graph],
-        None if manual else GraphAnswer(request, 1, 1, "digest", [graph], {"c": key}),
+        None if manual else GraphAnswer({}, [graph]),
         GraphHandoff("p", (key,), (graph,), {"c": key}) if manual else None,
     )
     assert graph.metadata["graph_origin"] == ("selected" if manual else "retrieved")
     saved = stored_citation(graph)
     monkeypatch.setattr(history, "get_profile_scope", Mock(return_value={"kb": "KB"}))
-    monkeypatch.setattr(
-        history,
-        "load_authorized_graph",
-        Mock(return_value=auth.AuthorizedGraph((node,), (), False)),
-    )
+    load = Mock(return_value=auth.AuthorizedGraph((node,), (), False))
+    monkeypatch.setattr(history, "load_authorized_graph", load)
     assert await withhold_unreadable(db, [saved, regular]) == ([saved, regular], 0)
-    db._run_transaction.side_effect = RuntimeError
-    assert await withhold_unreadable(db, [saved, regular]) == ([regular], 1)
+    load.return_value = auth.AuthorizedGraph((), (), False)
+    expected = ([regular], 1) if manual else ([saved, regular], 0)
+    assert await withhold_unreadable(db, [saved, regular]) == expected
+    db.accessible_document_ids.return_value = set()
+    assert await withhold_unreadable(db, [saved, regular]) == ([], 2)
