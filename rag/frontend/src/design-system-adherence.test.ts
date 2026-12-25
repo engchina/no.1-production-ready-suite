@@ -655,6 +655,7 @@ const d = <Button icon={RefreshCw} loading={manualRefresh.pending}>{t("x.refresh
 const e = <Button icon={RefreshCw} loading={query.isFetching}>{t("common.retry")}</Button>;
 const f = <Button icon={RefreshCw} loading={query.isFetching}>{m.retry}</Button>;
 const g = <Button icon={ChevronDown} loading={query.isFetching}>{t("x.next")}</Button>;
+const h = [{ icon: RefreshCw, loading: query.isFetching, label: t("common.retry") }];
 `);
     expect(linesWith(messages, REFRESH_PENDING)).toEqual([2, 3, 4]);
   });
@@ -666,8 +667,10 @@ describe("adherence: 押した取り直しの成功の通知（#7185）", () => 
 const a = () => void manualRefresh.track(() => query.refetch());
 const b = () => void manualRefresh.track(() => notifyRefreshSuccess(t("x"), query.refetch()));
 const c = () => void query.refetch();
+const d = <ApiErrorState onRetry={() => void noticeRetry.track(() => query.refetch())} />;
+const e = <Button onClick={() => void manualRefresh.track(() => query.refetch())} />;
 `);
-    expect(linesWith(messages, REFRESH_TOAST)).toEqual([2]);
+    expect(linesWith(messages, REFRESH_TOAST)).toEqual([2, 6]);
   });
 });
 

@@ -30,11 +30,11 @@
             "message": "再取得のボタンに query の isFetching を渡さない。自動の取り直しでも回る。押した取り直しを useActionPending の track で包み、pending を渡す（失敗の案内の「再試行」は対象外。UX 契約 buttons.md §8）。"
           },
           {
-            "selector": "CallExpression[callee.property.name='track'] > ArrowFunctionExpression > CallExpression.body[callee.property.name='refetch']",
+            "selector": "CallExpression[callee.property.name='track']:not(JSXAttribute[name.name='onRetry'] *) > ArrowFunctionExpression > CallExpression.body[callee.property.name='refetch']",
             "message": "押した取り直しの結果を捨てない。notifyRefreshSuccess で包み、成功したら「最新の状態に更新しました。」と通知する（失敗の案内の「再試行」は対象外。UX 契約 buttons.md §7）。"
           },
           {
-            "selector": "ObjectExpression:has(Property[key.name='icon'][value.name='RefreshCw']) > Property[key.name='loading'] MemberExpression[property.name='isFetching']",
+            "selector": "ObjectExpression:not(:has(Property > MemberExpression[property.name=/retry/i])):not(:has(Property > CallExpression[arguments.0.value=/retry/i])):has(Property[key.name='icon'][value.name='RefreshCw']) > Property[key.name='loading'] MemberExpression[property.name='isFetching']",
             "message": "再取得のボタンに query の isFetching を渡さない。自動の取り直しでも回る。押した取り直しを useActionPending の track で包み、pending を渡す（失敗の案内の「再試行」は対象外。UX 契約 buttons.md §8）。"
           },
           {

@@ -23,18 +23,24 @@ type Estimate = {
   blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "DOCUMENT_LIMIT" | "CONCURRENCY_LIMIT" | null;
 };
 
-export function GraphBuildPanel({ id, settings, onStarted }: {
-  id: string; settings: GraphSettings; onStarted: () => void;
+const estimateQuery = (id: string, revision: number) => ({
+  queryKey: ["kb-graph-estimate", id, revision],
+  queryFn: async ({ signal }: { signal: AbortSignal }) => ({
+    ...await graphPost<Estimate>(id, "estimates", {}, signal),
+    // 同じ確認内容の再送には同じキーを使う。
+    request_key: requestKey(),
+  }),
+  retry: false, gcTime: 0,
+});
+
+export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: {
+  id: string; settings: GraphSettings;
+  onRefreshSettings: () => Promise<{ isSuccess: boolean; data?: GraphSettings }>; onStarted: () => void;
 }) {
   const cache = useQueryClient();
   const query = useQuery({
-    queryKey: ["kb-graph-estimate", id, settings.revision],
-    queryFn: async ({ signal }) => ({
-      ...await graphPost<Estimate>(id, "estimates", {}, signal),
-      // 同じ確認内容の再送には同じキーを使う。
-      request_key: requestKey(),
-    }),
-    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    ...estimateQuery(id, settings.revision),
+    refetchOnWindowFocus: false,
     // 構築が終わったら、開いたままでも再構築できるようにする（#7170）。
     refetchInterval: ({ state }) => state.data?.blocking_reason === "BUSY" ? 5000 : false,
   });
@@ -52,14 +58,18 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
     },
   });
   const manualRefresh = useActionPending();
-  const recheck = () => {
+  const recheck = async () => {
     start.reset();
-    void cache.invalidateQueries({ queryKey: ["kb-graph-settings", id] });
-    return query.refetch();
+    // 見積もりは設定の版ごと。設定を待ってから今の版で取り、両方の成功で成功とする（#7185）。
+    const { isSuccess, data: latest } = await onRefreshSettings();
+    if (!isSuccess || !latest) return { isSuccess: false };
+    return cache.fetchQuery(estimateQuery(id, latest.revision))
+      .then(() => ({ isSuccess: true }), () => ({ isSuccess: false }));
   };
   if (query.isPending) return <TimedLoadingState operationKey={`graph-estimate-${id}`} label={t("knowledgeBases.graph.checking")}>
     <FormSkeleton fields={2} /></TimedLoadingState>;
-  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} onRetry={() => void recheck()} />;
+  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} 
+    retrying={manualRefresh.pending} onRetry={() => void manualRefresh.track(recheck)} />;
   const data = query.data;
   const stale = data.config_revision !== settings.revision || (start.error instanceof ApiError && start.error.status === 409);
   const reason = data.blocking_reason ?? (!data.can_start || !data.policy_digest ? "WORKER_UNAVAILABLE" : null);
@@ -95,7 +105,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
         { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
-    <Button type="button" className="justify-self-start" icon={Play} disabled={stale || !!reason || query.isFetching} loading={start.isPending}
+    <Button type="button" className="justify-self-start" icon={Play} disabled={stale || !!reason || query.isFetching || manualRefresh.pending} loading={start.isPending}
       onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
   </div>;
 }

@@ -253,6 +253,41 @@ test("再取得のボタンを押したら、成功を 1 回だけ通知する�
   await expect(toast).toHaveCount(1);
 });
 
+test("構築対象の再取得は、変わった設定の版で確かめてから通知し、設定の失敗では通知しない（#7185）", async ({ page }) => {
+  const { root, scenario, build, start } = await setupActions(page);
+  const refresh = root.getByRole("button", { name: "構築対象の最新情報を取得" });
+  const toast = page.getByText("最新の状態に更新しました。");
+  let failed = false;
+  await page.route("**/api/knowledge-bases/kb-a/graph/config", async (route) => {
+    if (failed) return route.fulfill({ status: 500, json: { data: null, error_messages: ["失敗"], warning_messages: [] } });
+    if (scenario.revision === 4) await new Promise((resolve) => setTimeout(resolve, 600));
+    return route.fulfill({ json: apiEnvelope({ revision: scenario.revision, display_revision: 1, display: { roles: [] }, config: {
+      schema_version: 1, mode: "auto", entity_types: [], entity_mappings: [], language: null,
+      extraction_model_ref: null, embedding_model_ref: null,
+    } }) });
+  });
+  await build.click();
+  await expect(root.getByText("設定の版 3")).toBeVisible();
+  // 別の利用者が設定を保存した。新しい版の見積もりは設定より遅れて返る。
+  scenario.revision = 4;
+  await page.route("**/api/knowledge-bases/kb-a/graph/estimates", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fallback();
+  });
+  await expect(start).toBeEnabled();
+  await refresh.click();
+  // 設定を待つ間も、古い見積もりのまま構築を始めさせない。
+  await expect(start).toBeDisabled({ timeout: 300 });
+  await expect(root.getByText("設定の版 4")).toBeVisible();
+  await expect(toast).toHaveCount(1);
+  await page.getByRole("button", { name: "閉じる" }).last().click();
+  await expect(toast).toHaveCount(0);
+  failed = true;
+  await refresh.click();
+  await expect(root.getByText("構築設定の読み込み状況を確認してください。")).toBeVisible();
+  await expect(toast).toHaveCount(0);
+});
+
 test("KB の管理権限なしでは Graph 設定と履歴を読み込まない", async ({ page }) => {
   const { root, requests } = await setupGraph(page, { readOnly: true });
   await expect(root).toHaveCount(0);

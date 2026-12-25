@@ -1134,7 +1134,8 @@ export interface OffCenterEmptyState {
  * `EmptyState` は幅いっぱいに広がって中を中央にそろえるので、入れ物が `justify-items-start`・`items-start` などで
  * 幅を縮めると片側に寄る。面を塗った入れ物か `main` まで外へたどり、左右の空きを比べる。横に並ぶ要素がある段は、
  * そこまでが空の表示の領域なので、それより外は見ない。
- * 直し方: 寄せたい部品（ボタンなど）だけに `justify-self-start` / `justify-self-end` を付ける。
+ * 直し方: 寄せたい部品（ボタンなど）だけに `justify-self-start` / `justify-self-end` を付ける。横にスクロールする表の
+ * 中なら、表の最小の幅を狭い画面で外す（`md:min-w-*`）。
  */
 export async function findOffCenterEmptyStates(page: EvaluatePage): Promise<OffCenterEmptyState[]> {
   return page.evaluate(() => {
