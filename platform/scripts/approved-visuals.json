@@ -28,14 +28,6 @@
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/form-dark-mobile-375-linux.png": "7b082dbc14b1bb7eb0548ae06f25ef7cf546c90398319509269b26386402f004",
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/form-light-desktop-linux.png": "999032ea161d3fa4681e0ec1fc8e16921d6ebc5d3c23ce85cb382eff8717495b",
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/form-light-mobile-375-linux.png": "e07f9257ceb14a3082bb696ca2c42ba9f43bf15cdc5b673e6d3d298ef05e59b6",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-desktop-linux.png": "f525cd29d720714b123665d7a5640c600c26c7078246c231f002283e570b0f52",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "55c631663b65235cad60ccd65f92435b35d388c7235ca02a553a85749c568d8e",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "c1de97dd9284eee9cb71c85296cd281d6aabdd47500f0c2ebe390b5cd5bdcac9",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "d6dce8ab924ea36861ec1fd8d404c8904c1806e4e0594e8c069f805c1832179f",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "8a89a00e9cf64338b1a5315a4bd6025c980ec099610416756c536438efcb7c03",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "529fa8ab2022ccbb34d4e99f3d16f210b38cba085daefa13a67294642de07e9c",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "9edf667cbe776eeb38f9989bea2fce6418c47d4840d3475d1c2d0e86e17ae00c",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "7236d2ec31f4673acf48e5e49a366aeef537855d3895605efa385a658779fbc9",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-dark-mobile-linux.png": "c94960eec7bff1fa9a22444581b16905f17f596ba5f2371e1efa6521a39fd0eb",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-light-mobile-linux.png": "0696989ca61b24321a42549db67b4f404d870ced090465b7c0a009dd21ac6e42"
     }
@@ -129,6 +121,21 @@
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "9c2c012df529de1f56ac113c09a1e839f2552b7feabd3ed846f47f1227eb8141",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "2b211f2dd5334d739b871bd9499353bd278de7e7b527218e111457d4c5397b8c",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "86f22b3959c08c6776d85bfb0c7b22603ce1cb79bb026e44f3d1b393f613e897"
+    }
+  },
+  {
+    "issue": 7143,
+    "date": "2026-12-25",
+    "scope": "NL2SQL の図の横の詳細",
+    "files": {
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-desktop-linux.png": "74687a2486bf5bf5a215bcd54a6b07278b139ff88c09c7ecd6db6c61f6f5dbf9",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "29b8648ee61f93af09b11cb2fc95ac77a82a3c3fb805a70f24342d7cc32c07b9",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "484d0845c398422782ec4d9a7e1538ea6bfcd24d7a589d168ce8df8f0a3d9069",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "dd036aa90b6ece0f305c7db5ed92f66ee716092a590f5a5c306695e27a54dae6",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "7ba8f74c5889068882383b93909bb055908a40cadcee0144a751ca59101c1e19",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "be58b19be0bc66718a6d8da74de9d80f142074922f9db99e60d81d09a08916ca",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "b801381ac1459a32018d82f0f861f7af8565170925c9e3a148aaa64ee201412f",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "5dec0e679cbc0698c353511902d975123541abb2fa8241d9c37f6323dae80bad"
     }
   }
 ]
