@@ -7503,6 +7503,29 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
     const [node, graph] = [await nodeBox("project-table"), await graphBox()];
     return node.x >= graph.x - 1 && node.x + node.width <= graph.x + graph.width + 1;
   }).toBe(true);
+  // 選んだノードを画面の外へ送った後に開閉しても、見ている場所と倍率は変わらない。
+  const viewport = panel.getByTestId("ontology-graph-canvas").locator(".react-flow__viewport");
+  const zoomOf = () => viewport.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const graphNow = await graphBox();
+  for (let i = 0; i < 30 && (await nodeBox("project-table")).x + (await nodeBox("project-table")).width > graphNow.x; i++) {
+    await panel.getByTestId("ontology-graph-canvas").getByRole("button", { name: "右へ移動", exact: true }).click();
+  }
+  await expect.poll(async () => { const box = await nodeBox("project-table"); return box.x + box.width; }).toBeLessThanOrEqual(graphNow.x);
+  const away = (await nodeBox("project-table")).x;
+  const zoom = await zoomOf();
+  const toggleDetails = panel.getByRole("button", { name: "詳細", exact: true });
+  await toggleDetails.click();
+  await expect(details).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await nodeBox("project-table")).x - away)).toBeLessThanOrEqual(1);
+  // 詳細を閉じたまま検索しても、一致したノードを中央へ寄せて読める大きさにする。
+  await panel.getByTestId("ontology-graph-search").fill("プロジェクト情報");
+  await panel.getByTestId("ontology-graph-search-next").click();
+  await expect(details).toBeVisible();
+  await expect.poll(async () => {
+    const [node, graph] = [await nodeBox("project-table"), await graphBox()];
+    return Math.abs(node.x + node.width / 2 - graph.x - graph.width / 2);
+  }).toBeLessThanOrEqual(3);
+  expect(await zoomOf()).toBeGreaterThanOrEqual(Math.max(0.9, zoom) - 0.01);
   await clickOntologyEdge(page, panel.locator('.react-flow__edge[data-id="department-employee-join"]'));
   await expect(details.getByRole("heading", { name: "部署と従業員の Join", exact: true })).toBeVisible();
   await expect(details.getByTestId("ontology-edge-details")).toContainText("結合のキー（Join Key）");

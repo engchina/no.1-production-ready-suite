@@ -642,6 +642,15 @@ function OntologyFlow({
   }, [searchMatchedNodeIds, effectivePositions]);
   // 検索語が変わったらジャンプ位置を先頭へ戻す（render 中に同期する）。
   if (useValuesChanged([query])) setSearchCursor(0);
+  // 選んで詳細が開くと、画布の幅が変わって移動が途中で止まる。始めたばかりの移動は、新しい幅でやり直す（#7143）。
+  const centering = useRef<{ position: { x: number; y: number }; minZoom: number; until: number } | null>(null);
+  const centerNode = useCallback((position: { x: number; y: number }, minZoom: number) => {
+    centering.current = { position, minZoom, until: performance.now() + 500 };
+    void flow.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
+      zoom: Math.max(flow.getZoom(), minZoom),
+      duration: prefersReducedMotion() ? 0 : 250,
+    });
+  }, [flow]);
   const jumpToSearchMatch = (direction: 1 | -1) => {
     if (orderedSearchMatches.length === 0) return;
     const next =
@@ -655,10 +664,7 @@ function OntologyFlow({
       explorer.current?.focusNode(nodeId, { notify: !onSearchNode });
       return;
     }
-    void flow.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
-      zoom: Math.max(flow.getZoom(), 0.9),
-      duration: prefersReducedMotion() ? 0 : 250,
-    });
+    centerNode(position, 0.9);
   };
 
   const highlightSignature = useMemo(
@@ -696,8 +702,9 @@ function OntologyFlow({
 
   // インスペクタ等の外部選択で対象が画面外のときだけ、そのノードへセンタリングする
   // (fitView での全体リセットはしない。ズームは現状維持ベース)。
-  const revealNode = useCallback((nodeId?: string | null, wholeCard = false) => {
-    const position = nodeId ? layoutPositionsRef.current.get(nodeId) : undefined;
+  useEffect(() => {
+    if (!selectedNodeId || !canvasVisible || switchingView.current) return;
+    const position = layoutPositionsRef.current.get(selectedNodeId);
     const container = canvasRef.current;
     if (!position || !container) return;
     const { x, y, zoom } = flow.getViewport();
@@ -705,23 +712,18 @@ function OntologyFlow({
     const centerY = (position.y + NODE_HEIGHT / 2) * zoom + y;
     const rect = container.getBoundingClientRect();
     const margin = 24;
-    const marginX = wholeCard ? Math.min((NODE_WIDTH / 2) * zoom, rect.width / 2) : margin;
     const visible =
-      centerX >= marginX &&
-      centerX <= rect.width - marginX &&
+      centerX >= margin &&
+      centerX <= rect.width - margin &&
       centerY >= margin &&
       centerY <= rect.height - margin;
     if (visible) return;
-    void flow.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
-      zoom: Math.max(flow.getZoom(), 0.8),
-      duration: prefersReducedMotion() ? 0 : 250,
-    });
-  }, [flow]);
+    centerNode(position, 0.8);
+  }, [selectedNodeId, flow, canvasVisible, centerNode]);
   const selectedNodeIdRef = useRef(selectedNodeId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     selectedNodeIdRef.current = selectedNodeId;
-    if (canvasVisible && !switchingView.current) revealNode(selectedNodeId);
-  }, [selectedNodeId, revealNode, canvasVisible]);
+  });
 
   useEffect(() => {
     if (!canvasElement) return;
@@ -736,9 +738,19 @@ function OntologyFlow({
       if (previous?.width && previous.height && size.width && size.height) {
         const view = flow.getViewport();
         if (size.workspace && size.workspace === previous.workspace && size.width !== previous.width) {
-          // 詳細の開閉では、ノードを画面の上で動かさない（RAG の図と同じ。#7142・#7143）。選んだノードが詳細に隠れるときだけ寄せる。
-          void flow.setViewport({ ...view, x: view.x + previous.left - size.left, y: view.y + previous.top - size.top });
-          revealNode(selectedNodeIdRef.current, true);
+          const moving = centering.current;
+          if (moving && performance.now() < moving.until) {
+            centerNode(moving.position, moving.minZoom);
+          } else {
+            // 詳細の開閉では、ノードを画面の上で動かさない（RAG の図と同じ。#7142・#7143）。
+            // 見えていた選択中のノードが詳細に隠れるときだけ、はみ出した分を横に動かす（倍率は変えない）。
+            const x = view.x + previous.left - size.left;
+            const chosen = selectedNodeIdRef.current ? layoutPositionsRef.current.get(selectedNodeIdRef.current) : undefined;
+            const left = chosen ? chosen.x * view.zoom + x : 0;
+            const right = left + NODE_WIDTH * view.zoom;
+            const covered = chosen && left < previous.width && right > size.width - 16 && NODE_WIDTH * view.zoom <= size.width - 32;
+            void flow.setViewport({ ...view, x: x - (covered && size.width < previous.width ? right - size.width + 16 : 0), y: view.y + previous.top - size.top });
+          }
         } else {
           void flow.setViewport({ ...view, x: view.x + (size.width - previous.width) / 2, y: view.y + (size.height - previous.height) / 2 });
         }
@@ -748,7 +760,7 @@ function OntologyFlow({
     });
     observer.observe(canvasElement);
     return () => observer.disconnect();
-  }, [canvasElement, flow, revealNode]);
+  }, [canvasElement, flow, centerNode]);
 
   // スクリーンリーダー向けの選択通知文(aria-live)。選択解除時は空にする
   const selectedNodeAnnouncement = useMemo(() => {
