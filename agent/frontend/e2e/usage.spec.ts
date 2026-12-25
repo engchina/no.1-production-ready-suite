@@ -89,11 +89,11 @@ for (const viewport of VIEWPORTS) {
       await expect(models.getByRole("row")).toHaveCount(2);
       await expect(page.getByRole("tab", { name: /モデルごと/ })).toContainText("1");
 
-      // 日ごとは新しい日から。期間の 30 日をページングする。
+      // 日ごとは新しい日から。期間の 30 日は 1 ページに出す（ページ送りは 365 日のテストで見る）。
       await page.getByRole("tab", { name: "日ごと" }).click();
       const days = page.getByRole("table", { name: "日ごとの利用量" });
       await expect(days.getByRole("row").nth(1)).toContainText("44,000");
-      await expect(page.getByText("1–25 / 30 件")).toBeVisible();
+      await expect(page.getByText("1–30 / 30 件")).toBeVisible();
 
       await expectNoPageHorizontalOverflow(page);
       await page.screenshot({ path: testInfo.outputPath(`usage-${viewport.name}-${theme}.png`), fullPage: true });
@@ -178,7 +178,7 @@ test("90 日を超える期間（180・365 日）を選べ、集計元を出す"
   await expect(page.getByTestId("report-source")).toHaveCount(0);
   expect(mockApi.lastRequest("GET", "/api/usage")?.searchParams.get("days")).toBe("365");
   await page.getByRole("tab", { name: "日ごと" }).click();
-  await expect(page.getByText("1–25 / 365 件")).toBeVisible();
+  await expect(page.getByText("1–100 / 365 件")).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });
 
