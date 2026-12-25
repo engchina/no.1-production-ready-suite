@@ -625,6 +625,8 @@ async function expectOverview(playground: Locator) {
 }
 
 test("小さい全画面でも明示した全体表示で操作部と凡例の間に収まり、前の表示に戻せる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  // 範囲を合わせる動きを省き、途中の倍率を読まないようにする。
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await mockApi(page, { ontologyGraph: erDetailOntologyGraph });
   await page.goto("/ontology-build?profile=default");
   await page.getByTestId("ontology-view-fetch").click();
@@ -635,11 +637,8 @@ test("小さい全画面でも明示した全体表示で操作部と凡例の�
   await expect(page.locator("[data-graph-screen]")).toBeVisible();
   const canvas = playground.getByTestId("ontology-graph-canvas");
   const zoom = () => canvas.locator(".react-flow__viewport").evaluate(e => new DOMMatrix(getComputedStyle(e).transform).a);
-  await expect.poll(async () => await canvas.locator(".react-flow__viewport").evaluate(async el => {
-    const start = getComputedStyle(el).transform;
-    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-    return getComputedStyle(el).transform === start;
-  })).toBe(true);
+  // 開いた直後は倍率 1 のまま止まっていて、少し後に範囲を合わせる。合わせた後の倍率を基準にする（#7211）。
+  await expect.poll(zoom).not.toBe(1);
   const before = await zoom();
   const fit = playground.getByRole("button", { name: "図全体を収める", exact: true });
   await fit.press("Enter");
