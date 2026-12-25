@@ -9225,8 +9225,7 @@ class OracleClient:
     ) -> KnowledgeBaseDetail:
         """Oracle knowledge base table を更新する。
 
-        `retrieval_config` の列は書かない(UPDATE の SET に入れない)。Wiki の構築の指定を、
-        この更新が読んだ時点の値で書き戻さないため(#6189)。
+        `retrieval_config` の列は書かない(UPDATE の SET に入れない。使っていない保存値。#6189)。
         """
         fields = update_fields or {
             field_name

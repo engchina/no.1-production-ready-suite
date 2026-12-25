@@ -70,10 +70,12 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 async def test_reading_status_never_starts_a_build(api: Any) -> None:
+    """決定 D-7162: 構築はボタンの操作だけで始まる。"""
     before = await module.get_wiki_status("kb-a", PAGE)
     assert before.data is not None
     assert before.data.counts == {"FAILED": 1} and before.data.documents.total == 1
     assert before.data.documents.items[0].failure_code == "timeout"
+    assert before.data.queued_count is None
     assert api["pages"] == [(PAGE.limit, PAGE.offset)]
     assert not api["queued"] and not api["notified"]
 
@@ -81,6 +83,7 @@ async def test_reading_status_never_starts_a_build(api: Any) -> None:
 async def test_build_queues_the_kb_and_returns_the_state_after_queueing(api: Any) -> None:
     result = await module.build_wiki("kb-a", PAGE)
     assert result.data is not None and result.data.counts == {"QUEUED": 1}
+    assert result.data.queued_count == 1
     assert result.data.documents.items[0].failure_code is None
     assert api["queued"] == [("kb-a", None)] and api["notified"] == 1
 

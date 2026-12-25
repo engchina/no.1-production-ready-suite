@@ -207,14 +207,16 @@ test("Wiki は「Wiki を構築」を押したときだけ、未構築・要更�
   let release: () => void = () => undefined;
   await page.route("**/api/knowledge-bases/kb-1/wiki**", async (route) => {
     const path = new URL(route.request().url()).pathname;
+    let queued: number | undefined;
     if (route.request().method() === "GET") reads += 1;
     else {
       writes.push(`${route.request().method()} ${path}`);
       // 押した直後はボタンが loading になることを確かめてから応答する。
       await new Promise<void>((resolve) => { release = resolve; });
+      queued = documents.filter((document) => document.status !== "READY").length;
       for (const document of documents) if (document.status !== "READY") Object.assign(document, { status: "QUEUED", failure_code: null });
     }
-    await route.fulfill(envelope(wikiBody(documents, route.request().url())));
+    await route.fulfill(envelope({ ...wikiBody(documents, route.request().url()), queued_count: queued }));
   });
   await page.clock.install();
   await page.goto("/knowledge-bases/kb-1");
@@ -242,6 +244,7 @@ test("Wiki は「Wiki を構築」を押したときだけ、未構築・要更�
   await expect(build).toHaveAttribute("aria-busy", "true");
   release();
   await expect(panel).toContainText("3 件の構築を開始しました。");
+  await expect(panel).toContainText("構築を進めています。");
   await expect(rows.nth(3)).toContainText("待機");
   await expect(progress).not.toContainText("失敗");
   await expect(build).toBeDisabled();
@@ -520,6 +523,22 @@ async function mockSearchAnswerProfiles(
   });
 }
 
+test("先に別の利用者が構築を始めていたら、開始の文は出さずに今の状態を出す（#7162）", { tag: "@responsive" }, async ({ page }) => {
+  await mockKnowledgeBases(page, defaultKnowledgeBases());
+  await mockDocuments(page);
+  const document = { document_id: "doc-a", file_name: "synthetic-a.pdf", status: "NOT_BUILT", failure_code: null, updated_at: null };
+  await page.route("**/api/knowledge-bases/kb-1/wiki**", (route) => {
+    const post = route.request().method() === "POST";
+    if (post) document.status = "RUNNING";
+    return route.fulfill(envelope({ ...wikiBody([document], route.request().url()), queued_count: post ? 0 : null }));
+  });
+  await page.goto("/knowledge-bases/kb-1");
+  const panel = page.getByTestId("knowledge-base-wiki");
+  await panel.getByRole("button", { name: "Wiki を構築" }).click();
+  await expect(panel).toContainText("構築を進めています。");
+  await expect(panel).not.toContainText("構築を開始しました");
+});
+
 test("Wiki の構築を始められなかったことは、押したボタンの直下に出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
   await mockKnowledgeBases(page, defaultKnowledgeBases());
   await mockDocuments(page);
@@ -531,7 +550,8 @@ test("Wiki の構築を始められなかったことは、押したボタンの
   const panel = page.getByTestId("knowledge-base-wiki");
   const build = panel.getByRole("button", { name: "Wiki を構築" });
   await build.click();
-  const failure = panel.getByText("構築を開始できませんでした。もう一度お試しください。");
+  const failure = panel.getByText("構築を開始できませんでした。");
+  await expect(panel.getByText("合成の開始の失敗")).toBeVisible();
   await expectBelowOrigin(failure, build);
   await expectBelowOrigin(panel.getByTestId("knowledge-base-wiki-progress"), failure);
   // もう一度押せる。

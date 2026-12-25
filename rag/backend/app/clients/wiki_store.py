@@ -331,10 +331,11 @@ class WikiStore:
         """未構築・要更新・失敗の文書だけを待機に入れ、件数を返す（#7162）。
 
         構築は背景の照合が、ここで記録した利用者（操作した利用者）の権限で進める。案内は文書ごとに
-        1 部なので、別の KB で準備済みの文書は対象にならない。操作した利用者を確かめられないときは
+        1 部なので、別の KB で準備済みの文書は対象にならない。画面の件数（`status_counts`）と同じ
+        条件で選び、新しい版に置き換えた旧版は含めない。操作した利用者を確かめられないときは
         構成管理者にする（担当が空の待機は進められない。#5746）。
         """
-        filters = {"knowledge_base_id": kb_id, "include_superseded": "true"}
+        filters = {"knowledge_base_id": kb_id}
         if document_id:
             filters["document_id"] = document_id
         states, binds = self._document_states_sql(filters)

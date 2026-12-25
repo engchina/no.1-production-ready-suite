@@ -145,7 +145,7 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "ingestion",
         (("instruction", "app.rag.ingestion_prompts:DOCUMENT_SUMMARY_PROMPT"),),
     ),
-    # Wiki の案内の構築（#4941）。KB で構築を有効にしたときだけ背景で使う。
+    # Wiki の案内の構築（#4941）。KB の「Wiki を構築」を押したときだけ背景で使う。
     PromptStage(
         "wiki_build",
         "ingestion",

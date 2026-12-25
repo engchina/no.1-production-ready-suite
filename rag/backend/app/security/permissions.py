@@ -116,7 +116,7 @@ GRAPH_ACTIONS = (
     GRAPH_BUILD,
     GRAPH_PUBLISH,
 )
-# Wiki の構築の開始・停止と再試行（画面の権限とは別。#7048）。
+# Wiki の構築の開始（画面の権限とは別。#7048・#7162）。
 WIKI_BUILD = "rag.wiki.build"
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
@@ -241,7 +241,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
                 GRAPH_BUILD,
                 "Graph の構築の実行",
                 "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。"
-                "Wiki を構築できます。構築にはモデルの利用料金がかかります。",
+                "構築にはモデルの利用料金がかかります。",
             ),
             (
                 GRAPH_PUBLISH,

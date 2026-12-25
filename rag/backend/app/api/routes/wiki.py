@@ -48,14 +48,17 @@ async def _build(
     ):
         raise HTTPException(status_code=404, detail="資料が見つかりません。")
     try:
-        await store.queue_build(knowledge_base_id, document_id)
+        queued = await store.queue_build(knowledge_base_id, document_id)
     except KeyError as error:
         raise HTTPException(status_code=404, detail="ナレッジベースが見つかりません。") from error
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     wiki_jobs.notify()
     # 待機へ入れた後の状態を返し、画面が押す前の件数で上書きしないようにする。
-    return await get_wiki_status(knowledge_base_id, paging)
+    result = await get_wiki_status(knowledge_base_id, paging)
+    if result.data is not None:
+        result.data.queued_count = queued
+    return result
 
 
 @router.post(

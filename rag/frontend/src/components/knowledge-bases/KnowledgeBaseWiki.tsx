@@ -8,6 +8,7 @@ import { api, type KnowledgeBaseWikiData, type KnowledgeBaseWikiDocument, type P
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useClientListPaging } from "@/lib/list-paging";
+import { operationErrorMessage } from "@/lib/operation-error";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { KnowledgeBaseGraphView } from "./KnowledgeBaseGraphView";
@@ -59,7 +60,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
   const build = useMutation({
     mutationFn: () => api.buildKnowledgeBaseWiki(id, offset, limit),
     // 応答は待機に入れた後の状態。押した直後に件数と一覧が変わる。
-    onSuccess: (data, _count: number) => cache.setQueryData(key, data),
+    onSuccess: (data) => cache.setQueryData(key, data),
   });
   const data = query.data;
   const counts = data?.counts ?? {};
@@ -78,13 +79,13 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
           <div id={`wiki-build-help-${id}`} className="space-y-1 text-xs text-fg-muted">
             <p>{t("wiki.buildHelp")}</p>
             {canBuild ? null : <p>{t("wiki.buildDenied")}</p>}
-            {total > 0 ? <p className="tnum">{targets > 0 ? t("wiki.buildTargets", { count: targets }) : t("wiki.buildNoTargets")}</p> : null}
+            {total > 0 ? <p className="tnum">{targets > 0 ? t("wiki.buildTargets", { count: targets }) : t(activeCount(data) > 0 ? "wiki.buildActive" : "wiki.buildNoTargets")}</p> : null}
           </div>
           <div>
-            <Button variant="secondary" size="sm" icon={BookOpen} aria-describedby={`wiki-build-help-${id}`} loading={build.isPending} disabled={!editable || !canBuild || (targets === 0 && !build.isPending)} onClick={() => build.mutate(targets)}>{t("wiki.build")}</Button>
+            <Button variant="secondary" size="sm" icon={BookOpen} aria-describedby={`wiki-build-help-${id}`} loading={build.isPending} disabled={!editable || !canBuild || (targets === 0 && !build.isPending)} onClick={() => build.mutate()}>{t("wiki.build")}</Button>
           </div>
-          {build.isSuccess ? <FormStatus tone="success" message={t("wiki.buildQueued", { count: build.variables })} /> : null}
-          {build.isError ? <FormStatus tone="danger" message={t("wiki.buildError")} /> : null}
+          {build.data?.queued_count ? <FormStatus tone="success" message={t("wiki.buildQueued", { count: build.data.queued_count })} /> : null}
+          {build.isError ? <FormStatus tone="danger" message={operationErrorMessage(build.error, t("wiki.buildError"))} /> : null}
         </div>
         {total === 0 ? <p className="text-sm text-fg-muted">{t("wiki.empty")}</p> : (
           <div className="space-y-2 rounded-md border border-border bg-surface-sunken px-3 py-2" data-testid="knowledge-base-wiki-progress">

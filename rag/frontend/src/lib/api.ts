@@ -1305,6 +1305,8 @@ export interface KnowledgeBaseWikiData {
   counts: Record<string, number>;
   /** 名前の順の 1 ページ分（offset / limit）。 */
   documents: Page<KnowledgeBaseWikiDocument>;
+  /** この要求で待機に入れた文書の数（構築の開始の応答だけ）。 */
+  queued_count?: number | null;
 }
 
 export interface KnowledgeBaseDetail extends KnowledgeBaseSummary {

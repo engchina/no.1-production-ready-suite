@@ -19,3 +19,5 @@ class KnowledgeBaseWikiData(BaseModel):
     # 状態ごとの件数は KB 全体、documents は名前の順の 1 ページ分（#5466）。
     counts: dict[str, int] = Field(default_factory=dict)
     documents: Page[KnowledgeBaseWikiDocument]
+    # この要求で待機に入れた文書の数（構築の開始の応答だけ。#7162）。
+    queued_count: int | None = None

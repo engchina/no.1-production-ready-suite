@@ -33,6 +33,11 @@ async def test_queue_build_targets_only_documents_that_need_it(
     _, sql, binds = change.call_args.args
     # 準備済み・待機・構築中の文書は対象にしない（D-7162）。
     assert "WHERE state IN ('NOT_BUILT','STALE','FAILED')" in sql
+    # 画面の件数と同じ条件で選ぶ（旧版の文書を、件数に出さずに構築しない）。
+    states, shown = WikiStore._document_states_sql(
+        {"knowledge_base_id": "kb-a", "document_id": "doc-a"}
+    )
+    assert states in sql and binds == {**shown, "build_actor": binds["build_actor"]}
     assert "kb-a" in binds.values() and binds["filter_document_id"] == "doc-a"
     assert binds["build_actor"]
 

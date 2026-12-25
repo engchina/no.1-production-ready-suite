@@ -105,7 +105,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 取込を止めた環境でも文書の削除・更新は行われる。leaseで多重実行を防ぐ。
         maintenance_task = asyncio.create_task(run_native_maintenance_loop(maintenance_stop))
         graph_task = asyncio.create_task(run_graph_retention(maintenance_stop))
-        # Wiki の背景構築（#4941）。構築を有効にした KB が無ければ何もしない。
+        # Wiki の背景構築（#4941）。ボタンで始めた構築の続きだけを進める（#7162）。
         from app.rag.wiki_jobs import wiki_jobs
 
         wiki_stop = asyncio.Event()
