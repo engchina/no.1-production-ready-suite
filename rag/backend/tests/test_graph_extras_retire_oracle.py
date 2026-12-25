@@ -126,6 +126,14 @@ def legacy(oracle_schema_locked: None) -> Iterator[tuple[Any, Any, str]]:
                 VALUES (:kb,'shown','n',1,1,'PUBLISHED','actor',JSON('{"hidden":true}'))""",
                 {"kb": kb},
             )
+            # 採用した提案は、訂正の行だけが増え、関係の行は提案のまま残っていた。
+            cursor.execute(
+                """INSERT INTO rag_kb_graph_edits
+                (knowledge_base_id,build_id,item_kind,item_id,revision,state,actor_uuid,edit_json)
+                VALUES (:kb,'shown','e',3,1,'PUBLISHED','actor',
+                JSON('{"type_id":"r","hidden":false}'))""",
+                {"kb": kb},
+            )
             connection.commit()
             yield connection, cursor, kb
         finally:

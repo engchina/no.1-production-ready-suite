@@ -49,7 +49,10 @@ RETIRED_TYPE_FIELDS = ("description", "examples")
 
 
 def retire_graph_extras_sql() -> str:
-    """表と、公開した Graph に残る手動の関係・提案を消し、公開待ちの構築を終わらせる（冪等）。"""
+    """廃止した表と行を消し、公開待ちの構築を終わらせる（冪等）。
+
+    公開した Graph に残る手動の関係と、提案の関係（採用済みも含む）も消す。
+    """
     names = ", ".join(f"'{name}'" for name in RETIRED_GRAPH_EXTRA_TABLES)
     return f"""
 BEGIN

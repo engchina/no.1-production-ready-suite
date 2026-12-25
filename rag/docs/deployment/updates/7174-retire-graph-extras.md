@@ -11,7 +11,7 @@ Graph を「ナレッジベースごとに構築し、質問で検索する」�
 
 構築・再構築・削除、質問の検索、「全体を表示」、隣の展開、経路、出力、チャットでの利用は変えない。構築済みの Graph は再構築しなくても使える。
 
-- **migration**: `20261225_7174_retire_graph_extras` は `RAG_KB_GRAPH_EDITS`・`RAG_GLOBAL_GRAPH_PLAN_CALLS`・`RAG_GLOBAL_GRAPH_REC_CALLS` を行ごと削除し、手で足した関係と未承認の提案を削除する。公開待ちの構築は「取り消し」になる。保存済みの構築の設定から `publication`・`map_relations` と、型の「説明と例」（型の提案だけが使っていた）を除き、設定の指紋を計算し直す（再構築は求めない）。破壊的の印があり、**承認つきの更新が済むまで RAG と Agent の画面は使えない**。
+- **migration**: `20261225_7174_retire_graph_extras` は `RAG_KB_GRAPH_EDITS`・`RAG_GLOBAL_GRAPH_PLAN_CALLS`・`RAG_GLOBAL_GRAPH_REC_CALLS` を行ごと削除し、手で足した関係と、モデルが提案した関係（**採用したものも含む**）を削除する。公開待ちの構築は「取り消し」になる。保存済みの構築の設定から `publication`・`map_relations` と、型の「説明と例」（型の提案だけが使っていた）を除き、設定の指紋を計算し直す（再構築は求めない）。破壊的の印があり、**承認つきの更新が済むまで RAG と Agent の画面は使えない**。
 - **訂正した内容**: 名前・種類・非表示・統合・別名は、抽出したときの内容に戻る。**非表示にしていた項目は、また表示される。**
 - **権限**: `rag.graph.build` だけで、構築した Graph が検索に使われるところまで進む。`rag.graph.publish` は Graph の削除に使う（コードは同じ。画面の名前は「Graph の削除」）。`rag.graph.edit` は抽出の設定に使う。付与は変わらないので、構築だけを任せていた利用者を見直す。
 - **環境変数**: `RAG_GRAPH_SELECT_AI_POLICY_JSON`・`RAG_GRAPH_SELECT_AI_HOURLY_CALLS`・`RAG_GRAPH_SELECT_AI_TIMEOUT_SECONDS`・`RAG_GRAPH_CITATION_POLICY_JSON`・`RAG_GRAPH_RECOMMEND_HOURLY_CALLS` は読まれなくなる。`.env` から消してよい。
@@ -27,12 +27,16 @@ SELECT COUNT(*) AS active_builds FROM rag_kb_graph_builds
 WHERE state IN ('QUEUED', 'RUNNING', 'CANCELLING');
 ```
 
-2. 失われる訂正と、公開待ちの構築を確認する。公開待ちの結果を使いたいときは、旧版の画面で公開してから更新する。
+2. 失われる訂正・手で足した関係・提案の関係と、公開待ちの構築を確認する。公開待ちの結果を使いたいときは、旧版の画面で公開してから更新する。
 
 ```sql
 SELECT knowledge_base_id, build_id, item_kind, state, COUNT(*) AS edits
 FROM rag_kb_graph_edits
 GROUP BY knowledge_base_id, build_id, item_kind, state;
+
+SELECT knowledge_base_id, build_id, COUNT(*) AS retired_edges FROM rag_kb_graph_edges
+WHERE JSON_VALUE(edge_json, '$.origin') = 'manual' OR JSON_EXISTS(edge_json, '$.suggestion')
+GROUP BY knowledge_base_id, build_id;
 
 SELECT knowledge_base_id, build_id, created_at FROM rag_kb_graph_builds WHERE state = 'REVIEW';
 ```
