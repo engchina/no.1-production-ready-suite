@@ -7,7 +7,9 @@ from time import perf_counter
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from app.api.errors import CodedApiError
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
+from app.clients.graph_credential import credential_problem
 from app.clients.graph_job_store import GraphJobs
 from app.clients.graph_query import GraphRebuildRequired
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
@@ -71,6 +73,15 @@ class GraphScope(BaseModel):
     knowledge_bases: list[ScopeItem]
     # 絞り込みで一度に選べるファイルの数（`RAG_FILE_REVIEW_MAX_FILES`。#7187）。
     file_limit: int
+
+
+class GraphCredentialError(CodedApiError):
+    """Graph の認証情報が無いか使えないため、質問を検索できない（503）。"""
+
+    code = "GRAPH_CREDENTIAL_UNAVAILABLE"
+
+    def __init__(self) -> None:
+        super().__init__(503, "Graph の認証情報を使えないため、質問を検索できません。")
 
 
 async def _read[T](
@@ -407,6 +418,8 @@ async def _execute_search(
         result = _with_sources(conn, keys, found, result)
         if found.error:
             if not result.nodes and not result.sources:
+                if credential_problem(conn, found.error):
+                    raise GraphCredentialError from found.error
                 raise found.error
             result = result.model_copy(update={"partial": True})
         result._embedding_calls = calls

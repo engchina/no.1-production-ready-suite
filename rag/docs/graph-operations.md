@@ -44,7 +44,7 @@ WHERE object_type='PACKAGE' AND status='VALID'
   AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK','DBMS_VECTOR_CHAIN');
 ```
 
-   構築ではプロパティ・グラフも作るため、システム権限 `CREATE PROPERTY GRAPH` も必要です。`PDB_DBA` と `RESOURCE` に含まれます。`DB_DEVELOPER_ROLE` も `RESOURCE` を通して持ちます（Oracle AI Database Free 23.26.3 で確認）。足りないときは構築を始められません。管理者が `GRANT CREATE PROPERTY GRAPH TO <user>` で付与します。次の SQL が 1 件を返せば足りています。
+   構築ではプロパティ・グラフも作るため、システム権限 `CREATE PROPERTY GRAPH` も必要です。`PDB_DBA` と `RESOURCE` に含まれます。`DB_DEVELOPER_ROLE` も `RESOURCE` を通して持ちます（Oracle AI Database Free 23.26.3 で確認）。足りないときは構築を始められず、「Graph の構築」の設定画面に権限の名前が出ます。管理者が `GRANT CREATE PROPERTY GRAPH TO <user>` で付与します。次の SQL が 1 件を返せば足りています。
 
 ```sql
 SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
@@ -70,8 +70,10 @@ SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
 
 1. 運用設定の「Graph Credential」で、DB の中の資格証明 `RAG_OCI_CRED` を作成します（権限は `menu.settings_graph_credential`）。
    - OCI 認証設定の利用者・秘密鍵と、サーバーの `PLATFORM_OCI_COMPARTMENT_ID`（配備したコンパートメント）を使います。足りない項目は画面に出ます。
-   - 作成のときに Oracle は鍵の正しさを確かめません。「作成済み」になった後、合成文書だけの小さな KB を構築して使えることを確かめます。
-   - OCI 認証設定かコンパートメントを変えたら、再作成します。再作成は今の資格証明を消してから作るため、実行中の構築は失敗することがあり、作成に失敗すると未作成に戻ります。実行中の構築が無いときに行います。
+   - 構築だけでなく、質問の検索（質問の埋め込み）にも使います。使えないと、公開済みの Graph でも質問を検索できません。隣接と経路の展開には使いません。
+   - 作成のときに Oracle は鍵の正しさを確かめません。「作成済み」になった後、「接続を確認」を押します。DB の中から短い文を 1 回だけ埋め込み、結果を出します。抽出モデルは呼ばないので、抽出モデルを使えることは、合成文書だけの小さな KB を構築して確かめます。
+   - 一度使った DB の接続は、作り直す前の鍵を覚えていることがあります。「接続を確認」は毎回新しい接続で確かめるので、誤った鍵に替えた直後は、検索が成功しても「接続を確認」は失敗します。このときは「接続を確認」の結果が正しいです。
+   - OCI 認証設定かコンパートメントを変えたら、再作成します。再作成は今の資格証明を消してから作るため、実行中の構築と検索は失敗することがあり、作成に失敗すると未作成に戻ります。公開済みの Graph は、作り直した後もそのまま検索できます。実行中の構築が無いときに行います。
 2. [共通の埋め込み設定](../../platform/.env.example)の `PLATFORM_OCI_GENAI_EMBEDDING_MODEL`、`PLATFORM_OCI_GENAI_EMBEDDING_REGION`、`PLATFORM_OCI_GENAI_EMBEDDING_DIM` を確認します。共通設定の変更は他の検索にも影響します。
 3. 「取込・検索・回答設定」の「Graph の構築」で、Graph の生成モデルとリージョンを確認します。DB に保存する前の初期値は `RAG_GRAPH_GENERATION_MODEL`（空）、`RAG_GRAPH_GENERATION_REGION`（`ap-osaka-1`）です。リージョンは `ap-osaka-1` と `us-chicago-1` から選びます。以前に保存した `ap-tokyo-1` は選び直すまで使い続けます。保存後は DB の設定が優先されます。環境変数を変更したときは全ワーカーに反映します。
 4. 「推論の量」（none / low / medium / high。初期値 low）を選びます。構築が使います。登録モデルの推論の量とは別の設定です。none は指定を送らず、モデルの既定を使います。

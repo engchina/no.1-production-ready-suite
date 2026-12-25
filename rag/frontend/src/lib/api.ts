@@ -3465,6 +3465,12 @@ export interface SettingsRequestOptions {
   signal?: AbortSignal;
 }
 
+/** Graph Credential で DB の中から OCI に接続できるかの確認（#7199）。 */
+export type GraphCredentialCheckData = {
+  status: "OK" | "MISSING" | "DENIED" | "MODEL_UNSET" | "MODEL" | "UNKNOWN";
+  elapsed_ms: number;
+};
+
 export const api = {
   // 認証・ユーザー / ロール・権限管理は securityApi（lib/security-api.ts。#214）。
 
@@ -4625,6 +4631,9 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+
+  checkGraphCredential: () =>
+    request<GraphCredentialCheckData>("/api/settings/graph-credential/check", { method: "POST" }),
 
   // 設定: 回答の注意書き（3 製品で共通の文。#2405）
   getAnswerNoticeSettings: (options: SettingsRequestOptions = {}) =>

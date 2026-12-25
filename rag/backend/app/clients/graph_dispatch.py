@@ -62,19 +62,14 @@ def execution(jobs: GraphJobs) -> Execution | None:
         return None
     if not all(graph_limits.prerequisites(jobs.conn)):
         return None
-    common = {"provider": "ocigenai", "credential_name": graph_limits.GRAPH_CREDENTIAL_NAME}
     generation = {
-        **common,
+        "provider": "ocigenai",
+        "credential_name": graph_limits.GRAPH_CREDENTIAL_NAME,
         "model": model,
         "chatRequest": graph_limits.chat_request(limits, 4000),
         "url": genai_endpoint(limits.generation_region) + "/20231130/actions/chat",
     }
-    embedding = {
-        **common,
-        "model": embed,
-        "batch_size": 10,
-        "url": genai_endpoint(settings.oci_genai_embedding_region) + "/20231130/actions/embedText",
-    }
+    embedding = {**graph_limits.embedding_params(settings), "batch_size": 10}
     result = [
         jobs.kb_id,
         config.digest,

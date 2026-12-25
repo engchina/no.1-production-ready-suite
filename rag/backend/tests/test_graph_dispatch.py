@@ -48,7 +48,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         oci_genai_embedding_region="ap-osaka-1",
     )
     monkeypatch.setattr(graph_limits, "_fetch_one", Mock(return_value=None))
-    ready = Mock(return_value=(True, True))
+    ready = Mock(return_value=graph_limits.Prerequisites(True, True, True))
     monkeypatch.setattr(graph_limits, "prerequisites", ready)
     jobs = Mock(kb_id="kb", active=True)
     config = SimpleNamespace(
@@ -127,7 +127,11 @@ def test_limits_change_only_the_acceptance_digest(
     monkeypatch.setattr(gate, "get_settings", lambda: settings)
     monkeypatch.setattr(gate, "_fetch_one", Mock(return_value={"revision": 1}))
     monkeypatch.setattr(gate, "_settings", lambda _: SimpleNamespace(config=config))
-    monkeypatch.setattr(graph_limits, "prerequisites", Mock(return_value=(True, True)))
+    monkeypatch.setattr(
+        graph_limits,
+        "prerequisites",
+        Mock(return_value=graph_limits.Prerequisites(True, True, True)),
+    )
     monkeypatch.setattr(graph_limits, "policy", lambda *_: (1, limits))
     jobs = Mock(kb_id="kb", active=True)
     before = gate.execution(jobs)
