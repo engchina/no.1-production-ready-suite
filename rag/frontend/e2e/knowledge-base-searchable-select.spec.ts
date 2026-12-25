@@ -338,6 +338,28 @@ for (const screen of PANEL_SCREENS) {
   });
 }
 
+// 選択欄の本体はボタンなので、何もしないとラベルのクリックがボタンへ伝わって一覧が開く（#7182）。
+test("アップロードの登録先のラベルを押しても一覧は開かず、欄へフォーカスだけ移る", async ({ page }) => {
+  await mockKnowledgeBases(page, 120);
+  await page.goto("/upload");
+  const label = "所属させるナレッジベース";
+  const trigger = searchableMultiSelectTrigger(page, label);
+  const labelText = page.locator("label", { hasText: label });
+
+  await labelText.click();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  // どこへ移ったかが見えるように、枠を出す。
+  expect(await trigger.evaluate((node) => node.matches(":focus-visible"))).toBe(true);
+
+  // 続けて ↓ で開き、開いたままラベルを押すと閉じてフォーカスが欄に戻る。
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("listbox", { name: label })).toBeVisible();
+  await labelText.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`置き換えた画面で開いた選択が崩れない（${theme}）`, async ({ page }, testInfo) => {
     await useTheme(page, theme);

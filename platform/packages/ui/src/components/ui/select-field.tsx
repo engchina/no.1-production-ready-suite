@@ -16,6 +16,7 @@ import { StatusBadge } from "../data/status-badge";
 import { useFieldWidthScope } from "./field-width-scope";
 import { CONTROL_HEIGHT_CLASS, type ControlSize, type FieldWidth, labeledFieldWidthClasses } from "./control-size";
 import { FieldError } from "./field-error";
+import { focusPickerFromLabel } from "./label-focus";
 import { selectPortalContainer, useFloatingMenuPosition } from "./floating-menu";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 
@@ -552,6 +553,11 @@ export function SelectField<T extends string>({
       <label
         id={labelId}
         htmlFor={id}
+        onClick={(event) => {
+          // 開いているときは閉じて、フォーカスを欄に置く（標準の select と同じ）。
+          if (open) closeList();
+          focusPickerFromLabel(event);
+        }}
         className={cn(
           "flex items-center gap-2 text-sm font-medium text-fg",
           (labelHidden || inlineLabel) && "sr-only"
