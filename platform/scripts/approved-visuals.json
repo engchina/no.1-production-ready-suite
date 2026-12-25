@@ -132,10 +132,10 @@
     "date": "2026-12-25",
     "scope": "Wiki 検索を図から始める（明暗。desktop・mobile）",
     "files": {
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "86c6354704c6fd09f3fe1d0e7950745d3030090f528d7d5cb685cf7976c077d9",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "56b995d17469a689322804ac617f8b48b78dec0ddd898dda593f42df07e22f94",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "ad0da00d2bdace4ebde2a6d414bb3eca66ee88044924607fe8e375c3472322ec",
-      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "4d4b81b82bc556aed5a944be5b22174628bc02a43498b2b084e65bfdd2ef81bd"
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "8233529e2001a5defc4fd804448b02e517f9ae84e6fb45a064201e4323af258b",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "6e0b0a2d3152a06b85035f766fd8447cd87b2bacba6210e2afa0e8af26e4e655",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "4783d1fa55ce0090629d6b7980a9273c057b62684947ee8bbf4fcd84cbb01a6a",
+      "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "fc995a0d7efb7a386bdd4df5260661df772d7b297cdb70a9b6f84ede56a33854"
     }
   }
 ]
