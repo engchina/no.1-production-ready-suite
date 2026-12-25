@@ -17,12 +17,12 @@ from app.schemas.search import SearchRequest
 
 
 def test_file_review_limit_setting_has_a_default_and_a_range() -> None:
-    """上限は RAG の設定 RAG_FILE_REVIEW_MAX_FILES（既定 5、1〜50。#5981）。"""
+    """上限は RAG の設定 RAG_FILE_REVIEW_MAX_FILES（既定 50、1〜50。#5981・D-7187）。"""
     from pr_backend_core.config import settings_env_names
     from pydantic import ValidationError
 
     assert settings_env_names(Settings)["rag_file_review_max_files"] == "RAG_FILE_REVIEW_MAX_FILES"
-    assert Settings().rag_file_review_max_files == 5
+    assert Settings().rag_file_review_max_files == 50
     for value in (0, 51):
         with pytest.raises(ValidationError):
             Settings(rag_file_review_max_files=value)

@@ -31,9 +31,11 @@ type Props = {
   labels: ReturnType<typeof sourceHeadings>; result: Result; value: SourceFilter; onChange: (value: SourceFilter) => void;
   kinds: { id: string; label: string }[]; hidden: ReadonlySet<string>;
   onHidden: (value: ReadonlySet<string>) => void;
+  /** ファイルは結果の上の欄で絞る（Graph 検索。#7187）。 */
+  withoutDocument?: boolean;
 };
 
-export function GraphFilters({ result, labels, value, onChange, kinds, hidden, onHidden }: Props) {
+export function GraphFilters({ result, labels, value, onChange, kinds, hidden, onHidden, withoutDocument = false }: Props) {
   const [open, setOpen] = useState(false);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const names = new Map(result.nodes.map((n) => [n.kb_id, n.kb_name]));
@@ -56,9 +58,9 @@ export function GraphFilters({ result, labels, value, onChange, kinds, hidden, o
         <SelectField wrapOptions id="graph-source-kb" label={t("graph.sourceKB")} width="full" value={value.kb}
           options={[all, ...Array.from(names, ([value, label]) => ({ value, label }))]}
           onValueChange={(kb) => onChange({ ...allSources, kb })} />
-        <SelectField wrapOptions id="graph-source-document" label={t("graph.sourceDoc")} width="full" value={value.document}
+        {!withoutDocument && <SelectField wrapOptions id="graph-source-document" label={t("graph.sourceDoc")} width="full" value={value.document}
           options={[all, ...Array.from(docs.keys(), value => ({ value, label: documents.get(value)! }))]}
-          onValueChange={(document) => onChange({ ...value, document, chunk: "" })} />
+          onValueChange={(document) => onChange({ ...value, document, chunk: "" })} />}
         {value.document && (document ? <GraphSource heading={documents.get(value.document)} source={document} documentOnly /> :
           <p className="text-xs text-fg-muted">{t("graph.sourceMissing")}</p>)}
         <SelectField wrapOptions id="graph-source-chunk" label={t("graph.sourceChunk")} width="full" value={value.chunk}

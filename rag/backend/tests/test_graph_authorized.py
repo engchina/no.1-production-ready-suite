@@ -156,16 +156,28 @@ def test_default_budget_reads_every_relation_of_a_small_knowledge_base(db: Mock)
 
 def test_counts_only_use_readable_nodes_and_relations(db: Mock) -> None:
     """並びに使う関係も、両端と根拠を読めるものだけにする（D-7176）。"""
+
+    def file(key: str, direct: int) -> dict[str, object]:
+        return {"document_id": key, "document_name": f"{key}.txt", "direct_member": direct}
+
     db.rows.side_effect = [
         [
-            {"item_id": 1, "title": "甲", "type_name": None},
-            {"item_id": 2, "title": "乙"} | {"type_name": "型"},
+            {"item_id": 1, "title": "甲", "type_name": None, **file("a", 1)},
+            {"item_id": 1, "title": "甲", "type_name": None, **file("b", 0)},
+            {"item_id": 2, "title": "乙", "type_name": "型", **file("b", 0)},
         ],
         [{"item_id": 7, "source_id": 1, "target_id": 2}],
     ]
     graph = auth.readable_graph(Mock(), "a")
     assert graph == auth.ReadableGraph(
-        {1: auth.ReadableNode("甲", None), 2: auth.ReadableNode("乙", "型")}, ((1, 2),), "b"
+        {
+            1: auth.ReadableNode("甲", None, frozenset({"a", "b"})),
+            2: auth.ReadableNode("乙", "型", frozenset({"b"})),
+        },
+        ((1, 2),),
+        "b",
+        # 正本だけが読めるファイルの名前は出さない。
+        {"a": "a.txt", "b": None},
     )
     nodes, edges = (call.kwargs for call in db.rows.call_args_list)
     assert nodes["ids"] and not nodes["edge"]
@@ -327,7 +339,9 @@ async def test_source_labels_only_reach_the_current_display(
     monkeypatch.setattr(routes, "_read", read)
     monkeypatch.setattr(routes, "_resolve", lambda *_: ["A"])
     monkeypatch.setattr(graph_lookup, "graph_head", lambda *_: None)
-    monkeypatch.setattr(routes, "overview", lambda *_: ({"A": {1, 2}}, order, 0))
+    monkeypatch.setattr(
+        routes, "overview", lambda *_: graph_lookup.Overview({"A": {1, 2}}, order, 0, [])
+    )
     a = _row(
         1,
         direct_member=1,

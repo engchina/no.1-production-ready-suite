@@ -174,7 +174,7 @@ async function data(page: Page, options: Partial<Controls> = {}) {
     const slice = <T>(items: T[]) => ({ items: items.slice(offset, offset + limit), total: items.length, offset });
     const finish = (v: unknown) => r.fulfill({ json: ok(v) });
     // 一度に選べる原文の上限（backend の設定。既定 10。#5981）。
-    if (end === "scope") return finish({ knowledge_bases: kbs, selection_limit: controls.limit ?? 10, graph_display: controls.display ?? DISPLAY });
+    if (end === "scope") return finish({ knowledge_bases: kbs, selection_limit: controls.limit ?? 10, file_limit: 50, graph_display: controls.display ?? DISPLAY });
     if (end === "documents") return finish({ documents: files.slice(offset, offset + limit), status: "ok", has_more: offset + limit < files.length });
     if (end === "document-count") return finish({ total: files.length });
     if (end === "document-graph") {
@@ -194,8 +194,12 @@ async function data(page: Page, options: Partial<Controls> = {}) {
         total: pool.length, offset, has_more: offset + limit < pool.length,
       });
     }
-    const hits = (controls.hits ?? Array.from({ length: hitCount }, (_, i) => unit(i))).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!));
-    const hitsPage = () => ({ ...slice(hits), hit_ids: hits.map((u) => u.id), candidate_limit: controls.candidateLimit ?? null });
+    const everywhere = (controls.hits ?? Array.from({ length: hitCount }, (_, i) => unit(i))).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!));
+    const narrowed = q.getAll("document");
+    const hits = everywhere.filter((u) => !narrowed.length || narrowed.includes(u.document_id));
+    // 当たったファイルは、選択に関係なく返す。
+    const hitFiles = [...new Map(everywhere.map((u) => [u.document_id, u.document_name]))].map(([id, name]) => ({ id, name, count: everywhere.filter((u) => u.document_id === id).length }));
+    const hitsPage = () => ({ ...slice(hits), files: hitFiles, hit_ids: hits.map((u) => u.id), candidate_limit: controls.candidateLimit ?? null });
     // 当たった原文と、その直接の隣（原文 1 だけが関係を持つ）。当たりが先、隣は後（backend の並び）。
     if (end === "neighborhood") {
       if (controls.failNeighborhood) return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
@@ -443,6 +447,49 @@ test("Wiki 検索は関係図から始まり、選ばなくても当たった原
   // 質問・結果・選んだ原文をまとめて消すボタンは持たない（#5967）。
   await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
   await expectNoPageOverflow(page);
+});
+
+test("ファイルを選ぶと Wiki を検索し直し、選んでいないファイルの隣を見分け、詳細からも選べる (D-7187)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  const control = await data(page);
+  const searches = () => control.calls.filter((u) => u.pathname.endsWith("/search/stream")).map((u) => u.searchParams.getAll("document"));
+  await search(page);
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(60);
+  const field = page.locator("#file-scope");
+  await field.click();
+  const options = page.getByRole("listbox", { name: "ファイル" }).getByRole("option");
+  await expect(options).toHaveText([/合成資料 01\.md.*40 件/, /合成資料 02_.*20 件/]);
+  await options.nth(0).click();
+  expect(searches()).toEqual([[]]);
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  // 検索ボタンと同じ 1 回として、実行履歴に残る経路で検索し直す。
+  await expect.poll(searches).toEqual([[], ["doc-0"]]);
+  await expect(field).toBeFocused();
+  await expect(page.getByRole("tab", { name: /^検索結果/ })).toHaveText(/40/);
+  // 原文 1 の隣は、当たりの外の別のファイルのものも残る。
+  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 40");
+  await expectNoPageOverflow(page);
+  // ページ送りも同じファイルのまま読む。
+  await page.getByRole("tab", { name: /^検索結果/ }).click();
+  await page.getByRole("navigation", { name: "検索結果の一覧" }).getByRole("button", { name: "次へ", exact: true }).click();
+  await expect.poll(() => control.calls.filter((u) => u.pathname.endsWith("/search")).at(-1)?.searchParams.getAll("document")).toEqual(["doc-0"]);
+  // 詳細から外すと、全部のファイルに戻る。
+  await results(page).getByRole("button", { name: /合成の原文 26/ }).click();
+  await detail(page, phone).getByRole("button", { name: /^このファイルを外す/ }).click();
+  await expect.poll(searches).toEqual([[], ["doc-0"], []]);
+  await expect(field).toHaveText(/すべてのファイル/);
+});
+
+test("選んでいないファイルの隣を、図の凡例と一覧で別のファイルと示す (D-7187)", async ({ page }) => {
+  await data(page, { hits: [unit(0), unit(1), unit(40)], relations: [{ ...related[0], unit: unit(200), scope: "cross_document" }] });
+  await search(page);
+  await page.locator("#file-scope").click();
+  await page.getByRole("option", { name: /合成資料 01/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んでいないファイル 1");
+  await page.getByRole("tab", { name: "図の一覧" }).click();
+  await expect(nodeList(page).getByRole("row", { name: /選んでいないファイル/ })).toHaveCount(1);
 });
 
 test("検索の図は「さらに表示」で隣を最後まで足し、足す前からあるノードを動かさない (#7177)", { tag: "@responsive" }, async ({ page }) => {

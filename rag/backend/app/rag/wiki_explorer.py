@@ -1,7 +1,8 @@
 """公開済みの Wiki をプロファイルまたは KB の範囲で手動検索し、原文と照合する。"""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TypedDict
@@ -15,12 +16,14 @@ from app.clients.wiki_graph_index import section_id
 from app.clients.wiki_graph_store import WikiGraphStore
 from app.clients.wiki_store import WikiStore
 from app.config import Settings, get_settings
+from app.rag.file_review import scoped_filters
 from app.rag.graph_answer import GraphHandoff
 from app.rag.request_context import current_audit_request_context
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.span_display import ANSWER_STEP_KIND
 from app.rag.stored_answer import stored_citation
 from app.rag.wiki_models import WikiPage
+from app.schemas.file_scope import FileCount
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import WikiOriginal, WikiSearchHit, WikiSearchHits, WikiSourceRef
@@ -37,6 +40,12 @@ def _stage(name: str) -> AbstractContextManager[object]:
         attributes={"pr.stage": name},
         display=SpanDisplay(kind=ANSWER_STEP_KIND, params={"name": name}),
     )
+
+
+def _file_counts(hits: Mapping[str, WikiSearchHit]) -> dict[str, FileCount]:
+    counts = Counter(hit.document_id for hit in hits.values())
+    names = {hit.document_id: hit.document_name for hit in hits.values()}
+    return {key: FileCount(id=key, name=names[key], count=count) for key, count in counts.items()}
 
 
 @dataclass(frozen=True)
@@ -116,28 +125,25 @@ class WikiExplorer:
     def graph(self) -> WikiGraphStore:
         return WikiGraphStore(self.oracle)
 
-    async def search(
-        self, question: str, offset: int, limit: int, *, filters: dict[str, str] | None = None
-    ) -> WikiSearchHits:
-        """意味（ベクトル）とキーワードの順位を融合する（検索方法は選ばせない。#6127）。"""
+    async def _candidates(
+        self, question: str, filters: Mapping[str, str], embed: Callable[[], Awaitable[list[float]]]
+    ) -> tuple[dict[str, WikiSearchHit], bool]:
+        """意味とキーワードのそれぞれの順位を付けた当たりと、どちらかが候補の上限で切れたか。"""
         ids = self.ids
         hits: dict[str, WikiSearchHit] = {}
         depth = self.settings.rag_retrieval_query_limit
         with _stage("Wiki: キーワードの検索"):
             keywords = await self.graph.search(
-                ids, question, offset=0, limit=depth, filters=filters
+                ids, question, offset=0, limit=depth, filters=dict(filters)
             )
         for rank, item in enumerate(keywords["items"], 1):
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
         cut = keywords["total"] > depth
         store = WikiStore(self.oracle)
         with _stage("Wiki: 目録の読み込み"):
-            scope = await store.resolve({**(filters or {}), "knowledge_base_id": ids})
+            scope = await store.resolve({**filters, "knowledge_base_id": ids})
         if scope.sources:
-            with _stage("Wiki: 質問のベクトル化"):
-                vector = (
-                    await OciGenAiClient(self.settings).embed([question], input_type="SEARCH_QUERY")
-                )[0]
+            vector = await embed()
             with _stage("Wiki: 案内の候補の検索"):
                 pages = await store.pages(
                     scope,
@@ -160,6 +166,47 @@ class WikiExplorer:
                     ),
                 )
                 hit.vector_rank = rank
+        return hits, cut
+
+    async def search(
+        self,
+        question: str,
+        offset: int,
+        limit: int,
+        *,
+        filters: dict[str, str] | None = None,
+        documents: Sequence[str] = (),
+    ) -> WikiSearchHits:
+        """意味（ベクトル）とキーワードの順位を融合する（検索方法は選ばせない。#6127）。
+
+        `documents` があれば、そのファイルだけを探し直す（#7187）。候補のファイルは、選んでいない
+        ものも返す。
+        """
+        ids = self.ids
+        depth = self.settings.rag_retrieval_query_limit
+        vector: list[float] | None = None
+        embedding = asyncio.Lock()
+
+        async def embed() -> list[float]:
+            nonlocal vector
+            async with embedding:
+                if vector is None:
+                    with _stage("Wiki: 質問のベクトル化"):
+                        client = OciGenAiClient(self.settings)
+                        vector = (await client.embed([question], input_type="SEARCH_QUERY"))[0]
+            return vector
+
+        base = filters or {}
+        if documents:
+            narrowed = scoped_filters(base, list(documents), [])
+            (hits, cut), (everywhere, _) = await asyncio.gather(
+                self._candidates(question, narrowed, embed),
+                self._candidates(question, base, embed),
+            )
+            files = {**_file_counts(everywhere), **_file_counts(hits)}
+        else:
+            hits, cut = await self._candidates(question, base, embed)
+            files = _file_counts(hits)
         weights = self.settings.rag_rrf_method_ratio
         k = self.settings.rag_rrf_k
 
@@ -195,6 +242,7 @@ class WikiExplorer:
             total=len(ranked),
             offset=offset,
             hit_ids=[hit.id for hit in ranked],
+            files=list(files.values()),
             candidate_limit=depth if cut else None,
         )
 

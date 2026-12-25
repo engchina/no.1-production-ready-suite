@@ -7,6 +7,7 @@ import logging
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 
 from app.clients.graph_authorized import (
@@ -14,8 +15,11 @@ from app.clients.graph_authorized import (
     readable_graph,
 )
 from app.clients.graph_query import (
+    TOPK,
+    WIDE,
     Direction,
     GraphHead,
+    GraphHits,
     GraphSource,
     graph_head,
     locate,
@@ -25,6 +29,7 @@ from app.clients.graph_query import (
 from app.clients.oracle import OracleConnectionProtocol, oracle_error_log_fields
 from app.rag.candidate_cap import CANDIDATE_FETCH_FACTOR
 from app.rag.graph_search import _id, item_key
+from app.schemas.file_scope import FileCount
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +54,8 @@ class Found:
     # KB ごとに読み直すノードの番号。
     only: dict[str, set[int]] = field(default_factory=dict)
     searched: int = 0
+    # 絞り込む前に見つかった原文（ファイルの候補に使う）。
+    everywhere: list[GraphSource] = field(default_factory=list)
     # 一部の KB だけ検索に失敗した。
     error: Exception | None = None
 
@@ -99,10 +106,41 @@ def same_build[T](
     raise KeyError
 
 
+def _within(
+    conn: OracleConnectionProtocol,
+    kb: str,
+    hits: GraphHits,
+    documents: AbstractSet[str],
+    depth: int,
+) -> GraphHits:
+    """関数の結果を、近い順のまま `documents` に絞る。件数は絞らないときと同じにする。
+
+    関係は、片方の端がこのファイルにあれば残す（相手は別のファイルの隣として出す。#7187）。
+    """
+    graph = readable_graph(conn, kb)
+    own = {n for n, node in graph.nodes.items() if node.documents & documents} if graph else set()
+    ends = [(key, pair) for key, pair in hits.ends.items() if own & set(pair)]
+    ends = ends[: TOPK["topk_relationships"]]
+    return GraphHits(
+        [hit for hit in hits.sources if hit.document_id in documents][:depth],
+        [number for number in hits.entities if number in own][: TOPK["topk_entities"]],
+        {key: hits.relations[key] for key, _ in ends},
+        dict(ends),
+    )
+
+
 def find(
-    conn: OracleConnectionProtocol, keys: Sequence[str], question: str, *, limit: int
+    conn: OracleConnectionProtocol,
+    keys: Sequence[str],
+    question: str,
+    *,
+    limit: int,
+    documents: AbstractSet[str] = frozenset(),
 ) -> Found:
-    """質問で KB ごとの Graph を探し、順位で合わせる。Graph の無い KB は飛ばす。"""
+    """質問で KB ごとの Graph を探し、順位で合わせる。Graph の無い KB は飛ばす。
+
+    関数はファイルを指定できない。`documents` があれば、Graph の全部を近い順に受け取って絞る。
+    """
     result = Found()
     sources: dict[GraphSource, float] = defaultdict(float)
     # ponytail: KB を順に探す（1 つ 0.2〜1 秒）。KB が多くて遅ければ、接続を分けて並行にする。
@@ -112,7 +150,14 @@ def find(
             if head is None:
                 continue
             # 読めない原文と文書ごとの上限で減る分を見込んで、多めに取る。
-            hits = query_graph(conn, head, question, limit=limit * CANDIDATE_FETCH_FACTOR)
+            depth = limit * CANDIDATE_FETCH_FACTOR
+            if documents:
+                hits = query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
+                result.everywhere += hits.sources[:depth]
+                hits = _within(conn, kb, hits, documents, depth)
+            else:
+                hits = query_graph(conn, head, question, limit=depth)
+                result.everywhere += hits.sources
             found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
             found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
             result.only[kb] = {number for number, _ in found}
@@ -141,23 +186,48 @@ def find(
     return result
 
 
+@dataclass
+class Overview:
+    """全体の表示で選んだノード。"""
+
+    only: dict[str, set[int]]
+    # 選んだノードの ID（並びの順）と、まだ選んでいない数。
+    order: list[str]
+    waiting: int
+    files: list[FileCount]
+
+
 def overview(
-    conn: OracleConnectionProtocol, keys: Sequence[str], limit: int
-) -> tuple[dict[str, set[int]], list[str], int]:
-    """つながりの多い順に選んだノードの番号・その ID（並びの順）と、まだ選んでいない数。"""
+    conn: OracleConnectionProtocol,
+    keys: Sequence[str],
+    limit: int,
+    documents: AbstractSet[str] = frozenset(),
+) -> Overview:
+    """つながりの多い順に選ぶ。
+
+    `documents` があれば、そのファイルに根拠があるノードを先に、続けて直接つながるノードを並べる。
+    """
     graphs = {kb: found for kb in sorted(set(keys)) if (found := readable_graph(conn, kb))}
     ranked = []
+    counts: Counter[str] = Counter()
+    names: dict[str, str | None] = {}
     for kb, graph in graphs.items():
         weights = Counter(end for ends in graph.edges for end in set(ends))
-        ranked += [(-weights[n], kb, n) for n in graph.nodes]
+        own = {n for n, node in graph.nodes.items() if not documents or node.documents & documents}
+        around = {end for ends in graph.edges if own & set(ends) for end in ends} - own
+        ranked += [(n in around, -weights[n], kb, n) for n in own | around]
+        counts.update(key for node in graph.nodes.values() for key in node.documents)
+        # 正本だけが入る KB の「名前なし」で、別の KB の名前を消さない。
+        names |= {key: name or names.get(key) for key, name in graph.files.items()}
     ranked.sort()
     chosen: dict[str, set[int]] = defaultdict(set)
-    for _, kb, number in ranked[:limit]:
+    for *_, kb, number in ranked[:limit]:
         chosen[kb].add(number)
-    return (
+    return Overview(
         dict(chosen),
-        [item_key(kb, graphs[kb].build_id, "n", number) for _, kb, number in ranked[:limit]],
+        [item_key(kb, graphs[kb].build_id, "n", number) for *_, kb, number in ranked[:limit]],
         max(0, len(ranked) - limit),
+        [FileCount(id=key, name=names[key], count=count) for key, count in counts.items()],
     )
 
 

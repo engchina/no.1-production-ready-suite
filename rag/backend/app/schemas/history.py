@@ -86,6 +86,8 @@ class RunWikiSearch(BaseModel):
     knowledge_bases: list[KnowledgeBaseRef] = Field(default_factory=list)
     # 該当した原文の数（記録した原文は上位の一部だけ）。
     total: int | None = None
+    # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
+    files: int = 0
 
 
 # やめた検索方法（#7171・#7174）の記録も読めるように、以前の値を残す。
@@ -122,6 +124,8 @@ class RunGraphSearch(BaseModel):
     max_hops: int
     truncated: bool
     partial: bool
+    # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
+    files: int = 0
 
 
 class GraphDiagnostics(BaseModel):

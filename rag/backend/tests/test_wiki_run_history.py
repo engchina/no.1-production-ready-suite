@@ -83,7 +83,9 @@ def store(monkeypatch: MonkeyPatch) -> RecordingStore:
 
 def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
     scope = _scope()
-    response = _app(scope).get("/wiki/search/stream", params={"q": " 合成の質問 "})
+    response = _app(scope).get(
+        "/wiki/search/stream", params={"q": " 合成の質問 ", "document": ["d1", "d2", "d1"]}
+    )
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/event-stream")
     (first, run), (second, data), (last, _) = _events(response.text)
@@ -107,11 +109,23 @@ def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
     stages = record["stages"]
     assert stages["conditions"] == {
         "knowledge_bases": [{"id": "kb-a", "name": "ナレッジベース A"}],
+        "files": 2,
         "total": 17,
     }
+    scope.search.assert_awaited_once_with("合成の質問", 0, 25, documents=["d1", "d2"])
     # 処理の経過（表を引く trace id）と利用量（LLM を呼ばないので実測の 0）を残す。
     assert stages["trace"]["trace_id"]
     assert stages["usage"]["requests"] == 0 and stages["usage"]["total_tokens"] == 0
+
+
+def test_too_many_files_are_rejected(store: RecordingStore) -> None:
+    """絞り込みの上限（D-7187）は API でも守る。"""
+    scope = _scope()
+    params = {"q": "合成", "document": [str(i) for i in range(51)]}
+    for path in ("/wiki/search", "/wiki/search/stream"):
+        assert _app(scope).get(path, params=params).status_code == 422
+    scope.search.assert_not_awaited()
+    assert not store.records
 
 
 @pytest.mark.parametrize(
@@ -201,6 +215,8 @@ def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: Monke
     assert data["wiki_search"] == {
         "knowledge_bases": [{"id": "kb-a", "name": "ナレッジベース A"}],
         "total": 17,
+        # 絞ったファイルの数を残す前の記録は 0 として読む（#7187）。
+        "files": 0,
     }
     assert data["search_conditions"] is None and data["wiki_run_id"] is None
 

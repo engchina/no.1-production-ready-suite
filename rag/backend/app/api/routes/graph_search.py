@@ -15,12 +15,14 @@ from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag import graph_run_proof
+from app.rag.file_review import ensure_selection_within_limit
 from app.rag.graph_answer import _current, graph_evidence, readable
 from app.rag.graph_lookup import (
     QUESTION_TIMEOUT_SECONDS,
     REBUILD_REQUIRED,
     Found,
     Named,
+    Overview,
     find,
     named,
     overview,
@@ -33,6 +35,7 @@ from app.rag.input_guardrail import check_question_text
 from app.rag.observability import new_trace_id
 from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
+from app.schemas.file_scope import FileCount
 from app.schemas.graph_search import (
     GraphDisplayResult,
     GraphNameRequest,
@@ -66,6 +69,8 @@ class ScopeItem(BaseModel):
 
 class GraphScope(BaseModel):
     knowledge_bases: list[ScopeItem]
+    # 絞り込みで一度に選べるファイルの数（`RAG_FILE_REVIEW_MAX_FILES`。#7187）。
+    file_limit: int
 
 
 async def _read[T](
@@ -93,7 +98,8 @@ async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
     def load(conn: OracleConnectionProtocol) -> GraphScope:
         scope = get_profile_scope(conn, profile_id)
         return GraphScope(
-            knowledge_bases=[ScopeItem(id=key, name=name) for key, name in scope.items()]
+            knowledge_bases=[ScopeItem(id=key, name=name) for key, name in scope.items()],
+            file_limit=get_settings().rag_file_review_max_files,
         )
 
     return await _read(load)
@@ -146,6 +152,7 @@ async def _explore(
             source_labels=response.data._source_labels,
             total=response.data._total,
             next_limit=response.data._next_limit,
+            files=response.data._files,
             max_nodes=get_settings().graph_display_max_nodes,
         )
         if response.data is not None
@@ -167,6 +174,9 @@ async def _retrieve(
         if not checked.allowed or not checked.sanitized_text.strip():
             raise HTTPException(422, "質問の内容を確認してください。")
         request = request.model_copy(update={"question": checked.sanitized_text})
+    if request.document_ids and operation != "search":
+        raise HTTPException(422, "隣と経路は、ファイルで絞れません。")
+    ensure_selection_within_limit(len(request.document_ids))
     if operation == "neighbors" and not request.node_id:
         raise HTTPException(422, "起点を選択してください。")
     if operation == "paths" and not (request.source_id and request.target_id):
@@ -201,6 +211,7 @@ async def _retrieve(
         recorder.graph_proof = graph_run_proof.capture(result, request.kb_ids)
         recorder.conditions = {
             "mode": request.mode,
+            "files": len(request.document_ids),
             "strategy": result.strategy,
             "nodes": len(result.nodes),
             "edges": len(result.edges),
@@ -268,9 +279,16 @@ def _with_sources(
     conn: OracleConnectionProtocol, keys: list[str], found: Found, result: GraphSearchResult
 ) -> GraphSearchResult:
     """関数が返した原文のうち今も読めるものを、近い順に足す。"""
-    current = _current(
-        conn, [hit.chunk_id for hit in found.sources], {"knowledge_base_id": ",".join(keys)}
-    )
+    hits = dict.fromkeys([*found.everywhere, *found.sources])
+    current = _current(conn, [hit.chunk_id for hit in hits], {"knowledge_base_id": ",".join(keys)})
+    files: dict[str, FileCount] = {}
+    for hit in hits:
+        if chunk := readable(current, hit):
+            file = files.setdefault(
+                hit.document_id, FileCount(id=hit.document_id, name=chunk.file_name, count=0)
+            )
+            file.count += 1
+    result._files = list(files.values())
     evidence = {ref.id: ref for ref in result.evidence}
     order: list[str] = []
     for hit, head in found.sources.items():
@@ -304,11 +322,11 @@ def _browse(
     first = settings.graph_display_initial_nodes if operation == "search" else step
     limit = min(request.limit if "limit" in request.model_fields_set else first, most)
 
-    def read() -> tuple[dict[str, set[int]], list[str] | None, int, bool, AuthorizedGraph]:
-        order: list[str] | None = None
-        truncated, waiting = False, 0
+    def read() -> tuple[dict[str, set[int]], Overview | None, bool, AuthorizedGraph]:
+        whole, truncated = None, False
         if operation == "search":
-            only, order, waiting = overview(conn, keys, limit)
+            whole = overview(conn, keys, limit, set(request.document_ids))
+            only = whole.only
         else:
             start = request.node_id if operation == "neighbors" else request.source_id
             only, truncated = reach(
@@ -320,9 +338,9 @@ def _browse(
                 end=request.target_id if operation == "paths" else None,
             )
         graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
-        return only, order, waiting, truncated, graph
+        return only, whole, truncated, graph
 
-    only, order, waiting, truncated, graph = same_build(
+    only, whole, truncated, graph = same_build(
         conn, keys, read, lost=lambda value: operation != "search" and not value[0]
     )
     # 隣は起点を除いて数える。経路は経路の数で分け、エンティティは図の上限まで入れる。
@@ -333,14 +351,17 @@ def _browse(
         request.model_copy(update={"limit": nodes}),
         operation=operation,
         limits=limits,
-        order=order,
+        order=whole.order if whole else None,
     )
     _verify_snapshot(conn, request, kb, keys, graph, only)
     result = _details(graph, result)
     paged = _PAGED[operation]
     result.truncated = truncated or bool(result._stops - {paged})
+    waiting = whole.waiting if whole else 0
     if result._total is not None:
         result._total += waiting
+    if whole:
+        result._files = whole.files
     if limit < most and (waiting or paged in result._stops):
         result._next_limit = min(limit + step, most)
     return result
@@ -360,7 +381,13 @@ async def _execute_search(
 
         def read() -> tuple[Found, AuthorizedGraph]:
             nonlocal calls
-            found = find(conn, keys, request.question, limit=min(sources, _MAX_SOURCES))
+            found = find(
+                conn,
+                keys,
+                request.question,
+                limit=min(sources, _MAX_SOURCES),
+                documents=set(request.document_ids),
+            )
             calls += found.searched
             return found, load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
 

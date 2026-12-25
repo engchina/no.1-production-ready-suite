@@ -33,6 +33,12 @@ const NODE_KINDS: GraphExplorerNodeKind[] = [
   { id: "more", label: t("wiki.graph.kind.more"), color: "--color-graph-default", lineColor: "--color-graph-default-line", size: 26, shape: "round-rectangle", dashed: true, legendHidden: true },
 ];
 
+/** 選んだファイルで絞ったときだけの種類（選んでいないファイルの隣）。 */
+const OUTSIDE_KIND: GraphExplorerNodeKind = {
+  id: "outside", label: t("fileScope.outside"), color: "--color-graph-default", lineColor: "--color-graph-default-line", size: 28, dashed: true,
+};
+const NARROWED_KINDS = [...NODE_KINDS, OUTSIDE_KIND];
+
 /** 構成は実線で文字を出さず、案内の依存・参照は点線で種類の文字を出す（色だけで区別しない）。 */
 const EDGE_KINDS: GraphExplorerEdgeKind[] = [
   { id: "contains", label: t("wiki.search.children") },
@@ -80,11 +86,13 @@ interface Props {
   toolbar?: ReactNode;
   /** 選んだ原文。「選んだ原文」の種類で描く（印だけで、図のノードは変わらない。#7177）。 */
   picked?: ReadonlySet<string>;
+  /** 選んでいないファイルか（ファイルで絞ったときだけ渡す）。 */
+  outside?: (ids: readonly string[]) => boolean;
 }
 
 /** Wiki の図（Cytoscape の共有画布）。状態は呼び出し側の `useWikiGraph` が持つ。 */
 export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function WikiGraphView(
-  { scope, state, selected, onSelect, onExpand, onCollapse, onRemove, onKeepOnly, onConnect, onOpen, toolbar, picked },
+  { scope, state, selected, onSelect, onExpand, onCollapse, onRemove, onKeepOnly, onConnect, onOpen, toolbar, picked, outside },
   ref,
 ) {
   const owner = useAuth().user?.user_uuid;
@@ -94,16 +102,17 @@ export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function Wik
   const nodes: GraphExplorerNode[] = useMemo(() => { const owners = new Set(state.owners.values()); return drawn.nodes.map((node) => {
     const expansion = state.expansions.get(node.id);
     const chosen = node.kind === "unit" && Boolean(picked?.has(node.id));
+    const other = node.kind !== "more" && !!outside?.([node.document_id]);
     return {
       id: node.id,
-      kind: chosen ? PICKED_KIND : node.kind,
+      kind: chosen ? PICKED_KIND : other ? OUTSIDE_KIND.id : node.kind,
       label: chosen ? `✓ ${node.label}` : node.kind === "more" ? wikiNodeTitle(node) : node.label,
-      title: wikiNodeTitle(node),
+      title: other ? `${wikiNodeTitle(node)} · ${OUTSIDE_KIND.label}` : wikiNodeTitle(node),
       matched: state.matched.has(node.id),
       expandable: node.kind !== "more" && (!expansion || !expansion.complete || expansion.neighbors.some((item) => !state.nodes.has(item.node.id))),
       expanded: owners.has(node.id),
     };
-  }); }, [drawn, picked, state]);
+  }); }, [drawn, picked, outside, state]);
   const edges = useMemo(() => mergedWikiEdges(drawn.edges), [drawn]);
   return (
     <GraphExplorer
@@ -115,7 +124,7 @@ export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function Wik
       testId="wiki-graph"
       nodes={nodes}
       edges={edges}
-      nodeKinds={NODE_KINDS}
+      nodeKinds={outside ? NARROWED_KINDS : NODE_KINDS}
       edgeKinds={EDGE_KINDS}
       labels={labels}
       layoutKey={String(state.generation)}

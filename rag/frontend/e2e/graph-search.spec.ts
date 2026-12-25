@@ -29,7 +29,7 @@ async function setupGraphSearch(page: Page) {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
-    if (path.endsWith("/scope")) return ok({ knowledge_bases: scenario.kbs });
+    if (path.endsWith("/scope")) return ok({ knowledge_bases: scenario.kbs, file_limit: 50 });
     if (path.endsWith("/graph/overview")) return ok({
       published: { build_id: "build-a", generation: 1, config_revision: 1, published_at: now, document_count: 3, node_count: 6, edge_count: 5 },
       active_build: null, document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
@@ -86,7 +86,10 @@ async function setupGraphSearch(page: Page) {
     const source_labels = scenario.sourceName ? Object.fromEntries(evidence.map((ref, i) => [
       ref.id, { file_name: scenario.sourceName, chunk_index: i },
     ])) : undefined;
-    return ok({ source_labels, max_nodes: 1000, total: more ? nodes.length - (body.limit ? 1 : 0) : body.mode === "browse" ? nodes.length : null, next_limit: more && !body.limit ? 200 : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
+    // 当たったファイルは、選択に関係なく返す（検索だけ）。
+    const files = path.endsWith("/search") && !scenario.empty ? [...new Set(evidence.map((ref) => ref.document_id))].map((id) => (
+      { id, name: id === "doc-A" ? "合成の手引き.md" : null, count: id === "doc-A" ? 6 : 2 })) : [];
+    return ok({ source_labels, files, max_nodes: 1000, total: more ? nodes.length - (body.limit ? 1 : 0) : body.mode === "browse" ? nodes.length : null, next_limit: more && !body.limit ? 200 : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: scenario.truncated,
       sources: body.mode === "question" && !scenario.empty ? evidence.map((ref) => ref.id) : [],
@@ -609,6 +612,105 @@ test("図の上限までの空きの分だけ足し、理由を出す。枝を�
   await expectNoPageOverflow(page);
 });
 
+test("ファイルを選ぶと検索し直し、選んでいないファイルの隣を見分けて、画面を行き来しても残す（D-7187）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  scenario.sourceName = "合成資料.md";
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  const field = page.locator("#file-scope");
+  await expect(field).toHaveText(/すべてのファイル/);
+  await field.click();
+  // 名前の順。名前を出せないファイルも選べる。
+  const options = page.getByRole("listbox", { name: "ファイル" }).getByRole("option");
+  await expect(options).toHaveText([/ファイル名なし.*2 件/, /合成の手引き\.md.*6 件/]);
+  await options.nth(1).click();
+  await options.nth(0).click();
+  await options.nth(0).click();
+  // 選び終えるまで検索しない。
+  expect(calls).toHaveLength(1);
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1].body).toMatchObject({ mode: "question", question: "合成の質問", document_ids: ["doc-A"] });
+  await expect(field).toHaveText(/合成の手引き\.md/);
+  await expect(field).toBeFocused();
+  // 何も変えずに閉じたら、検索し直さない。
+  await field.click();
+  await page.keyboard.press("Escape");
+  await expect(field).toBeFocused();
+  expect(calls).toHaveLength(2);
+  // 別のファイルの隣は、凡例・種類の絞り込み・一覧で見分けられる。
+  await expect(page.getByTestId("semantic-graph-node-kinds")).toContainText("選んでいないファイル 2");
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await expect(page.getByTestId("graph-list").getByText(/選んでいないファイル/).first()).toBeAttached();
+  await expectNoPageOverflow(page);
+  // 詳細から、隣のファイルも選べる。
+  await page.locator("#graph-type").click();
+  await page.getByRole("option", { name: "選んでいないファイル" }).click();
+  await page.getByTestId("graph-list").getByRole("button").first().click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await page.getByRole("button", { name: /^このファイルを選ぶ/ }).last().click();
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2].body.document_ids).toEqual(["doc-A", "doc-B"]);
+  if (isMobile) await expect(page.getByRole("dialog")).toHaveCount(0);
+  // 画面を離れて戻っても選択は残り、次の検索に使う。
+  await page.goto("/wiki-search");
+  await page.goto("/graph-search");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect.poll(() => calls.length).toBe(4);
+  expect(calls[3].body.document_ids).toEqual(["doc-A", "doc-B"]);
+  // プロファイルを変えると外れ、戻しても戻らない。
+  await selectSearchAnswerProfile(page, "検索設定 B");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect.poll(() => calls.length).toBe(5);
+  expect(calls[4].body).not.toHaveProperty("document_ids");
+});
+
+test("選んだファイルで見つからない・失敗したときも、ファイルの欄から選び直せる（D-7187）", async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  const field = page.locator("#file-scope");
+  const choose = async () => {
+    await field.click();
+    await page.getByRole("option", { name: /合成の手引き/ }).click();
+    await page.keyboard.press("Escape");
+  };
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  scenario.empty = true;
+  await choose();
+  await expect(page.getByText("選んだファイルの中では見つかりませんでした。ファイルを変えるか、外してください。")).toBeVisible();
+  expect(calls[1].body).toMatchObject({ mode: "browse", document_ids: ["doc-A"] });
+  scenario.empty = false;
+  scenario.error = true;
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await expect(page.getByText("対象がありません。")).toBeVisible();
+  scenario.error = false;
+  await page.getByTestId("file-scope").getByRole("button", { name: /合成の手引き.*外す/ }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  expect(calls.at(-1)!.body).not.toHaveProperty("document_ids");
+});
+
+test("上限に達すると別のファイルを選べず、理由を出す（D-7187）", async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.route("**/graph/profiles/**/scope", (route) => route.fulfill({ json: apiEnvelope({ knowledge_bases: [{ id: "kb-A", name: "ナレッジベース A" }, { id: "kb-B", name: "ナレッジベース B" }], file_limit: 1 }) }));
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await page.locator("#file-scope").click();
+  await page.getByRole("option", { name: /合成の手引き/ }).click();
+  await expect(page.getByText("1 / 1 件（上限）")).toBeVisible();
+  await page.getByRole("option", { name: /ファイル名なし/ }).click();
+  await expect(page.getByRole("option", { name: /ファイル名なし/ })).toHaveAttribute("aria-selected", "false");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("一度に選べるファイルは 1 件までです。別のファイルを選ぶときは、どれかを外してください。")).toBeVisible();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1].body.document_ids).toEqual(["doc-A"]);
+});
+
 test("取得失敗と検索結果なしで前の原文を残さない", async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   await page.goto("/graph-search");
@@ -980,11 +1082,8 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
   if (isMobile) await page.keyboard.press("Escape");
   const filters = page.getByRole("button", { name: /出典と関係で絞り込む/ });
   await filters.click();
-  await page.locator("#graph-source-document").click();
-  await page.getByRole("option", { name: /合成資料.md.*ナレッジベース B/ }).click();
-  const source = page.getByRole("dialog");
-  await source.locator("summary").filter({ hasText: /合成資料.md.*ナレッジベース B/ }).click();
-  await expect(source.getByText("文書 doc-B", { exact: true })).toBeVisible();
+  // ファイルは結果の上の欄で絞る（#7187）。ここでは原文と関係だけを絞る。
+  await expect(page.locator("#graph-source-document")).toHaveCount(0);
   await page.locator("#graph-source-chunk").click();
   await page.getByRole("option", { name: /合成資料.md.*#2.*ナレッジベース B/ }).click();
   await page.keyboard.press("Escape");
