@@ -795,8 +795,10 @@ test("認証情報が原因の失敗は、開ける人には導線を、開け�
   await expect(failure.getByRole("link", { name: "Graph Credential を開く" })).toHaveAttribute("href", "/settings/graph-credential");
   await expectNoPageOverflow(page);
   // 連絡に使う技術的な情報は、閉じた「詳細」に残す。
+  const code = failure.getByText("GRAPH_CREDENTIAL_UNAVAILABLE");
+  await expect(code).toBeHidden();
   await failure.getByText("詳細", { exact: true }).click();
-  await expect(failure).toContainText("GRAPH_CREDENTIAL_UNAVAILABLE");
+  await expect(code).toBeVisible();
   scenario.credential = false;
   await failure.getByRole("button", { name: "再試行" }).click();
   await expect(page.getByRole("tab", { name: /^原文/ })).toBeVisible();

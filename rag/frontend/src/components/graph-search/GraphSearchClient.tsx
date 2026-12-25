@@ -181,7 +181,7 @@ function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void
   const canFix = canOpenRoute(APP_ROUTES.settingsGraphCredential, hasPermission);
   return <ErrorState message={t("graph.credentialError") + t(canFix ? "graph.credentialFix" : "graph.credentialAsk")}
     onRetry={onRetry} retryLabel={t("common.retry")}
-    details={<ApiErrorDetailList details={presentApiError(error, "").details} />}
+    details={<ApiErrorDetailList details={presentApiError(error, "").details} defaultOpen={false} />}
     action={canFix && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={FileKey}
       to={APP_ROUTES.settingsGraphCredential}>{t("settings.graph.openCredential")}</ButtonLink>} />;
 }
