@@ -24,6 +24,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 from uuid import uuid4
@@ -289,6 +290,39 @@ def test_finished_run_does_not_accept_files() -> None:
 
     assert error.value.code == "artifact.file_run_closed"
     assert repository._artifact_files == {}
+
+
+def test_replacing_a_file_survives_a_failed_run_write(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """入れ替えた後の Run の書き込みが失敗しても、成功として続け、次の書き込みで残す（#7197）。"""
+    path = tmp_path / "runs.json"
+    repository = AgentRuntimeRepository(snapshot_path=path)
+    run_id = _running_run(repository)
+    source = repository.save_file_artifact(run_id, file_name="a", mime_type=DOCX, data=DATA)
+    write = repository._write_staged
+    failures: list[int] = []
+
+    def fail_once(batch: Any) -> None:
+        if not failures:
+            failures.append(1)
+            raise ConnectionError("synthetic")
+        write(batch)
+
+    monkeypatch.setattr(repository, "_write_staged", fail_once)
+    pdf = repository.save_file_artifact(
+        run_id, file_name="a", mime_type=PDF, data=b"%PDF-1.7", replaces=source.id
+    )
+
+    assert failures == [1]
+    assert [item.id for item in repository.get_run(run_id).artifacts] == [pdf.id]
+    # 書けるまで、保存先の Run が指す元の中身は消さない。
+    assert source.id in path.read_text(encoding="utf-8")
+    assert (run_id, source.id) in repository._artifact_files
+    repository.flush_writes()
+    saved = path.read_text(encoding="utf-8")
+    assert f'"id":"{pdf.id}"' in saved.replace('": "', '":"')
+    assert f'"id":"{source.id}"' not in saved.replace('": "', '":"')
 
 
 def test_only_file_artifacts_with_matching_content_are_read() -> None:
