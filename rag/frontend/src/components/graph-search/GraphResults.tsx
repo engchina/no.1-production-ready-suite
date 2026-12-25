@@ -318,7 +318,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
     {remaining == null ? t("graph.morePaths") : t("graph.more", { count: formatNumber(remaining) })}</Button>;
   const counts = { nodes: formatNumber(nodes.length), edges: formatNumber(edges.length), evidence: formatNumber(visibleEvidence.size) };
   return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
+    <div className="flex min-w-0 items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
         if (next === "graph") setGraphOpened(true);
         setView(next);
@@ -327,7 +327,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
         ...(loaded.sources?.length ? [{ id: "sources", label: t("graph.sources"), icon: FileText, count: originals.length }] : []), { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 py-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1 py-1">
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}
