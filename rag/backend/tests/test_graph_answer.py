@@ -1,12 +1,16 @@
-"""公開 Graph から通常の検索候補へ原文だけを渡す。"""
+"""公開 Graph から通常の検索候補へ原文だけを渡す（D-7164）。"""
 
+import json
 from collections.abc import Callable
+from hashlib import sha256
 from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
 from app.clients import graph_authorized as auth
+from app.clients import graph_query
+from app.clients.graph_query import GraphSource
 from app.clients.oracle import SearchHits
 from app.config import Settings
 from app.rag import answer_engine as engine
@@ -23,6 +27,10 @@ def _request(**attrs: object) -> SearchRequest:
             **attrs,
         }
     )
+
+
+def _hit(i: int) -> GraphSource:
+    return GraphSource(f"doc{i}", "v", f"chunk{i}", sha256(f"原文{i}".encode()).hexdigest())
 
 
 @pytest.fixture
@@ -52,6 +60,8 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     ]
     monkeypatch.setattr(ga, "get_profile_scope", data.scope)
     monkeypatch.setattr(ga, "load_authorized_graph", data.load)
+    data.query.return_value = [_hit(1), _hit(2)]
+    monkeypatch.setattr(ga, "query_graph", data.query)
     monkeypatch.setattr(ga, "_fetch_all", data.rows)
     monkeypatch.setattr(ga, "_oracle_retrieval_where", Mock(return_value=("1=1", {})))
 
@@ -62,17 +72,16 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return data
 
 
-async def test_current_originals_only_and_profile_intersection(db: Mock) -> None:
+async def test_finds_originals_in_the_profile_and_requested_scope_only(db: Mock) -> None:
     result = await ga.graph_answer(db, _request(), depth=10, per_document=0)
-    assert result
+    assert result and result.error is None
     assert [r.text for r in result.chunks] == ["原文1", "原文2"]
-    assert [r.metadata["chunk_set_id"] for r in result.chunks] == ["v", "v"]
     db.scope.assert_called_once_with(db.conn, "profile", for_answer=True)
-    db.load.assert_called_once_with(
-        db.conn, knowledge_base_ids=["A"], filters={"knowledge_base_id": "A", "as_of": "2026-01-01"}
-    )
+    # 要求（A・B）とプロファイル（A・C）の積だけを、KB ごとに 1 回探す。
+    db.query.assert_called_once_with(db.conn, "A", "起点", limit=40)
     await result.recheck(db)
-    db.scope.return_value = {}
+    db.query.assert_called_once()
+    del db.rows.return_value[0]
     with pytest.raises(ga.GraphSourcesChanged):
         await result.recheck(db)
 
@@ -83,33 +92,88 @@ async def test_current_originals_only_and_profile_intersection(db: Mock) -> None
         {"filters": {"knowledge_base_id": ""}},
         {"filters": {"knowledge_base_id": "B"}},
         {"filters": {}, "knowledge_base_ids": ["B"]},
-        {"filters": {"knowledge_base_id": "A", "document_id": "doc1"}},
-        {"filters": {"knowledge_base_id": "A", "page_number_min": "1"}},
-        {"filters": {"knowledge_base_id": "A", "chunk_set_id": "v"}},
         {"search_answer_profile_id": None},
     ],
 )
-async def test_unsupported_or_empty_scope_never_opens_graph(
-    db: Mock, attrs: dict[str, object]
-) -> None:
+async def test_empty_scope_never_queries_a_graph(db: Mock, attrs: dict[str, object]) -> None:
     assert not await ga.graph_answer(db, _request(**attrs), depth=5, per_document=0)
-    db.load.assert_not_called()
+    db.query.assert_not_called()
 
 
-@pytest.mark.parametrize("key", ["chunk_text", "chunk_set_id", "document_id"])
-async def test_stale_or_mismatched_originals_are_rejected(db: Mock, key: str) -> None:
-    db.rows.return_value[0][key] = "changed"
-    with pytest.raises(ga.GraphSourcesChanged):
+async def test_file_scope_is_applied_when_the_originals_are_read_again(
+    db: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    where = Mock(return_value=("1=1", {}))
+    monkeypatch.setattr(ga, "_oracle_retrieval_where", where)
+    filters = {"knowledge_base_id": "A", "document_id": "doc2"}
+    del db.rows.return_value[1]
+    result = await ga.graph_answer(db, _request(filters=filters), depth=5, per_document=0)
+    assert result and [r.chunk_id for r in result.chunks] == ["chunk2"]
+    where.assert_called_once_with(filters)
+
+
+@pytest.mark.parametrize("key", ["chunk_text", "chunk_set_id", "document_id", "removed"])
+async def test_changed_or_removed_original_is_dropped_without_losing_others(
+    db: Mock, key: str
+) -> None:
+    """外した・解析し直した原文だけを、再構築しなくても使わない（D-6494・D-7164）。"""
+    if key == "removed":
+        del db.rows.return_value[0]
+    else:
+        db.rows.return_value[0][key] = "changed"
+    result = await ga.graph_answer(db, _request(), depth=5, per_document=0)
+    assert result and [r.chunk_id for r in result.chunks] == ["chunk1"]
+
+
+async def test_graphs_are_merged_by_rank_and_one_failure_keeps_the_others(
+    db: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    db.scope.return_value = {"A": "合成", "B": "合成"}
+    db.query.side_effect = [[_hit(1), _hit(2)], [_hit(2)]]
+    result = await ga.graph_answer(db, _request(), depth=5, per_document=0)
+    assert result and [r.chunk_id for r in result.chunks] == ["chunk2", "chunk1"]
+    failure = RuntimeError("合成の失敗")
+    db.query.side_effect = [failure, [_hit(1)]]
+    result = await ga.graph_answer(db, _request(), depth=5, per_document=0)
+    assert result and [r.chunk_id for r in result.chunks] == ["chunk1"]
+    assert result.error is failure
+    [record] = [r for r in caplog.records if r.message == "graph_query_failed"]
+    assert record.__dict__["knowledge_base_id"] == "A"
+    db.query.side_effect = [failure, []]
+    with pytest.raises(RuntimeError):
         await ga.graph_answer(db, _request(), depth=5, per_document=0)
 
 
-async def test_path_change_invalidates_originals_even_if_source_is_still_readable(db: Mock) -> None:
-    graph = db.load.return_value
-    result = await ga.graph_answer(db, _request(), depth=5, per_document=1)
-    assert result
-    db.load.return_value = auth.AuthorizedGraph(graph.nodes, (), False)
-    with pytest.raises(ga.GraphSourcesChanged):
-        await result.recheck(db)
+def test_official_query_maps_fragments_to_originals_in_rank_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "RAG_G_" + "A" * 20
+    head = Mock(return_value={"graph_name": name})
+    found = [{"source": {"source_key": {"ID": i}}} for i in (7, 3, 7, 9)]
+    rows = [
+        dict(id=i, document_id=f"doc{i}", chunk_set_id="v", chunk_id=f"c{i}", text_sha256="h")
+        for i in (3, 7)
+    ]
+    fetch = Mock(return_value=rows)
+    monkeypatch.setattr(graph_query, "_fetch_one", head)
+    monkeypatch.setattr(graph_query, "_fetch_all", fetch)
+    cursor = MagicMock()
+    cursor.__enter__.return_value = cursor
+    cursor.var.return_value.getvalue.return_value = json.dumps({"chunks": found})
+    conn = Mock()
+    conn.cursor.return_value = cursor
+    hits = graph_query.query_graph(conn, "A", "合成の質問", limit=8)
+    assert [hit.chunk_id for hit in hits] == ["c7", "c3"]
+    sql, binds = cursor.execute.call_args.args
+    # 読めない原文も使って回答を作る `generate_answer` は使わない。
+    assert "generate_answer=>FALSE" in sql and "search_type=>'HYBRID'" in sql
+    assert binds["name"] == name and json.loads(binds["params"]) == {"topk_chunks": 8}
+    head.return_value = {"graph_name": "RAG_G_X"}
+    with pytest.raises(ValueError):
+        graph_query.query_graph(conn, "A", "合成の質問", limit=8)
+    head.return_value = None
+    assert graph_query.query_graph(conn, "A", "合成の質問", limit=8) == []
+    cursor.execute.assert_called_once()
 
 
 def test_saved_profile_switch_must_be_true(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,7 +210,7 @@ async def test_engine_fuses_once_before_rerank_and_preserves_regular_sources(
     genai = Mock()
     genai.embed = AsyncMock(return_value=[[1.0]])
     if fail:
-        db.load.side_effect = RuntimeError("取得に失敗")
+        db.query.side_effect = RuntimeError("取得に失敗")
     subject = engine.AnswerEngine(
         Settings(
             oci_compartment_id="ocid1.compartment.oc1..example",
@@ -160,7 +224,7 @@ async def test_engine_fuses_once_before_rerank_and_preserves_regular_sources(
     for _ in range(2):
         await subject._search(_request(), state, retrieval_queries=["起点"], defer_context=True)
     assert "chunk1" in state.chunks
-    assert db.load.call_count == int(enabled)
+    assert db.query.call_count == int(enabled)
     if enabled and not fail:
         assert set(state.chunks) == {"chunk1", "chunk2"}
         assert state.chunks["chunk1"].metadata["retrieval_mode"] == "hybrid"
@@ -168,6 +232,29 @@ async def test_engine_fuses_once_before_rerank_and_preserves_regular_sources(
         assert state.retrieval_stages[0]["selected_ids"] == ["chunk1", "chunk2"]
     else:
         assert set(state.chunks) == {"chunk1"}
+
+
+async def test_engine_records_a_partial_graph_failure_and_keeps_the_found_sources(
+    db: Mock,
+) -> None:
+    db.scope.return_value = {"A": "合成", "B": "合成"}
+    db.query.side_effect = [RuntimeError("合成の失敗"), [_hit(2)]]
+    db.search_many = AsyncMock(return_value=[SearchHits([])])
+    genai = Mock()
+    genai.embed = AsyncMock(return_value=[[1.0]])
+    subject = engine.AnswerEngine(
+        Settings(
+            oci_compartment_id="ocid1.compartment.oc1..example",
+            rag_hybrid_search_backend="oracle_hybrid_index",
+            rag_graph_search_enabled=True,
+        ),
+        oracle=db,
+        genai=genai,
+    )
+    state = engine._SearchState()
+    await subject._search(_request(), state, retrieval_queries=["起点"], defer_context=True)
+    assert set(state.chunks) == {"chunk2"}
+    assert "graph" in json.dumps(state.degraded_steps())
 
 
 async def test_selected_version_is_reread_and_not_subject_to_automatic_switch(db: Mock) -> None:

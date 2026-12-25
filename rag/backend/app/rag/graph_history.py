@@ -1,4 +1,7 @@
-"""公開 Graph をたどれない保存済みの引用は、同じ文書の診断も含めて除く。"""
+"""手で選んだ Graph の引用は、公開 Graph をたどれなければ同じ文書の診断も含めて除く。
+
+自動の検索で見つけた引用（`retrieved`）は通常の原文なので、文書の権限だけで見せる（#7164）。
+"""
 
 from collections import defaultdict
 from collections.abc import Iterable
@@ -38,8 +41,12 @@ class CheckedDocuments(set[str]):
         self.verified = verified
 
 
+def _selected(row: RetrievedChunk) -> bool:
+    return row.metadata.get("graph_origin", "retrieved") != "retrieved"
+
+
 def allowed(row: RetrievedChunk, documents: set[str]) -> bool:
-    if "graph_origin" in row.metadata:
+    if _selected(row):
         return isinstance(documents, CheckedDocuments) and _proof(row) in documents.verified
     return row.document_id in (
         documents.regular if isinstance(documents, CheckedDocuments) else documents
@@ -69,7 +76,7 @@ def _verify(conn: OracleConnectionProtocol, groups: dict[str, set[Proof]]) -> se
 async def verified_documents(
     oracle: object, readable: set[str], citations: Iterable[RetrievedChunk]
 ) -> set[str]:
-    rows = [row for row in citations if "graph_origin" in row.metadata]
+    rows = [row for row in citations if _selected(row)]
     if not rows:
         return readable
     groups: dict[str, set[Proof]] = defaultdict(set)
