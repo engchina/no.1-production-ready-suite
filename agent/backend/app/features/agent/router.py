@@ -3433,7 +3433,7 @@ async def get_usage_report(
     return ApiResponse(data=report)
 
 
-# 画面の一覧は 1 ページ（既定 25 件（一覧の共通の既定。#1952）・上限 1,000 件）。
+# 画面の一覧は 1 ページ（既定 100 件（一覧の共通の既定。#7208）・上限 1,000 件）。
 # CSV は 1 ページではなく、条件に合う記録を既定 1,000 件（上限 5,000 件）まで出力する。
 _tool_call_audit_paging = offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=1000)
 _tool_call_audit_csv_paging = offset_params(default=1000, max_limit=5000)

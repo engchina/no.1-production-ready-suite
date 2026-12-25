@@ -157,10 +157,10 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("監査ログの実行 ID・トレース ID は 1 行に収め、ツール名は語の途中で折らない", async ({ page, mockApi }) => {
-      seedAuditRecords(mockApi, 30);
+      seedAuditRecords(mockApi, 130);
       await page.goto("/audit");
       const table = page.getByRole("table", { name: "監査レコード" });
-      await expect(table.getByRole("row")).toHaveCount(26);
+      await expect(table.getByRole("row")).toHaveCount(101);
       await capture(page, "agent-audit", viewport);
 
       // ID は 1 行で、省略しても全体が title にあり、コピーできる。
@@ -171,16 +171,16 @@ for (const viewport of VIEWPORTS) {
       await expect(firstRow.getByRole("button", { name: "実行 ID をコピー" })).toBeVisible();
       await expect(firstRow.getByRole("button", { name: "トレース ID をコピー" })).toBeVisible();
       // ツール名・エラーコードは区切りの位置でだけ折る。
-      expect(await countIdentifiers(page, 'table[aria-label="監査レコード"]')).toBeGreaterThanOrEqual(75);
+      expect(await countIdentifiers(page, 'table[aria-label="監査レコード"]')).toBeGreaterThanOrEqual(300);
       expect(await findIdentifierWrapViolations(page, 'table[aria-label="監査レコード"]')).toEqual([]);
       await expectNoPageHorizontalOverflow(page);
     });
 
     test("業務 Agent の一覧のモデルの ID は 1 行に収め、最後の行が枠で切れない", async ({ page, mockApi }) => {
-      seedAgents(mockApi, 30);
+      seedAgents(mockApi, 130);
       await page.goto("/agents");
       const table = page.getByRole("table", { name: "業務 Agent 一覧" });
-      await expect(table.getByRole("row")).toHaveCount(26);
+      await expect(table.getByRole("row")).toHaveCount(101);
       await capture(page, "agent-agents", viewport);
 
       // 表の中を下端までスクロールすると、最後の行の全体が枠の中に見える。

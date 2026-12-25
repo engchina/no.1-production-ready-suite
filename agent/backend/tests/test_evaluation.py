@@ -448,7 +448,12 @@ def test_history_is_kept_without_limit_and_listed_page_by_page(agent: None) -> N
     latest = _job(_case("c1", "q", "x"), set_id="evset_history")
 
     first = client.get("/api/evaluations", params={"set_id": "evset_history"}).json()["data"]
-    assert (first["total"], first["offset"], first["limit"], len(first["items"])) == (62, 0, 25, 25)
+    assert (first["total"], first["offset"], first["limit"], len(first["items"])) == (
+        62,
+        0,
+        100,
+        62,
+    )
     assert first["items"][0]["id"] == latest.id
     last = client.get(
         "/api/evaluations", params={"set_id": "evset_history", "offset": 60, "limit": 10}

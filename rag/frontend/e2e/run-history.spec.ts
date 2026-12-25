@@ -33,14 +33,14 @@ import {
 
 // Issue 1890・1955（段 2）: RAG の「AI 活用」の「実行履歴」を 3 製品の共通の型（UX 契約 run-history.md）で作る。
 // - 一覧: RunHistoryToolbar（検索 → 状態 → 種類 → 期間 → 実行者。FilterSelect）→ RunHistoryTable → OffsetPagination
-//   （既定 25 件）。読み込み中は経過時間と表の Skeleton。条件・ページ・開いた行は作業状態に残る。
+//   （既定 100 件）。読み込み中は経過時間と表の Skeleton。条件・ページ・開いた行は作業状態に残る。
 // - 状態は共通の 7 つに写し、`[data-run-status]` で確かめる（success → succeeded・blocked・error → failed）。
 // - 375px は表が 2 列で、状態・日時・所要時間が題名の下の 1 行（`[data-run-history-compact-meta]`）。
 // - 見え方（Issue 1889・1954）: system_admin は全員の実行、それ以外は自分が実行した実行と、自分の会話で
 //   他の人（system_admin）が実行した実行。「実行者」の列と絞り込みは他の人の実行が見える利用者だけ。
 // - 詳細: RunDetailLayout（概要 → 処理の経過〔タイムラインと処理の詳細〕→ 回答 → 根拠 → フィードバック）をタブ無しの 1 枚で。
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 100;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 /** 一覧の行の既定の開始の基準（期間の既定の過去 24 時間に入る、直近の時刻。#7189）。 */
@@ -354,7 +354,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     page,
   }) => {
     await mockLocalAuth(page);
-    const rows = Array.from({ length: 55 }, (_, index) =>
+    const rows = Array.from({ length: 210 }, (_, index) =>
       run(index + 1, {
         executed_by_me: index === 0,
         executor_display_name: index === 0 ? "ローカル利用者" : index % 3 === 2 ? "" : `利用者 ${index + 1}`,
@@ -413,15 +413,15 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     expect(sinceAgeMs(since)).toBeLessThan(DAY_MS + HOUR_MS);
 
     const pagination = page.getByTestId("run-history-pagination");
-    await expect(pagination).toContainText("1–25 / 55 件");
+    await expect(pagination).toContainText("1–100 / 210 件");
     await jumpToPage(pagination, 2);
-    await expect(pagination).toContainText("26–50 / 55 件");
-    await expect(page.getByTestId("run-history-row-run-26")).toBeVisible();
-    expect(listRequests().at(-1)?.get("offset")).toBe("25");
+    await expect(pagination).toContainText("101–200 / 210 件");
+    await expect(page.getByTestId("run-history-row-run-101")).toBeVisible();
+    expect(listRequests().at(-1)?.get("offset")).toBe("100");
     await expectNoPageOverflow(page);
 
     await page.reload();
-    await expect(page.getByTestId("run-history-pagination")).toContainText("26–50 / 55 件");
+    await expect(page.getByTestId("run-history-pagination")).toContainText("101–200 / 210 件");
   });
 
   test("一般の利用者: 他の人が実行した行があるときだけ実行者の列と絞り込みを出し、実行者で絞れる。ナビの「AI 活用」に History のアイコンで並ぶ", async ({
@@ -2061,7 +2061,7 @@ test("保存した回答の記録から同頁の説明と全確定根拠を開�
 test("実行履歴の主一覧は高い画面へ拡張してページ送りを保つ", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
-  await mockRuns(page, Array.from({ length: 60 }, (_, index) => run(index + 1, { question: `合成の質問 ${index + 1}`, search_answer_profile_name: "プロファイル A" })));
+  await mockRuns(page, Array.from({ length: 210 }, (_, index) => run(index + 1, { question: `合成の質問 ${index + 1}`, search_answer_profile_name: "プロファイル A" })));
   await page.goto("/history");
   await expectGrowingList(page, testInfo, "run-history");
 });

@@ -515,8 +515,8 @@ test("ユーザー・ロール一覧は全幅の表（画面の高さまで）�
   page,
 }) => {
   await mockDatabaseGateReady(page);
-  // 1 ページ（25 件）が表の高さを超える件数。
-  const rowCount = 30;
+  // 1 ページ（100 件）を超える件数。
+  const rowCount = 110;
   const viewerRole = {
     ...systemRole,
     role_id: "role-viewer",
@@ -563,7 +563,7 @@ test("ユーザー・ロール一覧は全幅の表（画面の高さまで）�
     "aria-label",
     "ユーザー一覧。必要に応じて縦方向または横方向にスクロールできます。"
   );
-  await expect(userScrollRegion.locator("tbody tr")).toHaveCount(25);
+  await expect(userScrollRegion.locator("tbody tr")).toHaveCount(100);
 
   const lastUser = users.at(-1)!;
   await page.getByTestId("security-users-search").fill(lastUser.display_name);
@@ -574,15 +574,15 @@ test("ユーザー・ロール一覧は全幅の表（画面の高さまで）�
     )
     .toBeTruthy();
   await page.getByTestId("security-users-search").fill("");
-  await expect(userScrollRegion.locator("tbody tr")).toHaveCount(25);
+  await expect(userScrollRegion.locator("tbody tr")).toHaveCount(100);
   await expectBoundedSecurityTableScroll(page, userScrollRegion);
 
   const lastUserRow = userScrollRegion.locator("tbody tr").last();
   // 行の名前のリンクで全幅のエディタを開く（A 型。#4635）。一覧は出さない。
   await lastUserRow.getByRole("link").click();
-  await expect(page).toHaveURL(/[?&]user=scroll-user-25/u);
+  await expect(page).toHaveURL(/[?&]user=scroll-user-100/u);
   await expect(
-    page.getByRole("heading", { level: 1, name: users[24].display_name, exact: true })
+    page.getByRole("heading", { level: 1, name: users[99].display_name, exact: true })
   ).toBeVisible();
   await expect(userScrollRegion).toHaveCount(0);
   await expectNoPageHorizontalScroll(page);
@@ -599,7 +599,7 @@ test("ユーザー・ロール一覧は全幅の表（画面の高さまで）�
     "aria-label",
     "ロール一覧。必要に応じて縦方向または横方向にスクロールできます。"
   );
-  await expect(roleScrollRegion.locator("tbody tr")).toHaveCount(25);
+  await expect(roleScrollRegion.locator("tbody tr")).toHaveCount(100);
 
   const lastRole = roles.at(-1)!;
   await page.getByTestId("security-roles-search").fill(lastRole.display_name);
@@ -610,15 +610,15 @@ test("ユーザー・ロール一覧は全幅の表（画面の高さまで）�
     )
     .toBeTruthy();
   await page.getByTestId("security-roles-search").fill("");
-  await expect(roleScrollRegion.locator("tbody tr")).toHaveCount(25);
+  await expect(roleScrollRegion.locator("tbody tr")).toHaveCount(100);
   await expectBoundedSecurityTableScroll(page, roleScrollRegion);
 
   const lastRoleRow = roleScrollRegion.locator("tbody tr").last();
   await lastRoleRow.getByRole("link").click();
-  await expect(page).toHaveURL(/[?&]role=scroll-role-25/u);
+  await expect(page).toHaveURL(/[?&]role=scroll-role-100/u);
   // エディタの見出しはロール名（コード・ID は出さない。#1682）。
   await expect(
-    page.getByRole("heading", { level: 1, name: roles[24].display_name, exact: true })
+    page.getByRole("heading", { level: 1, name: roles[99].display_name, exact: true })
   ).toBeVisible();
   await expect(roleScrollRegion).toHaveCount(0);
   await expectNoPageHorizontalScroll(page);
@@ -4640,7 +4640,7 @@ test("DeepSec は保存済み DATA USER password を変更なしで Oracle へ�
 });
 
 // #608: 対象 table/view は 1 つを選ぶので、検索できる選択欄（SearchableSelectField）。候補は数千件になりうるので、
-// サーバー側で検索し、続きは 50 件ずつ読む。desktop / 375px（projects）とライト / ダークで確かめる。
+// サーバー側で検索し、続きは 100 件ずつ読む。desktop / 375px（projects）とライト / ダークで確かめる。
 for (const theme of ["light", "dark"] as const) {
   test(`DeepSec の対象 table/view は大量でも検索できる選択欄で選べる (${theme})`, async ({ page }, testInfo) => {
     await page.addInitScript((value) => {
@@ -4684,11 +4684,11 @@ for (const theme of ["light", "dark"] as const) {
     await page.route("**/api/security/deepsec/target-objects?*", (route) => {
       const url = new URL(route.request().url());
       requests.push(url);
-      // backend と同じく `OWNER.OBJECT` とコメントを照合し、カーソルで 50 件ずつ返す（件数は返さない）。
+      // backend と同じく `OWNER.OBJECT` とコメントを照合し、カーソルで 100 件ずつ返す（件数は返さない）。
       const q = (url.searchParams.get("q") ?? "").toUpperCase();
       const matched = objects.filter((item) => !q || `${item.qualified_name} ${item.comment}`.toUpperCase().includes(q));
       const offset = Number(url.searchParams.get("cursor") ?? "0");
-      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const limit = Number(url.searchParams.get("limit") ?? "100");
       return fulfill(route, {
         runtime: "oracle",
         owner: "",
@@ -4713,13 +4713,13 @@ for (const theme of ["light", "dark"] as const) {
     const popover = page.getByRole("dialog", { name: "対象 table/view" });
     const search = popover.getByRole("combobox");
     await expect(search).toBeFocused();
-    await expect(popover.getByRole("option")).toHaveCount(50);
-    await expect(popover.getByText("50 件", { exact: true })).toBeVisible();
-
-    // 一覧の下端までスクロールすると続きの 50 件を読む（「さらに読み込む」のボタンは置かない）。
-    await popover.getByRole("listbox").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
     await expect(popover.getByRole("option")).toHaveCount(100);
-    expect(requests.at(-1)?.searchParams.get("cursor")).toBe("50");
+    await expect(popover.getByText("100 件", { exact: true })).toBeVisible();
+
+    // 一覧の下端までスクロールすると続きの 100 件を読む（「さらに読み込む」のボタンは置かない）。
+    await popover.getByRole("listbox").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
+    await expect(popover.getByRole("option")).toHaveCount(200);
+    expect(requests.at(-1)?.searchParams.get("cursor")).toBe("100");
 
     // スキーマ名を付けた名前でもサーバー側で検索する。↓ と Enter で選び、選択欄へ戻る。
     await search.fill("hr.table_2999");
@@ -4737,7 +4737,7 @@ for (const theme of ["light", "dark"] as const) {
     // 閉じると検索語を消し、開き直すと 1 ページ目の候補に戻る。
     await objectButton.click();
     await expect(search).toHaveValue("");
-    await expect(popover.getByRole("option")).toHaveCount(50);
+    await expect(popover.getByRole("option")).toHaveCount(100);
     await page.screenshot({ path: testInfo.outputPath(`deepsec-object-select-${theme}.png`) });
     await search.press("Escape");
     await expectNoPageHorizontalScroll(page);
@@ -5151,7 +5151,7 @@ test("DeepSec は構造化データ権限をロール別に編集する", { tag:
     )
     .toEqual({ scrolls: true, bounded: true });
   await expect.poll(() => objectRequests[0]).toMatchObject({
-    limit: "50",
+    limit: "100",
     cursor: null,
     ownerPrefix: null,
   });

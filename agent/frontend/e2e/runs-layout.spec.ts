@@ -623,7 +623,7 @@ test("取得中・取得失敗・再試行・空の履歴を区別する", { tag
     release = resolve;
   });
   let fail = true;
-  // 一覧はサーバー側のページング（`?limit=25&offset=0`。#1897）。
+  // 一覧はサーバー側のページング（`?limit=100&offset=0`。#1897）。
   await page.route(/\/api\/runs(\?.*)?$/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await gate;
@@ -632,7 +632,7 @@ test("取得中・取得失敗・再試行・空の履歴を区別する", { tag
       json: fail
         ? { data: null, error_messages: ["履歴を取得できません"], warning_messages: [] }
         : {
-            data: { items: [], total: 0, limit: 25, offset: 0, has_next: false, unfiltered_total: 0 },
+            data: { items: [], total: 0, limit: 100, offset: 0, has_next: false, unfiltered_total: 0 },
             error_messages: [],
             warning_messages: [],
           },
@@ -855,7 +855,7 @@ test("確認中に他の操作者が判断した承認には、古い状態で�
 });
 
 test("一覧の2ページ目から詳細を開いて戻ると、同じページ・条件・行に戻る", { tag: "@responsive" }, async ({ page, mockApi }) => {
-  for (let index = 0; index < 53; index++) seedRun(mockApi, `run-layout-${index}`);
+  for (let index = 0; index < 203; index++) seedRun(mockApi, `run-layout-${index}`);
   await page.goto("/runs");
   const pagination = page.getByTestId("run-history-pagination");
   // ページ番号を入れて移る（#1891）。3 ページ目へ移ってから、次へ・前へで 2 ページ目にする。
@@ -868,12 +868,12 @@ test("一覧の2ページ目から詳細を開いて戻ると、同じページ�
   // 条件を変えたら 1 ページ目へ戻す。
   await expect(pagination).toContainText("1 / 3");
   await pagination.getByRole("button", { name: "次へ", exact: true }).click();
-  const link = page.locator('a[data-run-id="run-layout-25"]');
+  const link = page.locator('a[data-run-id="run-layout-100"]');
   await expect(link).toBeVisible();
-  // ページはサーバー側で切り出す（1 ページ 25 件。全 Run を読まない。#1897・#1952）。
+  // ページはサーバー側で切り出す（1 ページ 100 件。全 Run を読まない。#1897・#7208）。
   const listQuery = mockApi.lastRequest("GET", "/api/runs")?.searchParams;
-  expect([listQuery?.get("limit"), listQuery?.get("offset"), listQuery?.get("status")]).toEqual(["25", "25", "completed"]);
-  await expect(page.locator("a[data-run-id]")).toHaveCount(25);
+  expect([listQuery?.get("limit"), listQuery?.get("offset"), listQuery?.get("status")]).toEqual(["100", "100", "completed"]);
+  await expect(page.locator("a[data-run-id]")).toHaveCount(100);
   await link.click();
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   await expect(pagination).toContainText("2 / 3");
@@ -956,7 +956,7 @@ test("/runs の主一覧は表示領域に合わせて伸び、小画面は標�
   for (let index = 0; index < 35; index += 1) seedRun(mockApi, `height-run-${index}`);
   await page.goto("/runs");
   const scroll = page.getByTestId("run-scroll-region");
-  await expect(scroll.locator("tbody tr")).toHaveCount(25);
+  await expect(scroll.locator("tbody tr")).toHaveCount(35);
   const delta = () => scroll.evaluate((node) => {
     const count = window.matchMedia("(min-width: 768px)").matches ? 8 : 5;
     return node.getBoundingClientRect().bottom - node.querySelectorAll("tbody tr")[count - 1].getBoundingClientRect().bottom;

@@ -110,7 +110,7 @@ def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
         "files": 2,
         "total": 17,
     }
-    scope.search.assert_awaited_once_with("合成の質問", 0, 25, documents=["d1", "d2"])
+    scope.search.assert_awaited_once_with("合成の質問", 0, 100, documents=["d1", "d2"])
     # 処理の経過（表を引く trace id）と利用量（LLM を呼ばないので実測の 0）を残す。
     assert stages["trace"]["trace_id"]
     assert stages["usage"]["requests"] == 0 and stages["usage"]["total_tokens"] == 0
@@ -133,7 +133,7 @@ def test_question_is_accepted_only_in_the_body(store: RecordingStore, path: str)
     app = _app(scope)
     longest = "あ" * 8000
     assert app.post(path, json={"question": longest}).status_code == 200
-    scope.search.assert_awaited_once_with(longest, 0, 25, documents=[])
+    scope.search.assert_awaited_once_with(longest, 0, 100, documents=[])
     for rejected in (longest + "あ", " ", ""):
         assert app.post(path, json={"question": rejected}).status_code == 422
     assert app.get(path, params={"q": "合成"}).status_code == 405

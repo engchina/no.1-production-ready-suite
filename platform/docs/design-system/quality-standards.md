@@ -98,7 +98,7 @@ updated: 2026-12-18
 | 狭い画面（375px）で主な情報と操作が画面の中にある | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（横あふれ）・R | #6297（表）・#6296（ドロップ領域） |
 | 文字を切らない（省略するなら全体を見る手段がある） | [ui.md](../../../docs/agents/ui.md)「切れてはいけない文字」・[decisions-lists-chat.md](./decisions-lists-chat.md)（識別子の見せ方・`MetricTile`・`ListPicker`・一覧の表のセルの文字） | E（`findClippedNameTexts`（表のセルの `table-cell-text` を含む。#6320）・`findClippedFileDropzoneTexts`・`findIdentifierWrapViolations`）・L（指標のタイルの手書き・`break-words` と `anywhere` の併記。#6310）・R（`sr-only` を除いて数える。#6322） | — |
 | 主な一覧の表の高さ（広い画面で下端まで伸びる） | [page-archetypes.md](../ux-contracts/page-archetypes.md)「主な一覧の表の高さ」 | E（`findShortMainLists`）・R（対象外の表の理由） | — |
-| 一覧の並び・件数・ページング | [D-1952](../../../docs/decisions/D-1952-list-default-page-size-25.md)・[components-lists.md](./components-lists.md) | U・L（一覧の高さ） | — |
+| 一覧の並び・件数・ページング | [D-7208](../../../docs/decisions/D-7208-list-default-page-size-100.md)・[components-lists.md](./components-lists.md) | U・L（一覧の高さ） | — |
 | 一覧のツールバー（検索欄・絞り込み） | [components-lists.md](./components-lists.md) | L（`SearchField`）・E（ツールバーの高さと幅） | #6298（検索欄のラベル） |
 
 ## 3. 状態とメッセージ

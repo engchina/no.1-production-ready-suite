@@ -115,7 +115,7 @@ async def current_feedback(
 
 @router.get("", response_model=ApiResponse[FeedbackDashboard])
 async def list_feedback(
-    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=100))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=100))],
     search_answer_profile_id: str | None = Query(default=None, min_length=1, max_length=64),
     rating: FeedbackRating | None = None,
     reason: FeedbackReason | None = None,

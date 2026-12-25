@@ -232,7 +232,7 @@ function historyPage(url: URL, items: readonly HistoryRecord[], othersVisible: b
     return !q || text.includes(q);
   });
   const sorted = [...filtered].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1));
-  const limit = Number(url.searchParams.get("limit") ?? "25");
+  const limit = Number(url.searchParams.get("limit") ?? "100");
   const offset = Number(url.searchParams.get("offset") ?? "0");
   // 一覧の行は backend と同じく合計の token と計測の状態を持つ（記録の無い行はどちらも null。#3543）。
   const pageItems = sorted.slice(offset, offset + limit).map((item) => {
@@ -613,21 +613,21 @@ test("実行履歴は初回の読み込み中を経過時間とスケルトン�
   await expect(page.getByTestId("history-toolbar")).toHaveCount(0);
 });
 
-test("実行履歴は 25 件ずつのサーバーのページを表の直下で移り、ページ番号の入力・表示件数を残す (#1891)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("実行履歴は 100 件ずつのサーバーのページを表の直下で移り、ページ番号の入力・表示件数を残す (#1891)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const requests: URL[] = [];
-  await mockHistory(page, { items: manyItems(60), requests });
+  await mockHistory(page, { items: manyItems(210), requests });
   await page.goto("/history");
   const pagination = page.getByTestId("history-pagination");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(25);
-  await expect(pagination).toContainText("1–25 / 60 件");
+  await expect(table(page).locator("[data-run-id]")).toHaveCount(100);
+  await expect(pagination).toContainText("1–100 / 210 件");
   await jumpToPage(pagination, 3);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("50");
+  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("200");
   await expect(table(page).locator("[data-run-id]")).toHaveCount(10);
-  await expect(pagination).toContainText("51–60 / 60 件");
+  await expect(pagination).toContainText("201–210 / 210 件");
   await page.screenshot({ path: testInfo.outputPath("history-page-3.png"), fullPage: true });
   // 再読み込みの後も同じページ。
   await page.reload();
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("50");
+  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("200");
   // 表示件数を変えると 1 ページ目へ戻る。
   await chooseSelectFieldOption(pagination.getByRole("combobox"), "10");
   await expect.poll(() => requests.at(-1)?.searchParams.get("limit")).toBe("10");
@@ -637,16 +637,16 @@ test("実行履歴は 25 件ずつのサーバーのページを表の直下で�
 
 test("詳細は題名のリンクで ?id= の全幅の画面に開き、一覧へ戻ると条件・ページ・開いた行が戻る", { tag: "@responsive" }, async ({ page }) => {
   const requests: URL[] = [];
-  const items = manyItems(40);
+  const items = manyItems(140);
   await mockHistory(page, { items, requests });
   await page.goto("/history");
   await jumpToPage(page.getByTestId("history-pagination"), 2);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("25");
+  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("100");
   await chooseFilter(page, "status", "succeeded");
   await jumpToPage(page.getByTestId("history-pagination"), 2);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("25");
+  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("100");
 
-  const target = items[30];
+  const target = items[110];
   const link = titleLink(page, String(target.question));
   // 題名は href 付きのリンク（新しいタブで開ける）。
   await expect(link).toHaveAttribute("href", `/history?id=${target.id}`);
@@ -662,7 +662,7 @@ test("詳細は題名のリンクで ?id= の全幅の画面に開き、一覧�
   await expect(link).toBeVisible();
   // 一覧は作り直さず、同じ条件・同じページのまま（取り直さない）。
   expect(requests.length).toBe(requestCount);
-  await expect(page.getByTestId("history-pagination")).toContainText("26–40 / 40 件");
+  await expect(page.getByTestId("history-pagination")).toContainText("101–140 / 140 件");
   await expect(page.getByTestId("history-toolbar-status").or(page.getByTestId("history-toolbar").getByRole("button", { name: /^絞り込み（1）/ })).first()).toBeVisible();
   await expect(link).toHaveAttribute("aria-current", "true");
 
@@ -677,7 +677,7 @@ test("詳細は題名のリンクで ?id= の全幅の画面に開き、一覧�
   await expect(page.getByTestId("history-detail-summary")).toContainText(String(target.question));
   await page.getByRole("button", { name: "実行履歴の一覧へ戻る" }).click();
   await expect(page).toHaveURL(/\/history$/);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("25");
+  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("100");
   expect(requests.at(-1)?.searchParams.get("status")).toBe("succeeded");
 });
 

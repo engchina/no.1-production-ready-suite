@@ -20,6 +20,7 @@ import type {
 import { appPath } from "./base-path";
 import { t } from "./i18n";
 import {
+  DEFAULT_PAGE_SIZE,
   ApiTransportError,
   httpApiErrorPresentation,
   isAbortError,
@@ -4016,8 +4017,8 @@ export const api = {
       `/api/knowledge-bases/${encodeURIComponent(id)}`,
     ),
   // 文書ごとの状態は offset / limit の 1 ページ分。構築の開始の応答も同じページで返る。
-  getKnowledgeBaseWiki: (id: string, offset = 0, limit = 25) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki?offset=${offset}&limit=${limit}`),
-  buildKnowledgeBaseWiki: (id: string, offset = 0, limit = 25) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki/build?offset=${offset}&limit=${limit}`, { method: "POST" }),
+  getKnowledgeBaseWiki: (id: string, offset = 0, limit: number = DEFAULT_PAGE_SIZE) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki?offset=${offset}&limit=${limit}`),
+  buildKnowledgeBaseWiki: (id: string, offset = 0, limit: number = DEFAULT_PAGE_SIZE) => request<KnowledgeBaseWikiData>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki/build?offset=${offset}&limit=${limit}`, { method: "POST" }),
   getWikiGraphOverview: (id: string, offset = 0) =>
     request<WikiGraphOverview>(`/api/knowledge-bases/${encodeURIComponent(id)}/wiki/graph?offset=${offset}&limit=25`),
   getWikiGraphDocumentCount: (id: string) =>

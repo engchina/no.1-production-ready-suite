@@ -1343,7 +1343,7 @@ function OutputFieldTable({ items }: { items: EvaluationFieldResult[] }) {
       ),
     },
   ];
-  // 行は出力の行の数 × 項目の数（最大 1,500 行）になるので、件数・表の中のスクロール・25 件のページングを付ける（#4636）。
+  // 行は出力の行の数 × 項目の数（最大 1,500 行）になるので、件数・表の中のスクロール・100 件のページングを付ける（#4636）。
   return (
     <div className="grid min-w-0 gap-2">
       <ListToolbar count={listTotal(items.length)} testId="evaluation-output-toolbar" />

@@ -115,7 +115,7 @@ function fulfillAccessTargets(route: Route, fixture: AccessTargetsFixture) {
   const all = kind === "knowledge-bases" ? fixture.knowledge_bases : fixture.search_answer_profiles;
   const q = (url.searchParams.get("q") ?? "").toLowerCase();
   const ids = url.searchParams.getAll("ids");
-  const limit = Number(url.searchParams.get("limit") ?? "50");
+  const limit = Number(url.searchParams.get("limit") ?? "100");
   const offset = Number(url.searchParams.get("offset") ?? "0");
   const matched = all.filter(
     (item) =>
@@ -222,13 +222,13 @@ test("権限管理で検索・回答プロファイルと KB を選んで保存�
   await page.getByTestId("security-permissions-grid").getByRole("link", { name: /人事利用者/ }).click();
   await expect(page).toHaveURL(/\?role=role-hr$/);
   await expect(page.getByRole("heading", { name: "人事利用者", level: 1 })).toBeVisible();
-  // エディタを開くと、対象ごとに 1 ページ目（50 件）を読む。
+  // エディタを開くと、対象ごとに 1 ページ目（100 件）を読む。
   await expect
     .poll(() => api.accessTargetRequests.map((url) => `${url.pathname}?${url.searchParams.toString()}`).sort())
     .toEqual(
       expect.arrayContaining([
-        "/api/security/access-targets/search-answer-profiles?limit=50&offset=0",
-        "/api/security/access-targets/knowledge-bases?limit=50&offset=0",
+        "/api/security/access-targets/search-answer-profiles?limit=100&offset=0",
+        "/api/security/access-targets/knowledge-bases?limit=100&offset=0",
       ])
     );
 
@@ -382,7 +382,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-// #608: 候補が大量（数千件）でも全件を読まない。検索はサーバーの q で絞り、続きは「さらに読み込む」で 50 件ずつ足す。
+// #608: 候補が大量（数千件）でも全件を読まない。検索はサーバーの q で絞り、続きは「さらに読み込む」で 100 件ずつ足す。
 // 保存済みの対象の名前は ids で読み、一覧の詳細と「選択中だけ表示」に出す。
 const LARGE_TARGETS: AccessTargetsFixture = {
   search_answer_profiles: [],
@@ -395,7 +395,7 @@ const LARGE_TARGETS: AccessTargetsFixture = {
 };
 
 // desktop（1440px）と 375px は playwright.config の projects で確かめる。
-test("権限管理の対象が大量でもサーバー側で検索し、50 件ずつ読む", async ({ page }) => {
+test("権限管理の対象が大量でもサーバー側で検索し、100 件ずつ読む", async ({ page }) => {
   const api = await mockSecurityApi(page);
   const requests: URL[] = [];
   await page.route("**/api/security/roles**", (route) =>
@@ -421,11 +421,11 @@ test("権限管理の対象が大量でもサーバー側で検索し、50 件�
 
   await page.getByTestId("security-permissions-grid").getByRole("link", { name: /人事利用者/ }).click();
   const bases = page.getByTestId("security-roles-knowledge-base-access-list");
-  await expect(bases.getByRole("option")).toHaveCount(50);
-  await expect(bases).toContainText("50 / 3,000 件、選択 1 件");
-  await bases.getByRole("button", { name: "さらに読み込む" }).click();
+  await expect(bases.getByRole("option")).toHaveCount(100);
   await expect(bases).toContainText("100 / 3,000 件、選択 1 件");
-  expect(requests.at(-1)?.searchParams.get("offset")).toBe("50");
+  await bases.getByRole("button", { name: "さらに読み込む" }).click();
+  await expect(bases).toContainText("200 / 3,000 件、選択 1 件");
+  expect(requests.at(-1)?.searchParams.get("offset")).toBe("100");
 
   // 検索はサーバーの q で絞る（1 ページ目から読み直す）。
   await bases.getByRole("searchbox").fill("2999");
@@ -437,7 +437,7 @@ test("権限管理の対象が大量でもサーバー側で検索し、50 件�
 
   // 検索語を消すと 1 ページ目に戻り、保存済みの選択は「選択中だけ表示」で確かめられる（読み込んだ範囲の外でも）。
   await bases.getByRole("button", { name: "検索語をクリア" }).first().click();
-  await expect(bases.getByRole("option")).toHaveCount(50);
+  await expect(bases.getByRole("option")).toHaveCount(100);
   await bases.getByRole("button", { name: /選択中だけ表示/ }).click();
   await expect(bases.getByRole("option")).toHaveCount(1);
   await expect(bases.getByRole("option", { name: /ナレッジベース 2999/ })).toBeVisible();

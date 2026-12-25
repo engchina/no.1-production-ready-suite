@@ -15,7 +15,7 @@ import {
 // - 一括アップロードは 1 リクエストの合計を 1 ファイルの上限以内に分けて送り、上限超過は送らない
 // - 送信中は経過時間付きで示し、KB 一覧の読み込み中は Skeleton で領域を確保する
 // - 設定・ナレッジベース管理を開けない利用者には導線を出さない
-// - 先頭ページ（50 件）を超える KB も選べる
+// - 先頭ページ（100 件）を超える KB も選べる
 
 function knowledgeBase(index: number) {
   return {
@@ -108,7 +108,7 @@ async function mockUploadPage(
     knowledgeBases ??
       ((route) => {
         const url = new URL(route.request().url());
-        const limit = Number(url.searchParams.get("limit") ?? 50);
+        const limit = Number(url.searchParams.get("limit") ?? 100);
         const offset = Number(url.searchParams.get("offset") ?? 0);
         // 201 件以上はサーバー側の検索（q）に切り替わる（#578）。選択済みは ids で引く。
         const q = url.searchParams.get("q")?.trim();

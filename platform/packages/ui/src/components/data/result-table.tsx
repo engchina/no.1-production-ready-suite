@@ -118,8 +118,8 @@ export const DEFAULT_RESULT_TABLE_LABELS = {
 
 /** 吹き出しの中のプレビューに描く行の上限（それより多い行は「すべての行を見る」で見る）。 */
 export const RESULT_PREVIEW_ROWS = 50;
-/** 「すべての行を見る」の 1 ページの行数の選択肢（既定は共通の 25 件）。 */
-export const RESULT_PAGE_SIZES = [DEFAULT_PAGE_SIZE, 50, 100] as const;
+/** 「すべての行を見る」の 1 ページの行数の選択肢（既定は共通の 100 件）。 */
+export const RESULT_PAGE_SIZES = [25, 50, DEFAULT_PAGE_SIZE] as const;
 
 /**
  * 全件の取得の導線（上限を超える行が要るとき）。`href` と `label` があれば製品の画面へのリンクを出す。
@@ -399,7 +399,9 @@ export function ResultTable({
 }: ResultTableProps) {
   const labels = { ...DEFAULT_RESULT_TABLE_LABELS, ...labelOverrides };
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [pageSize, setPageSize] = useState<number>(pageSizeOptions[0] ?? DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(
+    pageSizeOptions.includes(DEFAULT_PAGE_SIZE) ? DEFAULT_PAGE_SIZE : (pageSizeOptions[0] ?? DEFAULT_PAGE_SIZE),
+  );
   const viewAllRef = useRef<HTMLButtonElement>(null);
   const indexedRows = useMemo<IndexedRow[]>(() => rows.map((values, index) => ({ index, values })), [rows]);
   const previewColumns = useMemo(

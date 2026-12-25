@@ -282,7 +282,7 @@ export interface PaginationLabels {
 }
 
 <PagedDataTable
-  rows={rows}                 // 全件。表示する 25 件（既定）はこの部品が切り出す
+  rows={rows}                 // 全件。表示する 100 件（既定）はこの部品が切り出す
   columns={columns}
   getRowKey={(row) => row.id}
   paginationLabels={labels}   // 任意。製品の i18n で作る（省くと共通の既定の日本語）

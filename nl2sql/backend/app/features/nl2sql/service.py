@@ -22099,7 +22099,7 @@ class Nl2SqlService:
             )
 
     def list_select_ai_feedback_entries(
-        self, profile_name: str, *, limit: int = 25, offset: int = 0
+        self, profile_name: str, *, limit: int = DEFAULT_PAGE_LIMIT, offset: int = 0
     ) -> SelectAiFeedbackEntriesData:
         """Select AI feedback の 1 ページ（offset 型。#1891）。"""
         warnings: list[str] = []

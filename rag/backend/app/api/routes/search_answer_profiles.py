@@ -28,7 +28,7 @@ router = APIRouter()
 
 @router.get("", response_model=ApiResponse[Page[SearchAnswerProfileSummary]])
 async def list_search_answer_profiles(
-    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=200))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
     status: SearchAnswerProfileStatus | None = None,
     q: str | None = Query(default=None, min_length=1, max_length=200),
 ) -> ApiResponse[Page[SearchAnswerProfileSummary]]:

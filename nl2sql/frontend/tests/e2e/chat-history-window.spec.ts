@@ -25,7 +25,7 @@ function listPage(items: unknown[], historyDays: number | undefined) {
     data: {
       items,
       total: items.length,
-      limit: 25,
+      limit: 100,
       offset: 0,
       has_next: false,
       ...(historyDays === undefined ? {} : { history_days: historyDays }),

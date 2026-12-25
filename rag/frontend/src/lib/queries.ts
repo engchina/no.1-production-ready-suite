@@ -6,7 +6,7 @@ import {
   DATABASE_STATUS_QUERY_KEY,
   SYSTEM_TABLES_QUERY_KEY,
 } from "@production-ready/system-settings";
-import { DEFAULT_RUN_PERIOD, retryDataLoad, runPeriodSince, type RunPeriod } from "@production-ready/ui";
+import { DEFAULT_PAGE_SIZE, DEFAULT_RUN_PERIOD, retryDataLoad, runPeriodSince, type RunPeriod } from "@production-ready/ui";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -1316,7 +1316,7 @@ export function useArchiveKnowledgeBase() {
 }
 
 /** 選択肢として 1 回に取得する KB の件数。これを超える分は「さらに表示」で次のページを取る。 */
-export const KNOWLEDGE_BASE_SEARCH_PAGE_SIZE = 50;
+export const KNOWLEDGE_BASE_SEARCH_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 /**
  * KB を選ぶ UI 用のサーバー側検索（名前・説明の部分一致 + ページング。#302）。
@@ -1391,7 +1391,7 @@ export const KNOWLEDGE_BASE_LOCAL_FILTER_LIMIT = 200;
  *
  * - まず先頭の 200 件（`KNOWLEDGE_BASE_LOCAL_FILTER_LIMIT`）を 1 回で取る。全件がそこに収まれば、
  *   選択肢は手元の全件で、検索は画面側で絞り込む（`remote: false`。1 文字ごとに問い合わせない）。
- * - 収まらない（201 件以上）ときは、検索語 `q` でサーバー側を検索し、50 件ずつ続きを読む（`remote: true`）。
+ * - 収まらない（201 件以上）ときは、検索語 `q` でサーバー側を検索し、100 件ずつ続きを読む（`remote: true`）。
  *   全件をページ送りで読み切らない（数百件でも最初の表示と検索が遅くならない）。
  */
 export function useKnowledgeBaseChoices(params: { status?: KnowledgeBaseStatus; q: string }) {

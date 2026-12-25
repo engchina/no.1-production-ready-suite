@@ -114,7 +114,7 @@ export function useReturnFocusToRow(active: boolean, lastOpenedId: string | null
 }
 
 /**
- * 一覧の画面のページング（#1891）。クライアント側で全件を持つ一覧を 25 件ずつ（表示件数は 10 / 25 / 50 / 100）
+ * 一覧の画面のページング（#1891）。クライアント側で全件を持つ一覧を 100 件ずつ（表示件数は 10 / 25 / 50 / 100）
  * に分ける。開いている対象は URL（`useSecurityEditorSelection`）が持つ。
  *
  * - ページと表示件数は作業状態（`pagingKey`。このタブの sessionStorage）に残す。別の画面へ移って戻っても、

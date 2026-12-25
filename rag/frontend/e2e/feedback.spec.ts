@@ -546,7 +546,7 @@ async function fulfillFeedback(route: Route) {
     });
     return;
   }
-  const limit = Number(url.searchParams.get("limit") ?? 50);
+  const limit = Number(url.searchParams.get("limit") ?? 100);
   const offset = Number(url.searchParams.get("offset") ?? 0);
   await route.fulfill({ json: feedbackEnvelope(limit, offset) });
 }
@@ -930,7 +930,7 @@ test("比較一覧から詳細へ移り、戻ると表内とページの読ん�
       await route.fulfill({json: detail});
       return;
     }
-    const limit = Number(url.searchParams.get("limit") ?? 25);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     const envelope = feedbackEnvelope(limit, offset);
     const base = envelope.data.items.items[0]!;

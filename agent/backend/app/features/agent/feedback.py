@@ -25,7 +25,7 @@ from app.features.agent.usage import ReportSource
 
 # 画面で選べる期間（日）。
 FEEDBACK_PERIOD_DAYS: tuple[int, ...] = REPORT_PERIOD_DAYS
-# 一覧の 1 ページの既定と上限（画面の `Pagination` は既定 25 件/ページ。#1952）。
+# 一覧の 1 ページの既定と上限（画面の `Pagination` は既定 100 件/ページ。#7208）。
 FEEDBACK_PAGE_SIZE = DEFAULT_PAGE_LIMIT
 FEEDBACK_PAGE_SIZE_MAX = 100
 

@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT
 
 from app.clients.oracle import OracleClient
 from app.clients.wiki_graph_store import WikiGraphStore
@@ -94,7 +95,7 @@ async def get_wiki_graph_tree(
     document_id: str,
     parent: str | None = Query(default=None, min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
     offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=25, ge=1, le=100),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=100),
 ) -> ApiResponse[WikiGraphTreePage]:
     """木の 1 段（文書の順）を返す。``parent`` が無ければ文書の直下、あれば章節の直下。"""
     data = await _read(
@@ -131,7 +132,7 @@ async def search_wiki_graph(
     knowledge_base_id: str,
     q: str = Query(default="", max_length=200),
     offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=25, ge=1, le=100),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=100),
 ) -> ApiResponse[WikiGraphSearchPage]:
     """KB の全体から原文単位の見出し・章節・案内を検索する。"""
     data = await _read(
@@ -164,7 +165,7 @@ async def get_wiki_graph_relations(
     knowledge_base_id: str,
     unit_id: str,
     offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=25, ge=1, le=100),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=100),
 ) -> ApiResponse[WikiGraphRelations]:
     data = await _read(
         knowledge_base_id,

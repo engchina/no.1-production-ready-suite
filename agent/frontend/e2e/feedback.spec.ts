@@ -183,32 +183,32 @@ for (const viewport of VIEWPORTS) {
     seedReport(mockApi);
     const report = mockApi.state.feedbackReport as Record<string, unknown>;
     report.source = "history";
-    report.items = Array.from({ length: 53 }, (_, index) => item(`run-${String(index).padStart(2, "0")}`));
-    report.total = 53;
+    report.items = Array.from({ length: 203 }, (_, index) => item(`run-${String(index).padStart(3, "0")}`));
+    report.total = 203;
     await openRatings(page);
 
     // 履歴（データベース）を集計するときは集計元の説明を出さない（#6268。D-6264）。
     await expect(page.getByTestId("report-source")).toHaveCount(0);
     const table = page.getByRole("table", { name: "フィードバックの一覧" });
-    await expect(table.getByRole("row", { name: /run-00/ })).toBeVisible();
+    await expect(table.getByRole("row", { name: /run-000/ })).toBeVisible();
     const pager = page.getByTestId("feedback-pagination");
-    await expect(pager).toContainText("1–25 / 53 件");
+    await expect(pager).toContainText("1–100 / 203 件");
     await pager.getByRole("button", { name: "次へ" }).click();
-    await expect(table.getByRole("row", { name: /run-25/ })).toBeVisible();
-    await expect(pager).toContainText("26–50 / 53 件");
+    await expect(table.getByRole("row", { name: /run-100/ })).toBeVisible();
+    await expect(pager).toContainText("101–200 / 203 件");
     let request = mockApi.lastRequest("GET", "/api/feedback");
-    expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["25", "25"]);
+    expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["100", "100"]);
 
     // ページは作業状態に残す（再読込しても 2 ページ目）。
     await page.reload();
-    await expect(page.getByTestId("feedback-pagination")).toContainText("26–50 / 53 件");
+    await expect(page.getByTestId("feedback-pagination")).toContainText("101–200 / 203 件");
 
     // 期間を変えると 1 ページ目から読み直す。
     await withListFilters(page.getByTestId("feedback-filters"), async (filters) => {
       await filters.locator("#feedback-period").click();
       await page.getByRole("option", { name: "直近 365 日" }).click();
     });
-    await expect(page.getByTestId("feedback-pagination")).toContainText("1–25 / 53 件");
+    await expect(page.getByTestId("feedback-pagination")).toContainText("1–100 / 203 件");
     request = mockApi.lastRequest("GET", "/api/feedback");
     expect(request?.searchParams.get("days")).toBe("365");
     expect(request?.searchParams.get("offset")).toBeNull();

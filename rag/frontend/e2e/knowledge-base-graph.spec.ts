@@ -84,6 +84,8 @@ function unit(index: number) {
   };
 }
 const hitCount = 60;
+/** ページ送りを見るテストの当たり（1 ページ 100 件を超える件数）。 */
+const manyHits = (count: number) => Array.from({ length: count }, (_, i) => unit(i));
 // 記録する Wiki 検索の実行（配信の `run` の id）と、その処理の経過の段（backend の `WikiExplorer.search` と同じ名前。#6247）。
 const WIKI_RUN_ID = "wiki-run-1";
 const WIKI_STAGES = ["Wiki: キーワードの検索", "Wiki: 目録の読み込み", "Wiki: 質問のベクトル化", "Wiki: 案内の候補の検索", "検索結果の統合（RRF）", "Wiki: 要約と関係の読み込み"];
@@ -180,7 +182,7 @@ async function data(page: Page, options: Partial<Controls> = {}) {
     controls.calls.push(url);
     const q = url.searchParams;
     const offset = Number(q.get("offset") ?? 0);
-    const limit = Number(q.get("limit") ?? 25);
+    const limit = Number(q.get("limit") ?? 100);
     const slice = <T>(items: T[]) => ({ items: items.slice(offset, offset + limit), total: items.length, offset });
     const finish = (v: unknown) => r.fulfill({ json: ok(v) });
     if (end === "scope") return finish({ knowledge_bases: kbs, file_limit: 50, graph_display: controls.display ?? DISPLAY });
@@ -349,16 +351,16 @@ async function openKnowledgeBaseGraph(page: Page) {
 
 test("Wiki 検索は関係図から始まり、選ばなくても当たった原文と隣を出す (#7177)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
-  // 当たりは 60 件、原文 1 の隣のうち 20 件は当たっていない原文。
+  // 当たりは 120 件、原文 1 の隣のうち 20 件は当たっていない原文。
   const outside = Array.from({ length: 20 }, (_, i) => ({ ...related[i], unit: unit(200 + i) }));
-  const control = await data(page, { relations: [...related.slice(0, 5), ...outside], candidateLimit: 100 });
+  const control = await data(page, { relations: [...related.slice(0, 5), ...outside], candidateLimit: 100, hits: manyHits(120) });
   await search(page);
   const tabs = page.getByRole("tablist", { name: "検索結果と関係" }).getByRole("tab");
   await expect(page.getByRole("tab", { name: "関係図" })).toHaveAttribute("aria-selected", "true");
   const canvas = canvasOf(page);
-  await expect.poll(() => graphCount(canvas, "nodes")).toBe(80);
-  await expect(tabs).toHaveText(phone ? ["関係図", /^検索結果\s*60$/, "図の一覧"] : [/^関係図\s*80$/, /^検索結果\s*60$/, /^図の一覧\s*80$/]);
-  await expect(page.getByTestId("wiki-graph-range")).toContainText("（80 件中 80 件）");
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(140);
+  await expect(tabs).toHaveText(phone ? ["関係図", /^検索結果\s*120$/, "図の一覧"] : [/^関係図\s*140$/, /^検索結果\s*120$/, /^図の一覧\s*140$/]);
+  await expect(page.getByTestId("wiki-graph-range")).toContainText("（140 件中 140 件）");
   // 候補の上限で切れたことを、図と一覧の両方で示す。
   await expect(page.getByTestId("wiki-graph-range")).toContainText("それぞれで 100 件までです。");
   await expect(page.getByRole("button", { name: /^さらに表示/ })).toHaveCount(0);
@@ -379,27 +381,27 @@ test("Wiki 検索は関係図から始まり、選ばなくても当たった原
   await expectOpensReadable(page, canvas);
   // 「検索結果」のページを移っても、図のノードは変わらない。
   await page.getByRole("tab", { name: "検索結果" }).click();
-  await expect(page.getByText("全 60 件")).toBeVisible();
+  await expect(page.getByText("全 120 件")).toBeVisible();
   await expect(page.getByText("検索の候補は、キーワードと意味のそれぞれで 100 件までです。")).toBeVisible();
   const list = results(page);
-  await expect(list.getByRole("listitem")).toHaveCount(25);
+  await expect(list.getByRole("listitem")).toHaveCount(100);
   // 絞り込みはファイルで行い、原文を選ぶ操作は持たない（D-7188）。
   await expect(list.getByRole("checkbox")).toHaveCount(0);
   await shot(page, info, "wiki-list");
   const pager = page.getByRole("navigation", { name: "検索結果の一覧" });
   await pager.getByRole("button", { name: "次へ", exact: true }).click();
-  await expect(list.getByRole("button", { name: /合成の原文 26/ })).toBeVisible();
+  await expect(list.getByRole("button", { name: /合成の原文 101/ })).toBeVisible();
   await page.getByRole("tab", { name: "関係図" }).click();
-  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 80");
-  expect(await graphCount(canvas, "nodes")).toBe(80);
+  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 140");
+  expect(await graphCount(canvas, "nodes")).toBe(140);
   // 検索に当たった原文は、図でも検索一致の輪を付ける。隣には付けない。
   await expect.poll(() => canvas.locator(":scope > div").first().evaluate((el) => {
     const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): { length: number } } } })._cyreg.cy;
     return cy.nodes(".matched").length;
-  })).toBe(60);
+  })).toBe(120);
   // 「図の一覧」は図と同じノードで、当たっていない隣も出す。
   await page.getByRole("tab", { name: "図の一覧" }).click();
-  await expect(page.getByText("全 80 件")).toBeVisible();
+  await expect(page.getByText("全 140 件")).toBeVisible();
   await shot(page, info, "wiki-node-list");
   // 質問と結果をまとめて消すボタンは持たない（#5967）。
   await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
@@ -427,8 +429,10 @@ test("ファイルを選ぶと Wiki を検索し直し、選んでいないフ�
   // 原文 1 の隣は、当たりの外の別のファイルのものも残る。
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 40");
   await expectNoPageOverflow(page);
-  // ページ送りも同じファイルのまま読む。
+  // ページ送りも同じファイルのまま読む（40 件を 2 ページに分けるため、表示件数を 25 件にする）。
   await page.getByRole("tab", { name: /^検索結果/ }).click();
+  await page.getByRole("combobox", { name: "表示件数" }).click();
+  await page.getByRole("option", { name: "25 件", exact: true }).click();
   await page.getByRole("navigation", { name: "検索結果の一覧" }).getByRole("button", { name: "次へ", exact: true }).click();
   await expect.poll(() => control.calls.filter((u) => u.pathname.endsWith("/search")).at(-1)?.searchParams.getAll("document")).toEqual(["doc-0"]);
   // 詳細から外すと、全部のファイルに戻る。
@@ -548,17 +552,17 @@ test("空の図を閉じ、Wiki を構築してから開き直すと、図が出
 });
 
 test("「検索結果」のページ送りが失敗しても、置いた図と「図の一覧」は残る (#7177)", { tag: "@responsive" }, async ({ page }) => {
-  const control = await data(page, { candidateLimit: 100 });
+  const control = await data(page, { candidateLimit: 100, hits: manyHits(120) });
   await search(page);
   const canvas = canvasOf(page);
-  await expect.poll(() => graphCount(canvas, "nodes")).toBe(60);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(120);
   const retry = page.getByRole("button", { name: "再試行" });
   const kept = async () => {
     await page.getByRole("tab", { name: "図の一覧" }).click();
-    await expect(page.getByText("全 60 件")).toBeVisible();
+    await expect(page.getByText("全 120 件")).toBeVisible();
     await page.getByRole("tab", { name: "関係図" }).click();
-    await expect.poll(() => graphCount(canvas, "nodes")).toBe(60);
-    await expect(page.getByTestId("wiki-graph-range")).toContainText("（60 件中 60 件）");
+    await expect.poll(() => graphCount(canvas, "nodes")).toBe(120);
+    await expect(page.getByTestId("wiki-graph-range")).toContainText("（120 件中 120 件）");
     await expect(page.getByTestId("wiki-graph-range")).toContainText("100 件までです。");
     await expect(retry).toHaveCount(0);
     await page.getByRole("tab", { name: "検索結果" }).click();
@@ -571,9 +575,9 @@ test("「検索結果」のページ送りが失敗しても、置いた図と�
   // ページ送りで当たりが変わり、その隣が読めなくても、図は最初の検索のまま。
   control.failHits = false;
   control.failNeighborhood = true;
-  control.hits = Array.from({ length: 50 }, (_, i) => unit(i));
+  control.hits = manyHits(110);
   await retry.click();
-  await expect(results(page).getByRole("button", { name: /合成の原文 26/ })).toBeVisible();
+  await expect(results(page).getByRole("button", { name: /合成の原文 101/ })).toBeVisible();
   await kept();
 });
 
@@ -871,8 +875,12 @@ test("原文の関係は 1 回で取り切り、図に無い原文からも展�
   await expect(panel.getByRole("button", { name: "関連を展開" })).toBeVisible();
   expect(relationCalls(control)).toHaveLength(0);
   await panel.getByRole("tab", { name: "関係", exact: true }).click();
-  // 関係の一覧は詳細の中でも共通のページング（25 件）。
-  await expect(panel.getByRole("region", { name: "関係の一覧" }).getByRole("listitem")).toHaveCount(25);
+  // 関係の一覧は詳細の中でも共通のページング（既定は 100 件。30 件は 1 ページ）。表示件数を 25 件にすると分かれる。
+  const relationList = panel.getByRole("region", { name: "関係の一覧" });
+  await expect(relationList.getByRole("listitem")).toHaveCount(30);
+  await panel.getByRole("combobox", { name: "表示件数" }).click();
+  await page.getByRole("option", { name: "25 件", exact: true }).click();
+  await expect(relationList.getByRole("listitem")).toHaveCount(25);
   // 関係の種類（種類 2 × 向き 2）が 2 つ以上のときは、種類で絞り込める。一覧の横の詳細は、一覧と同じ高さにする（#7153）。
   await expect(panel.getByRole("group", { name: "直接の関係" }).getByRole("button")).toHaveCount(4);
   if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
@@ -1012,7 +1020,7 @@ test("検索中の回転は 1 つだけで、検索の条件の行のボタン�
 });
 
 test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わった後も結果の上に段を出す (#6247)", { tag: "@responsive" }, async ({ page }, info) => {
-  const control = await data(page);
+  const control = await data(page, { hits: manyHits(210) });
   await begin(page);
   const progress = page.getByTestId("wiki-run-progress");
   await expect(progress).toBeVisible();
@@ -1031,19 +1039,19 @@ test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わっ�
   const streams = () => control.calls.filter((u) => u.pathname.endsWith("/search/stream")).length;
   expect(streams()).toBe(1);
   await page.getByRole("button", { name: "次へ" }).click();
-  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "25")).toBe(true);
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "100")).toBe(true);
   expect(streams()).toBe(1);
   await expect(progress).toBeVisible();
   // ページ送りの読み出しが失敗しても、「再試行」は記録しない読み出しのまま（実行履歴に 2 件目を作らない）。
   let failNext = true;
   await page.route(/\/wiki-search\/profiles\/[^/]+\/search(?:\?|$)/, (r) => {
-    if (!failNext || (r.request().postDataJSON() as { offset: number }).offset !== 50) return r.fallback();
+    if (!failNext || (r.request().postDataJSON() as { offset: number }).offset !== 200) return r.fallback();
     failNext = false;
     return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
   });
   await page.getByRole("button", { name: "次へ" }).click();
   await page.getByRole("button", { name: "再試行" }).click();
-  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "50")).toBe(true);
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "200")).toBe(true);
   await expect(results(page).getByRole("listitem").first()).toBeVisible();
   expect(streams()).toBe(1);
 });

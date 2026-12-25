@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT
 from pr_backend_core.oracle_errors import oracle_error_codes
 from rag_parser_core.language import (
     LanguagePack,
@@ -266,7 +267,9 @@ class LanguagePackReleaseStore:
     async def get(self, release_id: str) -> LanguagePackRelease | None:
         return await self._oracle._run_transaction(lambda connection: _get(connection, release_id))
 
-    async def list(self, *, limit: int = 25, offset: int = 0) -> LanguagePackReleaseList:
+    async def list(
+        self, *, limit: int = DEFAULT_PAGE_LIMIT, offset: int = 0
+    ) -> LanguagePackReleaseList:
         if limit < 1 or limit > 100 or offset < 0:
             raise ValueError("公開版の表示件数または開始位置が範囲外です。")
 

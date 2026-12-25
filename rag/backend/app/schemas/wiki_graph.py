@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal
 
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT
 from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
 from pydantic import BaseModel, Field
 
@@ -266,7 +267,7 @@ class WikiSearchQuery(BaseModel):
         default_factory=list
     )
     offset: int = Field(default=0, ge=0)
-    limit: int = Field(default=25, ge=1, le=100)
+    limit: int = Field(default=DEFAULT_PAGE_LIMIT, ge=1, le=100)
 
 
 class WikiNeighborhoodQuery(BaseModel):

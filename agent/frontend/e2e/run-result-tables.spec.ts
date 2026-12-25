@@ -14,7 +14,7 @@ const VIEWPORTS = [
   { name: "mobile-375", width: 375, height: 812 },
 ];
 
-const ROW_COUNT = 60;
+const ROW_COUNT = 210;
 const QUERY_OUTPUT = {
   job_id: "job-sales",
   status: "done",
@@ -122,7 +122,7 @@ async function openThread(page: Page) {
   }
 }
 
-/** 共通の結果の表（60 行・打ち切り）の振る舞い。チャットと実行履歴の詳細で同じであることを確かめる。 */
+/** 共通の結果の表（210 行・打ち切り）の振る舞い。チャットと実行履歴の詳細で同じであることを確かめる。 */
 async function expectLargeResultTable(page: Page, table: Locator, testId: string) {
   await expect(table.getByTestId(`${testId}-summary`)).toContainText("全 1,234 行");
   await expect(table.getByTestId(`${testId}-summary`)).toContainText("3 列");
@@ -162,9 +162,9 @@ async function expectLargeResultTable(page: Page, table: Locator, testId: string
   await expect(pagination).toBeVisible();
   await expect(pagination.getByRole("button", { name: "次へ" })).toBeInViewport();
   await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("26–50 / 60 件");
+  await expect(pagination).toContainText("101–200 / 210 件");
   await pagination.getByRole("button", { name: "前へ" }).click();
-  await expect(pagination).toContainText("1–25 / 60 件");
+  await expect(pagination).toContainText("1–100 / 210 件");
   expect((await pagination.boundingBox())!.y).toBeGreaterThan((await sheet.getByTestId(`${testId}-all-scroll`).boundingBox())!.y);
   await expect(sheet.getByRole("button", { name: "CSV をダウンロード" })).toBeVisible();
   const allScroll = sheet.getByTestId(`${testId}-all-scroll`);

@@ -103,7 +103,7 @@ def update_role_permissions(
 
 
 # 権限管理の「利用できる対象」の候補の 1 ページの上限（#608）。
-# 画面は 50 件ずつ読み、選択済みの名前は `ids` で読む。
+# 画面は 100 件ずつ読み、選択済みの名前は `ids` で読む。
 
 
 def _matches_profile_query(query: str, *values: str) -> bool:
@@ -117,9 +117,7 @@ def _matches_profile_query(query: str, *values: str) -> bool:
     response_model=ApiResponse[Page[ProfileAccessProfileData]],
 )
 def list_profile_access_profiles(
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=50, max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))
-    ],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))],
     include_archived: Annotated[bool, Query()] = False,
     q: Annotated[str, Query(max_length=200)] = "",
     ids: Annotated[list[str] | None, Query(max_length=ACCESS_TARGET_PAGE_LIMIT_MAX)] = None,
@@ -224,7 +222,7 @@ def list_deepsec_relations(
     response_model=ApiResponse[DeepSecTargetObjectPageData],
 )
 def list_deepsec_target_objects(
-    paging: Annotated[CursorParams, Depends(cursor_params(default=50, max_limit=100))],
+    paging: Annotated[CursorParams, Depends(cursor_params(max_limit=100))],
     q: Annotated[str, Query(max_length=128)] = "",
     owner_prefix: Annotated[str, Query(max_length=128)] = "",
     include_counts: bool = False,

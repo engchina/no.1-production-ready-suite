@@ -237,41 +237,41 @@ for (const theme of ["light", "dark"] as const) {
     expect(await findClippedPlaceholders(page)).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`api-keys-admin-1-${theme}.png`), fullPage: true });
 
-    // 53 件: 25 件ずつ、ページ番号を入れて移り、表示件数を変えると 1 ページ目へ。再読込でもページと件数が残る。
-    adminKeys = manyKeys(53);
+    // 210 件: 100 件ずつ、ページ番号を入れて移り、表示件数を変えると 1 ページ目へ。再読込でもページと件数が残る。
+    adminKeys = manyKeys(210);
     await page.reload();
-    await expect(count).toHaveText("全 53 件");
+    await expect(count).toHaveText("全 210 件");
     const pagination = page.getByTestId("api-keys-admin-pagination");
-    await expect(pagination).toContainText("1–25 / 53 件");
-    await expect(page.getByRole("table", { name: "API キーの一覧" }).locator("tbody tr")).toHaveCount(25);
+    await expect(pagination).toContainText("1–100 / 210 件");
+    await expect(page.getByRole("table", { name: "API キーの一覧" }).locator("tbody tr")).toHaveCount(100);
     await jumpToPage(pagination, 3);
-    await expect(pagination).toContainText("51–53 / 53 件");
+    await expect(pagination).toContainText("201–210 / 210 件");
     await page.reload();
-    await expect(pagination).toContainText("51–53 / 53 件");
+    await expect(pagination).toContainText("201–210 / 210 件");
     await pagination.getByRole("combobox", { name: "表示件数" }).click();
-    await page.getByRole("option", { name: "100 件" }).click();
-    await expect(pagination).toContainText("1–53 / 53 件");
-    await expect(page.getByRole("table", { name: "API キーの一覧" }).locator("tbody tr")).toHaveCount(53);
+    await page.getByRole("option", { name: "50 件" }).click();
+    await expect(pagination).toContainText("1–50 / 210 件");
+    await expect(page.getByRole("table", { name: "API キーの一覧" }).locator("tbody tr")).toHaveCount(50);
     // 検索で絞ると「N 件（全 M 件）」。
     await page.locator("#api-key-search").fill("キー 1");
-    await expect(count).toHaveText(/^\d+ 件（全 53 件）$/);
+    await expect(count).toHaveText(/^\d+ 件（全 210 件）$/);
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: testInfo.outputPath(`api-keys-admin-53-${theme}.png`), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`api-keys-admin-210-${theme}.png`), fullPage: true });
 
-    // 自分のキー（アカウントの画面）: 1 件はページ送りなし、27 件は表の直下にページ送り。
+    // 自分のキー（アカウントの画面）: 1 件はページ送りなし、102 件は表の直下にページ送り。
     await page.goto("/account?tab=api-keys");
     const myCount = page.getByTestId("my-api-key-list-toolbar").locator("[data-list-count]");
     await expect(myCount).toHaveText("全 1 件");
     await expect(page.getByTestId("my-api-keys-pagination")).toHaveCount(0);
-    myKeys = manyKeys(27);
+    myKeys = manyKeys(102);
     await page.reload();
-    await expect(myCount).toHaveText("全 27 件");
+    await expect(myCount).toHaveText("全 102 件");
     const myPagination = page.getByTestId("my-api-keys-pagination");
-    await expect(myPagination).toContainText("1–25 / 27 件");
+    await expect(myPagination).toContainText("1–100 / 102 件");
     await myPagination.getByRole("button", { name: "次へ" }).click();
-    await expect(myPagination).toContainText("26–27 / 27 件");
+    await expect(myPagination).toContainText("101–102 / 102 件");
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     expect(await findClippedPlaceholders(page)).toEqual([]);
-    await page.screenshot({ path: testInfo.outputPath(`api-keys-mine-27-${theme}.png`), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`api-keys-mine-102-${theme}.png`), fullPage: true });
   });
 }

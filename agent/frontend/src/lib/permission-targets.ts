@@ -65,7 +65,7 @@ export interface AccessTargetFetchers {
 
 const grantsAllByAdmin = (effective: ReadonlySet<string>) => effective.has(CAPABILITY_PERMISSIONS.admin);
 
-/** エージェントの対象範囲（RolePermissionsPage の targets）。候補はサーバー側で検索し、50 件ずつ読む。 */
+/** エージェントの対象範囲（RolePermissionsPage の targets）。候補はサーバー側で検索し、100 件ずつ読む。 */
 export function agentPermissionTargets(fetchers: AccessTargetFetchers): RolePermissionTargetSection<SecurityRole>[] {
   return [
     {

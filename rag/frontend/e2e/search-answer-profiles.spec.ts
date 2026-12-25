@@ -59,30 +59,30 @@ for (const [tab, paginationId, kind] of [
     await pagination.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${kind}-empty.png`) });
 
-    count = 61;
+    count = 210;
     await page.reload();
     await open();
     const panel = page.getByRole("tabpanel");
-    await expect(pagination).toContainText("1–25 / 61 件");
-    await expect(panel.getByRole("rowheader")).toHaveCount(25);
+    await expect(pagination).toContainText("1–100 / 210 件");
+    await expect(panel.getByRole("rowheader")).toHaveCount(100);
     await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 001/); // 登録済み Q&A は質問の下に対象・承認を出す（#4621）
     await jumpToPage(pagination, 3);
-    await expect(pagination).toContainText("51–61 / 61 件");
-    await expect(panel.getByRole("rowheader")).toHaveCount(11);
-    await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 051/);
+    await expect(pagination).toContainText("201–210 / 210 件");
+    await expect(panel.getByRole("rowheader")).toHaveCount(10);
+    await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 201/);
     await expect(pagination.getByRole("button", { name: "次へ", exact: true })).toBeDisabled();
     await page.reload();
     await open();
-    await expect(pagination).toContainText("51–61 / 61 件");
+    await expect(pagination).toContainText("201–210 / 210 件");
     await pagination.getByRole("combobox", { name: "表示件数", exact: true }).click();
     await page.getByRole("option", { name: "10 件", exact: true }).click();
-    await expect(pagination).toContainText("1–10 / 61 件");
+    await expect(pagination).toContainText("1–10 / 210 件");
     await expect(panel.getByRole("rowheader")).toHaveCount(10);
     await pagination.getByRole("button", { name: "次へ", exact: true }).click();
-    await expect(pagination).toContainText("11–20 / 61 件");
+    await expect(pagination).toContainText("11–20 / 210 件");
     await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 011/);
     await pagination.getByRole("button", { name: "前へ", exact: true }).click();
-    await expect(pagination).toContainText("1–10 / 61 件");
+    await expect(pagination).toContainText("1–10 / 210 件");
     await page.screenshot({ path: testInfo.outputPath(`${kind}-paging.png`) });
     await expectNoPageOverflow(page);
 
@@ -1210,7 +1210,7 @@ async function mockSearchAnswerProfiles(
       return;
     }
     const url = new URL(route.request().url());
-    const limit = Number(url.searchParams.get("limit") ?? 25);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     await route.fulfill(
       envelope({ items: items.slice(offset, offset + limit), total: items.length, limit, offset, has_next: offset + limit < items.length })
@@ -1447,7 +1447,7 @@ test("検索・回答プロファイルの知識の読み込みに失敗する�
 test("検索・回答プロファイルの一覧は最後のページの行をアーカイブすると前のページへ戻り、空の案内を出さない", async ({
   page,
 }) => {
-  const profiles = Array.from({ length: 26 }, (_, index) => ({
+  const profiles = Array.from({ length: 101 }, (_, index) => ({
     ...accountingView,
     id: `bv-${index + 1}`,
     name: `ビュー ${String(index + 1).padStart(2, "0")}`,
@@ -1462,7 +1462,7 @@ test("検索・回答プロファイルの一覧は最後のページの行を�
       await route.fulfill(envelope({ ...profiles.find((item) => item.id === id), status: "ARCHIVED" }));
       return;
     }
-    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     await route.fulfill(
       envelope({
@@ -1479,17 +1479,17 @@ test("検索・回答プロファイルの一覧は最後のページの行を�
   const pagination = page.getByTestId("search-answer-profiles-pagination");
   await pagination.getByRole("button", { name: "次へ" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
-  await page.getByRole("button", { name: "ビュー 26 の操作" }).click();
+  await page.getByRole("button", { name: "ビュー 101 の操作" }).click();
   await page.getByRole("menuitem", { name: "アーカイブ" }).click();
   await page
     .getByRole("alertdialog", { name: "検索・回答プロファイルをアーカイブしますか?" })
     .getByRole("button", { name: "アーカイブ" })
     .click();
 
-  await expect(page.locator("tbody tr")).toHaveCount(25);
+  await expect(page.locator("tbody tr")).toHaveCount(100);
   await expect(page.getByText("検索・回答プロファイルがありません")).toHaveCount(0);
-  // 1 ページだけになったのでページ送りは出さない（25 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
-  await expect(pagination).toContainText("1–25 / 25 件");
+  // 1 ページだけになったのでページ送りは出さない（100 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
+  await expect(pagination).toContainText("1–100 / 100 件");
   await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
 });
 
@@ -1652,7 +1652,7 @@ test("言語資源の全体再取得は継承欄だけを更新し、編集中�
 });
 
 test("主一覧は高い画面の余白へ拡張し、ページ送りを維持する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockSearchAnswerProfiles(page, Array.from({ length: 60 }, (_, i) => ({ ...accountingView, id: `viewport-${i}`, name: `プロファイル ${i}` })));
+  await mockSearchAnswerProfiles(page, Array.from({ length: 210 }, (_, i) => ({ ...accountingView, id: `viewport-${i}`, name: `プロファイル ${i}` })));
   await page.goto("/search-answer-profiles");
   await expectGrowingList(page, testInfo, "search-answer-profiles");
 });

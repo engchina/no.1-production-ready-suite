@@ -88,9 +88,7 @@ def _matches_target_query(query: str, *values: str | None) -> bool:
 @router.get("/security/access-targets/agents", response_model=ApiResponse[Page[AgentTargetData]])
 def list_agent_access_targets(
     request: Request,
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=50, max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))
-    ],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=ACCESS_TARGET_PAGE_LIMIT_MAX))],
     q: Annotated[str, Query(max_length=200)] = "",
     ids: Annotated[list[str] | None, Query(max_length=ACCESS_TARGET_PAGE_LIMIT_MAX)] = None,
 ) -> ApiResponse[Page[AgentTargetData]]:
@@ -98,7 +96,7 @@ def list_agent_access_targets(
 
     検索とページング（#608。1 ページの上限は 3 製品で同じ `ACCESS_TARGET_PAGE_LIMIT_MAX`）:
     - `q`: 名前・ID・説明の部分一致。
-    - `ids`: その ID だけ（ロールに選択済みの対象の名前の解決に使う）。画面は 50 件ずつ読む。
+    - `ids`: その ID だけ（ロールに選択済みの対象の名前の解決に使う）。画面は 100 件ずつ読む。
     - 一覧は利用者の対象範囲で絞る（SYSTEM_ADMIN と `agent.admin` を持つ利用者は全件）。
     - 個人の業務 Agent（持ち主あり）は、共有の申請を承認するまでロールに割り当てないので出さない
       （#2523）。

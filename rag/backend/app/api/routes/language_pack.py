@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT
 from rag_parser_core.language import (
     FIELD_SPECS,
     LanguagePack,
@@ -181,7 +182,7 @@ async def save_language_pack_draft(
 
 @router.get("/language-pack/releases", response_model=ApiResponse[LanguagePackReleaseList])
 async def list_language_pack_releases(
-    limit: int = Query(default=25, ge=1, le=100),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> ApiResponse[LanguagePackReleaseList]:
     return ApiResponse(data=await (await release_store()).list(limit=limit, offset=offset))

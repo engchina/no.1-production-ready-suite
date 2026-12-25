@@ -67,7 +67,7 @@ async def _refreshed_detail_response(
 
 @router.get("", response_model=ApiResponse[Page[KnowledgeBaseSummary]])
 async def list_knowledge_bases(
-    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=200))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
     status: KnowledgeBaseStatus | None = None,
     q: str | None = Query(default=None, min_length=1, max_length=200),
     ids: Annotated[

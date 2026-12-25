@@ -537,7 +537,7 @@ async def test_offset_list_routes_reject_out_of_range_paging(path: str, query: s
 
 
 async def test_select_ai_feedback_route_returns_the_offset_page_with_default_limit() -> None:
-    """Select AI feedback も共通の `Page` と `unfiltered_total`。既定の limit は 25（#1891）。"""
+    """Select AI feedback も共通の `Page` と `unfiltered_total`。既定の limit は 100（#7208）。"""
     from app.main import app
 
     async with httpx.AsyncClient(
@@ -547,7 +547,7 @@ async def test_select_ai_feedback_route_returns_the_offset_page_with_default_lim
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert {"items", "total", "limit", "offset", "has_next", "unfiltered_total"} <= set(data)
-    assert (data["limit"], data["offset"]) == (25, 0)
+    assert (data["limit"], data["offset"]) == (100, 0)
 
 
 def test_select_ai_feedback_read_failure_is_flagged() -> None:

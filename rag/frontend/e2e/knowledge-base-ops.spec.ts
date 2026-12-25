@@ -295,10 +295,10 @@ test("Wiki の構築状態の読込の失敗を再試行でき、アーカイブ
 test("Wiki の文書ごとの状態は server 側で名前の順にページングし、件数は KB 全体で数える", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockKnowledgeBases(page, defaultKnowledgeBases());
   await mockDocuments(page);
-  // 合成の 30 件。28 件目だけ失敗（2 ページ目に入る）。
-  const documents = Array.from({ length: 30 }, (_, index) => {
+  // 合成の 130 件。103 件目だけ失敗（2 ページ目に入る）。
+  const documents = Array.from({ length: 130 }, (_, index) => {
     const n = String(index + 1).padStart(2, "0");
-    const failed = index === 27;
+    const failed = index === 102;
     return { document_id: `doc-${n}`, file_name: `synthetic-${n}.md`, status: failed ? "FAILED" : "READY", failure_code: failed ? "build_failed" : null, updated_at: "2026-01-01T00:00:00Z" };
   });
   const requested: string[] = [];
@@ -311,38 +311,38 @@ test("Wiki の文書ごとの状態は server 側で名前の順にページン�
   const panel = page.getByTestId("knowledge-base-wiki");
   const progress = panel.getByTestId("knowledge-base-wiki-progress");
   // 進捗と失敗の件数は表示中のページではなく KB 全体。
-  await expect(progress).toContainText("準備済み 29 / 30 件（失敗 1 件）");
+  await expect(progress).toContainText("準備済み 129 / 130 件（失敗 1 件）");
   const list = panel.getByTestId("knowledge-base-wiki-documents");
-  await expect(list).toContainText("30 件");
+  await expect(list).toContainText("130 件");
   const rows = panel.getByTestId("knowledge-base-wiki-document");
-  await expect(rows).toHaveCount(25);
+  await expect(rows).toHaveCount(100);
   await expect(rows.first()).toContainText("synthetic-01.md");
   const pagination = panel.getByRole("navigation", { name: "文書ごとの構築状態のページ" });
-  await expect(pagination).toContainText("1–25 / 30 件");
+  await expect(pagination).toContainText("1–100 / 130 件");
   await panel.scrollIntoViewIfNeeded();
   await testInfo.attach("wiki-page-1", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("26–30 / 30 件");
-  await expect(rows).toHaveCount(5);
-  await expect(rows.first()).toContainText("synthetic-26.md");
-  await expect(rows.nth(2)).toContainText("synthetic-28.md");
+  await expect(pagination).toContainText("101–130 / 130 件");
+  await expect(rows).toHaveCount(30);
+  await expect(rows.first()).toContainText("synthetic-101.md");
+  await expect(rows.nth(2)).toContainText("synthetic-103.md");
   await expect(rows.nth(2)).toContainText("失敗");
-  await expect(progress).toContainText("準備済み 29 / 30 件（失敗 1 件）");
+  await expect(progress).toContainText("準備済み 129 / 130 件（失敗 1 件）");
   await expectNoPageOverflow(page);
   await testInfo.attach("wiki-page-2", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   // 表示件数を変えると 1 ページ目に戻る。
   await pagination.getByRole("combobox", { name: "表示件数" }).click();
   await page.getByRole("option", { name: "10 件" }).click();
-  await expect(pagination).toContainText("1–10 / 30 件");
+  await expect(pagination).toContainText("1–10 / 130 件");
   await expect(rows).toHaveCount(10);
-  expect(requested).toEqual(expect.arrayContaining(["0/25", "25/25", "0/10"]));
+  expect(requested).toEqual(expect.arrayContaining(["0/100", "100/100", "0/10"]));
 });
 
 /** Wiki の API の応答（`offset` / `limit` の 1 ページ分と、KB 全体の件数）。 */
 function wikiBody(documents: { status: string }[], url: string) {
   const params = new URL(url).searchParams;
   const offset = Number(params.get("offset") ?? 0);
-  const limit = Number(params.get("limit") ?? 25);
+  const limit = Number(params.get("limit") ?? 100);
   const items = documents.slice(offset, offset + limit);
   return {
     counts: documents.reduce<Record<string, number>>((all, row) => ({ ...all, [row.status]: (all[row.status] ?? 0) + 1 }), {}),

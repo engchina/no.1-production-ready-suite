@@ -156,7 +156,7 @@ describe("ResultTable", () => {
       root.render(
         <ResultTable
           columns={columns}
-          rows={rows(60)}
+          rows={rows(210)}
           csvFilename="out.csv"
           onDownloadCsv={onDownloadCsv}
           onCsvDownloaded={onCsvDownloaded}
@@ -172,8 +172,8 @@ describe("ResultTable", () => {
     expect(sheet.hasAttribute("inert")).toBe(false);
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(sheet.className).toContain("sm:w-[64rem]");
-    expect($('[data-testid="result-all-table"]')!.querySelectorAll("tbody tr")).toHaveLength(25);
-    expect($('[data-testid="result-all-pagination"]')?.textContent).toContain("1–25 / 60 件");
+    expect($('[data-testid="result-all-table"]')!.querySelectorAll("tbody tr")).toHaveLength(100);
+    expect($('[data-testid="result-all-pagination"]')?.textContent).toContain("1–100 / 210 件");
     expect($('[data-testid="result-all-scroll"]')!.className).toContain("overflow-auto");
     expect($('[data-testid="result-all-scroll"]')!.style.maxHeight).toBe("");
     // 全行の表は折り返して全文を出す。
@@ -189,24 +189,24 @@ describe("ResultTable", () => {
     expect(onDownloadCsv).toHaveBeenCalledTimes(1);
     const [csv, filename] = onDownloadCsv.mock.calls[0];
     expect(filename).toBe("out.csv");
-    expect((csv as string).trimEnd().split("\r\n")).toHaveLength(61);
+    expect((csv as string).trimEnd().split("\r\n")).toHaveLength(211);
     expect(onCsvDownloaded).toHaveBeenCalledTimes(1);
   });
 
-  it.each([14, 25, 26, 60])("%i 行でもページ送りを表の下に出す", (count) => {
+  it.each([14, 100, 101, 210])("%i 行でもページ送りを表の下に出す", (count) => {
     act(() => root.render(<ResultTable columns={columns} rows={rows(count)} testId="result" />));
     act(() => $('[data-testid="result-view-all"]')!.click());
     const table = $('[data-testid="result-all-table"]')!;
     const pagination = $('[data-testid="result-all-pagination"]')!;
     expect(pagination).not.toBeNull();
-    expect(pagination.textContent).toContain(`1–${Math.min(count, 25)} / ${count} 件`);
-    expect(table.querySelectorAll("tbody tr")).toHaveLength(Math.min(count, 25));
+    expect(pagination.textContent).toContain(`1–${Math.min(count, 100)} / ${count} 件`);
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(Math.min(count, 100));
     expect(pagination.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     const next = Array.from(pagination.querySelectorAll("button")).find((button) => button.textContent?.includes("次へ"))!;
-    expect(next.disabled).toBe(count <= 25);
-    if (count > 25) {
+    expect(next.disabled).toBe(count <= 100);
+    if (count > 100) {
       act(() => next.click());
-      expect(pagination.textContent).toContain(`26–${Math.min(count, 50)} / ${count} 件`);
+      expect(pagination.textContent).toContain(`101–${Math.min(count, 200)} / ${count} 件`);
     }
   });
 

@@ -710,7 +710,7 @@ const longHistoryItem = {
   admin_feedback_updated_at: "2026-06-21T10:02:00.000Z",
 };
 
-const classifierTrainingExamples = Array.from({ length: 27 }, (_, index) => {
+const classifierTrainingExamples = Array.from({ length: 102 }, (_, index) => {
   const number = index + 1;
   const paddedNumber = String(number).padStart(2, "0");
   return {
@@ -918,7 +918,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
   let legacyMaterial: { glossary: Record<string, string>; rules: string[] } = {
     glossary: Object.fromEntries([
       ["売上", "INVOICES.TOTAL_AMOUNT"],
-      ...Array.from({ length: 50 }, (_, index) => [
+      ...Array.from({ length: 200 }, (_, index) => [
         `用語${index + 2}`,
         `INVOICES.COLUMN_${index + 2}`,
       ]),
@@ -1681,7 +1681,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
   await page.route("**/api/nl2sql/history**", (route) =>
     /\/api\/nl2sql\/history\/[^/?]+$/.test(new URL(route.request().url()).pathname)
       ? fulfillJson(route, historyItem)
-      : fulfillJson(route, { items: [historyItem], total: 1, limit: 25, offset: 0, has_next: false, unfiltered_total: 1 })
+      : fulfillJson(route, { items: [historyItem], total: 1, limit: 100, offset: 0, has_next: false, unfiltered_total: 1 })
   );
   await page.route(/\/api\/nl2sql\/feedback(?:\?.*)?$/, (route) => {
     if (route.request().method() === "GET") {
@@ -1736,7 +1736,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       return fulfillJson(route, {
         items,
         total: items.length,
-        limit: 25,
+        limit: 100,
         offset: 0,
         has_next: false,
         unfiltered_total: appFeedbackRows.length,
@@ -2320,7 +2320,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
     const listUrl = new URL(url);
     const limit = Number(listUrl.searchParams.get("limit") ?? "10");
     const offset = Number(listUrl.searchParams.get("offset") ?? "0");
-    const items = Array.from({ length: 30 }, (_, index) => {
+    const items = Array.from({ length: 130 }, (_, index) => {
         const ordinal = String(index + 1).padStart(3, "0");
         const sqlId = `sql-${ordinal}`;
         return {
@@ -2342,11 +2342,11 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       table_owner: "APP",
       table_qualified_name: "APP.NL2SQL_DEFAULT_PROFILE_FEEDBACK_VECINDEX$VECTAB",
       items,
-      total: 30,
+      total: 130,
       limit,
       offset,
-      has_next: offset + items.length < 30,
-      unfiltered_total: 30,
+      has_next: offset + items.length < 130,
+      unfiltered_total: 130,
       warnings: [],
     });
   });
@@ -6118,10 +6118,10 @@ test("参考履歴は管理者レビュー結果が良い履歴だけを表示�
   await expectNoElementHorizontalOverflow(similarQuestion);
 });
 
-test("実行結果は要約・表の中のスクロールのプレビューと、すべての行のシート（25 件ごとのページ送り）・CSV で出す（#1178）", async ({ page }) => {
+test("実行結果は要約・表の中のスクロールのプレビューと、すべての行のシート（100 件ごとのページ送り）・CSV で出す（#1178）", async ({ page }) => {
   await mockNl2SqlApi(page);
-  // 実行結果を 27 件へ上書き（後勝ちルートで mockNl2SqlApi の job result を差し替える）
-  const rows = Array.from({ length: 27 }, (_, index) => ({
+  // 実行結果を 102 件へ上書き（後勝ちルートで mockNl2SqlApi の job result を差し替える）
+  const rows = Array.from({ length: 102 }, (_, index) => ({
     CUSTOMER_NAME: `顧客${String(index + 1).padStart(2, "0")}`,
     TOTAL_AMOUNT: (index + 1) * 1000,
   }));
@@ -6163,41 +6163,41 @@ test("実行結果は要約・表の中のスクロールのプレビューと�
   await fillQuestionWhenReady(page, "請求金額を一覧で見たい");
   await page.getByRole("button", { name: "SQL を生成して実行" }).click();
 
-  await expect(page.getByRole("heading", { name: "実行結果（27 行）" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "実行結果（102 行）" })).toBeVisible();
   // 要約の 1 行（行数・列数）。共通の結果の表（ResultTable。#1178）。
-  await expect(page.getByTestId("query-results-summary")).toHaveText("27 行・2 列");
+  await expect(page.getByTestId("query-results-summary")).toHaveText("102 行・2 列");
   // プレビューは先頭の行（50 行まで）を表頭固定・表の中の縦スクロールで出す（ページ全体を伸ばさない）。
   const resultRegion = page.getByRole("region", { name: "実行結果の表。スクロールできます。" });
   await expect(resultRegion).toBeVisible();
   await expect(resultRegion.locator("thead")).toHaveCSS("position", "sticky");
-  await expect(resultRegion.locator("tbody tr")).toHaveCount(27);
+  await expect(resultRegion.locator("tbody tr")).toHaveCount(50);
   expect(await resultRegion.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   // 数値の列は右寄せ。
   await expect(resultRegion.getByRole("cell", { name: "3000", exact: true })).toHaveCSS("text-align", "right");
-  // CSV は取得した行（ヘッダー + 27 行）を、画面の接頭辞と時刻の名前でダウンロードする。
+  // CSV は取得した行（ヘッダー + 102 行）を、画面の接頭辞と時刻の名前でダウンロードする。
   const downloadPromise = page.waitForEvent("download");
   await page.getByTestId("query-results-csv").click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^nl2sql-sql-generation-result-\d{8}-\d{6}\.csv$/u);
   const csv = await readFile((await download.path())!, "utf8");
-  expect(csv.trimEnd().split("\r\n")).toHaveLength(28);
+  expect(csv.trimEnd().split("\r\n")).toHaveLength(103);
 
-  // すべての行は広いシートで 25 件ごとにページを送る。
+  // すべての行は広いシートで 100 件ごとにページを送る。
   await page.getByTestId("query-results-view-all").click();
-  const sheet = page.getByRole("dialog", { name: "実行結果（27 行）" });
+  const sheet = page.getByRole("dialog", { name: "実行結果（102 行）" });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("button", { name: "CSV をダウンロード" })).toBeVisible();
   const pagination = page.getByTestId("query-results-all-pagination");
   await expect(pagination.getByRole("button", { name: "次へ" })).toBeInViewport();
-  await expect(pagination).toContainText("1–25 / 27 件");
+  await expect(pagination).toContainText("1–100 / 102 件");
   await expect(pagination).toContainText("1 / 2 ページ");
   const allTable = page.getByTestId("query-results-all-table");
-  await expect(allTable.getByRole("cell", { name: "顧客25" })).toBeVisible();
-  await expect(allTable.getByRole("cell", { name: "顧客26" })).toHaveCount(0);
+  await expect(allTable.getByRole("cell", { name: "顧客100" })).toBeVisible();
+  await expect(allTable.getByRole("cell", { name: "顧客101" })).toHaveCount(0);
 
   await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("26–27 / 27 件");
-  await expect(allTable.getByRole("cell", { name: "顧客27" })).toBeVisible();
+  await expect(pagination).toContainText("101–102 / 102 件");
+  await expect(allTable.getByRole("cell", { name: "顧客102" })).toBeVisible();
   await expect(allTable.getByRole("cell", { name: "顧客01" })).toHaveCount(0);
 
   await sheet.getByRole("button", { name: "実行結果を閉じる" }).click();
@@ -11093,7 +11093,7 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(profileOptions).toHaveCount(1);
   await expect(profileOptions.filter({ hasText: "NL2SQL_MANUAL_AGENT_V2_PROFILE" })).toHaveCount(0);
   await closeSelectFieldOptions(profileSelect);
-  await expect(page.getByTestId("feedback-management-entry-count")).toHaveText("全 30 件");
+  await expect(page.getByTestId("feedback-management-entry-count")).toHaveText("全 130 件");
   await expect(page.getByTestId("feedback-management-entries-toolbar")).toBeVisible();
   await expect(page.getByTestId("feedback-management-entries-runtime-info")).toContainText(
     "Runtime: oracle"
@@ -11110,9 +11110,9 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(entriesScrollRegion.getByRole("columnheader")).toHaveText(["CONTENT", "SQL_TEXT"]);
   await expect(page.getByRole("columnheader", { name: "SQL_ID" })).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: "ATTRIBUTES" })).toHaveCount(0);
-  // 30 件はサーバー側のページングで 25 件ずつ取る（既定 25 件。#1891）。
-  await expect(entriesScrollRegion.locator("tbody tr")).toHaveCount(25);
-  await expect(page.getByTestId("feedback-management-entries-pagination")).toContainText("1–25 / 30 件");
+  // 130 件はサーバー側のページングで 100 件ずつ取る（既定 100 件。#1891）。
+  await expect(entriesScrollRegion.locator("tbody tr")).toHaveCount(100);
+  await expect(page.getByTestId("feedback-management-entries-pagination")).toContainText("1–100 / 130 件");
   await expectInformationTableRowLimit(
     entriesScrollRegion,
     "tbody tr",
@@ -11559,14 +11559,14 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
   const api = await mockNl2SqlApi(page);
   await page.unroute(/\/api\/nl2sql\/feedback(?:\?.*)?$/);
 
-  const singlePageItems = Array.from({ length: 40 }, (_, index) => ({
+  const singlePageItems = Array.from({ length: 140 }, (_, index) => ({
     ...historyItem,
     id: `single-page-feedback-${index + 1}`,
     question: `単一ページのフィードバック ${index + 1}`,
     training_status: "pending",
     training_example_id: "",
   }));
-  const cursorPageItems = Array.from({ length: 51 }, (_, index) => ({
+  const cursorPageItems = Array.from({ length: 201 }, (_, index) => ({
     ...historyItem,
     id: `cursor-feedback-${index + 1}`,
     question: `ページング対象 ${index + 1}`,
@@ -11577,8 +11577,8 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
   await page.route(/\/api\/nl2sql\/feedback(?:\?.*)?$/, (route) => {
     const url = new URL(route.request().url());
     const source = url.searchParams.get("q") === "ページング対象" ? cursorPageItems : singlePageItems;
-    // 1 ページは共通の 25 件（#1764 / #1952）。offset 型（#1891）。
-    const limit = Number(url.searchParams.get("limit") ?? "25");
+    // 1 ページは共通の 100 件（#1764 / #7208）。offset 型（#1891）。
+    const limit = Number(url.searchParams.get("limit") ?? "100");
     const offset = Number(url.searchParams.get("offset") ?? "0");
     const items = source.slice(offset, offset + limit);
     return fulfillJson(route, {
@@ -11596,19 +11596,19 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
   const historyPane = feedbackHistoryList(page);
   const rows = historyPane.getByTestId("feedback-history-row");
   const pagination = historyPane.getByTestId("app-feedback-pagination");
-  // 40 件は 25 件ずつの 2 ページ。
-  await expect(rows).toHaveCount(25);
-  await expect(pagination).toContainText("1–25 / 40 件");
+  // 140 件は 100 件ずつの 2 ページ。
+  await expect(rows).toHaveCount(100);
+  await expect(pagination).toContainText("1–100 / 140 件");
 
   // 検索語は入力に合わせて適用する（debounce。#535）。
   await page.getByRole("searchbox", { name: "履歴検索" }).fill("ページング対象");
 
-  await expect(rows).toHaveCount(25);
+  await expect(rows).toHaveCount(100);
   await expect(pagination).toBeVisible();
   await expect(
     historyPane.getByRole("navigation", { name: "フィードバック履歴一覧のページ切替" })
   ).toBeVisible();
-  await expect(pagination).toContainText("1–25 / 51 件");
+  await expect(pagination).toContainText("1–100 / 201 件");
   await expect(pagination).toContainText("1 / 3 ページ");
   const previousButton = pagination.getByRole("button", { name: "前へ" });
   const nextButton = pagination.getByRole("button", { name: "次へ" });
@@ -11619,38 +11619,38 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
   await expectNoHorizontalScroll(page);
 
   await nextButton.click();
-  await expect(rows).toHaveCount(25);
+  await expect(rows).toHaveCount(100);
   await expect(pagination).toContainText("2 / 3 ページ");
   await nextButton.click();
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("ページング対象 51");
-  await expect(pagination).toContainText("51–51 / 51 件");
+  await expect(rows).toContainText("ページング対象 201");
+  await expect(pagination).toContainText("201–201 / 201 件");
   await expect(pagination).toContainText("3 / 3 ページ");
   await expect(previousButton).toBeEnabled();
   await expect(nextButton).toBeDisabled();
   // 先頭の行を自動で選ばない（#2283）。行を選ぶと全幅の詳細に出る（#5071）。
   await expect(rows.first()).not.toHaveAttribute("aria-current", /.*/);
   await rows.first().click();
-  await expect(page.getByTestId("app-feedback-selected-question")).toContainText("ページング対象 51");
+  await expect(page.getByTestId("app-feedback-selected-question")).toContainText("ページング対象 201");
 
   await page.getByRole("button", { name: "フィードバック保存" }).click();
   await expect(page.getByText("管理者レビューを保存し、類似検索に公開しました。")).toBeVisible();
-  await expect(page.getByTestId("app-feedback-selected-question")).toContainText("ページング対象 51");
+  await expect(page.getByTestId("app-feedback-selected-question")).toContainText("ページング対象 201");
   expect(api.adminFeedbackPayload).toMatchObject({
-    history_id: "cursor-feedback-51",
+    history_id: "cursor-feedback-201",
   });
   // 保存の後も一覧へ戻ると同じページにいる。
   await backToFeedbackHistoryList(page);
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("ページング対象 51");
-  await expect(pagination).toContainText("51–51 / 51 件");
+  await expect(rows).toContainText("ページング対象 201");
+  await expect(pagination).toContainText("201–201 / 201 件");
   await expect(pagination).toContainText("3 / 3 ページ");
 
   await previousButton.focus();
   await expect(previousButton).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(rows).toHaveCount(25);
-  await expect(pagination).toContainText("26–50 / 51 件");
+  await expect(rows).toHaveCount(100);
+  await expect(pagination).toContainText("101–200 / 201 件");
   await expect(previousButton).toBeEnabled();
 
   await page.setViewportSize({ width: 375, height: 900 });
@@ -11851,7 +11851,7 @@ test("question classifier training data follows the CATEGORY/TEXT contract", asy
   ]);
   const replaceDialog = page.getByRole("alertdialog");
   await expect(replaceDialog.getByRole("heading", { name: "訓練データを置き換えますか" })).toBeVisible();
-  await expect(replaceDialog.getByText(/既存の訓練データ 27 件/u)).toBeVisible();
+  await expect(replaceDialog.getByText(/既存の訓練データ 102 件/u)).toBeVisible();
   await replaceDialog.getByRole("button", { name: "キャンセル" }).click();
   expect(api.classifierTrainingImportBody).toBeNull();
   await expect(trainingWorkspace.getByText("選択中: replacement.xlsx")).toHaveCount(0);
@@ -11877,7 +11877,7 @@ test("question classifier training data follows the CATEGORY/TEXT contract", asy
       content: "mock xlsx",
     },
   ]);
-  await expect(page.getByText("訓練データを 1 件取り込みました（合計 28 件）。")).toBeVisible();
+  await expect(page.getByText("訓練データを 1 件取り込みました（合計 103 件）。")).toBeVisible();
   expect(api.classifierTrainingImportBody).toContain('name="file"');
   expect(api.classifierTrainingImportBody).toContain('name="replace"');
   expect(api.classifierTrainingImportBody).not.toContain('name="profile_id"');
@@ -11892,7 +11892,7 @@ test("question classifier training data follows the CATEGORY/TEXT contract", asy
   await clearFilename.press("Enter");
   await expect(trainingWorkspace.getByText("選択中: training_data.xlsx")).toHaveCount(0);
   await expect(clearFilename).toBeDisabled();
-  await expect(page.getByText("訓練データを 1 件取り込みました（合計 28 件）。")).toBeVisible();
+  await expect(page.getByText("訓練データを 1 件取り込みました（合計 103 件）。")).toBeVisible();
   await expect(trainingWorkspace.getByText("ページング対象 01: 請求金額が大きい取引先を見たい")).toBeVisible();
   expect(mutationsAfterImport).toEqual([]);
   await expectNoHorizontalScroll(page);
@@ -11968,23 +11968,23 @@ test("question classifier model management page trains classifier and finds lear
   await expect(page.getByRole("heading", { name: "訓練データ一覧" })).toBeVisible();
   await expect(page.getByTestId("qcm-training-data-table").getByText("CATEGORY")).toBeVisible();
   await expect(page.getByText("請求金額が大きい取引先を見たい")).toBeVisible();
-  await expect(page.getByText("ページング対象 26: 訓練データ確認 26")).toHaveCount(0);
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1–25 / 27 件");
+  await expect(page.getByText("ページング対象 101: 訓練データ確認 101")).toHaveCount(0);
+  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1–100 / 102 件");
   await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1 / 2 ページ");
   await page.getByTestId("qcm-training-data-pagination").getByRole("button", { name: "次へ" }).click();
-  await expect(page.getByText("ページング対象 26: 訓練データ確認 26")).toBeVisible();
+  await expect(page.getByText("ページング対象 101: 訓練データ確認 101")).toBeVisible();
   await expect(page.getByText("請求金額が大きい取引先を見たい")).toHaveCount(0);
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("26–27 / 27 件");
+  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("101–102 / 102 件");
   await page.getByTestId("qcm-training-data-pagination").getByRole("button", { name: "前へ" }).click();
   await expect(page.getByText("請求金額が大きい取引先を見たい")).toBeVisible();
   // ページ番号を入れて移る（共通の Pagination。#1891）。
   await jumpToPage(page.getByTestId("qcm-training-data-pagination"), 2);
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("26–27 / 27 件");
+  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("101–102 / 102 件");
   await page.getByPlaceholder("CATEGORY / TEXT / SOURCE で絞り込み").fill("ページング対象");
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1–25 / 27 件");
+  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1–100 / 102 件");
   await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1 / 2 ページ");
   await expect(page.getByText("請求金額が大きい取引先を見たい")).toBeVisible();
-  await expect(page.getByText("ページング対象 26: 訓練データ確認 26")).toHaveCount(0);
+  await expect(page.getByText("ページング対象 101: 訓練データ確認 101")).toHaveCount(0);
   // ヘッダーの「最新情報を取得」と、訓練データのパネルの「訓練データの最新情報を取得」は名前で区別できる（#1868）。
   await expect(page.getByRole("button", { name: "最新情報を取得", exact: true })).toHaveCount(1);
   await page.getByRole("button", { name: "訓練データの最新情報を取得" }).click();
@@ -12285,8 +12285,8 @@ test("learning candidates use the shared responsive list, filters, paging, and r
   };
   const secondPageCandidate = {
     ...initialCandidate,
-    history_id: "hist-026",
-    question: "26 件目のページング対象候補",
+    history_id: "hist-101",
+    question: "101 件目のページング対象候補",
     feedback_comment: "次ページの候補です",
   };
   const initialGate = createRequestGate();
@@ -12327,19 +12327,19 @@ test("learning candidates use the shared responsive list, filters, paging, and r
         attention_count: 0,
       });
     }
-    if (url.searchParams.get("offset") === "25") {
+    if (url.searchParams.get("offset") === "100") {
       return fulfillJson(route, {
         items: [secondPageCandidate],
-        total: 51,
-        pending_count: 51,
+        total: 201,
+        pending_count: 201,
         added_count: 0,
         attention_count: 0,
       });
     }
     return fulfillJson(route, {
       items: [initialCandidate],
-      total: 51,
-      pending_count: 51,
+      total: 201,
+      pending_count: 201,
       added_count: 0,
       attention_count: 0,
     });
@@ -12373,7 +12373,7 @@ test("learning candidates use the shared responsive list, filters, paging, and r
   });
   await expect(candidateList).toBeVisible();
   // 件数は一覧のツールバーの右の 1 か所（ListCount。#1891）。
-  await expect(page.getByTestId("qcm-candidate-count")).toHaveText("全 51 件");
+  await expect(page.getByTestId("qcm-candidate-count")).toHaveText("全 201 件");
   await expect(page.getByTestId("qcm-candidate-pagination")).toContainText("1 / 3 ページ");
   const candidateBulkBar = page.getByTestId("qcm-candidate-bulk-actions");
   const candidateBulkActions = page.getByTestId("qcm-candidate-page-selection-actions");
@@ -12483,7 +12483,7 @@ test("learning candidates use the shared responsive list, filters, paging, and r
   await expect(candidateList).toBeVisible();
   await page.getByTestId("qcm-candidate-pagination").getByRole("button", { name: "次へ" }).click();
   await expect(page.getByText(secondPageCandidate.question, { exact: true })).toBeVisible();
-  await expect(page.getByTestId("qcm-candidate-pagination")).toContainText("26–26 / 51 件");
+  await expect(page.getByTestId("qcm-candidate-pagination")).toContainText("101–101 / 201 件");
   await page.getByTestId("qcm-candidate-pagination").getByRole("button", { name: "前へ" }).click();
   await expect(page.getByText(initialCandidate.question, { exact: true })).toBeVisible();
 
@@ -12577,8 +12577,8 @@ test("glossary page manages global terms only", async ({ page }) => {
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 2, name: "用語・同義語", exact: true })).toBeVisible();
   // 件数は表の上のツールバーの ListCount 1 か所（見出しのバッジに出さない。#1891）。
-  await expect(page.getByTestId("glossary-terms-toolbar").getByRole("status")).toHaveText("全 51 件");
-  await expect(page.getByText("用語・同義語 51", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("glossary-terms-toolbar").getByRole("status")).toHaveText("全 201 件");
+  await expect(page.getByText("用語・同義語 201", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/取り込み、登録内容をすべて置き換えます/)).toBeVisible();
   await expect(page.locator("main").getByText(/グローバル用語(?:集)?/)).toHaveCount(0);
   await expect(page.locator("main").getByText(/語彙/)).toHaveCount(0);
@@ -12590,12 +12590,12 @@ test("glossary page manages global terms only", async ({ page }) => {
   await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "売上" })).toBeVisible();
   await expect(page.getByTestId("glossary-term-preview-cell").first().locator("xpath=ancestor::td[1]")).toHaveCSS("vertical-align", "middle");
   await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "INVOICES.TOTAL_AMOUNT" })).toBeVisible();
-  await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "用語26" })).toHaveCount(0);
-  await expect(page.getByTestId("glossary-terms-pagination")).toContainText("1–25 / 51 件");
+  await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "用語101" })).toHaveCount(0);
+  await expect(page.getByTestId("glossary-terms-pagination")).toContainText("1–100 / 201 件");
   await expect(page.getByLabel("用語・同義語データのページ切替")).toBeVisible();
   await page.getByTestId("glossary-terms-pagination").getByRole("button", { name: "次へ" }).click();
-  await expect(page.getByTestId("glossary-terms-row-number").first()).toHaveText("26");
-  await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "用語26" })).toBeVisible();
+  await expect(page.getByTestId("glossary-terms-row-number").first()).toHaveText("101");
+  await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "用語101" })).toBeVisible();
 
   await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
   await expect(page.getByText("最新の状態に更新しました。")).toBeVisible();
@@ -12622,8 +12622,8 @@ test("glossary page manages global terms only", async ({ page }) => {
       content: "mock",
     },
   ]);
-  // 取込は登録済みの 51 件を置き換えるので、件数とファイル名を示して確認する（#953）。
-  await expect(page.getByRole("alertdialog")).toContainText("用語・同義語 51 件をすべて terms.xlsx の内容に置き換えます。");
+  // 取込は登録済みの 201 件を置き換えるので、件数とファイル名を示して確認する（#953）。
+  await expect(page.getByRole("alertdialog")).toContainText("用語・同義語 201 件をすべて terms.xlsx の内容に置き換えます。");
   await confirmMaterialReplace(page);
   await expect(page.getByText("用語・同義語を 1 件取り込みました。")).toBeVisible();
   await expect(page.getByTestId("glossary-terms-preview").getByRole("cell", { name: "粗利" })).toBeVisible();
@@ -15405,6 +15405,9 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   const previewSheet = page.getByRole("dialog", { name: "表示結果（100 行）" });
   await expect(previewSheet).toBeVisible();
   const previewSheetPagination = page.getByTestId("query-results-all-pagination");
+  // 既定の 100 件では 1 ページに収まるので、25 件を選んでページを送る。
+  await expect(previewSheetPagination).toContainText("1–100 / 100 件");
+  await chooseSelectFieldOption(previewSheetPagination.getByRole("combobox", { name: "表示件数" }), "25");
   await expect(previewSheetPagination).toContainText("1–25 / 100 件");
   await expect(previewSheet.getByRole("cell", { name: "顧客26" })).toHaveCount(0);
   await previewSheetPagination.getByRole("button", { name: "次へ" }).click();
@@ -19100,13 +19103,13 @@ test("フィードバックの前ページ取得失敗後も同じボタンで�
   let rejectPrevious = false;
   let failed = false;
   await page.route(/\/api\/nl2sql\/feedback(?:\?.*)?$/, (route) => {
-    const second = new URL(route.request().url()).searchParams.get("offset") === "25";
+    const second = new URL(route.request().url()).searchParams.get("offset") === "100";
     if (!second && rejectPrevious) {
       rejectPrevious = false;
       failed = true;
       return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "一時的な一覧取得エラー" }) });
     }
-    return fulfillJson(route, { items: [{ ...historyItem, id: second ? "second" : "first", question: second ? "2ページ目の質問" : "1ページ目の質問" }], total: 26 });
+    return fulfillJson(route, { items: [{ ...historyItem, id: second ? "second" : "first", question: second ? "2ページ目の質問" : "1ページ目の質問" }], total: 101 });
   });
   await page.goto("/feedback-management?tab=appFeedback");
   const pagination = page.getByTestId("app-feedback-pagination");
@@ -19823,18 +19826,18 @@ test("learning candidate failed previous page preserves the page for retry", asy
   await page.route("**/api/nl2sql/classifier/training-candidates*", (route) => {
     const offset = new URL(route.request().url()).searchParams.get("offset") ?? "0";
     requests.push(offset);
-    if (failPrevious && offset === "25") {
+    if (failPrevious && offset === "100") {
       failPrevious = false;
       return route.fulfill({ status: 503, json: { detail: "前ページ取得失敗" } });
     }
-    const number = Number(offset) / 25 + 1;
+    const number = Number(offset) / 100 + 1;
     return fulfillJson(route, {
       items: [{ history_id: `history-${number}`, question: `候補ページ ${number}`,
         profile_id: "default", profile_name: "既定プロファイル", profile_category: "請求",
         feedback_rating: "good", feedback_comment: "", created_at: historyItem.created_at,
         status: "pending", training_example_id: "", conflict_profile_ids: [] }],
-      total: 51, limit: 25, offset: Number(offset), has_next: number < 3,
-      pending_count: 51, added_count: 0, attention_count: 0,
+      total: 201, limit: 100, offset: Number(offset), has_next: number < 3,
+      pending_count: 201, added_count: 0, attention_count: 0,
     });
   });
   await page.goto("/question-classifier-models?tab=candidates");
@@ -19852,7 +19855,7 @@ test("learning candidate failed previous page preserves the page for retry", asy
   await retry.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("qcm-training-candidate")).toContainText("候補ページ 2");
-  expect(requests.slice(-2)).toEqual(["25", "25"]);
+  expect(requests.slice(-2)).toEqual(["100", "100"]);
   await previous.click();
   await expect(pagination).toContainText("1 / 3 ページ");
   await expect(previous).toBeDisabled();
@@ -19969,13 +19972,13 @@ test("classifier refresh retains the applied candidate filter and current page",
   await page.route("**/api/nl2sql/classifier/training-candidates*", (route) => {
     const url = new URL(route.request().url());
     requests.push(url);
-    const second = url.searchParams.get("offset") === "25";
+    const second = url.searchParams.get("offset") === "100";
     return fulfillJson(route, {
-      items: [{ history_id: second ? "history-26" : "history-1", question: second ? "請求 26" : "請求 1",
+      items: [{ history_id: second ? "history-101" : "history-1", question: second ? "請求 101" : "請求 1",
         profile_id: "default", profile_name: "既定プロファイル", profile_category: "請求",
         feedback_rating: "good", feedback_comment: "", created_at: historyItem.created_at,
         status: "pending", training_example_id: "", conflict_profile_ids: [] }],
-      total: 51, pending_count: 51, added_count: 0, attention_count: 0,
+      total: 201, pending_count: 201, added_count: 0, attention_count: 0,
     });
   });
   await page.goto("/question-classifier-models?tab=candidates");
@@ -19988,9 +19991,9 @@ test("classifier refresh retains the applied candidate filter and current page",
   await expect(pagination).toContainText("2 / 3 ページ");
   await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
   await expect(page.getByText("最新の状態に更新しました。", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("qcm-training-candidate")).toContainText("請求 26");
+  await expect(page.getByTestId("qcm-training-candidate")).toContainText("請求 101");
   await expect(pagination).toContainText("2 / 3 ページ");
-  expect(requests.at(-1)?.searchParams.get("offset")).toBe("25");
+  expect(requests.at(-1)?.searchParams.get("offset")).toBe("100");
   expect(requests.at(-1)?.searchParams.get("q")).toBe("請求");
   await expectNoHorizontalScroll(page);
   await page.screenshot({ path: testInfo.outputPath("classifier-refresh-page.png"), fullPage: true });

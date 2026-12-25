@@ -728,7 +728,7 @@ async def _language_pack_document_filter(
 
 @router.get("", response_model=ApiResponse[Page[DocumentSummary]])
 async def list_documents(
-    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=200))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
     status: FileStatus | None = None,
     q: str | None = Query(default=None, min_length=1, max_length=200),
     # カンマ区切りで複数を受ける（どれかに所属する文書）。業務ガイドの資料の選択は、
@@ -1029,7 +1029,7 @@ async def document_delete_impact(
 
 @router.get("/ingestion-jobs", response_model=ApiResponse[Page[IngestionJob]])
 async def list_ingestion_jobs(
-    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=200))],
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
     status: Annotated[IngestionJobStatus | None, Query()] = None,
 ) -> ApiResponse[Page[IngestionJob]]:
     """直近の取込 job 一覧を返す。読み取りの失敗は API の失敗にする（#4217）。"""

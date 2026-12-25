@@ -2,6 +2,7 @@ import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } 
 import { ScopeExpressionEditor } from "./ScopeExpressionEditor";
 import { canonicalExpression, entitlementExpression, expressionError, expressionCounts } from "./scope-expression";
 import {
+  DEFAULT_PAGE_SIZE,
   MessageText,
   apiErrorMessage,
   Button,
@@ -123,7 +124,7 @@ type ScrollPositionSnapshot = {
 
 const ADMIN_EXECUTE_CONFIRMATION = "ADMIN_EXECUTE";
 const ADMIN_RESET_CONFIRMATION = "ADMIN_RESET";
-const TARGET_OBJECT_PAGE_SIZE = 50;
+const TARGET_OBJECT_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 function loadErrorMessage(cause: unknown) {
   return cause instanceof Error && cause.message.trim()
@@ -454,7 +455,7 @@ function entitlementSignature(rows: DataEntitlement[]) {
 /**
  * 対象 table/view の選択（#608）。1 つを選ぶので、検索できる選択欄（`SearchableSelectField`、#578）にする。
  * 候補は数千件になりうるので、サーバー側で検索し（スキーマ名・`OWNER.OBJECT`・コメント）、続きは一覧の下端までの
- * スクロールか最後の候補からの ↓ で 50 件ずつ読む。候補の一覧はすべての Data Grant の選択欄で共有する
+ * スクロールか最後の候補からの ↓ で 100 件ずつ読む。候補の一覧はすべての Data Grant の選択欄で共有する
  * （開いている選択欄は 1 つだけで、閉じると検索語を消して全件に戻る）。
  */
 function DeepSecTargetObjectPicker({

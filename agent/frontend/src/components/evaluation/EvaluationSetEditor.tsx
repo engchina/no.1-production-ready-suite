@@ -8,7 +8,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  DEFAULT_PAGE_SIZE,
   EmptyState,
   FormActionBar,
   FormGrid,
@@ -16,7 +15,6 @@ import {
   ObjectActionBar,
   PageBody,
   PageHeader,
-  Pagination,
   SaveErrorBanner,
   Section,
   SearchableSelectField,
@@ -25,13 +23,11 @@ import {
   TextField,
   toast,
   useConfirm,
-  usePagination,
   type EntityAction,
   apiErrorMessage,
   ListToolbar,
 } from "@production-ready/ui";
 
-import { agentPaginationLabels } from "@/components/ListViews";
 import {
   ClarificationAnswersField,
   clarificationAnswerDraft,
@@ -66,8 +62,6 @@ import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { listTotal } from "@/components/ListFilters";
 
 export const EVALUATION_MAX_CASES = 50;
-/** 評価ケースの 1 ページの件数（一覧の既定の表示件数と同じ。#1952）。 */
-const CASES_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 /** 画面で編集するケース（期待するツールはカンマ区切りの文字で持つ）。 */
 interface CaseDraft {
@@ -294,8 +288,7 @@ export function EvaluationSetEditor({
   });
   const { confirmClose } = useEditorLeaveGuard(dirty, save.isPending);
 
-  const pagination = usePagination(draft.cases, CASES_PAGE_SIZE, { resetKey: evaluationSet?.id ?? "new" });
-  const labels = agentPaginationLabels();
+  const casesRef = useRef<HTMLDivElement>(null);
 
   const nameError = submitted && !draft.name.trim() ? t("evaluation.set.nameRequired") : undefined;
   const tooMany = draft.cases.length > EVALUATION_MAX_CASES;
@@ -315,8 +308,6 @@ export function EvaluationSetEditor({
 
   function addCase() {
     setDraft((current) => ({ ...current, cases: [...current.cases, caseDraft()] }));
-    // 追加したケースが見えるページへ移る。
-    pagination.setPage(Math.ceil((draft.cases.length + 1) / CASES_PAGE_SIZE));
   }
 
   function removeCase(key: string) {
@@ -334,9 +325,9 @@ export function EvaluationSetEditor({
 
   function submit() {
     setSubmitted(true);
-    // エラーのケースが別のページにあると、押しても何も見えないため、最初のエラーのページへ移る（#965）。
+    // エラーのケースが画面の外にあると、押しても何も見えないため、最初のエラーのケースまで動かす（#965）。
     const firstInvalid = draft.cases.findIndex((item) => caseInvalid(item, duplicateIds));
-    if (firstInvalid >= 0) pagination.setPage(Math.floor(firstInvalid / CASES_PAGE_SIZE) + 1);
+    if (firstInvalid >= 0) casesRef.current?.children[firstInvalid]?.scrollIntoView({ block: "center" });
     const invalid = !draft.name.trim() || draft.cases.length === 0 || tooMany || firstInvalid >= 0;
     if (invalid) return;
     save.mutate(toPayload(draft, outputFieldsOf(agents, evaluatedAgentId ?? draft.agentId)));
@@ -361,7 +352,6 @@ export function EvaluationSetEditor({
       "cases",
       parsed.cases.map((item) => caseDraft(item))
     );
-    pagination.setPage(1);
     toast.success(t("evaluation.set.imported", { count: parsed.cases.length }));
   }
 
@@ -564,9 +554,8 @@ export function EvaluationSetEditor({
             // 一覧の高さで止めない（page-archetypes.md の例外「上限のある編集のフォームの繰り返し」）。
             <>
             <ListToolbar count={listTotal(draft.cases.length)} testId="evaluation-cases-toolbar" />
-            <div className="space-y-3">
-              {pagination.pageItems.map((item) => {
-                const index = draft.cases.indexOf(item);
+            <div ref={casesRef} className="space-y-3">
+              {draft.cases.map((item, index) => {
                 const number = index + 1;
                 return (
                   <Card key={item.key} data-testid={`evaluation-case-${number}`}>
@@ -703,16 +692,6 @@ export function EvaluationSetEditor({
                   </Card>
                 );
               })}
-              {pagination.totalPages > 1 ? (
-                <Pagination
-                  page={pagination.page}
-                  totalPages={pagination.totalPages}
-                  onPageChange={pagination.setPage}
-                  range={pagination.range}
-                  labels={labels}
-                  testId="evaluation-cases-pagination"
-                />
-              ) : null}
             </div>
             </>
           )}

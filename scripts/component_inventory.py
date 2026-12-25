@@ -532,7 +532,7 @@ COMPONENTS: dict[str, frozenset[str]] = {
     "platform/packages/backend_core/tests/test_pagination.py": frozenset(
         {
             "test_cursor_params_dependency_and_cursor_page",
-            "test_default_page_limit_is_25",
+            "test_default_page_limit_is_100",
             "test_offset_params_dependency_validates_range",
         }
     ),
