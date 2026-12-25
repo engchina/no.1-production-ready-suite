@@ -43,7 +43,7 @@ import {
 const PAGE_SIZE = 25;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-/** 一覧の行の既定の開始の基準（期間の既定の過去 7 日に入る、直近の時刻。#3386）。 */
+/** 一覧の行の既定の開始の基準（期間の既定の過去 24 時間に入る、直近の時刻。#7189）。 */
 const RECENT_BASE_MS = Date.now() - 2 * HOUR_MS;
 
 /** 期間の開始（since）が今から何 ms 前か。 */
@@ -129,7 +129,7 @@ function run(index: number, overrides: Partial<RunRow> = {}): RunRow {
     model_id: null,
     conversation_id: chat ? `conv-${index}` : null,
     message_id: chat ? `msg-${index}` : null,
-    // 期間の既定（過去 7 日）に入る直近の時刻（行の番号が大きいほど 1 分ずつ古い）。
+    // 期間の既定（過去 24 時間）に入る直近の時刻（行の番号が大きいほど 1 分ずつ古い）。
     created_at: new Date(RECENT_BASE_MS - index * 60 * 1000).toISOString(),
     executed_by_me: true,
     executor_display_name: "ローカル利用者",
@@ -406,11 +406,11 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     }
     await expectScrollsInsideTable(page, page.getByRole("region", { name: "実行履歴" }));
     expect(listRequests().at(-1)?.get("limit")).toBe(String(PAGE_SIZE));
-    // 期間の既定は 3 製品で共通の過去 7 日（#3386）。
+    // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。
     const since = listRequests().at(-1)?.get("since");
     expect(since).toBeTruthy();
-    expect(sinceAgeMs(since)).toBeGreaterThan(7 * DAY_MS - HOUR_MS);
-    expect(sinceAgeMs(since)).toBeLessThan(7 * DAY_MS + HOUR_MS);
+    expect(sinceAgeMs(since)).toBeGreaterThan(DAY_MS - HOUR_MS);
+    expect(sinceAgeMs(since)).toBeLessThan(DAY_MS + HOUR_MS);
 
     const pagination = page.getByTestId("run-history-pagination");
     await expect(pagination).toContainText("1–25 / 55 件");
@@ -476,7 +476,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.locator("#run-history-executor")).toHaveCount(0);
   });
 
-  test("絞り込み: 期間の既定は過去 7 日。状態・種類・期間・検索はサーバーで絞り、条件で 0 件なら「絞り込みをクリア」、ツールバーの「条件をクリア」で既定へ戻す", async ({
+  test("絞り込み: 期間の既定は過去 24 時間。状態・種類・期間・検索はサーバーで絞り、条件で 0 件なら「絞り込みをクリア」、ツールバーの「条件をクリア」で既定へ戻す", async ({
     page,
   }) => {
     await mockLocalAuth(page);
@@ -489,13 +489,13 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
 
     await page.goto("/history");
     await expect(page.getByTestId("run-history-row-run-1")).toBeVisible();
-    // 既定の過去 7 日より前の実行は出さず、件数で全件があることを伝える。既定のままなら「条件をクリア」を出さない（#3386）。
+    // 既定の過去 24 時間より前の実行は出さず、件数で全件があることを伝える。既定のままなら「条件をクリア」を出さない（#3386）。
     await expect(page.getByTestId("run-history-row-run-3")).toHaveCount(0);
-    expect(sinceAgeMs(listRequests().at(-1)?.get("since"))).toBeGreaterThan(7 * DAY_MS - HOUR_MS);
+    expect(sinceAgeMs(listRequests().at(-1)?.get("since"))).toBeGreaterThan(DAY_MS - HOUR_MS);
     const toolbar = page.getByTestId("run-history-toolbar");
     await expect(toolbar).toContainText("2 件（全 3 件）");
     await expect(toolbar.getByRole("button", { name: "条件をクリア" })).toHaveCount(0);
-    if (!isNarrow(page)) await expect(page.getByRole("combobox", { name: "期間" })).toContainText("過去 7 日");
+    if (!isNarrow(page)) await expect(page.getByRole("combobox", { name: "期間" })).toContainText("過去 24 時間");
 
     await chooseFilter(page, "状態", "失敗");
     await expect(page.getByTestId("run-history-row-run-2")).toBeVisible();
@@ -510,19 +510,20 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("run-history-row-run-2")).toHaveCount(0);
 
     // 期間は開始の時刻（ISO 8601）を since で送る。
-    await chooseFilter(page, "期間", "過去 24 時間");
+    await chooseFilter(page, "期間", "過去 7 日");
     const since = listRequests().at(-1)?.get("since");
-    expect(sinceAgeMs(since)).toBeGreaterThan(23 * HOUR_MS);
-    expect(sinceAgeMs(since)).toBeLessThan(25 * HOUR_MS);
+    expect(sinceAgeMs(since)).toBeGreaterThan(7 * DAY_MS - HOUR_MS);
+    expect(sinceAgeMs(since)).toBeLessThan(7 * DAY_MS + HOUR_MS);
     await expect(page.getByTestId("run-history-row-run-1")).toBeVisible();
     await expect(page.getByTestId("run-history-row-run-3")).toHaveCount(0);
 
-    // 条件をすべて既定へ戻す（ツールバーの「条件をクリア」）。期間は過去 7 日へ戻る。
+    // 条件をすべて既定へ戻す（ツールバーの「条件をクリア」）。期間は過去 24 時間へ戻る。
     await toolbar.getByRole("button", { name: "条件をクリア" }).click();
     await expect(page.getByTestId("run-history-row-run-2")).toBeVisible();
     await expect(page.getByTestId("run-history-row-run-3")).toHaveCount(0);
     expect(listRequests().at(-1)?.get("surface")).toBeNull();
-    expect(sinceAgeMs(listRequests().at(-1)?.get("since"))).toBeGreaterThan(7 * DAY_MS - HOUR_MS);
+    expect(sinceAgeMs(listRequests().at(-1)?.get("since"))).toBeGreaterThan(DAY_MS - HOUR_MS);
+    expect(sinceAgeMs(listRequests().at(-1)?.get("since"))).toBeLessThan(DAY_MS + HOUR_MS);
 
     // 「すべて」は既定からの変更として「条件をクリア」を出し、再読込の後も残す。
     await chooseFilter(page, "期間", "すべて");
@@ -549,12 +550,12 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expectNoPageOverflow(page);
   });
 
-  test("過去 7 日に実行が無く、それより前にはあるときは、期間を「すべて」にする操作を出す（#3386）", async ({ page }) => {
+  test("過去 24 時間に実行が無く、それより前にはあるときは、期間を「すべて」にする操作を出す（#3386）", async ({ page }) => {
     await mockLocalAuth(page);
     const { listRequests } = await mockRuns(page, [run(1, { created_at: new Date(Date.now() - 20 * DAY_MS).toISOString() })]);
     await page.goto("/history");
     const empty = page.getByTestId("run-history-period-empty");
-    await expect(empty).toContainText("過去 7 日の実行はありません");
+    await expect(empty).toContainText("過去 24 時間の実行はありません");
     await expect(empty).toContainText("期間を「すべて」にすると表示します");
     await expect(page.getByText("実行はまだありません")).toHaveCount(0);
     await expectNoPageOverflow(page);
