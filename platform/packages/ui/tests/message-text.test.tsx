@@ -52,6 +52,11 @@ describe("MessageText", () => {
     ]);
   });
 
+  it("引用の後へ続く文は分割しない（#7190）", () => {
+    expect(segmentMessageText("「お問い合わせください。」の〈窓口〉に入る名前です。次の文。").map((segment) => segment.text))
+      .toEqual(["「お問い合わせください。」の〈窓口〉に入る名前です。", "次の文。"]);
+  });
+
   it("値の書き方の例に入る半角の記号では分割しない（#7190）", () => {
     for (const text of ["「シート名!42-45」か「シート名!B3:D10」。", "「1.」のように書きます。"]) {
       expect(segmentMessageText(text).map((segment) => segment.text)).toEqual([text]);

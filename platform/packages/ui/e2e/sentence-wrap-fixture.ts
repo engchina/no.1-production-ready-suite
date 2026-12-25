@@ -54,6 +54,11 @@ function copyMatchers(): RegExp[] {
   return matchers;
 }
 
+/** 読み上げの説明との比較に使う。`MessageText` は文ごとの箱なので、文の間に空白が入る。 */
+export function sentencesPattern(text: string): RegExp {
+  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/([。！？])(?=[^」』）])/g, "$1\\s*"));
+}
+
 /** ソースにある 2 文以上の文言か（差し込みはどの値でもよい）。 */
 export function isScreenCopy(text: string): boolean {
   return copyMatchers().some((matcher) => matcher.test(text));

@@ -243,7 +243,7 @@ export function RunFactList({ facts, className, testId }: { facts: readonly RunF
               fact.tabular && "tnum"
             )}
           >
-            {fact.value}
+            <MessageText text={fact.value} />
           </dd>
         </div>
       ))}

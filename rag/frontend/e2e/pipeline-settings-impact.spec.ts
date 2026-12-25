@@ -40,7 +40,7 @@ for (const viewport of [
       await page.goto(target.path);
       await expect(page.getByText(target.text, { exact: false })).toBeVisible();
       // 取込済みの文書は再処理するまで変わらないことを、同じ文で案内する（#1001）。
-      await expect(page.getByText(target.text, { exact: false })).toContainText("取込済みの文書は再処理まで変わりません");
+      await expect(page.locator("[data-message-text]").filter({ hasText: target.text })).toContainText("取込済みの文書は再処理まで変わりません");
       await expectNoPageOverflow(page);
     });
   }

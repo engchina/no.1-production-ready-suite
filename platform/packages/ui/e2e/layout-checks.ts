@@ -1150,7 +1150,7 @@ export async function findMidSentenceWraps(page: EvaluatePage): Promise<MidSente
     while (walker.nextNode()) {
       const node = walker.currentNode as Text;
       const value = node.data;
-      const ends = Array.from(value.matchAll(/[。！？][。！？」』）]*(?=[\s\S]*\S)/g), (match) => match.index + match[0].length)
+      const ends = Array.from(value.matchAll(/[。！？]+(?![」』）]+[ぁ-ん])[」』）]*(?=[\s\S]*\S)/g), (match) => match.index + match[0].length)
         .filter((end) => value.slice(end).trim() !== "");
       const parent = node.parentElement;
       if (ends.length === 0 || !parent || !parent.checkVisibility({ visibilityProperty: true })) continue;

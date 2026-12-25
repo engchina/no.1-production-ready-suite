@@ -46,8 +46,10 @@ function collectBoundaries(text: string): number[] {
   while (index < text.length) {
     const char = text[index] ?? "";
     if (FULLWIDTH_TERMINATORS.has(char)) {
-      const end = skipWhile(text, skipWhile(text, index, FULLWIDTH_TERMINATORS), FULLWIDTH_CLOSERS);
-      boundaries.push(end);
+      const mark = skipWhile(text, index, FULLWIDTH_TERMINATORS);
+      const end = skipWhile(text, mark, FULLWIDTH_CLOSERS);
+      // 閉じ括弧の直後がひらがな（「…。」の〈窓口〉に）なら、引用の後へ文が続いている。
+      if (end === mark || !/[ぁ-ん]/u.test(text[end] ?? "")) boundaries.push(end);
       index = end;
     } else if (ASCII_TERMINATORS.has(char)) {
       const end = skipWhile(text, skipWhile(text, index, ASCII_TERMINATORS), ASCII_CLOSERS);
@@ -61,7 +63,7 @@ function collectBoundaries(text: string): number[] {
 }
 
 /**
- * 文末単位へ分割する。全角の文末の記号の後と、空白が続く半角の文末の記号の後だけで分ける。
+ * 文末単位へ分割する。全角の文末の記号の後（引用の後へ続く文を除く）と、空白が続く半角の文末の記号の後だけで分ける。
  * `Intl.Segmenter` は使わない（`シート名!42-45` や `1.」` の途中を文の終わりとみなすため。#7190）。
  */
 export function segmentMessageText(text: string): MessageTextSegment[] {
