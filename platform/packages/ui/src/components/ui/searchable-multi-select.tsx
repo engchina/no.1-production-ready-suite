@@ -18,6 +18,7 @@ import { CONTROL_HEIGHT_CLASS, type FieldWidth, fieldWidthClass } from "./contro
 import { useFieldWidthScope } from "./field-width-scope";
 import { Button } from "./button";
 import { FieldError } from "./field-error";
+import { focusPickerFromLabel } from "./label-focus";
 import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 import {
   DEFAULT_SEARCHABLE_SELECT_LABELS,
@@ -563,6 +564,11 @@ export function SearchableMultiSelect({
         <label
           id={labelId}
           htmlFor={id}
+          onClick={(event) => {
+            // 開いているときは閉じて、フォーカスを欄に置く（標準の select と同じ）。
+            if (open) close(false);
+            focusPickerFromLabel(event);
+          }}
           className={cn("flex items-center gap-2 text-sm font-medium text-fg", labelHidden && "sr-only")}
         >
           {label}

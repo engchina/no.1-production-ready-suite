@@ -210,6 +210,20 @@ import { DEFAULT_ROADMAP_LABEL, RoadmapBadge, SelectField } from "@production-re
 - 使っている所: RAG の処理レシピの「文書解析」（Dots.OCR）。`RoadmapBadge` は RAG の文書解析の使用エンジンのカード。
 - 単体テストは `packages/ui/tests/select-field.test.tsx`、動きは RAG の e2e（`document-processing-config.spec.ts`）。
 
+### 選択欄のラベルを押したとき（#7182）
+
+`SelectField`・`SearchableSelectField`・`SearchableMultiSelect` と、それらに `FieldLabel` で付けたラベルに共通の動きです。処理は `packages/ui/src/components/ui/label-focus.ts` の 1 か所にあります。
+
+| 決めたこと | 理由 |
+|---|---|
+| ラベルを押しても一覧を開かず、欄へフォーカスだけ移す。続けて ↓ で開ける | 選択欄の本体は `<button>` で、何もしなければブラウザがラベルの click をボタンへ伝えて一覧が開く。ブラウザの標準の `<select>`・W3C APG の select-only combobox・`TextField` と同じ動きにそろえる |
+| 移した先にフォーカスの枠を必ず出す（`focus({ focusVisible: true })`） | 本文の `main` は `tabindex=-1` で、押した瞬間にフォーカスがいったん `main` へ入る。そのままの `focus()` では枠が出ず、押しても何も起きないように見える |
+| 一覧が開いているときにラベルを押すと、閉じてフォーカスを欄に置く | ラベルは一覧の外側。標準の `<select>` と同じ |
+| 対象は `aria-haspopup` を持つボタンだけ。チェックボックス・`Switch`・ファイル選択のラベルは標準の動き（切り替わる・ファイルを選ぶ画面が開く）のまま | ラベルで切り替えられるのは標準の動きで、押せる範囲を広げている |
+
+- 一覧を開くボタンに `<label>` を手書きで付けず、部品のラベルか `FieldLabel` を使います。
+- 単体テストは `packages/ui/tests/label-focus.test.tsx`、実画面は RAG の e2e（`knowledge-base-searchable-select.spec.ts`）。
+
 ---
 
 ## ExecutionConfirmationField — **新規**（#379）
