@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { t } from "@/lib/i18n";
 import { useWorkspaceState } from "@/lib/workspace-state";
 
 /** 原文のファイル。`id` は文書 ID（Graph・Wiki・チャットの引用で同じ）。名前を出せないときは null。 */
 export type PickedFile = { id: string; name: string | null };
+/** 画面に出すファイル名。 */
+export const pickedFileName = (file: PickedFile) => file.name || t("fileScope.unnamed");
 /** 検索に当たったファイルと、当たった数。 */
 export type FileCount = PickedFile & { count: number };
 
@@ -15,7 +18,7 @@ function isSaved(value: unknown): value is Saved {
 }
 
 /**
- * 検索を絞るファイルの選択（D-7187）。Graph 検索と Wiki 検索で共有し、検索・回答プロファイルを変えると外れる。
+ * 選んだファイル（D-7187・D-7188）。Graph 検索・Wiki 検索・チャットで共有し、検索・回答プロファイルを変えると外れる。
  * `limit` は backend が返す上限（読み込む前は undefined）。
  */
 export function useFileScope(profileId: string, limit: number | undefined) {
@@ -45,4 +48,6 @@ export function useFileScope(profileId: string, limit: number | undefined) {
 }
 export type FileScope = ReturnType<typeof useFileScope>;
 /** 選択と、選択を変えて検索し直す操作。`candidates` は、いまの対象で検索に当たったファイル。 */
-export type FileScopeControl = { scope: FileScope; candidates: FileCount[]; onChange: (files: PickedFile[]) => void; busy: boolean };
+export type FileScopeControl = { scope: FileScope; candidates: FileCount[]; onChange: (files: PickedFile[]) => void; busy: boolean;
+  /** 欄の右端に置く操作（「チャットで質問する」）。 */
+  action?: ReactNode };

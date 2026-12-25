@@ -985,6 +985,52 @@ def test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conver
     )
 
 
+def test_selected_files_limit_every_question_and_unreadable_files_are_not_used(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """選んだファイルは質問ごとに同じ範囲で効き、見られないファイルは使わない。
+
+    決定 D-7188（docs/decisions/D-7188-chat-uses-selected-files.md）を確かめる。
+    """
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-files")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-files/messages/stream"
+
+    def send(*files: str, excluded: str = "") -> Any:
+        scope = {
+            "method": "only",
+            "selected": [_doc(key) for key in files],
+            "excluded": [_doc(key) for key in excluded],
+        }
+        return client.post(url, json={"content": "合成の質問", "file_scope": scope})
+
+    for _ in range(2):
+        assert send("A", "B").status_code == 200
+        assert _scope(filters[-1]) == (["A", "B"], []) and requireds[-1] == []
+    fake.unreadable_documents = {"B"}
+    assert send("A", "B").status_code == 200
+    assert _scope(filters[-1]) == (["A"], [])
+    # 使えるファイルが 1 つも無ければ、全体を探さずに断る。会話の除外も変えない。
+    sent = len(filters)
+    refused = send("B", excluded="C")
+    assert refused.status_code == 422 and "ファイルを選び直す" in refused.text
+    assert len(filters) == sent and not fake.excluded_documents.get("conv-files")
+    assert "合成 B.md" not in refused.text
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["wiki_sources", "wiki_source_mode", "wiki_run_id", "graph_source_id"],
+)
+def test_original_selection_is_not_part_of_the_chat_request(field: str) -> None:
+    """原文を選ぶ引数は持たない（D-7188）。"""
+    from app.schemas.chat import ChatMessageRequest
+
+    assert field not in ChatMessageRequest.model_fields
+
+
 def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) -> None:
     """選べる資料の数の上限と、絞る資料が無い送り直しは 422（検索も保存もしない。#5981・#6053）。"""
     fake = FakeChatOracle()
@@ -1007,7 +1053,7 @@ def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) 
     # すでに会話で外している資料だけを選んだ「選んだ資料だけで回答」は、絞る資料が無い。
     fake.excluded_documents["conv-limit"] = {"A": "合成 A.md"}
     stale = resend({"method": "only", "selected": [_doc("A")], "excluded": []})
-    assert stale.status_code == 422 and "回答に使う資料を選んでください。" in stale.text
+    assert stale.status_code == 422 and "この会話で外しています" in stale.text
     assert filters == [] and fake.messages["conv-limit"] == []
     # 上限を超えた要求は、外す資料も会話に足さない。
     assert fake.excluded_documents["conv-limit"] == {"A": "合成 A.md"}

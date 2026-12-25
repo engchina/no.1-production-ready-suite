@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-import type { FileScopeBody } from "@/lib/api";
+import { api, type FileScopeBody } from "@/lib/api";
 
 /**
  * 資料を選んで質問を送り直すための、画面（チャット・RAG 検索）の側の操作（#6053）。
@@ -18,6 +18,9 @@ export interface FileScopeActions {
 }
 
 export const FileScopeContext = createContext<FileScopeActions | null>(null);
+
+/** 一度に選べるファイルの上限（backend の設定）。 */
+export const fileScopeLimitsQuery = { queryKey: ["file-scope-limits"], queryFn: api.getFileScopeLimits, staleTime: 5 * 60_000 };
 
 /** 画面が送り直しを持たない場所（他の利用者の会話など）では null。 */
 export function useFileScope() {

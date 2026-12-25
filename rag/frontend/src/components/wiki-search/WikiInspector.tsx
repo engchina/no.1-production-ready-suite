@@ -1,6 +1,6 @@
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Info, Minus, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Info, Minus } from "lucide-react";
 import { Banner, Button, ExcerptContent, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
 import { GraphInspectorHeader } from "@production-ready/ui/graph-explorer";
 import { t } from "@/lib/i18n";
@@ -14,10 +14,8 @@ import type { WikiGraphEdge, WikiGraphNode } from "./wiki-graph-model";
 import { wikiNodeTitle } from "./WikiGraphView";
 import {
   sourceLocation,
-  sourcePick,
   wikiApi,
   type WikiDirection,
-  type WikiPick,
   type WikiScope,
 } from "./wiki-api";
 
@@ -108,12 +106,8 @@ interface Props {
   /** 隣接を図に展開する。無ければ操作を出さない（Wiki 検索で、図に無い原文。#5981）。 */
   expand?: () => void;
   collapse: () => void;
-  picks?: WikiPick[];
-  toggle?: (pick: WikiPick) => void;
   /** このファイルを選ぶ・外すボタン（Wiki 検索だけ）。 */
   pickFile?: ReactNode;
-  /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
-  selectionLimit: number;
   /** 図（関係図・一覧）を開いている間に、図に無いものを表示しているときの案内。 */
   outsideGraph?: string;
 }
@@ -153,7 +147,7 @@ export function WikiInspector(props: Props) {
   );
 }
 
-function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph, pickFile }: Props) {
+function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, expand, collapse, outsideGraph, pickFile }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)", false);
   const idPrefix = mobile ? "wiki-sheet-tabs" : "wiki-detail-tabs";
   const unit = node.kind === "unit";
@@ -176,9 +170,6 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
     enabled: node.kind === "document" || node.kind === "section",
     retry: false,
   });
-  const chosen = picks?.some((item) => item.id === node.id) ?? false;
-  const validAdd = chosen || (picks?.length ?? 0) < selectionLimit;
-  const limitId = useId();
   const items = (relations.data?.items ?? []).filter((row) => !filter || (row.relation === filter.relation && row.direction === filter.direction));
   const groups = new Map<string, { relation: WikiGraphRelation; direction: WikiDirection; count: number }>();
   for (const row of relations.data?.items ?? []) {
@@ -344,22 +335,11 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
       <div className="pr-graph-inspector-foot">
         {pickFile}
         {focus && <Button variant="secondary" size="sm" icon={Focus} onClick={focus}>{t("wiki.search.focus")}</Button>}
-        {unit && toggle && original.data && (
-          <Button variant="secondary" size="sm" icon={chosen ? Minus : Plus} disabled={!validAdd}
-            aria-describedby={validAdd ? undefined : limitId}
-            onClick={() => toggle(sourcePick(original.data))}>
-            {t(chosen ? "wiki.search.remove" : "wiki.search.add")}
-          </Button>
-        )}
         {expanded && <Button variant="secondary" size="sm" icon={Minus} onClick={collapse}>{t("wiki.search.collapse")}</Button>}
         {expand && (
           <Button variant="secondary" size="sm" icon={GitFork} onClick={expand}>
             {remaining > 0 && expanded ? t("wiki.graph.expandMore") : t(unit ? "wiki.search.expand" : "wiki.search.expandStructure")}
           </Button>
-        )}
-        {/* 押せない理由は常に出す（吹き出しに隠さない。messaging.md §3.8）。上限に達しても自動で入れ替えない。 */}
-        {unit && toggle && original.data && !validAdd && (
-          <p id={limitId} className="w-full text-xs text-fg-muted">{t("wiki.search.selectionLimit", { count: selectionLimit })}</p>
         )}
       </div>
     </>

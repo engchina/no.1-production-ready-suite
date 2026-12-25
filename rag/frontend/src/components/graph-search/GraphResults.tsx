@@ -17,7 +17,6 @@ import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources, revealing } from "./GraphFilters";
 import { GraphFind } from "./GraphFind";
 import { combine, layoutPath, type Direction, type Edge, type Layers, type Node, type Result, type Search } from "./graph";
-import { GraphChatButton } from "./GraphChatButton";
 import type { FileScopeControl } from "@/components/search/file-scope";
 import { FileScopeBar, PickFileButton } from "@/components/search/FileScopeBar";
 
@@ -45,7 +44,7 @@ function typeLabel(n: Node | Edge) {
 type Props = {
   /** 検索を絞るファイル（Graph 検索だけ）。 */
   files?: FileScopeControl;
-  profileId?: string; names?: Map<string, string>; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
+  profileId?: string; names?: Map<string, string>; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   /** 新しい検索の実行中の表示。前の結果の案内を、今の検索の失敗と読み違えないように置き換える（#7059）。検索ボタンが見えないときだけ spinner を出す。 */
   searching?: { label: string; spinner: boolean; paths: boolean };
   pathRequest?: Extract<Search, { op: "paths" }>;
@@ -60,7 +59,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void; onHide: (ids: readonly string[]) => void; onRestore: () => void;
 };
 
-export function GraphResults({ names, files, searching, full, profileId, question, layers, busy, action, pathRequest, onMore, growing, find, failure, back, onSearch, onCollapse, onHide, onRestore }: Props) {
+export function GraphResults({ names, files, searching, full, profileId, layers, busy, action, pathRequest, onMore, growing, find, failure, back, onSearch, onCollapse, onHide, onRestore }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -258,7 +257,6 @@ export function GraphResults({ names, files, searching, full, profileId, questio
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
           <SourceQuote>{e.text}</SourceQuote>
           {pickFile(e)}
-          <GraphChatButton profileId={profileId} evidence={e} question={question} name={sourceLabels.headings.get(e.id) ?? t("graph.evidence")} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>
@@ -330,7 +328,6 @@ export function GraphResults({ names, files, searching, full, profileId, questio
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 py-1">
-        {question && <GraphChatButton profileId={profileId} question={question} />}
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}
@@ -378,7 +375,6 @@ export function GraphResults({ names, files, searching, full, profileId, questio
                 <GraphSource heading={sourceLabels.headings.get(ref.id)} source={ref} />
                 <SourceQuote>{ref.text}</SourceQuote>
                 {pickFile(ref)}
-                <GraphChatButton profileId={profileId} evidence={ref} question={question} name={sourceLabels.headings.get(ref.id) ?? t("graph.evidence")} />
               </article>)}
             </ListScrollRegion>
             {!originals.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}

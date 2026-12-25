@@ -136,7 +136,7 @@ function paged<T>(items: T[]) {
 }
 /** `hits` は検索の結果の差し替え（記録する配信 `…/search/stream` と記録しない `…/search` の両方に効く）。 */
 type Controls = {
-  relations?: Related[]; failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; hits?: ReturnType<typeof unit>[];
+  relations?: Related[]; failRelations?: boolean; failSample?: boolean; dense?: boolean; hits?: ReturnType<typeof unit>[];
   /** 図に出す数（backend の共通の設定。#7177）と、文書の数・候補の上限で切れたときの件数。 */
   display?: { initial_nodes: number; expand_nodes: number; max_nodes: number }; documents?: number; candidateLimit?: number;
   /** 文書の間の参照の差し替え、案内がまだ無い（構築の前）、記録しない検索（ページ送り）・当たりの隣の失敗。 */
@@ -154,6 +154,7 @@ async function data(page: Page, options: Partial<Controls> = {}) {
   await page.route("**/api/search-answer-profiles**", (r) => r.fulfill({ json: ok(paged(profiles)) }));
   await page.route("**/api/chat/conversations**", (r) => r.fulfill({ json: ok(paged([])) }));
   await page.route("**/api/chat/models", (r) => r.fulfill({ json: ok([]) }));
+  await page.route("**/api/search/file-scope", (r) => r.fulfill({ json: ok({ selection_limit: 50 }) }));
   await page.route("**/api/documents**", (r) => r.fulfill({ json: ok(paged([])) }));
   await page.route("**/api/knowledge-bases**", (r) => r.fulfill({ json: ok(paged([kbDetail])) }));
   await page.route("**/api/knowledge-bases/kb-1", (r) => r.fulfill({ json: ok(kbDetail) }));
@@ -173,8 +174,7 @@ async function data(page: Page, options: Partial<Controls> = {}) {
     const limit = Number(q.get("limit") ?? 25);
     const slice = <T>(items: T[]) => ({ items: items.slice(offset, offset + limit), total: items.length, offset });
     const finish = (v: unknown) => r.fulfill({ json: ok(v) });
-    // 一度に選べる原文の上限（backend の設定。既定 10。#5981）。
-    if (end === "scope") return finish({ knowledge_bases: kbs, selection_limit: controls.limit ?? 10, file_limit: 50, graph_display: controls.display ?? DISPLAY });
+    if (end === "scope") return finish({ knowledge_bases: kbs, file_limit: 50, graph_display: controls.display ?? DISPLAY });
     if (end === "documents") return finish({ documents: files.slice(offset, offset + limit), status: "ok", has_more: offset + limit < files.length });
     if (end === "document-count") return finish({ total: files.length });
     if (end === "document-graph") {
@@ -299,12 +299,6 @@ function detail(page: Page, phone: boolean) {
 async function shot(page: Page, info: TestInfo, name: string, prefix = "") {
   if (process.env.WIKI_GRAPH_SHOTS) await page.screenshot({ path: process.env.WIKI_GRAPH_SHOTS + "/" + prefix + info.project.name + "-" + name + ".png" });
 }
-/** 外観の選好（共有 UI の ui-store が保存する値）を読み込みの前に入れておく。 */
-async function setDarkTheme(page: Page) {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
-  });
-}
 /** チャットの API（会話の作成と、中身の無い配信）。送った要求の本文は test が `waitForRequest` で読む。 */
 async function mockChatSend(page: Page) {
   const conversation = { id: "conv-1", search_answer_profile_id: profiles[0].id, title: null, status: "ACTIVE", message_count: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", messages: [] };
@@ -316,9 +310,11 @@ async function mockChatSend(page: Page) {
   });
 }
 const results = (page: Page) => page.getByRole("region", { name: "検索結果の一覧" });
-const selectedList = (page: Page) => page.getByRole("list", { name: "Wiki で選んだ原文" });
-/** 検索結果の行のチェックボックス（名前は行の名前を含む）。 */
-const rowCheckbox = (page: Page, n: number) => results(page).getByRole("checkbox", { name: "合成の原文 " + n + "を選ぶ", exact: true });
+/** 検索結果の行を開いて選ぶ（狭い幅では詳細のシートを閉じる）。 */
+async function pickRow(page: Page, n: number, phone: boolean) {
+  await results(page).getByRole("button", { name: new RegExp(`合成の原文 ${n}(?!\\d)`) }).click();
+  if (phone) await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
+}
 const relationCalls = (control: Controls) => control.calls.filter((u) => u.pathname.endsWith("/relations"));
 /** 検索する（結果は「関係図」から始まる。#7177）。 */
 async function search(page: Page, before?: () => Promise<void>) {
@@ -342,7 +338,7 @@ async function openKnowledgeBaseGraph(page: Page) {
   return page.getByTestId("wiki-graph-disclosure");
 }
 
-test("Wiki 検索は関係図から始まり、選ばなくても当たった原文と隣を出し、選んだ原文には印だけを付ける (#7177)", { tag: "@responsive" }, async ({ page }, info) => {
+test("Wiki 検索は関係図から始まり、選ばなくても当たった原文と隣を出す (#7177)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   // 当たりは 60 件、原文 1 の隣のうち 20 件は当たっていない原文。
   const outside = Array.from({ length: 20 }, (_, i) => ({ ...related[i], unit: unit(200 + i) }));
@@ -372,79 +368,31 @@ test("Wiki 検索は関係図から始まり、選ばなくても当たった原
   }
   expect(control.calls).toHaveLength(callsBeforeLayout);
   await expectOpensReadable(page, canvas);
-  // 「検索結果」で選んでも、ページを移っても、図のノードは変わらない（印だけが付く）。
+  // 「検索結果」のページを移っても、図のノードは変わらない。
   await page.getByRole("tab", { name: "検索結果" }).click();
   await expect(page.getByText("全 60 件")).toBeVisible();
   await expect(page.getByText("検索の候補は、キーワードと意味のそれぞれで 100 件までです。")).toBeVisible();
   const list = results(page);
-  await expect(list.getByRole("checkbox")).toHaveCount(25);
-  // チェックボックスの押せる範囲（行の左の欄）は、タッチの最小の幅（44px）以上。
-  const hitArea = await rowCheckbox(page, 1).locator("xpath=..").boundingBox();
-  expect(hitArea!.width).toBeGreaterThanOrEqual(44);
-  expect(hitArea!.height).toBeGreaterThanOrEqual(44);
+  await expect(list.getByRole("listitem")).toHaveCount(25);
+  // 絞り込みはファイルで行い、原文を選ぶ操作は持たない（D-7188）。
+  await expect(list.getByRole("checkbox")).toHaveCount(0);
   await shot(page, info, "wiki-list");
-  await rowCheckbox(page, 1).check();
-  await rowCheckbox(page, 2).check();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("2 / 10 件");
   const pager = page.getByRole("navigation", { name: "検索結果の一覧" });
   await pager.getByRole("button", { name: "次へ", exact: true }).click();
   await expect(list.getByRole("button", { name: /合成の原文 26/ })).toBeVisible();
-  await rowCheckbox(page, 26).check();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 10 件");
-  await expect(selectedList(page).getByRole("listitem")).toHaveCount(3);
-  await pager.getByRole("button", { name: "前へ", exact: true }).click();
-  await expect(rowCheckbox(page, 1)).toBeChecked();
-  await expect(list.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await page.getByRole("tab", { name: "関係図" }).click();
-  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んだ原文 3");
-  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 77");
+  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 80");
   expect(await graphCount(canvas, "nodes")).toBe(80);
-  // 検索に当たった原文（選んだ原文を含む）は、図でも検索一致の輪を付ける。隣には付けない。
+  // 検索に当たった原文は、図でも検索一致の輪を付ける。隣には付けない。
   await expect.poll(() => canvas.locator(":scope > div").first().evaluate((el) => {
     const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): { length: number } } } })._cyreg.cy;
     return cy.nodes(".matched").length;
   })).toBe(60);
-  // 凡例の「選んだ原文」と「原文」の印は違う色（塗り）。図では大きさとチェックでも区別する。
-  const swatch = (kind: string) => page.getByTestId("wiki-graph-kind-" + kind).locator("span[aria-hidden]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await swatch("picked")).not.toBe(await swatch("unit"));
-  await shot(page, info, "wiki-graph-picked");
-  // 「図の一覧」は図と同じノード。選んだ原文は種類で分かる。当たっていない隣も詳細から選べる。
+  // 「図の一覧」は図と同じノードで、当たっていない隣も出す。
   await page.getByRole("tab", { name: "図の一覧" }).click();
   await expect(page.getByText("全 80 件")).toBeVisible();
-  await expect(nodeList(page).getByRole("row", { name: /合成の原文 1(?!\d)/ })).toContainText("選んだ原文");
   await shot(page, info, "wiki-node-list");
-  await nodeList(page).getByRole("button", { name: /^合成の原文 3(?!\d)/ }).click();
-  const panel = detail(page, phone);
-  await expect(panel.getByText("照合済みの合成原文 3。")).toBeVisible();
-  await panel.getByRole("button", { name: "原文を選ぶ" }).click();
-  await expect(panel.getByRole("button", { name: "選択から外す" })).toBeVisible();
-  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("4 / 10 件");
-  // タグの × で外しても、図のノードは減らない。
-  await selectedList(page).getByRole("button", { name: /を外す$/ }).first().click();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 10 件");
-  await expect(page.getByText("全 80 件")).toBeVisible();
-  // チャットへ渡す。戻るボタンは実際の戻り先（Wiki 検索）を示し、選択は残る。
-  await page.getByRole("button", { name: "チャットで質問" }).click();
-  await expect(page.locator("#chat-composer")).toHaveValue("資料の確認方法");
-  await expect(selectedList(page).getByRole("listitem")).toHaveCount(3);
-  // 「Wiki 検索に戻る」は選んだ原文を戻すが、検索は送り直さない（「検索」を押すと選んだ状態で結果を出す。#6132）。
-  const searchCalls = () => control.calls.filter(isMainSearch).length;
-  const beforeReturn = searchCalls();
-  await page.getByRole("button", { name: "Wiki 検索に戻る" }).click();
-  await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 10 件");
-  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toHaveCount(0);
-  expect(searchCalls()).toBe(beforeReturn);
-  await shot(page, info, "return-from-chat");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んだ原文 3");
-  // 「すべて外す」で選択を空にすると、選んだ原文の欄と印が消える。
-  await page.getByRole("button", { name: "すべて外す" }).click();
-  await expect(page.getByTestId("wiki-selected")).toHaveCount(0);
-  await expect(page.getByTestId("wiki-graph-node-kinds")).not.toContainText("選んだ原文");
-  await expect.poll(() => graphCount(canvas, "nodes")).toBe(80);
-  // 質問・結果・選んだ原文をまとめて消すボタンは持たない（#5967）。
+  // 質問と結果をまとめて消すボタンは持たない（#5967）。
   await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
@@ -678,140 +626,76 @@ test("「さらに表示」で足した文書と、展開で先に入ってい�
   await expect.poll(async () => (await elements()).edges).toContain("doc-1>doc-2");
 });
 
-test("上限に達すると、選んでいない行のチェックボックスと詳細の「原文を選ぶ」を押せなくして理由を出す", { tag: "@responsive" }, async ({ page }, info) => {
+test("Wiki で選んだファイルをチャットでもそのまま使い、送った後も残し、プロファイルを変えると外れる (D-7188)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
-  // 上限は backend が返す値（合成では 3 件）。
-  await data(page, { limit: 3 });
-  await begin(page);
-  const list = results(page);
-  for (const n of [1, 2, 3]) await rowCheckbox(page, n).check();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 3 件");
-  // 選んでいない行は押せない（自動で入れ替えない）。理由は一覧の上に常に出し、チェックボックスの説明にもなる。
-  await expect(list.getByRole("checkbox", { disabled: true })).toHaveCount(22);
-  const reason = page.getByTestId("wiki-selection-limit");
-  await expect(reason).toContainText("一度に選べる原文は 3 件までです。");
-  await expect(rowCheckbox(page, 4)).toBeDisabled();
-  await expect(rowCheckbox(page, 4)).toHaveAccessibleDescription(/一度に選べる原文は 3 件までです。/);
-  await expect(rowCheckbox(page, 1)).toBeEnabled();
-  await shot(page, info, "wiki-limit");
-  // 詳細の「原文を選ぶ」も押せず、同じ理由を出す。
-  await list.getByRole("button", { name: /合成の原文 4 / }).click();
-  const panel = detail(page, phone);
-  await expect(panel.getByRole("button", { name: "原文を選ぶ" })).toBeDisabled();
-  await expect(panel.getByText("一度に選べる原文は 3 件までです。")).toBeVisible();
-  await shot(page, info, "wiki-limit-detail");
-  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
-  // 1 件外すと、また選べる。
-  await rowCheckbox(page, 2).uncheck();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("2 / 3 件");
-  await expect(reason).toHaveCount(0);
-  await expect(list.getByRole("checkbox", { disabled: true })).toHaveCount(0);
-  await rowCheckbox(page, 4).check();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 3 件");
-  // 再読込では選択を戻さない（入力だけを戻す。#6132）。上限を超えた保存の切り詰めはナレッジベース詳細の図で確かめる。
-  await page.reload();
-  await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
-  await expect(page.getByTestId("wiki-selected")).toHaveCount(0);
-  await expectNoPageOverflow(page);
-});
-
-for (const mode of ["only", "mix"] as const) {
-  test(`チャットへ渡した原文は件数と使い方の選択を出し、要求に wiki_source_mode=${mode} を入れる`, { tag: "@responsive" }, async ({ page }, info) => {
-    const phone = info.project.name === "mobile";
-    await data(page);
-    await mockChatSend(page);
-    await begin(page);
-    for (const n of [1, 2, 3]) await rowCheckbox(page, n).check();
-    await page.getByRole("button", { name: "チャットで質問" }).click();
-    // 件数は見出しの後ろに出す（タグは 2 行までで、多いと総数が分からない。#5978）。
-    await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 10 件");
-    await expect(selectedList(page).getByRole("listitem")).toHaveCount(3);
-    // 既定は「選んだ原文だけで回答」。
-    const choice = page.getByRole("radiogroup", { name: "選んだ原文の使い方" });
-    await expect(choice.getByRole("radio", { name: "選んだ原文だけで回答" })).toBeChecked();
-    if (mode === "mix") {
-      await choice.getByRole("radio", { name: "選んだ原文に追加して探す" }).check();
-      await expect(choice.getByRole("radio", { name: "選んだ原文に追加して探す" })).toBeChecked();
-    }
-    // Wiki の原文の欄がある間、空の会話の案内は文字だけ（アイコンなし）で、会話の領域の中に収まる（375px でも切れない）。
-    const log = page.getByRole("log", { name: "会話" });
-    const hint = page.getByTestId("chat-empty-compact");
-    await expect(hint).toContainText("質問を入力して会話を始めます");
-    await expect(log.locator("svg")).toHaveCount(0);
-    const [logBox, hintBox] = [await log.boundingBox(), await hint.boundingBox()];
-    expect(hintBox!.y).toBeGreaterThanOrEqual(logBox!.y);
-    expect(hintBox!.y + hintBox!.height).toBeLessThanOrEqual(logBox!.y + logBox!.height + 0.5);
-    // 「Wiki 検索に戻る」は、広い画面ではタグの右、狭い画面ではタグの下の行（タグが幅いっぱいを使い、名前を切らない）。
-    const [tagsBox, backBox] = [await selectedList(page).boundingBox(), await page.getByRole("button", { name: "Wiki 検索に戻る" }).boundingBox()];
-    if (phone) {
-      expect(backBox!.y).toBeGreaterThanOrEqual(tagsBox!.y + tagsBox!.height - 0.5);
-      await expect(selectedList(page).getByRole("listitem").first()).toContainText(files[0].name);
-      const name = selectedList(page).getByRole("listitem").first().getByText(files[0].name, { exact: true });
-      expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    } else {
-      expect(backBox!.x).toBeGreaterThanOrEqual(tagsBox!.x + tagsBox!.width - 0.5);
-    }
-    if (mode === "only") {
-      await page.getByTestId("chat-wiki-sources").scrollIntoViewIfNeeded();
-      await shot(page, info, "chat-selected");
-    }
-    const sent = page.waitForRequest((request) => request.url().endsWith("/messages/stream") && request.method() === "POST");
-    await page.getByTestId("chat-run-stop").click();
-    const body = (await sent).postDataJSON() as { wiki_sources: { unit_id: string }[]; wiki_source_mode: string };
-    expect(body.wiki_source_mode).toBe(mode);
-    expect(body.wiki_sources.map((source) => source.unit_id)).toEqual([hash(1), hash(2), hash(3)]);
-  });
-}
-
-test("ダークテーマでも、選んだ原文の欄・図の選んだ原文の印・チャットの選択を読める", async ({ page }, info) => {
-  // 見た目は写し（WIKI_GRAPH_SHOTS）で確かめる。desktop だけ。
-  test.skip(info.project.name !== "desktop", "ダークテーマの写しは desktop だけ");
-  await setDarkTheme(page);
   await data(page);
   await mockChatSend(page);
-  await begin(page);
-  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
-  for (const n of [1, 2, 3]) await rowCheckbox(page, n).check();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 10 件");
-  await page.getByTestId("wiki-selected").scrollIntoViewIfNeeded();
-  await shot(page, info, "wiki-selected-3", "dark-");
-  await page.getByRole("tab", { name: "関係図" }).click();
-  const canvas = canvasOf(page);
-  await expect.poll(() => graphCount(canvas, "nodes")).toBe(60);
-  await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んだ原文 3");
-  // 凡例の「選んだ原文」と「原文」の印は違う色（塗り）。
-  const swatch = (kind: string) => page.getByTestId("wiki-graph-kind-" + kind).locator("span[aria-hidden]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await swatch("picked")).not.toBe(await swatch("unit"));
-  await page.getByTestId("wiki-graph-node-kinds").scrollIntoViewIfNeeded();
-  await shot(page, info, "wiki-graph", "dark-");
-  await page.getByRole("button", { name: "チャットで質問" }).click();
-  await expect(page.getByRole("radiogroup", { name: "選んだ原文の使い方" }).getByRole("radio", { name: "選んだ原文だけで回答" })).toBeChecked();
-  await shot(page, info, "chat-selected", "dark-");
+  const faq: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/approved-faq")) faq.push(request.url()); });
+  await search(page);
+  const field = page.locator("#file-scope");
+  await field.click();
+  await page.getByRole("listbox", { name: "ファイル" }).getByRole("option").nth(0).click();
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await expect(page.getByRole("tab", { name: /^検索結果/ })).toHaveText(/40/);
+  // 「チャットで質問する」は 1 つで、広い幅ではファイルの欄と同じ段の右端、狭い幅では欄の下に出す。
+  const ask = page.getByRole("button", { name: "チャットで質問する" });
+  await expect(ask).toHaveCount(1);
+  const [fieldBox, askBox] = [(await field.boundingBox())!, (await ask.boundingBox())!];
+  if (phone) expect(askBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
+  else expect(askBox.x).toBeGreaterThan(fieldBox.x + fieldBox.width);
+  await shot(page, info, "ask-chat");
+  await ask.click();
+
+  await expect(page.locator("#chat-composer")).toHaveValue("資料の確認方法");
+  const selected = page.getByTestId("chat-selected-files");
+  await expect(selected.getByTestId("selected-sources-count")).toHaveText("1 / 50 件");
+  await expect(selected.getByRole("list", { name: "選んだファイル" }).getByRole("listitem")).toHaveText([files[0].name]);
+  await expect(selected).toContainText("選んだファイルの中だけを探して回答します。");
+  // 選んだファイルの欄がある間、空の会話の案内は会話の領域の中に収まる（375px でも切れない）。
+  const [log, hint] = [(await page.getByRole("log", { name: "会話" }).boundingBox())!, (await page.getByTestId("chat-empty-compact").boundingBox())!];
+  expect(hint.y).toBeGreaterThanOrEqual(log.y);
+  expect(hint.y + hint.height).toBeLessThanOrEqual(log.y + log.height + 0.5);
+  await expectNoPageOverflow(page);
+  await shot(page, info, "chat-selected");
+
+  const send = async () => {
+    const sent = page.waitForRequest((request) => request.url().endsWith("/messages/stream") && request.method() === "POST");
+    await page.getByTestId("chat-run-stop").click();
+    return (await sent).postDataJSON() as Record<string, unknown>;
+  };
+  const body = await send();
+  expect(body.file_scope).toEqual({ method: "only", selected: [{ document_id: "doc-0", file_name: files[0].name }], excluded: [] });
+  // ファイルの中から答えるので、登録済み Q&A の候補は照会しない。
+  expect(faq).toEqual([]);
+  // 送った後も選択は残り、Wiki 検索へ戻っても同じ。
+  await expect(selected).toBeVisible();
+  await page.goto("/wiki-search");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(field).toContainText(files[0].name);
+
+  // すべて外すと、今までどおり全体から探す。
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "すべて外す" }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(page.locator("#chat-composer")).toBeFocused();
+  await page.locator("#chat-composer").fill("合成の質問");
+  expect(await send()).not.toHaveProperty("file_scope");
 });
 
-test("ナレッジベース詳細の図から選ぶ原文にも、上限と件数の表示が効く", { tag: "@responsive" }, async ({ page }, info) => {
-  const phone = info.project.name === "mobile";
-  const control = await data(page, { limit: 1 });
-  await page.route("**/api/wiki-search/profiles-for-kb/**", (r) => r.fulfill({ json: ok([{ id: profiles[0].id, name: profiles[0].name }]) }));
-  const area = await openKnowledgeBaseGraph(page);
-  const canvas = canvasOf(page);
-  await expect.poll(() => graphCount(canvas, "nodes")).toBe(30);
-  // 選ぶ操作を出す前に、範囲（上限）を読む。
-  expect(control.calls.some((u) => u.pathname.endsWith("/wiki/explore/scope"))).toBe(true);
-  await page.locator("#wiki-graph-find").fill("合成");
-  await expect(page.getByTestId("wiki-graph-find-nav")).toContainText("1 / 25");
-  const panel = detail(page, phone);
-  if (phone) await page.getByRole("button", { name: "詳細を開く" }).click();
-  await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
-  await panel.getByRole("button", { name: "原文を選ぶ" }).click();
-  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
-  await expect(area.getByTestId("selected-sources-count")).toHaveText("1 / 1 件");
-  // 上限に達したら、ほかの原文の「原文を選ぶ」は押せず、理由を出す。
-  await area.getByRole("button", { name: "次の一致へ" }).click();
-  if (phone) await page.getByRole("button", { name: "詳細を開く" }).click();
-  await expect(panel.getByText("照合済みの合成原文 2。")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "原文を選ぶ" })).toBeDisabled();
-  await expect(panel.getByText("一度に選べる原文は 1 件までです。")).toBeVisible();
+test("チャットで検索・回答プロファイルを変えると、選んだファイルを外す (D-7188)", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "動きは幅で変わらない");
+  await data(page);
+  await search(page);
+  await page.locator("#file-scope").click();
+  await page.getByRole("listbox", { name: "ファイル" }).getByRole("option").nth(0).click();
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await page.getByRole("button", { name: "チャットで質問する" }).click();
+  await expect(page.getByTestId("chat-selected-files")).toBeVisible();
+  for (const profile of [profiles[1], profiles[0]]) {
+    await selectSearchAnswerProfile(page, profile.name);
+    await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);
+  }
 });
 
 test("ナレッジベース詳細は参照の多い順に文書で開き、キーボードで展開し、図内検索の当たりを足してクリアできる", { tag: "@responsive" }, async ({ page }, info) => {
@@ -944,7 +828,7 @@ test("原文の関係は 1 回で取り切り、図に無い原文からも展�
   await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
   const panel = detail(page, phone);
   // 関係は「関係」のタブを開くまで読まない（選ぶたびに読むと、原文・線の照会と重なる。#5966）。
-  await expect(panel.getByRole("button", { name: "原文を選ぶ" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "関連を展開" })).toBeVisible();
   expect(relationCalls(control)).toHaveLength(0);
   await panel.getByRole("tab", { name: "関係", exact: true }).click();
   // 関係の一覧は詳細の中でも共通のページング（25 件）。
@@ -983,78 +867,22 @@ test("原文の関係は 1 回で取り切り、図に無い原文からも展�
   await expectNoPageOverflow(page);
 });
 
-test("原文を選ぶと「チャットで質問」が画面の下端に出て、結果の枠とフォーカスはその上に収まる（#7144）", { tag: "@responsive" }, async ({ page }, info) => {
+test("結果のページ送りは画面に収まり、375px ではタブ 3 つと全画面のボタンが 1 段に収まる（#7144）", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   await data(page);
-  for (const size of phone ? [{ width: 375, height: 812 }] : [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
-    await page.setViewportSize(size);
-    await begin(page);
-    for (const n of [1, 2, 3]) await rowCheckbox(page, n).check();
-    const bar = page.locator(".wiki-selected-footer");
-    // スクロールしなくても、欄の全部が表示範囲に入る（toBeInViewport は動かさずに測る）。
-    await expect(page.getByRole("button", { name: "チャットで質問" })).toBeInViewport({ ratio: 1 });
-    await expect(bar).toBeInViewport({ ratio: 0.99 }); // 1px 未満の端数は許す
-    // Tab で結果の行とページ送りへ移っても、固定した欄の下に隠れない（WCAG 2.2 の 2.4.11）。
-    await rowCheckbox(page, 1).focus();
-    const pager = page.getByRole("navigation", { name: "検索結果の一覧" });
-    for (let i = 0; i < 60; i += 1) {
-      await page.keyboard.press("Tab");
-      const state = await page.evaluate(() => {
-        const el = document.activeElement!;
-        const footer = document.querySelector(".wiki-selected-footer")!;
-        return { inBar: footer.contains(el), below: el.getBoundingClientRect().bottom - footer.getBoundingClientRect().top };
-      });
-      if (state.inBar) break;
-      expect(state.below, `${size.width}px の ${i + 1} 回目の Tab`).toBeLessThanOrEqual(1);
-    }
-    await expect(pager.getByRole("button", { name: "次へ", exact: true })).toBeVisible();
-    await expectNoPageOverflow(page);
-  }
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1920, height: 1080 });
+  await begin(page);
+  await expectNoPageOverflow(page);
   if (phone) {
-    // タブ 3 つと全画面のボタンが 1 段に収まり、横に切れない。
     const tablist = page.getByRole("tablist", { name: "検索結果と関係" });
     expect(await tablist.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     const [tabs, full] = [await tablist.boundingBox(), await page.getByRole("button", { name: "全画面で表示" }).boundingBox()];
     expect(full!.y).toBeLessThan(tabs!.y + tabs!.height);
     expect(full!.x).toBeGreaterThanOrEqual(tabs!.x + tabs!.width);
   } else {
-    // 1080px の高さでは、結果の枠の下端（ページ送り）も欄の上に見える。
-    const pager = page.getByRole("navigation", { name: "検索結果の一覧" });
     await page.evaluate(() => { for (const el of document.querySelectorAll("*")) el.scrollTop = 0; });
-    await expect(pager).toBeInViewport({ ratio: 1 });
-    expect((await pager.boundingBox())!.y + (await pager.boundingBox())!.height).toBeLessThanOrEqual((await page.locator(".wiki-selected-footer").boundingBox())!.y + 1);
+    await expect(page.getByRole("navigation", { name: "検索結果の一覧" })).toBeInViewport({ ratio: 1 });
   }
-  // 全画面でも、どのタブを開いても欄が見える（詳細の本文が画面より高くても流れない）。
-  if (!phone) await page.setViewportSize({ width: 1366, height: 560 });
-  await page.getByTestId("graph-fullscreen").click();
-  await expect(page.locator("[data-graph-screen]")).toBeVisible();
-  for (const name of [/^関係図/, /^図の一覧/, /^検索結果/]) {
-    await page.getByRole("tab", { name }).click();
-    await expect(page.getByRole("button", { name: "チャットで質問" })).toBeInViewport({ ratio: 1 });
-    if (phone || !name.test("図の一覧")) continue;
-    // 詳細の本文が画面より高くても、詳細の操作は欄に隠れない。
-    await nodeList(page).getByRole("button", { name: /合成の原文 1(?!\d)/ }).click();
-    await detail(page, phone).getByRole("tab", { name: "関係" }).click();
-    await expect(detail(page, phone).getByRole("listitem").nth(9)).toBeAttached();
-    const gap = () => page.evaluate(() => document.querySelector(".wiki-selected-footer")!.getBoundingClientRect().top
-      - document.querySelector(".pr-graph-inspector-foot")!.getBoundingClientRect().bottom);
-    await expect.poll(gap).toBeGreaterThanOrEqual(-1);
-  }
-  await page.getByTestId("graph-fullscreen").click();
-  if (phone) {
-    // 行を開いて閉じた後に出る「詳細を開く」も、Tab で移ると欄の上に出る。
-    await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
-    await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
-    const reopen = page.getByRole("button", { name: "詳細を開く" });
-    await page.getByRole("navigation", { name: "検索結果の一覧" }).getByRole("button", { name: "次へ", exact: true }).focus();
-    for (let i = 0; i < 4 && !(await reopen.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
-    await expect(reopen).toBeFocused();
-    await expect.poll(() => reopen.evaluate((el) => document.querySelector(".wiki-selected-footer")!.getBoundingClientRect().top
-      - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-1);
-  }
-  // 低い画面（拡大表示を含む）では、内容を覆わないように固定しない。
-  await page.setViewportSize({ width: phone ? 375 : 1366, height: 400 });
-  await expect(page.locator(".wiki-selected-footer")).toHaveCSS("position", "static");
 });
 
 test("関係の一覧は種類と名前を 1 行に並べ、文書名は別の文書のときだけ出す（#7144）", { tag: "@responsive" }, async ({ page }, info) => {
@@ -1118,55 +946,6 @@ test("関係の読み込みの失敗は詳細の同じ場所で再試行でき�
   await page.reload();
   await expect(page.locator("#wiki-question")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Wiki 検索" })).toHaveCount(0);
-});
-
-test("原文の照合の失敗の「再試行」の間は失敗の表示を残し、押した「再試行」だけが回る", async ({ page }, info) => {
-  await data(page);
-  // 後から登録した route が先に呼ばれる。1 件目の原文の照合を失敗させ、再試行の応答は止める（#5955）。
-  let failing = true;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(new RegExp(`/units/${hash(1)}(?:\\?|$)`), async (r) => {
-    if (failing) return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
-    await held;
-    return r.fallback();
-  });
-  await begin(page);
-  // 照合に失敗すると選択は外れるので、check() ではなく押すだけにする。
-  await rowCheckbox(page, 1).click();
-  // 失敗の表示は検索結果の一覧の直前（一覧の領域の外）に出る。
-  const failure = page.getByRole("tabpanel", { name: "検索結果" }).locator("[data-failure-layout]");
-  const retry = failure.getByRole("button", { name: "再試行" });
-  await expect(retry).toBeVisible();
-  failing = false;
-  await retry.click();
-  await expect(retry).toHaveAttribute("aria-busy", "true");
-  await expect(failure).toBeVisible();
-  await expect(page.locator(".pr-spinner")).toHaveCount(1);
-  await expect(retry.locator(".pr-spinner")).toHaveCount(1);
-  await info.attach("wiki-pick-retry", { body: await page.screenshot(), contentType: "image/png" });
-  release();
-  await expect(failure).toHaveCount(0);
-  await expect(rowCheckbox(page, 1)).toBeChecked();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("1 / 10 件");
-});
-
-test("原文の読み込み中に詳細を別の行へ移しても、選んだ原文が選択に入る (#7151)", async ({ page }, info) => {
-  test.skip(info.project.name === "mobile", "一覧と詳細を並べて出す幅で確かめる");
-  await data(page);
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(new RegExp(`/units/${hash(1)}(?:\\?|$)`), async (r) => { await held; return r.fallback(); });
-  await begin(page);
-  // 詳細が原文を読み始めてから同じ原文を選び、読み終わる前に詳細を別の行へ移す。
-  await results(page).getByRole("button", { name: /合成の原文 1(?!\d)/ }).click();
-  await rowCheckbox(page, 1).click();
-  await results(page).getByRole("button", { name: /合成の原文 2(?!\d)/ }).click();
-  await expect(page.getByRole("complementary", { name: "詳細" }).getByRole("heading", { name: "合成の原文 2", exact: true })).toBeVisible();
-  release();
-  await expect(rowCheckbox(page, 1)).toBeChecked();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("1 / 10 件");
-  await expect(page.locator("[data-failure-layout]")).toHaveCount(0);
 });
 
 test("検索中の回転は 1 つだけで、検索の条件の行のボタンは「検索」だけ", { tag: "@responsive" }, async ({ page }, info) => {
@@ -1233,7 +1012,7 @@ test("検索できるナレッジベースが無いプロファイルで Enter �
   await data(page);
   // プロファイル B は検索できるナレッジベースが無い。
   await page.route(new RegExp(`/api/wiki-search/profiles/${profiles[1].id}/scope(?:\\?.*)?$`), (r) =>
-    r.fulfill({ json: ok({ knowledge_bases: [], selection_limit: 10, graph_display: DISPLAY }) }),
+    r.fulfill({ json: ok({ knowledge_bases: [], graph_display: DISPLAY }) }),
   );
   await page.goto("/wiki-search");
   await selectSearchAnswerProfile(page, profiles[1].name);
@@ -1322,7 +1101,6 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
     relations: [...related.slice(0, 3), { ...related[0], relation: "warning" }].map((item) => ({ ...item, unit: { ...item.unit!, ...long } })),
   });
   await begin(page);
-  await rowCheckbox(page, 1).check();
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
   await expect.poll(() => graphCount(canvas, "edges")).toBeGreaterThan(0);
@@ -1405,7 +1183,6 @@ test("狭い画面の詳細のシートは、一覧からノードを開いて�
   test.skip(info.project.name !== "mobile", "詳細を下のシートに出す幅で確かめる");
   await data(page);
   await begin(page);
-  await rowCheckbox(page, 1).check();
   await page.getByRole("tab", { name: "関係図" }).click();
   await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(1);
   // 画布の点は DOM に無いので、複数のノードの選択は図の選択（Cytoscape）で起こす。
@@ -1432,7 +1209,6 @@ test("詳細の「選択を中心に表示」は、見えているノードも�
   test.skip(info.project.name === "mobile", "詳細と図を並べて出す幅で確かめる");
   await data(page);
   await begin(page);
-  await rowCheckbox(page, 1).check();
   await page.getByRole("tab", { name: "関係図" }).click();
   await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(5);
   type Cy = { width(): number; height(): number; zoom(v?: number): number; elements(s: string): { unselect(): void }; nodes(s?: string): { filter(f: (n: Node) => boolean): Node[]; length: number; [index: number]: Node } };
@@ -1455,8 +1231,11 @@ test("詳細の「選択を中心に表示」は、見えているノードも�
     return { x: p.x, y: p.y, cx: cy.width() / 2, cy: cy.height() / 2, zoom: cy.zoom() };
   });
   const buttons = page.getByRole("button", { name: "選択を中心に表示", exact: true });
+  const wide = await host.evaluate((el) => (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy.width());
   await pickFar();
   await expect(buttons).toHaveCount(2);
+  // 詳細が開くと画布が狭くなる。狭くなった後の中心を基準にする。
+  await expect.poll(async () => (await where()).cx * 2).toBeLessThan(wide);
   const before = await where();
   expect(Math.hypot(before.x - before.cx, before.y - before.cy)).toBeGreaterThan(80);
   await shot(page, info, "wiki-center-before");
@@ -1480,7 +1259,6 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   const phone = info.project.name === "mobile";
   const control = await data(page, { hits: Array.from({ length: 6 }, (_, n) => unit(n)), relations: related.slice(0, 5) });
   await begin(page);
-  await rowCheckbox(page, 1).check();
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
   await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
@@ -1488,7 +1266,7 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   type Point = { x: number; y: number };
   type Node = { id(): string; renderedPosition(): Point; selected(): boolean };
   type Cy = { width(): number; height(): number; getElementById(id: string): Node; nodes(selector?: string): Node[] & { map<T>(f: (n: Node) => T): T[] } };
-  // 選んだ原文（種類「選んだ原文」）と、その次の段の原文（種類「原文」）。画布の中は DOM に無いので、位置は図から読む。
+  // 当たりの原文 2 つ。画布の中は DOM に無いので、位置は図から読む。
   const at = (id: string) => host.evaluate((el, wanted) => {
     const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
     const node = cy.getElementById(wanted);
@@ -1500,7 +1278,7 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   let last = await at(neighbor);
   await expect.poll(async () => { const next = await at(neighbor); const same = Math.hypot(next.x - last.x, next.y - last.y) < 0.5; last = next; return same; }).toBe(true);
   await page.getByRole("button", { name: "図全体を収める", exact: true }).click();
-  // 広い画面は選んだ原文を選んだ状態で開くので、選択を外してから始める（Escape）。
+  // 選択を外してから始める（Escape）。
   await canvas.focus();
   await page.keyboard.press("Escape");
   await expect.poll(selectedIds).toEqual([]);
@@ -1644,7 +1422,7 @@ test("詳細は「検索結果」だけ初めから開き、図では選ぶと�
   await begin(page);
   const details = page.getByRole("complementary", { name: "詳細" });
   await expect(details).toBeVisible();
-  await rowCheckbox(page, 1).check();
+  await pickRow(page, 1, false);
   await page.getByRole("tab", { name: "関係図" }).click();
   await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(1);
   await expect(details).toBeVisible();
@@ -1663,7 +1441,7 @@ test("Wiki 検索はビューに応じて 2 列比を切り替え、前後移動
   await data(page, { display });
   // 単一 KB のプロファイルを模擬して、検索条件の KB 欄と一覧行の KB 名が省略されることを確かめる。
   await page.route(/\/api\/wiki-search\/profiles\/[^/]+\/scope(?:\?.*)?$/, (r) =>
-    r.fulfill({ json: ok({ knowledge_bases: [kbs[0]], selection_limit: 10, graph_display: display }) }),
+    r.fulfill({ json: ok({ knowledge_bases: [kbs[0]], graph_display: display }) }),
   );
   await begin(page);
   await expect(page.locator("#wiki-search-kb")).toHaveCount(0);
@@ -1783,18 +1561,15 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
   if (!phone) expect(kbBox!.x - (profileBox!.x + profileBox!.width)).toBeLessThan(40);
   await shot(page, info, "restore-before");
   await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
-  await detail(page, phone).getByRole("button", { name: "原文を選ぶ" }).click();
   if (phone) await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
-  await expect(page.getByTestId("wiki-selected")).toBeVisible();
   const searches = () => control.calls.filter(isMainSearch).length;
   const before = searches();
   await page.goto("/history");
   await page.goto("/wiki-search");
   await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
   await expect(page.getByRole("button", { name: /検索・回答プロファイル/ })).toContainText(profiles[0].name);
-  // 結果・選んだ原文は初期化し、「検索」を押すまで検索しない。
+  // 結果は初期化し、「検索」を押すまで検索しない。
   await expect(page.getByText("検索結果と関係")).toHaveCount(0);
-  await expect(page.getByTestId("wiki-selected")).toHaveCount(0);
   await page.waitForTimeout(500);
   expect(searches()).toBe(before);
   await shot(page, info, "restore-after");
@@ -1841,14 +1616,13 @@ test("題名がファイル名のままの原文単位でも、詳細の見出�
   await expect(panel.getByText(name)).toHaveCount(2);
 });
 
-test("固定した点は放射状・階層・力学の配置と再配置で動かず、メニューで解除できる", { tag: "@responsive" }, async ({ page }) => {
+test("固定した点は放射状・階層・力学の配置と再配置で動かず、メニューで解除できる", { tag: "@responsive" }, async ({ page }, info) => {
   await data(page);
   await begin(page);
-  await rowCheckbox(page, 1).check();
+  await pickRow(page, 1, info.project.name === "mobile");
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
   await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
-  await page.getByTestId("wiki-graph-kind-picked").click();
   const menu = page.getByTestId("wiki-graph-selection-menu");
   const selected = () => canvas.locator(":scope > div").first().evaluate((el) => {
     type Node = { id(): string; locked(): boolean; position(): { x: number; y: number } };
@@ -1873,10 +1647,10 @@ test("固定した点は放射状・階層・力学の配置と再配置で動�
   expect((await selected())[0].locked).toBe(false);
 });
 
-test("自動テーマの図は OS の変更で塗りと輪を更新し、選択と位置を保つ", { tag: "@responsive" }, async ({ page }) => {
+test("自動テーマの図は OS の変更で塗りと輪を更新し、選択と位置を保つ", { tag: "@responsive" }, async ({ page }, info) => {
   await data(page);
   await begin(page);
-  await rowCheckbox(page, 1).check();
+  await pickRow(page, 1, info.project.name === "mobile");
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
   await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
@@ -1885,27 +1659,24 @@ test("自動テーマの図は OS の変更で塗りと輪を更新し、選択�
     document.documentElement.classList.remove("light", "dark");
     document.documentElement.dataset.theme = "auto";
   });
-  await page.getByTestId("wiki-graph-kind-picked").click();
-  const status = () => canvas.locator(":scope > div").first().evaluate((el) => {
+  const status = () => canvas.locator(":scope > div").first().evaluate((el, id) => {
     type Node = {
-      data(name: string): string;
       position(): { x: number; y: number };
       selected(): boolean;
       hasClass(name: string): boolean;
       style(key: string): string;
     };
-    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): Node[] } } })._cyreg.cy;
-    const node = cy.nodes('[kind = "picked"]')[0];
+    const cy = (el as unknown as { _cyreg: { cy: { getElementById(id: string): Node } } })._cyreg.cy;
+    const node = cy.getElementById(id);
     return {
-      checked: node.data("display").startsWith("✓"),
       selected: node.selected(),
       matched: node.hasClass("matched"),
       fill: node.style("background-color"),
       ring: node.style("underlay-color"),
       position: node.position(),
     };
-  });
-  await expect.poll(status).toMatchObject({ checked: true, selected: true, matched: true });
+  }, hash(1));
+  await expect.poll(status).toMatchObject({ selected: true, matched: true });
   const light = await status();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(async () => (await status()).fill).not.toBe(light.fill);
@@ -1920,7 +1691,6 @@ test("全画面が許可されなくても図と一覧を切り替え、元の�
   await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error()); });
   await data(page);
   await begin(page);
-  await rowCheckbox(page, 1).check();
   await page.getByRole("tab", { name: "関係図" }).click();
   const button = page.getByTestId("graph-fullscreen");
   const surface = page.locator(".pr-graph-surface").first();
@@ -1952,14 +1722,13 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
         await page.evaluate(async () => {
           const family = getComputedStyle(document.body).fontFamily;
           for (const weight of [400, 500, 600, 700]) {
-            await document.fonts.load(weight + " 14px " + family, "合成の原文 123456 参照 例外 ✓");
+            await document.fonts.load(weight + " 14px " + family, "合成の原文 123456 参照 例外");
           }
           await document.fonts.ready;
         });
         await page.evaluate(seedVisualLayout);
       });
       await page.getByRole("tab", { name: "検索結果" }).click();
-      await rowCheckbox(page, 1).check();
       await page.getByRole("tab", { name: "関係図" }).click();
       await page.getByTestId("graph-fullscreen").click();
       const canvas = page.locator("[data-graph-explorer]").first();

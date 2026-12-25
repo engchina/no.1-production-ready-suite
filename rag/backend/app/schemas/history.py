@@ -170,7 +170,7 @@ class RunDetail(RunSummary):
     graph_diagnostics: GraphDiagnostics | None = None
     # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     wiki_search: RunWikiSearch | None = None
-    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。
+    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#7188 より前の記録だけ）。
     wiki_run_id: str | None = None
     # モデルの呼び出しの回数と利用量（#3419）。この機能より前の記録・trace の始まる前に失敗した
     # 実行は None（画面は「未計測」）。LLM を呼ばなかった実行は requests=0 の実測。

@@ -6,10 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 
-from fastapi import HTTPException
-
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
-from app.clients.graph_query import GraphHead, GraphSource, graph_head, locate_sources
+from app.clients.graph_query import GraphHead, GraphSource
 from app.clients.oracle import (
     _NATIVE_SCOPE_JOINS,
     _SEARCH_HIT_COLUMNS,
@@ -173,69 +171,3 @@ async def graph_answer(
     oracle: OracleClient, request: SearchRequest, *, depth: int, per_document: int
 ) -> GraphAnswer | None:
     return await oracle._run_transaction(lambda conn: _read(conn, request, depth, per_document))
-
-
-@dataclass(frozen=True)
-class GraphHandoff:
-    """Graph で指定された原文だけで回答する。ブラウザーの本文・版・所属は使わない。"""
-
-    profile_id: str
-    source_ids: tuple[str, ...]
-    chunks: tuple[RetrievedChunk, ...]
-    chunk_sources: dict[str, str]
-    only: bool = True
-    run_id: None = None
-    read_window: None = None
-
-    async def recheck(self, oracle: OracleClient, filters: Mapping[str, str]) -> None:
-        other = await select_graph_sources(oracle, self.profile_id, self.source_ids, filters)
-        if [(c.chunk_id, c.text) for c in other.chunks] != [
-            (c.chunk_id, c.text) for c in self.chunks
-        ]:
-            raise HTTPException(409, "選んだ原文を確認できません。")
-
-
-async def select_graph_source(
-    oracle: OracleClient, profile_id: str, source_id: str, filters: Mapping[str, str]
-) -> GraphHandoff:
-    return await select_graph_sources(oracle, profile_id, (source_id,), filters)
-
-
-async def select_graph_sources(
-    oracle: OracleClient, profile_id: str, source_ids: tuple[str, ...], filters: Mapping[str, str]
-) -> GraphHandoff:
-    if not source_ids or len(set(source_ids)) != len(source_ids):
-        raise HTTPException(422, "重複しない原文を選んでください。")
-
-    def read(conn: OracleConnectionProtocol) -> GraphHandoff:
-        if not filters.get("knowledge_base_id") or filters.keys() - _SUPPORTED:
-            raise KeyError
-        # 自動検索が無効でも、明示的な選択は Graph 検索と同じ範囲で使える。
-        scope = get_profile_scope(conn, profile_id)
-        keys = sorted(set(scope).intersection(_filter_id_values(filters["knowledge_base_id"])))
-        if not keys:
-            raise KeyError
-        narrowed = {**filters, "knowledge_base_id": ",".join(keys)}
-        heads = [head for key in keys if (head := graph_head(conn, key))]
-        found = locate_sources(conn, heads, source_ids)
-        if len(found) != len(source_ids):
-            raise KeyError
-        current = _current(conn, [hit.chunk_id for _, hit in found.values()], narrowed)
-        originals = {
-            key: chunk for key in source_ids if (chunk := readable(current, found[key][1]))
-        }
-        if len(originals) != len(source_ids):
-            raise GraphSourcesChanged("Graph の原文を現在の検索条件で確認できません。")
-        return GraphHandoff(
-            profile_id,
-            source_ids,
-            tuple(originals.values()),
-            {chunk.chunk_id: key for key, chunk in originals.items()},
-        )
-
-    try:
-        return await oracle._run_transaction(read)
-    except (GraphSourcesChanged, KeyError, ValueError) as exc:
-        raise HTTPException(
-            409, "選んだ原文を確認できません。Graph 検索で選び直してください。"
-        ) from exc

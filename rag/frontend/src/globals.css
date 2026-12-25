@@ -48,38 +48,6 @@
 .wiki-source-prose {
   max-width: 65ch;
 }
-/*
- * 選んだ原文の欄は、選んでいる間いつも次の操作（チャットで質問）が見えるように、Wiki 検索だけ画面の下端に固定する
- * （#7144。フォームの確定の行を貼り付けない #2715 の例外）。低い画面（拡大表示を含む）では内容を覆うので固定しない。
- */
-@media (min-height: 30rem) {
-  .wiki-explorer-shell[data-mode="standalone"] .wiki-selected-footer {
-    position: sticky;
-    bottom: 0;
-    z-index: var(--z-sticky);
-  }
-  /* 全画面の関係図だけは、詳細が欄の上に収まって自分の中でスクロールするので、ずらさない。 */
-  .wiki-explorer-shell[data-mode="standalone"] .pr-graph-inspector-foot:not([data-graph-screen] [data-view="graph"] *) {
-    bottom: var(--wiki-selected-height, 0px);
-  }
-  /* 固定した欄の下にフォーカスを隠さない（WCAG 2.2 の 2.4.11）。 */
-  .wiki-explorer-shell[data-mode="standalone"] :focus-visible:not(.wiki-selected-footer *) {
-    scroll-margin-bottom: calc(var(--wiki-selected-height, 0px) + var(--space-2));
-  }
-}
-@media (width < 48rem) {
-  .wiki-explorer-shell[data-mode="standalone"] .wiki-selected-footer ul {
-    flex-wrap: nowrap;
-    overflow: auto hidden;
-  }
-  /* 全画面は欄の高さに上限があるので、件数と同じ段のままにする。 */
-  .wiki-explorer-shell[data-mode="standalone"]:not([data-graph-screen] *) .wiki-selected-footer ul {
-    flex-basis: 100%;
-  }
-  .wiki-explorer-shell[data-mode="standalone"] .wiki-selected-footer li {
-    flex: none;
-  }
-}
 /* 1 列のときは下に並ぶ詳細自身の高さを確保する。 */
 @container (width < 54rem) {
   .wiki-explorer-split[data-view="graph"] > .wiki-explorer-detail.pr-graph-inspector {
@@ -89,11 +57,11 @@
 @container (min-width: 54rem) {
   .wiki-explorer-split[data-inspector="open"][data-view="results"] {
     grid-template-columns: minmax(20rem, 27rem) minmax(0, 1fr);
-    height: max(28rem, calc(100dvh - 28rem - var(--wiki-selected-height, 0px)));
+    height: max(28rem, calc(100dvh - 28rem));
   }
-  /* Wiki 検索には「ファイル」の欄が 1 段ある（#7187）。その分を引き、ページ送りを固定した欄の上に収める。 */
+  /* Wiki 検索には「ファイル」の欄が 1 段ある（#7187）。その分を引き、ページ送りを画面の中に収める。 */
   .wiki-explorer-shell[data-mode="standalone"] .wiki-explorer-split[data-inspector="open"][data-view="results"]:not([data-full="true"]) {
-    height: max(28rem, calc(100dvh - 29rem - var(--control-height-md) - var(--wiki-selected-height, 0px)));
+    height: max(28rem, calc(100dvh - 29rem - var(--control-height-md)));
   }
   .wiki-explorer-split[data-inspector="open"][data-view="results"][data-full="true"] {
     height: auto;
@@ -158,10 +126,4 @@
 }
 [data-graph-screen] .wiki-explorer-split[data-view="graph"] > .wiki-explorer-detail {
   margin-bottom: 0.75rem;
-}
-@media (max-height: 44rem), (width < 48rem) {
-  [data-graph-screen]:has(.pr-graph-surface) .wiki-selected-footer {
-    max-height: 15svh;
-    overflow-y: auto;
-  }
 }

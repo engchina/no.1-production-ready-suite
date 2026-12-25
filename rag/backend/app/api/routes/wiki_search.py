@@ -37,7 +37,6 @@ from app.rag.trace_store import (
 from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiRelation
 from app.schemas.common import ApiResponse
-from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import (
     GraphDisplay,
@@ -92,18 +91,6 @@ async def _read[T](load: Callable[[], Awaitable[T]]) -> T:
         read_visible,
         timeout_seconds=get_settings().db_read_timeout_seconds,
         log_label="wiki_explorer",
-    )
-
-
-@profile_router.get("/profiles-for-kb/{kb_id}")
-async def chat_profiles(kb_id: str) -> ApiResponse[list[KnowledgeBaseRef]]:
-    rows = await _read(OracleClient().search_answer_profile_targets)
-    return ApiResponse(
-        data=[
-            KnowledgeBaseRef(id=row.id, name=row.name)
-            for row in rows
-            if any(k.id == kb_id for k in row.knowledge_bases)
-        ]
     )
 
 
@@ -258,7 +245,6 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         return ApiResponse(
             data=WikiSearchScope(
                 knowledge_bases=scope.knowledge_bases,
-                selection_limit=settings.rag_wiki_selection_max_units,
                 file_limit=settings.rag_file_review_max_files,
                 graph_display=GraphDisplay(
                     initial_nodes=settings.graph_display_initial_nodes,

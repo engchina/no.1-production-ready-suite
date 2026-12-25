@@ -5,7 +5,6 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import TypedDict
 
 from fastapi import HTTPException
 from pr_backend_core.observability.tracing import SpanDisplay, observed_span
@@ -17,7 +16,6 @@ from app.clients.wiki_graph_store import WikiGraphStore
 from app.clients.wiki_store import WikiStore
 from app.config import Settings, get_settings
 from app.rag.file_review import scoped_filters
-from app.rag.graph_answer import GraphHandoff
 from app.rag.request_context import current_audit_request_context
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.span_display import ANSWER_STEP_KIND
@@ -46,37 +44,6 @@ def _file_counts(hits: Mapping[str, WikiSearchHit]) -> dict[str, FileCount]:
     counts = Counter(hit.document_id for hit in hits.values())
     names = {hit.document_id: hit.document_name for hit in hits.values()}
     return {key: FileCount(id=key, name=names[key], count=count) for key, count in counts.items()}
-
-
-@dataclass(frozen=True)
-class WikiHandoff:
-    profile_id: str
-    refs: tuple[WikiSourceRef, ...]
-    chunks: tuple[RetrievedChunk, ...]
-    # True = 選んだ原文だけを根拠にする（#5981）。検索・自動の Wiki 検索・検索拡張・根拠の拡張を
-    # しない。
-    only: bool = False
-    # 原文を選んだ Wiki 検索の実行（実行履歴の run id。チャットの実行の詳細から辿る。#6128）。
-    run_id: str | None = None
-    # 選んだ原文を読み直した開始・終了の時刻（epoch のナノ秒）。回答の記録より前に済ませるので、
-    # 回答の処理の経過に実行した時刻のまま残す（#6247）。
-    read_window: tuple[int, int] | None = None
-
-    async def recheck(self, oracle: OracleClient, filters: Mapping[str, str]) -> None:
-        current = await WikiExplorer.for_profile(oracle, self.profile_id)
-        await current.selected(self.refs, filters)
-
-
-def require_selection_within_limit(count: int, settings: Settings) -> None:
-    """選んだ原文の数が設定の上限（`RAG_WIKI_SELECTION_MAX_UNITS`）を超えていれば 422（#5981）。"""
-    if count > settings.rag_wiki_selection_max_units:
-        raise HTTPException(
-            422, f"一度に選べる原文は {settings.rag_wiki_selection_max_units} 件までです。"
-        )
-
-
-class WikiHandoffOptions(TypedDict, total=False):
-    wiki_handoff: WikiHandoff | GraphHandoff
 
 
 @dataclass
@@ -262,7 +229,6 @@ class WikiExplorer:
             document_id=page.unit.document_id,
             document_name=row["document_name"],
             path=page.unit.section_path,
-            source=WikiSourceRef(unit_id=unit_id, source_hash=page.unit.source_hash),
             chunks=[stored_citation(chunk) for chunk in chunks],
             context=page.navigation.context,
             possible_questions=page.navigation.possible_questions,

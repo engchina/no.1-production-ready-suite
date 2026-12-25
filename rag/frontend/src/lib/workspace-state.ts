@@ -21,8 +21,6 @@ export type WorkspaceField =
   | "graph.search"
   // 検索を絞るファイル（Graph 検索と Wiki 検索で共有。#7187）
   | "fileScope.selection"
-  | "chat.wikiSources"
-  | "chat.graphSource"
   | "search.query"
   | "search.searchAnswerProfileId"
   | "search.classification"

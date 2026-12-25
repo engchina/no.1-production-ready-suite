@@ -19,7 +19,7 @@ from app.rag.request_context import (
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.rag.span_display import ANSWER_STEP_DISPLAY_NAMES
-from app.rag.wiki_explorer import WikiExplorer, WikiHandoff
+from app.rag.wiki_explorer import WikiExplorer
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import WikiSourceRef
@@ -158,7 +158,7 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     embed.assert_awaited_once()
 
 
-async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
+async def test_reading_originals_checks_hash_bytes_and_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     page = PAGES["a1"]
@@ -180,9 +180,6 @@ async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
     assert first.chunks[0].text == page.unit.text and first.context != page.unit.text
     assert await scope.selected([ref], {"knowledge_base_id": "a,b"}) == [chunk]
     originals.assert_awaited_with([page], {"knowledge_base_id": "a"})
-    handoff = WikiHandoff("p", (ref,), (chunk,))
-    monkeypatch.setattr(WikiExplorer, "for_profile", AsyncMock(return_value=scope))
-    await handoff.recheck(scope.oracle, {"knowledge_base_id": "a"})
     for stale, filters, source_chunks in [
         (ref.model_copy(update={"source_hash": "f" * 64}), {}, [chunk]),
         (ref, {"knowledge_base_id": "b"}, [chunk]),
@@ -194,4 +191,4 @@ async def test_handoff_rechecks_hash_bytes_and_access_after_selection(
         assert exc.value.status_code == 409
     rows.return_value = {}
     with pytest.raises(HTTPException):
-        await handoff.recheck(scope.oracle, {})
+        await scope.selected([ref], {})

@@ -16,13 +16,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
-from pydantic import ValidationError
 from pytest import MonkeyPatch
 
 from app.api.routes import wiki_search as wiki_route
 from app.config import Settings
-from app.rag.run_history import RunRecorder
-from app.schemas.chat import ChatMessageRequest
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.wiki_graph import WikiSearchHit, WikiSearchHits
 from tests.security_support import enable_production_auth, login
@@ -162,26 +159,6 @@ def test_failed_search_records_an_error_run(store: RecordingStore) -> None:
     assert record["surface"] == "wiki" and record["status"] == "error"
     assert record["error_type"] == "RuntimeError"
     assert record["run_id"] == run["trace_id"]
-
-
-async def test_chat_run_keeps_the_source_wiki_run() -> None:
-    store = RecordingStore()
-    recorder = RunRecorder(surface="chat", settings=Settings(), store=store, wiki_run_id="w" * 32)
-    await recorder.record(
-        run_id="chat-1",
-        question="合成の質問",
-        search_answer_profile_id="p",
-        answer_generated=True,
-        status="success",
-        elapsed_ms=1.0,
-    )
-    assert store.records[0]["stages"]["wiki_run_id"] == "w" * 32
-
-
-def test_chat_request_rejects_a_malformed_wiki_run_id() -> None:
-    assert ChatMessageRequest(content="q", wiki_run_id="a" * 32).wiki_run_id == "a" * 32
-    with pytest.raises(ValidationError):
-        ChatMessageRequest(content="q", wiki_run_id="../x")
 
 
 def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: MonkeyPatch) -> None:

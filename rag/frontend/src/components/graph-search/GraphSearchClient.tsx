@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useFileScope, type FileCount, type FileScope, type PickedFile } from "@/components/search/file-scope";
+import { AskChatButton } from "@/components/search/AskChatButton";
 import { FileScopeBar } from "@/components/search/FileScopeBar";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -277,7 +278,9 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
     files.set(next);
     if (last?.op === "search") mutate(within(last, next.map((file) => file.id)));
   }
-  const control = files && { scope: files, candidates, onChange: changeFiles, busy: search.isPending };
+  const asked = previous?.op === "search" && previous.mode === "question" ? previous.question : undefined;
+  const control = files && { scope: files, candidates, onChange: changeFiles, busy: search.isPending,
+    action: scope.profileId && <AskChatButton profileId={scope.profileId} question={asked} /> };
   // 展開と続きは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;
   const growing = !!layers && !!sent && continues(baseInput, sent);
@@ -310,7 +313,7 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
     </> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults
-        names={names} files={control} searching={searching} full={screen.full} key={generation} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        names={names} files={control} searching={searching} full={screen.full} key={generation} profileId={scope.profileId} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         pathRequest={baseInput?.op === "paths" ? baseInput : undefined} growing={growing}
         find={form ? undefined : { kbId: scope.kbId!, initialName: name, onFound: receive }}
         failure={search.isError ? { error: search.error, onRetry: () => run(search.variables) } : undefined}
