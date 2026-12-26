@@ -171,7 +171,7 @@ def _readable_sql(filters: Mapping[str, str]) -> tuple[str, dict[str, object]]:
     """今の所属・文書の版・権限で読める原文の `WITH` の並び（`members`・`readable`）。"""
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
     clauses, binds = _classification_where(filters)
-    # 選択外の正本を readable から外す。出典の分母は変えず、混在する項目全体を除く。
+    # 選択外の正本を readable から外す。混在するときの扱いは、ノードと関係で違う（D-7225）。
     for key, op in (("include_document_ids", "EXISTS"), ("exclude_document_ids", "NOT EXISTS")):
         if key in filters:
             clauses.append(
@@ -230,7 +230,9 @@ def readable_items(
     *,
     missing_from: str = "",
 ) -> list[int]:
-    """今読めるノードか関係の番号。`_rows` と同じ条件で、根拠を全部読める項目だけを返す。
+    """今読めるノードか関係の番号。`_rows` と同じ条件で分ける。
+
+    ノードは根拠を 1 つでも読めるもの、関係は根拠を全部読めるもの（D-7225）。
 
     `missing_from` に全部の番号を返す固定の SQL を渡すと、そのうち読めないものを返す。
     """
@@ -240,7 +242,8 @@ def readable_items(
         f"""WITH {ctes}, ok AS (SELECT g.{kind}_id AS id FROM rag_kb_graph_{kind}s g
         {_EVIDENCE_JOIN.format(kind=kind)}
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job
-        GROUP BY g.{kind}_id HAVING COUNT(*)=COUNT(r.chunk_id))
+        GROUP BY g.{kind}_id HAVING COUNT(r.chunk_id)>0
+            AND COUNT(r.chunk_id)=COUNT({"r.chunk_id" if kind == "node" else "*"}))
         {f"{missing_from} MINUS" if missing_from else ""} SELECT id FROM ok""",
         _with_tenant_bind({**binds, "kb": kb, "job": build}),
     )
@@ -263,7 +266,7 @@ def _rows(
     after: tuple[int, int] | None = None,
     ids: bool = False,
 ) -> list[dict[str, object]]:
-    """読める項目の根拠の行。`ids` なら番号と、名前か両端だけを、原文を読まずに全件返す。"""
+    """読める項目の、読める根拠の行。`ids` なら番号と、名前か両端だけを、原文を読まずに全件返す。"""
     if only_ids is not None and not only_ids:
         return []
     ctes, binds = _readable_sql(filters)
@@ -297,7 +300,8 @@ def _rows(
         if edge
         else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
     )
-    # 根拠の件数の比較は両方で同じ。番号と名前だけなら、本文を選ばないので LOB を読まない。
+    # 関係は根拠を全部読めるものだけ、ノードは読める根拠だけを数える（D-7225）。
+    # 番号と名前だけなら、本文を選ばないので LOB を読まない。
     columns, tail = "*", "ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY"
     limits = {"row_limit": remaining}
     if ids:
@@ -313,7 +317,7 @@ def _rows(
         f"""
         WITH {endpoints} {ctes}, checked AS (
         SELECT g.{kind}_id AS item_id,{extra},e.seq,
-            COUNT(*) OVER (PARTITION BY g.{kind}_id) AS ref_count,
+            COUNT({"*" if edge else "r.chunk_id"}) OVER (PARTITION BY g.{kind}_id) AS ref_count,
             COUNT(r.chunk_id) OVER (PARTITION BY g.{kind}_id) AS visible_count,
             JSON_VALUE(g.{kind}_json,'$.type_id') AS type_id,
             JSON_VALUE(g.{kind}_json,'$.type_name') AS type_name,
@@ -323,7 +327,8 @@ def _rows(
         {_EVIDENCE_JOIN.format(kind=kind)}
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job {restrict}
         )
-        SELECT {columns} FROM checked WHERE visible_count=ref_count {resume} {tail}""",
+        SELECT {columns} FROM checked
+        WHERE visible_count=ref_count AND chunk_id IS NOT NULL {resume} {tail}""",
         _with_tenant_bind({"kb": kb, "job": build, **limits, **binds}),
     )
 
@@ -337,7 +342,7 @@ class ReadableNode(NamedTuple):
 
 @dataclass(frozen=True)
 class ReadableGraph:
-    """公開中の Graph の、今の権限で根拠を全部読めるノードと関係。原文は持たない。
+    """公開中の Graph の、今の権限で読めるノードと関係。原文は持たない。
 
     読めない関係は数にも入れない。並びや件数から、あることが分かってしまう。
     """
@@ -473,13 +478,15 @@ def _projection(
             # FETCH が複数の出典の途中で切れた場合は、その項目全体を使わない。
             if len(items) != _int_value(row["ref_count"]):
                 continue
-            refs = tuple(ref for r in items if (ref := _evidence(r)) is not None)
-            # 集約した名前や型には非公開の出典が混在し得る。一部しか読めない場合は隠す。
-            if not refs or len(refs) != len(items):
+            pairs = [(ref, r) for r in items if (ref := _evidence(r)) is not None]
+            # 関係の内容は根拠ごとに分けられないので、一部しか読めない場合は隠す。ノードは、読める
+            # 根拠だけで出す（D-7225）。
+            if not pairs or (edge and len(pairs) != len(items)):
                 continue
+            refs = tuple(ref for ref, _ in pairs)
             type_id = str(row["type_id"]) if row["type_id"] else None
             type_name = str(row["type_name"]) if row["type_name"] else None
-            for ref, source in zip(refs, items, strict=True):
+            for ref, source in pairs:
                 identity = (kb, build, ref.document_id, ref.chunk_set_id, ref.chunk_id)
                 label = _label(source)
                 if labels.setdefault(identity, label) != label:

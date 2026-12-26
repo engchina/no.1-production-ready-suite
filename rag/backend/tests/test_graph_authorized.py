@@ -71,21 +71,30 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
         {"chunk_pk": None},
     ],
 )
-def test_hidden_or_changed_source_hides_aggregate_and_incident_edges(
+def test_changed_source_is_dropped_from_nodes_and_hides_relations(
     db: Mock, changed: dict[str, object]
 ) -> None:
+    """ノードは読める根拠だけで出し、関係は根拠が 1 つでも欠けたら出さない（D-7225）。"""
     db.rows.side_effect = [
-        [_row(1), _row(2, ref_count=2), _row(2, ref_count=2, **changed), _row(3)],
+        [
+            _row(1),
+            _row(2, **changed),
+            _row(3, ref_count=2),
+            _row(3, ref_count=2, row_id=2, **{"chunk_pk": 2, **changed}),
+        ],
         [
             _row(11, source_id=1, target_id=2),
             _row(12, source_id=2, target_id=3),
             _row(13, source_id=1, target_id=3),
             _row(14, source_id=1, target_id=3, **changed),
+            _row(15, source_id=1, target_id=3, ref_count=2),
+            _row(15, source_id=1, target_id=3, ref_count=2, **changed),
         ],
     ]
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a", "a"])
     assert not graph.partial
     assert [n.item_id for n in graph.nodes] == [1, 3]
+    assert [[ref.row_id for ref in n.evidence] for n in graph.nodes] == [[1], [1]]
     assert [e.item_id for e in graph.edges] == [13]
     assert graph.edges[0].evidence[0].text == "合成原文"
     assert db.rows.call_count == 2
@@ -239,6 +248,10 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
     assert "CROSS APPLY (" not in sql
     assert "r.chunk_set_id=e.ver" in sql and "s.is_active=1" in sql
     assert sql.index("visible_count=ref_count") < sql.index("FETCH FIRST :row_limit")
+    # 関係は全部の根拠、ノードは今読める根拠だけを数える（D-7225）。
+    counted = "*" if edge else "r.chunk_id"
+    assert f"COUNT({counted}) OVER (PARTITION BY g.{'edge' if edge else 'node'}_id) AS ref" in sql
+    assert "AND chunk_id IS NOT NULL" in sql
 
 
 @pytest.mark.parametrize("size", [0, 1, 999, 1000, 1001, 1999])

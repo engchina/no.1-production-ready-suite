@@ -29,6 +29,8 @@ class GraphProof(BaseModel):
     selected: list[str] | None
     items: dict[str, str] = Field(min_length=1, max_length=_MAX_ITEMS)
     paths: list[GraphPath] = Field(max_length=100)
+    # 実体の根拠のうち、検索したときに読めたもの。無い記録は、以前の版が残したもの。
+    evidence: list[str] | None = None
 
     def select(self, current: list[str]) -> list[str]:
         if self.selected is None:
@@ -42,6 +44,11 @@ class GraphProof(BaseModel):
 
 def _digest(key: str) -> str:
     return sha256(key.encode()).hexdigest()
+
+
+def _mark(key: str) -> str:
+    """根拠の ID の短い印。記録を大きくしない。"""
+    return _digest(key)[:16]
 
 
 def _fingerprints(result: GraphSearchResult) -> dict[str, str]:
@@ -70,6 +77,7 @@ def capture(result: GraphSearchResult, kb_ids: list[str] | None = None) -> dict[
         selected=sorted({_digest(key) for key in kb_ids}) if kb_ids is not None else None,
         items=_fingerprints(result),
         paths=result.paths,
+        evidence=sorted({_mark(key) for node in result.nodes for key in node.evidence_ids}),
     ).model_dump()
 
 
@@ -80,8 +88,13 @@ def parse(raw: object) -> GraphProof:
         raise KeyError from exc
 
 
-def _select(graph: AuthorizedGraph, items: dict[str, str]) -> GraphSearchResult:
-    """今の権限で読み直した Graph から、記録と同じ内容の項目だけを組み直す。"""
+def _select(graph: AuthorizedGraph, proof: GraphProof) -> GraphSearchResult:
+    """今の権限で読み直した Graph から、記録と同じ内容の項目だけを組み直す。
+
+    検索した後に読めるようになった根拠は、実体から外して照合する（D-7225）。読めなくなった根拠が
+    あれば、記録と合わない。
+    """
+    items = proof.items
     index = _Index()
     try:
         index.load(graph, GraphSearchRequest(), monotonic() + SearchLimits().seconds)
@@ -91,6 +104,14 @@ def _select(graph: AuthorizedGraph, items: dict[str, str]) -> GraphSearchResult:
     if any(edge.source not in items or edge.target not in items for edge in edges):
         raise KeyError
     nodes = [node for key, node in index.nodes.items() if key in items]
+    if proof.evidence is not None:
+        known = set(proof.evidence)
+        nodes = [
+            node.model_copy(
+                update={"evidence_ids": [key for key in node.evidence_ids if _mark(key) in known]}
+            )
+            for node in nodes
+        ]
     refs = dict.fromkeys(key for item in (*nodes, *edges) for key in item.evidence_ids)
     result = GraphSearchResult(
         nodes=nodes,
@@ -107,7 +128,7 @@ def _select(graph: AuthorizedGraph, items: dict[str, str]) -> GraphSearchResult:
 
 def restore(graph: AuthorizedGraph, raw: object) -> GraphSearchResult:
     proof = parse(raw)
-    result = _select(graph, proof.items)
+    result = _select(graph, proof)
     links = {e.id: {e.source, e.target} for e in result.edges}
     for path in proof.paths:
         if not 1 <= len(path.edges) <= 4 or len(path.nodes) != len(path.edges) + 1:

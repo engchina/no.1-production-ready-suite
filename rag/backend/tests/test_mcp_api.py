@@ -3165,11 +3165,16 @@ def test_graph_tools_check_scope_on_every_read(
     assert call("get_evidence", evidence_id=key, file_selection={"include": ["doc"]})["evidence"]
     from dataclasses import replace
 
-    # 片方の出典を外したら、集約した実体もその端点を持つ関係も探索から除く。
+    # 片方の出典を外したら、残る出典だけで実体を出す。関係は、出典が欠けたら除く（D-7225）。
     mixed = replace(nodes[1], evidence=(*refs, replace(refs[0], document_id="other")))
     visible = AuthorizedGraph((nodes[0], mixed), (edge,), False)
     filtered = call("search", query="合成項目", file_selection={"exclude": ["other"]})
-    assert len(filtered["nodes"]) == 1 and not filtered["edges"]
+    assert len(filtered["nodes"]) == 2 and len(filtered["edges"]) == 1
+    assert "other" not in json.dumps(filtered)
+    partial = replace(edge, evidence=mixed.evidence)
+    visible = AuthorizedGraph((nodes[0], mixed), (partial,), False)
+    filtered = call("search", query="合成項目", file_selection={"exclude": ["other"]})
+    assert len(filtered["nodes"]) == 2 and not filtered["edges"]
     visible = AuthorizedGraph((), (), False)
     readable = False
     assert call("get_evidence", evidence_id=key)["evidence"] is None

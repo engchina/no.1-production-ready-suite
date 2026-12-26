@@ -20,7 +20,7 @@ guards:
 - Select AI for Property Graphs は使わない。
 - Graph 検索の画面と MCP も、質問を同じ関数で探す（#7171）。画面に検索の対象と方法の選択は置かず、入力欄は 1 つにする。画面では回答文を作らない。
 - 隣の展開と 2 点間の経路は、構築で作ったプロパティ・グラフを固定の `GRAPH_TABLE` の SQL でたどる。画面では「Graph」1 つとして見せる。
-- 関数と `GRAPH_TABLE` の結果は候補の番号だけを使い、内容は現在の権限と版で読み直す。根拠の原文を今も全部読める実体と関係だけを出す。
+- 関数と `GRAPH_TABLE` の結果は候補の番号だけを使い、内容は現在の権限と版で読み直す。根拠の原文を今も全部読める関係だけを出す。実体は、読める根拠が 1 つでもあれば出す（[D-7225](./D-7225-graph-shared-entity-evidence.md)）。
 - チャットには、原文に加えて見つかった関係も渡す。引用元にするのは原文だけにする。
 - 「チャットで質問する」は質問とプロファイルを渡し、通常の検索と Graph 検索の両方で答える。ファイルを選んでいるときは、その中だけを探す（[D-7188](../../../docs/decisions/D-7188-chat-uses-selected-files.md)）。
 - プロファイルの「グラフ検索を使用する」の既定は「使わない」にする。
@@ -43,5 +43,5 @@ guards:
 ## 守るテスト
 
 - `rag/backend/tests/test_graph_query.py` で、関数と `GRAPH_TABLE` の呼び方、プロパティ・グラフが無い以前の Graph には再構築を案内することを確かめる。
-- `rag/backend/tests/test_graph_answer.py` で、KB ごとに 1 回呼ぶこと、`generate_answer` を使わないこと、外した・変わった原文だけを除くこと、根拠を全部読める関係だけを渡すことを確かめる。
+- `rag/backend/tests/test_graph_answer.py` で、KB ごとに呼ぶこと、`generate_answer` を使わないこと、外した・変わった原文だけを除くこと、根拠を全部読める関係だけを渡すことを確かめる。
 - `rag/backend/tests/test_graph_history.py` で、自動で見つけた根拠が Graph の再構築・削除の後も文書の権限で見えることを確かめる。
