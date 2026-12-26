@@ -56,6 +56,7 @@ from app.clients.chunk_set_version_store import (
     holds_for_confirmation,
     recipe_version_summaries,
 )
+from app.clients.document_category_store import DocumentCategoryStore
 from app.clients.document_cleanup_store import DocumentCleanupStore, DocumentCleanupTargets
 from app.clients.document_summary_store import DocumentSummaryStore
 from app.clients.extraction_revision_store import max_extraction_revisions
@@ -187,6 +188,7 @@ from app.rag.variant_keys import (
     compute_nav_layer_id,
 )
 from app.rag.variant_planner import MaterializationPlan, plan_document_materializations
+from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS
 from app.schemas.common import ApiResponse, Page
 from app.schemas.document import (
     BULK_INGESTION_MAX_DOCUMENTS,
@@ -194,6 +196,9 @@ from app.schemas.document import (
     ActivationMode,
     BatchUploadFailedItem,
     BatchUploadResult,
+    BulkClassificationItem,
+    BulkClassificationRequest,
+    BulkClassificationResult,
     BulkIngestionRequest,
     BulkIngestionResult,
     ChunkSetDiff,
@@ -212,6 +217,7 @@ from app.schemas.document import (
     DocumentExtractionExportFormat,
     DocumentIdList,
     DocumentLayerStatusName,
+    DocumentListSort,
     DocumentMaterializationLayerStatus,
     DocumentPreprocessArtifact,
     DocumentPreviewPage,
@@ -745,6 +751,8 @@ async def list_documents(
     queued_phase: IngestionJobPhase | None = None,
     language_pack_status: LanguagePackDocumentStatus | None = None,
     current_release_id: str | None = Query(default=None, min_length=1, max_length=64),
+    sort: DocumentListSort = DocumentListSort.FILE_NAME,
+    order: Literal["asc", "desc"] = "asc",
 ) -> ApiResponse[Page[DocumentSummary]]:
     """取込対象ドキュメントの一覧を返す。読み取りの失敗は API の失敗にする（#4217）。
 
@@ -771,6 +779,8 @@ async def list_documents(
             offset=paging.offset,
             knowledge_base_id=knowledge_base_id,
             queued_phase=queued_phase,
+            sort=sort,
+            descending=order == "desc",
             **release_filter,
         )
         await _mark_layers_rebuild_required(oracle, documents, settings)
@@ -802,9 +812,11 @@ async def list_document_ids(
     queued_phase: IngestionJobPhase | None = None,
     language_pack_status: LanguagePackDocumentStatus | None = None,
     current_release_id: str | None = Query(default=None, min_length=1, max_length=64),
+    sort: DocumentListSort = DocumentListSort.FILE_NAME,
+    order: Literal["asc", "desc"] = "asc",
     limit: int = Query(default=BULK_INGESTION_MAX_DOCUMENTS, ge=1, le=BULK_INGESTION_MAX_DOCUMENTS),
 ) -> ApiResponse[DocumentIdList]:
-    """一覧と同じ条件の文書の ID(ファイル名の自然順に最大 ``limit`` 件)と件数を返す(#2674)。
+    """一覧と同じ条件・順の文書の ID(最大 ``limit`` 件)と件数を返す(#2674)。
 
     一覧の「条件に一致する文書をすべて選ぶ」から一括の投入へ渡す。要約・JSON 列は読まない。
     """
@@ -822,6 +834,8 @@ async def list_document_ids(
         query=q,
         knowledge_base_id=knowledge_base_id,
         queued_phase=queued_phase,
+        sort=sort,
+        descending=order == "desc",
         **release_filter,
         limit=limit,
     )
@@ -4375,6 +4389,45 @@ async def save_document_classification(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。") from exc
     return ApiResponse(data=detail)
+
+
+@router.post("/classifications/bulk", response_model=ApiResponse[BulkClassificationResult])
+async def change_document_classifications(
+    request: BulkClassificationRequest,
+) -> ApiResponse[BulkClassificationResult]:
+    """選んだ文書の分類をまとめて変え、1 文書ずつの成否を返す(#7271)。
+
+    分類は一覧に登録したものだけを受ける(無ければどの文書も変えない)。見つからない・見る権限の
+    無い文書は変えずに理由を返す。
+    """
+    document_ids = list(dict.fromkeys(request.document_ids))
+    path = [getattr(request, key) for key in CLASSIFICATION_CATEGORY_KEYS]
+    set_audit_target(name=" > ".join(filter(None, path)) or "分類なし")
+    if await DocumentCategoryStore().path_exists(path):
+        updated = await OracleClient().change_document_categories(
+            document_ids, dict(zip(CLASSIFICATION_CATEGORY_KEYS, path, strict=True))
+        )
+        reason: Literal["not_found", "category_not_found"] = "not_found"
+        message = "ドキュメントが見つかりません。"
+    else:
+        updated = set()
+        reason = "category_not_found"
+        message = "選んだ分類が分類の一覧にありません。"
+    items = [
+        BulkClassificationItem(document_id=document_id, updated=True)
+        if document_id in updated
+        else BulkClassificationItem(
+            document_id=document_id, updated=False, reason=reason, message=message
+        )
+        for document_id in document_ids
+    ]
+    return ApiResponse(
+        data=BulkClassificationResult(
+            updated_count=len(updated),
+            rejected_count=len(document_ids) - len(updated),
+            items=items,
+        )
+    )
 
 
 @router.put("/{document_id}/superseded-by", response_model=ApiResponse[DocumentDetail])

@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.search import CategoryFilters
+
 
 class DocumentCategory(BaseModel):
     """分類の 1 件と、その下の分類（並び順）。"""
@@ -39,6 +41,19 @@ class DocumentCategoryMove(BaseModel):
 
     # 同じ親の下で 1 つ前（up）・後（down）へ。
     direction: Literal["up", "down"]
+
+
+class CategoryOutsideQuery(BaseModel):
+    """図に出した文書のうち、選んだ分類に合わないものを尋ねる要求（#7271）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[str] = Field(min_length=1, max_length=5000)
+    filters: CategoryFilters
+
+
+class CategoryOutside(BaseModel):
+    document_ids: list[str]
 
 
 class DocumentCategoryRenamed(BaseModel):

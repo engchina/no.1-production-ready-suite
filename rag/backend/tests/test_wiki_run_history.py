@@ -109,9 +109,10 @@ def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
     assert stages["conditions"] == {
         "knowledge_bases": [{"id": "kb-a", "name": "ナレッジベース A"}],
         "files": 2,
+        "filters": {},
         "total": 17,
     }
-    scope.search.assert_awaited_once_with("合成の質問", 0, 100, documents=["d1", "d2"])
+    scope.search.assert_awaited_once_with("合成の質問", 0, 100, documents=["d1", "d2"], filters={})
     # 処理の経過（表を引く trace id）と利用量（LLM を呼ばないので実測の 0）を残す。
     assert stages["trace"]["trace_id"]
     assert stages["usage"]["requests"] == 0 and stages["usage"]["total_tokens"] == 0
@@ -134,7 +135,7 @@ def test_question_is_accepted_only_in_the_body(store: RecordingStore, path: str)
     app = _app(scope)
     longest = "あ" * 8000
     assert app.post(path, json={"question": longest}).status_code == 200
-    scope.search.assert_awaited_once_with(longest, 0, 100, documents=[])
+    scope.search.assert_awaited_once_with(longest, 0, 100, documents=[], filters={})
     for rejected in (longest + "あ", " ", ""):
         assert app.post(path, json={"question": rejected}).status_code == 422
     assert app.get(path, params={"q": "合成"}).status_code == 405
@@ -227,6 +228,7 @@ def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: Monke
         "total": 17,
         # 絞ったファイルの数を残す前の記録は 0 として読む（#7187）。
         "files": 0,
+        "filters": {},
     }
     assert data["search_conditions"] is None and data["wiki_run_id"] is None
 

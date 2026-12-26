@@ -1028,6 +1028,35 @@ def test_selected_files_limit_every_question_and_unreadable_files_are_not_used(
     assert "合成 B.md" not in refused.text
 
 
+def test_categories_limit_the_question_and_stay_in_the_record(monkeypatch: MonkeyPatch) -> None:
+    """分類は質問ごとに効き、開き直しても質問に残る。選んだファイルと一緒でも効く（#7271）。"""
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-category")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, _requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-category"
+
+    def send(**body: object) -> int:
+        payload = {"content": "合成の質問", **body}
+        return client.post(f"{url}/messages/stream", json=payload).status_code
+
+    many = {"large_category": '["経理","人事"]', "middle_category": '[["経理","申請"]]'}
+    assert send(filters=many) == 200
+    assert filters[-1] == many
+    scope = {"method": "only", "selected": [_doc("A")], "excluded": []}
+    assert send(filters={"large_category": " 経理 "}, file_scope=scope) == 200
+    assert filters[-1]["large_category"] == "経理" and _scope(filters[-1])[0] == ["A"]
+    assert send() == 200
+    assert "large_category" not in filters[-1]
+    # 分類のほかの条件は受けない。
+    assert send(filters={"document_id": "A"}) == 422
+
+    questions = [m for m in client.get(url).json()["data"]["messages"] if m["role"] == "USER"]
+    assert [m["filters"] for m in questions] == [many, {"large_category": "経理"}, {}]
+    # 分類だけの質問に、ファイルの選択の印は付けない。
+    assert [bool(m["file_scope"]) for m in questions] == [False, True, False]
+
+
 def test_conversation_attachments_stay_usable_with_selected_files(
     monkeypatch: MonkeyPatch,
 ) -> None:

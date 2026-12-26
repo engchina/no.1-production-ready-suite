@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.rag.graph_build_config import ColorRole
 from app.schemas.file_scope import FileCount
+from app.schemas.search import CategoryFilters
 
 # `graph` は公式の関数での検索（D-7164）。
 ExecutedStrategy = Literal["graph", "traversal", "browse"]
@@ -30,6 +31,8 @@ class GraphSearchRequest(BaseModel):
     target_id: _Key | None = None
     # 検索をこのファイルに絞る（#7187）。無ければ全部。隣と経路では使わない。
     document_ids: list[_Key] = Field(default_factory=list)
+    # 検索を文書の分類で絞る（RAG 検索と同じ形。#7271）。隣と経路では使わない。
+    filters: CategoryFilters = Field(default_factory=dict)
 
 
 class _Item(BaseModel):

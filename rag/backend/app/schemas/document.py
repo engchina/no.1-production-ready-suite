@@ -358,6 +358,9 @@ class DocumentSummary(BaseModel):
     # 新しい版の文書名(利用者が見られる文書のときだけ埋める)。
     superseded_by_file_name: str | None = None
     superseded_at: UtcDatetime | None = None
+    # 文書の分類と、文書の情報か取り込みが最後に変わった時刻(#7271)。一覧の API だけが埋める。
+    classification: DocumentClassification | None = None
+    updated_at: UtcDatetime | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -1077,8 +1080,52 @@ class BulkIngestionResult(BaseModel):
     items: list[BulkIngestionItem] = Field(default_factory=list)
 
 
+class DocumentListSort(StrEnum):
+    """文書の一覧の並べ替えの列(#7271)。"""
+
+    FILE_NAME = "file_name"
+    CATEGORY = "category"
+    SIZE = "size"
+    UPLOADED_AT = "uploaded_at"
+    UPDATED_AT = "updated_at"
+
+
+class BulkClassificationRequest(BaseModel):
+    """選んだ文書の分類を、まとめて同じ分類に変える要求(#7271)。
+
+    大分類からその段までを指定する。3 つとも空なら分類を外す。有効期間は変えない。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[str] = Field(min_length=1, max_length=BULK_INGESTION_MAX_DOCUMENTS)
+    large_category: str | None = Field(default=None, max_length=400)
+    middle_category: str | None = Field(default=None, max_length=400)
+    small_category: str | None = Field(default=None, max_length=400)
+
+    @field_validator(*CLASSIFICATION_CATEGORY_KEYS)
+    @classmethod
+    def _normalize_category(cls, value: str | None) -> str | None:
+        return normalize_category_value(value)
+
+
+class BulkClassificationItem(BaseModel):
+    """1 文書の結果。変えられなかったときだけ ``reason`` と利用者向けの ``message`` が入る。"""
+
+    document_id: str
+    updated: bool
+    reason: Literal["not_found", "category_not_found"] | None = None
+    message: str | None = None
+
+
+class BulkClassificationResult(BaseModel):
+    updated_count: int
+    rejected_count: int
+    items: list[BulkClassificationItem]
+
+
 class DocumentIdList(BaseModel):
-    """条件に一致する文書の ID(一括の操作の対象。新しい順)。``total`` は条件に一致する件数。"""
+    """条件に一致する文書の ID(一括の操作の対象。一覧と同じ順)。``total`` は条件に一致する件数。"""
 
     ids: list[str] = Field(default_factory=list)
     total: int = 0

@@ -232,6 +232,16 @@ async def test_category_master_crud_on_real_oracle() -> None:
         # （別の大分類の同名の中分類は数えない）。
         assert await store.rename(middle, "種別Z") == 1
         assert await store.rename(sibling, "種別W") == 0
+        # 大分類からの並びで、登録した分類かを確かめる（一括の変更。#7271）。
+        parent = f"10_業務A{suffix}"
+        for path, exists in (
+            ([parent, "種別Z", "10_項目1"], True),
+            ([parent, None, None], True),
+            ([None, None, None], True),
+            ([parent, "種別W", None], False),  # 別の大分類の中分類
+            ([None, "種別Z", None], False),
+        ):
+            assert await store.path_exists(path) is exists
         saved = await oracle.get_document(document.id)
         assert saved is not None and saved.classification is not None
         assert saved.classification.middle_category == "種別Z"

@@ -8,7 +8,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.api.errors import CodedApiError
-from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
+from app.clients.graph_authorized import (
+    AuthorizedGraph,
+    classified_documents,
+    get_profile_scope,
+    load_authorized_graph,
+)
 from app.clients.graph_credential import credential_problem
 from app.clients.graph_job_store import GraphJobs
 from app.clients.graph_query import GraphRebuildRequired
@@ -185,8 +190,8 @@ async def _retrieve(
         if not checked.allowed or not checked.sanitized_text.strip():
             raise HTTPException(422, "質問の内容を確認してください。")
         request = request.model_copy(update={"question": checked.sanitized_text})
-    if request.document_ids and operation != "search":
-        raise HTTPException(422, "隣と経路は、ファイルで絞れません。")
+    if (request.document_ids or request.filters) and operation != "search":
+        raise HTTPException(422, "隣と経路は、ファイルと分類で絞れません。")
     request = request.model_copy(update={"document_ids": list(dict.fromkeys(request.document_ids))})
     ensure_selection_within_limit(len(request.document_ids))
     if operation == "neighbors" and not request.node_id:
@@ -224,6 +229,7 @@ async def _retrieve(
         recorder.conditions = {
             "mode": request.mode,
             "files": len(request.document_ids),
+            "filters": request.filters,
             "strategy": result.strategy,
             "nodes": len(result.nodes),
             "edges": len(result.edges),
@@ -343,7 +349,13 @@ def _browse(
     def read() -> tuple[dict[str, set[int]], Overview | None, bool, AuthorizedGraph]:
         whole, truncated = None, False
         if operation == "search":
-            whole = overview(conn, keys, limit, set(request.document_ids))
+            whole = overview(
+                conn,
+                keys,
+                limit,
+                set(request.document_ids),
+                classified_documents(conn, request.filters),
+            )
             only = whole.only
         else:
             start = request.node_id if operation == "neighbors" else request.source_id
@@ -408,6 +420,7 @@ async def _execute_search(
                 filters={"knowledge_base_id": ",".join(keys)},
                 entity_filters={},
                 documents=set(request.document_ids),
+                classified=classified_documents(conn, request.filters),
             )
             calls += found.calls
             return found, load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)

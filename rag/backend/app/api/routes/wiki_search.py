@@ -8,8 +8,9 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from time import perf_counter
+from types import MappingProxyType
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -133,6 +134,7 @@ async def _recorded_search(
     limit: int,
     run_id: str,
     documents: Sequence[str] = (),
+    filters: Mapping[str, str] = MappingProxyType({}),
 ) -> WikiSearchHits:
     """検索して、実行履歴に Wiki 検索の 1 件を残す（#6128）。記録の失敗は検索を止めない。
 
@@ -150,6 +152,7 @@ async def _recorded_search(
         conditions={
             "knowledge_bases": [kb.model_dump() for kb in scope.knowledge_bases],
             "files": len(documents),
+            "filters": dict(filters),
         },
         trace_source=trace.record,
         usage_source=trace.model_usage,
@@ -165,7 +168,9 @@ async def _recorded_search(
         ),
     ):
         try:
-            hits = await scope.search(question, offset, limit, documents=documents)
+            hits = await scope.search(
+                question, offset, limit, filters=dict(filters), documents=documents
+            )
         except Exception as exc:
             # 実行を確定して（root の span を閉じる）、失敗の実行として残す。
             await recorder.record(
@@ -206,7 +211,12 @@ def _sse_event(event: str, data: object) -> str:
 
 
 async def _search_events(
-    scope: WikiExplorer, question: str, offset: int, limit: int, documents: Sequence[str] = ()
+    scope: WikiExplorer,
+    question: str,
+    offset: int,
+    limit: int,
+    documents: Sequence[str] = (),
+    filters: Mapping[str, str] = MappingProxyType({}),
 ) -> AsyncIterator[str]:
     """最初に実行の id（`run`）を送り、結果（`result`）か失敗（`error`）で終える。
 
@@ -216,7 +226,7 @@ async def _search_events(
     run_id = new_trace_id()
     yield _sse_event("run", {"trace_id": run_id})
     try:
-        hits = await _recorded_search(scope, question, offset, limit, run_id, documents)
+        hits = await _recorded_search(scope, question, offset, limit, run_id, documents, filters)
     except HTTPException as exc:
         set_audit_target(failed=True)
         yield _sse_event(
@@ -266,7 +276,13 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         """ページ送り・図内検索・KB の範囲の読み出し（実行履歴に残さない）。"""
         question, documents = _search_input(payload)
         return ApiResponse(
-            data=await scope.search(question, payload.offset, payload.limit, documents=documents)
+            data=await scope.search(
+                question,
+                payload.offset,
+                payload.limit,
+                filters=payload.filters,
+                documents=documents,
+            )
         )
 
     @router.post("/search/stream")
@@ -278,7 +294,9 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         if not scope.profile_id:
             raise HTTPException(404, "対象が見つかりません。")
         return StreamingResponse(
-            _search_events(scope, question, payload.offset, payload.limit, documents),
+            _search_events(
+                scope, question, payload.offset, payload.limit, documents, payload.filters
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

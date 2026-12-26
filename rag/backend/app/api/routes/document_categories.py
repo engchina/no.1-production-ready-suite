@@ -17,8 +17,11 @@ from app.clients.document_category_store import (
     CategoryNotFoundError,
     DocumentCategoryStore,
 )
+from app.clients.oracle import OracleClient
 from app.schemas.common import ApiResponse
 from app.schemas.document_category import (
+    CategoryOutside,
+    CategoryOutsideQuery,
     DocumentCategory,
     DocumentCategoryCreate,
     DocumentCategoryMove,
@@ -103,6 +106,23 @@ async def rename_document_category(
     except (CategoryNotFoundError, CategoryConflictError, ValueError) as exc:
         raise _http_error(exc) from exc
     return ApiResponse(data=DocumentCategoryRenamed(updated_document_count=count))
+
+
+@router.post("/outside", response_model=ApiResponse[CategoryOutside])
+async def documents_outside_categories(
+    query: CategoryOutsideQuery,
+) -> ApiResponse[CategoryOutside]:
+    """渡した文書のうち、選んだ分類に合わない（か、今は見られない）もの。
+
+    Graph 検索・Wiki 検索の図は、当たった文書の相手も出す。分類の外の相手を「選んでいない
+    ファイル」と示すために使う（ファイルの絞り込みと同じ見せ方。D-7187・#7271）。
+    """
+    inside = await OracleClient().accessible_document_ids(
+        query.document_ids, categories=query.filters
+    )
+    return ApiResponse(
+        data=CategoryOutside(document_ids=[key for key in query.document_ids if key not in inside])
+    )
 
 
 @router.post("/{category_id}/move", response_model=ApiResponse[list[DocumentCategory]])

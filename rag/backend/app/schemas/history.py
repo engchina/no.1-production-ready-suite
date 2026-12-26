@@ -88,6 +88,8 @@ class RunWikiSearch(BaseModel):
     total: int | None = None
     # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
     files: int = 0
+    # 検索を絞った文書の分類（#7271）。
+    filters: dict[str, str] = Field(default_factory=dict)
 
 
 # やめた検索方法（#7171・#7174）の記録も読めるように、以前の値を残す。
@@ -126,6 +128,8 @@ class RunGraphSearch(BaseModel):
     partial: bool
     # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
     files: int = 0
+    # 検索を絞った文書の分類（#7271）。
+    filters: dict[str, str] = Field(default_factory=dict)
 
 
 class GraphDiagnostics(BaseModel):
