@@ -507,7 +507,10 @@ def test_only_the_table_that_reaches_the_row_limit_is_marked(
     assert "rows_truncated" in parsed.warnings
 
 
-def test_table_beside_a_cut_table_is_not_marked(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_table_beside_a_cut_table_is_marked_because_its_end_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """横の表は、値が 5 行ごとにしか無いだけで、切れた先に続きがあるかもしれない。"""
     from openpyxl import Workbook
 
     monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 1_000)
@@ -516,13 +519,13 @@ def test_table_beside_a_cut_table_is_not_marked(monkeypatch: pytest.MonkeyPatch)
     assert sheet is not None
     sheet.append(["番号", "数量", None, None, "品目", "金額"])
     for number in range(3_000):
-        left = [number, number] if number < 8 else [None, None]
+        left = [number, number] if number % 5 == 0 else [None, None]
         sheet.append([*left, None, None, f"品目{number}", number])
     buffer = io.BytesIO()
     book.save(buffer)
     parsed = parsing.parse_document("a.xlsx", buffer.getvalue(), "excel")
     assert [(item.columns, item.truncated) for item in parsed.sheets] == [
-        (["番号", "数量"], False),
+        (["番号", "数量"], True),
         (["品目", "金額"], True),
     ]
 
