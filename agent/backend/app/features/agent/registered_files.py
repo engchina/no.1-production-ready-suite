@@ -6,7 +6,8 @@
   接続 `rag` だけで、サービストークンの `sub` は Run の利用者、範囲は業務 Agent のデータの範囲。
   見える文書か・版が承認したときと同じかを、渡す直前にもう一度確かめる。
 - `purpose=document_file` を入れた呼び出しにだけ RAG が URL を返す（モデルの呼び出しでは返さない）。
-  URL・トークン・中身は、Run の記録・ログ・例外・モデルへの結果に入れない。
+  URL・トークン・原本のファイルは、Run の記録・ログ・例外・モデルへの結果に入れない（承認した
+  コマンドの出力は、先頭の行などを含めて、今までどおりモデルと Run の記録に入る）。
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from app.features.agent.file_scope import (
     DocumentScope,
     run_file_scope,
 )
+from app.features.agent.timezones import resolve_timezone
 from app.features.agent.tools import (
     MCP_TOOL_SEPARATOR,
     ExternalToolError,
@@ -76,6 +78,8 @@ class RegisteredFile:
     document_id: str
     file_name: str
     version: str
+    # 本文を持つ文書の ID（同じ本文の重複の登録では、正本の ID）。
+    read_document_id: str
 
 
 def _error(message: str) -> ExternalToolError:
@@ -131,7 +135,7 @@ def requested_files(
         name = _name(item["file_name"])
         if document is None or _name(document.get("file_name")) != name:
             raise _error(NOT_FOUND_IN_RUN_MESSAGE)
-        if scope is not None and scope.blocked(item["document_id"]):
+        if scope is not None and scope.blocked_item(document):
             raise _error(FILE_SCOPE_BLOCKED_MESSAGE)
         # 名前は Sandbox の中のファイル名になる。フォルダーの外を指す名前は受けない。
         if document.get("file_available") is not True or PurePath(name).name != name:
@@ -139,8 +143,55 @@ def requested_files(
         if name in names:
             raise _error(SAME_NAME_MESSAGE)
         names.add(name)
-        files.append(RegisteredFile(item["document_id"], name, str(document.get("version") or "")))
+        files.append(
+            RegisteredFile(
+                item["document_id"],
+                name,
+                str(document.get("version") or ""),
+                str(document.get("read_document_id") or item["document_id"]),
+            )
+        )
     return files
+
+
+def _uploaded(document: dict[str, Any]) -> str:
+    try:
+        uploaded_at = datetime.fromisoformat(str(document.get("uploaded_at")))
+    except ValueError:
+        return ""
+    return f"{uploaded_at.astimezone(resolve_timezone(None)):%Y-%m-%d %H:%M} 登録"
+
+
+def same_name_notes(arguments: dict[str, Any], run: Any) -> dict[str, str] | None:
+    """渡す資料のうち、同じ名前の別の資料が見つかっているものの説明（文書 ID → 説明）。
+
+    承認する人が見分けられるよう、ナレッジベースの名前を出す。それも同じなら、登録の日時を足す。
+    値は名前で探した結果だけから取り、モデルが書いた値は使わない。
+    """
+    found = _found_documents(run, None)
+    requested = arguments.get("registered_files")
+    notes: dict[str, str] = {}
+    for item in requested if isinstance(requested, list) else []:
+        key = item.get("document_id") if isinstance(item, dict) else None
+        document = found.get(key) if isinstance(key, str) else None
+        if key is None or document is None:
+            continue
+        name = _name(document.get("file_name"))
+        others = [
+            other
+            for other_id, other in found.items()
+            if other_id != key
+            and name in map(_name, [other.get("file_name"), *(other.get("other_names") or [])])
+        ]
+        if not others:
+            continue
+        bases = document.get("knowledge_bases") or []
+        parts = ["・".join(bases)]
+        if not bases or any((other.get("knowledge_bases") or []) == bases for other in others):
+            parts.append(_uploaded(document))
+        if note := "、".join(part for part in parts if part):
+            notes[key] = note
+    return notes or None
 
 
 def _check_thread_scope(files: list[RegisteredFile], run: Any) -> None:
@@ -151,7 +202,7 @@ def _check_thread_scope(files: list[RegisteredFile], run: Any) -> None:
         return
     thread = runtime_repository.get_thread(run.thread_id, user_uuid=None, all_users=True)
     excluded = {item.document_id for item in thread.excluded_documents}
-    if any(item.document_id in excluded for item in files):
+    if any(excluded & {item.document_id, item.read_document_id} for item in files):
         raise _error(FILE_SCOPE_BLOCKED_MESSAGE)
 
 

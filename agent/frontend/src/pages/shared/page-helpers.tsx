@@ -1,5 +1,6 @@
 import { formatDisplayDateTime } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
+import type { ToolCall } from "@/lib/api";
 import { sandboxFileNames } from "@/lib/run-history";
 // 複数の画面で使う小さな表示の部品と helper（旧 AgentRuntimePages.tsx から分けた。#818）。
 
@@ -49,10 +50,11 @@ export const isCommandTool = (name: string) => name === "sandbox_run";
  * 承認するツールの呼び出しの引数。`sandbox_run` はコマンドを改行のまま等幅で出し（承認する人が読んで判断する。
  * #5131）、ほかのツールは JSON で出す。
  */
-export function ToolCallArguments({ name, value }: { name: string; value: Record<string, unknown> | null | undefined }) {
+export function ToolCallArguments({ call }: { call: ToolCall }) {
+  const { name, arguments: value } = call;
   const command = isCommandTool(name) ? value?.command : undefined;
   if (typeof command !== "string") return <JsonPreview value={value ?? {}} label={t("approval.arguments")} />;
-  const files = sandboxFileNames(value);
+  const files = sandboxFileNames(call);
   return (
     <div className="min-w-0 space-y-1">
       <pre

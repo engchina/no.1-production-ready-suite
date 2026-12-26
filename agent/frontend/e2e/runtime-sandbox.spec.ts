@@ -93,6 +93,7 @@ function seedApproval(mockApi: MockApi) {
       registered_files: [{ document_id: "doc-1", file_name: "合成の目標.csv" }],
       output_files: ["集計.csv"],
     },
+    registered_file_notes: { "doc-1": "ナレッジベース A" },
   };
   mockApi.state.runs.push({
     id: "run-sandbox",
@@ -154,7 +155,7 @@ for (const [name, path, bar] of [
     await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
     await expect(dialog.getByText("全 3 行")).toBeVisible();
     await expect(dialog.getByRole("list", { name: "渡すファイル" })).toHaveText("合成の売上.xlsx");
-    await expect(dialog.getByRole("list", { name: "渡す登録済みの資料" })).toHaveText("合成の目標.csv");
+    await expect(dialog.getByRole("list", { name: "渡す登録済みの資料" })).toHaveText("合成の目標.csv（ナレッジベース A）");
     await expect(dialog.getByRole("list", { name: "受け取るファイル" })).toHaveText("集計.csv");
     await dialog.getByRole("button", { name: "承認", exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -194,7 +195,7 @@ test("承認の画面とチャットに、コマンドを改行のまま出す",
   await page.getByRole("button", { name: /^合計を計算して/ }).or(page.getByRole("dialog").getByText("合計を計算して")).first().click();
   await expect(page.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
   await expect(page.getByRole("list", { name: "渡すファイル" })).toHaveText("合成の売上.xlsx");
-  await expect(page.getByRole("list", { name: "渡す登録済みの資料" })).toHaveText("合成の目標.csv");
+  await expect(page.getByRole("list", { name: "渡す登録済みの資料" })).toHaveText("合成の目標.csv（ナレッジベース A）");
   await expect(page.getByRole("list", { name: "受け取るファイル" })).toHaveText("集計.csv");
   await expectNoPageHorizontalOverflow(page);
 });

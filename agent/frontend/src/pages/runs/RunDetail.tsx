@@ -473,7 +473,7 @@ function ApprovalsSection({ run }: { run: RunState }) {
             <StatusBadge {...approvalStatusView(approval.status)} />
             {approval.status === "pending" && isCommandTool(approval.tool_call.name) ? (
               <div className="min-w-0 basis-full">
-                <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
+                <ToolCallArguments call={approval.tool_call} />
               </div>
             ) : null}
           </li>

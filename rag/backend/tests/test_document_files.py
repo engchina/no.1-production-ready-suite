@@ -66,6 +66,7 @@ class _Oracle:
     """利用者のナレッジベースの範囲の文書だけを返す fake（SQL の見え方の条件の代わり）。"""
 
     documents: dict[str, DocumentDetail] = {}
+    unreadable: set[str] = set()
 
     def _visible(self) -> list[DocumentDetail]:
         allowed = current_audit_request_context().allowed_knowledge_base_ids
@@ -80,13 +81,19 @@ class _Oracle:
 
     async def list_document_names(self) -> list[DocumentNameRow]:
         return [
-            DocumentNameRow(item.id, item.file_name, item.duplicate_of_document_id)
+            DocumentNameRow(
+                item.id,
+                item.file_name,
+                item.duplicate_of_document_id,
+                item.content_sha256,
+                item.superseded_by_document_id is not None,
+            )
             for item in sorted(self._visible(), key=lambda item: item.file_name)
         ]
 
     async def list_named_documents(self, document_ids: Sequence[str]) -> list[NamedDocument]:
         return [
-            NamedDocument(summary=item, readable=True)
+            NamedDocument(summary=item, readable=item.id not in self.unreadable)
             for item in self._visible()
             if item.id in document_ids
         ]
@@ -119,6 +126,7 @@ def auth(monkeypatch: MonkeyPatch) -> ProductionAuth:
 
 def _set_documents(*documents: DocumentDetail) -> None:
     _Oracle.documents = {item.id: item for item in documents}
+    _Oracle.unreadable = set()
     _Storage.files = {str(item.object_storage_path): CSV for item in documents}
 
 
@@ -246,7 +254,11 @@ def test_found_document_tells_what_can_be_done_with_it(
         _document("d4", "資料 旧.csv", superseded_by_document_id="d2"),
     )
     user = _user(auth)
-    found = {item["document_id"]: item for item in _find("資料", _headers(user))["documents"]}
+    # 旧版は、求めたときだけ返す。
+    current = _find("資料", _headers(user))["documents"]
+    assert sorted(item["document_id"] for item in current) == ["d1", "d2", "d3"]
+    documents = _find("資料", _headers(user), include_superseded=True)["documents"]
+    found = {item["document_id"]: item for item in documents}
     assert {key: item["file_available"] for key, item in found.items()} == {
         "d1": False,
         "d2": True,
@@ -273,7 +285,48 @@ def test_duplicates_are_returned_once_as_the_original_document(auth: ProductionA
         "売上.csv",
         ["売上の写し.csv"],
     )
+    # 正本のナレッジベースが利用者の範囲の外でも、当たった登録の所属が分かる。
+    assert "ナレッジベース kb-1" in found["knowledge_bases"]
     assert len(_find("売上", _headers(_user(auth)))["documents"]) == 1
+
+
+def test_current_duplicate_of_a_superseded_original_is_found(auth: ProductionAuth) -> None:
+    """旧版かは登録ごとに決める（検索と同じ。正本が旧版でも、旧版でない重複からは届く）。"""
+    _set_documents(
+        _document("d1", "売上.csv", superseded_by_document_id="d9"),
+        _document("d2", "売上の写し.csv", duplicate_of_document_id="d1"),
+    )
+    [found] = _find("売上", _headers(_user(auth)))["documents"]
+    assert (found["document_id"], found["superseded"]) == ("d1", False)
+    _set_documents(
+        _document("d1", "売上.csv"),
+        _document("d2", "写し.csv", duplicate_of_document_id="d1", superseded_by_document_id="d9"),
+    )
+    assert _find("写し", _headers(_user(auth)))["documents"] == []
+
+
+def test_duplicate_with_another_file_keeps_its_own_original(auth: ProductionAuth) -> None:
+    """本文は同じでもファイルが違う重複は、正本のファイルに置き換えない（本文は正本で読む）。"""
+    _set_documents(
+        _document("d1", "売上.csv"),
+        _document("d2", "売上.csv", data=b"other", duplicate_of_document_id="d1"),
+    )
+    _Storage.files["docs/d2"] = b"other"
+    _Oracle.unreadable = {"d2"}
+    user = _user(auth)
+    first, second = _find("売上", _headers(user))["documents"]
+    assert (first["document_id"], first["read_document_id"]) == ("d1", "d1")
+    assert (second["document_id"], second["read_document_id"], second["readable"]) == (
+        "d2",
+        "d1",
+        True,
+    )
+    assert first["version"] != second["version"]
+    file = _file("d2", _headers(user, APPROVED))
+    assert client.get(_path(file)).content == b"other"
+    # 自分の本文を取り込んだ重複は、自分の id で読む。
+    _Oracle.unreadable = set()
+    assert _find("売上", _headers(user))["documents"][1]["read_document_id"] == "d2"
 
 
 def test_url_returns_the_original_and_is_recorded(
@@ -444,7 +497,8 @@ async def test_names_and_details_follow_the_viewer_scope_on_real_oracle() -> Non
     in_a = await create("売上 10", kb_a.id)
     await create("売上 9", kb_b.id)
     original = await create("正本", kb_b.id)
-    copy = await create("写し", kb_a.id, duplicate_of_document_id=original)
+    copy = await create("写し", kb_a.id, duplicate_of_document_id=original, content_sha256="a" * 64)
+    await oracle.set_document_superseded_by(in_a, copy)
     ids = [in_a, original, copy, "missing"]
     scoped = set_audit_request_context(
         replace(current_audit_request_context(), allowed_knowledge_base_ids=frozenset({kb_a.id}))
@@ -460,6 +514,8 @@ async def test_names_and_details_follow_the_viewer_scope_on_real_oracle() -> Non
         original: None,
         copy: original,
     }
+    by_row = {row.document_id: (row.content_sha256, row.superseded) for row in rows}
+    assert by_row == {in_a: (None, True), original: (None, False), copy: ("a" * 64, False)}
     assert {item.summary.id for item in details} == {in_a, original, copy}
     assert {item.summary.id: item.readable for item in details}[in_a] is False
     by_id = {item.summary.id: item.summary for item in details}

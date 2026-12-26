@@ -1676,6 +1676,7 @@ const agentJa = {
   "approval.command": "実行するコマンド",
   "approval.inputFiles": "渡すファイル",
   "approval.registeredFiles": "渡す登録済みの資料",
+  "approval.registeredFileNote": "{name}（{note}）",
   "approval.outputFiles": "受け取るファイル",
   "approval.commandLines": "全 {lines} 行",
   "approval.commandTimeout": "時間の上限: {seconds} 秒",

@@ -34,12 +34,17 @@ from app.features.agent.runtime import (
     RunStatus,
     runtime_repository,
 )
-from app.features.agent.skills import DATA_ANALYSIS_SKILL_ID, DOCUMENT_REVIEW_SKILL_ID
+from app.features.agent.skills import (
+    DATA_ANALYSIS_SKILL_ID,
+    DOCUMENT_REVIEW_SKILL_ID,
+    REGISTERED_FILES_SKILL_ID,
+)
 from app.features.agent.tool_grounding import grounding_attempted
-from app.features.agent.tools import ToolCall
+from app.features.agent.tools import ToolCall, ToolPolicy, ToolPolicyDecision
 from app.settings import get_settings
 
 api = test_sandbox.api
+attachments = test_sandbox.attachments
 
 DOCUMENT_ID = "doc-sales"
 FILE_NAME = "売上明細.xlsx"
@@ -48,12 +53,14 @@ CONTENT = b"synthetic-content-of-the-original"
 TOKEN = "d1.synthetic.token"
 FIND = function_call("rag__rag_find_documents", {"name": "売上"}, call_id="find")
 DONE = [assistant_message("集計しました。")]
+SKILL_IDS = [DATA_ANALYSIS_SKILL_ID, REGISTERED_FILES_SKILL_ID]
 
 
 def _found(**values: Any) -> dict[str, Any]:
     document = {
         "document_id": DOCUMENT_ID,
         "file_name": FILE_NAME,
+        "read_document_id": DOCUMENT_ID,
         "other_names": [],
         "knowledge_bases": ["ナレッジベース A"],
         "uploaded_at": "2026-01-01T00:00:00Z",
@@ -94,7 +101,7 @@ def _agent(**values: Any) -> None:
     runtime_repository.delete_agent(AGENT_ID)
     runtime_repository.create_agent(
         AgentProfile.model_validate(
-            {"id": AGENT_ID, "name": AGENT_ID, "skill_ids": [DATA_ANALYSIS_SKILL_ID], **values}
+            {"id": AGENT_ID, "name": AGENT_ID, "skill_ids": SKILL_IDS, **values}
         )
     )
 
@@ -385,11 +392,111 @@ def test_denied_tool_and_other_auth_modes_are_refused(
     assert rag.calls_of("rag_get_document_file") == [] and api.commands == []
 
 
-@pytest.mark.parametrize("skill_id", [DATA_ANALYSIS_SKILL_ID, DOCUMENT_REVIEW_SKILL_ID])
-def test_builtin_skills_can_find_registered_documents(
-    rag: FakeProductMcp, monkeypatch: MonkeyPatch, skill_id: str
+@pytest.mark.parametrize("found", ["read_document_id", "document_id"])
+def test_excluding_the_text_also_excludes_its_other_files(
+    rag: FakeProductMcp, api: FakeSandboxApi, monkeypatch: MonkeyPatch, found: str
 ) -> None:
+    """同じ本文の別のファイルは、本文の ID と自分の ID のどちらで外していても渡さない。"""
+    rag.outputs["rag_find_documents"] = _found(read_document_id="doc-original")
+    key = {"read_document_id": "doc-original", "document_id": DOCUMENT_ID}[found]
+    excluded = [{"document_id": key, "file_name": FILE_NAME}]
+    _script(monkeypatch, [FIND], [_run_command()], DONE)
+    scope = {FILE_SCOPE_METADATA_KEY: {"excluded": excluded}}
+    assert runtime_repository.get_run(_start(scope)).approvals == []
+    # 承認を待つ間に外したときも同じ。
+    _script(monkeypatch, [FIND], [_run_command()], DONE)
+    run_id = _start()
+    repository: Any = runtime_repository
+    with repository._lock:
+        first = repository._thread_runs_locked(THREAD_ID)[0]
+        first.metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = excluded
+    assert _command_error(_decide(run_id)) == registered_files.FILE_SCOPE_BLOCKED_MESSAGE
+    assert api.commands == []
+    # 本文の ID で選んだ資料は渡せる。
+    _script(monkeypatch, [FIND], [_run_command()], DONE)
+    with repository._lock:
+        first.metadata.pop(THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY)
+    only = {"method": "only", "selected": [{"document_id": key}]}
+    assert len(runtime_repository.get_run(_start({FILE_SCOPE_METADATA_KEY: only})).approvals) == 1
+
+
+@pytest.mark.parametrize(
+    ("other", "note"),
+    [
+        ({"knowledge_bases": ["ナレッジベース B"]}, "ナレッジベース A"),
+        # ナレッジベースも同じなら、登録の日時（設定の時間帯）を足す。
+        (
+            {"uploaded_at": "2026-02-01T00:00:00Z"},
+            "ナレッジベース A、2026-01-01 00:00 登録",
+        ),
+        (
+            {
+                "file_name": "写し.xlsx",
+                "other_names": [FILE_NAME],
+                "knowledge_bases": ["ナレッジベース B"],
+            },
+            "ナレッジベース A",
+        ),
+        ({"file_name": "別の資料.xlsx"}, None),
+    ],
+)
+def test_approval_tells_documents_with_the_same_name_apart(
+    rag: FakeProductMcp, monkeypatch: MonkeyPatch, other: dict[str, Any], note: str | None
+) -> None:
+    monkeypatch.setattr(get_settings(), "timezone", "UTC")
+    documents = [
+        *_found()["documents"],
+        *_found(document_id="doc-2", read_document_id="doc-2", **other)["documents"],
+    ]
+    rag.outputs["rag_find_documents"] = {**_found(), "documents": documents}
+    _script(monkeypatch, [FIND], [_run_command()], DONE)
+    run_id = _start()
+    [approval] = runtime_repository.get_run(run_id).approvals
+    call = approval.tool_call
+    assert call.registered_file_notes == ({DOCUMENT_ID: note} if note else None)
+    # モデルの引数には入れない（承認した引数と、実行する引数は同じ）。
+    assert call.arguments["registered_files"] == [
+        {"document_id": DOCUMENT_ID, "file_name": FILE_NAME}
+    ]
+    run = _decide(run_id)
+    assert run.status == RunStatus.COMPLETED, run.events[-1].model_dump_json()
+    details = tool_details(run.steps[-1].tool_call, run.steps[-1].tool_result)
+    shown = f"{FILE_NAME}（{note}）" if note else FILE_NAME
+    assert ("渡す登録済みの資料", shown) in [(item.label, item.value) for item in details.fields]
+
+
+@pytest.mark.parametrize("skill_id", [DATA_ANALYSIS_SKILL_ID, DOCUMENT_REVIEW_SKILL_ID])
+@pytest.mark.parametrize("connection", ["missing", "no_tools"])
+def test_attachments_work_without_rag(
+    api: FakeSandboxApi,
+    attachments: dict[str, str],
+    monkeypatch: MonkeyPatch,
+    skill_id: str,
+    connection: str,
+) -> None:
+    """RAG が無い・ツールを 1 つも使えない利用者でも、添付の依頼は動く。"""
+    if connection == "no_tools":
+        fake_product_mcp(monkeypatch).servers["rag"].tools.clear()
     _agent(skill_ids=[skill_id])
+    name = "売上 1.csv"
+    files = [{"attachment_id": attachments[name], "file_name": name}]
+    command = {"command": "python3 a.py", "input_files": files}
+    calls = {
+        DATA_ANALYSIS_SKILL_ID: function_call("sandbox_run", command, call_id="c1"),
+        DOCUMENT_REVIEW_SKILL_ID: function_call("chat_attachment_list", {}, call_id="c1"),
+    }
+    _script(monkeypatch, [calls[skill_id]], DONE)
+    monkeypatch.setattr(ToolPolicy, "decide", lambda *_args, **_kwargs: ToolPolicyDecision.ALLOW)
+    run = runtime_repository.get_run(_start())
+    assert run.status == RunStatus.COMPLETED, run.events[-1].model_dump_json()
+    [step] = run.steps
+    assert step.tool_result is not None and step.tool_result.success, step.tool_result
+
+
+def test_registered_files_skill_can_find_documents(
+    rag: FakeProductMcp, monkeypatch: MonkeyPatch
+) -> None:
+    _agent(skill_ids=[REGISTERED_FILES_SKILL_ID])
     model = _script(monkeypatch, DONE)
     _start()
     names = {tool.name for tool in model.calls[0].tools}

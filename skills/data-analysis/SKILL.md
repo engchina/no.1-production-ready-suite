@@ -1,11 +1,11 @@
 ---
 name: data-analysis
-description: "Production Ready Agent の業務 Agent が、会話に添付された、または業務 RAG（MCP サーバー rag）に登録済みの Excel・CSV を Sandbox のプログラムで集計・分析し、同じ値の表とグラフで示す。件数・合計・平均・割合・順位・推移・前の期間との比較・外れた値を、Excel・CSV の表のデータから求める依頼に使う。表のデータの値をそのまま引くだけの質問と、社内の業務データの照会には使わない。"
-compatibility: "Production Ready Agent の業務 Agent（組み込みの実行環境）で使う。MCP サーバー rag（Production Ready RAG の POST /api/mcp）に接続していること。管理者が「実行環境」の画面で Sandbox をオンにしているときだけ、ツール sandbox_run が渡る。sandbox_run は MCP サーバーでは提供しないので、外部の Agent（Claude Code・Codex など）では使えない。"
+description: "Production Ready Agent の業務 Agent が、Excel・CSV（会話の添付など）を Sandbox のプログラムで集計・分析し、同じ値の表とグラフで示す。件数・合計・平均・割合・順位・推移・前の期間との比較・外れた値を、Excel・CSV の表のデータから求める依頼に使う。表のデータの値をそのまま引くだけの質問と、社内の業務データの照会には使わない。"
+compatibility: "Production Ready Agent の業務 Agent（組み込みの実行環境）で使う。管理者が「実行環境」の画面で Sandbox をオンにしているときだけ、ツール sandbox_run が渡る。MCP サーバーでは提供しないので、外部の Agent（Claude Code・Codex など）では使えない。"
 license: MIT
 metadata:
   production-ready-display-name: "データ分析"
-  production-ready-mcp-tools: "control-plane:sandbox_run control-plane:chat_attachment_list control-plane:chat_attachment_read_rows rag:rag_find_documents"
+  production-ready-mcp-tools: "control-plane:sandbox_run control-plane:chat_attachment_list control-plane:chat_attachment_read_rows"
   production-ready-tags: "analysis excel csv chart"
 ---
 Excel・CSV を `sandbox_run` のプログラムで集計し、対象の行数・除いた行・計算の方法を添えて、表とグラフで答える。
@@ -15,14 +15,12 @@ Excel・CSV を `sandbox_run` のプログラムで集計し、対象の行数�
 ## Step 1: 求めるものを決める
 
 - 質問から、求める値（合計・件数・平均・割合・順位・増減）、分ける軸（部門・商品・月など）、期間、対象の条件を決める。
-- 対象のファイルを決める。使えるのは、会話の添付と、登録済みの資料。
-  - 添付: `chat_attachment_list` と `chat_attachment_read_rows` で、シートの名前と最初の数行を見て、見出しの位置と列の意味を確かめる。
-  - 登録済みの資料（質問が資料の名前を挙げていて、添付に無いとき）: MCP サーバー `rag` の `rag_find_documents` に名前の語を渡して探す。1 件に決まらなければ、名前とナレッジベースを選択肢にして利用者に確かめる。`file_available` が false の資料は集計に使えないので、理由（Excel・CSV でないか、大きすぎる）を伝える。
-  - どちらにも無ければ、添付するか、登録済みの資料の名前を書くよう伝えて終える。
+- 対象のファイルを決める。使えるのは、会話の添付と、ほかの手順で使える資料。どちらにも無ければ、添付するよう伝えて終える。
+- 添付は、`chat_attachment_list` と `chat_attachment_read_rows` で、シートの名前と最初の数行を見て、見出しの位置と列の意味を確かめる。
 
 ## Step 2: 集計の前に、全部の行を調べる
 
-1 回目の `sandbox_run` では集計せず、次のコードで対象のシートを調べる。`FILE`・`SHEET`・`HEADER`（見出しの行の番号）だけを直す。登録済みの資料でシートと見出しの位置が分からないときは、`SHEET` を空、`HEADER` を 1 にする（空のときは最初のシートを読む）。「先頭」の出力と合っていなければ、直してもう一度実行する。
+1 回目の `sandbox_run` では集計せず、次のコードで対象のシートを調べる。`FILE`・`SHEET`・`HEADER`（見出しの行の番号）だけを直す。添付は `input_files` で渡す。シートと見出しの位置がまだ分からないときは、`SHEET` を空、`HEADER` を 1 にする（空のときは最初のシートを読む）。「先頭」の出力と合っていなければ、直してもう一度実行する。
 
 ```sh
 python3 - <<'PY'

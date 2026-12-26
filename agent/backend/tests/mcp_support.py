@@ -96,6 +96,7 @@ class RagFindDocumentsIn(_ContractInput):
     # 登録済みの文書を名前で探す・Excel と CSV の原本の URL を取る（#7268）。
     name: str = Field(min_length=1, max_length=200)
     limit: int = Field(default=20, ge=1, le=50)
+    include_superseded: bool = False
 
 
 class RagGetDocumentFileIn(_ContractInput):

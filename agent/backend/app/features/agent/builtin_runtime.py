@@ -2239,6 +2239,7 @@ class _ToolRecorder:
             trace_id=call_id,
             data_scope=scoped.note if scoped is not None else None,
         )
+        call = _with_file_notes(call, self.run_id)
         if scoped is not None and scoped.error is not None:
             # 範囲外は呼び先へ送らない（予算にも数えない）。step には拒否を残す。
             return self.reject_out_of_scope(call, scoped)
@@ -5025,6 +5026,16 @@ def _scoped_call(call: ToolCall, data_scopes: data_scope.AgentDataScopes | None)
     return call.model_copy(update={"arguments": arguments, "data_scope": scoped.note})
 
 
+def _with_file_notes(call: ToolCall, run_id: str) -> ToolCall:
+    """渡す登録済みの資料に、同じ名前の別の資料と見分ける説明を付ける（#7268。画面にだけ出す）。"""
+    from app.features.agent.runtime import runtime_repository
+
+    if call.name != sandbox.SANDBOX_RUN_TOOL or not call.arguments.get("registered_files"):
+        return call
+    notes = registered_files.same_name_notes(call.arguments, runtime_repository.get_run(run_id))
+    return call.model_copy(update={"registered_file_notes": notes})
+
+
 async def _unattended_approvals(
     run: Any,
     sdk_agent: Agent[Any],
@@ -5800,7 +5811,7 @@ async def _finish(
             if call.name == CONFIRMATION_TOOL:
                 confirmations.append(_agent_confirmation(call, task, run_id))
             else:
-                calls.append(_scoped_call(call, data_scopes))
+                calls.append(_with_file_notes(_scoped_call(call, data_scopes), run_id))
         # 保存する状態には画像のデータを残さない（#2650。再開ではツールで取り直す）。
         state_text, removed_images = strip_image_data(result.to_state().to_string())
         if removed_images:

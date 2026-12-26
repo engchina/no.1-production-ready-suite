@@ -292,6 +292,9 @@ COMMAND_RUN_SKILL_ID = "command-run"
 DEEP_RESEARCH_SKILL_ID = "deep-research"
 DOCUMENT_REVIEW_SKILL_ID = "document-review"
 DATA_ANALYSIS_SKILL_ID = "data-analysis"
+# RAG に登録済みの資料を名前で探して、読む・Sandbox に渡す（#7268）。RAG の接続が無くても
+# 添付の依頼が動くように、資料レビュー・データ分析とは分ける。
+REGISTERED_FILES_SKILL_ID = "registered-files"
 BUILTIN_SKILL_IDS: tuple[str, ...] = (
     RAG_CHAT_SKILL_ID,
     RAG_SEARCH_SKILL_ID,
@@ -308,6 +311,7 @@ BUILTIN_SKILL_IDS: tuple[str, ...] = (
     DEEP_RESEARCH_SKILL_ID,
     DOCUMENT_REVIEW_SKILL_ID,
     DATA_ANALYSIS_SKILL_ID,
+    REGISTERED_FILES_SKILL_ID,
 )
 # AIDP を配備した構成（`PLATFORM_AIDP_OCID` がある）にだけ出す組み込みのスキル（#5932）。組み込みの
 # 接続 `aidp`（AI Data Platform の Agent）のツールを宣言する。業務 Agent には自動で付けない

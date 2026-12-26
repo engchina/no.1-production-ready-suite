@@ -1,29 +1,27 @@
 ---
 name: document-review
-description: "Production Ready Agent の業務 Agent が、会話に添付された、または業務 RAG（MCP サーバー rag）に登録済みの資料（文書・表・スライド）を観点に沿って読み、指摘と改善案を表にして返す。資料の誤り・抜け・矛盾・あいまいな所を見つけてほしい、チェックリストに照らして確かめてほしい、もっと良くする案がほしい、という依頼に使う。資料の内容についての質問・要約・翻訳だけの依頼には使わない。"
-compatibility: "Production Ready Agent の業務 Agent（組み込みの実行環境）で使う。MCP サーバー rag（Production Ready RAG の POST /api/mcp）に接続していること。添付を読むツールは、会話に添付があるときに業務 Agent へ渡る。これらは MCP サーバーでは提供しないので、外部の Agent（Claude Code・Codex など）では使えない。"
+description: "Production Ready Agent の業務 Agent が、資料（会話に添付された文書・表・スライドなど）を観点に沿って読み、指摘と改善案を表にして返す。資料の誤り・抜け・矛盾・あいまいな所を見つけてほしい、チェックリストに照らして確かめてほしい、もっと良くする案がほしい、という依頼に使う。資料の内容についての質問・要約・翻訳だけの依頼には使わない。"
+compatibility: "Production Ready Agent の業務 Agent（組み込みの実行環境）で使う。添付を読むツールは、会話に添付があるときに業務 Agent へ渡る。MCP サーバーでは提供しないので、外部の Agent（Claude Code・Codex など）では使えない。"
 license: MIT
 metadata:
   production-ready-display-name: "資料レビュー"
-  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image rag:rag_find_documents rag:rag_outline rag:rag_read_document"
+  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image"
   production-ready-tags: "review document"
 ---
 資料を観点に沿って読み、直した方がよい所を、位置・理由・改善案つきで示す。
 
 ## Step 1: 対象と観点を決める
 
-- レビューする資料を決める。使えるのは、会話の添付と、登録済みの資料（質問が資料の名前を挙げていて、添付に無いとき）。登録済みの資料は、MCP サーバー `rag` の `rag_find_documents` に名前の語を渡して探す。
-- 対象が 1 つに決まらないときは、利用者に確かめる（登録済みの資料は、名前とナレッジベースを選択肢にする）。どちらにも無ければ、資料を添付するか、登録済みの資料の名前を書くよう伝えて終える。
+- レビューする資料を決める。使えるのは、会話の添付と、ほかの手順で使える資料。どちらにも無ければ、添付するよう伝えて終える。対象が 1 つに決まらないときは、利用者に確かめる。
 - 観点は、次の順で最初に当てはまるものを使う。
   1. 質問に書かれた観点。
-  2. 利用者が示したチェックリスト・基準・手本（添付か、登録済みの資料）。各項目を、1 つの観点にする。
+  2. 利用者が示したチェックリスト・基準・手本。各項目を、1 つの観点にする。
   3. どちらも無ければ、次の 5 つ: 誤り（計算・名前・日付・参照先の間違い）、抜け（目的から見て要るのに書かれていない内容）、矛盾（資料の中で食い違う記述）、あいまいさ（読む人によって意味が変わる記述・担当や期限の無い指示）、分かりにくさ（構成・用語・長い文）。
 - 資料の目的と読む人を、資料の記述から読み取る。読み取れなければ、想定した目的を回答に書く。
 
 ## Step 2: 資料を初めから終わりまで読む
 
-- 添付: `chat_attachment_list` で章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。一覧に、まだ読んでいない画像の頁・図（`unread_images`）があれば、それも `chat_attachment_read_section` で読む。画像のファイルは `chat_attachment_view_image` で読む。
-- 登録済みの資料: `rag_outline` で章節を確かめ、`rag_read_document` で初めから順に読む。`readable` が false の資料は、本文を読めないと伝える。
+- 添付は、`chat_attachment_list` で章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。一覧に、まだ読んでいない画像の頁・図（`unread_images`）があれば、それも `chat_attachment_read_section` で読む。画像のファイルは `chat_attachment_view_image` で読む。
 - 続きがあると示されたら、終わりまで続けて読む。質問で範囲が決まっていれば、その範囲だけでよい。途中でやめたときは、どこまで読んだかを控える。
 - 読みながら、指摘の候補と位置（頁・章節の見出し・シートと行）を控える。表の合計・割合・日付の前後は、書かれた値で計算して確かめる。
 - 離れた所にある同じ項目（金額・日付・名称・担当・手順の番号）は、互いに一致しているかを確かめる。

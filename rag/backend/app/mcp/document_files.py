@@ -80,6 +80,13 @@ class FindDocumentsInput(BaseModel):
         le=FIND_DOCUMENTS_MAX,
         description="返す文書の数の上限。",
     )
+    include_superseded: bool = Field(
+        default=False,
+        description=(
+            "新しい版に置き換えた文書（旧版）も探すか。既定（false）は今の版だけを探す。旧版・"
+            "改定前の版を名指しされたときは true を渡す。"
+        ),
+    )
 
     @field_validator("name")
     @classmethod
@@ -94,9 +101,15 @@ class FoundDocument(BaseModel):
 
     document_id: str
     file_name: str
+    read_document_id: str = Field(
+        description=(
+            "本文を rag_outline・rag_read_document で読むときに渡す id。ふつうは document_id と"
+            "同じで、本文の取り込みを省いた重複の登録では、本文を持つ正本の id。"
+        )
+    )
     other_names: list[str] = Field(
         default_factory=list,
-        description="同じ内容で別の名前の登録のうち、探した語に当たった名前。",
+        description="同じファイルで別の名前の登録のうち、探した語に当たった名前。",
     )
     knowledge_bases: list[str] = Field(
         default_factory=list, description="文書が入っているナレッジベースの名前。"
@@ -172,44 +185,71 @@ def _max_bytes() -> int:
     return chat_attachment_limits(get_settings()).max_bytes
 
 
-def _matched(rows: list[DocumentNameRow], name: str) -> dict[str, list[str]]:
-    """名前の当たった文書の ID → 当たった名前（名前の順）。
+def _matched(
+    rows: list[DocumentNameRow], name: str, *, include_superseded: bool
+) -> dict[str, list[DocumentNameRow]]:
+    """名前の当たった文書の ID → 当たった登録（名前の順）。
 
-    同じ内容の重複の登録は正本の文書にまとめる（本文と、会話で外した資料は正本の ID を使う）。
+    重複の登録は、ファイルが正本と同じ（内容の hash が同じ）ときだけ正本にまとめる。違えば、
+    渡す原本も違うので、別の文書として返す。旧版かは、当たった登録ごとに判定する。
     """
     terms = fold_name(name).split()
-    found: dict[str, list[str]] = {}
+    hashes = {row.document_id: row.content_sha256 for row in rows}
+    found: dict[str, list[DocumentNameRow]] = {}
     for row in rows:
         folded = fold_name(row.file_name)
-        if all(term in folded for term in terms):
-            found.setdefault(row.duplicate_of_document_id or row.document_id, []).append(
-                row.file_name
-            )
+        if (row.superseded and not include_superseded) or not all(term in folded for term in terms):
+            continue
+        original = row.duplicate_of_document_id
+        same = row.content_sha256 is not None and hashes.get(original or "") == row.content_sha256
+        found.setdefault(original if original and same else row.document_id, []).append(row)
     return found
 
 
 async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
     oracle = OracleClient()
     # ponytail: 見られる文書の名前を全部読んで比べる。10 万件を超えて遅くなったら SQL で絞る。
-    found = _matched(await oracle.list_document_names(), arguments.name)
+    found = _matched(
+        await oracle.list_document_names(),
+        arguments.name,
+        include_superseded=arguments.include_superseded,
+    )
     ids = list(found)[: arguments.limit]
-    details = {item.summary.id: item for item in await oracle.list_named_documents(ids)}
+    rows = [row for key in ids for row in found[key]]
+    related = [key for row in rows for key in (row.document_id, row.duplicate_of_document_id or "")]
+    details = {
+        item.summary.id: item for item in await oracle.list_named_documents([*ids, *related])
+    }
     documents = []
     for document_id in ids:
         if (item := details.get(document_id)) is None:
             continue
         summary = item.summary
+        # 自分の索引が無い重複の登録は、正本の本文を使う（検索と同じ規則）。
+        original = None if item.readable else details.get(summary.duplicate_of_document_id or "")
+        body = original or item
         documents.append(
             FoundDocument(
                 document_id=summary.id,
                 file_name=summary.file_name,
-                other_names=sorted(set(found[document_id]) - {summary.file_name}),
-                knowledge_bases=[ref.name for ref in summary.knowledge_bases],
+                read_document_id=body.summary.id,
+                other_names=sorted(
+                    {row.file_name for row in found[document_id]} - {summary.file_name}
+                ),
+                # 正本が利用者の範囲の外のナレッジベースにだけあるときも、当たった登録の所属を出す。
+                knowledge_bases=list(
+                    dict.fromkeys(
+                        ref.name
+                        for key in [document_id, *(row.document_id for row in found[document_id])]
+                        if key in details
+                        for ref in details[key].summary.knowledge_bases
+                    )
+                ),
                 uploaded_at=summary.uploaded_at,
                 file_size_bytes=summary.file_size_bytes,
                 version=document_version(summary),
-                superseded=summary.superseded_by_document_id is not None,
-                readable=item.readable,
+                superseded=all(row.superseded for row in found[document_id]),
+                readable=body.readable,
                 file_available=(
                     _is_table_file(summary.file_name)
                     and (summary.file_size_bytes or 0) < _max_bytes()
@@ -309,9 +349,9 @@ def document_file_tools(request: Request) -> list[McpTool]:
             title="登録済みの文書を名前で探す",
             description=(
                 "登録済みの文書を名前（ファイル名）で探し、document_id・ナレッジベース・版を"
-                "返します。利用者が文書を名前で指定したときに使います。内容から探すときは"
-                " rag_search を使います。同じ名前の文書が複数当たったら、どれを使うかを利用者に"
-                "確かめてください。"
+                "返します（旧版は include_superseded が true のときだけ）。利用者が文書を名前で"
+                "指定したときに使います。内容から探すときは rag_search を使います。同じ名前の文書が"
+                "複数当たったら、どれを使うかを利用者に確かめてください。"
             ),
             input_model=FindDocumentsInput,
             handler=within_profile_scope(request, find),

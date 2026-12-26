@@ -631,6 +631,7 @@
         {
           "document_id": "doc-sales",
           "file_name": "売上明細.xlsx",
+          "read_document_id": "doc-sales",
           "other_names": [],
           "knowledge_bases": [
             "ナレッジベース A"

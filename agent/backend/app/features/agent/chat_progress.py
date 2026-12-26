@@ -265,6 +265,17 @@ def _file_names(value: object) -> list[str]:
     return [name for name in names if isinstance(name, str)]
 
 
+def _registered_file_names(call: ToolCall) -> list[str]:
+    """渡す登録済みの資料の名前（同じ名前の別の資料があるときは、見分ける説明つき。#7268）。"""
+    files = call.arguments.get("registered_files")
+    notes = call.registered_file_notes or {}
+    return [
+        f"{name}（{note}）" if (note := notes.get(str(item.get("document_id")))) else name
+        for item in (files if isinstance(files, list) else [])
+        if isinstance(item, dict) and isinstance(name := item.get("file_name"), str)
+    ]
+
+
 def _sandbox_details(
     call: ToolCall, result: ToolResult | None
 ) -> tuple[
@@ -279,7 +290,7 @@ def _sandbox_details(
         (label, "、".join(names))
         for label, names in (
             ("渡すファイル", _file_names(call.arguments.get("input_files"))),
-            ("渡す登録済みの資料", _file_names(call.arguments.get("registered_files"))),
+            ("渡す登録済みの資料", _registered_file_names(call)),
             ("受け取るファイル", _file_names(call.arguments.get("output_files"))),
         )
         if names

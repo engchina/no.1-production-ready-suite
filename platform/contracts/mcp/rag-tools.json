@@ -1672,7 +1672,7 @@
     {
       "name": "rag_find_documents",
       "title": "登録済みの文書を名前で探す",
-      "description": "登録済みの文書を名前（ファイル名）で探し、document_id・ナレッジベース・版を返します。利用者が文書を名前で指定したときに使います。内容から探すときは rag_search を使います。同じ名前の文書が複数当たったら、どれを使うかを利用者に確かめてください。",
+      "description": "登録済みの文書を名前（ファイル名）で探し、document_id・ナレッジベース・版を返します（旧版は include_superseded が true のときだけ）。利用者が文書を名前で指定したときに使います。内容から探すときは rag_search を使います。同じ名前の文書が複数当たったら、どれを使うかを利用者に確かめてください。",
       "inputSchema": {
         "additionalProperties": false,
         "description": "登録済みの文書を名前で探す条件。",
@@ -1691,6 +1691,12 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "include_superseded": {
+            "default": false,
+            "description": "新しい版に置き換えた文書（旧版）も探すか。既定（false）は今の版だけを探す。旧版・改定前の版を名指しされたときは true を渡す。",
+            "title": "Include Superseded",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1715,8 +1721,13 @@
                 "title": "File Name",
                 "type": "string"
               },
+              "read_document_id": {
+                "description": "本文を rag_outline・rag_read_document で読むときに渡す id。ふつうは document_id と同じで、本文の取り込みを省いた重複の登録では、本文を持つ正本の id。",
+                "title": "Read Document Id",
+                "type": "string"
+              },
               "other_names": {
-                "description": "同じ内容で別の名前の登録のうち、探した語に当たった名前。",
+                "description": "同じファイルで別の名前の登録のうち、探した語に当たった名前。",
                 "items": {
                   "type": "string"
                 },
@@ -1772,6 +1783,7 @@
             "required": [
               "document_id",
               "file_name",
+              "read_document_id",
               "uploaded_at",
               "version",
               "superseded",

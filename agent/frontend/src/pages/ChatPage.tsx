@@ -1449,7 +1449,7 @@ function RunChatTurn({
                 <p className="break-words">
                   <MessageText text={t("chat.approval.message", { tool: approval.tool_call.name })} />
                 </p>
-                <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
+                <ToolCallArguments call={approval.tool_call} />
                 {canDecide ? (
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" icon={Check} disabled={deciding} onClick={() => onDecide(approval, true)}>

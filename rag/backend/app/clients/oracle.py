@@ -313,6 +313,8 @@ class DocumentNameRow:
     document_id: str
     file_name: str
     duplicate_of_document_id: str | None
+    content_sha256: str | None
+    superseded: bool
 
 
 @dataclass(frozen=True)
@@ -6243,7 +6245,8 @@ class OracleClient:
         rows = await self._fetch_all(
             _render_sql(
                 """
-            SELECT document_id, file_name, duplicate_of_document_id
+            SELECT document_id, file_name, duplicate_of_document_id, content_sha256,
+                   superseded_by_document_id
             FROM rag_documents
             WHERE {access_predicate}
             ORDER BY {name_order_sql}
@@ -6258,6 +6261,8 @@ class OracleClient:
                 document_id=str(row["document_id"]),
                 file_name=str(row["file_name"]),
                 duplicate_of_document_id=_optional_str(row.get("duplicate_of_document_id")),
+                content_sha256=_optional_str(row.get("content_sha256")),
+                superseded=row.get("superseded_by_document_id") is not None,
             )
             for row in rows
         ]

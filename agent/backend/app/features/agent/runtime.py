@@ -134,6 +134,7 @@ from app.features.agent.skills import (
     RAG_CHAT_SKILL_ID,
     RAG_SEARCH_AND_DATA_SKILL_ID,
     RAG_SEARCH_SKILL_ID,
+    REGISTERED_FILES_SKILL_ID,
     STRUCTURED_DATA_QUERY_SKILL_ID,
     XLSX_CREATE_SKILL_ID,
     PinnedSkill,
@@ -6983,6 +6984,8 @@ def _builtin_agents() -> list[AgentProfile]:
                 "- 社内の資料を調べる依頼は、深い調査の手順で答える。\n"
                 "- 資料の誤り・抜け・改善案を求める依頼は、資料レビューの手順で答える。\n"
                 "- Excel・CSV の集計・分析は、データ分析の手順で答える。\n"
+                "- 登録済みの資料を名前で指定した依頼は、登録済みの資料の手順で資料を用意してから、"
+                "上の手順に進む。\n"
                 "- ほかの計算は、コマンドの実行で求める。\n"
                 "- 1 つの依頼に複数の作業があれば、前の結果を使う順に進め、最後に 1 つの回答に"
                 "まとめる。\n"
@@ -6992,6 +6995,7 @@ def _builtin_agents() -> list[AgentProfile]:
                 DEEP_RESEARCH_SKILL_ID,
                 DOCUMENT_REVIEW_SKILL_ID,
                 DATA_ANALYSIS_SKILL_ID,
+                REGISTERED_FILES_SKILL_ID,
                 COMMAND_RUN_SKILL_ID,
                 *_FILE_CREATE_SKILL_IDS,
             ],

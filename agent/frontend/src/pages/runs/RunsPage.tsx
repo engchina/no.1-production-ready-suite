@@ -409,7 +409,7 @@ export function RunsPage() {
       title: approved ? t("run.approveTitle") : t("run.rejectTitle"),
       description: approval.toolName,
       returnFocus,
-      content: command ? <ToolCallArguments name={command.tool_call.name} value={command.tool_call.arguments} /> : undefined,
+      content: command ? <ToolCallArguments call={command.tool_call} /> : undefined,
       confirmLabel: approved ? t("common.approve") : t("common.reject"),
       cancelLabel: t("common.cancel"),
       tone: approved ? "info" : "danger",

@@ -107,6 +107,9 @@ class ToolCall(BaseModel):
     # 業務 Agent のデータの範囲を当てた記録（#1378。接続・使ったプロファイル・埋めた / 上書きした /
     # 拒否した / 絞った）。呼び先へは送らない（送るのは arguments だけ）。範囲が効かなければ None。
     data_scope: JsonObject | None = None
+    # 渡す登録済みの資料のうち、同じ名前の別の資料と見分けるための説明（#7268。文書 ID → ナレッジ
+    # ベースの名前など）。名前で探した結果から作り、画面にだけ出す（モデルの引数には入れない）。
+    registered_file_notes: dict[str, str] | None = None
     # 外部への書き込みの論理操作の ID（#2601。`external_writes.operation_key`）。副作用のあり得る
     # 呼び出しにだけ付け、MCP の `params._meta` で呼び先へ渡す（引数には足さない）。承認・再開・
     # 通信の再送・結果不明の後の承認済みの再送で同じ値を保つ。

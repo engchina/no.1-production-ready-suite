@@ -34,6 +34,8 @@ FILE_SCOPE_BLOCKED_MESSAGE = (
 FILE_SELECTION_ARGUMENT = "file_selection"
 DOCUMENT_ARGUMENT = "document_id"
 DOCUMENTS_ARGUMENT = "document_ids"
+# `rag_find_documents` の結果の、本文を読む文書の ID。
+READ_DOCUMENT_FIELD = "read_document_id"
 # 登録済みQ&Aを選んだ呼び出しは、資料の検索ではなく選んだ Q&A で答える（RAG は `file_selection` が
 # あると Q&A の選択を外すので、付けない）。
 _APPROVED_FAQ_ARGUMENT = "approved_faq_id"
@@ -141,6 +143,15 @@ class DocumentScope:
     def blocked(self, document_id: object) -> bool:
         return document_id in self.excluded or bool(self.only and document_id not in self.only)
 
+    def blocked_item(self, item: Mapping[str, Any]) -> bool:
+        """結果の項目の文書が範囲の外か。
+
+        名前で探した文書（#7268）は、本文を持つ正本の ID（`read_document_id`）も見る。回答の資料は
+        正本の ID で外す・選ぶので、同じ本文の別の登録として範囲の外の資料を通さない。
+        """
+        ids = {item.get(DOCUMENT_ARGUMENT), item.get(READ_DOCUMENT_FIELD)} - {None}
+        return bool(ids & self.excluded) or bool(self.only and not ids & self.only)
+
     def note(self) -> dict[str, Any]:
         """step・監査に残す、掛けた範囲。"""
         return {
@@ -219,9 +230,7 @@ def scoped_output(
             item
             for item in value
             if not (
-                isinstance(item, dict)
-                and DOCUMENT_ARGUMENT in item
-                and scope.blocked(item[DOCUMENT_ARGUMENT])
+                isinstance(item, dict) and DOCUMENT_ARGUMENT in item and scope.blocked_item(item)
             )
         ]
         if len(kept) != len(value):
