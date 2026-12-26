@@ -21,3 +21,8 @@ export function userDisplayName(
 ): string {
   return user?.display_name?.trim() || user?.login_user_id?.trim() || deletedLabel;
 }
+
+/** ユーザーの所属（「部門 / グループ」）。CSV で登録したユーザーだけが持つ（#7233）。 */
+export function userAffiliation(user: { department?: string; group_name?: string }): string {
+  return [user.department, user.group_name].filter(Boolean).join(" / ");
+}

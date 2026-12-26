@@ -14,13 +14,25 @@ import re
 import secrets
 import string
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pr_backend_core.timezones import UtcDatetime
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SYSTEM_ADMIN_ROLE_CODE = "SYSTEM_ADMIN"
 USER_STATUSES = frozenset({"ACTIVE", "DISABLED"})
 
 _LOGIN_USER_ID_RE = re.compile(r"(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,64}")
+LOGIN_USER_ID_RULE = (
+    "ログインユーザー ID は英数字を 1 文字以上含め、英数字と . _ - を使い"
+    " 1～64 文字で入力してください。"
+)
+
+
+def is_valid_login_user_id(value: str) -> bool:
+    return _LOGIN_USER_ID_RE.fullmatch(value) is not None
+
+
 _ROLE_CODE_RE = re.compile(r"[A-Z][A-Z0-9_]{1,63}")
 _COMMON_PASSWORDS = frozenset(
     {
@@ -79,11 +91,8 @@ class UserCreateRequest(BaseModel):
     @classmethod
     def validate_login_user_id(cls, value: str) -> str:
         normalized = value.strip()
-        if not _LOGIN_USER_ID_RE.fullmatch(normalized):
-            raise ValueError(
-                "ログインユーザー ID は英数字を 1 文字以上含め、英数字と . _ - を使い"
-                " 1～64 文字で入力してください。"
-            )
+        if not is_valid_login_user_id(normalized):
+            raise ValueError(LOGIN_USER_ID_RULE)
         return normalized
 
 
@@ -188,6 +197,13 @@ class UserData(BaseModel):
     role_ids: list[str]
     assigned_roles: list[AssignedRoleData]
     is_bootstrap_admin: bool
+    # CSV で登録したユーザーの所属（手動で登録したユーザーは空。#7233）。
+    department: str = ""
+    group_name: str = ""
+    registration_source: Literal["MANUAL", "CSV"] = "MANUAL"
+    password_issued: bool = True
+    # CSV に無くて無効にしたユーザーを、自動で削除する日時。
+    delete_scheduled_at: UtcDatetime | None = None
 
 
 class UserCreateData(BaseModel):
@@ -204,6 +220,75 @@ class UserDeleteData(BaseModel):
 class PasswordResetData(BaseModel):
     user: UserData
     temporary_password: str
+
+
+# ---- CSV からの取り込み（#7233） ----
+
+
+class UserImportSettingsData(BaseModel):
+    """取り込みの画面が案内に使う決まり。"""
+
+    columns: list[str]
+    confirmation: str
+    disable_confirm_percent: int
+    delete_after_days: int
+
+
+class UserImportProblemData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    line: int | None
+    column: str
+    message: str
+
+
+class UserImportChangeData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: Literal["add", "update", "disable", "enable"]
+    login_user_id: str
+    display_name: str
+    department: str
+    group_name: str
+    previous_display_name: str
+    previous_department: str
+    previous_group_name: str
+
+
+class UserImportPreviewData(BaseModel):
+    """反映の前の確認。`problems` があれば反映できず、`digest` は空。"""
+
+    problems: list[UserImportProblemData] = Field(default_factory=list)
+    changes: list[UserImportChangeData] = Field(default_factory=list)
+    unchanged: int = 0
+    active_imported: int = 0
+    confirmation_required: bool = False
+    digest: str = ""
+
+
+class UserImportResultData(BaseModel):
+    added: int
+    updated: int
+    disabled: int
+    enabled: int
+
+
+class PasswordIssueRequest(BaseModel):
+    # 1 人ごとにパスワードの hash を計算するので、1 回の人数を絞る（画面が分けて送る）。
+    user_uuids: list[str] = Field(min_length=1, max_length=50)
+
+
+class IssuedPasswordData(BaseModel):
+    user_uuid: str
+    login_user_id: str
+    display_name: str
+    department: str
+    group_name: str
+    temporary_password: str
+
+
+class PasswordIssueData(BaseModel):
+    issued: list[IssuedPasswordData]
 
 
 class RoleData(BaseModel):
@@ -260,7 +345,10 @@ def validate_password(
 
 
 def generate_temporary_password(length: int = 20) -> str:
-    """各文字種を必ず含む一時 password を生成する。"""
+    """各文字種を必ず含む一時 password を生成する。
+
+    先頭は英字にする。CSV で渡したとき、表計算ソフトが `=` や `-` で始まる値を数式として読むため。
+    """
     alphabet = string.ascii_letters + string.digits + _SYMBOL_CHARACTERS
     required = [
         secrets.choice(string.ascii_uppercase),
@@ -268,6 +356,6 @@ def generate_temporary_password(length: int = 20) -> str:
         secrets.choice(string.digits),
         secrets.choice(_SYMBOL_CHARACTERS),
     ]
-    required.extend(secrets.choice(alphabet) for _ in range(max(length - 4, 0)))
+    required.extend(secrets.choice(alphabet) for _ in range(max(length - 5, 0)))
     secrets.SystemRandom().shuffle(required)
-    return "".join(required)
+    return secrets.choice(string.ascii_letters) + "".join(required)

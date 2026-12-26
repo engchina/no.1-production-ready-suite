@@ -505,12 +505,14 @@ def test_csv_has_every_row_and_no_formula(harness: _Harness) -> None:
     harness.service.audit_log.store.append(
         [_entry(target_name="=HYPERLINK(1)", product="agent"), *(_entry() for _ in range(1200))]
     )
+    # 表計算ソフトは先頭が 0 の番号を数値にして 0 を落とすので、文字のままにする（#7233）。
+    harness.service.audit_log.store.append([_entry(target_name="000123")])
     response = harness.client.get("/api/audit-logs/export.csv", params={"category": "operation"})
     assert response.status_code == 200
     assert response.content.startswith(b"\xef\xbb\xbf")
     rows = list(csv.DictReader(io.StringIO(response.text.lstrip("\ufeff"))))
-    assert len(rows) == 1201
-    assert {row["対象"] for row in rows} == {"", "'=HYPERLINK(1)"}
+    assert len(rows) == 1202
+    assert {row["対象"] for row in rows} == {"", "'=HYPERLINK(1)", '="000123"'}
     assert {row["製品"] for row in rows} == {"RAG", "Agent"}
     # 出力したことも残る。
     assert harness.entries[-1].operation == "CSV を出力"
@@ -654,6 +656,25 @@ def test_one_bad_row_does_not_lose_the_rest_of_the_batch() -> None:
     log = AuditLog(store, retention_days=lambda: 0)
     log._write([_entry(target_name=name) for name in ("a", "bad", "b")])
     assert [entry.target_name for entry in store.rows] == ["a", "b"]
+
+
+def test_rows_of_one_operation_are_kept_even_beyond_the_queue_size() -> None:
+    sizes: list[int] = []
+
+    class Store(_FlakyStore):
+        def append(self, entries: Sequence[AuditLogEntry]) -> None:
+            sizes.append(len(entries))
+            super().append(entries)
+
+    store = Store(RuntimeError(), failures=0)
+    log = AuditLog(store, retention_days=lambda: 0)
+    count = writer_module.QUEUE_SIZE + 1
+    log.record(*[_entry()] * count)
+    log.record(_entry(target_name="次の操作"))
+    log.close()
+    assert len(store.rows) == count + 1
+    assert store.rows[-1].target_name == "次の操作"
+    assert max(sizes) <= writer_module.BATCH_SIZE
 
 
 def test_row_fits_the_columns_in_bytes() -> None:

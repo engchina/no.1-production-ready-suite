@@ -28,6 +28,10 @@ import {
   type UserDraft,
   type UserManagementApi,
   type UserWithTemporaryPassword,
+  type IssuedUserPassword,
+  type UserImportPreview,
+  type UserImportResult,
+  type UserImportSettings,
 } from "@production-ready/system-settings";
 
 import {
@@ -118,6 +122,20 @@ export const securityApi = {
       `/api/security/users/${encodeURIComponent(user.user_uuid)}/${enabled ? "enable" : "disable"}`,
       send("POST", { version: user.version }),
     ),
+  /** CSV からの取り込みと一時パスワードの一括発行（#7233）。 */
+  userImport: {
+    settings: (options: RequestOptions = {}) =>
+      request<UserImportSettings>("/api/security/users/import", { signal: options.signal }),
+    preview: (form: FormData) =>
+      mutate<UserImportPreview>("/api/security/users/import/preview", { method: "POST", body: form }),
+    apply: (form: FormData) =>
+      mutate<UserImportResult>("/api/security/users/import", { method: "POST", body: form }),
+    issuePasswords: (userUuids: string[]) =>
+      mutate<{ issued: IssuedUserPassword[] }>(
+        "/api/security/users/issue-passwords",
+        send("POST", { user_uuids: userUuids }),
+      ),
+  },
 
   // ---- ロール管理（共通。基本情報だけを送る） ----
   roles: (includeArchived = false, options: RequestOptions = {}) =>
