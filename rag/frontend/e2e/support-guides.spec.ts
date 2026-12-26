@@ -285,18 +285,6 @@ class SupportGuideApi {
             },
           ],
           clarifications: [],
-          // 手順ごとの充足（#2686）。手順 2 は原文だけ・分岐の手順 3 は必須ではない・手順 4 は手順ごとの検索を
-          // 打ち切って検索しなかった（#2706）。
-          steps: this.tryUsesDraft
-            ? [
-                { step_id: "step1", title: "本人であることを確かめる", status: "explained", required: true },
-                { step_id: "step2", title: "再設定の画面を案内する", status: "reference_only", required: true },
-                { step_id: "step3", title: "別の窓口を案内する", status: "unused", required: false },
-                { step_id: "step4", title: "完了を知らせる", status: "not_searched", required: true },
-                { step_id: "step5", title: "設定を確かめる", status: "unknown", required: true },
-                { step_id: "step6", title: "結果を確認する", status: "partial", required: true },
-              ]
-            : [],
           elapsed_ms: 4200,
         }),
       });
@@ -850,11 +838,6 @@ for (const theme of ["light", "dark"] as const) {
     await expect(result.getByText("この業務ガイドで答えました。")).toBeVisible();
     await expect(result.getByTestId("support-guide-try-known")).toHaveText("社員ですか、派遣ですか？: 社員");
     await expect(result).toContainText("画面に入れますか？");
-    const stepRows = result.getByTestId("support-guide-try-step");
-    await expect(stepRows).toHaveCount(6);
-    await expect(stepRows.nth(0)).toContainText("説明した");
-    await expect(stepRows.nth(2)).toContainText("場合による");
-    await expect(stepRows.nth(3)).toContainText("検索を打ち切った");
     await expect(result).toContainText("ポータルの「パスワードを忘れた」から再設定します。");
     expect(api.requests.find((item) => item.path.endsWith("/try"))?.body).toEqual({
       query: "社員です。パスワードを忘れました",

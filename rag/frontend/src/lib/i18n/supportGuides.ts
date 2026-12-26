@@ -175,13 +175,4 @@ export const supportGuidesJa = {
   "supportGuides.try.conditionValue": "{label}: {value}",
   "supportGuides.try.separator": "、",
   "supportGuides.try.answer": "回答",
-  "supportGuides.try.steps": "手順ごとの結果",
-  "supportGuides.try.stepOptional": "場合による",
-  "supportGuides.try.stepStatus.explained": "説明した",
-  "supportGuides.try.stepStatus.partial": "一部のみ確認済み",
-  "supportGuides.try.stepStatus.unknown": "未検証",
-  "supportGuides.try.stepStatus.reference_only": "資料の原文だけ",
-  "supportGuides.try.stepStatus.unused": "説明していない",
-  "supportGuides.try.stepStatus.no_evidence": "根拠が見つからない",
-  "supportGuides.try.stepStatus.not_searched": "検索を打ち切った",
 } as const;

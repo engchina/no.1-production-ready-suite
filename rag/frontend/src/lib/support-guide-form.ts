@@ -4,7 +4,6 @@ import type {
   SupportGuidePageRange,
   SupportGuideReference,
   SupportGuideSheetRange,
-  SupportGuideStepStatus,
   SupportGuideSummary,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -342,14 +341,3 @@ export const SUPPORT_GUIDE_STATE_VARIANT = {
   draftOnly: "info",
   archived: "neutral",
 } as const satisfies Record<SupportGuideState, string>;
-
-/** 充足の未検証は不足と区別し、中性の表示にする。 */
-export const SUPPORT_GUIDE_STEP_STATUS_VARIANT = {
-  explained: "success",
-  partial: "warning",
-  unknown: "neutral",
-  reference_only: "warning",
-  unused: "warning",
-  no_evidence: "danger",
-  not_searched: "warning",
-} as const satisfies Record<SupportGuideStepStatus, string>;

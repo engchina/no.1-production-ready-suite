@@ -224,7 +224,7 @@ class DraftStep(_Out):
 
 
 class DraftQuestion(_Out):
-    question: str = Field(description="利用者への質問。")
+    question: str = Field(description="利用者にそのまま見せる質問の文（問いかけの形）。")
     options: list[str] = Field(
         description=f"答えの選択肢（{MIN_QUESTION_OPTIONS}〜{MAX_QUESTION_OPTIONS} 個の短い語）。"
     )

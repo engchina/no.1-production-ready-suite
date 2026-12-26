@@ -370,7 +370,7 @@ test("業務ガイドは既定 OFF の単一スイッチで保存・再表示す
   const toggle = panel.getByRole("switch", { name: "業務ガイドを使用する" });
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(panel).toContainText("質問に合う業務ガイドの条件と手順に沿って回答します");
+  await expect(panel).toContainText("質問に合う業務ガイドの手順に沿って回答します");
   await expect(panel.getByRole("switch")).toHaveCount(1);
   await expect(page.getByRole("group", { name: "業務ガイドの手順ごとに探す", exact: true })).toHaveCount(0);
   await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定の検証用");

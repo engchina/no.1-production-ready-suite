@@ -7,6 +7,7 @@
   - 質問の例の埋め込みの表 `RAG_SUPPORT_GUIDE_EMBEDDINGS` を削除する。
   - 言語資源の公開版・下書き・検索・回答プロファイルの上書きから、読まれなくなった `guide_import_cues` と `answer_labels.guide_approval_template` を除く。
 - **変わらないもの**: 登録済み Q&A、用語・同義語、会話、回答の記録、検索・回答プロファイルの「業務ガイドを使用する」の ON / OFF。再索引は要らない。
+- **文書解析サービス**: 言語資源の項目が 2 つ減るので、backend と一緒に更新して再起動する（`suite-update.sh` は一緒に更新する）。旧版のままだと、構造化データ（Excel・CSV など）の取込が `language_pack_rejected` で失敗する。
 - **環境変数**: 次の 4 つは読まれなくなる。`.env` から消してよい。
   - `RAG_SUPPORT_GUIDE_SEMANTIC_MATCH_ENABLED`
   - `RAG_SUPPORT_GUIDE_SEMANTIC_THRESHOLD`

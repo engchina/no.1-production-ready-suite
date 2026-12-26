@@ -9,7 +9,6 @@ import {
   FieldActionRow,
   FieldError,
   ProcessingIndicator,
-  StatusBadge,
   TextareaField,
   isSubmitEnter,
 } from "@production-ready/ui";
@@ -18,9 +17,8 @@ import { CitationCard } from "@/components/search/CitationCard";
 import { AnswerText } from "@/components/search/AnswerText";
 import type { SupportGuideDetail, SupportGuideDraftTryData } from "@/lib/api";
 import { citationCountLabel } from "@/lib/chunk-metadata";
-import { t, type I18nKey } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useTrySupportGuideDraft } from "@/lib/queries";
-import { SUPPORT_GUIDE_STEP_STATUS_VARIANT } from "@/lib/support-guide-form";
 
 /**
  * 保存した下書きで試しに答える（#1288）。公開の版は変えず、試した回答は利用者の回答の履歴・
@@ -136,7 +134,6 @@ export function SupportGuideDraftTry({
 
 function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
   const guide = result.guide;
-  const steps = result.steps ?? [];
   const seconds = (result.elapsed_ms / 1000).toFixed(1);
   const title = result.guide_used
     ? t("supportGuides.try.used")
@@ -173,33 +170,6 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
                 {guide.unknown_conditions
                   .map((item) => item.label)
                   .join(t("supportGuides.try.separator"))}
-              </dd>
-            </>
-          ) : null}
-          {steps.length > 0 ? (
-            <>
-              <dt className="text-xs font-medium text-fg-muted">{t("supportGuides.try.steps")}</dt>
-              <dd className="min-w-0 space-y-1.5" data-testid="support-guide-try-steps">
-                {/* 手順ごとの充足（#2686）。状態は色だけでなく文言で示し、375px では折り返す。 */}
-                <ul className="space-y-1.5">
-                  {steps.map((step) => (
-                    <li
-                      key={step.step_id}
-                      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-                      data-testid="support-guide-try-step"
-                      data-status={step.status}
-                    >
-                      <span className="min-w-0 break-words text-fg">{step.title}</span>
-                      <StatusBadge
-                        variant={SUPPORT_GUIDE_STEP_STATUS_VARIANT[step.status]}
-                        label={t(`supportGuides.try.stepStatus.${step.status}` as I18nKey)}
-                      />
-                      {step.required ? null : (
-                        <span className="text-xs text-fg-muted">{t("supportGuides.try.stepOptional")}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
               </dd>
             </>
           ) : null}

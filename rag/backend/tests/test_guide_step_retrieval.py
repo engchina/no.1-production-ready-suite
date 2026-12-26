@@ -236,25 +236,6 @@ def test_step_retrieval_record_goes_to_guide_diagnostics_not_envelope() -> None:
     assert "guide_step_retrieval" not in diagnostics
 
 
-def test_step_coverage_and_embedding_go_to_guide_diagnostics() -> None:
-    """手順の充足と embedding の呼び出しを業務ガイドの記録に移す（#2686。envelope は除く）。"""
-    diagnostics: dict[str, Any] = {
-        "envelope": {"outcome": "conditional"},
-        "guide_step_coverage": [{"step_id": "s1", "status": "unused", "required": True}],
-        "guide_step_embedding": {"calls": 1, "texts": 4, "elapsed_ms": 30, "failed": False},
-    }
-
-    apply_guide_to_diagnostics(diagnostics, {"guide_id": "g-1", "revision": 2})
-
-    assert diagnostics["guide"]["step_coverage"] == [
-        {"step_id": "s1", "status": "unused", "required": True}
-    ]
-    assert diagnostics["guide"]["step_embedding"]["calls"] == 1
-    assert "step_retrieval" not in diagnostics["guide"]
-    assert {"step_coverage", "step_embedding"}.isdisjoint(diagnostics["envelope"]["guide"])
-    assert {"guide_step_coverage", "guide_step_embedding"}.isdisjoint(diagnostics)
-
-
 async def test_master_off_discards_stale_guide_and_does_not_run_step_retrieval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

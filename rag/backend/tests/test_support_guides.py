@@ -419,14 +419,6 @@ def _preview_response(preview: GuidePreview, *, used: bool = True) -> SearchResp
         "known_conditions": [],
         "unknown_conditions": [{"id": "guide:g1:q1", "label": "付与先"}],
         **({"draft": True} if used else {}),
-        # 回答の記録の業務ガイドの記録に移した手順ごとの充足と embedding の呼び出し（#2686）。
-        "step_coverage": [
-            {"step_id": "s1", "status": "explained", "required": True},
-            {"step_id": "s2", "status": "reference_only", "required": True},
-            {"step_id": "s3", "status": "unused", "required": False},
-            {"step_id": "removed", "status": "future_status", "required": True},
-        ],
-        "step_embedding": {"calls": 1, "texts": 12, "elapsed_ms": 250, "failed": False},
     }
     return SearchResponse(
         answer="権限は詳細画面の権限タブで付与します。",
@@ -482,22 +474,6 @@ def test_try_draft_answers_with_the_draft_and_leaves_published_unchanged(
     assert data["guide"]["decision"] == "branch"
     assert data["clarifications"][0]["condition_id"] == "guide:g1:q1"
     # 手順ごとの充足に下書きの手順の題名を付けて返す（#2686。知らない状態の手順は返さない）。
-    assert data["steps"] == [
-        {
-            "step_id": "s1",
-            "title": "詳細画面の権限タブを開く",
-            "status": "explained",
-            "required": True,
-        },
-        {
-            "step_id": "s2",
-            "title": "部門長の承認を得る",
-            "status": "reference_only",
-            "required": True,
-        },
-        {"step_id": "s3", "title": "権限を選んで付与する", "status": "unused", "required": False},
-    ]
-    assert data["guide"]["step_embedding"]["calls"] == 1
     request, preview = calls[0]
     assert request.search_answer_profile_id == "bv-1"
     assert request.query == "検証用アカウントに権限を付けたい"
@@ -526,7 +502,6 @@ def test_try_draft_answers_with_the_draft_and_leaves_published_unchanged(
     ).json()["data"]
     assert unused["guide_used"] is False
     # 別のガイドの手順の充足は、この下書きの手順として返さない。
-    assert unused["steps"] == []
 
 
 def test_try_draft_refuses_stale_broken_or_archived_drafts(
@@ -630,15 +605,3 @@ def test_try_draft_requires_the_guide_management_permission(
     allowed = client.post(f"{BASE}/{guide_id}/try", json=body, headers=admin)
     assert allowed.status_code == 200
     assert allowed.json()["data"]["guide_used"] is True
-
-
-@pytest.mark.parametrize(
-    "status",
-    ["explained", "partial", "unknown", "reference_only", "unused", "no_evidence", "not_searched"],
-)
-def test_preview_preserves_guide_coverage_status(status: str) -> None:
-    draft = content()
-    values = route._try_steps(
-        {"step_coverage": [{"step_id": "s1", "status": status, "required": True}]}, draft
-    )
-    assert len(values) == 1 and values[0].status == status

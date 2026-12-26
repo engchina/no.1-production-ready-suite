@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -231,32 +231,6 @@ class SupportGuideDraftTryRequest(BaseModel):
     draft_revision: int = Field(ge=1, description="試す下書きの draft_revision。")
 
 
-# 業務ガイドの手順の充足（#2491。rag_engine の guide_step_coverage の状態）。
-SupportGuideStepStatus = Literal[
-    "explained", "partial", "unknown", "reference_only", "unused", "no_evidence", "not_searched"
-]
-SUPPORT_GUIDE_STEP_STATUSES: tuple[str, ...] = get_args(SupportGuideStepStatus)
-
-
-class SupportGuideDraftTryStep(BaseModel):
-    """下書きで試した回答の、業務ガイドの手順ごとの充足（#2686）。"""
-
-    step_id: str
-    title: str
-    status: SupportGuideStepStatus = Field(
-        description=(
-            "explained=手順の必須要件すべてを根拠で裏付けた説明として確認した / "
-            "partial=手順の一部だけ説明を確認した / unknown=説明の充足を検証できていない / "
-            "reference_only=根拠を原文のまま示しただけ / "
-            "unused=根拠は回答の材料にあるが説明に引いていない / no_evidence=根拠が材料に無い / "
-            "not_searched=手順ごとの検索を時間・回数の上限で打ち切り、検索しなかった。"
-        )
-    )
-    required: bool = Field(
-        description="回答の充足で必須の手順か（どの場合か決まらない手順は False）。"
-    )
-
-
 class SupportGuideDraftTryData(BaseModel):
     """下書きで試した回答。
 
@@ -277,8 +251,6 @@ class SupportGuideDraftTryData(BaseModel):
     answer: str
     citations: list[RetrievedChunk] = Field(default_factory=list)
     clarifications: list[dict[str, Any]] = Field(default_factory=list)
-    # この下書きの業務ガイドの手順ごとの充足（#2686）。ガイドを使わなかった・確認を返したときは空。
-    steps: list[SupportGuideDraftTryStep] = Field(default_factory=list)
     elapsed_ms: float
 
 

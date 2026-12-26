@@ -5721,10 +5721,6 @@ def _outcome_from_result(result: Any, state: _SearchState) -> AnswerOutcome:
     )
 
 
-_GUIDE_STEP_COVERAGE_FIELDS = ("step_id", "status", "required")
-_GUIDE_STEP_EMBEDDING_FIELDS = ("calls", "texts", "elapsed_ms", "failed")
-
-
 def guide_step_plan(guide: Mapping[str, Any] | None) -> Any:
     """回答に使う業務ガイドの手順(#2395。手順ごとの検索の材料)。答えるときだけ。無ければ None。"""
     from rag_engine.retrieval.guide_steps import GuidePlan

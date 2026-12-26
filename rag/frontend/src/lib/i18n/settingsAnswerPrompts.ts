@@ -117,7 +117,6 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.partHeading.picture_description.contract": "出力形式と上限（常に）",
   "settings.answerPrompts.partHeading.support_guide_draft.system": "システムプロンプト（常に）",
   "settings.answerPrompts.partHeading.support_guide_draft.instruction": "下書きの指示（常に）",
-  "settings.answerPrompts.partHeading.support_guide_select.system": "業務ガイドを選び、確認の答えを読む指示（常に）",
   "settings.answerPrompts.partHeading.generation.instruction": "根拠を分けて読み、判断に使う原文を選ぶ指示（根拠が 1 回の入力の上限を超えるとき）",
   "settings.answerPrompts.partHeading.generation.statedReason": "理由を述べた原文を選ぶ指示（分けて読む前に比較の値を計算し、理由を尋ねる要求だけが残ったとき）",
   "settings.answerPrompts.partHeading.generation.batchReading": "回答候補にまとめる指示（分けて読んだ結果がまだ入らず、もう一度まとめるとき）",
