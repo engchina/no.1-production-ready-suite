@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import io
 import json
+import time
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from PIL import Image, ImageDraw
 from pr_system_settings.chat_attachments import (
     ChatAttachmentService,
     InMemoryChatAttachmentStore,
@@ -38,6 +40,7 @@ from app.clients.oracle import StoredConversation, StoredMessage
 from app.config import Settings, get_settings
 from app.main import app
 from app.rag import chat_attachments
+from app.rag.answer_threads import answer_deadline
 from app.rag.chat_attachments import (
     ATTACHMENT_METADATA_KEY,
     attachment_evidence,
@@ -353,6 +356,48 @@ def test_selected_files_limit_the_attachments(service: ChatAttachmentService) ->
     only = {f"attachment:{first}"}
     assert {c.file_name for c in _evidence("質問", "conv-f", include=only)} == {"a.md"}
     assert {c.file_name for c in _evidence("質問", "conv-f", exclude=only)} == {"b.csv"}
+
+
+def _scanned_pdf(pages: int = 1) -> bytes:
+    """文字の無い PDF（合成の図だけの頁）。"""
+    image = Image.new("RGB", (200, 200), "white")
+    ImageDraw.Draw(image).rectangle((20, 20, 90, 90), fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, "PDF", save_all=True, append_images=[image] * (pages - 1))
+    return buffer.getvalue()
+
+
+def _use_vision(monkeypatch: MonkeyPatch, service: ChatAttachmentService) -> list[bytes]:
+    calls: list[bytes] = []
+
+    async def read(data: bytes, _media_type: str, _prompt: str) -> str:
+        calls.append(data)
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(service, "_image_reader", read)
+    monkeypatch.setattr(service, "_image_model_id", lambda: "vision-a")
+    return calls
+
+
+def test_image_page_becomes_evidence_within_half_of_the_answer_time(
+    monkeypatch: MonkeyPatch, service: ChatAttachmentService
+) -> None:
+    """画像の頁を読んだ文を、頁つきの根拠にする。読む時間は回答の残りの半分まで（#7123）。"""
+    calls = _use_vision(monkeypatch, service)
+    item = asyncio.run(service.upload(ALICE, file_name="a.pdf", data=_scanned_pdf()))
+    service.attach_to_conversation(
+        ALICE, [item.attachment_id], conversation_id="conv-i", owner_user_uuid=ALICE.user_uuid
+    )
+    chunks = _evidence("質問", "conv-i")
+    assert [(chunk.text, chunk.metadata["page_start"]) for chunk in chunks] == [
+        ("画像の頁の合成の文", 1)
+    ]
+    assert len(calls) == 1
+
+    with answer_deadline(100):
+        deadline = chat_attachments._reading_control().deadline
+    assert deadline is not None and 45 < deadline - time.monotonic() < 55
+    assert chat_attachments._reading_control().deadline is None
 
 
 def test_unsafe_attachment_is_dropped_and_reported(

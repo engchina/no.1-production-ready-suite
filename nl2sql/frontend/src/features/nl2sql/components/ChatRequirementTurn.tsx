@@ -72,6 +72,8 @@ interface ChatRequirementFlowOptions {
   onBlocked: (check: ChatRequirementCheck, cause: unknown) => void;
   /** 画面が表示されている（keep-alive で隠れている間は検査を始めない）。 */
   enabled: boolean;
+  /** 会話の前の質問に添付がある（続けて読むので、今の質問に添付が無くても確認で読み取る）。 */
+  hasAttachments: boolean;
 }
 
 export function useChatRequirementFlow({
@@ -81,6 +83,7 @@ export function useChatRequirementFlow({
   onCancelled,
   onBlocked,
   enabled,
+  hasAttachments,
 }: ChatRequirementFlowOptions): ChatRequirementFlow {
   const controller = useRequirementSession();
   const { session, setSession, setError } = controller;
@@ -91,6 +94,8 @@ export function useChatRequirementFlow({
   const startedRef = useRef("");
   // 作成の応答の前に中止した送信（応答が届いたら session を中止する）。
   const abandonedRef = useRef(new Set<string>());
+  // 送っている作成の要求（`abandon` が切断する）。
+  const createAbortRef = useRef<AbortController | null>(null);
   const checkRef = useRef(check);
   const onSubmitRef = useRef(onSubmit);
   const onBlockedRef = useRef(onBlocked);
@@ -108,12 +113,15 @@ export function useChatRequirementFlow({
     const id = current.request.client_job_id;
     startedRef.current = id;
     const isCurrent = () => !abandonedRef.current.has(id) && checkRef.current?.request.client_job_id === id;
+    const createAbort = new AbortController();
+    createAbortRef.current = createAbort;
     void runCheck(
       async () => {
         const loaded = current.sessionId
           ? await getQuerySession(current.sessionId)
           : await createQuerySession(chatRequirementSessionRequest(current.request), {
               idempotencyKey: chatRequirementIdempotencyKey(id),
+              signal: createAbort.signal,
             });
         // 作成の応答の前に中止した・別の送信に移ったときは、作られた確認をサーバーで中止する。
         if (!isCurrent() && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
@@ -149,6 +157,13 @@ export function useChatRequirementFlow({
 
   const running = requirementCheck.checking;
 
+  const abandon = (jobId: string) => {
+    abandonedRef.current.add(jobId);
+    // 添付のある会話では切断し、サーバーの添付の読み取りを止める（#7123）。添付が無ければ、応答を待って、
+    // 作られた確認を中止する。
+    if (hasAttachments || check?.request.attachment_ids?.length) createAbortRef.current?.abort();
+  };
+
   const retry = () => {
     if (!check) return;
     // 新しい session で確かめ直す（ジョブはまだ作っていないので、job ID と作成の key を新しくする）。
@@ -163,7 +178,7 @@ export function useChatRequirementFlow({
     if (!check) return;
     // AI の処理中でも待たない（#2303）。作成の応答はこの送信のものでなくなり、届いたらサーバーで中止する
     // （上の検査の effect）。送っている回答は中断し、その応答・失敗は出さない。
-    abandonedRef.current.add(check.request.client_job_id);
+    abandon(check.request.client_job_id);
     controller.abortAnswer();
     resetCheck();
     // 開いている確認はサーバーで中止してから、確認を使わずに作る（会話には「確認せずに…」を残す。#1839）。
@@ -174,7 +189,7 @@ export function useChatRequirementFlow({
   const cancel = () => {
     if (!check) return;
     if (running) {
-      abandonedRef.current.add(check.request.client_job_id);
+      abandon(check.request.client_job_id);
       resetCheck();
       onCancelled(check);
       return;
@@ -186,7 +201,7 @@ export function useChatRequirementFlow({
 
   const discard = () => {
     if (!check) return;
-    abandonedRef.current.add(check.request.client_job_id);
+    abandon(check.request.client_job_id);
     if (isSessionOpen(session)) void cancelQuerySession(session.id).catch(() => undefined);
     resetCheck();
     setCheck(null);

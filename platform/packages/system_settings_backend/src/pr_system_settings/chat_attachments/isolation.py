@@ -9,6 +9,7 @@ process を終わらせる。子の環境変数には、起動に要るものだ
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess  # nosec B404 - 自分の module だけを、固定の引数で起動する
@@ -16,7 +17,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -26,9 +27,10 @@ from .limits import (
     MAX_PARSED_JSON_BYTES,
     PARSE_MEMORY_BYTES,
     PARSE_TIMEOUT_SECONDS,
+    VISUAL_TIMEOUT_SECONDS,
 )
-from .models import ChatAttachmentKind, ParsedAttachment
-from .parsing import parse_document
+from .models import AttachmentVisual, ChatAttachmentKind, ParsedAttachment
+from .parsing import extract_visuals, parse_document
 
 _POLL_SECONDS: Final = 0.1
 _CHILD_ENV_NAMES: Final = ("PATH", "LANG", "LC_ALL", "PYTHONPATH", "VIRTUAL_ENV", "TMPDIR")
@@ -48,8 +50,7 @@ class ReadControl:
     """読み取りをやめる条件（質問の取消しと、この質問で待つ期限）。"""
 
     cancelled: Callable[[], bool] = lambda: False
-    # `time.monotonic()` の値（None は期限なし）。製品が渡すのは、頁と画像の読み取りを足してから
-    # （#7123）。
+    # `time.monotonic()` の値（None は期限なし）。
     deadline: float | None = None
 
     @property
@@ -80,23 +81,39 @@ def parse_isolated(
     timeout_seconds: float = PARSE_TIMEOUT_SECONDS,
 ) -> ParsedAttachment:
     """別の process で `parse_document` を実行する（失敗は `ChatAttachmentError`）。"""
+    body = _run({"file_name": file_name, "kind": kind}, data, control, timeout_seconds)
+    return ParsedAttachment.model_validate_json(body)
+
+
+def extract_isolated(
+    file_name: str, data: bytes, visuals: Sequence[AttachmentVisual], control: ReadControl
+) -> dict[str, bytes]:
+    """別の process で画像を取り出す（`visual_id` → JPEG。取り出せない場所は含めない）。"""
+    request: dict[str, object] = {
+        "file_name": file_name,
+        "visuals": [item.model_dump() for item in visuals],
+    }
+    found = json.loads(_run(request, data, control, VISUAL_TIMEOUT_SECONDS))
+    return {visual_id: base64.b64decode(image) for visual_id, image in found.items()}
+
+
+def _run(
+    request: dict[str, object], data: bytes, control: ReadControl, timeout_seconds: float
+) -> bytes:
     while not _SLOTS.acquire(timeout=_POLL_SECONDS):
         control.check()
     try:
         control.check()
-        return _run(file_name, data, kind, control, timeout_seconds)
+        return _communicate(request, data, control, timeout_seconds)
     finally:
         _SLOTS.release()
 
 
-def _run(
-    file_name: str,
-    data: bytes,
-    kind: ChatAttachmentKind,
-    control: ReadControl,
-    timeout_seconds: float,
-) -> ParsedAttachment:
-    header = json.dumps({"file_name": file_name, "kind": kind}).encode() + b"\n"
+def _communicate(
+    request: dict[str, object], data: bytes, control: ReadControl, timeout_seconds: float
+) -> bytes:
+    file_name = str(request["file_name"])
+    header = json.dumps(request).encode() + b"\n"
     limit = time.monotonic() + timeout_seconds
     # 入力は名前の無い一時ファイルで渡す（pipe だと、`communicate` を時間切れの後に呼び直したとき、
     # 送り残した入力が渡らず、子が待ち続ける）。
@@ -137,7 +154,7 @@ def _run(
     if output[:1] == b"E":
         error = json.loads(body)
         raise ChatAttachmentError(error["status"], error["message"], code=error["code"])
-    return ParsedAttachment.model_validate_json(body)
+    return body
 
 
 def _limit_resources() -> None:
@@ -154,8 +171,13 @@ def _child() -> int:
     _limit_resources()
     header = json.loads(sys.stdin.buffer.readline())
     try:
-        parsed = parse_document(header["file_name"], sys.stdin.buffer.read(), header["kind"])
-        body = b"P" + parsed.model_dump_json().encode()
+        data = sys.stdin.buffer.read()
+        if "visuals" in header:
+            visuals = [AttachmentVisual.model_validate(item) for item in header["visuals"]]
+            result = json.dumps(extract_visuals(data, visuals))
+        else:
+            result = parse_document(header["file_name"], data, header["kind"]).model_dump_json()
+        body = b"P" + result.encode()
         if len(body) > MAX_PARSED_JSON_BYTES:
             raise _too_heavy(header["file_name"], "読み取った内容が大きすぎます。")
     except ChatAttachmentError as exc:

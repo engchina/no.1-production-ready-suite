@@ -491,12 +491,12 @@ def test_pdf_reports_pages_without_text(calls: _Calls) -> None:
         item["attachment_id"]: item
         for item in service.toolset("c1").list_attachments()["attachments"]
     }
-    assert listed[text_pdf]["pages_without_text"] == [2]
+    assert [item["page"] for item in listed[text_pdf]["unread_images"]] == [2]
     assert [section["page"] for section in listed[text_pdf]["sections"]] == [1]
     assert listed[image_only]["parse_status"] == "ready"
-    assert listed[image_only]["pages_without_text"] == [1, 2]
+    assert [item["page"] for item in listed[image_only]["unread_images"]] == [1, 2]
     assert listed[image_only]["sections"] == []
-    assert "読める文字" in listed[image_only]["message"]
+    assert "unread_images" in listed[image_only]["message"]
 
 
 def test_table_and_office_files_are_read_after_send(calls: _Calls) -> None:

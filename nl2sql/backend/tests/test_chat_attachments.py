@@ -14,13 +14,21 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
+import anyio
+import httpx
 import pytest
+import uvicorn
+from fastapi import FastAPI, Request
+from PIL import Image, ImageDraw
 from pr_system_settings.chat_attachments import (
     ChatAttachmentError,
     ChatAttachmentService,
@@ -44,6 +52,7 @@ from app.features.nl2sql.chat_attachments import (
     use_attachment_context,
     validation_sql,
 )
+from app.features.nl2sql.client_disconnect import client_disconnect_probe
 from app.features.nl2sql.models import AllowedObjects, JobCreateRequest, JobStatus, Nl2SqlEngine
 from app.features.nl2sql.service import Nl2SqlService
 from app.security.permissions import ROUTE_PERMISSIONS
@@ -580,6 +589,157 @@ def test_requirement_preparation_uses_pending_files_without_binding(
             request, actor_user_uuid="user-2", actor_is_system_admin=False
         )
     assert error.value.status_code == 404
+
+
+def _scanned_pdf(pages: int = 1) -> bytes:
+    """文字の無い PDF（合成の図だけの頁）。"""
+    image = Image.new("RGB", (200, 200), "white")
+    ImageDraw.Draw(image).rectangle((20, 20, 90, 90), fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, "PDF", save_all=True, append_images=[image] * (pages - 1))
+    return buffer.getvalue()
+
+
+def _use_vision(monkeypatch: pytest.MonkeyPatch, service: ChatAttachmentService) -> list[bytes]:
+    calls: list[bytes] = []
+
+    async def read(data: bytes, _media_type: str, _prompt: str) -> str:
+        calls.append(data)
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(service, "_image_reader", read)
+    monkeypatch.setattr(service, "_image_model_id", lambda: "vision-a")
+    return calls
+
+
+@pytest.mark.parametrize("path", ["confirmed", "skipped", "direct"])
+def test_image_pages_are_read_once_per_question(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """画像の頁は、回答前の確認かジョブで読む。確認を飛ばしても、上限は質問の合計。"""
+    from app.features.nl2sql.ontology_models import ClarificationMode
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+
+    monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
+    limited = SimpleNamespace(chat_attachment_image_max_count=1)
+    monkeypatch.setattr(service, "_settings", lambda: limited)
+    calls = _use_vision(monkeypatch, service)
+    item = asyncio.run(
+        service.upload(_Principal("user-1", True), file_name="a.pdf", data=_scanned_pdf(2))
+    )
+    client = _Client("X")
+    worker: Nl2SqlService = _worker(_repository(), client)
+    request = _chat_request([item.attachment_id], Nl2SqlEngine.ENTERPRISE_AI_DIRECT)
+    request = request.model_copy(update={"client_job_id": uuid4()})
+    if path != "direct":
+        runtime = OntologyApiRuntime(legacy_service=worker, store=InMemoryOntologyStore())
+        context = runtime._requirement_attachments(
+            QuerySessionApiCreate(
+                question=request.question,
+                profile_id="profile-a",
+                chat=True,
+                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
+                clarification_mode=ClarificationMode.GUIDED,
+                attachment_ids=[item.attachment_id],
+                client_job_id=request.client_job_id,
+            ),
+            actor_user_uuid="user-1",
+            actor_is_system_admin=True,
+        )
+        assert "画像の頁の合成の文" in prompt_block(context) and len(calls) == 1
+        request = request.model_copy(
+            update={"requirement_session_id": "session-a"}
+            if path == "confirmed"
+            else {"requirement_skipped": True}
+        )
+    created = worker.start_job(request, actor_user_uuid="user-1", actor_is_system_admin=True)
+    assert worker.run_next_nl2sql_job(worker_id="attachments", job_id=created.job_id)
+    assert len(calls) == 1
+    assert any("画像の頁の合成の文" in context for context in client.contexts)
+    job = worker.get_job(created.job_id, actor_user_uuid="user-1")
+    assert job is not None
+    assert [(n.code, n.pages) for n in job.attachment_notices] == [("pdf_page_without_text", [2])]
+
+
+def test_stopped_question_stops_the_confirmation(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """画面が待つのをやめたら（接続が切れたら）、確認の画像の読み取りをやめる。"""
+    from app.features.nl2sql.ontology_models import ClarificationMode
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+
+    calls: list[bytes] = []
+
+    async def read(data: bytes, _media_type: str, _prompt: str) -> str:
+        calls.append(data)
+        await asyncio.sleep(0.5)  # 停止を確かめる間隔より長い
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(service, "_image_reader", read)
+    monkeypatch.setattr(service, "_image_model_id", lambda: "vision-a")
+    limits = SimpleNamespace(chat_attachment_image_parallel=1)
+    monkeypatch.setattr(service, "_settings", lambda: limits)
+    item = asyncio.run(
+        service.upload(_Principal("user-1", True), file_name="a.pdf", data=_scanned_pdf(10))
+    )
+    runtime = OntologyApiRuntime(
+        legacy_service=_worker(_repository(), _Client("X")), store=InMemoryOntologyStore()
+    )
+    runtime._requirement_attachments(
+        QuerySessionApiCreate(
+            question="質問",
+            profile_id="profile-a",
+            chat=True,
+            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
+            clarification_mode=ClarificationMode.GUIDED,
+            attachment_ids=[item.attachment_id],
+        ),
+        actor_user_uuid="user-1",
+        actor_is_system_admin=True,
+        cancelled=lambda: len(calls) >= 1,
+    )
+    assert 1 <= len(calls) < 5
+
+
+def test_disconnect_is_seen_from_another_thread() -> None:
+    """接続の切断は、endpoint とは別の thread・event loop からも分かる（実際の server）。"""
+    seen = threading.Event()
+    app = FastAPI()
+
+    def work(request: Request) -> None:
+        stopped = client_disconnect_probe(request)
+
+        def poll() -> None:
+            limit = time.monotonic() + 5
+            while time.monotonic() < limit and not seen.is_set():
+                if stopped():
+                    seen.set()
+                time.sleep(0.05)
+
+        worker = threading.Thread(target=poll)
+        worker.start()
+        worker.join()
+
+    # conftest が同期の endpoint を別の thread で動かすように替えるので、本番と同じ形で動かす。
+    @app.post("/wait")
+    async def endpoint(request: Request) -> None:
+        await anyio.to_thread.run_sync(work, request)
+
+    server = uvicorn.Server(uvicorn.Config(app, port=0, log_level="error"))
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        while not server.started:
+            time.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        with pytest.raises(httpx.ReadTimeout):
+            httpx.post(f"http://127.0.0.1:{port}/wait", json={}, timeout=0.5)
+        assert seen.wait(3)
+    finally:
+        server.should_exit = True
+        thread.join()
 
 
 @pytest.mark.parametrize(

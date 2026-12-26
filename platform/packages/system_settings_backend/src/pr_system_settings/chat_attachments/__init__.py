@@ -9,12 +9,12 @@
 
 - `parsing`: 入力の検査（種類・magic・zip の構造・画素数）と解析（PDF・Word・PowerPoint・
   Excel・CSV・テキスト・画像）
-- `isolation`: 解析を時間とメモリの上限を付けた別の process で行う
+- `isolation`: 解析と画像の取り出しを時間とメモリの上限を付けた別の process で行う
 - `guard`: モデルに渡す文の安全チェック
 - `reading`: 質問に使う文を選ぶ（RAG・NL2SQL）
 - `provider`: 製品が使うサービスの入口
 - `store`: 保存（Oracle / メモリ）
-- `service`: 受け付け・見え方・会話への結び付け・期限・送信した後の解析と再利用
+- `service`: 受け付け・見え方・会話への結び付け・期限・送信した後の解析・画像の頁の読み取りと再利用
 - `tools`: 読むツールの中核（`chat_attachment_list` / `_read_section` / `_read_rows` / `_find`）
 - `router`: API（`/chat-attachments`）
 """
@@ -22,9 +22,18 @@
 from .errors import ChatAttachmentError
 from .isolation import ReadControl
 from .limits import (
+    CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
+    CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
+    CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
     CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
     CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
     CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
+    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
+    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
+    CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
+    CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
+    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
+    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
     CHAT_ATTACHMENT_MAX_BYTES_MAX,
     CHAT_ATTACHMENT_MAX_BYTES_MIN,
     CHAT_ATTACHMENT_MAX_FILES_MAX,
@@ -90,6 +99,15 @@ __all__ = [
     "build_chat_attachment_settings_router",
     "CHAT_ATTACHMENTS_TABLE",
     "CHAT_ATTACHMENT_TABLES",
+    "CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT",
+    "CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL",
+    "CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS",
+    "CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX",
+    "CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN",
+    "CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX",
+    "CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN",
+    "CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX",
+    "CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN",
     "CHAT_ATTACHMENT_DEFAULT_MAX_BYTES",
     "CHAT_ATTACHMENT_DEFAULT_MAX_FILES",
     "CHAT_ATTACHMENT_DEFAULT_TTL_HOURS",

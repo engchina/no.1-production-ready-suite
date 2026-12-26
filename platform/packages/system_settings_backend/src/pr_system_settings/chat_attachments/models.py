@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -55,6 +56,30 @@ class ParsedSection(BaseModel):
     # Excel の節（手順書の手順・表頭より上の行）の、シートと元の場所（#2544）。
     sheet: str | None = None
     location: SourceLocation | None = None
+    # 画像を既定の Vision モデルで読み取った文か（原文の文字ではない。#7123）。
+    from_image: bool = False
+
+
+class AttachmentVisual(BaseModel):
+    """文字を取り出せず、画像として読む場所（PDF の文字の無い頁、Word・PowerPoint の中の画像）。
+
+    読み取りは送信の後に必要な分だけ行い、読めた文をここに保存して次の質問でも使う（#7123）。
+    """
+
+    # 節の ID と同じ使い方（PDF の頁は `p<頁>`、画像は `i<番号>`）。
+    visual_id: str
+    title: str
+    page: int | None = None
+    # Office の zip の中の画像の部分（PDF の頁は None）。
+    part: str | None = None
+    # この場所より前にある節の数（読み取った文を元の順に差し込む）。
+    after: int = 0
+    # 読み取った文（None はまだ読めていない。空は、何も描かれていない頁）。
+    text: str | None = None
+    # 読み取ったモデルと指示の版（`vision:<モデル>@<指示の版>`）。
+    extractor: str | None = None
+    # 読み取りを試した質問（同じ質問の別の読み取りと、読む数の上限を合わせて数える。無ければ空）。
+    question_id: str = ""
 
 
 class ParsedSheet(BaseModel):
@@ -81,8 +106,10 @@ class ParsedAttachment(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     # 読み方の版（Excel だけ。#2544。None は版を持たない古い結果か Excel 以外）。
     parser_version: int | None = None
-    # 文字を取り出せなかった頁（PDF。画像だけの頁など。#2652）。黙って捨てず、索引にも出す。
-    pages_without_text: list[int] = Field(default_factory=list)
+    # 画像として読む場所（黙って捨てず、読めなかった場所は知らせる。#2652・#7123）。
+    visuals: list[AttachmentVisual] = Field(default_factory=list)
+    # 読み取らないグラフ・図形などがあるスライド（警告 `graphics_not_read`）。
+    graphics_pages: list[int] = Field(default_factory=list)
     # 内容を取り出したもの（`pdf@1` などの parser と版、画像は `vision:<モデル>@<指示の版>`）。
     extractor: str | None = None
 
@@ -91,6 +118,45 @@ class ParsedAttachment(BaseModel):
         return not any(section.text for section in self.sections) and not any(
             sheet.rows for sheet in self.sheets
         )
+
+    def readable(self) -> ParsedAttachment:
+        """画像を読み取った文を、元の場所の節として差し込んだ内容。"""
+        read = [visual for visual in self.visuals if visual.text]
+        if not read:
+            return self
+        sections: list[ParsedSection] = []
+        for index in range(len(self.sections) + 1):
+            sections.extend(
+                ParsedSection(
+                    section_id=visual.visual_id,
+                    title=visual.title,
+                    page=visual.page,
+                    text=visual.text or "",
+                    from_image=True,
+                )
+                for visual in read
+                if min(visual.after, len(self.sections)) == index
+            )
+            sections.extend(self.sections[index : index + 1])
+        return self.model_copy(update={"sections": sections})
+
+    def unread(self) -> list[AttachmentVisual]:
+        """まだ文にできていない画像の場所。"""
+        return [visual for visual in self.visuals if visual.text is None]
+
+    def with_visuals(self, read: Mapping[str, AttachmentVisual]) -> ParsedAttachment:
+        """読み取った場所（`visual_id` → 文を入れた場所）を合わせた内容。
+
+        文の無い（試して読めなかった）場所は、試した質問だけを残し、前に読めた文は消さない。
+        """
+
+        def merged(visual: AttachmentVisual) -> AttachmentVisual:
+            new = read.get(visual.visual_id, visual)
+            if new.text is None:
+                return visual.model_copy(update={"question_id": new.question_id})
+            return new
+
+        return self.model_copy(update={"visuals": [merged(visual) for visual in self.visuals]})
 
     def outline(self) -> AttachmentOutline:
         return AttachmentOutline(
@@ -103,7 +169,7 @@ class ParsedAttachment(BaseModel):
                     characters=len(section.text),
                     sheet=section.sheet,
                 )
-                for section in self.sections
+                for section in self.readable().sections
             ],
             sheets=[
                 SheetOutline(
@@ -118,7 +184,10 @@ class ParsedAttachment(BaseModel):
             ],
             warnings=list(self.warnings),
             parser_version=self.parser_version,
-            pages_without_text=list(self.pages_without_text),
+            unread_images=[
+                UnreadImage(section_id=visual.visual_id, title=visual.title, page=visual.page)
+                for visual in self.unread()
+            ],
             extractor=self.extractor,
         )
 
@@ -131,6 +200,14 @@ class SectionOutline(BaseModel):
     characters: int
     # Excel の節のシート（#2544）。
     sheet: str | None = None
+
+
+class UnreadImage(BaseModel):
+    """まだ文にしていない画像の場所（`section_id` を指定して読むと読み取る）。"""
+
+    section_id: str
+    title: str
+    page: int | None = None
 
 
 class SheetOutline(BaseModel):
@@ -174,7 +251,7 @@ class AttachmentOutline(BaseModel):
     sheets: list[SheetOutline] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     parser_version: int | None = None
-    pages_without_text: list[int] = Field(default_factory=list)
+    unread_images: list[UnreadImage] = Field(default_factory=list)
     extractor: str | None = None
     # 解析の状態（#2652）。None は #2652 より前にアップロードの時点で解析した行（解析済み）。
     parse_state: AttachmentParseState | None = None
@@ -297,6 +374,8 @@ NOTICE_UNAVAILABLE = "unavailable"
 NOTICE_UNREADABLE = "unreadable"
 # 質問に関係する箇所だけを使った。
 NOTICE_PARTIAL = "partial"
+# Word・PowerPoint の中の画像を読めなかった（PDF の頁は `pdf_page_without_text`）。
+NOTICE_IMAGE_NOT_READ = "image_not_read"
 # 途中で切れた表なので、集計に使わなかった。
 NOTICE_TABLE_NOT_USED = "table_not_used"
 # 安全チェックで問題が見つかった・検査を完了できなかったので、使わなかった。

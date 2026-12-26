@@ -23,6 +23,8 @@ dependencies = [
   "openpyxl>=3.1",
   "defusedxml>=0.7",
   "charset-normalizer>=3.4",
+  # 会話の添付の PDF の、文字の無い頁を画像にする（#7123）。
+  "pypdfium2>=5.0,<6.0",
   # 会話の添付の画像（画素数の上限・GIF の変換）と、`.xls` の読み取り（#7123）。
   "pillow>=11.0",
   "xlrd>=2.0.2,<3",

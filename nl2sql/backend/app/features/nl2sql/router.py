@@ -9,7 +9,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
-import anyio
 from fastapi import (
     APIRouter,
     Depends,
@@ -59,6 +58,7 @@ from app.security.permissions import (
 from app.security.service import get_security_service
 from app.settings import get_settings
 
+from .client_disconnect import client_disconnect_probe
 from .enterprise_ai_client import (
     EnterpriseAiDirectError,
     enterprise_ai_configuration_failure_message,
@@ -3323,14 +3323,6 @@ def _with_db_admin_chat_senders(turns: list[DbAdminChatTurn]) -> list[DbAdminCha
     ]
 
 
-def _client_stopped_waiting(request: Request) -> bool:
-    """画面が生成を待つのをやめた（停止した・接続が切れた）か。分からなければ待っているとみなす。"""
-    try:
-        return bool(anyio.from_thread.run(request.is_disconnected))
-    except RuntimeError:
-        return False
-
-
 @router.get("/db-admin-chat/conversations", response_model=ApiResponse[DbAdminChatPage])
 def list_db_admin_chats(
     request: Request,
@@ -3503,12 +3495,13 @@ def db_admin_chat_generate(
     前の往復はサーバーが保存した会話から復元する。画面が停止した（待つのをやめた）生成は保存しない。
     """
     actor, all_users = _db_admin_chat_actor(request)
+    stopped = client_disconnect_probe(request)
     try:
         data = nl2sql_service.send_db_admin_chat_question(
             req,
             actor=actor,
             all_users=all_users,
-            keep_result=lambda: not _client_stopped_waiting(request),
+            keep_result=lambda: not stopped(),
         )
     except DbAdminChatGenerationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

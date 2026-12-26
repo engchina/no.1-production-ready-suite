@@ -914,6 +914,8 @@ export interface QuerySessionCreateRequest {
   chat?: boolean;
   previous_job_id?: string | null;
   attachment_ids?: string[];
+  /** 確認の後に作るジョブの ID（添付の画像を読む数の上限を、確認と生成の合計で守る）。 */
+  client_job_id?: string;
 }
 
 export interface ClarificationAnswerRequest {

@@ -1,8 +1,9 @@
 """質問に使う添付の文を選ぶ（RAG・NL2SQL の共通の処理。#7123）。
 
-会話の添付を解析し、合計が `MODEL_TEXT_TOKENS` までなら全文、超えたら質問に関係する箇所を同じ量まで
-選ぶ（rerank。使えなければ文字の一致）。選んだ文は、モデルに渡す前に安全チェックで確かめ、問題の
-ある添付だけを外して選び直す。使わなかった・一部だけ使ったことは `notices` に残す。
+会話の添付を解析し、画像の頁と文書の中の画像を上限の数まで読み取る（`read_images`）。合計が
+`MODEL_TEXT_TOKENS` までなら全文、超えたら質問に関係する箇所を同じ量まで選ぶ（rerank。使えなければ
+文字の一致）。選んだ文は、モデルに渡す前に安全チェックで確かめ、問題のある添付だけを外して選び直す。
+使わなかった・一部だけ使ったことは `notices` に残す。
 
 製品は結果をその製品の形（RAG の根拠・NL2SQL の表と参考の文）にするだけにする。Agent はモデルが
 ツールで読む（`tools.ChatAttachmentToolset`）。
@@ -244,11 +245,14 @@ async def read_attachments(
     wanted: Callable[[str], bool] = lambda _attachment_id: True,
     report_degraded: ReportDegraded = lambda _kind, _exc: None,
     max_tokens: int = MODEL_TEXT_TOKENS,
+    read_images: bool = True,
 ) -> AttachmentReading:
     """会話の添付から、質問に使う文（と表）を選ぶ。
 
     `as_tables` は Excel・CSV のシートを文にせず、表のまま返す（NL2SQL の照合・集計）。途中で切れた
     表は誤った集計になるので使わない。呼び出しの取消しでは、解析の途中でも止める。
+    `read_images=False` は、同じ質問で先に読み取りを済ませた呼び出し（1 回の質問の上限を二重に
+    使わない）。
     """
     records = [record for record in toolset.records if wanted(record.attachment_id)]
     if not records:
@@ -263,7 +267,17 @@ async def read_attachments(
                 )
                 for record in records
             ]
-            return [future.result() for future in futures]
+            contents = [future.result() for future in futures]
+        ready = [
+            record.attachment_id
+            for record, content in zip(records, contents, strict=True)
+            if content is not None
+        ]
+        toolset.read_images(ready, read=read_images)
+        return [
+            toolset.parsed(record.attachment_id) if content is not None else None
+            for record, content in zip(records, contents, strict=True)
+        ]
 
     try:
         contents = await to_thread.run_sync(load_all, abandon_on_cancel=True)

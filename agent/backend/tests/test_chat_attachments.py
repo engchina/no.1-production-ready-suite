@@ -28,8 +28,9 @@ import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from clock_support import RuntimeClock
-from PIL import Image
+from PIL import Image, ImageDraw
 from pr_system_settings.chat_attachments import (
+    AttachmentNotice,
     ChatAttachmentService,
     ChatAttachmentToolset,
     InMemoryChatAttachmentStore,
@@ -52,6 +53,7 @@ from app.features.agent.runtime import (
 )
 from app.security.permissions import MENU_CHAT, RUNS_OPERATE, RUNS_VIEW
 from app.security.service import set_security_service
+from app.settings import get_settings
 
 CSV = "コード,名前,金額\nA-1,品目甲,1200\nA-2,品目乙,3400\n".encode()
 
@@ -397,6 +399,71 @@ def test_run_reads_attachment_with_tools(setup: Setup, monkeypatch: MonkeyPatch)
     }
     answer = next(item for item in run.artifacts if item.kind == "answer")
     assert answer.content["text"] == "品目乙の金額は 3400 です。"
+
+
+def test_run_reads_only_the_image_page_the_model_opened(
+    setup: Setup, monkeypatch: MonkeyPatch
+) -> None:
+    """画像の頁は、モデルがツールで開いた 1 頁だけを Vision で読む（#7123）。"""
+    calls: list[bytes] = []
+
+    async def read(data: bytes, _media_type: str, _prompt: str) -> str:
+        calls.append(data)
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(setup.service, "_image_reader", read)
+    monkeypatch.setattr(setup.service, "_image_model_id", lambda: "vision-a")
+    image = Image.new("RGB", (200, 200), "white")
+    ImageDraw.Draw(image).rectangle((20, 20, 90, 90), fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, "PDF", save_all=True, append_images=[image, image])
+    run_id, attachment_id = _run_with_attachment(setup, file_name="a.pdf", data=buffer.getvalue())
+    _script(
+        monkeypatch,
+        [function_call("chat_attachment_list", {}, call_id="call-1")],
+        [
+            function_call(
+                "chat_attachment_read_section",
+                {"attachment_id": attachment_id, "section_id": "p2", "offset": 0},
+                call_id="call-2",
+            )
+        ],
+        [assistant_message("2 頁の内容です。")],
+    )
+
+    anyio.run(builtin_runtime.execute_run, run_id)
+
+    run = runtime_repository.get_run(run_id)
+    assert run.status == RunStatus.COMPLETED, run.events[-1].message
+    listed, section = (step.tool_result for step in run.steps)
+    assert listed is not None and listed.output is not None
+    [item] = listed.output["attachments"]
+    assert [entry["section_id"] for entry in item["unread_images"]] == ["p1", "p2", "p3"]
+    assert section is not None and section.output is not None
+    assert section.output["content"] == "画像の頁の合成の文"
+    assert len(calls) == 1 and run.attachment_notices == []
+
+
+def test_notices_follow_the_current_segment_and_keep_the_earlier_one(setup: Setup) -> None:
+    """読み直して読めた頁は Run の知らせから消え、再開の前の区間の知らせは残る（#7123）。"""
+    run_id, attachment_id = _run_with_attachment(setup)
+
+    def notice(*pages: int) -> AttachmentNotice:
+        return AttachmentNotice(
+            attachment_id=attachment_id,
+            file_name="a.pdf",
+            code="pdf_page_without_text",
+            pages=list(pages),
+        )
+
+    for earlier, current, expected in [
+        ([], [notice(1, 2)], [notice(1, 2)]),
+        ([], [notice(2)], [notice(2)]),
+        ([notice(2)], [], [notice(2)]),
+        ([notice(2)], [notice(1)], [notice(1, 2)]),
+    ]:
+        runtime_repository.set_attachment_notices(run_id, earlier, current)
+        assert runtime_repository.get_run(run_id).attachment_notices == expected
 
 
 def test_run_parses_sent_attachment_on_first_read_and_reuses(
@@ -749,9 +816,10 @@ async def test_image_reader_records_document_read_purpose_and_respects_content_p
 
 
 def test_tools_wait_long_enough_to_parse_a_large_attachment() -> None:
-    """初めて読む添付はツールの中で解析する。解析の上限より先に、ツールを打ち切らない（#7123）。"""
+    """解析と画像の頁の読み取りはツールの中で行う。その上限より先に打ち切らない（#7123）。"""
     from pr_system_settings.chat_attachments.limits import PARSE_TIMEOUT_SECONDS
 
     entries = attachment_module.attachment_tools(ChatAttachmentToolset([], cast(Any, None)))
     assert entries
-    assert all(tool.timeout_seconds >= PARSE_TIMEOUT_SECONDS for tool, _handler in entries)
+    wait = PARSE_TIMEOUT_SECONDS + get_settings().chat_attachment_image_timeout_seconds
+    assert all(tool.timeout_seconds >= wait for tool, _handler in entries)

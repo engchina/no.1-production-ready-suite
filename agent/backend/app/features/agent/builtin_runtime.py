@@ -3390,7 +3390,13 @@ def build_sdk_agent(
         )
     target = resolve_model_target(model_id)
     attachments = thread_attachment_toolset(
-        thread_id, functools.partial(runtime_repository.note_attachment_notice, run_id)
+        thread_id,
+        # 再開では、前の区間で分かった知らせに足す。
+        functools.partial(
+            runtime_repository.set_attachment_notices,
+            run_id,
+            runtime_repository.get_run(run_id).attachment_notices if thread_id else [],
+        ),
     )
     mcp_tools, warnings = discover_mcp_tools(
         skill_ids,
