@@ -1640,7 +1640,7 @@ class Settings(
     rag_guide_step_retrieval_enabled: bool = Field(
         default=True,
         description=(
-            "照合した業務ガイドの手順(分岐で残った手順)ごとに「質問 + 手順の検索の手がかり」で"
+            "使う業務ガイドの手順ごとに「質問 + 手順の内容の 1 行目」で"
             "検索し、手順が参照する資料の頁の根拠を回答の材料に入れる(#2395)。LLM は呼ばない"
             "(検索が手順ごとに増える)。全体設定だけで決め、検索・回答プロファイルでは上書きしない。"
         ),
@@ -1740,35 +1740,6 @@ class Settings(
     rag_support_guide_enabled: bool = Field(
         default=False,
         description="業務ガイドを質問への回答に使う。既定は OFF。検索・回答プロファイルで選ぶ。",
-    )
-    rag_support_guide_semantic_match_enabled: bool = Field(
-        default=False,
-        description=(
-            "業務ガイドの照合で、質問と質問の例（intent_examples）の埋め込み（OCI Generative AI）"
-            "の近さを点に足す（#2398）。質問ごとに埋め込みの呼び出しが 1 回増える。質問の例の"
-            "埋め込みは公開のときに作って持つ。全体設定だけで決める（#4784）。"
-        ),
-    )
-    rag_support_guide_semantic_threshold: float = Field(
-        default=0.6,
-        ge=0.0,
-        le=1.0,
-        description=(
-            "意味の照合で、質問と質問の例の cosine の近さがこの値以上なら点を足す（#2398）。"
-        ),
-    )
-    rag_support_guide_close_match_clarification_enabled: bool = Field(
-        default=False,
-        description=(
-            "業務ガイドの照合で上位の 2 つの点が近いとき、どのガイドに沿うかを確認の問い（選択肢は"
-            "ガイドの題名）で確かめる（#2398）。全体設定だけで決める（#4784）。"
-        ),
-    )
-    rag_support_guide_close_match_margin: int = Field(
-        default=1,
-        ge=0,
-        le=10,
-        description="上位の 2 つの業務ガイドの点の差がこの値以下なら「近い」とみなす（#2398）。",
     )
 
     rag_runtime_knowledge: dict[str, object] = Field(
@@ -2038,7 +2009,7 @@ class Settings(
         ge=1,
         le=8,
         description=(
-            "回答の過程の表から業務ガイドの下書きを作るとき、同時に送る LLM の呼び出しの数の上限"
+            "文章・Excel から業務ガイドの下書きを作るとき、同時に送る LLM の呼び出しの数の上限"
             "（#2397。1 行で 1 回）。"
         ),
     )

@@ -125,7 +125,6 @@ def test_oracle_schema_manifest_is_deterministic() -> None:
         "search_answer_profile_knowledge",
         "support_guides",
         "support_guide_revisions",
-        "support_guide_embeddings",
         "document_sections",
         "document_section_revisions",
         "conversations",
@@ -524,7 +523,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 216
+    assert len(statements) == 217
     assert all(
         statement.startswith(
             (
@@ -721,6 +720,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261224_4169_retired_chunk_hashes",
         "20261225_7174_retire_graph_extras",
         "20261225_7184_retire_graph_relation_types",
+        "20261226_7229_simple_support_guides",
     ]
 
 
@@ -1040,6 +1040,33 @@ def test_graph_extras_retirement_keeps_published_graphs_and_history() -> None:
     ):
         digest = hashlib.sha256(sections[name].sql.encode()).hexdigest()
         assert digest.startswith(_GRAPH_EXTRAS_SHA[name])
+
+
+_GUIDE_EMBEDDINGS_SHA = "655e59f204571bfad92e2b23eaf5e608d88b3003dc829e6d78f00330b561b1f6"
+
+
+def test_simple_support_guide_migration_removes_only_old_guides() -> None:
+    """旧い形の業務ガイドと埋め込みの表だけを消し、消すものを承認の画面に書く（#7229）。"""
+    sections = {item.name: item for item in oracle_schema.oracle_schema_migration_sections()}
+    section = sections["20261226_7229_simple_support_guides"]
+    assert section.destructive and section.data_step
+    for table in (
+        "RAG_SUPPORT_GUIDES",
+        "RAG_SUPPORT_GUIDE_REVISIONS",
+        "RAG_SUPPORT_GUIDE_EMBEDDINGS",
+    ):
+        assert table in section.destructive_note
+    # 新しい形（版 3）のガイドは、もう一度当てても残る。公開の版は FK の CASCADE で消える。
+    assert re.findall(r"DELETE FROM (\w+)\s+WHERE (.+) < 3;", section.sql) == [
+        (
+            "rag_support_guides",
+            "NVL(JSON_VALUE(draft_json, '$.schema_version' RETURNING NUMBER), 0)",
+        )
+    ]
+    assert re.findall(r"DROP TABLE (\w+)", section.sql) == ["rag_support_guide_embeddings"]
+    # 適用済みの DB を outdated にしない（表を作る過去の migration の文は変えない）。
+    created = sections["20261018_001_support_guide_embeddings"].sql
+    assert hashlib.sha256(created.encode()).hexdigest() == _GUIDE_EMBEDDINGS_SHA
 
 
 def test_ivf_migration_rebuilds_only_the_derived_index() -> None:

@@ -8,57 +8,42 @@ import {
   Button,
   FieldActionRow,
   FieldError,
-  Fieldset,
-  FormGrid,
   ProcessingIndicator,
-  SearchableSelectField,
-  StatusBadge,
   TextareaField,
-  TextField,
   isSubmitEnter,
-  type SelectFieldOption,
 } from "@production-ready/ui";
 
 import { CitationCard } from "@/components/search/CitationCard";
 import { AnswerText } from "@/components/search/AnswerText";
-import type { SupportGuideDetail, SupportGuideDraftTryData } from "@/lib/api";
+import type { SupportGuideDraftTryData } from "@/lib/api";
 import { citationCountLabel } from "@/lib/chunk-metadata";
-import { t, type I18nKey } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useTrySupportGuideDraft } from "@/lib/queries";
-import {
-  SUPPORT_GUIDE_DECISION_VARIANT,
-  SUPPORT_GUIDE_STEP_STATUS_VARIANT,
-  supportGuideStepCounts,
-  tryConditionOptions,
-  tryConditionsPayload,
-} from "@/lib/support-guide-form";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
 /**
  * 保存した下書きで試しに答える（#1288）。公開の版は変えず、試した回答は利用者の回答の履歴・
  * フィードバック・評価に入らない（backend が回答の記録に印を残して外す）。
  *
- * 試すのは保存した下書き（`draft_revision`）なので、未保存の変更があるときは押せない（検証・公開と
- * 同じ）。結果は操作の行の直下に出し、次に試すまで残す（UX 契約 messaging.md §10）。
+ * 試すのは保存した下書き（`draft_revision`）なので、未保存の変更があるときは押せない。結果は操作の行の直下に出し、次に試すまで残す（UX 契約 messaging.md §10）。
  */
 export function SupportGuideDraftTry({
   searchAnswerProfileId,
-  detail,
+  guideId,
+  draftRevision,
   dirty,
   disabled,
 }: {
   searchAnswerProfileId: string;
-  detail: SupportGuideDetail;
+  guideId: string;
+  draftRevision: number;
   dirty: boolean;
   disabled: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [queryError, setQueryError] = useState<string | null>(null);
-  const [conditions, setConditions] = useState<Record<string, string>>({});
   const run = useTrySupportGuideDraft(searchAnswerProfileId);
   const result = run.data ?? null;
-  const conditionFields = detail.draft.conditions.filter((condition) => condition.source === "user");
-  const inputId = `support-guide-try-query-${detail.guide_id}`;
+  const inputId = `support-guide-try-query-${guideId}`;
 
   const submit = () => {
     if (run.isPending || dirty || disabled) return;
@@ -69,78 +54,14 @@ export function SupportGuideDraftTry({
     }
     setQueryError(null);
     run.mutate({
-      guideId: detail.guide_id,
+      guideId,
       query: query.trim(),
-      draftRevision: detail.draft_revision,
-      conditions: tryConditionsPayload(conditions),
+      draftRevision,
     });
   };
 
   return (
-    <section
-      className="min-w-0 space-y-3 border-t border-border pt-3"
-      aria-labelledby="support-guide-try-title"
-      data-testid="support-guide-try"
-    >
-      <div className="space-y-0.5">
-        <h5 id="support-guide-try-title" className="flex items-center gap-1.5 text-sm font-semibold text-fg">
-          <FlaskConical size={16} aria-hidden />
-          {t("supportGuides.try.title")}
-        </h5>
-        <p className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("supportGuides.try.hint", { revision: detail.draft_revision })} />
-        </p>
-      </div>
-
-      {conditionFields.length > 0 ? (
-        <Fieldset
-          legend={t("supportGuides.try.conditions")}
-          helper={t("supportGuides.try.conditionsHelp")}
-        >
-          {/* 条件の値は名前・一般の選択の段（md）。2 列で並べる（#1891）。 */}
-          <FormGrid data-testid="support-guide-try-conditions">
-            {conditionFields.map((condition) => {
-              const id = `support-guide-try-condition-${detail.guide_id}-${condition.id}`;
-              const values = tryConditionOptions(condition);
-              const value = conditions[condition.id] ?? "";
-              const onValueChange = (next: string) =>
-                setConditions((current) => ({ ...current, [condition.id]: next }));
-              if (values.length === 0) {
-                return (
-                  <TextField
-                    key={condition.id}
-                    id={id}
-                    width="md"
-                    label={condition.label}
-                    value={value}
-                    maxLength={200}
-                    disabled={run.isPending}
-                    onValueChange={onValueChange}
-                  />
-                );
-              }
-              const options: SelectFieldOption[] = [
-                { value: "", label: t("supportGuides.try.unset") },
-                ...values.map((item) => ({ value: item, label: item })),
-              ];
-              return (
-                <SearchableSelectField
-                  labels={searchableSelectLabels()}
-                  key={condition.id}
-                  id={id}
-                  width="md"
-                  label={condition.label}
-                  value={value}
-                  options={options}
-                  disabled={run.isPending}
-                  onValueChange={onValueChange}
-                />
-              );
-            })}
-          </FormGrid>
-        </Fieldset>
-      ) : null}
-
+    <div className="min-w-0 space-y-3" data-testid="support-guide-try">
       <FieldActionRow
         actions={
           <Button
@@ -194,7 +115,7 @@ export function SupportGuideDraftTry({
           <ProcessingIndicator
             active
             label={t("supportGuides.try.running")}
-            operationKey={`support-guide-try-${detail.guide_id}`}
+            operationKey={`support-guide-try-${guideId}`}
             placement="action"
             activityIcon="none"
             testId="support-guide-try-processing"
@@ -209,17 +130,15 @@ export function SupportGuideDraftTry({
           <DraftTryResult result={result} />
         ) : null}
       </div>
-    </section>
+    </div>
   );
 }
 
 function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
   const guide = result.guide;
-  const steps = result.steps ?? [];
-  const { missing, partial, unknown } = supportGuideStepCounts(steps);
   const seconds = (result.elapsed_ms / 1000).toFixed(1);
   const title = result.guide_used
-    ? t("supportGuides.try.used", { revision: result.draft_revision })
+    ? t("supportGuides.try.used")
     : guide
       ? t("supportGuides.try.usedOther", { title: guide.title })
       : t("supportGuides.try.unused");
@@ -228,20 +147,12 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
       <Banner severity={result.guide_used ? "info" : "warning"} title={title}>
         <div className="space-y-1">
           {result.guide_used ? null : <p>{t("supportGuides.try.unusedHint")}</p>}
-          <p>{t("supportGuides.try.recordNote")}</p>
           <p className="tnum">{t("supportGuides.try.duration", { seconds })}</p>
         </div>
       </Banner>
 
       {guide && result.guide_used ? (
         <dl className="grid min-w-0 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-          <dt className="text-xs font-medium text-fg-muted">{t("supportGuides.try.decisionLabel")}</dt>
-          <dd className="min-w-0">
-            <StatusBadge
-              variant={SUPPORT_GUIDE_DECISION_VARIANT[guide.decision]}
-              label={t(`supportGuides.try.decision.${guide.decision}` as I18nKey)}
-            />
-          </dd>
           {guide.known_conditions.length > 0 ? (
             <>
               <dt className="text-xs font-medium text-fg-muted">{t("supportGuides.try.known")}</dt>
@@ -250,7 +161,7 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
                   .map((item) =>
                     t("supportGuides.try.conditionValue", { label: item.label, value: item.value ?? "" }),
                   )
-                  .join(t("supportGuides.change.fieldSeparator"))}
+                  .join(t("supportGuides.try.separator"))}
               </dd>
             </>
           ) : null}
@@ -260,49 +171,7 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
               <dd className="min-w-0 break-words text-fg" data-testid="support-guide-try-unknown">
                 {guide.unknown_conditions
                   .map((item) => item.label)
-                  .join(t("supportGuides.change.fieldSeparator"))}
-              </dd>
-            </>
-          ) : null}
-          {steps.length > 0 ? (
-            <>
-              <dt className="text-xs font-medium text-fg-muted">{t("supportGuides.try.steps")}</dt>
-              <dd className="min-w-0 space-y-1.5" data-testid="support-guide-try-steps">
-                {missing > 0 ? (
-                  <p className="text-fg" data-testid="support-guide-try-steps-missing">
-                    {t("supportGuides.try.stepsMissing", { count: missing })}
-                  </p>
-                ) : null}
-                {partial > 0 ? (
-                  <p className="text-fg" data-testid="support-guide-try-steps-partial">
-                    {t("supportGuides.try.stepsPartial", { count: partial })}
-                  </p>
-                ) : null}
-                {unknown > 0 ? (
-                  <p className="text-fg" data-testid="support-guide-try-steps-unknown">
-                    {t("supportGuides.try.stepsUnknown", { count: unknown })}
-                  </p>
-                ) : null}
-                {/* 手順ごとの充足（#2686）。状態は色だけでなく文言で示し、375px では折り返す。 */}
-                <ul className="space-y-1.5">
-                  {steps.map((step) => (
-                    <li
-                      key={step.step_id}
-                      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-                      data-testid="support-guide-try-step"
-                      data-status={step.status}
-                    >
-                      <span className="min-w-0 break-words text-fg">{step.title}</span>
-                      <StatusBadge
-                        variant={SUPPORT_GUIDE_STEP_STATUS_VARIANT[step.status]}
-                        label={t(`supportGuides.try.stepStatus.${step.status}` as I18nKey)}
-                      />
-                      {step.required ? null : (
-                        <span className="text-xs text-fg-muted">{t("supportGuides.try.stepOptional")}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                  .join(t("supportGuides.try.separator"))}
               </dd>
             </>
           ) : null}
@@ -310,10 +179,10 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
       ) : null}
 
       <section className="min-w-0 rounded-md border border-border bg-surface p-3">
-        <h6 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-fg">
+        <h5 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-fg">
           <Sparkles size={16} className="text-accent-fg" aria-hidden />
           {t("supportGuides.try.answer")}
-        </h6>
+        </h5>
         <AnswerText text={result.answer} citations={result.citations} />
         {result.notice ? (
           <Banner severity="info" title={t("answer.notice.label")} className="mt-3">
@@ -324,9 +193,9 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
 
       {result.citations.length > 0 ? (
         <section className="min-w-0 space-y-2">
-          <h6 className="text-sm font-semibold text-fg">
+          <h5 className="text-sm font-semibold text-fg">
             {citationCountLabel(result.citations)}
-          </h6>
+          </h5>
           {/* trace_id を渡さない（試した回答にはフィードバックを付けない）。 */}
           <ul className="bounded-scroll-area-lg space-y-2 pr-1">
             {result.citations.map((chunk, index) => (

@@ -9,8 +9,8 @@ import {
 } from "./_helpers";
 
 /**
- * 回答の詳細に業務ガイドの条件の状態（確かめた / 分からない / 質問から複数の候補が読み取れた）・
- * 適用範囲・読み込めなかったことを出し、引用に資料に印刷されたページ番号を物理頁と並べる（#1287）。
+ * 回答の詳細に業務ガイドの条件の状態（確かめた / 分からない）・
+ * 読み込めなかったことを出し、引用に資料に印刷されたページ番号を物理頁と並べる（#1287）。
  * desktop / 375px は playwright の project、light / dark はテストごとに切り替える。
  * 回答の詳細はチャット・実行履歴・保存した回答と共通の部品で、ここでは RAG 検索の画面を表示の場に使う
  * （RAG 検索の backend は業務ガイドを照合しないので、実際に業務ガイドの診断が付くのはチャットの回答。#5332）。
@@ -35,28 +35,10 @@ const GUIDE = {
   title: "受注の取消",
   decision: "branch",
   known_conditions: [
-    { id: "order_type", label: "受注の種類", value: "通常受注", source: "question", state: "known" },
-    { id: "shipped", label: "出荷済みか", value: "いいえ", source: "user", state: "known" },
-    // 回答の根拠の画面の図の項目の種類で決めた条件（#2404）。
-    { id: "field_kind", label: "項目の種類", value: "選択", source: "document", state: "known" },
+    { id: "order_type", label: "受注の種類", value: "通常受注", source: "question" },
+    { id: "shipped", label: "出荷済みか", value: "いいえ", source: "user" },
   ],
-  unknown_conditions: [
-    {
-      id: "contract",
-      label: "契約の種類",
-      handling: "branch",
-      state: "unknown",
-      candidates: [],
-    },
-    {
-      id: "version",
-      label: "システムの版",
-      handling: "ask",
-      state: "conflicting",
-      candidates: ["v1", "v2"],
-    },
-  ],
-  applicability: { business_domains: "matched", versions: "unverified" },
+  unknown_conditions: [{ id: "contract", label: "契約の種類" }],
 };
 
 const citation = (chunkId: string, metadata: Record<string, unknown>) => ({

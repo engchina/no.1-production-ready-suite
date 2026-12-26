@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from time import perf_counter
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -44,7 +44,7 @@ from app.rag.answer_failure import (
     find_incomplete_response,
     find_unprojected_vision_source,
 )
-from app.rag.answer_notice import GUIDE_HANDOFF_CONTACT_KEY, current_answer_notice
+from app.rag.answer_notice import current_answer_notice, guide_contact
 from app.rag.answer_provenance import search_answer_profile_revision
 from app.rag.answer_timeout import (
     AnswerTimeoutError,
@@ -88,33 +88,15 @@ from app.rag.search_answer_profile_knowledge import (
     find_approved_faq,
 )
 from app.rag.stored_answer import stored_citation_metadata
-from app.rag.support_guide_conditions import (
-    resolve_answered_conditions,
-    resolve_text_conditions,
-)
-from app.rag.support_guide_evidence import (
-    EVIDENCE_CONDITIONS_KEY,
-    EVIDENCE_PLANS_KEY,
-    evidence_condition_candidates,
-    evidence_plans,
-)
-from app.rag.support_guide_query import build_guide_query
 from app.rag.support_guide_runtime import (
     GUIDE_LOAD_FAILED_KEY,
     GUIDE_PREVIEW_TRACE_PREFIX,
-    GuideChoice,
-    GuideContext,
     GuidePreview,
-    build_guide_context,
-    clarification_questions,
-    guide_notices,
-    guide_step_plan,
-    query_summary,
-    select_guide,
-    short_circuit_answer,
+    guide_settings,
     with_draft,
     with_guide_rule,
 )
+from app.rag.support_guide_select import restore_guide, select_guide
 from app.rag.trace_bodies import capture_trace_bodies, read_saved_trace_body
 from app.rag.trace_store import (
     AnswerTrace,
@@ -379,6 +361,8 @@ async def _resolve_query_context(
     *,
     guide_context: Sequence[str] = (),
     interactive: bool = False,
+    guide_selection: Mapping[str, Any] | None = None,
+    guide_just_answered: bool = False,
     guide_preview: GuidePreview | None = None,
     question_gate: QuestionGate | None = None,
     flow: AnswerFlow = EXPANDED_FLOW,
@@ -395,7 +379,9 @@ async def _resolve_query_context(
     戻り値は (有効 request, 有効 Settings, 適用 KB id, 適用 Search Answer Profile id)。
 
     業務ガイド（#1238）は ``guide_context``（チャットの前の発話）と質問で選ぶ。``interactive``
-    （チャット）は送信の前に確認の質問を出すので、残った不明の条件は分岐で答える。
+    （チャット）は送信の前に確認の質問を出すので、残った確認は場合ごとに分けて答える。
+    ``guide_selection`` は、その確認の前に選んだガイド（#7229。モデルに選び直させない）。
+    ``guide_just_answered`` は、``conditions`` が直前の確認への答えか（前の質問の答えと分ける）。
 
     ``guide_preview``（下書きで試す。#1288）は、そのガイドの公開の版の代わりに下書きを、この
     1 回の回答の照合にだけ使う（保存・公開の版は変えない）。回答の記録に印を残す。
@@ -521,8 +507,7 @@ async def _resolve_query_context(
                     }
                 )
                 return effective_request, settings, None, view.id if (applied or kb_ids) else None
-            # 公開した業務ガイドのうち、質問に合う 1 つを選ぶ（#1238）。適用範囲は質問と検索の
-            # 絞り込みの手がかりで確かめる（#1278）。
+            # 公開した業務ガイドのうち、質問に合う 1 つを選ぶ（#1238・#7229）。
             guides, guides_failed = await load_published_guides(oracle, view.id)
             if guide_preview is not None:
                 guides = with_draft(guides, guide_preview)
@@ -532,97 +517,39 @@ async def _resolve_query_context(
                         "rag_guide_preview": guide_preview.marker(),
                     }
                 )
-            guide_text = "\n".join([*guide_context, request.query])
-            # 照合の前に用語の別名で展開し、ON なら意味の照合の埋め込みを作る（#2398）。
-            query = await build_guide_query(
-                oracle,
-                settings,
-                view.id,
-                guides,
-                guide_text,
-                runtime_knowledge,
-                unsaved=frozenset({guide_preview.guide_id})
-                if guide_preview is not None
-                else frozenset(),
-            )
-            # 上位のガイドが近いときに確かめるのは、回答を作る検索・MCP だけ（チャットは送信の前の
-            # 確認の判定で確かめる）。
-            close_margin = (
-                settings.rag_support_guide_close_match_margin
-                if settings.rag_support_guide_close_match_clarification_enabled
-                and request.generate_answer
-                and not interactive
+            # チャットは、送信の前の確認で選んだガイドをそのまま使う（モデルを呼び直さない）。
+            selected = (
+                restore_guide(guides, guide_selection, request.conditions, interactive=interactive)
+                if guide_selection is not None
                 else None
             )
-            selected = select_guide(
-                guides,
-                query,
-                request.conditions,
-                interactive=interactive,
-                context=await support_guide_context(
-                    oracle, guides, guide_text, effective_request.filters
-                ),
-                close_margin=close_margin,
-            )
-            # 確認に自由入力で答えた選択式の条件は、答えの文が選んだ選択肢に決める（#2726）。
-            # 条件の読み取りは回答の記録より前に LLM を呼ぶ。回答の記録の始めに残す（#5773）。
-            with defer_model_calls():
-                selected = await resolve_answered_conditions(
-                    selected, request.conditions, settings, interactive=interactive
-                )
-                if request.generate_answer:
-                    selected = await resolve_text_conditions(
-                        selected, guide_text, settings, interactive=interactive
+            if selected is None:
+                # 選択は回答の記録より前にモデルを呼ぶ。回答の記録の始めに残す（#5773）。
+                with defer_model_calls():
+                    selected = await select_guide(
+                        guides,
+                        "\n".join([*guide_context, request.query]),
+                        request.conditions,
+                        settings,
+                        interactive=interactive,
+                        just_answered=guide_just_answered,
                     )
-            if guides_failed:
-                # 読めなかったことを回答の診断に残す（ガイドを使わずに答える。#1278）。
+            if guides_failed or selected.failed:
+                # 使えなかったことを回答の診断に残す（ガイドを使わずに答える。#1278）。
                 settings = settings.model_copy(
                     update={"rag_support_guide": {GUIDE_LOAD_FAILED_KEY: True}}
                 )
-            if isinstance(selected, GuideChoice):
-                settings = settings.model_copy(
-                    update={
-                        "rag_support_guide": {
-                            **selected.summary(),
-                            **query_summary(query),
-                            "clarifications": selected.clarifications(),
-                            "short_answer": selected.short_answer(),
-                        }
-                    }
-                )
-            elif selected is not None:
-                match = selected
+            elif selected.match is not None:
+                match = selected.match
                 runtime_knowledge = with_guide_rule(runtime_knowledge, match)
                 settings = settings.model_copy(
                     update={
-                        "rag_support_guide": {
-                            **match.summary(),
-                            **query_summary(query),
-                            **(
-                                {"draft": True}
-                                if guide_preview is not None
-                                and match.guide_id == guide_preview.guide_id
-                                else {}
-                            ),
-                            "clarifications": clarification_questions(match),
-                            # 回答の根拠で決められる条件の候補（#2404。画面の図の項目の種類）。
-                            EVIDENCE_CONDITIONS_KEY: evidence_condition_candidates(match),
-                            # 根拠で条件が決まったときの手順の計画（#2689）。
-                            EVIDENCE_PLANS_KEY: evidence_plans(match),
-                            # 手順ごとの検索（#2395）。回答フローだけが使う。
-                            "step_plan": guide_step_plan(match),
-                            # 業務ガイドの窓口・引き継ぐ条件・承認（#2792。資料と分けて出す）。
-                            "notices": guide_notices(match),
-                            "short_answer": (
-                                short_circuit_answer(match)
-                                if match.decision in {"clarify", "handoff"}
-                                else ""
-                            ),
-                            # 引き継ぎの窓口（#2400。回答の注意書きで同じ窓口の案内を重ねない）。
-                            GUIDE_HANDOFF_CONTACT_KEY: (
-                                match.content.handoff.contact if match.decision == "handoff" else ""
-                            ),
-                        }
+                        "rag_support_guide": guide_settings(
+                            match,
+                            contact=guide_contact(settings.rag_answer_contact_override),
+                            draft=guide_preview is not None
+                            and match.guide_id == guide_preview.guide_id,
+                        )
                     }
                 )
             runtime_knowledge = with_answer_assumptions(
@@ -705,28 +632,6 @@ def profile_scope_filters(view: SearchAnswerProfileDetail) -> dict[str, str] | N
     permitted = permitted_knowledge_base_ids(knowledge_base_ids)
     scoped = knowledge_base_ids if permitted is None else permitted
     return {"knowledge_base_id": format_search_id_filter(scoped)} if scoped else None
-
-
-async def support_guide_context(
-    oracle: OracleClient,
-    guides: Sequence[tuple[str, int, SupportGuideContent]],
-    text: str,
-    filters: Mapping[str, str] | None,
-) -> GuideContext:
-    """業務ガイドの適用範囲の手がかり（#1278）。
-
-    業務の名指しは、検索範囲（``filters``。KB の範囲を含む）の文書の大分類の語でも探す（#553 と同じ
-    一覧）。ガイドに業務の指定が無い・範囲が無いときは読まない。読めなければガイドの語だけで探す。
-    """
-    vocabulary: list[str] = []
-    if filters is not None and any(
-        content.applicability.business_domains for _, _, content in guides
-    ):
-        try:
-            vocabulary = await oracle.retrieval_large_categories(dict(filters))
-        except Exception:  # noqa: BLE001 - 手がかりは補助。読めなければガイドの語だけで探す。
-            logger.warning("business names load failed for support guides", exc_info=True)
-    return build_guide_context(text, guides, filters=filters, business_vocabulary=vocabulary)
 
 
 def ensure_search_answer_profile_not_archived(view: object, search_answer_profile_id: str) -> None:

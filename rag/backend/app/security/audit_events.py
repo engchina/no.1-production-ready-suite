@@ -149,9 +149,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", f"{_PROFILE}/runtime-knowledge/edit"): operation(_PROFILES, "用語・同義語を変更"),
     ("POST", f"{_PROFILE}/runtime-knowledge/preview"): NOT_RECORDED,
     ("POST", _GUIDES): operation(_PROFILES, "業務ガイドを登録"),
-    ("GET", f"{_GUIDES}/export"): operation(_PROFILES, "業務ガイドを出力"),
-    ("POST", f"{_GUIDES}/import"): operation(_PROFILES, "業務ガイドを取り込み"),
-    ("POST", f"{_GUIDES}/import/preview"): NOT_RECORDED,
     ("POST", f"{_GUIDES}/import/process/preview"): NOT_RECORDED,
     ("POST", f"{_GUIDES}/import/process/workbook"): NOT_RECORDED,
     ("PUT", _GUIDE): operation(_PROFILES, "業務ガイドを更新"),
@@ -160,7 +157,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", f"{_GUIDE}/restore"): operation(_PROFILES, "業務ガイドを復元"),
     ("POST", f"{_GUIDE}/rollback"): operation(_PROFILES, "業務ガイドを前の版に戻す"),
     ("POST", f"{_GUIDE}/try"): NOT_RECORDED,
-    ("POST", f"{_GUIDE}/validate"): NOT_RECORDED,
     # ---- 改善・運用 ----
     ("POST", "/evaluation/cases/import"): NOT_RECORDED,
     ("POST", "/evaluation/jobs/run"): operation(_EVALUATION, "評価を開始"),

@@ -151,7 +151,7 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "ingestion",
         (("instruction", "app.rag.wiki_compiler:WIKI_CONTEXT_PROMPT"),),
     ),
-    # 回答の過程の表から業務ガイドの下書きを作る(#2397。検索・回答プロファイルの知識の作成)。
+    # 文章・Excel から業務ガイドの下書きを作る(#2397。検索・回答プロファイルの知識の作成)。
     PromptStage(
         "support_guide_draft",
         "knowledge",
@@ -161,13 +161,9 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         ),
     ),
     PromptStage(
-        "support_guide_conditions",
+        "support_guide_select",
         "question",
-        (
-            ("system", "app.rag.support_guide_conditions:CONDITION_SYSTEM_PROMPT"),
-            # 確認に自由入力で答えた選択式の条件の選択肢を決める（#2726）。
-            ("answerChoice", "app.rag.support_guide_conditions:ANSWER_SYSTEM_PROMPT"),
-        ),
+        (("system", "app.rag.support_guide_select:GUIDE_SELECTION_SYSTEM_PROMPT"),),
     ),
     PromptStage(
         "history_rewrite",

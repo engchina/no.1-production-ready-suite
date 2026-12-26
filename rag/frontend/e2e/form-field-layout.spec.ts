@@ -533,42 +533,31 @@ async function openDocumentChunkPreview(page: Page) {
 
 function supportGuideContent() {
   return {
-    schema_version: 1,
+    schema_version: 3,
     title: "パスワードの再設定",
-    description: "",
-    goal: { expected_result: "手順を終えられる", intent_examples: ["パスワードを忘れた"], match_terms: [] },
-    applicability: { business_domains: [], object_types: [], versions: [], effective_from: null, effective_to: null },
-    conditions: [
+    when_to_use: "パスワードを忘れたとき",
+    questions: [
       {
-        id: "account",
-        label: "アカウントの種類",
-        type: "enum",
-        allowed_values: ["社員", "派遣"],
-        required: true,
-        source: "user",
-        unknown_handling: "ask",
+        id: "q1",
         question: "社員ですか、派遣ですか？",
-        value_aliases: {},
+        options: [
+          { id: "o1", label: "社員" },
+          { id: "o2", label: "派遣" },
+        ],
       },
     ],
     steps: [
       {
-        id: "step1",
-        title: "本人を確かめる",
-        purpose: "",
-        depends_on: [],
-        retrieval_hints: [],
-        evidence_requirements: [],
-        done_when: "",
+        id: "s1",
+        instruction: "本人を確かめる",
+        references: [
+          { document_id: "doc-1", title: "運用手順書.pdf", page_ranges: [{ page_start: 3, page_end: 5 }], sheet_ranges: [] },
+          { document_id: "doc-2", title: "一覧.xlsx", page_ranges: [], sheet_ranges: [] },
+        ],
+        cases: [{ question_id: "q1", option_id: "o1" }],
       },
     ],
-    branches: [
-      { id: "branch1", when: { condition_id: "account", operator: "equals", values: ["社員"] }, goto_step: "step1", note: "" },
-    ],
-    references: [{ document_id: "doc-1", title: "運用手順書", section_path: [], version: "" }],
-    completion: [{ id: "done1", description: "再設定できた", check_method: "" }],
-    impact: { scope: "individual", approval_required: false, approval_note: "", steps: [] },
-    handoff: { conditions: [], contact: "" },
+    handoff: "",
   };
 }
 
@@ -586,7 +575,7 @@ async function mockSupportGuides(page: Page) {
     updated_at: "2026-10-07T01:00:00Z",
     updated_by: "管理者",
     draft,
-    published: draft,
+    max_published_revisions: 5,
     revisions: [
       {
         revision: 1,
@@ -597,9 +586,8 @@ async function mockSupportGuides(page: Page) {
         rollback_from: null,
       },
     ],
-    issues: [],
   };
-  const summary = withoutFields(detail, "draft", "published", "revisions", "issues");
+  const summary = withoutFields(detail, "draft", "revisions", "max_published_revisions");
   await page.route("**/api/knowledge-bases**", (route) =>
     fulfillDocumentInspection(route, { json: apiEnvelope({ items: [], total: 0, limit: 50, offset: 0, has_next: false }) })
   );
@@ -631,7 +619,8 @@ async function openSupportGuideEditor(page: Page) {
   await page.getByRole("button", { name: "パスワードの再設定 を編集" }).click();
   const editor = page.getByTestId("support-guide-editor");
   await expect(editor.getByRole("textbox", { name: /^タイトル/ })).toBeVisible();
-  await expect(editor.getByTestId("support-guide-try-conditions")).toBeVisible();
+  await editor.locator("summary").filter({ hasText: "試す" }).click();
+  await expect(editor.getByTestId("support-guide-try")).toBeVisible();
 }
 
 // ---- 文書アップロード ----

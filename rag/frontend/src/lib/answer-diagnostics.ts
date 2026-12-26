@@ -21,45 +21,16 @@ const ANSWER_OUTCOMES: readonly AnswerOutcome[] = [
   "insufficient_evidence",
 ];
 
-/** 業務ガイドの条件の、分からないときの扱い（backend の unknown_handling）。 */
-export type GuideConditionHandling = "ask" | "branch" | "handoff";
-
-/** 業務ガイドの適用範囲の項目（値のある項目だけ backend が出す。#1278）。 */
-export type GuideApplicabilityKey = "business_domains" | "object_types" | "versions";
-
-const GUIDE_APPLICABILITY_KEYS: readonly GuideApplicabilityKey[] = [
-  "business_domains",
-  "object_types",
-  "versions",
-];
-
 /** 回答に使った業務ガイドと、条件の状態（#1238 / #1278。backend の diagnostics.answer.guide）。 */
 export type AnswerGuide = {
   guideId: string;
   title: string;
   /** 公開の版。 */
   revision: number;
-  /**
-   * 分かっていた条件（値と出所）。source は user=確認の質問への答え / question=質問の文から読んだ /
-   * document=回答の根拠（画面の図の項目の種類。#2404）で決めた。
-   */
-  known: { id: string; label: string; value: string; source: "user" | "question" | "document" | null }[];
-  /**
-   * 分からなかった条件。state=conflicting は質問から複数の値（candidates）が読み取れて決められなかった
-   * 条件。handling は分からないときの扱い（古い記録など、無ければ null）。
-   */
-  unresolved: {
-    id: string;
-    label: string;
-    state: "unknown" | "conflicting";
-    candidates: string[];
-    handling: GuideConditionHandling | null;
-  }[];
-  /**
-   * 適用範囲の確かめ方（matched=質問・絞り込みの手がかりと合った / unverified=手がかりが無く
-   * 確かめていない）。制限の無い項目は出ない。
-   */
-  applicability: { key: GuideApplicabilityKey; state: "matched" | "unverified" }[];
+  /** 分かっていた条件（値と出所）。source は user=確認の質問への答え / question=質問の文から読んだ。 */
+  known: { id: string; label: string; value: string; source: "user" | "question" | null }[];
+  /** 分からなかった条件。 */
+  unknown: { id: string; label: string }[];
 };
 
 export type AnswerDiagnostics = {
@@ -276,40 +247,20 @@ function parseGuide(value: unknown): AnswerGuide | null {
     const entry = record(item);
     const label = String(entry.label ?? "");
     if (!label) return [];
-    const source = oneOf(entry.source, ["user", "question", "document"] as const);
+    const source = oneOf(entry.source, ["user", "question"] as const);
     return [{ id: String(entry.id ?? label), label, value: String(entry.value ?? ""), source }];
   });
-  const unresolved = list(raw.unknown_conditions).flatMap((item): AnswerGuide["unresolved"] => {
+  const unknown = list(raw.unknown_conditions).flatMap((item): AnswerGuide["unknown"] => {
     const entry = record(item);
     const label = String(entry.label ?? "");
-    if (!label) return [];
-    const candidates = list(entry.candidates).map(String).filter(Boolean);
-    // 矛盾は候補が 2 つ以上あるときだけ（候補が読めない古い記録などは「分からない」に寄せる）。
-    const state: "unknown" | "conflicting" =
-      entry.state === "conflicting" && candidates.length > 1 ? "conflicting" : "unknown";
-    const handling = oneOf(entry.handling, ["ask", "branch", "handoff"] as const);
-    return [
-      {
-        id: String(entry.id ?? label),
-        label,
-        state,
-        candidates: state === "conflicting" ? candidates : [],
-        handling,
-      },
-    ];
-  });
-  const scope = record(raw.applicability);
-  const applicability = GUIDE_APPLICABILITY_KEYS.flatMap((key): AnswerGuide["applicability"] => {
-    const state = oneOf(scope[key], ["matched", "unverified"] as const);
-    return state ? [{ key, state }] : [];
+    return label ? [{ id: String(entry.id ?? label), label }] : [];
   });
   return {
     guideId: String(raw.guide_id ?? ""),
     title: raw.title,
     revision,
     known,
-    unresolved,
-    applicability,
+    unknown,
   };
 }
 

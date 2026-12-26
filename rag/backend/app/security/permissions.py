@@ -590,15 +590,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # 業務ガイド（#1237）。他の知識と同じく、プロファイルの管理の画面の権限で扱う。
     ("GET", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("GET", f"{_BV}/support-guides/export"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/support-guides/import/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/support-guides/import"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    # 回答の過程の表から下書きを作る（#2397）。
+    # 文章・Excel から下書きを作る（#2397）。
     ("POST", f"{_BV}/support-guides/import/process/workbook"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides/import/process/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/support-guides/{{guide_id}}"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("PUT", f"{_BV}/support-guides/{{guide_id}}"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/support-guides/{{guide_id}}/validate"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides/{{guide_id}}/publish"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/support-guides/{{guide_id}}/revisions/{{revision}}"): _any(
         MENU_SEARCH_ANSWER_PROFILES

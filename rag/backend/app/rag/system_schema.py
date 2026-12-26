@@ -157,8 +157,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     "RAG_SEARCH_ANSWER_PROFILE_KNOWLEDGE",
     "RAG_SUPPORT_GUIDES",
     "RAG_SUPPORT_GUIDE_REVISIONS",
-    # 業務ガイドの公開の版の質問の例の埋め込み（#2398）。RAG_SUPPORT_GUIDE_REVISIONS を参照する。
-    "RAG_SUPPORT_GUIDE_EMBEDDINGS",
     # 人が修正した文書の章節（#713）。RAG_DOCUMENTS を参照する。
     "RAG_DOCUMENT_SECTIONS",
     # 人が修正した章節の版（#4171）。RAG_DOCUMENTS を参照する。
@@ -411,6 +409,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     ("RAG_GLOBAL_GRAPH_RESERVATIONS", "TABLE"),
     # Graph の訂正・Select AI・推薦の表（#7174）。
     *((name, "TABLE") for name in RETIRED_GRAPH_EXTRA_TABLES),
+    # 業務ガイドの質問の例の埋め込みの表（#7229）。
+    ("RAG_SUPPORT_GUIDE_EMBEDDINGS", "TABLE"),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}

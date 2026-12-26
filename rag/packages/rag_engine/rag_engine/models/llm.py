@@ -493,7 +493,7 @@ class GroundedDraft(_StrictModel):
     guide_coverage: list[GuideRequirementCoverage] = Field(
         default_factory=list,
         max_length=200,
-        description="guide_contracts の各要件に使う根拠の計画。全 id を1回ずつ、前提の手順から並べる。kind=evidence は引用元と主張の対応を検査する要件で、その指示の復唱は不要。kind=completion は items で説明する操作・条件・除外・確認先。どちらも足りなければ gap に残す。",
+        description="guide_contracts の各要件に使う根拠の計画。全 id を1回ずつ、手順の順に並べる。要件は items で説明する操作・条件・除外・確認先で、足りなければ gap に残す。",
     )
     answer_parts: list[AnswerPart] = Field(
         default_factory=list,

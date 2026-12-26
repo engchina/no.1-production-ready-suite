@@ -1,10 +1,10 @@
 ---
 title: "検索結果の統合（RRF）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: rag
 created: 2026-10-31
-updated: 2026-12-07
+updated: 2026-12-26
 ---
 
 # 検索結果の統合（RRF）
@@ -24,7 +24,7 @@ RRF の順位は rerank の入力の候補を選ぶ順と、rerank が無効・�
 主検索（回答の流れの「文書検索」）は 1 回の検索で、方式ごとに入力を分ける。
 
 - **ベクトル検索の文は原質問だけ。** embedding は原質問の 1 回だけ作る。自然言語の質問に語を足すと、意味の中心が足した語へずれる（query drift）ため。
-- **全文検索の文は「原質問＋追加語」**（`runtime_knowledge.expanded_question`。追加語の出どころは「用語・同義語」「業務ガイド」「確認で選んだ条件」）。追加語が無ければ原質問。足した語が効くのは全文検索の語なので、全文検索にだけ足す。原質問と追加語は改行で区切られ、検索文の正規化（`query_prompts._normalized_query_text`）は改行・タブを含む空白を 1 つの空白にする（消さない。原質問の末尾の語と最初の追加語をつなげない。#5160）。
+- **全文検索の文は「原質問＋追加語」**（`runtime_knowledge.expanded_question`。追加語の出どころは「用語・同義語」「確認で選んだ条件」。業務ガイドは検索文に語を足さない。#7229）。追加語が無ければ原質問。足した語が効くのは全文検索の語なので、全文検索にだけ足す。原質問と追加語は改行で区切られ、検索文の正規化（`query_prompts._normalized_query_text`）は改行・タブを含む空白を 1 つの空白にする（消さない。原質問の末尾の語と最初の追加語をつなげない。#5160）。
 
 原生方式は 1 回の `DBMS_HYBRID_VECTOR.SEARCH` に、`vector` として原質問の embedding、`text.contains` として「原質問＋追加語」から作った式を渡し、`search_fusion=UNION` / `search_scorer=WRRF` で検索・融合する。`vector.score_weight` と `text.score_weight` に設定比率（既定7と3）、両方の `rank_penalty` に既存定数（既定60）を渡す。各経路の候補上限を維持し、返却上限は両経路の和にする。個別SQL方式はベクトルの SQL（原質問の embedding）と CONTAINS の SQL（「原質問＋追加語」の式）を 1 本ずつ実行し、両方の原始順位をアプリで融合する。どちらの方式も主検索の DB の検索は 1 回分で、原質問と追加検索文の比重は使わない。
 

@@ -1,9 +1,9 @@
 """業務ガイドの手順ごとの検索と、手順が参照する資料の頁の固定（#2395。静的な多段）。
 
-照合した業務ガイドの手順（分かっている条件で外れた手順は呼び出し側が除く）ごとに検索し、手順の根拠を
+照合した業務ガイドの手順（分かっている場合に当たらない手順は呼び出し側が除く）ごとに検索し、手順の根拠を
 回答の材料に確保する。手順 A の後に要る手順 B のように、質問の文だけでは上位に出ない手順の根拠を取るため。
 
-- 検索文は「質問 + 手順の検索の手がかり」（手がかりが無ければ手順の題名）。
+- 検索文は「質問 + 手順の題名」。
 - 手順が資料と頁（`references`。表計算の資料はシートの行。#2663）を持てば、その範囲に絞った検索も行い、当たった根拠は検索の順位に関係なく
   回答の材料に入れる（必須対象ごとの最低1件と、`reference_max_chunks` 件の追加候補）。
 - 回数は追加の検索の合計枠から必須対象分を先に確保する。各必須対象に最大1回の取得機会を割り当て、
@@ -25,8 +25,6 @@ from typing import Any, Literal
 # 2: 手順ごとの検索をしなかった手順（unsearched_step_ids）と、手順の参照の頁に当たる根拠の数（referenced_count）を
 #    足した（#2706）。
 GUIDE_STEP_TRACE_SCHEMA_VERSION = 3
-# 1 手順の検索文に足す手がかりの上限。
-MAX_STEP_HINTS = 5
 
 SearchKind = Literal["step", "reference"]
 
@@ -81,18 +79,19 @@ class GuideStepReference:
 @dataclass(frozen=True)
 class GuideStep:
     step_id: str
+    # 手順の 1 行目（表示と検索文に使う）。
     title: str
-    retrieval_hints: tuple[str, ...] = ()
     references: tuple[GuideStepReference, ...] = ()
-    # 回答の充足で必須の手順か（条件が決まらない分岐の行き先とその後続は False。#2491）。
+    # 回答の充足で必須の手順か（どの場合か決まらない手順は False。#2491）。
     required: bool = True
+    # 手順の内容の全文（title と同じなら空）。
     purpose: str = ""
-    evidence_requirements: tuple[str, ...] = ()
-    done_when: str = ""
-    depends_on: tuple[str, ...] = ()
 
-    def hints(self) -> tuple[str, ...]:
-        return self.retrieval_hints[:MAX_STEP_HINTS] or ((self.title,) if self.title else ())
+    @property
+    def requirements(self) -> list[dict[str, str]]:
+        """回答に必要な要件（手順の内容 1 件。内容が無ければ空）。"""
+        text = self.purpose or self.title
+        return [{"id": f"{self.step_id}:0", "text": text, "kind": "completion"}] if text else []
 
     def page_filters(self) -> list[dict[str, Any]]:
         return [item for reference in self.references for item in reference.filters()]
@@ -100,18 +99,15 @@ class GuideStep:
 
 @dataclass(frozen=True)
 class GuidePlan:
-    """回答に使う業務ガイドの手順（分岐で残った手順だけ）。"""
+    """回答に使う業務ガイドの手順（分かっている場合に当たらない手順は除いてある）。"""
 
     guide_id: str
     revision: int
     steps: tuple[GuideStep, ...] = ()
-    # 業務ガイドの題名と、設定の窓口・引き継ぐ条件・承認（#2792。回答の「業務ガイドの案内」の節の材料）。
+    # 業務ガイドの題名と、窓口・人へ引き継ぐ場合（#2792。回答の「業務ガイドの案内」の節の材料）。
     title: str = ""
     contact: str = ""
-    handoff_conditions: tuple[str, ...] = ()
-    approval_required: bool = False
-    approval_note: str = ""
-    branch_notes: tuple[str, ...] = ()
+    handoff: str = ""
 
     @property
     def reference_ranges(self) -> tuple[tuple[str, int | None, int | None], ...]:
@@ -132,14 +128,11 @@ class GuidePlan:
         return tuple(step.step_id for step in self.steps if not step.required)
 
     @property
-    def step_terms(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
-        """手順ごとの検索の手がかり（手順 id, 手がかりの列）。回答の item を手順に対応付ける語に使う（#2649）。"""
-        return tuple((step.step_id, step.retrieval_hints[:MAX_STEP_HINTS]) for step in self.steps if step.retrieval_hints)
-
-    @property
     def task_scope(self) -> tuple[dict[str, Any], ...]:
-        """分岐確定後の回答範囲。根拠の取得・支持状態とは独立に全手順を保持する。"""
-        contracts = {contract["step_id"]: contract for contract in self.step_contracts}
+        """業務ガイドで決まった回答範囲。根拠の取得・支持状態とは独立に全手順を保持する。
+
+        手順の全文は step_contracts の要件だけに入れる（同じ文を入力に重ねない。#7229）。
+        """
         return tuple(
             {
                 "guide_id": self.guide_id,
@@ -147,47 +140,22 @@ class GuidePlan:
                 "step_id": step.step_id,
                 "title": step.title,
                 "required": step.required,
-                "depends_on": list(step.depends_on),
-                "purpose": step.purpose,
-                "evidence_requirements": list(step.evidence_requirements),
-                "done_when": step.done_when,
-                "requirements": contracts.get(step.step_id, {}).get(
-                    "requirements",
-                    [{"id": f"{step.step_id}:0", "text": step.done_when or step.title, "kind": "completion"}]
-                    if step.done_when or step.title
-                    else [],
-                ),
             }
             for step in self.steps
         )
 
     @property
     def step_contracts(self) -> tuple[dict[str, Any], ...]:
-        """手順の目的・根拠の要件・完了条件と前提手順を生成へ渡す。"""
-        return tuple(
-            {
-                "step_id": step.step_id,
-                "purpose": step.purpose,
-                "requirements": [
-                    {"id": f"{step.step_id}:{index}", "text": text, "kind": kind}
-                    for index, (kind, text) in enumerate(
-                        [*(("evidence", text) for text in step.evidence_requirements), ("completion", step.done_when or step.title)]
-                    )
-                    if text
-                ],
-                "depends_on": list(step.depends_on),
-            }
-            for step in self.steps
-            if step.purpose or step.evidence_requirements or step.done_when
-        )
+        """手順の内容と回答に必要な要件を生成へ渡す。"""
+        return tuple({"step_id": step.step_id, "requirements": step.requirements} for step in self.steps)
 
     @classmethod
     def from_payload(
         cls, guide_id: str, revision: int, steps: Iterable[Mapping[str, Any]], *, title: str = "", notices: Mapping[str, Any] | None = None
     ) -> GuidePlan | None:
-        """呼び出し側の手順の一覧（id・title・required・retrieval_hints・references）から作る。手順が無ければ None。
+        """呼び出し側の手順の一覧（id・title・purpose・required・references）から作る。手順が無ければ None。
 
-        ``notices`` は業務ガイドの窓口（contact）・引き継ぐ条件（handoff_conditions）・承認（approval_required・approval_note）。
+        ``notices`` は業務ガイドの窓口（contact）・人へ引き継ぐ場合（handoff）。
         """
         parsed: list[GuideStep] = []
         for raw in steps:
@@ -219,13 +187,9 @@ class GuidePlan:
                 GuideStep(
                     step_id=str(raw["id"]).strip(),
                     title=str(raw.get("title") or "").strip(),
-                    retrieval_hints=tuple(str(h).strip() for h in raw.get("retrieval_hints") or () if str(h).strip()),
                     references=references,
                     required=raw.get("required") is not False,
                     purpose=str(raw.get("purpose") or ""),
-                    evidence_requirements=tuple(str(x) for x in raw.get("evidence_requirements") or () if x),
-                    done_when=str(raw.get("done_when") or ""),
-                    depends_on=tuple(str(x) for x in raw.get("depends_on") or () if x),
                 )
             )
         notices = notices or {}
@@ -237,10 +201,7 @@ class GuidePlan:
             steps=tuple(parsed),
             title=str(title or ""),
             contact=str(notices.get("contact") or ""),
-            handoff_conditions=tuple(str(item) for item in notices.get("handoff_conditions") or () if str(item).strip()),
-            approval_required=notices.get("approval_required") is True,
-            approval_note=str(notices.get("approval_note") or ""),
-            branch_notes=tuple(str(item).strip() for item in notices.get("branch_notes") or () if str(item).strip()),
+            handoff=str(notices.get("handoff") or ""),
         )
 
 
@@ -266,10 +227,9 @@ class StepSearch:
 
 
 def step_queries(question: str, step: GuideStep) -> tuple[str, tuple[str, ...]]:
-    """手順の検索の (主の検索文, 検索文の列)。主は「質問 + 手がかり」、手がかりだけの文も足す。"""
-    hints = " ".join(step.hints())
-    text = " ".join(part for part in (question.strip(), hints) if part)
-    return text, tuple(dict.fromkeys(q for q in (text, hints) if q))
+    """手順の検索の (主の検索文, 検索文の列)。主は「質問 + 題名」、題名だけの文も足す。"""
+    text = " ".join(part for part in (question.strip(), step.title) if part)
+    return text, tuple(dict.fromkeys(q for q in (text, step.title) if q))
 
 
 def planned_searches(plan: GuidePlan, limit: int) -> list[tuple[GuideStep, SearchKind]]:
@@ -405,7 +365,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class RequiredGuideTarget:
-    """分岐後の必須の取得対象。参照の和集合ではなく一つの範囲を持つ。"""
+    """必須の取得対象。参照の和集合ではなく一つの範囲を持つ。"""
 
     target_id: str
     steps: tuple[GuideStep, ...]
