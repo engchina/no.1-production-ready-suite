@@ -486,6 +486,9 @@ class UploadPolicy(BaseModel):
     """文書アップロードで実際に受け付ける MIME type。"""
 
     allowed_content_types: list[str]
+    # 画面が案内と検査に使う上限。大きさ（バイト）は 1 ファイルと合計の両方（#7275）。
+    max_bytes: int
+    max_files: int
 
 
 class UploadResult(BaseModel):

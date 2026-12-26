@@ -32,7 +32,7 @@ import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Dropzone } from "./Dropzone";
-import { UploadSelectionList } from "./UploadSelectionList";
+import { UPLOAD_POLICY_ERROR_ID, UploadSelectionList } from "./UploadSelectionList";
 import { UploadSendingState } from "./UploadProgress";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge-bases/KnowledgeBaseMultiSelect";
 import { useKnowledgeBaseSelectionHealth } from "@/components/knowledge-bases/KnowledgeBaseScopePicker";
@@ -63,7 +63,6 @@ import { DataLoadFailure } from "@/components/DataLoadStates";
 import { t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import {
-  DEFAULT_MAX_UPLOAD_BYTES,
   totalUploadBytes,
   type UploadProgress,
 } from "@/lib/upload-requests";
@@ -101,10 +100,10 @@ export function UploadWorkspace() {
   const [sendingFiles, setSendingFiles] = useState<File[]>([]);
   const upload = useUploadDocument();
   const batchUpload = useBatchUploadDocuments();
-  // 1 ファイルの上限。送信前の確認と、一括アップロードを分けて送る基準に使う（#280）。
-  const maxUploadBytes = useUploadStorageSettings().data?.max_upload_bytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const policy = useUploadPolicy();
   const allowedContentTypes = policy.data?.allowed_content_types;
+  // 1 ファイルと合計の上限（#280）。取得できるまで「アップロードを開始」は押せない（#7275）。
+  const maxUploadBytes = policy.data?.max_bytes ?? Number.POSITIVE_INFINITY;
   const isBusy = upload.isPending || batchUpload.isPending;
   const mutationError = upload.error ?? batchUpload.error;
 
@@ -216,24 +215,26 @@ export function UploadWorkspace() {
               allowedContentTypes={allowedContentTypes}
               onFiles={(files) => setSelectedFiles((current) => mergeUploadSelection(current, files))}
               disabled={isBusy || allowedContentTypes?.length === 0}
-              maxUploadBytes={maxUploadBytes}
+              limits={policy.data}
             />
             {/* 受け付ける形式の設定を読み込めなかったことを、既定の案内と同じ表示にしない（messaging §3.6.1。#5925）。 */}
-            {policy.isError ? (
-              <DataLoadFailure
-                layout="field"
-                error={policy.error}
-                fallback={t("upload.policy.loadError")}
-                onRetry={() => void policy.refetch()}
-                retrying={policy.isFetching}
-                testId="upload-policy-load-failed"
-              />
+            {policy.isError && !policy.data ? (
+              <div id={UPLOAD_POLICY_ERROR_ID}>
+                <DataLoadFailure
+                  layout="field"
+                  error={policy.error}
+                  fallback={t("upload.policy.loadError")}
+                  onRetry={() => void policy.refetch()}
+                  retrying={policy.isFetching}
+                  testId="upload-policy-load-failed"
+                />
+              </div>
             ) : null}
             {isBusy ? null : (
               <UploadSelectionList
                 allowedContentTypes={allowedContentTypes}
                 files={selectedFiles}
-                maxUploadBytes={maxUploadBytes}
+                limits={policy.data}
                 onRemove={(file) =>
                   setSelectedFiles((current) => current.filter((item) => item !== file))
                 }

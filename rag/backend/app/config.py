@@ -864,7 +864,10 @@ class Settings(
 
     # --- ローカルアップロード保存先 ---
     local_storage_dir: str = Field(default=DEFAULT_LOCAL_STORAGE_DIR)
-    max_upload_bytes: int = Field(default=200 * 1024 * 1024, ge=1)
+    # 1 ファイルと、一度に送る合計の両方の上限（#7275）。
+    max_upload_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
+    # 一度に送るファイルの数の上限（#7275）。
+    max_upload_files: int = Field(default=100, ge=1)
     allowed_upload_content_types: list[str] = Field(
         default_factory=lambda: list(DEFAULT_UPLOAD_CONTENT_TYPES)
     )
