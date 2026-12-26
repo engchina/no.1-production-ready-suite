@@ -1065,10 +1065,17 @@
       "sha256": "fab78f5f967818a7533b18a5f26810c0430954844c6bcbf7de8bf348ebad1b70",
       "statement_count": 1,
       "table_name": "rag_support_guides"
+    },
+    {
+      "destructive": false,
+      "name": "20261226_7253_unpublish_archived_guides",
+      "sha256": "f63ccbbdff12b1522cea9b3e7d2e42c60d7a9490b7aad7efe3a4b7036c3649be",
+      "statement_count": 1,
+      "table_name": "rag_support_guides"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "9f7e9b5e15f18fcdf8f55cff3bc172a293c006079045a5d935a194b3b40b1c34",
-  "statement_count": 217
+  "sha256": "3e035151638bc62653aa0c9e33c21f1f62debfce3b736b4443117848c66b0f0a",
+  "statement_count": 218
 }

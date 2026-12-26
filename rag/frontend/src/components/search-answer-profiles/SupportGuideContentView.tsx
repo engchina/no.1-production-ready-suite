@@ -2,7 +2,7 @@ import type { SupportGuideContent } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { referenceLocation } from "@/lib/support-guide-form";
 
-/** 業務ガイドの内容を読むだけの表示（公開の履歴の「この版を見る」と、AI の下書きの確かめ）。 */
+/** 業務ガイドの内容を読むだけの表示（公開の履歴の「この版を見る」）。 */
 export function SupportGuideContentView({ content }: { content: SupportGuideContent }) {
   const options = new Map(
     content.questions.flatMap((question) =>

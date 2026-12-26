@@ -138,7 +138,6 @@ _FINGERPRINT_EXEMPT_PREFIXES = (
     "rag_evaluation_",
     # 別の機能の管理の設定。回答の入力に入らない。
     "rag_approved_faq_",
-    "rag_support_guide_import_",
     "rag_chat_",
 )
 _FINGERPRINT_EXEMPT_FIELDS = frozenset(

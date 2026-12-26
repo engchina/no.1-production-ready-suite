@@ -32,7 +32,6 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.phase.retrieval": "検索",
   "settings.answerPrompts.phase.generation": "回答の生成",
   "settings.answerPrompts.phase.evaluation": "評価",
-  "settings.answerPrompts.phase.knowledge": "業務ガイドの準備",
   "settings.answerPrompts.condition": "使われる条件: {condition}",
   "settings.answerPrompts.fixedRules": "図・画像の指示と出力形式",
   "settings.answerPrompts.visionInstructions.description": "出力例を編集しても、固定の項目・型・件数の上限は変わりません。",
@@ -65,9 +64,6 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.stage.field_extraction": "文書から項目を抽出する",
   "settings.answerPrompts.stage.field_extraction.condition":
     "解析後の処理の「メタデータ/項目抽出」を有効にしたとき（本文を分けて送る部分ごと）",
-  "settings.answerPrompts.stage.support_guide_draft": "文章から業務ガイドの下書きを作る",
-  "settings.answerPrompts.stage.support_guide_draft.condition":
-    "「新しい業務ガイド」で、文章か Excel から下書きを作るとき（文章ごと）",
   "settings.answerPrompts.stage.navigation_summary": "章節の要約",
   "settings.answerPrompts.stage.navigation_summary.condition":
     "解析後の処理の「章節の要約」を有効にしたとき",
@@ -115,8 +111,6 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.partHeading.picture_description.contextRecords": "周辺の記録の読み方（見出し・章節・前後の記録・表・OCR の文があるとき）",
   "settings.answerPrompts.partHeading.picture_description.sourceShapes": "原ファイルの図形の読み方（原ファイルの図形と接続線があるとき）",
   "settings.answerPrompts.partHeading.picture_description.contract": "出力形式と上限（常に）",
-  "settings.answerPrompts.partHeading.support_guide_draft.system": "システムプロンプト（常に）",
-  "settings.answerPrompts.partHeading.support_guide_draft.instruction": "下書きの指示（常に）",
   "settings.answerPrompts.partHeading.generation.instruction": "根拠を分けて読み、判断に使う原文を選ぶ指示（根拠が 1 回の入力の上限を超えるとき）",
   "settings.answerPrompts.partHeading.generation.statedReason": "理由を述べた原文を選ぶ指示（分けて読む前に比較の値を計算し、理由を尋ねる要求だけが残ったとき）",
   "settings.answerPrompts.partHeading.generation.batchReading": "回答候補にまとめる指示（分けて読んだ結果がまだ入らず、もう一度まとめるとき）",

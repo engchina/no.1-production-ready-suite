@@ -131,7 +131,7 @@ async def test_reference_issues_name_the_step_and_document() -> None:
 
 
 class FakeStore:
-    """SupportGuideStore のメモリの偽物（楽観ロック・公開の版・アーカイブ）。"""
+    """SupportGuideStore のメモリの偽物（楽観ロック・公開の版・削除）。"""
 
     def __init__(self) -> None:
         self.heads: dict[str, dict[str, Any]] = {}
@@ -146,7 +146,6 @@ class FakeStore:
         return SupportGuideSummary(
             guide_id=guide_id,
             search_answer_profile_id=head["profile"],
-            status=head["status"],
             title=head["draft"].title,
             draft_revision=head["draft_revision"],
             published_revision=published,
@@ -161,13 +160,11 @@ class FakeStore:
             raise SupportGuideNotFoundError(guide_id)
         return head
 
-    async def list_guides(
-        self, profile: str, *, include_archived: bool = False
-    ) -> list[SupportGuideSummary]:
+    async def list_guides(self, profile: str) -> list[SupportGuideSummary]:
         return [
             self._summary(guide_id)
             for guide_id, head in self.heads.items()
-            if head["profile"] == profile and (include_archived or head["status"] == "active")
+            if head["profile"] == profile
         ]
 
     async def get_guide(
@@ -196,9 +193,7 @@ class FakeStore:
                 self.revisions[guide_id][head["published_revision"] - 1].content,
             )
             for guide_id, head in self.heads.items()
-            if head["profile"] == profile
-            and head["status"] == "active"
-            and head["published_revision"]
+            if head["profile"] == profile and head["published_revision"]
         ]
 
     async def create_guide(
@@ -207,7 +202,6 @@ class FakeStore:
         guide_id = f"g{len(self.heads) + 1}"
         self.heads[guide_id] = {
             "profile": profile,
-            "status": "active",
             "draft": draft,
             "draft_revision": 1,
             "published_revision": None,
@@ -261,10 +255,10 @@ class FakeStore:
             head.update(draft=draft, draft_revision=head["draft_revision"] + 1)
         return revision
 
-    async def set_status(
-        self, profile: str, guide_id: str, status: str, *, user: str | None
-    ) -> None:
-        self._head(profile, guide_id)["status"] = status
+    async def delete_guide(self, profile: str, guide_id: str) -> None:
+        self._head(profile, guide_id)
+        del self.heads[guide_id]
+        self.revisions.pop(guide_id, None)
 
 
 class FakeOracle:
@@ -392,17 +386,18 @@ def test_refused_publish_and_rollback_keep_the_published_revision(
     assert len(store.revisions[guide_id]) == 1
 
 
-def test_archive_restore_and_list(fakes: tuple[FakeStore, FakeOracle]) -> None:
+def test_delete_and_list(fakes: tuple[FakeStore, FakeOracle]) -> None:
     guide_id = client.post(BASE, json={"draft": guide()}).json()["data"]["guide_id"]
     client.post(f"{BASE}/{guide_id}/publish", json={"base_revision": 1})
     assert [item["guide_id"] for item in client.get(BASE).json()["data"]] == [guide_id]
 
-    archived = client.post(f"{BASE}/{guide_id}/archive").json()["data"]
-    assert archived["status"] == "archived"
+    assert client.delete(f"{BASE}/{guide_id}").status_code == 200
     assert client.get(BASE).json()["data"] == []
-    assert client.get(f"{BASE}?include_archived=true").json()["data"][0]["status"] == "archived"
-    assert client.post(f"{BASE}/{guide_id}/publish", json={"base_revision": 1}).status_code == 409
-    assert client.post(f"{BASE}/{guide_id}/restore").json()["data"]["status"] == "active"
+    # 開いたままの編集画面からの保存・公開・もう一度の削除は、無いことを知らせる。
+    assert client.delete(f"{BASE}/{guide_id}").status_code == 404
+    assert client.post(f"{BASE}/{guide_id}/publish", json={"base_revision": 1}).status_code == 404
+    saved = client.put(f"{BASE}/{guide_id}", json={"draft": guide(), "base_revision": 1})
+    assert saved.status_code == 404
     assert client.get("/api/search-answer-profiles/missing/support-guides").status_code == 404
     assert client.get(f"{BASE}/unknown").status_code == 404
 
@@ -503,7 +498,7 @@ def test_try_draft_answers_with_the_draft_and_leaves_published_unchanged(
     assert unused["guide_used"] is False
 
 
-def test_try_draft_refuses_stale_broken_or_archived_drafts(
+def test_try_draft_refuses_stale_or_broken_drafts(
     fakes: tuple[FakeStore, FakeOracle], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def fake_preview(request: SearchRequest, preview: GuidePreview) -> SearchResponse:
@@ -530,9 +525,6 @@ def test_try_draft_refuses_stale_broken_or_archived_drafts(
     assert refused.status_code == 422
     assert any("文書が見つかりません。" in text for text in refused.json()["error_messages"])
 
-    client.post(f"{BASE}/{guide_id}/archive")
-    archived = client.post(f"{BASE}/{guide_id}/try", json={"query": "権限", "draft_revision": 1})
-    assert archived.status_code == 409
     missing = client.post(f"{BASE}/missing/try", json={"query": "権限", "draft_revision": 1})
     assert missing.status_code == 404
 

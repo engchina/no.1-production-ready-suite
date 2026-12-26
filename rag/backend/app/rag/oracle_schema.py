@@ -97,6 +97,7 @@ from app.clients.support_guide_retired_schema import (
 from app.clients.support_guide_store import (
     oracle_support_guide_revision_schema_sql,
     oracle_support_guide_schema_sql,
+    unpublish_archived_guides_sql,
 )
 from app.clients.wiki_graph_index import GRAPH_SCHEMA, backfill_graph_index
 from app.clients.wiki_reference_index import REFERENCE_SCHEMA, backfill_references
@@ -1642,6 +1643,13 @@ END;
                 "guide_approval_template の値を削除します。登録済み Q&A・用語・同義語・"
                 "回答の記録は変えません。削除後は復元できません。"
             ),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261226_7253_unpublish_archived_guides",
+            table_name="rag_support_guides",
+            sql=unpublish_archived_guides_sql(),
         )
     )
     return sections
