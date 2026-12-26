@@ -159,18 +159,6 @@
       "table_name": "rag_native_search_scopes"
     },
     {
-      "name": "search_audit",
-      "sha256": "5bb5a68bdd79fa3c684ff12abdd42676a14e645c1eb56a6a625e6ee0f0f652ff",
-      "statement_count": 6,
-      "table_name": "rag_search_audit"
-    },
-    {
-      "name": "ingestion_audit",
-      "sha256": "e9a615b4968a555486efd3f45d2b97dec89445104e59bae1f8b66be18ac09614",
-      "statement_count": 6,
-      "table_name": "rag_ingestion_audit"
-    },
-    {
       "name": "document_extraction_revisions",
       "sha256": "7464f9f43549f13f19a95962ac16840b552274f557710f15519f6882a5f0017f",
       "statement_count": 1,
@@ -291,8 +279,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "951e720fa5b6a725af0d2cfe0466a18ad377fcf228becd348f14e63a2f92e5b6",
-  "statement_count": 180,
+  "sha256": "e02ead04f72f7c55898632e24010b293f65d13a73d03b4b2f5dbdaae0ad47165",
+  "statement_count": 168,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

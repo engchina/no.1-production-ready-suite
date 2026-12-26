@@ -197,8 +197,7 @@ dispatcher の claim）は `runtime.load_snapshot_tolerant` で、snapshot を J
   同じ保存先に書く別のプロセス（runtime-dispatcher・2 つ目の backend・CLI）の Run は、このプロセスが次に保存先へ
   書くまでメモリに無く、メモリの集計は保存先の全件と同じとは限らない。pool の待ちの timeout は 503
   `database_read_timeout`、接続の失敗は 503 `agent_storage_unavailable`、それ以外は 500 `database_read_failed`
-  （画面は失敗と再試行を出す。messaging.md §3.6.1）。ツール監査の一覧（`GET /api/audit/tool-calls`・CSV）が
-  projection を読めないときも同じ（projection を持たない構成は、今までどおりメモリの Run の記録を返す）。
+  （画面は失敗と再試行を出す。messaging.md §3.6.1）。
 - 確かめるべき実行（#1822。フィードバックの既定の見方。`GET /api/feedback/signals`）: 明示の評価は回答のごく一部にしか
   付かないため、評価の付いていない Run も暗黙のシグナルから集める（モデルは呼ばない。定義は `run_signals.py`、Python の
   `fact_signals` と SQL の `SIGNAL_CONDITIONS` は同じ規則で、テストが SQLite で突き合わせる）。

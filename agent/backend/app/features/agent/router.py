@@ -14,11 +14,9 @@ import re
 import stat
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from csv import DictWriter
 from datetime import UTC, datetime
 from functools import partial
 from importlib import import_module
-from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal, NoReturn, cast
@@ -38,12 +36,11 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import Response, StreamingResponse
-from pr_backend_core import ApiResponse, Page
+from pr_backend_core import ApiResponse
 from pr_backend_core.api import (
     DEFAULT_PAGE_LIMIT,
     OffsetParams,
     offset_params,
-    paginate,
     paginate_slice,
 )
 from pr_backend_core.bounded_calls import BoundedCallAborted
@@ -259,7 +256,7 @@ from app.features.agent.rag_figures import (
     issue_run_source_preview,
 )
 from app.features.agent.read_failures import database_read_failure
-from app.features.agent.run_facts import RUN_SOURCE_MCP, fact_from_run, run_source
+from app.features.agent.run_facts import fact_from_run
 from app.features.agent.run_signals import (
     SIGNAL_PAGE_SIZE,
     SIGNAL_PAGE_SIZE_MAX,
@@ -270,7 +267,6 @@ from app.features.agent.run_signals import (
 from app.features.agent.runtime import (
     AGENT_UNPUBLISHED_MESSAGE,
     BUILTIN_RUNTIME_ID,
-    MCP_API_KEY_NAME_KEY,
     AgentNotPublishedError,
     AgentProfile,
     AgentProfileCreate,
@@ -300,9 +296,7 @@ from app.features.agent.runtime import (
     RunsData,
     RunState,
     RunStatus,
-    RunStep,
     RunSummary,
-    RuntimeToolCallAuditData,
     RunView,
     RunViewer,
     ThreadBusyError,
@@ -622,45 +616,6 @@ class RunAuditData(BaseModel):
     goal: str
     status: str
     records: list[ToolAuditRecord]
-
-
-class ToolCallAuditRecord(ToolAuditRecord):
-    run_id: str
-    run_goal: str
-    run_status: str
-    agent_id: str
-    run_created_at: str
-    run_updated_at: str
-    # Run のきっかけ（user / automation / evaluation / mcp / replay。#1874）と、MCP の Run の
-    # API キーの名前（監査の「MCP（キーの名前）」）。
-    run_source: str = "user"
-    api_key_name: str | None = None
-
-
-def _run_origin(metadata: Mapping[str, Any]) -> dict[str, Any]:
-    """監査の記録に足す Run のきっかけ（#1874）。"""
-    source = run_source(metadata)
-    name = metadata.get(MCP_API_KEY_NAME_KEY) if source == RUN_SOURCE_MCP else None
-    return {"run_source": source, "api_key_name": name if isinstance(name, str) else None}
-
-
-def _with_run_origin(record: ToolCallAuditRecord) -> ToolCallAuditRecord:
-    """保存先の projection の記録に、Run の metadata からきっかけを足す（読めなければそのまま）。"""
-    try:
-        run = runtime_repository.get_run(record.run_id)
-    except KeyError:
-        return record
-    return record.model_copy(update=_run_origin(run.metadata))
-
-
-class ToolCallAuditData(Page[ToolCallAuditRecord]):
-    """ツール監査の 1 ページ（共通の `Page` に絞り込みの条件とツール名を足した形。#1266）。"""
-
-    filters: dict[str, object] = Field(default_factory=dict)
-    # 見られる範囲の監査に記録されたツール名（絞り込みの条件に依らない）。
-    # 画面のツール名の選択肢に使う。
-    # MCP 接続のツール（`<接続>__<ツール>`）は `/api/tools` に出ないため（#983）。
-    tool_names: list[str] = Field(default_factory=list)
 
 
 class ActorPolicy(BaseModel):
@@ -3444,67 +3399,6 @@ async def get_usage_report(
     return ApiResponse(data=report)
 
 
-# 画面の一覧は 1 ページ（既定 100 件（一覧の共通の既定。#7208）・上限 1,000 件）。
-# CSV は 1 ページではなく、条件に合う記録を既定 1,000 件（上限 5,000 件）まで出力する。
-_tool_call_audit_paging = offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=1000)
-_tool_call_audit_csv_paging = offset_params(default=1000, max_limit=5000)
-
-
-@router.get("/audit/tool-calls", response_model=ApiResponse[ToolCallAuditData])
-async def list_tool_call_audit(
-    request: Request,
-    paging: Annotated[OffsetParams, Depends(_tool_call_audit_paging)],
-    run_id: str | None = None,
-    tool_name: str | None = None,
-    status: str | None = None,
-    approval_status: str | None = None,
-    error_code: str | None = None,
-    has_guardrail_warnings: bool | None = None,
-    _: None = Depends(require_auditor),
-) -> ApiResponse[ToolCallAuditData]:
-    return ApiResponse(
-        data=_tool_call_audit_data(
-            request=request,
-            run_id=run_id,
-            tool_name=tool_name,
-            status=status,
-            approval_status=approval_status,
-            error_code=error_code,
-            has_guardrail_warnings=has_guardrail_warnings,
-            paging=paging,
-        )
-    )
-
-
-@router.get("/audit/tool-calls.csv", response_class=Response)
-async def export_tool_call_audit_csv(
-    request: Request,
-    paging: Annotated[OffsetParams, Depends(_tool_call_audit_csv_paging)],
-    run_id: str | None = None,
-    tool_name: str | None = None,
-    status: str | None = None,
-    approval_status: str | None = None,
-    error_code: str | None = None,
-    has_guardrail_warnings: bool | None = None,
-    _: None = Depends(require_auditor),
-) -> Response:
-    data = _tool_call_audit_data(
-        request=request,
-        run_id=run_id,
-        tool_name=tool_name,
-        status=status,
-        approval_status=approval_status,
-        error_code=error_code,
-        has_guardrail_warnings=has_guardrail_warnings,
-        paging=paging,
-    )
-    return Response(
-        _tool_call_audit_csv(data.items),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="agent-tool-call-audit.csv"'},
-    )
-
-
 @router.get("/runs/{run_id}/artifacts", response_model=ApiResponse[ArtifactsData])
 async def list_run_artifacts(
     run_id: str,
@@ -5492,7 +5386,7 @@ def _ai_use_runs_for_actor[RunLike: (RunState, RunSummary)](
     """実行履歴の一覧の Run（業務 Agent の範囲と、system_admin でなければ自分の Run・自分の
     会話の Run。#1889・#1928）。
 
-    改善・運用（フィードバック・利用状況・監査ログ）の集計は `_filter_runs_for_actor` のまま。
+    改善・運用（フィードバック・利用状況）の集計は `_filter_runs_for_actor` のまま。
     """
     return [run for run in _filter_runs_for_actor(request, runs) if _run_visible_to(request, run)]
 
@@ -5575,11 +5469,6 @@ def _normalized_tool_names(tool_names: list[str]) -> list[str]:
     return sorted({name.strip() for name in tool_names if name.strip()})
 
 
-def _step_tool_name(step: RunStep) -> str:
-    """監査の記録のツール名（ツールの呼び出しの無い step は step の種類）。"""
-    return step.tool_call.name if step.tool_call else step.kind
-
-
 def _run_audit_data(run: RunState) -> RunAuditData:
     approvals = {approval.id: approval for approval in run.approvals}
     artifact_ids_by_step: dict[str, list[str]] = {}
@@ -5593,14 +5482,14 @@ def _run_audit_data(run: RunState) -> RunAuditData:
 
     records: list[ToolAuditRecord] = []
     for step in run.steps:
-        tool_name = _step_tool_name(step)
         result = step.tool_result
         approval = approvals.get(step.approval_id or "")
         audit_metadata = result.audit_metadata if result is not None else {}
         records.append(
             ToolAuditRecord(
                 step_id=step.id,
-                tool_name=tool_name,
+                # ツールの呼び出しの無い step は step の種類。
+                tool_name=step.tool_call.name if step.tool_call else step.kind,
                 status=step.status.value,
                 approval_id=step.approval_id,
                 approval_status=approval.status.value if approval else None,
@@ -5625,196 +5514,6 @@ def _run_audit_data(run: RunState) -> RunAuditData:
         status=run.status.value,
         records=records,
     )
-
-
-def _tool_call_audit_data(
-    *,
-    request: Request,
-    run_id: str | None,
-    tool_name: str | None,
-    status: str | None,
-    approval_status: str | None,
-    error_code: str | None,
-    has_guardrail_warnings: bool | None,
-    paging: OffsetParams,
-) -> ToolCallAuditData:
-    filters = _audit_filters(
-        run_id=run_id,
-        tool_name=tool_name,
-        status=status,
-        approval_status=approval_status,
-        error_code=error_code,
-        has_guardrail_warnings=has_guardrail_warnings,
-    )
-    projection_reader = getattr(runtime_repository, "list_tool_call_audit_projection", None)
-    if callable(projection_reader) and _request_agent_ids(request) is None:
-        try:
-            projection = projection_reader(
-                run_id=run_id,
-                tool_name=tool_name,
-                status=status,
-                approval_status=approval_status,
-                error_code=error_code,
-                has_guardrail_warnings=has_guardrail_warnings,
-                offset=paging.offset,
-                limit=paging.limit,
-            )
-        except Exception as exc:
-            # 監査の記録を読めなかったら、メモリの Run の記録には戻さない（別のプロセスが書いた Run
-            # はメモリに無く、保持期間を過ぎた記録はメモリに残る。全件と同じとは限らない。#4222）。
-            logger.exception("agent_tool_call_audit_read_failed")
-            raise database_read_failure(exc) from exc
-        if isinstance(projection, RuntimeToolCallAuditData):
-            return ToolCallAuditData(
-                **dict(
-                    paginate(
-                        [
-                            _with_run_origin(
-                                ToolCallAuditRecord.model_validate(record.model_dump())
-                            )
-                            for record in projection.items
-                        ],
-                        total=projection.total,
-                        limit=projection.limit,
-                        offset=projection.offset,
-                    )
-                ),
-                filters=filters,
-                tool_names=projection.tool_names,
-            )
-
-    records: list[ToolCallAuditRecord] = []
-    tool_names: set[str] = set()
-    for run in _filter_runs_for_actor(request, runtime_repository.list_runs()):
-        tool_names.update(_step_tool_name(step) for step in run.steps)
-        if run_id is not None and run.id != run_id:
-            continue
-        audit = _run_audit_data(run)
-        for record in audit.records:
-            enriched = ToolCallAuditRecord(
-                **record.model_dump(),
-                run_id=run.id,
-                run_goal=run.goal,
-                run_status=run.status.value,
-                agent_id=run.agent_id,
-                run_created_at=run.created_at.isoformat(),
-                run_updated_at=run.updated_at.isoformat(),
-                **_run_origin(run.metadata),
-            )
-            if _audit_record_matches(
-                enriched,
-                tool_name=tool_name,
-                status=status,
-                approval_status=approval_status,
-                error_code=error_code,
-                has_guardrail_warnings=has_guardrail_warnings,
-            ):
-                records.append(enriched)
-    return ToolCallAuditData(
-        **dict(paginate_slice(records, paging)),
-        filters=filters,
-        tool_names=sorted(tool_names),
-    )
-
-
-def _audit_filters(
-    *,
-    run_id: str | None,
-    tool_name: str | None,
-    status: str | None,
-    approval_status: str | None,
-    error_code: str | None,
-    has_guardrail_warnings: bool | None,
-) -> dict[str, object]:
-    filters: dict[str, object] = {}
-    if run_id is not None:
-        filters["run_id"] = run_id
-    if tool_name is not None:
-        filters["tool_name"] = tool_name
-    if status is not None:
-        filters["status"] = status
-    if approval_status is not None:
-        filters["approval_status"] = approval_status
-    if error_code is not None:
-        filters["error_code"] = error_code
-    if has_guardrail_warnings is not None:
-        filters["has_guardrail_warnings"] = has_guardrail_warnings
-    return filters
-
-
-def _audit_record_matches(
-    record: ToolCallAuditRecord,
-    *,
-    tool_name: str | None,
-    status: str | None,
-    approval_status: str | None,
-    error_code: str | None,
-    has_guardrail_warnings: bool | None,
-) -> bool:
-    if tool_name is not None and record.tool_name != tool_name:
-        return False
-    if status is not None and record.status != status:
-        return False
-    if approval_status is not None and record.approval_status != approval_status:
-        return False
-    if error_code is not None and record.error_code != error_code:
-        return False
-    return not (
-        has_guardrail_warnings is not None
-        and bool(record.guardrail_warnings) != has_guardrail_warnings
-    )
-
-
-def _tool_call_audit_csv(records: list[ToolCallAuditRecord]) -> str:
-    fieldnames = [
-        "run_id",
-        "run_goal",
-        "run_status",
-        "agent_id",
-        "step_id",
-        "tool_name",
-        "status",
-        "approval_id",
-        "approval_status",
-        "policy_decision",
-        "permission_level",
-        "side_effects",
-        "started_at",
-        "completed_at",
-        "duration_ms",
-        "success",
-        "error_code",
-        "error",
-        "guardrail_warnings",
-        "trace_id",
-        "artifact_ids",
-        "run_created_at",
-        "run_updated_at",
-        "run_source",
-        "api_key_name",
-    ]
-    output = StringIO()
-    # BOM を付ける（日本語の Excel は BOM の無い CSV を Shift_JIS として読み、文字化けする。#983）。
-    output.write("\ufeff")
-    writer = DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
-    writer.writeheader()
-    for record in records:
-        row = record.model_dump(mode="json")
-        row["guardrail_warnings"] = "|".join(record.guardrail_warnings)
-        row["artifact_ids"] = "|".join(record.artifact_ids)
-        writer.writerow({key: _csv_cell(value) for key, value in row.items()})
-    return output.getvalue()
-
-
-# 表計算ソフトが数式として扱う先頭の文字（OWASP の CSV injection。#983）。
-_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _csv_cell(value: object) -> object:
-    """利用者の入力（実行の目標・エラーなど）が数式として実行されないよう、先頭に `'` を付ける。"""
-    if isinstance(value, str) and value.startswith(_CSV_FORMULA_PREFIXES):
-        return f"'{value}"
-    return value
 
 
 def _audit_text(metadata: dict[str, object], key: str) -> str | None:

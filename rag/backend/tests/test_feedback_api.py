@@ -547,7 +547,12 @@ def test_feedback_detail_returns_full_context(monkeypatch: pytest.MonkeyPatch) -
 
     assert response.status_code == 200
     assert response.json()["data"]["answer"] == "2024年版です。"
-    assert response.json()["data"]["execution"]["citation_count"] == 1
+    # 実行履歴に無い項目は、空のまま返さず項目ごと持たない（#7232）。
+    assert response.json()["data"]["execution"] == {
+        "outcome": "success",
+        "elapsed_ms": None,
+        "citation_count": 1,
+    }
 
 
 def test_feedback_permissions_split_view_and_approved_faq(

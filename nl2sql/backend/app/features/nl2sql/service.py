@@ -78,6 +78,7 @@ from pr_backend_core.observability.tracing import (
 )
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS, genai_endpoint
 from pr_backend_core.oracle_errors import oracle_error_codes
+from pr_system_settings.audit_log.writer import AuditLog
 from pr_system_settings.auth.visibility import (
     DEFAULT_RUN_EXECUTOR_FILTER,
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
@@ -105,7 +106,7 @@ from app.security.request_actor import (
 from app.settings import connection_label, enterprise_ai_connection_for_model, get_settings
 
 from . import metadata_statements
-from .admin_audit_store import AdminAuditRecord, AdminAuditStore
+from .admin_audit import admin_audit_entry
 from .ai_calls import BoundedEnterpriseAiClient, stage_concurrency, sync_ai_caller
 from .answer_notice import current_answer_notice
 from .chat_attachments import (
@@ -1660,6 +1661,7 @@ _IMPLICIT_COMMIT_STATEMENT_TYPES = frozenset(
 )
 _ROLLBACKABLE_DML_STATEMENT_TYPES = frozenset({"INSERT", "UPDATE", "DELETE", "MERGE"})
 _ADMIN_AUDIT_SQL_PREVIEW_CHARS = 500
+_ADMIN_AUDIT_TARGET_STATEMENTS = 20
 _SQL_RESERVED_OR_FUNCTIONS = {
     "AS",
     "CASE",
@@ -4012,6 +4014,16 @@ def _admin_sql_audit_detail(sql: str, statements: Sequence[str]) -> dict[str, An
     }
 
 
+def _audit_target_names(sql: str) -> str:
+    """監査の「対象」に出す、SQL が触る object の名前（先頭の文から。解析できない文は飛ばす）。"""
+    names = dict.fromkeys(
+        ref.key
+        for statement in _split_sql_statements(sql)[:_ADMIN_AUDIT_TARGET_STATEMENTS]
+        for ref in referenced_objects(statement) or []
+    )
+    return ", ".join(names)
+
+
 def normalize_executable_sql(sql: str) -> str:
     """実行可能な形へ整えるだけ(前後空白と末尾セミコロンの除去)。
 
@@ -5065,13 +5077,6 @@ class Nl2SqlService:
         self._classifier_model_payload_cache: tuple[str, str, dict[str, Any]] | None = None
         self._classifier_import_lock = threading.RLock()
         self._asset_meta: dict[Nl2SqlEngine, AssetRefreshData] = {}
-        # DB 管理の操作の監査（#2264）。Oracle の永続化では表 NL2SQL_ADMIN_AUDIT_LOG に
-        # 件数の上限なく残す。
-        self._admin_audit_store = AdminAuditStore(
-            self._oracle_adapter.state_connection
-            if self._incremental_repository is not None
-            else None
-        )
         # DB 管理チャットの会話の履歴（#2319）。Oracle の永続化では表（migration 024）に残す。
         self._db_admin_chat_store = DbAdminChatStore(
             self._oracle_adapter.state_connection
@@ -7361,28 +7366,23 @@ class Nl2SqlService:
                 executed = any(item.status in _SAMPLE_EXECUTED_STATUSES for item in results)
                 has_successful_statement = any(item.status == "success" for item in results)
                 if executed:
-                    try:
-                        self._record_admin_audit(
-                            operation="sample_data_import",
-                            target=",".join(SAMPLE_DATASETS[dataset].objects),
-                            executed=True,
-                            reason=request.reason or "sql-assist-sample-import",
-                            detail={
-                                "step": step.value,
-                                "dataset": dataset.value,
-                                "statement_count": len(statements),
-                                "success_count": sum(
-                                    1
-                                    for item in results
-                                    if item.status in _SAMPLE_EXECUTED_STATUSES
-                                ),
-                            },
-                        )
-                    except (
-                        Nl2SqlPersistenceUnavailable,
-                        Nl2SqlRepositoryOperationFailed,
-                    ) as exc:
-                        warnings.append(f"Sample data import の監査保存に失敗しました: {exc}")
+                    self._record_admin_audit(
+                        operation="sample_data_import",
+                        target=",".join(SAMPLE_DATASETS[dataset].objects),
+                        executed=True,
+                        reason=request.reason or "sql-assist-sample-import",
+                        detail={
+                            "step": step.value,
+                            "dataset": dataset.value,
+                            "statement_count": len(statements),
+                            "success_count": sum(
+                                1 for item in results if item.status in _SAMPLE_EXECUTED_STATUSES
+                            ),
+                            "error_count": sum(1 for item in results if item.status == "error"),
+                        },
+                        error_message="\n".join(self._sample_statement_error_messages(results)),
+                        warnings=warnings,
+                    )
                 if has_successful_statement:
                     (
                         schema_refresh_job_id,
@@ -7495,29 +7495,24 @@ class Nl2SqlService:
                 )
                 if successful_drop:
                     # 表・ビューを DROP したので、取り込みと同じく実行の監査を残す（#948）。
-                    try:
-                        self._record_admin_audit(
-                            operation="sample_data_delete",
-                            target=",".join(SAMPLE_DATASETS[dataset].objects),
-                            executed=True,
-                            reason=request.reason or "sql-assist-sample-delete",
-                            detail={
-                                "step": SampleDataStep.ALL.value,
-                                "dataset": dataset.value,
-                                "statement_count": len(statements),
-                                "success_count": sum(
-                                    1 for item in results if item.status == "success"
-                                ),
-                                "skipped_count": sum(
-                                    1 for item in results if item.status == "skipped_missing_object"
-                                ),
-                            },
-                        )
-                    except (
-                        Nl2SqlPersistenceUnavailable,
-                        Nl2SqlRepositoryOperationFailed,
-                    ) as exc:
-                        warnings.append(f"Sample data delete の監査保存に失敗しました: {exc}")
+                    self._record_admin_audit(
+                        operation="sample_data_delete",
+                        target=",".join(SAMPLE_DATASETS[dataset].objects),
+                        executed=True,
+                        reason=request.reason or "sql-assist-sample-delete",
+                        detail={
+                            "step": SampleDataStep.ALL.value,
+                            "dataset": dataset.value,
+                            "statement_count": len(statements),
+                            "success_count": sum(1 for item in results if item.status == "success"),
+                            "skipped_count": sum(
+                                1 for item in results if item.status == "skipped_missing_object"
+                            ),
+                            "error_count": sum(1 for item in results if item.status == "error"),
+                        },
+                        error_message="\n".join(self._sample_statement_error_messages(results)),
+                        warnings=warnings,
+                    )
                     (
                         schema_refresh_job_id,
                         schema_refresh_required,
@@ -16220,24 +16215,30 @@ class Nl2SqlService:
                         )
                     statements = updated_statements
                     executed = bool(applied_sql)
+                    targets = _schema_refresh_targets_for_statements(
+                        [statement.sql for statement in statements],
+                        current_owner=self._current_schema_owner(),
+                    )
+                    self._record_admin_audit(
+                        operation="comments_apply",
+                        target=", ".join(dict.fromkeys(item.object_name for item in targets or [])),
+                        executed=executed,
+                        reason=request.reason,
+                        detail={
+                            "statement_count": len(statements),
+                            "success_count": len(applied_sql),
+                            "error_count": len(statements) - len(applied_sql),
+                        },
+                        sql_text="\n".join(statement.sql for statement in statements),
+                        statement_types=["COMMENT"],
+                        error_message="\n".join(
+                            statement.error_message
+                            for statement in statements
+                            if statement.error_message
+                        ),
+                        warnings=warnings,
+                    )
                     if applied_sql:
-                        try:
-                            self._record_admin_audit(
-                                operation="comments_apply",
-                                target="ADMIN_EXECUTE",
-                                executed=True,
-                                reason=request.reason,
-                                detail={
-                                    "statement_count": len(statements),
-                                    "success_count": len(applied_sql),
-                                    "error_count": len(statements) - len(applied_sql),
-                                },
-                            )
-                        except (
-                            Nl2SqlPersistenceUnavailable,
-                            Nl2SqlRepositoryOperationFailed,
-                        ) as exc:
-                            warnings.append(f"COMMENT 適用監査の保存に失敗しました: {exc}")
                         try:
                             sync = self._submit_schema_refresh_after_admin_mutation(
                                 target_objects=_schema_refresh_targets_for_statements(
@@ -16408,24 +16409,30 @@ class Nl2SqlService:
                         )
                     statements = updated_statements
                     executed = bool(applied_sql)
+                    targets = _schema_refresh_targets_for_statements(
+                        [statement.sql for statement in statements],
+                        current_owner=self._current_schema_owner(),
+                    )
+                    self._record_admin_audit(
+                        operation="annotations_apply",
+                        target=", ".join(dict.fromkeys(item.object_name for item in targets or [])),
+                        executed=executed,
+                        reason=request.reason,
+                        detail={
+                            "statement_count": len(statements),
+                            "success_count": len(applied_sql),
+                            "error_count": len(statements) - len(applied_sql),
+                        },
+                        sql_text="\n".join(statement.sql for statement in statements),
+                        statement_types=["ALTER"],
+                        error_message="\n".join(
+                            statement.error_message
+                            for statement in statements
+                            if statement.error_message
+                        ),
+                        warnings=warnings,
+                    )
                     if applied_sql:
-                        try:
-                            self._record_admin_audit(
-                                operation="annotations_apply",
-                                target="ADMIN_EXECUTE",
-                                executed=True,
-                                reason=request.reason,
-                                detail={
-                                    "statement_count": len(statements),
-                                    "success_count": len(applied_sql),
-                                    "error_count": len(statements) - len(applied_sql),
-                                },
-                            )
-                        except (
-                            Nl2SqlPersistenceUnavailable,
-                            Nl2SqlRepositoryOperationFailed,
-                        ) as exc:
-                            warnings.append(f"ANNOTATION 適用監査の保存に失敗しました: {exc}")
                         try:
                             sync = self._submit_schema_refresh_after_admin_mutation(
                                 target_objects=_schema_refresh_targets_for_statements(
@@ -16706,6 +16713,7 @@ class Nl2SqlService:
                             "profile_name": profile_name,
                             "row_count": row_count,
                         },
+                        warnings=warnings,
                     )
                 except OracleAdapterError as exc:
                     status = "error"
@@ -19851,6 +19859,8 @@ class Nl2SqlService:
                 executed=True,
                 reason=request.reason,
                 detail={"mode": mode, "row_count": len(rows), "filename": request.filename},
+                affected_rows=len(rows),
+                warnings=warnings,
             )
             if mode in {"create", "replace"}:
                 try:
@@ -20394,6 +20404,14 @@ class Nl2SqlService:
                         "error_count": error_count,
                         "filename": request.filename,
                     },
+                    # 1 行も入らなければ（データ行が 0 件のときも）、全体が rollback されている。
+                    outcome=(
+                        "failure" if not success_count else "partial" if error_count else "success"
+                    ),
+                    affected_rows=success_count,
+                    rolled_back=success_count == 0,
+                    error_message="\n".join(row_errors),
+                    warnings=warnings,
                 )
         else:
             warnings.append("表形式アップロード実行には NL2SQL_RUNTIME_MODE=oracle が必要です。")
@@ -20774,6 +20792,11 @@ class Nl2SqlService:
             return "実行には confirmation=ADMIN_EXECUTE が必要です。"
         return f"実行には confirmation={target} が必要です。(ADMIN_EXECUTE では代替できません)"
 
+    def _admin_audit_log(self) -> AuditLog:
+        from app.security.service import get_security_service
+
+        return get_security_service().audit_log
+
     def _record_admin_audit(
         self,
         *,
@@ -20794,53 +20817,77 @@ class Nl2SqlService:
         error_message: str = "",
         statement_count: int | None = None,
         success_count: int | None = None,
+        target_id: str = "",
+        warnings: list[str] | None = None,
     ) -> None:
-        """DB 管理の操作の監査を表 NL2SQL_ADMIN_AUDIT_LOG に 1 行残す（件数の上限なし。#2264）。"""
+        """DB 管理の操作を、3 製品共通の監査ログに 1 行残す（#2264・#7232）。
 
-        actor = current_actor_context()
+        SQL の全文・理由・エラーの本文は業務データの値を含むことがあるので `restricted` に置く
+        （system_admin だけが読める）。結果は、渡さなければ `detail` の件数から決める。
+        書けないときは `warnings` に足す（実行した後は取り消せない）。渡さなければ例外にする。
+        """
+
         raw_types = detail.get("types")
         types = (
             list(statement_types)
             if statement_types is not None
             else ([str(item) for item in raw_types] if isinstance(raw_types, list) else [])
         )
-        record = AdminAuditRecord(
-            source=source,
-            operation=operation,
-            target=target,
-            actor_user_uuid=actor.user_uuid,
-            actor_is_system_admin=actor.is_system_admin,
-            outcome=outcome or ("success" if executed else "failure"),
-            executed=executed,
-            confirmation_given=confirmation_given,
-            committed=executed if committed is None else committed,
-            rolled_back=rolled_back,
-            statement_count=(
-                statement_count
-                if statement_count is not None
-                else int(detail.get("statement_count") or 0)
-            ),
-            success_count=(
-                success_count
-                if success_count is not None
-                else int(detail.get("success_count") or 0)
-            ),
-            statement_types=types,
-            affected_rows=affected_rows,
-            duration_ms=duration_ms,
-            reason=reason,
-            error_message=error_message,
-            sql_text=sql_text,
-            detail=detail,
-        )
+        if outcome is None:
+            errors = int(detail.get("error_count") or 0)
+            if not executed or (errors and not detail.get("success_count")):
+                outcome = "failure"
+            else:
+                outcome = "partial" if errors else "success"
+        if committed is None:
+            committed = executed and outcome != "failure"
         try:
-            self._admin_audit_store.append(record)
+            self._admin_audit_log().record_now(
+                admin_audit_entry(
+                    operation=operation,
+                    # 確認語は対象ではないので、SQL が触る object の名前にする。
+                    target=target if target != "ADMIN_EXECUTE" else _audit_target_names(sql_text),
+                    target_id=target_id,
+                    outcome=outcome,
+                    detail={
+                        "statement_types": types,
+                        "statement_count": (
+                            statement_count
+                            if statement_count is not None
+                            else int(detail.get("statement_count") or 0)
+                        ),
+                        "success_count": (
+                            success_count
+                            if success_count is not None
+                            else int(detail.get("success_count") or 0)
+                        ),
+                        "affected_rows": affected_rows,
+                        "duration_ms": duration_ms,
+                        "outcome": outcome,
+                        "executed": executed,
+                        "confirmation_given": confirmation_given,
+                        "committed": committed,
+                        "rolled_back": rolled_back,
+                    },
+                    restricted={
+                        "sql": sql_text,
+                        "reason": reason,
+                        "error_message": error_message,
+                        "source": source,
+                        "operation": operation,
+                        "actor_is_system_admin": current_actor_context().is_system_admin,
+                        "detail": detail,
+                    },
+                )
+            )
         except Exception as exc:
             logger.warning(
                 "nl2sql_admin_audit_write_failed",
                 extra={"operation": operation, "error_type": type(exc).__name__},
             )
-            raise Nl2SqlRepositoryOperationFailed("admin_audit_write_failed") from exc
+            if warnings is None:
+                raise Nl2SqlRepositoryOperationFailed("admin_audit_write_failed") from exc
+            warnings.append("操作は終わりましたが、監査ログに記録できませんでした。")
 
     def refresh_select_ai_profile(self, profile_id: str | None) -> AssetRefreshData:
         profile = self.get_profile(profile_id)
@@ -21302,14 +21349,12 @@ class Nl2SqlService:
                         engine_meta={"runtime": "deterministic"},
                     )
                 )
-        if any(item.executed for item in cleaned):
-            self._record_admin_audit(
-                operation="select_ai_assets_cleanup",
-                target="ADMIN_EXECUTE",
-                executed=True,
-                reason=reason,
-                detail={"engines": [engine.value for engine in engines], "profile_id": profile_id},
-            )
+        self._record_asset_cleanup_audit(
+            "select_ai_assets_cleanup",
+            self._cleanup_profile_target(profile_id),
+            cleaned,
+            reason=reason,
+        )
         self._persist_singletons("asset_meta")
         return cleaned
 
@@ -22186,6 +22231,7 @@ class Nl2SqlService:
                 profile_name=request.profile_name,
                 warnings=["Select AI feedback 削除には NL2SQL_RUNTIME_MODE=oracle が必要です。"],
             )
+        audit_warnings: list[str] = []
         try:
             meta = self._oracle_adapter.delete_select_ai_feedback(
                 profile_name=request.profile_name,
@@ -22197,8 +22243,10 @@ class Nl2SqlService:
                 executed=True,
                 reason="ui-select-ai-feedback-delete",
                 detail={"sql_text": request.sql_text},
+                warnings=audit_warnings,
             )
             return SelectAiFeedbackMutationData(
+                warnings=audit_warnings,
                 runtime="oracle",
                 executed=True,
                 status="deleted",
@@ -22264,6 +22312,7 @@ class Nl2SqlService:
                 plsql_preview=plsql_preview,
                 warnings=["Select AI feedback 追加には NL2SQL_RUNTIME_MODE=oracle が必要です。"],
             )
+        audit_warnings: list[str] = []
         try:
             meta = self._oracle_adapter.add_select_ai_feedback(
                 profile_name=profile_name,
@@ -22282,8 +22331,10 @@ class Nl2SqlService:
                     "feedback_type": stored_feedback_type,
                     "source_feedback_type": request.feedback_type,
                 },
+                warnings=audit_warnings,
             )
             return SelectAiFeedbackAddData(
+                warnings=audit_warnings,
                 runtime="oracle",
                 executed=True,
                 status="added",
@@ -22321,6 +22372,7 @@ class Nl2SqlService:
                     "NL2SQL_RUNTIME_MODE=oracle が必要です。"
                 ],
             )
+        audit_warnings: list[str] = []
         try:
             meta = self._oracle_adapter.update_select_ai_feedback_vector_index(
                 profile_name=request.profile_name,
@@ -22336,8 +22388,10 @@ class Nl2SqlService:
                     "similarity_threshold": request.similarity_threshold,
                     "match_limit": request.match_limit,
                 },
+                warnings=audit_warnings,
             )
             return SelectAiFeedbackMutationData(
+                warnings=audit_warnings,
                 runtime="oracle",
                 executed=True,
                 status="updated",
@@ -22455,6 +22509,7 @@ class Nl2SqlService:
                     "category": request.category,
                     "attributes": self._redact_select_ai_context_attributes(request.attributes),
                 },
+                warnings=warnings,
             )
             sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
                 target_profiles=self._select_ai_db_profile_upsert_refresh_targets(
@@ -22554,6 +22609,7 @@ class Nl2SqlService:
         elif not self._use_oracle_runtime():
             warning = "DBMS_CLOUD_AI profile drop には NL2SQL_RUNTIME_MODE=oracle が必要です。"
         else:
+            audit_warnings: list[str] = []
             try:
                 engine_meta.update(
                     self._oracle_adapter.drop_select_ai_profile(profile_name=profile_name)
@@ -22566,7 +22622,9 @@ class Nl2SqlService:
                     executed=True,
                     reason=reason,
                     detail={},
+                    warnings=audit_warnings,
                 )
+                warning = "\n".join(audit_warnings)
                 sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
                     target_profiles=[
                         target
@@ -22804,6 +22862,37 @@ class Nl2SqlService:
                 warnings=[str(exc)],
             )
 
+    def _record_asset_cleanup_audit(
+        self,
+        operation: str,
+        profile: Nl2SqlProfile,
+        cleaned: list[AssetCleanupData],
+        *,
+        reason: str,
+    ) -> None:
+        """Select AI の資産の削除を監査に残す（一部だけ消えたことも、失敗の内容も残す）。"""
+        if not any(item.executed for item in cleaned):
+            return  # 何も消していない失敗は、要求の行（`_audited`・HTTP の失敗）が残す
+        failed = [item for item in cleaned if not item.executed and item.status != "skipped"]
+        warnings: list[str] = []
+        self._record_admin_audit(
+            operation=operation,
+            target=profile.name,
+            target_id=profile.id,
+            executed=True,
+            reason=reason,
+            detail={
+                "profile_id": profile.id,
+                "engines": [item.engine.value for item in cleaned],
+                "success_count": sum(1 for item in cleaned if item.executed),
+                "error_count": len(failed),
+            },
+            error_message="\n".join(item.warning for item in failed),
+            warnings=warnings,
+        )
+        if warnings:
+            cleaned[0].warning = "\n".join(filter(None, [cleaned[0].warning, *warnings]))
+
     def _cleanup_profile_oracle_assets_for_delete(
         self,
         profile: Nl2SqlProfile,
@@ -22813,15 +22902,8 @@ class Nl2SqlService:
             self._cleanup_select_ai_profile_for_profile(profile),
         ]
         if any(item.executed for item in cleaned):
-            self._record_admin_audit(
-                operation="profile_delete_oracle_assets_cleanup",
-                target=profile.id,
-                executed=True,
-                reason="profile_delete",
-                detail={
-                    "profile_id": profile.id,
-                    "engines": [item.engine.value for item in cleaned],
-                },
+            self._record_asset_cleanup_audit(
+                "profile_delete_oracle_assets_cleanup", profile, cleaned, reason="profile_delete"
             )
             self._persist_singletons("asset_meta")
         return cleaned

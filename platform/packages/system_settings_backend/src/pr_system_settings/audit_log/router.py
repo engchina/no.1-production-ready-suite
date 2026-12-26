@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from io import StringIO
 from itertools import chain, islice
-from typing import Annotated
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -52,6 +52,10 @@ CSV_HEADER = (
     "IP アドレス",
     "API キー",
     "リクエスト ID",
+    # 詳しい行だけの項目（SQL の全文・理由・エラーの本文は出さない。#7232）。
+    "SQL の種類",
+    "影響行数",
+    "所要時間（ミリ秒）",
 )
 
 
@@ -74,6 +78,14 @@ class AuditLogItem(BaseModel):
     api_key_name: str
     client_ip: str
     request_id: str
+    detail: dict[str, Any]
+    has_restricted: bool
+
+
+class AuditLogDetail(AuditLogItem):
+    """1 件の詳細。`restricted`（SQL の全文など）は system_admin だけに返す。"""
+
+    restricted: dict[str, Any] | None = None
 
 
 class PageViewRequest(BaseModel):
@@ -119,6 +131,9 @@ def _csv_chunks(entries: Iterator[AuditLogEntry], timezone: ZoneInfo) -> Iterato
                     entry.client_ip,
                     entry.api_key_name,
                     entry.request_id,
+                    ", ".join(entry.detail.get("statement_types") or ()),
+                    entry.detail.get("affected_rows"),
+                    entry.detail.get("duration_ms"),
                 )
             )
         yield buffer.getvalue()
@@ -198,6 +213,17 @@ def build_audit_log_router(
                 "Content-Disposition": f'attachment; filename="audit-log-{query.category}.csv"'
             },
         )
+
+    @router.get("/{log_id}", response_model=ApiResponse[AuditLogDetail])
+    def get_audit_log(log_id: str, request: Request) -> ApiResponse[AuditLogDetail]:
+        entry = audit_log().get(log_id)
+        if entry is None:
+            raise SecurityApiError(404, "監査ログが見つかりません。", code="AUDIT_LOG_NOT_FOUND")
+        detail = AuditLogDetail.model_validate(entry)
+        detail.has_restricted = bool(entry.restricted)
+        if not current_principal(request).is_system_admin:
+            detail.restricted = None
+        return ApiResponse(data=detail)
 
     @router.post("/page-views", response_model=ApiResponse[dict[str, bool]])
     def record_page_view(

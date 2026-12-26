@@ -402,6 +402,18 @@ async def _read_classifier_model_upload(file: UploadFile) -> bytes:
     )
 
 
+def _audited[T](data: T) -> T:
+    """HTTP 200 で返る「実行しなかった」（DB のエラー・確認語の不足）を、監査の失敗にする。"""
+    items = data if isinstance(data, list) else [data]
+    if any(
+        not getattr(item, "executed", getattr(item, "refreshed", True))
+        and getattr(item, "status", "") != "skipped"
+        for item in items
+    ):
+        set_audit_target(failed=True)
+    return data
+
+
 def _require_persistence() -> None:
     nl2sql_service.ensure_persistence_available()
 
@@ -1553,7 +1565,9 @@ def upsert_profile_select_ai_profile(
     """業務 profile から Oracle DBMS_CLOUD_AI profile を作成する。"""
     _assert_profile_access(request, profile_id)
     try:
-        return ApiResponse(data=nl2sql_service.upsert_profile_select_ai_profile(profile_id, req))
+        return ApiResponse(
+            data=_audited(nl2sql_service.upsert_profile_select_ai_profile(profile_id, req))
+        )
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
@@ -1681,7 +1695,7 @@ def refresh_select_ai_profile(
     _assert_profile_access(request, profile_id, default_profile=True)
     _assert_select_ai_credential_ready()
     try:
-        return ApiResponse(data=nl2sql_service.refresh_select_ai_profile(profile_id))
+        return ApiResponse(data=_audited(nl2sql_service.refresh_select_ai_profile(profile_id)))
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
@@ -1697,7 +1711,7 @@ def refresh_select_ai_agent_assets(
     _assert_profile_access(request, profile_id, default_profile=True)
     _assert_select_ai_credential_ready()
     try:
-        return ApiResponse(data=nl2sql_service.refresh_select_ai_agent_assets(profile_id))
+        return ApiResponse(data=_audited(nl2sql_service.refresh_select_ai_agent_assets(profile_id)))
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
@@ -1712,11 +1726,13 @@ def cleanup_select_ai_assets(
     """Oracle Select AI / Agent assets の cleanup を実行する。"""
     _assert_profile_access(request, req.profile_id, default_profile=True)
     return ApiResponse(
-        data=nl2sql_service.cleanup_select_ai_assets(
-            profile_id=req.profile_id,
-            engines=req.engines,
-            confirmation=req.confirmation,
-            reason=req.reason,
+        data=_audited(
+            nl2sql_service.cleanup_select_ai_assets(
+                profile_id=req.profile_id,
+                engines=req.engines,
+                confirmation=req.confirmation,
+                reason=req.reason,
+            )
         )
     )
 
@@ -1799,7 +1815,7 @@ def add_select_ai_feedback(
 ) -> ApiResponse[SelectAiFeedbackAddData]:
     """Oracle DBMS_CLOUD_AI profile feedback entry を追加する。"""
     req = checked_fields(req, "question", "feedback_content")
-    return ApiResponse(data=nl2sql_service.add_select_ai_feedback(req))
+    return ApiResponse(data=_audited(nl2sql_service.add_select_ai_feedback(req)))
 
 
 @router.post(
@@ -1810,7 +1826,7 @@ def delete_select_ai_feedback(
     req: SelectAiFeedbackDeleteRequest,
 ) -> ApiResponse[SelectAiFeedbackMutationData]:
     """Oracle DBMS_CLOUD_AI profile feedback entry を削除する。"""
-    return ApiResponse(data=nl2sql_service.delete_select_ai_feedback(req))
+    return ApiResponse(data=_audited(nl2sql_service.delete_select_ai_feedback(req)))
 
 
 @router.post(
@@ -1821,7 +1837,7 @@ def update_select_ai_feedback_vector_index(
     req: SelectAiFeedbackVectorIndexRequest,
 ) -> ApiResponse[SelectAiFeedbackMutationData]:
     """Oracle DBMS_CLOUD_AI feedback vector index attributes を更新する。"""
-    return ApiResponse(data=nl2sql_service.update_select_ai_feedback_vector_index(req))
+    return ApiResponse(data=_audited(nl2sql_service.update_select_ai_feedback_vector_index(req)))
 
 
 @router.post(
@@ -1832,7 +1848,7 @@ def upsert_select_ai_db_profile(
     req: SelectAiDbProfileUpsertRequest,
 ) -> ApiResponse[SelectAiDbProfileMutationData]:
     """Oracle DBMS_CLOUD_AI profile を low-level JSON から作成/更新する。"""
-    return ApiResponse(data=nl2sql_service.upsert_select_ai_db_profile(req))
+    return ApiResponse(data=_audited(nl2sql_service.upsert_select_ai_db_profile(req)))
 
 
 @router.patch(
@@ -1845,12 +1861,14 @@ def patch_select_ai_db_profile(
 ) -> ApiResponse[SelectAiDbProfileMutationData]:
     """Oracle DBMS_CLOUD_AI profile を名前指定で更新する。"""
     return ApiResponse(
-        data=nl2sql_service.upsert_select_ai_db_profile(
-            req.model_copy(
-                update={
-                    "profile_name": req.profile_name or profile_name,
-                    "original_name": req.original_name or profile_name,
-                }
+        data=_audited(
+            nl2sql_service.upsert_select_ai_db_profile(
+                req.model_copy(
+                    update={
+                        "profile_name": req.profile_name or profile_name,
+                        "original_name": req.original_name or profile_name,
+                    }
+                )
             )
         )
     )
@@ -1881,7 +1899,7 @@ def import_select_ai_profiles_json(
     req: SelectAiProfilesImportRequest,
 ) -> ApiResponse[list[SelectAiDbProfileMutationData]]:
     """Oracle DBMS_CLOUD_AI profile definitions JSON を import する。"""
-    return ApiResponse(data=nl2sql_service.import_select_ai_profiles_json(req))
+    return ApiResponse(data=_audited(nl2sql_service.import_select_ai_profiles_json(req)))
 
 
 @router.post(
@@ -1894,10 +1912,12 @@ def drop_select_ai_db_profile(
 ) -> ApiResponse[AssetCleanupData]:
     """Oracle DBMS_CLOUD_AI profile を名前指定で drop する。"""
     return ApiResponse(
-        data=nl2sql_service.drop_select_ai_db_profile(
-            profile_name,
-            confirmation=req.confirmation,
-            reason=req.reason,
+        data=_audited(
+            nl2sql_service.drop_select_ai_db_profile(
+                profile_name,
+                confirmation=req.confirmation,
+                reason=req.reason,
+            )
         )
     )
 
@@ -1955,7 +1975,7 @@ def cleanup_select_ai_agent_assets(
 ) -> ApiResponse[list[AssetCleanupData]]:
     """Oracle Select AI Agent low-level assets の cleanup を実行する。"""
     _assert_profile_access(request, req.profile_id, default_profile=True)
-    return ApiResponse(data=nl2sql_service.cleanup_select_ai_agent_assets_low_level(req))
+    return ApiResponse(data=_audited(nl2sql_service.cleanup_select_ai_agent_assets_low_level(req)))
 
 
 @router.get(
@@ -2398,7 +2418,7 @@ def import_sample_data(
     req: SampleDataMutationRequest,
 ) -> ApiResponse[SampleDataMutationData]:
     """Optional SQL Assist sample data import execution."""
-    return ApiResponse(data=nl2sql_service.import_sample_data(req))
+    return ApiResponse(data=_audited(nl2sql_service.import_sample_data(req)))
 
 
 @router.post("/sample-data/delete", response_model=ApiResponse[SampleDataMutationData])
@@ -2406,7 +2426,7 @@ def delete_sample_data(
     req: SampleDataMutationRequest,
 ) -> ApiResponse[SampleDataMutationData]:
     """Optional SQL Assist sample data delete execution."""
-    return ApiResponse(data=nl2sql_service.delete_sample_data(req))
+    return ApiResponse(data=_audited(nl2sql_service.delete_sample_data(req)))
 
 
 @router.get("/feedback-index", response_model=ApiResponse[FeedbackIndexData])
@@ -2426,9 +2446,11 @@ def rebuild_feedback_index(
 ) -> ApiResponse[FeedbackIndexData]:
     """Feedback learning vector index の再構築 plan / 実行。"""
     return ApiResponse(
-        data=nl2sql_service.rebuild_feedback_index(
-            req,
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
+        data=_audited(
+            nl2sql_service.rebuild_feedback_index(
+                req,
+                allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            )
         )
     )
 
@@ -2440,9 +2462,11 @@ def clear_feedback_index(
 ) -> ApiResponse[FeedbackIndexData]:
     """Feedback learning vector index の clear plan / 実行。"""
     return ApiResponse(
-        data=nl2sql_service.clear_feedback_index(
-            req,
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
+        data=_audited(
+            nl2sql_service.clear_feedback_index(
+                req,
+                allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            )
         )
     )
 
@@ -3077,7 +3101,7 @@ def save_sampling_rule(req: SchemaSamplingRuleRequest) -> ApiResponse[SchemaSamp
 @router.post("/comments/apply", response_model=ApiResponse[CommentApplyData])
 def apply_comments(req: CommentApplyRequest) -> ApiResponse[CommentApplyData]:
     """COMMENT ON TABLE/COLUMN の restricted execution。"""
-    return ApiResponse(data=nl2sql_service.apply_comments(req))
+    return ApiResponse(data=_audited(nl2sql_service.apply_comments(req)))
 
 
 @router.post("/annotations/generate", response_model=ApiResponse[AnnotationSuggestionData])
@@ -3102,7 +3126,7 @@ def generate_annotation_sql(
 @router.post("/annotations/apply", response_model=ApiResponse[AnnotationApplyData])
 def apply_annotations(req: AnnotationApplyRequest) -> ApiResponse[AnnotationApplyData]:
     """Oracle annotation の restricted execution。"""
-    return ApiResponse(data=nl2sql_service.apply_annotations(req))
+    return ApiResponse(data=_audited(nl2sql_service.apply_annotations(req)))
 
 
 @router.post("/domains/inventory", response_model=ApiResponse[DomainInventoryData])
@@ -3223,7 +3247,7 @@ def db_admin_drop_table(req: DbAdminDropTableRequest) -> ApiResponse[DbAdminExec
     """DB admin DROP TABLE execution。"""
     set_audit_target(name=req.table_name)
     try:
-        return ApiResponse(data=nl2sql_service.drop_db_admin_table(req))
+        return ApiResponse(data=_audited(nl2sql_service.drop_db_admin_table(req)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -3233,7 +3257,7 @@ def db_admin_truncate_table(req: DbAdminTruncateTableRequest) -> ApiResponse[DbA
     """DB admin TRUNCATE TABLE execution。"""
     set_audit_target(name=req.table_name)
     try:
-        return ApiResponse(data=nl2sql_service.truncate_db_admin_table(req))
+        return ApiResponse(data=_audited(nl2sql_service.truncate_db_admin_table(req)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -3241,13 +3265,13 @@ def db_admin_truncate_table(req: DbAdminTruncateTableRequest) -> ApiResponse[DbA
 @router.post("/db-admin/execute", response_model=ApiResponse[DbAdminExecuteData])
 def db_admin_execute(req: DbAdminExecuteRequest) -> ApiResponse[DbAdminExecuteData]:
     """DB admin SQL executor。通常 NL2SQL 実行 path とは分離する。"""
-    return ApiResponse(data=nl2sql_service.execute_db_admin_sql(req))
+    return ApiResponse(data=_audited(nl2sql_service.execute_db_admin_sql(req)))
 
 
 @router.post("/db-admin/statements", response_model=ApiResponse[DbAdminExecuteData])
 def db_admin_statements(req: DbAdminStatementsRequest) -> ApiResponse[DbAdminExecuteData]:
     """文種 whitelist 付き複数 statement 実行(テーブル/ビュー作成・データ SQL)。"""
-    return ApiResponse(data=nl2sql_service.execute_db_admin_statements(req))
+    return ApiResponse(data=_audited(nl2sql_service.execute_db_admin_statements(req)))
 
 
 @router.post("/db-admin/drop-view", response_model=ApiResponse[DbAdminExecuteData])
@@ -3255,7 +3279,7 @@ def db_admin_drop_view(req: DbAdminDropViewRequest) -> ApiResponse[DbAdminExecut
     """DB admin DROP VIEW execution。"""
     set_audit_target(name=req.view_name)
     try:
-        return ApiResponse(data=nl2sql_service.drop_db_admin_view(req))
+        return ApiResponse(data=_audited(nl2sql_service.drop_db_admin_view(req)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -3293,7 +3317,7 @@ def db_admin_upload_csv(
     """既存テーブルへの CSV アップロード(INSERT / TRUNCATE&INSERT)。"""
     set_audit_target(name=req.table_name)
     try:
-        return ApiResponse(data=nl2sql_service.upload_db_admin_csv(req))
+        return ApiResponse(data=_audited(nl2sql_service.upload_db_admin_csv(req)))
     except TabularImportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
@@ -3568,7 +3592,7 @@ def db_admin_chat_execute(
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return ApiResponse(data=data)
+    return ApiResponse(data=_audited(data))
 
 
 @router.post(
@@ -3616,9 +3640,10 @@ def db_admin_import_tabular(
     req: DbAdminImportTabularRequest,
 ) -> ApiResponse[DbAdminImportTabularData]:
     """CSV/XLSX/XLS tabular data を DB admin tool から import する。"""
-    set_audit_target(name=req.table_name)
+    set_audit_target(name=f"{req.table_name}（プレビュー）" if req.preview else req.table_name)
     try:
-        return ApiResponse(data=nl2sql_service.import_db_admin_tabular(req))
+        data = nl2sql_service.import_db_admin_tabular(req)
+        return ApiResponse(data=data if req.preview else _audited(data))
     except TabularImportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:

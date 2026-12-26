@@ -6912,164 +6912,6 @@ class OracleClient:
             embeddings=embeddings,
         )
 
-    async def save_search_audit_event(self, event: Mapping[str, object]) -> None:
-        """脱機密化済み検索監査イベントを Oracle audit table へ保存する。"""
-        await self._run_transaction(
-            lambda connection: _execute(
-                connection,
-                """
-                INSERT INTO rag_search_audit (
-                    event_type,
-                    trace_id,
-                    request_id,
-                    tenant_id_hash,
-                    user_id_hash,
-                    outcome,
-                    search_mode,
-                    query_hash,
-                    query_chars,
-                    filter_keys,
-                    memory_plan_id,
-                    top_k,
-                    rerank_top_n,
-                    query_variant_count,
-                    guardrail_codes,
-                    guardrail_severities,
-                    retrieved_count,
-                    reranked_count,
-                    deduplicated_count,
-                    context_diversified_count,
-                    context_group_expanded_count,
-                    context_expanded_count,
-                    context_adaptive_expanded_count,
-                    context_dependency_promoted_count,
-                    context_compressed_count,
-                    context_compression_saved_chars,
-                    agent_memory_retrieved_count,
-                    agent_memory_writeback_count,
-                    agent_memory_writeback_status,
-                    evidence_count,
-                    support_count,
-                    structure_count,
-                    history_count,
-                    resolver_rejected_count,
-                    insufficient_context_count,
-                    citation_count,
-                    context_chars,
-                    context_window_chars,
-                    document_ids,
-                    knowledge_base_ids,
-                    config_fingerprint,
-                    elapsed_ms,
-                    error_stage,
-                    error_type
-                ) VALUES (
-                    :event_type,
-                    :trace_id,
-                    :request_id,
-                    :tenant_id_hash,
-                    :user_id_hash,
-                    :outcome,
-                    :search_mode,
-                    :query_hash,
-                    :query_chars,
-                    :filter_keys,
-                    :memory_plan_id,
-                    :top_k,
-                    :rerank_top_n,
-                    :query_variant_count,
-                    :guardrail_codes,
-                    :guardrail_severities,
-                    :retrieved_count,
-                    :reranked_count,
-                    :deduplicated_count,
-                    :context_diversified_count,
-                    :context_group_expanded_count,
-                    :context_expanded_count,
-                    :context_adaptive_expanded_count,
-                    :context_dependency_promoted_count,
-                    :context_compressed_count,
-                    :context_compression_saved_chars,
-                    :agent_memory_retrieved_count,
-                    :agent_memory_writeback_count,
-                    :agent_memory_writeback_status,
-                    :evidence_count,
-                    :support_count,
-                    :structure_count,
-                    :history_count,
-                    :resolver_rejected_count,
-                    :insufficient_context_count,
-                    :citation_count,
-                    :context_chars,
-                    :context_window_chars,
-                    :document_ids,
-                    :knowledge_base_ids,
-                    :config_fingerprint,
-                    :elapsed_ms,
-                    :error_stage,
-                    :error_type
-                )
-                """,
-                _search_audit_binds(event),
-            )
-        )
-
-    async def save_ingestion_audit_event(self, event: Mapping[str, object]) -> None:
-        """脱機密化済み取込監査イベントを Oracle audit table へ保存する。"""
-        await self._run_transaction(
-            lambda connection: _execute(
-                connection,
-                """
-                INSERT INTO rag_ingestion_audit (
-                    event_type,
-                    trace_id,
-                    request_id,
-                    tenant_id_hash,
-                    user_id_hash,
-                    document_id,
-                    outcome,
-                    source_sha256,
-                    source_bytes,
-                    document_type,
-                    extraction_confidence,
-                    parser_backend,
-                    parser_profile,
-                    segment_count,
-                    fallback_count,
-                    failed_segment_count,
-                    chunk_count,
-                    vector_count,
-                    elapsed_ms,
-                    error_type,
-                    error_message
-                ) VALUES (
-                    :event_type,
-                    :trace_id,
-                    :request_id,
-                    :tenant_id_hash,
-                    :user_id_hash,
-                    :document_id,
-                    :outcome,
-                    :source_sha256,
-                    :source_bytes,
-                    :document_type,
-                    :extraction_confidence,
-                    :parser_backend,
-                    :parser_profile,
-                    :segment_count,
-                    :fallback_count,
-                    :failed_segment_count,
-                    :chunk_count,
-                    :vector_count,
-                    :elapsed_ms,
-                    :error_type,
-                    :error_message
-                )
-                """,
-                _ingestion_audit_binds(event),
-            )
-        )
-
     async def save_feedback(
         self,
         feedback: Mapping[str, object],
@@ -7428,7 +7270,8 @@ class OracleClient:
         SYSTEM_ADMIN 以外は、自分が送った feedback だけ（#408）。
         """
         owner_predicates, owner_binds = _feedback_owner_scope("f.user_id_hash")
-        # メッセージ・会話・監査は、フィードバックを送った本人のものだけを結び付ける（#457）。
+        # メッセージ・会話・実行履歴は、フィードバックを送った本人のものだけを結び付ける（#457）。
+        # 実行の情報は実行履歴（trace_id = 実行の ID）から読む。
         # 全件に順位を付けてから結合せず、フィードバックごとに最新の 1 件だけを引く
         # （OUTER APPLY。#471）。
         row = await self._fetch_one(
@@ -7460,14 +7303,9 @@ class OracleClient:
                     DBMS_LOB.SUBSTR(fd.question_text, 240, 1) AS question_preview,
                     DBMS_LOB.SUBSTR(fd.comment_text, 160, 1) AS comment_preview,
                     CASE WHEN fd.comment_text IS NULL THEN 0 ELSE 1 END AS has_comment,
-                    a.outcome,
-                    a.search_mode,
-                    COALESCE(a.elapsed_ms, m.elapsed_ms) AS elapsed_ms,
-                    a.retrieved_count,
-                    a.reranked_count,
-                    a.citation_count,
-                    a.guardrail_codes,
-                    a.config_fingerprint
+                    r.status AS outcome,
+                    COALESCE(r.elapsed_ms, m.elapsed_ms) AS elapsed_ms,
+                    r.citation_count
                 FROM rag_citation_feedback f
                 LEFT JOIN rag_feedback_details fd ON fd.feedback_id = f.feedback_id
                 LEFT JOIN rag_search_answer_profiles bv
@@ -7492,15 +7330,10 @@ class OracleClient:
                 LEFT JOIN rag_documents d
                   ON d.document_id = f.document_id
                  AND NVL(d.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-                OUTER APPLY (
-                    SELECT sa.*
-                    FROM rag_search_audit sa
-                    WHERE sa.trace_id = f.trace_id
-                      AND NVL(sa.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-                      AND NVL(sa.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')
-                    ORDER BY sa.created_at DESC, sa.audit_id DESC
-                    FETCH FIRST 1 ROWS ONLY
-                ) a
+                LEFT JOIN rag_run_history r
+                  ON r.run_id = f.trace_id
+                 AND NVL(r.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
+                 AND NVL(r.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')
                 WHERE f.feedback_id = :feedback_id
                   AND {feedback_tenant_sql}
                   AND {feedback_scope_sql}
@@ -7524,13 +7357,8 @@ class OracleClient:
         result["citations"] = _json_object_list(result.pop("citations_json", None))
         result["execution"] = {
             "outcome": result.pop("outcome", None),
-            "search_mode": result.pop("search_mode", None),
             "elapsed_ms": result.pop("elapsed_ms", None),
-            "retrieved_count": result.pop("retrieved_count", None),
-            "reranked_count": result.pop("reranked_count", None),
             "citation_count": result.pop("citation_count", None),
-            "guardrail_codes": _json_string_list(result.pop("guardrail_codes", None)),
-            "config_fingerprint": result.pop("config_fingerprint", None),
         }
         return result
 
@@ -13476,102 +13304,6 @@ def _delete_chunk_set_outputs(
         )
 
 
-def _search_audit_binds(event: Mapping[str, object]) -> dict[str, object]:
-    """RagSearchAuditEvent JSON を Oracle bind 値へ変換する。"""
-    return {
-        "event_type": _audit_str(event, "event_type", "rag.search"),
-        "trace_id": _audit_str(event, "trace_id", ""),
-        "request_id": _audit_optional_str(event, "request_id"),
-        "tenant_id_hash": _audit_optional_str(event, "tenant_id_hash"),
-        "user_id_hash": _audit_optional_str(event, "user_id_hash"),
-        "outcome": _audit_str(event, "outcome", "error"),
-        "search_mode": _audit_str(event, "mode", "hybrid"),
-        "query_hash": _audit_str(event, "query_hash", ""),
-        "query_chars": _audit_int(event, "query_chars"),
-        "filter_keys": _audit_json(event.get("filter_keys", [])),
-        "memory_plan_id": _audit_optional_str(event, "memory_plan_id"),
-        "top_k": _audit_optional_int(event, "top_k"),
-        "rerank_top_n": _audit_optional_int(event, "rerank_top_n"),
-        "query_variant_count": _audit_int(event, "query_variant_count", default=1),
-        "guardrail_codes": _audit_json(event.get("guardrail_codes", [])),
-        "guardrail_severities": _audit_json(event.get("guardrail_severities", [])),
-        "retrieved_count": _audit_int(event, "retrieved_count"),
-        "reranked_count": _audit_int(event, "reranked_count"),
-        "deduplicated_count": _audit_int(event, "deduplicated_count"),
-        "context_diversified_count": _audit_int(event, "context_diversified_count"),
-        "context_group_expanded_count": _audit_int(event, "context_group_expanded_count"),
-        "context_expanded_count": _audit_int(event, "context_expanded_count"),
-        "context_adaptive_expanded_count": _audit_int(
-            event,
-            "context_adaptive_expanded_count",
-        ),
-        "context_dependency_promoted_count": _audit_int(
-            event,
-            "context_dependency_promoted_count",
-        ),
-        "context_compressed_count": _audit_int(event, "context_compressed_count"),
-        "context_compression_saved_chars": _audit_int(
-            event,
-            "context_compression_saved_chars",
-        ),
-        "agent_memory_retrieved_count": _audit_int(
-            event,
-            "agent_memory_retrieved_count",
-        ),
-        "agent_memory_writeback_count": _audit_int(
-            event,
-            "agent_memory_writeback_count",
-        ),
-        "agent_memory_writeback_status": _audit_str(
-            event,
-            "agent_memory_writeback_status",
-            "skipped",
-        ),
-        "evidence_count": _audit_int(event, "evidence_count"),
-        "support_count": _audit_int(event, "support_count"),
-        "structure_count": _audit_int(event, "structure_count"),
-        "history_count": _audit_int(event, "history_count"),
-        "resolver_rejected_count": _audit_int(event, "resolver_rejected_count"),
-        "insufficient_context_count": _audit_int(event, "insufficient_context_count"),
-        "citation_count": _audit_int(event, "citation_count"),
-        "context_chars": _audit_int(event, "context_chars"),
-        "context_window_chars": _audit_optional_int(event, "context_window_chars"),
-        "document_ids": _audit_json(event.get("document_ids", [])),
-        "knowledge_base_ids": _audit_json(event.get("knowledge_base_ids", [])),
-        "config_fingerprint": _audit_optional_str(event, "config_fingerprint"),
-        "elapsed_ms": _audit_float(event, "elapsed_ms"),
-        "error_stage": _audit_optional_str(event, "error_stage"),
-        "error_type": _audit_optional_str(event, "error_type"),
-    }
-
-
-def _ingestion_audit_binds(event: Mapping[str, object]) -> dict[str, object]:
-    """RagIngestionAuditEvent JSON を Oracle bind 値へ変換する。"""
-    return {
-        "event_type": _audit_str(event, "event_type", "rag.ingestion"),
-        "trace_id": _audit_str(event, "trace_id", ""),
-        "request_id": _audit_optional_str(event, "request_id"),
-        "tenant_id_hash": _audit_optional_str(event, "tenant_id_hash"),
-        "user_id_hash": _audit_optional_str(event, "user_id_hash"),
-        "document_id": _audit_str(event, "document_id", ""),
-        "outcome": _audit_str(event, "outcome", "error"),
-        "source_sha256": _audit_str(event, "source_sha256", ""),
-        "source_bytes": _audit_int(event, "source_bytes"),
-        "document_type": _audit_optional_str(event, "document_type"),
-        "extraction_confidence": _audit_optional_float(event, "extraction_confidence"),
-        "parser_backend": _audit_optional_str(event, "parser_backend"),
-        "parser_profile": _audit_optional_str(event, "parser_profile"),
-        "segment_count": _audit_int(event, "segment_count"),
-        "fallback_count": _audit_int(event, "fallback_count"),
-        "failed_segment_count": _audit_int(event, "failed_segment_count"),
-        "chunk_count": _audit_int(event, "chunk_count"),
-        "vector_count": _audit_int(event, "vector_count"),
-        "elapsed_ms": _audit_float(event, "elapsed_ms"),
-        "error_type": _audit_optional_str(event, "error_type"),
-        "error_message": _audit_optional_str(event, "error_message"),
-    }
-
-
 def _citation_feedback_binds(
     feedback: Mapping[str, object],
     *,
@@ -13764,21 +13496,6 @@ def _audit_optional_str(event: Mapping[str, object], key: str) -> str | None:
 def _audit_int(event: Mapping[str, object], key: str, default: int = 0) -> int:
     value = event.get(key)
     return int(value) if isinstance(value, int | float) else default
-
-
-def _audit_optional_int(event: Mapping[str, object], key: str) -> int | None:
-    value = event.get(key)
-    return int(value) if isinstance(value, int | float) else None
-
-
-def _audit_float(event: Mapping[str, object], key: str, default: float = 0.0) -> float:
-    value = event.get(key)
-    return float(value) if isinstance(value, int | float) else default
-
-
-def _audit_optional_float(event: Mapping[str, object], key: str) -> float | None:
-    value = event.get(key)
-    return float(value) if isinstance(value, int | float) else None
 
 
 def _stale_running_ingestion_job_predicate_sql(
@@ -18562,129 +18279,6 @@ CREATE INDEX {table_name}_status_uploaded_idx
 
 CREATE INDEX {table_name}_tenant_status_uploaded_idx
     ON {table_name} (tenant_id_hash, status, uploaded_at DESC);
-""".strip()
-
-
-def oracle_search_audit_schema_sql(table_name: str = "rag_search_audit") -> str:
-    """RAG 検索監査 table の DDL 例を返す。"""
-    return f"""
-CREATE TABLE {table_name} (
-    audit_id              VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    event_type            VARCHAR2(32) DEFAULT 'rag.search' NOT NULL,
-    trace_id              VARCHAR2(64) NOT NULL,
-    request_id            VARCHAR2(128),
-    tenant_id_hash        CHAR(64),
-    user_id_hash          CHAR(64),
-    outcome               VARCHAR2(32) NOT NULL,
-    search_mode           VARCHAR2(16) NOT NULL,
-    query_hash            CHAR(64) NOT NULL,
-    query_chars           NUMBER(10) NOT NULL,
-    filter_keys           JSON,
-    memory_plan_id        VARCHAR2(32),
-    top_k                 NUMBER(10),
-    rerank_top_n          NUMBER(10),
-    query_variant_count   NUMBER(10) DEFAULT 1 NOT NULL,
-    guardrail_codes       JSON,
-    guardrail_severities  JSON,
-    retrieved_count       NUMBER(10) DEFAULT 0 NOT NULL,
-    reranked_count        NUMBER(10) DEFAULT 0 NOT NULL,
-    deduplicated_count    NUMBER(10) DEFAULT 0 NOT NULL,
-    context_diversified_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_group_expanded_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_expanded_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_adaptive_expanded_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_dependency_promoted_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_compressed_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_compression_saved_chars NUMBER(10) DEFAULT 0 NOT NULL,
-    agent_memory_retrieved_count NUMBER(10) DEFAULT 0 NOT NULL,
-    agent_memory_writeback_count NUMBER(10) DEFAULT 0 NOT NULL,
-    agent_memory_writeback_status VARCHAR2(32) DEFAULT 'skipped' NOT NULL,
-    evidence_count        NUMBER(10) DEFAULT 0 NOT NULL,
-    support_count         NUMBER(10) DEFAULT 0 NOT NULL,
-    structure_count       NUMBER(10) DEFAULT 0 NOT NULL,
-    history_count         NUMBER(10) DEFAULT 0 NOT NULL,
-    resolver_rejected_count NUMBER(10) DEFAULT 0 NOT NULL,
-    insufficient_context_count NUMBER(10) DEFAULT 0 NOT NULL,
-    citation_count        NUMBER(10) DEFAULT 0 NOT NULL,
-    context_chars         NUMBER(10) DEFAULT 0 NOT NULL,
-    context_window_chars  NUMBER(10),
-    document_ids          JSON,
-    knowledge_base_ids    JSON,
-    config_fingerprint    CHAR(64),
-    elapsed_ms            NUMBER(12, 3) NOT NULL,
-    error_stage           VARCHAR2(64),
-    error_type            VARCHAR2(128),
-    created_at            TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT {table_name}_outcome_ck
-        CHECK (outcome IN ('success', 'blocked', 'no_results', 'error')),
-    CONSTRAINT {table_name}_search_mode_ck
-        CHECK (search_mode IN ('hybrid', 'vector', 'keyword')),
-    CONSTRAINT {table_name}_agent_memory_status_ck
-        CHECK (agent_memory_writeback_status IN ('skipped', 'saved', 'failed'))
-);
-
-CREATE INDEX {table_name}_trace_idx
-    ON {table_name} (trace_id);
-
-CREATE INDEX {table_name}_tenant_created_idx
-    ON {table_name} (tenant_id_hash, created_at DESC);
-
-CREATE INDEX {table_name}_created_outcome_idx
-    ON {table_name} (created_at DESC, outcome);
-
-CREATE INDEX {table_name}_query_hash_idx
-    ON {table_name} (query_hash);
-
-CREATE INDEX {table_name}_config_idx
-    ON {table_name} (config_fingerprint);
-""".strip()
-
-
-def oracle_ingestion_audit_schema_sql(table_name: str = "rag_ingestion_audit") -> str:
-    """RAG 取込監査 table の DDL 例を返す。"""
-    return f"""
-CREATE TABLE {table_name} (
-    audit_id               VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    event_type             VARCHAR2(32) DEFAULT 'rag.ingestion' NOT NULL,
-    trace_id               VARCHAR2(64) NOT NULL,
-    request_id             VARCHAR2(128),
-    tenant_id_hash         CHAR(64),
-    user_id_hash           CHAR(64),
-    document_id            VARCHAR2(64) NOT NULL,
-    outcome                VARCHAR2(32) NOT NULL,
-    source_sha256          CHAR(64) NOT NULL,
-    source_bytes           NUMBER(19) NOT NULL,
-    document_type          VARCHAR2(128),
-    extraction_confidence  NUMBER(6, 5),
-    parser_backend         VARCHAR2(80),
-    parser_profile         VARCHAR2(80),
-    segment_count          NUMBER(10) DEFAULT 0 NOT NULL,
-    fallback_count         NUMBER(10) DEFAULT 0 NOT NULL,
-    failed_segment_count   NUMBER(10) DEFAULT 0 NOT NULL,
-    chunk_count            NUMBER(10) DEFAULT 0 NOT NULL,
-    vector_count           NUMBER(10) DEFAULT 0 NOT NULL,
-    elapsed_ms             NUMBER(12, 3) NOT NULL,
-    error_type             VARCHAR2(128),
-    error_message          VARCHAR2(2000),
-    created_at             TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT {table_name}_outcome_ck
-        CHECK (outcome IN ('success', 'error'))
-);
-
-CREATE INDEX {table_name}_trace_idx
-    ON {table_name} (trace_id);
-
-CREATE INDEX {table_name}_tenant_created_idx
-    ON {table_name} (tenant_id_hash, created_at DESC);
-
-CREATE INDEX {table_name}_document_created_idx
-    ON {table_name} (document_id, created_at DESC);
-
-CREATE INDEX {table_name}_parser_created_idx
-    ON {table_name} (parser_backend, parser_profile, created_at DESC);
-
-CREATE INDEX {table_name}_source_sha256_idx
-    ON {table_name} (source_sha256);
 """.strip()
 
 

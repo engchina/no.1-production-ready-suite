@@ -56,26 +56,6 @@ for (const viewport of VIEWPORTS) {
     await expect(failure).toHaveCount(0);
   });
 
-  test(`監査のツール名の候補を読み取れないときは、条件の欄の直下に失敗と再試行を出す (${viewport.name})`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    const tools = await failWhile(page, "/api/tools", "ツールの一覧を読み取れませんでした。");
-    await page.goto("/audit");
-
-    const failure = page.getByTestId("audit-tool-name-load-failed");
-    await expect(failure.getByRole("alert")).toHaveText("ツール名の候補を読み込めませんでした。", { timeout: 15_000 });
-    expect(await findFieldLoadFailureViolations(page, { expectCount: 1 })).toEqual([]);
-    // 条件の欄はそのまま出す（記録に出たツール名は候補に残る）。
-    await expect(page.locator("#audit-tool-name")).toBeVisible();
-    await expectNoPageHorizontalOverflow(page);
-    await page.screenshot({ path: testInfo.outputPath(`audit-tool-name-load-failed-${viewport.name}.png`) });
-
-    tools.fail = false;
-    await failure.getByRole("button", { name: "再試行" }).click();
-    await expect(failure).toHaveCount(0);
-  });
-
   test(`API キーの「使える業務 Agent」の候補を読み取れないときは、欄を消さずに失敗と再試行を出す (${viewport.name})`, async ({
     page,
   }, testInfo) => {

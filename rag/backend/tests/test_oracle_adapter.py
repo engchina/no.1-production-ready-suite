@@ -28,11 +28,9 @@ from app.clients.oracle import (
     oracle_evaluation_artifact_schema_sql,
     oracle_feedback_details_schema_sql,
     oracle_feedback_schema_sql,
-    oracle_ingestion_audit_schema_sql,
     oracle_ingestion_job_schema_sql,
     oracle_ingestion_segment_schema_sql,
     oracle_knowledge_base_schema_sql,
-    oracle_search_audit_schema_sql,
     oracle_text_terms,
     oracle_vector_schema_sql,
 )
@@ -3178,122 +3176,6 @@ def test_oracle_vector_schema_includes_tenant_filter_columns() -> None:
     assert "ON rag_chunks (search_text)" in ddl
 
 
-def test_oracle_search_audit_schema_redacts_query_body() -> None:
-    """検索監査 DDL は query 原文ではなく hash と集計値だけを保存する。"""
-    ddl = oracle_search_audit_schema_sql()
-    normalized = ddl.lower()
-
-    assert "create table rag_search_audit" in normalized
-    assert "trace_id              varchar2(64) not null" in normalized
-    assert "request_id            varchar2(128)" in normalized
-    assert "tenant_id_hash        char(64)" in normalized
-    assert "user_id_hash          char(64)" in normalized
-    assert "search_mode           varchar2(16) not null" in normalized
-    assert "query_hash            char(64) not null" in normalized
-    assert "top_k                 number(10)" in normalized
-    assert "rerank_top_n          number(10)" in normalized
-    assert "query_variant_count   number(10) default 1 not null" in normalized
-    assert "guardrail_codes       json" in normalized
-    assert "reranked_count        number(10) default 0 not null" in normalized
-    assert "deduplicated_count    number(10) default 0 not null" in normalized
-    assert "context_diversified_count number(10) default 0 not null" in normalized
-    assert "context_group_expanded_count number(10) default 0 not null" in normalized
-    assert "context_expanded_count number(10) default 0 not null" in normalized
-    assert "context_adaptive_expanded_count number(10) default 0 not null" in normalized
-    assert "context_dependency_promoted_count number(10) default 0 not null" in normalized
-    assert "context_compressed_count number(10) default 0 not null" in normalized
-    assert "context_compression_saved_chars number(10) default 0 not null" in normalized
-    assert "agent_memory_retrieved_count number(10) default 0 not null" in normalized
-    assert "agent_memory_writeback_count number(10) default 0 not null" in normalized
-    assert "agent_memory_writeback_status varchar2(32) default 'skipped' not null" in normalized
-    assert "context_chars         number(10) default 0 not null" in normalized
-    assert "config_fingerprint    char(64)" in normalized
-    assert "document_ids          json" in normalized
-    assert "knowledge_base_ids    json" in normalized
-    assert "check (outcome in ('success', 'blocked', 'no_results', 'error'))" in normalized
-    assert "check (search_mode in ('hybrid', 'vector', 'keyword'))" in normalized
-    assert "check (agent_memory_writeback_status in ('skipped', 'saved', 'failed'))" in normalized
-    assert "rag_search_audit_created_outcome_idx" in ddl
-    assert "rag_search_audit_tenant_created_idx" in ddl
-    assert "rag_search_audit_config_idx" in ddl
-    assert "query_text" not in normalized
-    assert "prompt" not in normalized
-    assert " mode " not in normalized
-
-
-def test_oracle_ingestion_audit_schema_redacts_ocr_body() -> None:
-    """取込監査 DDL は原本 hash と件数を保存し、OCR 原文列を持たない。"""
-    ddl = oracle_ingestion_audit_schema_sql()
-    normalized = ddl.lower()
-
-    assert "create table rag_ingestion_audit" in normalized
-    assert "request_id             varchar2(128)" in normalized
-    assert "tenant_id_hash         char(64)" in normalized
-    assert "user_id_hash           char(64)" in normalized
-    assert "document_id            varchar2(64) not null" in normalized
-    assert "source_sha256          char(64) not null" in normalized
-    assert "source_bytes           number(19) not null" in normalized
-    assert "parser_backend         varchar2(80)" in normalized
-    assert "parser_profile         varchar2(80)" in normalized
-    assert "segment_count          number(10) default 0 not null" in normalized
-    assert "fallback_count         number(10) default 0 not null" in normalized
-    assert "failed_segment_count   number(10) default 0 not null" in normalized
-    assert "chunk_count            number(10) default 0 not null" in normalized
-    assert "vector_count           number(10) default 0 not null" in normalized
-    assert "check (outcome in ('success', 'error'))" in normalized
-    assert "rag_ingestion_audit_tenant_created_idx" in ddl
-    assert "rag_ingestion_audit_document_created_idx" in ddl
-    assert "rag_ingestion_audit_parser_created_idx" in ddl
-    assert "raw_text" not in normalized
-    assert "ocr_text" not in normalized
-
-
-async def test_oci_ingestion_audit_persists_file_processing_metrics() -> None:
-    """Oracle 取込監査は parser / segment の低機密集計を保存する。"""
-    pool = FakeOraclePool()
-    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
-
-    await client.save_ingestion_audit_event(
-        {
-            "event_type": "rag.ingestion",
-            "trace_id": "trace-ingest",
-            "request_id": "request-1",
-            "tenant_id_hash": "a" * 64,
-            "user_id_hash": "b" * 64,
-            "document_id": "doc-1",
-            "outcome": "success",
-            "source_sha256": "c" * 64,
-            "source_bytes": 1024,
-            "document_type": "PDF",
-            "extraction_confidence": 0.95,
-            "parser_backend": "docling",
-            "parser_profile": "enterprise_ai_pdf_layout",
-            "segment_count": 4,
-            "fallback_count": 1,
-            "failed_segment_count": 2,
-            "chunk_count": 30,
-            "vector_count": 30,
-            "elapsed_ms": 1234.5,
-        }
-    )
-
-    call = pool.connection.calls[0]
-    assert "INSERT INTO rag_ingestion_audit" in call.statement
-    assert "parser_backend" in call.statement
-    assert "parser_profile" in call.statement
-    assert "segment_count" in call.statement
-    assert "fallback_count" in call.statement
-    assert "failed_segment_count" in call.statement
-    assert call.parameters["parser_backend"] == "docling"
-    assert call.parameters["parser_profile"] == "enterprise_ai_pdf_layout"
-    assert call.parameters["segment_count"] == 4
-    assert call.parameters["fallback_count"] == 1
-    assert call.parameters["failed_segment_count"] == 2
-    assert "raw_text" not in call.parameters
-    assert "ocr_text" not in call.parameters
-    assert pool.connection.commits == 1
-
-
 def test_oracle_feedback_and_eval_artifact_schema_use_oracle_tables() -> None:
     """feedback / eval artifact は Oracle table と JSON で表現する。"""
     feedback_ddl = oracle_feedback_schema_sql()
@@ -3397,7 +3279,6 @@ async def test_feedback_detail_uses_oracle_safe_comment_alias() -> None:
                     "feedback_id": "feedback-1",
                     "comment": "古い回答です。",
                     "citations_json": "[]",
-                    "guardrail_codes": "[]",
                 }
             ]
         ]

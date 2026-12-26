@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from pr_system_settings.auth.visibility import RunExecutorFilter
 
-from app.clients.oracle import OracleClient
+from app.clients.oracle import OracleClient, OracleConnectionProtocol, _execute
 from app.clients.oracle_run_history import RunHistoryStore
 from app.rag.request_context import (
     AuditRequestContext,
@@ -415,3 +416,69 @@ async def test_wiki_search_run_is_saved_and_filtered_on_real_oracle(
     finally:
         await cleanup()
         reset_audit_request_context(token)
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_feedback_detail_reads_execution_from_the_run_history() -> None:
+    """フィードバックの詳細の実行の情報は、送った本人の実行の履歴から出す（#7232）。"""
+    oracle = OracleClient()
+    store = RunHistoryStore(oracle)
+    owner, other = "e" * 64, "f" * 64
+    own_run, foreign_run = f"pytest-{uuid4().hex}", f"pytest-{uuid4().hex}"
+
+    async def execution(trace_id: str) -> object:
+        """`owner` が trace_id の回答を評価したときの、詳細の実行の情報。"""
+        feedback_id = await oracle.save_feedback(
+            {
+                "trace_id": trace_id,
+                "source_surface": "search",
+                "target_type": "answer",
+                "rating": "helpful",
+            }
+        )
+        detail = await oracle.get_feedback_detail(feedback_id)
+        assert detail is not None
+        return detail["execution"]
+
+    try:
+        for run_id, user in ((own_run, owner), (foreign_run, other)):
+            token = set_audit_request_context(
+                AuditRequestContext(request_id="pytest-feedback-execution", user_id_hash=user)
+            )
+            try:
+                await store.save_run(
+                    {
+                        "run_id": run_id,
+                        "surface": "search",
+                        "question": "合成の質問",
+                        "answer_generated": True,
+                        "status": "success",
+                        "citation_count": 3,
+                        "elapsed_ms": 842.5,
+                    }
+                )
+            finally:
+                reset_audit_request_context(token)
+        token = set_audit_request_context(
+            AuditRequestContext(request_id="pytest-feedback-execution", user_id_hash=owner)
+        )
+        try:
+            own, foreign = await execution(own_run), await execution(foreign_run)
+        finally:
+            reset_audit_request_context(token)
+    finally:
+
+        def cleanup(connection: OracleConnectionProtocol) -> None:
+            binds = {"run_a": own_run, "run_b": foreign_run}
+            for table, column in (
+                ("rag_citation_feedback", "trace_id"),
+                ("rag_run_history", "run_id"),
+            ):
+                _execute(
+                    connection, f"DELETE FROM {table} WHERE {column} IN (:run_a, :run_b)", binds
+                )
+
+        await oracle._run_transaction(cleanup)
+    assert own == {"outcome": "success", "elapsed_ms": 842.5, "citation_count": 3}
+    # 他人の実行は結び付けない（#457）。
+    assert foreign == {"outcome": None, "elapsed_ms": None, "citation_count": None}

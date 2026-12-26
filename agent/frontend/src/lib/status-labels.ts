@@ -152,17 +152,7 @@ export function eventTypeView(type: string): StatusView {
 
 /** 絞り込みの選択肢（値は API の enum のまま、ラベルは翻訳済み）。 */
 export const RUN_STATUS_VALUES = Object.keys(RUN_STATUS) as RunStatus[];
-export const STEP_STATUS_VALUES = Object.keys(STEP_STATUS) as StepStatus[];
-export const APPROVAL_STATUS_VALUES = Object.keys(APPROVAL_STATUS) as ApprovalStatus[];
 
 export function runStatusOptions(): { value: RunStatus; label: string }[] {
   return RUN_STATUS_VALUES.map((value) => ({ value, label: runStatusView(value).label }));
-}
-
-export function stepStatusOptions(): { value: StepStatus; label: string }[] {
-  return STEP_STATUS_VALUES.map((value) => ({ value, label: stepStatusView(value).label }));
-}
-
-export function approvalStatusOptions(): { value: ApprovalStatus; label: string }[] {
-  return APPROVAL_STATUS_VALUES.map((value) => ({ value, label: approvalStatusView(value).label }));
 }

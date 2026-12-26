@@ -3,6 +3,7 @@ import {
   SystemTablesCard as SharedSystemTablesCard,
   type SystemTablesMessages,
 } from "@production-ready/system-settings";
+import { useConfirm } from "@production-ready/ui";
 
 import { DATABASE_GATE_ROUTES, databaseGateMessages } from "@/components/system/DatabaseUnavailableNotice";
 import { DbObjectName } from "@/features/nl2sql/components/DbObjectName";
@@ -36,6 +37,7 @@ function systemTablesMessages(): Partial<SystemTablesMessages> {
 /** NL2SQL のシステムテーブルの状態と明示の DDL 操作（3 製品共通のカード。#325）。 */
 export function SystemTablesCard() {
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   return (
     <SharedSystemTablesCard
       api={api}
@@ -47,6 +49,8 @@ export function SystemTablesCard() {
       invalidateQueryKeys={INVALIDATE_ON_SUCCESS}
       describeOperationError={(cause) => (cause instanceof ApiError ? cause.message : null)}
       renderObjectName={(object) => <DbObjectName object={object} size="xs" />}
+      // データを消す未適用の migration（D-619）は、消える内容を示して承認させてから作成・更新する。
+      confirmDestructiveMigrations={(request) => confirm({ ...request, tone: "danger", dismissOnOverlay: false })}
     />
   );
 }

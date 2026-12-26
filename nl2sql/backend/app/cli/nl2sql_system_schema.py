@@ -44,6 +44,11 @@ def main() -> int:
     actions.add_argument("--initialize", action="store_true", help="create or migrate")
     actions.add_argument("--recreate", action="store_true", help="drop core allowlist and recreate")
     parser.add_argument("--confirmation", default=None, help="required confirmation for --recreate")
+    parser.add_argument(
+        "--allow-destructive",
+        action="store_true",
+        help="データを消す未適用の migration を当てることを承認する（D-619）",
+    )
     args = parser.parse_args()
     if args.check:
         return _check()
@@ -55,6 +60,7 @@ def main() -> int:
             result = system_schema_manager.initialize(
                 recreate=bool(args.recreate),
                 confirmation=args.confirmation,
+                allow_destructive=bool(args.allow_destructive),
             )
             reset_system_schema_runtime(schema_epoch=int(result["operation_state"]["schema_epoch"]))
     except SystemSchemaError as exc:

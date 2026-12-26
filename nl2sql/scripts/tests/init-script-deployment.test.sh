@@ -22,6 +22,7 @@ run_initialization_case() (
     shift
     printf '%s | attempts=%s\n' "$*" "${attempts}" >> "${case_dir}/commands.log"
     if [ -n "${fail_pattern}" ] && printf '%s\n' "$*" | grep -q "${fail_pattern}"; then
+      printf '%s\n' "${FAIL_OUTPUT:-}"
       return 1
     fi
     return 0
@@ -108,6 +109,15 @@ test "$(cat "${TEST_TMP_DIR}/degraded-security/ready")" = "false"
 
 run_initialization_case degraded-system nl2sql_system_schema
 test "$(cat "${TEST_TMP_DIR}/degraded-system/ready")" = "false"
+
+# データを消す migration の承認待ち: 画面で承認した後に worker を起動する人はいないので、動かしたままにする。
+FAIL_OUTPUT="DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED" \
+  run_initialization_case approval-pending nl2sql_system_schema
+test "$(cat "${TEST_TMP_DIR}/approval-pending/ready")" = "true"
+if grep -q -- '--allow-destructive' "${TEST_TMP_DIR}/approval-pending/commands.log"; then
+  echo "データを消す migration が自動で承認されました。" >&2
+  exit 1
+fi
 
 # 新規配備とその繰り返し: 起動状態を保ち、各配備で新しいプロセスへ置き換える。
 run_systemd_case workers-new true new 2

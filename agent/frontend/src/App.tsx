@@ -84,9 +84,6 @@ const AgentsPage = lazy(() =>
 const ApprovalsPage = lazy(() =>
   import("@/pages/approvals/ApprovalsPage").then((module) => ({ default: module.ApprovalsPage }))
 );
-const AuditPage = lazy(() =>
-  import("@/pages/audit/AuditPage").then((module) => ({ default: module.AuditPage }))
-);
 const McpConnectionsPage = lazy(() =>
   import("@/pages/settings/McpConnectionsPage").then((module) => ({ default: module.McpConnectionsPage }))
 );
@@ -159,14 +156,6 @@ export function App() {
             </Capability>
           }
         />
-        <Route
-          path={APP_ROUTES.audit}
-          element={
-            <Capability need="viewAudit" titleKey="nav.audit">
-              <AuditPage />
-            </Capability>
-          }
-        />
         <Route path={APP_ROUTES.tools} element={<ToolsPage />} />
         <Route
           path={APP_ROUTES.skills}
@@ -189,7 +178,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsToolPolicy} element={<ToolPolicySettingsPage />} />
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
-        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
+        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} runHref={runHref} />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
@@ -272,6 +261,9 @@ function RouteLoadingFallback() {
     <PageLoadingState label={t("app.route.loading")} operationKey="route-loading" testId="route-loading" />
   );
 }
+
+/** 監査ログの「AI の実行」から、実行履歴の詳細を開く（#7232）。 */
+const runHref = (runId: string) => `${APP_ROUTES.runs}?id=${encodeURIComponent(runId)}`;
 
 const CAPABILITY_REQUIREMENTS: Record<keyof AgentCapabilities, I18nKey> = {
   viewRuns: "capability.viewRuns",

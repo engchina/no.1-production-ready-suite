@@ -151,8 +151,8 @@ for (const viewport of [
     await expect(sidebar.locator('a[href="/approvals"]')).toHaveCount(0);
     // Agent 構築は管理者が業務 Agent を作る画面（RAG のナレッジ構築・NL2SQL のデータ準備に当たる）。
     expect(await linkHrefs("build")).toEqual(["/agents", "/skills", "/automations"]);
-    // 改善・運用は RAG / NL2SQL と同じ品質評価・フィードバックの後に、Agent の利用状況（#772）と監査ログ（#791）。
-    expect(await linkHrefs("improve")).toEqual(["/evaluation", "/feedback", "/usage", "/audit"]);
+    // 改善・運用は RAG / NL2SQL と同じ品質評価・フィードバックの後に、Agent の利用状況（#772）。
+    expect(await linkHrefs("improve")).toEqual(["/evaluation", "/feedback", "/usage"]);
     // セキュリティ設定は権限管理、運用設定はシステムテーブル（先頭。#751）と Agent 固有の2項目
     // （実行環境・MCP 接続。#757 / #762。バックアップと復元は #1961 で削除）、
     // ユーザーとロール・システム設定は3製品共通。

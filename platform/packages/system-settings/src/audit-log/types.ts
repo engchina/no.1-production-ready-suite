@@ -2,13 +2,27 @@
  * 監査ログの API 契約（backend は `pr_system_settings.audit_log`。3 製品で 1 つの記録。#7231）。
  * 通信（認証 cookie・CSRF・エラー形式）は製品の API client が持ち、この型を満たす `api` を画面へ渡す。
  */
-export const AUDIT_LOG_CATEGORIES = ["access", "operation"] as const;
+export const AUDIT_LOG_CATEGORIES = ["access", "operation", "ai"] as const;
 export type AuditLogCategory = (typeof AUDIT_LOG_CATEGORIES)[number];
 export const AUDIT_LOG_PRODUCTS = ["agent", "rag", "nl2sql"] as const;
 export type AuditLogProduct = (typeof AUDIT_LOG_PRODUCTS)[number];
 export const AUDIT_LOG_ACCESS_ACTIONS = ["login", "logout", "page_view", "denied", "mcp"] as const;
-export type AuditLogAction = (typeof AUDIT_LOG_ACCESS_ACTIONS)[number] | "operation";
+export type AuditLogAction = (typeof AUDIT_LOG_ACCESS_ACTIONS)[number] | "operation" | "admin_sql" | "tool_call";
 export type AuditLogResult = "success" | "failure";
+
+/** 詳しい行の項目（管理 SQL と、AI のツールの実行。#7232）。 */
+export interface AuditLogDetailFields {
+  statement_types?: string[];
+  statement_count?: number;
+  success_count?: number;
+  affected_rows?: number;
+  duration_ms?: number;
+  /** ツールの内部名（`operation` が表示名のとき）。 */
+  tool_name?: string;
+  outcome?: "success" | "partial" | "failure" | "blocked";
+  committed?: boolean;
+  rolled_back?: boolean;
+}
 
 export interface AuditLogItem {
   log_id: string;
@@ -28,6 +42,14 @@ export interface AuditLogItem {
   api_key_name: string;
   client_ip: string;
   request_id: string;
+  detail: AuditLogDetailFields;
+  /** システム管理者だけが読める内容（SQL の全文など）があるか。 */
+  has_restricted: boolean;
+}
+
+/** 1 件の詳細。`restricted` はシステム管理者のときだけ入る。 */
+export interface AuditLogDetail extends AuditLogItem {
+  restricted: { sql?: string; reason?: string; error_message?: string } | null;
 }
 
 export interface AuditLogPage {
@@ -49,6 +71,8 @@ export interface AuditLogFilters {
 export interface AuditLogApi {
   /** `path` は base の無い API の path（query つき）。 */
   list: (path: string, options: { signal?: AbortSignal }) => Promise<AuditLogPage>;
+  /** 1 件の詳細（`path` は `/api/audit-logs/{log_id}`）。 */
+  get: (path: string, options: { signal?: AbortSignal }) => Promise<AuditLogDetail>;
   exportCsv: (path: string) => Promise<Blob>;
 }
 

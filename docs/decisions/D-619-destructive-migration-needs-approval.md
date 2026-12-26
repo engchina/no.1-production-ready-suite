@@ -5,6 +5,7 @@ decided: 2026-09-30
 issue: 619
 guards:
   - rag/backend/tests/test_system_schema_manager.py
+  - nl2sql/backend/tests/test_system_schema_manager.py
 ---
 
 # D-619 データを消す migration は明示の承認なしに適用しない

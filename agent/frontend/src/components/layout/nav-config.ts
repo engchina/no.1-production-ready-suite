@@ -3,7 +3,6 @@ import {
   Bot,
   ChartColumn,
   CalendarClock,
-  ClipboardList,
   Cpu,
   FlaskConical,
   History,
@@ -121,8 +120,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: APP_ROUTES.feedback, labelKey: "nav.feedback", icon: ThumbsUp, permission: MENU_PERMISSIONS.feedback },
       // 利用状況（#772）。RAG / NL2SQL に無い項目なので、共通の 2 項目の後ろに置く。
       { href: APP_ROUTES.usage, labelKey: "nav.usage", icon: ChartColumn, permission: MENU_PERMISSIONS.usage },
-      // 監査ログ（実行をまたぐツールの実行・承認・警告の記録）は、実行を見守る運用の画面なので利用状況の後ろ（#791）。
-      { href: APP_ROUTES.audit, labelKey: "nav.audit", icon: ClipboardList, permission: MENU_PERMISSIONS.audit },
     ],
   },
   {

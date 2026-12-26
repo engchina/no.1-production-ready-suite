@@ -1,8 +1,8 @@
-"""実 Oracle AI Database で、DB 管理の監査が表（migration 023）に残るか（#2264）。
+"""実 Oracle で、DB 管理の監査が共通の監査ログに残り、古い表の行が移るか（#2264・#7232）。
 
-通常 CI では実行しない。`NL2SQL_RUN_ORACLE_INTEGRATION=1` の明示指定時だけ、migration 023 の DDL を
-一意な名前に置き換えた一時の表に作り（system schema の台帳・本物の監査の表には触れない）、
-DB 管理チャットと管理 SQL を実行の実行を残して読み戻し、finally で一時の表と作った表を消す。
+通常 CI では実行しない。`NL2SQL_RUN_ORACLE_INTEGRATION=1` の明示指定時だけ、共通の監査ログと
+migration 023 の DDL を一意な名前に置き換えた一時の表に作り（system schema の台帳・本物の監査の
+表には触れない）、書き込み・移行（031）・DB 管理チャットと管理 SQL の実行を確かめ、finally で消す。
 LLM は呼ばない（生成は通さず、実行の経路だけを確かめる）。資格情報は出力しない。
 """
 
@@ -14,12 +14,21 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import oracledb
 import pytest
 from dotenv import dotenv_values
+from pr_system_settings.audit_log.records import (
+    AUDIT_LOG_DDL,
+    AuditLogEntry,
+    AuditLogQuery,
+    OracleAuditLogStore,
+)
+from pr_system_settings.audit_log.writer import AuditLog
 
-from app.features.nl2sql.admin_audit_store import AdminAuditRecord, AdminAuditStore
+from app.features.nl2sql.admin_audit import admin_audit_entry
 from app.features.nl2sql.models import (
     DbAdminChatExecuteData,
     DbAdminChatTurn,
@@ -38,7 +47,7 @@ pytestmark = pytest.mark.skipif(
     reason="NL2SQL_RUN_ORACLE_INTEGRATION=1 の明示指定が必要です。",
 )
 
-_MIGRATION = Path(__file__).parents[1] / "migrations" / "023_admin_audit_log.sql"
+_MIGRATIONS = Path(__file__).parents[1] / "migrations"
 
 
 @pytest.fixture
@@ -60,94 +69,177 @@ def live_settings() -> Iterator[Any]:
         settings.oracle_user = original_user
 
 
-class _RemapCursor:
-    def __init__(self, cursor: Any, prefix: str) -> None:
-        self.cursor = cursor
-        self.prefix = prefix
+@pytest.fixture
+def audit_log(live_settings: Any) -> Iterator[tuple[OracleNl2SqlAdapter, AuditLog]]:
+    """共通の監査ログの DDL を一意な名前の一時の表に作った書き手（終わったら消す）。"""
+
+    adapter = OracleNl2SqlAdapter(live_settings)
+    suffix = uuid.uuid4().hex[:8].upper()
+    with adapter.connection() as conn, conn.cursor() as cursor:
+        for statement in AUDIT_LOG_DDL:
+            cursor.execute(_renamed(statement, suffix))
+    store = OracleAuditLogStore(lambda: _renamed_connection(adapter, suffix))
+    try:
+        yield adapter, AuditLog(store, retention_days=lambda: 0)
+    finally:
+        _drop(adapter, f"T7232P{suffix}_LOGS")
+
+
+def _renamed(sql: str, suffix: str) -> str:
+    """共通の監査ログと古い監査の表の名前を、テストだけの名前に替える。"""
+    return sql.replace("PLATFORM_AUDIT", f"T7232P{suffix}").replace(
+        "NL2SQL_ADMIN_AUDIT", f"T7232A{suffix}"
+    )
+
+
+class _RenamedCursor:
+    def __init__(self, cursor: Any, suffix: str) -> None:
+        self.cursor, self.suffix = cursor, suffix
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.cursor, name)
 
-    def execute(self, sql: str, *args: Any) -> Any:
-        return self.cursor.execute(sql.replace("NL2SQL_ADMIN_AUDIT", self.prefix), *args)
+    def execute(self, sql: str, *args: Any, **options: Any) -> Any:
+        return self.cursor.execute(_renamed(sql, self.suffix), *args, **options)
 
-    def __enter__(self) -> _RemapCursor:
+    def executemany(self, sql: str, *args: Any) -> Any:
+        return self.cursor.executemany(_renamed(sql, self.suffix), *args)
+
+    def __enter__(self) -> _RenamedCursor:
         return self
 
     def __exit__(self, *_: Any) -> None:
         self.cursor.close()
 
 
-class _RemapConnection:
-    def __init__(self, connection: Any, prefix: str) -> None:
-        self.connection = connection
-        self.prefix = prefix
-
-    def cursor(self) -> _RemapCursor:
-        return _RemapCursor(self.connection.cursor(), self.prefix)
-
-    def commit(self) -> None:
-        self.connection.commit()
+@contextmanager
+def _renamed_connection(adapter: OracleNl2SqlAdapter, suffix: str) -> Iterator[Any]:
+    with adapter.connection() as conn:
+        yield SimpleNamespace(
+            cursor=lambda: _RenamedCursor(conn.cursor(), suffix),
+            commit=conn.commit,
+            rollback=conn.rollback,
+        )
 
 
-@pytest.fixture
-def audit_store(live_settings: Any) -> Iterator[tuple[OracleNl2SqlAdapter, AdminAuditStore]]:
-    """migration 023 の DDL を一意な名前の一時の表に作った store（終わったら消す）。"""
-
-    adapter = OracleNl2SqlAdapter(live_settings)
-    prefix = "T2264A_" + uuid.uuid4().hex[:8].upper()
-
-    @contextmanager
-    def connection() -> Iterator[Any]:
-        with adapter.connection() as conn:
-            yield _RemapConnection(conn, prefix)
-
-    with adapter.connection() as conn, conn.cursor() as cursor:
-        for statement in split_migration_sql(_MIGRATION.read_text(encoding="utf-8")):
-            cursor.execute(statement.replace("NL2SQL_ADMIN_AUDIT", prefix))
-    try:
-        yield adapter, AdminAuditStore(connection)
-    finally:
-        with (
-            adapter.connection() as conn,
-            conn.cursor() as cursor,
-            contextlib.suppress(Exception),
-        ):
-            cursor.execute(f"DROP TABLE {prefix}_LOG PURGE")  # nosec B608 - test-local name
+def _drop(adapter: OracleNl2SqlAdapter, table: str) -> None:
+    # 既に消えていれば何もしない。
+    with adapter.connection() as conn, conn.cursor() as cursor, contextlib.suppress(Exception):
+        cursor.execute(f"DROP TABLE {table} PURGE")  # nosec B608 - test-local name
 
 
-def test_store_keeps_full_sql_text_as_clob_on_oracle(
-    audit_store: tuple[OracleNl2SqlAdapter, AdminAuditStore],
+def _records(log: AuditLog) -> list[AuditLogEntry]:
+    """古い順の、全文つきの記録。"""
+    entries, _total = log.search(AuditLogQuery(category="operation"), limit=100, offset=0)
+    full = [log.get(entry.log_id) for entry in reversed(entries)]
+    return [entry for entry in full if entry is not None]
+
+
+def test_the_full_sql_is_kept_but_only_its_presence_is_listed(
+    audit_log: tuple[OracleNl2SqlAdapter, AuditLog],
 ) -> None:
-    _adapter, store = audit_store
+    _adapter, log = audit_log
     long_sql = "SELECT 1 FROM DUAL\n-- " + "あ" * 40000
-    store.append(
-        AdminAuditRecord(
-            source="db_admin_chat",
-            operation="db_admin_chat_execute",
-            actor_user_uuid="t2264-store",
+    log.record_now(
+        admin_audit_entry(
+            operation="db_admin_execute",
+            target="DUAL",
             outcome="success",
-            executed=True,
-            statement_count=1,
-            success_count=1,
-            statement_types=["SELECT"],
-            duration_ms=12,
-            sql_text=long_sql,
-            detail={"returned_rows": 1},
+            detail={"statement_types": ["SELECT"], "duration_ms": 12, "affected_rows": None},
+            restricted={"sql": long_sql, "reason": ""},
         )
     )
-    [record] = store.list_recent()
-    assert record.sql_text == long_sql
-    assert record.statement_types == ["SELECT"]
-    assert record.detail == {"returned_rows": 1}
-    assert record.outcome == "success"
+    ([listed], total) = log.search(AuditLogQuery(category="operation"), limit=10, offset=0)
+    assert (total, listed.restricted, listed.has_restricted) == (1, {}, True)
+    assert listed.detail == {"statement_types": ["SELECT"], "duration_ms": 12}
+    [record] = _records(log)
+    assert record.restricted == {"sql": long_sql}
+
+
+def test_every_old_audit_row_is_moved_once_and_the_table_is_dropped(
+    audit_log: tuple[OracleNl2SqlAdapter, AuditLog],
+) -> None:
+    """migration 031: 移行の前後で件数が一致し、もう一度流しても重ならない（#7232）。"""
+    adapter, log = audit_log
+    suffix = uuid.uuid4().hex[:8].upper()
+    old = f"T7232A{suffix}_LOG"
+    [move] = split_migration_sql((_MIGRATIONS / "031_move_admin_audit_log.sql").read_text())
+    with adapter.connection() as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT USER_UUID, DISPLAY_NAME FROM PLATFORM_USERS FETCH FIRST 1 ROWS ONLY")
+        user_uuid, display_name = cursor.fetchone() or ("unknown-user", None)
+        for statement in split_migration_sql(
+            (_MIGRATIONS / "023_admin_audit_log.sql").read_text(encoding="utf-8")
+        ):
+            cursor.execute(_renamed(statement, suffix))
+        cursor.setinputsizes(sql_text=oracledb.DB_TYPE_CLOB)
+        cursor.executemany(
+            f"INSERT INTO {old} "  # nosec B608 - test-local name
+            "(AUDIT_ID, SOURCE, OPERATION, TARGET, ACTOR_USER_UUID, "
+            "ACTOR_IS_SYSTEM_ADMIN, OUTCOME, EXECUTED, STATEMENT_TYPES, AFFECTED_ROWS, REASON, "
+            "SQL_TEXT, DETAIL_JSON) VALUES (:id, :source, :operation, :target, :actor, 1, "
+            ":outcome, 1, :types, 3, :reason, :sql_text, :detail)",
+            [
+                {
+                    "id": f"synthetic-{index}",
+                    "source": "db_admin_chat" if index % 2 else "data_preparation",
+                    "operation": "db_admin_chat_execute" if index % 2 else "db_admin_upload_csv",
+                    "target": "ADMIN_EXECUTE" if index % 2 else "SYNTHETIC_TABLE",
+                    "actor": user_uuid if index % 2 else "deleted-user",
+                    "outcome": "success" if index % 3 else "partial",
+                    "types": "INSERT,SELECT" if index % 2 else None,
+                    "reason": '合成の "理由"',
+                    "sql_text": "-- '合成'\n" + "あ" * (40000 if index == 1 else 10),
+                    "detail": '{"row_count": 3}' if index % 2 else None,
+                }
+                for index in range(7)
+            ],
+        )
+        conn.commit()
+        # 新しい側の名前は fixture のもの、古い側はこのテストのもの。
+        new = log.store
+        assert isinstance(new, OracleAuditLogStore)
+        with new._connection_factory() as renamed, renamed.cursor() as target:
+            statement = move.replace("NL2SQL_ADMIN_AUDIT", f"T7232A{suffix}")
+            try:
+                target.execute(statement)
+                records = {record.log_id: record for record in _records(log)}
+                assert len(records) == 7
+                target.execute(statement)  # 古い表はもう無い。何もしない
+                assert len(_records(log)) == 7
+            finally:
+                _drop(adapter, old)
+        cursor.execute("SELECT COUNT(*) FROM USER_TABLES WHERE TABLE_NAME = :name", {"name": old})
+        assert cursor.fetchone() == (0,)
+    chat, csv = records["synthetic-1"], records["synthetic-0"]
+    assert (chat.screen, chat.operation, chat.target_name) == (
+        "DB 管理チャット",
+        "SQL を実行",
+        "",
+    )
+    assert (chat.user_uuid, chat.user_name) == (user_uuid, display_name or "")
+    assert chat.detail["statement_types"] == ["INSERT", "SELECT"]
+    assert (chat.detail["affected_rows"], chat.detail["executed"]) == (3, True)
+    assert chat.restricted["sql"] == "-- '合成'\n" + "あ" * 40000
+    assert chat.restricted["reason"] == '合成の "理由"'
+    assert chat.restricted["detail"] == {"row_count": 3}
+    assert chat.restricted["actor_is_system_admin"] is True
+    assert (csv.operation, csv.target_name, csv.result) == (
+        "データを取り込み",
+        "SYNTHETIC_TABLE",
+        "failure",
+    )
+    assert csv.detail["outcome"] == "partial"
+    assert "statement_types" not in csv.detail
 
 
 class _LiveService(Nl2SqlService):
-    def __init__(self, adapter: OracleNl2SqlAdapter, store: AdminAuditStore) -> None:
+    def __init__(self, adapter: OracleNl2SqlAdapter, log: AuditLog) -> None:
         super().__init__(store=MemoryNl2SqlStore())
         self._oracle_adapter = adapter
-        self._admin_audit_store = store
+        self._live_audit_log = log
+
+    def _admin_audit_log(self) -> AuditLog:
+        return self._live_audit_log
 
     def _use_oracle_runtime(self) -> bool:
         return True
@@ -196,10 +288,10 @@ def _execute(
 
 
 def test_chat_and_admin_sql_executions_are_audited_in_the_same_table(
-    audit_store: tuple[OracleNl2SqlAdapter, AdminAuditStore],
+    audit_log: tuple[OracleNl2SqlAdapter, AuditLog],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    adapter, store = audit_store
+    adapter, store = audit_log
     service = _LiveService(adapter, store)
     monkeypatch.setattr(
         service,
@@ -235,21 +327,21 @@ def test_chat_and_admin_sql_executions_are_audited_in_the_same_table(
             )
             assert dropped.committed is True
 
-        records = sorted(store.list_recent(), key=lambda item: item.created_at)
-        assert [(item.source, item.outcome) for item in records] == [
+        records = _records(store)
+        assert [(item.restricted["source"], item.detail["outcome"]) for item in records] == [
             ("db_admin_chat", "success"),
             ("db_admin_chat", "success"),
             ("db_admin_chat", "blocked"),
             ("admin_sql", "success"),
         ]
-        assert all(item.actor_user_uuid == _ACTOR for item in records)
-        assert records[0].statement_types == ["SELECT"]
-        assert records[0].confirmation_given is False
-        assert records[1].confirmation_given is True
-        assert records[1].committed is True
-        assert records[1].sql_text == f"CREATE TABLE {table} (ID NUMBER)"
-        assert records[2].executed is False
-        assert records[3].operation == "db_admin_execute"
+        assert all(item.user_uuid == _ACTOR for item in records)
+        assert records[0].detail["statement_types"] == ["SELECT"]
+        assert records[0].detail["confirmation_given"] is False
+        assert records[1].detail["confirmation_given"] is True
+        assert records[1].detail["committed"] is True
+        assert records[1].restricted["sql"] == f"CREATE TABLE {table} (ID NUMBER)"
+        assert records[2].detail["executed"] is False
+        assert records[3].restricted["operation"] == "db_admin_execute"
     finally:
         # 既に消えていれば何もしない。
         with (
@@ -268,14 +360,14 @@ def _count(adapter: OracleNl2SqlAdapter, table: str) -> int:
 
 
 def test_run_all_uses_one_transaction_and_stops_at_the_first_error(
-    audit_store: tuple[OracleNl2SqlAdapter, AdminAuditStore],
+    audit_log: tuple[OracleNl2SqlAdapter, AuditLog],
 ) -> None:
     """「すべて実行」（#2333）: 1 つの接続で上から順に実行し、SELECT は commit 前の変更も読む。
 
     最初のエラーで止め、DML を rollback する。監査は実行した文ごとに 1 行（同じ batch_id）。
     """
 
-    adapter, store = audit_store
+    adapter, store = audit_log
     service = _LiveService(adapter, store)
     table = f"T2333_{uuid.uuid4().hex[:8].upper()}"
     with adapter.connection() as conn, conn.cursor() as cursor:
@@ -332,16 +424,18 @@ def test_run_all_uses_one_transaction_and_stops_at_the_first_error(
             # 1 文目の INSERT は rollback された。
             assert _count(adapter, table) == 1
 
-        by_batch: dict[str, list[AdminAuditRecord]] = {}
-        for record in store.list_recent():
-            by_batch.setdefault(str(record.detail.get("batch_id")), []).append(record)
+        by_batch: dict[str, list[AuditLogEntry]] = {}
+        for record in _records(store):
+            by_batch.setdefault(str(record.restricted["detail"].get("batch_id")), []).append(record)
         assert sorted(len(items) for items in by_batch.values()) == [2, 2, 3]
-        assert sorted(item.outcome for item in by_batch[stopped.batch_id]) == [
+        assert sorted(item.detail["outcome"] for item in by_batch[stopped.batch_id]) == [
             "failure",
             "success",
         ]
         assert all(
-            item.detail["batch_mode"] == "all" for items in by_batch.values() for item in items
+            item.restricted["detail"]["batch_mode"] == "all"
+            for items in by_batch.values()
+            for item in items
         )
     finally:
         with (

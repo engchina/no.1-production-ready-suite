@@ -99,7 +99,9 @@ def _detail_row(feedback_id: str = "feedback-1") -> dict[str, object]:
         "question": "最新規程は？",
         "answer": "2024年版です。",
         "citations_json": "[]",
-        "guardrail_codes": "[]",
+        "outcome": "success",
+        "elapsed_ms": 842.5,
+        "citation_count": 3,
     }
 
 
@@ -184,12 +186,12 @@ async def test_detail_is_limited_to_the_owner_and_exists_check_is_not() -> None:
 
 
 MESSAGE_OWNER_JOIN = "NVL(am.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')"
-AUDIT_OWNER_JOIN = "NVL(sa.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')"
+RUN_OWNER_JOIN = "NVL(r.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')"
 
 
 @pytest.mark.anyio
-async def test_list_and_detail_join_only_the_senders_conversation_and_audit() -> None:
-    """他人の trace を指定したフィードバックに、他人の会話・監査を結び付けない（#457）。"""
+async def test_list_and_detail_join_only_the_senders_conversation_and_run() -> None:
+    """他人の trace を指定したフィードバックに、他人の会話・実行履歴を結び付けない（#457）。"""
     pool = FakeOraclePool(execute_results=[[], [{"total": 0}], [], [], []])
     with _scope(user_id_hash="admin-hash", feedback_all_users=True):
         oracle = _client(pool)
@@ -209,7 +211,7 @@ async def test_list_and_detail_join_only_the_senders_conversation_and_audit() ->
     detail_call = pool.connection.calls[-1]
     assert MESSAGE_OWNER_JOIN in list_call.statement
     assert MESSAGE_OWNER_JOIN in detail_call.statement
-    assert AUDIT_OWNER_JOIN in detail_call.statement
+    assert RUN_OWNER_JOIN in detail_call.statement
     # 全件に順位を付けてから結合しない（フィードバックごとに 1 件だけを引く。#471）。
     for statement in (list_call.statement, detail_call.statement):
         assert "OUTER APPLY" in statement
@@ -223,6 +225,20 @@ async def test_detail_is_not_limited_for_system_admin() -> None:
         detail = await _client(pool).get_feedback_detail("feedback-1")
     assert detail is not None
     assert "feedback_owner_user_id_hash" not in pool.connection.calls[0].statement
+
+
+@pytest.mark.anyio
+async def test_detail_reads_execution_from_the_run_history() -> None:
+    """詳細の実行の情報は、評価した回答の実行（trace_id = 実行の ID）の履歴から出す（#7232）。"""
+    pool = FakeOraclePool(execute_results=[[_detail_row()]])
+    with _scope(user_id_hash="owner-hash"):
+        detail = await _client(pool).get_feedback_detail("feedback-1")
+
+    statement = pool.connection.calls[0].statement
+    assert "LEFT JOIN rag_run_history r ON r.run_id = f.trace_id" in " ".join(statement.split())
+    assert "rag_search_audit" not in statement
+    assert detail is not None
+    assert detail["execution"] == {"outcome": "success", "elapsed_ms": 842.5, "citation_count": 3}
 
 
 @pytest.mark.anyio

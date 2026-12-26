@@ -551,11 +551,12 @@ _RETIRED_CODES_008 = ("menu.plugin_marketplaces",)
 _RETIRED_CODES_010 = ("menu.plugins",)
 _RETIRED_CODES_011 = ("menu.settings_api_keys",)
 _RETIRED_CODES_017 = ("menu.settings_runtime_snapshot",)
+_RETIRED_CODES_024 = ("menu.audit",)
 if set(_RETIRED_CODES_002) | set(_RETIRED_CODES_004) | set(_RETIRED_CODES_005) | set(
     _RETIRED_CODES_008
-) | set(_RETIRED_CODES_010) | set(_RETIRED_CODES_011) | set(_RETIRED_CODES_017) != set(
-    RETIRED_PERMISSION_CODES
-):  # pragma: no cover - 定義の誤りを起動時に検出
+) | set(_RETIRED_CODES_010) | set(_RETIRED_CODES_011) | set(_RETIRED_CODES_017) | set(
+    _RETIRED_CODES_024
+) != set(RETIRED_PERMISSION_CODES):  # pragma: no cover - 定義の誤りを起動時に検出
     raise RuntimeError("廃止した権限コードを消す migration を追加してください。")
 
 # 013 で改名する組み込みのスキルの ID（旧 → 新。#1816）。migration の SQL は checksum に
@@ -835,6 +836,16 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
         # 表を足すだけ（データは消さない）。適用の前は、MCP の応答の files[].download_url が null に
         # なり、画面からのダウンロードを案内する。
         RUNTIME_FILE_LINK_STATEMENTS,
+    ),
+    MigrationArtifact(
+        "20261226_024_remove_tool_audit_menu",
+        "remove the tool audit menu permission (merged into the shared audit log, #7232)",
+        # 「ツール実行の記録」の画面を共通の監査ログにまとめた。ロールのメニュー権限だけを消し、
+        # 監査ログの権限（`menu.audit_logs`）は自動で足さない（データは消さない）。
+        (
+            "DELETE FROM AGENT_ROLE_PERMISSIONS "  # nosec B608 - 固定の権限コード
+            f"WHERE PERMISSION_CODE IN ({_retired_codes_sql(_RETIRED_CODES_024)})",
+        ),
     ),
 )
 

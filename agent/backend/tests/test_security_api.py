@@ -240,8 +240,8 @@ def test_manifest_key_assignments() -> None:
         "agent.admin",
     }
     assert _perm("GET", "/runs") == {"menu.runs", "menu.approvals"}
-    assert _perm("GET", "/tools") == {"menu.audit", "agent.admin"}
-    assert _perm("GET", "/observability/status") == {"menu.audit"}
+    assert _perm("GET", "/tools") == {"agent.admin"}
+    assert _perm("GET", "/observability/status") == {"agent.audit.view", "agent.admin"}
     assert _perm("GET", "/settings/mcp-connections") == {
         "menu.settings_external_mcp",
         "menu.skills",
@@ -249,7 +249,8 @@ def test_manifest_key_assignments() -> None:
     assert _perm("GET", "/settings/mcp-connections/{server_id}/tools") == {
         "menu.settings_external_mcp"
     }
-    assert _perm("GET", "/audit/tool-calls") == {"menu.audit"}
+    # 実行をまたぐ監査は共通の監査ログにまとめた（#7232）。
+    assert not any(path.startswith("/audit/") for _, path in ROUTE_PERMISSIONS)
     assert _perm("GET", "/settings/oci") == {"menu.settings_oci"}
     assert _perm("GET", "/security/roles/{role_id}") == {
         "menu.security_users",
@@ -286,6 +287,7 @@ def test_retired_permission_codes_are_not_in_catalog_or_manifest() -> None:
         "menu.plugins",
         "menu.settings_api_keys",
         "menu.settings_runtime_snapshot",
+        "menu.audit",
     )
     retired = set(RETIRED_PERMISSION_CODES)
     assert not retired & ALL_PERMISSION_CODES
@@ -305,7 +307,7 @@ def test_capabilities_map_to_legacy_roles_and_imply_menus() -> None:
     }
     assert expand_permissions({"agent.runs.view"}) == {"agent.runs.view", "menu.runs"}
     assert "menu.approvals" in expand_permissions({"agent.approvals.decide"})
-    assert "menu.audit" in expand_permissions({"agent.audit.view"})
+    assert expand_permissions({"agent.audit.view"}) == {"agent.audit.view", "menu.runs"}
     admin = expand_permissions({"agent.admin"})
     assert {"menu.agents", "menu.settings_oci", "menu.settings_external_mcp"} <= admin
     # ユーザーとロール・権限管理は agent.admin に含めない。
@@ -343,7 +345,7 @@ def test_production_without_cookie_is_401(auth: ProductionAuth) -> None:
         ("GET", "/api/agents"),
         ("GET", "/api/tools"),
         ("GET", "/api/observability/status"),
-        ("GET", "/api/audit/tool-calls"),
+        ("GET", "/api/audit-logs"),
         ("GET", "/api/settings/mcp-connections"),
         ("GET", "/api/settings/oci"),
         ("GET", "/api/security/permissions"),
@@ -485,7 +487,7 @@ def test_permission_denied_returns_403(auth: ProductionAuth) -> None:
     response = client.get("/api/settings/mcp-connections", headers=auditor)
     assert response.status_code == 403
     assert response.json()["error_messages"] == ["この機能を利用する権限がありません。"]
-    assert client.get("/api/audit/tool-calls", headers=auditor).status_code == 200
+    assert client.get("/api/observability/status", headers=auditor).status_code == 200
     admin = login("admin1")
     assert client.get("/api/settings/mcp-connections", headers=admin).status_code == 200
 
@@ -521,7 +523,7 @@ def test_user_without_roles_is_denied_everything_except_auth(auth: ProductionAut
         ("GET", "/api/agents"),
         ("GET", "/api/skills"),
         ("GET", "/api/tools"),
-        ("GET", "/api/audit/tool-calls"),
+        ("GET", "/api/audit-logs"),
         ("GET", "/api/security/permissions"),
         ("GET", "/api/security/users"),
         ("GET", "/api/settings/oci"),

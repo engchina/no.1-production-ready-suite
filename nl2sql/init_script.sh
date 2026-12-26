@@ -392,14 +392,16 @@ install_backend() {
 initialize_database_schema() {
   local security_ready=false
   local system_ready=false
+  local schema_output=""
 
   log "Initializing NL2SQL system schema with an idempotent migration."
-  if retry_command 5 run_as_app_user_in_dir "${BACKEND_DIR}" \
-    "uv run python -m app.cli.nl2sql_system_schema --initialize"; then
+  if schema_output="$(retry_command 5 run_as_app_user_in_dir "${BACKEND_DIR}" \
+    "uv run python -m app.cli.nl2sql_system_schema --initialize" 2>&1)"; then
     system_ready=true
   else
     log "WARNING: NL2SQL system schema initialization is incomplete."
   fi
+  printf '%s\n' "${schema_output}"
 
   log "Applying application security/RBAC migrations without bootstrapping users."
   if retry_command 5 run_as_app_user_in_dir "${BACKEND_DIR}" \
@@ -412,6 +414,17 @@ initialize_database_schema() {
   if [ "${system_ready}" = "true" ] && [ "${security_ready}" = "true" ]; then
     DATABASE_INITIALIZATION_READY=true
     log "Database initialization completed; external workers will be enabled."
+    return 0
+  fi
+
+  # データを消す migration は自動で承認しない（D-619）。承認は画面で行い、その後に worker を起動する人は
+  # いないので、承認待ちだけなら worker は動かしたままにする（#7232。update-after-pull.sh と同じ）。
+  if [ "${security_ready}" = "true" ] &&
+    [[ "${schema_output}" == *DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED* ]]; then
+    DATABASE_INITIALIZATION_READY=true
+    log "WARNING: A data-removing migration is waiting for approval. The NL2SQL screens stay blocked until then."
+    log "Review it in Operations settings > System tables (or run nl2sql_system_schema --initialize --allow-destructive)."
+    log "WARNING: The deployment check at the end of suite-init.sh reports 'check: nl2sql schema NG' until it is approved."
     return 0
   fi
 

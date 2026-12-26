@@ -171,6 +171,7 @@ def test_schema_cli_status_initialize_check_with_v4_shared_file(
             return {"operation": "no_op"}
 
     monkeypatch.setattr(system_schema_manager, "initialize", initialize)
+    monkeypatch.setattr(system_schema_manager, "add_platform_objects", lambda: None)
 
     assert system_schema_cli.main(["status"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "ready"

@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 from checkpoint_support import CheckpointTable
-from pytest import MonkeyPatch
 from security_support import client
 
 from app.features.agent import run_facts_store
@@ -153,50 +152,3 @@ def test_report_pool_wait_timeout_is_a_read_timeout(processes: _Processes, path:
         "データの読み取りがタイムアウトしました。データは失われていません。"
     ]
     assert response.headers["Retry-After"] == "5"
-
-
-# ---- 監査の一覧 ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("path", ["/api/audit/tool-calls", "/api/audit/tool-calls.csv"])
-@pytest.mark.parametrize(
-    ("error", "status", "code"),
-    [
-        (RuntimeError("PLATFORM_ORACLE_DSN is not set"), 500, "database_read_failed"),
-        (ValueError("ORA-00942: table or view does not exist"), 500, "database_read_failed"),
-        (
-            RuntimeError("ORA-03113: end-of-file on communication channel"),
-            503,
-            "agent_storage_unavailable",
-        ),
-        (RuntimeError("DPY-4005: timed out"), 503, "database_read_timeout"),
-    ],
-    ids=["runtime-error", "sql-error", "connection", "pool-timeout"],
-)
-def test_audit_projection_read_failure_is_not_answered_from_the_runs_in_memory(
-    monkeypatch: MonkeyPatch, path: str, error: Exception, status: int, code: str
-) -> None:
-    """監査の記録（projection）を読めないときは、メモリの Run の記録を 200 で返さない。"""
-
-    def failing(**_kwargs: Any) -> Any:
-        raise error
-
-    monkeypatch.setattr(
-        agent_runtime.runtime_repository, "list_tool_call_audit_projection", failing, raising=False
-    )
-
-    response = client.get(path)
-
-    assert response.status_code == status, response.text
-    assert response.json()["error_code"] == code
-    assert response.json()["data"] is None
-
-
-def test_audit_without_a_projection_reads_the_runs_in_memory() -> None:
-    """memory / file の構成（projection が無い）は、今までどおりメモリの Run の記録を返す。"""
-    assert not hasattr(agent_runtime.runtime_repository, "list_tool_call_audit_projection")
-
-    response = client.get("/api/audit/tool-calls")
-
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["items"] is not None
