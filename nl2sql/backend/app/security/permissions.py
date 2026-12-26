@@ -59,7 +59,6 @@ LEARNING_MATERIAL_MANAGE_PERMISSION = "nl2sql.learning_material.manage"
 SYSTEM_STATUS_READ_PERMISSION = "nl2sql.system_status.read"
 PERSISTENCE_RECOVER_PERMISSION = "nl2sql.persistence.recover"
 # 質問テンプレート（3 製品で共有。質問を入力する画面の権限が含む。#7273）。
-QUESTION_TEMPLATES_MENU = "menu.question_templates"
 QUESTION_TEMPLATES_MANAGE_PERMISSION = "nl2sql.question_templates.manage"
 
 
@@ -76,7 +75,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             QUERY_GENERATE_PERMISSION,
             PROFILE_READ_PERMISSION,
             SCHEMA_READ_PERMISSION,
-            QUESTION_TEMPLATES_MENU,
+            "menu.question_templates",
         ),
     ),
     _menu_permission(
@@ -84,7 +83,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "AI 活用",
         "SQL 生成",
         implies=(
-            QUESTION_TEMPLATES_MENU,
+            "menu.question_templates",
             QUERY_GENERATE_PERMISSION,
             SQL_EXECUTE_PERMISSION,
             FEEDBACK_WRITE_PERMISSION,
@@ -104,7 +103,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "SQL から質問を生成",
         implies=(PROFILE_READ_PERMISSION, SCHEMA_READ_PERMISSION),
     ),
-    _menu_permission(QUESTION_TEMPLATES_MENU, "AI 活用", "質問テンプレート"),
+    _menu_permission("menu.question_templates", "AI 活用", "質問テンプレート"),
     _menu_permission("menu.history", "AI 活用", "実行履歴"),
     # DB 管理チャット（#2264）。全種類の SQL を生成・実行できるので、既定はどのロールにも付けない
     # （system_admin だけが使える）。付与は「自分の持つ権限だけを付与できる」規則で越権を防ぐ。
@@ -390,7 +389,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "共通の質問テンプレートの管理",
         "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
         "（個人用のテンプレートは、この権限が無くても作れます）。",
-        implies=(QUESTION_TEMPLATES_MENU,),
+        implies=("menu.question_templates",),
     ),
     _permission(
         PERSISTENCE_RECOVER_PERMISSION,
@@ -803,13 +802,13 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     # 質問テンプレート。共通の変更の権限は router が確かめる（#7273）。
-    ("GET", "/question-templates"): _allowed(QUESTION_TEMPLATES_MENU),
-    ("POST", "/question-templates"): _allowed(QUESTION_TEMPLATES_MENU),
-    ("GET", "/question-templates/export"): _allowed(QUESTION_TEMPLATES_MENU),
-    ("GET", "/question-templates/{template_id}"): _allowed(QUESTION_TEMPLATES_MENU),
-    ("PATCH", "/question-templates/{template_id}"): _allowed(QUESTION_TEMPLATES_MENU),
-    ("DELETE", "/question-templates/{template_id}"): _allowed(QUESTION_TEMPLATES_MENU),
-    ("GET", "/question-templates/{template_id}/export"): _allowed(QUESTION_TEMPLATES_MENU),
+    ("GET", "/question-templates"): _allowed("menu.question_templates"),
+    ("POST", "/question-templates"): _allowed("menu.question_templates"),
+    ("GET", "/question-templates/export"): _allowed("menu.question_templates"),
+    ("GET", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
+    ("PATCH", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
+    ("DELETE", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
+    ("GET", "/question-templates/{template_id}/export"): _allowed("menu.question_templates"),
     ("GET", "/audit-logs"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/export.csv"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/{log_id}"): _allowed("menu.audit_logs"),

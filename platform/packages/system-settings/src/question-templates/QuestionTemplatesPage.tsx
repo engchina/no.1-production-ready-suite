@@ -81,8 +81,7 @@ function options<T extends string>(labels: Record<T, string>, order: readonly T[
 
 /** ファイル名に使えない文字を除いた、保存するファイルの名前。 */
 export function questionTemplateFileName(name: string, format: QuestionTemplateFormat): string {
-  // eslint-disable-next-line no-control-regex -- 制御文字もファイル名に使えない
-  return `${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")}.${format}`;
+  return `${name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_")}.${format}`;
 }
 
 export interface QuestionTemplatesPageProps {
