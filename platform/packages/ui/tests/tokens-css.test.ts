@@ -21,6 +21,14 @@ describe("tokens CSS", () => {
     expect(formGrid).toContain('[data-form-grid-width="form"]\n      > [data-form-grid-lone]');
   });
 
+  it("進み具合の棒の塗りと地は、見分けられる組のトークンを使う（#7219）", () => {
+    // accent-emphasis と border の組は、暗い配色で 1.3:1 になり、途中と 100% を見分けられない。
+    const base = read("tokens/base.css");
+    expect(base).toMatch(/\n {2}progress \{[^}]*background: var\(--color-surface-hover\);[^}]*\}/);
+    expect(base).toMatch(/progress::-webkit-progress-value \{\s*background: var\(--color-accent-fg\);/);
+    expect(base).toMatch(/progress:not\(:indeterminate\)::-moz-progress-bar \{\s*background: var\(--color-accent-fg\);/);
+  });
+
   it("角丸は整数の px、太さは 400 / 500 / 600 の 3 段（#6164）", () => {
     const radius = read("tokens/radius.css");
     expect(radius).toMatch(/--radius-sm:\s*4px;/);

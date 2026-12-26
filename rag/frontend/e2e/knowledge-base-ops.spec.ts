@@ -226,6 +226,8 @@ test("Wiki は「Wiki を構築」を押したときだけ、未構築・要更�
   await expect(panel).toContainText("未構築・要更新・失敗の 3 件を構築します。");
   await expect(progress).toContainText("準備済み 1 / 4 件（失敗 1 件）");
   await expect(progress.locator("progress")).toHaveAttribute("value", "1");
+  // 色の指定が外れると、ブラウザの既定の濃い灰色の地になり、0% でも全部塗られて見える（#7219）。
+  await expect(progress.locator("progress")).toHaveCSS("appearance", "none");
   await expect(progress.getByRole("list", { name: "構築状態ごとの件数" })).toContainText("要更新 1 件");
   // 失敗があるときは文書ごとの一覧が開き、失敗の理由を日本語で出す。
   await expect(rows.nth(3)).toContainText("時間内に案内を 1 件も作れませんでした");
