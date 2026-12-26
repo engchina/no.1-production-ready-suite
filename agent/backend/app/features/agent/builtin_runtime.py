@@ -147,11 +147,13 @@ from app.features.agent import (
     tool_loop_guard,
 )
 from app.features.agent.answer_data import (
+    CHART_INSTRUCTIONS,
     DATA_INSTRUCTIONS,
     DataReferenceError,
     data_index,
     has_data_reference,
     model_data_references,
+    with_table_references,
 )
 from app.features.agent.answer_data_patches import (
     PATCH_INSTRUCTIONS,
@@ -2367,6 +2369,14 @@ class _ToolRecorder:
                 )
                 if references is not None:
                     output = {**output, "answer_data": references}
+            if (
+                name == sandbox.SANDBOX_RUN_TOOL
+                and isinstance(output, dict)
+                and output.get("tables")
+            ):
+                output = with_table_references(
+                    step_id, output, metadata=runtime_repository.get_run(self.run_id).metadata
+                )
             if self.report_enabled and isinstance(output, dict):
                 output = report_fields.model_report_fields(
                     runtime_repository.get_run(self.run_id).metadata, step_id, output
@@ -3488,6 +3498,8 @@ def build_sdk_agent(
     # ここまでが業務 Agent の版で決まる部分。後ろに Run の状態を足す（#2583 の指紋と見積もり）。
     if output_contract is not None:
         composed += "\n\n# 回答の構成\n" + report_runtime.REPORT_DATA_INSTRUCTIONS
+    elif sandbox.SANDBOX_RUN_TOOL in exposed:
+        composed += "\n\n# 表データの扱い\n" + DATA_INSTRUCTIONS + CHART_INSTRUCTIONS
     elif any(mcp_base_tool_name(name) in {NL2SQL_QUERY, "nl2sql_get_job"} for name in exposed):
         composed += "\n\n# 表データの扱い\n" + DATA_INSTRUCTIONS
     # 根拠の ID と出典の書き方は、モデルが回答を書くときだけ（RAG の回答をそのまま返す

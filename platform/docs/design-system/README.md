@@ -278,7 +278,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 | `tokens.css` | 入口。層の順に `@import` し、TIER 2 を Tailwind の `@theme inline` に登録する（製品には `@production-ready/ui/styles.css` として配る） |
 | `tokens/palette.css` | **TIER 1** 原色 |
 | `tokens/colors.css` | **TIER 2** 意味トークン + `[data-surface]` / `[data-surface-tint]` スコープ |
-| `tokens/colors-graph.css` | 図（文書構造・オントロジー）の配色 |
+| `tokens/colors-graph.css` | 図（文書構造・オントロジー）と、数値のグラフの配色 |
 | `tokens/fonts.css` | 書体の並びと、端末の書体に寸法を合わせた代わりの書体 |
 | `tokens/typography.css` | タイプスケール（px） |
 | `tokens/spacing.css` | 余白 + アイコン寸法 + `--content-max-width` + `--tab-height` / `--tab-fade-width` |

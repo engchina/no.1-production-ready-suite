@@ -18,7 +18,8 @@ async function render(get: () => Promise<GuardrailSettingsData>, update = vi.fn(
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => root.render(
-    <MemoryRouter>
+    // 配備では製品が前置きの下にある（#7285）。画面の中のリンクに前置きが付くことも確かめる。
+    <MemoryRouter basename="/rag" initialEntries={["/rag/"]}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ConfirmProvider><GuardrailSettingsPage api={{ get, update }} /></ConfirmProvider>
       </QueryClientProvider>
@@ -52,7 +53,7 @@ it("有効にしようとして OCI の compartment が無ければ注意と OCI
     expect(host.textContent).not.toContain("compartment が未設定");
     await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="出力を検査する"]')!.click());
     expect(host.textContent).toContain("compartment が未設定");
-    expect(host.querySelector('a[href="/settings/oci"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/rag/settings/oci"]')).not.toBeNull();
   } finally { cleanup(); }
 });
 
