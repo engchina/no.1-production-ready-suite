@@ -18,7 +18,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -27,7 +27,8 @@ import anyio
 import httpx
 import pytest
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from pr_system_settings.chat_attachments import (
     ChatAttachmentError,
@@ -39,6 +40,7 @@ from pr_system_settings.chat_attachments.guard import AttachmentGuard
 from pr_system_settings.chat_attachments.models import ParsedAttachment, ParsedSheet
 from pr_system_settings.guardrails import GuardrailInspection
 from test_nl2sql_job_runtime import _FakeEnterpriseAiClient, _repository, _request, _worker
+from test_nl2sql_operation_profile_access import _principal as _access_principal
 from trace_span_fake import FakeTraceSpanDb
 
 from app.features.nl2sql import chat_attachments
@@ -778,11 +780,10 @@ def test_confirmation_progress_is_readable_while_the_answer_is_pending(
     service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """回答前の確認の応答を待つ間に、画像を読んだ数を本人だけが読める（別の process からも）。"""
-    from app.features.nl2sql.ontology_models import ClarificationMode
-    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql import ontology_router
     from app.features.nl2sql.ontology_store import InMemoryOntologyStore
     from app.features.nl2sql.trace_spans import (
-        chat_requirement_trace,
+        TraceSpanReadError,
         install_trace_span_store,
         read_chat_requirement_trace,
         reset_trace_span_store,
@@ -790,16 +791,16 @@ def test_confirmation_progress_is_readable_while_the_answer_is_pending(
 
     spans = install_trace_span_store(FakeTraceSpanDb().connect, start=False)
     question_id = uuid4()
+    viewer = {"user": "user-1"}
     seen: list[dict[str, Any]] = []
 
-    def reading(viewer: str) -> list[dict[str, Any]]:
-        spans.writer.flush()
-        progress = read_chat_requirement_trace(question_id, viewer_user_uuid=viewer)
-        events = [event.model_dump() for event in progress.events]
+    def image_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [event for event in events if event.get("kind") == "attachment_images"]
 
     async def read(_data: bytes, _media_type: str, _prompt: str) -> str:
-        seen.extend(reading("user-1"))
+        spans.writer.flush()
+        progress = read_chat_requirement_trace(question_id, viewer_user_uuid="user-1")
+        seen.extend(image_steps([event.model_dump() for event in progress.events]))
         return "画像の頁の合成の文"
 
     monkeypatch.setattr(service, "_image_reader", read)
@@ -807,28 +808,70 @@ def test_confirmation_progress_is_readable_while_the_answer_is_pending(
     item = asyncio.run(
         service.upload(_Principal("user-1", True), file_name="a.pdf", data=_scanned_pdf(2))
     )
-    runtime = OntologyApiRuntime(
+    runtime = ontology_router.OntologyApiRuntime(
         legacy_service=_worker(_repository(), _Client("X")), store=InMemoryOntologyStore()
     )
+
+    def create(
+        request: ontology_router.QuerySessionApiCreate,
+        *,
+        actor_user_uuid: str,
+        actor_is_system_admin: bool,
+        **_: object,
+    ) -> None:
+        """添付を読むところまで（要件の下書きの LLM の呼び出しは別のテストが確かめる）。"""
+        runtime._requirement_attachments(
+            request,
+            actor_user_uuid=actor_user_uuid,
+            actor_is_system_admin=actor_is_system_admin,
+        )
+        raise HTTPException(status_code=418, detail="後段に届いた")
+
+    monkeypatch.setattr(runtime, "create_session_idempotent", create)
+    monkeypatch.setattr(ontology_router, "ontology_runtime", runtime)
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def principal(request: Request, call_next: Any) -> Any:
+        request.state.principal = replace(
+            _access_principal({"profile-a"}),
+            user_uuid=viewer["user"],
+            role_codes=["SYSTEM_ADMIN"],
+        )
+        return await call_next(request)
+
+    app.include_router(ontology_router.router, prefix="/api")
+    app.dependency_overrides[ontology_router._require_persistence] = lambda: None
+    client = TestClient(app)
+    path = f"/api/nl2sql/query-sessions/{question_id}/progress"
     try:
-        with chat_requirement_trace(question_id, owner_user_uuid="user-1"):
-            runtime._requirement_attachments(
-                QuerySessionApiCreate(
-                    question="質問",
-                    profile_id="profile-a",
-                    chat=True,
-                    engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-                    clarification_mode=ClarificationMode.GUIDED,
-                    attachment_ids=[item.attachment_id],
-                    client_job_id=question_id,
-                ),
-                actor_user_uuid="user-1",
-                actor_is_system_admin=True,
-            )
+        created = client.post(
+            "/api/nl2sql/query-sessions",
+            headers={"Idempotency-Key": "progress-1"},
+            json={
+                "question": "質問",
+                "profile_id": "profile-a",
+                "chat": True,
+                "engine": "enterprise_ai_direct",
+                "clarification_mode": "guided",
+                "attachment_ids": [item.attachment_id],
+                "client_job_id": str(question_id),
+            },
+        )
+        assert created.status_code == 418, created.text
         assert seen and all(event["status"] == "running" for event in seen)
         assert seen[0]["params"]["total"] == 2
-        [finished] = reading("user-1")
+        spans.writer.flush()
+        [finished] = image_steps(client.get(path).json()["data"]["events"])
         assert (finished["status"], finished["params"]) == ("done", {"done": 2, "total": 2})
-        assert reading("user-2") == []
+        # 処理の経過は本人だけ（system_admin でも、ほかの利用者のものは空）。
+        viewer["user"] = "user-2"
+        assert image_steps(client.get(path).json()["data"]["events"]) == []
+
+        def unavailable(*_: object, **__: object) -> None:
+            raise TraceSpanReadError("読めない")
+
+        monkeypatch.setattr(ontology_router, "read_chat_requirement_trace", unavailable)
+        assert client.get(path).status_code == 503
     finally:
         reset_trace_span_store()

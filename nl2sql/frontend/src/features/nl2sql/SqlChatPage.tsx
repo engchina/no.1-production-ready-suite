@@ -42,7 +42,9 @@ import {
   useChatProgressTracker,
   withOptimisticChatStatus,
   isGuardrailBlockedError,
+  ChatAttachmentProvider,
   chatAttachmentItems,
+  chatAttachmentNoticeItem,
   type ChatAttachmentItem,
   type OptimisticChatMessage,
   CombinedBanner,
@@ -274,8 +276,6 @@ export function SqlChatPage() {
   // ジョブの作成の時刻から数え直さない）。画面を開き直したときはジョブの作成の時刻から数える。
   const [sentAtByJob, setSentAtByJob] = useState<Record<string, number>>({});
   const pending = pendingSend?.message ?? null;
-  // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
-  const chatAttachments = useNl2SqlChatAttachments();
   // 送信の確認（回答前の確認）の間も、送った質問の添付を持つ（client_job_id ごと）。
   const [attachmentsByJob, setAttachmentsByJob] = useState<Record<string, ChatAttachmentItem[]>>({});
   // 送った質問の要件の検査・確認（#1442）。SQL を作る前に自動で行い、確認が要るときは会話の中で 1 問ずつ聞く。
@@ -370,11 +370,18 @@ export function SqlChatPage() {
   const refreshConversation = () =>
     refetchConversation({ cancelRefetch: true, throwOnError: false });
   const turns = conversation.data?.turns ?? [];
+  // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
+  const chatAttachments = useNl2SqlChatAttachments({
+    id: conversationId,
+    attachments: turns.flatMap((turn) => turn.attachments ?? []),
+    readOnly: conversation.data?.conversation.owned === false,
+  });
   // 開いている会話が他の利用者の物か（system_admin だけが開ける。backend の `owned`）。続きの質問・実行・
   // 名前の変更は持ち主だけなので、入力欄と「実行」を出さず閲覧だけの案内にする（停止・削除は出す。#3244）。
   const readOnly =
     seesAllUsers && Boolean(conversationId) && conversation.data?.conversation.owned === false;
   const latest = turns.at(-1);
+  const hasSentAttachments = turns.some((turn) => turn.attachments?.length);
   const generating = turns.some(inFlight);
   // 応答が届かなかった送信のジョブが、取り直した会話に入っていたら（backend は作り終えていた）、
   // 送った質問の表示を外す（質問を二重に出さず、再送信で二重に生成しない）。
@@ -494,7 +501,7 @@ export function SqlChatPage() {
   const requirementFlow = useChatRequirementFlow({
     check: requirementCheck,
     setCheck: setRequirementCheck,
-    hasAttachments: turns.some((turn) => turn.attachments?.length),
+    hasAttachments: hasSentAttachments,
     onSubmit: submitJob,
     // 確認を中止したら、送った質問を入力欄に戻す（書き始めた次の質問は上書きしない）。
     onCancelled: (check) => {
@@ -785,6 +792,7 @@ export function SqlChatPage() {
       {noProfiles || profilesFailed ? null : (
         // 骨格（履歴のパネル・シート、会話の領域の上端の行・会話の欄・入力欄の領域）は 3 製品共通の ChatLayout（#1161）。
         // NL2SQL の文言は DB 管理チャットと共通の Nl2SqlChatLayout が付ける（#2264）。
+        <ChatAttachmentProvider attachments={chatAttachments.conversation}>
         <Nl2SqlChatLayout
           targetSelector={targetSelector}
           history={{
@@ -971,7 +979,12 @@ export function SqlChatPage() {
           ))}
           {requirementCheck ? (
             // 送った質問の要件の検査・会話の中の確認・まとめ（#1442）。SQL 生成の画面の回答前の確認と同じ部品と API。
-            <ChatRequirementTurn flow={requirementFlow} canExecuteSql={canExecuteSql} />
+            <ChatRequirementTurn
+              flow={requirementFlow}
+              canExecuteSql={canExecuteSql}
+              attachments={attachmentsByJob[requirementCheck.request.client_job_id]}
+              readsAttachments={hasSentAttachments}
+            />
           ) : null}
           {pending ? (
             // 送った質問はジョブの投入の応答を待たずに出す。失敗しても残す（#907）。
@@ -987,6 +1000,7 @@ export function SqlChatPage() {
             />
           ) : null}
         </Nl2SqlChatLayout>
+        </ChatAttachmentProvider>
       )}
     </Nl2SqlChatPage>
   );
@@ -1079,6 +1093,7 @@ function SqlChatTurn({
             }
           : null,
         turn.warning_message ? { id: "warning", severity: "warning", children: turn.warning_message } : null,
+        chatAttachmentNoticeItem(turn.attachment_notices),
         copyError ? { id: "copy-error", severity: "danger", children: copyError } : null,
       ]}
     />

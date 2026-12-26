@@ -6,6 +6,9 @@ import {
   type ChatAttachmentKind,
   type ChatComposerAttachments,
 } from "./chat-attachments";
+import type { ChatConversationAttachments } from "./chat-attachment-context";
+import { chatAttachmentWarningTexts } from "./chat-attachment-notices";
+import type { ChatAttachmentPreviewApi } from "./chat-attachment-preview";
 
 /** 添付の API の結果（製品の API の応答を詰め替えて返す）。 */
 export interface ChatAttachmentUploadResult {
@@ -34,16 +37,14 @@ export interface UseChatAttachmentsOptions {
   remove: (attachmentId: string) => Promise<unknown>;
   /** 1 つの大きさの上限（bytes。この大きさ未満を受け付ける）。無ければ確かめない。 */
   maxBytes?: number;
-  /** 件数の上限（アップロード中・添付済みの合計）。 */
+  /** 1 つの会話の件数の上限（アップロード中・添付済み・送った添付の合計）。 */
   maxFiles?: number;
+  /** この会話で送った添付の数（外した・期限切れは数えない）。 */
+  sentFiles?: number;
   /** 受け付ける拡張子（".pdf" など）。無ければ確かめない。 */
   accept?: readonly string[];
   messages: ChatAttachmentMessages;
   formatSize?: (bytes: number) => string;
-}
-
-interface Entry extends ChatAttachmentItem {
-  attachmentId?: string;
 }
 
 let localCounter = 0;
@@ -63,18 +64,18 @@ function extensionOf(name: string) {
  * （添付は会話に残る）。上限・種類は API でも確かめるが、送る前に分かるものはここで失敗にする。
  */
 export function useChatAttachments(options: UseChatAttachmentsOptions) {
-  const [items, setItems] = useState<Entry[]>([]);
+  const [items, setItems] = useState<ChatAttachmentItem[]>([]);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   // アップロード中に外したもの（終わったら API でも消す）。
   const removedWhileUploading = useRef(new Set<string>());
 
-  const update = useCallback((id: string, patch: Partial<Entry>) => {
+  const update = useCallback((id: string, patch: Partial<ChatAttachmentItem>) => {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }, []);
 
   // 副作用（API の呼び出し）は state の更新関数の外で行う（StrictMode は更新関数を 2 回呼ぶ）。
-  const itemsRef = useRef<Entry[]>([]);
+  const itemsRef = useRef<ChatAttachmentItem[]>([]);
   itemsRef.current = items;
 
   const startUpload = useCallback(
@@ -105,13 +106,13 @@ export function useChatAttachments(options: UseChatAttachmentsOptions) {
 
   const add = useCallback(
     (files: File[]) => {
-      const { maxBytes, maxFiles, accept, messages, formatSize } = optionsRef.current;
-      let active = itemsRef.current.filter((item) => item.status !== "failed").length;
-      const added: Entry[] = [];
+      const { maxBytes, maxFiles, sentFiles = 0, accept, messages, formatSize } = optionsRef.current;
+      let active = sentFiles + itemsRef.current.filter((item) => item.status !== "failed").length;
+      const added: ChatAttachmentItem[] = [];
       const uploads: [string, File][] = [];
       for (const file of files) {
         const id = localId();
-        const base: Entry = { id, fileName: file.name, sizeBytes: file.size };
+        const base: ChatAttachmentItem = { id, fileName: file.name, sizeBytes: file.size };
         let error: string | undefined;
         if (accept && accept.length > 0 && !accept.includes(extensionOf(file.name))) {
           error = messages.unsupported;
@@ -174,7 +175,7 @@ export function useChatAttachments(options: UseChatAttachmentsOptions) {
   );
   const uploading = items.some((item) => item.status === "uploading");
 
-  return { items: items as ChatAttachmentItem[], add, remove, clear, restore, readyIds, readyItems, uploading };
+  return { items, add, remove, clear, restore, readyIds, readyItems, uploading };
 }
 
 /** 3 製品の添付の API（`/api/chat-attachments`）が返す添付（backend の `ChatAttachmentData`）。 */
@@ -208,20 +209,14 @@ export interface ChatAttachmentApiReference {
   size_bytes?: number;
 }
 
-/** API の添付を `useChatAttachments` の結果にする（警告の code を製品の文言にする）。 */
-export function chatAttachmentUploadResult(
-  item: ChatAttachmentApiItem,
-  warningLabel: (code: string) => string | undefined
-): ChatAttachmentUploadResult {
+/** API の添付を `useChatAttachments` の結果にする（警告の code は共通の文にする）。 */
+export function chatAttachmentUploadResult(item: ChatAttachmentApiItem): ChatAttachmentUploadResult {
   return {
     attachmentId: item.attachment_id,
     fileName: item.file_name,
     sizeBytes: item.size_bytes,
     kind: item.kind,
-    notes: (item.warnings ?? []).flatMap((code) => {
-      const label = warningLabel(code);
-      return label ? [label] : [];
-    }),
+    notes: chatAttachmentWarningTexts(item.warnings),
   };
 }
 
@@ -229,18 +224,36 @@ export function chatAttachmentUploadResult(
 export function chatAttachmentItems(references: readonly ChatAttachmentApiReference[] | undefined): ChatAttachmentItem[] {
   return (references ?? []).map((reference) => ({
     id: reference.attachment_id,
+    attachmentId: reference.attachment_id,
     fileName: reference.file_name,
     sizeBytes: reference.size_bytes ?? 0,
     kind: reference.kind,
   }));
 }
 
-/** 製品の添付の API（3 製品で同じ `/api/chat-attachments`。fetch の作法は製品ごと）。 */
-export interface ChatComposerAttachmentsApi {
-  /** 送る前の添付と上限（`GET /api/chat-attachments`）。 */
-  list: () => Promise<{ items: ChatAttachmentApiItem[]; limits: ChatAttachmentApiLimits }>;
-  upload: (file: File) => Promise<ChatAttachmentApiItem>;
-  remove: (attachmentId: string) => Promise<unknown>;
+/** 製品の fetch の作法と URL の作り方（path は 3 製品で同じ `/api/chat-attachments` で、ここが組み立てる）。 */
+export type ChatComposerAttachmentsApi = ChatAttachmentPreviewApi;
+
+const ATTACHMENTS_PATH = "/api/chat-attachments";
+
+interface ChatAttachmentListData {
+  items: ChatAttachmentApiItem[];
+  limits: ChatAttachmentApiLimits;
+}
+
+/** 表示している会話（送った添付を開く・外すために使う）。 */
+export interface ChatAttachmentConversation {
+  /** 会話の ID（まだ無ければ null）。 */
+  id: string | null | undefined;
+  /** 会話の質問に残っている添付（同じ添付が何度出てもよい）。 */
+  attachments: readonly ChatAttachmentApiReference[];
+  /** 閲覧だけの会話（他の利用者の会話）。送った添付を外せない。 */
+  readOnly: boolean;
+}
+
+/** 失敗が「もう無い」（404）か。製品の API のエラーはどれも `status` を持つ。 */
+function isGone(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 404;
 }
 
 /** 入力欄の添付の文言（製品の i18n。3 製品で同じ文）。 */
@@ -255,26 +268,84 @@ export interface ChatComposerAttachmentTexts {
   tooMany: (count: number) => string;
   unsupported: string;
   uploadFailed: (error: unknown) => string;
-  /** 読み取りの注意の code（`macros_not_executed` など）の文。無ければ出さない。 */
-  warning: (code: string) => string | undefined;
 }
 
 /**
  * チャットの入力欄の添付（3 製品共通。#2517）。開いたときに送る前の添付と上限を読み（製品の「運用設定 ›
  * チャットの添付」で無効なら `composer` は undefined で、入力欄に添付の操作を出さない）、`ChatComposer` の
  * `attachments` と、送信に使う添付（`take`）を返す。設定の変更は画面を開き直すと反映される。
+ *
+ * `conversation` は `ChatAttachmentProvider` に渡す（送った添付を開く・外す。#7123）。会話の質問に添付があるときだけ
+ * 会話の添付の一覧を読み、無い（外した・期限切れ）ものを使えない表示にする。`api` は毎回同じものを渡す。
  */
-export function useChatComposerAttachments(api: ChatComposerAttachmentsApi, texts: ChatComposerAttachmentTexts) {
+export function useChatComposerAttachments(
+  api: ChatComposerAttachmentsApi,
+  texts: ChatComposerAttachmentTexts,
+  { id: conversationId, attachments: sent, readOnly }: ChatAttachmentConversation
+) {
   const [limits, setLimits] = useState<ChatAttachmentApiLimits | null>(null);
-  const apiRef = useRef(api);
-  apiRef.current = api;
+  const { request } = api;
+  const removeAttachment = useCallback(
+    async (attachmentId: string) => {
+      try {
+        await request(`${ATTACHMENTS_PATH}/${encodeURIComponent(attachmentId)}`, { method: "DELETE" });
+      } catch (error) {
+        if (!isGone(error)) throw error;
+      }
+    },
+    [request]
+  );
+
+  // 会話の添付が残っているか（ID ごと。確かめていないものは入れない）。
+  const [available, setAvailable] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const sentIds = [...new Set(sent.map((reference) => reference.attachment_id))];
+  const unchecked = sentIds.filter((id) => !available.has(id)).join(",");
+  useEffect(() => {
+    if (!conversationId || !unchecked) return;
+    let active = true;
+    request<ChatAttachmentListData>(`${ATTACHMENTS_PATH}?conversation_id=${encodeURIComponent(conversationId)}`)
+      .then((data) => {
+        if (!active) return;
+        const ids = new Set(data.items.map((item) => item.attachment_id));
+        setAvailable((current) => new Map([...current, ...unchecked.split(",").map((id) => [id, ids.has(id)] as const)]));
+      })
+      // 確かめられないときは使えるものとして扱う（開いたときに理由を出す）。
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [request, conversationId, unchecked]);
+  const unavailableIds = useMemo(
+    () => new Set([...available].flatMap(([id, exists]) => (exists ? [] : [id]))),
+    [available]
+  );
+  const conversation = useMemo<ChatConversationAttachments>(
+    () => ({
+      api,
+      unavailableIds,
+      canRemove: !readOnly,
+      remove: async (attachmentId) => {
+        await removeAttachment(attachmentId);
+        setAvailable((current) => new Map(current).set(attachmentId, false));
+      },
+    }),
+    [api, unavailableIds, readOnly, removeAttachment]
+  );
+
   const textsRef = useRef(texts);
   textsRef.current = texts;
   const attachments = useChatAttachments({
-    upload: async (file) => chatAttachmentUploadResult(await apiRef.current.upload(file), textsRef.current.warning),
-    remove: (attachmentId) => apiRef.current.remove(attachmentId),
+    upload: async (file) => {
+      const body = new FormData();
+      body.append("file", file);
+      return chatAttachmentUploadResult(
+        await request<ChatAttachmentApiItem>(ATTACHMENTS_PATH, { method: "POST", body })
+      );
+    },
+    remove: removeAttachment,
     maxBytes: limits?.max_bytes,
     maxFiles: limits?.max_files,
+    sentFiles: sentIds.filter((id) => !unavailableIds.has(id)).length,
     accept: limits?.accept,
     formatSize: formatAttachmentSize,
     messages: {
@@ -287,14 +358,13 @@ export function useChatComposerAttachments(api: ChatComposerAttachmentsApi, text
   const { restore } = attachments;
   useEffect(() => {
     let active = true;
-    apiRef.current
-      .list()
+    request<ChatAttachmentListData>(ATTACHMENTS_PATH)
       .then((data) => {
         if (!active) return;
         setLimits(data.limits);
         // 開き直したときは、送る前の添付を戻す。
         if (data.items.length) {
-          restore(data.items.map((item) => chatAttachmentUploadResult(item, textsRef.current.warning)));
+          restore(data.items.map(chatAttachmentUploadResult));
         }
       })
       // 読めない（権限が無い・無効・未作成の表）ときは添付の操作を出さない。
@@ -302,7 +372,7 @@ export function useChatComposerAttachments(api: ChatComposerAttachmentsApi, text
     return () => {
       active = false;
     };
-  }, [restore]);
+  }, [request, restore]);
 
   const enabled = Boolean(limits?.enabled);
   const composer = useMemo<ChatComposerAttachments | undefined>(
@@ -339,5 +409,5 @@ export function useChatComposerAttachments(api: ChatComposerAttachmentsApi, text
     return { ids, items };
   }, [enabled, attachments]);
 
-  return { composer, take, uploading: attachments.uploading, enabled };
+  return { composer, conversation, take, uploading: attachments.uploading, enabled };
 }

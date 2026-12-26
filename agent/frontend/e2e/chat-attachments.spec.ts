@@ -1,5 +1,9 @@
 import type { Page, Route } from "@playwright/test";
 
+import {
+  checkSentChatAttachment,
+  mockSentChatAttachments,
+} from "../../../platform/packages/ui/e2e/chat-attachment-scenario";
 import { expect, test } from "./fixtures/mock-api";
 
 // #2517: チャットの添付（会話の期間だけ使う作業ファイル）。運用設定で有効な製品だけ入力欄に添付の操作を出し、
@@ -38,7 +42,7 @@ async function mockAttachments(page: Page, { enabled }: { enabled: boolean }) {
             // アップロードは原本の保存だけで、解析は送信した後（#2652）。
             section_count: 0,
             sheets: [],
-            warnings: ["macros_not_executed"],
+            warnings: [],
             parse_status: "pending",
             created_at: "2026-10-19T00:00:00Z",
             expires_at: "2026-10-20T00:00:00Z",
@@ -58,10 +62,12 @@ const csv = { name: "売上表.csv", mimeType: "text/csv", buffer: Buffer.from("
 test.describe("チャットの添付", { tag: "@responsive" }, () => {
   test("添付して送ると、送った質問の下に添付を出す", async ({ page, mockApi }) => {
     await mockAttachments(page, { enabled: true });
+    const sentRef = { attachment_id: "att-1", file_name: "att-1.csv", kind: "csv", size_bytes: 24 };
+    const sentApi = await mockSentChatAttachments(page, [sentRef], LIMITS);
     await page.goto("/chat");
     const add = page.getByTestId("chat-attachments-add");
     await expect(add).toHaveText("ファイルを添付");
-    await expect(page.getByText("1 つ 50 MB 未満・2 件まで。最後に使ってから 24 時間で消えます")).toBeVisible();
+    await expect(page.getByText("1 件 50 MB 未満・1 つの会話に 2 件まで。最後に使ってから 24 時間で消えます")).toBeVisible();
 
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     const chip = page.locator("[data-chat-attachment]").first();
@@ -69,7 +75,6 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     await expect(chip).toContainText("アップロード中");
     await expect(page.getByTestId("chat-send")).toBeDisabled();
     await expect(chip).toHaveAttribute("data-status", "ready");
-    await expect(chip).toContainText("マクロは実行していません。");
 
     await page.getByRole("textbox", { name: "質問" }).fill("添付の表の件数は？");
     await page.getByTestId("chat-send").click();
@@ -82,6 +87,11 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     await expect(sent).toContainText("att-1.csv");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.getByTestId("chat-attachment-notices")).toContainText(
+      "att-1.csv: 質問に関係する箇所だけを使いました。"
+    );
+    await checkSentChatAttachment(page, "att-1.csv");
+    expect(sentApi.deleted).toEqual(["att-1"]);
   });
 
   test("外すボタンで添付を外し、上限を超えた添付は理由を出す", async ({ page }, testInfo) => {
@@ -92,7 +102,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     const chips = page.locator("[data-chat-attachment]");
     await expect(chips).toHaveCount(3);
     await expect(chips.nth(2)).toHaveAttribute("data-status", "failed");
-    await expect(chips.nth(2)).toContainText("添付できるのは 2 件までです。");
+    await expect(chips.nth(2)).toContainText("1 つの会話に添付できるのは 2 件までです。");
     await expect(chips.nth(1)).toHaveAttribute("data-status", "ready");
     await page.screenshot({ path: testInfo.outputPath("composer-attachments.png") });
     await page.getByRole("button", { name: "c.csv を外す" }).click();

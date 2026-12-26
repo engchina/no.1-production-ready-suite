@@ -94,6 +94,7 @@ updated: 2026-12-10
 | ResultTable — **新規**（#1154 / #1178。旧名 ChatResultTable） | [components-chat.md](./components-chat.md) |
 | ChatLayout / useChatHistoryPanel — **新規**（#1161） | [components-chat.md](./components-chat.md) |
 | ChatComposer / ChatComposerOption — **新規**（#1161） | [components-chat.md](./components-chat.md) |
+| useChatComposerAttachments / ChatAttachmentProvider / chatAttachmentNoticeItem — **新規**（#2517・#7123） | [components-chat.md](./components-chat.md) |
 | ChatReadOnlyNotice — **新規**（#3244） | [components-chat.md](./components-chat.md) |
 | ChatHistoryList — **新規**（#1161） | [components-chat.md](./components-chat.md) |
 | useChatHistoryActions — **新規**（#1817） | [components-chat.md](./components-chat.md) |

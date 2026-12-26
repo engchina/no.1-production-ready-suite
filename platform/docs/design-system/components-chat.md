@@ -353,6 +353,36 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
 
 ---
 
+## useChatComposerAttachments / ChatAttachmentProvider / chatAttachmentNoticeItem — **新規**（#2517・#7123）
+
+会話の添付の画面（3 製品共通）。製品が渡すのは API の呼び方・文言・開いている会話だけで、一覧・プレビュー・外す・知らせは部品が持つ。
+
+```tsx
+// api と texts は毎回同じ参照を渡す。composer は ChatComposer の attachments に渡す（無効の製品は undefined）
+const attachments = useChatComposerAttachments(api, texts, {
+  id: conversationId,
+  attachments: turns.flatMap((turn) => turn.attachments ?? []),  // 送った質問の添付
+  readOnly: conversation?.owned === false,
+});
+
+<ChatAttachmentProvider attachments={attachments.conversation}>
+  <ChatLayout … />
+</ChatAttachmentProvider>
+
+// 回答の案内は 1 つの枠（CombinedBanner）にまとめる
+<CombinedBanner items={[…, chatAttachmentNoticeItem(answer.attachment_notices)]} />
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| ファイル名を押すと、右の `SideSheet`（wide）にプレビューを開く。閉じるとファイル名へフォーカスが戻る | 会話の位置を失わずに、渡した資料を確かめる |
+| PDF・画像・テキストは原本、Excel・CSV は読み取った表、Word・PowerPoint は読み取った文を出す | AI が使う内容と同じものを見せる。書式の再現はしない |
+| 送った添付も「外す」で外せる（自分の会話だけ・確認の後）。発話の下の名前は「利用できません」を付けて残す | 次の質問から使わない。過去の回答がどのファイルを使ったかは残す |
+| 期限で消えた添付も「利用できません」にする（会話の質問に添付があるときだけ一覧を読む） | 開けない・使われないことが、押す前に分かる |
+| 知らせの文は code から作り、ファイルごとに 1 行にまとめる | 3 製品で同じ文。同じ回答に案内の枠を増やさない |
+
+- 単体テストは `packages/ui/tests/chat-attachments.test.tsx`・`chat-attachment-preview.test.tsx`。
+
 ## ChatReadOnlyNotice — **新規**（#3244）
 
 閲覧だけの会話の、入力欄の代わりの案内（3 製品共通）。system_admin が他の利用者の会話を開いたとき、`ChatLayout` の `composer` に `ChatComposer` の代わりに渡す。

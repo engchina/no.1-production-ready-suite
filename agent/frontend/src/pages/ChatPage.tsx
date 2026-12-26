@@ -55,7 +55,9 @@ import {
   ApiErrorBanner,
   ApiErrorState,
   apiErrorMessage,
+  ChatAttachmentProvider,
   chatAttachmentItems,
+  chatAttachmentNoticeItem,
   type ChatAttachmentItem,
   DEFAULT_PAGE_SIZE,
   type ClarificationBusyAction,
@@ -216,7 +218,6 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     ids: [],
     items: [],
   });
-  const attachments = useAgentChatAttachments();
   // 資料を選んで送り直した質問の範囲（#6057）。作れなかったときの「再送信」で、同じ範囲を送る。
   const pendingScopeRef = useRef<{ localId: string; scope: RunFileScopeBody } | null>(null);
   // この画面で送った（答えで作った）Run。回答前の確認のカードが送信の続きで出たら、確認事項の文へフォーカスを移す
@@ -310,6 +311,12 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 会話で外している資料（#6057）。明示的に戻すまで、この会話の実行の RAG の検索に使わない。
   const excludedDocuments = thread.data?.excluded_documents ?? NO_EXCLUDED_DOCUMENTS;
   const viewingOwnThread = thread.data?.owned !== false;
+  // 会話の添付（#2517・#7123）。
+  const attachments = useAgentChatAttachments({
+    id: threadId,
+    attachments: runs.flatMap((run) => run.attachments ?? []),
+    readOnly: !viewingOwnThread,
+  });
   // 処理の段階の終端が届いたら、回答・成果物を待たずに取り直す（#1359）。応答しない取得（取得中は interval が
   // 次を始めない）は打ち切って取り直す（#1160）。
   const refetchThread = thread.refetch;
@@ -817,6 +824,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const chatLayout =
     agentsLoading || selectedAgentId || conversationAgentUnavailable ? (
       // 骨格（履歴のパネル・シート、会話の領域の上端の行・会話の欄・入力欄の領域）は 3 製品共通の ChatLayout（#1161）。
+      <ChatAttachmentProvider attachments={attachments.conversation}>
       <ChatLayout
         targetSelector={tryTarget ? undefined : targetSelector}
         embedded={Boolean(tryTarget)}
@@ -1046,6 +1054,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           />
         ) : null}
       </ChatLayout>
+      </ChatAttachmentProvider>
     ) : null;
 
   if (tryTarget) return chatLayout;
@@ -1445,6 +1454,9 @@ function RunChatTurn({
             testId={`chat-review-${run.id}`}
           />
         ) : null}
+
+        {/* 添付を使わなかった・一部だけ使ったこと（3 製品で同じ知らせ。#7123）。 */}
+        <CombinedBanner testId={`chat-notices-${run.id}`} items={[chatAttachmentNoticeItem(run.attachment_notices)]} />
 
         {/*
           回答のカードの末尾は RAG のチャットと同じ共通の並び（#2707）: 回答の注意書き（#2405）→ 回答の根拠
