@@ -6,7 +6,8 @@
 一覧は各添付の解析の状態を返し、読めない添付（解析中・失敗・期限切れ）は理由を返す。
 
 - `chat_attachment_list`: 添付の索引（節・シート）と解析の状態。
-- `chat_attachment_read_section`: 節の本文を `READ_SECTION_CHARACTERS` 文字ずつ。
+- `chat_attachment_read_section`: 節の本文を `READ_SECTION_CHARACTERS` 文字ずつ。画像の頁・文書の
+  中の画像（一覧の `unread_images`）は、開いたときにその 1 つだけを読み取る（#7123）。
 - `chat_attachment_read_rows`: シートの行を「列名 → 値」で `READ_ROWS_MAX` 行まで。
 - `chat_attachment_find`: 文字の一致で節と行を探す。
 - `chat_attachment_view_image`: 画像の原本を、質問に必要な観点（`focus`）とともに読む（#2652）。
@@ -22,24 +23,32 @@ from __future__ import annotations
 import threading
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import zip_longest
 from typing import Any, Final
 
 from .guard import AttachmentGuard
 from .isolation import ReadControl
 from .models import (
+    NOTICE_IMAGE_NOT_READ,
     NOTICE_SAFETY_UNAVAILABLE,
     NOTICE_UNREADABLE,
     TABULAR_KINDS,
     AttachmentNotice,
     AttachmentReadResult,
+    AttachmentVisual,
     CellValue,
     ChatAttachmentRecord,
     ParsedAttachment,
     ParsedSheet,
     SourceLocation,
 )
-from .parsing import WARNING_MACROS_NOT_EXECUTED, WARNING_PDF_PAGE_WITHOUT_TEXT, model_image
+from .parsing import (
+    WARNING_GRAPHICS_NOT_READ,
+    WARNING_MACROS_NOT_EXECUTED,
+    WARNING_PDF_PAGE_WITHOUT_TEXT,
+    model_image,
+)
 
 LIST_TOOL_NAME: Final = "chat_attachment_list"
 READ_SECTION_TOOL_NAME: Final = "chat_attachment_read_section"
@@ -77,6 +86,7 @@ CHAT_ATTACHMENT_TOOL_SPECS: Final[tuple[ChatAttachmentToolSpec, ...]] = (
         description=(
             "この会話に利用者が添付したファイルの一覧と、各ファイルの解析の状態、節（section_id・見出し・"
             "頁・文字数）と表のシート（列名・行数）を返す。本文は返さない。"
+            "unread_images は、まだ読み取っていない画像の頁と文書の中の画像。"
         ),
         input_schema={
             "type": "object",
@@ -91,6 +101,7 @@ CHAT_ATTACHMENT_TOOL_SPECS: Final[tuple[ChatAttachmentToolSpec, ...]] = (
         description=(
             f"添付ファイルの 1 つの節の本文を {READ_SECTION_CHARACTERS} 文字ずつ返す。"
             "続きがあれば next_offset を返す。"
+            "unread_images の section_id を指定すると、その画像を読み取って返す。"
         ),
         input_schema={
             "type": "object",
@@ -98,7 +109,7 @@ CHAT_ATTACHMENT_TOOL_SPECS: Final[tuple[ChatAttachmentToolSpec, ...]] = (
                 "attachment_id": _ATTACHMENT_ID,
                 "section_id": {
                     "type": "string",
-                    "description": "chat_attachment_list の section_id。",
+                    "description": "chat_attachment_list の section_id（unread_images も可）。",
                 },
                 "offset": {
                     "type": "integer",
@@ -220,6 +231,11 @@ _UNCHECKED_MESSAGE: Final = (
     "使えなかったことを回答に書いてください。"
 )
 
+_UNREAD_IMAGES_MESSAGE: Final = (
+    "まだ読み取っていない画像の頁・画像があります。必要なものだけ、chat_attachment_list の "
+    "unread_images の section_id を chat_attachment_read_section に指定して読んでください。"
+)
+
 # Excel だけの索引の項目（#2544）。値の無い添付（Excel 以外・古い索引）では一覧に出さない。
 _EXCEL_SECTION_KEYS: Final = ("sheet",)
 _EXCEL_SHEET_KEYS: Final = ("layout", "source_sheet", "region")
@@ -278,11 +294,27 @@ def _str_argument(arguments: Mapping[str, Any], name: str) -> str:
     return value.strip()
 
 
+@dataclass(frozen=True)
+class ImageReading:
+    """画像の頁・文書の中の画像の読み取り（既定の Vision モデル。3 製品共通。#7123）。"""
+
+    # 今のモデルと指示の版（違う版で読んだ文は読み直す）。
+    extractor: str
+    # 1 回の質問で読む数。
+    limit: int
+    # 読んで保存する（添付の ID → `visual_id` → 文を入れた場所。読めなかった場所は含めない）。
+    read: Callable[
+        [Sequence[tuple[ChatAttachmentRecord, AttachmentVisual]], ReadControl],
+        dict[str, dict[str, AttachmentVisual]],
+    ]
+
+
 class ChatAttachmentToolset:
     """会話の添付を読むツール（`records` はその会話の期限内の送信した添付）。
 
     `load` は添付を読めるようにする関数（未解析なら解析する。`ensure_parsed`）、`describe` は画像を
-    質問の観点で読む関数（既定の Vision モデル。無ければ None）。`on_notice` は知らせのたびに呼ぶ。
+    質問の観点で読む関数（既定の Vision モデル。無ければ None）、`images` は画像の頁・文書の中の
+    画像の読み取り（モデルが無ければ None）。`on_notice` は知らせのたびに呼ぶ。
     """
 
     def __init__(
@@ -293,6 +325,7 @@ class ChatAttachmentToolset:
         *,
         guard: AttachmentGuard | None = None,
         describe: Callable[[bytes, str, str], tuple[str, str] | None] = lambda *_args: None,
+        images: ImageReading | None = None,
         control: ReadControl | None = None,
         on_notice: Callable[[AttachmentNotice], None] = lambda _notice: None,
     ) -> None:
@@ -304,6 +337,9 @@ class ChatAttachmentToolset:
         self._ready: dict[str, AttachmentReadResult] = {}
         self._guard = guard
         self._describe = describe
+        self._images = images
+        self._images_left = images.limit if images is not None else 0
+        self._images_lock = threading.Lock()
         self._stop = threading.Event()
         outer = control or ReadControl()
         self._control = ReadControl(
@@ -391,11 +427,11 @@ class ChatAttachmentToolset:
             for warning in result.parsed.warnings:
                 # マクロを動かさないことは添付したときに示す。
                 if warning != WARNING_MACROS_NOT_EXECUTED:
-                    without_text = warning == WARNING_PDF_PAGE_WITHOUT_TEXT
+                    graphics = warning == WARNING_GRAPHICS_NOT_READ
                     self.notify(
                         self._records[attachment_id],
                         warning,
-                        pages=result.parsed.pages_without_text if without_text else (),
+                        pages=result.parsed.graphics_pages if graphics else (),
                     )
         elif not self._control.cancelled():
             self.notify(self._records[attachment_id], NOTICE_UNREADABLE)
@@ -412,11 +448,64 @@ class ChatAttachmentToolset:
             )
         return record, data
 
-    def parsed(self, attachment_id: str) -> ParsedAttachment:
+    def _parsed(self, attachment_id: str) -> ParsedAttachment:
         result = self.read(attachment_id)
         if result.status != "ready" or result.parsed is None:
             raise ChatAttachmentToolError(_unreadable_message(result))
         return result.parsed
+
+    def parsed(self, attachment_id: str) -> ParsedAttachment:
+        """読める内容（画像を読み取った文は、元の場所の節として入る）。"""
+        return self._parsed(attachment_id).readable()
+
+    def read_images(
+        self, attachment_ids: Sequence[str], *, section_id: str | None = None, read: bool = True
+    ) -> None:
+        """解析した添付の画像の頁・文書の中の画像を、この質問の上限まで読む（#7123）。
+
+        添付が複数あれば、どの添付も読めるように 1 つずつ順に割り当てる。`section_id` はその 1 つ
+        だけを読む。`read=False` は読まずに、読めていない場所を知らせるだけにする。
+        """
+        images = self._images
+        waiting: list[list[tuple[ChatAttachmentRecord, AttachmentVisual]]] = [
+            [
+                (self._records[key], visual)
+                for visual in self._parsed(key).visuals
+                if section_id in {None, visual.visual_id}
+                and visual.text != ""
+                and images is not None
+                and visual.extractor != images.extractor
+            ]
+            for key in attachment_ids
+        ]
+        queue = [item for group in zip_longest(*waiting) for item in group if item is not None]
+        if images is not None and read and queue:
+            with self._images_lock:
+                queue = queue[: self._images_left]
+                self._images_left -= len(queue)
+            for key, visuals in (images.read(queue, self._control) if queue else {}).items():
+                with self._images_lock:
+                    result = self._ready[key]
+                    if result.parsed is not None:
+                        parsed = result.parsed.with_visuals(visuals)
+                        self._ready[key] = replace(result, parsed=parsed)
+        if self._control.cancelled():
+            return
+        for key in attachment_ids:
+            unread = [
+                visual
+                for visual in self._parsed(key).unread()
+                if section_id in {None, visual.visual_id}
+            ]
+            if unread:
+                record = self._records[key]
+                self.notify(
+                    record,
+                    WARNING_PDF_PAGE_WITHOUT_TEXT
+                    if record.kind == "pdf"
+                    else NOTICE_IMAGE_NOT_READ,
+                    pages=sorted({visual.page for visual in unread if visual.page is not None}),
+                )
 
     def call(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """ツールを実行し、モデルに返す文を安全チェックで確かめる。"""
@@ -525,10 +614,13 @@ class ChatAttachmentToolset:
         if result.status != "ready" or result.parsed is None:
             return {**item, "message": _unreadable_message(result)}
         outline = result.parsed.outline()
-        if result.parsed.is_empty():
+        if outline.unread_images:
+            item["message"] = _UNREAD_IMAGES_MESSAGE
+            item["unread_images"] = [
+                image.model_dump(mode="json") for image in outline.unread_images
+            ]
+        elif not outline.sections and not outline.sheets:
             item["message"] = "読める文字・表の行がありません。"
-        if outline.pages_without_text:
-            item["pages_without_text"] = list(outline.pages_without_text)
         if record.kind == "image":
             item["content_source"] = IMAGE_TRANSCRIPTION_SOURCE
         return {
@@ -545,8 +637,15 @@ class ChatAttachmentToolset:
         }
 
     def read_section(self, attachment_id: str, section_id: str, offset: int) -> dict[str, Any]:
+        unread = any(item.visual_id == section_id for item in self._parsed(attachment_id).unread())
+        if unread:
+            self.read_images([attachment_id], section_id=section_id)
         parsed = self.parsed(attachment_id)
         section = next((item for item in parsed.sections if item.section_id == section_id), None)
+        if section is None and unread:
+            raise ChatAttachmentToolError(
+                "この画像は読み取れませんでした。内容は確認できていないものとして扱ってください。"
+            )
         if section is None:
             raise ChatAttachmentToolError(
                 "この添付に無い section_id です。"
@@ -564,7 +663,7 @@ class ChatAttachmentToolset:
             **_location_fields(section.location),
             **(
                 {"content_source": IMAGE_TRANSCRIPTION_SOURCE}
-                if self._records[attachment_id].kind == "image"
+                if section.from_image or self._records[attachment_id].kind == "image"
                 else {}
             ),
             "content": content,
@@ -645,6 +744,15 @@ class ChatAttachmentToolset:
                     continue
             parsed = self.parsed(target)
             file_name = self._records[target].file_name
+            if parsed.unread():
+                unreadable.append(
+                    {
+                        "attachment_id": target,
+                        "file_name": file_name,
+                        "parse_status": "ready",
+                        "message": _UNREAD_IMAGES_MESSAGE,
+                    }
+                )
             for section in parsed.sections:
                 haystack = _normalized(section.text)
                 position = haystack.find(needle)

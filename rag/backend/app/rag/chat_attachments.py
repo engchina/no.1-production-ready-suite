@@ -18,6 +18,7 @@ RAG が持つのは:
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Sequence
 from typing import Any, Final
 
@@ -28,10 +29,12 @@ from pr_system_settings.chat_attachments import (
     AttachmentUnit,
     ChatAttachmentReference,
     ChatAttachmentServiceProvider,
+    ReadControl,
     attachments_unavailable,
     read_attachments,
 )
 from pr_system_settings.chat_attachments.reading import RerankFunction
+from rag_engine.resources.deadline import current_deadline
 
 from app.clients.oracle import StoredConversation
 from app.config import get_settings
@@ -103,6 +106,15 @@ def attachment_chunk(unit: AttachmentUnit, score: float) -> RetrievedChunk:
     )
 
 
+def _reading_control() -> ReadControl:
+    """添付の解析と読み取りの期限（回答の残りの時間の半分まで。残りは検索と回答に使う）。"""
+    deadline = current_deadline()
+    remaining = deadline.remaining() if deadline is not None else None
+    if remaining is None:
+        return ReadControl()
+    return ReadControl(deadline=time.monotonic() + remaining / 2)
+
+
 async def attachment_evidence(
     question: str,
     conversation_id: str,
@@ -124,8 +136,11 @@ async def attachment_evidence(
         return (include is None or document_id in include) and document_id not in (exclude or ())
 
     try:
+        control = _reading_control()
         toolset = await to_thread.run_sync(
-            lambda: chat_attachment_service().toolset(conversation_id, observe=False)
+            lambda: chat_attachment_service().toolset(
+                conversation_id, observe=False, control=control
+            )
         )
         reading = await read_attachments(
             toolset, question, rerank=rerank, wanted=wanted, report_degraded=report_degraded

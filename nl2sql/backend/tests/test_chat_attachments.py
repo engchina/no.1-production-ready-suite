@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image, ImageDraw
 from pr_system_settings.chat_attachments import (
     ChatAttachmentError,
     ChatAttachmentService,
@@ -580,6 +581,71 @@ def test_requirement_preparation_uses_pending_files_without_binding(
             request, actor_user_uuid="user-2", actor_is_system_admin=False
         )
     assert error.value.status_code == 404
+
+
+def _scanned_pdf(pages: int = 1) -> bytes:
+    """文字の無い PDF（合成の図だけの頁）。"""
+    image = Image.new("RGB", (200, 200), "white")
+    ImageDraw.Draw(image).rectangle((20, 20, 90, 90), fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, "PDF", save_all=True, append_images=[image] * (pages - 1))
+    return buffer.getvalue()
+
+
+def _use_vision(monkeypatch: pytest.MonkeyPatch, service: ChatAttachmentService) -> list[bytes]:
+    calls: list[bytes] = []
+
+    async def read(data: bytes, _media_type: str, _prompt: str) -> str:
+        calls.append(data)
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(service, "_image_reader", read)
+    monkeypatch.setattr(service, "_image_model_id", lambda: "vision-a")
+    return calls
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_image_pages_are_read_once_per_question(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch, confirmed: bool
+) -> None:
+    """画像の頁は、回答前の確認をしたらそこで、していなければジョブで読む（上限は質問ごと）。"""
+    from app.features.nl2sql.ontology_models import ClarificationMode
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+
+    monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
+    limited = SimpleNamespace(chat_attachment_image_max_count=1)
+    monkeypatch.setattr(service, "_settings", lambda: limited)
+    calls = _use_vision(monkeypatch, service)
+    item = asyncio.run(
+        service.upload(_Principal("user-1", True), file_name="a.pdf", data=_scanned_pdf(2))
+    )
+    client = _Client("X")
+    worker: Nl2SqlService = _worker(_repository(), client)
+    request = _chat_request([item.attachment_id], Nl2SqlEngine.ENTERPRISE_AI_DIRECT)
+    if confirmed:
+        runtime = OntologyApiRuntime(legacy_service=worker, store=InMemoryOntologyStore())
+        context = runtime._requirement_attachments(
+            QuerySessionApiCreate(
+                question=request.question,
+                profile_id="profile-a",
+                chat=True,
+                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
+                clarification_mode=ClarificationMode.GUIDED,
+                attachment_ids=[item.attachment_id],
+            ),
+            actor_user_uuid="user-1",
+            actor_is_system_admin=True,
+        )
+        assert "画像の頁の合成の文" in prompt_block(context) and len(calls) == 1
+        request = request.model_copy(update={"requirement_session_id": "session-a"})
+    created = worker.start_job(request, actor_user_uuid="user-1", actor_is_system_admin=True)
+    assert worker.run_next_nl2sql_job(worker_id="attachments", job_id=created.job_id)
+    assert len(calls) == 1
+    assert any("画像の頁の合成の文" in context for context in client.contexts)
+    job = worker.get_job(created.job_id, actor_user_uuid="user-1")
+    assert job is not None
+    assert [(n.code, n.pages) for n in job.attachment_notices] == [("pdf_page_without_text", [2])]
 
 
 @pytest.mark.parametrize(

@@ -54,9 +54,18 @@ from pr_backend_core.output_budget import DEFAULT_ONLINE_MAX_OUTPUT_TOKENS
 from pr_backend_core.timezones import local_today
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
 from pr_system_settings.chat_attachments.limits import (
+    CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
+    CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
+    CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
     CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
     CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
     CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
+    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
+    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
+    CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
+    CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
+    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
+    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
     CHAT_ATTACHMENT_MAX_BYTES_MAX,
     CHAT_ATTACHMENT_MAX_BYTES_MIN,
     CHAT_ATTACHMENT_MAX_FILES_MAX,
@@ -691,6 +700,22 @@ class Settings(
         default=CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
         ge=CHAT_ATTACHMENT_MAX_FILES_MIN,
         le=CHAT_ATTACHMENT_MAX_FILES_MAX,
+    )
+    # 画像の頁・文書の中の画像を 1 回の質問で読む数・同時に読む数・待つ時間（秒。#7123）。
+    chat_attachment_image_max_count: int = Field(
+        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
+        ge=CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
+        le=CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
+    )
+    chat_attachment_image_parallel: int = Field(
+        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
+        ge=CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
+        le=CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
+    )
+    chat_attachment_image_timeout_seconds: int = Field(
+        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
+        ge=CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
+        le=CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
     )
     # 図に出す数（共通の設定。#7176）。上限で打ち切らず、続きは 1 回ずつ足す。
     graph_display_initial_nodes: int = Field(

@@ -16,7 +16,10 @@
 - 画像は製品が渡す読み取りの関数（既定の Vision モデル）で文にする（送信した後。結果は汎用の
   文字の抽出として、原本の hash・指示の版・モデルで再利用する）。
 - Word の隠し文字は画面に見えないので読まず、あったことを警告にする（`word_hidden_text`）。
-- 内容が無い（文字の無い PDF・空の表など）ことは失敗にせず、空の結果（警告 `no_content`）にする。
+- PDF の文字の無い頁と Word・PowerPoint の中の画像は、場所だけを残す（`visuals`）。画像の取り出し
+  （`extract_visuals`）と読み取りは、質問に使うときに必要な分だけ行う（#7123）。
+- 読み取らないグラフ・SmartArt・図の形式は、あることを警告にする（`graphics_not_read`）。
+- 内容が無い（空の表など）ことは失敗にせず、空の結果（警告 `no_content`）にする。
 
 製品の解析（RAG の `rag_parser_core`・前処理のサービス）は使わない（製品同士は依存しない。
 Issue #2517「依存の向き」）。Excel は platform の共通の読み方を使う。
@@ -24,6 +27,7 @@ Issue #2517「依存の向き」）。Excel は platform の共通の読み方�
 
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import io
@@ -31,10 +35,11 @@ import posixpath
 import re
 import unicodedata
 import zipfile
-from collections.abc import Awaitable, Callable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from typing import Any, Final
+from importlib import import_module
+from typing import Any, Final, cast
 from xml.etree.ElementTree import Element  # nosec B405 - 型だけ。解析は defusedxml
 
 from charset_normalizer import from_bytes
@@ -54,9 +59,12 @@ from .limits import (
     MAX_ZIP_MEMBER_BYTES,
     MAX_ZIP_UNCOMPRESSED_BYTES,
     TEXT_SECTION_CHARACTERS,
+    VISUAL_MAX_SIDE,
+    VISUAL_MIN_SIDE,
 )
 from .models import (
     EXCEL_PARSER_VERSION,
+    AttachmentVisual,
     CellValue,
     ChatAttachmentKind,
     ParsedAttachment,
@@ -98,9 +106,11 @@ IMAGE_READING_VERSION: Final = hashlib.sha256(IMAGE_READING_PROMPT.encode()).hex
 # 解析の版（出力が変わる変更をしたら上げる。上げると送信済みの添付も読むときに解析し直す。#2652）。
 DOCUMENT_PARSER_VERSIONS: Final[dict[str, int]] = {
     # 3: pypdf 7 で、表の 1 行がセルごとの改行ではなく 1 行にまとまる（#7029）。
-    "pdf": 3,
-    "word": 3,
-    "powerpoint": 2,
+    # 4: 文字の無い頁を、画像として読む場所にした（#7123）。
+    "pdf": 4,
+    # 4: 中の画像の場所と、読み取らないグラフ・図の警告を足した（#7123）。
+    "word": 4,
+    "powerpoint": 3,
     "excel": EXCEL_PARSER_VERSION,
     # 3: 途中で切れた表の印を足した。列名の行より長いデータの行も読む（#7123）。
     "csv": 3,
@@ -111,7 +121,10 @@ DOCUMENT_PARSER_VERSIONS: Final[dict[str, int]] = {
 WARNING_MACROS_NOT_EXECUTED: Final = "macros_not_executed"
 # 解析できたが、読める内容（文字・表の行）が無い（失敗とは区別する。#2652）。
 WARNING_NO_CONTENT: Final = "no_content"
+# PDF の文字の無い頁を読めなかった（知らせの code。読むまでは `unread_images` に出す）。
 WARNING_PDF_PAGE_WITHOUT_TEXT: Final = "pdf_page_without_text"
+# 読み取らないグラフ・SmartArt・図の形式（EMF など）・Excel の画像がある。
+WARNING_GRAPHICS_NOT_READ: Final = "graphics_not_read"
 WARNING_TEXT_TRUNCATED: Final = "text_truncated"
 WARNING_ROWS_TRUNCATED: Final = "rows_truncated"
 WARNING_COLUMNS_TRUNCATED: Final = "columns_truncated"
@@ -285,12 +298,17 @@ def inspect_attachment(file_name: str, data: bytes) -> tuple[_FormatSpec, list[s
     return spec, warnings
 
 
+def visual_text(text: str | None) -> str:
+    """画像の読み取りの結果を、保存する文にする。"""
+    return _clean(text or "")
+
+
 async def read_image(
     file_name: str, data: bytes, media_type: str, *, image_reader: ImageReader, model_id: str
 ) -> ParsedAttachment:
     """画像の汎用の読み取り（文字の抽出。送信した後に、読むときだけ呼ぶ。#2652）。"""
     data, media_type = model_image(data, media_type)
-    text = _clean((await image_reader(data, media_type, IMAGE_READING_PROMPT)) or "")
+    text = visual_text(await image_reader(data, media_type, IMAGE_READING_PROMPT))
     extractor = image_extractor(model_id)
     if not text:
         return ParsedAttachment(warnings=[WARNING_NO_CONTENT], extractor=extractor)
@@ -358,7 +376,7 @@ def parse_document(file_name: str, data: bytes, kind: ChatAttachmentKind) -> Par
         ) from exc
     limited = _limit_text(parsed)
     warnings = list(limited.warnings)
-    if limited.is_empty() and WARNING_NO_CONTENT not in warnings:
+    if limited.is_empty() and not limited.visuals and WARNING_NO_CONTENT not in warnings:
         warnings.append(WARNING_NO_CONTENT)
     return limited.model_copy(update={"warnings": warnings, "extractor": document_extractor(kind)})
 
@@ -629,8 +647,9 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
     extension = posixpath.splitext(file_name)[1].lstrip(".").lower() or "xlsx"
     warnings: list[str] = []
     if extension != "xls":
-        with _open_office_zip(file_name, data, "excel") as (_archive, warnings):
-            pass
+        with _open_office_zip(file_name, data, "excel") as (office, warnings):
+            if any(name.startswith(("xl/media/", "xl/charts/chart")) for name in office.names):
+                warnings.append(WARNING_GRAPHICS_NOT_READ)
     # 表の上の説明・表頭・空の行の分だけ、表の行の上限より多く読む。
     result = read_excel(
         data, extension=extension, options=ExcelOptions(), max_rows=MAX_TABLE_ROWS + 1_000
@@ -828,6 +847,120 @@ class _office_zip_context:
             self.archive.close()
 
 
+_C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+_DGM = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
+_V = "{urn:schemas-microsoft-com:vml}"
+_READABLE_IMAGE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|tiff?)$", re.IGNORECASE)
+
+
+class _VisualCollector:
+    """Office の文書の中の画像を、出てきた順に集める（同じ画像は 1 回だけ読む）。"""
+
+    def __init__(self, office: _OfficeZip) -> None:
+        self._office = office
+        self._seen: set[str] = set()
+        self.visuals: list[AttachmentVisual] = []
+        self.graphics = False
+        self.graphics_pages: list[int] = []
+
+    def collect(
+        self, root: Element, rels: dict[str, str], *, title: str, after: int, page: int | None
+    ) -> None:
+        unread = any(node.tag in {f"{_C}chart", f"{_DGM}relIds"} for node in root.iter())
+        embedded = [node.get(f"{_R}embed") for node in root.iter(f"{_A}blip")]
+        embedded += [node.get(f"{_R}id") for node in root.iter(f"{_V}imagedata")]
+        for relation in embedded:
+            part = rels.get(relation or "")
+            if part is None or part in self._seen or part not in self._office.names:
+                continue
+            self._seen.add(part)
+            size = _image_size(self._office, part)
+            if size is None:
+                unread = True
+            elif min(size) >= VISUAL_MIN_SIDE:
+                number = len(self.visuals) + 1
+                self.visuals.append(
+                    AttachmentVisual(
+                        visual_id=f"i{number}",
+                        title=f"{title}の画像 {number}",
+                        page=page,
+                        part=part,
+                        after=after,
+                    )
+                )
+        if unread:
+            self.graphics = True
+            if page is not None and page not in self.graphics_pages:
+                self.graphics_pages.append(page)
+
+
+def _image_size(office: _OfficeZip, part: str) -> tuple[int, int] | None:
+    """読み取れる形式の画像の大きさ（読めない形式・壊れた画像・大きすぎる画像は None）。"""
+    if not _READABLE_IMAGE_RE.search(part):
+        return None
+    try:
+        with office.archive.open(part) as handle, Image.open(handle) as image:
+            width, height = image.size
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError):
+        return None
+    return (width, height) if width * height <= MAX_IMAGE_PIXELS else None
+
+
+def _visual_bytes(image: Image.Image) -> str:
+    """モデルへ渡す画像（長い辺を上限までにした JPEG。透過は白の地にする）を base64 で返す。
+
+    1 色だけの画像（何も描かれていない頁）は空文字を返す。
+    """
+    if image.mode in {"1", "P"}:  # この形式のままの縮小は、間引くだけで文字が崩れる
+        image = image.convert("RGBA")
+    image.thumbnail((VISUAL_MAX_SIDE, VISUAL_MAX_SIDE))
+    rgba = image.convert("RGBA")
+    flat = Image.new("RGB", rgba.size, "white")
+    flat.paste(rgba, mask=rgba.getchannel("A"))
+    if all(low == high for low, high in cast(Any, flat.getextrema())):
+        return ""
+    buffer = io.BytesIO()
+    flat.save(buffer, format="JPEG", quality=90, subsampling=0)
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+# 取り出した画像の MIME type。
+VISUAL_MEDIA_TYPE: Final = "image/jpeg"
+
+
+def extract_visuals(data: bytes, visuals: Sequence[AttachmentVisual]) -> dict[str, str]:
+    """画像として読む場所の画像（`visual_id` → JPEG の base64。何も無い頁は空文字）。
+
+    取り出せない場所は含めない。
+    """
+    found: dict[str, str] = {}
+    pages = [visual for visual in visuals if visual.part is None and visual.page is not None]
+    if pages:
+        pdfium = import_module("pypdfium2")  # 型の無い library
+
+        document = pdfium.PdfDocument(data)
+        # 入力欄の値も描く。
+        document.init_forms()
+        for visual in pages:
+            try:
+                page = document[(visual.page or 1) - 1]
+                scale = min(200 / 72, VISUAL_MAX_SIDE / max(1, *page.get_size()))
+                found[visual.visual_id] = _visual_bytes(page.render(scale=scale).to_pil())
+                page.close()
+            except (pdfium.PdfiumError, OSError, ValueError):
+                continue
+    parts = [visual for visual in visuals if visual.part is not None]
+    if parts:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for visual in parts:
+                try:
+                    with archive.open(visual.part or "") as handle, Image.open(handle) as image:
+                        found[visual.visual_id] = _visual_bytes(image)
+                except (UnidentifiedImageError, OSError, SyntaxError, ValueError, KeyError):
+                    continue
+    return found
+
+
 def _open_office_zip(file_name: str, data: bytes, kind: str) -> _office_zip_context:
     return _office_zip_context(file_name, data, kind)
 
@@ -938,8 +1071,13 @@ def _parse_docx(file_name: str, data: bytes) -> ParsedAttachment:
         if root is not None and _drop_hidden_runs(root, _word_hidden_styles(office)):
             warnings.append(WARNING_WORD_HIDDEN_TEXT)
         body = root.find(f"{_W}body") if root is not None else None
+        rels = office.relationships("word/document.xml")
+        images = _VisualCollector(office)
         items: list[tuple[str, int, int | None, list[str]]] = [(file_name, 1, None, [])]
         for block in list(body) if body is not None else []:
+            # 画像は、画像のある節の後に置く（文の無い節は後で除くので、下で数え直す）。
+            title = items[-1][0] if len(items) > 1 else file_name
+            images.collect(block, rels, title=f"{title} ", after=len(items), page=None)
             if block.tag == f"{_W}p":
                 text = _word_paragraph_text(block).strip()
                 if not text:
@@ -958,12 +1096,19 @@ def _parse_docx(file_name: str, data: bytes) -> ParsedAttachment:
                 text = _word_table_text(block)
                 if text:
                     items[-1][3].append(text)
+    texts = [_clean("\n".join(lines)) for _title, _level, _page, lines in items]
     sections = _numbered_sections(
-        (title, level, page, _clean("\n".join(lines)))
-        for title, level, page, lines in items
-        if _clean("\n".join(lines))
+        (title, level, page, text)
+        for (title, level, page, _lines), text in zip(items, texts, strict=True)
+        if text
     )
-    return ParsedAttachment(sections=sections, warnings=warnings)
+    visuals = [
+        visual.model_copy(update={"after": sum(1 for text in texts[: visual.after] if text)})
+        for visual in images.visuals
+    ]
+    if images.graphics:
+        warnings.append(WARNING_GRAPHICS_NOT_READ)
+    return ParsedAttachment(sections=sections, warnings=warnings, visuals=visuals)
 
 
 def _slide_text(root: Element | None) -> tuple[str, str]:
@@ -1007,10 +1152,13 @@ def _parse_pptx(file_name: str, data: bytes) -> ParsedAttachment:
             if part:
                 slide_parts.append(part)
         items: list[tuple[str, int, int | None, str]] = []
+        images = _VisualCollector(office)
         for number, part in enumerate(slide_parts[:MAX_SLIDES], start=1):
-            title, body = _slide_text(office.xml(part))
+            slide = office.xml(part)
+            title, body = _slide_text(slide)
             notes = ""
-            for target in office.relationships(part).values():
+            slide_rels = office.relationships(part)
+            for target in slide_rels.values():
                 if "notesSlide" in target:
                     _, notes = _slide_text(office.xml(target))
             text_parts = [title, body] + ([f"ノート:\n{notes}"] if notes.strip() else [])
@@ -1018,9 +1166,20 @@ def _parse_pptx(file_name: str, data: bytes) -> ParsedAttachment:
             if text:
                 label = f"スライド {number}" + (f": {title}" if title else "")
                 items.append((label, 1, number, text))
+            if slide is not None:
+                images.collect(
+                    slide, slide_rels, title=f"スライド {number} ", after=len(items), page=number
+                )
     if len(slide_parts) > MAX_SLIDES:
         warnings.append(WARNING_PAGES_TRUNCATED)
-    return ParsedAttachment(sections=_numbered_sections(items), warnings=warnings)
+    if images.graphics:
+        warnings.append(WARNING_GRAPHICS_NOT_READ)
+    return ParsedAttachment(
+        sections=_numbered_sections(items),
+        warnings=warnings,
+        visuals=images.visuals,
+        graphics_pages=images.graphics_pages,
+    )
 
 
 # ---- PDF ----
@@ -1034,8 +1193,8 @@ def _parse_pdf(file_name: str, data: bytes) -> ParsedAttachment:
         raise _unreadable(file_name, "パスワードを外してから添付してください。")
     warnings: list[str] = []
     items: list[tuple[str, int, int | None, str]] = []
-    # 文字を取り出せなかった頁（画像だけの頁など）。黙って捨てず、頁の番号を結果に残す（#2652）。
-    empty_pages: list[int] = []
+    # 文字を取り出せなかった頁（画像だけの頁など）。黙って捨てず、画像として読む場所に残す。
+    visuals: list[AttachmentVisual] = []
     for number, page in enumerate(reader.pages, start=1):
         if number > MAX_PDF_PAGES:
             warnings.append(WARNING_PAGES_TRUNCATED)
@@ -1044,9 +1203,9 @@ def _parse_pdf(file_name: str, data: bytes) -> ParsedAttachment:
         if text:
             items.append((f"p.{number}", 1, number, text))
         else:
-            empty_pages.append(number)
-    if empty_pages:
-        warnings.append(WARNING_PDF_PAGE_WITHOUT_TEXT)
-    return ParsedAttachment(
-        sections=_numbered_sections(items), warnings=warnings, pages_without_text=empty_pages
-    )
+            visuals.append(
+                AttachmentVisual(
+                    visual_id=f"p{number}", title=f"p.{number}", page=number, after=len(items)
+                )
+            )
+    return ParsedAttachment(sections=_numbered_sections(items), warnings=warnings, visuals=visuals)

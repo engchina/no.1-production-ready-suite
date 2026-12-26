@@ -165,6 +165,10 @@ PLATFORM_SETTING_FIELDS = frozenset(
         "chat_attachment_ttl_hours",
         "chat_attachment_max_bytes",
         "chat_attachment_max_files",
+        # 画像の頁・文書の中の画像を 1 回の質問で読む数・同時に読む数・待つ時間（秒。#7123）
+        "chat_attachment_image_max_count",
+        "chat_attachment_image_parallel",
+        "chat_attachment_image_timeout_seconds",
         # 利用者の暦の時間帯（IANA の地域名。既定 UTC。#3255・#3274）
         "timezone",
         # 図に出す数（最初・1 回の展開で足す数・図の上限。3 製品で同じ値。#7176）

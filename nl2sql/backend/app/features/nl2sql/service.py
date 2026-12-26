@@ -9974,7 +9974,12 @@ class Nl2SqlService:
         ]
 
     def chat_requirement_attachments(
-        self, request: JobCreateRequest, *, actor_user_uuid: str, actor_is_system_admin: bool
+        self,
+        request: JobCreateRequest,
+        *,
+        actor_user_uuid: str,
+        actor_is_system_admin: bool,
+        read_images: bool = True,
     ) -> AttachmentContext:
         """確認段階の添付を、生成と同じ会話の権限で読む。会話への確定は行わない。"""
         from .chat_attachments import attachment_owner_principal, chat_attachment_service
@@ -9987,13 +9992,15 @@ class Nl2SqlService:
             )
         conversation_id = parent.conversation_id if parent else None
         if not request.attachment_ids:
-            return attachment_context(conversation_id, request.question)
+            return attachment_context(conversation_id, request.question, read_images=read_images)
         toolset = chat_attachment_service().preparation_toolset(
             attachment_owner_principal(actor_user_uuid, actor_is_system_admin),
             request.attachment_ids,
             conversation_id=conversation_id,
         )
-        return attachment_context(conversation_id, request.question, prepared_toolset=toolset)
+        return attachment_context(
+            conversation_id, request.question, prepared_toolset=toolset, read_images=read_images
+        )
 
     def chat_requirement_history(
         self,
@@ -23890,6 +23897,8 @@ class Nl2SqlService:
                 chat_turn = pending.request.is_chat_turn
                 conversation_id = pending.conversation_id
                 question = pending.request.question
+                # 回答前の確認をした質問は、そこで画像の頁を読んでいる（上限は質問ごと）。
+                confirmed = pending.request.requirement_session_id is not None
             with (
                 self._keep_job_lease_alive(job_id),
                 actor_scope(actor_user_uuid, is_system_admin=actor_is_system_admin),
@@ -23901,6 +23910,7 @@ class Nl2SqlService:
                         conversation_id,
                         question,
                         control=ReadControl(cancelled=self._job_stop_probe(job_id)),
+                        read_images=not confirmed,
                     )
                     if chat_turn
                     else AttachmentContext()

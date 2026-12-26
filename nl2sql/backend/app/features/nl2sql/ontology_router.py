@@ -3218,7 +3218,12 @@ class OntologyApiRuntime:
         ]
 
     def _requirement_attachments(
-        self, request: QuerySessionApiCreate, *, actor_user_uuid: str, actor_is_system_admin: bool
+        self,
+        request: QuerySessionApiCreate,
+        *,
+        actor_user_uuid: str,
+        actor_is_system_admin: bool,
+        read_images: bool = True,
     ) -> AttachmentContext:
         if not request.chat or (not request.attachment_ids and not request.previous_job_id):
             return AttachmentContext()
@@ -3242,6 +3247,7 @@ class OntologyApiRuntime:
                 ),
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
+                read_images=read_images,
             ),
         )
 
@@ -4255,6 +4261,8 @@ class OntologyApiRuntime:
                 ),
                 actor_user_uuid=current.actor_user_uuid,
                 actor_is_system_admin=current.actor_is_system_admin,
+                # 画像の頁は、確認を始めたときに読んでいる（読む数の上限は 1 回の質問）。
+                read_images=False,
             ),
         )
         if runtime_context is not None and not runtime_context.requirement_ontology_current:

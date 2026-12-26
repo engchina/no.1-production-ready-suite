@@ -42,8 +42,6 @@ from pr_system_settings.chat_attachments.limits import (
 from pr_system_settings.chat_attachments.models import EXCEL_PARSER_VERSION
 from pr_system_settings.chat_attachments.parsing import (
     WARNING_MACROS_NOT_EXECUTED,
-    WARNING_NO_CONTENT,
-    WARNING_PDF_PAGE_WITHOUT_TEXT,
     detect_format,
     parse_document,
 )
@@ -153,15 +151,16 @@ def test_parse_pdf_one_section_per_page_and_warns_empty_page() -> None:
         ("s2", "p.3", 3),
     ]
     assert "First page text" in parsed.sections[0].text
-    assert WARNING_PDF_PAGE_WITHOUT_TEXT in parsed.warnings
+    assert [(v.visual_id, v.page, v.after) for v in parsed.visuals] == [("p2", 2, 1)]
+    assert parsed.warnings == []
 
 
 def test_parse_pdf_without_text_is_empty_not_failure() -> None:
-    # 画像だけの PDF は失敗にせず、文字の無い頁を残した空の結果にする（#2652）。
+    # 画像だけの PDF は失敗にせず、文字の無い頁を画像として読む場所に残す（#2652・#7123）。
     parsed = parse_document("a.pdf", pdf_bytes(["", ""]), "pdf")
     assert parsed.sections == [] and parsed.is_empty()
-    assert parsed.pages_without_text == [1, 2]
-    assert {WARNING_PDF_PAGE_WITHOUT_TEXT, WARNING_NO_CONTENT} <= set(parsed.warnings)
+    assert [v.page for v in parsed.unread()] == [1, 2]
+    assert parsed.warnings == []
     assert parsed.extractor is not None and parsed.extractor.startswith("pdf@")
 
 

@@ -8,6 +8,11 @@
   （この値未満を受け付ける。#7123）。
 - `PLATFORM_CHAT_ATTACHMENT_MAX_FILES`（`chat_attachment_max_files`）: 1 つの会話（と送る前の
   1 回）の件数。
+- `PLATFORM_CHAT_ATTACHMENT_IMAGE_MAX_COUNT`（`chat_attachment_image_max_count`）: 1 回の質問で
+  画像として読む PDF の頁と、Word・PowerPoint の中の画像の合計（#7123）。
+- `PLATFORM_CHAT_ATTACHMENT_IMAGE_PARALLEL`（`chat_attachment_image_parallel`）: 同時に読む数。
+- `PLATFORM_CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS`（`chat_attachment_image_timeout_seconds`）: その
+  読み取りを待つ時間。過ぎたら、読めた分で続ける。
 
 解析の上限（文字数・行数・列数・zip の展開の大きさ）は、保存と解析の安全のための定数で設定にしない
 （モデルへ渡す量はツールが 1 回に返す量で決まる）。
@@ -30,6 +35,15 @@ CHAT_ATTACHMENT_MAX_BYTES_MAX: Final = 100 * 1024 * 1024
 CHAT_ATTACHMENT_DEFAULT_MAX_FILES: Final = 5
 CHAT_ATTACHMENT_MAX_FILES_MIN: Final = 1
 CHAT_ATTACHMENT_MAX_FILES_MAX: Final = 50
+CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT: Final = 20
+CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN: Final = 1
+CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX: Final = 100
+CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL: Final = 8
+CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN: Final = 1
+CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX: Final = 16
+CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS: Final = 120
+CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN: Final = 10
+CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX: Final = 600
 
 # 解析の上限（定数）。
 MAX_TEXT_CHARACTERS: Final = 2_000_000
@@ -44,6 +58,10 @@ MAX_ZIP_MEMBER_BYTES: Final = 100 * 1024 * 1024
 MAX_ZIP_ENTRIES: Final = 20_000
 # 画像の画素数（幅 × 高さ）の上限。圧縮した大きさが小さくても、開くとメモリを使い切る画像を断る。
 MAX_IMAGE_PIXELS: Final = 64_000_000
+# モデルへ渡す頁・文書の中の画像の、長い辺の画素数。
+VISUAL_MAX_SIDE: Final = 2_200
+# これより短い辺の画像は、線・記号の飾りとして読まない。
+VISUAL_MIN_SIDE: Final = 32
 # 解析の別 process（`isolation`）の上限: 時間（秒）・メモリ・結果の大きさ・同時に動かす数。
 # 実測: 50,000 行の Excel で 10 列は 22 秒、20 列（55 MB）は 52 秒。
 # 数式のある Excel は 2 回開くので、さらにかかる。
@@ -64,6 +82,9 @@ class ChatAttachmentLimits:
     ttl_hours: int
     max_bytes: int
     max_files: int
+    image_max_count: int
+    image_parallel: int
+    image_timeout_seconds: int
 
 
 def _clamped(settings: object, name: str, default: int, low: int, high: int) -> int:
@@ -98,6 +119,27 @@ def chat_attachment_limits(settings: object) -> ChatAttachmentLimits:
             CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
             CHAT_ATTACHMENT_MAX_FILES_MIN,
             CHAT_ATTACHMENT_MAX_FILES_MAX,
+        ),
+        image_max_count=_clamped(
+            settings,
+            "chat_attachment_image_max_count",
+            CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
+            CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
+            CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
+        ),
+        image_parallel=_clamped(
+            settings,
+            "chat_attachment_image_parallel",
+            CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
+            CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
+            CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
+        ),
+        image_timeout_seconds=_clamped(
+            settings,
+            "chat_attachment_image_timeout_seconds",
+            CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
+            CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
+            CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
         ),
     )
 
