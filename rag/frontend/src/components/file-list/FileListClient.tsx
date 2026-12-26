@@ -134,7 +134,10 @@ function ListQueueWait({ doc }: { doc: DocumentSummary }) {
 export function FileListClient() {
   const qc = useQueryClient();
   const confirm = useConfirm();
-  const canManageLanguagePack = useAuth().hasPermission(MENU_PERMISSIONS.settingsLanguagePack);
+  const { hasPermission } = useAuth();
+  // 「文書の閲覧」だけの利用者には、選択・一括操作・行の操作と、再処理のための情報を出さない（#7272）。
+  const canEdit = hasPermission(MENU_PERMISSIONS.fileList);
+  const canManageLanguagePack = hasPermission(MENU_PERMISSIONS.settingsLanguagePack);
   // 絞り込み・検索・ページは、ページを行き来しても再読込しても残す（workspace-state.md）。
   // 一括削除につながる行の選択は保存せず、ページを離れたら解除する。
   const [view, setView] = useWorkspaceState("fileList.view", INITIAL_VIEW, isFileListView);
@@ -143,7 +146,7 @@ export function FileListClient() {
   const sortParams = { sort: FILE_LIST_SORT_COLUMNS[sort.key], order: sort.direction };
   const [languageParams, setLanguageParams] = useSearchParams();
   const rawRelation = languageParams.get("language_pack_status");
-  const languageRelation = rawRelation && (LANGUAGE_PACK_DOCUMENT_STATUSES as readonly string[]).includes(rawRelation) ? rawRelation as LanguagePackDocumentStatus : view.languagePackStatus;
+  const languageRelation = !canEdit ? undefined : rawRelation && (LANGUAGE_PACK_DOCUMENT_STATUSES as readonly string[]).includes(rawRelation) ? rawRelation as LanguagePackDocumentStatus : view.languagePackStatus;
   const languageReleaseId = languageParams.get("current_release_id") ?? view.languagePackReleaseId;
   const languageScope = { language_pack_status: languageRelation, current_release_id: languageReleaseId };
   const setLanguageRelation = (value: string) => {
@@ -598,7 +601,7 @@ export function FileListClient() {
                 // 最も長い状態（「状態: Embedding / 索引の順番待ち」）が切れない幅（#613・#2677）。
                 width="md"
               />
-              <FilterSelect id="file-list-language-relation" label={t("settings.language.release.relationFilter")} value={languageRelation ?? "ALL"} options={[{ value: "ALL", label: t("fileList.filterAll") }, ...LANGUAGE_PACK_DOCUMENT_STATUSES.map((value) => ({ value, label: t(`settings.language.release.status.${value}`) }))]} onValueChange={setLanguageRelation} width="md" />
+              {canEdit ? <FilterSelect id="file-list-language-relation" label={t("settings.language.release.relationFilter")} value={languageRelation ?? "ALL"} options={[{ value: "ALL", label: t("fileList.filterAll") }, ...LANGUAGE_PACK_DOCUMENT_STATUSES.map((value) => ({ value, label: t(`settings.language.release.status.${value}`) }))]} onValueChange={setLanguageRelation} width="md" /> : null}
               <SearchableSelectField
                 id="file-list-knowledge-base"
                 label={t("fileList.knowledgeBaseFilter.label")}
@@ -680,7 +683,7 @@ export function FileListClient() {
 
         {/* Contextual Bulk Bar（#6116）。未選択時は 1 行の控えめな案内だけにとどめ、1 件以上選択時・処理中のみ
             一括操作のボタン群を展開して一覧の可視行数を広げる。 */}
-        {items.length > 0 || bulkBusy ? (
+        {canEdit && (items.length > 0 || bulkBusy) ? (
           selectedCount > 0 || bulkBusy ? (
           <div
             className="flex flex-wrap items-center justify-between gap-2"
@@ -845,7 +848,7 @@ export function FileListClient() {
             operationKey="file-list-load"
             testId="file-list-loading"
           >
-            <TableSkeleton columns={8} />
+            <TableSkeleton columns={canEdit ? 8 : 6} />
           </TimedLoadingState>
         ) : (page?.total ?? 0) > 0 ? (
           // 前の条件の一覧を出したまま取り直す間は、読み込み中と伝える（#2696）。
@@ -856,6 +859,7 @@ export function FileListClient() {
               // DB の縮退応答（warning 付きの空一覧）は total が 0 なので、空の案内のままページ位置を保つ。
               loading={items.length === 0}
               columns={documentColumns({
+                canEdit,
                 allSelected,
                 // 前の条件の行は選ばせない（今の条件に入らない文書を一括操作に送らない。#2696）。
                 selectionDisabled: listStale,
@@ -1047,8 +1051,12 @@ function BulkIngestResultBanner({
   );
 }
 
+/** 閲覧だけの利用者に出さない列（操作と、再処理のための情報。#7272）。 */
+const EDIT_ONLY_COLUMNS: ReadonlySet<string> = new Set(["select", "language_pack", "actions"]);
+
 /** 一覧の列定義。先頭列は一括選択のチェックボックス、ファイル名列を行見出しにする。 */
 function documentColumns({
+  canEdit,
   allSelected,
   selectionDisabled,
   onToggleAll,
@@ -1060,6 +1068,8 @@ function documentColumns({
   isDeleting,
   actionsDisabled,
 }: {
+  /** 偽なら、`EDIT_ONLY_COLUMNS` と「作り直しが必要」を出さない（閲覧だけの利用者。#7272）。 */
+  canEdit: boolean;
   allSelected: boolean;
   selectionDisabled: boolean;
   onToggleAll: () => void;
@@ -1071,7 +1081,7 @@ function documentColumns({
   isDeleting: (doc: DocumentSummary) => boolean;
   actionsDisabled: boolean;
 }): DataTableColumn<DocumentSummary>[] {
-  return [
+  const columns: DataTableColumn<DocumentSummary>[] = [
     {
       key: "select",
       header: (
@@ -1155,7 +1165,7 @@ function documentColumns({
             </span>
           ) : null}
           {/* 作成後に項目の定義などが変わった派生情報がある（#550）。作り直しは文書の詳細の「再処理」。 */}
-          {doc.layers_rebuild_required ? (
+          {canEdit && doc.layers_rebuild_required ? (
             <span title={t("fileList.layersRebuildTitle")} data-testid={`file-list-rebuild-${doc.id}`}>
               <UiStatusBadge
                 variant="warning"
@@ -1217,6 +1227,7 @@ function documentColumns({
       ),
     },
   ];
+  return canEdit ? columns : columns.filter((column) => !EDIT_ONLY_COLUMNS.has(column.key));
 }
 
 /**

@@ -31,7 +31,7 @@ from app.schemas.search_answer_profile import SearchAnswerProfileSummary
 
 from .dependencies import current_principal, local_debug_principal, request_context
 from .domain import as_principal, as_role
-from .permissions import PERMISSION_CATALOG
+from .permissions import DOCUMENTS_VIEW, MENU_FILE_LIST, PERMISSION_BY_CODE, PERMISSION_CATALOG
 from .schemas import (
     AccessTargetData,
     CurrentUserData,
@@ -76,7 +76,13 @@ router.include_router(
         get_settings=lambda: get_settings(),
         current_principal=current_principal,
         menu_labels={
-            item.code: item.label for item in PERMISSION_CATALOG if item.code.startswith("menu.")
+            **{
+                item.code: item.label
+                for item in PERMISSION_CATALOG
+                if item.code.startswith("menu.")
+            },
+            # 閲覧だけの利用者が開くのも、同じ「文書インデックス」の画面（#7272）。
+            DOCUMENTS_VIEW: PERMISSION_BY_CODE[MENU_FILE_LIST].label,
         },
     )
 )

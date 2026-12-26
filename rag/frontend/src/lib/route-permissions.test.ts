@@ -8,6 +8,7 @@ import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS } from "./permissions";
 import {
   canOpenDocumentDetail,
   canOpenRoute,
+  canUseDocumentWorkspace,
   defaultEntryRoute,
   firstAllowedRoute,
   routeRequiredPermissions,
@@ -176,7 +177,13 @@ describe("ルートの権限", () => {
     // 実行履歴の詳細（#1890）は一覧と同じメニュー権限。
     expect(routeRequiredPermissions(APP_ROUTES.history)).toEqual([MENU_PERMISSIONS.history]);
     expect(routeRequiredPermissions("/history/trace-1")).toEqual([MENU_PERMISSIONS.history]);
+    // 画面の表示の記録は持っている最後の権限を使うので、「文書の閲覧」は先頭（#7272）。
+    expect(routeRequiredPermissions(APP_ROUTES.fileList)).toEqual([
+      CAPABILITY_PERMISSIONS.documentsView,
+      MENU_PERMISSIONS.fileList,
+    ]);
     expect(routeRequiredPermissions("/documents/doc-1")).toEqual([
+      CAPABILITY_PERMISSIONS.documentsView,
       MENU_PERMISSIONS.upload,
       MENU_PERMISSIONS.fileList,
     ]);
@@ -208,6 +215,21 @@ describe("ルートの権限", () => {
     ]) {
       expect(canOpenDocumentDetail(allow(permission))).toBe(false);
     }
+  });
+
+  // Issue 7272
+  it("「文書の閲覧」だけなら、文書インデックスと文書の詳細だけを読み取りで開ける", () => {
+    const viewer = allow(CAPABILITY_PERMISSIONS.documentsView);
+    expect(visibleNavSections(viewer).flatMap((section) => section.items.map((item) => item.href))).toEqual([
+      APP_ROUTES.fileList,
+    ]);
+    expect(firstAllowedRoute(viewer)).toBe(APP_ROUTES.fileList);
+    expect(canOpenRoute("/documents/doc-1", viewer)).toBe(true);
+    expect(canOpenRoute(APP_ROUTES.upload, viewer)).toBe(false);
+    expect(canOpenDocumentDetail(viewer)).toBe(true);
+    expect(canUseDocumentWorkspace(viewer)).toBe(false);
+    expect(canUseDocumentWorkspace(allow(MENU_PERMISSIONS.upload))).toBe(true);
+    expect(canUseDocumentWorkspace(allow(MENU_PERMISSIONS.fileList))).toBe(true);
   });
 
   it("既定の入口はチャット（ナビの先頭。`/` と同じ）、開けなければ `/`", () => {

@@ -412,7 +412,7 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
   - 種類 `ai` は AI のツールの実行。対象に業務 Agent の名前と実行の ID を入れ、引数と結果は入れない（詳細は実行履歴で見る）。
 - **書き込みは背景の thread**: 操作の応答は DB を待たない。DB の接続の障害は 300 秒まで再送し、それ以外の失敗は 1 件ずつ書き直して書けない行だけを捨てる。書けなかった件数と理由を `audit_log_lost` に出す（記録の中身は出さない）。プロセスの異常終了では、書く前の記録を失う。
 - **製品の終了**: lifespan の終わりに、接続 pool を閉じる前に `audit_log.close()` を呼ぶ。
-- **画面を開いた記録**: frontend の `usePageViewRecorder` が、開く権限（`menu.*`）が変わったときに `POST /api/audit-logs/page-views` を送る。画面の名前は backend が権限カタログから決める。
+- **画面を開いた記録**: frontend の `usePageViewRecorder` が、開く権限（`menu.*`。読み取りだけの権限など、ほかの権限で開く画面は `screenPermissions` で渡す）が変わったときに `POST /api/audit-logs/page-views` を送る。画面の名前は backend が権限カタログから決める。
 - **保存期間**: `PLATFORM_AUDIT_LOG_RETENTION_DAYS`（既定 400、0 は無期限）。書き手の thread が 1 日 1 回消す。システムテーブルの再作成では消さない。
 
 ### ユーザーの CSV からの取り込み（#7233）
