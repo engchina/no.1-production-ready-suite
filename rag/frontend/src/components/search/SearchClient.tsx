@@ -40,6 +40,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { CategoryFilterFields } from "@/components/search/CategoryFilter";
 import { categoryFilterText } from "@/components/search/category-filter";
+import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";
 import {
@@ -120,6 +121,8 @@ interface SearchRequestSnapshot {
   query: string;
   searchAnswerProfileId: string;
   generateAnswer: boolean;
+  /** 自分の個人用の資料も検索するか（#7274）。 */
+  includePersonal: boolean;
   filters: Record<string, string>;
   /** 資料を選んで検索し直したときの検索の範囲（#6053）。入力欄からの検索は持たない。 */
   scope?: SearchFileScope;
@@ -198,6 +201,7 @@ export function SearchClient() {
     undefined,
     prefill?.generateAnswer
   );
+  const [includePersonal, setIncludePersonal] = useWorkspaceState("search.includePersonalDocuments", true);
   const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
   // 対象の検索・回答プロファイルは 1 つ（#635）。チャットと同じく ID を 1 つだけ作業状態に残す。
   const [searchAnswerProfileId, setSearchAnswerProfileId] = useWorkspaceState<string | null>(
@@ -295,6 +299,7 @@ export function SearchClient() {
       query: trimmed,
       searchAnswerProfileId,
       generateAnswer,
+      includePersonal,
       filters: buildSearchFilters({
         classification,
         extractionFields: extractionFieldFilterValue(fieldFilter.conditions),
@@ -334,6 +339,7 @@ export function SearchClient() {
           query: request.query,
           search_answer_profile_id: request.searchAnswerProfileId,
           generate_answer: request.generateAnswer,
+          ...(request.includePersonal ? {} : { include_personal_documents: false }),
           ...searchScopeBody(request),
         },
         {
@@ -618,6 +624,7 @@ export function SearchClient() {
                       {t("search.generateAnswer.label")}
                     </label>
                   </div>
+                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" />
                 </div>
                 <p id="search-generate-answer-help" className="text-xs leading-relaxed text-fg-muted">
                   {t("search.generateAnswer.help")}

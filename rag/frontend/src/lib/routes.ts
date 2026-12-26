@@ -34,6 +34,8 @@ export const APP_ROUTES = {
   search: "/search",
   graphSearch: "/graph-search",
   wikiSearch: "/wiki-search",
+  // 個人用の資料（#7274）。詳細は `/personal-documents/<document_id>`。
+  personalDocuments: "/personal-documents",
   // 実行履歴（#1890）。詳細は `/history/<run_id>`。
   history: "/history",
   evaluation: "/evaluation",

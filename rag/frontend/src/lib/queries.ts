@@ -78,6 +78,7 @@ import {
   type ExtractionFieldsSettingsData,
   type KnowledgeBaseExtractionFieldsData,
   type SearchExtractionFieldsData,
+  type PersonalDocumentListParams,
   type PipelineSettingsData,
   type PipelineSettingsUpdate,
   type VectorIndexSettingsData,
@@ -201,6 +202,8 @@ export const queryKeys = {
   adbInfo: ["settings", "database", "adb"] as const,
   uploadStorageSettings: ["settings", "upload-storage"] as const,
   uploadPolicy: ["documents", "upload-policy"] as const,
+  personalDocuments: ["personal-documents"] as const,
+  personalDocumentUsage: ["personal-documents", "usage"] as const,
   parserAdapterSettings: ["settings", "parser-adapters"] as const,
   externalParserStatuses: ["settings", "parser-adapters", "status"] as const,
   externalParserStatus: (backend: ExternalParserBackendName) =>
@@ -2212,6 +2215,60 @@ export function useUploadPolicy() {
   return useQuery({
     queryKey: queryKeys.uploadPolicy,
     queryFn: ({ signal }) => api.getUploadPolicy({ signal }),
+  });
+}
+
+/** 自分の個人用の資料の件数・大きさと上限（#7274）。権限が無い利用者では読まない。 */
+export function usePersonalDocumentUsage(enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.personalDocumentUsage, queryFn: api.getPersonalDocumentUsage, enabled });
+}
+
+/** 個人用の資料の一覧。取り込みの途中は、文書インデックスと同じ間隔で取り直す。 */
+export function usePersonalDocuments(params: PersonalDocumentListParams, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.personalDocuments, "list", params],
+    queryFn: () => api.listPersonalDocuments(params),
+    enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) =>
+      query.state.status !== "error" && documentsHaveActiveWork(query.state.data?.items) ? ACTIVE_REFETCH_INTERVAL_MS : false,
+  });
+}
+
+export function usePersonalDocument(id: string) {
+  return useQuery({
+    queryKey: [...queryKeys.personalDocuments, "detail", id],
+    queryFn: () => api.getPersonalDocument(id),
+    refetchInterval: (query) =>
+      query.state.status !== "error" && query.state.data && documentsHaveActiveWork([query.state.data]) ? ACTIVE_REFETCH_INTERVAL_MS : false,
+  });
+}
+
+/** 個人用の資料を登録する。1 つの要求で送り、上限を超える登録は backend が保存の前に止める。 */
+export function useUploadPersonalDocuments() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ files, onProgress }: { files: File[]; onProgress?: (progress: UploadProgress) => void }) => {
+      const total = totalUploadBytes(files);
+      return api.uploadPersonalDocuments(files, (transfer) => onProgress?.(uploadProgressOf(0, total, transfer, total)));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.personalDocuments }),
+  });
+}
+
+export function useIngestPersonalDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.ingestPersonalDocument(id),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.personalDocuments }),
+  });
+}
+
+export function useDeletePersonalDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deletePersonalDocument(id),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.personalDocuments }),
   });
 }
 

@@ -29,6 +29,8 @@ export type WorkspaceField =
   | "search.extractionFields"
   | "search.advancedOpen"
   | "search.generateAnswer"
+  | "search.includePersonalDocuments"
+  | "chat.includePersonalDocuments"
   | "chat.searchAnswerProfileId"
   | "chat.conversationId"
   | "chat.composer"

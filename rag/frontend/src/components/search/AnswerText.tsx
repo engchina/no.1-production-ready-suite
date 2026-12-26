@@ -231,10 +231,11 @@ export function AnswerText({
     const section = unreadSections.find((item) => item.line === text);
     if (!section) return null;
     const query = section.page != null ? `?page=${section.page}` : "";
+    const personal = citations.some((item) => item.document_id === section.documentId && item.metadata.personal === true);
     return (
       <span className="mt-0.5 flex">
         <Link
-          to={`${APP_ROUTES.documents}/${encodeURIComponent(section.documentId)}${query}`}
+          to={`${personal ? APP_ROUTES.personalDocuments : APP_ROUTES.documents}/${encodeURIComponent(section.documentId)}${query}`}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={t("search.answerText.openUnreadSectionLabel", { section: section.label })}

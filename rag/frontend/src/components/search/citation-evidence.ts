@@ -1,5 +1,5 @@
 import { evidenceLabels, type EvidenceListItem, type EvidenceTag } from "@production-ready/ui";
-import { Layers, Paperclip } from "lucide-react";
+import { FileLock2, Layers, Paperclip } from "lucide-react";
 
 import type { RetrievedChunk } from "@/lib/api";
 import {
@@ -27,6 +27,8 @@ const WIKI_HANDOFF_ORIGINS = [
 export function citationEvidenceItem(chunk: RetrievedChunk): EvidenceListItem {
   const recipeSlot = integerMetadataValue(chunk.metadata.recipe_slot_no);
   const tags: EvidenceTag[] = [];
+  // 自分の個人用の資料の根拠（#7274）。
+  if (chunk.metadata.personal === true) tags.push({ id: "personal", value: t("personalDocuments.badge"), tone: "info", icon: FileLock2 });
   const graph = chunk.metadata.graph_origin;
   if (graph === "selected" || graph === "retrieved") tags.push({ id: "graph", value: t(graph === "selected" ? "graph.selected" : "graph.retrieved"), tone: "info" });
   const origin = WIKI_HANDOFF_ORIGINS.find(({ id }) => id === chunk.metadata.wiki_handoff_origin);

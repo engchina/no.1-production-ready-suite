@@ -28,8 +28,8 @@ from app.rag.request_context import (
     reset_audit_request_context,
     set_audit_request_context,
 )
+from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.document import IngestionJob, IngestionJobPhase, IngestionJobStatus
-from app.schemas.search_answer_profile import SearchAnswerProfileConfig
 from app.security.permissions import ALL_PERMISSION_CODES
 from tests.security_support import enable_production_auth, login
 from tests.support import AsgiTestClient

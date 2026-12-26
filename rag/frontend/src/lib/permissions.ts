@@ -11,6 +11,8 @@ export const MENU_PERMISSIONS = {
   graphSearch: "menu.graph_search",
   wikiSearch: "menu.wiki_search",
   chat: "menu.chat",
+  // 自分だけの資料の登録・表示・削除と、その資料の検索（#7274）。
+  personalDocuments: "menu.personal_documents",
   // 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
   history: "menu.history",
   searchAnswerProfiles: "menu.search_answer_profiles",

@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -15,7 +15,7 @@ from app.api.routes import personal_documents as routes
 from app.api.routes import search as search_routes
 from app.api.routes.search import _with_personal_documents
 from app.clients.object_storage import ObjectStorageClient
-from app.clients.oracle import personal_knowledge_base_id
+from app.clients.oracle import OracleClient, personal_knowledge_base_id
 from app.config import get_settings
 from app.main import app
 from app.rag.personal_documents import (
@@ -233,7 +233,7 @@ async def test_personal_knowledge_base_is_added_last(
     )
     with scope_context(AuditRequestContext(personal=PersonalScope(owner_user_uuid="me"))):
         result = await _with_personal_documents(
-            _Usage(searchable),
+            cast(OracleClient, _Usage(searchable)),
             request,
             explicit_knowledge_bases=explicit,
         )
@@ -253,7 +253,7 @@ async def test_routes_without_an_owner_do_not_add_personal_documents(
     request = SearchRequest(query="合成", knowledge_base_ids=["kb-a"])
     with scope_context(AuditRequestContext(personal=personal)):
         result = await _with_personal_documents(
-            _Usage(1),
+            cast(OracleClient, _Usage(1)),
             request,
             explicit_knowledge_bases=False,
         )
@@ -277,9 +277,10 @@ async def test_answer_from_personal_documents_is_not_copied_to_shared_data(
         return detail
 
     monkeypatch.setattr(feedback_route, "_scoped_feedback_detail", scoped)
-    oracle = Oracle()
+    fake = Oracle()
+    oracle = cast(OracleClient, fake)
     with pytest.raises(HTTPException) as error:
         await feedback_route._promotable_feedback(oracle, "f")
     assert error.value.status_code == 409
-    oracle.used = False
+    fake.used = False
     assert await feedback_route._promotable_feedback(oracle, "f") is detail

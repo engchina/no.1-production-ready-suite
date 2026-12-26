@@ -33,6 +33,8 @@ import { ChatClient } from "@/components/chat/ChatClient";
 import { GraphSearchClient } from "@/components/graph-search/GraphSearchClient";
 import { WikiSearchClient } from "@/components/wiki-search/WikiSearchClient";
 import { SearchClient } from "@/components/search/SearchClient";
+import { PersonalDocumentDetailPage } from "@/components/personal-documents/PersonalDocumentDetailPage";
+import { PersonalDocumentsClient } from "@/components/personal-documents/PersonalDocumentsClient";
 import { RunHistoryClient, RunHistoryDetailClient } from "@/components/history/RunHistoryClient";
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";
@@ -115,6 +117,8 @@ export function App() {
         <Route path={APP_ROUTES.search} element={<SearchClient />} />
         <Route path={APP_ROUTES.wikiSearch} element={<WikiSearchClient />} />
         <Route path={APP_ROUTES.graphSearch} element={<GraphSearchClient />} />
+        <Route path={APP_ROUTES.personalDocuments} element={<PersonalDocumentsClient />} />
+        <Route path={`${APP_ROUTES.personalDocuments}/:id`} element={<PersonalDocumentDetailRoute />} />
         {/* 実行履歴（チャット・RAG 検索の実行。#1890）。詳細は全幅（Agent の実行履歴と同じ型）。 */}
         <Route path={APP_ROUTES.history} element={<RunHistoryClient />} />
         <Route path={`${APP_ROUTES.history}/:runId`} element={<RunHistoryDetailRoute />} />
@@ -369,6 +373,12 @@ function DocumentDetailRoute() {
 
   // 見出し・パンくず・状態・一覧へ戻るは詳細の PageHeader が持つ（ナレッジベース・検索・回答プロファイルと同じ構成。#581）。
   return <DocumentDetailPage documentId={id} />;
+}
+
+function PersonalDocumentDetailRoute() {
+  const { id } = useParams<{ id: string }>();
+  if (!id) return <Navigate to={APP_ROUTES.personalDocuments} replace />;
+  return <PersonalDocumentDetailPage key={id} documentId={id} />;
 }
 
 function KnowledgeBaseDetailRoute() {
