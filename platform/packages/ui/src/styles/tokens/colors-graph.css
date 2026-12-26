@@ -29,4 +29,15 @@
   --color-graph-legend-fg: light-dark(var(--color-fg), var(--neutral-65));
   --color-graph-legend-border: light-dark(var(--color-accent-fg), #597ea4);
   --color-graph-legend-ring: light-dark(var(--color-accent-fg), #7195ba);
+
+  /* 数値のグラフの系列・円の区分（この順に使う。#7267）。面に対して 3:1 以上で、隣り合う色が色覚の違いに
+     依らず見分けられる並び。色だけで区別せず、模様・印・番号を併せて使う（1.4.1）。 */
+  --color-chart-1: light-dark(#257de0, #4b9bf0);
+  --color-chart-2: light-dark(#d4560f, #e76624);
+  --color-chart-3: light-dark(#009a7b, #00a888);
+  --color-chart-4: light-dark(#a87400, #d28e05);
+  --color-chart-5: light-dark(#e0508e, #e24d8b);
+  --color-chart-6: light-dark(#00800f, #0aac23);
+  --color-chart-7: light-dark(#6a4ce2, #9887ef);
+  --color-chart-8: light-dark(#dc3a3c, #eb6263);
 }

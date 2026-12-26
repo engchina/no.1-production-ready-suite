@@ -289,7 +289,7 @@ describe("処理の経過（span の木。Issue 3226）", () => {
         tool_result: {
           name: "sandbox_run",
           success: true,
-          output: { exit_code: 3, timed_out: false, stdout: "1\n", stderr: "", truncated: true, duration_ms: 1500, file_errors: [{ file_name: "c.csv", message: "ありません。" }] },
+          output: { exit_code: 3, timed_out: false, stdout: "1\n", stderr: "", truncated: true, duration_ms: 1500, file_errors: [{ file_name: "c.csv", message: "ありません。" }], table_errors: [{ file_name: "b.csv", message: "列の数が違います。" }] },
         } as never,
       })
     );
@@ -305,6 +305,7 @@ describe("処理の経過（span の木。Issue 3226）", () => {
       ["実行の時間", "1.5 秒"],
       ["出力", "上限を超えたため、途中で切れています。"],
       ["保存できなかったファイル", "c.csv: ありません。"],
+      ["表にできなかったファイル", "b.csv: 列の数が違います。"],
     ]);
   });
 });

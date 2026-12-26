@@ -5,12 +5,16 @@
 - 出力: `/workspace/output/` の、呼び出しで名前を決めたファイルだけを Run の成果物にする（形式・
   大きさ・個数の上限は、ほかのファイルを作るツールと同じ）。`..` や symlink で外を読む要求は OCI が
   断る。
+- 集計結果の表（#7267）: 受け取る CSV のうち `answer_tables` に名前を書いたものは、行と列に読んで
+  結果の `tables` に入れる。回答の表・グラフ・Excel は、この値を参照する（`answer_data`）。
+  値は CSV の文字のまま持つ。
 - Excel の library（openpyxl。純粋な Python）を zip で置く。標準のイメージには無く、外部通信を
   拒否した Project では入れられない。
 """
 
 from __future__ import annotations
 
+import csv
 import io
 import logging
 import unicodedata
@@ -41,6 +45,11 @@ logger = logging.getLogger(__name__)
 INPUT_DIR = "/workspace/input"
 OUTPUT_DIR = "/workspace/output"
 MAX_INPUT_FILES = 10
+# 回答から値を参照する表の数と大きさの上限（表の全体と参照をモデルに渡す）。
+MAX_ANSWER_TABLES = 5
+MAX_TABLE_ROWS = 100
+MAX_TABLE_COLUMNS = 12
+MAX_TABLE_CELL_CHARS = 200
 LIBRARY_PATH = "/workspace/.agent-python.zip"
 # PDF・ZIP は Sandbox から受け取らない（D-5130 の形式だけ。PDF は `pdf_create`・`pdf_edit` が作る。
 # #7197・#7198）。
@@ -123,6 +132,47 @@ def output_names(arguments: dict[str, Any], run: Any) -> list[str]:
     if names:
         check_file_count(run, MAX_FILES_PER_RUN)
     return names
+
+
+def table_names(arguments: dict[str, Any], outputs: list[str]) -> list[str]:
+    """回答から値を参照する CSV の名前。
+
+    受け取るファイルに無い・CSV でないものは、実行の前に断る。
+    """
+    names = [str(name) for name in arguments.get("answer_tables") or []]
+    if any(name not in outputs or Path(name).suffix != ".csv" for name in names):
+        raise ExternalToolError(
+            "sandbox.answer_table",
+            "answer_tables には、output_files に書いた .csv の名前だけを書いてください。",
+        )
+    return names
+
+
+def read_table(name: str, data: bytes) -> dict[str, Any]:
+    """集計結果の CSV（1 行目が列の名前）を、値を参照できる表にする。直し方は `ValueError`。"""
+    try:
+        lines = [row for row in csv.reader(io.StringIO(data.decode("utf-8-sig"))) if row]
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise ValueError("UTF-8 の CSV として読めません。") from exc
+    columns = [cell.strip() for cell in lines[0]] if lines else []
+    rows = [[cell.strip() for cell in row] for row in lines[1:]]
+    if not all(columns) or len(set(columns)) != len(columns) or not columns:
+        raise ValueError("1 行目に、空でなく重複しない列の名前を書いてください。")
+    if any(len(row) != len(columns) for row in rows):
+        raise ValueError("各行の列の数を、1 行目とそろえてください。")
+    if len(rows) > MAX_TABLE_ROWS or len(columns) > MAX_TABLE_COLUMNS:
+        raise ValueError(
+            f"表は {MAX_TABLE_ROWS} 行・{MAX_TABLE_COLUMNS} 列までです。集計した結果だけの CSV に"
+            "してください。"
+        )
+    if any(len(cell) > MAX_TABLE_CELL_CHARS for row in [columns, *rows] for cell in row):
+        raise ValueError(f"1 つの値は {MAX_TABLE_CELL_CHARS} 文字までにしてください。")
+    return {
+        "file_name": name,
+        "status": "done",
+        "columns": columns,
+        "rows": [dict(zip(columns, row, strict=True)) for row in rows],
+    }
 
 
 def save_outputs(
