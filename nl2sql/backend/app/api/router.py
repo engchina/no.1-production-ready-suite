@@ -1,6 +1,7 @@
 """業務ルーターの集約（/api 配下に include される）。"""
 
 from fastapi import APIRouter, Depends
+from pr_system_settings.chat_model import build_chat_model_router
 
 from app.api.health import router as health_router
 from app.features.mcp.router import router as mcp_router
@@ -12,12 +13,15 @@ from app.features.schema.router import router as schema_router
 from app.features.settings.router import router as settings_router
 from app.security.dependencies import authorize_api_request
 from app.security.router import router as security_router
+from app.settings import get_settings
 
 api_router = APIRouter(dependencies=[Depends(authorize_api_request)])
 api_router.include_router(health_router)
 api_router.include_router(security_router)
 api_router.include_router(nl2sql_persistence_router)
 api_router.include_router(nl2sql_router)
+# チャットで選べるモデル（3 製品共通。#7234。`/api/chat-models`）。
+api_router.include_router(build_chat_model_router(get_settings=lambda: get_settings()))
 # チャットの添付（#2517。`/api/chat-attachments`）。
 api_router.include_router(chat_attachments_router)
 api_router.include_router(nl2sql_ontology_router)

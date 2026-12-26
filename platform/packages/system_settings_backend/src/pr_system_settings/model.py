@@ -219,6 +219,8 @@ class EnterpriseAiConfiguredModel(BaseModel):
     model_id: str = Field(default="", max_length=256)
     display_name: str = Field(default="", max_length=256)
     vision_enabled: bool = False
+    # 利用者がチャットで選べるか（#7234）。未指定（#7234 より前の設定も）は選べない。
+    chat_selectable: bool = False
     # 呼び出しに使う接続（#533）。未指定（#533 より前の設定）はプライマリ接続。
     # 存在しない接続を指す値は、保存時に欄のエラーにする（`validate_enterprise_ai_connections`）。
     connection_id: str = Field(default=ENTERPRISE_AI_PRIMARY_CONNECTION_ID, max_length=64)
@@ -1960,6 +1962,7 @@ def _model_settings_document(payload: ModelSettingsPayload) -> dict[str, Any]:
                         "model_id",
                         "display_name",
                         "vision_enabled",
+                        "chat_selectable",
                         "connection_id",
                         "reasoning_effort",
                         "max_input_tokens",

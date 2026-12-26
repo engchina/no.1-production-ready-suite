@@ -17,8 +17,9 @@ import logging
 import re
 import time
 from base64 import b64encode
-from collections.abc import Callable, Mapping
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from typing import Any, Protocol, cast
 
 import httpx
@@ -264,6 +265,20 @@ class EnterpriseAiDirectClient(Protocol):
         ...
 
 
+# 実行中のチャットのジョブで利用者が選んだモデル（#7234）。空は既定のモデル。
+_chat_model: ContextVar[str] = ContextVar("nl2sql_chat_model", default="")
+
+
+@contextmanager
+def use_chat_model(model_id: str | None) -> Iterator[None]:
+    """この中の画像を扱わない呼び出しを、利用者が選んだモデルで行う。"""
+    token = _chat_model.set(model_id or "")
+    try:
+        yield
+    finally:
+        _chat_model.reset(token)
+
+
 class OciEnterpriseAiDirectClient:
     """Small synchronous HTTP client for OCI Enterprise AI LLM endpoint.
 
@@ -282,8 +297,12 @@ class OciEnterpriseAiDirectClient:
         return enterprise_ai_connection_for_model(self.settings, model_id)
 
     def model_id(self) -> str:
-        """画像を扱わない呼び出しのモデル（既定のテキストモデル、なければ Vision）。"""
-        return enterprise_ai_default_model_id(self.settings)
+        """画像を扱わない呼び出しのモデル。
+
+        チャットで利用者が選んだモデル（#7234）、無ければ既定のテキストモデル、それも無ければ
+        Vision。
+        """
+        return _chat_model.get() or enterprise_ai_default_model_id(self.settings)
 
     def generate(
         self,

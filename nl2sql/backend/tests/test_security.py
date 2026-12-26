@@ -2378,8 +2378,10 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
     # system_admin だけ）。添付のプレビューと、回答前の確認の処理の経過（#7123）は生成の権限。
     # 監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録はログインだけ。
-    assert len(mounted) == 302
-    assert len(ROUTE_PERMISSIONS) == 289
+    # チャットで選べるモデル（#7234）は生成の権限。
+    assert len(mounted) == 303
+    assert len(ROUTE_PERMISSIONS) == 290
+    assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",
         "/chat-attachments/{attachment_id}/image",

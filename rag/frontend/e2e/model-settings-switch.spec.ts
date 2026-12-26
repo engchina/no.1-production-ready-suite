@@ -398,8 +398,9 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(vision).toBeFocused();
     expect(patches).toHaveLength(0);
 
-    // Vision 対応を戻して保存すると、既定のモデル 2 つを送る。
+    // Vision 対応を戻して保存すると、既定のモデル 2 つと「チャットで選べる」（#7234）を送る。
     await page.getByRole("switch", { name: "画像入力に対応 2" }).click();
+    await page.getByRole("switch", { name: "チャットで選べる 1" }).click();
     await expect(vision).not.toHaveAttribute("aria-invalid", "true");
     await page.getByRole("button", { name: "登録モデル: 保存" }).click();
     await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
@@ -407,6 +408,7 @@ for (const scheme of ["light", "dark"] as const) {
       enterprise_ai: {
         default_text_model_id: "enterprise-vision",
         default_vision_model_id: "enterprise-vision",
+        models: [{ chat_selectable: true }, {}],
       },
     });
     await expectNoPageOverflow(page);

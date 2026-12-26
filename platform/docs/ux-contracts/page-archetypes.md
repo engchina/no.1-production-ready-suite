@@ -513,6 +513,6 @@ PageBody wide
 ### 6.3 製品ごとの違いとして残すもの
 
 - 対象の種類と選択の欄（RAG は検索・回答プロファイルの専用の欄、NL2SQL・Agent は `SearchableSelectField`）。
-- 入力欄の上の設定の行の中身（RAG「回答するモデル」、NL2SQL「生成方法」、Agent はなし）。
+- 入力欄の上の設定の行の中身（NL2SQL「生成方法」）。「回答するモデル」は 3 製品で同じ `ChatModelSelect`（D-7234）。
 - 履歴の一覧のページングは 3 製品で同じにする（#1265）。`ChatHistoryList` の `pagination` に渡し、一覧の下に共通の `Pagination`（既定 100 件 / ページ、件数「a–b / n 件」と「前へ / N / M ページ / 次へ」。1 ページなら出さない）を常に見せる。3 製品とも offset の API（NL2SQL は #1891 でカーソル型から移した）で、`type: "offset"`（`OffsetPagination`）を渡す。ページは作業状態に残し、対象を変えたら 1 ページ目へ戻す。会話が減って今のページが空になったら、最後のページへ戻す（空の案内を出さない）。「さらに読み込む」は使わない。
 - 停止の方法（RAG は回答の作成の取消の API `POST /api/chat/conversations/{conversation_id}/messages/{message_id}/cancel`。接続を切っても作成は止まらないため。#1175。NL2SQL・Agent はジョブ・Run の中止の API）。

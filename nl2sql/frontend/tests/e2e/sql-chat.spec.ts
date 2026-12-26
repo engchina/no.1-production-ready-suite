@@ -1,5 +1,6 @@
 import { inspectTraceStep } from "../../../../platform/packages/ui/e2e/trace-explorer";
 import {timelineSnapshot, timelineTypography} from "../../../../platform/packages/ui/e2e/timeline-snapshot";
+import { chooseChatModel, mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { expect, test, type Locator, type Page } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import {
@@ -2568,4 +2569,126 @@ test("読取打切りと書込欠落がある場合は、チャットと履歴�
   await expect(page.getByTestId("history-detail-timeline-partial-write-dropped")).toHaveText("一部の処理だけを記録しています。");
   await expectChatNoOverflow(page);
   await page.getByTestId("history-detail-timeline").screenshot({ path: testInfo.outputPath("history-read-and-write.png") });
+});
+
+/** チャットで選ぶ回答のモデル（3 製品共通の部品。#7234）。最後の質問を Enterprise AI とモデル B で送った会話を開く。 */
+async function setupChatModel(page: Page) {
+  const state = await setup(page);
+  state.turns.push({
+    job_id: "chat-1",
+    question: "前の質問",
+    status: "done",
+    engine: "enterprise_ai_direct",
+    model_id: "model-b",
+    created_at: now,
+    steps: [],
+    result: null,
+  });
+  return {
+    open: async () => {
+      await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+      await chooseSelectFieldOption(
+        page.getByRole("combobox", { name: "生成方法", exact: true }),
+        "enterprise_ai_direct",
+      );
+    },
+    // 要件の確認を終えると、SQL の生成のジョブを投入する。
+    send: async () => {
+      const sent = state.requests.length;
+      await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+      await page.getByRole("button", { name: "送信", exact: true }).click();
+      await confirmChatRequirement(page);
+      await expect.poll(() => state.requests.length).toBe(sent + 1);
+      return state.requests[sent];
+    },
+  };
+}
+
+test("会話の最後の質問で選んだモデルを次の質問に使い、既定へ戻せる", { tag: "@responsive" }, async ({ page }) => {
+  await mockChatModels(page);
+  const { open, send } = await setupChatModel(page);
+  await open();
+  const row = page.getByTestId("chat-model-row");
+  await expect(row.getByRole("combobox")).toContainText("モデル B");
+  expect((await send()).model_id).toBe("model-b");
+
+  await open();
+  await chooseChatModel(page, "既定");
+  expect((await send()).model_id).toBeUndefined();
+});
+
+test("前に選んだモデルが使えなくなったら、選び直すまで送れない", { tag: "@responsive" }, async ({ page }) => {
+  await mockChatModels(page, 1);
+  const { open, send } = await setupChatModel(page);
+  await open();
+  await expect(page.getByTestId("chat-model-row")).toContainText("前に選んだモデルは使えなくなりました");
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  await expect(page.getByRole("button", { name: "送信", exact: true })).toHaveAttribute("aria-disabled", "true");
+  await chooseChatModel(page, "モデル A");
+  expect((await send()).model_id).toBe("model-a");
+});
+
+test("選んだモデルが使えなくなって送信に失敗したら、選び直して再送信できる", async ({ page }) => {
+  const state = await setup(page);
+  await mockChatModels(page);
+  await page.goto("/chat");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
+  await chooseChatModel(page, "モデル B");
+  state.failSend = true;
+  await mockChatModels(page, 1);
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await confirmChatRequirement(page);
+  await expect(page.getByTestId("chat-model-row")).toContainText("前に選んだモデルは使えなくなりました");
+  state.failSend = false;
+  await chooseChatModel(page, "モデル A");
+  await page.getByRole("button", { name: "再送信" }).click();
+  await expect.poll(() => state.requests.length).toBe(2);
+  expect(state.requests.map((request) => request.model_id)).toEqual(["model-b", "model-a"]);
+});
+
+test("回答前の確認の間に再読込しても、選んだモデルで送り、再送信でも変えない", async ({ page }) => {
+  const state = await setup(page);
+  await mockChatModels(page);
+  await page.goto("/chat");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
+  await chooseChatModel(page, "モデル B");
+  const composer = page.getByRole("textbox", { name: "質問", exact: true });
+  const row = page.getByTestId("chat-model-row").getByRole("combobox");
+  await composer.fill("合成の質問");
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await expect(page.getByTestId("sql-chat-requirement")).toBeVisible();
+  await page.reload();
+  await expect(row).toContainText("モデル B");
+  state.failSend = true;
+  await confirmChatRequirement(page);
+  const retry = page.getByRole("button", { name: "再送信" });
+  await expect(retry).toBeVisible();
+  state.failSend = false;
+  await retry.click();
+  await expect.poll(() => state.requests.map((request) => request.model_id)).toEqual(["model-b", "model-b"]);
+});
+
+test("質問を送る前にやめて新しい会話を始めたら、選んだモデルを残さない", async ({ page }) => {
+  await setup(page);
+  await mockChatModels(page);
+  await page.goto("/chat");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
+  await chooseChatModel(page, "モデル B");
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await expect(page.getByTestId("sql-chat-requirement")).toBeVisible();
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toContainText("既定");
+});
+
+test("Select AI で生成するときはモデルの選択を出さない", async ({ page }) => {
+  await mockChatModels(page);
+  await (await setupChatModel(page)).open();
+  await expect(page.getByTestId("chat-model-row")).toBeVisible();
+  await chooseSelectFieldOption(
+    page.getByRole("combobox", { name: "生成方法", exact: true }),
+    "select_ai",
+  );
+  await expect(page.getByTestId("chat-model-row")).toHaveCount(0);
 });

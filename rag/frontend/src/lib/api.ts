@@ -114,7 +114,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatModelOption } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -4364,6 +4364,8 @@ export const api = {
   getSearchRunTrace: (runId: string, signal?: AbortSignal) =>
     request<TraceSnapshotData>(`/api/search/runs/${encodeURIComponent(runId)}/trace`, { signal }),
   listCompareModels: () => request<CompareModel[]>("/api/chat/models"),
+  /** 利用者がチャットで選べるモデル（3 製品共通。#7234）。 */
+  listChatModels: () => request<ChatModelOption[]>("/api/chat-models"),
   listEvaluationModels: () => request<CompareModel[]>("/api/evaluation/models"),
   listSearchAnswerModels: () => request<CompareModel[]>("/api/search/models"),
   listProfileAnswerModels: () => request<CompareModel[]>("/api/search-answer-profiles/answer-models"),

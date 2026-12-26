@@ -192,6 +192,7 @@ export const queryKeys = {
   feedback: (params: FeedbackListParams) => ["feedback", params] as const,
   feedbackDetail: (id: string) => ["feedback", "detail", id] as const,
   compareModels: ["chat", "models"] as const,
+  chatModels: ["chat-models"] as const,
   searchAnswerModels: ["search", "models"] as const,
   modelSettings: ["settings", "model"] as const,
   databaseSettings: ["settings", "database"] as const,
@@ -1983,6 +1984,11 @@ export function useCompareModels(enabled = true) {
     queryFn: () => api.listCompareModels(),
     enabled,
   });
+}
+
+/** 利用者がチャットで選べるモデル（#7234）。モデル設定の保存は `ModelSettingsClient` が捨てる。 */
+export function useChatModels() {
+  return useQuery({ queryKey: queryKeys.chatModels, queryFn: () => api.listChatModels() });
 }
 
 /** RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。cache は `useCompareModels` と同じ（#1416）。 */

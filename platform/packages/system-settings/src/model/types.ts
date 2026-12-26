@@ -79,6 +79,8 @@ export interface EnterpriseAiConfiguredModel {
   model_id: string;
   display_name: string;
   vision_enabled: boolean;
+  /** 利用者がチャットで選べるか（#7234）。未指定は選べない。 */
+  chat_selectable?: boolean;
   /** 呼び出しに使う接続（#533）。未指定はプライマリ接続。存在しない接続を指すと保存時に欄のエラー。 */
   connection_id?: string;
   /** 推論（思考）の量（#1425）。未指定は既定（medium）、none は送らない。 */

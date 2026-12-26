@@ -246,8 +246,8 @@ class ChatMessageRequest(BaseModel):
     # 選んだファイルか、資料を選んで送り直すときの検索の範囲（#7188・#6053）。無ければ全体を探す。
     file_scope: ChatFileScope | None = None
     question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)
-    # 複数指定でマルチモデル比較(設定済み OCI モデル間)。空なら既定モデル 1 系統。未登録のモデルが
-    # あれば 422(落として既定のモデルで答えない。#4582)。
+    # 利用者がチャットで選んだモデル(画面は 1 つだけ送る)。空ならプロファイルか既定のモデル。
+    # 「チャットで選べる」がオフのモデルがあれば 422(落として既定のモデルで答えない。#7234)。
     model_ids: list[str] = Field(default_factory=list, max_length=5)
     # 旧 standard の検索モード(``mode``)は #595 で削除した。送られても読み捨てる。
     # 検索する件数。チャットの画面は送らず、RAG 検索の既定と同じ値を使う(#3512)。
