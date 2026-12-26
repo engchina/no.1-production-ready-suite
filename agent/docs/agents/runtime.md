@@ -72,6 +72,7 @@ updated: 2026-12-07
     - LibreOffice か字体が無いサーバーでは、ツールを渡さずに Run を続ける（イベントに理由を残す。`sandbox_run` と同じ形）。
     - 変換は、変換ごとの新しいプロファイル（マクロは無効。終わったら消す）・最小の環境変数・別の process group で動かす。LibreOffice の作業ファイルも、`TMPDIR` で変換ごとのフォルダに置いて消す。1 回 `CONVERT_TIMEOUT_SECONDS`、同時に `MAX_CONCURRENT_CONVERSIONS` 件まで。時間切れ・Run の取消では group ごと止める（`soffice` は子の process を起動するので、親だけ止めると残る）。
     - 体裁は元のファイルと同じ。字体だけは、プロファイルの置き換えの表で `PDF_FONT_NAME` にして埋め込む（元の字体 `游ゴシック` は Linux に無く、任せると中国語の字体などが混ざる）。渡す前に、開けること・ページがあること・字体が埋め込まれていることを確かめる。発表者ノートは入らない。パスワード・透かし・電子署名・PDF/A には対応しない。既存の PDF の加工は `pdf_edit`。
+    - 結果は成果物の参照（`file`）・ページの数（`page_count`）・元のファイルを残したか（`source_kept`）だけ。
   - 既存の PDF を加工するツール `pdf_edit`（#7198。`pdf_edit_tool.py`・本体は `pdf_edit.py` と子の process の `pdf_edit_worker.py`。依存は `pypdf`、透かしだけ `pdf_convert` の変換）: スキルが `control-plane:pdf_edit` を宣言した業務 Agent の Run にだけ渡る（組み込みのスキル `pdf-edit`）。既定は承認なし（副作用なしの宣言）。
     - 使える PDF は、その会話の期限内の添付と、同じ会話で作った PDF（この Run と、完了して利用者に渡した前の Run の成果物。取り下げた Run は除く）だけ。前の Run の分は、`pdf_edit` を渡す Run の指示に、ファイル名と `artifact_id` の索引を足す（`created_pdf_instructions`。新しい順に 30 件まで）。
     - 引数は、作る PDF ごとに、どの PDF のどのページをどの順・どの向きで並べるか（`files[].parts`）。結合・抜き出し・削除・並べ替え・回転はこの並べ方で表す。`split_every` は並べ終えた PDF を決まったページ数で分け、`watermark` は分ける前のページに文字を重ねる。ページは先頭を 1 と数えた番号で、範囲の外は `tool.invalid_arguments`（ページの数を返す）。
@@ -79,9 +80,9 @@ updated: 2026-12-07
     - 1 つの Run のファイルの数（`MAX_FILES_PER_RUN`）の残りに収まらないときは、ZIP 1 つにまとめる。保存の前に全部の形式・大きさを確かめ、断るときはファイルを残さない。
     - 外から来た PDF は、Agent のサーバーの process でも LibreOffice でも開かない。子の process（`python -I`。`app` を import しない・最小の環境変数・別の process group）が、メモリ・CPU 時間・書けるファイルの大きさの上限の中で加工する。同時の数の枠と、時間切れ・Run の取消での停止は `pdf_convert` と同じ（`conversion_slot`・`run_process`）。
     - 断るもの: 読めない PDF（`pdf_edit.unreadable`）、パスワードか操作の制限が付いた PDF（`pdf_edit.protected`。所有者のパスワードだけで開ける PDF も断る）、大きさの上限を超えるもの（`artifact.file_too_large`）。値の入った電子署名があれば加工し、署名が無効になることを `notice` で返す。
-    - 回転はページの向き（`/Rotate`）だけを変える。別のファイルの同じ名前の入力欄は、名前を分けて値が混ざらないようにする。透かしは文字だけの 1 ページを変換して重ね、向き・位置・濃さは固定。
+    - 回転はページの向き（`/Rotate`）だけを変える。別のファイルの同じ名前の入力欄は、名前を分けて値が混ざらないようにする。レイヤーの表示の設定も写し、隠したレイヤーを見せない。しおり・リンクは残り、PDF に埋め込まれた添付ファイル・ページ番号の表示名・文書の題などの情報は写さない。透かしは文字だけの 1 ページを変換して重ね、向き・位置・濃さは固定。
     - 根拠の判定（`tool_grounding`）では、成功した加工を調べた呼び出しに数える（数えないと、根拠なしの回答を断る設定でファイルが利用者に届かない）。
-    - 結果は成果物の参照（`file`）・ページの数（`page_count`）・元のファイルを残したか（`source_kept`）だけ。
+    - 結果は、作ったファイルの参照（`files`）・できた PDF の数（`pdf_count`）とページの数（`page_counts`）・ZIP にまとめたか（`zipped`）と、署名があったときの `notice` だけ。
   - Sandbox でコマンドを実行するツール `sandbox_run`（#5128・#5129。`sandbox.py`）: スキルが `control-plane:sandbox_run` を宣言した業務 Agent の Run に、Sandbox を使えるときだけ渡す（組み込みのスキル `command-run`）。既定の判定は承認（1 回ごと）。Run ごとの上限は `AGENT_MAX_SANDBOX_CALLS_PER_RUN`。
     - 使えない（オフ・未設定・Project で無効・権限なし・OCI に接続できない）間は渡さず、Run は続ける（イベントに理由を残す。渡していないツールの理由は `unavailable`）。設定は「実行環境」の画面で管理者が変え、定義の保存先（種類 `sandbox`）に残す。
     - sandbox は Run に 1 つで、表示名 `agent-run-<Run の ID>` で引く（対応表を持たない）。呼び出しのたびに、その後 30 分は残るように期限を延ばすので、承認・確認を待つ間も残る。残っていなければ作り直し、前のファイルが無いことを結果の `notice` で伝える。

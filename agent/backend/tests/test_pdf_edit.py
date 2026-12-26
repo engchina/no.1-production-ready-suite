@@ -140,6 +140,68 @@ def test_only_a_filled_signature_is_reported() -> None:
     assert _edit([unsigned, signed], _file(_part(0), _part(1))).signed == [1]
 
 
+def _layered(text: str, *, base_state: str, listed: str) -> bytes:
+    """既定で隠すレイヤーの文字と、見せるレイヤーの文字がある PDF（`listed` は設定の書き方）。"""
+    writer = PdfWriter(clone_from=io.BytesIO(_text_page()))
+    layers = {
+        name: writer._add_object(
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/OCG"),
+                    NameObject("/Name"): TextStringObject(name),
+                }
+            )
+        )
+        for name in ("hidden", "shown")
+    }
+    resources: Any = writer.pages[0]["/Resources"]
+    resources[NameObject("/Properties")] = DictionaryObject(
+        {NameObject(f"/{name}"): layer for name, layer in layers.items()}
+    )
+    content = StreamObject()
+    content.set_data(
+        "".join(
+            f"/OC /{name} BDC BT /F1 12 Tf 20 {y} Td ({text}-{name}) Tj ET EMC\n"
+            for name, y in (("hidden", 20), ("shown", 60))
+        ).encode()
+    )
+    writer.pages[0][NameObject("/Contents")] = writer._add_object(content)
+    writer.root_object[NameObject("/OCProperties")] = DictionaryObject(
+        {
+            NameObject("/OCGs"): ArrayObject(layers.values()),
+            NameObject("/D"): DictionaryObject(
+                {
+                    NameObject("/BaseState"): NameObject(base_state),
+                    NameObject(listed): ArrayObject(
+                        [layers["hidden" if listed == "/OFF" else "shown"]]
+                    ),
+                }
+            ),
+        }
+    )
+    return save(writer)
+
+
+def test_hidden_layers_stay_hidden() -> None:
+    """隠したレイヤーは、設定の書き方が違うファイルをつないでも隠れたまま。"""
+    sources = [
+        _layered("a", base_state="/ON", listed="/OFF"),
+        _layered("b", base_state="/OFF", listed="/ON"),
+        save(numbered_pdf(1)),
+    ]
+    data = _edit(sources, _file(_part(0), _part(1), _part(2), _part(0))).files[0].data
+    reader = PdfReader(io.BytesIO(data))
+    properties: Any = reader.root_object["/OCProperties"]
+    hidden = set(properties["/D"]["/OFF"])
+    assert len(hidden) == 2 and len(properties["/OCGs"]) == 4
+    # ページが使うレイヤーと、設定のレイヤーが同じもの。
+    for number in (0, 1, 3):
+        used: Any = reader.pages[number]["/Resources"]
+        assert used["/Properties"].raw_get("/hidden") in hidden
+        assert used["/Properties"].raw_get("/shown") not in hidden
+        assert used["/Properties"].raw_get("/shown") in properties["/OCGs"]
+
+
 def _encrypted(user: str) -> bytes:
     writer = numbered_pdf(1)
     writer.encrypt(user, "synthetic-owner")

@@ -227,6 +227,36 @@ def _plan(item: dict[str, Any], number: int, sources: _Sources, marks: Any) -> l
     return [(*step, index in marked) for index, step in enumerate(chosen)]
 
 
+def _copy_layers(writer: PdfWriter, reader: PdfReader) -> None:
+    """レイヤーの表示の設定を足す（`append` は写さず、隠したレイヤーが見えてしまう）。
+
+    ページと一緒に写したレイヤーは、`clone` が同じ写しを指す。設定はファイルに 1 つだけなので、
+    既定で隠すレイヤーを `/OFF` にそろえてつなぐ。
+    """
+    layers = reader.root_object.get("/OCProperties")
+    if layers is None:
+        return
+    copied: Any = layers.get_object().clone(writer)
+    config = copied["/D"].get_object()
+    groups = copied["/OCGs"].get_object()
+    lists = {
+        name: list(config[name].get_object())
+        for name in ("/ON", "/OFF", "/Order", "/AS", "/RBGroups", "/Locked")
+        if name in config
+    }
+    shown = lists.pop("/ON", [])
+    if config.get("/BaseState") == "/OFF":
+        lists["/OFF"] = [group for group in groups if group not in shown]
+    if "/OCProperties" not in writer.root_object:
+        writer.root_object[NameObject("/OCProperties")] = DictionaryObject(
+            {NameObject("/OCGs"): ArrayObject(), NameObject("/D"): DictionaryObject()}
+        )
+    merged: Any = writer.root_object["/OCProperties"]
+    merged["/OCGs"].extend(groups)
+    for name, values in lists.items():
+        merged["/D"].setdefault(NameObject(name), ArrayObject()).extend(values)
+
+
 def _build(steps: Sequence[_Step], sources: _Sources, watermark: _Watermark | None) -> PdfWriter:
     writer = PdfWriter()
     start = 0
@@ -245,6 +275,9 @@ def _build(steps: Sequence[_Step], sources: _Sources, watermark: _Watermark | No
                     written = writer.pages[index]
                     written[NameObject("/Rotate")] = NumberObject((written.rotation + rotate) % 360)
             start += len(pages)
+    for source in dict.fromkeys(step[0] for step in steps):
+        with _reading(source):
+            _copy_layers(writer, sources.readers[source])
     if watermark is not None:
         watermark.stamp(writer, [writer.pages[i] for i, step in enumerate(steps) if step[3]])
     return writer
