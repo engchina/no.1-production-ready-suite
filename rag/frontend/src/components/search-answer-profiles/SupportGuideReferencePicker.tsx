@@ -1,7 +1,7 @@
 import { DocumentPickerSheet } from "@/components/documents/DocumentPickerSheet";
 import { t } from "@/lib/i18n";
 import { initialLoadError, useSearchAnswerProfile } from "@/lib/queries";
-import { referenceRowFromDocument, type ReferenceForm } from "@/lib/support-guide-form";
+import { referenceFromDocument, type ReferenceForm } from "@/lib/support-guide-form";
 
 /**
  * 業務ガイドの資料を選んで足すシート（ナレッジベースの「文書を追加」と同じ `DocumentPickerSheet`。#2749・#5279）。
@@ -46,7 +46,7 @@ export function SupportGuideReferencePicker({
       onScopeRetry={() => void profile.refetch()}
       unavailableReason={(document) => (added.has(document.id) ? t("documentPicker.alreadyAdded") : undefined)}
       maxSelection={maxSelection}
-      onSubmit={(documents) => onAdd(documents.map(referenceRowFromDocument))}
+      onSubmit={(documents) => onAdd(documents.map(referenceFromDocument))}
       onClose={onClose}
     />
   );

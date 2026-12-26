@@ -55,8 +55,9 @@ ANSWER_TOOLS = (RAG_CHAT_TOOL, RAG_SEARCH_TOOL)
 # rag_retrieve_evidence にも入れて 46〔rag_search の出力の形は 45 と同じ〕。#5339 で足した
 # rag_chat の出力の形は 46 の rag_search と同じ。#5352 で rag_retrieve_evidence・
 # rag_lookup_guides を削除し、rag_search を基本の検索にして登録済みQ&A・確認・業務ガイドの項目を
-# 外して 47（採点が読む項目は同じ）。
-RAG_SEARCH_SCHEMA_VERSION = 50
+# 外して 47（採点が読む項目は同じ）。#7229 で業務ガイドの条件の状態・扱いなどを削除し、条件の id を
+# guide:<業務ガイドの id>:<確認の id> にして 51（採点が読む項目は同じ）。
+RAG_SEARCH_SCHEMA_VERSION = 51
 # 返す根拠の上限（契約の evidence_limit の maximum）。
 DEFAULT_EVIDENCE_LIMIT = 50
 MAX_EVIDENCE_LIMIT = 50

@@ -143,8 +143,7 @@ def test_guide_step_summary_slot_is_filled_within_the_step_reference_range(monke
         [
             {
                 "id": "s1",
-                "title": "合成の参照",
-                "retrieval_hints": ["参照H"],
+                "title": "参照H",
                 "references": [{"document_id": "D", "page_ranges": [{"page_start": 3, "page_end": 8}]}],
             }
         ],

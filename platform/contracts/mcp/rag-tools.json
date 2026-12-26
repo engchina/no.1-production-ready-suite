@@ -923,17 +923,6 @@
                 "title": "Label",
                 "type": "string"
               },
-              "state": {
-                "default": "unknown",
-                "description": "条件の状態（known=分かっている / unknown=分からない / conflicting=質問に複数の値が出ていて決められない。値は candidates）。",
-                "enum": [
-                  "known",
-                  "unknown",
-                  "conflicting"
-                ],
-                "title": "State",
-                "type": "string"
-              },
               "value": {
                 "anyOf": [
                   {
@@ -944,6 +933,7 @@
                   }
                 ],
                 "default": null,
+                "description": "分かっている答え。",
                 "title": "Value"
               },
               "source": {
@@ -956,29 +946,8 @@
                   }
                 ],
                 "default": null,
-                "description": "user=利用者が答えた / question=質問の文から読んだ / document=回答の根拠の画面の図から決めた。",
+                "description": "user=利用者が答えた / question=質問の文から読んだ。",
                 "title": "Source"
-              },
-              "handling": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "不明のときの扱い（ask=確かめる / branch=分岐 / handoff=人へ）。",
-                "title": "Handling"
-              },
-              "candidates": {
-                "description": "state=conflicting のとき、質問に出た値。",
-                "items": {
-                  "type": "string"
-                },
-                "title": "Candidates",
-                "type": "array"
               }
             },
             "required": [
@@ -1004,12 +973,11 @@
                 "type": "string"
               },
               "decision": {
-                "description": "answer=条件がそろった / branch=分岐で答えた / clarify=確かめる / handoff=人へ。",
+                "description": "answer=条件がそろった / branch=場合ごとに分けて答えた / clarify=確かめる。",
                 "enum": [
                   "answer",
                   "branch",
-                  "clarify",
-                  "handoff"
+                  "clarify"
                 ],
                 "title": "Decision",
                 "type": "string"
@@ -1022,24 +990,11 @@
                 "type": "array"
               },
               "unknown_conditions": {
-                "description": "確かめる・分岐する・引き継ぐ条件（不明・矛盾）。",
                 "items": {
                   "$ref": "#/$defs/GuideCondition"
                 },
                 "title": "Unknown Conditions",
                 "type": "array"
-              },
-              "applicability": {
-                "additionalProperties": {
-                  "enum": [
-                    "matched",
-                    "unverified"
-                  ],
-                  "type": "string"
-                },
-                "description": "値のある適用範囲の項目（business_domains / object_types / versions）ごとの状態。matched=質問・絞り込みの手がかりと合った / unverified=手がかりが無く確かめていない。空の項目は制限なし（出さない）。手がかりと合わないガイドは返さない。",
-                "title": "Applicability",
-                "type": "object"
               }
             },
             "required": [
@@ -1434,7 +1389,7 @@
         "description": "RAG チャットの経路の回答と根拠。",
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1695,7 +1650,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -2075,7 +2030,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2482,7 +2437,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2896,7 +2851,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3320,7 +3275,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3734,7 +3689,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3918,7 +3873,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4039,7 +3994,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4227,7 +4182,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -4639,7 +4594,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -5108,7 +5063,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -5895,7 +5850,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6157,7 +6112,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -6291,7 +6246,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -7516,7 +7471,7 @@
         "description": "rag_search の回答と根拠（基本の検索）。",
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -7866,7 +7821,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 50,
+            "default": 51,
             "title": "Schema Version",
             "type": "integer"
           },

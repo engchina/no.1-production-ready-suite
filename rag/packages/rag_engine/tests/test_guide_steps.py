@@ -57,11 +57,10 @@ def plan(*steps: dict[str, Any]) -> GuidePlan:
     return result
 
 
-STEP_A = {"id": "s1", "title": "画面 A で設定を変える", "retrieval_hints": ["画面 A"]}
+STEP_A = {"id": "s1", "title": "画面 A で設定を変える"}
 STEP_B = {
     "id": "s2",
     "title": "画面 B で反映する",
-    "retrieval_hints": ["画面 B", "反映"],
     "references": [{"document_id": "doc-b", "title": "文書 B", "page_ranges": [{"page_start": 4, "page_end": 6}]}],
 }
 
@@ -89,12 +88,14 @@ def test_plan_from_payload_reads_sheet_row_ranges_apart_from_pages() -> None:
     assert result.steps[0].references[0].to_payload()["page_ranges"] == []
 
 
-def test_step_queries_use_question_and_hints_or_title() -> None:
-    steps = plan(STEP_A, {"id": "s3", "title": "題名だけの手順"}).steps
+def test_step_queries_use_question_and_title() -> None:
+    # 検索文は題名（手順の 1 行目）だけを使い、手順の内容の全文は使わない。
+    step = plan({**STEP_A, "purpose": "画面 A で設定を変える\n値は一覧から選ぶ"}).steps[0]
 
-    assert step_queries(QUESTION, steps[0]) == (f"{QUESTION} 画面 A", (f"{QUESTION} 画面 A", "画面 A"))
-    # 手がかりが無ければ手順の題名で探す。
-    assert step_queries(QUESTION, steps[1])[0] == f"{QUESTION} 題名だけの手順"
+    assert step_queries(QUESTION, step) == (
+        f"{QUESTION} 画面 A で設定を変える",
+        (f"{QUESTION} 画面 A で設定を変える", "画面 A で設定を変える"),
+    )
 
 
 def test_planned_searches_give_every_step_one_search_before_second_ones() -> None:
@@ -214,8 +215,8 @@ def test_search_guide_steps_cuts_every_search_to_chunks_per_step(monkeypatch: py
     calls = _patch_search(
         monkeypatch,
         {
-            f"{QUESTION} 画面 A": context(parent("a1")),
-            f"{QUESTION} 画面 B 反映": context(parent("b-top")),
+            f"{QUESTION} 画面 A で設定を変える": context(parent("a1")),
+            f"{QUESTION} 画面 B で反映する": context(parent("b-top")),
             "reference": context(_paged("b-page", "doc-b", 5)),
         },
     )
@@ -224,7 +225,7 @@ def test_search_guide_steps_cuts_every_search_to_chunks_per_step(monkeypatch: py
         context(parent("a1"), parent("other")), _settings(guide_step_chunks_per_step=3), plan(STEP_A, STEP_B)
     )
 
-    assert [q for q, _ in calls] == [f"{QUESTION} 画面 A", f"{QUESTION} 画面 B 反映", f"{QUESTION} 画面 B 反映"]
+    assert [q for q, _ in calls] == [f"{QUESTION} {title}" for title in (STEP_A["title"], STEP_B["title"], STEP_B["title"])]
     options = _patch_search.options  # type: ignore[attr-defined]
     assert {item["top_k"] for item in options} == {3}
     assert all(item["fill"] is False and "max_records" not in item for item in options)
@@ -257,8 +258,8 @@ def test_finish_guide_steps_links_step_sources_after_the_merge(monkeypatch: pyte
     _patch_search(
         monkeypatch,
         {
-            f"{QUESTION} 画面 A": context(parent("a1")),
-            f"{QUESTION} 画面 B 反映": context(parent("b-top")),
+            f"{QUESTION} 画面 A で設定を変える": context(parent("a1")),
+            f"{QUESTION} 画面 B で反映する": context(parent("b-top")),
             "reference": context(_paged("b-page", "doc-b", 5)),
         },
     )

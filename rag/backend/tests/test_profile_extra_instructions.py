@@ -35,9 +35,10 @@ from app.rag.search_answer_profile_config import (
     parse_search_answer_profile_config,
     resolve_search_answer_profile_settings,
 )
-from app.rag.support_guide_query import build_guide_query
+from app.rag.support_guide_select import SelectedGuide
 from app.schemas.search import RetrievedChunk, SearchMode, SearchRequest
 from tests.search_answer_profile_support import FakeKnowledgeOracle
+from tests.support_guide_support import GUIDES
 from tests.test_answer_engine import (
     FakeGenAi,
     RewriteLlm,
@@ -46,7 +47,6 @@ from tests.test_answer_engine import (
     _nfkc,
 )
 from tests.test_small_talk_skip import FakeLlm
-from tests.test_support_guide_runtime import GUIDES
 
 QUESTION = "受注の登録方法は？"
 SUFFIX = "根拠の章の番号を書いてください。"
@@ -582,17 +582,17 @@ class _GuideStore:
 async def test_entry_resolves_the_fields_and_matches_guides_on_the_user_question(
     monkeypatch: pytest.MonkeyPatch, flow: AnswerFlow
 ) -> None:
-    """入口は足す文を Settings に解決するだけで、質問は変えない。業務ガイドの照合は利用者の質問。"""
+    """入口は足す文を Settings に解決するだけで、質問は変えない。業務ガイドは利用者の質問で選ぶ。"""
     guide_texts: list[str] = []
 
-    async def spy_build(*args: Any, **kwargs: Any) -> Any:
-        guide_texts.append(args[4])
-        return await build_guide_query(*args, **kwargs)
+    async def select(_guides: Any, text: str, *_args: Any, **_kwargs: Any) -> SelectedGuide:
+        guide_texts.append(text)
+        return SelectedGuide()
 
     fake = _ProfileOracle(support_guide_enabled=True)
     monkeypatch.setattr(search_route, "OracleClient", lambda: fake)
     monkeypatch.setattr(search_route, "SupportGuideStore", _GuideStore)
-    monkeypatch.setattr(search_route, "build_guide_query", spy_build)
+    monkeypatch.setattr(search_route, "select_guide", select)
 
     request = SearchRequest(query=QUESTION, search_answer_profile_id="bv-1")
     resolved, settings, _, applied = await search_route._resolve_query_context(

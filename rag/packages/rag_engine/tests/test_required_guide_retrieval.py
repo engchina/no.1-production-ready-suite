@@ -49,7 +49,7 @@ def test_five_reference_bodies_are_all_merged_without_a_reference_cap(monkeypatc
     assert all(keys for _, _, keys in sources)
     acquisition = trace["required_acquisition"]
     assert acquisition["incomplete_target_ids"] == []
-    assert a._guide_acquisition_notices(trace) == ()
+    assert a._guide_acquisition_notices(trace, _refs(5)) == ()
     assert all(row["retained_body_chars"] > 0 and row["scope_coverage"] == "unknown" for row in acquisition["targets"])
 
 
@@ -130,7 +130,9 @@ def test_candidate_missing_from_the_final_context_remains_an_explicit_acquisitio
     assert row["candidate_source_ids"] == ["run:new"]
     assert row["retained_source_ids"] == [] and row["retained_body_chars"] == 0
     assert trace["required_acquisition"]["incomplete_step_ids"] == ["s0"]
-    assert a._guide_acquisition_notices(trace)
+    # 本文には手順の id ではなく題名を出す。
+    [notice] = a._guide_acquisition_notices(trace, guide)
+    assert "合成工程0" in notice and "s0" not in notice
 
 
 def test_empty_search_is_not_evidence_that_reference_has_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:

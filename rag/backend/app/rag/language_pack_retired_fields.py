@@ -326,6 +326,10 @@ RETIRED_4784_FIELDS = (
 RETIRED_5515_LABEL_FIELDS = frozenset(
     {"whole_document", "graph_contains", "graph_document", "graph_section"}
 )
+# 業務ガイドを簡素化して(#7229)、読まれなくなった承認の案内の文と、回答の過程の見出しの語。
+RETIRED_7229_ANSWER_LABEL_FIELDS = frozenset({"guide_approval_template"})
+RETIRED_7229_SECTIONS = frozenset({"guide_import_cues"})
+RETIRED_7229_FIELDS = RETIRED_7229_ANSWER_LABEL_FIELDS | RETIRED_7229_SECTIONS
 _RETIRED_BY_SECTION = {
     "question_cues": (
         RETIRED_QUESTION_CUE_FIELDS
@@ -338,6 +342,7 @@ _RETIRED_BY_SECTION = {
         | RETIRED_QUESTION_WORD_ANSWER_LABEL_FIELDS
         | RETIRED_CRAG_ANSWER_LABEL_FIELDS
         | RETIRED_4784_ANSWER_LABEL_FIELDS
+        | RETIRED_7229_ANSWER_LABEL_FIELDS
     ),
     "answer_check_cues": (
         RETIRED_ANSWER_CHECK_CUE_FIELDS
@@ -365,6 +370,7 @@ _ALL_RETIRED_SECTIONS = (
     | RETIRED_UNREAD_SECTIONS
     | RETIRED_QUESTION_WORD_SECTIONS
     | RETIRED_4784_SECTIONS
+    | RETIRED_7229_SECTIONS
 )
 # 取込の項目(`ingest=True`)を含む、廃止した項目と節。これを消した版だけ `ingest_hash` が変わる。
 _RETIRED_INGEST_FIELDS = {

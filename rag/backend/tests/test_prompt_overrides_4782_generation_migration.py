@@ -44,6 +44,9 @@ def test_migration_is_registered_as_destructive_and_removes_no_editable_key() ->
         "field_filter.system",
         # 画面目録の工程を廃止（#4845）。適用済みの削除対象の key は保持する。
         "screen_linking.system",
+        # 業務ガイドの条件の認識は、ガイドの選択と 1 つの段にまとめた（#7229）。
+        "support_guide_conditions.system",
+        "support_guide_conditions.answerChoice",
     }
 
 
