@@ -61,7 +61,12 @@ from app.features.agent.task_steps import (
 )
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tool_grounding import grounding_attempted, grounding_tools
-from app.features.agent.tool_loop_guard import ARGUMENT_ERROR_LIMIT, REPEAT_LIMIT
+from app.features.agent.tool_loop_guard import (
+    ARGUMENT_ERROR_LIMIT,
+    REPEAT_LIMIT,
+    TOOL_ARGUMENT_ERRORS_REPEATED_CODE,
+    TOOL_CALL_REPEATED_CODE,
+)
 from app.features.agent.tools import (
     ToolCall,
     ToolDefinition,
@@ -72,7 +77,6 @@ from app.features.agent.tools import (
     ToolResult,
     tool_registry,
 )
-from app.settings import get_settings
 
 READ = "test7266_read"
 SKILL_ID = "test7266-skill"
@@ -320,7 +324,7 @@ def test_evaluation_does_not_count_the_list(monkeypatch: MonkeyPatch) -> None:
 def test_rewriting_the_list_does_not_end_a_run_that_works(
     monkeypatch: MonkeyPatch, count: int, times: int
 ) -> None:
-    """間に作業が進んでいれば、同じ一覧・拒否された一覧が続いても Run を失敗にしない。"""
+    """間に作業を挟めば、同じ一覧・拒否された一覧を数え直し、Run を失敗にしない。"""
     turns = [[_write(f"plan-{n}", count), _read(f"read-{n}", n)] for n in range(times)]
     run = _run(monkeypatch, *turns, [assistant_message("合成の回答です。")])
 
@@ -328,13 +332,23 @@ def test_rewriting_the_list_does_not_end_a_run_that_works(
 
 
 @pytest.mark.usefixtures("agent")
-def test_only_writing_the_list_stops_at_the_turn_limit(monkeypatch: MonkeyPatch) -> None:
-    """一覧だけを書き続ける Run は、モデルの呼び出しの回数の上限で終わる。"""
-    monkeypatch.setattr(get_settings(), "agent_max_tool_calls_per_run", REPEAT_LIMIT + 2)
-    run = _run(monkeypatch, *[[_write(f"plan-{n}")] for n in range(REPEAT_LIMIT + 10)])
+@pytest.mark.parametrize(
+    ("count", "limit", "code"),
+    [
+        (2, REPEAT_LIMIT, TOOL_CALL_REPEATED_CODE),
+        (1, ARGUMENT_ERROR_LIMIT, TOOL_ARGUMENT_ERRORS_REPEATED_CODE),
+    ],
+    ids=["same-list", "rejected"],
+)
+def test_only_writing_the_list_ends_the_run(
+    monkeypatch: MonkeyPatch, count: int, limit: int, code: str
+) -> None:
+    """作業を挟まずに一覧だけを書き続ける Run は、ほかのツールと同じ回数で終わる。"""
+    turns = [[_write(f"plan-{n}", count)] for n in range(limit)]
+    run = _run(monkeypatch, [_read("read-1")], *turns, [assistant_message("合成の回答です。")])
 
-    assert (run.status, _failure_code(run)) == (RunStatus.FAILED, "runtime.max_turns_exceeded")
-    assert len(run.steps) == REPEAT_LIMIT + 3
+    assert (run.status, _failure_code(run)) == (RunStatus.FAILED, code)
+    assert len(run.steps) == limit + 1
 
 
 # ---- 数えない（step からの判定） -------------------------------------------------------------
