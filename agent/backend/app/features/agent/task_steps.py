@@ -10,17 +10,19 @@
   （`agent/frontend/src/lib/task-steps.ts`）。終わった Run に残る、終わっていない手順の見せ方も
   画面が決める。
 - 作業ではないので、処理の経過の行（span）・ツールの呼び出しの予算・回答の経路・ツールの失敗の
-  シグナル・会話の履歴の「使ったツール」・MCP の `tools_used`・評価ケースの期待するツールには
-  数えない。監査（Run の step とイベント）には残る。
+  シグナル・会話の履歴の「使ったツール」・MCP の `tools_used`・品質評価のツールの呼び出しには
+  数えない（`is_work_call`）。拒否されても、同じ応答の後ろの呼び出しを止めない。監査（Run の step と
+  イベント）には残る。
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypeGuard
 
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tools import (
     ExternalToolError,
+    ToolCall,
     ToolDefinition,
     ToolHandler,
     ToolInvocationContext,
@@ -136,6 +138,14 @@ def _update_task_steps(arguments: dict[str, Any], _: ToolInvocationContext) -> d
     return {"remaining": sum(step["status"] in {"pending", "in_progress"} for step in steps)}
 
 
+def is_work_call(call: ToolCall | None) -> TypeGuard[ToolCall]:
+    """作業として数えるツールの呼び出しか（手順の一覧の更新は数えない）。
+
+    予算・使ったツールの一覧・評価などで Run の呼び出しを数える所は、この判定を使う。
+    """
+    return call is not None and call.name != TASK_STEPS_TOOL
+
+
 def task_steps_tool() -> tuple[ToolDefinition, ToolHandler]:
     """`tool_registry` に登録する `task_steps_update`（定義と handler）。"""
     return TASK_STEPS_DEFINITION, _update_task_steps
@@ -147,5 +157,6 @@ __all__ = [
     "TASK_STEPS_DEFINITION",
     "TASK_STEPS_INPUT_SCHEMA",
     "TASK_STEPS_TOOL",
+    "is_work_call",
     "task_steps_tool",
 ]

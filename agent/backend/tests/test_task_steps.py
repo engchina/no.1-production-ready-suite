@@ -3,7 +3,7 @@
 - 一覧の全体を毎回渡して置き換える。件数・文字数・「実行中は 1 つまで」は引数の誤りにする。
 - 宣言したスキルを持つ業務 Agent の Run にだけ渡る。
 - 作業として数えない: 処理の経過の行・予算・回答の経路・根拠の判定・ツールの失敗・会話の履歴・
-  MCP の `tools_used`・評価ケースの下書き・進展の無い呼び出しの判定。
+  MCP の `tools_used`・品質評価・進展の無い呼び出しの判定・同じ応答の後ろの呼び出しの実行。
 - コードは手順を補わない: 終わっていない手順が残ったまま回答しても、記録は変えない（D-5154）。
 
 モデルは SDK の `ScriptedModel`、保存先は memory。値は合成。外部への通信はしない。
@@ -21,10 +21,17 @@ import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from pr_backend_core.chat_progress import fold_chat_progress_events
 from pytest import MonkeyPatch
+from test_evaluation import _case, _judgement
 from trace_support import run_progress_events
 
 from app.features.agent import builtin_runtime
 from app.features.agent.builtin_runtime import ModelTarget
+from app.features.agent.evaluation import (
+    EvaluationCaseResult,
+    EvaluationJob,
+    evaluation_store,
+    run_evaluation_job,
+)
 from app.features.agent.mcp_server import run_output
 from app.features.agent.router import _run_tool_names
 from app.features.agent.run_facts import run_tool_failures
@@ -205,7 +212,7 @@ def _read(call_id: str, cursor: int = 0) -> Any:
     return function_call(READ, json.dumps({"cursor": cursor}), call_id=call_id)
 
 
-def _run(monkeypatch: MonkeyPatch, *turns: Any) -> RunState:
+def _script(monkeypatch: MonkeyPatch, *turns: Any) -> None:
     model = ScriptedModel(list(turns))
     monkeypatch.setattr(
         builtin_runtime,
@@ -218,6 +225,10 @@ def _run(monkeypatch: MonkeyPatch, *turns: Any) -> RunState:
         ),
     )
     monkeypatch.setattr(builtin_runtime, "model_factory", lambda _target: model)
+
+
+def _run(monkeypatch: MonkeyPatch, *turns: Any) -> RunState:
+    _script(monkeypatch, *turns)
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(goal="合成の質問", agent_id=AGENT_ID), created_by_user_uuid=USER_UUID
     )
@@ -275,6 +286,50 @@ def test_rejected_list_is_not_a_tool_failure_or_a_progress_row(monkeypatch: Monk
     assert [step.status for step in run.steps] == [StepStatus.FAILED, StepStatus.FAILED]
     assert run_tool_failures(run) == 0
     assert TASK_STEPS_TOOL not in _progress(run)
+
+
+@pytest.mark.usefixtures("agent")
+def test_rejected_list_does_not_block_the_next_operation(monkeypatch: MonkeyPatch) -> None:
+    """同じ応答で一覧の更新が拒否されても、後ろの（読み取り専用でない）操作は実行する。"""
+    definition = tool_registry.get(READ)
+    assert definition is not None
+    write = definition.model_copy(update={"side_effects": True, "standard_auto_approve": True})
+    assert not write.trusted_read_only
+    monkeypatch.setitem(tool_registry._definitions, READ, write)
+    run = _run(
+        monkeypatch,
+        [_update("plan-1", "in_progress", "in_progress"), _read("write-1")],
+        [assistant_message("合成の回答です。")],
+    )
+
+    assert run.status == RunStatus.COMPLETED
+    assert [
+        (step.tool_call.name, step.status) for step in run.steps if step.tool_call is not None
+    ] == [(TASK_STEPS_TOOL, StepStatus.FAILED), (READ, StepStatus.COMPLETED)]
+
+
+@pytest.mark.usefixtures("agent")
+def test_evaluation_does_not_count_the_list(monkeypatch: MonkeyPatch) -> None:
+    _script(
+        monkeypatch,
+        [_update("plan-1", "in_progress", "pending"), _read("read-1")],
+        [assistant_message("合成の回答です。")],
+        _judgement("correct", 1.0, "要点を満たしています。"),
+    )
+    job = evaluation_store.create(
+        EvaluationJob(
+            agent_id=AGENT_ID,
+            agent_name="手順の一覧のテストの業務 Agent",
+            set_id="evset_7266",
+            set_name="合成の評価",
+            created_by_user_uuid=USER_UUID,
+            results=[EvaluationCaseResult(case=_case("c1", "合成の質問", "合成の回答", [READ]))],
+        )
+    )
+    anyio.run(run_evaluation_job, job.id)
+
+    [result] = evaluation_store.get(job.id).results
+    assert (result.tool_calls, result.executed_tool_calls) == ([READ], [READ])
 
 
 @pytest.mark.usefixtures("agent")

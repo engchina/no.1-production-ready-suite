@@ -47,7 +47,7 @@ from app.features.agent.clarification_cancel import (
 )
 from app.features.agent.confirmation import CONFIRMATION_TOOL as AGENT_CONFIRMATION_TOOL
 from app.features.agent.job_cancel import RUN_CANCEL_TRACE_PREFIX
-from app.features.agent.task_steps import TASK_STEPS_TOOL
+from app.features.agent.task_steps import TASK_STEPS_TOOL, is_work_call
 from app.features.agent.tools import MCP_TOOL_SEPARATOR, mcp_base_tool_name
 
 if TYPE_CHECKING:
@@ -270,9 +270,7 @@ def _executed(step: RunStep) -> bool:
 
     手順の一覧の更新（#7266）は作業ではないので数えない（消費・回答の経路・状態を残すか）。
     """
-    if step.tool_call is None or step.tool_result is None:
-        return False
-    if step.tool_call.name == TASK_STEPS_TOOL:
+    if not is_work_call(step.tool_call) or step.tool_result is None:
         return False
     if step.status not in {"completed", "failed"}:
         return False
@@ -1793,9 +1791,7 @@ def _in_flight(step: RunStep) -> bool:
     呼び先には届いている見込みが高いので消費に数える。承認を待っていた step（承認待ちのまま
     取り消した）と、Control Plane の検証は数えない。
     """
-    if step.tool_call is None or step.tool_result is not None:
-        return False
-    if step.tool_call.name == TASK_STEPS_TOOL:
+    if not is_work_call(step.tool_call) or step.tool_result is not None:
         return False
     if step.status == "running":
         return True

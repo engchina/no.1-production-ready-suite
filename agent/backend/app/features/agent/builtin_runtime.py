@@ -347,7 +347,7 @@ from app.features.agent.support_task import (
     unresolved_hops,
     unresolved_hops_message,
 )
-from app.features.agent.task_steps import task_steps_tool
+from app.features.agent.task_steps import TASK_STEPS_TOOL, task_steps_tool
 from app.features.agent.tool_arguments import (
     INVALID_ARGUMENTS_CODE,
     ArgumentError,
@@ -2101,7 +2101,11 @@ class _ToolRecorder:
         entry = self.entries.get(name)
         contract = entry.definition if entry and entry.handler else tool_registry.get(name)
         async with self.barrier.enter(contract, call_id) as ready:
-            return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+            result = await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+            if name == TASK_STEPS_TOOL:
+                # 手順の一覧の更新は作業ではない。拒否されても、後ろの操作を止めない（#7266）。
+                self.barrier.succeeded(call_id)
+            return result
 
     async def _invoke_after_wait(
         self, name: str, arguments: str, call_id: str, *, ready: bool

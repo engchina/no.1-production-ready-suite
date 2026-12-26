@@ -25,7 +25,7 @@ from app.features.agent.runtime import (
     StepStatus,
     run_answer_text,
 )
-from app.features.agent.task_steps import TASK_STEPS_TOOL
+from app.features.agent.task_steps import is_work_call
 
 # 画面で選べる集計の期間（日）。90 日を超える期間は保存した事実（Oracle）で集計する。
 REPORT_PERIOD_DAYS: tuple[int, ...] = (7, 30, 90, 180, 365)
@@ -159,7 +159,7 @@ def run_tool_failures(run: RunState) -> int:
         1
         for step in run.steps
         if step.status == StepStatus.FAILED
-        and not (step.tool_call is not None and step.tool_call.name == TASK_STEPS_TOOL)
+        and (step.tool_call is None or is_work_call(step.tool_call))
     )
     return failed + int(discovery_failed)
 

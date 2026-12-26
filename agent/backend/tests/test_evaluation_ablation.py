@@ -312,7 +312,8 @@ def test_model_call_comparison_does_not_require_complete_token_usage(
     agent: None, legacy: bool
 ) -> None:
     from app.features.agent.run_budget import RUN_BUDGET_METADATA_KEY
-    from app.features.agent.runtime import RunState, RunStatus, RunUsage
+    from app.features.agent.runtime import RunState, RunStatus, RunStep, RunUsage
+    from app.features.agent.tools import ToolCall
 
     del agent
     job = _completed()
@@ -327,8 +328,14 @@ def test_model_call_comparison_does_not_require_complete_token_usage(
         usage=RunUsage(requests=2, input_tokens=10, output_tokens=20, total_tokens=30)
         if legacy
         else None,
+        # 手順の一覧の更新は、ツールの呼び出しに数えない（#7266）。
+        steps=[
+            RunStep(run_id="run-known-calls", tool_call=ToolCall(name=name, arguments={}))
+            for name in ("task_steps_update", "rag__rag_search")
+        ],
     )
     report = ablation_report(job, [], lambda _: run)
     metrics = report["base"]["metrics"]
     assert metrics["model_calls"]["total"] == (2 if legacy else 4)
     assert metrics["tokens"]["total"] == (30 if legacy else None)
+    assert metrics["tool_calls"]["total"] == 1

@@ -43,7 +43,7 @@ from typing import Any, Literal
 
 from app.features.agent.data_scope import DATA_SCOPE_VIOLATION_CODE
 from app.features.agent.support_task import BUDGET_EXCEEDED_CODE
-from app.features.agent.task_steps import TASK_STEPS_TOOL
+from app.features.agent.task_steps import TASK_STEPS_TOOL, is_work_call
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tools import ToolPolicyDecision, ToolResult
 
@@ -202,7 +202,7 @@ def _scan(steps: Iterable[Any]) -> _Scan:
         if result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
             continue
         name = call.name
-        if name != TASK_STEPS_TOOL:
+        if is_work_call(call):
             worked += 1
             scan.tools.pop(TASK_STEPS_TOOL, None)
         counters = scan.tools.setdefault(name, _ToolCounters())

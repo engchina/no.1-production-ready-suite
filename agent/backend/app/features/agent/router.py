@@ -335,7 +335,7 @@ from app.features.agent.skills import (
     skill_registry,
 )
 from app.features.agent.storage_status import RuntimeStorageStatus, runtime_storage_status
-from app.features.agent.task_steps import TASK_STEPS_TOOL
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.templates import AGENT_TEMPLATES, AgentTemplatesData, find_template
 from app.features.agent.tool_policy_catalog import ToolPolicyToolsData, tool_policy_catalog
 from app.features.agent.tools import (
@@ -2970,11 +2970,7 @@ def _run_tool_names(run: RunState) -> list[str]:
 
     手順の一覧の更新（#7266）は、期待するツールにしない。
     """
-    names = [
-        step.tool_call.name
-        for step in run.steps
-        if step.tool_call is not None and step.tool_call.name != TASK_STEPS_TOOL
-    ]
+    names = [step.tool_call.name for step in run.steps if is_work_call(step.tool_call)]
     return list(dict.fromkeys(names))[:EVALUATION_EXPECTED_TOOLS_MAX]
 
 
