@@ -70,13 +70,9 @@ def test_oracle_schema_sql_contains_required_rag_tables() -> None:
     # 3 層モデル: per-KB binding 表は base schema から退役済み(membership + is_serving に一本化)。
     assert "CREATE TABLE rag_kb_chunk_set_bindings" not in sql
     assert "rag_chunk_sets_document_fk" in sql
-    assert "CREATE TABLE rag_search_audit" in sql
-    assert "memory_plan_id        VARCHAR2(32)" in sql
-    assert "resolver_rejected_count NUMBER(10) DEFAULT 0 NOT NULL" in sql
-    assert "CREATE TABLE rag_ingestion_audit" in sql
-    assert "parser_backend         VARCHAR2(80)" in sql
-    assert "segment_count          NUMBER(10) DEFAULT 0 NOT NULL" in sql
-    assert "failed_segment_count   NUMBER(10) DEFAULT 0 NOT NULL" in sql
+    # 検索・取込の監査の表は #7232 で廃止した。
+    assert "rag_search_audit" not in sql
+    assert "rag_ingestion_audit" not in sql
     # 文書構造索引の表は #5511 で削除した。
     assert "rag_graph_" not in sql
     assert "rag_structure_index_" not in sql
@@ -137,8 +133,6 @@ def test_oracle_schema_manifest_is_deterministic() -> None:
         "chunk_sets",
         "native_maintenance",
         "native_search_scopes",
-        "search_audit",
-        "ingestion_audit",
         "document_extraction_revisions",
         "entities",
         "section_map",
@@ -523,7 +517,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 217
+    assert len(statements) == 218
     assert all(
         statement.startswith(
             (
@@ -721,6 +715,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261225_7174_retire_graph_extras",
         "20261225_7184_retire_graph_relation_types",
         "20261226_7229_simple_support_guides",
+        "20261226_7232_retire_rag_audit_tables",
     ]
 
 

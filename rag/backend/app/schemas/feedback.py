@@ -267,16 +267,11 @@ class FeedbackItem(CurrentFeedbackItem):
 
 
 class FeedbackExecutionInfo(BaseModel):
-    """trace から取得できる検索・生成の低機密診断。"""
+    """実行履歴から読む、評価した回答の実行の情報（履歴が無い・消えたときは None）。"""
 
     outcome: str | None = None
-    search_mode: str | None = None
     elapsed_ms: float | None = None
-    retrieved_count: int | None = None
-    reranked_count: int | None = None
     citation_count: int | None = None
-    guardrail_codes: list[str] = Field(default_factory=list)
-    config_fingerprint: str | None = None
 
 
 class FeedbackDetail(FeedbackItem):

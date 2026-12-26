@@ -1917,13 +1917,8 @@ export interface FeedbackItem extends CurrentFeedbackItem {
 
 export interface FeedbackExecutionInfo {
   outcome: string | null;
-  search_mode: string | null;
   elapsed_ms: number | null;
-  retrieved_count: number | null;
-  reranked_count: number | null;
   citation_count: number | null;
-  guardrail_codes: string[];
-  config_fingerprint: string | null;
 }
 
 export interface FeedbackDetail extends FeedbackItem {

@@ -143,7 +143,6 @@ from app.parser_settings_store import ParserSettingsStore
 from app.search_defaults import SEARCH_TOP_K_DEFAULT, SEARCH_TOP_K_DEFAULT_MIN, SEARCH_TOP_K_MAX
 
 UploadStorageBackend = Literal["local", "oci"]
-AuditPersistence = Literal["log", "oracle", "both"]
 ParserAdapterBackend = Literal[
     # 廃止済みの in-process baseline。validator は local を正規化せず保持する(advanced
     # diagnostics の scorecard/staging golden gate が「常時利用可能な baseline」概念として
@@ -2424,10 +2423,6 @@ class Settings(
     audit_context_hash_salt: str = Field(
         default="",
         description="tenant/user id を監査ログへ hash 化するときの任意 salt。.env から注入する。",
-    )
-    audit_persistence: AuditPersistence = Field(
-        default="log",
-        description="RAG 監査イベントの保存先。log / oracle / both。",
     )
 
     # --- Trace export（OpenTelemetry / Langfuse gateway 連携用）---

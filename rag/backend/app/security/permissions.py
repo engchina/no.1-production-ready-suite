@@ -722,6 +722,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # チャットの添付を使うか（設定は製品ごと。#2517）。
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
+    ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),
     ("GET", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     ("PUT", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。

@@ -18,6 +18,7 @@ from pr_system_settings.system_schema import ForeignKeySpec, foreign_keys_from_c
 from app.clients.oracle import oracle_vector_index_create_sql
 from app.rag import oracle_schema, system_schema_cli
 from app.rag.oracle_schema import (
+    RETIRED_AUDIT_TABLES,
     RETIRED_STRUCTURE_INDEX_TABLES,
     oracle_schema_migration_sections,
     split_sql_statements,
@@ -767,6 +768,75 @@ def test_update_retires_structure_index_tables_with_approval() -> None:
         assert (name, "TABLE") in database.objects
 
 
+_RETIRE_AUDIT_MIGRATION = "20261226_7232_retire_rag_audit_tables"
+
+
+def test_update_retires_audit_tables_only_with_approval() -> None:
+    """検索・取込の監査の表は、承認付きの更新でだけ消え、実行履歴の表は残る（#7232・D-619）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    # 未初期化の DB には作らない。
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_AUDIT_TABLES)
+    for name in RETIRED_AUDIT_TABLES:
+        database.objects[(name, "TABLE")] = datetime.now(UTC)
+    database.migrations.pop(_RETIRE_AUDIT_MIGRATION)
+
+    pending = manager.status()["pending_destructive_migrations"]
+    assert [item["name"] for item in pending] == [_RETIRE_AUDIT_MIGRATION]
+    assert all(name in pending[0]["description"] for name in RETIRED_AUDIT_TABLES)
+    with pytest.raises(SystemSchemaError) as error:
+        manager.initialize()
+    assert error.value.code == DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED
+    assert all((name, "TABLE") in database.objects for name in RETIRED_AUDIT_TABLES)
+    assert _RETIRE_AUDIT_MIGRATION not in database.migrations
+
+    result = manager.initialize(allow_destructive=True)
+
+    assert result["status"] == "ready"
+    assert _RETIRE_AUDIT_MIGRATION in database.migrations
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_AUDIT_TABLES)
+    assert ("RAG_RUN_HISTORY", "TABLE") in database.objects
+
+
+def test_recreate_drops_retired_audit_tables() -> None:
+    """全再作成は migration を記録だけするので、監査の表は退役一覧から消す（#7232）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    for name in RETIRED_AUDIT_TABLES:
+        database.objects[(name, "TABLE")] = datetime.now(UTC)
+
+    result = manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+
+    assert result["status"] == "ready"
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_AUDIT_TABLES)
+
+
+def test_pending_old_audit_migration_gets_its_table_back_before_it_runs() -> None:
+    """監査の表を変える過去の migration が未適用なら、表を先に作り、最後に消す（#7232）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    database.migrations.pop("20260616_001_search_audit_search_mode")
+    executed = len(database.executed)
+
+    result = manager.initialize()
+
+    statements = database.executed[executed:]
+    created = next(
+        i for i, sql in enumerate(statements) if sql.startswith("CREATE TABLE RAG_SEARCH_AUDIT")
+    )
+    altered = next(
+        i
+        for i, sql in enumerate(statements)
+        if "ALTER TABLE RAG_SEARCH_AUDIT ADD CONSTRAINT" in sql
+    )
+    assert created < altered
+    assert result["status"] == "ready"
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_AUDIT_TABLES)
+
+
 # データを消す SQL（テーブルの DROP・列の DROP・行の DELETE・TRUNCATE・JSON の項目の REMOVE）。
 # `ON DELETE CASCADE` は含めない。
 _DATA_LOSS_SQL = re.compile(
@@ -833,6 +903,7 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
         "20261225_7174_retire_graph_extras",
         "20261225_7184_retire_graph_relation_types",
         "20261226_7229_simple_support_guides",
+        _RETIRE_AUDIT_MIGRATION,
     } == marked
     assert all(migration.destructive_note for migration in MIGRATIONS if migration.destructive)
     # 印は checksum（SQL だけ）に影響しない（適用済みの DB を outdated にしない）。

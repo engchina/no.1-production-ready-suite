@@ -113,7 +113,7 @@ updated: 2026-12-26
    - 検索 request ごとに Business Context Pack（検索範囲）を作る。tenant/user/role は raw 値を保存せず hash だけを持ち、document/category/knowledge base scope、`source_acl`、`document_version` を検索条件に固定する。
    - 回答の流れは検索して回答する 1 本（#4749。LLM による根拠の十分性の判定と補正検索はしない）。根拠の不足は候補 0 件の固定文とモデルの `gap` で扱う。
    - 文書と章・節の見出しのつながり（関係情報。旧「文書構造索引」）は持たない。KB の図は Wiki の案内と関連から作る「Wiki の図」（#5502。[wiki-navigation.md](./wiki-navigation.md)）で、構築・API・表（`rag_graph_*`・`rag_structure_index_*`）と参照の解決し直しの常駐の処理は #5511 で削除した。外部グラフ DB は導入しない。
-   - Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory という名前の機能と表は持たない（#595・#596）。検索の監査の表のそれらの列は、既存の監査の行を変えないために残し、既定値を書く。
+   - Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory という名前の機能と表は持たない（#595・#596）。計測の構造化ログ `rag_search_audit` のそれらの項目には既定値を出す。
 
 10. 回答生成
    - **入口の処理の順（#5099・#5100）**: 検索・検索の stream・チャットの送信・MCP（`rag_search` / `rag_chat`）は同じ `_resolve_query_context`（`app/api/routes/search.py`）を通り、(1) 基準日（`as_of`。1 回の回答で 1 回だけ決め、`Settings.rag_answer_as_of` で回答エンジンへ渡す）→ (2) 検索・回答プロファイルの解決（権限・参照 KB の展開・用語・同義語。質問の文を使わない）→ (3) 質問の文を使う最初の処理（`question_gate`。入力の安全チェック、チャットは続けて質問の補完）→ (4) 利用者が選んだ登録済みQ&Aの引き直し（`approved_faq_id`。あれば回答の工程が FAQ の回答を原文のまま返し、業務ガイド以降を通さない。#5107）→ (5) 業務ガイドの選択（下）、の順に動く。安全チェックで止めた質問は業務ガイドを選ばず、回答の工程が止めた応答を作る。通った質問は伏せた後の文だけを後へ渡し、回答の工程は入口の結果を使って質問を検査し直さない（原文は回答の工程でも検査する）。チャットは token の有無にかかわらず送信の準備で 1 回だけ補完し、回答の工程では補完し直さない。FAQ の候補（チャットは安全チェックの後に補完した質問で照合する）・確認の候補も、プロファイルを読んだ後・質問の文を使う処理の前に安全チェックを行う（`app/rag/input_guardrail.py`・`app/rag/approved_faq_answer.py::approved_faq_candidates`）。
@@ -125,7 +125,7 @@ updated: 2026-12-26
    - Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
    - LLM 契約は `python -m app.rag.enterprise_ai_probe --surface llm` で個別に検証できる。回答本文は probe artifact に保存せず、parse 成功と文字数だけを確認する。
    - 生成後に回答側の安全チェック（3 製品共通の `GuardrailPolicy.validate_answer`。有害な内容の判定と個人情報の伏せ字。工程 `answer_guardrail`）を通し、止めた・伏せた結果を `guardrail_warnings` に返す。回答と根拠の語の重なりでは警告しない（引用の実在と形式の検査は回答フローの中で行う。#4714）。
-   - `/api/search`・`/api/search/stream`・チャットの送信は、回答を LLM で生成するため `RAG_ANSWER_TIMEOUT_SECONDS`（既定・最大 1200 秒。#1425・#5280・#5862）で pipeline 実行時間を制限する（#375。品質評価の 1 ケースも同じ上限で打ち切る。#383）。通常検索は timeout 時に 504 を返す。SSE は stream 開始後に timeout した場合、HTTP status は維持して `error` event（`message` に時間切れになった工程と再試行の案内、`stage` に工程名）を返し、どちらも `rag_search_audit.error_stage=timeout` を残す。
+   - `/api/search`・`/api/search/stream`・チャットの送信は、回答を LLM で生成するため `RAG_ANSWER_TIMEOUT_SECONDS`（既定・最大 1200 秒。#1425・#5280・#5862）で pipeline 実行時間を制限する（#375。品質評価の 1 ケースも同じ上限で打ち切る。#383）。通常検索は timeout 時に 504 を返す。SSE は stream 開始後に timeout した場合、HTTP status は維持して `error` event（`message` に時間切れになった工程と再試行の案内、`stage` に工程名）を返し、どちらも計測の構造化ログ `rag_search_audit` に `error_stage=timeout` を残す。
    - 進捗の stage は `history_rewrite`（会話履歴による質問の書き換え）・`answer`（回答フロー）と、その中の入れ子の工程 `answer_step:<工程名>`（「文書検索」「Rerank」「文脈の補完」など）、検索だけの経路の `retrieval` を通知する（#375 / #593）。この知らせは時間切れの工程・MCP の進み具合に使い、画面の処理の経過は工程の span（下の処理の経過）で出す（#3226）。
    - stage は `rag_search_stage_duration_seconds` で stage 別 latency を記録する。回答フローの工程ごとの時間は `diagnostics.answer.execution_steps` に残る（負荷試験 CLI `search_load_cli` はこれで工程の p95 を集計する）。
    - レスポンスには `trace_id`、`citations`、`guardrail_warnings`、`diagnostics`、`elapsed_ms` を含める。MCP の `rag_search` は `citations` を根拠の `evidence[]`（場所・版・回答で引用したか〔`used_in_answer`〕と使われ方〔`answer_use`。該当を確認 `confirmed` / 参考 `reference`。#2040〕・切り詰めの有無）に写し、本文の続きは `rag_read_source` で読む（#1219。契約は `platform/contracts/mcp/rag-tools.json`）。
@@ -195,7 +195,6 @@ Agent（Production Control Plane）は RAG を `POST /api/mcp`（MCP の Streama
 | `rag_search_answer_profiles` | 検索・回答プロファイル（参照するナレッジベース・回答の設定） |
 | `rag_chunk_sets`・`rag_chunks`・`rag_chunk_embeddings` | 処理の単位（chunk_set）・chunk の本文と metadata・埋め込み（細い別表。#5241）。HNSW の索引は `rag_chunk_embeddings (embedding)`、全文索引は `rag_chunks (search_text)`、原生の hybrid 索引は `rag_chunks (hybrid_payload)`（[rag-engine.md の「検索の実行方式」](./rag-engine.md#検索の実行方式)） |
 | `rag_ingestion_jobs`・`rag_ingestion_segments` | 永続の取込 job と区切りごとの checkpoint |
-| `rag_search_audit`・`rag_ingestion_audit` | 検索・取込の監査（下の段落） |
 | `rag_answer_records`・`rag_conversations`・`rag_messages` | 回答の記録と会話 |
 
 document / chunk table には `tenant_id_hash` を持たせる。production（`PLATFORM_AUTH_MODE=authenticated`）では client の `X-Tenant-ID` を使わず、tenant なし（単一 tenant）で動かす。利用者と検索・回答プロファイル / ナレッジベースの対象範囲はログイン中の利用者（MCP ではサービストークンの利用者）から決め、client の `X-RAG-Allowed-*` header も使わない（#214 / #225）。local（`PLATFORM_AUTH_MODE=local`）だけは開発・検証のため、HTTP header `X-Tenant-ID` がある場合に raw tenant id を保存せず hash 化し、一覧・詳細・重複判定・retrieval を同一 tenant に閉じる（header がない場合は全体を参照できる）。同じく local では `X-RAG-Allowed-Document-Ids` / `X-RAG-Allowed-Category-Names` を付与すると、document id / category name scope を request context に保持し、document 一覧、詳細、chunk count、Oracle AI Vector Search、Oracle Text keyword search の SQL predicate に適用する。scope header が存在するが有効値がない場合は deny-all とする。
@@ -204,7 +203,7 @@ document / chunk table には `tenant_id_hash` を持たせる。production（`P
 
 **process の入口の規則（#3334）**: 要求の外で動く入口（systemd の unit・`init_script.sh` などが `python -m` で呼ぶ CLI・`pyproject.toml` の scripts・`__main__` の module・API の lifespan の task）は、範囲の条件で DB を読む前にどの context で動くかを決める。全件を扱う入口は `main` に `with_system_access` を付けるか、入口の loop を `system_access_context()` で囲む。要求から始まって全件を扱う後台の task（例: 章節の抽出規則の保存の後の全文書の作り直し）は、要求の利用者の範囲を引き継がないよう、task の中で `system_access_context()` に入る。範囲の条件を通らない入口（HTTP だけの CLI・生の接続の書き出し）は何も付けない。`tests/test_system_access_entry_points.py` が入口を機械で見つけ、import の閉包が `app.rag.request_context` に届く入口が一覧（`SYSTEM_ACCESS_ENTRY_POINTS` / `OTHER_ENTRY_POINTS`）にも `with_system_access` にも無ければ落ち、一覧の system の入口は `main` を呼んで `system_access_context` に入ることを確かめる。実行時は、文脈を作らないまま範囲の条件に来ると WARNING `no_access_context_read`（`reader` ごとに process で 1 回）を出し、黙って 0 件にしない（要求は middleware が必ず context を作るので出ない）。
 
-監査 table は query 本文、OCR 原文、tenant/user id の raw 値を保存しない。検索は `query_hash` と `query_chars`、filter key、安全チェックの code、検索件数・citation 件数、引用した文書 ID、RAG 設定 fingerprint を保存する（検索・context の内訳の一部の列〔`memory_plan_id`・`rerank_top_n`・`context_*`・`agent_memory_*` など〕は既定値を書く。既存の監査の行を変えないため列は残す。#595・#596）。回答フローの工程と根拠は回答の記録（`rag_answer_records`）に残す。tenant/user id は `tenant_id_hash` / `user_id_hash` として保存する。取込は `source_sha256` と `source_bytes` を保存し、trace id / request id でアプリログ・Langfuse・Prometheus と相関する。
+検索・取込の計測は構造化ログ `rag_search_audit`・`rag_ingestion_audit` にだけ出し、DB には保存しない（#7232）。query 本文、OCR 原文、tenant/user id の raw 値は出さない。検索は `query_hash` と `query_chars`、filter key、安全チェックの code、検索件数・citation 件数、引用した文書 ID、RAG 設定 fingerprint を出す（検索・context の内訳の一部の項目〔`memory_plan_id`・`rerank_top_n`・`context_*`・`agent_memory_*` など〕は既定値。#595）。回答フローの工程と根拠は回答の記録（`rag_answer_records`）に残す。tenant/user id は `tenant_id_hash` / `user_id_hash` として出す。取込は `source_sha256` と `source_bytes` を出し、trace id / request id でアプリログ・Langfuse・Prometheus と相関する。
 
 ## Trace export
 

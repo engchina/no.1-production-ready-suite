@@ -108,12 +108,7 @@ export const feedbackJa = {
   "feedback.detail.noCitations": "保存された根拠はありません",
   "feedback.detail.noCitationsHint": "旧データ、または引用を伴わない回答です。実行情報を確認してください。",
   "feedback.detail.outcome": "実行結果",
-  "feedback.detail.searchMode": "検索方法",
   "feedback.detail.elapsed": "処理時間",
   "feedback.detail.elapsedValue": "{count} ms",
-  "feedback.detail.retrieved": "検索件数",
-  "feedback.detail.reranked": "リランク件数",
   "feedback.detail.citationCount": "AI に渡した件数",
-  "feedback.detail.guardrail": "安全チェック",
-  "feedback.detail.fingerprint": "設定 fingerprint",
 } as const;

@@ -57,6 +57,7 @@ from app.clients.oracle import (
     oracle_error_log_fields,
 )
 from app.rag.oracle_schema import (
+    RETIRED_AUDIT_TABLES,
     RETIRED_GRAPH_TRIAL_TABLES,
     RETIRED_STRUCTURE_INDEX_TABLES,
     RETIRED_WIKI_LINK_TABLES,
@@ -176,8 +177,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     # 抽出の修訂の版（#2644）。RAG_DOCUMENT_RECIPES を参照する。
     "RAG_DOCUMENT_EXTRACTION_REVISIONS",
     "RAG_ARTIFACT_LAYERS",
-    "RAG_SEARCH_AUDIT",
-    "RAG_INGESTION_AUDIT",
     # 実体の層（#1362）。RAG_CHUNK_SETS・RAG_DOCUMENTS・RAG_CHUNKS を参照する。
     "RAG_ENTITIES",
     "RAG_ENTITY_ALIASES",
@@ -309,16 +308,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "RAG_DOC_EXT_STATUS_IDX",
     "RAG_ARTIFACT_LAYERS_PARENT_IDX",
     "RAG_ARTIFACT_LAYERS_DOCUMENT_IDX",
-    "RAG_SEARCH_AUDIT_CONFIG_IDX",
-    "RAG_SEARCH_AUDIT_CREATED_OUTCOME_IDX",
-    "RAG_SEARCH_AUDIT_QUERY_HASH_IDX",
-    "RAG_SEARCH_AUDIT_TENANT_CREATED_IDX",
-    "RAG_SEARCH_AUDIT_TRACE_IDX",
-    "RAG_INGESTION_AUDIT_DOCUMENT_CREATED_IDX",
-    "RAG_INGESTION_AUDIT_PARSER_CREATED_IDX",
-    "RAG_INGESTION_AUDIT_SOURCE_SHA256_IDX",
-    "RAG_INGESTION_AUDIT_TENANT_CREATED_IDX",
-    "RAG_INGESTION_AUDIT_TRACE_IDX",
     "RAG_ENTITIES_CHUNK_SET_IDX",
     "RAG_ENTITIES_DOCUMENT_IDX",
     "RAG_ENTITY_ALIASES_KEY_IDX",
@@ -411,6 +400,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     *((name, "TABLE") for name in RETIRED_GRAPH_EXTRA_TABLES),
     # 業務ガイドの質問の例の埋め込みの表（#7229）。
     ("RAG_SUPPORT_GUIDE_EMBEDDINGS", "TABLE"),
+    # 検索・取込の監査の表（#7232）。
+    *((name, "TABLE") for name in RETIRED_AUDIT_TABLES),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}
@@ -650,6 +641,28 @@ def pending_destructive_migrations(
     return items
 
 
+def _retired_audit_base_statements(pending: Collection[str]) -> list[str]:
+    """監査の表（#7232 で廃止）を変える過去の migration が未適用のとき、先に作る表の DDL。
+
+    中断した初期化の再開などで起きる。それらの migration は表があることを前提にし、checksum を保つ
+    ため SQL を変えられない。作った表は、廃止の migration か `_drop_retired_objects` が消す。
+    """
+
+    historical = historical_sections()
+    if not any(
+        item["name"] in pending and item["table_name"].upper() in RETIRED_AUDIT_TABLES
+        for item in historical["migrations"]
+    ):
+        return []
+    return [
+        statement
+        for section in historical["base"]
+        if section["table_name"].upper() in RETIRED_AUDIT_TABLES
+        for statement in split_sql_statements(section["sql"])
+        if _CREATE_INDEX_PATTERN.match(statement) is None
+    ]
+
+
 class SystemSchemaManager(SystemSchemaManagerBase):
     """RAG の manifest・DDL 正本・Oracle Text object を、platform の骨格（lease・台帳）に渡す。"""
 
@@ -778,6 +791,9 @@ class SystemSchemaManager(SystemSchemaManagerBase):
                 applied_names.append(migration.name)
         else:
             pending = set(before["pending_versions"])
+            self._execute_statements(
+                connection, _retired_audit_base_statements(pending.difference(applied_names))
+            )
             for migration in MIGRATIONS:
                 if migration.name not in pending or migration.name in applied_names:
                     continue
