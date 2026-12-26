@@ -7,6 +7,7 @@ guards:
   - rag/backend/tests/test_graph_authorized.py
   - rag/backend/tests/test_graph_access_oracle.py
   - rag/backend/tests/test_graph_mcp_files.py
+  - rag/backend/tests/test_graph_run_proof.py
 ---
 
 # D-7225 複数のファイルに根拠がある実体は、読めるファイルが残っていれば出す
@@ -19,6 +20,7 @@ guards:
 - 関係は、根拠の原文を今も全部読めて、両端の実体を出せるときだけ出す（D-7164 のまま）。
 - 「読めない」は、KB から外した・削除した・解析し直した・権限が無い、の 4 つ。MCP で外した資料も同じに扱う。
 - 質問の検索・隣・経路・図・名前の検索・ファイルの絞り込み・チャット・MCP で、同じ規則を使う。
+- 実行履歴の「検索時の根拠」は、検索したときに読めた根拠だけで開く。後から読める根拠が増えても開ける。検索したときの根拠を 1 つでも読めなくなったら、今までどおり開かない。
 - Graph の中身は変えない。ファイルを KB に戻すと、解析し直していなければ、再構築しなくても根拠が戻る。
 
 ## 理由
@@ -39,6 +41,7 @@ guards:
 
 ## 守るテスト
 
-- `rag/backend/tests/test_graph_access_oracle.py` で、外す・戻す・権限が無いときの実体の根拠・関係・件数を、実際の Oracle で確かめる。
+- `rag/backend/tests/test_graph_access_oracle.py` で、外す・戻す・権限が無いときの実体の根拠・関係・件数・隣・経路を、実際の Oracle で確かめる。
 - `rag/backend/tests/test_graph_authorized.py` で、変わった原文の根拠だけを実体から落とし、関係は隠すことを確かめる。
 - `rag/backend/tests/test_graph_mcp_files.py` で、MCP で選んだ資料の範囲でも同じになることを確かめる。
+- `rag/backend/tests/test_graph_run_proof.py` で、後から読める根拠が増えても実行履歴を開けることを確かめる。

@@ -542,7 +542,27 @@ async def test_a_shared_entity_stays_with_the_readable_evidence_only(graph: Grap
     )
 
     def share(conn: OracleConnectionProtocol) -> str:
-        """エンティティ 1 と関係 1 に、`other` の根拠を足す。4 の根拠は `other` だけにする。"""
+        """エンティティ 1 と関係 1 に、`other` の根拠を足す。4 の根拠は `other` だけにする。
+
+        関係 2（1→3）と 3（2→1）は、残すファイルだけに根拠がある。
+        """
+        head = graph_query.graph_head(conn, graph.a)
+        assert head
+        for number, start, end in ((2, 1, 3), (3, 2, 1)):
+            _execute(
+                conn,
+                """INSERT INTO rag_kb_graph_edges
+                (knowledge_base_id,build_id,edge_id,source_id,target_id,edge_json)
+                SELECT knowledge_base_id,build_id,:id,:s,:t,edge_json FROM rag_kb_graph_edges
+                WHERE knowledge_base_id=:kb AND edge_id=1""",
+                {"kb": graph.a, "id": number, "s": start, "t": end},
+            )
+            _execute(
+                conn,
+                f"""INSERT INTO "AI$GRAPH$REL_{head.name}"
+                (relationship_id,source_entity_id,target_entity_id) VALUES(:id,:s,:t)""",
+                {"id": number, "s": start, "t": end},
+            )
         row = _fetch_one(
             conn, "SELECT chunk_set_id,chunk_id FROM rag_chunks WHERE document_id=:d", {"d": other}
         )
@@ -609,18 +629,35 @@ async def test_a_shared_entity_stays_with_the_readable_evidence_only(graph: Grap
     mine = [graph.doc]
     whole = {"1": sorted([graph.doc, other]), "2": mine, "3": mine, "4": [other]}
     left = {"1": mine, "2": mine, "3": mine}
-    assert (await shown())[:2] == (whole, 1)
+    assert (await shown())[:2] == (whole, 3)
+    ids = {
+        node["label"].rsplit("-", 1)[1]: node["id"]
+        for node in (await graph.read(kb_ids=[graph.a], limit=30))["nodes"]
+    }
+
+    async def reached() -> None:
+        """隣と経路でも、起点・途中として残る。"""
+        near = await graph.read(endpoint="neighbors", node_id=ids["1"])
+        assert {node["id"] for node in near["nodes"]} == {ids["1"], ids["2"], ids["3"]}
+        path = await graph.read(endpoint="paths", source_id=ids["2"], target_id=ids["3"])
+        assert [found["nodes"] for found in path["paths"]] == [[ids["2"], ids["1"], ids["3"]]]
+        for data in (near, path):
+            assert other not in json.dumps(data) and len(data["edges"]) == 2
+        # 根拠を 1 つも読めない実体は、起点にもならない。
+        assert not (await graph.read(endpoint="neighbors", node_id=ids["4"]))["nodes"]
 
     await db.remove_document_from_knowledge_base(graph.a, other)
     nodes, edges, text = await shown()
-    assert (nodes, edges) == (left, 0)
+    assert (nodes, edges) == (left, 2)
     assert other not in text and secret not in text
+    await reached()
 
     await db.assign_documents_to_knowledge_base(graph.a, [other])
-    assert (await shown())[:2] == (whole, 1)
+    assert (await shown())[:2] == (whole, 3)
 
     # 権限が無いファイルも同じ。あることを示さない。
     graph.actor = replace(graph.actor, allowed_document_ids=frozenset({graph.doc}))
     nodes, edges, text = await shown()
-    assert (nodes, edges) == (left, 0)
+    assert (nodes, edges) == (left, 2)
     assert other not in text and secret not in text
+    await reached()

@@ -171,7 +171,7 @@ def _readable_sql(filters: Mapping[str, str]) -> tuple[str, dict[str, object]]:
     """今の所属・文書の版・権限で読める原文の `WITH` の並び（`members`・`readable`）。"""
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
     clauses, binds = _classification_where(filters)
-    # 選択外の正本を readable から外す。出典の分母は変えず、混在する項目全体を除く。
+    # 選択外の正本を readable から外す。混在するときの扱いは、ノードと関係で違う（D-7225）。
     for key, op in (("include_document_ids", "EXISTS"), ("exclude_document_ids", "NOT EXISTS")):
         if key in filters:
             clauses.append(
