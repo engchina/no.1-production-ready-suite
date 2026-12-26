@@ -297,6 +297,9 @@ def _sandbox_details(
         if errors := output.get("file_errors"):
             text = " / ".join(f"{item['file_name']}: {item['message']}" for item in errors)
             fields.append(("保存できなかったファイル", text))
+        if errors := output.get("table_errors"):
+            text = " / ".join(f"{item['file_name']}: {item['message']}" for item in errors)
+            fields.append(("表にできなかったファイル", text))
         if output.get("notice"):
             fields.append(("お知らせ", output["notice"]))
     texts = (

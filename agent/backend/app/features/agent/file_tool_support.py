@@ -207,8 +207,13 @@ def source_table(
     if len(selected) != 2:
         return None
     columns = [names[position] for position in selected["columns"]]
+    # 空の文字（CSV の空の値）は、値が無いものとして写す。
     return columns, [
-        [rows[position].get(column) for column in columns] for position in selected["rows"]
+        [
+            None if rows[position].get(column) == "" else rows[position].get(column)
+            for column in columns
+        ]
+        for position in selected["rows"]
     ]
 
 
