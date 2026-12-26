@@ -151,6 +151,7 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 | `--code-fg` | （スコープが供給）`--color-fg` |
 | `--code` | `--color-code-canvas` |
 | `--graph-*` | `--color-graph-*` |
+| （新設。#7267） | `--color-chart-1`〜`--color-chart-8`（数値のグラフの系列・円の区分。この順に使い、模様・印・番号を併せる） |
 | `--z-overlay` | `--z-dialog` / `--z-toast` / `--z-dropdown`（用途で振り分け） |
 
 ### 機械置換できない3件 — 必ず目視

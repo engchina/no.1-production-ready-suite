@@ -276,6 +276,10 @@ function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code
       const errors = output.file_errors.map((item) => `${item.file_name}: ${item.message}`);
       fields.push({ label: t("chat.progress.sandbox.fileError"), value: errors.join(" / ") });
     }
+    if (Array.isArray(output.table_errors)) {
+      const errors = output.table_errors.map((item) => `${item.file_name}: ${item.message}`);
+      fields.push({ label: t("chat.progress.sandbox.tableError"), value: errors.join(" / ") });
+    }
     if (typeof output.notice === "string") {
       fields.push({ label: t("chat.progress.sandbox.notice"), value: output.notice });
     }
