@@ -574,7 +574,7 @@ ai-foundations-lab の検証との照合（#512）:
 
 `evidence_flow` は関連付けた source の数・実際の回答材料の evidence ID・引用した evidence ID を分けて残す。必須手順の直接の根拠を各手順に一つずつ先に原文予算へ配り、任意の章節だけで予算を使い切らない。予算の上限自体は増やさない。`round_budget.rounds[].accepted` は草稿の採否で、`acceptance_scope=draft_selection` を記録する。監査を行わなかった要約は `summary_validation=not_run` とし、`summary_supported=true` を記録しない。
 
-業務ガイドの「人へ引き継ぐ場合」と窓口は、資料の操作の根拠と分け、業務ガイドの案内として本文に出す。窓口は検索・回答プロファイルの上書き、無ければシステム設定の「回答の注意書き」の窓口（`app/rag/answer_notice.py` の `guide_contact`）。
+業務ガイドの「人へ引き継ぐ場合」と窓口、資料に無い手順は、資料の操作の根拠と分け、「業務ガイドの案内」の節に資料の出典を付けずに出す（[D-7256](./decisions/D-7256-guide-steps-missing-from-documents.md)）。どの手順が資料に無いかはモデルが `guide_only_steps` に手順の id で返し、手順の文はコードが業務ガイドから写す。根拠が 0 件で生成しないときと、生成に失敗したときは、すべての手順を出す。窓口は検索・回答プロファイルの上書き、無ければシステム設定の「回答の注意書き」の窓口（`app/rag/answer_notice.py` の `guide_contact`）。
 
 ### 用語の検索拡張と再順位付けの境界
 

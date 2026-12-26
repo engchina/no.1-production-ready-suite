@@ -600,6 +600,7 @@ function SupportGuideForm({
                       width="full"
                       rows={3}
                       label={t("supportGuides.field.instruction")}
+                      helper={t("supportGuides.field.instructionHelp")}
                       value={row.instruction}
                       maxLength={2000}
                       required

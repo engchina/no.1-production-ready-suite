@@ -58,6 +58,14 @@ class FullAnswerWire(BaseModel):
     confidence: Literal["high", "medium", "low"] = Field(description="回答の確かさの自己申告。")
 
 
+class GuidedFullAnswerWire(FullAnswerWire):
+    """業務ガイドの手順を渡した回答。資料に無い手順は id だけを受け、手順の文はコードが業務ガイドから写す（#7256）。"""
+
+    guide_only_steps: list[str] = Field(
+        default_factory=list, description="内容の全部か一部を資料の原文で裏付けられない業務ガイドの手順の step_id。無ければ空。"
+    )
+
+
 # 印の角括弧として読む文字（半角・全角・隅付き括弧。#5091）。
 _OPEN = "[\\[［【]"
 _CLOSE = "[\\]］】]"
@@ -207,7 +215,7 @@ def lacks_citation(body: str, response_kind: str, catalog: SentUnitCatalog) -> b
     return marker is not None and response_kind in CITED_RESPONSE_KINDS and not _cited_labels(body, marker, catalog)
 
 
-def full_answer_model(catalog: SentUnitCatalog, *, question: str | None = None) -> type[BaseModel]:
+def full_answer_model(catalog: SentUnitCatalog, *, question: str | None = None, guided: bool = False) -> type[BaseModel]:
     """引用は本文の印だけで受ける。印が指せるのは、この入力に実際に提示した根拠と単位だけ。
 
     根拠に無い行のラベルは本文の不合格にせず、描画で印だけを消す（D-4714・#5693）。
@@ -233,7 +241,9 @@ def full_answer_model(catalog: SentUnitCatalog, *, question: str | None = None) 
         "cites_evidence": model_validator(mode="after")(cites_evidence),
     }
     # question は括弧の無いラベルと同じ字が質問にあるかの確認だけに使う（本文はモデルが完成させる文章。#5806・#5750）。
-    return create_model("FullAnswerWire", __base__=FullAnswerWire, __validators__=validators)
+    base = GuidedFullAnswerWire if guided else FullAnswerWire
+    model: type[BaseModel] = create_model("FullAnswerWire", __base__=base, __validators__=validators)
+    return model
 
 
 def canonical_full_answer(value: BaseModel, catalog: SentUnitCatalog) -> GroundedDraft:
@@ -263,7 +273,7 @@ def canonical_full_answer(value: BaseModel, catalog: SentUnitCatalog) -> Grounde
     draft._response_kind = draft._declared_response_kind = raw["response_kind"]
     draft._citation_snapshots = catalog.snapshots
     draft._provider_output_text = getattr(value, "_provider_output_text", None)
-    draft._full_answer = {"body": body, "groups": groups, "catalog": catalog}
+    draft._full_answer = {"body": body, "groups": groups, "catalog": catalog, "guide_only_steps": raw.get("guide_only_steps", [])}
     return draft
 
 
