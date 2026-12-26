@@ -57,4 +57,16 @@ test("SQL 生成で組み込みのテンプレートを同じ場所から選ぶ"
   await expect(question).toBeFocused();
   await page.keyboard.type("SYNTHETIC");
   await expect(question).toHaveValue("対象テーブル：SYNTHETIC\n抽出項目：\n抽出条件：");
+
+  // この画面は離れてもマウントしたまま。一覧へ移るとシートは閉じ、戻ると入力中の文が残る。
+  await page.getByTestId("question-template-open").click();
+  await picker.getByRole("link", { name: "テンプレートの一覧を開く" }).click();
+  await expect(page.getByRole("heading", { name: "質問テンプレート", level: 1 })).toBeVisible();
+  await expect(picker).toBeHidden();
+  await page.getByRole("button", { name: "新規作成" }).click();
+  await expect(page.getByRole("textbox", { name: /^名前/ })).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(question).toHaveValue("対象テーブル：SYNTHETIC\n抽出項目：\n抽出条件：");
+  await expect(picker).toBeHidden();
 });

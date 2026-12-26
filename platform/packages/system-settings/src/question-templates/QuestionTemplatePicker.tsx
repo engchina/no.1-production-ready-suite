@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type RefObject } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { TextQuote } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   ApiErrorState,
   apiErrorMessage,
@@ -72,7 +72,14 @@ export function QuestionTemplatePicker({
 }: QuestionTemplatePickerProps) {
   const confirm = useConfirm();
   const sheetId = useId();
+  const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const [openedPath, setOpenedPath] = useState(pathname);
+  // 離れてもマウントしたままの画面（NL2SQL）で、移った先の画面をシートで覆わない。
+  if (openedPath !== pathname) {
+    setOpenedPath(pathname);
+    setOpen(false);
+  }
   const [keyword, setKeyword] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);

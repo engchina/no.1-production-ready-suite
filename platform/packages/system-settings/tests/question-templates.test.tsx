@@ -160,6 +160,8 @@ it("一覧へのリンクは、製品の配備のパスの下で画面を移る"
   expect(link.getAttribute("href")).toBe("/product/question-templates");
   await click(link);
   expect(host.querySelector("output")!.textContent).toBe("/question-templates");
+  // 離れてもマウントしたままの画面でも、シートは閉じる。
+  expect(document.querySelector('[data-testid="question-template-open"]')!.getAttribute("aria-expanded")).toBe("false");
 });
 
 it.each([
