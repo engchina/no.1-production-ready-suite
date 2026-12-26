@@ -136,6 +136,14 @@ def test_existing_conversation_is_read_as_one_line_and_can_be_retried(fake: Fake
     assert _questions(_detail()) == ["q1", "q2 の直し"]
 
 
+def test_answer_without_a_question_stays_visible(fake: FakeChatOracle) -> None:
+    """前に質問が無い回答だけの会話も、空にせず回答を出す。"""
+    fake.messages["conv-b"].append(
+        StoredMessage("a0", "conv-b", "ASSISTANT", "回答だけ", created_at=datetime.now(UTC))
+    )
+    assert [item["content"] for item in _detail()["messages"]] == ["回答だけ"]
+
+
 def test_opening_a_message_shows_its_branch_without_selecting_it(fake: FakeChatOracle) -> None:
     """評価などから回答を指して開くと、その回答の分岐を出す。最後に使った分岐は変えない。"""
     _send("質問 1")

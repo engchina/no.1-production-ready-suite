@@ -53,8 +53,10 @@ def conversation_branch(messages: Sequence[StoredMessage], leaf: str | None) -> 
     for message in messages:
         if message.role == "USER":
             question = message.id
-        # reply_to の無い回答は、並びの直前の質問への回答とみなす。
-        if (message.reply_to_message_id or question) in path:
+        # reply_to の無い回答は、並びの直前の質問への回答とみなす。前に質問が無い回答は、分かれる
+        # 前のものなので、どの分岐にも入れる。
+        owner = message.reply_to_message_id or question
+        if owner is None or owner in path:
             selected.append(message)
     return ConversationBranch(tree=tree, leaf=leaf, messages=selected)
 
