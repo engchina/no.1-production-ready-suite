@@ -1079,10 +1079,17 @@
       "sha256": "f2030e8d8d69ec2813fef4705032ff35849aee78d9859474b3d2a94e13e3bf65",
       "statement_count": 1,
       "table_name": "rag_search_audit"
+    },
+    {
+      "destructive": false,
+      "name": "20261226_7271_document_info_updated_at",
+      "sha256": "bcf14074c928a02f2a501cc0c552772e0ad4227b9ecc87cd7371ca04a82e942a",
+      "statement_count": 1,
+      "table_name": "rag_documents"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "c9c6aa3afcf6bed7eab4d83a2811af2d13295b9b1a1218e43cf9eb348b1eabc6",
-  "statement_count": 219
+  "sha256": "85a7ee40d7892618f01c39f3e027097078eb60f328dc1e6ffe1b9625695742a3",
+  "statement_count": 220
 }

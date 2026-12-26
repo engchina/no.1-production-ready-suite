@@ -30,6 +30,8 @@ import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 import { useRagTraceProgress } from "@/lib/trace-progress";
 import { readWorkspace, writeWorkspace } from "@/lib/workspace-state";
+import { CategoryFilterButton } from "@/components/search/CategoryFilter";
+import { useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
 import { useFileScope, type FileCount, type PickedFile } from "@/components/search/file-scope";
 import { WikiExplorer, type WikiRunUpdate } from "./WikiExplorer";
 import { wikiApi, type WikiScope } from "./wiki-api";
@@ -117,6 +119,9 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     retry: false,
   });
   const limits = manual ? available.data : kbScope.data;
+  const categories = useCategoryScope(manual ? profileId : "");
+  // 出ている結果を絞った分類。選び直しても、検索ボタンを押すまでは前の条件のまま。
+  const [appliedCategories, setAppliedCategories] = useState<ActiveCategoryFilters>({});
   const files = useFileScope(manual ? profileId : "", limits?.file_limit);
   // 検索し直すと結果の部品は作り直されるので、候補はここで保つ。
   const [found, setFound] = useState<{ profileId: string; files: FileCount[] }>({ profileId: "", files: [] });
@@ -147,6 +152,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     // 検索し直したら、詳細の関係・原文も読み直す（検索と図は検索の回ごとに読む）。
     void client.invalidateQueries({ queryKey: ["wiki-explorer"], refetchType: "none" });
     if (screen.full) setShowQuestion(false);
+    setAppliedCategories(categories.active);
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb });
     start();
   };
@@ -247,6 +253,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
               onValueChange={(kb) => patch({ kb })}
             />
           )}
+          {profileId ? <CategoryFilterButton idPrefix="wiki" filters={categories.filters} onChange={categories.set} /> : null}
         </div>
       )}
       <div className={screen.full ? undefined : "border-t border-border pt-3"}>
@@ -361,7 +368,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
             searchButtonBusy={isSearching}
             onFiles={manual ? receiveFiles : undefined}
             files={manual ? {
-              scope: files, candidates: found.profileId === profileId ? found.files : [], onChange: changeFiles, busy: isSearching,
+              scope: files, candidates: found.profileId === profileId ? found.files : [], categories: appliedCategories, onChange: changeFiles, busy: isSearching,
               action: <AskChatButton profileId={profileId} question={state.submitted} />,
             } : undefined}
             takeRecord={() => {

@@ -23,6 +23,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import batched
 from pathlib import Path
 from time import perf_counter
 from types import MappingProxyType
@@ -109,7 +110,11 @@ from app.rag.trace_bodies import (
     trace_with_body_failures,
 )
 from app.rag.vector_index_adapter import default_vector_index_build, resolve_vector_index_adapter
-from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS, normalize_category_value
+from app.schemas.classification import (
+    CLASSIFICATION_CATEGORY_KEYS,
+    normalize_category_value,
+    parse_category_filter,
+)
 from app.schemas.common import JsonValue
 from app.schemas.document import (
     INGESTION_CONTINUATION_PHASES,
@@ -117,6 +122,7 @@ from app.schemas.document import (
     DocumentChunkView,
     DocumentClassification,
     DocumentDetail,
+    DocumentListSort,
     DocumentPreprocessArtifact,
     DocumentProcessingConfig,
     DocumentSummary,
@@ -1990,13 +1996,16 @@ class OracleClient:
         )
         return row is not None
 
-    async def accessible_document_ids(self, document_ids: Sequence[str]) -> set[str]:
+    async def accessible_document_ids(
+        self, document_ids: Sequence[str], *, categories: Mapping[str, str] | None = None
+    ) -> set[str]:
         """``document_ids`` のうち、利用者が今見られる文書の ID（保存した根拠の確かめ直し。#3252）。
 
         ``accessible_document_exists`` と同じ条件（tenant・文書 / 分類 / ナレッジベースの範囲。
         重複アップロードの正本は複製の KB で見える）を、IN の上限より少ない数ずつまとめて当てる。
-        削除した文書は行が無いので含まない。
+        削除した文書は行が無いので含まない。``categories`` は分類の条件（#7271）。
         """
+        classified, category_binds = _classification_where(categories or {}, effective_period=False)
         ids = _unique_optional_sequence(document_ids)
         readable: set[str] = set()
         for start in range(0, len(ids), _EVALUATION_LOCATION_BATCH):
@@ -2011,9 +2020,11 @@ class OracleClient:
                   AND {access_predicate}
                 """,
                     in_sql=in_sql,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
+                    access_predicate=" AND ".join(
+                        [_oracle_access_predicate_sql(alias="d"), *classified]
+                    ),
                 ),
-                _with_tenant_bind(in_binds),
+                _with_tenant_bind({**in_binds, **category_binds}),
             )
             readable.update(str(row["document_id"]) for row in rows if row.get("document_id"))
         return readable
@@ -6233,6 +6244,8 @@ class OracleClient:
         queued_phase: IngestionJobPhase | None = None,
         language_pack_status: LanguagePackDocumentStatus | None = None,
         current_release_id: str | None = None,
+        sort: DocumentListSort = DocumentListSort.FILE_NAME,
+        descending: bool = False,
     ) -> list[DocumentSummary]:
         """ドキュメント一覧を返す。
 
@@ -6249,6 +6262,8 @@ class OracleClient:
             queued_phase=queued_phase,
             language_pack_status=language_pack_status,
             current_release_id=current_release_id,
+            sort=sort,
+            descending=descending,
         )
 
     async def list_document_ids(
@@ -6260,9 +6275,11 @@ class OracleClient:
         queued_phase: IngestionJobPhase | None = None,
         language_pack_status: LanguagePackDocumentStatus | None = None,
         current_release_id: str | None = None,
+        sort: DocumentListSort = DocumentListSort.FILE_NAME,
+        descending: bool = False,
         limit: int,
     ) -> tuple[list[str], int]:
-        """一覧と同じ条件・順(ファイル名の自然順)の文書の ID を最大 ``limit`` 件と、
+        """一覧と同じ条件・順の文書の ID を最大 ``limit`` 件と、
         条件に一致する件数。
 
         一覧の「条件に一致する文書をすべて選ぶ」の一括の操作(#2674)で使う。ID だけを読む。
@@ -6285,7 +6302,7 @@ class OracleClient:
             FETCH FIRST :id_limit ROWS ONLY
             """,
                 where_sql=where_sql,
-                name_order_sql=_oracle_document_list_order_sql(),
+                name_order_sql=_oracle_document_list_order_sql(sort, descending=descending),
             ),
             {**binds, "id_limit": limit},
         )
@@ -6446,7 +6463,8 @@ class OracleClient:
                 _render_sql(
                     """
                 UPDATE rag_documents
-                SET classification = :classification
+                SET classification = :classification,
+                    info_updated_at = SYSTIMESTAMP
                 WHERE document_id = :document_id
                   AND {access_predicate}
                 """,
@@ -6466,6 +6484,61 @@ class OracleClient:
                 ),
             )
             return _select_document_detail_with_refs(connection, document_id)
+
+        return await self._run_transaction(operation)
+
+    async def change_document_categories(
+        self, document_ids: Sequence[str], categories: Mapping[str, str | None]
+    ) -> set[str]:
+        """見える文書の分類だけをまとめて変え、変えた(か、既に同じ分類の)文書を返す(#7271)。
+
+        権限は 1 件の変更と同じ。有効期間など、分類の列のほかの値はそのまま残す。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> set[str]:
+            found: set[str] = set()
+            changed: list[dict[str, object]] = []
+            for batch in batched(_unique_sequence(document_ids), 500):
+                in_sql, in_binds = _oracle_in_predicate("document_id", "document_id", batch)
+                for row in _fetch_all(
+                    connection,
+                    _render_sql(
+                        """
+                    SELECT document_id, classification
+                    FROM rag_documents
+                    WHERE {in_sql}
+                      AND {access_predicate}
+                    ORDER BY document_id
+                    FOR UPDATE
+                    """,
+                        in_sql=in_sql,
+                        access_predicate=_oracle_access_predicate_sql(),
+                    ),
+                    _with_tenant_bind(in_binds),
+                ):
+                    document_id = str(row["document_id"])
+                    found.add(document_id)
+                    before = _json_loads(row.get("classification")) or {}
+                    after = {key: value for key, value in {**before, **categories}.items() if value}
+                    if after != before:
+                        changed.append(
+                            {
+                                "document_id": document_id,
+                                "classification": _json_dumps(after) if after else None,
+                            }
+                        )
+            if changed:
+                _executemany(
+                    connection,
+                    """
+                    UPDATE rag_documents
+                    SET classification = :classification,
+                        info_updated_at = SYSTIMESTAMP
+                    WHERE document_id = :document_id
+                    """,
+                    changed,
+                )
+            return found
 
         return await self._run_transaction(operation)
 
@@ -6505,7 +6578,8 @@ class OracleClient:
                             THEN superseded_at
                         ELSE SYSTIMESTAMP
                     END,
-                    superseded_by_document_id = :superseded_by_document_id
+                    superseded_by_document_id = :superseded_by_document_id,
+                    info_updated_at = SYSTIMESTAMP
                 WHERE document_id = :document_id
                   AND {access_predicate}
                 """,
@@ -6549,7 +6623,8 @@ class OracleClient:
                 connection,
                 """
                 UPDATE rag_documents
-                SET classification = :classification
+                SET classification = :classification,
+                    info_updated_at = SYSTIMESTAMP
                 WHERE document_id = :document_id
                 """,
                 {
@@ -8723,10 +8798,10 @@ class OracleClient:
         rows_by_target: dict[int, list[dict[str, object]]] = {}
         if any(_metadata_str(a.metadata.get("chunk_set_id")) is None for a, _, _ in targets):
             raise ValueError("前後の文脈を読む起点に chunk_set_id がありません。")
-        batched = list(enumerate(targets))
+        numbered = list(enumerate(targets))
         batches = [
-            batched[start : start + _CONTEXT_ANCHOR_BATCH_SIZE]
-            for start in range(0, len(batched), _CONTEXT_ANCHOR_BATCH_SIZE)
+            numbered[start : start + _CONTEXT_ANCHOR_BATCH_SIZE]
+            for start in range(0, len(numbered), _CONTEXT_ANCHOR_BATCH_SIZE)
         ]
         # 起点が 1 回の SQL の上限を超えたときの複数回の SQL は、並行に読む(#3461)。
         with read_rows_per_round_trip(_SEARCH_FETCH_ROWS):
@@ -9558,6 +9633,7 @@ class OracleClient:
                     for document_id in unique_document_ids
                 ],
             )
+            _touch_documents(connection, unique_document_ids)
             return _to_knowledge_base_detail(knowledge_base)
 
         return await self._run_transaction(operation)
@@ -9609,6 +9685,7 @@ class OracleClient:
                     }
                 ),
             )
+            _touch_documents(connection, [document_id])
             return _to_knowledge_base_detail(knowledge_base)
 
         return await self._run_transaction(operation)
@@ -9667,6 +9744,7 @@ class OracleClient:
                     for knowledge_base_id in unique_knowledge_base_ids
                 ],
             )
+            _touch_documents(connection, [document_id])
             return [_to_knowledge_base_ref(knowledge_base) for knowledge_base in knowledge_bases]
 
         return await self._run_transaction(operation)
@@ -11212,6 +11290,8 @@ class OracleClient:
         queued_phase: IngestionJobPhase | None = None,
         language_pack_status: LanguagePackDocumentStatus | None = None,
         current_release_id: str | None = None,
+        sort: DocumentListSort = DocumentListSort.FILE_NAME,
+        descending: bool = False,
     ) -> list[DocumentSummary]:
         """Oracle document table から一覧取得する。"""
         where_sql, binds = _oracle_document_where(
@@ -11237,14 +11317,22 @@ class OracleClient:
             """,
                 columns=_DOCUMENT_LIST_COLUMNS_SQL.strip(),
                 where_sql=where_sql,
-                name_order_sql=_oracle_document_list_order_sql(),
+                name_order_sql=_oracle_document_list_order_sql(sort, descending=descending),
                 limit_clause=limit_clause,
             ),
             binds,
         )
         summaries = [
             _to_document_summary(_stored_document_from_row(row)).model_copy(
-                update={"ingestion_active": _int_value(row.get("ingestion_active")) == 1}
+                update={
+                    "ingestion_active": _int_value(row.get("ingestion_active")) == 1,
+                    "classification": (
+                        DocumentClassification.model_validate(classification)
+                        if (classification := _json_loads(row.get("classification")))
+                        else None
+                    ),
+                    "updated_at": _optional_datetime(row.get("updated_at")),
+                }
             )
             for row in rows
         ]
@@ -12975,7 +13063,8 @@ def delete_document_rows(connection: OracleConnectionProtocol, document_id: str)
             """
         UPDATE rag_documents
         SET superseded_by_document_id = NULL,
-            superseded_at = NULL
+            superseded_at = NULL,
+            info_updated_at = SYSTIMESTAMP
         WHERE superseded_by_document_id = :document_id
           AND {tenant_sql}
         """,
@@ -13802,6 +13891,23 @@ _DOCUMENT_LIST_STATUS_SQL = """COALESCE(
                 rag_documents.status
             )"""
 
+# 一覧の「更新日時」(#7271)。文書の情報(分類・新しい版・所属)か取り込みが最後に変わった時刻。
+# 取り込みの工程はレシピの行だけに書くので、レシピの更新の時刻から出す。
+_DOCUMENT_LIST_UPDATED_AT_SQL = """GREATEST(
+                rag_documents.uploaded_at,
+                COALESCE(rag_documents.info_updated_at, rag_documents.uploaded_at),
+                COALESCE(rag_documents.superseded_at, rag_documents.uploaded_at),
+                COALESCE(rag_documents.indexed_at, rag_documents.uploaded_at),
+                COALESCE(
+                    (
+                        SELECT MAX(r.updated_at)
+                        FROM rag_document_recipes r
+                        WHERE r.document_id = rag_documents.document_id
+                    ),
+                    rag_documents.uploaded_at
+                )
+            )"""
+
 # 一覧の行が「〈工程〉の順番待ち」と出る段(#2026・#2677)。一覧の API の `_attach_queue_waits` と
 # 同じ選び方で、レシピ1(`slot_no` の最も小さいレシピ。レシピの行が無い文書は job のレシピも無いもの)
 # の QUEUED の job のうち、投入の古い順(`queued_at`・`job_id`)の最初の job の段。順番待ちで
@@ -13833,13 +13939,15 @@ _DOCUMENT_LIST_COLUMNS_SQL = (
     _DOCUMENT_STATE_COLUMNS_SQL.replace(
         "\n            status,\n", f"\n            {_DOCUMENT_LIST_STATUS_SQL} AS status,\n", 1
     ).rstrip()
-    + """,
+    + f""",
             CASE WHEN EXISTS (
                 SELECT 1
                 FROM rag_ingestion_jobs j
                 WHERE j.document_id = rag_documents.document_id
                   AND j.status IN ('QUEUED', 'RUNNING')
-            ) THEN 1 ELSE 0 END AS ingestion_active
+            ) THEN 1 ELSE 0 END AS ingestion_active,
+            classification,
+            {_DOCUMENT_LIST_UPDATED_AT_SQL} AS updated_at
 """
 )
 
@@ -14539,6 +14647,19 @@ def _require_active_knowledge_base(
     return knowledge_base
 
 
+def _touch_documents(connection: OracleConnectionProtocol, document_ids: Sequence[str]) -> None:
+    """文書の情報を変えた時刻を残す(一覧の「更新日時」。#7271)。"""
+    if document_ids:
+        _executemany(
+            connection,
+            """
+            UPDATE rag_documents SET info_updated_at = SYSTIMESTAMP
+            WHERE document_id = :document_id
+            """,
+            [{"document_id": document_id} for document_id in document_ids],
+        )
+
+
 def _insert_document_knowledge_base_rows(
     connection: OracleConnectionProtocol,
     *,
@@ -14778,9 +14899,39 @@ def ingestion_dispatch_order_binds(settings: Settings) -> dict[str, object]:
     }
 
 
-def _oracle_document_list_order_sql() -> str:
-    """管理一覧と全件選択の ID 一覧で、ページング前の順序をそろえる。"""
-    return name_order_by_sql("rag_documents.file_name", "document_id")
+def _oracle_document_list_order_sql(
+    sort: DocumentListSort = DocumentListSort.FILE_NAME, *, descending: bool = False
+) -> str:
+    """管理一覧と全件選択の ID 一覧で、ページング前の順序をそろえる。
+
+    同じ値の文書はファイル名の順にし、最後は一意な ID で決める(ページをまたいでも順が
+    変わらない)。値の無い文書は、昇順でも降順でも最後に置く。
+    """
+    direction = "DESC" if descending else "ASC"
+    name = "rag_documents.file_name"
+    by_name = name_order_by_sql(name, "document_id")
+    if sort is DocumentListSort.FILE_NAME:
+        if not descending:
+            return by_name
+        return (
+            f"{natural_name_order_sql(name)} DESC, NLSSORT({name}, 'NLS_SORT=JAPANESE_M') DESC, "
+            f"{name} DESC, document_id DESC"
+        )
+    if sort is DocumentListSort.CATEGORY:
+        keys = [
+            key
+            for column in _DOCUMENT_CATEGORY_VALUE_SQL
+            for key in (natural_name_order_sql(column), column)
+        ]
+    else:
+        keys = [
+            {
+                DocumentListSort.SIZE: "rag_documents.file_size_bytes",
+                DocumentListSort.UPLOADED_AT: "rag_documents.uploaded_at",
+                DocumentListSort.UPDATED_AT: _DOCUMENT_LIST_UPDATED_AT_SQL,
+            }[sort]
+        ]
+    return ", ".join([*(f"{key} {direction} NULLS LAST" for key in keys), by_name])
 
 
 # 集計と派生一覧で同じ判定を使う。旧版の印も読む。
@@ -14914,6 +15065,12 @@ def _language_pack_status_sql(status: LanguagePackDocumentStatus) -> str:
     return " AND ".join([has[status], *(f"NOT ({has[item]})" for item in higher)])
 
 
+# 文書の分類の名前(大・中・小)。一覧の検索・並べ替えで使う。
+_DOCUMENT_CATEGORY_VALUE_SQL = tuple(
+    f"JSON_VALUE(rag_documents.classification, '$.{key}')" for key in CLASSIFICATION_CATEGORY_KEYS
+)
+
+
 def _oracle_document_where(
     *,
     status: FileStatus | None = None,
@@ -14937,11 +15094,17 @@ def _oracle_document_where(
         clauses.append(f"{_DOCUMENT_LIST_QUEUED_PHASE_SQL} = :queued_phase")
         binds["queued_phase"] = queued_phase.value
     if query and query.strip():
+        # 分類の名前は表記をそろえて保存しているので、質問の側も同じ規則でそろえる（#7271）。
+        category_match = " OR ".join(
+            f"LOWER({column}) LIKE :category_query ESCAPE '\\'"
+            for column in _DOCUMENT_CATEGORY_VALUE_SQL
+        )
         clauses.append(
             "(LOWER(file_name) LIKE :query ESCAPE '\\' "
-            "OR LOWER(category_name) LIKE :query ESCAPE '\\')"
+            f"OR LOWER(category_name) LIKE :query ESCAPE '\\' OR {category_match})"
         )
         binds["query"] = _like_pattern(query)
+        binds["category_query"] = _like_pattern(normalize_category_value(query) or query)
     knowledge_base_ids = _filter_id_values(knowledge_base_id)
     if knowledge_base_ids:
         knowledge_base_filter_sql, knowledge_base_binds = _oracle_in_predicate(
@@ -15588,7 +15751,8 @@ def _classification_where(
     """文書の分類と有効期間の述語(rag_poc の _classification_filter_sql と同じ意味)。
 
     - 分類は指定した項目だけを、名前の完全一致で絞る(`10_業務A` と `20_業務A` は別の分類。
-      D-7071)。表記(NFKC・空白)は保存時と検索の入力で同じ正規化を通す(#547)。
+      D-7071)。同じ段の複数の値はどれかに、段の間はすべてに一致する文書だけ(#7271)。
+      表記(NFKC・空白)は保存時と検索の入力で同じ正規化を通す(#547)。
     - 有効期間は基準日(未指定なら今日)で絞る。期間のない文書は除外しない。終了日は排他的。
       ISO 日付の文字列比較は時系列順と一致する。``effective_period=False`` (ID で読む入口。#3249)
       は有効期間で絞らない。
@@ -15596,9 +15760,20 @@ def _classification_where(
     clauses: list[str] = []
     binds: dict[str, object] = {}
     for key in _CLASSIFICATION_FILTER_KEYS:
-        if name := normalize_category_value(filters.get(key)):
-            clauses.append(f"JSON_VALUE(d.classification, '$.{key}') = :filter_{key}")
-            binds[f"filter_{key}"] = name
+        paths = parse_category_filter(key, filters.get(key))
+        if not paths:
+            continue
+        matches = []
+        for index, path in enumerate(paths):
+            # 名前だけの値はその段だけ、親からの並びは大分類からすべての段を比べる。
+            levels = _CLASSIFICATION_FILTER_KEYS[: len(path)] if len(path) > 1 else (key,)
+            names = []
+            for level, name in zip(levels, path, strict=True):
+                bind = f"filter_{key}" + (f"_{index}_{level}" if len(paths) > 1 or path[1:] else "")
+                names.append(f"JSON_VALUE(d.classification, '$.{level}') = :{bind}")
+                binds[bind] = name
+            matches.append(" AND ".join(names))
+        clauses.append(matches[0] if len(matches) == 1 else f"(({') OR ('.join(matches)}))")
     if not effective_period:
         return clauses, binds
     clauses.append(
@@ -18292,6 +18467,8 @@ CREATE TABLE {table_name} (
     -- 自己参照の FK は持たず、存在・自己参照・循環はアプリで検証する。
     superseded_by_document_id VARCHAR2(64),
     superseded_at            TIMESTAMP WITH TIME ZONE,
+    -- 文書の情報(分類・新しい版・所属)を最後に変えた時刻(#7271)。取り込みはレシピの行に持つ。
+    info_updated_at          TIMESTAMP WITH TIME ZONE,
     -- 既定のレシピの抽出の本文(空白を除く)の sha256(#5313)。
     -- 書式だけ違う同じ内容の文書を重複にする。
     extracted_text_sha256    CHAR(64),

@@ -119,10 +119,10 @@ def _document_selects(pool: FakeOraclePool) -> list[str]:
     ]
 
 
-def _assert_no_json_columns(statements: list[str]) -> None:
+def _assert_no_json_columns(statements: list[str], *, used: tuple[str, ...] = ()) -> None:
     for statement in statements:
         select_list = statement.split("FROM rag_documents", 1)[0]
-        for column in _JSON_COLUMNS:
+        for column in set(_JSON_COLUMNS) - set(used):
             assert column not in select_list, f"{column} を SELECT している: {statement}"
 
 
@@ -343,7 +343,8 @@ async def test_list_documents_does_not_select_json_columns(monkeypatch: pytest.M
     assert [document.id for document in documents] == ["doc-1"]
     selects = _document_selects(pool)
     assert selects
-    _assert_no_json_columns(selects)
+    # 分類は一覧の列に出すので読む（#7271）。
+    _assert_no_json_columns(selects, used=("classification",))
 
 
 async def test_create_document_ingestion_job_existence_check_skips_json_columns() -> None:

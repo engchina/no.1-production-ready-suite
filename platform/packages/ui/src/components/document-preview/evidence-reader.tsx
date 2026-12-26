@@ -11,6 +11,7 @@ import { CodepointHighlight } from "./codepoint-highlight";
 import { SourceRecordView, type SourceRecordViewData } from "./source-record-view";
 import { SourceVersionStaleNotice } from "./source-version-stale-notice";
 import { isSourceVersionStale } from "../../lib/api-error";
+import { cn } from "../../lib/utils";
 import { resolveContentLang } from "../../lib/content-lang";
 import { MessageText } from "../ui/message-text";
 
@@ -89,11 +90,17 @@ export function readerGroups(blocks: readonly ReaderBlock[]): { cited: boolean; 
   return groups;
 }
 
-export function EvidenceReader({ readingKey, loadWindow, enabled = true, downloadUrl, highlight = true, purpose = "citation" }: {
+/** 根拠の原文の上に置く、原本のダウンロード。どの形式の表示でも同じ位置・同じ見た目にする（#7271）。 */
+export function SourceDownloadLink({ href }: { href: string }) {
+  return <a className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "shrink-0 self-end")} href={href} download referrerPolicy="no-referrer" data-testid="source-download">
+    <Download size={14} aria-hidden />{labels.download}
+  </a>;
+}
+
+export function EvidenceReader({ readingKey, loadWindow, enabled = true, highlight = true, purpose = "citation" }: {
   readingKey: string;
   loadWindow: (input: EvidenceReadingInput, signal: AbortSignal) => Promise<EvidenceReadingWindow>;
   enabled?: boolean;
-  downloadUrl?: string;
   highlight?: boolean;
   purpose?: "citation" | "selection";
 }) {
@@ -168,7 +175,6 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, downloa
       <Button size="sm" variant="secondary" onClick={() => read()} disabled={state.pending}><LocateFixed size={14} aria-hidden />{purpose === "selection" ? "選択位置に戻る" : labels.anchor}</Button>
       <Button size="sm" variant="secondary" onClick={() => read({ scope: "section" })} disabled={state.pending || !current?.section_path.length}>{labels.section}</Button>
       <Button size="sm" variant="secondary" onClick={() => read({ scope: "parent" })} disabled={state.pending || !current?.section_path.length}>{labels.parent}</Button>
-      {downloadUrl ? <a className={buttonVariants({ variant: "ghost", size: "sm" })} href={downloadUrl} download referrerPolicy="no-referrer"><Download size={14} aria-hidden />{labels.download}</a> : null}
     </div>
     {blocks.some(block => block.record) ? <p className="text-xs text-fg-muted">原文の構造化表示</p> : null}
     {current?.section_path.length ? <p className="text-xs text-fg-muted">{current.section_path.join(" › ")}</p> : null}

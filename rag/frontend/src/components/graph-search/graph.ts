@@ -1,4 +1,5 @@
 import type { FileCount } from "@/components/search/file-scope";
+import type { ActiveCategoryFilters } from "@/components/search/category-filter";
 import { request, type GraphExecutedStrategy } from "@/lib/api";
 
 export type Scope = { name: string; profileId?: string; kbId?: string };
@@ -39,7 +40,7 @@ export type Result = {
 
 export type Direction = "both" | "out" | "in";
 export type Search = { limit?: number } & (
-  | { op: "search"; mode: "question" | "browse"; question: string; document_ids?: string[] }
+  | { op: "search"; mode: "question" | "browse"; question: string; document_ids?: string[]; filters?: ActiveCategoryFilters }
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 

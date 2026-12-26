@@ -1,6 +1,6 @@
 ---
 title: "ページ遷移と作業状態の仕様（RAG）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: rag
 created: 2026-09-26
@@ -39,13 +39,13 @@ updated: 2026-12-26
 | 画面 | 保存する内容 | 保存方法 |
 |---|---|---|
 | RAG 検索 | 質問（`search.query`）、対象の検索・回答プロファイル（`search.searchAnswerProfileId`）、詳細条件（文書の分類と基準日 `search.classification`・抽出項目の値の条件 `search.extractionFields`（#549）・開閉 `search.advancedOpen`）、「LLM で回答を生成する」のオン / オフ（`search.generateAnswer`。#649） | sessionStorage |
-| Wiki 検索 | 入力（`wiki.search`。Wiki 検索の画面は入力とファイルの選択だけを保ち、戻っても検索を送り直さず、結果は初期化する。#6132）、選んだファイル（`fileScope.selection`。Graph 検索・チャットと共有し、検索・回答プロファイルを変えると外す。#7187・#7188） | sessionStorage |
-| Graph 検索 | 入力（`graph.search`。検索・回答プロファイル、ナレッジベース、質問。戻っても検索を送り直さず、図と一覧は残さない。ナレッジベース詳細の「Graph の図」には質問の欄が無い。#7155・#7176）、選んだファイル（`fileScope.selection`。Wiki 検索・チャットと共有。#7187・#7188） | sessionStorage |
-| チャット | 選択中の検索・回答プロファイル、選択中の会話、入力中のメッセージ、会話の一覧のページ、lg 以上の会話の履歴のパネルの開閉（`chat.historyOpen`、既定は閉じる。#664）、回答の前に出した類似の登録済みQ&Aの候補（`chat.faqChoice`。#702）と確認の質問（`chat.clarifyChoice`。#717）、選んだファイル（`fileScope.selection`。Graph 検索・Wiki 検索と共有し、送った後も残す。#7188） | sessionStorage（URL の `search_answer_profile_id` / `conversation_id` を優先）。lg 未満の会話の履歴のシート（モーダル）の開閉は保存しない（戻ったとき・再読込で画面を塞がない） |
+| Wiki 検索 | 入力（`wiki.search`。Wiki 検索の画面は入力とファイルの選択だけを保ち、戻っても検索を送り直さず、結果は初期化する。#6132）、選んだファイル（`fileScope.selection`）と選んだ分類（`categoryScope.selection`。#7271）。どちらも Graph 検索・チャットと共有し、検索・回答プロファイルを変えると外す（#7187・#7188） | sessionStorage |
+| Graph 検索 | 入力（`graph.search`。検索・回答プロファイル、ナレッジベース、質問。戻っても検索を送り直さず、図と一覧は残さない。ナレッジベース詳細の「Graph の図」には質問の欄が無い。#7155・#7176）、選んだファイル（`fileScope.selection`）と選んだ分類（`categoryScope.selection`。#7271）。どちらも Wiki 検索・チャットと共有（#7187・#7188） | sessionStorage |
+| チャット | 選択中の検索・回答プロファイル、選択中の会話、入力中のメッセージ、会話の一覧のページ、lg 以上の会話の履歴のパネルの開閉（`chat.historyOpen`、既定は閉じる。#664）、回答の前に出した類似の登録済みQ&Aの候補（`chat.faqChoice`。#702）と確認の質問（`chat.clarifyChoice`。#717）、選んだファイル（`fileScope.selection`）と選んだ分類（`categoryScope.selection`。#7271）。どちらも Graph 検索・Wiki 検索と共有し、送った後も残す（#7188） | sessionStorage（URL の `search_answer_profile_id` / `conversation_id` を優先）。lg 未満の会話の履歴のシート（モーダル）の開閉は保存しない（戻ったとき・再読込で画面を塞がない） |
 | 検索・回答プロファイル | 絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | 検索・回答プロファイル | 編集対象 | URL の `?id=`（なし / `new` / `<id>`。[frontend-page-archetypes-spec.md §1.1](./frontend-page-archetypes-spec.md)）。#132 の `searchAnswerProfiles.view.editingId` は使わず、保存値に残っていても読み捨てる |
+| 文書インデックス | 状態の絞り込み・KB の絞り込み・検索・並べ替え（#7271）・ページ・表示件数（#1891） | sessionStorage |
 | 検索・回答プロファイル | 作成 / 編集の未保存の下書き | sessionStorage の `searchAnswerProfiles.draft:<?id= の値>`（`new` または検索・回答プロファイルの ID）。同じ対象のエディタを開き直すと復元する。編集を始めたときの基準も `<同じ key>:baseline` に残し、復元では利用者が変えた項目だけを最新の値に重ねる（同じ項目が両方で変わっていたら下書きを残す。#7235）。開いたまま詳細を取り直したときも、同じ重ね方で取り込む。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す |
-| 文書インデックス | 状態の絞り込み・KB の絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベース | 状態の絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベースの所属文書 | 検索・ページ（ナレッジベースごと）・表示件数（別のナレッジベースでも保つ。#1891）（`knowledgeBases.documentsPage`） | sessionStorage |
 | 検索・回答プロファイルの業務ガイド・用語 / ルール・登録済みQ&A、業務ガイドの公開の履歴、品質評価のケースごとの結果（クライアント側で全件を持つ一覧） | ページと表示件数（`supportGuides.listPaging` / `runtimeKnowledge.listPaging` / `approvedFaqs.listPaging` / `supportGuides.revisionsPaging` / `evaluation.casesPaging` / `evaluation.previewPaging`。対象（検索・回答プロファイル・絞り込み・評価の結果）が変わったら 1 ページ目から、表示件数は保つ。`lib/list-paging.ts` の `useClientListPaging`。#1891） | sessionStorage |

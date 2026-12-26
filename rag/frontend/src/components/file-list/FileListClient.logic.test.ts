@@ -10,6 +10,7 @@ import {
   fileListFilterParams,
   idsToKeepSelected,
   INITIAL_FILE_LIST_VIEW,
+  isFileListSort,
   isFileListView,
   orderedBulkReasons,
   summarizeDeleteOutcomes,
@@ -94,6 +95,16 @@ describe("FILE_LIST_FILTERS / isFileListView", () => {
     expect(isFileListView({ ...INITIAL_FILE_LIST_VIEW, limit: 50 })).toBe(true);
     expect(isFileListView({ ...INITIAL_FILE_LIST_VIEW, limit: 30 })).toBe(false);
     expect(isFileListView({ ...INITIAL_FILE_LIST_VIEW, limit: undefined })).toBe(false);
+  });
+});
+
+// #7271
+describe("並べ替え", () => {
+  it("並べ替えられる列だけを、保存した表示の条件として受ける", () => {
+    expect(isFileListSort({ key: "updatedAt", direction: "desc" })).toBe(true);
+    for (const value of [null, {}, { key: "status", direction: "asc" }, { key: "toString", direction: "asc" }, { key: "size", direction: "up" }]) {
+      expect(isFileListSort(value)).toBe(false);
+    }
   });
 });
 

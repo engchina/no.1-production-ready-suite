@@ -8,6 +8,7 @@ import { evaluationJa } from "./i18n/evaluation";
 import { failureJa } from "./i18n/failure";
 import { feedbackJa } from "./i18n/feedback";
 import { fileListJa } from "./i18n/fileList";
+import { categoryFilterJa } from "./i18n/categoryFilter";
 import { fileScopeJa } from "./i18n/fileScope";
 import { flowJa } from "./i18n/flow";
 import { graphJa } from "./i18n/graph";
@@ -47,6 +48,7 @@ export const ja = {
   ...failureJa,
   ...feedbackJa,
   ...fileListJa,
+  ...categoryFilterJa,
   ...fileScopeJa,
   ...flowJa,
   ...graphJa,

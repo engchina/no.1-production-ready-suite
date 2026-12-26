@@ -48,6 +48,7 @@ import {
   FileSearch,
   RotateCcw,
   Square,
+  Tags,
   X,
 } from "lucide-react";
 import {
@@ -63,6 +64,8 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
+import { CategoryFilterButton } from "@/components/search/CategoryFilter";
+import { categoryFiltersText, NO_CATEGORY_FILTERS, useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
 import { pickedFileName, useFileScope } from "@/components/search/file-scope";
 import { ExcludedSources, MessageText, SelectedSources, fileScopeLabel } from "@production-ready/ui";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
@@ -220,6 +223,8 @@ interface DeliverRequest {
   skippedGuideConditionId?: string;
   /** 資料を選んで送り直す質問の検索の範囲（#6053）。通常の質問は付けない。 */
   fileScope?: FileScopeBody;
+  /** 検索を絞る文書の分類（#7271）。 */
+  filters?: ActiveCategoryFilters;
 }
 
 /**
@@ -608,7 +613,7 @@ function MessageTurn({
   testId,
 }: {
   user: Pick<ChatMessage, "content" | "guardrail_warnings" | "clarification"> &
-    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope">>;
+    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope" | "filters">>;
   /** 送る前（`start` の前）の質問の添付（#2517）。保存した質問は `user.attachments`。 */
   liveAttachments?: ChatAttachmentItem[];
   /** 質問の状態（送信中・失敗・停止。#907）。保存済みの質問は `sent`。 */
@@ -679,6 +684,13 @@ function MessageTurn({
                   excluded: user.file_scope.excluded_count,
                 })}
           </span>
+        </p>
+      ) : null}
+      {/* 分類で絞った質問（#7271）。ファイルの範囲と同じ見た目で残す。 */}
+      {categoryFiltersText(user.filters) ? (
+        <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted" data-testid="chat-category-scope">
+          <Tags size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{t("categoryFilter.record", { value: categoryFiltersText(user.filters) })}</span>
         </p>
       ) : null}
       {/* 回答前に確認した内容（#1839）。利用者の答え・飛ばしたことを、利用者の発言として質問の下に残す。 */}
@@ -887,6 +899,9 @@ export function ChatClient() {
   // Graph 検索・Wiki 検索と共有する「選んだファイル」。送った後も残し、次の質問にも使う（D-7188）。
   const fileLimits = useQuery(fileScopeLimitsQuery);
   const selectedFiles = useFileScope(searchAnswerProfileId ?? "", fileLimits.data?.selection_limit);
+  const categories = useCategoryScope(searchAnswerProfileId ?? "");
+  // ファイルか分類で範囲を絞っている質問は、登録済み Q&A と業務ガイドを使わない（D-7188・D-7271）。
+  const narrowed = selectedFiles.files.length > 0 || Object.keys(categories.active).length > 0;
   // 回答の前に選ぶ類似の登録済みQ&A（選ぶまで送らない。#684）。選ぶ前に画面を離れても、戻ったとき・
   // 再読込で同じ質問と候補を出す（作業状態。#702）。検索・回答プロファイルを変えたら消す。
   const [faqChoice, setFaqChoice] = useWorkspaceState<FaqChoice | null>(
@@ -1275,8 +1290,8 @@ export function ChatClient() {
     // Q&A の照会は会話の履歴で補完した質問で行うので、先に会話を確定する（#5107）。
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
-    // ファイルを選んだ質問は、その中の原文から答える（登録済み Q&A の候補を出さない）。
-    if (selectedFiles.files.length) {
+    // ファイルか分類で絞った質問は、その中の原文から答える（登録済み Q&A の候補を出さない）。
+    if (narrowed) {
       await clarifyOrDeliver(content, controller);
       return;
     }
@@ -1361,8 +1376,8 @@ export function ChatClient() {
     if (!searchAnswerProfileId) return;
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
-    if (selectedFiles.files.length) {
-      // ファイルを選んだ質問には業務ガイドを当てないので、確認の質問も出さない（D-7188）。
+    if (narrowed) {
+      // ファイルか分類で絞った質問には業務ガイドを当てないので、確認の質問も出さない（D-7188・D-7271）。
       await deliver({ ...withSelectedFiles(content), questionContextToken: preparedToken }, controller);
       return;
     }
@@ -1403,15 +1418,20 @@ export function ChatClient() {
     );
   }
 
-  /** 選んだファイルがあれば、その中だけを探す質問にする（D-7188）。 */
+  /** 選んだファイルと分類があれば、その中だけを探す質問にする（D-7188・#7271）。 */
   function withSelectedFiles(content: string): DeliverRequest {
     const selected = selectedFiles.files.map((file) => ({ document_id: file.id, file_name: file.name ?? "" }));
-    return selected.length ? { content, fileScope: { method: "only", selected, excluded: [] } } : { content };
+    return {
+      content,
+      ...(selected.length ? { fileScope: { method: "only", selected, excluded: [] } } : {}),
+      ...(Object.keys(categories.active).length ? { filters: categories.active } : {}),
+    };
   }
 
   /**
    * 資料を選んで、同じ質問を送り直す（#6053）。通常の送信と同じ経路で会話の末尾に出し、検索の範囲だけを変える。
    * 選んだ資料は次の質問にも使う。ほかの資料も探す指定では、選択を外して次の質問を全体から探す（D-7188）。
+   * 「選んだ資料だけ」では分類の選択を外し、「ほかの資料も探す」では残す（選んだ資料は分類の外でも根拠に渡る）。
    * 類似問・確認は聞き直さない。送れないときは理由を throw する（面の外に出る）。
    */
   function resendWithScope(question: string, fileScope: FileScopeBody) {
@@ -1437,7 +1457,9 @@ export function ChatClient() {
     setSending(true);
     setCreateError(null);
     outgoingAttachmentsRef.current = { ids: [], items: [] };
-    const request: DeliverRequest = { content, fileScope };
+    // 選んだ資料だけで答える指定では分類で狭めない。次の質問が「選んだ資料かつ別の分類」で 0 件にならないよう、分類の選択も外す。
+    if (fileScope.method === "only") categories.set(NO_CATEGORY_FILTERS);
+    const request: DeliverRequest = { content, fileScope, ...(fileScope.method === "only" ? {} : { filters: categories.active }) };
     setLiveTurn(newLiveTurn(request));
     autoScroll.scrollToLatest();
     void deliver(request, controller);
@@ -1460,10 +1482,10 @@ export function ChatClient() {
     setCreateError(null);
     // 同じ質問（同じ localId）を送信中に戻す。経過時間は 0 から数え直す。
     const pending = withOptimisticChatStatus(liveTurn.pending, "sending");
-    // 「選んだファイル」は、いま入力欄の上に出ている選択で送る（見られなくなったファイルを外して送り直せる）。
+    // 「選んだファイル」と分類は、いま入力欄の上に出ている選択で送る（見られなくなったファイルを外して送り直せる）。
     // 回答の下で資料を選んだ送り直しは、その範囲のまま。
-    const { fileScope, ...rest } = liveTurn.request;
-    const request = fileScope && !fileScope.source_trace_id
+    const { fileScope, filters, ...rest } = liveTurn.request;
+    const request = !fileScope?.source_trace_id && (fileScope || filters)
       ? { ...rest, ...withSelectedFiles(rest.content) } : liveTurn.request;
     setLiveTurn({
       ...liveTurn,
@@ -1485,6 +1507,7 @@ export function ChatClient() {
       skippedGuideConditionId,
       questionContextToken,
       fileScope,
+      filters,
     } = request;
     const controller = existingController ?? new AbortController();
     abortRef.current = controller;
@@ -1611,6 +1634,7 @@ export function ChatClient() {
         model_ids: modelSelection.modelId ? [modelSelection.modelId] : [],
         client_message_id: clientMessageId,
         ...(fileScope ? { file_scope: fileScope } : {}),
+        ...(filters && Object.keys(filters).length ? { filters } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),
         ...(clarification ? { clarification } : {}),
@@ -1975,6 +1999,9 @@ export function ChatClient() {
                   options={
                     <>
                       <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                      {searchAnswerProfileId ? (
+                        <CategoryFilterButton idPrefix="chat" filters={categories.filters} onChange={categories.set} disabled={answerInProgress || sending} />
+                      ) : null}
                       {selectedFiles.files.length ? (
                         <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
                           <SelectedSources
@@ -2143,6 +2170,7 @@ export function ChatClient() {
                             excluded_count: liveTurn.request.fileScope.excluded.length,
                           }
                         : null,
+                      filters: liveTurn.request.filters,
                     }}
                     userStatus={
                       liveTurn.pending.status === "sending"

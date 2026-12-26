@@ -4,6 +4,8 @@ import type {
   BulkIngestionOutcome,
   BulkIngestionReasonCount,
   BulkIngestionResult,
+  DocumentListSort,
+  DocumentSummary,
   FileStatus,
   IngestionJob,
   IngestionJobPhase,
@@ -76,7 +78,30 @@ export function fileListFilterLabel(filter: FileListFilter): string {
 /** 一覧の検索語の上限。backend の `q`（max_length=200）と同じ値にする。 */
 export const FILE_LIST_QUERY_MAX_LENGTH = 200;
 
+/** 並べ替えられる列（表の列のキー → API の `sort`。#7271）。 */
+export const FILE_LIST_SORT_COLUMNS = {
+  fileName: "file_name",
+  classification: "category",
+  size: "size",
+  uploadedAt: "uploaded_at",
+  updatedAt: "updated_at",
+} as const satisfies Record<string, DocumentListSort>;
+export type FileListSort = { key: keyof typeof FILE_LIST_SORT_COLUMNS; direction: "asc" | "desc" };
+export const DEFAULT_FILE_LIST_SORT: FileListSort = { key: "fileName", direction: "asc" };
+
+export function isFileListSort(value: unknown): value is FileListSort {
+  const sort = value as Partial<FileListSort> | null;
+  return !!sort && Object.hasOwn(FILE_LIST_SORT_COLUMNS, String(sort.key)) && (sort.direction === "asc" || sort.direction === "desc");
+}
+
+/** 文書の分類（大分類 > 中分類 > 小分類）。無ければ空。 */
+export function documentCategoryText(doc: Pick<DocumentSummary, "classification">): string {
+  const value = doc.classification;
+  return [value?.large_category, value?.middle_category, value?.small_category].filter(Boolean).join(" > ");
+}
+
 export interface FileListView {
+  sort?: FileListSort;
   filter: FileListFilter;
   languagePackStatus?: import("@/lib/api").LanguagePackDocumentStatus;
   languagePackReleaseId?: string;
@@ -103,6 +128,7 @@ export function isFileListView(value: unknown): value is FileListView {
     (FILE_LIST_FILTERS as unknown[]).includes(view.filter) &&
     (view.languagePackStatus === undefined || (LANGUAGE_PACK_DOCUMENT_STATUSES as readonly string[]).includes(view.languagePackStatus)) &&
     (view.languagePackReleaseId === undefined || typeof view.languagePackReleaseId === "string") &&
+    (view.sort === undefined || isFileListSort(view.sort)) &&
     typeof view.q === "string" &&
     view.q.length <= FILE_LIST_QUERY_MAX_LENGTH &&
     typeof view.knowledgeBaseId === "string" &&

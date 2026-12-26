@@ -34,6 +34,7 @@ from app.schemas.document import (
     BULK_INGESTION_MAX_DOCUMENTS,
     BulkIngestionOutcome,
     BulkIngestionResult,
+    DocumentListSort,
     DocumentProcessingConfig,
     FileStatus,
     IngestionJob,
@@ -494,6 +495,8 @@ def test_document_ids_use_the_list_filters(monkeypatch: MonkeyPatch) -> None:
             "query": "report",
             "knowledge_base_id": "kb-1",
             "queued_phase": None,
+            "sort": DocumentListSort.FILE_NAME,
+            "descending": False,
             "limit": BULK_INGESTION_MAX_DOCUMENTS,
         }
     ]

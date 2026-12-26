@@ -35,6 +35,7 @@ import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
 import type { FileCount, FileScopeControl } from "@/components/search/file-scope";
+import { narrowedNoResultHint, useOutsideScope } from "@/components/search/category-filter";
 import { FileScopeBar, PickFileButton } from "@/components/search/FileScopeBar";
 import { wikiApi, type GraphDisplay, type WikiHits, type WikiKb, type WikiScope } from "./wiki-api";
 
@@ -131,14 +132,14 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
     return () => observer.disconnect();
   }, []);
 
-  const documents = files?.scope.ids;
+  const narrowedBy = { documents: files?.scope.ids, categories: files?.categories };
   // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
   const recordedSearch = useRef(false);
   const hits = useQuery({
     queryKey: [...base, "search", visit, question, offset, pageSize],
     queryFn: async (context) => {
       recordedSearch.current = takeRecord?.() ?? false;
-      if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal, documents);
+      if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal, narrowedBy);
       // 記録する読み出しは取り消さない（直後に表示件数などで key が変わっても、記録した実行の id を受け取る）。
       // `context.signal` も読まない: 読むと、観測する部品が外れたとき（開発時の StrictMode の再マウントを含む）に query が
       // 取り消され、記録しない検索に置き換わる（配信だけが裏で続き、失敗しても結果が出る）。
@@ -148,7 +149,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         const data = await wikiApi.recordedHits(scope, question, offset, pageSize, (id) => {
           runId = id;
           onRun?.({ runId: id, phase: "streaming" });
-        }, documents);
+        }, narrowedBy);
         onRun?.({ runId: data.run_id ?? runId, phase: "done" });
         return data;
       } catch (error) {
@@ -222,6 +223,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
   }
 
   const nodes = graph.state.nodes;
+  const documentIds = useMemo(() => [...nodes.values()].filter((item) => item.kind !== "more").map((item) => item.document_id), [nodes]);
+  const outside = useOutsideScope(files, documentIds);
   const hitRows: WikiGraphNode[] = useMemo(() => (hits.data?.items ?? []).map((hit) => unitNode(hit)), [hits.data]);
   // 選択は図の節点。図に無い原文（検索結果の行・詳細から開いた関係の相手・上限で入らない当たり）も詳細に出せる。
   const known = (id: string) => nodes.get(id) ?? (inspected?.id === id ? inspected : undefined) ?? (searchMode ? hitRows.find((row) => row.id === id) : undefined);
@@ -349,7 +352,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
       void hits.refetch();
     }} />
   ) : hits.data.total === 0 ? (
-    <EmptyState title={t("search.noResults")} hint={t(documents?.length ? "fileScope.noResultHint" : "search.noResultsHint")} />
+    <EmptyState title={t("search.noResults")} hint={narrowedNoResultHint(files) ?? t("search.noResultsHint")} />
   ) : null;
   const candidateLimit = figureHits?.candidate_limit ? <p className="text-xs text-fg-muted">{t("wiki.search.candidateLimit", { count: figureHits.candidate_limit })}</p> : null;
   // 図の候補を読み込んで、最初に置くまで（当たりが決まった後の一覧の失敗は、図に出さない）。
@@ -409,7 +412,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
             onConnect={graph.connect}
             onOpen={(id) => { choose([id]); if (narrow) setSheet(true); }}
             toolbar={toolbar}
-            outside={documents?.length ? files?.scope.outside : undefined}
+            outside={outside}
           />
         </>
       )}
@@ -419,7 +422,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
   // 「一覧」: いま図にある節点の表。行を選ぶと図と同じ節点が選ばれ、詳細が出る。
   const kindLabel = (node: WikiGraphNode) => [
     t(`wiki.graph.kind.${node.kind}`),
-    files?.scope.outside([node.document_id]) && t("fileScope.outside"),
+    outside?.([node.document_id]) && t("fileScope.outside"),
   ].filter(Boolean).join(" · ");
   const listPanel = figureFallback(<ListSkeleton rows={{ base: 5, md: 8 }} />) ?? (!rows.length ? (
     <EmptyState title={t(!searchMode && first.data?.total === 0 ? "wiki.graph.empty" : searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")} />

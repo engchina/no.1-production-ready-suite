@@ -21,6 +21,7 @@ import { GraphFilters, allSources, filterSources, revealing } from "./GraphFilte
 import { GraphFind } from "./GraphFind";
 import { combine, layoutPath, type Direction, type Edge, type Layers, type Node, type Result, type Search } from "./graph";
 import type { FileScopeControl } from "@/components/search/file-scope";
+import { narrowedNoResultHint, useOutsideScope } from "@/components/search/category-filter";
 import { FileScopeBar, PickFileButton } from "@/components/search/FileScopeBar";
 
 const labels = explorerLabels(t("graph.title"));
@@ -94,7 +95,8 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
   // 質問に近い順の原文。図に出たエンティティや関係の根拠でない原文も含む。
   const originals = (loaded.sources ?? []).flatMap((id) => result.evidence.filter((ref) => ref.id === id));
-  const outside = files?.scope.outside;
+  const documentIds = useMemo(() => loaded.evidence.map((ref) => ref.document_id), [loaded]);
+  const outside = useOutsideScope(files, documentIds);
   const outsiders = useMemo(() => {
     const documents = new Map(loaded.evidence.map((ref) => [ref.id, ref.document_id]));
     return new Set(loaded.nodes.filter((n) => outside?.(n.evidence_ids.map((id) => documents.get(id)!))).map((n) => n.id));
@@ -337,7 +339,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
     </div>
     {files && <FileScopeBar {...files} />}
     {progress || <CombinedBanner className="mx-3 mt-3" items={limits} />}
-    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : t(files?.scope.files.length ? "fileScope.noResultHint" : "graph.noResultHint")} /> :
+    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : narrowedNoResultHint(files) ?? t("graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
         <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
