@@ -20,6 +20,8 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.blocked.DOCUMENT_LIMIT": "対象の文書が {count} 件あり、1 回の文書数の上限（{limit} 件）を超えるため構築できません。ナレッジベースを分けるか、上限の変更をシステム管理者にご相談ください。",
   "knowledgeBases.graph.blocked.CONCURRENCY_LIMIT": "ほかの構築が動いていて、同時実行数の上限に達しているため構築できません。ほかの構築が終わってから、「構築対象の最新情報を取得」で確認してください。",
   "knowledgeBases.graph.blocked.WORKER_UNAVAILABLE": "構築処理が有効でないか、モデルを利用できません。システム管理者にご確認ください。",
+  "knowledgeBases.graph.blocked.requirements": "足りないものがあるため、Graph を構築できません。",
+  "knowledgeBases.graph.unset": "未設定",
   "knowledgeBases.graph.archived": "アーカイブ済みのナレッジベースでは構築できません。",
   "knowledgeBases.graph.saveFirst": "構築設定の変更を保存するか、破棄してください。",
   "knowledgeBases.graph.checkSettings": "構築設定の読み込み状況を確認してください。",

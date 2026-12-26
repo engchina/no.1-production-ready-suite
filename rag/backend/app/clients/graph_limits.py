@@ -19,7 +19,7 @@ from app.clients.oracle import (
 )
 from app.config import Settings, get_settings
 from app.rag.request_context import current_audit_request_context
-from app.schemas.graph_jobs import Blocked
+from app.schemas.graph_jobs import Blocked, MissingRequirement
 from app.schemas.graph_limits import GraphPolicy, PolicyStatus, PolicyUpdate
 
 # DB の中の OCI 資格証明の固定名。運用設定の「Graph Credential」で作る（#7005）。
@@ -104,6 +104,23 @@ def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
     )
 
 
+def missing(
+    ready: Prerequisites, generation_model: str, embedding_model: str
+) -> list[MissingRequirement]:
+    """構築に足りないもの。設定画面と、ナレッジベースの「構築」が同じ理由を出す（#7223）。"""
+    reasons: list[MissingRequirement] = []
+    if not ready.packages:
+        reasons.append("DATABASE_UNAVAILABLE")
+    else:
+        if not ready.property_graph:
+            reasons.append("MISSING_PROPERTY_GRAPH_PRIVILEGE")
+        if not ready.credential:
+            reasons.append("MISSING_CREDENTIAL")
+    if not generation_model or not embedding_model:
+        reasons.append("MISSING_MODEL")
+    return reasons
+
+
 def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -> PolicyStatus:
     if change:
         lock(conn)
@@ -135,16 +152,7 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         )
     embed = settings.oci_genai_embedding_model.strip()
     ready = prerequisites(conn)
-    reasons = []
-    if not ready.packages:
-        reasons.append("DATABASE_UNAVAILABLE")
-    else:
-        if not ready.property_graph:
-            reasons.append("MISSING_PROPERTY_GRAPH_PRIVILEGE")
-        if not ready.credential:
-            reasons.append("MISSING_CREDENTIAL")
-    if not config.generation_model or not embed:
-        reasons.append("MISSING_MODEL")
+    reasons = missing(ready, config.generation_model, embed)
     return PolicyStatus(
         revision=revision,
         policy=config,

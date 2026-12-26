@@ -86,17 +86,36 @@ def execution(jobs: GraphJobs) -> Execution | None:
 
 
 def preview(jobs: GraphJobs) -> GraphEstimate:
+    """構築できないときも、設定済みのモデル名・対象の文字数・足りないものを返す（#7223）。"""
+    settings = get_settings()
     policy = execution(jobs)
     estimate = jobs.preview(available=policy is not None)
-    if policy is None:
+    _, limits = graph_limits.policy(jobs.conn, settings)
+    embed = settings.oci_genai_embedding_model.strip()
+    estimate = estimate.model_copy(
+        update={
+            "extraction_model": limits.generation_model or None,
+            "embedding_model": embed or None,
+            "policy_digest": policy.digest if policy else None,
+            "max_documents": limits.max_documents,
+        }
+    )
+    if estimate.blocking_reason == "WORKER_UNAVAILABLE":
+        estimate.missing = graph_limits.missing(
+            graph_limits.prerequisites(jobs.conn), limits.generation_model, embed
+        )
+    if estimate.blocking_reason == "BUSY":
+        # 画面が数秒ごとに読むので、数え直さずに受付時の記録を使う。
+        latest = jobs.history(1, 0).items
+        usage = latest[0].usage if latest else None
+        if usage and usage.input_characters is not None:
+            estimate.input_characters = usage.input_characters
+            return estimate
+    if not estimate.ready_count:
         return estimate
-    estimate = estimate.model_copy(update=policy.summary())
+    documents, estimate.input_characters = graph_limits.inputs(jobs)
     if estimate.can_start:
-        documents, characters = graph_limits.inputs(jobs)
-        estimate.input_characters = characters
-        _, config = graph_limits.policy(jobs.conn, get_settings())
-        estimate.max_documents = config.max_documents
-        reason = graph_limits.blocked(jobs.conn, config, documents, characters)
+        reason = graph_limits.blocked(jobs.conn, limits, documents, estimate.input_characters)
         if reason:
             estimate.can_start = False
             estimate.blocking_reason = reason

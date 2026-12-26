@@ -320,3 +320,82 @@ def test_preview_tells_which_limit_blocks_the_build(
     result = gate.preview(jobs)
     assert (result.can_start, result.blocking_reason) == (reason is None, reason)
     assert result.max_documents == 5
+
+
+def _blocked_preview(
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+    *,
+    ready: tuple[bool, bool, bool] = (True, True, True),
+    model: str = "model",
+    ready_count: int = 2,
+    recorded: int | None = None,
+) -> GraphEstimate:
+    limits = GraphPolicy(
+        generation_model=model,
+        generation_region="ap-osaka-1",
+        max_concurrent=1,
+        max_documents=5,
+        timeout_seconds=3600,
+    )
+    monkeypatch.setattr(
+        gate, "get_settings", lambda: SimpleNamespace(oci_genai_embedding_model="embed")
+    )
+    monkeypatch.setattr(gate, "execution", Mock(return_value=None))
+    monkeypatch.setattr(graph_limits, "inputs", Mock(return_value=(ready_count, 100)))
+    monkeypatch.setattr(graph_limits, "policy", lambda *_: (1, limits))
+    monkeypatch.setattr(graph_limits, "prerequisites", lambda _: graph_limits.Prerequisites(*ready))
+    usage = SimpleNamespace(input_characters=recorded)
+    jobs = Mock()
+    jobs.history.return_value.items = [SimpleNamespace(usage=usage)]
+    jobs.preview.return_value = GraphEstimate(
+        document_count=3,
+        ready_count=ready_count,
+        blocked_document_ids=[],
+        config_revision=1,
+        manifest_digest="a" * 64,
+        generation=0,
+        blocking_reason=cast(Any, reason),
+        can_start=False,
+    )
+    result = gate.preview(jobs)
+    assert not result.can_start and result.blocking_reason == reason
+    assert result.policy_digest is None
+    return result
+
+
+@pytest.mark.parametrize(
+    "ready,model,missing",
+    [
+        ((False, True, True), "model", ["MISSING_CREDENTIAL"]),
+        ((True, True, False), "model", ["MISSING_PROPERTY_GRAPH_PRIVILEGE"]),
+        ((True, False, True), "model", ["DATABASE_UNAVAILABLE"]),
+        ((False, True, True), "", ["MISSING_CREDENTIAL", "MISSING_MODEL"]),
+    ],
+)
+def test_preview_names_what_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    ready: tuple[bool, bool, bool],
+    model: str,
+    missing: list[str],
+) -> None:
+    """足りないものを分けて返し、設定済みのモデル名と文字数は消さない（#7223）。"""
+    result = _blocked_preview(
+        monkeypatch,
+        "WORKER_UNAVAILABLE",
+        ready=ready,
+        model=model,
+    )
+    assert result.missing == missing
+    assert (result.extraction_model, result.embedding_model) == (model or None, "embed")
+    assert result.input_characters == 100
+
+
+def test_preview_counts_characters_while_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """構築中は受付時の記録、解析の途中は解析済みの分、解析済みが無ければ 0 を返す（#7223）。"""
+    busy = _blocked_preview(monkeypatch, "BUSY", recorded=7)
+    assert busy.input_characters == 7 and busy.missing == []
+    cast(Mock, graph_limits.inputs).assert_not_called()
+    assert _blocked_preview(monkeypatch, "BUSY").input_characters == 100
+    assert _blocked_preview(monkeypatch, "INCOMPLETE").input_characters == 100
+    assert _blocked_preview(monkeypatch, "INCOMPLETE", ready_count=0).input_characters == 0
