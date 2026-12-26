@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type RefObject } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { TextQuote } from "lucide-react";
+import { flushSync } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import {
   ApiErrorState,
@@ -135,17 +136,15 @@ export function QuestionTemplatePicker({
       });
       if (!ok) return;
     }
-    onInsert(body);
-    // シート・確認が閉じてフォーカスを戻した後に、続けて編集できるようにする。
-    window.setTimeout(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      // 穴埋めの本文（1 行目が「〜：」で終わる）は 1 行目の末尾、ほかは文の末尾から書く。
-      const firstLine = body.split("\n", 1)[0];
-      const caret = /[：:]$/.test(firstLine) ? firstLine.length : body.length;
-      textarea.focus({ preventScroll: true });
-      textarea.setSelectionRange(caret, caret);
-    }, 0);
+    // 本文・閉じたシートと確認・カーソルを 1 回で決める。後から動かすと、打ち始めた文の途中へカーソルが移る。
+    flushSync(() => onInsert(body));
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    // 穴埋めの本文（1 行目が「〜：」で終わる）は 1 行目の末尾、ほかは文の末尾から書く。
+    const firstLine = body.split("\n", 1)[0];
+    const caret = /[：:]$/.test(firstLine) ? firstLine.length : body.length;
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(caret, caret);
   }
 
   return (

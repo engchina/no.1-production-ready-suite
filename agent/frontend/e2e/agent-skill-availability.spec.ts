@@ -115,7 +115,7 @@ test.describe("削除されたスキルと RAG の回答をそのまま返すス
     await expect(warning).toContainText(REMOVED_SKILL);
     // 送信の前の案内なので入力欄の上に出す（送信のボタンの後に置かない。#5412）。
     const warningBox = await warning.boundingBox();
-    const composerBox = await page.getByLabel("質問").boundingBox();
+    const composerBox = await page.getByRole("textbox", { name: "質問" }).boundingBox();
     const sendBox = await page.getByTestId("chat-send").boundingBox();
     expect(warningBox!.y + warningBox!.height).toBeLessThanOrEqual(composerBox!.y);
     expect(warningBox!.y + warningBox!.height).toBeLessThanOrEqual(sendBox!.y);
@@ -127,7 +127,7 @@ test.describe("削除されたスキルと RAG の回答をそのまま返すス
     const logBox = await log.boundingBox();
     const emptyIconBox = await log.locator("svg").first().boundingBox();
     expect(emptyIconBox!.y).toBeGreaterThanOrEqual(logBox!.y);
-    await page.getByLabel("質問").fill("合成の質問");
+    await page.getByRole("textbox", { name: "質問" }).fill("合成の質問");
     await expect(page.getByTestId("chat-send")).toBeEnabled();
     await expectNoPageHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("chat-skill-unavailable.png") });

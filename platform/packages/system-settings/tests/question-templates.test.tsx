@@ -197,6 +197,27 @@ it.each([
   expect(client.update.mock.calls[0]?.[0]).toBe("/api/question-templates/t3");
 });
 
+it.each([
+  ["確認なし", "", "question-template-choice-t1"],
+  ["置き換えの確認の後", "入力中の文", null],
+])("入れた時点でカーソルまで決まり、後から動かさない（%s）", async (_label, initial, choice) => {
+  await render(<Composer client={api([SHARED])} initial={initial} />);
+  await click(document.querySelector('[data-testid="question-template-open"]'));
+  if (!choice) await click(document.querySelector('[data-testid="question-template-choice-t1"]'));
+  // 遅れて動く処理（timer）を止めたまま、入れた直後の状態を見る。
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    const last = choice ? document.querySelector<HTMLElement>(`[data-testid="${choice}"]`)! : button("置き換える")!;
+    await act(async () => last.click());
+    const textarea = host.querySelector("textarea")!;
+    const end = SHARED.body.length;
+    expect([textarea.value, document.activeElement, textarea.selectionStart]).toEqual([SHARED.body, textarea, end]);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("利用者の列は、他の利用者の物も返ったときだけ出す", async () => {
   await render(<QuestionTemplatesPage api={asApi(api([SHARED]))} />);
   const headers = () => [...host.querySelectorAll("thead th")].map((cell) => cell.textContent);
