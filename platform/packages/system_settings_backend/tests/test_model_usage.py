@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -169,9 +169,9 @@ def test_today_follows_the_common_timezone(
 ) -> None:
     """終了日の判定に使う「今日」は共通の時間帯の日付（日本時間の 0 時に変わる）。"""
 
-    class _Clock(datetime):
-        @classmethod
-        def now(cls, tz: Any = None) -> datetime:
+    class _Clock:
+        @staticmethod
+        def now(tz: tzinfo | None = None) -> datetime:
             return now.astimezone(tz)
 
     monkeypatch.setattr("pr_backend_core.timezones.datetime", _Clock)

@@ -1145,17 +1145,20 @@ export function ModelSettingsPage({
             </Card>
           </form>
       </div>
-      <ModelUsageSheet
-        key={usage.session}
-        api={api}
-        modelId={usage.modelId}
-        models={savedModels}
-        today={baselineData?.today}
-        unsaved={dirty}
-        open={usage.open}
-        onClose={() => setUsage((current) => ({ ...current, open: false }))}
-        onSwitched={reloadAfterSwitch}
-      />
+      {/* 一度も開いていない間は置かない（閉じたシートの中に読み込み中の表示を残さない）。 */}
+      {usage.session > 0 ? (
+        <ModelUsageSheet
+          key={usage.session}
+          api={api}
+          modelId={usage.modelId}
+          models={savedModels}
+          today={baselineData?.today}
+          unsaved={dirty}
+          open={usage.open}
+          onClose={() => setUsage((current) => ({ ...current, open: false }))}
+          onSwitched={reloadAfterSwitch}
+        />
+      ) : null}
     </PageBody>
   );
 }

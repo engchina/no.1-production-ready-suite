@@ -14,7 +14,10 @@ from app.clients import oracle as oracle_module
 from app.clients.oracle import OracleClient, StoredSearchAnswerProfile
 from app.config import get_settings
 from app.main import app
-from app.rag.search_answer_profile_config import validate_profile_answer_model
+from app.rag.search_answer_profile_config import (
+    parse_search_answer_profile_config,
+    validate_profile_answer_model,
+)
 from app.schemas.search_answer_profile import SearchAnswerProfileStatus
 from app.security.permissions import MENU_SETTINGS_MODEL
 from app.security.service import set_security_service
@@ -132,7 +135,7 @@ def test_switch_updates_only_the_answer_model(
     assert _usages()["items"] == []
     for item in profiles.values():
         validate_profile_answer_model(
-            get_settings(), oracle_module.parse_search_answer_profile_config(item.profile_config)
+            get_settings(), parse_search_answer_profile_config(item.profile_config)
         )
 
 

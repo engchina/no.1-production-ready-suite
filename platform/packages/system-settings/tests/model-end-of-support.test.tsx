@@ -164,6 +164,9 @@ describe("使っている所と後継への切り替え", () => {
     const invalidate = vi.spyOn(client, "invalidateQueries");
 
     expect(host.textContent).toContain("期限切れ");
+    // 開くまではシートを置かない（見えない読み込み中の表示を残さない）。
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(document.querySelector('[data-testid="model-usage-sheet"]')).toBeNull();
     await click(button("モデル a を使っている所"));
     const sheet = document.querySelector<HTMLElement>('[data-testid="model-usage-sheet"]')!;
     expect(sheet.textContent).toContain("業務 Xは、管理する権限がないため表示していません。");
