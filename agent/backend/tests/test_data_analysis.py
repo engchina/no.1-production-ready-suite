@@ -100,9 +100,9 @@ def test_run_shows_the_csv_values_as_a_chart_table_and_excel(
         "title": "部門別",
         "sheets": [
             _sheet(
-                columns=[_column("text"), _column("number")],
+                columns=[_column("text"), _column("number"), _column("number", format="decimal1")],
                 rows=[],
-                source=_source("T1", "1-2", "1,2"),
+                source=_source("T1", "1-2", "1-3"),
                 chart=_chart("column", 1, [2]),
             )
         ],
@@ -140,10 +140,12 @@ def test_run_shows_the_csv_values_as_a_chart_table_and_excel(
     assert created is not None and created.success, created
     workbook, _data = _workbook(run_id, (created.output or {})["file"]["artifact_id"])
     sheet = workbook.worksheets[0]
-    assert [[cell.value for cell in row] for row in sheet["A2:B3"]] == [
-        ["甲", 1200000.5],
-        ["乙", 400000],
+    assert [[cell.value for cell in row] for row in sheet["A2:C3"]] == [
+        ["甲", 1200000.5, 75],
+        ["乙", 400000, 25],
     ]
+    # % の値（75.0）の列は、スキルのとおり decimal1 なら 100 倍されずに「75.0」と出る。
+    assert sheet["C2"].number_format == "#,##0.0"
     [chart] = vars(sheet)["_charts"]
     assert chart.series[0].val.numRef.f.endswith("$B$2:$B$3")
 
