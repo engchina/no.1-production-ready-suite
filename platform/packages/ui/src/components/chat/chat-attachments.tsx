@@ -128,7 +128,7 @@ export function ChatAttachmentList({
           <li
             key={item.id}
             className={cn(
-              "flex min-w-0 max-w-full flex-col gap-0.5 rounded-md border bg-surface py-1 text-xs text-fg",
+              "flex min-w-0 max-w-full flex-col justify-center gap-0.5 rounded-md border bg-surface py-1 text-xs text-fg",
               canOpen ? "pl-0.5" : "pl-2",
               removeItem ? "pr-0.5" : "pr-2",
               status === "failed" ? "border-danger-fg" : "border-border"
