@@ -151,12 +151,12 @@ test("Graph を実行できないときは原因を出し、開ける画面へ�
   // 直す画面の無い原因は、文だけを出す。
   Object.assign(state, { reasons: ["DATABASE_UNAVAILABLE"], embedding: "embedding-a" });
   await page.reload();
-  await expect(card.getByText("データベースで Graph の機能を利用できません。")).toBeVisible();
+  await expect(card.getByText(/データベースで Graph の機能を利用できません。/)).toBeVisible();
   await expect(card.getByRole("link")).toHaveCount(0);
   // DB の権限の不足は、権限の名前を出す（#7199）。
   Object.assign(state, { reasons: ["MISSING_PROPERTY_GRAPH_PRIVILEGE"] });
   await page.reload();
   await expect(card.getByText(/システム権限 CREATE PROPERTY GRAPH がありません。/)).toBeVisible();
-  await expect(card.getByText("データベースで Graph の機能を利用できません。")).toHaveCount(0);
+  await expect(card.getByText(/データベースで Graph の機能を利用できません。/)).toHaveCount(0);
   await expect(card.getByRole("link")).toHaveCount(0);
 });

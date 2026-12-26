@@ -44,7 +44,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
     if (path.endsWith("/estimates")) return ok({
       document_count: 3, ready_count: 3, blocked_document_ids: [], config_revision: saved.revision, generation: options.initial ? 0 : 2,
       manifest_digest: "a".repeat(64), policy_digest: null, extraction_model: "model-a", embedding_model: "model-b", input_characters: 100,
-      can_start: false, blocking_reason: "WORKER_UNAVAILABLE",
+      can_start: false, blocking_reason: "WORKER_UNAVAILABLE", missing: [],
     });
     if (path.endsWith("/config")) {
       if (req.method() === "PUT") {
@@ -91,7 +91,7 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
   // 対象の確認は「構築」のタブを開くたびに送るので、利用者の操作とは分けて数える。
   const estimates: unknown[] = [];
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { state, error: 0, reason: "", revision: 3 };
+  const scenario = { state, error: 0, reason: "", revision: 3, missing: [] as string[], estimate: {} as Record<string, unknown> };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
@@ -104,6 +104,7 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
       config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
       extraction_model: "model-extract-a", embedding_model: "model-embed-b",
       input_characters: 12345, can_start: !scenario.reason, blocking_reason: scenario.reason || null,
+      missing: scenario.missing, ...scenario.estimate,
     });
     if (!path.startsWith("builds")) return route.fallback();
     if (req.method() === "POST" && scenario.error) return route.fulfill({
@@ -418,6 +419,37 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   scenario.error = 0;
   await refresh.click();
   await expect(start).toBeEnabled();
+});
+
+test("構築できないときは足りないものと直し方を分けて出す（#7223）", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, build, start } = await setupActions(page);
+  Object.assign(scenario, { reason: "WORKER_UNAVAILABLE", missing: ["MISSING_CREDENTIAL"] });
+  await build.click();
+  const refresh = root.getByRole("button", { name: "構築対象の最新情報を取得" });
+  await expect(root.getByText("足りないものがあるため、Graph を構築できません。")).toBeVisible();
+  await expect(root.getByText("運用設定の「Graph Credential」で認証情報を作成してください。")).toBeVisible();
+  await expect(root.getByRole("link", { name: "Graph Credential を開く" })).toHaveAttribute("href", "/settings/graph-credential");
+  // 設定済みのモデル名と文字数は、構築できなくても出す。
+  for (const text of ["model-extract-a", "model-embed-b", "12,345 文字"]) await expect(root.getByText(text, { exact: true })).toBeVisible();
+  await expect(root.getByText("不明", { exact: true })).toHaveCount(0);
+  await expect(start).toBeDisabled();
+  await expectNoPageOverflow(page);
+  // 設定が無いモデルだけを「未設定」とし、直す画面へ進める。
+  Object.assign(scenario, { missing: ["MISSING_MODEL"], estimate: { extraction_model: null, embedding_model: null, input_characters: 0 } });
+  await refresh.click();
+  await expect(root.getByText("未設定", { exact: true })).toHaveCount(2);
+  await expect(root.getByText("0 文字", { exact: true })).toBeVisible();
+  await expect(root.getByRole("link", { name: "Graph の構築を開く" })).toHaveAttribute("href", "/settings/graph-build");
+  await expect(root.getByRole("link", { name: "モデル設定を開く" })).toHaveAttribute("href", "/settings/model");
+  await expectNoPageOverflow(page);
+});
+
+test("設定画面を開けない担当者には、足りないものの依頼先を出す（#7223）", async ({ page }) => {
+  const { root, scenario, build } = await setupActions(page, "QUEUED", "build");
+  Object.assign(scenario, { reason: "WORKER_UNAVAILABLE", missing: ["MISSING_CREDENTIAL", "MISSING_MODEL"], estimate: { extraction_model: null } });
+  await build.click();
+  await expect(root.getByText(/^システム管理者に連絡して、/)).toHaveCount(2);
+  await expect(root.getByRole("link", { name: /を開く$/ })).toHaveCount(0);
 });
 
 /** 「Graph の図」を開き、一覧に項目が出るまで待つ。 */

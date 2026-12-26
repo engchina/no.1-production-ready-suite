@@ -29,6 +29,13 @@ Blocked = Literal[
     "DOCUMENT_LIMIT",
     "CONCURRENCY_LIMIT",
 ]
+# 構築に足りないもの。運用設定の「Graph の構築」と同じ値を使う（#7223）。
+MissingRequirement = Literal[
+    "DATABASE_UNAVAILABLE",
+    "MISSING_PROPERTY_GRAPH_PRIVILEGE",
+    "MISSING_CREDENTIAL",
+    "MISSING_MODEL",
+]
 
 
 class GraphBuildUsage(BaseModel):
@@ -84,9 +91,11 @@ class GraphEstimate(BaseModel):
     policy_digest: str | None = None
     extraction_model: str | None = None
     embedding_model: str | None = None
-    input_characters: int | None = None
+    input_characters: int = 0
     max_documents: int | None = None
     blocking_reason: Blocked | None
+    # WORKER_UNAVAILABLE のときの内訳。
+    missing: list[MissingRequirement] = Field(default_factory=list)
 
     can_start: bool
 

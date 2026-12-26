@@ -1,20 +1,16 @@
 import {
-  MessageText,
-  Banner, ButtonLink, Card, CardContent, CardHeader, CardTitle, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
+  MessageText, Card, CardContent, CardHeader, CardTitle, FormActionBar, FormGrid, FormSkeleton, FormStatus, PageBody,
   SaveErrorBanner, SelectField, TextField, TimedLoadingState, toast,
 } from "@production-ready/ui";
 import { REASONING_EFFORT_OPTIONS, type EnterpriseAiReasoningEffort } from "@production-ready/system-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrainCog, FileKey, RotateCcw, Save, Workflow } from "lucide-react";
+import { RotateCcw, Save, Workflow } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useAuth } from "@/components/security/AuthProvider";
+import { GraphRequirementsNotice, type GraphRequirement } from "@/components/graph/GraphRequirementsNotice";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { APP_ROUTES } from "@/lib/routes";
-import { canOpenRoute } from "@/lib/route-permissions";
 
 export const graphPolicyKey = ["graph-policy"] as const;
 const path = "/api/settings/graph-policy";
@@ -27,7 +23,7 @@ type Policy = Record<keyof typeof limits, number> & {
 };
 type Status = {
   policy: Policy; revision: number; generation_regions: string[]; embedding_model: string; embedding_region: string;
-  credential_configured: boolean; database_ready: boolean; can_start: boolean; reasons: string[];
+  credential_configured: boolean; database_ready: boolean; can_start: boolean; reasons: GraphRequirement[];
 };
 type Draft = Omit<Policy, keyof typeof limits> & Record<keyof typeof limits, string>;
 function asDraft(policy: Policy): Draft {
@@ -58,32 +54,6 @@ export function GraphBuildSettingsClient() {
       <CardContent><PolicyForm /></CardContent>
     </Card>
   </PageBody>;
-}
-
-/** 実行できないときだけ出す案内。直す画面への導線は、その画面を開ける利用者にだけ出す（messaging.md §3.4.1）。 */
-function BlockedNotice({ data }: { data: Status }) {
-  const { hasPermission } = useAuth();
-  if (data.can_start) return null;
-  const credential = data.reasons.includes("MISSING_CREDENTIAL");
-  const model = data.reasons.includes("MISSING_MODEL");
-  const embedding = model && !data.embedding_model;
-  const canCredential = canOpenRoute(APP_ROUTES.settingsGraphCredential, hasPermission);
-  const canModel = canOpenRoute(APP_ROUTES.settingsModel, hasPermission);
-  const causes = [
-    data.reasons.includes("DATABASE_UNAVAILABLE") && t("settings.graph.database"),
-    data.reasons.includes("MISSING_PROPERTY_GRAPH_PRIVILEGE") && t("settings.graph.privilege"),
-    credential && t(canCredential ? "settings.graph.credential" : "settings.graph.credentialAsk"),
-    model && !data.policy.generation_model && t("settings.graph.modelMissing"),
-    embedding && t(canModel ? "settings.graph.embeddingMissing" : "settings.graph.embeddingAsk"),
-  ].filter((cause): cause is string => !!cause);
-  return <Banner severity="warning" title={t("settings.graph.blocked")} action={(credential && canCredential) || (embedding && canModel) ? <>
-    {credential && canCredential && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={FileKey}
-      to={APP_ROUTES.settingsGraphCredential}>{t("settings.graph.openCredential")}</ButtonLink>}
-    {embedding && canModel && <ButtonLink linkComponent={Link} variant="secondary" size="sm" icon={BrainCog}
-      to={APP_ROUTES.settingsModel}>{t("settings.graph.openModel")}</ButtonLink>}
-  </> : undefined}>
-    {causes.length ? causes.map((cause) => <p key={cause}><MessageText text={cause} /></p>) : <p>{t("settings.graph.other")}</p>}
-  </Banner>;
 }
 
 function PolicyForm() {
@@ -136,7 +106,8 @@ function PolicyForm() {
     } });
   }
   return <div className="min-w-0 space-y-4">
-    <BlockedNotice data={data} />
+    {!data.can_start && <GraphRequirementsNotice title={t("settings.graph.blocked")} reasons={data.reasons}
+      extractionModel={data.policy.generation_model} embeddingModel={data.embedding_model} />}
     <fieldset disabled={save.isPending} className="min-w-0">
       <div data-fieldset-body className="space-y-4">
         <FormGrid>

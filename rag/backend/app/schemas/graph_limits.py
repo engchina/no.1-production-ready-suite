@@ -7,6 +7,8 @@ from pr_system_settings.model import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.graph_jobs import MissingRequirement
+
 
 class GraphPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
@@ -34,4 +36,4 @@ class PolicyStatus(PolicyUpdate):
     credential_configured: bool
     database_ready: bool
     can_start: bool
-    reasons: list[str]
+    reasons: list[MissingRequirement]

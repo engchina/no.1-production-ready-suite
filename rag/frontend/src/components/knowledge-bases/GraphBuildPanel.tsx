@@ -1,6 +1,7 @@
 import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState, notifyRefreshSuccess, useActionPending } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, RefreshCw } from "lucide-react";
+import { GraphRequirementsNotice, type GraphRequirement } from "@/components/graph/GraphRequirementsNotice";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
@@ -11,7 +12,7 @@ import { graphPost, requestKey, type Build, type GraphSettings } from "./kb-grap
 type Estimate = {
   document_count: number;
   ready_count: number;
-  input_characters: number | null;
+  input_characters: number;
   max_documents: number | null;
   config_revision: number;
   generation: number;
@@ -21,6 +22,7 @@ type Estimate = {
   embedding_model: string | null;
   can_start: boolean;
   blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "DOCUMENT_LIMIT" | "CONCURRENCY_LIMIT" | null;
+  missing: GraphRequirement[];
 };
 
 const estimateQuery = (id: string, revision: number) => ({
@@ -76,11 +78,10 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
   const { config } = settings;
   const summary = [
     [t("knowledgeBases.graph.prepared"), t("knowledgeBases.graph.ratio", { ready: data.ready_count, total: data.document_count })],
-    [t("knowledgeBases.graph.volume"), data.input_characters == null ? t("knowledgeBases.graph.unknown")
-      : t("knowledgeBases.graph.characters", { count: formatNumber(data.input_characters) })],
+    [t("knowledgeBases.graph.volume"), t("knowledgeBases.graph.characters", { count: formatNumber(data.input_characters) })],
     [t("knowledgeBases.graph.settings"), t("knowledgeBases.graph.version", { version: settings.revision })],
-    [t("knowledgeBases.graph.extractModel"), data.extraction_model ?? t("knowledgeBases.graph.unknown")],
-    [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unknown")],
+    [t("knowledgeBases.graph.extractModel"), data.extraction_model ?? t("knowledgeBases.graph.unset")],
+    [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unset")],
     [t("knowledgeBases.graph.mode"), t(`knowledgeBases.graph.${config.mode}`)],
   ];
   return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -99,6 +100,8 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
       </dl>
     </section>
     {stale ? <Banner severity="warning" title={t("knowledgeBases.graph.stale")} /> :
+      reason === "WORKER_UNAVAILABLE" && data.missing.length ? <GraphRequirementsNotice title={t("knowledgeBases.graph.blocked.requirements")}
+        reasons={data.missing} extractionModel={data.extraction_model} embeddingModel={data.embedding_model} /> :
       reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`, {
         count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
       })} /> : <CombinedBanner items={[
