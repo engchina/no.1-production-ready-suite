@@ -1569,10 +1569,9 @@ def test_initialize_stops_with_column_names_when_columns_stay_missing() -> None:
 
     assert raised.value.code == "SCHEMA_POSTCONDITION_FAILED"
     assert "NL2SQL_SCHEMA_REFRESH_JOBS.WORKER_ID" in raised.value.public_message
-    # 適用する migration は無い（DDL を流していない）。
-    assert not any(
-        statement.startswith(("CREATE ", "ALTER TABLE")) for statement in connection.executed
-    )
+    # 適用する migration は無い（3 製品で共有する PLATFORM_* をそろえる DDL だけを流す）。
+    ddl = [s for s in connection.executed if s.startswith(("CREATE ", "ALTER TABLE"))]
+    assert ddl and all("PLATFORM_" in statement for statement in ddl)
 
 
 class _UnapprovedManager(_WorkflowManager):

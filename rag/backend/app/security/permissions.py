@@ -842,6 +842,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # 前方一致で割り当てず、route ごとに登録する（新しい route は登録するまで拒否。#476）。
     ("GET", "/security/users"): _any(MENU_SECURITY_USERS),
     ("POST", "/security/users"): _any(MENU_SECURITY_USERS),
+    ("GET", "/security/users/import"): _any(MENU_SECURITY_USERS),
+    ("POST", "/security/users/import"): _any(MENU_SECURITY_USERS),
+    ("POST", "/security/users/import/preview"): _any(MENU_SECURITY_USERS),
+    ("POST", "/security/users/issue-passwords"): _any(MENU_SECURITY_USERS),
     ("GET", "/security/users/{user_uuid}"): _any(MENU_SECURITY_USERS),
     ("PATCH", "/security/users/{user_uuid}"): _any(MENU_SECURITY_USERS),
     ("DELETE", "/security/users/{user_uuid}"): _any(MENU_SECURITY_USERS),

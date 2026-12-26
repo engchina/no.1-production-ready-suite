@@ -630,6 +630,10 @@ _SECURITY_PERMISSIONS = _allowed("menu.security_permissions")
 SECURITY_USER_ROLE_ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/security/users"): _SECURITY_USERS,
     ("POST", "/security/users"): _SECURITY_USERS,
+    ("GET", "/security/users/import"): _SECURITY_USERS,
+    ("POST", "/security/users/import"): _SECURITY_USERS,
+    ("POST", "/security/users/import/preview"): _SECURITY_USERS,
+    ("POST", "/security/users/issue-passwords"): _SECURITY_USERS,
     ("GET", "/security/users/{user_uuid}"): _SECURITY_USERS,
     ("PATCH", "/security/users/{user_uuid}"): _SECURITY_USERS,
     ("DELETE", "/security/users/{user_uuid}"): _SECURITY_USERS,
