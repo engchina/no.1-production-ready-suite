@@ -98,9 +98,15 @@ class AuditLog:
                 return
             except Exception as exc:
                 retry = is_oracle_connection_error(exc) and time.monotonic() < deadline
-                if not retry or self._stopping.wait(RETRY_INTERVAL_SECONDS):
+                if retry and not self._stopping.wait(RETRY_INTERVAL_SECONDS):
+                    continue
+                if len(batch) == 1 or is_oracle_connection_error(exc):
                     _log_lost(len(batch), "write_failed", exc)
                     return
+                # 書けない行が 1 つあっても、同じまとまりのほかの行は残す。
+                for entry in batch:
+                    self._write([entry])
+                return
 
     def _purge_if_due(self) -> None:
         now = time.monotonic()

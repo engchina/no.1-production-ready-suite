@@ -39,6 +39,8 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("PUT", f"{_RUN}/feedback"): operation(_CHAT, "回答を評価"),
     ("POST", f"{_RUN}/replay"): operation(_RUNS, "実行をやり直す"),
     ("POST", f"{_RUN}/resume"): operation(_RUNS, "実行を再開"),
+    # MCP の利用者が、発行された URL で Run のファイルを取るとき。
+    ("GET", "/mcp"): operation(_RUNS, "成果物を取得"),
     ("GET", f"{_RUN}/artifacts/{{artifact_id}}/download"): operation(_RUNS, "成果物を取得"),
     ("POST", "/approvals/{approval_id}/decision"): operation(_APPROVALS, "承認・却下"),
     ("POST", "/tools/invoke"): operation(_RUNS, "ツールを実行"),

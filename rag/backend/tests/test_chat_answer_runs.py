@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
 from pytest import MonkeyPatch
 
 from app.api.routes import chat as chat_route
@@ -944,6 +945,20 @@ async def _start_gated_termination_run(
     service.start(run, wait_forever, timeout_seconds=5)
     await asyncio.wait_for(started.wait(), timeout=1)
     return run
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_unfinished_answer_is_a_failure_in_the_audit_log(cancelled: bool) -> None:
+    """回答の途中で止まった質問は監査ログでも失敗にし、利用者の停止は失敗にしない（#7231）。"""
+    target = AuditTarget()
+    token = audit_target_var.set(target)
+    try:
+        service = ChatAnswerRunService(worker_id="synthetic-worker")
+        run = await _start_gated_termination_run(service, _TerminationStore())
+        await (service.cancel(run) if cancelled else service.shutdown())
+    finally:
+        audit_target_var.reset(token)
+    assert target.failed is not cancelled
 
 
 async def test_user_cancel_is_saved_as_cancelled() -> None:

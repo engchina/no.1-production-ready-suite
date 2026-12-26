@@ -1604,6 +1604,10 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   const at = (...parts: string[]) =>
     parts.length === segments.length && parts.every((part, index) => part === "*" || part === segments[index]);
 
+  // --- 監査ログ（3 製品共通。#7231） ---
+  if (at("audit-logs", "page-views")) return { recorded: true };
+  if (at("audit-logs")) return { items: [], total: 0, limit: 100, offset: 0, has_next: false };
+
   // --- 認証（platform の共通認証。#215） ---
   if (head === "auth") {
     if (method === "GET" && at("auth", "me")) {
@@ -3258,8 +3262,6 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     if (at("settings", "trusted-ca")) {
       return [];
     }
-    if (at("audit-logs", "page-views")) return { recorded: true };
-    if (at("audit-logs")) return { items: [], total: 0, limit: 100, offset: 0, has_next: false };
     if (at("settings", "trace-recording")) {
       if (method === "PUT") state.traceRecordingEnabled = Boolean(body.enabled);
       return { enabled: state.traceRecordingEnabled, updated_at: null };

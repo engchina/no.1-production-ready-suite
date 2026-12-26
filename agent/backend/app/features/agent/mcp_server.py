@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pr_backend_core.mcp import McpServer, McpTool, McpToolError, mcp_http_response
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.source_text import (
     SOURCE_TEXT_ITEM_MAX_TOKENS as PLATFORM_SOURCE_TEXT_ITEM_MAX_TOKENS,
 )
@@ -1908,6 +1909,7 @@ async def download_run_file(request: Request) -> Response:
         file = await run_in_threadpool(runtime_repository.read_artifact_file, run.id, held.id)
     except KeyError:
         raise _file_not_found() from None
+    set_audit_target(target_id=run.id, name=file.file_name)
     return Response(
         file.data,
         media_type=file.mime_type,

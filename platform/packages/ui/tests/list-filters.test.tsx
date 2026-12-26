@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DateRangeFilter,
   DEFAULT_LIST_TOOLBAR_LABELS,
   FILTER_CHIP_MAX_OPTIONS,
   FilterChipGroup,
@@ -395,5 +396,24 @@ describe("SearchableSelectField の inline のラベル（#1933）", () => {
     render(<SearchableSelectField id="kb" label="ナレッジベース" value="ALL" options={KB_OPTIONS} onValueChange={() => {}} />);
     expect(host.querySelector('[data-field-label="top"]')).not.toBeNull();
     expect(host.querySelector("[data-filter-select-label]")).toBeNull();
+  });
+});
+
+describe("DateRangeFilter（#7231）", () => {
+  it("日付が決まったときだけ伝え、年を入力している途中の値は伝えない", () => {
+    const onChange = vi.fn();
+    render(<DateRangeFilter idPrefix="period" fromLabel="開始日" toLabel="終了日" from="2026-12-01" to="" onChange={onChange} />);
+    const input = document.querySelector<HTMLInputElement>("#period-from")!;
+    expect(input.value).toBe("2026-12-01");
+    const type = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    type("0002-12-01");
+    expect(onChange).not.toHaveBeenCalled();
+    type("2026-12-02");
+    type("");
+    expect(onChange.mock.calls).toEqual([[{ from: "2026-12-02" }], [{ from: "" }]]);
   });
 });

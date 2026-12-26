@@ -5,6 +5,8 @@
 
 - 403（権限が無い・他の利用者のデータへの追加・CSRF の不一致）はアクセスの「権限による拒否」。
 - ログインしていない要求（401）は、ログインの失敗だけを記録する。
+- 添付で返した応答は、表に名前が無くてもダウンロードとして記録する。
+- 応答の途中で例外になった要求は、HTTP の status が 200 でも失敗にする。
 - 記録できなくても応答は変えない（診断ログに残す）。
 """
 
@@ -18,10 +20,18 @@ from http import HTTPStatus
 
 from fastapi import Request
 from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..auth.dependencies import permission_route_path
-from .events import DENIED_OPERATION, LOGIN_EVENT, MCP_EVENT, AuditEvent, AuditEvents
+from .events import (
+    DENIED_OPERATION,
+    DOWNLOAD_EVENT,
+    LOGIN_EVENT,
+    MCP_EVENT,
+    AuditEvent,
+    AuditEvents,
+)
 from .records import AuditLogEntry
 from .writer import AuditLog
 
@@ -50,11 +60,14 @@ class AuditLogMiddleware:
         token = audit_target_var.set(target)
         started = datetime.now(UTC)
         status: int | None = None
+        attachment = False
 
         async def send_with_status(message: Message) -> None:
-            nonlocal status
+            nonlocal status, attachment
             if message["type"] == "http.response.start":
                 status = message["status"]
+                disposition = Headers(raw=message.get("headers", [])).get("content-disposition", "")
+                attachment = disposition.lower().startswith("attachment")
             await send(message)
 
         try:
@@ -64,23 +77,33 @@ class AuditLogMiddleware:
         except Exception:
             # 外側の ServerErrorMiddleware が 500 にする。
             status = status or HTTPStatus.INTERNAL_SERVER_ERROR
+            target.failed = True
             raise
         finally:
             audit_target_var.reset(token)
             try:
-                entry = self._entry(Request(scope), target, status, started)
+                entry = self._entry(Request(scope), target, status, attachment, started)
                 if entry is not None:
                     self.audit_log().record(entry)
             except Exception:
                 logger.exception("audit_log_record_failed")
 
     def _entry(
-        self, request: Request, target: AuditTarget, status: int | None, started: datetime
+        self,
+        request: Request,
+        target: AuditTarget,
+        status: int | None,
+        attachment: bool,
+        started: datetime,
     ) -> AuditLogEntry | None:
         if "route" not in request.scope:
             return None  # どの route にも当たらない URL
         route = permission_route_path(request)
         event = self.events.get((request.method, route))
+        if attachment:
+            event = event or DOWNLOAD_EVENT
+        elif event is not None and event.only_attachment and status != HTTPStatus.FORBIDDEN:
+            event = None
         user = getattr(request.state, "principal", None) or getattr(
             request.state, "audit_login_user", None
         )
@@ -91,7 +114,10 @@ class AuditLogMiddleware:
             return None
         if not denied and (event is None or (user is None and event is not LOGIN_EVENT)):
             return None
-        target_id = target.target_id or " / ".join(str(v) for v in request.path_params.values())
+        # 署名つき URL の `{token}` は読む資格そのものなので、対象の ID に使わない。
+        target_id = target.target_id or " / ".join(
+            str(value) for name, value in request.path_params.items() if name != "token"
+        )
         target_name = target.target_name
         if denied:
             # 何をしようとして拒まれたかを対象に残す。

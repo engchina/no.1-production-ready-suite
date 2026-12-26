@@ -74,8 +74,8 @@ _MAX_BYTES = {
 
 
 def _truncate_bytes(value: str, limit: int) -> str:
-    encoded = value.encode("utf-8", "replace")
-    return value if len(encoded) <= limit else encoded[:limit].decode("utf-8", "ignore")
+    # 対にならない surrogate（JSON の "\\ud800"）も、ここで DB に書ける文字にする。
+    return value.encode("utf-8", "replace")[:limit].decode("utf-8", "ignore")
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,7 +248,14 @@ class OracleAuditLogStore:
         # 書き手（AuditLog）が失敗を扱うので、例外は変えずに返す。
         with self._connection_factory() as connection, connection.cursor() as cursor:
             cursor.setinputsizes(**_timestamp_sizes(("occurred_at",)))
-            cursor.executemany(_INSERT_SQL, [entry.row() for entry in entries])
+            try:
+                cursor.executemany(_INSERT_SQL, [entry.row() for entry in entries])
+            except Exception as exc:
+                # commit の応答だけを失った後の再送。1 回で commit するので、全行が書けている。
+                if "ORA-00001" not in str(exc):
+                    raise
+                connection.rollback()
+                return
             connection.commit()
 
     @contextmanager

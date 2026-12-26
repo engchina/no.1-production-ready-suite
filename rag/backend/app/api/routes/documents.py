@@ -6834,6 +6834,7 @@ async def document_content_response(
     data, file_name, content_type = await load_document_content(
         detail, variant=variant, preprocess_artifact=preprocess_artifact
     )
+    set_audit_target(name=file_name)
     media_type = _content_type_header(content_type, data)
     headers = {
         # 非 ASCII ファイル名は RFC 5987 でエンコードする

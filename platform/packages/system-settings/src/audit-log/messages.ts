@@ -30,7 +30,7 @@ export const AUDIT_LOG_MESSAGES = {
   actionLogout: "ログアウト",
   actionPageView: "画面の表示",
   actionDenied: "権限による拒否",
-  actionMcp: "外部からの利用",
+  actionMcp: "MCP の利用",
   resultSuccess: "成功",
   resultFailure: "失敗",
   exportCsv: "CSV を出力",

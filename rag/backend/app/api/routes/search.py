@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pr_backend_core.api import DEFAULT_PAGE_LIMIT, OffsetParams, offset_params, paginate
 from pr_backend_core.mcp import report_tool_progress
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.oracle_errors import oracle_error_codes
@@ -1234,6 +1235,7 @@ async def _stream_search_events_with_timeout(
                 error_stage="timeout",
             )
             await _record_failed_run(run_recorder, request, trace_id, started_at, exc)
+            set_audit_target(failed=True)
             await queue.put(
                 (
                     "error",
@@ -1254,6 +1256,7 @@ async def _stream_search_events_with_timeout(
             # 添える（#2023）。
             _log_answer_failure("rag_search_stream_failed", trace_id, exc, STREAM_ERROR_MESSAGE)
             await _record_failed_run(run_recorder, request, trace_id, started_at, exc)
+            set_audit_target(failed=True)
             failure = describe_answer_failure(exc, STREAM_ERROR_MESSAGE)
             await queue.put(("error", {"trace_id": trace_id, **failure.event_fields()}))
         finally:

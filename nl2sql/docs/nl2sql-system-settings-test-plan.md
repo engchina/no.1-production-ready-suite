@@ -28,6 +28,7 @@ updated: 2026-12-07
 
 | セクション | メニュー | 画面 URL | 確かめるテスト |
 | --- | --- | --- | --- |
+| 運用設定 | 監査ログ | `/settings/audit-logs` | `frontend/tests/e2e/audit-log.spec.ts`、共通の `platform/packages/system_settings_backend/tests/test_audit_log.py` |
 | 運用設定 | 軌跡の記録 | `/settings/trace-recording` | `frontend/tests/e2e/trace-recording-settings.spec.ts`、`backend/tests/test_trace_body_api.py` |
 | 運用設定 | チャットの添付 | `/settings/chat-attachments` | `frontend/tests/e2e/sql-chat-attachments.spec.ts`、`backend/tests/test_chat_attachments.py` |
 | 運用設定 | 回答の注意書き | `/settings/answer-notice` | `backend/tests/test_answer_notice.py`（回答への表示は `frontend/tests/e2e/db-admin-chat.spec.ts`） |

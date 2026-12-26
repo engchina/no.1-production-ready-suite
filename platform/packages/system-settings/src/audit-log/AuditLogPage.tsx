@@ -166,6 +166,14 @@ function UserCell({ item }: { item: AuditLogItem }) {
   );
 }
 
+/** 狭い画面の補足の「名前（ID）」。 */
+const nameWithId = (name: string, id: string) => (name && id && name !== id ? `${name}（${id}）` : name || id);
+
+function userSummary(item: AuditLogItem) {
+  const user = nameWithId(item.user_name, item.login_user_id) || m.unknownUser;
+  return item.api_key_name ? `${user}、${m.apiKey.replace("{name}", item.api_key_name)}` : user;
+}
+
 function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
   const all: (DataTableColumn<AuditLogItem> | null)[] = [
     {
@@ -189,6 +197,7 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
           narrow: "summary",
           className: "md:min-w-32 text-fg",
           render: (item) => item.screen || m.none,
+          renderSummary: (item) => item.screen || null,
         }
       : null,
     {
@@ -197,6 +206,7 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
       narrow: "summary",
       className: "md:min-w-40",
       render: (item) => <TargetCell item={item} />,
+      renderSummary: (item) => nameWithId(item.target_name, item.target_id) || null,
     },
     {
       key: "user",
@@ -204,6 +214,7 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
       narrow: "summary",
       className: "md:min-w-32",
       render: (item) => <UserCell item={item} />,
+      renderSummary: userSummary,
     },
     {
       key: "product",
@@ -227,6 +238,7 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
       render: (item) => item.client_ip || m.none,
+      renderSummary: (item) => item.client_ip || null,
     },
   ];
   return all.filter((column) => column !== null);
@@ -453,7 +465,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
                     stickyHeader
                     visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
                     growToViewport
-                    tableClassName="md:min-w-[60rem]"
+                    tableClassName="w-full md:min-w-[60rem]"
                     scrollAriaLabel={category === "access" ? m.listAccess : m.listOperation}
                     testId="audit-log-table"
                   />

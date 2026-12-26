@@ -7,7 +7,13 @@
 
 from __future__ import annotations
 
-from pr_system_settings.audit_log.events import NOT_RECORDED, AuditEvents, audit_events, operation
+from pr_system_settings.audit_log.events import (
+    NOT_RECORDED,
+    AuditEvents,
+    audit_events,
+    download,
+    operation,
+)
 
 _CHAT = "チャット"
 _SEARCH = "RAG 検索"
@@ -65,8 +71,11 @@ _PRODUCT_EVENTS: AuditEvents = {
     # ---- ナレッジ構築: 文書 ----
     ("POST", "/documents/upload"): operation(_UPLOAD, "文書をアップロード"),
     ("POST", "/documents/batch-upload"): operation(_UPLOAD, "文書をまとめてアップロード"),
-    ("GET", f"{_DOCUMENT}/content"): operation(_DOCUMENTS, "原本を取得"),
-    ("GET", f"{_RECIPE}/extraction-export"): operation(_DOCUMENTS, "抽出の結果を出力"),
+    ("GET", f"{_DOCUMENT}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
+    ("GET", f"{_RECIPE}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
+    # Agent の画面の、根拠の原文のダウンロード（署名つき URL）。
+    ("GET", "/source-previews/{token}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
+    ("GET", f"{_RECIPE}/extraction-export"): download(_DOCUMENTS, "抽出の結果を出力"),
     ("DELETE", _DOCUMENT): operation(_DOCUMENTS, "文書を削除"),
     ("PUT", f"{_DOCUMENT}/classification"): operation(_DOCUMENTS, "分類と有効期間を保存"),
     ("PUT", f"{_DOCUMENT}/superseded-by"): operation(_DOCUMENTS, "新しい版の文書を設定"),
@@ -166,6 +175,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("GET", "/evaluation/testsets/{draft_id}/export.xlsx"): operation(
         _EVALUATION, "評価セットを出力"
     ),
+    ("GET", "/feedback/{feedback_id}/evaluation-case"): operation(_FEEDBACK, "評価ケースを出力"),
     ("POST", "/feedback/{feedback_id}/approved-faq"): operation(_FEEDBACK, "登録済み Q&A に登録"),
     # ---- 権限と設定 ----
     ("PUT", "/security/roles/{role_id}/access"): operation("権限管理", "ロールの権限を保存"),

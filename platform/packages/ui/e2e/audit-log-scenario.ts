@@ -1,0 +1,74 @@
+/**
+ * 監査ログの API の代わり（3 製品の e2e が共通で使う。#7231）。値はすべて合成。
+ *
+ * `@playwright/test` は import しない（`layout-checks.ts` と同じ理由）。
+ */
+interface MockRoute {
+  request: () => { url: () => string; method: () => string; postDataJSON: () => unknown };
+  fulfill: (response: { json?: unknown; body?: string; contentType?: string }) => Promise<void>;
+}
+
+const PRODUCTS = ["agent", "rag", "nl2sql"] as const;
+const ACCESS = [
+  ["login", "ログイン", ""],
+  ["page_view", "画面の表示", "チャット"],
+  ["denied", "権限による拒否", "DELETE /documents/{document_id}"],
+  ["mcp", "MCP の利用", "synthetic_search"],
+  ["logout", "ログアウト", ""],
+] as const;
+const OPERATIONS = [
+  ["ユーザー管理", "ユーザーを更新", "利用者 B"],
+  ["モデル", "設定を保存", ""],
+  ["チャット", "質問を送信", ""],
+] as const;
+
+function row(category: string, index: number) {
+  const access = ACCESS[index % ACCESS.length];
+  const operation = OPERATIONS[index % OPERATIONS.length];
+  const failed = category === "access" ? access[0] === "denied" : index % 7 === 6;
+  return {
+    log_id: `${category}-${index}`,
+    occurred_at: new Date(Date.UTC(2026, 11, 26, 3, 0) - index * 61_000).toISOString(),
+    category,
+    action: category === "access" ? access[0] : "operation",
+    product: PRODUCTS[index % PRODUCTS.length],
+    screen: category === "access" ? "" : operation[0],
+    operation: category === "access" ? access[1] : operation[1],
+    target_id: index % 2 ? `synthetic-target-${index}` : "",
+    target_name: category === "access" ? access[2] : operation[2],
+    result: failed ? "failure" : "success",
+    http_status: failed ? 403 : 200,
+    login_user_id: `employee${String(index % 9).padStart(4, "0")}`,
+    user_name: `利用者 ${String.fromCharCode(65 + (index % 9))}`,
+    api_key_name: access[0] === "mcp" && category === "access" ? "合成のキー" : "",
+    client_ip: "192.0.2.10",
+    request_id: `req-${index}`,
+  };
+}
+
+/** 一覧（120 件）・CSV・画面を開いた記録に答える。戻り値に、受け取った条件と開いた画面の権限を残す。 */
+export async function mockAuditLogs(page: {
+  route: (url: RegExp, handler: (route: MockRoute) => Promise<void>) => Promise<unknown>;
+}) {
+  const received = { lists: [] as URLSearchParams[], exports: [] as URLSearchParams[], pageViews: [] as string[] };
+  await page.route(/\/api\/audit-logs/, async (route) => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    const json = (data: unknown) => route.fulfill({ json: { data, error_messages: [], warning_messages: [] } });
+    if (request.method() === "POST") {
+      received.pageViews.push((request.postDataJSON() as { permission: string }).permission);
+      await json({ recorded: true });
+    } else if (pathname.endsWith("/export.csv")) {
+      received.exports.push(searchParams);
+      await route.fulfill({ body: "\ufeff日時\r\n", contentType: "text/csv; charset=utf-8" });
+    } else {
+      received.lists.push(searchParams);
+      const all = Array.from({ length: 120 }, (_, index) => row(searchParams.get("category") ?? "access", index)).filter(
+        (item) => !searchParams.get("result") || item.result === searchParams.get("result")
+      );
+      const offset = Number(searchParams.get("offset"));
+      await json({ items: all.slice(offset, offset + Number(searchParams.get("limit"))), total: all.length });
+    }
+  });
+  return received;
+}

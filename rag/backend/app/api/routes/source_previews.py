@@ -38,6 +38,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pr_backend_core.mcp import McpToolError
+from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.api.errors import SourceVersionStaleError
 from app.api.routes.documents import document_content_response, load_document_content
@@ -166,6 +167,7 @@ async def read_source_preview_content(
     context_token = await _enter(request, claims)
     try:
         detail, artifact = await _readable_target(claims)
+        set_audit_target(target_id=claims.document_id)
         if view in {"reader", "source-map"}:
             from app.services.source_reader import read_original_context, read_source_context
 

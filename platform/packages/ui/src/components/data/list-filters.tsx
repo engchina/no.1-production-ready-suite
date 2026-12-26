@@ -242,7 +242,7 @@ function isTypedDate(value: string) {
  */
 export function DateRangeFilter({ idPrefix, fromLabel, toLabel, from, to, onChange }: DateRangeFilterProps) {
   return (
-    <>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <TextField
         id={`${idPrefix}-from`}
         type="date"
@@ -271,6 +271,6 @@ export function DateRangeFilter({ idPrefix, fromLabel, toLabel, from, to, onChan
           if (isTypedDate(value)) onChange({ to: value });
         }}
       />
-    </>
+    </div>
   );
 }

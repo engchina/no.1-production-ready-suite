@@ -4,6 +4,7 @@
 更新系（GET / HEAD / OPTIONS 以外）の route は必ずこの表に載せる: 記録するなら
 `operation(画面, 操作)`、状態を変えない（検索・確認・下書きの検証など）なら `NOT_RECORDED`。
 載せ忘れは 3 製品のテストが `unnamed_routes` で検出する。GET は、ファイルの出力だけを載せる。
+添付（`Content-Disposition: attachment`）で返した応答は、表に無くても middleware が必ず記録する。
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ class AuditEvent:
     action: AuditAction
     screen: str
     operation: str
+    # 同じ route が画面の表示にも使われるとき、添付で返した応答だけを記録する。
+    only_attachment: bool = False
 
 
 type AuditEvents = Mapping[RouteKey, AuditEvent | None]
@@ -35,6 +38,11 @@ def operation(screen: str, name: str) -> AuditEvent:
     return AuditEvent("operation", "operation", screen, name)
 
 
+def download(screen: str, name: str) -> AuditEvent:
+    """画面の表示にも使う GET のうち、ファイルとして渡した応答だけを記録する 1 件。"""
+    return AuditEvent("operation", "operation", screen, name, only_attachment=True)
+
+
 def _access(action: AuditAction, name: str) -> AuditEvent:
     return AuditEvent("access", action, "", name)
 
@@ -43,6 +51,8 @@ LOGIN_EVENT = _access("login", "ログイン")
 LOGOUT_EVENT = _access("logout", "ログアウト")
 PAGE_VIEW_EVENT = _access("page_view", "画面の表示")
 MCP_EVENT = _access("mcp", "MCP の利用")
+# 表に名前の無い route が添付を返したとき（載せ忘れても、持ち出しの記録は残す）。
+DOWNLOAD_EVENT = operation("", "ファイルをダウンロード")
 DENIED_OPERATION = "権限による拒否"
 
 _ACCOUNT = "アカウント"

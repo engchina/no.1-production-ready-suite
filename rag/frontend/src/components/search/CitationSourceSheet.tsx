@@ -132,7 +132,7 @@ function CitationSourceBody({
   const focus = evidencePreviewFocus(chunk.metadata);
   if (source.data?.is_structured_records || /\.(?:txt|csv|tsv|md|markdown|json|jsonl|xml|html?|eml|log)$/i.test(previewFileName)) {
     // 回答行の対応と原文内の位置は別に判定する。reader の確認済み範囲を表示する。
-    return <EvidenceReader key={`${chunk.document_id}:${chunk.chunk_id}`} readingKey={`${chunk.document_id}:${chunk.chunk_id}`} loadWindow={loadWindow} enabled={open} downloadUrl={recipeId ? api.documentRecipeContentUrl(chunk.document_id, recipeId) : api.documentContentUrl(chunk.document_id)} />;
+    return <EvidenceReader key={`${chunk.document_id}:${chunk.chunk_id}`} readingKey={`${chunk.document_id}:${chunk.chunk_id}`} loadWindow={loadWindow} enabled={open} downloadUrl={recipeId ? api.documentRecipeContentUrl(chunk.document_id, recipeId, { disposition: "attachment" }) : api.documentContentUrl(chunk.document_id, { disposition: "attachment" })} />;
   }
   if (office) {
     if (!recipeId || !chunkSetId) return <FormStatus tone="warning" message={t("search.previewSource.missing")} />;

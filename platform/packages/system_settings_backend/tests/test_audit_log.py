@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 from pr_backend_core.mcp import McpServer, McpTool, McpToolError, mcp_http_response
 from pr_backend_core.observability.audit_target import set_audit_target
@@ -26,6 +26,7 @@ from pr_system_settings.audit_log import writer as writer_module
 from pr_system_settings.audit_log.events import (
     NOT_RECORDED,
     audit_events,
+    download,
     operation,
     unnamed_routes,
 )
@@ -63,6 +64,8 @@ EVENTS = audit_events(
         ("POST", "/items/search"): NOT_RECORDED,
         ("POST", "/items/broken"): operation("品目", "品目を壊す"),
         ("DELETE", "/items/{item_id}"): operation("品目", "品目を削除"),
+        ("GET", "/items/{item_id}/file"): download("品目", "ファイルを取得"),
+        ("GET", "/items/{item_id}/cut"): operation("品目", "一覧を出力"),
     }
 )
 
@@ -222,6 +225,22 @@ class _Harness:
                 raise HTTPException(404, "ありません。")
             return {"id": item_id}
 
+        @app.get("/api/items/{item_id}/file")
+        def file(item_id: str, disposition: str = "inline") -> Response:
+            return Response(b"x", headers={"Content-Disposition": f"{disposition}; filename=x"})
+
+        @app.get("/api/unnamed-file/{token}")
+        def unnamed_file(token: str) -> Response:
+            return Response(b"x", headers={"Content-Disposition": "attachment"})
+
+        @app.get("/api/items/{item_id}/cut")
+        def cut(item_id: str) -> Response:
+            def body() -> Iterator[bytes]:
+                yield b"x"
+                raise RuntimeError("途中の失敗")
+
+            return StreamingResponse(body())
+
         @app.delete("/api/items/{item_id}")
         def delete(item_id: str) -> None: ...
 
@@ -307,6 +326,21 @@ def test_operation_records_target_and_result(harness: _Harness) -> None:
     assert (updated.route, updated.result) == ("/items/{item_id}", "success")
     assert (missing.target_id, missing.result, missing.http_status) == ("missing", "failure", 404)
     assert (broken.result, broken.http_status) == ("failure", 500)
+
+
+def test_files_are_recorded_only_when_handed_over(harness: _Harness) -> None:
+    harness.login()
+    harness.entries.clear()
+    harness.client.get("/api/items/i1/file")
+    assert harness.entries == []  # 画面の表示
+    harness.client.get("/api/items/i1/file?disposition=attachment")
+    harness.client.get("/api/unnamed-file/secret")  # 表に無い route も残し、token は残さない
+    harness.client.get("/api/items/i1/cut")  # 200 を返した後の失敗
+    assert [(e.operation, e.target_id, e.result, e.http_status) for e in harness.entries] == [
+        ("ファイルを取得", "i1", "success", 200),
+        ("ファイルをダウンロード", "", "success", 200),
+        ("一覧を出力", "i1", "failure", 200),
+    ]
 
 
 def test_forbidden_is_an_access_denial_once(harness: _Harness) -> None:
@@ -539,7 +573,21 @@ def test_writer_reports_lost_rows_without_their_content(caplog: pytest.LogCaptur
     assert store.purged == []
 
 
+def test_one_bad_row_does_not_lose_the_rest_of_the_batch() -> None:
+    class Store(_FlakyStore):
+        def append(self, entries: Sequence[AuditLogEntry]) -> None:
+            if any(entry.target_name == "bad" for entry in entries):
+                raise RuntimeError("ORA-12899: value too large")
+            self.rows.extend(entries)
+
+    store = Store(RuntimeError(), failures=0)
+    log = AuditLog(store, retention_days=lambda: 0)
+    log._write([_entry(target_name=name) for name in ("a", "bad", "b")])
+    assert [entry.target_name for entry in store.rows] == ["a", "b"]
+
+
 def test_row_fits_the_columns_in_bytes() -> None:
+    assert _entry(target_name="\ud800x").row()["target_name"] == "?x"
     row = _entry(user_name="漢" * 1000, target_name="a\x00b", screen="").row()
     assert len(row["user_name"].encode()) <= 1000
     assert (row["target_name"], row["screen"]) == ("ab", None)
@@ -592,3 +640,28 @@ def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_ddl_only_adds_objects() -> None:
     assert all(statement.split()[0] == "CREATE" for statement in AUDIT_LOG_DDL)
+
+
+def test_a_resent_batch_is_already_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP=object()))
+    calls: list[str] = []
+
+    class Cursor:
+        def __enter__(self) -> Cursor:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def setinputsizes(self, **_: object) -> None: ...
+        def executemany(self, _sql: str, _rows: list[Any]) -> None:
+            raise RuntimeError("ORA-00001: unique constraint violated")
+
+    @contextmanager
+    def connection() -> Iterator[Any]:
+        yield SimpleNamespace(
+            cursor=Cursor,
+            commit=lambda: calls.append("commit"),
+            rollback=lambda: calls.append("rollback"),
+        )
+
+    OracleAuditLogStore(connection).append([_entry()])
+    assert calls == ["rollback"]
