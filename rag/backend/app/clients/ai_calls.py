@@ -42,7 +42,6 @@ AiCallStage = Literal[
     "embedding",
     "rerank",
     "evaluation",
-    "guide_import",
     "wiki_build",
 ]
 
@@ -55,7 +54,6 @@ STAGE_LABELS: dict[str, str] = {
     "embedding": "埋め込み（Embedding）",
     "rerank": "リランク",
     "evaluation": "品質評価",
-    "guide_import": "業務ガイドの下書きの作成",
     "wiki_build": "Wiki の構築",
 }
 
@@ -118,7 +116,6 @@ def _concurrency(settings: object, stage: str) -> int:
         "navigation_summary": "rag_navigation_summary_concurrency",
         "embedding": "rag_embedding_concurrency",
         "evaluation": "rag_evaluation_concurrency",
-        "guide_import": "rag_support_guide_import_concurrency",
     }.get(stage)
     if name is None:
         return 1

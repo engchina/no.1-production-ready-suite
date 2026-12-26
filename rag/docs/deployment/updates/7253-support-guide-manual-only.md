@@ -5,6 +5,7 @@
 - **migration**: `20261226_7253_unpublish_archived_guides` は、アーカイブしてある業務ガイドを未公開の下書きに戻す。公開の履歴は残る。データは消さないので、承認は要らない。RAG と Agent の画面は、更新（下の「更新」）が済むまで使えない。
 - **画面**: 戻したガイドは「下書きのみ」として一覧に出る。回答には使われない。要らなければ、一覧の「操作」から削除する。
 - **API**: `support-guides` の `/import/process/workbook`・`/import/process/preview`、ガイドごとの `/archive`・`/restore`、一覧の `include_archived`、応答の `status` を削除し、ガイドごとの `DELETE` を足した。
+- **環境変数**: `RAG_SUPPORT_GUIDE_IMPORT_CONCURRENCY`・`RAG_SUPPORT_GUIDE_IMPORT_MAX_ROWS` は読まれなくなる。`.env` から消してよい。
 - **変わらないもの**: 公開中のガイド、下書き、公開の履歴、回答の流れ、MCP。再索引は要らない。
 
 ## 更新
@@ -25,4 +26,13 @@ SELECT COUNT(*) AS archived_guides FROM rag_support_guides WHERE status = 'archi
 
 ## 戻し方
 
-旧版のアプリケーションに戻せば動く。表の形は変えていない。戻したガイドはアーカイブではなく未公開のままなので、要れば旧版の画面でアーカイブし直す。削除したガイドは、DB のバックアップからだけ戻せる。
+旧版のアプリケーションに戻せば動く。表の形は変えていない。戻したガイドは、旧版でもアーカイブではなく未公開のまま出る。**旧版で新しくアーカイブしない。** migration は 2 回実行されないので、もう一度更新した後に「公開中」と出るのに回答に使われないガイドになる。アーカイブしてしまったときは、もう一度更新した後に次を実行する。
+
+```sql
+UPDATE rag_support_guides
+SET status = 'active', published_revision = NULL, published_sha256 = NULL
+WHERE status = 'archived';
+COMMIT;
+```
+
+削除したガイドは、DB のバックアップからだけ戻せる。

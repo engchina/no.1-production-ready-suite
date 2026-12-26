@@ -448,7 +448,7 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
     importFaq.reset();
     onClose();
   };
-  // ファイルを選んだ後は、シートを閉じる・画面を離れる前に確認する（業務ガイドの取り込みと同じ）。
+  // ファイルを選んだ後は、シートを閉じる・画面を離れる前に確認する。
   // 取り込み中は閉じない（失敗がどこにも出なくなる）。
   const confirmDiscard = useLeaveGuard(Boolean(file), importFaq.isPending, {
     discardDescription: t("searchAnswerProfiles.knowledge.discardDescription"),

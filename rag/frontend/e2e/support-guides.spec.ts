@@ -546,6 +546,10 @@ test("一覧から業務ガイドを削除でき、失敗は一覧の直下に�
   await expect(page.getByTestId("support-guides-toolbar").getByRole("button")).toHaveText(["新しい業務ガイド"]);
   await expect(page.getByTestId("support-guides-toolbar")).toContainText("全 1 件");
 
+  // 375px でも、横にスクロールせずに行の操作が見える。
+  const table = page.getByTestId("support-guides-scroll-region");
+  await expect.poll(() => table.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+
   const remove = async (button: "削除" | "キャンセル") => {
     await page.getByRole("button", { name: "パスワードの再設定（改訂） の操作" }).click();
     await page.getByRole("menuitem", { name: "削除" }).click();

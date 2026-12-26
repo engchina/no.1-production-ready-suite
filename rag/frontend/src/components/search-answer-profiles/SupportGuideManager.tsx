@@ -145,6 +145,7 @@ function SupportGuideList({
             {
               key: "published",
               header: t("supportGuides.column.published"),
+              narrow: "summary",
               render: (row) => (
                 <span className="tnum text-sm">
                   {row.published_revision != null
@@ -156,6 +157,7 @@ function SupportGuideList({
             {
               key: "updated",
               header: t("supportGuides.column.updated"),
+              narrow: "summary",
               render: (row) => (
                 <span className="tnum text-xs text-fg-muted">
                   {row.updated_by
