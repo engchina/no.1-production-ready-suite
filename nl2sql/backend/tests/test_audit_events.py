@@ -56,7 +56,7 @@ def test_http_200_without_execution_is_audited_as_a_failure(data: object, failed
 
 def test_every_api_that_can_return_200_without_execution_is_audited() -> None:
     """応答に `executed`・`refreshed` を持つ API が、`_audited` を通すこと。"""
-    missing = []
+    checked, missing = [], []
     for route in nl2sql_router.routes:
         # 202 は受け付けただけの応答（結果は job の状態で見る）。
         if not isinstance(route, APIRoute) or route.status_code == 202:
@@ -65,8 +65,13 @@ def test_every_api_that_can_return_200_without_execution_is_audited() -> None:
         if not any(AUDIT_EVENTS.get(path) for path in paths):
             continue
         data = route.response_model and route.response_model.model_fields["data"].annotation
-        models = [data, *get_args(data)]
+        # `list[X] | None` の X まで見る。
+        models = [data, *get_args(data), *(x for arg in get_args(data) for x in get_args(arg))]
         fields = {name for model in models for name in getattr(model, "model_fields", {})}
-        if fields & {"executed", "refreshed"} and "_audited(" not in getsource(route.endpoint):
+        if not fields & {"executed", "refreshed"}:
+            continue
+        checked.append(route.path)
+        if "_audited(" not in getsource(route.endpoint):
             missing.append(route.path)
     assert missing == []
+    assert "/nl2sql/select-ai/assets/cleanup" in checked  # 一覧を返す API も調べている

@@ -21347,26 +21347,12 @@ class Nl2SqlService:
                         engine_meta={"runtime": "deterministic"},
                     )
                 )
-        if any(item.executed for item in cleaned):
-            audit_warnings: list[str] = []
-            failed = [item for item in cleaned if not item.executed and item.status != "skipped"]
-            self._record_admin_audit(
-                operation="select_ai_assets_cleanup",
-                target=self._cleanup_profile_target(profile_id).name,
-                target_id=profile_id or "",
-                executed=True,
-                reason=reason,
-                detail={
-                    "engines": [engine.value for engine in engines],
-                    "profile_id": profile_id,
-                    "success_count": sum(1 for item in cleaned if item.executed),
-                    "error_count": len(failed),
-                },
-                error_message="\n".join(item.warning for item in failed),
-                warnings=audit_warnings,
-            )
-            if audit_warnings:
-                cleaned[0].warning = "\n".join(filter(None, [cleaned[0].warning, *audit_warnings]))
+        self._record_asset_cleanup_audit(
+            "select_ai_assets_cleanup",
+            self._cleanup_profile_target(profile_id),
+            cleaned,
+            reason=reason,
+        )
         self._persist_singletons("asset_meta")
         return cleaned
 
@@ -22874,6 +22860,37 @@ class Nl2SqlService:
                 warnings=[str(exc)],
             )
 
+    def _record_asset_cleanup_audit(
+        self,
+        operation: str,
+        profile: Nl2SqlProfile,
+        cleaned: list[AssetCleanupData],
+        *,
+        reason: str,
+    ) -> None:
+        """Select AI の資産の削除を監査に残す（一部だけ消えたことも、失敗の内容も残す）。"""
+        if not any(item.executed for item in cleaned):
+            return  # 何も消していない失敗は、要求の行（`_audited`・HTTP の失敗）が残す
+        failed = [item for item in cleaned if not item.executed and item.status != "skipped"]
+        warnings: list[str] = []
+        self._record_admin_audit(
+            operation=operation,
+            target=profile.name,
+            target_id=profile.id,
+            executed=True,
+            reason=reason,
+            detail={
+                "profile_id": profile.id,
+                "engines": [item.engine.value for item in cleaned],
+                "success_count": sum(1 for item in cleaned if item.executed),
+                "error_count": len(failed),
+            },
+            error_message="\n".join(item.warning for item in failed),
+            warnings=warnings,
+        )
+        if warnings:
+            cleaned[0].warning = "\n".join(filter(None, [cleaned[0].warning, *warnings]))
+
     def _cleanup_profile_oracle_assets_for_delete(
         self,
         profile: Nl2SqlProfile,
@@ -22883,16 +22900,8 @@ class Nl2SqlService:
             self._cleanup_select_ai_profile_for_profile(profile),
         ]
         if any(item.executed for item in cleaned):
-            self._record_admin_audit(
-                operation="profile_delete_oracle_assets_cleanup",
-                target=profile.name,
-                target_id=profile.id,
-                executed=True,
-                reason="profile_delete",
-                detail={
-                    "profile_id": profile.id,
-                    "engines": [item.engine.value for item in cleaned],
-                },
+            self._record_asset_cleanup_audit(
+                "profile_delete_oracle_assets_cleanup", profile, cleaned, reason="profile_delete"
             )
             self._persist_singletons("asset_meta")
         return cleaned
