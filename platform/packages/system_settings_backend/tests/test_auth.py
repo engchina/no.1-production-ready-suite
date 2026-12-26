@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +26,7 @@ from pr_system_settings.auth.domain import (
     SYSTEM_ADMIN_ROLE_ID,
     Principal,
     RoleRecord,
+    UserRecord,
 )
 from pr_system_settings.auth.errors import (
     ROUTE_FORBIDDEN_CODE,
@@ -385,6 +386,117 @@ def test_bootstrap_db_user_keeps_but_cannot_regain_system_admin() -> None:
             actor=admin,
         )
     assert exc.value.status_code == 409
+
+
+def test_legacy_initial_admin_is_protected_only_while_holding_the_role() -> None:
+    """SYSTEM_ADMIN を持つ間だけ削除から守り、ロールを外せば削除できる（#7259）。"""
+    service, store = _service()
+    admin = _admin(service)
+    role = service.create_role(role_code="VIEWER", display_name="閲覧", description="", actor=admin)
+    other, _ = service.create_user(
+        login_user_id="other.user",
+        display_name="別の管理者",
+        role_ids=[role.role_id],
+        temporary_password=None,
+        actor=admin,
+    )
+    store.users[other.user_uuid].role_ids = [SYSTEM_ADMIN_ROLE_ID]
+    actor = replace(admin, user_uuid=other.user_uuid)
+
+    def change(user: UserRecord, status: str, role_ids: list[str]) -> UserRecord:
+        return service.update_user(
+            user.user_uuid,
+            expected_version=user.version,
+            display_name=user.display_name,
+            status=status,
+            role_ids=role_ids,
+            actor=actor,
+        )
+
+    initial = store.get_user(admin.user_uuid)
+    assert initial is not None
+    disabled = change(initial, "DISABLED", initial.role_ids)
+    assert disabled.is_bootstrap_admin
+    with pytest.raises(SecurityApiError) as exc:
+        service.delete_user(disabled.user_uuid, expected_version=disabled.version, actor=actor)
+    assert exc.value.code == "SECURITY_USER_DELETE_PROTECTED"
+
+    # 残る有効な管理者は 1 人だけだが、無効にした人のロールは外せる（#7279）。
+    demoted = change(disabled, "DISABLED", [role.role_id])
+    assert not demoted.is_bootstrap_admin
+    service.delete_user(demoted.user_uuid, expected_version=demoted.version, actor=actor)
+    assert store.get_user(demoted.user_uuid) is None
+
+
+def test_only_the_last_active_system_admin_is_protected_from_updates() -> None:
+    """有効な管理者が 1 人だけでも、無効にした管理者は変えられる（#7279）。"""
+    service, store = _service()
+    admin = _admin(service)
+    role = service.create_role(role_code="VIEWER", display_name="閲覧", description="", actor=admin)
+    created, _ = service.create_user(
+        login_user_id="other.user",
+        display_name="無効にした管理者",
+        role_ids=[role.role_id],
+        temporary_password=None,
+        actor=admin,
+    )
+    store.users[created.user_uuid].role_ids = [SYSTEM_ADMIN_ROLE_ID]
+    store.users[created.user_uuid].status = "DISABLED"
+
+    def change(user_uuid: str, status: str, role_ids: list[str], name: str) -> UserRecord:
+        user = store.get_user(user_uuid)
+        assert user is not None
+        return service.update_user(
+            user_uuid,
+            expected_version=user.version,
+            display_name=name,
+            status=status,
+            role_ids=role_ids,
+            actor=admin,
+        )
+
+    renamed = change(created.user_uuid, "DISABLED", [SYSTEM_ADMIN_ROLE_ID], "名前を変えた")
+    assert renamed.display_name == "名前を変えた"
+    demoted = change(created.user_uuid, "DISABLED", [role.role_id], "名前を変えた")
+    assert demoted.role_ids == [role.role_id]
+
+    for status, role_ids in (("DISABLED", [SYSTEM_ADMIN_ROLE_ID]), ("ACTIVE", [role.role_id])):
+        with pytest.raises(SecurityApiError, match="最後のシステム管理者") as exc:
+            change(admin.user_uuid, status, role_ids, "管理者")
+        assert exc.value.status_code == 409
+    last = store.get_user(admin.user_uuid)
+    assert last is not None
+    assert (last.status, last.role_ids) == ("ACTIVE", [SYSTEM_ADMIN_ROLE_ID])
+
+
+def test_first_registered_general_user_can_be_reset_and_deleted() -> None:
+    """DB にユーザーが 1 人もいない環境で最初に登録した一般のユーザー（#7259）。"""
+    seeded, seeded_store = _service()
+    admin = _admin(seeded)
+    store = InMemoryAuthStore(roles=dict(seeded_store.roles))
+    service = _ProductService(store, _Settings())
+    role = service.create_role(role_code="VIEWER", display_name="閲覧", description="", actor=admin)
+    user, _ = service.create_user(
+        login_user_id="first.user",
+        display_name="最初の利用者",
+        role_ids=[role.role_id],
+        temporary_password=None,
+        actor=admin,
+    )
+    assert not user.is_bootstrap_admin
+    assert [item.user_uuid for item, _ in service.issue_passwords([user.user_uuid], actor=admin)]
+    reset, password = service.reset_password(user.user_uuid, None, actor=admin)
+    assert password
+    disabled = service.update_user(
+        reset.user_uuid,
+        expected_version=reset.version,
+        display_name=reset.display_name,
+        status="DISABLED",
+        role_ids=reset.role_ids,
+        actor=admin,
+    )
+    service.delete_user(disabled.user_uuid, expected_version=disabled.version, actor=admin)
+    assert store.list_users() == []
 
 
 def test_cross_product_permissions_block_role_assignment() -> None:

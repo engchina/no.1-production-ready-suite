@@ -1282,9 +1282,12 @@ def declared_control_plane_tools(skill_ids: list[str]) -> tuple[list[str], list[
     """Skill が宣言した Control Plane のツールを解決する。登録の無い宣言は飛ばして理由を返す。
 
     1 つ目は登録済みのツールの名前（宣言の順、重複なし）、2 つ目は登録の無い宣言ごとの理由
-    （どのスキルのどのツールか）。`discover_mcp_tools` と同じく、ある分を返しつつ不足を理由として
+    （どのスキルのどのツールか）。会話の添付を読むツールは、添付があるときに Runtime が渡すので
+    ここでは数えない（#7265）。`discover_mcp_tools` と同じく、ある分を返しつつ不足を理由として
     返し、Run では呼び出し側（`build_sdk_agent`）が失敗にする（#5844）。
     """
+    from app.features.agent.chat_attachments import ATTACHMENT_TOOL_NAMES
+
     names: list[str] = []
     warnings: list[str] = []
     for skill_id in skill_ids:
@@ -1295,6 +1298,8 @@ def declared_control_plane_tools(skill_ids: list[str]) -> tuple[list[str], list[
             if requirement.server_id != CONTROL_PLANE_SERVER_ID:
                 continue
             for name in requirement.tool_names:
+                if name in ATTACHMENT_TOOL_NAMES:
+                    continue
                 if tool_registry.get(name) is None:
                     warnings.append(
                         f"スキル「{skill.name or skill.id}」が宣言したツール"

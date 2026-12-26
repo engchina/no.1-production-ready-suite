@@ -99,7 +99,7 @@ ADAPTER_CAPABILITIES: Mapping[str, ParserBackendCapability] = {
             | _OPENXML_EXTENSIONS
         ),
     ),
-    # 構造化レコード JSONL(#2457)。使用エンジンで選んだときだけ使う(形式で自動には回さない)。
+    # 構造化レコード JSONL(#2457)。Excel・CSV の形式別の既定か、使用エンジンで選んだときに使う。
     # 前処理(csv_to_jsonl / excel_to_jsonl / word_to_jsonl)の成果物と、契約どおりの .jsonl を
     # 受ける。契約に合わない入力は、解析のサービスが ``structured_records_invalid:<理由>@line<n>``
     # を返して取込を止める。
