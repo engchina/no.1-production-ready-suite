@@ -118,7 +118,7 @@ test("登録済み Q&A の候補を選ばずに新しい会話を始めたら、
 
   // 会話を作れなかったら、元の会話の候補とモデルをそのまま残す。
   const created = { ...conversation, id: "conv-2", message_count: 0, messages: [] };
-  await page.route("**/api/chat/conversations/conv-2", (route) => route.fulfill({ json: envelope(created) }));
+  await page.route("**/api/chat/conversations/conv-2*", (route) => route.fulfill({ json: envelope(created) }));
   let failCreate = true;
   await page.route("**/api/chat/conversations", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
@@ -144,7 +144,7 @@ test("最初の質問の Q&A を照会している間に新しい会話を押し
   // 会話はまだ無く、最初の質問で空の会話 conv-2 を作る。
   const created = { ...conversation, id: "conv-2", message_count: 0, messages: [] };
   let exists = false;
-  await page.route("**/api/chat/conversations/conv-2", (route) => route.fulfill({ json: envelope(created) }));
+  await page.route("**/api/chat/conversations/conv-2*", (route) => route.fulfill({ json: envelope(created) }));
   await page.route(/\/api\/chat\/conversations(\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
       exists = true;

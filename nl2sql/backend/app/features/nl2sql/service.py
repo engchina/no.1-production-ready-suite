@@ -3252,6 +3252,18 @@ def _chat_tree(jobs: Sequence[StoredJob]) -> ChatBranches:
     )
 
 
+def _chat_branch_attachment_ids(
+    request: JobCreateRequest, known: Mapping[str, StoredJob]
+) -> set[str]:
+    """この質問と、その分岐の祖先のターンに付けた添付（`known` は会話のジョブ。#7236）。"""
+    turns = [
+        known[job_id].request
+        for job_id in _chat_tree(list(known.values())).path(request.previous_job_id)
+        if job_id in known
+    ]
+    return {item.attachment_id for turn in [request, *turns] for item in turn.attachments}
+
+
 def _selected_chat_leaf(tree: ChatBranches, root: StoredJob) -> str | None:
     """会話で最後に使った分岐の末端（#7236）。
 
@@ -4142,6 +4154,9 @@ class StoredJob:
     # 利用者が選んだ分岐（`job_id` は末端、`newest_job_id` は選んだときの最も新しいターン。会話の
     # 最初のジョブにだけ置く。#7236）。空なら最後に送ったターンの分岐。
     chat_selection: dict[str, str] = field(default_factory=dict)
+    # 読んでよい添付（この質問と、送ったときの分岐の祖先に付けたもの。#7236）。None は、この項目より
+    # 前のジョブで、会話の添付をすべて読む。
+    chat_attachment_ids: list[str] | None = None
     # 利用者が消した会話のジョブ（#1817）。ジョブは監査・フィードバック・実行履歴のために残し、
     # 会話の一覧・詳細・続きから外す。
     chat_deleted: bool = False
@@ -6162,6 +6177,7 @@ class Nl2SqlService:
             "chat_root": "1" if job.is_chat_root and not job.chat_deleted else "",
             "chat_title": job.chat_title,
             "chat_selection": job.chat_selection,
+            "chat_attachment_ids": job.chat_attachment_ids,
             "chat_deleted": job.chat_deleted,
             "profile_id": job.request.profile_id or "default",
             "request": job.request.model_dump(mode="json"),
@@ -6355,6 +6371,7 @@ class Nl2SqlService:
             ),
             chat_title=str(data.get("chat_title") or ""),
             chat_selection=dict(data.get("chat_selection") or {}),
+            chat_attachment_ids=data.get("chat_attachment_ids"),
             chat_deleted=_coerce_bool(data.get("chat_deleted", False)),
             conversation_owner_user_uuid=str(data.get("conversation_owner_user_uuid") or ""),
             origin=JobOrigin.from_snapshot(data),
@@ -9158,6 +9175,7 @@ class Nl2SqlService:
             assert_select_ai_credential_ready(self._oracle_adapter)
         conversation_id = ""
         conversation_owner = ""
+        chat_attachment_ids: list[str] | None = None
         if request.is_chat_turn:
             if not actor_user_uuid:
                 raise PermissionError("会話には認証済みの利用者が必要です。")
@@ -9196,6 +9214,8 @@ class Nl2SqlService:
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
             )
+            # worker で会話を読み直さない（#904）。
+            chat_attachment_ids = sorted(_chat_branch_attachment_ids(request, known))
         elif request.attachments or request.attachment_ids:
             raise ValueError("添付ファイルはチャットの質問にだけ付けられます。")
         # 画面で有効にした値を再起動なしで使うため、写して持たずに毎回読む（#6280）。
@@ -9217,6 +9237,7 @@ class Nl2SqlService:
             trace_link_context={} if from_mcp else request_context,
             request=request,
             conversation_id=conversation_id,
+            chat_attachment_ids=chat_attachment_ids,
             business_release_pending=request.use_ontology_context,
             actor_user_uuid=actor_user_uuid,
             actor_is_system_admin=actor_is_system_admin,
@@ -10013,7 +10034,12 @@ class Nl2SqlService:
             )
         conversation_id = parent.conversation_id if parent else None
         # 選んでいる分岐の祖先に付けた添付だけを読む（#7236）。
-        branch_attachments = self._chat_branch_attachment_ids(request, conversation_id or "")
+        branch_attachments = _chat_branch_attachment_ids(
+            request,
+            {job.job_id: job for job in self._chat_conversation_jobs(conversation_id or "")}
+            if request.previous_job_id
+            else {},
+        )
         # 確認を飛ばした後のジョブ（同じ ID）と、画像を読む数の上限を合わせて数える。
         question_id = str(request.client_job_id or "")
         if not request.attachment_ids:
@@ -10036,19 +10062,6 @@ class Nl2SqlService:
         return attachment_context(
             conversation_id, request.question, prepared_toolset=toolset, read_images=read_images
         )
-
-    def _chat_branch_attachment_ids(
-        self, request: JobCreateRequest, conversation_id: str
-    ) -> set[str]:
-        """この質問と、その分岐の祖先のターンに付けた添付（#7236）。"""
-        attached = {item.attachment_id for item in request.attachments}
-        if not request.previous_job_id:
-            return attached
-        jobs = {job.job_id: job for job in self._chat_conversation_jobs(conversation_id)}
-        for job_id in _chat_tree(list(jobs.values())).path(request.previous_job_id):
-            if job_id in jobs:
-                attached |= {item.attachment_id for item in jobs[job_id].request.attachments}
-        return attached
 
     def chat_requirement_history(
         self,
@@ -24073,7 +24086,7 @@ class Nl2SqlService:
                     return
                 actor_user_uuid = pending.actor_user_uuid
                 actor_is_system_admin = pending.actor_is_system_admin
-                request = pending.request
+                chat_attachment_ids = pending.chat_attachment_ids
                 chat_turn = pending.request.is_chat_turn
                 conversation_id = pending.conversation_id
                 question = pending.request.question
@@ -24090,7 +24103,7 @@ class Nl2SqlService:
                     attachment_context(
                         conversation_id,
                         question,
-                        only=self._chat_branch_attachment_ids(request, conversation_id),
+                        only=chat_attachment_ids,
                         control=ReadControl(cancelled=self._job_stop_probe(job_id)),
                         read_images=not confirmed,
                         question_id=job_id,

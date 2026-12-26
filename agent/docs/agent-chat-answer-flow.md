@@ -18,8 +18,8 @@ updated: 2026-12-07
 
 チャット（`/chat`。#768）は業務利用者の入口。使ってよい Agent を選び、会話の履歴（既定で閉じ、会話の欄の上端の行の左端の開閉ボタンで開く。lg 以上は左のパネル、未満は side sheet。#889）・会話・入力欄を出す（RAG のチャットと同じ型）。
 
-- **会話と Run**: 1 往復が 1 Run で、`RunCreateRequest.thread_id` で会話を続ける（省略すると新しい会話。`RunState.thread_id` に入る）。会話の中の Run の順（前の Run の状態・履歴・最初の質問・会話の表示と名前）は `RunState.thread_seq`（会話の中の番号。作るときに同じ会話の最大 + 1、新しい会話は 1。同じ番号なら run id の順）で決め、作成日時（OS の時計。時刻の同期で戻ることがある）を使わない。Oracle の保存先では、続ける会話の Run は別のプロセスの変更をそろえてから番号を決め、同じ transaction で書く。番号の無い既存の Run は、読み込みで会話ごとに作成日時の順に番号を振って書く（#5150）。
-- **会話の履歴**: 組み込み Runtime は同じ会話の完了した前の Run の質問と回答（`kind="answer"` の成果物）と使ったツールの名前（結果は渡さない）を、3 製品共通の予算（`PLATFORM_CHAT_HISTORY_*`。新しい往復からターン数と文字数に入るだけ。#1818）で、`<conversation_history untrusted="true">` の未信頼のデータとして質問の前の利用者のメッセージに付ける（assistant の発話としては渡さない）。
+- **会話と Run**: 1 往復が 1 Run で、`RunCreateRequest.thread_id` で会話を続ける（省略すると新しい会話。`RunState.thread_id` に入る）。前の Run の状態・履歴は、`RunState.thread_parent_run_id` でたどる、選んでいる分岐の祖先だけを使う（[D-7236](../../docs/decisions/D-7236-chat-question-retry-branches.md)）。会話の中の Run の順（最初の質問・会話の表示と名前・分岐の新しさ）は `RunState.thread_seq`（会話の中の番号。作るときに同じ会話の最大 + 1、新しい会話は 1。同じ番号なら run id の順）で決め、作成日時（OS の時計。時刻の同期で戻ることがある）を使わない。Oracle の保存先では、続ける会話の Run は別のプロセスの変更をそろえてから番号を決め、同じ transaction で書く。番号の無い既存の Run は、読み込みで会話ごとに作成日時の順に番号を振って書く（#5150）。
+- **会話の履歴**: 組み込み Runtime は同じ分岐の完了した前の Run の質問と回答（`kind="answer"` の成果物）と使ったツールの名前（結果は渡さない）を、3 製品共通の予算（`PLATFORM_CHAT_HISTORY_*`。新しい往復からターン数と文字数に入るだけ。#1818）で、`<conversation_history untrusted="true">` の未信頼のデータとして質問の前の利用者のメッセージに付ける（assistant の発話としては渡さない）。
 - **会話の API**: 会話の一覧・詳細は `GET /threads`・`GET /threads/{thread_id}`（会話の持ち主だけ。別の利用者・別の Agent の会話は 404 で、続けることもできない。system_admin は全員の会話を閲覧できるが、続きの質問は持ち主だけ。[security-rbac.md](./security-rbac.md) §4.1）。名前の変更は `PATCH /threads/{thread_id}`（`{"title"}`。1〜80 文字。最初の Run の `metadata.thread_title` に置く）、削除は `DELETE /threads/{thread_id}`（#1817。持ち主と、運用の操作として system_admin）。削除は Run を監査・フィードバック・評価・利用量のために残し、会話からの参照（`thread_id`）だけを外す（元の会話は `metadata.deleted_thread_id`）。回答の作成中・承認待ちの Run がある会話は 409。
 - 実行中・承認待ちのあいだは次の質問を送れない（前の回答を履歴に含めるため）。Run は Agent とゴールだけを受け取る（実行先の選択は無い）。
 
@@ -33,7 +33,7 @@ updated: 2026-12-07
 
 ## 6.3 支援タスクの状態と予算（#1243）
 
-組み込み Runtime は Run の終わり（承認待ちで止めるときも）に、ツールの呼び出しから支援タスクの状態を成果物（`kind="support_task"`・「支援タスクの状態」、`schema_version` 1）に残す。項目は会話・持ち主・目的（会話の最初の質問）、分かっている条件（`rag_chat` に渡した `conditions` と、RAG の回答のツールの出力の `guide.known_conditions`。値・出所・時刻、上書きした古い値）、確かめ中の問い（`clarifications`）、使った業務ガイド（id・版）、残った不足（`gaps`）、根拠の参照（document_id・chunk_id・chunk_set_id・ファイル名。本文は持たない）、予算の消費（Run と会話の通しのツール・RAG の呼び出し・NL2SQL の問い合わせの回数と時間）。同じ会話の次の Run は、同じ持ち主の前の完了した Run の状態を読み、短い「支援タスクの状態」として指示の末尾に足す（条件は聞き直さず `conditions` に入れ、新しい発言の値で上書きする）。状態は補助で、正本は RAG の回答と根拠。ツールを呼ばず、引き継ぐ状態も無い Run には残さない。
+組み込み Runtime は Run の終わり（承認待ちで止めるときも）に、ツールの呼び出しから支援タスクの状態を成果物（`kind="support_task"`・「支援タスクの状態」、`schema_version` 1）に残す。項目は会話・持ち主・目的（分岐の最初の質問）、分かっている条件（`rag_chat` に渡した `conditions` と、RAG の回答のツールの出力の `guide.known_conditions`。値・出所・時刻、上書きした古い値）、確かめ中の問い（`clarifications`）、使った業務ガイド（id・版）、残った不足（`gaps`）、根拠の参照（document_id・chunk_id・chunk_set_id・ファイル名。本文は持たない）、予算の消費（Run と会話の通しのツール・RAG の呼び出し・NL2SQL の問い合わせの回数と時間）。同じ分岐の次の Run は、同じ持ち主の前の完了した Run の状態を読み、短い「支援タスクの状態」として指示の末尾に足す（条件は聞き直さず `conditions` に入れ、新しい発言の値で上書きする）。状態は補助で、正本は RAG の回答と根拠。ツールを呼ばず、引き継ぐ状態も無い Run には残さない。
 
 予算は `AGENT_MAX_RAG_CALLS_PER_RUN`（既定 10。Run ごとの `rag_search`・`rag_chat` の合計。#5373。本文を読む `rag_read_source`・`rag_outline`・`rag_read_document`・`rag_read_section` は軽いので数えない）と `AGENT_MAX_NL2SQL_CALLS_PER_RUN`（既定 30。Run ごとの `nl2sql_query`。結果の取得 `nl2sql_get_job`・プロファイルの一覧・推薦は数えない）、`AGENT_MAX_TOOL_CALLS_PER_TASK`（既定 1000。同じ会話の通しのツールの呼び出し）。Run ごとの上限は予算の種類（`support_task.RUN_BUDGET_TOOLS`）ごとに同じ仕組みで数え、0 以下は上限なし。超える呼び出しは実行せず、ツールの結果（`error_code="budget_exceeded"`、step は失敗）でモデルに知らせ、Run は失敗にしない。消費は Run の step から数えるため、承認の後の再開で 0 に戻らない。失敗・取消の Run は状態を残さないが、その消費（実行したツールと、結果を受け取る前に止まった呼び出し）は、前の完了した Run の状態に足して次の Run の会話の通しの予算に数える（#1277。失敗する Run を繰り返して上限を超えさせない）。
 

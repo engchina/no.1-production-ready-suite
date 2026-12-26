@@ -845,7 +845,7 @@ async function mockFileScope(page: Page, first: object[], options: { limit?: num
     citations: originalHits.slice(0, 3),
     created_at: "2026-01-01T00:01:01Z",
   };
-  await page.route(/\/api\/chat\/conversations\/conv-1(\/.*)?$/, async (route) => {
+  await page.route(/\/api\/chat\/conversations\/conv-1([/?].*)?$/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/excluded-documents/restore")) {
@@ -2768,7 +2768,7 @@ test("類似問の照会中に別の会話を選んでも、送信中のまま�
     if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/chat/conversations/conv-new", (route) =>
+  await page.route("**/api/chat/conversations/conv-new*", (route) =>
     route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } })
   );
 
@@ -2802,7 +2802,7 @@ test("生成中に新しい会話を作ると、前の会話の生成を止め�
     if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/chat/conversations/conv-2", (route) =>
+  await page.route("**/api/chat/conversations/conv-2*", (route) =>
     route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } })
   );
 
@@ -3483,7 +3483,7 @@ test("新しい会話の作成中に選んだ履歴を遅い作成応答で上�
     await create.opened;
     await route.fulfill({ json: { data: { ...conversationDetail([]), id: "conv-2" }, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/chat/conversations/conv-2", (route) => route.fulfill({
+  await page.route("**/api/chat/conversations/conv-2*", (route) => route.fulfill({
     json: { data: { ...conversationDetail([]), id: "conv-2" }, error_messages: [], warning_messages: [] },
   }));
   await page.goto("/chat");

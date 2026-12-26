@@ -818,7 +818,7 @@ test("回答の作成中に会話の取り直しが一時的に失敗しても�
 
   // 取り直し（1.5 秒ごと）が 1 回だけ 503 になる。
   let failures = 0;
-  await page.route(`**/api/threads/${THREAD_ID}`, async (route) => {
+  await page.route(`**/api/threads/${THREAD_ID}*`, async (route) => {
     if (failures === 0) {
       failures += 1;
       await route.fulfill({ status: 503, json: { error_messages: ["一時的に利用できません。"] } });
@@ -846,7 +846,7 @@ test("会話を開くときの読み込みに失敗したら、選んだ会話�
   seedThread(mockApi, { status: "completed" });
   await page.setViewportSize({ width: 1280, height: 900 });
   let fail = true;
-  await page.route(`**/api/threads/${THREAD_ID}`, async (route) => {
+  await page.route(`**/api/threads/${THREAD_ID}*`, async (route) => {
     if (fail) {
       await route.fulfill({ status: 500, json: { error_messages: ["会話を読み込めませんでした。"] } });
       return;
