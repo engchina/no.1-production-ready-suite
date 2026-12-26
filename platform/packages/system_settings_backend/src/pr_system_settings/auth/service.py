@@ -893,7 +893,7 @@ class AuthService:
     # ---- product hooks ----
 
     def all_permissions(self) -> set[str]:
-        """構成管理者・local debug に与える全権限（製品のカタログ）。"""
+        """システム管理者・構成管理者・local debug に与える全権限（製品のカタログ）。"""
         return set()
 
     def _role_permissions(self, roles: Sequence[RoleRecord]) -> set[str]:
@@ -909,6 +909,9 @@ class AuthService:
         self, user: UserRecord, session: SessionRecord, active_roles: list[RoleRecord]
     ) -> dict[str, Any]:
         roles = sorted(active_roles, key=lambda role: role.role_code)
+        # 組み込みのシステム管理者のロールは、権限の行を持たない。一覧を直接見る判定
+        # （Graph と Wiki の構築）でも弾かれないよう、構成管理者と同じ全権限にする（#7217）。
+        is_system_admin = any(role.role_code == SYSTEM_ADMIN_ROLE_CODE for role in roles)
         return {
             "user_uuid": user.user_uuid,
             "login_user_id": user.login_user_id,
@@ -917,7 +920,9 @@ class AuthService:
             "force_password_change": user.force_password_change,
             "role_codes": [role.role_code for role in roles],
             "role_display_names": [role.display_name for role in roles],
-            "permissions": self._role_permissions(active_roles),
+            "permissions": self.all_permissions()
+            if is_system_admin
+            else self._role_permissions(active_roles),
             "session_id": session.session_id,
             "csrf_token_hash": session.csrf_token_hash,
             "role_ids": [role.role_id for role in active_roles],

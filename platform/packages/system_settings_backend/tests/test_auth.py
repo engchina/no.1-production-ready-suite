@@ -132,6 +132,8 @@ def test_login_creates_session_and_authenticates_with_role_permissions() -> None
     principal, token, csrf = service.login("admin", ADMIN_PASSWORD)
     assert principal.is_system_admin
     assert principal.role_ids == [SYSTEM_ADMIN_ROLE_ID]
+    # ロールに権限の行が無くても、一覧を直接見る判定で弾かれない（#7217）。
+    assert principal.permissions == service.all_permissions()
     # 画面のアカウント欄に出すロールの表示名（#1644）。
     assert principal.role_display_names == ["システム管理者"]
     assert principal.role_names() == ["システム管理者"]
