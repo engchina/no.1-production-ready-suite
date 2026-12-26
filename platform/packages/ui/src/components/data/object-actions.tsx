@@ -154,12 +154,15 @@ export function RowActionMenu({
   disabled = false,
   loading = false,
   testId,
+  restoreFocusOnSelect = false,
 }: {
   actions: readonly EntityAction[];
   ariaLabel: string;
   disabled?: boolean;
   loading?: boolean;
   testId?: string;
+  /** 項目を選んだ後もボタンへフォーカスを戻す。行を並べ替えるなど、行が残る操作で使う。 */
+  restoreFocusOnSelect?: boolean;
 }) {
   const visible = useMemo(() => visibleEntityActions(actions), [actions]);
   const menuId = useId();
@@ -205,7 +208,7 @@ export function RowActionMenu({
           className="min-w-44"
           onKeyDown={handleMenuKeyDown}
         >
-          <MenuItems actions={visible} onClose={close} />
+          <MenuItems actions={visible} onClose={() => close(restoreFocusOnSelect)} />
         </FloatingActionMenu>
       ) : null}
     </div>

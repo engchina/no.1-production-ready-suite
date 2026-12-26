@@ -539,6 +539,35 @@ test("確認を消すと、それを使う「この場合だけ」も消える",
   expect(api.guides[0].draft).toMatchObject({ questions: [], steps: [{ cases: [] }] });
 });
 
+test("手順を並べ替えても、動かした手順の操作にフォーカスが残る（#7253）", async ({ page }) => {
+  const guide = publishedGuide();
+  guide.draft = content("パスワードの再設定（改訂）", {
+    steps: ["本人を確かめる", "再設定の画面を開く"].map((instruction, index) => ({
+      id: `s${index + 1}`,
+      instruction,
+      references: [],
+      cases: [],
+    })),
+  });
+  await openSupportGuides(page, [guide]);
+  const editor = await openGuide(page);
+  const steps = [1, 2].map((n) => editor.getByRole("listitem", { name: `手順 ${n}` }).getByLabel("内容"));
+  for (const [from, item, to] of [
+    [2, "上へ", 1],
+    [1, "下へ", 2],
+  ] as const) {
+    await editor.getByRole("button", { name: `手順 ${from} の操作` }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+    await expect(steps[to - 1]).toHaveValue("再設定の画面を開く");
+    await expect(editor.getByRole("button", { name: `手順 ${to} の操作` })).toBeFocused();
+  }
+  // 手順が 1 つになったら、できる操作が無いのでメニューを出さない。
+  await editor.getByRole("button", { name: "手順 2 の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  await expect(steps[0]).toHaveValue("本人を確かめる");
+  await expect(editor.getByRole("button", { name: "手順 1 の操作" })).toHaveCount(0);
+});
+
 test("一覧から業務ガイドを削除でき、失敗は一覧の直下に出す（#7253）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
   const path = "**/api/search-answer-profiles/bv-1/support-guides/guide-1";

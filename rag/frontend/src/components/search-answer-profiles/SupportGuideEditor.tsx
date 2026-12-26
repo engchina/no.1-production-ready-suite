@@ -878,7 +878,7 @@ function Row({
         <p className="min-w-0 flex-1 text-sm font-medium text-fg">{name}</p>
         {/* 手順が 1 つだけのときは、できる操作が無いのでメニューを出さない。 */}
         {actions.some((action) => !action.disabled) ? (
-          <RowActionMenu actions={actions} ariaLabel={t("common.objectActions.aria", { name })} />
+          <RowActionMenu actions={actions} ariaLabel={t("common.objectActions.aria", { name })} restoreFocusOnSelect />
         ) : null}
       </div>
       {children}
