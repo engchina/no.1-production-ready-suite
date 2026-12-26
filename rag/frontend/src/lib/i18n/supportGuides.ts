@@ -43,6 +43,7 @@ export const supportGuidesJa = {
   "supportGuides.field.option": "選択肢 {n}",
   "supportGuides.section.steps": "手順",
   "supportGuides.field.instruction": "内容",
+  "supportGuides.field.instructionHelp": "資料に無い手順は、この文のまま回答に出ます。",
   "supportGuides.field.references": "資料",
   "supportGuides.field.referencesHelp": "空なら、ナレッジベース全体から探します。",
   "supportGuides.field.pages": "頁",

@@ -489,7 +489,7 @@ export const settingsLanguageJa = {
   "settings.language.field.subquestion_heading_template": "小問の見出しの型",
   "settings.language.field.subquestion_heading_template.help": "小問ごとの回答の見出しの型です。{label} に小問の印、{text} に小問の文が入ります（例: 質問{label}：{text}）。",
   "settings.language.field.guide_notes_section": "業務ガイドの案内の節の見出し",
-  "settings.language.field.guide_notes_section.help": "業務ガイドの「人へ引き継ぐ場合」と窓口を、資料の記載と分けて並べる節の見出しです。",
+  "settings.language.field.guide_notes_section.help": "業務ガイドの手順（資料に無いもの）・「人へ引き継ぐ場合」・窓口を、資料の記載と分けて並べる節の見出しです。",
   "settings.language.field.guide_notes_note_template": "業務ガイドの案内の節の説明の型",
   "settings.language.field.guide_notes_note_template.help": "業務ガイドの案内の節の見出しの下に書く 1 文の型です。{title} に業務ガイドの題名が入ります。",
   "settings.language.field.guide_handoff_template": "業務ガイドの窓口の案内の型",
