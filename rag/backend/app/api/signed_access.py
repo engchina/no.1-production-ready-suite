@@ -1,6 +1,6 @@
-"""署名つきの URL（図 #1311・原文のプレビュー #2389）の読み取りの共通の手順。
+"""署名つきの URL（図 #1311・原文のプレビュー #2389・文書の原本 #7268）の読み取りの共通の手順。
 
-URL は Cookie もサービストークンも使わず、path のトークンだけで読む（権限 manifest では公開
+URL は Cookie もサービストークンも使わず、URL のトークンだけで読む（権限 manifest では公開
 path。認証は各 route が行う）。読むたびに、トークンの利用者（``sub``）の今の状態と権限を確かめ、
 その利用者の監査・対象範囲の context で読む。
 """
@@ -42,11 +42,16 @@ def signed_stale_error(message: str) -> SourceVersionStaleError:
 
 
 async def enter_token_user(
-    request: Request, subject: str, *, forbidden_message: str
+    request: Request,
+    subject: str,
+    *,
+    forbidden_message: str,
+    permissions: frozenset[str] = mcp_tools.SEARCH_PERMISSIONS,
 ) -> Token[Any] | None:
     """トークンの利用者の今の権限で、監査・対象範囲の context を作る（local は依存関係が作る）。
 
-    無効な利用者・検索の権限が無い利用者は 403。戻り値は ``reset_audit_request_context`` に渡す。
+    無効な利用者・``permissions`` のどれも無い利用者は 403。戻り値は
+    ``reset_audit_request_context`` に渡す。
     """
     settings = get_settings()
     if settings.local_debug_enabled:
@@ -59,7 +64,7 @@ async def enter_token_user(
         if exc.status_code >= 500:
             raise
         raise signed_error(403, forbidden_message) from None
-    if not principal.has_any_permission(set(mcp_tools.SEARCH_PERMISSIONS)):
+    if not principal.has_any_permission(set(permissions)):
         raise signed_error(403, forbidden_message)
     request.state.principal = principal
     context: AuditRequestContext = audit_context_for_request(request, principal)

@@ -36,6 +36,7 @@ from app.security.permissions import (
     ALL_PERMISSION_CODES,
     AUTHENTICATED_WITHOUT_PERMISSION,
     LOGIN_ONLY_API_PATHS,
+    MCP_API_OPERATIONS,
     OPEN_API_OPERATIONS,
     PERMISSION_CATALOG,
     PUBLIC_API_PATHS,
@@ -262,7 +263,9 @@ def test_every_api_route_is_classified_by_manifest() -> None:
         | set(LOGIN_ONLY_API_PATHS)
     )
     # 権限なしで通す path に method を足したら、ここで気づく（method 単位で照合する。#476）。
-    assert open_operations == set(OPEN_API_OPERATIONS)
+    assert open_operations == set(OPEN_API_OPERATIONS) | set(MCP_API_OPERATIONS)
+    # `/mcp` は `GET`（署名つきの URL）だけが公開。`POST` の認証は飛ばさない（#7268）。
+    assert ("POST", "/mcp") not in OPEN_API_OPERATIONS
 
 
 @_OPENAPI_GROUP

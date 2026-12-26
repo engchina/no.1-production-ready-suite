@@ -136,6 +136,7 @@ from app.features.agent import (
     external_writes,
     file_scope,
     pdf_convert,
+    registered_files,
     report_fields,
     report_runtime,
     run_budget,
@@ -1984,7 +1985,21 @@ class _ToolRecorder:
                 extra={"run_id": self.run_id, "tool_name": name, "reason": checked.reason},
             )
             return _PreparedArguments(arguments, adjusted_limits, [], checked.reason)
+        if not checked and name == sandbox.SANDBOX_RUN_TOOL:
+            checked = self._registered_file_errors(arguments)
         return _PreparedArguments(arguments, adjusted_limits, checked, None)
+
+    def _registered_file_errors(self, arguments: dict[str, Any]) -> list[ArgumentError]:
+        """渡せない登録済みの資料を指した呼び出し（#7268。承認を求める前に断る）。"""
+        from app.features.agent.runtime import runtime_repository
+
+        if not arguments.get("registered_files"):
+            return []
+        try:
+            registered_files.requested_files(arguments, runtime_repository.get_run(self.run_id))
+        except ExternalToolError as exc:
+            return [ArgumentError("registered_files", exc.code, exc.message)]
+        return []
 
     def needs_approval(self, name: str, parsed: Mapping[str, Any]) -> bool:
         """実行の直前の最新のツール権限で、この呼び出しに承認が要るか（#2610。SDK の
@@ -2231,6 +2246,7 @@ class _ToolRecorder:
             trace_id=call_id,
             data_scope=scoped.note if scoped is not None else None,
         )
+        call = _with_file_notes(call, self.run_id)
         if scoped is not None and scoped.error is not None:
             # 範囲外は呼び先へ送らない（予算にも数えない）。step には拒否を残す。
             return self.reject_out_of_scope(call, scoped)
@@ -5018,6 +5034,16 @@ def _scoped_call(call: ToolCall, data_scopes: data_scope.AgentDataScopes | None)
     return call.model_copy(update={"arguments": arguments, "data_scope": scoped.note})
 
 
+def _with_file_notes(call: ToolCall, run_id: str) -> ToolCall:
+    """渡す登録済みの資料に、同じ名前の別の資料と見分ける説明を付ける（#7268。画面にだけ出す）。"""
+    from app.features.agent.runtime import runtime_repository
+
+    if call.name != sandbox.SANDBOX_RUN_TOOL or not call.arguments.get("registered_files"):
+        return call
+    notes = registered_files.same_name_notes(call.arguments, runtime_repository.get_run(run_id))
+    return call.model_copy(update={"registered_file_notes": notes})
+
+
 async def _unattended_approvals(
     run: Any,
     sdk_agent: Agent[Any],
@@ -5793,7 +5819,7 @@ async def _finish(
             if call.name == CONFIRMATION_TOOL:
                 confirmations.append(_agent_confirmation(call, task, run_id))
             else:
-                calls.append(_scoped_call(call, data_scopes))
+                calls.append(_with_file_notes(_scoped_call(call, data_scopes), run_id))
         # 保存する状態には画像のデータを残さない（#2650。再開ではツールで取り直す）。
         state_text, removed_images = strip_image_data(result.to_state().to_string())
         if removed_images:

@@ -31,7 +31,7 @@ from uuid import uuid4
 
 import pytest
 from checkpoint_support import CheckpointTable, load_state
-from pr_system_settings.auth.api_keys import api_key_rate_limiter
+from pr_system_settings.auth.api_keys import GATEWAY_MCP_URL_HEADER, api_key_rate_limiter
 from pytest import MonkeyPatch
 from security_support import client, enable_production_auth, login
 
@@ -58,7 +58,6 @@ from app.features.agent.mcp_server import (
     FILE_URL_UNAVAILABLE_MESSAGE,
     FILES_DOWNLOAD_MESSAGE,
     FILES_SCREEN_MESSAGE,
-    GATEWAY_MCP_URL_HEADER,
     run_output,
 )
 from app.features.agent.runtime import (

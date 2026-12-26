@@ -27,6 +27,7 @@ async def _indexed_document(
     duplicate_of_document_id: str | None = None,
     knowledge_base_ids: list[str] | None = None,
     embeddings: list[list[float]] | None = None,
+    content_sha256: str | None = None,
 ) -> str:
     """検索対象(INDEXED・active な chunk_set)の文書を 1 件作る。"""
     detail = await client.create_document(
@@ -35,6 +36,7 @@ async def _indexed_document(
         content_type="application/pdf",
         duplicate_of_document_id=duplicate_of_document_id,
         knowledge_base_ids=knowledge_base_ids,
+        content_sha256=content_sha256,
     )
     document_id = detail.id
     recipes = await client.list_document_recipes(document_id)

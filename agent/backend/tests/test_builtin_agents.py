@@ -43,6 +43,7 @@ from app.features.agent.skills import (
     RAG_CHAT_SKILL_ID,
     RAG_SEARCH_AND_DATA_SKILL_ID,
     RAG_SEARCH_SKILL_ID,
+    REGISTERED_FILES_SKILL_ID,
     STRUCTURED_DATA_QUERY_SKILL_ID,
     XLSX_CREATE_SKILL_ID,
     FinalAnswerTool,
@@ -170,6 +171,7 @@ FILE_BUILTIN: dict[str, tuple[str, list[str]]] = {
             DEEP_RESEARCH_SKILL_ID,
             DOCUMENT_REVIEW_SKILL_ID,
             DATA_ANALYSIS_SKILL_ID,
+            REGISTERED_FILES_SKILL_ID,
             COMMAND_RUN_SKILL_ID,
             *FILE_CREATE_SKILL_IDS,
         ],
@@ -256,6 +258,10 @@ def test_builtin_agents_use_mcp_connections_of_their_skills() -> None:
             "rag_list_search_answer_profiles",
             "rag_grep",
             "rag_read_section",
+            # 登録済みの資料を名前で探して読む（#7268）。
+            "rag_find_documents",
+            "rag_outline",
+            "rag_read_document",
         }
     }
 

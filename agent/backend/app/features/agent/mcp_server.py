@@ -32,13 +32,11 @@ import base64
 import binascii
 import json
 import logging
-import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, Literal, cast
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -60,7 +58,7 @@ from pr_backend_core.source_text import (
     SOURCE_TEXT_RESPONSE_BUDGET_TOKENS as PLATFORM_SOURCE_TEXT_RESPONSE_BUDGET_TOKENS,
 )
 from pr_backend_core.token_estimate import estimate_input_tokens
-from pr_system_settings.auth.api_keys import normalize_public_base_url
+from pr_system_settings.auth.api_keys import mcp_public_url
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_CODE,
@@ -1388,47 +1386,6 @@ def called_with_api_key(request: Request) -> bool:
     return getattr(request.state, "api_key", None) is not None
 
 
-# API Gateway が転送のときに付ける、その製品の Gateway の公開の URL（#6486。terraform の
-# `oci_apigateway_deployment.mcp` が上書きで付ける）。
-GATEWAY_MCP_URL_HEADER = "X-Prs-Mcp-Public-Url"
-_GATEWAY_NETLOC = re.compile(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
-_GATEWAY_PATH = re.compile(r"(?:/[A-Za-z0-9._~-]+)*/agent/api/mcp")
-
-
-def _gateway_mcp_url(request: Request) -> str | None:
-    """Gateway の header の URL（https・Agent の MCP の入口の path の形だけ。ほかは None）。"""
-    parts = urlsplit(request.headers.get(GATEWAY_MCP_URL_HEADER, "").strip())
-    if (
-        parts.scheme != "https"
-        or not _GATEWAY_NETLOC.fullmatch(parts.netloc)
-        or not _GATEWAY_PATH.fullmatch(parts.path)
-        or parts.query
-        or parts.fragment
-    ):
-        return None
-    return f"https://{parts.netloc}{parts.path}"
-
-
-def _mcp_public_url(request: Request) -> str:
-    """ファイルの URL の起点にする MCP の入口の URL（#6484・#6486）。
-
-    Gateway 経由なら Gateway の header の URL（公開の CA の証明書のホスト）、Compute へ直接来た
-    呼び出しは共通の `PLATFORM_PUBLIC_BASE_URL` の `/agent/api/mcp`（API キーの画面の接続先と同じ
-    形）、それも無ければ要求を受けた URL（設定の無いローカルの開発）。
-
-    header は Compute へ直接来た呼び出し元も付けられるが、値は同じ呼び出し元へ返す URL のホストに
-    しか使わない（認可・ほかの利用者へ渡すものには使わない。偽っても、呼び出し元が自分で URL を
-    書き換えるのと同じ）。取得は ID の記録と権限で確かめる。
-    """
-    gateway = _gateway_mcp_url(request)
-    if gateway:
-        return gateway
-    base = normalize_public_base_url(get_settings().app_public_base_url)
-    if base:
-        return f"{base}/agent/api/mcp"
-    return str(request.url.replace(query="", fragment="")).rstrip("/")
-
-
 async def _file_links(request: Request, run: RunState) -> FileLinker | None:
     """API キーで呼んだ呼び出し元に、Run のファイルを取る短い URL を作る（#6484・#6486）。
 
@@ -1454,7 +1411,7 @@ async def _file_links(request: Request, run: RunState) -> FileLinker | None:
             artifact_ids,
             key_id=str(record.key_id),
             subject=principal.user_uuid,
-            mcp_url=_mcp_public_url(request),
+            mcp_url=mcp_public_url(request, "agent", get_settings().app_public_base_url),
         )
     )
     return links.get

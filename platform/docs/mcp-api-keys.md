@@ -42,6 +42,7 @@ MCP クライアント ─ https://<gateway のホスト名>/suite/<製品>/api/
 - URL は output の `mcp_gateway_urls`（`https://<gateway のホスト名>/suite/<製品>/api/mcp`）。
 - 応答の待ちは 300 秒まで（API Gateway の上限）。ただし **AIDP の Remote MCP server はツールの呼び出しを約 30 秒で打ち切る**（2026-11 に確認。`nl2sql_query` が 38 秒かかった呼び出しは AIDP の側で時間切れになり、PR の側では完了していた）。長くかかるツールは `wait_seconds` を 20 前後にし、続きを読むツールで受ける（`nl2sql_query` → `nl2sql_get_job`、`agent_chat` → `agent_get_run`）。AIDP の Agent の指示に書いておくとよい。
 - Agent の実行が作ったファイルの URL（`files[].download_url`。#6484・#6486）は、MCP の入口の `GET /agent/api/mcp?file=<20 文字の ID>` なので、Gateway の同じ route で届く。Gateway 経由で呼ぶと、URL のホストは Gateway になる（stack の route が転送のときに header `X-Prs-Mcp-Public-Url` で Gateway の公開の URL を付ける。stack を使わずに作るときも、route の request policy で同じ header を上書きで付ける）。Compute へ直接呼ぶと `PLATFORM_PUBLIC_BASE_URL` のホストになる。URL はそのまま使い、取れない（404・410）ときは `agent_get_run` で取り直す。
+- RAG に登録済みの Excel・CSV の原本の URL（`rag_get_document_file` の `download_url`。#7268）も、同じ形の `GET /rag/api/mcp?file=<署名つきのトークン>`。有効期限は 5 分で、取るたびに、キーの利用者の今の権限・文書の版・キーの失効を確かめ直す。トークンを持つ人は期限まで取れるので、URL を保存・共有しない。
 - キーは用途を絞って発行する（使える製品と有効期限。1 つのキーで RAG・NL2SQL・Agent を呼ぶなら、使える製品に 3 つとも入れる。発行の後に使える製品は変えられない）。AIDP の Remote MCP server は Bearer トークンを Agent の定義に平文で持ち（Workbench の REST API で読める）、Playground・Deploy では `sessionvariables.cred.mcp.<ツール名>.bearer` のセッション変数でも受け取る。使い終わったら Suite の側でキーを消す。
 
 AIDP の Agent での設定（Agent Flow の画面）:
