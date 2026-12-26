@@ -14,6 +14,7 @@ from typing import Any
 from pr_backend_core.observability.trace_bodies import BODY_DDL, BODY_TABLES
 
 from ..audit_log.records import AUDIT_LOG_DDL
+from ..question_templates.records import QUESTION_TEMPLATE_DDL
 
 # 既に存在する table / index / constraint は正常として読み飛ばす。
 PLATFORM_AUTH_DDL_IGNORED_ERRORS = frozenset(
@@ -254,6 +255,7 @@ PLATFORM_AUTH_DDL: tuple[str, ...] = (
     "CREATE INDEX IX_PLATFORM_TRACE_SPANS_STARTED ON PLATFORM_TRACE_SPANS (STARTED_AT)",
     *BODY_DDL,
     *AUDIT_LOG_DDL,
+    *QUESTION_TEMPLATE_DDL,
 )
 
 

@@ -33,6 +33,7 @@ import {
   ANSWER_NOTICE_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   AUDIT_LOGS_NAV_ITEM,
+  QUESTION_TEMPLATES_NAV_ITEM,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -95,6 +96,13 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: MENU_PERMISSIONS.directSql,
       },
       { href: APP_ROUTES.sqlToQuestion, labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },
+      // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
+      {
+        href: QUESTION_TEMPLATES_NAV_ITEM.href,
+        labelKey: "nav.questionTemplates",
+        icon: QUESTION_TEMPLATES_NAV_ITEM.icon as LucideIcon,
+        permission: MENU_PERMISSIONS.questionTemplates,
+      },
       { href: APP_ROUTES.history, labelKey: "nav.history", icon: History, permission: MENU_PERMISSIONS.history },
     ],
   },

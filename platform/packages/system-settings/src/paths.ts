@@ -11,6 +11,7 @@ import {
   Palette,
   Paperclip,
   Shield,
+  TextQuote,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -178,4 +179,10 @@ export const TRACE_RECORDING_SETTINGS_NAV_ITEM = {
 export const AUDIT_LOGS_PATH = "/settings/audit-logs";
 export const AUDIT_LOGS_NAV_ITEM = {
   key: "auditLogs", href: AUDIT_LOGS_PATH, labelKey: "nav.settingsAuditLogs", icon: FileClock,
+} as const;
+
+/** 質問テンプレート（3 製品で共有。「AI 活用」の実行履歴の直前。#7273）。 */
+export const QUESTION_TEMPLATES_PATH = "/question-templates";
+export const QUESTION_TEMPLATES_NAV_ITEM = {
+  key: "questionTemplates", href: QUESTION_TEMPLATES_PATH, labelKey: "nav.questionTemplates", icon: TextQuote,
 } as const;

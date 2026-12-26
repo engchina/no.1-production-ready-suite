@@ -10,6 +10,8 @@ export {
   GUARDRAIL_SETTINGS_PATH,
   AUDIT_LOGS_NAV_ITEM,
   AUDIT_LOGS_PATH,
+  QUESTION_TEMPLATES_NAV_ITEM,
+  QUESTION_TEMPLATES_PATH,
   TRACE_RECORDING_SETTINGS_PATH,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   API_KEY_ADMIN_NAV_ITEM,
@@ -185,6 +187,9 @@ export {
   type ModelSettingsTestStatus,
   type ModelSettingsTestTargetType,
   type ModelSettingsUpdatePayload,
+  type ModelUsagesData,
+  type ModelUsageSwitchPayload,
+  type ModelUsageSwitchResult,
 } from "./model/types";
 
 // データベース設定（#108）
@@ -524,6 +529,15 @@ export {
   type AuditLogPage as AuditLogPageData,
 } from "./audit-log/types";
 export { usePageViewRecorder } from "./audit-log/usePageViewRecorder";
+
+// 質問テンプレート（3 製品で共有。#7273）
+export { QuestionTemplatesPage, type QuestionTemplatesPageProps } from "./question-templates/QuestionTemplatesPage";
+export {
+  QuestionTemplatePicker,
+  type BuiltInQuestionTemplate,
+  type QuestionTemplatePickerProps,
+} from "./question-templates/QuestionTemplatePicker";
+export { type QuestionTemplate, type QuestionTemplatesApi } from "./question-templates/types";
 export { TraceRecordingSettingsPage, type TraceRecordingSettingsPageProps } from "./trace-recording/TraceRecordingSettingsPage";
 export { TRACE_RECORDING_SETTINGS_MESSAGES } from "./trace-recording/messages";
 // 安全チェック（OCI Guardrails。3製品で1つ。#5061）

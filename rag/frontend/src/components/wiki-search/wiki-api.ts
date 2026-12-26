@@ -1,4 +1,5 @@
 import type { FileCount } from "@/components/search/file-scope";
+import type { ActiveCategoryFilters } from "@/components/search/category-filter";
 import { passagePageLabel } from "@production-ready/ui";
 import {
   request,
@@ -87,9 +88,11 @@ function get<T>(scope: WikiScope, path: string, params: Record<string, string> =
 function post<T>(scope: WikiScope, path: string, body: unknown, signal?: AbortSignal) {
   return request<T>(scopePath(scope, path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 }
+/** 検索を絞るファイルと分類。 */
+export type WikiNarrow = { documents?: readonly string[]; categories?: ActiveCategoryFilters };
 /** 検索の要求。質問が長くても URL の長さの上限に当たらないよう、本文で送る（#7195）。 */
-function searchBody(question: string, offset: number, limit: number, documents: readonly string[] = []) {
-  return { question, offset, limit, document_ids: documents };
+function searchBody(question: string, offset: number, limit: number, narrow: WikiNarrow = {}) {
+  return { question, offset, limit, document_ids: narrow.documents ?? [], filters: narrow.categories ?? {} };
 }
 export interface WikiHits {
   items: WikiHit[];
@@ -105,15 +108,15 @@ export interface WikiHits {
 export const wikiApi = {
   scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; file_limit?: number; graph_display: GraphDisplay }>(s, "scope", {}, signal),
   /** ページ送り・図内検索・ナレッジベース詳細の読み出し（実行履歴に残さない）。 */
-  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal, documents?: readonly string[]) =>
-    post<WikiHits>(s, "search", searchBody(q, offset, limit, documents), signal),
+  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal, narrow?: WikiNarrow) =>
+    post<WikiHits>(s, "search", searchBody(q, offset, limit, narrow), signal),
   /**
    * 検索ボタンの 1 回（実行履歴に残す。#6128）。配信の最初に実行の id（`onRun`）が届き、画面はその id で処理の経過を
    * 読む（RAG 検索と同じ仕組み。#6247）。結果は配信の `result`。
    */
-  recordedHits: async (s: WikiScope, q: string, offset: number, limit: number, onRun: (runId: string) => void, documents?: readonly string[]): Promise<WikiHits> => {
+  recordedHits: async (s: WikiScope, q: string, offset: number, limit: number, onRun: (runId: string) => void, narrow?: WikiNarrow): Promise<WikiHits> => {
     const path = scopePath(s, "search/stream");
-    const res = await openSseStream("POST", path, { body: JSON.stringify(searchBody(q, offset, limit, documents)) });
+    const res = await openSseStream("POST", path, { body: JSON.stringify(searchBody(q, offset, limit, narrow)) });
     let hits: WikiHits | null = null;
     const outcome = await readSseStream<"done" | (SearchStreamErrorPayload & { status?: number })>(
       res,

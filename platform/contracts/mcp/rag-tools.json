@@ -6636,9 +6636,19 @@
           },
           "filters": {
             "additionalProperties": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
             },
-            "description": "検索フィルター（例: category_name）。旧版を含める指定は filters ではなく include_superseded で渡す。",
+            "description": "検索フィルター。文書の分類の名前は large_category・middle_category・small_category に渡し、複数なら配列にする（同じ項目の中はどれかに、項目の間はすべてに一致）。旧版を含める指定は filters ではなく include_superseded で渡す。",
             "title": "Filters",
             "type": "object"
           },

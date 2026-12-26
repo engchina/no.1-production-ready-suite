@@ -103,6 +103,7 @@ export const historyJa = {
   "history.detail.wikiKnowledgeBases": "ナレッジベース",
   "history.detail.wikiTotal": "該当した原文",
   "history.detail.fileScope": "絞り込んだファイル",
+  "history.detail.categoryScope": "絞り込んだ分類",
   "history.result.wikiHits": "上位の原文",
   "history.result.wikiHitsEmpty": "該当した原文はありません。",
   "history.wikiHits.col.rank": "順位",

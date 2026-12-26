@@ -6,6 +6,7 @@ import {
   type AuditLogApi,
   type AuditLogDetail,
   type AuditLogPageData,
+  type QuestionTemplatesApi,
   type ApiKeyCreated,
   type ApiKeyCreateRequest,
   type ApiKeysAdminApi,
@@ -288,6 +289,15 @@ export const auditLogApi: AuditLogApi = {
   list: (path, options) => apiGet<AuditLogPageData>(path, options),
   get: (path, options) => apiGet<AuditLogDetail>(path, options),
   exportCsv: apiGetBlob,
+};
+
+/** 質問テンプレート（3 製品で共有。#7273）。 */
+export const questionTemplatesApi: QuestionTemplatesApi = {
+  get: apiGet,
+  create: apiPost,
+  update: apiPatch,
+  remove: (path, version) => apiDelete<unknown>(path, { "If-Match": `"${version}"` }),
+  download: apiGetBlob,
 };
 
 /** 画面を開いた記録（ログインだけで送れる。#7231）。 */

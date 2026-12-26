@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, PageLoadingState, RenderErrorBoundary } from "@production-ready/ui";
-import { AuditLogPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
+import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
 
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
@@ -12,7 +12,7 @@ import { DatabaseGate } from "@/components/system/DatabaseGate";
 import { useCapabilities, type AgentCapabilities } from "@/lib/permissions";
 import { canOpenRoute, defaultEntryRoute, firstAllowedRoute, routeRequiredPermissions } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
-import { auditLogApi, recordPageView } from "@/lib/security-api";
+import { auditLogApi, questionTemplatesApi, recordPageView } from "@/lib/security-api";
 import { t, type I18nKey } from "@/lib/i18n";
 
 // 画面は route ごとに分けて読む（NL2SQL と同じ。#818）。最初に開いた画面のコードだけを読み、残りは移動したときに読む。
@@ -178,6 +178,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsToolPolicy} element={<ToolPolicySettingsPage />} />
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
+        <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
         <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} runHref={runHref} />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />

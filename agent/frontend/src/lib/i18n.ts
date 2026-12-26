@@ -875,6 +875,8 @@ const agentJa = {
   "chat.progress.respond.done": "回答を作りました",
   "chat.progress.respond.failed": "回答を作れませんでした",
   "chat.progress.respond.idle": "回答の作成",
+  // 業務 Agent が書いた手順の一覧（#7266）。
+  "chat.taskSteps.label": "手順",
   "chat.approval.title": "ツールの実行に承認が必要です",
   "chat.approval.message": "{tool} を実行します。内容を確かめて判断してください。",
   "chat.approval.approve": "承認して実行",
@@ -1033,6 +1035,7 @@ const agentJa = {
   "run.form.draftHint": "公開前の下書きの内容で試します（Agent 管理の権限）。",
   "run.form.draftInfoLabel": "下書きで実行の説明",
   "nav.runtimes": "実行環境",
+  "nav.questionTemplates": "質問テンプレート",
   "nav.runs": "実行履歴",
   "nav.approvals": "承認",
   "nav.tools": "ツール",

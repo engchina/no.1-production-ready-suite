@@ -78,6 +78,9 @@ import type {
   ModelSettingsPayload,
   ModelSettingsTestRequest,
   ModelSettingsTestResult,
+  ModelUsagesData,
+  ModelUsageSwitchPayload,
+  ModelUsageSwitchResult,
 } from "@production-ready/system-settings";
 export type {
   OciConfigField,
@@ -666,6 +669,15 @@ export interface LanguagePackDocumentUse {
   status: LanguagePackDocumentUseStatus;
 }
 
+/** 文書の一覧の並べ替えの列（#7271）。 */
+export type DocumentListSort = "file_name" | "category" | "size" | "uploaded_at" | "updated_at";
+
+export interface BulkClassificationResult {
+  updated_count: number;
+  rejected_count: number;
+  items: { document_id: string; updated: boolean; reason: "not_found" | "category_not_found" | null; message: string | null }[];
+}
+
 export interface DocumentSummary {
   language_pack?: LanguagePackDocumentUse | null;
   id: string;
@@ -696,6 +708,9 @@ export interface DocumentSummary {
   superseded_at?: string | null;
   /** 新しい版に置き換えた文書（旧版）か。旧版は既定で回答の検索の対象から外れる。 */
   is_superseded?: boolean;
+  /** 文書の分類と、文書の情報か取り込みが最後に変わった時刻（一覧だけが返す。#7271）。 */
+  classification?: DocumentClassification | null;
+  updated_at?: string | null;
 }
 
 /** 文書を置き換えた新しい版の設定・解除（#1248）。null で解除。 */
@@ -878,8 +893,8 @@ export interface DocumentCategory {
   name: string;
   level: number;
   parent_id: string | null;
-  /** この分類（とその下の分類）を使っている文書の数。 */
-  document_count: number;
+  /** この分類（とその下の分類）を使っている文書の数。「文書の分類」の画面の権限が無ければ null。 */
+  document_count: number | null;
   children: DocumentCategory[];
 }
 
@@ -1714,6 +1729,8 @@ export interface ChatMessage {
   answer_citation_missing?: boolean;
   /** 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。通常の質問は null / 未指定。#6053）。 */
   file_scope?: ChatFileScopeRecord | null;
+  /** 質問の検索を絞った文書の分類（USER のメッセージだけ。#7271）。 */
+  filters?: Record<string, string>;
 }
 
 export interface ConversationSummary {
@@ -3465,6 +3482,8 @@ export const api = {
       knowledge_base_id?: string;
       language_pack_status?: LanguagePackDocumentStatus;
       current_release_id?: string;
+      sort?: DocumentListSort;
+      order?: "asc" | "desc";
       limit?: number;
       offset?: number;
     } = {},
@@ -3477,6 +3496,8 @@ export const api = {
       search.set("knowledge_base_id", params.knowledge_base_id);
     if (params.limit != null) search.set("limit", String(params.limit));
     if (params.offset != null) search.set("offset", String(params.offset));
+    if (params.sort) search.set("sort", params.sort);
+    if (params.order) search.set("order", params.order);
     if (params.language_pack_status) search.set("language_pack_status", params.language_pack_status);
     if (params.current_release_id) search.set("current_release_id", params.current_release_id);
     const qs = search.toString();
@@ -3619,6 +3640,8 @@ export const api = {
       knowledge_base_id?: string;
       language_pack_status?: LanguagePackDocumentStatus;
       current_release_id?: string;
+      sort?: DocumentListSort;
+      order?: "asc" | "desc";
       limit?: number;
     } = {},
   ) => {
@@ -3628,6 +3651,8 @@ export const api = {
     if (params.q) search.set("q", params.q);
     if (params.knowledge_base_id) search.set("knowledge_base_id", params.knowledge_base_id);
     if (params.limit != null) search.set("limit", String(params.limit));
+    if (params.sort) search.set("sort", params.sort);
+    if (params.order) search.set("order", params.order);
     if (params.language_pack_status) search.set("language_pack_status", params.language_pack_status);
     if (params.current_release_id) search.set("current_release_id", params.current_release_id);
     const qs = search.toString();
@@ -3642,6 +3667,13 @@ export const api = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ document_ids: documentIds }),
       },
+      { timeoutMs: BULK_INGESTION_TIMEOUT_MS },
+    ),
+  /** 選んだ文書の分類をまとめて変える（#7271）。1 文書ずつの成否が返る。 */
+  changeDocumentClassifications: (documentIds: string[], categories: Partial<Record<string, string>>) =>
+    request<BulkClassificationResult>(
+      "/api/documents/classifications/bulk",
+      { ...jsonBody({ document_ids: documentIds, ...categories }), method: "POST" },
       { timeoutMs: BULK_INGESTION_TIMEOUT_MS },
     ),
   getDocumentDeleteImpact: (ids: string[]) => {
@@ -3706,6 +3738,12 @@ export const api = {
       body: JSON.stringify(body),
     }),
   listDocumentCategories: () => request<DocumentCategory[]>("/api/document-categories"),
+  /** 渡した文書のうち、分類の条件（検索の `filters` と同じ形）に合わないもの（#7271）。 */
+  documentsOutsideCategories: (documentIds: readonly string[], filters: Partial<Record<string, string>>) =>
+    request<{ document_ids: string[] }>("/api/document-categories/outside", {
+      ...jsonBody({ document_ids: documentIds, filters }),
+      method: "POST",
+    }),
   createDocumentCategory: (body: { parent_id: string | null; name: string }) =>
     request<DocumentCategory[]>("/api/document-categories", { ...jsonBody(body), method: "POST" }),
   renameDocumentCategory: (id: string, name: string) =>
@@ -4458,6 +4496,16 @@ export const api = {
       "/api/settings/model/test",
       jsonBody(body),
     ),
+  listModelUsages: (modelId: string, options: SettingsRequestOptions = {}) =>
+    request<ModelUsagesData>(
+      `/api/settings/model/usages?model_id=${encodeURIComponent(modelId)}`,
+      { signal: options.signal },
+    ),
+  switchModelUsages: (body: ModelUsageSwitchPayload) =>
+    request<{ results: ModelUsageSwitchResult[] }>(
+      "/api/settings/model/usages/switch",
+      jsonBody(body),
+    ),
 
   // 設定: データベース
   getDatabaseSettings: (options: SettingsRequestOptions = {}) =>
@@ -5148,6 +5196,8 @@ export interface RunDetail extends RunSummary {
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
     /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
     files?: number;
+    /** 検索を絞った文書の分類（#7271）。 */
+    filters?: Record<string, string>;
   } | null;
   /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   wiki_search?: RunWikiSearch | null;
@@ -5167,6 +5217,8 @@ export type RunModelUsage = RunModelUsageRecord;
 export interface RunWikiSearch {
   knowledge_bases: { id: string; name: string }[];
   total: number | null;
+  /** 検索を絞った文書の分類（#7271）。 */
+  filters?: Record<string, string>;
   /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
   files?: number;
 }

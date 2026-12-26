@@ -1,7 +1,7 @@
 import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { expandSidebarSections, openSidebarNav, LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
+import { chooseCategories, mockCategories, expandSidebarSections, openSidebarNav, LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -1838,4 +1838,33 @@ test("全画面の間に対象が範囲から外れたら、理由と選び直�
   await expect(screen.locator("#graph-kb")).toBeVisible();
   await expect(page.locator("#graph-input")).toHaveValue("研修計画");
   await expect(page.getByText("質問を入力して「検索」を押してください。")).toHaveCount(0);
+});
+
+test("分類で絞ると検索と図に効き、分類の外の隣のファイルは見分けられる（D-7271）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await mockCategories(page);
+  await page.route("**/api/document-categories/outside", (route) => route.fulfill({ json: apiEnvelope({ document_ids: ["doc-B"] }) }));
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  const button = page.getByTestId("graph-category-button");
+  await expect(button).toHaveText("分類: すべて");
+  await button.click();
+  const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
+  await chooseCategories(sheet, "大分類", "経理", "人事");
+  await chooseCategories(sheet, "中分類", "経理 > 申請");
+  await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(button).toHaveText("分類: 経理、人事 / 申請");
+  await expect(button).toBeFocused();
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  expect(calls.at(-1)!.body.filters).toEqual({ large_category: '[["経理"],["人事"]]', middle_category: '[["経理","申請"]]' });
+  await expect(page.getByTestId("semantic-graph-node-kinds")).toContainText("選んでいないファイル");
+  await expectNoPageOverflow(page);
+  // 分類を外すと、次の検索から全体に戻る。
+  await button.click();
+  await sheet.getByRole("button", { name: "すべて外す" }).click();
+  await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await expect.poll(() => calls.at(-1)!.body.filters ?? {}).toEqual({});
 });

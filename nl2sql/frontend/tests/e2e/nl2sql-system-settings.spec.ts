@@ -3353,6 +3353,7 @@ test("レビュー補完: モデル追加・既定のモデル 2 つ・Vision・
     max_output_tokens: 32768,
     // 追加したモデルの画像 1 枚の入力は値なし（backend の既定を使う。#5316・#5334）。
     image_input_tokens: null,
+    end_of_support_date: null,
   });
   const remove = page.getByRole("button", { name: "モデルを削除 3", exact: true });
   await expect(remove).toBeEnabled();

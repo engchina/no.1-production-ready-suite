@@ -15,6 +15,7 @@ export const MENU_PERMISSIONS = {
   agents: "menu.agents",
   skills: "menu.skills",
   runtimes: "menu.runtimes",
+  questionTemplates: "menu.question_templates",
   runs: "menu.runs",
   automations: "menu.automations",
   approvals: "menu.approvals",
@@ -50,6 +51,8 @@ export const CAPABILITY_PERMISSIONS = {
   auditView: "agent.audit.view",
   /** 自分の業務 Agent の作成（#2523。持ち主として自分の Agent だけを管理する）。 */
   buildAgents: "agent.agents.build",
+  /** 共通の質問テンプレートの作成・変更・削除（3 製品共通）。 */
+  questionTemplatesManage: "agent.question_templates.manage",
   /** 業務 Agent・スキル・運用設定・システム設定の変更とすべての操作（admin）。 */
   admin: "agent.admin",
 } as const;

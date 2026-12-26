@@ -97,6 +97,8 @@ export interface EnterpriseAiConfiguredModel {
    * #5334）を使う。
    */
   image_input_tokens?: number | null;
+  /** サポートの終了日（`YYYY-MM-DD`。#7235）。その日までは使える。未指定・空欄は null。 */
+  end_of_support_date?: string | null;
 }
 
 /**
@@ -171,6 +173,8 @@ export interface ModelSettingsData {
    * （backend の既定。画面は書き写さずにこの値を示す）。
    */
   default_anthropic_endpoint?: string;
+  /** 共通の時間帯の今日（`YYYY-MM-DD`。#7235）。サポート終了日までの日数を数える。 */
+  today?: string;
 }
 
 /** 保存（PATCH）の body。`base_revision` は読み込んだ時点の `ModelSettingsData.revision`（#1037）。 */
@@ -198,6 +202,41 @@ export interface ModelSettingsTestResult {
   details: Record<string, string | number | boolean | null>;
 }
 
+/** モデルを使っている 1 か所（#7235）。 */
+export interface ModelUsageRef {
+  kind: string;
+  id: string;
+  model_id: string;
+}
+
+export interface ModelUsageItem extends ModelUsageRef {
+  kind_label: string;
+  name: string;
+  /** false は、登録に無いモデルを指定したままの所。 */
+  registered: boolean;
+  /** まとめての切り替えの対象にできない理由。空なら切り替えられる。 */
+  blocked_reason: string;
+  /** 切り替えたときの影響（確認のダイアログに出す）。 */
+  switch_note: string;
+}
+
+export interface ModelUsagesData {
+  items: ModelUsageItem[];
+  /** 権限が無くて見られない種類の名前。 */
+  restricted_labels: string[];
+}
+
+export interface ModelUsageSwitchPayload {
+  model_id: string;
+  successor_model_id: string;
+  items: ModelUsageRef[];
+}
+
+export interface ModelUsageSwitchResult extends ModelUsageRef {
+  status: "switched" | "failed";
+  message: string;
+}
+
 /** 製品側の API 関数（fetch wrapper・認証・エラー形式は製品ごとに異なるため注入する）。 */
 export interface ModelSettingsApi {
   getModelSettings: (options?: {
@@ -209,6 +248,15 @@ export interface ModelSettingsApi {
   testModelSettings: (
     request: ModelSettingsTestRequest,
   ) => Promise<ModelSettingsTestResult>;
+  /** GET /api/settings/model/usages（#7235）。 */
+  listModelUsages: (
+    modelId: string,
+    options?: { signal?: AbortSignal },
+  ) => Promise<ModelUsagesData>;
+  /** POST /api/settings/model/usages/switch（#7235）。 */
+  switchModelUsages: (
+    payload: ModelUsageSwitchPayload,
+  ) => Promise<{ results: ModelUsageSwitchResult[] }>;
 }
 
 /** 3製品で共通の React Query key（RAG の文書画面も同じ key でモデル設定を読む）。 */

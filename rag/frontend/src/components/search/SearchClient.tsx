@@ -38,7 +38,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { CategorySelectFields } from "@/components/documents/CategorySelectFields";
+import { CategoryFilterFields } from "@/components/search/CategoryFilter";
+import { categoryFilterText } from "@/components/search/category-filter";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";
 import {
@@ -671,14 +672,9 @@ export function SearchClient() {
                           {/* 分類は「文書の分類」の一覧から選ぶ（どれも任意。#2131）。名前の段（md）、基準日は日付の段
                               （sm。#1891）。 */}
                           <FormGrid>
-                            <CategorySelectFields
+                            <CategoryFilterFields
                               idPrefix="search"
-                              labels={{
-                                large_category: t("search.filters.large_category"),
-                                middle_category: t("search.filters.middle_category"),
-                                small_category: t("search.filters.small_category"),
-                              }}
-                              values={classification}
+                              filters={classification}
                               onChange={(values) => setClassification((current) => ({ ...current, ...values }))}
                             />
                             <TextField
@@ -1016,7 +1012,7 @@ function activeFilterChips(filters: Record<string, string>) {
             key,
             label: t("search.filters.appliedClassification", {
               label: t(`search.filters.${key}`),
-              value: filters[key],
+              value: key === "as_of" ? filters[key] : categoryFilterText(filters[key]),
             }),
           }
         : null

@@ -2,10 +2,13 @@ import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitFo
 import { expect, test, type Locator, type Page, type TestInfo } from "./fixtures/test";
 import {
   apiEnvelope as ok,
+  chooseCategories,
   dbUser,
   expectNoPageOverflow,
   inspectorLayout,
+  mockCategories,
   mockLocalAuth,
+  searchableMultiSelectTrigger,
   selectSearchAnswerProfile,
 } from "./_helpers";
 import { mockTraceApi, ragSpan, savedSpanProgress, type SavedSpan } from "./_chat-progress";
@@ -1807,4 +1810,42 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       await expect(page).toHaveScreenshot(`wiki-${theme}.png`, visualOptions);
     });
   }
+});
+
+test("Wiki で選んだ分類は検索とチャットの質問に効き、質問の記録に残る (D-7271)", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await mockChatSend(page);
+  await mockCategories(page);
+  const bodies: Record<string, unknown>[] = [];
+  const suggested: string[] = [];
+  page.on("request", (request) => {
+    if (/\/search\/stream/.test(request.url())) bodies.push(request.postDataJSON() as Record<string, unknown>);
+    if (/\/(approved-faq|clarifications)\/suggest/.test(request.url())) suggested.push(request.url());
+  });
+  await search(page, async () => {
+    await page.getByTestId("wiki-category-button").click();
+    const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
+    // 中分類は大分類を選んでから選べる。
+    await expect(searchableMultiSelectTrigger(sheet, "中分類")).toBeDisabled();
+    await chooseCategories(sheet, "大分類", "経理", "総務");
+    await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  });
+  const filters = { large_category: '[["経理"],["総務"]]' };
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].filters).toEqual(filters);
+  await expectNoPageOverflow(page);
+
+  await page.getByRole("button", { name: "チャットで質問する" }).click();
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理、総務");
+  await expectNoPageOverflow(page);
+  const sent = page.waitForRequest((request) => request.url().endsWith("/messages/stream") && request.method() === "POST");
+  await page.getByTestId("chat-run-stop").click();
+  const body = (await sent).postDataJSON() as Record<string, unknown>;
+  expect(body.filters).toEqual(filters);
+  expect(body).not.toHaveProperty("file_scope");
+  // ファイルを選んだ質問と同じく、登録済み Q&A の候補も業務ガイドの確認も聞かない。
+  expect(suggested).toEqual([]);
+  // プロファイルを変えると外れる（選んだファイルと同じ。D-7188）。
+  await selectSearchAnswerProfile(page, profiles[1].name);
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: すべて");
 });

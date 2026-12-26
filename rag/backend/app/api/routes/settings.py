@@ -29,6 +29,12 @@ from pr_system_settings.model_test_input import (
     MODEL_TEST_VISION_PROMPT,
     model_test_text_context,
 )
+from pr_system_settings.model_usage import (
+    ModelSwitchError,
+    ModelUsage,
+    ModelUsageSource,
+    build_model_usage_router,
+)
 from pr_system_settings.oci import build_oci_router
 from pr_system_settings.system_schema import system_tables_status_error
 from pr_system_settings.trace_recording import build_trace_recording_router
@@ -178,7 +184,7 @@ from app.schemas.settings import (
     VectorIndexSettingsUpdate,
 )
 from app.security.dependencies import current_principal
-from app.security.permissions import ANSWER_PROMPT_EDIT_PERMISSIONS
+from app.security.permissions import ANSWER_PROMPT_EDIT_PERMISSIONS, SEARCH_ANSWER_PROFILES_MANAGE
 from app.security.service import get_security_service
 
 router = APIRouter()
@@ -212,6 +218,21 @@ router.include_router(
         get_settings=lambda: get_settings(),
         store=MODEL_SETTINGS_STORE,
         run_model_test=lambda settings, request: _run_model_settings_test(settings, request),
+    )
+)
+# モデルを使っている所の一覧と後継への切り替え（#7235）。RAG は検索・回答プロファイルの回答モデル。
+router.include_router(
+    build_model_usage_router(
+        get_settings=lambda: get_settings(),
+        store=MODEL_SETTINGS_STORE,
+        sources=[
+            ModelUsageSource(
+                kind="search_answer_profile",
+                label="検索・回答プロファイル",
+                list_usages=lambda request: _profile_model_usages(request),
+                switch=lambda request, usage, successor: _switch_profile_model(usage, successor),
+            )
+        ],
     )
 )
 # データベース設定も3製品共通の実装（pr_system_settings.database。#108）。
@@ -950,6 +971,27 @@ async def update_entity_index_settings(
     )
     settings.rag_entity_index_enabled = payload.enabled
     return ApiResponse(data=EntityIndexSettingsData(enabled=payload.enabled))
+
+
+async def _profile_model_usages(request: Request) -> list[ModelUsage] | None:
+    """回答モデルを選んでいる検索・回答プロファイル（共有 router の hook。#7235）。"""
+    if not current_principal(request).has_permission(SEARCH_ANSWER_PROFILES_MANAGE):
+        return None
+    return [
+        ModelUsage(id=profile_id, name=name, model_id=model_id)
+        for profile_id, name, model_id in await OracleClient().list_profile_answer_models()
+    ]
+
+
+async def _switch_profile_model(usage: ModelUsage, successor_model_id: str) -> None:
+    try:
+        await OracleClient().switch_profile_answer_model(
+            usage.id, from_model_id=usage.model_id, to_model_id=successor_model_id
+        )
+    except KeyError as exc:
+        raise ModelSwitchError("検索・回答プロファイルが見つかりません。") from exc
+    except ValueError as exc:
+        raise ModelSwitchError(str(exc)) from exc
 
 
 async def _run_model_settings_test(

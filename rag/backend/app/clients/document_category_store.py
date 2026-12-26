@@ -208,14 +208,32 @@ class DocumentCategoryStore:
     def __init__(self, oracle: OracleClient | None = None) -> None:
         self._oracle = oracle or OracleClient()
 
-    async def list_tree(self) -> list[CategoryNode]:
-        """分類の一覧を、並び順の木で返す（文書の数つき）。"""
+    async def path_exists(self, path: Sequence[str | None]) -> bool:
+        """大分類からの名前の並びが一覧にあるか（すべて空は「分類なし」で、ある扱い。#7271）。"""
+        names = [name for name in path if name]
+        if list(path[: len(names)]) != names:
+            return False  # 上の段が空のまま下の段だけがある。
+        nodes = await self.list_tree(counts=False) if names else []
+        for name in names:
+            node = next((node for node in nodes if node.name == name), None)
+            if node is None:
+                return False
+            nodes = node.children
+        return True
+
+    async def list_tree(self, *, counts: bool = True) -> list[CategoryNode]:
+        """分類の一覧を、並び順の木で返す。``counts`` なら文書の数を数える（要らなければ読まない）。
+
+        文書の数は、利用者のナレッジベースの範囲に絞らない全体の数。
+        """
         rows = await self._oracle._fetch_all(
             f"""
             SELECT category_id, parent_id, category_level, name, sort_order
             FROM {DOCUMENT_CATEGORY_TABLE}
             """
         )
+        if not counts:
+            return build_category_tree(rows)
         usage_rows = await self._oracle._fetch_all(
             """
             SELECT JSON_VALUE(d.classification, '$.large_category') AS large_category,
@@ -302,7 +320,8 @@ class DocumentCategoryStore:
                 connection,
                 f"""
                 UPDATE rag_documents d
-                SET classification = JSON_TRANSFORM(d.classification, SET '$.{key}' = :new_name)
+                SET classification = JSON_TRANSFORM(d.classification, SET '$.{key}' = :new_name),
+                    info_updated_at = SYSTIMESTAMP
                 WHERE d.classification IS NOT NULL AND {predicate}
                 """,
                 {**binds, "new_name": cleaned},

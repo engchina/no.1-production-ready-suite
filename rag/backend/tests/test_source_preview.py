@@ -389,6 +389,11 @@ def test_mcp_preview_kinds_office_text_and_missing_file(
     claims = verify_source_preview_token(SECRET, office["content_path"].split("/")[3])
     assert (claims.recipe_id, claims.variant) == ("r-1", "prepared")
     assert _PREPARED_PATH in _Storage.reads
+    # ダウンロードは、変換した PDF ではなく原本（#7271）。
+    _Storage.files["docs/d2/source.docx"] = b"synthetic-original-office"
+    download = client.get(f"{office['content_path']}?disposition=attachment")
+    assert download.content == b"synthetic-original-office"
+    assert ".docx" in download.headers["content-disposition"]
     # 本文（JSON など）はページの一覧を持たず、原文の URL で読む。ファイルはまだ読まない。
     _Storage.reads = []
     text = _preview(user.user_uuid, "d3", "c3")

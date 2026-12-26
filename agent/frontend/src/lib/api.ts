@@ -76,6 +76,9 @@ import type {
   ModelSettingsPayload,
   ModelSettingsTestRequest,
   ModelSettingsTestResult,
+  ModelUsagesData,
+  ModelUsageSwitchPayload,
+  ModelUsageSwitchResult,
 } from "@production-ready/system-settings";
 export type {
   OciConfigField,
@@ -2524,6 +2527,16 @@ export const api = {
   testModelSettings: (body: ModelSettingsTestRequest) =>
     request<ModelSettingsTestResult>(
       "/api/settings/model/test",
+      jsonBody(body),
+    ),
+  listModelUsages: (modelId: string, options: SettingsRequestOptions = {}) =>
+    request<ModelUsagesData>(
+      `/api/settings/model/usages?model_id=${encodeURIComponent(modelId)}`,
+      { signal: options.signal },
+    ),
+  switchModelUsages: (body: ModelUsageSwitchPayload) =>
+    request<{ results: ModelUsageSwitchResult[] }>(
+      "/api/settings/model/usages/switch",
       jsonBody(body),
     ),
 

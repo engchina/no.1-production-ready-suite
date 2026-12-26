@@ -325,7 +325,11 @@ async def test_required_documents_are_searched_alone_and_added_to_the_evidence(
         monkeypatch,
         SearchRequest(
             query=QUESTION,
-            filters={"exclude_document_ids": '["doc-excluded"]'},
+            filters={
+                "exclude_document_ids": '["doc-excluded"]',
+                "large_category": "経理",
+                "small_category": '["旅費"]',
+            },
             required_document_ids=["doc-selected"],
         ),
         flow=flow,
@@ -340,7 +344,10 @@ async def test_required_documents_are_searched_alone_and_added_to_the_evidence(
     )
     # 本体の検索も、選んだ文書に絞った検索も、除外した資料を除く。
     assert all(json.loads(f["exclude_document_ids"]) == ["doc-excluded"] for f in oracle.filters)
-    assert [f for f in oracle.filters if "include_document_ids" not in f]
+    # 分類は本体の検索だけを絞る。選んだ文書は分類の外でも必ず根拠に渡す（#7271）。
+    main = [f for f in oracle.filters if "include_document_ids" not in f]
+    assert main and all({"large_category", "small_category"} <= f.keys() for f in main)
+    assert not any({"large_category", "small_category"} & f.keys() for f in included)
     assert response.diagnostics.answer["selected_documents"] == {
         "document_count": 1,
         "chunk_count": 1,

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from app.rag.wiki_models import WikiRelation
 from app.schemas.file_scope import FileCount
 from app.schemas.knowledge_base import KnowledgeBaseRef
-from app.schemas.search import RetrievedChunk
+from app.schemas.search import CategoryFilters, RetrievedChunk
 
 WikiGraphScope = Literal["same_document", "cross_document"]
 
@@ -266,6 +266,8 @@ class WikiSearchQuery(BaseModel):
     document_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
         default_factory=list
     )
+    # 検索を絞る文書の分類（RAG 検索と同じ形。#7271）。
+    filters: CategoryFilters = Field(default_factory=dict)
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=DEFAULT_PAGE_LIMIT, ge=1, le=100)
 

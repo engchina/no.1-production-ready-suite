@@ -46,9 +46,17 @@ def _permission(
     return PermissionDefinition(code, group, label, description, implies)
 
 
-def _menu_permission(code: str, group: str, label: str) -> PermissionDefinition:
+def _menu_permission(
+    code: str, group: str, label: str, *, implies: tuple[str, ...] = ()
+) -> PermissionDefinition:
     # 説明はナビの名前（label）と同じ用語で書く（#580）。
-    return _permission(code, group, label, f"「{label}」の画面を表示し、関連操作を利用できます。")
+    return _permission(
+        code,
+        group,
+        label,
+        f"「{label}」の画面を表示し、関連操作を利用できます。",
+        implies=implies,
+    )
 
 
 # ---- メニュー権限 ----
@@ -57,6 +65,8 @@ MENU_SEARCH = "menu.search"
 MENU_WIKI_SEARCH = "menu.wiki_search"
 MENU_GRAPH_SEARCH = "menu.graph_search"
 MENU_CHAT = "menu.chat"
+# 質問テンプレート（3 製品で共有。チャットの権限が含む。#7273）。
+MENU_QUESTION_TEMPLATES = "menu.question_templates"
 # 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
 MENU_HISTORY = "menu.history"
 MENU_SEARCH_ANSWER_PROFILES = "menu.search_answer_profiles"
@@ -124,6 +134,8 @@ GRAPH_ACTIONS = (
 WIKI_BUILD = "rag.wiki.build"
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
+# 共通の質問テンプレートの作成・変更・削除（#7273）。
+QUESTION_TEMPLATES_MANAGE = "rag.question_templates.manage"
 
 # グループ・名前・並び順は左のナビ（frontend の nav-config.ts と、i18n の
 # サイドナビの表示名）と同じにする（#567 / #580。一致は
@@ -140,10 +152,11 @@ _GROUP_MANAGE = "管理権限"
 
 
 PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
-    _menu_permission(MENU_CHAT, _GROUP_USE, "チャット"),
+    _menu_permission(MENU_CHAT, _GROUP_USE, "チャット", implies=(MENU_QUESTION_TEMPLATES,)),
     _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
     _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
     _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
+    _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
     _permission(
         MENU_HISTORY,
         _GROUP_USE,
@@ -264,6 +277,14 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "扱えるのは SYSTEM_ADMIN だけ）。フィードバックの表示と、他の利用者の"
         "保存済みの回答の表示・評価・削除も含みます。",
         implies=(MENU_FEEDBACK,),
+    ),
+    _permission(
+        QUESTION_TEMPLATES_MANAGE,
+        _GROUP_MANAGE,
+        "共通の質問テンプレートの管理",
+        "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
+        "（個人用のテンプレートは、この権限が無くても作れます）。",
+        implies=(MENU_QUESTION_TEMPLATES,),
     ),
     _permission(
         SYSTEM_TABLES_MANAGE,
@@ -460,10 +481,17 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/documents/language-pack/reprocessing-targets"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     ("POST", "/documents/language-pack/reprocessing-jobs"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     # 分類の入力の候補（分類の編集と同じ権限。#547）。
-    # 分類の一覧は、管理の画面と、文書の詳細・RAG 検索の分類の選択肢が読む（#2131）。
+    # 分類の一覧は、管理の画面と、文書の詳細・検索とチャットの分類の選択肢が読む（#2131・#7271）。
     ("GET", "/document-categories"): _any(
-        MENU_DOCUMENT_CATEGORIES, MENU_UPLOAD, MENU_FILE_LIST, MENU_SEARCH
+        MENU_DOCUMENT_CATEGORIES,
+        MENU_UPLOAD,
+        MENU_FILE_LIST,
+        MENU_SEARCH,
+        MENU_CHAT,
+        MENU_WIKI_SEARCH,
+        MENU_GRAPH_SEARCH,
     ),
+    ("POST", "/document-categories/outside"): _any(MENU_WIKI_SEARCH, MENU_GRAPH_SEARCH),
     ("POST", "/document-categories"): _any(MENU_DOCUMENT_CATEGORIES),
     ("PATCH", "/document-categories/{category_id}"): _any(MENU_DOCUMENT_CATEGORIES),
     ("POST", "/document-categories/{category_id}/move"): _any(MENU_DOCUMENT_CATEGORIES),
@@ -472,6 +500,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/documents/ingestion-jobs/drain"): _any(MENU_UPLOAD),
     # 文書の一括の投入（1 件の投入と同じ権限。#2674）。
     ("POST", "/documents/ingestion-jobs/bulk"): _DOCUMENT_WORKSPACE,
+    # 分類をまとめて変える（1 件の変更と同じ権限。#7271）。
+    ("POST", "/documents/classifications/bulk"): _DOCUMENT_WORKSPACE,
     ("POST", "/documents/ingestion-jobs/{job_id}/retry"): _DOCUMENT_WORKSPACE,
     ("POST", "/documents/ingestion-jobs/{job_id}/cancel"): _DOCUMENT_WORKSPACE,
     ("GET", "/documents/ingestion-jobs/{job_id}"): _DOCUMENT_WORKSPACE,
@@ -703,6 +733,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_GRAPH_BUILD),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
+    # 使っている所の名前と切り替えは、処理の中でプロファイルの管理の権限も確かめる（#7235）。
+    ("GET", "/settings/model/usages"): _any(MENU_SETTINGS_MODEL),
+    ("POST", "/settings/model/usages/switch"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("PATCH", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("POST", "/settings/database/wallet"): _any(MENU_SETTINGS_DATABASE),
@@ -721,6 +754,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     ("PUT", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     # チャットの添付を使うか（設定は製品ごと。#2517）。
+    # 質問テンプレート。共通の変更の権限（`QUESTION_TEMPLATES_MANAGE`）は router が確かめる。
+    ("GET", "/question-templates"): _any(MENU_QUESTION_TEMPLATES),
+    ("POST", "/question-templates"): _any(MENU_QUESTION_TEMPLATES),
+    ("GET", "/question-templates/export"): _any(MENU_QUESTION_TEMPLATES),
+    ("GET", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
+    ("PATCH", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
+    ("DELETE", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
+    ("GET", "/question-templates/{template_id}/export"): _any(MENU_QUESTION_TEMPLATES),
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),

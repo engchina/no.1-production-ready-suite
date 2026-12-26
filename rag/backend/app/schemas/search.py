@@ -5,12 +5,14 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pr_backend_core.api.validation import validation_error_messages
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PrivateAttr,
@@ -21,7 +23,12 @@ from pydantic import (
 )
 
 from app.rag.figure_region import figure_region
-from app.schemas.classification import normalize_category_value
+from app.schemas.classification import (
+    CLASSIFICATION_CATEGORY_KEYS,
+    encode_category_lists,
+    format_category_filter,
+    parse_category_filter,
+)
 from app.schemas.common import JsonValue
 from app.search_defaults import SEARCH_TOP_K_DEFAULT as SEARCH_TOP_K_DEFAULT
 from app.search_defaults import SEARCH_TOP_K_MAX as SEARCH_TOP_K_MAX
@@ -41,11 +48,7 @@ SUPPORTED_SEARCH_DATE_RANGE_FILTERS = {
 }
 # 文書の分類(表記の正規化をした名前の完全一致。D-7071)と有効期間の基準日
 # (rag_poc の ClassificationFilter)。
-SUPPORTED_SEARCH_CLASSIFICATION_FILTERS = {
-    "large_category",
-    "middle_category",
-    "small_category",
-}
+SUPPORTED_SEARCH_CLASSIFICATION_FILTERS = set(CLASSIFICATION_CATEGORY_KEYS)
 SUPPORTED_SEARCH_LIST_FILTERS = {
     "content_kinds",
 }
@@ -199,6 +202,10 @@ def _normalize_extraction_field_filter(value: str) -> str:
     )
 
 
+# 検索の条件。分類の 3 段だけは配列も受け、JSON の文字列にそろえる（#7271）。
+SearchFilters = Annotated[dict[str, str], BeforeValidator(encode_category_lists)]
+
+
 class SearchMode(StrEnum):
     """Oracle AI Database の検索の種類(``OracleClient.hybrid_search`` の ``mode``)。
 
@@ -239,7 +246,7 @@ class SearchRequest(BaseModel):
         le=SEARCH_TOP_K_MAX,
         json_schema_extra=search_top_k_schema,
     )
-    filters: dict[str, str] = Field(default_factory=dict)
+    filters: SearchFilters = Field(default_factory=dict)
     knowledge_base_ids: list[str] = Field(default_factory=list, max_length=200)
     search_answer_profile_id: str | None = Field(
         default=None,
@@ -541,7 +548,7 @@ def normalize_search_filters(filters: dict[str, str]) -> dict[str, str]:
                 normalized[key] = "true"
         elif key in SUPPORTED_SEARCH_CLASSIFICATION_FILTERS:
             # 保存時と同じ表記の正規化(NFKC・空白。#547)。
-            if category := normalize_category_value(cleaned):
+            if category := format_category_filter(parse_category_filter(key, cleaned)):
                 normalized[key] = category
         else:
             normalized[key] = cleaned
@@ -554,6 +561,16 @@ def normalize_search_filters(filters: dict[str, str]) -> dict[str, str]:
         raise ValueError(f"未対応の内容種別フィルターです: {content_kind}")
     _validate_filter_range_consistency(normalized)
     return normalized
+
+
+def _only_categories(filters: dict[str, str]) -> dict[str, str]:
+    if unsupported := sorted(set(filters) - SUPPORTED_SEARCH_CLASSIFICATION_FILTERS):
+        raise ValueError(f"未対応の検索フィルターです: {', '.join(unsupported)}")
+    return normalize_search_filters(filters)
+
+
+# チャット・Wiki 検索・Graph 検索が受ける条件（分類の 3 段だけ。RAG 検索の ``filters`` と同じ形）。
+CategoryFilters = Annotated[SearchFilters, AfterValidator(_only_categories)]
 
 
 class PageRange(BaseModel):
