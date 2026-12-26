@@ -16,6 +16,7 @@
 - `store`: 保存（Oracle / メモリ）
 - `service`: 受け付け・見え方・会話への結び付け・期限・送信した後の解析・画像の頁の読み取りと再利用
 - `tools`: 読むツールの中核（`chat_attachment_list` / `_read_section` / `_read_rows` / `_find`）
+- `preview`: 送る前と後のプレビュー（PDF の頁・画像・読み取った文と表）
 - `router`: API（`/chat-attachments`）
 """
 

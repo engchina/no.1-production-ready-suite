@@ -47,6 +47,8 @@ export interface RequirementClarificationViewProps {
   controller: RequirementSessionController;
   check: RequirementCheckRunner;
   startPhase: RequirementStartPhase;
+  /** 検査の間の名前（添付を読んでいる間の「読めた数 / 全体」など。無ければ `startPhase` の名前）。 */
+  checkingLabel?: string;
   /** 「もう一度確認」（検査をやり直す）。 */
   onRetry: () => void;
   /** 「確認せずに SQL を生成」（確認を終える唯一の操作。AI の処理中の経過の行にも出す。#2303 / #2311）。 */
@@ -70,6 +72,7 @@ export function RequirementClarificationView({
   controller,
   check,
   startPhase,
+  checkingLabel,
   onRetry,
   onSkip,
   onApply,
@@ -145,7 +148,7 @@ export function RequirementClarificationView({
           <ProcessingIndicator
             active
             operationKey="guided-clarification-start"
-            label={t(START_PHASE_LABELS[startPhase])}
+            label={checkingLabel ?? t(START_PHASE_LABELS[startPhase])}
             placement="panel"
             testId="nl2sql-guided-start-progress"
             onCancel={onSkip}

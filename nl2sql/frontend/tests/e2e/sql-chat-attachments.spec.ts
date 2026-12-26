@@ -1,3 +1,7 @@
+import {
+  checkSentChatAttachment,
+  mockSentChatAttachments,
+} from "../../../../platform/packages/ui/e2e/chat-attachment-scenario";
 import { expect, test, type Page } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
@@ -27,7 +31,10 @@ const LIMITS = {
 };
 const attachmentRef = { attachment_id: "att-1", file_name: "照合表.csv", kind: "csv", size_bytes: 40 };
 
-async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean; createDelayMs?: number }) {
+async function setup(
+  page: Page,
+  { enabled, createDelayMs, failed }: { enabled: boolean; createDelayMs?: number; failed?: boolean },
+) {
   await mockDatabaseGateReady(page);
   const requirement = await mockChatRequirement(page, { createDelayMs });
   const requests: Record<string, unknown>[] = [];
@@ -80,12 +87,16 @@ async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean;
       job_id: `chat-${requests.length}`,
       question: body.question,
       engine: body.engine,
-      status: "done",
+      status: failed ? "error" : "done",
+      ...(failed ? { error_code: "NL2SQL_FAILED", error_message: "SQL を作れませんでした。" } : {}),
       created_at: now,
       steps: [],
       // backend は送った attachment_ids から、添付の名前を残す。
       attachments: Array.isArray(body.attachment_ids) ? [attachmentRef] : [],
-      result: {
+      attachment_notices: Array.isArray(body.attachment_ids)
+        ? [{ attachment_id: "att-1", file_name: attachmentRef.file_name, code: "partial", pages: [] }]
+        : [],
+      result: failed ? null : {
         generated_sql: 'SELECT s.ID FROM APP.SALES s JOIN ATTACHMENT_1 a ON a."注文 ID" = s.ID',
         original_question: body.question,
         explanation: "添付の表と売上を照合します。",
@@ -103,6 +114,7 @@ const csv = { name: "照合表.csv", mimeType: "text/csv", buffer: Buffer.from("
 test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
   test("表を添付し、生成方法を Enterprise AI にして照合の SQL を作る", async ({ page }) => {
     const state = await setup(page, { enabled: true });
+    const sent = await mockSentChatAttachments(page, [attachmentRef], LIMITS);
     await page.goto("/chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
@@ -124,6 +136,78 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
     );
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.getByTestId("chat-attachment-notices")).toContainText(
+      "照合表.csv: 質問に関係する箇所だけを使いました。",
+    );
+    await checkSentChatAttachment(page, "照合表.csv");
+    expect(sent.deleted).toEqual(["att-1"]);
+  });
+
+  test("回答前の確認を待つ間に、添付の画像を読んだ数を出す (#7123)", async ({ page }) => {
+    const state = await setup(page, { enabled: true, createDelayMs: 4_000 });
+    await page.route("**/api/nl2sql/query-sessions/*/progress", (route) => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-2);
+      return route.fulfill({
+        json: {
+          data: {
+            dropped_spans: 0,
+            read_truncated: false,
+            events: [
+              {
+                type: "step",
+                target_id: id,
+                trace_id: "t1",
+                seq: 1,
+                attempt: 1,
+                emitted_at: now,
+                step_id: "s1",
+                kind: "attachment_images",
+                status: "running",
+                started_at: now,
+                params: { done: 3, total: 20 },
+              },
+            ],
+          },
+        },
+      });
+    });
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await chooseSelectFieldOption(
+      page.getByRole("combobox", { name: "生成方法", exact: true }),
+      "enterprise_ai_direct",
+    );
+    await page.getByRole("textbox", { name: "質問", exact: true }).fill("添付の注文が売上にあるか照合して");
+    await page.getByTestId("sql-chat-send").click();
+    const turn = page.getByTestId("sql-chat-requirement-turn");
+    await expect(turn.getByRole("list", { name: "添付ファイル" })).toContainText("照合表.csv");
+    await expect(turn).toContainText("添付ファイルの画像を読み取っています 3 / 20 か所");
+    // 再読込した後も、添付と読んだ数を出す。確認に使う添付なので、ここでは外せない。
+    await page.reload();
+    await expect(turn.getByRole("button", { name: "照合表.csv", exact: true })).toBeVisible();
+    await expect(turn.getByRole("button", { name: "照合表.csv を外す" })).toHaveCount(0);
+    await expect(turn).toContainText("添付ファイルの画像を読み取っています 3 / 20 か所");
+    await confirmChatRequirement(page);
+    await expect.poll(() => state.requests.length).toBe(1);
+  });
+
+  test("失敗の案内と添付の知らせを、1 つの枠にまとめる (#7123)", async ({ page }) => {
+    await setup(page, { enabled: true, failed: true });
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await chooseSelectFieldOption(
+      page.getByRole("combobox", { name: "生成方法", exact: true }),
+      "enterprise_ai_direct",
+    );
+    await page.getByRole("textbox", { name: "質問", exact: true }).fill("添付の注文が売上にあるか照合して");
+    await page.getByTestId("sql-chat-send").click();
+    await confirmChatRequirement(page);
+    const frame = page.getByTestId("sql-chat-turn").locator(".pr-message-text[data-surface-tint]");
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toContainText("SQL を作れませんでした。");
+    await expect(frame).toContainText("照合表.csv: 質問に関係する箇所だけを使いました。");
   });
 
   test("確認の途中で進むと要求を切断し、サーバーの添付の読み取りを止める (#7123)", async ({ page }) => {

@@ -1959,6 +1959,15 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
             size_bytes: 24,
           }))
         : [],
+      // 添付の一部だけを使った知らせ（#7123）。
+      attachment_notices: Array.isArray(body.attachment_ids)
+        ? (body.attachment_ids as string[]).map((attachmentId) => ({
+            attachment_id: attachmentId,
+            file_name: `${attachmentId}.csv`,
+            code: "partial",
+            pages: [],
+          }))
+        : [],
       created_at: MOCK_NOW,
       updated_at: MOCK_NOW,
     };

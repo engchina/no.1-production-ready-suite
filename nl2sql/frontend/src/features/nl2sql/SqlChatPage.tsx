@@ -31,7 +31,7 @@ import {
   Disclosure,
   EmptyState,
   MessageText,
-  ProcessFailureNotice,
+  processFailureBannerItem,
   SearchableSelectField,
   SelectField,
   SqlSafetyBadge,
@@ -42,10 +42,13 @@ import {
   useChatProgressTracker,
   withOptimisticChatStatus,
   isGuardrailBlockedError,
+  ChatAttachmentProvider,
   chatAttachmentItems,
+  chatAttachmentNoticeItem,
   type ChatAttachmentItem,
   type OptimisticChatMessage,
   CombinedBanner,
+  type CombinedBannerItem,
 } from "@production-ready/ui";
 import {
   useWorkspaceActive,
@@ -71,6 +74,7 @@ import {
 } from "@/features/security/menu-permissions";
 import {
   ChatSqlExecutionResult,
+  executionFailed,
   useChatSqlExecution,
 } from "./components/ChatSqlExecution";
 import {
@@ -274,10 +278,6 @@ export function SqlChatPage() {
   // ジョブの作成の時刻から数え直さない）。画面を開き直したときはジョブの作成の時刻から数える。
   const [sentAtByJob, setSentAtByJob] = useState<Record<string, number>>({});
   const pending = pendingSend?.message ?? null;
-  // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
-  const chatAttachments = useNl2SqlChatAttachments();
-  // 送信の確認（回答前の確認）の間も、送った質問の添付を持つ（client_job_id ごと）。
-  const [attachmentsByJob, setAttachmentsByJob] = useState<Record<string, ChatAttachmentItem[]>>({});
   // 送った質問の要件の検査・確認（#1442）。SQL を作る前に自動で行い、確認が要るときは会話の中で 1 問ずつ聞く。
   // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
   // 作業状態は既定値と同じ型の値だけを戻すので、JSON の文字列で持つ（空は確認なし）。
@@ -370,11 +370,18 @@ export function SqlChatPage() {
   const refreshConversation = () =>
     refetchConversation({ cancelRefetch: true, throwOnError: false });
   const turns = conversation.data?.turns ?? [];
+  // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
+  const chatAttachments = useNl2SqlChatAttachments({
+    id: conversationId,
+    attachments: turns.flatMap((turn) => turn.attachments ?? []),
+    readOnly: conversation.data?.conversation.owned === false,
+  });
   // 開いている会話が他の利用者の物か（system_admin だけが開ける。backend の `owned`）。続きの質問・実行・
   // 名前の変更は持ち主だけなので、入力欄と「実行」を出さず閲覧だけの案内にする（停止・削除は出す。#3244）。
   const readOnly =
     seesAllUsers && Boolean(conversationId) && conversation.data?.conversation.owned === false;
   const latest = turns.at(-1);
+  const hasSentAttachments = turns.some((turn) => turn.attachments?.length);
   const generating = turns.some(inFlight);
   // 応答が届かなかった送信のジョブが、取り直した会話に入っていたら（backend は作り終えていた）、
   // 送った質問の表示を外す（質問を二重に出さず、再送信で二重に生成しない）。
@@ -477,7 +484,7 @@ export function SqlChatPage() {
     // 生成の経過は投入の時刻から数える（確認に答えていた時間を生成の時間に含めない）。
     const message = createOptimisticChatMessage(request.question);
     setSentAtByJob((current) => ({ ...current, [request.client_job_id]: message.sentAtMs }));
-    setPendingSend({ message, request, attachments: attachmentsByJob[request.client_job_id] ?? [] });
+    setPendingSend({ message, request, attachments: check.attachments ?? [] });
     autoScroll.scrollToLatest();
     send.mutate(request);
     // 確認のカードの「この内容で SQL を生成して実行」で投入したときは、押したボタンが消えてフォーカスが
@@ -494,7 +501,7 @@ export function SqlChatPage() {
   const requirementFlow = useChatRequirementFlow({
     check: requirementCheck,
     setCheck: setRequirementCheck,
-    hasAttachments: turns.some((turn) => turn.attachments?.length),
+    hasAttachments: hasSentAttachments,
     onSubmit: submitJob,
     // 確認を中止したら、送った質問を入力欄に戻す（書き始めた次の質問は上書きしない）。
     onCancelled: (check) => {
@@ -512,7 +519,7 @@ export function SqlChatPage() {
           "blocked",
         ),
         request: check.request,
-        attachments: attachmentsByJob[check.request.client_job_id] ?? [],
+        attachments: check.attachments ?? [],
         error: cause,
       });
       restoreDraft(check.request.question);
@@ -573,14 +580,11 @@ export function SqlChatPage() {
       client_job_id: randomUuid(),
       ...(sentAttachments.ids.length ? { attachment_ids: sentAttachments.ids } : {}),
     };
-    if (sentAttachments.items.length) {
-      setAttachmentsByJob((current) => ({ ...current, [request.client_job_id]: sentAttachments.items }));
-    }
     // 送った質問はすぐ会話の欄に出し、入力欄を空にする（#907）。SQL を作る前に、要件の検査を自動で行う
     // （#1442。確認が要らなければそのまま SQL を作り、要れば会話の中で 1 問ずつ聞く）。
     sendingRef.current = false;
     const sent = createOptimisticChatMessage(question);
-    const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "" };
+    const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "", attachments: sentAttachments.items };
     setDraft("");
     // 業務プロファイルの方針が「前提を示して SQL を生成する」なら確認事項を聞かずに作る（#1839）。
     if (detail.data?.profile.clarification_policy === "assume") {
@@ -785,6 +789,7 @@ export function SqlChatPage() {
       {noProfiles || profilesFailed ? null : (
         // 骨格（履歴のパネル・シート、会話の領域の上端の行・会話の欄・入力欄の領域）は 3 製品共通の ChatLayout（#1161）。
         // NL2SQL の文言は DB 管理チャットと共通の Nl2SqlChatLayout が付ける（#2264）。
+        <ChatAttachmentProvider attachments={chatAttachments.conversation}>
         <Nl2SqlChatLayout
           targetSelector={targetSelector}
           history={{
@@ -971,7 +976,11 @@ export function SqlChatPage() {
           ))}
           {requirementCheck ? (
             // 送った質問の要件の検査・会話の中の確認・まとめ（#1442）。SQL 生成の画面の回答前の確認と同じ部品と API。
-            <ChatRequirementTurn flow={requirementFlow} canExecuteSql={canExecuteSql} />
+            <ChatRequirementTurn
+              flow={requirementFlow}
+              canExecuteSql={canExecuteSql}
+              readsAttachments={hasSentAttachments}
+            />
           ) : null}
           {pending ? (
             // 送った質問はジョブの投入の応答を待たずに出す。失敗しても残す（#907）。
@@ -987,6 +996,7 @@ export function SqlChatPage() {
             />
           ) : null}
         </Nl2SqlChatLayout>
+        </ChatAttachmentProvider>
       )}
     </Nl2SqlChatPage>
   );
@@ -1066,23 +1076,31 @@ function SqlChatTurn({
       result.generated_sql.trim(),
   );
   const executed = Boolean(execution.data || turn.last_execution);
+  // 失敗は 3 製品共通の失敗のカード（止まった段・原因・次の操作・「詳細」。#2342）。
+  const endNotice: CombinedBannerItem | null = !turn.error_message
+    ? null
+    : turn.error_code === "JOB_CANCELLED"
+      ? { id: "cancelled", severity: "info", children: t("chat.cancelled") }
+      : processFailureBannerItem({
+          failure: chatJobFailure(turn, progressSteps),
+          labels: processFailureLabels(),
+          testId: "sql-chat-turn-failure",
+        });
   // 同じ回答の案内は 1 つの枠にまとめる（messaging.md §3.4.3。#5192）。
-  const answerNotices = (
-    <CombinedBanner
-      testId="sql-chat-turn-notice"
-      items={[
-        result?.guardrail_warnings?.length
-          ? {
-              id: "guardrail",
-              severity: "warning",
-              children: `${t("chat.guardrail")}: ${result.guardrail_warnings.join(" / ")}`,
-            }
-          : null,
-        turn.warning_message ? { id: "warning", severity: "warning", children: turn.warning_message } : null,
-        copyError ? { id: "copy-error", severity: "danger", children: copyError } : null,
-      ]}
-    />
-  );
+  const noticeItems: (CombinedBannerItem | null)[] = [
+    endNotice,
+    result?.guardrail_warnings?.length
+      ? {
+          id: "guardrail",
+          severity: "warning",
+          children: `${t("chat.guardrail")}: ${result.guardrail_warnings.join(" / ")}`,
+        }
+      : null,
+    turn.warning_message ? { id: "warning", severity: "warning", children: turn.warning_message } : null,
+    chatAttachmentNoticeItem(turn.attachment_notices),
+    copyError ? { id: "copy-error", severity: "danger", children: copyError } : null,
+  ];
+  const answerNotices = <CombinedBanner testId="sql-chat-turn-notice" items={noticeItems} />;
   return (
     // 1 往復の入れ物（質問の吹き出し・回答の枠）は 3 製品共通の ChatTurn / ChatAnswer（#1161）。
     <ChatTurn
@@ -1140,17 +1158,8 @@ function SqlChatTurn({
             />
           )}
       </>}>
-          {turn.error_message && turn.error_code === "JOB_CANCELLED" ? (
-            <Banner severity="info">{t("chat.cancelled")}</Banner>
-          ) : turn.error_message ? (
-            // 失敗は 3 製品共通の失敗のカード（止まった段・原因・次の操作・「詳細」。#2342）。進めない理由を先に
-            // 読めるよう、処理の経過の直下（SQL・説明・結果の上）に 1 つだけ出す。
-            <ProcessFailureNotice
-              failure={chatJobFailure(turn, progressSteps)}
-              labels={processFailureLabels()}
-              testId="sql-chat-turn-failure"
-            />
-          ) : null}
+          {/* 失敗・停止は進めない理由を先に読めるよう、処理の経過の直下（SQL・説明・結果の上）に出す。 */}
+          {endNotice ? answerNotices : null}
           {turn.requirement_question ? (
             // 回答前の確認で確かめた質問の文（#1442）。生成はこの文と構造化した要件で行った（回答の根拠なので SQL の前）。
             <Disclosure
@@ -1212,16 +1221,17 @@ function SqlChatTurn({
                   execution={execution}
                   canOpenDirectSql={canOpenDirectSql}
                   readOnly={readOnly}
+                  notices={noticeItems}
                 />
               ) : null}
               {/* 回答の案内（安全チェックの注意・回答の警告・コピーの失敗）は回答の 1 つの枠で、SQL と結果の後・回答の注意書きの前。 */}
-              {answerNotices}
+              {endNotice || (executable && executionFailed(execution)) ? null : answerNotices}
               {/* 回答の注意書きは SQL と結果の後（3 製品共通の AnswerNotice。#2405）。 */}
               {turn.status === "done" ? (
                 <AnswerNotice notice={result.notice} label={t("answer.notice.label")} />
               ) : null}
             </>
-          ) : (
+          ) : endNotice ? null : (
             answerNotices
           )}
       </ChatAnswer>

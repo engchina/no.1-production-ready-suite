@@ -421,6 +421,22 @@ export type ChatProgressStepDefinitions = Readonly<Record<string, ChatProgressSt
 
 const EMPTY_PARAMS: ChatProgressParams = Object.freeze({});
 
+/** 3 製品に共通の段階（共通の backend が書く工程。製品の定義に無いときに使う）。 */
+const COMMON_STEP_DEFINITIONS: ChatProgressStepDefinitions = {
+  // 添付の頁・画像の読み取り（#7123）。読めた数 / 全体を添える。
+  attachment_images: {
+    label: (status) =>
+      ({
+        running: "添付ファイルの画像を読み取っています",
+        done: "添付ファイルの画像を読み取りました",
+        failed: "添付ファイルの画像を読み取れませんでした",
+        idle: "添付ファイルの画像の読み取り",
+      })[chatProgressLabelState(status)],
+    detail: (_status, { done, total }) =>
+      typeof done === "number" && typeof total === "number" ? `${done} / ${total} か所` : undefined,
+  },
+};
+
 /** 名前の付け方の設定（span の段の名前・root の扱い。#3226）。 */
 export interface ChatProgressLabelOptions {
   /** 技術の span の名前・停止の文言（既定は共通の日本語）。 */
@@ -502,7 +518,12 @@ export function labelChatProgressSteps(
   return ordered.map(({ step, level: treeLevel, product }) => {
     const span = step.span;
     const foreign = Boolean(viewer && span?.product && span.product !== viewer);
-    const definition = !foreign && Object.prototype.hasOwnProperty.call(definitions, step.kind) ? definitions[step.kind] : undefined;
+    const definition =
+      !foreign && Object.hasOwn(definitions, step.kind)
+        ? definitions[step.kind]
+        : Object.hasOwn(COMMON_STEP_DEFINITIONS, step.kind)
+          ? COMMON_STEP_DEFINITIONS[step.kind]
+          : undefined;
     const values = step.params ?? EMPTY_PARAMS;
     const retry = retries.get(step.id);
     const status = retry ? "done" : step.status;

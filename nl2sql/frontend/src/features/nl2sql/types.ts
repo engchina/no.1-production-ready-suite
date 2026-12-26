@@ -1,4 +1,4 @@
-import type { ChatAttachmentApiReference, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
 
 import type { OntologyGraph } from "./ontology/types";
 
@@ -694,6 +694,8 @@ export interface JobData {
   job_id: string;
   /** チャットの質問に添付したファイル（#2517）。 */
   attachments?: ChatAttachmentApiReference[];
+  /** 添付を使わなかった・一部だけ使ったことの知らせ（#7123）。 */
+  attachment_notices?: ChatAttachmentApiNotice[];
   question?: string;
   /** 回答前の確認で確かめた質問の文（反映したジョブだけ。チャットの回答に出す。#1442）。 */
   requirement_question?: string;
