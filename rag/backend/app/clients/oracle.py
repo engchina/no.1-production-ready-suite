@@ -313,6 +313,29 @@ class StoredDocument:
 
 
 @dataclass(frozen=True)
+class DocumentNameRow:
+    """名前で探すときに読む文書の行(#7268)。"""
+
+    document_id: str
+    file_name: str
+    # 本文を持つ文書(自前の索引が無い重複の登録では正本。検索と同じ規則)。
+    source_document_id: str
+    content_sha256: str | None
+    # 文書か、本文を持つ文書が旧版か(検索は、旧版の正本を今の版の重複からも返さない)。
+    superseded: bool
+    # 文書自身が、利用できるナレッジベースに属するか(重複を通してだけ見える正本は False)。
+    direct: bool
+
+
+@dataclass(frozen=True)
+class NamedDocument:
+    """名前で当たった文書と、本文を読めるか(検索できる chunk があるか)(#7268)。"""
+
+    summary: DocumentSummary
+    readable: bool
+
+
+@dataclass(frozen=True)
 class OlderDocumentVersion:
     """検索で当たった文書を置き換えた旧版(#1405)。"""
 
@@ -4893,6 +4916,36 @@ class OracleClient:
             update_fields=update_fields,
         )
 
+    async def list_profile_answer_models(self) -> list[tuple[str, str, str]]:
+        """回答モデルを選んでいる検索・回答プロファイルの（ID・名前・モデル）。編集できるものだけ。"""
+        stored = await self._list_search_answer_profiles_with_oracle(
+            status=SearchAnswerProfileStatus.ACTIVE, query=None, limit=None, offset=0
+        )
+        return [
+            (view.id, view.name, model_id)
+            for view in stored
+            if (model_id := parse_search_answer_profile_config(view.profile_config).answer_model_id)
+        ]
+
+    async def switch_profile_answer_model(
+        self, search_answer_profile_id: str, *, from_model_id: str, to_model_id: str
+    ) -> SearchAnswerProfileDetail:
+        """回答モデルだけを切り替える（#7235）。同時に保存されたほかの設定は変えない。"""
+
+        def edit(config: SearchAnswerProfileConfig) -> SearchAnswerProfileConfig:
+            if config.answer_model_id != from_model_id:
+                raise ValueError("回答モデルは、ほかの操作で変更されています。")
+            return config.model_copy(update={"answer_model_id": to_model_id})
+
+        return await self._update_search_answer_profile_with_oracle(
+            search_answer_profile_id=search_answer_profile_id,
+            name=None,
+            description=None,
+            config=None,
+            update_fields={"config"},
+            edit_config=edit,
+        )
+
     async def archive_search_answer_profile(
         self, search_answer_profile_id: str
     ) -> SearchAnswerProfileDetail:
@@ -6235,6 +6288,84 @@ class OracleClient:
             sort=sort,
             descending=descending,
         )
+
+    async def list_document_names(self, document_id: str | None = None) -> list[DocumentNameRow]:
+        """利用者が見られる文書の名前を、名前の自然順で返す(名前で探す。#7268)。
+
+        ``document_id`` があれば、その文書と、その重複の登録だけを返す。
+        """
+        binds: dict[str, object] = {}
+        filter_sql = ""
+        if document_id is not None:
+            binds["name_document_id"] = document_id
+            filter_sql = (
+                "AND (document_id = :name_document_id"
+                " OR duplicate_of_document_id = :name_document_id)"
+            )
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT document_id, file_name, content_sha256,
+                   {superseded_sql} AS superseded,
+                   {source_id_sql} AS source_document_id,
+                   {direct_sql} AS direct
+            FROM rag_documents
+            WHERE {access_predicate}
+              {filter_sql}
+            ORDER BY {name_order_sql}
+            """,
+                access_predicate=_oracle_access_predicate_sql(),
+                name_order_sql=_oracle_document_list_order_sql(),
+                superseded_sql=_superseded_source_sql("rag_documents"),
+                source_id_sql=_indexed_source_id_sql("rag_documents"),
+                direct_sql=_direct_membership_sql("rag_documents"),
+                filter_sql=filter_sql,
+            ),
+            _with_tenant_bind(binds),
+        )
+        return [
+            DocumentNameRow(
+                document_id=str(row["document_id"]),
+                file_name=str(row["file_name"]),
+                source_document_id=str(row["source_document_id"]),
+                content_sha256=_optional_str(row.get("content_sha256")),
+                superseded=row.get("superseded") == 1,
+                direct=row.get("direct") == 1,
+            )
+            for row in rows
+        ]
+
+    async def list_named_documents(self, document_ids: Sequence[str]) -> list[NamedDocument]:
+        """``document_ids`` のうち利用者が見られる文書の情報(所属 KB と本文の有無つき。#7268)。"""
+        ids = _unique_optional_sequence(document_ids)
+        if not ids:
+            return []
+        in_sql, binds = _oracle_in_predicate("document_id", "named_document", ids)
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT
+                {columns},
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM rag_chunk_sets cs
+                    WHERE cs.document_id = rag_documents.document_id
+                      AND cs.is_active = 1 AND cs.status = 'INDEXED'
+                ) THEN 1 ELSE 0 END AS readable
+            FROM rag_documents
+            WHERE {in_sql}
+              AND {access_predicate}
+            """,
+                columns=_DOCUMENT_STATE_COLUMNS_SQL.strip(),
+                in_sql=in_sql,
+                access_predicate=_oracle_access_predicate_sql(),
+            ),
+            _with_tenant_bind(binds),
+        )
+        readable = {str(row["document_id"]) for row in rows if row.get("readable") == 1}
+        summaries = await self._attach_knowledge_base_refs_to_documents(
+            [_to_document_summary(_stored_document_from_row(row)) for row in rows]
+        )
+        return [NamedDocument(summary=item, readable=item.id in readable) for item in summaries]
 
     async def list_document_ids(
         self,
@@ -9384,8 +9515,12 @@ class OracleClient:
         description: str | None,
         config: SearchAnswerProfileConfig | None,
         update_fields: set[str] | None,
+        edit_config: Callable[[SearchAnswerProfileConfig], SearchAnswerProfileConfig] | None = None,
     ) -> SearchAnswerProfileDetail:
-        """Oracle search answer profile table を更新する。"""
+        """Oracle search answer profile table を更新する。
+
+        `edit_config` は、行の lock の中で読んだ今の設定から保存する設定を作る（一部だけの変更）。
+        """
         fields = update_fields or {
             field_name
             for field_name, value in {
@@ -9419,6 +9554,10 @@ class OracleClient:
             if existing.status != SearchAnswerProfileStatus.ACTIVE:
                 # アーカイブ済みは編集・保存しない（画面の読み取り専用と同じ。#961）。
                 raise ValueError(ARCHIVED_SEARCH_ANSWER_PROFILE_UPDATE_MESSAGE)
+            if edit_config is not None:
+                requested_config = edit_config(
+                    parse_search_answer_profile_config(existing.profile_config)
+                )
             is_default = existing.name.casefold() == DEFAULT_SEARCH_ANSWER_PROFILE_NAME.casefold()
             if is_default and "name" in fields:
                 raise ValueError("DEFAULT 検索・回答プロファイルの名前は変更できません。")
@@ -15232,6 +15371,18 @@ def _indexed_source_id_sql(alias: str) -> str:
     )
 
 
+def _superseded_source_sql(alias: str) -> str:
+    """文書か、その本文を持つ正本(自前の索引が無い重複のとき)が旧版か(1 / 0。#7268)。"""
+    own_index = _DUPLICATE_HAS_OWN_INDEX_SQL.strip().replace("duplicate_d.", f"{alias}.")
+    return (
+        f"CASE WHEN {alias}.superseded_by_document_id IS NOT NULL THEN 1 "
+        "WHEN EXISTS (SELECT 1 FROM rag_documents source_d "
+        f"WHERE source_d.document_id = {alias}.duplicate_of_document_id "
+        f"AND source_d.superseded_by_document_id IS NOT NULL) AND NOT {own_index} "
+        "THEN 1 ELSE 0 END"
+    )
+
+
 def _duplicate_reuses_canonical_sql(*, include_superseded: bool) -> str:
     """KB に属する重複の文書が、正本の chunk を検索に使う条件(#1381)。
 
@@ -16179,6 +16330,26 @@ def _oracle_document_knowledge_base_scope_predicates(*, alias: str | None = None
         )
         """
     ]
+
+
+def _direct_membership_sql(alias: str) -> str:
+    """文書自身が、利用できるナレッジベースに属するか(1 / 0。制限が無ければ常に 1。#7268)。
+
+    検索と同じく、制限があるときは ACTIVE のナレッジベースの所属だけを数える。
+    """
+    allowed = access_scope_context("knowledge_base_scope").allowed_knowledge_base_ids
+    if allowed is None:
+        return "1"
+    if not allowed:
+        return "0"
+    placeholders = ", ".join(f":access_knowledge_base_id_{index}" for index in range(len(allowed)))
+    return (
+        "CASE WHEN EXISTS (SELECT 1 FROM rag_document_knowledge_bases direct_dkb "
+        "JOIN rag_knowledge_bases direct_kb "
+        "ON direct_kb.knowledge_base_id = direct_dkb.knowledge_base_id "
+        f"WHERE direct_kb.status = 'ACTIVE' AND direct_dkb.document_id = {alias}.document_id "
+        f"AND direct_dkb.knowledge_base_id IN ({placeholders})) THEN 1 ELSE 0 END"
+    )
 
 
 def _oracle_search_answer_profile_access_predicates(*, alias: str | None = None) -> list[str]:

@@ -251,8 +251,8 @@ def grounding_tools(tool_names: Iterable[str]) -> list[str]:
 def _consults(step: RunStep) -> bool:
     """根拠・データを調べた step か。
 
-    Sandbox は、添付を渡したコマンドが終了コード 0 で終わったときだけ、PDF の加工（#7198）は
-    成功したときだけ数える。根拠のツールと違い、失敗しても Run を失敗にしない
+    Sandbox は、添付か登録済みの資料を渡したコマンドが終了コード 0 で終わったときだけ、
+    PDF の加工（#7198）は成功したときだけ数える。根拠のツールと違い、失敗しても Run を失敗にしない
     （`grounding_failure`）ので、試みだけでは数えない。
     """
     call, result = step.tool_call, step.tool_result
@@ -264,7 +264,8 @@ def _consults(step: RunStep) -> bool:
     if call.name != SANDBOX_RUN:
         return is_grounding_tool(call.name)
     output = result.output if result is not None and result.success else None
-    return bool(call.arguments.get("input_files")) and (output or {}).get("exit_code") == 0
+    given = call.arguments.get("input_files") or call.arguments.get("registered_files")
+    return bool(given) and (output or {}).get("exit_code") == 0
 
 
 def grounding_attempted(steps: list[RunStep]) -> bool:

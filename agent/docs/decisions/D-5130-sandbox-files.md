@@ -1,6 +1,6 @@
 ---
 id: D-5130
-status: approved
+status: superseded
 decided: 2026-12-24
 issue: 5130
 guards:
@@ -9,6 +9,8 @@ guards:
 ---
 
 # D-5130 Sandbox に渡すのはその会話の添付だけ、受け取るのは名前を決めたファイルだけ
+
+> この決定は [D-7268](./D-7268-registered-files.md) に置き換えた（渡せるものに、RAG に登録済みの Excel・CSV を足した。受け取るもの・承認・上限は D-7268 が引き継ぐ）。
 
 ## 決定
 

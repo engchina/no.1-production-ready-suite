@@ -89,7 +89,7 @@ import { SelectAiCredentialPrecondition } from "./components/SelectAiCredentialP
 import { engineUsesSelectAiCredential } from "./selectAiCredentialReadiness";
 import { useSelectAiCredentialReadiness } from "./useSelectAiCredentialReadiness";
 import { prefillFromSearchParams, type QueryPrefill } from "./queryPrefillState";
-import { QUESTION_TEMPLATES } from "./questionTemplates";
+import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
 import { profileDisplayLabel } from "./profileDisplay";
 import type {
   HistoryData,
@@ -1580,36 +1580,17 @@ function ExecutableNl2SqlWorkbench() {
                     {/* 質問の欄は主な問い合わせの入力で、右のスキーマ参照と並ぶ列の幅いっぱいに置く（チャットの入力欄と同じく
                         値の種類の段の外。#1891 の幅の検査から外す）。 */}
                     <div className="grid gap-2" data-field-width-exempt="">
-                      {/* クエリの入力を補助するテンプレート行（選択時は全文置換）。 */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-medium text-fg-muted">{t("dbAdmin.runner.templates")}</span>
-                        {QUESTION_TEMPLATES.map((template) => (
-                          <Button
-                            key={template.labelKey}
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={active}
-                            onClick={() => {
-                              setQuestion(template.body);
-                              setRewriteData(null);
-                              setActionError("");
-                              const el = questionTextareaRef.current;
-                              if (el) {
-                                requestAnimationFrame(() => {
-                                  el.focus({ preventScroll: true });
-                                  // 1 行目「対象テーブル：」の直後にカーソルを置き、すぐ記入できるようにする
-                                  const firstLineEnd = template.body.indexOf("\n");
-                                  const caret = firstLineEnd === -1 ? template.body.length : firstLineEnd;
-                                  el.setSelectionRange(caret, caret);
-                                });
-                              }
-                            }}
-                          >
-                            {t(template.labelKey)}
-                          </Button>
-                        ))}
-                      </div>
+                      <Nl2SqlQuestionTemplatePicker
+                        value={question}
+                        onInsert={(body) => {
+                          setQuestion(body);
+                          setRewriteData(null);
+                          setActionError("");
+                          setGuardrailBlocked(null);
+                        }}
+                        textareaRef={questionTextareaRef}
+                        disabled={active}
+                      />
                       <div className="grid gap-2">
                         <TextareaField
                           id="nl2sql-question-input"

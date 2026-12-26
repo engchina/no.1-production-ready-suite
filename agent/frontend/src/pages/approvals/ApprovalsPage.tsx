@@ -256,7 +256,7 @@ export function ApprovalsPage() {
         ? `${t("approval.approveAlwaysDescription", { tool: approval.toolName })} ${context}`
         : context,
       returnFocus,
-      content: command ? <ToolCallArguments name={command.tool_call.name} value={command.tool_call.arguments} /> : undefined,
+      content: command ? <ToolCallArguments call={command.tool_call} /> : undefined,
       confirmLabel: alwaysAllow ? t("approval.approveAlways") : approved ? t("common.approve") : t("common.reject"),
       cancelLabel: t("common.cancel"),
       tone: alwaysAllow ? "warning" : approved ? "info" : "danger",
@@ -491,7 +491,7 @@ export function ApprovalsPage() {
                     <CardDescription>{t("approval.argumentsDescription")}</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <ToolCallArguments name={selected.approval.tool_call.name} value={selected.approval.tool_call.arguments} />
+                    <ToolCallArguments call={selected.approval.tool_call} />
                   </CardContent>
                 </Card>
                 {selected.approval.status !== "pending" ? (

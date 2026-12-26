@@ -21,6 +21,8 @@ dependencies = [
   # 会話の添付の解析（#2517）。PDF の文字・Excel の行・Office の XML（zip bomb・XXE を防ぐ）・文字コード。
   "pypdf>=7.2,<8",
   "openpyxl>=3.1",
+  # 質問テンプレートの Word の出力（#7273）。
+  "python-docx>=1.2",
   "defusedxml>=0.7",
   "charset-normalizer>=3.4",
   # 会話の添付の PDF の、文字の無い頁を画像にする（#7123）。

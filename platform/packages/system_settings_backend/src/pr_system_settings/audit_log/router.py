@@ -4,11 +4,8 @@
 が判定する。画面を開いた記録はログインしている利用者なら誰でも送る（自分の分だけ）。
 """
 
-import csv
-import re
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, date, datetime, time, timedelta
-from io import StringIO
 from itertools import chain, islice
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -23,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth.domain import Principal
 from ..auth.errors import ROUTE_FORBIDDEN_CODE, SecurityApiError
+from ..csv_export import CSV_BOM, csv_lines
 from .records import (
     AuditAction,
     AuditCategory,
@@ -98,54 +96,36 @@ class PageViewRequest(BaseModel):
     permission: str = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9_.]+$")
 
 
-def csv_cell(value: object) -> str:
-    """表計算ソフトで開いても、数式として実行せず、番号の先頭の 0 を落とさない値にする。
-
-    数式の対策は OWASP の CSV injection。画面の `csvCell`（`lists/csv.ts`）と同じ規則にする。
-    """
-    text = "" if value is None else str(value)
-    if re.fullmatch(r"0[0-9]+", text):
-        return f'="{text}"'
-    return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
-
-
 def _csv_chunks(entries: Iterator[AuditLogEntry], timezone: ZoneInfo) -> Iterator[str]:
     header: tuple[object, ...] | None = CSV_HEADER
     while True:
         rows = list(islice(entries, CSV_ROWS_PER_CHUNK))
         if header is None and not rows:
             return
-        buffer = StringIO()
-        writer = csv.writer(buffer)
-        if header is not None:
-            # BOM が無いと、日本語の Excel が Shift_JIS として読む。
-            buffer.write("\ufeff")
-            writer.writerow(header)
-            header = None
-        for entry in rows:
-            writer.writerow(
-                csv_cell(value)
-                for value in (
-                    entry.occurred_at.astimezone(timezone).strftime("%Y-%m-%d %H:%M:%S"),
-                    entry.login_user_id,
-                    entry.user_name,
-                    entry.user_affiliation,
-                    PRODUCT_NAMES.get(entry.product, entry.product),
-                    entry.screen,
-                    entry.operation,
-                    entry.target_name,
-                    entry.target_id,
-                    RESULT_NAMES[entry.result],
-                    entry.http_status,
-                    entry.client_ip,
-                    entry.api_key_name,
-                    entry.request_id,
-                    ", ".join(entry.detail.get("statement_types") or ()),
-                    entry.detail.get("affected_rows"),
-                    entry.detail.get("duration_ms"),
-                )
+        head = "" if header is None else CSV_BOM + csv_lines([header])
+        header = None
+        yield head + csv_lines(
+            (
+                entry.occurred_at.astimezone(timezone).strftime("%Y-%m-%d %H:%M:%S"),
+                entry.login_user_id,
+                entry.user_name,
+                entry.user_affiliation,
+                PRODUCT_NAMES.get(entry.product, entry.product),
+                entry.screen,
+                entry.operation,
+                entry.target_name,
+                entry.target_id,
+                RESULT_NAMES[entry.result],
+                entry.http_status,
+                entry.client_ip,
+                entry.api_key_name,
+                entry.request_id,
+                ", ".join(entry.detail.get("statement_types") or ()),
+                entry.detail.get("affected_rows"),
+                entry.detail.get("duration_ms"),
             )
-        yield buffer.getvalue()
+            for entry in rows
+        )
 
 
 def build_audit_log_router(

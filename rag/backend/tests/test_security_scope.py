@@ -710,6 +710,8 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         "PLATFORM_TRACE_SPANS",
         "PLATFORM_TRACE_RECORDING_SETTINGS",
         "PLATFORM_AUDIT_LOGS",
+        # 質問テンプレート（3 製品で共有。#7273）。
+        "PLATFORM_QUESTION_TEMPLATES",
         "PLATFORM_TRACE_BODIES",
         "PLATFORM_TRACE_BODY_PARTS",
         "PLATFORM_TRACE_BODY_OWNERS",

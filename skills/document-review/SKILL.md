@@ -1,27 +1,29 @@
 ---
 name: document-review
-description: "Production Ready Agent の業務 Agent が、会話に添付された資料（文書・表・スライド）を観点に沿って読み、指摘と改善案を表にして返す。資料の誤り・抜け・矛盾・あいまいな所を見つけてほしい、チェックリストに照らして確かめてほしい、もっと良くする案がほしい、という依頼に使う。資料の内容についての質問・要約・翻訳だけの依頼には使わない。"
+description: "Production Ready Agent の業務 Agent が、資料（会話に添付された文書・表・スライドなど）を観点に沿って読み、指摘と改善案を表にして返す。資料の誤り・抜け・矛盾・あいまいな所を見つけてほしい、チェックリストに照らして確かめてほしい、もっと良くする案がほしい、という依頼に使う。資料の内容についての質問・要約・翻訳だけの依頼には使わない。"
 compatibility: "Production Ready Agent の業務 Agent（組み込みの実行環境）で使う。添付を読むツールは、会話に添付があるときに業務 Agent へ渡る。MCP サーバーでは提供しないので、外部の Agent（Claude Code・Codex など）では使えない。"
 license: MIT
 metadata:
   production-ready-display-name: "資料レビュー"
-  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image"
+  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image control-plane:task_steps_write"
   production-ready-tags: "review document"
 ---
-添付された資料を観点に沿って読み、直した方がよい所を、位置・理由・改善案つきで示す。
+資料を観点に沿って読み、直した方がよい所を、位置・理由・改善案つきで示す。
 
 ## Step 1: 対象と観点を決める
 
-- レビューする資料を決める。添付が無ければ、資料を添付するよう利用者に伝えて終える。添付が複数あり、どれをレビューするかが質問から分からないときは、利用者に確かめる。
+- レビューする資料を決める。使えるのは、会話の添付と、ほかの手順で使える資料。どちらにも無ければ、添付するよう伝えて終える。対象が 1 つに決まらないときは、利用者に確かめる。
 - 観点は、次の順で最初に当てはまるものを使う。
   1. 質問に書かれた観点。
-  2. 添付されたチェックリスト・基準・手本。各項目を、1 つの観点にする。
+  2. 利用者が示したチェックリスト・基準・手本。各項目を、1 つの観点にする。
   3. どちらも無ければ、次の 5 つ: 誤り（計算・名前・日付・参照先の間違い）、抜け（目的から見て要るのに書かれていない内容）、矛盾（資料の中で食い違う記述）、あいまいさ（読む人によって意味が変わる記述・担当や期限の無い指示）、分かりにくさ（構成・用語・長い文）。
 - 資料の目的と読む人を、資料の記述から読み取る。読み取れなければ、想定した目的を回答に書く。
+- `task_steps_write` の手順は、資料を読む、指摘を選んで確かめるなどに分ける。観点を 1 つに絞った短い確認では並べない。
 
 ## Step 2: 資料を初めから終わりまで読む
 
-- `chat_attachment_list` で添付の章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。一覧に、まだ読んでいない画像の頁・図（`unread_images`）があれば、それも `chat_attachment_read_section` で読む。画像のファイルは `chat_attachment_view_image` で読む。続きがあると示されたら、続きも読む。質問で範囲が決まっていれば、その範囲だけでよい。
+- 添付は、`chat_attachment_list` で章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。一覧に、まだ読んでいない画像の頁・図（`unread_images`）があれば、それも `chat_attachment_read_section` で読む。画像のファイルは `chat_attachment_view_image` で読む。
+- 続きがあると示されたら、終わりまで続けて読む。質問で範囲が決まっていれば、その範囲だけでよい。途中でやめたときは、どこまで読んだかを控える。
 - 読みながら、指摘の候補と位置（頁・章節の見出し・シートと行）を控える。表の合計・割合・日付の前後は、書かれた値で計算して確かめる。
 - 離れた所にある同じ項目（金額・日付・名称・担当・手順の番号）は、互いに一致しているかを確かめる。
 - 読めなかった所（読み取りに失敗した画像・上限で読めなかった画像・途中で切れた表・読み取りの警告）を控える。

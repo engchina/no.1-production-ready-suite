@@ -11,7 +11,7 @@ import {
 } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, RenderErrorBoundary } from "@production-ready/ui";
-import { AuditLogPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
+import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
 
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
 import { ragIdentityKey, useAuth } from "@/components/security/AuthProvider";
@@ -60,7 +60,7 @@ import { PipelineHubClient } from "@/components/settings/PipelineHubClient";
 import { UploadStorageSettingsClient } from "@/components/settings/UploadStorageSettingsClient";
 import { UploadWorkspace } from "@/components/upload/UploadWorkspace";
 import { APP_ROUTES } from "@/lib/routes";
-import { auditLogApi, recordPageView } from "@/lib/security-api";
+import { auditLogApi, questionTemplatesApi, recordPageView } from "@/lib/security-api";
 import {
   canOpenRoute,
   routeRequiredPermissions,
@@ -164,6 +164,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
         <Route path={APP_ROUTES.settingsGraphCredential} element={<SettingsGraphCredentialRoute />} />
+        <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
         <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />

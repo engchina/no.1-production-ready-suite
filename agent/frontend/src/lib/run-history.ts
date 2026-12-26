@@ -20,7 +20,7 @@ import {
   operationTimestampMs,
 } from "@production-ready/ui";
 
-import type { RunExecutorFilter, RunListKind, RunListKindQuery, RunListStatus, RunState, RunStep } from "@/lib/api";
+import type { RunExecutorFilter, RunListKind, RunListKindQuery, RunListStatus, RunState, RunStep, ToolCall } from "@/lib/api";
 import { AGENT_CHAT_PROGRESS_STEPS } from "@/lib/chat-progress";
 import { dataScopeNotes } from "@/lib/data-scope";
 import { t } from "@/lib/i18n";
@@ -238,12 +238,23 @@ export function progressRunSteps(events: readonly ChatProgressEvent[], steps: re
   return pairs;
 }
 
-/** `sandbox_run` に渡す添付と、受け取るファイルの名前（承認する人が見て判断する。#5130）。 */
-export function sandboxFileNames(args: Record<string, unknown> | null | undefined): { input: string[]; output: string[] } {
+/** `sandbox_run` に渡す添付・登録済みの資料と、受け取るファイルの名前（承認する人が見て判断する。#5130・#7268）。 */
+export function sandboxFileNames(
+  call: Pick<ToolCall, "arguments" | "registered_file_notes"> | null | undefined
+): { input: string[]; registered: string[]; output: string[] } {
+  const args = call?.arguments;
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
   const names = (values: unknown[]) => values.filter((value): value is string => typeof value === "string");
+  const fileNames = (value: unknown) => names(list(value).map((item) => (item as { file_name?: unknown } | null)?.file_name));
+  // 同じ名前の別の資料があるときは、backend が探した結果から作った説明（ナレッジベースなど）を添える。
+  const withNote = (item: unknown) => {
+    const file = item as { document_id?: unknown; file_name?: unknown } | null;
+    const note = call?.registered_file_notes?.[String(file?.document_id)];
+    return note && typeof file?.file_name === "string" ? t("approval.registeredFileNote", { name: file.file_name, note }) : file?.file_name;
+  };
   return {
-    input: names(list(args?.input_files).map((item) => (item as { file_name?: unknown } | null)?.file_name)),
+    input: fileNames(args?.input_files),
+    registered: names(list(args?.registered_files).map(withNote)),
     output: names(list(args?.output_files)),
   };
 }
@@ -254,9 +265,10 @@ export function sandboxFileNames(args: Record<string, unknown> | null | undefine
  */
 function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code: RunStepDetailCode[] } {
   const output = (step.tool_result?.output ?? undefined) as Record<string, unknown> | undefined;
-  const files = sandboxFileNames(step.tool_call?.arguments);
+  const files = sandboxFileNames(step.tool_call);
   const fields: RunStepDetailField[] = [
     { label: t("approval.inputFiles"), value: files.input.join("、") },
+    { label: t("approval.registeredFiles"), value: files.registered.join("、") },
     { label: t("approval.outputFiles"), value: files.output.join("、") },
   ].filter((field) => field.value);
   if (output) {

@@ -43,6 +43,7 @@ interface Screen {
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
   { path: "/chat" },
+  { path: "/question-templates" },
   { path: "/runs" },
   { path: "/agents" },
   { path: "/skills" },

@@ -34,6 +34,7 @@ import {
   ANSWER_NOTICE_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   AUDIT_LOGS_NAV_ITEM,
+  QUESTION_TEMPLATES_NAV_ITEM,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -102,6 +103,13 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: APP_ROUTES.search, labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
       { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
       { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
+      // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
+      {
+        href: QUESTION_TEMPLATES_NAV_ITEM.href,
+        labelKey: "nav.questionTemplates",
+        icon: QUESTION_TEMPLATES_NAV_ITEM.icon as LucideIcon,
+        permission: MENU_PERMISSIONS.questionTemplates,
+      },
       // チャット・RAG 検索の実行の一覧と詳細（#1890）。アイコンは NL2SQL・Agent の実行履歴と同じ。
       { href: APP_ROUTES.history, labelKey: "nav.history", icon: History, permission: MENU_PERMISSIONS.history },
     ],

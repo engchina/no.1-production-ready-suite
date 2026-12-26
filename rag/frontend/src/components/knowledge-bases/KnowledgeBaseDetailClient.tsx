@@ -10,6 +10,7 @@ import { DocumentPickerSheet, type DocumentPickerSelection } from "@/components/
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
 import { EditorTargetState } from "@/components/layout/EntityLayout";
+import { useFreshEditorTarget } from "@/components/layout/use-entity-editor-draft";
 import { useAuth } from "@/components/security/AuthProvider";
 import {
   Button,
@@ -62,11 +63,12 @@ import { KnowledgeBaseExtractionFields } from "./KnowledgeBaseExtractionFields";
  */
 export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const detail = useKnowledgeBase(knowledgeBaseId);
+  const kb = useFreshEditorTarget(detail);
   const navigate = useNavigate();
   const backToList = (options?: { replace?: boolean }) =>
     navigate(APP_ROUTES.knowledgeBases, { replace: options?.replace });
 
-  if (!detail.data) {
+  if (!kb) {
     return (
       <EditorTargetState
         id={knowledgeBaseId}
@@ -87,7 +89,6 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
     );
   }
 
-  const kb = detail.data;
   const isActive = kb.status === "ACTIVE";
 
   return (

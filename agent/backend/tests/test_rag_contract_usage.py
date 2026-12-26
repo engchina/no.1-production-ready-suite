@@ -25,7 +25,13 @@ from mcp_support import (
     rag_approved_faq_candidates,
 )
 
-from app.features.agent import evidence_access, rag_figures, section_coverage, support_task
+from app.features.agent import (
+    evidence_access,
+    rag_figures,
+    registered_files,
+    section_coverage,
+    support_task,
+)
 from app.features.agent.answer_passage_vocabulary import vocabulary
 from app.features.agent.answer_passages import KIND_UNVERIFIED, non_claim_passages
 
@@ -63,6 +69,8 @@ def test_rag_error_codes_used_by_agent_are_in_the_contract() -> None:
         set(rag_figures._TOOL_ERRORS)
         | set(rag_figures._PREVIEW_TOOL_ERRORS)
         | set(section_coverage._STALE_CODES)
+        | registered_files._GONE
+        | registered_files._UNSUPPORTED
     )
     assert used
     assert used <= codes, sorted(used - codes)

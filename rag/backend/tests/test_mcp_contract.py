@@ -14,10 +14,13 @@ import json
 import os
 import re
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
+import pytest
 from fastapi import Request
 
+from app.mcp import document_files
 from app.mcp import tools as mcp_tools
 from app.mcp.tools import (
     INSTRUCTIONS,
@@ -98,12 +101,13 @@ def test_instructions_are_step_format() -> None:
     assert steps == list(range(1, len(steps) + 1)), steps
 
 
-def test_tool_error_codes_are_in_the_contract() -> None:
+@pytest.mark.parametrize("module", [mcp_tools, document_files])
+def test_tool_error_codes_are_in_the_contract(module: ModuleType) -> None:
     """ツールが raise する code（`McpToolError` の最初の引数）と `*_CODE` の定数は、すべて
     契約の `errors`（`MCP_ERROR_CODES`）に載る（#3240。載っていない code で呼び出し側が分岐
     しない）。
     """
-    tree = ast.parse(inspect.getsource(mcp_tools))
+    tree = ast.parse(inspect.getsource(module))
     raised: set[str] = set()
     for node in ast.walk(tree):
         if (
@@ -114,7 +118,7 @@ def test_tool_error_codes_are_in_the_contract() -> None:
         ):
             first = node.args[0]
             if isinstance(first, ast.Name):
-                raised.add(getattr(mcp_tools, first.id))
+                raised.add(getattr(module, first.id))
             elif isinstance(first, ast.Constant) and isinstance(first.value, str):
                 raised.add(first.value)
             else:
@@ -123,7 +127,7 @@ def test_tool_error_codes_are_in_the_contract() -> None:
                 )
     constants = {
         value
-        for name, value in vars(mcp_tools).items()
+        for name, value in vars(module).items()
         if name.endswith("_CODE") and isinstance(value, str)
     }
     assert raised

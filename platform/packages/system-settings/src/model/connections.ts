@@ -375,6 +375,7 @@ export function normalizeModelSettings(
             Math.min(DEFAULT_ENTERPRISE_AI_MAX_OUTPUT_TOKENS, maxInputTokens),
           // 値の無いモデルは null（backend の既定を使う。#5334）。
           image_input_tokens: model.image_input_tokens ?? null,
+          end_of_support_date: model.end_of_support_date ?? null,
         };
       }),
     },

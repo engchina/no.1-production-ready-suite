@@ -10,7 +10,8 @@
   止める（#5129）。
 - 出力は sandbox の中のファイルに受けて上限までを読む（大きい stdout をそのまま返させると、OCI の
   API が出力を失い、コマンドも時間切れまで終わらない）。
-- ファイル（#5130。`sandbox_files.py`）: 会話の添付を渡し、作ったファイルを Run の成果物にする。
+- ファイル（#5130・#7268。`sandbox_files.py`・`registered_files.py`）: 会話の添付と、RAG に
+  登録済みの Excel・CSV を渡し、作ったファイルを Run の成果物にする。
 - sandbox に secret・API キー・環境変数を渡さない（`environment_variables` を使わない）。
 """
 
@@ -26,6 +27,7 @@ from datetime import UTC, datetime
 from importlib import import_module
 from threading import Lock
 from typing import Any, Literal
+from uuid import uuid4
 
 from pr_backend_core.logging import safe_exception_fields
 from pr_system_settings.oci_auth import load_oci_config_without_prompt
@@ -42,11 +44,11 @@ from app.features.agent.file_tool_support import (
     MAX_FILES_PER_RUN,
     running_run,
 )
+from app.features.agent.registered_files import MAX_INPUT_FILES, fetch_registered_files
 from app.features.agent.sandbox_files import (
     INPUT_DIR,
     LIBRARY_PATH,
     MAX_ANSWER_TABLES,
-    MAX_INPUT_FILES,
     MAX_TABLE_COLUMNS,
     MAX_TABLE_ROWS,
     OUTPUT_DIR,
@@ -425,11 +427,16 @@ def _retried(call: Any, *args: Any) -> Any:
 def _execute(
     api: Any, sandbox_id: str, command: str, timeout_seconds: int, outputs: Sequence[str] = ()
 ) -> dict[str, Any]:
+    # OCI は `command` を 4,000 文字までしか受け付けない（超えると 400。#7292）。長さに関係なく、
+    # 包んだコマンドをファイルに置いて実行する。shell が開いた後なので、最初の文で消す。
+    script = f"/workspace/.agent-cmd-{uuid4().hex}"
+    # `$0` は使わない（別の形で流すと、shell 自身を指して消してしまう）。
+    body = f"rm -f {script}; {_wrapped(command, timeout_seconds, outputs)}"
+    _retried(api.write_file, sandbox_id, script, body.encode())
+    _raise_if_aborted()
     started = time.monotonic()
     command_id = api.start_command(
-        sandbox_id,
-        _wrapped(command, timeout_seconds, outputs),
-        timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS,
+        sandbox_id, f"/bin/sh {script}", timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS
     )
     deadline = started + timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS * 2
     while True:
@@ -484,7 +491,7 @@ def _files_lost(run_id: str, sandbox_id: str) -> bool:
 
 
 def _put_input(api: Any, sandbox_id: str, path: str, data: bytes) -> None:
-    """添付を置く。1 回に書ける大きさを超えるものは、分けて置いてからつなぐ。"""
+    """ファイルを置く。1 回に書ける大きさを超えるものは、分けて置いてからつなぐ。"""
     if len(data) <= _MAX_WRITE_BYTES:
         _raise_if_aborted()
         _retried(api.write_file, sandbox_id, path, data)
@@ -497,7 +504,7 @@ def _put_input(api: Any, sandbox_id: str, path: str, data: bytes) -> None:
     names = " ".join(parts)
     joined = _execute(api, sandbox_id, f"cat {names} > {shlex.quote(path)} && rm {names}", 60)
     if joined["exit_code"] != 0:
-        raise ExternalToolError("sandbox.input_file", "添付を Sandbox に置けませんでした。")
+        raise ExternalToolError("sandbox.input_file", "ファイルを Sandbox に置けませんでした。")
 
 
 def _answer_tables(names: Sequence[str], contents: dict[str, bytes]) -> dict[str, Any]:
@@ -526,12 +533,13 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
     inputs = input_files(arguments, run)
     outputs = output_names(arguments, run)
     tables = table_names(arguments, outputs)
+    registered = fetch_registered_files(arguments, run, context, _raise_if_aborted)
     timeout_seconds = int(arguments.get("timeout_seconds") or DEFAULT_COMMAND_TIMEOUT_SECONDS)
     outcome = "error"
     try:
         api = api_factory(runtime_config_store.get_sandbox())
         sandbox_id = _sandbox_for(api, context.run_id)
-        for name, data in inputs:
+        for name, data in [*inputs, *registered]:
             _put_input(api, sandbox_id, f"{INPUT_DIR}/{name}", data)
         result = _execute(api, sandbox_id, str(arguments["command"]), timeout_seconds, outputs)
         if outputs and result["exit_code"] == 0:
@@ -555,11 +563,11 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
             outcome = "cancelled"
         raise
     except Exception as exc:  # OCI の誤りの本文（OCID を含む）を外へ出さない
+        status = getattr(exc, "status", None)
         logger.warning(
             "agent_sandbox_command_failed",
-            extra={"run_id": context.run_id, **safe_exception_fields(exc)},
+            extra={"run_id": context.run_id, "status": status, **safe_exception_fields(exc)},
         )
-        status = getattr(exc, "status", None)
         raise ExternalToolError(
             "sandbox.request_failed",
             _REASON_MESSAGES["forbidden"]
@@ -579,6 +587,7 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
             "timed_out": result["timed_out"],
             "duration_ms": result["duration_ms"],
             "input_files": len(inputs),
+            "registered_files": len(registered),
             "output_files": len(result.get("files", [])),
         },
     )
@@ -609,8 +618,9 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
         "コマンドが使える。作業の場所は /workspace。複数行のコードはヒアドキュメントで渡す。"
         "パスワード・API キーなどの秘密の値を書かない。\n\n"
         "## Step 2: ファイルを受け渡す\n"
-        "利用者が添付したファイルを使うときは input_files に書く。"
-        f"{INPUT_DIR}/<file_name> に置かれる。利用者に渡すファイルは {OUTPUT_DIR}/ に作り、"
+        "利用者が添付したファイルは input_files に、登録済みの資料の Excel・CSV は "
+        f"registered_files に書く。{INPUT_DIR}/<file_name> に置かれる。"
+        f"利用者に渡すファイルは {OUTPUT_DIR}/ に作り、"
         "その名前を output_files に書く。exit_code が 0 のときだけ保存し、保存したものを files、"
         "保存できなかったものと理由を file_errors で返す。"
         "計算した値を回答の表・グラフ・Excel に使うときは、結果を CSV にして answer_tables に書く。"
@@ -651,6 +661,27 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
                         },
                     },
                     "required": ["attachment_id", "file_name"],
+                    "additionalProperties": False,
+                },
+            },
+            "registered_files": {
+                "type": "array",
+                "maxItems": MAX_INPUT_FILES,
+                "description": (
+                    "Sandbox に渡す登録済みの資料（この実行で名前で探し、file_available が true の"
+                    "ものだけ）"
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "document_id": {"type": "string", "minLength": 1},
+                        "file_name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "資料の名前（承認する人に見せる。結果のとおりに書く）",
+                        },
+                    },
+                    "required": ["document_id", "file_name"],
                     "additionalProperties": False,
                 },
             },
