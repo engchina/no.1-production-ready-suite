@@ -76,3 +76,28 @@ test("前に選んだモデルが使えなくなったら、選び直すまで�
   await chooseChatModel(page, "モデル A");
   expect(((await sendAndReadBody(page, isSend)).model_ids as string[])[0]).toBe("model-a");
 });
+
+test("登録済み Q&A の候補を選ぶ前に再読込しても、選んだモデルで回答する", async ({ page }) => {
+  await mockChatModels(page);
+  const { open, isSend } = await setup(page);
+  await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", (route) =>
+    route.fulfill({
+      json: envelope({
+        suggestions: [{ id: "faq-1", question: "合成の Q&A", answer: "合成の答え", score: 0.9 }],
+        question_context_token: "token",
+      }),
+    }),
+  );
+  await page.route("**/api/search-answer-profiles/*/clarifications/suggest", (route) =>
+    route.fulfill({ json: envelope({ suggestion: null, question_context_token: "token" }) }),
+  );
+  await open();
+  await chooseChatModel(page, "モデル A");
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  const skip = page.getByRole("button", { name: "どれでもない（資料を検索する）" });
+  await expect(skip).toBeVisible();
+  await page.reload();
+  const [request] = await Promise.all([page.waitForRequest(isSend), skip.click()]);
+  expect((request.postDataJSON() as { model_ids: string[] }).model_ids).toEqual(["model-a"]);
+});

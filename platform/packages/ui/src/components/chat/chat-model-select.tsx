@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 
 import { SelectField } from "../ui/select-field";
 import { ChatComposerOption } from "./chat-composer";
@@ -7,6 +7,31 @@ import { ChatComposerOption } from "./chat-composer";
 export interface ChatModelOption {
   model_id: string;
   display_name: string;
+}
+
+/**
+ * 選んで、まだ質問と一緒に保存されていないモデル。各製品の作業状態（下書きと同じ所）に置く。画面を離れたり
+ * 再読込したりしても、送る前の確認・登録済み Q&A の候補の後に、送ったときと同じモデルで回答する。
+ */
+export interface ChatModelChoice {
+  /** 選んだ会話。新しい会話は空。 */
+  conversationId: string;
+  modelId: string;
+  /** 新しい会話で選んだ値を、その会話の ID が決まった後も使っている間（最初の質問の保存まで）。 */
+  carried: boolean;
+}
+
+/** 選んでいない状態。別の会話・新しい会話に移る操作で、これに戻す。 */
+export const NO_CHAT_MODEL_CHOICE: ChatModelChoice = { conversationId: "", modelId: "", carried: false };
+
+export function isChatModelChoice(value: unknown): value is ChatModelChoice {
+  if (typeof value !== "object" || value === null) return false;
+  const choice = value as Partial<ChatModelChoice>;
+  return (
+    typeof choice.conversationId === "string" &&
+    typeof choice.modelId === "string" &&
+    typeof choice.carried === "boolean"
+  );
 }
 
 export interface ChatModelSelection {
@@ -24,10 +49,14 @@ export interface ChatModelSelection {
  * 質問ごとに変えられ、選び直すまでは会話の最後の質問と同じモデルを使う（`lastModelId`。選択は質問と一緒に保存される）。
  */
 export function useChatModelSelection({
-  conversationId,
+  choice,
+  setChoice,
+  conversationId: openId,
   models,
   lastModelId,
 }: {
+  choice: ChatModelChoice;
+  setChoice: Dispatch<SetStateAction<ChatModelChoice>>;
   /** 開いている会話。新しい会話は null。 */
   conversationId: string | null;
   /** 選択肢。読み込み中・取得の失敗は undefined（選択を出さず、使えるかは backend が確かめる）。 */
@@ -38,26 +67,21 @@ export function useChatModelSelection({
    */
   lastModelId?: string | null;
 }): ChatModelSelection {
-  // `carried` は、新しい会話で選んだ値を、その会話の ID が決まった後も使っている間（最初の質問の保存まで）。
-  const [choice, setChoice] = useState<{
-    conversationId: string | null;
-    modelId: string;
-    carried?: boolean;
-  } | null>(null);
+  const conversationId = openId ?? "";
   const [previousId, setPreviousId] = useState(conversationId);
   if (previousId !== conversationId) {
     setPreviousId(conversationId);
     // 1 回だけ結び付け、次の新しい会話には使わない（新しい会話は「既定」から始める）。
-    if (previousId === null && choice?.conversationId === null) {
+    if (!previousId && !choice.conversationId && choice.modelId) {
       setChoice({ conversationId, modelId: choice.modelId, carried: true });
     }
   }
   const chosenHere =
-    choice?.conversationId === conversationId && !(choice.carried && lastModelId !== undefined);
+    choice.conversationId === conversationId && !(choice.carried && lastModelId !== undefined);
   const modelId = chosenHere ? choice.modelId : (lastModelId ?? "");
   return {
     modelId,
-    setModelId: (next) => setChoice({ conversationId, modelId: next }),
+    setModelId: (next) => setChoice({ conversationId, modelId: next, carried: false }),
     options: models ?? [],
     unavailable: Boolean(modelId && models && !models.some((model) => model.model_id === modelId)),
   };

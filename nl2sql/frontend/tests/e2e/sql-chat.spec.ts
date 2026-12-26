@@ -2647,6 +2647,41 @@ test("選んだモデルが使えなくなって送信に失敗したら、選�
   expect(state.requests.map((request) => request.model_id)).toEqual(["model-b", "model-a"]);
 });
 
+test("回答前の確認の間に再読込しても、選んだモデルで送り、再送信でも変えない", async ({ page }) => {
+  const state = await setup(page);
+  await mockChatModels(page);
+  await page.goto("/chat");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
+  await chooseChatModel(page, "モデル B");
+  const composer = page.getByRole("textbox", { name: "質問", exact: true });
+  const row = page.getByTestId("chat-model-row").getByRole("combobox");
+  await composer.fill("合成の質問");
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await expect(page.getByTestId("sql-chat-requirement")).toBeVisible();
+  await page.reload();
+  await expect(row).toContainText("モデル B");
+  state.failSend = true;
+  await confirmChatRequirement(page);
+  const retry = page.getByRole("button", { name: "再送信" });
+  await expect(retry).toBeVisible();
+  state.failSend = false;
+  await retry.click();
+  await expect.poll(() => state.requests.map((request) => request.model_id)).toEqual(["model-b", "model-b"]);
+});
+
+test("質問を送る前にやめて新しい会話を始めたら、選んだモデルを残さない", async ({ page }) => {
+  await setup(page);
+  await mockChatModels(page);
+  await page.goto("/chat");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
+  await chooseChatModel(page, "モデル B");
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await expect(page.getByTestId("sql-chat-requirement")).toBeVisible();
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toContainText("既定");
+});
+
 test("Select AI で生成するときはモデルの選択を出さない", async ({ page }) => {
   await mockChatModels(page);
   await (await setupChatModel(page)).open();

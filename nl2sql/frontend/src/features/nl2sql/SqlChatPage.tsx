@@ -50,6 +50,7 @@ import {
   CombinedBanner,
   type CombinedBannerItem,
   ChatModelSelect,
+  NO_CHAT_MODEL_CHOICE,
   useChatModelSelection,
   type ChatModelOption,
 } from "@production-ready/ui";
@@ -390,7 +391,10 @@ export function SqlChatPage() {
     queryKey: ["chat-models"],
     queryFn: () => apiGet<ChatModelOption[]>("/api/chat-models"),
   });
+  const [modelChoice, setModelChoice] = useWorkspaceState("modelChoice", NO_CHAT_MODEL_CHOICE);
   const modelSelection = useChatModelSelection({
+    choice: modelChoice,
+    setChoice: setModelChoice,
     conversationId: conversationId || null,
     models: chatModels.data,
     lastModelId: latest && (turns.filter((turn) => turn.engine === "enterprise_ai_direct").at(-1)?.model_id ?? null),
@@ -636,6 +640,7 @@ export function SqlChatPage() {
     if (busy) return;
     requirementFlow.discard();
     setConversationId("");
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPendingSend(null);
     send.reset();
     stop.reset();
@@ -645,6 +650,7 @@ export function SqlChatPage() {
     requirementFlow.discard();
     setProfileId(item.profile_id);
     setConversationId(item.id);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     historyPanel.closeSheet();
     setPendingSend(null);
     send.reset();

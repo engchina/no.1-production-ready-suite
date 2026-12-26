@@ -318,7 +318,10 @@ export {
 } from "./components/chat/chat-composer";
 export {
   ChatModelSelect,
+  NO_CHAT_MODEL_CHOICE,
+  isChatModelChoice,
   useChatModelSelection,
+  type ChatModelChoice,
   type ChatModelOption,
   type ChatModelSelection,
 } from "./components/chat/chat-model-select";

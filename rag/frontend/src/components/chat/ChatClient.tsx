@@ -3,6 +3,8 @@ import {
   ApiErrorBanner,
   ChatComposer,
   ChatModelSelect,
+  NO_CHAT_MODEL_CHOICE,
+  isChatModelChoice,
   useChatModelSelection,
   ChatReadOnlyNotice,
   ChatAnswer,
@@ -871,7 +873,10 @@ export function ChatClient() {
     [...compareModels, ...(chatModels ?? [])].map((model) => [model.model_id, model.display_name]),
   );
   // 利用者が選んだモデルは質問（USER のメッセージ）に保存されるので、会話の最後の質問から引き継ぐ（#7234）。
+  const [modelChoice, setModelChoice] = useWorkspaceState("chat.modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
   const modelSelection = useChatModelSelection({
+    choice: modelChoice,
+    setChoice: setModelChoice,
     conversationId: activeId,
     models: chatModels,
     lastModelId: conversationQuery.data?.messages.filter((message) => message.role === "USER").at(-1)?.model,
@@ -954,12 +959,13 @@ export function ChatClient() {
     abortRef.current = null;
     setSending(false);
     setActiveId(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setLiveTurn(null);
     setFaqChoice(null);
     setClarifyChoice(null);
     setCreateError(null);
     cancelRename();
-  }, [searchAnswerProfileId, setActiveId, setFaqChoice, setClarifyChoice, cancelRename]);
+  }, [searchAnswerProfileId, setActiveId, setModelChoice, setFaqChoice, setClarifyChoice, cancelRename]);
 
   // 会話の欄の自動スクロール（3 製品共通の useChatAutoScroll。#1161）。末尾を見ている間は新しいメッセージ・受信中の回答に
   // 合わせて末尾へ追い、上を読んでいる間は引き戻さず「最新へ」を出す。会話を開いたら末尾から読み始める。
@@ -1100,6 +1106,7 @@ export function ChatClient() {
     cancelSending();
     setLiveTurn(null);
     setCreateError(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setActiveId(id);
   }
 
@@ -1111,6 +1118,8 @@ export function ChatClient() {
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
     setCreateError(null);
+    // 新しい会話は「既定」のモデルから始める（#7234）。
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     // 送れなかった・止めた質問は、新しい会話に持ち越さない（#907）。
     if (liveTurn && liveTurn.pending.status !== "sending") setLiveTurn(null);
     const emptyConversation = conversations.find(

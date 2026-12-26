@@ -23,6 +23,8 @@ import {
   CardContent,
   ChatComposer,
   ChatModelSelect,
+  NO_CHAT_MODEL_CHOICE,
+  isChatModelChoice,
   useChatModelSelection,
   ChatReadOnlyNotice,
   ChatHistoryList,
@@ -191,6 +193,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     isNullableString
   );
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
+  const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
   // 実行の詳細の「会話を開く」（`?agent_id=&thread_id=`。#2343）から開いた会話。URL の会話を一度だけ選び（作業状態に
   // 残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -252,6 +255,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   if (tryTarget && agentId !== tryTarget.agent.id) {
     setAgentId(tryTarget.agent.id);
     setThreadId(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setDraft("");
   }
   const tryBlocked = Boolean(tryTarget?.blocked);
@@ -311,6 +315,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const chatModels = useQuery({ queryKey: ["chat-models"], queryFn: agentApi.listChatModels });
   const lastRun = runs.at(-1);
   const modelSelection = useChatModelSelection({
+    choice: modelChoice,
+    setChoice: setModelChoice,
     conversationId: threadId,
     models: chatModels.data,
     lastModelId: lastRun && ((lastRun.metadata.chat_model_id as string | undefined) ?? null),
@@ -657,6 +663,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   function startNewThread() {
     viewGenerationRef.current += 1;
     setThreadId(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPending(null);
     send.reset();
     cancel.reset();
@@ -672,6 +679,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     history.closeSheet();
     viewGenerationRef.current += 1;
     setThreadId(item.thread_id);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPending(null);
     send.reset();
     cancel.reset();
@@ -825,6 +833,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                   viewGenerationRef.current += 1;
                   setAgentId(value);
                   setThreadId(null);
+                  setModelChoice(NO_CHAT_MODEL_CHOICE);
                   setPending(null);
                   send.reset();
                   decideConfirmation.reset();
