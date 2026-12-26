@@ -1,6 +1,7 @@
 """公開版と原文を呼び出しごとに読み直す Graph の読み取り専用ツール。"""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Annotated, Literal
 
 from fastapi import HTTPException, Request
@@ -10,12 +11,11 @@ from pr_backend_core.token_estimate import estimate_input_tokens
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.clients.graph_authorized import (
-    AuthorizedEdge,
     AuthorizedGraph,
-    AuthorizedNode,
     get_profile_scope,
     load_authorized_graph,
 )
+from app.clients.graph_authorized import Evidence as SourceEvidence
 from app.clients.graph_query import (
     GraphRebuildRequired,
     graph_head,
@@ -121,19 +121,21 @@ def _within_files(graph: AuthorizedGraph, selection: FileSelection | None) -> Au
     # このツールでは回答を生成しない。必須資料の指定は探索する範囲を狭めない。
     include, exclude = set(selection.include), set(selection.exclude)
 
-    def visible(item: AuthorizedNode | AuthorizedEdge) -> bool:
-        # 一部の出典だけを落とすと、集約した名前や関係から外した資料が分かる。
-        return bool(item.evidence) and all(
-            ref.document_id not in exclude and (not include or ref.document_id in include)
-            for ref in item.evidence
-        )
+    def visible(ref: SourceEvidence) -> bool:
+        return ref.document_id not in exclude and (not include or ref.document_id in include)
 
-    nodes = tuple(n for n in graph.nodes if visible(n))
+    # エンティティは選んだ資料の根拠だけで出す。関係は根拠が全部選んだ資料のときだけ（D-7225）。
+    nodes = tuple(
+        replace(n, evidence=refs)
+        for n in graph.nodes
+        if (refs := tuple(ref for ref in n.evidence if visible(ref)))
+    )
     keys = {(n.knowledge_base_id, n.build_id, n.item_id) for n in nodes}
     edges = tuple(
         e
         for e in graph.edges
-        if visible(e)
+        if e.evidence
+        and all(visible(ref) for ref in e.evidence)
         and all(
             (e.knowledge_base_id, e.build_id, end) in keys for end in (e.source_id, e.target_id)
         )

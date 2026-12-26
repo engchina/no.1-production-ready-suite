@@ -528,3 +528,99 @@ async def test_a_removed_file_does_not_use_up_the_counts(
     # 戻すと、再構築しなくてもまた使う。
     await db.assign_documents_to_knowledge_base(graph.a, [other])
     assert await read() == (everything, False)
+
+
+async def test_a_shared_entity_stays_with_the_readable_evidence_only(graph: Graph) -> None:
+    """2 つのファイルに根拠があるエンティティは、読める方の根拠だけで残る（D-7225）。
+
+    関係は、根拠を 1 つでも読めなければ出さない。再構築は要らない。
+    """
+    db = OracleClient()
+    secret = f"外す-{uuid4().hex}"
+    other = await _indexed_document(
+        db, file_name=f"{secret}.pdf", chunks=[_chunk(0, secret)], knowledge_base_ids=[graph.a]
+    )
+
+    def share(conn: OracleConnectionProtocol) -> str:
+        """エンティティ 1 と関係 1 に、`other` の根拠を足す。4 の根拠は `other` だけにする。"""
+        row = _fetch_one(
+            conn, "SELECT chunk_set_id,chunk_id FROM rag_chunks WHERE document_id=:d", {"d": other}
+        )
+        assert row
+        proof = {
+            **row,
+            "document_id": other,
+            "chunk_pk": 2,
+            "row_id": 2,
+            "element_ids": [],
+            "text_sha256": sha256(secret.encode()).hexdigest(),
+        }
+        name = ""
+        for kind, number in (("node", 1), ("edge", 1), ("node", 4)):
+            found = _fetch_one(
+                conn,
+                f"""SELECT JSON_SERIALIZE({kind}_json) AS payload FROM rag_kb_graph_{kind}s
+                WHERE knowledge_base_id=:kb AND {kind}_id=:id""",
+                {"kb": graph.a, "id": number},
+            )
+            assert found
+            payload = json.loads(str(found["payload"]))
+            name = payload.get("title") or name
+            payload["evidence"] = [*(payload["evidence"] if number == 1 else []), proof]
+            _execute(
+                conn,
+                f"""UPDATE rag_kb_graph_{kind}s SET {kind}_json=JSON(:payload)
+                WHERE knowledge_base_id=:kb AND {kind}_id=:id""",
+                {"kb": graph.a, "id": number, "payload": json.dumps(payload)},
+            )
+        return name.rsplit("-", 1)[0]
+
+    title = await db._run_transaction(share)
+
+    async def shown() -> tuple[dict[str, list[str]], int, str]:
+        """エンティティの番号ごとの根拠の文書と、関係の数と、応答の全部。"""
+        responses = [
+            await graph.read(kb_ids=[graph.a], limit=30),
+            (
+                await graph.client.post(
+                    f"/knowledge-bases/{graph.a}/graph/find", json={"name": title}
+                )
+            ).json()["data"],
+        ]
+        found = []
+        for data in responses:
+            files = {ref["id"]: ref["document_id"] for ref in data["evidence"]}
+            found.append(
+                (
+                    {
+                        node["label"].rsplit("-", 1)[1]: sorted(
+                            files[key] for key in node["evidence_ids"]
+                        )
+                        for node in data["nodes"]
+                    },
+                    len(data["edges"]),
+                )
+            )
+            assert data["total"] == len(data["nodes"])
+        # 図の全体と名前の検索で、同じ規則になる。
+        assert found[0] == found[1]
+        return *found[0], json.dumps(responses, ensure_ascii=False)
+
+    mine = [graph.doc]
+    whole = {"1": sorted([graph.doc, other]), "2": mine, "3": mine, "4": [other]}
+    left = {"1": mine, "2": mine, "3": mine}
+    assert (await shown())[:2] == (whole, 1)
+
+    await db.remove_document_from_knowledge_base(graph.a, other)
+    nodes, edges, text = await shown()
+    assert (nodes, edges) == (left, 0)
+    assert other not in text and secret not in text
+
+    await db.assign_documents_to_knowledge_base(graph.a, [other])
+    assert (await shown())[:2] == (whole, 1)
+
+    # 権限が無いファイルも同じ。あることを示さない。
+    graph.actor = replace(graph.actor, allowed_document_ids=frozenset({graph.doc}))
+    nodes, edges, text = await shown()
+    assert (nodes, edges) == (left, 0)
+    assert other not in text and secret not in text

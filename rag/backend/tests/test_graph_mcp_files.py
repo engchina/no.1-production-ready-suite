@@ -86,3 +86,23 @@ def test_read_and_recheck_use_identical_selection(
         else:
             assert json.loads(filters["include_document_ids"]) == ["doc-a", "doc-b"]
             assert json.loads(filters["exclude_document_ids"]) == ["doc-a"]
+
+
+def test_a_shared_entity_keeps_only_the_selected_evidence() -> None:
+    """外した資料の根拠を落として残す。関係は根拠が全部選んだ資料のときだけ（D-7225）。"""
+    a, b = (auth.Evidence(f"doc-{key}", "v", key, key, (), 1, 1) for key in "ab")
+    graph = auth.AuthorizedGraph(
+        tuple(
+            auth.AuthorizedNode("kb", "合成", "job", i, None, None, refs, "名前", "primary")
+            for i, refs in ((1, (a, b)), (2, (b,)), (3, (a,)))
+        ),
+        tuple(
+            auth.AuthorizedEdge("kb", "合成", "job", i, None, None, refs, 1, end)
+            for i, end, refs in ((1, 2, (b,)), (2, 2, (a, b)), (3, 3, (b,)))
+        ),
+        False,
+    )
+    for selection in (FileSelection(exclude=["doc-a"]), FileSelection(include=["doc-b"])):
+        found = tools._within_files(graph, selection)
+        assert [(n.item_id, n.evidence) for n in found.nodes] == [(1, (b,)), (2, (b,))]
+        assert [e.item_id for e in found.edges] == [1]
