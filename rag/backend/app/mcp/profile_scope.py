@@ -31,6 +31,7 @@ from pr_system_settings.auth.service_token import (
 
 from app.clients.oracle import OracleClient
 from app.rag.request_context import (
+    NO_PERSONAL_SCOPE,
     current_audit_request_context,
     reset_audit_request_context,
     set_audit_request_context,
@@ -162,6 +163,8 @@ def scoped_access(scope: ProfileScope | None) -> Iterator[None]:
             allowed_knowledge_base_ids=narrow_to_profile_scope(
                 context.allowed_knowledge_base_ids, scope.all_knowledge_base_ids()
             ),
+            # データの範囲を決めた業務 Agent は、利用者の個人用の資料を使わない（#7274）。
+            personal=NO_PERSONAL_SCOPE,
         )
     )
     try:

@@ -868,6 +868,9 @@ class Settings(
     max_upload_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
     # 一度に送るファイルの数の上限（#7275）。
     max_upload_files: int = Field(default=100, ge=1)
+    # 1 人が登録できる個人用の資料の件数と合計の大きさの上限（#7274）。
+    personal_documents_max_files: int = Field(default=200, ge=1)
+    personal_documents_max_bytes: int = Field(default=2 * 1024**3, ge=1)
     allowed_upload_content_types: list[str] = Field(
         default_factory=lambda: list(DEFAULT_UPLOAD_CONTENT_TYPES)
     )

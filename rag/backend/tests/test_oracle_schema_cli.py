@@ -517,7 +517,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 220
+    assert len(statements) == 221
     assert all(
         statement.startswith(
             (
@@ -718,6 +718,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261226_7253_unpublish_archived_guides",
         "20261226_7232_retire_rag_audit_tables",
         "20261226_7271_document_info_updated_at",
+        "20261227_7274_personal_documents",
     ]
 
 
@@ -1062,6 +1063,20 @@ def test_document_info_updated_at_migration_only_adds_the_column() -> None:
     assert "ADD (info_updated_at TIMESTAMP WITH TIME ZONE)" in section.sql
     assert "user_tab_columns" in section.sql.lower()
     for word in ("DROP", "DELETE", "UPDATE ", "TRUNCATE"):
+        assert word not in section.sql
+
+
+def test_personal_documents_migration_only_adds_columns_and_indexes() -> None:
+    """持ち主の列と索引は、無いときだけ足し、既存の行を変えない（#7274）。"""
+    section = next(
+        section
+        for section in oracle_schema.oracle_schema_migration_sections()
+        if section.name == "20261227_7274_personal_documents"
+    )
+    assert not section.destructive
+    assert section.sql.count("owner_user_uuid VARCHAR2(64)") == 2
+    assert "user_tab_columns" in section.sql.lower()
+    for word in ("DROP", "DELETE", "UPDATE ", "TRUNCATE", "NOT NULL"):
         assert word not in section.sql
 
 

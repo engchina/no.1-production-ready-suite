@@ -27,6 +27,31 @@ MAX_ACCESS_SCOPE_VALUES = 200
 DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
+@dataclass(frozen=True, slots=True)
+class PersonalScope:
+    """個人用の資料（#7274）を、共通の資料の範囲にどう足すか（D-7274）。
+
+    **既定は「足さない」。** 個人用の文書・ナレッジベースは、共通の範囲（制限なしの利用者を含む）に
+    決して入らず、ここで明示した持ち主の分だけが見える。足す経路は権限の表
+    （`PERSONAL_DOCUMENT_VIEW_ROUTES`・`PERSONAL_DOCUMENT_USE_ROUTES`）だけで決める。
+    """
+
+    # この持ち主の個人用を足す（None は足さない）。
+    owner_user_uuid: str | None = field(default=None, repr=False)
+    # 全員の個人用を足す（system_admin の閲覧と削除・取り込みの worker）。
+    all_owners: bool = False
+    # 個人用だけを見る（共通の資料を含めない）。
+    only: bool = False
+
+    @property
+    def allowed(self) -> bool:
+        return self.all_owners or self.owner_user_uuid is not None
+
+
+# 個人用を足さない（既定）。
+NO_PERSONAL_SCOPE = PersonalScope()
+
+
 @dataclass(frozen=True)
 class AuditRequestContext:
     """監査ログに付与する非機密リクエスト情報。"""
@@ -59,6 +84,8 @@ class AuditRequestContext:
     # 実行履歴（#1890）が使う。False のときは `user_id_hash` の利用者の分だけ。
     all_users_visible: bool = False
     graph_actions: frozenset[str] = field(default_factory=frozenset, repr=False)
+    # 個人用の資料の範囲（#7274）。既定は足さない。
+    personal: PersonalScope = NO_PERSONAL_SCOPE
 
 
 _AUDIT_REQUEST_CONTEXT: ContextVar[AuditRequestContext | None] = ContextVar(
@@ -86,6 +113,7 @@ def without_access_scope(context: AuditRequestContext) -> AuditRequestContext:
         allowed_category_names=frozenset(),
         allowed_knowledge_base_ids=frozenset(),
         allowed_search_answer_profile_ids=frozenset(),
+        personal=NO_PERSONAL_SCOPE,
     )
 
 
@@ -218,9 +246,10 @@ def system_access_context() -> Iterator[None]:
 
     文脈の無い処理は何も使えない（`NO_ACCESS_AUDIT_REQUEST_CONTEXT`）ので、tenant 内の全件を
     扱う process の入口（`main`・worker の loop）だけがこれで明示する。利用者は分からないので、
-    利用者の物（会話・保存済みの回答・フィードバック・実行履歴）は見えない。
+    利用者の物（会話・保存済みの回答・フィードバック・実行履歴）は見えない。個人用の資料は、
+    取り込みと後始末の対象なので含める（#7274）。
     """
-    token = set_audit_request_context(AuditRequestContext())
+    token = set_audit_request_context(AuditRequestContext(personal=PersonalScope(all_owners=True)))
     try:
         yield
     finally:
@@ -248,6 +277,16 @@ def set_audit_request_context(
 def reset_audit_request_context(token: Token[AuditRequestContext | None]) -> None:
     """監査 context を以前の状態へ戻す。"""
     _AUDIT_REQUEST_CONTEXT.reset(token)
+
+
+def personal_documents_in_scope() -> bool:
+    """この質問の検索に、本人の個人用の資料が入っているか（記録に残す。#7274）。"""
+    return current_audit_request_context().personal.owner_user_uuid is not None
+
+
+def set_personal_scope(personal: PersonalScope) -> None:
+    """今の要求の残りの、個人用の資料の範囲を狭める（質問ごとの切り替え。#7274）。"""
+    set_audit_request_context(replace(current_audit_request_context(), personal=personal))
 
 
 def current_audit_request_context() -> AuditRequestContext:

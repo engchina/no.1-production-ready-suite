@@ -7,6 +7,7 @@ from app.main import create_app
 from app.rag.request_context import (
     NO_ACCESS_AUDIT_REQUEST_CONTEXT,
     AuditRequestContext,
+    PersonalScope,
     audit_request_context_from_headers,
     current_audit_request_context,
     reset_audit_request_context,
@@ -226,7 +227,7 @@ def test_system_access_is_explicit_and_restored() -> None:
     """範囲の制限の無い context は、信頼した処理の入口が明示したときだけ（#3250）。"""
     with system_access_context():
         context = current_audit_request_context()
-        assert context == AuditRequestContext()
+        assert context == AuditRequestContext(personal=PersonalScope(all_owners=True))
         assert context.allowed_document_ids is None
         assert context.allowed_knowledge_base_ids is None
         assert context.allowed_search_answer_profile_ids is None
@@ -243,7 +244,7 @@ def test_system_access_is_explicit_and_restored() -> None:
         return value + 1
 
     assert main(1) == 2
-    assert seen == [AuditRequestContext()]
+    assert seen == [AuditRequestContext(personal=PersonalScope(all_owners=True))]
     assert current_audit_request_context() is NO_ACCESS_AUDIT_REQUEST_CONTEXT
 
 

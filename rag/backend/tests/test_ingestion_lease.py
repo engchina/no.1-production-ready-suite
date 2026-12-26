@@ -32,6 +32,7 @@ from app.rag.ingestion_worker import IngestionQueueWorker
 from app.rag.request_context import (
     NO_ACCESS_AUDIT_REQUEST_CONTEXT,
     AuditRequestContext,
+    PersonalScope,
     current_audit_request_context,
 )
 from app.schemas.document import (
@@ -687,7 +688,7 @@ async def test_worker_and_job_runner_run_with_system_access(
     await asyncio.wait_for(runner.started_event("job-scope").wait(), timeout=5)
     stop.set()
     await asyncio.wait_for(task, timeout=5)
-    assert seen == [AuditRequestContext()]
+    assert seen == [AuditRequestContext(personal=PersonalScope(all_owners=True))]
 
     child: list[AuditRequestContext] = []
 
@@ -696,7 +697,7 @@ async def test_worker_and_job_runner_run_with_system_access(
 
     monkeypatch.setattr(documents, "_run_ingestion_job", fake_run_ingestion_job)
     await ingestion_job_runner._run("job-child")
-    assert child == [AuditRequestContext()]
+    assert child == [AuditRequestContext(personal=PersonalScope(all_owners=True))]
     assert current_audit_request_context() is NO_ACCESS_AUDIT_REQUEST_CONTEXT
 
 

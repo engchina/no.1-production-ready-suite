@@ -1086,10 +1086,17 @@
       "sha256": "bcf14074c928a02f2a501cc0c552772e0ad4227b9ecc87cd7371ca04a82e942a",
       "statement_count": 1,
       "table_name": "rag_documents"
+    },
+    {
+      "destructive": false,
+      "name": "20261227_7274_personal_documents",
+      "sha256": "664559129a4f780b4f9fe79bb8fb322a6f891c3cb443af799daba7b87285942f",
+      "statement_count": 1,
+      "table_name": "rag_documents"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "85a7ee40d7892618f01c39f3e027097078eb60f328dc1e6ffe1b9625695742a3",
-  "statement_count": 220
+  "sha256": "c83dd0da64699f7b74cc14f5a7bf3c071eb0940cbd3146c0b45458faff99967d",
+  "statement_count": 221
 }

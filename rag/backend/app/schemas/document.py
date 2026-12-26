@@ -37,6 +37,7 @@ from app.rag.kb_adapter_config import (
     KnowledgeBaseIngestionConfig,
     reject_roadmap_parser_backend_input,
 )
+from app.rag.personal_documents import PERSONAL_DOCUMENT_LABEL
 from app.schemas.classification import (
     CLASSIFICATION_CATEGORY_KEYS,
     normalize_category_value,
@@ -361,6 +362,14 @@ class DocumentSummary(BaseModel):
     # 文書の分類と、文書の情報か取り込みが最後に変わった時刻(#7271)。一覧の API だけが埋める。
     classification: DocumentClassification | None = None
     updated_at: UtcDatetime | None = None
+    # 個人用の資料か(#7274)。持ち主の UUID は応答に出さない(画面は表示名だけを出す)。
+    personal: bool = False
+    owner_user_uuid: str | None = Field(default=None, exclude=True, repr=False)
+
+    @property
+    def audit_name(self) -> str:
+        """監査ログ・後始末の記録に残す名前(個人用の資料はファイル名を残さない。#7274)。"""
+        return PERSONAL_DOCUMENT_LABEL if self.personal else self.file_name
 
     @computed_field  # type: ignore[prop-decorator]
     @property

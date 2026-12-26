@@ -93,6 +93,8 @@ CREATE TABLE rag_documents (
     superseded_at            TIMESTAMP WITH TIME ZONE,
     -- 文書の情報(分類・新しい版・所属)を最後に変えた時刻(#7271)。取り込みはレシピの行に持つ。
     info_updated_at          TIMESTAMP WITH TIME ZONE,
+    -- 個人用の資料の持ち主(#7274)。NULL は共通の資料。所属するナレッジベースの持ち主と同じ値。
+    owner_user_uuid          VARCHAR2(64),
     -- 既定のレシピの抽出の本文(空白を除く)の sha256(#5313)。
     -- 書式だけ違う同じ内容の文書を重複にする。
     extracted_text_sha256    CHAR(64),
@@ -118,6 +120,8 @@ CREATE INDEX rag_documents_status_uploaded_idx
 
 CREATE INDEX rag_documents_tenant_status_uploaded_idx
     ON rag_documents (tenant_id_hash, status, uploaded_at DESC);
+
+CREATE INDEX rag_documents_owner_idx ON rag_documents (owner_user_uuid);
 
 -- section: document_recipes
 CREATE TABLE rag_document_recipes (
@@ -167,6 +171,8 @@ CREATE TABLE rag_knowledge_bases (
     default_search_mode   VARCHAR2(16) DEFAULT 'hybrid' NOT NULL,
     retrieval_config      JSON,
     wiki_build_actor_uuid VARCHAR2(64),
+    -- 個人用のナレッジベースの持ち主(#7274)。NULL は共通のナレッジベース。
+    owner_user_uuid       VARCHAR2(64),
     extraction_fields     JSON,
     created_at            TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at            TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
@@ -185,6 +191,9 @@ CREATE UNIQUE INDEX rag_knowledge_bases_tenant_name_uidx
 
 CREATE INDEX rag_knowledge_bases_tenant_status_idx
     ON rag_knowledge_bases (tenant_id_hash, status, updated_at DESC);
+
+CREATE UNIQUE INDEX rag_knowledge_bases_owner_uidx
+    ON rag_knowledge_bases (owner_user_uuid);
 
 CREATE TABLE rag_document_knowledge_bases (
     knowledge_base_id        VARCHAR2(64) NOT NULL,

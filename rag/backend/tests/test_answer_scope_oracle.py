@@ -36,7 +36,21 @@ async def _indexed_document(
         duplicate_of_document_id=duplicate_of_document_id,
         knowledge_base_ids=knowledge_base_ids,
     )
-    document_id = detail.id
+    await _index_document(client, detail.id, chunks, embeddings)
+    if large_category is not None:
+        await client.save_document_classification(
+            detail.id, DocumentClassification(large_category=large_category)
+        )
+    return detail.id
+
+
+async def _index_document(
+    client: OracleClient,
+    document_id: str,
+    chunks: list[Chunk],
+    embeddings: list[list[float]] | None = None,
+) -> None:
+    """登録済みの文書に、検索に出している版を作る。"""
     recipes = await client.list_document_recipes(document_id)
     recipe_id = str(recipes[0]["recipe_id"])
     chunk_set_id = f"cs_scope_{uuid4().hex[:16]}"
@@ -61,11 +75,6 @@ async def _indexed_document(
         materialized_revision=int(str(recipes[0].get("config_revision") or 1)),
     )
     await client.update_document_status(document_id, FileStatus.INDEXED)
-    if large_category is not None:
-        await client.save_document_classification(
-            document_id, DocumentClassification(large_category=large_category)
-        )
-    return document_id
 
 
 def _chunk(index: int, text: str, section_path: str | None = None) -> Chunk:

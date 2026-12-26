@@ -388,10 +388,12 @@ def test_scoped_read_without_context_warns_once(
         second = contextvars.Context().run(_read_document_scope_without_context)
     assert "1 = 0" in first and "1 = 0" in second
     warnings = [record for record in caplog.records if record.message == "no_access_context_read"]
-    # 文書の条件は文書と KB の範囲の 2 つを読む。2 回読んでも、読み手ごとに 1 回だけ出す。
+    # 文書の条件は、文書・KB・個人用の資料の範囲の 3 つを読む。
+    # 2 回読んでも、読み手ごとに 1 回だけ出す。
     assert sorted(str(getattr(record, "reader", "")) for record in warnings) == [
         "document_scope",
         "knowledge_base_scope",
+        "personal_scope",
     ]
 
 

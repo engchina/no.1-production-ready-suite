@@ -98,6 +98,7 @@ from app.rag.model_call_record import (
     seal_model_calls,
 )
 from app.rag.observability import elapsed_ms, new_trace_id
+from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.pipeline import (
     EXPANDED_FLOW,
     ChatTurn,
@@ -112,6 +113,7 @@ from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import (
     caller_owns,
     current_audit_request_context,
+    personal_documents_in_scope,
 )
 from app.rag.run_history import RunRecorder
 from app.rag.saved_evidence import readable_document_ids, visible_citations, withhold_saved_answer
@@ -320,6 +322,7 @@ def _to_chat_message(
         clarification=_saved_clarification(message),
         file_scope=_visible_file_scope(message, readable_documents),
         filters=_saved_filters(message),
+        personal_documents=(message.file_scope or {}).get(PERSONAL_DOCUMENTS_KEY) is True,
         # 回答に付けた注意書き（終わった回答だけ。#2405）。
         notice=message.answer_notice if message.status == "COMPLETE" else None,
         sent_by_owner=sent_by_owner,
@@ -1173,6 +1176,7 @@ async def _prepare_chat_turn(
             filters=scope_filters,
             required_document_ids=required_documents,
             resend_of_trace_id=file_scope.source_trace_id if file_scope is not None else None,
+            include_personal_documents=request.include_personal_documents,
             model_id=request.model_ids[0] if request.model_ids else None,
             top_k=request.top_k,
             search_answer_profile_id=search_answer_profile_id,
@@ -1198,6 +1202,9 @@ async def _prepare_chat_turn(
         else None,
         question_gate=gate,
     )
+    if personal_documents_in_scope():
+        # 使った範囲を質問の記録に残す（#7274）。
+        file_scope_record = {**(file_scope_record or {}), PERSONAL_DOCUMENTS_KEY: True}
     if file_scope is None and excluded:
         # 新しく打った質問は通常の入口（登録済みQ&A・業務ガイドを含む）を通し、検索の範囲から
         # 会話で外している資料だけを除く。

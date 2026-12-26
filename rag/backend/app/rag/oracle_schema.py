@@ -1664,6 +1664,13 @@ END;
             sql=document_info_updated_at_migration_sql(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261227_7274_personal_documents",
+            table_name="rag_documents",
+            sql=personal_documents_migration_sql(),
+        )
+    )
     return sections
 
 
@@ -2882,6 +2889,36 @@ BEGIN
             'ALTER TABLE rag_documents ADD (info_updated_at TIMESTAMP WITH TIME ZONE)';
     END IF;
 END;
+/"""
+
+
+def personal_documents_migration_sql() -> str:
+    """個人用の資料の持ち主の列と索引を無ければ足す（#7274）。
+
+    列と索引を足すだけでデータは変えない。既存の文書・ナレッジベースは NULL（共通の資料）のまま。
+    一意の索引は NULL の行を含まないので、共通のナレッジベースには効かない。
+    """
+    columns = "\n".join(
+        f"""    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = '{table.upper()}' AND column_name = 'OWNER_USER_UUID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE {table} ADD (owner_user_uuid VARCHAR2(64))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = '{index.upper()}';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE {kind} {index} ON {table} (owner_user_uuid)';
+    END IF;
+"""
+        for table, kind, index in (
+            ("rag_knowledge_bases", "UNIQUE INDEX", "rag_knowledge_bases_owner_uidx"),
+            ("rag_documents", "INDEX", "rag_documents_owner_idx"),
+        )
+    )
+    return f"""DECLARE
+    v_count NUMBER;
+BEGIN
+{columns}END;
 /"""
 
 
