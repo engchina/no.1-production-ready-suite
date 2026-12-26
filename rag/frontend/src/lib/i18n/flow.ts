@@ -229,6 +229,7 @@ export const flowJa = {
   "flow.preview.before": "処理前",
   "flow.preview.after": "処理後",
   "flow.preview.download": "ダウンロード",
+  "flow.preview.loadError": "プレビューを読み込めませんでした。",
   "flow.preview.preparedUnavailable": "処理後ファイルがありません。ファイル準備を再実行してください。",
   "flow.preview.preparedSkipped": "ファイル準備は変換されていないため、処理後ファイルはありません。",
   "flow.step.preprocess": "ファイル準備",

@@ -129,6 +129,31 @@ test("閲覧だけの利用者に、範囲の外の文書は無い文書とし�
   }
 });
 
+test("閲覧だけの利用者の画面は、レシピの失敗を再試行でき、再処理のための絞り込みの URL を無視する", async ({ page }) => {
+  await mockDocumentView(page);
+  let fail = true;
+  await page.route("**/api/documents/doc-1/recipes", (route) =>
+    fail ? route.fulfill({ status: 503, json: { data: null, error_messages: ["データベースに接続できません。"], warning_messages: [] } }) : route.fallback());
+  await page.goto("/documents/doc-1");
+  const pane = page.getByTestId("document-preview-pane");
+  await expect(pane.getByRole("button", { name: "再試行" })).toBeVisible({ timeout: 15_000 });
+  await expect(pane.getByText("このファイル形式はプレビューに対応していません。")).toHaveCount(0);
+  await expect(pane.getByTestId("source-download")).toBeVisible();
+  fail = false;
+  await pane.getByRole("button", { name: "再試行" }).click();
+  await expect(pane.locator('img[src*="/preview-pages/1"]').first()).toBeVisible();
+
+  const lists: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/documents") lists.push(url.search);
+  });
+  await page.goto("/file-list?language_pack_status=different&current_release_id=old");
+  await expect(page.getByRole("link", { name: "手引き A.docx" })).toBeVisible();
+  expect(lists.length).toBeGreaterThan(0);
+  expect(lists.filter((search) => /language_pack_status|current_release_id/.test(search))).toEqual([]);
+});
+
 test("文書インデックスの権限があれば、閲覧の権限を足しても操作は今までどおり出る", async ({ page }) => {
   const { views } = await mockDocumentView(page, [...VIEW_ONLY, "menu.file_list"]);
   await page.goto("/file-list");

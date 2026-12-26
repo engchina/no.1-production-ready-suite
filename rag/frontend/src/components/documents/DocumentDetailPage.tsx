@@ -8,7 +8,7 @@ import { formatBytes, formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { recipeQueueWait } from "@/lib/ingestion-queue";
 import { confirmPendingLeave } from "@/lib/leave-guard";
-import { useDocument, useDocumentRecipes } from "@/lib/queries";
+import { initialLoadError, useDocument, useDocumentRecipes } from "@/lib/queries";
 import { canUseDocumentWorkspace } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { DocumentReadOnlyView } from "./DocumentReadOnlyView";
@@ -95,6 +95,8 @@ export function DocumentDetailPage({ documentId }: { documentId: string }) {
           <DocumentReadOnlyView
             document={doc}
             recipe={selectedRecipe}
+            recipeError={initialLoadError(recipesQuery)}
+            onRetryRecipe={() => void recipesQuery.refetch()}
             focusPage={Number(searchParams.get("page")) || null}
           />
         )}

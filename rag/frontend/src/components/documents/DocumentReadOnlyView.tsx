@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { cn, InfoChip, SourceDownloadLink } from "@production-ready/ui";
 
+import { ApiErrorState } from "@/components/StateViews";
 import { api, type DocumentDetail, type DocumentRecipeView } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { classificationSummary } from "./DocumentClassificationFields";
@@ -16,11 +17,16 @@ import { useDocumentSummary } from "./useDocumentSummary";
 export function DocumentReadOnlyView({
   document,
   recipe,
+  recipeError,
+  onRetryRecipe,
   focusPage,
 }: {
   document: DocumentDetail;
   /** 変換したファイル（Office の PDF など）を出すためのレシピ。 */
   recipe: DocumentRecipeView | null;
+  /** レシピを読めなかった失敗。変換したファイルの有無が分からないので、プレビューの代わりに出す。 */
+  recipeError: unknown;
+  onRetryRecipe: () => void;
   focusPage: number | null;
 }) {
   const summary = useDocumentSummary(document.id, false);
@@ -67,17 +73,21 @@ export function DocumentReadOnlyView({
               }
             />
           </div>
-          <DocumentPreview
-            documentId={document.id}
-            recipeId={recipe?.recipe_id ?? null}
-            fileName={document.file_name}
-            sourceProfile={document.source_profile}
-            preparedArtifact={recipe?.preprocess_artifact ?? null}
-            extractionRevision={recipe?.active_extraction_recipe_id ?? null}
-            showFallbackDownload={false}
-            focusPage={focusPage}
-            sizing="bounded"
-          />
+          {recipeError ? (
+            <ApiErrorState error={recipeError} fallback={t("flow.preview.loadError")} onRetry={onRetryRecipe} />
+          ) : (
+            <DocumentPreview
+              documentId={document.id}
+              recipeId={recipe?.recipe_id ?? null}
+              fileName={document.file_name}
+              sourceProfile={document.source_profile}
+              preparedArtifact={recipe?.preprocess_artifact ?? null}
+              extractionRevision={recipe?.active_extraction_recipe_id ?? null}
+              showFallbackDownload={false}
+              focusPage={focusPage}
+              sizing="bounded"
+            />
+          )}
         </section>
         {showSummary ? (
           <DocumentSummaryPanel documentId={document.id} controller={summary} canRegenerate={false} />

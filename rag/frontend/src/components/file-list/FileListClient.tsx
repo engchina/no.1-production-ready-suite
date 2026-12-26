@@ -147,7 +147,7 @@ export function FileListClient() {
   const [languageParams, setLanguageParams] = useSearchParams();
   const rawRelation = languageParams.get("language_pack_status");
   const languageRelation = !canEdit ? undefined : rawRelation && (LANGUAGE_PACK_DOCUMENT_STATUSES as readonly string[]).includes(rawRelation) ? rawRelation as LanguagePackDocumentStatus : view.languagePackStatus;
-  const languageReleaseId = languageParams.get("current_release_id") ?? view.languagePackReleaseId;
+  const languageReleaseId = canEdit ? (languageParams.get("current_release_id") ?? view.languagePackReleaseId) : undefined;
   const languageScope = { language_pack_status: languageRelation, current_release_id: languageReleaseId };
   const setLanguageRelation = (value: string) => {
     setLanguageParams((current) => { const next = new URLSearchParams(current); next.delete("current_release_id"); if (value === "ALL") next.delete("language_pack_status"); else next.set("language_pack_status", value); return next; });
@@ -155,12 +155,12 @@ export function FileListClient() {
   };
   const languageLinkApplied = useRef(false);
   useEffect(() => {
-    if (languageLinkApplied.current || !rawRelation || !["current", "equivalent", "different", "unrecorded"].includes(rawRelation)) return;
+    if (!canEdit || languageLinkApplied.current || !rawRelation || !["current", "equivalent", "different", "unrecorded"].includes(rawRelation)) return;
     languageLinkApplied.current = true;
     const releaseId = languageParams.get("current_release_id") ?? undefined;
     // 件数からの対象リンクは、以前の検索語・KB・状態を混ぜず同じ対象集合を開く。
     setView((current) => ({ ...current, offset: 0, q: "", filter: "ALL", knowledgeBaseId: "ALL", languagePackStatus: rawRelation as LanguagePackDocumentStatus, languagePackReleaseId: releaseId }));
-  }, [rawRelation, languageParams, setView]);
+  }, [canEdit, rawRelation, languageParams, setView]);
   const setFilter = (next: FileListFilter) => setView((current) => ({ ...current, filter: next }));
   const setQ = (next: string) => setView((current) => ({ ...current, q: next }));
   const setKnowledgeBaseId = (next: string) =>

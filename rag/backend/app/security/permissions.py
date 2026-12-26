@@ -388,7 +388,8 @@ def _any(*codes: str) -> frozenset[str]:
 _DOCUMENT_WORKSPACE = _any(MENU_UPLOAD, MENU_FILE_LIST)
 # 文書の要約・レシピ・原本表示は、文書ワークスペースと引用カードのプレビュー（検索・チャット・
 # KB の詳細の Wiki の図）が使う。文書の詳細の画面はワークスペース専用の API も使うため、
-# frontend は `_DOCUMENT_WORKSPACE` の権限がある利用者にだけ詳細へのリンクを出す（#303）。
+# frontend は `_DOCUMENT_WORKSPACE` か「文書の閲覧」（読み取りだけの詳細。D-7272）の権限がある
+# 利用者にだけ詳細へのリンクを出す（#303）。
 _DOCUMENT_VIEW = _any(MENU_UPLOAD, MENU_FILE_LIST, MENU_SEARCH, MENU_CHAT, MENU_KNOWLEDGE_BASES)
 _KNOWLEDGE_BASE_READ = _any(
     MENU_UPLOAD,
