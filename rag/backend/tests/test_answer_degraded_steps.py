@@ -733,13 +733,11 @@ def attachment_service() -> Iterator[Any]:
 def test_chat_attachment_rerank_failure_is_recorded(attachment_service: Any, fail: bool) -> None:
     import asyncio
 
-    from app.rag.chat_attachments import attachment_units, select_attachment_units
+    from app.rag.chat_attachments import attachment_evidence
     from app.rag.degraded_steps import DegradedSteps
     from tests.test_chat_attachments import CSV, _upload
 
-    _upload(attachment_service, "b.csv", CSV * 5, "conv-large")
-    toolset = attachment_service.toolset("conv-large")
-    units = attachment_units(toolset.records, toolset.parsed)
+    _upload(attachment_service, "b.csv", CSV * 40, "conv-large")
 
     async def rerank(question: str, documents: list[str], top_n: int) -> list[tuple[int, float]]:
         if fail:
@@ -748,8 +746,8 @@ def test_chat_attachment_rerank_failure_is_recorded(attachment_service: Any, fai
 
     degraded = DegradedSteps()
     selected = asyncio.run(
-        select_attachment_units(
-            "A-25", units, rerank=rerank, report_degraded=degraded.record_degraded
+        attachment_evidence(
+            "A-25", "conv-large", rerank=rerank, report_degraded=degraded.record_degraded
         )
     )
 
@@ -807,6 +805,7 @@ async def test_chat_attachments_failure_reaches_answer_diagnostics(
 ) -> None:
     """会話の添付を読めないときは添付なしで回答を続け、回答の診断に出す(添付が無いときは出さない)。"""
     import rag_engine.adapters.oci as engine_oci
+    from pr_system_settings.chat_attachments import ChatAttachmentToolset
 
     from app.rag import chat_attachments
     from app.rag.pipeline import RagPipeline
@@ -819,7 +818,7 @@ async def test_chat_attachments_failure_reaches_answer_diagnostics(
         def toolset(self, conversation_id: str, *, observe: bool = True) -> Any:
             if fail:
                 raise Boom(SECRET)
-            return None
+            return ChatAttachmentToolset([], cast(Any, None))
 
     monkeypatch.setattr(engine_oci, "parse_text_response", _fake_llm)
     chat_attachments.set_chat_attachment_service(Service())  # type: ignore[arg-type]

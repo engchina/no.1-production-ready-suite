@@ -33,7 +33,7 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
 )
-from pr_system_settings.chat_attachments import ChatAttachmentReference
+from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
 from starlette.concurrency import run_in_threadpool
 
@@ -118,6 +118,7 @@ from app.rag.search_answer_profile_knowledge import load_runtime_knowledge_paylo
 from app.rag.signed_url import SignedUrlUnavailableError
 from app.rag.stored_answer import (
     answer_format_record,
+    attachment_notices_record,
     stored_citation,
     stored_citations,
 )
@@ -315,6 +316,11 @@ def _to_chat_message(
             "" if sent_by_owner else (sender_names or {}).get(message.user_id_hash or "", "")
         ),
         attachments=_saved_attachments(message),
+        attachment_notices=(
+            [AttachmentNotice.model_validate(item) for item in message.attachment_notices]
+            if message.status == "COMPLETE"
+            else []
+        ),
         # 回答のモデルへ添付した根拠の画像の件数（終わった回答だけ。#3444）。
         answer_attached_images=(
             message.answer_attached_images if message.status == "COMPLETE" else 0
@@ -1333,6 +1339,9 @@ async def _generate_chat_answer(
             answer_notice=result.notice,
             answer_format=answer_format_record(
                 (result.diagnostics.answer or {}).get("answer_format")
+            ),
+            attachment_notices=attachment_notices_record(
+                (result.diagnostics.answer or {}).get("attachment_notices")
             ),
             approved_faq_answer=is_approved_faq_answer(result.diagnostics.answer),
             answer_citation_missing=(result.diagnostics.answer or {}).get("citation_missing")

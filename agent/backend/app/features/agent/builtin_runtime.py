@@ -3383,7 +3383,9 @@ def build_sdk_agent(
             "必要なツールを利用できません。" + "\n" + "\n".join(tool_warnings),
         )
     target = resolve_model_target(model_id)
-    attachments = thread_attachment_toolset(thread_id)
+    attachments = thread_attachment_toolset(
+        thread_id, functools.partial(runtime_repository.note_attachment_notice, run_id)
+    )
     mcp_tools, warnings = discover_mcp_tools(
         skill_ids,
         context=ToolInvocationContext(run_id=run_id, agent_id=agent_id, user_uuid=user_uuid),

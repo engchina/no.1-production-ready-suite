@@ -76,7 +76,7 @@ def _service(
     product: Any = "agent",
     store: InMemoryChatAttachmentStore | None = None,
 ) -> ChatAttachmentService:
-    async def reader(data: bytes, media_type: str) -> str:
+    async def reader(data: bytes, media_type: str, prompt: str) -> str:
         assert media_type == "image/png"
         return image_text or ""
 
@@ -84,7 +84,7 @@ def _service(
         store or InMemoryChatAttachmentStore(),
         product=product,
         settings=lambda: settings or SimpleNamespace(),
-        image_reader=lambda: reader if image_text is not None else None,
+        image_reader=reader if image_text is not None else None,
         image_model_id=lambda: "vision-model" if image_text is not None else None,
         clock=clock or _Clock(),
     )
@@ -264,7 +264,7 @@ def test_limits_clamp_settings() -> None:
             chat_attachment_max_files="x",
         )
     )
-    assert (limits.ttl_hours, limits.max_bytes, limits.max_files) == (1, 100 * 1024 * 1024, 10)
+    assert (limits.ttl_hours, limits.max_bytes, limits.max_files) == (1, 100 * 1024 * 1024, 5)
 
 
 def test_upload_rejects_too_large_and_too_many() -> None:
@@ -272,7 +272,7 @@ def test_upload_rejects_too_large_and_too_many() -> None:
         settings=SimpleNamespace(chat_attachment_max_bytes=1024 * 1024, chat_attachment_max_files=2)
     )
     with pytest.raises(ChatAttachmentError) as caught:
-        _upload(service, ALICE, "a.txt", b"x" * (1024 * 1024 + 1))
+        _upload(service, ALICE, "a.txt", b"x" * (1024 * 1024))
     assert caught.value.status_code == 413
     _upload(service, ALICE, "a.txt", b"one")
     _upload(service, ALICE, "b.txt", b"two")
@@ -431,10 +431,7 @@ def test_list_tool_returns_outline_without_bodies() -> None:
         }
     ]
     assert "text" not in str(result)
-    assert (
-        f"- b.xlsx（attachment_id={sheet_id}、種類=excel、シート「一覧」2 行）"
-        in toolset.index_lines()
-    )
+    assert f"- b.xlsx（attachment_id={sheet_id}、種類=excel、シート 1）" in toolset.index_lines()
 
 
 def test_read_section_pages_through_text() -> None:

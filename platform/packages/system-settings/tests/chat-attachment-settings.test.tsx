@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 function settings(overrides: Partial<ChatAttachmentSettingsData> = {}): ChatAttachmentSettingsData {
-  return { enabled: false, max_bytes: 20 * 1024 * 1024, max_files: 10, ttl_hours: 24, ...overrides };
+  return { enabled: false, max_bytes: 50 * 1024 * 1024, max_files: 5, ttl_hours: 24, ...overrides };
 }
 
 async function flush() {
@@ -71,8 +71,8 @@ describe("ChatAttachmentSettingsPage", () => {
     expect(host.textContent).toContain("準備中のため、有効にできません。");
     expect(host.querySelector('button[type="submit"]')).toBeNull();
     const limits = host.querySelector('[data-testid="chat-attachments-limits"]')!.textContent ?? "";
-    expect(limits).toContain("20 MB");
-    expect(limits).toContain("10 件");
+    expect(limits).toContain("50 MB");
+    expect(limits).toContain("5 件");
     expect(limits).toContain("最後に使ってから 24 時間");
     await act(async () => toggle().click());
     expect(toggle().getAttribute("aria-checked")).toBe("false");

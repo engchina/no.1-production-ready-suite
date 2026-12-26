@@ -14,7 +14,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from pr_system_settings.chat_attachments import ChatAttachmentError, ChatAttachmentService
+from pr_system_settings.chat_attachments import (
+    ChatAttachmentError,
+    ChatAttachmentService,
+    ReadControl,
+)
 from pr_system_settings.chat_attachments.models import (
     AttachmentReadResult,
     ChatAttachmentRecord,
@@ -75,11 +79,13 @@ class Uploads:
         worker = self.open()
         old = worker._extract
 
-        def pause(record: ChatAttachmentRecord, content: bytes) -> ParsedAttachment:
+        def pause(
+            record: ChatAttachmentRecord, content: bytes, control: ReadControl
+        ) -> ParsedAttachment:
             started.set()
             if not finish.wait(30):
                 raise TimeoutError
-            return old(record, b"late")
+            return old(record, b"late", control)
 
         result: list[AttachmentReadResult] = []
         with pytest.MonkeyPatch.context() as patch, ThreadPoolExecutor(1) as pool:

@@ -6,7 +6,7 @@ import { expectNoPageOverflow, mockLocalAuth, selectSearchAnswerProfile } from "
 // 送った質問の下に添付の名前、回答の根拠に添付の箇所（原文のプレビューは開かない）を出す。
 
 const LIMITS = {
-  max_bytes: 20 * 1024 * 1024,
+  max_bytes: 50 * 1024 * 1024,
   max_files: 10,
   ttl_hours: 24,
   accept: [".pdf", ".csv", ".xlsx", ".png"],

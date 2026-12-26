@@ -83,6 +83,7 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     RunExecutorFilter,
 )
+from pr_system_settings.chat_attachments import AttachmentNotice, ReadControl
 from pr_system_settings.model import enterprise_ai_connection, enterprise_ai_model_catalog
 from pydantic import BaseModel, ValidationError
 from pydantic import Field as PydanticField
@@ -112,6 +113,7 @@ from .chat_attachments import (
     active_attachment_context,
     attachment_context,
     executable_with_attachments,
+    execution_context,
     referenced_tables,
     use_attachment_context,
     validation_sql,
@@ -4071,6 +4073,8 @@ class OthersContentForbiddenError(Exception):
 
 # 会話の名前の上限（RAG・Agent の会話名と同じ。#1817）。
 SQL_CHAT_TITLE_MAX_LENGTH = 80
+# 添付の解析の途中で、別の worker が受けた停止の要求を読む間隔（秒）。
+JOB_STOP_PROBE_SECONDS = 2.0
 
 
 @dataclass
@@ -4138,6 +4142,8 @@ class StoredJob:
     # MCP に返す確認の状態（`RequirementOutput` の形）。
     requirement_outcome: JobRequirementOutcome = ""
     requirement_result: dict[str, Any] | None = None
+    # 使わなかった・一部だけ使った添付（3 製品で同じ形。#7123）。
+    attachment_notices: list[AttachmentNotice] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -6166,6 +6172,7 @@ class Nl2SqlService:
             "attempt": job.attempt,
             "requirement_outcome": job.requirement_outcome,
             "requirement_result": job.requirement_result,
+            "attachment_notices": [item.model_dump(mode="json") for item in job.attachment_notices],
             # 他 worker / 再起動後の読込側が「更新が途絶えた in-flight job」を判定する基準。
             "updated_at": _utc_now(),
         }
@@ -6336,6 +6343,10 @@ class Nl2SqlService:
                 if isinstance(data.get("requirement_result"), Mapping)
                 else None
             ),
+            attachment_notices=[
+                AttachmentNotice.model_validate(item)
+                for item in data.get("attachment_notices") or []
+            ],
         )
 
     def get_catalog(self) -> SchemaCatalog:
@@ -9787,6 +9798,7 @@ class Nl2SqlService:
                 trace_dropped_spans=job.trace_dropped_spans,
                 business_release_id=job.business_release_id,
                 attachments=list(job.request.attachments),
+                attachment_notices=list(job.attachment_notices),
                 status=job.status,
                 profile_id=job.request.profile_id or "default",
                 question=job.request.question,
@@ -10344,7 +10356,7 @@ class Nl2SqlService:
         with (
             actor_scope(actor_user_uuid, is_system_admin=actor_is_system_admin),
             # 会話の添付の表（#2517）を参照する SQL も、生成のときと同じ表で実行する。
-            use_attachment_context(attachment_context(job.conversation_id, job.request.question)),
+            use_attachment_context(execution_context(job.conversation_id, result.generated_sql)),
         ):
             data = self._run_chat_sql(
                 job_id=job.job_id,
@@ -23736,6 +23748,34 @@ class Nl2SqlService:
             job = self._jobs.get(job_id)
             return bool(job is not None and job.cancel_requested)
 
+    def _job_stop_probe(self, job_id: str) -> Callable[[], bool]:
+        """長い処理の途中で停止の要求を確かめる関数（別の worker が受けた要求は 2 秒ごとに読む）。
+
+        ここでは止めるだけにし、取消・実行権の喪失の扱いは次の stage の境界で決める。
+        """
+        checked_at = time.monotonic()
+        stopped = False
+
+        def probe() -> bool:
+            nonlocal checked_at, stopped
+            if stopped or self._job_cancel_requested(job_id):
+                return True
+            if time.monotonic() - checked_at < JOB_STOP_PROBE_SECONDS:
+                return False
+            checked_at = time.monotonic()
+            try:
+                stopped = self._assert_job_execution(job_id, probe_cancel=True)
+            except JobExecutionLost:
+                stopped = True
+            except Exception:
+                # 一時障害では止めない（次の確認か stage の境界で確かめる）。
+                logger.warning(
+                    "nl2sql_job_stop_probe_failed", exc_info=True, extra={"job_id": job_id}
+                )
+            return stopped
+
+        return probe
+
     def _job_progress_listener(
         self,
         job_id: str,
@@ -23850,16 +23890,26 @@ class Nl2SqlService:
                 chat_turn = pending.request.is_chat_turn
                 conversation_id = pending.conversation_id
                 question = pending.request.question
-            # 会話の添付の表と文書（#2517）。SQL の生成・検証・実行が読む（lock の外で読む）。
-            attachments = (
-                attachment_context(conversation_id, question) if chat_turn else AttachmentContext()
-            )
             with (
                 self._keep_job_lease_alive(job_id),
                 actor_scope(actor_user_uuid, is_system_admin=actor_is_system_admin),
-                use_attachment_context(attachments),
             ):
-                self._run_job(job_id)
+                # 会話の添付の表と文書（#2517）。SQL の生成・検証・実行が読む。初めて読む添付の
+                # 解析は時間がかかるので、lease を延ばしながら、停止の要求を見て読む（lock の外）。
+                attachments = (
+                    attachment_context(
+                        conversation_id,
+                        question,
+                        control=ReadControl(cancelled=self._job_stop_probe(job_id)),
+                    )
+                    if chat_turn
+                    else AttachmentContext()
+                )
+                with self._lock:
+                    if (current := self._jobs.get(job_id)) is not None:
+                        current.attachment_notices = list(attachments.notices)
+                with use_attachment_context(attachments):
+                    self._run_job(job_id)
         except JobExecutionLost:
             finish_operation_trace(job_id, status="cancelled")
             logger.info("nl2sql_job_execution_lost", extra={"job_id": job_id})

@@ -19,7 +19,7 @@ const profile = {
 };
 const now = "2026-10-02T22:00:00Z";
 const LIMITS = {
-  max_bytes: 20 * 1024 * 1024,
+  max_bytes: 50 * 1024 * 1024,
   max_files: 10,
   ttl_hours: 24,
   accept: [".csv", ".xlsx", ".pdf"],

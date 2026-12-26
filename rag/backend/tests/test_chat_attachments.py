@@ -1,7 +1,7 @@
 """チャットの添付（会話の期間だけ使う作業ファイル。#2517）。
 
-- 添付の節・行を根拠の候補に分け、質問に関係する箇所を選ぶ（小さな添付はすべて、rerank、失敗したら
-  文字の一致）。根拠は検索の chunk と同じ形で、保存した引用にも添付の印が残る。
+- 質問に使う箇所の選び方は platform の共通の処理（`test_chat_attachment_reading`）。ここでは、選んだ
+  箇所が検索の chunk と同じ形になり、保存した引用にも添付の印が残ることを確かめる。
 - 回答の検索は、添付の根拠の候補を検索の結果の先頭に 1 回だけ足す（ナレッジベースに当たりが
   無くても）。
 - チャットの送信: 添付を会話に結び付け、質問に添付の名前を残し、回答に会話の添付を渡す。
@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import json
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -37,9 +38,7 @@ from app.main import app
 from app.rag import chat_attachments
 from app.rag.chat_attachments import (
     ATTACHMENT_METADATA_KEY,
-    attachment_chunk,
-    attachment_units,
-    select_attachment_units,
+    attachment_evidence,
 )
 from app.rag.stored_answer import stored_citation
 from app.schemas.search import RetrievedChunk, SearchRequest
@@ -63,8 +62,15 @@ ALICE = _Principal("user-a")
 
 def _service() -> ChatAttachmentService:
     return ChatAttachmentService(
-        InMemoryChatAttachmentStore(), product="rag", settings=lambda: SimpleNamespace()
+        InMemoryChatAttachmentStore(),
+        product="rag",
+        settings=lambda: SimpleNamespace(),
+        parse=lambda name, data, kind, _control: parsing.parse_document(name, data, kind),
     )
+
+
+def _evidence(question: str, conversation_id: str, **kwargs: Any) -> list[RetrievedChunk]:
+    return asyncio.run(attachment_evidence(question, conversation_id, rerank=None, **kwargs))
 
 
 def _upload(service: ChatAttachmentService, name: str, data: str, conversation_id: str) -> str:
@@ -92,53 +98,9 @@ def service(monkeypatch: MonkeyPatch) -> Iterator[ChatAttachmentService]:
 # ---- 根拠の候補 ----
 
 
-def test_units_split_sections_and_group_rows(service: ChatAttachmentService) -> None:
-    _upload(service, "a.md", TEXT, "conv-1")
-    _upload(service, "b.csv", CSV, "conv-1")
-    toolset = service.toolset("conv-1")
-    units = attachment_units(toolset.records, toolset.parsed)
-    titles = [unit.section_title for unit in units if unit.sheet_name is None]
-    assert titles == ["第一章", "第二章"]
-    rows = [unit for unit in units if unit.sheet_name is not None]
-    assert [(unit.row_start, unit.row_end) for unit in rows] == [(1, 20), (21, 30)]
-    assert rows[0].text.splitlines()[1] == "行 1: コード: A-1 / 名前: 品目1 / 金額: 100"
-
-
-def test_small_attachments_are_all_used_and_large_ones_are_ranked(
-    service: ChatAttachmentService,
-) -> None:
-    _upload(service, "small.txt", "短い本文", "conv-small")
-    small = service.toolset("conv-small")
-    selected = asyncio.run(
-        select_attachment_units("質問", attachment_units(small.records, small.parsed), rerank=None)
-    )
-    assert [unit.text for unit, _ in selected] == ["短い本文"]
-
-    _upload(service, "b.csv", CSV * 5, "conv-large")
-    large = service.toolset("conv-large")
-    units = attachment_units(large.records, large.parsed)
-    calls: list[tuple[str, int]] = []
-
-    async def rerank(question: str, documents: list[str], top_n: int) -> list[tuple[int, float]]:
-        calls.append((question, top_n))
-        return [(3, 0.9), (0, 0.5)]
-
-    ranked = asyncio.run(select_attachment_units("品目の金額", units, rerank=rerank))
-    assert calls == [("品目の金額", 6)]
-    assert [unit for unit, _ in ranked] == [units[3], units[0]]
-
-    async def broken(question: str, documents: list[str], top_n: int) -> list[tuple[int, float]]:
-        raise RuntimeError("rerank unavailable")
-
-    fallback = asyncio.run(select_attachment_units("A-25", units, rerank=broken))
-    assert fallback and "A-25" in fallback[0][0].text
-
-
 def test_attachment_chunk_is_a_citable_evidence(service: ChatAttachmentService) -> None:
     attachment_id = _upload(service, "a.md", TEXT, "conv-1")
-    toolset = service.toolset("conv-1")
-    unit = attachment_units(toolset.records, toolset.parsed)[1]
-    chunk = attachment_chunk(unit, 0.8)
+    chunk = _evidence("質問", "conv-1")[1]
     assert chunk.document_id == f"attachment:{attachment_id}"
     assert chunk.file_name == "a.md"
     assert chunk.metadata[ATTACHMENT_METADATA_KEY] == attachment_id
@@ -195,8 +157,7 @@ def test_attachment_evidence_is_not_counted_by_the_document_cap_through_engine_r
     from app.rag.answer_engine import _stored_child
 
     _upload(service, "b.csv", CSV, "conv-1")
-    toolset = service.toolset("conv-1")
-    unit = attachment_units(toolset.records, toolset.parsed)[0]
+    attachment = _evidence("質問", "conv-1")[0]
     document = RetrievedChunk(
         document_id="doc-1",
         chunk_id="doc-1:c1",
@@ -206,7 +167,7 @@ def test_attachment_evidence_is_not_counted_by_the_document_cap_through_engine_r
         metadata={},
     )
     records = []
-    for chunk, relevance in ((document, 0.9), (attachment_chunk(unit, 0.3), 0.3)):
+    for chunk, relevance in ((document, 0.9), (attachment, 0.3)):
         record = _stored_chunk_answer_record(_stored_child(chunk, rrf_score=1.0))
         record.metadata["rerank"] = {"relevance_score": relevance}
         records.append(record)
@@ -238,9 +199,7 @@ def test_attachment_below_rerank_threshold_reaches_final_evidence(
     from app.rag.answer_engine import _stored_child
 
     _upload(service, "attachment-a.txt", "項目 A の値は17です。", "conv-3211")
-    toolset = service.toolset("conv-3211")
-    units = attachment_units(toolset.records, toolset.parsed)
-    selected = asyncio.run(select_attachment_units("項目 A の値", units, rerank=None))
+    selected = _evidence("項目 A の値", "conv-3211")
     assert len(selected) == 1
     source = RetrievedChunk(
         document_id="doc-a",
@@ -250,7 +209,7 @@ def test_attachment_below_rerank_threshold_reaches_final_evidence(
         file_name="source-a.txt",
         metadata={},
     )
-    chunks = [source, attachment_chunk(*selected[0])]
+    chunks = [source, selected[0]]
     records = [_stored_chunk_answer_record(_stored_child(chunk, rrf_score=1.0)) for chunk in chunks]
     settings = replace(
         engine_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.1
@@ -282,20 +241,6 @@ def test_attachment_below_rerank_threshold_reaches_final_evidence(
     assert any(
         not span.get("conversation_attachment") and "添付の入力" in span["text"] for span in spans
     )
-
-
-def test_attachment_candidate_selection_keeps_its_existing_six_unit_limit(
-    service: ChatAttachmentService,
-) -> None:
-    """rerank の下限を免除しても、前段で渡す添付候補を増やさない。"""
-    from dataclasses import replace
-
-    _upload(service, "attachment-b.txt", "項目 A の値", "conv-3211-limit")
-    toolset = service.toolset("conv-3211-limit")
-    unit = attachment_units(toolset.records, toolset.parsed)[0]
-    units = [replace(unit, unit_id=str(index), text=f"項目 {index} の値") for index in range(10)]
-    selected = asyncio.run(select_attachment_units("項目の値", units, rerank=None))
-    assert len(selected) == chat_attachments.MAX_ATTACHMENT_EVIDENCE == 6
 
 
 # ---- チャットの送信 ----
@@ -390,12 +335,41 @@ def test_evidence_parses_sent_attachments_once_and_skips_unreadable(
     )
     assert parsed == []
 
-    first = asyncio.run(chat_attachments.attachment_evidence("保管の期限", "conv-e", rerank=None))
-    second = asyncio.run(chat_attachments.attachment_evidence("前書き", "conv-e", rerank=None))
+    notices: list[Any] = []
+    first = _evidence("保管の期限", "conv-e", report_notices=notices.extend)
+    second = _evidence("前書き", "conv-e")
 
     assert first and {chunk.file_name for chunk in first} == {"a.md"}
     assert {chunk.file_name for chunk in second} == {"a.md"}
     assert parsed == ["a.md"]
+    assert [(item.file_name, item.code) for item in notices] == [("b.docx", "unreadable")]
+
+
+def test_selected_files_limit_the_attachments(service: ChatAttachmentService) -> None:
+    first = _upload(service, "a.md", TEXT, "conv-f")
+    _upload(service, "b.csv", CSV, "conv-f")
+    only = {f"attachment:{first}"}
+    assert {c.file_name for c in _evidence("質問", "conv-f", include=only)} == {"a.md"}
+    assert {c.file_name for c in _evidence("質問", "conv-f", exclude=only)} == {"b.csv"}
+
+
+def test_notices_are_saved_with_the_answer_and_shown_after_reload() -> None:
+    """回答の診断に残した添付の知らせを、会話を開き直したときも返す（#7123）。"""
+    from app.clients.oracle import _stored_message_from_row
+
+    notice = {"attachment_id": "x", "file_name": "a.pdf", "code": "partial", "pages": []}
+    row = {
+        "message_id": "m-1",
+        "conversation_id": "conv-1",
+        "role": "ASSISTANT",
+        "content": "回答",
+        "status": "COMPLETE",
+        "created_at": datetime(2026, 1, 1, tzinfo=UTC),
+        "attachment_notices_json": json.dumps([notice, {"broken": True}]),
+    }
+    message = _stored_message_from_row(row)
+    [shown] = chat_route._to_chat_message(message).attachment_notices
+    assert shown.model_dump() == notice
 
 
 def test_send_with_unknown_attachment_is_404(

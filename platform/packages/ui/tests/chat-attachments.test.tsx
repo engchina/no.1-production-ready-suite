@@ -140,7 +140,7 @@ describe("ChatComposer の添付", () => {
     const upload = vi.fn<Upload>(async (f) => ({ attachmentId: f.name, fileName: f.name, sizeBytes: f.size }));
     act(() => root.render(<Harness upload={upload} remove={vi.fn()} onSubmit={vi.fn()} />));
     await act(async () => {
-      choose([file("a.exe"), file("big.pdf", 2048), file("1.csv"), file("2.csv"), file("3.csv")]);
+      choose([file("a.exe"), file("big.pdf", 1024), file("1.csv"), file("2.csv"), file("3.csv")]);
     });
     const states = chips().map((chip) => [chip.dataset.status, chip.querySelector('[role="alert"]')?.textContent]);
     expect(states).toEqual([
