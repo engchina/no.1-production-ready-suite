@@ -419,11 +419,13 @@ async def batch_upload_documents(
     ``classification`` はすべてのファイルに同じ値を設定する(#5464)。
     """
     enforce_rate_limit("upload", http_request)
-    ensure_upload_batch_within_limits(files)
+    # 上限で断る要求も、何を送ろうとしたかを監査ログに残す（#7288）。個人用の資料の登録は
+    # ファイル名を残さないので、共通の `ensure_upload_batch_within_limits` では書かない（#7274）。
     set_audit_target(
         name=f"{len(files)} 件: "
         + "、".join(_safe_display_filename(file.filename) for file in files)
     )
+    ensure_upload_batch_within_limits(files)
     parsed_classification = _parse_upload_classification(classification)
     return ApiResponse(
         data=await store_upload_batch(files, knowledge_base_ids, parsed_classification)
