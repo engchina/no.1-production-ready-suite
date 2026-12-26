@@ -26,7 +26,7 @@ async function setupGraphSearch(page: Page) {
     if (path.endsWith("/extraction-fields")) return route.fulfill({ json: apiEnvelope({ fields: [], inherits_default: true }) });
     return route.fulfill({ json: apiEnvelope(kb) });
   });
-  await page.route("**/graph/**", (route) => {
+  await page.route("**/api/**/graph/**", (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
