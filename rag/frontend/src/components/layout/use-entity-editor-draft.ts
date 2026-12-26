@@ -56,10 +56,14 @@ export interface EntityEditorDraft<T> {
  */
 export function useFreshEditorTarget<T>(detail: {
   data: T | undefined;
-  dataUpdatedAt: number;
+  isFetchedAfterMount: boolean;
+  isSuccess: boolean;
 }): T | undefined {
-  const [openedAt] = useState(() => Date.now());
-  return detail.dataUpdatedAt >= openedAt ? detail.data : undefined;
+  // 一度取得できたら、後の読み直しが失敗しても編集中のエディタを閉じない。
+  const [opened, setOpened] = useState(false);
+  const fetched = detail.isFetchedAfterMount && detail.isSuccess;
+  if (fetched && !opened) setOpened(true);
+  return opened || fetched ? detail.data : undefined;
 }
 
 /** 保存している下書きを読む（一覧の「下書きを開く」の判定にも使う）。 */
