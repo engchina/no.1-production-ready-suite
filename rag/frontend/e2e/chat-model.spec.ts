@@ -77,9 +77,8 @@ test("前に選んだモデルが使えなくなったら、選び直すまで�
   expect(((await sendAndReadBody(page, isSend)).model_ids as string[])[0]).toBe("model-a");
 });
 
-test("登録済み Q&A の候補を選ぶ前に再読込しても、選んだモデルで回答する", async ({ page }) => {
-  await mockChatModels(page);
-  const { open, isSend } = await setup(page);
+/** モデル A を選んで質問を送り、登録済み Q&A の候補を出す（質問はまだ保存されていない）。 */
+async function askWithFaqChoice(page: Page, open: () => Promise<void>) {
   await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", (route) =>
     route.fulfill({
       json: envelope({
@@ -97,7 +96,44 @@ test("登録済み Q&A の候補を選ぶ前に再読込しても、選んだモ
   await page.getByRole("button", { name: "送信", exact: true }).click();
   const skip = page.getByRole("button", { name: "どれでもない（資料を検索する）" });
   await expect(skip).toBeVisible();
+  return skip;
+}
+
+test("登録済み Q&A の候補を選ぶ前に再読込しても、選んだモデルで回答する", async ({ page }) => {
+  await mockChatModels(page);
+  const { open, isSend } = await setup(page);
+  const skip = await askWithFaqChoice(page, open);
   await page.reload();
   const [request] = await Promise.all([page.waitForRequest(isSend), skip.click()]);
   expect((request.postDataJSON() as { model_ids: string[] }).model_ids).toEqual(["model-a"]);
+});
+
+test("登録済み Q&A の候補を選ばずに新しい会話を始めたら、候補を片付けて質問を入力欄に戻す", async ({ page }) => {
+  await mockChatModels(page);
+  const { open } = await setup(page);
+  const skip = await askWithFaqChoice(page, open);
+  const row = page.getByTestId("chat-model-row").getByRole("combobox");
+  const create = page.getByRole("button", { name: "新しい会話", exact: true });
+  const composer = page.getByRole("textbox", { name: "質問", exact: true });
+
+  // 会話を作れなかったら、元の会話の候補とモデルをそのまま残す。
+  const created = { ...conversation, id: "conv-2", message_count: 0, messages: [] };
+  await page.route("**/api/chat/conversations/conv-2", (route) => route.fulfill({ json: envelope(created) }));
+  let failCreate = true;
+  await page.route("**/api/chat/conversations", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (failCreate) return route.fulfill({ status: 500, json: envelope(null) });
+    return route.fulfill({ status: 201, json: envelope(created) });
+  });
+  const failed = page.waitForResponse((response) => response.request().method() === "POST" && response.status() === 500);
+  await create.click();
+  await failed;
+  await expect(skip).toBeVisible();
+  await expect(row).toContainText("モデル A");
+
+  failCreate = false;
+  await create.click();
+  await expect(skip).toHaveCount(0);
+  await expect(row).toContainText("既定");
+  await expect(composer).toHaveValue("合成の質問");
 });

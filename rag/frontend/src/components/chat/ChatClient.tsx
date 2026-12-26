@@ -1098,6 +1098,18 @@ export function ChatClient() {
     return () => window.clearInterval(timer);
   }, [liveStreaming]);
 
+  /**
+   * 開いている会話を離れる。まだ送っていない質問の Q&A・確認のカードは、元の会話の文脈で作ったものなので
+   * 移った先へ持ち越さず、質問は入力欄に戻す。モデルは移った先の会話のもの（新しい会話は「既定」）にする（#7234）。
+   */
+  function leaveConversation() {
+    const unsent = (faqChoice ?? clarifyChoice)?.content;
+    if (unsent) setComposer((current) => (current.trim() ? current : unsent));
+    setFaqChoice(null);
+    setClarifyChoice(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
+  }
+
   function selectConversation(id: string) {
     // lg 未満のシートは、会話を選んだら閉じる（開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
@@ -1106,7 +1118,7 @@ export function ChatClient() {
     cancelSending();
     setLiveTurn(null);
     setCreateError(null);
-    setModelChoice(NO_CHAT_MODEL_CHOICE);
+    leaveConversation();
     setActiveId(id);
   }
 
@@ -1118,8 +1130,6 @@ export function ChatClient() {
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
     setCreateError(null);
-    // 新しい会話は「既定」のモデルから始める（#7234）。
-    setModelChoice(NO_CHAT_MODEL_CHOICE);
     // 送れなかった・止めた質問は、新しい会話に持ち越さない（#907）。
     if (liveTurn && liveTurn.pending.status !== "sending") setLiveTurn(null);
     const emptyConversation = conversations.find(
@@ -1133,6 +1143,8 @@ export function ChatClient() {
           messages: [],
         });
       }
+      // 開いている会話が空（質問をまだ送っていない）なら、同じ会話を初めの状態に戻す。
+      leaveConversation();
       selectConversation(emptyConversation.id);
       focusComposer();
       return;
@@ -1150,6 +1162,7 @@ export function ChatClient() {
       // 新しい会話は一覧の先頭（更新日時の新しい順）に入るので、1 ページ目に戻して見せる。
       setConversationOffset(0);
       activeIdRef.current = created.id;
+      leaveConversation();
       setActiveId(created.id);
       focusComposer();
     } catch (error) {
