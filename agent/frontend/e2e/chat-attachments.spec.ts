@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures/mock-api";
 // 添付して送ると、送った質問の下に添付の名前を出す。
 
 const LIMITS = {
-  max_bytes: 20 * 1024 * 1024,
+  max_bytes: 50 * 1024 * 1024,
   max_files: 2,
   ttl_hours: 24,
   accept: [".pdf", ".csv", ".xlsx", ".png"],
@@ -61,7 +61,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     await page.goto("/chat");
     const add = page.getByTestId("chat-attachments-add");
     await expect(add).toHaveText("ファイルを添付");
-    await expect(page.getByText("1 つ 20 MB・2 件まで。最後に使ってから 24 時間で消えます")).toBeVisible();
+    await expect(page.getByText("1 つ 50 MB 未満・2 件まで。最後に使ってから 24 時間で消えます")).toBeVisible();
 
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     const chip = page.locator("[data-chat-attachment]").first();
@@ -114,7 +114,7 @@ test("運用設定のチャットの添付は準備中で OFF のまま操作で
   const toggle = page.getByTestId("chat-attachments-enabled");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toBeDisabled();
-  await expect(page.getByTestId("chat-attachments-limits")).toContainText("20 MB");
+  await expect(page.getByTestId("chat-attachments-limits")).toContainText("50 MB");
   await expect(page.getByRole("button", { name: "保存" })).toHaveCount(0);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);

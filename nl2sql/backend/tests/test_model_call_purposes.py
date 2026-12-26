@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 from pr_backend_core.observability.model_purpose import model_purpose_attributes
 from pr_backend_core.observability.tracing import operation_trace
-from pr_system_settings.chat_attachments import IMAGE_READING_PROMPT
 from test_health import _FakeOracleDb, _FakeRuntimeOracleAdapter
 
 from app.features.nl2sql import chat_attachments
@@ -62,16 +61,14 @@ async def test_attachment_image_read_has_document_purpose(monkeypatch: pytest.Mo
     from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 
     async def generate(_self: Any, data: bytes, prompt: str, *, mime_type: str) -> str:
-        assert data == b"synthetic" and prompt == IMAGE_READING_PROMPT
+        assert data == b"synthetic" and prompt == "合成の指示"
         assert mime_type == "image/png"
         assert model_purpose_attributes() == {"pr.gen_ai.purpose": "document.read"}
         return "合成画像の説明"
 
-    monkeypatch.setattr(chat_attachments, "_image_model_id", lambda: "model-a")
     monkeypatch.setattr(OciEnterpriseAiClient, "generate_from_image", generate)
-    reader = chat_attachments._image_reader()
-    assert reader is not None
-    assert await reader(b"synthetic", "image/png") == "合成画像の説明"
+    text = await chat_attachments._read_image(b"synthetic", "image/png", "合成の指示")
+    assert text == "合成画像の説明"
     assert model_purpose_attributes() == {}
 
 

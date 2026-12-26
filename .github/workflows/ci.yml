@@ -955,8 +955,9 @@ jobs:
         run: uv run bandit -r src
 
       - name: Dependency audit
+        # CVE-2026-137940（pillow の ImageMath。修正版なし）は、使わない機能なので外す（#7002。製品の job も同じ）。
         if: needs.changes.outputs.platform_system_settings_deps == 'true'
-        run: uv run pip-audit --skip-editable
+        run: uv run pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
       - name: Record test counts
         if: always()

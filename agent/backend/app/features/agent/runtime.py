@@ -41,7 +41,7 @@ from pr_backend_core.observability.tracing import (
 )
 from pr_backend_core.oracle_errors import is_oracle_connection_error, oracle_error_codes
 from pr_backend_core.version_retention import DEFAULT_MAX_PUBLISHED_VERSIONS, versions_to_prune
-from pr_system_settings.chat_attachments import ChatAttachmentReference
+from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import (
     BaseModel,
     Field,
@@ -861,6 +861,8 @@ class RunState(BaseModel):
     thread_owner_user_uuid: str | None = None
     # 質問に添付したファイル（#2517。名前と種類。添付が期限で消えても発話の表示に残す）。
     attachments: list[ChatAttachmentReference] = Field(default_factory=list)
+    # 使えなかった・途中までしか読めなかった添付（3 製品で同じ形。#7123）。
+    attachment_notices: list[AttachmentNotice] = Field(default_factory=list)
     # 質問ごとの、資料の送り直しの結果（フィードバックの集計。#6057）。RAG を使った回答の質問の
     # 最初の実行だけに付く: unrated / resolved / unresolved と、送り直した質問は retried_ を前に
     # 付けたもの（判定は送り直しを含めた最新の評価）。送り直した実行そのものは None。
@@ -1622,6 +1624,7 @@ class AgentRuntimeRepositoryContract(Protocol):
     def fail_interrupted_runs(self) -> list[str]: ...
     def note_builtin_warning(self, run_id: str, message: str) -> None: ...
     def note_builtin_tool_titles(self, run_id: str, titles: Mapping[str, str]) -> None: ...
+    def note_attachment_notice(self, run_id: str, notice: AttachmentNotice) -> None: ...
     def note_run_config(self, run_id: str, config: JsonObject) -> None: ...
     def builtin_tool_titles(self, run_id: str) -> dict[str, str]: ...
     def builtin_tool_steps(self, run_id: str, call_ids: Collection[str]) -> list[RunStep]: ...
@@ -4130,6 +4133,16 @@ class AgentRuntimeRepository:
         with self._lock:
             run = self._require_run(run_id)
             self._append_event(run, RunEventType.RUNTIME_EVENT, message, {"severity": "warning"})
+            self._persist_locked()
+
+    def note_attachment_notice(self, run_id: str, notice: AttachmentNotice) -> None:
+        """使えなかった・途中までしか読めない添付を Run に残す（同じ知らせは 1 回だけ。#7123）。"""
+        with self._lock:
+            run = self._require_run(run_id)
+            if notice in run.attachment_notices:
+                return
+            run.attachment_notices = [*run.attachment_notices, notice]
+            self._mark_run_changed(run)
             self._persist_locked()
 
     def note_run_config(self, run_id: str, config: JsonObject) -> None:

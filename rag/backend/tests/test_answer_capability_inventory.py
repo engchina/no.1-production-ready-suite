@@ -17,10 +17,11 @@ from tests.frontend_i18n_support import frontend_i18n_text
 
 REPO = Path(__file__).resolve().parents[3]
 DOC = REPO / "rag/docs/answer-capability-inventory.md"
-# degraded_steps を記録するコード(backend の回答と rag_engine)。
+# degraded_steps を記録するコード(backend の回答・rag_engine と、3 製品で共通の会話の添付)。
 CODE_ROOTS = (
     REPO / "rag/backend/app",
     REPO / "rag/packages/rag_engine/rag_engine",
+    REPO / "platform/packages/system_settings_backend/src/pr_system_settings/chat_attachments",
 )
 RECORDERS = frozenset({"record_degraded", "report_degraded"})
 KINDS_HEADING = "## `degraded_steps` の処理の種類"

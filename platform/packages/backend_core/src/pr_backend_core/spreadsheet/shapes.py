@@ -121,20 +121,27 @@ def _relationships(package: zipfile.ZipFile, part: str) -> dict[str, tuple[str, 
     return result
 
 
-def _sheet_shapes(package: zipfile.ZipFile) -> dict[str, SheetShapes]:
+def sheet_parts(package: zipfile.ZipFile) -> dict[str, str]:
+    """シート名 → シートの XML の部品の名前。"""
     workbook = _read_xml(package, "xl/workbook.xml")
     if workbook is None:
         return {}
     workbook_rels = _relationships(package, "xl/workbook.xml")
-    result: dict[str, SheetShapes] = {}
+    parts: dict[str, str] = {}
     for sheet in workbook.iter(f"{_MAIN}sheet"):
         name = sheet.get("name")
         part = workbook_rels.get(sheet.get(f"{_REL}id") or "")
-        if not name or part is None:
-            continue
+        if name and part is not None:
+            parts[name] = part[1]
+    return parts
+
+
+def _sheet_shapes(package: zipfile.ZipFile) -> dict[str, SheetShapes]:
+    result: dict[str, SheetShapes] = {}
+    for name, part in sheet_parts(package).items():
         shapes = SheetShapes(shapes=[])
-        rels = _relationships(package, part[1])
-        controls = _sheet_controls(package, part[1], rels)
+        rels = _relationships(package, part)
+        controls = _sheet_controls(package, part, rels)
         for kind, drawing in rels.values():
             if not kind.endswith(_DRAWING_REL_TYPE):
                 continue

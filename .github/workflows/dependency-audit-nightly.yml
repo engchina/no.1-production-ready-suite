@@ -25,13 +25,13 @@ jobs:
       matrix:
         include:
           - { name: "Platform / backend_core", dir: platform/packages/backend_core, args: "" }
-          - { name: "Platform / system_settings_backend", dir: platform/packages/system_settings_backend, args: "" }
+          # CVE-2026-137940（pillow の ImageMath。最新の 13.0.0 に修正版が無い）は、使わない機能の脆弱性なので外す
+          # （ci.yml と同じ。#7002。修正版へ上げられたら消す）。
+          - { name: "Platform / system_settings_backend", dir: platform/packages/system_settings_backend, args: "--ignore-vuln CVE-2026-137940" }
           - { name: "Platform / evaluation_scoring", dir: platform/packages/evaluation_scoring, args: "" }
           - { name: "Platform / enterprise_ai", dir: platform/packages/enterprise_ai, args: "" }
           - { name: "Platform / anthropic_messages", dir: platform/packages/anthropic_messages, args: "" }
           - { name: "Suite / Evaluation", dir: suite/evaluation, args: "" }
-          # CVE-2026-137940（pillow の ImageMath。最新の 13.0.0 に修正版が無い）は、使わない機能の脆弱性なので外す
-          # （ci.yml と同じ。#7002。修正版へ上げられたら消す）。
           - { name: "RAG / Backend", dir: rag/backend, args: "--ignore-vuln CVE-2026-137940" }
           # OCI SDK が cryptography を <47.0.0 に制約し、GHSA-537c-gmf6-5ccf の修正版は 48.0.1（ci.yml と同じ）。
           - { name: "NL2SQL / Backend", dir: nl2sql/backend, args: "--ignore-vuln GHSA-537c-gmf6-5ccf --ignore-vuln CVE-2026-137940" }

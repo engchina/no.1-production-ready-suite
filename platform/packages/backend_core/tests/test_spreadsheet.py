@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import subprocess
 import sys
+import zipfile
 from typing import Any
 
 import openpyxl
@@ -610,3 +611,66 @@ def test_form_keeps_lone_texts_and_does_not_make_symbols_headings() -> None:
     ]
     empty = {item.code: item.detail for item in sheet.diagnostics}
     assert empty["form_empty_fields"] == "2"
+
+
+def test_row_limit_reads_the_first_rows_and_names_the_cut_sheet() -> None:
+    """上限を超えた行だけを読まず、切ったシートの名前を返す。上限の中なら何も変えない。"""
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "表A"
+    worksheet.append(["番号", "値"])
+    for number in range(1, 11):
+        worksheet.append([number, f"値{number}"])
+    data = _bytes(workbook)
+
+    cut = read_excel(data, max_rows=6)
+    whole = read_excel(data, max_rows=11)
+
+    assert cut.document is not None and whole.document is not None
+    assert [len(cut.document.sheets[0].blocks), cut.truncated_sheets] == [5, frozenset({"表A"})]
+    assert whole == read_excel(data)
+    assert len(whole.document.sheets[0].blocks) == 10 and not whole.truncated_sheets
+
+    # 書式だけの行を除いても、表は欠けない。
+    for row in range(12, 20):
+        worksheet.cell(row, 1).fill = _FILL
+    styled = read_excel(_bytes(workbook), max_rows=11)
+    assert styled.document == whole.document and not styled.truncated_sheets
+
+
+def test_workbook_is_opened_twice_only_when_it_has_formulas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[bool] = []
+    original = openpyxl.load_workbook
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        opened.append(kwargs["data_only"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(openpyxl, "load_workbook", counted)
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.append(["番号", "値"])
+    worksheet.append([1, 2])
+    read_excel(_bytes(workbook))
+    assert opened == [True]
+
+    worksheet.append([2, "=B2*2"])
+    result = read_excel(_bytes(workbook))
+    assert opened == [True, True, False]
+    assert any("formula_without_cached_value" in item for item in result.warnings)
+
+    # ブックの部品の名前が違って数式を確かめられなくても、値の無い数式を知らせる。
+    renamed = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(_bytes(workbook))) as source,
+        zipfile.ZipFile(renamed, "w") as target,
+    ):
+        for info in source.infolist():
+            name = info.filename.replace("workbook.xml", "book.xml")
+            target.writestr(name, source.read(info).replace(b"xl/workbook.xml", b"xl/book.xml"))
+    result = read_excel(renamed.getvalue())
+    assert any("formula_without_cached_value" in item for item in result.warnings)

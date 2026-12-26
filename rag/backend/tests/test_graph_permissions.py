@@ -10,6 +10,7 @@ from app.clients import graph_config_store as store
 from app.config import get_settings
 from app.main import app
 from app.rag import graph_dispatch as worker
+from app.rag import wiki_jobs
 from app.rag.request_context import (
     audit_request_context_for_principal,
     current_audit_request_context,
@@ -72,6 +73,36 @@ def test_each_role_needs_the_menu_and_only_the_selected_kb(
         # 本文が空なので許可済みの操作は入力検証で止まる。モデルを呼び出さない。
         response = client.request(method, BASE + path, headers=headers, json={})
         assert response.status_code == (422 if code in actions else 403)
+
+
+def test_system_admin_role_can_use_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """システム管理者のロールは権限の行を持たないが、Graph の画面で弾かれない（#7217）。"""
+    auth = enable_production_auth(monkeypatch)
+    auth.create_user("role-admin", system_admin=True)
+    client = AsgiTestClient(app)
+
+    class Oracle:
+        async def _fetch_one(self, sql: str, binds: dict[str, object]) -> dict[str, object] | None:
+            assert current_audit_request_context().graph_actions == set(GRAPH_ACTIONS)
+            return {"revision": None}
+
+    monkeypatch.setattr(graph_config, "OracleClient", Oracle)
+    headers = login(client, "role-admin")
+    assert client.get(BASE + "config", headers=headers).status_code == 200
+    for method, path in [("PUT", "config"), ("POST", "builds")]:
+        # 本文が空なので、権限を通ると入力検証で止まる。
+        assert client.request(method, BASE + path, headers=headers, json={}).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_system_admin_role_can_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Graph と Wiki の構築の実行時の再確認でも、システム管理者のロールを弾かない（#7217）。"""
+    auth = enable_production_auth(monkeypatch)
+    actor = auth.create_user("role-admin", system_admin=True).user_uuid
+    context = await wiki_jobs.current_actor(actor, get_settings())
+    context = replace(context, graph_actions=frozenset(GRAPH_ACTIONS))
+    monkeypatch.setattr(worker, "current_audit_request_context", Mock(return_value=context))
+    assert await worker._authorized(actor)
 
 
 def test_config_and_color_require_different_grants() -> None:

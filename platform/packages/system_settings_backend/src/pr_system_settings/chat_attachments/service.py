@@ -13,12 +13,12 @@
 - 解析: 送信した後に読むとき（`ensure_parsed`）に行い、状態（未解析・解析中・完了・失敗）を
   `OUTLINE_JSON` の `parse_state` に残す。結果は原本の hash・parser の版・解析の設定のキーで
   再利用し、同じ添付の同時のアクセス・再試行で二重に解析しない（process の中は lock、process
-  の間は `parse_state.revision` を比べた書き換えと期限つきの lease）。
+  の間は `parse_state.revision` を比べた書き換えと期限つきの lease）。文書は時間とメモリの上限を
+  付けた別の process で解析し（`isolation`）、質問の取消しと期限に従う（#7123）。
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import posixpath
@@ -26,24 +26,28 @@ import threading
 import time
 import uuid
 import weakref
-from collections.abc import Awaitable, Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
 
 from anyio import to_thread
+from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_backend_core.observability.tracing import observed_span
 
 from ..auth.visibility import can_access_user_data
 from .errors import ChatAttachmentError, attachment_not_found
+from .guard import AttachmentGuard
+from .isolation import PARSE_TIMEOUT_CODE, AttachmentReadStopped, ReadControl, parse_isolated
 from .limits import PURGE_BATCH_SIZE, ChatAttachmentLimits, chat_attachment_limits, file_too_large
 from .models import (
     EXCEL_PARSER_VERSION,
+    AttachmentNotice,
     AttachmentOutline,
     AttachmentParseState,
     AttachmentReadResult,
     ChatAttachmentData,
+    ChatAttachmentKind,
     ChatAttachmentLimitsData,
     ChatAttachmentListData,
     ChatAttachmentProduct,
@@ -55,12 +59,13 @@ from .parsing import (
     ImageReader,
     accepted_extensions,
     document_parse_key,
+    focused_image_prompt,
     image_model_missing,
     image_parse_key,
     inspect_attachment,
-    parse_document,
     read_image,
 )
+from .reading import run_coroutine
 from .store import ChatAttachmentStore
 from .tools import ChatAttachmentToolset
 
@@ -76,6 +81,7 @@ MAX_PARSE_ATTEMPTS = 3
 PARSE_RETRY_SECONDS = 30
 # ほかの試行の解析を待つ時間と、状態を読み直す間隔。
 PARSE_WAIT_SECONDS = 30.0
+_LOCK_POLL_SECONDS = 0.1
 PARSE_POLL_SECONDS = 0.5
 # 一時的な失敗の code（入力のせいの失敗は `ChatAttachmentError` の code）。
 PARSE_FAILED_CODE = "CHAT_ATTACHMENT_PARSE_FAILED"
@@ -85,6 +91,9 @@ MAX_FILE_NAME_CHARACTERS = 400
 
 _MISSING_MESSAGE = "添付ファイルの期限が切れたか、削除されています。"
 _PARSING_MESSAGE = "添付ファイルを解析しています。少し待ってから、もう一度読んでください。"
+_STOPPED_MESSAGE = (
+    "添付ファイルの読み取りを途中で止めました。もう一度質問すると、続けて読み取ります。"
+)
 _RETRY_MESSAGE = "添付ファイルを解析できませんでした。しばらくしてからもう一度お試しください。"
 
 
@@ -98,20 +107,6 @@ class AttachmentPrincipal(Protocol):
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _run_coroutine[T](factory: Callable[[], Awaitable[T]]) -> T:
-    """同期の処理から coroutine を実行する（event loop の thread なら別の thread で）。"""
-
-    async def run() -> T:
-        return await factory()
-
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(run())
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, run()).result()
 
 
 def _safe_file_name(file_name: str) -> str:
@@ -143,8 +138,12 @@ class ChatAttachmentService:
         *,
         product: ChatAttachmentProduct,
         settings: Callable[[], object],
-        image_reader: Callable[[], ImageReader | None] = lambda: None,
+        image_reader: ImageReader | None = None,
         image_model_id: Callable[[], str | None] = lambda: None,
+        guard: AttachmentGuard | None = None,
+        parse: Callable[
+            [str, bytes, ChatAttachmentKind, ReadControl], ParsedAttachment
+        ] = parse_isolated,
         enabled: Callable[[], bool] = lambda: True,
         settings_failure: Callable[[], ChatAttachmentError | None] = lambda: None,
         clock: Callable[[], datetime] = _now,
@@ -158,9 +157,12 @@ class ChatAttachmentService:
         self._settings_failure = settings_failure
         self.product: ChatAttachmentProduct = product
         self._settings = settings
-        # 画像の汎用の読み取り（既定の Vision モデル）と、そのモデルの ID（結果の再利用のキー）。
+        # 既定の Vision モデルの呼び出しと、モデルの ID（使えなければ None。結果の再利用のキー）。
         self._image_reader = image_reader
         self._image_model_id = image_model_id
+        # モデルに渡す文の安全チェック（設定がオンのときだけ検査する。#7123）。
+        self._guard = guard or AttachmentGuard(settings)
+        self._parse = parse
         self._clock = clock
         self._parse_wait_seconds = parse_wait_seconds
         self._sleep = sleep
@@ -188,9 +190,26 @@ class ChatAttachmentService:
 
     def _image_reading(self) -> tuple[ImageReader, str] | None:
         """画像の読み取りの関数とモデルの ID（どちらかが無ければ None）。"""
-        model_id = self._image_model_id()
-        reader = self._image_reader() if model_id else None
-        return (reader, model_id) if reader is not None and model_id else None
+        reader = self._image_reader
+        model_id = self._image_model_id() if reader is not None else None
+        if reader is None or not model_id:
+            return None
+
+        async def read(data: bytes, media_type: str, prompt: str) -> str:
+            return await async_call_with_model_purpose(
+                "document.read", reader, data, media_type, prompt
+            )
+
+        return read, model_id
+
+    def _describe_image(self, data: bytes, media_type: str, focus: str) -> tuple[str, str] | None:
+        """画像を質問の観点で読む（読んだ文とモデルの ID。モデルが無ければ None）。"""
+        reading = self._image_reading()
+        if reading is None:
+            return None
+        reader, model_id = reading
+        prompt = focused_image_prompt(focus)
+        return run_coroutine(lambda: reader(data, media_type, prompt)), model_id
 
     def _require_enabled(self) -> None:
         if not self.enabled():
@@ -251,7 +270,7 @@ class ChatAttachmentService:
         started = time.monotonic()
         self._require_enabled()
         limits = self.limits()
-        if len(data) > limits.max_bytes:
+        if len(data) >= limits.max_bytes:
             raise file_too_large(limits.max_bytes)
         name = _safe_file_name(file_name)
         await to_thread.run_sync(self.purge_expired)
@@ -434,18 +453,45 @@ class ChatAttachmentService:
             return "done"
         return "failed" if self._settings_failure() is not None else "skipped"
 
-    def toolset(self, conversation_id: str, *, observe: bool = True) -> ChatAttachmentToolset:
-        """会話の添付を読むツール。既存の工程で計測する呼び出しは span を重ねない。"""
+    def _toolset(
+        self,
+        records: Sequence[ChatAttachmentRecord],
+        control: ReadControl | None,
+        on_notice: Callable[[AttachmentNotice], None],
+    ) -> ChatAttachmentToolset:
+        return ChatAttachmentToolset(
+            records,
+            self.ensure_parsed,
+            self.content,
+            guard=self._guard,
+            describe=self._describe_image,
+            control=control,
+            on_notice=on_notice,
+        )
+
+    def toolset(
+        self,
+        conversation_id: str,
+        *,
+        observe: bool = True,
+        control: ReadControl | None = None,
+        on_notice: Callable[[AttachmentNotice], None] = lambda _notice: None,
+    ) -> ChatAttachmentToolset:
+        """会話の添付を読むツール。既存の工程で計測する呼び出しは span を重ねない。
+
+        添付のある会話で設定を読めないときは、添付なしと区別できるように例外にする（製品は
+        「添付を読み込めずに続けた」知らせを残す）。
+        """
         context = observed_span(f"{self.product}.attachment_evidence") if observe else nullcontext()
         with context as span:
             status = self.reading_status()
             if span is not None:
                 span.set_status(status)
-            if status != "done":
-                return ChatAttachmentToolset([], self.ensure_parsed)
-            return ChatAttachmentToolset(
-                self.conversation_records(conversation_id), self.ensure_parsed, self.content
-            )
+            records = [] if status == "skipped" else self.conversation_records(conversation_id)
+            failure = self._settings_failure() if status == "failed" and records else None
+            if failure is not None:
+                raise failure
+            return self._toolset(records, control, on_notice)
 
     def preparation_toolset(
         self,
@@ -453,6 +499,7 @@ class ChatAttachmentService:
         attachment_ids: Sequence[str],
         *,
         conversation_id: str | None,
+        control: ReadControl | None = None,
     ) -> ChatAttachmentToolset:
         """送信された質問の確認に使う添付。認可し、会話への結び付けは確定時まで保留する。"""
         self.prepare_attachments(principal, attachment_ids, conversation_id=conversation_id)
@@ -463,7 +510,7 @@ class ChatAttachmentService:
             for attachment_id in dict.fromkeys(attachment_ids)
             if attachment_id not in known
         )
-        return ChatAttachmentToolset(records, self.ensure_parsed, self.content)
+        return self._toolset(records, control, lambda _notice: None)
 
     def content(self, attachment_id: str) -> bytes | None:
         """送信した期限内の添付の原本（会話の権限は製品が確かめる。無ければ None）。"""
@@ -498,14 +545,17 @@ class ChatAttachmentService:
                 self._parse_locks[attachment_id] = lock
             return lock
 
-    def ensure_parsed(self, attachment_id: str) -> AttachmentReadResult:
+    def ensure_parsed(
+        self, attachment_id: str, control: ReadControl | None = None
+    ) -> AttachmentReadResult:
         """送信した添付を読めるようにする（未解析なら解析し、結果を保存して再利用する。#2652）。
 
         会話の権限は製品が先に確かめる。同期で、文書は parser を、画像は既定の Vision モデルを
-        呼ぶ（async の処理からは `ensure_parsed_async`）。
+        呼ぶ（async の処理からは `ensure_parsed_async`）。`control` の取消し・期限では途中でやめる。
         """
+        control = control or ReadControl()
         lock = self._parse_lock(attachment_id)
-        if not lock.acquire(timeout=self._parse_wait_seconds):
+        if not self._acquire(lock, control):
             return AttachmentReadResult(
                 attachment_id,
                 "parsing",
@@ -513,11 +563,21 @@ class ChatAttachmentService:
                 message=_PARSING_MESSAGE,
             )
         try:
-            return self._ensure_parsed_locked(attachment_id)
+            return self._ensure_parsed_locked(attachment_id, control)
         finally:
             lock.release()
 
-    def _ensure_parsed_locked(self, attachment_id: str) -> AttachmentReadResult:
+    def _acquire(self, lock: threading.Lock, control: ReadControl) -> bool:
+        """同じ添付のほかの解析を待つ（取消しでは待つのをやめる）。"""
+        deadline = time.monotonic() + self._parse_wait_seconds
+        while not lock.acquire(timeout=min(self._parse_wait_seconds, _LOCK_POLL_SECONDS)):
+            if control.stopped or time.monotonic() >= deadline:
+                return False
+        return True
+
+    def _ensure_parsed_locked(
+        self, attachment_id: str, control: ReadControl
+    ) -> AttachmentReadResult:
         deadline = time.monotonic() + self._parse_wait_seconds
         while True:
             now = self._clock()
@@ -545,7 +605,7 @@ class ChatAttachmentService:
                     and state.lease_expires_at is not None
                     and state.lease_expires_at > now
                 ):
-                    if time.monotonic() >= deadline:
+                    if time.monotonic() >= deadline or control.stopped:
                         return AttachmentReadResult(
                             attachment_id, "parsing", record=record, message=_PARSING_MESSAGE
                         )
@@ -559,7 +619,7 @@ class ChatAttachmentService:
             claimed = self._claim(record, key, attempts, now=now)
             if claimed is None:
                 continue  # ほかの試行が先に書き換えた。読み直す
-            result = self._parse_claimed(claimed, key)
+            result = self._parse_claimed(claimed, key, control)
             if result is not None:
                 return result
 
@@ -613,14 +673,35 @@ class ChatAttachmentService:
             return None
         return record.model_copy(update={"outline": outline})
 
-    def _extract(self, record: ChatAttachmentRecord, content: bytes) -> ParsedAttachment:
+    def _release(
+        self, record: ChatAttachmentRecord, state: AttachmentParseState, key: str
+    ) -> AttachmentReadResult:
+        """途中でやめた試行を未解析に戻す（次の質問で読み直す。失敗の回数に数えない）。"""
+        now = self._clock()
+        released = AttachmentParseState(
+            revision=state.revision + 1, parse_key=key, attempts=state.attempts, updated_at=now
+        )
+        self.store.replace_state(
+            record.attachment_id,
+            record.outline.model_copy(update={"parse_state": released}),
+            expected_revision=state.revision,
+            now=now,
+        )
+        return AttachmentReadResult(
+            record.attachment_id, "parsing", record=record, message=_STOPPED_MESSAGE
+        )
+
+    def _extract(
+        self, record: ChatAttachmentRecord, content: bytes, control: ReadControl
+    ) -> ParsedAttachment:
+        control.check()
         if record.kind != "image":
-            return parse_document(record.file_name, content, record.kind)
+            return self._parse(record.file_name, content, record.kind, control)
         reading = self._image_reading()
         if reading is None:
             raise image_model_missing()
         reader, model_id = reading
-        return _run_coroutine(
+        return run_coroutine(
             lambda: read_image(
                 record.file_name,
                 content,
@@ -630,7 +711,9 @@ class ChatAttachmentService:
             )
         )
 
-    def _parse_claimed(self, record: ChatAttachmentRecord, key: str) -> AttachmentReadResult | None:
+    def _parse_claimed(
+        self, record: ChatAttachmentRecord, key: str, control: ReadControl
+    ) -> AttachmentReadResult | None:
         """始めた試行で解析して保存する。ほかの試行が引き継いでいれば None（読み直す）。"""
         state = record.outline.parse_state
         if state is None:  # `_claim` が付けるので来ない
@@ -645,10 +728,15 @@ class ChatAttachmentService:
         retry_after: datetime | None = None
         attempts = state.attempts
         try:
-            parsed = self._extract(record, content)
+            parsed = self._extract(record, content, control)
+        except AttachmentReadStopped:
+            return self._release(record, state, key)
         except ChatAttachmentError as exc:
             # 入力のせいの失敗（壊れた・暗号化・モデルが無い）。同じ原本と版では試し直さない。
+            # 時間切れだけは機械の負荷でも起きるので、回数を決めて試し直す。
             attempts += 1
+            if exc.code == PARSE_TIMEOUT_CODE and attempts < MAX_PARSE_ATTEMPTS:
+                retry_after = self._clock() + timedelta(seconds=PARSE_RETRY_SECONDS * attempts)
             error_code = exc.code or PARSE_FAILED_CODE
             error_message = exc.public_message
         except Exception as exc:  # noqa: BLE001 - 一時的な失敗は回数と間隔を決めて試し直す

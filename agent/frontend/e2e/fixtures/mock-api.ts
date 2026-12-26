@@ -3026,7 +3026,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     return {
       items: [],
       limits: {
-        max_bytes: 20 * 1024 * 1024,
+        max_bytes: 50 * 1024 * 1024,
         max_files: 10,
         ttl_hours: 24,
         accept: [".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".txt"],
@@ -3258,7 +3258,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       return {
         enabled: state.chatAttachmentsEnabled,
         updated_at: null,
-        max_bytes: 20 * 1024 * 1024,
+        max_bytes: 50 * 1024 * 1024,
         max_files: 10,
         ttl_hours: 24,
       };

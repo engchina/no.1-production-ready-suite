@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import io
+import struct
 import zipfile
+import zlib
+
+from PIL import Image
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -167,4 +171,24 @@ def pdf_bytes(pages: list[str]) -> bytes:
     return output.getvalue()
 
 
-PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+def image_bytes(fmt: str = "PNG", size: tuple[int, int] = (4, 3)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "white").save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+def png_header(width: int, height: int) -> bytes:
+    """画素数だけを大きくした PNG（中身は無い。開くとメモリを使い切る画像の代わり）。"""
+    header = b"IHDR" + struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + header
+        + struct.pack(">I", zlib.crc32(header))
+        + struct.pack(">I", 0)
+        + b"IDAT"
+        + struct.pack(">I", zlib.crc32(b"IDAT"))
+    )
+
+
+PNG_BYTES = image_bytes()

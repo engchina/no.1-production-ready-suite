@@ -18,7 +18,7 @@ export interface ChatAttachmentUploadResult {
 }
 
 export interface ChatAttachmentMessages {
-  /** 大きすぎる（上限の表示を受け取る。例: "20 MB"）。 */
+  /** 大きすぎる（上限の表示を受け取る。例: "50 MB"。上限と同じ大きさも断る）。 */
   tooLarge: (maxSize: string) => string;
   /** 件数の上限。 */
   tooMany: (maxFiles: number) => string;
@@ -32,7 +32,7 @@ export interface UseChatAttachmentsOptions {
   upload: (file: File) => Promise<ChatAttachmentUploadResult>;
   /** 外す（API の失敗は無視する。期限で消える）。 */
   remove: (attachmentId: string) => Promise<unknown>;
-  /** 1 つの大きさの上限（bytes）。無ければ確かめない。 */
+  /** 1 つの大きさの上限（bytes。この大きさ未満を受け付ける）。無ければ確かめない。 */
   maxBytes?: number;
   /** 件数の上限（アップロード中・添付済みの合計）。 */
   maxFiles?: number;
@@ -115,7 +115,7 @@ export function useChatAttachments(options: UseChatAttachmentsOptions) {
         let error: string | undefined;
         if (accept && accept.length > 0 && !accept.includes(extensionOf(file.name))) {
           error = messages.unsupported;
-        } else if (maxBytes !== undefined && file.size > maxBytes) {
+        } else if (maxBytes !== undefined && file.size >= maxBytes) {
           error = messages.tooLarge((formatSize ?? String)(maxBytes));
         } else if (maxFiles !== undefined && active >= maxFiles) {
           error = messages.tooMany(maxFiles);

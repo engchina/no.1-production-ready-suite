@@ -29,7 +29,8 @@ CellValue = str | int | float | bool | None
 # Excel の読み方の版（#2544）。解析の結果（`PARSED_JSON` / `OUTLINE_JSON`）の中に置き、古い版で
 # 解析した Excel の添付は、使うときに原本から解析し直す（DB の列は足さない）。
 # 3: 表の下の注記の行を表にせず「注記」の節にした（#3566）。
-EXCEL_PARSER_VERSION = 3
+# 4: 途中で切れた表の印を足し、行の上限で読むのをやめる（#7123）。
+EXCEL_PARSER_VERSION = 4
 
 
 class SourceLocation(BaseModel):
@@ -68,6 +69,8 @@ class ParsedSheet(BaseModel):
     layout: str | None = None
     source_sheet: str | None = None
     region: str | None = None
+    # 上限の行・列で切れた（途中までの表。集計に使うと誤った値になる。#7123）。
+    truncated: bool = False
 
 
 class ParsedAttachment(BaseModel):
@@ -246,6 +249,7 @@ class ChatAttachmentData(BaseModel):
 class ChatAttachmentLimitsData(BaseModel):
     """画面が添付の前に確かめる上限（`platform/.env` の共通の設定）。"""
 
+    # この値未満のファイルを受け付ける。
     max_bytes: int
     max_files: int
     ttl_hours: int
@@ -274,6 +278,32 @@ class ChatAttachmentReference(BaseModel):
     content_sha256: str | None = None
 
 
+class AttachmentNotice(BaseModel):
+    """添付の使い方の知らせ（3 製品で同じ形。回答の下に出す。#7123）。
+
+    `code` は解析の警告（`parsing.WARNING_*`）か、質問に使うときの理由（`NOTICE_*`）。文は画面が
+    code から作る。`pages` は読めなかった頁など。
+    """
+
+    attachment_id: str
+    file_name: str
+    code: str
+    pages: list[int] = Field(default_factory=list)
+
+
+# 会話の添付そのものを読み込めなかった（どの添付かは分からない）。
+NOTICE_UNAVAILABLE = "unavailable"
+# 読めなかった（壊れた・暗号化・時間切れなど）。
+NOTICE_UNREADABLE = "unreadable"
+# 質問に関係する箇所だけを使った。
+NOTICE_PARTIAL = "partial"
+# 途中で切れた表なので、集計に使わなかった。
+NOTICE_TABLE_NOT_USED = "table_not_used"
+# 安全チェックで問題が見つかった・検査を完了できなかったので、使わなかった。
+NOTICE_SAFETY_BLOCKED = "safety_blocked"
+NOTICE_SAFETY_UNAVAILABLE = "safety_unavailable"
+
+
 @dataclass(frozen=True)
 class AttachmentReadResult:
     """添付を読むための解析の結果（`ensure_parsed`。#2652）。
@@ -291,3 +321,13 @@ class AttachmentReadResult:
     reused: bool = False
     error_code: str | None = None
     message: str | None = None
+
+
+def attachments_unavailable() -> AttachmentNotice:
+    """会話の添付を読み込めずに続けたことの知らせ。"""
+    return AttachmentNotice(attachment_id="", file_name="", code=NOTICE_UNAVAILABLE)
+
+
+def is_safety_notice(notice: AttachmentNotice) -> bool:
+    """安全チェックで外した添付の知らせか。"""
+    return notice.code in (NOTICE_SAFETY_BLOCKED, NOTICE_SAFETY_UNAVAILABLE)

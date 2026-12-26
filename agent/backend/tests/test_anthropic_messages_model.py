@@ -617,9 +617,13 @@ def test_image_reader_calls_messages_api(monkeypatch: MonkeyPatch) -> None:
         lambda **_: pytest.fail("Responses API を呼んではいけない"),
     )
 
-    reader = attachment_module._image_reader("合成の指示")  # noqa: SLF001
-    assert reader is not None
-    assert anyio.run(reader, b"synthetic-image", "image/png") == "合成の読み取り結果"
+    read_text = anyio.run(
+        attachment_module._read_image,
+        b"synthetic-image",
+        "image/png",
+        "合成の指示",
+    )
+    assert read_text == "合成の読み取り結果"
 
     [(request, kwargs)] = stub.calls
     assert (request.model_id, request.user_text, request.reasoning_effort) == (
@@ -641,15 +645,13 @@ def test_image_reader_span_records_purpose_without_image_data(monkeypatch: Monke
 
     _install(monkeypatch, _Stub("合成の読み取り結果"))
     _use_settings(monkeypatch, _settings())
-    reader = attachment_module._image_reader("合成の指示")  # noqa: SLF001
-    assert reader is not None
 
     async def read() -> SimpleNamespace:
         with (
             call_content_policy(lambda: True),
             operation_trace("agent.execute", operation_id="synthetic-anthropic-read") as summary,
         ):
-            await reader(b"synthetic-image", "image/png")
+            await attachment_module._read_image(b"synthetic-image", "image/png", "合成の指示")
         return SimpleNamespace(summary=summary)
 
     summary = anyio.run(read).summary

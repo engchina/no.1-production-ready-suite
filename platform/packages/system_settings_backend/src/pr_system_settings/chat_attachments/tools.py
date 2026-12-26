@@ -12,23 +12,34 @@
 - `chat_attachment_view_image`: 画像の原本を、質問に必要な観点（`focus`）とともに読む（#2652）。
   この中核は画像の参照と原本のバイト列を返し、モデルの入力に画像を渡すのは製品（Agent の
   ツールの結果の画像。#2650）。画像の解釈は質問ごとにモデルが行い、原本だけをキーに再利用しない。
+
+モデルに返す文は、返す前に安全チェックで確かめる（`guard`。#7123）。問題のある添付は、その会話の
+この質問の間は読ませない。使えなかった・途中までしか読めないことは `notices` に残す。
 """
 
 from __future__ import annotations
 
+import threading
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from .guard import AttachmentGuard
+from .isolation import ReadControl
 from .models import (
+    NOTICE_SAFETY_UNAVAILABLE,
+    NOTICE_UNREADABLE,
     TABULAR_KINDS,
+    AttachmentNotice,
     AttachmentReadResult,
+    CellValue,
     ChatAttachmentRecord,
     ParsedAttachment,
     ParsedSheet,
     SourceLocation,
 )
+from .parsing import WARNING_MACROS_NOT_EXECUTED, WARNING_PDF_PAGE_WITHOUT_TEXT, model_image
 
 LIST_TOOL_NAME: Final = "chat_attachment_list"
 READ_SECTION_TOOL_NAME: Final = "chat_attachment_read_section"
@@ -44,6 +55,8 @@ CHAT_ATTACHMENT_TOOL_NAMES: Final = (
 )
 READ_SECTION_CHARACTERS: Final = 8_000
 READ_ROWS_MAX: Final = 200
+# 1 回に返す行の値の文字数の目安（列の多い表・長いセルの表は、行の数より先にここで区切る）。
+READ_ROWS_CHARACTERS: Final = 32_000
 FIND_MAX: Final = 50
 _SNIPPET_CHARACTERS: Final = 160
 
@@ -195,6 +208,17 @@ class ChatAttachmentToolError(ValueError):
 _STATUS_LABELS: Final = {"pending": "未解析", "parsing": "解析中", "failed": "解析に失敗"}
 # 画像から読み取った文の由来（#2652。原画像そのものではない）。
 IMAGE_TRANSCRIPTION_SOURCE: Final = "image_transcription"
+# 質問の観点で画像を読んだ文の由来（モデルが画像に対応しないとき。#2652）。
+VISION_READING_SOURCE: Final = "vision_reading"
+
+_BLOCKED_MESSAGE: Final = (
+    "安全チェックで問題が見つかったため、この添付は使えません。この添付を使わずに続け、"
+    "使えなかったことを回答に書いてください。"
+)
+_UNCHECKED_MESSAGE: Final = (
+    "安全チェックを完了できなかったため、この添付は使えません。この添付を使わずに続け、"
+    "使えなかったことを回答に書いてください。"
+)
 
 # Excel だけの索引の項目（#2544）。値の無い添付（Excel 以外・古い索引）では一覧に出さない。
 _EXCEL_SECTION_KEYS: Final = ("sheet",)
@@ -203,6 +227,19 @@ _EXCEL_SHEET_KEYS: Final = ("layout", "source_sheet", "region")
 
 def _without_empty(item: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
     return {key: value for key, value in item.items() if key not in keys or value is not None}
+
+
+def text_values(value: object) -> Iterator[str]:
+    """入れ子の値の中の文字列（安全チェックに渡す。項目の名前も利用者の列名なので含める）。"""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            yield str(key)
+            yield from text_values(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from text_values(item)
 
 
 def _location_fields(location: SourceLocation | None) -> dict[str, Any]:
@@ -244,14 +281,20 @@ def _str_argument(arguments: Mapping[str, Any], name: str) -> str:
 class ChatAttachmentToolset:
     """会話の添付を読むツール（`records` はその会話の期限内の送信した添付）。
 
-    `load` は添付を読めるようにする関数（未解析なら解析する。`ensure_parsed`）。
+    `load` は添付を読めるようにする関数（未解析なら解析する。`ensure_parsed`）、`describe` は画像を
+    質問の観点で読む関数（既定の Vision モデル。無ければ None）。`on_notice` は知らせのたびに呼ぶ。
     """
 
     def __init__(
         self,
         records: Sequence[ChatAttachmentRecord],
-        load: Callable[[str], AttachmentReadResult],
+        load: Callable[[str, ReadControl], AttachmentReadResult],
         content: Callable[[str], bytes | None] = lambda _attachment_id: None,
+        *,
+        guard: AttachmentGuard | None = None,
+        describe: Callable[[bytes, str, str], tuple[str, str] | None] = lambda *_args: None,
+        control: ReadControl | None = None,
+        on_notice: Callable[[AttachmentNotice], None] = lambda _notice: None,
     ) -> None:
         self._records = {record.attachment_id: record for record in records}
         self._order = [record.attachment_id for record in records]
@@ -259,6 +302,18 @@ class ChatAttachmentToolset:
         # 原本（期限内の行だけ。画像を読むツールが使う）。
         self._content = content
         self._ready: dict[str, AttachmentReadResult] = {}
+        self._guard = guard
+        self._describe = describe
+        self._stop = threading.Event()
+        outer = control or ReadControl()
+        self._control = ReadControl(
+            cancelled=lambda: self._stop.is_set() or outer.cancelled(), deadline=outer.deadline
+        )
+        self._on_notice = on_notice
+        self._notices: list[AttachmentNotice] = []
+        self._notices_lock = threading.Lock()
+        # 安全チェックで外した添付（ID → `NOTICE_SAFETY_*`）。
+        self._blocked: dict[str, str] = {}
 
     @property
     def records(self) -> list[ChatAttachmentRecord]:
@@ -266,6 +321,57 @@ class ChatAttachmentToolset:
 
     def __bool__(self) -> bool:
         return bool(self._order)
+
+    # ---- 知らせ・取消し・安全チェック ----
+
+    @property
+    def notices(self) -> list[AttachmentNotice]:
+        """これまでに分かった知らせ（添付の並び順）。"""
+        with self._notices_lock:
+            return sorted(self._notices, key=lambda n: self._order.index(n.attachment_id))
+
+    def notify(self, record: ChatAttachmentRecord, code: str, *, pages: Sequence[int] = ()) -> None:
+        notice = AttachmentNotice(
+            attachment_id=record.attachment_id,
+            file_name=record.file_name,
+            code=code,
+            pages=list(pages),
+        )
+        with self._notices_lock:
+            if notice in self._notices:
+                return
+            self._notices.append(notice)
+        self._on_notice(notice)
+
+    def stop(self) -> None:
+        """読み取り中の解析を止める（質問を取り消したとき）。"""
+        self._stop.set()
+
+    def is_blocked(self, attachment_id: str) -> bool:
+        return attachment_id in self._blocked
+
+    def screen(self, texts: Mapping[str, Sequence[str]]) -> dict[str, str]:
+        """モデルに渡す文（添付の ID → 文）を検査し、新しく外した添付の理由を返す。"""
+        if self._guard is None or not texts:
+            return {}
+        found = self._guard.check(
+            {key: [self._records[key].file_name, *values] for key, values in texts.items()}
+        )
+        for attachment_id, reason in found.items():
+            self._blocked[attachment_id] = reason
+            self.notify(self._records[attachment_id], reason)
+        return found
+
+    def _blocked_message(self, attachment_id: str) -> str:
+        if self._blocked[attachment_id] == NOTICE_SAFETY_UNAVAILABLE:
+            return _UNCHECKED_MESSAGE
+        return _BLOCKED_MESSAGE
+
+    def _require_usable(self, attachment_id: object) -> None:
+        if isinstance(attachment_id, str) and attachment_id in self._blocked:
+            raise ChatAttachmentToolError(self._blocked_message(attachment_id))
+
+    # ---- 読む ----
 
     def read(self, attachment_id: str) -> AttachmentReadResult:
         """添付を読めるようにする（解析の結果。読めた結果はこのツールの間は覚える）。"""
@@ -277,11 +383,22 @@ class ChatAttachmentToolset:
         cached = self._ready.get(attachment_id)
         if cached is not None:
             return cached
-        result = self._load(attachment_id)
+        result = self._load(attachment_id, self._control)
         if result.status == "ready" and result.parsed is not None:
             self._ready[attachment_id] = result
             if result.record is not None:
                 self._records[attachment_id] = result.record
+            for warning in result.parsed.warnings:
+                # マクロを動かさないことは添付したときに示す。
+                if warning != WARNING_MACROS_NOT_EXECUTED:
+                    without_text = warning == WARNING_PDF_PAGE_WITHOUT_TEXT
+                    self.notify(
+                        self._records[attachment_id],
+                        warning,
+                        pages=result.parsed.pages_without_text if without_text else (),
+                    )
+        elif not self._control.cancelled():
+            self.notify(self._records[attachment_id], NOTICE_UNREADABLE)
         return result
 
     def original(self, attachment_id: str) -> tuple[ChatAttachmentRecord, bytes]:
@@ -302,6 +419,55 @@ class ChatAttachmentToolset:
         return result.parsed
 
     def call(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        """ツールを実行し、モデルに返す文を安全チェックで確かめる。"""
+        self._require_usable(arguments.get("attachment_id"))
+        output = self._call(name, arguments)
+        if name == LIST_TOOL_NAME:
+            return {"attachments": self._usable(output["attachments"], keep=True)}
+        if name == FIND_TOOL_NAME:
+            return self._found(output, arguments.get("attachment_id"))
+        self._usable([output], keep=False)
+        self._require_usable(output["attachment_id"])
+        return output
+
+    def _found(self, output: dict[str, Any], attachment_id: object) -> dict[str, Any]:
+        """検索の結果から使えない添付を除き、「一致なし」と区別できるように理由を添える。"""
+        before = set(self._blocked)
+        found = {**output, "matches": self._usable(output["matches"], keep=False)}
+        if "unreadable" in output:
+            found["unreadable"] = self._usable(output["unreadable"], keep=False)
+        self._require_usable(attachment_id)
+        blocked = [
+            {"attachment_id": key, "message": self._blocked_message(key)}
+            for key in self._order
+            if key in self._blocked and key not in before
+        ]
+        return {**found, "blocked": blocked} if blocked else found
+
+    def _usable(self, items: list[dict[str, Any]], *, keep: bool) -> list[dict[str, Any]]:
+        """添付ごとの結果から使えない添付を除く（`keep` は除かず、使えないことを示す）。"""
+        texts: dict[str, list[str]] = {}
+        for item in items:
+            if not self.is_blocked(item["attachment_id"]):
+                texts.setdefault(item["attachment_id"], []).append("\n".join(text_values(item)))
+        self.screen(texts)
+        usable: list[dict[str, Any]] = []
+        for item in items:
+            attachment_id = item["attachment_id"]
+            if not self.is_blocked(attachment_id):
+                usable.append(item)
+            elif keep:
+                usable.append(
+                    {
+                        "attachment_id": attachment_id,
+                        "kind": item["kind"],
+                        "parse_status": "blocked",
+                        "message": self._blocked_message(attachment_id),
+                    }
+                )
+        return usable
+
+    def _call(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         if name == LIST_TOOL_NAME:
             return self.list_attachments()
         if name == READ_SECTION_TOOL_NAME:
@@ -415,8 +581,9 @@ class ChatAttachmentToolset:
         parsed = self.parsed(attachment_id)
         sheet = next((item for item in parsed.sheets if item.sheet == sheet_name), None)
         if sheet is None:
-            names = "、".join(item.sheet for item in parsed.sheets)
-            raise ChatAttachmentToolError(f"この添付に無いシートです。シート: {names}")
+            raise ChatAttachmentToolError(
+                "この添付に無いシートです。chat_attachment_list の sheet を指定してください。"
+            )
         return sheet
 
     def read_rows(
@@ -424,7 +591,13 @@ class ChatAttachmentToolset:
     ) -> dict[str, Any]:
         sheet = self._sheet(attachment_id, sheet_name)
         start = start_row - 1
-        rows = sheet.rows[start : start + limit]
+        rows: list[list[CellValue]] = []
+        characters = 0
+        for row in sheet.rows[start : start + limit]:
+            characters += sum(len(str(value)) for value in row if value is not None)
+            if rows and characters > READ_ROWS_CHARACTERS:
+                break
+            rows.append(row)
         end = start + len(rows)
         return {
             "attachment_id": attachment_id,
@@ -445,7 +618,11 @@ class ChatAttachmentToolset:
 
     def find(self, text: str, *, attachment_id: str | None, limit: int) -> dict[str, Any]:
         needle = _normalized(text)
-        targets = [attachment_id] if attachment_id else list(self._order)
+        targets = (
+            [attachment_id]
+            if attachment_id
+            else [key for key in self._order if not self.is_blocked(key)]
+        )
         matches: list[dict[str, Any]] = []
         unreadable: list[dict[str, Any]] = []
         truncated = False
@@ -524,6 +701,7 @@ class ChatAttachmentToolset:
 
     def view_image(self, attachment_id: str, focus: str) -> AttachmentImage:
         """画像の原本と参照（送信した期限内の画像だけ。解釈はしない）。"""
+        self._require_usable(attachment_id)
         record = self._records.get(attachment_id)
         if record is None:
             raise ChatAttachmentToolError(
@@ -538,31 +716,54 @@ class ChatAttachmentToolset:
         data = self._content(attachment_id)
         if data is None:
             raise ChatAttachmentToolError("添付ファイルの期限が切れたか、削除されています。")
+        data, media_type = model_image(data, record.media_type)
         return AttachmentImage(
             output={
                 "attachment_id": attachment_id,
                 "file_name": record.file_name,
                 "kind": record.kind,
-                "media_type": record.media_type,
+                "media_type": media_type,
                 "content_sha256": record.content_sha256,
                 "focus": focus,
             },
             data=data,
-            media_type=record.media_type,
+            media_type=media_type,
         )
 
+    def describe_image(self, image: AttachmentImage) -> dict[str, Any] | None:
+        """回答のモデルが画像に対応しないとき、既定の Vision モデルで観点を添えて読む。
+
+        Vision モデルが無ければ None。読んだ文は安全チェックで確かめてから返す。
+        """
+        described = self._describe(image.data, image.media_type, image.output["focus"])
+        if described is None:
+            return None
+        text, model_id = described
+        output = {
+            **image.output,
+            "content_source": VISION_READING_SOURCE,
+            "read_by": model_id,
+            "content": text.strip() or "画像から、この観点の内容を読み取れませんでした。",
+        }
+        self._usable([output], keep=False)
+        self._require_usable(output["attachment_id"])
+        return output
+
     def index_lines(self) -> list[str]:
-        """モデルへ渡す索引（1 つの添付 = 1 行。本文は入れない）。"""
+        """モデルへ渡す索引（1 つの添付 = 1 行。本文・見出し・シート名は入れない）。"""
         lines: list[str] = []
+        self.screen({attachment_id: [] for attachment_id in self._order})
         for record in self.records:
+            if self.is_blocked(record.attachment_id):
+                continue
             parts = [f"attachment_id={record.attachment_id}", f"種類={record.kind}"]
             status = record.outline.parse_status
             if status != "ready":
                 parts.append(_STATUS_LABELS.get(status, status))
             elif record.outline.sections:
                 parts.append(f"節 {len(record.outline.sections)}")
-            for sheet in record.outline.sheets:
-                parts.append(f"シート「{sheet.sheet}」{sheet.row_count} 行")
+            if record.outline.sheets:
+                parts.append(f"シート {len(record.outline.sheets)}")
             lines.append(f"- {record.file_name}（{'、'.join(parts)}）")
         return lines
 
