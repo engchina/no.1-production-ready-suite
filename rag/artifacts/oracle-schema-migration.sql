@@ -5712,6 +5712,11 @@ BEGIN
 END;
 /
 
+-- migration: 20261226_7253_unpublish_archived_guides
+UPDATE rag_support_guides
+SET status = 'active', published_revision = NULL, published_sha256 = NULL
+WHERE status = 'archived';
+
 -- migration: 20261226_7232_retire_rag_audit_tables
 BEGIN
     FOR retired IN (

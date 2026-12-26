@@ -30,8 +30,6 @@ _ID_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]{0,31}$"
 _SHORT = 200
 _TEXT = 2000
 
-SupportGuideStatus = Literal["active", "archived"]
-
 
 def text_key(value: str) -> str:
     """文字の形（NFKC・大小・空白）をそろえた値。選択肢の重複と、答えの照合に使う。"""
@@ -181,7 +179,6 @@ class SupportGuideRevision(SupportGuideRevisionSummary):
 class SupportGuideSummary(BaseModel):
     guide_id: str
     search_answer_profile_id: str
-    status: SupportGuideStatus
     title: str
     draft_revision: int
     published_revision: int | None = None
@@ -259,75 +256,3 @@ class SupportGuideDraftTryData(BaseModel):
     citations: list[RetrievedChunk] = Field(default_factory=list)
     clarifications: list[dict[str, Any]] = Field(default_factory=list)
     elapsed_ms: float
-
-
-# ---- 文章・Excel からの下書き（#2397）------------------------------------------------------
-
-PROCESS_IMPORT_QUESTION_MAX_CHARS = 2000
-PROCESS_IMPORT_TEXT_MAX_CHARS = 8000
-PROCESS_IMPORT_MAX_REQUEST_ROWS = 100
-
-
-class SupportGuideProcessRow(BaseModel):
-    """下書きにする文章（貼り付けた文章か、Excel の 1 行）。"""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    row: int = Field(ge=1, description="表の行の番号（貼り付けた文章は 1）。")
-    question: str = Field(
-        default="", max_length=PROCESS_IMPORT_QUESTION_MAX_CHARS, description="質問の例（任意）。"
-    )
-    process: str = Field(
-        min_length=1, max_length=PROCESS_IMPORT_TEXT_MAX_CHARS, description="手順の文章。"
-    )
-
-
-class SupportGuideProcessColumn(BaseModel):
-    index: int = Field(description="列の位置（0 始まり）。")
-    letter: str = Field(description="Excel の列の記号（A・B…）。")
-    header: str = Field(description="1 行目の見出し（空なら空）。")
-
-
-class SupportGuideProcessSheet(BaseModel):
-    name: str
-    columns: list[SupportGuideProcessColumn]
-    row_count: int = Field(description="2 行目からの、空でない行の数。")
-
-
-class SupportGuideProcessWorkbookData(BaseModel):
-    """Excel のシートと列（列を選ぶ前）と、選んだ列で読んだ行（列を選んだとき）。"""
-
-    file_name: str
-    sheets: list[SupportGuideProcessSheet]
-    sheet: str | None = None
-    rows: list[SupportGuideProcessRow] = Field(default_factory=list)
-    issues: list[str] = Field(default_factory=list, description="読めなかった行と理由。")
-    max_rows: int = Field(description="1 回で下書きにする行の数の上限。")
-    # 上限より多い行があり、開始の行から上限の数だけ読んだ。
-    truncated: bool = False
-    next_start_row: int | None = Field(
-        default=None, description="truncated のとき、続きを読む開始の行。"
-    )
-
-
-class SupportGuideProcessPreviewRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    rows: list[SupportGuideProcessRow] = Field(
-        min_length=1, max_length=PROCESS_IMPORT_MAX_REQUEST_ROWS
-    )
-
-
-class SupportGuideProcessItem(BaseModel):
-    """1 つの文章から作った業務ガイドの下書き。作れなければ ``content`` は無い。"""
-
-    row: int
-    content: SupportGuideContent | None = None
-    notes: list[str] = Field(
-        default_factory=list,
-        description="作れなかった理由か、保存した後に直すところ（見つからない資料など）。",
-    )
-
-
-class SupportGuideProcessPreviewData(BaseModel):
-    items: list[SupportGuideProcessItem]

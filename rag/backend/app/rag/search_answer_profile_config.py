@@ -49,7 +49,7 @@ ANSWER_INSTRUCTION_MAX_CHARS = 2000
 
 
 # プロファイルで上書きできる言語資源の節(#4784)。検索と回答の要求(検索・チャット・MCP)の間に
-# 読まれる節だけ。取込・業務ガイドの取込の節は全体の言語資源だけで決める。
+# 読まれる節だけ。取込の節は全体の言語資源だけで決める。
 PROFILE_LANGUAGE_PACK_SECTIONS = frozenset(
     (
         "search_terms",

@@ -54,6 +54,9 @@ class SupportGuideConflictError(RuntimeError):
 def oracle_support_guide_schema_sql() -> str:
     """業務ガイドの頭（下書き・公開の版の番号）の DDL（#1237）。
 
+    アーカイブは #7253 でやめた。``status`` の列は残し、migration が済むまでの間に、アーカイブ
+    していたガイドで答えないためだけに読む（:meth:`published_contents`）。
+
     検索・回答プロファイルは削除せずアーカイブするため、プロファイルへの FK は持たない
     （プロファイルの表の改名の migration と FK の修復に巻き込まない）。
     """
@@ -75,6 +78,13 @@ CREATE TABLE {GUIDES_TABLE} (
 );
 CREATE INDEX {GUIDES_TABLE}_profile_idx ON {GUIDES_TABLE} (search_answer_profile_id, status);
 """.strip()
+
+
+def unpublish_archived_guides_sql() -> str:
+    """アーカイブした業務ガイドを、未公開の下書きに戻す（#7253。公開の版の履歴は残す。冪等）。"""
+    return f"""UPDATE {GUIDES_TABLE}
+SET status = 'active', published_revision = NULL, published_sha256 = NULL
+WHERE status = 'archived'"""
 
 
 def oracle_support_guide_revision_schema_sql() -> str:
@@ -111,7 +121,6 @@ def _summary(row: Mapping[str, Any]) -> SupportGuideSummary:
     return SupportGuideSummary(
         guide_id=str(row["guide_id"]),
         search_answer_profile_id=str(row["search_answer_profile_id"]),
-        status=cast(Any, str(row["status"])),
         title=str(row["title"]),
         draft_revision=int(row["draft_revision"]),
         published_revision=int(published) if published is not None else None,
@@ -134,7 +143,7 @@ def _revision_summary(row: Mapping[str, Any]) -> SupportGuideRevisionSummary:
 
 
 _GUIDE_COLUMNS = """
-    guide_id, search_answer_profile_id, status, title, draft_revision, published_revision,
+    guide_id, search_answer_profile_id, title, draft_revision, published_revision,
     draft_sha256, published_sha256, updated_at, updated_by
 """
 
@@ -145,18 +154,15 @@ class SupportGuideStore:
     def __init__(self, oracle: OracleClient | None = None) -> None:
         self._oracle = oracle or OracleClient()
 
-    async def list_guides(
-        self, search_answer_profile_id: str, *, include_archived: bool = False
-    ) -> list[SupportGuideSummary]:
+    async def list_guides(self, search_answer_profile_id: str) -> list[SupportGuideSummary]:
         rows = await self._oracle._fetch_all(
             f"""
             SELECT {_GUIDE_COLUMNS}
             FROM {GUIDES_TABLE}
             WHERE search_answer_profile_id = :profile_id
-              AND (:include_archived = 1 OR status = 'active')
             ORDER BY {name_order_by_sql("title", "guide_id")}
             """,
-            {"profile_id": search_answer_profile_id, "include_archived": int(include_archived)},
+            {"profile_id": search_answer_profile_id},
         )
         return [_summary(row) for row in rows]
 
@@ -208,7 +214,7 @@ class SupportGuideStore:
     async def published_contents(
         self, search_answer_profile_id: str
     ) -> list[tuple[str, int, SupportGuideContent]]:
-        """回答に使う公開の版（アーカイブしていないガイドだけ）。"""
+        """回答に使う公開の版。"""
         rows = await self._oracle._fetch_all(
             f"""
             SELECT g.guide_id, r.revision, r.content_json
@@ -379,19 +385,15 @@ class SupportGuideStore:
 
         return int(await self._oracle._run_transaction(operation))
 
-    async def set_status(
-        self, search_answer_profile_id: str, guide_id: str, status: str, *, user: str | None
-    ) -> None:
+    async def delete_guide(self, search_answer_profile_id: str, guide_id: str) -> None:
+        """下書きと、公開の版・履歴（FK の ON DELETE CASCADE）を消す。"""
+
         def operation(connection: OracleConnectionProtocol) -> None:
             self._lock(connection, search_answer_profile_id, guide_id)
             _execute(
                 connection,
-                f"""
-                UPDATE {GUIDES_TABLE}
-                SET status = :status, updated_at = SYSTIMESTAMP, updated_by = :updated_by
-                WHERE guide_id = :guide_id
-                """,
-                {"guide_id": guide_id, "status": status, "updated_by": user},
+                f"DELETE FROM {GUIDES_TABLE} WHERE guide_id = :guide_id",
+                {"guide_id": guide_id},
             )
 
         await self._oracle._run_transaction(operation)
@@ -453,4 +455,5 @@ __all__ = [
     "max_published_revisions",
     "oracle_support_guide_revision_schema_sql",
     "oracle_support_guide_schema_sql",
+    "unpublish_archived_guides_sql",
 ]

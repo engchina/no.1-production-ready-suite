@@ -1952,7 +1952,6 @@ export interface AnswerPromptsData {
 /** 処理の順の段の区分（backend の answer_prompts.PROMPT_PHASES）。 */
 export type AnswerPromptPhase =
   | "ingestion"
-  | "knowledge"
   | "question"
   | "retrieval"
   | "generation"
@@ -4248,10 +4247,7 @@ export const api = {
       jsonBody(body),
     ),
   // 業務ガイド（#1237）。下書きの保存は base_revision で照合し、違えば 409。
-  listSupportGuides: (id: string, includeArchived: boolean) =>
-    request<SupportGuideSummary[]>(
-      `${supportGuidesPath(id)}${includeArchived ? "?include_archived=true" : ""}`,
-    ),
+  listSupportGuides: (id: string) => request<SupportGuideSummary[]>(supportGuidesPath(id)),
   getSupportGuide: (id: string, guideId: string) =>
     request<SupportGuideDetail>(`${supportGuidesPath(id)}/${encodeURIComponent(guideId)}`),
   createSupportGuide: (id: string, draft: SupportGuideContent) =>
@@ -4281,39 +4277,8 @@ export const api = {
       `${supportGuidesPath(id)}/${encodeURIComponent(guideId)}/rollback`,
       jsonBody({ revision, base_revision: baseRevision }),
     ),
-  setSupportGuideArchived: (id: string, guideId: string, archived: boolean) =>
-    request<SupportGuideDetail>(
-      `${supportGuidesPath(id)}/${encodeURIComponent(guideId)}/${archived ? "archive" : "restore"}`,
-      { method: "POST" },
-    ),
-  /** 手順を書いた Excel のシートと列。列を選べば、その列で行を読む（#2397）。 */
-  readSupportGuideProcessWorkbook: (
-    id: string,
-    file: File,
-    selection?: SupportGuideProcessWorkbookSelection,
-  ) => {
-    const form = new FormData();
-    form.append("file", file);
-    if (selection) {
-      form.append("sheet", selection.sheet);
-      form.append("process_column", String(selection.process_column));
-      if (selection.question_column !== null) {
-        form.append("question_column", String(selection.question_column));
-      }
-      form.append("start_row", String(selection.start_row));
-    }
-    return request<SupportGuideProcessWorkbookData>(
-      `${supportGuidesPath(id)}/import/process/workbook`,
-      { method: "POST", body: form },
-    );
-  },
-  /** 行ごとに AI で業務ガイドの下書きを作る（保存しない。1 行で AI を 1 回呼ぶので回答生成の timeout）。 */
-  previewSupportGuideProcessImport: (id: string, rows: SupportGuideProcessRow[]) =>
-    request<SupportGuideProcessPreviewData>(
-      `${supportGuidesPath(id)}/import/process/preview`,
-      jsonBody({ rows }),
-      { timeoutMs: ANSWER_GENERATION_TIMEOUT_MS },
-    ),
+  deleteSupportGuide: (id: string, guideId: string) =>
+    request<null>(`${supportGuidesPath(id)}/${encodeURIComponent(guideId)}`, { method: "DELETE" }),
   /** 保存した下書きで試しに答える（#1288）。回答を作るので回答生成の timeout を使う。 */
   trySupportGuideDraft: (
     id: string,
@@ -4961,7 +4926,6 @@ export interface RuntimeKnowledgeEditRequest {
 }
 
 // --- 業務ガイド（SupportGuide。#1237）。型は backend の app/schemas/support_guide.py と同じ ---
-export type SupportGuideStatus = "active" | "archived";
 
 /** 利用者への確認（答えは選択肢から選ぶ）。 */
 export interface SupportGuideQuestion {
@@ -5027,7 +4991,6 @@ export interface SupportGuideRevision extends SupportGuideRevisionSummary {
 export interface SupportGuideSummary {
   guide_id: string;
   search_answer_profile_id: string;
-  status: SupportGuideStatus;
   title: string;
   draft_revision: number;
   published_revision: number | null;
@@ -5071,50 +5034,6 @@ export interface SupportGuideDraftTryData {
   citations: RetrievedChunk[];
   clarifications: { condition_id: string; label?: string; question?: string; options?: string[] }[];
   elapsed_ms: number;
-}
-
-/** 下書きにする文章（Excel の行か、貼り付けた文章。#2397）。 */
-export interface SupportGuideProcessRow {
-  row: number;
-  question: string;
-  process: string;
-}
-
-export interface SupportGuideProcessSheet {
-  name: string;
-  columns: { index: number; letter: string; header: string }[];
-  row_count: number;
-}
-
-/** Excel のシートと列と、選んだ列で読んだ行。 */
-export interface SupportGuideProcessWorkbookData {
-  file_name: string;
-  sheets: SupportGuideProcessSheet[];
-  sheet: string | null;
-  rows: SupportGuideProcessRow[];
-  issues: string[];
-  max_rows: number;
-  truncated: boolean;
-  next_start_row: number | null;
-}
-
-export interface SupportGuideProcessWorkbookSelection {
-  sheet: string;
-  question_column: number | null;
-  process_column: number;
-  start_row: number;
-}
-
-export interface SupportGuideProcessItem {
-  row: number;
-  /** 作れなければ null。 */
-  content: SupportGuideContent | null;
-  /** 作れなかった理由か、保存した後に直すところ。 */
-  notes: string[];
-}
-
-export interface SupportGuideProcessPreviewData {
-  items: SupportGuideProcessItem[];
 }
 
 // --- 実行履歴（チャット・RAG 検索の実行。#1890） ---
