@@ -27,6 +27,7 @@ from pr_system_settings.chat_attachments import ChatAttachmentToolError, is_safe
 from app.features.agent.artifact_file_store import (
     FILE_ARTIFACT_EXTENSIONS,
     PDF_MIME_TYPE,
+    ZIP_MIME_TYPE,
     safe_file_name,
 )
 from app.features.agent.call_abort import TOOL_CALL_ABORTED_CODE
@@ -41,9 +42,12 @@ INPUT_DIR = "/workspace/input"
 OUTPUT_DIR = "/workspace/output"
 MAX_INPUT_FILES = 10
 LIBRARY_PATH = "/workspace/.agent-python.zip"
-# PDF は Sandbox から受け取らない（D-5130 の形式だけ。PDF は `pdf_create` が作る。#7197）。
+# PDF・ZIP は Sandbox から受け取らない（D-5130 の形式だけ。PDF は `pdf_create`・`pdf_edit` が作る。
+# #7197・#7198）。
 _OUTPUT_MIME_TYPES = {
-    extension: mime for mime, extension in FILE_ARTIFACT_EXTENSIONS.items() if mime != PDF_MIME_TYPE
+    extension: mime
+    for mime, extension in FILE_ARTIFACT_EXTENSIONS.items()
+    if mime not in {PDF_MIME_TYPE, ZIP_MIME_TYPE}
 }
 OUTPUT_EXTENSIONS = tuple(_OUTPUT_MIME_TYPES)
 

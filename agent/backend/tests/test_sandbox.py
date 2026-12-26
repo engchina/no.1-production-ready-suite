@@ -648,7 +648,16 @@ def test_other_attachments_and_wrong_names_are_refused_before_running(
 
 @pytest.mark.parametrize(
     "name",
-    ["../秘密.txt", "/etc/passwd.txt", "a/b.csv", "図.png", "報告.pdf", "a.csv\n", 'a"b.csv'],
+    [
+        "../秘密.txt",
+        "/etc/passwd.txt",
+        "a/b.csv",
+        "図.png",
+        "報告.pdf",
+        "全部.zip",
+        "a.csv\n",
+        'a"b.csv',
+    ],
 )
 def test_output_names_outside_the_folder_are_refused(api: FakeSandboxApi, name: str) -> None:
     result = _invoke(_run_id(), output_files=[name])

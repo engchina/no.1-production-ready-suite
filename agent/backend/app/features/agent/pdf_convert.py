@@ -136,7 +136,7 @@ def _raise_if_aborted() -> None:
 
 
 @contextmanager
-def _conversion_slot() -> Iterator[None]:
+def conversion_slot() -> Iterator[None]:
     """同時に動かす数の枠（空かなければ誤り。待つ間の取消にも応じる）。"""
     deadline = monotonic() + QUEUE_TIMEOUT_SECONDS
     while not _slots.acquire(timeout=_POLL_SECONDS):
@@ -158,7 +158,11 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _run(command: list[str], *, cwd: Path) -> None:
+def run_process(command: list[str], *, cwd: Path, timeout_seconds: float) -> int | None:
+    """外から来た内容を読む process を動かし、終了コードを返す（時間切れは None）。
+
+    環境変数は最小だけを渡す。時間切れ・Run の取消では、子の process まで止める。
+    """
     process = subprocess.Popen(  # nosec B603 - 固定の引数（ファイル名も固定）
         command,
         cwd=cwd,
@@ -175,22 +179,27 @@ def _run(command: list[str], *, cwd: Path) -> None:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    deadline = monotonic() + CONVERT_TIMEOUT_SECONDS
+    deadline = monotonic() + timeout_seconds
     try:
         while True:
             try:
-                code = process.wait(timeout=_POLL_SECONDS)
-                break
+                return process.wait(timeout=_POLL_SECONDS)
             except subprocess.TimeoutExpired:
                 _raise_if_aborted()
                 if monotonic() >= deadline:
-                    raise ExternalToolError(
-                        PDF_TIMEOUT,
-                        f"PDF の作成が {CONVERT_TIMEOUT_SECONDS:g} 秒以内に終わりませんでした。"
-                        "内容を減らして作り直してください。",
-                    ) from None
+                    return None
     finally:
         _stop(process)
+
+
+def _run(command: list[str], *, cwd: Path) -> None:
+    code = run_process(command, cwd=cwd, timeout_seconds=CONVERT_TIMEOUT_SECONDS)
+    if code is None:
+        raise ExternalToolError(
+            PDF_TIMEOUT,
+            f"PDF の作成が {CONVERT_TIMEOUT_SECONDS:g} 秒以内に終わりませんでした。"
+            "内容を減らして作り直してください。",
+        )
     if code != 0:
         logger.warning("agent_pdf_convert_failed", extra={"exit_code": code})
         raise ExternalToolError(PDF_FAILED, "PDF を作れませんでした。")
@@ -242,7 +251,7 @@ def convert_to_pdf(data: bytes, extension: str) -> ConvertedPdf:
     soffice = _soffice_path()
     if reason is not None or soffice is None:
         raise ExternalToolError(PDF_UNAVAILABLE, reason or "PDF を作れません。")
-    with _conversion_slot(), tempfile.TemporaryDirectory(prefix="agent-pdf-") as folder:
+    with conversion_slot(), tempfile.TemporaryDirectory(prefix="agent-pdf-") as folder:
         root = Path(folder)
         profile = root / "profile"
         (profile / "user").mkdir(parents=True)
@@ -283,6 +292,8 @@ __all__ = [
     "PDF_UNAVAILABLE",
     "QUEUE_TIMEOUT_SECONDS",
     "ConvertedPdf",
+    "conversion_slot",
     "convert_to_pdf",
+    "run_process",
     "unavailable_reason",
 ]
