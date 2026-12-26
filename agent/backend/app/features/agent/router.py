@@ -300,10 +300,12 @@ from app.features.agent.runtime import (
     RunView,
     RunViewer,
     ThreadBusyError,
+    ThreadData,
     ThreadKindMismatchError,
     ThreadNotFoundError,
     ThreadsData,
     ThreadSummary,
+    ThreadTurnError,
     ThreadUpdateRequest,
     ThreadView,
     agent_unavailable_reason,
@@ -2198,6 +2200,8 @@ async def create_run(
         ) from exc
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
+    except ThreadTurnError as exc:
+        raise _thread_turn_error() from exc
     except FileScopeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except KeyError as exc:
@@ -2316,8 +2320,15 @@ async def list_threads(
 
 
 @router.get("/threads/{thread_id}", response_model=ApiResponse[ThreadView])
-async def get_thread(thread_id: str, request: Request) -> ApiResponse[ThreadView]:
+async def get_thread(
+    thread_id: str,
+    request: Request,
+    run_id: Annotated[str | None, Query(max_length=64)] = None,
+) -> ApiResponse[ThreadView]:
     """会話の Run（古い順）。持ち主と system_admin だけが読める（ほかは 404。#1889）。
+
+    返すのは最後に使った分岐の Run だけ。`run_id` があれば、その Run を含む分岐を返す（最後に使った
+    分岐は変えない。#7236）。
 
     持ち主以外（system_admin）が送った往復には、送った利用者の表示名を添える（#1928）。各 Run には
     実行した人・自分が実行したか・待ちの操作をできるか（`RunViewer`）を付ける。画面は、持ち主が
@@ -2327,11 +2338,20 @@ async def get_thread(thread_id: str, request: Request) -> ApiResponse[ThreadView
     all_users = _sees_all_users(request)
     try:
         thread = await run_in_threadpool(
-            runtime_repository.get_thread, thread_id, user_uuid=viewer, all_users=all_users
+            runtime_repository.get_thread,
+            thread_id,
+            user_uuid=viewer,
+            all_users=all_users,
+            run_id=run_id,
         )
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
     _require_agent_access(request, thread.agent_id)
+    return ApiResponse(data=await _thread_view(request, thread))
+
+
+async def _thread_view(request: Request, thread: ThreadData) -> ThreadView:
+    viewer = _run_creator_user_uuid(request)
     owner = thread.owner_user_uuid
     senders = {
         run.id: run.created_by_user_uuid for run in thread.runs if run.created_by_user_uuid != owner
@@ -2340,19 +2360,66 @@ async def get_thread(thread_id: str, request: Request) -> ApiResponse[ThreadView
     views, excluded = await _evidence_checked_views(
         request, thread.runs, names, thread.excluded_documents
     )
-    return ApiResponse(
-        data=ThreadView(
-            thread_id=thread.thread_id,
-            agent_id=thread.agent_id,
-            runs=views,
-            excluded_documents=excluded,
-            owner_user_uuid=owner,
-            owned=owner == viewer,
-            actor_display_name=names.get(owner or "", "") if all_users else "",
-            sender_display_names={
-                run_id: names.get(uuid or "", "") for run_id, uuid in senders.items()
-            },
+    return ThreadView(
+        thread_id=thread.thread_id,
+        agent_id=thread.agent_id,
+        runs=views,
+        excluded_documents=excluded,
+        branches=thread.branches,
+        owner_user_uuid=owner,
+        owned=owner == viewer,
+        actor_display_name=names.get(owner or "", "") if _sees_all_users(request) else "",
+        sender_display_names={
+            run_id: names.get(uuid or "", "") for run_id, uuid in senders.items()
+        },
+    )
+
+
+class ThreadBranchRequest(BaseModel):
+    """会話で表示する分岐（#7236）。"""
+
+    run_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/threads/{thread_id}/branch", response_model=ApiResponse[ThreadView])
+async def select_thread_branch(
+    thread_id: str, selection: ThreadBranchRequest, request: Request
+) -> ApiResponse[ThreadView]:
+    """`run_id` を通る分岐へ切り替える（#7236）。会話の持ち主だけ（名前の変更と同じ）。
+
+    次に会話を開いたときも、この分岐を出す。続きの質問（MCP も）はこの分岐に付く。
+    """
+    user_uuid = _run_creator_user_uuid(request)
+    try:
+        thread = await run_in_threadpool(
+            runtime_repository.get_thread,
+            thread_id,
+            user_uuid=user_uuid,
+            all_users=_sees_all_users(request),
         )
+        _require_agent_access(request, thread.agent_id)
+        if not can_add_user_content(_request_principal(request), thread.owner_user_uuid):
+            _raise_others_content_forbidden()
+        thread = await run_in_threadpool(
+            runtime_repository.select_thread_branch,
+            thread_id,
+            selection.run_id,
+            user_uuid=user_uuid,
+        )
+    except ThreadNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
+    except ThreadTurnError as exc:
+        raise _thread_turn_error() from exc
+    return ApiResponse(data=await _thread_view(request, thread))
+
+
+def _thread_turn_error() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": "thread_turn_not_found",
+            "message": "会話が更新されています。会話を開き直してください。",
+        },
     )
 
 
@@ -2473,6 +2540,8 @@ class ThreadDocumentsRestoreRequest(BaseModel):
     document_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
         min_length=1, max_length=10000
     )
+    # 表示している分岐の末端の Run（無ければ最後に使った分岐。#7236）。
+    run_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 @router.post(
@@ -2500,9 +2569,12 @@ async def restore_thread_documents(
             thread_id,
             user_uuid=user_uuid,
             document_ids=restore.document_ids,
+            run_id=restore.run_id,
         )
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
+    except ThreadTurnError as exc:
+        raise _thread_turn_error() from exc
     unreadable = await _unreadable_documents(
         request, thread.runs, {item.document_id for item in remaining}
     )

@@ -3397,6 +3397,7 @@ def build_sdk_agent(
             run_id,
             runtime_repository.get_run(run_id).attachment_notices if thread_id else [],
         ),
+        only=runtime_repository.thread_attachment_ids(run_id) if thread_id else (),
     )
     mcp_tools, warnings = discover_mcp_tools(
         skill_ids,

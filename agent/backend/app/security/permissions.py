@@ -458,6 +458,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/threads/{thread_id}"): _any(MENU_CHAT),
     # 会話の名前の変更・削除（#1817）。作った利用者だけ（handler が利用者で絞る）。
     ("PATCH", "/threads/{thread_id}"): _any(MENU_CHAT),
+    ("POST", "/threads/{thread_id}/branch"): _any(MENU_CHAT),
     ("POST", "/threads/{thread_id}/excluded-documents/restore"): _any(MENU_CHAT),
     ("DELETE", "/threads/{thread_id}"): _any(MENU_CHAT),
     # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。

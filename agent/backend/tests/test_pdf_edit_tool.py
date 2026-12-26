@@ -84,7 +84,7 @@ def attachments(monkeypatch: MonkeyPatch) -> dict[str, tuple[str, str, bytes]]:
         "att-text": ("text", "合成のメモ.txt", b"synthetic"),
     }
     monkeypatch.setattr(
-        pdf_edit_tool, "thread_attachment_toolset", lambda _thread_id: _Attachments(files)
+        pdf_edit_tool, "thread_attachment_toolset", lambda _thread_id, **_: _Attachments(files)
     )
     return files
 

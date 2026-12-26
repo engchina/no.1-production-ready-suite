@@ -69,7 +69,11 @@ def input_files(arguments: dict[str, Any], run: Any) -> list[tuple[str, bytes]]:
     requested = arguments.get("input_files") or []
     if not requested:
         return []
-    toolset = thread_attachment_toolset(run.thread_id)
+    from app.features.agent.runtime import runtime_repository
+
+    toolset = thread_attachment_toolset(
+        run.thread_id, only=runtime_repository.thread_attachment_ids(run.id)
+    )
     blocked = {item.attachment_id for item in run.attachment_notices if is_safety_notice(item)}
     if toolset is None:
         raise ExternalToolError("sandbox.input_file", "この会話には、渡せる添付がありません。")

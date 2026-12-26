@@ -24,6 +24,9 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 FILE_SCOPE_METADATA_KEY = "file_scope"
 # 会話の最初の Run の metadata: 会話で外している資料（会話の名前と同じ置き場所）。
 THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY = "thread_excluded_documents"
+# 会話の続きの Run に置く、その Run の後に外している資料（分岐ごとの状態。#7236）。無い Run は、この
+# 機能より前の Run で、会話の最初の Run の値（上の項目）を使う。
+BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY = "branch_excluded_documents"
 # 外した資料・範囲の外の資料を指した呼び出し（呼び先へ送らない）。
 FILE_SCOPE_BLOCKED_CODE = "document_out_of_file_scope"
 FILE_SCOPE_BLOCKED_MESSAGE = (
@@ -95,9 +98,14 @@ def run_file_scope(metadata: Mapping[str, Any]) -> RunFileScopeRecord | None:
         return None
 
 
-def thread_excluded_documents(first_run_metadata: Mapping[str, Any]) -> dict[str, str]:
-    """会話で外している資料（文書 ID → ファイル名。外した順）。"""
-    raw = first_run_metadata.get(THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY)
+def excluded_documents_after(
+    run_metadata: Mapping[str, Any], first_run_metadata: Mapping[str, Any]
+) -> dict[str, str]:
+    """Run の後に会話で外している資料（文書 ID → ファイル名。外した順）。"""
+    raw = run_metadata.get(
+        BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
+        first_run_metadata.get(THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY),
+    )
     documents: dict[str, str] = {}
     for item in raw if isinstance(raw, list) else []:
         if isinstance(item, dict) and isinstance(item.get("document_id"), str):

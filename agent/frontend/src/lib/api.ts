@@ -1407,6 +1407,8 @@ export interface CreateRunPayload {
   draft?: boolean;
   /** 続ける会話（#768）。省略すると新しい会話を始める。 */
   thread_id?: string;
+  /** 質問を付ける 1 つ前の Run（`root` は会話の最初のやり直し。省略すると最後に使った分岐。#7236）。 */
+  parent_run_id?: string;
   /**
    * 確認の取り消しの操作（#1441・#1445）。`nl2sql` は「データベースの検索は不要」、`rag` は「資料の検索は不要」。
    * この Run ではその種類のツールを使わずに続ける。
@@ -1741,6 +1743,8 @@ export interface ThreadData {
   sender_display_names?: Record<string, string>;
   /** 会話で外している資料（#6057。明示的に戻すまで、この会話の RAG の検索に使わない）。 */
   excluded_documents?: FileScopeDocument[];
+  /** 同じ所から分かれた、前と後の質問（Run の ID → 前後の Run の ID。分かれていない Run は無い。#7236）。 */
+  branches?: Record<string, { previous_run_id: string | null; next_run_id: string | null }>;
 }
 
 /** 組み込み Runtime で選べるモデル（システム設定 > モデル の登録モデル。#754）。 */
@@ -2194,10 +2198,10 @@ export const agentApi = {
       body: JSON.stringify({ title }),
     }),
   /** 会話で外した資料を戻し、残りを返す（#6057。次に送る質問から検索に使う）。 */
-  restoreThreadDocuments: (threadId: string, documentIds: string[]) =>
+  restoreThreadDocuments: (threadId: string, documentIds: string[], runId?: string) =>
     request<FileScopeDocument[]>(`/api/threads/${encodeURIComponent(threadId)}/excluded-documents/restore`, {
       method: "POST",
-      body: JSON.stringify({ document_ids: documentIds }),
+      body: JSON.stringify({ document_ids: documentIds, ...(runId ? { run_id: runId } : {}) }),
     }),
   /** 会話の削除（#1817。Run は残し、会話からだけ外す。回答の作成中・承認待ちは 409）。 */
   deleteThread: (threadId: string) =>
@@ -2234,8 +2238,18 @@ export const agentApi = {
     return request<SignalReport>(`/api/feedback/signals?${query.toString()}`);
   },
   /** 会話（Run の一覧）。チャットは取り直しの `signal`（中止・待ち時間の上限）を渡す（#1160）。 */
-  getThread: (threadId: string, options: { signal?: AbortSignal } = {}) =>
-    request<ThreadData>(`/api/threads/${encodeURIComponent(threadId)}`, { signal: options.signal }),
+  /** 会話の Run（最後に使った分岐。`runId` があれば、その Run を含む分岐。#7236）。 */
+  getThread: (threadId: string, options: { signal?: AbortSignal; runId?: string } = {}) =>
+    request<ThreadData>(
+      `/api/threads/${encodeURIComponent(threadId)}${options.runId ? `?run_id=${encodeURIComponent(options.runId)}` : ""}`,
+      { signal: options.signal }
+    ),
+  /** 会話の分岐を選ぶ（会話の持ち主だけ。#7236）。 */
+  selectThreadBranch: (threadId: string, runId: string) =>
+    request<ThreadData>(`/api/threads/${encodeURIComponent(threadId)}/branch`, {
+      method: "POST",
+      body: JSON.stringify({ run_id: runId }),
+    }),
   createRun: (payload: CreateRunPayload) =>
     requestRun("/api/runs", {
       method: "POST",
