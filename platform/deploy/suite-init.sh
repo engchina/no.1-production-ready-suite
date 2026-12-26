@@ -603,12 +603,15 @@ public_base_url() {
   fi
 }
 
-# KEY=VALUE の .env の 1 つの key を書き換える（無ければ末尾に足す）。所有者と mode は元のファイルのまま。
+# KEY=VALUE の .env の 1 つの key をその場で書き換える（無ければ末尾に足す）。所有者と mode は元のファイルのまま。
 suite_set_env_value() {
   local file="$1" key="$2" value="$3" tmp
   tmp="$(mktemp "${file}.XXXXXX")"
-  grep -v "^${key}=" "${file}" > "${tmp}" || true
-  printf '%s=%s\n' "${key}" "${value}" >> "${tmp}"
+  KEY="${key}" VALUE="${value}" awk '
+    index($0, ENVIRON["KEY"] "=") == 1 { if (!done++) print ENVIRON["KEY"] "=" ENVIRON["VALUE"]; next }
+    { print }
+    END { if (!done) print ENVIRON["KEY"] "=" ENVIRON["VALUE"] }
+  ' "${file}" > "${tmp}"
   cat "${tmp}" > "${file}"
   rm -f -- "${tmp}"
 }

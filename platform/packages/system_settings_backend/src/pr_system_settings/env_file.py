@@ -16,6 +16,9 @@ from uuid import uuid4
 
 DEFAULT_ENV_FILE_MODE = 0o600
 ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+# 見本（`.env.example`）の変数の行（コメントアウトした既定も含む）と、種類ごとの区分の見出し。
+_EXAMPLE_KEY_RE = re.compile(r"^(?:#\s?)?([A-Z][A-Z0-9_]*)=")
+_SECTION_RE = re.compile(r"^# =====.*=====\s*$")
 
 _LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[Path, threading.RLock] = {}
@@ -101,6 +104,69 @@ def format_env_value(value: str) -> str:
     return escaped
 
 
+def _example_layout(env_path: Path) -> list[tuple[str, list[str]]]:
+    """同じディレクトリの見本の（区分の見出し, 変数）の並び。見本が無ければ空。"""
+    try:
+        lines = env_path.with_name(".env.example").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    layout: list[tuple[str, list[str]]] = []
+    for line in lines:
+        if _SECTION_RE.match(line):
+            layout.append((line, []))
+        elif layout and (match := _EXAMPLE_KEY_RE.match(line)):
+            layout[-1][1].append(match.group(1))
+    return layout
+
+
+def _is_note(line: str) -> bool:
+    """変数の説明のコメント（区分の見出しは含まない）。"""
+    return line.startswith("#") and not _SECTION_RE.match(line)
+
+
+def _insert_like_example(
+    lines: list[str], key: str, assignment: str, layout: list[tuple[str, list[str]]]
+) -> bool:
+    """`assignment` を見本と同じ区分・順の位置に入れる（#7214）。見本に無い変数なら False。"""
+    section = next((i for i, (_, keys) in enumerate(layout) if key in keys), None)
+    if section is None:
+        return False
+    positions = {
+        name: index for index, line in enumerate(lines) if (name := env_assignment_key(line))
+    }
+    title, keys = layout[section]
+    order = keys.index(key)
+    # 同じ区分で前にある変数の後ろ。無ければ、後にある変数の前（その説明のコメントより前）。
+    for name in reversed(keys[:order]):
+        if name in positions:
+            lines.insert(positions[name] + 1, assignment)
+            return True
+    for name in keys[order + 1 :]:
+        if name in positions:
+            index = positions[name]
+            while index and _is_note(lines[index - 1]):
+                index -= 1
+            lines.insert(index, assignment)
+            return True
+    # 区分の変数がまだ無い。見出しだけあればその下、無ければ前の区分の後ろに見出しごと足す。
+    if title in lines:
+        lines.insert(lines.index(title) + 1, assignment)
+        return True
+    earlier = [positions[n] for _, names in layout[:section] for n in names if n in positions]
+    later = [positions[n] for _, names in layout[section + 1 :] for n in names if n in positions]
+    if earlier:
+        index = max(earlier) + 1
+        lines[index:index] = ["", title, assignment]
+    elif later:
+        index = min(later)
+        while index and lines[index - 1].startswith("#"):
+            index -= 1
+        lines[index:index] = [title, assignment, ""]
+    else:
+        lines.extend([*([""] if lines and lines[-1].strip() else []), title, assignment])
+    return True
+
+
 def write_env_values(
     path: Path,
     values: Mapping[str, str | None],
@@ -109,7 +175,9 @@ def write_env_values(
 ) -> None:
     """既存 .env のコメントや無関係な値を保ったまま、指定 key だけ更新する。
 
-    value が None の key は削除する。新しい key は `section_comment` の下に追記する。
+    value が None の key は削除する。新しい key は、同じディレクトリの
+    見本（`.env.example`）と同じ区分・順の位置に入れる（#7214）。見本に無い key は
+    `section_comment` の下に追記する。
     書込みに失敗した場合は OSError をそのまま送出する（呼出側で API エラーへ変換する）。
     """
     with locked_env_file(path) as env_path:
@@ -129,7 +197,16 @@ def write_env_values(
                 continue
             next_lines.append(f"{key}={format_env_value(value)}")
 
-        missing = [key for key, value in values.items() if key not in written and value is not None]
+        layout = _example_layout(env_path)
+        missing = [
+            key
+            for key, value in values.items()
+            if key not in written
+            and value is not None
+            and not _insert_like_example(
+                next_lines, key, f"{key}={format_env_value(value)}", layout
+            )
+        ]
         if missing:
             if next_lines and next_lines[-1].strip():
                 next_lines.append("")
