@@ -1478,6 +1478,8 @@ export function ChatClient() {
     const handlers: ChatStreamHandlers = {
       onStart: ({ user_message, columns }) => {
         started = true;
+        // 質問が保存された。保存の前の失敗では ID を残し、「再送信」で同じ添付を送る。
+        outgoingAttachmentsRef.current = { ids: [], items: [] };
         // 送った会話は一覧の先頭へ移るので、1 ページ目に戻して選択中の行を見せる（#403）。
         setConversationOffset(0);
         void queryClient.invalidateQueries({ queryKey: ["conversations"] });
@@ -1572,7 +1574,8 @@ export function ChatClient() {
       const conversationId = await conversationForSend(controller);
       if (!conversationId || controller.signal.aborted) return;
       const attachmentIds = outgoingAttachmentsRef.current.ids;
-      outgoingAttachmentsRef.current = { ids: [], items: [] };
+      // ここからはサーバーが添付を会話に結び付けるので、停止しても入力欄には戻さない（#7241）。
+      outgoingAttachmentsRef.current = { ids: attachmentIds, items: [] };
       const body = {
         content,
         ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
@@ -1660,6 +1663,9 @@ export function ChatClient() {
     abortRef.current?.abort();
     abortRef.current = null;
     setSending(false);
+    // 回答の要求を送る前に止めたら、添付は未送信のままなので入力欄に戻す。
+    chatAttachments.putBack(outgoingAttachmentsRef.current.items);
+    outgoingAttachmentsRef.current = { ids: [], items: [] };
     setLiveTurn((current) =>
       current
         ? {

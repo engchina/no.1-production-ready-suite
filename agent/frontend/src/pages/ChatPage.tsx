@@ -438,7 +438,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
       if (stopRequested) cancel.mutate(run.id);
     },
-    onError: (error, { generation, goal, clarificationCancel }) => {
+    onError: (error, { generation, goal, clarificationCancel, attachmentIds }) => {
       if (stopAfterCreateRef.current === generation) stopAfterCreateRef.current = null;
       // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
       void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
@@ -447,7 +447,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。確認の取り消しの定型の文は戻さない。
       // messaging.md §11.3。#5191）。
       if (isGuardrailBlockedError(error)) {
-        if (!clarificationCancel) setDraft((current) => (current.trim() ? current : goal));
+        if (!clarificationCancel) {
+          setDraft((current) => (current.trim() ? current : goal));
+          attachments.putBack(pendingAttachments.items.filter((item) => attachmentIds?.includes(item.attachmentId ?? "")));
+        }
         setPending((current) => (current ? withOptimisticChatStatus(current, "blocked") : current));
         return;
       }
