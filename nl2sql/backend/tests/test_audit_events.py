@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from inspect import getsource
+from typing import get_args
+
 import pytest
+from fastapi.routing import APIRoute
 from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
 from pr_system_settings.audit_log.events import unnamed_routes
 
 from app.features.nl2sql.models import AssetCleanupData, AssetRefreshData
 from app.features.nl2sql.router import _audited
+from app.features.nl2sql.router import router as nl2sql_router
 from app.main import app
 from app.security.audit_events import AUDIT_EVENTS
 from app.security.permissions import PERMISSION_BY_CODE
@@ -47,3 +52,21 @@ def test_http_200_without_execution_is_audited_as_a_failure(data: object, failed
     finally:
         audit_target_var.reset(token)
     assert target.failed is failed
+
+
+def test_every_api_that_can_return_200_without_execution_is_audited() -> None:
+    """応答に `executed`・`refreshed` を持つ API が、`_audited` を通すこと。"""
+    missing = []
+    for route in nl2sql_router.routes:
+        # 202 は受け付けただけの応答（結果は job の状態で見る）。
+        if not isinstance(route, APIRoute) or route.status_code == 202:
+            continue
+        paths = [(method, route.path.removeprefix("/api")) for method in route.methods]
+        if not any(AUDIT_EVENTS.get(path) for path in paths):
+            continue
+        data = route.response_model and route.response_model.model_fields["data"].annotation
+        models = [data, *get_args(data)]
+        fields = {name for model in models for name in getattr(model, "model_fields", {})}
+        if fields & {"executed", "refreshed"} and "_audited(" not in getsource(route.endpoint):
+            missing.append(route.path)
+    assert missing == []

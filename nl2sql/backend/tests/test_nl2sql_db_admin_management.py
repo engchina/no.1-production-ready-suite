@@ -4130,7 +4130,12 @@ def test_upload_csv_oracle_empty_unmatched_overrides_stale_catalog() -> None:
 
 @pytest.mark.parametrize(
     ("success_count", "error_count", "outcome", "committed"),
-    [(2, 0, "success", True), (1, 1, "partial", True), (0, 2, "failure", False)],
+    [
+        (2, 0, "success", True),
+        (1, 1, "partial", True),
+        (0, 2, "failure", False),
+        (0, 0, "failure", False),
+    ],
 )
 def test_upload_csv_audit_keeps_what_really_happened(
     admin_audits: Callable[[], list[AuditLogEntry]],

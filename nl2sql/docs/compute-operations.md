@@ -334,7 +334,8 @@ The cloud-init bootstrap:
    `app_security_migrate --apply --skip-bootstrap` with retries.
 8. Builds the shared UI package and `frontend/dist`.
 9. Starts the backend service with systemd and starts external workers only
-   when both schema commands succeeded.
+   when both schema commands succeeded, or when only the approval of a
+   data-removing migration is pending (#7232).
 10. Leaves Nginx to `platform/deploy/suite-init.sh`, which serves the SPA at
     `/nl2sql/` and proxies `/nl2sql/api/` to the backend (#1316).
 

@@ -2444,9 +2444,11 @@ def rebuild_feedback_index(
 ) -> ApiResponse[FeedbackIndexData]:
     """Feedback learning vector index の再構築 plan / 実行。"""
     return ApiResponse(
-        data=nl2sql_service.rebuild_feedback_index(
-            req,
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
+        data=_audited(
+            nl2sql_service.rebuild_feedback_index(
+                req,
+                allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            )
         )
     )
 
@@ -2458,9 +2460,11 @@ def clear_feedback_index(
 ) -> ApiResponse[FeedbackIndexData]:
     """Feedback learning vector index の clear plan / 実行。"""
     return ApiResponse(
-        data=nl2sql_service.clear_feedback_index(
-            req,
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
+        data=_audited(
+            nl2sql_service.clear_feedback_index(
+                req,
+                allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            )
         )
     )
 
@@ -3241,7 +3245,7 @@ def db_admin_drop_table(req: DbAdminDropTableRequest) -> ApiResponse[DbAdminExec
     """DB admin DROP TABLE execution。"""
     set_audit_target(name=req.table_name)
     try:
-        return ApiResponse(data=nl2sql_service.drop_db_admin_table(req))
+        return ApiResponse(data=_audited(nl2sql_service.drop_db_admin_table(req)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -3251,7 +3255,7 @@ def db_admin_truncate_table(req: DbAdminTruncateTableRequest) -> ApiResponse[DbA
     """DB admin TRUNCATE TABLE execution。"""
     set_audit_target(name=req.table_name)
     try:
-        return ApiResponse(data=nl2sql_service.truncate_db_admin_table(req))
+        return ApiResponse(data=_audited(nl2sql_service.truncate_db_admin_table(req)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -3273,7 +3277,7 @@ def db_admin_drop_view(req: DbAdminDropViewRequest) -> ApiResponse[DbAdminExecut
     """DB admin DROP VIEW execution。"""
     set_audit_target(name=req.view_name)
     try:
-        return ApiResponse(data=nl2sql_service.drop_db_admin_view(req))
+        return ApiResponse(data=_audited(nl2sql_service.drop_db_admin_view(req)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

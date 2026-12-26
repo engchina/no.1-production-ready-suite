@@ -20401,8 +20401,12 @@ class Nl2SqlService:
                         "error_count": error_count,
                         "filename": request.filename,
                     },
+                    # 1 行も入らなければ（データ行が 0 件のときも）、全体が rollback されている。
+                    outcome=(
+                        "failure" if not success_count else "partial" if error_count else "success"
+                    ),
                     affected_rows=success_count,
-                    rolled_back=error_count > 0 and success_count == 0,
+                    rolled_back=success_count == 0,
                     error_message="\n".join(row_errors),
                     warnings=warnings,
                 )
@@ -21344,13 +21348,25 @@ class Nl2SqlService:
                     )
                 )
         if any(item.executed for item in cleaned):
+            audit_warnings: list[str] = []
+            failed = [item for item in cleaned if not item.executed and item.status != "skipped"]
             self._record_admin_audit(
                 operation="select_ai_assets_cleanup",
-                target="ADMIN_EXECUTE",
+                target=self._cleanup_profile_target(profile_id).name,
+                target_id=profile_id or "",
                 executed=True,
                 reason=reason,
-                detail={"engines": [engine.value for engine in engines], "profile_id": profile_id},
+                detail={
+                    "engines": [engine.value for engine in engines],
+                    "profile_id": profile_id,
+                    "success_count": sum(1 for item in cleaned if item.executed),
+                    "error_count": len(failed),
+                },
+                error_message="\n".join(item.warning for item in failed),
+                warnings=audit_warnings,
             )
+            if audit_warnings:
+                cleaned[0].warning = "\n".join(filter(None, [cleaned[0].warning, *audit_warnings]))
         self._persist_singletons("asset_meta")
         return cleaned
 
