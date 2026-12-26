@@ -1,10 +1,10 @@
 ---
 title: "意図的な見た目の変更と API の非互換（README §7）"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # 意図的な見た目の変更と API の非互換（README §7）
@@ -345,6 +345,9 @@ QA に事前共有してください。
 | 317 | **「監査ログ」に「AI の実行」のタブと、管理 SQL の「詳細」が増える**（#7232。`AuditLogPage`） | Agent のツールの実行を 3 つ目のタブで見る（Agent では実行履歴の詳細へ移れる）。管理 SQL の行は文の種類と影響行数を操作の下に出し、「詳細」で右のパネルを開く。SQL の全文はシステム管理者だけに出る。Agent の「ツール実行の記録」の画面は無くなる | 利用者の決定（2026-12-26）。監査を 1 か所で調べられるようにする |
 | 318 | **RAG の回答で、同じ段落・表の下の同じ「根拠」の行が 1 行になる**（#7260） | 文字が同じ「根拠：〈ファイル名〉 p.1」の行が、根拠の数だけ並ぶ → 1 行。別の抜粋が入るときは、今までの「箇所 1/2」「箇所 2/2」のリンクに分かれる。位置が決まらない抜粋が 2 つ以上あるときは「位置未確定の候補 1/2」「位置未確定の候補 2/2」に分かれる | 利用者の指示（2026-12-26）。同じ抜粋を開く行が 2 つ並び、見分けられなかった |
 | 319 | **評価のダウンロードのボタンが、ほかの画面と同じ形と位置になる**（#7262。Agent の評価セットの編集、RAG の品質評価のケース別結果） | Agent の「テンプレートをダウンロード」は `ghost` + `FileDown` → `secondary` + `Download`。RAG の「Excel をダウンロード」は `ListToolbar` の外の `sm` → `actions` の `md`。狭い幅では件数とボタンを見出しの下の行に出す | `buttons.md` §5.2・`page-archetypes.md`「一覧のツールバー」にそろえる |
+| 321 | **RAG の文書の一覧に「分類」「更新日時」の列と、見出しでの並べ替え・分類の一括の変更が増える**（#7271。文書インデックス） | 列は無く、並びはファイル名の昇順だけ → 列が 2 つ増え（狭い画面はファイル名の下の補足）、ファイル名・分類・サイズ・アップロード日時・更新日時の見出しで並べ替える（狭い画面は表の上の「並べ替え」）。選んだときのツールバーに「分類を変更 (N)」が増え、右のシートで選ぶ。検索欄は「ファイル名・分類で検索」 | 分類を 1 件ずつ開いて直していた。新しい順・分類の順に探せなかった |
+| 322 | **RAG のチャット・Wiki 検索・Graph 検索に「分類: すべて」のボタンが増え、分類を複数選べる**（#7271。`SearchableMultiSelect`・`SideSheet`） | RAG 検索の詳細条件の 3 つの 1 値の選択だけ → 同じ 3 つの欄が複数選択になり、ほかの 3 画面では「分類: 〈選んだ分類〉」のボタンから右のシートで選ぶ。チャットの質問の下に「分類「…」の中を検索」と残る | D-7271 |
+| 323 | **RAG と Agent の根拠の原文の画面で、どの形式でも右上に「原本をダウンロード」が出る**（#7271。`SourceDownloadLink`） | テキストと表の表示だけ、ボタンの行の途中に出る。PDF・画像・Word・PowerPoint には無い → 原文の上の右端に、どの形式でも同じ位置・同じ見た目で 1 つ出る。`EvidenceReader` の `downloadUrl` は無くした | 形式によって原本を落とせなかった |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -352,6 +355,7 @@ QA に事前共有してください。
 
 | 対象 | 変更 |
 |---|---|
+| `EvidenceReader` / `SourceDownloadLink`（#7271） | **非互換。** `EvidenceReader` の `downloadUrl` を**削除**。**新規 export** `SourceDownloadLink`（`href`）。根拠の原文を出す画面は、形式によらず原文の上に 1 つ置く |
 | `SearchField` / `ListPickerSheet`（#6298） | **非互換。** `SearchFieldProps` から `labelHidden` を**削除**（常に見えるラベルを出さない。渡していた所は消す）。`label` は読み上げの名前で、`placeholder` を省くと `label` を placeholder に出す。`ListPicker` / `ListPickerSheet` の `search` も同じ型。e2e の検査に**新規** `findToolbarLabelViolations` / `ToolbarLabelViolation`（`packages/ui/e2e/layout-checks.ts`）と fixture `withToolbarLabelCheck`（`packages/ui/e2e/toolbar-label-fixture.ts`） |
 | `DataTable` の狭い画面の見せ方（#6297） | 列の定義に `narrow?: "summary" \| "hidden"`・`wideFrom?: "md" \| "lg" \| "xl"`・`renderSummary?`・`summaryLabel?`、表に `horizontalScroll?` を追加。**新規 export** 型 `DataTableNarrow` / `DataTableBreakpoint`。外枠に `data-data-table` と、畳む列があれば `data-narrow-layout="collapse"`（`horizontalScroll` は `"scroll"`）を付ける。補足は主な列のセルの中の `[data-table-narrow-summary]`（項目は `[data-table-narrow-summary-item]`）。system-settings のユーザー管理・ロール管理・権限管理の補足の `data-testid`（`security-users-row-summary` など）は**削除**（`[data-table-narrow-summary]` で探す）。e2e の **新規** `findNarrowTableViolations`（`layout-checks.ts`）と `withNarrowTableCheck`（`narrow-table-fixture.ts`。3 製品の `test` が包む） |
 | `FixedSplitPane` / `ListDetailLayout` / `GraphCanvasControls` / `GraphExplorer`（#6303） | **振る舞いの変更。** 分割線の `onDoubleClick` を削除し、クリック（`SPLIT_DIVIDER_CLICK_SLOP_PX` 4px より動かさない押下）で段を切り替える。`ListDetailLayout` の Enter / Space は既定に戻す → 段の切り替え（Home は既定）。分割線の案内は `sr-only` の `span` → `Tooltip`（`aria-describedby` は Tooltip の id）。**新規 export** `nextListWidthPreset`・`SPLIT_DIVIDER_CLICK_SLOP_PX`（`@production-ready/ui`）、`GraphPanButtons`・`DEFAULT_GRAPH_PAN_LABELS`・`graphPanOffset`・`GRAPH_PAN_STEP_RATIO` と型 `GraphPanLabels` / `GraphPanDirection`（`@production-ready/ui/graph` と `/graph-explorer`）。`GraphControlsLabels` と `GraphExplorerLabels` に任意の `pan`（既定は共有の日本語）。`data-testid` は `graph-pan-<方向>`（`GraphCanvasControls`）・`<testId>-pan-<方向>`（`GraphExplorer`） |

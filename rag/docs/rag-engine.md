@@ -1,6 +1,6 @@
 ---
 title: "回答フロー・親子階層・解析の仕様と設定"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: rag
 created: 2026-09-25
@@ -231,10 +231,10 @@ LLM と VLM は、プロジェクト全体で openai SDK（OCI OpenAI 互換の 
 | 追加の指示（質問に足す文 `question_suffix`・回答の指示に足す文 `answer_instruction`） | 検索・回答プロファイル | 検索・回答プロファイルを編集 > 追加の指示（`profile_config` の直下。既定は空。責務と足す場所は [設定責務](./agents/settings-responsibility.md)「追加の指示」。#5848） |
 | 回答の検索と生成の全体設定（根拠の前後から加える数・Rerank・実体・別名と章節の拡張（件数の上限を含む）・不足要求の再検索・業務ガイドの手順ごとの検索の ON / OFF と回数・時間の上限・回答の上限時間〔150 / 300 / 600 / 1200 秒。既定 1200。#5280・#5862〕・参照先の文書の目次から章節をモデルが選ぶ（目次を渡す文書の数を含む。既定 3。#5817）〔既定 ON。#5263・#5296。オフなら文書名だけの参照の参照先は読まない。#5348〕・起点の文書の目次から章節をモデルが選ぶ（対象の文書の数を含む）〔既定 ON。#5324・#5362〕。2 つの目次の選択は、目次の字数と選んだ章節の大きさを回答のモデルの入力の上限の 1/2 で決め、超える章節は子の章節に縮める〔#5816〕） | global | 取込・検索・回答設定 > 検索方法「回答の検索と生成」（`GET` / `PATCH /api/settings/answering`。`backend/.env` の `RAG_*` に保存する。#593）。全体設定だけで決め、検索・回答プロファイルでは上書きしない（プロファイルの `query` はこれらの欄を持たない。#3053・#4784） |
 | 文書の分類の一覧（大分類 → 中分類 → 小分類） | global | ナレッジ構築 >「文書の分類」（`GET` / `POST /api/document-categories`、`PATCH` / `DELETE /api/document-categories/{id}`、`POST /api/document-categories/{id}/move`。権限 `menu.document_categories`。表 `rag_document_categories`。#2131） |
-| 文書の分類（大分類・中分類・小分類）と有効期間 | 文書のメタデータ | 文書詳細の「文書の分類と有効期間」（`PUT /api/documents/{id}/classification`。分類は「文書の分類」の一覧から選ぶ。どれも任意） |
+| 文書の分類（大分類・中分類・小分類）と有効期間 | 文書のメタデータ | 文書詳細の「文書の分類と有効期間」（`PUT /api/documents/{id}/classification`）、または文書インデックスで選んで「分類を変更」（`POST /api/documents/classifications/bulk`。有効期間は変えない。#7271）。分類は「文書の分類」の一覧から選ぶ。どれも任意 |
 | 文書の版（この文書を置き換えた新しい版） | 文書のメタデータ | 文書詳細の「版」（`PUT /api/documents/{id}/superseded-by`。#1248） |
 | 質問履歴（記録するか・保存期間・最小回数・件数・除外する語） | global | 取込・検索・回答設定 > 検索方法「質問履歴」（既定は無効） |
-| 分類フィルタ・基準日 | 検索要求 | RAG 検索 > 詳細条件 >「文書の分類で絞り込む」（`filters` の `large_category` / `middle_category` / `small_category` / `as_of`） |
+| 分類フィルタ・基準日 | 検索要求 | RAG 検索 > 詳細条件 >「文書の分類で絞り込む」、チャット・Wiki 検索・Graph 検索の「分類」（`filters` の `large_category` / `middle_category` / `small_category`。名前 1 つか JSON の配列で、同じ段の中はどれか、段の間はすべて。[D-7271](./decisions/D-7271-category-multi-select.md)）。基準日 `as_of` は RAG 検索だけ |
 | 旧版を含める | 検索要求 | `filters` の `include_superseded=true`（既定は含めない。#1248）。MCP の `rag_search` / `rag_chat` は真偽値の引数 `include_superseded: true`（#1392） |
 | 回答生成の役割と回答の書き方（`generation.role`） | global | 取込・検索・回答設定 > 回答プロンプト（生成の指示のうち、信頼の境界・引用・出力の形の固定の部分はコードが必ず足し、編集できない。検索・回答の内部の段の指示は、使われる条件とともに各設定画面で読むだけ。一覧は `app/rag/answer_prompts.py` の `PROMPT_STAGES`。#4782。生成の system は 役割の文 →（検索・回答プロファイルの「回答の指示に足す文」があれば、その Step）→ 固定の部分 の順に組み立てる。#5848） |
 | 図・画像の読み取りプロンプト（`image_retrieval`）と共通の読み取り指示（`picture_description.rules`） | global | 取込・検索・回答設定 > 文書解析（常に表示。文書のレシピで Vision を有効にしたとき、解析エンジンに関係なく使う）。system・対象（図 / 表）の指示・周辺の入力（画像・記録・原ファイルの図形）の読み方・出力形式はコードの固定の指示で、送る順に 1 つの読み取り専用の欄で示す（システムが付ける入力の契約と対応するため。#6273） |
