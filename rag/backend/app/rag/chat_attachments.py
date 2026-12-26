@@ -128,7 +128,7 @@ async def attachment_evidence(
             lambda: chat_attachment_service().toolset(conversation_id, observe=False)
         )
         reading = await read_attachments(
-            toolset, question, rerank=rerank, wanted=wanted, report_failure=report_degraded
+            toolset, question, rerank=rerank, wanted=wanted, report_degraded=report_degraded
         )
     except Exception as exc:  # noqa: BLE001 - 添付を読めなくても回答は続ける
         logger.warning(

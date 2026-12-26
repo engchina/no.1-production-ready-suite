@@ -35,6 +35,7 @@ from typing import Any, Final
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_system_settings.chat_attachments import (
     AttachmentNotice,
+    ChatAttachmentError,
     ChatAttachmentServiceProvider,
     ChatAttachmentToolError,
     ChatAttachmentToolset,
@@ -281,7 +282,10 @@ def execution_context(conversation_id: str | None, sql: str) -> AttachmentContex
     """作成済みの SQL が参照する添付の表（モデルには渡さないので、文の選択と検査はしない）。"""
     if not conversation_id or ATTACHMENT_TABLE_PREFIX not in sql.upper():
         return AttachmentContext()
-    toolset = chat_attachment_service().toolset(conversation_id)
+    try:
+        toolset = chat_attachment_service().toolset(conversation_id)
+    except ChatAttachmentError as exc:
+        raise ValueError(f"添付の表を読めません。{exc.public_message}") from exc
     tables: list[AttachmentTable] = []
     for record in toolset.records:
         prefix = f"{ATTACHMENT_TABLE_PREFIX}{record.attachment_id[:8].upper()}_"
@@ -292,7 +296,10 @@ def execution_context(conversation_id: str | None, sql: str) -> AttachmentContex
         except ChatAttachmentToolError as exc:
             raise ValueError(f"添付「{record.file_name}」の表を読めません。{exc}") from exc
         tables.extend(
-            _table(record, number, sheet) for number, sheet in enumerate(parsed.sheets, start=1)
+            _table(record, number, sheet)
+            for number, sheet in enumerate(parsed.sheets, start=1)
+            # 途中で切れた表は、生成のときと同じく使わない（合計が誤りになる）。
+            if not sheet.truncated
         )
     return AttachmentContext(tables=tuple(tables))
 

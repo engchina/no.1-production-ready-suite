@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from chat_attachment_fixtures import docx_bytes, image_bytes, pdf_bytes, png_header
 from PIL import Image
+from pr_backend_core.observability.tracing import observed_span, operation_trace
 
 from pr_system_settings.chat_attachments import (
     AttachmentReading,
@@ -28,6 +29,7 @@ from pr_system_settings.chat_attachments import (
     parsing,
     read_attachments,
 )
+from pr_system_settings.chat_attachments import reading as reading_module
 from pr_system_settings.chat_attachments.guard import (
     CHECK_CHARACTERS,
     CHECK_OVERLAP,
@@ -126,12 +128,77 @@ def test_over_budget_selects_related_parts_and_says_partial(ranking: str) -> Non
         "目当ての語句",
         rerank=None if ranking == "none" else rerank,
         max_tokens=2_600,
-        report_failure=lambda kind, _exc: failures.append(kind),
+        report_degraded=lambda kind, _exc: failures.append(kind),
     )
     texts = [unit.text for unit, _ in reading.units]
     assert any("目当ての語句" in text for text in texts) and len(texts) < 8
     assert _codes(reading) == {"a.txt": ["partial"]}
     assert failures == (["chat_attachment_rerank"] if ranking == "failed" else [])
+
+
+def test_large_table_does_not_block_the_event_loop() -> None:
+    """表を箇所に分けて数える処理は event loop の外で行う（ほかの要求・取消しを止めない）。"""
+    csv = "番号,記録\n" + "\n".join(f"{n},合成の記録 {n}" for n in range(3_000))
+    toolset, _ids, _inspector = _toolset({"表.csv": csv.encode()})
+    threads: set[int] = set()
+    original = reading_module.estimate_input_tokens
+
+    def counted(text: str) -> int:
+        threads.add(threading.get_ident())
+        return original(text)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(reading_module, "estimate_input_tokens", counted)
+        _read(toolset)
+
+    assert threads and threading.get_ident() not in threads
+
+
+def test_image_reading_stays_in_the_record_of_the_question() -> None:
+    """添付を並列に読んでも、画像を読むモデルの呼び出しは質問の実行の記録に残る。"""
+
+    async def read_image(_data: bytes, _media_type: str, _prompt: str) -> str:
+        with observed_span("gen_ai.chat"):
+            return "合成の図"
+
+    service = ChatAttachmentService(
+        InMemoryChatAttachmentStore(),
+        product="rag",
+        settings=SimpleNamespace,
+        image_reader=read_image,
+        image_model_id=lambda: "vision",
+    )
+    ids = [
+        asyncio.run(service.upload(ALICE, file_name=name, data=image_bytes())).attachment_id
+        for name in ("a.png", "b.png")
+    ]
+    service.attach_to_conversation(ALICE, ids, conversation_id="c1", owner_user_uuid="user-a")
+
+    with operation_trace("rag.answer", operation_id="synthetic") as summary:
+        reading = _read(service.toolset("c1"))
+
+    assert len(reading.units) == 2
+    assert [span.operation_name for span in summary.spans].count("gen_ai.chat") == 2
+
+
+def test_unreadable_settings_are_not_treated_as_no_attachments() -> None:
+    """設定を読めないとき、添付のある会話は「添付なし」にせず例外にする。添付が無ければ空。"""
+    enabled = True
+    service = ChatAttachmentService(
+        InMemoryChatAttachmentStore(),
+        product="rag",
+        settings=SimpleNamespace,
+        enabled=lambda: enabled,
+        settings_failure=lambda: ChatAttachmentError(503, "設定を読めません。"),
+    )
+    item = asyncio.run(service.upload(ALICE, file_name="a.txt", data=b"x"))
+    service.attach_to_conversation(
+        ALICE, [item.attachment_id], conversation_id="c1", owner_user_uuid="user-a"
+    )
+    enabled = False
+    with pytest.raises(ChatAttachmentError):
+        service.toolset("c1")
+    assert not service.toolset("c2")
 
 
 def test_table_with_long_cells_is_split_so_that_related_rows_are_used() -> None:

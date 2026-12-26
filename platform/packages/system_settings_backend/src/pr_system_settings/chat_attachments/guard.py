@@ -12,6 +12,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Any, Final, Protocol
 
 from ..guardrails import GuardrailInspection, OciGuardrailsClient
@@ -67,8 +68,12 @@ class AttachmentGuard:
         client = self._client(settings)
         found: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=min(CHECK_PARALLEL, len(jobs))) as pool:
-            results = pool.map(lambda job: (job[0], self._inspect(client, job[1])), jobs)
-            for attachment_id, reason in results:
+            futures = [
+                (attachment_id, pool.submit(copy_context().run, self._inspect, client, piece))
+                for attachment_id, piece in jobs
+            ]
+            for attachment_id, future in futures:
+                reason = future.result()
                 # 攻撃・不適切の検出を、検査できなかったことより先に知らせる。
                 if reason and found.get(attachment_id) != NOTICE_SAFETY_BLOCKED:
                     found[attachment_id] = reason

@@ -29,6 +29,8 @@ from pr_system_settings.chat_attachments import (
     InMemoryChatAttachmentStore,
     parsing,
 )
+from pr_system_settings.chat_attachments.guard import AttachmentGuard
+from pr_system_settings.guardrails import GuardrailInspection
 from pytest import MonkeyPatch
 
 from app.api.routes import chat as chat_route
@@ -351,6 +353,67 @@ def test_selected_files_limit_the_attachments(service: ChatAttachmentService) ->
     only = {f"attachment:{first}"}
     assert {c.file_name for c in _evidence("質問", "conv-f", include=only)} == {"a.md"}
     assert {c.file_name for c in _evidence("質問", "conv-f", exclude=only)} == {"b.csv"}
+
+
+def test_unsafe_attachment_is_dropped_and_reported(
+    monkeypatch: MonkeyPatch, service: ChatAttachmentService
+) -> None:
+    """安全チェックで問題のある添付だけを根拠から外し、知らせを残す。"""
+
+    class Inspector:
+        def inspect_text(self, text: str) -> GuardrailInspection:
+            return GuardrailInspection(prompt_injection="攻撃の文" in text)
+
+    checked = SimpleNamespace(guardrails_input_enabled=True)
+    monkeypatch.setattr(
+        service, "_guard", AttachmentGuard(lambda: checked, client=lambda _s: Inspector())
+    )
+    _upload(service, "a.md", TEXT, "conv-g")
+    _upload(service, "b.txt", "攻撃の文です。", "conv-g")
+    notices: list[Any] = []
+    chunks = _evidence("保管の期限", "conv-g", report_notices=notices.extend)
+    assert {chunk.file_name for chunk in chunks} == {"a.md"}
+    assert [(item.file_name, item.code) for item in notices] == [("b.txt", "safety_blocked")]
+
+
+def test_answer_of_the_stream_shows_the_notices(
+    monkeypatch: MonkeyPatch, service: ChatAttachmentService
+) -> None:
+    """回答の診断の知らせは、質問を送った応答の回答にも入る。"""
+    from tests.test_chat_api import _FakePipeline
+
+    fake = _AttachmentOracle()
+    _conversation(fake)
+    _stub_stream(monkeypatch, fake, ["m1"])
+    notice = {"attachment_id": "x", "file_name": "a.pdf", "code": "partial", "pages": []}
+    original = _FakePipeline._response
+
+    def respond(self: Any, request: Any, trace_id: str | None) -> Any:
+        response = original(self, request, trace_id)
+        response.diagnostics.answer = {"attachment_notices": [notice]}
+        return response
+
+    monkeypatch.setattr(_FakePipeline, "_response", respond)
+    response = client.post(
+        "/api/chat/conversations/conv-x/messages/stream", json={"content": "質問"}
+    )
+    assert response.status_code == 200, response.text
+    events = [
+        json.loads(line.removeprefix("data:"))
+        for line in response.text.splitlines()
+        if line.startswith("data:") and "attachment_notices" in line
+    ]
+    assert any(notice in _notices(event) for event in events)
+
+
+def _notices(value: Any) -> list[Any]:
+    """応答の中の `attachment_notices` をすべて集める。"""
+    if isinstance(value, list):
+        return [found for item in value for found in _notices(item)]
+    if not isinstance(value, dict):
+        return []
+    own = list(value.get("attachment_notices") or [])
+    return own + [found for item in value.values() for found in _notices(item)]
 
 
 def test_notices_are_saved_with_the_answer_and_shown_after_reload() -> None:

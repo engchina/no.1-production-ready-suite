@@ -839,6 +839,8 @@ async def test_chat_attachments_failure_reaches_answer_diagnostics(
     steps = cast(list[dict[str, Any]], answer.get("degraded_steps", []))
     expected = {"kind": "chat_attachments", "count": 1, "exc_type": "Boom"}
     assert (expected in steps) is fail
+    notices = cast(list[dict[str, Any]], answer.get("attachment_notices", []))
+    assert [notice["code"] for notice in notices] == (["unavailable"] if fail else [])
     assert SECRET not in json.dumps(answer, ensure_ascii=False, default=str)
 
 

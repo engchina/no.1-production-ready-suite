@@ -476,13 +476,20 @@ class ChatAttachmentService:
         control: ReadControl | None = None,
         on_notice: Callable[[AttachmentNotice], None] = lambda _notice: None,
     ) -> ChatAttachmentToolset:
-        """会話の添付を読むツール。既存の工程で計測する呼び出しは span を重ねない。"""
+        """会話の添付を読むツール。既存の工程で計測する呼び出しは span を重ねない。
+
+        添付のある会話で設定を読めないときは、添付なしと区別できるように例外にする（製品は
+        「添付を読み込めずに続けた」知らせを残す）。
+        """
         context = observed_span(f"{self.product}.attachment_evidence") if observe else nullcontext()
         with context as span:
             status = self.reading_status()
             if span is not None:
                 span.set_status(status)
-            records = self.conversation_records(conversation_id) if status == "done" else []
+            records = [] if status == "skipped" else self.conversation_records(conversation_id)
+            failure = self._settings_failure() if status == "failed" and records else None
+            if failure is not None:
+                raise failure
             return self._toolset(records, control, on_notice)
 
     def preparation_toolset(

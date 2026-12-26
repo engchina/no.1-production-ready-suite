@@ -22,10 +22,13 @@ from typing import Any
 
 import pytest
 from pr_system_settings.chat_attachments import (
+    ChatAttachmentError,
     ChatAttachmentService,
     InMemoryChatAttachmentStore,
     parsing,
 )
+from pr_system_settings.chat_attachments.guard import AttachmentGuard
+from pr_system_settings.guardrails import GuardrailInspection
 from test_nl2sql_job_runtime import _FakeEnterpriseAiClient, _repository, _request, _worker
 
 from app.features.nl2sql import chat_attachments
@@ -285,6 +288,58 @@ def test_chat_turn_binds_attachments_and_passes_tables_to_generation(
     assert job.attachment_notices == []
 
 
+class _AttackInspector:
+    def inspect_text(self, text: str) -> GuardrailInspection:
+        return GuardrailInspection(prompt_injection="攻撃の文" in text)
+
+
+def test_dropped_attachment_is_saved_with_the_job_and_shown_after_reload(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """安全チェックで外した添付は SQL の生成に渡さず、知らせは別の worker が読み直しても残る。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
+    checked = SimpleNamespace(guardrails_input_enabled=True)
+    monkeypatch.setattr(
+        service, "_guard", AttachmentGuard(lambda: checked, client=lambda _s: _AttackInspector())
+    )
+    attachment_id = _upload(service)
+    attack = asyncio.run(
+        service.upload(
+            _Principal("user-1", True), file_name="b.txt", data="攻撃の文です。".encode()
+        )
+    )
+    client = _Client(_table_name(attachment_id))
+    repository = _repository()
+    worker: Nl2SqlService = _worker(repository, client)
+    created = worker.start_job(
+        _chat_request([attachment_id, attack.attachment_id], Nl2SqlEngine.ENTERPRISE_AI_DIRECT),
+        actor_user_uuid="user-1",
+        actor_is_system_admin=True,
+    )
+    assert worker.run_next_nl2sql_job(worker_id="attachments", job_id=created.job_id)
+
+    assert client.contexts and not any("攻撃の文" in context for context in client.contexts)
+    for reader in (worker, _worker(repository, client)):
+        job = reader.get_job(created.job_id, actor_user_uuid="user-1")
+        assert job is not None
+        assert [(n.file_name, n.code) for n in job.attachment_notices] == [
+            ("b.txt", "safety_blocked")
+        ]
+
+
+def test_saved_sql_says_why_the_attached_table_cannot_be_read(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """添付の設定を読めないときの実行は、知らない表ではなく、読めない理由を伝える。"""
+    table = _bound(service).tables[0].name
+    monkeypatch.setattr(service, "enabled", lambda: False)
+    monkeypatch.setattr(
+        service, "_settings_failure", lambda: ChatAttachmentError(503, "設定を読めません。")
+    )
+    with pytest.raises(ValueError, match="添付の表を読めません。設定を読めません。"):
+        execution_context("c1", _join_sql(table))
+
+
 def test_stop_request_ends_reading_and_cancels_the_job(
     service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -330,8 +385,6 @@ def test_select_ai_engine_refuses_attachments(service: ChatAttachmentService) ->
 def test_attachments_of_others_are_not_found(service: ChatAttachmentService) -> None:
     worker = _worker(_repository())
     attachment_id = _upload(service, user="user-2")
-    from pr_system_settings.chat_attachments import ChatAttachmentError
-
     with pytest.raises(ChatAttachmentError) as caught:
         worker.start_job(
             _chat_request([attachment_id], Nl2SqlEngine.ENTERPRISE_AI_DIRECT),
@@ -502,8 +555,6 @@ def test_requirement_preparation_uses_pending_files_without_binding(
     record = service.store.get(attachment_id)
     assert record is not None
     assert record.conversation_id is None
-    from pr_system_settings.chat_attachments import ChatAttachmentError
-
     with pytest.raises(ChatAttachmentError) as error:
         runtime._requirement_attachments(
             request, actor_user_uuid="user-2", actor_is_system_admin=False

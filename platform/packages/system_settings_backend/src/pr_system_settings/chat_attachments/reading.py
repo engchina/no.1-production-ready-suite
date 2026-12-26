@@ -16,6 +16,7 @@ import re
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Final
 
@@ -48,7 +49,7 @@ TABLE_SAMPLE_ROWS: Final = 3
 # rerank（質問, 候補の文, 上位の数）→ [(候補の位置, 値)]。
 RerankFunction = Callable[[str, list[str], int], Awaitable[list[tuple[int, float]]]]
 # 続けた失敗を製品の診断に残す関数（処理の種類, 例外）。
-ReportFailure = Callable[[str, BaseException], None]
+ReportDegraded = Callable[[str, BaseException], None]
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ def run_coroutine[T](factory: Callable[[], Awaitable[T]]) -> T:
     except RuntimeError:
         return asyncio.run(run())
     with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, run()).result()
+        return pool.submit(copy_context().run, asyncio.run, run()).result()
 
 
 def _split(text: str, size: int) -> list[str]:
@@ -179,7 +180,7 @@ async def _relevance(
     question: str,
     units: Sequence[AttachmentUnit],
     rerank: RerankFunction | None,
-    report_failure: ReportFailure,
+    report_degraded: ReportDegraded,
 ) -> list[float]:
     """箇所ごとの質問との関連の値（`units` と同じ並び）。"""
     lexical = await to_thread.run_sync(_lexical_scores, question, units)
@@ -193,7 +194,7 @@ async def _relevance(
         )
     except Exception as exc:  # rerank の失敗は文字の一致で続ける
         logger.warning("chat_attachments_rerank_failed", extra={"error_type": type(exc).__name__})
-        report_failure("chat_attachment_rerank", exc)
+        report_degraded("chat_attachment_rerank", exc)
         return lexical
     # rerank に渡さなかった箇所は、渡した箇所より後ろにする。
     scores = [-1.0] * len(units)
@@ -220,13 +221,13 @@ def _fit(
 
 
 def _load(
-    toolset: ChatAttachmentToolset, attachment_id: str, report_failure: ReportFailure
+    toolset: ChatAttachmentToolset, attachment_id: str, report_degraded: ReportDegraded
 ) -> ParsedAttachment | None:
     try:
         return toolset.parsed(attachment_id)
     except ChatAttachmentToolError as exc:
         # 読めない理由は `toolset.notices` に残る。
-        report_failure("chat_attachments", exc)
+        report_degraded("chat_attachments", exc)
         return None
 
 
@@ -237,7 +238,7 @@ async def read_attachments(
     rerank: RerankFunction | None = None,
     as_tables: bool = False,
     wanted: Callable[[str], bool] = lambda _attachment_id: True,
-    report_failure: ReportFailure = lambda _kind, _exc: None,
+    report_degraded: ReportDegraded = lambda _kind, _exc: None,
     max_tokens: int = MODEL_TEXT_TOKENS,
 ) -> AttachmentReading:
     """会話の添付から、質問に使う文（と表）を選ぶ。
@@ -250,10 +251,15 @@ async def read_attachments(
         return AttachmentReading()
 
     def load_all() -> list[ParsedAttachment | None]:
+        # 実行の記録・利用量・ログの文脈を引き継ぐ（同じ context は同時に使えない）。
         with ThreadPoolExecutor(max_workers=len(records)) as pool:
-            return list(
-                pool.map(lambda r: _load(toolset, r.attachment_id, report_failure), records)
-            )
+            futures = [
+                pool.submit(
+                    copy_context().run, _load, toolset, record.attachment_id, report_degraded
+                )
+                for record in records
+            ]
+            return [future.result() for future in futures]
 
     try:
         contents = await to_thread.run_sync(load_all, abandon_on_cancel=True)
@@ -263,18 +269,22 @@ async def read_attachments(
 
     units: list[AttachmentUnit] = []
     sheets: list[tuple[ChatAttachmentRecord, int, ParsedSheet]] = []
-    for record, content in zip(records, contents, strict=True):
-        if content is None:
-            continue
-        tables = as_tables and record.kind in TABULAR_KINDS
-        units.extend(attachment_units(record, content, with_sheets=not tables))
-        for number, sheet in enumerate(content.sheets if tables else (), start=1):
-            if sheet.truncated:
-                toolset.notify(record, NOTICE_TABLE_NOT_USED)
-            else:
-                sheets.append((record, number, sheet))
 
-    tokens = [estimate_input_tokens(unit.text) for unit in units]
+    def arrange() -> list[int]:
+        for record, content in zip(records, contents, strict=True):
+            if content is None:
+                continue
+            tables = as_tables and record.kind in TABULAR_KINDS
+            units.extend(attachment_units(record, content, with_sheets=not tables))
+            for number, sheet in enumerate(content.sheets if tables else (), start=1):
+                if sheet.truncated:
+                    toolset.notify(record, NOTICE_TABLE_NOT_USED)
+                else:
+                    sheets.append((record, number, sheet))
+        return [estimate_input_tokens(unit.text) for unit in units]
+
+    # 大きい表では数秒かかるので、event loop の外で行う。
+    tokens = await to_thread.run_sync(arrange)
     scores: list[float] | None = None
     while True:
         usable = [
@@ -286,7 +296,7 @@ async def read_attachments(
             chosen = usable
         else:
             if scores is None:
-                scores = await _relevance(question, units, rerank, report_failure)
+                scores = await _relevance(question, units, rerank, report_degraded)
             chosen = _fit(units, scores, tokens, usable, max_tokens)
         sheets = [item for item in sheets if not toolset.is_blocked(item[0].attachment_id)]
         texts: dict[str, list[str]] = {}

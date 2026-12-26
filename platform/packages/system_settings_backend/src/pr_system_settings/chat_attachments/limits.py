@@ -45,7 +45,8 @@ MAX_ZIP_ENTRIES: Final = 20_000
 # 画像の画素数（幅 × 高さ）の上限。圧縮した大きさが小さくても、開くとメモリを使い切る画像を断る。
 MAX_IMAGE_PIXELS: Final = 64_000_000
 # 解析の別 process（`isolation`）の上限: 時間（秒）・メモリ・結果の大きさ・同時に動かす数。
-PARSE_TIMEOUT_SECONDS: Final = 60.0
+# 実測: 50,000 行 × 10 列の Excel で CPU 約 48 秒（行数に比例。負荷の高い機械では 60 秒を超える）。
+PARSE_TIMEOUT_SECONDS: Final = 120.0
 PARSE_MEMORY_BYTES: Final = 2 * 1024 * 1024 * 1024
 MAX_PARSED_JSON_BYTES: Final = 128 * 1024 * 1024
 MAX_PARSE_PROCESSES: Final = 4
