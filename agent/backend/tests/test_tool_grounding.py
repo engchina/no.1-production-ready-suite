@@ -739,6 +739,15 @@ def test_grounding_tools_and_attempts() -> None:
     )
 
 
+def test_only_a_successful_pdf_edit_counts() -> None:
+    """成功した PDF の加工は数え、失敗・結果の無いものは数えない（#7198）。"""
+    step = _step("pdf_edit")
+    assert not tool_grounding.grounding_attempted([step])
+    for success in (False, True):
+        step.tool_result = ToolResult(name="pdf_edit", success=success)
+        assert tool_grounding.grounding_attempted([step]) is success
+
+
 def test_refusal_text_examples_follow_the_tools() -> None:
     rag_only = tool_grounding.refusal_text(tool_names=[SEARCH])
     assert "「経費精算規程の締め日は？」" in rag_only

@@ -90,8 +90,7 @@ PDF_CREATE_DEFINITION = ToolDefinition(
         "## Step 1: 元のファイルを指定する\n"
         "この実行で作った Word か PowerPoint のファイルを渡す。内容と体裁は元のファイルと同じに"
         "なる（字体だけは PDF 用のものになり、発表者ノートは入らない）。添付されたファイル・ほかの"
-        "ツールで作ったファイルの変換、既存の PDF の編集・結合・分割、パスワード・透かし・電子署名"
-        "はできない。\n\n"
+        "ツールで作ったファイルの変換、既存の PDF の加工、パスワード・電子署名はできない。\n\n"
         "## Step 2: 結果を確かめる\n"
         "作ったファイルは利用者の画面に表示され、利用者がダウンロードできる。結果の file.file_name "
         f"がファイル名。1 回の実行で作れるファイルは {MAX_FILES_PER_RUN} 個まで。"
@@ -141,7 +140,7 @@ def _create_pdf(arguments: dict[str, Any], context: ToolInvocationContext) -> di
     source = _source_artifact(run, str(arguments.get("artifact_id") or ""))
     keep_source = bool(arguments.get("keep_source"))
     # 元のファイルを外すときは入れ替えなので、上限の数でも作れる。
-    replaces = None if keep_source else source.id
+    replaces = () if keep_source else (source.id,)
     check_file_count(run, MAX_FILES_PER_RUN, replaces=replaces)
     file = runtime_repository.read_artifact_file(run.id, source.id)
     converted = convert_to_pdf(file.data, FILE_ARTIFACT_EXTENSIONS[file.mime_type])

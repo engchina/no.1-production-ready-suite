@@ -99,7 +99,7 @@ if run_builtin_skills_case missing >/dev/null 2>&1; then
   fail "a missing built-in skill must stop the deployment"
 fi
 # 配備する repo の skills/ に、backend の BUILTIN_SKILL_IDS と同じ 11 個がある。
-for name in rag-chat rag-search rag-chat-and-data rag-search-and-data structured-data-query xlsx-create docx-create pptx-create markdown-create pdf-create command-run; do
+for name in rag-chat rag-search rag-chat-and-data rag-search-and-data structured-data-query xlsx-create docx-create pptx-create markdown-create pdf-create pdf-edit command-run; do
   [ -f "${REPO_DIR}/../skills/${name}/SKILL.md" ] || fail "skills/${name}/SKILL.md is missing in the repo"
 done
 

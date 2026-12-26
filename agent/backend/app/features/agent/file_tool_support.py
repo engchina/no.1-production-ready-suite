@@ -19,7 +19,7 @@ Run に依らず、ここは Run を読む（ツールの層 `tools.py` から�
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from threading import Lock
 from typing import Any, Protocol, cast
 
@@ -354,22 +354,30 @@ def field_issues(
     return issues
 
 
-def check_file_count(run: Any, limit: int, *, replaces: str | None = None) -> None:
+def file_count(run: Any, *, replaces: Collection[str] = ()) -> int:
+    """その Run のファイルの成果物の数（`replaces` は入れ替えて外すので数えない）。"""
+    return sum(
+        1
+        for artifact in run.artifacts
+        if artifact.kind == FILE_ARTIFACT_KIND and artifact.id not in replaces
+    )
+
+
+def check_file_count(run: Any, limit: int, *, replaces: Collection[str] = ()) -> None:
     """その Run のファイルの成果物が `limit` 個に達していたら `ExternalToolError`。
 
     `replaces` は、新しいファイルと入れ替えて外す成果物の ID（数えない。#7197）。
     """
-    count = sum(
-        1
-        for artifact in run.artifacts
-        if artifact.kind == FILE_ARTIFACT_KIND and artifact.id != replaces
+    if file_count(run, replaces=replaces) >= limit:
+        raise _file_limit(limit)
+
+
+def _file_limit(limit: int) -> ExternalToolError:
+    return ExternalToolError(
+        FILE_LIMIT_CODE,
+        f"1 回の実行で作れるファイルは {limit} 個までです。"
+        "これ以上は作らず、作ったファイルで回答してください。",
     )
-    if count >= limit:
-        raise ExternalToolError(
-            FILE_LIMIT_CODE,
-            f"1 回の実行で作れるファイルは {limit} 個までです。"
-            "これ以上は作らず、作ったファイルで回答してください。",
-        )
 
 
 def save_run_file(
@@ -379,7 +387,7 @@ def save_run_file(
     file_name: str,
     mime_type: str,
     data: bytes,
-    replaces: str | None = None,
+    replaces: Collection[str] = (),
 ) -> dict[str, Any]:
     """ファイルの数を確かめてから、Run の成果物として保存する（成果物の参照を返す）。
 
@@ -392,6 +400,36 @@ def save_run_file(
         return save_tool_file(
             run_id, file_name=file_name, mime_type=mime_type, data=data, replaces=replaces
         )
+
+
+def save_run_files(
+    run_id: str,
+    limit: int,
+    files: Sequence[tuple[str, str, bytes]],
+    *,
+    replaces: Collection[str] = (),
+) -> list[dict[str, Any]]:
+    """1 回の呼び出しで作った全部のファイル（名前・MIME・中身）を保存する（#7198）。
+
+    全部が上限に収まるときだけ保存を始める。`replaces` は、最後のファイルと入れ替えて外す
+    （途中で保存に失敗したら、元のファイルが残る）。
+    """
+    from app.features.agent.runtime import runtime_repository
+
+    with _SAVE_LOCK:
+        run = runtime_repository.get_run(run_id)
+        if file_count(run, replaces=replaces) + len(files) > limit:
+            raise _file_limit(limit)
+        return [
+            save_tool_file(
+                run_id,
+                file_name=name,
+                mime_type=mime_type,
+                data=data,
+                replaces=replaces if number == len(files) else (),
+            )
+            for number, (name, mime_type, data) in enumerate(files, start=1)
+        ]
 
 
 class _SpecError(Protocol):

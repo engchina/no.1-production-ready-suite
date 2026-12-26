@@ -106,6 +106,7 @@ from app.features.agent.confirmation import CONFIRMATION_TOOL
 from app.features.agent.job_cancel import RUN_CANCEL_TRACE_PREFIX
 from app.features.agent.support_task import (
     NON_GROUNDING_TOOLS,
+    PDF_EDIT,
     SANDBOX_RUN,
     nl2sql_clarification_pending,
 )
@@ -250,12 +251,16 @@ def grounding_tools(tool_names: Iterable[str]) -> list[str]:
 def _consults(step: RunStep) -> bool:
     """根拠・データを調べた step か。
 
-    Sandbox は、添付を渡したコマンドが終了コード 0 で終わったときだけ数える。根拠のツールと違い、
-    失敗しても Run を失敗にしない（`grounding_failure`）ので、試みだけでは数えない。
+    Sandbox は、添付を渡したコマンドが終了コード 0 で終わったときだけ、PDF の加工（#7198）は
+    成功したときだけ数える。根拠のツールと違い、失敗しても Run を失敗にしない
+    （`grounding_failure`）ので、試みだけでは数えない。
     """
     call, result = step.tool_call, step.tool_result
     if call is None:
         return False
+    if call.name == PDF_EDIT:
+        # 会話の PDF を渡されたとおりに並べ直すだけで、内容を作らない。
+        return result is not None and result.success
     if call.name != SANDBOX_RUN:
         return is_grounding_tool(call.name)
     output = result.output if result is not None and result.success else None
