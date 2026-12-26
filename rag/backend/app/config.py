@@ -57,6 +57,7 @@ from pr_system_settings.audit_log.writer import (
     AUDIT_LOG_RETENTION_DAYS_LIMIT,
 )
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
+from pr_system_settings.auth.user_import import DEFAULT_USER_IMPORT_COLUMNS, UserImportColumns
 from pr_system_settings.chat_attachments.limits import (
     CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
     CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
@@ -152,7 +153,7 @@ ParserAdapterBackend = Literal[
     "docling",
     "unstructured",
     # 前処理の構造化レコードの JSONL を記録の単位で解析し、検索用テキストを記録の境界で区切る
-    # (#2457)。使用エンジンで選んだときだけ使う。
+    # (#2457)。Excel・CSV の形式別の既定が使い、ほかは使用エンジンで選んだときだけ使う(#7269)。
     "structured_records_jsonl",
     # XML ツリー JSON(tag / attr / children の木の JSON)を要素の階層のまま解析する(#2024)。
     # Docling・Unstructured と同じく、使用エンジンで選んだときだけ使う(#2042)。
@@ -427,12 +428,13 @@ class _PersistedParserAdapterSettings(BaseModel):
     API key は持たない（RAG の backend/.env の `RAG_PARSER_*_API_KEY`）。
     """
 
-    # 既定エンジンは Docling(#286)。選択中の engine の flag だけを既定で有効にする。
+    # 既定エンジンは Docling(#286)。Settings の既定と同じく、形式別の既定が使う Docling と
+    # 構造化レコード JSONL(#7269)の flag を既定で有効にする。
     adapter_backend: ParserAdapterBackend = DEFAULT_PARSER_ADAPTER_BACKEND
     docling_enabled: bool = True
     unstructured_enabled: bool = False
     dots_ocr_enabled: bool = False
-    structured_records_jsonl_enabled: bool = False
+    structured_records_jsonl_enabled: bool = True
     xml_tree_json_enabled: bool = False
     dots_ocr_api_host: str = Field(default="", max_length=2048)
     dots_ocr_model: str = Field(default="rednote-hilab/dots.mocr", max_length=512)
@@ -692,6 +694,8 @@ class Settings(
     audit_log_retention_days: int = Field(
         default=AUDIT_LOG_DEFAULT_RETENTION_DAYS, ge=0, le=AUDIT_LOG_RETENTION_DAYS_LIMIT
     )
+    # CSV からユーザーを取り込むときの列名（共通の設定。#7233）。
+    user_import_columns: UserImportColumns = DEFAULT_USER_IMPORT_COLUMNS
     # 会話の添付（共通の設定。#2517）。解釈は pr_system_settings.chat_attachments.limits。
     chat_attachment_ttl_hours: int = Field(
         default=CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
@@ -2155,11 +2159,10 @@ class Settings(
         description="外部 Dots.OCR OpenAI 互換 API adapter を feature flag で有効化する。",
     )
     rag_parser_structured_records_jsonl_enabled: bool = Field(
-        default=False,
+        default=True,
         description=(
-            "構造化レコード JSONL adapter を有効化する(#2457)。既定 backend ではないため既定で"
-            " False(画面で構造化レコード JSONL を選ぶと有効になる)。選択時は"
-            " parser-structured-records-jsonl の起動が前提。"
+            "構造化レコード JSONL adapter を有効化する(#2457)。Excel・CSV の形式別の既定が使うため"
+            "既定で True(#7269)。取込時は parser-structured-records-jsonl の起動が前提。"
         ),
     )
     rag_parser_xml_tree_json_enabled: bool = Field(

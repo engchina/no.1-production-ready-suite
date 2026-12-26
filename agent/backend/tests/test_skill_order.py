@@ -55,6 +55,8 @@ def test_builtin_skill_ids_are_in_display_order() -> None:
         "pdf-create",
         "pdf-edit",
         "command-run",
+        "deep-research",
+        "document-review",
     )
 
 

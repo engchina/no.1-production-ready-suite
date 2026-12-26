@@ -156,6 +156,7 @@ def request_fields(request: Request) -> dict[str, Any]:
         "user_uuid": getattr(user, "user_uuid", ""),
         "login_user_id": getattr(user, "login_user_id", ""),
         "user_name": getattr(user, "display_name", ""),
+        "user_affiliation": getattr(user, "affiliation", ""),
         "api_key_name": getattr(getattr(request.state, "api_key", None), "name", ""),
         "client_ip": request.client.host if request.client else "",
         "http_method": request.method,

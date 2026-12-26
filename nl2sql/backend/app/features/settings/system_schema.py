@@ -530,21 +530,21 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     def _initialize_on(self, connection: Any, owner: str, *, recreate: bool) -> dict[str, Any]:
         applied_versions: list[int] = []
         dropped_count = 0
+        self._configure_ddl_lock_timeout(connection)
+        # 3 製品で共有する表と列（ログイン・監査ログ）を先にそろえる（冪等）。
+        # NL2SQL の migration が無い版でも、後から足した列が要る。031 は監査の行をこの表へ移す。
+        self._apply_platform_schema(connection)
         before = self._status_on(connection)
         if before["status"] == "ready" and not recreate:
             result = self._no_op_result(connection, owner)
             self._purge_orphan_ontology_records(connection)
             return result
-        self._configure_ddl_lock_timeout(connection)
         if recreate:
             self._assert_no_active_jobs(connection)
             dropped_count = self._drop_managed_objects(connection, owner)
             migrations_to_apply = list(MIGRATIONS)
         else:
             migrations_to_apply = self._plan_migrations(before)
-        if migrations_to_apply:
-            # 031 が監査の行を共通の監査ログへ移すので、共通の表と列を先にそろえる（冪等）。
-            self._apply_platform_schema(connection)
         for migration in migrations_to_apply:
             self._heartbeat(connection, owner)
             self._apply_migration(connection, migration)

@@ -245,7 +245,7 @@ export interface IdentifierListProps {
 **見えるラベルは出しません（#6298）。** 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」で、3 製品のどの一覧でも同じ形にします。
 
 - `label` は読み上げの名前（`<label>` を `sr-only` で置く。`getByRole("searchbox", { name })` / `getByLabel` で引ける）。画面には出ず、`labelHidden` は受け取りません（出すかどうかを呼び出し側・包む部品で選べない）。
-- 絞り込む対象は `placeholder` に書きます（「名前・ID・ロールで絞り込み」）。省くと `label` を placeholder に出します。欄の幅（一覧のツールバーは lg 28rem）に収まる長さにします。
+- 絞り込む対象は `placeholder` に書きます（「名前・ID・所属・ロールで絞り込み」）。省くと `label` を placeholder に出します。欄の幅（一覧のツールバーは lg 28rem）に収まる長さにします。
 - 欄の上に見出しが要る場所（フォームの値として常に見せる `ListPicker` など）は、検索欄のラベルではなく見出し（`ListPicker` の `title`・カードの題名）で出します。
 - e2e は `platform/packages/ui/e2e/toolbar-label-fixture.ts` が、すべてのテストの終わりの画面で `findToolbarLabelViolations`（一覧のツールバーの中の見えるラベルの付いた欄・読み上げの名前か placeholder の無い検索欄）を確かめます。
 

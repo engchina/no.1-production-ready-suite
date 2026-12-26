@@ -26,6 +26,71 @@ export interface SecurityUser {
   role_ids: string[];
   assigned_roles?: AssignedRole[];
   is_bootstrap_admin: boolean;
+  /** 所属。CSV で登録したユーザーだけが持つ（#7233）。 */
+  department?: string;
+  group_name?: string;
+  registration_source?: "MANUAL" | "CSV";
+  /** 一時パスワードを発行したか。false の間はログインできない。 */
+  password_issued?: boolean;
+  /** CSV に無くて無効になったユーザーを、自動で削除する日時。 */
+  delete_scheduled_at?: string | null;
+}
+
+/** CSV の取り込みの決まり（列の見出しは設定で変わる。#7233）。 */
+export interface UserImportSettings {
+  columns: string[];
+  confirmation: string;
+  disable_confirm_percent: number;
+  delete_after_days: number;
+}
+
+export type UserImportKind = "add" | "update" | "disable" | "enable";
+
+export interface UserImportChange {
+  kind: UserImportKind;
+  login_user_id: string;
+  display_name: string;
+  department: string;
+  group_name: string;
+  previous_display_name: string;
+  previous_department: string;
+  previous_group_name: string;
+}
+
+export interface UserImportProblem {
+  line: number | null;
+  column: string;
+  message: string;
+}
+
+export interface UserImportPreview {
+  problems: UserImportProblem[];
+  changes: UserImportChange[];
+  unchanged: number;
+  active_imported: number;
+  confirmation_required: boolean;
+  digest: string;
+}
+
+export type UserImportResult = Record<"added" | "updated" | "disabled" | "enabled", number>;
+
+export interface IssuedUserPassword {
+  user_uuid: string;
+  login_user_id: string;
+  display_name: string;
+  department: string;
+  group_name: string;
+  temporary_password: string;
+}
+
+export interface UserImportApi {
+  settings: (options?: RequestOptions) => Promise<UserImportSettings>;
+  /** `file`・`role_id`。 */
+  preview: (form: FormData) => Promise<UserImportPreview>;
+  /** `file`・`role_id`・`digest`・`confirmation`。 */
+  apply: (form: FormData) => Promise<UserImportResult>;
+  /** 1 回に 50 人まで。 */
+  issuePasswords: (userUuids: string[]) => Promise<{ issued: IssuedUserPassword[] }>;
 }
 
 /** ロールの共通部分。製品は権限などの項目を足した型をそのまま渡してよい。 */
@@ -71,6 +136,7 @@ export interface UserManagementApi<R extends SecurityRole = SecurityRole> {
   unlockUser: (userUuid: string) => Promise<SecurityUser>;
   setUserEnabled: (user: SecurityUser, enabled: boolean) => Promise<SecurityUser>;
   roles: (includeArchived?: boolean, options?: RequestOptions) => Promise<R[]>;
+  userImport: UserImportApi;
 }
 
 export interface RoleManagementApi<R extends SecurityRole = SecurityRole> {
