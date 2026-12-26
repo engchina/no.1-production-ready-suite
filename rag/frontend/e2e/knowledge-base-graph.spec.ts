@@ -1350,7 +1350,8 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
   await expect(page.getByTestId("wiki-graph-selected-count")).toHaveText("2 件を選択");
   await shot(page, info, "multi-select-two");
-  // もう一度押すと選択から外す（ほかの選択は残す）。
+  // もう一度押すと選択から外す（ほかの選択は残す）。広い画面は、詳細のパネルが開いて図が動いてから位置を読む。
+  if (!phone) await expect.poll(async () => (await at(neighbor)).width).toBeLessThan(frame.width);
   const again = await at(neighbor);
   if (phone) await page.touchscreen.tap(frame.x + again.x, frame.y + again.y);
   else await page.mouse.click(frame.x + again.x, frame.y + again.y);
