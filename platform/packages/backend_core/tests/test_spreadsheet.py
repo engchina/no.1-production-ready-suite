@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import subprocess
 import sys
+import zipfile
 from typing import Any
 
 import openpyxl
@@ -627,9 +628,15 @@ def test_row_limit_reads_the_first_rows_and_names_the_cut_sheet() -> None:
     whole = read_excel(data, max_rows=11)
 
     assert cut.document is not None and whole.document is not None
-    assert [len(cut.document.sheets[0].blocks), cut.truncated_sheets] == [5, frozenset({"表A"})]
+    assert [len(cut.document.sheets[0].blocks), cut.truncated_sheets] == [5, {"表A": 6}]
     assert whole == read_excel(data)
     assert len(whole.document.sheets[0].blocks) == 10 and not whole.truncated_sheets
+
+    # 書式だけの行を除いても、表は欠けない。
+    for row in range(12, 20):
+        worksheet.cell(row, 1).fill = _FILL
+    styled = read_excel(_bytes(workbook), max_rows=11)
+    assert styled.document == whole.document and not styled.truncated_sheets
 
 
 def test_workbook_is_opened_twice_only_when_it_has_formulas(
@@ -654,4 +661,16 @@ def test_workbook_is_opened_twice_only_when_it_has_formulas(
     worksheet.append([2, "=B2*2"])
     result = read_excel(_bytes(workbook))
     assert opened == [True, True, False]
+    assert any("formula_without_cached_value" in item for item in result.warnings)
+
+    # ブックの部品の名前が違って数式を確かめられなくても、値の無い数式を知らせる。
+    renamed = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(_bytes(workbook))) as source,
+        zipfile.ZipFile(renamed, "w") as target,
+    ):
+        for info in source.infolist():
+            name = info.filename.replace("workbook.xml", "book.xml")
+            target.writestr(name, source.read(info).replace(b"xl/workbook.xml", b"xl/book.xml"))
+    result = read_excel(renamed.getvalue())
     assert any("formula_without_cached_value" in item for item in result.warnings)
