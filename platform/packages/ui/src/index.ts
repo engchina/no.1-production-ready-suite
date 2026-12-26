@@ -995,6 +995,7 @@ export {
   type SidebarFooterAction,
   type SidebarProps,
 } from "./components/app-shell/Sidebar";
+export { BackButton } from "./components/app-shell/BackButton";
 export { PageHeader, type PageHeaderAction, type PageHeaderBack } from "./components/app-shell/PageHeader";
 export { PageBody, Section } from "./components/app-shell/PageBody";
 export {

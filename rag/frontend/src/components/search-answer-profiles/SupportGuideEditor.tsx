@@ -1,6 +1,5 @@
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Eye,
   Plus,
@@ -15,6 +14,7 @@ import { useState, type ReactNode } from "react";
 
 import {
   Banner,
+  BackButton,
   Button,
   Disclosure,
   EmptyState,
@@ -29,6 +29,7 @@ import {
   PagedDataTable,
   publishedVersionColumns,
   RowActionMenu,
+  type EntityAction,
   StatusBadge,
   TableSkeleton,
   TextareaField,
@@ -191,17 +192,9 @@ function SupportGuideHeader({
 }) {
   return (
     <div className="space-y-2">
-      {/* 左の余白をボタンの内側の余白の分だけ戻し、左端を見出しにそろえる（PageHeader と同じ）。 */}
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={ArrowLeft}
-        disabled={backDisabled}
-        onClick={() => void onBack()}
-        className="-ml-[var(--button-padding-sm)]"
-      >
+      <BackButton disabled={backDisabled} onClick={() => void onBack()}>
         {t("supportGuides.editor.back")}
-      </Button>
+      </BackButton>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h4
           id="support-guide-editor-title"
@@ -573,7 +566,6 @@ function SupportGuideForm({
               </ol>
             ) : null}
             <Button
-              size="sm"
               variant="secondary"
               icon={Plus}
               disabled={form.questions.length >= MAX_QUESTIONS}
@@ -727,7 +719,6 @@ function SupportGuideForm({
               ))}
             </ol>
             <Button
-              size="sm"
               variant="secondary"
               icon={Plus}
               disabled={form.steps.length >= MAX_STEPS}
@@ -847,7 +838,7 @@ function FormSection({ title, help, children }: { title: string; help?: string; 
   );
 }
 
-/** 確認・手順の 1 行（名前と、並べ替え・消す操作）。 */
+/** 確認・手順の 1 行（名前と、並べ替え・削除のメニュー）。 */
 function Row({
   name,
   onMove,
@@ -859,43 +850,36 @@ function Row({
   onRemove?: () => void;
   children: ReactNode;
 }) {
+  const actions: EntityAction[] = [
+    ...(onMove
+      ? [
+          { id: "up", label: t("supportGuides.row.moveUp"), icon: ArrowUp, disabled: !onMove.up, onSelect: () => onMove.up?.() },
+          {
+            id: "down",
+            label: t("supportGuides.row.moveDown"),
+            icon: ArrowDown,
+            disabled: !onMove.down,
+            onSelect: () => onMove.down?.(),
+          },
+        ]
+      : []),
+    {
+      id: "delete",
+      label: t("supportGuides.delete"),
+      icon: Trash2,
+      tone: "danger",
+      disabled: !onRemove,
+      onSelect: () => onRemove?.(),
+    },
+  ];
   return (
     <li className="min-w-0 space-y-3 rounded-md border border-border bg-surface p-3" aria-label={name}>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-h-[var(--button-height-sm)] min-w-0 items-center gap-2">
         <p className="min-w-0 flex-1 text-sm font-medium text-fg">{name}</p>
-        {onMove ? (
-          <>
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon={ArrowUp}
-              aria-label={t("supportGuides.row.moveUp", { name })}
-              disabled={!onMove.up}
-              onClick={onMove.up}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon={ArrowDown}
-              aria-label={t("supportGuides.row.moveDown", { name })}
-              disabled={!onMove.down}
-              onClick={onMove.down}
-            />
-          </>
+        {/* 手順が 1 つだけのときは、できる操作が無いのでメニューを出さない。 */}
+        {actions.some((action) => !action.disabled) ? (
+          <RowActionMenu actions={actions} ariaLabel={t("common.objectActions.aria", { name })} />
         ) : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          tone="danger"
-          iconOnly
-          className="shrink-0"
-          icon={Trash2}
-          aria-label={t("supportGuides.row.remove", { name })}
-          disabled={!onRemove}
-          onClick={onRemove}
-        />
       </div>
       {children}
     </li>

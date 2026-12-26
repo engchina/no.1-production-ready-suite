@@ -391,7 +391,7 @@ function publishedGuide(): Guide {
 test("業務ガイドの一覧のツールバーは件数とボタンが同じ高さで並ぶ（#4560）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await openSupportGuides(page);
   const toolbar = page.getByTestId("support-guides-toolbar");
-  await expect(toolbar.getByRole("button", { name: "新しい業務ガイド" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "業務ガイドを追加" })).toBeVisible();
   expect(await findToolbarMisalignment(page)).toEqual([]);
   await toolbar.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("support-guides-toolbar.png") });
@@ -400,7 +400,7 @@ test("業務ガイドの一覧のツールバーは件数とボタンが同じ�
 test("新しい業務ガイドを入力して、保存・公開できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page);
   await expect(page.getByText("業務ガイドはまだありません")).toBeVisible();
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
+  await page.getByRole("button", { name: "業務ガイドを追加" }).click();
   const editor = page.getByTestId("support-guide-editor");
 
   // 必須の未入力は送る前に止め、欄の直下に出して最初の欄へフォーカスを移す。
@@ -418,19 +418,19 @@ test("新しい業務ガイドを入力して、保存・公開できる", { tag
   // 確認を足すまでは「この場合だけ」を出さない。
   await expect(step1.getByText("この場合だけ")).toHaveCount(0);
 
-  await editor.getByRole("button", { name: "確認を足す" }).click();
+  await editor.getByRole("button", { name: "確認を追加" }).click();
   const question = editor.getByRole("listitem", { name: "確認 1" });
   await question.getByLabel("質問").fill("社員ですか、派遣ですか？");
   await question.getByRole("textbox", { name: "選択肢 1" }).fill("社員");
   await question.getByRole("textbox", { name: "選択肢 2" }).fill("派遣");
 
-  await editor.getByRole("button", { name: "手順を足す" }).click();
+  await editor.getByRole("button", { name: "手順を追加" }).click();
   const step2 = editor.getByRole("listitem", { name: "手順 2" });
   await step2.getByLabel("内容").fill("派遣元の窓口を案内する");
   await step2.getByRole("button", { name: "派遣", exact: true }).click();
   await expect(step2.getByRole("button", { name: "派遣", exact: true })).toHaveAttribute("aria-pressed", "true");
   // 空の手順は保存に入れない。
-  await editor.getByRole("button", { name: "手順を足す" }).click();
+  await editor.getByRole("button", { name: "手順を追加" }).click();
   await editor.getByLabel("人へ引き継ぐ場合").fill("本人を確かめられないとき");
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("support-guide-new.png"), fullPage: true });
@@ -469,7 +469,7 @@ test("資料を選び、頁かシートと行を入れて保存できる", { tag
   const api = await openSupportGuides(page, [publishedGuide()]);
   const editor = await openGuide(page);
   const step = editor.getByRole("listitem", { name: "手順 1" });
-  await pickReferenceDocuments(page, step, "資料を足す", ["文書 A.pdf", "一覧 A.xlsx"]);
+  await pickReferenceDocuments(page, step, "資料を追加", ["文書 A.pdf", "一覧 A.xlsx"]);
   // 候補はプロファイルのナレッジベースの文書だけ。
   expect(api.documentQueries.at(-1)).toBe("kb-1");
 
@@ -531,7 +531,8 @@ test("確認を消すと、それを使う「この場合だけ」も消える",
   const api = await openSupportGuides(page, [guide]);
   const editor = await openGuide(page);
   await expect(editor.getByRole("button", { name: "社員", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await editor.getByRole("button", { name: "確認 1 を消す" }).click();
+  await editor.getByRole("button", { name: "確認 1 の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
   await expect(editor.getByText("この場合だけ")).toHaveCount(0);
   await editor.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("下書きを保存しました。")).toBeVisible();
@@ -543,7 +544,7 @@ test("一覧から業務ガイドを削除でき、失敗は一覧の直下に�
   const path = "**/api/search-answer-profiles/bv-1/support-guides/guide-1";
   await page.route(path, (route) => route.fulfill(failure(500, ["合成の削除の失敗の理由。"])));
   // 使う・使わないの絞り込みと、作り方の切替は持たない。
-  await expect(page.getByTestId("support-guides-toolbar").getByRole("button")).toHaveText(["新しい業務ガイド"]);
+  await expect(page.getByTestId("support-guides-toolbar").getByRole("button")).toHaveText(["業務ガイドを追加"]);
   await expect(page.getByTestId("support-guides-toolbar")).toContainText("全 1 件");
 
   // 375px でも、横にスクロールせずに行の操作が見える。
