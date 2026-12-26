@@ -538,6 +538,11 @@ AGENT_UNPUBLISHED_MESSAGE = (
 )
 
 
+AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE = (
+    "公開していない変更があるため、業務 Agent の画面でモデルを変更して公開してください。"
+)
+
+
 def agent_unavailable_reason(agent: AgentProfile | None) -> str | None:
     """利用者の Run（チャット・MCP・自動実行）で使えない理由。使えるなら None（#792）。
 
@@ -1724,6 +1729,9 @@ class AgentRuntimeRepositoryContract(Protocol):
     def publish_skill_updates(
         self, agent_id: str, *, note: str = "", published_by: str | None = None
     ) -> tuple[AgentProfile, int]: ...
+    def switch_agent_model(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile: ...
     def set_published_version(self, agent_id: str, version: int) -> AgentProfile: ...
     def delete_agent(self, agent_id: str) -> None: ...
     def storage_health(self) -> RuntimeStorageHealth: ...
@@ -4642,6 +4650,41 @@ class AgentRuntimeRepository:
             }
         )
 
+    def switch_agent_model(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile:
+        """下書きのモデルだけを変え、新しい版として公開する（#7235）。
+
+        公開していない変更がある業務 Agent は、確かめていない下書きを公開しないよう ValueError。
+        """
+        with self._lock:
+            return self._switch_agent_model_locked(
+                agent_id,
+                from_model_id=from_model_id,
+                to_model_id=to_model_id,
+                published_by=published_by,
+            )
+
+    def _switch_agent_model_locked(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        if agent.has_unpublished_changes():
+            raise ValueError(AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE)
+        if agent.model_id != from_model_id:
+            raise ValueError("モデルは、ほかの操作で変更されています。")
+        # 公開できない業務 Agent の下書きだけを変えて残さない。
+        self._validate_agent_skills(agent.skill_ids)
+        agent.model_id = to_model_id
+        agent.draft_updated_at = _now()
+        return self._publish_agent_locked(
+            agent_id,
+            note=f"モデルの切り替え（{from_model_id} → {to_model_id}）",
+            published_by=published_by,
+        )
+
     def publish_skill_updates(
         self, agent_id: str, *, note: str = "", published_by: str | None = None
     ) -> tuple[AgentProfile, int]:
@@ -5289,6 +5332,19 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
         """別のプロセスの Run をそろえてから公開する（使われている版を消さない。#4172）。"""
         return self._storage_transition(
             lambda: self._publish_agent_locked(agent_id, note=note, published_by=published_by)
+        )
+
+    def switch_agent_model(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile:
+        """別のプロセスの変更をそろえてから判定し、公開する（#7235）。"""
+        return self._storage_transition(
+            lambda: self._switch_agent_model_locked(
+                agent_id,
+                from_model_id=from_model_id,
+                to_model_id=to_model_id,
+                published_by=published_by,
+            )
         )
 
     def publish_skill_updates(

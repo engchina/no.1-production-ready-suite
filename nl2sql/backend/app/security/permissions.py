@@ -764,6 +764,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/model"): _SETTINGS_MODEL,
     ("PATCH", "/settings/model"): _SETTINGS_MODEL,
     ("POST", "/settings/model/test"): _SETTINGS_MODEL,
+    # モデルを使っている所の名前は、処理の中で業務プロファイルの管理の権限も確かめる（#7235）。
+    ("GET", "/settings/model/usages"): _SETTINGS_MODEL,
+    ("POST", "/settings/model/usages/switch"): _SETTINGS_MODEL,
     # ---- システム設定: システムテーブル ----
     ("GET", "/settings/database/system-tables"): _allowed("menu.settings_system_tables"),
     ("POST", "/settings/database/system-tables/initialize"): _allowed(

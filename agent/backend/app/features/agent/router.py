@@ -103,6 +103,12 @@ from pr_system_settings.model_test_input import (
     model_test_image_data_url,
     model_test_text_context,
 )
+from pr_system_settings.model_usage import (
+    ModelSwitchError,
+    ModelUsage,
+    ModelUsageSource,
+    build_model_usage_router,
+)
 from pr_system_settings.oci import build_oci_router
 from pr_system_settings.oci_auth import (
     load_oci_config_without_prompt as _load_oci_config_without_prompt,
@@ -265,6 +271,7 @@ from app.features.agent.run_signals import (
     build_signal_report,
 )
 from app.features.agent.runtime import (
+    AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE,
     AGENT_UNPUBLISHED_MESSAGE,
     BUILTIN_RUNTIME_ID,
     AgentNotPublishedError,
@@ -829,6 +836,26 @@ router.include_router(
         run_model_test=lambda settings, request: _run_model_settings_test(settings, request),
         write_dependencies=[Depends(require_system_settings_write)],
         action_dependencies=[Depends(require_system_settings_write)],
+    ),
+    prefix="/settings",
+)
+# モデルを使っている所の一覧と後継への切り替え（#7235）。Agent の参照は業務 Agent のモデル。
+router.include_router(
+    build_model_usage_router(
+        get_settings=lambda: get_settings(),
+        store=MODEL_SETTINGS_STORE,
+        sources=[
+            ModelUsageSource(
+                kind="agent",
+                label="業務 Agent",
+                list_usages=lambda request: _agent_model_usages(request),
+                switch=lambda request, usage, successor: _switch_agent_model(
+                    request, usage, successor
+                ),
+                switch_note="業務 Agent は、新しい版として公開します。",
+            )
+        ],
+        write_dependencies=[Depends(require_system_settings_write)],
     ),
     prefix="/settings",
 )
@@ -4438,6 +4465,15 @@ def _safety_veto(agent: AgentProfile, since: datetime, definition: str) -> str |
     return None
 
 
+def _publish_evaluation_gate_enabled() -> bool:
+    """公開の前に、下書きの品質評価を求める設定か（合格率の閾値か、公開中の版との回帰）。"""
+    settings = get_settings()
+    return (
+        settings.agent_publish_min_pass_rate > 0
+        or settings.agent_publish_max_pass_rate_drop is not None
+    )
+
+
 def _publish_evaluation_refusal(agent: AgentProfile) -> str | None:
     """公開前の評価の門（#2519・#2569）。満たさなければ理由の文、満たす・門が無ければ None。
 
@@ -4458,7 +4494,7 @@ def _publish_evaluation_refusal(agent: AgentProfile) -> str | None:
     vetoed = _safety_veto(agent, since, current_definition)
     if vetoed is not None:
         return vetoed
-    if threshold <= 0 and max_drop is None:
+    if not _publish_evaluation_gate_enabled():
         return None
     latest = next(
         (
@@ -4522,6 +4558,46 @@ def _publish_evaluation_refusal(agent: AgentProfile) -> str | None:
             "指示やスキルを直して評価し直してください。"
         )
     return None
+
+
+async def _agent_model_usages(request: Request) -> list[ModelUsage] | None:
+    """モデルを指定している業務 Agent（共有 router の hook。#7235）。Agent 管理だけが見られる。"""
+    if "admin" not in _actor_policy(request).roles:
+        return None
+    usages: list[ModelUsage] = []
+    for agent in await run_in_threadpool(runtime_repository.list_agents):
+        published = agent.published()
+        blocked = ""
+        if agent.has_unpublished_changes():
+            blocked = AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE
+        elif _publish_evaluation_gate_enabled():
+            blocked = (
+                "公開の前に品質評価が必要なため、業務 Agent の画面でモデルを変更してください。"
+            )
+        # 下書きと公開中の版でモデルが違えば、両方の行にする。
+        models = dict.fromkeys((agent.model_id, published.model_id if published else ""))
+        usages += [
+            ModelUsage(id=agent.id, name=agent.name, model_id=model_id, blocked_reason=blocked)
+            for model_id in models
+            if model_id
+        ]
+    return usages
+
+
+async def _switch_agent_model(request: Request, usage: ModelUsage, successor_model_id: str) -> None:
+    """下書きのモデルを変え、新しい版として公開する（版のメモに理由を残す。#7235）。"""
+    try:
+        await run_in_threadpool(
+            runtime_repository.switch_agent_model,
+            usage.id,
+            from_model_id=usage.model_id,
+            to_model_id=successor_model_id,
+            published_by=_actor_login_user_id(request),
+        )
+    except KeyError as exc:
+        raise ModelSwitchError(AGENT_NOT_FOUND_MESSAGE) from exc
+    except ValueError as exc:
+        raise ModelSwitchError(str(exc)) from exc
 
 
 @router.post("/agents/{agent_id}/publish", response_model=ApiResponse[AgentProfile])

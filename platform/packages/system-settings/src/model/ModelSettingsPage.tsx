@@ -20,6 +20,7 @@ import {
   SecretField,
   SearchableSelectField,
   SelectField,
+  StatusBadge,
   Switch,
   TabPanel,
   Tabs,
@@ -38,6 +39,7 @@ import {
 import {
   Cpu,
   Database,
+  Link2,
   ListChecks,
   Plus,
   RefreshCw,
@@ -95,7 +97,9 @@ import {
   type DefaultModelField,
   type ModelIdErrors,
 } from "./defaultModels";
+import { endOfSupportStatus } from "./endOfSupport";
 import { searchableSelectLabels, t } from "./messages";
+import { ModelUsageSheet } from "./ModelUsageSheet";
 import { REASONING_EFFORT_OPTIONS } from "./reasoningEffort";
 import {
   DEFAULT_ENTERPRISE_AI_REASONING_EFFORT,
@@ -225,6 +229,8 @@ export function ModelSettingsPage({
   const [conflictSection, setConflictSection] =
     useState<ModelSaveSection | null>(null);
   const [reloading, setReloading] = useState(false);
+  // 使っている所のシート（#7235）。開くたびに `session` を進め、前の選択と結果を残さない。
+  const [usage, setUsage] = useState({ modelId: "", open: false, session: 0 });
   const [testResults, setTestResults] = useState<
     Partial<Record<ModelTestKey, ModelSettingsTestResult>>
   >({});
@@ -469,6 +475,7 @@ export function ModelSettingsPage({
                   max_input_tokens: DEFAULT_ENTERPRISE_AI_MAX_INPUT_TOKENS,
                   max_output_tokens: DEFAULT_ENTERPRISE_AI_MAX_OUTPUT_TOKENS,
                   image_input_tokens: null,
+                  end_of_support_date: null,
                 },
               ],
             },
@@ -702,6 +709,32 @@ export function ModelSettingsPage({
     }
   };
 
+  /** 読み直した設定から、下書き・基準を作り直す。 */
+  const applyLoaded = (data: ModelSettingsData) => {
+    const loaded = cloneSettings(data.settings);
+    const flags = savedSettingsErrorFlags(loaded);
+    setDraft(loaded);
+    setShowDefaultErrors(flags.defaults);
+    setShowModelConnectionErrors(flags.modelConnections);
+    setShowModelIdErrors(flags.modelIds);
+    setBaselineData(data);
+    setCheckData(data);
+    setConflictSection(null);
+    setSaveErrors({});
+    setTestResults({});
+    setShowConnectionErrors(false);
+    setApiKeyVisible({});
+  };
+
+  // 後継へ切り替えた後（#7235）。全体の既定も変わるので、設定と製品の cache を読み直す。
+  const reloadAfterSwitch = async () => {
+    for (const queryKey of invalidateQueryKeys) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+    const result = await query.refetch();
+    if (result.data) applyLoaded(result.data);
+  };
+
   // 保存の競合の後に、保存済みの最新の設定を読み直す（#1037）。保存していない入力は確認してから破棄する。
   const reloadLatest = async (section: ModelSaveSection) => {
     if (operationBusy) return;
@@ -727,25 +760,14 @@ export function ModelSettingsPage({
       }
       // 最新の値から下書き・基準をその場で作り直す。下書きを一度 null にすると、読み込み中の表示に 1 度切り替わって
       // 画面が縮み、スクロールの位置が動く（#4649）。再読み込みは前の内容を残し、ボタンの loading だけで示す。
-      const loaded = cloneSettings(result.data.settings);
-      const flags = savedSettingsErrorFlags(loaded);
-      setDraft(loaded);
-      setShowDefaultErrors(flags.defaults);
-      setShowModelConnectionErrors(flags.modelConnections);
-      setShowModelIdErrors(flags.modelIds);
-      setBaselineData(result.data);
-      setCheckData(result.data);
-      setConflictSection(null);
-      setSaveErrors({});
-      setTestResults({});
-      setShowConnectionErrors(false);
-      setApiKeyVisible({});
+      applyLoaded(result.data);
       toast.success(t("settings.model.conflict.reloaded"));
     } finally {
       setReloading(false);
     }
   };
 
+  const savedModels = baselineData?.settings.enterprise_ai.models ?? [];
   const defaultModelErrors = draft
     ? validateDefaultModels(draft.enterprise_ai)
     : {};
@@ -963,6 +985,15 @@ export function ModelSettingsPage({
                   onAdd={addEnterpriseModel}
                   onRemove={removeEnterpriseModel}
                   onTest={(key, target) => void handleTestModel(key, target)}
+                  today={baselineData?.today}
+                  savedModelIds={savedModels.map((model) => model.model_id)}
+                  onOpenUsage={(modelId) =>
+                    setUsage((current) => ({
+                      modelId,
+                      open: true,
+                      session: current.session + 1,
+                    }))
+                  }
                   displayNamePlaceholder={displayNamePlaceholder}
                 />
                 <DefaultModelFields
@@ -1114,6 +1145,17 @@ export function ModelSettingsPage({
             </Card>
           </form>
       </div>
+      <ModelUsageSheet
+        key={usage.session}
+        api={api}
+        modelId={usage.modelId}
+        models={savedModels}
+        today={baselineData?.today}
+        unsaved={dirty}
+        open={usage.open}
+        onClose={() => setUsage((current) => ({ ...current, open: false }))}
+        onSwitched={reloadAfterSwitch}
+      />
     </PageBody>
   );
 }
@@ -1419,6 +1461,9 @@ function ModelCatalogEditor({
   onAdd,
   onRemove,
   onTest,
+  today,
+  savedModelIds,
+  onOpenUsage,
   displayNamePlaceholder,
 }: {
   models: EnterpriseAiConfiguredModel[];
@@ -1443,6 +1488,11 @@ function ModelCatalogEditor({
     key: ModelTestKey,
     target: Omit<ModelSettingsTestRequest, "settings">,
   ) => void;
+  /** 共通の時間帯の今日（#7235）。 */
+  today?: string;
+  /** 保存済みの登録モデルの ID。保存していないモデルは、使っている所を持たない。 */
+  savedModelIds: string[];
+  onOpenUsage: (modelId: string) => void;
   displayNamePlaceholder: string;
 }) {
   return (
@@ -1509,6 +1559,7 @@ function ModelCatalogEditor({
           const targetType: ModelSettingsTestTargetType = model.vision_enabled
             ? "enterprise_vision"
             : "enterprise_text";
+          const support = endOfSupportStatus(model.end_of_support_date, today);
           return (
             <div
               key={index}
@@ -1707,6 +1758,44 @@ function ModelCatalogEditor({
                 model={trimmedModelId || `${t("settings.model.enterprise.modelId")} ${modelNumber}`}
                 className="md:col-span-2 2xl:col-span-11"
               />
+              {/* サポート終了日と使っている所（#7235）。表の列は増やさず、行の 2 段目に置く。 */}
+              <div className="flex flex-wrap items-end gap-x-3 gap-y-2 md:col-span-2 2xl:col-span-11">
+                <TextField
+                  id={`enterprise-model-${index}-end-of-support`}
+                  type="date"
+                  label={t("settings.model.endOfSupport.date", {
+                    number: modelNumber,
+                  })}
+                  value={model.end_of_support_date ?? ""}
+                  width="sm"
+                  aria-describedby={END_OF_SUPPORT_HELP_ID}
+                  onValueChange={(next) =>
+                    onModelChange(index, { end_of_support_date: next || null })
+                  }
+                  className="min-w-0 [&>label]:text-xs [&>label]:text-fg-muted"
+                />
+                {support ? (
+                  <span className="flex min-h-[var(--control-height-md)] items-center">
+                    <StatusBadge {...support} />
+                  </span>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon={Link2}
+                  disabled={!savedModelIds.includes(trimmedModelId)}
+                  aria-haspopup="dialog"
+                  aria-label={t("settings.model.usage.openAria", {
+                    model:
+                      model.display_name.trim() ||
+                      trimmedModelId ||
+                      `${t("settings.model.enterprise.modelId")} ${modelNumber}`,
+                  })}
+                  onClick={() => onOpenUsage(trimmedModelId)}
+                >
+                  {t("settings.model.usage.open")}
+                </Button>
+              </div>
             </div>
           );
         })}
@@ -1737,6 +1826,9 @@ function ModelCatalogEditor({
         <p id={CHAT_SELECTABLE_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
           <MessageText text={t("settings.model.enterprise.chatSelectableHelp")} />
         </p>
+        <p id={END_OF_SUPPORT_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
+          <MessageText text={t("settings.model.endOfSupport.help")} />
+        </p>
         <div className="flex flex-wrap gap-3 text-xs">
           <a href="https://docs.oracle.com/en-us/iaas/Content/generative-ai/models.htm" target="_blank" rel="noopener noreferrer" className="text-accent-fg underline underline-offset-2">
             {t("settings.model.enterprise.modelDocs")}
@@ -1755,6 +1847,8 @@ function ModelCatalogEditor({
   );
 }
 
+/** サポート終了日の説明の要素の id（#7235）。 */
+const END_OF_SUPPORT_HELP_ID = "enterprise-model-end-of-support-help";
 /** 入力の上限の説明の要素の id（#1437）。 */
 const MAX_INPUT_TOKENS_HELP_ID = "enterprise-model-max-input-tokens-help";
 
