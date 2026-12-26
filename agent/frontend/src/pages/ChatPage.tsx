@@ -22,6 +22,10 @@ import {
   Card,
   CardContent,
   ChatComposer,
+  ChatModelSelect,
+  NO_CHAT_MODEL_CHOICE,
+  isChatModelChoice,
+  useChatModelSelection,
   ChatReadOnlyNotice,
   ChatHistoryList,
   chatHistoryWindowLabels,
@@ -189,6 +193,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     isNullableString
   );
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
+  const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
   // 実行の詳細の「会話を開く」（`?agent_id=&thread_id=`。#2343）から開いた会話。URL の会話を一度だけ選び（作業状態に
   // 残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -250,6 +255,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   if (tryTarget && agentId !== tryTarget.agent.id) {
     setAgentId(tryTarget.agent.id);
     setThreadId(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setDraft("");
   }
   const tryBlocked = Boolean(tryTarget?.blocked);
@@ -305,6 +311,16 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const threadFailed = Boolean(threadId) && thread.isError && !thread.data && !threadMissing;
   const prerequisitesLoading = agentsLoading || threadLoading;
   const runs = threadId && !threadOfOtherAgent ? (thread.data?.runs ?? []) : [];
+  // 利用者が選んだモデルは Run に保存されるので、会話の最後の質問から引き継ぐ（#7234）。
+  const chatModels = useQuery({ queryKey: ["chat-models"], queryFn: agentApi.listChatModels });
+  const lastRun = runs.at(-1);
+  const modelSelection = useChatModelSelection({
+    choice: modelChoice,
+    setChoice: setModelChoice,
+    conversationId: threadId,
+    models: chatModels.data,
+    lastModelId: lastRun && ((lastRun.metadata.chat_model_id as string | undefined) ?? null),
+  });
   // 持ち主以外（system_admin）が送った往復の、送った人の表示名（#1928）。#3244 より前に system_admin が他の利用者の
   // 会話で送った往復は消さずに、送った人を添えて出す。
   const senderNames = thread.data?.sender_display_names ?? NO_SENDER_NAMES;
@@ -389,6 +405,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         goal,
         agent_id: selectedAgentId,
         thread_id: threadId ?? undefined,
+        ...(modelSelection.modelId ? { model_id: modelSelection.modelId } : {}),
         ...(tryTarget ? { draft: true } : {}),
         ...(clarificationCancel ? { clarification_cancel: clarificationCancel } : {}),
         ...(attachmentIds?.length ? { attachment_ids: attachmentIds } : {}),
@@ -429,6 +446,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     },
     onError: (error, { generation, goal, clarificationCancel, attachmentIds }) => {
       if (stopAfterCreateRef.current === generation) stopAfterCreateRef.current = null;
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
+      void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
       if (generation !== viewGenerationRef.current) return;
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。確認の取り消しの定型の文は戻さない。
@@ -644,6 +663,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   function startNewThread() {
     viewGenerationRef.current += 1;
     setThreadId(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPending(null);
     send.reset();
     cancel.reset();
@@ -659,6 +679,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     history.closeSheet();
     viewGenerationRef.current += 1;
     setThreadId(item.thread_id);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPending(null);
     send.reset();
     cancel.reset();
@@ -812,6 +833,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                   viewGenerationRef.current += 1;
                   setAgentId(value);
                   setThreadId(null);
+                  setModelChoice(NO_CHAT_MODEL_CHOICE);
                   setPending(null);
                   send.reset();
                   decideConfirmation.reset();
@@ -884,7 +906,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 onSubmit={submit}
                 onStop={stop}
                 running={stoppable}
-                submitBlocked={composerBlocked || threadLoading || threadFailed}
+                submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
+                options={<ChatModelSelect selection={modelSelection} disabled={stoppable} />}
                 disabled={agentsLoading}
                 label={t("chat.composer.label")}
                 placeholder={t("chat.composer.placeholder")}

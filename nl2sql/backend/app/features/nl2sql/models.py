@@ -1933,6 +1933,8 @@ class JobCreateRequest(BaseModel):
     # SQL の実行の対象になる。実行は `generation_only` で決める（SQL 生成のジョブと同じ）。
     chat: bool = False
     previous_job_id: str | None = Field(default=None, max_length=64)
+    # 利用者がチャットで選んだモデル（#7234）。無ければ既定のテキストモデル。
+    model_id: str | None = Field(default=None, max_length=256)
     # 画面が送信の前に決める job ID（UUID。#900）。送信の応答が届かなかった（timeout・通信断）
     # ときも、画面はこの ID でジョブを取り直して表示を続けられる。同じ ID の再送は同じジョブを返す。
     client_job_id: UUID | None = None
@@ -2121,6 +2123,8 @@ class JobData(BaseModel):
     chat: bool = False
     # 生成方法（チャットの段階の補足に出す。#1145）。
     engine: Nl2SqlEngine | None = None
+    # 利用者がチャットで選んだモデル（#7234。選ばなければ None）。次の質問に引き継ぐ。
+    model_id: str | None = None
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None

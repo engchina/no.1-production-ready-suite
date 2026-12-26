@@ -729,7 +729,10 @@ def _stub_stream(monkeypatch: MonkeyPatch, fake: FakeChatOracle, models: list[st
 def _stub_answer_models(
     monkeypatch: MonkeyPatch, models: list[str], *, text: str, vision: list[str]
 ) -> None:
-    catalog = [EnterpriseAiConfiguredModel(model_id=m, display_name=m.upper()) for m in models]
+    catalog = [
+        EnterpriseAiConfiguredModel(model_id=m, display_name=m.upper(), chat_selectable=True)
+        for m in models
+    ]
     # 回答のモデルの接続は登録モデルから引く（登録に無いモデルは失敗にする。#3240）。
     monkeypatch.setattr(get_settings(), "oci_enterprise_ai_models", catalog)
     monkeypatch.setattr(search_route, "enterprise_ai_model_catalog", lambda _s: catalog)
@@ -1556,15 +1559,28 @@ def test_stream_message_multi_model_compares_two_columns(monkeypatch: MonkeyPatc
     assert sorted(str(item) for item in _FakePipeline.answer_model_ids) == ["m1", "m2"]
 
 
+def test_selected_model_answers_and_is_kept_on_the_question(monkeypatch: MonkeyPatch) -> None:
+    """選んだモデルで答え、次の質問に引き継げるよう質問に残す(#7234)。選ばない質問は空。"""
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-model")
+    _stub_stream(monkeypatch, fake, ["m1", "m2"])
+    monkeypatch.setattr(_FakePipeline, "answer_model_ids", [])
+    path = "/api/chat/conversations/conv-model/messages/stream"
+    for body in ({"content": "合成の質問", "model_ids": ["m2"]}, {"content": "合成の質問 2"}):
+        assert client.post(path, json=body).status_code == 200
+    assert [str(item) for item in _FakePipeline.answer_model_ids] == ["m2", "m1"]
+    messages = client.get("/api/chat/conversations/conv-model").json()["data"]["messages"]
+    assert [item["model"] for item in messages if item["role"] == "USER"] == ["m2", None]
+
+
 @pytest.mark.parametrize(
     "model_ids",
-    [["not-registered"], ["m1", "not-registered"]],
-    ids=["only-unregistered", "mixed"],
+    [["not-selectable"], ["m1", "not-selectable"], ["not-registered"]],
 )
-def test_stream_message_rejects_unregistered_compare_model(
+def test_stream_message_rejects_a_model_that_cannot_be_selected(
     monkeypatch: MonkeyPatch, model_ids: list[str]
 ) -> None:
-    """比較の model_ids に未登録のモデルがあれば 422 にし、落として既定のモデルで答えない(#4582)。
+    """チャットで選べないモデルは 422 にし、落として既定のモデルで答えない(#4582・#7234)。
 
     質問・回答のメッセージを保存せず、回答フローも作らない。
     """
@@ -1578,6 +1594,9 @@ def test_stream_message_rejects_unregistered_compare_model(
     )
     fake.messages["conv-u"] = []
     _stub_stream(monkeypatch, fake, ["m1", "m2"])
+    get_settings().oci_enterprise_ai_models.append(
+        EnterpriseAiConfiguredModel(model_id="not-selectable", display_name="B")
+    )
     monkeypatch.setattr(_FakePipeline, "answer_model_ids", [])
 
     resp = client.post(
@@ -1587,8 +1606,7 @@ def test_stream_message_rejects_unregistered_compare_model(
 
     assert resp.status_code == 422
     body = resp.json()
-    assert body["error_code"] == "enterprise_ai_model_not_registered"
-    assert "not-registered" in "".join(body["error_messages"])
+    assert model_ids[-1] in "".join(body["error_messages"])
     assert fake.messages["conv-u"] == []
     assert _FakePipeline.answer_model_ids == []
 

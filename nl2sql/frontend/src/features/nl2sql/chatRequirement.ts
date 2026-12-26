@@ -16,6 +16,8 @@ export interface ChatJobRequest {
   question: string;
   profile_id: string;
   engine: Nl2SqlEngine;
+  /** 利用者が選んだモデル（生成方法が Enterprise AI のときだけ。#7234）。 */
+  model_id?: string;
   previous_job_id: string | null;
   /** 送信の前に画面が決める job ID（#900）。 */
   client_job_id: string;
@@ -74,6 +76,7 @@ export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck 
       question: request.question,
       profile_id: request.profile_id,
       engine: request.engine as Nl2SqlEngine,
+      ...(typeof request.model_id === "string" ? { model_id: request.model_id } : {}),
       previous_job_id: request.previous_job_id,
       client_job_id: request.client_job_id,
       // 質問に添付したファイル（#2517）。確認の後に SQL の生成へ渡す。
