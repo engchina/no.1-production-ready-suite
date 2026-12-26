@@ -232,7 +232,10 @@ describe("過去の質問の編集", () => {
     };
     expect(isChatQuestionEdit(edit)).toBe(true);
     expect(isChatQuestionEdit({ ...edit, turnId: 1 })).toBe(false);
-    await render(<Chat initial={edit} />);
+    unsent = [{ attachment_id: "n1", file_name: "次の質問の表.csv", kind: "csv", size_bytes: 10 }];
+    await render(<Chat initial={{ ...edit, previousAttachments: ["n1"] }} />);
+    expect(button("次の質問の表.csv を外す")).toBeUndefined();
+    await render(<Chat key="again" initial={edit} />);
     expect(notice()).toContain("過去の質問を編集しています");
     expect(notice()).toContain("選んだファイルは戻していません。");
     expect(button("残っている表.csv を外す")).toBeTruthy();

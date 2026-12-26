@@ -48,9 +48,11 @@ export interface UseChatAttachmentsOptions {
 }
 
 let localCounter = 0;
+// 編集の間に取っておく添付（`ChatEditedAttachments.held`）は再読込の後も残るので、読み込みをまたいで重ねない。
+const localPrefix = Date.now().toString(36);
 function localId() {
   localCounter += 1;
-  return `chat-attachment-${localCounter}`;
+  return `chat-attachment-${localPrefix}-${localCounter}`;
 }
 
 function extensionOf(name: string) {
@@ -283,7 +285,10 @@ export interface ChatEditedAttachments {
 export interface ChatSentAttachments {
   /** 入力欄の添付を、編集する質問のものに入れ替える（null で編集の前に戻す）。 */
   edit: (edited: ChatEditedAttachments | null) => void;
-  /** 今の入力欄にある、送る前の添付（`held` に渡す）。 */
+  /**
+   * 今の入力欄にある、送る前の添付（`held` に渡す）。
+   * ponytail: アップロード中のものは画面の中の ID だけなので、終わった後に再読込すると編集の添付として見える（外せる）。
+   */
   unsent: () => string[];
   /** 期限切れ・外した・添付が無効で、戻せない添付の名前。 */
   missing: (references: readonly ChatAttachmentApiReference[]) => string[];
