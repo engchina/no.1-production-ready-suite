@@ -78,6 +78,7 @@ from pr_backend_core.observability.tracing import (
 )
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS, genai_endpoint
 from pr_backend_core.oracle_errors import oracle_error_codes
+from pr_system_settings.audit_log.writer import AuditLog
 from pr_system_settings.auth.visibility import (
     DEFAULT_RUN_EXECUTOR_FILTER,
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
@@ -105,7 +106,7 @@ from app.security.request_actor import (
 from app.settings import connection_label, enterprise_ai_connection_for_model, get_settings
 
 from . import metadata_statements
-from .admin_audit_store import AdminAuditRecord, AdminAuditStore
+from .admin_audit import admin_audit_entry
 from .ai_calls import BoundedEnterpriseAiClient, stage_concurrency, sync_ai_caller
 from .answer_notice import current_answer_notice
 from .chat_attachments import (
@@ -1659,6 +1660,7 @@ _IMPLICIT_COMMIT_STATEMENT_TYPES = frozenset(
 )
 _ROLLBACKABLE_DML_STATEMENT_TYPES = frozenset({"INSERT", "UPDATE", "DELETE", "MERGE"})
 _ADMIN_AUDIT_SQL_PREVIEW_CHARS = 500
+_ADMIN_AUDIT_TARGET_STATEMENTS = 20
 _SQL_RESERVED_OR_FUNCTIONS = {
     "AS",
     "CASE",
@@ -4011,6 +4013,16 @@ def _admin_sql_audit_detail(sql: str, statements: Sequence[str]) -> dict[str, An
     }
 
 
+def _audit_target_names(sql: str) -> str:
+    """監査の「対象」に出す、SQL が触る object の名前（先頭の文から。解析できない文は飛ばす）。"""
+    names = dict.fromkeys(
+        ref.key
+        for statement in _split_sql_statements(sql)[:_ADMIN_AUDIT_TARGET_STATEMENTS]
+        for ref in referenced_objects(statement) or []
+    )
+    return ", ".join(names)
+
+
 def normalize_executable_sql(sql: str) -> str:
     """実行可能な形へ整えるだけ(前後空白と末尾セミコロンの除去)。
 
@@ -5064,13 +5076,6 @@ class Nl2SqlService:
         self._classifier_model_payload_cache: tuple[str, str, dict[str, Any]] | None = None
         self._classifier_import_lock = threading.RLock()
         self._asset_meta: dict[Nl2SqlEngine, AssetRefreshData] = {}
-        # DB 管理の操作の監査（#2264）。Oracle の永続化では表 NL2SQL_ADMIN_AUDIT_LOG に
-        # 件数の上限なく残す。
-        self._admin_audit_store = AdminAuditStore(
-            self._oracle_adapter.state_connection
-            if self._incremental_repository is not None
-            else None
-        )
         # DB 管理チャットの会話の履歴（#2319）。Oracle の永続化では表（migration 024）に残す。
         self._db_admin_chat_store = DbAdminChatStore(
             self._oracle_adapter.state_connection
@@ -20771,6 +20776,12 @@ class Nl2SqlService:
             return "実行には confirmation=ADMIN_EXECUTE が必要です。"
         return f"実行には confirmation={target} が必要です。(ADMIN_EXECUTE では代替できません)"
 
+    @staticmethod
+    def _admin_audit_log() -> AuditLog:
+        from app.security.service import get_security_service
+
+        return get_security_service().audit_log
+
     def _record_admin_audit(
         self,
         *,
@@ -20792,46 +20803,57 @@ class Nl2SqlService:
         statement_count: int | None = None,
         success_count: int | None = None,
     ) -> None:
-        """DB 管理の操作の監査を表 NL2SQL_ADMIN_AUDIT_LOG に 1 行残す（件数の上限なし。#2264）。"""
+        """DB 管理の操作を、3 製品共通の監査ログに 1 行残す（#2264・#7232）。
 
-        actor = current_actor_context()
+        SQL の全文・理由・エラーの本文は業務データの値を含むことがあるので `restricted` に置く
+        （system_admin だけが読める）。書けなければ例外にする（操作の側がエラー・警告にする）。
+        """
+
         raw_types = detail.get("types")
         types = (
             list(statement_types)
             if statement_types is not None
             else ([str(item) for item in raw_types] if isinstance(raw_types, list) else [])
         )
-        record = AdminAuditRecord(
-            source=source,
-            operation=operation,
-            target=target,
-            actor_user_uuid=actor.user_uuid,
-            actor_is_system_admin=actor.is_system_admin,
-            outcome=outcome or ("success" if executed else "failure"),
-            executed=executed,
-            confirmation_given=confirmation_given,
-            committed=executed if committed is None else committed,
-            rolled_back=rolled_back,
-            statement_count=(
-                statement_count
-                if statement_count is not None
-                else int(detail.get("statement_count") or 0)
-            ),
-            success_count=(
-                success_count
-                if success_count is not None
-                else int(detail.get("success_count") or 0)
-            ),
-            statement_types=types,
-            affected_rows=affected_rows,
-            duration_ms=duration_ms,
-            reason=reason,
-            error_message=error_message,
-            sql_text=sql_text,
-            detail=detail,
-        )
+        outcome = outcome or ("success" if executed else "failure")
         try:
-            self._admin_audit_store.append(record)
+            self._admin_audit_log().record_now(
+                admin_audit_entry(
+                    operation=operation,
+                    # 確認語は対象ではないので、SQL が触る object の名前にする。
+                    target=target if target != "ADMIN_EXECUTE" else _audit_target_names(sql_text),
+                    outcome=outcome,
+                    detail={
+                        "statement_types": types,
+                        "statement_count": (
+                            statement_count
+                            if statement_count is not None
+                            else int(detail.get("statement_count") or 0)
+                        ),
+                        "success_count": (
+                            success_count
+                            if success_count is not None
+                            else int(detail.get("success_count") or 0)
+                        ),
+                        "affected_rows": affected_rows,
+                        "duration_ms": duration_ms,
+                        "outcome": outcome,
+                        "executed": executed,
+                        "confirmation_given": confirmation_given,
+                        "committed": executed if committed is None else committed,
+                        "rolled_back": rolled_back,
+                    },
+                    restricted={
+                        "sql": sql_text,
+                        "reason": reason,
+                        "error_message": error_message,
+                        "source": source,
+                        "operation": operation,
+                        "actor_is_system_admin": current_actor_context().is_system_admin,
+                        "detail": detail,
+                    },
+                )
+            )
         except Exception as exc:
             logger.warning(
                 "nl2sql_admin_audit_write_failed",

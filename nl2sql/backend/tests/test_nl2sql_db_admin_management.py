@@ -8,13 +8,14 @@ import importlib
 import io
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
+from pr_system_settings.audit_log.records import AuditLogEntry
 from pydantic import ValidationError
 
 from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
@@ -1724,7 +1725,9 @@ def test_admin_sql_blocks_other_product_tables_with_accurate_message(table_name:
     assert "業務データではない" in message
 
 
-def test_statements_partial_success_commits_and_records_audit() -> None:
+def test_statements_partial_success_commits_and_records_audit(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeStatementsAdapter(
         [
             {
@@ -1763,27 +1766,27 @@ def test_statements_partial_success_commits_and_records_audit() -> None:
     assert any("部分的に成功" in warning for warning in result.warnings)
     audit = next(
         item
-        for item in service._admin_audit_store.list_recent()
-        if item.operation == "db_admin_statements_table_ddl"
+        for item in admin_audits()
+        if item.restricted["operation"] == "db_admin_statements_table_ddl"
     )
-    assert audit.actor_user_uuid == "audit-user-uuid"
-    assert audit.actor_is_system_admin is True
-    assert audit.source == "data_preparation"
-    assert audit.outcome == "partial"
-    assert audit.sql_text == sql
-    assert audit.statement_count == 2
-    assert audit.success_count == 1
-    assert len(audit.detail["sql_sha256"]) == 64
-    assert audit.detail["sql_preview"] == sql
-    assert len(audit.detail["statement_hashes"]) == 2
-    assert audit.detail["statement_previews"] == [
+    assert audit.user_uuid == "audit-user-uuid"
+    assert audit.restricted["actor_is_system_admin"] is True
+    assert audit.restricted["source"] == "data_preparation"
+    assert audit.detail["outcome"] == "partial"
+    assert audit.restricted["sql"] == sql
+    assert audit.detail["statement_count"] == 2
+    assert audit.detail["success_count"] == 1
+    assert len(audit.restricted["detail"]["sql_sha256"]) == 64
+    assert audit.restricted["detail"]["sql_preview"] == sql
+    assert len(audit.restricted["detail"]["statement_hashes"]) == 2
+    assert audit.restricted["detail"]["statement_previews"] == [
         "CREATE TABLE T1 (ID NUMBER)",
         "COMMENT ON TABLE MISSING IS 'x'",
     ]
 
 
 def test_admin_sql_execute_audit_records_actor_and_sql_hash(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, admin_audits: Callable[[], list[AuditLogEntry]]
 ) -> None:
     sql = "CREATE TABLE AUDIT_DIRECT (ID NUMBER)"
     adapter = _FakeStatementsAdapter(
@@ -1814,25 +1817,27 @@ def test_admin_sql_execute_audit_records_actor_and_sql_hash(
         )
 
     assert result.executed is True
-    audit = service._admin_audit_store.list_recent(1)[0]
-    assert audit.operation == "db_admin_execute"
-    assert audit.source == "admin_sql"
-    assert audit.outcome == "success"
-    assert audit.confirmation_given is True
-    assert audit.committed is True
-    assert audit.sql_text == sql
-    assert audit.actor_user_uuid == "direct-audit-user"
-    assert audit.actor_is_system_admin is False
-    assert audit.statement_count == 1
-    assert audit.success_count == 1
-    assert audit.statement_types == ["CREATE"]
-    assert audit.duration_ms is not None
-    assert len(audit.detail["sql_sha256"]) == 64
-    assert audit.detail["sql_preview"] == sql
-    assert audit.detail["statement_previews"] == [sql]
+    audit = admin_audits()[0]
+    assert audit.restricted["operation"] == "db_admin_execute"
+    assert audit.restricted["source"] == "admin_sql"
+    assert audit.detail["outcome"] == "success"
+    assert audit.detail["confirmation_given"] is True
+    assert audit.detail["committed"] is True
+    assert audit.restricted["sql"] == sql
+    assert audit.user_uuid == "direct-audit-user"
+    assert audit.restricted["actor_is_system_admin"] is False
+    assert audit.detail["statement_count"] == 1
+    assert audit.detail["success_count"] == 1
+    assert audit.detail["statement_types"] == ["CREATE"]
+    assert audit.detail["duration_ms"] is not None
+    assert len(audit.restricted["detail"]["sql_sha256"]) == 64
+    assert audit.restricted["detail"]["sql_preview"] == sql
+    assert audit.restricted["detail"]["statement_previews"] == [sql]
 
 
-def test_admin_sql_delegates_data_dml_batch_to_partial_commit_policy() -> None:
+def test_admin_sql_delegates_data_dml_batch_to_partial_commit_policy(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeStatementsAdapter(
         [
             {
@@ -1874,10 +1879,10 @@ def test_admin_sql_delegates_data_dml_batch_to_partial_commit_policy() -> None:
     assert result.vpd_context_enforced is False
     assert any("部分的に成功しました(1/2 件)" in warning for warning in result.warnings)
     # 管理 SQL を実行からの委譲は、管理 SQL の 1 行だけを残す（二重に残さない。#2264）。
-    audits = service._admin_audit_store.list_recent()
-    assert [item.operation for item in audits] == ["db_admin_execute"]
-    assert audits[0].source == "admin_sql"
-    assert audits[0].outcome == "partial"
+    audits = admin_audits()
+    assert [item.restricted["operation"] for item in audits] == ["db_admin_execute"]
+    assert audits[0].restricted["source"] == "admin_sql"
+    assert audits[0].detail["outcome"] == "partial"
 
 
 def test_admin_sql_commits_when_all_data_dml_statements_succeed() -> None:

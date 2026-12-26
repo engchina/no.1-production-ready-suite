@@ -782,6 +782,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("GET", "/audit-logs"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/export.csv"): _allowed("menu.audit_logs"),
+    ("GET", "/audit-logs/{log_id}"): _allowed("menu.audit_logs"),
     ("GET", "/settings/trace-recording"): _allowed("menu.settings_trace_recording"),
     ("PUT", "/settings/trace-recording"): _allowed("menu.settings_trace_recording"),
     # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。

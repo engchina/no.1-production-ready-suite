@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 from fastapi import Request
 from pr_system_settings.auth.errors import ROUTE_FORBIDDEN_CODE
+from pr_system_settings.system_schema import DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED
 from starlette.responses import JSONResponse
 
 from app.features.settings import router as settings_router
@@ -89,13 +90,19 @@ def _status_payload(status: str, *, existing: int | None = None) -> dict[str, An
 def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> None:
     created = _created_objects()
 
-    assert created["TABLE"] == set(MANAGED_TABLES)
-    assert created["INDEX"] == set(MANAGED_INDEXES)
+    # 023 が作った監査の表は、031 が共通の監査ログへ移して消す（#7232）。
+    assert created["TABLE"] - set(MANAGED_TABLES) == {"NL2SQL_ADMIN_AUDIT_LOG"}
+    assert set(MANAGED_TABLES) <= created["TABLE"]
+    assert created["INDEX"] - set(MANAGED_INDEXES) == {
+        "IX_NL2SQL_ADMIN_AUDIT_TIME",
+        "IX_NL2SQL_ADMIN_AUDIT_ACTOR",
+    }
+    assert set(MANAGED_INDEXES) <= created["INDEX"]
     assert created["SEQUENCE"] == set(MANAGED_SEQUENCES)
-    assert len(MANAGED_TABLES) == 33
-    assert len(MANAGED_INDEXES) == 30
+    assert len(MANAGED_TABLES) == 32
+    assert len(MANAGED_INDEXES) == 28
     assert len(MANAGED_SEQUENCES) == 1
-    assert len(MANAGED_OBJECTS) == 64
+    assert len(MANAGED_OBJECTS) == 61
     assert [migration.version for migration in MIGRATIONS] == [
         0,
         1,
@@ -118,6 +125,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         28,
         29,
         30,
+        31,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -167,6 +175,17 @@ def test_admin_audit_migration_creates_named_table_and_indexes() -> None:
     statements = split_migration_sql(migration.path.read_text())
     assert len(statements) == 3
     assert "CONSTRAINT PK_NL2SQL_ADMIN_AUDIT_LOG PRIMARY KEY" in statements[0]
+
+
+def test_admin_audit_move_drops_the_table_only_after_every_row_is_moved() -> None:
+    migration = next(item for item in MIGRATIONS if item.version == 31)
+    assert migration.destructive_note
+    (block,) = split_migration_sql(migration.path.read_text())
+    moved, checked, dropped = (
+        block.index(text)
+        for text in ("INSERT INTO PLATFORM_AUDIT_LOGS", "IF not_moved > 0", "DROP TABLE")
+    )
+    assert moved < checked < dropped
 
 
 def test_db_admin_chat_migration_creates_conversation_tables_and_indexes() -> None:
@@ -264,8 +283,8 @@ def test_object_metadata_covers_manifest_order_and_marks_missing_objects() -> No
     metadata = manager._build_object_metadata(existing_objects, table_metadata, owner="NL2SQL_APP")
 
     assert [(item["name"], item["object_type"]) for item in metadata] == list(MANAGED_OBJECTS)
-    assert sum(item["object_type"] == "TABLE" for item in metadata) == 33
-    assert sum(item["object_type"] == "INDEX" for item in metadata) == 30
+    assert sum(item["object_type"] == "TABLE" for item in metadata) == 32
+    assert sum(item["object_type"] == "INDEX" for item in metadata) == 28
     assert sum(item["object_type"] == "SEQUENCE" for item in metadata) == 1
     assert metadata[0] == {
         "name": MANAGED_TABLES[0],
@@ -575,6 +594,9 @@ class _WorkflowManager(SystemSchemaManager):
         if migration.version == MIGRATIONS[-1].version:
             self.ready = True
 
+    def _apply_platform_schema(self, connection: Any) -> None:
+        return None
+
     def _heartbeat(self, connection: Any, owner: str) -> None:
         return None
 
@@ -678,7 +700,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30, 31],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -697,7 +719,24 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
 
     result = manager.initialize()
 
-    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30]
+    assert manager.applied_migrations == [
+        7,
+        8,
+        9,
+        15,
+        17,
+        18,
+        19,
+        21,
+        23,
+        24,
+        25,
+        27,
+        28,
+        29,
+        30,
+        31,
+    ]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
     assert result["existing_object_count"] == len(MANAGED_OBJECTS)
@@ -969,9 +1008,15 @@ class _ApiManager:
         return _status_payload("partial", existing=4)
 
     def start_initialize_in_background(
-        self, *, recreate: bool, confirmation: str | None, on_finished: Any
+        self,
+        *,
+        recreate: bool,
+        confirmation: str | None,
+        allow_destructive: bool,
+        on_finished: Any,
     ) -> dict[str, Any]:
         self.on_finished = on_finished
+        self.allow_destructive = allow_destructive
         running = _status_payload("partial", existing=4)
         return {
             **running,
@@ -985,7 +1030,12 @@ class _ApiManager:
 
 class _LockedApiManager(_ApiManager):
     def start_initialize_in_background(
-        self, *, recreate: bool, confirmation: str | None, on_finished: Any
+        self,
+        *,
+        recreate: bool,
+        confirmation: str | None,
+        allow_destructive: bool,
+        on_finished: Any,
     ) -> dict[str, Any]:
         raise SystemSchemaError(
             "ORA-00054",
@@ -1034,6 +1084,12 @@ def test_system_tables_api_contract_and_strict_permission(
         {**finished, "operation_state": {**finished["operation_state"], "schema_epoch": 7}}
     )
     assert resets == [7]
+    # 削除の承認は、利用者が送ったときだけ渡す（D-619）。
+    assert manager.allow_destructive is False
+    settings_router.initialize_system_tables(
+        _system_tables_request(), SystemTablesInitializeRequest(allow_destructive=True)
+    )
+    assert manager.allow_destructive is True
     assert permission_for_route("GET", "/settings/database/system-tables") == frozenset(
         {"menu.settings_system_tables"}
     )
@@ -1517,3 +1573,46 @@ def test_initialize_stops_with_column_names_when_columns_stay_missing() -> None:
     assert not any(
         statement.startswith(("CREATE ", "ALTER TABLE")) for statement in connection.executed
     )
+
+
+class _UnapprovedManager(_WorkflowManager):
+    """031 だけが未適用で、消える行がある DB。"""
+
+    def _status_on(self, connection: Any) -> dict[str, Any]:
+        note = {"name": "031_move_admin_audit_log", "description": "監査の行を移して消す"}
+        return {
+            **super()._status_on(connection),
+            "pending_versions": [] if self.ready else [31],
+            "pending_destructive_migrations": [] if self.ready else [note],
+        }
+
+
+def test_initialize_stops_before_moving_the_audit_without_approval() -> None:
+    """決定 D-619（docs/decisions/D-619-destructive-migration-needs-approval.md）を確かめる。"""
+    manager = _UnapprovedManager("outdated")
+    with pytest.raises(SystemSchemaError) as error:
+        manager.initialize()
+    assert error.value.code == DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED
+    assert error.value.status_code == 409
+    assert manager.applied_migrations == []
+    assert manager.initialize(allow_destructive=True)["status"] == "ready"
+    assert manager.applied_migrations == [31]
+
+
+@pytest.mark.parametrize(
+    ("missing", "expected"), [(False, ["031_move_admin_audit_log"]), (True, [])]
+)
+def test_status_asks_for_approval_only_when_rows_can_be_lost(
+    missing: bool, expected: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
+    objects = {} if missing else dict.fromkeys(MANAGED_OBJECTS)
+    ledger = {} if missing else {m.version: m.checksum for m in MIGRATIONS if m.version != 31}
+    monkeypatch.setattr(manager, "_load_objects", lambda _connection: objects)
+    monkeypatch.setattr(manager, "_load_migrations", lambda *_args: ledger)
+    monkeypatch.setattr(manager, "_missing_columns", lambda *_args: [])
+    monkeypatch.setattr(manager, "_load_schema_owner", lambda _connection: "")
+    monkeypatch.setattr(manager, "_load_table_metadata", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(manager, "_operation_payload", lambda *_args: _ready_operation_state())
+    pending = manager._status_on(object())["pending_destructive_migrations"]
+    assert [item["name"] for item in pending] == expected

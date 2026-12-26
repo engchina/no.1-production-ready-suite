@@ -4,6 +4,7 @@ import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPut, type ApiReque
 import {
   rolePermissionTargetSearchParams,
   type AuditLogApi,
+  type AuditLogDetail,
   type AuditLogPageData,
   type ApiKeyCreated,
   type ApiKeyCreateRequest,
@@ -269,6 +270,7 @@ export const apiKeysAdminApi: ApiKeysAdminApi = {
 /** 監査ログ（3 製品で 1 つの記録。#7231）。 */
 export const auditLogApi: AuditLogApi = {
   list: (path, options) => apiGet<AuditLogPageData>(path, options),
+  get: (path, options) => apiGet<AuditLogDetail>(path, options),
   exportCsv: apiGetBlob,
 };
 

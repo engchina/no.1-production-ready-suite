@@ -10,6 +10,7 @@ LLM（OCI Enterprise AI）と Oracle は決定論のスタブで置き換える�
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -17,6 +18,7 @@ import anyio
 import pytest
 from fastapi import HTTPException, Request
 from pr_backend_core.api import OffsetParams
+from pr_system_settings.audit_log.records import AuditLogEntry
 from pr_system_settings.auth.domain import SYSTEM_ADMIN_ROLE_CODE, UserIdentity
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
@@ -574,6 +576,7 @@ def test_run_all_with_a_forbidden_statement_and_bad_index_are_400(
 
 def test_db_admin_chat_never_appears_in_the_run_history(
     setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi],
+    admin_audits: Callable[[], list[AuditLogEntry]],
 ) -> None:
     """DB 管理チャットの生成・実行は「実行履歴」に行を作らない（会話と監査にだけ残す）。"""
     service, _adapter, ai = setup
@@ -603,7 +606,7 @@ def test_db_admin_chat_never_appears_in_the_run_history(
     page = router.history(_http(ADMIN), PAGE, kind="all").data
     assert page is not None and page.total == 0 and page.items == []
     # 会話と監査には残る。
-    assert service._admin_audit_store.list_recent()
+    assert admin_audits()
     reopened = router.get_db_admin_chat(conversation_id, _http(ALICE)).data
     assert reopened is not None and reopened.turns[0].statement_executions
 

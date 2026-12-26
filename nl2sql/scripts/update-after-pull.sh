@@ -634,11 +634,23 @@ repair_wallet_permissions() {
 run_database_migrations() {
   check_system_schema_status || warn "更新前の system schema status を取得できませんでした。"
   log "NL2SQL system schema を更新します。"
-  (
+  local schema_output
+  if ! schema_output="$(
     trap - ERR
     cd "${BACKEND_DIR}"
     run_as_app_user uv run --no-sync python -m app.cli.nl2sql_system_schema --initialize
-  )
+  )"; then
+    printf '%s\n' "${schema_output}"
+    # データを消す migration は自動で承認しない（D-619）。更新は続け、画面で承認するまで業務の画面が止まる。
+    case "${schema_output}" in
+      *DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED*)
+        warn "データを削除する更新の承認が必要です。運用設定 > システムテーブル で内容を確認して更新してください。"
+        ;;
+      *) fail "NL2SQL system schema を更新できませんでした。" ;;
+    esac
+  else
+    printf '%s\n' "${schema_output}"
+  fi
   log "security/RBAC migration を preview します。"
   (
     trap - ERR

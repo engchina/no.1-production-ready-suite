@@ -420,6 +420,8 @@ initialize_database_schema() {
   log "WARNING: External workers remain stopped until both schema commands succeed."
   log "Recovery: cd ${BACKEND_DIR} && sudo -u ${APP_USER} /usr/local/bin/uv run python -m app.cli.nl2sql_system_schema --initialize"
   log "Recovery: cd ${BACKEND_DIR} && sudo -u ${APP_USER} /usr/local/bin/uv run python -m app.cli.app_security_migrate --apply --skip-bootstrap"
+  # データを削除する未適用の migration は、承認が無ければ適用しない（D-619）。
+  log "If it requires approval of a data-removing migration, review it in Operations settings > System tables (or run initialize --allow-destructive)."
   # backend は起動する（画面から直せる）が、suite-init.sh の最後の確認は schema を NG にして非 0 で終わる（#1648）。
   log "WARNING: The deployment check at the end of suite-init.sh reports 'check: nl2sql schema NG' until the schema is ready."
   return 0

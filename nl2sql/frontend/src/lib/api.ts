@@ -653,6 +653,11 @@ export interface SystemTableOperationState {
   updated_at: string | null;
 }
 
+export interface SystemTableDestructiveMigration {
+  name: string;
+  description: string;
+}
+
 export interface SystemTablesStatusData {
   status: SystemTableSchemaStatus;
   schema_head: number;
@@ -665,6 +670,8 @@ export interface SystemTablesStatusData {
   missing_objects: SystemTableMissingObject[];
   /** 既存の表に無い正本の列（台帳が適用済みでも欠けた列。#2458）。 */
   missing_columns?: SystemTableColumnRef[];
+  /** 適用に承認が要る、データを消す未適用の migration（D-619）。 */
+  pending_destructive_migrations?: SystemTableDestructiveMigration[];
   tables: SystemTableMetadata[];
   objects?: SystemObjectMetadata[];
   operation_state: SystemTableOperationState;
@@ -673,6 +680,7 @@ export interface SystemTablesStatusData {
 export interface SystemTablesInitializeRequest {
   recreate: boolean;
   confirmation?: string;
+  allow_destructive?: boolean;
 }
 
 export type DatabaseWalletDownloadStatus = "downloaded" | "already_configured";

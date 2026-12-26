@@ -279,6 +279,7 @@ def initialize_system_tables(
         data = system_schema_manager.start_initialize_in_background(
             recreate=payload.recreate,
             confirmation=payload.confirmation,
+            allow_destructive=payload.allow_destructive,
             on_finished=_reset_runtime_after_system_schema_change,
         )
     except SystemSchemaError as exc:

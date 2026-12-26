@@ -374,6 +374,12 @@ sudo systemctl enable --now production-ready-nl2sql-quality-evaluation-worker
 sudo systemctl enable --now production-ready-nl2sql-ontology-worker
 ```
 
+If a pending migration removes data, `--initialize` stops with
+`SCHEMA_DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED` and applies nothing
+(D-619). `--check` lists the migration names. Until it is approved, the NL2SQL
+screens other than the settings stay blocked. Review the content and approve it in
+運用設定 › システムテーブル, or rerun the command with `--allow-destructive`.
+
 The security migration creates `NL2SQL_DEEPSEC_MIGRATIONS`, allowing the Deep
 Data Security page to show the pending V001 foundation plan. The bootstrap does
 not apply those administrator-confirmed DeepSec foundation steps automatically.
