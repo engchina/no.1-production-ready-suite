@@ -95,7 +95,7 @@ export function CategoryFilterButton({ idPrefix, filters, onChange, disabled }: 
       </div>}>
       {/* 閉じている間もシートは描かれるので、候補は開いてから読む。 */}
       {open ? <div className="grid gap-4">
-        <p className="text-xs leading-relaxed text-fg-muted">{t("search.filters.classificationHelper")}</p>
+        <p className="text-xs leading-relaxed text-fg-muted">{t("categoryFilter.helper")}</p>
         <CategoryFilterFields idPrefix={idPrefix} filters={filters} onChange={onChange} />
       </div> : null}
     </SideSheet>
