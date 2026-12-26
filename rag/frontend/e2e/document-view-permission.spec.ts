@@ -132,15 +132,25 @@ test("閲覧だけの利用者に、範囲の外の文書は無い文書とし�
 test("閲覧だけの利用者の画面は、レシピの失敗を再試行でき、再処理のための絞り込みの URL を無視する", async ({ page }) => {
   await mockDocumentView(page);
   let fail = true;
-  await page.route("**/api/documents/doc-1/recipes", (route) =>
-    fail ? route.fulfill({ status: 503, json: { data: null, error_messages: ["データベースに接続できません。"], warning_messages: [] } }) : route.fallback());
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/documents/doc-1/recipes", async (route) => {
+    if (fail) return route.fulfill({ status: 503, json: { data: null, error_messages: ["データベースに接続できません。"], warning_messages: [] } });
+    await held;
+    return route.fallback();
+  });
   await page.goto("/documents/doc-1");
   const pane = page.getByTestId("document-preview-pane");
   await expect(pane.getByRole("button", { name: "再試行" })).toBeVisible({ timeout: 15_000 });
-  await expect(pane.getByText("このファイル形式はプレビューに対応していません。")).toHaveCount(0);
+  const unsupported = pane.getByText("このファイル形式はプレビューに対応していません。");
+  await expect(unsupported).toHaveCount(0);
   await expect(pane.getByTestId("source-download")).toBeVisible();
   fail = false;
   await pane.getByRole("button", { name: "再試行" }).click();
+  // 再試行を待つ間も、非対応の形式とは見せない。
+  await expect(pane.getByRole("button", { name: "再試行" })).toHaveCount(0);
+  await expect(unsupported).toHaveCount(0);
+  release();
   await expect(pane.locator('img[src*="/preview-pages/1"]').first()).toBeVisible();
 
   const lists: string[] = [];

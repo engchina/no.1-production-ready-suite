@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 
-import { cn, InfoChip, SourceDownloadLink } from "@production-ready/ui";
+import { cn, InfoChip, Skeleton, SourceDownloadLink, TimedLoadingState } from "@production-ready/ui";
 
 import { ApiErrorState } from "@/components/StateViews";
 import { api, type DocumentDetail, type DocumentRecipeView } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import type { useDocumentRecipes } from "@/lib/queries";
 import { classificationSummary } from "./DocumentClassificationFields";
 import { DocumentPreview } from "./DocumentPreview";
 import { DocumentSummaryPanel } from "./DocumentSummaryPanel";
@@ -17,16 +18,14 @@ import { useDocumentSummary } from "./useDocumentSummary";
 export function DocumentReadOnlyView({
   document,
   recipe,
-  recipeError,
-  onRetryRecipe,
+  recipesQuery,
   focusPage,
 }: {
   document: DocumentDetail;
   /** 変換したファイル（Office の PDF など）を出すためのレシピ。 */
   recipe: DocumentRecipeView | null;
-  /** レシピを読めなかった失敗。変換したファイルの有無が分からないので、プレビューの代わりに出す。 */
-  recipeError: unknown;
-  onRetryRecipe: () => void;
+  /** 読めるまでは変換したファイルの有無が分からないので、プレビューの代わりに読み込み中か失敗を出す。 */
+  recipesQuery: ReturnType<typeof useDocumentRecipes>;
   focusPage: number | null;
 }) {
   const summary = useDocumentSummary(document.id, false);
@@ -73,8 +72,16 @@ export function DocumentReadOnlyView({
               }
             />
           </div>
-          {recipeError ? (
-            <ApiErrorState error={recipeError} fallback={t("flow.preview.loadError")} onRetry={onRetryRecipe} />
+          {recipesQuery.isPending ? (
+            <TimedLoadingState label={t("documents.detail.loading")} operationKey={`document-recipes-${document.id}`}>
+              <Skeleton className="h-80 w-full rounded-lg" />
+            </TimedLoadingState>
+          ) : recipesQuery.data === undefined ? (
+            <ApiErrorState
+              error={recipesQuery.error}
+              fallback={t("flow.preview.loadError")}
+              onRetry={() => void recipesQuery.refetch()}
+            />
           ) : (
             <DocumentPreview
               documentId={document.id}
