@@ -16105,7 +16105,10 @@ def _oracle_document_knowledge_base_scope_predicates(*, alias: str | None = None
 
 
 def _direct_membership_sql(alias: str) -> str:
-    """文書自身が、利用できるナレッジベースに属するか(1 / 0。制限が無ければ常に 1。#7268)。"""
+    """文書自身が、利用できるナレッジベースに属するか(1 / 0。制限が無ければ常に 1。#7268)。
+
+    検索と同じく、制限があるときは ACTIVE のナレッジベースの所属だけを数える。
+    """
     allowed = access_scope_context("knowledge_base_scope").allowed_knowledge_base_ids
     if allowed is None:
         return "1"
@@ -16114,7 +16117,9 @@ def _direct_membership_sql(alias: str) -> str:
     placeholders = ", ".join(f":access_knowledge_base_id_{index}" for index in range(len(allowed)))
     return (
         "CASE WHEN EXISTS (SELECT 1 FROM rag_document_knowledge_bases direct_dkb "
-        f"WHERE direct_dkb.document_id = {alias}.document_id "
+        "JOIN rag_knowledge_bases direct_kb "
+        "ON direct_kb.knowledge_base_id = direct_dkb.knowledge_base_id "
+        f"WHERE direct_kb.status = 'ACTIVE' AND direct_dkb.document_id = {alias}.document_id "
         f"AND direct_dkb.knowledge_base_id IN ({placeholders})) THEN 1 ELSE 0 END"
     )
 

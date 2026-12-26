@@ -696,6 +696,13 @@ async def test_original_outside_the_scope_follows_the_search_rule_on_real_oracle
         assert await found("正本 索引なし") == []
         assert await found("正本 索引なし", include_superseded=True) == [(original, original, True)]
         assert await file_version(original) not in (None, current)
+        # 検索と同じく、アーカイブしたナレッジベースの登録からは、どれにも届かない。
+        await oracle.archive_knowledge_base(inside.id)
+        for name in ("索引あり", "索引なし"):
+            assert await found(name, include_superseded=True) == []
+        for document_id in (own_original, own_copy, original, copy):
+            assert await file_version(document_id) is None
+            assert (await oracle.document_reading_index(document_id))[1] == []
     finally:
         reset_audit_request_context(scoped)
     # 範囲の制限が無い利用者には、正本も重複も自分の登録として見える。
