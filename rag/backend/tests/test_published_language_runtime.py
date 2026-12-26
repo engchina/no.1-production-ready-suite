@@ -54,6 +54,7 @@ UNBOUND_ROUTERS = {
     "app.api.routes.wiki",
     "app.api.routes.wiki_search:profile_router",
     "app.security.router",
+    "pr_system_settings.chat_model",
 }
 
 # 言語資源は読むが、保存した指示を使うモデルの呼び出しが無い router。

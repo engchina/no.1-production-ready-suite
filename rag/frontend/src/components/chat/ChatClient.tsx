@@ -2,6 +2,8 @@ import {
   AnswerFooter,
   ApiErrorBanner,
   ChatComposer,
+  ChatModelSelect,
+  useChatModelSelection,
   ChatReadOnlyNotice,
   ChatAnswer,
   ChatAnswerBody,
@@ -107,6 +109,7 @@ import { paginationLabels } from "@/lib/pagination-labels";
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
 import {
   useAllSearchAnswerProfiles,
+  useChatModels,
   useCompareModels,
   useConversation,
   useConversations,
@@ -863,7 +866,16 @@ export function ChatClient() {
   const { cancelRename } = historyActions;
   const compareModelsQuery = useCompareModels();
   const compareModels = compareModelsQuery.data ?? EMPTY_COMPARE_MODELS;
-  const modelLabels = new Map(compareModels.map((model) => [model.model_id, model.display_name]));
+  const chatModels = useChatModels().data;
+  const modelLabels = new Map(
+    [...compareModels, ...(chatModels ?? [])].map((model) => [model.model_id, model.display_name]),
+  );
+  // 利用者が選んだモデルは質問（USER のメッセージ）に保存されるので、会話の最後の質問から引き継ぐ（#7234）。
+  const modelSelection = useChatModelSelection({
+    conversationId: activeId,
+    models: chatModels,
+    lastModelId: conversationQuery.data?.messages.filter((message) => message.role === "USER").at(-1)?.model,
+  });
 
   const [composer, setComposer] = useWorkspaceState("chat.composer", "");
   // Graph 検索・Wiki 検索と共有する「選んだファイル」。送った後も残し、次の質問にも使う（D-7188）。
@@ -1564,7 +1576,7 @@ export function ChatClient() {
       const body = {
         content,
         ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
-        model_ids: [],
+        model_ids: modelSelection.modelId ? [modelSelection.modelId] : [],
         client_message_id: clientMessageId,
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
@@ -1610,6 +1622,8 @@ export function ChatClient() {
         if (!(await waitOrAbort(delay, controller.signal))) return;
       }
     } catch (error) {
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chatModels });
       if (!controller.signal.aborted) {
         // 送った質問は会話の欄に残し、理由と「再送信」を出す（入力を失わない。#907）。
         const message =
@@ -1923,28 +1937,33 @@ export function ChatClient() {
                       testId="chat-excluded-sources"
                     />
                   }
-                  options={selectedFiles.files.length ? (
-                    <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
-                      <SelectedSources
-                        items={selectedFiles.files.map((file) => ({ id: file.id, name: pickedFileName(file) }))}
-                        label={t("fileScope.chatLabel")}
-                        count={selectedFiles.limit === undefined
-                          ? t("fileScope.count", { count: formatNumber(selectedFiles.files.length) })
-                          : t("fileScope.selected", { count: formatNumber(selectedFiles.files.length), limit: formatNumber(selectedFiles.limit) })}
-                        removeLabel={(name) => t("fileReview.remove", { name })}
-                        disabled={answerInProgress || sending}
-                        focusAfterLast={() => composerRef.current?.focus()}
-                        onRemove={(id) => selectedFiles.set(selectedFiles.files.filter((file) => file.id !== id))}
-                        action={
-                          <Button variant="ghost" size="sm" icon={X} disabled={answerInProgress || sending}
-                            onClick={() => { selectedFiles.set([]); composerRef.current?.focus(); }}>
-                            {t("fileScope.clear")}
-                          </Button>
-                        }
-                      />
-                      <p className="text-xs text-fg-muted">{t("fileScope.chatNote")}</p>
-                    </div>
-                  ) : undefined}
+                  options={
+                    <>
+                      <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                      {selectedFiles.files.length ? (
+                        <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
+                          <SelectedSources
+                            items={selectedFiles.files.map((file) => ({ id: file.id, name: pickedFileName(file) }))}
+                            label={t("fileScope.chatLabel")}
+                            count={selectedFiles.limit === undefined
+                              ? t("fileScope.count", { count: formatNumber(selectedFiles.files.length) })
+                              : t("fileScope.selected", { count: formatNumber(selectedFiles.files.length), limit: formatNumber(selectedFiles.limit) })}
+                            removeLabel={(name) => t("fileReview.remove", { name })}
+                            disabled={answerInProgress || sending}
+                            focusAfterLast={() => composerRef.current?.focus()}
+                            onRemove={(id) => selectedFiles.set(selectedFiles.files.filter((file) => file.id !== id))}
+                            action={
+                              <Button variant="ghost" size="sm" icon={X} disabled={answerInProgress || sending}
+                                onClick={() => { selectedFiles.set([]); composerRef.current?.focus(); }}>
+                                {t("fileScope.clear")}
+                              </Button>
+                            }
+                          />
+                          <p className="text-xs text-fg-muted">{t("fileScope.chatNote")}</p>
+                        </div>
+                      ) : null}
+                    </>
+                  }
                   textareaRef={composerRef}
                   value={composer}
                   onValueChange={setComposer}
@@ -1956,6 +1975,7 @@ export function ChatClient() {
                     !searchAnswerProfileId ||
                     searchAnswerProfileWithoutKnowledgeBases ||
                     pendingChoice ||
+                    modelSelection.unavailable ||
                     createConversation.isPending ||
                     conversationLoading ||
                     conversationFailed

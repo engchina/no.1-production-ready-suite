@@ -712,6 +712,8 @@ export interface JobData {
   chat?: boolean;
   /** 生成方法（#1145。チャットの段階の補足に出す）。 */
   engine?: Nl2SqlEngine;
+  /** 利用者がチャットで選んだモデル（#7234）。 */
+  model_id?: string | null;
   status: JobStatus;
   created_at: string;
   started_at?: string | null;

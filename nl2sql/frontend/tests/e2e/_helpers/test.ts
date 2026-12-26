@@ -49,6 +49,8 @@ export const test = withNameTextCheck(
     async ({ context, page }, use) => {
       resetMockTraces();
       await routeMockTraces(context);
+      // チャットで選べるモデル（#7234）。既定は無し（選択を出さない）。
+      await context.route("**/api/chat-models", (route) => route.fulfill({ json: { data: [] } }));
       // spec の広い pattern の mock（`history**`・`**/api/**` など）が処理の経過の API に答えないよう、page の route は
       // 処理の経過の要求を context の mock の span の表へ回す（page の route は context の route より先に当たる）。
       const route = page.route.bind(page);

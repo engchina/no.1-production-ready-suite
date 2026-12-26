@@ -35,6 +35,7 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_STATUS,
 )
 from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
+from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
 from starlette.concurrency import run_in_threadpool
 
@@ -45,7 +46,6 @@ from app.api.routes.search import (
     _resolve_query_context,
     _sse_event,
     answer_model_choices,
-    ensure_answer_models_registered,
     ensure_search_answer_profile_has_knowledge_bases,
     ensure_search_answer_profile_knowledge_bases_permitted,
     registered_answer_model_choices,
@@ -597,9 +597,10 @@ async def stream_message(
     settings = get_settings()
     _require_chat_enabled(settings)
     enforce_rate_limit("search", http_request)
-    # 比較のモデルに未登録の ID があれば、質問を保存する前に 422 にする（落として既定のモデルで
-    # 答えない。#4582）。
-    ensure_answer_models_registered(request.model_ids, settings)
+    # チャットで選べないモデルがあれば、質問を保存する前に 422 にする（落として既定のモデルで
+    # 答えない。#4582・#7234）。
+    for model_id in request.model_ids:
+        ensure_chat_model_selectable(settings, model_id)
     oracle = OracleClient()
     conversation = await _load_sendable_conversation(oracle, conversation_id)
     context = current_audit_request_context()
@@ -678,7 +679,7 @@ def _resolve_compare_models(
 ) -> list[dict[str, str]]:
     """比較対象の OCI モデル(model_id + label)を解決する。上限は設定値で抑える。
 
-    ``model_ids`` の登録は送信の最初に確かめ済み（`ensure_answer_models_registered`。#4582）。
+    ``model_ids`` を選べるかは送信の最初に確かめ済み（`ensure_chat_model_selectable`。#7234）。
     未指定なら有効な既定のテキストモデル 1 系統。
     """
     catalog = {
@@ -1219,6 +1220,8 @@ async def _prepare_chat_turn(
             id=request.client_message_id or uuid4().hex,
             conversation_id=conversation_id,
             role="USER",
+            # 利用者が選んだモデル。同じ会話の次の質問に引き継ぐ（選ばなければ空。#7234）。
+            model=request.model_ids[0] if request.model_ids else None,
             content=content if query_guardrail.allowed else BLOCKED_MESSAGE_PLACEHOLDER,
             guardrail_warnings=query_guardrail.warnings,
             status="COMPLETE" if query_guardrail.allowed else "ERROR",

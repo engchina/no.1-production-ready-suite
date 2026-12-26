@@ -3342,6 +3342,8 @@ test("レビュー補完: モデル追加・既定のモデル 2 つ・Vision・
     model_id: "review-model",
     display_name: "レビュー用",
     vision_enabled: true,
+    // 追加したモデルは、オンにするまでチャットで選べない（#7234）。
+    chat_selectable: false,
     connection_id: "primary",
     // 追加したモデルの推論の量は既定の low（#1425・#3004）。
     reasoning_effort: "low",

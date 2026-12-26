@@ -169,6 +169,9 @@ BUILTIN_RUNTIME_ID = "builtin"
 _ATTACHMENT_BINDING = "_attachment_binding"
 _T = TypeVar("_T")
 _BUILTIN_STATE_KEY = "_builtin_sdk_state"
+# 利用者がチャットで選んだモデル（#7234）。要求の metadata からは受け取らず、
+# 検査した `model_id` から入れる。
+CHAT_MODEL_METADATA_KEY = "chat_model_id"
 # backend の再起動で実行が中断した Run の失敗（#1894。in_process の実行は backend のプロセスの
 # task だけで、再起動の後に拾い直す仕組みが無い）。
 INTERRUPTED_ERROR_CODE = "runtime.interrupted"
@@ -605,6 +608,8 @@ class RunCreateRequest(BaseModel):
     metadata: JsonObject = Field(default_factory=dict)
     # 公開前の下書きで実行する（管理者が試すとき。#770）。既定は公開中の版。
     draft: bool = False
+    # 利用者がチャットで選んだモデル（#7234）。無ければ業務 Agent のモデル。
+    model_id: str | None = Field(default=None, max_length=256)
     # 会話（スレッド）を続けるときの ID（#768）。省略すると新しい会話を始める。
     thread_id: str | None = Field(default=None, pattern=r"^thread_[0-9a-f]{32}$")
     # チャットの確認の取り消しの操作（#1441・#1445）。`nl2sql` は「データベースの検索は不要」、
@@ -2746,6 +2751,8 @@ class AgentRuntimeRepository:
                     agent_id=run.agent_id,
                     thread_id=run.thread_id,
                     draft=draft,
+                    # 利用者が質問で選んだモデルで、確認の後の回答も作る（#7234）。
+                    model_id=run.metadata.get(CHAT_MODEL_METADATA_KEY),
                 ),
                 # 次の Run は答えた利用者として実行する（答えるのは会話の持ち主だけ。呼ぶ側が
                 # 確かめる。#3244）。
@@ -2983,8 +2990,14 @@ class AgentRuntimeRepository:
                 **{
                     key: value
                     for key, value in request.metadata.items()
-                    if key not in {REPORT_PREVIEWS_METADATA_KEY, REPORT_FIELDS_KEY}
+                    if key
+                    not in {
+                        REPORT_PREVIEWS_METADATA_KEY,
+                        REPORT_FIELDS_KEY,
+                        CHAT_MODEL_METADATA_KEY,
+                    }
                 },
+                **({CHAT_MODEL_METADATA_KEY: request.model_id} if request.model_id else {}),
                 "agent_version": used_version,
                 **(
                     {CANCEL_METADATA_KEY: [button_record(request.clarification_cancel)]}
@@ -7435,7 +7448,10 @@ def agent_for_run(agent: AgentProfile, run: RunState) -> AgentProfile:
 
     未完了の Run が使う版は上限で消さない（#4172）。それでも版が無い Run（旧データなど。#2356）は、
     下書きではなく公開中の版で続ける（利用者の Run に公開していない下書きを使わない）。
+    利用者がチャットでモデルを選んだ Run は、承認・確認の後の再開も含めてそのモデルを使う（#7234）。
     """
+    chat_model = run.metadata.get(CHAT_MODEL_METADATA_KEY)
+    chosen = {"model_id": chat_model} if isinstance(chat_model, str) and chat_model else {}
     version = run.metadata.get("agent_version")
     target = next(
         (item for item in agent.versions if isinstance(version, int) and item.version == version),
@@ -7444,11 +7460,12 @@ def agent_for_run(agent: AgentProfile, run: RunState) -> AgentProfile:
     if target is None and isinstance(version, int):
         target = agent.published()
     if target is None:
-        return agent.model_copy(deep=True)
+        return agent.model_copy(deep=True, update=chosen)
     return agent.model_copy(
         deep=True,
         update={
             **{field: getattr(target, field) for field in AGENT_VERSIONED_FIELDS},
+            **chosen,
             # 版に固定したスキル（#1855）。固定なし・常に最新の版は None で今のスキル（#1867）。
             "pinned_skills": (
                 None if target.skill_policy == SKILL_POLICY_LATEST else deepcopy(target.skills)

@@ -49,6 +49,9 @@ import {
   type OptimisticChatMessage,
   CombinedBanner,
   type CombinedBannerItem,
+  ChatModelSelect,
+  useChatModelSelection,
+  type ChatModelOption,
 } from "@production-ready/ui";
 import {
   useWorkspaceActive,
@@ -381,6 +384,17 @@ export function SqlChatPage() {
   const readOnly =
     seesAllUsers && Boolean(conversationId) && conversation.data?.conversation.owned === false;
   const latest = turns.at(-1);
+  // モデルを選べるのは、SQL を Enterprise AI の LLM で生成するときだけ（Select AI は DB のプロファイルのモデル。#7234）。
+  const modelSelectable = engine === "enterprise_ai_direct";
+  const chatModels = useQuery({
+    queryKey: ["chat-models"],
+    queryFn: () => apiGet<ChatModelOption[]>("/api/chat-models"),
+  });
+  const modelSelection = useChatModelSelection({
+    conversationId: conversationId || null,
+    models: chatModels.data,
+    lastModelId: latest && (turns.filter((turn) => turn.engine === "enterprise_ai_direct").at(-1)?.model_id ?? null),
+  });
   const hasSentAttachments = turns.some((turn) => turn.attachments?.length);
   const generating = turns.some(inFlight);
   // 応答が届かなかった送信のジョブが、取り直した会話に入っていたら（backend は作り終えていた）、
@@ -430,6 +444,8 @@ export function SqlChatPage() {
     },
     onError: (error, variables) => {
       selectAiCredential.refreshAfterError(error);
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
+      void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
       const guardrailBlocked = isGuardrailBlockedError(error);
@@ -557,6 +573,7 @@ export function SqlChatPage() {
     // 要件の確認の間は次の質問を送らない（確認に答えるか、中止してから送る。#1442）。
     Boolean(requirementCheck) ||
     turns.length >= 50 ||
+    (modelSelectable && modelSelection.unavailable) ||
     selectAiCredentialBlocked ||
     attachmentEngineMismatch ||
     chatAttachments.uploading;
@@ -576,6 +593,7 @@ export function SqlChatPage() {
       question,
       profile_id: selectedProfileId,
       engine,
+      ...(modelSelectable && modelSelection.modelId ? { model_id: modelSelection.modelId } : {}),
       previous_job_id: latest?.job_id ?? null,
       client_job_id: randomUuid(),
       ...(sentAttachments.ids.length ? { attachment_ids: sentAttachments.ids } : {}),
@@ -598,6 +616,7 @@ export function SqlChatPage() {
   /**
    * 送信できなかった質問を、そのままもう一度送る（#907）。同じ job ID・同じ内容で送るので、
    * 応答が届かなかっただけで backend がジョブを作り終えていれば、作成済みのジョブが返る（#900）。
+   * モデルだけは今の選択で送る（選んだモデルが使えなくなって失敗したら、選び直して送り直せる。#7234）。
    */
   function resend() {
     if (!pendingSend || blocked || sendingRef.current) return;
@@ -606,7 +625,11 @@ export function SqlChatPage() {
       ...pendingSend,
       message: withOptimisticChatStatus(pendingSend.message, "sending"),
     });
-    send.mutate(pendingSend.request);
+    const { request } = pendingSend;
+    send.mutate({
+      ...request,
+      model_id: request.engine === "enterprise_ai_direct" ? modelSelection.modelId || undefined : undefined,
+    });
   }
   function resetConversation() {
     if (busy) return;
@@ -860,34 +883,42 @@ export function SqlChatPage() {
                     // 生成方法（#890）。RAG のチャットの「回答するモデル」と同じく、入力欄の直上の行に
                     // 「ラベル・説明のアイコン・選択」を並べる。ラベルは隣の文言で読めるので欄のラベルは読み上げだけにする。
                     // 選んだ生成方法の説明は常設せず、ラベルの横の info アイコンから出し、選択欄にも説明として結び付ける（#901）。
-                    <ChatComposerOption
-                      label={t("chat.engine")}
-                      labelDecorative
-                      info={{
-                        label: t("chat.engine.infoLabel"),
-                        content: engineOption.description,
-                        contentId: engineDescriptionId,
-                        contentTestId: "sql-chat-engine-description",
-                        testId: "sql-chat-engine-info",
-                      }}
-                      testId="sql-chat-engine-row"
-                    >
-                      <SelectField
-                        id="sql-chat-engine"
+                    <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:flex-wrap sm:items-start">
+                      <ChatComposerOption
                         label={t("chat.engine")}
-                        labelHidden
-                        value={engine}
-                        size="sm"
-                        width="sm"
-                        disabled={busy || generating || profilesLoading}
-                        onValueChange={setEngine}
-                        describedBy={engineDescriptionId}
-                        options={CHAT_ENGINES.map(({ value, label }) => ({
-                          value,
-                          label,
-                        }))}
-                      />
-                    </ChatComposerOption>
+                        labelDecorative
+                        info={{
+                          label: t("chat.engine.infoLabel"),
+                          content: engineOption.description,
+                          contentId: engineDescriptionId,
+                          contentTestId: "sql-chat-engine-description",
+                          testId: "sql-chat-engine-info",
+                        }}
+                        testId="sql-chat-engine-row"
+                      >
+                        <SelectField
+                          id="sql-chat-engine"
+                          label={t("chat.engine")}
+                          labelHidden
+                          value={engine}
+                          size="sm"
+                          width="sm"
+                          disabled={busy || generating || profilesLoading}
+                          onValueChange={setEngine}
+                          describedBy={engineDescriptionId}
+                          options={CHAT_ENGINES.map(({ value, label }) => ({
+                            value,
+                            label,
+                          }))}
+                        />
+                      </ChatComposerOption>
+                      {modelSelectable ? (
+                        <ChatModelSelect
+                          selection={modelSelection}
+                          disabled={busy || generating || profilesLoading}
+                        />
+                      ) : null}
+                    </div>
                   }
                   // 会話の添付（#2517。運用設定で有効なときだけ）。
                   attachments={chatAttachments.composer}
