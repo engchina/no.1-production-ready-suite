@@ -507,6 +507,26 @@ def test_only_the_table_that_reaches_the_row_limit_is_marked(
     assert "rows_truncated" in parsed.warnings
 
 
+def test_table_beside_a_cut_table_is_not_marked(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openpyxl import Workbook
+
+    monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 1_000)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(["番号", "数量", None, None, "品目", "金額"])
+    for number in range(3_000):
+        left = [number, number] if number < 8 else [None, None]
+        sheet.append([*left, None, None, f"品目{number}", number])
+    buffer = io.BytesIO()
+    book.save(buffer)
+    parsed = parsing.parse_document("a.xlsx", buffer.getvalue(), "excel")
+    assert [(item.columns, item.truncated) for item in parsed.sheets] == [
+        (["番号", "数量"], False),
+        (["品目", "金額"], True),
+    ]
+
+
 def test_csv_rows_longer_than_the_header_are_read() -> None:
     header = ",".join(f"c{n}" for n in range(20))
     row = ",".join(str(n) for n in range(21))

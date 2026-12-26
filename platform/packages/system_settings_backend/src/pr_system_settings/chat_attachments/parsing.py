@@ -622,8 +622,12 @@ def _excel_warnings(result: Any) -> list[str]:
     return list(dict.fromkeys(codes))
 
 
-def _ends_before_another_table(records: Any, tables: list[Any]) -> bool:
-    """同じシートの下に、列の重なる別の表が始まっているか（行の上限で切れても、最後まで読めた表）。
+# 見えている行がこの数だけ空くと、続きは別の表になる（`split_regions` の区切り）。
+_TABLE_END_ROWS = 2
+
+
+def _ends_before_other_rows(records: Any, tables: list[Any]) -> bool:
+    """この表より下に、同じシートの別の表の行を読んだか（行の上限で切れても、最後まで読めた表）。
 
     切れた位置との近さでは決めない（非表示の行・空の行に当たると、続きのある表を見逃す）。
     """
@@ -631,18 +635,15 @@ def _ends_before_another_table(records: Any, tables: list[Any]) -> bool:
 
     if records.region is None:
         return False
-    this = parse_excel_range(records.region)
-    others = [
-        parse_excel_range(item.region)
+    last_row = parse_excel_range(records.region).max_row
+    below = {
+        block.row_start
         for item in tables
-        if item.name == records.name and item.region is not None
-    ]
-    return any(
-        other.min_row > this.max_row
-        and other.min_col <= this.max_col
-        and this.min_col <= other.max_col
-        for other in others
-    )
+        if item.name == records.name and item is not records
+        for block in item.blocks
+        if block.row_start > last_row
+    }
+    return len(below) >= _TABLE_END_ROWS
 
 
 def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
@@ -673,7 +674,7 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
         name = _unique_sheet_name(_excel_sheet_name(records, counts), used)
         truncated = records.name in result.truncated_sheets
         budget.rows_truncated = budget.rows_truncated or truncated
-        truncated = truncated and not _ends_before_another_table(records, document.sheets)
+        truncated = truncated and not _ends_before_other_rows(records, document.sheets)
         if records.preamble:
             first, last = records.preamble[0], records.preamble[-1]
             start_cell = first.cell_range.split(":")[0]
