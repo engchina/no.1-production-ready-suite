@@ -404,6 +404,7 @@ async def _execute_search(
                 keys,
                 request.question,
                 limit=min(sources, _MAX_SOURCES),
+                filters={"knowledge_base_id": ",".join(keys)},
                 documents=set(request.document_ids),
             )
             calls += found.searched

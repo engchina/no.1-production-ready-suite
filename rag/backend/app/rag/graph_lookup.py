@@ -6,7 +6,7 @@
 import logging
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 
@@ -24,6 +24,7 @@ from app.clients.graph_query import (
     graph_head,
     locate,
     query_graph,
+    usable,
     walk,
 )
 from app.clients.oracle import OracleConnectionProtocol, oracle_error_log_fields
@@ -54,7 +55,7 @@ class Found:
     # KB ごとに読み直すノードの番号。
     only: dict[str, set[int]] = field(default_factory=dict)
     searched: int = 0
-    # 絞り込む前に見つかった原文（ファイルの候補に使う）。
+    # ファイルで絞る前に見つかった原文（ファイルの候補に使う）。
     everywhere: list[GraphSource] = field(default_factory=list)
     # 選んだファイルに根拠があるノード。絞ったときだけ入り、相手のノードより先に並べる。
     own: set[str] = field(default_factory=set)
@@ -134,17 +135,33 @@ def _within(
     return narrowed, own
 
 
+def _refill(hits: GraphHits, kept: GraphHits, rest: GraphHits) -> GraphHits:
+    """除いて減った分だけ、続きの読めるものを近い順に後ろへ足す。残ったものの順は変えない。"""
+    ends = dict(list({**kept.ends, **rest.ends}.items())[: len(hits.ends)])
+    relations = {**rest.relations, **kept.relations}
+    return GraphHits(
+        list(dict.fromkeys([*kept.sources, *rest.sources]))[: len(hits.sources)],
+        list(dict.fromkeys([*kept.entities, *rest.entities]))[: len(hits.entities)],
+        {key: relations[key] for key in ends},
+        ends,
+    )
+
+
 def find(
     conn: OracleConnectionProtocol,
     keys: Sequence[str],
     question: str,
     *,
     limit: int,
+    filters: Mapping[str, str],
+    entity_filters: Mapping[str, str] | None = None,
     documents: AbstractSet[str] = frozenset(),
 ) -> Found:
     """質問で KB ごとの Graph を探し、順位で合わせる。Graph の無い KB は飛ばす。
 
-    関数はファイルを指定できない。`documents` があれば、Graph の全部を近い順に受け取って絞る。
+    `filters` は原文を読み直すときの検索条件、`entity_filters` は図を読み直すときの条件。関数は
+    どちらも受け取らないので、読めないものがあったとき（#7221）と `documents` があるときは、
+    Graph の全部を近い順に受け取って絞る。
     """
     result = Found()
     sources: dict[GraphSource, float] = defaultdict(float)
@@ -154,15 +171,22 @@ def find(
             head = graph_head(conn, kb)
             if head is None:
                 continue
-            # 読めない原文と文書ごとの上限で減る分を見込んで、多めに取る。
+            # 文書ごとの上限で減る分を見込んで、多めに取る。
             depth = limit * CANDIDATE_FETCH_FACTOR
             hits = query_graph(conn, head, question, limit=depth)
-            # 件数を変えると後ろの並びも変わる（実機で確認）。
-            # 候補は、選ばないときと同じ検索で求める。
+            ok = usable(conn, head, filters, entity_filters or {})
+            kept = ok.keep(hits)
+            rest = None
+            # 件数を変えると後ろの並びも変わる（実機で確認）。除くものが無ければ、受け取り直さない。
+            if documents or kept != hits:
+                rest = ok.keep(
+                    query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
+                )
+                hits = _refill(hits, kept, rest)
+            # 候補は、選ばないときと同じ結果で求める。
             result.everywhere += hits.sources
-            if documents:
-                hits = query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
-                hits, own = _within(conn, kb, hits, documents, depth)
+            if documents and rest:
+                hits, own = _within(conn, kb, rest, documents, depth)
                 result.own |= {item_key(kb, head.build_id, "n", number) for number in own}
             found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
             found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
@@ -303,6 +327,7 @@ def reach(
     direction: Direction,
     hops: int,
     end: str | None = None,
+    filters: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, set[int]], bool]:
     """起点の隣、または 2 点間の経路に入るノードの番号と、読み切れなかったか。
 
@@ -321,7 +346,9 @@ def reach(
             return {}, False
     if not hops:
         return {kb: numbers}, False
-    reached, truncated = walk(conn, head, numbers, direction=direction, hops=hops, ends=ends)
+    reached, truncated = walk(
+        conn, head, numbers, direction=direction, hops=hops, ends=ends, filters=filters
+    )
     return {kb: reached | (ends or set())}, truncated
 
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from hashlib import sha256
 from itertools import groupby
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from rag_parser_core.extraction import is_derived_content
 
@@ -158,6 +158,90 @@ def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | 
     )
 
 
+# 項目の根拠と、今読める原文の対応。
+_EVIDENCE_JOIN = """CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
+            seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',
+            doc VARCHAR2(256) PATH '$.document_id', ver VARCHAR2(256) PATH '$.chunk_set_id',
+            cid VARCHAR2(256) PATH '$.chunk_id', element_ids CLOB FORMAT JSON PATH '$.element_ids',
+            text_sha256 VARCHAR2(64) PATH '$.text_sha256')) e
+        LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid"""
+
+
+def _readable_sql(filters: Mapping[str, str]) -> tuple[str, dict[str, object]]:
+    """今の所属・文書の版・権限で読める原文の `WITH` の並び（`members`・`readable`）。"""
+    # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
+    clauses, binds = _classification_where(filters)
+    # 選択外の正本を readable から外す。出典の分母は変えず、混在する項目全体を除く。
+    for key, op in (("include_document_ids", "EXISTS"), ("exclude_document_ids", "NOT EXISTS")):
+        if key in filters:
+            clauses.append(
+                f"{op} (SELECT 1 FROM JSON_TABLE(:{key}, '$[*]' "
+                "COLUMNS (doc_id VARCHAR2(256) PATH '$')) files WHERE files.doc_id=d.document_id)"
+            )
+            binds[key] = filters[key]
+    return (
+        f"""members AS (
+            SELECT source_id,
+                CASE WHEN COUNT(*)=1 AND MIN(document_id)=source_id THEN 1 ELSE 0 END
+                    AS direct_member
+            FROM (
+                SELECT member_doc.document_id,
+                    {_indexed_source_id_sql("member_doc")} AS source_id
+                FROM rag_knowledge_bases k
+                JOIN rag_document_knowledge_bases m ON m.knowledge_base_id=k.knowledge_base_id
+                    AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
+                    AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                    AND member_doc.superseded_by_document_id IS NULL
+                    AND {_oracle_access_predicate_sql(alias="member_doc")}
+                WHERE k.knowledge_base_id=:kb
+            )
+            GROUP BY source_id
+        ), readable AS (
+            SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
+                c.chunk_index,c.metadata_json,d.file_name AS document_name,member_info.direct_member
+            FROM members member_info
+            JOIN rag_knowledge_bases k ON k.knowledge_base_id=:kb
+            JOIN rag_documents d ON d.document_id=member_info.source_id
+                AND DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
+            JOIN rag_chunk_sets s ON s.document_id=d.document_id
+                AND DECODE(s.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                AND s.status='INDEXED' AND s.is_active=1
+            JOIN rag_chunks c ON c.document_id=s.document_id AND c.chunk_set_id=s.chunk_set_id
+                AND DECODE(c.tenant_id_hash,k.tenant_id_hash,1,0)=1
+            WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
+                AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}
+                AND d.status='INDEXED' AND d.superseded_by_document_id IS NULL
+                AND {_oracle_access_predicate_sql(alias="d")} AND {" AND ".join(clauses)}
+                AND EXISTS (SELECT 1 FROM rag_document_recipes r
+                    WHERE r.document_id=d.document_id AND r.recipe_id=s.recipe_id)
+        )""",
+        binds,
+    )
+
+
+def readable_items(
+    connection: OracleConnectionProtocol,
+    kb: str,
+    build: str,
+    filters: Mapping[str, str],
+    kind: Literal["node", "edge"],
+    *,
+    hidden: bool = False,
+) -> list[int]:
+    """今読めるノードか関係の番号（`hidden` なら読めないもの）。`_rows` と同じ条件で分ける。"""
+    ctes, binds = _readable_sql(filters)
+    rows = _fetch_all(
+        connection,
+        f"""WITH {ctes} SELECT g.{kind}_id AS id FROM rag_kb_graph_{kind}s g
+        {_EVIDENCE_JOIN.format(kind=kind)}
+        WHERE g.knowledge_base_id=:kb AND g.build_id=:job
+        GROUP BY g.{kind}_id HAVING COUNT(*){">" if hidden else "="}COUNT(r.chunk_id)""",
+        _with_tenant_bind({**binds, "kb": kb, "job": build}),
+    )
+    return [_int_value(row["id"]) for row in rows]
+
+
 # 原文と要素位置の CLOB を行ごとに取得する往復を避ける。
 @read_lobs_as_values()
 @read_rows_per_round_trip(1000)
@@ -177,16 +261,7 @@ def _rows(
     """読める項目の根拠の行。`ids` なら番号と、名前か両端だけを、原文を読まずに全件返す。"""
     if only_ids is not None and not only_ids:
         return []
-    # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
-    clauses, binds = _classification_where(filters)
-    # 選択外の正本を readable から外す。出典の分母は変えず、混在する項目全体を除く。
-    for key, op in (("include_document_ids", "EXISTS"), ("exclude_document_ids", "NOT EXISTS")):
-        if key in filters:
-            clauses.append(
-                f"{op} (SELECT 1 FROM JSON_TABLE(:{key}, '$[*]' "
-                "COLUMNS (doc_id VARCHAR2(256) PATH '$')) files WHERE files.doc_id=d.document_id)"
-            )
-            binds[key] = filters[key]
+    ctes, binds = _readable_sql(filters)
     # 続きの条件は全出典の可視性を確認した後にだけ適用する。
     resume = ""
     if after:
@@ -231,42 +306,7 @@ def _rows(
     return _fetch_all(
         connection,
         f"""
-        WITH {endpoints} members AS (
-            SELECT source_id,
-                CASE WHEN COUNT(*)=1 AND MIN(document_id)=source_id THEN 1 ELSE 0 END
-                    AS direct_member
-            FROM (
-                SELECT member_doc.document_id,
-                    {_indexed_source_id_sql("member_doc")} AS source_id
-                FROM rag_knowledge_bases k
-                JOIN rag_document_knowledge_bases m ON m.knowledge_base_id=k.knowledge_base_id
-                    AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
-                JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
-                    AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
-                    AND member_doc.superseded_by_document_id IS NULL
-                    AND {_oracle_access_predicate_sql(alias="member_doc")}
-                WHERE k.knowledge_base_id=:kb
-            )
-            GROUP BY source_id
-        ), readable AS (
-            SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
-                c.chunk_index,c.metadata_json,d.file_name AS document_name,member_info.direct_member
-            FROM members member_info
-            JOIN rag_knowledge_bases k ON k.knowledge_base_id=:kb
-            JOIN rag_documents d ON d.document_id=member_info.source_id
-                AND DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
-            JOIN rag_chunk_sets s ON s.document_id=d.document_id
-                AND DECODE(s.tenant_id_hash,k.tenant_id_hash,1,0)=1
-                AND s.status='INDEXED' AND s.is_active=1
-            JOIN rag_chunks c ON c.document_id=s.document_id AND c.chunk_set_id=s.chunk_set_id
-                AND DECODE(c.tenant_id_hash,k.tenant_id_hash,1,0)=1
-            WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
-                AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}
-                AND d.status='INDEXED' AND d.superseded_by_document_id IS NULL
-                AND {_oracle_access_predicate_sql(alias="d")} AND {" AND ".join(clauses)}
-                AND EXISTS (SELECT 1 FROM rag_document_recipes r
-                    WHERE r.document_id=d.document_id AND r.recipe_id=s.recipe_id)
-        ), checked AS (
+        WITH {endpoints} {ctes}, checked AS (
         SELECT g.{kind}_id AS item_id,{extra},e.seq,
             COUNT(*) OVER (PARTITION BY g.{kind}_id) AS ref_count,
             COUNT(r.chunk_id) OVER (PARTITION BY g.{kind}_id) AS visible_count,
@@ -275,12 +315,7 @@ def _rows(
             e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,r.*
         FROM rag_kb_graph_{kind}s g
         {joins}
-        CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
-            seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',
-            doc VARCHAR2(256) PATH '$.document_id', ver VARCHAR2(256) PATH '$.chunk_set_id',
-            cid VARCHAR2(256) PATH '$.chunk_id', element_ids CLOB FORMAT JSON PATH '$.element_ids',
-            text_sha256 VARCHAR2(64) PATH '$.text_sha256')) e
-        LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid
+        {_EVIDENCE_JOIN.format(kind=kind)}
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job {restrict}
         )
         SELECT {columns} FROM checked WHERE visible_count=ref_count {resume} {tail}""",

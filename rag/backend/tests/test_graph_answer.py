@@ -69,6 +69,9 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(ga, "_oracle_retrieval_where", Mock(return_value=("1=1", {})))
     monkeypatch.setattr(graph_lookup, "graph_head", data.head)
     monkeypatch.setattr(graph_lookup, "query_graph", data.query)
+    # 件数で切る前の絞り込みは `test_graph_query.py` で確かめる。ここでは何も除かない。
+    data.usable.return_value.keep = lambda hits: hits
+    monkeypatch.setattr(graph_lookup, "usable", data.usable)
     copied = {i: _hit(i) for i in (1, 2)}
     monkeypatch.setattr(graph_query, "_sources", lambda _conn, _head, ids=None: copied)
 
@@ -117,6 +120,8 @@ async def test_file_scope_is_applied_when_the_originals_are_read_again(
     result = await ga.graph_answer(db, _request(filters=filters), depth=5, per_document=0)
     assert result and [r.chunk_id for r in result.chunks] == ["chunk2"]
     where.assert_called_once_with(filters)
+    # 候補を件数で切る前にも、同じ検索条件で除く（#7221）。
+    db.usable.assert_called_once_with(db.conn, _head("A"), filters, {})
 
 
 @pytest.mark.parametrize("key", ["chunk_text", "chunk_set_id", "document_id", "removed"])

@@ -92,8 +92,10 @@ def _read(
     if request.knowledge_base_ids:
         kbs.intersection_update(request.knowledge_base_ids)
 
+    filters = {**request.filters, "knowledge_base_id": ",".join(sorted(kbs))}
+
     def search() -> tuple[Found, AuthorizedGraph]:
-        found = find(conn, sorted(kbs), request.query, limit=depth)
+        found = find(conn, sorted(kbs), request.query, limit=depth, filters=filters)
         if not found.relations:
             return found, AuthorizedGraph((), (), False)
         return found, load_authorized_graph(
@@ -101,7 +103,6 @@ def _read(
         )
 
     found, graph = same_build(conn, sorted(kbs), search)
-    filters = {**request.filters, "knowledge_base_id": ",".join(sorted(kbs))}
     edges = [
         (text, edge.evidence)
         for edge in graph.edges

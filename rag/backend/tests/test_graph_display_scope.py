@@ -136,6 +136,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
         return hits
 
     monkeypatch.setattr(lookup, "query_graph", found)
+    # 選んだ後に変わった・読めなくなったものは、この後の読み直しで落ちることを確かめる。
+    monkeypatch.setattr(lookup, "usable", Mock(return_value=Mock(keep=lambda hits: hits)))
     monkeypatch.setattr(lookup, "graph_head", head)
     monkeypatch.setattr(lookup, "locate", lambda *_: {"a": {1}})
     monkeypatch.setattr(lookup, "walk", lambda *_a, **_kw: (set(store.nodes), False))

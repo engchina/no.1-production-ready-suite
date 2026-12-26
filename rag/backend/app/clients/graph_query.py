@@ -1,7 +1,8 @@
 """公開中の Graph を Oracle の公式の機能で探す（D-7164）。返すのは候補の ID だけ。
 
 質問は `QUERY_KNOWLEDGE_GRAPH`、隣の展開と 2 点間の経路は構築のときに作ったプロパティ・グラフへの
-`GRAPH_TABLE` で探す。今も読めるかは、呼び出し側が ID を読み直して確かめる。
+`GRAPH_TABLE` で探す。件数で切る前に今読めるものだけに絞り（#7221）、呼び出し側が ID を読み直して
+もう一度確かめる。
 """
 
 import json
@@ -12,16 +13,25 @@ from typing import Any, Literal
 
 import oracledb
 
+from app.clients.graph_authorized import readable_items
 from app.clients.graph_candidate_cleanup import property_graph
-from app.clients.oracle import OracleConnectionProtocol, _fetch_all, _fetch_one, _int_value
+from app.clients.oracle import (
+    _NATIVE_SCOPE_JOINS,
+    OracleConnectionProtocol,
+    _fetch_all,
+    _fetch_one,
+    _int_value,
+    _oracle_retrieval_where,
+)
 from app.rag.graph_search import item_key
 
 # チャット・画面・MCP で同じ件数にする。件数を渡さないと、関数は関係を返さない（実機で確認）。
 TOPK = {"topk_entities": 10, "topk_relationships": 20}
-# ファイルで絞るときに受け取る数。Graph の全部が入り、多くしても速さは変わらない（実機で確認）。
+# 読めないものを除いた分を補うときと、ファイルで絞るときに受け取る数。Graph の全部が入り、
+# 多くしても速さは変わらない（実機で確認）。
 WIDE = 100_000
-# 1 回の `GRAPH_TABLE` で読む経路の数。読めない関係はこの後で外れる。
-_MAX_WALKS = 2000
+# 隣と経路で返すエンティティの数。今読めるものだけを、近い順に数える。
+_MAX_REACHED = 2000
 
 Direction = Literal["both", "out", "in"]
 
@@ -61,6 +71,67 @@ class GraphHits:
     ends: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Usable:
+    """公開中の Graph のうち、今読める原文・エンティティ・関係。"""
+
+    sources: frozenset[GraphSource]
+    entities: frozenset[int]
+    relations: frozenset[int]
+
+    def keep(self, hits: GraphHits) -> GraphHits:
+        """読めないものを、近い順のまま除く。"""
+        ends = {
+            key: pair
+            for key, pair in hits.ends.items()
+            if key in self.relations and self.entities.issuperset(pair)
+        }
+        return GraphHits(
+            [hit for hit in hits.sources if hit in self.sources],
+            [number for number in hits.entities if number in self.entities],
+            {key: text for key, text in hits.relations.items() if key in ends},
+            ends,
+        )
+
+
+def usable(
+    connection: OracleConnectionProtocol,
+    head: GraphHead,
+    filters: Mapping[str, str],
+    entity_filters: Mapping[str, str],
+) -> Usable:
+    """関数はファイルや権限の条件を受け取らないので、件数で切る前に除くために求める（#7221）。
+
+    `filters` は、原文を読み直すときと同じ検索条件。関係は、根拠の原文を全部この条件で読めるもの
+    だけ。エンティティは、図を読み直すときと同じ条件（`entity_filters`）で確かめる。
+    """
+    where, binds = _oracle_retrieval_where(dict(filters))
+    usable_sources = f"""usable AS (
+        SELECT s.id,s.document_id,s.chunk_set_id,s.chunk_id,s.text_sha256 FROM {head.name}_S s
+        WHERE (s.document_id,s.chunk_set_id,s.chunk_id) IN (
+            SELECT c.document_id,c.chunk_set_id,c.chunk_id {_NATIVE_SCOPE_JOINS} WHERE {where}))"""
+    build = {"kb": head.knowledge_base_id, "job": head.build_id}
+    sources = _fetch_all(connection, f"WITH {usable_sources} SELECT * FROM usable", binds)
+    relations = _fetch_all(
+        connection,
+        f"""WITH {usable_sources} SELECT g.edge_id AS id FROM rag_kb_graph_edges g
+        CROSS APPLY JSON_TABLE(g.edge_json,'$.evidence[*]'
+            COLUMNS (row_id NUMBER PATH '$.row_id')) e
+        LEFT JOIN usable u ON u.id=e.row_id
+        WHERE g.knowledge_base_id=:kb AND g.build_id=:job
+        GROUP BY g.edge_id HAVING COUNT(*)=COUNT(u.id)""",
+        {**binds, **build},
+    )
+    entities = readable_items(
+        connection, head.knowledge_base_id, head.build_id, entity_filters, "node"
+    )
+    return Usable(
+        frozenset(_source(row) for row in sources),
+        frozenset(entities),
+        frozenset(_int_value(row["id"]) for row in relations),
+    )
+
+
 def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> GraphHead | None:
     head = _fetch_one(
         connection,
@@ -77,6 +148,15 @@ def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> 
     return GraphHead(knowledge_base_id, str(head["build_id"]), name)
 
 
+def _source(row: Mapping[str, object]) -> GraphSource:
+    return GraphSource(
+        str(row["document_id"]),
+        str(row["chunk_set_id"]),
+        str(row["chunk_id"]),
+        str(row["text_sha256"]),
+    )
+
+
 def _sources(
     connection: OracleConnectionProtocol, head: GraphHead, ids: Sequence[int] | None = None
 ) -> dict[int, GraphSource]:
@@ -87,12 +167,7 @@ def _sources(
         "COLUMNS (id NUMBER PATH '$')) x)"
     )
     return {
-        _int_value(row["id"]): GraphSource(
-            str(row["document_id"]),
-            str(row["chunk_set_id"]),
-            str(row["chunk_id"]),
-            str(row["text_sha256"]),
-        )
+        _int_value(row["id"]): _source(row)
         for row in _fetch_all(
             connection,
             f"SELECT id,document_id,chunk_set_id,chunk_id,text_sha256 FROM {head.name}_S{where}",
@@ -198,8 +273,15 @@ def walk(
     direction: Direction,
     hops: int,
     ends: set[int] | None = None,
+    filters: Mapping[str, str] | None = None,
 ) -> tuple[set[int], bool]:
-    """起点から（`ends` があればそこまで）`hops` 段までに通るエンティティと、読み切れなかったか。"""
+    """起点から `hops` 段までのエンティティと、読み切れなかったか。
+
+    `ends` があれば、そこまで `hops` 段以内でつながる経路に入り得るものだけにする。経路そのものは、
+    呼び出し側が読み直した図で求める。1 段ずつ `GRAPH_TABLE` で広げ、今読めないエンティティと関係を
+    `WHERE` で除いてから数える（#7221）。何段もの経路を 1 文で並べると、除くものが多いときに数で
+    早く止まれず、合成の 2,000 ノードの Graph でも 3 段で 12 秒を超えた。
+    """
     if type(hops) is not int or not 1 <= hops <= 4:
         raise ValueError("たどる段数を確認できません。")
     name = property_graph(head.name)
@@ -209,31 +291,43 @@ def walk(
         {"name": name},
     ):
         raise GraphRebuildRequired
-    left, right = {"out": ("-", "->"), "in": ("<-", "-"), "both": ("-", "-")}[direction]
+    kb, build = head.knowledge_base_id, head.build_id
+    nodes = set(readable_items(connection, kb, build, filters or {}, "node", hidden=True))
+    edges = readable_items(connection, kb, build, filters or {}, "edge", hidden=True)
+    hidden = {"nodes": json.dumps(sorted(nodes)), "edges": json.dumps(sorted(edges))}
     ids = "SELECT id FROM JSON_TABLE(:{},'$[*]' COLUMNS (id NUMBER PATH '$'))"
-    binds = {"starts": json.dumps(sorted(starts))}
+
+    def depths(origins: set[int], direction: Direction) -> dict[int, int]:
+        left, right = {"out": ("-", "->"), "in": ("<-", "-"), "both": ("-", "-")}[direction]
+        frontier = origins - nodes
+        depth = dict.fromkeys(frontier, 0)
+        for length in range(1, hops + 1):
+            # 隣は、返す数を超えたらそれより遠くを読まない。
+            if not frontier or (ends is None and len(depth) > _MAX_REACHED):
+                break
+            rows = _fetch_all(
+                connection,
+                f"""SELECT DISTINCT target AS id FROM GRAPH_TABLE ("{name}"
+                MATCH (a IS entity){left}[r IS relation]{right}(b IS entity)
+                COLUMNS (a.entity_id AS origin,r.relationship_id AS relation,
+                    b.entity_id AS target))
+                WHERE origin IN ({ids.format("origins")})
+                    AND target NOT IN ({ids.format("nodes")})
+                    AND relation NOT IN ({ids.format("edges")})""",
+                {"origins": json.dumps(sorted(frontier)), **hidden},
+            )
+            frontier = {_int_value(row["id"]) for row in rows} - depth.keys()
+            depth.update(dict.fromkeys(frontier, length))
+        return depth
+
+    distance = depths(starts, direction)
     if ends is not None:
-        binds["ends"] = json.dumps(sorted(ends))
-    found = set(starts)
-    truncated = False
-    # 段ごとに固定の形で読み、途中のエンティティもすべて返す。同じ所へ戻る経路は読まない。
-    for length in range(1, hops + 1):
-        steps = "".join(
-            f"{left}[r{i} IS relation]{right}(v{i} IS entity)" for i in range(1, length + 1)
-        )
-        columns = ",".join(f"v{i}.entity_id AS n{i}" for i in range(length + 1))
-        where = [f"n0 IN ({ids.format('starts')})"]
-        if ends is not None:
-            where.append(f"n{length} IN ({ids.format('ends')})")
-        where += [f"n{i}<>n{j}" for j in range(1, length + 1) for i in range(j)]
-        rows = _fetch_all(
-            connection,
-            f"""SELECT * FROM GRAPH_TABLE ("{name}"
-                MATCH (v0 IS entity){steps} COLUMNS ({columns}))
-                WHERE {" AND ".join(where)} FETCH FIRST {_MAX_WALKS + 1} ROWS ONLY""",
-            binds,
-        )
-        truncated |= len(rows) > _MAX_WALKS
-        for row in rows[:_MAX_WALKS]:
-            found.update(_int_value(row[f"n{i}"]) for i in range(length + 1))
-    return found, truncated
+        opposite: dict[Direction, Direction] = {"out": "in", "in": "out", "both": "both"}
+        back = depths(ends, opposite[direction])
+        distance = {
+            number: distance[number] + back[number]
+            for number in distance.keys() & back.keys()
+            if distance[number] + back[number] <= hops
+        }
+    near = sorted(distance, key=lambda number: (distance[number], number))
+    return starts | set(near[:_MAX_REACHED]), len(near) > _MAX_REACHED
