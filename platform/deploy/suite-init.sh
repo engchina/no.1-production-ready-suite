@@ -82,7 +82,7 @@ SUITE_UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-/opt/uv/python}"
 # 各製品の backend の <製品>_MAX_UPLOAD_BYTES の既定値と、Nginx の multipart の余白（#306・#1597。
 # verify_stack_contract.py が backend の既定値・suite-nginx.sh の既定の上限と照合する）。
 # shellcheck disable=SC2034 # product_client_max_body_size が製品の名前から参照する
-RAG_DEFAULT_MAX_UPLOAD_BYTES=209715200
+RAG_DEFAULT_MAX_UPLOAD_BYTES=104857600
 # shellcheck disable=SC2034 # product_client_max_body_size が製品の名前から参照する
 NL2SQL_DEFAULT_MAX_UPLOAD_BYTES=209715200
 # shellcheck disable=SC2034 # product_client_max_body_size が製品の名前から参照する

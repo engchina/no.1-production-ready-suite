@@ -3752,7 +3752,7 @@ export const api = {
       },
     ),
   getUploadPolicy: (options: { signal?: AbortSignal } = {}) =>
-    request<{ allowed_content_types: string[] }>("/api/documents/upload-policy", {
+    request<{ allowed_content_types: string[]; max_bytes: number; max_files: number }>("/api/documents/upload-policy", {
       signal: options.signal,
     }),
   uploadDocument: (

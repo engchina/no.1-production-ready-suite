@@ -1336,6 +1336,26 @@ def test_upload_rejects_file_over_configured_size(monkeypatch: MonkeyPatch) -> N
     assert response.status_code == 413
 
 
+def test_batch_upload_limits_total_size(monkeypatch: MonkeyPatch) -> None:
+    """一度に送る合計も同じ上限で止める。ちょうどは通る（#7275）。"""
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 10)
+
+    def send(second: bytes) -> int:
+        return client.post(
+            "/api/documents/batch-upload",
+            files=[
+                ("files", ("a.txt", b"123456", "text/plain")),
+                ("files", ("b.txt", second, "text/plain")),
+            ],
+        ).status_code
+
+    assert send(b"1234") == 200
+    assert send(b"12345") == 413
+    # 件数の上限。
+    monkeypatch.setattr(get_settings(), "max_upload_files", 1)
+    assert send(b"1234") == 413
+
+
 def test_ingest_rejects_document_already_ingesting() -> None:
     """INGESTING 状態のドキュメントは二重取込しない。"""
     with audit_request_context():
