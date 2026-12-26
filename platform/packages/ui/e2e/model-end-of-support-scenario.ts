@@ -109,7 +109,7 @@ export async function mockModelEndOfSupport(
       model_id: defaults.text,
       registered: true,
       blocked_reason: "",
-      switch_note: "全体の既定は、3 製品で共有しています。",
+      switch_note: "全体の既定は 3 製品に反映",
     },
     ...current,
   ];

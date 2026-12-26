@@ -10,7 +10,7 @@ const agent = (id: string, name: string, extra = {}) => ({
   model_id: "model-a",
   registered: true,
   blocked_reason: "",
-  switch_note: "業務 Agent は、新しい版として公開します。",
+  switch_note: "業務 Agent は新しい版で公開",
   ...extra,
 });
 
@@ -38,7 +38,7 @@ test("サポート終了日を警告し、使っている業務 Agent をまと�
   await page.getByRole("option", { name: "モデル C" }).click();
   await sheet.getByRole("button", { name: "4 件を切り替え" }).click();
   const confirm = page.getByRole("alertdialog", { name: "4 件を「モデル C」に切り替えますか？" });
-  await expect(confirm).toContainText("新しい版として公開します");
+  await expect(confirm).toContainText("全体の既定は 3 製品に反映、業務 Agent は新しい版で公開されます。");
   await confirm.getByRole("button", { name: "切り替え" }).click();
 
   // 1 件ずつ結果を出し、失敗した所だけをやり直す。

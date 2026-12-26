@@ -51,7 +51,7 @@ test("サポート終了日を保存し、使っている検索・回答プロ�
   });
 });
 
-test("開いたことのあるプロファイルも、切り替えの後に開き直すと後継のモデルで、保存しても旧モデルに戻さない (#7235)", { tag: "@responsive" }, async ({ page }) => {
+test("下書きを残して切り替えた後にプロファイルを開き直しても、保存で旧モデルに戻さない (#7235)", { tag: "@responsive" }, async ({ page }) => {
   const received = await mockModelEndOfSupport(page, {
     usages: [
       {
@@ -105,6 +105,11 @@ test("開いたことのあるプロファイルも、切り替えの後に開�
 
   await page.goto("/search-answer-profiles?id=p1");
   await expect(model).toContainText("モデル A");
+  // 説明だけを変えた、保存していない下書きを残して移る。
+  await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定（変更）");
+  await page.getByTestId("editor-back").click();
+  await page.getByRole("alertdialog", { name: "保存していない変更があります" }).getByRole("button", { name: "移動する" }).click();
+  await expect(page).toHaveURL(/\/search-answer-profiles$/);
   await openPath("/settings/model");
   await page.getByRole("button", { name: "モデル A を使っている所" }).click();
   const sheet = page.getByRole("dialog", { name: "モデル A を使っている所" });
@@ -120,7 +125,7 @@ test("開いたことのあるプロファイルも、切り替えの後に開�
   await expect(model).toHaveCount(0);
   release[0]();
   await expect(model).toContainText("モデル C");
-  await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定（変更）");
+  await expect(page.getByRole("textbox", { name: "説明", exact: true })).toHaveValue("合成の設定（変更）");
   await page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].config.answer_model_id).toBe("model-c");

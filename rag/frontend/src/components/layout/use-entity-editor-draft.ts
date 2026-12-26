@@ -15,7 +15,8 @@ import {
  * RAG の docs/frontend-workspace-state-spec.md）。検索・回答プロファイルとナレッジベースのエディタで共有する（#555）。
  *
  * - 下書きは同じタブの sessionStorage に、対象ごとの scope（`new` または対象の ID）で残す。
- *   開き直すと復元し、`discard` か保存（`markSaved`）で消す。
+ *   開き直すと復元し、`discard` か保存（`markSaved`）で消す。編集を始めたときの基準も残し、復元では
+ *   利用者が変えた項目だけを最新の値に重ねる（ほかの画面で変わった項目を、下書きの古い値で戻さない。#7235）。
  * - dirty は `signature` で比べる（前後の空白や、順序に意味のない集合を正規化するのは呼び出し側）。
  * - dirty の間は、サイドナビ・内部リンク・再読込・ブラウザの戻る / 進むで確認する。下書きはこのタブに
  *   残るため、確認は「破棄」ではなく「移動する」。画面内の「一覧へ戻る」は `confirmLeave` を先に通す。
@@ -75,6 +76,25 @@ export function readEditorDraft<T>(
   );
 }
 
+/** 下書きの基準を残す scope。 */
+const baselineScope = (scope: string) => `${scope}:baseline`;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `base` から `draft` への変更だけを `latest` に重ねる（オブジェクトは項目ごと、配列と値は丸ごと）。 */
+export function rebaseDraft<T>(base: T, draft: T, latest: T): T {
+  if (isPlainObject(base) && isPlainObject(draft) && isPlainObject(latest)) {
+    const keys = new Set([...Object.keys(latest), ...Object.keys(draft)]);
+    return Object.fromEntries(
+      [...keys]
+        .map((key) => [key, rebaseDraft(base[key], draft[key], latest[key])])
+        .filter(([, value]) => value !== undefined)
+    ) as T;
+  }
+  return JSON.stringify(base) === JSON.stringify(draft) ? latest : draft;
+}
+
 export function useEntityEditorDraft<T>({
   field,
   scope,
@@ -86,13 +106,22 @@ export function useEntityEditorDraft<T>({
   const confirm = useConfirm();
   const [baseline, setBaseline] = useState<T>(initial);
   const [restored] = useState(() => readEditorDraft(field, scope, isDraft));
-  const [draft, setDraft] = useState<T>(restored ?? initial);
+  const [draft, setDraft] = useState<T>(() => {
+    if (restored === null) return initial;
+    const base = readEditorDraft(field, baselineScope(scope), isDraft);
+    return base === null ? restored : rebaseDraft(base, restored, initial);
+  });
   const dirty = signature(draft) !== signature(baseline);
 
   useEffect(() => {
-    if (dirty) writeWorkspace(field, draft, scope);
-    else removeWorkspace(field, scope);
-  }, [dirty, draft, field, scope]);
+    if (dirty) {
+      writeWorkspace(field, draft, scope);
+      writeWorkspace(field, baseline, baselineScope(scope));
+    } else {
+      removeWorkspace(field, scope);
+      removeWorkspace(field, baselineScope(scope));
+    }
+  }, [baseline, dirty, draft, field, scope]);
 
   const confirmNavigation = () =>
     confirm({
@@ -113,6 +142,7 @@ export function useEntityEditorDraft<T>({
     markSaved: (saved) => {
       setBaseline(saved);
       removeWorkspace(field, scope);
+      removeWorkspace(field, baselineScope(scope));
     },
     confirmLeave: async () => !dirty || (await confirmNavigation()),
   };

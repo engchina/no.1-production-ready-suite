@@ -74,7 +74,8 @@ class ModelUsageSource:
     label: str
     list_usages: Callable[[Request], Awaitable[Sequence[ModelUsage] | None]]
     switch: Callable[[Request, ModelUsage, str], Awaitable[None]] | None = None
-    # 切り替えたときの影響（確認のダイアログに出す文）。
+    # 切り替えたときの影響（確認のダイアログに出す。画面が「、」でつなぎ、「されます。」を付ける）。
+    # 例: 「業務 Agent は新しい版で公開」
     switch_note: str = ""
 
 
@@ -182,7 +183,7 @@ def build_model_usage_router(
     router = APIRouter()
     source_by_kind = {source.kind: source for source in sources}
     notes = {
-        DEFAULT_MODEL_KIND: "全体の既定は、3 製品で共有しています。",
+        DEFAULT_MODEL_KIND: "全体の既定は 3 製品に反映",
         **{source.kind: source.switch_note for source in sources},
     }
     labels = {

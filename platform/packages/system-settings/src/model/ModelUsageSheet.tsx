@@ -38,6 +38,9 @@ type UsageRow = ModelUsageItem & {
   gone?: boolean;
 };
 
+/** 回答に使わない全体の既定（`default_model` の ID）。 */
+const NOT_FOR_ANSWERS = new Set(["default_vision_model_id", "default_judge_model_id"]);
+
 const usageKey = (item: ModelUsageRef) => JSON.stringify([item.kind, item.id, item.model_id]);
 const switchable = (row: UsageRow) => !row.gone && !row.blocked_reason;
 
@@ -122,13 +125,19 @@ export function ModelUsageSheet({
   const nameOf = (id: string) => models.find((model) => model.model_id === id)?.display_name.trim() || id;
 
   const submit = async () => {
+    // 影響は 1 文にまとめ、失うもの（画像）だけを 2 文目にする（messaging.md §4.4）。
+    const notes = [...new Set(selected.map((row) => row.switch_note).filter(Boolean))].join("、");
+    // 選んだモデルだけで答えるので、画像対応でなければ根拠の画像も渡らない（#3444）。
+    // 既定の画像対応モデルと判定モデルは、回答に使わない。
+    const losesImages =
+      visionOf(modelId) &&
+      !visionOf(successor) &&
+      selected.some((row) => row.model_id === modelId && !NOT_FOR_ANSWERS.has(row.id));
     const ok = await confirm({
       title: t("settings.model.usage.confirmTitle", { count: selected.length, model: nameOf(successor) }),
-      description: [
-        ...new Set(selected.map((row) => row.switch_note)),
-        // 選んだモデルだけで答えるので、画像対応でなければ根拠の画像も渡らない（#3444）。
-        visionOf(modelId) && !visionOf(successor) ? t("settings.model.usage.confirmNoVision") : "",
-      ].join(""),
+      description:
+        (notes ? t("settings.model.usage.confirmNotes", { notes }) : "") +
+        (losesImages ? t("settings.model.usage.confirmNoVision") : ""),
       confirmLabel: t("settings.model.usage.confirmAction"),
       tone: "warning",
     });

@@ -852,7 +852,7 @@ router.include_router(
                 switch=lambda request, usage, successor: _switch_agent_model(
                     request, usage, successor
                 ),
-                switch_note="業務 Agent は、新しい版として公開します。",
+                switch_note="業務 Agent は新しい版で公開",
             )
         ],
         write_dependencies=[Depends(require_system_settings_write)],

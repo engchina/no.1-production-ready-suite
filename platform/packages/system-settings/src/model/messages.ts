@@ -183,6 +183,7 @@ export const MODEL_MESSAGES = {
   "settings.model.usage.unsaved":
     "モデル設定に未保存の変更があります。保存するか破棄してから切り替えてください。",
   "settings.model.usage.confirmTitle": "{count} 件を「{model}」に切り替えますか？",
+  "settings.model.usage.confirmNotes": "{notes}されます。",
   "settings.model.usage.confirmNoVision": "回答で画像を読まなくなります。",
   "settings.model.usage.confirmAction": "切り替え",
   "settings.model.usage.done": "{count} 件を切り替えました。",

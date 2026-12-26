@@ -208,7 +208,7 @@ describe("使っている所と後継への切り替え", () => {
     await render({
       getModelSettings: vi.fn(async () => data("a")),
       listModelUsages: vi.fn(async () => ({
-        items: [usage("1", { switch_note: "新しい版として公開します。" })],
+        items: [usage("1", { switch_note: "対象は新しい版で公開" }), usage("default_judge_model_id", { kind: "default_model" })],
         restricted_labels: [],
       })),
     });
@@ -226,7 +226,10 @@ describe("使っている所と後継への切り替え", () => {
     };
 
     expect(await confirmText("モデル b")).not.toContain("画像を読まなく");
-    expect(await confirmText("モデル c")).toContain("新しい版として公開します。回答で画像を読まなくなります。");
+    expect(await confirmText("モデル c")).toContain("対象は新しい版で公開されます。回答で画像を読まなくなります。");
+    // 判定モデルだけなら、回答の画像は変わらない。
+    await click(sheet.querySelector<HTMLElement>('input[aria-label="対象 1 を選択"]')!);
+    expect(await confirmText("モデル c")).not.toContain("画像を読まなく");
   });
 
   it("未保存の変更があるときは切り替えない", async () => {
