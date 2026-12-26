@@ -2,8 +2,8 @@ import {
   Archive,
   ArchiveRestore,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
-  CheckCheck,
   Eye,
   Plus,
   RefreshCw,
@@ -16,145 +16,87 @@ import {
 import { useState, type ReactNode } from "react";
 
 import {
-  MessageText,
   Banner,
-  CombinedBanner,
   Button,
+  Disclosure,
   EmptyState,
   Fieldset,
+  FormActionBar,
   FormGrid,
   FormSkeleton,
   FormStatus,
+  ListToolbar,
+  MessageText,
   ObjectActionBar,
+  PAGE_SIZE_OPTIONS,
+  PagedDataTable,
+  publishedVersionColumns,
   RowActionMenu,
-  SearchableMultiSelect,
-  SearchableSelectField,
-  SelectField,
   StatusBadge,
-  Switch,
   TableSkeleton,
   TextareaField,
   TextField,
   TimedLoadingState,
   toast,
+  ToggleChip,
   useConfirm,
-  type SearchableSelectOption,
-  type SelectFieldOption,
-  ListToolbar,
-  PagedDataTable,
-  PAGE_SIZE_OPTIONS,
-  publishedVersionColumns,
 } from "@production-ready/ui";
 
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
 import { ErrorState } from "@/components/StateViews";
-import { operationErrorMessage } from "@/lib/operation-error";
 import {
   api,
   ApiError,
-  type SupportGuideBranchOperator,
-  type SupportGuideConditionSource,
-  type SupportGuideConditionType,
+  type SupportGuideContent,
   type SupportGuideDetail,
-  type SupportGuideImpactScope,
-  type SupportGuideIssue,
   type SupportGuideRevisionSummary,
-  type SupportGuideUnknownHandling,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { listCountProps, useClientListPaging } from "@/lib/list-paging";
+import { operationErrorMessage } from "@/lib/operation-error";
+import { paginationLabels } from "@/lib/pagination-labels";
 import {
   initialLoadError,
   useSaveSupportGuide,
   useSupportGuide,
   useSupportGuideMutation,
   useSupportGuideRevision,
-  useValidateSupportGuide,
 } from "@/lib/queries";
 import {
-  booleanConditionValue,
+  caseQuestions,
   emptyGuideForm,
+  fieldId,
   guideContentFromForm,
+  guideFormErrors,
   guideFormFromContent,
-  guideFormIssues,
   guideFormSnapshot,
-  MAX_GUIDE_REFERENCES,
+  isSpreadsheet,
+  MAX_OPTIONS,
+  MAX_QUESTIONS,
   MAX_STEP_REFERENCES,
+  MAX_STEPS,
+  MIN_OPTIONS,
   moveItem,
-  newBranchRow,
-  newCompletionRow,
-  newConditionRow,
-  newStepRow,
-  removeStep,
-  renameConditionId,
-  renameStepId,
-  splitLines,
+  newOption,
+  newQuestion,
+  newStep,
+  removeOption,
+  removeQuestion,
   SUPPORT_GUIDE_STATE_VARIANT,
   supportGuideState,
-  type BranchForm,
-  type CompletionForm,
-  type ConditionForm,
   type GuideForm,
-  type GuideRowSection,
-  type ReferenceForm,
+  type GuideFormErrors,
+  type QuestionForm,
   type StepForm,
 } from "@/lib/support-guide-form";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
 import { SupportGuideContentView } from "./SupportGuideContentView";
 import { SupportGuideDraftTry } from "./SupportGuideDraftTry";
-import { SupportGuideHandoffContactField } from "./SupportGuideHandoffContactField";
-import { SupportGuideIssueList } from "./SupportGuideIssueList";
 import { SupportGuideReferencePicker } from "./SupportGuideReferencePicker";
 
-function options<T extends string>(values: readonly T[], prefix: string): SelectFieldOption<T>[] {
-  return values.map((value) => ({ value, label: t(`${prefix}.${value}` as I18nKey) }));
-}
-
-const CONDITION_TYPE_OPTIONS = options<SupportGuideConditionType>(
-  ["enum", "text", "boolean"],
-  "supportGuides.conditionType",
-);
-const SOURCE_OPTIONS = options<SupportGuideConditionSource>(
-  ["user", "document", "tool"],
-  "supportGuides.source",
-);
-const UNKNOWN_OPTIONS = options<SupportGuideUnknownHandling>(
-  ["ask", "branch", "handoff"],
-  "supportGuides.unknownHandling",
-);
-const OPERATOR_OPTIONS = options<SupportGuideBranchOperator>(
-  ["equals", "in", "unknown"],
-  "supportGuides.operator",
-);
-const SCOPE_OPTIONS = options<SupportGuideImpactScope>(
-  ["individual", "group", "all"],
-  "supportGuides.scope",
-);
-
-/** 共通の資料の選択を開いているときの `picking` の値（手順の行の key と重ならない）。 */
-const REFERENCES_PICKER = "references";
 /** 資料を選んで足すシートの id（開くボタンの aria-controls）。 */
 const REFERENCE_PICKER_SHEET_ID = "support-guide-reference-picker";
-
-const ROW_LABEL: Record<GuideRowSection, I18nKey> = {
-  conditions: "supportGuides.row.condition",
-  steps: "supportGuides.row.step",
-  branches: "supportGuides.row.branch",
-  references: "supportGuides.row.reference",
-  completion: "supportGuides.row.completion",
-};
-
-/** 欄の DOM の id。path は検証の位置と同じ形（`steps[1].id`）で、行は index ではなく行の key で引く。 */
-function fieldDomId(form: GuideForm, path: string): string {
-  const withKey = path.replace(/^([a-z_]+)\[(\d+)\]/, (_, section: string, index: string) => {
-    const rows = form[section as GuideRowSection] as readonly { key: string }[] | undefined;
-    return `${section}-${rows?.[Number(index)]?.key ?? index}`;
-  });
-  return `support-guide-${withKey.replace(/[.[\]]+/g, "-").replace(/-$/, "")}`;
-}
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -187,7 +129,7 @@ function failureOf(error: unknown, fallback: string): Failure {
 }
 
 /**
- * 失敗した操作の起点（#6212）。失敗は起点の直下に出す（messaging.md §10.1）: フォームの末尾の操作の行（保存・検証・
+ * 失敗した操作の起点（#6212）。失敗は起点の直下に出す（messaging.md §10.1）: フォームの末尾の操作の行（保存・
  * 公開）、見出しの右の操作（アーカイブ・戻す）、公開の履歴の表の行メニュー・開いた版の「前の版に戻す」。
  */
 type FailureOrigin = "form" | "archive" | "history-table" | "history-view";
@@ -238,23 +180,67 @@ function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload
   );
 }
 
-type CheckResult = { source: "saved" | "validated"; issues: SupportGuideIssue[] };
+/** 業務ガイドの編集の見出し（一覧へ戻る・名前・状態・操作）。開いたら見出しへフォーカスを移す。 */
+export function SupportGuideHeader({
+  title,
+  onBack,
+  backDisabled = false,
+  children,
+  actions,
+}: {
+  title: string;
+  onBack: () => void | Promise<void>;
+  backDisabled?: boolean;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <Button size="sm" variant="ghost" icon={ArrowLeft} disabled={backDisabled} onClick={() => void onBack()}>
+        {t("supportGuides.editor.back")}
+      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h4
+            id="support-guide-editor-title"
+            ref={focusOnMount}
+            tabIndex={-1}
+            className="min-w-0 break-words text-base font-semibold text-fg outline-none"
+          >
+            {title}
+          </h4>
+          {children}
+        </div>
+        {actions}
+      </div>
+    </div>
+  );
+}
+
+// 一覧と入れ替わると、押したボタンが消えてフォーカスを失うため。
+function focusOnMount(element: HTMLElement | null) {
+  element?.focus();
+}
 
 /**
- * 業務ガイドの編集（下書きの保存・検証・公開・アーカイブ）と公開の履歴。
- * guideId が null なら新しく作る。読み込みの間と失敗はここで出し、フォームは読み込んだ内容から作る。
+ * 業務ガイドの編集（#1237・#7229）。guideId が null なら新しく作る（``initial`` は AI の下書き）。
+ * 保存した後も同じフォームを使い続ける。
  */
 export function SupportGuideEditor({
   searchAnswerProfileId,
-  guideId,
-  onCreated,
+  guideId: openedId,
+  initial,
+  chooser,
   onClose,
 }: {
   searchAnswerProfileId: string;
   guideId: string | null;
-  onCreated: (guideId: string) => void;
+  initial?: { content: SupportGuideContent; notes: string[] };
+  /** 作り方の選択（保存する前の新しいガイドだけに出す）。 */
+  chooser?: ReactNode;
   onClose: () => void;
 }) {
+  const [guideId, setGuideId] = useState(openedId);
   const query = useSupportGuide(searchAnswerProfileId, guideId);
   // 409 のあと「最新の内容を読み込む」で、読み直した内容からフォームを作り直す。
   const [reloadToken, setReloadToken] = useState(0);
@@ -272,18 +258,23 @@ export function SupportGuideEditor({
   const loadError = guideId ? initialLoadError(query) : null;
   if (guideId && (loadError || !query.data)) {
     return (
-      <ErrorState
-        message={errorMessage(loadError, t("supportGuides.editor.loadError"))}
-        onRetry={() => void query.refetch()}
-      />
+      <div className="space-y-3">
+        <SupportGuideHeader title={t("supportGuides.title")} onBack={onClose} />
+        <ErrorState
+          message={errorMessage(loadError, t("supportGuides.editor.loadError"))}
+          onRetry={() => void query.refetch()}
+        />
+      </div>
     );
   }
   return (
     <SupportGuideForm
-      key={`${guideId ?? "new"}-${reloadToken}`}
+      key={reloadToken}
       searchAnswerProfileId={searchAnswerProfileId}
       detail={guideId ? (query.data ?? null) : null}
-      onCreated={onCreated}
+      initial={initial}
+      chooser={chooser}
+      onCreated={setGuideId}
       onClose={onClose}
       onReload={async () => {
         await query.refetch();
@@ -296,41 +287,42 @@ export function SupportGuideEditor({
 function SupportGuideForm({
   searchAnswerProfileId,
   detail,
+  initial,
+  chooser,
   onCreated,
   onClose,
   onReload,
 }: {
   searchAnswerProfileId: string;
   detail: SupportGuideDetail | null;
+  initial?: { content: SupportGuideContent; notes: string[] };
+  chooser?: ReactNode;
   onCreated: (guideId: string) => void;
   onClose: () => void;
   onReload: () => Promise<void>;
 }) {
   const confirm = useConfirm();
-  const [form, setForm] = useState<GuideForm>(() =>
-    detail ? guideFormFromContent(detail.draft) : emptyGuideForm(),
+  const [form, setForm] = useState<GuideForm>(() => {
+    const content = detail?.draft ?? initial?.content;
+    return content ? guideFormFromContent(content) : emptyGuideForm();
+  });
+  // AI の下書きは、保存するまで未保存の変更として扱う。
+  const [baseline, setBaseline] = useState(() => guideFormSnapshot(detail ? form : emptyGuideForm()));
+  const [checked, setChecked] = useState<{ publish: boolean; ids: string[] } | null>(null);
+  // 押したときに見つけた問題のうち、まだ直していないものだけを出す。
+  const remaining = checked ? guideFormErrors(form, checked) : {};
+  const errors: GuideFormErrors = Object.fromEntries(
+    Object.entries(remaining).filter(([id]) => checked?.ids.includes(id)),
   );
-  const [baseline, setBaseline] = useState(() => guideFormSnapshot(form));
-  const [clientIssues, setClientIssues] = useState<SupportGuideIssue[]>([]);
   // 失敗は 1 つだけ持ち（次の操作を始めると消す）、起点ごとの場所に出す。
   const [failure, setFailure] = useState<(Failure & { origin: FailureOrigin }) | null>(null);
   const fail = (origin: FailureOrigin, error: unknown, fallback: string) =>
     setFailure({ ...failureOf(error, fallback), origin });
-  const [check, setCheck] = useState<CheckResult | null>(() =>
-    detail && detail.issues.length > 0 ? { source: "saved", issues: detail.issues } : null,
-  );
   const [viewRevision, setViewRevision] = useState<number | null>(null);
-  // 開いている資料の選択のシート（共通の資料は REFERENCES_PICKER、手順の資料はその手順の行の key）。一度に 1 つだけ開く。
-  // `pickerTarget` は最後に開いた先で、閉じる間（シートが滑って消える間）も中身を出したままにするために残す（#5279）。
-  const [picking, setPicking] = useState<string | null>(null);
-  const [pickerTarget, setPickerTarget] = useState<string>(REFERENCES_PICKER);
-  const openPicker = (target: string) => {
-    setPickerTarget(target);
-    setPicking(target);
-  };
+  // 資料を選んでいる手順の key。`picking` は閉じる間（シートが滑って消える間）も中身を残すために分ける（#5279）。
+  const [picker, setPicker] = useState<{ stepKey: string; open: boolean } | null>(null);
 
   const save = useSaveSupportGuide(searchAnswerProfileId);
-  const validate = useValidateSupportGuide(searchAnswerProfileId);
   const publish = useSupportGuideMutation(searchAnswerProfileId, (args: { guideId: string; base: number }) =>
     api.publishSupportGuide(searchAnswerProfileId, args.guideId, args.base),
   );
@@ -346,101 +338,56 @@ function SupportGuideForm({
   );
 
   const dirty = guideFormSnapshot(form) !== baseline;
-  const busy =
-    save.isPending || validate.isPending || publish.isPending || rollback.isPending || setArchived.isPending;
+  const busy = save.isPending || publish.isPending || rollback.isPending || setArchived.isPending;
   const confirmLeave = useLeaveGuard(dirty, busy);
-
   const archived = detail?.status === "archived";
   const state = detail ? supportGuideState(detail) : null;
 
-  const errorAt = (path: string) =>
-    clientIssues.find((issue) => issue.path === path)?.message ?? undefined;
-  const domId = (path: string) => fieldDomId(form, path);
-
   const update = (patch: Partial<GuideForm>) => setForm((current) => ({ ...current, ...patch }));
-  const updateRow = <S extends GuideRowSection>(
-    section: S,
-    index: number,
-    patch: Partial<GuideForm[S][number]>,
-  ) =>
+  const updateQuestion = (key: string, patch: Partial<QuestionForm>) =>
     setForm((current) => ({
       ...current,
-      [section]: (current[section] as GuideForm[S][number][]).map((row, i) =>
-        i === index ? { ...row, ...patch } : row,
-      ),
+      questions: current.questions.map((row) => (row.key === key ? { ...row, ...patch } : row)),
     }));
-  const moveRow = (section: GuideRowSection, index: number, delta: number) =>
+  const updateStep = (key: string, change: (row: StepForm) => Partial<StepForm>) =>
     setForm((current) => ({
       ...current,
-      [section]: moveItem(current[section] as readonly unknown[], index, delta),
+      steps: current.steps.map((row) => (row.key === key ? { ...row, ...change(row) } : row)),
     }));
-  const removeRow = (section: GuideRowSection, index: number) =>
-    setForm((current) =>
-      section === "steps"
-        ? removeStep(current, index)
-        : {
-            ...current,
-            [section]: (current[section] as readonly unknown[]).filter((_, i) => i !== index),
-          },
-    );
 
-  /** 保存した内容（backend が整えた形）を新しい基準にする。 */
-  const loadSaved = (saved: SupportGuideDetail) => {
-    const next = guideFormFromContent(saved.draft);
-    setForm(next);
-    setBaseline(guideFormSnapshot(next));
-  };
-
-  const resetMessages = () => {
+  /** 画面で分かる問題を欄に出し、無ければ true。 */
+  const check = (options: { publish: boolean }): boolean => {
     setFailure(null);
-    setClientIssues([]);
+    const ids = Object.keys(guideFormErrors(form, options));
+    setChecked({ ...options, ids });
+    const [first] = ids;
+    if (first) document.getElementById(first)?.focus();
+    return !first;
   };
 
-  const runSave = () => {
-    resetMessages();
-    const issues = guideFormIssues(form);
-    setClientIssues(issues);
-    if (issues.length > 0) {
-      // 最初の問題の欄へフォーカスを移す（欄の直下にも同じ文を出す）。
-      document.getElementById(domId(issues[0].path))?.focus();
-      return;
-    }
-    save.mutate(
-      {
+  const saveDraft = async (): Promise<SupportGuideDetail | null> => {
+    try {
+      const saved = await save.mutateAsync({
         guideId: detail?.guide_id ?? null,
         draft: guideContentFromForm(form),
         baseRevision: detail?.draft_revision ?? null,
-      },
-      {
-        onSuccess: (saved) => {
-          setCheck(saved.issues.length > 0 ? { source: "saved", issues: saved.issues } : null);
-          if (!detail) {
-            toast.success(t("supportGuides.created"));
-            // 作ったガイドの編集に切り替える（フォームは保存した内容から作り直す）。
-            setBaseline(guideFormSnapshot(form));
-            onCreated(saved.guide_id);
-            return;
-          }
-          loadSaved(saved);
-          toast.success(t("supportGuides.saved"));
-        },
-        onError: (error) => fail("form", error, t("supportGuides.saveError")),
-      },
-    );
+      });
+      setBaseline(guideFormSnapshot(form));
+      onCreated(saved.guide_id);
+      return saved;
+    } catch (error) {
+      fail("form", error, t("supportGuides.saveError"));
+      return null;
+    }
   };
 
-  const runValidate = () => {
-    if (!detail) return;
-    resetMessages();
-    validate.mutate(detail.guide_id, {
-      onSuccess: (result) => setCheck({ source: "validated", issues: result.issues }),
-      onError: (error) => fail("form", error, t("supportGuides.validateError")),
-    });
+  const runSave = async () => {
+    if (check({ publish: false }) && (await saveDraft())) toast.success(t("supportGuides.saved"));
   };
 
+  /** 未保存の変更があれば保存してから公開する。 */
   const runPublish = async () => {
-    if (!detail) return;
-    resetMessages();
+    if (!check({ publish: true })) return;
     const ok = await confirm({
       title: t("supportGuides.publishConfirm.title"),
       description: t("supportGuides.publishConfirm.description"),
@@ -448,28 +395,25 @@ function SupportGuideForm({
       tone: "info",
     });
     if (!ok) return;
-    publish.mutate(
-      { guideId: detail.guide_id, base: detail.draft_revision },
-      {
-        onSuccess: (published) => {
-          loadSaved(published);
-          setCheck(null);
-          toast.success(t("supportGuides.published", { revision: published.published_revision ?? "" }));
-        },
-        onError: (error) => fail("form", error, t("supportGuides.publishError")),
-      },
-    );
+    const saved = dirty || !detail ? await saveDraft() : detail;
+    if (!saved) return;
+    try {
+      const published = await publish.mutateAsync({ guideId: saved.guide_id, base: saved.draft_revision });
+      toast.success(t("supportGuides.published", { revision: published.published_revision ?? "" }));
+    } catch (error) {
+      fail("form", error, t("supportGuides.publishError"));
+    }
   };
 
   const runRollback = async (revision: number, origin: "history-table" | "history-view") => {
     if (!detail) return;
-    resetMessages();
+    setFailure(null);
+    setChecked(null);
     const ok = await confirm({
       title: t("supportGuides.rollbackConfirm.title", { revision }),
-      description: t(
-        dirty ? "supportGuides.rollbackConfirm.dirty" : "supportGuides.rollbackConfirm.description",
-        { revision },
-      ),
+      description: t(dirty ? "supportGuides.rollbackConfirm.dirty" : "supportGuides.rollbackConfirm.description", {
+        revision,
+      }),
       confirmLabel: t("supportGuides.history.rollback"),
       tone: "warning",
       dismissOnOverlay: false,
@@ -479,8 +423,9 @@ function SupportGuideForm({
       { guideId: detail.guide_id, revision, base: detail.draft_revision },
       {
         onSuccess: (rolled) => {
-          loadSaved(rolled);
-          setCheck(null);
+          const next = guideFormFromContent(rolled.draft);
+          setForm(next);
+          setBaseline(guideFormSnapshot(next));
           setViewRevision(null);
           toast.success(
             t("supportGuides.rolledBack", { from: revision, revision: rolled.published_revision ?? "" }),
@@ -493,7 +438,7 @@ function SupportGuideForm({
 
   const runArchive = async (next: boolean) => {
     if (!detail) return;
-    resetMessages();
+    setFailure(null);
     if (next) {
       const ok = await confirm({
         title: t("supportGuides.archiveConfirm.title"),
@@ -530,1147 +475,517 @@ function SupportGuideForm({
     toast.success(t("supportGuides.reloaded"));
   };
 
-  // 閉じるときは、未保存の変更を製品の離脱の確認（共通の文言）で確かめる。
-  const close = async () => {
-    if (!(await confirmLeave())) return;
-    onClose();
-  };
-
-  const stepOptions = (self: StepForm): SearchableSelectOption[] => {
-    const known = form.steps
-      .filter((step) => step.key !== self.key && step.id.trim())
-      .map((step) => ({ value: step.id, label: step.title || step.id, description: step.id }));
-    const missing = self.dependsOn
-      .filter((id) => !known.some((option) => option.value === id))
-      .map((id) => ({ value: id, label: t("supportGuides.missingOption", { id }) }));
-    return [...known, ...missing];
-  };
-  // 影響範囲・承認が係る手順（#1320）。消えた手順の id も選んだまま見せ、検証で知らせる。
-  const impactStepOptions: SearchableSelectOption[] = [
-    ...form.steps
-      .filter((step) => step.id.trim())
-      .map((step) => ({ value: step.id, label: step.title || step.id, description: step.id })),
-    ...form.impactSteps
-      .filter((id) => !form.steps.some((step) => step.id === id))
-      .map((id) => ({ value: id, label: t("supportGuides.missingOption", { id }) })),
-  ];
-  const gotoOptions: SelectFieldOption[] = form.steps
-    .filter((step) => step.id.trim())
-    .map((step) => ({ value: step.id, label: step.title ? `${step.title}（${step.id}）` : step.id }));
-  const conditionOptions: SelectFieldOption[] = form.conditions
-    .filter((condition) => condition.id.trim())
-    .map((condition) => ({
-      value: condition.id,
-      label: condition.label ? `${condition.label}（${condition.id}）` : condition.id,
-    }));
-
-  const errors = check?.issues.filter((issue) => issue.severity === "error") ?? [];
-  const warnings = check?.issues.filter((issue) => issue.severity === "warning") ?? [];
   const failureAt = (origin: FailureOrigin) =>
     failure?.origin === origin ? (
       <SupportGuideFailure failure={failure} onReload={() => void reloadLatest()} />
     ) : null;
+  const cases = caseQuestions(form);
+  const pickerStep = form.steps.find((row) => row.key === picker?.stepKey) ?? null;
 
   return (
     <section
-      className="min-w-0 space-y-5 border-t border-border pt-4"
+      className="min-w-0 space-y-5"
       aria-labelledby="support-guide-editor-title"
       data-testid="support-guide-editor"
     >
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-        <div className="min-w-0 space-y-1">
-          <h4 id="support-guide-editor-title" className="break-words text-sm font-semibold text-fg">
-            {detail
-              ? t("supportGuides.editor.editTitle", { name: detail.title })
-              : t("supportGuides.editor.newTitle")}
-          </h4>
-          {state ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-              <StatusBadge
-                variant={SUPPORT_GUIDE_STATE_VARIANT[state]}
-                label={t(`supportGuides.state.${state}` as I18nKey)}
-              />
-              {detail?.published_revision != null ? (
-                <span className="tnum">
-                  {t("supportGuides.revisionLabel", { revision: detail.published_revision })}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        {detail ? (
-          <ObjectActionBar
-            ariaLabel={t("supportGuides.editor.actionsAria")}
-            moreLabel={t("common.objectActions.more")}
-            testId="support-guide-object-actions"
-            actions={[
-              {
-                id: "archive",
-                label: t("supportGuides.archive"),
-                icon: Archive,
-                visible: !archived,
-                disabled: busy,
-                loading: setArchived.isPending,
-                onSelect: () => runArchive(true),
-              },
-              {
-                id: "restore",
-                label: t("supportGuides.restore"),
-                icon: ArchiveRestore,
-                visible: archived,
-                disabled: busy,
-                loading: setArchived.isPending,
-                onSelect: () => runArchive(false),
-              },
-            ]}
+      <SupportGuideHeader
+        title={detail?.title ?? t("supportGuides.editor.newTitle")}
+        backDisabled={busy}
+        onBack={async () => {
+          if (await confirmLeave()) onClose();
+        }}
+        actions={
+          detail ? (
+            <ObjectActionBar
+              ariaLabel={t("supportGuides.editor.actionsAria")}
+              moreLabel={t("common.objectActions.more")}
+              testId="support-guide-object-actions"
+              actions={[
+                {
+                  id: "archive",
+                  label: t("supportGuides.archive"),
+                  icon: Archive,
+                  visible: !archived,
+                  disabled: busy,
+                  loading: setArchived.isPending,
+                  onSelect: () => runArchive(true),
+                },
+                {
+                  id: "restore",
+                  label: t("supportGuides.restore"),
+                  icon: ArchiveRestore,
+                  visible: archived,
+                  disabled: busy,
+                  loading: setArchived.isPending,
+                  onSelect: () => runArchive(false),
+                },
+              ]}
+            />
+          ) : null
+        }
+      >
+        {state ? (
+          <StatusBadge
+            variant={SUPPORT_GUIDE_STATE_VARIANT[state]}
+            label={t(`supportGuides.state.${state}` as I18nKey)}
           />
         ) : null}
-      </div>
+      </SupportGuideHeader>
 
-      {/* アーカイブ・戻すの失敗は、起点（見出しの右の操作）の直下に出す（フォームの末尾へ送らない。#6212）。 */}
+      {/* アーカイブ・戻すの失敗は、起点（見出しの右の操作）の直下に出す（#6212）。 */}
       {failure?.origin === "archive" ? (
         <div data-testid="support-guide-archive-result">{failureAt("archive")}</div>
       ) : null}
-
       {archived ? <Banner severity="info">{t("supportGuides.editor.archivedNotice")}</Banner> : null}
+      {!detail && chooser}
+      {!detail && initial ? (
+        initial.notes.length > 0 ? (
+          <Banner severity="warning" title={t("supportGuides.create.notesTitle")}>
+            <ul className="list-disc space-y-1 pl-5" data-testid="support-guide-draft-notes">
+              {initial.notes.map((note) => (
+                <li key={note} className="break-words">
+                  {note}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        ) : (
+          <Banner severity="info">{t("supportGuides.create.drafted")}</Banner>
+        )
+      ) : null}
 
       {/* アーカイブしたガイドは読むだけ（戻すと編集・公開できる）。 */}
       <fieldset disabled={archived || busy} className="min-w-0">
         <div data-fieldset-body className="space-y-6">
-          <FormSection title={t("supportGuides.section.basic")} help={t("supportGuides.section.basicHelp")}>
-            <FormGrid>
-              <TextField
-                id={domId("title")}
-                width="lg"
-                label={t("supportGuides.field.title")}
-                value={form.title}
-                maxLength={200}
-                required
-                error={errorAt("title")}
-                onChange={(event) => update({ title: event.target.value })}
-              />
-              <TextareaField
-                id={domId("goal.expected_result")}
-                rows={3}
-                className="col-span-full"
-                width="full"
-                label={t("supportGuides.field.expectedResult")}
-                value={form.expectedResult}
-                maxLength={2000}
-                required
-                error={errorAt("goal.expected_result")}
-                onChange={(event) => update({ expectedResult: event.target.value })}
-              />
-              <div className="col-span-full">
-                <TextareaField
-                  id={domId("description")}
-                  width="full"
-                  label={t("supportGuides.field.description")}
-                  value={form.description}
-                  maxLength={2000}
-                  rows={2}
-                  onChange={(event) => update({ description: event.target.value })}
-                />
-              </div>
-              <TextareaField
-                id={domId("goal.intent_examples")}
-                className="col-span-full"
-                width="full"
-                label={t("supportGuides.field.intentExamples")}
-                helper={t("supportGuides.field.goalHelp")}
-                value={form.intentExamples}
-                rows={3}
-                onChange={(event) => update({ intentExamples: event.target.value })}
-              />
-              <TextareaField
-                id={domId("goal.match_terms")}
-                className="col-span-full"
-                width="full"
-                label={t("supportGuides.field.matchTerms")}
-                helper={t("supportGuides.editor.linesHelp")}
-                value={form.matchTerms}
-                rows={3}
-                onChange={(event) => update({ matchTerms: event.target.value })}
-              />
-            </FormGrid>
-          </FormSection>
+          <FormGrid columns={1}>
+            <TextField
+              id={fieldId("title")}
+              width="lg"
+              label={t("supportGuides.field.title")}
+              value={form.title}
+              maxLength={200}
+              required
+              error={errors[fieldId("title")]}
+              onChange={(event) => update({ title: event.target.value })}
+            />
+            <TextareaField
+              id={fieldId("when")}
+              width="full"
+              rows={2}
+              label={t("supportGuides.field.whenToUse")}
+              helper={t("supportGuides.field.whenToUseHelp")}
+              placeholder={t("supportGuides.field.whenToUsePlaceholder")}
+              value={form.whenToUse}
+              maxLength={2000}
+              required
+              error={errors[fieldId("when")]}
+              onChange={(event) => update({ whenToUse: event.target.value })}
+            />
+          </FormGrid>
 
-          <FormSection
-            title={t("supportGuides.section.applicability")}
-            help={t("supportGuides.section.applicabilityHelp")}
-          >
-            <FormGrid>
-              {(
-                [
-                  ["applicability.business_domains", "businessDomains", "supportGuides.field.businessDomains"],
-                  ["applicability.object_types", "objectTypes", "supportGuides.field.objectTypes"],
-                  ["applicability.versions", "versions", "supportGuides.field.versions"],
-                ] as const
-              ).map(([path, field, label]) => (
-                <TextareaField
-                  key={path}
-                  id={domId(path)}
-                  className="col-span-full"
-                  width="full"
-                  label={t(label)}
-                  helper={t("supportGuides.editor.linesHelp")}
-                  value={form[field]}
-                  rows={2}
-                  onChange={(event) => update({ [field]: event.target.value })}
-                />
-              ))}
-            </FormGrid>
-            <FormGrid>
-              <TextField
-                id={domId("applicability.effective_from")}
-                width="sm"
-                type="date"
-                label={t("supportGuides.field.effectiveFrom")}
-                value={form.effectiveFrom}
-                error={errorAt("applicability.effective_from")}
-                onChange={(event) => update({ effectiveFrom: event.target.value })}
-              />
-              <TextField
-                id={domId("applicability.effective_to")}
-                width="sm"
-                type="date"
-                label={t("supportGuides.field.effectiveTo")}
-                value={form.effectiveTo}
-                error={errorAt("applicability.effective_to")}
-                onChange={(event) => update({ effectiveTo: event.target.value })}
-              />
-            </FormGrid>
-          </FormSection>
-
-          <RowsSection
-            section="conditions"
-            title={t("supportGuides.section.conditions")}
-            help={t("supportGuides.section.conditionsHelp")}
-            rows={form.conditions}
-            addLabel={t("supportGuides.add.condition")}
-            onAdd={() => update({ conditions: [...form.conditions, newConditionRow(form)] })}
-            rowTitle={(row) => row.label}
-            onMove={(index, delta) => moveRow("conditions", index, delta)}
-            onRemove={(index) => removeRow("conditions", index)}
-            renderRow={(row: ConditionForm, index) => {
-              const path = (field: string) => `conditions[${index}].${field}`;
-              return (
-                <FormGrid>
-                  <TextField
-                    id={domId(path("id"))}
-                    width="md"
-                    label={t("supportGuides.field.id")}
-                    value={row.id}
-                    maxLength={64}
-                    required
-                    error={errorAt(path("id"))}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      setForm((current) => ({
-                        ...renameConditionId(current, row.id, next),
-                        conditions: current.conditions.map((item, i) =>
-                          i === index ? { ...item, id: next } : item,
-                        ),
-                      }));
-                    }}
-                  />
-                  <TextField
-                    id={domId(path("label"))}
-                    width="md"
-                    label={t("supportGuides.field.conditionLabel")}
-                    value={row.label}
-                    maxLength={200}
-                    required
-                    error={errorAt(path("label"))}
-                    onChange={(event) => updateRow("conditions", index, { label: event.target.value })}
-                  />
-                  <SelectField<SupportGuideConditionType>
-                    id={domId(path("type"))}
-                    width="sm"
-                    label={t("supportGuides.field.conditionType")}
-                    value={row.type}
-                    options={CONDITION_TYPE_OPTIONS}
-                    onValueChange={(value) => updateRow("conditions", index, { type: value })}
-                  />
-                  {row.type === "enum" ? (
-                    <>
-                      <TextareaField
-                        id={domId(path("allowed_values"))}
-                        className="col-span-full"
-                        width="full"
-                        label={t("supportGuides.field.allowedValues")}
-                        helper={t("supportGuides.field.allowedValuesHelp")}
-                        value={row.allowedValues}
-                        rows={3}
-                        required
-                        error={errorAt(path("allowed_values"))}
-                        onChange={(event) =>
-                          updateRow("conditions", index, { allowedValues: event.target.value })
-                        }
-                      />
-                      <TextareaField
-                        id={domId(path("value_aliases"))}
-                        className="col-span-full"
-                        width="full"
-                        label={t("supportGuides.field.valueAliases")}
-                        helper={t("supportGuides.field.valueAliasesHelp")}
-                        value={row.valueAliases}
-                        rows={2}
-                        error={errorAt(path("value_aliases"))}
-                        onChange={(event) =>
-                          updateRow("conditions", index, { valueAliases: event.target.value })
-                        }
-                      />
-                    </>
-                  ) : null}
-                  <SelectField<SupportGuideConditionSource>
-                    id={domId(path("source"))}
-                    width="sm"
-                    label={t("supportGuides.field.source")}
-                    value={row.source}
-                    options={SOURCE_OPTIONS}
-                    onValueChange={(value) => updateRow("conditions", index, { source: value })}
-                  />
-                  <SelectField<SupportGuideUnknownHandling>
-                    id={domId(path("unknown_handling"))}
-                    width="sm"
-                    label={t("supportGuides.field.unknownHandling")}
-                    value={row.unknownHandling}
-                    options={UNKNOWN_OPTIONS}
-                    onValueChange={(value) => updateRow("conditions", index, { unknownHandling: value })}
-                  />
-                  <div className="col-span-full">
-                    <TextareaField
-                      id={domId(path("question"))}
-                      rows={3}
-                      width="full"
-                      label={t("supportGuides.field.question")}
-                      value={row.question}
-                      maxLength={200}
-                      required={row.unknownHandling === "ask" && row.source === "user"}
-                      error={errorAt(path("question"))}
-                      onChange={(event) => updateRow("conditions", index, { question: event.target.value })}
-                    />
-                  </div>
-                  <SwitchRow
-                    id={domId(path("required"))}
-                    label={t("supportGuides.field.required")}
-                    checked={row.required}
-                    onCheckedChange={(checked) => updateRow("conditions", index, { required: checked })}
-                  />
-                </FormGrid>
-              );
-            }}
-          />
-
-          <RowsSection
-            section="steps"
-            title={t("supportGuides.section.steps")}
-            help={t("supportGuides.section.stepsHelp")}
-            rows={form.steps}
-            addLabel={t("supportGuides.add.step")}
-            onAdd={() => update({ steps: [...form.steps, newStepRow(form)] })}
-            rowTitle={(row) => row.title}
-            onMove={(index, delta) => moveRow("steps", index, delta)}
-            onRemove={(index) => removeRow("steps", index)}
-            renderRow={(row: StepForm, index) => {
-              const path = (field: string) => `steps[${index}].${field}`;
-              return (
-                <FormGrid>
-                  <TextField
-                    id={domId(path("id"))}
-                    width="md"
-                    label={t("supportGuides.field.id")}
-                    helper={t("supportGuides.editor.idHelp")}
-                    value={row.id}
-                    maxLength={64}
-                    required
-                    error={errorAt(path("id"))}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      setForm((current) => {
-                        const renamed = renameStepId(current, row.id, next);
-                        return {
-                          ...renamed,
-                          steps: renamed.steps.map((item, i) => (i === index ? { ...item, id: next } : item)),
-                        };
-                      });
-                    }}
-                  />
-                  <TextField
-                    id={domId(path("title"))}
-                    width="lg"
-                    label={t("supportGuides.field.stepTitle")}
-                    value={row.title}
-                    maxLength={200}
-                    required
-                    error={errorAt(path("title"))}
-                    onChange={(event) => updateRow("steps", index, { title: event.target.value })}
-                  />
-                  <div className="col-span-full">
-                    <TextareaField
-                      id={domId(path("purpose"))}
-                      width="full"
-                      label={t("supportGuides.field.purpose")}
-                      value={row.purpose}
-                      maxLength={2000}
-                      rows={2}
-                      onChange={(event) => updateRow("steps", index, { purpose: event.target.value })}
-                    />
-                  </div>
-                  <SearchableMultiSelect
-                    id={domId(path("depends_on"))}
-                    width="lg"
-                    label={t("supportGuides.field.dependsOn")}
-                    options={stepOptions(row)}
-                    value={row.dependsOn}
-                    disabled={archived || busy}
-                    onValueChange={(value) => updateRow("steps", index, { dependsOn: value })}
-                  />
-                  <TextareaField
-                    id={domId(path("retrieval_hints"))}
-                    className="col-span-full"
-                    width="full"
-                    label={t("supportGuides.field.retrievalHints")}
-                    helper={t("supportGuides.editor.linesHelp")}
-                    value={row.retrievalHints}
-                    rows={2}
-                    onChange={(event) => updateRow("steps", index, { retrievalHints: event.target.value })}
-                  />
-                  <TextareaField
-                    id={domId(path("evidence_requirements"))}
-                    className="col-span-full"
-                    width="full"
-                    label={t("supportGuides.field.evidenceRequirements")}
-                    helper={t("supportGuides.editor.linesHelp")}
-                    value={row.evidenceRequirements}
-                    rows={2}
-                    onChange={(event) =>
-                      updateRow("steps", index, { evidenceRequirements: event.target.value })
-                    }
-                  />
-                  <Fieldset
-                    className="col-span-full"
-                    legend={t("supportGuides.field.stepReferences")}
-                    helper={t("supportGuides.field.stepReferencesHelp")}
+          <FormSection title={t("supportGuides.section.questions")} help={t("supportGuides.section.questionsHelp")}>
+            {form.questions.length > 0 ? (
+              <ol className="space-y-3" data-testid="support-guide-questions">
+                {form.questions.map((row, index) => (
+                  <Row
+                    key={row.key}
+                    name={t("supportGuides.row.question", { n: index + 1 })}
+                    onRemove={() => setForm((current) => removeQuestion(current, row.id))}
                   >
-                    {row.references.length > 0 ? (
-                      <ol className="space-y-2" data-testid={`support-guide-step-references-${index}`}>
-                        {row.references.map((reference, refIndex) => {
-                          const refPath = (field: string) => path(`references[${refIndex}].${field}`);
-                          const updateReference = (patch: Partial<ReferenceForm>) =>
-                            updateRow("steps", index, {
-                              references: row.references.map((item, i) => (i === refIndex ? { ...item, ...patch } : item)),
-                            });
-                          const label = t("supportGuides.stepReference.row", { step: index + 1, n: refIndex + 1 });
-                          return (
-                            <li
-                              key={reference.key}
-                              aria-label={label}
-                              className="min-w-0 rounded-md border border-border bg-surface p-3"
-                            >
-                              <div className="flex min-w-0 items-start gap-2">
-                                <FormGrid className="min-w-0 flex-1">
-                                  <ReferenceDocumentField
-                                    id={domId(refPath("document_id"))}
-                                    reference={reference}
-                                    error={errorAt(refPath("document_id"))}
-                                  />
-                                  <TextField
-                                    id={domId(refPath("page_ranges"))}
-                                    width="sm"
-                                    label={t("supportGuides.field.pageRanges")}
-                                    helper={t("supportGuides.field.pageRangesHelp")}
-                                    value={reference.pageRanges}
-                                    inputMode="numeric"
-                                    error={errorAt(refPath("page_ranges"))}
-                                    onChange={(event) => updateReference({ pageRanges: event.target.value })}
-                                  />
-                                  <TextareaField
-                                    id={domId(refPath("sheet_ranges"))}
-                                    className="col-span-full"
-                                    width="full"
-                                    label={t("supportGuides.field.sheetRanges")}
-                                    helper={t("supportGuides.field.sheetRangesHelp")}
-                                    value={reference.sheetRanges}
-                                    rows={2}
-                                    error={errorAt(refPath("sheet_ranges"))}
-                                    onChange={(event) => updateReference({ sheetRanges: event.target.value })}
-                                  />
-                                </FormGrid>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  tone="danger"
-                                  iconOnly
-                                  icon={Trash2}
-                                  aria-label={t("supportGuides.stepReference.remove", { step: index + 1, n: refIndex + 1 })}
-                                  onClick={() =>
-                                    updateRow("steps", index, {
-                                      references: row.references.filter((_, i) => i !== refIndex),
+                    <FormGrid columns={1}>
+                      <TextField
+                        id={fieldId("question", row.key)}
+                        width="full"
+                        label={t("supportGuides.field.question")}
+                        value={row.question}
+                        maxLength={200}
+                        required
+                        error={errors[fieldId("question", row.key)]}
+                        onChange={(event) => updateQuestion(row.key, { question: event.target.value })}
+                      />
+                      <Fieldset legend={t("supportGuides.field.options")} required>
+                        <div className="space-y-2">
+                          {row.options.map((option, optionIndex) => {
+                            const name = t("supportGuides.field.option", { n: optionIndex + 1 });
+                            return (
+                              <div key={option.key} className="flex items-start gap-2">
+                                <TextField
+                                  id={fieldId("option", option.key)}
+                                  width="md"
+                                  label={name}
+                                  labelHidden
+                                  value={option.label}
+                                  maxLength={80}
+                                  error={errors[fieldId("option", option.key)]}
+                                  onChange={(event) =>
+                                    updateQuestion(row.key, {
+                                      options: row.options.map((item) =>
+                                        item.key === option.key ? { ...item, label: event.target.value } : item,
+                                      ),
                                     })
                                   }
                                 />
+                                <Button
+                                  variant="ghost"
+                                  tone="danger"
+                                  iconOnly
+                                  className="shrink-0"
+                                  icon={Trash2}
+                                  aria-label={t("supportGuides.row.remove", { name })}
+                                  disabled={row.options.length <= MIN_OPTIONS}
+                                  onClick={() => setForm((current) => removeOption(current, row.id, option.id))}
+                                />
                               </div>
-                            </li>
+                            );
+                          })}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={Plus}
+                            disabled={row.options.length >= MAX_OPTIONS}
+                            onClick={() =>
+                              updateQuestion(row.key, { options: [...row.options, newOption(row.options)] })
+                            }
+                          >
+                            {t("supportGuides.add.option")}
+                          </Button>
+                        </div>
+                      </Fieldset>
+                    </FormGrid>
+                  </Row>
+                ))}
+              </ol>
+            ) : null}
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Plus}
+              disabled={form.questions.length >= MAX_QUESTIONS}
+              onClick={() => update({ questions: [...form.questions, newQuestion(form.questions)] })}
+            >
+              {t("supportGuides.add.question")}
+            </Button>
+          </FormSection>
+
+          <FormSection title={t("supportGuides.section.steps")}>
+            <ol className="space-y-3" data-testid="support-guide-steps">
+              {form.steps.map((row, index) => (
+                <Row
+                  key={row.key}
+                  name={t("supportGuides.row.step", { n: index + 1 })}
+                  onMove={{
+                    up: index > 0 ? () => update({ steps: moveItem(form.steps, index, -1) }) : undefined,
+                    down:
+                      index < form.steps.length - 1
+                        ? () => update({ steps: moveItem(form.steps, index, 1) })
+                        : undefined,
+                  }}
+                  onRemove={
+                    form.steps.length > 1
+                      ? () => update({ steps: form.steps.filter((item) => item.key !== row.key) })
+                      : undefined
+                  }
+                >
+                  <FormGrid columns={1}>
+                    <TextareaField
+                      id={fieldId("step", row.key)}
+                      width="full"
+                      rows={3}
+                      label={t("supportGuides.field.instruction")}
+                      value={row.instruction}
+                      maxLength={2000}
+                      required
+                      error={errors[fieldId("step", row.key)]}
+                      onChange={(event) => updateStep(row.key, () => ({ instruction: event.target.value }))}
+                    />
+                    {cases.length > 0 ? (
+                      <Fieldset legend={t("supportGuides.field.cases")} helper={t("supportGuides.field.casesHelp")}>
+                        <div className="space-y-2">
+                          {cases.map((question) => (
+                            <div
+                              key={question.key}
+                              role="group"
+                              aria-label={question.question}
+                              className="flex flex-wrap items-center gap-2"
+                            >
+                              <span className="text-xs text-fg-muted">{question.question}</span>
+                              {question.options.map((option) => {
+                                const selected = row.cases.some(
+                                  (item) => item.questionId === question.id && item.optionId === option.id,
+                                );
+                                return (
+                                  <ToggleChip
+                                    key={option.key}
+                                    selected={selected}
+                                    onClick={() =>
+                                      updateStep(row.key, (current) => ({
+                                        cases: selected
+                                          ? current.cases.filter(
+                                              (item) =>
+                                                item.questionId !== question.id || item.optionId !== option.id,
+                                            )
+                                          : [...current.cases, { questionId: question.id, optionId: option.id }],
+                                      }))
+                                    }
+                                  >
+                                    {option.label}
+                                  </ToggleChip>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      </Fieldset>
+                    ) : null}
+                    <Fieldset
+                      legend={t("supportGuides.field.references")}
+                      helper={t("supportGuides.field.referencesHelp")}
+                    >
+                      <div className="space-y-2">
+                        {row.references.map((reference) => {
+                          const sheets = isSpreadsheet(reference);
+                          const location = fieldId("location", reference.key);
+                          return (
+                            <div
+                              key={reference.key}
+                              className="flex flex-col gap-2 rounded-md border border-border p-2 sm:flex-row sm:items-end"
+                              data-testid="support-guide-reference"
+                            >
+                              <p className="min-w-0 flex-1 break-words text-sm text-fg sm:self-center">
+                                {reference.title || reference.documentId}
+                              </p>
+                              <div className="flex items-end gap-2">
+                                <TextField
+                                  id={location}
+                                  width={sheets ? "md" : "sm"}
+                                  label={t(sheets ? "supportGuides.field.sheets" : "supportGuides.field.pages")}
+                                  placeholder={t(
+                                    sheets
+                                      ? "supportGuides.field.sheetsPlaceholder"
+                                      : "supportGuides.field.pagesPlaceholder",
+                                  )}
+                                  value={reference.location}
+                                  error={errors[location]}
+                                  onChange={(event) =>
+                                    updateStep(row.key, (current) => ({
+                                      references: current.references.map((item) =>
+                                        item.key === reference.key ? { ...item, location: event.target.value } : item,
+                                      ),
+                                    }))
+                                  }
+                                />
+                                <Button
+                                  variant="ghost"
+                                  tone="danger"
+                                  iconOnly
+                                  className="shrink-0"
+                                  icon={Trash2}
+                                  aria-label={t("supportGuides.row.remove", {
+                                    name: reference.title || reference.documentId,
+                                  })}
+                                  onClick={() =>
+                                    updateStep(row.key, (current) => ({
+                                      references: current.references.filter((item) => item.key !== reference.key),
+                                    }))
+                                  }
+                                />
+                              </div>
+                            </div>
                           );
                         })}
-                      </ol>
-                    ) : null}
-                    {/* 開くだけ（開閉を切り替えない）。選択はシートで開く（#5279）。 */}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={Plus}
-                      aria-haspopup="dialog"
-                      aria-controls={REFERENCE_PICKER_SHEET_ID}
-                      disabled={row.references.length >= MAX_STEP_REFERENCES}
-                      onClick={() => openPicker(row.key)}
-                    >
-                      {t("supportGuides.add.stepReference")}
-                    </Button>
-                  </Fieldset>
-                  <div className="col-span-full">
-                    <TextareaField
-                      id={domId(path("done_when"))}
-                      width="full"
-                      label={t("supportGuides.field.doneWhen")}
-                      value={row.doneWhen}
-                      maxLength={2000}
-                      rows={2}
-                      onChange={(event) => updateRow("steps", index, { doneWhen: event.target.value })}
-                    />
-                  </div>
-                </FormGrid>
-              );
-            }}
-          />
-
-          <RowsSection
-            section="branches"
-            title={t("supportGuides.section.branches")}
-            help={t("supportGuides.section.branchesHelp")}
-            rows={form.branches}
-            addLabel={t("supportGuides.add.branch")}
-            onAdd={() => update({ branches: [...form.branches, newBranchRow(form)] })}
-            rowTitle={(row) => row.note}
-            onMove={(index, delta) => moveRow("branches", index, delta)}
-            onRemove={(index) => removeRow("branches", index)}
-            renderRow={(row: BranchForm, index) => {
-              const path = (field: string) => `branches[${index}].${field}`;
-              const condition = form.conditions.find((item) => item.id === row.conditionId);
-              const selectableValues = condition?.type === "enum" ? splitLines(condition.allowedValues) : condition?.type === "boolean" ? ["はい", "いいえ"] : null;
-              const values = splitLines(row.values).map((value) => condition?.type === "boolean" ? booleanConditionValue(value) ?? value : value);
-              return (
-                <FormGrid>
-                  <TextField
-                    id={domId(path("id"))}
-                    width="md"
-                    label={t("supportGuides.field.id")}
-                    value={row.id}
-                    maxLength={64}
-                    required
-                    error={errorAt(path("id"))}
-                    onChange={(event) => updateRow("branches", index, { id: event.target.value })}
-                  />
-                  <SearchableSelectField
-                    labels={searchableSelectLabels()}
-                    id={domId(path("when.condition_id"))}
-                    width="md"
-                    label={t("supportGuides.field.branchCondition")}
-                    value={row.conditionId}
-                    options={conditionOptions}
-                    placeholder={t("supportGuides.select.choose")}
-                    required
-                    error={errorAt(path("when.condition_id"))}
-                    onValueChange={(value) => updateRow("branches", index, { conditionId: value })}
-                  />
-                  <SelectField<SupportGuideBranchOperator>
-                    id={domId(path("when.operator"))}
-                    width="md"
-                    label={t("supportGuides.field.operator")}
-                    value={row.operator}
-                    options={OPERATOR_OPTIONS}
-                    onValueChange={(value) => updateRow("branches", index, { operator: value })}
-                  />
-                  {row.operator === "unknown" ? null : row.operator === "equals" && condition?.type === "enum" && selectableValues ? (
-                    // 選択肢の条件の値は、ガイドの中で定義した値（データ）から検索して選ぶ（#5266）。
-                    <SearchableSelectField
-                      labels={searchableSelectLabels()}
-                      id={domId(path("when.values"))}
-                      width="md"
-                      label={t("supportGuides.field.values")}
-                      value={values[0] ?? ""}
-                      options={selectableValues.map((value) => ({ value, label: value }))}
-                      placeholder={t("supportGuides.select.choose")}
-                      required
-                      error={errorAt(path("when.values"))}
-                      onValueChange={(value) => updateRow("branches", index, { values: value })}
-                    />
-                  ) : row.operator === "equals" && selectableValues ? (
-                    // はい / いいえの条件は固定の 2 つなので、検索の無い選択のまま。
-                    <SelectField
-                      id={domId(path("when.values"))}
-                      width="md"
-                      label={t("supportGuides.field.values")}
-                      value={values[0] ?? ""}
-                      options={selectableValues.map((value) => ({ value, label: value }))}
-                      placeholder={t("supportGuides.select.choose")}
-                      required
-                      error={errorAt(path("when.values"))}
-                      onValueChange={(value) => updateRow("branches", index, { values: value })}
-                    />
-                  ) : row.operator === "in" && selectableValues ? (
-                    <SearchableMultiSelect
-                      id={domId(path("when.values"))}
-                      width="lg"
-                      label={t("supportGuides.field.values")}
-                      options={selectableValues.map((value) => ({ value, label: value }))}
-                      value={values}
-                      required
-                      error={errorAt(path("when.values"))}
-                      disabled={archived || busy}
-                      onValueChange={(value) => updateRow("branches", index, { values: value.join("\n") })}
-                    />
-                  ) : row.operator === "equals" ? (
-                    <TextField
-                      id={domId(path("when.values"))}
-                      width="md"
-                      label={t("supportGuides.field.values")}
-                      value={row.values}
-                      required
-                      error={errorAt(path("when.values"))}
-                      onChange={(event) => updateRow("branches", index, { values: event.target.value })}
-                    />
-                  ) : (
-                    <TextareaField
-                      id={domId(path("when.values"))}
-                      className="col-span-full"
-                      width="full"
-                      label={t("supportGuides.field.valuesLines")}
-                      value={row.values}
-                      rows={2}
-                      required
-                      error={errorAt(path("when.values"))}
-                      onChange={(event) => updateRow("branches", index, { values: event.target.value })}
-                    />
-                  )}
-                  <SearchableSelectField
-                    labels={searchableSelectLabels()}
-                    id={domId(path("goto_step"))}
-                    width="md"
-                    label={t("supportGuides.field.gotoStep")}
-                    value={row.gotoStep}
-                    options={gotoOptions}
-                    placeholder={t("supportGuides.select.choose")}
-                    required
-                    error={errorAt(path("goto_step"))}
-                    onValueChange={(value) => updateRow("branches", index, { gotoStep: value })}
-                  />
-                  <TextareaField
-                    id={domId(path("note"))}
-                    rows={3}
-                    className="col-span-full"
-                    width="full"
-                    label={t("supportGuides.field.note")}
-                    value={row.note}
-                    maxLength={200}
-                    onChange={(event) => updateRow("branches", index, { note: event.target.value })}
-                  />
-                </FormGrid>
-              );
-            }}
-          />
-
-          <RowsSection
-            section="references"
-            title={t("supportGuides.section.references")}
-            help={t("supportGuides.section.referencesHelp")}
-            rows={form.references}
-            adder={
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={Plus}
-                aria-haspopup="dialog"
-                aria-controls={REFERENCE_PICKER_SHEET_ID}
-                disabled={form.references.length >= MAX_GUIDE_REFERENCES}
-                onClick={() => openPicker(REFERENCES_PICKER)}
-              >
-                {t("supportGuides.add.reference")}
-              </Button>
-            }
-            rowTitle={(row) => row.title || row.documentId}
-            onMove={(index, delta) => moveRow("references", index, delta)}
-            onRemove={(index) => removeRow("references", index)}
-            renderRow={(row: ReferenceForm, index) => {
-              const path = (field: string) => `references[${index}].${field}`;
-              return (
-                <FormGrid>
-                  <ReferenceDocumentField
-                    id={domId(path("document_id"))}
-                    reference={row}
-                    error={errorAt(path("document_id"))}
-                  />
-                  <TextareaField
-                    id={domId(path("section_path"))}
-                    className="col-span-full"
-                    width="full"
-                    label={t("supportGuides.field.sectionPath")}
-                    value={row.sectionPath}
-                    rows={2}
-                    onChange={(event) => updateRow("references", index, { sectionPath: event.target.value })}
-                  />
-                  <TextField
-                    id={domId(path("version"))}
-                    width="sm"
-                    label={t("supportGuides.field.version")}
-                    value={row.version}
-                    maxLength={64}
-                    onChange={(event) => updateRow("references", index, { version: event.target.value })}
-                  />
-                  <TextField
-                    id={domId(path("page_ranges"))}
-                    width="sm"
-                    label={t("supportGuides.field.pageRanges")}
-                    helper={t("supportGuides.field.pageRangesHelp")}
-                    value={row.pageRanges}
-                    inputMode="numeric"
-                    error={errorAt(path("page_ranges"))}
-                    onChange={(event) => updateRow("references", index, { pageRanges: event.target.value })}
-                  />
-                  <TextareaField
-                    id={domId(path("sheet_ranges"))}
-                    className="col-span-full"
-                    width="full"
-                    label={t("supportGuides.field.sheetRanges")}
-                    helper={t("supportGuides.field.sheetRangesHelp")}
-                    value={row.sheetRanges}
-                    rows={2}
-                    error={errorAt(path("sheet_ranges"))}
-                    onChange={(event) => updateRow("references", index, { sheetRanges: event.target.value })}
-                  />
-                </FormGrid>
-              );
-            }}
-          />
-
-          <RowsSection
-            section="completion"
-            title={t("supportGuides.section.completion")}
-            help={t("supportGuides.section.completionHelp")}
-            rows={form.completion}
-            addLabel={t("supportGuides.add.completion")}
-            onAdd={() => update({ completion: [...form.completion, newCompletionRow(form)] })}
-            rowTitle={(row) => row.description}
-            onMove={(index, delta) => moveRow("completion", index, delta)}
-            onRemove={(index) => removeRow("completion", index)}
-            renderRow={(row: CompletionForm, index) => {
-              const path = (field: string) => `completion[${index}].${field}`;
-              return (
-                <FormGrid>
-                  <TextField
-                    id={domId(path("id"))}
-                    width="md"
-                    label={t("supportGuides.field.id")}
-                    value={row.id}
-                    maxLength={64}
-                    required
-                    error={errorAt(path("id"))}
-                    onChange={(event) => updateRow("completion", index, { id: event.target.value })}
-                  />
-                  <TextareaField
-                    id={domId(path("description"))}
-                    rows={3}
-                    className="col-span-full"
-                    width="full"
-                    label={t("supportGuides.field.completionDescription")}
-                    value={row.description}
-                    maxLength={2000}
-                    required
-                    error={errorAt(path("description"))}
-                    onChange={(event) => updateRow("completion", index, { description: event.target.value })}
-                  />
-                  <div className="col-span-full">
-                    <TextareaField
-                      id={domId(path("check_method"))}
-                      rows={3}
-                      width="full"
-                      label={t("supportGuides.field.checkMethod")}
-                      value={row.checkMethod}
-                      maxLength={2000}
-                      onChange={(event) => updateRow("completion", index, { checkMethod: event.target.value })}
-                    />
-                  </div>
-                </FormGrid>
-              );
-            }}
-          />
-
-          <FormSection title={t("supportGuides.section.impact")} help={t("supportGuides.section.impactHelp")}>
-            <FormGrid>
-              <SelectField<SupportGuideImpactScope>
-                id={domId("impact.scope")}
-                width="sm"
-                label={t("supportGuides.field.impactScope")}
-                value={form.impactScope}
-                options={SCOPE_OPTIONS}
-                onValueChange={(value) => update({ impactScope: value })}
-              />
-              <SwitchRow
-                id={domId("impact.approval_required")}
-                label={t("supportGuides.field.approvalRequired")}
-                checked={form.approvalRequired}
-                onCheckedChange={(checked) => update({ approvalRequired: checked })}
-              />
-              <div className="col-span-full">
-                <TextareaField
-                  id={domId("impact.approval_note")}
-                  width="full"
-                  label={t("supportGuides.field.approvalNote")}
-                  value={form.approvalNote}
-                  maxLength={2000}
-                  rows={2}
-                  onChange={(event) => update({ approvalNote: event.target.value })}
-                />
-              </div>
-              <div className="col-span-full">
-                <SearchableMultiSelect
-                  id={domId("impact.steps")}
-                  width="lg"
-                  label={t("supportGuides.field.impactSteps")}
-                  helper={t("supportGuides.field.impactStepsHelp")}
-                  options={impactStepOptions}
-                  value={form.impactSteps}
-                  error={errorAt("impact.steps")}
-                  disabled={archived || busy}
-                  onValueChange={(value) => update({ impactSteps: value })}
-                />
-              </div>
-              <TextareaField
-                id={domId("handoff.conditions")}
-                className="col-span-full"
-                width="full"
-                label={t("supportGuides.field.handoffConditions")}
-                helper={t("supportGuides.editor.linesHelp")}
-                value={form.handoffConditions}
-                rows={3}
-                onChange={(event) => update({ handoffConditions: event.target.value })}
-              />
-              {/* 空のときに継承する窓口と、引き継ぎのときの有効な窓口を示す（#2683）。 */}
-              <SupportGuideHandoffContactField
-                id={domId("handoff.contact")}
-                searchAnswerProfileId={searchAnswerProfileId}
-                value={form.handoffContact}
-                onChange={(value) => update({ handoffContact: value })}
-              />
-            </FormGrid>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={Plus}
+                          aria-haspopup="dialog"
+                          aria-controls={REFERENCE_PICKER_SHEET_ID}
+                          disabled={row.references.length >= MAX_STEP_REFERENCES}
+                          onClick={() => setPicker({ stepKey: row.key, open: true })}
+                        >
+                          {t("supportGuides.add.reference")}
+                        </Button>
+                      </div>
+                    </Fieldset>
+                  </FormGrid>
+                </Row>
+              ))}
+            </ol>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Plus}
+              disabled={form.steps.length >= MAX_STEPS}
+              onClick={() => update({ steps: [...form.steps, newStep(form.steps)] })}
+            >
+              {t("supportGuides.add.step")}
+            </Button>
           </FormSection>
+
+          <FormGrid columns={1}>
+            <TextareaField
+              id={fieldId("handoff")}
+              width="full"
+              rows={2}
+              label={t("supportGuides.field.handoff")}
+              placeholder={t("supportGuides.field.handoffPlaceholder")}
+              value={form.handoff}
+              maxLength={2000}
+              onChange={(event) => update({ handoff: event.target.value })}
+            />
+          </FormGrid>
         </div>
       </fieldset>
 
-      {/* カード末尾の操作行（README §4。主操作を先頭に左寄せ、640px 未満は縦に並べる）。 */}
-      <div className="space-y-3 border-t border-border pt-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <Button
-            size="sm"
-            icon={Save}
-            className="w-full sm:w-auto"
-            loading={save.isPending}
-            disabled={archived || (busy && !save.isPending)}
-            onClick={runSave}
-          >
-            {t("supportGuides.save")}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={CheckCheck}
-            className="w-full sm:w-auto"
-            loading={validate.isPending}
-            disabled={!detail || dirty || archived || (busy && !validate.isPending)}
-            onClick={runValidate}
-          >
-            {t("supportGuides.validate")}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={Send}
-            className="w-full sm:w-auto"
-            loading={publish.isPending}
-            disabled={
-              !detail ||
-              dirty ||
-              archived ||
-              !detail.has_unpublished_changes ||
-              (busy && !publish.isPending)
-            }
-            onClick={() => void runPublish()}
-          >
-            {t("supportGuides.publish")}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={X}
-            className="w-full sm:ml-auto sm:w-auto"
-            disabled={busy}
-            onClick={() => void close()}
-          >
-            {t("supportGuides.close")}
-          </Button>
-        </div>
-        {detail && dirty && !archived ? (
-          <p className="text-xs text-fg-muted" data-testid="support-guide-save-first">
-            <MessageText text={t("supportGuides.saveFirst")} />
-          </p>
-        ) : detail && !dirty && !archived && !detail.has_unpublished_changes ? (
-          <p className="text-xs text-fg-muted">{t("supportGuides.upToDate")}</p>
-        ) : null}
-
-        {/* 操作の結果は操作行の直下に出し、次の操作まで残す（UX 契約 messaging.md §10）。 */}
-        <div aria-live="polite" className="space-y-3" data-testid="support-guide-result">
-          {clientIssues.length > 0 ? (
-            <Banner severity="danger" title={t("supportGuides.result.blocked", { count: clientIssues.length })}>
-              <SupportGuideIssueList issues={clientIssues} testId="support-guide-client-issues" />
-            </Banner>
-          ) : null}
-          {failureAt("form")}
-          {check ? (
-            <div className="space-y-3" data-testid="support-guide-check">
-              <CombinedBanner
-                items={[
-                  check.source === "validated" &&
-                    // eslint-disable-next-line banners/success -- 「検査」の操作の結果（messaging.md §10.2 の結果の面）。
-                    check.issues.length === 0 && { id: "valid", severity: "success", children: t("supportGuides.result.valid") },
-                  errors.length > 0 && {
-                    id: "errors",
-                    severity: "danger",
-                    title: t("supportGuides.result.errors", { count: errors.length }),
-                    children: <SupportGuideIssueList issues={errors} testId="support-guide-errors" />,
-                  },
-                  warnings.length > 0 && {
-                    id: "warnings",
-                    severity: "warning",
-                    title: t("supportGuides.result.warnings", { count: warnings.length }),
-                    children: <SupportGuideIssueList issues={warnings} testId="support-guide-warnings" />,
-                  },
-                ]}
-              />
-              {check.issues.length > 0 ? (
-                <p className="text-xs text-fg-muted">
-                  <MessageText text={t(
-                    check.source === "validated"
-                      ? "supportGuides.result.validatedAt"
-                      : "supportGuides.result.savedCheck",
-                  )} />
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      {/* 下書きで試す（#1288）。保存した下書きで回答を作る（公開の版は変えない）。 */}
-      {detail && !archived ? (
-        <SupportGuideDraftTry
-          searchAnswerProfileId={searchAnswerProfileId}
-          detail={detail}
-          dirty={dirty}
-          disabled={busy}
-        />
-      ) : null}
-
-      {/* 資料を選んで足すシート（共通の資料と手順の資料で 1 つ。#5279）。 */}
-      {(() => {
-        const stepIndex = form.steps.findIndex((row) => row.key === pickerTarget);
-        const step = pickerTarget === REFERENCES_PICKER || stepIndex < 0 ? null : form.steps[stepIndex];
-        const references = step ? step.references : form.references;
-        return (
-          <SupportGuideReferencePicker
-            open={picking !== null && (picking === REFERENCES_PICKER || step !== null)}
-            id={REFERENCE_PICKER_SHEET_ID}
-            testId={step ? `support-guide-step-reference-picker-${stepIndex}` : "support-guide-reference-picker"}
-            title={
-              step
-                ? t("supportGuides.referencePicker.stepTitle", { step: stepIndex + 1 })
-                : t("supportGuides.add.reference")
-            }
-            searchAnswerProfileId={searchAnswerProfileId}
-            references={references}
-            maxSelection={(step ? MAX_STEP_REFERENCES : MAX_GUIDE_REFERENCES) - references.length}
-            onAdd={(added) => {
-              if (step) updateRow("steps", stepIndex, { references: [...step.references, ...added] });
-              else update({ references: [...form.references, ...added] });
-              setPicking(null);
-            }}
-            onClose={() => setPicking(null)}
+      {archived ? null : (
+        <div className="space-y-3">
+          <FormActionBar
+            ariaLabel={t("supportGuides.editor.formActions")}
+            testId="support-guide-form-actions"
+            primaryActions={[
+              {
+                id: "save",
+                label: t("supportGuides.save"),
+                icon: Save,
+                loading: save.isPending,
+                disabled: busy && !save.isPending,
+                onClick: runSave,
+              },
+            ]}
+            secondaryActions={[
+              {
+                id: "publish",
+                label: t("supportGuides.publish"),
+                icon: Send,
+                loading: publish.isPending,
+                disabled: (busy && !publish.isPending) || (!dirty && detail?.has_unpublished_changes === false),
+                onClick: runPublish,
+              },
+            ]}
           />
-        );
-      })()}
+          {/* 操作の結果は操作行の直下に出し、次の操作まで残す（UX 契約 messaging.md §10）。 */}
+          <div aria-live="polite" data-testid="support-guide-result">
+            {failureAt("form")}
+          </div>
+        </div>
+      )}
 
       {detail ? (
-        <SupportGuideHistory
-          searchAnswerProfileId={searchAnswerProfileId}
-          detail={detail}
-          viewRevision={viewRevision}
-          onView={(revision) => {
-            // 開く版を替えたら、前に開いていた版の「前の版に戻す」の失敗は消す（別の版の失敗に見える）。
-            setFailure((current) => (current?.origin === "history-view" ? null : current));
-            setViewRevision(revision);
-          }}
-          onRollback={(revision, origin) => void runRollback(revision, origin)}
-          // 「前の版に戻す」の失敗は、押した場所（表の行メニュー・開いた版）の直下に出す（#6212）。
-          tableResult={failureAt("history-table")}
-          viewResult={failureAt("history-view")}
-          rollbackPending={rollback.isPending ? (rollback.variables?.revision ?? null) : null}
-          disabled={busy || archived}
-        />
+        <div className="space-y-3">
+          {archived ? null : (
+            <Disclosure summary={t("supportGuides.try.title")} data-testid="support-guide-try-panel">
+              <SupportGuideDraftTry
+                searchAnswerProfileId={searchAnswerProfileId}
+                detail={detail}
+                dirty={dirty}
+                disabled={busy}
+              />
+            </Disclosure>
+          )}
+          <Disclosure summary={t("supportGuides.history.title")} data-testid="support-guide-history">
+            <SupportGuideHistory
+              searchAnswerProfileId={searchAnswerProfileId}
+              detail={detail}
+              viewRevision={viewRevision}
+              onView={(revision) => {
+                // 開く版を替えたら、前に開いていた版の「この版に戻す」の失敗は消す（別の版の失敗に見える）。
+                setFailure((current) => (current?.origin === "history-view" ? null : current));
+                setViewRevision(revision);
+              }}
+              onRollback={(revision, origin) => void runRollback(revision, origin)}
+              // 「この版に戻す」の失敗は、押した場所（表の行メニュー・開いた版）の直下に出す（#6212）。
+              tableResult={failureAt("history-table")}
+              viewResult={failureAt("history-view")}
+              rollbackPending={rollback.isPending ? (rollback.variables?.revision ?? null) : null}
+              disabled={busy || archived}
+            />
+          </Disclosure>
+        </div>
       ) : null}
+
+      <SupportGuideReferencePicker
+        open={Boolean(picker?.open && pickerStep)}
+        id={REFERENCE_PICKER_SHEET_ID}
+        testId="support-guide-reference-picker"
+        title={t("supportGuides.referencePicker.stepTitle", {
+          step: pickerStep ? form.steps.indexOf(pickerStep) + 1 : 1,
+        })}
+        searchAnswerProfileId={searchAnswerProfileId}
+        references={pickerStep?.references ?? []}
+        maxSelection={MAX_STEP_REFERENCES - (pickerStep?.references.length ?? 0)}
+        onAdd={(added) => {
+          if (pickerStep) updateStep(pickerStep.key, (row) => ({ references: [...row.references, ...added] }));
+          setPicker((current) => current && { ...current, open: false });
+        }}
+        onClose={() => setPicker((current) => current && { ...current, open: false })}
+      />
     </section>
   );
 }
 
-function FormSection({ title, help, children }: { title: string; help: string; children: ReactNode }) {
+function FormSection({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
   return (
     <section className="min-w-0 space-y-3">
       <div className="space-y-0.5">
         <h5 className="text-sm font-semibold text-fg">{title}</h5>
-        <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={help} /></p>
+        {help ? <p className="text-xs leading-relaxed text-fg-muted">{help}</p> : null}
       </div>
       {children}
     </section>
   );
 }
 
-function SwitchRow({
-  id,
-  label,
-  checked,
-  onCheckedChange,
-}: {
-  id: string;
-  label: string;
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 self-end sm:justify-start">
-      <span id={`${id}-label`} className="text-sm text-fg">
-        {label}
-      </span>
-      <Switch id={id} checked={checked} aria-labelledby={`${id}-label`} onCheckedChange={onCheckedChange} />
-    </div>
-  );
-}
-
-/** 資料の文書（選んだ文書の表示名と ID を読み取り専用で出す。文書は「資料を足す」の選択で入れる。#2749）。 */
-function ReferenceDocumentField({
-  id,
-  reference,
-  error,
-}: {
-  id: string;
-  reference: ReferenceForm;
-  error?: string;
-}) {
-  return (
-    <TextField
-      id={id}
-      width="lg"
-      label={t("supportGuides.field.referenceDocument")}
-      value={reference.title || reference.documentId}
-      helper={t("supportGuides.field.referenceDocumentId", { id: reference.documentId })}
-      readOnly
-      error={error}
-    />
-  );
-}
-
-function RowsSection<R extends { key: string }>({
-  section,
-  title,
-  help,
-  rows,
-  addLabel,
-  onAdd,
-  adder,
-  rowTitle,
+/** 確認・手順の 1 行（名前と、並べ替え・消す操作）。 */
+function Row({
+  name,
   onMove,
   onRemove,
-  renderRow,
+  children,
 }: {
-  section: GuideRowSection;
-  title: string;
-  help: string;
-  rows: readonly R[];
-  /** 行を足す操作。`adder` を渡したときは、ボタンの代わりにそれを出す（資料は文書を選んで足す）。 */
-  addLabel?: string;
-  onAdd?: () => void;
-  adder?: ReactNode;
-  rowTitle: (row: R) => string;
-  onMove: (index: number, delta: number) => void;
-  onRemove: (index: number) => void;
-  renderRow: (row: R, index: number) => ReactNode;
+  name: string;
+  onMove?: { up?: () => void; down?: () => void };
+  onRemove?: () => void;
+  children: ReactNode;
 }) {
   return (
-    <FormSection title={title} help={help}>
-      {rows.length === 0 ? <p className="text-xs text-fg-muted">{t("supportGuides.row.empty")}</p> : null}
-      <ol className="space-y-3" data-testid={`support-guide-${section}`}>
-        {rows.map((row, index) => {
-          const name = t(ROW_LABEL[section], { n: index + 1 });
-          const subtitle = rowTitle(row).trim();
-          return (
-            <li
-              key={row.key}
-              className="min-w-0 space-y-3 rounded-md border border-border bg-surface p-3"
-              aria-label={name}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <p className="min-w-0 flex-1 truncate text-sm font-medium text-fg">
-                  {name}
-                  {subtitle ? <span className="font-normal text-fg-muted">「{subtitle}」</span> : null}
-                </p>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon={ArrowUp}
-                  aria-label={t("supportGuides.row.moveUp", { name })}
-                  disabled={index === 0}
-                  onClick={() => onMove(index, -1)}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon={ArrowDown}
-                  aria-label={t("supportGuides.row.moveDown", { name })}
-                  disabled={index === rows.length - 1}
-                  onClick={() => onMove(index, 1)}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  tone="danger"
-                  iconOnly
-                  icon={Trash2}
-                  aria-label={t("supportGuides.row.remove", { name })}
-                  onClick={() => onRemove(index)}
-                />
-              </div>
-              {renderRow(row, index)}
-            </li>
-          );
-        })}
-      </ol>
-      {adder ?? (
-        <Button size="sm" variant="secondary" icon={Plus} onClick={onAdd}>
-          {addLabel}
-        </Button>
-      )}
-    </FormSection>
+    <li className="min-w-0 space-y-3 rounded-md border border-border bg-surface p-3" aria-label={name}>
+      <div className="flex min-w-0 items-center gap-2">
+        <p className="min-w-0 flex-1 text-sm font-medium text-fg">{name}</p>
+        {onMove ? (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon={ArrowUp}
+              aria-label={t("supportGuides.row.moveUp", { name })}
+              disabled={!onMove.up}
+              onClick={onMove.up}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon={ArrowDown}
+              aria-label={t("supportGuides.row.moveDown", { name })}
+              disabled={!onMove.down}
+              onClick={onMove.down}
+            />
+          </>
+        ) : null}
+        <Button
+          size="sm"
+          variant="ghost"
+          tone="danger"
+          iconOnly
+          className="shrink-0"
+          icon={Trash2}
+          aria-label={t("supportGuides.row.remove", { name })}
+          disabled={!onRemove}
+          onClick={onRemove}
+        />
+      </div>
+      {children}
+    </li>
   );
 }
 
@@ -1702,11 +1017,8 @@ function SupportGuideHistory({
   // ガイドごとに 1 ページ目から。ページと表示件数は作業状態に残す（#1891）。
   const paging = useClientListPaging("supportGuides.revisionsPaging", `${searchAnswerProfileId}:${detail.guide_id}`);
   return (
-    <section className="min-w-0 space-y-3 border-t border-border pt-4" aria-labelledby="support-guide-history">
-      <div className="space-y-0.5">
-        <h5 id="support-guide-history" className="text-sm font-semibold text-fg">
-          {t("supportGuides.history.title")}
-        </h5>
+    <div className="min-w-0 space-y-3">
+      <div>
         {/* 公開の履歴は直近 N 版（RAG_SUPPORT_GUIDE_MAX_PUBLISHED_REVISIONS。公開中の版は常に残る。#2356）。 */}
         {detail.max_published_revisions ? (
           <p className="text-xs leading-relaxed text-fg-muted">
@@ -1795,9 +1107,9 @@ function SupportGuideHistory({
           data-testid="support-guide-revision-view"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h6 id="support-guide-revision-view" className="text-sm font-semibold text-fg">
+            <h5 id="support-guide-revision-view" className="text-sm font-semibold text-fg">
               {t("supportGuides.history.viewTitle", { revision: viewRevision })}
-            </h6>
+            </h5>
             <div className="flex flex-wrap gap-2">
               {viewRevision !== detail.published_revision ? (
                 <Button
@@ -1835,6 +1147,6 @@ function SupportGuideHistory({
           )}
         </section>
       ) : null}
-    </section>
+    </div>
   );
 }

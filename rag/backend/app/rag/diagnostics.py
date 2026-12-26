@@ -140,14 +140,6 @@ def rag_config_fingerprint(settings: Settings | None = None) -> str:
         "runtime_terms_search_enabled": resolved_settings.rag_runtime_terms_search_enabled,
         "runtime_terms_answer_enabled": resolved_settings.rag_runtime_terms_answer_enabled,
         "support_guide_enabled": resolved_settings.rag_support_guide_enabled,
-        "support_guide_semantic_match_enabled": (
-            resolved_settings.rag_support_guide_semantic_match_enabled
-        ),
-        "support_guide_semantic_threshold": resolved_settings.rag_support_guide_semantic_threshold,
-        "support_guide_close_match_clarification_enabled": (
-            resolved_settings.rag_support_guide_close_match_clarification_enabled
-        ),
-        "support_guide_close_match_margin": resolved_settings.rag_support_guide_close_match_margin,
         # Wiki の検索の経路(#4941)。使用・辿りの上限・時間の上限。候補数・類似度と関連度の下限・
         # 起点数は通常検索の設定を使う(#5831)。
         "wiki_search": {

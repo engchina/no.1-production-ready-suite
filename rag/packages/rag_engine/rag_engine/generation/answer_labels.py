@@ -42,11 +42,10 @@ class AnswerLabels:
     quote_template: str
     # 小問ごとの見出しの型（{label} に小問の印、{text} に小問の文。#2399）。
     subquestion_heading_template: str
-    # 設定の窓口・引き継ぐ条件・承認。{title} に業務ガイドの題名、{contact} に窓口、{conditions} に条件、{note} に承認の補足）。
+    # 窓口・人へ引き継ぐ場合。{title} に業務ガイドの題名、{contact} に窓口、{conditions} に引き継ぐ場合。
     guide_notes_section: str
     guide_notes_note_template: str
     guide_handoff_template: str
-    guide_approval_template: str
     guide_acquisition_incomplete_template: str
     # 冒頭の回答の表の右端の出典の列名と、「資料をもとに導いた結論」で表の題の下に出す案内（#4812）。
     table_source_column: str
@@ -91,9 +90,6 @@ class AnswerLabels:
 
     def guide_handoff(self, contact: str, conditions: str) -> str:
         return self.guide_handoff_template.format(contact=contact, conditions=conditions)
-
-    def guide_approval(self, note: str) -> str:
-        return self.guide_approval_template.format(note=note).strip()
 
 
 def _build(pack: LanguagePack) -> AnswerLabels:
@@ -159,7 +155,6 @@ def _build(pack: LanguagePack) -> AnswerLabels:
         guide_notes_section=text("guide_notes_section"),
         guide_notes_note_template=text("guide_notes_note_template"),
         guide_handoff_template=text("guide_handoff_template"),
-        guide_approval_template=text("guide_approval_template"),
         guide_acquisition_incomplete_template=text("guide_acquisition_incomplete_template"),
         table_source_column=text("table_source_column"),
         table_above_note=text("table_above_note"),

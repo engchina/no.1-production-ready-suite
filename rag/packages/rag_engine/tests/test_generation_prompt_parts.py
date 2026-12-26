@@ -255,9 +255,9 @@ def test_reading_rules_name_only_fields_the_response_schema_has() -> None:
 def test_guide_rules_name_only_fields_the_response_schema_has() -> None:
     """業務ガイドの扱いは、応答 schema に無い項目へ書くよう指示しない（#6166）。"""
     draft_only = _names_the_response_schema_lacks()
-    # 実際の入力（業務ガイドの要求範囲と分岐の補足がある）の読み方の Step と、業務ガイドの扱いのすべての行。
+    # 実際の入力（業務ガイドの要求範囲がある）の読み方の Step と、業務ガイドの扱いのすべての行。
     scope = ({"guide_id": "synthetic-guide", "step_id": "open", "title": "画面を開く", "required": True},)
-    reading_step = _rendered([span()], guide_task_scope=scope, guide_condition_notices=("合成の補足",))[3]
+    reading_step = _rendered([span()], guide_task_scope=scope)[3]
     for key in grounded.reading_line_keys(grounded.GUIDE_RULES_PROMPT):
         assert f"- {key}: " in reading_step, key
     for text in (reading_step, grounded.GUIDE_RULES_PROMPT):

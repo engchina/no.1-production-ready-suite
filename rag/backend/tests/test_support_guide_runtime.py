@@ -1,4 +1,4 @@
-"""業務ガイドを回答に使う（#1238）。照合・条件の状態・進め方・確認・MCP。
+"""業務ガイドを回答に使う（#1238・D-7229）。場合分け・進め方・確認・回答の材料・MCP。
 
 内容は架空の「サンプル業務ポータル」の例だけを使う。
 """
@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -20,719 +19,230 @@ from rag_engine.knowledge.runtime_knowledge import (
 )
 
 from app.api.routes import search as search_route
-from app.api.routes import search_answer_profile_knowledge as knowledge_route
-from app.config import get_settings
-from app.main import app
 from app.mcp import tools as mcp_tools
-from app.rag import support_guide_runtime
+from app.rag.answer_engine import guide_step_plan as engine_guide_step_plan
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.rag.support_guide_runtime import (
     GUIDE_LOAD_FAILED_KEY,
     GUIDE_PREVIEW_KEY,
     GUIDE_PREVIEW_TRACE_PREFIX,
+    GuideAnswer,
+    GuideMatch,
     GuidePreview,
-    applicability_status,
     apply_guide_to_diagnostics,
-    build_guide_context,
-    clarification_questions,
+    condition_id,
     guide_clarification,
     guide_clarification_record,
     guide_rule,
+    guide_settings,
     guide_short_circuit_outcome,
-    impact_applies,
+    guide_step_plan,
     is_guide_preview_record,
     is_guide_preview_trace,
-    match_guide,
     resolve_guide_clarification,
-    short_circuit_answer,
-    visible_plan,
     with_draft,
     with_guide_rule,
 )
-from app.schemas.search import SearchDiagnostics, SearchRequest, SearchResponse
+from app.schemas.search import SearchDiagnostics, SearchResponse
 from app.schemas.support_guide import SupportGuideContent
-from tests.search_answer_profile_support import FakeKnowledgeOracle
-from tests.support import AsgiTestClient
+from tests.support_guide_support import GUIDES, grant_guide
 from tests.test_mcp_api import _call, _token, auth  # noqa: F401 - fixture を使う
 
-client = AsgiTestClient(app)
+TARGET = condition_id("g-grant", "q1")
 
 
-def _ranked(
-    guides: Any,
-    query: Any,
-    provided: dict[str, str] | None = None,
+def _match(
+    content: SupportGuideContent | None = None,
     *,
-    limit: int = 3,
-    context: Any = None,
-) -> list[support_guide_runtime.GuideMatch]:
-    """点の高い順の候補（選ぶ前の並び。#5352 で MCP の rank_guides を消したのでテストで並べる）。"""
-    parsed = support_guide_runtime._as_query(query)  # noqa: SLF001 - 並びを確かめる
-    return [
-        support_guide_runtime._match(item, parsed.text, provided or {}, interactive=False)  # noqa: SLF001
-        for item in support_guide_runtime._candidates(guides, parsed, None, context)[:limit]  # noqa: SLF001
-    ]
-
-
-def grant_guide(**overrides: Any) -> SupportGuideContent:
-    payload: dict[str, Any] = {
-        "title": "アクセス権限を付与する",
-        "goal": {
-            "expected_result": "対象の利用者が機能を使える",
-            "intent_examples": ["アクセス権限を付与したい"],
-            "match_terms": ["権限を付与", "アクセス権限"],
-        },
-        "conditions": [
-            {
-                "id": "target",
-                "label": "付与先",
-                "allowed_values": ["個別", "グループ"],
-                "question": "権限は個別の利用者とグループのどちらに付けますか？",
-            },
-            {
-                "id": "approved",
-                "label": "部門長の承認",
-                "type": "boolean",
-                "required": False,
-                "unknown_handling": "branch",
-            },
-        ],
-        "steps": [
-            {"id": "open", "title": "詳細画面の権限タブを開く", "retrieval_hints": ["権限タブ"]},
-            {"id": "grant", "title": "権限を選んで付与する", "depends_on": ["open"]},
-        ],
-        "branches": [
-            {
-                "id": "b1",
-                "when": {"condition_id": "target", "values": ["グループ"]},
-                "goto_step": "grant",
-                "note": "承認を得てから",
-            },
-        ],
-        "impact": {"scope": "group", "approval_required": True},
-        "handoff": {"conditions": ["承認者が不在"], "contact": "サポート窓口"},
-    }
-    payload.update(overrides)
-    return SupportGuideContent.model_validate(payload)
-
-
-def export_guide() -> SupportGuideContent:
-    return SupportGuideContent.model_validate(
-        {
-            "title": "地域別集計表を出力する",
-            "goal": {"expected_result": "集計表を得る", "match_terms": ["地域別集計表"]},
-            "steps": [{"id": "s1", "title": "集計メニューから出力する"}],
-        }
+    interactive: bool = False,
+    **answers: str,
+) -> GuideMatch:
+    """``q1="o2"`` のように、確認の答えを選択肢の id で渡す。"""
+    content = content or grant_guide()
+    options = {q.id: {o.id: o for o in q.options} for q in content.questions}
+    return GuideMatch(
+        "g-grant",
+        2,
+        content,
+        {key: GuideAnswer(options[key][value], "user") for key, value in answers.items()},
+        interactive,
     )
 
 
-GUIDES = [("g-grant", 2, grant_guide()), ("g-export", 1, export_guide())]
+# ---- この場合だけ ---------------------------------------------------------------------------
 
 
-# ---- 照合と条件 --------------------------------------------------------------------------
+def _two_questions() -> SupportGuideContent:
+    def question(number: int) -> dict[str, Any]:
+        return {
+            "id": f"q{number}",
+            "question": f"確認 {number}",
+            "options": [{"id": f"o{i}", "label": f"値 {i}"} for i in (1, 2, 3)],
+        }
 
-
-def test_match_picks_the_best_guide_and_reads_conditions() -> None:
-    match = match_guide(GUIDES, "アクセス権限を付与したいです")
-    assert match is not None
-    assert (match.guide_id, match.revision) == ("g-grant", 2)
-    # 付与先が分からず、確かめる（承認は必須でないので聞かない）。
-    assert match.decision == "clarify"
-    assert [condition.id for condition in match.unknown] == ["target"]
-
-    # 質問に選択肢の語が 1 つだけ出れば既知。
-    known = match_guide(GUIDES, "グループにアクセス権限を付与したい")
-    assert known is not None and known.decision == "answer"
-    assert known.summary()["known_conditions"][0] == {
-        "id": "target",
-        "label": "付与先",
-        "value": "グループ",
-        "source": "question",
-        "state": "known",
-    }
-    # 両方出たら決めつけない（矛盾。#1278 で別に確かめる）。
-    assert match_guide(GUIDES, "個別とグループの権限を付与したい").decision == "clarify"  # type: ignore[union-attr]
-    # 渡した値（確認の答え）を優先する。不正な値は使わない。
-    assert match_guide(GUIDES, "権限を付与", {"target": "個別"}).decision == "answer"  # type: ignore[union-attr]
-    assert match_guide(GUIDES, "権限を付与", {"target": "全員"}).decision == "clarify"  # type: ignore[union-attr]
-    # 言い換え（value_aliases）が質問に出れば、その選択肢が分かっているとみなす。
-    aliased = [
-        (
-            "g-a",
-            1,
-            grant_guide(
-                conditions=[
-                    {
-                        "id": "target",
-                        "label": "付与先",
-                        "allowed_values": ["個別", "グループ"],
-                        "question": "どちらですか？",
-                        "value_aliases": {"個別": ["検証用アカウント"]},
-                    }
-                ]
-            ),
-        )
-    ]
-    by_alias = match_guide(aliased, "検証用アカウントにアクセス権限を付与したい")
-    assert by_alias is not None and by_alias.decision == "answer"
-    assert by_alias.summary()["known_conditions"][0]["value"] == "個別"
-    # チャット（送信の前に確かめる）では、残った不明の条件は分岐で答える。
-    assert match_guide(GUIDES, "権限を付与", interactive=True).decision == "branch"  # type: ignore[union-attr]
-
-    assert match_guide(GUIDES, "パスワードの長さは？") is None
-    expired = [("g-old", 1, grant_guide(applicability={"effective_to": "2026-01-01"}))]
-    assert match_guide(expired, "権限を付与", today=date(2026, 10, 7)) is None
-
-
-def test_handoff_and_ranking() -> None:
-    handoff = grant_guide(
-        conditions=[
+    return grant_guide(
+        questions=[question(1), question(2), question(3)],
+        steps=[
+            {"id": "all", "instruction": "全部の場合"},
             {
-                "id": "target",
-                "label": "付与先",
-                "allowed_values": ["個別", "グループ"],
-                "unknown_handling": "handoff",
-            }
+                "id": "case",
+                "instruction": "確認 1 が値 1 か値 2 で、確認 2 が値 1 の場合",
+                "cases": [
+                    {"question_id": "q1", "option_id": "o1"},
+                    {"question_id": "q1", "option_id": "o2"},
+                    {"question_id": "q2", "option_id": "o1"},
+                ],
+            },
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("answers", "applies"),
+    [
+        ({}, None),
+        ({"q1": "o2"}, None),
+        ({"q1": "o2", "q2": "o1"}, True),
+        ({"q1": "o3"}, False),
+        ({"q1": "o1", "q2": "o2"}, False),
+    ],
+)
+def test_same_question_is_or_and_different_questions_are_and(
+    answers: dict[str, str], applies: bool | None
+) -> None:
+    match = _match(_two_questions(), **answers)
+    assert match.applies(match.content.steps[0]) is True
+    assert match.applies(match.content.steps[1]) is applies
+    assert [step.id for step, _ in match.steps] == (
+        ["all"] if applies is False else ["all", "case"]
+    )
+
+
+def test_question_that_no_longer_changes_the_steps_is_not_asked() -> None:
+    content = _two_questions()
+    # q3 はどの手順も使わないが、利用者が書いた確認なので尋ねる。
+    assert [q.id for q in _match(content).unknown] == ["q1", "q2", "q3"]
+    # q1 で手順が外れたら、その手順だけが使う q2 は尋ねない。
+    assert [q.id for q in _match(content, q1="o3").unknown] == ["q3"]
+
+
+def test_decision_is_answer_clarify_or_branch() -> None:
+    assert _match(q1="o2").decision == "answer"
+    assert _match().decision == "clarify"
+    assert _match(interactive=True).decision == "branch"
+    assert GuideMatch(*GUIDES[1]).decision == "answer"
+
+
+# ---- 回答の材料 ------------------------------------------------------------------------------
+
+
+def test_rule_drops_other_cases_and_marks_undecided_steps() -> None:
+    known = guide_rule(_match(q1="o1"))["content"]
+    assert "部門長の承認" not in known
+    assert "手順 1（s1）. 詳細画面の権限タブを開く\n手順 2（s3）. 権限を選んで付与する" in known
+    assert "「個別の利用者」以外の場合に限った手順・注意は答えに含めない。" in known
+    assert "分かっていない条件" not in known
+
+    unknown = guide_rule(_match(interactive=True))["content"]
+    assert "場合ごとに分けて示す" in unknown and "個別の利用者／グループ" in unknown
+    question = grant_guide().questions[0].question
+    assert f"手順 2（s2）（「{question}」が「グループ」のときだけ）. 部門長の承認を得る" in unknown
+    assert "人へ引き継ぐ場合: 承認者が不在のとき。" in unknown
+
+
+def test_long_rule_reaches_the_generation_input_to_its_last_line(tmp_path: Path) -> None:
+    """800 字を超える業務ガイドのルールも、最後の制約の行まで生成の入力に渡す（#3838）。"""
+    guide = grant_guide(
+        steps=[
+            {"id": f"s{index}", "instruction": f"合成の手順 {index} の操作を行う。" * 5}
+            for index in range(1, 13)
         ]
     )
-    match = match_guide([("g", 1, handoff)], "権限を付与したい")
-    assert match is not None and match.decision == "handoff"
-    assert "サポート窓口へお問い合わせください" in short_circuit_answer(match)
-
-    ranked = _ranked(GUIDES, "アクセス権限を付与して地域別集計表も出したい", limit=5)
-    assert [item.guide_id for item in ranked] == ["g-grant", "g-export"]
-    assert _ranked(GUIDES, "アクセス権限を付与", limit=1)[0].guide_id == "g-grant"
-
-
-def test_guide_becomes_a_pinned_rule_with_steps_and_hints() -> None:
-    match = match_guide(GUIDES, "グループにアクセス権限を付与したい")
-    assert match is not None
-    rule = guide_rule(match)
-    assert rule["tags"] == ["pinned", "support_guide"]
-    assert rule["triggers"] == ["権限タブ"]
-    assert "分かっている条件: 付与先=グループ" in rule["content"]
-    # 別の場合に限った資料の記載だけを外し、残った手順そのものを外す指示は出さない（#2813）。
-    assert (
-        "資料にある、付与先が「グループ」以外の場合に限った手順・注意は答えに含めない。"
-        in rule["content"]
-    )
-    assert "当たる場合の手順・注意だけを答え" not in rule["content"]
-    assert "手順 2（grant）. 権限を選んで付与する（open の後）" in rule["content"]
-    assert "必要な根拠:" not in rule["content"]
-    assert "実施の前に承認が要る" in rule["content"]
-    payload = with_guide_rule({"terms": [{"term": "x"}], "rules": [{"id": "r1"}]}, match)
-    # 登録ルールは無い（#4799）。payload に残った rules は引き継がず、業務ガイドのルールだけにする。
-    assert [item["id"] for item in payload["rules"]] == ["guide-g-grant"]
-    assert payload["terms"] == [{"term": "x"}]
-
-
-def test_long_guide_rule_reaches_the_generation_input_to_its_last_line(tmp_path: Path) -> None:
-    """800 字を超える業務ガイドのルールも、最後の制約の行まで生成の入力に渡す（#3838）。"""
-    steps = [{"id": "open", "title": "詳細画面の権限タブを開く", "retrieval_hints": ["権限タブ"]}]
-    steps += [
-        {
-            "id": f"s{index}",
-            "title": f"合成の手順 {index} の操作を行う",
-            "depends_on": ["open"],
-            "purpose": f"合成の目的 {index} を満たす",
-            "done_when": f"合成の画面 {index} に完了が表示される",
-        }
-        for index in range(1, 12)
-    ]
-    steps.append({"id": "grant", "title": "権限を選んで付与する", "depends_on": ["open"]})
-    guide = grant_guide(
-        steps=steps,
-        completion=[
-            {
-                "id": "c1",
-                "description": "合成の完了の状態になる",
-                "check_method": "合成の一覧で状態を確かめる",
-            }
-        ],
-    )
-    match = match_guide([("g-long", 1, guide)], "グループにアクセス権限を付与したい")
-    assert match is not None
+    match = _match(guide, q1="o2")
     rule = guide_rule(match)
     assert len(rule["content"]) > MAX_TEXT_CHARS
+    payload = with_guide_rule({"terms": [{"term": "x"}]}, match)
+    assert payload["terms"] == [{"term": "x"}]
     (tmp_path / RUNTIME_KNOWLEDGE_FILE_NAME).write_text(
-        json.dumps(with_guide_rule({}, match), ensure_ascii=False), encoding="utf-8"
+        json.dumps({**payload, "terms": []}, ensure_ascii=False), encoding="utf-8"
     )
-    prompt = build_runtime_knowledge_context(
-        "グループにアクセス権限を付与したい", tmp_path
-    ).prompt_context()
+    prompt = build_runtime_knowledge_context("権限を付与したい", tmp_path).prompt_context()
     assert "[Runtime Glossary / Rules]" in prompt
-    lines = rule["content"].split("\n")
-    for prefix in ("完了の条件", "人へ引き継ぐ条件", "資料で確かめられない"):
-        assert any(line.startswith(prefix) for line in lines)
     # 読み込みは NFKC で正規化し、改行を空白に畳む（他のルールと同じ）。行は落とさない。
-    for line in lines:
+    for line in rule["content"].split("\n"):
         assert " ".join(unicodedata.normalize("NFKC", line).split()) in prompt
 
 
-def test_guide_rule_includes_only_visible_step_evidence_requirements() -> None:
-    content = grant_guide(
-        steps=[
-            {
-                "id": "open",
-                "title": "詳細画面を開く",
-                "evidence_requirements": ["入口のメニュー", "対象を選択する条件"],
-            },
-            {
-                "id": "grant",
-                "title": "グループの権限を付与する",
-                "depends_on": ["open"],
-                "evidence_requirements": ["グループの承認者"],
-            },
-        ]
-    )
-    single = match_guide([("g", 1, content)], "個別の利用者にアクセス権限を付与したい")
-    assert single is not None
-    single_text = guide_rule(single)["content"]
-    for requirement in content.steps[0].evidence_requirements:
-        assert single_text.count(requirement) == 1
-    assert "グループの承認者" not in single_text
-
-    group = match_guide([("g", 1, content)], "グループにアクセス権限を付与したい")
-    assert group is not None
-    group_text = guide_rule(group)["content"]
-    assert group_text.count("グループの承認者") == 1
-    assert group_text.index("対象を選択する条件") < group_text.index("手順 2（grant）")
-    assert group_text.index("手順 2（grant）") < group_text.index("グループの承認者")
-
-
-def test_short_circuit_and_diagnostics() -> None:
-    match = match_guide(GUIDES, "アクセス権限を付与したい")
-    assert match is not None
-    questions = clarification_questions(match)
-    assert questions == [
+def test_step_plan_and_notices_reach_the_engine() -> None:
+    plan = guide_step_plan(_match())
+    assert [(step["id"], step["title"], step["required"]) for step in plan] == [
+        ("s1", "詳細画面の権限タブを開く", True),
+        ("s2", "部門長の承認を得る", False),
+        ("s3", "権限を選んで付与する", True),
+    ]
+    assert plan[0]["purpose"] == ""
+    assert plan[1]["purpose"] == "部門長の承認を得る\n承認の前に付与しない。"
+    # 資料の無い手順は絞り込まない（プロファイルのナレッジベースの、見られる資料の全体）。
+    assert plan[0]["references"] == []
+    assert plan[1]["references"] == [
         {
-            "condition_id": "target",
-            "label": "付与先",
-            "question": "権限は個別の利用者とグループのどちらに付けますか？",
-            "options": ["個別", "グループ"],
+            "document_id": "doc-1",
+            "title": "運用手順書",
+            "page_ranges": [{"page_start": 3, "page_end": 3}],
+            "sheet_ranges": [],
         }
     ]
-    guide = {
-        **match.summary(),
-        "clarifications": questions,
-        "short_answer": short_circuit_answer(match),
-    }
-    outcome = guide_short_circuit_outcome(guide)
+    assert [step["id"] for step in guide_step_plan(_match(q1="o1"))] == ["s1", "s3"]
+
+    settings = guide_settings(_match(interactive=True), contact="窓口 X")
+    assert settings["notices"] == {"contact": "窓口 X", "handoff": "承認者が不在のとき。"}
+    assert settings["short_answer"] == "" and "draft" not in settings
+    engine_plan = engine_guide_step_plan(settings)
+    assert engine_plan is not None
+    assert engine_plan.optional_step_ids == ("s2",)
+    assert (engine_plan.title, engine_plan.contact) == (grant_guide().title, "窓口 X")
+
+
+# ---- 確認 ----------------------------------------------------------------------------------
+
+
+def test_short_circuit_returns_the_questions_without_an_answer() -> None:
+    outcome = guide_short_circuit_outcome(guide_settings(_match(), contact="窓口 X"))
     assert outcome.citations == []
-    assert outcome.diagnostics["outcome"] == "needs_clarification"
-    assert outcome.diagnostics["envelope"]["clarifications"] == questions
-    assert outcome.diagnostics["guide"]["guide_id"] == "g-grant"
-    assert "（個別／グループ）" in outcome.answer
-
-    branch = {
-        **match.summary(),
-        "decision": "branch",
-        "unknown_conditions": [{"id": "target", "label": "付与先", "handling": "ask"}],
-    }
-    diagnostics: dict[str, Any] = {
-        "outcome": "answered",
-        "envelope": {"outcome": "answered", "conditions": []},
-    }
-    apply_guide_to_diagnostics(diagnostics, branch)
-    assert diagnostics["outcome"] == "conditional"
-    assert diagnostics["envelope"]["conditions"] == ["付与先"]
-    assert diagnostics["envelope"]["guide"]["revision"] == 2
-
-
-def test_chat_clarification_round_trip() -> None:
-    match = match_guide(GUIDES, "アクセス権限を付与したい")
-    assert match is not None
-    found = guide_clarification(match)
-    assert found is not None
-    guide_condition_id, title, clarification = found
-    assert (guide_condition_id, title) == ("guide:g-grant:target", "アクセス権限を付与する")
-    assert [option.label for option in clarification.options] == ["個別", "グループ"]
-    assert clarification.multiple is False
-    resolved = resolve_guide_clarification(GUIDES, guide_condition_id, ["o2"])
-    assert resolved is not None
-    conditions, context = resolved
-    assert conditions == {"target": "グループ"}
-    assert "選んだ答え: グループ" in context
-    assert resolve_guide_clarification(GUIDES, guide_condition_id, ["o9"]) is None
-    assert resolve_guide_clarification(GUIDES, "guide:missing:target", ["o1"]) is None
-    assert resolve_guide_clarification(GUIDES, "R1", ["o1"]) is None
-
-
-def test_guide_clarification_accepts_other_text_without_setting_the_value() -> None:
-    """業務ガイドの確認にも「その他（自由入力）」を出す（#1839）。値には当てはめず前提の文で渡す。"""
-    match = match_guide(GUIDES, "アクセス権限を付与したい")
-    assert match is not None
-    found = guide_clarification(match)
-    assert found is not None
-    guide_condition_id, _title, clarification = found
-    assert clarification.allow_other is True
-    resolved = resolve_guide_clarification(GUIDES, guide_condition_id, [], "部署の共有フォルダ")
-    assert resolved is not None
-    conditions, context = resolved
-    assert conditions == {}
-    assert "その他（利用者の入力）: 部署の共有フォルダ" in context
-    assert "当てはまる値を確かめる" in context
-    both = resolve_guide_clarification(GUIDES, guide_condition_id, ["o1"], "急ぎ")
-    assert both is not None
-    assert both[0] == {"target": "個別"}
-    assert "その他（利用者の入力）: 急ぎ" in both[1]
-    assert resolve_guide_clarification(GUIDES, guide_condition_id, [], "  ") is None
-
-
-def test_guide_clarification_record_for_the_conversation() -> None:
-    """会話に残す「回答前に確認した内容」（#1839）。"""
-    match = match_guide(GUIDES, "アクセス権限を付与したい")
-    assert match is not None
-    found = guide_clarification(match)
-    assert found is not None
-    guide_condition_id, _title, clarification = found
-    record = guide_clarification_record(GUIDES, guide_condition_id, ["o2"], "急ぎ")
-    assert record == {
-        "outcome": "answered",
-        "entries": [
-            {"prompt": clarification.question, "selected": ["グループ"], "other_text": "急ぎ"}
-        ],
-    }
-    assert guide_clarification_record(GUIDES, guide_condition_id, None) == {
-        "outcome": "skipped",
-        "entries": [{"prompt": clarification.question}],
-    }
-    assert guide_clarification_record(GUIDES, "guide:missing:target", None) is None
-
-
-def test_guide_clarification_record_marks_free_text_conditions() -> None:
-    """決まった選択肢の無い条件（text）の答えは、記録に `free_text_only` を残す（#3410）。"""
-    guide = grant_guide(
-        conditions=[{"id": "name", "label": "対象の名前", "type": "text", "question": "名前は？"}]
-    )
-    record = guide_clarification_record([("g-text", 1, guide)], "guide:g-text:name", [], " 名前 A ")
-    assert record == {
-        "outcome": "answered",
-        "entries": [
-            {"prompt": "名前は？", "selected": [], "other_text": "名前 A", "free_text_only": True}
-        ],
-    }
-    # 選択肢のある条件（enum・boolean）は付けない（自由入力の答えは「その他: 」のまま）。
-    enum = guide_clarification_record(GUIDES, "guide:g-grant:target", [], "その他の値")
-    assert enum == {
-        "outcome": "answered",
-        "entries": [
-            {
-                "prompt": "権限は個別の利用者とグループのどちらに付けますか？",
-                "selected": [],
-                "other_text": "その他の値",
-            }
-        ],
-    }
-
-
-# ---- 適用範囲・条件の出所・矛盾・分岐の絞り込み（#1278） ---------------------------------
-
-
-def _scoped(guide_id: str, **applicability: Any) -> tuple[str, int, SupportGuideContent]:
-    return (guide_id, 1, grant_guide(applicability=applicability))
-
-
-def test_applicability_excludes_guides_named_out_of_scope() -> None:
-    hr = _scoped("g-hr", business_domains=["人事"], versions=["v2"], object_types=["アカウント"])
-    # 手がかりが無い項目は確かめていない（unverified）として使い、要約に出す。
-    match = match_guide([hr], "グループにアクセス権限を付与したい")
-    assert match is not None
-    assert match.applicability == {
-        "business_domains": "unverified",
-        "object_types": "unverified",
-        "versions": "unverified",
-    }
-    assert match.summary()["applicability"]["business_domains"] == "unverified"
-    rule = guide_rule(match)["content"]
-    assert "適用範囲のうち質問から確かめられていない項目: 業務（人事）" in rule
-    assert "資料・システムの版（v2）" in rule
-
-    # 質問・絞り込みが名指しした値と合えば matched、別の値だけを名指ししていれば使わない。
-    named = match_guide([hr], "人事のアカウントにアクセス権限を付与したい（v2）")
-    assert named is not None
-    assert named.applicability == {
-        "business_domains": "matched",
-        "object_types": "matched",
-        "versions": "matched",
-    }
-    context = build_guide_context(
-        "経理のアクセス権限を付与したい", [hr], business_vocabulary=["人事", "経理"]
-    )
-    assert context.business_domains == frozenset({"経理"})
-    assert match_guide([hr], "経理のアクセス権限を付与したい", context=context) is None
-    # 英数字の版は語の途中に当てない（v2 を v20 の中に見つけない）。v20 だけなら版は名指しなし。
-    v20 = build_guide_context("v20 でアクセス権限を付与したい", [hr])
-    assert v20.versions == frozenset()
-    # 絞り込み（large_category・document_version）も手がかりにする。
-    filtered = build_guide_context(
-        "アクセス権限を付与したい",
-        [hr],
-        filters={"large_category": "人事", "document_version": "V3"},
-    )
-    assert (filtered.business_domains, filtered.versions) == (
-        frozenset({"人事"}),
-        frozenset({"v3"}),
-    )
-    assert match_guide([hr], "アクセス権限を付与したい", context=filtered) is None
-
-    # 空の項目は「このプロファイルの中」で制限なし（状態に出さない）。
-    unscoped = match_guide(GUIDES, "経理のアクセス権限を付与したい", context=context)
-    assert unscoped is not None and unscoped.applicability == {}
-    # rank_guides も同じ判定（範囲の外のガイドを返さない）。
-    ranked = _ranked([hr, *GUIDES], "経理のアクセス権限を付与", context=context)
-    assert [item.guide_id for item in ranked] == ["g-grant"]
-
-
-def test_guide_domain_with_other_number_is_another_domain() -> None:
-    """先頭の番号だけが違う業務は別の業務として比べる（D-7071）。"""
-    guide = ("g-numbered", 1, grant_guide(applicability={"business_domains": ["10_業務A"]}))
-    question = "アクセス権限を付与したい"
-
-    def status(text: str, large_category: str = "") -> object:
-        context = build_guide_context(
-            text, [guide], filters={"large_category": large_category} if large_category else {}
-        )
-        return applicability_status(guide[2], context)
-
-    assert status(question, "10_業務A") == {"business_domains": "matched"}
-    assert status(question, "20_業務A") is None
-    assert status(question, "業務A") is None
-    # 質問が番号なしの名前だけを書いても、番号つきの業務を名指ししたとはしない。
-    assert status(f"業務Aの{question}") == {"business_domains": "unverified"}
-    assert status(f"10_業務Aの{question}") == {"business_domains": "matched"}
-    # 別の業務も番号なしなら名指しにならず、ガイドは外れない。番号つきなら外れる。
-    vocabulary = ["10_業務A", "20_業務B"]
-    for text, expected in (
-        (f"業務Bの{question}", {"business_domains": "unverified"}),
-        (f"20_業務Bの{question}", None),
-    ):
-        context = build_guide_context(text, [guide], business_vocabulary=vocabulary)
-        assert applicability_status(guide[2], context) == expected
-
-
-def test_document_and_tool_conditions_ignore_user_claims() -> None:
-    content = grant_guide(
-        conditions=[
-            {
-                "id": "target",
-                "label": "付与先",
-                "allowed_values": ["個別", "グループ"],
-                "source": "document",
-            },
-            {
-                "id": "plan",
-                "label": "契約の種類",
-                "allowed_values": ["標準", "上位"],
-                "source": "tool",
-                "unknown_handling": "handoff",
-                "required": False,
-            },
-        ],
-        branches=[],
-    )
-    guides = [("g-doc", 1, content)]
-    # 質問の文・渡した値では、資料・道具が出所の条件を既知にしない（不明のまま）。
-    match = match_guide(
-        guides, "グループにアクセス権限を付与したい（上位プラン）", {"target": "個別"}
-    )
-    assert match is not None
-    assert [state.status for state in match.states] == ["unknown", "unknown"]
-    # 利用者に聞いても決まらないので確かめず、分岐で答える（聞き直しを繰り返さない）。
-    assert match.decision == "branch"
-    assert [item["condition_id"] for item in clarification_questions(match)] == ["target"]
-    content_text = guide_rule(match)["content"]
-    assert "付与先（個別／グループ）。資料で確かめる" in content_text
-    assert "契約の種類（標準／上位）。現場の記録・道具で確かめる" in content_text
-
-
-def test_conflicting_values_are_clarified_with_the_named_values() -> None:
-    three = grant_guide(
-        conditions=[
-            {
-                "id": "target",
-                "label": "付与先",
-                "allowed_values": ["個別", "グループ", "全員"],
-                "question": "権限はどこに付けますか？",
-            }
-        ],
-        branches=[],
-    )
-    guides = [("g-3", 1, three)]
-    match = match_guide(guides, "個別とグループのどちらにアクセス権限を付与？")
-    assert match is not None
-    state = match.state_of("target")
-    assert state is not None
-    assert (state.status, state.candidates) == ("conflicting", ("個別", "グループ"))
-    assert match.decision == "clarify"
-    questions = clarification_questions(match)
-    assert questions[0]["options"] == ["個別", "グループ"]
-    assert questions[0]["question"] == (
-        "質問に付与先の「個別」と「グループ」が出ています。権限はどこに付けますか？"
-    )
-    assert "（個別／グループ）" in short_circuit_answer(match)
-    assert match.summary()["unknown_conditions"] == [
+    assert "個別の利用者／グループ" in outcome.answer
+    envelope = outcome.diagnostics["envelope"]
+    assert envelope["outcome"] == "needs_clarification"
+    assert envelope["clarifications"] == [
         {
-            "id": "target",
-            "label": "付与先",
-            "handling": "ask",
-            "state": "conflicting",
-            "candidates": ["個別", "グループ"],
+            "condition_id": TARGET,
+            "label": grant_guide().questions[0].question,
+            "question": grant_guide().questions[0].question,
+            "options": ["個別の利用者", "グループ"],
         }
     ]
-    # チャットの確認は質問に出た値だけを出し、選択肢の id は全選択肢の中の位置（答えを引き直せる）。
-    found = guide_clarification(match)
-    assert found is not None
-    guide_condition_id, _, clarification = found
-    assert [(o.id, o.label) for o in clarification.options] == [("o1", "個別"), ("o2", "グループ")]
-    resolved = resolve_guide_clarification(guides, guide_condition_id, ["o2"])
-    assert resolved is not None and resolved[0] == {"target": "グループ"}
-    # 利用者が値を渡せば矛盾は解ける。チャット（送信の前に確かめる）では分岐で答える。
-    given = match_guide(guides, "個別とグループのどちらにアクセス権限を付与？", {"target": "全員"})
-    assert given is not None and given.decision == "answer"
-    chat = match_guide(guides, "個別とグループのどちらにアクセス権限を付与？", interactive=True)
-    assert chat is not None and chat.decision == "branch"
-    assert (
-        "質問に複数の値が出ている条件（どれかに決めつけず、値ごとに分けて示す）: "
-        "付与先（個別／グループ）"
-    ) in guide_rule(chat)["content"]
+    assert envelope["guide"]["unknown_conditions"][0]["id"] == TARGET
 
 
-def _route_guide() -> SupportGuideContent:
-    return grant_guide(
-        conditions=[
-            {
-                "id": "target",
-                "label": "付与先",
-                "allowed_values": ["個別", "グループ"],
-                "question": "どちらですか？",
-            },
-            {
-                "id": "approved",
-                "label": "部門長の承認",
-                "type": "boolean",
-                "required": False,
-                "unknown_handling": "branch",
-            },
-        ],
-        steps=[
-            {"id": "open", "title": "詳細画面の権限タブを開く", "retrieval_hints": ["権限タブ"]},
-            {
-                "id": "user",
-                "title": "利用者を選んで付与する",
-                "depends_on": ["open"],
-                "retrieval_hints": ["利用者の追加"],
-            },
-            {
-                "id": "group",
-                "title": "グループを選んで付与する",
-                "depends_on": ["open"],
-                "retrieval_hints": ["グループの追加"],
-            },
-            {"id": "notify", "title": "グループの全員へ知らせる", "depends_on": ["group"]},
-            {"id": "ask", "title": "部門長に承認を依頼する"},
-            {"id": "done", "title": "付与の結果を確かめる"},
-        ],
-        branches=[
-            {
-                "id": "b-user",
-                "when": {"condition_id": "target", "values": ["個別"]},
-                "goto_step": "user",
-            },
-            {
-                "id": "b-group",
-                "when": {"condition_id": "target", "values": ["グループ"]},
-                "goto_step": "group",
-            },
-            {
-                "id": "b-unknown",
-                "when": {"condition_id": "approved", "operator": "unknown"},
-                "goto_step": "ask",
-            },
-            {
-                "id": "b-yes",
-                "when": {"condition_id": "approved", "values": ["true"]},
-                "goto_step": "done",
-            },
-        ],
+def test_branch_answer_becomes_conditional() -> None:
+    diagnostics: dict[str, Any] = {"outcome": "answered", "envelope": {"outcome": "answered"}}
+    apply_guide_to_diagnostics(
+        diagnostics, guide_settings(_match(interactive=True), contact="窓口 X")
     )
-
-
-def test_known_conditions_narrow_steps_to_the_matched_branch() -> None:
-    guides = [("g-route", 1, _route_guide())]
-    match = match_guide(guides, "グループにアクセス権限を付与したい")
-    assert match is not None and match.decision == "answer"
-    steps, branches = visible_plan(match)
-    # 個別の分岐の行き先（user）は外し、グループの分岐の行き先と依存先・共通の手順は残す。
-    # 承認は不明なので、unknown の分岐（ask）は当たり、値の分岐（done）は決まらないので残す。
-    assert [step.id for step in steps] == ["open", "group", "notify", "ask", "done"]
-    assert [(branch.id, applies) for branch, applies in branches] == [
-        ("b-group", True),
-        ("b-unknown", True),
-        ("b-yes", None),
+    assert diagnostics["outcome"] == diagnostics["envelope"]["outcome"] == "conditional"
+    assert diagnostics["envelope"]["conditions"] == [grant_guide().questions[0].question]
+    known = {"outcome": "answered", "envelope": {"outcome": "answered"}}
+    apply_guide_to_diagnostics(known, guide_settings(_match(q1="o2"), contact="窓口 X"))
+    assert known["outcome"] == "answered"
+    guide = known["guide"]
+    assert isinstance(guide, dict)
+    assert guide["known_conditions"] == [
+        {
+            "id": TARGET,
+            "label": grant_guide().questions[0].question,
+            "value": "グループ",
+            "source": "user",
+        }
     ]
-    rule = guide_rule(match)
-    assert "利用者を選んで付与する" not in rule["content"]
-    assert (
-        "分岐: 付与先 が グループ に当たるため「グループを選んで付与する」へ進む。"
-        in (rule["content"])
-    )
-    assert "付与先 が 個別" not in rule["content"]
-    assert rule["triggers"] == ["権限タブ", "グループの追加"]
-
-    # 個別なら、グループの行き先とそれだけに依存する手順（notify）を外す。
-    # 承認が分かれば unknown の分岐の行き先（ask）も外す。
-    single = match_guide(guides, "個別の利用者にアクセス権限を付与したい", {"approved": "yes"})
-    assert single is not None
-    assert [step.id for step in visible_plan(single)[0]] == ["open", "user", "done"]
-    assert "グループを選んで付与する" not in guide_rule(single)["content"]
-
-    # 付与先が分からなければ（分岐で答える）全部の場合を残す。
-    unknown = match_guide(guides, "アクセス権限を付与したい", interactive=True)
-    assert unknown is not None and unknown.decision == "branch"
-    assert [step.id for step in visible_plan(unknown)[0]] == [
-        "open",
-        "user",
-        "group",
-        "notify",
-        "ask",
-        "done",
-    ]
-
-
-def test_impact_is_shown_only_for_the_branch_it_applies_to() -> None:
-    """承認・影響範囲が係る手順が、分かっている条件で外れたら示させない（#1320）。"""
-    data = json.loads(
-        (
-            Path(__file__).resolve().parents[2] / "evaluation/business-support/support-guides.json"
-        ).read_text(encoding="utf-8")
-    )
-    content = SupportGuideContent.model_validate(
-        next(item for item in data["guides"] if item["title"] == "アクセス権限の付与")
-    )
-    guides = [("g-access", 1, content)]
-    # 検証用アカウント（個別の言い換え）: グループへの付与の承認は係らない。
-    single = match_guide(guides, "検証用アカウントを登録し、アクセス権限を付けて")
-    assert single is not None and single.decision == "answer"
-    assert impact_applies(single) is False
-    assert "影響範囲" not in guide_rule(single)["content"]
-    assert "承認について" not in guide_rule(single)["content"]
-    # グループ: 係る手順を添えて示す。
-    group = match_guide(guides, "グループにアクセス権限を付与したい")
-    assert group is not None and impact_applies(group) is True
-    assert (
-        "影響範囲: グループ。実施の前に承認が要る（手順「付与の前に部門長の承認を得る」"
-        "「グループの詳細画面の「権限」タブで付与する」に係る）" in guide_rule(group)["content"]
-    )
-    # 付与先が分からなければ（分岐で答える）、係る手順が残るので示す。
-    unknown = match_guide(guides, "アクセス権限を付与したい", interactive=True)
-    assert unknown is not None and unknown.decision == "branch"
-    assert impact_applies(unknown) is True
-    assert "影響範囲: グループ" in guide_rule(unknown)["content"]
-    # 係る手順を決めていない業務ガイドは、今までどおり常に示す。
-    plain = match_guide(GUIDES, "個別の利用者にアクセス権限を付与したい")
-    assert plain is not None and impact_applies(plain) is True
-    assert "影響範囲: グループ。実施の前に承認が要る" in guide_rule(plain)["content"]
 
 
 def test_guide_load_failure_is_recorded_in_answer_diagnostics() -> None:
@@ -743,88 +253,35 @@ def test_guide_load_failure_is_recorded_in_answer_diagnostics() -> None:
     assert diagnostics["outcome"] == "answered"
 
 
-@pytest.mark.usefixtures("system_access")
-async def test_resolve_query_context_records_guide_load_failure(monkeypatch: MonkeyPatch) -> None:
-    fake = FakeKnowledgeOracle(support_guide_enabled=True)
-    monkeypatch.setattr(search_route, "OracleClient", lambda: fake)
+def test_chat_clarification_round_trip() -> None:
+    found = guide_clarification(_match())
+    assert found is not None
+    guide_condition_id, title, clarification = found
+    assert (guide_condition_id, title) == (TARGET, grant_guide().title)
+    assert [option.id for option in clarification.options] == ["o1", "o2"]
+    assert guide_clarification(_match(q1="o1")) is None
 
-    class _BrokenStore:
-        def __init__(self, _oracle: object) -> None:
-            pass
+    resolved = resolve_guide_clarification(GUIDES, TARGET, ["o2"])
+    assert resolved is not None
+    assert resolved[0] == {TARGET: "グループ"}
+    assert "選んだ答え: グループ" in resolved[1]
+    assert resolve_guide_clarification(GUIDES, TARGET, ["missing"]) is None
+    assert resolve_guide_clarification(GUIDES, TARGET, []) is None
+    assert resolve_guide_clarification(GUIDES, condition_id("gone", "q1"), ["o1"]) is None
+    # 自由入力だけの答えは値にせず、前提の文で渡す。
+    other = resolve_guide_clarification(GUIDES, TARGET, [], "外部の協力会社")
+    assert other is not None
+    assert other[0] == {} and "外部の協力会社" in other[1]
 
-        async def published_contents(self, _profile: str) -> list[Any]:
-            raise RuntimeError("support guide table is missing")
-
-    monkeypatch.setattr(search_route, "SupportGuideStore", _BrokenStore)
-    request = SearchRequest(query="アクセス権限を付与したい", search_answer_profile_id="bv-1")
-    _, settings, _, applied = await search_route._resolve_query_context(request, get_settings())
-    assert applied == "bv-1"
-    assert settings.rag_support_guide == {GUIDE_LOAD_FAILED_KEY: True}
-
-    # 読めれば失敗は残さず、選んだガイドの要約（適用範囲を含む）を渡す。
-    class _Store(_BrokenStore):
-        async def published_contents(self, _profile: str) -> list[Any]:
-            return GUIDES
-
-    monkeypatch.setattr(search_route, "SupportGuideStore", _Store)
-    _, settings, _, _ = await search_route._resolve_query_context(request, get_settings())
-    assert settings.rag_support_guide["guide_id"] == "g-grant"
-    assert settings.rag_support_guide["applicability"] == {}
-    assert GUIDE_LOAD_FAILED_KEY not in settings.rag_support_guide
-
-
-@pytest.mark.usefixtures("system_access")
-async def test_resolve_query_context_uses_the_draft_only_for_the_preview(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """下書きで試す（#1288）: 照合だけ下書きを使い、公開の版の一覧は変えない。"""
-    fake = FakeKnowledgeOracle(support_guide_enabled=True)
-    monkeypatch.setattr(search_route, "OracleClient", lambda: fake)
-    # 公開の版は「権限」の質問に当たらない（照合の語が違う）。
-    published = [
-        (
-            "g-grant",
-            2,
-            grant_guide(goal={"expected_result": "x", "match_terms": ["別の業務"]}),
-        ),
-        ("g-export", 1, export_guide()),
-    ]
-
-    class _Store:
-        def __init__(self, _oracle: object) -> None:
-            pass
-
-        async def published_contents(self, _profile: str) -> list[Any]:
-            return list(published)
-
-    monkeypatch.setattr(search_route, "SupportGuideStore", _Store)
-    request = SearchRequest(query="アクセス権限を付与したい", search_answer_profile_id="bv-1")
-    _, settings, _, _ = await search_route._resolve_query_context(request, get_settings())
-    assert settings.rag_support_guide == {}
-    assert settings.rag_guide_preview == {}
-
-    preview = GuidePreview("g-grant", 7, grant_guide(), published_revision=2)
-    _, settings, _, _ = await search_route._resolve_query_context(
-        request, get_settings(), guide_preview=preview
-    )
-    guide = settings.rag_support_guide
-    assert (guide["guide_id"], guide["revision"], guide["draft"]) == ("g-grant", 7, True)
-    assert settings.rag_guide_preview == {
-        "guide_id": "g-grant",
-        "draft_revision": 7,
-        "published_revision": 2,
+    question = grant_guide().questions[0].question
+    assert guide_clarification_record(GUIDES, TARGET, ["o1"], " 補足 ") == {
+        "outcome": "answered",
+        "entries": [{"prompt": question, "selected": ["個別の利用者"], "other_text": "補足"}],
     }
-    # 公開の版の一覧（保存）はそのまま。
-    assert published[0][1] == 2
-    assert published[0][2].goal.match_terms == ["別の業務"]
-
-    # 別のガイドが選ばれたときは draft の印を付けない（下書きが使われなかったと分かる）。
-    other = GuidePreview("g-export", 3, export_guide())
-    _, settings, _, _ = await search_route._resolve_query_context(
-        request, get_settings(), guide_preview=other
-    )
-    assert "draft" not in settings.rag_support_guide
-    assert settings.rag_guide_preview["guide_id"] == "g-export"
+    assert guide_clarification_record(GUIDES, TARGET, None) == {
+        "outcome": "skipped",
+        "entries": [{"prompt": question}],
+    }
 
 
 def test_with_draft_replaces_or_adds_the_guide_and_marks_preview_records() -> None:
@@ -841,28 +298,7 @@ def test_with_draft_replaces_or_adds_the_guide_and_marks_preview_records() -> No
     assert not is_guide_preview_record(None)
 
 
-# ---- API ---------------------------------------------------------------------------------
-
-
-def test_clarification_suggest_falls_back_to_guide_conditions(monkeypatch: MonkeyPatch) -> None:
-    fake = FakeKnowledgeOracle(support_guide_enabled=True)
-    monkeypatch.setattr(knowledge_route, "OracleClient", lambda: fake)
-
-    async def published(_oracle: object, _profile: str) -> list[Any]:
-        return GUIDES
-
-    monkeypatch.setattr(knowledge_route, "_published_guides", published)
-    body = client.post(
-        "/api/search-answer-profiles/bv-1/clarifications/suggest",
-        json={"query": "アクセス権限を付与したい"},
-    ).json()["data"]["suggestion"]
-    assert body["guide_condition_id"] == "guide:g-grant:target"
-    assert body["clarification"]["question"].startswith("権限は個別の利用者と")
-    none = client.post(
-        "/api/search-answer-profiles/bv-1/clarifications/suggest",
-        json={"query": "グループにアクセス権限を付与したい"},
-    ).json()["data"]
-    assert none["suggestion"] is None
+# ---- MCP ---------------------------------------------------------------------------------
 
 
 class _Profile:
@@ -883,7 +319,7 @@ class _FakeOracle:
 
 @pytest.mark.usefixtures("auth")
 def test_mcp_chat_returns_guide_clarifications(auth: Any, monkeypatch: MonkeyPatch) -> None:  # noqa: F811
-    """業務ガイドの確認は rag_chat が返す（#5352。rag_search は業務ガイドを照合しない）。"""
+    """業務ガイドの確認は rag_chat が返す（#5352。rag_search は業務ガイドを使わない）。"""
 
     async def no_faq_candidates(_arguments: Any) -> list[Any]:
         return []
@@ -891,15 +327,7 @@ def test_mcp_chat_returns_guide_clarifications(auth: Any, monkeypatch: MonkeyPat
     monkeypatch.setattr(mcp_tools, "OracleClient", _FakeOracle)
     monkeypatch.setattr(mcp_tools, "_approved_faq_suggestions", no_faq_candidates)
     user = auth.user_with_permissions("chatter", ["menu.chat"])
-    match = match_guide(GUIDES, "アクセス権限を付与したい")
-    assert match is not None
-    outcome = guide_short_circuit_outcome(
-        {
-            **match.summary(),
-            "clarifications": clarification_questions(match),
-            "short_answer": short_circuit_answer(match),
-        }
-    )
+    outcome = guide_short_circuit_outcome(guide_settings(_match(), contact="窓口 X"))
     captured: dict[str, Any] = {}
 
     async def fake_run(request: Any, **_: Any) -> SearchResponse:
@@ -918,12 +346,13 @@ def test_mcp_chat_returns_guide_clarifications(auth: Any, monkeypatch: MonkeyPat
         {
             "query": "アクセス権限を付与したい",
             "search_answer_profile_id": "bv-1",
-            "conditions": {"approved": "はい"},
+            "conditions": {"guide:other:q1": "はい"},
         },
         _token(user.user_uuid),
     )["structuredContent"]
-    assert captured["conditions"] == {"approved": "はい"}
+    assert captured["conditions"] == {"guide:other:q1": "はい"}
     assert result["outcome"] == "needs_clarification"
-    assert result["clarifications"][0]["condition_id"] == "target"
+    assert result["clarifications"][0]["condition_id"] == TARGET
     assert result["guide"]["guide_id"] == "g-grant"
+    assert result["guide"]["unknown_conditions"][0]["id"] == TARGET
     assert result["evidence"] == []

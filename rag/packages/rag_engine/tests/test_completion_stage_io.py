@@ -161,7 +161,7 @@ def test_no_overflow_has_real_skip_and_retains_context(monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize("enabled", [True, False])
 def test_guide_actual_plan_settings_and_result_are_associated(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
-    guide = plan({"id": "s1", "title": "合成の手順", "retrieval_hints": ["合成の検索語"]})
+    guide = plan({"id": "s1", "title": "合成の手順"})
     recorder = Recorder()
     result = run(monkeypatch, recorder, guide=guide, settings=replace(_rerank_ready_settings(), guide_step_retrieval_enabled=enabled))
     call = recorder.stage("業務ガイドの手順ごとの検索")

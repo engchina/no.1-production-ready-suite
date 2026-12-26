@@ -222,7 +222,7 @@ def test_request_supplements_fill_the_cut_when_all_top_candidates_are_main_evide
 
 
 def test_guide_step_supplements_use_the_same_cut_and_merge(monkeypatch: pytest.MonkeyPatch) -> None:
-    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "合成の工程", "retrieval_hints": ["工程F"]}])
+    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "工程F"}])
     assert guide is not None
     harness = Harness({"工程F": ["F1", "F2", "F3", "A2"], QUESTION: ["A2", "C2"]}, SCORES)
 
@@ -247,7 +247,7 @@ def test_guide_step_supplements_use_the_same_cut_and_merge(monkeypatch: pytest.M
 
 def test_request_and_guide_supplements_share_one_exclusion(monkeypatch: pytest.MonkeyPatch) -> None:
     """要求別の補完と業務ガイドの手順の検索は、同じ 1 つの除外の判定を使う（#5175）。"""
-    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "合成の工程", "retrieval_hints": ["工程F"]}])
+    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "工程F"}])
     assert guide is not None
     harness = Harness({"工程F": ["F1", "A2"], "(1)": ["E1", "C2"], QUESTION: ["A2", "C2"]}, SCORES)
     calls: list[tuple[str, Any]] = []
@@ -328,9 +328,7 @@ def test_scoped_guide_supplement_keeps_main_anchor_and_main_evidence(monkeypatch
     主の検索の AS を置き換えると、主の検索の根拠が変わり、保険の確認で補いの根拠がすべて捨てられていた（#5185）。
     要約の chunk は文書の中の位置を持たないので前後の文脈を付けない（#5198）。
     """
-    guide = GuidePlan.from_payload(
-        "g-1", 1, [{"id": "s1", "title": "合成の参照", "retrieval_hints": ["参照H"], "references": [{"document_id": "A"}]}]
-    )
+    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "参照H", "references": [{"document_id": "A"}]}])
     assert guide is not None
     harness = Harness({QUESTION: ["AS", "C2"]}, {"AS": 0.9, "C2": 0.7, "A3": 0.8}, chunks=SUMMARY_CHUNKS, scoped={"参照H": ["AS", "A3"]})
     reader = _reader(SUMMARY_CHUNKS)
@@ -360,9 +358,7 @@ def test_scoped_guide_candidates_of_main_evidence_do_not_take_the_cut(monkeypatc
     範囲つきの候補は ``record_context_key`` が別の key になり、除外に掛からず切りの枠（1 件）を占めて、新しい根拠 A5 が
     入らなかった。
     """
-    guide = GuidePlan.from_payload(
-        "g-1", 1, [{"id": "s1", "title": "合成の参照", "retrieval_hints": ["参照H"], "references": [{"document_id": "A"}]}]
-    )
+    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "参照H", "references": [{"document_id": "A"}]}])
     assert guide is not None
     # A2 は主の検索の起点、A3 はその前後の文脈、A5 は新しい根拠。
     harness = Harness({QUESTION: ["A2", "C2"]}, {**SCORES, "A2": 0.95, "A3": 0.9, "A5": 0.8}, scoped={"参照H": ["A2", "A3", "A5"]})
@@ -476,7 +472,7 @@ def test_all_supplements_are_left_out_when_main_evidence_still_drops(monkeypatch
 
 def test_supplement_folded_into_main_block_keeps_mark_and_counts_as_added(monkeypatch: pytest.MonkeyPatch) -> None:
     """主の検索の根拠のかたまりにまとめられて親の文脈の役割になった補いの根拠も、印と added_chunk_ids を残す（#5185）。"""
-    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "合成の工程", "retrieval_hints": ["工程A"]}])
+    guide = GuidePlan.from_payload("g-1", 1, [{"id": "s1", "title": "工程A"}])
     assert guide is not None
     # A5 は主の検索の根拠 A2（前後の文脈 A1・A3）と、前後の文脈 A4 でつながるかたまりにまとめられる。
     harness = Harness({"工程A": ["A5"], QUESTION: ["A2", "C2"]}, SCORES)

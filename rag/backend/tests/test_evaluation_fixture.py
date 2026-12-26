@@ -123,9 +123,9 @@ def test_business_support_set_has_splits_turns_and_evidence_from_its_corpus() ->
 def test_business_support_guides_are_valid_and_match_the_set() -> None:
     """C（業務ガイドあり）の業務ガイド（#1289）は、検証を通り、同梱の資料だけを参照する。
 
-    評価セットの条件の id（`target` / `approved`）と値は、業務ガイドの条件の選択肢にある。
+    評価セットの条件の id（`target` / `approved`）と値は、業務ガイドの確認の選択肢にある。
     """
-    from app.rag.support_guide import has_errors, validate_content
+    from app.rag.support_guide import validate_content
     from app.schemas.support_guide import SupportGuideContent
 
     corpus = Path(__file__).resolve().parents[2] / "evaluation/business-support"
@@ -133,14 +133,14 @@ def test_business_support_guides_are_valid_and_match_the_set() -> None:
     guides = [SupportGuideContent.model_validate(raw) for raw in payload["guides"]]
     assert guides
     for guide in guides:
-        assert not has_errors(validate_content(guide)), guide.title
-        for reference in guide.references:
+        assert not validate_content(guide), guide.title
+        for reference in (item for step in guide.steps for item in step.references):
             assert reference.document_id.startswith("file:")
             assert (corpus / reference.document_id.removeprefix("file:")).is_file()
     allowed = {
-        condition.id: set(condition.allowed_values)
+        question.id: {option.label for option in question.options}
         for guide in guides
-        for condition in guide.conditions
+        for question in guide.questions
     }
     cases = EvaluationRunRequest.model_validate(
         json.loads((corpus / "business-support.json").read_text(encoding="utf-8"))

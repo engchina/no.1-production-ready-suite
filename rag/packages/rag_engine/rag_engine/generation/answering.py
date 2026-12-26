@@ -1634,7 +1634,6 @@ def _grounded_prompt(
 
     has_guide = runtime_knowledge is not None and bool(
         runtime_knowledge.guide_task_scope
-        or runtime_knowledge.guide_condition_notices
         or runtime_knowledge.guide_acquisition
         or runtime_knowledge.guide_steps
         or runtime_knowledge.guide_step_contracts
@@ -1646,11 +1645,6 @@ def _grounded_prompt(
             runtime_knowledge.prompt_context() if runtime_knowledge is not None and runtime_knowledge.has_matches else "",
             ("guide_task_scope:\n" + json.dumps(runtime_knowledge.guide_task_scope, ensure_ascii=False))
             if runtime_knowledge is not None and runtime_knowledge.guide_task_scope
-            else "",
-            # 確定した条件で選んだ分岐の補足（ガイドの文そのもの）。本文の「業務ガイドの案内」と同じ文を、要約と items が
-            # 補足と食い違わないよう生成にも渡す（#3823）。
-            ("guide_condition_notices:\n" + json.dumps(list(runtime_knowledge.guide_condition_notices), ensure_ascii=False))
-            if runtime_knowledge is not None and runtime_knowledge.guide_condition_notices
             else "",
             ("guide_acquisition:\n" + json.dumps(prompt_acquisition_summary(runtime_knowledge.guide_acquisition), ensure_ascii=False))
             if runtime_knowledge is not None and runtime_knowledge.guide_acquisition
@@ -1664,9 +1658,7 @@ def _grounded_prompt(
         for part in (
             evidence_reading_rules(spans, attached_images=bool(images)),
             evidence_subset_reading_rule(*_evidence_subset_counts(context, spans)),
-            guide_rules_context(scope=bool(runtime_knowledge.guide_task_scope), notices=bool(runtime_knowledge.guide_condition_notices))
-            if runtime_knowledge is not None and has_guide
-            else "",
+            guide_rules_context(scope=bool(runtime_knowledge.guide_task_scope)) if runtime_knowledge is not None and has_guide else "",
         )
         if part
     )
@@ -1909,9 +1901,6 @@ def synthesize_grounded_answer(
     document_background_reader.remember(context)
     context = without_embedded_background(context)
     field_kinds = form_field_kinds.question_field_kinds(question, context)
-    resolved_conditions = form_field_kinds.resolve_conditions(field_kinds, settings.evidence_conditions)
-    evidence_plans = tuple(getattr(settings, "evidence_plans", ()) or ())
-    runtime_knowledge = form_field_kinds.with_resolved_plan(runtime_knowledge, resolved_conditions, evidence_plans)
     spans = _grounded_spans(question, context, images, runtime_knowledge, budget=budget_chars, preserve_records=True)
     with _execution_step(DOCUMENT_INFO_STAGE) as background_step:
         background_inputs = spans
@@ -1976,7 +1965,7 @@ def synthesize_grounded_answer(
             images,
             question_plan,
             runtime_knowledge,
-            field_kind_note=form_field_kinds.prompt_note(field_kinds, resolved_conditions, selected),
+            field_kind_note=form_field_kinds.prompt_note(field_kinds, selected),
             confirmed_premises=confirmed_premise_records(settings.confirmed_premises, settings.confirmed_premise_sources),
         )
 
@@ -2163,7 +2152,6 @@ def synthesize_grounded_answer(
         rounds.append(extra_round.trace())
     guide_notices = runtime_knowledge.guide_notices if runtime_knowledge is not None else ()
     guide_notes = (runtime_knowledge.guide_title, guide_notices) if runtime_knowledge is not None and guide_notices else None
-    guide_notes_first = bool(guide_notes and runtime_knowledge is not None and runtime_knowledge.guide_condition_notices)
     published = [entry for entry in current.checked if entry.span and entry.published]
     if extra_answer and extra_round:
         published.extend(entry for entry in extra_round.checked if entry.span and entry.published)
@@ -2185,7 +2173,7 @@ def synthesize_grounded_answer(
         unread.append(current_pack().text("answer_labels", "answer_evidence_budget_limited").format(count=excluded_count))
     settled = grounded.settle_confirmations(
         current.draft,
-        known_conditions=(*settings.known_conditions, *((item.label, item.value) for item in resolved_conditions)),
+        known_conditions=settings.known_conditions,
     )
     confirmations = grounded.confirmation_lines(current.draft, question, spans, settled)
     user_conditions = list(settled.user)
@@ -2223,7 +2211,7 @@ def synthesize_grounded_answer(
             rendered.citation_lines.extend(extra_answer.citation_lines)
         elif extra_unconfirmed:
             rendered.text += "\n\n" + missing_notice
-        notices = grounded.render_answer("", (), (), unverified=unread, guide_notes=guide_notes, guide_notes_first=guide_notes_first)
+        notices = grounded.render_answer("", (), (), unverified=unread, guide_notes=guide_notes)
         if notices.text:
             rendered.text += "\n\n" + notices.text
     else:
@@ -2235,7 +2223,6 @@ def synthesize_grounded_answer(
             applications=current.applications,
             subquestions=[unit for unit in current.requests if unit.get("subquestion")],
             guide_notes=guide_notes,
-            guide_notes_first=guide_notes_first,
         )
     unsupported_parts = sum(1 for note in current.dropped if not note.get("ignored")) + sum(
         1 for entry in current.applications if not entry.published
@@ -2279,7 +2266,7 @@ def synthesize_grounded_answer(
             "source": "typed_answer_parts" if current.draft._declared_response_kind != current.draft._response_kind else "declared",
         },
         "final_fact_count": len(published),
-        **({"form_field_kinds": form_field_kinds.trace_payload(field_kinds, resolved_conditions, evidence_plans)} if field_kinds else {}),
+        **({"form_field_kinds": form_field_kinds.trace_payload(field_kinds)} if field_kinds else {}),
         "grounded_draft": draft_structure(current.draft, settled),
         "applications": [application.to_payload() for application in current.applications],
         **({"unread_sections": unread_view.to_payload()} if unread_view.hidden or unread_view.overflow else {}),
@@ -3281,7 +3268,7 @@ def answer_question_result(
     ``scope`` は利用者が確認の質問で選んだ条件と対象範囲の説明・検索に足す語（チャットの確認。#717）。
     回答のプロンプトの前置きに入れ、語は補助の検索文に足す。範囲での絞り込みは呼び出し側の検索が行う。
 
-    ``guide_plan`` は照合した業務ガイドの手順（分岐で残った手順。#2395）。回答を作るとき、主の検索の後に
+    ``guide_plan`` は照合した業務ガイドの手順（分かっている場合に当たらない手順は除いてある。#2395）。回答を作るとき、主の検索の後に
     手順ごとに検索し、手順の根拠と参照の頁の根拠を回答の材料に足す。
 
     ``generate_answer=False`` は回答を作らない（RAG 検索の画面。#3506）。根拠を集め終えるまで（回答フロー・章節の拡張・
@@ -3583,23 +3570,15 @@ def answer_question_result(
                 )
             )
         if guide_plan is not None:
-            # 業務ガイドの案内（窓口・引き継ぐ条件・承認。#2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
+            # 業務ガイドの案内（窓口・人へ引き継ぐ場合。#2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
             from rag_engine.generation.grounded import guide_notice_lines
 
             runtime_knowledge = replace(
                 runtime_knowledge,
                 guide_title=guide_plan.title,
                 guide_task_scope=guide_plan.task_scope,
-                guide_notices=tuple(
-                    guide_notice_lines(
-                        guide_plan.contact,
-                        guide_plan.handoff_conditions,
-                        guide_plan.approval_note,
-                        guide_plan.approval_required,
-                        branch_notes=guide_plan.branch_notes,
-                    )
-                ),
-                guide_condition_notices=guide_plan.branch_notes,
+                guide_step_contracts=guide_plan.step_contracts,
+                guide_notices=tuple(guide_notice_lines(guide_plan.contact, guide_plan.handoff)),
             )
         # ⑦ 根拠の拡張は Chat の経路だけ（RAG 検索の経路は主の検索の根拠で答える）。
         expanded = (
@@ -3980,8 +3959,6 @@ def _expand_evidence(
             runtime_knowledge,
             guide_steps=step_sources,
             guide_optional_steps=guide_plan.optional_step_ids,
-            guide_step_terms=guide_plan.step_terms,
-            guide_step_contracts=guide_plan.step_contracts,
             guide_unsearched_steps=tuple(guide_step_trace.get("unsearched_step_ids") or ()),
             guide_acquisition=tuple((guide_step_trace.get("required_acquisition") or {}).get("targets") or ()),
             guide_acquisition_notices=_guide_acquisition_notices(guide_step_trace),

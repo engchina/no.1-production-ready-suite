@@ -183,10 +183,9 @@ EVIDENCE_READING_PROMPT = (
 # 業務ガイドの部品があるときだけ渡す扱い（行の残し方は EVIDENCE_READING_PROMPT と同じ）。
 GUIDE_RULES_PROMPT = (
     "### 業務ガイドの扱い\n"
-    "- guide_task_scope: 業務ガイドと確認済み条件で決まった本問の要求範囲。required=true の手順・依存関係・完了条件に沿って要点を作り、原質問に語がない理由で対象外にしない。"
-    "required=false の未確定分岐は勝手に選ばない。利用者が自分で行えない必須手順も省かず、資料で裏付けられない要件は、資料から確認できない点として本文に書く。\n"
+    "- guide_task_scope: 業務ガイドと確認済み条件で決まった本問の要求範囲。required=true の手順に沿って要点を作り、原質問に語がない理由で対象外にしない。"
+    "required=false はどの場合に当たるか決まらない手順で、勝手に選ばない。利用者が自分で行えない必須手順も省かず、資料で裏付けられない要件は、資料から確認できない点として本文に書く。\n"
     "- 業務ガイド: 本問の業務範囲を定める管理された指示で、資料の事実根拠とは別である。回答の文には引用した原文が裏付ける内容だけを書き、業務ガイドの文（確認先・方針）を写さない。\n"
-    "- guide_condition_notices: 確認済み条件で選んだ業務ガイドの分岐の補足で、回答には別途示す（写さない）。要点と結論には、補足と食い違う内容（補足が案内しないとした内容、補足と異なる依頼先・作業の担い手）を書かない。\n"
 )
 
 # 該当する読み方が無いときの Step の本文。見出しを残し、Step の番号を入力で変えない。
@@ -1526,7 +1525,6 @@ def render_answer(
     applications: Sequence[CheckedApplication] = (),
     subquestions: Sequence[dict[str, Any]] = (),
     guide_notes: tuple[str, Sequence[str]] | None = None,
-    guide_notes_first: bool = False,
 ) -> RenderedAnswer:
     """本文を組み立て、出典行ごとの根拠を返す。
 
@@ -1539,7 +1537,6 @@ def render_answer(
     結び、ファイル名と頁で推測しない。
 
     ``guide_notes`` は業務ガイドの（題名, 案内の行）。資料の記載と分けて「業務ガイドの案内」の節に出す。
-    ``guide_notes_first`` なら、その節を末尾の節ではなく要約の直後に置く（#3769）。
 
     公開する表の結論（``table`` を持つ当てはめ）は、要約の直後に題・出典の列つきの表・行ごとの出典行の段落で出し、
     「資料をもとに導いた結論」には題と上の表の案内だけを出す（#4812）。
@@ -1591,17 +1588,14 @@ def render_answer(
     bullet = answer_labels().item_bullet
     if unverified:
         sections.append((answer_labels().unverified_section, [f"{bullet}{line}" for line in dict.fromkeys(unverified)]))
-    lead: list[tuple[str, list[str]]] = []
     if guide_notes and guide_notes[1]:
         title, notes = guide_notes
         labels = answer_labels()
-        guide_section = (labels.guide_notes_section, [labels.guide_notes_note(title), *(f"{bullet}{line}" for line in notes)])
-        (lead if guide_notes_first else sections).append(guide_section)
+        sections.append((labels.guide_notes_section, [labels.guide_notes_note(title), *(f"{bullet}{line}" for line in notes)]))
     if confirmations:
         sections.append((answer_labels().confirmations_section, [f"{bullet}{line}" for line in confirmations]))
     body = "\n\n".join(
         [
-            *(title + "\n\n" + "\n".join(content) for title, content in lead),
             *blocks,
             *(title + "\n\n" + "\n".join(content) for title, content in sections),
         ]
@@ -2443,19 +2437,11 @@ def guide_step_evidence_lines(guide_steps: Sequence[tuple[str, str, Sequence[str
 # 写すことが多いので、根拠にある語は業務ガイドにあっても数えない（根拠の言い換えは業務ガイドの文にしない）。
 
 
-def guide_notice_lines(
-    contact: str, conditions: Sequence[str], approval_note: str = "", approval_required: bool = False, *, branch_notes: Sequence[str] = ()
-) -> list[str]:
-    """業務ガイドの設定（窓口・引き継ぐ条件・承認）から決める案内の行（#2792）。資料の記載ではない。"""
-    labels = answer_labels()
-    lines = []
-    conditions = [condition.strip() for condition in conditions if condition.strip()]
-    if conditions and contact.strip():
-        lines.append(labels.guide_handoff(contact.strip(), "／".join(conditions)))
-    if approval_required:
-        lines.append(labels.guide_approval(approval_note.strip()))
-    lines.extend(dict.fromkeys(note.strip() for note in branch_notes if note.strip()))
-    return lines
+def guide_notice_lines(contact: str, handoff: str) -> list[str]:
+    """業務ガイドの窓口と「人へ引き継ぐ場合」から決める案内の行（#2792）。資料の記載ではない。"""
+    # 自由文の改行を残すと 1 つの箇条が複数行に割れる。案内は 1 行で示す。
+    contact, handoff = " ".join(contact.split()), " ".join(handoff.split())
+    return [answer_labels().guide_handoff(contact, handoff)] if contact and handoff else []
 
 
 def evidence_block_text(spans: Sequence[dict[str, Any]]) -> str:
@@ -2524,9 +2510,9 @@ def evidence_subset_reading_rule(shown: int, candidates: int) -> str:
     )
 
 
-def guide_rules_context(*, scope: bool, notices: bool) -> str:
+def guide_rules_context(*, scope: bool) -> str:
     """業務ガイドの部品があるときに渡す扱い。無い部品の説明は渡さない。"""
-    keys = {"業務ガイド", *(["guide_task_scope"] if scope else ()), *(["guide_condition_notices"] if notices else ())}
+    keys = {"業務ガイド", *(["guide_task_scope"] if scope else ())}
     return _reading_block(GUIDE_RULES_PROMPT, keys)
 
 

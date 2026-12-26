@@ -174,8 +174,7 @@ describe("回答の対応と業務ガイド（issue 1252）", () => {
       title: "権限の付与",
       revision: 2,
       known: [],
-      unresolved: [],
-      applicability: [],
+      unknown: [],
     });
     expect(parsed?.guideLoadFailed).toBe(false);
     expect(parseAnswerDiagnostics({ outcome: "other", guide: { title: "x" } })).toMatchObject({
@@ -185,7 +184,7 @@ describe("回答の対応と業務ガイド（issue 1252）", () => {
     expect(parseAnswerDiagnostics({})).toMatchObject({ outcome: null, guide: null });
   });
 
-  it("業務ガイドの条件の状態（分かっている・分からない・候補が複数）と適用範囲を読む（issue 1287）", () => {
+  it("業務ガイドの条件の状態（分かっている・分からない）を読む（issue 1287）", () => {
     const parsed = parseAnswerDiagnostics({
       outcome: "conditional",
       guide: {
@@ -194,25 +193,11 @@ describe("回答の対応と業務ガイド（issue 1252）", () => {
         title: "権限の付与",
         decision: "branch",
         known_conditions: [
-          { id: "role", label: "ロール", value: "管理者", source: "question", state: "known" },
-          { id: "tenant", label: "テナント", value: "本社", source: "user", state: "known" },
-          { id: "kind", label: "項目の種類", value: "選択", source: "document", state: "known" },
+          { id: "role", label: "ロール", value: "管理者", source: "question" },
+          { id: "tenant", label: "テナント", value: "本社", source: "user" },
           { id: "", label: "", value: "x" },
         ],
-        unknown_conditions: [
-          { id: "plan", label: "契約プラン", handling: "branch", state: "unknown", candidates: [] },
-          {
-            id: "version",
-            label: "製品の版",
-            handling: "ask",
-            state: "conflicting",
-            candidates: ["v1", "v2"],
-          },
-          // 古い記録（#1238）は state を持たない。候補が 1 つだけの矛盾も「分からない」に寄せる。
-          { id: "region", label: "地域" },
-          { id: "os", label: "OS", handling: "other", state: "conflicting", candidates: ["Linux"] },
-        ],
-        applicability: { business_domains: "matched", versions: "unverified", other: "matched" },
+        unknown_conditions: [{ id: "plan", label: "契約プラン" }, { id: "", label: "" }],
       },
     });
     expect(parsed?.guide).toEqual({
@@ -222,18 +207,8 @@ describe("回答の対応と業務ガイド（issue 1252）", () => {
       known: [
         { id: "role", label: "ロール", value: "管理者", source: "question" },
         { id: "tenant", label: "テナント", value: "本社", source: "user" },
-        { id: "kind", label: "項目の種類", value: "選択", source: "document" },
       ],
-      unresolved: [
-        { id: "plan", label: "契約プラン", state: "unknown", candidates: [], handling: "branch" },
-        { id: "version", label: "製品の版", state: "conflicting", candidates: ["v1", "v2"], handling: "ask" },
-        { id: "region", label: "地域", state: "unknown", candidates: [], handling: null },
-        { id: "os", label: "OS", state: "unknown", candidates: [], handling: null },
-      ],
-      applicability: [
-        { key: "business_domains", state: "matched" },
-        { key: "versions", state: "unverified" },
-      ],
+      unknown: [{ id: "plan", label: "契約プラン" }],
     });
   });
 

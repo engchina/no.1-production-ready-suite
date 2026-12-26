@@ -145,7 +145,6 @@ from app.rag.loop_calls import submit_to_loop
 from app.rag.reference_sections import OUTLINE_SELECTION_KEY, SKIP_SECTION_OVER_LIMIT
 from app.rag.step_details import step_details_payload
 from app.rag.stored_answer import stored_evaluation_input
-from app.rag.support_guide_evidence import guide_evidence_conditions, guide_evidence_plans
 from app.schemas.search import (
     MAX_PAGE_RANGES,
     PAGE_RANGES_FILTER_KEY,
@@ -638,12 +637,6 @@ def build_engine_settings(
         known_conditions=guide_known_conditions(
             settings.rag_support_guide if settings.rag_support_guide_enabled else {}
         ),
-        evidence_conditions=guide_evidence_conditions(
-            settings.rag_support_guide if settings.rag_support_guide_enabled else {}
-        ),
-        evidence_plans=guide_evidence_plans(
-            settings.rag_support_guide if settings.rag_support_guide_enabled else {}
-        ),
         # 検索・回答プロファイルの追加の指示（#5848）。質問に足す文は、回答の流れが用語・同義語の
         # 照合の後に質問へ足す。回答の指示に足す文は、回答の生成の system にだけ足す。
         question_suffix=settings.rag_question_suffix,
@@ -703,11 +696,7 @@ def _confirmed_premise_records(
     known = (settings.rag_support_guide or {}).get("known_conditions")
     if settings.rag_support_guide_enabled and isinstance(known, list):
         for item in known:
-            if (
-                not isinstance(item, Mapping)
-                or item.get("source") not in {"user", "question"}
-                or item.get("state") != "known"
-            ):
+            if not isinstance(item, Mapping) or item.get("source") not in {"user", "question"}:
                 continue
             question = str(item.get("label") or "").strip()
             answer = str(item.get("value") or "").strip()

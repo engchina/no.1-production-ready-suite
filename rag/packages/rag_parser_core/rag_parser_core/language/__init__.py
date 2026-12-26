@@ -441,7 +441,6 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         "deadline_summary",
         "guide_notes_note_template",
         "guide_handoff_template",
-        "guide_approval_template",
         "guide_acquisition_incomplete_template",
         "table_above_note",
         ingest=False,
@@ -505,15 +504,6 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     ),
     *_fields(
         "entity_cues", _CR, "entity_script_chars", "entity_kana_kanji_chars", "entity_kanji_chars"
-    ),
-    # 回答の過程を書いた表から業務ガイドの下書きを作るときの、節の見出しの語と業務ガイドの項目
-    # （「見出し=項目」。項目は手順・確認事項・資料と頁・検索の語・補足）。
-    FieldSpec(
-        "guide_import_cues",
-        "process_headings",
-        FieldKind.ENUM_MAP,
-        choices=("steps", "conditions", "references", "search_terms", "notes"),
-        ingest=False,
     ),
     # 項目抽出の値の書き方（はい / いいえの語）。取込で抽出した値をそろえる
     # （変えたら分割し直しが要る）。

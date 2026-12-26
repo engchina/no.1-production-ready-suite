@@ -1,12 +1,10 @@
 import { withoutFields } from "./_fixture-fields";
-import { editThreeLineProse } from "./_multiline-prose";
-import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, type Route, test } from "./fixtures/test";
-import { findClippedPlaceholders, findToolbarMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
-import { expectBelowOrigin, expectNoPageOverflow, expectSearchablePanelFits, mockDatabaseReady, mockLocalAuth, searchableMultiSelectTrigger } from "./_helpers";
+import { findToolbarMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
+import { expectBelowOrigin, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // 業務ガイド（#1237）: 検索・回答プロファイルの知識の「業務ガイド」タブ。
-// 一覧・作成・保存・検証（問題 / 注意）・公開・409 の競合・履歴とロールバック・取り込みの確認。
+// 一覧・作成（文章 / Excel / 自分で入力）・保存・公開・409 の競合・履歴と前の版に戻す・試す（#7229）。
 // desktop / mobile（375px）の 2 つの project で動かす。
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -37,7 +35,6 @@ const profileDetail = {
 };
 
 type Content = Record<string, unknown> & { title: string };
-type Issue = { severity: "error" | "warning"; code: string; path: string; message: string };
 type Revision = {
   revision: number;
   title: string;
@@ -58,50 +55,23 @@ type Guide = {
 
 function content(title: string, overrides: Partial<Content> = {}): Content {
   return {
-    schema_version: 2,
+    schema_version: 3,
     title,
-    description: "",
-    goal: { expected_result: "手順を終えられる", intent_examples: ["パスワードを忘れた"], match_terms: [] },
-    applicability: {
-      business_domains: [],
-      object_types: [],
-      versions: [],
-      effective_from: null,
-      effective_to: null,
-    },
-    conditions: [],
-    steps: [
-      {
-        id: "step1",
-        title: "本人を確かめる",
-        purpose: "",
-        depends_on: [],
-        retrieval_hints: [],
-        evidence_requirements: [],
-        done_when: "",
-        references: [],
-      },
-    ],
-    branches: [],
-    references: [],
-    completion: [],
-    impact: { scope: "individual", approval_required: false, approval_note: "", steps: [] },
-    handoff: { conditions: [], contact: "" },
+    when_to_use: "パスワードを忘れたとき",
+    questions: [],
+    steps: [{ id: "s1", instruction: "本人を確かめる", references: [], cases: [] }],
+    handoff: "",
     ...overrides,
   };
 }
 
-const coverageWarning: Issue = {
-  severity: "warning",
-  code: "branch_not_covered",
-  path: "conditions[0]",
-  message: "条件「アカウントの種類」の「派遣」に当たる分岐がありません。",
-};
-const referenceError: Issue = {
-  severity: "error",
-  code: "reference_unavailable",
-  path: "references[0]",
-  message: "資料「運用手順書」: 索引が済んでいません。",
+const ACCOUNT_QUESTION = {
+  id: "q1",
+  question: "社員ですか、派遣ですか？",
+  options: [
+    { id: "o1", label: "社員" },
+    { id: "o2", label: "派遣" },
+  ],
 };
 
 /** 公開の履歴に残す版の数（backend の RAG_SUPPORT_GUIDE_MAX_PUBLISHED_REVISIONS の既定。#2356）。 */
@@ -110,16 +80,13 @@ const MAX_PUBLISHED_REVISIONS = 5;
 /** 業務ガイドの API の状態を持つ mock（ほかの知識の API と検索・回答プロファイルも返す）。 */
 class SupportGuideApi {
   guides: Guide[] = [];
-  /** 検証で参照の問題を返すか（資料が索引済みになったら false）。 */
-  referenceBroken = true;
+  /** 公開を資料の問題で断るか（資料が索引済みになったら false）。 */
+  referenceBroken = false;
   /** 次の下書きの保存を 409 にする（ほかの人が先に保存した）。 */
   conflictNext = false;
   requests: { method: string; path: string; body: unknown }[] = [];
   /** 資料の選択が文書の一覧に渡したナレッジベース（#2749）。 */
   documentQueries: (string | null)[] = [];
-  /** 継承するシステム設定の窓口と、プロファイルの保存済みの窓口の上書き（#2683）。 */
-  inheritedContact = { enabled: true, contact: "窓口 A" };
-  contactOverride = "";
   /** 下書きで試したとき、この下書きのガイドで答えたか（#1288）。 */
   tryUsesDraft = true;
   /** 下書きで試す応答を遅らせる時間（ms。処理中の表示を確かめる）。 */
@@ -139,21 +106,15 @@ class SupportGuideApi {
       updated_at: "2026-10-07T01:00:00Z",
       updated_by: "管理者",
       draft: guide.draft,
-      published: published?.content ?? null,
       revisions: [...guide.revisions]
         .sort((a, b) => b.revision - a.revision)
         .map(({ content: _content, ...rest }) => rest),
       max_published_revisions: MAX_PUBLISHED_REVISIONS,
-      issues: this.contentIssues(guide.draft),
     };
   }
 
-  contentIssues(draft: Content): Issue[] {
-    return Array.isArray(draft.branches) && draft.branches.length > 0 ? [coverageWarning] : [];
-  }
-
   summary(guide: Guide) {
-    return withoutFields(this.detail(guide), "draft", "published", "revisions", "max_published_revisions", "issues");
+    return withoutFields(this.detail(guide), "draft", "revisions", "max_published_revisions");
   }
 
   publish(guide: Guide, rollbackFrom: number | null = null) {
@@ -176,8 +137,8 @@ class SupportGuideApi {
     const request = route.request();
     const method = request.method();
     const path = new URL(request.url()).pathname;
-    const json = (request.headers()["content-type"] ?? "").includes("application/json");
-    const body = json && request.postData() ? JSON.parse(request.postData() as string) : null;
+    const isJson = (request.headers()["content-type"] ?? "").includes("application/json");
+    const body = isJson && request.postData() ? JSON.parse(request.postData() as string) : null;
     const base = "/api/search-answer-profiles/bv-1/support-guides";
     if (path.endsWith("/runtime-knowledge/edit")) {
       this.requests.push({ method, path, body });
@@ -209,31 +170,29 @@ class SupportGuideApi {
       return route.fulfill({ status: 201, json: envelope(this.detail(guide)) });
     }
     if (rest === "/import/process/workbook") {
-      // 回答の過程の Excel（#2397）。列を選んでいれば選んだ列で読んだ行を返す。
-      const form = request.postData() ?? "";
-      this.requests.push({ method, path, body: { chosen: form.includes('name="question_column"') } });
-      const sheets = [
-        {
-          name: "問い合わせ",
-          columns: [
-            { index: 0, letter: "A", header: "番号" },
-            { index: 1, letter: "B", header: "質問" },
-            { index: 2, letter: "C", header: "回答の過程" },
-          ],
-          row_count: 2,
-        },
-      ];
-      const rows = form.includes('name="question_column"')
+      // 手順を書いた Excel（#2397）。列を選んでいれば選んだ列で読んだ行を返す。
+      const chosen = (request.postData() ?? "").includes('name="process_column"');
+      const rows = chosen
         ? [
-            { row: 2, question: "画面Aで通知が出ない", process: "【回答の手順】設定画面Aを開く", standard_answer: "" },
-            { row: 3, question: "画面Bの出力", process: "【検索する資料】資料B", standard_answer: "" },
+            { row: 2, question: "", process: "設定画面 A を開く" },
+            { row: 3, question: "", process: "画面 B から出力する" },
+            { row: 4, question: "", process: "読めない文" },
           ]
         : [];
       return route.fulfill({
         json: envelope({
           file_name: "process.xlsx",
-          sheets,
-          sheet: rows.length ? "問い合わせ" : null,
+          sheets: [
+            {
+              name: "手順",
+              columns: [
+                { index: 0, letter: "A", header: "番号" },
+                { index: 1, letter: "B", header: "手順の文章" },
+              ],
+              row_count: 3,
+            },
+          ],
+          sheet: chosen ? "手順" : null,
           rows,
           issues: [],
           max_rows: 30,
@@ -243,112 +202,22 @@ class SupportGuideApi {
       });
     }
     if (rest === "/import/process/preview") {
-      this.requests.push({ method, path, body });
-      const items = (body.rows as { row: number; question: string }[]).map((row, index) =>
-        index === 0
-          ? {
-              row: row.row,
-              question: row.question,
-              valid: true,
-              content: content("画面Aの通知を表示する"),
-              issues: [],
-              references: [
-                {
-                  name: "01_操作手順書A.pdf",
-                  pages: "12-14",
-                  section: "",
-                  status: "resolved",
-                  document_id: "doc-a",
-                  file_name: "操作手順書A.pdf",
-                  candidates: [],
-                },
-              ],
-            }
-          : {
-              row: row.row,
-              question: row.question,
-              valid: false,
-              content: content("画面Bを出力する"),
-              issues: [
-                {
-                  severity: "error",
-                  code: "reference_unresolved",
-                  path: "references[0]",
-                  message: "資料「資料B」は、このプロファイルのナレッジベースの文書にありません。",
-                },
-              ],
-              references: [
-                {
-                  name: "資料B",
-                  pages: "",
-                  section: "",
-                  status: "unresolved",
-                  document_id: null,
-                  file_name: null,
-                  candidates: [],
-                },
-              ],
-            },
-      );
+      const rows = body.rows as { row: number; process: string }[];
       return route.fulfill({
-        json: envelope({ items, importable_count: items.filter((item) => item.valid).length }),
+        json: envelope({
+          items: rows.map((row, index) =>
+            index === 2
+              ? { row: row.row, content: null, notes: ["手順を読み取れませんでした。"] }
+              : {
+                  row: row.row,
+                  content: content(`下書き ${index + 1}`, {
+                    steps: [{ id: "s1", instruction: row.process, references: [], cases: [] }],
+                  }),
+                  notes: index === 0 ? ["資料「資料 B」が見つかりません。資料を選んでください。"] : [],
+                },
+          ),
+        }),
       });
-    }
-    if (rest === "/import/preview") {
-      const items = (body.guides as Content[]).map((item, index) => {
-        const valid = typeof item.goal === "object" && item.goal !== null;
-        // 同じ名前の既存のガイドとの差分（#1288。backend の diff_contents の形）。
-        const existing = valid ? this.guides.find((guide) => guide.draft.title === item.title) : undefined;
-        return {
-          index,
-          title: item.title ?? null,
-          valid,
-          issues: valid
-            ? []
-            : [{ severity: "error", code: "invalid_content", path: "goal", message: "入力してください。" }],
-          existing: existing
-            ? {
-                guide_id: existing.guide_id,
-                title: existing.draft.title,
-                matched_by: "title",
-                base: existing.published_revision != null ? "published" : "draft",
-                revision: existing.published_revision ?? existing.draft_revision,
-                status: existing.status,
-                changes: [
-                  { section: "basic", kind: "changed", key: "", label: item.title, fields: ["description"] },
-                  {
-                    section: "conditions",
-                    kind: "changed",
-                    key: "account",
-                    label: "アカウントの種類",
-                    fields: ["allowed_values", "order"],
-                  },
-                  { section: "steps", kind: "added", key: "notify", label: "利用者に知らせる", fields: [] },
-                  { section: "steps", kind: "removed", key: "step1", label: "本人を確かめる", fields: [] },
-                  { section: "impact", kind: "changed", key: "", label: "", fields: ["scope"] },
-                ],
-              }
-            : null,
-        };
-      });
-      return route.fulfill({
-        json: envelope({ items, importable_count: items.filter((item) => item.valid).length }),
-      });
-    }
-    if (rest === "/import") {
-      const created = (body.guides as Content[]).map((draft) => {
-        const guide: Guide = {
-          guide_id: `guide-${this.guides.length + 1}`,
-          status: "active",
-          draft_revision: 1,
-          draft,
-          published_revision: null,
-          revisions: [],
-        };
-        this.guides.push(guide);
-        return this.summary(guide);
-      });
-      return route.fulfill({ json: envelope({ created }) });
     }
     const match = /^\/([^/]+)(\/.*)?$/.exec(rest);
     const guide = this.guides.find((item) => item.guide_id === match?.[1]);
@@ -380,7 +249,6 @@ class SupportGuideApi {
         );
       }
       if (this.tryDelayMs) await new Promise((resolve) => setTimeout(resolve, this.tryDelayMs));
-      const conditions = body.conditions as Record<string, string>;
       return route.fulfill({
         json: envelope({
           trace_id: "guide-preview-0001",
@@ -393,12 +261,11 @@ class SupportGuideApi {
                 guide_id: guide.guide_id,
                 revision: guide.draft_revision,
                 title: guide.draft.title,
-                decision: conditions.account ? "answer" : "branch",
-                known_conditions: conditions.account
-                  ? [{ id: "account", label: "アカウントの種類", value: conditions.account, source: "user" }]
-                  : [],
-                unknown_conditions: conditions.account ? [] : [{ id: "account", label: "アカウントの種類" }],
-                applicability: {},
+                decision: "branch",
+                known_conditions: [
+                  { id: "guide:guide-1:q1", label: "社員ですか、派遣ですか？", value: "社員", source: "question" },
+                ],
+                unknown_conditions: [{ id: "guide:guide-1:q2", label: "画面に入れますか？" }],
                 draft: true,
               }
             : null,
@@ -434,16 +301,10 @@ class SupportGuideApi {
         }),
       });
     }
-    if (action === "/validate") {
-      const issues = [...(this.referenceBroken ? [referenceError] : []), ...this.contentIssues(guide.draft)];
-      return route.fulfill({
-        json: envelope({ valid: !issues.some((issue) => issue.severity === "error"), issues }),
-      });
-    }
     if (action === "/publish") {
       if (this.referenceBroken) {
         return route.fulfill(
-          failure(422, ["検証で問題が見つかったため公開できません。", referenceError.message]),
+          failure(422, ["次を直してから公開してください。", "手順 1 の資料「運用手順書」は、索引が済んでいません。"]),
         );
       }
       this.publish(guide);
@@ -486,13 +347,7 @@ class SupportGuideApi {
     if (path.endsWith("/approved-faq")) {
       return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", enabled: true, records: [] }) });
     }
-    // 継承するシステム設定の窓口（#2683）。
-    if (path.endsWith("/inherited-contact")) return route.fulfill({ json: envelope(this.inheritedContact) });
-    if (path.endsWith("/bv-1")) {
-      return route.fulfill({
-        json: envelope({ ...profileDetail, config: { ...profileDetail.config, contact_override: this.contactOverride } }),
-      });
-    }
+    if (path.endsWith("/bv-1")) return route.fulfill({ json: envelope(profileDetail) });
     return route.fulfill({
       json: envelope({ items: [profileSummary], total: 1, limit: 50, offset: 0, has_next: false }),
     });
@@ -531,6 +386,20 @@ async function pickReferenceDocuments(
   // 足したらシートを閉じ、開いたボタンへフォーカスを戻す。
   await expect(sheet).toBeHidden();
   await expect(opener).toBeFocused();
+}
+
+/** 普段は閉じている「公開の履歴」「試す」を開く。 */
+async function openPanel(editor: Locator, name: "公開の履歴" | "試す") {
+  await editor.locator("summary").filter({ hasText: name }).click();
+}
+
+async function openGuide(page: Page, title = "パスワードの再設定（改訂）") {
+  await page.getByRole("button", { name: `${title} を編集` }).click();
+  const editor = page.getByTestId("support-guide-editor");
+  await expect(editor.getByRole("heading", { name: title })).toBeFocused();
+  // 一覧は編集と入れ替わる（一覧の下に編集を開かない。#7229）。
+  await expect(page.getByTestId("support-guides-toolbar")).toHaveCount(0);
+  return editor;
 }
 
 async function openSupportGuides(page: Page, guides: Guide[] = [], setup?: (api: SupportGuideApi) => void) {
@@ -592,7 +461,6 @@ function publishedGuide(): Guide {
   };
 }
 
-// #4560: 一覧のツールバーの 1 行の部品（絞り込みのチップと操作のボタン）は同じ高さ（md）で縦の中心がそろう。
 test("業務ガイドの一覧のツールバーはチップとボタンが同じ高さで並ぶ（#4560）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await openSupportGuides(page);
   const toolbar = page.getByTestId("support-guides-toolbar");
@@ -602,302 +470,206 @@ test("業務ガイドの一覧のツールバーはチップとボタンが同�
   await page.screenshot({ path: testInfo.outputPath("support-guides-toolbar.png") });
 });
 
-test("空の一覧から業務ガイドを作り、保存・検証（問題と注意）・公開できる", async ({ page }) => {
+test("業務ガイドを自分で入力して作り、保存・公開できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page);
   await expect(page.getByText("業務ガイドはまだありません")).toBeVisible();
-
   await page.getByRole("button", { name: "新しい業務ガイド" }).click();
+  await page.getByRole("button", { name: "自分で入力する" }).click();
   const editor = page.getByTestId("support-guide-editor");
-  await expect(editor.getByRole("heading", { name: "新しい業務ガイド" })).toBeVisible();
-  // 検証・公開は保存してから。
-  await expect(editor.getByRole("button", { name: "検証", exact: true })).toBeDisabled();
 
-  // 必須の未入力は保存の前に止め、操作の直下と欄の直下に出す。
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  const result = page.getByTestId("support-guide-result");
-  await expect(result.getByText("保存できない入力が 2 件あります")).toBeVisible();
+  // 必須の未入力は送る前に止め、欄の直下に出して最初の欄へフォーカスを移す。
+  await editor.getByRole("button", { name: "公開", exact: true }).click();
+  await expect(editor.getByText("タイトルを入れてください。")).toBeVisible();
+  await expect(editor.getByText("どんなときに使うかを入れてください。")).toBeVisible();
+  await expect(editor.getByText("内容を入れてください。")).toBeVisible();
   await expect(editor.getByLabel("タイトル")).toBeFocused();
   expect(api.requests.filter((item) => item.method === "POST")).toHaveLength(0);
 
   await editor.getByLabel("タイトル").fill("パスワードの再設定");
-  await editor.getByLabel("期待する結果").fill("利用者が再設定を終えられる");
-  await editor.getByLabel("質問の例").fill("パスワードを忘れた\nログインできない");
+  await editor.getByLabel("どんなときに使うか").fill("パスワードを忘れたとき");
+  const step1 = editor.getByRole("listitem", { name: "手順 1" });
+  await step1.getByLabel("内容").fill("本人を確かめる");
+  // 確認を足すまでは「この場合だけ」を出さない。
+  await expect(step1.getByText("この場合だけ")).toHaveCount(0);
 
-  await editor.getByRole("button", { name: "条件を足す", exact: true }).click();
-  const condition = editor.getByRole("listitem", { name: "条件 1" });
-  await condition.getByLabel("名前").fill("アカウントの種類");
-  await condition.getByLabel("選択肢").fill("社員\n派遣");
-  await condition.getByLabel("確かめる問い").fill("社員ですか、派遣ですか？");
+  await editor.getByRole("button", { name: "確認を足す" }).click();
+  const question = editor.getByRole("listitem", { name: "確認 1" });
+  await question.getByLabel("質問").fill("社員ですか、派遣ですか？");
+  await question.getByRole("textbox", { name: "選択肢 1" }).fill("社員");
+  await question.getByRole("textbox", { name: "選択肢 2" }).fill("派遣");
 
   await editor.getByRole("button", { name: "手順を足す" }).click();
-  await editor.getByRole("listitem", { name: "手順 1" }).getByLabel("題名").fill("本人を確かめる");
+  const step2 = editor.getByRole("listitem", { name: "手順 2" });
+  await step2.getByLabel("内容").fill("派遣元の窓口を案内する");
+  await step2.getByRole("button", { name: "派遣", exact: true }).click();
+  await expect(step2.getByRole("button", { name: "派遣", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // 空の手順は保存に入れない。
   await editor.getByRole("button", { name: "手順を足す" }).click();
-  await editor.getByRole("listitem", { name: "手順 2" }).getByLabel("題名").fill("再設定する");
-
-  await editor.getByRole("button", { name: "分岐を足す" }).click();
-  const branch = editor.getByRole("listitem", { name: "分岐 1" });
-  await branch.getByRole("button", { name: /^条件/ }).click();
-  await page.getByRole("option", { name: "アカウントの種類（cond1）" }).click();
-  await branch.getByRole("button", { name: /^値/ }).click();
-  await page.getByRole("option", { name: "社員" }).click();
-  await branch.getByRole("button", { name: /^行き先の手順/ }).click();
-  await page.getByRole("option", { name: "再設定する（step2）" }).click();
-
-  // 影響範囲・承認が係る手順（#1320）は、手順の題名で選ぶ。
-  await searchableMultiSelectTrigger(editor, "影響範囲・承認が係る手順").click();
-  await page.getByRole("option", { name: /再設定する/ }).click();
-  await page.keyboard.press("Escape");
-
-  await pickReferenceDocuments(page, editor, "資料を足す", ["運用手順書"]);
-  const reference = editor.getByRole("listitem", { name: "資料 1", exact: true });
-  await expect(reference.getByLabel("文書", { exact: true })).toHaveValue("運用手順書");
+  await editor.getByLabel("人へ引き継ぐ場合").fill("本人を確かめられないとき");
+  await expectNoPageOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("support-guide-new.png"), fullPage: true });
 
   await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText("業務ガイドを下書きとして作りました。")).toBeVisible();
-  const created = api.requests.find((item) => item.method === "POST" && item.path.endsWith("/support-guides"));
-  expect(created?.body).toMatchObject({
-    draft: {
-      title: "パスワードの再設定",
-      goal: { intent_examples: ["パスワードを忘れた", "ログインできない"] },
-      conditions: [{ id: "cond1", allowed_values: ["社員", "派遣"] }],
-      branches: [{ when: { condition_id: "cond1", operator: "equals", values: ["社員"] }, goto_step: "step2" }],
-      impact: { steps: ["step2"] },
-      references: [{ document_id: "doc-1", title: "運用手順書" }],
-    },
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
+  expect(api.guides[0].draft).toEqual({
+    schema_version: 3,
+    title: "パスワードの再設定",
+    when_to_use: "パスワードを忘れたとき",
+    questions: [ACCOUNT_QUESTION],
+    steps: [
+      { id: "s1", instruction: "本人を確かめる", references: [], cases: [] },
+      {
+        id: "s2",
+        instruction: "派遣元の窓口を案内する",
+        references: [],
+        cases: [{ question_id: "q1", option_id: "o2" }],
+      },
+    ],
+    handoff: "本人を確かめられないとき",
   });
-  await expect(editor.getByRole("heading", { name: "編集中: パスワードの再設定" })).toBeVisible();
-  await expect(editor.getByText("下書きのみ")).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: "パスワードの再設定" })).toBeVisible();
-  // 保存した下書きの内容の検証（注意）を出す。
-  await expect(page.getByTestId("support-guide-warnings")).toContainText("分岐がありません");
 
-  // 検証: 参照する資料の問題（公開できない）と注意を分けて、位置を利用者の言葉で出す。
-  await editor.getByRole("button", { name: "検証", exact: true }).click();
-  await expect(result.getByText("公開できない問題が 1 件あります")).toBeVisible();
-  await expect(page.getByTestId("support-guide-errors")).toContainText("資料 1: 資料「運用手順書」: 索引が済んでいません。");
-  await expect(result.getByText("確かめてほしい点が 1 件あります")).toBeVisible();
-  await expect(page.getByTestId("support-guide-warnings")).toContainText("条件 1:");
-
-  // 問題が残ったまま公開すると、断られた理由を出す。
+  // 保存していない変更は、公開の前に保存する。
+  await editor.getByLabel("タイトル").fill("パスワードの再設定（社内）");
   await editor.getByRole("button", { name: "公開", exact: true }).click();
-  await page.getByRole("alertdialog", { name: "この業務ガイドを公開しますか？" }).getByRole("button", { name: "公開" }).click();
-  await expect(result.getByText("検証で問題が見つかったため公開できません。")).toBeVisible();
-  await expect(page.getByTestId("support-guide-refused-issues")).toContainText("索引が済んでいません。");
-
-  // 資料が索引済みになったら、検証に通り公開できる。
-  api.referenceBroken = false;
-  await editor.getByRole("button", { name: "検証", exact: true }).click();
-  await expect(page.getByTestId("support-guide-errors")).toHaveCount(0);
-  await editor.getByRole("button", { name: "公開", exact: true }).click();
-  await page.getByRole("alertdialog", { name: "この業務ガイドを公開しますか？" }).getByRole("button", { name: "公開" }).click();
-  await expect(page.getByText("業務ガイドを公開しました（版 1）。")).toBeVisible();
+  await page.getByRole("alertdialog").getByRole("button", { name: "公開", exact: true }).click();
   await expect(editor.getByText("公開中", { exact: true }).first()).toBeVisible();
-  await expect(editor.getByRole("button", { name: "公開", exact: true })).toBeDisabled();
-  await expect(page.getByRole("rowheader", { name: "版 1 公開中" })).toBeVisible();
-  await expectNoPageOverflow(page);
+  expect(api.guides[0].revisions.at(-1)?.title).toBe("パスワードの再設定（社内）");
+
+  await editor.getByRole("button", { name: "業務ガイドの一覧へ戻る" }).click();
+  await expect(page.getByRole("button", { name: "パスワードの再設定（社内） を編集" })).toBeVisible();
 });
 
-// #2395: 参照する資料の頁の範囲と、手順ごとの参照（資料と頁）を入れて保存する。頁の形の誤りは欄の直下に出す。
-test("参照する資料の頁と手順ごとの参照を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const api = await openSupportGuides(page);
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  await editor.getByLabel("タイトル").fill("設定の変更");
-  await editor.getByLabel("期待する結果").fill("設定を変えて反映できる");
-  await editor.getByLabel("質問の例").fill("設定を変えたい");
-
-  await editor.getByRole("button", { name: "手順を足す" }).click();
-  await editor.getByRole("listitem", { name: "手順 1", exact: true }).getByLabel("題名").fill("画面 A で変える");
-  await editor.getByRole("button", { name: "手順を足す" }).click();
-  const second = editor.getByRole("listitem", { name: "手順 2", exact: true });
-  await second.getByLabel("題名").fill("画面 B で反映する");
-  const stepReferences = second.getByRole("group", { name: "この手順が参照する資料" });
-  await expect(stepReferences).toHaveAccessibleDescription(/この手順の根拠の資料と頁です/);
-  // 資料は、ナレッジベースの「文書を追加」と同じ選択で、プロファイルのナレッジベースの文書から選ぶ（#2749）。
-  const stepOpener = stepReferences.getByRole("button", { name: "この手順の資料を足す" });
-  await expect(stepOpener).toHaveAttribute("aria-haspopup", "dialog");
-  await stepOpener.click();
-  // 右から出すシートで選ぶ（#5279）。見出しは手順の番号つき。
-  const picker = page.getByTestId("support-guide-step-reference-picker-1");
-  await expect(picker).toHaveAccessibleName("手順 2 の資料を足す");
-  const listbox = picker.getByRole("listbox", { name: "追加する文書の候補" });
-  await expect(picker.getByRole("searchbox", { name: "追加する文書を検索" })).toBeFocused();
-  await expect(listbox.getByRole("option", { name: "ほかの文書.pdf" })).toHaveCount(0);
+test("資料を選び、頁かシートと行を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const api = await openSupportGuides(page, [publishedGuide()]);
+  const editor = await openGuide(page);
+  const step = editor.getByRole("listitem", { name: "手順 1" });
+  await pickReferenceDocuments(page, step, "資料を足す", ["文書 A.pdf", "一覧 A.xlsx"]);
+  // 候補はプロファイルのナレッジベースの文書だけ。
   expect(api.documentQueries.at(-1)).toBe("kb-1");
+
+  await step.getByLabel("頁").fill("五頁");
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(step.getByText("「3-5, 8」の形で入れてください。")).toBeVisible();
+  await expect(step.getByLabel("頁")).toBeFocused();
+
+  await step.getByLabel("頁").fill("３〜５、8");
+  // 直した欄のエラーは、保存し直さなくても消える。
+  await expect(step.getByText("「3-5, 8」の形で入れてください。")).toHaveCount(0);
+  await step.getByLabel("シートと行").fill("品目!2-10");
   await expectNoPageOverflow(page);
-  await picker.screenshot({ path: testInfo.outputPath("support-guide-reference-picker.png") });
-  await listbox.getByRole("option", { name: "画面の説明" }).click();
-  await picker.getByRole("button", { name: "1 件を追加" }).click();
-  await expect(picker).toBeHidden();
-  await expect(stepOpener).toBeFocused();
-  const stepReference = stepReferences.getByRole("listitem", { name: "手順 2 の資料 1" });
-  await expect(stepReference.getByLabel("文書", { exact: true })).toHaveValue("画面の説明");
-  await expect(stepReference.getByLabel("文書", { exact: true })).toHaveAccessibleDescription("文書 ID: doc-b");
-  await stepReference.getByLabel("根拠の頁").fill("6-4");
-  await stepReference.screenshot({ path: testInfo.outputPath("support-guide-step-reference.png") });
-  // すでに入れた文書は「追加済み」で選べない。
-  await stepOpener.click();
-  const added = picker.getByRole("option", { name: "画面の説明" });
-  await expect(added).toHaveAttribute("aria-disabled", "true");
-  await expect(added).toContainText("追加済み");
-  await picker.getByRole("button", { name: "キャンセル" }).click();
-  await expect(picker).toBeHidden();
-  await expect(stepOpener).toBeFocused();
-
-  await pickReferenceDocuments(page, editor, "資料を足す", ["文書 A.pdf"]);
-  const reference = editor.getByRole("listitem", { name: "資料 1", exact: true });
-  await reference.getByLabel("根拠の頁").fill("2-3");
-
-  // 頁の形の誤り（始まりより前の終わり）は保存の前に止め、欄の直下に出す。
+  await step.screenshot({ path: testInfo.outputPath("support-guide-references.png") });
   await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByTestId("support-guide-result").getByText("保存できない入力が 1 件あります")).toBeVisible();
-  await expect(stepReference.getByText("頁は「3-5, 8」の形で入れてください", { exact: false })).toBeVisible();
-  expect(api.requests.filter((item) => item.method === "POST")).toHaveLength(0);
-
-  await stepReference.getByLabel("根拠の頁").fill("4-6、9");
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText("業務ガイドを下書きとして作りました。")).toBeVisible();
-  const created = api.requests.find((item) => item.method === "POST" && item.path.endsWith("/support-guides"));
-  expect(created?.body).toMatchObject({
-    draft: {
-      schema_version: 2,
-      steps: [
-        { id: "step1", references: [] },
-        {
-          id: "step2",
-          references: [
-            {
-              document_id: "doc-b",
-              title: "画面の説明",
-              page_ranges: [
-                { page_start: 4, page_end: 6 },
-                { page_start: 9, page_end: 9 },
-              ],
-            },
-          ],
-        },
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
+  expect((api.guides[0].draft.steps as { references: unknown }[])[0].references).toEqual([
+    {
+      document_id: "doc-a",
+      title: "文書 A.pdf",
+      page_ranges: [
+        { page_start: 3, page_end: 5 },
+        { page_start: 8, page_end: 8 },
       ],
-      references: [{ document_id: "doc-a", title: "文書 A.pdf", page_ranges: [{ page_start: 2, page_end: 3 }] }],
+      sheet_ranges: [],
     },
-  });
-  // 読み込み直した下書きでも同じ形で出す。
-  await expect(editor.getByRole("listitem", { name: "手順 2 の資料 1" }).getByLabel("根拠の頁")).toHaveValue("4-6, 9");
-
-  // 手順の資料を外せる。
-  await editor.getByRole("button", { name: "手順 2 の資料 1 を外す" }).click();
-  await expect(editor.getByRole("listitem", { name: "手順 2 の資料 1" })).toHaveCount(0);
-  await expectNoPageOverflow(page);
+    {
+      document_id: "doc-s",
+      title: "一覧 A.xlsx",
+      page_ranges: [],
+      sheet_ranges: [{ sheet_name: "品目", row_start: 2, row_end: 10 }],
+    },
+  ]);
 });
 
-// #2663: 表計算の資料はシートと行で参照し、頁と同時には入れない（行の番号を頁にしない）。
-test("表計算の資料をシートと行で参照して保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("公開できない理由は操作の直下に一覧で出し、入力を残す", async ({ page }) => {
+  const api = await openSupportGuides(page, [publishedGuide()], (setup) => {
+    setup.referenceBroken = true;
+  });
+  const editor = await openGuide(page);
+  await editor.getByLabel("タイトル").fill("直したタイトル");
+  await editor.getByRole("button", { name: "公開", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "公開", exact: true }).click();
+  const result = page.getByTestId("support-guide-result");
+  await expect(result).toContainText("次を直してから公開してください。");
+  await expect(result.getByRole("listitem")).toHaveText(["手順 1 の資料「運用手順書」は、索引が済んでいません。"]);
+  await expect(editor.getByLabel("タイトル")).toHaveValue("直したタイトル");
+  expect(api.guides[0].published_revision).toBe(2);
+});
+
+test("確認を消すと、それを使う「この場合だけ」も消える", async ({ page }) => {
+  const guide = publishedGuide();
+  guide.draft = content("パスワードの再設定（改訂）", {
+    questions: [ACCOUNT_QUESTION],
+    steps: [
+      { id: "s1", instruction: "本人を確かめる", references: [], cases: [{ question_id: "q1", option_id: "o1" }] },
+    ],
+  });
+  const api = await openSupportGuides(page, [guide]);
+  const editor = await openGuide(page);
+  await expect(editor.getByRole("button", { name: "社員", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await editor.getByRole("button", { name: "確認 1 を消す" }).click();
+  await expect(editor.getByText("この場合だけ")).toHaveCount(0);
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
+  expect(api.guides[0].draft).toMatchObject({ questions: [], steps: [{ cases: [] }] });
+});
+
+test("文章から AI で下書きを作り、確かめて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page);
   await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  await editor.getByLabel("タイトル").fill("設定の値を確かめる");
-  await editor.getByLabel("期待する結果").fill("設定の値が分かる");
-  await editor.getByLabel("質問の例").fill("設定の値を知りたい");
-  await editor.getByRole("button", { name: "手順を足す" }).click();
-  const step = editor.getByRole("listitem", { name: "手順 1", exact: true });
-  await step.getByLabel("題名").fill("一覧で値を確かめる");
-  const stepReferences = step.getByRole("group", { name: "この手順が参照する資料" });
-  await pickReferenceDocuments(page, stepReferences, "この手順の資料を足す", ["一覧 A.xlsx"]);
-  const stepReference = stepReferences.getByRole("listitem", { name: "手順 1 の資料 1" });
-  const sheets = stepReference.getByLabel("根拠のシートと行（表計算）");
-  await expect(sheets).toHaveAccessibleDescription(/シート名!42-45/);
-  for (const invalid of ["Sheet1!A1048577", "Sheet1!XFE1", "Sheet1!D10:B3"]) {
-    await sheets.fill(invalid);
-    await editor.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(stepReference.getByText(/シートと行は 1 行に 1 つ/)).toBeVisible();
-    expect(api.requests.filter((item) => item.method === "POST")).toHaveLength(0);
-  }
-  await sheets.fill("シートA!42-45\nシートB!B3:D10");
-  // 頁と同時に入れたら保存の前に止め、欄の直下に出す。
-  await stepReference.getByLabel("根拠の頁").fill("42");
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(stepReference.getByText("根拠の頁かシートと行のどちらかだけ", { exact: false })).toBeVisible();
-  expect(api.requests.filter((item) => item.method === "POST")).toHaveLength(0);
-  await expectNoPageOverflow(page);
-  await stepReference.screenshot({ path: testInfo.outputPath("support-guide-sheet-reference.png") });
+  const create = page.getByTestId("support-guide-create");
+  await expect(create.getByRole("button", { name: "文章から作る" })).toHaveAttribute("aria-pressed", "true");
+  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
+  await expect(create.getByText("手順の文章を入れてください。")).toBeVisible();
 
-  await stepReference.getByLabel("根拠の頁").fill("");
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText("業務ガイドを下書きとして作りました。")).toBeVisible();
-  const created = api.requests.find((item) => item.method === "POST" && item.path.endsWith("/support-guides"));
-  expect(created?.body).toMatchObject({
-    draft: {
-      steps: [
-        {
-          id: "step1",
-          references: [
-            {
-              document_id: "doc-s",
-              page_ranges: [],
-              sheet_ranges: [
-                { sheet_name: "シートA", row_start: 42, row_end: 45 },
-                { sheet_name: "シートB", row_start: 3, row_end: 10, cell_range: "B3:D10" },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-  });
-  await expect(
-    editor.getByRole("listitem", { name: "手順 1 の資料 1" }).getByLabel("根拠のシートと行（表計算）"),
-  ).toHaveValue("シートA!42-45\nシートB!B3:D10");
+  await create.getByLabel("手順の文章").fill("設定画面 A を開き、通知を有効にする。");
   await expectNoPageOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("support-guide-create-text.png") });
+  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
+
+  const editor = page.getByTestId("support-guide-editor");
+  await expect(editor.getByLabel("タイトル")).toHaveValue("下書き 1");
+  await expect(editor.getByTestId("support-guide-draft-notes")).toContainText("資料「資料 B」が見つかりません。");
+  // まだ保存していないので、一覧へ戻る前に確かめる。
+  expect(api.guides).toHaveLength(0);
+  await editor.getByRole("button", { name: "業務ガイドの一覧へ戻る" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
+  expect(api.guides[0].draft.title).toBe("下書き 1");
+  await expect(editor.getByTestId("support-guide-draft-notes")).toHaveCount(0);
 });
 
-// #2091: 業務ガイドの検索つきの複数選択（依存する手順・分岐の値・影響範囲・承認が係る手順）の開いた一覧の下部
-// （N 件選択中・表示中をすべて選択・クリア・完了）が 1 行に並び、画面からはみ出さない。
-test("業務ガイドの複数選択の開いた一覧の下部が 1 行に並び、画面からはみ出さない", { tag: "@responsive" }, async ({ page }) => {
-  await openSupportGuides(page);
+test("Excel の行ごとに下書きを作り、選んだものだけ保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const api = await openSupportGuides(page);
   await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const editor = page.getByTestId("support-guide-editor");
+  const create = page.getByTestId("support-guide-create");
+  await create.getByRole("button", { name: "Excel から作る" }).click();
+  await create.getByLabel("Excel ファイル（.xlsx）").setInputFiles({
+    name: "process.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("synthetic"),
+  });
+  await create.getByRole("button", { name: /^手順の列/ }).click();
+  await page.getByRole("option", { name: "B: 手順の文章" }).click();
+  // 1 回で作れる行の数に収まるので、開始の行は出さない。
+  await expect(create.getByLabel("開始の行")).toHaveCount(0);
+  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
 
-  await editor.getByRole("button", { name: "条件を足す", exact: true }).click();
-  const condition = editor.getByRole("listitem", { name: "条件 1" });
-  await condition.getByLabel("名前").fill("条件 A");
-  await condition.getByLabel("選択肢").fill("値 1\n値 2\n値 3");
-  await editor.getByRole("button", { name: "手順を足す" }).click();
-  await editor.getByRole("listitem", { name: "手順 1" }).getByLabel("題名").fill("手順 A");
-  await editor.getByRole("button", { name: "手順を足す" }).click();
-  const second = editor.getByRole("listitem", { name: "手順 2" });
-  await second.getByLabel("題名").fill("手順 B");
-
-  const footer = page.locator("[data-searchable-panel-footer]");
-  const check = async (trigger: ReturnType<typeof editor.getByRole>) => {
-    await trigger.click();
-    await expect(footer).toContainText(/\d+ 件選択中/);
-    await expectSearchablePanelFits(page);
-    await expectNoPageOverflow(page);
-    await footer.getByRole("button", { name: "完了" }).click();
-    await expect(footer).toHaveCount(0);
-  };
-
-  await check(searchableMultiSelectTrigger(second, "依存する手順"));
-
-  await editor.getByRole("button", { name: "分岐を足す" }).click();
-  const branch = editor.getByRole("listitem", { name: "分岐 1" });
-  await branch.getByRole("button", { name: /^条件/ }).click();
-  await page.getByRole("option", { name: /条件 A/ }).click();
-  await branch.getByRole("combobox", { name: /^比べ方/ }).click();
-  await page.getByRole("option", { name: "いずれかに一致する" }).click();
-  await check(searchableMultiSelectTrigger(branch, "値"));
-
-  await check(searchableMultiSelectTrigger(editor, "影響範囲・承認が係る手順"));
+  await expect(create.getByTestId("support-guide-create-item-4")).toContainText("手順を読み取れませんでした。");
+  await expect(create.getByRole("checkbox")).toHaveCount(2);
+  await create.getByRole("checkbox", { name: "2 行目: 下書き 1" }).uncheck();
+  await expectNoPageOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("support-guide-create-excel.png"), fullPage: true });
+  await create.getByRole("button", { name: "選んだ 1 件を下書きに保存" }).click();
+  await expect(page.getByText("業務ガイド 1 件を下書きにしました。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "下書き 2 を編集" })).toBeVisible();
+  expect(api.guides.map((guide) => guide.draft.title)).toEqual(["下書き 2"]);
 });
 
 test("ほかの人が先に保存していたら、読み込み直しを案内し、最新の内容を読み込める", async ({ page }) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
-  await page.getByRole("button", { name: "パスワードの再設定（改訂） を編集" }).click();
-  const editor = page.getByTestId("support-guide-editor");
+  const editor = await openGuide(page, "パスワードの再設定（改訂）");
   await expect(editor.getByText("未公開の変更あり")).toHaveCount(0);
   await editor.getByLabel("タイトル").fill("手元で直したタイトル");
-  // 保存していない変更があるうちは、検証・公開できない理由を出す。
-  await expect(page.getByTestId("support-guide-save-first")).toBeVisible();
-
   api.conflictNext = true;
   await editor.getByRole("button", { name: "保存", exact: true }).click();
   const result = page.getByTestId("support-guide-result");
@@ -909,27 +681,25 @@ test("ほかの人が先に保存していたら、読み込み直しを案内�
   await dialog.getByRole("button", { name: "最新の内容を読み込む" }).click();
   await expect(page.getByText("最新の内容を読み込みました。")).toBeVisible();
   await expect(editor.getByLabel("タイトル")).toHaveValue("別の人が直したタイトル");
-  await expect(page.getByTestId("support-guide-save-first")).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
 
 test("公開の履歴から前の版を見て、その版に戻せる", async ({ page }) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
-  await page.getByRole("button", { name: "パスワードの再設定（改訂） を編集" }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  await expect(editor.getByRole("heading", { name: "公開の履歴" })).toBeVisible();
+  const editor = await openGuide(page, "パスワードの再設定（改訂）");
+  await openPanel(editor, "公開の履歴");
   await expect(page.getByRole("rowheader", { name: "版 2 公開中" })).toBeVisible();
 
   await page.getByRole("button", { name: "版 1 の操作" }).click();
   await page.getByRole("menuitem", { name: "この版を見る" }).click();
   const view = page.getByTestId("support-guide-revision-view");
   await expect(view.getByRole("heading", { name: "版 1 の内容" })).toBeVisible();
-  await expect(view.getByTestId("support-guide-content-view")).toContainText("パスワードの再設定");
-  await expect(view.getByTestId("support-guide-content-view")).toContainText("本人を確かめる");
+  await expect(view.getByTestId("support-guide-content")).toContainText("パスワードの再設定");
+  await expect(view.getByTestId("support-guide-content")).toContainText("本人を確かめる");
 
   await view.getByRole("button", { name: "この版に戻す" }).click();
   const dialog = page.getByRole("alertdialog", { name: "版 1 に戻しますか？" });
-  await expect(dialog).toContainText("版 1 の内容を新しい版として公開します。");
+  await expect(dialog).toContainText("下書きも版 1 の内容になります。");
   await dialog.getByRole("button", { name: "この版に戻す" }).click();
   await expect(page.getByText("版 1 の内容を版 3 として公開しました。")).toBeVisible();
   expect(api.requests.find((item) => item.path.endsWith("/rollback"))?.body).toEqual({
@@ -955,8 +725,8 @@ test("公開の履歴は直近 5 版を残し、前の版に戻すと古い版�
   await openSupportGuides(page, [
     { ...base, draft: revisions[4].content, draft_revision: 1, published_revision: 5, revisions },
   ]);
-  await page.getByRole("button", { name: "ガイド A の版 5 を編集" }).click();
-  const editor = page.getByTestId("support-guide-editor");
+  const editor = await openGuide(page, "ガイド A の版 5");
+  await openPanel(editor, "公開の履歴");
   // 上限は API の値（max_published_revisions）で案内する。
   await expect(editor).toContainText("直近 5 版を保存します（公開中の版は常に残ります）。");
   await expect(page.getByTestId("support-guide-history-toolbar")).toContainText("全 5 件");
@@ -978,8 +748,8 @@ test("公開の履歴は直近 5 版を残し、前の版に戻すと古い版�
 
 test("ほかの人が先に下書きを保存していたら、前の版に戻さずに読み込み直しを案内する", async ({ page }) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
-  await page.getByRole("button", { name: "パスワードの再設定（改訂） を編集" }).click();
-  const editor = page.getByTestId("support-guide-editor");
+  const editor = await openGuide(page, "パスワードの再設定（改訂）");
+  await openPanel(editor, "公開の履歴");
   await expect(page.getByRole("rowheader", { name: "版 2 公開中" })).toBeVisible();
 
   api.conflictNext = true;
@@ -1005,451 +775,14 @@ test("ほかの人が先に下書きを保存していたら、前の版に戻�
   await expectNoPageOverflow(page);
 });
 
-test("JSON の取り込みは確認で各ガイドの可否を示し、すべて取り込めるときだけ取り込む", async ({ page }) => {
-  const api = await openSupportGuides(page);
-  await page.getByRole("button", { name: "取り込み" }).click();
-  const panel = page.getByTestId("support-guide-import");
-  const field = panel.getByRole("textbox", { name: /^JSON/ });
-
-  // JSON として読めないときは送らずに知らせる。
-  await field.fill("{");
-  await panel.getByRole("button", { name: "確認" }).click();
-  await expect(panel.getByText("JSON として読めません。")).toBeVisible();
-
-  await field.fill(JSON.stringify({ schema_version: 2, guides: [content("取り込むガイド"), { title: "壊れたガイド" }] }));
-  await panel.getByRole("button", { name: "確認" }).click();
-  await expect(panel.getByText("2 件のうち 1 件を取り込めます。")).toBeVisible();
-  await expect(panel.getByTestId("support-guide-import-item-0")).toContainText("取り込める");
-  await expect(panel.getByTestId("support-guide-import-item-1")).toContainText("取り込めない");
-  await expect(panel.getByTestId("support-guide-import-item-1")).toContainText("目的: 入力してください。");
-  await expect(panel.getByRole("button", { name: "取り込む" })).toBeDisabled();
-
-  await field.fill(JSON.stringify({ schema_version: 2, guides: [content("取り込むガイド")] }));
-  await expect(panel.getByText("内容が変わりました。もう一度「確認」してください。")).toBeVisible();
-  await panel.getByRole("button", { name: "確認" }).click();
-  await expect(panel.getByText("1 件のうち 1 件を取り込めます。")).toBeVisible();
-  await panel.getByRole("button", { name: "取り込む" }).click();
-  await expect(page.getByText("業務ガイド 1 件を下書きとして取り込みました。")).toBeVisible();
-  expect(api.requests.find((item) => item.path.endsWith("/import"))?.body).toMatchObject({
-    guides: [{ title: "取り込むガイド" }],
-  });
-  await expect(page.getByRole("rowheader", { name: "取り込むガイド" })).toBeVisible();
-  await expect(page.getByTestId("support-guide-import")).toHaveCount(0);
-  await expectNoPageOverflow(page);
-});
-
-/** アプリの外観の設定（localStorage）でテーマを切り替える（`emulateMedia` では切り替わらない）。 */
-test(
-  "回答の過程の Excel から列を選んで AI で下書きを作り、選んだ行だけを下書きにする（#2397）",
-  { tag: "@responsive" },
-  async ({ page }, testInfo) => {
-    const api = await openSupportGuides(page);
-    await page.getByRole("button", { name: "取り込み" }).click();
-    const panel = page.getByTestId("support-guide-import");
-    await panel.getByRole("tab", { name: "回答の過程（Excel・テキスト）" }).click();
-    const process = panel.getByTestId("support-guide-process-import");
-    // 列を選ぶ前に「AI で下書きを作る」を押すと、ファイルの必須を示す。
-    await process.getByRole("button", { name: "AI で下書きを作る" }).click();
-    await expect(process.getByText("Excel ファイルを選んでください。")).toBeVisible();
-
-    await process.locator("#support-guide-process-file").setInputFiles({
-      name: "process.xlsx",
-      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      buffer: Buffer.from("xlsx"),
-    });
-    await process.getByRole("button", { name: /^質問の列/ }).click();
-    await page.getByRole("option", { name: "B: 質問" }).click();
-    await process.getByRole("button", { name: /^回答の過程の列/ }).click();
-    await page.getByRole("option", { name: "C: 回答の過程" }).click();
-    await process.getByRole("button", { name: "AI で下書きを作る" }).click();
-
-    const result = process.getByTestId("support-guide-process-result");
-    await expect(result.getByText("2 行のうち 1 件を下書きにできます。")).toBeVisible();
-    const valid = result.getByTestId("support-guide-process-item-2");
-    await expect(valid).toContainText("2 行目: 画面Aの通知を表示する");
-    await expect(valid).toContainText("文書に対応");
-    await expect(valid).toContainText("→ 操作手順書A.pdf");
-    await expect(valid.getByRole("checkbox", { name: /2 行目/ })).toBeChecked();
-    const invalid = result.getByTestId("support-guide-process-item-3");
-    await expect(invalid).toContainText("文書が無い");
-    await expect(invalid).toContainText("ナレッジベースの文書にありません");
-    await expect(invalid.getByRole("checkbox", { name: /3 行目/ })).toBeDisabled();
-    // ルールの候補は作らない（登録ルールは無い。#4799）。
-    await expect(result.getByText("ルールの候補")).toHaveCount(0);
-    await expectNoPageOverflow(page);
-    await panel.screenshot({ path: testInfo.outputPath("support-guide-process-preview.png") });
-
-    await result.getByRole("button", { name: "選んだものを下書きにする" }).click();
-    await expect(page.getByText("業務ガイド 1 件を下書きにしました。")).toBeVisible();
-    const preview = api.requests.find((item) => item.path.endsWith("/import/process/preview"));
-    expect((preview?.body as { rows: { row: number }[] }).rows.map((row) => row.row)).toEqual([2, 3]);
-    expect(api.requests.find((item) => item.path.endsWith("/support-guides/import"))?.body).toMatchObject({
-      guides: [{ title: "画面Aの通知を表示する" }],
-    });
-    expect(api.requests.find((item) => item.path.endsWith("/runtime-knowledge/edit"))).toBeUndefined();
-    await expect(page.getByRole("rowheader", { name: "画面Aの通知を表示する" })).toBeVisible();
-    await expect(page.getByTestId("support-guide-import")).toHaveCount(0);
-  },
-);
-
-test("貼り付けた回答の過程のテキストからも下書きを作れる（#2397）", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const api = await openSupportGuides(page);
-  await page.getByRole("button", { name: "取り込み" }).click();
-  const panel = page.getByTestId("support-guide-import");
-  await panel.getByRole("tab", { name: "回答の過程（Excel・テキスト）" }).click();
-  const process = panel.getByTestId("support-guide-process-import");
-  await process.getByRole("button", { name: "テキストを貼り付ける" }).click();
-  await process.getByRole("button", { name: "AI で下書きを作る" }).click();
-  await expect(process.getByText("質問を入れてください。")).toBeVisible();
-  const question = process.getByRole("textbox", { name: "質問", exact: true });
-  await expect(question).toHaveJSProperty("tagName", "TEXTAREA");
-  await expect(question).toHaveAttribute("rows", "3");
-  await question.fill("合成の質問の第一行");
-  await question.press("End");
-  await question.press("Enter");
-  await question.pressSequentially("合成の質問の第二行");
-  await expect(question).toHaveValue("合成の質問の第一行\n合成の質問の第二行");
-  expect(api.requests.filter((item) => item.path.endsWith("/import/process/preview"))).toHaveLength(0);
-  await process.getByRole("textbox", { name: "回答の過程" }).fill("【回答の手順】\n設定画面Aを開く");
-  await process.getByRole("button", { name: "AI で下書きを作る" }).click();
-  await expect(process.getByText("1 行のうち 1 件を下書きにできます。")).toBeVisible();
-  const preview = api.requests.find((item) => item.path.endsWith("/import/process/preview"));
-  expect(preview?.body).toMatchObject({
-    rows: [{ row: 1, question: "合成の質問の第一行\n合成の質問の第二行", process: "【回答の手順】\n設定画面Aを開く" }],
-  });
-  await expectNoPageOverflow(page);
-  await question.evaluate((element) => element.scrollIntoView({ block: "center" }));
-  await page.screenshot({ path: testInfo.outputPath("multiline-process-import-question.png") });
-});
-
-async function useTheme(page: Page, theme: "light" | "dark") {
-  await page.addInitScript((value) => {
-    window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
-  }, theme);
-}
-
-/** 公開の版 2 と、利用者に確かめる条件を足した下書き（版 3）を持つガイド。 */
-function guideWithConditionDraft(): Guide {
-  const guide = publishedGuide();
-  guide.draft = content("パスワードの再設定（改訂）", {
-    conditions: [
-      {
-        id: "account",
-        label: "アカウントの種類",
-        type: "enum",
-        allowed_values: ["社員", "派遣"],
-        required: true,
-        source: "user",
-        unknown_handling: "ask",
-        question: "社員ですか、派遣ですか？",
-        value_aliases: {},
-      },
-    ],
-  });
-  return guide;
-}
-
-for (const theme of ["light", "dark"] as const) {
-  test(`下書きで試すと、公開の版を変えずに下書きで答えた回答を示す（${theme}）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
-    await useTheme(page, theme);
-    const api = await openSupportGuides(page, [guideWithConditionDraft()]);
-    api.tryDelayMs = 400;
-    await page.getByRole("button", { name: "パスワードの再設定（改訂） を編集" }).click();
-    const editor = page.getByTestId("support-guide-editor");
-    const panel = editor.getByTestId("support-guide-try");
-    await expect(panel.getByRole("heading", { name: "下書きで試す" })).toBeVisible();
-    await expect(panel).toContainText("保存した下書き（版 3）で回答を作り");
-
-    // 質問が空なら送らずに欄の直下で知らせる。
-    await panel.getByRole("button", { name: "試す", exact: true }).click();
-    await expect(panel.getByText("質問を入れてください。")).toBeVisible();
-    expect(api.requests.filter((item) => item.path.endsWith("/try"))).toHaveLength(0);
-
-    // 分かっている条件を選んで試す。
-    await panel.getByRole("button", { name: /^アカウントの種類/ }).click();
-    await page.getByRole("option", { name: "社員" }).click();
-    await panel.getByRole("textbox", { name: /^質問/ }).fill("パスワードを忘れた");
-    await panel.getByRole("button", { name: "試す", exact: true }).click();
-    await expect(panel.getByTestId("support-guide-try-processing")).toBeVisible();
-    const result = panel.getByTestId("support-guide-try-answer");
-    await expect(result.getByText("下書き（版 3）の業務ガイドで答えました。")).toBeVisible();
-    await expect(result).toContainText("利用者の回答の履歴・フィードバック・評価には入りません。");
-    await expect(result).toContainText("所要時間: 4.2 秒");
-    await expect(result.getByText("手順どおりに答えた")).toBeVisible();
-    await expect(result.getByTestId("support-guide-try-known")).toHaveText("アカウントの種類: 社員");
-    // 手順ごとの充足（#2686）。説明できていない必須の手順の数と、手順ごとの状態を文言で示す。
-    const steps = result.getByTestId("support-guide-try-steps");
-    await expect(steps.getByTestId("support-guide-try-steps-missing")).toHaveText(
-      "必須の手順のうち 1 件を、回答で説明できていません。",
-    );
-    await expect(steps.getByTestId("support-guide-try-steps-unknown")).toHaveText(
-      "必須の手順のうち 2 件は、充足を確認できていません。",
-    );
-    await expect(steps.getByTestId("support-guide-try-steps-partial")).toHaveText(
-      "必須の手順のうち 1 件は、一部のみ説明を確認しました。",
-    );
-    const stepRows = steps.getByTestId("support-guide-try-step");
-    await expect(stepRows).toHaveCount(6);
-    await expect(stepRows.nth(0)).toContainText("本人であることを確かめる");
-    await expect(stepRows.nth(0)).toContainText("説明した");
-    await expect(stepRows.nth(1)).toContainText("資料の原文だけ");
-    await expect(stepRows.nth(2)).toContainText("説明していない");
-    await expect(stepRows.nth(2)).toContainText("分岐の手順（必須ではない）");
-    await expect(stepRows.nth(3)).toContainText("検索を打ち切った");
-    await expect(stepRows.nth(4)).toContainText("未検証");
-    await expect(stepRows.nth(5)).toContainText("一部のみ確認済み");
-    await expect(steps).toBeVisible();
-    await steps.screenshot({ path: testInfo.outputPath(`support-guide-coverage-${theme}.png`) });
-    await expect(result).toContainText("ポータルの「パスワードを忘れた」から再設定します。");
-    const notice = result.getByRole("status").filter({ hasText: "回答の注意書き" });
-    await notice.scrollIntoViewIfNeeded();
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("変更前に管理窓口へ確認してください。");
-    await notice.screenshot({ path: testInfo.outputPath(`support-guide-notice-${theme}.png`) });
-    // AI に渡した件数と内訳は検索・チャットと同じ表示（#2040）。
-    await expect(result.getByRole("heading", { name: /^AI に渡した 1 件/ })).toBeVisible();
-    expect(api.requests.find((item) => item.path.endsWith("/try"))?.body).toEqual({
-      query: "パスワードを忘れた",
-      draft_revision: 3,
-      conditions: { account: "社員" },
-    });
-    // 公開の版は 2 のまま（試しは保存しない）。
-    await expect(page.getByRole("rowheader", { name: "版 2 公開中" })).toBeVisible();
-    expect(api.requests.some((item) => /\/(publish|rollback)$/.test(item.path))).toBe(false);
-    await expectNoPageOverflow(page);
-    await panel.screenshot({ path: testInfo.outputPath(`support-guide-try-${theme}.png`) });
-
-    // この下書きのガイドが使われなかったときは、見直す点を出す。
-    api.tryUsesDraft = false;
-    api.tryDelayMs = 0;
-    await panel.getByRole("button", { name: "試す", exact: true }).click();
-    await expect(result.getByText("この質問では、業務ガイドを使わずに答えました。")).toBeVisible();
-    await expect(result).toContainText("質問の例・照合の語・適用範囲");
-    await expect(result.getByTestId("support-guide-try-steps")).toHaveCount(0);
-
-    // 保存していない変更があるうちは、保存した下書きでしか試せないので押せない。
-    await editor.getByLabel("タイトル").fill("手元で直したタイトル");
-    await expect(panel.getByRole("button", { name: "試す", exact: true })).toBeDisabled();
-    await expect(panel.getByTestId("support-guide-try-save-first")).toBeVisible();
-  });
-}
-
-test("取り込みの確認で、同じ名前の既存のガイドとの違いを節ごとに示す", async ({ page }, testInfo) => {
-  await openSupportGuides(page, [publishedGuide()]);
-  await page.getByRole("button", { name: "取り込み" }).click();
-  const panel = page.getByTestId("support-guide-import");
-  await panel
-    .getByRole("textbox", { name: /^JSON/ })
-    .fill(
-      JSON.stringify({
-        schema_version: 2,
-        guides: [content("パスワードの再設定（改訂）"), content("新しいガイド")],
-      }),
-    );
-  await panel.getByRole("button", { name: "確認" }).click();
-  const diff = panel.getByTestId("support-guide-import-diff-0");
-  await expect(diff.getByRole("heading", { name: "既存のガイド「パスワードの再設定（改訂）」との違い" })).toBeVisible();
-  await expect(diff).toContainText("名前が同じ");
-  await expect(diff).toContainText("公開の版 2 と比べています");
-  await expect(diff).toContainText("取り込んでも既存のガイドは変わらず、別の下書きとして作ります。");
-  await expect(diff).toContainText("追加 1・削除 1・変更 3");
-  await expect(diff).toContainText("確認する条件");
-  await expect(diff).toContainText("変わった項目: 選択肢、並び順");
-  await expect(diff.locator('[data-change-kind="added"]')).toContainText("利用者に知らせる");
-  await expect(diff.locator('[data-change-kind="removed"]')).toContainText("本人を確かめる");
-  await expect(diff).toContainText("変わった項目: 影響の範囲");
-  await expect(panel.getByTestId("support-guide-import-new-1")).toContainText("同じ ID・名前のガイドはありません。");
-  await expect(panel.getByRole("button", { name: "取り込む" })).toBeEnabled();
-  await expectNoPageOverflow(page);
-  await panel.screenshot({ path: testInfo.outputPath("support-guide-import-diff.png") });
-});
-
-// #2683: 引き継ぎ先が空のときに継承する窓口（プロファイルの上書き、無ければシステム設定）と、有効な窓口・同じ値の案内。
-test("引き継ぎ先は継承する窓口を placeholder で示し、有効な窓口と出どころを出す", { tag: "@responsive" }, async ({
-  page,
-}, testInfo) => {
-  await openSupportGuides(page);
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  const contact = editor.getByRole("textbox", { name: "引き継ぎ先（窓口の名前）" });
-  const effective = editor.getByTestId("support-guide-handoff-contact-effective");
-  const same = editor.getByTestId("support-guide-handoff-contact-same");
-
-  // 空ならシステム設定の窓口を継承する（値は欄にコピーしない）。
-  await expect(contact).toHaveValue("");
-  await expect(contact).toHaveAttribute("placeholder", "未設定（窓口 A を継承）");
-  await expect(effective).toHaveText(
-    "引き継ぎのときの窓口: 窓口 A（システム設定の窓口を継承）。回答の注意書きでこの窓口を案内します。",
-  );
-  await expect(contact).toHaveAccessibleDescription(/引き継ぎのときの窓口: 窓口 A/);
-  expect(await findClippedPlaceholders(page)).toEqual([]);
-  await expect(same).toHaveCount(0);
-
-  // 継承する窓口と同じ値は、作業を止めずに案内する。
-  await contact.fill("窓口 A");
-  await expect(same).toHaveText("システム設定と同じ窓口です。空にしても、回答の注意書きで同じ窓口を案内します。");
-  await expect(editor.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
-
-  // ガイドの窓口は回答の本文で案内し、注意書きには窓口を出さない。
-  await contact.fill("窓口 C");
-  await expect(effective).toHaveText(
-    "引き継ぎのときの窓口: 窓口 C（この業務ガイド）。回答の本文でこの窓口を案内します。",
-  );
-  await expect(same).toHaveCount(0);
-  await expectNoPageOverflow(page);
-  // 欄（ラベル・入力・補足）だけを残す。
-  await contact
-    .locator("xpath=ancestor::div[.//p][1]")
-    .screenshot({ path: testInfo.outputPath("support-guide-handoff-contact.png") });
-});
-
-test("引き継ぎ先はプロファイルの窓口の上書きを継承する", async ({ page }) => {
-  await openSupportGuides(page, [], (api) => {
-    api.contactOverride = "窓口 B";
-  });
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  const contact = editor.getByRole("textbox", { name: "引き継ぎ先（窓口の名前）" });
-  await expect(contact).toHaveAttribute("placeholder", "未設定（窓口 B を継承）");
-  await expect(editor.getByTestId("support-guide-handoff-contact-effective")).toContainText(
-    "窓口 B（プロファイルの窓口の上書きを継承）",
-  );
-  await contact.fill("窓口 B");
-  await expect(editor.getByTestId("support-guide-handoff-contact-same")).toHaveText(
-    "プロファイルの窓口の上書きと同じ窓口です。空にしても、回答の注意書きで同じ窓口を案内します。",
-  );
-});
-
-test("回答の注意書きが無効なら、引き継ぎ先が空のときは窓口の案内なしと示す", async ({ page }) => {
-  await openSupportGuides(page, [], (api) => {
-    api.inheritedContact = { enabled: false, contact: "" };
-    api.contactOverride = "窓口 B";
-  });
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  const contact = editor.getByRole("textbox", { name: "引き継ぎ先（窓口の名前）" });
-  await expect(contact).toHaveAttribute("placeholder", "未設定（窓口の案内なし）");
-  await expect(editor.getByTestId("support-guide-handoff-contact-effective")).toHaveText(
-    "引き継ぎのときの窓口: なし（システム設定で回答の注意書きが無効です）。",
-  );
-});
-
-
-test("はい／いいえ条件の分岐値を選んで保存する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const guide = publishedGuide();
-  guide.draft = content("合成の条件分岐", {
-    conditions: [{id: "checked", label: "確認", type: "boolean", allowed_values: [], required: true, source: "user", unknown_handling: "ask", question: "確認済みですか？", value_aliases: {}}],
-    branches: [{id: "b1", when: {condition_id: "checked", operator: "equals", values: ["true"]}, goto_step: "step1", note: ""}],
-  });
-  const api = await openSupportGuides(page, [guide]);
-  await page.getByRole("button", { name: /合成の条件分岐/ }).first().click();
-  const editor = page.getByTestId("support-guide-editor");
-  const branch = editor.getByRole("listitem", { name: "分岐 1", exact: true });
-  const value = branch.getByRole("combobox", {name: /^値/});
-  await expect(value).toContainText("はい");
-  await value.click();
-  await page.getByRole("option", {name: "いいえ", exact: true}).click();
-  await editor.getByRole("button", {name: "保存", exact: true}).click();
-  const saved = api.requests.find((item) => item.method === "PUT" && item.path.endsWith("/guide-1"));
-  expect(saved?.body).toMatchObject({draft: {branches: [{when: {values: ["いいえ"]}}]}});
-  await expectNoPageOverflow(page);
-  await branch.scrollIntoViewIfNeeded();
-  await expect(value).toBeInViewport();
-  await page.screenshot({path: testInfo.outputPath("boolean-branch.png")});
-});
-
-
-test("公開版だけを書き出し、アーカイブから復元できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const guide = publishedGuide();
-  guide.draft = { ...guide.draft, title: "合成の未公開変更" };
-  const api = await openSupportGuides(page, [guide]);
-  await page.route("**/api/search-answer-profiles/bv-1/support-guides/export", (route) => route.fulfill({json: envelope({schema_version: 2, guides: api.guides.filter((item) => item.status === "active" && item.published_revision != null).map((item) => item.revisions.find((revision) => revision.revision === item.published_revision)!.content)})}));
-  const pending = page.waitForEvent("download");
-  await page.getByRole("button", {name: "書き出し", exact: true}).click();
-  const download = await pending;
-  const data = JSON.parse(await readFile((await download.path())!, "utf8"));
-  expect(data.guides).toHaveLength(1);
-  expect(data.guides[0].title).toBe(guide.revisions[1].content.title);
-  expect(data.guides[0].title).not.toBe(guide.draft.title);
-  await page.getByRole("button", {name: /合成の未公開変更/}).first().click();
-  const editor = page.getByTestId("support-guide-editor");
-  const actions = editor.getByTestId("support-guide-object-actions");
-  await actions.getByRole("button", {name: "アーカイブ", exact: true}).click();
-  await page.getByRole("alertdialog").getByRole("button", {name: "アーカイブ", exact: true}).click();
-  await expect(editor.getByLabel("タイトル")).toBeDisabled();
-  await expect(page.getByRole("rowheader", {name: "合成の未公開変更 を編集", exact: true})).toHaveCount(0);
-  await actions.getByRole("button", {name: "アーカイブから戻す", exact: true}).click();
-  await expect(editor.getByLabel("タイトル")).toBeEnabled();
-  await expect(page.getByRole("rowheader", {name: "合成の未公開変更 を編集", exact: true})).toBeVisible();
-  await expectNoPageOverflow(page);
-  await page.screenshot({path: testInfo.outputPath("restored-guide.png")});
-});
-
-// #5357: 手順の「外部 Agent に許可する道具」は消した。画面に出さず、保存する内容にも含めない。
-test("手順に外部 Agent の道具の項目を出さず、保存する内容にも含めない", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const guide = publishedGuide();
-  guide.draft = content("ガイド A", {
-    steps: [{
-      id: "step-a", title: "手順 A", purpose: "", depends_on: [], retrieval_hints: [],
-      evidence_requirements: [], done_when: "", references: [],
-    }],
-  });
-  const api = await openSupportGuides(page, [guide]);
-  await page.getByRole("button", { name: "ガイド A を編集", exact: true }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  const step = editor.getByRole("listitem", { name: "手順 1", exact: true });
-  await expect(searchableMultiSelectTrigger(step, "依存する手順")).toBeVisible();
-  await expect(editor.getByText("外部 Agent に許可する道具")).toHaveCount(0);
-  await expect(step.getByRole("checkbox")).toHaveCount(0);
-  await step.scrollIntoViewIfNeeded();
-  await expectNoPageOverflow(page);
-  await step.screenshot({ path: testInfo.outputPath("guide-step-without-tools.png") });
-
-  await step.getByLabel("題名").fill("手順 A を直した");
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  const savedStep = () => (api.guides[0].draft.steps as Array<Record<string, unknown>>)[0];
-  await expect.poll(() => savedStep()?.title).toBe("手順 A を直した");
-  expect(savedStep()).not.toHaveProperty("allowed_tools");
-});
-
-test("ガイドの段落は3行で編集し、Enterで保存せず内部改行を保存して再表示する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const guide = guideWithConditionDraft();
-  guide.draft = {
-    ...guide.draft, title: "合成のガイド A",
-    branches: [{ id: "branch-a", when: { condition_id: "account", operator: "equals", values: ["社員"] }, goto_step: "step1", note: "合成のメモ" }],
-    completion: [{ id: "done-a", description: "合成の完了内容", check_method: "合成の確認方法" }],
-  };
-  const api = await openSupportGuides(page, [guide]);
-  await page.getByRole("button", { name: "合成のガイド A を編集", exact: true }).click();
-  const editor = page.getByTestId("support-guide-editor");
-  const labels = ["期待する結果", "確かめる問い", "メモ", "内容", "確かめ方"];
-  let text = "";
-  for (const label of labels) text = await editThreeLineProse(editor.getByRole("textbox", { name: label, exact: true }));
-  expect(api.requests.filter((row) => row.method === "PUT")).toHaveLength(0);
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect.poll(() => api.guides[0].draft).toMatchObject({
-    goal: { expected_result: text }, conditions: [{ question: text }], branches: [{ note: text }], completion: [{ description: text, check_method: text }],
-  });
-  await page.reload();
-  await page.getByRole("tab", { name: "業務ガイド", exact: true }).click();
-  await page.getByRole("button", { name: "合成のガイド A を編集", exact: true }).click();
-  for (const label of labels) await expect(editor.getByRole("textbox", { name: label, exact: true })).toHaveValue(text);
-  await expectNoPageOverflow(page);
-  await editor.getByRole("textbox", { name: "期待する結果", exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath("multiline-guide-prose.png") });
-  await editor.getByRole("textbox", { name: "メモ", exact: true }).evaluate((element) => element.scrollIntoView({ block: "center" }));
-  await page.screenshot({ path: testInfo.outputPath("multiline-guide-note.png") });
-});
-
-// #6212: 失敗は起点の操作の直下に出す（フォームの末尾の操作の行の下へ送らない）。
 test("前の版に戻す・アーカイブの失敗は、押した場所の直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
   await openSupportGuides(page, [publishedGuide()]);
   await page.route("**/api/search-answer-profiles/bv-1/support-guides/guide-1/rollback", (route) =>
     route.fulfill(failure(500, ["合成の戻しの失敗の理由。"])),
   );
   await page.route("**/api/search-answer-profiles/bv-1/support-guides/guide-1/archive", (route) => route.fulfill(failure(500, [])));
-  await page.getByRole("button", { name: "パスワードの再設定（改訂） を編集" }).click();
-  const editor = page.getByTestId("support-guide-editor");
+  const editor = await openGuide(page, "パスワードの再設定（改訂）");
+  await openPanel(editor, "公開の履歴");
   const formResult = editor.getByTestId("support-guide-result");
   await expect(page.getByRole("rowheader", { name: "版 2 公開中" })).toBeVisible();
 
@@ -1458,7 +791,7 @@ test("前の版に戻す・アーカイブの失敗は、押した場所の直�
   await page.getByRole("menuitem", { name: "この版に戻す" }).click();
   await page.getByRole("alertdialog", { name: "版 1 に戻しますか？" }).getByRole("button", { name: "この版に戻す" }).click();
   const tableResult = editor.getByTestId("support-guide-history-result");
-  await expect(tableResult.getByRole("alert")).toContainText("前の版に戻せませんでした。 合成の戻しの失敗の理由。");
+  await expect(tableResult.getByRole("alert")).toContainText("この版に戻せませんでした。 合成の戻しの失敗の理由。");
   await expectBelowOrigin(tableResult, page.getByTestId("support-guide-history-scroll-region"));
   await expect(formResult.getByRole("alert")).toHaveCount(0);
 
@@ -1470,7 +803,7 @@ test("前の版に戻す・アーカイブの失敗は、押した場所の直�
   await rollback.click();
   await page.getByRole("alertdialog", { name: "版 1 に戻しますか？" }).getByRole("button", { name: "この版に戻す" }).click();
   const viewResult = view.getByTestId("support-guide-revision-view-result");
-  await expect(viewResult.getByRole("alert")).toContainText("前の版に戻せませんでした。 合成の戻しの失敗の理由。");
+  await expect(viewResult.getByRole("alert")).toContainText("この版に戻せませんでした。 合成の戻しの失敗の理由。");
   await expectBelowOrigin(viewResult, rollback);
   await expect(tableResult).toHaveCount(0);
   await expect(page.getByText("合成の戻しの失敗の理由。", { exact: false })).toHaveCount(1);
@@ -1492,29 +825,55 @@ test("前の版に戻す・アーカイブの失敗は、押した場所の直�
   await expectNoPageOverflow(page);
 });
 
-test("プレビューした項目の保存の失敗は、「選んだものを下書きにする」の直下に出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
-  await openSupportGuides(page);
-  await page.route("**/api/search-answer-profiles/bv-1/support-guides/import", (route) =>
-    route.fulfill(failure(500, ["合成の保存の失敗の理由。"])),
-  );
-  await page.getByRole("button", { name: "取り込み" }).click();
-  const panel = page.getByTestId("support-guide-import");
-  await panel.getByRole("tab", { name: "回答の過程（Excel・テキスト）" }).click();
-  const process = panel.getByTestId("support-guide-process-import");
-  await process.getByRole("button", { name: "テキストを貼り付ける" }).click();
-  await process.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
-  await process.getByRole("textbox", { name: "回答の過程" }).fill("【回答の手順】\n設定画面Aを開く");
-  await process.getByRole("button", { name: "AI で下書きを作る" }).click();
-  await expect(process.getByText("1 行のうち 1 件を下書きにできます。")).toBeVisible();
-  const save = process.getByRole("button", { name: "選んだものを下書きにする" });
-  await save.click();
-  const saveError = process.getByTestId("support-guide-process-save-error");
-  await expect(saveError.getByRole("alert")).toContainText("選んだものを下書きにできませんでした。");
-  await expect(saveError).toContainText("合成の保存の失敗の理由。");
-  // 保存のボタン（一覧の下）の直下に 1 か所だけ。一覧の上（「AI で下書きを作る」の下）には出さない。
-  await expectBelowOrigin(saveError, save);
-  await expect(page.getByText("合成の保存の失敗の理由。")).toHaveCount(1);
-  // プレビューした項目は残る（押し直せる）。
-  await expect(process.getByText("1 行のうち 1 件を下書きにできます。")).toBeVisible();
-  await expectNoPageOverflow(page);
-});
+async function useTheme(page: Page, theme: "light" | "dark") {
+  await page.addInitScript((value) => {
+    window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+  }, theme);
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`試すと、公開の版を変えずに保存した下書きの答えを示す（${theme}）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    await useTheme(page, theme);
+    const api = await openSupportGuides(page, [publishedGuide()]);
+    api.tryDelayMs = 400;
+    const editor = await openGuide(page);
+    await openPanel(editor, "試す");
+    const panel = editor.getByTestId("support-guide-try");
+    await panel.getByRole("button", { name: "試す", exact: true }).click();
+    await expect(panel.getByText("質問を入れてください。")).toBeVisible();
+    expect(api.requests.filter((item) => item.path.endsWith("/try"))).toHaveLength(0);
+
+    await panel.getByRole("textbox", { name: /^質問/ }).fill("社員です。パスワードを忘れました");
+    await panel.getByRole("button", { name: "試す", exact: true }).click();
+    await expect(panel.getByTestId("support-guide-try-processing")).toBeVisible();
+    const result = panel.getByTestId("support-guide-try-answer");
+    await expect(result.getByText("この業務ガイドで答えました。")).toBeVisible();
+    await expect(result.getByTestId("support-guide-try-known")).toHaveText("社員ですか、派遣ですか？: 社員");
+    await expect(result).toContainText("画面に入れますか？");
+    const stepRows = result.getByTestId("support-guide-try-step");
+    await expect(stepRows).toHaveCount(6);
+    await expect(stepRows.nth(0)).toContainText("説明した");
+    await expect(stepRows.nth(2)).toContainText("場合による");
+    await expect(stepRows.nth(3)).toContainText("検索を打ち切った");
+    await expect(result).toContainText("ポータルの「パスワードを忘れた」から再設定します。");
+    expect(api.requests.find((item) => item.path.endsWith("/try"))?.body).toEqual({
+      query: "社員です。パスワードを忘れました",
+      draft_revision: 3,
+    });
+    expect(api.requests.some((item) => /\/(publish|rollback)$/.test(item.path))).toBe(false);
+    await expectNoPageOverflow(page);
+    await panel.screenshot({ path: testInfo.outputPath(`support-guide-try-${theme}.png`) });
+
+    // このガイドが使われなかったときは、直す欄を示す。
+    api.tryUsesDraft = false;
+    api.tryDelayMs = 0;
+    await panel.getByRole("button", { name: "試す", exact: true }).click();
+    await expect(result.getByText("この質問では、業務ガイドを使わずに答えました。")).toBeVisible();
+    await expect(result).toContainText("「どんなときに使うか」");
+
+    // 試すのは保存した下書きなので、保存していない変更があるうちは押せない。
+    await editor.getByLabel("タイトル").fill("手元で直したタイトル");
+    await expect(panel.getByRole("button", { name: "試す", exact: true })).toBeDisabled();
+    await expect(panel.getByTestId("support-guide-try-save-first")).toBeVisible();
+  });
+}

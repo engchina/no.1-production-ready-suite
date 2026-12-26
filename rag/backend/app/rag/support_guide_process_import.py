@@ -1,28 +1,17 @@
-"""回答の過程を書いた表から業務ガイドの下書きとルールの候補を作る（#2397）。
-
-利用者の担当者は、問ごとの「回答の過程」を表（Excel）の 1 セルに、決まった見出しの半構造の文で
-書いている（回答の手順・必要な確認事項と分岐・検索する資料と頁・検索の語・補足）。この表の行を、
-OCI Enterprise AI で業務ガイドの内容（``SupportGuideContent``）の下書きに直す。
+"""文章・Excel から業務ガイドの下書きを作る（#2397・#7229）。
 
 1. Excel の読み込み（``read_process_workbook``）: シートと列（1 行目の見出し）を返し、利用者が
-   選んだ列（質問・回答の過程・任意で標準回答）で 2 行目からの行を読む。モデルは呼ばない。
-2. 節に分ける（``split_process_sections``）: 回答の過程の文を、言語資源の見出しの語
-   （``guide_import_cues.process_headings``。「見出し=項目」）で節に分ける。見出しの語はコードに
-   書かない。
-3. 構造化（``draft_guides``）: 1 行で LLM を 1 回呼ぶ（共通の上限つき並行の部品。#2004）。応答は
-   ``GuideDraftOutput``（Pydantic）で検証し、業務ガイドの内容に直して ``SupportGuideContent`` と
-   ``validate_content`` で検証する。
-4. 資料名の解決（``resolve_document_name``）: 回答の過程に書いた資料の名前を、検索・回答
-   プロファイルのナレッジベースの文書の名前と照合して ``document_id`` にする。同じ正本を指す重複の
-   アップロード（``duplicate_of_document_id``）は正本にまとめてから決める（#2662）。解決できない・
-   複数に当たる資料は検証のエラー（KB への取り込みを促す）。
-5. 資料の位置（``_location``）: PDF などの頁は頁の範囲に、表計算の資料のシート・行・セルはシートの
-   行の範囲にする。表計算の資料の頁・頁の資料の行、頁として読めない頁は変換せず検証のエラーにする
-   （行の番号を頁にしない。#2663）。
-6. 分岐の検証（``merged_branch_issues``）: 同じ条件の別の値が、回答の過程では別の操作なのに同じ
-   手順へ進む下書きは、検証のエラーにする（値ごとの手順と資料の絞り込みを失うため。#2666）。
+   選んだ列（手順の文章・任意で質問の例）で 2 行目からの行を読む。モデルは呼ばない。
+2. 構造化（``draft_guides``）: 1 つの文章で LLM を 1 回呼ぶ（共通の上限つき並行の部品。#2004）。
+   応答は ``GuideDraftOutput``（Pydantic）で検証し、id を付けて ``SupportGuideContent`` にする。
+3. 資料名の解決（``resolve_document_name``）: 文章に書いた資料の名前を、検索・回答プロファイルの
+   ナレッジベースの文書の名前と照合して ``document_id`` にする。同じ正本を指す重複のアップロード
+   （``duplicate_of_document_id``）は正本にまとめてから決める（#2662）。
+4. 資料の位置（``_location``）: PDF などは頁の範囲、表計算の資料はシートの行の範囲にする。書き方が
+   資料の種類に合わない・読めない位置は変換しない（行の番号を頁にしない。#2663）。
 
-下書きは保存しない（画面で行ごとに確かめ、選んだものだけを取り込みの API で下書きにする）。
+決まらない資料・位置は下書きから外して ``notes`` に出し、下書きは作る（利用者が編集画面で直す）。
+下書きは保存しない（画面で確かめ、選んだものだけを下書きとして作る）。
 """
 
 from __future__ import annotations
@@ -31,35 +20,34 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from openpyxl import load_workbook  # type: ignore[import-untyped]
 from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
 from pr_backend_core.bounded_calls import Attempt
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from rag_parser_core.language import LanguagePack
 from rag_parser_core.language.markers import marker_patterns
 
 from app.rag.cross_references import document_name_match, title_key
 from app.rag.parser_source_guard import is_spreadsheet_file
-from app.rag.support_guide import has_errors, validate_content
 from app.schemas.support_guide import (
     MAX_PAGE_NUMBER,
+    MAX_QUESTION_OPTIONS,
+    MAX_QUESTIONS,
     MAX_REFERENCE_PAGE_RANGES,
     MAX_SHEET_ROW,
     MAX_STEP_REFERENCES,
+    MIN_QUESTION_OPTIONS,
     PROCESS_IMPORT_QUESTION_MAX_CHARS,
     PROCESS_IMPORT_TEXT_MAX_CHARS,
     SupportGuideContent,
-    SupportGuideIssue,
     SupportGuidePageRange,
     SupportGuideProcessColumn,
     SupportGuideProcessItem,
-    SupportGuideProcessReference,
     SupportGuideProcessRow,
     SupportGuideProcessSheet,
     SupportGuideProcessWorkbookData,
@@ -72,8 +60,6 @@ PROCESS_WORKBOOK_MAX_BYTES = 10 * 1024 * 1024
 # Excel の読み込みで見る行の上限（上限を超えた分は読まない。行の数の数えすぎを止める）。
 _WORKBOOK_SCAN_ROWS = 5000
 _MAX_ISSUES = 50
-ProcessField = Literal["steps", "conditions", "references", "search_terms", "notes"]
-PROCESS_FIELDS: tuple[str, ...] = ("steps", "conditions", "references", "search_terms", "notes")
 
 
 # ---- Excel ----------------------------------------------------------------------------------
@@ -93,13 +79,12 @@ def read_process_workbook(
     sheet: str | None = None,
     question_column: int | None = None,
     process_column: int | None = None,
-    answer_column: int | None = None,
     start_row: int = 2,
 ) -> SupportGuideProcessWorkbookData:
     """シートと列を返し、列を選んでいれば ``start_row`` から ``max_rows`` 行を読む。
 
-    1 行目は見出し。質問と回答の過程の両方が空の行は飛ばす。片方だけの行は読めない行として
-    ``issues`` に出す。形式の誤り（.xlsx でない・大きすぎる）は ``ValueError``（利用者向けの文）。
+    1 行目は見出し。手順の文章が空の行は飛ばす（質問だけの行は読めない行として ``issues`` に出す）。
+    形式の誤り（.xlsx でない・大きすぎる）は ``ValueError``（利用者向けの文）。
     """
     if len(data) > PROCESS_WORKBOOK_MAX_BYTES:
         raise ValueError(
@@ -137,7 +122,7 @@ def read_process_workbook(
         result = SupportGuideProcessWorkbookData(
             file_name=file_name, sheets=sheets, max_rows=max_rows
         )
-        if question_column is None or process_column is None:
+        if process_column is None:
             return result
         if selected is None:
             raise ValueError("選んだシートがありません。シートを選び直してください。")
@@ -147,7 +132,6 @@ def read_process_workbook(
             result,
             question_column=question_column,
             process_column=process_column,
-            answer_column=answer_column,
             start_row=max(2, start_row),
             max_rows=max_rows,
         )
@@ -160,9 +144,8 @@ def _read_rows(
     worksheet: Any,
     result: SupportGuideProcessWorkbookData,
     *,
-    question_column: int,
+    question_column: int | None,
     process_column: int,
-    answer_column: int | None,
     start_row: int,
     max_rows: int,
 ) -> None:
@@ -188,113 +171,17 @@ def _read_rows(
             if len(result.issues) < _MAX_ISSUES:
                 result.issues.append(f"{number} 行目: {problem}")
             continue
-        result.rows.append(
-            SupportGuideProcessRow(
-                row=number,
-                question=question,
-                process=process,
-                standard_answer=at(values, answer_column)[:PROCESS_IMPORT_TEXT_MAX_CHARS],
-            )
-        )
+        result.rows.append(SupportGuideProcessRow(row=number, question=question, process=process))
 
 
 def _row_problem(question: str, process: str) -> str:
-    if not question:
-        return "質問が空です。"
     if not process:
-        return "回答の過程が空です。"
+        return "手順の文章が空です。"
     if len(question) > PROCESS_IMPORT_QUESTION_MAX_CHARS:
         return f"質問が長すぎます（{PROCESS_IMPORT_QUESTION_MAX_CHARS} 字まで）。"
     if len(process) > PROCESS_IMPORT_TEXT_MAX_CHARS:
-        return f"回答の過程が長すぎます（{PROCESS_IMPORT_TEXT_MAX_CHARS} 字まで）。"
+        return f"手順の文章が長すぎます（{PROCESS_IMPORT_TEXT_MAX_CHARS} 字まで）。"
     return ""
-
-
-# ---- 節に分ける -----------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ProcessSection:
-    """回答の過程の 1 つの節（見出しの無い先頭の文は ``field`` が None）。"""
-
-    field: str | None
-    heading: str
-    text: str
-
-
-def process_headings(pack: LanguagePack) -> dict[str, str]:
-    """言語資源の見出しの語 → 業務ガイドの項目（``guide_import_cues.process_headings``）。"""
-    mapping = pack.mapping("guide_import_cues", "process_headings")
-    return {word: field for word, field in mapping.items() if field in PROCESS_FIELDS}
-
-
-def _is_mark(char: str) -> bool:
-    """見出しの飾り（記号・句読点・空白）か。言語に依らない Unicode の分類で決める。"""
-    return char.isspace() or unicodedata.category(char)[0] in {"P", "S"}
-
-
-def _heading(line: str, keys: Sequence[tuple[str, str, str]]) -> tuple[str, str, str] | None:
-    """行が見出しなら (項目, 見出しの語, 見出しの後ろの文)。
-
-    行の前後の飾り（【】・■・「：」など）を外した文が見出しの語で始まり、その後ろが空か飾りで
-    始まるときだけ見出しとみなす（「手順書を開く」の「手順」を見出しにしない）。
-    """
-    text = unicodedata.normalize("NFKC", line).strip()
-    start = 0
-    while start < len(text) and _is_mark(text[start]):
-        start += 1
-    body = text[start:]
-    folded = body.casefold()
-    for key, word, field in keys:
-        if not folded.startswith(key):
-            continue
-        rest = body[len(key) :]
-        if rest and not _is_mark(rest[0]):
-            continue
-        # 見出しの後ろの閉じ括弧・区切り（「】」「：」）を外す。開き括弧から始まる内容は残す。
-        index = 0
-        while index < len(rest) and (
-            rest[index].isspace() or unicodedata.category(rest[index]) in _HEADING_TAIL
-        ):
-            index += 1
-        return field, word, rest[index:].strip()
-    return None
-
-
-# 見出しの後ろに続く飾りの分類（閉じ括弧・区切りの記号・ダッシュ）。
-_HEADING_TAIL = frozenset({"Pe", "Pf", "Po", "Pd"})
-
-
-def split_process_sections(text: str, headings: Mapping[str, str]) -> list[ProcessSection]:
-    """回答の過程の文を、見出しの語の行で節に分ける（見出しが無ければ全体を 1 つの節にする）。"""
-    keys = sorted(
-        (
-            (unicodedata.normalize("NFKC", word).casefold().strip(), word, field)
-            for word, field in headings.items()
-            if word.strip()
-        ),
-        key=lambda item: -len(item[0]),
-    )
-    sections: list[ProcessSection] = []
-    field: str | None = None
-    heading = ""
-    lines: list[str] = []
-
-    def flush() -> None:
-        body = "\n".join(lines).strip()
-        if body or field is not None:
-            sections.append(ProcessSection(field, heading, body))
-
-    for line in text.splitlines():
-        found = _heading(line, keys) if keys else None
-        if found is None:
-            lines.append(line)
-            continue
-        flush()
-        field, heading, rest = found
-        lines = [rest] if rest else []
-    flush()
-    return [section for section in sections if section.text or section.field]
 
 
 # ---- LLM の応答の形 -------------------------------------------------------------------------
@@ -306,105 +193,76 @@ class _Out(BaseModel):
 
 # 項目の書き方・値の定義は Field の説明にだけ書き、GUIDE_DRAFT_PROMPT（入力の節と項目の対応・
 # 項目をまたぐ判断）に重ねない（#5250）。
-class DraftStep(_Out):
-    id: str = Field(description="手順の id（s1・s2… の順の番号）。")
-    title: str = Field(description="手順の題名（画面・操作が分かる短い文）。")
-    purpose: str = Field(default="", description="手順の目的・内容。")
-    depends_on: list[str] = Field(default_factory=list, description="先に済ませる手順の id。")
-    retrieval_hints: list[str] = Field(
-        default_factory=list, description="この手順の資料を検索する語（画面名・機能名）。"
-    )
-    note: str = Field(default="", description="この手順の注意（補足のうち手順に係るもの）。")
-
-
-class DraftCondition(_Out):
-    id: str = Field(description="条件の id（c1・c2… の順の番号）。")
-    label: str = Field(description="条件の名前。")
-    type: Literal["enum", "boolean", "text"] = "enum"
-    allowed_values: list[str] = Field(default_factory=list, description="選択肢（enum のとき）。")
-    question: str = Field(default="", description="利用者に確かめる問い。")
-    handling: Literal["ask", "branch", "handoff"] = Field(
-        default="ask", description="分からないとき: ask=確かめる / branch=分岐 / handoff=窓口へ。"
-    )
-
-
-class DraftBranch(_Out):
-    condition_id: str
-    values: list[str] = Field(
-        default_factory=list, description="この値のとき（空なら条件が分からないとき）。"
-    )
-    goto_step: str = Field(description="進む手順の id。")
-    operation: str = Field(
-        default="", description="この値のときに回答の過程が案内する操作（書いたまま）。"
-    )
-    note: str = ""
-
-
 class DraftReference(_Out):
-    document_name: str = Field(description="資料の名前（回答の過程に書いたまま）。")
+    document_name: str = Field(description="資料の名前（文章に書いたまま）。")
     pages: str = Field(
         default="", description="頁（書いたまま。例: 12-14）。表計算の行・セルは入れない。"
     )
     sheet_name: str = Field(default="", description="表計算の資料のシート名（書いたまま）。")
-    rows: str = Field(default="", description="表計算の資料の行（書いたまま。例: 42-45）。")
-    cells: str = Field(
-        default="", description="表計算の資料のセルの範囲（書いたまま。例: B3:D10）。"
+    rows: str = Field(
+        default="",
+        description="表計算の資料の行の番号（例: 42-45）。セルの範囲なら、その行の番号。",
     )
-    section: str = Field(default="", description="章節（書いたまま）。")
-    step_ids: list[str] = Field(
+
+
+class DraftCase(_Out):
+    question_number: int = Field(description="questions の何番目か（1 始まり）。")
+    option: str = Field(description="その確認の options の 1 つ（同じ文字）。")
+
+
+class DraftStep(_Out):
+    instruction: str = Field(
+        description="手順の内容。1 行目に何をするかを短く、続きの行に操作・注意を書く。"
+    )
+    references: list[DraftReference] = Field(
+        default_factory=list, description="この手順で見る資料。書いていなければ空。"
+    )
+    cases: list[DraftCase] = Field(
         default_factory=list,
-        description="この資料を根拠にする手順の id（どの手順の根拠かが書いてあるとき。"
-        "全手順に共通の資料なら空）。",
+        description="ある場合だけに行う手順なら、その場合。どの場合にも行うなら空。",
+    )
+
+
+class DraftQuestion(_Out):
+    question: str = Field(description="利用者への質問。")
+    options: list[str] = Field(
+        description=f"答えの選択肢（{MIN_QUESTION_OPTIONS}〜{MAX_QUESTION_OPTIONS} 個の短い語）。"
     )
 
 
 class GuideDraftOutput(_Out):
     """LLM の応答（業務ガイドの下書き）。"""
 
-    title: str = Field(description="業務ガイドの題名（利用者がしたいことを表す短い名前）。")
-    expected_result: str = Field(description="案内の手順のとおり進めたときの結果。")
-    match_terms: list[str] = Field(default_factory=list, description="照合の語（検索の語）。")
-    steps: list[DraftStep] = Field(default_factory=list)
-    conditions: list[DraftCondition] = Field(default_factory=list)
-    branches: list[DraftBranch] = Field(default_factory=list)
-    references: list[DraftReference] = Field(default_factory=list)
-    handoff_contact: str = Field(default="", description="窓口へ連絡するときの窓口の名前。")
-    handoff_conditions: list[str] = Field(default_factory=list, description="窓口へ連絡する条件。")
+    title: str = Field(description="業務ガイドの名前（利用者がしたいことを表す短い名前）。")
+    when_to_use: str = Field(
+        description="どんなときに使うか。質問する人の状況と知りたいことを 1〜2 文で書く。"
+    )
+    questions: list[DraftQuestion] = Field(
+        default_factory=list,
+        description="答えによって使う手順が変わる確認。手順が変わらなければ空。",
+    )
+    steps: list[DraftStep] = Field(description="行う順に並べた手順。")
+    handoff: str = Field(default="", description="人へ引き継ぐ場合とその窓口。書いていなければ空。")
 
 
 GUIDE_DRAFT_RESPONSE_SCHEMA = GuideDraftOutput.model_json_schema()
 
 GUIDE_DRAFT_SYSTEM_PROMPT = (
     "## Step 1: 業務ガイドの下書きを作る\n"
-    "あなたは、問い合わせ対応の「回答の過程」を、業務ガイドの下書き（JSO"
-    "N）に直す担当です。\n"
+    "あなたは、問い合わせ対応の手順の文章を、質問に答えるときに使う業務ガイドの下書きに直す担当です。\n"
     "\n"
     "## Step 2: 入力の範囲を守る\n"
-    "- 回答の過程に書いてあることだけを使い、書いていない手順・条件・資料"
-    "・頁を足さないでください。\n"
+    "- 文章に書いてあることだけを使い、書いていない手順・確認・資料・頁を足さないでください。\n"
 )
 
 GUIDE_DRAFT_PROMPT = (
-    "## Step 1: 入力の項目を確認する\n"
+    "## Step 1: 入力を確認する\n"
+    "text は手順の文章、question はその文章で答える質問の例（空のこともある）です。\n"
     "\n"
-    "入力の JSON は、利用者の質問（question）、回答の過程を見出しで分けた節（sections）、"
-    "任意の標準回答\n"
-    "（standard_answer）です。節の field は次の項目を表します（null は見出しの無い文）。\n"
-    "\n"
-    "## Step 2: 手順・条件・根拠を対応付ける\n"
-    "- steps（回答の手順）: steps に順に入れる。\n"
-    "- conditions（必要な確認事項）: 確かめる事項を conditions に、「X なら手順 P」を branches に"
-    "入れる。\n"
-    "  選択肢が決まっていれば type=enum（2 つ以上）、はい / いいえなら boolean、それ以外は text。\n"
-    "  値ごとに案内する操作が違えば、値ごとに別の手順にして goto_step を分け、その値の操作を\n"
-    "  operation に入れる（同じ手順に進めるのは、値に関わらず同じ操作を案内するときだけ）。\n"
-    "  「窓口へ連絡」のような人へ引き継ぐ場合は handling=handoff にし、handoff_contact に窓口の"
-    "名前、\n"
-    "  handoff_conditions にその場合を入れる。利用者に聞けば決まる事項は handling=ask と "
-    "question を\n"
-    "  入れる。\n"
-    "- references（検索する資料と根拠の頁）: 資料ごとに references に入れる。\n"
-    "- search_terms（検索の語）: match_terms と、関係する手順の retrieval_hints に入れる。\n"
+    "## Step 2: 場合分けを手順に対応付ける\n"
+    "- 場合によって行うことが違うときは、その場合を questions の選択肢にし、場合ごとに別の手順に"
+    "分けて cases に入れてください。\n"
+    "- 場合に関わらず同じことを行う手順は、1 つにまとめてください。\n"
 )
 
 
@@ -435,18 +293,9 @@ def parse_draft_output(raw: str) -> GuideDraftOutput:
         raise ValueError("応答の JSON が業務ガイドの下書きの形ではありません。") from exc
 
 
-def draft_context(row: SupportGuideProcessRow, headings: Mapping[str, str]) -> str:
-    """LLM に渡す 1 行の入力（質問・節に分けた回答の過程・標準回答）。"""
-    sections = split_process_sections(row.process, headings)
-    payload = {
-        "question": row.question,
-        "sections": [
-            {"field": section.field, "heading": section.heading, "text": section.text}
-            for section in sections
-        ],
-        "standard_answer": row.standard_answer,
-    }
-    return json.dumps(payload, ensure_ascii=False)
+def draft_context(row: SupportGuideProcessRow) -> str:
+    """LLM に渡す 1 つの文章の入力。"""
+    return json.dumps({"question": row.question, "text": row.process}, ensure_ascii=False)
 
 
 # ---- 資料名の解決 ---------------------------------------------------------------------------
@@ -566,8 +415,6 @@ def resolve_document_name(
 _PAGE_RANGE = re.compile(r"(\d+)\s*[-~〜–—]\s*(\d+)|(\d+)")
 # 頁の書き方の略記（p. / pp.）。頁の語そのもの（「頁」「ページ」）は言語資源の markers.page_words。
 _PAGE_ABBREVIATION = re.compile(r"(?<![A-Za-z])pp?(?![A-Za-z])", re.IGNORECASE)
-# 表計算のセルの範囲（A1 形式）。
-_CELL_RANGE = re.compile(r"[A-Za-z]{1,3}[1-9]\d{0,6}(?:\s*:\s*[A-Za-z]{1,3}[1-9]\d{0,6})?")
 
 
 def _numbered_ranges(text: str, limit: int) -> list[tuple[int, int]]:
@@ -581,7 +428,7 @@ def _numbered_ranges(text: str, limit: int) -> list[tuple[int, int]]:
 
 
 def page_ranges_from_text(text: str) -> list[dict[str, int]]:
-    """回答の過程に書いた頁を、業務ガイドの資料の頁の範囲にする（読めない・逆の範囲は除く）。"""
+    """文章に書いた頁を、業務ガイドの資料の頁の範囲にする（読めない・逆の範囲は除く）。"""
     return [
         {"page_start": start, "page_end": end}
         for start, end in _numbered_ranges(text, MAX_PAGE_NUMBER)
@@ -600,321 +447,77 @@ def readable_as_pages(text: str) -> bool:
     return not any(unicodedata.category(char)[0] == "L" for char in stripped)
 
 
-def _location_issue(index: int, code: str, message: str) -> SupportGuideIssue:
-    return SupportGuideIssue(
-        severity="error", code=code, path=f"references[{index}]", message=message
-    )
-
-
-def _sheet_ranges(item: DraftReference) -> list[SupportGuideSheetRange] | None:
-    """シート・行・セルからシートの行の範囲（読めなければ None）。
-
-    行は書いた数字（範囲・列挙）を行の番号として読み、セルは A1 形式の範囲として読む。シートの名前の
-    無い行・セルは、どのシートの行か決まらないので読まない。
-    """
-    sheet = item.sheet_name.strip()[:200]
-    if not sheet:
-        return None
-    rows = _numbered_ranges(item.rows, MAX_SHEET_ROW) if item.rows.strip() else []
-    cells = [
-        re.sub(r"\s+", "", match.group(0)).upper()
-        for match in _CELL_RANGE.finditer(unicodedata.normalize("NFKC", item.cells))
-    ]
-    if (item.rows.strip() and not rows) or (item.cells.strip() and not cells):
-        return None
-    try:
-        if cells:
-            return [
-                SupportGuideSheetRange(sheet_name=sheet, cell_range=cell)
-                for cell in cells[:MAX_REFERENCE_PAGE_RANGES]
-            ]
-        if rows:
-            return [
-                SupportGuideSheetRange(sheet_name=sheet, row_start=start, row_end=end)
-                for start, end in rows
-            ]
-        return [SupportGuideSheetRange(sheet_name=sheet)]
-    except ValidationError:
-        return None
-
-
 def _location(
-    index: int, item: DraftReference, document: KnowledgeDocument
-) -> tuple[list[SupportGuidePageRange], list[SupportGuideSheetRange], list[SupportGuideIssue]]:
-    """解決した資料の根拠の位置（頁の範囲・表計算のシートの行の範囲）と、位置の検証の誤り（#2663）。
+    item: DraftReference, document: KnowledgeDocument
+) -> tuple[list[SupportGuidePageRange], list[SupportGuideSheetRange], str]:
+    """資料の位置（頁の範囲・シートの行の範囲）と、読めなかった理由（#2663）。
 
-    表計算の資料はシート・行・セルで、それ以外の資料は頁で位置を書く。書き方が資料の種類に合わない・
-    読めない位置は変換せず、誤りにする（行の番号を頁の範囲にしない）。
+    表計算の資料はシートと行で、それ以外の資料は頁で位置を書く。書き方が資料の種類に合わない・
+    読めない位置は変換しない（行の番号を頁の範囲にしない）。
     """
-    name = item.document_name.strip()
-    pages = item.pages.strip()
-    has_pages = bool(re.search(r"\d", unicodedata.normalize("NFKC", pages)))
-    has_sheet = bool(item.sheet_name.strip() or item.rows.strip() or item.cells.strip())
+    pages, sheet, rows = item.pages.strip(), item.sheet_name.strip()[:200], item.rows.strip()
     if document.spreadsheet:
-        issues: list[SupportGuideIssue] = []
-        if has_pages and not has_sheet:
-            issues.append(
-                _location_issue(
-                    index,
-                    "reference_location_mismatch",
-                    f"資料「{name}」は表計算の資料のため、頁「{pages}」を根拠の位置にできません。"
-                    "シート・行・セルの範囲で指定してください。",
-                )
-            )
-        if not has_sheet:
-            return [], [], issues
-        sheets = _sheet_ranges(item)
-        if sheets is None:
-            location = " ".join(
-                part for part in (item.sheet_name, item.rows, item.cells) if part.strip()
-            )
-            issues.append(
-                _location_issue(
-                    index,
-                    "reference_location_unreadable",
-                    f"資料「{name}」のシート・行・セル「{location.strip()}」を読めません。"
-                    "シートの名前と、行の番号（例: 42-45）かセルの範囲（例: B3:D10）で"
-                    "指定してください。",
-                )
-            )
-            return [], [], issues
-        return [], sheets, issues
-    if has_sheet:
+        if not (pages or sheet or rows):
+            return [], [], ""
+        ranges = _numbered_ranges(rows, MAX_SHEET_ROW)
+        if not sheet or (rows and not ranges):
+            return [], [], "シートと行を読めませんでした。編集画面で入れてください。"
+        if not ranges:
+            return [], [SupportGuideSheetRange(sheet_name=sheet)], ""
         return (
             [],
-            [],
             [
-                _location_issue(
-                    index,
-                    "reference_location_mismatch",
-                    f"資料「{name}」は表計算の資料ではないため、シート・行・セルを根拠の位置に"
-                    "できません。頁か章節で指定してください。",
-                )
+                SupportGuideSheetRange(sheet_name=sheet, row_start=start, row_end=end)
+                for start, end in ranges
             ],
+            "",
         )
-    if pages and not readable_as_pages(pages):
-        return (
-            [],
-            [],
-            [
-                _location_issue(
-                    index,
-                    "reference_location_unreadable",
-                    f"資料「{name}」の頁「{pages}」を頁の範囲として読めません。"
-                    "頁の番号と範囲（例: 12-14）で指定してください。",
-                )
-            ],
-        )
-    return (
-        [SupportGuidePageRange.model_validate(page) for page in page_ranges_from_text(pages)],
-        [],
-        [],
-    )
-
-
-def _clean(values: Sequence[str], limit: int, max_chars: int = 200) -> list[str]:
-    return list(dict.fromkeys(value.strip()[:max_chars] for value in values if value.strip()))[
-        :limit
-    ]
+    if not (pages or sheet or rows):
+        return [], [], ""
+    found = page_ranges_from_text(pages) if readable_as_pages(pages) else []
+    if not found:
+        return [], [], "頁を読めませんでした。編集画面で入れてください。"
+    return [SupportGuidePageRange.model_validate(page) for page in found], [], ""
 
 
 def _references(
-    output: GuideDraftOutput, documents: Sequence[KnowledgeDocument]
-) -> tuple[list[SupportGuideProcessReference], list[SupportGuideIssue]]:
-    references: list[SupportGuideProcessReference] = []
-    issues: list[SupportGuideIssue] = []
-    for index, item in enumerate(output.references[:30]):
+    items: Sequence[DraftReference], documents: Sequence[KnowledgeDocument], notes: list[str]
+) -> list[dict[str, Any]]:
+    references: dict[str, dict[str, Any]] = {}
+    for item in items:
         name = item.document_name.strip()
         if not name:
             continue
-        written = {
-            "name": name,
-            "pages": item.pages[:64],
-            "sheet_name": item.sheet_name[:200],
-            "rows": item.rows[:64],
-            "cells": item.cells[:64],
-            "section": item.section[:200],
-            "step_ids": _clean(item.step_ids, 20, 64),
-        }
         found, candidates = resolve_document_name(name, documents)
-        if found is not None:
-            page_ranges, sheet_ranges, location_issues = _location(index, item, found)
-            issues.extend(location_issues)
-            references.append(
-                SupportGuideProcessReference(
-                    **written,
-                    status="resolved",
-                    document_id=found.document_id,
-                    file_name=found.file_name,
-                    page_ranges=page_ranges,
-                    sheet_ranges=sheet_ranges,
-                )
+        if found is None:
+            notes.append(
+                f"資料「{name}」に当たる文書が複数あります。編集画面で選んでください。"
+                if candidates
+                else f"資料「{name}」がナレッジベースにありません。"
             )
             continue
-        status: Literal["unresolved", "ambiguous"] = "ambiguous" if candidates else "unresolved"
-        references.append(
-            SupportGuideProcessReference(
-                **written,
-                status=status,
-                candidates=[candidate.file_name for candidate in candidates[:10]],
-            )
-        )
-        message = (
-            f"資料「{name}」に当たる文書が複数あります（"
-            + "、".join(candidate.file_name for candidate in candidates[:5])
-            + "）。回答の過程の資料の名前を文書の名前に合わせてください。"
-            if candidates
-            else f"資料「{name}」は、このプロファイルのナレッジベースの文書にありません。"
-            "資料をナレッジベースに取り込んでから、もう一度下書きを作ってください。"
-        )
-        issues.append(
-            SupportGuideIssue(
-                severity="error",
-                code="reference_ambiguous" if candidates else "reference_unresolved",
-                path=f"references[{index}]",
-                message=message,
-            )
-        )
-    return references, issues
-
-
-def _content_payload(
-    output: GuideDraftOutput,
-    question: str,
-    references: Sequence[SupportGuideProcessReference],
-) -> dict[str, Any]:
-    step_ids = {step.id for step in output.steps}
-    # 解決できた資料を、手順の資料（step_ids が手順を指す）と全手順に共通の資料に分ける（#2395）。
-    step_references: dict[str, list[dict[str, Any]]] = {}
-    common_references: list[dict[str, Any]] = []
-    for item in references:
-        if not item.document_id:
-            continue
-        reference = {
-            "document_id": item.document_id,
-            "title": (item.file_name or item.name)[:200],
-            "section_path": [item.section[:200]] if item.section else [],
-            "page_ranges": [
-                page.model_dump() for page in item.page_ranges[:MAX_REFERENCE_PAGE_RANGES]
-            ],
-            "sheet_ranges": [
-                sheet.model_dump() for sheet in item.sheet_ranges[:MAX_REFERENCE_PAGE_RANGES]
-            ],
-        }
-        owners = [step_id for step_id in item.step_ids if step_id in step_ids]
-        for step_id in owners:
-            step_references.setdefault(step_id, []).append(reference)
-        if not owners:
-            common_references.append(reference)
-    steps = []
-    for step in output.steps[:50]:
-        purpose = step.purpose.strip()
-        if step.note.strip():
-            purpose = f"{purpose}\n注意: {step.note.strip()}" if purpose else f"注意: {step.note}"
-        steps.append(
+        page_ranges, sheet_ranges, problem = _location(item, found)
+        if problem:
+            notes.append(f"資料「{name}」の{problem}")
+        reference = references.setdefault(
+            found.document_id,
             {
-                "id": step.id,
-                "title": step.title[:200],
-                "purpose": purpose[:2000],
-                "depends_on": [item for item in step.depends_on if item in step_ids][:20],
-                "retrieval_hints": _clean(step.retrieval_hints, 10),
-                "references": step_references.get(step.id, [])[:MAX_STEP_REFERENCES],
-            }
+                "document_id": found.document_id,
+                "title": found.file_name[:200],
+                "page_ranges": [],
+                "sheet_ranges": [],
+            },
         )
-    conditions = []
-    for condition in output.conditions[:30]:
-        values = _clean(condition.allowed_values, 20)
-        kind = condition.type
-        if kind == "enum" and len(values) < 2:
-            kind = "text"
-        question_text = condition.question.strip()
-        if condition.handling == "ask" and not question_text:
-            question_text = f"{condition.label}を教えてください。"
-        conditions.append(
-            {
-                "id": condition.id,
-                "label": condition.label[:200],
-                "type": kind,
-                "allowed_values": values if kind == "enum" else [],
-                "unknown_handling": condition.handling,
-                "question": question_text[:200],
-            }
-        )
-    branches = []
-    for index, branch in enumerate(output.branches[:50], start=1):
-        values = _clean(branch.values, 20)
-        operator = "unknown" if not values else "equals" if len(values) == 1 else "in"
-        branches.append(
-            {
-                "id": f"b{index}",
-                "when": {
-                    "condition_id": branch.condition_id,
-                    "operator": operator,
-                    "values": values,
-                },
-                "goto_step": branch.goto_step,
-                "note": (branch.note or branch.operation)[:200],
-            }
-        )
-    title = output.title.strip() or question
-    return {
-        "title": title[:200],
-        "goal": {
-            "expected_result": (output.expected_result.strip() or title)[:2000],
-            "intent_examples": [question[:2000]],
-            "match_terms": _clean(output.match_terms, 30),
-        },
-        "conditions": conditions,
-        "steps": steps,
-        "branches": branches,
-        "references": common_references[:30],
-        "handoff": {
-            "contact": output.handoff_contact[:200],
-            "conditions": _clean(output.handoff_conditions, 20),
-        },
-    }
+        reference["page_ranges"] += [page.model_dump() for page in page_ranges]
+        reference["sheet_ranges"] += [sheet.model_dump() for sheet in sheet_ranges]
+    for reference in references.values():
+        for key in ("page_ranges", "sheet_ranges"):
+            reference[key] = reference[key][:MAX_REFERENCE_PAGE_RANGES]
+    return list(references.values())[:MAX_STEP_REFERENCES]
 
 
-def _operation_key(text: str) -> str:
-    """操作の文の比べる形（NFKC・大小・記号と空白を除く）。"""
-    folded = unicodedata.normalize("NFKC", text).casefold()
-    return "".join(char for char in folded if unicodedata.category(char)[0] in {"L", "N"})
-
-
-def merged_branch_issues(output: GuideDraftOutput) -> list[SupportGuideIssue]:
-    """同じ条件の別の値が、別の操作なのに同じ手順へ進む分岐（#2666）。
-
-    回答の過程が値ごとに別の操作を案内するのに、下書きがその値の分岐を同じ手順にまとめると、値を
-    選んでもその操作の手順と資料の絞り込みに分けられない。値ごとの操作（``operation``）が違う分岐が
-    同じ手順へ進むときを誤りにする。値に関わらず同じ操作を案内する合流（操作が同じ・書いていない）と、
-    条件が分からないときの分岐は対象にしない。
-    """
-    titles = {step.id: step.title for step in output.steps}
-    labels = {condition.id: condition.label for condition in output.conditions}
-    groups: dict[tuple[str, str], list[tuple[int, DraftBranch]]] = {}
-    for index, branch in enumerate(output.branches[:50]):
-        if branch.values and _operation_key(branch.operation):
-            groups.setdefault((branch.condition_id, branch.goto_step), []).append((index, branch))
-    issues: list[SupportGuideIssue] = []
-    for (condition_id, goto_step), members in groups.items():
-        operations = {_operation_key(branch.operation): branch for _, branch in members}
-        if len(operations) < 2:
-            continue
-        values = "」「".join("／".join(branch.values) for branch in operations.values())
-        issues.append(
-            SupportGuideIssue(
-                severity="error",
-                code="branch_operations_merged",
-                path=f"branches[{members[0][0]}]",
-                message=(
-                    f"確認事項「{labels.get(condition_id, condition_id)}」の値「{values}」は"
-                    "回答の過程で別の操作ですが、同じ手順"
-                    f"「{titles.get(goto_step, goto_step)}」に進みます。"
-                    "値ごとに手順と資料を分けて、もう一度下書きを作ってください。"
-                ),
-            )
-        )
-    return issues
+def _unique(values: Iterable[str]) -> list[str]:
+    return list(dict.fromkeys(value for value in values if value))
 
 
 def build_item(
@@ -922,44 +525,73 @@ def build_item(
     output: GuideDraftOutput,
     documents: Sequence[KnowledgeDocument],
 ) -> SupportGuideProcessItem:
-    """LLM の応答を業務ガイドの下書きにし、資料の対応と検証の結果を付ける。"""
-    references, issues = _references(output, documents)
-    issues.extend(merged_branch_issues(output))
-    content: SupportGuideContent | None = None
+    """LLM の応答を業務ガイドの下書きにする（id はここで付ける）。"""
+    notes: list[str] = []
+    questions: list[dict[str, Any]] = []
+    # 確認の番号 → (確認の id, 選択肢の表示名 → 選択肢の id)。
+    choices: dict[int, tuple[str, dict[str, str]]] = {}
+    for number, question in enumerate(output.questions, start=1):
+        labels = _unique(label.strip()[:80] for label in question.options)
+        if (
+            not question.question
+            or not MIN_QUESTION_OPTIONS <= len(labels) <= MAX_QUESTION_OPTIONS
+            or len(questions) == MAX_QUESTIONS
+        ):
+            notes.append(f"確認「{question.question}」は、選択肢の数が合わないため外しました。")
+            continue
+        question_id = f"q{len(questions) + 1}"
+        options = {label: f"{question_id}o{i}" for i, label in enumerate(labels, start=1)}
+        choices[number] = (question_id, options)
+        questions.append(
+            {
+                "id": question_id,
+                "question": question.question[:200],
+                "options": [
+                    {"id": option_id, "label": label} for label, option_id in options.items()
+                ],
+            }
+        )
+    steps = []
+    for index, step in enumerate(output.steps, start=1):
+        cases = []
+        for case in step.cases:
+            question_id, options = choices.get(case.question_number, ("", {}))
+            option_id = options.get(case.option.strip()[:80])
+            if option_id is None:
+                notes.append(
+                    f"手順 {index} の「この場合だけ」を読めませんでした。編集画面で選んでください。"
+                )
+                continue
+            cases.append({"question_id": question_id, "option_id": option_id})
+        steps.append(
+            {
+                "id": f"s{index}",
+                "instruction": step.instruction[:2000],
+                "references": _references(step.references, documents, notes),
+                "cases": cases,
+            }
+        )
     try:
         content = SupportGuideContent.model_validate(
-            _content_payload(output, row.question, references)
+            {
+                "title": output.title[:200],
+                "when_to_use": output.when_to_use[:2000],
+                "questions": questions,
+                "steps": steps,
+                "handoff": output.handoff[:2000],
+            }
         )
-    except ValidationError as error:
-        issues.extend(
-            SupportGuideIssue(
-                severity="error",
-                code="invalid_content",
-                path=".".join(str(part) for part in item["loc"]),
-                message=str(item["msg"]),
-            )
-            for item in error.errors()[:20]
+    except ValidationError:
+        logger.warning("support guide draft invalid", extra={"row": row.row})
+        return failed_item(
+            row, "下書きを作れませんでした。文章を短く分けて、もう一度試してください。"
         )
-    if content is not None:
-        issues = [*validate_content(content), *issues]
-    return SupportGuideProcessItem(
-        row=row.row,
-        question=row.question,
-        valid=content is not None and not has_errors(issues),
-        content=content,
-        issues=issues,
-        references=references,
-    )
+    return SupportGuideProcessItem(row=row.row, content=content, notes=_unique(notes))
 
 
 def failed_item(row: SupportGuideProcessRow, message: str) -> SupportGuideProcessItem:
-    """下書きを作れなかった行（LLM の失敗・応答の形の誤り）。"""
-    return SupportGuideProcessItem(
-        row=row.row,
-        question=row.question,
-        valid=False,
-        issues=[SupportGuideIssue(severity="error", code="draft_failed", path="", message=message)],
-    )
+    """下書きを作れなかった文章（LLM の失敗・応答の形の誤り）。"""
+    return SupportGuideProcessItem(row=row.row, notes=[message])
 
 
 DraftCaller = Callable[
@@ -973,7 +605,6 @@ async def draft_guides(
     documents: Sequence[KnowledgeDocument],
     *,
     llm: GuideDraftLlm,
-    headings: Mapping[str, str],
     run: DraftCaller,
 ) -> list[SupportGuideProcessItem]:
     """行ごとに LLM で下書きを作る。
@@ -986,7 +617,7 @@ async def draft_guides(
             "guide.draft",
             llm.generate,
             "",
-            draft_context(row, headings),
+            draft_context(row),
             instruction=GUIDE_DRAFT_PROMPT,
             system_prompt=GUIDE_DRAFT_SYSTEM_PROMPT,
             response_schema=GUIDE_DRAFT_RESPONSE_SCHEMA,
@@ -1016,17 +647,13 @@ __all__ = [
     "PROCESS_WORKBOOK_MAX_BYTES",
     "GuideDraftOutput",
     "KnowledgeDocument",
-    "ProcessSection",
     "build_item",
     "draft_context",
     "draft_guides",
     "failed_item",
     "list_knowledge_documents",
     "parse_draft_output",
-    "merged_branch_issues",
-    "process_headings",
     "read_process_workbook",
     "readable_as_pages",
     "resolve_document_name",
-    "split_process_sections",
 ]

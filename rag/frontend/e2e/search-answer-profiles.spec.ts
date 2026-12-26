@@ -112,13 +112,11 @@ test("言語資源の上書き（検索・回答の項目だけ）を検索・�
     { section: "numbers", key: "article_units", kind: "words", choices: [], ingest: true, max_chars: 40 },
     { section: "question_cues", key: "subquestion_reference_followers", kind: "words", choices: [], ingest: false, max_chars: 40 },
     { section: "answer_check_cues", key: "related_stopwords", kind: "words", choices: [], ingest: false, max_chars: 40 },
-    { section: "guide_import_cues", key: "process_headings", kind: "enum_map", choices: ["steps", "notes"], ingest: false, max_chars: 40 },
   ];
   const effective = {
     numbers: { article_units: ["条"] },
     question_cues: { subquestion_reference_followers: ["の欄"] },
     answer_check_cues: { related_stopwords: ["なぜ", "原因"] },
-    guide_import_cues: { process_headings: { 手順: "steps" } },
   };
   await page.route("**/api/settings/language-pack", (route) =>
     route.fulfill({

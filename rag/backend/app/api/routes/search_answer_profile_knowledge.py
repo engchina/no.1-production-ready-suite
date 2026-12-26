@@ -2,22 +2,19 @@
 
 import asyncio
 from time import time_ns
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from pr_system_settings.guardrails import GuardrailResult
 from rag_engine.knowledge.approved_faq import ApprovedFaqImportRow
 
-from app.api.routes.search import (
-    _published_guides,
-    profile_scope_filters,
-    support_guide_context,
-)
+from app.api.routes.search import load_published_guides
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.rag.approved_faq_answer import PrepareQuestion, approved_faq_candidates
 from app.rag.chat_question_token import (
     CLARIFICATION_CANDIDATES_STAGE,
+    add_guide_selection,
     add_prepared_stage,
     read_history_intent,
 )
@@ -43,14 +40,8 @@ from app.rag.search_answer_profile_knowledge import (
     save_approved_faq_settings,
 )
 from app.rag.small_talk import skips_retrieval
-from app.rag.support_guide_conditions import resolve_text_conditions
-from app.rag.support_guide_query import build_guide_query
-from app.rag.support_guide_runtime import (
-    GuideChoice,
-    guide_choice_clarification,
-    guide_clarification,
-    select_guide,
-)
+from app.rag.support_guide_runtime import guide_clarification
+from app.rag.support_guide_select import SelectedGuide, select_guide
 from app.schemas.common import ApiResponse
 from app.schemas.search_answer_profile import SearchAnswerProfileDetail
 from app.schemas.search_answer_profile_knowledge import (
@@ -380,7 +371,7 @@ async def post_runtime_knowledge_preview(
 async def post_clarification_suggest(
     search_answer_profile_id: str, request: ClarificationSuggestRequest
 ) -> ApiResponse[ClarificationSuggestionsData]:
-    """質問に出す確認(業務ガイドの不明・矛盾の条件のうち、選択肢で答えられる最初の 1 件。#1238)。"""
+    """質問に合う業務ガイドを選び、質問から分からない最初の確認を返す(#1238・#7229)。"""
     oracle = OracleClient()
     view = await _require_search_answer_profile(oracle, search_answer_profile_id)
     from app.api.routes.chat import _guide_user_context, prepare_chat_question
@@ -414,22 +405,22 @@ async def post_clarification_suggest(
         if view.config.clarification_policy == "assume":
             return response(ClarificationSuggestionsData())
         # 補完が検索の要らない発話（挨拶・雑談）と分けたら、送信の側で検索を飛ばすので確認も
-        # 出さない（#5774。条件の読み取りのモデルも呼ばない）。
+        # 出さない（#5774。ガイドを選ぶモデルは、送信の側でも呼ばない）。
         if context_token and skips_retrieval(
             read_history_intent(settings.app_service_token_secret, context_token)
         ):
+            context_token = add_guide_selection(
+                settings.app_service_token_secret, context_token, SelectedGuide().claims()
+            )
             return response(ClarificationSuggestionsData())
-        # 業務ガイドの不明・矛盾の条件（選択肢付き）を聞く（#1238）。
-        # 適用範囲は検索と同じ手がかりで確かめる（#1278）。
         if not settings.rag_support_guide_enabled:
             return response(ClarificationSuggestionsData())
         started = time_ns()
-        # 照合・条件の読み取りのモデルは回答の記録の前に呼ぶので、token で送信の記録へ渡す
+        # ガイドを選ぶモデルは回答の記録の前に呼ぶので、token で送信の記録へ渡す
         # （#5776）。
         with collect_model_calls() as calls:
-            payload = await load_runtime_knowledge_payload(oracle, search_answer_profile_id)
-            guides = await _published_guides(oracle, search_answer_profile_id)
-            # 文面の補完を OFF にしても、ガイドの既存の利用者履歴の照合は維持する。
+            guides, guides_failed = await load_published_guides(oracle, search_answer_profile_id)
+            # 文面の補完を OFF にしても、前の発話を含めて選ぶ。
             if request.conversation_id and not settings.rag_history_rewrite_enabled:
                 query = "\n".join(
                     [
@@ -437,24 +428,7 @@ async def post_clarification_suggest(
                         query,
                     ]
                 )
-            # 検索と同じく、用語の別名で展開し、ON なら意味の照合を使う（#2398）。
-            guide_query = await build_guide_query(
-                oracle, settings, search_answer_profile_id, guides, query, payload
-            )
-            selected = select_guide(
-                guides,
-                guide_query,
-                {},
-                context=await support_guide_context(
-                    oracle, guides, query, profile_scope_filters(view)
-                ),
-                close_margin=(
-                    settings.rag_support_guide_close_match_margin
-                    if settings.rag_support_guide_close_match_clarification_enabled
-                    else None
-                ),
-            )
-            selected = await resolve_text_conditions(selected, query, settings)
+            selected = await select_guide(guides, query, {}, settings)
         if context_token:
             context_token = add_prepared_stage(
                 settings.app_service_token_secret,
@@ -463,11 +437,12 @@ async def post_clarification_suggest(
                 (started, time_ns()),
                 calls,
             )
-        guide: tuple[str, str, Any] | None = None
-        if isinstance(selected, GuideChoice):
-            guide = guide_choice_clarification(selected)
-        elif selected is not None:
-            guide = guide_clarification(selected)
+            if not guides_failed and not selected.failed:
+                # 送信でモデルに選び直させない（#7229）。
+                context_token = add_guide_selection(
+                    settings.app_service_token_secret, context_token, selected.claims()
+                )
+        guide = guide_clarification(selected.match) if selected.match is not None else None
         if guide is None:
             return response(ClarificationSuggestionsData())
         guide_condition_id, title, guide_question = guide

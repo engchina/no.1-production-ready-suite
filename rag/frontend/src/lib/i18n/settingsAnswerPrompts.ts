@@ -65,9 +65,9 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.stage.field_extraction": "文書から項目を抽出する",
   "settings.answerPrompts.stage.field_extraction.condition":
     "解析後の処理の「メタデータ/項目抽出」を有効にしたとき（本文を分けて送る部分ごと）",
-  "settings.answerPrompts.stage.support_guide_draft": "回答の過程から業務ガイドの下書きを作る",
+  "settings.answerPrompts.stage.support_guide_draft": "文章から業務ガイドの下書きを作る",
   "settings.answerPrompts.stage.support_guide_draft.condition":
-    "業務ガイドの取り込みで「回答の過程（Excel・テキスト）」から下書きを作るとき（行ごと）",
+    "「新しい業務ガイド」で、文章か Excel から下書きを作るとき（文章ごと）",
   "settings.answerPrompts.stage.navigation_summary": "章節の要約",
   "settings.answerPrompts.stage.navigation_summary.condition":
     "解析後の処理の「章節の要約」を有効にしたとき",
@@ -77,9 +77,9 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.stage.wiki_build": "Wiki の案内の構築",
   "settings.answerPrompts.stage.wiki_build.condition":
     "ナレッジベースの「Wiki を構築」を押したとき",
-  "settings.answerPrompts.stage.support_guide_conditions": "質問から業務ガイドの自由入力条件を読み取る",
-  "settings.answerPrompts.stage.support_guide_conditions.condition":
-    "回答・確認の対象に選んだ業務ガイドに、利用者が答える未確認の自由入力条件があるとき",
+  "settings.answerPrompts.stage.support_guide_select": "質問に使う業務ガイドを選ぶ",
+  "settings.answerPrompts.stage.support_guide_select.condition":
+    "業務ガイドを使う設定で、公開した業務ガイドがあるとき",
   "settings.answerPrompts.stage.history_rewrite": "会話を踏まえた質問の書き換え",
   "settings.answerPrompts.stage.history_rewrite.condition": "会話を踏まえた質問の書き換えを有効にしたとき（チャットの発話ごとに 1 回。最初の発話も含む）",
   "settings.answerPrompts.stage.reference_sections": "参照先の文書の目次から読む章節を選ぶ",
@@ -117,8 +117,7 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.partHeading.picture_description.contract": "出力形式と上限（常に）",
   "settings.answerPrompts.partHeading.support_guide_draft.system": "システムプロンプト（常に）",
   "settings.answerPrompts.partHeading.support_guide_draft.instruction": "下書きの指示（常に）",
-  "settings.answerPrompts.partHeading.support_guide_conditions.system": "自由入力の条件を読み取る指示（常に）",
-  "settings.answerPrompts.partHeading.support_guide_conditions.answerChoice": "答えから選択肢を決める指示（選択式の条件の答えが選択肢そのものでないとき）",
+  "settings.answerPrompts.partHeading.support_guide_select.system": "業務ガイドを選び、確認の答えを読む指示（常に）",
   "settings.answerPrompts.partHeading.generation.instruction": "根拠を分けて読み、判断に使う原文を選ぶ指示（根拠が 1 回の入力の上限を超えるとき）",
   "settings.answerPrompts.partHeading.generation.statedReason": "理由を述べた原文を選ぶ指示（分けて読む前に比較の値を計算し、理由を尋ねる要求だけが残ったとき）",
   "settings.answerPrompts.partHeading.generation.batchReading": "回答候補にまとめる指示（分けて読んだ結果がまだ入らず、もう一度まとめるとき）",
