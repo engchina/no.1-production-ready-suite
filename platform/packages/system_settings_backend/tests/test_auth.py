@@ -421,11 +421,52 @@ def test_legacy_initial_admin_is_protected_only_while_holding_the_role() -> None
         service.delete_user(disabled.user_uuid, expected_version=disabled.version, actor=actor)
     assert exc.value.code == "SECURITY_USER_DELETE_PROTECTED"
 
-    demoted = change(change(disabled, "ACTIVE", disabled.role_ids), "ACTIVE", [role.role_id])
+    # 残る有効な管理者は 1 人だけだが、無効にした人のロールは外せる（#7279）。
+    demoted = change(disabled, "DISABLED", [role.role_id])
     assert not demoted.is_bootstrap_admin
-    demoted = change(demoted, "DISABLED", demoted.role_ids)
     service.delete_user(demoted.user_uuid, expected_version=demoted.version, actor=actor)
     assert store.get_user(demoted.user_uuid) is None
+
+
+def test_only_the_last_active_system_admin_is_protected_from_updates() -> None:
+    """有効な管理者が 1 人だけでも、無効にした管理者は変えられる（#7279）。"""
+    service, store = _service()
+    admin = _admin(service)
+    role = service.create_role(role_code="VIEWER", display_name="閲覧", description="", actor=admin)
+    created, _ = service.create_user(
+        login_user_id="other.user",
+        display_name="無効にした管理者",
+        role_ids=[role.role_id],
+        temporary_password=None,
+        actor=admin,
+    )
+    store.users[created.user_uuid].role_ids = [SYSTEM_ADMIN_ROLE_ID]
+    store.users[created.user_uuid].status = "DISABLED"
+
+    def change(user_uuid: str, status: str, role_ids: list[str], name: str) -> UserRecord:
+        user = store.get_user(user_uuid)
+        assert user is not None
+        return service.update_user(
+            user_uuid,
+            expected_version=user.version,
+            display_name=name,
+            status=status,
+            role_ids=role_ids,
+            actor=admin,
+        )
+
+    renamed = change(created.user_uuid, "DISABLED", [SYSTEM_ADMIN_ROLE_ID], "名前を変えた")
+    assert renamed.display_name == "名前を変えた"
+    demoted = change(created.user_uuid, "DISABLED", [role.role_id], "名前を変えた")
+    assert demoted.role_ids == [role.role_id]
+
+    for status, role_ids in (("DISABLED", [SYSTEM_ADMIN_ROLE_ID]), ("ACTIVE", [role.role_id])):
+        with pytest.raises(SecurityApiError, match="最後のシステム管理者") as exc:
+            change(admin.user_uuid, status, role_ids, "管理者")
+        assert exc.value.status_code == 409
+    last = store.get_user(admin.user_uuid)
+    assert last is not None
+    assert (last.status, last.role_ids) == ("ACTIVE", [SYSTEM_ADMIN_ROLE_ID])
 
 
 def test_first_registered_general_user_can_be_reset_and_deleted() -> None:

@@ -977,11 +977,11 @@ class OracleAuthStore:
             )
             current_role_ids = {str(item[0]) for item in cursor.fetchall()}
             self._assert_role_ids(cursor, role_ids, allow_inactive_role_ids=current_role_ids)
-            is_admin = SYSTEM_ADMIN_ROLE_ID in current_role_ids
-            removes_admin = is_admin and (
-                status != "ACTIVE" or SYSTEM_ADMIN_ROLE_ID not in role_ids
+            # すでに無効な管理者は有効な管理者の数に入らないので、変えてよい（#7279）。
+            is_active_admin = (
+                str(current_row[0]) == "ACTIVE" and SYSTEM_ADMIN_ROLE_ID in current_role_ids
             )
-            if removes_admin:
+            if is_active_admin and (status != "ACTIVE" or SYSTEM_ADMIN_ROLE_ID not in role_ids):
                 cursor.execute(
                     """
                     SELECT COUNT(*)

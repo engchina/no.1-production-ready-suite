@@ -544,6 +544,60 @@ def test_first_registered_user_is_protected_only_with_the_system_admin_role(
     assert store.get_user(user.user_uuid) is None
 
 
+@pytest.mark.parametrize("layer", ["service", "store"])
+def test_only_the_last_active_system_admin_is_protected_from_updates(
+    accounts: Accounts, layer: str
+) -> None:
+    """無効にした管理者のロールは外せ、最後の有効な管理者は変えられない（#7279）。
+
+    service の事前の判定と、lock の中の store の判定を別々に確かめる。
+    """
+    service, store = accounts.service, OracleSecurityStore()
+    last, disabled, general = accounts.reader, accounts.peer, accounts.role.role_id
+    peer, _, _ = service.login(disabled.login_user_id, accounts.password)
+    # 操作する人は、DB の管理者の数に入らない構成管理者に当たる。
+    actor = replace(peer, user_uuid=str(uuid4()), role_codes=[SYSTEM_ADMIN_ROLE_CODE])
+    with connect_platform_oracle() as connection, connection.cursor() as cursor:
+        store._merge_system_admin_role(cursor)
+        for user in (last, disabled):
+            store._replace_user_roles(cursor, user.user_uuid, [SYSTEM_ADMIN_ROLE_ID])
+        cursor.execute(
+            "UPDATE PLATFORM_USERS SET STATUS='DISABLED' WHERE USER_UUID=:id",
+            id=disabled.user_uuid,
+        )
+        connection.commit()
+    assert store.count_active_system_admins() == 1, "ほかに管理者がいない DB で流す"
+
+    def change(user_uuid: str, status: str, role_ids: list[str]) -> UserRecord:
+        user = store.get_user(user_uuid)
+        assert user is not None
+        if layer == "store":
+            return store.update_user(
+                user_uuid,
+                expected_version=user.version,
+                display_name=user.display_name,
+                status=status,
+                role_ids=role_ids,
+            )
+        return service.update_user(
+            user_uuid,
+            expected_version=user.version,
+            display_name=user.display_name,
+            status=status,
+            role_ids=role_ids,
+            actor=actor,
+        )
+
+    for status, role_ids in (("DISABLED", [SYSTEM_ADMIN_ROLE_ID]), ("ACTIVE", [general])):
+        with pytest.raises((SecurityApiError, SecurityConflict), match="最後のシステム管理者"):
+            change(last.user_uuid, status, role_ids)
+    kept = store.get_user(last.user_uuid)
+    assert kept is not None and (kept.status, kept.role_ids) == ("ACTIVE", [SYSTEM_ADMIN_ROLE_ID])
+
+    demoted = change(disabled.user_uuid, "DISABLED", [general])
+    assert (demoted.status, demoted.role_ids) == ("DISABLED", [general])
+
+
 def test_peer_cannot_revoke_or_distinguish_another_users_key(
     accounts: Accounts, issued: IssuedKey
 ) -> None:
