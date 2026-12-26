@@ -164,6 +164,14 @@ export function useChatAttachments(options: UseChatAttachmentsOptions) {
     );
   }, []);
 
+  /** 送るのをやめた・受け付けられなかった質問の添付を、入力欄に戻す（選び終えた次の添付は残す）。 */
+  const putBack = useCallback((returned: ChatAttachmentItem[]) => {
+    setItems((current) => [
+      ...returned.filter((item) => !current.some((kept) => kept.attachmentId === item.attachmentId)),
+      ...current,
+    ]);
+  }, []);
+
   const readyIds = useMemo(
     () => items.flatMap((item) => (item.status === "ready" && item.attachmentId ? [item.attachmentId] : [])),
     [items]
@@ -175,7 +183,7 @@ export function useChatAttachments(options: UseChatAttachmentsOptions) {
   );
   const uploading = items.some((item) => item.status === "uploading");
 
-  return { items, add, remove, clear, restore, readyIds, readyItems, uploading };
+  return { items, add, remove, clear, restore, putBack, readyIds, readyItems, uploading };
 }
 
 /** 3 製品の添付の API（`/api/chat-attachments`）が返す添付（backend の `ChatAttachmentData`）。 */
@@ -410,5 +418,5 @@ export function useChatComposerAttachments(
     return { ids, items };
   }, [enabled, attachments]);
 
-  return { composer, conversation, take, uploading: attachments.uploading, enabled };
+  return { composer, conversation, take, putBack: attachments.putBack, uploading: attachments.uploading, enabled };
 }

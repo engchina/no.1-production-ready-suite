@@ -433,7 +433,7 @@ export function SqlChatPage() {
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
       const guardrailBlocked = isGuardrailBlockedError(error);
-      if (guardrailBlocked) restoreDraft(variables.question);
+      if (guardrailBlocked) restoreDraft(variables.question, pendingSend?.attachments);
       // 送った質問は残し、理由と「再送信」を出す（入力を失わない。#907）。
       setPendingSend((current) =>
         current
@@ -503,10 +503,10 @@ export function SqlChatPage() {
     setCheck: setRequirementCheck,
     hasAttachments: hasSentAttachments,
     onSubmit: submitJob,
-    // 確認を中止したら、送った質問を入力欄に戻す（書き始めた次の質問は上書きしない）。
+    // 確認を中止したら、送った質問と添付を入力欄に戻す（書き始めた次の質問は上書きしない）。
     onCancelled: (check) => {
       setRequirementCheck(null);
-      restoreDraft(check.request.question);
+      restoreDraft(check.request.question, check.attachments);
       requestAnimationFrame(() => composerRef.current?.focus());
     },
     // 安全チェックが止めた質問は、確認のカード（もう一度確認・確認せずに生成）を出さずに、止めた質問として
@@ -522,7 +522,7 @@ export function SqlChatPage() {
         attachments: check.attachments ?? [],
         error: cause,
       });
-      restoreDraft(check.request.question);
+      restoreDraft(check.request.question, check.attachments);
     },
     enabled: active,
   });
@@ -560,8 +560,9 @@ export function SqlChatPage() {
     selectAiCredentialBlocked ||
     attachmentEngineMismatch ||
     chatAttachments.uploading;
-  /** 送った質問を入力欄に戻す（入力欄が空のときだけ。書き始めた次の質問は上書きしない）。 */
-  function restoreDraft(question: string) {
+  /** 送った質問と添付を入力欄に戻す（質問は入力欄が空のときだけ。書き始めた次の質問は上書きしない）。 */
+  function restoreDraft(question: string, attachments: ChatAttachmentItem[] = []) {
+    chatAttachments.putBack(attachments);
     setDraft((current) => (current.trim() ? current : question));
   }
   function submit() {
