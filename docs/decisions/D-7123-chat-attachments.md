@@ -5,7 +5,6 @@ decided: 2026-12-26
 issue: 7123
 guards:
   - platform/packages/system_settings_backend/tests/test_chat_attachment_reading.py
-  - platform/packages/system_settings_backend/tests/test_chat_attachment_images.py
 ---
 
 # D-7123 会話の添付は 3 製品で同じコードを使い、安全チェックの設定と関係なく使える
@@ -17,7 +16,6 @@ guards:
 3. 添付を使えるかは、安全チェックの設定と関係しない。安全チェックが ON のときだけ、モデルに渡す文を渡す直前に検査し、問題のある添付だけを外して続ける。個人情報は伏せない。
 4. 合計 12,000 token まで全文を渡し、超えたら同じ量まで質問に関係する箇所を選ぶ。
 5. 途中で切れた表は、NL2SQL の SQL に使わない。1 シートの行の上限（51,000 行）を超えた Excel のシートでは、同じシートの表をどれも途中で切れた表とみなす。
-6. PDF の文字の無い頁と、Word・PowerPoint の中の画像は、送信の後に既定の Vision モデルで読む。1 回の質問で合計 20 個、8 個ずつ並列、120 秒まで（値は `platform/.env` で決める）。間に合わなければ読めた分で答え、読めなかった場所を知らせる。読めた文は保存して次の質問で使う。Agent は、モデルがツールで開いた頁だけを読む。
 
 ## 理由
 
@@ -37,4 +35,4 @@ guards:
 
 ## 守るテスト
 
-`test_chat_attachment_reading.py`（選び方・検査・知らせ・別の process での解析）、`test_chat_attachment_images.py`（画像の頁と文書の中の画像の読み取り）。
+`test_chat_attachment_reading.py`（選び方・検査・知らせ・別の process での解析）。

@@ -670,7 +670,15 @@ def test_stopped_question_stops_the_confirmation(
     from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
     from app.features.nl2sql.ontology_store import InMemoryOntologyStore
 
-    calls = _use_vision(monkeypatch, service)
+    calls: list[bytes] = []
+
+    async def read(data: bytes, _media_type: str, _prompt: str) -> str:
+        calls.append(data)
+        await asyncio.sleep(0.5)  # 停止を確かめる間隔より長い
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(service, "_image_reader", read)
+    monkeypatch.setattr(service, "_image_model_id", lambda: "vision-a")
     limits = SimpleNamespace(chat_attachment_image_parallel=1)
     monkeypatch.setattr(service, "_settings", lambda: limits)
     item = asyncio.run(

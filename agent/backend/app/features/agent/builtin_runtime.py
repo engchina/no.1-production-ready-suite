@@ -3395,7 +3395,7 @@ def build_sdk_agent(
         functools.partial(
             runtime_repository.set_attachment_notices,
             run_id,
-            runtime_repository.get_run(run_id).attachment_notices,
+            runtime_repository.get_run(run_id).attachment_notices if thread_id else [],
         ),
     )
     mcp_tools, warnings = discover_mcp_tools(
