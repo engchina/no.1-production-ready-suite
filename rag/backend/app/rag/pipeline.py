@@ -89,7 +89,9 @@ from app.rag.observability import (
     record_rag_stage,
     record_trace_span,
 )
+from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.profile_language import profile_language_scope
+from app.rag.request_context import personal_documents_in_scope
 from app.rag.run_history import RunRecorder
 from app.rag.small_talk import SMALL_TALK_SYSTEM_PROMPT, SmallTalkReply, skips_retrieval
 from app.rag.span_display import (
@@ -443,6 +445,7 @@ class RagPipeline:
         attachment_conversation_id: str | None = None,
         attachment_ids: frozenset[str] | None = None,
         history_question_prepared: bool = False,
+        history_used_personal_documents: bool = False,
         prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,
         flow: AnswerFlow = BASIC_FLOW,
@@ -472,6 +475,8 @@ class RagPipeline:
         self._attachment_conversation_id = attachment_conversation_id
         self._attachment_ids = attachment_ids
         self._history_question_prepared = history_question_prepared
+        # 会話の前の往復が、個人用の資料も検索したか（MCP は、検索した可能性があるか。#7274）。
+        self._history_used_personal_documents = history_used_personal_documents
         self._prepared_history_rewrite = (
             prepared_history_rewrite if history_question_prepared else None
         )
@@ -927,6 +932,11 @@ class RagPipeline:
             )
             if guide and request.generate_answer:
                 apply_guide_to_diagnostics(outcome.diagnostics, guide)
+        outcome = replace(outcome, citations=await self._mark_personal(outcome.citations))
+        if personal_documents_in_scope() or self._history_used_personal_documents:
+            # 個人用の資料の内容が入り得る回答（#7274）。今回は検索しなくても、会話の履歴を通して
+            # 質問の補完と回答に入る。回答の記録の見え方と、共通の資料への反映を止める判定に使う。
+            outcome.diagnostics[PERSONAL_DOCUMENTS_KEY] = True
         profile_revision = self._settings.rag_search_answer_profile_revision
         if profile_revision:
             # 回答を作った検索・回答プロファイルの版（#1276）。
@@ -1137,6 +1147,7 @@ class RagPipeline:
                 "返却件数": len(chunks),
             },
         )
+        citations = await self._mark_personal(citations)
         diagnostics = build_search_diagnostics(
             request,
             settings=self._settings,
@@ -1167,6 +1178,20 @@ class RagPipeline:
             elapsed_ms=elapsed,
             diagnostics=diagnostics,
         )
+
+    async def _mark_personal(self, citations: list[RetrievedChunk]) -> list[RetrievedChunk]:
+        """個人用の資料の根拠に印を付ける（画面の「個人用」。#7274）。"""
+        if not citations or not personal_documents_in_scope():
+            return citations
+        personal = await self._oracle.personal_document_ids(
+            [citation.document_id for citation in citations]
+        )
+        return [
+            citation.model_copy(update={"metadata": {**citation.metadata, "personal": True}})
+            if citation.document_id in personal
+            else citation
+            for citation in citations
+        ]
 
     async def _save_answer_record(
         self,

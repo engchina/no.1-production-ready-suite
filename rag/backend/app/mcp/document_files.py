@@ -31,6 +31,7 @@ from app.db_read_failures import read_or_raise
 from app.mcp import MCP_OUTPUT_SCHEMA_VERSION
 from app.mcp.profile_scope import within_profile_scope
 from app.rag.document_file_url import issue_document_file_token
+from app.rag.personal_documents import PERSONAL_DOCUMENT_LABEL
 from app.rag.rate_limit import enforce_rate_limit
 from app.rag.signed_url import SignedUrlUnavailableError
 from app.schemas.document import DocumentSummary
@@ -277,9 +278,12 @@ async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
                 other_names=sorted(
                     {file_name for _row, file_name in found[document_id]} - {summary.file_name}
                 ),
+                # 個人用のナレッジベースの名前は ID なので、印を出す（#7274）。
                 # 正本が利用者の範囲の外のナレッジベースにだけあるときも、当たった登録の所属を出す。
                 knowledge_bases=list(
-                    dict.fromkeys(
+                    [PERSONAL_DOCUMENT_LABEL]
+                    if summary.personal
+                    else dict.fromkeys(
                         ref.name
                         for key in [document_id, *(row.document_id for row in hits)]
                         if key in details

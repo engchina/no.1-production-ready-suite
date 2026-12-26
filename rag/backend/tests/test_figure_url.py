@@ -483,7 +483,12 @@ def _screen_url(chunk_id: str = "c-fig", document_id: str = "d1") -> str:
 def test_screen_figure_route_needs_document_view_permission() -> None:
     assert "/figures" not in PUBLIC_API_PATHS
     allowed = permission_for_route("GET", "/figures")
-    assert allowed == permission_for_route("GET", "/documents/{document_id}/preview-pages")
+    # 閲覧の画面は図の API を使わないので、「文書の閲覧」だけでは使えない（D-7272）。
+    preview = permission_for_route("GET", "/documents/{document_id}/preview-pages")
+    assert allowed == (preview or frozenset()) - {
+        "rag.documents.view",
+        "menu.personal_documents",
+    }
 
 
 def test_screen_figure_returns_png_in_the_session_users_scope(

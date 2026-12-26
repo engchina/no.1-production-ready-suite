@@ -105,6 +105,7 @@ from app.rag.model_call_record import (
     seal_model_calls,
 )
 from app.rag.observability import elapsed_ms, new_trace_id
+from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.pipeline import (
     EXPANDED_FLOW,
     ChatTurn,
@@ -119,6 +120,7 @@ from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import (
     caller_owns,
     current_audit_request_context,
+    personal_documents_in_scope,
 )
 from app.rag.run_history import RunRecorder
 from app.rag.saved_evidence import readable_document_ids, visible_citations, withhold_saved_answer
@@ -333,6 +335,7 @@ def _to_chat_message(
         clarification=_saved_clarification(message),
         file_scope=_visible_file_scope(message, readable_documents),
         filters=_saved_filters(message),
+        personal_documents=(message.file_scope or {}).get(PERSONAL_DOCUMENTS_KEY) is True,
         # 回答に付けた注意書き（終わった回答だけ。#2405）。
         notice=message.answer_notice if message.status == "COMPLETE" else None,
         sent_by_owner=sent_by_owner,
@@ -1060,6 +1063,17 @@ class PreparedChatTurn:
     prepared_history_rewrite: PreparedHistoryRewrite | None = None
     # この質問の分岐の添付（ほかの分岐に付けた添付は読まない。#7236）。
     attachment_ids: frozenset[str] = frozenset()
+    # この会話の前の質問が、個人用の資料も検索したか（#7274）。
+    history_used_personal_documents: bool = False
+
+
+def _used_personal_documents(messages: list[StoredMessage]) -> bool:
+    """会話の中（いまの分岐の外も含む。#7236）に、個人用の資料も検索した質問があるか（#7274）。
+
+    前の回答の内容は、履歴・質問の補完・確認の回答・資料を選んだ再検索を通して、後の回答へ何度でも
+    渡る。経路ごとに追わず、会話で一度使ったら、その後の回答をすべて同じに扱う。
+    """
+    return any((item.file_scope or {}).get(PERSONAL_DOCUMENTS_KEY) is True for item in messages)
 
 
 async def _prepare_chat_turn(
@@ -1280,6 +1294,7 @@ async def _prepare_chat_turn(
             filters=scope_filters,
             required_document_ids=required_documents,
             resend_of_trace_id=file_scope.source_trace_id if file_scope is not None else None,
+            include_personal_documents=request.include_personal_documents,
             model_id=request.model_ids[0] if request.model_ids else None,
             top_k=request.top_k,
             search_answer_profile_id=search_answer_profile_id,
@@ -1305,6 +1320,9 @@ async def _prepare_chat_turn(
         else None,
         question_gate=gate,
     )
+    if personal_documents_in_scope():
+        # 使った範囲を質問の記録に残す（#7274）。画面は、この質問で検索した範囲だけを出す。
+        file_scope_record = {**(file_scope_record or {}), PERSONAL_DOCUMENTS_KEY: True}
     if file_scope is None and excluded:
         # 新しく打った質問は通常の入口（登録済みQ&A・業務ガイドを含む）を通し、検索の範囲から
         # 会話で外している資料だけを除く。
@@ -1374,6 +1392,7 @@ async def _prepare_chat_turn(
         # 補完は送信の準備で済ませる（#5100）。回答の工程では補完し直さない。
         history_question_prepared=True,
         prepared_history_rewrite=prepared_history_rewrite,
+        history_used_personal_documents=_used_personal_documents(all_messages),
         scope=scope,
         attachment_ids=frozenset(
             branch.attachment_ids() | {item.attachment_id for item in attachments or []}
@@ -1442,6 +1461,7 @@ async def _generate_chat_answer(
             attachment_ids=turn.attachment_ids,
             history_question_prepared=turn.history_question_prepared,
             prepared_history_rewrite=turn.prepared_history_rewrite,
+            history_used_personal_documents=turn.history_used_personal_documents,
             flow=EXPANDED_FLOW,
         )
         result = await run_answer_with_timeout(

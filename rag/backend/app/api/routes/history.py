@@ -28,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.routes.search import _stored_citation_rows
 from app.clients.oracle import OracleClient
 from app.clients.oracle_run_history import RunHistoryStore, owner_user_uuids
+from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.request_context import current_audit_request_context
 from app.rag.saved_evidence import withhold_saved_answer
 from app.rag.trace_bodies import read_saved_trace_body
@@ -159,6 +160,7 @@ async def get_run(run_id: str) -> ApiResponse[RunDetail]:
         "search_conditions": (
             _search_conditions(stages.get("conditions")) if row.get("surface") == "search" else None
         ),
+        "personal_documents": stages.get(PERSONAL_DOCUMENTS_KEY) is True,
         "usage": parse_run_usage(stages.get("usage")),
         "graph_proof_available": row.get("surface") == "graph" and bool(stages.get("graph_proof")),
         "graph_search": stages.get("conditions") if row.get("surface") == "graph" else None,

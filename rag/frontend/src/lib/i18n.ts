@@ -15,6 +15,7 @@ import { graphJa } from "./i18n/graph";
 import { historyJa } from "./i18n/history";
 import { knowledgeBasesJa } from "./i18n/knowledgeBases";
 import { navJa } from "./i18n/nav";
+import { personalDocumentsJa } from "./i18n/personalDocuments";
 import { searchJa } from "./i18n/search";
 import { searchAnswerProfilesJa } from "./i18n/searchAnswerProfiles";
 import { sectionRulesJa } from "./i18n/sectionRules";
@@ -55,6 +56,7 @@ export const ja = {
   ...historyJa,
   ...knowledgeBasesJa,
   ...navJa,
+  ...personalDocumentsJa,
   ...searchJa,
   ...searchAnswerProfilesJa,
   ...sectionRulesJa,

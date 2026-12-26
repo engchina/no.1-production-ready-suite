@@ -479,18 +479,16 @@ def test_time_limit_uses_and_saves_what_was_read(monkeypatch: pytest.MonkeyPatch
 
     vision = _SlowAfterTwo()
     service = _service(vision, image_parallel=1)
-    # 別 process の起動の時間（機械の負荷で変わる）を、待つ時間に入れない。
-    monkeypatch.setattr(
-        service, "_parse", lambda name, data, kind, _control: parse_document(name, data, kind)
-    )
-    monkeypatch.setattr(
-        service,
-        "_extract_images",
-        lambda _name, data, visuals, _control: {
-            key: base64.b64decode(image) for key, image in extract_visuals(data, visuals).items()
-        },
-    )
-    ids = _send(service, {"a.pdf": _scanned_pdf(4)})
+    # 解析と画像の取り出しは期限の前に済ませ、機械の負荷で変わる時間を期限に入れない（#7296）。
+    data = _scanned_pdf(4)
+    parsed = parse_document("a.pdf", data, "pdf")
+    images = {
+        key: base64.b64decode(image) for key, image in extract_visuals(data, parsed.visuals).items()
+    }
+    assert len(images) == 4
+    monkeypatch.setattr(service, "_parse", lambda *_args: parsed)
+    monkeypatch.setattr(service, "_extract_images", lambda *_args: images)
+    ids = _send(service, {"a.pdf": data})
     toolset = service.toolset("c1", control=ReadControl(deadline=time.monotonic() + 2.5))
     started = time.monotonic()
     assert len(_texts(toolset)) == 2

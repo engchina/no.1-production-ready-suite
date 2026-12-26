@@ -19,6 +19,7 @@ _CHAT = "チャット"
 _SEARCH = "RAG 検索"
 _WIKI = "Wiki 検索"
 _GRAPH = "Graph 検索"
+_PERSONAL = "個人用の資料"
 _UPLOAD = "文書アップロード"
 _DOCUMENTS = "文書インデックス"
 _CATEGORIES = "文書の分類"
@@ -61,6 +62,12 @@ _PRODUCT_EVENTS: AuditEvents = {
     ),
     ("POST", "/search"): operation(_SEARCH, "検索を実行"),
     ("POST", "/search/stream"): operation(_SEARCH, "検索を実行"),
+    # 個人用の資料（ファイル名は残さない。#7274）。
+    ("POST", "/personal-documents"): operation(_PERSONAL, "資料を登録"),
+    ("POST", "/personal-documents/{document_id}/ingestion"): operation(
+        _PERSONAL, "資料をもう一度取り込む"
+    ),
+    ("DELETE", "/personal-documents/{document_id}"): operation(_PERSONAL, "資料を削除"),
     ("POST", "/feedback"): operation(_CHAT, "回答を評価"),
     ("POST", "/wiki-search/profiles/{scope_id}/search/stream"): operation(_WIKI, "検索を実行"),
     # ページ送りと、図に出す隣・関係の読み出し。

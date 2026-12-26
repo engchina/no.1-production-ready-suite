@@ -68,7 +68,9 @@ async def test_queue_positions_count_like_worker_claim_order() -> None:
     assert "t.document_id IN (:queue_document_id_0, :queue_document_id_1)" in statement
     # 前にある job: claim できる(同じ文書の job が RUNNING でない)QUEUED の job を、
     # worker と同じ取る順番(#2027)で、段の枠(重い段 / 軽い段)ごとに数える。
-    assert "FROM rag_ingestion_jobs j WHERE j.status = 'QUEUED'" in statement
+    assert "WHERE j.status = 'QUEUED'" in statement
+    # 個人用の資料は 1 人 1 件ずつ（#7274）。
+    assert "qd.owner_user_uuid" in statement
     assert "active_job.document_id = j.document_id" in statement
     assert "active_job.status = 'RUNNING'" in statement
     assert "SELECT MAX(start_job.queued_at)" in statement

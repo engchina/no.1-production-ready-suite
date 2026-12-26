@@ -39,10 +39,12 @@ class _Recorder(_FakePipeline):
     """回答の生成に渡した履歴と添付を残す。"""
 
     calls: list[tuple[list[str], set[str]]] = []
+    personal: list[bool] = []
 
     def __init__(self, *args: object, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._attachments = set(kwargs["attachment_ids"])
+        _Recorder.personal.append(kwargs["history_used_personal_documents"])
 
     async def run(self, *args: Any, **kwargs: Any) -> Any:
         questions = [turn.content for turn in kwargs["history"] if turn.role == "USER"]
@@ -200,6 +202,22 @@ def test_exclusions_and_attachments_do_not_leak_between_branches(fake: FakeChatO
     restored = client.post(f"{PATH}/excluded-documents/restore", json={"message_id": original})
     assert restored.json()["data"] == []
     assert _detail(message_id=original)["excluded_documents"] == []
+
+
+def test_personal_documents_used_in_another_branch_mark_the_answer(fake: FakeChatOracle) -> None:
+    """別の分岐でだけ個人用の資料を使っても、同じ会話の回答は共通の資料へ反映させない（D-7274）。"""
+    _send("質問 1")
+    assert _Recorder.personal[-1] is False
+    _send("質問 2")
+    fake.messages["conv-b"][-2].file_scope = {"personal_documents": True}
+
+    assert _send("質問 1 の直し", "root") == []
+    assert _Recorder.personal[-1] is True
+    # 画面の印は、その質問で検索した範囲だけを示す。
+    marks = [item["personal_documents"] for item in _detail()["messages"]]
+    assert marks == [False, False]
+    original = _detail(message_id=_id(fake, "質問 2"))["messages"]
+    assert [item["content"] for item in original if item["personal_documents"]] == ["質問 2"]
 
 
 def test_two_tabs_keep_the_branch_each_one_shows(fake: FakeChatOracle) -> None:

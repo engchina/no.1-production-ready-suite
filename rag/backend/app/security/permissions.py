@@ -12,12 +12,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from pr_system_settings.auth.dependencies import UNCLASSIFIED_PERMISSION as UNCLASSIFIED_PERMISSION
 
 from app.rag.answer_prompts import STAGE_PROMPT_REFS, stage_prompt_permission
+from app.rag.request_context import NO_PERSONAL_SCOPE, PersonalScope
 
 # 利用者の範囲（検索・回答プロファイル / ナレッジベース）外の対
 # 象を指定したときの 403 の error_code（#224）。
@@ -69,6 +70,8 @@ MENU_CHAT = "menu.chat"
 MENU_QUESTION_TEMPLATES = "menu.question_templates"
 # 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
 MENU_HISTORY = "menu.history"
+# 利用者が自分だけの資料を登録・削除する画面と、その資料の検索（#7274）。
+MENU_PERSONAL_DOCUMENTS = "menu.personal_documents"
 MENU_SEARCH_ANSWER_PROFILES = "menu.search_answer_profiles"
 MENU_EVALUATION = "menu.evaluation"
 MENU_FEEDBACK = "menu.feedback"
@@ -117,6 +120,8 @@ MENU_SECURITY_PERMISSIONS = "menu.security_permissions"
 
 # ---- capability ----
 
+# 文書の一覧・詳細・プレビュー・原本のダウンロードだけ（API は `DOCUMENT_VIEW_ROUTES`。#7272）。
+DOCUMENTS_VIEW = "rag.documents.view"
 SEARCH_ANSWER_PROFILES_MANAGE = "rag.search_answer_profiles.manage"
 KNOWLEDGE_BASES_MANAGE = "rag.knowledge_bases.manage"
 GRAPH_EDIT = "rag.graph.edit"
@@ -156,6 +161,14 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
     _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
     _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
+    _permission(
+        MENU_PERSONAL_DOCUMENTS,
+        _GROUP_USE,
+        "個人用の資料",
+        "「個人用の資料」の画面を表示し、自分だけの資料の登録・表示・削除ができます。登録した資料は、"
+        "自分のチャットと RAG 検索で使えます（共通の資料は変えられません。他の利用者の資料は"
+        "見られず、すべての利用者の分の表示と削除ができるのは SYSTEM_ADMIN だけ）。",
+    ),
     _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
     _permission(
         MENU_HISTORY,
@@ -220,6 +233,12 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_MODEL, _GROUP_SETTINGS, "モデル"),
     _menu_permission(MENU_SETTINGS_DATABASE, _GROUP_SETTINGS, "データベース"),
     _menu_permission(MENU_SETTINGS_APPEARANCE, _GROUP_SETTINGS, "外観と証明書"),
+    _permission(
+        DOCUMENTS_VIEW,
+        _GROUP_MANAGE,
+        "文書の閲覧",
+        "「文書インデックス」の画面で、文書の一覧・詳細・プレビューと原本のダウンロードだけができます。",
+    ),
     _permission(
         SEARCH_ANSWER_PROFILES_MANAGE,
         _GROUP_MANAGE,
@@ -407,7 +426,8 @@ def _any(*codes: str) -> frozenset[str]:
 _DOCUMENT_WORKSPACE = _any(MENU_UPLOAD, MENU_FILE_LIST)
 # 文書の要約・レシピ・原本表示は、文書ワークスペースと引用カードのプレビュー（検索・チャット・
 # KB の詳細の Wiki の図）が使う。文書の詳細の画面はワークスペース専用の API も使うため、
-# frontend は `_DOCUMENT_WORKSPACE` の権限がある利用者にだけ詳細へのリンクを出す（#303）。
+# frontend は `_DOCUMENT_WORKSPACE` か「文書の閲覧」（読み取りだけの詳細。D-7272）の権限がある
+# 利用者にだけ詳細へのリンクを出す（#303）。
 _DOCUMENT_VIEW = _any(MENU_UPLOAD, MENU_FILE_LIST, MENU_SEARCH, MENU_CHAT, MENU_KNOWLEDGE_BASES)
 _KNOWLEDGE_BASE_READ = _any(
     MENU_UPLOAD,
@@ -428,6 +448,110 @@ _D = "/documents/{document_id}"
 _R = "/documents/{document_id}/recipes/{recipe_id}"
 _KB = "/knowledge-bases/{knowledge_base_id}"
 _BV = "/search-answer-profiles/{search_answer_profile_id}"
+
+# 「文書の閲覧」だけで使える API（D-7272）。読み取りと変更の区別はこの表だけで持つ。
+# ここに無い文書の API（変更の操作、処理の設定・工程・抽出の結果など）は 403 にする。
+DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/documents"),
+        # 一覧のナレッジベースの絞り込みの候補と件数。
+        ("GET", "/knowledge-bases"),
+        ("GET", "/knowledge-bases/count"),
+        ("GET", _D),
+        ("GET", f"{_D}/summary"),
+        # 変換したファイル（Office の PDF など）でプレビューを出すために、レシピを引く。
+        ("GET", f"{_D}/recipes"),
+        # 原本のダウンロードとプレビュー。レシピのある文書は、画面がレシピの側の入口を使う。
+        *(
+            (method, base + path)
+            for base in (_D, _R)
+            for method, path in (
+                ("GET", "/content"),
+                ("GET", "/preview-pages"),
+                ("GET", "/preview-pages/{page_number}"),
+                # 本文の範囲の読み取り（要素の ID が多いので、読み取りでも本文で受け取る）。
+                ("POST", "/text-window"),
+            )
+        ),
+        # 表を記録に変換した文書（Excel など）のプレビュー。
+        ("GET", f"{_R}/reader"),
+    }
+)
+
+_PERSONAL = "/personal-documents"
+
+# 個人用の資料が見える API（D-7274）。**ここに無い API では、個人用の資料は誰にも見えない**
+# （範囲の条件は `app.clients.oracle._with_personal_scope` の 1 か所。新しい API を足すとき、
+# `tests/test_personal_documents_routes.py` が、どちらの表に入れるか・入れないかの確認を求める）。
+#
+# 1. 使う: 検索・回答・登録。本人の資料だけ（system_admin でも他人の資料は使えない）。
+PERSONAL_DOCUMENT_USE_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", _PERSONAL),
+        ("POST", f"{_PERSONAL}/{{document_id}}/ingestion"),
+        ("GET", f"{_PERSONAL}/usage"),
+        ("POST", "/search"),
+        ("POST", "/search/stream"),
+        ("POST", "/chat/conversations/{conversation_id}/messages/stream"),
+        ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"),
+        # 業務 Agent と外部のクライアント（データの範囲を決めた業務 Agent では使わない）。`GET` は
+        # `rag_get_document_file` の URL（署名の利用者の範囲で、原本を渡す。#7268）。
+        ("POST", "/mcp"),
+        ("GET", "/mcp"),
+    }
+)
+# 2. 見る: 1 件の文書・保存した回答の根拠。本人の資料と、system_admin には全員の資料。
+#    個人用の資料の削除も、system_admin ができるのでここに入れる。
+PERSONAL_DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", _PERSONAL),
+        ("GET", f"{_PERSONAL}/{{document_id}}"),
+        ("DELETE", f"{_PERSONAL}/{{document_id}}"),
+        *(route for route in DOCUMENT_VIEW_ROUTES if route[1].startswith(_D)),
+        # 根拠の原文の表示（引用カード・署名つきの URL）。
+        ("GET", f"{_D}/chunks/{{chunk_id}}"),
+        ("GET", f"{_D}/reader"),
+        ("GET", f"{_D}/source-map"),
+        ("GET", f"{_R}/preview-source"),
+        ("GET", f"{_R}/crop"),
+        ("GET", "/figures"),
+        ("GET", "/figures/{token}"),
+        ("GET", SOURCE_PREVIEW_PAGE_PATH),
+        ("GET", SOURCE_PREVIEW_CONTENT_PATH),
+        # 保存した回答の根拠（見る人の今の範囲で確かめ直す。#3252）。
+        ("GET", "/chat/conversations/{conversation_id}"),
+        # 分岐の切り替え（応答は会話の取得と同じ。#7236）。
+        ("POST", "/chat/conversations/{conversation_id}/branch"),
+        ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"),
+        ("GET", "/history/runs/{run_id}"),
+        ("GET", "/history/runs/{run_id}/trace"),
+        ("GET", "/history/runs/{run_id}/trace/spans/{span_id}/{slot}/body"),
+        ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"),
+        (
+            "GET",
+            "/chat/conversations/{conversation_id}/messages/{assistant_message_id}"
+            "/trace/spans/{span_id}/{slot}/body",
+        ),
+        ("GET", "/search/runs/{run_id}/trace"),
+        ("GET", "/search/runs/{run_id}/trace/spans/{span_id}/{slot}/body"),
+        ("GET", "/search/answers/{trace_id}"),
+        ("GET", "/search/answers/{trace_id}/trace"),
+        ("GET", "/search/answers/{trace_id}/trace/spans/{span_id}/{slot}/body"),
+    }
+)
+# 「個人用の資料」の権限だけで使える API（見えるのは個人用の資料だけ）。画面が使うものだけ。
+PERSONAL_DOCUMENT_ONLY_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        *(
+            route
+            for route in PERSONAL_DOCUMENT_USE_ROUTES | PERSONAL_DOCUMENT_VIEW_ROUTES
+            if route[1].startswith(_PERSONAL)
+        ),
+        *(route for route in DOCUMENT_VIEW_ROUTES if route[1].startswith(_D)),
+        # 登録できる形式と大きさ（資料は読まない）。
+        ("GET", "/documents/upload-policy"),
+    }
+)
 
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
@@ -468,6 +592,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
         )
     },
     # ---- ナレッジ構築: 文書（アップロード・文書インデックス） ----
+    # 「文書の閲覧」で使えるものは、`DOCUMENT_VIEW_ROUTES` から足す（ここには書かない）。
     ("GET", "/documents/upload-policy"): _any(MENU_UPLOAD),
     ("POST", "/documents/upload"): _any(MENU_UPLOAD),
     ("POST", "/documents/batch-upload"): _any(MENU_UPLOAD),
@@ -913,6 +1038,38 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/security/access-targets/knowledge-bases"): _any(MENU_SECURITY_PERMISSIONS),
     ("PUT", "/security/roles/{role_id}/access"): _any(MENU_SECURITY_PERMISSIONS),
 }
+for _route in DOCUMENT_VIEW_ROUTES:
+    ROUTE_PERMISSIONS[_route] |= _any(DOCUMENTS_VIEW)
+
+# 個人用の資料の権限を足す前の、共通の資料を見るための権限（`personal_scope_for_route`）。
+_SHARED_PERMISSIONS = {
+    route: ROUTE_PERMISSIONS.get(route, frozenset()) for route in PERSONAL_DOCUMENT_ONLY_ROUTES
+}
+for _route in PERSONAL_DOCUMENT_ONLY_ROUTES:
+    ROUTE_PERMISSIONS[_route] = _SHARED_PERMISSIONS[_route] | _any(MENU_PERSONAL_DOCUMENTS)
+
+
+def personal_scope_for_route(
+    method: str,
+    route_path: str,
+    *,
+    user_uuid: str,
+    permissions: Collection[str],
+    is_system_admin: bool,
+) -> PersonalScope:
+    """この API で足す、個人用の資料の範囲（D-7274）。表に無い API では足さない。"""
+    route = (method.upper(), route_path)
+    if route in PERSONAL_DOCUMENT_ONLY_ROUTES:
+        only = _SHARED_PERMISSIONS[route].isdisjoint(permissions)
+    else:
+        only = False
+    if route in PERSONAL_DOCUMENT_VIEW_ROUTES and is_system_admin:
+        return PersonalScope(all_owners=True, only=only)
+    if route not in PERSONAL_DOCUMENT_USE_ROUTES | PERSONAL_DOCUMENT_VIEW_ROUTES:
+        return NO_PERSONAL_SCOPE
+    if MENU_PERSONAL_DOCUMENTS not in permissions:
+        return NO_PERSONAL_SCOPE
+    return PersonalScope(owner_user_uuid=user_uuid, only=only)
 
 
 # 編集できるプロンプトの key → 変更に要る権限（#1010）。画面はそれぞれ 1 つのプロンプトだけを

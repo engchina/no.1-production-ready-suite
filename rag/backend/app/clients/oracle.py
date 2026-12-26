@@ -85,6 +85,11 @@ from app.rag.kb_adapter_config import (
     parse_adapter_config,
 )
 from app.rag.language_pack_releases import active_release
+from app.rag.personal_documents import (
+    PERSONAL_KNOWLEDGE_BASE_DESCRIPTION,
+    PersonalDocumentLimits,
+    PersonalDocumentUsage,
+)
 from app.rag.request_context import (
     access_scope_context,
     current_audit_request_context,
@@ -310,6 +315,8 @@ class StoredDocument:
     classification: dict[str, object] | None = None
     superseded_by_document_id: str | None = None
     superseded_at: datetime | None = None
+    # 個人用の資料の持ち主（#7274）。None は共通の資料。
+    owner_user_uuid: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -365,6 +372,8 @@ class StoredKnowledgeBase:
     indexed_document_count: int = 0
     error_document_count: int = 0
     searchable_chunk_count: int | None = 0
+    # 個人用のナレッジベースの持ち主（#7274）。None は共通。
+    owner_user_uuid: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -1362,6 +1371,7 @@ class OracleClient:
             JOIN rag_chunk_sets cs ON cs.chunk_set_id = c.chunk_set_id AND cs.is_active = 1
             JOIN rag_documents d ON d.document_id = c.document_id
             WHERE d.superseded_by_document_id IS NULL
+              AND d.owner_user_uuid IS NULL
               AND NVL(JSON_VALUE(c.metadata_json, '$.language_pack_hash'), '-') <> :pack_hash
             """,
             {"pack_hash": pack_hash},
@@ -2218,6 +2228,8 @@ class OracleClient:
                   ON other.extracted_text_sha256 = base.extracted_text_sha256
                  AND other.document_id <> base.document_id
                 WHERE base.extracted_text_sha256 IS NOT NULL
+                  AND base.owner_user_uuid IS NULL
+                  AND other.owner_user_uuid IS NULL
                   AND {in_sql}
                   AND {base_tenant_sql}
                   AND {other_tenant_sql}
@@ -2436,8 +2448,12 @@ class OracleClient:
         duplicate_of_document_id: str | None = None,
         knowledge_base_ids: Sequence[str] | None = None,
         classification: DocumentClassification | None = None,
+        personal_limits: PersonalDocumentLimits | None = None,
     ) -> DocumentDetail:
-        """ドキュメント行を作成する。分類と有効期間は同じ transaction で保存する(#5464)。"""
+        """ドキュメント行を作成する。分類と有効期間は同じ transaction で保存する(#5464)。
+
+        ``personal_limits`` を渡すと、今の利用者の個人用の資料として登録する(#7274)。
+        """
         return await self._create_document_with_oracle(
             file_name=file_name,
             object_storage_path=object_storage_path,
@@ -2447,6 +2463,7 @@ class OracleClient:
             duplicate_of_document_id=duplicate_of_document_id,
             knowledge_base_ids=knowledge_base_ids,
             classification=classification,
+            personal_limits=personal_limits,
         )
 
     async def create_knowledge_base(
@@ -4344,10 +4361,58 @@ class OracleClient:
             result.setdefault(str(row["document_id"]), set()).add(str(row["knowledge_base_id"]))
         return result
 
+    async def personal_document_usage(self) -> PersonalDocumentUsage:
+        """今の利用者の個人用の資料の件数・合計の大きさ・検索できる件数（#7274）。"""
+        owner = current_audit_request_context().personal.owner_user_uuid
+        if owner is None:
+            return PersonalDocumentUsage()
+        return PersonalDocumentUsage.from_row(
+            await self._fetch_one(_PERSONAL_USAGE_SQL, {"personal_owner_user_uuid": owner})
+        )
+
+    async def has_registered_personal_documents(self) -> bool:
+        """今の利用者が、個人用の資料を登録したことがあるか（資料を全部消した後も真。#7274）。
+
+        回答に個人用の資料の内容が入り得るかを、ほかに確かめられないときの判定。今の要求の範囲と
+        権限には依らない（範囲を外した後も、前に読んだ内容が入り得る）。
+        """
+        row = await self._fetch_one(
+            f"SELECT ({_PERSONAL_REGISTERED_SQL}) AS registered FROM dual",
+            {"user_uuid": current_audit_request_context().user_uuid},
+        )
+        return row is not None and bool(_int_value(row.get("registered")))
+
+    async def personal_document_owners(self) -> list[str]:
+        """見てよい個人用の資料の持ち主（system_admin の一覧の利用者の列と絞り込み。#7274）。"""
+        rows = await self._fetch_all(
+            f"""
+            SELECT DISTINCT owner_user_uuid FROM rag_documents
+            WHERE owner_user_uuid IS NOT NULL AND {_oracle_access_predicate_sql()}
+            """,
+            _with_tenant_bind({}),
+        )
+        return sorted(str(row["owner_user_uuid"]) for row in rows)
+
+    async def personal_document_ids(self, document_ids: Sequence[str]) -> set[str]:
+        """見てよい文書のうち、個人用の資料の ID（根拠に「個人用」の印を付ける。#7274）。"""
+        ids = _unique_optional_sequence(document_ids)
+        if not ids or not current_audit_request_context().personal.allowed:
+            return set()
+        in_sql, binds = _oracle_in_predicate("document_id", "personal_document_id", ids)
+        rows = await self._fetch_all(
+            f"""
+            SELECT document_id FROM rag_documents
+            WHERE {in_sql} AND owner_user_uuid IS NOT NULL AND {_oracle_access_predicate_sql()}
+            """,
+            _with_tenant_bind(binds),
+        )
+        return {str(row["document_id"]) for row in rows}
+
     async def list_access_target_ids(self) -> tuple[set[str], set[str]]:
         """tenant 内の全検索・回答プロファイル・全ナレッジベースの ID（アーカイブ済みを含む）。
 
         権限管理で指定された ID の存在確認に使う。利用者の対象範囲では絞らない（#214）。
+        個人用のナレッジベースはロールに割り当てられないので含めない（#7274）。
         """
         tenant_binds = _with_tenant_bind({})
         view_rows = await self._fetch_all(
@@ -4362,7 +4427,8 @@ class OracleClient:
         )
         base_rows = await self._fetch_all(
             _render_sql(
-                "SELECT knowledge_base_id FROM rag_knowledge_bases WHERE {tenant_sql}",
+                "SELECT knowledge_base_id FROM rag_knowledge_bases WHERE {tenant_sql}"
+                " AND owner_user_uuid IS NULL",
                 tenant_sql=_oracle_tenant_predicate(),
             ),
             tenant_binds,
@@ -6472,7 +6538,8 @@ class OracleClient:
     async def list_duplicate_documents(self, document_ids: Sequence[str]) -> list[DocumentSummary]:
         """指定した正本を参照する重複文書を、所属 KB 付きで返す（削除の影響の確認。#303）。
 
-        正本の削除は利用者の範囲外の複製の参照も外すため、複製は tenant だけで絞る。
+        正本の削除は利用者の範囲外の複製の参照も外すため、複製は tenant だけで絞る（個人用の
+        資料は、見てよい持ち主の分だけ。#7274）。
         所属 KB は利用者が見られるものだけを付ける。
         """
         unique_document_ids = _unique_optional_sequence(document_ids)
@@ -6499,10 +6566,12 @@ class OracleClient:
             FROM rag_documents
             WHERE {document_filter_sql}
               AND {tenant_sql}
+              AND {personal_sql}
             ORDER BY uploaded_at DESC, document_id DESC
             """,
                 document_filter_sql=document_filter_sql,
                 tenant_sql=_oracle_tenant_predicate(),
+                personal_sql=_oracle_personal_predicate_sql("owner_user_uuid"),
             ),
             _with_tenant_bind(document_binds),
         )
@@ -7183,6 +7252,7 @@ class OracleClient:
         binds = _citation_feedback_binds(feedback, feedback_id=feedback_id)
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            binds.update(_feedback_personal_binds(connection, str(binds["trace_id"])))
             _execute(
                 connection,
                 """
@@ -7190,15 +7260,19 @@ class OracleClient:
                 ON (f.feedback_id=s.id)
                 WHEN MATCHED THEN UPDATE SET f.rating=:rating, f.reason=:reason,
                     f.comment_hash=:comment_hash, f.comment_chars=:comment_chars,
+                    f.personal_documents=COALESCE(
+                        TO_NUMBER(:personal_documents), f.personal_documents,
+                        :personal_documents_unknown),
                     f.created_at=SYSTIMESTAMP
                 WHEN NOT MATCHED THEN INSERT (
                     feedback_id,trace_id,search_answer_profile_id,target_type,source_surface,
                     document_id,chunk_id,tenant_id_hash,user_id_hash,rating,reason,
-                    comment_hash,comment_chars
+                    comment_hash,comment_chars,personal_documents
                 ) VALUES (:feedback_id,:trace_id,:search_answer_profile_id,
                     :target_type,:source_surface,
                     :document_id,:chunk_id,:tenant_id_hash,:user_id_hash,:rating,:reason,
-                    :comment_hash,:comment_chars)
+                    :comment_hash,:comment_chars,
+                    COALESCE(TO_NUMBER(:personal_documents), :personal_documents_unknown))
             """,
                 binds,
             )
@@ -7234,6 +7308,17 @@ class OracleClient:
             # 同時に届いた最初の票をもう一度 MERGE して既存の行を更新する。
             await self._run_transaction(operation)
         return feedback_id
+
+    async def feedback_used_personal_documents(self, feedback_id: str) -> bool:
+        """評価した回答に、個人用の資料の内容が入り得るか（#7274）。
+
+        列を足す前の評価は NULL（個人用の資料がまだ無い）。
+        """
+        row = await self._fetch_one(
+            "SELECT personal_documents FROM rag_citation_feedback WHERE feedback_id = :feedback_id",
+            {"feedback_id": feedback_id},
+        )
+        return row is not None and _int_value(row.get("personal_documents")) == 1
 
     async def list_current_feedback(self, trace_id: str) -> list[dict[str, object]]:
         """現在の利用者・trace について対象ごとの最新 feedback を返す。"""
@@ -7446,6 +7531,7 @@ class OracleClient:
              AND NVL(c.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
             LEFT JOIN rag_documents d
               ON d.document_id = f.document_id
+               AND d.owner_user_uuid IS NULL
              AND NVL(d.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
             WHERE {where_sql}
             ORDER BY {order_sql}
@@ -7587,6 +7673,7 @@ class OracleClient:
                  AND NVL(c.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
                 LEFT JOIN rag_documents d
                   ON d.document_id = f.document_id
+                   AND d.owner_user_uuid IS NULL
                  AND NVL(d.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
                 LEFT JOIN rag_run_history r
                   ON r.run_id = f.trace_id
@@ -9015,8 +9102,14 @@ class OracleClient:
         duplicate_of_document_id: str | None,
         knowledge_base_ids: Sequence[str] | None,
         classification: DocumentClassification | None = None,
+        personal_limits: PersonalDocumentLimits | None = None,
     ) -> DocumentDetail:
         """Oracle document table へ文書行を作成する。"""
+        owner_user_uuid = None
+        if personal_limits is not None:
+            owner_user_uuid = current_audit_request_context().personal.owner_user_uuid
+            if owner_user_uuid is None:
+                raise ValueError("個人用の資料の持ち主が分かりません。")
         document_id = uuid4().hex
         uploaded_at = datetime.now(UTC)
         document = StoredDocument(
@@ -9029,6 +9122,7 @@ class OracleClient:
             file_size_bytes=file_size_bytes,
             content_sha256=content_sha256,
             duplicate_of_document_id=duplicate_of_document_id,
+            owner_user_uuid=owner_user_uuid,
             tenant_id_hash=_current_tenant_id_hash(),
             classification=(
                 None
@@ -9039,14 +9133,21 @@ class OracleClient:
         requested_knowledge_base_ids = _unique_optional_sequence(knowledge_base_ids or [])
 
         def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
-            knowledge_bases = (
-                [
+            if personal_limits is not None and owner_user_uuid is not None:
+                knowledge_bases = [
+                    _personal_knowledge_base_for_upload(
+                        connection, owner_user_uuid, personal_limits, file_size_bytes or 0
+                    )
+                ]
+            elif requested_knowledge_base_ids:
+                knowledge_bases = [
                     _require_active_knowledge_base(connection, knowledge_base_id)
                     for knowledge_base_id in requested_knowledge_base_ids
                 ]
-                if requested_knowledge_base_ids
-                else [_ensure_default_knowledge_base(connection, DEFAULT_KNOWLEDGE_BASE_NAME)]
-            )
+            else:
+                knowledge_bases = [
+                    _ensure_default_knowledge_base(connection, DEFAULT_KNOWLEDGE_BASE_NAME)
+                ]
             _execute(
                 connection,
                 """
@@ -9061,7 +9162,8 @@ class OracleClient:
                     content_sha256,
                     duplicate_of_document_id,
                     uploaded_at,
-                    classification
+                    classification,
+                    owner_user_uuid
                 ) VALUES (
                     :document_id,
                     :file_name,
@@ -9073,11 +9175,13 @@ class OracleClient:
                     :content_sha256,
                     :duplicate_of_document_id,
                     :uploaded_at,
-                    :classification
+                    :classification,
+                    :owner_user_uuid
                 )
                 """,
                 {
                     **_document_binds(document),
+                    "owner_user_uuid": owner_user_uuid,
                     "classification": (
                         None
                         if document.classification is None
@@ -9703,7 +9807,8 @@ class OracleClient:
     ) -> list[SearchAnswerProfileKnowledgeBaseRef]:
         """参照 KB ID 群から存在する KB の {id, name, status} を tenant scope で解決する。
 
-        アーカイブ済みの KB も返す(status で見分ける。#302)。存在しない KB は落とす。
+        アーカイブ済みの KB も返す(status で見分ける。#302)。存在しない KB と個人用の
+        ナレッジベース(#7274)は落とす。
         """
         ids = _unique_optional_sequence(knowledge_base_ids)
         if not ids:
@@ -9717,6 +9822,7 @@ class OracleClient:
             SELECT kb.knowledge_base_id, kb.name, kb.status
             FROM rag_knowledge_bases kb
             WHERE {in_sql}
+              AND kb.owner_user_uuid IS NULL
               AND {tenant_sql}
             """,
                 in_sql=in_sql,
@@ -9918,6 +10024,7 @@ class OracleClient:
             JOIN rag_documents d
                 ON d.document_id = dkb.document_id
             WHERE dkb.document_id = :document_id
+              AND kb.owner_user_uuid IS NULL
               AND {document_access_sql}
               AND {knowledge_base_access_sql}
             ORDER BY {kb_name_order}
@@ -9957,6 +10064,7 @@ class OracleClient:
             JOIN rag_knowledge_bases kb
               ON kb.knowledge_base_id = dkb.knowledge_base_id
             WHERE {document_filter_sql}
+              AND kb.owner_user_uuid IS NULL
               AND {knowledge_base_access_sql}
             ORDER BY dkb.document_id ASC, {kb_name_order}
             """,
@@ -10888,6 +10996,20 @@ class OracleClient:
                 """,
                 {"document_id": queued["document_id"]},
             )
+            # 個人用の資料は 1 人 1 件ずつ取り込む（#7274）。同じ持ち主の別の job と同時に
+            # claim されないよう、持ち主のナレッジベースの行で直列化してから、
+            # 実行中の job を下で確かめる。
+            _fetch_one(
+                connection,
+                """
+                SELECT knowledge_base_id FROM rag_knowledge_bases
+                WHERE owner_user_uuid = (
+                    SELECT owner_user_uuid FROM rag_documents WHERE document_id = :document_id
+                )
+                FOR UPDATE
+                """,
+                {"document_id": queued["document_id"]},
+            )
             rows = _fetch_all(
                 connection,
                 _render_sql(
@@ -10921,9 +11043,11 @@ class OracleClient:
                         AND active_job.status = 'RUNNING'
                         AND active_job.job_id <> j.job_id
                   )
+                  AND NOT EXISTS ({owner_running_sql})
                   AND {document_access_sql}
                 FOR UPDATE SKIP LOCKED
                 """,
+                    owner_running_sql=_owner_running_job_sql("d.owner_user_uuid"),
                     document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 ),
                 _with_tenant_bind({"job_id": job_id}),
@@ -11142,7 +11266,11 @@ class OracleClient:
         exclude_job_ids: Sequence[str],
         exclude_phases: Collection[IngestionJobPhase] = (),
     ) -> list[IngestionJob]:
-        """claim できる QUEUED job を取る順番に返す(同じ文書の job が RUNNING のものを除く)。"""
+        """claim できる QUEUED job を取る順番に返す(同じ文書の job が RUNNING のものを除く)。
+
+        個人用の資料は 1 人 1 件ずつなので、持ち主ごとに先頭の 1 件だけを返し、持ち主の別の job が
+        RUNNING のものを除く(#7274)。
+        """
         binds: dict[str, object] = {
             "limit": limit,
             **ingestion_dispatch_order_binds(self._settings),
@@ -11161,6 +11289,8 @@ class OracleClient:
         rows = await self._fetch_all(
             _render_sql(
                 """
+            SELECT ranked.*
+            FROM (
             SELECT
                 j.job_id,
                 j.document_id,
@@ -11178,7 +11308,12 @@ class OracleClient:
                 j.max_attempts,
                 j.queued_at,
                 j.started_at,
-                j.finished_at
+                j.finished_at,
+                ROW_NUMBER() OVER (ORDER BY {dispatch_order_sql}) AS dispatch_rank,
+                ROW_NUMBER() OVER (
+                    PARTITION BY COALESCE(d.owner_user_uuid, j.job_id)
+                    ORDER BY {dispatch_order_sql}
+                ) AS owner_rank
             FROM rag_ingestion_jobs j
             JOIN rag_documents d
               ON d.document_id = j.document_id
@@ -11188,11 +11323,15 @@ class OracleClient:
                   WHERE active_job.document_id = j.document_id
                     AND active_job.status = 'RUNNING'
               )
+              AND NOT EXISTS ({owner_running_sql})
               {exclude_clause}
               AND {document_access_sql}
-            ORDER BY {dispatch_order_sql}
+            ) ranked
+            WHERE ranked.owner_rank = 1
+            ORDER BY ranked.dispatch_rank
             FETCH FIRST :limit ROWS ONLY
             """,
+                owner_running_sql=_owner_running_job_sql("d.owner_user_uuid"),
                 exclude_clause=exclude_clause,
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 dispatch_order_sql=ingestion_dispatch_order_sql("j"),
@@ -11232,15 +11371,25 @@ class OracleClient:
                     j.job_id,
                     j.phase,
                     j.queued_at,
+                    qd.owner_user_uuid,
                     {dispatch_key_sql} AS dispatch_key,
                     {phase_rank_sql} AS phase_rank,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM rag_ingestion_jobs active_job
                         WHERE active_job.document_id = j.document_id
                           AND active_job.status = 'RUNNING'
-                    ) THEN 0 ELSE 1 END AS claimable
+                    ) OR EXISTS ({owner_running_sql}) THEN 0 ELSE 1 END AS idle
                 FROM rag_ingestion_jobs j
+                JOIN rag_documents qd ON qd.document_id = j.document_id
                 WHERE j.status = 'QUEUED'
+            ),
+            claims AS (
+                SELECT q.*,
+                    CASE WHEN ROW_NUMBER() OVER (
+                        PARTITION BY COALESCE(q.owner_user_uuid, q.job_id)
+                        ORDER BY {dispatch_order_sql}
+                    ) = 1 THEN q.idle ELSE 0 END AS claimable
+                FROM queued q
             ),
             queue_order AS (
                 SELECT
@@ -11253,7 +11402,7 @@ class OracleClient:
                         ),
                         0
                     ) AS jobs_ahead
-                FROM queued q
+                FROM claims q
             )
             SELECT
                 t.job_id,
@@ -11282,6 +11431,7 @@ class OracleClient:
             """,
                 target_sql=" OR ".join(targets),
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
+                owner_running_sql=_owner_running_job_sql("qd.owner_user_uuid"),
                 dispatch_key_sql=ingestion_dispatch_key_sql("j"),
                 phase_rank_sql=ingestion_phase_rank_sql("j"),
                 phase_class_sql=ingestion_phase_class_sql("q"),
@@ -11702,7 +11852,8 @@ class OracleClient:
                 uploaded_at,
                 indexed_at,
                 superseded_by_document_id,
-                superseded_at
+                superseded_at,
+                owner_user_uuid
             FROM rag_documents
             WHERE document_id = :document_id
               AND {access_predicate}
@@ -13584,6 +13735,44 @@ def _delete_chunk_set_outputs(
         )
 
 
+def _feedback_personal_binds(
+    connection: OracleConnectionProtocol, trace_id: str
+) -> dict[str, object]:
+    """評価と一緒に残す、回答に個人用の資料の内容が入り得るかの印（#7274）。
+
+    回答の記録・会話・RAG 検索の実行履歴のうち、残っているものから決める。どれも残っていなければ、
+    個人用の資料を登録したことのある人の分だけを「入り得る」にする（登録したことの無い人の
+    回答には入らない）。
+    """
+    row = (
+        _fetch_one(
+            connection,
+            f"""
+            SELECT
+                (SELECT NVL(JSON_VALUE(diagnostics_json, '$.personal_documents'), 'false')
+                 FROM rag_answer_records WHERE trace_id = :trace_id) AS answer_mark,
+                (SELECT MAX(NVL(JSON_VALUE(q.file_scope_json, '$.personal_documents'), 'false'))
+                 FROM rag_messages m
+                 JOIN rag_messages q ON q.conversation_id = m.conversation_id
+                 WHERE m.trace_id = :trace_id AND q.role = 'USER'
+                   AND q.created_at <= m.created_at) AS chat_mark,
+                (SELECT NVL(JSON_VALUE(stages_json, '$.personal_documents'), 'false')
+                 FROM rag_run_history
+                 WHERE run_id = :trace_id AND surface = 'search') AS search_mark,
+                ({_PERSONAL_REGISTERED_SQL}) AS registered
+            FROM dual
+            """,
+            {"trace_id": trace_id, "user_uuid": current_audit_request_context().user_uuid},
+        )
+        or {}
+    )
+    marks = {row.get(name) for name in ("answer_mark", "chat_mark", "search_mark")} - {None}
+    return {
+        "personal_documents": int("true" in marks) if marks else None,
+        "personal_documents_unknown": int(bool(_int_value(row.get("registered")))),
+    }
+
+
 def _citation_feedback_binds(
     feedback: Mapping[str, object],
     *,
@@ -13890,7 +14079,8 @@ def _select_document(
             uploaded_at,
             indexed_at,
             superseded_by_document_id,
-            superseded_at
+            superseded_at,
+            owner_user_uuid
         FROM rag_documents
         WHERE document_id = :document_id
           AND {access_predicate}
@@ -14027,7 +14217,8 @@ _DOCUMENT_STATE_COLUMNS_SQL = """
             uploaded_at,
             indexed_at,
             superseded_by_document_id,
-            superseded_at
+            superseded_at,
+            owner_user_uuid
 """
 
 # 一覧の「状態」(#2012)。文書の詳細が既定で出す状態(`slot_no` の最も小さいレシピの状態)と
@@ -14571,6 +14762,7 @@ def _select_knowledge_base_by_name(
             0 AS searchable_chunk_count
         FROM rag_knowledge_bases
         WHERE LOWER(name) = :knowledge_base_name
+          AND owner_user_uuid IS NULL
           AND {tenant_sql}
         """,
             # DEFAULT の存在確認に使う。利用者の KB 範囲で絞ると、範囲外の DEFAULT を
@@ -14599,7 +14791,8 @@ def _insert_knowledge_base(
             retrieval_config,
             created_at,
             updated_at,
-            archived_at
+            archived_at,
+            owner_user_uuid
         ) VALUES (
             :knowledge_base_id,
             :tenant_id_hash,
@@ -14610,10 +14803,14 @@ def _insert_knowledge_base(
             :retrieval_config,
             :created_at,
             :updated_at,
-            :archived_at
+            :archived_at,
+            :owner_user_uuid
         )
         """,
-        _knowledge_base_binds(knowledge_base),
+        {
+            **_knowledge_base_binds(knowledge_base),
+            "owner_user_uuid": knowledge_base.owner_user_uuid,
+        },
     )
 
 
@@ -14648,6 +14845,75 @@ def _insert_search_answer_profile(
         """,
         _search_answer_profile_binds(view),
     )
+
+
+def personal_knowledge_base_id(owner_user_uuid: str) -> str:
+    """個人用のナレッジベースの ID（#7274）。持ち主で決まるので、同時に作っても 1 つになる。"""
+    return f"personal-{hashlib.sha256(owner_user_uuid.encode()).hexdigest()[:32]}"
+
+
+def _personal_knowledge_base_for_upload(
+    connection: OracleConnectionProtocol,
+    owner_user_uuid: str,
+    limits: PersonalDocumentLimits,
+    file_size_bytes: int,
+) -> StoredKnowledgeBase:
+    """個人用のナレッジベースを（無ければ作って）lock し、上限の中かを確かめる（#7274）。
+
+    同じ人の同時の登録は、この行の lock で直列にする（上限を超えて入らない）。
+    """
+    now = datetime.now(UTC)
+    knowledge_base_id = personal_knowledge_base_id(owner_user_uuid)
+    knowledge_base = StoredKnowledgeBase(
+        id=knowledge_base_id,
+        tenant_id_hash=_current_tenant_id_hash(),
+        # 名前の一意の制約は共通のナレッジベースと同じ索引なので、ID と同じ値にして当てない。
+        name=knowledge_base_id,
+        description=PERSONAL_KNOWLEDGE_BASE_DESCRIPTION,
+        status=KnowledgeBaseStatus.ACTIVE,
+        default_search_mode=SearchMode.HYBRID,
+        retrieval_config={},
+        created_at=now,
+        updated_at=now,
+        owner_user_uuid=owner_user_uuid,
+    )
+    lock_sql = (
+        "SELECT knowledge_base_id FROM rag_knowledge_bases"
+        " WHERE owner_user_uuid = :personal_owner_user_uuid FOR UPDATE"
+    )
+    binds: dict[str, object] = {"personal_owner_user_uuid": owner_user_uuid}
+    if _fetch_one(connection, lock_sql, binds) is None:
+        try:
+            _insert_knowledge_base(connection, knowledge_base)
+        except Exception as exc:
+            if not _is_unique_constraint_violation(exc):
+                raise
+            # 同じ人の別の登録が先に作った。Oracle は失敗した文だけを戻すので、その行を lock する。
+            _fetch_one(connection, lock_sql, binds)
+    usage = _personal_document_usage(connection, owner_user_uuid)
+    limits.check(usage, added_files=1, added_bytes=file_size_bytes)
+    return knowledge_base
+
+
+def _personal_document_usage(
+    connection: OracleConnectionProtocol, owner_user_uuid: str
+) -> PersonalDocumentUsage:
+    row = _fetch_one(connection, _PERSONAL_USAGE_SQL, {"personal_owner_user_uuid": owner_user_uuid})
+    return PersonalDocumentUsage.from_row(row)
+
+
+# 個人用の資料を登録したことがあるか。個人用のナレッジベースは、資料を全部消しても残る。
+_PERSONAL_REGISTERED_SQL = (
+    "SELECT COUNT(*) FROM rag_knowledge_bases WHERE owner_user_uuid = :user_uuid"
+)
+
+
+_PERSONAL_USAGE_SQL = """
+    SELECT COUNT(*) AS file_count, NVL(SUM(file_size_bytes), 0) AS total_bytes,
+           COUNT(CASE WHEN status = 'INDEXED' THEN 1 END) AS searchable_count
+    FROM rag_documents
+    WHERE owner_user_uuid = :personal_owner_user_uuid
+"""
 
 
 def _ensure_default_knowledge_base(
@@ -15010,7 +15276,7 @@ def ingestion_dispatch_key_sql(alias: str = "j") -> str:
     continuation = _sql_phase_list(INGESTION_CONTINUATION_PHASES)
     start = _sql_phase_list(INGESTION_HEAVY_PHASES)
     a = alias
-    return f"""CASE WHEN {a}.phase IN ({continuation}) THEN GREATEST(
+    queued_key = f"""CASE WHEN {a}.phase IN ({continuation}) THEN GREATEST(
             COALESCE(
                 (
                     SELECT MAX(start_job.queued_at)
@@ -15025,6 +15291,29 @@ def ingestion_dispatch_key_sql(alias: str = "j") -> str:
             {a}.queued_at
                 - NUMTODSINTERVAL(:{INGESTION_DISPATCH_PRIORITY_WINDOW_BIND}, 'SECOND')
         ) ELSE {a}.queued_at END"""
+    # 個人用の資料は 1 人 1 件ずつ（#7274）。前の資料が終わった時刻に並び直し、その間に投入された
+    # 共通の資料の取り込みを先に通す（共通の資料は持ち主が無いので、今までの鍵のまま）。
+    return f"""COALESCE(GREATEST({queued_key}, (
+            SELECT MAX(previous_job.finished_at)
+            FROM rag_documents own_document
+            JOIN rag_documents previous_document
+              ON previous_document.owner_user_uuid = own_document.owner_user_uuid
+             AND previous_document.document_id <> own_document.document_id
+            JOIN rag_ingestion_jobs previous_job
+              ON previous_job.document_id = previous_document.document_id
+            WHERE own_document.document_id = {a}.document_id
+        )), {queued_key})"""
+
+
+def _owner_running_job_sql(owner_column: str) -> str:
+    """同じ持ち主の個人用の資料の、実行中の取込の job（#7274）。共通の資料には当たらない。"""
+    return f"""
+        SELECT 1 FROM rag_documents running_document
+        JOIN rag_ingestion_jobs running_job
+          ON running_job.document_id = running_document.document_id
+        WHERE running_document.owner_user_uuid = {owner_column}
+          AND running_job.status = 'RUNNING'
+    """
 
 
 def ingestion_phase_rank_sql(alias: str = "j") -> str:
@@ -16343,8 +16632,38 @@ def _oracle_access_predicates(*, alias: str | None = None) -> list[str]:
                 for index, _ in enumerate(sorted(context.allowed_category_names))
             )
             predicates.append(f"LOWER({category_column}) IN ({placeholders})")
-    predicates.extend(_oracle_document_knowledge_base_scope_predicates(alias=alias))
+    predicates.extend(
+        _with_personal_scope(
+            _oracle_document_knowledge_base_scope_predicates(alias=alias),
+            f"{alias or 'rag_documents'}.owner_user_uuid",
+        )
+    )
     return predicates
+
+
+def _with_personal_scope(shared: list[str], owner_column: str) -> list[str]:
+    """共通の資料の条件 ``shared`` に、個人用の資料（#7274）の条件を合わせる（D-7274）。
+
+    個人用の行（``owner_column`` が NULL でない）は、共通の範囲が「制限なし」でも必ず除き、
+    context の ``PersonalScope`` が許した持ち主の分だけを足す。文書・ナレッジベースの
+    範囲の条件はすべてここを通るので、経路ごとに書かない。
+    """
+    personal = access_scope_context("personal_scope").personal
+    if personal.all_owners:
+        if personal.only:
+            return [f"{owner_column} IS NOT NULL"]
+        return [f"(({' AND '.join(shared)}) OR {owner_column} IS NOT NULL)"] if shared else []
+    if personal.owner_user_uuid is None:
+        return ["1 = 0"] if personal.only else [f"{owner_column} IS NULL", *shared]
+    own = f"{owner_column} = :personal_owner_user_uuid"
+    if personal.only:
+        return [own]
+    return [f"(({' AND '.join([f'{owner_column} IS NULL', *shared])}) OR {own})"]
+
+
+def _oracle_personal_predicate_sql(owner_column: str) -> str:
+    """tenant だけで絞る経路（利用者の範囲の外も見る所）に付ける、個人用の資料の条件（#7274）。"""
+    return " AND ".join(_with_personal_scope([], owner_column)) or "1 = 1"
 
 
 def _oracle_document_knowledge_base_scope_predicates(*, alias: str | None = None) -> list[str]:
@@ -16387,16 +16706,18 @@ def _oracle_document_knowledge_base_scope_predicates(*, alias: str | None = None
 def _direct_membership_sql(alias: str) -> str:
     """文書自身が、利用できるナレッジベースに属するか(1 / 0。制限が無ければ常に 1。#7268)。
 
-    検索と同じく、制限があるときは ACTIVE のナレッジベースの所属だけを数える。
+    検索と同じく、制限があるときは ACTIVE のナレッジベースの所属だけを数える。個人用の資料は、
+    範囲とは別の条件（`_with_personal_scope`）で本人にだけ見えるので、いつも 1（#7274）。
     """
     allowed = access_scope_context("knowledge_base_scope").allowed_knowledge_base_ids
     if allowed is None:
         return "1"
+    personal = f"{alias}.owner_user_uuid IS NOT NULL"
     if not allowed:
-        return "0"
+        return f"CASE WHEN {personal} THEN 1 ELSE 0 END"
     placeholders = ", ".join(f":access_knowledge_base_id_{index}" for index in range(len(allowed)))
     return (
-        "CASE WHEN EXISTS (SELECT 1 FROM rag_document_knowledge_bases direct_dkb "
+        f"CASE WHEN {personal} OR EXISTS (SELECT 1 FROM rag_document_knowledge_bases direct_dkb "
         "JOIN rag_knowledge_bases direct_kb "
         "ON direct_kb.knowledge_base_id = direct_dkb.knowledge_base_id "
         f"WHERE direct_kb.status = 'ACTIVE' AND direct_dkb.document_id = {alias}.document_id "
@@ -16457,7 +16778,7 @@ def _answer_record_owner_hash() -> str | None:
     持ち主のない行（#304 より前の回答で、持ち主を補えなかったもの）は、絞るときは見せない。
     """
     context = current_audit_request_context()
-    if context.answer_records_unrestricted:
+    if context.answer_records_unrestricted and context.all_users_visible:
         return None
     return context.user_id_hash
 
@@ -16471,6 +16792,13 @@ def _answer_record_scope_predicates() -> list[str]:
             predicates.append("1 = 0")
         else:
             predicates.append("user_id_hash = :answer_owner_user_id_hash")
+    elif not context.all_users_visible:
+        # 個人用の資料を使った回答は、本文にその資料の内容が入る。持ち主と system_admin だけが
+        # 見る（#7274）。
+        predicates.append(
+            "(user_id_hash = :answer_owner_user_id_hash OR"
+            " NVL(JSON_VALUE(diagnostics_json, '$.personal_documents'), 'false') <> 'true')"
+        )
     return predicates
 
 
@@ -16536,15 +16864,19 @@ def _oracle_knowledge_base_access_predicates(*, alias: str | None = None) -> lis
     context = access_scope_context("knowledge_base_scope")
     predicates = [_oracle_tenant_predicate(alias=alias)]
     knowledge_base_column = f"{alias}.knowledge_base_id" if alias else "knowledge_base_id"
+    shared: list[str] = []
     if context.allowed_knowledge_base_ids is not None:
         if not context.allowed_knowledge_base_ids:
-            predicates.append("1 = 0")
+            shared.append("1 = 0")
         else:
             placeholders = ", ".join(
                 f":access_knowledge_base_id_{index}"
                 for index, _ in enumerate(sorted(context.allowed_knowledge_base_ids))
             )
-            predicates.append(f"{knowledge_base_column} IN ({placeholders})")
+            shared.append(f"{knowledge_base_column} IN ({placeholders})")
+    predicates.extend(
+        _with_personal_scope(shared, f"{alias}.owner_user_uuid" if alias else "owner_user_uuid")
+    )
     return predicates
 
 
@@ -16554,19 +16886,16 @@ def _oracle_knowledge_base_access_predicate_sql(*, alias: str | None = None) -> 
 
 
 def _oracle_membership_access_predicate_sql() -> str:
-    """membership table に対する tenant / knowledge base scope predicate。"""
-    predicates = [_oracle_tenant_predicate()]
-    context = access_scope_context("knowledge_base_scope")
-    if context.allowed_knowledge_base_ids is not None:
-        if not context.allowed_knowledge_base_ids:
-            predicates.append("1 = 0")
-        else:
-            placeholders = ", ".join(
-                f":access_knowledge_base_id_{index}"
-                for index, _ in enumerate(sorted(context.allowed_knowledge_base_ids))
-            )
-            predicates.append(f"knowledge_base_id IN ({placeholders})")
-    return " AND ".join(predicates)
+    """membership table に対する tenant / knowledge base scope predicate。
+
+    持ち主は所属の表に無いので、ナレッジベースの表の条件（個人用を含む）で決める。
+    """
+    knowledge_base_sql = _oracle_knowledge_base_access_predicate_sql(alias="member_kb")
+    return (
+        f"{_oracle_tenant_predicate()} AND knowledge_base_id IN ("
+        "SELECT member_kb.knowledge_base_id FROM rag_knowledge_bases member_kb"
+        f" WHERE {knowledge_base_sql})"
+    )
 
 
 def _with_tenant_bind(
@@ -16588,6 +16917,8 @@ def _with_tenant_bind(
     if context.allowed_knowledge_base_ids is not None:
         for index, knowledge_base_id in enumerate(sorted(context.allowed_knowledge_base_ids)):
             resolved[f"access_knowledge_base_id_{index}"] = knowledge_base_id
+    if context.personal.owner_user_uuid is not None:
+        resolved["personal_owner_user_uuid"] = context.personal.owner_user_uuid
     return resolved
 
 
@@ -16844,6 +17175,7 @@ def _stored_document_from_row(row: Mapping[str, object]) -> StoredDocument:
         classification=_json_loads(row.get("classification")) or None,
         superseded_by_document_id=_optional_str(row.get("superseded_by_document_id")),
         superseded_at=_optional_datetime(row.get("superseded_at")),
+        owner_user_uuid=_optional_str(row.get("owner_user_uuid")),
     )
 
 
@@ -17974,6 +18306,8 @@ CREATE TABLE {knowledge_base_table} (
     default_search_mode   VARCHAR2(16) DEFAULT 'hybrid' NOT NULL,
     retrieval_config      JSON,
     wiki_build_actor_uuid VARCHAR2(64),
+    -- 個人用のナレッジベースの持ち主(#7274)。NULL は共通のナレッジベース。
+    owner_user_uuid       VARCHAR2(64),
     extraction_fields     JSON,
     created_at            TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at            TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
@@ -17992,6 +18326,9 @@ CREATE UNIQUE INDEX {knowledge_base_table}_tenant_name_uidx
 
 CREATE INDEX {knowledge_base_table}_tenant_status_idx
     ON {knowledge_base_table} (tenant_id_hash, status, updated_at DESC);
+
+CREATE UNIQUE INDEX {knowledge_base_table}_owner_uidx
+    ON {knowledge_base_table} (owner_user_uuid);
 
 CREATE TABLE {membership_table} (
     knowledge_base_id        VARCHAR2(64) NOT NULL,
@@ -18664,6 +19001,8 @@ CREATE TABLE {table_name} (
     superseded_at            TIMESTAMP WITH TIME ZONE,
     -- 文書の情報(分類・新しい版・所属)を最後に変えた時刻(#7271)。取り込みはレシピの行に持つ。
     info_updated_at          TIMESTAMP WITH TIME ZONE,
+    -- 個人用の資料の持ち主(#7274)。NULL は共通の資料。所属するナレッジベースの持ち主と同じ値。
+    owner_user_uuid          VARCHAR2(64),
     -- 既定のレシピの抽出の本文(空白を除く)の sha256(#5313)。
     -- 書式だけ違う同じ内容の文書を重複にする。
     extracted_text_sha256    CHAR(64),
@@ -18689,6 +19028,8 @@ CREATE INDEX {table_name}_status_uploaded_idx
 
 CREATE INDEX {table_name}_tenant_status_uploaded_idx
     ON {table_name} (tenant_id_hash, status, uploaded_at DESC);
+
+CREATE INDEX {table_name}_owner_idx ON {table_name} (owner_user_uuid);
 """.strip()
 
 
@@ -18709,6 +19050,7 @@ CREATE TABLE {table_name} (
     reason            VARCHAR2(64),
     comment_hash      CHAR(64),
     comment_chars     NUMBER(10) DEFAULT 0 NOT NULL,
+    personal_documents NUMBER(1),
     created_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_rating_ck
         CHECK (rating IN ('helpful', 'not_helpful')),
@@ -19079,6 +19421,8 @@ def _to_document_summary(document: StoredDocument) -> DocumentSummary:
         indexed_at=document.indexed_at,
         superseded_by_document_id=document.superseded_by_document_id,
         superseded_at=document.superseded_at,
+        personal=document.owner_user_uuid is not None,
+        owner_user_uuid=document.owner_user_uuid,
         source_profile=build_source_profile(
             original_file_name=document.file_name,
             sanitized_file_name=document.file_name,
@@ -19104,6 +19448,8 @@ def _to_document_detail(document: StoredDocument) -> DocumentDetail:
         indexed_at=document.indexed_at,
         superseded_by_document_id=document.superseded_by_document_id,
         superseded_at=document.superseded_at,
+        personal=document.owner_user_uuid is not None,
+        owner_user_uuid=document.owner_user_uuid,
         object_storage_path=document.object_storage_path,
         error_message=document.error_message,
         classification=(

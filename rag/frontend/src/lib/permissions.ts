@@ -11,6 +11,8 @@ export const MENU_PERMISSIONS = {
   graphSearch: "menu.graph_search",
   wikiSearch: "menu.wiki_search",
   chat: "menu.chat",
+  // 自分だけの資料の登録・表示・削除と、その資料の検索（#7274）。
+  personalDocuments: "menu.personal_documents",
   // 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
   questionTemplates: "menu.question_templates",
   history: "menu.history",
@@ -54,6 +56,8 @@ export const MENU_PERMISSIONS = {
 } as const;
 
 export const CAPABILITY_PERMISSIONS = {
+  /** 文書の一覧・詳細・プレビュー・原本のダウンロードだけ（変更はできない。#7272）。 */
+  documentsView: "rag.documents.view",
   /** 検索・回答プロファイルの作成・アーカイブと、すべての検索・回答プロファイルの利用。 */
   searchAnswerProfilesManage: "rag.search_answer_profiles.manage",
   /** ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用。 */

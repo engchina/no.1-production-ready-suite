@@ -8,6 +8,7 @@ import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS } from "./permissions";
 import {
   canOpenDocumentDetail,
   canOpenRoute,
+  canUseDocumentWorkspace,
   defaultEntryRoute,
   firstAllowedRoute,
   routeRequiredPermissions,
@@ -45,13 +46,14 @@ describe("権限コードの対応表", () => {
   });
 
   // Issue 399 / 402 / 409（テスト名に「#」付きの番号を書くと、lint が生の hex 色として検出するため、ここに書く）。
-  it("利用の画面はチャット → RAG 検索 → Wiki 検索 → Graph 検索 → 質問テンプレート → 実行履歴、検索・回答プロファイルはナレッジベースの直下（文書の分類はナレッジベースの直上）、品質評価とフィードバックは「改善・運用」", () => {
+  it("利用の画面はチャット → RAG 検索 → Wiki 検索 → Graph 検索 → 個人用の資料 → 質問テンプレート → 実行履歴、検索・回答プロファイルはナレッジベースの直下（文書の分類はナレッジベースの直上）、品質評価とフィードバックは「改善・運用」", () => {
     const hrefs = (key: string) => NAV_SECTIONS.find((section) => section.titleKey === key)?.items.map((item) => item.href);
     expect(hrefs("nav.section.use")).toEqual([
       APP_ROUTES.chat,
       APP_ROUTES.search,
       APP_ROUTES.wikiSearch,
       APP_ROUTES.graphSearch,
+      APP_ROUTES.personalDocuments,
       APP_ROUTES.questionTemplates,
       APP_ROUTES.history,
     ]);
@@ -177,7 +179,13 @@ describe("ルートの権限", () => {
     // 実行履歴の詳細（#1890）は一覧と同じメニュー権限。
     expect(routeRequiredPermissions(APP_ROUTES.history)).toEqual([MENU_PERMISSIONS.history]);
     expect(routeRequiredPermissions("/history/trace-1")).toEqual([MENU_PERMISSIONS.history]);
+    // 画面の表示の記録は持っている最後の権限を使うので、「文書の閲覧」は先頭（#7272）。
+    expect(routeRequiredPermissions(APP_ROUTES.fileList)).toEqual([
+      CAPABILITY_PERMISSIONS.documentsView,
+      MENU_PERMISSIONS.fileList,
+    ]);
     expect(routeRequiredPermissions("/documents/doc-1")).toEqual([
+      CAPABILITY_PERMISSIONS.documentsView,
       MENU_PERMISSIONS.upload,
       MENU_PERMISSIONS.fileList,
     ]);
@@ -209,6 +217,21 @@ describe("ルートの権限", () => {
     ]) {
       expect(canOpenDocumentDetail(allow(permission))).toBe(false);
     }
+  });
+
+  // Issue 7272
+  it("「文書の閲覧」だけなら、文書インデックスと文書の詳細だけを読み取りで開ける", () => {
+    const viewer = allow(CAPABILITY_PERMISSIONS.documentsView);
+    expect(visibleNavSections(viewer).flatMap((section) => section.items.map((item) => item.href))).toEqual([
+      APP_ROUTES.fileList,
+    ]);
+    expect(firstAllowedRoute(viewer)).toBe(APP_ROUTES.fileList);
+    expect(canOpenRoute("/documents/doc-1", viewer)).toBe(true);
+    expect(canOpenRoute(APP_ROUTES.upload, viewer)).toBe(false);
+    expect(canOpenDocumentDetail(viewer)).toBe(true);
+    expect(canUseDocumentWorkspace(viewer)).toBe(false);
+    expect(canUseDocumentWorkspace(allow(MENU_PERMISSIONS.upload))).toBe(true);
+    expect(canUseDocumentWorkspace(allow(MENU_PERMISSIONS.fileList))).toBe(true);
   });
 
   it("既定の入口はチャット（ナビの先頭。`/` と同じ）、開けなければ `/`", () => {

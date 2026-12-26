@@ -3,6 +3,7 @@ import {
   BriefcaseBusiness,
   ClipboardCheck,
   FileCog,
+  FileLock2,
   FileSliders,
   FileSearch,
   FileStack,
@@ -47,7 +48,7 @@ import {
 
 import { APP_ROUTES } from "@/lib/routes";
 import { ja, type I18nKey } from "@/lib/i18n";
-import { MENU_PERMISSIONS } from "@/lib/permissions";
+import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS } from "@/lib/permissions";
 
 export interface NavItem {
   href: string;
@@ -56,6 +57,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** 画面を開くのに必要なメニュー権限（ナビの表示とルートの保護に使う。#214）。 */
   permission: string;
+  /** `permission` が無くても、読み取りだけで画面を開ける権限（変更の操作は画面が `permission` で出し分ける。#7272）。 */
+  viewPermission?: string;
 }
 
 export interface NavSection {
@@ -101,6 +104,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: APP_ROUTES.search, labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
       { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
       { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
+      // 自分だけの資料（#7274）。
+      { href: APP_ROUTES.personalDocuments, labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
       // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
       {
         href: QUESTION_TEMPLATES_NAV_ITEM.href,
@@ -124,7 +129,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: Upload,
         permission: MENU_PERMISSIONS.upload,
       },
-      { href: APP_ROUTES.fileList, labelKey: "nav.fileList", icon: FileStack, permission: MENU_PERMISSIONS.fileList },
+      {
+        href: APP_ROUTES.fileList,
+        labelKey: "nav.fileList",
+        icon: FileStack,
+        permission: MENU_PERMISSIONS.fileList,
+        viewPermission: CAPABILITY_PERMISSIONS.documentsView,
+      },
       // 文書の分類（大分類 → 中分類 → 小分類）の一覧。文書の詳細と RAG 検索で選ぶ値を管理する（#2131）。
       // 文書を束ねるナレッジベースの直上に置く（#2138）。
       {
@@ -364,6 +375,14 @@ export const NAV_SECTIONS: NavSection[] = [
 export const NAV_ITEMS: readonly NavItem[] = NAV_SECTIONS.flatMap((section) => section.items);
 
 /**
+ * 画面を開ける権限（どれか 1 つを持てばよい）。画面の表示の記録は持っている最後の権限を使うので、
+ * 画面のメニュー権限を最後に置く（App の `usePageViewRecorder`）。
+ */
+export function navItemPermissions(item: NavItem): readonly string[] {
+  return item.viewPermission ? [item.viewPermission, item.permission] : [item.permission];
+}
+
+/**
  * 利用者に権限のある項目だけを残したナビ構成。項目が 0 件になったセクションは除く
  * （サイドナビ・取込・検索・回答設定の概要が同じ判定を使う。#214）。
  */
@@ -374,7 +393,7 @@ export function visibleNavSections(
   return sections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => hasPermission(item.permission)),
+      items: section.items.filter((item) => navItemPermissions(item).some(hasPermission)),
     }))
     .filter((section) => section.items.length > 0);
 }
@@ -385,7 +404,7 @@ export function visibleNavSections(
  */
 export function canOpenNavRoute(route: string, hasPermission: HasPermission): boolean {
   const item = NAV_ITEMS.find((candidate) => candidate.href === route);
-  return item ? hasPermission(item.permission) : false;
+  return item ? navItemPermissions(item).some(hasPermission) : false;
 }
 
 /**

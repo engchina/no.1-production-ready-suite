@@ -861,8 +861,9 @@ test("過去の質問の編集の途中でも、書きかけの質問と選ん�
     save("chat.questionEdit", {
       conversationId: "conv-1", turnId: "q-1", parentId: null, attachments: [], previousDraft: "書きかけの質問",
       previousAttachments: [], previousModel: { conversationId: "", modelId: "", carried: false }, notes: [],
-      previousExtras: { profileId: "p-A", files: [], filters: {} },
+      previousExtras: { profileId: "p-A", files: [], filters: {}, includePersonal: true },
     });
+    save("chat.includePersonalDocuments", false);
   });
   await page.locator("#file-scope").click();
   await page.getByRole("listbox", { name: "ファイル" }).getByRole("option", { name: /合成の手引き\.md/ }).click();
@@ -870,6 +871,8 @@ test("過去の質問の編集の途中でも、書きかけの質問と選ん�
   await page.getByRole("button", { name: "チャットで質問する" }).click();
   await expect(page.getByRole("textbox", { name: "質問", exact: true })).toHaveValue("書きかけの質問");
   await expect(page.getByTestId("chat-selected-files").getByRole("listitem")).toHaveText(["合成の手引き.md"]);
+  // 「個人用の資料も検索」も、編集していた質問のものから戻す（#7274）。
+  expect(await page.evaluate(() => sessionStorage.getItem("production-ready-rag.workspace.v1:chat.includePersonalDocuments"))).toContain('"value":true');
 });
 
 test("経路が多いときは検索条件を残して一覧だけを送れる", async ({ page }) => {

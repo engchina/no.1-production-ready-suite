@@ -183,13 +183,25 @@ def _reset_cli_connect_mode() -> Iterator[None]:
 def isolated_local_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """各テストで保存先と runtime の状態を分離する。"""
     from app import config as app_config
+    from app.api.routes import search as search_routes
     from app.api.routes import settings as settings_routes
     from app.config import get_settings
+    from app.mcp import tools as mcp_tools
     from app.rag.rate_limit import reset_rate_limiter
     from app.rag.vector_index_adapter import reset_vector_index_static_cache
     from app.security.service import set_security_service
     from app.services import control as service_control
 
+    # 検索のテストの多くは DB の代わりの Oracle を使う。個人用の資料は「無い」にする（#7274。
+    # ある場合は `test_personal_documents_*.py` が実物へ戻して確かめる）。
+    async def no_personal_documents(_oracle: object) -> bool:
+        return False
+
+    async def never_registered() -> bool:
+        return False
+
+    monkeypatch.setattr(search_routes, "_has_searchable_personal_documents", no_personal_documents)
+    monkeypatch.setattr(mcp_tools, "_caller_registered_personal_documents", never_registered)
     monkeypatch.setenv("PLATFORM_MODEL_SETTINGS_FILE", str(tmp_path / "model-settings.json"))
     monkeypatch.setenv("RAG_PARSER_SETTINGS_FILE", str(tmp_path / "parser-settings.json"))
     monkeypatch.setenv("RAG_FILE_TYPE_DEFAULTS_FILE", str(tmp_path / "file-type-defaults.json"))

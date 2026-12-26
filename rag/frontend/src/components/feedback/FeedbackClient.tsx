@@ -82,7 +82,7 @@ import {
 import { saveDownloadedFile } from "@/lib/download";
 import { toast } from "@/lib/toast";
 import { useValuesChanged } from "@/lib/render-sync";
-import { canOpenDocumentDetail } from "@/lib/route-permissions";
+import { canUseDocumentWorkspace } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
@@ -734,7 +734,7 @@ function ContentTab({ detail }: { detail: FeedbackDetail }) {
 }
 
 function EvidenceTab({ detail }: { detail: FeedbackDetail }) {
-  const canOpenDetail = canOpenDocumentDetail(useAuth().hasPermission);
+  const canOpenDetail = canUseDocumentWorkspace(useAuth().hasPermission);
   const source = useEvidenceSource<FeedbackCitationSnapshot>();
   const selected = source.shown;
   const selectedIndex = selected ? detail.citations.indexOf(selected) : 0;

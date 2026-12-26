@@ -15,7 +15,7 @@ from app.clients.oracle import close_oracle_pool
 from app.config import get_settings
 from app.logging_config import configure_logging
 from app.rag.ingestion_slots import fd_heavy_slot_release, heavy_slot_releaser
-from app.rag.request_context import system_access_context
+from app.rag.request_context import PersonalScope, system_access_context
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,8 @@ async def _run(
     # 取込は利用者の要求の外の処理なので、範囲の制限の無い context で動かす(#3250)。
     with (
         bind_log_context(job_id=job_id, worker_id=lease_owner or "ingestion-child"),
-        system_access_context(),
+        # 個人用の資料の取り込みも、同じ子で動かす（#7274）。
+        system_access_context(personal=PersonalScope(all_owners=True)),
     ):
         task = asyncio.current_task()
         if task is not None:

@@ -11,6 +11,7 @@ export const MENU_PERMISSION_CODES = [
   "menu.wiki_search",
   "menu.graph_search",
   "menu.chat",
+  "menu.personal_documents",
   "menu.question_templates",
   "menu.history",
   "menu.search_answer_profiles",

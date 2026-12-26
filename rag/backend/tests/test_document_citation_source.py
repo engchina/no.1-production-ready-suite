@@ -64,7 +64,10 @@ async def test_source_does_not_substitute_a_hidden_or_obsolete_chunk(
 
 
 def test_source_requires_same_document_view_permission() -> None:
-    assert (
-        ROUTE_PERMISSIONS[("GET", "/documents/{document_id}/chunks/{chunk_id}")]
-        == ROUTE_PERMISSIONS[("GET", "/documents/{document_id}")]
-    )
+    # 閲覧の画面は引用の chunk を使わないので、「文書の閲覧」だけでは使えない（D-7272）。
+    assert ROUTE_PERMISSIONS[
+        ("GET", "/documents/{document_id}/chunks/{chunk_id}")
+    ] == ROUTE_PERMISSIONS[("GET", "/documents/{document_id}")] - {
+        "rag.documents.view",
+        "menu.personal_documents",
+    }

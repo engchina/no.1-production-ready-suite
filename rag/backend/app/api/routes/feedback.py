@@ -272,6 +272,12 @@ async def _promotable_feedback(oracle: OracleClient, feedback_id: str) -> Feedba
     detail = await _scoped_feedback_detail(oracle, feedback_id)
     if detail.target_type != FeedbackTargetType.ANSWER:
         raise HTTPException(status_code=409, detail="回答のフィードバックだけを昇格できます。")
+    if await oracle.feedback_used_personal_documents(detail.feedback_id):
+        # 登録済みQ&A と評価のケースは共通の資料。個人用の資料の内容を写さない（#7274）。印は
+        # フィードバックと一緒に残す（回答の記録は保持期間で消える）。
+        raise HTTPException(
+            status_code=409, detail="個人用の資料も検索した回答は、共通の資料に反映できません。"
+        )
     return detail
 
 

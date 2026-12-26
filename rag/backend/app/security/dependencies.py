@@ -29,6 +29,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import get_settings
 from app.rag.request_context import (
     AuditRequestContext,
+    PersonalScope,
     audit_request_context_for_principal,
     audit_request_context_from_headers,
     reset_audit_request_context,
@@ -50,6 +51,7 @@ from .permissions import (
     UNCLASSIFIED_PERMISSION,
     WIKI_BUILD,
     permission_for_route,
+    personal_scope_for_route,
 )
 from .service import get_security_service
 
@@ -87,6 +89,7 @@ def audit_context_for_request(
     if settings.local_debug_enabled:
         # local の利用者は SYSTEM_ADMIN（全権限）なので、保存済みの回答（#304）と
         # 利用者フィードバック（#408）とチャットの会話（#1889）も全件を扱う。
+        user_uuid = (request.headers.get("x-user-id") or "").strip() or LOCAL_DEBUG_USER_UUID
         return replace(
             audit_request_context_from_headers(
                 request.headers,
@@ -98,14 +101,15 @@ def audit_context_for_request(
             answer_records_unrestricted=True,
             feedback_all_users=True,
             # 実行履歴（#1890）の実行した利用者。`X-User-ID` が無ければローカル利用者。
-            user_uuid=(request.headers.get("x-user-id") or "").strip() or LOCAL_DEBUG_USER_UUID,
+            user_uuid=user_uuid,
             all_users_visible=True,
+            personal=_personal_scope(request, local_debug_principal(), user_uuid),
         )
     rag_principal = as_principal(principal)
     # MCP（サービストークン。#232）では token の利用者に加えて、Agent の agent_id / run_id を
     # memory の分割キーに使う。
     claims = getattr(request.state, "service_token_claims", None)
-    return audit_request_context_for_principal(
+    context = audit_request_context_for_principal(
         request.headers,
         request_id=request_id,
         settings=settings,
@@ -120,6 +124,20 @@ def audit_context_for_request(
         feedback_all_users=rag_principal.is_system_admin,
         # 「AI 活用」のデータ（実行履歴。#1890）は system_admin だけが全員の分を見る（#1889）。
         all_users_visible=can_view_all_users_data(rag_principal),
+    )
+    return replace(
+        context, personal=_personal_scope(request, rag_principal, rag_principal.user_uuid)
+    )
+
+
+def _personal_scope(request: Request, principal: Principal, user_uuid: str) -> PersonalScope:
+    """この API で見える個人用の資料（#7274。表は `app.security.permissions`）。"""
+    return personal_scope_for_route(
+        request.method,
+        permission_route_path(request),
+        user_uuid=user_uuid,
+        permissions=principal.permissions,
+        is_system_admin=can_view_all_users_data(principal),
     )
 
 

@@ -233,7 +233,10 @@ async def test_answer_records_without_a_user_return_nothing(with_context: bool) 
 
 @pytest.mark.anyio
 async def test_answer_records_are_unrestricted_for_managers() -> None:
-    """SYSTEM_ADMIN と rag.feedback.manage（answer_records_unrestricted）は持ち主で絞らない。"""
+    """SYSTEM_ADMIN と rag.feedback.manage（answer_records_unrestricted）は持ち主で絞らない。
+
+    他の利用者が個人用の資料を検索した回答は、SYSTEM_ADMIN だけが見る（#7274）。
+    """
     pool = FakeOraclePool(execute_results=[[], [{"count_value": 3}]])
     oracle = _client(pool)
     with _scope(
@@ -244,7 +247,11 @@ async def test_answer_records_are_unrestricted_for_managers() -> None:
         await oracle.list_answer_records(search_answer_profile_id=None, limit=10)
         assert await oracle.count_answer_records(search_answer_profile_id=None) == 3
     for call in pool.connection.calls:
-        assert "answer_owner_user_id_hash" not in call.statement
+        assert (
+            "(user_id_hash = :answer_owner_user_id_hash OR"
+            " NVL(JSON_VALUE(diagnostics_json, '$.personal_documents'), 'false') <> 'true')"
+        ) in call.statement
+        assert call.parameters["answer_owner_user_id_hash"] == "manager-hash"
         # 検索・回答プロファイルの範囲の制限は持ち主と別に残る。
         assert "search_answer_profile_id IN (:access_search_answer_profile_id_0)" in call.statement
 
@@ -306,7 +313,7 @@ def test_answer_history_api_limits_regular_users_to_own_answers(
     searcher_list, _count, manager_list, _count2, admin_list, _count3 = pool.connection.calls
     assert "user_id_hash = :answer_owner_user_id_hash" in searcher_list.statement
     assert len(str(searcher_list.parameters["answer_owner_user_id_hash"])) == 64
-    assert "answer_owner_user_id_hash" not in manager_list.statement
+    assert "$.personal_documents" in manager_list.statement
     assert "answer_owner_user_id_hash" not in admin_list.statement
 
 

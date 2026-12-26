@@ -1,28 +1,26 @@
 import {
   firstAllowedRoute as sharedFirstAllowedRoute,
-  routePermissionMap,
   type HasPermission,
 } from "@production-ready/system-settings";
 
-import { NAV_ITEMS, NAV_SECTIONS } from "@/components/layout/nav-config";
-import { MENU_PERMISSIONS } from "./permissions";
+import { NAV_ITEMS, NAV_SECTIONS, navItemPermissions } from "@/components/layout/nav-config";
+import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS } from "./permissions";
 import { APP_ROUTES } from "./routes";
 
 /**
- * ルートの権限（#214）。ナビ項目の URL は項目の `permission`、ナビに無い詳細画面は開く導線の権限で守る。
- * 判定の実体は platform の共通関数（`routePermissionMap` / `firstAllowedRoute`）。
+ * 文書の詳細は、文書ワークスペース（アップロード・文書インデックス）の権限か「文書の閲覧」（読み取りだけの
+ * 表示。#7272）で開ける。RAG 検索・チャット・ナレッジベースだけの利用者には開かせず、そこから詳細への
+ * リンクも出さない（#303）。引用カードのプレビュー（ドロワー）は backend の `_DOCUMENT_VIEW` の API だけで表示できる。
  */
-export const ROUTE_PERMISSIONS: Readonly<Record<string, string>> = routePermissionMap(NAV_ITEMS);
+const DOCUMENT_WORKSPACE_PERMISSIONS = [MENU_PERMISSIONS.upload, MENU_PERMISSIONS.fileList];
+const DOCUMENT_DETAIL_PERMISSIONS = [CAPABILITY_PERMISSIONS.documentsView, ...DOCUMENT_WORKSPACE_PERMISSIONS];
 
-/**
- * 文書の詳細は、文書ワークスペース（アップロード・文書インデックス）の権限で開ける。詳細の画面は
- * ワークスペース専用の API（backend の `_DOCUMENT_WORKSPACE`）を使うため、RAG 検索・チャット・
- * ナレッジベースだけの利用者には開かせず、そこから詳細へのリンクも出さない（#303）。
- * 引用カードのプレビュー（ドロワー）は backend の `_DOCUMENT_VIEW` の API だけで表示できる。
- */
-const DOCUMENT_DETAIL_PERMISSIONS = [MENU_PERMISSIONS.upload, MENU_PERMISSIONS.fileList];
+/** 文書を変える操作と処理の情報を使えるか（backend の `_DOCUMENT_WORKSPACE` の API）。 */
+export function canUseDocumentWorkspace(hasPermission: HasPermission): boolean {
+  return DOCUMENT_WORKSPACE_PERMISSIONS.some((permission) => hasPermission(permission));
+}
 
-/** 文書の詳細を開けるか。検索の引用・KB の所属文書・フィードバックの根拠から詳細へのリンクを出す条件。 */
+/** 文書の詳細を開けるか。検索の引用・KB の所属文書から詳細へのリンクを出す条件。 */
 export function canOpenDocumentDetail(hasPermission: HasPermission): boolean {
   return DOCUMENT_DETAIL_PERMISSIONS.some((permission) => hasPermission(permission));
 }
@@ -32,14 +30,16 @@ function isDetailPath(pathname: string, base: string): boolean {
 }
 
 /**
- * URL を開くのに必要な権限（どれか 1 つを持てばよい）。undefined は権限を問わない URL
+ * URL を開くのに必要な権限（どれか 1 つを持てばよい。#214）。ナビ項目の URL は項目の権限、ナビに無い
+ * 詳細画面は開く導線の権限で守る。undefined は権限を問わない URL
  * （`/` や未知の URL のように、既定の画面へ振り分けるだけのもの）。
  */
 export function routeRequiredPermissions(pathname: string): readonly string[] | undefined {
-  const exact = ROUTE_PERMISSIONS[pathname];
-  if (exact) return [exact];
+  const item = NAV_ITEMS.find((candidate) => candidate.href === pathname);
+  if (item) return navItemPermissions(item);
   if (isDetailPath(pathname, APP_ROUTES.documents)) return DOCUMENT_DETAIL_PERMISSIONS;
   if (isDetailPath(pathname, APP_ROUTES.knowledgeBases)) return [MENU_PERMISSIONS.knowledgeBases];
+  if (isDetailPath(pathname, APP_ROUTES.personalDocuments)) return [MENU_PERMISSIONS.personalDocuments];
   if (isDetailPath(pathname, APP_ROUTES.history)) return [MENU_PERMISSIONS.history];
   return undefined;
 }
@@ -52,7 +52,7 @@ export function canOpenRoute(pathname: string, hasPermission: HasPermission): bo
 
 /** ナビの並び順で最初に開ける画面。どれも開けなければ権限なしの画面。 */
 export function firstAllowedRoute(hasPermission: HasPermission): string {
-  return sharedFirstAllowedRoute(NAV_ITEMS, hasPermission, APP_ROUTES.forbidden);
+  return NAV_ITEMS.find((item) => navItemPermissions(item).some(hasPermission))?.href ?? APP_ROUTES.forbidden;
 }
 
 /**
@@ -61,7 +61,7 @@ export function firstAllowedRoute(hasPermission: HasPermission): string {
  * 最初に開ける画面へ振り分ける。
  */
 export function defaultEntryRoute(hasPermission: HasPermission): string {
-  return hasPermission(ROUTE_PERMISSIONS[APP_ROUTES.chat]) ? APP_ROUTES.chat : APP_ROUTES.home;
+  return canOpenRoute(APP_ROUTES.chat, hasPermission) ? APP_ROUTES.chat : APP_ROUTES.home;
 }
 
 /** `/settings` の移動先。共通のシステム設定のうち最初に開ける画面、無ければ既定の入口。 */

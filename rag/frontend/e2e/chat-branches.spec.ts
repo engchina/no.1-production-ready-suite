@@ -11,10 +11,17 @@ const attachment = (id: string, name: string) => ({ attachment_id: id, file_name
 
 async function setup(
   page: Page,
-  { owned = true, running = false, failed = false, blocked = "" }: { owned?: boolean; running?: boolean; failed?: boolean; blocked?: string } = {},
+  { owned = true, running = false, failed = false, blocked = "", personal = [] }: {
+    owned?: boolean; running?: boolean; failed?: boolean; blocked?: string;
+    /** 個人用の資料も検索した質問（渡すと、検索できる個人用の資料がある利用者になる）。 */
+    personal?: string[];
+  } = {},
 ) {
   await mockLocalAuth(page);
   await mockChatModels(page);
+  await page.route("**/api/personal-documents/usage", (route) => route.fulfill({
+    json: envelope({ files: 1, total_bytes: 1, searchable_files: personal.length ? 1 : 0, max_files: 200, max_bytes: 1024 }),
+  }));
   const server = new MockChatBranches(["1 つ目の質問", "2 つ目の質問", "3 つ目の質問"]);
   const calls = { reads: [] as (string | null)[], selects: [] as string[], sends: [] as Record<string, unknown>[] };
   const conversation = {
@@ -42,6 +49,7 @@ async function setup(
       ...(turn.id === blocked ? { status: "ERROR", content: "安全チェックで止めました。" } : {}),
       previous_branch_id,
       next_branch_id,
+      personal_documents: personal.includes(turn.id),
       filters: turn.id === "q-1" ? { large_category: "経理" } : {},
       ...(turn.id === "q-1" ? { attachments: [attachment("att-1", "合成の表.csv"), attachment("att-2", "期限切れ.csv")] } : {}),
     };
@@ -56,6 +64,9 @@ async function setup(
       status: active ? "STREAMING" : failed && turn.id === server.turns.at(-1)?.id ? "ERROR" : "COMPLETE",
       model: null,
       reply_to_message_id: turn.id,
+      citations: personal.includes(turn.id)
+        ? [{ chunk_id: "p-1:0", document_id: "p-1", text: "合成の本文です。", score: 0.9, file_name: "合成のメモ.txt", metadata: { personal: true } }]
+        : [],
     };
   };
   const detail = (id?: string) =>
@@ -460,4 +471,54 @@ test("リンクで開いた分岐は、履歴から開き直すと最後に使�
   await (await openChatHistory(page)).getByRole("button", { name: /^合成の会話/ }).click();
   await expect(turns(page)).toHaveCount(1);
   await expect(turns(page)).toContainText("やり直した質問");
+});
+
+test("「個人用の資料も検索」は、編集すると元の質問のものになり、やめる・別の会話へ移ると戻る（#7274）", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, open } = await setup(page, { personal: ["q-2"] });
+  await open();
+  const toggle = page.getByRole("switch", { name: "個人用の資料も検索" });
+  await expect(toggle).toBeChecked();
+  await edit(page, 0).click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(toggle).toBeChecked();
+  // オフにしていても、使った質問の編集ではオンになる。
+  await toggle.click();
+  await edit(page, 1).click();
+  await expect(toggle).toBeChecked();
+  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-2");
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await open();
+  await edit(page, 0).click();
+  await expect(toggle).not.toBeChecked();
+  await expectNoPageOverflow(page);
+  await selectSearchAnswerProfile(page, "プロファイル B");
+  await expect(toggle).toBeChecked();
+  await open();
+  await edit(page, 0).click();
+  await send(page, "言い換えた質問");
+  await expect.poll(() => calls.sends).toHaveLength(1);
+  expect(calls.sends[0]).toMatchObject({ parent_message_id: "root", include_personal_documents: false });
+});
+
+test("個人用の資料の印と引用は、使った分岐の回答にだけ付く（#7274）", { tag: "@responsive" }, async ({ page }) => {
+  const { server, open } = await setup(page, { personal: ["q-1"] });
+  server.add("やり直した質問", "root");
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  const used = page.getByTestId("chat-personal-documents");
+  const evidence = page.locator("summary").filter({ hasText: "AI に渡した 1 件" });
+  await expect(used).toHaveCount(0);
+  await expect(evidence).toHaveCount(0);
+  await page.getByRole("button", { name: "前の質問を表示" }).click();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(turns(page).first().getByTestId("chat-personal-documents")).toBeVisible();
+  await evidence.click();
+  await expect(turns(page).first().getByText("個人用", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "次の質問を表示" }).click();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(used).toHaveCount(0);
+  await expect(evidence).toHaveCount(0);
 });

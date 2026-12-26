@@ -52,6 +52,7 @@ import {
   operationTimestampMs,
 } from "@production-ready/ui";
 import {
+  FileLock2,
   FileSearch,
   RotateCcw,
   Square,
@@ -73,6 +74,7 @@ import { QuestionTemplatePicker } from "@production-ready/system-settings";
 import { questionTemplatesApi } from "@/lib/security-api";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
+import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
 import { CategoryFilterButton } from "@/components/search/CategoryFilter";
 import { categoryFiltersText, NO_CATEGORY_FILTERS, useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
 import { pickedFileName, useFileScope } from "@/components/search/file-scope";
@@ -131,6 +133,7 @@ import {
   useSavedAnswerTraceIds,
   useUpdateConversation,
   useDeleteConversation,
+  usePersonalDocumentUsage,
   queryKeys,
 } from "@/lib/queries";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -226,6 +229,7 @@ interface SearchScope {
   profileId: string | null;
   files: ReturnType<typeof useFileScope>["files"];
   filters: ActiveCategoryFilters;
+  includePersonal: boolean;
 }
 
 const previousScope = (edit: { previousExtras?: unknown } | null) => edit?.previousExtras as SearchScope | undefined;
@@ -636,7 +640,7 @@ function MessageTurn({
   testId,
 }: {
   user: Pick<ChatMessage, "content" | "guardrail_warnings" | "clarification"> &
-    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope" | "filters">>;
+    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope" | "filters" | "personal_documents">>;
   /** 送る前（`start` の前）の質問の添付（#2517）。保存した質問は `user.attachments`。 */
   liveAttachments?: ChatAttachmentItem[];
   /** 質問の下の操作（編集してやり直す・分岐の切り替え。#7236）。 */
@@ -717,6 +721,13 @@ function MessageTurn({
         <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted" data-testid="chat-category-scope">
           <Tags size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{t("categoryFilter.record", { value: categoryFiltersText(user.filters) })}</span>
+        </p>
+      ) : null}
+      {/* 自分の個人用の資料も検索した質問（#7274）。 */}
+      {user.personal_documents ? (
+        <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted" data-testid="chat-personal-documents">
+          <FileLock2 size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{t("personalDocuments.record")}</span>
         </p>
       ) : null}
       {/* 回答前に確認した内容（#1839）。利用者の答え・飛ばしたことを、利用者の発言として質問の下に残す。 */}
@@ -926,6 +937,8 @@ export function ChatClient() {
   const fileLimits = useQuery(fileScopeLimitsQuery);
   const selectedFiles = useFileScope(searchAnswerProfileId ?? "", fileLimits.data?.selection_limit);
   const categories = useCategoryScope(searchAnswerProfileId ?? "");
+  const [includePersonal, setIncludePersonal] = useWorkspaceState("chat.includePersonalDocuments", true);
+  const personalUsage = usePersonalDocumentUsage(auth.hasPermission(MENU_PERMISSIONS.personalDocuments));
   // ファイルか分類で範囲を絞っている質問は、登録済み Q&A と業務ガイドを使わない（D-7188・D-7271）。
   const narrowed = selectedFiles.files.length > 0 || Object.keys(categories.active).length > 0;
   // 回答の前に選ぶ類似の登録済みQ&A（選ぶまで送らない。#684）。選ぶ前に画面を離れても、戻ったとき・
@@ -975,9 +988,10 @@ export function ChatClient() {
     setModelChoice,
     attachments: chatAttachments.sent,
     composerRef,
-    // 「選んだファイル」と分類も編集の前に戻す（プロファイルを変えたら外れるので戻さない。D-7188）。
+    // 検索の範囲も編集の前に戻す（ファイルと分類は、プロファイルを変えたら外れるので戻さない。D-7188）。
     onCancel: (edit) => {
       const previous = previousScope(edit);
+      if (previous) setIncludePersonal(previous.includePersonal);
       if (previous?.profileId !== searchAnswerProfileId) return;
       selectedFiles.set(previous.files);
       categories.set({ ...NO_CATEGORY_FILTERS, ...previous.filters });
@@ -1593,9 +1607,10 @@ export function ChatClient() {
     ) {
       throw new Error(t("chat.fileScope.unavailable"));
     }
-    // 編集の途中でも、編集する質問ではなく、編集の前のモデルで送る（#7236）。
+    // 編集の途中でも、編集する質問ではなく、編集の前のモデルと検索の範囲で送る（#7236）。
     const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;
     const filters = previousScope(retry.edit)?.filters ?? categories.active;
+    const personal = previousScope(retry.edit)?.includePersonal ?? includePersonal;
     // 編集の前の選択に戻してから、選んだ資料に置き換える。
     retry.close();
     // 会話の添付は検索の画面で選べないので、共有の選択には入れない。
@@ -1618,7 +1633,7 @@ export function ChatClient() {
     };
     setLiveTurn(newLiveTurn(request));
     autoScroll.scrollToLatest();
-    void deliver(request, controller, modelId);
+    void deliver(request, controller, modelId, personal);
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
@@ -1631,7 +1646,7 @@ export function ChatClient() {
     return Object.fromEntries(remaining.map((item) => [item.document_id, item.file_name]));
   }
 
-  /** 過去の質問を入力欄に戻す。選んだファイルと分類も元の質問のものにする（#7236）。 */
+  /** 過去の質問を入力欄に戻す。検索の範囲（選んだファイル・分類・個人用の資料）も元の質問のものにする（#7236）。 */
   function editQuestion(user: ChatMessage) {
     const index = turns.findIndex((turn) => turn.user.message_id === user.message_id);
     const scope = user.file_scope?.method === "only" ? (user.file_scope.selected_documents ?? []) : null;
@@ -1645,10 +1660,14 @@ export function ChatClient() {
       modelId: user.model,
       // 今は見られない資料の名前は出さない。
       notes: scope && !scope.length ? [t("chat.retry.filesUnavailable")] : [],
-      previousExtras: { profileId: searchAnswerProfileId, files: selectedFiles.files, filters: categories.active } satisfies SearchScope,
+      previousExtras: {
+        profileId: searchAnswerProfileId, files: selectedFiles.files, filters: categories.active, includePersonal,
+      } satisfies SearchScope,
     });
     selectedFiles.set(files.map((file) => ({ id: file.document_id, name: file.file_name || null })));
     categories.set({ ...NO_CATEGORY_FILTERS, ...user.filters });
+    // 切り替えを出していない間は変えない（後で資料を登録したとき、選んでいないのにオフになる。#7274）。
+    if (personalUsage.data?.searchable_files) setIncludePersonal(user.personal_documents === true);
   }
 
   // 編集中は入力欄のモデル・ファイル・分類が編集する質問のものなので、送れなかった質問を送り直さない（#7236）。
@@ -1684,7 +1703,8 @@ export function ChatClient() {
   async function deliver(
     request: DeliverRequest,
     existingController?: AbortController,
-    modelId = modelSelection.modelId
+    modelId = modelSelection.modelId,
+    personal = includePersonal
   ) {
     if (!searchAnswerProfileId) return;
     // 送った質問を見せる。リンクで開いた回答へは引き戻さない。
@@ -1837,6 +1857,8 @@ export function ChatClient() {
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
         ...(filters && Object.keys(filters).length ? { filters } : {}),
+        // いま入力欄の上に出ている切り替えで送る（既定はオン。#7274）。
+        ...(personal ? {} : { include_personal_documents: false }),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),
         ...(clarification ? { clarification } : {}),
@@ -2207,7 +2229,7 @@ export function ChatClient() {
                   }
                   options={
                     <>
-                      {/* 質問を書き始める入口 → 検索の範囲 → 回答するモデル（選べるときだけ出る）。先頭は 3 製品で同じ。 */}
+                      {/* 質問を書き始める入口 → 検索の範囲 → 回答するモデル（選べるときだけ出る）→ 個人用の資料。先頭は 3 製品で同じ。 */}
                       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
                         <QuestionTemplatePicker
                           api={questionTemplatesApi}
@@ -2221,6 +2243,9 @@ export function ChatClient() {
                           <CategoryFilterButton idPrefix="chat" filters={categories.filters} onChange={categories.set} disabled={answerInProgress || sending} />
                         ) : null}
                         <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                        {searchAnswerProfileId ? (
+                          <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={answerInProgress || sending} testId="chat-personal-documents-switch" />
+                        ) : null}
                       </div>
                       {selectedFiles.files.length ? (
                         <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">

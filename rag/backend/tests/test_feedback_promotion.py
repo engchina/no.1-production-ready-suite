@@ -318,6 +318,9 @@ class FakePromotionClient:
     async def get_answer_record(self, trace_id: str) -> dict[str, Any] | None:
         return self.answer_record
 
+    async def feedback_used_personal_documents(self, feedback_id: str) -> bool:
+        return False
+
     async def get_search_answer_profile_knowledge(
         self, search_answer_profile_id: str, kind: str
     ) -> dict[str, object] | None:
