@@ -241,7 +241,8 @@ def full_answer_model(catalog: SentUnitCatalog, *, question: str | None = None, 
         "cites_evidence": model_validator(mode="after")(cites_evidence),
     }
     # question は括弧の無いラベルと同じ字が質問にあるかの確認だけに使う（本文はモデルが完成させる文章。#5806・#5750）。
-    return create_model("FullAnswerWire", __base__=GuidedFullAnswerWire if guided else FullAnswerWire, __validators__=validators)
+    base: type[FullAnswerWire] = GuidedFullAnswerWire if guided else FullAnswerWire
+    return create_model("FullAnswerWire", __base__=base, __validators__=validators)
 
 
 def canonical_full_answer(value: BaseModel, catalog: SentUnitCatalog) -> GroundedDraft:
