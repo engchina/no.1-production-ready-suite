@@ -339,13 +339,14 @@ describe("一時パスワードの一括発行（#7233）", () => {
         }),
     });
     await selectPageAndIssue();
-    const sort = host.querySelector<HTMLElement>("thead button:enabled");
-    sort?.focus();
-    expect(document.activeElement).toBe(sort);
+    // 画面の外側（サイドバーなど）の要素。
+    const outside = host.appendChild(document.createElement("button"));
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
     finish();
     await flush();
     expect(byId("password-issue-result")).not.toBeNull();
-    expect(document.activeElement).toBe(sort);
+    expect(document.activeElement).toBe(outside);
   });
 
   it("画面が外れたら、受け取れない人へ発行を続けない", async () => {
