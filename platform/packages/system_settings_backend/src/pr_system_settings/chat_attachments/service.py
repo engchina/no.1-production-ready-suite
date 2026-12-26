@@ -479,6 +479,22 @@ class ChatAttachmentService:
         """会話に送信した期限内の添付（会話の権限は製品が確かめる。解析はしない）。"""
         return self.store.list_for_conversation(self.product, conversation_id, now=self._clock())
 
+    def _extend_expiry(
+        self, conversation_id: str | None, records: Sequence[ChatAttachmentRecord]
+    ) -> None:
+        """質問のために読む会話の添付の期限を延ばす（最後に使ってから。#7246）。"""
+        if not conversation_id or not records:
+            return
+        now = self._clock()
+        try:
+            self.store.touch_conversation(
+                self.product, conversation_id, now=now, expires_at=self._expires_at(now)
+            )
+        except Exception as exc:  # 延ばせなくても、読めた添付で答える
+            logger.warning(
+                "chat_attachment_expiry_extension_failed", extra={"error_type": type(exc).__name__}
+            )
+
     def reading_status(self) -> Literal["done", "skipped", "failed"]:
         """添付の読み取りの可否。設定を読めない状態を管理者による無効と区別する。"""
         if self.enabled():
@@ -520,7 +536,7 @@ class ChatAttachmentService:
         on_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
         question_id: str = "",
     ) -> ChatAttachmentToolset:
-        """質問に答えるために会話の添付を読むツール。使った添付の期限を延ばす（#7123）。
+        """質問に答えるために会話の添付を読むツール。
 
         既存の工程で計測する呼び出しは span を重ねない。
 
@@ -539,11 +555,7 @@ class ChatAttachmentService:
             failure = self._settings_failure() if status == "failed" and records else None
             if failure is not None:
                 raise failure
-            if records:
-                now = self._clock()
-                self.store.touch_conversation(
-                    self.product, conversation_id, now=now, expires_at=self._expires_at(now)
-                )
+            self._extend_expiry(conversation_id, records)
             return self._toolset(records, control, on_notices, question_id)
 
     def preparation_toolset(
@@ -558,6 +570,7 @@ class ChatAttachmentService:
         """送信された質問の確認に使う添付。認可し、会話への結び付けは確定時まで保留する。"""
         self.prepare_attachments(principal, attachment_ids, conversation_id=conversation_id)
         records = self.conversation_records(conversation_id) if conversation_id else []
+        self._extend_expiry(conversation_id, records)
         known = {record.attachment_id for record in records}
         records.extend(
             self.visible_record(principal, attachment_id)
