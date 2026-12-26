@@ -74,6 +74,8 @@ _LIMITS: dict[LoopKind, int] = {
 }
 # 数える step の状態（結果が出たもの）。
 _FINISHED_STATUSES = frozenset({"completed", "failed"})
+# 始めた step の状態（作業の区切りに使う。取消・承認待ちは入れない）。
+_STARTED_STATUSES = _FINISHED_STATUSES | {"running"}
 # Control Plane が自分で呼んだ・確認の往復の step（監査の `authorization`）。
 _NOT_MODEL_CALLS = frozenset({"control_plane", "confirmation"})
 
@@ -198,14 +200,18 @@ def _scan(steps: Iterable[Any]) -> _Scan:
     worked = 0
     for step in steps:
         call, result = getattr(step, "tool_call", None), getattr(step, "tool_result", None)
-        if call is None or result is None or str(step.status) not in _FINISHED_STATUSES:
+        status = str(step.status)
+        if call is None or status not in _STARTED_STATUSES:
             continue
-        if result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
+        if result is not None and result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
             continue
         name = call.name
         segment = worked
         if is_work_call(call):
+            # 並行の一覧が先に終わっても判定が変わらないように、始めた時点で区切る。
             worked, segment = worked + 1, 0
+        if result is None or status not in _FINISHED_STATUSES:
+            continue
         counters = scan.tools.setdefault((name, segment), _ToolCounters())
         if result.success:
             counters.argument_errors = 0

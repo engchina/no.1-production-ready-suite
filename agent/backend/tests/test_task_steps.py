@@ -3,7 +3,9 @@
 - 手順の名前の並びだけを受け取り、状態は受け取らない。件数・文字数は引数の誤りにする。
 - 宣言したスキルを持つ業務 Agent の Run にだけ渡る。
 - 作業として数えない: 処理の経過の行・予算・回答の経路・根拠の判定・ツールの失敗・会話の履歴・
-  MCP の `tools_used`・品質評価・進展の無い呼び出しの判定・同じ応答の後ろの呼び出しの実行。
+  MCP の `tools_used`・品質評価・同じ応答の後ろの呼び出しの実行。
+- 進展の無い呼び出しの判定は、間に作業を挟めば数え直し、一覧だけを続ければほかのツールと同じ回数で
+  Run を終える。
 
 モデルは SDK の `ScriptedModel`、保存先は memory。値は合成。外部への通信はしない。
 """
@@ -66,6 +68,7 @@ from app.features.agent.tool_loop_guard import (
     REPEAT_LIMIT,
     TOOL_ARGUMENT_ERRORS_REPEATED_CODE,
     TOOL_CALL_REPEATED_CODE,
+    stop_finding,
 )
 from app.features.agent.tools import (
     ToolCall,
@@ -391,3 +394,11 @@ def test_the_budget_does_not_count_or_block_the_list() -> None:
     assert budget.reserve(READ) is not None
     # 上限の後でも、作業の上限の誤りにしない。
     assert budget.reserve(TASK_STEPS_TOOL) is None
+
+
+def test_work_still_running_in_parallel_separates_the_lists() -> None:
+    """並行に始めた作業の結果を待たずに区切る（一覧が先に終わっても止めない）。"""
+    lists = [_step(TASK_STEPS_TOOL) for _ in range(REPEAT_LIMIT)]
+
+    assert stop_finding(lists) is not None
+    assert stop_finding([*lists[1:], _step(READ, StepStatus.RUNNING), lists[0]]) is None
