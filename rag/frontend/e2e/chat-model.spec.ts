@@ -1,5 +1,5 @@
 import { chooseChatModel, mockChatModels, sendAndReadBody } from "../../../platform/packages/ui/e2e/chat-model-scenario";
-import { mockLocalAuth } from "./_helpers";
+import { mockLocalAuth, openChatHistory } from "./_helpers";
 import { expect, type Page, test } from "./fixtures/test";
 
 /** チャットで選ぶ回答のモデル（3 製品共通の部品。#7234）。desktop と mobile（375px）で実行する。 */
@@ -136,4 +136,61 @@ test("登録済み Q&A の候補を選ばずに新しい会話を始めたら、
   await expect(skip).toHaveCount(0);
   await expect(row).toContainText("既定");
   await expect(composer).toHaveValue("合成の質問");
+});
+
+test("最初の質問の Q&A を照会している間に新しい会話を押しても、選んだモデルのまま送信を続ける", async ({ page }) => {
+  await mockChatModels(page);
+  const { isSend } = await setup(page);
+  // 会話はまだ無く、最初の質問で空の会話 conv-2 を作る。
+  const created = { ...conversation, id: "conv-2", message_count: 0, messages: [] };
+  let exists = false;
+  await page.route("**/api/chat/conversations/conv-2", (route) => route.fulfill({ json: envelope(created) }));
+  await page.route(/\/api\/chat\/conversations(\?.*)?$/, (route) => {
+    if (route.request().method() === "POST") {
+      exists = true;
+      return route.fulfill({ status: 201, json: envelope(created) });
+    }
+    return route.fulfill({
+      json: envelope({ items: exists ? [created] : [], total: exists ? 1 : 0, limit: 25, offset: 0, has_next: false }),
+    });
+  });
+  let answer: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", async (route) => {
+    await asked;
+    await route.fulfill({
+      json: envelope({ suggestions: [{ id: "faq-1", question: "合成の Q&A", answer: "合成の答え", score: 0.9 }] }),
+    });
+  });
+  await page.route("**/api/search-answer-profiles/*/clarifications/suggest", (route) =>
+    route.fulfill({ json: envelope({ suggestion: null }) }),
+  );
+  await page.goto("/chat?search_answer_profile_id=bv-1");
+  await chooseChatModel(page, "モデル A");
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  const listed = page.waitForResponse(
+    async (response) => /conversations(\?.*)?$/.test(response.url()) && exists && response.request().method() === "GET",
+  );
+  const querying = page.waitForRequest((request) => request.url().endsWith("/approved-faq/suggest"));
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await Promise.all([listed, querying]);
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  answer();
+  const skip = page.getByRole("button", { name: "どれでもない（資料を検索する）" });
+  const [request] = await Promise.all([page.waitForRequest(isSend), skip.click()]);
+  expect((request.postDataJSON() as { model_ids: string[] }).model_ids).toEqual(["model-a"]);
+});
+
+test("登録済み Q&A の候補が出ている会話を消したら、候補も片付ける", { tag: "@responsive" }, async ({ page }) => {
+  await mockChatModels(page);
+  const { open } = await setup(page);
+  const skip = await askWithFaqChoice(page, open);
+  const sessions = await openChatHistory(page);
+  await sessions.getByRole("listitem").hover();
+  await sessions.getByRole("button", { name: "「合成の会話」を削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(skip).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "質問", exact: true })).toHaveValue("合成の質問");
 });

@@ -242,6 +242,29 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("chat-attachments-list")).toHaveCount(putBack ? 1 : 0);
   });
 
+  test("登録済み Q&A の候補を選ばずに新しい会話を始めると、質問と添付を入力欄に戻す (#7234)", async ({ page }) => {
+    await mockChatWithAttachments(page, { enabled: true });
+    await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", (route) =>
+      route.fulfill({
+        json: envelope({ suggestions: [{ id: "faq-1", question: "合成の Q&A", answer: "合成の答え", score: 0.9 }] }),
+      })
+    );
+    await page.goto("/chat");
+    await selectSearchAnswerProfile(page, "経理アシスタント");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    const composer = page.getByRole("textbox", { name: "質問", exact: true });
+    await composer.fill(userMessage.content);
+    await page.getByTestId("chat-run-stop").click();
+    const choice = page.getByTestId("chat-approved-faq-choice");
+    await expect(choice).toBeVisible();
+    await expect(page.getByTestId("chat-attachments-list")).toHaveCount(0);
+    await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+    await expect(choice).toHaveCount(0);
+    await expect(composer).toHaveValue(userMessage.content);
+    await expect(page.getByTestId("chat-attachments-list")).toHaveCount(1);
+  });
+
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {
     await mockChatWithAttachments(page, { enabled: false });
     await page.goto("/chat");

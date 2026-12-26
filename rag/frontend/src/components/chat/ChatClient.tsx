@@ -858,6 +858,7 @@ export function ChatClient() {
       cancelSending();
       setLiveTurn(null);
       setCreateError(null);
+      leaveConversation();
       setActiveId(null);
     },
     errorMessage: (error, fallback) =>
@@ -1100,11 +1101,15 @@ export function ChatClient() {
 
   /**
    * 開いている会話を離れる。まだ送っていない質問の Q&A・確認のカードは、元の会話の文脈で作ったものなので
-   * 移った先へ持ち越さず、質問は入力欄に戻す。モデルは移った先の会話のもの（新しい会話は「既定」）にする（#7234）。
+   * 移った先へ持ち越さず、質問と添付は入力欄に戻す。モデルは移った先の会話のもの（新しい会話は「既定」）にする（#7234）。
    */
   function leaveConversation() {
     const unsent = (faqChoice ?? clarifyChoice)?.content;
-    if (unsent) setComposer((current) => (current.trim() ? current : unsent));
+    if (unsent) {
+      setComposer((current) => (current.trim() ? current : unsent));
+      chatAttachments.putBack(outgoingAttachmentsRef.current.items);
+      outgoingAttachmentsRef.current = { ids: [], items: [] };
+    }
     setFaqChoice(null);
     setClarifyChoice(null);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
@@ -1136,6 +1141,8 @@ export function ChatClient() {
       (conversation) => conversation.status === "ACTIVE" && conversation.message_count === 0
     );
     if (emptyConversation) {
+      // 最初の質問を送っている間は、開いている会話がもう新しい会話なので、送信とモデルをそのまま続ける。
+      if (emptyConversation.id === activeId && sending) return;
       // 空と分かっている会話なので、内容（空）を先に入れて読み込み中にしない（#1188）。
       if (!queryClient.getQueryData(queryKeys.conversation(emptyConversation.id))) {
         queryClient.setQueryData<ConversationDetail>(queryKeys.conversation(emptyConversation.id), {
