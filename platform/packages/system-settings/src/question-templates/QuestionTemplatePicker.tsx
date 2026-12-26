@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type RefObject } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { TextQuote } from "lucide-react";
+import { Link } from "react-router-dom";
 import {
   ApiErrorState,
   apiErrorMessage,
@@ -171,7 +172,7 @@ export function QuestionTemplatePicker({
         returnFocusRef={triggerRef}
         data-testid="question-template-picker"
         footer={
-          <ButtonLink to={QUESTION_TEMPLATES_PATH} variant="secondary" size="sm">
+          <ButtonLink to={QUESTION_TEMPLATES_PATH} linkComponent={Link} variant="secondary" size="sm">
             {m.pickerManage}
           </ButtonLink>
         }

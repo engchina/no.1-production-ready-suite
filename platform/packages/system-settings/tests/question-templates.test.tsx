@@ -3,7 +3,7 @@ import { ConfirmProvider } from "@production-ready/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { QuestionTemplatePicker, QuestionTemplatesPage, type QuestionTemplate, type QuestionTemplatesApi } from "../src";
@@ -50,11 +50,11 @@ afterEach(() => {
 async function flush() {
   for (let i = 0; i < 10; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 }
-async function render(node: ReactNode, url = "/") {
+async function render(node: ReactNode, url = "/", basename = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={[url]}>
+      <MemoryRouter basename={basename} initialEntries={[url]}>
         <QueryClientProvider client={client}>
           <ConfirmProvider>{node}</ConfirmProvider>
         </QueryClientProvider>
@@ -143,6 +143,56 @@ it("入力中の文は、確かめるまで置き換えない", async () => {
     await click(button(answer));
     expect(textarea.value).toBe(expected);
   }
+});
+
+it("一覧へのリンクは、製品の配備のパスの下で画面を移る", async () => {
+  const Path = () => <output>{useLocation().pathname}</output>;
+  await render(
+    <>
+      <Composer client={api([SHARED])} initial="" />
+      <Path />
+    </>,
+    "/product/chat",
+    "/product"
+  );
+  await click(document.querySelector('[data-testid="question-template-open"]'));
+  const link = [...document.querySelectorAll("a")].find((item) => item.textContent === "テンプレートの一覧を開く")!;
+  expect(link.getAttribute("href")).toBe("/product/question-templates");
+  await click(link);
+  expect(host.querySelector("output")!.textContent).toBe("/question-templates");
+});
+
+it.each([
+  ["新規作成", "new", ""],
+  ["引用", "copy-t1", "共通の本文"],
+])("%sで作った行を、一覧へ戻ってから開き直せる", async (_label, target, initialBody) => {
+  const items = [SHARED];
+  const client = api(items);
+  client.create.mockImplementation(async (_path: string, content: object) => {
+    const saved = { ...SHARED, ...content, template_id: "t3", can_edit: true, can_delete: true } as QuestionTemplate;
+    items.push(saved);
+    return saved;
+  });
+  client.update.mockImplementation(async (_path: string, content: object) => ({ ...items[1], ...content }));
+  const field = (id: string) => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#question-template-${id}`)!;
+  const fill = (id: string, value: string) =>
+    act(async () => {
+      const element = field(id);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(element, value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await render(<QuestionTemplatesPage api={asApi(client)} />, `/?template=${target}`);
+  expect(field("body").value).toBe(initialBody);
+  await fill("name", "作った物");
+  await fill("body", "作った本文");
+  await click(document.querySelector('[data-testid="question-template-submit"]'));
+  expect(client.create).toHaveBeenCalledOnce();
+  await click(document.querySelector('[data-testid="question-template-back"]'));
+  await click(document.querySelector('[data-security-row-id="t3"]'));
+  expect([field("name").value, field("body").value]).toEqual(["作った物", "作った本文"]);
+  await fill("body", "直した本文");
+  await click(document.querySelector('[data-testid="question-template-submit"]'));
+  expect(client.update.mock.calls[0]?.[0]).toBe("/api/question-templates/t3");
 });
 
 it("利用者の列は、他の利用者の物も返ったときだけ出す", async () => {

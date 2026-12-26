@@ -27,7 +27,9 @@ test("質問テンプレートの一覧を絞ってダウンロードし、共�
 }, testInfo) => {
   const state = await mockQuestionTemplates(page);
   const toolbar = page.getByTestId("question-templates-toolbar");
-  await page.goto("/question-templates");
+  await page.goto("/chat?agent_id=default");
+  await page.getByTestId("question-template-open").click();
+  await page.getByRole("link", { name: "テンプレートの一覧を開く" }).click();
   await expect(page.getByRole("heading", { name: "質問テンプレート", level: 1 })).toBeVisible();
   await expect(page.getByTestId("question-templates-table").getByRole("row").nth(1)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("list.png") });

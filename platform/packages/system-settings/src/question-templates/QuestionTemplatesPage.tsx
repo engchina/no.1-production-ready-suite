@@ -120,6 +120,8 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
   const copying = Boolean(target?.startsWith(COPY_PREFIX));
   const loadId = !target || creating ? null : copying ? target.slice(COPY_PREFIX.length) : target;
   const keptCreated = created && created.id === target ? created : null;
+  // 作成したエディタを離れたら忘れる（同じ行を開き直すと、読み直した内容で編集する）。
+  if (created && !keptCreated && target !== created.editorKey) setCreated(null);
   const detail = useQuery({
     queryKey: [...QUESTION_TEMPLATE_QUERY_KEY, "detail", loadId],
     queryFn: ({ signal }) => api.get<QuestionTemplate>(questionTemplateItemPath(loadId ?? ""), { signal }),
