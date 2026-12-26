@@ -146,8 +146,8 @@ class DocumentScope:
     def blocked_item(self, item: Mapping[str, Any]) -> bool:
         """結果の項目の文書が範囲の外か。
 
-        名前で探した文書（#7268）は、本文を持つ正本の ID（`read_document_id`）も見る。回答の資料は
-        正本の ID で外す・選ぶので、同じ本文の別の登録として範囲の外の資料を通さない。
+        名前で探した文書（#7268）は、本文を持つ正本の ID（`read_document_id`）も見る。本文を
+        正本から使う重複は、回答の資料では正本の ID で外す・選ぶので、別の登録として通さない。
         """
         ids = {item.get(DOCUMENT_ARGUMENT), item.get(READ_DOCUMENT_FIELD)} - {None}
         return bool(ids & self.excluded) or bool(self.only and not ids & self.only)

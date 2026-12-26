@@ -23,6 +23,7 @@ from app.features.agent.chat_progress import tool_details
 from app.features.agent.config import runtime_config_store
 from app.features.agent.data_scope import AgentDataScope
 from app.features.agent.file_scope import (
+    FILE_SCOPE_BLOCKED_MESSAGE,
     FILE_SCOPE_METADATA_KEY,
     THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
 )
@@ -40,7 +41,13 @@ from app.features.agent.skills import (
     REGISTERED_FILES_SKILL_ID,
 )
 from app.features.agent.tool_grounding import grounding_attempted
-from app.features.agent.tools import ToolCall, ToolPolicy, ToolPolicyDecision
+from app.features.agent.tools import (
+    ExternalToolError,
+    ToolCall,
+    ToolPolicy,
+    ToolPolicyDecision,
+    ToolResult,
+)
 from app.settings import get_settings
 
 api = test_sandbox.api
@@ -141,6 +148,12 @@ def _decide(run_id: str, *, approved: bool = True) -> RunState:
     return runtime_repository.get_run(run_id)
 
 
+def _fields(call: ToolCall | None, result: ToolResult | None = None) -> list[tuple[str, str]]:
+    details = tool_details(call, result)
+    assert details is not None
+    return [(item.label, item.value) for item in details.fields]
+
+
 def _command_error(run: RunState) -> str:
     result = run.steps[-1].tool_result
     assert result is not None and not result.success
@@ -185,9 +198,8 @@ def test_file_is_fetched_only_after_approval_and_leaves_no_trace(
         assert TOKEN not in text and CONTENT.decode() not in text
     assert "rag__rag_get_document_file" not in {tool.name for tool in model.calls[0].tools}
     assert grounding_attempted(run.steps)
-    details = tool_details(run.steps[-1].tool_call, run.steps[-1].tool_result)
-    labels = [(item.label, item.value) for item in details.fields]
-    assert ("渡す登録済みの資料", FILE_NAME) in labels
+    step = run.steps[-1]
+    assert ("渡す登録済みの資料", FILE_NAME) in _fields(step.tool_call, step.tool_result)
 
 
 @pytest.mark.parametrize("ending", ["rejected", "cancelled"])
@@ -310,7 +322,7 @@ def test_count_and_same_names_are_limited(rag: FakeProductMcp, monkeypatch: Monk
     item = {"document_id": DOCUMENT_ID, "file_name": FILE_NAME}
 
     def message(**arguments: Any) -> str:
-        with pytest.raises(registered_files.ExternalToolError) as caught:
+        with pytest.raises(ExternalToolError) as caught:
             registered_files.requested_files(arguments, run)
         return caught.value.message
 
@@ -362,7 +374,7 @@ def test_document_excluded_while_waiting_for_approval_is_not_passed(
         first.metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = [
             {"document_id": DOCUMENT_ID, "file_name": FILE_NAME}
         ]
-    assert _command_error(_decide(run_id)) == registered_files.FILE_SCOPE_BLOCKED_MESSAGE
+    assert _command_error(_decide(run_id)) == FILE_SCOPE_BLOCKED_MESSAGE
     assert rag.calls_of("rag_get_document_file") == [] and api.commands == []
 
 
@@ -410,7 +422,7 @@ def test_excluding_the_text_also_excludes_its_other_files(
     with repository._lock:
         first = repository._thread_runs_locked(THREAD_ID)[0]
         first.metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = excluded
-    assert _command_error(_decide(run_id)) == registered_files.FILE_SCOPE_BLOCKED_MESSAGE
+    assert _command_error(_decide(run_id)) == FILE_SCOPE_BLOCKED_MESSAGE
     assert api.commands == []
     # 本文の ID で選んだ資料は渡せる。
     _script(monkeypatch, [FIND], [_run_command()], DONE)
@@ -460,9 +472,9 @@ def test_approval_tells_documents_with_the_same_name_apart(
     ]
     run = _decide(run_id)
     assert run.status == RunStatus.COMPLETED, run.events[-1].model_dump_json()
-    details = tool_details(run.steps[-1].tool_call, run.steps[-1].tool_result)
+    step = run.steps[-1]
     shown = f"{FILE_NAME}（{note}）" if note else FILE_NAME
-    assert ("渡す登録済みの資料", shown) in [(item.label, item.value) for item in details.fields]
+    assert ("渡す登録済みの資料", shown) in _fields(step.tool_call, step.tool_result)
 
 
 @pytest.mark.parametrize("skill_id", [DATA_ANALYSIS_SKILL_ID, DOCUMENT_REVIEW_SKILL_ID])
@@ -506,4 +518,4 @@ def test_registered_files_skill_can_find_documents(
 
 def test_progress_lists_names_of_malformed_calls() -> None:
     call = ToolCall(name="sandbox_run", arguments={"registered_files": "x"})
-    assert "渡す登録済みの資料" not in [item.label for item in tool_details(call, None).fields]
+    assert "渡す登録済みの資料" not in dict(_fields(call))

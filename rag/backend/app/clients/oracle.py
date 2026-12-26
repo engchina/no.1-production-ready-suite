@@ -312,7 +312,8 @@ class DocumentNameRow:
 
     document_id: str
     file_name: str
-    duplicate_of_document_id: str | None
+    # 本文を持つ文書(自前の索引が無い重複の登録では正本。検索と同じ規則)。
+    source_document_id: str
     content_sha256: str | None
     superseded: bool
 
@@ -6245,14 +6246,15 @@ class OracleClient:
         rows = await self._fetch_all(
             _render_sql(
                 """
-            SELECT document_id, file_name, duplicate_of_document_id, content_sha256,
-                   superseded_by_document_id
+            SELECT document_id, file_name, content_sha256, superseded_by_document_id,
+                   {source_id_sql} AS source_document_id
             FROM rag_documents
             WHERE {access_predicate}
             ORDER BY {name_order_sql}
             """,
                 access_predicate=_oracle_access_predicate_sql(),
                 name_order_sql=_oracle_document_list_order_sql(),
+                source_id_sql=_indexed_source_id_sql("rag_documents"),
             ),
             _with_tenant_bind({}),
         )
@@ -6260,7 +6262,7 @@ class OracleClient:
             DocumentNameRow(
                 document_id=str(row["document_id"]),
                 file_name=str(row["file_name"]),
-                duplicate_of_document_id=_optional_str(row.get("duplicate_of_document_id")),
+                source_document_id=str(row["source_document_id"]),
                 content_sha256=_optional_str(row.get("content_sha256")),
                 superseded=row.get("superseded_by_document_id") is not None,
             )

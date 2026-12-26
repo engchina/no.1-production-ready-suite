@@ -190,8 +190,9 @@ def _matched(
 ) -> dict[str, list[DocumentNameRow]]:
     """名前の当たった文書の ID → 当たった登録（名前の順）。
 
-    重複の登録は、ファイルが正本と同じ（内容の hash が同じ）ときだけ正本にまとめる。違えば、
-    渡す原本も違うので、別の文書として返す。旧版かは、当たった登録ごとに判定する。
+    重複の登録は、本文に正本を使い（自前の索引が無い）、ファイルも正本と同じ（内容の hash が
+    同じ）ときだけ正本にまとめる。自前の索引がある重複は、検索の結果にも会話で外す資料にも自分の
+    ID で出るので、別の文書として返す。旧版かは、当たった登録ごとに判定する。
     """
     terms = fold_name(name).split()
     hashes = {row.document_id: row.content_sha256 for row in rows}
@@ -200,9 +201,9 @@ def _matched(
         folded = fold_name(row.file_name)
         if (row.superseded and not include_superseded) or not all(term in folded for term in terms):
             continue
-        original = row.duplicate_of_document_id
-        same = row.content_sha256 is not None and hashes.get(original or "") == row.content_sha256
-        found.setdefault(original if original and same else row.document_id, []).append(row)
+        source = row.source_document_id
+        same = row.content_sha256 is not None and hashes.get(source) == row.content_sha256
+        found.setdefault(source if same else row.document_id, []).append(row)
     return found
 
 
@@ -216,7 +217,7 @@ async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
     )
     ids = list(found)[: arguments.limit]
     rows = [row for key in ids for row in found[key]]
-    related = [key for row in rows for key in (row.document_id, row.duplicate_of_document_id or "")]
+    related = [key for row in rows for key in (row.document_id, row.source_document_id)]
     details = {
         item.summary.id: item for item in await oracle.list_named_documents([*ids, *related])
     }
@@ -225,9 +226,8 @@ async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
         if (item := details.get(document_id)) is None:
             continue
         summary = item.summary
-        # 自分の索引が無い重複の登録は、正本の本文を使う（検索と同じ規則）。
-        original = None if item.readable else details.get(summary.duplicate_of_document_id or "")
-        body = original or item
+        # まとめた登録の本文の ID はどれも同じ。
+        body = details.get(found[document_id][0].source_document_id, item)
         documents.append(
             FoundDocument(
                 document_id=summary.id,

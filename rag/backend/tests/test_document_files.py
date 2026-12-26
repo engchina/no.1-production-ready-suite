@@ -30,10 +30,10 @@ from app.mcp import document_files, profile_scope
 from app.rag.document_file_url import issue_document_file_token, verify_document_file_token
 from app.rag.figure_url import issue_figure_token
 from app.rag.request_context import current_audit_request_context
+from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.rag.signed_url import SignedTokenError, SignedUrlUnavailableError
 from app.schemas.document import DocumentDetail, FileStatus
 from app.schemas.knowledge_base import KnowledgeBaseRef
-from app.schemas.search_answer_profile import SearchAnswerProfileConfig
 from app.security.permissions import permission_for_route
 from tests.security_support import ProductionAuth, enable_production_auth, login
 from tests.support import AsgiTestClient
@@ -84,7 +84,7 @@ class _Oracle:
             DocumentNameRow(
                 item.id,
                 item.file_name,
-                item.duplicate_of_document_id,
+                (item.id in self.unreadable and item.duplicate_of_document_id) or item.id,
                 item.content_sha256,
                 item.superseded_by_document_id is not None,
             )
@@ -279,6 +279,7 @@ def test_duplicates_are_returned_once_as_the_original_document(auth: ProductionA
         _document("d1", "売上.csv", kb="kb-2"),
         _document("d2", "売上の写し.csv", duplicate_of_document_id="d1"),
     )
+    _Oracle.unreadable = {"d2"}
     [found] = _find("写し", _headers(_user(auth)))["documents"]
     assert (found["document_id"], found["file_name"], found["other_names"]) == (
         "d1",
@@ -288,6 +289,10 @@ def test_duplicates_are_returned_once_as_the_original_document(auth: ProductionA
     # 正本のナレッジベースが利用者の範囲の外でも、当たった登録の所属が分かる。
     assert "ナレッジベース kb-1" in found["knowledge_bases"]
     assert len(_find("売上", _headers(_user(auth)))["documents"]) == 1
+    # 自前の索引がある重複は、回答の資料にも外す資料にも自分の ID で出るので、まとめない。
+    _Oracle.unreadable = set()
+    [found] = _find("写し", _headers(_user(auth)))["documents"]
+    assert (found["document_id"], found["read_document_id"]) == ("d2", "d2")
 
 
 def test_current_duplicate_of_a_superseded_original_is_found(auth: ProductionAuth) -> None:
@@ -296,6 +301,7 @@ def test_current_duplicate_of_a_superseded_original_is_found(auth: ProductionAut
         _document("d1", "売上.csv", superseded_by_document_id="d9"),
         _document("d2", "売上の写し.csv", duplicate_of_document_id="d1"),
     )
+    _Oracle.unreadable = {"d2"}
     [found] = _find("売上", _headers(_user(auth)))["documents"]
     assert (found["document_id"], found["superseded"]) == ("d1", False)
     _set_documents(
@@ -447,7 +453,7 @@ def test_get_without_a_valid_token_reads_nothing(
     user = _user(auth)
     path = _path(_file("d1", _headers(user, APPROVED)))
     assert client.get(f"{path}x").status_code == 403
-    values = {"subject": user, "document_id": "d1", "version": "v"}
+    values: dict[str, Any] = {"subject": user, "document_id": "d1", "version": "v"}
     old, _ = issue_document_file_token(SECRET, **values, now=time.time() - 400)
     assert client.get(f"/api/mcp?file={old}").status_code == 410
     # 別の用途のトークンは使えない。
@@ -509,13 +515,11 @@ async def test_names_and_details_follow_the_viewer_scope_on_real_oracle() -> Non
     finally:
         reset_audit_request_context(scoped)
     # 見られるのは A の文書と、A の写しの正本だけ（B だけの文書は名前も出ない）。
-    assert {row.document_id: row.duplicate_of_document_id for row in rows} == {
-        in_a: None,
-        original: None,
-        copy: original,
-    }
     by_row = {row.document_id: (row.content_sha256, row.superseded) for row in rows}
     assert by_row == {in_a: (None, True), original: (None, False), copy: ("a" * 64, False)}
+    # 索引の無い重複の本文は正本。
+    sources = {row.document_id: row.source_document_id for row in rows}
+    assert sources == {in_a: in_a, original: original, copy: original}
     assert {item.summary.id for item in details} == {in_a, original, copy}
     assert {item.summary.id: item.readable for item in details}[in_a] is False
     by_id = {item.summary.id: item.summary for item in details}
