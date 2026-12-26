@@ -39,6 +39,7 @@ from app.rag.request_context import (
     set_audit_request_context,
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
+from app.schemas.document import DocumentClassification
 from app.schemas.graph_config import GraphConfigData
 from tests.test_answer_scope_oracle import _chunk, _indexed_document
 
@@ -257,6 +258,18 @@ async def test_growing_the_limit_reaches_every_readable_item(graph: Graph) -> No
         shown = ids
     for key in ("nodes", "edges", "evidence"):
         assert page[key] == whole[key]
+
+
+async def test_categories_narrow_the_graph_to_matching_documents(graph: Graph) -> None:
+    """分類で絞ると、合う文書のノードだけになり、総数とファイルの候補も同じ範囲になる（#7271）。"""
+    db = OracleClient()
+    await db.save_document_classification(graph.doc, DocumentClassification(large_category="経理"))
+    for value in ("経理", '["経理","人事"]'):
+        found = await graph.read(limit=30, filters={"large_category": value})
+        assert found["total"] == len(found["nodes"]) == 4
+        assert {node["kb_id"] for node in found["nodes"]} == {graph.a}
+        assert [file["id"] for file in found["files"]] == [graph.doc]
+    assert (await graph.read(limit=30, filters={"large_category": "人事"}))["nodes"] == []
 
 
 async def test_revoked_kb_disappears_from_the_next_request_and_the_total(graph: Graph) -> None:

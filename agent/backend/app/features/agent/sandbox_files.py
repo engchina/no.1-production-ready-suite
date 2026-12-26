@@ -1,7 +1,8 @@
-"""`sandbox_run` のファイルの受け渡し（#5130。D-5130）。
+"""`sandbox_run` のファイルの受け渡し（#5130・#7268。D-7268）。
 
-- 入力: その会話で利用者が送った添付だけを `/workspace/input/` に置く。承認する人が見た名前と違う
-  ファイルを渡さないように、呼び出しの名前と添付の名前が同じことを確かめる。
+- 入力: その会話で利用者が送った添付と、RAG に登録済みの Excel・CSV（`registered_files.py`）だけを
+  `/workspace/input/` に置く。承認する人が見た名前と違うファイルを渡さないように、呼び出しの名前と
+  添付の名前が同じことを確かめる。
 - 出力: `/workspace/output/` の、呼び出しで名前を決めたファイルだけを Run の成果物にする（形式・
   大きさ・個数の上限は、ほかのファイルを作るツールと同じ）。`..` や symlink で外を読む要求は OCI が
   断る。
@@ -44,14 +45,13 @@ logger = logging.getLogger(__name__)
 
 INPUT_DIR = "/workspace/input"
 OUTPUT_DIR = "/workspace/output"
-MAX_INPUT_FILES = 10
 # 回答から値を参照する表の数と大きさの上限（表の全体と参照をモデルに渡す）。
 MAX_ANSWER_TABLES = 5
 MAX_TABLE_ROWS = 100
 MAX_TABLE_COLUMNS = 12
 MAX_TABLE_CELL_CHARS = 200
 LIBRARY_PATH = "/workspace/.agent-python.zip"
-# PDF・ZIP は Sandbox から受け取らない（D-5130 の形式だけ。PDF は `pdf_create`・`pdf_edit` が作る。
+# PDF・ZIP は Sandbox から受け取らない（D-7268 の形式だけ。PDF は `pdf_create`・`pdf_edit` が作る。
 # #7197・#7198）。
 _OUTPUT_MIME_TYPES = {
     extension: mime

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   DocumentPreview,
@@ -6,6 +6,7 @@ import {
   type EvidenceReadingInput,
   type EvidenceReadingWindow,
   SourceCarriedOverNotice,
+  SourceDownloadLink,
   SourceVersionStaleNotice,
   documentPreviewLabels,
   evidencePreviewFocus,
@@ -69,9 +70,19 @@ export function RagSourcePreview({
   const focus = useMemo(() => evidencePreviewFocus(data?.highlight_metadata ?? null), [data?.highlight_metadata]);
   const pages = usePreviewPages(data);
   const contentUrl = data?.content_url ?? null;
-  const loadWindow = useCallback((input: EvidenceReadingInput, signal: AbortSignal) => loadPreviewWindow(contentUrl ?? "", input, signal), [contentUrl]);
+  // 本文の読み取りで版の失効が分かった URL。取り直して URL が変われば、読み直す。
+  const [staleUrl, setStaleUrl] = useState<string | null>(null);
+  const loadWindow = useCallback(async (input: EvidenceReadingInput, signal: AbortSignal) => {
+    try {
+      return await loadPreviewWindow(contentUrl ?? "", input, signal);
+    } catch (error) {
+      if (isSourceVersionStale(error)) setStaleUrl(contentUrl);
+      throw error;
+    }
+  }, [contentUrl]);
 
-
+  // 失効した版は原本も渡せないので、案内だけを出す（ダウンロードも出さない。#4092・#7271）。
+  if (contentUrl && staleUrl === contentUrl) return <SourceVersionStaleNotice />;
   if (preview.isError) {
     if (isSourceVersionStale(preview.error)) return <SourceVersionStaleNotice />;
     return (
@@ -96,7 +107,7 @@ export function RagSourcePreview({
     );
   }
   const body = data.kind === "text" ? (
-    <EvidenceReader key={`${documentId}:${chunkId}`} readingKey={`${documentId}:${chunkId}`} loadWindow={loadWindow} enabled={open} downloadUrl={`${data.content_url}?disposition=attachment`} />
+    <EvidenceReader key={`${documentId}:${chunkId}`} readingKey={`${documentId}:${chunkId}`} loadWindow={loadWindow} enabled={open} />
   ) : (
     <DocumentPreview
       kind={data.kind}
@@ -108,7 +119,6 @@ export function RagSourcePreview({
       // 期限の前に取り直しても、本文は読み直さない（同じ根拠の同じ本文）。
       textKey={`${documentId}:${chunkId}`}
       unsupportedMessage={t("evidence.previewUnsupported")}
-      downloadUrl={`${data.content_url}?disposition=attachment`}
       focusPage={focus.focusPage}
       focusBbox={focus.focusBbox}
       focusBboxMode={focus.focusBboxMode}
@@ -119,8 +129,11 @@ export function RagSourcePreview({
       className="min-h-0 flex-1"
     />
   );
-  if (!data.carried_over) return body;
-  return <div className="flex min-h-0 flex-1 flex-col gap-3"><SourceCarriedOverNotice />{body}</div>;
+  return <div className="flex min-h-0 flex-1 flex-col gap-3">
+    {data.carried_over ? <SourceCarriedOverNotice /> : null}
+    <SourceDownloadLink href={`${data.content_url}?disposition=attachment`} />
+    {body}
+  </div>;
 }
 
 /** プレビューのページの一覧 → 共通のプレビューのページの状態（画像の URL はひな形に番号と dpi を入れる）。 */

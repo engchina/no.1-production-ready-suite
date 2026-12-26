@@ -46,15 +46,25 @@ def _permission(
     return PermissionDefinition(code, group, label, description, implies)
 
 
-def _menu_permission(code: str, group: str, label: str) -> PermissionDefinition:
+def _menu_permission(
+    code: str, group: str, label: str, *, implies: tuple[str, ...] = ()
+) -> PermissionDefinition:
     # 説明はナビの名前（label）と同じ用語で書く（#580）。
-    return _permission(code, group, label, f"「{label}」の画面を表示し、関連操作を利用できます。")
+    return _permission(
+        code,
+        group,
+        label,
+        f"「{label}」の画面を表示し、関連操作を利用できます。",
+        implies=implies,
+    )
 
 
 # ---- メニュー権限（agent/frontend の nav-config.ts と同じ並び。コードは保存値なので変えない） ----
 
 # 業務利用者のチャット（#768）。
 MENU_CHAT = "menu.chat"
+# 質問テンプレート（3 製品で共有。チャットの権限が含む。#7273）。
+MENU_QUESTION_TEMPLATES = "menu.question_templates"
 MENU_RUNS = "menu.runs"
 MENU_APPROVALS = "menu.approvals"
 MENU_AGENTS = "menu.agents"
@@ -95,6 +105,8 @@ AUDIT_VIEW = "agent.audit.view"
 ADMIN = "agent.admin"
 # 自分の業務 Agent の作成（#2523）。従来の 5 ロールには対応させない（持ち主の判定は router）。
 AGENTS_BUILD = "agent.agents.build"
+# 共通の質問テンプレートの作成・変更・削除（#7273）。
+QUESTION_TEMPLATES_MANAGE = "agent.question_templates.manage"
 
 # capability → 従来のロール（router の `require_*` と `ActorPolicy.roles` が使う名前）。
 CAPABILITY_ROLES: dict[str, str] = {
@@ -153,11 +165,12 @@ _ADMIN_MENUS = (
 
 PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     # 一般の利用者が毎日使う画面（NL2SQL の「AI 活用」と同じ名前。#791）。
-    _menu_permission(MENU_CHAT, _GROUP_USE, "チャット"),
+    _menu_permission(MENU_CHAT, _GROUP_USE, "チャット", implies=(MENU_QUESTION_TEMPLATES,)),
     # Run の一覧（NL2SQL の「実行履歴」と同じ名前。#791）。
     # 承認の画面はナビに出さない（#5834。URL で開く）。権限はカタログに残し、
     # グループはナビの「AI 活用」。
     _menu_permission(MENU_APPROVALS, _GROUP_USE, "承認"),
+    _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
     _menu_permission(MENU_RUNS, _GROUP_USE, "実行履歴"),
     # 管理者が業務 Agent を作る画面（RAG「ナレッジ構築」・NL2SQL「データ準備」に当たる。#791）。
     _menu_permission(MENU_AGENTS, _GROUP_BUILD, "業務 Agent"),
@@ -235,12 +248,20 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         implies=(MENU_AGENTS, MENU_EVALUATION, RUNS_OPERATE),
     ),
     _permission(
+        QUESTION_TEMPLATES_MANAGE,
+        _GROUP_MANAGE,
+        "共通の質問テンプレートの管理",
+        "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
+        "（個人用のテンプレートは、この権限が無くても作れます）。",
+        implies=(MENU_QUESTION_TEMPLATES,),
+    ),
+    _permission(
         ADMIN,
         _GROUP_MANAGE,
         "Agent 管理",
         "業務 Agent・スキル・運用設定・システム設定の変更と、"
         "すべての操作ができます（業務 Agent の対象範囲の制限を受けません）。",
-        implies=_ADMIN_MENUS,
+        implies=(*_ADMIN_MENUS, QUESTION_TEMPLATES_MANAGE),
     ),
 )
 
@@ -572,6 +593,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
+    # モデルを使っている所の名前と切り替えは、処理の中で Agent 管理の権限も確かめる（#7235）。
+    ("GET", "/settings/model/usages"): _any(MENU_SETTINGS_MODEL),
+    ("POST", "/settings/model/usages/switch"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("PATCH", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("POST", "/settings/database/wallet"): _any(MENU_SETTINGS_DATABASE),
@@ -589,6 +613,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # チャットの添付を使うか（設定は製品ごと。#2517）。
     ("GET", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
     ("PATCH", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
+    # 質問テンプレート。共通の変更の権限（`QUESTION_TEMPLATES_MANAGE`）は router が確かめる。
+    ("GET", "/question-templates"): _any(MENU_QUESTION_TEMPLATES),
+    ("POST", "/question-templates"): _any(MENU_QUESTION_TEMPLATES),
+    ("GET", "/question-templates/export"): _any(MENU_QUESTION_TEMPLATES),
+    ("GET", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
+    ("PATCH", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
+    ("DELETE", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
+    ("GET", "/question-templates/{template_id}/export"): _any(MENU_QUESTION_TEMPLATES),
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),

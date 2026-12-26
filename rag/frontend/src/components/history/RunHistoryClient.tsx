@@ -72,6 +72,7 @@ import { AnswerCitations, CitationList } from "@/components/search/CitationList"
 import { EVIDENCE_LABELS } from "@/components/search/citation-evidence";
 import { api, type RetrievedChunk, type RunDetail, type RunFeedback, type RunSummary } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import { categoryFiltersText } from "@/components/search/category-filter";
 import { t } from "@/lib/i18n";
 import { isPageSize, listCountProps } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
@@ -715,6 +716,7 @@ function graphFacts(run: RunDetail, admin: boolean): RunFact[] {
       nodes: data.nodes, edges: data.edges, evidence: data.evidence,
     }) },
     ...fileFacts(data.files),
+    ...categoryFacts(data.filters),
     // 質問の検索は経路を返さない。経路のある以前の記録だけに出す（#7171）。
     ...(data.paths ? [{ id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
       count: data.paths, hops: data.max_hops,
@@ -745,12 +747,19 @@ function wikiFacts(run: RunDetail): RunFact[] {
       tabular: total != null,
     },
     ...fileFacts(run.wiki_search?.files),
+    ...categoryFacts(run.wiki_search?.filters),
   ];
 }
 
 /** 検索を絞ったファイルの数（絞っていない実行では出さない。#7187）。 */
 function fileFacts(count: number | undefined): RunFact[] {
   return count ? [{ id: "fileScope", label: t("history.detail.fileScope"), value: t("fileScope.count", { count: formatNumber(count) }), tabular: true }] : [];
+}
+
+/** 検索を絞った文書の分類（絞っていない実行では出さない。#7271）。 */
+function categoryFacts(filters: Record<string, string> | undefined): RunFact[] {
+  const value = categoryFiltersText(filters);
+  return value ? [{ id: "categoryScope", label: t("history.detail.categoryScope"), value }] : [];
 }
 
 /** Wiki 検索の上位の原文（記録した unit の題名とファイル。#6128）。今の権限で見られない原文は数だけ（#3252）。 */

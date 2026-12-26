@@ -1082,6 +1082,13 @@
     },
     {
       "destructive": false,
+      "name": "20261226_7271_document_info_updated_at",
+      "sha256": "bcf14074c928a02f2a501cc0c552772e0ad4227b9ecc87cd7371ca04a82e942a",
+      "statement_count": 1,
+      "table_name": "rag_documents"
+    },
+    {
+      "destructive": false,
       "name": "20261226_7236_chat_branches",
       "sha256": "3ed339c7c5e42f95f9f32ec8e5289732fddcc0c708c27af2091ec7a2d53de53c",
       "statement_count": 1,
@@ -1090,6 +1097,6 @@
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "9568978af4630bd1fab72c454a94cc9e4618bf72d4fcfe745123afae307696fd",
-  "statement_count": 220
+  "sha256": "540722736261098a61a07defe7621715d6d66e9b9d8ed4ea50a656820bdedb95",
+  "statement_count": 221
 }

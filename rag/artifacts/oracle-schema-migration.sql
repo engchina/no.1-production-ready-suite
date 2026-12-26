@@ -5727,6 +5727,20 @@ BEGIN
 END;
 /
 
+-- migration: 20261226_7271_document_info_updated_at
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_DOCUMENTS' AND column_name = 'INFO_UPDATED_AT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'ALTER TABLE rag_documents ADD (info_updated_at TIMESTAMP WITH TIME ZONE)';
+    END IF;
+END;
+/
+
 -- migration: 20261226_7236_chat_branches
 DECLARE
     v_count NUMBER;

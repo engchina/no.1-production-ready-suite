@@ -1,10 +1,10 @@
 ---
 title: "意図的な見た目の変更と API の非互換（README §7）"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # 意図的な見た目の変更と API の非互換（README §7）
@@ -346,8 +346,15 @@ QA に事前共有してください。
 | 318 | **RAG の回答で、同じ段落・表の下の同じ「根拠」の行が 1 行になる**（#7260） | 文字が同じ「根拠：〈ファイル名〉 p.1」の行が、根拠の数だけ並ぶ → 1 行。別の抜粋が入るときは、今までの「箇所 1/2」「箇所 2/2」のリンクに分かれる。位置が決まらない抜粋が 2 つ以上あるときは「位置未確定の候補 1/2」「位置未確定の候補 2/2」に分かれる | 利用者の指示（2026-12-26）。同じ抜粋を開く行が 2 つ並び、見分けられなかった |
 | 319 | **評価のダウンロードのボタンが、ほかの画面と同じ形と位置になる**（#7262。Agent の評価セットの編集、RAG の品質評価のケース別結果） | Agent の「テンプレートをダウンロード」は `ghost` + `FileDown` → `secondary` + `Download`。RAG の「Excel をダウンロード」は `ListToolbar` の外の `sm` → `actions` の `md`。狭い幅では件数とボタンを見出しの下の行に出す | `buttons.md` §5.2・`page-archetypes.md`「一覧のツールバー」にそろえる |
 | 320 | **「ユーザー管理」に「CSV から取り込む」と、一時パスワードの一括発行が増える**（#7233。`UserManagementPage`） | 見出しの操作は「最新情報を取得」と「新規作成」だけ → 「CSV から取り込む」が増え、取り込みの画面を開く。自分のパスワードに変える前の人がいると、一覧に選択のチェックボックス・パスワードの状態の絞り込み・一括操作の行（RAG の文書一覧と同じ形）が出て、選んだ人へまとめて一時パスワードを発行できる。結果はその行の直下に出て、ダウンロードは見出しの右。CSV で登録したユーザーがいると一覧に「所属」の列が出て、検索も所属に効く。未発行の人は状態に「パスワード未発行」。CSV で登録した人の編集は氏名を変えられず、所属と自動削除の予定日を出す。監査ログの利用者の欄に所属が出る | 利用者の決定（2026-12-26。[D-7233](../../../docs/decisions/D-7233-users-from-csv.md)）。1,000 人を超える環境で、1 人ずつの登録・削除をなくす |
-| 321 | **「文書アップロード」の案内と、件数・合計の上限の警告**（#7275。`Dropzone`・`UploadSelectionList`） | 案内は「複数選択できます（最大 200 MB / ファイル）。」→「一度に 100 件まで選べます（1 ファイル・合計とも最大 100 MB）。」。件数か合計が上限を超えると、一覧の下に warning の `Banner` で理由を出し、「アップロードを開始」を無効にする |
+| 321 | **「文書アップロード」の案内と、件数・合計の上限の警告**（#7275。`Dropzone`・`UploadSelectionList`） | 案内は「複数選択できます（最大 200 MB / ファイル）。」→「一度に 100 件まで選べます（1 ファイル・合計とも最大 100 MB）。」。件数か合計が上限を超えると、一覧の下に warning の `Banner` で理由を出し、「アップロードを開始」を無効にする | 一度に送る件数と合計に上限を設け、送る前に超過が分かるようにする |
 | 322 | **Agent の回答で、集計の表の前にグラフが出る**（#7267。チャット・実行履歴・評価・フィードバックの回答） | 表だけ → 縦棒・横棒・折れ線・円のグラフと、同じ値の表。系列が 2 つ以上なら凡例と模様（折れ線は印の形と線の種類）、円は番号と割合の凡例。グラフにできないときは表だけ | 添付の Excel・CSV を集計した結果の大小・変化・内訳を、表の値のまま図で読めるようにする。色は `--color-chart-1`〜`8` |
+| 323 | **Agent のチャットと実行の詳細で、「処理の経過」の上に「手順」の一覧が出る**（#7266。`agent/frontend/src/components/chat/TaskSteps.tsx`） | 無し → 業務 Agent が依頼を分けた手順の名前を、番号つきで出す。枠・開閉・字の大きさは「処理の経過」と同じ。手順の状態と件数は出さない（進みは「処理の経過」のまま）。手順の一覧を書かない実行・業務 Agent では今までどおり | 依頼が何に分けられたかを、回答を待つ間に確かめられる |
+| 324 | **「モデル設定」の登録モデルの行に「サポート終了日」と「使っている所」が増える**（#7235。`ModelSettingsPage`・`ModelUsageSheet`） | 行は 1 段で終了日は無い → 2 段目に「サポート終了日」の日付の欄、90 日前から「終了まで N 日」（警告）・過ぎたら「期限切れ」の `StatusBadge`、「使っている所」のボタンが出る（列は増やさない）。ボタンで右の `SideSheet`（wide）を開き、このモデルか登録に無いモデルを指定している所を一覧にして、選んだ所をまとめて後継のモデルへ切り替える。結果は 1 件ずつ「状態」に出て、失敗した所は選んだまま残る | 利用者の決定（2026-12-26。[D-7235](../../../docs/decisions/D-7235-model-end-of-support.md)）。終了するモデルに気づき、指定したままの所を残さない |
+| 325 | **RAG の文書の一覧に「分類」「更新日時」の列と、見出しでの並べ替え・分類の一括の変更が増える**（#7271。文書インデックス） | 列は無く、並びはファイル名の昇順だけ → 列が 2 つ増え（狭い画面はファイル名の下の補足）、ファイル名・分類・サイズ・アップロード日時・更新日時の見出しで並べ替える（狭い画面は表の上の「並べ替え」）。選んだときのツールバーに「分類を変更 (N)」が増え、右のシートで選ぶ。検索欄は「ファイル名・分類で検索」 | 分類を 1 件ずつ開いて直していた。新しい順・分類の順に探せなかった |
+| 326 | **RAG のチャット・Wiki 検索・Graph 検索に「分類: すべて」のボタンが増え、分類を複数選べる**（#7271。`SearchableMultiSelect`・`SideSheet`） | RAG 検索の詳細条件の 3 つの 1 値の選択だけ → 同じ 3 つの欄が複数選択になり、ほかの 3 画面では「分類: 〈選んだ分類〉」のボタンから右のシートで選ぶ。チャットの質問の下に「分類「…」の中を検索」と残る | D-7271 |
+| 327 | **RAG と Agent の根拠の原文の画面で、どの形式でも右上に「原本をダウンロード」が出る**（#7271。`SourceDownloadLink`） | テキストと表の表示だけ、ボタンの行の途中に出る。PDF・画像・Word・PowerPoint には無い → 原文の上の右端に、どの形式でも同じ位置・同じ見た目で 1 つ出る。`EvidenceReader` の `downloadUrl` は無くした | 形式によって原本を落とせなかった |
+| 328 | **3 製品の「AI 活用」に「質問テンプレート」が増え、質問の入力欄の上から選べる**（#7273。`QuestionTemplatesPage`・`QuestionTemplatePicker`） | サイドナビの項目が 1 つ増える（実行履歴の直前）。チャットの入力欄の上に「質問テンプレート」のボタンが出て、右のパネルで選ぶと本文が入力欄に入る（入力中の文があれば確かめる）。ボタンは 3 製品とも設定の行の先頭に置き、NL2SQL の「生成方法」、RAG の「分類」、「回答するモデル」がその後に続く（NL2SQL の「生成方法」は 375px でも入力欄のすぐ上のまま）。NL2SQL の SQL 生成は、入力欄の上に並んでいた「自由入力」「項目抽出」などの 5 つのボタンが同じ 1 つのボタンに変わり、4 つの穴埋めは「組み込み」としてパネルに並ぶ（空に戻すだけの「自由入力」は無くなる）。`ActionMenuButton` に `size`（既定は `sm` のまま）を足し、一覧の右上の「まとめてダウンロード」は `md` | 利用者の決定（2026-12-26。[D-7273](../../../docs/decisions/D-7273-question-templates.md)）。よく使う質問を 3 製品で共有し、選ぶ場所を 1 つにする |
+| 330 | **コマンドの承認に、「渡す登録済みの資料」の名前が出る**（#7268。Agent の承認の画面・確認のダイアログ・チャット・実行の詳細） | 「渡すファイル」（添付）と「受け取るファイル」だけ → 間に「渡す登録済みの資料」の一覧（同じ部品・同じ字）。渡す資料が無ければ何も出ない。同じ名前の別の資料が見つかっているときだけ、名前の後にナレッジベースの名前（同じなら登録の日時も）を括弧で添える | RAG に登録済みの Excel・CSV を外の環境へ渡す前に、承認する人が添付と分けて名前で確かめられるようにする（D-7268） |
 | 331 | **チャットの質問の下に「編集してやり直す」が出る**（#7236。`ChatQuestionActions`。RAG・NL2SQL・Agent） | 質問の下に操作は無い → 自分の会話の質問の吹き出しの下に、鉛筆のアイコンの付いた小さい `ghost` のボタンが右寄せで出る。押すと質問が入力欄に戻り、入力欄の上に「過去の質問を編集しています」の案内と「編集をやめる」が出る。やり直した質問には、左に前後の質問へ切り替える矢印のボタンが増える。lg 未満で入力欄が案内・添付で高くなると、会話の欄を 10rem 残して会話の領域が伸びる | 会話を作り直さずに、途中の質問からやり直せるようにする。元のやり取りも残して見比べられる（D-7236） |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
@@ -356,6 +363,7 @@ QA に事前共有してください。
 
 | 対象 | 変更 |
 |---|---|
+| `EvidenceReader` / `SourceDownloadLink`（#7271） | **非互換。** `EvidenceReader` の `downloadUrl` を**削除**。**新規 export** `SourceDownloadLink`（`href`）。根拠の原文を出す画面は、形式によらず原文の上に 1 つ置く |
 | `SearchField` / `ListPickerSheet`（#6298） | **非互換。** `SearchFieldProps` から `labelHidden` を**削除**（常に見えるラベルを出さない。渡していた所は消す）。`label` は読み上げの名前で、`placeholder` を省くと `label` を placeholder に出す。`ListPicker` / `ListPickerSheet` の `search` も同じ型。e2e の検査に**新規** `findToolbarLabelViolations` / `ToolbarLabelViolation`（`packages/ui/e2e/layout-checks.ts`）と fixture `withToolbarLabelCheck`（`packages/ui/e2e/toolbar-label-fixture.ts`） |
 | `DataTable` の狭い画面の見せ方（#6297） | 列の定義に `narrow?: "summary" \| "hidden"`・`wideFrom?: "md" \| "lg" \| "xl"`・`renderSummary?`・`summaryLabel?`、表に `horizontalScroll?` を追加。**新規 export** 型 `DataTableNarrow` / `DataTableBreakpoint`。外枠に `data-data-table` と、畳む列があれば `data-narrow-layout="collapse"`（`horizontalScroll` は `"scroll"`）を付ける。補足は主な列のセルの中の `[data-table-narrow-summary]`（項目は `[data-table-narrow-summary-item]`）。system-settings のユーザー管理・ロール管理・権限管理の補足の `data-testid`（`security-users-row-summary` など）は**削除**（`[data-table-narrow-summary]` で探す）。e2e の **新規** `findNarrowTableViolations`（`layout-checks.ts`）と `withNarrowTableCheck`（`narrow-table-fixture.ts`。3 製品の `test` が包む） |
 | `FixedSplitPane` / `ListDetailLayout` / `GraphCanvasControls` / `GraphExplorer`（#6303） | **振る舞いの変更。** 分割線の `onDoubleClick` を削除し、クリック（`SPLIT_DIVIDER_CLICK_SLOP_PX` 4px より動かさない押下）で段を切り替える。`ListDetailLayout` の Enter / Space は既定に戻す → 段の切り替え（Home は既定）。分割線の案内は `sr-only` の `span` → `Tooltip`（`aria-describedby` は Tooltip の id）。**新規 export** `nextListWidthPreset`・`SPLIT_DIVIDER_CLICK_SLOP_PX`（`@production-ready/ui`）、`GraphPanButtons`・`DEFAULT_GRAPH_PAN_LABELS`・`graphPanOffset`・`GRAPH_PAN_STEP_RATIO` と型 `GraphPanLabels` / `GraphPanDirection`（`@production-ready/ui/graph` と `/graph-explorer`）。`GraphControlsLabels` と `GraphExplorerLabels` に任意の `pan`（既定は共有の日本語）。`data-testid` は `graph-pan-<方向>`（`GraphCanvasControls`）・`<testId>-pan-<方向>`（`GraphExplorer`） |

@@ -1141,7 +1141,7 @@ export {
 export { ViewportScrollRegion } from "./components/data/viewport-scroll-region";
 
 export { TraceExplorer, DEFAULT_TRACE_EXPLORER_LABELS, type TraceExplorerLabels } from "./components/data/trace-explorer";
-export { EvidenceReader, type EvidenceReadingInput, type EvidenceReadingWindow } from "./components/document-preview/evidence-reader";
+export { EvidenceReader, SourceDownloadLink, type EvidenceReadingInput, type EvidenceReadingWindow } from "./components/document-preview/evidence-reader";
 export { SourceCarriedOverNotice, SourceVersionStaleNotice } from "./components/document-preview/source-version-stale-notice";
 
 export { OriginalSourcePanel, type OriginalSourceInput, type OriginalSourceWindow, type OriginalSourceLoader } from "./components/document-preview/original-source-panel";

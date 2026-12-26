@@ -110,6 +110,15 @@ def same_build[T](
     raise KeyError
 
 
+def _wanted(
+    documents: AbstractSet[str], classified: AbstractSet[str] | None
+) -> AbstractSet[str] | None:
+    """選んだファイルと分類の両方に合うファイル。どちらも選んでいなければ None。"""
+    if classified is None:
+        return documents or None
+    return classified & documents if documents else classified
+
+
 def _within(
     conn: OracleConnectionProtocol,
     kb: str,
@@ -157,14 +166,17 @@ def find(
     filters: Mapping[str, str],
     entity_filters: Mapping[str, str],
     documents: AbstractSet[str] = frozenset(),
+    classified: AbstractSet[str] | None = None,
 ) -> Found:
     """質問で KB ごとの Graph を探し、順位で合わせる。Graph の無い KB は飛ばす。
 
     `filters` は原文を読み直すときの検索条件、`entity_filters` は図を読み直すときの条件。関数は
-    どちらも受け取らないので、読めないものがあったとき（#7221）と `documents` があるときは、
-    Graph の全部を近い順に受け取って絞る。
+    どちらも受け取らないので、読めないものがあったとき（#7221）と `documents` か `classified`
+    があるときは、Graph の全部を近い順に受け取って絞る。`classified` は分類の条件に合うファイル
+    （#7271）で、選べるファイルの候補もこの中だけにする。
     """
     result = Found()
+    wanted = _wanted(documents, classified)
     sources: dict[GraphSource, float] = defaultdict(float)
     # ponytail: KB を順に探す（1 つ 0.2〜1 秒）。KB が多くて遅ければ、接続を分けて並行にする。
     for kb in sorted(set(keys)):
@@ -181,16 +193,20 @@ def find(
             kept = ok.keep(hits)
             rest = None
             # 件数を変えると後ろの並びも変わる（実機で確認）。除くものが無ければ、受け取り直さない。
-            if documents or kept != hits:
+            if wanted is not None or kept != hits:
                 rest = ok.keep(
                     query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
                 )
                 result.calls += 1
                 hits = _refill(hits, kept, rest)
             # 候補は、選ばないときと同じ結果で求める。
-            result.everywhere += hits.sources
-            if documents and rest:
-                hits, own = _within(conn, kb, rest, documents, depth)
+            result.everywhere += (
+                hits.sources
+                if classified is None or rest is None
+                else [hit for hit in rest.sources if hit.document_id in classified][:depth]
+            )
+            if wanted is not None and rest is not None:
+                hits, own = _within(conn, kb, rest, wanted, depth)
                 result.own |= {item_key(kb, head.build_id, "n", number) for number in own}
             found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
             found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
@@ -235,21 +251,29 @@ def overview(
     keys: Sequence[str],
     limit: int,
     documents: AbstractSet[str] = frozenset(),
+    classified: AbstractSet[str] | None = None,
 ) -> Overview:
     """つながりの多い順に選ぶ。
 
-    `documents` があれば、そのファイルに根拠があるノードを先に、続けて直接つながるノードを並べる。
+    `documents`（選んだファイル）か `classified`（分類に合うファイル）があれば、そのファイルに
+    根拠があるノードを先に、続けて直接つながるノードを並べる。
     """
+    wanted = _wanted(documents, classified)
     graphs = {kb: found for kb in sorted(set(keys)) if (found := readable_graph(conn, kb))}
     ranked = []
     counts: Counter[str] = Counter()
     names: dict[str, str | None] = {}
     for kb, graph in graphs.items():
         weights = Counter(end for ends in graph.edges for end in set(ends))
-        own = {n for n, node in graph.nodes.items() if not documents or node.documents & documents}
+        own = {n for n, node in graph.nodes.items() if wanted is None or node.documents & wanted}
         around = {end for ends in graph.edges if own & set(ends) for end in ends} - own
         ranked += [(n in around, -weights[n], kb, n) for n in own | around]
-        counts.update(key for node in graph.nodes.values() for key in node.documents)
+        counts.update(
+            key
+            for node in graph.nodes.values()
+            for key in node.documents
+            if classified is None or key in classified
+        )
         # 正本だけが入る KB の「名前なし」で、別の KB の名前を消さない。
         names |= {key: name or names.get(key) for key, name in graph.files.items()}
     ranked.sort()

@@ -16,7 +16,7 @@
     },
     {
       "name": "documents",
-      "sha256": "35538533398c6ce15b9a23b2368fa742ba3f0eb2336ae8e20acc37ddb9a8ae12",
+      "sha256": "090dc19a90d005fd8b37020224c45660a99c8b132ed97d6119e7813270cb01c6",
       "statement_count": 6,
       "table_name": "rag_documents"
     },
@@ -279,7 +279,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "2684384b0776ac0f5fbff1c30fa901ec53a5b67bd172cd6a5e888a8b43a51868",
+  "sha256": "6258270d227e7f4f70e3f7b8d406bd2356a51038219326891bdc5446b2558baf",
   "statement_count": 168,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

@@ -77,9 +77,12 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("GET", f"{_RECIPE}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
     # Agent の画面の、根拠の原文のダウンロード（署名つき URL）。
     ("GET", "/source-previews/{token}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
+    # 業務 Agent・外部の MCP クライアントの、文書の原本の取得（署名つき URL。#7268）。
+    ("GET", "/mcp"): download(_DOCUMENTS, "文書のファイルを取得"),
     ("GET", f"{_RECIPE}/extraction-export"): download(_DOCUMENTS, "抽出の結果を出力"),
     ("DELETE", _DOCUMENT): operation(_DOCUMENTS, "文書を削除"),
     ("PUT", f"{_DOCUMENT}/classification"): operation(_DOCUMENTS, "分類と有効期間を保存"),
+    ("POST", "/documents/classifications/bulk"): operation(_DOCUMENTS, "分類をまとめて変更"),
     ("PUT", f"{_DOCUMENT}/superseded-by"): operation(_DOCUMENTS, "新しい版の文書を設定"),
     ("PUT", f"{_DOCUMENT}/knowledge-bases"): operation(_DOCUMENTS, "所属ナレッジベースを変更"),
     ("POST", f"{_DOCUMENT}/summary"): operation(_DOCUMENTS, "要約を作り直す"),
@@ -112,6 +115,8 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("DELETE", f"{_RECIPE}/versions/{{chunk_set_id}}"): operation(_DOCUMENTS, "確認待ちの版を破棄"),
     # ---- ナレッジ構築: 分類・ナレッジベース・プロファイル ----
     ("POST", "/document-categories"): operation(_CATEGORIES, "分類を登録"),
+    # 図の文書のうち、選んだ分類の外のものの読み出し。
+    ("POST", "/document-categories/outside"): NOT_RECORDED,
     ("PATCH", "/document-categories/{category_id}"): operation(_CATEGORIES, "分類の名前を変更"),
     ("DELETE", "/document-categories/{category_id}"): operation(_CATEGORIES, "分類を削除"),
     ("POST", "/document-categories/{category_id}/move"): operation(_CATEGORIES, "分類の並びを変更"),

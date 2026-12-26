@@ -12,7 +12,7 @@ from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachment
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.common import ChatBranchRequest
-from app.schemas.search import SEARCH_TOP_K_MAX, RetrievedChunk
+from app.schemas.search import SEARCH_TOP_K_MAX, CategoryFilters, RetrievedChunk
 from app.schemas.search_answer_profile_knowledge import GuideConditionAnswer
 from app.search_defaults import search_top_k_default, search_top_k_schema
 
@@ -132,6 +132,8 @@ class ChatMessage(BaseModel):
     notice: str | None = None
     # 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。通常の質問は None。#6053）。
     file_scope: ChatFileScopeRecord | None = None
+    # 質問の検索を絞った文書の分類（USER のメッセージだけ。#7271）。
+    filters: dict[str, str] = Field(default_factory=dict)
     # 回答前に確認した内容（USER のメッセージだけ。確認しなかった質問は None。#1839）。
     clarification: ChatClarificationRecord | None = None
     # 会話の持ち主が送った質問か。#3244 より前に system_admin が他の利用者の会話で送った質問は
@@ -262,6 +264,8 @@ class ChatMessageRequest(ChatBranchRequest):
     content: str = Field(..., min_length=1, max_length=8000)
     # 選んだファイルか、資料を選んで送り直すときの検索の範囲（#7188・#6053）。無ければ全体を探す。
     file_scope: ChatFileScope | None = None
+    # 検索を絞る文書の分類（RAG 検索の ``filters`` と同じ形。#7271）。
+    filters: CategoryFilters = Field(default_factory=dict)
     question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)
     # 利用者がチャットで選んだモデル(画面は 1 つだけ送る)。空ならプロファイルか既定のモデル。
     # 「チャットで選べる」がオフのモデルがあれば 422(落として既定のモデルで答えない。#7234)。

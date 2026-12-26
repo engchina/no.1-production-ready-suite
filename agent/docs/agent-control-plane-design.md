@@ -165,10 +165,11 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `markdown-create` | Markdown 作成 | Control Plane のツール `markdown_create`（#5867。Markdown のファイル（.md）を新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `pdf-create` | PDF 作成 | Control Plane のツール `docx_create`・`pptx_create`・`pdf_create`（#7197。Word・PowerPoint のファイルを作り、PDF に変換する。サーバーに LibreOffice と字体があるときだけ `pdf_create` が渡る。外部の Agent では使えない） |
 | `pdf-edit` | PDF 編集 | Control Plane のツール `pdf_edit`（#7198。会話に添付された PDF か、同じ会話で作った PDF を加工して、新しい PDF を作る。サーバーに LibreOffice と字体が無いときは透かしだけ使えない。外部の Agent では使えない） |
-| `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。会話の添付を渡し、作ったファイルを受け取れる〔#5130〕。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
-| `deep-research` | 深い調査 | `rag_search`・`rag_grep`・`rag_read_section` と検索・回答プロファイルの推薦・一覧（#7265。問いを分けて繰り返し調べ、モデルが 1 つの回答にまとめる） |
-| `document-review` | 資料レビュー | 会話の添付を読むツール（`chat_attachment_list` など。#7265。添付があるときに Runtime が渡す。外部の Agent では使えない） |
+| `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。会話の添付と登録済みの Excel・CSV を渡し、作ったファイルを受け取れる〔#5130・#7268〕。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
+| `deep-research` | 深い調査 | `rag_search`・`rag_grep`・`rag_read_section` と検索・回答プロファイルの推薦・一覧（#7265。問いを分けて繰り返し調べ、モデルが 1 つの回答にまとめる）と、Control Plane のツール `task_steps_write`（手順の一覧。#7266。外部の Agent では使わない） |
+| `document-review` | 資料レビュー | 会話の添付を読むツール（`chat_attachment_list` など。#7265。添付があるときに Runtime が渡す）と `task_steps_write`（手順の一覧。#7266）。外部の Agent では使えない |
 | `data-analysis` | データ分析 | Control Plane のツール `sandbox_run` と、会話の添付を読むツール（#7267。添付の Excel・CSV をプログラムで集計し、同じ値の表とグラフで示す。Sandbox がオンのときだけ集計する。外部の Agent では使えない） |
+| `registered-files` | 登録済みの資料 | `rag` の `rag_find_documents`・`rag_outline`・`rag_read_document`（#7268。名前で指定された資料を探して読む。Excel・CSV は `sandbox_run` の `registered_files` で渡す。RAG の接続が要るので、資料レビュー・データ分析とは分ける。外部の Agent では使えない） |
 | `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
 `business-rag-research`・`rag-and-structured-data`・`article-catalog-lookup` は #5342 で消した（互換なし。選んでいた
@@ -200,7 +201,7 @@ Agent では、モデルが回答を書く（#5867）。
 - 仕様の検証は公式の `skills-ref`（`tests/test_skill_md_spec.py`）。`metadata` のツールが RAG / NL2SQL の MCP の契約
   （`platform/contracts/mcp/`）にあることも確かめる。Control Plane のツールを宣言するスキル（`control-plane:<ツール>`。
   `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit`・`command-run`・
-  `document-review`）は、ツールが `tool_registry` に登録済み（会話の添付を読むツールは `CHAT_ATTACHMENT_TOOL_SPECS` に
+  `document-review`・`deep-research`）は、ツールが `tool_registry` に登録済み（会話の添付を読むツールは `CHAT_ATTACHMENT_TOOL_SPECS` に
   あること。#7265）で、本文の `code` の識別子がそのツールの定義（引数・結果の
   schema）にあることを確かめる。`description` に MCP サーバーの名前は要らず、`compatibility` に業務 Agent 専用であることを
   書く。第三者の資料を元にするスキルは、許諾の全文（`LICENSE.txt`）と出典・変更点（`NOTICE`）をフォルダに置く
@@ -238,7 +239,7 @@ Agent では、モデルが回答を書く（#5867）。
 | `rag-search-data` | RAG 検索＋データアシスタント | `rag-search-and-data` |
 | `data-query` | データ照会アシスタント | `structured-data-query` |
 | `file-create` | ファイル作成アシスタント | `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit` |
-| `research-analysis` | 調査・分析アシスタント | `deep-research`・`document-review`・`data-analysis`・`command-run` と、ファイルを作る 6 つ |
+| `research-analysis` | 調査・分析アシスタント | `deep-research`・`document-review`・`data-analysis`・`registered-files`・`command-run` と、ファイルを作る 6 つ |
 
 ファイル作成アシスタント（#5837・#5867・#7197・#7198）は、ファイルを作る 6 つのスキル（Excel・Word・PowerPoint・Markdown・PDF 作成・PDF 編集）を
 すべて持ち、どの形式で作るかはモデルが選ぶ（コードで振り分けない）。MCP 接続（RAG・NL2SQL）を使わず、ファイルの
@@ -253,12 +254,15 @@ Agent では、モデルが回答を書く（#5867）。
   繰り返す。RAG の回答をそのまま返す宣言（`production-ready-final-answer-tools`）はせず、モデルが 1 つの回答にまとめる
   （D-2651 の例外）。1 回で速く答える `rag-chat`・`rag-search` とは別の用途。検索の回数は今の上限（1 Run の RAG の回答の
   ツールの回数）に従い、調べ切れなかった問いは「確認できなかった」と書く。
-- `document-review`（資料レビュー）: 会話の添付を観点に沿って読み、指摘の表（重大度・位置・観点・指摘・理由・改善案）と、
+- `document-review`（資料レビュー）: 会話の添付か、ほかの手順で使える資料を観点に沿って読み、指摘の表（重大度・位置・観点・指摘・理由・改善案）と、
   読んだ範囲・読めなかった範囲を返す。観点は 質問 → 添付の基準 → スキルの一般的な観点 の順に使う（登録する画面は
   持たない）。添付を読むツールを宣言する（モデルが回答を書くスキルとして扱うため）。渡すのは、会話に添付があるときの Runtime。
-- `data-analysis`（データ分析。#7267）: 添付の Excel・CSV を `sandbox_run` で調べて集計し、結果の CSV を値の参照の対象
-  （`answer_tables`）にして、表・画面のグラフ・Excel のグラフが同じ値を参照する。モデルは値を書かない。渡せるのは会話の
-  添付だけ（D-5130）。Sandbox が使えないときは、集計せずに伝える。
+- `data-analysis`（データ分析。#7267）: Excel・CSV を `sandbox_run` で調べて集計し、結果の CSV を値の参照の対象
+  （`answer_tables`）にして、表・画面のグラフ・Excel のグラフが同じ値を参照する。モデルは値を書かない。Sandbox が使え
+  ないときは、集計せずに伝える。
+- `registered-files`（登録済みの資料。#7268）: 名前で指定された登録済みの資料を RAG で探し、本文を読むか、Excel・CSV を
+  Sandbox に渡す（D-7268）。スキルの MCP の宣言は必須なので、上の 2 つに入れると、RAG が無い・使えない利用者の添付の
+  依頼まで失敗する。そのため分けて、「調査・分析アシスタント」に付ける。
 - スキルは Agent だけに置く。RAG・NL2SQL の側にスキルを持たせない（要る機能は MCP のツール・API にする）。
 
 作ったファイル（成果物の kind `file`）は、Run が `completed` になってから利用者に渡す（#5950。`runtime.files_delivered`・
@@ -414,6 +418,8 @@ RAG / NL2SQL は標準の接続 `rag` / `nl2sql`（各製品の `POST /api/mcp`�
   同じ分岐の次の Run の指示に足す。Run ごとの RAG / NL2SQL の呼び出しと、分岐（#7236）の通しのツールの呼び出しに予算がある。
 - RAG の結果には、決定的に作った案内（次の手・同じ文書の参照・章節の読み方・件数の引き上げ・繰り返しの検索・台帳の行の略号・
   旧版）をモデルへの結果にだけ足す。引くか・読むかはモデルが決める（planner・workflow engine は作らない）。
+- 依頼を複数の手順に分けたら、モデルが手順の一覧を書き、画面が処理の経過の上に出す（#7266。
+  [D-7266](./decisions/D-7266-task-step-list.md)）。一覧は見せるためのもので、状態を持たず、コードはそれを読んで実行を進めない。
 - 回答の中身と資料を照合する検査（生成後の確認）は持たない（#4714）。回答の対応（`outcome`）は Run の step から決定的に決める。
 
 ## 7. UI information architecture
@@ -442,5 +448,5 @@ system_admin が他の利用者の会話・Run にできるのは閲覧と運用
 
 - プラグイン（Skill・MCP・resource の配布単位）の登録・宣言（#1803 で削除。スキルだけを持つ）
 - 外部の Agent Runtime（OpenClaw / Hermes / DeerFlow など）への配置と adapter（#754 で削除）
-- 独立した planner / workflow engine
+- 独立した planner / workflow engine（モデルが手順の一覧を書いて見せるのは別。[D-7266](./decisions/D-7266-task-step-list.md)）
 - プラグインの配布元（マーケットプレイス）の登録・取り込みと、外部 archive からの install（#1798 で削除）

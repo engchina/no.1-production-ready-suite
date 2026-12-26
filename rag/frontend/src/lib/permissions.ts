@@ -12,6 +12,7 @@ export const MENU_PERMISSIONS = {
   wikiSearch: "menu.wiki_search",
   chat: "menu.chat",
   // 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
+  questionTemplates: "menu.question_templates",
   history: "menu.history",
   searchAnswerProfiles: "menu.search_answer_profiles",
   evaluation: "menu.evaluation",
@@ -65,6 +66,8 @@ export const CAPABILITY_PERMISSIONS = {
   graphPublish: "rag.graph.publish",
   /** フィードバックの回答を登録済みQ&Aへ反映する。 */
   feedbackManage: "rag.feedback.manage",
+  /** 共通の質問テンプレートの作成・変更・削除。 */
+  questionTemplatesManage: "rag.question_templates.manage",
   /** RAG のシステムテーブルの初期化・全再作成。 */
   systemTablesManage: "rag.system_tables.manage",
 } as const;

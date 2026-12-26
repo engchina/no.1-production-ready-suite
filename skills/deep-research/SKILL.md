@@ -5,7 +5,7 @@ compatibility: "MCP サーバー rag（Production Ready RAG の POST /api/mcp）
 license: MIT
 metadata:
   production-ready-display-name: "深い調査"
-  production-ready-mcp-tools: "rag:rag_search rag:rag_recommend_search_answer_profile rag:rag_list_search_answer_profiles rag:rag_grep rag:rag_read_section"
+  production-ready-mcp-tools: "rag:rag_search rag:rag_recommend_search_answer_profile rag:rag_list_search_answer_profiles rag:rag_grep rag:rag_read_section control-plane:task_steps_write"
   production-ready-tags: "rag research"
 ---
 質問を小さい問いに分け、業務 RAG（MCP サーバー `rag`）で調べて確かめることを繰り返し、1 つの回答にまとめる。ツールは MCP の素の名前で書く（Agent によって `mcp__rag__` などの前置きが付く）。
@@ -21,6 +21,7 @@ metadata:
 - 質問に答えるために確かめることを、1 つずつ独立に調べられる問いに分ける。複数の対象を比べる質問は、対象ごとに分ける。1 つの問いで足りる質問は、分けない。
 - 質問に書かれた条件・対象・期間・否定を、どの問いにも落とさない。
 - 前の答えが決まらないと調べられない問い（担当の部署が分かってから、その部署の手順を調べるなど）は、後に回す。
+- 組み込みの Agent では、分けた問いと、その後の作業（比較の表・ファイルの作成など）を、それぞれ `task_steps_write` の 1 つの手順にする。
 
 ## Step 3: 問いごとに調べる
 

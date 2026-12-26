@@ -36,6 +36,7 @@ import { CheckSquare, History, RefreshCw, RotateCcw, Sparkles, Trash2, X } from 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { BulkCategoryChange } from "@/components/file-list/BulkCategoryChange";
 import { LanguagePackBulkReprocess } from "@/components/documents/LanguagePackBulkReprocess";
 import { LanguagePackUseSummary } from "@/components/documents/LanguagePackDocumentPanel";
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
@@ -47,6 +48,7 @@ import {
   ApiError,
   BULK_INGESTION_MAX_DOCUMENTS,
   type BulkIngestionReasonCount,
+  type BulkClassificationResult,
   type BulkIngestionResult,
   type DocumentDeleteImpact,
   type DocumentSummary,
@@ -92,6 +94,10 @@ import {
   type FileListFilter,
   INITIAL_FILE_LIST_VIEW as INITIAL_VIEW,
   isFileListView,
+  DEFAULT_FILE_LIST_SORT,
+  documentCategoryText,
+  FILE_LIST_SORT_COLUMNS,
+  isFileListSort,
   orderedBulkReasons,
   summarizeDeleteOutcomes,
   type DeleteOutcome,
@@ -133,6 +139,8 @@ export function FileListClient() {
   // 一括削除につながる行の選択は保存せず、ページを離れたら解除する。
   const [view, setView] = useWorkspaceState("fileList.view", INITIAL_VIEW, isFileListView);
   const { filter, q, knowledgeBaseId, offset, limit } = view;
+  const sort = view.sort ?? DEFAULT_FILE_LIST_SORT;
+  const sortParams = { sort: FILE_LIST_SORT_COLUMNS[sort.key], order: sort.direction };
   const [languageParams, setLanguageParams] = useSearchParams();
   const rawRelation = languageParams.get("language_pack_status");
   const languageRelation = rawRelation && (LANGUAGE_PACK_DOCUMENT_STATUSES as readonly string[]).includes(rawRelation) ? rawRelation as LanguagePackDocumentStatus : view.languagePackStatus;
@@ -176,6 +184,9 @@ export function FileListClient() {
   // 削除の影響（正本を参照する重複文書）を確かめている間は、ほかの操作と同じ削除を止める（#303）。
   const [deleteImpactPending, setDeleteImpactPending] = useState(false);
 
+  // 分類の一括の変更で、変えられなかった文書があるとき。
+  const [categoryResult, setCategoryResult] = useState<BulkClassificationResult | null>(null);
+
   const selection = useSelection<string>();
   // 状態の絞り込みは、文書の状態か順番待ちの段のどちらか（#2677）。
   const filterParams = fileListFilterParams(filter);
@@ -199,6 +210,7 @@ export function FileListClient() {
       ...languageScope,
       q: q || undefined,
       knowledge_base_id: knowledgeBaseId === "ALL" ? undefined : knowledgeBaseId,
+      ...sortParams,
       limit,
       offset,
     },
@@ -275,7 +287,7 @@ export function FileListClient() {
   };
   // 条件（状態・検索語・ナレッジベース・ページ）が変わったら、どの経路で変わっても選択を解除する
   // （削除・アーカイブ済みの KB の絞り込みを「すべて」に戻すときなど、resetView を通らない変更を含む。#2696）。
-  const selectionScope = JSON.stringify([filter, q, knowledgeBaseId, offset, limit, languageRelation, languageReleaseId]);
+  const selectionScope = JSON.stringify([filter, q, knowledgeBaseId, offset, limit, languageRelation, languageReleaseId, sort.key, sort.direction]);
   const selectionScopeRef = useRef(selectionScope);
   const clearSelected = selection.clear;
   useEffect(() => {
@@ -347,17 +359,19 @@ export function FileListClient() {
     setBulkResult(null);
     setBulkError(null);
     setBulkDeleteNotice(null);
+    setCategoryResult(null);
     setBulkIngest({ total: matching ? matchingTotal : pageTargets.length });
     try {
       let targets = pageTargets;
       let notSent = 0;
       if (matching) {
-        // 一覧と同じ条件の文書を、上限まで新しい順に読む（受付の判定はサーバーが文書ごとに行う）。
+        // 一覧と同じ条件の文書を、上限まで一覧と同じ順に読む（受付の判定はサーバーが文書ごとに行う）。
         const list = await api.listDocumentIds({
           ...filterParams,
       ...languageScope,
           q: q || undefined,
           knowledge_base_id: knowledgeBaseId === "ALL" ? undefined : knowledgeBaseId,
+          ...sortParams,
           limit: BULK_INGESTION_MAX_DOCUMENTS,
         });
         targets = list.ids;
@@ -387,6 +401,14 @@ export function FileListClient() {
       qc.invalidateQueries({ queryKey: ["documents"] });
       qc.invalidateQueries({ queryKey: ["documents", "ingestion-jobs"] });
     }
+  };
+
+  /** 一括の操作の対象。条件に一致する文書をすべて選んでいるときは、全ページの ID を読む。 */
+  const loadSelectedIds = async () => {
+    if (!matchingActive) return selectedDocuments.map((document) => document.id);
+    const targets = await api.listDocumentIds({ ...filterParams, ...languageScope, q: q || undefined, knowledge_base_id: knowledgeBaseId === "ALL" ? undefined : knowledgeBaseId, limit: BULK_INGESTION_MAX_DOCUMENTS });
+    if (targets.total > targets.ids.length) throw new Error(t("settings.language.release.tooManyTargets", { count: targets.total, max: BULK_INGESTION_MAX_DOCUMENTS }));
+    return targets.ids;
   };
 
   const loadDeleteImpacts = async (ids: string[]): Promise<DocumentDeleteImpact[] | null> => {
@@ -429,6 +451,7 @@ export function FileListClient() {
     setBulkResult(null);
     setBulkError(null);
     setBulkDeleteNotice(null);
+    setCategoryResult(null);
     setBulkDelete({ done: 0, total: targets.length });
     const outcomes: DeleteOutcome[] = [];
     for (const [index, id] of targets.entries()) {
@@ -714,12 +737,21 @@ export function FileListClient() {
                 {`${t("fileList.bulkQueue")} (${formatNumber(bulkIngestCount)})`}
               </Button>
         {/* 言語資源の版を指定した一括再処理は、言語資源の設定の権限を持つ利用者だけ（使えない操作を出さない。#4566）。 */}
-        {canManageLanguagePack ? <LanguagePackBulkReprocess key={`${selectionScope}:${Array.from(selection.selected).join(",")}`} disabled={bulkBusy || listStale || selectedCount === 0} expectedReleaseId={languageReleaseId ?? items.find((item) => item.language_pack)?.language_pack?.current_release_id} loadDocumentIds={async () => {
-          if (!matchingActive) return selectedDocuments.map((document) => document.id);
-          const targets = await api.listDocumentIds({ ...filterParams, ...languageScope, q: q || undefined, knowledge_base_id: knowledgeBaseId === "ALL" ? undefined : knowledgeBaseId, limit: BULK_INGESTION_MAX_DOCUMENTS });
-          if (targets.total > targets.ids.length) throw new Error(t("settings.language.release.tooManyTargets", { count: targets.total, max: BULK_INGESTION_MAX_DOCUMENTS }));
-          return targets.ids;
-        }} /> : null}
+        {canManageLanguagePack ? <LanguagePackBulkReprocess key={`${selectionScope}:${Array.from(selection.selected).join(",")}`} disabled={bulkBusy || listStale || selectedCount === 0} expectedReleaseId={languageReleaseId ?? items.find((item) => item.language_pack)?.language_pack?.current_release_id} loadDocumentIds={loadSelectedIds} /> : null}
+              <BulkCategoryChange
+                count={matchingActive ? matchingTotal : selectedCount}
+                disabled={bulkBusy || listStale || selectedCount === 0}
+                loadDocumentIds={loadSelectedIds}
+                onDone={(result) => {
+                  setBulkResult(null);
+                  setBulkError(null);
+                  setBulkDeleteNotice(null);
+                  setCategoryResult(result.rejected_count ? result : null);
+                  setMatchingAll(false);
+                  // 変えられなかった文書だけを選択に残す。
+                  selection.replace(result.items.filter((item) => !item.updated).map((item) => item.document_id));
+                }}
+              />
               {/* 確認ダイアログを開く起点（確定は ConfirmDialog の danger ボタン）。赤塗りにせず secondary + tone="danger"。 */}
               <Button
                 variant="secondary"
@@ -774,6 +806,21 @@ export function FileListClient() {
               dismissLabel={t("common.dismiss")}
             >
               {bulkDeleteNotice.description}
+            </Banner>
+          </div>
+        ) : null}
+        {categoryResult ? (
+          <div data-testid="file-list-bulk-category-result">
+            <Banner
+              severity={categoryResult.updated_count ? "warning" : "danger"}
+              title={t("fileList.bulkCategory.partial", {
+                updated: formatNumber(categoryResult.updated_count),
+                rejected: formatNumber(categoryResult.rejected_count),
+              })}
+              onDismiss={() => setCategoryResult(null)}
+              dismissLabel={t("common.dismiss")}
+            >
+              {[...new Set(categoryResult.items.flatMap((item) => item.message ?? []))].join(" ")}
             </Banner>
           </div>
         ) : null}
@@ -833,6 +880,10 @@ export function FileListClient() {
               })}
               rows={items}
               getRowKey={(doc) => doc.id}
+              sort={sort}
+              onSortChange={(next) => {
+                if (isFileListSort(next)) resetView(() => setView((current) => ({ ...current, sort: next })));
+              }}
               isRowSelected={(doc) => selection.isSelected(doc.id)}
               rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
               stickyHeader
@@ -1048,6 +1099,7 @@ function documentColumns({
     {
       key: "fileName",
       header: t("fileList.col.fileName"),
+      sortable: true,
       rowHeader: true,
       className: "md:max-w-[18.57rem]",
       render: (doc) => (
@@ -1068,6 +1120,15 @@ function documentColumns({
       render: (doc) => <KnowledgeBaseChips knowledgeBases={doc.knowledge_bases ?? []} />,
       // 補足は 1 行の文に並べる（チップは列の中だけ）。
       renderSummary: (doc) => (doc.knowledge_bases ?? []).map((knowledgeBase) => knowledgeBase.name).join("、") || null,
+    },
+    {
+      key: "classification",
+      header: t("fileList.col.classification"),
+      sortable: true,
+      narrow: "summary",
+      className: "max-w-[17.14rem] text-fg-muted",
+      render: (doc) => documentCategoryText(doc) || "—",
+      renderSummary: (doc) => documentCategoryText(doc) || null,
     },
     {
       key: "category",
@@ -1116,6 +1177,7 @@ function documentColumns({
     {
       key: "size",
       header: t("fileList.col.size"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -1125,10 +1187,20 @@ function documentColumns({
     {
       key: "uploadedAt",
       header: t("fileList.col.uploadedAt"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       className: "tnum text-fg-muted",
       render: (doc) => formatDateTime(doc.uploaded_at),
+    },
+    {
+      key: "updatedAt",
+      header: t("fileList.col.updatedAt"),
+      sortable: true,
+      narrow: "summary",
+      summaryLabel: true,
+      className: "tnum text-fg-muted",
+      render: (doc) => formatDateTime(doc.updated_at ?? doc.uploaded_at),
     },
     {
       key: "actions",
@@ -1196,7 +1268,8 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
   }
 
   return (
-    <div className="flex flex-wrap gap-1.5">
+    // 列が多く幅が足りないときも、10 文字ほどの名前のチップを折らない幅を残す（チップのある行だけが列を広げる。#7271）。
+    <div className="flex flex-wrap gap-1.5 md:min-w-[11rem]">
       {knowledgeBases.map((knowledgeBase) => (
         // 名前は切らずにチップの中で折り返す（#6337。共有のチップは #6344）。
         <InfoChip key={knowledgeBase.id} size="sm" className="font-medium text-fg">

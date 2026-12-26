@@ -141,13 +141,13 @@ for (const viewport of [
     expect(await sidebar.getByText("Agent 構築", { exact: true }).evaluate((element) => (element as HTMLElement).innerText)).toBe(
       "Agent 構築"
     );
-    // AI 活用は一般の利用者の画面（チャット → 実行履歴）。チャットが既定の入口（#768 / #791）。
+    // AI 活用は一般の利用者の画面（チャット → 質問テンプレート → 実行履歴）。チャットが既定の入口（#768 / #791）。
     // 承認はナビに出さない（画面と route は残す。#5834）。
     const linkHrefs = (section: string) =>
       sidebar
         .locator(`#nav-section-nav-section-${section} a[href]`)
         .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-    expect(await linkHrefs("use")).toEqual(["/chat", "/runs"]);
+    expect(await linkHrefs("use")).toEqual(["/chat", "/question-templates", "/runs"]);
     await expect(sidebar.locator('a[href="/approvals"]')).toHaveCount(0);
     // Agent 構築は管理者が業務 Agent を作る画面（RAG のナレッジ構築・NL2SQL のデータ準備に当たる）。
     expect(await linkHrefs("build")).toEqual(["/agents", "/skills", "/automations"]);

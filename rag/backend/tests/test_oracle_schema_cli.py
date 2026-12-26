@@ -517,7 +517,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 220
+    assert len(statements) == 221
     assert all(
         statement.startswith(
             (
@@ -717,6 +717,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261226_7229_simple_support_guides",
         "20261226_7253_unpublish_archived_guides",
         "20261226_7232_retire_rag_audit_tables",
+        "20261226_7271_document_info_updated_at",
         "20261226_7236_chat_branches",
     ]
 
@@ -1049,6 +1050,20 @@ def test_archived_guides_become_unpublished_drafts_without_approval() -> None:
     assert not section.destructive
     assert "published_revision = NULL" in section.sql
     assert section.sql.endswith("WHERE status = 'archived'")
+
+
+def test_document_info_updated_at_migration_only_adds_the_column() -> None:
+    """「更新日時」の列は、無いときだけ足し、既存の行を変えない（#7271）。"""
+    section = next(
+        section
+        for section in oracle_schema.oracle_schema_migration_sections()
+        if section.name == "20261226_7271_document_info_updated_at"
+    )
+    assert not section.destructive
+    assert "ADD (info_updated_at TIMESTAMP WITH TIME ZONE)" in section.sql
+    assert "user_tab_columns" in section.sql.lower()
+    for word in ("DROP", "DELETE", "UPDATE ", "TRUNCATE"):
+        assert word not in section.sql
 
 
 def test_simple_support_guide_migration_removes_only_old_guides() -> None:

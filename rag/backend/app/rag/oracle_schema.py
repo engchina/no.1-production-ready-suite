@@ -1659,6 +1659,13 @@ END;
     )
     sections.append(
         OracleSchemaSection(
+            name="20261226_7271_document_info_updated_at",
+            table_name="rag_documents",
+            sql=document_info_updated_at_migration_sql(),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
             name="20261226_7236_chat_branches",
             table_name="rag_messages",
             sql=chat_branches_migration_sql(),
@@ -2887,6 +2894,26 @@ def document_superseded_migration_sql() -> str:
     v_count NUMBER;
 BEGIN
 {column_blocks}END;
+/"""
+
+
+def document_info_updated_at_migration_sql() -> str:
+    """文書の情報(分類・新しい版・所属)を最後に変えた時刻の列を無ければ足す(#7271)。
+
+    列を足すだけでデータは変えない。既存の文書は NULL のままで、一覧の「更新日時」には登録・
+    取り込みの時刻を出す。
+    """
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_DOCUMENTS' AND column_name = 'INFO_UPDATED_AT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'ALTER TABLE rag_documents ADD (info_updated_at TIMESTAMP WITH TIME ZONE)';
+    END IF;
+END;
 /"""
 
 

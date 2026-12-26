@@ -36,6 +36,7 @@ from app.schemas.document import (
     DocumentClassification,
     DocumentDetail,
     DocumentExtractionExportFormat,
+    DocumentListSort,
     DocumentPreprocessArtifact,
     DocumentProcessingConfig,
     DocumentSummary,
@@ -199,6 +200,8 @@ class FakeWorkspaceOracle:
         offset: int = 0,
         knowledge_base_id: str | None = None,
         queued_phase: IngestionJobPhase | None = None,
+        sort: DocumentListSort = DocumentListSort.FILE_NAME,
+        descending: bool = False,
     ) -> list[DocumentSummary]:
         if queued_phase is not None:
             # fake は取込の job の順番待ちを持たない。

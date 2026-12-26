@@ -158,6 +158,23 @@ def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | 
     )
 
 
+def classified_documents(
+    connection: OracleConnectionProtocol, filters: Mapping[str, str]
+) -> set[str] | None:
+    """分類の条件に合う、今見られる文書。条件が無ければ None（#7271）。"""
+    if not filters:
+        return None
+    # 有効期間は、この後に読む原文の側で確かめる。
+    clauses, binds = _classification_where(filters, effective_period=False)
+    rows = _fetch_all(
+        connection,
+        f"""SELECT d.document_id FROM rag_documents d
+        WHERE {" AND ".join([*clauses, _oracle_access_predicate_sql(alias="d")])}""",
+        _with_tenant_bind(binds),
+    )
+    return {str(row["document_id"]) for row in rows}
+
+
 # 項目の根拠と、今読める原文の対応。
 _EVIDENCE_JOIN = """CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
             seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',

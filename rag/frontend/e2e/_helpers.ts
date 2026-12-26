@@ -11,6 +11,7 @@ export const MENU_PERMISSION_CODES = [
   "menu.wiki_search",
   "menu.graph_search",
   "menu.chat",
+  "menu.question_templates",
   "menu.history",
   "menu.search_answer_profiles",
   "menu.evaluation",
@@ -51,6 +52,7 @@ export const CAPABILITY_PERMISSION_CODES = [
   "rag.knowledge_bases.manage",
   "rag.wiki.build",
   "rag.feedback.manage",
+  "rag.question_templates.manage",
   "rag.system_tables.manage",
 ] as const;
 
@@ -421,6 +423,27 @@ export async function selectSearchAnswerProfile(page: Page, name: RegExp | strin
   await page.getByRole("button", { name: /検索・回答プロファイル/ }).click();
   await page.getByRole("listbox", { name: /検索・回答プロファイル/ }).getByRole("option", { name }).click();
   await expect(page.getByRole("listbox", { name: /検索・回答プロファイル/ })).toHaveCount(0);
+}
+
+/** 分類の一覧（合成）。「申請」は 2 つの大分類の下にある（#7271）。 */
+export async function mockCategories(page: Page) {
+  const node = (id: string, name: string, level: number, children: object[] = []) =>
+    ({ id, name, level, sort_order: 1, document_count: 1, children });
+  await page.route("**/api/document-categories", (route) => route.fulfill({ json: apiEnvelope([
+    node("l1", "経理", 1, [node("m1", "申請", 2, [node("s1", "旅費", 3)]), node("m2", "規程", 2)]),
+    node("l2", "人事", 1, [node("m3", "申請", 2)]),
+    node("l3", "総務", 1),
+  ]) }));
+}
+
+/** 分類の 1 つの段（複数選択）で、名前の候補を選ぶ。選んだ後は候補の一覧を閉じる。 */
+export async function chooseCategories(scope: Page | Locator, label: string, ...names: string[]) {
+  const page = "goto" in scope ? scope : scope.page();
+  await openSearchableMultiSelect(scope, label);
+  const popover = page.locator("[data-searchable-select-popover]");
+  for (const name of names) await popover.getByRole("option", { name, exact: true }).click();
+  await popover.getByRole("button", { name: "完了" }).click();
+  await expect(popover).toHaveCount(0);
 }
 
 /** RAG 検索の「LLM で回答を生成する」をオンにする（既定はオフで、検索結果までを出す。#649）。 */

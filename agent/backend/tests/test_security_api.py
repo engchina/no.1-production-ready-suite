@@ -395,6 +395,7 @@ def test_database_user_login_me_and_logout(auth: ProductionAuth) -> None:
         "agent.runs.operate",
         "menu.agents",
         "menu.chat",
+        "menu.question_templates",
         "menu.runs",
     }
     assert data["allowed_agent_ids"] == ["default"]

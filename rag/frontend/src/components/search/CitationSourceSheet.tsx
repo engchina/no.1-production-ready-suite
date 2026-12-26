@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { EvidenceSourceSheet, EvidenceReader, Skeleton, TimedLoadingState, FormStatus, SourceCarriedOverNotice, SourceVersionStaleNotice, isSourceVersionStale, evidencePreviewFocus, type EvidenceReadingInput } from "@production-ready/ui";
+import { EvidenceSourceSheet, EvidenceReader, SourceDownloadLink, Skeleton, TimedLoadingState, FormStatus, SourceCarriedOverNotice, SourceVersionStaleNotice, isSourceVersionStale, evidencePreviewFocus, type EvidenceReadingInput } from "@production-ready/ui";
 
 import { ApiErrorState } from "@/components/StateViews";
 import { DocumentPreview } from "@/components/documents/DocumentPreview";
@@ -91,9 +91,11 @@ function CitationSourcePreview({ chunk, open, highlight }: { chunk: CitationChun
   }
   const shown = searching && carried.data?.carried_over_from_chunk_id ? carried.data : chunk;
   if (staleIds.includes(shown.chunk_id)) return <SourceVersionStaleNotice />;
-  const body = <CitationSourceBody key={shown.chunk_id} chunk={shown} open={open} highlight={highlight} onStale={onStale} />;
-  if (!shown.carried_over_from_chunk_id) return body;
-  return <div className="flex min-h-0 flex-1 flex-col gap-3"><SourceCarriedOverNotice />{body}</div>;
+  return <div className="flex min-h-0 flex-1 flex-col gap-3">
+    {shown.carried_over_from_chunk_id ? <SourceCarriedOverNotice /> : null}
+    <SourceDownloadLink href={api.documentContentUrl(shown.document_id, { disposition: "attachment" })} />
+    <CitationSourceBody key={shown.chunk_id} chunk={shown} open={open} highlight={highlight} onStale={onStale} />
+  </div>;
 }
 
 /**
@@ -132,7 +134,7 @@ function CitationSourceBody({
   const focus = evidencePreviewFocus(chunk.metadata);
   if (source.data?.is_structured_records || /\.(?:txt|csv|tsv|md|markdown|json|jsonl|xml|html?|eml|log)$/i.test(previewFileName)) {
     // 回答行の対応と原文内の位置は別に判定する。reader の確認済み範囲を表示する。
-    return <EvidenceReader key={`${chunk.document_id}:${chunk.chunk_id}`} readingKey={`${chunk.document_id}:${chunk.chunk_id}`} loadWindow={loadWindow} enabled={open} downloadUrl={recipeId ? api.documentRecipeContentUrl(chunk.document_id, recipeId, { disposition: "attachment" }) : api.documentContentUrl(chunk.document_id, { disposition: "attachment" })} />;
+    return <EvidenceReader key={`${chunk.document_id}:${chunk.chunk_id}`} readingKey={`${chunk.document_id}:${chunk.chunk_id}`} loadWindow={loadWindow} enabled={open} />;
   }
   if (office) {
     if (!recipeId || !chunkSetId) return <FormStatus tone="warning" message={t("search.previewSource.missing")} />;
@@ -157,6 +159,8 @@ function CitationSourceBody({
       highlights={highlight ? focus.highlights : []}
       // テキストの原本は、根拠の抜粋の箇所へ移って強調する（#2512）。
       focusText={highlight ? chunk.text : null}
+      // 原本のダウンロードは、形式によらず上の 1 か所に出す。
+      showFallbackDownload={false}
       className="min-h-0 flex-1"
     />
   );

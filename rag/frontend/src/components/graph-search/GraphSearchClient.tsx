@@ -11,6 +11,8 @@ import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useFileScope, type FileCount, type FileScope, type PickedFile } from "@/components/search/file-scope";
 import { AskChatButton } from "@/components/search/AskChatButton";
+import { CategoryFilterButton } from "@/components/search/CategoryFilter";
+import { useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
 import { FileScopeBar } from "@/components/search/FileScopeBar";
 import { useRequiredSearchInputs } from "@/components/search/useRequiredSearchInputs";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -42,6 +44,7 @@ export function GraphSearchClient() {
       `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
   });
   const files = useFileScope(profileId, scope.data?.file_limit);
+  const categories = useCategoryScope(profileId);
   const kbs = scope.data?.knowledge_bases ?? [];
   const kb = kbs.find((item) => item.id === kbId);
   const unavailable = scope.isSuccess && !!kbId && !kb;
@@ -59,10 +62,11 @@ export function GraphSearchClient() {
     {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
       scope.isPending ? <Skeleton className="h-9 w-48" /> :
       kbs.length === 0 ? <Banner severity="warning" title={t("graph.noScope")} /> :
-        <FilterSelect id="graph-kb" label={t("wiki.search.kb")} value={kbId} defaultValue="" size="sm" width="md"
+        <><FilterSelect id="graph-kb" label={t("wiki.search.kb")} value={kbId} defaultValue="" size="sm" width="md"
           options={[...(unavailable ? [{ value: kbId, label: t("graph.select"), disabled: true }] : []),
             { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({ value: k.id, label: k.name }))]}
-          onValueChange={(id) => { if (id !== kbId) patch({ kbId: id }); }} />)}
+          onValueChange={(id) => { if (id !== kbId) patch({ kbId: id }); }} />
+          <CategoryFilterButton idPrefix="graph" filters={categories.filters} onChange={categories.set} /></>)}
   </>;
   const notes = profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />;
   return <>
@@ -75,6 +79,7 @@ export function GraphSearchClient() {
           workspace={valid ? {
             key: JSON.stringify([profileId, kb?.id, kbs.map((k) => k.id)]),
             files,
+            categories: categories.active,
             names: new Map((kb ? [kb] : kbs).map((item) => [item.id, item.name])),
             scope: { profileId, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") },
           } : undefined} />}
@@ -82,7 +87,7 @@ export function GraphSearchClient() {
   </>;
 }
 
-type Workspace = { scope: Scope; names?: Map<string, string>; files?: FileScope };
+type Workspace = { scope: Scope; names?: Map<string, string>; files?: FileScope; categories?: ActiveCategoryFilters };
 
 /** 質問の欄（1 枚のカード）と結果。欄は対象を選ぶ前から出し、対象を変えても質問の文とフォーカスを保つ（#7146）。 */
 function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required, waiting }: {
@@ -159,9 +164,9 @@ type SearchHandle = { submit: () => void };
 
 const browse: Extract<Operation, { op: "search" }> = { op: "search", mode: "browse", question: "" };
 
-/** `ids` のファイルに絞った検索（空なら全部）。続きの件数は引き継がない。 */
-function within(input: Extract<Operation, { op: "search" }>, ids: string[]): Operation {
-  return { op: "search", mode: input.mode, question: input.question, ...(ids.length && { document_ids: ids }) };
+/** `ids` のファイルと `filters` の分類に絞った検索（空なら全部）。続きの件数は引き継がない。 */
+function within(input: Extract<Operation, { op: "search" }>, ids: string[], filters: ActiveCategoryFilters = {}): Operation {
+  return { op: "search", mode: input.mode, question: input.question, ...(ids.length && { document_ids: ids }), ...(Object.keys(filters).length && { filters }) };
 }
 
 /** 同じ検索の続き（件数だけを増やした要求）か。 */
@@ -188,7 +193,7 @@ function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void
 }
 
 /** 検索の実行と結果。`form` が無ければ（ナレッジベースの図）、開いたときに全体を読む。 */
-function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, screen, form }: Workspace & {
+function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, categories, screen, form }: Workspace & {
   ref?: Ref<SearchHandle>; screen: ReturnType<typeof useGraphFullscreen>; form?: QuestionForm;
 }) {
   const setFace = form?.setFace;
@@ -269,17 +274,17 @@ function GraphWorkspace({ ref, scope, names = new Map<string, string>(), files, 
   function submit(whole: boolean) {
     if (!form || search.isPending || (!whole && !form.query.trim())) return;
     if (whole) form.required.clear();
-    mutate(within(whole ? browse : { op: "search", mode: "question", question: form.query.trim() }, files?.ids ?? []));
+    mutate(within(whole ? browse : { op: "search", mode: "question", question: form.query.trim() }, files?.ids ?? [], categories));
   }
   /** 選んだファイルで、直前の検索をやり直す。経路を出していたときも、元の検索に戻る。 */
   function changeFiles(next: PickedFile[]) {
     const last = search.variables?.op === "search" ? search.variables : lastSearch;
     if (!files || search.isPending) return;
     files.set(next);
-    if (last?.op === "search") mutate(within(last, next.map((file) => file.id)));
+    if (last?.op === "search") mutate(within(last, next.map((file) => file.id), last.filters));
   }
   const asked = previous?.op === "search" && previous.mode === "question" ? previous.question : undefined;
-  const control = files && { scope: files, candidates, onChange: changeFiles, busy: search.isPending,
+  const control = files && { scope: files, candidates, categories: lastSearch?.op === "search" ? lastSearch.filters : undefined, onChange: changeFiles, busy: search.isPending,
     action: scope.profileId && <AskChatButton profileId={scope.profileId} question={asked} /> };
   // 展開と続きは今の結果を保つ操作なので、結果を入れ替える検索（経路を含む）のときだけ前の結果の案内を実行中の表示に替える。
   const sent = search.isPending ? search.variables : undefined;

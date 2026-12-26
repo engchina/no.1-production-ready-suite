@@ -21,6 +21,7 @@ from pr_system_settings.audit_log.router import build_audit_log_router
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
 from pr_system_settings.auth.router import build_auth_router
+from pr_system_settings.question_templates.router import build_question_templates_router
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.oracle import OracleClient
@@ -31,7 +32,7 @@ from app.schemas.search_answer_profile import SearchAnswerProfileSummary
 
 from .dependencies import current_principal, local_debug_principal, request_context
 from .domain import as_principal, as_role
-from .permissions import PERMISSION_CATALOG
+from .permissions import PERMISSION_CATALOG, QUESTION_TEMPLATES_MANAGE
 from .schemas import (
     AccessTargetData,
     CurrentUserData,
@@ -78,6 +79,14 @@ router.include_router(
         menu_labels={
             item.code: item.label for item in PERMISSION_CATALOG if item.code.startswith("menu.")
         },
+    )
+)
+router.include_router(
+    build_question_templates_router(
+        get_service=get_security_service,
+        get_settings=lambda: get_settings(),
+        current_principal=current_principal,
+        manage_permission=QUESTION_TEMPLATES_MANAGE,
     )
 )
 

@@ -1608,6 +1608,11 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   if (at("audit-logs", "page-views")) return { recorded: true };
   if (at("audit-logs")) return { items: [], total: 0, limit: 100, offset: 0, has_next: false };
 
+  // --- 質問テンプレート（3 製品共通。#7273。値を使う spec は question-templates-scenario.ts） ---
+  if (method === "GET" && at("question-templates")) {
+    return { items: [], total: 0, limit: 100, offset: 0, has_next: false, can_manage_shared: true, includes_others: false };
+  }
+
   // --- チャットで選べるモデル（3 製品共通。#7234）。既定は無し（選択を出さない） ---
   if (method === "GET" && at("chat-models")) return [];
 

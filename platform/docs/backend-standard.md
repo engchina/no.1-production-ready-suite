@@ -152,13 +152,17 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
   確かめ直す（RAG の `app/rag/signed_url.py`・`figure_url.py`・`source_preview.py`、`app/api/routes/figures.py`・
   `source_previews.py`）。発行済みの URL を即時に失効させる仕組みは持たず、権限の変更は次に読むときから効く（期限と読むたびの
   確かめ直しが契約。RAG の `docs/rag-architecture.md`「署名つきの URL の契約」。#3252）。
+- 文書の原本の URL（#7268）も同じ署名・期限・確かめ直しで、`purpose` は `document_file`（利用者が承認した操作の後に、呼び出し元の
+  backend が呼ぶ）。違いは、ブラウザではなく backend と外部の MCP クライアントが取るので、MCP の入口に `GET /api/mcp?file=…` で置く
+  こと（Agent の成果物の URL と同じ形。API Gateway の公開の経路を増やさない）。トークンが query に載るため、アクセスログと
+  MCP の呼び出しの記録（`download_url`）で伏せる。
 - 呼び出しの取消（#2691）: 呼び先の `mcp_http_response` は、読み取り専用（`McpTool.read_only`）のツールの `tools/call` の処理中に client の切断（`http.disconnect`）を受けたら、ツールの task を取り消して 499 を返す（SSE の進み具合の応答も次の通知を待たずに止める。ログ `mcp_tool_call_cancelled`）。切れた接続の応答を後で受け取る仕組み（SSE の再開）を持たないので、切断を取消と同じに扱う。書き込みのツールは止めずに最後まで実行する。呼び出し元（Agent）は Run の取消で接続を切り（書き込みのツールは送った後は切らない）、独自の取消の API・`notifications/cancelled` は使わない。呼び先の worker で動くジョブ（NL2SQL の `nl2sql_query` のジョブ）は切断では止まらないため、呼び先はジョブを止めるツール（`nl2sql_cancel_job`。冪等で、終わったジョブは `result` で返す）を持ち、Agent は取り消した Run が始めたジョブにだけそれを送る（#3318）。
 - 呼び出し元の再試行と timeout（#854。Agent の `McpSession`）: 送信前の失敗（接続できない・接続の timeout）と 429 / 503 はどのメッセージも、502 / 504 は状態を変えない手順（`initialize`・`tools/list`）と読み取り専用（`annotations.readOnlyHint=true`）のツールの `tools/call` だけ、上限付きの指数 backoff + jitter（`Retry-After` に従う）で再試行する。書き込みのツールは呼び先に届いた可能性がある失敗（読み取りの timeout・500 / 502 / 504）では再送しない。1 回のツールの呼び出し全体は接続の timeout に収める。呼び先は、副作用のあるツールに `readOnlyHint` を付けない・429 / 503 は処理を始める前にだけ返す（`Retry-After` を付けてよい）こと。
 - ツールの契約（名前・`inputSchema`・`outputSchema`（`McpTool.output_model`。#250）・`annotations`）の正本は `platform/contracts/mcp/<製品>-tools.json`（#248。Agent の外部向けのツールは `agent-tools.json`。#1874）。3 製品の `tests/test_mcp_contract.py` が実装と一致を、Agent の `tests/test_product_mcp.py` が組み込み Skill の使うツールが契約にあることと、契約どおりの fake の MCP（`tests/mcp_support.py`）の引数が契約（必須の項目・項目の名前）と合うことを確かめる。ツールを変えたら呼び先の製品で `UPDATE_MCP_CONTRACT=1 uv run pytest tests/test_mcp_contract.py` で契約を書き直し、Agent のテストも通す。
 
 ## 「AI 活用」の下の機能のデータの見え方（#1889・#1954・#3244）
 
-3 製品のサイドナビの「AI 活用」の下の機能（RAG: チャット・RAG 検索・実行履歴、NL2SQL: チャット・SQL 生成・SQL 直接実行・SQL から質問・実行履歴、Agent: チャット・実行履歴と、ナビに出さない承認の画面）は、**system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で扱う。判定は `pr_system_settings.auth.visibility` の関数に 1 つだけ置き、製品はそれを使う。
+3 製品のサイドナビの「AI 活用」の下の機能（3 製品共通の質問テンプレートの「個人」〔#7273〕、RAG: チャット・RAG 検索・実行履歴、NL2SQL: チャット・SQL 生成・SQL 直接実行・SQL から質問・実行履歴、Agent: チャット・実行履歴と、ナビに出さない承認の画面）は、**system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で扱う。判定は `pr_system_settings.auth.visibility` の関数に 1 つだけ置き、製品はそれを使う。
 
 - system_admin は SYSTEM_ADMIN のロールを持つ利用者（構成管理者 `system_admin` と local のローカル利用者を含む）。`can_view_all_users_data(principal)` が判定する。製品の管理権限（`agent.admin`・`rag.feedback.manage` など）やメニュー権限は、全員を見る理由にしない。
 - 一覧は backend の SQL / store の条件で絞る（`owner_filter_user_uuid(principal)`。None は絞らない）。画面で隠すだけにしない。
@@ -439,6 +443,17 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 - **自動の削除**: 監査ログの書き手の thread が 1 日 1 回、CSV に無くて無効にしてから 30 日を過ぎたユーザーを消す。
 - **未発行のパスワード**: 取り込んだユーザーは hash の代わりに `!` を持ち、どのパスワードでもログインできない（応答と時間は、存在しないユーザーと同じ）。一括発行の API は 1 回 50 人まで（hash の計算に時間がかかる）で、画面が分けて送る。まとめての発行は、無効な人・自分のパスワードに変えた人・初期管理者・操作者が管理できない人を飛ばし、ほかの人への発行は止めない。
 - **監査**: 取り込みは 1 人 1 行、発行は対象のログイン ID を残す。監査ログには、そのときの所属も残る。
+
+### 質問テンプレート（#7273）
+
+決定は [D-7273](../../docs/decisions/D-7273-question-templates.md)。処理は `pr_system_settings.question_templates`（3 製品が `build_question_templates_router` で同じ API を持つ）、保存は共通の表 `PLATFORM_QUESTION_TEMPLATES`。
+
+- **共通と個人**: `OWNER_USER_UUID` が NULL の行は「共通」、値のある行はその利用者の「個人」。共通の作成・変更・削除は製品の `*.question_templates.manage`（無ければ 403）、個人は「AI 活用」の見え方の規則（他人は 404、system_admin は閲覧と削除だけ）。
+- **選ぶための一覧**: `GET /api/question-templates?usable=true` は、system_admin にも「共通」と自分の「個人」だけを返す。管理の画面（`usable` なし）は見える範囲の全部を返す。並びは名前の順。
+- **変更の衝突**: 更新は本文の `version`、削除は `If-Match` で確かめ、違えば 409。
+- **出力**: `GET /api/question-templates/export`（絞り込みの全件）と `/{template_id}/export`。`format` は `docx` / `csv`。CSV は `pr_system_settings.csv_export`（監査ログの CSV と同じ BOM と式の無害化）。
+- **監査**: 登録・更新・削除・ダウンロードを残す。本文と、個人のテンプレートの名前は残さない。
+- 共通の表なので、どの製品の初期化でも作り、システムテーブルの再作成では消さない。
 
 ### 軌跡の本文を記録するか（#3901）
 

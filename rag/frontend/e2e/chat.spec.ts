@@ -18,7 +18,9 @@ import {
 } from "./_chat-progress";
 
 import {
+  chooseCategories,
   expectNoPageOverflow,
+  mockCategories,
   mockDatabaseReady,
   mockLocalAuth,
   openAnswerProcessDetails,
@@ -886,6 +888,57 @@ async function mockFileScope(page: Page, first: object[], options: { limit?: num
   return { sent, restored };
 }
 
+test("分類で絞った質問は、開き直しても分類が分かる（#7271）", { tag: "@responsive" }, async ({ page }) => {
+  await openPersistedConversation(page, page.viewportSize()!.width, [
+    { ...userMessage, filters: { large_category: '[["経理"],["人事"]]', middle_category: "申請" } }, assistantMessage,
+  ]);
+  await expect(page.getByTestId("chat-category-scope")).toHaveText("分類「経理、人事 / 申請」の中を検索");
+  await expectNoPageOverflow(page);
+});
+
+/** 分類「経理」で絞った会話で、資料を 1 件選び、同じ質問を送り直す。送った本文を返す。 */
+async function resendWithCategory(page: Page, method: string, submit: string, before = async () => {}) {
+  const first = [
+    { ...userMessage, content: reviewQuestion },
+    { ...assistantMessage, content: firstAnswer, citations: originalHits },
+  ];
+  await mockCategories(page);
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  const { sent } = await mockFileScope(page, first);
+  await page.getByTestId("chat-category-button").click();
+  const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
+  await chooseCategories(sheet, "大分類", "経理");
+  await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  await before();
+  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
+  await drawer.getByRole("radio", { name: method }).check();
+  await drawer.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await drawer.getByRole("button", { name: submit, exact: true }).click();
+  await expect(page.getByText(nextAnswer, { exact: true })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  return sent;
+}
+
+test("「選んだ資料だけで回答」は分類の選択を外し、次の質問も分類で狭めない（D-7271）", { tag: "@responsive" }, async ({ page }) => {
+  const sent = await resendWithCategory(page, "選んだ資料だけで回答", "選んだ資料で再回答");
+  expect(sent[0]).not.toHaveProperty("filters");
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: すべて");
+  await page.locator("#chat-composer").fill("合成の次の質問");
+  await page.getByTestId("chat-run-stop").click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ content: "合成の次の質問", file_scope: { method: "only", selected: [{ document_id: "doc-a" }] } });
+  expect(sent[1]).not.toHaveProperty("filters");
+  await expectNoPageOverflow(page);
+});
+
+test("「ほかの資料も探して回答」は分類の選択を残して送る（D-7271）", { tag: "@responsive" }, async ({ page }) => {
+  const sent = await resendWithCategory(page, "ほかの資料も探して回答", "資料を探して再回答");
+  expect(sent[0]).toMatchObject({ filters: { large_category: "経理" }, file_scope: { method: "mix", selected: [{ document_id: "doc-a" }] } });
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理");
+});
+
 test("解決しなかったを直ちに保存し、資料を選んで同じ質問を送り直す", { tag: "@responsive" }, async ({ page }, testInfo) => {
   let feedbackPayload: Record<string, unknown> | null = null;
   let legacyReads = 0;
@@ -968,6 +1021,50 @@ test("解決しなかったを直ちに保存し、資料を選んで同じ質�
   await list.getByRole("button", { name: "戻す", exact: true }).click();
   await expect(notice).toHaveCount(0);
   expect(restored).toEqual([["doc-b"]]);
+});
+
+test("外した資料の案内・選んだファイル・回答するモデルが同時に出ても、会話の欄に重ならない（#7284 の残課題）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockChatModels(page);
+  const first = [
+    { ...userMessage, content: reviewQuestion },
+    { ...assistantMessage, content: firstAnswer, citations: originalHits },
+  ];
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  await mockFileScope(page, first);
+  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
+  await drawer.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true }).click();
+  await expect(page.getByText(nextAnswer, { exact: true })).toBeVisible();
+  const box = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+  const measure = async (notice: Locator) => {
+    await expect(notice).toBeVisible();
+    await expect(page.getByTestId("chat-selected-files")).toBeVisible();
+    await expect(page.getByTestId("chat-model-row")).toBeVisible();
+    const panel = page.getByRole("region", { name: "チャット", exact: true });
+    const log = await box(panel.getByRole("log"));
+    expect(log.height).toBeGreaterThan(100);
+    expect((await box(notice)).top).toBeGreaterThanOrEqual(log.bottom);
+    expect((await box(panel.getByRole("button", { name: "送信", exact: true }))).bottom).toBeLessThanOrEqual((await box(panel)).bottom);
+    await expectNoPageOverflow(page);
+  };
+  await measure(page.getByTestId("chat-excluded-sources"));
+  if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ fullPage: true, animations: "disabled", path: `${process.env.RAG_E2E_SCREENSHOT_DIR}/rag-chat-notices-${testInfo.project.name}.png` });
+  // 編集の案内が増えても同じ。
+  await page.getByRole("button", { name: "編集してやり直す" }).first().click();
+  const editing = page.getByTestId("chat-question-edit");
+  await expect(editing).toBeVisible();
+  const log = await box(page.getByRole("log"));
+  expect((await box(editing)).top).toBeGreaterThanOrEqual(log.bottom);
+});
+
+test("編集中の「ほかの資料も探して回答」は、編集の前の分類で送る", async ({ page }) => {
+  const sent = await resendWithCategory(page, "ほかの資料も探して回答", "資料を探して再回答", () =>
+    page.getByRole("button", { name: "編集してやり直す" }).click(),
+  );
+  expect(sent[0]).toMatchObject({ filters: { large_category: "経理" } });
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理");
 });
 
 test("編集中に資料を選んで送り直すと、編集する質問のモデルを使わない", async ({ page }) => {

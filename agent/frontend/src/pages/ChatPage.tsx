@@ -74,6 +74,8 @@ import {
   formatDisplayDateTime,
 } from "@production-ready/ui";
 
+import { QuestionTemplatePicker } from "@production-ready/system-settings";
+import { questionTemplatesApi } from "@/lib/security-api";
 import {
   oldestCreated,
   ApiError,
@@ -117,6 +119,7 @@ import { ToolCallArguments } from "@/pages/shared/page-helpers";
 import { processFailureLabels, runFailure } from "@/lib/process-failure";
 import { useCapabilities } from "@/lib/permissions";
 import { answerNoticeText, runFileArtifacts } from "@/lib/run-artifacts";
+import { TaskSteps } from "@/components/chat/TaskSteps";
 import { toolProgressTable } from "@/components/chat/ToolProgressTable";
 import { runProgressSteps } from "@/lib/run-history";
 import { useRunTraceProgress } from "@/lib/run-trace-progress";
@@ -1022,7 +1025,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 onStop={stop}
                 running={stoppable}
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
-                options={<ChatModelSelect selection={modelSelection} disabled={stoppable} />}
+                options={
+                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                    <QuestionTemplatePicker
+                      api={questionTemplatesApi}
+                      product="agent"
+                      value={draft}
+                      onInsert={setDraft}
+                      textareaRef={composerRef}
+                      disabled={agentsLoading}
+                    />
+                    <ChatModelSelect selection={modelSelection} disabled={stoppable} />
+                  </div>
+                }
                 disabled={agentsLoading}
                 label={t("chat.composer.label")}
                 placeholder={t("chat.composer.placeholder")}
@@ -1435,6 +1450,7 @@ function RunChatTurn({
         <ConfirmationRecordBubble key={record.key} record={record} testId={`chat-confirmation-record-${record.key}`} />
       ))}
       <ChatAnswer live progress={<>
+        <TaskSteps run={run} active={stoppable} />
         {/*
           処理の段階（考えている・ツールの呼び出し・承認待ち・回答の作成。#1147）。共通のイベントの配信で更新し（#1359）、
           完了後は回答の上に「処理の経過（N ステップ・M 秒）」を閉じて出す（実行中は開く。#2096 / #2121 / #2265。共有の ChatProgress。
@@ -1603,7 +1619,7 @@ function RunChatTurn({
                 <p className="break-words">
                   <MessageText text={t("chat.approval.message", { tool: approval.tool_call.name })} />
                 </p>
-                <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
+                <ToolCallArguments call={approval.tool_call} />
                 {canDecide ? (
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" icon={Check} disabled={deciding} onClick={() => onDecide(approval, true)}>

@@ -136,6 +136,7 @@ from app.features.agent.skills import (
     RAG_CHAT_SKILL_ID,
     RAG_SEARCH_AND_DATA_SKILL_ID,
     RAG_SEARCH_SKILL_ID,
+    REGISTERED_FILES_SKILL_ID,
     STRUCTURED_DATA_QUERY_SKILL_ID,
     XLSX_CREATE_SKILL_ID,
     PinnedSkill,
@@ -149,6 +150,7 @@ from app.features.agent.support_task import (
     abandoned_run_consumption,
     with_abandoned_consumption,
 )
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.tool_grounding import POLICY_ANNOTATE, UngroundedAnswerPolicy
 from app.features.agent.tools import (
     ToolCall,
@@ -542,6 +544,11 @@ class AgentNotPublishedError(ValueError):
 
 AGENT_UNPUBLISHED_MESSAGE = (
     "公開していない業務 Agent は実行できません。公開してから使ってください。"
+)
+
+
+AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE = (
+    "公開していない変更があるため、業務 Agent の画面でモデルを変更して公開してください。"
 )
 
 
@@ -1459,7 +1466,7 @@ def run_history_turn(run: RunState, answer: str) -> ChatHistoryTurn:
     """
     tool_names: list[str] = []
     for step in run.steps:
-        name = step.tool_call.name if step.tool_call is not None else ""
+        name = step.tool_call.name if is_work_call(step.tool_call) else ""
         if name and name not in tool_names:
             tool_names.append(name)
     return ChatHistoryTurn.of(
@@ -1810,6 +1817,9 @@ class AgentRuntimeRepositoryContract(Protocol):
     def publish_skill_updates(
         self, agent_id: str, *, note: str = "", published_by: str | None = None
     ) -> tuple[AgentProfile, int]: ...
+    def switch_agent_model(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile: ...
     def set_published_version(self, agent_id: str, version: int) -> AgentProfile: ...
     def delete_agent(self, agent_id: str) -> None: ...
     def storage_health(self) -> RuntimeStorageHealth: ...
@@ -4791,6 +4801,41 @@ class AgentRuntimeRepository:
             }
         )
 
+    def switch_agent_model(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile:
+        """下書きのモデルだけを変え、新しい版として公開する（#7235）。
+
+        公開していない変更がある業務 Agent は、確かめていない下書きを公開しないよう ValueError。
+        """
+        with self._lock:
+            return self._switch_agent_model_locked(
+                agent_id,
+                from_model_id=from_model_id,
+                to_model_id=to_model_id,
+                published_by=published_by,
+            )
+
+    def _switch_agent_model_locked(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        if agent.has_unpublished_changes():
+            raise ValueError(AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE)
+        if agent.model_id != from_model_id:
+            raise ValueError("モデルは、ほかの操作で変更されています。")
+        # 公開できない業務 Agent の下書きだけを変えて残さない。
+        self._validate_agent_skills(agent.skill_ids)
+        agent.model_id = to_model_id
+        agent.draft_updated_at = _now()
+        return self._publish_agent_locked(
+            agent_id,
+            note=f"モデルの切り替え（{from_model_id} → {to_model_id}）",
+            published_by=published_by,
+        )
+
     def publish_skill_updates(
         self, agent_id: str, *, note: str = "", published_by: str | None = None
     ) -> tuple[AgentProfile, int]:
@@ -5438,6 +5483,19 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
         """別のプロセスの Run をそろえてから公開する（使われている版を消さない。#4172）。"""
         return self._storage_transition(
             lambda: self._publish_agent_locked(agent_id, note=note, published_by=published_by)
+        )
+
+    def switch_agent_model(
+        self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
+    ) -> AgentProfile:
+        """別のプロセスの変更をそろえてから判定し、公開する（#7235）。"""
+        return self._storage_transition(
+            lambda: self._switch_agent_model_locked(
+                agent_id,
+                from_model_id=from_model_id,
+                to_model_id=to_model_id,
+                published_by=published_by,
+            )
         )
 
     def publish_skill_updates(
@@ -7036,7 +7094,7 @@ def _builtin_agents() -> list[AgentProfile]:
     RAG だけの Agent は RAG の回答をそのまま返し（スキルの宣言）、データつきの Agent はモデルが
     RAG の回答と業務データの値を合わせる。回答の書き方は RAG の検索・回答プロファイルが決める。
     ファイル作成アシスタント（#5837・#5867）はファイルを作るスキルだけを持つ（内容は会話と添付から。
-    MCP 接続を使わない）。調査・分析アシスタント（#7265・#7267）は、資料の調査・添付のレビュー・
+    MCP 接続を使わない）。調査・分析アシスタント（#7265・#7267・#7268）は、資料の調査・レビュー・
     集計・ファイルの作成を 1 つの依頼で続けられるように、そのスキルをまとめて持つ。
     データの範囲はどれも空（利用者が使えるすべてのプロファイルから選ぶ）。
     """
@@ -7117,16 +7175,18 @@ def _builtin_agents() -> list[AgentProfile]:
             id=RESEARCH_ANALYSIS_AGENT_ID,
             name="調査・分析アシスタント",
             description=(
-                "社内の資料を問いに分けて繰り返し調べ、添付した資料を観点に沿ってレビューし、"
-                "添付の Excel・CSV を集計して表とグラフで示し、結果を Word・Excel などのファイルに"
-                "もする業務 Agent。業務データの照会はしない。"
+                "社内の資料を問いに分けて繰り返し調べ、添付か登録済みの資料を観点に沿って"
+                "レビューし、Excel・CSV を集計して表とグラフで示し、結果を Word・Excel などの"
+                "ファイルにもする業務 Agent。業務データの照会はしない。"
             ),
             instructions=(
                 "## Step 1: 依頼に合う手順を選ぶ\n"
                 "依頼を読み、使うスキルの手順を決める。\n"
                 "- 社内の資料を調べる依頼は、深い調査の手順で答える。\n"
-                "- 添付した資料の誤り・抜け・改善案を求める依頼は、資料レビューの手順で答える。\n"
-                "- 添付した Excel・CSV の集計・分析は、データ分析の手順で答える。\n"
+                "- 資料の誤り・抜け・改善案を求める依頼は、資料レビューの手順で答える。\n"
+                "- Excel・CSV の集計・分析は、データ分析の手順で答える。\n"
+                "- 登録済みの資料を名前で指定した依頼は、登録済みの資料の手順で資料を用意してから、"
+                "上の手順に進む。\n"
                 "- ほかの計算は、コマンドの実行で求める。\n"
                 "- 1 つの依頼に複数の作業があれば、前の結果を使う順に進め、最後に 1 つの回答に"
                 "まとめる。\n"
@@ -7136,6 +7196,7 @@ def _builtin_agents() -> list[AgentProfile]:
                 DEEP_RESEARCH_SKILL_ID,
                 DOCUMENT_REVIEW_SKILL_ID,
                 DATA_ANALYSIS_SKILL_ID,
+                REGISTERED_FILES_SKILL_ID,
                 COMMAND_RUN_SKILL_ID,
                 *_FILE_CREATE_SKILL_IDS,
             ],

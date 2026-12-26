@@ -17,6 +17,7 @@ from app.config import EvaluationSuite, ReasoningEffortOverride
 from app.schemas.search import (
     SEARCH_TOP_K_MAX,
     SearchDiagnostics,
+    SearchFilters,
     format_search_id_filter,
     normalize_query_text,
     normalize_search_filters,
@@ -934,7 +935,7 @@ class EvaluationRunRequest(BaseModel):
         le=SEARCH_TOP_K_MAX,
         json_schema_extra=search_top_k_schema,
     )
-    filters: dict[str, str] = Field(default_factory=dict)
+    filters: SearchFilters = Field(default_factory=dict)
     knowledge_base_ids: list[str] = Field(default_factory=list, max_length=200)
     thresholds: EvaluationThresholds | None = None
     suite: EvaluationSuiteName | None = None

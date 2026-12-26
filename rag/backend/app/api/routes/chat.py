@@ -278,7 +278,7 @@ def _selected_ids(message: StoredMessage) -> tuple[str, ...]:
 def _visible_file_scope(
     message: StoredMessage, readable: set[str] | None
 ) -> ChatFileScopeRecord | None:
-    if message.file_scope is None:
+    if message.file_scope is None or "method" not in message.file_scope:
         return None
     record = ChatFileScopeRecord.model_validate(message.file_scope)
     record.selected_documents = [
@@ -288,6 +288,14 @@ def _visible_file_scope(
     ]
     record.selected = [item.file_name for item in record.selected_documents]
     return record
+
+
+def _saved_filters(message: StoredMessage) -> dict[str, str]:
+    """質問の検索を絞った分類（検索の範囲の記録に一緒に持つ。#7271）。"""
+    filters = (message.file_scope or {}).get("filters")
+    if not isinstance(filters, dict):
+        return {}
+    return {str(key): str(value) for key, value in filters.items()}
 
 
 def _to_chat_message(
@@ -324,6 +332,7 @@ def _to_chat_message(
         created_at=message.created_at,
         clarification=_saved_clarification(message),
         file_scope=_visible_file_scope(message, readable_documents),
+        filters=_saved_filters(message),
         # 回答に付けた注意書き（終わった回答だけ。#2405）。
         notice=message.answer_notice if message.status == "COMPLETE" else None,
         sent_by_owner=sent_by_owner,
@@ -1211,7 +1220,7 @@ async def _prepare_chat_turn(
     # 選ばなかった資料は会話の除外に足す。ほかは通常の送信と同じ。
     excluded = await _excluded_in_branch(oracle, conversation_id, branch)
     file_scope = request.file_scope
-    scope_filters: dict[str, str] = {}
+    scope_filters: dict[str, str] = dict(request.filters)
     required_documents: list[str] = []
     file_scope_record: dict[str, object] | None = None
     if file_scope is not None:
@@ -1249,7 +1258,7 @@ async def _prepare_chat_turn(
                     ]
                 ),
             ]
-        scope_filters = scoped_filters({}, searched_ids, sorted(excluded))
+        scope_filters = scoped_filters(scope_filters, searched_ids, sorted(excluded))
         required_documents = selected_ids if file_scope.method == "mix" else []
         file_scope_record = ChatFileScopeRecord(
             method=file_scope.method,
@@ -1258,6 +1267,8 @@ async def _prepare_chat_turn(
         ).model_dump(mode="json", exclude={"selected_documents"})
         # 表示用の名前と対になる照合情報。応答には含めない。
         file_scope_record["selected_document_ids"] = selected_ids
+    if request.filters:
+        file_scope_record = {**(file_scope_record or {}), "filters": request.filters}
     (
         effective_request,
         effective_settings,

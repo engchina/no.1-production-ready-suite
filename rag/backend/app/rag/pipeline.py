@@ -116,6 +116,7 @@ from app.rag.support_guide_runtime import (
 )
 from app.rag.trace_bodies import trace_body_capture
 from app.rag.trace_store import AnswerTrace, operation_trace_parent
+from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS
 from app.schemas.common import JsonValue
 from app.schemas.search import (
     RetrievedChunk,
@@ -854,7 +855,8 @@ class RagPipeline:
             if required := set(request.required_document_ids):
                 # 必ず根拠に渡す文書（資料の再検索の「選んだ資料に追加して探す」。#6051）。
                 # その文書に絞った同じ検索（回答は作らない）を先に流し、根拠を本体の検索の根拠に
-                # 足す。工程の知らせは本体の検索だけが出す。
+                # 足す。工程の知らせは本体の検索だけが出す。分類の条件は掛けない（選んだ資料が
+                # 分類の外でも必ず渡す。見る権限の条件は残る。#7271）。
                 # ponytail: 直列に流す。遅ければ Wiki の経路と同じく本体の検索と並行にする。
                 found = await answer_engine(
                     [chunk for chunk in attachment_chunks if chunk.document_id in required]
@@ -862,7 +864,11 @@ class RagPipeline:
                     request.model_copy(
                         update={
                             "filters": {
-                                **request.filters,
+                                **{
+                                    key: value
+                                    for key, value in request.filters.items()
+                                    if key not in CLASSIFICATION_CATEGORY_KEYS
+                                },
                                 "include_document_ids": json.dumps(sorted(required)),
                             },
                             "required_document_ids": [],

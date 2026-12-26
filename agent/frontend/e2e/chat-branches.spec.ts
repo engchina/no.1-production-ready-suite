@@ -1,5 +1,6 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
+import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import type { Page } from "@playwright/test";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -254,4 +255,53 @@ test("実行の詳細から、その実行の分岐を開く", async ({ page, mo
   await expect(turns(page)).toHaveCount(3);
   expect(calls.selects).toEqual([]);
   await expect(page).toHaveURL(/\/chat$/);
+});
+
+test("手順の一覧と承認は、その質問の分岐にだけ出る", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const files = { document_id: "doc-1", file_name: "合成の目標.csv" };
+  const { server, open } = await setup(page, mockApi, {
+    last: {
+      status: "waiting_approval",
+      steps: [
+        {
+          id: "steps-1", run_id: "q-4", kind: "tool", status: "completed", started_at: MOCK_NOW, completed_at: MOCK_NOW,
+          tool_call: { name: "task_steps_write", arguments: { steps: ["合成の手順 1", "合成の手順 2"] } },
+          tool_result: { name: "task_steps_write", success: true, output: { shown: 2 } },
+        },
+      ],
+      approvals: [
+        {
+          id: "approval-1", run_id: "q-4", step_id: "step-2", status: "pending", reason: "承認が必要です。", created_at: MOCK_NOW,
+          tool_call: { name: "sandbox_run", arguments: { command: "echo synthetic", registered_files: [files] } },
+        },
+      ],
+    },
+  });
+  server.add("やり直した質問", "root");
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  const approve = page.getByRole("button", { name: "承認して実行" });
+  await expect(page.getByTestId("task-steps")).toContainText("合成の手順 2");
+  await expect(turns(page)).toContainText(files.file_name);
+  await expect(approve).toBeVisible();
+  await page.getByRole("button", { name: "前の質問を表示" }).click();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(page.getByTestId("task-steps")).toHaveCount(0);
+  await expect(approve).toHaveCount(0);
+  await page.getByRole("button", { name: "次の質問を表示" }).click();
+  await expect(approve).toBeVisible();
+  await expect(page.getByTestId("task-steps")).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("編集中に入れた質問テンプレートは、編集した質問として送る", async ({ page, mockApi }) => {
+  await mockQuestionTemplates(page);
+  const { calls, open } = await setup(page, mockApi);
+  await open();
+  await edit(page, 0).click();
+  const body = await replaceWithQuestionTemplate(page, expect);
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await expect.poll(() => calls.sends).toHaveLength(1);
+  expect(calls.sends[0]).toMatchObject({ goal: body, parent_run_id: "root", model_id: "model-b" });
+  await expect(turns(page)).toHaveCount(1);
 });

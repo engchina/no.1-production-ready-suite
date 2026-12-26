@@ -34,7 +34,7 @@ updated: 2026-12-07
 ## 2. 共通前提
 
 - UI 表示言語は日本語を前提にする。
-- `AI 活用` のメニューは、メニュー権限（`menu.chat`・`menu.query`・`menu.direct_sql`・`menu.sql_to_question`・`menu.history`）ごとに表示する。権限の無いメニューはサイドナビに出ず、URL を直接開くと権限なしの画面（`/forbidden`）へ移る。
+- `AI 活用` のメニューは、メニュー権限（`menu.chat`・`menu.query`・`menu.direct_sql`・`menu.sql_to_question`・`menu.question_templates`〔`menu.chat`・`menu.query` が含む〕・`menu.history`）ごとに表示する。権限の無いメニューはサイドナビに出ず、URL を直接開くと権限なしの画面（`/forbidden`）へ移る。
 - SQL の実行（`POST /api/nl2sql/execute`）は `nl2sql.sql.execute` が必要で、`menu.query` と `menu.direct_sql` が継承する（`menu.sql_to_question`・`menu.history` は継承しない）。
 - 旧 action 権限の `search.view`・`search.execute` は、保存済みのロールの権限を読むときに今の `menu.*` へ正規化される（`app/security/permissions.py` の `LEGACY_PERMISSION_ALIASES`）。新しいロールには `menu.*` を付ける。
 - `SELECT SQL を実行` は `/api/nl2sql/execute` を使う。管理 DDL/DML の `/api/nl2sql/db-admin/execute` とは別の SELECT-only 境界である。SQL 生成の画面は SQL を job（`POST /api/nl2sql/jobs`）で生成して実行し、`/api/nl2sql/preview`・`/api/nl2sql/execute` を呼ばない。

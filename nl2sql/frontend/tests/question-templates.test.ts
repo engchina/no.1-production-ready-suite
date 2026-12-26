@@ -8,12 +8,8 @@ import {
 } from "../src/features/nl2sql/questionTemplates.ts";
 
 test("すべてのテンプレートが対象テーブル行を持つ穴埋め形式である", () => {
-  assert.equal(QUESTION_TEMPLATES.length, 5);
-  assert.deepEqual(QUESTION_TEMPLATES[0], {
-    labelKey: "nl2sql.question.template.default",
-    body: "",
-  });
-  for (const template of QUESTION_TEMPLATES.slice(1)) {
+  assert.equal(QUESTION_TEMPLATES.length, 4);
+  for (const template of QUESTION_TEMPLATES) {
     assert.match(template.body, /^対象テーブル/);
     assert.match(template.body, /抽出項目：|集計内容/);
     assert.ok(template.body.includes("抽出条件："));
@@ -27,7 +23,7 @@ test("すべてのテンプレートが対象テーブル行を持つ穴埋め�
 test("テンプレ本文の全ラベルは解析用スロットラベル一覧に含まれる(単一ソース契約)", () => {
   // GeneratedSqlPanel はこの一覧でテンプレ質問を解析する。
   // テンプレ本文とラベル一覧が乖離すると解釈表示が壊れるため、同一ファイルで管理し整合を固定する。
-  for (const template of QUESTION_TEMPLATES.slice(1)) {
+  for (const template of QUESTION_TEMPLATES) {
     for (const line of template.body.split("\n")) {
       const label = line.replace(/：$/, "");
       assert.ok(

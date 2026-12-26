@@ -45,6 +45,7 @@ import {
 } from "@/lib/api";
 import { QueryState, listCountLabels, collapsedListLabels } from "@/components/ListViews";
 import { useAuth } from "@/components/security/AuthProvider";
+import { TaskSteps } from "@/components/chat/TaskSteps";
 import { toolProgressTable } from "@/components/chat/ToolProgressTable";
 import { AnswerFeedback } from "@/components/chat/AnswerFeedback";
 import { OutcomeBadge } from "@/components/chat/AnswerReview";
@@ -350,6 +351,7 @@ export function RunDetail({
         }
         timeline={
           <>
+            <TaskSteps key={`steps-${run.id}`} run={run} active={CANCELLABLE_RUN_STATUSES.includes(run.status)} />
             <RunTimelineSection
               loadCallBody={progress.loadCallBody}
               status={commonRunStatus(run.status)}
@@ -473,7 +475,7 @@ function ApprovalsSection({ run }: { run: RunState }) {
             <StatusBadge {...approvalStatusView(approval.status)} />
             {approval.status === "pending" && isCommandTool(approval.tool_call.name) ? (
               <div className="min-w-0 basis-full">
-                <ToolCallArguments name={approval.tool_call.name} value={approval.tool_call.arguments} />
+                <ToolCallArguments call={approval.tool_call} />
               </div>
             ) : null}
           </li>

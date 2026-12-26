@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { t } from "@/lib/i18n";
 import { useWorkspaceState } from "@/lib/workspace-state";
+import type { ActiveCategoryFilters } from "./category-filter";
 
 /** 原文のファイル。`id` は文書 ID（Graph・Wiki・チャットの引用で同じ）。名前を出せないときは null。 */
 export type PickedFile = { id: string; name: string | null };
@@ -29,8 +30,6 @@ export function useFileScope(profileId: string, limit: number | undefined) {
   useEffect(() => { if (stale) setSaved(none); }, [stale, setSaved]);
   const files = useMemo(() => saved.profileId === profileId ? saved.files.slice(0, limit) : [], [saved, profileId, limit]);
   const chosen = useMemo(() => new Set(files.map((file) => file.id)), [files]);
-  /** 選んでいないファイルだけのものか（何も選んでいなければ、いつも false）。 */
-  const outside = useCallback((ids: readonly string[]) => chosen.size > 0 && ids.every((id) => !chosen.has(id)), [chosen]);
   const ids = useMemo(() => files.map((file) => file.id), [files]);
   /** 選択を変える。続く検索の後に、フォーカスを欄へ戻す。 */
   const set = (next: PickedFile[]) => {
@@ -44,10 +43,12 @@ export function useFileScope(profileId: string, limit: number | undefined) {
     returning.current = undefined;
     return true;
   }, []);
-  return { files, ids, chosen, outside, limit, set, takeFocus };
+  return { files, ids, chosen, limit, set, takeFocus };
 }
 export type FileScope = ReturnType<typeof useFileScope>;
 /** 選択と、選択を変えて検索し直す操作。`candidates` は、いまの対象で検索に当たったファイル。 */
 export type FileScopeControl = { scope: FileScope; candidates: FileCount[]; onChange: (files: PickedFile[]) => void; busy: boolean;
+  /** 出ている結果を絞った分類の条件（検索の要求の `filters`）。 */
+  categories?: ActiveCategoryFilters;
   /** 欄の右端に置く操作（「チャットで質問する」）。 */
   action?: ReactNode };

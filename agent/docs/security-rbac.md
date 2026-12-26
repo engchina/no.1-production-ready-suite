@@ -73,6 +73,7 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 | 実行権限 | `agent.runs.operate` | 業務 Agent の実行 | operator | チャットと、Run の作成・取消・再開・再実行（閲覧を含む） | 実行履歴・チャット |
 | 実行権限 | `agent.approvals.decide` | 承認の判断 | approver | 自分の Run の承認・却下（閲覧を含む。ほかの利用者の Run の承認は system_admin だけ。#1889・#1928） | 承認 |
 | 管理権限 | `agent.agents.build` | 自分の業務 Agent の作成 | （なし） | 自分の業務 Agent（個人の業務 Agent）の作成・編集・下書きで実行・評価・公開・削除と、共有の申請（#2523）。ほかの業務 Agent・スキル・設定は変えられない。持ち主の判定は router | 業務 Agent・品質評価（と、業務 Agent の実行） |
+| 管理権限 | `agent.question_templates.manage` | 共通の質問テンプレートの管理 | （なし） | 3 製品で共有する「共通」の質問テンプレートの作成・変更・削除（#7273）。個人用は、この権限が無くても作れる | 質問テンプレート |
 | 管理権限 | `agent.admin` | Agent 管理 | admin | 業務 Agent・スキル・運用設定の変更とすべての操作（システム設定のメニューも暗黙に含む）。対象範囲の制限なし | 権限管理・安全チェック・ユーザー管理・ロール管理以外のすべてのメニュー（API キーは含む。`permissions.py` の `_ADMIN_MENUS`） |
 
 ### メニュー権限（`agent/frontend` のナビと同じ並び）
@@ -81,7 +82,7 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 
 | グループ | コード |
 |---|---|
-| AI 活用 | `menu.chat`（チャット。`agent.runs.operate` が含む。#768）/ `menu.runs`（実行履歴）/ `menu.approvals`（承認。画面はナビに出さず URL `/approvals` で開く。#5834） |
+| AI 活用 | `menu.chat`（チャット。`agent.runs.operate` が含む。#768）/ `menu.question_templates`（質問テンプレート。`menu.chat` が含む。「個人」の見え方は 3 製品共通の規則。#7273）/ `menu.runs`（実行履歴）/ `menu.approvals`（承認。画面はナビに出さず URL `/approvals` で開く。#5834） |
 | Agent 構築 | `menu.agents`（業務 Agent）/ `menu.skills`（スキル）/ `menu.automations`（自動実行。#784） |
 | 改善・運用 | `menu.evaluation`（品質評価。#776。評価の Run は始めた利用者の Run なので、業務 Agent の対象範囲も確かめる。下書きの評価は下書きの実行と同じく `agent.admin` だけで、それ以外の利用者の既定は公開中の版。#2522） / `menu.feedback`（フィードバック。#774。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ。チャットの回答の評価は `agent.runs.operate` を持つ会話の本人が付け、管理者の評価（`PUT /api/runs/{id}/admin-review`）は `agent.admin` がだれの回答にも本人の評価とは別に付ける） / `menu.usage`（利用状況。#772。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ）|
 | セキュリティ設定 | `menu.security_permissions`（権限管理）/ `menu.settings_guardrail`（安全チェック。3 製品で共通の設定。#5062） |

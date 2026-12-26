@@ -1,6 +1,7 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
-import { expectNoPageOverflow, mockLocalAuth } from "./_helpers";
+import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
+import { chooseCategories, expectNoPageOverflow, mockCategories, mockLocalAuth } from "./_helpers";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
@@ -38,6 +39,7 @@ async function setup(
       ...(turn.id === blocked ? { status: "ERROR", content: "安全チェックで止めました。" } : {}),
       previous_branch_id,
       next_branch_id,
+      filters: turn.id === "q-1" ? { large_category: "経理" } : {},
       ...(turn.id === "q-1" ? { attachments: [attachment("att-1", "合成の表.csv"), attachment("att-2", "期限切れ.csv")] } : {}),
     };
   };
@@ -188,6 +190,33 @@ test("編集をやめると、入力欄を編集の前に戻す", async ({ page 
   expect(calls.sends[0].attachment_ids).toBeUndefined();
 });
 
+test("編集すると元の質問の分類とテンプレートの文で送り、やめると編集の前の分類に戻す", { tag: "@responsive" }, async ({ page }) => {
+  await mockQuestionTemplates(page);
+  const { calls, open } = await setup(page);
+  await mockCategories(page);
+  await open();
+  const category = page.getByTestId("chat-category-button");
+  await category.click();
+  const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
+  await chooseCategories(sheet, "大分類", "総務");
+  await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  await edit(page, 0).click();
+  await expect(category).toHaveText("分類: 経理");
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(category).toHaveText("分類: 総務");
+  // 分類の無い質問を編集すると、外れる。
+  await edit(page, 1).click();
+  await expect(category).toHaveText("分類: すべて");
+  await edit(page, 0).click();
+  const body = await replaceWithQuestionTemplate(page, expect);
+  await expect(page.getByTestId("chat-question-edit")).toBeVisible();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await expect.poll(() => calls.sends).toHaveLength(1);
+  expect(calls.sends[0]).toMatchObject({ content: body, parent_message_id: "root", filters: { large_category: "経理" } });
+  await expect(turns(page)).toHaveCount(1);
+  await expectNoPageOverflow(page);
+});
+
 test("別のタブで分岐を変えても、出している分岐のまま続ける", async ({ page }) => {
   const { server, calls, open } = await setup(page);
   await open();
@@ -263,7 +292,11 @@ test("往復の数が同じ分岐へのリンクでも、その回答を出す",
   await expect(turns(page).first()).toContainText("1 つ目の質問");
   await expect(page.locator("#message-q-1-answer")).toBeInViewport();
   await send(page, "続きの質問");
-  await expect(turns(page).last().getByText("「続きの質問」の回答")).toBeInViewport();
+  await expect(turns(page).last()).toContainText("「続きの質問」の回答");
+  // 会話の欄は末尾のまま（狭い画面では、送信のボタンへ動いたページの上にある）。
+  await expect
+    .poll(() => page.getByRole("log").evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight))
+    .toBeLessThan(2);
 });
 
 test("分岐の切り替えが終わるまで、質問を送らない", async ({ page }) => {
@@ -306,6 +339,7 @@ test("編集中は、送れなかった質問を再送信できない", async ({
     route.fulfill({ status: 503, json: { data: null, error_messages: ["送れませんでした。"], warning_messages: [] } }),
   );
   await open();
+  await expect(turns(page)).toHaveCount(3);
   await send(page, "続きの質問");
   const resend = page.getByTestId("chat-send-failure").getByRole("button");
   await expect(resend).toBeEnabled();

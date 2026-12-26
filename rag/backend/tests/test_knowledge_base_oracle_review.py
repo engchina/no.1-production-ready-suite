@@ -117,8 +117,9 @@ async def test_remove_last_membership_moves_document_to_default() -> None:
     membership_lookup = pool.connection.calls[2]
     assert "FROM rag_document_knowledge_bases" in membership_lookup.statement
     assert "FOR UPDATE" in membership_lookup.statement
-    assert len(pool.connection.many_calls) == 1
-    inserted = pool.connection.many_calls[0]
+    inserted, touched = pool.connection.many_calls
+    # 所属を変えた時刻を残す（一覧の「更新日時」。#7271）。
+    assert "SET info_updated_at = SYSTIMESTAMP" in touched.statement
     assert "INSERT INTO rag_document_knowledge_bases" in inserted.statement
     assert inserted.rows[0]["knowledge_base_id"] == "kb-default"
     assert inserted.rows[0]["document_id"] == "doc-1"
@@ -141,7 +142,7 @@ async def test_remove_membership_with_other_memberships_only_deletes() -> None:
 
     await client.remove_document_from_knowledge_base("kb-1", "doc-1")
 
-    assert not pool.connection.many_calls
+    assert not any("INSERT" in call.statement for call in pool.connection.many_calls)
     assert "DELETE FROM rag_document_knowledge_bases" in pool.connection.calls[-1].statement
 
 

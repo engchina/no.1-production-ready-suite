@@ -105,6 +105,7 @@ from app.rag.trace_store import (
     run_trace_source,
     trace_snapshot,
 )
+from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS
 from app.schemas.common import ApiResponse, Page
 from app.schemas.search import (
     AnswerRecordDetail,
@@ -471,8 +472,10 @@ async def _resolve_query_context(
                 "exclude_document_ids" in effective_request.filters
                 or "include_document_ids" in effective_request.filters
                 or effective_request.required_document_ids
+                or (flow != BASIC_FLOW and _narrowed_by_category(effective_request))
             ):
-                # 資料の再検索・再回答にも、元のプロファイルの用語と同義語を渡す。
+                # 資料の再検索・再回答にも、元のプロファイルの用語と同義語を渡す。分類で絞った
+                # チャットの質問も、ファイルを選んだ質問と同じ扱いにする（D-7188・D-7271）。
                 settings = settings.model_copy(
                     update={
                         "rag_runtime_knowledge": runtime_knowledge or {},
@@ -585,6 +588,10 @@ async def _resolve_query_context(
         # 登録済みQ&Aは検索・回答プロファイルごと。プロファイルの無い検索では選べない。
         raise HTTPException(status_code=422, detail=APPROVED_FAQ_NOT_FOUND_MESSAGE)
     return request, settings, None, None
+
+
+def _narrowed_by_category(request: SearchRequest) -> bool:
+    return any(key in request.filters for key in CLASSIFICATION_CATEGORY_KEYS)
 
 
 async def _selected_approved_faq(

@@ -66,6 +66,9 @@ ALL_TOOLS = [
     "rag_read_document",
     "rag_read_section",
     "rag_grep",
+    # 名前で探す・Excel と CSV の原本を渡す（#7268。`tests/test_document_files.py`）。
+    "rag_find_documents",
+    "rag_get_document_file",
     "rag_wiki_search",
     "rag_graph_search",
     "rag_graph_get_entity",
@@ -172,6 +175,8 @@ def test_initialize_and_tools_list_follow_user_permissions(auth: ProductionAuth)
         "rag_read_document",
         "rag_read_section",
         "rag_grep",
+        "rag_find_documents",
+        "rag_get_document_file",
     ]
     # チャットだけの利用者は rag_chat と、推薦・根拠の読み取りを使える（#5339）。
     assert _tool_names(_token(chatter.user_uuid)) == [
@@ -183,6 +188,8 @@ def test_initialize_and_tools_list_follow_user_permissions(auth: ProductionAuth)
         "rag_read_document",
         "rag_read_section",
         "rag_grep",
+        "rag_find_documents",
+        "rag_get_document_file",
     ]
     assert _tool_names(_token(viewer.user_uuid)) == []
     assert _tool_names(_token(admin.user_uuid)) == ALL_TOOLS

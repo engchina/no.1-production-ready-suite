@@ -162,7 +162,7 @@ describe("版の失効（#4092）", () => {
   it("版の失効は案内だけを出し、エラーと再試行と本文の操作を出さず、取り直さない", async () => {
     const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
     const load = vi.fn().mockRejectedValue(apiFailure(409, "source_stale"));
-    await act(async () => { root.render(<EvidenceReader readingKey="d1:old" loadWindow={load} downloadUrl="/synthetic" />); await settle(); });
+    await act(async () => { root.render(<EvidenceReader readingKey="d1:old" loadWindow={load} />); await settle(); });
     const notice = host.querySelector('[data-testid="source-version-stale-notice"]');
     expect(notice?.textContent).toContain(STALE_TEXT);
     expect(notice?.querySelector('[role="status"]')).not.toBeNull();

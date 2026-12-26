@@ -1,3 +1,4 @@
+import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
@@ -235,4 +236,17 @@ test("実行の詳細から、その実行の分岐を開く", async ({ page }) 
   await expect(turns(page)).toHaveCount(3);
   expect(calls.selects).toEqual([]);
   await expect(page).toHaveURL(/\/chat$/);
+});
+
+test("編集中に入れた質問テンプレートは、編集した質問として送る", async ({ page }) => {
+  await mockQuestionTemplates(page);
+  const { calls, open } = await setup(page);
+  await open();
+  await edit(page, 0).click();
+  const body = await replaceWithQuestionTemplate(page, expect);
+  await page.getByRole("button", { name: "送信", exact: true }).click();
+  await confirmChatRequirement(page);
+  await expect.poll(() => calls.sends).toHaveLength(1);
+  expect(calls.sends[0]).toMatchObject({ question: body, retry_conversation_id: expect.any(String) });
+  await expect(turns(page)).toHaveCount(1);
 });

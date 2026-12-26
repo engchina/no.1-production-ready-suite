@@ -31,6 +31,11 @@ from pr_system_settings.model_test_input import (
     MODEL_TEST_VISION_PROMPT,
     model_test_text_context,
 )
+from pr_system_settings.model_usage import (
+    ModelUsage,
+    ModelUsageSource,
+    build_model_usage_router,
+)
 from pr_system_settings.oci import build_oci_router
 from pr_system_settings.oracle_credential import (
     OciSigningMaterial,
@@ -60,6 +65,7 @@ from app.clients.oracle import (
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
 from app.env_file import locked_env_file, replace_env_file
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
+from app.features.nl2sql.service import nl2sql_service
 from app.features.settings.system_schema import SystemSchemaError, system_schema_manager
 from app.features.settings.system_schema_runtime import reset_system_schema_runtime
 from app.readiness import deepsec_readiness
@@ -71,6 +77,7 @@ from app.schemas.settings import (
     SystemTablesStatusData,
 )
 from app.security.dependencies import current_principal
+from app.security.permissions import PROFILE_MANAGE_PERMISSION
 from app.security.service import get_security_service
 from app.settings import (
     MODEL_SETTINGS_STORE,
@@ -102,6 +109,21 @@ router.include_router(
         get_settings=lambda: get_settings(),
         store=MODEL_SETTINGS_STORE,
         run_model_test=lambda settings, request: _run_model_settings_test(settings, request),
+    )
+)
+# モデルを使っている所の一覧（#7235）。NL2SQL の参照は業務プロファイルの Select AI のモデル。
+# 変更はデータベースへの反映が要るので、まとめての切り替えはしない。
+router.include_router(
+    build_model_usage_router(
+        get_settings=lambda: get_settings(),
+        store=MODEL_SETTINGS_STORE,
+        sources=[
+            ModelUsageSource(
+                kind="nl2sql_profile",
+                label="業務プロファイル",
+                list_usages=lambda request: _profile_model_usages(request),
+            )
+        ],
     )
 )
 
@@ -292,6 +314,28 @@ def initialize_system_tables(
             headers=exc.retry_headers,
         )
     return ApiResponse(data=SystemTablesStatusData.model_validate(data))
+
+
+async def _profile_model_usages(request: Request) -> list[ModelUsage] | None:
+    """Select AI のモデルを使っている業務プロファイル（共有 router の hook。#7235）。"""
+    if not current_principal(request).has_permission(PROFILE_MANAGE_PERMISSION):
+        return None
+    default_model = get_settings().nl2sql_select_ai_model.strip()
+    return [
+        ModelUsage(
+            id=profile.id,
+            name=profile.name,
+            model_id=model_id,
+            blocked_reason=(
+                "データベースへの反映が必要なため、業務プロファイルの画面で"
+                "「LLM Model」を変更してください。"
+            ),
+            # Select AI のモデルは登録モデルから選ばない（自由入力）。
+            registered_only=False,
+        )
+        for profile in await run_in_threadpool(nl2sql_service.list_profiles)
+        if (model_id := profile.select_ai_config.model.strip() or default_model)
+    ]
 
 
 async def _run_model_settings_test(
