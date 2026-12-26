@@ -1268,7 +1268,8 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
   }
 
   return (
-    <div className="flex flex-wrap gap-1.5">
+    // 列が多く幅が足りないときも、10 文字ほどの名前のチップを折らない幅を残す（チップのある行だけが列を広げる。#7271）。
+    <div className="flex flex-wrap gap-1.5 md:min-w-[11rem]">
       {knowledgeBases.map((knowledgeBase) => (
         // 名前は切らずにチップの中で折り返す（#6337。共有のチップは #6344）。
         <InfoChip key={knowledgeBase.id} size="sm" className="font-medium text-fg">
