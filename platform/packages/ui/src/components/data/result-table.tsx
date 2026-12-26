@@ -236,7 +236,10 @@ const LONG_VALUE_CHARS = 40;
 /** 全行の表で、これより長い値には最小幅を持たせ、これ以下の値は折り返さない（狭い画面で列が 1〜2 字ずつに潰れない。#4822）。 */
 const SHORT_VALUE_CHARS = 8;
 
-/** セルの表示。NULL は斜体・淡色の「NULL」（色だけに頼らない）、`preview` は 1 行で省略して title に全文。 */
+/**
+ * セルの表示。値の枠は inline-block にして、最大幅より広い列でもセルの寄せ（数値は右）に従わせる（#7245）。
+ * NULL は斜体・淡色の「NULL」（色だけに頼らない）、`preview` は 1 行で省略して title に全文。
+ */
 export function ResultCell({
   value,
   variant = "full",
@@ -256,7 +259,7 @@ export function ResultCell({
     return (
       // 省略する幅は sm 以上で 32rem（全角で約 37 字。シートの最大幅と同じ）。狭い画面は表の中の横スクロールを短くするため 20rem のまま（#4822）。
       // data-clip-allowed: 先頭の行だけを見せる下見。全文は「全件を見る」の結果の表で読める（#6320）。
-      <span className="block max-w-[20rem] truncate sm:max-w-[32rem]" title={text} data-clip-allowed="">
+      <span className="inline-block max-w-[20rem] truncate align-top sm:max-w-[32rem]" title={text} data-clip-allowed="">
         {text}
       </span>
     );
@@ -280,14 +283,14 @@ function FullResultCell({ text, expandLabel, collapseLabel }: { text: string; ex
     return () => observer.disconnect();
   }, [long, expanded]);
   return (
-    <div>
+    <div className="inline-block max-w-[32rem] align-top">
       <span
         id={id}
         ref={textRef}
         // data-clip-allowed: 6 行を超えたセルはその場の「全文を表示」で開ける（#6320）。
         data-clip-allowed=""
         className={cn(
-          "block max-w-[32rem] [overflow-wrap:anywhere]",
+          "block [overflow-wrap:anywhere]",
           text.length > SHORT_VALUE_CHARS ? "whitespace-pre-wrap" : "whitespace-pre",
           long ? "min-w-[16rem]" : text.length > SHORT_VALUE_CHARS && "min-w-[8rem]",
           long && !expanded && "line-clamp-6"
