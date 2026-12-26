@@ -45,15 +45,18 @@ class _ServiceStatusAccessFilter(logging.Filter):
         )
 
 
-# 図・原文のプレビューを開く署名つきの URL（`/api/figures/{token}`・
-# `/api/source-previews/{token}/…`。#1311・#2389）のトークン。access log には残さない。
-_FIGURE_TOKEN_PATH = re.compile(r"(/api/(?:figures|source-previews)/)[^/?#\s\"]+")
-_SIGNED_URL_PREFIXES = ("/api/figures/", "/api/source-previews/")
+# 図・原文のプレビュー・文書の原本の署名つきの URL（`/api/figures/{token}`・
+# `/api/source-previews/{token}/…`・`/api/mcp?file=…`。#1311・#2389・#7268）のトークン。
+# access log には残さない。
+_FIGURE_TOKEN_PATH = re.compile(
+    r"(/api/(?:figures|source-previews)/|/api/mcp\?(?:[^#\s\"]*&)?file=)[^/?#&\s\"]+"
+)
+_SIGNED_URL_PREFIXES = ("/api/figures/", "/api/source-previews/", "/api/mcp?")
 FIGURE_TOKEN_MASK = "{token}"  # nosec B105 - ログで伏せた後の表記で秘密ではない
 
 
 class _FigureTokenAccessFilter(logging.Filter):
-    """図・原文のプレビューの URL のトークンを access log で伏せる（行は落とさない）。"""
+    """署名つきの URL のトークンを access log で伏せる（行は落とさない）。"""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple) and len(record.args) == 5:

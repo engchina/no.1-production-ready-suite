@@ -58,6 +58,7 @@ def test_builtin_skill_ids_are_in_display_order() -> None:
         "deep-research",
         "document-review",
         "data-analysis",
+        "registered-files",
     )
 
 

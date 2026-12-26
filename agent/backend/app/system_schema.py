@@ -38,6 +38,7 @@ from pr_system_settings.auth.migrations import (
 )
 from pr_system_settings.auth.store import PLATFORM_AUTH_TABLES, OracleAuthStore
 from pr_system_settings.chat_attachments import CHAT_ATTACHMENT_TABLES
+from pr_system_settings.question_templates.records import QUESTION_TEMPLATE_TABLES
 from pr_system_settings.system_schema import (
     IGNORED_APPLY_CODES,
     IGNORED_DROP_CODES,
@@ -902,6 +903,7 @@ PRESERVED_TABLES: tuple[str, ...] = (
     *PLATFORM_AUTH_TABLES,
     "PLATFORM_TRACE_RECORDING_SETTINGS",
     *AUDIT_LOG_TABLES,
+    *QUESTION_TEMPLATE_TABLES,
     *CHAT_ATTACHMENT_TABLES,
     *TRACE_SPAN_TABLES,
     *TRACE_BODY_TABLES,

@@ -33,7 +33,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
 
+from fastapi import Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .errors import SecurityMigrationRequired, missing_security_migration_object
@@ -485,6 +487,46 @@ def normalize_public_base_url(value: str) -> str:
     if not re.fullmatch(r"https?://[^\s/?#]+", text):
         return ""
     return text
+
+
+# API Gateway が転送のときに付ける、その製品の Gateway の公開の URL（#6486。terraform の
+# `oci_apigateway_deployment.mcp` が上書きで付ける）。
+GATEWAY_MCP_URL_HEADER = "X-Prs-Mcp-Public-Url"
+_GATEWAY_NETLOC = re.compile(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
+
+
+def _gateway_mcp_url(value: str, product: ApiKeyProduct) -> str | None:
+    """Gateway の header の URL（https・その製品の MCP の入口の path の形だけ。ほかは None）。"""
+    parts = urlsplit(value.strip())
+    if (
+        parts.scheme != "https"
+        or not _GATEWAY_NETLOC.fullmatch(parts.netloc)
+        or not re.fullmatch(rf"(?:/[A-Za-z0-9._~-]+)*/{product}/api/mcp", parts.path)
+        or parts.query
+        or parts.fragment
+    ):
+        return None
+    return f"https://{parts.netloc}{parts.path}"
+
+
+def mcp_public_url(request: Request, product: ApiKeyProduct, public_base_url: str) -> str:
+    """ファイルの URL の起点にする、製品の MCP の入口の URL（#6484・#6486・#7268）。
+
+    Gateway 経由なら Gateway の header の URL（公開の CA の証明書のホスト）、Compute へ直接来た
+    呼び出しは共通の `PLATFORM_PUBLIC_BASE_URL` の `/<製品>/api/mcp`（API キーの画面の接続先と同じ
+    形）、それも無ければ要求を受けた URL（設定の無いローカルの開発）。
+
+    header は Compute へ直接来た呼び出し元も付けられるが、値は同じ呼び出し元へ返す URL のホストに
+    しか使わない（認可・ほかの利用者へ渡すものには使わない。偽っても、呼び出し元が自分で URL を
+    書き換えるのと同じ）。取得の可否は、呼び先が URL の中身と権限で確かめる。
+    """
+    gateway = _gateway_mcp_url(request.headers.get(GATEWAY_MCP_URL_HEADER, ""), product)
+    if gateway:
+        return gateway
+    base = normalize_public_base_url(public_base_url)
+    if base:
+        return f"{base}/{product}/api/mcp"
+    return str(request.url.replace(query="", fragment="")).rstrip("/")
 
 
 class ApiKeyCreated(BaseModel):

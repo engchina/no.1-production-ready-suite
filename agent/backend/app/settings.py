@@ -398,7 +398,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     agent_artifact_file_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
     # 外部の MCP クライアントが成果物のファイルを取る短い URL（#6484・#6486。`mcp_file_url`）の期限
     # （秒。既定 15 分）。URL のホストは、API Gateway 経由なら Gateway、Compute へ直接来た呼び出しは
-    # PLATFORM_PUBLIC_BASE_URL（`mcp_server._mcp_public_url`）。
+    # PLATFORM_PUBLIC_BASE_URL（`mcp_public_url`）。
     agent_mcp_file_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
 
     @property

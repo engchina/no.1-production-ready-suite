@@ -1,4 +1,5 @@
 import { mockAuditLogs } from "../../../../platform/packages/ui/e2e/audit-log-scenario";
+import { mockQuestionTemplates } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { inspectButtonContract } from "../../../../platform/packages/ui/e2e/button-contract";
 import { checkPageContract } from "../../../../platform/packages/ui/e2e/page-contract";
 import { checkAccountTabs, checkFieldLayout, checkMedia, menuSurface } from "../../../../platform/packages/ui/e2e/accessibility-contract";
@@ -104,6 +105,7 @@ async function mockFallbackApi(page: Page) {
 async function mockMainScreens(page: Page) {
   await mockDatabaseGateReady(page);
   await mockAuditLogs(page);
+  await mockQuestionTemplates(page);
   await page.route("**/api/settings/trace-recording", (route) =>
     route.fulfill({ json: { data: { enabled: false, updated_at: null }, error_messages: [], warning_messages: [] } }),
   );
@@ -163,6 +165,7 @@ const SCREENS: Screen[] = [
   { path: "/query" },
   { path: "/direct-sql" },
   { path: "/sql-to-question" },
+  { path: "/question-templates" },
   { path: "/history" },
   { path: "/db-admin-chat" },
   { path: "/admin-sql" },

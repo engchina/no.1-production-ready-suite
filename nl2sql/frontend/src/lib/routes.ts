@@ -5,6 +5,7 @@ import {
   CHAT_ATTACHMENT_SETTINGS_PATH,
   GUARDRAIL_SETTINGS_PATH,
   AUDIT_LOGS_PATH,
+  QUESTION_TEMPLATES_PATH,
   TRACE_RECORDING_SETTINGS_PATH,
   SYSTEM_SETTINGS_PATHS,
   USER_ROLE_PATHS,
@@ -51,6 +52,7 @@ export const APP_ROUTES = {
   // チャットの添付（設定は製品ごと。#2517）
   settingsChatAttachments: CHAT_ATTACHMENT_SETTINGS_PATH,
   settingsAuditLogs: AUDIT_LOGS_PATH,
+  questionTemplates: QUESTION_TEMPLATES_PATH,
   settingsTraceRecording: TRACE_RECORDING_SETTINGS_PATH,
   // ユーザー管理・ロール管理は3製品共通（platform の共有パッケージ。#206）。
   securityUsers: USER_ROLE_PATHS.users,

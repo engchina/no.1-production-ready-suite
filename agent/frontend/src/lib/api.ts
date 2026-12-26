@@ -76,6 +76,9 @@ import type {
   ModelSettingsPayload,
   ModelSettingsTestRequest,
   ModelSettingsTestResult,
+  ModelUsagesData,
+  ModelUsageSwitchPayload,
+  ModelUsageSwitchResult,
 } from "@production-ready/system-settings";
 export type {
   OciConfigField,
@@ -191,6 +194,8 @@ export interface ToolCall {
   trace_id?: string;
   /** 業務 Agent のデータの範囲を当てた記録（#1378。範囲が効かなければ null）。 */
   data_scope?: ToolCallDataScope | null;
+  /** 渡す登録済みの資料のうち、同じ名前の別の資料と見分ける説明（文書 ID → 説明。#7268）。 */
+  registered_file_notes?: Record<string, string> | null;
   /** 外部への書き込みの論理操作の ID（#2601。副作用のあり得る呼び出しだけ）。 */
   operation_key?: string | null;
 }
@@ -2522,6 +2527,16 @@ export const api = {
   testModelSettings: (body: ModelSettingsTestRequest) =>
     request<ModelSettingsTestResult>(
       "/api/settings/model/test",
+      jsonBody(body),
+    ),
+  listModelUsages: (modelId: string, options: SettingsRequestOptions = {}) =>
+    request<ModelUsagesData>(
+      `/api/settings/model/usages?model_id=${encodeURIComponent(modelId)}`,
+      { signal: options.signal },
+    ),
+  switchModelUsages: (body: ModelUsageSwitchPayload) =>
+    request<{ results: ModelUsageSwitchResult[] }>(
+      "/api/settings/model/usages/switch",
       jsonBody(body),
     ),
 

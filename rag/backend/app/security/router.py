@@ -21,6 +21,7 @@ from pr_system_settings.audit_log.router import build_audit_log_router
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
 from pr_system_settings.auth.router import build_auth_router
+from pr_system_settings.question_templates.router import build_question_templates_router
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.oracle import OracleClient
@@ -31,7 +32,13 @@ from app.schemas.search_answer_profile import SearchAnswerProfileSummary
 
 from .dependencies import current_principal, local_debug_principal, request_context
 from .domain import as_principal, as_role
-from .permissions import DOCUMENTS_VIEW, MENU_FILE_LIST, PERMISSION_BY_CODE, PERMISSION_CATALOG
+from .permissions import (
+    DOCUMENTS_VIEW,
+    MENU_FILE_LIST,
+    PERMISSION_BY_CODE,
+    PERMISSION_CATALOG,
+    QUESTION_TEMPLATES_MANAGE,
+)
 from .schemas import (
     AccessTargetData,
     CurrentUserData,
@@ -84,6 +91,14 @@ router.include_router(
             # 閲覧だけの利用者が開くのも、同じ「文書インデックス」の画面（#7272）。
             DOCUMENTS_VIEW: PERMISSION_BY_CODE[MENU_FILE_LIST].label,
         },
+    )
+)
+router.include_router(
+    build_question_templates_router(
+        get_service=get_security_service,
+        get_settings=lambda: get_settings(),
+        current_principal=current_principal,
+        manage_permission=QUESTION_TEMPLATES_MANAGE,
     )
 )
 

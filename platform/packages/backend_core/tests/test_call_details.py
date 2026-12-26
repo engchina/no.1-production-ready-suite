@@ -29,6 +29,11 @@ def test_snapshot_is_copied_bounded_and_redacted_before_clipping() -> None:
         "headers": {"Authorization": "private-auth"},
         "image_url": "data:image/png;base64,private-image",
         "text": {"format": {"type": "json_schema"}},
+        # 文書の原本を取る短命の URL（トークンが query に載る。#7268）。
+        "file": {
+            "file_name": "synthetic.csv",
+            "download_url": "https://x.test/?file=private-token",
+        },
     }
     snapshot = call_input(request)
     request["input"] = "changed"
@@ -36,9 +41,10 @@ def test_snapshot_is_copied_bounded_and_redacted_before_clipping() -> None:
     assert "schema" in dumped and "schema_" not in dumped
     assert all(
         secret not in json.dumps(dumped)
-        for secret in ["private-key", "private-auth", "private-image", "changed"]
+        for secret in ["private-key", "private-auth", "private-image", "private-token", "changed"]
     )
     assert "synthetic-input" in snapshot.input.text
+    assert "synthetic.csv" in snapshot.input.text
     assert snapshot.output.status == "not_recorded"
     long = call_content({"input": "x" * 100000, "password": "private-password"})
     assert long.status == "truncated" and len(long.text) <= 64000

@@ -63,6 +63,8 @@ import {
 } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
+import { QuestionTemplatePicker } from "@production-ready/system-settings";
+import { questionTemplatesApi } from "@/lib/security-api";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
 import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
@@ -2010,13 +2012,24 @@ export function ChatClient() {
                   }
                   options={
                     <>
-                      <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
-                      {searchAnswerProfileId ? (
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      {/* 質問を書き始める入口 → 検索の範囲 → 回答するモデル（選べるときだけ出る）→ 個人用の資料。先頭は 3 製品で同じ。 */}
+                      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                        <QuestionTemplatePicker
+                          api={questionTemplatesApi}
+                          product="rag"
+                          value={composer}
+                          onInsert={setComposer}
+                          textareaRef={composerRef}
+                          disabled={searchAnswerProfileLoading}
+                        />
+                        {searchAnswerProfileId ? (
                           <CategoryFilterButton idPrefix="chat" filters={categories.filters} onChange={categories.set} disabled={answerInProgress || sending} />
+                        ) : null}
+                        <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                        {searchAnswerProfileId ? (
                           <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={answerInProgress || sending} testId="chat-personal-documents-switch" />
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
                       {selectedFiles.files.length ? (
                         <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
                           <SelectedSources

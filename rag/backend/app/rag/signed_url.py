@@ -1,8 +1,9 @@
-"""ブラウザが開く短命・対象に縛った署名つきの URL のトークン（図 #1311・原文のプレビュー #2389）。
+"""短命・対象に縛った署名つきの URL のトークン（図 #1311・原文のプレビュー #2389・原本 #7268）。
 
 Agent の画面（ブラウザ）は RAG の Cookie を持たないため、Agent の backend が MCP の
 ``rag_read_source`` で URL を受け取り、画面はその URL で図・原文のページを開く。用途ごとの
-中身は ``figure_url`` と ``source_preview`` が決め、署名・検証はこの module が共通に行う。
+中身は ``figure_url``・``source_preview``・``document_file_url`` が決め、署名・検証はこの
+module が共通に行う。
 
 - トークンは HMAC-SHA256 の署名（stateless）。プロセスのメモリに置かないので、複数の
   worker・再起動でも検証できる。中身は用途ごとの対象（利用者・文書・chunk・版など）と
@@ -12,8 +13,10 @@ Agent の画面（ブラウザ）は RAG の Cookie を持たないため、Agen
   しないので、URL のトークンをサービストークンとして使うこと（またはその逆）も、別の用途の
   トークンとして使うこともできない。鍵が無い・短いときは URL を作らず、読み取りも拒否する
   （fail closed）。
-- トークンは URL の path に置く（query に載せない）。読み取りのたびに、署名に加えて今の
-  権限・版を確かめ直す（``app.api.routes.figures``・``app.api.routes.source_previews``）。
+- ブラウザが開く URL は、トークンを path に置く（query に載せない）。原本は backend と外部の
+  MCP クライアントが取るので、MCP の入口の query に置き、ログで伏せる。読み取りのたびに、
+  署名に加えて今の権限・版を確かめ直す（``app.api.routes`` の ``figures``・
+  ``source_previews``・``mcp``）。
   トークンは「読んでよい対象」を縛るだけで、権限は持たない。
 """
 

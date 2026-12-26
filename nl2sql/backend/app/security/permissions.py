@@ -58,6 +58,8 @@ SAMPLE_DATA_MANAGE_PERMISSION = "nl2sql.sample_data.manage"
 LEARNING_MATERIAL_MANAGE_PERMISSION = "nl2sql.learning_material.manage"
 SYSTEM_STATUS_READ_PERMISSION = "nl2sql.system_status.read"
 PERSISTENCE_RECOVER_PERMISSION = "nl2sql.persistence.recover"
+# 質問テンプレート（3 製品で共有。質問を入力する画面の権限が含む。#7273）。
+QUESTION_TEMPLATES_MANAGE_PERMISSION = "nl2sql.question_templates.manage"
 
 
 # メニュー権限のグループ・名前・並び順は左のナビ（frontend の nav-config.ts と、
@@ -69,13 +71,19 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "menu.chat",
         "AI 活用",
         "チャット",
-        implies=(QUERY_GENERATE_PERMISSION, PROFILE_READ_PERMISSION, SCHEMA_READ_PERMISSION),
+        implies=(
+            QUERY_GENERATE_PERMISSION,
+            PROFILE_READ_PERMISSION,
+            SCHEMA_READ_PERMISSION,
+            "menu.question_templates",
+        ),
     ),
     _menu_permission(
         "menu.query",
         "AI 活用",
         "SQL 生成",
         implies=(
+            "menu.question_templates",
             QUERY_GENERATE_PERMISSION,
             SQL_EXECUTE_PERMISSION,
             FEEDBACK_WRITE_PERMISSION,
@@ -95,6 +103,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "SQL から質問を生成",
         implies=(PROFILE_READ_PERMISSION, SCHEMA_READ_PERMISSION),
     ),
+    _menu_permission("menu.question_templates", "AI 活用", "質問テンプレート"),
     _menu_permission("menu.history", "AI 活用", "実行履歴"),
     # DB 管理チャット（#2264）。全種類の SQL を生成・実行できるので、既定はどのロールにも付けない
     # （system_admin だけが使える）。付与は「自分の持つ権限だけを付与できる」規則で越権を防ぐ。
@@ -373,6 +382,14 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "参照権限",
         "システム状態参照",
         "NL2SQL の永続化状態や診断情報を参照できます。",
+    ),
+    _permission(
+        QUESTION_TEMPLATES_MANAGE_PERMISSION,
+        "管理権限",
+        "共通の質問テンプレートの管理",
+        "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
+        "（個人用のテンプレートは、この権限が無くても作れます）。",
+        implies=("menu.question_templates",),
     ),
     _permission(
         PERSISTENCE_RECOVER_PERMISSION,
@@ -764,6 +781,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/model"): _SETTINGS_MODEL,
     ("PATCH", "/settings/model"): _SETTINGS_MODEL,
     ("POST", "/settings/model/test"): _SETTINGS_MODEL,
+    # モデルを使っている所の名前は、処理の中で業務プロファイルの管理の権限も確かめる（#7235）。
+    ("GET", "/settings/model/usages"): _SETTINGS_MODEL,
+    ("POST", "/settings/model/usages/switch"): _SETTINGS_MODEL,
     # ---- システム設定: システムテーブル ----
     ("GET", "/settings/database/system-tables"): _allowed("menu.settings_system_tables"),
     ("POST", "/settings/database/system-tables/initialize"): _allowed(
@@ -784,6 +804,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- 運用設定: チャットの添付（設定は製品ごと。#2517） ----
     ("GET", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
+    # 質問テンプレート。共通の変更の権限は router が確かめる（#7273）。
+    ("GET", "/question-templates"): _allowed("menu.question_templates"),
+    ("POST", "/question-templates"): _allowed("menu.question_templates"),
+    ("GET", "/question-templates/export"): _allowed("menu.question_templates"),
+    ("GET", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
+    ("PATCH", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
+    ("DELETE", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
+    ("GET", "/question-templates/{template_id}/export"): _allowed("menu.question_templates"),
     ("GET", "/audit-logs"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/export.csv"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/{log_id}"): _allowed("menu.audit_logs"),

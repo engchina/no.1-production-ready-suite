@@ -43,11 +43,13 @@ from app.features.agent.skills import (
     RAG_CHAT_SKILL_ID,
     RAG_SEARCH_AND_DATA_SKILL_ID,
     RAG_SEARCH_SKILL_ID,
+    REGISTERED_FILES_SKILL_ID,
     STRUCTURED_DATA_QUERY_SKILL_ID,
     XLSX_CREATE_SKILL_ID,
     FinalAnswerTool,
     skill_registry,
 )
+from app.features.agent.task_steps import TASK_STEPS_TOOL
 from app.features.agent.templates import AGENT_TEMPLATES
 from app.features.agent.xlsx_tool import XLSX_CREATE_TOOL
 
@@ -169,6 +171,7 @@ FILE_BUILTIN: dict[str, tuple[str, list[str]]] = {
             DEEP_RESEARCH_SKILL_ID,
             DOCUMENT_REVIEW_SKILL_ID,
             DATA_ANALYSIS_SKILL_ID,
+            REGISTERED_FILES_SKILL_ID,
             COMMAND_RUN_SKILL_ID,
             *FILE_CREATE_SKILL_IDS,
         ],
@@ -242,7 +245,12 @@ def test_builtin_agents_use_mcp_connections_of_their_skills() -> None:
     # ファイル作成アシスタントは MCP 接続（RAG・NL2SQL）を使わない。
     assert requirements("file-create") == {}
     # 調査・分析アシスタントは RAG だけに接続する（業務データの照会はしない。#7265）。
-    assert control_plane_tools("research-analysis") == [SANDBOX_RUN_TOOL, *FILE_CREATE_TOOLS]
+    # 手順の一覧は、複数の手順を扱うスキルを持つここにだけ渡る（#7266）。
+    assert control_plane_tools("research-analysis") == [
+        TASK_STEPS_TOOL,
+        SANDBOX_RUN_TOOL,
+        *FILE_CREATE_TOOLS,
+    ]
     assert requirements("research-analysis") == {
         "rag": {
             "rag_search",
@@ -250,6 +258,10 @@ def test_builtin_agents_use_mcp_connections_of_their_skills() -> None:
             "rag_list_search_answer_profiles",
             "rag_grep",
             "rag_read_section",
+            # 登録済みの資料を名前で探して読む（#7268）。
+            "rag_find_documents",
+            "rag_outline",
+            "rag_read_document",
         }
     }
 
