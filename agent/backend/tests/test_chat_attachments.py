@@ -30,6 +30,7 @@ from agents.testing import ScriptedModel, assistant_message, function_call
 from clock_support import RuntimeClock
 from PIL import Image, ImageDraw
 from pr_system_settings.chat_attachments import (
+    AttachmentNotice,
     ChatAttachmentService,
     ChatAttachmentToolset,
     InMemoryChatAttachmentStore,
@@ -441,6 +442,28 @@ def test_run_reads_only_the_image_page_the_model_opened(
     assert section is not None and section.output is not None
     assert section.output["content"] == "画像の頁の合成の文"
     assert len(calls) == 1 and run.attachment_notices == []
+
+
+def test_notices_follow_the_current_segment_and_keep_the_earlier_one(setup: Setup) -> None:
+    """読み直して読めた頁は Run の知らせから消え、再開の前の区間の知らせは残る（#7123）。"""
+    run_id, attachment_id = _run_with_attachment(setup)
+
+    def notice(*pages: int) -> AttachmentNotice:
+        return AttachmentNotice(
+            attachment_id=attachment_id,
+            file_name="a.pdf",
+            code="pdf_page_without_text",
+            pages=list(pages),
+        )
+
+    for earlier, current, expected in [
+        ([], [notice(1, 2)], [notice(1, 2)]),
+        ([], [notice(2)], [notice(2)]),
+        ([notice(2)], [], [notice(2)]),
+        ([notice(2)], [notice(1)], [notice(1, 2)]),
+    ]:
+        runtime_repository.set_attachment_notices(run_id, earlier, current)
+        assert runtime_repository.get_run(run_id).attachment_notices == expected
 
 
 def test_run_parses_sent_attachment_on_first_read_and_reuses(

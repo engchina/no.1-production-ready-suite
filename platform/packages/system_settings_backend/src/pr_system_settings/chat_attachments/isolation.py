@@ -27,6 +27,7 @@ from .limits import (
     MAX_PARSED_JSON_BYTES,
     PARSE_MEMORY_BYTES,
     PARSE_TIMEOUT_SECONDS,
+    VISUAL_TIMEOUT_SECONDS,
 )
 from .models import AttachmentVisual, ChatAttachmentKind, ParsedAttachment
 from .parsing import extract_visuals, parse_document
@@ -92,7 +93,7 @@ def extract_isolated(
         "file_name": file_name,
         "visuals": [item.model_dump() for item in visuals],
     }
-    found = json.loads(_run(request, data, control, PARSE_TIMEOUT_SECONDS))
+    found = json.loads(_run(request, data, control, VISUAL_TIMEOUT_SECONDS))
     return {visual_id: base64.b64decode(image) for visual_id, image in found.items()}
 
 

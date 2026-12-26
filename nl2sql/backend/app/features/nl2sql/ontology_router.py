@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
 from typing import Annotated, Any, Literal, NoReturn, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from pr_backend_core import ApiResponse
@@ -34,6 +34,7 @@ from pr_system_settings.auth.visibility import (
     can_add_user_content,
     can_view_all_users_data,
 )
+from pr_system_settings.chat_attachments import ReadControl
 from pydantic import Field, ValidationError, model_validator
 
 from app.api.concurrency import run_sync_io
@@ -43,6 +44,7 @@ from app.security.request_actor import actor_scope
 from app.settings import get_settings
 
 from .chat_attachments import AttachmentContext
+from .client_disconnect import client_disconnect_probe
 from .guardrails import GuardrailBlockedError, checked_fields
 from .models import (
     CLARIFICATION_DEFAULT_MAX_ROUNDS,
@@ -419,6 +421,8 @@ class QuerySessionApiCreate(OntologyContract):
     chat: bool = False
     previous_job_id: str | None = Field(default=None, max_length=64)
     attachment_ids: list[str] = Field(default_factory=list, max_length=50)
+    # 確認の後に作るジョブの ID（確認を飛ばしても、添付の画像を読む数の上限を質問の合計で守る）。
+    client_job_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_chat(self) -> QuerySessionApiCreate:
@@ -2968,11 +2972,13 @@ class OntologyApiRuntime:
         actor_is_system_admin: bool = False,
         profile_confirmed: bool = False,
         input_checked: bool = False,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> QuerySessionData:
         """`profile_confirmed` は、呼び出し元が業務プロファイルを明示して選んだ（MCP の
         `nl2sql_query` の `profile_id`。#1441）ときに、推薦の確認（確認の token）を省く。
         `input_checked` は、入口（MCP の `nl2sql_query`）が質問の安全チェックを済ませたことを示す
-        （#5110。同じ質問を検査し直さない）。"""
+        （#5110。同じ質問を検査し直さない）。
+        `cancelled` は画面が待つのをやめたか（添付の読み取りと、確認の LLM の前でやめる）。"""
 
         # 質問は LLM に入る前に安全チェックを当てる。止めた質問は保存しない（#5063）。
         if not input_checked:
@@ -3041,6 +3047,7 @@ class OntologyApiRuntime:
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
                 ontology_current=ontology_current,
+                cancelled=cancelled,
             )
         with observe_stage("interpret"):
             intent = self._interpret_question(
@@ -3224,6 +3231,7 @@ class OntologyApiRuntime:
         actor_user_uuid: str,
         actor_is_system_admin: bool,
         read_images: bool = True,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> AttachmentContext:
         if not request.chat or (not request.attachment_ids and not request.previous_job_id):
             return AttachmentContext()
@@ -3244,10 +3252,12 @@ class OntologyApiRuntime:
                     previous_job_id=request.previous_job_id,
                     attachment_ids=request.attachment_ids,
                     engine=request.engine,
+                    client_job_id=request.client_job_id,
                 ),
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
                 read_images=read_images,
+                control=ReadControl(cancelled=cancelled),
             ),
         )
 
@@ -3277,6 +3287,7 @@ class OntologyApiRuntime:
         actor_user_uuid: str,
         actor_is_system_admin: bool,
         ontology_current: bool = True,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> QuerySessionData:
         """Schema・業務プロファイル・オントロジーで、LLM 1 回の SQL の要件の下書きを作る。"""
 
@@ -3297,8 +3308,11 @@ class OntologyApiRuntime:
                 request,
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
+                cancelled=cancelled,
             ),
         )
+        if cancelled():
+            raise OntologyStateConflictError("REQUIREMENT_CANCELLED", "確認を中止しました。")
         if not ontology_current:
             context.ontology_concepts = []
         if not context.tables:
@@ -3374,6 +3388,7 @@ class OntologyApiRuntime:
         idempotency_key: str,
         actor_user_uuid: str = "",
         actor_is_system_admin: bool = False,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> QuerySessionData:
         return self._run_session_idempotent(
             "create_query_session",
@@ -3387,6 +3402,7 @@ class OntologyApiRuntime:
                 request,
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
+                cancelled=cancelled,
             ),
         )
 
@@ -6745,6 +6761,7 @@ def create_query_session(
                 idempotency_key=idempotency_key,
                 actor_user_uuid=actor_user_uuid,
                 actor_is_system_admin=actor_is_system_admin,
+                cancelled=client_disconnect_probe(http_request),
             )
         )
     except Exception as exc:

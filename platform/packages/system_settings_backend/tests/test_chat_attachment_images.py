@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import threading
 import time
+import zipfile
 from collections import Counter
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ from chat_attachment_fixtures import _A_NS, _PKG_REL_NS, _R_NS, _W_NS, _zip, pdf
 from PIL import Image, ImageDraw
 
 from pr_system_settings.chat_attachments import (
+    ChatAttachmentError,
     ChatAttachmentService,
     ChatAttachmentToolError,
     ChatAttachmentToolset,
@@ -36,6 +39,11 @@ def _picture(format_: str = "PNG", size: tuple[int, int] = (120, 80), color: str
     buffer = io.BytesIO()
     image.save(buffer, format_)
     return buffer.getvalue()
+
+
+def _contrast(image: Image.Image) -> int:
+    values = image.convert("L").tobytes()
+    return max(values) - min(values)
 
 
 def _scanned_pdf(pages: int, *, blank: Sequence[int] = ()) -> bytes:
@@ -101,7 +109,7 @@ def _docx_with_images() -> bytes:
     )
 
 
-def _pptx_with_images() -> bytes:
+def _pptx_with_images(*, shared_emf: bool = False) -> bytes:
     p_ns = "http://schemas.openxmlformats.org/presentationml/2006/main"
     chart_ns = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 
@@ -113,6 +121,12 @@ def _pptx_with_images() -> bytes:
             f"{extra}</p:spTree></p:cSld></p:sld>"
         )
 
+    image = "../media/image1.emf" if shared_emf else "../media/image1.jpg"
+    second = (
+        f"<p:pic>{_blip('rId9')}</p:pic>"
+        if shared_emf
+        else (f'<c:chart xmlns:c="{chart_ns}" r:id="rId1"/>')
+    )
     return _zip(
         {
             "[Content_Types].xml": "<Types/>",
@@ -125,10 +139,10 @@ def _pptx_with_images() -> bytes:
                 rId1="slides/slide1.xml", rId2="slides/slide2.xml"
             ),
             "ppt/slides/slide1.xml": slide("一枚目", f"<p:pic>{_blip('rId9')}</p:pic>"),
-            "ppt/slides/_rels/slide1.xml.rels": _rels(rId9="../media/image1.jpg"),
-            "ppt/slides/slide2.xml": slide(
-                "二枚目", f'<c:chart xmlns:c="{chart_ns}" r:id="rId1"/>'
-            ),
+            "ppt/slides/_rels/slide1.xml.rels": _rels(rId9=image),
+            "ppt/slides/slide2.xml": slide("二枚目", second),
+            "ppt/slides/_rels/slide2.xml.rels": _rels(rId9=image),
+            "ppt/media/image1.emf": b"\x01\x00\x00\x00emf",
             "ppt/media/image1.jpg": _picture("JPEG"),
         }
     )
@@ -223,11 +237,19 @@ def test_powerpoint_images_and_charts_have_slide_numbers() -> None:
     assert (parsed.warnings, parsed.graphics_pages) == (["graphics_not_read"], [2])
 
 
-@pytest.mark.parametrize("mode", ["1", "P", "L", "LA", "RGBA", "CMYK", "I;16"])
+def test_unreadable_picture_is_reported_on_every_slide_that_uses_it() -> None:
+    parsed = parse_document("a.pptx", _pptx_with_images(shared_emf=True), "powerpoint")
+    assert (parsed.visuals, parsed.graphics_pages) == ([], [1, 2])
+
+
+@pytest.mark.parametrize("mode", ["1", "P", "L", "LA", "RGBA", "CMYK", "I;16", "I", "F"])
 def test_every_picture_mode_becomes_a_jpeg_within_the_size_limit(mode: str) -> None:
     source = Image.new("L", (3000, 1000), 255)
     ImageDraw.Draw(source).rectangle((100, 100, 900, 900), fill=0)
-    image = source.convert("I").convert("I;16") if mode == "I;16" else source.convert(mode)
+    if mode[0] in "IF":  # 8 bit を超える値（そのまま変換すると、薄い灰色の所も白く飛ぶ）
+        image = source.convert("I").point(lambda value: value * 200 + 10_000).convert(mode)
+    else:
+        image = source.convert(mode)
     buffer = io.BytesIO()
     image.save(buffer, "TIFF")
     data = _zip({"word/media/a.tiff": buffer.getvalue(), "word/media/broken.png": b"\x89PNG"})
@@ -240,6 +262,51 @@ def test_every_picture_mode_becomes_a_jpeg_within_the_size_limit(mode: str) -> N
     assert list(found) == ["i1"]
     with Image.open(io.BytesIO(found["i1"])) as result:
         assert (result.format, result.mode, max(result.size)) == ("JPEG", "RGB", 2200)
+        assert _contrast(result) > 200
+
+
+@pytest.mark.parametrize("ink", ["white", "black"])
+def test_transparent_picture_keeps_white_and_black_ink(ink: str) -> None:
+    """透過の画像の文字・線は、白くても黒くても地と区別できる（消えた画像を「空」にしない）。"""
+    image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rectangle((20, 20, 80, 80), fill=ink)
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    data = _zip({"word/media/a.png": buffer.getvalue()})
+    place = AttachmentVisual(visual_id="i1", title="図", part="word/media/a.png")
+    found = extract_isolated("a.docx", data, [place], ReadControl())
+    with Image.open(io.BytesIO(found["i1"])) as result:
+        assert _contrast(result) > 100
+
+
+def test_broken_picture_does_not_hide_the_text_or_the_other_pictures() -> None:
+    """zip の中の 1 つの画像が壊れていても、本文とほかの画像は読む。"""
+    broken = _picture(color="blue")
+    data = bytearray(
+        _zip(
+            {
+                "word/document.xml": (
+                    f'<w:document xmlns:w="{_W_NS}" xmlns:a="{_A_NS}" xmlns:r="{_R_NS}"><w:body>'
+                    f"<w:p><w:r><w:t>本文</w:t></w:r></w:p><w:p>{_blip('rId1')}{_blip('rId2')}</w:p>"
+                    "</w:body></w:document>"
+                ),
+                "word/_rels/document.xml.rels": _rels(rId1="media/a.png", rId2="media/b.png"),
+                "word/media/a.png": broken,
+                "word/media/b.png": _picture(),
+            }
+        )
+    )
+    with zipfile.ZipFile(io.BytesIO(bytes(data))) as archive:
+        start = archive.getinfo("word/media/a.png").header_offset
+    offset = start + 30 + len("word/media/a.png")
+    data[offset : offset + 8] = b"\xff" * 8  # 圧縮したデータの先頭
+    vision = _Vision()
+    service = _service(vision)
+    _send(service, {"a.docx": bytes(data)})
+    toolset = service.toolset("c1")
+    assert "本文" in _texts(toolset)[0][0]
+    assert vision.calls == 1
+    assert _notices(toolset) == [("a.docx", "graphics_not_read", [])]
 
 
 # ---- 質問に使う読み取り（RAG・NL2SQL） ----
@@ -292,6 +359,58 @@ def test_reads_in_parallel_and_one_failure_does_not_stop_the_others() -> None:
     assert len(_texts(toolset)) == 5
     assert (vision.calls, vision.most) == (6, 3)
     assert [code for _, code, _ in _notices(toolset)] == ["pdf_page_without_text"]
+
+
+def test_page_that_cannot_be_drawn_does_not_stop_the_others() -> None:
+    """描画の重い 1 頁があっても、一緒に取り出すほかの頁は読む。"""
+
+    def extract(
+        name: str, data: bytes, visuals: Sequence[AttachmentVisual], control: ReadControl
+    ) -> dict[str, bytes]:
+        if any(visual.page == 2 for visual in visuals):
+            raise ChatAttachmentError(422, "時間がかかりすぎます。", code="TIMEOUT")
+        return extract_isolated(name, data, visuals, control)
+
+    service = _service(_Vision())
+    service._extract_images = extract
+    _send(service, {"a.pdf": _scanned_pdf(3)})
+    toolset = service.toolset("c1")
+    assert [title for _, title in _texts(toolset)] == ["p.1", "p.3"]
+    assert _notices(toolset) == [("a.pdf", "pdf_page_without_text", [2])]
+
+
+def test_same_question_shares_the_limit_between_readings() -> None:
+    """1 つの質問を分けて処理する製品（NL2SQL の確認と生成）でも、上限は質問の合計。"""
+    vision = _Vision()
+    service = _service(vision, image_max_count=2)
+    _send(service, {"a.pdf": _scanned_pdf(5)})
+    for question_id, calls in [("job-1", 2), ("job-1", 2), ("job-2", 4)]:
+        _texts(service.toolset("c1", question_id=question_id))
+        assert vision.calls == calls
+
+
+def test_notice_disappears_when_the_page_is_read_later() -> None:
+    """読み直して読めた頁は、知らせから外す（Agent は 1 頁ずつ読む）。"""
+    vision = _Vision(fail=lambda number: number in {1, 2})
+    service = _service(vision)
+    ids = _send(service, {"a.pdf": _scanned_pdf(3)})
+    seen: list[list[tuple[str, list[int]]]] = []
+    toolset = service.toolset(
+        "c1", on_notices=lambda notices: seen.append([(n.code, n.pages) for n in notices])
+    )
+
+    def read(section_id: str) -> None:
+        with contextlib.suppress(ChatAttachmentToolError):
+            toolset.call(
+                "chat_attachment_read_section",
+                {"attachment_id": ids["a.pdf"], "section_id": section_id, "offset": 0},
+            )
+
+    for section_id in ("p1", "p2", "p1", "p2"):
+        read(section_id)
+    code = "pdf_page_without_text"
+    assert seen == [[(code, [1])], [(code, [1, 2])], [(code, [2])], []]
+    assert toolset.notices == []
 
 
 def test_time_limit_uses_and_saves_what_was_read(monkeypatch: pytest.MonkeyPatch) -> None:

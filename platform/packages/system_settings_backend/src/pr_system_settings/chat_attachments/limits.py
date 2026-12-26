@@ -62,6 +62,10 @@ MAX_IMAGE_PIXELS: Final = 64_000_000
 VISUAL_MAX_SIDE: Final = 2_200
 # これより短い辺の画像は、線・記号の飾りとして読まない。
 VISUAL_MIN_SIDE: Final = 32
+# 頁・画像を取り出す 1 回の process の、時間の上限（秒）と数。起動に 1 秒ほどかかるのでまとめて
+# 取り出し、失敗したら 1 つずつ取り出し直す。
+VISUAL_TIMEOUT_SECONDS: Final = 30
+VISUALS_PER_PROCESS: Final = 5
 # 解析の別 process（`isolation`）の上限: 時間（秒）・メモリ・結果の大きさ・同時に動かす数。
 # 実測: 50,000 行の Excel で 10 列は 22 秒、20 列（55 MB）は 52 秒。
 # 数式のある Excel は 2 回開くので、さらにかかる。

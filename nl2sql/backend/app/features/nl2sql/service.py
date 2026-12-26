@@ -9980,6 +9980,7 @@ class Nl2SqlService:
         actor_user_uuid: str,
         actor_is_system_admin: bool,
         read_images: bool = True,
+        control: ReadControl | None = None,
     ) -> AttachmentContext:
         """確認段階の添付を、生成と同じ会話の権限で読む。会話への確定は行わない。"""
         from .chat_attachments import attachment_owner_principal, chat_attachment_service
@@ -9991,12 +9992,22 @@ class Nl2SqlService:
                 parent, actor_user_uuid, can_view_all=actor_is_system_admin
             )
         conversation_id = parent.conversation_id if parent else None
+        # 確認を飛ばした後のジョブ（同じ ID）と、画像を読む数の上限を合わせて数える。
+        question_id = str(request.client_job_id or "")
         if not request.attachment_ids:
-            return attachment_context(conversation_id, request.question, read_images=read_images)
+            return attachment_context(
+                conversation_id,
+                request.question,
+                control=control,
+                read_images=read_images,
+                question_id=question_id,
+            )
         toolset = chat_attachment_service().preparation_toolset(
             attachment_owner_principal(actor_user_uuid, actor_is_system_admin),
             request.attachment_ids,
             conversation_id=conversation_id,
+            control=control,
+            question_id=question_id,
         )
         return attachment_context(
             conversation_id, request.question, prepared_toolset=toolset, read_images=read_images
@@ -23911,6 +23922,7 @@ class Nl2SqlService:
                         question,
                         control=ReadControl(cancelled=self._job_stop_probe(job_id)),
                         read_images=not confirmed,
+                        question_id=job_id,
                     )
                     if chat_turn
                     else AttachmentContext()

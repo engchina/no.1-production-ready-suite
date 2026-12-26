@@ -49,7 +49,13 @@ from .isolation import (
     extract_isolated,
     parse_isolated,
 )
-from .limits import PURGE_BATCH_SIZE, ChatAttachmentLimits, chat_attachment_limits, file_too_large
+from .limits import (
+    PURGE_BATCH_SIZE,
+    VISUALS_PER_PROCESS,
+    ChatAttachmentLimits,
+    chat_attachment_limits,
+    file_too_large,
+)
 from .models import (
     EXCEL_PARSER_VERSION,
     AttachmentNotice,
@@ -106,6 +112,8 @@ IMAGE_READING_STEP = "attachment_images"
 
 MAX_FILE_NAME_CHARACTERS = 400
 
+# 1 つの process でまとめて取り出す、1 つの添付の画像の場所。
+_Batch = tuple[ChatAttachmentRecord, list[AttachmentVisual]]
 
 _MISSING_MESSAGE = "添付ファイルの期限が切れたか、削除されています。"
 _PARSING_MESSAGE = "添付ファイルを解析しています。少し待ってから、もう一度読んでください。"
@@ -479,7 +487,8 @@ class ChatAttachmentService:
         self,
         records: Sequence[ChatAttachmentRecord],
         control: ReadControl | None,
-        on_notice: Callable[[AttachmentNotice], None],
+        on_notices: Callable[[Sequence[AttachmentNotice]], None],
+        question_id: str,
     ) -> ChatAttachmentToolset:
         reading = self._image_reading()
         return ChatAttachmentToolset(
@@ -496,7 +505,8 @@ class ChatAttachmentService:
             if reading is not None
             else None,
             control=control,
-            on_notice=on_notice,
+            on_notices=on_notices,
+            question_id=question_id,
         )
 
     def toolset(
@@ -505,9 +515,13 @@ class ChatAttachmentService:
         *,
         observe: bool = True,
         control: ReadControl | None = None,
-        on_notice: Callable[[AttachmentNotice], None] = lambda _notice: None,
+        on_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
+        question_id: str = "",
     ) -> ChatAttachmentToolset:
         """会話の添付を読むツール。既存の工程で計測する呼び出しは span を重ねない。
+
+        `question_id` は、1 つの質問を分けて処理する製品（NL2SQL の確認と生成）が、画像を読む数の
+        上限を質問の合計で守るために渡す。
 
         添付のある会話で設定を読めないときは、添付なしと区別できるように例外にする（製品は
         「添付を読み込めずに続けた」知らせを残す）。
@@ -521,7 +535,7 @@ class ChatAttachmentService:
             failure = self._settings_failure() if status == "failed" and records else None
             if failure is not None:
                 raise failure
-            return self._toolset(records, control, on_notice)
+            return self._toolset(records, control, on_notices, question_id)
 
     def preparation_toolset(
         self,
@@ -530,6 +544,7 @@ class ChatAttachmentService:
         *,
         conversation_id: str | None,
         control: ReadControl | None = None,
+        question_id: str = "",
     ) -> ChatAttachmentToolset:
         """送信された質問の確認に使う添付。認可し、会話への結び付けは確定時まで保留する。"""
         self.prepare_attachments(principal, attachment_ids, conversation_id=conversation_id)
@@ -540,7 +555,7 @@ class ChatAttachmentService:
             for attachment_id in dict.fromkeys(attachment_ids)
             if attachment_id not in known
         )
-        return self._toolset(records, control, lambda _notice: None)
+        return self._toolset(records, control, lambda _notices: None, question_id)
 
     def content(self, attachment_id: str) -> bytes | None:
         """送信した期限内の添付の原本（会話の権限は製品が確かめる。無ければ None）。"""
@@ -743,21 +758,11 @@ class ChatAttachmentService:
 
     # ---- 画像の頁・文書の中の画像 ----
 
-    def _visual_images(
-        self,
-        record: ChatAttachmentRecord,
-        visuals: Sequence[AttachmentVisual],
-        control: ReadControl,
-    ) -> dict[str, bytes]:
-        content = self.content(record.attachment_id)
-        if content is None:
-            return {}
-        return self._extract_images(record.file_name, content, visuals, control)
-
     def _read_visuals(
         self,
         queue: Sequence[tuple[ChatAttachmentRecord, AttachmentVisual]],
         control: ReadControl,
+        question_id: str,
     ) -> dict[str, dict[str, AttachmentVisual]]:
         """画像の場所を並列に読んで保存する（添付の ID → `visual_id` → 文を入れた場所）。
 
@@ -775,70 +780,86 @@ class ChatAttachmentService:
             deadline=min(deadline, control.deadline) if control.deadline is not None else deadline,
         )
 
+        files: dict[str, tuple[ChatAttachmentRecord, list[AttachmentVisual]]] = {}
+        for record, visual in queue:
+            files.setdefault(record.attachment_id, (record, []))[1].append(visual)
+        contents = {attachment_id: self.content(attachment_id) for attachment_id in files}
+        # 抜けた後に残る処理も止める（製品の取消しの確認は、この thread だけで呼ぶ）。
+        halted = threading.Event()
+        halt = ReadControl(cancelled=halted.is_set, deadline=control.deadline)
+
+        def extract(batch: _Batch) -> dict[str, bytes]:
+            record, visuals = batch
+            content = contents[record.attachment_id]
+            if content is None:
+                return {}
+            return self._extract_images(record.file_name, content, visuals, halt)
+
         def read(image: bytes) -> str:
             return run_coroutine(lambda: reader(image, VISUAL_MEDIA_TYPE, IMAGE_READING_PROMPT))
 
-        files: dict[str, tuple[ChatAttachmentRecord, dict[str, AttachmentVisual]]] = {}
-        for record, visual in queue:
-            files.setdefault(record.attachment_id, (record, {}))[1][visual.visual_id] = visual
+        def keep(record: ChatAttachmentRecord, visual: AttachmentVisual, text: str) -> None:
+            found.setdefault(record.attachment_id, {})[visual.visual_id] = visual.model_copy(
+                update={
+                    "text": text,
+                    "extractor": image_extractor(model_id),
+                    "question_id": question_id,
+                }
+            )
+
         found: dict[str, dict[str, AttachmentVisual]] = {}
         failed: list[str] = []
         finished = 0
-
-        def keep(attachment_id: str, visual: AttachmentVisual, text: str) -> None:
-            found.setdefault(attachment_id, {})[visual.visual_id] = visual.model_copy(
-                update={"text": text, "extractor": image_extractor(model_id)}
-            )
-
         with observed_span(
             f"{self.product}.attachment_images",
             display=SpanDisplay(kind=IMAGE_READING_STEP, params={"done": 0, "total": len(queue)}),
         ) as span:
             # 呼び出しの記録（span・利用量）を引き継ぐ。止めたときは、応答を待たずに抜ける。
             pool = ThreadPoolExecutor(max_workers=limits.image_parallel)
-            extracting: dict[Future[dict[str, bytes]], str] = {}
-            calling: dict[Future[str], tuple[str, AttachmentVisual]] = {}
+
+            def start_extracting(batch: _Batch) -> None:
+                extracting[pool.submit(copy_context().run, extract, batch)] = batch
+
+            extracting: dict[Future[dict[str, bytes]], _Batch] = {}
+            calling: dict[Future[str], tuple[ChatAttachmentRecord, AttachmentVisual]] = {}
             try:
-                for attachment_id, (record, visuals) in files.items():
-                    job = pool.submit(
-                        copy_context().run,
-                        self._visual_images,
-                        record,
-                        list(visuals.values()),
-                        control,
-                    )
-                    extracting[job] = attachment_id
+                for record, visuals in files.values():
+                    for start in range(0, len(visuals), VISUALS_PER_PROCESS):
+                        start_extracting((record, visuals[start : start + VISUALS_PER_PROCESS]))
                 while (extracting or calling) and not control.stopped:
                     waiting: list[Future[Any]] = [*extracting, *calling]
-                    done, _ = wait(
-                        waiting,
-                        timeout=_LOCK_POLL_SECONDS,
-                        return_when=FIRST_COMPLETED,
-                    )
+                    done, _ = wait(waiting, timeout=_LOCK_POLL_SECONDS, return_when=FIRST_COMPLETED)
                     for future in done:
                         error = future.exception()
                         if error is not None:
                             failed.append(type(error).__name__)
                         if future in extracting:
-                            attachment_id = extracting.pop(future)
+                            record, visuals = extracting.pop(future)
+                            if error is not None and len(visuals) > 1:
+                                # 重い・壊れた 1 つのために、一緒に取り出すほかの場所を諦めない。
+                                for visual in visuals:
+                                    start_extracting((record, [visual]))
+                                continue
                             images = future.result() if error is None else {}
-                            for visual_id, image in images.items():
-                                visual = files[attachment_id][1][visual_id]
+                            for visual in visuals:
+                                image = images.get(visual.visual_id)
                                 if image:
                                     call = pool.submit(copy_context().run, read, image)
-                                    calling[call] = (attachment_id, visual)
-                                else:
-                                    keep(attachment_id, visual, "")
-                                    finished += 1
+                                    calling[call] = (record, visual)
+                                    continue
+                                finished += 1
+                                if image is not None:  # 何も描かれていない
+                                    keep(record, visual, "")
                         else:
-                            attachment_id, visual = calling.pop(future)
+                            record, visual = calling.pop(future)
                             finished += 1
                             text = visual_text(future.result()) if error is None else ""
                             if text:
-                                keep(attachment_id, visual, text)
+                                keep(record, visual, text)
                     if done:
                         span.set_display(params={"done": finished})
             finally:
+                halted.set()
                 pool.shutdown(wait=False, cancel_futures=True)
             read_count = sum(len(items) for items in found.values())
             if not read_count:

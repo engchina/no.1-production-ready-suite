@@ -31,10 +31,13 @@ import base64
 import csv
 import hashlib
 import io
+import lzma
 import posixpath
 import re
+import struct
 import unicodedata
 import zipfile
+import zlib
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -44,7 +47,7 @@ from xml.etree.ElementTree import Element  # nosec B405 - 型だけ。解析は 
 
 from charset_normalizer import from_bytes
 from defusedxml import ElementTree as SafeElementTree  # type: ignore[import-untyped]
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageStat, UnidentifiedImageError
 
 from .errors import ChatAttachmentError
 from .limits import (
@@ -858,7 +861,8 @@ class _VisualCollector:
 
     def __init__(self, office: _OfficeZip) -> None:
         self._office = office
-        self._seen: set[str] = set()
+        # 画像の部分 → 読めるか（読めない画像は、出てくるスライドごとに知らせる）。
+        self._seen: dict[str, bool] = {}
         self.visuals: list[AttachmentVisual] = []
         self.graphics = False
         self.graphics_pages: list[int] = []
@@ -871,10 +875,13 @@ class _VisualCollector:
         embedded += [node.get(f"{_R}id") for node in root.iter(f"{_V}imagedata")]
         for relation in embedded:
             part = rels.get(relation or "")
-            if part is None or part in self._seen or part not in self._office.names:
+            if part is None or part not in self._office.names:
                 continue
-            self._seen.add(part)
+            if part in self._seen:
+                unread = unread or not self._seen[part]
+                continue
             size = _image_size(self._office, part)
+            self._seen[part] = size is not None
             if size is None:
                 unread = True
             elif min(size) >= VISUAL_MIN_SIDE:
@@ -894,6 +901,25 @@ class _VisualCollector:
                 self.graphics_pages.append(page)
 
 
+# 壊れた・細工した画像を開くときの失敗（この画像だけを読まない。メモリの不足は含めない）。
+_BROKEN_IMAGE_ERRORS: Final = (
+    Image.DecompressionBombError,
+    ArithmeticError,
+    AttributeError,
+    EOFError,
+    LookupError,
+    OSError,
+    RuntimeError,
+    SyntaxError,
+    TypeError,
+    ValueError,
+    lzma.LZMAError,
+    struct.error,
+    zipfile.BadZipFile,
+    zlib.error,
+)
+
+
 def _image_size(office: _OfficeZip, part: str) -> tuple[int, int] | None:
     """読み取れる形式の画像の大きさ（読めない形式・壊れた画像・大きすぎる画像は None）。"""
     if not _READABLE_IMAGE_RE.search(part):
@@ -901,24 +927,32 @@ def _image_size(office: _OfficeZip, part: str) -> tuple[int, int] | None:
     try:
         with office.archive.open(part) as handle, Image.open(handle) as image:
             width, height = image.size
-    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError):
+    except _BROKEN_IMAGE_ERRORS:
         return None
     return (width, height) if width * height <= MAX_IMAGE_PIXELS else None
 
 
 def _visual_bytes(image: Image.Image) -> str:
-    """モデルへ渡す画像（長い辺を上限までにした JPEG。透過は白の地にする）を base64 で返す。
+    """モデルへ渡す画像（長い辺を上限までにした JPEG）を base64 で返す。
 
-    1 色だけの画像（何も描かれていない頁）は空文字を返す。
+    1 色だけの画像（何も描かれていない頁）は空文字を返す。透過は白の地に重ねる。白い文字・線のように
+    見える部分が明るい画像は、消えないように灰色の地に重ねる。
     """
+    if image.mode[0] in {"I", "F"}:  # 8 bit を超える値は、そのまま変換すると白く飛ぶ
+        image = image if image.mode == "F" else image.convert("I")
+        low, high = cast(Any, image.getextrema())
+        scale = 255 / (high - low) if high > low else 0
+        image = image.point(lambda value: value * scale - low * scale).convert("L")
     if image.mode in {"1", "P"}:  # この形式のままの縮小は、間引くだけで文字が崩れる
         image = image.convert("RGBA")
     image.thumbnail((VISUAL_MAX_SIDE, VISUAL_MAX_SIDE))
     rgba = image.convert("RGBA")
-    flat = Image.new("RGB", rgba.size, "white")
-    flat.paste(rgba, mask=rgba.getchannel("A"))
-    if all(low == high for low, high in cast(Any, flat.getextrema())):
+    alpha = rgba.getchannel("A")
+    if all(low == high for low, high in cast(Any, rgba.getextrema())) or alpha.getbbox() is None:
         return ""
+    bright = ImageStat.Stat(rgba.convert("L"), mask=alpha).mean[0] > 127
+    flat = Image.new("RGB", rgba.size, "gray" if bright else "white")
+    flat.paste(rgba, mask=alpha)
     buffer = io.BytesIO()
     flat.save(buffer, format="JPEG", quality=90, subsampling=0)
     return base64.b64encode(buffer.getvalue()).decode("ascii")
@@ -947,7 +981,7 @@ def extract_visuals(data: bytes, visuals: Sequence[AttachmentVisual]) -> dict[st
                 scale = min(200 / 72, VISUAL_MAX_SIDE / max(1, *page.get_size()))
                 found[visual.visual_id] = _visual_bytes(page.render(scale=scale).to_pil())
                 page.close()
-            except (pdfium.PdfiumError, OSError, ValueError):
+            except _BROKEN_IMAGE_ERRORS:  # `PdfiumError` は RuntimeError
                 continue
     parts = [visual for visual in visuals if visual.part is not None]
     if parts:
@@ -956,7 +990,7 @@ def extract_visuals(data: bytes, visuals: Sequence[AttachmentVisual]) -> dict[st
                 try:
                     with archive.open(visual.part or "") as handle, Image.open(handle) as image:
                         found[visual.visual_id] = _visual_bytes(image)
-                except (UnidentifiedImageError, OSError, SyntaxError, ValueError, KeyError):
+                except _BROKEN_IMAGE_ERRORS:
                     continue
     return found
 

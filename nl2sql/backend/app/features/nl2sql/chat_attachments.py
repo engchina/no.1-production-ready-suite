@@ -247,10 +247,12 @@ def attachment_context(
     prepared_toolset: ChatAttachmentToolset | None = None,
     control: ReadControl | None = None,
     read_images: bool = True,
+    question_id: str = "",
 ) -> AttachmentContext:
     """SQL の生成に使う会話の添付（表と、文書の参考の文。読めなくても SQL の生成は止めない）。
 
     `read_images=False` は、同じ質問の回答前の確認で画像の読み取りを済ませたとき（#7123）。
+    `question_id` はジョブの ID（確認と生成で、画像を読む数の上限を合わせて数える）。
     """
     if not conversation_id and prepared_toolset is None:
         return AttachmentContext()
@@ -258,7 +260,9 @@ def attachment_context(
         toolset = (
             prepared_toolset
             if prepared_toolset is not None
-            else chat_attachment_service().toolset(conversation_id or "", control=control)
+            else chat_attachment_service().toolset(
+                conversation_id or "", control=control, question_id=question_id
+            )
         )
         reading = run_coroutine(
             lambda: read_attachments(

@@ -84,6 +84,7 @@ test("自動の検査は会話の続き（前のターン）とチャットの�
     chat: true,
     previous_job_id: "job-1",
     attachment_ids: undefined,
+    client_job_id: request.client_job_id,
   });
   // 同じ送信は同じ key（再読込で作り直しても同じ session）。
   assert.equal(

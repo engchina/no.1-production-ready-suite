@@ -815,7 +815,7 @@ async def test_chat_attachments_failure_reaches_answer_diagnostics(
         def reading_status(self) -> str:
             return "done"
 
-        def toolset(self, conversation_id: str, *, observe: bool = True) -> Any:
+        def toolset(self, conversation_id: str, **_options: Any) -> Any:
             if fail:
                 raise Boom(SECRET)
             return ChatAttachmentToolset([], cast(Any, None))

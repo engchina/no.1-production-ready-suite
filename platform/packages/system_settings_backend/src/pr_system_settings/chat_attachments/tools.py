@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import threading
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import zip_longest
 from typing import Any, Final
@@ -302,9 +302,10 @@ class ImageReading:
     extractor: str
     # 1 回の質問で読む数。
     limit: int
-    # 読んで保存する（添付の ID → `visual_id` → 文を入れた場所。読めなかった場所は含めない）。
+    # 読んで保存する（場所・やめる条件・質問の ID を渡す。結果は 添付の ID → `visual_id` →
+    # 文を入れた場所。読めなかった場所は含めない）。
     read: Callable[
-        [Sequence[tuple[ChatAttachmentRecord, AttachmentVisual]], ReadControl],
+        [Sequence[tuple[ChatAttachmentRecord, AttachmentVisual]], ReadControl, str],
         dict[str, dict[str, AttachmentVisual]],
     ]
 
@@ -314,7 +315,8 @@ class ChatAttachmentToolset:
 
     `load` は添付を読めるようにする関数（未解析なら解析する。`ensure_parsed`）、`describe` は画像を
     質問の観点で読む関数（既定の Vision モデル。無ければ None）、`images` は画像の頁・文書の中の
-    画像の読み取り（モデルが無ければ None）。`on_notice` は知らせのたびに呼ぶ。
+    画像の読み取り（モデルが無ければ None）。`on_notices` は、知らせが変わるたびに
+    今の全部を渡して呼ぶ。`question_id` が同じ読み取りは、画像を読む数の上限を合わせて数える。
     """
 
     def __init__(
@@ -327,7 +329,8 @@ class ChatAttachmentToolset:
         describe: Callable[[bytes, str, str], tuple[str, str] | None] = lambda *_args: None,
         images: ImageReading | None = None,
         control: ReadControl | None = None,
-        on_notice: Callable[[AttachmentNotice], None] = lambda _notice: None,
+        on_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
+        question_id: str = "",
     ) -> None:
         self._records = {record.attachment_id: record for record in records}
         self._order = [record.attachment_id for record in records]
@@ -345,7 +348,10 @@ class ChatAttachmentToolset:
         self._control = ReadControl(
             cancelled=lambda: self._stop.is_set() or outer.cancelled(), deadline=outer.deadline
         )
-        self._on_notice = on_notice
+        self._on_notices = on_notices
+        self._question_id = question_id
+        # 読もうとして読めなかった画像の場所（添付の ID → `visual_id` → 頁）。後で読めたら外す。
+        self._unread_images: dict[str, dict[str, int | None]] = {}
         self._notices: list[AttachmentNotice] = []
         self._notices_lock = threading.Lock()
         # 安全チェックで外した添付（ID → `NOTICE_SAFETY_*`）。
@@ -364,7 +370,10 @@ class ChatAttachmentToolset:
     def notices(self) -> list[AttachmentNotice]:
         """これまでに分かった知らせ（添付の並び順）。"""
         with self._notices_lock:
-            return sorted(self._notices, key=lambda n: self._order.index(n.attachment_id))
+            return self._sorted_notices()
+
+    def _sorted_notices(self) -> list[AttachmentNotice]:
+        return sorted(self._notices, key=lambda n: self._order.index(n.attachment_id))
 
     def notify(self, record: ChatAttachmentRecord, code: str, *, pages: Sequence[int] = ()) -> None:
         notice = AttachmentNotice(
@@ -377,7 +386,34 @@ class ChatAttachmentToolset:
             if notice in self._notices:
                 return
             self._notices.append(notice)
-        self._on_notice(notice)
+            self._on_notices(self._sorted_notices())
+
+    def _notify_unread_images(
+        self, attachment_id: str, tried: Sequence[AttachmentVisual], unread: Collection[str]
+    ) -> None:
+        """読めなかった画像の知らせを、今も読めていない場所に合わせる（添付ごとに 1 件）。"""
+        record = self._records[attachment_id]
+        code = WARNING_PDF_PAGE_WITHOUT_TEXT if record.kind == "pdf" else NOTICE_IMAGE_NOT_READ
+        with self._notices_lock:
+            places = self._unread_images.setdefault(attachment_id, {})
+            for visual in tried:
+                if visual.visual_id in unread:
+                    places[visual.visual_id] = visual.page
+                else:
+                    places.pop(visual.visual_id, None)
+            kept = [n for n in self._notices if (n.attachment_id, n.code) != (attachment_id, code)]
+            if places:
+                kept.append(
+                    AttachmentNotice(
+                        attachment_id=attachment_id,
+                        file_name=record.file_name,
+                        code=code,
+                        pages=sorted({page for page in places.values() if page is not None}),
+                    )
+                )
+            if kept != self._notices:
+                self._notices = kept
+                self._on_notices(self._sorted_notices())
 
     def stop(self) -> None:
         """読み取り中の解析を止める（質問を取り消したとき）。"""
@@ -481,9 +517,19 @@ class ChatAttachmentToolset:
         queue = [item for group in zip_longest(*waiting) for item in group if item is not None]
         if images is not None and read and queue:
             with self._images_lock:
-                queue = queue[: self._images_left]
+                left = self._images_left
+                if self._question_id:
+                    # 同じ質問の、ほかの読み取り（NL2SQL の確認）が読んだ数。
+                    left = images.limit - sum(
+                        visual.question_id == self._question_id
+                        for result in self._ready.values()
+                        if result.parsed is not None
+                        for visual in result.parsed.visuals
+                    )
+                queue = queue[: max(0, min(self._images_left, left))]
                 self._images_left -= len(queue)
-            for key, visuals in (images.read(queue, self._control) if queue else {}).items():
+            read_now = images.read(queue, self._control, self._question_id) if queue else {}
+            for key, visuals in read_now.items():
                 with self._images_lock:
                     result = self._ready[key]
                     if result.parsed is not None:
@@ -492,20 +538,9 @@ class ChatAttachmentToolset:
         if self._control.cancelled():
             return
         for key in attachment_ids:
-            unread = [
-                visual
-                for visual in self._parsed(key).unread()
-                if section_id in {None, visual.visual_id}
-            ]
-            if unread:
-                record = self._records[key]
-                self.notify(
-                    record,
-                    WARNING_PDF_PAGE_WITHOUT_TEXT
-                    if record.kind == "pdf"
-                    else NOTICE_IMAGE_NOT_READ,
-                    pages=sorted({visual.page for visual in unread if visual.page is not None}),
-                )
+            parsed = self._parsed(key)
+            tried = [item for item in parsed.visuals if section_id in {None, item.visual_id}]
+            self._notify_unread_images(key, tried, {item.visual_id for item in parsed.unread()})
 
     def call(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """ツールを実行し、モデルに返す文を安全チェックで確かめる。"""

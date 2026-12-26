@@ -91,6 +91,9 @@ export function useChatRequirementFlow({
   const startedRef = useRef("");
   // 作成の応答の前に中止した送信（応答が届いたら session を中止する）。
   const abandonedRef = useRef(new Set<string>());
+  // 添付のある質問の、作成の要求。やめたら切断し、サーバーの添付の読み取りを止める（#7123）。添付が無ければ
+  // 切断せず、応答を待って、作られた確認を中止する。
+  const createAbortRef = useRef<AbortController | null>(null);
   const checkRef = useRef(check);
   const onSubmitRef = useRef(onSubmit);
   const onBlockedRef = useRef(onBlocked);
@@ -108,12 +111,15 @@ export function useChatRequirementFlow({
     const id = current.request.client_job_id;
     startedRef.current = id;
     const isCurrent = () => !abandonedRef.current.has(id) && checkRef.current?.request.client_job_id === id;
+    const createAbort = new AbortController();
+    createAbortRef.current = createAbort;
     void runCheck(
       async () => {
         const loaded = current.sessionId
           ? await getQuerySession(current.sessionId)
           : await createQuerySession(chatRequirementSessionRequest(current.request), {
               idempotencyKey: chatRequirementIdempotencyKey(id),
+              signal: current.request.attachment_ids?.length ? createAbort.signal : undefined,
             });
         // 作成の応答の前に中止した・別の送信に移ったときは、作られた確認をサーバーで中止する。
         if (!isCurrent() && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
@@ -149,6 +155,11 @@ export function useChatRequirementFlow({
 
   const running = requirementCheck.checking;
 
+  const abandon = (jobId: string) => {
+    abandonedRef.current.add(jobId);
+    createAbortRef.current?.abort();
+  };
+
   const retry = () => {
     if (!check) return;
     // 新しい session で確かめ直す（ジョブはまだ作っていないので、job ID と作成の key を新しくする）。
@@ -163,7 +174,7 @@ export function useChatRequirementFlow({
     if (!check) return;
     // AI の処理中でも待たない（#2303）。作成の応答はこの送信のものでなくなり、届いたらサーバーで中止する
     // （上の検査の effect）。送っている回答は中断し、その応答・失敗は出さない。
-    abandonedRef.current.add(check.request.client_job_id);
+    abandon(check.request.client_job_id);
     controller.abortAnswer();
     resetCheck();
     // 開いている確認はサーバーで中止してから、確認を使わずに作る（会話には「確認せずに…」を残す。#1839）。
@@ -174,7 +185,7 @@ export function useChatRequirementFlow({
   const cancel = () => {
     if (!check) return;
     if (running) {
-      abandonedRef.current.add(check.request.client_job_id);
+      abandon(check.request.client_job_id);
       resetCheck();
       onCancelled(check);
       return;
@@ -186,7 +197,7 @@ export function useChatRequirementFlow({
 
   const discard = () => {
     if (!check) return;
-    abandonedRef.current.add(check.request.client_job_id);
+    abandon(check.request.client_job_id);
     if (isSessionOpen(session)) void cancelQuerySession(session.id).catch(() => undefined);
     resetCheck();
     setCheck(null);

@@ -78,7 +78,8 @@ export async function mockChatRequirement(
         state.stage = options.create ?? "clear";
         version = 1;
         answerIndex = 0;
-        return route.fulfill({ json: { data: data() } });
+        // 画面が作成の要求を切断した（#7123）ときは応答を返せない。
+        return route.fulfill({ json: { data: data() } }).catch(() => undefined);
       }
       if (pathname.endsWith("/clarification-answers")) {
         state.answers.push(request.postDataJSON());

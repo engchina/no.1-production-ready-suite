@@ -1624,7 +1624,9 @@ class AgentRuntimeRepositoryContract(Protocol):
     def fail_interrupted_runs(self) -> list[str]: ...
     def note_builtin_warning(self, run_id: str, message: str) -> None: ...
     def note_builtin_tool_titles(self, run_id: str, titles: Mapping[str, str]) -> None: ...
-    def note_attachment_notice(self, run_id: str, notice: AttachmentNotice) -> None: ...
+    def set_attachment_notices(
+        self, run_id: str, earlier: list[AttachmentNotice], current: Sequence[AttachmentNotice]
+    ) -> None: ...
     def note_run_config(self, run_id: str, config: JsonObject) -> None: ...
     def builtin_tool_titles(self, run_id: str) -> dict[str, str]: ...
     def builtin_tool_steps(self, run_id: str, call_ids: Collection[str]) -> list[RunStep]: ...
@@ -4135,13 +4137,24 @@ class AgentRuntimeRepository:
             self._append_event(run, RunEventType.RUNTIME_EVENT, message, {"severity": "warning"})
             self._persist_locked()
 
-    def note_attachment_notice(self, run_id: str, notice: AttachmentNotice) -> None:
-        """使えなかった・途中までしか読めない添付を Run に残す（同じ知らせは 1 回だけ。#7123）。"""
+    def set_attachment_notices(
+        self, run_id: str, earlier: list[AttachmentNotice], current: Sequence[AttachmentNotice]
+    ) -> None:
+        """使えなかった・途中までしか読めない添付を Run に残す（#7123）。
+
+        `earlier` は再開の前の区間の知らせ、`current` は今の区間の全部（後で読めた頁は消える）。
+        同じ添付の同じ種類は、頁を合わせて 1 件にする。
+        """
+        merged: dict[tuple[str, str], AttachmentNotice] = {}
+        for notice in (*earlier, *current):
+            key = (notice.attachment_id, notice.code)
+            pages = sorted({*notice.pages, *(merged[key].pages if key in merged else ())})
+            merged[key] = notice.model_copy(update={"pages": pages})
         with self._lock:
             run = self._require_run(run_id)
-            if notice in run.attachment_notices:
+            if run.attachment_notices == list(merged.values()):
                 return
-            run.attachment_notices = [*run.attachment_notices, notice]
+            run.attachment_notices = list(merged.values())
             self._mark_run_changed(run)
             self._persist_locked()
 
