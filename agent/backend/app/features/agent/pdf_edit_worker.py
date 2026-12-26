@@ -378,26 +378,27 @@ def _add_links(writer: PdfWriter, steps: Sequence[_Step], sources: _Sources) -> 
         turns.append(len(same))
         same.append(index)
     for (source, number, _, _), turn, page in zip(steps, turns, writer.pages, strict=True):
-        for annotation, target, view in sources.links[source].get(number, ()):
-            found = places.get((source, target))
-            if found is None:
-                continue
-            place = found[turn] if turn < len(found) else found[0]
-            link = DictionaryObject(
-                {
-                    NameObject(name): value.clone(writer)
-                    for name, value in annotation.items()
-                    if name in _LINK_KEYS
-                }
-            )
-            link[NameObject("/P")] = page.indirect_reference
-            link[NameObject("/Dest")] = ArrayObject(
-                [writer.pages[place].indirect_reference, *(item.clone(writer) for item in view)]
-            )
-            if "/Annots" not in page:
-                page[NameObject("/Annots")] = ArrayObject()
-            annotations: Any = page["/Annots"]
-            annotations.append(writer._add_object(link))
+        with _reading(source):
+            for annotation, target, view in sources.links[source].get(number, ()):
+                found = places.get((source, target))
+                if found is None:
+                    continue
+                place = found[turn] if turn < len(found) else found[0]
+                link = DictionaryObject(
+                    {
+                        NameObject(name): value.clone(writer)
+                        for name, value in annotation.items()
+                        if name in _LINK_KEYS
+                    }
+                )
+                link[NameObject("/P")] = page.indirect_reference
+                link[NameObject("/Dest")] = ArrayObject(
+                    [writer.pages[place].indirect_reference, *(item.clone(writer) for item in view)]
+                )
+                if "/Annots" not in page:
+                    page[NameObject("/Annots")] = ArrayObject()
+                annotations: Any = page["/Annots"]
+                annotations.append(writer._add_object(link))
 
 
 def _build(steps: Sequence[_Step], sources: _Sources, watermark: _Watermark | None) -> PdfWriter:

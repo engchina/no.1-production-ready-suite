@@ -271,6 +271,21 @@ def test_broken_or_byte_destinations(target: Any, kept: bool) -> None:
     assert outline == ([1] if kept else [])
 
 
+def test_link_with_a_broken_appearance_names_the_file() -> None:
+    """リンクが指す先が壊れているときも、どのファイルが読めないかを返す。"""
+    writer = PdfWriter(clone_from=io.BytesIO(_linked(1)))
+    appearance = StreamObject()
+    appearance.set_data(b"appearance")
+    annotations: Any = writer.pages[0]["/Annots"]
+    annotations[-1].get_object()[NameObject("/AP")] = DictionaryObject(
+        {NameObject("/N"): writer._add_object(appearance)}
+    )
+    broken = save(writer).replace(b"appearance\nendstream", b"appearance\nbrokenxxx")
+    with pytest.raises(PdfEditError) as error:
+        _edit([save(numbered_pdf(1)), broken], _file(_part(0), _part(1)))
+    assert (error.value.code, error.value.detail["source"]) == ("unreadable", 1)
+
+
 def test_links_do_not_bring_removed_pages() -> None:
     """リンクの注釈が取り除いたページを指していても、そのページの内容は入らない。"""
     writer = PdfWriter(clone_from=io.BytesIO(_linked(1)))
