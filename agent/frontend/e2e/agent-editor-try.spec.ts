@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { dbUser } from "./fixtures/auth";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -77,6 +77,14 @@ for (const viewport of [
 
     await expectNoPageHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`agent-editor-try-${viewport.name}.png`), fullPage: true });
+
+    // 過去の質問の編集の案内で入力欄が高くなっても、会話の欄が残り、送信のボタンが切れない（#7236）。
+    await page.getByRole("button", { name: "編集してやり直す" }).last().click();
+    await expect(composer).toHaveValue("続きの質問");
+    const bottom = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().bottom);
+    const panel = page.getByRole("region", { name: "チャット", exact: true });
+    expect(await panel.getByRole("log").evaluate((element) => element.clientHeight)).toBeGreaterThan(100);
+    expect(await bottom(page.getByTestId("chat-send"))).toBeLessThanOrEqual(await bottom(panel));
   });
 }
 
