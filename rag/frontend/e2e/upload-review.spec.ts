@@ -394,8 +394,9 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   await mockAuthUser(page, { permissions: ["menu.upload"], allowed_knowledge_base_ids: ["kb-1"] });
   await mockUploadPage(page);
   let failing = true;
+  let failures = 0;
   await page.route("**/api/documents/upload-policy", (route) =>
-    failing
+    failing && ++failures
       ? route.fulfill({
           status: 503,
           json: { data: null, error_messages: ["一時的なエラー"], warning_messages: [] },
@@ -424,6 +425,13 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   await expect(page.getByText("この環境で許可されている MIME タイプ: application/pdf")).toBeVisible();
   // 件数と大きさは設定の値に追従する（#7275）。
   await expect(page.getByText("一度に 7 件まで選べます（1 ファイル・合計とも最大 5 MB）。")).toBeVisible();
+  await expect(start).toBeEnabled();
+  // 取得済みの値があれば、取り直しに失敗しても送れるので、案内を出さない。
+  failures = 0;
+  failing = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect.poll(() => failures, { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
+  await expect(failure).toHaveCount(0);
   await expect(start).toBeEnabled();
 });
 
