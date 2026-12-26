@@ -91,10 +91,12 @@ export function KnowledgeBaseEditor({
   const update = useUpdateKnowledgeBase();
   const actionsFor = useKnowledgeBaseActions({ onArchived: () => onArchived?.() });
   const formRef = useRef<HTMLFormElement>(null);
+  const pending = create.isPending || update.isPending;
   const editor = useEntityEditorDraft<KnowledgeBaseDraft>({
     field: "knowledgeBases.draft",
     scope: initial?.id ?? "new",
     initial: { name: initial?.name ?? "", description: initial?.description ?? "" },
+    saving: pending,
     isDraft: isKnowledgeBaseDraft,
     signature: draftSignature,
     leaveDescription: t("knowledgeBases.leaveGuard.description"),
@@ -105,7 +107,6 @@ export function KnowledgeBaseEditor({
 
   const isDefault = initial?.name === DEFAULT_KNOWLEDGE_BASE_NAME;
   const isArchived = initial?.status === "ARCHIVED";
-  const pending = create.isPending || update.isPending;
   const mutation = initial ? update : create;
   const serverError = mutation.isError
     ? mutation.error instanceof ApiError
