@@ -158,6 +158,7 @@ jobs:
         ${{ steps.filter.outputs.platform_anthropic_messages_deps == 'true' || steps.filter.outputs.ci == 'true' }}
       platform_evaluation_scoring_deps: >-
         ${{ steps.filter.outputs.platform_evaluation_scoring_deps == 'true' || steps.filter.outputs.ci == 'true' }}
+      env_examples: ${{ steps.filter.outputs.env_examples }}
       # 製品横断の評価（suite/evaluation。#3240）と、そのテストが読む platform・製品の評価セットのファイル。
       suite_evaluation: ${{ steps.filter.outputs.suite_evaluation == 'true' || steps.filter.outputs.ci == 'true' }}
       suite_evaluation_deps: >-
@@ -257,6 +258,9 @@ jobs:
             platform_evaluation_scoring_deps:
               - "platform/packages/evaluation_scoring/uv.lock"
               - "platform/packages/evaluation_scoring/pyproject.toml"
+            # 製品の設定の見本。Platform / system_settings_backend のテストが区分を確かめる（#7214）。
+            env_examples:
+              - "*/backend/.env.example"
             # 製品横断の評価（#3240・#3417）。テストは Agent と RAG の MCP の契約と共有の fixture、Agent の回答の節の契約、
             # 製品の評価セット（rag/evaluation の JSON）、製品と platform の package の依存（suite に依存しないこと）を読む。
             suite_evaluation:
@@ -886,7 +890,8 @@ jobs:
   platform-system-settings-backend:
     name: Platform / system_settings_backend (pr_system_settings)
     needs: changes
-    if: needs.changes.outputs.platform_backend == 'true'
+    # 製品の .env.example だけの変更でも動かす（見本の区分のテストが読む。#7214）。
+    if: needs.changes.outputs.platform_backend == 'true' || needs.changes.outputs.env_examples == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

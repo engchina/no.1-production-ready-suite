@@ -330,6 +330,8 @@ prepare_case() {
   [ "$(grep -c '^PLATFORM_PUBLIC_BASE_URL=' "${SUITE_REPO_DIR}/platform/.env")" = "1" ] || fail "既存の値を置き換えない"
   grep -qx 'PLATFORM_PUBLIC_BASE_URL=https://203.0.113.5:8443' "${SUITE_REPO_DIR}/platform/.env" || fail "platform/.env の公開の URL"
   grep -qx 'PLATFORM_OCI_REGION=ap-tokyo-1' "${SUITE_REPO_DIR}/platform/.env" || fail "ほかの行を消した"
+  [ "$(cut -d= -f1 "${SUITE_REPO_DIR}/platform/.env" | xargs)" = "PLATFORM_ORACLE_USER PLATFORM_PUBLIC_BASE_URL PLATFORM_OCI_REGION" ] \
+    || fail "既存の値の位置を変えた（#7214）"
   [ "$(stat -c '%a' "${SUITE_REPO_DIR}/platform/.env")" = "600" ] || fail "platform/.env の mode を変えた"
   [ "$(cat "${PROPS_DIR}/public_ip.txt")" = "203.0.113.5" ] || fail "公開 IP を props に残さない"
   # 公開 IP が無い（assign_public_ip=false）なら private IP。HTTPS が off なら http と http_port。
