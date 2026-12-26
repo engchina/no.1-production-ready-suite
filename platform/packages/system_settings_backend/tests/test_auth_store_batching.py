@@ -75,7 +75,10 @@ class _Cursor:
             users = self._db.users
             if "WHERE USER_UUID = :user_uuid" in normalized:
                 users = [user for user in users if user == binds["user_uuid"]]
-            self._rows = [(user, user, user, "hash", "ACTIVE", 0, 0, None, 1, 0) for user in users]
+            self._rows = [
+                (user, user, user, "hash", "ACTIVE", 0, 0, None, 1, 0, None, None, "MANUAL", None)
+                for user in users
+            ]
         elif normalized.startswith("SELECT USER_UUID, ROLE_ID FROM PLATFORM_USER_ROLES"):
             self._rows = sorted(self._db.user_roles)
         elif normalized.startswith("SELECT ROLE_ID FROM PLATFORM_USER_ROLES"):

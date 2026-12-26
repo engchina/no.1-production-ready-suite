@@ -180,6 +180,8 @@ PLATFORM_SETTING_FIELDS = frozenset(
         "guardrails_output_enabled",
         # 監査ログを残す日数（3 製品で同じ値。#7231）
         "audit_log_retention_days",
+        # CSV からユーザーを取り込むときの列名（3 製品で同じ値。#7233）
+        "user_import_columns",
         # 信頼する CA 証明書の保存の場所（3 製品で共有。#6469）
         "trusted_ca_dir",
     }

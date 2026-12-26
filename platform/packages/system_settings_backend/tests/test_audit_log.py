@@ -656,6 +656,25 @@ def test_one_bad_row_does_not_lose_the_rest_of_the_batch() -> None:
     assert [entry.target_name for entry in store.rows] == ["a", "b"]
 
 
+def test_rows_of_one_operation_are_kept_even_beyond_the_queue_size() -> None:
+    sizes: list[int] = []
+
+    class Store(_FlakyStore):
+        def append(self, entries: Sequence[AuditLogEntry]) -> None:
+            sizes.append(len(entries))
+            super().append(entries)
+
+    store = Store(RuntimeError(), failures=0)
+    log = AuditLog(store, retention_days=lambda: 0)
+    count = writer_module.QUEUE_SIZE + 1
+    log.record(*[_entry()] * count)
+    log.record(_entry(target_name="次の操作"))
+    log.close()
+    assert len(store.rows) == count + 1
+    assert store.rows[-1].target_name == "次の操作"
+    assert max(sizes) <= writer_module.BATCH_SIZE
+
+
 def test_row_fits_the_columns_in_bytes() -> None:
     assert _entry(target_name="\ud800x").row()["target_name"] == "?x"
     row = _entry(user_name="漢" * 1000, target_name="a\x00b", screen="").row()

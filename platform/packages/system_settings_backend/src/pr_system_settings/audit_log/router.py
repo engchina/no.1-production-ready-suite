@@ -42,6 +42,7 @@ CSV_HEADER = (
     "日時",
     "ログイン ID",
     "氏名",
+    "所属",
     "製品",
     "画面",
     "操作",
@@ -75,6 +76,7 @@ class AuditLogItem(BaseModel):
     http_status: int | None
     login_user_id: str
     user_name: str
+    user_affiliation: str
     api_key_name: str
     client_ip: str
     request_id: str
@@ -121,6 +123,7 @@ def _csv_chunks(entries: Iterator[AuditLogEntry], timezone: ZoneInfo) -> Iterato
                     entry.occurred_at.astimezone(timezone).strftime("%Y-%m-%d %H:%M:%S"),
                     entry.login_user_id,
                     entry.user_name,
+                    entry.user_affiliation,
                     PRODUCT_NAMES.get(entry.product, entry.product),
                     entry.screen,
                     entry.operation,

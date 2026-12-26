@@ -37,6 +37,7 @@ import {
 import { usePersistedListPaging } from "../lists/listPaging";
 import { AuditLogDetailSheet } from "./AuditLogDetailSheet";
 import { auditDuration, auditSqlSummary } from "./format";
+import { saveCsv } from "../lists/csv";
 import { AUDIT_LOG_MESSAGES as m } from "./messages";
 import {
   AUDIT_LOG_ACCESS_ACTIONS,
@@ -160,6 +161,9 @@ function UserCell({ item }: { item: AuditLogItem }) {
       <span className="block break-words text-fg">{item.user_name || item.login_user_id || m.unknownUser}</span>
       {item.user_name && item.login_user_id ? (
         <span className="block break-all text-xs text-fg-muted">{item.login_user_id}</span>
+      ) : null}
+      {item.user_affiliation ? (
+        <span className="block break-words text-xs text-fg-muted">{item.user_affiliation}</span>
       ) : null}
       {item.api_key_name ? (
         <span className="block break-words text-xs text-fg-muted">{m.apiKey.replace("{name}", item.api_key_name)}</span>
@@ -331,15 +335,6 @@ function columns(
       : null,
   ];
   return all.filter((column) => column !== null);
-}
-
-function saveCsv(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export interface AuditLogPageProps {

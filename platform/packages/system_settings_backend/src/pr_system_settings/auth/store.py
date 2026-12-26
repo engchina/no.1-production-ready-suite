@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 import threading
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -26,9 +26,11 @@ from ..chat_attachments.store import OracleChatAttachmentStore
 from ..trace_recording import OracleTraceRecordingStore
 from .api_keys import API_KEYS_TABLE, OracleApiKeyStore
 from .domain import (
+    REGISTRATION_SOURCE_CSV,
     SYSTEM_ADMIN_ROLE_CODE,
     SYSTEM_ADMIN_ROLE_DISPLAY_NAME,
     SYSTEM_ADMIN_ROLE_ID,
+    UNISSUED_PASSWORD_HASH,
     RoleRecord,
     SessionRecord,
     UserIdentity,
@@ -42,6 +44,7 @@ from .errors import (
     missing_security_migration_object,
 )
 from .login_throttle import LOGIN_ATTEMPTS_TABLE, OracleLoginAttemptStore
+from .user_import import UserImportChange, UserImportPlan
 
 USERS_TABLE = "PLATFORM_USERS"
 ROLES_TABLE = "PLATFORM_ROLES"
@@ -153,6 +156,10 @@ class AuthStore(Protocol):
     ) -> None: ...
     def revoke_session(self, session_id: str) -> None: ...
     def revoke_user_sessions(self, user_uuid: str) -> None: ...
+    def apply_user_import(
+        self, decide: Callable[[list[UserRecord]], UserImportPlan], *, role_id: str
+    ) -> UserImportPlan: ...
+    def issue_passwords(self, password_hashes: Mapping[str, str]) -> set[str]: ...
     def role_permission_codes(
         self, role_ids: Sequence[str], *, tables: Sequence[str]
     ) -> RolePermissionCodes: ...
@@ -164,6 +171,25 @@ def _now() -> datetime:
 
 def _copy_optional[T](value: T | None) -> T | None:
     return copy.deepcopy(value) if value is not None else None
+
+
+def imported_user(change: UserImportChange, role_id: str) -> UserRecord:
+    """CSV の行から作るユーザー。パスワードは未発行で、発行するまでログインできない。"""
+    return UserRecord(
+        user_uuid=str(uuid4()),
+        login_user_id=change.login_user_id,
+        display_name=change.display_name,
+        password_hash=UNISSUED_PASSWORD_HASH,
+        status="ACTIVE",
+        force_password_change=True,
+        failed_login_count=0,
+        locked_until=None,
+        version=1,
+        role_ids=[role_id],
+        department=change.department,
+        group_name=change.group_name,
+        registration_source=REGISTRATION_SOURCE_CSV,
+    )
 
 
 @dataclass
@@ -288,6 +314,8 @@ class InMemoryAuthStore:
             if removes_last_admin:
                 raise SecurityConflict("最後のシステム管理者は無効化または権限解除できません。")
             user.display_name = display_name
+            if user.status != status:
+                user.import_disabled_at = None
             user.status = status
             user.role_ids = list(dict.fromkeys(role_ids))
             user.version += 1
@@ -466,6 +494,45 @@ class InMemoryAuthStore:
             if session_id in self.sessions:
                 self.sessions[session_id].revoked_at = _now()
 
+    def apply_user_import(
+        self, decide: Callable[[list[UserRecord]], UserImportPlan], *, role_id: str
+    ) -> UserImportPlan:
+        with self._lock:
+            plan = decide(self.list_users())
+            self._validate_role_ids([role_id])
+            for change in plan.changes:
+                if change.kind == "add":
+                    user = imported_user(change, role_id)
+                    self.users[user.user_uuid] = user
+                    continue
+                user = self._required_user(change.user_uuid)
+                user.display_name = change.display_name
+                user.department = change.department
+                user.group_name = change.group_name
+                user.version += 1
+                if change.kind == "disable":
+                    user.status = "DISABLED"
+                    user.import_disabled_at = _now()
+                    self.revoke_user_sessions(user.user_uuid)
+                elif change.kind == "enable":
+                    user.status = "ACTIVE"
+                    user.import_disabled_at = None
+            return plan
+
+    def issue_passwords(self, password_hashes: Mapping[str, str]) -> set[str]:
+        with self._lock:
+            issued = {
+                user_uuid
+                for user_uuid in password_hashes
+                if (user := self.users.get(user_uuid)) is not None
+                and user.status == "ACTIVE"
+                and user.force_password_change
+            }
+            for user_uuid in issued:
+                self.set_password(user_uuid, password_hashes[user_uuid], force_change=True)
+                self.revoke_user_sessions(user_uuid)
+            return issued
+
     def revoke_user_sessions(self, user_uuid: str) -> None:
         with self._lock:
             for session in self.sessions.values():
@@ -521,6 +588,10 @@ class OracleAuthStore:
     role_class: type[RoleRecord] = RoleRecord
     # ORA-00942 のとき「migration が必要」と判定する object。製品は自分のテーブルを足す。
     schema_object_names: frozenset[str] = frozenset(PLATFORM_AUTH_TABLES)
+    _REVOKE_SESSIONS_SQL = (
+        "UPDATE PLATFORM_AUTH_SESSIONS SET REVOKED_AT = SYSTIMESTAMP "
+        "WHERE USER_UUID = :user_uuid AND REVOKED_AT IS NULL"
+    )
 
     def __init__(self, connection_factory: ConnectionFactory) -> None:
         self._connection_factory = connection_factory
@@ -568,7 +639,9 @@ class OracleAuthStore:
             raise
         except Exception as exc:
             object_name = missing_security_migration_object(exc, self.schema_object_names)
-            if object_name is None and migration_object and "ORA-00942" in str(exc).upper():
+            # ORA-00904 は、後から足した列（#7233 の所属など）が無い。
+            missing = any(code in str(exc).upper() for code in ("ORA-00942", "ORA-00904"))
+            if object_name is None and migration_object and missing:
                 object_name = migration_object.upper()
             if object_name is not None:
                 raise SecurityMigrationRequired(object_name) from exc
@@ -652,17 +725,124 @@ class OracleAuthStore:
     def list_users(self) -> list[UserRecord]:
         """全ユーザーとロールの割り当てを、ユーザー数によらず 2 回の SQL で読む（#793）。"""
         with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
-            cursor.execute(self._user_select() + " ORDER BY LOGIN_USER_ID_NORMALIZED")
-            rows = cursor.fetchall()
-            if not rows:
-                return []
-            cursor.execute(
-                "SELECT USER_UUID, ROLE_ID FROM PLATFORM_USER_ROLES ORDER BY USER_UUID, ROLE_ID"
-            )
-            role_ids: dict[str, list[str]] = {}
-            for user_uuid, role_id in cursor.fetchall():
-                role_ids.setdefault(str(user_uuid), []).append(str(role_id))
-            return [self._user_record(row, role_ids.get(str(row[0]), [])) for row in rows]
+            return self._list_users(cursor)
+
+    def _list_users(self, cursor: Any) -> list[UserRecord]:
+        cursor.execute(self._user_select() + " ORDER BY LOGIN_USER_ID_NORMALIZED")
+        rows = cursor.fetchall()
+        if not rows:
+            return []
+        cursor.execute(
+            "SELECT USER_UUID, ROLE_ID FROM PLATFORM_USER_ROLES ORDER BY USER_UUID, ROLE_ID"
+        )
+        role_ids: dict[str, list[str]] = {}
+        for user_uuid, role_id in cursor.fetchall():
+            role_ids.setdefault(str(user_uuid), []).append(str(role_id))
+        return [self._user_record(row, role_ids.get(str(row[0]), [])) for row in rows]
+
+    def apply_user_import(
+        self, decide: Callable[[list[UserRecord]], UserImportPlan], *, role_id: str
+    ) -> UserImportPlan:
+        """今のユーザーから変更を決め、1 つの transaction で反映する（途中の失敗では何も変えない）。
+
+        表の lock の中で決めるので、確認の後に別の操作で変わった分も `decide` が気づける。
+        """
+        with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
+            cursor.execute("LOCK TABLE PLATFORM_USERS IN SHARE ROW EXCLUSIVE MODE")
+            cursor.execute("LOCK TABLE PLATFORM_USER_ROLES IN SHARE ROW EXCLUSIVE MODE")
+            plan = decide(self._list_users(cursor))
+            self._assert_role_ids(cursor, [role_id])
+            added = [
+                imported_user(change, role_id) for change in plan.changes if change.kind == "add"
+            ]
+            if added:
+                cursor.executemany(
+                    """
+                    INSERT INTO PLATFORM_USERS
+                      (USER_UUID, LOGIN_USER_ID, LOGIN_USER_ID_NORMALIZED, DISPLAY_NAME,
+                       PASSWORD_HASH, STATUS, FORCE_PASSWORD_CHANGE, FAILED_LOGIN_COUNT,
+                       VERSION_NO, DEPARTMENT, GROUP_NAME, REGISTRATION_SOURCE)
+                    VALUES
+                      (:user_uuid, :login_user_id, :normalized, :display_name,
+                       :password_hash, 'ACTIVE', 1, 0, 1, :department, :group_name, 'CSV')
+                    """,
+                    [
+                        {
+                            "user_uuid": user.user_uuid,
+                            "login_user_id": user.login_user_id,
+                            "normalized": user.login_user_id.casefold(),
+                            "display_name": user.display_name,
+                            "password_hash": user.password_hash,
+                            "department": user.department or None,
+                            "group_name": user.group_name or None,
+                        }
+                        for user in added
+                    ],
+                )
+                cursor.executemany(
+                    "INSERT INTO PLATFORM_USER_ROLES (USER_UUID, ROLE_ID) "
+                    "VALUES (:user_uuid, :role_id)",
+                    [{"user_uuid": user.user_uuid, "role_id": role_id} for user in added],
+                )
+            changed = [change for change in plan.changes if change.kind != "add"]
+            if changed:
+                cursor.executemany(
+                    """
+                    UPDATE PLATFORM_USERS
+                       SET DISPLAY_NAME = :display_name, DEPARTMENT = :department,
+                           GROUP_NAME = :group_name,
+                           STATUS = CASE :kind WHEN 'disable' THEN 'DISABLED'
+                                               WHEN 'enable' THEN 'ACTIVE' ELSE STATUS END,
+                           IMPORT_DISABLED_AT = CASE :kind
+                               WHEN 'disable' THEN SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                               WHEN 'enable' THEN NULL ELSE IMPORT_DISABLED_AT END,
+                           VERSION_NO = VERSION_NO + 1, UPDATED_AT = SYSTIMESTAMP
+                     WHERE USER_UUID = :user_uuid
+                    """,
+                    [
+                        {
+                            "kind": change.kind,
+                            "display_name": change.display_name,
+                            "department": change.department or None,
+                            "group_name": change.group_name or None,
+                            "user_uuid": change.user_uuid,
+                        }
+                        for change in changed
+                    ],
+                )
+            disabled = [change for change in changed if change.kind == "disable"]
+            if disabled:
+                cursor.executemany(
+                    self._REVOKE_SESSIONS_SQL,
+                    [{"user_uuid": change.user_uuid} for change in disabled],
+                )
+            conn.commit()
+            return plan
+
+    def issue_passwords(self, password_hashes: Mapping[str, str]) -> set[str]:
+        """一時パスワードを 1 つの transaction で入れ、入れたユーザーを返す。
+
+        無効なユーザーと、もう自分のパスワードに変えたユーザーには入れない。
+        """
+        issued: set[str] = set()
+        with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
+            for user_uuid, password_hash in password_hashes.items():
+                cursor.execute(
+                    """
+                    UPDATE PLATFORM_USERS
+                       SET PASSWORD_HASH = :password_hash, FAILED_LOGIN_COUNT = 0,
+                           LOCKED_UNTIL = NULL, VERSION_NO = VERSION_NO + 1,
+                           UPDATED_AT = SYSTIMESTAMP
+                     WHERE USER_UUID = :user_uuid AND STATUS = 'ACTIVE'
+                       AND FORCE_PASSWORD_CHANGE = 1
+                    """,
+                    {"password_hash": password_hash, "user_uuid": user_uuid},
+                )
+                if cursor.rowcount:
+                    issued.add(user_uuid)
+                    cursor.execute(self._REVOKE_SESSIONS_SQL, {"user_uuid": user_uuid})
+            conn.commit()
+        return issued
 
     @staticmethod
     def _user_select() -> str:
@@ -671,8 +851,9 @@ class OracleAuthStore:
             "FORCE_PASSWORD_CHANGE, FAILED_LOGIN_COUNT, LOCKED_UNTIL, VERSION_NO, "
             "CASE WHEN USER_UUID = ("
             "  SELECT MIN(USER_UUID) KEEP (DENSE_RANK FIRST ORDER BY CREATED_AT, USER_UUID) "
-            "  FROM PLATFORM_USERS"
-            ") THEN 1 ELSE 0 END AS IS_BOOTSTRAP_ADMIN "
+            "  FROM PLATFORM_USERS WHERE REGISTRATION_SOURCE = 'MANUAL'"
+            ") THEN 1 ELSE 0 END AS IS_BOOTSTRAP_ADMIN, "
+            "DEPARTMENT, GROUP_NAME, REGISTRATION_SOURCE, IMPORT_DISABLED_AT "
             "FROM PLATFORM_USERS"
         )
 
@@ -721,6 +902,10 @@ class OracleAuthStore:
             version=int(row[8]),
             role_ids=role_ids,
             is_bootstrap_admin=bool(row[9]),
+            department=str(row[10] or ""),
+            group_name=str(row[11] or ""),
+            registration_source="CSV" if row[12] == REGISTRATION_SOURCE_CSV else "MANUAL",
+            import_disabled_at=row[13],
         )
 
     def create_user(self, user: UserRecord) -> UserRecord:
@@ -806,7 +991,10 @@ class OracleAuthStore:
             cursor.execute(
                 """
                 UPDATE PLATFORM_USERS
-                   SET DISPLAY_NAME = :display_name, STATUS = :status,
+                   SET DISPLAY_NAME = :display_name,
+                       IMPORT_DISABLED_AT =
+                           CASE WHEN STATUS = :status THEN IMPORT_DISABLED_AT END,
+                       STATUS = :status,
                        VERSION_NO = VERSION_NO + 1, UPDATED_AT = SYSTIMESTAMP
                  WHERE USER_UUID = :user_uuid AND VERSION_NO = :expected_version
                 """,
@@ -850,6 +1038,7 @@ class OracleAuthStore:
             cursor.execute("""
                 SELECT MIN(USER_UUID) KEEP (DENSE_RANK FIRST ORDER BY CREATED_AT, USER_UUID)
                   FROM PLATFORM_USERS
+                 WHERE REGISTRATION_SOURCE = 'MANUAL'
                 """)
             bootstrap_user_uuid = cursor.fetchone()[0]
             if bootstrap_user_uuid is not None and str(bootstrap_user_uuid) == user_uuid:
@@ -1255,11 +1444,7 @@ class OracleAuthStore:
 
     def revoke_user_sessions(self, user_uuid: str) -> None:
         with self.connection(SESSIONS_TABLE) as conn, conn.cursor() as cursor:
-            cursor.execute(
-                "UPDATE PLATFORM_AUTH_SESSIONS SET REVOKED_AT = SYSTIMESTAMP "
-                "WHERE USER_UUID = :user_uuid AND REVOKED_AT IS NULL",
-                {"user_uuid": user_uuid},
-            )
+            cursor.execute(self._REVOKE_SESSIONS_SQL, {"user_uuid": user_uuid})
             conn.commit()
 
     def role_permission_codes(

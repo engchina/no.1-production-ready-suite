@@ -17,6 +17,7 @@ import re
 import secrets
 import threading
 from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace as dataclass_replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -27,7 +28,7 @@ from uuid import uuid4
 from dotenv import dotenv_values
 
 from ..answer_notice import AnswerNoticeProvider, AnswerNoticeRecord, InMemoryAnswerNoticeStore
-from ..audit_log.records import InMemoryAuditLogStore
+from ..audit_log.records import AuditLogEntry, InMemoryAuditLogStore
 from ..audit_log.writer import AUDIT_LOG_DEFAULT_RETENTION_DAYS, AuditLog
 from ..chat_attachments.settings import (
     ChatAttachmentSettingsProvider,
@@ -53,6 +54,7 @@ from .domain import (
     CONFIGURED_SYSTEM_ADMIN_USER_UUID,
     FIXED_ADMIN_LOGIN_USER_ID,
     LOCAL_DEBUG_USER_UUID,
+    REGISTRATION_SOURCE_CSV,
     SYSTEM_ADMIN_ROLE_CODE,
     SYSTEM_ADMIN_ROLE_DISPLAY_NAME,
     SYSTEM_ADMIN_ROLE_ID,
@@ -80,6 +82,15 @@ from .store import (
     AuthStore,
     OracleAuthStore,
 )
+from .user_import import (
+    DEFAULT_USER_IMPORT_COLUMNS,
+    USER_IMPORT_CONFIRMATION,
+    USER_IMPORT_DELETE_AFTER_DAYS,
+    UserImportPlan,
+    parse_user_csv,
+    plan_user_import,
+    user_import_columns,
+)
 from .visibility import can_view_all_users_data
 
 logger = logging.getLogger(__name__)
@@ -103,6 +114,8 @@ _CONFIGURED_SYSTEM_ADMIN_DISPLAY_NAME = "システム管理者"
 _ADMIN_PASSWORD_PATTERN = re.compile(
     r'^(?!.*admin)(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?!.*["]).{12,30}$'
 )
+# 一括発行の hash の計算を並べる数（argon2 は 1 つで数十 MiB のメモリを使う）。
+_PASSWORD_HASH_WORKERS = 4
 _CROSS_PRODUCT_DENIED_MESSAGE = (
     "このロールには、あなたが持たない他の製品の権限が含まれています。"
     "システム管理者に割り当てを依頼してください。"
@@ -144,7 +157,7 @@ def hash_token(token: str) -> str:
 def _identity(user: UserRecord | None) -> UserIdentity | None:
     if user is None:
         return None
-    return UserIdentity(user.user_uuid, user.login_user_id, user.display_name)
+    return UserIdentity(user.user_uuid, user.login_user_id, user.display_name, user.affiliation)
 
 
 def _aware(value: datetime) -> datetime:
@@ -253,6 +266,7 @@ class AuthService:
             retention_days=lambda: int(
                 getattr(self.settings, "audit_log_retention_days", AUDIT_LOG_DEFAULT_RETENTION_DAYS)
             ),
+            daily=self.delete_expired_import_users,
         )
         # チャットの添付を使うか（製品ごと。既定は無効。#2517）。
         self.chat_attachment_settings = ChatAttachmentSettingsProvider(
@@ -345,6 +359,7 @@ class AuthService:
         if (
             user is None
             or user.status != "ACTIVE"
+            or not user.password_issued
             or (user.locked_until is not None and _aware(user.locked_until) > now)
         ):
             # 存在しない・無効・ロック中でも同じ重さの照合をしてから同じ 401 を返し、
@@ -598,6 +613,13 @@ class AuthService:
         if current is None:
             raise SecurityApiError(404, "ユーザーが見つかりません。")
         self._assert_actor_can_manage_user(actor, current)
+        if (
+            current.registration_source == REGISTRATION_SOURCE_CSV
+            and display_name.strip() != current.display_name
+        ):
+            raise SecurityApiError(
+                409, "CSV で登録したユーザーの表示名は、CSV を取り込んで変えてください。"
+            )
         normalized_role_ids = list(dict.fromkeys(role_ids))
         current_roles = [self.get_role(role_id) for role_id in current.role_ids]
         is_admin = any(role and role.role_code == SYSTEM_ADMIN_ROLE_CODE for role in current_roles)
@@ -665,16 +687,154 @@ class AuthService:
                 code="SECURITY_USER_DELETE_REQUIRES_DISABLED",
             )
         try:
-            self.store.delete_user(user_uuid, expected_version=expected_version)
+            self._delete_stored_user(user_uuid, expected_version)
         except (SecurityConflict, SecurityNotFound) as exc:
             raise self._store_error(exc) from exc
-        # 利用者として動く API キーも消す（無効な利用者のキーは認証で拒否するが一覧に残さない）。
+        return current
 
+    def _delete_stored_user(self, user_uuid: str, expected_version: int) -> None:
+        self.store.delete_user(user_uuid, expected_version=expected_version)
+        # 利用者として動く API キーも消す（無効な利用者のキーは認証で拒否するが一覧に残さない）。
         try:
             self.api_key_store.delete_owned_by(user_uuid)
         except Exception:  # noqa: BLE001 - キーの掃除はユーザーの削除を止めない
             logger.warning("security_api_keys_not_deleted", extra={"user_uuid": user_uuid})
-        return current
+
+    # ---- CSV からの取り込み（#7233） ----
+
+    def user_import_columns(self) -> tuple[str, str, str, str]:
+        return user_import_columns(
+            str(getattr(self.settings, "user_import_columns", DEFAULT_USER_IMPORT_COLUMNS))
+        )
+
+    def _user_import_decision(
+        self, content: bytes, role_id: str, actor: Principal
+    ) -> Callable[[list[UserRecord]], UserImportPlan]:
+        """CSV と新しいユーザーのロールを確かめ、今のユーザーから変更を決める関数を返す。"""
+        if role_id == SYSTEM_ADMIN_ROLE_ID:
+            raise SecurityApiError(409, _SYSTEM_ADMIN_CONFIG_ONLY_MESSAGE)
+        self._assert_actor_can_assign_roles(actor, [role_id])
+        columns = self.user_import_columns()
+        rows = parse_user_csv(content, columns)
+        # ロールの権限の判定は SQL を使うので、反映の lock の前に済ませる。
+        roles = self.list_roles()
+        manageable = self._assignable_role_ids(actor, roles) | {
+            role.role_id for role in self.list_roles(include_archived=True) if role.archived
+        }
+        return lambda users: plan_user_import(
+            rows,
+            users,
+            login_column=columns[0],
+            actor_uuid=actor.user_uuid,
+            can_manage=lambda user: set(user.role_ids) <= manageable,
+        )
+
+    def preview_user_import(
+        self, content: bytes, *, role_id: str, actor: Principal
+    ) -> UserImportPlan:
+        """反映したときの変更（何も変えない）。直す所があれば `UserImportRejected`。"""
+        return self._user_import_decision(content, role_id, actor)(self.list_users())
+
+    def import_users(
+        self, content: bytes, *, role_id: str, digest: str, confirmation: str, actor: Principal
+    ) -> UserImportPlan:
+        """確認した内容（`digest`）のままなら、まとめて反映する。"""
+        decide = self._user_import_decision(content, role_id, actor)
+
+        def confirmed(users: list[UserRecord]) -> UserImportPlan:
+            plan = decide(users)
+            if not hmac.compare_digest(plan.digest(role_id), digest):
+                raise SecurityApiError(
+                    409,
+                    "確認した後にユーザーかファイルが変わりました。もう一度、内容を確認してください。",
+                    code="SECURITY_USER_IMPORT_CHANGED",
+                )
+            if plan.confirmation_required and confirmation.strip() != USER_IMPORT_CONFIRMATION:
+                raise SecurityApiError(
+                    409,
+                    f"無効にするユーザーが多いため、「{USER_IMPORT_CONFIRMATION}」と入力してください。",
+                    code="SECURITY_USER_IMPORT_CONFIRMATION_REQUIRED",
+                )
+            return plan
+
+        try:
+            return self.store.apply_user_import(confirmed, role_id=role_id)
+        except (SecurityConflict, SecurityNotFound) as exc:
+            raise self._store_error(exc) from exc
+
+    def issue_passwords(
+        self, user_uuids: Sequence[str], *, actor: Principal
+    ) -> list[tuple[UserRecord, str]]:
+        """一時パスワードをまとめて発行する。
+
+        無効なユーザーと、もう自分のパスワードに変えたユーザーには発行しない（結果に入れない）。
+        """
+        wanted = set(user_uuids)
+        users = [
+            user
+            for user in self.list_users()
+            if user.user_uuid in wanted and user.status == "ACTIVE" and user.force_password_change
+        ]
+        role_ids = list(dict.fromkeys(role_id for user in users for role_id in user.role_ids))
+        roles = [role for role in self.get_roles(role_ids) if not role.archived]
+        if {role.role_id for role in roles} - self._assignable_role_ids(actor, roles):
+            raise SecurityApiError(
+                403, "選んだユーザーに、管理する権限がないユーザーが含まれています。"
+            )
+        passwords = {user.user_uuid: generate_temporary_password() for user in users}
+        for user in users:
+            self._validate_new_password(passwords[user.user_uuid], user.login_user_id)
+        with ThreadPoolExecutor(_PASSWORD_HASH_WORKERS) as pool:
+            hashes = dict(
+                zip(passwords, pool.map(self._hash_password, passwords.values()), strict=True)
+            )
+        issued = self.store.issue_passwords(hashes) if hashes else set()
+        return [(user, passwords[user.user_uuid]) for user in users if user.user_uuid in issued]
+
+    def delete_expired_import_users(self) -> None:
+        """CSV に無くて無効にしたユーザーを、決めた日数の後に消す（1 日 1 回。#7233）。"""
+        cutoff = _now() - timedelta(days=USER_IMPORT_DELETE_AFTER_DAYS)
+        try:
+            expired = [
+                user
+                for user in self.store.list_users()
+                if user.registration_source == REGISTRATION_SOURCE_CSV
+                and user.status == "DISABLED"
+                and user.import_disabled_at is not None
+                and _aware(user.import_disabled_at) < cutoff
+            ]
+        except Exception:
+            # 次の日にもう一度試す。
+            logger.warning("security_expired_users_not_read", exc_info=True)
+            return
+        for user in expired:
+            try:
+                self._delete_stored_user(user.user_uuid, user.version)
+            except (SecurityConflict, SecurityNotFound):
+                continue  # 別のプロセスが先に消したか、読んだ後に変わった
+            except Exception:
+                # 次の日にもう一度試す。
+                logger.warning(
+                    "security_expired_user_not_deleted",
+                    extra={"user_uuid": user.user_uuid},
+                    exc_info=True,
+                )
+                continue
+            self.audit_log.record(
+                AuditLogEntry(
+                    category="operation",
+                    action="operation",
+                    product=self.product_key,
+                    screen="ユーザー管理",
+                    operation=f"無効化から {USER_IMPORT_DELETE_AFTER_DAYS} 日後の自動削除",
+                    target_id=user.user_uuid,
+                    target_name=f"{user.display_name}（{user.login_user_id}）",
+                    result="success",
+                    user_name="システム（自動）",
+                    http_method="-",
+                    route="-",
+                )
+            )
 
     def reset_password(
         self,
@@ -944,6 +1104,7 @@ class AuthService:
             "session_id": session.session_id,
             "csrf_token_hash": session.csrf_token_hash,
             "role_ids": [role.role_id for role in active_roles],
+            "affiliation": user.affiliation,
         }
 
     def _role_within_actor(self, actor: Principal, role: RoleRecord) -> bool:
