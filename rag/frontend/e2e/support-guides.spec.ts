@@ -4,7 +4,7 @@ import { findToolbarMisalignment } from "../../../platform/packages/ui/e2e/layou
 import { expectBelowOrigin, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // 業務ガイド（#1237）: 検索・回答プロファイルの知識の「業務ガイド」タブ。
-// 一覧・作成（文章 / Excel / 自分で入力）・保存・公開・409 の競合・履歴と前の版に戻す・試す（#7229）。
+// 一覧・作成・保存・公開・削除・409 の競合・履歴と前の版に戻す・試す（#7229・#7253）。
 // desktop / mobile（375px）の 2 つの project で動かす。
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -46,7 +46,6 @@ type Revision = {
 };
 type Guide = {
   guide_id: string;
-  status: "active" | "archived";
   draft_revision: number;
   draft: Content;
   published_revision: number | null;
@@ -84,8 +83,6 @@ class SupportGuideApi {
   referenceBroken = false;
   /** 次の下書きの保存を 409 にする（ほかの人が先に保存した）。 */
   conflictNext = false;
-  /** Excel で読めなかった行の案内。あれば読めた行は 1 件だけにする。 */
-  workbookIssues: string[] = [];
   requests: { method: string; path: string; body: unknown }[] = [];
   /** 資料の選択が文書の一覧に渡したナレッジベース（#2749）。 */
   documentQueries: (string | null)[] = [];
@@ -100,7 +97,6 @@ class SupportGuideApi {
     return {
       guide_id: guide.guide_id,
       search_answer_profile_id: "bv-1",
-      status: guide.status,
       title: guide.draft.title,
       draft_revision: guide.draft_revision,
       published_revision: guide.published_revision,
@@ -150,19 +146,11 @@ class SupportGuideApi {
     this.requests.push({ method, path, body });
     const rest = path.slice(base.length);
     if (rest === "" && method === "GET") {
-      const includeArchived = new URL(request.url()).searchParams.get("include_archived") === "true";
-      return route.fulfill({
-        json: envelope(
-          this.guides
-            .filter((guide) => includeArchived || guide.status === "active")
-            .map((guide) => this.summary(guide)),
-        ),
-      });
+      return route.fulfill({ json: envelope(this.guides.map((guide) => this.summary(guide))) });
     }
     if (rest === "" && method === "POST") {
       const guide: Guide = {
         guide_id: `guide-${this.guides.length + 1}`,
-        status: "active",
         draft_revision: 1,
         draft: body.draft,
         published_revision: null,
@@ -170,56 +158,6 @@ class SupportGuideApi {
       };
       this.guides.push(guide);
       return route.fulfill({ status: 201, json: envelope(this.detail(guide)) });
-    }
-    if (rest === "/import/process/workbook") {
-      // 手順を書いた Excel（#2397）。列を選んでいれば選んだ列で読んだ行を返す。
-      const chosen = (request.postData() ?? "").includes('name="process_column"');
-      const rows = chosen
-        ? [
-            { row: 2, question: "", process: "設定画面 A を開く" },
-            { row: 3, question: "", process: "画面 B から出力する" },
-            { row: 4, question: "", process: "読めない文" },
-          ]
-        : [];
-      return route.fulfill({
-        json: envelope({
-          file_name: "process.xlsx",
-          sheets: [
-            {
-              name: "手順",
-              columns: [
-                { index: 0, letter: "A", header: "番号" },
-                { index: 1, letter: "B", header: "手順の文章" },
-              ],
-              row_count: 3,
-            },
-          ],
-          sheet: chosen ? "手順" : null,
-          rows: this.workbookIssues.length > 0 ? rows.slice(0, 1) : rows,
-          issues: this.workbookIssues,
-          max_rows: 30,
-          truncated: false,
-          next_start_row: null,
-        }),
-      });
-    }
-    if (rest === "/import/process/preview") {
-      const rows = body.rows as { row: number; process: string }[];
-      return route.fulfill({
-        json: envelope({
-          items: rows.map((row, index) =>
-            index === 2
-              ? { row: row.row, content: null, notes: ["手順を読み取れませんでした。"] }
-              : {
-                  row: row.row,
-                  content: content(`下書き ${index + 1}`, {
-                    steps: [{ id: "s1", instruction: row.process, references: [], cases: [] }],
-                  }),
-                  notes: index === 0 ? ["資料「資料 B」が見つかりません。資料を選んでください。"] : [],
-                },
-          ),
-        }),
-      });
     }
     const match = /^\/([^/]+)(\/.*)?$/.exec(rest);
     const guide = this.guides.find((item) => item.guide_id === match?.[1]);
@@ -326,9 +264,9 @@ class SupportGuideApi {
       this.publish(guide, target.revision);
       return route.fulfill({ json: envelope(this.detail(guide)) });
     }
-    if (action === "/archive" || action === "/restore") {
-      guide.status = action === "/archive" ? "archived" : "active";
-      return route.fulfill({ json: envelope(this.detail(guide)) });
+    if (action === "" && method === "DELETE") {
+      this.guides = this.guides.filter((item) => item !== guide);
+      return route.fulfill({ json: envelope(null) });
     }
     return route.fulfill(failure(404, ["見つかりません。"]));
   }
@@ -424,7 +362,6 @@ function publishedGuide(): Guide {
   const second = content("パスワードの再設定（改訂）");
   return {
     guide_id: "guide-1",
-    status: "active",
     draft_revision: 3,
     draft: second,
     published_revision: 2,
@@ -451,7 +388,7 @@ function publishedGuide(): Guide {
   };
 }
 
-test("業務ガイドの一覧のツールバーはチップとボタンが同じ高さで並ぶ（#4560）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("業務ガイドの一覧のツールバーは件数とボタンが同じ高さで並ぶ（#4560）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await openSupportGuides(page);
   const toolbar = page.getByTestId("support-guides-toolbar");
   await expect(toolbar.getByRole("button", { name: "新しい業務ガイド" })).toBeVisible();
@@ -460,11 +397,10 @@ test("業務ガイドの一覧のツールバーはチップとボタンが同�
   await page.screenshot({ path: testInfo.outputPath("support-guides-toolbar.png") });
 });
 
-test("業務ガイドを自分で入力して作り、保存・公開できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("新しい業務ガイドを入力して、保存・公開できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page);
   await expect(page.getByText("業務ガイドはまだありません")).toBeVisible();
   await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  await page.getByRole("button", { name: "自分で入力する" }).click();
   const editor = page.getByTestId("support-guide-editor");
 
   // 必須の未入力は送る前に止め、欄の直下に出して最初の欄へフォーカスを移す。
@@ -602,75 +538,39 @@ test("確認を消すと、それを使う「この場合だけ」も消える",
   expect(api.guides[0].draft).toMatchObject({ questions: [], steps: [{ cases: [] }] });
 });
 
-test("文章から AI で下書きを作り、確かめて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const api = await openSupportGuides(page);
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const create = page.getByTestId("support-guide-create");
-  await expect(create.getByRole("button", { name: "文章から作る" })).toHaveAttribute("aria-pressed", "true");
-  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
-  await expect(create.getByText("手順の文章を入れてください。")).toBeVisible();
+test("一覧から業務ガイドを削除でき、失敗は一覧の直下に出す（#7253）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const api = await openSupportGuides(page, [publishedGuide()]);
+  const path = "**/api/search-answer-profiles/bv-1/support-guides/guide-1";
+  await page.route(path, (route) => route.fulfill(failure(500, ["合成の削除の失敗の理由。"])));
+  // 使う・使わないの絞り込みと、作り方の切替は持たない。
+  await expect(page.getByTestId("support-guides-toolbar").getByRole("button")).toHaveText(["新しい業務ガイド"]);
+  await expect(page.getByTestId("support-guides-toolbar")).toContainText("全 1 件");
 
-  await create.getByLabel("手順の文章").fill("設定画面 A を開き、通知を有効にする。");
-  await expectNoPageOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath("support-guide-create-text.png") });
-  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
+  const remove = async (button: "削除" | "キャンセル") => {
+    await page.getByRole("button", { name: "パスワードの再設定（改訂） の操作" }).click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "この業務ガイドを削除しますか？" });
+    await expect(dialog).toContainText("公開の履歴も含めて削除します。元に戻せません。");
+    await dialog.getByRole("button", { name: button }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await remove("キャンセル");
+  expect(api.guides).toHaveLength(1);
 
-  const editor = page.getByTestId("support-guide-editor");
-  await expect(editor.getByLabel("タイトル")).toHaveValue("下書き 1");
-  await expect(editor.getByTestId("support-guide-draft-notes")).toContainText("資料「資料 B」が見つかりません。");
-  // まだ保存していないので、一覧へ戻る前に確かめる。
+  await remove("削除");
+  const result = page.getByTestId("support-guide-delete-error");
+  await expect(result).toContainText("業務ガイドを削除できませんでした。");
+  await expect(result).toContainText("合成の削除の失敗の理由。");
+  await expectBelowOrigin(result, page.getByTestId("support-guides-scroll-region"));
+
+  await page.unroute(path);
+  await remove("削除");
+  await expect(page.getByText("業務ガイドを削除しました。")).toBeVisible();
+  await expect(page.getByText("業務ガイドはまだありません")).toBeVisible();
+  await expect(result).toHaveCount(0);
   expect(api.guides).toHaveLength(0);
-  await editor.getByRole("button", { name: "業務ガイドの一覧へ戻る" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
-  await editor.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
-  expect(api.guides[0].draft.title).toBe("下書き 1");
-  await expect(editor.getByTestId("support-guide-draft-notes")).toHaveCount(0);
-});
-
-test("Excel の行ごとに下書きを作り、選んだものだけ保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const api = await openSupportGuides(page);
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const create = page.getByTestId("support-guide-create");
-  await create.getByRole("button", { name: "Excel から作る" }).click();
-  await create.getByLabel("Excel ファイル（.xlsx）").setInputFiles({
-    name: "process.xlsx",
-    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    buffer: Buffer.from("synthetic"),
-  });
-  await create.getByRole("button", { name: /^手順の列/ }).click();
-  await page.getByRole("option", { name: "B: 手順の文章" }).click();
-  // 1 回で作れる行の数に収まるので、開始の行は出さない。
-  await expect(create.getByLabel("開始の行")).toHaveCount(0);
-  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
-
-  await expect(create.getByTestId("support-guide-create-item-4")).toContainText("手順を読み取れませんでした。");
-  await expect(create.getByRole("checkbox")).toHaveCount(2);
-  await create.getByRole("checkbox", { name: "2 行目: 下書き 1" }).uncheck();
   await expectNoPageOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath("support-guide-create-excel.png"), fullPage: true });
-  await create.getByRole("button", { name: "選んだ 1 件を下書きに保存" }).click();
-  await expect(page.getByText("業務ガイド 1 件を下書きにしました。")).toBeVisible();
-  await expect(page.getByRole("button", { name: "下書き 2 を編集" })).toBeVisible();
-  expect(api.guides.map((guide) => guide.draft.title)).toEqual(["下書き 2"]);
-});
-
-test("Excel の一部の行を読めなかったら、下書きが 1 件でも案内を残す", async ({ page }) => {
-  const api = await openSupportGuides(page);
-  api.workbookIssues = ["3 行目: 手順の文章が長すぎます。"];
-  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
-  const create = page.getByTestId("support-guide-create");
-  await create.getByRole("button", { name: "Excel から作る" }).click();
-  await create.getByLabel("Excel ファイル（.xlsx）").setInputFiles({
-    name: "手順.xlsx",
-    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    buffer: Buffer.from("synthetic"),
-  });
-  await create.getByRole("button", { name: /^手順の列/ }).click();
-  await page.getByRole("option", { name: "B: 手順の文章" }).click();
-  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
-  await expect(create.getByText("3 行目: 手順の文章が長すぎます。")).toBeVisible();
-  await expect(create.getByRole("checkbox")).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("support-guide-deleted.png") });
 });
 
 test("ほかの人が先に保存していたら、読み込み直しを案内し、最新の内容を読み込める", async ({ page }) => {
@@ -791,12 +691,11 @@ test("ほかの人が先に下書きを保存していたら、前の版に戻�
   await expectNoPageOverflow(page);
 });
 
-test("前の版に戻す・アーカイブの失敗は、押した場所の直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+test("前の版に戻す失敗は、押した場所の直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
   await openSupportGuides(page, [publishedGuide()]);
   await page.route("**/api/search-answer-profiles/bv-1/support-guides/guide-1/rollback", (route) =>
     route.fulfill(failure(500, ["合成の戻しの失敗の理由。"])),
   );
-  await page.route("**/api/search-answer-profiles/bv-1/support-guides/guide-1/archive", (route) => route.fulfill(failure(500, [])));
   const editor = await openGuide(page, "パスワードの再設定（改訂）");
   await openPanel(editor, "公開の履歴");
   const formResult = editor.getByTestId("support-guide-result");
@@ -826,16 +725,6 @@ test("前の版に戻す・アーカイブの失敗は、押した場所の直�
   // 開く版を替えたら、前に開いていた版の失敗は出さない（別の版の失敗に見える）。
   await page.getByRole("button", { name: "版 2 の操作" }).click();
   await page.getByRole("menuitem", { name: "この版を見る" }).click();
-  await expect(viewResult).toHaveCount(0);
-
-  // アーカイブ: 見出しの右の操作の直下（フォームの欄より上）。
-  const actions = editor.getByTestId("support-guide-object-actions");
-  await actions.getByRole("button", { name: "アーカイブ", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "アーカイブ", exact: true }).click();
-  const archiveResult = editor.getByTestId("support-guide-archive-result");
-  await expect(archiveResult.getByRole("alert")).toContainText("業務ガイドをアーカイブできませんでした。");
-  await expectBelowOrigin(archiveResult, actions);
-  await expectBelowOrigin(editor.getByLabel("タイトル"), archiveResult);
   await expect(viewResult).toHaveCount(0);
   await expect(formResult.getByRole("alert")).toHaveCount(0);
   await expectNoPageOverflow(page);

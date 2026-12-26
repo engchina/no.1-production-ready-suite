@@ -1571,23 +1571,18 @@ function supportGuideKeys(searchAnswerProfileId: string) {
   const root = ["search-answer-profiles", searchAnswerProfileId, "support-guides"] as const;
   return {
     root,
-    list: (includeArchived: boolean) => [...root, "list", includeArchived] as const,
+    list: [...root, "list"] as const,
     detail: (guideId: string) => [...root, "detail", guideId] as const,
     revision: (guideId: string, revision: number) =>
       [...root, "revision", guideId, revision] as const,
   };
 }
 
-/** 業務ガイドの一覧（アーカイブを含めるかを選べる）。 */
-export function useSupportGuides(
-  searchAnswerProfileId: string,
-  includeArchived: boolean,
-  options: { enabled?: boolean } = {},
-) {
+/** 業務ガイドの一覧。 */
+export function useSupportGuides(searchAnswerProfileId: string) {
   return useQuery({
-    enabled: options.enabled ?? true,
-    queryKey: supportGuideKeys(searchAnswerProfileId).list(includeArchived),
-    queryFn: () => api.listSupportGuides(searchAnswerProfileId, includeArchived),
+    queryKey: supportGuideKeys(searchAnswerProfileId).list,
+    queryFn: () => api.listSupportGuides(searchAnswerProfileId),
   });
 }
 
@@ -1615,7 +1610,7 @@ export function useSupportGuideRevision(
 }
 
 /**
- * 業務ガイドを変える操作（作成・下書きの保存・公開・ロールバック・アーカイブ）。
+ * 業務ガイドを変える操作（作成・下書きの保存・公開・ロールバック）。
  * 返った詳細を詳細の cache に入れ、一覧を読み直す。
  */
 export function useSupportGuideMutation<TArgs>(
@@ -1628,8 +1623,19 @@ export function useSupportGuideMutation<TArgs>(
     mutationFn,
     onSuccess: (data) => {
       qc.setQueryData(keys.detail(data.guide_id), data);
-      void qc.invalidateQueries({ queryKey: [...keys.root, "list"] });
+      void qc.invalidateQueries({ queryKey: keys.list });
     },
+  });
+}
+
+/** 業務ガイドの削除（下書き・公開の版・履歴とも）。 */
+export function useDeleteSupportGuide(searchAnswerProfileId: string) {
+  const qc = useQueryClient();
+  const keys = supportGuideKeys(searchAnswerProfileId);
+  return useMutation({
+    mutationFn: (guideId: string) => api.deleteSupportGuide(searchAnswerProfileId, guideId),
+    // ほかの人が先に消していた失敗（404）でも、一覧を今の状態にする。
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.list }),
   });
 }
 
@@ -1666,28 +1672,6 @@ export function useTrySupportGuideDraft(searchAnswerProfileId: string) {
         query: args.query,
         draft_revision: args.draftRevision,
       }),
-  });
-}
-
-/** AI が作った下書きを、選んだ順に業務ガイドの下書きとして作る。作れた数を返す。 */
-export function useCreateSupportGuides(searchAnswerProfileId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (drafts: { row: number; content: SupportGuideContent }[]) => {
-      const created: number[] = [];
-      try {
-        for (const draft of drafts) {
-          await api.createSupportGuide(searchAnswerProfileId, draft.content);
-          created.push(draft.row);
-        }
-        return { created, error: null };
-      } catch (error) {
-        // 途中で止まっても、作れた分は二重に作らないように返す。
-        return { created, error };
-      }
-    },
-    onSettled: () =>
-      void qc.invalidateQueries({ queryKey: [...supportGuideKeys(searchAnswerProfileId).root, "list"] }),
   });
 }
 

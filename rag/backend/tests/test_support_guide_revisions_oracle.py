@@ -8,12 +8,17 @@ ON DELETE CASCADE で消える）。
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
 from app.clients.oracle import OracleClient
-from app.clients.support_guide_store import SupportGuideNotFoundError, SupportGuideStore
+from app.clients.support_guide_store import (
+    SupportGuideNotFoundError,
+    SupportGuideStore,
+    unpublish_archived_guides_sql,
+)
 from app.schemas.support_guide import SupportGuideContent
 from tests import _oracle_test_db
 
@@ -83,6 +88,51 @@ async def test_list_guides_is_in_natural_title_order_on_real_oracle() -> None:
     try:
         listed = [item.title for item in await store.list_guides(profile.id) if tag in item.title]
         assert listed == titles
+    finally:
+        for guide_id in guide_ids:
+            _delete_guide(guide_id)
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_archived_guide_is_unpublished_and_delete_removes_history_on_real_oracle() -> None:
+    """アーカイブしたガイドは履歴を残して未公開に戻り、削除は履歴ごと消す（#7253）。"""
+    oracle = OracleClient()
+    profile = await oracle.ensure_default_search_answer_profile()
+    store = SupportGuideStore(oracle)
+    guide_ids = []
+    try:
+        for title in ("アーカイブ済み", "使用中"):
+            content = _content(title)
+            guide_id = await store.create_guide(profile.id, content, user=None)
+            guide_ids.append(guide_id)
+            await store.publish(profile.id, guide_id, content, base_revision=1, user=None)
+        archived, active = guide_ids
+
+        async def execute(sql: str, binds: dict[str, Any]) -> None:
+            def work(connection: Any) -> None:
+                with connection.cursor() as cursor:
+                    cursor.execute(sql, binds)
+
+            await oracle._run_transaction(work)
+
+        await execute(
+            "UPDATE rag_support_guides SET status = 'archived' WHERE guide_id = :id",
+            {"id": archived},
+        )
+        # migration の前でも後でも、アーカイブしていたガイドで答えない。
+        for sql in (None, unpublish_archived_guides_sql()):
+            if sql:
+                await execute(sql, {})
+            used = {guide_id for guide_id, _, _ in await store.published_contents(profile.id)}
+            assert active in used and archived not in used
+        summary, _ = await store.get_guide(profile.id, archived)
+        assert summary.published_revision is None and summary.has_unpublished_changes
+        assert [item.revision for item in await store.list_revisions(archived)] == [1]
+
+        await store.delete_guide(profile.id, active)
+        with pytest.raises(SupportGuideNotFoundError):
+            await store.get_guide(profile.id, active)
+        assert await store.list_revisions(active) == []
     finally:
         for guide_id in guide_ids:
             _delete_guide(guide_id)

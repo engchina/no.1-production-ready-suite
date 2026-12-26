@@ -591,17 +591,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # 文章・Excel から下書きを作る（#2397）。
-    ("POST", f"{_BV}/support-guides/import/process/workbook"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/support-guides/import/process/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/support-guides/{{guide_id}}"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("PUT", f"{_BV}/support-guides/{{guide_id}}"): _any(MENU_SEARCH_ANSWER_PROFILES),
+    ("DELETE", f"{_BV}/support-guides/{{guide_id}}"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides/{{guide_id}}/publish"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/support-guides/{{guide_id}}/revisions/{{revision}}"): _any(
         MENU_SEARCH_ANSWER_PROFILES
     ),
     ("POST", f"{_BV}/support-guides/{{guide_id}}/rollback"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/support-guides/{{guide_id}}/archive"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/support-guides/{{guide_id}}/restore"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # 下書きで試す（#1288）。回答を作るが、業務ガイドの管理者だけ（検索の権限では使えない）。
     ("POST", f"{_BV}/support-guides/{{guide_id}}/try"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # ---- 検索・回答プロファイル: チャット ----

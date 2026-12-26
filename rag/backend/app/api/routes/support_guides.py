@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from app.api.routes import search as search_route
 from app.clients.oracle import OracleClient
@@ -116,15 +116,12 @@ async def _detail(
 @router.get(_BASE, response_model=ApiResponse[list[SupportGuideSummary]])
 async def list_support_guides(
     search_answer_profile_id: str,
-    include_archived: bool = Query(default=False),
 ) -> ApiResponse[list[SupportGuideSummary]]:
-    """業務ガイドの一覧（アーカイブしたものは既定で出さない）。"""
+    """業務ガイドの一覧。"""
     oracle = OracleClient()
     await _profile(oracle, search_answer_profile_id)
     store = SupportGuideStore(oracle)
-    return ApiResponse(
-        data=await store.list_guides(search_answer_profile_id, include_archived=include_archived)
-    )
+    return ApiResponse(data=await store.list_guides(search_answer_profile_id))
 
 
 @router.post(_BASE, response_model=ApiResponse[SupportGuideDetail], status_code=201)
@@ -186,8 +183,6 @@ async def publish_support_guide(
         summary, draft = await store.get_guide(search_answer_profile_id, guide_id)
     except SupportGuideNotFoundError as error:
         raise _not_found() from error
-    if summary.status != "active":
-        raise HTTPException(status_code=409, detail="アーカイブした業務ガイドは公開できません。")
     if summary.draft_revision != body.base_revision:
         raise _conflict(SupportGuideConflictError(summary.draft_revision))
     issues = await _publish_issues(oracle, profile, draft)
@@ -201,6 +196,8 @@ async def publish_support_guide(
             base_revision=body.base_revision,
             user=_user(request),
         )
+    except SupportGuideNotFoundError as error:
+        raise _not_found() from error
     except SupportGuideConflictError as error:
         raise _conflict(error) from error
     return ApiResponse(data=await _detail(store, search_answer_profile_id, guide_id))
@@ -228,8 +225,6 @@ async def try_support_guide_draft(
         summary, draft = await store.get_guide(search_answer_profile_id, guide_id)
     except SupportGuideNotFoundError as error:
         raise _not_found() from error
-    if summary.status != "active":
-        raise HTTPException(status_code=409, detail="アーカイブした業務ガイドは試せません。")
     if summary.draft_revision != body.draft_revision:
         raise _conflict(SupportGuideConflictError(summary.draft_revision), "試")
     issues = await _publish_issues(oracle, profile, draft)
@@ -312,8 +307,6 @@ async def rollback_support_guide(
         target = await store.get_revision(guide_id, body.revision)
     except SupportGuideNotFoundError as error:
         raise _not_found() from error
-    if summary.status != "active":
-        raise HTTPException(status_code=409, detail="アーカイブした業務ガイドは公開できません。")
     if summary.draft_revision != body.base_revision:
         raise _conflict(SupportGuideConflictError(summary.draft_revision), "戻")
     issues = await _publish_issues(oracle, profile, target.content)
@@ -328,35 +321,20 @@ async def rollback_support_guide(
             user=_user(request),
             rollback_from=body.revision,
         )
+    except SupportGuideNotFoundError as error:
+        raise _not_found() from error
     except SupportGuideConflictError as error:
         raise _conflict(error, "戻") from error
     return ApiResponse(data=await _detail(store, search_answer_profile_id, guide_id))
 
 
-@router.post(_GUIDE + "/archive", response_model=ApiResponse[SupportGuideDetail])
-async def archive_support_guide(
-    request: Request, search_answer_profile_id: str, guide_id: str
-) -> ApiResponse[SupportGuideDetail]:
-    """アーカイブする（回答に使わなくなる。履歴は残る）。"""
-    return await _set_status(request, search_answer_profile_id, guide_id, "archived")
-
-
-@router.post(_GUIDE + "/restore", response_model=ApiResponse[SupportGuideDetail])
-async def restore_support_guide(
-    request: Request, search_answer_profile_id: str, guide_id: str
-) -> ApiResponse[SupportGuideDetail]:
-    """アーカイブから戻す（公開の版があれば、また回答に使う）。"""
-    return await _set_status(request, search_answer_profile_id, guide_id, "active")
-
-
-async def _set_status(
-    request: Request, search_answer_profile_id: str, guide_id: str, status: str
-) -> ApiResponse[SupportGuideDetail]:
+@router.delete(_GUIDE, response_model=ApiResponse[None])
+async def delete_support_guide(search_answer_profile_id: str, guide_id: str) -> ApiResponse[None]:
+    """下書き・公開の版・履歴ごと消す（回答にも使わなくなる）。"""
     oracle = OracleClient()
     await _profile(oracle, search_answer_profile_id)
-    store = SupportGuideStore(oracle)
     try:
-        await store.set_status(search_answer_profile_id, guide_id, status, user=_user(request))
+        await SupportGuideStore(oracle).delete_guide(search_answer_profile_id, guide_id)
     except SupportGuideNotFoundError as error:
         raise _not_found() from error
-    return ApiResponse(data=await _detail(store, search_answer_profile_id, guide_id))
+    return ApiResponse(data=None)

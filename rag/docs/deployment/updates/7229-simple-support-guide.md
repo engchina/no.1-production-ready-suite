@@ -14,7 +14,7 @@
   - `RAG_SUPPORT_GUIDE_CLOSE_MATCH_CLARIFICATION_ENABLED`
   - `RAG_SUPPORT_GUIDE_CLOSE_MATCH_MARGIN`
 - **モデルの呼び出し**: 業務ガイドを使うプロファイルに公開したガイドがあると、質問ごとに 1 回（用途 `guide.select`）呼ぶ。以前の条件の読み取り（`query.conditions`）は無くなる。
-- **API**: 検索・回答プロファイルの `support-guides` の `/import`・`/import/preview`・`/export` と、ガイドごとの `/validate` を削除した（文章・Excel から下書きを作る `/import/process` は残る）。
+- **API**: 検索・回答プロファイルの `support-guides` の `/import`・`/import/preview`・`/export` と、ガイドごとの `/validate` を削除した。
 - **MCP**: 出力の形の版（`schema_version`）を 51 に上げた。`rag_chat` の `guide` の条件から状態・扱い・適用範囲を除き、`decision` は `answer` / `clarify` / `branch` の 3 つにした。確認の id（`conditions` のキー）は `guide:<業務ガイドの id>:<確認の id>` になる。固定の id を渡している外部のクライアントは直す。RAG と Agent は一緒に更新する。
 
 ## 更新の前（旧版のまま）
@@ -49,7 +49,7 @@ SELECT COUNT(*) AS retired_tables FROM user_tables
 WHERE table_name = 'RAG_SUPPORT_GUIDE_EMBEDDINGS';
 ```
 
-2. 検索・回答プロファイルの「業務ガイド」で「新しい業務ガイド」を開き、手順の文章から下書きを作る。資料と頁を直して「試す」で回答を確かめ、公開する。
+2. 検索・回答プロファイルの「業務ガイド」で「新しい業務ガイド」を開き、タイトル・どんなときに使うか・手順を入れて保存する。「試す」で回答を確かめ、公開する。
 3. そのプロファイルを選んだチャットで質問し、公開したガイドの手順で答える。
 
 ## 戻し方

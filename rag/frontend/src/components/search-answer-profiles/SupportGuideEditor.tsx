@@ -1,6 +1,4 @@
 import {
-  Archive,
-  ArchiveRestore,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -27,7 +25,6 @@ import {
   FormStatus,
   ListToolbar,
   MessageText,
-  ObjectActionBar,
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
   publishedVersionColumns,
@@ -46,7 +43,6 @@ import { ErrorState } from "@/components/StateViews";
 import {
   api,
   ApiError,
-  type SupportGuideContent,
   type SupportGuideDetail,
   type SupportGuideRevisionSummary,
 } from "@/lib/api";
@@ -131,11 +127,11 @@ function failureOf(error: unknown, fallback: string): Failure {
 
 /**
  * 失敗した操作の起点（#6212）。失敗は起点の直下に出す（messaging.md §10.1）: フォームの末尾の操作の行（保存・
- * 公開）、見出しの右の操作（アーカイブ・戻す）、公開の履歴の表の行メニュー・開いた版の「前の版に戻す」。
+ * 公開）、公開の履歴の表の行メニュー・開いた版の「前の版に戻す」。
  */
-type FailureOrigin = "form" | "archive" | "history-table" | "history-view";
+type FailureOrigin = "form" | "history-table" | "history-view";
 
-/** 保存・公開・ロールバック・アーカイブの失敗の表示（409 は読み込み直し、検証の失敗は問題の一覧）。 */
+/** 保存・公開・ロールバックの失敗の表示（409 は読み込み直し、検証の失敗は問題の一覧）。 */
 function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload: () => void }) {
   if (failure.kind === "conflict") {
     return (
@@ -181,38 +177,41 @@ function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload
   );
 }
 
-/** 業務ガイドの編集の見出し（一覧へ戻る・名前・状態・操作）。開いたら見出しへフォーカスを移す。 */
-export function SupportGuideHeader({
+/** 業務ガイドの編集の見出し（一覧へ戻る・名前・状態）。開いたら見出しへフォーカスを移す。 */
+function SupportGuideHeader({
   title,
   onBack,
   backDisabled = false,
   children,
-  actions,
 }: {
   title: string;
   onBack: () => void | Promise<void>;
   backDisabled?: boolean;
   children?: ReactNode;
-  actions?: ReactNode;
 }) {
   return (
     <div className="space-y-2">
-      <Button size="sm" variant="ghost" icon={ArrowLeft} disabled={backDisabled} onClick={() => void onBack()}>
+      {/* 左の余白をボタンの内側の余白の分だけ戻し、左端を見出しにそろえる（PageHeader と同じ）。 */}
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={ArrowLeft}
+        disabled={backDisabled}
+        onClick={() => void onBack()}
+        className="-ml-[var(--button-padding-sm)]"
+      >
         {t("supportGuides.editor.back")}
       </Button>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h4
-            id="support-guide-editor-title"
-            ref={focusOnMount}
-            tabIndex={-1}
-            className="min-w-0 break-words text-base font-semibold text-fg outline-none"
-          >
-            {title}
-          </h4>
-          {children}
-        </div>
-        {actions}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <h4
+          id="support-guide-editor-title"
+          ref={focusOnMount}
+          tabIndex={-1}
+          className="min-w-0 break-words text-base font-semibold text-fg outline-none"
+        >
+          {title}
+        </h4>
+        {children}
       </div>
     </div>
   );
@@ -224,21 +223,16 @@ function focusOnMount(element: HTMLElement | null) {
 }
 
 /**
- * 業務ガイドの編集（#1237・#7229）。guideId が null なら新しく作る（``initial`` は AI の下書き）。
+ * 業務ガイドの編集（#1237・#7229）。guideId が null なら新しく作る。
  * 保存した後も同じフォームを使い続ける。
  */
 export function SupportGuideEditor({
   searchAnswerProfileId,
   guideId: openedId,
-  initial,
-  chooser,
   onClose,
 }: {
   searchAnswerProfileId: string;
   guideId: string | null;
-  initial?: { content: SupportGuideContent; notes: string[] };
-  /** 作り方の選択（保存する前の新しいガイドだけに出す）。 */
-  chooser?: ReactNode;
   onClose: () => void;
 }) {
   const [guideId, setGuideId] = useState(openedId);
@@ -273,8 +267,6 @@ export function SupportGuideEditor({
       key={reloadToken}
       searchAnswerProfileId={searchAnswerProfileId}
       detail={guideId ? (query.data ?? null) : null}
-      initial={initial}
-      chooser={chooser}
       onCreated={setGuideId}
       onClose={onClose}
       onReload={async () => {
@@ -288,27 +280,21 @@ export function SupportGuideEditor({
 function SupportGuideForm({
   searchAnswerProfileId,
   detail,
-  initial,
-  chooser,
   onCreated,
   onClose,
   onReload,
 }: {
   searchAnswerProfileId: string;
   detail: SupportGuideDetail | null;
-  initial?: { content: SupportGuideContent; notes: string[] };
-  chooser?: ReactNode;
   onCreated: (guideId: string) => void;
   onClose: () => void;
   onReload: () => Promise<void>;
 }) {
   const confirm = useConfirm();
-  const [form, setForm] = useState<GuideForm>(() => {
-    const content = detail?.draft ?? initial?.content;
-    return content ? guideFormFromContent(content) : emptyGuideForm();
-  });
-  // AI の下書きは、保存するまで未保存の変更として扱う。
-  const [baseline, setBaseline] = useState(() => guideFormSnapshot(detail ? form : emptyGuideForm()));
+  const [form, setForm] = useState<GuideForm>(() =>
+    detail ? guideFormFromContent(detail.draft) : emptyGuideForm(),
+  );
+  const [baseline, setBaseline] = useState(() => guideFormSnapshot(form));
   // この画面の内容の元にした下書きの版。再取得で `detail` が新しくなっても変えない（ほかの人の保存を
   // 上書き・公開しないように、保存・公開・戻すの版の確認に使う）。
   const [draftRevision, setDraftRevision] = useState(detail?.draft_revision ?? null);
@@ -335,16 +321,10 @@ function SupportGuideForm({
     (args: { guideId: string; revision: number; base: number }) =>
       api.rollbackSupportGuide(searchAnswerProfileId, args.guideId, args.revision, args.base),
   );
-  const setArchived = useSupportGuideMutation(
-    searchAnswerProfileId,
-    (args: { guideId: string; archived: boolean }) =>
-      api.setSupportGuideArchived(searchAnswerProfileId, args.guideId, args.archived),
-  );
 
   const dirty = guideFormSnapshot(form) !== baseline;
-  const busy = save.isPending || publish.isPending || rollback.isPending || setArchived.isPending;
+  const busy = save.isPending || publish.isPending || rollback.isPending;
   const confirmLeave = useLeaveGuard(dirty, busy);
-  const archived = detail?.status === "archived";
   const state = detail ? supportGuideState(detail) : null;
 
   const update = (patch: Partial<GuideForm>) => setForm((current) => ({ ...current, ...patch }));
@@ -447,29 +427,6 @@ function SupportGuideForm({
     );
   };
 
-  const runArchive = async (next: boolean) => {
-    if (!detail) return;
-    setFailure(null);
-    if (next) {
-      const ok = await confirm({
-        title: t("supportGuides.archiveConfirm.title"),
-        description: t("supportGuides.archiveConfirm.description", { name: detail.title }),
-        confirmLabel: t("supportGuides.archive"),
-        tone: "warning",
-        dismissOnOverlay: false,
-      });
-      if (!ok) return;
-    }
-    setArchived.mutate(
-      { guideId: detail.guide_id, archived: next },
-      {
-        onSuccess: () => toast.success(t(next ? "supportGuides.archived" : "supportGuides.restored")),
-        onError: (error) =>
-          fail("archive", error, t(next ? "supportGuides.archiveError" : "supportGuides.restoreError")),
-      },
-    );
-  };
-
   const reloadLatest = async () => {
     if (dirty) {
       const ok = await confirm({
@@ -505,35 +462,6 @@ function SupportGuideForm({
         onBack={async () => {
           if (await confirmLeave()) onClose();
         }}
-        actions={
-          detail ? (
-            <ObjectActionBar
-              ariaLabel={t("supportGuides.editor.actionsAria")}
-              moreLabel={t("common.objectActions.more")}
-              testId="support-guide-object-actions"
-              actions={[
-                {
-                  id: "archive",
-                  label: t("supportGuides.archive"),
-                  icon: Archive,
-                  visible: !archived,
-                  disabled: busy,
-                  loading: setArchived.isPending,
-                  onSelect: () => runArchive(true),
-                },
-                {
-                  id: "restore",
-                  label: t("supportGuides.restore"),
-                  icon: ArchiveRestore,
-                  visible: archived,
-                  disabled: busy,
-                  loading: setArchived.isPending,
-                  onSelect: () => runArchive(false),
-                },
-              ]}
-            />
-          ) : null
-        }
       >
         {state ? (
           <StatusBadge
@@ -543,30 +471,7 @@ function SupportGuideForm({
         ) : null}
       </SupportGuideHeader>
 
-      {/* アーカイブ・戻すの失敗は、起点（見出しの右の操作）の直下に出す（#6212）。 */}
-      {failure?.origin === "archive" ? (
-        <div data-testid="support-guide-archive-result">{failureAt("archive")}</div>
-      ) : null}
-      {archived ? <Banner severity="info">{t("supportGuides.editor.archivedNotice")}</Banner> : null}
-      {!detail && chooser}
-      {!detail && initial ? (
-        initial.notes.length > 0 ? (
-          <Banner severity="warning" title={t("supportGuides.create.notesTitle")}>
-            <ul className="list-disc space-y-1 pl-5" data-testid="support-guide-draft-notes">
-              {initial.notes.map((note) => (
-                <li key={note} className="break-words">
-                  {note}
-                </li>
-              ))}
-            </ul>
-          </Banner>
-        ) : (
-          <Banner severity="info">{t("supportGuides.create.drafted")}</Banner>
-        )
-      ) : null}
-
-      {/* アーカイブしたガイドは読むだけ（戻すと編集・公開できる）。 */}
-      <fieldset disabled={archived || busy} className="min-w-0">
+      <fieldset disabled={busy} className="min-w-0">
         <div data-fieldset-body className="space-y-6">
           <FormGrid columns={1}>
             <TextField
@@ -847,52 +752,48 @@ function SupportGuideForm({
         </div>
       </fieldset>
 
-      {archived ? null : (
-        <div className="space-y-3">
-          <FormActionBar
-            ariaLabel={t("supportGuides.editor.formActions")}
-            testId="support-guide-form-actions"
-            primaryActions={[
-              {
-                id: "save",
-                label: t("supportGuides.save"),
-                icon: Save,
-                loading: save.isPending,
-                disabled: busy && !save.isPending,
-                onClick: runSave,
-              },
-            ]}
-            secondaryActions={[
-              {
-                id: "publish",
-                label: t("supportGuides.publish"),
-                icon: Send,
-                loading: publish.isPending,
-                disabled: (busy && !publish.isPending) || (!dirty && detail?.has_unpublished_changes === false),
-                onClick: runPublish,
-              },
-            ]}
-          />
-          {/* 操作の結果は操作行の直下に出し、次の操作まで残す（UX 契約 messaging.md §10）。 */}
-          <div aria-live="polite" data-testid="support-guide-result">
-            {failureAt("form")}
-          </div>
+      <div className="space-y-3">
+        <FormActionBar
+          ariaLabel={t("supportGuides.editor.formActions")}
+          testId="support-guide-form-actions"
+          primaryActions={[
+            {
+              id: "save",
+              label: t("supportGuides.save"),
+              icon: Save,
+              loading: save.isPending,
+              disabled: busy && !save.isPending,
+              onClick: runSave,
+            },
+          ]}
+          secondaryActions={[
+            {
+              id: "publish",
+              label: t("supportGuides.publish"),
+              icon: Send,
+              loading: publish.isPending,
+              disabled: (busy && !publish.isPending) || (!dirty && detail?.has_unpublished_changes === false),
+              onClick: runPublish,
+            },
+          ]}
+        />
+        {/* 操作の結果は操作行の直下に出し、次の操作まで残す（UX 契約 messaging.md §10）。 */}
+        <div aria-live="polite" data-testid="support-guide-result">
+          {failureAt("form")}
         </div>
-      )}
+      </div>
 
       {detail ? (
         <div className="space-y-3">
-          {archived ? null : (
-            <Disclosure summary={t("supportGuides.try.title")} data-testid="support-guide-try-panel">
-              <SupportGuideDraftTry
-                searchAnswerProfileId={searchAnswerProfileId}
-                guideId={detail.guide_id}
-                draftRevision={draftRevision ?? detail.draft_revision}
-                dirty={dirty}
-                disabled={busy}
-              />
-            </Disclosure>
-          )}
+          <Disclosure summary={t("supportGuides.try.title")} data-testid="support-guide-try-panel">
+            <SupportGuideDraftTry
+              searchAnswerProfileId={searchAnswerProfileId}
+              guideId={detail.guide_id}
+              draftRevision={draftRevision ?? detail.draft_revision}
+              dirty={dirty}
+              disabled={busy}
+            />
+          </Disclosure>
           <Disclosure summary={t("supportGuides.history.title")} data-testid="support-guide-history">
             <SupportGuideHistory
               searchAnswerProfileId={searchAnswerProfileId}
@@ -908,7 +809,7 @@ function SupportGuideForm({
               tableResult={failureAt("history-table")}
               viewResult={failureAt("history-view")}
               rollbackPending={rollback.isPending ? (rollback.variables?.revision ?? null) : null}
-              disabled={busy || archived}
+              disabled={busy}
             />
           </Disclosure>
         </div>

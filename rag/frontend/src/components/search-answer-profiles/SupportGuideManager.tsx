@@ -1,31 +1,32 @@
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import {
   Button,
   EmptyState,
-  FilterChipGroup,
   ListToolbar,
   MessageText,
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
+  RowActionMenu,
   RowTitleButton,
   StatusBadge,
   TableSkeleton,
   TimedLoadingState,
+  toast,
+  useConfirm,
 } from "@production-ready/ui";
 
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@/components/StateViews";
 import { ApiError, type SupportGuideSummary } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
-import { initialLoadError, useSupportGuides } from "@/lib/queries";
+import { paginationLabels } from "@/lib/pagination-labels";
+import { initialLoadError, useDeleteSupportGuide, useSupportGuides } from "@/lib/queries";
 import { SUPPORT_GUIDE_STATE_VARIANT, supportGuideState } from "@/lib/support-guide-form";
-import { useWorkspaceState } from "@/lib/workspace-state";
 
-import { SupportGuideCreate } from "./SupportGuideCreate";
 import { SupportGuideEditor } from "./SupportGuideEditor";
 
 /**
@@ -34,11 +35,13 @@ import { SupportGuideEditor } from "./SupportGuideEditor";
  */
 export function SupportGuideManager({ searchAnswerProfileId }: { searchAnswerProfileId: string }) {
   const [open, setOpen] = useState<{ guideId: string } | "new" | null>(null);
-  const close = () => setOpen(null);
-  if (open === "new") return <SupportGuideCreate searchAnswerProfileId={searchAnswerProfileId} onClose={close} />;
   if (open) {
     return (
-      <SupportGuideEditor searchAnswerProfileId={searchAnswerProfileId} guideId={open.guideId} onClose={close} />
+      <SupportGuideEditor
+        searchAnswerProfileId={searchAnswerProfileId}
+        guideId={open === "new" ? null : open.guideId}
+        onClose={() => setOpen(null)}
+      />
     );
   }
   return (
@@ -59,20 +62,24 @@ function SupportGuideList({
   onOpen: (guideId: string) => void;
   onNew: () => void;
 }) {
-  // 一覧の表示（アーカイブ済みを含むか）は作業状態に残す（page-archetypes.md「一覧の絞り込みの部品」規則 9。#1933）。
-  const [includeArchived, setIncludeArchived] = useWorkspaceState(
-    "supportGuides.includeArchived",
-    false,
-    (value): value is boolean => typeof value === "boolean",
-  );
-  const query = useSupportGuides(searchAnswerProfileId, includeArchived);
-  // 件数の「N 件（全 M 件）」の M（アーカイブ済みを含む全件）。アーカイブ済みを隠している間だけ数える（#1891）。
-  const allGuides = useSupportGuides(searchAnswerProfileId, true, { enabled: !includeArchived });
-  const paging = useClientListPaging(
-    "supportGuides.listPaging",
-    `${searchAnswerProfileId}:${includeArchived ? "all" : "active"}`,
-  );
+  const query = useSupportGuides(searchAnswerProfileId);
+  const paging = useClientListPaging("supportGuides.listPaging", searchAnswerProfileId);
+  const remove = useDeleteSupportGuide(searchAnswerProfileId);
+  const confirm = useConfirm();
   const loadError = initialLoadError(query);
+
+  const handleDelete = async (row: SupportGuideSummary) => {
+    const ok = await confirm({
+      title: t("supportGuides.deleteConfirm.title"),
+      description: t("supportGuides.deleteConfirm.description", { name: row.title }),
+      confirmLabel: t("supportGuides.delete"),
+      tone: "danger",
+      dismissOnOverlay: false,
+    });
+    if (!ok) return;
+    // 失敗は一覧の直下に出す（messaging.md §10.1）。
+    remove.mutate(row.guide_id, { onSuccess: () => toast.success(t("supportGuides.deleted")) });
+  };
 
   return (
     <div className="space-y-5">
@@ -80,26 +87,7 @@ function SupportGuideList({
         <MessageText text={t("supportGuides.hint")} />
       </p>
       <ListToolbar
-        filters={
-          <FilterChipGroup
-            label={t("supportGuides.filterAria")}
-            value={includeArchived ? "all" : "active"}
-            options={[
-              { value: "active", label: t("supportGuides.filter.active") },
-              { value: "all", label: t("supportGuides.includeArchived") },
-            ]}
-            onValueChange={(value) => setIncludeArchived(value === "all")}
-          />
-        }
-        activeFilterCount={includeArchived ? 1 : 0}
-        onClearFilters={() => setIncludeArchived(false)}
-        labels={listToolbarLabels()}
-        count={listCountProps({
-          matchedTotal: query.data?.length,
-          filtered: !includeArchived,
-          allTotal: allGuides.data?.length,
-          live: true,
-        })}
+        count={query.data ? listCountProps({ matchedTotal: query.data.length, filtered: false, live: true }) : undefined}
         actions={
           <Button icon={Plus} onClick={onNew}>
             {t("supportGuides.new")}
@@ -113,7 +101,7 @@ function SupportGuideList({
           operationKey={`support-guides-${searchAnswerProfileId}`}
           testId="support-guides-loading"
         >
-          <TableSkeleton columns={4} rows={{ base: 3, md: 5 }} />
+          <TableSkeleton columns={5} rows={{ base: 3, md: 5 }} />
         </TimedLoadingState>
       ) : loadError ? (
         <ErrorState
@@ -176,24 +164,45 @@ function SupportGuideList({
                 </span>
               ),
             },
+            {
+              key: "actions",
+              header: t("supportGuides.column.actions"),
+              align: "right",
+              render: (row) => (
+                <RowActionMenu
+                  actions={[
+                    {
+                      id: "delete",
+                      label: t("supportGuides.delete"),
+                      icon: Trash2,
+                      tone: "danger",
+                      loading: remove.isPending && remove.variables === row.guide_id,
+                      onSelect: () => handleDelete(row),
+                    },
+                  ]}
+                  ariaLabel={t("common.objectActions.aria", { name: row.title })}
+                  loading={remove.isPending && remove.variables === row.guide_id}
+                  testId={`support-guide-row-actions-${row.guide_id}`}
+                />
+              ),
+            },
           ]}
           rows={query.data ?? []}
           getRowKey={(row) => row.guide_id}
           onRowClick={(row) => onOpen(row.guide_id)}
           dense
-          empty={
-            includeArchived ? (
-              <EmptyState title={t("supportGuides.emptyArchived")} />
-            ) : (
-              <EmptyState title={t("supportGuides.empty")} hint={t("supportGuides.emptyHint")} />
-            )
-          }
+          empty={<EmptyState title={t("supportGuides.empty")} hint={t("supportGuides.emptyHint")} />}
           ariaLabel={t("supportGuides.listAria")}
           scrollAriaLabel={t("supportGuides.scrollLabel")}
           scrollTestId="support-guides-scroll-region"
           paginationTestId="support-guides-pagination"
         />
       )}
+      <OperationErrorBanner
+        error={remove.isError ? remove.error : null}
+        operation={t("supportGuides.deleteError")}
+        testId="support-guide-delete-error"
+      />
     </div>
   );
 }

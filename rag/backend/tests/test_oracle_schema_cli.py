@@ -523,7 +523,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 217
+    assert len(statements) == 218
     assert all(
         statement.startswith(
             (
@@ -721,6 +721,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261225_7174_retire_graph_extras",
         "20261225_7184_retire_graph_relation_types",
         "20261226_7229_simple_support_guides",
+        "20261226_7253_unpublish_archived_guides",
     ]
 
 
@@ -1043,6 +1044,15 @@ def test_graph_extras_retirement_keeps_published_graphs_and_history() -> None:
 
 
 _GUIDE_EMBEDDINGS_SHA = "655e59f204571bfad92e2b23eaf5e608d88b3003dc829e6d78f00330b561b1f6"
+
+
+def test_archived_guides_become_unpublished_drafts_without_approval() -> None:
+    """アーカイブしたガイドを未公開に戻す。何も消さないので、承認で画面を止めない（#7253）。"""
+    sections = {item.name: item for item in oracle_schema.oracle_schema_migration_sections()}
+    section = sections["20261226_7253_unpublish_archived_guides"]
+    assert not section.destructive
+    assert "published_revision = NULL" in section.sql
+    assert section.sql.endswith("WHERE status = 'archived'")
 
 
 def test_simple_support_guide_migration_removes_only_old_guides() -> None:

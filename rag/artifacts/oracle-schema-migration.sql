@@ -5711,3 +5711,8 @@ BEGIN
     COMMIT;
 END;
 /
+
+-- migration: 20261226_7253_unpublish_archived_guides
+UPDATE rag_support_guides
+SET status = 'active', published_revision = NULL, published_sha256 = NULL
+WHERE status = 'archived';

@@ -22,7 +22,6 @@ backend/                  FastAPI アプリ
                           search / chat / chat_attachments / history / feedback /
                           search_answer_profiles / search_answer_profile_knowledge /
                           support_guides / wiki / wiki_search / wiki_graph /
-                          support_guide_process_import /
                           evaluation / evaluation_testsets / settings / language_pack /
                           language_pack_reprocessing / services / figures / source_previews / mcp
     clients/              OCI / Oracle / Object Storage と、外部 parser・前処理サービスの clients
