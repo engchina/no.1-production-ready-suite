@@ -54,6 +54,21 @@ def _in_memory_audit_log() -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def audit_results(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """監査ログに渡された（操作, 結果）。HTTP 200 の配信の中の失敗を確かめる（#7231）。"""
+    from pr_system_settings.audit_log.records import AuditLogEntry
+    from pr_system_settings.audit_log.writer import AuditLog
+
+    results: list[tuple[str, str]] = []
+
+    def record(_self: AuditLog, entry: AuditLogEntry) -> None:
+        results.append((entry.operation, entry.result))
+
+    monkeypatch.setattr(AuditLog, "record", record)
+    return results
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _shared_httpx_default_tls_context() -> Iterator[None]:
     """httpx の既定の TLS 設定（CA 証明書の読み込み）を worker ごとに 1 回だけ作り、使い回す。
