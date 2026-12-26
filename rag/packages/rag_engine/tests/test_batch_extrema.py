@@ -34,7 +34,8 @@ def test_extrema_take_all_rows_across_batches_with_exact_citations(mode: str, ex
     assert all(len(group["compared"]) == len(range(group["range"][0], group["range"][1] + 1)) for group in result.groups)
     assert result.answer.draft._response_kind == "answered"
     rendered = render_full_answer(result.answer.draft, result.answer.checked)
-    assert len(rendered.citation_lines) == 4
+    # 表の 4 つの引用は出典行の文字が同じなので 1 行にまとめ、根拠はすべて残す（#7260）。
+    assert [len(line["evidence_ids"]) for line in rendered.citation_lines] == [4]
     assert f"R{expected[0]} =" in result.answer.checked[0].item.quote
     assert len(result.answer.checked) == len(result.spans)
 

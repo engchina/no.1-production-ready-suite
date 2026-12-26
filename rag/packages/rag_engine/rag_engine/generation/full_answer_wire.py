@@ -304,13 +304,11 @@ def render_full_answer(draft: GroundedDraft, checked: Sequence[Any]) -> Any:
     pending: list[Any] = []
 
     def append_references() -> None:
-        # 同じ本文行・表内で繰り返した同じ根拠だけを束ね、各引用の位置に対応する子をすべて残す。
-        grouped: dict[tuple[str, str], list[Any]] = {}
+        # 同じ本文行・表の中では、文字が同じ出典行を 1 行にし、まとめたすべての根拠の位置を残す（#3526・#7260）。
+        grouped: dict[str, list[Any]] = {}
         for entry in pending:
-            label = grounded._cited_line(entry)
-            key = (label, entry.span["evidence_id"])
-            grouped.setdefault(key, []).append(entry)
-        for (label, _), group in grouped.items():
+            grouped.setdefault(grounded._cited_line(entry), []).append(entry)
+        for label, group in grouped.items():
             output.append(label)
             lines.append(grounded.citation_line_ref(group))
         pending.clear()

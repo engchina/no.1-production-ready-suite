@@ -498,18 +498,25 @@ export function resolveCitationLineTargets(
     seen.add(key);
     return [{ index, position: { kind: "exact" } }];
   });
-  if (!exact.length) {
-    const fallback = resolveCitationLine(ordinal, ref, citations);
-    return fallback ? [fallback] : [];
-  }
   const confirmed = new Set(exact.map((target) => target.index));
   const candidates = citations.flatMap((chunk, index) =>
     !confirmed.has(index) && ordinal != null
       && lineNumbers(chunk.metadata.answer_citation_candidate_lines).includes(ordinal) ? [index] : [],
   );
-  return candidates.length
-    ? [...exact, { index: candidates[0], position: { kind: "unresolved", reason: "candidates", candidates } }]
-    : exact;
+  // 1 行にまとめた根拠のうち位置が決まらなかったものは、根拠ごとに 1 つ開く（#7260）。印の無い以前の回答は先頭だけ。
+  const marked = candidates.filter((index) =>
+    ordinal != null && lineNumbers(citations[index].metadata.answer_citation_candidate_open_lines).includes(ordinal));
+  if (!exact.length && !marked.length) {
+    const fallback = resolveCitationLine(ordinal, ref, citations);
+    return fallback ? [fallback] : [];
+  }
+  return [
+    ...exact,
+    ...(marked.length ? marked : candidates.slice(0, 1)).map((index): CitationTarget => ({
+      index,
+      position: { kind: "unresolved", reason: "candidates", candidates },
+    })),
+  ];
 }
 
 /** {@link resolveCitationLine} の開く引用の位置だけ（当たる引用が無ければ -1）。 */
