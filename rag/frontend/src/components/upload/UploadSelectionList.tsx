@@ -11,6 +11,9 @@ import {
 import { listScrollLabel } from "@/lib/pagination-labels";
 import { listCountProps } from "@/lib/list-paging";
 
+/** 上限を取得できないときの案内の id（開始のボタンが押せない理由。`UploadWorkspace` が出す）。 */
+export const UPLOAD_POLICY_ERROR_ID = "upload-policy-error";
+
 const PROBLEM_LABEL: Record<UploadFileProblem, I18nKey> = {
   unsupported: "upload.selection.problem.unsupported",
   mimeNotAllowed: "upload.selection.problem.mimeNotAllowed",
@@ -146,7 +149,7 @@ export function UploadSelectionList({
           size="lg"
           icon={Upload}
           disabled={!limits || sendable.length === 0 || overLimit !== null}
-          aria-describedby={overLimit ? "upload-selection-over-limit" : undefined}
+          aria-describedby={overLimit ? "upload-selection-over-limit" : limits ? undefined : UPLOAD_POLICY_ERROR_ID}
           onClick={() => onStart(sendable)}
           className="w-full sm:w-auto"
         >

@@ -32,7 +32,7 @@ import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Dropzone } from "./Dropzone";
-import { UploadSelectionList } from "./UploadSelectionList";
+import { UPLOAD_POLICY_ERROR_ID, UploadSelectionList } from "./UploadSelectionList";
 import { UploadSendingState } from "./UploadProgress";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge-bases/KnowledgeBaseMultiSelect";
 import { useKnowledgeBaseSelectionHealth } from "@/components/knowledge-bases/KnowledgeBaseScopePicker";
@@ -219,14 +219,16 @@ export function UploadWorkspace() {
             />
             {/* 受け付ける形式の設定を読み込めなかったことを、既定の案内と同じ表示にしない（messaging §3.6.1。#5925）。 */}
             {policy.isError ? (
-              <DataLoadFailure
-                layout="field"
-                error={policy.error}
-                fallback={t("upload.policy.loadError")}
-                onRetry={() => void policy.refetch()}
-                retrying={policy.isFetching}
-                testId="upload-policy-load-failed"
-              />
+              <div id={UPLOAD_POLICY_ERROR_ID}>
+                <DataLoadFailure
+                  layout="field"
+                  error={policy.error}
+                  fallback={t("upload.policy.loadError")}
+                  onRetry={() => void policy.refetch()}
+                  retrying={policy.isFetching}
+                  testId="upload-policy-load-failed"
+                />
+              </div>
             ) : null}
             {isBusy ? null : (
               <UploadSelectionList

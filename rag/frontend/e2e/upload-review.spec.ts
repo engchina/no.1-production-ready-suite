@@ -406,7 +406,7 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   await page.goto("/upload");
   // TanStack Query の既定の再試行を終えてから失敗を表示する。既定の拡張子の案内だけにしない。
   const failure = page.getByTestId("upload-policy-load-failed");
-  await expect(failure.getByRole("alert")).toHaveText("受け付ける形式の設定を読み込めませんでした。", { timeout: 15_000 });
+  await expect(failure.getByRole("alert")).toHaveText("アップロードの設定を読み込めないため、送信できません。", { timeout: 15_000 });
   // 上限を取得できない間は、数を案内しない（#7275）。
   await expect(page.getByText("複数選択できます。", { exact: true })).toBeVisible();
   await expect(page.getByText("件まで選べます", { exact: false })).toHaveCount(0);
@@ -414,6 +414,7 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   await page.locator('input[type="file"]').setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-") });
   const start = page.getByRole("button", { name: "アップロードを開始（1 件）" });
   await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription(/アップロードの設定を読み込めないため、送信できません。/);
   await expectNoPageOverflow(page);
   if (process.env.RAG_E2E_SCREENSHOT_DIR)
     await page.screenshot({ path: process.env.RAG_E2E_SCREENSHOT_DIR + "/upload-policy-failed-" + testInfo.project.name + ".png" });

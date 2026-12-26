@@ -16,7 +16,7 @@ export const uploadJa = {
   "upload.dropzoneNoContentTypes": "この環境で許可されている MIME タイプはありません。",
   "upload.selection.problem.mimeNotAllowed":
     "この形式（MIME タイプ）はアップロードできません。管理者に確認してください。",
-  "upload.policy.loadError": "受け付ける形式の設定を読み込めませんでした。",
+  "upload.policy.loadError": "アップロードの設定を読み込めないため、送信できません。",
   "upload.dropzoneFormats": "対応形式: {formats}",
   "upload.dropzoneUnsupported":
     "HEIC / HEIF・EPUB・音声・動画は対応していません。JPEG / PNG・PDF・書き起こしたテキストに変換してください。",
