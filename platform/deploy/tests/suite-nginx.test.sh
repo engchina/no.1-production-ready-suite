@@ -108,9 +108,9 @@ for value in 1260 2460 1560; do
   [ "$(count_of "${site_all_https}" "proxy_send_timeout ${value}s;")" = 1 ] || fail "proxy_send_timeout ${value}s が 1 か所ではない"
 done
 assert_contains "${site_all_https}" "proxy_read_timeout 600s;" "既定の待ち時間"
-# 本文の上限: backend の <製品>_MAX_UPLOAD_BYTES の既定値 + 10 MiB（RAG・NL2SQL 210M、Agent 110M）。製品の外は 10m。
-[ "$(count_of "${site_all_https}" "client_max_body_size 210M;")" = 4 ] || fail "RAG・NL2SQL の API の本文の上限"
-[ "$(count_of "${site_all_https}" "client_max_body_size 110M;")" = 2 ] || fail "Agent の API の本文の上限"
+# 本文の上限: backend の <製品>_MAX_UPLOAD_BYTES の既定値 + 10 MiB（NL2SQL 210M、RAG・Agent 110M）。製品の外は 10m。
+[ "$(count_of "${site_all_https}" "client_max_body_size 210M;")" = 2 ] || fail "NL2SQL の API の本文の上限"
+[ "$(count_of "${site_all_https}" "client_max_body_size 110M;")" = 4 ] || fail "RAG・Agent の API の本文の上限"
 assert_contains "${site_all_https}" "client_max_body_size 10m;" "製品の外の本文の上限"
 site_custom_body="$(SUITE_NL2SQL_CLIENT_MAX_BODY_SIZE=60M suite_nginx_site true /srv/suite /srv/ssl 80 443 nl2sql)"
 [ "$(count_of "${site_custom_body}" "client_max_body_size 60M;")" = 2 ] || fail "NL2SQL の本文の上限を変えられない"
