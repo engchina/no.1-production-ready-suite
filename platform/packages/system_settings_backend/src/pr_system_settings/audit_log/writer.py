@@ -58,7 +58,7 @@ class AuditLog:
         self._ensure_started()
 
     def record_now(self, entry: AuditLogEntry) -> None:
-        """その場で書き、書けなければ例外にする（残せないなら操作を失敗にする管理 SQL の監査）。"""
+        """その場で書き、書けなければ例外にする（管理 SQL の監査。呼び出し側が利用者へ伝える）。"""
         self.store.append([entry])
         target = audit_target_var.get()
         if target is not None:

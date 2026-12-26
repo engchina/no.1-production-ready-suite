@@ -9,9 +9,10 @@ import sys
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -35,6 +36,7 @@ from pr_system_settings.audit_log.middleware import (
     current_request_fields,
 )
 from pr_system_settings.audit_log.records import (
+    _COLUMNS,
     AUDIT_LOG_DDL,
     AuditLogEntry,
     AuditLogQuery,
@@ -66,6 +68,7 @@ EVENTS = audit_events(
         ("POST", "/items/{item_id}"): operation("品目", "品目を更新"),
         ("POST", "/items/search"): NOT_RECORDED,
         ("POST", "/items/broken"): operation("品目", "品目を壊す"),
+        ("POST", "/items/detailed"): operation("品目", "管理 SQL を実行"),
         ("DELETE", "/items/{item_id}"): operation("品目", "品目を削除"),
         ("GET", "/items/{item_id}/file"): download("品目", "ファイルを取得"),
         ("GET", "/items/{item_id}/cut"): operation("品目", "一覧を出力"),
@@ -220,10 +223,12 @@ class _Harness:
             raise RuntimeError("合成の失敗")
 
         @app.post("/api/items/detailed")
-        def detailed() -> None:
+        def detailed(result: Literal["success", "failure"] = "success", fail: bool = False) -> None:
             self.service.audit_log.record_now(
-                _entry(operation="管理 SQL を実行", **current_request_fields())
+                _entry(operation="管理 SQL を実行", result=result, **current_request_fields())
             )
+            if fail:
+                raise HTTPException(409, "合成の失敗")
 
         @app.post("/api/items/{item_id}")
         def update(item_id: str, name: str = "") -> dict[str, str]:
@@ -547,6 +552,15 @@ def test_a_detailed_row_replaces_the_request_row(harness: _Harness) -> None:
         "employee01",
         "/items/detailed",
     )
+    # 詳しい行は成功でも、その後に要求が失敗したら、失敗の行も残す。
+    before = len(harness.entries)
+    assert harness.client.post("/api/items/detailed?fail=true").status_code == 409
+    assert [item.result for item in harness.entries[before:]] == ["success", "failure"]
+    # 詳しい行が失敗を持っていれば、応答が成功でも失敗でも 1 行だけ。
+    before = len(harness.entries)
+    for fail in ("true", "false"):
+        harness.client.post(f"/api/items/detailed?result=failure&fail={fail}")
+    assert [item.result for item in harness.entries[before:]] == ["failure", "failure"]
 
 
 def test_a_detailed_row_that_cannot_be_written_is_an_error() -> None:
@@ -665,7 +679,7 @@ def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> 
 
         def __exit__(self, *_: object) -> None: ...
         def setinputsizes(self, **_: object) -> None: ...
-        def execute(self, sql: str, binds: dict[str, Any]) -> None:
+        def execute(self, sql: str, binds: dict[str, Any], **_: object) -> None:
             statements.append((sql, binds))
 
         def fetchone(self) -> tuple[int]:
@@ -694,6 +708,62 @@ def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> 
         assert "1=1" not in sql and "50" not in sql
         assert binds["q_term0"] == "%50\\%\\_A%"
         assert {name for name in binds if f":{name}" in sql} == set(binds)
+
+
+def test_oracle_detail_reads_text_and_native_json() -> None:
+    """`IS JSON` の列は、文字列でも dict でも同じ値になる。"""
+    entry = replace(_entry(), detail={"affected_rows": 3}, restricted={"sql": "SELECT 1 FROM DUAL"})
+    row = entry.row()
+    columns = [name.lower() for name in _COLUMNS]
+    base = tuple(row[name] for name in columns)
+    failure: list[Exception] = []
+    rows: list[tuple[Any, ...] | None] = []
+
+    class Cursor:
+        def __enter__(self) -> Cursor:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def execute(self, sql: str, binds: dict[str, Any], *, fetch_lobs: bool) -> None:
+            assert binds == {"log_id": entry.log_id} and fetch_lobs is False
+            assert sql.index("DETAIL_JSON") < sql.rindex("RESTRICTED_JSON")
+            if failure:
+                raise failure[0]
+
+        def fetchone(self) -> tuple[Any, ...] | None:
+            return rows.pop(0)
+
+    @contextmanager
+    def connection() -> Iterator[Any]:
+        yield SimpleNamespace(cursor=Cursor)
+
+    store = OracleAuditLogStore(connection)
+    rows += [
+        (*base, row["detail_json"], 1, row["restricted_json"]),
+        (*base, {"affected_rows": 3}, 1, {"sql": "SELECT 1 FROM DUAL"}),
+        (*base, None, 0, None),
+        None,
+    ]
+    for _ in range(2):
+        loaded = store.get(entry.log_id)
+        assert loaded is not None
+        assert (loaded.detail, loaded.restricted, loaded.has_restricted) == (
+            entry.detail,
+            entry.restricted,
+            True,
+        )
+    empty = store.get(entry.log_id)
+    assert empty is not None and (empty.detail, empty.restricted) == ({}, {})
+    assert store.get(entry.log_id) is None
+
+    # 後から足した列がまだ無い DB では、システムテーブルの更新を案内する。
+    failure.append(RuntimeError("ORA-00904: invalid identifier"))
+    with pytest.raises(SecurityApiError) as caught:
+        store.get(entry.log_id)
+    assert (caught.value.status_code, caught.value.code) == (
+        409,
+        "SECURITY_SCHEMA_MIGRATION_REQUIRED",
+    )
 
 
 def test_ddl_only_adds_objects() -> None:

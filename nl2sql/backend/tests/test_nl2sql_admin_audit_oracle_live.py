@@ -99,8 +99,8 @@ class _RenamedCursor:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.cursor, name)
 
-    def execute(self, sql: str, *args: Any) -> Any:
-        return self.cursor.execute(_renamed(sql, self.suffix), *args)
+    def execute(self, sql: str, *args: Any, **options: Any) -> Any:
+        return self.cursor.execute(_renamed(sql, self.suffix), *args, **options)
 
     def executemany(self, sql: str, *args: Any) -> Any:
         return self.cursor.executemany(_renamed(sql, self.suffix), *args)

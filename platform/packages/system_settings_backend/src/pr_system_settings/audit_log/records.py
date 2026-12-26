@@ -286,8 +286,7 @@ def _clob_sizes() -> dict[str, Any]:
 
 def _json_object(value: Any) -> dict[str, Any]:
     # `IS JSON` の列は、driver が dict にして返すことがある。
-    text = value.read() if hasattr(value, "read") else value
-    loaded = json.loads(text) if isinstance(text, (str, bytes)) and text else text
+    loaded = json.loads(value) if isinstance(value, (str, bytes)) and value else value
     return loaded if isinstance(loaded, dict) else {}
 
 
@@ -319,7 +318,8 @@ class OracleAuditLogStore:
         except SecurityApiError:
             raise
         except Exception as exc:
-            if "ORA-00942" in str(exc).upper():
+            # 表が無いか、後から足した列（#7232）が無い。
+            if any(code in str(exc).upper() for code in ("ORA-00942", "ORA-00904")):
                 raise SecurityApiError(
                     409,
                     "共通のシステムテーブルを初期化してください。",
@@ -342,6 +342,7 @@ class OracleAuditLogStore:
             f"FROM {AUDIT_LOG_TABLE} WHERE {where} "
             f"ORDER BY OCCURRED_AT DESC, LOG_ID DESC{suffix}",
             {**binds, **extra},
+            fetch_lobs=False,  # 行ごとに CLOB を取りに行かない
         )
         return cursor
 
@@ -389,6 +390,7 @@ class OracleAuditLogStore:
                 f"SELECT {_SELECT_LIST}, RESTRICTED_JSON "  # nosec B608
                 f"FROM {AUDIT_LOG_TABLE} WHERE LOG_ID = :log_id",
                 {"log_id": log_id},
+                fetch_lobs=False,
             )
             row = cursor.fetchone()
             if row is None:

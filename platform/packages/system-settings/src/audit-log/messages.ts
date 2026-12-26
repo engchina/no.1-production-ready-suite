@@ -12,6 +12,7 @@ export const AUDIT_LOG_MESSAGES = {
   listOperation: "操作ログ",
   listAi: "AI のツールの実行",
   search: "利用者・画面・操作・対象で検索",
+  searchAi: "利用者・ツール・業務 Agent で検索",
   clearSearch: "検索語をクリア",
   all: "すべて",
   filterPeriod: "期間",

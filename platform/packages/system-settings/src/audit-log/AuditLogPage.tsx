@@ -182,25 +182,17 @@ const LIST_LABELS: Record<AuditLogCategory, string> = {
   ai: m.listAi,
 };
 
-/** ツールを使った業務 Agent と、その実行（Agent では実行履歴の詳細へ移れる）。 */
-function RunCell({ item, runHref }: { item: AuditLogItem; runHref?: (runId: string) => string }) {
+/** ツールを使った実行の ID（Agent では実行履歴の詳細へ移れる）。 */
+function RunId({ item, runHref }: { item: AuditLogItem; runHref?: (runId: string) => string }) {
+  if (!runHref) return <IdentifierText value={item.target_id} className="font-mono text-xs text-fg-muted" />;
   return (
-    <>
-      <span className="block break-words text-fg">{item.target_name || m.none}</span>
-      {item.target_id && runHref ? (
-        <Link
-          to={runHref(item.target_id)}
-          aria-label={m.openRun.replace("{id}", item.target_id)}
-          className="inline-flex min-h-6 max-w-full items-center font-mono text-xs text-accent-fg underline underline-offset-2"
-        >
-          <IdentifierText value={item.target_id} inAccessibleName />
-        </Link>
-      ) : item.target_id ? (
-        <span className="block font-mono text-xs text-fg-muted">
-          <IdentifierText value={item.target_id} />
-        </span>
-      ) : null}
-    </>
+    <Link
+      to={runHref(item.target_id)}
+      aria-label={m.openRun.replace("{id}", item.target_id)}
+      className="inline-flex min-h-6 max-w-full items-center font-mono text-xs text-accent-fg underline underline-offset-2"
+    >
+      <IdentifierText value={item.target_id} inAccessibleName />
+    </Link>
   );
 }
 
@@ -230,6 +222,7 @@ function columns(
             {item.detail.tool_name ? (
               <IdentifierText
                 value={item.detail.tool_name}
+                inAccessibleName
                 className="block font-mono text-xs font-normal text-fg-muted"
               />
             ) : null}
@@ -253,7 +246,17 @@ function columns(
           header: m.columnAgent,
           narrow: "summary",
           className: "md:min-w-40",
-          render: (item) => <RunCell item={item} runHref={runHref} />,
+          render: (item) => (
+            <>
+              <span className="block break-words text-fg">{item.target_name || m.none}</span>
+              <RunId item={item} runHref={runHref} />
+            </>
+          ),
+          renderSummary: (item) => (
+            <>
+              {item.target_name} <RunId item={item} runHref={runHref} />
+            </>
+          ),
         }
       : {
           key: "target",
@@ -462,8 +465,8 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
                 search={
                   <SearchField
                     id="audit-log-search"
-                    label={m.search}
-                    placeholder={m.search}
+                    label={category === "ai" ? m.searchAi : m.search}
+                    placeholder={category === "ai" ? m.searchAi : m.search}
                     value={filters.keyword}
                     maxLength={200}
                     onSearch={(keyword) => change({ keyword })}
