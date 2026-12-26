@@ -46,7 +46,7 @@ from app.features.agent.sandbox_files import (
     read_table,
 )
 from app.features.agent.skills import DATA_ANALYSIS_SKILL_ID, XLSX_CREATE_SKILL_ID
-from app.features.agent.tools import ToolCall, ToolPolicyDecision, ToolResult
+from app.features.agent.tools import ToolCall, ToolPolicy, ToolPolicyDecision, ToolResult
 
 api = test_sandbox.api
 
@@ -92,9 +92,7 @@ def test_run_shows_the_csv_values_as_a_chart_table_and_excel(
             id=AGENT_ID, name=AGENT_ID, skill_ids=[DATA_ANALYSIS_SKILL_ID, XLSX_CREATE_SKILL_ID]
         )
     )
-    monkeypatch.setattr(
-        builtin_runtime.ToolPolicy, "decide", lambda *_args, **_kwargs: ToolPolicyDecision.ALLOW
-    )
+    monkeypatch.setattr(ToolPolicy, "decide", lambda *_args, **_kwargs: ToolPolicyDecision.ALLOW)
     api.files["/workspace/output/売上.csv"] = SALES.encode()
     api.files["/workspace/output/確認.csv"] = CHECKS.encode()
     names = ["売上.csv", "確認.csv"]
