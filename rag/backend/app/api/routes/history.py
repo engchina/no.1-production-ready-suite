@@ -260,15 +260,18 @@ def _search_conditions(value: object) -> RunSearchConditions | None:
     if not isinstance(value, dict):
         return None
     top_k = value.get("top_k")
-    filters = value.get("filters")
     return RunSearchConditions(
         top_k=top_k if isinstance(top_k, int) and not isinstance(top_k, bool) else None,
-        filters={
-            str(key): item
-            for key, item in (filters.items() if isinstance(filters, dict) else ())
-            if isinstance(item, str) and item
-        },
+        filters=_text_values(value.get("filters")),
     )
+
+
+def _text_values(value: object) -> dict[str, str]:
+    return {
+        str(key): item
+        for key, item in (value.items() if isinstance(value, dict) else ())
+        if isinstance(item, str) and item
+    }
 
 
 def _wiki_search(value: object) -> RunWikiSearch:
@@ -285,6 +288,7 @@ def _wiki_search(value: object) -> RunWikiSearch:
         ],
         total=total if isinstance(total, int) and not isinstance(total, bool) else None,
         files=files if isinstance(files, int) else 0,
+        filters=_text_values(conditions.get("filters")),
     )
 
 

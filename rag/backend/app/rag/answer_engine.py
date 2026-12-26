@@ -145,6 +145,7 @@ from app.rag.loop_calls import submit_to_loop
 from app.rag.reference_sections import OUTLINE_SELECTION_KEY, SKIP_SECTION_OVER_LIMIT
 from app.rag.step_details import step_details_payload
 from app.rag.stored_answer import stored_evaluation_input
+from app.schemas.classification import category_filter_label
 from app.schemas.search import (
     MAX_PAGE_RANGES,
     PAGE_RANGES_FILTER_KEY,
@@ -1152,9 +1153,15 @@ class AnswerEngine:
                 # 絞り込み自体は _search の hybrid_search(request.filters)が行う。
                 # ここでは回答のプロンプトと実行記録に条件を載せるために渡す。
                 classification_filter=classification_filter_from_values(
-                    large_category=request.filters.get("large_category", ""),
-                    middle_category=request.filters.get("middle_category", ""),
-                    small_category=request.filters.get("small_category", ""),
+                    large_category=category_filter_label(
+                        "large_category", request.filters.get("large_category")
+                    ),
+                    middle_category=category_filter_label(
+                        "middle_category", request.filters.get("middle_category")
+                    ),
+                    small_category=category_filter_label(
+                        "small_category", request.filters.get("small_category")
+                    ),
                     # 明示した基準日だけ(検索の条件の補った今日の日付は回答の条件に出さない)。
                     as_of=state.requested_as_of,
                 ),

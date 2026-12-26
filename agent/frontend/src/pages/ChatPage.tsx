@@ -911,7 +911,6 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
                 options={
                   <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                    <ChatModelSelect selection={modelSelection} disabled={stoppable} />
                     <QuestionTemplatePicker
                       api={questionTemplatesApi}
                       product="agent"
@@ -920,6 +919,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                       textareaRef={composerRef}
                       disabled={agentsLoading}
                     />
+                    <ChatModelSelect selection={modelSelection} disabled={stoppable} />
                   </div>
                 }
                 disabled={agentsLoading}

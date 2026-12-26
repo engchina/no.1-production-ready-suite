@@ -91,6 +91,8 @@ CREATE TABLE rag_documents (
     -- 自己参照の FK は持たず、存在・自己参照・循環はアプリで検証する。
     superseded_by_document_id VARCHAR2(64),
     superseded_at            TIMESTAMP WITH TIME ZONE,
+    -- 文書の情報(分類・新しい版・所属)を最後に変えた時刻(#7271)。取り込みはレシピの行に持つ。
+    info_updated_at          TIMESTAMP WITH TIME ZONE,
     -- 既定のレシピの抽出の本文(空白を除く)の sha256(#5313)。
     -- 書式だけ違う同じ内容の文書を重複にする。
     extracted_text_sha256    CHAR(64),

@@ -16,7 +16,13 @@ from app.rag import extraction_field_adapter as fields_mod
 from app.rag.extraction_field_adapter import FieldDefinition
 from app.rag.kb_adapter_config import parse_adapter_config
 from app.rag.search_answer_profile_config import MAX_SEARCH_ANSWER_PROFILE_KNOWLEDGE_BASES
-from app.schemas.document import DocumentDetail, DocumentSummary, FileStatus, IngestionJobPhase
+from app.schemas.document import (
+    DocumentDetail,
+    DocumentListSort,
+    DocumentSummary,
+    FileStatus,
+    IngestionJobPhase,
+)
 from app.schemas.knowledge_base import (
     KnowledgeBaseDetail,
     KnowledgeBaseRef,
@@ -218,6 +224,8 @@ class FakeKnowledgeBaseOracle:
         offset: int = 0,
         knowledge_base_id: str | None = None,
         queued_phase: IngestionJobPhase | None = None,
+        sort: DocumentListSort = DocumentListSort.FILE_NAME,
+        descending: bool = False,
     ) -> list[DocumentSummary]:
         if queued_phase is not None:
             # fake は取込の job の順番待ちを持たない。

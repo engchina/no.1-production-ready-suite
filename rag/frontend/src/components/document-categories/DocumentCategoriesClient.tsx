@@ -58,7 +58,7 @@ function failureMessage(error: unknown, fallback: string): string {
 /** 削除できない理由と、先にすること（下に分類がある・文書が使っている）。削除できるなら `undefined`。 */
 function deleteBlockedReason(node: DocumentCategory): string | undefined {
   const children = node.children.length;
-  const documents = node.document_count;
+  const documents = node.document_count ?? 0;
   if (!children && !documents) return undefined;
   const params = {
     level: levelLabel(node.level + 1),
@@ -349,9 +349,9 @@ export function DocumentCategoriesClient() {
             ? t("documentCategories.meta.withChildren", {
                 level: levelLabel(node.level + 1),
                 children: formatNumber(node.children.length),
-                count: formatNumber(node.document_count),
+                count: formatNumber(node.document_count ?? 0),
               })
-            : t("documentCategories.documentCount", { count: formatNumber(node.document_count) })}
+            : t("documentCategories.documentCount", { count: formatNumber(node.document_count ?? 0) })}
         </>
       ),
       hasChildren: node.level < MAX_LEVEL,

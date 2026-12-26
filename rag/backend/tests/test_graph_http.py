@@ -66,6 +66,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         filters: dict[str, str],
         entity_filters: dict[str, str],
         documents: set[str],
+        classified: set[str] | None = None,
     ) -> Found:
         # 件数で切る前に、原文を読み直すときと同じ範囲で除く（#7221）。
         assert not entity_filters
@@ -97,7 +98,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             for key in filters["knowledge_base_id"].split(",")
         }
 
-    def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
+    def overview(
+        conn: object,
+        keys: list[str],
+        limit: int,
+        documents: set[str],
+        classified: set[str] | None = None,
+    ) -> Overview:
         order = [_id(_node(key), "n", 1) for key in keys]
         return Overview({key: {1} for key in keys}, order, 0, [])
 
@@ -183,7 +190,13 @@ def test_files_narrow_the_search_and_are_limited(
     asked: list[Any] = []
     near = ""
 
-    def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
+    def overview(
+        conn: object,
+        keys: list[str],
+        limit: int,
+        documents: set[str],
+        classified: set[str] | None = None,
+    ) -> Overview:
         asked.append(documents)
         return Overview({}, [], 0, [FileCount(id="x", name="合成.txt", count=3)])
 
@@ -435,7 +448,13 @@ def many(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             False,
         )
 
-    def overview(conn: object, keys: list[str], limit: int, documents: set[str]) -> Overview:
+    def overview(
+        conn: object,
+        keys: list[str],
+        limit: int,
+        documents: set[str],
+        classified: set[str] | None = None,
+    ) -> Overview:
         chosen = list(range(1, 10))[:limit]
         order = [_id(whole.nodes[i - 1], "n", i) for i in chosen]
         return Overview({"a": set(chosen)}, order, 9 - limit, [])
@@ -621,6 +640,7 @@ def test_graph_run_filter_and_aggregate_detail(
         "requested_strategy": None,
         "fallback_reason": None,
         "files": 0,
+        "filters": {},
         **metrics,
     }
     assert data["wiki_search"] is None

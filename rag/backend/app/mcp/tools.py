@@ -601,11 +601,12 @@ class SearchInput(BaseModel):
         json_schema_extra=search_top_k_schema,
         description="検索する件数。",
     )
-    filters: dict[str, str] = Field(
+    filters: dict[str, str | list[str]] = Field(
         default_factory=dict,
         description=(
-            "検索フィルター（例: category_name）。旧版を含める指定は filters ではなく"
-            " include_superseded で渡す。"
+            "検索フィルター。文書の分類の名前は large_category・middle_category・small_category に"
+            "渡し、複数なら配列にする（同じ項目の中はどれかに、項目の間はすべてに一致）。旧版を"
+            "含める指定は filters ではなく include_superseded で渡す。"
         ),
     )
     include_superseded: bool = Field(
@@ -630,7 +631,9 @@ class SearchInput(BaseModel):
 
     @field_validator("filters")
     @classmethod
-    def _superseded_is_not_a_filter(cls, value: dict[str, str]) -> dict[str, str]:
+    def _superseded_is_not_a_filter(
+        cls, value: dict[str, str | list[str]]
+    ) -> dict[str, str | list[str]]:
         # 旧版を含める指定は専用の真偽値の引数（#1392）。filters に書いた指定は黙って
         # 読み替えず、呼び直す引数を返す（モデルが同じ誤りを繰り返さないように）。
         if INCLUDE_SUPERSEDED_FILTER_KEY in value:

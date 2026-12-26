@@ -475,10 +475,17 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/documents/language-pack/reprocessing-targets"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     ("POST", "/documents/language-pack/reprocessing-jobs"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     # 分類の入力の候補（分類の編集と同じ権限。#547）。
-    # 分類の一覧は、管理の画面と、文書の詳細・RAG 検索の分類の選択肢が読む（#2131）。
+    # 分類の一覧は、管理の画面と、文書の詳細・検索とチャットの分類の選択肢が読む（#2131・#7271）。
     ("GET", "/document-categories"): _any(
-        MENU_DOCUMENT_CATEGORIES, MENU_UPLOAD, MENU_FILE_LIST, MENU_SEARCH
+        MENU_DOCUMENT_CATEGORIES,
+        MENU_UPLOAD,
+        MENU_FILE_LIST,
+        MENU_SEARCH,
+        MENU_CHAT,
+        MENU_WIKI_SEARCH,
+        MENU_GRAPH_SEARCH,
     ),
+    ("POST", "/document-categories/outside"): _any(MENU_WIKI_SEARCH, MENU_GRAPH_SEARCH),
     ("POST", "/document-categories"): _any(MENU_DOCUMENT_CATEGORIES),
     ("PATCH", "/document-categories/{category_id}"): _any(MENU_DOCUMENT_CATEGORIES),
     ("POST", "/document-categories/{category_id}/move"): _any(MENU_DOCUMENT_CATEGORIES),
@@ -487,6 +494,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/documents/ingestion-jobs/drain"): _any(MENU_UPLOAD),
     # 文書の一括の投入（1 件の投入と同じ権限。#2674）。
     ("POST", "/documents/ingestion-jobs/bulk"): _DOCUMENT_WORKSPACE,
+    # 分類をまとめて変える（1 件の変更と同じ権限。#7271）。
+    ("POST", "/documents/classifications/bulk"): _DOCUMENT_WORKSPACE,
     ("POST", "/documents/ingestion-jobs/{job_id}/retry"): _DOCUMENT_WORKSPACE,
     ("POST", "/documents/ingestion-jobs/{job_id}/cancel"): _DOCUMENT_WORKSPACE,
     ("GET", "/documents/ingestion-jobs/{job_id}"): _DOCUMENT_WORKSPACE,

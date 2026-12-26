@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 根拠・原文のプレビュー"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-26
 ---
 
 # 共有 UI の部品の参照: 根拠・原文のプレビュー
@@ -46,6 +46,7 @@ import { AnswerEvidence, AnswerSections, evidenceLabels, type EvidenceListItem }
 | `useEvidenceSource<T>()` | — | パネルで開く根拠の状態（`selected`・`shown`・`mounted`・`open(value)`・`close()`）。`shown` は閉じた後も前の根拠を覚え（滑って消える間も中身を出す）、`mounted` は一度開くまで false（閉じた後もパネルを描いたままにし、フォーカスを戻す） |
 | `SourceVersionStaleNotice` / `isSourceVersionStale` | `message?`（既定は共通の文言）/ `error` | 再索引などで引用の版を表示できない根拠の案内（info の `Banner`。エラーと再試行を出さない）と、失敗がそれに当たるかの判定（`errorCode === "source_stale"`）。`EvidenceReader` と原本の対応箇所は内部で使い、製品は自前の取得（Agent のプレビューの発行・RAG の ID からの根拠の読み取り）の失敗に使う（#4092） |
 | `SourceCarriedOverNotice` | なし | 引用した版が消え、今の版で本文が完全に同じ箇所を代わりに表示していることの案内（info の `Banner`）。原文の上に必ず出し、`SourceVersionStaleNotice` と同時に出さない（#4169） |
+| `SourceDownloadLink` | `href` | 根拠の原文の上の右端に置く「原本をダウンロード」（`ghost`・`sm`）。どの形式の表示でも、`EvidenceSourceSheet` の `children` の先頭（`SourceCarriedOverNotice` があればその下）に 1 つだけ置く。`href` は変換した PDF ではなく原本（#7271） |
 | `EvidenceAnswerUseBadge` | `use`・`labels?` | 該当確認済み =「回答で引用」（success）、参考 =「参考」（neutral・`BookOpen`）、使われ方が不明 =「回答で引用」（info） |
 | `evidenceCountLabel` | `(items, labels?)` | 見出しの文。引用したかが分からない（`usedInAnswer: null`。検索だけ）なら件数だけ、0 件の項目は出さない |
 | `AnswerSections` / `AnswerCitationLinks` | `blocks`・`live?`・`children?`（シート・ダイアログ）・`testId?`（既定 `answer-text`）・`passages?`・`passageLabels?` | 段落（`paragraph`）・段落にできない塊（`content`。表など）・見出しつきの箇条書き（`section`。`muted` の項目は印なしの補足。項目の `content` が表などのブロックを含むなら `block`。#4734）と、各段落・項目の下の根拠の行（`onOpen` があれば強調色の押せる行、無ければ文字だけ）。`passages`（#2738）を渡すと、段落・項目の原文（`passageText`。無ければ文字列の `content`）と印の `text` を照合して印を付け、本文の上に回答全体の注意、後ろに「根拠と矛盾し除いた内容」「確認が必要な点」の節を足す |
