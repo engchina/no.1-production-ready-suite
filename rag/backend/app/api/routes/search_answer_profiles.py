@@ -8,6 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.clients.oracle import OracleClient
 from app.config import get_settings
@@ -68,6 +69,7 @@ async def create_search_answer_profile(
     )
     # 参照 KB 名を解決した詳細を返す。
     detail = await oracle.get_search_answer_profile(created.id)
+    set_audit_target(target_id=created.id, name=created.name)
     return ApiResponse(data=detail or created)
 
 
@@ -131,6 +133,7 @@ async def update_search_answer_profile(
     detail = await oracle.get_search_answer_profile(search_answer_profile_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="検索・回答プロファイルが見つかりません。")
+    set_audit_target(name=detail.name)
     return ApiResponse(data=detail)
 
 
@@ -150,4 +153,6 @@ async def archive_search_answer_profile(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     detail = await OracleClient().get_search_answer_profile(search_answer_profile_id)
+    if detail is not None:
+        set_audit_target(name=detail.name)
     return ApiResponse(data=detail)

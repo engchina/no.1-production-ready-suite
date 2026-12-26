@@ -806,11 +806,13 @@ export {
 export {
   FilterSelect,
   FilterChipGroup,
+  DateRangeFilter,
   FILTER_CHIP_MAX_OPTIONS,
   isFilterActive,
   type FilterSelectProps,
   type FilterChipGroupProps,
   type FilterChipOption,
+  type DateRangeFilterProps,
 } from "./components/data/list-filters";
 export {
   RunStatusBadge,

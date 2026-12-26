@@ -5,6 +5,7 @@ import { CONTROL_HEIGHT_CLASS, type ControlSize, type FieldWidth } from "../ui/c
 import { SearchableSelectField } from "../ui/searchable-select-field";
 import type { SearchableSelectLabels } from "../ui/searchable-options";
 import { SelectField, type SelectFieldOption } from "../ui/select-field";
+import { TextField } from "../ui/text-field";
 import { formatPaginationNumber } from "./pagination";
 
 /*
@@ -216,5 +217,60 @@ export function FilterChipGroup<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+export interface DateRangeFilterProps {
+  idPrefix: string;
+  /** 欄の読み上げ名（翻訳済み。例「開始日」「終了日」）。 */
+  fromLabel: string;
+  toLabel: string;
+  /** `YYYY-MM-DD`。空は端を限らない。 */
+  from: string;
+  to: string;
+  onChange: (range: { from?: string; to?: string }) => void;
+}
+
+/** 年を入力している途中の値（`0002-12-01` など）を条件にしない。 */
+function isTypedDate(value: string) {
+  return value === "" || value >= "2000-01-01";
+}
+
+/**
+ * 期間の絞り込みで「期間を指定」を選んだときだけ、`FilterSelect` の右に出す開始日と終了日（#7231）。
+ * 値は欄が持ち（年を入力している途中の値を消さない）、確かな日付になったら `onChange` を呼ぶ。
+ */
+export function DateRangeFilter({ idPrefix, fromLabel, toLabel, from, to, onChange }: DateRangeFilterProps) {
+  return (
+    <>
+      <TextField
+        id={`${idPrefix}-from`}
+        type="date"
+        label={fromLabel}
+        labelHidden
+        width="sm"
+        min="2000-01-01"
+        max={to || undefined}
+        defaultValue={from}
+        onValueChange={(value) => {
+          if (isTypedDate(value)) onChange({ from: value });
+        }}
+      />
+      <span aria-hidden="true" className="text-fg-muted">
+        〜
+      </span>
+      <TextField
+        id={`${idPrefix}-to`}
+        type="date"
+        label={toLabel}
+        labelHidden
+        width="sm"
+        min={from || "2000-01-01"}
+        defaultValue={to}
+        onValueChange={(value) => {
+          if (isTypedDate(value)) onChange({ to: value });
+        }}
+      />
+    </>
   );
 }

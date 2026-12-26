@@ -30,6 +30,7 @@ from fastapi import (
     UploadFile,
 )
 from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import Field, ValidationError
 from rag_parser_core.structured_records import (
@@ -384,6 +385,7 @@ async def upload_document(
     ``classification`` は分類と有効期間の JSON で、文書行と同じ transaction で保存する(#5464)。
     """
     enforce_rate_limit("upload", http_request)
+    set_audit_target(name=_safe_display_filename(file.filename))
     parsed_classification = _parse_upload_classification(classification)
     result = await _store_uploaded_document(file, knowledge_base_ids, parsed_classification)
     return ApiResponse(data=result)
@@ -403,6 +405,10 @@ async def batch_upload_documents(
     enforce_rate_limit("upload", http_request)
     if not files:
         raise HTTPException(status_code=400, detail="アップロード対象ファイルを選択してください。")
+    set_audit_target(
+        name=f"{len(files)} 件: "
+        + "、".join(_safe_display_filename(file.filename) for file in files)
+    )
     parsed_classification = _parse_upload_classification(classification)
     items: list[UploadResult] = []
     failed_items: list[BatchUploadFailedItem] = []
@@ -4246,6 +4252,7 @@ async def delete_document(document_id: str) -> ApiResponse[DocumentDeleteResult]
     detail = await oracle.get_document(document_id)
     if detail is None:
         return await _retry_document_cleanup(cleanup_store, document_id)
+    set_audit_target(name=detail.file_name)
     blocking_jobs = await _list_delete_blocking_ingestion_jobs(oracle, document_id)
     if blocking_jobs:
         raise HTTPException(

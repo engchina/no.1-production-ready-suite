@@ -11,7 +11,7 @@ import {
 } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, RenderErrorBoundary } from "@production-ready/ui";
-import { RequireAuth, useForbiddenRedirect } from "@production-ready/system-settings";
+import { AuditLogPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
 
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
 import { ragIdentityKey, useAuth } from "@/components/security/AuthProvider";
@@ -60,8 +60,10 @@ import { PipelineHubClient } from "@/components/settings/PipelineHubClient";
 import { UploadStorageSettingsClient } from "@/components/settings/UploadStorageSettingsClient";
 import { UploadWorkspace } from "@/components/upload/UploadWorkspace";
 import { APP_ROUTES } from "@/lib/routes";
+import { auditLogApi, recordPageView } from "@/lib/security-api";
 import {
   canOpenRoute,
+  routeRequiredPermissions,
   defaultEntryRoute,
   firstAllowedRoute,
   settingsEntryRoute,
@@ -161,6 +163,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
         <Route path={APP_ROUTES.settingsGraphCredential} element={<SettingsGraphCredentialRoute />} />
+        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
@@ -222,7 +225,10 @@ function AuthorizedLayout() {
 }
 
 function AppLayout() {
+  const { hasPermission } = useAuth();
   const location = useLocation();
+  // 文書の詳細のように開く権限が複数ある画面は、持っている最後の権限（文書の一覧）の画面として記録する。
+  usePageViewRecorder(routeRequiredPermissions(location.pathname)?.filter(hasPermission).at(-1), recordPageView);
   const navigationType = useNavigationType();
   // AppShell が出力する <main id="pr-main">（スキップリンクの移動先と同じ公開 ID）をスクロール復元に使う。
   const mainRef = useRef<HTMLElement | null>(null);

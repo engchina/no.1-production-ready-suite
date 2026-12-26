@@ -2377,8 +2377,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
     # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
     # system_admin だけ）。
-    assert len(mounted) == 293
-    assert len(ROUTE_PERMISSIONS) == 281
+    assert len(mounted) == 296
+    assert len(ROUTE_PERMISSIONS) == 283
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),

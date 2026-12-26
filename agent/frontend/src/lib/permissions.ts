@@ -30,6 +30,7 @@ export const MENU_PERMISSIONS = {
   settingsDatabase: "menu.settings_database",
   settingsAppearance: "menu.settings_appearance",
   settingsAnswerNotice: "menu.settings_answer_notice",
+  settingsAuditLogs: "menu.audit_logs",
   settingsTraceRecording: "menu.settings_trace_recording",
   settingsChatAttachments: "menu.settings_chat_attachments",
   securityUsers: "menu.security_users",

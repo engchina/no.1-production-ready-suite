@@ -199,16 +199,18 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   for (const label of ["OCI 認証", "アップロード保存先", "モデル", "データベース"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
-  // 運用設定は「システムテーブル → 軌跡の記録 → チャットの添付 → 回答の注意書き → Select AI Credential」（#658・#2449・#2517・#2546）。
+  // 運用設定は「システムテーブル → 監査ログ → 軌跡の記録 → チャットの添付 → 回答の注意書き → Select AI Credential」（#658・#2449・#2517・#2546）。
   const systemTablesBox = await sidebar.getByText("システムテーブル", { exact: true }).boundingBox();
+  const auditLogsBox = await sidebar.getByText("監査ログ", { exact: true }).boundingBox();
   const traceRecordingBox = await sidebar.getByText("軌跡の記録", { exact: true }).boundingBox();
   const answerNoticeBox = await sidebar.getByText("回答の注意書き", { exact: true }).boundingBox();
   const attachmentsBox = await sidebar.getByText("チャットの添付", { exact: true }).boundingBox();
   const credentialBox = await sidebar.getByText("Select AI Credential", { exact: true }).boundingBox();
-  if (!systemTablesBox || !traceRecordingBox || !answerNoticeBox || !attachmentsBox || !credentialBox) {
+  if (!systemTablesBox || !auditLogsBox || !traceRecordingBox || !answerNoticeBox || !attachmentsBox || !credentialBox) {
     throw new Error("運用設定のメニュー位置を取得できませんでした。");
   }
-  expect(systemTablesBox.y).toBeLessThan(traceRecordingBox.y);
+  expect(systemTablesBox.y).toBeLessThan(auditLogsBox.y);
+  expect(auditLogsBox.y).toBeLessThan(traceRecordingBox.y);
   expect(traceRecordingBox.y).toBeLessThan(attachmentsBox.y);
   expect(attachmentsBox.y).toBeLessThan(answerNoticeBox.y);
   expect(answerNoticeBox.y).toBeLessThan(credentialBox.y);

@@ -3249,6 +3249,8 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     if (at("settings", "trusted-ca")) {
       return [];
     }
+    if (at("audit-logs", "page-views")) return { recorded: true };
+    if (at("audit-logs")) return { items: [], total: 0, limit: 100, offset: 0, has_next: false };
     if (at("settings", "trace-recording")) {
       if (method === "PUT") state.traceRecordingEnabled = Boolean(body.enabled);
       return { enabled: state.traceRecordingEnabled, updated_at: null };

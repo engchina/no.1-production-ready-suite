@@ -8,6 +8,8 @@ export {
   CHAT_ATTACHMENT_SETTINGS_PATH,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   GUARDRAIL_SETTINGS_PATH,
+  AUDIT_LOGS_NAV_ITEM,
+  AUDIT_LOGS_PATH,
   TRACE_RECORDING_SETTINGS_PATH,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   API_KEY_ADMIN_NAV_ITEM,
@@ -507,6 +509,11 @@ export {
   type MyApiKeysList,
 } from "./api-keys/types";
 
+// 監査ログ（3 製品で 1 つの記録。#7231）
+export { AuditLogPage, type AuditLogPageProps } from "./audit-log/AuditLogPage";
+export { AUDIT_LOG_MESSAGES } from "./audit-log/messages";
+export { type AuditLogApi, type AuditLogItem, type AuditLogPage as AuditLogPageData } from "./audit-log/types";
+export { usePageViewRecorder } from "./audit-log/usePageViewRecorder";
 export { TraceRecordingSettingsPage, type TraceRecordingSettingsPageProps } from "./trace-recording/TraceRecordingSettingsPage";
 export { TRACE_RECORDING_SETTINGS_MESSAGES } from "./trace-recording/messages";
 // 安全チェック（OCI Guardrails。3製品で1つ。#5061）

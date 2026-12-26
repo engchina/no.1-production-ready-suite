@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 _SECURITY_ERROR_CODES = {
     400: "SECURITY_REQUEST_INVALID",
@@ -52,8 +53,12 @@ class SecurityApiError(RuntimeError):
 
 
 class LoginFailed(SecurityApiError):
-    def __init__(self) -> None:
+    def __init__(self, user: Any = None) -> None:
         super().__init__(401, "ログインユーザー ID またはパスワードを確認してください。")
+        # 監査ログ（#7231）だけが使う、入力されたログイン ID の実在のユーザー（`UserIdentity`）。
+        # 応答・診断ログには出さない。実在しない ID は None（ID の欄に誤って入れたパスワードを
+        # 残さないため、入力値はどこにも記録しない）。
+        self.user = user
 
 
 LOGIN_RATE_LIMITED_MESSAGE = (

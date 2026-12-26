@@ -77,7 +77,7 @@ def test_capability_denied_message_is_japanese(auth: ProductionAuth) -> None:
         assert "menu-only-runs" not in message
         assert message == (
             "この操作を行う権限がありません。必要な権限（いずれか）: "
-            "実行履歴の参照、監査ログの参照、業務 Agent の実行、承認の判断、Agent 管理"
+            "実行履歴の参照、ツール実行の記録の参照、業務 Agent の実行、承認の判断、Agent 管理"
         )
         # 経路の権限拒否（権限なしの画面へ移す SECURITY_ROUTE_FORBIDDEN）にはしない。
         assert body.get("error_code") is None

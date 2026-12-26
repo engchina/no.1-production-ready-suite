@@ -38,6 +38,7 @@ export const MENU_PERMISSIONS = {
   settingsSelectAiCredential: "menu.settings_select_ai_credential",
   settingsAppearance: "menu.settings_appearance",
   settingsAnswerNotice: "menu.settings_answer_notice",
+  settingsAuditLogs: "menu.audit_logs",
   settingsTraceRecording: "menu.settings_trace_recording",
   settingsChatAttachments: "menu.settings_chat_attachments",
 } as const;

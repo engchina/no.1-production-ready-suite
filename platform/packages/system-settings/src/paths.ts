@@ -4,6 +4,7 @@ import {
   BrainCog,
   Cloud,
   Database,
+  FileClock,
   KeyRound,
   KeySquare,
   MessageSquareWarning,
@@ -171,4 +172,10 @@ export const GUARDRAIL_SETTINGS_NAV_ITEM = {
 export const TRACE_RECORDING_SETTINGS_PATH = "/settings/trace-recording";
 export const TRACE_RECORDING_SETTINGS_NAV_ITEM = {
   key: "traceRecording", href: TRACE_RECORDING_SETTINGS_PATH, labelKey: "nav.settingsTraceRecording", icon: Waypoints,
+} as const;
+
+/** 監査ログ（3 製品で 1 つの記録。運用設定のシステムテーブル直下。#7231）。 */
+export const AUDIT_LOGS_PATH = "/settings/audit-logs";
+export const AUDIT_LOGS_NAV_ITEM = {
+  key: "auditLogs", href: AUDIT_LOGS_PATH, labelKey: "nav.settingsAuditLogs", icon: FileClock,
 } as const;

@@ -56,6 +56,7 @@ from pr_backend_core.chat_progress import CHAT_PROGRESS_SSE_HEADERS
 from pr_backend_core.file_review import FileReviewView, selection_limit_message
 from pr_backend_core.llm_request_params_httpx import asend_dropping_parameters
 from pr_backend_core.logging import safe_exception_fields
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.oci_genai_regions import genai_config, genai_endpoint
@@ -1608,6 +1609,7 @@ async def create_agent_skill(
         tags=payload.tags,
         source="runtime",
     )
+    set_audit_target(target_id=skill.id, name=skill.name)
     try:
         saved = skill_registry.upsert_custom(skill)
     except ValueError as exc:
@@ -1625,6 +1627,7 @@ async def patch_agent_skill(
     current = skill_registry.get(skill_id)
     if current is None:
         raise HTTPException(status_code=404, detail=SKILL_NOT_FOUND_MESSAGE)
+    set_audit_target(name=current.name)
     if current.source != "runtime":
         raise HTTPException(
             status_code=400,
@@ -1669,6 +1672,7 @@ async def delete_agent_skill(
     current = skill_registry.get(skill_id)
     if current is None:
         raise HTTPException(status_code=404, detail=SKILL_NOT_FOUND_MESSAGE)
+    set_audit_target(name=current.name)
     if current.source != "runtime":
         # 組み込み・宣言のスキルは参照の有無にかかわらず消せない（その理由を先に出す）。
         raise HTTPException(
@@ -2167,6 +2171,7 @@ async def create_run(
             )
         # 旧エンジンの v1 の Run（`X-Agent-API-Version: 1`）は #756 で削除した。
         agent = _control_plane_agent(run_request.agent_id)
+        set_audit_target(target_id=agent.id, name=agent.name)
         if not agent.enabled:
             raise HTTPException(
                 status_code=409,
@@ -2819,6 +2824,7 @@ def _automation_for_actor(request: Request, automation_id: str) -> Automation:
         item = automation_store.get(automation_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="自動実行が見つかりません。") from exc
+    set_audit_target(name=item.name)
     if not _agent_allowed(request, item.agent_id):
         raise HTTPException(status_code=404, detail="自動実行が見つかりません。")
     return item
@@ -2883,6 +2889,7 @@ async def create_automation(
         created = automation_store.create(payload, owner=owner, now=datetime.now(UTC))
     except ControlPlaneStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    set_audit_target(target_id=created.id, name=created.name)
     return ApiResponse(data=automation_view(created))
 
 
@@ -4429,6 +4436,7 @@ async def create_agent(
     if draft.template_id and find_template(draft.template_id) is None:
         raise HTTPException(status_code=400, detail="業種テンプレートが見つかりません。")
     await _verify_data_scopes(request, None, draft.data_scopes)
+    set_audit_target(target_id=draft.id, name=draft.name)
     try:
         return ApiResponse(data=await run_in_threadpool(runtime_repository.create_agent, draft))
     except ValueError as exc:
@@ -5122,6 +5130,7 @@ async def create_mcp_connection(
     if combination_error:
         raise HTTPException(status_code=400, detail=combination_error)
     config = _upsert_mcp_connection(payload.server_id, payload)
+    set_audit_target(target_id=config.server_id)
     return ApiResponse(data=_mcp_connection_settings(config))
 
 
@@ -5310,6 +5319,7 @@ async def _managed_agent(request: Request, agent_id: str) -> AgentProfile:
     agent = next((item for item in agents if item.id == agent_id), None)
     if agent is None or not _agent_allowed(request, agent_id):
         raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE)
+    set_audit_target(name=agent.name)
     if not _policy_manages_agent(_actor_policy(request), agent):
         raise HTTPException(status_code=403, detail=AGENT_MANAGE_FORBIDDEN_MESSAGE)
     return agent

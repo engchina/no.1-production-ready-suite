@@ -461,6 +461,13 @@ export async function apiGet<T>(
   return parseJson<T>(response);
 }
 
+/** ファイルの応答（CSV など）を Blob で受け取る。エラーは JSON の応答と同じ `ApiError` にする。 */
+export async function apiGetBlob(path: string): Promise<Blob> {
+  const response = await apiFetch(path);
+  if (!response.ok) return parseJson<never>(response);
+  return response.blob();
+}
+
 export async function apiGetWithMetadata<T>(
   path: string,
   options: ApiRequestOptions = {},

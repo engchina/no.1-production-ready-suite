@@ -259,6 +259,8 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             PERSISTENCE_RECOVER_PERMISSION,
         ),
     ),
+    # アクセスログ・操作ログ（3 製品で共有。#7231）。
+    _menu_permission("menu.audit_logs", "運用設定", "監査ログ"),
     # チャットの添付を使うか（設定は製品ごと。運用設定のシステムテーブルの下。#2517・#2546）。
     _menu_permission("menu.settings_trace_recording", "運用設定", "軌跡の記録"),
     _menu_permission("menu.settings_chat_attachments", "運用設定", "チャットの添付"),
@@ -602,6 +604,8 @@ OPEN_API_OPERATIONS = frozenset(
         ("GET", "/account/api-keys"),
         ("POST", "/account/api-keys"),
         ("DELETE", "/account/api-keys/{key_id}"),
+        # 画面を開いた記録（監査ログ。自分の分だけ。#7231）。
+        ("POST", "/audit-logs/page-views"),
         # DB の状態の確認は、ログインした全員が使う（読み込みの失敗の画面）。
         # 公開 path ではないのでログインは要る。
         ("GET", "/nl2sql/persistence"),
@@ -776,6 +780,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- 運用設定: チャットの添付（設定は製品ごと。#2517） ----
     ("GET", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
+    ("GET", "/audit-logs"): _allowed("menu.audit_logs"),
+    ("GET", "/audit-logs/export.csv"): _allowed("menu.audit_logs"),
     ("GET", "/settings/trace-recording"): _allowed("menu.settings_trace_recording"),
     ("PUT", "/settings/trace-recording"): _allowed("menu.settings_trace_recording"),
     # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。

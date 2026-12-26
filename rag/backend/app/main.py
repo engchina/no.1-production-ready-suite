@@ -16,6 +16,7 @@ from pr_backend_core.observability.metrics import MetricsMiddleware
 from pr_backend_core.observability.request_context import generate_request_id
 from pr_backend_core.observability.tracing import tracing_lifecycle
 from pr_backend_core.security.cors import configure_cors
+from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
 from prometheus_client import make_asgi_app
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -42,6 +43,7 @@ from app.rag.request_context import (
 from app.rag.trace_store import start_trace_span_writer, stop_trace_span_writer
 from app.rag.vector_index_adapter import resolve_vector_index_adapter
 from app.readiness import pending_legacy_local_storage_dir
+from app.security.audit_events import AUDIT_EVENTS
 from app.security.service import get_security_service
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await graph_task
             # 待っている span を書いてから接続の pool を閉じる。
             stop_trace_span_writer()
+            get_security_service().audit_log.close()
             close_trace_exporter()
             close_oracle_pool()
 
@@ -252,6 +255,13 @@ def create_app() -> FastAPI:
             reset_audit_request_context(context_token)
 
     app.add_middleware(MetricsMiddleware, record_request=record_http_request)
+    # アクセスログ・操作ログ（3 製品共通。#7231）。
+    app.add_middleware(
+        AuditLogMiddleware,
+        product="rag",
+        events=AUDIT_EVENTS,
+        audit_log=lambda: get_security_service().audit_log,
+    )
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:

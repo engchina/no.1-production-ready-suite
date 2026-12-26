@@ -77,6 +77,8 @@ MENU_SETTINGS_UPLOAD_STORAGE = "menu.settings_upload_storage"
 MENU_SETTINGS_MODEL = "menu.settings_model"
 MENU_SETTINGS_DATABASE = "menu.settings_database"
 MENU_SETTINGS_APPEARANCE = "menu.settings_appearance"
+# アクセスログ・操作ログ（3 製品で共有。#7231）。
+MENU_AUDIT_LOGS = "menu.audit_logs"
 # チャットの添付を使うか（設定は製品ごと。運用設定のシステムテーブルの下。#2517・#2546）。
 MENU_SETTINGS_TRACE_RECORDING = "menu.settings_trace_recording"
 # 安全チェック（OCI Guardrails。3 製品で共通の設定。セキュリティ設定の権限管理の下。#5062）
@@ -171,7 +173,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     # 利用状況（#772。RAG / NL2SQL に無い Agent の項目なので、共通の 2 項目の後ろ）。
     _menu_permission(MENU_USAGE, _GROUP_IMPROVE, "利用状況"),
     # 実行をまたぐツールの実行・承認・警告の記録（#791）。
-    _menu_permission(MENU_AUDIT, _GROUP_IMPROVE, "監査ログ"),
+    _menu_permission(MENU_AUDIT, _GROUP_IMPROVE, "ツール実行の記録"),
     # 権限管理は Agent 固有。ユーザー管理・ロール管理は 3 製品共通の画面（#206）。
     _menu_permission(MENU_SECURITY_PERMISSIONS, _GROUP_SECURITY, "権限管理"),
     _menu_permission(MENU_SETTINGS_GUARDRAIL, _GROUP_SECURITY, "安全チェック"),
@@ -182,6 +184,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SECURITY_API_KEYS, _GROUP_USERS_ROLES, "API キー"),
     # 運用設定の先頭はシステムテーブル（RAG / NL2SQL と同じ。#658 / #751）。
     _menu_permission(MENU_SETTINGS_SYSTEM_TABLES, _GROUP_OPERATIONS, "システムテーブル"),
+    _menu_permission(MENU_AUDIT_LOGS, _GROUP_OPERATIONS, "監査ログ"),
     _menu_permission(MENU_SETTINGS_TRACE_RECORDING, _GROUP_OPERATIONS, "軌跡の記録"),
     _menu_permission(MENU_SETTINGS_CHAT_ATTACHMENTS, _GROUP_OPERATIONS, "チャットの添付"),
     _menu_permission(MENU_SETTINGS_ANSWER_NOTICE, _GROUP_OPERATIONS, "回答の注意書き"),
@@ -206,7 +209,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _permission(
         AUDIT_VIEW,
         _GROUP_READ,
-        "監査ログの参照",
+        "ツール実行の記録の参照",
         "利用できる業務 Agent の実行の監査記録・ツール呼出し履歴を表示できます"
         "（実行履歴の参照を含みます）。",
         implies=(MENU_AUDIT,),
@@ -328,7 +331,9 @@ API_KEY_API_OPERATIONS = frozenset({("POST", MCP_API_PATH)})
 # キーの今の状態で `mcp_server.download_run_file` が確かめる）。
 PUBLIC_API_PATHS = frozenset({"/health", "/ready", "/ready/database", "/auth/login", MCP_API_PATH})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・削除（#1874）。
-LOGIN_ONLY_API_PATHS = frozenset({"/account/api-keys", "/account/api-keys/{key_id}"})
+LOGIN_ONLY_API_PATHS = frozenset(
+    {"/account/api-keys", "/account/api-keys/{key_id}", "/audit-logs/page-views"}
+)
 AUTHENTICATED_WITHOUT_PERMISSION = frozenset({"/auth/me", "/auth/logout", "/auth/password/change"})
 # 権限なしで通す操作（method × path）。公開・ログインだけの path でも、ここにない method は
 # 通常の認証と権限の判定にする（共通認証の `open_operations` にも渡す。#490）。
@@ -347,6 +352,8 @@ OPEN_API_OPERATIONS = frozenset(
         ("GET", "/account/api-keys"),
         ("POST", "/account/api-keys"),
         ("DELETE", "/account/api-keys/{key_id}"),
+        # 画面を開いた記録（監査ログ。自分の分だけ。#7231）。
+        ("POST", "/audit-logs/page-views"),
     }
 )
 
@@ -578,6 +585,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # チャットの添付を使うか（設定は製品ごと。#2517）。
     ("GET", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
     ("PATCH", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
+    ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
+    ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     ("PUT", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。

@@ -1,5 +1,5 @@
 """共通の DDL（PLATFORM_* テーブル。認証は #212、回答の注意書きは #2405、会話の添付は #2517、
-処理の経過の span の表は #3226）。
+処理の経過の span の表は #3226、監査ログは #7231）。
 
 3 製品が同じ Oracle schema で共有する。各製品の migration
 （NL2SQL の `app_security_migrate`、RAG / Agent のシステムテーブル初期化）から冪等に実行する。
@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from pr_backend_core.observability.trace_bodies import BODY_DDL, BODY_TABLES
+
+from ..audit_log.records import AUDIT_LOG_DDL
 
 # 既に存在する table / index / constraint は正常として読み飛ばす。
 PLATFORM_AUTH_DDL_IGNORED_ERRORS = frozenset(
@@ -245,6 +247,7 @@ PLATFORM_AUTH_DDL: tuple[str, ...] = (
     "CREATE INDEX IX_PLATFORM_TRACE_SPANS_OP ON PLATFORM_TRACE_SPANS (PRODUCT, OPERATION_ID)",
     "CREATE INDEX IX_PLATFORM_TRACE_SPANS_STARTED ON PLATFORM_TRACE_SPANS (STARTED_AT)",
     *BODY_DDL,
+    *AUDIT_LOG_DDL,
 )
 
 

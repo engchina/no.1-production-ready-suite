@@ -14,6 +14,7 @@ from typing import Annotated, Any, Protocol
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from pr_backend_core import ApiResponse
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.timezones import DEFAULT_TIMEZONE, configured_timezone_name
 from pydantic import BaseModel, Field
 
@@ -41,7 +42,7 @@ from .api_keys import (
     normalize_public_base_url,
 )
 from .domain import LOCAL_DEBUG_USER_UUID, Principal, RoleRecord, UserRecord
-from .errors import SecurityApiError
+from .errors import LoginFailed, SecurityApiError
 from .service import AuthService
 
 
@@ -115,6 +116,16 @@ def user_data(
         ],
         is_bootstrap_admin=user.is_bootstrap_admin,
     )
+
+
+def audit_user(user: UserRecord) -> None:
+    """監査ログの対象を、このユーザーにする（#7231）。"""
+    set_audit_target(target_id=user.user_uuid, name=f"{user.display_name}（{user.login_user_id}）")
+
+
+def audit_role(role: RoleRecord) -> None:
+    """監査ログの対象を、このロールにする（#7231）。"""
+    set_audit_target(target_id=role.role_id, name=role.display_name)
 
 
 def parse_if_match_version(if_match: str | None) -> int:
@@ -204,6 +215,7 @@ def build_auth_router(
         return {role.role_id: role for role in get_service().list_roles(include_archived=True)}
 
     def to_user_data(user: UserRecord) -> UserData:
+        audit_user(user)
         return user_data(user, roles_by_id=roles_by_id())
 
     @router.post("/auth/login", response_model=current_user_response)
@@ -212,9 +224,14 @@ def build_auth_router(
             return ApiResponse(data=user_payload(local_debug_principal(), True))
         request_id, client_ip = request_context(request)
         service = get_service()
-        principal, session_token, csrf_token = service.login(
-            payload.login_user_id, payload.password, request_id=request_id, client_ip=client_ip
-        )
+        try:
+            principal, session_token, csrf_token = service.login(
+                payload.login_user_id, payload.password, request_id=request_id, client_ip=client_ip
+            )
+        except LoginFailed as exc:
+            request.state.audit_login_user = exc.user
+            raise
+        request.state.audit_login_user = principal
         settings = get_settings()
         # Cookie は 3 製品で共有する。ブラウザが持っていた古いセッションは失効させる（#1565）。
         previous_token = request.cookies.get(settings.app_auth_session_cookie_name, "")
@@ -272,6 +289,7 @@ def build_auth_router(
     def create_user(payload: UserCreateRequest, request: Request) -> ApiResponse[UserCreateData]:
         actor = current_principal(request)
         request_id, client_ip = request_context(request)
+        set_audit_target(name=payload.login_user_id)
         user, password = get_service().create_user(
             login_user_id=payload.login_user_id,
             display_name=payload.display_name,
@@ -326,6 +344,7 @@ def build_auth_router(
             request_id=request_id,
             client_ip=client_ip,
         )
+        audit_user(deleted)
         return ApiResponse(
             data=UserDeleteData(user_uuid=deleted.user_uuid, login_user_id=deleted.login_user_id)
         )
@@ -407,6 +426,7 @@ def build_auth_router(
         """ロール管理画面の新規作成。権限は製品の権限管理 API で付ける（#206）。"""
         actor = current_principal(request)
         request_id, client_ip = request_context(request)
+        set_audit_target(name=payload.display_name)
         role = get_service().create_role(
             role_code=payload.role_code,
             display_name=payload.display_name,
@@ -415,6 +435,7 @@ def build_auth_router(
             request_id=request_id,
             client_ip=client_ip,
         )
+        audit_role(role)
         return ApiResponse(data=role_data(role))
 
     @router.get("/security/roles/{role_id}", response_model=role_response)
@@ -446,6 +467,7 @@ def build_auth_router(
             client_ip=client_ip,
         )
         response.headers["ETag"] = f'"{role.version}"'
+        audit_role(role)
         return ApiResponse(data=role_data(role))
 
     @router.post("/security/roles/{role_id}/archive", response_model=role_response)
@@ -459,6 +481,7 @@ def build_auth_router(
             request_id=request_id,
             client_ip=client_ip,
         )
+        audit_role(role)
         return ApiResponse(data=role_data(role))
 
     @router.post("/security/roles/{role_id}/restore", response_model=role_response)
@@ -472,6 +495,7 @@ def build_auth_router(
             request_id=request_id,
             client_ip=client_ip,
         )
+        audit_role(role)
         return ApiResponse(data=role_data(role))
 
     @router.delete("/security/roles/{role_id}", response_model=ApiResponse[RoleDeleteData])
@@ -489,6 +513,7 @@ def build_auth_router(
             request_id=request_id,
             client_ip=client_ip,
         )
+        audit_role(deleted)
         return ApiResponse(
             data=RoleDeleteData(role_id=deleted.role_id, role_code=deleted.role_code)
         )
@@ -548,7 +573,9 @@ def _add_api_key_routes(
     ) -> ApiResponse[ApiKeyCreated]:
         """自分の API キーを発行する。秘密（`token`）はこの応答で 1 回だけ返す。"""
         service = get_service()
+        set_audit_target(name=payload.name)
         record, token = service.create_api_key(payload, actor=current_principal(request))
+        set_audit_target(target_id=record.key_id)
         view = api_key_view(record, owner_names(service, [record]))
         return ApiResponse(data=ApiKeyCreated(key=view, token=token))
 
@@ -556,6 +583,7 @@ def _add_api_key_routes(
     def revoke_my_api_key(key_id: str, request: Request) -> ApiResponse[dict[str, str]]:
         """自分の API キーを失効させる（削除。すぐに使えなくなる）。"""
         record = get_service().revoke_api_key(key_id, actor=current_principal(request))
+        set_audit_target(name=record.name)
         return ApiResponse(data={"id": record.key_id})
 
     @router.get("/security/api-keys", response_model=ApiResponse[ApiKeysListData])
@@ -571,4 +599,5 @@ def _add_api_key_routes(
         record = get_service().revoke_api_key(
             key_id, actor=current_principal(request), any_user=True
         )
+        set_audit_target(name=record.name)
         return ApiResponse(data={"id": record.key_id})
