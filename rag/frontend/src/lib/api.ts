@@ -4251,11 +4251,6 @@ export const api = {
       `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge/edit`,
       jsonBody(body),
     ),
-  previewRuntimeKnowledge: (id: string, question: string) =>
-    request<RuntimeKnowledgePreviewData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge/preview`,
-      jsonBody({ question }),
-    ),
   // 業務ガイド（#1237）。下書きの保存は base_revision で照合し、違えば 409。
   listSupportGuides: (id: string) => request<SupportGuideSummary[]>(supportGuidesPath(id)),
   getSupportGuide: (id: string, guideId: string) =>
@@ -4933,11 +4928,6 @@ export interface RuntimeKnowledgeEditRequest {
   source?: string;
   enabled?: boolean;
   delete?: boolean;
-}
-
-export interface RuntimeKnowledgePreviewData {
-  expanded_question: string;
-  matched_terms: string[];
 }
 
 // --- 業務ガイド（SupportGuide。#1237）。型は backend の app/schemas/support_guide.py と同じ ---

@@ -584,7 +584,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_BV}/approved-faq/settings"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/runtime-knowledge"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/runtime-knowledge/edit"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/runtime-knowledge/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # 業務ガイドの条件の確認。確認の判定はチャットが送信のたびに使う。
     ("POST", f"{_BV}/clarifications/suggest"): _any(MENU_CHAT, MENU_SEARCH_ANSWER_PROFILES),
     # 業務ガイド（#1237）。他の知識と同じく、プロファイルの管理の画面の権限で扱う。

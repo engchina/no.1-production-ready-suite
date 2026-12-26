@@ -107,17 +107,6 @@ class RuntimeKnowledgeEditRequest(BaseModel):
     delete: bool = False
 
 
-class RuntimeKnowledgePreviewRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
-
-
-class RuntimeKnowledgePreviewData(BaseModel):
-    """照合テスト: 一致した用語・同義語と拡張後の検索文。"""
-
-    expanded_question: str
-    matched_terms: list[str] = Field(default_factory=list)
-
-
 class ClarificationOption(BaseModel):
     """確認の選択肢 1 件。"""
 

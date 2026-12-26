@@ -147,7 +147,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", f"{_PROFILE}/approved-faq/suggest"): NOT_RECORDED,
     ("POST", f"{_PROFILE}/clarifications/suggest"): NOT_RECORDED,
     ("POST", f"{_PROFILE}/runtime-knowledge/edit"): operation(_PROFILES, "用語・同義語を変更"),
-    ("POST", f"{_PROFILE}/runtime-knowledge/preview"): NOT_RECORDED,
     ("POST", _GUIDES): operation(_PROFILES, "業務ガイドを登録"),
     ("PUT", _GUIDE): operation(_PROFILES, "業務ガイドを更新"),
     ("DELETE", _GUIDE): operation(_PROFILES, "業務ガイドを削除"),
