@@ -61,6 +61,8 @@ import {
 } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
+import { QuestionTemplatePicker } from "@production-ready/system-settings";
+import { questionTemplatesApi } from "@/lib/security-api";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
 import { pickedFileName, useFileScope } from "@/components/search/file-scope";
@@ -1974,7 +1976,17 @@ export function ChatClient() {
                   }
                   options={
                     <>
-                      <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                        <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                        <QuestionTemplatePicker
+                          api={questionTemplatesApi}
+                          product="rag"
+                          value={composer}
+                          onInsert={setComposer}
+                          textareaRef={composerRef}
+                          disabled={searchAnswerProfileLoading}
+                        />
+                      </div>
                       {selectedFiles.files.length ? (
                         <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
                           <SelectedSources

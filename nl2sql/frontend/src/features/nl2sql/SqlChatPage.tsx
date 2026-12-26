@@ -114,6 +114,7 @@ import {
   chatQueueProgressSteps,
   jobTracePath,
 } from "./chatProgress";
+import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
 import { ProgressLegacyNotice } from "./components/ProgressLegacyNotice";
 import { useNl2SqlTraceProgress } from "./useTraceProgress";
 import type { ChatHistoryOffsetPage, JobCreateData, JobData, Nl2SqlEngine } from "./types";
@@ -925,6 +926,12 @@ export function SqlChatPage() {
                           disabled={busy || generating || profilesLoading}
                         />
                       ) : null}
+                      <Nl2SqlQuestionTemplatePicker
+                        value={draft}
+                        onInsert={setDraft}
+                        textareaRef={composerRef}
+                        disabled={profilesLoading}
+                      />
                     </div>
                   }
                   // 会話の添付（#2517。運用設定で有効なときだけ）。

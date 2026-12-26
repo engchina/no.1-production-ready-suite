@@ -3848,7 +3848,7 @@ test("スキーマ参照は続きがあっても業務プロファイルで絞�
 
 for (const theme of ["light", "dark"]) {
   for (const wide of [false, true]) {
-    test(`クエリのテンプレートは全置換し、自由入力で空に戻す: ${theme} ${wide ? "1920px" : "標準幅"}`, { tag: "@responsive" }, async ({ page, isMobile }, testInfo) => {
+    test(`組み込みの質問テンプレートは、確かめてから質問の全体を置き換える (#7273): ${theme} ${wide ? "1920px" : "標準幅"}`, { tag: "@responsive" }, async ({ page, isMobile }, testInfo) => {
       test.skip(wide && isMobile, "1920px は desktop project で検証する");
       if (wide) await page.setViewportSize({ width: 1920, height: 1000 });
       await page.addInitScript(value => {
@@ -3862,10 +3862,13 @@ for (const theme of ["light", "dark"]) {
       await page.goto("/query");
       await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
       const question = nl2sqlQuestionInput(page);
-      const freeInput = page.getByRole("button", { name: "自由入力", exact: true });
-      await expect(page.getByText("テンプレート:", { exact: true })).toBeVisible();
-      await freeInput.click();
-      await expect(question).toHaveValue("");
+      // 入力中の文が無いときは、確認なしに入る。
+      const choose = async (label: string, replacing = true) => {
+        await page.getByTestId("question-template-open").click();
+        await page.getByTestId("question-template-picker").getByRole("button", { name: label }).click();
+        if (replacing) await page.getByRole("alertdialog").getByRole("button", { name: "置き換える" }).click();
+        await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      };
 
       const original = "請求金額を一覧で見たい\n  2025年の請求を対象にする  ";
       const templates = [
@@ -3879,21 +3882,20 @@ for (const theme of ["light", "dark"]) {
         // 選択範囲の有無によらず、質問の全体をテンプレートで置き換える。
         await question.focus();
         await question.press("ControlOrMeta+A");
-        await page.getByRole("button", { name: label, exact: true }).click();
+        await choose(label);
         await expect(question).toHaveValue(body);
         await expect(question).toBeFocused();
         const caret = await question.evaluate((el) => (el as HTMLTextAreaElement).selectionStart);
         expect(caret).toBe(body.indexOf("\n"));
-        await freeInput.click();
-        await expect(question).toHaveValue("");
-        await expect(question).toBeFocused();
       }
 
       // キーボードでも全置換し、スキーマ挿入は先頭の空欄に入る。
       await question.fill(`${original}\n`);
-      const basic = page.getByRole("button", { name: "項目抽出", exact: true });
-      await basic.focus();
+      await page.getByTestId("question-template-open").focus();
       await page.keyboard.press("Enter");
+      await page.getByTestId("question-template-picker").getByRole("button", { name: "項目抽出" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("alertdialog").getByRole("button", { name: "置き換える" }).press("Enter");
       const basicText = templates[0][1];
       await expect(question).toHaveValue(basicText);
       await openSchemaPicker(page);
@@ -3901,24 +3903,22 @@ for (const theme of ["light", "dark"]) {
       await page.getByRole("button", { name: /^請求金額 TOTAL_AMOUNT/ }).click();
       const filled = `対象テーブル："請求"."請求金額"\n抽出項目：\n抽出条件：`;
       await expect(question).toHaveValue(filled);
-      await basic.click();
+      await choose("項目抽出");
       await expect(question).toHaveValue(basicText);
-      await page.getByRole("button", { name: "集計・グループ化", exact: true }).click();
+      await choose("集計・グループ化");
       await expect(question).toHaveValue(templates[1][1]);
       await page.reload();
       await expect(question).toHaveValue(templates[1][1]);
-      await freeInput.click();
-      await expect(question).toHaveValue("");
+      await question.fill("");
       await page.reload();
       await expect(question).toHaveValue("");
 
       // 空欄と長い入力のどちらからでもテンプレートだけに置き換える。
-      await question.fill("");
-      await basic.click();
+      await choose("項目抽出", false);
       await expect(question).toHaveValue(basicText);
       const longQuestion = Array.from({ length: 25 }, (_, index) => `確認したい内容 ${index + 1}`).join("\n");
       await question.fill(longQuestion);
-      await basic.click();
+      await choose("項目抽出");
       await expect(question).toHaveValue(basicText);
       await expect.poll(() => question.evaluate((el) => el.scrollTop)).toBe(0);
       await question.screenshot({ path: testInfo.outputPath("replaced-question-template.png") });

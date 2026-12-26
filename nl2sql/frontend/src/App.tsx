@@ -27,8 +27,8 @@ import { SchemaRefreshCoordinator } from "@/features/nl2sql/SchemaRefreshCoordin
 import { APP_ROUTES } from "@/lib/routes";
 import { t } from "@/lib/i18n";
 import { useAuth } from "@/features/security/AuthProvider";
-import { auditLogApi, recordPageView } from "@/features/security/api";
-import { AuditLogPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
+import { auditLogApi, questionTemplatesApi, recordPageView } from "@/features/security/api";
+import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
 import {
   ROUTE_PERMISSIONS,
   defaultEntryRoute,
@@ -367,6 +367,7 @@ function AuthorizedApplication() {
             />
             <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
             <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
+            <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
             <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
             <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
             <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />

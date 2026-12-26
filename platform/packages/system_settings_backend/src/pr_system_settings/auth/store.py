@@ -23,6 +23,7 @@ from ..chat_attachments.settings import (
     chat_attachment_setting_key,
 )
 from ..chat_attachments.store import OracleChatAttachmentStore
+from ..question_templates.records import OracleQuestionTemplateStore
 from ..trace_recording import OracleTraceRecordingStore
 from .api_keys import API_KEYS_TABLE, OracleApiKeyStore
 from .domain import (
@@ -607,6 +608,10 @@ class OracleAuthStore:
     def audit_log_store(self) -> OracleAuditLogStore:
         """監査ログ（`PLATFORM_AUDIT_LOGS`。3 製品で共有。#7231）。"""
         return OracleAuditLogStore(self._connection_factory)
+
+    def question_template_store(self) -> OracleQuestionTemplateStore:
+        """質問テンプレート（`PLATFORM_QUESTION_TEMPLATES`。3 製品で共有。#7273）。"""
+        return OracleQuestionTemplateStore(self._connection_factory)
 
     def trace_recording_store(self) -> OracleTraceRecordingStore:
         return OracleTraceRecordingStore(self._connection_factory)

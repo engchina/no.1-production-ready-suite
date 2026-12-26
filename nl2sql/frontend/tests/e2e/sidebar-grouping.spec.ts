@@ -162,7 +162,7 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
 
-  const aiUseLabels = ["チャット", "SQL 生成", "SELECT SQL を実行", "SQL から質問を生成", "実行履歴"];
+  const aiUseLabels = ["チャット", "SQL 生成", "SELECT SQL を実行", "SQL から質問を生成", "質問テンプレート", "実行履歴"];
   const aiUseItemBoxes = await Promise.all(
     aiUseLabels.map(async (label) => {
       const item = sidebar.getByText(label, { exact: true });

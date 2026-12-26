@@ -65,6 +65,7 @@ _MODEL = "モデル"
 _DATABASE = "データベース"
 _TABLES = "システムテーブル"
 _APPEARANCE = "外観と証明書"
+_QUESTION_TEMPLATES = "質問テンプレート"
 
 # 3 製品で同じ route（`pr_system_settings` の router）。
 COMMON_AUDIT_EVENTS: AuditEvents = {
@@ -73,6 +74,19 @@ COMMON_AUDIT_EVENTS: AuditEvents = {
     ("POST", "/audit-logs/page-views"): PAGE_VIEW_EVENT,
     ("POST", "/mcp"): MCP_EVENT,
     ("GET", "/audit-logs/export.csv"): operation("監査ログ", "CSV を出力"),
+    ("POST", "/question-templates"): operation(_QUESTION_TEMPLATES, "テンプレートを作成"),
+    ("PATCH", "/question-templates/{template_id}"): operation(
+        _QUESTION_TEMPLATES, "テンプレートを更新"
+    ),
+    ("DELETE", "/question-templates/{template_id}"): operation(
+        _QUESTION_TEMPLATES, "テンプレートを削除"
+    ),
+    ("GET", "/question-templates/export"): operation(
+        _QUESTION_TEMPLATES, "テンプレートをまとめてダウンロード"
+    ),
+    ("GET", "/question-templates/{template_id}/export"): operation(
+        _QUESTION_TEMPLATES, "テンプレートをダウンロード"
+    ),
     ("POST", "/auth/password/change"): operation(_ACCOUNT, "自分のパスワードを変更"),
     ("POST", "/account/api-keys"): operation(_ACCOUNT, "自分の API キーを発行"),
     ("DELETE", "/account/api-keys/{key_id}"): operation(_ACCOUNT, "自分の API キーを削除"),

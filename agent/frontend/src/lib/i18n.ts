@@ -1024,6 +1024,7 @@ const agentJa = {
   "run.form.draftHint": "公開前の下書きの内容で試します（Agent 管理の権限）。",
   "run.form.draftInfoLabel": "下書きで実行の説明",
   "nav.runtimes": "実行環境",
+  "nav.questionTemplates": "質問テンプレート",
   "nav.runs": "実行履歴",
   "nav.approvals": "承認",
   "nav.tools": "ツール",

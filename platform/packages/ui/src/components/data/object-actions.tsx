@@ -277,6 +277,7 @@ export function ActionMenuButton({
   disabled = false,
   loading = false,
   className,
+  size = "sm",
   testId,
   restoreFocusOnSelect = true,
 }: {
@@ -289,6 +290,8 @@ export function ActionMenuButton({
   loading?: boolean;
   /** メニューの追加 class。 */
   className?: string;
+  /** ボタンの高さ。一覧のツールバーでは、並ぶ欄と同じ `md` にする。 */
+  size?: "sm" | "md";
   testId?: string;
   /** 項目を選んだ後もボタンへフォーカスを戻す。項目がダイアログを開く・対象を消すときは、移動先を呼び出し側が決める。 */
   restoreFocusOnSelect?: boolean;
@@ -301,7 +304,7 @@ export function ActionMenuButton({
         ref={triggerRef}
         type="button"
         variant="secondary"
-        size="sm"
+        size={size}
         icon={icon}
         loading={loading}
         disabled={disabled}

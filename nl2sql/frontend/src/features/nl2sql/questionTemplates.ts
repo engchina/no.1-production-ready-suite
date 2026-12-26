@@ -22,12 +22,8 @@ export const QUESTION_SLOT_LABELS = [
 
 // スロットのうち「抽出条件」系(空欄ガード・解釈表示の filter 判定に使う)。
 export const QUESTION_FILTER_LABELS = ["抽出条件", "条件", "WHERE 条件", "検索条件"];
+// 「質問テンプレート」の選択に「組み込み」として出す（#7273）。
 export const QUESTION_TEMPLATES: Array<{ labelKey: string; body: string }> = [
-  // 先頭は「自由入力」。body 空でクリック時にクエリを空へ戻す(テンプレ未適用の初期状態)。
-  {
-    labelKey: "nl2sql.question.template.default",
-    body: "",
-  },
   {
     labelKey: "nl2sql.question.template.basic",
     body: "対象テーブル：\n抽出項目：\n抽出条件：",
