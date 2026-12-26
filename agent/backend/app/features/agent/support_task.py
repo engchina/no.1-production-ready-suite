@@ -47,6 +47,7 @@ from app.features.agent.clarification_cancel import (
 )
 from app.features.agent.confirmation import CONFIRMATION_TOOL as AGENT_CONFIRMATION_TOOL
 from app.features.agent.job_cancel import RUN_CANCEL_TRACE_PREFIX
+from app.features.agent.task_steps import TASK_STEPS_TOOL
 from app.features.agent.tools import MCP_TOOL_SEPARATOR, mcp_base_tool_name
 
 if TYPE_CHECKING:
@@ -265,8 +266,13 @@ def _records(value: object) -> list[JsonObject]:
 
 
 def _executed(step: RunStep) -> bool:
-    """呼び先まで実行したツールの step か（承認の却下・評価の dry-run・予算の上限は数えない）。"""
+    """呼び先まで実行したツールの step か（承認の却下・評価の dry-run・予算の上限は数えない）。
+
+    手順の一覧の更新（#7266）は作業ではないので数えない（消費・回答の経路・状態を残すか）。
+    """
     if step.tool_call is None or step.tool_result is None:
+        return False
+    if step.tool_call.name == TASK_STEPS_TOOL:
         return False
     if step.status not in {"completed", "failed"}:
         return False
@@ -1789,6 +1795,8 @@ def _in_flight(step: RunStep) -> bool:
     """
     if step.tool_call is None or step.tool_result is not None:
         return False
+    if step.tool_call.name == TASK_STEPS_TOOL:
+        return False
     if step.status == "running":
         return True
     return step.status == "cancelled" and step.approval_id is None
@@ -1895,8 +1903,11 @@ class SupportTaskBudget:
     def reserve(self, tool_name: str) -> JsonObject | None:
         """呼び出しを 1 回数える。上限を超えるなら数えずに、超えた上限（scope・limit・used）を返す。
 
-        上限が 0 以下なら、その上限は数えない。
+        上限が 0 以下なら、その上限は数えない。手順の一覧の更新（#7266）は作業ではないので数えず、
+        上限の後でも最後の状態を書ける。
         """
+        if tool_name == TASK_STEPS_TOOL:
+            return None
         kind = run_budget_kind(tool_name)
         if 0 < self.max_tool_calls_per_task <= self.task_tool_calls:
             return {

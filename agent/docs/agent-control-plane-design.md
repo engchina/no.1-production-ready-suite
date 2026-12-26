@@ -166,8 +166,8 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `pdf-create` | PDF 作成 | Control Plane のツール `docx_create`・`pptx_create`・`pdf_create`（#7197。Word・PowerPoint のファイルを作り、PDF に変換する。サーバーに LibreOffice と字体があるときだけ `pdf_create` が渡る。外部の Agent では使えない） |
 | `pdf-edit` | PDF 編集 | Control Plane のツール `pdf_edit`（#7198。会話に添付された PDF か、同じ会話で作った PDF を加工して、新しい PDF を作る。サーバーに LibreOffice と字体が無いときは透かしだけ使えない。外部の Agent では使えない） |
 | `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。会話の添付を渡し、作ったファイルを受け取れる〔#5130〕。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
-| `deep-research` | 深い調査 | `rag_search`・`rag_grep`・`rag_read_section` と検索・回答プロファイルの推薦・一覧（#7265。問いを分けて繰り返し調べ、モデルが 1 つの回答にまとめる） |
-| `document-review` | 資料レビュー | 会話の添付を読むツール（`chat_attachment_list` など。#7265。添付があるときに Runtime が渡す。外部の Agent では使えない） |
+| `deep-research` | 深い調査 | `rag_search`・`rag_grep`・`rag_read_section` と検索・回答プロファイルの推薦・一覧（#7265。問いを分けて繰り返し調べ、モデルが 1 つの回答にまとめる）と、Control Plane のツール `task_steps_update`（手順の一覧。#7266。外部の Agent では使わない） |
+| `document-review` | 資料レビュー | 会話の添付を読むツール（`chat_attachment_list` など。#7265。添付があるときに Runtime が渡す）と `task_steps_update`（手順の一覧。#7266）。外部の Agent では使えない |
 | `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
 `business-rag-research`・`rag-and-structured-data`・`article-catalog-lookup` は #5342 で消した（互換なし。選んでいた
@@ -198,7 +198,7 @@ Agent では、モデルが回答を書く（#5867）。
   読まれなかった。#1846）。
 - 仕様の検証は公式の `skills-ref`（`tests/test_skill_md_spec.py`）。`metadata` のツールが RAG / NL2SQL の MCP の契約
   （`platform/contracts/mcp/`）にあることも確かめる。Control Plane のツールを宣言するスキル（`control-plane:<ツール>`。
-  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit`・`command-run`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
+  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit`・`command-run`・`document-review`・`deep-research`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
   schema）にあることを確かめる。`description` に MCP サーバーの名前は要らず、`compatibility` に業務 Agent 専用であることを
   書く。第三者の資料を元にするスキルは、許諾の全文（`LICENSE.txt`）と出典・変更点（`NOTICE`）をフォルダに置く
   （読み込みは無視し、書き出しの zip には入れる）。
@@ -408,6 +408,8 @@ RAG / NL2SQL は標準の接続 `rag` / `nl2sql`（各製品の `POST /api/mcp`�
   同じ会話の次の Run の指示に足す。Run ごとの RAG / NL2SQL の呼び出しと、会話の通しのツールの呼び出しに予算がある。
 - RAG の結果には、決定的に作った案内（次の手・同じ文書の参照・章節の読み方・件数の引き上げ・繰り返しの検索・台帳の行の略号・
   旧版）をモデルへの結果にだけ足す。引くか・読むかはモデルが決める（planner・workflow engine は作らない）。
+- 依頼を複数の手順に分けたら、モデルが手順の一覧と状態を書き、画面が処理の経過の上に出す（#7266。
+  [D-7266](./decisions/D-7266-task-step-list.md)）。一覧は見せるためのもので、コードはそれを読んで実行を進めない。
 - 回答の中身と資料を照合する検査（生成後の確認）は持たない（#4714）。回答の対応（`outcome`）は Run の step から決定的に決める。
 
 ## 7. UI information architecture
@@ -436,5 +438,5 @@ system_admin が他の利用者の会話・Run にできるのは閲覧と運用
 
 - プラグイン（Skill・MCP・resource の配布単位）の登録・宣言（#1803 で削除。スキルだけを持つ）
 - 外部の Agent Runtime（OpenClaw / Hermes / DeerFlow など）への配置と adapter（#754 で削除）
-- 独立した planner / workflow engine
+- 独立した planner / workflow engine（モデルが手順の一覧を書いて見せるのは別。[D-7266](./decisions/D-7266-task-step-list.md)）
 - プラグインの配布元（マーケットプレイス）の登録・取り込みと、外部 archive からの install（#1798 で削除）

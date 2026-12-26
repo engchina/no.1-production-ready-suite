@@ -92,6 +92,7 @@ updated: 2026-12-07
     - 添付を渡して成功した実行は、添付を調べたと数える（`tool_grounding`。根拠を確かめていない注意を付けない）。
     - 結果は `exit_code`・`timed_out`・`stdout`・`stderr`（それぞれ 20,000 バイトまで）・`truncated`・`duration_ms`・`sandbox_id`。終了コードが 0 以外でもツールの失敗にしない。書けるのは `/workspace` だけ（`/tmp` は読み取り専用）。
     - secret・API キー・環境変数を渡さない。OCI の誤りの本文（OCID を含む）は結果に出さない。
+  - 手順の一覧を書くツール `task_steps_update`（#7266。`task_steps.py`・[D-7266](../decisions/D-7266-task-step-list.md)）: スキルが `control-plane:task_steps_update` を宣言した業務 Agent の Run にだけ渡る（組み込みのスキル `deep-research`・`document-review`）。一覧の全体（2〜10 件・名前は 60 文字まで・「実行中」は 1 つまで）を毎回渡して置き換える。承認は要らない。作業として数えない（`chat_progress.UNTRACED_TOOLS`・`support_task`・`run_facts`）。進展の無い呼び出しの判定（`tool_loop_guard`）は、間にほかのツールを呼べば数え直す。
   - `xlsx_create`・`docx_create`・`pptx_create`・`markdown_create` の共通の部品（#5837）: 表の参照の解決・ファイルの数の上限と保存の lock・内容の誤りの返し方・値を文字として入れる表（Word・PowerPoint）の列の引数と解決は `file_tool_support.py`（Run を読む）、列の型・書式の名前と形式に依らない値の読み方は `table_columns.py`、値を列の型で読んで書式を当てた文字にする所（Word・PowerPoint）は `table_text.py`、グラフの指定と描画は `chart_spec.py`・`chart_drawing.py`（どれも Run に依らない。Excel はグラフの値を別に持たず表の cell を参照するので、`chart_drawing` の XML を `xlsx_chart.py` が cell の参照に書き換える）。形式ごとの制約（Excel の精度・日付の始まりの年、Word の桁・文字数の上限、PowerPoint の 1 枚に入る量）は、それぞれの生成の本体が持つ。
   - 資料・データで確かめていない回答（#5859。`tool_grounding.py`。差し戻し・注意は `builtin_runtime`）: 根拠・データのツール（RAG・NL2SQL・登録した MCP 接続）を渡した Run で、モデルがどれも呼ばずに最終の回答を作ったときの扱いは、業務 Agent ごとの設定 `ungrounded_answer_policy`（版の項目。画面「資料・データで確かめていない回答」）で決める（利用者の決定、2026-11-26。それまでは常に拒答していた）。
     - `annotate`（既定。画面「注意を付けて表示する」）: モデルが返した回答をそのまま出し、回答の注意書き（成果物 `answer` の `notice`）の先頭に「この回答は、資料・業務データで確かめていません。」を足す（本文 `text` には混ぜない。運用設定の回答の注意書きが無効でも付ける）。差し戻さない・本文を置き換えない（モデルの外で回答を作り直さない）。Run の経過に差し戻し・拒答のイベントは残らない。回答の対応は値を変えず basis を `ungrounded_answer` にし、確かめるべき実行の「根拠を使わずに答えた」（`ungrounded_answer`）と品質評価の `answer_basis` が読む。
@@ -129,7 +130,7 @@ updated: 2026-12-07
 - Agent はスキルだけを持つ。プラグイン（Skill・MCP・resource の配布単位）とマーケットプレイスは作り直さない（#1798・#1803 で削除）。スキルはビルトイン・`AGENT_SKILLS_DIR` の SKILL.md・`AGENT_SKILLS_DEFINITIONS_JSON`・画面で入れ、MCP 接続は直接登録する。
 - SKILL.md と同じディレクトリの `references/` の下のテキスト / Markdown は、スキルの参照文書（`references`）として読む（Agent Skills の progressive disclosure。symlink を辿らず、ディレクトリの外を読まず、件数・大きさに上限）。指示には索引だけを入れ、その Run にだけ `skill_reference_read` を渡して必要な部分を読む。読み取りも `tool_registry.invoke` のポリシー・監査を通す。`scripts/` などの同梱のコードは読まず・実行しない。
 - スキルは Agent Skills の形（`<name>/SKILL.md` ＋ `references/` の zip）で書き出せる（`GET /api/skills/{skill_id}/export`・画面のスキルの操作・MCP の `agent_skill_export`。`features/agent/skill_export.py`。#1874）。組み込みのスキルは `skills/` と同じ内容、画面のスキルは frontmatter を作り、`skills-ref` の検証を通す。
-- Prompt / Workflow / Template は非実行・版管理 resource。独立 Workflow engine を作らない。
+- Prompt / Workflow / Template は非実行・版管理 resource。独立 Workflow engine を作らない（モデルが手順の一覧を書いて見せるのは別。[D-7266](../decisions/D-7266-task-step-list.md)）。
 
 ## Skill と実行の五つの不変条件（#3240）
 

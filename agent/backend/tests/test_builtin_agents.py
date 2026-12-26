@@ -47,6 +47,7 @@ from app.features.agent.skills import (
     FinalAnswerTool,
     skill_registry,
 )
+from app.features.agent.task_steps import TASK_STEPS_TOOL
 from app.features.agent.templates import AGENT_TEMPLATES
 from app.features.agent.xlsx_tool import XLSX_CREATE_TOOL
 
@@ -240,7 +241,12 @@ def test_builtin_agents_use_mcp_connections_of_their_skills() -> None:
     # ファイル作成アシスタントは MCP 接続（RAG・NL2SQL）を使わない。
     assert requirements("file-create") == {}
     # 調査・分析アシスタントは RAG だけに接続する（業務データの照会はしない。#7265）。
-    assert control_plane_tools("research-analysis") == [SANDBOX_RUN_TOOL, *FILE_CREATE_TOOLS]
+    # 手順の一覧は、複数の手順を扱うスキルを持つここにだけ渡る（#7266）。
+    assert control_plane_tools("research-analysis") == [
+        TASK_STEPS_TOOL,
+        SANDBOX_RUN_TOOL,
+        *FILE_CREATE_TOOLS,
+    ]
     assert requirements("research-analysis") == {
         "rag": {
             "rag_search",

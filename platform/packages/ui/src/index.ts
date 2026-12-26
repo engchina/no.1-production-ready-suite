@@ -881,6 +881,7 @@ export {
   type RunHistoryToolbarProps,
   type RunHistoryPeriodEmptyStateProps,
 } from "./components/data/run-history";
+export { RunStepSummary } from "./components/data/run-step-summary";
 export {
   RunSummary,
   RunDetailSection,

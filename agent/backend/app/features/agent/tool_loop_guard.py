@@ -12,6 +12,8 @@
   結果は変わらない。
 - Control Plane が自分で呼んだ step（業務ガイドの照合。監査の `authorization` が
   `control_plane`）と、回答前の確認（`confirmation`）は数えない。
+- 手順の一覧の更新（`task_steps_update`。#7266）は、間にほかのツールを呼べば数え直す（作業が
+  進んでいるのに、同じ一覧の書き直しで Run を終えない）。
 - 承認待ち・承認が要るための未実行・ツール権限の拒否・予算の超過は数えない（それぞれの仕組みで
   止まる）。
 
@@ -41,6 +43,7 @@ from typing import Any, Literal
 
 from app.features.agent.data_scope import DATA_SCOPE_VIOLATION_CODE
 from app.features.agent.support_task import BUDGET_EXCEEDED_CODE
+from app.features.agent.task_steps import TASK_STEPS_TOOL
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tools import ToolPolicyDecision, ToolResult
 
@@ -191,6 +194,7 @@ def _fingerprint(value: Any) -> str:
 
 def _scan(steps: Iterable[Any]) -> _Scan:
     scan = _Scan(tools={}, repeats={}, by_step={})
+    worked = 0
     for step in steps:
         call, result = getattr(step, "tool_call", None), getattr(step, "tool_result", None)
         if call is None or result is None or str(step.status) not in _FINISHED_STATUSES:
@@ -198,11 +202,14 @@ def _scan(steps: Iterable[Any]) -> _Scan:
         if result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
             continue
         name = call.name
+        if name != TASK_STEPS_TOOL:
+            worked += 1
+            scan.tools.pop(TASK_STEPS_TOOL, None)
         counters = scan.tools.setdefault(name, _ToolCounters())
         if result.success:
             counters.argument_errors = 0
             counters.failures = 0
-            key = _fingerprint([name, call.arguments])
+            key = _fingerprint([name, call.arguments, worked if name == TASK_STEPS_TOOL else None])
             output = _fingerprint(result.output)
             previous, count = scan.repeats.get(key, ("", 0))
             count = count + 1 if previous == output else 1
