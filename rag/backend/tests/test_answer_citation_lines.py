@@ -9,6 +9,7 @@ from rag_engine.models.llm import GroundedCitation, GroundedItem
 
 from app.rag.answer_engine import (
     ANSWER_CITATION_CANDIDATE_LINES_KEY,
+    ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY,
     ANSWER_CITATION_LINES_KEY,
     ANSWER_CITATION_PROVENANCE_CHILD,
     ANSWER_CITATION_PROVENANCE_KEY,
@@ -96,6 +97,50 @@ def test_unresolved_line_is_not_bound_to_the_first_or_used_child() -> None:
     assert _lines(result) == {}
     assert _lines(result, ANSWER_CITATION_CANDIDATE_LINES_KEY) == {"h": [1, 2], "f": [1, 2]}
     assert not any(ANSWER_CITATION_PROVENANCE_KEY in chunk.metadata for chunk in result)
+
+
+def test_one_line_opens_every_evidence_even_when_some_positions_are_unresolved() -> None:
+    """1 行にまとめた根拠は、位置が決まらないものも根拠ごとに 1 つ開ける（#7260）。"""
+    citations = [_chunk(name, 1) for name in ("a", "b1", "b2", "c1", "c2")]
+    parents = [
+        _parent("pa", ("a", True)),
+        _parent("pb", ("b1", True), ("b2", True)),
+        _parent("pc", ("c1", True), ("c2", True)),
+    ]
+    named = {"source_id": "pb", "candidate_source_ids": ["b2", "b1"]}
+    unnamed = {"source_id": "pc", "candidate_source_ids": []}
+    refs = [
+        # 確定 ＋ 未確定（候補の子が分かるもの・親だけのもの）。
+        {"source_ids": ["pa", "pb", "pc"], "scope_source_ids": ["a"], "page": 1}
+        | {"candidate_source_ids": ["b2", "b1"], "unresolved": [named, unnamed]},
+        # 未確定どうし。
+        {
+            "source_ids": ["pb", "pc"],
+            "scope_source_ids": [],
+            "page": 1,
+            "unresolved": [named, unnamed],
+        },
+        # 位置の決まらない根拠の子が、確定した子だけなら、同じ箇所を 2 度は出さない。
+        {"source_ids": ["pa"], "scope_source_ids": ["a"], "page": 1}
+        | {"unresolved": [{"source_id": "pa", "candidate_source_ids": []}]},
+    ]
+
+    result = _with_citation_lines(citations, parents, refs)
+
+    assert _lines(result) == {"a": [1, 3]}
+    opened = {"b1": [1, 2], "c1": [1, 2]}
+    assert _lines(result, ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY) == opened
+    assert _lines(result, ANSWER_CITATION_CANDIDATE_LINES_KEY) == {
+        name: [1, 2] for name in ("b1", "b2", "c1", "c2")
+    }
+    stored = stored_citations(result)
+    assert [item["metadata"].get(ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY) for item in stored] == [
+        None,
+        [1, 2],
+        None,
+        [1, 2],
+        None,
+    ]
 
 
 def test_unknown_parent_or_missing_refs_leave_citations_unchanged() -> None:

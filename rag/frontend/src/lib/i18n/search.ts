@@ -88,6 +88,7 @@ export const searchJa = {
   "search.answerDetails.questionType": "問い合わせ型: {value}",
   "search.answerText.citationPart": "箇所 {number}/{total}：{citation}",
   "search.answerText.citationCandidates": "位置未確定の候補：{citation}",
+  "search.answerText.citationCandidatePart": "位置未確定の候補 {number}/{total}：{citation}",
   "search.answerText.openCitation": "{citation} の原文を開く",
   // 「回答に未反映の関連章節」の行から章節の原文を開く（#2040）。読み上げの名前は見える文言を含める。
   "search.answerText.tableName": "回答の表",

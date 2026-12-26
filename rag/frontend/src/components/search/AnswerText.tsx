@@ -199,13 +199,22 @@ export function AnswerText({
     const ref = parseCitationLine(citation, format);
     const targets = resolveCitationLineTargets(ordinal, ref, citations);
     if (!targets.length) return [{ key: `${ordinal}:${citation}`, label: citation }];
+    const exactCount = targets.filter((entry) => entry.position.kind === "exact").length;
+    const unresolvedCount = targets.length - exactCount;
     return targets.map((target, index) => {
+      const unresolved = target.position.kind === "unresolved";
       const display = displayCitationLine(citation, ref, citations[target.index], ordinal, format);
       const label = targets.length === 1 ? display : t(
-        target.position.kind === "unresolved"
-          ? "search.answerText.citationCandidates"
-          : "search.answerText.citationPart",
-        { citation: display, number: index + 1, total: targets.filter((entry) => entry.position.kind === "exact").length },
+        !unresolved
+          ? "search.answerText.citationPart"
+          : unresolvedCount > 1
+            ? "search.answerText.citationCandidatePart"
+            : "search.answerText.citationCandidates",
+        {
+          citation: display,
+          number: unresolved ? index - exactCount + 1 : index + 1,
+          total: unresolved ? unresolvedCount : exactCount,
+        },
       );
       return {
         key: `${ordinal}:${citations[target.index].document_id}:${citations[target.index].chunk_id ?? target.index}:${target.position.kind}`,

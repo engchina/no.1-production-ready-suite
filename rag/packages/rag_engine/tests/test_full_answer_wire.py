@@ -11,7 +11,7 @@ from rag_engine.generation.full_answer_wire import (
     full_answer_model,
     render_full_answer,
 )
-from rag_engine.models.llm import GroundedDraft
+from rag_engine.models.llm import GroundedDraft, GroundedItem
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY
 
 # 再試行の後の最後の試行の検証（引用の印の欠落では不合格にしない。#5391）。
@@ -601,6 +601,29 @@ def test_different_evidence_of_one_page_shares_one_source_line_and_other_pages_d
         ["same-chunk", "other-chunk"],
     ]
     assert rendered.citation_lines[0]["evidence_ids"] == ["e1", "e2"]
+
+
+def test_one_source_line_keeps_each_evidence_whose_position_is_not_settled() -> None:
+    """1 行にまとめても、位置の決まらない根拠は、同じ親のものでも根拠ごとに候補の子を残す（#7260）。"""
+
+    def entry(evidence_id: str, *children: str, scope: tuple[str, ...] = ()) -> grounded.CheckedItem:
+        span = {
+            "evidence_id": evidence_id,
+            "source_id": "parent",
+            "scope_source_ids": list(scope),
+            "child_ranges": [{"id": child, "start": i, "end": i + 1} for i, child in enumerate(children)],
+        }
+        return grounded.CheckedItem(GroundedItem(kind="rule", text="合成の説明"), span)
+
+    ref = grounded.citation_line_ref(
+        [entry("e1", scope=("a",)), entry("e2", "b", "c"), entry("e3", "c", "d"), entry("e4", "b", "c"), entry("e5")]
+    )
+    assert ref["scope_source_ids"] == ["a"]
+    assert ref["unresolved"] == [
+        {"source_id": "parent", "candidate_source_ids": ["b", "c"]},
+        {"source_id": "parent", "candidate_source_ids": ["c", "d"]},
+        {"source_id": "parent", "candidate_source_ids": []},
+    ]
 
 
 def test_a_damaged_paragraph_with_only_an_unknown_mark_is_sent_to_the_paragraph_repair() -> None:
