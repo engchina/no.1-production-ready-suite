@@ -223,6 +223,11 @@ test("分岐の切り替えが終わるまで、確認の取り消しも送ら�
   await open();
   const cancel = page.getByRole("button", { name: "データベースの検索は不要" });
   await expect(cancel).toBeEnabled();
+  // 編集中は、入力欄のモデルが編集する質問のものなので送らない。
+  await edit(page, 0).click();
+  await expect(cancel).toBeDisabled();
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(cancel).toBeEnabled();
   await page.getByRole("button", { name: "前の質問を表示" }).click();
   await expect(cancel).toBeDisabled();
   release();

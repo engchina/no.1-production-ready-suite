@@ -38,6 +38,8 @@ export interface ChatModelSelection {
   /** 次の質問に使うモデル。空は既定（検索・回答プロファイル / 業務 Agent / 既定のモデル）。 */
   modelId: string;
   setModelId: (modelId: string) => void;
+  /** 別の選択（過去の質問の編集を始める前など）で使うモデル。 */
+  modelIdOf: (choice: ChatModelChoice) => string;
   options: readonly ChatModelOption[];
   /** 選んだモデルが選べなくなった。別のモデルに切り替えず、選び直すまで送信を止める。 */
   unavailable: boolean;
@@ -76,11 +78,14 @@ export function useChatModelSelection({
       setChoice({ conversationId, modelId: choice.modelId, carried: true });
     }
   }
-  const chosenHere =
-    choice.conversationId === conversationId && !(choice.carried && lastModelId !== undefined);
-  const modelId = chosenHere ? choice.modelId : (lastModelId ?? "");
+  const modelIdOf = (item: ChatModelChoice) =>
+    item.conversationId === conversationId && !(item.carried && lastModelId !== undefined)
+      ? item.modelId
+      : (lastModelId ?? "");
+  const modelId = modelIdOf(choice);
   return {
     modelId,
+    modelIdOf,
     setModelId: (next) => setChoice({ conversationId, modelId: next, carried: false }),
     options: models ?? [],
     unavailable: Boolean(modelId && models && !models.some((model) => model.model_id === modelId)),

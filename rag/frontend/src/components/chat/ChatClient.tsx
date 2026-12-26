@@ -1059,7 +1059,7 @@ export function ChatClient() {
     };
     animationFrame = window.requestAnimationFrame(() => show(10));
     return () => window.cancelAnimationFrame(animationFrame);
-  }, [hashMessageId, linkedMessage, persistedMessages.length, autoScroll.logElementRef]);
+  }, [hashMessageId, linkedMessage, persistedMessages, autoScroll.logElementRef]);
 
   useEffect(() => () => {
     conversationSelectionVersionRef.current += 1;
@@ -1229,6 +1229,7 @@ export function ChatClient() {
     setFaqChoice(null);
     setClarifyChoice(null);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
+    setLinkedMessage(null);
   }
 
   function selectConversation(id: string) {
@@ -1561,6 +1562,10 @@ export function ChatClient() {
     ) {
       throw new Error(t("chat.fileScope.unavailable"));
     }
+    // 編集の途中でも、編集する質問ではなく、編集の前のモデルで送る（#7236）。
+    const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;
+    // 編集の前の選択に戻してから、選んだ資料に置き換える。
+    retry.close();
     // 会話の添付は検索の画面で選べないので、共有の選択には入れない。
     selectedFiles.set(fileScope.method === "only"
       ? fileScope.selected.filter((file) => !file.document_id.startsWith("attachment:"))
@@ -1576,10 +1581,9 @@ export function ChatClient() {
       fileScope,
       parentMessageId: liveTurn?.user?.message_id ?? lastTurnId ?? undefined,
     };
-    retry.leave();
     setLiveTurn(newLiveTurn(request));
     autoScroll.scrollToLatest();
-    void deliver(request, controller);
+    void deliver(request, controller, modelId);
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
@@ -1641,8 +1645,14 @@ export function ChatClient() {
     void deliver(request);
   }
 
-  async function deliver(request: DeliverRequest, existingController?: AbortController) {
+  async function deliver(
+    request: DeliverRequest,
+    existingController?: AbortController,
+    modelId = modelSelection.modelId
+  ) {
     if (!searchAnswerProfileId) return;
+    // 送った質問を見せる。リンクで開いた回答へは引き戻さない。
+    setLinkedMessage(null);
     const {
       content,
       approvedFaqId,
@@ -1785,7 +1795,7 @@ export function ChatClient() {
       const body = {
         content,
         ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
-        model_ids: modelSelection.modelId ? [modelSelection.modelId] : [],
+        model_ids: modelId ? [modelId] : [],
         client_message_id: clientMessageId,
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),

@@ -249,6 +249,23 @@ test("実行の詳細やフィードバックから、その質問の分岐を�
   await expect(turns(page)).toContainText("言い換えた質問");
 });
 
+test("往復の数が同じ分岐へのリンクでも、その回答を出す", async ({ page }) => {
+  // 会話の欄に全部の往復が収まらない高さにする。
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
+  const { server } = await setup(page);
+  for (const parent of ["root", "q-4", "q-5"]) server.add("やり直した会話の質問", parent);
+  // 分岐の内容は、URL からリンクを外した後に届く。
+  await page.route(/\/conversations\/conv-1\?.*q-1-answer/, async (route) => {
+    await page.waitForTimeout(800);
+    await route.fallback();
+  });
+  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-1-answer");
+  await expect(turns(page).first()).toContainText("1 つ目の質問");
+  await expect(page.locator("#message-q-1-answer")).toBeInViewport();
+  await send(page, "続きの質問");
+  await expect(turns(page).last().getByText("「続きの質問」の回答")).toBeInViewport();
+});
+
 test("分岐の切り替えが終わるまで、質問を送らない", async ({ page }) => {
   const { server, calls, open } = await setup(page);
   server.add("やり直した質問", "root");

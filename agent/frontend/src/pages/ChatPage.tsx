@@ -433,8 +433,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       attachmentIds,
       fileScope,
       parentRunId,
+      modelId = modelSelection.modelId,
     }: {
       goal: string;
+      /** 入力欄と違うモデルで送るとき（編集の途中の送り直し。#7236）。 */
+      modelId?: string;
       /** 質問を付ける 1 つ前の Run（新しい会話は無し。#7236）。 */
       parentRunId?: string;
       /** 過去の質問のやり直しなら、その編集（#7236）。 */
@@ -450,7 +453,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         agent_id: selectedAgentId,
         thread_id: threadId ?? undefined,
         ...(threadId && parentRunId ? { parent_run_id: parentRunId } : {}),
-        ...(modelSelection.modelId ? { model_id: modelSelection.modelId } : {}),
+        ...(modelId ? { model_id: modelId } : {}),
         ...(tryTarget ? { draft: true } : {}),
         ...(clarificationCancel ? { clarification_cancel: clarificationCancel } : {}),
         ...(attachmentIds?.length ? { attachment_ids: attachmentIds } : {}),
@@ -646,7 +649,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   });
 
   function reaskAsSelf(run: RunState) {
-    if (reask.isPending || send.isPending || branchSwitch.isPending || prerequisitesLoading || threadFailed || tryBlocked) return;
+    if (reask.isPending || send.isPending || branchSwitch.isPending || retry.edit || prerequisitesLoading || threadFailed || tryBlocked) return;
     reask.mutate({ run, generation: viewGenerationRef.current });
   }
 
@@ -704,7 +707,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
    */
   function cancelClarification(kind: ClarificationKind) {
     const goal = t(`chat.clarificationCancel.${kind}`);
-    if (!selectedAgentId || composerBlocked || send.isPending || prerequisitesLoading || threadFailed) return;
+    if (!selectedAgentId || resendBlocked || prerequisitesLoading || threadFailed) return;
     setPending(createOptimisticChatMessage(goal));
     setPendingRetry(null);
     autoScroll.scrollToLatest();
@@ -746,11 +749,12 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     pendingScopeRef.current = { localId: message.localId, scope };
     setPending(message);
     setPendingRetry(null);
-    // 編集の途中でも、画面に出している会話の末尾に足す（D-6053）。
-    retry.leave();
+    // 編集の途中でも、画面に出している会話の末尾に、編集の前のモデルで足す（D-6053・#7236）。
+    const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;
+    retry.close();
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
+    send.mutate({ goal, modelId, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
@@ -900,7 +904,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     (Boolean(currentThreadId) && (thread.data?.owned ?? listedOwned) === false);
   // 分岐の切り替えの間は送らない（切り替える前の分岐に付けない。#7236）。
   const composerBlocked = running || waitingApproval || tryBlocked || branchSwitch.isPending;
-  // 編集中は入力欄のモデルが編集する質問のものなので、送れなかった質問を送り直さない（#7236）。
+  // 編集中は入力欄のモデルが編集する質問のものなので、再送信・確認の取り消し・質問し直しで送らない（#7236）。
   const resendBlocked = composerBlocked || send.isPending || retry.edit !== null;
   const fileScope: FileScopeActions = {
     excluded: excludedDocuments,
@@ -1148,7 +1152,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               latest={index === runs.length - 1 && !pending}
               // 閲覧だけの会話（#3244）では、確認への回答・確認の取り消しの操作・評価を出さない。
               readOnly={readOnlyThread}
-              cancelDisabled={composerBlocked || send.isPending || threadLoading || threadFailed}
+              cancelDisabled={resendBlocked || threadLoading || threadFailed}
               onCancelClarification={cancelClarification}
               confirmationDisabled={
                 send.isPending ||
@@ -1187,7 +1191,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               }
               onReask={capabilities.operateRuns && !readOnlyThread ? () => reaskAsSelf(run) : undefined}
               reaskBusy={reask.isPending && reask.variables?.run.id === run.id}
-              reaskDisabled={reask.isPending || send.isPending || branchSwitch.isPending || threadLoading || threadFailed}
+              reaskDisabled={
+                reask.isPending ||
+                send.isPending ||
+                branchSwitch.isPending ||
+                retry.edit !== null ||
+                threadLoading ||
+                threadFailed
+              }
               reaskError={reask.variables?.run.id === run.id ? reask.error : null}
               // 評価は会話の持ち主が付け、評価した人を残す（#774。system_admin も他の利用者の回答には付けない。#3244）。
               canRate={capabilities.operateRuns && !readOnlyThread}

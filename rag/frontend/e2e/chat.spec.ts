@@ -1,3 +1,4 @@
+import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { inspectTraceStep } from "../../../platform/packages/ui/e2e/trace-explorer";
 import {timelineSnapshot, timelineTypography} from "../../../platform/packages/ui/e2e/timeline-snapshot";
 import { findIconTextMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
@@ -967,6 +968,27 @@ test("解決しなかったを直ちに保存し、資料を選んで同じ質�
   await list.getByRole("button", { name: "戻す", exact: true }).click();
   await expect(notice).toHaveCount(0);
   expect(restored).toEqual([["doc-b"]]);
+});
+
+test("編集中に資料を選んで送り直すと、編集する質問のモデルを使わない", async ({ page }) => {
+  await mockChatModels(page);
+  const first = [
+    { ...userMessage, content: reviewQuestion },
+    { ...assistantMessage, content: firstAnswer, citations: originalHits },
+  ];
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  const { sent } = await mockFileScope(page, first);
+  await page.getByRole("button", { name: "編集してやり直す" }).click();
+  await chooseChatModel(page, "モデル B");
+  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
+  await drawer.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ content: reviewQuestion, model_ids: [] });
+  // 選んだ資料は、編集の前の選択に戻さずに次の質問にも使う（D-7188）。
+  await expect(page.getByTestId("chat-selected-files").getByRole("listitem")).toHaveText(["操作ガイド A.pdf"]);
 });
 
 test("資料を選ぶ面は選べる資料を上限までにし、「ほかの資料も探して回答」は 0 件でも送れる", { tag: "@responsive" }, async ({ page }, testInfo) => {

@@ -242,13 +242,18 @@ export function useChatQuestionRetry({
     focus();
   }
 
-  /** 編集をやめ、編集の前の入力欄に戻す。 */
-  function cancel() {
+  /** 同じ会話のまま編集を終え、編集の前の入力欄に戻す。 */
+  function close() {
     if (!edit) return;
     setEdit(null);
     setDraft(edit.previousDraft);
     setModelChoice(edit.previousModel);
     onCancel?.(edit);
+  }
+
+  /** 編集をやめる。 */
+  function cancel() {
+    close();
     focus();
   }
 
@@ -300,7 +305,7 @@ export function useChatQuestionRetry({
       }
     : null;
 
-  return { edit, start, sent, resume, leave, notice };
+  return { edit, start, sent, resume, close, leave, notice };
 }
 
 /** 編集して送っている間・送れなかったときに、編集した質問とその後の往復を外した会話を返す。 */
