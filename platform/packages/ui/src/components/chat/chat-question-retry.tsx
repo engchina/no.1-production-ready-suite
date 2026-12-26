@@ -267,9 +267,12 @@ export function useChatQuestionRetry({
     setDraft(edit.previousDraft);
   }
 
-  /** 受け付けられなかったやり直し（安全チェック・確認の中止）を、編集に戻す。書き始めた次の質問は残す。 */
+  /** 受け付けられなかったやり直し（安全チェック・確認の中止）を、編集に戻す。書き始めた次の質問は残す。会話を移った後は、空の入力欄に質問だけを戻す。 */
   function resume(previous: ChatQuestionEdit, question: string) {
-    if (previous.conversationId !== conversationId) return;
+    if (previous.conversationId !== conversationId) {
+      if (!draft.trim()) setDraft(question);
+      return;
+    }
     setEdit({ ...previous, previousDraft: draft, previousAttachments: attachments.unsent() });
     setDraft(question);
   }

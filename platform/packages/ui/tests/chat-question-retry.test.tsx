@@ -138,6 +138,12 @@ const click = (name: string) =>
     if (!target) throw new Error(`ボタンが無い: ${name}`);
     target.click();
   });
+const type = (text: string) =>
+  act(async () => {
+    const composer = host.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, text);
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 const value = () => host.querySelector("textarea")?.value;
 const notice = () => host.querySelector('[data-testid="chat-question-edit"]')?.textContent ?? null;
 
@@ -213,6 +219,21 @@ describe("過去の質問の編集", () => {
     expect(button("次の質問の表.csv を外す")).toBeTruthy();
   });
 
+  it.each([
+    ["", "送った質問"],
+    ["移った先の質問", "移った先の質問"],
+  ])("会話を移った後に受け付けられなかったやり直しは、入力欄（%s）を上書きせずに質問だけを戻す", async (written, expected) => {
+    await render(<Chat />);
+    await type("");
+    await click("編集してやり直す");
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="send"]')?.click());
+    await type(written);
+    await render(<Chat conversationId="c2" running />);
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="send"]')?.click());
+    expect(value()).toBe(expected);
+    expect(notice()).toBeNull();
+  });
+
   it("取っておく添付の ID は、画面を読み込み直した後の添付と重ならない", async () => {
     const now = vi.spyOn(Date, "now");
     const unsentAfterReload = async (time: number) => {
@@ -286,11 +307,7 @@ describe("過去の質問の編集", () => {
     expect(value()).toBe("書きかけ");
     expect(cancelled).toHaveBeenCalledTimes(1);
     // 移った先で書いた質問を、元の会話の編集で上書きしない。
-    await act(async () => {
-      const composer = host.querySelector("textarea")!;
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "移った先の質問");
-      composer.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await type("移った先の質問");
     await render(<Chat conversationId="c3" />);
     await render(<Chat />);
     expect(value()).toBe("移った先の質問");
