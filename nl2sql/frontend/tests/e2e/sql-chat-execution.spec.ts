@@ -4,7 +4,7 @@
 // 各 test は playwright.config の desktop（1280px）と mobile-375 の両方で動く。
 import { readFile } from "node:fs/promises";
 
-import { expect, test, type Page } from "./_helpers/test";
+import { expect, test, type Locator, type Page } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
@@ -326,6 +326,61 @@ test("送信のジョブが実行まで行い、結果の行を 1 回だけ受�
   expect(state.executeRequests).toEqual(["/api/nl2sql/jobs/chat-1/execute"]);
   expect(state.receiveRequests).toHaveLength(1);
   await expect(progress).toHaveText(progressBefore);
+});
+
+test("見出しが値の最大幅より長い数値の列でも、値を見出しの右端にそろえる（#7245）", { tag: "@responsive" }, async ({
+  page,
+}, testInfo) => {
+  const state = await setup(page);
+  // 値の最大幅（32rem）より広くなる集計の列名。
+  const total = `SUM(CASE WHEN ORDERS.STATUS = 'SHIPPED' THEN ORDERS.AMOUNT * ORDERS.RATE ELSE 0 END)${" + 0".repeat(8)}`;
+  const data = execution(3);
+  const values = [418450, null, 1800];
+  state.jobExecution = () => ({
+    ...data,
+    results: {
+      ...data.results,
+      columns: ["CATEGORY", total],
+      rows: values.map((value, index) => ({ CATEGORY: `区分 ${index + 1}`, [total]: value })) as never,
+    },
+  });
+  const turn = await sendQuestion(page);
+  const region = turn.getByTestId("sql-chat-execution");
+  // 文字の端で測る（セルの枠ではなく、読む人に見える位置）。
+  const edges = (table: Locator) =>
+    table.locator("tr").evaluateAll((rowElements) =>
+      rowElements.map((row) =>
+        [...row.children].map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const texts = [...range.getClientRects()];
+          return {
+            left: Math.min(...texts.map((rect) => rect.left)),
+            right: Math.max(...texts.map((rect) => rect.right)),
+          };
+        }),
+      ),
+    );
+  const expectAligned = async (table: Locator) => {
+    const [header, ...body] = await edges(table);
+    expect(body).toHaveLength(values.length);
+    expect(header[1].right - header[1].left).toBeGreaterThan(512);
+    for (const row of body) {
+      expect(Math.abs(row[0].left - header[0].left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(row[1].right - header[1].right)).toBeLessThanOrEqual(1);
+    }
+  };
+  const table = region.getByTestId("sql-chat-result-table");
+  await expect(table.locator("tbody tr")).toHaveCount(values.length);
+  await region.screenshot({ path: testInfo.outputPath("numeric-align-preview.png") });
+  await expectAligned(table);
+
+  await region.getByRole("button", { name: "すべての行を見る" }).click();
+  const sheet = page.getByRole("dialog", { name: "実行結果（3 行）" });
+  const allTable = sheet.getByTestId("sql-chat-result-all-table");
+  await expect(allTable.locator("tbody tr")).toHaveCount(values.length);
+  await sheet.screenshot({ path: testInfo.outputPath("numeric-align-sheet.png") });
+  await expectAligned(allTable);
 });
 
 test("「すべての行を見る」は広いシートでページを送り、CSV は取得した行を書き出す", { tag: "@responsive" }, async ({
