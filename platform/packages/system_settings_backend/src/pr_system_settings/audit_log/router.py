@@ -5,6 +5,7 @@
 """
 
 import csv
+import re
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from io import StringIO
@@ -98,8 +99,13 @@ class PageViewRequest(BaseModel):
 
 
 def csv_cell(value: object) -> str:
-    """表計算ソフトが数式として実行しない文字列にする（OWASP の CSV injection の対策）。"""
+    """表計算ソフトで開いても、数式として実行せず、番号の先頭の 0 を落とさない値にする。
+
+    数式の対策は OWASP の CSV injection。画面の `csvCell`（`lists/csv.ts`）と同じ規則にする。
+    """
     text = "" if value is None else str(value)
+    if re.fullmatch(r"0[0-9]+", text):
+        return f'="{text}"'
     return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 

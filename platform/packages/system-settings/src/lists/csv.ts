@@ -10,7 +10,7 @@ export function saveCsv(blob: Blob, fileName: string) {
 
 function csvCell(value: string): string {
   // 先頭が 0 の番号は、引用符で囲んでも Excel が数値にして 0 を落とす。数字だけなので数式にしても安全。
-  if (/^0\d+$/.test(value)) return `"=""${value}"""`;
+  if (/^0[0-9]+$/.test(value)) return `"=""${value}"""`;
   // 表計算ソフトが数式として実行しない文字列にする（OWASP の CSV injection の対策。backend の `csv_cell` と同じ）。
   const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return `"${text.replaceAll('"', '""')}"`;

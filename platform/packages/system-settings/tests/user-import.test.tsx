@@ -325,6 +325,7 @@ describe("一時パスワードの一括発行（#7233）", () => {
     await selectPageAndIssue();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(host.textContent).toContain("1 人は、状態が変わったか管理する権限がないため、発行しませんでした。");
+    expect(byId("password-issue-bar")?.textContent).toBe("");
   });
 
   it("画面が外れたら、受け取れない人へ発行を続けない", async () => {

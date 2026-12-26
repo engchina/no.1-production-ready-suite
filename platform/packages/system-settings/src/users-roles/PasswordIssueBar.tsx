@@ -138,6 +138,7 @@ export function PasswordIssueBar({
   issue,
   pageIds,
   matchingIds,
+  canIssue,
   disabled,
 }: {
   issue: ReturnType<typeof usePasswordIssue>;
@@ -145,16 +146,20 @@ export function PasswordIssueBar({
   pageIds: readonly string[];
   /** 検索と絞り込みに一致する、発行できるユーザー（全ページ）。 */
   matchingIds: readonly string[];
+  /** 発行できる人が一覧に居るか。 */
+  canIssue: boolean;
   disabled: boolean;
 }) {
   const { selected, setSelected, targets, progress } = issue;
   // 発行・ダウンロードのボタンは押した後に消えるので、フォーカスを次の操作へ移す（buttons.md §8）。
+  // 処理中に利用者がほかへ移っていたら動かさない（同 §4.1）。
   const barRef = useRef<HTMLDivElement>(null);
   const downloadRef = useRef<HTMLButtonElement>(null);
   const issuing = progress !== null;
   const wasIssuing = useRef(false);
   useEffect(() => {
-    if (wasIssuing.current && !issuing) (downloadRef.current ?? barRef.current)?.focus();
+    if (wasIssuing.current && !issuing && document.activeElement === document.body)
+      (downloadRef.current ?? barRef.current)?.focus();
     wasIssuing.current = issuing;
   }, [issuing]);
   const canSelectAllMatching =
@@ -218,7 +223,7 @@ export function PasswordIssueBar({
           data-testid="password-issue-bar"
         >
           <span className="text-xs text-fg-muted">
-            <MessageText text={t("security.passwordIssue.selectionHint")} />
+            {canIssue ? <MessageText text={t("security.passwordIssue.selectionHint")} /> : null}
           </span>
         </div>
       )}

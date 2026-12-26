@@ -1366,6 +1366,7 @@ export function UserManagementPage({
                 issue={passwordIssue}
                 pageIds={pageIds}
                 matchingIds={matchingIds}
+                canIssue={canIssue}
                 disabled={operationBusy}
               />
             ) : null}
