@@ -77,7 +77,7 @@ async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean;
     const body = route.request().postDataJSON() as Record<string, unknown>;
     requests.push(body);
     const turn = {
-      job_id: "chat-1",
+      job_id: `chat-${requests.length}`,
       question: body.question,
       engine: body.engine,
       status: "done",
@@ -93,7 +93,7 @@ async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean;
       },
     };
     turns.push(turn);
-    return route.fulfill({ json: { data: { job_id: "chat-1", status: "done", created_at: now, steps: [] } } });
+    return route.fulfill({ json: { data: { job_id: turn.job_id, status: "done", created_at: now, steps: [] } } });
   });
   return { requests, requirement };
 }
@@ -145,6 +145,17 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
     await expect.poll(() => state.requests[0]?.requirement_skipped).toBe(true);
     // 確認とジョブは同じ ID（添付の画像を読む数を、質問の合計で数える）。
     expect(state.requirement.creates[0]).toMatchObject({ client_job_id: state.requests[0]?.client_job_id });
+
+    // 続けて読む次の質問（今の質問に添付が無い）でも、同じように切断する。
+    await expect(page.getByTestId("sql-chat-turn").getByRole("list", { name: "添付ファイル" })).toBeVisible();
+    await page.getByRole("textbox", { name: "質問", exact: true }).fill("続きの頁も照合して");
+    await page.getByTestId("sql-chat-send").click();
+    const abortedAgain = page.waitForEvent("requestfailed", (request) =>
+      request.url().endsWith("/api/nl2sql/query-sessions"),
+    );
+    await page.getByRole("button", { name: "確認せずに SQL を生成" }).click();
+    await abortedAgain;
+    expect(state.requirement.creates[1]).not.toHaveProperty("attachment_ids");
   });
 
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {

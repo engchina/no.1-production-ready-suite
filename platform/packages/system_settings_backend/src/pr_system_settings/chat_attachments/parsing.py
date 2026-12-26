@@ -47,7 +47,7 @@ from xml.etree.ElementTree import Element  # nosec B405 - 型だけ。解析は 
 
 from charset_normalizer import from_bytes
 from defusedxml import ElementTree as SafeElementTree  # type: ignore[import-untyped]
-from PIL import Image, ImageStat, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from .errors import ChatAttachmentError
 from .limits import (
@@ -932,11 +932,30 @@ def _image_size(office: _OfficeZip, part: str) -> tuple[int, int] | None:
     return (width, height) if width * height <= MAX_IMAGE_PIXELS else None
 
 
+def _ground(rgba: Image.Image, alpha: Image.Image) -> int:
+    """透過の画像を重ねる地の明るさ。
+
+    描かれた画素を地との差の順に並べ、溶けやすい側の 1 割の位置の差が最も大きい地を選ぶ（白い文字と
+    黒い文字が混ざる画像では、平均で選ぶと片方が消える）。
+    """
+    counts = rgba.convert("L").histogram(alpha)
+
+    def contrast(ground: int) -> int:
+        seen = 0
+        for value, count in sorted(enumerate(counts), key=lambda item: abs(item[0] - ground)):
+            seen += count
+            if seen * 10 >= sum(counts):
+                return abs(value - ground)
+        return 0
+
+    return max((255, 128, 0), key=contrast)
+
+
 def _visual_bytes(image: Image.Image) -> str:
     """モデルへ渡す画像（長い辺を上限までにした JPEG）を base64 で返す。
 
-    1 色だけの画像（何も描かれていない頁）は空文字を返す。透過は白の地に重ねる。白い文字・線のように
-    見える部分が明るい画像は、消えないように灰色の地に重ねる。
+    1 色だけの画像（何も描かれていない頁）は空文字を返す。透過の画像は、白・灰・黒のうち、
+    描かれた色が最も溶けにくい地に重ねる。
     """
     if image.mode[0] in {"I", "F"}:  # 8 bit を超える値は、そのまま変換すると白く飛ぶ
         image = image if image.mode == "F" else image.convert("I")
@@ -950,8 +969,8 @@ def _visual_bytes(image: Image.Image) -> str:
     alpha = rgba.getchannel("A")
     if all(low == high for low, high in cast(Any, rgba.getextrema())) or alpha.getbbox() is None:
         return ""
-    bright = ImageStat.Stat(rgba.convert("L"), mask=alpha).mean[0] > 127
-    flat = Image.new("RGB", rgba.size, "gray" if bright else "white")
+    ground = 255 if alpha.getextrema() == (255, 255) else _ground(rgba, alpha)
+    flat = Image.new("RGB", rgba.size, (ground,) * 3)
     flat.paste(rgba, mask=alpha)
     buffer = io.BytesIO()
     flat.save(buffer, format="JPEG", quality=90, subsampling=0)

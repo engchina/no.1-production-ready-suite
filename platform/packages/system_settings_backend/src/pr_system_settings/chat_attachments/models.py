@@ -78,7 +78,7 @@ class AttachmentVisual(BaseModel):
     text: str | None = None
     # 読み取ったモデルと指示の版（`vision:<モデル>@<指示の版>`）。
     extractor: str | None = None
-    # 読み取った質問（同じ質問の別の読み取りと、読む数の上限を合わせて数える。無ければ空）。
+    # 読み取りを試した質問（同じ質問の別の読み取りと、読む数の上限を合わせて数える。無ければ空）。
     question_id: str = ""
 
 
@@ -145,9 +145,18 @@ class ParsedAttachment(BaseModel):
         return [visual for visual in self.visuals if visual.text is None]
 
     def with_visuals(self, read: Mapping[str, AttachmentVisual]) -> ParsedAttachment:
-        """読み取った場所（`visual_id` → 文を入れた場所）を合わせた内容。"""
-        visuals = [read.get(visual.visual_id, visual) for visual in self.visuals]
-        return self.model_copy(update={"visuals": visuals})
+        """読み取った場所（`visual_id` → 文を入れた場所）を合わせた内容。
+
+        文の無い（試して読めなかった）場所は、試した質問だけを残し、前に読めた文は消さない。
+        """
+
+        def merged(visual: AttachmentVisual) -> AttachmentVisual:
+            new = read.get(visual.visual_id, visual)
+            if new.text is None:
+                return visual.model_copy(update={"question_id": new.question_id})
+            return new
+
+        return self.model_copy(update={"visuals": [merged(visual) for visual in self.visuals]})
 
     def outline(self) -> AttachmentOutline:
         return AttachmentOutline(

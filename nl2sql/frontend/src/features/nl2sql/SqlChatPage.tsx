@@ -494,6 +494,7 @@ export function SqlChatPage() {
   const requirementFlow = useChatRequirementFlow({
     check: requirementCheck,
     setCheck: setRequirementCheck,
+    hasAttachments: turns.some((turn) => turn.attachments?.length),
     onSubmit: submitJob,
     // 確認を中止したら、送った質問を入力欄に戻す（書き始めた次の質問は上書きしない）。
     onCancelled: (check) => {

@@ -303,7 +303,7 @@ class ImageReading:
     # 1 回の質問で読む数。
     limit: int
     # 読んで保存する（場所・やめる条件・質問の ID を渡す。結果は 添付の ID → `visual_id` →
-    # 文を入れた場所。読めなかった場所は含めない）。
+    # 文を入れた場所。試して読めなかった場所の文は None）。
     read: Callable[
         [Sequence[tuple[ChatAttachmentRecord, AttachmentVisual]], ReadControl, str],
         dict[str, dict[str, AttachmentVisual]],
@@ -519,7 +519,7 @@ class ChatAttachmentToolset:
             with self._images_lock:
                 left = self._images_left
                 if self._question_id:
-                    # 同じ質問の、ほかの読み取り（NL2SQL の確認）が読んだ数。
+                    # 同じ質問の、ほかの読み取り（NL2SQL の確認）が試した数。
                     left = images.limit - sum(
                         visual.question_id == self._question_id
                         for result in self._ready.values()
@@ -677,6 +677,13 @@ class ChatAttachmentToolset:
             self.read_images([attachment_id], section_id=section_id)
         parsed = self.parsed(attachment_id)
         section = next((item for item in parsed.sections if item.section_id == section_id), None)
+        if any(item.visual_id == section_id and item.text == "" for item in parsed.visuals):
+            return {
+                "attachment_id": attachment_id,
+                "section_id": section_id,
+                "content": "",
+                "note": "この場所には何も描かれていません。",
+            }
         if section is None and unread:
             raise ChatAttachmentToolError(
                 "この画像は読み取れませんでした。内容は確認できていないものとして扱ってください。"

@@ -766,7 +766,8 @@ class ChatAttachmentService:
     ) -> dict[str, dict[str, AttachmentVisual]]:
         """画像の場所を並列に読んで保存する（添付の ID → `visual_id` → 文を入れた場所）。
 
-        待つ時間を過ぎた・取り消したら、読めた分だけを返す。1 つの失敗でほかを止めない。
+        待つ時間を過ぎた・取り消したら、読めた分と、試して読めなかった場所（文は None）を返す。
+        1 つの失敗でほかを止めない。
         """
         reading = self._image_reading()
         if reading is None:
@@ -783,7 +784,20 @@ class ChatAttachmentService:
         files: dict[str, tuple[ChatAttachmentRecord, list[AttachmentVisual]]] = {}
         for record, visual in queue:
             files.setdefault(record.attachment_id, (record, []))[1].append(visual)
-        contents = {attachment_id: self.content(attachment_id) for attachment_id in files}
+        found: dict[str, dict[str, AttachmentVisual]] = {}
+        failed: list[str] = []
+        finished = 0
+        contents: dict[str, bytes | None] = {}
+        for attachment_id in files:
+            try:
+                contents[attachment_id] = self.content(attachment_id)
+            except Exception as exc:  # 画像だけを諦め、読めている本文は使う
+                failed.append(type(exc).__name__)
+                logger.warning(
+                    "chat_attachment_images_content_failed",
+                    extra={"attachment_id": attachment_id, "error_type": type(exc).__name__},
+                )
+                contents[attachment_id] = None
         # 抜けた後に残る処理も止める（製品の取消しの確認は、この thread だけで呼ぶ）。
         halted = threading.Event()
         halt = ReadControl(cancelled=halted.is_set, deadline=control.deadline)
@@ -798,7 +812,8 @@ class ChatAttachmentService:
         def read(image: bytes) -> str:
             return run_coroutine(lambda: reader(image, VISUAL_MEDIA_TYPE, IMAGE_READING_PROMPT))
 
-        def keep(record: ChatAttachmentRecord, visual: AttachmentVisual, text: str) -> None:
+        def keep(record: ChatAttachmentRecord, visual: AttachmentVisual, text: str | None) -> None:
+            """結果を残す（None は、試して読めなかった場所。読む数の上限に数える）。"""
             found.setdefault(record.attachment_id, {})[visual.visual_id] = visual.model_copy(
                 update={
                     "text": text,
@@ -807,9 +822,6 @@ class ChatAttachmentService:
                 }
             )
 
-        found: dict[str, dict[str, AttachmentVisual]] = {}
-        failed: list[str] = []
-        finished = 0
         with observed_span(
             f"{self.product}.attachment_images",
             display=SpanDisplay(kind=IMAGE_READING_STEP, params={"done": 0, "total": len(queue)}),
@@ -854,14 +866,18 @@ class ChatAttachmentService:
                             record, visual = calling.pop(future)
                             finished += 1
                             text = visual_text(future.result()) if error is None else ""
-                            if text:
-                                keep(record, visual, text)
+                            keep(record, visual, text or None)
                     if done:
                         span.set_display(params={"done": finished})
             finally:
                 halted.set()
                 pool.shutdown(wait=False, cancel_futures=True)
-            read_count = sum(len(items) for items in found.values())
+            for future, (record, visual) in calling.items():
+                if not future.cancelled():  # 応答を待たずに抜けた呼び出し
+                    keep(record, visual, None)
+            read_count = sum(
+                visual.text is not None for items in found.values() for visual in items.values()
+            )
             if not read_count:
                 span.set_status("cancelled" if control.cancelled() else "failed")
         for attachment_id, items in found.items():

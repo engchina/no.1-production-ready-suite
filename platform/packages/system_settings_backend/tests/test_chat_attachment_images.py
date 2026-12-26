@@ -265,18 +265,27 @@ def test_every_picture_mode_becomes_a_jpeg_within_the_size_limit(mode: str) -> N
         assert _contrast(result) > 200
 
 
-@pytest.mark.parametrize("ink", ["white", "black"])
-def test_transparent_picture_keeps_white_and_black_ink(ink: str) -> None:
-    """透過の画像の文字・線は、白くても黒くても地と区別できる（消えた画像を「空」にしない）。"""
+@pytest.mark.parametrize(
+    "inks", [["white"], ["black"], ["#808080"], ["#a6a6a6"], ["#404040"], ["white", "black"]]
+)
+def test_transparent_picture_keeps_ink_of_any_brightness(inks: list[str]) -> None:
+    """透過の画像の文字・線は、どの明るさでも地と区別できる（消えた画像を「空」にしない）。"""
     image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
-    ImageDraw.Draw(image).rectangle((20, 20, 80, 80), fill=ink)
+    for number, ink in enumerate(inks):
+        ImageDraw.Draw(image).rectangle((20 + number * 90, 20, 80 + number * 90, 80), fill=ink)
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     data = _zip({"word/media/a.png": buffer.getvalue()})
     place = AttachmentVisual(visual_id="i1", title="図", part="word/media/a.png")
     found = extract_isolated("a.docx", data, [place], ReadControl())
     with Image.open(io.BytesIO(found["i1"])) as result:
-        assert _contrast(result) > 100
+        ground = result.crop((0, 0, 10, 10))
+        for number in range(len(inks)):
+            drawn = result.crop((40 + number * 90, 40, 50 + number * 90, 50))
+            pair = Image.new("RGB", (20, 10))
+            pair.paste(ground, (0, 0))
+            pair.paste(drawn, (10, 0))
+            assert _contrast(pair) > 100
 
 
 def test_broken_picture_does_not_hide_the_text_or_the_other_pictures() -> None:
@@ -387,6 +396,45 @@ def test_same_question_shares_the_limit_between_readings() -> None:
     for question_id, calls in [("job-1", 2), ("job-1", 2), ("job-2", 4)]:
         _texts(service.toolset("c1", question_id=question_id))
         assert vision.calls == calls
+
+
+def test_failed_pages_count_toward_the_limit_of_the_same_question() -> None:
+    """モデルが失敗し続けても、同じ質問で上限を超えて呼ばない。次の質問では読み直す。"""
+    vision = _Vision(fail=lambda number: number <= 3)
+    service = _service(vision, image_max_count=3)
+    ids = _send(service, {"a.pdf": _scanned_pdf(3)})
+    for question_id, calls in [("job-1", 3), ("job-1", 3), ("job-2", 6)]:
+        _texts(service.toolset("c1", question_id=question_id))
+        assert vision.calls == calls
+    saved = service.store.parsed(ids["a.pdf"])
+    assert saved is not None and saved.unread() == []
+
+
+def test_original_that_cannot_be_loaded_keeps_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """画像のための原本の読み込みが失敗しても、解析できた本文は使う。"""
+    service = _service(_Vision())
+    ids = _send(service, {"a.docx": _docx_with_images()})
+    assert service.ensure_parsed(ids["a.docx"]).status == "ready"
+
+    def broken(_attachment_id: str) -> bytes:
+        raise ConnectionError("合成の失敗")
+
+    monkeypatch.setattr(service.store, "content", broken)
+    toolset = service.toolset("c1")
+    assert len(_texts(toolset)) == 2
+    assert ("a.docx", "image_not_read", []) in _notices(toolset)
+
+
+def test_opening_a_blank_page_says_that_nothing_is_drawn() -> None:
+    vision = _Vision()
+    service = _service(vision)
+    ids = _send(service, {"a.pdf": _scanned_pdf(2, blank=[1])})
+    toolset = service.toolset("c1")
+    arguments = {"attachment_id": ids["a.pdf"], "section_id": "p1", "offset": 0}
+    for _ in range(2):
+        output = toolset.call("chat_attachment_read_section", arguments)
+        assert (output["content"], output["note"]) == ("", "この場所には何も描かれていません。")
+    assert (vision.calls, toolset.notices) == (0, [])
 
 
 def test_notice_disappears_when_the_page_is_read_later() -> None:

@@ -72,6 +72,8 @@ interface ChatRequirementFlowOptions {
   onBlocked: (check: ChatRequirementCheck, cause: unknown) => void;
   /** 画面が表示されている（keep-alive で隠れている間は検査を始めない）。 */
   enabled: boolean;
+  /** 会話の前の質問に添付がある（続けて読むので、今の質問に添付が無くても確認で読み取る）。 */
+  hasAttachments: boolean;
 }
 
 export function useChatRequirementFlow({
@@ -81,6 +83,7 @@ export function useChatRequirementFlow({
   onCancelled,
   onBlocked,
   enabled,
+  hasAttachments,
 }: ChatRequirementFlowOptions): ChatRequirementFlow {
   const controller = useRequirementSession();
   const { session, setSession, setError } = controller;
@@ -91,8 +94,7 @@ export function useChatRequirementFlow({
   const startedRef = useRef("");
   // 作成の応答の前に中止した送信（応答が届いたら session を中止する）。
   const abandonedRef = useRef(new Set<string>());
-  // 添付のある質問の、作成の要求。やめたら切断し、サーバーの添付の読み取りを止める（#7123）。添付が無ければ
-  // 切断せず、応答を待って、作られた確認を中止する。
+  // 送っている作成の要求（`abandon` が切断する）。
   const createAbortRef = useRef<AbortController | null>(null);
   const checkRef = useRef(check);
   const onSubmitRef = useRef(onSubmit);
@@ -119,7 +121,7 @@ export function useChatRequirementFlow({
           ? await getQuerySession(current.sessionId)
           : await createQuerySession(chatRequirementSessionRequest(current.request), {
               idempotencyKey: chatRequirementIdempotencyKey(id),
-              signal: current.request.attachment_ids?.length ? createAbort.signal : undefined,
+              signal: createAbort.signal,
             });
         // 作成の応答の前に中止した・別の送信に移ったときは、作られた確認をサーバーで中止する。
         if (!isCurrent() && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
@@ -157,7 +159,9 @@ export function useChatRequirementFlow({
 
   const abandon = (jobId: string) => {
     abandonedRef.current.add(jobId);
-    createAbortRef.current?.abort();
+    // 添付のある会話では切断し、サーバーの添付の読み取りを止める（#7123）。添付が無ければ、応答を待って、
+    // 作られた確認を中止する。
+    if (hasAttachments || check?.request.attachment_ids?.length) createAbortRef.current?.abort();
   };
 
   const retry = () => {
