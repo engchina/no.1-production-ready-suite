@@ -471,9 +471,11 @@ def test_excel_over_the_row_limit_is_read_to_the_limit_and_marked(
     assert "rows_truncated" in parsed.warnings
 
 
+@pytest.mark.parametrize("edge", ["plain", "hidden", "blank"])
 def test_only_the_table_that_reaches_the_row_limit_is_marked(
-    monkeypatch: pytest.MonkeyPatch,
+    edge: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """上限の位置が非表示の行・書式だけの行でも、続きのある表には印を付ける。"""
     from openpyxl import Workbook
 
     monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 1_000)
@@ -485,10 +487,23 @@ def test_only_the_table_that_reaches_the_row_limit_is_marked(
         sheet.append(row)
     for number in range(3_000):
         sheet.append([f"品目{number}", number, "合成"])
+    if edge != "plain":
+        # 読む最後の行（空の 2 行は XML に無いので、2,000 個目の行は 2,002 行目）を含む数行。
+        for row_number in range(1_996, 2_003) if edge == "hidden" else (2_002,):
+            sheet.row_dimensions[row_number].hidden = edge == "hidden"
+            if edge == "blank":
+                for cell in sheet[row_number]:
+                    cell.value = None
+                    cell.number_format = "0.00"
     buffer = io.BytesIO()
     book.save(buffer)
     parsed = parsing.parse_document("a.xlsx", buffer.getvalue(), "excel")
-    assert [sheet.truncated for sheet in parsed.sheets] == [False, True]
+    assert [item.truncated for item in parsed.sheets] == [False, True]
+    # 合計の行の上限（既定の 50,000 行）ではなく、開く前の上限（2,000 行）で切れている。
+    locations = parsed.sheets[-1].locations
+    assert locations is not None
+    last_row = locations[-1].row_end
+    assert last_row == {"plain": 2_002, "hidden": 1_995, "blank": 2_001}[edge]
     assert "rows_truncated" in parsed.warnings
 
 

@@ -622,9 +622,32 @@ def _excel_warnings(result: Any) -> list[str]:
     return list(dict.fromkeys(codes))
 
 
+def _ends_before_another_table(records: Any, tables: list[Any]) -> bool:
+    """同じシートの下に、列の重なる別の表が始まっているか（行の上限で切れても、最後まで読めた表）。
+
+    切れた位置との近さでは決めない（非表示の行・空の行に当たると、続きのある表を見逃す）。
+    """
+    from pr_backend_core.spreadsheet import parse_excel_range
+
+    if records.region is None:
+        return False
+    this = parse_excel_range(records.region)
+    others = [
+        parse_excel_range(item.region)
+        for item in tables
+        if item.name == records.name and item.region is not None
+    ]
+    return any(
+        other.min_row > this.max_row
+        and other.min_col <= this.max_col
+        and this.min_col <= other.max_col
+        for other in others
+    )
+
+
 def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
     """Excel を platform の共通の読み方（RAG の取込と同じ）で読む（#2544）。"""
-    from pr_backend_core.spreadsheet import ExcelOptions, parse_excel_range, read_excel
+    from pr_backend_core.spreadsheet import ExcelOptions, read_excel
 
     extension = posixpath.splitext(file_name)[1].lstrip(".").lower() or "xlsx"
     warnings: list[str] = []
@@ -632,8 +655,9 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
         with _open_office_zip(file_name, data, "excel") as (_archive, warnings):
             pass
     # 表の上の説明・表頭・空の行の分だけ、表の行の上限より多く読む。
-    options = ExcelOptions()
-    result = read_excel(data, extension=extension, options=options, max_rows=MAX_TABLE_ROWS + 1_000)
+    result = read_excel(
+        data, extension=extension, options=ExcelOptions(), max_rows=MAX_TABLE_ROWS + 1_000
+    )
     document = result.document
     if document is None:
         raise _unreadable(file_name, "Excel の表を読み取れませんでした。")
@@ -647,13 +671,9 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
     section_items: list[tuple[str, str, SourceLocation, str]] = []
     for records in document.sheets:
         name = _unique_sheet_name(_excel_sheet_name(records, counts), used)
-        last_row = result.truncated_sheets.get(records.name)
-        budget.rows_truncated = budget.rows_truncated or last_row is not None
-        # 1 シートの複数の表では、読んだ最後の行まで続く表だけが途中で切れている。
-        truncated = last_row is not None and (
-            records.region is None
-            or parse_excel_range(records.region).max_row + options.table_gap_rows > last_row
-        )
+        truncated = records.name in result.truncated_sheets
+        budget.rows_truncated = budget.rows_truncated or truncated
+        truncated = truncated and not _ends_before_another_table(records, document.sheets)
         if records.preamble:
             first, last = records.preamble[0], records.preamble[-1]
             start_cell = first.cell_range.split(":")[0]

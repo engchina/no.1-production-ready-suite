@@ -628,7 +628,7 @@ def test_row_limit_reads_the_first_rows_and_names_the_cut_sheet() -> None:
     whole = read_excel(data, max_rows=11)
 
     assert cut.document is not None and whole.document is not None
-    assert [len(cut.document.sheets[0].blocks), cut.truncated_sheets] == [5, {"表A": 6}]
+    assert [len(cut.document.sheets[0].blocks), cut.truncated_sheets] == [5, frozenset({"表A"})]
     assert whole == read_excel(data)
     assert len(whole.document.sheets[0].blocks) == 10 and not whole.truncated_sheets
 

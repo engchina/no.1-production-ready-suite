@@ -55,7 +55,7 @@ import io
 import re
 import unicodedata
 from collections.abc import Mapping, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, cast
 
 from .grid import Grid, cell_ref, column_letter, is_textual
@@ -240,8 +240,8 @@ class ExcelReadResult:
     document: SheetRecordsDocument | None
     warnings: tuple[str, ...] = ()
     failure: str | None = None
-    # `max_rows` を超えた値のある行を読まなかったシート（元のシート名 → 読んだ最後の行）。
-    truncated_sheets: Mapping[str, int] = field(default_factory=dict)
+    # `max_rows` を超えた値のある行を読まなかったシート（元のシート名）。
+    truncated_sheets: frozenset[str] = frozenset()
 
 
 def _is_xlsx(source_bytes: bytes, extension: str | None) -> bool:
@@ -271,7 +271,7 @@ def read_excel(
         return ExcelReadResult(None, failure="excel_empty")
     is_xlsx = _is_xlsx(source_bytes, extension)
     include_hidden = options.include_hidden_cells
-    truncated_sheets: dict[str, int] = {}
+    truncated_sheets: frozenset[str] = frozenset()
     if is_xlsx and max_rows is not None and openpyxl_available():
         source_bytes, truncated_sheets = limit_sheet_rows(source_bytes, max_rows)
     grids, failure = (
