@@ -150,7 +150,7 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 ツールを使う。組み込み Runtime は、Agent の選択 Skill が要求するツールの和集合だけをモデルに渡す（指示への列挙だけで
 権限を表現せず、渡すツールの一覧を実体として絞る）。
 
-組み込みの Skill と初期の業務 Agent（#1573・#5342・#5837・#5867・#7197・#7198）:
+組み込みの Skill と初期の業務 Agent（#1573・#5342・#5837・#5867・#7197・#7198・#7265）:
 
 | Skill の ID | 名前 | 使うツール |
 |---|---|---|
@@ -166,13 +166,15 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `pdf-create` | PDF 作成 | Control Plane のツール `docx_create`・`pptx_create`・`pdf_create`（#7197。Word・PowerPoint のファイルを作り、PDF に変換する。サーバーに LibreOffice と字体があるときだけ `pdf_create` が渡る。外部の Agent では使えない） |
 | `pdf-edit` | PDF 編集 | Control Plane のツール `pdf_edit`（#7198。会話に添付された PDF か、同じ会話で作った PDF を加工して、新しい PDF を作る。サーバーに LibreOffice と字体が無いときは透かしだけ使えない。外部の Agent では使えない） |
 | `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。会話の添付を渡し、作ったファイルを受け取れる〔#5130〕。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
+| `deep-research` | 深い調査 | `rag_search`・`rag_grep`・`rag_read_section` と検索・回答プロファイルの推薦・一覧（#7265。問いを分けて繰り返し調べ、モデルが 1 つの回答にまとめる） |
+| `document-review` | 資料レビュー | 宣言するツールは無い（#7265。会話の添付を Runtime の添付のツールで読む。外部の Agent では使えない） |
 | `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
 `business-rag-research`・`rag-and-structured-data`・`article-catalog-lookup` は #5342 で消した（互換なし。選んでいた
 業務 Agent は `unavailable_skill_ids` で画面が示し、下書き・常に最新の版の Run は `runtime.skill_unavailable` で失敗する）。
-RAG だけのスキルは metadata `production-ready-final-answer-tools` で回答のツールを宣言し、組み込み Runtime はその回答を
+RAG の回答をそのまま返すスキル（`rag-chat`・`rag-search`）は metadata `production-ready-final-answer-tools` で回答のツールを宣言し、組み込み Runtime はその回答を
 そのまま Run の回答にする（`docs/agents/runtime.md`「RAG の回答をそのまま返す」。回答の書き方は RAG の検索・回答
-プロファイルで設定する）。回答のツールを宣言せずにツールを使うスキル（データつき・ファイルを作るスキル）も選んだ業務
+プロファイルで設定する）。回答のツールを宣言せずにツールを使うスキル（データつき・深い調査・ファイルを作るスキル）も選んだ業務
 Agent では、モデルが回答を書く（#5867）。
 
 組み込みの Skill は Agent Skills の形式（agentskills.io）で、repo 直下の `skills/<name>/`（3 製品のどれにも属さない）に
@@ -206,7 +208,7 @@ Agent では、モデルが回答を書く（#5867）。
   手順）。配った後にスキルを変えたら `plugin.json` の `version` を上げる。
 - 旧 ID（`business_rag_research` など。#1573 の `rag_then_structured_data` も）の保存済みの業務 Agent は、システム
   テーブルの migration `20261014_013_rename_builtin_skill_ids` が新しい ID にする（読み込みで読み替えるコードは持たない）。
-- 手順の形は作業に合わせる: RAG だけのスキルは回答のツールを 1 回呼ぶ一直線の Step、データつきのスキルは順序を
+- 手順の形は作業に合わせる: `rag-chat`・`rag-search` は回答のツールを 1 回呼ぶ一直線の Step、データつきのスキルと `deep-research` は順序を
   決めない判断のループ（足りないものを判断 → ツールを呼ぶ → 結果を確かめて戻る）の Step、`structured-data-query` は短い
   番号付きの手順を 1 つの Step に置き、`status` ごとの対応を `結果ごとの対応` の Step に置く。
 - ツールの結果の値（`outcome` / `status`）→ すること の対応を `結果ごとの対応` の Step の箇条書きに
@@ -233,12 +235,25 @@ Agent では、モデルが回答を書く（#5867）。
 | `rag-search-data` | RAG 検索＋データアシスタント | `rag-search-and-data` |
 | `data-query` | データ照会アシスタント | `structured-data-query` |
 | `file-create` | ファイル作成アシスタント | `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit` |
+| `research-analysis` | 調査・分析アシスタント | `deep-research`・`document-review`・`command-run` と、ファイルを作る 6 つ |
 
 ファイル作成アシスタント（#5837・#5867・#7197・#7198）は、ファイルを作る 6 つのスキル（Excel・Word・PowerPoint・Markdown・PDF 作成・PDF 編集）を
 すべて持ち、どの形式で作るかはモデルが選ぶ（コードで振り分けない）。MCP 接続（RAG・NL2SQL）を使わず、ファイルの
-内容を会話と添付だけから取る。調べるスキル（RAG・データ）とファイルを作るスキルの組み合わせは組み込みにせず、
+内容を会話と添付だけから取る。調べるスキル（RAG・データ）とファイルを作るスキルのほかの組み合わせは、
 利用者がスキルを選んで業務 Agent を作る（RAG だけのスキルと組み合わせると、RAG の回答で Run を終えずにモデルが
 回答を書き、調べた内容をファイルにできる。`builtin_runtime.final_answer_tool_names`。#5867）。
+
+調査・分析アシスタント（#7265）は、1 つの依頼で「調べて、レビューして、計算して、報告のファイルにする」を続けられるように、
+次のスキルをまとめて持つ。業務データ（NL2SQL）は使わない（要るなら既定の業務 Agent を使う）。
+
+- `deep-research`（深い調査）: 質問を問いに分け、`rag_search` で調べ、`rag_grep`・`rag_read_section` で確かめることを
+  繰り返す。RAG の回答をそのまま返す宣言（`production-ready-final-answer-tools`）はせず、モデルが 1 つの回答にまとめる
+  （D-2651 の例外）。1 回で速く答える `rag-chat`・`rag-search` とは別の用途。検索の回数は今の上限（1 Run の RAG の回答の
+  ツールの回数）に従い、調べ切れなかった問いは「確認できなかった」と書く。
+- `document-review`（資料レビュー）: 会話の添付を観点に沿って読み、指摘の表（重大度・位置・観点・指摘・理由・改善案）と、
+  読んだ範囲・読めなかった範囲を返す。観点は 質問 → 添付の基準 → スキルの一般的な観点 の順に使う（登録する画面は
+  持たない）。添付を読むツールは Runtime が会話の添付に付けるので、MCP のツールを宣言しない。
+- スキルは Agent だけに置く。RAG・NL2SQL の側にスキルを持たせない（要る機能は MCP のツール・API にする）。
 
 作ったファイル（成果物の kind `file`）は、Run が `completed` になってから利用者に渡す（#5950。`runtime.files_delivered`・
 `delivered_artifacts`・`delivered_run`）。実行中・承認や確認の待ち・失敗・取消の Run は、Run の詳細・会話・成果物の一覧と
@@ -246,10 +261,10 @@ Agent では、モデルが回答を書く（#5867）。
 保存先からは消さない（監査に残す。拒答の Run は #5912 のとおり成果物から除く）。判定は外へ返す境界だけで使い、Runtime の中
 （モデルへの入力・監査の記録）には使わない。
 
-- 6 個とも、モデルは既定（`model_id` は空）、データの範囲（`data_scopes`）は空（利用者が使えるすべての
+- 7 個とも、モデルは既定（`model_id` は空）、データの範囲（`data_scopes`）は空（利用者が使えるすべての
   プロファイルから選ぶ）。Agent 管理が変えた内容は残る。
 
-6 個は builtin（`runtime.BUILTIN_AGENT_IDS`）で、削除できず、保存済みの snapshot に無ければ読み込みで足す（v1 を公開
+7 個は builtin（`runtime.BUILTIN_AGENT_IDS`）で、削除できず、保存済みの snapshot に無ければ読み込みで足す（v1 を公開
 した状態。前の分だけを保存した環境にも、足りない分が入る。Oracle の保存先では、読み込みで足した業務 Agent の行は
 内容を変えたときに書く）。保存済みの `file-create` が、PDF のスキルを足す前の内容のままなら、新しい
 内容を次の版として公開する（#7197・#7198）。それより新しい内容の版が既にあれば、利用者が前の版へ戻したものとして変えない。組み込みの内容を
