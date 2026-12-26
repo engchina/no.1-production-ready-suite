@@ -31,6 +31,7 @@ from app.features.agent.runtime import (
 from app.features.agent.sandbox import SANDBOX_RUN_TOOL
 from app.features.agent.skills import (
     COMMAND_RUN_SKILL_ID,
+    DATA_ANALYSIS_SKILL_ID,
     DEEP_RESEARCH_SKILL_ID,
     DOCUMENT_REVIEW_SKILL_ID,
     DOCX_CREATE_SKILL_ID,
@@ -167,6 +168,7 @@ FILE_BUILTIN: dict[str, tuple[str, list[str]]] = {
         [
             DEEP_RESEARCH_SKILL_ID,
             DOCUMENT_REVIEW_SKILL_ID,
+            DATA_ANALYSIS_SKILL_ID,
             COMMAND_RUN_SKILL_ID,
             *FILE_CREATE_SKILL_IDS,
         ],

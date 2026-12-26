@@ -2,6 +2,7 @@ import { ListChecks, Table2 } from "lucide-react";
 import {
   AnswerBody as SharedAnswerBody,
   ChatSqlBlock,
+  MarkdownText,
   SqlSafetyBadge,
   ResultTable as SharedResultTable,
   type ResultTableLabels,
@@ -9,6 +10,8 @@ import {
   displayFileTimestamp,
 } from "@production-ready/ui";
 
+import { AnswerChart } from "@/components/chat/AnswerChart";
+import { answerCharts, CHART_SLOT } from "@/lib/answer-chart";
 import { t } from "@/lib/i18n";
 import type { ToolResultSql } from "@/lib/run-tables";
 
@@ -128,7 +131,7 @@ export function OutputResultTable({ data, testId }: { data: TabularData; testId?
 /**
  * 回答の本文。Markdown の表は共通の結果の表で出し（#1158）、表以外の部分（見出し・太字・箇条書き・コードなど）は
  * 共通の Markdown の本文（`MarkdownText`。#1808）で描く。チャットと実行の詳細で同じ描き方にする。描き方は共有の
- * `AnswerBody`（#4734）で、ここは Agent の文言を渡す。
+ * `AnswerBody`（#4734）で、ここは Agent の文言を渡す。グラフの印がある表は、表のすぐ上にグラフを描く（#7267）。
  */
 export function AnswerBody({
   text,
@@ -142,10 +145,19 @@ export function AnswerBody({
   className?: string;
   testId?: string;
 }) {
+  const { text: body, charts } = answerCharts(text);
+  // 印を境に分けた文字と、その位置のグラフ（描けなければ印だけを除く）。
+  const renderText = (segment: string) =>
+    segment.split(new RegExp(CHART_SLOT, "g")).map((part, index) => {
+      if (index % 2 === 0) return part.trim() ? <MarkdownText key={index} text={part} headingLevel={headingLevel} /> : null;
+      const chart = charts[Number(part)];
+      return chart ? <AnswerChart key={index} chart={chart} testId={testId ? `${testId}-chart-${Number(part) + 1}` : undefined} /> : null;
+    });
   return (
     <SharedAnswerBody
-      text={text}
+      text={body}
       headingLevel={headingLevel}
+      renderText={charts.length ? renderText : undefined}
       className={className}
       testId={testId}
       labels={{
