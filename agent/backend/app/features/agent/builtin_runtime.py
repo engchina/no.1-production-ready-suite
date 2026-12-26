@@ -269,6 +269,11 @@ from app.features.agent.output_fields import (
     record_output_tool,
     without_output_record_sections,
 )
+from app.features.agent.pdf_edit_tool import (
+    PDF_EDIT_TOOL,
+    created_pdf_instructions,
+    pdf_edit_tool,
+)
 from app.features.agent.pdf_tool import PDF_CREATE_TOOL, pdf_create_tool
 from app.features.agent.pptx_tool import pptx_create_tool
 from app.features.agent.rag_retrieval_state import retrieval_notice
@@ -402,6 +407,7 @@ tool_registry.register(*docx_create_tool())
 tool_registry.register(*pptx_create_tool())
 tool_registry.register(*markdown_create_tool())
 tool_registry.register(*pdf_create_tool())
+tool_registry.register(*pdf_edit_tool())
 tool_registry.register(*sandbox.sandbox_run_tool())
 # 業務データを含む trace を外部（OpenAI）へ送らない。
 set_tracing_disabled(True)
@@ -3480,6 +3486,8 @@ def build_sdk_agent(
         composed = f"{composed}\n\n{cancel_text}"
     if attachments:
         composed = f"{composed}\n\n{attachment_instructions(attachments)}"
+    if PDF_EDIT_TOOL in exposed and (created := created_pdf_instructions(run_id)):
+        composed = f"{composed}\n\n{created}"
     if confirmation is not None:
         # 回答前の確認の方針と、カードで答えた内容（#1839）。ツールの名前はモデルに渡す名前にする。
         confirmation_names = instruction_tool_names(skill_ids, exposed, origins)

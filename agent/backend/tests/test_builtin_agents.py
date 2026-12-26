@@ -14,6 +14,7 @@ from app.features.agent.builtin_runtime import agent_mcp_requirements, agent_too
 from app.features.agent.data_scope import AgentDataScope
 from app.features.agent.docx_tool import DOCX_CREATE_TOOL
 from app.features.agent.markdown_tool import MARKDOWN_CREATE_TOOL
+from app.features.agent.pdf_edit_tool import PDF_EDIT_TOOL
 from app.features.agent.pdf_tool import PDF_CREATE_TOOL
 from app.features.agent.pptx_tool import PPTX_CREATE_TOOL
 from app.features.agent.runtime import (
@@ -31,6 +32,7 @@ from app.features.agent.skills import (
     DOCX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     PDF_CREATE_SKILL_ID,
+    PDF_EDIT_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     RAG_CHAT_AND_DATA_SKILL_ID,
     RAG_CHAT_SKILL_ID,
@@ -87,6 +89,7 @@ FILE_CREATE_SKILL_IDS = [
     PPTX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     PDF_CREATE_SKILL_ID,
+    PDF_EDIT_SKILL_ID,
 ]
 FILE_CREATE_TOOLS = [
     XLSX_CREATE_TOOL,
@@ -94,6 +97,7 @@ FILE_CREATE_TOOLS = [
     PPTX_CREATE_TOOL,
     MARKDOWN_CREATE_TOOL,
     PDF_CREATE_TOOL,
+    PDF_EDIT_TOOL,
 ]
 SOURCE_CHOICE_STEP = (
     "## Step 1: 必要な情報源を選ぶ\n"
@@ -548,27 +552,31 @@ def test_changed_rag_agent_keeps_user_content(agent_id: str) -> None:
     assert len(agent.versions) == 1
 
 
-def _previous_file_agent() -> dict[str, Any]:
-    """#7197 で PDF 作成のスキルを足す前のファイル作成アシスタント。"""
-    current = _content(_agent(AgentRuntimeRepository(), "file-create"))
+def _previous_file_agent(skills: int = 4) -> dict[str, Any]:
+    """PDF 作成（#7197。スキル 4 つ）・PDF 編集（#7198。5 つ）を足す前の内容。"""
+    formats = "Word・Excel・PowerPoint・Markdown" + ("・PDF" if skills == 5 else "")
     return {
-        **current,
-        "description": current["description"].replace("・PDF の", " の"),
-        "skill_ids": FILE_CREATE_SKILL_IDS[:-1],
+        **_content(_agent(AgentRuntimeRepository(), "file-create")),
+        "description": (
+            f"会話と添付の内容から、{formats} のファイルを作る"
+            "業務 Agent。社内の資料の検索と業務データの照会はしない。"
+        ),
+        "skill_ids": FILE_CREATE_SKILL_IDS[:skills],
     }
 
 
-def test_unchanged_file_agent_gets_the_pdf_skill() -> None:
-    previous = _previous_file_agent()
+@pytest.mark.parametrize("skills", [4, 5])
+def test_unchanged_file_agent_gets_the_pdf_skills(skills: int) -> None:
+    previous = _previous_file_agent(skills)
     repository = AgentRuntimeRepository()
     load_state(repository, AgentRuntimeSnapshot(agents=[_builtin("file-create", previous)]))
 
     agent = _agent(repository, "file-create")
     assert agent.skill_ids == FILE_CREATE_SKILL_IDS
-    assert "PDF" in agent.description
+    assert "PDF の結合" in agent.description
     assert agent.published_version == 2
     assert [item.skill_ids for item in agent.versions] == [
-        FILE_CREATE_SKILL_IDS[:-1],
+        FILE_CREATE_SKILL_IDS[:skills],
         FILE_CREATE_SKILL_IDS,
     ]
     assert agent.unpublished_changes is False
@@ -577,14 +585,23 @@ def test_unchanged_file_agent_gets_the_pdf_skill() -> None:
     assert _agent(repository, "file-create").published_version == 2
 
 
-def test_file_agent_restored_to_the_previous_version_is_not_migrated_again() -> None:
-    """移した後に管理者が前の版へ戻したら、読み直しても PDF のスキルを足し直さない。"""
+@pytest.mark.parametrize("newer", [5, 6], ids=["before-pdf-edit", "current"])
+def test_file_agent_restored_to_the_previous_version_is_not_migrated_again(newer: int) -> None:
+    """移した後に管理者が前の版へ戻したら、読み直しても PDF のスキルを足し直さない。
+
+    PDF 作成（#7197）で移した後に戻した Agent に、PDF 編集（#7198）で足し直すこともしない。
+    """
     repository = AgentRuntimeRepository()
     saved = _builtin("file-create", _previous_file_agent())
+    if newer == 5:
+        added = AgentVersion(version=2, **_previous_file_agent(newer))
+        saved = saved.model_copy(
+            update={"versions": [*saved.versions, added], "published_version": 2, "versioned": True}
+        )
     load_state(repository, AgentRuntimeSnapshot(agents=[saved]))
     repository.restore_agent_version("file-create", 1)
     before = _agent(repository, "file-create")
-    assert before.skill_ids == FILE_CREATE_SKILL_IDS[:-1]
+    assert before.skill_ids == FILE_CREATE_SKILL_IDS[:4]
 
     load_state(repository, export_state(repository))
 

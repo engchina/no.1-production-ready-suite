@@ -124,6 +124,7 @@ from app.features.agent.skills import (
     DOCX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     PDF_CREATE_SKILL_ID,
+    PDF_EDIT_SKILL_ID,
     PPTX_CREATE_SKILL_ID,
     RAG_CHAT_AND_DATA_SKILL_ID,
     RAG_CHAT_SKILL_ID,
@@ -1700,7 +1701,7 @@ class AgentRuntimeRepositoryContract(Protocol):
         file_name: str,
         mime_type: str,
         data: bytes,
-        replaces: str | None = None,
+        replaces: Collection[str] = (),
     ) -> Artifact: ...
     def read_artifact_file(self, run_id: str, artifact_id: str) -> ArtifactFile: ...
     def save_file_link(self, hashed: str, link: mcp_file_url.FileLink) -> None: ...
@@ -2272,7 +2273,7 @@ class AgentRuntimeRepository:
         file_name: str,
         mime_type: str,
         data: bytes,
-        replaces: str | None = None,
+        replaces: Collection[str] = (),
     ) -> Artifact:
         """ツールが作ったファイルを Run の成果物として残す（参照とメタデータの成果物を返す）。
 
@@ -2316,7 +2317,7 @@ class AgentRuntimeRepository:
                     dropped = [
                         item.id
                         for item in run.artifacts
-                        if item.id == replaces and item.kind == FILE_ARTIFACT_KIND
+                        if item.id in replaces and item.kind == FILE_ARTIFACT_KIND
                     ]
                     run.artifacts = [item for item in run.artifacts if item.id not in dropped]
                     run.artifacts.append(artifact)
@@ -7086,7 +7087,7 @@ BUILTIN_AGENT_IDS: tuple[str, ...] = (
     DATA_QUERY_AGENT_ID,
     FILE_CREATE_AGENT_ID,
 )
-# ファイルを作るスキル（#5837・#5867・#7197。Excel・Word・PowerPoint・Markdown・PDF。
+# ファイルを作るスキル（#5837・#5867・#7197・#7198。Excel・Word・PowerPoint・Markdown・PDF。
 # Control Plane のツールだけを使う）。どの形式で作るかはモデルが選ぶ（コードで振り分けない）。
 _FILE_CREATE_SKILL_IDS: tuple[str, ...] = (
     XLSX_CREATE_SKILL_ID,
@@ -7094,6 +7095,7 @@ _FILE_CREATE_SKILL_IDS: tuple[str, ...] = (
     PPTX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     PDF_CREATE_SKILL_ID,
+    PDF_EDIT_SKILL_ID,
 )
 # データつきの組み込みの業務 Agent の指示（資料と業務データの使い分け）。
 _SOURCE_CHOICE_STEP = (
@@ -7132,42 +7134,61 @@ _PREVIOUS_RAG_RESEARCH_CONTENT: dict[str, Any] = {
 }
 
 
-# 組み込みの内容を直す前の、違っていた項目の値。保存済みの組み込みの Agent は読み込んだ内容
-# （snapshot）を使うので、下書きと公開中の版が前の内容のままなら新しい内容にする。
+# 組み込みの内容を直す前の、違っていた項目の値（古い順）。保存済みの組み込みの Agent は
+# 読み込んだ内容（snapshot）を使うので、下書きと公開中の版が前の内容のままなら新しい内容にする。
 # - rag-chat・rag-search: 説明の和欧の空きを直す前（#6323）。
-# - file-create: PDF 作成のスキルを足す前（#7197）。
-_PREVIOUS_BUILTIN_FIELDS: dict[str, dict[str, Any]] = {
-    RAG_CHAT_AGENT_ID: {
-        "description": (
-            "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
-            "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
-        )
-    },
-    RAG_SEARCH_AGENT_ID: {
-        "description": (
-            "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
-            "回答と根拠をそのまま返す業務 Agent。"
-        )
-    },
-    FILE_CREATE_AGENT_ID: {
-        "description": (
-            "会話と添付の内容から、Word・Excel・PowerPoint・Markdown のファイルを作る"
-            "業務 Agent。社内の資料の検索と業務データの照会はしない。"
-        ),
-        "skill_ids": [
-            XLSX_CREATE_SKILL_ID,
-            DOCX_CREATE_SKILL_ID,
-            PPTX_CREATE_SKILL_ID,
-            MARKDOWN_CREATE_SKILL_ID,
-        ],
-    },
+# - file-create: PDF 作成（#7197）・PDF 編集（#7198）のスキルを足す前。
+_PREVIOUS_BUILTIN_FIELDS: dict[str, tuple[dict[str, Any], ...]] = {
+    RAG_CHAT_AGENT_ID: (
+        {
+            "description": (
+                "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+                "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
+            )
+        },
+    ),
+    RAG_SEARCH_AGENT_ID: (
+        {
+            "description": (
+                "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+                "回答と根拠をそのまま返す業務 Agent。"
+            )
+        },
+    ),
+    FILE_CREATE_AGENT_ID: (
+        {
+            "description": (
+                "会話と添付の内容から、Word・Excel・PowerPoint・Markdown のファイルを作る"
+                "業務 Agent。社内の資料の検索と業務データの照会はしない。"
+            ),
+            "skill_ids": [
+                XLSX_CREATE_SKILL_ID,
+                DOCX_CREATE_SKILL_ID,
+                PPTX_CREATE_SKILL_ID,
+                MARKDOWN_CREATE_SKILL_ID,
+            ],
+        },
+        {
+            "description": (
+                "会話と添付の内容から、Word・Excel・PowerPoint・Markdown・PDF のファイルを作る"
+                "業務 Agent。社内の資料の検索と業務データの照会はしない。"
+            ),
+            "skill_ids": [
+                XLSX_CREATE_SKILL_ID,
+                DOCX_CREATE_SKILL_ID,
+                PPTX_CREATE_SKILL_ID,
+                MARKDOWN_CREATE_SKILL_ID,
+                PDF_CREATE_SKILL_ID,
+            ],
+        },
+    ),
 }
 # 移行で足す版の注記。
 _BUILTIN_MIGRATION_NOTES: dict[str, str] = {
     DEFAULT_AGENT_ID: "組み込みの業務 Agent の見直し（RAG チャット＋データ）",
     RAG_CHAT_AGENT_ID: "組み込みの業務 Agent の説明の表記の見直し",
     RAG_SEARCH_AGENT_ID: "組み込みの業務 Agent の説明の表記の見直し",
-    FILE_CREATE_AGENT_ID: "PDF 作成のスキルの追加",
+    FILE_CREATE_AGENT_ID: "PDF のスキルの追加",
 }
 
 
@@ -7239,8 +7260,9 @@ def _builtin_agents() -> list[AgentProfile]:
             id=FILE_CREATE_AGENT_ID,
             name="ファイル作成アシスタント",
             description=(
-                "会話と添付の内容から、Word・Excel・PowerPoint・Markdown・PDF のファイルを作る"
-                "業務 Agent。社内の資料の検索と業務データの照会はしない。"
+                "会話と添付の内容から、Word・Excel・PowerPoint・Markdown・PDF のファイルを作り、"
+                "PDF の結合・分割・回転・透かしもする業務 Agent。社内の資料の検索と業務データの"
+                "照会はしない。"
             ),
             instructions=(
                 "## Step 1: 会話と添付の内容をファイルにする\n"
@@ -7258,17 +7280,22 @@ def _content_of(item: AgentProfile | AgentVersion) -> dict[str, Any]:
     return {field: getattr(item, field) for field in _BUILTIN_CONTENT_FIELDS}
 
 
-def _is_previous_builtin(
-    agent_id: str, item: AgentProfile | AgentVersion, builtin: AgentProfile
+def _is_outdated_builtin(
+    agent: AgentProfile, item: AgentProfile | AgentVersion, builtin: AgentProfile
 ) -> bool:
-    """`item` が組み込みの Agent の前の内容のまま（利用者が変えていない）か。"""
-    if agent_id == DEFAULT_AGENT_ID:
-        return (
-            item.name == _LEGACY_DEFAULT_AGENT_NAME
-            or _content_of(item) == _PREVIOUS_DEFAULT_CONTENT
-        )
-    previous = _PREVIOUS_BUILTIN_FIELDS.get(agent_id)
-    return previous is not None and _content_of(item) == {**_content_of(builtin), **previous}
+    """`item` を今の組み込みの内容にしてよいか。
+
+    前の組み込みの内容のまま（利用者が変えていない）で、それより新しい組み込みの内容の版が
+    まだ無いとき。新しい版があれば、利用者が前の版へ戻したもの（#7197）。
+    """
+    current, content = _content_of(builtin), _content_of(item)
+    if agent.id == DEFAULT_AGENT_ID:
+        previous = item.name == _LEGACY_DEFAULT_AGENT_NAME or content == _PREVIOUS_DEFAULT_CONTENT
+        newer = [current] if previous else []
+    else:
+        history = [{**current, **fields} for fields in _PREVIOUS_BUILTIN_FIELDS.get(agent.id, ())]
+        newer = [*history, current][history.index(content) + 1 :] if content in history else []
+    return bool(newer) and not any(_content_of(version) in newer for version in agent.versions)
 
 
 def _migrate_loaded_agents(
@@ -7290,13 +7317,13 @@ def _migrate_loaded_agents(
 def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
     """保存済みの組み込みの業務 Agent を今の内容にする（冪等。None は外す）。
 
-    今の内容の版が既にあれば変えない（移した後に、利用者が前の版へ戻したもの。#7197）。
+    新しい内容の版が既にあれば変えない（移した後に、利用者が前の版へ戻したもの。#7197）。
     - default（#1573・#5342）: 下書きが前の組み込みの内容（「汎用業務 Agent」の名前のままか、#5342
       より前の「資料・データ横断アシスタント」の内容）のままなら、新しい内容にし、公開中の版も前の
       内容なら次の版として公開する（前の版は残す）。利用者が変えた内容・モデル・データの範囲は残す。
     - rag-chat・rag-search（#6323）: 下書きが説明の表記を直す前の組み込みの内容のままなら、default
       と同じ形で新しい説明にし、公開中の版も前の内容なら次の版として公開する。
-    - file-create（#7197）: PDF 作成のスキルを足す前の内容のままなら、同じ形で新しい内容にする。
+    - file-create（#7197・#7198）: PDF のスキルを足す前の内容のままなら、同じ形で新しい内容にする。
     - rag-research（#5342 で廃止）: 下書きとすべての版が前の組み込みの内容のままなら外し、変えて
       いたら組織の業務 Agent（由来 runtime）として残す（消えたスキルは画面が示す）。
     """
@@ -7306,15 +7333,13 @@ def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
         )
         return None if unchanged else agent.model_copy(deep=True, update={"source": "runtime"})
     builtin = next((item for item in _builtin_agents() if item.id == agent.id), None)
-    if builtin is None or not _is_previous_builtin(agent.id, agent, builtin):
+    if builtin is None or not _is_outdated_builtin(agent, agent, builtin):
         return agent
     content = _content_of(builtin)
-    if any(_content_of(item) == content for item in agent.versions):
-        return agent
     published = agent.published()
     versions = [item.model_copy(deep=True) for item in agent.versions]
     published_version = agent.published_version
-    if published is None or _is_previous_builtin(agent.id, published, builtin):
+    if published is None or _is_outdated_builtin(agent, published, builtin):
         published_version = max((item.version for item in versions), default=0) + 1
         base = published if published is not None else agent
         versions.append(

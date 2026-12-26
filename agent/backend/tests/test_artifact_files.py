@@ -85,7 +85,7 @@ from app.security.permissions import AUDIT_VIEW, RUNS_OPERATE, RUNS_VIEW
 from app.security.service import set_security_service
 from app.settings import get_settings
 
-XLSX, DOCX, PPTX, PDF, MARKDOWN, *_ = FILE_ARTIFACT_EXTENSIONS
+XLSX, DOCX, PPTX, PDF, ZIP, MARKDOWN, *_ = FILE_ARTIFACT_EXTENSIONS
 MARKER = b"synthetic-file-marker-5837"
 # 合成のファイル（zip の署名で始まる。中身は目印の繰り返し）。
 DATA = b"PK\x03\x04" + MARKER * 64
@@ -151,11 +151,11 @@ def test_safe_file_name_limits_the_length() -> None:
 
 def test_only_the_office_pdf_and_text_formats_are_allowed() -> None:
     assert set(FILE_ARTIFACT_EXTENSIONS.values()) == {
-        *(".docx", ".pdf", ".pptx", ".xlsx"),
+        *(".docx", ".pdf", ".pptx", ".xlsx", ".zip"),
         *(".csv", ".json", ".md", ".txt"),
     }
     assert MARKDOWN == "text/markdown; charset=utf-8"
-    for mime_type in ("image/png", "text/html", "application/zip", "text/markdown", ""):
+    for mime_type in ("image/png", "text/html", "application/x-tar", "text/markdown", ""):
         with pytest.raises(ArtifactFileError) as error:
             checked_file("a", mime_type, DATA, max_bytes=1_000_000)
         assert error.value.code == "artifact.file_type_not_allowed"
@@ -179,6 +179,13 @@ def test_pdf_is_checked_by_its_signature() -> None:
     assert checked_file("a", PDF, b"%PDF-1.7", max_bytes=100).file_name == "a.pdf"
     with pytest.raises(ArtifactFileError):
         checked_file("a", PDF, DATA, max_bytes=1_000_000)
+
+
+def test_zip_is_checked_by_its_signature() -> None:
+    """ZIP（#7198）は OOXML と同じ署名を確かめる。"""
+    assert checked_file("a", ZIP, DATA, max_bytes=1_000_000).file_name == "a.zip"
+    with pytest.raises(ArtifactFileError):
+        checked_file("a", ZIP, b"%PDF-1.7", max_bytes=100)
 
 
 def test_markdown_is_not_checked_as_zip() -> None:
@@ -311,7 +318,7 @@ def test_replacing_a_file_survives_a_failed_run_write(
 
     monkeypatch.setattr(repository, "_write_staged", fail_once)
     pdf = repository.save_file_artifact(
-        run_id, file_name="a", mime_type=PDF, data=b"%PDF-1.7", replaces=source.id
+        run_id, file_name="a", mime_type=PDF, data=b"%PDF-1.7", replaces=(source.id,)
     )
 
     assert failures == [1]
@@ -417,7 +424,7 @@ def test_tool_handler_saves_a_file_and_returns_only_the_reference(memory_run: st
 
 
 def test_tool_handler_fails_instead_of_succeeding_without_a_file(memory_run: str) -> None:
-    definition, handler = _file_tool("application/zip")
+    definition, handler = _file_tool("application/x-tar")
 
     result = tool_registry.invoke(
         ToolCall(name=definition.name),

@@ -107,6 +107,8 @@ NL2SQL_GET_JOB = "nl2sql_get_job"
 NL2SQL_NEEDS_CLARIFICATION = "needs_clarification"
 # Sandbox でのコマンドの実行（#5128。`sandbox.SANDBOX_RUN_TOOL`）。
 SANDBOX_RUN = "sandbox_run"
+# 既存の PDF の加工（#7198。`pdf_edit_tool.PDF_EDIT_TOOL`）。
+PDF_EDIT = "pdf_edit"
 KIND_SANDBOX = "sandbox"
 # Run ごとの上限に数えるツール（予算の種類 → ツールの素の名前）。1 回が重い呼び出しだけを数える。
 # NL2SQL は SQL の生成・実行のジョブを始める nl2sql_query だけで、結果の取得（nl2sql_get_job）・

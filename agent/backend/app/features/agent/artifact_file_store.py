@@ -9,7 +9,7 @@
   メモリ、Oracle は `AGENT_RUNTIME_ARTIFACT_FILES` の BLOB）。一覧・Run の snapshot・イベント・
   ログ・API の JSON・MCP の結果に中身（バイト列・base64）を載せない。
 - **検査**: 形式は `FILE_ARTIFACT_EXTENSIONS` だけ。大きさは設定
-  `AGENT_ARTIFACT_FILE_MAX_BYTES` まで。OOXML の 3 つは中身の zip の署名を、PDF は PDF の署名を、
+  `AGENT_ARTIFACT_FILE_MAX_BYTES` まで。OOXML の 3 つと ZIP は zip の署名を、PDF は PDF の署名を、
   文字の形式（Markdown・CSV・JSON・テキスト）は UTF-8 で読めることを確かめる（#5867・#5130）。
   ファイル名は安全な形に直し（`safe_file_name`）、拡張子は MIME から決める。
   合わないファイルは保存せず `ArtifactFileError`（成功にしない）。
@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
 from types import MappingProxyType
@@ -42,6 +42,8 @@ FILE_ARTIFACT_KIND = "file"
 MARKDOWN_MIME_TYPE = "text/markdown; charset=utf-8"
 # PDF のファイル（#7197。先頭の署名が違う中身は保存しない）。
 PDF_MIME_TYPE = "application/pdf"
+# 複数の PDF をまとめた ZIP（#7198。`pdf_edit` が、個数の上限に収まらない分割で作る）。
+ZIP_MIME_TYPE = "application/zip"
 # OOXML の形式（zip の入れ物。先頭の署名が違う中身は保存しない）。
 _OOXML_EXTENSIONS: Mapping[str, str] = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
@@ -57,7 +59,7 @@ _TEXT_EXTENSIONS: Mapping[str, str] = {
 }
 # 保存できる形式（MIME → 拡張子）。足すときは画面の `FILE_ARTIFACT_KIND` の表示も確かめる。
 FILE_ARTIFACT_EXTENSIONS: Mapping[str, str] = MappingProxyType(
-    {**_OOXML_EXTENSIONS, PDF_MIME_TYPE: ".pdf", **_TEXT_EXTENSIONS}
+    {**_OOXML_EXTENSIONS, PDF_MIME_TYPE: ".pdf", ZIP_MIME_TYPE: ".zip", **_TEXT_EXTENSIONS}
 )
 _ZIP_SIGNATURE = b"PK\x03\x04"
 _PDF_SIGNATURE = b"%PDF-"
@@ -139,7 +141,8 @@ def checked_file(file_name: str, mime_type: str, data: bytes, *, max_bytes: int)
             f"ファイルが大きすぎます（{len(data)} バイト。上限は {max_bytes} バイト）。"
             "内容を減らして作り直してください。",
         )
-    if (mime in _OOXML_EXTENSIONS and not data.startswith(_ZIP_SIGNATURE)) or (
+    zipped = mime in _OOXML_EXTENSIONS or mime == ZIP_MIME_TYPE
+    if (zipped and not data.startswith(_ZIP_SIGNATURE)) or (
         mime == PDF_MIME_TYPE and not data.startswith(_PDF_SIGNATURE)
     ):
         raise ArtifactFileError(FILE_INVALID, "ファイルの中身が形式と合いません。")
@@ -189,7 +192,7 @@ def save_tool_file(
     file_name: str,
     mime_type: str,
     data: bytes,
-    replaces: str | None = None,
+    replaces: Collection[str] = (),
 ) -> dict[str, Any]:
     """ツールの handler が、作ったファイルを Run の成果物として残す入口。
 
@@ -291,6 +294,7 @@ __all__ = [
     "FILE_NAME_MAX_CHARS",
     "MARKDOWN_MIME_TYPE",
     "PDF_MIME_TYPE",
+    "ZIP_MIME_TYPE",
     "ArtifactFile",
     "ArtifactFileError",
     "attachment_disposition",

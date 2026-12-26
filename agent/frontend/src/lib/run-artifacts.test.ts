@@ -47,17 +47,19 @@ describe("runFileArtifacts", () => {
         }),
         file("a3", { file_name: "手順.md", mime_type: "text/markdown; charset=utf-8", size_bytes: 5 }),
         file("a4", { file_name: "報告.pdf", mime_type: "application/pdf", size_bytes: 7 }),
+        file("a5", { file_name: "分割.zip", mime_type: "application/zip", size_bytes: 9 }),
       ]),
     ).toEqual([
       { id: "a1", fileName: "集計.xlsx", type: "xlsx", sizeBytes: 2048 },
       { id: "a2", fileName: "資料.pptx", type: "pptx", sizeBytes: 10 },
       { id: "a3", fileName: "手順.md", type: "md", sizeBytes: 5 },
       { id: "a4", fileName: "報告.pdf", type: "pdf", sizeBytes: 7 },
+      { id: "a5", fileName: "分割.zip", type: "zip", sizeBytes: 9 },
     ]);
   });
 
   it("記録の欠けた成果物は、成果物の名前・その他の形式・大きさなしで出す", () => {
-    expect(runFileArtifacts([file("a1", { mime_type: "application/zip", size_bytes: "12" })])).toEqual([
+    expect(runFileArtifacts([file("a1", { mime_type: "application/x-synthetic", size_bytes: "12" })])).toEqual([
       { id: "a1", fileName: "名前.xlsx", type: "other", sizeBytes: null },
     ]);
   });
