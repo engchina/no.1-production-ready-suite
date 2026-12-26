@@ -591,7 +591,8 @@ test("失敗した評価でも、終わったケースの結果を表示して�
     });
   });
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Excel をダウンロード", exact: true }).click();
+  // 出力はほかの一覧と同じく、一覧のツールバーの中に置く（#7262）。
+  await page.getByTestId("evaluation-case-toolbar").getByRole("button", { name: "Excel をダウンロード" }).click();
   expect((await downloaded).suggestedFilename()).toBe("evaluation_results.xlsx");
   expect(exportRequests).toHaveLength(1);
 });

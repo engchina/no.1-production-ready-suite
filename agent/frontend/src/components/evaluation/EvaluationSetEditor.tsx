@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Download, FileDown, FlaskConical, Plus, RotateCcw, Save, Trash2, Upload } from "lucide-react";
+import { Download, FlaskConical, Plus, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import {
   MessageText,
   Button,
@@ -526,7 +526,7 @@ export function EvaluationSetEditor({
             >
               {t("evaluation.set.import")}
             </Button>
-            <Button variant="ghost" icon={FileDown} onClick={() => void downloadTemplate()}>
+            <Button variant="secondary" icon={Download} onClick={() => void downloadTemplate()}>
               {t("evaluation.set.template")}
             </Button>
             {/* Excel の取り込み（ネイティブの file の入力。ボタンから開く）。 */}

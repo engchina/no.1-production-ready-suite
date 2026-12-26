@@ -1348,15 +1348,18 @@ function CaseTable({
         <ListToolbar
           count={listCountProps({ matchedTotal: results.length, filtered: false, live: true })}
           // 見出しの残りの幅を持たせる（ListToolbar は container query の箱なので、幅を内容から決めない）。
-          className="min-w-0 flex-1"
+          // 狭い幅では見出しの下の行に回す。
+          className="min-w-0 grow basis-64"
+          actions={
+            exportContext ? (
+              <Button type="button" variant="secondary" icon={Download}
+                loading={downloading} onClick={() => void download()}>
+                {t("evaluation.export.action")}
+              </Button>
+            ) : undefined
+          }
           testId="evaluation-case-toolbar"
         />
-        {exportContext ? (
-          <Button type="button" size="sm" variant="secondary" icon={Download}
-            loading={downloading} onClick={() => void download()}>
-            {t("evaluation.export.action")}
-          </Button>
-        ) : null}
       </div>
       {exportContext ? (
         <p className="mb-2 text-xs text-fg-muted" data-testid="evaluation-export-helper">
