@@ -177,6 +177,7 @@ from .enterprise_ai_client import (
     enterprise_ai_configuration_failure_message,
     enterprise_ai_direct_provider,
     find_enterprise_ai_error,
+    use_chat_model,
 )
 from .generation_diagnostics import (
     BindingDiagnostic,
@@ -9297,6 +9298,7 @@ class Nl2SqlService:
             and previous.generation_only == request.generation_only
             and previous.chat == request.chat
             and previous.previous_job_id == request.previous_job_id
+            and previous.model_id == request.model_id
         )
         if not same_request:
             raise JobIdConflictError()
@@ -9818,6 +9820,7 @@ class Nl2SqlService:
                 generation_only=job.request.generation_only,
                 chat=job.request.is_chat_turn,
                 engine=job.request.engine,
+                model_id=job.request.model_id,
                 created_at=job.created_at,
                 started_at=job.started_at,
                 finished_at=job.finished_at,
@@ -23908,6 +23911,7 @@ class Nl2SqlService:
                 chat_turn = pending.request.is_chat_turn
                 conversation_id = pending.conversation_id
                 question = pending.request.question
+                chat_model_id = pending.request.model_id if chat_turn else None
                 # 回答前の確認をした質問は、そこで画像の頁を読んでいる（上限は質問ごと）。
                 confirmed = pending.request.requirement_session_id is not None
             with (
@@ -23930,7 +23934,7 @@ class Nl2SqlService:
                 with self._lock:
                     if (current := self._jobs.get(job_id)) is not None:
                         current.attachment_notices = list(attachments.notices)
-                with use_attachment_context(attachments):
+                with use_attachment_context(attachments), use_chat_model(chat_model_id):
                     self._run_job(job_id)
         except JobExecutionLost:
             finish_operation_trace(job_id, status="cancelled")

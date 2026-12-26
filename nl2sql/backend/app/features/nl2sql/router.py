@@ -46,6 +46,7 @@ from pr_system_settings.auth.visibility import (
     can_access_run,
     can_view_all_users_data,
 )
+from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pydantic import ValidationError
 
 from app.api.concurrency import run_sync_io
@@ -740,6 +741,7 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
         # チャットは実行の権限が無ければ生成だけにする（画面は実行しない理由を出す。#1176）。
         req = req.model_copy(update={"generation_only": True})
     _assert_profile_access(request, req.profile_id, default_profile=True)
+    ensure_chat_model_selectable(get_settings(), req.model_id)
     # 質問を使う最初の処理は安全チェック（#5110）。回答前の確認の照合（`_with_requirement`）は、
     # 確認で伏せた質問と比べるので、伏せた後の質問で行う。止めたら 422（app の exception handler）。
     req = _with_requirement(check_job_input(req), principal)

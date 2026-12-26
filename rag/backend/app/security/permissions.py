@@ -730,6 +730,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
     ("PUT", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
     # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
+    ("GET", "/chat-models"): _any(MENU_CHAT),
     ("POST", "/chat-attachments"): _any(MENU_CHAT),
     ("GET", "/chat-attachments"): _any(MENU_CHAT),
     ("DELETE", "/chat-attachments/{attachment_id}"): _any(MENU_CHAT),

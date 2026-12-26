@@ -1608,6 +1608,9 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   if (at("audit-logs", "page-views")) return { recorded: true };
   if (at("audit-logs")) return { items: [], total: 0, limit: 100, offset: 0, has_next: false };
 
+  // --- チャットで選べるモデル（3 製品共通。#7234）。既定は無し（選択を出さない） ---
+  if (method === "GET" && at("chat-models")) return [];
+
   // --- 認証（platform の共通認証。#215） ---
   if (head === "auth") {
     if (method === "GET" && at("auth", "me")) {

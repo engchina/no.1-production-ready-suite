@@ -392,6 +392,9 @@ def test_client_job_id_never_overwrites_another_job(chat: ChatFixture) -> None:
         service.start_job(
             owned.model_copy(update={"question": "別の質問"}), actor_user_uuid="user-1"
         )
+    # モデルを選び直した再送信に、前のモデルのジョブを返さない（#7234）。
+    with pytest.raises(JobIdConflictError):
+        service.start_job(owned.model_copy(update={"model_id": "other"}), actor_user_uuid="user-1")
     job = service.get_job(str(client_job_id), actor_user_uuid="user-1")
     assert job is not None and job.question == "注文一覧"
 

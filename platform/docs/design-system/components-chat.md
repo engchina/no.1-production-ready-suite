@@ -349,7 +349,7 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
 | 閲覧だけの会話（system_admin が開いた他の利用者の会話）では、この部品を置かず `ChatReadOnlyNotice` を置く（#3244。#1954 の送る前の案内 `notice` は外した） | 他の利用者の会話には送れない（backend も 403）。送れない入力欄を無効にして残さない |
 
 - 単体テストは `packages/ui/tests/chat-composer.test.tsx`。
-- 使う所: RAG（設定の行は「回答するモデル」の `ToggleChip`）、NL2SQL（「生成方法」の `SelectField`、上限 10,000 文字）、Agent（設定の行なし）。
+- 使う所: RAG・NL2SQL（「生成方法」の `SelectField`、上限 10,000 文字）・Agent。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 2 つ以上のときだけ出す。状態は `useChatModelSelection`。D-7234）。
 
 ---
 

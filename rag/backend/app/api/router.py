@@ -6,6 +6,7 @@
 """
 
 from fastapi import APIRouter, Depends
+from pr_system_settings.chat_model import build_chat_model_router
 
 from app.api.removed_fields import reject_removed_profile_fields
 from app.api.routes import (
@@ -40,6 +41,7 @@ from app.api.routes import (
     wiki_graph,
     wiki_search,
 )
+from app.config import get_settings
 from app.rag.prompt_runtime import published_prompt_dependency
 from app.rag.published_language_runtime import published_language_dependency
 from app.security.dependencies import authorize_api_request
@@ -123,6 +125,8 @@ api_router.include_router(
     prefix="/chat",
     tags=["chat"],
 )
+# チャットで選べるモデル（3 製品共通。#7234。`/api/chat-models`）。
+api_router.include_router(build_chat_model_router(get_settings=lambda: get_settings()))
 # チャットの添付（#2517。`/api/chat-attachments`）。
 api_router.include_router(
     chat_attachments.router,

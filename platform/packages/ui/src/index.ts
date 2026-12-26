@@ -317,6 +317,15 @@ export {
   type ChatComposerProps,
 } from "./components/chat/chat-composer";
 export {
+  ChatModelSelect,
+  NO_CHAT_MODEL_CHOICE,
+  isChatModelChoice,
+  useChatModelSelection,
+  type ChatModelChoice,
+  type ChatModelOption,
+  type ChatModelSelection,
+} from "./components/chat/chat-model-select";
+export {
   ChatReadOnlyNotice,
   DEFAULT_CHAT_READ_ONLY_NOTICE_LABELS,
   type ChatReadOnlyNoticeLabels,
