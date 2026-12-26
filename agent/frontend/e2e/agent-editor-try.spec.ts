@@ -82,7 +82,7 @@ for (const viewport of [
     await page.getByRole("button", { name: "編集してやり直す" }).last().click();
     await expect(composer).toHaveValue("続きの質問");
     const bottom = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().bottom);
-    const panel = page.getByRole("region", { name: "チャット", exact: true });
+    const panel = page.getByRole("region", { name: "会話", exact: true });
     expect(await panel.getByRole("log").evaluate((element) => element.clientHeight)).toBeGreaterThan(100);
     expect(await bottom(page.getByTestId("chat-send"))).toBeLessThanOrEqual(await bottom(panel));
   });
