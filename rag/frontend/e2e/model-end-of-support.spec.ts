@@ -130,3 +130,63 @@ test("下書きを残して切り替えた後にプロファイルを開き直�
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].config.answer_model_id).toBe("model-c");
 });
+
+test("開いたままの間に別の画面で切り替わっても、説明だけの保存で旧モデルに戻さない (#7235)", { tag: "@responsive" }, async ({ page }) => {
+  let stored = {
+    description: "合成の設定",
+    config: { version: 1, knowledge_base_ids: ["kb-1"], query: {}, answer_model_id: "model-a" },
+  };
+  const saved: (typeof stored)[] = [];
+  let reads = 0;
+  await page.route("**/api/search-answer-profiles**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const json = (data: unknown) => route.fulfill({ json: { data, error_messages: [], warning_messages: [] } });
+    if (pathname.endsWith("/answer-models")) {
+      return json(["a", "c"].map((id) => ({ model_id: `model-${id}`, display_name: `モデル ${id.toUpperCase()}`, kind: "text" })));
+    }
+    if (!pathname.endsWith("/p1")) return json({});
+    if (route.request().method() === "PATCH") {
+      stored = route.request().postDataJSON();
+      saved.push(stored);
+    } else reads += 1;
+    return json({
+      id: "p1",
+      name: "プロファイル A",
+      status: "ACTIVE",
+      knowledge_base_count: 1,
+      knowledge_bases: [{ id: "kb-1", name: "ナレッジベース A" }],
+      created_at: "2026-06-19T00:00:00Z",
+      updated_at: "2026-06-19T00:00:00Z",
+      archived_at: null,
+      ...stored,
+    });
+  });
+  // 別のタブから戻ったときの取り直し。
+  const returnToTab = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  const model = page.locator("#search-answer-profile-answer-model");
+  const description = page.getByRole("textbox", { name: "説明", exact: true });
+
+  await page.goto("/search-answer-profiles?id=p1");
+  await expect(model).toContainText("モデル A");
+  await description.fill("合成の設定（変更）");
+  // カーソルを途中に置いたまま取り直す。
+  await description.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(2, 2));
+  stored = { ...stored, config: { ...stored.config, answer_model_id: "model-c" } };
+  await returnToTab();
+  await expect(model).toContainText("モデル C");
+  await expect(description).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(description).toHaveValue("合成Xの設定（変更）");
+
+  const before = reads;
+  await page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({ description: "合成Xの設定（変更）", config: { answer_model_id: "model-c" } });
+  // 保存の後の取り直しで、未保存に戻らない（一覧へ戻るときに確認が出ない）。
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await returnToTab();
+  await expect(description).toHaveValue("合成Xの設定（変更）");
+  await page.getByTestId("editor-back").click();
+  await expect(page).toHaveURL(/\/search-answer-profiles$/);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});

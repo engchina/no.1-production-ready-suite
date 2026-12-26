@@ -698,6 +698,7 @@ function SearchAnswerProfileEditor({
   const update = useUpdateSearchAnswerProfile();
   const actionsFor = useSearchAnswerProfileActions(onArchived);
   const formRef = useRef<HTMLFormElement>(null);
+  const pending = create.isPending || update.isPending;
   // 未保存の下書き（`?id=` の値ごと）と離脱の確認は、ナレッジベースのエディタと共有の部品で持つ（#555）。
   const editor = useEntityEditorDraft<SearchAnswerProfileDraft>({
     field: "searchAnswerProfiles.draft",
@@ -707,6 +708,7 @@ function SearchAnswerProfileEditor({
       description: initial?.description ?? "",
       config: initial?.config ? normalizeSearchAnswerProfileConfig(initial.config) : emptyConfig(),
     },
+    saving: pending,
     isDraft: isSearchAnswerProfileDraft,
     signature: draftSignature,
     leaveDescription: t("searchAnswerProfiles.leaveGuard.description"),
@@ -746,7 +748,6 @@ function SearchAnswerProfileEditor({
     knownMissingIds: initial?.missing_knowledge_base_ids,
   });
 
-  const pending = create.isPending || update.isPending;
   // 保存の失敗は欄に結び付かないため、確定の行の直上の 1 か所だけに出す（messaging.md §3.3.1。#585）。
   const saveMutation = mode === "edit" ? update : create;
   const saveError = saveMutation.isError

@@ -327,7 +327,7 @@ def test_switch_keeps_a_default_that_someone_changed_meanwhile(
 def test_switch_reports_a_successor_removed_meanwhile(
     client: TestClient, settings: _Settings, product: _Product, tmp_path: Path
 ) -> None:
-    """途中で後継の登録が消えたら、500 にせず、既定の欄ごとの失敗にして監査に残す。"""
+    """途中で後継の登録が消えたら、500 にせず、残りの件を 1 件ずつの失敗にして監査に残す。"""
     models = [
         {"model_id": OLD, "display_name": "旧"},
         {"model_id": VISION, "display_name": "画像", "vision_enabled": True},
@@ -336,14 +336,18 @@ def test_switch_reports_a_successor_removed_meanwhile(
     target = AuditTarget()
     token = audit_target_var.set(target)
     try:
-        response = _switch(client, _DEFAULTS_AND_P1)
+        response = _switch(
+            client, [*_DEFAULTS_AND_P1, {"kind": "profile", "id": "p5", "model_id": OLD}]
+        )
     finally:
         audit_target_var.reset(token)
 
     assert response.status_code == 200, response.text
     results = response.json()["data"]["results"]
-    assert [item["status"] for item in results] == ["failed", "failed", "switched"]
-    assert results[0]["message"] == "後継のモデルは登録モデルにありません。"
+    assert [item["status"] for item in results] == ["failed", "failed", "switched", "failed"]
+    missing = "後継のモデルは登録モデルにありません。"
+    assert [results[index]["message"] for index in (0, 1, 3)] == [missing] * 3
+    assert product.models["p5"] == OLD
     assert target.failed is True
     assert settings.oci_enterprise_ai_default_text_model == OLD
 

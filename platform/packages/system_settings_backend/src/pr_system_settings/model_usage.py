@@ -251,7 +251,7 @@ def build_model_usage_router(
         successor = payload.successor_model_id
         if successor == payload.model_id:
             raise HTTPException(status_code=422, detail="後継には別のモデルを選んでください。")
-        if all(model.model_id != successor for model in enterprise_ai_model_catalog(settings)):
+        if not _is_registered(settings, successor):
             raise HTTPException(status_code=422, detail=_SUCCESSOR_MISSING_MESSAGE)
         usages, _ = await usages_for(request, settings, payload.model_id)
         keys: list[_UsageKey] = list(
@@ -268,7 +268,13 @@ def build_model_usage_router(
             elif key[0] == DEFAULT_MODEL_KIND:
                 defaults.append(key)
             else:
-                message = await _switch_one(request, source_by_kind[key[0]], usage, successor)
+                # 前の件を切り替えている間に、後継の登録が消えることがある。
+                await run_in_threadpool(store.reload_if_changed, settings)
+                message = (
+                    await _switch_one(request, source_by_kind[key[0]], usage, successor)
+                    if _is_registered(settings, successor)
+                    else _SUCCESSOR_MISSING_MESSAGE
+                )
                 if message:
                     failures[key] = message
         if defaults:
@@ -299,6 +305,10 @@ def build_model_usage_router(
         )
 
     return router
+
+
+def _is_registered(settings: Any, model_id: str) -> bool:
+    return any(model.model_id == model_id for model in enterprise_ai_model_catalog(settings))
 
 
 async def _switch_one(
