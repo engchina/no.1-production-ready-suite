@@ -356,7 +356,7 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 5. **作業状態**: 検索語は作業状態として残す（[workspace-state.md](./workspace-state.md)）。`SearchField` の `value` には保存している**適用中**の検索語を渡し、入力中の文字は部品が持つ。検索語が変わったらページングを 1 ページ目へ戻し、選択を解除する（変わらない Enter・blur ではページと選択を失わない）。
 6. **サーバー側で絞り込む一覧**: 古い応答で新しい結果を上書きしない。TanStack Query は検索語を query key に入れ、`placeholderData: keepPreviousData` で前の一覧を出したまま取り直す。手で取得する一覧は、要求の連番か `AbortController` で最後の要求の応答だけを使う。読込中は一覧の領域で示す（操作したボタンが無いので、`ProcessingIndicator` / `TimedLoadingState` のスピナーを出す）。
 7. **親で遅延させない**: debounce は `SearchField` の 1 か所だけにする。親で `useDebouncedValue` などを重ねない（反映が遅れる）。
-8. **見えるラベルを出さない（#6298）**: 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」。欄の上に「検索」などのラベルを置かない（ラベルのある一覧だけ検索欄が 1 行ぶん下がり、同じ一覧の型で見た目が分かれる）。`SearchField` の `label` は読み上げの名前で、画面には出ない（`labelHidden` は受け取らない）。絞り込む対象は placeholder に書く（「名前・ID・ロールで絞り込み」「スキルの名前・ID・説明で絞り込み」）。ページの一覧も、候補の一覧（`ListPicker`・`ListPickerSheet`）も、軌跡の調査も同じ。欄の上に見出しが要る場所（フォームの値として見せる `ListPicker`）は、検索欄のラベルではなく見出し（`ListPicker` の `title`・カードの題名）で出す。
+8. **見えるラベルを出さない（#6298）**: 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」。欄の上に「検索」などのラベルを置かない（ラベルのある一覧だけ検索欄が 1 行ぶん下がり、同じ一覧の型で見た目が分かれる）。`SearchField` の `label` は読み上げの名前で、画面には出ない（`labelHidden` は受け取らない）。絞り込む対象は placeholder に書く（「名前・ID・所属・ロールで絞り込み」「スキルの名前・ID・説明で絞り込み」）。ページの一覧も、候補の一覧（`ListPicker`・`ListPickerSheet`）も、軌跡の調査も同じ。欄の上に見出しが要る場所（フォームの値として見せる `ListPicker`）は、検索欄のラベルではなく見出し（`ListPicker` の `title`・カードの題名）で出す。
 
 レビューのチェックリスト（lint が見るのは 1 だけ）:
 
