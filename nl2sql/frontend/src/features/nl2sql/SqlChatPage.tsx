@@ -74,6 +74,7 @@ import {
 } from "@/features/security/menu-permissions";
 import {
   ChatSqlExecutionResult,
+  executionFailed,
   useChatSqlExecution,
 } from "./components/ChatSqlExecution";
 import {
@@ -1086,24 +1087,20 @@ function SqlChatTurn({
           testId: "sql-chat-turn-failure",
         });
   // 同じ回答の案内は 1 つの枠にまとめる（messaging.md §3.4.3。#5192）。
-  const answerNotices = (
-    <CombinedBanner
-      testId="sql-chat-turn-notice"
-      items={[
-        endNotice,
-        result?.guardrail_warnings?.length
-          ? {
-              id: "guardrail",
-              severity: "warning",
-              children: `${t("chat.guardrail")}: ${result.guardrail_warnings.join(" / ")}`,
-            }
-          : null,
-        turn.warning_message ? { id: "warning", severity: "warning", children: turn.warning_message } : null,
-        chatAttachmentNoticeItem(turn.attachment_notices),
-        copyError ? { id: "copy-error", severity: "danger", children: copyError } : null,
-      ]}
-    />
-  );
+  const noticeItems: (CombinedBannerItem | null)[] = [
+    endNotice,
+    result?.guardrail_warnings?.length
+      ? {
+          id: "guardrail",
+          severity: "warning",
+          children: `${t("chat.guardrail")}: ${result.guardrail_warnings.join(" / ")}`,
+        }
+      : null,
+    turn.warning_message ? { id: "warning", severity: "warning", children: turn.warning_message } : null,
+    chatAttachmentNoticeItem(turn.attachment_notices),
+    copyError ? { id: "copy-error", severity: "danger", children: copyError } : null,
+  ];
+  const answerNotices = <CombinedBanner testId="sql-chat-turn-notice" items={noticeItems} />;
   return (
     // 1 往復の入れ物（質問の吹き出し・回答の枠）は 3 製品共通の ChatTurn / ChatAnswer（#1161）。
     <ChatTurn
@@ -1224,10 +1221,11 @@ function SqlChatTurn({
                   execution={execution}
                   canOpenDirectSql={canOpenDirectSql}
                   readOnly={readOnly}
+                  notices={noticeItems}
                 />
               ) : null}
               {/* 回答の案内（安全チェックの注意・回答の警告・コピーの失敗）は回答の 1 つの枠で、SQL と結果の後・回答の注意書きの前。 */}
-              {endNotice ? null : answerNotices}
+              {endNotice || (executable && executionFailed(execution)) ? null : answerNotices}
               {/* 回答の注意書きは SQL と結果の後（3 製品共通の AnswerNotice。#2405）。 */}
               {turn.status === "done" ? (
                 <AnswerNotice notice={result.notice} label={t("answer.notice.label")} />
