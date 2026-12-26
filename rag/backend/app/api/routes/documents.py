@@ -4402,7 +4402,8 @@ async def change_document_classifications(
     """
     document_ids = list(dict.fromkeys(request.document_ids))
     path = [getattr(request, key) for key in CLASSIFICATION_CATEGORY_KEYS]
-    set_audit_target(name=" > ".join(filter(None, path)) or "分類なし")
+    label = " > ".join(filter(None, path)) or "分類なし"
+    set_audit_target(name=f"{label}（{len(document_ids)} 件）")
     if await DocumentCategoryStore().path_exists(path):
         updated = await OracleClient().change_document_categories(
             document_ids, dict(zip(CLASSIFICATION_CATEGORY_KEYS, path, strict=True))
@@ -4413,6 +4414,8 @@ async def change_document_classifications(
         updated = set()
         reason = "category_not_found"
         message = "選んだ分類が分類の一覧にありません。"
+    if not updated:
+        set_audit_target(failed=True)
     items = [
         BulkClassificationItem(document_id=document_id, updated=True)
         if document_id in updated

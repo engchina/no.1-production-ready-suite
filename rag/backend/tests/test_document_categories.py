@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from typing import Any
+from typing import Any, cast
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -22,6 +23,13 @@ from app.clients.document_category_store import (
 from app.clients.oracle import OracleClient
 from app.main import app
 from app.schemas.document import DocumentClassification
+from app.security.permissions import (
+    MENU_CHAT,
+    MENU_DOCUMENT_CATEGORIES,
+    MENU_GRAPH_SEARCH,
+    MENU_WIKI_SEARCH,
+)
+from tests.security_support import enable_production_auth, login
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
@@ -90,11 +98,13 @@ class FakeStore:
 
     error: Exception | None = None
     calls: list[tuple[str, Any]] = []
+    counted: list[bool] = []
 
     def __init__(self, *_: object) -> None:
         pass
 
-    async def list_tree(self) -> list[CategoryNode]:
+    async def list_tree(self, *, counts: bool = True) -> list[CategoryNode]:
+        FakeStore.counted.append(counts)
         return [CategoryNode(id="a", name="業務A", level=1, parent_id=None, sort_order=1)]
 
     async def _call(self, name: str, *args: Any) -> int:
@@ -121,6 +131,7 @@ class FakeStore:
 def fake_store(monkeypatch: pytest.MonkeyPatch) -> type[FakeStore]:
     FakeStore.error = None
     FakeStore.calls = []
+    FakeStore.counted = []
     monkeypatch.setattr(categories_route, "DocumentCategoryStore", FakeStore)
     return FakeStore
 
@@ -149,6 +160,31 @@ def test_category_routes_call_the_store(fake_store: type[FakeStore]) -> None:
         client.post("/api/document-categories/a/move", json={"direction": "left"}).status_code
         == 422
     )
+
+
+def test_document_counts_are_only_for_the_category_screen(
+    monkeypatch: pytest.MonkeyPatch, fake_store: type[FakeStore]
+) -> None:
+    """文書の数は KB の範囲に絞らないので、分類の画面の権限が無ければ数えない（#7271）。"""
+    auth = enable_production_auth(monkeypatch)
+    for code in (MENU_CHAT, MENU_WIKI_SEARCH, MENU_GRAPH_SEARCH, MENU_DOCUMENT_CATEGORIES):
+        auth.user_with_permissions(code, [code])
+        production = AsgiTestClient(app)
+        listed = production.get("/api/document-categories", headers=login(production, code))
+        assert listed.status_code == 200
+        manages = code == MENU_DOCUMENT_CATEGORIES
+        assert listed.json()["data"][0]["document_count"] == (0 if manages else None)
+        assert fake_store.counted[-1] is manages
+
+
+async def test_path_check_does_not_count_documents() -> None:
+    """一覧にあるかの確認は、文書の表を読まない（#7271）。"""
+    fetch = AsyncMock(return_value=[_row("a", "業務A", 1, None, 1), _row("b", "種別X", 2, "a", 1)])
+    store = DocumentCategoryStore(cast(OracleClient, Mock(_fetch_all=fetch)))
+    assert await store.path_exists(["業務A", "種別X", None])
+    assert not await store.path_exists(["種別X", None, None])
+    assert fetch.await_count == 2
+    assert not any("rag_documents" in call.args[0] for call in fetch.await_args_list)
 
 
 @pytest.mark.parametrize(

@@ -213,7 +213,7 @@ class DocumentCategoryStore:
         names = [name for name in path if name]
         if list(path[: len(names)]) != names:
             return False  # 上の段が空のまま下の段だけがある。
-        nodes = await self.list_tree() if names else []
+        nodes = await self.list_tree(counts=False) if names else []
         for name in names:
             node = next((node for node in nodes if node.name == name), None)
             if node is None:
@@ -221,14 +221,19 @@ class DocumentCategoryStore:
             nodes = node.children
         return True
 
-    async def list_tree(self) -> list[CategoryNode]:
-        """分類の一覧を、並び順の木で返す（文書の数つき）。"""
+    async def list_tree(self, *, counts: bool = True) -> list[CategoryNode]:
+        """分類の一覧を、並び順の木で返す。``counts`` なら文書の数を数える（要らなければ読まない）。
+
+        文書の数は、利用者のナレッジベースの範囲に絞らない全体の数。
+        """
         rows = await self._oracle._fetch_all(
             f"""
             SELECT category_id, parent_id, category_level, name, sort_order
             FROM {DOCUMENT_CATEGORY_TABLE}
             """
         )
+        if not counts:
+            return build_category_tree(rows)
         usage_rows = await self._oracle._fetch_all(
             """
             SELECT JSON_VALUE(d.classification, '$.large_category') AS large_category,

@@ -17,8 +17,8 @@ class DocumentCategory(BaseModel):
     # 1 = 大分類、2 = 中分類、3 = 小分類。
     level: int
     parent_id: str | None = None
-    # この分類（とその下の分類）を使っている文書の数。
-    document_count: int = 0
+    # この分類（とその下の分類）を使っている文書の数。「文書の分類」の画面の権限が無ければ null。
+    document_count: int | None = None
     children: list[DocumentCategory] = Field(default_factory=list)
 
 

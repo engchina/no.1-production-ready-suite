@@ -1033,7 +1033,7 @@ def test_categories_limit_the_question_and_stay_in_the_record(monkeypatch: Monke
     fake = FakeChatOracle()
     _chat_conversation(fake, "conv-category")
     _stub_stream(monkeypatch, fake, ["m1"])
-    filters, _requireds = _scopes_sent(monkeypatch)
+    filters, requireds = _scopes_sent(monkeypatch)
     url = "/api/chat/conversations/conv-category"
 
     def send(**body: object) -> int:
@@ -1048,13 +1048,18 @@ def test_categories_limit_the_question_and_stay_in_the_record(monkeypatch: Monke
     assert filters[-1]["large_category"] == "経理" and _scope(filters[-1])[0] == ["A"]
     assert send() == 200
     assert "large_category" not in filters[-1]
+    # ほかの資料も探す送り直しは、分類で探しながら、選んだ資料を必ず根拠に渡す（#6053）。
+    mix = {"method": "mix", "selected": [_doc("D")], "excluded": []}
+    assert send(filters=many, file_scope=mix) == 200
+    assert many.items() <= filters[-1].items() and _scope(filters[-1])[0] is None
+    assert requireds[-1] == ["D"]
     # 分類のほかの条件は受けない。
     assert send(filters={"document_id": "A"}) == 422
 
     questions = [m for m in client.get(url).json()["data"]["messages"] if m["role"] == "USER"]
-    assert [m["filters"] for m in questions] == [many, {"large_category": "経理"}, {}]
+    assert [m["filters"] for m in questions] == [many, {"large_category": "経理"}, {}, many]
     # 分類だけの質問に、ファイルの選択の印は付けない。
-    assert [bool(m["file_scope"]) for m in questions] == [False, True, False]
+    assert [bool(m["file_scope"]) for m in questions] == [False, True, False, True]
 
 
 def test_conversation_attachments_stay_usable_with_selected_files(

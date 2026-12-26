@@ -6,7 +6,7 @@
 - **更新日時**: 文書の情報（分類・新しい版・ナレッジベースへの所属）か取り込みが最後に変わった時刻。更新の前の情報の変更は残っていないので、既存の文書は、アップロード・取り込み・置き換えのうち最後の時刻になる。
 - **API**: `GET /api/documents` と `/api/documents/ids` に `sort`・`order`、応答に `classification`・`updated_at` を足した。`q` は分類の名前にも当たる。`POST /api/documents/classifications/bulk` と `POST /api/document-categories/outside` を足した。検索・チャット・Wiki 検索・Graph 検索の `filters` の分類は、名前 1 つか JSON の配列の文字列。今までの 1 つの名前は同じ結果になる。
 - **MCP**: `rag_search` の `filters` の値に、名前の配列も渡せる。今までの文字列もそのまま使える。
-- **権限**: 分類の一覧の読み取りを、チャット・Wiki 検索・Graph 検索の権限でもできるようにした。分類の一括の変更は、1 件の変更と同じ権限。
+- **権限**: 分類の一覧の読み取りを、チャット・Wiki 検索・Graph 検索の権限でもできるようにした。`document_count` は「文書の分類」の画面の権限があるときだけ返し、無ければ `null`。分類の一括の変更は、1 件の変更と同じ権限。
 - **環境変数**: 変えない。
 
 ## 更新

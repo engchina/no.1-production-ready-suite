@@ -259,7 +259,7 @@ async def test_load_or_selection_failure_is_recorded(monkeypatch: MonkeyPatch, b
 async def test_guides_are_skipped_when_off_basic_or_files_are_selected(
     monkeypatch: MonkeyPatch, oracle: FakeKnowledgeOracle
 ) -> None:
-    """OFF・画面の RAG 検索・ファイルを選んだ質問では、業務ガイドを使わない（D-7188 を保つ）。"""
+    """OFF・画面の RAG 検索・ファイルか分類で絞った質問では、業務ガイドを使わない（D-7188）。"""
 
     async def forbidden(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("業務ガイドを処理しない")
@@ -272,6 +272,9 @@ async def test_guides_are_skipped_when_off_basic_or_files_are_selected(
     for files in (
         {"filters": {"include_document_ids": '["doc-1"]'}},
         {"required_document_ids": ["doc-1"]},
+        # 分類で絞った質問も同じ扱い（D-7271）。
+        {"filters": {"large_category": "経理"}},
+        {"filters": {"middle_category": '[["経理", "申請"]]'}},
     ):
         _, settings, _, _ = await resolve(_request(**files), get_settings())
         assert settings.rag_support_guide_enabled is False
