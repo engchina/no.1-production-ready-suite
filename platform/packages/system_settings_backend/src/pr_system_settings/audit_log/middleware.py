@@ -17,6 +17,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
+from typing import Any
 
 from fastapi import Request
 from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
@@ -56,7 +57,7 @@ class AuditLogMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        target = AuditTarget()
+        target = AuditTarget(request=Request(scope))
         token = audit_target_var.set(target)
         started = datetime.now(UTC)
         status: int | None = None
@@ -112,6 +113,9 @@ class AuditLogMiddleware:
         if event is MCP_EVENT and not denied and (api_key is None or not target.target_name):
             # Agent からの呼び出し（サービストークン）と、接続の手順（initialize・tools/list）。
             return None
+        success = status is not None and status < HTTPStatus.BAD_REQUEST and not target.failed
+        if not denied and (target.recorded == "failure" or (target.recorded and success)):
+            return None  # 業務の処理が、同じ操作の詳しい行を書いた
         if not denied and (event is None or (user is None and event is not LOGIN_EVENT)):
             return None
         # 署名つき URL の `{token}` は読む資格そのものなので、対象の ID に使わない。
@@ -128,7 +132,6 @@ class AuditLogMiddleware:
             )
             event = AuditEvent("access", "denied", event.screen if event else "", DENIED_OPERATION)
         assert event is not None  # nosec B101 - 上の分岐で None は返している
-        success = status is not None and status < HTTPStatus.BAD_REQUEST and not target.failed
         return AuditLogEntry(
             occurred_at=started,
             category=event.category,
@@ -140,12 +143,30 @@ class AuditLogMiddleware:
             target_name=target_name,
             result="success" if success else "failure",
             http_status=status,
-            user_uuid=getattr(user, "user_uuid", ""),
-            login_user_id=getattr(user, "login_user_id", ""),
-            user_name=getattr(user, "display_name", ""),
-            api_key_name=getattr(api_key, "name", ""),
-            client_ip=request.client.host if request.client else "",
-            http_method=request.method,
-            route=route,
-            request_id=str(getattr(request.state, "request_id", "") or ""),
+            **request_fields(request),
         )
+
+
+def request_fields(request: Request) -> dict[str, Any]:
+    """要求から分かる項目（だれが・どこから・どの API で）。"""
+    user = getattr(request.state, "principal", None) or getattr(
+        request.state, "audit_login_user", None
+    )
+    return {
+        "user_uuid": getattr(user, "user_uuid", ""),
+        "login_user_id": getattr(user, "login_user_id", ""),
+        "user_name": getattr(user, "display_name", ""),
+        "api_key_name": getattr(getattr(request.state, "api_key", None), "name", ""),
+        "client_ip": request.client.host if request.client else "",
+        "http_method": request.method,
+        "route": permission_route_path(request),
+        "request_id": str(getattr(request.state, "request_id", "") or ""),
+    }
+
+
+def current_request_fields() -> dict[str, Any]:
+    """今の要求の項目。要求の外（背景の処理）では、API の無い行にする。"""
+    target = audit_target_var.get()
+    if target is None or target.request is None or "route" not in target.request.scope:
+        return {"http_method": "-", "route": "-"}
+    return request_fields(target.request)

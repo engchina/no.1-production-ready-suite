@@ -512,7 +512,12 @@ export {
 // 監査ログ（3 製品で 1 つの記録。#7231）
 export { AuditLogPage, type AuditLogPageProps } from "./audit-log/AuditLogPage";
 export { AUDIT_LOG_MESSAGES } from "./audit-log/messages";
-export { type AuditLogApi, type AuditLogItem, type AuditLogPage as AuditLogPageData } from "./audit-log/types";
+export {
+  type AuditLogApi,
+  type AuditLogDetail,
+  type AuditLogItem,
+  type AuditLogPage as AuditLogPageData,
+} from "./audit-log/types";
 export { usePageViewRecorder } from "./audit-log/usePageViewRecorder";
 export { TraceRecordingSettingsPage, type TraceRecordingSettingsPageProps } from "./trace-recording/TraceRecordingSettingsPage";
 export { TRACE_RECORDING_SETTINGS_MESSAGES } from "./trace-recording/messages";

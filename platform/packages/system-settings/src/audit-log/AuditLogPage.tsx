@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
-import { ClipboardList, Download, LogIn, RefreshCw } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ClipboardList, Download, LogIn, RefreshCw, Wrench } from "lucide-react";
 import {
   ApiErrorState,
   Button,
@@ -35,6 +35,8 @@ import {
 } from "@production-ready/ui";
 
 import { usePersistedListPaging } from "../lists/listPaging";
+import { AuditLogDetailSheet } from "./AuditLogDetailSheet";
+import { auditDuration, auditSqlSummary } from "./format";
 import { AUDIT_LOG_MESSAGES as m } from "./messages";
 import {
   AUDIT_LOG_ACCESS_ACTIONS,
@@ -118,8 +120,8 @@ function toApiFilters(category: AuditLogCategory, state: FilterState): AuditLogF
   return {
     category,
     ...periodRange(state),
-    product: state.product === "all" ? undefined : state.product,
-    action: category === "operation" || state.action === "all" ? undefined : state.action,
+    product: category === "ai" || state.product === "all" ? undefined : state.product,
+    action: category !== "access" || state.action === "all" ? undefined : state.action,
     result: state.result === "all" ? undefined : state.result,
     keyword: state.keyword || undefined,
   };
@@ -174,7 +176,38 @@ function userSummary(item: AuditLogItem) {
   return item.api_key_name ? `${user}、${m.apiKey.replace("{name}", item.api_key_name)}` : user;
 }
 
-function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
+const LIST_LABELS: Record<AuditLogCategory, string> = {
+  access: m.listAccess,
+  operation: m.listOperation,
+  ai: m.listAi,
+};
+
+/** ツールを使った業務 Agent と、その実行（Agent では実行履歴の詳細へ移れる）。 */
+function RunCell({ item, runHref }: { item: AuditLogItem; runHref?: (runId: string) => string }) {
+  return (
+    <>
+      <span className="block break-words text-fg">{item.target_name || m.none}</span>
+      {item.target_id && runHref ? (
+        <Link
+          to={runHref(item.target_id)}
+          aria-label={m.openRun.replace("{id}", item.target_id)}
+          className="inline-flex min-h-6 max-w-full items-center font-mono text-xs text-accent-fg underline underline-offset-2"
+        >
+          <IdentifierText value={item.target_id} inAccessibleName />
+        </Link>
+      ) : item.target_id ? (
+        <span className="block font-mono text-xs text-fg-muted">
+          <IdentifierText value={item.target_id} />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function columns(
+  category: AuditLogCategory,
+  { runHref, onOpenDetail }: { runHref?: (runId: string) => string; onOpenDetail: (item: AuditLogItem) => void }
+): DataTableColumn<AuditLogItem>[] {
   const all: (DataTableColumn<AuditLogItem> | null)[] = [
     {
       key: "occurred_at",
@@ -185,10 +218,24 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
     },
     {
       key: "operation",
-      header: m.columnOperation,
+      header: category === "ai" ? m.columnTool : m.columnOperation,
       rowHeader: true,
       className: "md:min-w-36",
-      render: (item) => <span className="break-words font-medium text-fg">{item.operation}</span>,
+      render: (item) => {
+        const sql = auditSqlSummary(item);
+        return (
+          <>
+            <span className="block break-words font-medium text-fg">{item.operation}</span>
+            {sql ? <span className="block break-words text-xs font-normal text-fg-muted">{sql}</span> : null}
+            {item.detail.tool_name ? (
+              <IdentifierText
+                value={item.detail.tool_name}
+                className="block font-mono text-xs font-normal text-fg-muted"
+              />
+            ) : null}
+          </>
+        );
+      },
     },
     category === "operation"
       ? {
@@ -200,14 +247,22 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
           renderSummary: (item) => item.screen || null,
         }
       : null,
-    {
-      key: "target",
-      header: m.columnTarget,
-      narrow: "summary",
-      className: "md:min-w-40",
-      render: (item) => <TargetCell item={item} />,
-      renderSummary: (item) => nameWithId(item.target_name, item.target_id) || null,
-    },
+    category === "ai"
+      ? {
+          key: "run",
+          header: m.columnAgent,
+          narrow: "summary",
+          className: "md:min-w-40",
+          render: (item) => <RunCell item={item} runHref={runHref} />,
+        }
+      : {
+          key: "target",
+          header: m.columnTarget,
+          narrow: "summary",
+          className: "md:min-w-40",
+          render: (item) => <TargetCell item={item} />,
+          renderSummary: (item) => nameWithId(item.target_name, item.target_id) || null,
+        },
     {
       key: "user",
       header: m.columnUser,
@@ -216,13 +271,15 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
       render: (item) => <UserCell item={item} />,
       renderSummary: userSummary,
     },
-    {
-      key: "product",
-      header: m.columnProduct,
-      narrow: "summary",
-      className: "whitespace-nowrap text-fg",
-      render: (item) => PRODUCT_LABELS[item.product],
-    },
+    category === "ai"
+      ? null
+      : {
+          key: "product",
+          header: m.columnProduct,
+          narrow: "summary",
+          className: "whitespace-nowrap text-fg",
+          render: (item) => PRODUCT_LABELS[item.product],
+        },
     {
       key: "result",
       header: m.columnResult,
@@ -231,15 +288,44 @@ function columns(category: AuditLogCategory): DataTableColumn<AuditLogItem>[] {
         <StatusBadge variant={item.result === "success" ? "success" : "danger"} label={RESULT_LABELS[item.result]} />
       ),
     },
-    {
-      key: "client_ip",
-      header: m.columnClientIp,
-      narrow: "summary",
-      summaryLabel: true,
-      className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
-      render: (item) => item.client_ip || m.none,
-      renderSummary: (item) => item.client_ip || null,
-    },
+    category === "ai"
+      ? {
+          key: "duration",
+          header: m.columnDuration,
+          align: "right",
+          narrow: "summary",
+          summaryLabel: true,
+          className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
+          render: (item) => auditDuration(item) ?? m.none,
+          renderSummary: (item) => auditDuration(item),
+        }
+      : {
+          key: "client_ip",
+          header: m.columnClientIp,
+          narrow: "summary",
+          summaryLabel: true,
+          className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
+          render: (item) => item.client_ip || m.none,
+          renderSummary: (item) => item.client_ip || null,
+        },
+    category === "operation"
+      ? {
+          key: "actions",
+          header: <span className="sr-only">{m.columnActions}</span>,
+          align: "right",
+          render: (item) =>
+            item.action === "admin_sql" ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={m.openDetailLabel.replace("{operation}", item.operation)}
+                onClick={() => onOpenDetail(item)}
+              >
+                {m.openDetail}
+              </Button>
+            ) : null,
+        }
+      : null,
   ];
   return all.filter((column) => column !== null);
 }
@@ -255,17 +341,20 @@ function saveCsv(blob: Blob, fileName: string) {
 
 export interface AuditLogPageProps {
   api: AuditLogApi;
+  /** ツールを使った実行の詳細の path。実行履歴を持つ Agent だけが渡す（RAG・NL2SQL は ID だけを出す）。 */
+  runHref?: (runId: string) => string;
 }
 
 /**
  * 監査ログ（「運用設定」の下。3 製品共通。#7231）。どの製品から開いても 3 製品分の記録を見られる。
- * 「アクセス」と「操作」は同じ一覧で、種類の絞り込みと画面の列だけが違う。
+ * 「アクセス」「操作」「AI の実行」は同じ一覧で、絞り込みと列だけが違う（#7232）。
  */
-export function AuditLogPage({ api }: AuditLogPageProps) {
+export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("tab");
   const category = AUDIT_LOG_CATEGORIES.find((value) => value === requested) ?? "access";
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [detailItem, setDetailItem] = useState<AuditLogItem | null>(null);
   const { page, pageSize, setPage, setPageSize } = usePersistedListPaging("auditLogs");
   const offset = (page - 1) * pageSize;
 
@@ -320,7 +409,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
 
   const activeFilterCount = [
     isFilterActive(filters.period, DEFAULT_PERIOD),
-    isFilterActive(filters.product, "all"),
+    category !== "ai" && isFilterActive(filters.product, "all"),
     isFilterActive(filters.action, "all"),
     isFilterActive(filters.result, "all"),
   ].filter(Boolean).length;
@@ -357,6 +446,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
             items={[
               { id: "access", label: m.tabAccess, icon: LogIn },
               { id: "operation", label: m.tabOperation, icon: ClipboardList },
+              { id: "ai", label: m.tabAi, icon: Wrench },
             ]}
           />
         }
@@ -365,7 +455,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
         <TabPanel idPrefix={TAB_ID_PREFIX} id={category} value={category}>
           <Card className="min-w-0">
             <CardHeader>
-              <CardTitle>{category === "access" ? m.listAccess : m.listOperation}</CardTitle>
+              <CardTitle>{LIST_LABELS[category]}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <ListToolbar
@@ -402,13 +492,15 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
                         onChange={(range) => change(range)}
                       />
                     ) : null}
-                    <FilterSelect<AuditLogProduct | "all">
-                      id="audit-log-product"
-                      label={m.filterProduct}
-                      value={filters.product}
-                      options={options(PRODUCT_LABELS, AUDIT_LOG_PRODUCTS)}
-                      onValueChange={(product) => change({ product })}
-                    />
+                    {category === "ai" ? null : (
+                      <FilterSelect<AuditLogProduct | "all">
+                        id="audit-log-product"
+                        label={m.filterProduct}
+                        value={filters.product}
+                        options={options(PRODUCT_LABELS, AUDIT_LOG_PRODUCTS)}
+                        onValueChange={(product) => change({ product })}
+                      />
+                    )}
                     {category === "access" ? (
                       <FilterSelect<AuditLogAction | "all">
                         id="audit-log-action"
@@ -458,7 +550,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
               ) : (
                 <>
                   <DataTable
-                    columns={columns(category)}
+                    columns={columns(category, { runHref, onOpenDetail: setDetailItem })}
                     rows={periodInvalid ? [] : (logs.data?.items ?? [])}
                     getRowKey={(item) => item.log_id}
                     empty={empty}
@@ -466,7 +558,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
                     visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
                     growToViewport
                     tableClassName="w-full md:min-w-[60rem]"
-                    scrollAriaLabel={category === "access" ? m.listAccess : m.listOperation}
+                    scrollAriaLabel={LIST_LABELS[category]}
                     testId="audit-log-table"
                   />
                   {periodInvalid ? null : (
@@ -487,6 +579,7 @@ export function AuditLogPage({ api }: AuditLogPageProps) {
             </CardContent>
           </Card>
         </TabPanel>
+        <AuditLogDetailSheet api={api} item={detailItem} onClose={() => setDetailItem(null)} />
       </PageBody>
     </>
   );

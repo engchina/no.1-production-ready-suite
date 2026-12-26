@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import importlib
+import json
 import threading
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from uuid import uuid4
@@ -16,8 +17,11 @@ from ..auth.errors import SecurityApiError
 AUDIT_LOG_TABLE = "PLATFORM_AUDIT_LOGS"
 AUDIT_LOG_TABLES: tuple[str, ...] = (AUDIT_LOG_TABLE,)
 
-AuditCategory = Literal["access", "operation"]
-AuditAction = Literal["login", "logout", "page_view", "denied", "mcp", "operation"]
+# `ai` は AI の実行（Agent のツールの実行。#7232）。
+AuditCategory = Literal["access", "operation", "ai"]
+AuditAction = Literal[
+    "login", "logout", "page_view", "denied", "mcp", "operation", "admin_sql", "tool_call"
+]
 AuditResult = Literal["success", "failure"]
 AuditProduct = Literal["rag", "nl2sql", "agent"]
 type ConnectionFactory = Callable[[], AbstractContextManager[Any]]
@@ -54,6 +58,12 @@ AUDIT_LOG_DDL: tuple[str, ...] = (
     """,
     "CREATE INDEX IX_PLATFORM_AUDIT_LOGS_CATEGORY ON PLATFORM_AUDIT_LOGS (CATEGORY, OCCURRED_AT)",
     "CREATE INDEX IX_PLATFORM_AUDIT_LOGS_OCCURRED ON PLATFORM_AUDIT_LOGS (OCCURRED_AT)",
+    # 詳しい行の項目（#7232）。DETAIL_JSON は閲覧者に見せる。RESTRICTED_JSON（SQL の全文・理由・
+    # エラーの本文）は業務データの値を含むことがあるので、system_admin だけが読める。
+    "ALTER TABLE PLATFORM_AUDIT_LOGS ADD (DETAIL_JSON CLOB "
+    "CONSTRAINT CK_PLATFORM_AUDIT_LOGS_DETAIL CHECK (DETAIL_JSON IS JSON))",
+    "ALTER TABLE PLATFORM_AUDIT_LOGS ADD (RESTRICTED_JSON CLOB "
+    "CONSTRAINT CK_PLATFORM_AUDIT_LOGS_RESTRICTED CHECK (RESTRICTED_JSON IS JSON))",
 )
 
 # 列の幅（bytes）。日本語は 1 文字 3 bytes（絵文字などは 4 bytes）なので bytes で切る。
@@ -98,21 +108,41 @@ class AuditLogEntry:
     api_key_name: str = ""
     client_ip: str = ""
     request_id: str = ""
+    detail: Mapping[str, Any] = field(default_factory=dict)
+    restricted: Mapping[str, Any] = field(default_factory=dict)
+    # 一覧で読んだ行は `restricted` を持たないので、有るかだけを残す。
+    has_restricted: bool = False
     log_id: str = field(default_factory=lambda: str(uuid4()))
 
     def row(self) -> dict[str, Any]:
         """DB の 1 行（列の幅に収め、日時は UTC の時間帯なしにする）。"""
-        values = asdict(self)
+        values = {name: getattr(self, name) for name in _COLUMNS}
+        for name in _JSON_COLUMNS:
+            content = getattr(self, name)
+            values[f"{name}_json"] = (
+                json.dumps(content, ensure_ascii=False, default=str) if content else None
+            )
         for name, limit in _MAX_BYTES.items():
             values[name] = _truncate_bytes(values[name].replace("\x00", ""), limit) or None
         values["occurred_at"] = _utc_naive(self.occurred_at)
         return values
 
 
-_COLUMNS: tuple[str, ...] = tuple(item.name for item in fields(AuditLogEntry))
+_JSON_COLUMNS: tuple[str, ...] = ("detail", "restricted")
+_COLUMNS: tuple[str, ...] = tuple(
+    item.name
+    for item in fields(AuditLogEntry)
+    if item.name not in (*_JSON_COLUMNS, "has_restricted")
+)
+_INSERT_COLUMNS = (*_COLUMNS, *(f"{name}_json" for name in _JSON_COLUMNS))
 _INSERT_SQL = (
-    f"INSERT INTO {AUDIT_LOG_TABLE} ({', '.join(name.upper() for name in _COLUMNS)}) "  # nosec B608
-    f"VALUES ({', '.join(':' + name for name in _COLUMNS)})"
+    f"INSERT INTO {AUDIT_LOG_TABLE} "  # nosec B608
+    f"({', '.join(name.upper() for name in _INSERT_COLUMNS)}) "
+    f"VALUES ({', '.join(':' + name for name in _INSERT_COLUMNS)})"
+)
+_SELECT_LIST = (
+    f"{', '.join(name.upper() for name in _COLUMNS)}, DETAIL_JSON, "
+    "CASE WHEN RESTRICTED_JSON IS NULL THEN 0 ELSE 1 END"
 )
 _PURGE_SQL = f"DELETE FROM {AUDIT_LOG_TABLE} WHERE OCCURRED_AT < :cutoff AND ROWNUM <= :batch"  # nosec B608
 
@@ -150,6 +180,7 @@ class AuditLogStore(Protocol):
         self, query: AuditLogQuery, *, limit: int, offset: int
     ) -> tuple[list[AuditLogEntry], int]: ...
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]: ...
+    def get(self, log_id: str) -> AuditLogEntry | None: ...
     def purge(self, cutoff: datetime) -> int: ...
 
 
@@ -184,13 +215,22 @@ class InMemoryAuditLogStore:
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]:
         with self._lock:
             matched = [entry for entry in self.entries if self._matches(entry, query)]
-        return iter(sorted(matched, key=lambda e: (e.occurred_at, e.log_id), reverse=True))
+        matched.sort(key=lambda e: (e.occurred_at, e.log_id), reverse=True)
+        # DB と同じく、一覧では中身を渡さず、有るかだけを返す。
+        return (
+            replace(entry, restricted={}, has_restricted=bool(entry.restricted))
+            for entry in matched
+        )
 
     def search(
         self, query: AuditLogQuery, *, limit: int, offset: int
     ) -> tuple[list[AuditLogEntry], int]:
         matched = list(self.iterate(query))
         return matched[offset : offset + limit], len(matched)
+
+    def get(self, log_id: str) -> AuditLogEntry | None:
+        with self._lock:
+            return next((entry for entry in self.entries if entry.log_id == log_id), None)
 
     def purge(self, cutoff: datetime) -> int:
         with self._lock:
@@ -238,6 +278,19 @@ def _timestamp_sizes(names: Iterable[str]) -> dict[str, Any]:
     return {name: timestamp for name in names}
 
 
+def _clob_sizes() -> dict[str, Any]:
+    # SQL の全文は 32KB を超えることがあるので CLOB で渡す。
+    clob = importlib.import_module("oracledb").DB_TYPE_CLOB
+    return {f"{name}_json": clob for name in _JSON_COLUMNS}
+
+
+def _json_object(value: Any) -> dict[str, Any]:
+    # `IS JSON` の列は、driver が dict にして返すことがある。
+    text = value.read() if hasattr(value, "read") else value
+    loaded = json.loads(text) if isinstance(text, (str, bytes)) and text else text
+    return loaded if isinstance(loaded, dict) else {}
+
+
 class OracleAuditLogStore:
     """`PLATFORM_AUDIT_LOGS`。`connection_factory` は製品の接続 pool から借りる。"""
 
@@ -247,7 +300,7 @@ class OracleAuditLogStore:
     def append(self, entries: Sequence[AuditLogEntry]) -> None:
         # 書き手（AuditLog）が失敗を扱うので、例外は変えずに返す。
         with self._connection_factory() as connection, connection.cursor() as cursor:
-            cursor.setinputsizes(**_timestamp_sizes(("occurred_at",)))
+            cursor.setinputsizes(**_timestamp_sizes(("occurred_at",)), **_clob_sizes())
             try:
                 cursor.executemany(_INSERT_SQL, [entry.row() for entry in entries])
             except Exception as exc:
@@ -285,7 +338,7 @@ class OracleAuditLogStore:
             **_timestamp_sizes(name for name in binds if name.startswith("occurred_"))
         )
         cursor.execute(
-            f"SELECT {', '.join(name.upper() for name in _COLUMNS)} "  # nosec B608
+            f"SELECT {_SELECT_LIST} "  # nosec B608
             f"FROM {AUDIT_LOG_TABLE} WHERE {where} "
             f"ORDER BY OCCURRED_AT DESC, LOG_ID DESC{suffix}",
             {**binds, **extra},
@@ -294,7 +347,9 @@ class OracleAuditLogStore:
 
     @staticmethod
     def _entry(row: Sequence[Any]) -> AuditLogEntry:
-        values = dict(zip(_COLUMNS, row, strict=True))
+        values = dict(zip(_COLUMNS, row, strict=False))
+        values["detail"] = _json_object(row[len(_COLUMNS)])
+        values["has_restricted"] = bool(row[len(_COLUMNS) + 1])
         values["occurred_at"] = values["occurred_at"].replace(tzinfo=UTC)
         for name in _MAX_BYTES:
             values[name] = values[name] or ""
@@ -327,6 +382,18 @@ class OracleAuditLogStore:
             cursor.arraysize = 1000
             for row in self._select(cursor, query, "", {}):
                 yield self._entry(row)
+
+    def get(self, log_id: str) -> AuditLogEntry | None:
+        with self._reading() as cursor:
+            cursor.execute(
+                f"SELECT {_SELECT_LIST}, RESTRICTED_JSON "  # nosec B608
+                f"FROM {AUDIT_LOG_TABLE} WHERE LOG_ID = :log_id",
+                {"log_id": log_id},
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return replace(self._entry(row), restricted=_json_object(row[-1]))
 
     def purge(self, cutoff: datetime, *, batch: int = 5000) -> int:
         deleted = 0

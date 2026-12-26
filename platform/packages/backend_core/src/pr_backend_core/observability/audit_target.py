@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(slots=True)
@@ -20,6 +21,11 @@ class AuditTarget:
     target_name: str = ""
     # HTTP の status では分からない失敗（MCP のツールのエラーは HTTP 200 で返る）。
     failed: bool = False
+    # 今の要求（starlette の Request）。詳しい行を書く処理が、利用者・IP・route を読む。
+    request: Any = None
+    # 業務の処理が詳しい行（管理 SQL など）を書いたので、要求の行を重ねない（#7232）。
+    # 値はその行の結果で、成功の後に要求が失敗したら、失敗の行も残す。
+    recorded: str = ""
 
 
 audit_target_var: ContextVar[AuditTarget | None] = ContextVar("audit_target", default=None)

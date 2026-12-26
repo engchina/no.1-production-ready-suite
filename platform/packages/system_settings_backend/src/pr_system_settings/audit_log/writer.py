@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
+from pr_backend_core.observability.audit_target import audit_target_var
 from pr_backend_core.oracle_errors import is_oracle_connection_error, oracle_error_codes
 
 from .records import AuditLogEntry, AuditLogQuery, AuditLogStore, InMemoryAuditLogStore
@@ -55,6 +56,13 @@ class AuditLog:
             _log_lost(1, "queue_full")
             return
         self._ensure_started()
+
+    def record_now(self, entry: AuditLogEntry) -> None:
+        """その場で書き、書けなければ例外にする（残せないなら操作を失敗にする管理 SQL の監査）。"""
+        self.store.append([entry])
+        target = audit_target_var.get()
+        if target is not None:
+            target.recorded = entry.result
 
     def _ensure_started(self) -> None:
         # 最初の記録のときに始める（gunicorn の fork の後に、worker ごとに 1 本になる）。
@@ -131,6 +139,9 @@ class AuditLog:
 
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]:
         return self.store.iterate(query)
+
+    def get(self, log_id: str) -> AuditLogEntry | None:
+        return self.store.get(log_id)
 
 
 def _error_fields(exc: Exception) -> dict[str, object]:

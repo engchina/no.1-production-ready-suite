@@ -30,7 +30,10 @@ from pr_system_settings.audit_log.events import (
     operation,
     unnamed_routes,
 )
-from pr_system_settings.audit_log.middleware import AuditLogMiddleware
+from pr_system_settings.audit_log.middleware import (
+    AuditLogMiddleware,
+    current_request_fields,
+)
 from pr_system_settings.audit_log.records import (
     AUDIT_LOG_DDL,
     AuditLogEntry,
@@ -215,6 +218,12 @@ class _Harness:
         @app.post("/api/items/broken")
         def broken() -> None:
             raise RuntimeError("合成の失敗")
+
+        @app.post("/api/items/detailed")
+        def detailed() -> None:
+            self.service.audit_log.record_now(
+                _entry(operation="管理 SQL を実行", **current_request_fields())
+            )
 
         @app.post("/api/items/{item_id}")
         def update(item_id: str, name: str = "") -> dict[str, str]:
@@ -502,6 +511,50 @@ def test_csv_has_every_row_and_no_formula(harness: _Harness) -> None:
     assert harness.entries[-1].operation == "CSV を出力"
 
 
+def test_restricted_text_is_only_for_the_system_admin(harness: _Harness) -> None:
+    """SQL の全文などは、一覧・CSV に出さず、詳細でも system_admin だけに返す（#7232）。"""
+    secret = "SELECT 合成の列 FROM SYNTHETIC_TABLE"
+    entry = _entry(
+        action="admin_sql",
+        detail={"statement_types": ["SELECT"], "affected_rows": 3, "duration_ms": 12},
+        restricted={"sql": secret},
+    )
+    harness.service.audit_log.store.append([entry])
+    path = f"/api/audit-logs/{entry.log_id}"
+    harness.login()
+    listed = harness.client.get("/api/audit-logs", params={"category": "operation"})
+    exported = harness.client.get("/api/audit-logs/export.csv", params={"category": "operation"})
+    shown = harness.client.get(path)
+    assert secret not in listed.text + exported.text + shown.text
+    (item,) = listed.json()["data"]["items"]
+    assert (item["detail"]["affected_rows"], item["has_restricted"]) == (3, True)
+    (row,) = csv.DictReader(io.StringIO(exported.text.lstrip("\ufeff")))
+    assert (row["SQL の種類"], row["影響行数"], row["所要時間（ミリ秒）"]) == ("SELECT", "3", "12")
+    data = shown.json()["data"]
+    assert (data["restricted"], data["has_restricted"]) == (None, True)
+    assert harness.client.get("/api/audit-logs/unknown").status_code == 404
+    harness.login("system_admin", "Configured123A")
+    assert harness.client.get(path).json()["data"]["restricted"] == {"sql": secret}
+
+
+def test_a_detailed_row_replaces_the_request_row(harness: _Harness) -> None:
+    harness.login()
+    before = len(harness.entries)
+    assert harness.client.post("/api/items/detailed").status_code == 200
+    (entry,) = harness.entries[before:]
+    assert (entry.operation, entry.login_user_id, entry.route) == (
+        "管理 SQL を実行",
+        "employee01",
+        "/items/detailed",
+    )
+
+
+def test_a_detailed_row_that_cannot_be_written_is_an_error() -> None:
+    log = AuditLog(_FlakyStore(RuntimeError("ORA-01653"), failures=1), retention_days=lambda: 0)
+    with pytest.raises(RuntimeError):
+        log.record_now(_entry())
+
+
 def test_unnamed_routes_reports_missing_and_stale_rows() -> None:
     paths: dict[str, dict[str, object]] = {
         "/api/new": {"post": {}, "get": {}},
@@ -536,6 +589,9 @@ class _FlakyStore:
         raise NotImplementedError
 
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]:
+        raise NotImplementedError
+
+    def get(self, log_id: str) -> AuditLogEntry | None:
         raise NotImplementedError
 
 
@@ -596,7 +652,9 @@ def test_row_fits_the_columns_in_bytes() -> None:
 
 def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> None:
     # この package の環境には oracledb が無い（製品が持つ）。型の名前だけを差し込む。
-    monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP=object()))
+    monkeypatch.setitem(
+        sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP=object(), DB_TYPE_CLOB=object())
+    )
     statements: list[tuple[str, dict[str, Any]]] = []
 
     class Cursor:
@@ -639,11 +697,18 @@ def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_ddl_only_adds_objects() -> None:
-    assert all(statement.split()[0] == "CREATE" for statement in AUDIT_LOG_DDL)
+    # 3 製品が起動・配備のたびに流すので、列の追加までにする（消す・変える文を入れない）。
+    assert all(
+        statement.split()[0] == "CREATE"
+        or statement.startswith("ALTER TABLE PLATFORM_AUDIT_LOGS ADD (")
+        for statement in AUDIT_LOG_DDL
+    )
 
 
 def test_a_resent_batch_is_already_written(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP=object()))
+    monkeypatch.setitem(
+        sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP=object(), DB_TYPE_CLOB=object())
+    )
     calls: list[str] = []
 
     class Cursor:
