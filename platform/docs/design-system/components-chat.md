@@ -551,6 +551,46 @@ import { ChatAnswer, ChatPendingTurn, ChatTurn } from "@production-ready/ui";
 
 ---
 
+## ChatQuestionActions / useChatQuestionRetry — **新規**（#7236）
+
+質問の吹き出しの下の「編集してやり直す」と、分かれた質問の切り替え（3 製品共通。D-7236）。文言は部品が持つ。
+
+```tsx
+const retry = useChatQuestionRetry({
+  edit, setEdit,                       // 作業状態に置く（isChatQuestionEdit で確かめて読む）
+  conversationId, draft, setDraft, modelChoice, setModelChoice,
+  attachments: chatAttachments.sent,   // useChatComposerAttachments の戻り値
+  composerRef,
+  onCancel,                            // 製品だけの入力の設定を戻す
+});
+
+<ChatTurn
+  question={turn.question}
+  questionActions={
+    <ChatQuestionActions
+      turnId={turn.id}
+      onEdit={readOnly ? undefined : () => retry.start({ turnId: turn.id, parentId: previousTurn?.id ?? null, question: turn.question })}
+      previousId={turn.previousBranchId}
+      nextId={turn.nextBranchId}
+      onSwitch={switchBranch}
+    />
+  }
+/>
+<ChatComposer notices={<CombinedBanner items={[retry.notice]} />} … />
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 編集は吹き出しの中ではなく入力欄で行う | 添付・モデル・設定の行をそのまま使え、375px でも幅が足りる |
+| 編集の前に書いていた質問は、送った後・やめた後に入力欄へ戻す | 書きかけの質問を失わない |
+| 送るときは `retry.edit.parentId` に新しい質問を付け、`turnsBeforeRetry` で編集した質問とその後を画面から外す | 送信中・失敗のときも、文脈に入る往復だけを見せる |
+| 送ったら `sent()`、受け付けられなかったら `resume()`、会話や分岐を移るときは `leave()` | 編集していた質問を、別の会話の質問として送らない |
+| 切り替えは前後の矢印だけ（端は無効）。番号は出さない。切り替えた後は、切り替えた先の質問の同じボタンにフォーカスを戻す（`focusChatBranchSwitch`） | 分岐の数を追う必要は無い。切り替える前のボタンは画面から消える |
+
+- 単体テストは `packages/ui/tests/chat-question-retry.test.tsx`。会話の API の mock は `packages/ui/e2e/chat-branch-scenario.ts`。
+
+---
+
 ## ChatGuardrailNotice / isGuardrailBlockedError — **新規**（#5191）
 
 安全チェック（OCI Guardrails）が止めた質問の、回答の場所の案内（3 製品共通）。振る舞いの規則は messaging.md §11.3。

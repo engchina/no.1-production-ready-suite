@@ -200,6 +200,20 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 - **compaction（要約）はしない**: 古い往復の要約（OpenAI の `SummarizingSession`、OCI の会話の compaction）は、1 回ごとに LLM の呼び出しが増え、要約の誤りが後に残るため今回は入れない（残課題）。
 - テストは `platform/packages/backend_core/tests/test_chat_history.py`（予算・切り詰め・0 で無効・タグの無害化）と、各製品のチャットのテスト。
 
+## チャットの会話の分岐（#7236）
+
+過去の質問をやり直した会話は、往復の木になる（[D-7236](../../docs/decisions/D-7236-chat-question-retry-branches.md)）。木の読み方は `pr_backend_core.chat_branches.ChatBranches` に 1 つだけ置く。`(往復の ID, 親の ID)` を作った順に渡し、親の無い行（この機能より前の往復）は直前の往復に続くものとして読む。会話の最初の質問のやり直しは `CHAT_BRANCH_ROOT`（`"root"`）を親にする。
+
+| 製品 | 往復の親 | 最後に使った分岐 | 分岐の取得・切り替え |
+|---|---|---|---|
+| RAG | `rag_messages.parent_message_id` | `rag_conversations.active_message_id` | `GET /api/chat/conversations/{id}?message_id=`・`POST …/branch`（`message_id`） |
+| NL2SQL | ジョブの `previous_job_id`（最初の質問は `retry_conversation_id`） | 先頭のジョブ | `GET /api/nl2sql/chats/{id}?job_id=`・`POST …/branch`（`job_id`） |
+| Agent | Run の `thread_parent_run_id`（送信は `parent_run_id`） | 最初の Run の metadata | `GET /api/threads/{id}?run_id=`・`POST …/branch`（`run_id`） |
+
+- 会話の前の往復を使う処理（モデルへの文脈・確認への回答・外した資料・添付・作ったファイル）は、`path(末端)` の往復だけを読む。
+- ID を付けた取得は保存する分岐を変えない（取り直し・閲覧だけの会話・実行の詳細からのリンク）。変えるのは送信と `POST …/branch` だけで、どちらも会話の持ち主だけ（`can_add_user_content`）。
+- 親を渡さない送信（MCP の続きの質問）は、最後に使った分岐に付く。
+
 ## チャットの「会話の履歴」の期間（#2340）
 
 4 つのチャット（RAG チャット・NL2SQL チャット・NL2SQL DB 管理チャット・Agent チャット）の左の「会話の履歴」は、最後の更新が直近 N 日の会話だけを出す。期間の計算は `pr_backend_core.chat_history_window` に 1 つだけ置く。

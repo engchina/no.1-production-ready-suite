@@ -31,6 +31,8 @@ export interface ChatTurnProps {
   questionAttachments?: ChatAttachmentItem[];
   /** 添付の一覧の名前（翻訳済み。読み上げだけ）。 */
   attachmentsLabel?: string;
+  /** 質問の下の操作（`ChatQuestionActions`。編集してやり直す・分岐の切り替え。#7236）。 */
+  questionActions?: ReactNode;
   /** 質問の下（回答の入れ物 `ChatAnswer`・失敗の Banner・回答の後の操作）。 */
   children?: ReactNode;
   className?: string;
@@ -51,6 +53,7 @@ export function ChatTurn({
   questionSender,
   questionAttachments,
   attachmentsLabel,
+  questionActions,
   children,
   className,
   testId,
@@ -61,6 +64,7 @@ export function ChatTurn({
         <>
           {questionSender ? <ChatSenderLabel>{questionSender}</ChatSenderLabel> : null}
           {userContent}
+          {questionActions ? <div className="flex flex-col items-end gap-1">{questionActions}</div> : null}
         </>
       ) : (
         <ChatUserMessage
@@ -71,6 +75,7 @@ export function ChatTurn({
           attachments={questionAttachments}
           attachmentsLabel={attachmentsLabel}
           lang={questionLang}
+          actions={questionActions}
         >
           {question}
         </ChatUserMessage>

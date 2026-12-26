@@ -326,6 +326,18 @@ export {
   type ChatModelSelection,
 } from "./components/chat/chat-model-select";
 export {
+  ChatQuestionActions,
+  focusChatBranchSwitch,
+  isChatQuestionEdit,
+  turnsBeforeRetry,
+  useChatQuestionRetry,
+  type ChatQuestionActionsProps,
+  type ChatQuestionEdit,
+  type ChatQuestionRetryOptions,
+  type ChatRetryPoint,
+  type ChatRetryQuestion,
+} from "./components/chat/chat-question-retry";
+export {
   ChatReadOnlyNotice,
   DEFAULT_CHAT_READ_ONLY_NOTICE_LABELS,
   type ChatReadOnlyNoticeLabels,
@@ -364,6 +376,7 @@ export {
   type ChatAttachmentApiReference,
   type ChatAttachmentMessages,
   type ChatAttachmentUploadResult,
+  type ChatSentAttachments,
   type UseChatAttachmentsOptions,
 } from "./components/chat/use-chat-attachments";
 export {

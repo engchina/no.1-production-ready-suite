@@ -264,6 +264,14 @@ function isGone(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 404;
 }
 
+/** 編集してやり直す質問の添付（#7236）。送った添付なので、入力欄から外しても会話からは消さない。 */
+export interface ChatSentAttachments {
+  /** 入力欄に戻す（前に戻したものと入れ替える。空なら外す）。 */
+  put: (references: ChatAttachmentApiReference[]) => void;
+  /** 期限切れ・外した・添付が無効で、戻せない添付の名前。 */
+  missing: (references: readonly ChatAttachmentApiReference[]) => string[];
+}
+
 /** 入力欄の添付の文言（製品の i18n。3 製品で同じ文）。 */
 export interface ChatComposerAttachmentTexts {
   add: string;
@@ -384,13 +392,47 @@ export function useChatComposerAttachments(
   }, [request, restore]);
 
   const enabled = Boolean(limits?.enabled);
+  const [resent, setResent] = useState<ChatAttachmentApiReference[]>([]);
+  const resentItems = useMemo(
+    () => chatAttachmentItems(resent.filter((reference) => !unavailableIds.has(reference.attachment_id))),
+    [resent, unavailableIds]
+  );
+  // 送った添付として送り直したもの。受け付けられなかった質問の添付を戻すときは、編集の側（`put`）が戻す。
+  const takenResent = useRef(new Set<string>());
+  const { remove: removeAdded, putBack: putBackAdded } = attachments;
+  const removeItem = useCallback(
+    (id: string) => {
+      if (resentItems.some((item) => item.id === id)) {
+        setResent((current) => current.filter((reference) => reference.attachment_id !== id));
+      } else {
+        removeAdded(id);
+      }
+    },
+    [resentItems, removeAdded]
+  );
+  const putBack = useCallback(
+    (items: ChatAttachmentItem[]) =>
+      putBackAdded(items.filter((item) => !takenResent.current.has(item.attachmentId ?? ""))),
+    [putBackAdded]
+  );
+  const limitsLoaded = limits !== null;
+  const sentAttachments = useMemo<ChatSentAttachments>(
+    () => ({
+      put: setResent,
+      missing: (references) =>
+        references
+          .filter((reference) => (limitsLoaded && !enabled) || unavailableIds.has(reference.attachment_id))
+          .map((reference) => reference.file_name),
+    }),
+    [limitsLoaded, enabled, unavailableIds]
+  );
   const composer = useMemo<ChatComposerAttachments | undefined>(
     () =>
       enabled && limits
         ? {
-            items: attachments.items,
+            items: [...resentItems, ...attachments.items],
             onAddFiles: attachments.add,
-            onRemove: attachments.remove,
+            onRemove: removeItem,
             accept: limits.accept.join(","),
             hint: textsRef.current.hint({
               size: formatAttachmentSize(limits.max_bytes),
@@ -406,17 +448,19 @@ export function useChatComposerAttachments(
             },
           }
         : undefined,
-    [enabled, limits, attachments.items, attachments.add, attachments.remove]
+    [enabled, limits, resentItems, attachments.items, attachments.add, removeItem]
   );
 
   /** 送信に使う添付を取り出し、入力欄から外す（送った質問の下に出す）。 */
   const take = useCallback((): { ids: string[]; items: ChatAttachmentItem[] } => {
     if (!enabled) return { ids: [], items: [] };
-    const items = attachments.readyItems.map((item) => ({ ...item }));
-    const ids = attachments.readyIds;
-    if (ids.length) attachments.clear();
+    const items = [...resentItems, ...attachments.readyItems.map((item) => ({ ...item }))];
+    const ids = [...resentItems.map((item) => item.id), ...attachments.readyIds];
+    takenResent.current = new Set(resentItems.map((item) => item.id));
+    if (resentItems.length) setResent([]);
+    if (attachments.readyIds.length) attachments.clear();
     return { ids, items };
-  }, [enabled, attachments]);
+  }, [enabled, attachments, resentItems]);
 
-  return { composer, conversation, take, putBack: attachments.putBack, uploading: attachments.uploading, enabled };
+  return { composer, conversation, take, putBack, uploading: attachments.uploading, enabled, sent: sentAttachments };
 }
