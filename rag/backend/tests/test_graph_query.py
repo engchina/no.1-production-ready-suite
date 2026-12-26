@@ -199,6 +199,20 @@ def test_leaves_of_a_hub_do_not_hide_the_path(
     assert len(search_graph(graph, request, operation="paths").paths) == 1
 
 
+def test_shared_neighbors_of_both_ends_do_not_multiply(monkeypatch: pytest.MonkeyPatch) -> None:
+    """両端に共通の隣が多くても、終点を途中で通る枝を数え上げない。"""
+    shared = range(10, 1010)
+    _adjacent(monkeypatch, [(end, n) for end in (1, 2) for n in shared])
+    # 探索の 1 歩ごとに 1 回並べ替える。
+    ordered = Mock(side_effect=sorted)
+    monkeypatch.setattr(query, "sorted", ordered, raising=False)
+    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=4, ends={2}, filters={}) == (
+        {1, 2, *shared},
+        False,
+    )
+    assert ordered.call_count < 10_000
+
+
 def test_walk_does_not_start_from_an_unreadable_item(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
     monkeypatch.setattr(query, "readable_items", Mock(return_value=[1]))
