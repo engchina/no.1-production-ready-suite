@@ -331,7 +331,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
     await page.goto("/file-list");
     const toolbar = page.getByTestId("file-list-toolbar");
     await expect(toolbar).toContainText("全 210 件");
-    await page.getByRole("searchbox", { name: "ファイル名で検索" }).fill("doc");
+    await page.getByRole("searchbox", { name: "ファイル名・分類で検索" }).fill("doc");
     await expect(toolbar).toContainText("5 件（全 210 件）");
 
     await page.goto("/history");
@@ -380,7 +380,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
     await openFileListFilters(page);
     await expect(page.getByRole("combobox", { name: "状態" })).toHaveAttribute("data-value", "INDEXED");
     await closeFileListFilters(page);
-    const search = page.getByRole("searchbox", { name: "ファイル名で検索" });
+    const search = page.getByRole("searchbox", { name: "ファイル名・分類で検索" });
     await search.fill("doc");
     await search.press("Enter");
     expect(await findToolbarMisalignment(page, { root: '[data-testid="file-list-toolbar"]' })).toEqual([]);
@@ -390,7 +390,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
     await openFileListFilters(page);
     await expect(page.getByRole("combobox", { name: "状態" })).toHaveAttribute("data-value", "ALL");
     await closeFileListFilters(page);
-    await expect(page.getByRole("searchbox", { name: "ファイル名で検索" })).toHaveValue("");
+    await expect(page.getByRole("searchbox", { name: "ファイル名・分類で検索" })).toHaveValue("");
     await expect(toolbar).toContainText("全 210 件");
     await expect(toolbar.getByRole("button", { name: "条件をクリア" })).toHaveCount(0);
   });

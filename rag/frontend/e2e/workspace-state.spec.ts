@@ -318,7 +318,7 @@ test.describe("作業状態の保持", () => {
     await page.getByRole("combobox", { name: "状態" }).click();
     await page.getByRole("option", { name: "エラー", exact: true }).click();
     await closeFileListFilters(page);
-    const search = page.getByRole("searchbox", { name: "ファイル名で検索" });
+    const search = page.getByRole("searchbox", { name: "ファイル名・分類で検索" });
     await search.fill("policy");
     await search.press("Enter");
     await page.getByRole("checkbox", { name: "この行を選択" }).check();
@@ -327,7 +327,7 @@ test.describe("作業状態の保持", () => {
       await openFileListFilters(page);
       await expect(page.getByRole("combobox", { name: "状態" })).toHaveAttribute("data-value", "ERROR");
       await closeFileListFilters(page);
-      await expect(page.getByRole("searchbox", { name: "ファイル名で検索" })).toHaveValue("policy");
+      await expect(page.getByRole("searchbox", { name: "ファイル名・分類で検索" })).toHaveValue("policy");
       await expect(page.getByRole("checkbox", { name: "この行を選択" })).not.toBeChecked();
       expect(documentRequests.at(-1)).toContain("status=ERROR");
       expect(documentRequests.at(-1)).toContain("q=policy");

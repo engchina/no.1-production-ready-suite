@@ -113,6 +113,8 @@ export const queryKeys = {
     knowledge_base_id?: string;
     language_pack_status?: import("./api").LanguagePackDocumentStatus;
     current_release_id?: string;
+    sort?: import("./api").DocumentListSort;
+    order?: "asc" | "desc";
     limit?: number;
     offset?: number;
   }) => ["documents", params] as const,
@@ -341,6 +343,8 @@ export function useDocuments(
     knowledge_base_id?: string;
     language_pack_status?: import("./api").LanguagePackDocumentStatus;
     current_release_id?: string;
+    sort?: import("./api").DocumentListSort;
+    order?: "asc" | "desc";
     limit?: number;
     offset?: number;
   },
@@ -355,6 +359,8 @@ export function useDocuments(
       knowledge_base_id: params.knowledge_base_id,
       language_pack_status: params.language_pack_status,
       current_release_id: params.current_release_id,
+      sort: params.sort,
+      order: params.order,
       limit: params.limit,
       offset: params.offset,
     }),

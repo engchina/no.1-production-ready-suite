@@ -885,6 +885,14 @@ async function mockFileScope(page: Page, first: object[], options: { limit?: num
   return { sent, restored };
 }
 
+test("分類で絞った質問は、開き直しても分類が分かる（#7271）", { tag: "@responsive" }, async ({ page }) => {
+  await openPersistedConversation(page, page.viewportSize()!.width, [
+    { ...userMessage, filters: { large_category: '[["経理"],["人事"]]', middle_category: "申請" } }, assistantMessage,
+  ]);
+  await expect(page.getByTestId("chat-category-scope")).toHaveText("分類「経理、人事 / 申請」の中を検索");
+  await expectNoPageOverflow(page);
+});
+
 test("解決しなかったを直ちに保存し、資料を選んで同じ質問を送り直す", { tag: "@responsive" }, async ({ page }, testInfo) => {
   let feedbackPayload: Record<string, unknown> | null = null;
   let legacyReads = 0;
