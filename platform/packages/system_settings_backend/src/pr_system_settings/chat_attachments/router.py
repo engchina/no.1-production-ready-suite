@@ -5,6 +5,9 @@
 - `GET /chat-attachments?conversation_id=…` → 会話の添付（無ければ自分が添付して送る前のもの）
   と上限。
 - `DELETE /chat-attachments/{attachment_id}` → 外す。
+- `GET /chat-attachments/{attachment_id}/preview` → プレビューの種類と、頁・表の一覧。中身は
+  `/image`（画像の原本）・`/pages/{page_number}`（PDF の頁の画像）・`/text`（本文）・
+  `/rows`（表の行）で読む（#7123）。
 
 権限は製品の API の manifest が判定する（チャットの権限）。会話の権限（見えるか・持ち主）は
 製品の `conversation_owner(principal, conversation_id)` が判定し、見えなければ 404 の例外を投げ、
@@ -18,7 +21,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from pr_backend_core.schemas import ApiResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -29,9 +43,21 @@ from ..auth.visibility import (
 )
 from .limits import file_too_large
 from .models import ChatAttachmentData, ChatAttachmentListData
+from .preview import (
+    AttachmentPreviewData,
+    AttachmentTableRows,
+    AttachmentTextRange,
+    ChatAttachmentPreviewer,
+)
 from .service import AttachmentPrincipal, ChatAttachmentService
 
 _READ_CHUNK_BYTES = 1024 * 1024
+# 利用者のファイルから作った画像の応答（外した後に残さない。型を推測させない）。
+_IMAGE_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+}
 
 
 def build_chat_attachment_router(
@@ -106,6 +132,68 @@ def build_chat_attachment_router(
         """添付を外す（行を消す）。"""
         get_service().delete(_principal(principal), attachment_id)
         return ApiResponse(data={"deleted": True})
+
+    @router.get(
+        "/chat-attachments/{attachment_id}/preview",
+        response_model=ApiResponse[AttachmentPreviewData],
+    )
+    def preview_chat_attachment(
+        attachment_id: str, principal: Any = principal_dependency
+    ) -> ApiResponse[AttachmentPreviewData]:
+        """プレビューの種類と、頁・表の一覧（未解析の Office・CSV はここで解析する）。"""
+        previewer = ChatAttachmentPreviewer(get_service())
+        return ApiResponse(data=previewer.preview(_principal(principal), attachment_id))
+
+    @router.get("/chat-attachments/{attachment_id}/image", response_class=Response)
+    def read_chat_attachment_image(
+        attachment_id: str, principal: Any = principal_dependency
+    ) -> Response:
+        """画像の原本。"""
+        previewer = ChatAttachmentPreviewer(get_service())
+        content, media_type = previewer.image(_principal(principal), attachment_id)
+        return Response(content=content, media_type=media_type, headers=_IMAGE_HEADERS)
+
+    @router.get("/chat-attachments/{attachment_id}/pages/{page_number}", response_class=Response)
+    def read_chat_attachment_page(
+        attachment_id: str,
+        page_number: Annotated[int, Path(ge=1)],
+        dpi: Annotated[int, Query(ge=48, le=288)] = 144,
+        principal: Any = principal_dependency,
+    ) -> Response:
+        """PDF の頁の画像。"""
+        previewer = ChatAttachmentPreviewer(get_service())
+        image = previewer.page(_principal(principal), attachment_id, page_number, dpi)
+        return Response(content=image, media_type="image/png", headers=_IMAGE_HEADERS)
+
+    @router.get(
+        "/chat-attachments/{attachment_id}/text", response_model=ApiResponse[AttachmentTextRange]
+    )
+    def read_chat_attachment_text(
+        attachment_id: str,
+        offset: Annotated[int, Query(ge=0)] = 0,
+        principal: Any = principal_dependency,
+    ) -> ApiResponse[AttachmentTextRange]:
+        """テキストの原本か、Office から読み取った文の一部。"""
+        previewer = ChatAttachmentPreviewer(get_service())
+        return ApiResponse(data=previewer.text(_principal(principal), attachment_id, offset))
+
+    @router.get(
+        "/chat-attachments/{attachment_id}/rows", response_model=ApiResponse[AttachmentTableRows]
+    )
+    def read_chat_attachment_rows(
+        attachment_id: str,
+        table: Annotated[int, Query(ge=0)] = 0,
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=100)] = 100,
+        principal: Any = principal_dependency,
+    ) -> ApiResponse[AttachmentTableRows]:
+        """Excel・CSV から読み取った表の行。"""
+        previewer = ChatAttachmentPreviewer(get_service())
+        return ApiResponse(
+            data=previewer.rows(
+                _principal(principal), attachment_id, table=table, offset=offset, limit=limit
+            )
+        )
 
     return router
 

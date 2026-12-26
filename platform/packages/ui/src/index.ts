@@ -334,10 +334,20 @@ export {
   type ChatComposerAttachments,
 } from "./components/chat/chat-attachments";
 export {
+  ChatAttachmentProvider,
+  type ChatConversationAttachments,
+} from "./components/chat/chat-attachment-context";
+export {
+  chatAttachmentNoticeItem,
+  chatAttachmentNoticeText,
+  type ChatAttachmentApiNotice,
+} from "./components/chat/chat-attachment-notices";
+export {
   chatAttachmentItems,
   chatAttachmentUploadResult,
   useChatAttachments,
   useChatComposerAttachments,
+  type ChatAttachmentConversation,
   type ChatComposerAttachmentsApi,
   type ChatComposerAttachmentTexts,
   type ChatAttachmentApiItem,

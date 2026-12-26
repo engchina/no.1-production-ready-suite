@@ -2,14 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ChatAnswer, ChatTurn } from "@production-ready/ui";
 
+import { t } from "@/lib/i18n";
+
 import { randomUuid } from "@/lib/randomUuid";
 
 import { cancelQuerySession, createQuerySession, getQuerySession } from "../ontology/api";
+import { querySessionProgressPath } from "../chatProgress";
 import {
   chatRequirementIdempotencyKey,
   chatRequirementSessionRequest,
   type ChatRequirementCheck,
 } from "../chatRequirement";
+import { useNl2SqlTraceProgress } from "../useTraceProgress";
 import {
   isSessionOpen,
   useRequirementCheck,
@@ -240,20 +244,43 @@ export function useChatRequirementFlow({
 export function ChatRequirementTurn({
   flow,
   canExecuteSql,
+  readsAttachments,
 }: {
   flow: ChatRequirementFlow;
   canExecuteSql: boolean;
+  /** 会話の前の質問に添付がある（確認の前に続けて読む）。 */
+  readsAttachments?: boolean;
 }) {
   const { check } = flow;
+  const jobId = check?.request.client_job_id ?? "";
+  // 添付の画像を読む間は、読めた数を出す（#7123。確認の応答の前なので、質問の ID の処理の経過を読む）。
+  const reading = Boolean(flow.running && jobId && !check?.sessionId && (readsAttachments || check?.request.attachment_ids?.length));
+  const progress = useNl2SqlTraceProgress({
+    targetId: jobId,
+    path: reading ? querySessionProgressPath(jobId) : null,
+    active: reading,
+  });
+  const readingIds = progress.events.flatMap((event) =>
+    event.type === "step" && event.kind === "attachment_images" ? [event.step_id] : []
+  );
+  const readingStep = progress.steps.find((step) => step.status === "running" && readingIds.includes(step.id));
   if (!check) return null;
   return (
-    <ChatTurn question={check.request.question} testId="sql-chat-requirement-turn">
+    <ChatTurn
+      question={check.request.question}
+      questionAttachments={check.attachments}
+      attachmentsLabel={t("chat.attachments.list")}
+      testId="sql-chat-requirement-turn"
+    >
       <ChatAnswer testId="sql-chat-requirement">
         <RequirementClarificationView
           key={check.request.client_job_id}
           controller={flow.controller}
           check={flow.requirementCheck}
           startPhase="prepare_questions"
+          checkingLabel={
+            reading && readingStep ? [readingStep.label, readingStep.detail].filter(Boolean).join(" ") : undefined
+          }
           onRetry={flow.retry}
           onSkip={flow.skip}
           onApply={flow.generate}

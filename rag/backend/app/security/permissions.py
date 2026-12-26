@@ -725,6 +725,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/chat-attachments"): _any(MENU_CHAT),
     ("GET", "/chat-attachments"): _any(MENU_CHAT),
     ("DELETE", "/chat-attachments/{attachment_id}"): _any(MENU_CHAT),
+    ("GET", "/chat-attachments/{attachment_id}/image"): _any(MENU_CHAT),
+    ("GET", "/chat-attachments/{attachment_id}/pages/{page_number}"): _any(MENU_CHAT),
+    ("GET", "/chat-attachments/{attachment_id}/preview"): _any(MENU_CHAT),
+    ("GET", "/chat-attachments/{attachment_id}/rows"): _any(MENU_CHAT),
+    ("GET", "/chat-attachments/{attachment_id}/text"): _any(MENU_CHAT),
     # システムテーブルは運用設定の専用の画面（#658）。
     ("GET", "/settings/database/system-tables"): _any(MENU_SETTINGS_SYSTEM_TABLES),
     ("POST", "/settings/database/system-tables/initialize"): _any(SYSTEM_TABLES_MANAGE),

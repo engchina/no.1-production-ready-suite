@@ -16,11 +16,13 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
-from collections.abc import Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
+from uuid import UUID
 
 from opentelemetry import trace
 from pr_backend_core.chat_progress import parse_chat_progress_events
@@ -36,6 +38,8 @@ from pr_backend_core.observability.trace_store import (
 from pr_backend_core.observability.tracing import (
     SpanListener,
     SpanUpdate,
+    attach_trace_context,
+    operation_trace,
     validated_trace_context,
 )
 
@@ -333,8 +337,43 @@ def read_trace_progress(
     )
 
 
+def _requirement_operation(client_job_id: UUID) -> str:
+    return f"requirement:{client_job_id}"
+
+
+@contextmanager
+def chat_requirement_trace(client_job_id: UUID, *, owner_user_uuid: str) -> Iterator[None]:
+    """チャットの回答前の確認の処理の経過を記録する（#7123）。
+
+    確認の要求は同期で、応答の前に画面が読む記録が無い。画面が決めた質問の ID をそのまま trace ID に
+    使い、応答を待つ間に別の process からも読めるようにする。
+    """
+    parent = {"traceparent": f"00-{client_job_id.hex}-{secrets.token_hex(8)}-01"}
+    operation_id = _requirement_operation(client_job_id)
+    listener = trace_span_listener(operation_id=operation_id, owner_user_uuid=owner_user_uuid)
+    with (
+        attach_trace_context(parent),
+        operation_trace("nl2sql.chat_requirement", operation_id=operation_id, listener=listener),
+    ):
+        yield
+
+
+def read_chat_requirement_trace(client_job_id: UUID, *, viewer_user_uuid: str) -> TraceProgressData:
+    """本人の確認の処理の経過（ほかの利用者のものは空）。"""
+    return read_trace_progress(
+        target_id=str(client_job_id),
+        operation_id=_requirement_operation(client_job_id),
+        trace_id=client_job_id.hex,
+        owner_user_uuid=viewer_user_uuid,
+        viewer_is_admin=False,
+        terminal=None,
+    )
+
+
 __all__ = [
     "ANONYMOUS_TRACE_OWNER",
+    "chat_requirement_trace",
+    "read_chat_requirement_trace",
     "TRACE_PRODUCT",
     "SpanDetails",
     "TraceSpanReadError",
