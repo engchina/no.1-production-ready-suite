@@ -283,7 +283,7 @@ def _sandbox(
     """記録の業務 Agent・スキル・MCP 接続・ツール権限を登録し、外部の呼び出しを差し替える。"""
     import httpx
 
-    from app.features.agent import builtin_runtime
+    from app.features.agent import builtin_runtime, tool_audit
     from app.features.agent.builtin_runtime import ModelTarget
     from app.features.agent.config import (
         McpConnectionConfig,
@@ -345,6 +345,8 @@ def _sandbox(
             mock.patch.object(httpx.AsyncHTTPTransport, "handle_async_request", blocked("async"))
         )
         stack.enter_context(mock.patch.object(runtime_config_store, "_mcp_servers", connections))
+        # 再生は利用者の実行ではないので、監査ログ（DB）に残さない。
+        stack.enter_context(mock.patch.object(tool_audit, "record_tool_steps"))
         stack.enter_context(
             mock.patch.object(
                 runtime_config_store,

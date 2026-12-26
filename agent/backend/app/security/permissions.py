@@ -63,7 +63,6 @@ MENU_AUTOMATIONS = "menu.automations"
 MENU_EVALUATION = "menu.evaluation"
 MENU_FEEDBACK = "menu.feedback"
 MENU_USAGE = "menu.usage"
-MENU_AUDIT = "menu.audit"
 MENU_SECURITY_PERMISSIONS = "menu.security_permissions"
 MENU_SETTINGS_SYSTEM_TABLES = "menu.settings_system_tables"
 MENU_RUNTIMES = "menu.runtimes"
@@ -141,7 +140,6 @@ _ADMIN_MENUS = (
     MENU_EVALUATION,
     MENU_FEEDBACK,
     MENU_USAGE,
-    MENU_AUDIT,
     MENU_SECURITY_API_KEYS,
     MENU_SETTINGS_SYSTEM_TABLES,
     MENU_SETTINGS_TRACE_RECORDING,
@@ -172,8 +170,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_FEEDBACK, _GROUP_IMPROVE, "フィードバック"),
     # 利用状況（#772。RAG / NL2SQL に無い Agent の項目なので、共通の 2 項目の後ろ）。
     _menu_permission(MENU_USAGE, _GROUP_IMPROVE, "利用状況"),
-    # 実行をまたぐツールの実行・承認・警告の記録（#791）。
-    _menu_permission(MENU_AUDIT, _GROUP_IMPROVE, "ツール実行の記録"),
     # 権限管理は Agent 固有。ユーザー管理・ロール管理は 3 製品共通の画面（#206）。
     _menu_permission(MENU_SECURITY_PERMISSIONS, _GROUP_SECURITY, "権限管理"),
     _menu_permission(MENU_SETTINGS_GUARDRAIL, _GROUP_SECURITY, "安全チェック"),
@@ -209,10 +205,10 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _permission(
         AUDIT_VIEW,
         _GROUP_READ,
-        "ツール実行の記録の参照",
-        "利用できる業務 Agent の実行の監査記録・ツール呼出し履歴を表示できます"
+        "実行の監査記録の参照",
+        "実行履歴の詳細で、ツールの判断・権限・承認と内部の記録を表示できます"
         "（実行履歴の参照を含みます）。",
-        implies=(MENU_AUDIT,),
+        implies=(MENU_RUNS,),
     ),
     _permission(
         RUNS_OPERATE,
@@ -263,6 +259,8 @@ ALL_PERMISSION_CODES = frozenset(item.code for item in PERMISSION_CATALOG)
 # - `menu.settings_api_keys`: Agent は外部に MCP を公開しないため、外部の MCP クライアント向けの
 #   API キーの画面と `POST /mcp` を削除した（#1809）。
 # - `menu.settings_runtime_snapshot`: 運用設定の「バックアップと復元」を削除した（#1961）。
+# - `menu.audit`: 「ツール実行の記録」の画面を、共通の監査ログ（`menu.audit_logs`）の
+#   「AI の実行」にまとめた（#7232）。
 RETIRED_PERMISSION_CODES: tuple[str, ...] = (
     "menu.dashboard",
     "menu.settings_external_rag",
@@ -272,6 +270,7 @@ RETIRED_PERMISSION_CODES: tuple[str, ...] = (
     "menu.plugins",
     "menu.settings_api_keys",
     "menu.settings_runtime_snapshot",
+    "menu.audit",
 )
 PERMISSION_BY_CODE = {item.code: item for item in PERMISSION_CATALOG}
 CAPABILITY_CODES = frozenset(CAPABILITY_ROLES)
@@ -368,10 +367,11 @@ _OPERATE = _any(RUNS_OPERATE, ADMIN)
 # 業務 Agent の作成・管理（Agent 管理か、自分の業務 Agent の作成。持ち主の判定は router。#2523）。
 _BUILD = _any(AGENTS_BUILD, ADMIN)
 _DECIDE = _any(APPROVALS_DECIDE, ADMIN)
+_AUDIT = _any(AUDIT_VIEW, ADMIN)
 # 画面の読み取り（メニュー権限。capability は関連メニューを暗黙に含む）。
 _RUN_LIST = _any(MENU_RUNS, MENU_APPROVALS)
-_RUN_DETAIL = _any(MENU_RUNS, MENU_APPROVALS, MENU_AUDIT)
-_RUN_PROGRESS = _any(MENU_CHAT, MENU_RUNS, MENU_APPROVALS, MENU_AUDIT)
+_RUN_DETAIL = _any(MENU_RUNS, MENU_APPROVALS)
+_RUN_PROGRESS = _any(MENU_CHAT, MENU_RUNS, MENU_APPROVALS)
 # 業務 Agent を選ぶ・名前で示す画面（自動実行・品質評価・フィードバックの絞り込み）も読む。
 # 読めないと開いた直後の 403（経路の権限拒否）で権限なしの画面へ移る（#1113。対象範囲で絞る）。
 _AGENT_READ = _any(
@@ -382,7 +382,6 @@ _AGENT_READ = _any(
     MENU_EVALUATION,
     MENU_FEEDBACK,
 )
-_TOOL_READ = _any(MENU_AUDIT, ADMIN)
 # 保存先の状態（#839）を出す画面のメニュー（業務 Agent・スキル・実行・自動実行・
 # 品質評価・実行環境・MCP 接続・システムテーブル）と、
 # ツール権限（Agent 管理）。
@@ -404,13 +403,13 @@ _RUN = "/runs/{run_id}"
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- 観測性（画面からは使わない。運用スクリプトの確認と監査の閲覧者向け） ----
-    ("GET", "/observability/status"): _any(MENU_AUDIT),
-    ("GET", "/observability/events"): _any(MENU_AUDIT),
+    ("GET", "/observability/status"): _AUDIT,
+    ("GET", "/observability/events"): _AUDIT,
     ("POST", "/observability/export-retry/flush"): _ADMIN_ONLY,
-    ("GET", "/settings/trace-policy"): _any(MENU_AUDIT),
+    ("GET", "/settings/trace-policy"): _AUDIT,
     ("PATCH", "/settings/trace-policy"): _ADMIN_ONLY,
-    # ツール定義は監査・ツール一覧・ツール権限（管理者だけの非表示画面）が読む。
-    ("GET", "/tools"): _TOOL_READ,
+    # ツール定義はツール一覧・ツール権限（管理者だけの非表示画面）が読む。
+    ("GET", "/tools"): _ADMIN_ONLY,
     ("POST", "/tools/invoke"): _OPERATE,
     # ---- Control Plane: 業務 Agent ----
     ("GET", "/agents"): _AGENT_READ,
@@ -494,8 +493,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/approvals"): _RUN_LIST,
     ("GET", "/approvals/{approval_id}"): _RUN_LIST,
     ("POST", "/approvals/{approval_id}/decision"): _DECIDE,
-    ("GET", "/audit/tool-calls"): _any(MENU_AUDIT),
-    ("GET", "/audit/tool-calls.csv"): _any(MENU_AUDIT),
     # 自動実行（#784）。作成・変更・削除・今すぐ実行は Agent 管理。
     ("GET", "/automations"): _any(MENU_AUTOMATIONS),
     ("POST", "/automations"): _ADMIN_ONLY,
@@ -592,6 +589,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
+    ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),
     ("GET", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     ("PUT", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。

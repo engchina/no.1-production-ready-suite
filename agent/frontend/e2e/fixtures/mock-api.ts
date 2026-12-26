@@ -820,7 +820,7 @@ function createState() {
     agents: d.agents as unknown as Json[],
     skills: d.skills as unknown as Json[],
     tools: d.tools as unknown as Json[],
-    // 監査の記録（`GET /api/audit/tool-calls`）。offset / limit で切り出して返す（#265）。
+    // 実行の監査の記録（`GET /api/runs/{id}/audit`）。
     auditRecords: [] as Json[],
     // 業種テンプレート（`GET /api/agent-templates`。#780）。
     agentTemplates: clone(AGENT_TEMPLATES) as Json[],
@@ -2641,31 +2641,6 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     const days = Number(query.get("days") ?? 30);
     if (!REPORT_PERIOD_DAYS.includes(days)) throw new HttpError(422, REPORT_PERIOD_DETAIL);
     return state.usageReports[String(days)] ?? emptyUsageReport(days, query.get("timezone") ?? "Asia/Tokyo");
-  }
-  if (method === "GET" && at("audit", "tool-calls")) {
-    const offset = Number(query.get("offset") ?? 0);
-    const limit = Number(query.get("limit") ?? 100);
-    // backend の `_audit_record_matches` と同じ絞り込み（完全一致）。
-    const exact: [string, string][] = [
-      ["run_id", "run_id"],
-      ["tool_name", "tool_name"],
-      ["status", "status"],
-      ["approval_status", "approval_status"],
-      ["error_code", "error_code"],
-    ];
-    const warnings = query.get("has_guardrail_warnings");
-    const matched = state.auditRecords.filter(
-      (record) =>
-        exact.every(([param, field]) => !query.has(param) || record[field] === query.get(param)) &&
-        (warnings === null ||
-          ((record.guardrail_warnings as unknown[] | undefined) ?? []).length > 0 === (warnings === "true"))
-    );
-    return {
-      ...pageOfItems(matched, { offset, limit }),
-      filters: Object.fromEntries([...query.entries()].filter(([key]) => key !== "offset" && key !== "limit")),
-      // 絞り込みに依らない、記録されたツール名（#983）。
-      tool_names: [...new Set(state.auditRecords.map((record) => String(record.tool_name)))].sort(),
-    };
   }
   if (method === "GET" && at("tools")) return { tools: state.tools };
 

@@ -26,7 +26,7 @@ from pr_backend_core import configure_logging
 from pr_backend_core.observability.request_context import bind_log_context
 from pr_backend_core.observability.tracing import tracing_lifecycle
 
-from app.features.agent import builtin_runtime, run_claim
+from app.features.agent import builtin_runtime, run_claim, tool_audit
 from app.features.agent.runtime import builtin_resume_pending, runtime_repository
 from app.features.agent.trace_spans import trace_spans
 from app.observability import start_trace_export_retry_worker, stop_trace_export_retry_worker
@@ -105,6 +105,7 @@ async def _run_with_event_delivery() -> None:
         await run_forever()
     finally:
         await asyncio.to_thread(trace_spans.stop)
+        await asyncio.to_thread(tool_audit.close)
         await stop_trace_export_retry_worker()
 
 

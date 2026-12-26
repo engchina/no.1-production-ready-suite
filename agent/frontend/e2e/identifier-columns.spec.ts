@@ -26,35 +26,6 @@ function hexId(index: number, length = 32) {
   return index.toString(16).padStart(4, "0").repeat(Math.ceil(length / 4)).slice(0, length);
 }
 
-const TOOL_NAMES = [
-  "rag__rag_search",
-  "nl2sql__nl2sql_generate_and_execute_sql",
-  "echo",
-  "inventory_mcp__lookup_stock_by_warehouse_code",
-];
-
-function seedAuditRecords(mockApi: MockApi, count: number) {
-  for (let index = 1; index <= count; index += 1) {
-    mockApi.state.auditRecords.push({
-      run_id: `run_${hexId(index)}`,
-      run_goal: `合成の実行の目標 ${index}`,
-      run_status: "completed",
-      run_created_at: MOCK_NOW,
-      step_id: `step_${hexId(index)}`,
-      tool_name: TOOL_NAMES[index % TOOL_NAMES.length],
-      status: index % 5 === 0 ? "failed" : "completed",
-      approval_status: null,
-      policy_decision: "allow",
-      permission_level: "read",
-      guardrail_warnings: [],
-      duration_ms: 10 * index,
-      trace_id: hexId(index + 4096),
-      artifact_ids: [],
-      error_code: index % 5 === 0 ? "TOOL_EXECUTION_TIMEOUT" : null,
-    });
-  }
-}
-
 // 最後の 1 つは、列の幅の上限より長い合成のモデルの ID（省略して title で全体を見せる）。
 const MODEL_IDS = [
   "",
@@ -154,26 +125,6 @@ for (const viewport of VIEWPORTS) {
   test.describe(`識別子の列 (${viewport.name})`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    });
-
-    test("監査ログの実行 ID・トレース ID は 1 行に収め、ツール名は語の途中で折らない", async ({ page, mockApi }) => {
-      seedAuditRecords(mockApi, 130);
-      await page.goto("/audit");
-      const table = page.getByRole("table", { name: "監査レコード" });
-      await expect(table.getByRole("row")).toHaveCount(101);
-      await capture(page, "agent-audit", viewport);
-
-      // ID は 1 行で、省略しても全体が title にあり、コピーできる。
-      await expectSingleLine(page, 'table[aria-label="監査レコード"] [data-identifier="truncate"]');
-      const firstRow = table.getByRole("row").nth(1);
-      const runId = `run_${hexId(1)}`;
-      await expect(firstRow.locator(`[data-identifier="truncate"][title="${runId}"]`)).toHaveText(runId);
-      await expect(firstRow.getByRole("button", { name: "実行 ID をコピー" })).toBeVisible();
-      await expect(firstRow.getByRole("button", { name: "トレース ID をコピー" })).toBeVisible();
-      // ツール名・エラーコードは区切りの位置でだけ折る。
-      expect(await countIdentifiers(page, 'table[aria-label="監査レコード"]')).toBeGreaterThanOrEqual(300);
-      expect(await findIdentifierWrapViolations(page, 'table[aria-label="監査レコード"]')).toEqual([]);
-      await expectNoPageHorizontalOverflow(page);
     });
 
     test("業務 Agent の一覧のモデルの ID は 1 行に収め、最後の行が枠で切れない", async ({ page, mockApi }) => {

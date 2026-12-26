@@ -19,7 +19,7 @@ _EVALUATION = "品質評価"
 _FEEDBACK = "フィードバック"
 _CONNECTIONS = "外部接続"
 _RUNTIME = "実行環境"
-_TOOL_RECORDS = "ツール実行の記録"
+_TRACE_RECORDS = "軌跡の記録"
 
 _AGENT = "/agents/{agent_id}"
 _RUN = "/runs/{run_id}"
@@ -80,13 +80,14 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/evaluations/{job_id}/cancel"): operation(_EVALUATION, "評価を中止"),
     ("GET", "/evaluations/{job_id}/results.xlsx"): operation(_EVALUATION, "評価の結果を出力"),
     ("PUT", f"{_RUN}/admin-review"): operation(_FEEDBACK, "管理者の評価を保存"),
-    ("GET", "/audit/tool-calls.csv"): operation(_TOOL_RECORDS, "CSV を出力"),
-    ("POST", "/observability/export-retry/flush"): operation(_TOOL_RECORDS, "送信待ちの記録を再送"),
+    ("POST", "/observability/export-retry/flush"): operation(
+        _TRACE_RECORDS, "送信待ちの記録を再送"
+    ),
     # ---- 権限と設定 ----
     ("PUT", "/security/roles/{role_id}/access"): operation("権限管理", "ロールの権限を保存"),
     ("PUT", "/runtime/sandbox"): operation(_RUNTIME, "Sandbox の設定を保存"),
     ("PATCH", "/settings/tool-policy"): operation(_RUNTIME, "ツールの権限を保存"),
-    ("PATCH", "/settings/trace-policy"): operation(_TOOL_RECORDS, "記録の設定を保存"),
+    ("PATCH", "/settings/trace-policy"): operation(_TRACE_RECORDS, "記録の設定を保存"),
     ("POST", "/settings/mcp-connections"): operation(_CONNECTIONS, "接続を登録"),
     ("PATCH", "/settings/mcp-connections/{server_id}"): operation(_CONNECTIONS, "接続を更新"),
     ("DELETE", "/settings/mcp-connections/{server_id}"): operation(_CONNECTIONS, "接続を削除"),

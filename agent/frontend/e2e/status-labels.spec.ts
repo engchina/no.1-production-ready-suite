@@ -108,17 +108,7 @@ for (const viewport of VIEWPORTS) {
       await expectNoRawEnumBadges(page);
     });
 
-    test("監査ログの絞り込みの選択肢と、ツール・ツール権限の権限を日本語で出す", async ({ page }) => {
-      await page.goto("/audit");
-      await expect(page.getByRole("button", { name: "最新情報を取得" })).toBeVisible();
-      await page.locator("#audit-step-status").click();
-      await expect(page.getByRole("option", { name: "承認待ち" })).toBeVisible();
-      await expect(page.getByRole("option", { name: "waiting_approval" })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await page.locator("#audit-approval-status").click();
-      await expect(page.getByRole("option", { name: "却下済み" })).toBeVisible();
-      await page.keyboard.press("Escape");
-
+    test("ツール権限の権限を日本語で出す", async ({ page }) => {
       await page.goto("/settings/tool-policy");
       await expectNoRawEnumBadges(page);
     });

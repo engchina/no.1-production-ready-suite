@@ -99,7 +99,7 @@ for (const viewport of VIEWPORTS) {
       await expectNoPageHorizontalOverflow(page);
 
       // ナビにない画面を URL で直接開くと権限なしの画面へ移す。
-      for (const path of ["/settings/mcp-connections", "/audit", "/settings/security/permissions", "/tools"]) {
+      for (const path of ["/settings/mcp-connections", "/settings/audit-logs", "/settings/security/permissions", "/tools"]) {
         await page.goto(path);
         await expect(page).toHaveURL(/\/forbidden$/);
         await expect(page.getByRole("heading", { name: "この機能を利用する権限がありません" })).toBeVisible();

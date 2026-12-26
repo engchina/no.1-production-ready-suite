@@ -980,37 +980,6 @@ export interface RunAuditData {
   records: ToolAuditRecord[];
 }
 
-export interface ToolCallAuditRecord extends ToolAuditRecord {
-  run_id: string;
-  run_goal: string;
-  run_status: string;
-  agent_id: string;
-  run_created_at: string;
-  run_updated_at: string;
-  /** Run のきっかけ（user / automation / evaluation / mcp / replay。#1874）。 */
-  run_source?: string;
-  /** MCP の Run の API キーの名前（「MCP（キーの名前）」）。 */
-  api_key_name?: string | null;
-}
-
-/** ツール監査の 1 ページ（共通の `Page` に絞り込みの条件とツール名を足した形。#1266）。 */
-export interface ToolCallAuditData extends Page<ToolCallAuditRecord> {
-  filters: Record<string, unknown>;
-  /** 見られる範囲の監査に記録されたツール名（絞り込みに依らない。MCP 接続のツールを含む。#983）。 */
-  tool_names?: string[];
-}
-
-export interface ToolCallAuditFilters {
-  run_id?: string;
-  tool_name?: string;
-  status?: string;
-  approval_status?: string;
-  error_code?: string;
-  has_guardrail_warnings?: boolean;
-  offset?: number;
-  limit?: number;
-}
-
 /** Run の RAG の根拠の原文のプレビュー（#2389。URL は RAG が利用者・根拠・版に縛って署名した短命の URL）。 */
 export interface RunSourcePreview {
   kind: "pdf" | "image" | "text" | "unsupported";
@@ -2150,18 +2119,6 @@ export interface RunTraceData {
   read_truncated?: boolean;
 }
 
-function auditQuery(filters: ToolCallAuditFilters): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
-    if (value === undefined || value === "") {
-      continue;
-    }
-    params.set(key, String(value));
-  }
-  const query = params.toString();
-  return query ? `?${query}` : "";
-}
-
 export const agentApi = {
   // 組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル。#754）。
   getRuntimeStatus: () => request<BuiltinRuntimeStatus>("/api/runtime/status"),
@@ -2393,11 +2350,6 @@ export const agentApi = {
   /** 利用状況（#772）。日は画面のブラウザのタイムゾーンで区切る。 */
   getUsageReport: (days: UsagePeriodDays, timezone: string) =>
     request<UsageReport>(`/api/usage?${new URLSearchParams({ days: String(days), timezone }).toString()}`),
-  listToolCallAudit: (filters: ToolCallAuditFilters) =>
-    request<ToolCallAuditData>(`/api/audit/tool-calls${auditQuery(filters)}`),
-  /** 監査 CSV。Cookie セッションで取得し、401 / 403 は他の API と同じく通知する（#215）。 */
-  downloadToolCallAuditCsv: (filters: ToolCallAuditFilters) =>
-    requestBlob(`/api/audit/tool-calls.csv${auditQuery(filters)}`),
   listRunArtifacts: (runId: string) =>
     request<{ artifacts: Artifact[] }>(`/api/runs/${runId}/artifacts`),
   getRunArtifact: (runId: string, artifactId: string) =>

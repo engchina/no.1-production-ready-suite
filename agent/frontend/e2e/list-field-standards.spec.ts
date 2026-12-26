@@ -59,28 +59,6 @@ function seedRuns(mockApi: MockApi, count: number) {
   }
 }
 
-function seedAuditRecords(mockApi: MockApi, count: number) {
-  for (let index = 1; index <= count; index += 1) {
-    mockApi.state.auditRecords.push({
-      run_id: `run-${index}`,
-      run_goal: `監査の対象 ${String(index).padStart(2, "0")}`,
-      run_status: "completed",
-      run_created_at: MOCK_NOW,
-      step_id: `step-${index}`,
-      tool_name: "echo",
-      status: "completed",
-      approval_status: null,
-      policy_decision: "allow",
-      permission_level: "read",
-      guardrail_warnings: [],
-      duration_ms: 10,
-      trace_id: `trace-${index}`,
-      artifact_ids: [],
-      error_code: null,
-    });
-  }
-}
-
 /** 調べる画面（一覧と、作成・編集の画面）。`ready` は内容が出たことの目印。 */
 const SCREENS: ReadonlyArray<{ name: string; path: string; ready: (page: Page) => ReturnType<Page["getByTestId"]> }> = [
   { name: "agents", path: "/agents", ready: (page) => page.getByTestId("agent-list-toolbar") },
@@ -94,7 +72,6 @@ const SCREENS: ReadonlyArray<{ name: string; path: string; ready: (page: Page) =
   { name: "skills", path: "/skills", ready: (page) => page.getByTestId("skill-list-toolbar") },
   { name: "skill-new", path: "/skills?id=new", ready: (page) => page.locator("#skill-mcp-requirements") },
   { name: "tools", path: "/tools", ready: (page) => page.getByTestId("tool-list-toolbar") },
-  { name: "audit", path: "/audit", ready: (page) => page.getByTestId("audit-list-toolbar") },
   { name: "feedback", path: "/feedback", ready: (page) => page.getByTestId("signals-filters") },
   { name: "usage", path: "/usage", ready: (page) => page.locator("#usage-period") },
   { name: "evaluation", path: "/evaluation", ready: (page) => page.getByRole("heading", { level: 1 }) },
@@ -133,7 +110,6 @@ for (const layout of LAYOUTS) {
     test.setTimeout(240_000);
     seedAgents(mockApi, 52);
     seedRuns(mockApi, 53);
-    seedAuditRecords(mockApi, 54);
     await useTheme(page, layout.theme);
     await page.setViewportSize({ width: layout.width, height: layout.height });
     const problems: string[] = [];
@@ -230,19 +206,5 @@ test.describe("一覧の件数と表示件数（#1891）", () => {
 
     await withListFilters(toolbar, (scope) => chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-status"), "succeeded"));
     await expect(toolbar.locator("[data-list-count]")).toHaveText(/^\d+ 件（全 \d+ 件）$/);
-  });
-
-  test("監査ログ: 1 ページの件数の入力は無く、ページ送りの表示件数で limit を変える", async ({ page, mockApi }) => {
-    seedAuditRecords(mockApi, 54);
-    await page.goto("/audit");
-    await expect(page.locator("#audit-limit")).toHaveCount(0);
-    await expect(page.getByTestId("audit-list-toolbar").locator("[data-list-count]")).toHaveText("全 54 件");
-    const pagination = page.getByTestId("audit-pagination");
-    await pagination.getByRole("combobox", { name: "表示件数" }).click();
-    await page.getByRole("option", { name: "50 件" }).click();
-    await expect.poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("limit")).toBe("50");
-    await expect(pagination).toContainText("1–50 / 54 件");
-    await page.reload();
-    await expect(page.getByTestId("audit-pagination")).toContainText("1–50 / 54 件");
   });
 });
