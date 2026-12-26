@@ -1,4 +1,4 @@
-import { MessageText, Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
+import { Banner, MessageText, Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
 import { FileText, Upload, X } from "lucide-react";
 
 import { t, type I18nKey } from "@/lib/i18n";
@@ -38,12 +38,14 @@ export function UploadSelectionList({
   allowedContentTypes,
   files,
   maxUploadBytes,
+  maxFiles,
   onRemove,
   onClear,
   onStart,
 }: {
   files: readonly File[];
   maxUploadBytes: number;
+  maxFiles: number;
   allowedContentTypes?: readonly string[];
   onRemove: (file: File) => void;
   onClear: () => void;
@@ -54,6 +56,14 @@ export function UploadSelectionList({
   const rows = files.map((file) => ({ file, problem: uploadFileProblem(file, maxUploadBytes, allowedContentTypes) }));
   const sendable = rows.filter((row) => row.problem === null).map((row) => row.file);
   const blocked = rows.length - sendable.length;
+  const sendableBytes = totalUploadBytes(sendable);
+  // 一度に送る件数と合計の上限（合計は 1 ファイルの上限と同じ値。#7275）。
+  const overLimit =
+    sendable.length > maxFiles
+      ? t("upload.selection.tooManyFiles", { count: maxFiles })
+      : sendableBytes > maxUploadBytes
+        ? t("upload.selection.totalTooLarge", { size: formatByteSize(maxUploadBytes) })
+        : null;
   return (
     <section
       aria-labelledby="upload-selection-title"
@@ -68,7 +78,7 @@ export function UploadSelectionList({
           <p className="tnum mt-0.5 text-xs text-fg-muted" role="status">
             {t("upload.selection.summary", {
               sendable: sendable.length,
-              size: formatByteSize(totalUploadBytes(sendable)),
+              size: formatByteSize(sendableBytes),
             })}
             {blocked > 0 ? ` ${t("upload.selection.blocked", { count: blocked })}` : ""}
           </p>
@@ -125,12 +135,18 @@ export function UploadSelectionList({
         ))}
       </ul>
       </ListScrollRegion>
+      {overLimit ? (
+        <div id="upload-selection-over-limit">
+          <Banner severity="warning">{overLimit}</Banner>
+        </div>
+      ) : null}
       <div className="flex justify-end">
         <Button
           type="button"
           size="lg"
           icon={Upload}
-          disabled={sendable.length === 0}
+          disabled={sendable.length === 0 || overLimit !== null}
+          aria-describedby={overLimit ? "upload-selection-over-limit" : undefined}
           onClick={() => onStart(sendable)}
           className="w-full sm:w-auto"
         >

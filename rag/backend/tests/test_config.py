@@ -813,9 +813,9 @@ def test_local_storage_dir_defaults_to_u01_persistent_path() -> None:
     assert DEFAULT_LOCAL_STORAGE_DIR == "/u01/data/production-ready-rag"
 
 
-def test_max_upload_bytes_defaults_to_200_mib_and_is_positive() -> None:
-    """アップロードサイズ上限は既定 200 MiB、正の値に制限する。"""
-    assert Settings().max_upload_bytes == 200 * 1024 * 1024
+def test_max_upload_bytes_defaults_to_100_mib_and_is_positive() -> None:
+    """アップロードサイズ上限は既定 100 MiB、正の値に制限する。"""
+    assert Settings().max_upload_bytes == 100 * 1024 * 1024
 
     with pytest.raises(ValidationError):
         Settings(max_upload_bytes=0)

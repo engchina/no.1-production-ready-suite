@@ -3,23 +3,24 @@ import type { BatchUploadFailedItem, BatchUploadResult, UploadTransferProgress }
 /**
  * 文書アップロードの送信計画（#280）。
  *
- * backend の上限は「1 ファイル」あたり（`RAG_MAX_UPLOAD_BYTES`、既定 200 MiB）だが、前段の Nginx の
- * `client_max_body_size`（`init_script.sh` が `RAG_MAX_UPLOAD_BYTES` + multipart の余白から作る。#306）は
- * 「1 リクエスト」あたりに効く。複数ファイルを 1 リクエストで送ると、1 件ずつは上限内でも合計が
- * その値を超えた時点で一括アップロード全体が 413 になる。
- * そこで、1 リクエストの合計を 1 ファイルの上限以内に収めるよう分けて送り、上限を超えるファイルは
- * 送る前に失敗として扱う（大きなファイルを最後まで送ってから拒否されるのを避ける）。
+ * 上限（`RAG_MAX_UPLOAD_BYTES`、既定 100 MiB）は「1 ファイル」と「一度に送る合計」の両方に効く（#7275）。
+ * 合計を超える選択は画面が送る前に止め、backend も 413 にする。前段の Nginx の `client_max_body_size` は
+ * 同じ値 + multipart の余白（#306）。上限を超えるファイルは送る前に失敗として扱い（最後まで送ってから
+ * 拒否されるのを避ける）、残りは 1 リクエストの件数の上限で分けて送る。
  */
 
 /** upload-storage 設定を取得できないときの上限（backend の既定値と同じ）。 */
-export const DEFAULT_MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+export const DEFAULT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+/** 受け付けの設定を取得できないときの、一度に送るファイル数の上限（backend の既定値と同じ。#7275）。 */
+export const DEFAULT_MAX_UPLOAD_FILES = 100;
 
 /** 1 リクエストに含めるファイル数の上限（multipart の解析上限 1000 より十分小さくする）。 */
 export const MAX_FILES_PER_UPLOAD_REQUEST = 50;
 
 type SizedFile = Pick<File, "size">;
 
-/** バイト数の表示（上限・送信済みの量。200 MiB → "200 MB"。整数にならないときだけ小数 1 桁）。 */
+/** バイト数の表示（上限・送信済みの量。100 MiB → "100 MB"。整数にならないときだけ小数 1 桁）。 */
 export function formatByteSize(bytes: number): string {
   const units = ["B", "KB", "MB", "GB"];
   let value = bytes;

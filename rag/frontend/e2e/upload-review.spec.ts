@@ -73,7 +73,7 @@ function uploadResult(fileName: string, duplicateOf: string | null = null) {
 async function mockUploadPage(
   page: Page,
   {
-    maxUploadBytes = 200 * 1024 * 1024,
+    maxUploadBytes = 100 * 1024 * 1024,
     knowledgeBaseCount = 1,
     allowedContentTypes,
     knowledgeBases,
@@ -140,7 +140,7 @@ function textFile(name: string, size: number) {
   return { name, mimeType: "text/plain", buffer: Buffer.alloc(size, "a") };
 }
 
-test("一括アップロードは上限以内に分けて送り、上限を超えるファイルは送らない", async ({ page }) => {
+test("一括アップロードは合計が上限を超えると送れず、上限を超えるファイルは送らない", async ({ page }) => {
   await mockLocalAuth(page);
   await mockUploadPage(page, { maxUploadBytes: 10 });
   const requests: string[][] = [];
@@ -160,7 +160,7 @@ test("一括アップロードは上限以内に分けて送り、上限を超�
   });
 
   await page.goto("/upload");
-  await expect(page.getByText("最大 10 B / ファイル")).toBeVisible();
+  await expect(page.getByText("一度に 100 件まで選べます（1 ファイル・合計とも最大 10 B）。")).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles([
     textFile("a.txt", 6),
     textFile("b.txt", 4),
@@ -174,28 +174,51 @@ test("一括アップロードは上限以内に分けて送り、上限を超�
   );
   expect(requests).toEqual([]);
   await expectNoPageOverflow(page);
-  await page.getByRole("button", { name: "アップロードを開始（3 件）" }).click();
+  // 送れる 3 件の合計 16 B は上限を超えるので、理由を示して止める。外して 10 B ちょうどにすると送れる（#7275）。
+  const start = page.getByRole("button", { name: /^アップロードを開始/ });
+  await expect(selection.getByText("合計が上限（10 B）を超えています。")).toBeVisible();
+  await expect(start).toBeDisabled();
+  await selection.getByRole("button", { name: "b.txt を外す" }).click();
+  await expect(start).toBeDisabled();
+  await selection.getByRole("button", { name: "a.txt を外す" }).click();
+  await page.locator('input[type="file"]').setInputFiles([textFile("b.txt", 4)]);
+  await expect(start).toBeEnabled();
+  await start.click();
 
   const summary = page.getByRole("heading", { name: "アップロード結果" });
   await expect(summary).toBeVisible();
-  // 合計が 10 B 以内のまとまりごとに送り、11 B のファイルは送らない。
-  expect(requests).toEqual([["a.txt", "b.txt"], ["c.txt"]]);
+  expect(requests).toEqual([["c.txt", "b.txt"]]);
   // 取込ジョブを作らないため「処理待ち / スキップ」ではなく、保存済みと重複の可能性を示す。
   const metrics = page.locator(".tnum");
   await expect(page.getByText("選択したファイル")).toBeVisible();
   await expect(page.getByText("保存済み")).toBeVisible();
   await expect(page.getByText("重複の可能性")).toBeVisible();
   await expect(page.getByText("処理待ち")).toHaveCount(0);
-  await expect(metrics.nth(0)).toHaveText("3");
-  await expect(metrics.nth(1)).toHaveText("3");
+  await expect(metrics.nth(0)).toHaveText("2");
+  await expect(metrics.nth(1)).toHaveText("2");
   await expect(metrics.nth(2)).toHaveText("1");
   await expect(metrics.nth(3)).toHaveText("0");
   await expectNoPageOverflow(page);
 });
 
+test("一度に送る件数の上限を超えると、理由を示して送れない（#7275）", async ({ page }) => {
+  await mockLocalAuth(page);
+  await mockUploadPage(page);
+  await page.goto("/upload");
+  const files = Array.from({ length: 101 }, (_, index) => textFile(`file-${index}.txt`, 8));
+  await page.locator('input[type="file"]').setInputFiles(files);
+  const selection = page.getByTestId("upload-selection");
+  const start = page.getByRole("button", { name: /^アップロードを開始/ });
+  await expect(selection.getByText("一度に送れるのは 100 件までです。")).toBeVisible();
+  await expect(start).toBeDisabled();
+  await selection.getByRole("button", { name: "file-0.txt を外す" }).click();
+  await expect(start).toBeEnabled();
+  await expectNoPageOverflow(page);
+});
+
 test("途中のまとまりが失敗しても、保存できたファイルの結果と失敗したファイルを示す", async ({ page }) => {
   await mockLocalAuth(page);
-  await mockUploadPage(page, { maxUploadBytes: 10 });
+  await mockUploadPage(page);
   let calls = 0;
   await page.route("**/api/documents/batch-upload", async (route) => {
     calls += 1;
@@ -206,7 +229,7 @@ test("途中のまとまりが失敗しても、保存できたファイルの�
     }
     await route.fulfill({
       json: apiEnvelope({
-        items: [uploadResult("a.txt")],
+        items: [uploadResult("file-0.txt")],
         failed_items: [],
         total_count: 1,
         uploaded_count: 1,
@@ -216,12 +239,15 @@ test("途中のまとまりが失敗しても、保存できたファイルの�
   });
 
   await page.goto("/upload");
-  await page.locator('input[type="file"]').setInputFiles([textFile("a.txt", 8), textFile("b.txt", 8)]);
+  await page.locator('input[type="file"]').setInputFiles(
+    // 1 リクエストの件数の上限（50）で 2 つに分かれる。
+    Array.from({ length: 51 }, (_, index) => textFile(`file-${index}.txt`, 8)),
+  );
   await page.getByRole("button", { name: /アップロードを開始/ }).click();
 
   await expect(page.getByRole("heading", { name: "アップロード結果" })).toBeVisible();
-  await expect(page.getByTitle("a.txt").first()).toBeVisible();
-  await expect(page.getByText("b.txt")).toBeVisible();
+  await expect(page.getByTitle("file-0.txt").first()).toBeVisible();
+  await expect(page.getByText("file-50.txt")).toBeVisible();
   await expect(page.getByText("送信サイズが上限を超えました。", { exact: false })).toBeVisible();
 });
 
@@ -372,7 +398,7 @@ test("受け付ける形式の設定を読み込めないときは、その場�
           status: 503,
           json: { data: null, error_messages: ["一時的なエラー"], warning_messages: [] },
         })
-      : route.fulfill({ json: apiEnvelope({ allowed_content_types: ["application/pdf"] }) }),
+      : route.fulfill({ json: apiEnvelope({ allowed_content_types: ["application/pdf"], max_files: 100 }) }),
   );
 
   await page.goto("/upload");

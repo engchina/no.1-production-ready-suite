@@ -6,7 +6,7 @@ import { useRef, useState, type DragEvent } from "react";
 
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { DEFAULT_MAX_UPLOAD_BYTES, formatByteSize } from "@/lib/upload-requests";
+import { DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_MAX_UPLOAD_FILES, formatByteSize } from "@/lib/upload-requests";
 import {
   ACCEPTED_UPLOAD_EXTENSION_LABELS,
   ACCEPTED_UPLOAD_TYPES,
@@ -26,12 +26,15 @@ export function Dropzone({
   onFiles,
   disabled,
   maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
+  maxFiles = DEFAULT_MAX_UPLOAD_FILES,
   allowedContentTypes,
 }: {
   onFiles: (files: File[]) => void;
   disabled?: boolean;
-  /** 1 ファイルの上限（upload-storage 設定の `max_upload_bytes`）。案内に表示する。 */
+  /** 1 ファイルと合計の上限（upload-storage 設定の `max_upload_bytes`）。案内に表示する。 */
   maxUploadBytes?: number;
+  /** 一度に送るファイル数の上限。 */
+  maxFiles?: number;
   allowedContentTypes?: readonly string[];
 }) {
   const restricted = allowedContentTypes !== undefined && !hasDefaultUploadTypes(allowedContentTypes);
@@ -76,7 +79,7 @@ export function Dropzone({
     >
       <UploadCloud size={24} className="text-accent-fg" aria-hidden />
       <p className="text-sm font-medium text-fg"><MessageText text={t(restricted || !allowedContentTypes ? "upload.dropzoneFiles" : "upload.dropzone")} /></p>
-      <p className="text-xs text-fg-muted">{t("upload.dropzoneHint", { size: formatByteSize(maxUploadBytes) })}</p>
+      <p className="text-xs text-fg-muted">{t("upload.dropzoneHint", { count: maxFiles, size: formatByteSize(maxUploadBytes) })}</p>
       <p className="max-w-2xl break-words text-xs text-fg-muted">
         {uploadFormatsHint(allowedContentTypes, restricted)}
       </p>

@@ -367,8 +367,12 @@ DOCUMENT_PROCESSING_OUTPUT_GROUPS: dict[str, tuple[str, ...]] = {
 
 @router.get("/upload-policy", response_model=ApiResponse[UploadPolicy])
 def get_upload_policy() -> ApiResponse[UploadPolicy]:
+    settings = get_settings()
     return ApiResponse(
-        data=UploadPolicy(allowed_content_types=sorted(_allowed_upload_types(get_settings())))
+        data=UploadPolicy(
+            allowed_content_types=sorted(_allowed_upload_types(settings)),
+            max_files=settings.max_upload_files,
+        )
     )
 
 
@@ -405,6 +409,15 @@ async def batch_upload_documents(
     enforce_rate_limit("upload", http_request)
     if not files:
         raise HTTPException(status_code=400, detail="アップロード対象ファイルを選択してください。")
+    settings = get_settings()
+    if len(files) > settings.max_upload_files:
+        raise HTTPException(
+            status_code=413,
+            detail=f"一度に送れるファイルは {settings.max_upload_files} 件までです。",
+        )
+    # 1 ファイルの上限と同じ値を、一度に送る合計にも使う（#7275）。
+    if sum(_upload_file_size_hint(file) or 0 for file in files) > settings.max_upload_bytes:
+        raise HTTPException(status_code=413, detail="ファイルの合計サイズが上限を超えています。")
     set_audit_target(
         name=f"{len(files)} 件: "
         + "、".join(_safe_display_filename(file.filename) for file in files)

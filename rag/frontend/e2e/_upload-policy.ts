@@ -11,6 +11,6 @@ export async function mockUploadPolicy(
   ],
 ) {
   await page.route("**/api/documents/upload-policy", (route) =>
-    route.fulfill({ json: apiEnvelope({ allowed_content_types: allowedContentTypes }) }),
+    route.fulfill({ json: apiEnvelope({ allowed_content_types: allowedContentTypes, max_files: 100 }) }),
   );
 }

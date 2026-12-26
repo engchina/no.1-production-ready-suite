@@ -64,6 +64,7 @@ import { t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import {
   DEFAULT_MAX_UPLOAD_BYTES,
+  DEFAULT_MAX_UPLOAD_FILES,
   totalUploadBytes,
   type UploadProgress,
 } from "@/lib/upload-requests";
@@ -105,6 +106,7 @@ export function UploadWorkspace() {
   const maxUploadBytes = useUploadStorageSettings().data?.max_upload_bytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const policy = useUploadPolicy();
   const allowedContentTypes = policy.data?.allowed_content_types;
+  const maxFiles = policy.data?.max_files ?? DEFAULT_MAX_UPLOAD_FILES;
   const isBusy = upload.isPending || batchUpload.isPending;
   const mutationError = upload.error ?? batchUpload.error;
 
@@ -217,6 +219,7 @@ export function UploadWorkspace() {
               onFiles={(files) => setSelectedFiles((current) => mergeUploadSelection(current, files))}
               disabled={isBusy || allowedContentTypes?.length === 0}
               maxUploadBytes={maxUploadBytes}
+              maxFiles={maxFiles}
             />
             {/* 受け付ける形式の設定を読み込めなかったことを、既定の案内と同じ表示にしない（messaging §3.6.1。#5925）。 */}
             {policy.isError ? (
@@ -234,6 +237,7 @@ export function UploadWorkspace() {
                 allowedContentTypes={allowedContentTypes}
                 files={selectedFiles}
                 maxUploadBytes={maxUploadBytes}
+                maxFiles={maxFiles}
                 onRemove={(file) =>
                   setSelectedFiles((current) => current.filter((item) => item !== file))
                 }
