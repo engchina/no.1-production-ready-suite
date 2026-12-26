@@ -83,6 +83,7 @@ test("管理 SQL の詳細を開き、SQL の全文を確かめる", { tag: "@re
   // AI の実行は NL2SQL から Agent へ移るリンクを作らない（実行の ID だけ）。
   await page.getByRole("tab", { name: "AI の実行" }).click();
   const table = page.getByTestId("audit-log-table");
-  await expect(table.getByText("run-synthetic-0").filter({ visible: true })).toBeVisible();
+  // 折り返しの見た目と、読み上げ用の写しの 2 つがある。
+  await expect(table.getByText("run-synthetic-0").filter({ visible: true }).first()).toBeVisible();
   await expect(table.getByRole("link")).toHaveCount(0);
 });
